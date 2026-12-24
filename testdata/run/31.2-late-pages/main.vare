@@ -1,0 +1,40 @@
+// Pages, and a block of pages that shall be larger, are asked for when the start of the
+// program is over (SPEC §22.8, SP-1). A block that gets smaller stays where it is.
+//
+// covers: VR-2014
+package main
+
+import (
+	"mem"
+	"runtime"
+)
+
+var pages mem.Allocator
+
+//vare:startup
+func memory() mem.Allocator {
+	pages = mem.Pages()
+	return mem.NewArena(256, pages)
+}
+
+func main() {
+	context.allocator = memory()
+	println("started")
+	ask()
+}
+
+func ask() {
+	block := make([]byte, 10, pages)
+	println("not reached", len(block))
+}
+
+var panicText [1024]byte
+
+// The panic handler says what the runtime says for a program without one.
+//
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	n := p.Text(panicText[:])
+	_, _ = runtime.FileWrite(2, panicText[:n])
+	runtime.Exit(2)
+}

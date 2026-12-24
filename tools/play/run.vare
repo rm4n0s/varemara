@@ -268,12 +268,15 @@ func format(source string) fmtAnswer {
 		answer.Diagnostics = printed(diags, set, "")
 		return answer
 	}
-	var out strings.Builder
-	if err := printer.Fprint(&out, file, tree); err != nil {
+	text, err := printer.Format(file, tree)
+	if err != nil {
 		answer.Diagnostics = one(a, "the source is nested too deeply to format")
+		if !err.HasRoute(printer.Format.TooDeep) {
+			answer.Diagnostics = one(a, "a comment stands where the formatter cannot keep it: move it to a line of its own")
+		}
 		return answer
 	}
-	answer.Source = out.String()
+	answer.Source = text
 	return answer
 }
 

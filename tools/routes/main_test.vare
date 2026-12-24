@@ -65,6 +65,7 @@ func TestReports(t *testing.T) {
 		{"passed", []string{"testdata/mod/passed"}, exitOK, "ok  \texample.org/covtool/passed"},
 		{"layers", []string{"testdata/mod/layers"}, exitOK, "ok  \texample.org/covtool/layers"},
 		{"layers-c", []string{"-backend", "c", "testdata/mod/layers"}, exitOK, "ok  \texample.org/covtool/layers"},
+		{"tagged", []string{"-tags", "other,quick", "testdata/mod/tagged"}, exitOK, "ok  \texample.org/covtool/tagged"},
 	} {
 		code, out, errOut := call(t, tt.args...)
 		if code != tt.code {
@@ -113,6 +114,9 @@ func TestRefused(t *testing.T) {
 		{"a limit of 0", []string{"-limit", "0", "testdata/mod/ok"}, "-limit is a positive number of routes, not 0"},
 		{"a limit that is no number", []string{"-limit=many", "testdata/mod/ok"}, "not many"},
 		{"another backend", []string{"-backend", "llvm", "testdata/mod/ok"}, "-backend is native or c, not llvm"},
+		{"a value of a flag that has none", []string{"-errors=false", "testdata/mod/ok"}, "routes: -errors takes no value, not false\n"},
+		{"a filter that is the text of a flag", []string{"-run", "-backend", "testdata/mod/nosuch"}, "routes: "},
+		{"-tags with a word of the compiler", []string{"-tags=test", "testdata/mod/ok"}, "routes: -tags names words of the program, and this one is the compiler's (SPEC §24.4): \"test\""},
 		{"tests that do not build", []string{"testdata/mod/broken"}, "routes: the tests of example.org/covtool/broken did not run"},
 	} {
 		code, out, errOut := call(t, tt.args...)
@@ -553,11 +557,17 @@ func TestCollisions(t *testing.T) {
 	}
 	defer os.Unsetenv("COVERAGE_COUNTER")
 	same := strings.Concat(context.temp, dir, "/report")
+	cwd, err := os.Getwd(context.temp)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
 	for _, tt := range []struct {
 		args   []string
 		stderr string
 	}{
 		{[]string{"-json", same, "-html", strings.Concat(context.temp, dir, "/./report"), "testdata/mod/tree/..."}, "routes: -json and -html name one file"},
+		{[]string{"-json", "a-report", "-html", strings.Concat(context.temp, cwd, "/a-report"), "testdata/mod/tree/..."}, "routes: -json and -html name one file"},
+		{[]string{"-baseline", strings.Concat(context.temp, cwd, "/a-report"), "-json", "a-report", "testdata/mod/tree/..."}, "routes: -baseline and -json name one file"},
 		{[]string{"-html", "-", "testdata/mod/tree/..."}, "routes: -html writes a file"},
 	} {
 		code, out, errOut := call(t, tt.args...)

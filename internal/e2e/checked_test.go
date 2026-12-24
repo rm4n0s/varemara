@@ -18,9 +18,9 @@ import (
 // TestCheckedFile builds every test program and every example natively in the
 // checked mode (SPEC §22.4), reads the lowered form that it leaves with -keep,
 // and writes it again: the two files are the same, byte for byte. The program
-// has no section for a debugger, and the build says that nothing was checked. No
-// program is run, so that a machine that is not linux/amd64 writes them too
-// (testutil.BuildLinuxCompiler).
+// has no section for a debugger, and the build, whose program the validator
+// showed equal to the lowered form, says nothing. No program is run, so that a
+// machine that is not linux/amd64 writes them too (testutil.BuildLinuxCompiler).
 // covers: VR-1971 VR-1973 VR-1974 VR-2346
 func TestCheckedFile(t *testing.T) {
 	compiler := testutil.BuildLinuxCompiler(t)
@@ -40,7 +40,7 @@ func TestCheckedFile(t *testing.T) {
 		t.Run(filepath.Base(dir), func(t *testing.T) {
 			t.Parallel()
 			args := append([]string{"build", "-checked"}, testutil.LinuxFlags(t)...)
-			if filepath.Base(dir) == "kernel" {
+			if _, err := os.Stat(filepath.Join(dir, "run.sh")); err == nil { // an example without an operating system
 				args = append(args, "-target", "freestanding/amd64")
 			}
 			if flags, err := os.ReadFile(filepath.Join(dir, "flags")); err == nil {
@@ -54,8 +54,8 @@ func TestCheckedFile(t *testing.T) {
 			if err != nil {
 				t.Fatalf("build: %v\n%s", err, out)
 			}
-			if want := "not checked: the validator comes with step 30.8\n"; string(out) != want {
-				t.Errorf("the build says %q, want %q", out, want)
+			if len(out) > 0 {
+				t.Errorf("the build says %q", out)
 			}
 			first, err := os.ReadFile(filepath.Join(keep, "program.low"))
 			if err != nil {

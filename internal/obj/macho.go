@@ -99,6 +99,9 @@ func WriteMachO(w io.Writer, u *Unit) error {
 // writeMachOWithin is WriteMachO with another limit for the bytes of the file, whose
 // places are numbers of 32 bits.
 func writeMachOWithin(w io.Writer, u *Unit, limit uint64) error {
+	if u.Machine != AMD64 {
+		return errors.New(TagNotInMachO, "the assembler writes object files for macOS on x86-64 alone", "machine", u.Machine)
+	}
 	if len(u.Sections) > maxMachSections {
 		return errors.New(TagNotInMachO, "an object file for macOS has 255 sections at most", "sections", len(u.Sections))
 	}

@@ -36,13 +36,17 @@ func hashName(file []byte) string {
 
 // readInputs returns the inputs of the files of the directory of the fuzz
 // function name, whose values have the kinds, and their names. A file that is
-// not one of Go's, or has other kinds, is not an input that this run can use:
-// it is named in bad, with what is wrong.
+// not one of Go's, or has other kinds, or cannot be read, is not an input that
+// this run can use: it is named in bad, with what is wrong, and so is a
+// directory that cannot be read.
 func readInputs(dir, name string, kinds []testing.FuzzKind, a mem.Allocator) (inputs [][]testing.FuzzValue, names, bad []string) {
 	where := corpusDir(dir, name)
 	entries, err := os.ReadDir(where, context.temp)
-	if err != nil {
+	if os.IsNotExist(err) {
 		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, appendTo(bad, a, strings.Concat(a, where, ": ", err.Message))
 	}
 	for _, e := range entries {
 		if e.IsDir() || strings.HasPrefix(e.Name(), ".") {
@@ -50,6 +54,7 @@ func readInputs(dir, name string, kinds []testing.FuzzKind, a mem.Allocator) (in
 		}
 		data, err := os.ReadFile(filepath.JoinIn(context.temp, where, e.Name()), context.temp)
 		if err != nil {
+			bad = appendTo(bad, a, strings.Concat(a, e.Name(), ": ", err.Message))
 			continue
 		}
 		args, wrong := fuzzhost.Unmarshal(data, a)

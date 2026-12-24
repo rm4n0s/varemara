@@ -21,6 +21,10 @@
 //
 // The exit code is 0, or 2 for a call that is wrong, a file that cannot be read
 // and a file that is no profile.
+//
+// The tool is recorded when the variable VAREMARA_RECORD names a file (SPEC §25,
+// tools/internal/record): what it did to the files is on the tree through the
+// library.
 package main
 
 import (
@@ -30,6 +34,8 @@ import (
 	"os"
 	"slices"
 	"strconv"
+
+	"tools/internal/record"
 )
 
 const (
@@ -43,7 +49,12 @@ const usage = "usage: varemara prof [-n rows] file"
 const defaultRows = 20
 
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+	rec := record.Start()
+	context.fate = rec.Tree
+	code := run(os.Args[1:], os.Stdout, os.Stderr)
+	context.fate = nil
+	rec.End()
+	os.Exit(code)
 }
 
 // say writes the text to w. What cannot be written is lost: the command has no

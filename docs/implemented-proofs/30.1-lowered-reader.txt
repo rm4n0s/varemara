@@ -1,0 +1,139 @@
+Step 30.1: the validator reads the lowered form
+===============================================
+
+1. The tests of the reader, and what varecheck prints:
+
+   --- PASS: TestReadBack
+   --- PASS: TestDocument
+   --- PASS: TestDamage
+       --- PASS: TestDamage/another_version
+       --- PASS: TestDamage/a_file_of_something_else
+       --- PASS: TestDamage/a_character_outside_ASCII
+       --- PASS: TestDamage/no_end_of_the_last_line
+       --- PASS: TestDamage/no_last_line
+       --- PASS: TestDamage/a_function_without_an_end
+       --- PASS: TestDamage/a_struct_without_an_end
+       --- PASS: TestDamage/a_type_too_few
+       --- PASS: TestDamage/a_function_too_few
+       --- PASS: TestDamage/an_unknown_line
+       --- PASS: TestDamage/an_empty_line
+       --- PASS: TestDamage/a_line_out_of_order
+       --- PASS: TestDamage/two_starts
+       --- PASS: TestDamage/files_out_of_order
+       --- PASS: TestDamage/a_variable_behind_a_statement
+       --- PASS: TestDamage/an_if_with_two_others
+       --- PASS: TestDamage/a_block_with_an_else
+       --- PASS: TestDamage/no_space
+       --- PASS: TestDamage/more_behind_the_line
+       --- PASS: TestDamage/no_name
+       --- PASS: TestDamage/a_text_without_its_end
+       --- PASS: TestDamage/a_number_that_is_none
+       --- PASS: TestDamage/a_number_with_zeros_in_front
+       --- PASS: TestDamage/a_function_without_its_file
+       --- PASS: TestDamage/no_operation
+       --- PASS: TestDamage/no_value
+       --- PASS: TestDamage/a_value_that_is_missing
+       --- PASS: TestDamage/a_statement_that_is_none
+       --- PASS: TestDamage/two_types_of_one_name
+       --- PASS: TestDamage/two_bytes_of_one_name
+       --- PASS: TestDamage/two_variables_of_one_name
+       --- PASS: TestDamage/two_functions_of_one_name
+       --- PASS: TestDamage/two_locals_of_one_name
+       --- PASS: TestDamage/an_unknown_type
+       --- PASS: TestDamage/an_unknown_function_at_the_start
+       --- PASS: TestDamage/an_unknown_function
+       --- PASS: TestDamage/unknown_bytes
+       --- PASS: TestDamage/an_unknown_variable
+       --- PASS: TestDamage/an_unknown_local
+       --- PASS: TestDamage/an_unknown_context
+       --- PASS: TestDamage/an_unknown_panic
+       --- PASS: TestDamage/an_unknown_atomic_operation
+       --- PASS: TestDamage/an_unknown_reason
+       --- PASS: TestDamage/a_field_at_a_wrong_offset
+       --- PASS: TestDamage/a_wrong_size
+       --- PASS: TestDamage/a_wrong_alignment
+       --- PASS: TestDamage/a_vector_without_its_alignment
+       --- PASS: TestDamage/no_such_field
+       --- PASS: TestDamage/a_field_by_a_wrong_index
+       --- PASS: TestDamage/a_field_of_a_number
+       --- PASS: TestDamage/an_element_of_a_number
+       --- PASS: TestDamage/what_a_number_points_to
+       --- PASS: TestDamage/the_address_of_a_value
+       --- PASS: TestDamage/a_number_too_large
+       --- PASS: TestDamage/a_number_below_zero
+       --- PASS: TestDamage/a_number_of_a_struct
+       --- PASS: TestDamage/bits_that_are_none
+       --- PASS: TestDamage/nil_of_a_number
+       --- PASS: TestDamage/a_call_of_a_number
+       --- PASS: TestDamage/a_list_that_is_too_long
+       --- PASS: TestDamage/a_list_that_is_too_short
+       --- PASS: TestDamage/a_start_value_of_another_type
+       --- PASS: TestDamage/a_start_value_that_is_no_constant
+       --- PASS: TestDamage/a_list_of_a_number
+   --- PASS: TestEveryLineCutOff
+   ok  	github.com/rm4n0s/varemara/check/lowered
+   --- PASS: TestRun
+       --- PASS: TestRun/the_version
+       --- PASS: TestRun/a_file
+       --- PASS: TestRun/a_damaged_file
+       --- PASS: TestRun/no_such_file
+       --- PASS: TestRun/nothing
+       --- PASS: TestRun/both
+       --- PASS: TestRun/a_file_without_its_flag
+       --- PASS: TestRun/an_unknown_flag
+   ok  	github.com/rm4n0s/varemara/cmd/varecheck
+
+   $ varecheck -version
+   varecheck 0.11.1
+   exit code 0
+   $ varecheck -lowered check/lowered/testdata/everything.low
+   5 functions, 4 tables of data, 1 entry
+   exit code 0
+   $ varecheck -lowered go.mod
+   varecheck: go.mod: the file does not start with the line "varemara lowered 1"
+   exit code 2
+
+2. Every test program and every example, built natively with -checked, read and written
+   back the same, byte for byte (go test -race -v ./check):
+
+   passed:  610
+   skipped: 2
+   ok  	github.com/rm4n0s/varemara/check
+
+3. The files of the same programs in strict C (-backend c -cc gcc), 594 of them, were read
+   and written back once by hand with the same functions: all the same. The test of step
+   30.7 builds them again each time.
+
+4. Breakages: each change is made, the test that should see it runs, and the change is
+   taken back. Each one makes a test fail; below each, the tests that failed.
+
+    1. the reader does not look at the version
+       TestDamage/another_version, TestDamage/a_file_of_something_else
+    2. the reader counts nothing
+       TestDamage/a_type_too_few, TestDamage/a_function_too_few
+    3. the reader takes lines in any order
+       TestDamage/a_line_out_of_order
+    4. a field may lie anywhere
+       TestDamage/a_field_at_a_wrong_offset
+    5. the alignment of a struct is not looked at
+       TestDamage/a_wrong_alignment, TestDamage/a_vector_without_its_alignment
+    6. a position without a file is one of the first file
+       TestReadBack
+    7. the type of a start value is not looked at
+       TestDamage/a_start_value_of_another_type
+    8. ~n names the first field of the name
+       TestReadBack, TestDamage/a_field_by_a_wrong_index
+    9. a signed number may have any size
+       TestDamage/a_number_too_large
+   10. the writer leaves out the reason of a conversion
+       TestReadBack
+   11. the writer leaves out the file of a position
+       TestReadBack, TestDocument
+   12. the writer writes a float with fewer digits
+       TestEveryProgram/11.6-bits
+   13. the validator imports a package of the compiler
+       TestImports
+   14. the compiler imports a package of the validator
+       TestImports
+   15. varecheck returns 1 for a file that it cannot read
+       TestRun/a_damaged_file, TestRun/no_such_file, TestRun/nothing and 3 more

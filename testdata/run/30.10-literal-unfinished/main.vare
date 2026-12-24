@@ -1,0 +1,227 @@
+// A try that fails while a composite literal is built, or in a later operand
+// of the statement that the literal is an operand of (SPEC §9.6, §11.3):
+// nobody has the literal yet, so the errors that its elements took are freed
+// and the memory of a literal of a dynamic array or of a map goes back, and
+// the function returns the error of the try. They were left behind: one block
+// for every error, and the blocks of the array and of the map.
+// covers: VR-3185 VR-3186
+package main
+
+import "mem"
+
+func full(n int) cant Full {
+	if n > 0 {
+		fail Full("the log is full", lines: n)
+	}
+}
+
+func give(n int) error {
+	err := full(n)
+	return err
+}
+
+func count(n int) int cant {
+	try full(n)
+	return 7
+}
+
+func lines(err error) int {
+	if err == nil {
+		return 0
+	}
+	n, _ := err.Int("lines")
+	return int(n)
+}
+
+type Holder struct {
+	last error
+	n    int
+}
+
+type Deep struct {
+	h    Holder
+	errs [2]error
+	list []error
+	any  any
+	p    *Holder
+	n    int
+}
+
+func inStruct(k int) int cant {
+	h := Holder{give(1), try count(k)}
+	defer free(h.last)
+	return lines(h.last) + h.n
+}
+
+func inArray(k int) int cant {
+	a := [3]error{give(1), 2: give(2), 1: try pass(k)}
+	defer free(a[0])
+	defer free(a[2])
+	return lines(a[0]) + lines(a[2])
+}
+
+func pass(k int) error cant {
+	try full(k)
+	return nil
+}
+
+func inSlice(k int) int cant {
+	s := []error{give(1), give(2), try pass(k)}
+	n := 0
+	for i := range s {
+		n += lines(s[i])
+		free(s[i])
+	}
+	return n
+}
+
+func inDynamic(k int) int cant {
+	d := [dynamic]error{give(1), try pass(k), give(3)}
+	defer free(d)
+	n := 0
+	for i := range d {
+		n += lines(d[i])
+		free(d[i])
+	}
+	return n
+}
+
+func inMap(k int) int cant {
+	m := map[string]error{"a": give(1), "b": try pass(k), "c": give(3)}
+	defer free(m)
+	n := 0
+	for _, key := range []string{"a", "b", "c"} {
+		n += lines(m[key])
+		free(m[key])
+	}
+	return n
+}
+
+// Literals inside literals, an error that goes into an interface, one that
+// is read from a variable, and the memory of a map and of an array without
+// errors.
+func nested(k int) int cant {
+	held := give(9)
+	d := Deep{
+		h:    Holder{last: give(1)},
+		errs: [2]error{give(2)},
+		list: []error{give(3)},
+		any:  give(4),
+		p:    &Holder{last: held},
+		n:    try count(k),
+	}
+	n := lines(d.h.last) + lines(d.errs[0]) + lines(d.list[0]) + lines(d.any.(error)) + lines(d.p.last) + d.n + lines(held)
+	free(d.h.last)
+	free(d.errs[0])
+	free(d.list[0])
+	free(d.any.(error))
+	free(d.p.last)
+	return n
+}
+
+func plain(k int) int cant {
+	m := map[int][dynamic]int{1: {1, 2, 3}, 2: {try count(k)}}
+	n := len(m[1]) + m[2][0]
+	for _, key := range []int{1, 2} {
+		d := m[key]
+		free(d)
+	}
+	free(m)
+	return n
+}
+
+// The literal is built, and a later operand of the statement fails: an
+// assignment, the arguments of a call, the results of a return.
+func keep(h Holder, n int) int {
+	defer free(h.last)
+	return lines(h.last) + n
+}
+
+func define(k int) int cant {
+	h, n := Holder{last: give(1)}, try count(k)
+	defer free(h.last)
+	return n + lines(h.last)
+}
+
+func assign(k int) int cant {
+	var a any
+	var m map[string]int
+	var n int
+	a, m, n = give(2), map[string]int{"a": 1}, try count(k)
+	n += lines(a.(error)) + len(m)
+	free(a.(error))
+	free(m)
+	return n
+}
+
+func argument(k int) int cant {
+	return keep(Holder{last: give(3)}, try count(k))
+}
+
+func results(k int) (Holder, [dynamic]int, int) cant {
+	return Holder{last: give(1)}, [dynamic]int{1, 2}, try count(k)
+}
+
+// A call inside an element may keep what it is given: nothing of it is freed.
+var kept [dynamic]error
+
+func store(err error) int {
+	kept = append(kept, err.Clone())
+	return lines(err)
+}
+
+func given(k int) int cant {
+	h := Holder{n: store(give(5)) + try count(k)}
+	return h.n
+}
+
+func main() {
+	blocks := mem.NewTracking(mem.Heap(), false)
+	defer blocks.Destroy()
+	context.allocator = blocks.Allocator()
+	for k := range 2 {
+		n, err := inStruct(k)
+		println("struct", n, err == nil, blocks.Live())
+		free(err)
+		n, err = inArray(k)
+		println("array", n, err == nil, blocks.Live())
+		free(err)
+		n, err = inSlice(k)
+		println("slice", n, err == nil, blocks.Live())
+		free(err)
+		n, err = inDynamic(k)
+		println("dynamic", n, err == nil, blocks.Live())
+		free(err)
+		n, err = inMap(k)
+		println("map", n, err == nil, blocks.Live())
+		free(err)
+		n, err = nested(k)
+		println("nested", n, err == nil, blocks.Live())
+		free(err)
+		n, err = plain(k)
+		println("plain", n, err == nil, blocks.Live())
+		free(err)
+		n, err = define(k)
+		println("define", n, err == nil, blocks.Live())
+		free(err)
+		n, err = assign(k)
+		println("assign", n, err == nil, blocks.Live())
+		free(err)
+		n, err = argument(k)
+		println("argument", n, err == nil, blocks.Live())
+		free(err)
+		h, d, n, err := results(k)
+		println("results", lines(h.last), len(d), n, err == nil, blocks.Live())
+		free(h.last)
+		free(d)
+		free(err)
+		n, err = given(k)
+		println("given", n, err == nil, len(kept), blocks.Live())
+		free(err)
+	}
+	for i := range kept {
+		free(kept[i])
+	}
+	free(kept)
+	println(blocks.Live())
+}

@@ -577,7 +577,9 @@ func (f *FlagSet) SetOutput(output io.Writer) {
 // VisitAll visits the flags in lexicographical order, calling fn for each.
 // It visits all flags, even those not set.
 func (f *FlagSet) VisitAll(fn func(*Flag)) {
-	for _, flag := range sortFlags(f.formal) {
+	flags := sortFlags(f.formal)
+	defer runtime.GiveBack(flags, context.temp)
+	for _, flag := range flags {
 		fn(flag)
 	}
 }
@@ -591,7 +593,9 @@ func VisitAll(fn func(*Flag)) {
 // Visit visits the flags in lexicographical order, calling fn for each.
 // It visits only those flags that have been set.
 func (f *FlagSet) Visit(fn func(*Flag)) {
-	for _, flag := range sortFlags(f.actual) {
+	flags := sortFlags(f.actual)
+	defer runtime.GiveBack(flags, context.temp)
+	for _, flag := range flags {
 		fn(flag)
 	}
 }

@@ -1,0 +1,11 @@
+// Package store is held to the rules like the package main.
+package store
+
+import "mem"
+
+var list []byte
+
+// Open asks for memory late.
+func Open() {
+	list = make([]byte, 16, mem.Heap()) // ERROR "profile safety (SP-1): mem.Heap is named outside a start function"
+}

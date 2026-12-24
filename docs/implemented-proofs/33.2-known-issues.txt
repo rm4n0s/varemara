@@ -1,0 +1,322 @@
+Step 33.2: the known issues, and the manual
+===========================================
+
+1. The tests:
+
+   --- PASS: TestClaims
+   --- PASS: TestKnownIssues
+   --- PASS: TestIssuesOf
+       --- PASS: TestIssuesOf/right
+       --- PASS: TestIssuesOf/no_state
+       --- PASS: TestIssuesOf/another_state
+       --- PASS: TestIssuesOf/a_state_without_a_version
+       --- PASS: TestIssuesOf/two_states
+       --- PASS: TestIssuesOf/no_way_around
+       --- PASS: TestIssuesOf/no_test
+       --- PASS: TestIssuesOf/a_test_that_is_not_there
+       --- PASS: TestIssuesOf/a_function_that_is_not_there
+       --- PASS: TestIssuesOf/a_path_that_is_not_there
+       --- PASS: TestIssuesOf/no_versions
+       --- PASS: TestIssuesOf/no_words
+       --- PASS: TestIssuesOf/a_number_twice
+       --- PASS: TestIssuesOf/another_heading
+   --- PASS: TestSafetyManual
+   ok  	github.com/rm4n0s/varemara/docs
+   --- PASS: TestOpenIssues
+   ok  	github.com/rm4n0s/varemara/internal/e2e
+
+2. The entries that say "run", with the compilers of the versions, each built from
+   its tag with "go build ./cmd/varemara"; "now" is the compiler of this step. The
+   programs are those of testdata/run, compared with their want.txt and want.stderr,
+   and five small ones, which stand below. Of KI-24 the fix is not on
+   the branch of this step, so "now" has the mistake too: the native program says
+   that new of more bytes than there are addresses went well.
+
+   KI-1  loop -cc gcc
+       v0.1.0  no program: assignment to ‘void **’ from incompatible pointer type ‘void ***’ [-Wincompatible-pointer-types]
+       v0.11.0 no program: assignment to ‘void **’ from incompatible pointer type ‘void ***’ [-Wincompatible-pointer-types]
+       now     no program: assignment to ‘void **’ from incompatible pointer type ‘void ***’ [-Wincompatible-pointer-types]
+   KI-1  loop -backend native
+       v0.1.1  exit code 0, true true
+       v0.11.0 exit code 0, true true
+       now     exit code 0, true true
+   KI-2  linker -cc gcc
+       v0.1.0  no program: *Node does not satisfy Linker (*Node missing in Linker)
+       v0.11.0 no program: *Node does not satisfy Linker (*Node missing in Linker)
+       now     no program: *Node does not satisfy Linker (*Node missing in Linker)
+   KI-2  linker -backend native
+       v0.1.1  no program: *Node does not satisfy Linker (*Node missing in Linker)
+       v0.11.0 no program: *Node does not satisfy Linker (*Node missing in Linker)
+       now     no program: *Node does not satisfy Linker (*Node missing in Linker)
+   KI-3  19.10-map-methods -cc gcc
+       v0.1.0  exit code 139, the output is wrong
+       v0.2.0  exit code 139, the output is wrong
+       v0.3.0  exit code 0, the output is right
+   KI-4  omitzero -cc gcc
+       v0.1.0  exit code 0, {"f":-0}
+       v0.2.0  exit code 0, {"f":-0}
+       v0.3.0  exit code 0, {}
+   KI-8  23.1-lent -cc gcc
+       v0.1.0  exit code 139, the output is wrong
+       v0.4.0  exit code 139, the output is wrong
+       v0.5.0  exit code 0, the output is right
+   KI-9  5.7-packed-walk -cc gcc -sanitize
+       v0.1.0  exit code 1, the output is wrong
+       v0.5.0  exit code 1, the output is wrong
+       v0.5.1  exit code 0, the output is right
+   KI-10  53.2-range-assign -cc gcc
+       v0.1.0  no program: incompatible types when assigning to type ‘vr_iface’ from type ‘int64_t’ {aka ‘long int’}
+       v0.6.0  no program: incompatible types when assigning to type ‘vr_iface’ from type ‘int64_t’ {aka ‘long int’}
+       v0.6.1  exit code 0, the output is right
+   KI-10  53.2-range-assign -backend native
+       v0.1.1  exit code 139, the output is wrong
+       v0.6.0  exit code 139, the output is wrong
+       v0.6.1  exit code 0, the output is right
+   KI-11  53.1-package-move -cc gcc
+       v0.1.0  exit code 139, the output is wrong
+       v0.6.0  exit code 139, the output is wrong
+       v0.6.1  exit code 0, the output is right
+   KI-14  26.3-afterfunc-fate -cc gcc
+       v0.6.1  exit code 0, the output is wrong
+       v0.6.2  exit code 0, the output is right
+   KI-16  40.R-unexported-interface-name -cc gcc
+       v0.1.0  exit code 2, the output is wrong
+       v0.6.5  exit code 2, the output is wrong
+       v0.7.0  exit code 2, the output is right
+   KI-22  29.5-panic-constant-string -cc gcc
+       v0.1.0  exit code 0, the output is wrong
+       v0.10.0 exit code 0, the output is wrong
+       v0.11.0 exit code 2, the output is right
+   KI-23  29.5-far -backend native
+       v0.1.1  exit code 139, the output is wrong
+       v0.11.0 exit code 139, the output is wrong
+       now     exit code 0, the output is right
+   KI-24  size -backend native
+       v0.1.1  exit code 0, true
+       v0.11.0 exit code 0, true
+       now     exit code 0, true
+   KI-24  size -cc gcc
+       v0.1.0  no program: size of array ‘a’ exceeds maximum object size ‘9223372036854775807’
+       v0.11.0 no program: size of array ‘a’ exceeds maximum object size ‘9223372036854775807’
+       now     no program: size of array ‘a’ exceeds maximum object size ‘9223372036854775807’
+   KI-27  14.6-interface-value -cc gcc
+       v0.1.0  no program: route: call never calls File.Read
+       v0.1.1  no program: route: call never calls File.Read
+       v0.1.2  exit code 0, the output is right
+   KI-28  3.5-address-nil -cc gcc
+       v0.1.0  no program: the comparison will always evaluate as ‘true’ for the address of ‘x’ will never be NULL [-Werror=address]
+       v0.5.0  no program: the comparison will always evaluate as ‘true’ for the address of ‘x’ will never be NULL [-Werror=address]
+       v0.5.1  exit code 0, the output is right
+   KI-29  sameany -cc gcc
+       v0.1.0  no program: type A of x does not match any, which T of same is already
+       v0.6.5  no program: type A of x does not match any, which T of same is already
+       v0.7.0  exit code 0, true
+   KI-30  28.5-empty-literal -cc clang
+       v0.1.0  no program: variable 'lit' is uninitialized when used here [-Werror,-Wuninitialized]
+       v0.11.0 no program: variable 'lit' is uninitialized when used here [-Werror,-Wuninitialized]
+       now     exit code 0, the output is right
+   KI-31  29.6-warnings -cc gcc
+       v0.1.0  no program: integer overflow in expression ‘((int)x - ((int)x + 256)) * 268435456’ of type ‘int’ results in ‘0’ [-Werror=overflow]
+       v0.11.0 no program: integer overflow in expression ‘((int)x - ((int)x + 256)) * 268435456’ of type ‘int’ results in ‘0’ [-Werror=overflow]
+       now     exit code 0, the output is right
+   KI-26  a C compiler that ends with 0 and writes nothing (true), over a program of a build before
+       v0.1.0  exit code 0, the file has: the program of before
+       v0.11.0 exit code 0, the file has: the program of before
+       now     exit code 2, the file has: the program of before
+
+   loop/main.vare:
+
+      package main
+
+      import "fmt"
+
+      type Loop *Loop
+
+      func main() {
+          var a, b Loop
+          a = &b
+          fmt.Println(a != nil, b == nil)
+      }
+
+   linker/main.vare:
+
+      package main
+
+      import "fmt"
+
+      type Linker interface {
+          Link(next *Chain[*Node])
+      }
+
+      type Chain[T Linker] struct {
+          first T
+      }
+
+      type Node struct {
+          next *Chain[*Node]
+      }
+
+      func (n *Node) Link(next *Chain[*Node]) { n.next = next }
+
+      func main() {
+          var n Node
+          c := Chain[*Node]{first: &n}
+          c.first.Link(&c)
+          fmt.Println(n.next == &c)
+      }
+
+   omitzero/main.vare:
+
+      package main
+
+      import (
+          "encoding/json"
+          "fmt"
+          "math"
+      )
+
+      type T struct {
+          F float64 `json:"f,omitzero"`
+      }
+
+      func main() {
+          b, err := json.Marshal(T{F: math.Copysign(0, -1)})
+          defer free(err)
+          defer free(b)
+          fmt.Printf("%s\n", b)
+      }
+
+   sameany/main.vare:
+
+      package main
+
+      import "fmt"
+
+      type A struct{ n int }
+
+      func same[T, V any](want T, v V) bool {
+          return any(want) == any(v)
+      }
+
+      func main() {
+          x := A{1}
+          fmt.Println(same[any](x, x))
+      }
+
+   size/main.vare:
+
+      package main
+
+      import "fmt"
+
+      type Big struct {
+          a [1 << 62]int
+          b int
+      }
+
+      func main() {
+          p := new(Big)
+          fmt.Println(p != nil)
+      }
+
+3. The breakages:
+
+   1. A fixed entry without a test
+   docs/qualification/KNOWN-ISSUES.md
+     - Test: testdata/run/23.1-lent
+     + (nothing)
+   $ go test ./docs -run TestKnownIssues|TestIssuesOf|TestSafetyManual|TestClaims
+   the test fails (exit code 1)
+      --- FAIL: TestKnownIssues 
+          known_issues_test.go:120: KI-8: a fixed entry has no line Test:
+
+   2. A test that is not there
+   docs/qualification/KNOWN-ISSUES.md
+     - Test: testdata/run/53.1-package-move
+     + Test: testdata/run/53.1-package-moved
+   $ go test ./docs -run TestKnownIssues|TestIssuesOf|TestSafetyManual|TestClaims
+   the test fails (exit code 1)
+      --- FAIL: TestKnownIssues 
+          known_issues_test.go:120: KI-11: the test is not there: stat ../testdata/run/53.1-package-moved: no such file or directory
+
+   3. A function that the package does not have
+   docs/qualification/KNOWN-ISSUES.md
+     - TestConnectionOutlivesTheTree
+     + TestConnectionOutlivesATree
+   $ go test ./docs -run TestKnownIssues|TestIssuesOf|TestSafetyManual|TestClaims
+   the test fails (exit code 1)
+      --- FAIL: TestKnownIssues 
+          known_issues_test.go:120: KI-18: std/net/http has no test TestConnectionOutlivesATree
+
+   4. A state with another word
+   docs/qualification/KNOWN-ISSUES.md
+     - State: open
+     + State: known
+   $ go test ./docs -run TestKnownIssues|TestIssuesOf|TestSafetyManual|TestClaims
+   the test fails (exit code 1)
+      --- FAIL: TestKnownIssues 
+          known_issues_test.go:120: KI-1: the state is "known", and not "open" or "fixed in <version>"
+
+   5. An open entry that says no way around it
+   docs/qualification/KNOWN-ISSUES.md
+     - *Keep away from it* with a struct
+     + Take a struct
+   $ go test ./docs -run TestKnownIssues|TestIssuesOf|TestSafetyManual|TestClaims
+   the test fails (exit code 1)
+      --- FAIL: TestKnownIssues 
+          known_issues_test.go:120: KI-1: an open entry does not say how to keep away from it (*Keep away from it*)
+
+   6. Two entries with one number
+   docs/qualification/KNOWN-ISSUES.md
+     - ### KI-9:
+     + ### KI-8:
+   $ go test ./docs -run TestKnownIssues|TestIssuesOf|TestSafetyManual|TestClaims
+   the test fails (exit code 1)
+      --- FAIL: TestKnownIssues 
+          known_issues_test.go:120: KI-8: the entries are not numbered from 1 in their order
+
+   7. The manual claims something of the compiler
+   docs/qualification/SAFETY-MANUAL.md
+     - It takes hours.
+     + It takes hours, and the compiler is qualified after it.
+   $ go test ./docs -run TestKnownIssues|TestIssuesOf|TestSafetyManual|TestClaims
+   the test fails (exit code 1)
+      --- FAIL: TestClaims 
+          claims_test.go:104: docs/qualification/SAFETY-MANUAL.md: a sentence says what SPEC §22.1 does not let it say (write what was checked and by what, or list it in qualification/claims-allowed.tsv with the reason):
+
+   8. The manual names a document that is not there
+   docs/qualification/SAFETY-MANUAL.md
+     - (VALIDATION.md)
+     + (VALIDATIONS.md)
+   $ go test ./docs -run TestKnownIssues|TestIssuesOf|TestSafetyManual|TestClaims
+   the test fails (exit code 1)
+      --- FAIL: TestSafetyManual 
+          known_issues_test.go:187: qualification/SAFETY-MANUAL.md: a link goes nowhere: stat qualification/VALIDATIONS.md: no such file or directory
+
+   9. The manual without the flag that the evidence is for
+   docs/qualification/SAFETY-MANUAL.md
+     - | `-checked` |
+     + | `-strict` |
+   $ go test ./docs -run TestKnownIssues|TestIssuesOf|TestSafetyManual|TestClaims
+   the test fails (exit code 1)
+      --- FAIL: TestSafetyManual 
+          known_issues_test.go:174: the manual has no "\n| `-checked` |"
+
+   10. The test does not look whether the directory is there
+   docs/known_issues_test.go
+     - say(x.name, "the test is not there: %v", err)
+     + _ = err
+   $ go test ./docs -run TestKnownIssues|TestIssuesOf|TestSafetyManual|TestClaims
+   the test fails (exit code 1)
+      --- FAIL: TestIssuesOf 
+          --- FAIL: TestIssuesOf/a_test_that_is_not_there 
+              known_issues_test.go:156: said "KI-2: testdata/run/none has no test TestIssuesOf", want "KI-2: the test is not there"
+
+   11. The random programs do not read the entries
+   internal/e2e/smith_test.go
+     - ^### (KI-
+     + ^#### (KI-
+   $ go test ./internal/e2e -run TestOpenIssues
+   the test fails (exit code 1)
+      --- FAIL: TestOpenIssues 
+          smith_test.go:81: open: map[], want map[testdata/smith/0007.vare:KI-1 testdata/smith/0009.vare:KI-4]

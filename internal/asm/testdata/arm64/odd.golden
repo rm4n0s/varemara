@@ -1,0 +1,4 @@
+arm64/odd.s:11:1: a jump to main.a does not reach it: it is too far away, or stands at no multiple of 4
+arm64/odd.s:14:2: b: the instruction does not reach the label: it is too far away, or stands at no multiple of 4
+arm64/odd.s:15:2: bl: the instruction does not reach the label: it is too far away, or stands at no multiple of 4
+arm64/odd.s:16:2: ldr: the instruction does not reach the label: it is too far away, or stands at no multiple of 4

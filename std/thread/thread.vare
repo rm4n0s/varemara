@@ -61,6 +61,8 @@ func roundUp(n uintptr) uintptr {
 // Start, before f runs.
 //
 // vet:result 1 own
+//
+//vare:startup
 func Start(f func() cant, a mem.Allocator = context.allocator) *Thread cant StartFailed grows Started {
 	if f == nil {
 		panic("thread: Start of a nil function")

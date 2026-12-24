@@ -588,7 +588,12 @@ func validGeneric(p []byte) bool {
 			}
 			p = p[3:]
 		case 4:
-			if len(p) < 4 || p[1] < accept.lo || accept.hi < p[1] || p[2] < locb || hicb < p[2] || p[3] < locb || hicb < p[3] {
+			// Two statements, and not one as in Go: a decision has at most six
+			// conditions (SPEC §22.8, SP-8).
+			if len(p) < 4 || p[1] < accept.lo || accept.hi < p[1] {
+				return false
+			}
+			if p[2] < locb || hicb < p[2] || p[3] < locb || hicb < p[3] {
 				return false
 			}
 			p = p[4:]
@@ -649,7 +654,12 @@ func validStringGeneric(s string) bool {
 			}
 			s = s[3:]
 		case 4:
-			if len(s) < 4 || s[1] < accept.lo || accept.hi < s[1] || s[2] < locb || hicb < s[2] || s[3] < locb || hicb < s[3] {
+			// Two statements, and not one as in Go: a decision has at most six
+			// conditions (SPEC §22.8, SP-8).
+			if len(s) < 4 || s[1] < accept.lo || accept.hi < s[1] {
+				return false
+			}
+			if s[2] < locb || hicb < s[2] || s[3] < locb || hicb < s[3] {
 				return false
 			}
 			s = s[4:]

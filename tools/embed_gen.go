@@ -16,6 +16,7 @@ import "embed"
 //go:embed internal/dump/cant.vare internal/dump/load.vare internal/dump/main.vare
 //go:embed internal/ide/complete.vare internal/ide/memory.vare internal/ide/query.vare internal/ide/refs.vare internal/ide/snapshot.vare
 //go:embed internal/record/record.vare
+//go:embed internal/workdir/workdir.vare
 //go:embed lsp/completion.vare lsp/definition.vare lsp/hover.vare lsp/main.vare lsp/memory.vare lsp/protocol.vare lsp/references.vare lsp/rename.vare lsp/rpc.vare lsp/server.vare lsp/signature.vare lsp/symbols.vare lsp/text.vare
 //go:embed mod/download.vare mod/get.vare mod/git.vare mod/main.vare mod/tidy.vare mod/vendor.vare mod/verify.vare
 //go:embed play/main.vare play/memory.vare play/page.vare play/run.vare play/server.vare
@@ -30,5 +31,5 @@ import "embed"
 //go:embed routes/internal/report/io.vare routes/internal/report/report.vare routes/internal/report/write.vare
 //go:embed routes/internal/text/text.vare
 //go:embed vet/main.vare
-//go:embed vet/checks/bymessage.vare vet/checks/checks.vare vet/checks/contractflow.vare vet/checks/copylock.vare vet/checks/deferblock.vare vet/checks/doublefree.vare vet/checks/helpers.vare vet/checks/ignore.vare vet/checks/lostmemory.vare vet/checks/memory.vare vet/checks/missingownership.vare vet/checks/ownership.vare vet/checks/printf.vare vet/checks/selfassign.vare vet/checks/shadow.vare vet/checks/stackescape.vare vet/checks/stdmethods.vare vet/checks/structtag.vare vet/checks/unreachable.vare vet/checks/useafterfree.vare vet/checks/util.vare vet/checks/viewfree.vare vet/checks/wrongallocator.vare
+//go:embed vet/checks/bymessage.vare vet/checks/checks.vare vet/checks/contractflow.vare vet/checks/copylock.vare vet/checks/deferblock.vare vet/checks/doublefree.vare vet/checks/helpers.vare vet/checks/ignore.vare vet/checks/loopshare.vare vet/checks/lostmemory.vare vet/checks/memory.vare vet/checks/missingownership.vare vet/checks/ownership.vare vet/checks/printf.vare vet/checks/selfassign.vare vet/checks/shadow.vare vet/checks/stackescape.vare vet/checks/stdmethods.vare vet/checks/structtag.vare vet/checks/unreachable.vare vet/checks/useafterfree.vare vet/checks/util.vare vet/checks/viewfree.vare vet/checks/wrongallocator.vare
 var FS embed.FS

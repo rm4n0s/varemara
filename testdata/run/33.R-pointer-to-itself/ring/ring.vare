@@ -1,0 +1,24 @@
+// Package ring has types that contain themselves for the program beside it.
+package ring
+
+// N is named before M here, and after it in the program.
+type N *M
+type M *N
+
+type Link *struct {
+	Next Link
+	Name string
+}
+
+// Last is the last one of a chain.
+func Last(l Link) Link {
+	for l.Next != nil {
+		l = l.Next
+	}
+	return l
+}
+
+// Turn returns what m and n point to.
+func Turn(n N, m M) (M, N) { return *n, *m }
+
+var First Link

@@ -61,6 +61,9 @@ const (
 
 	Ownership = "ownership"
 
+	// LoopShare is the check of what the passes of a loop share (SPEC §5, §5.2).
+	LoopShare = "loopshare"
+
 	// MissingOwnership is the audit of SPEC §27.5: it runs only when it is named.
 	MissingOwnership = "missingownership"
 )
@@ -75,7 +78,7 @@ const ignoreName = "ignore"
 // Allocates: the list is a block of a.
 func Names(a mem.Allocator = context.allocator) []string {
 	first := joined(context.temp, []string{Printf, LostMemory, DeferBlock, CopyLock, Unreachable, SelfAssign}, []string{StructTag, Shadow, ByMessage, ViewFree, StdMethods})
-	return joined(a, first, []string{DoubleFree, UseAfterFree, WrongAllocator, StackEscape, Ownership})
+	return joined(a, first, []string{DoubleFree, UseAfterFree, WrongAllocator, StackEscape, Ownership, LoopShare})
 }
 
 // Optional returns the names of the checks that run only when they are named: the audit of the
@@ -217,6 +220,8 @@ func (p *pass) run(name string) {
 		stackEscape(p)
 	case Ownership:
 		ownership(p)
+	case LoopShare:
+		loopShare(p)
 	case MissingOwnership:
 		missingOwnership(p)
 	}

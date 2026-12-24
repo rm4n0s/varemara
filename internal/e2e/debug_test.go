@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rm4n0s/varemara/internal/testutil"
 )
@@ -71,17 +72,42 @@ func nativePrograms(t *testing.T) map[string]string {
 
 // TestDebugVerify builds every program of testdata/run and every example with
 // debug information, natively, and asks llvm-dwarfdump to check what was
-// written: it finds no error.
+// written: it finds no error. For arm64 it does so for the programs with vectors, whose
+// functions have both kinds of frame, the examples and the programs of the debugger tests.
 func TestDebugVerify(t *testing.T) {
 	dwarfdump := needDwarfdump(t)
 	compiler := testutil.BuildLinuxCompiler(t)
 	dirs := nativePrograms(t)
+	type build struct {
+		dir   string
+		flags []string // of another target than linux/amd64
+	}
+	builds := map[string]build{}
+	arm64 := testutil.NativeCrossVariants(t)
+	entries, err := os.ReadDir(debugDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		dirs["debug/"+entry.Name()] = filepath.Join(debugDir, entry.Name())
+	}
+	for name, dir := range dirs {
+		builds[name] = build{dir: dir}
+		_, err := os.Stat(filepath.Join(dir, "simd"))
+		if len(arm64) > 0 && (err == nil || strings.Contains(name, "/")) && testutil.LeftOut(t, arm64[0], dir) == "" {
+			builds[name+"-arm64"] = build{dir, arm64[0].Flags}
+		}
+	}
 	t.Run("programs", func(t *testing.T) {
-		for _, name := range slices.Sorted(maps.Keys(dirs)) {
+		for _, name := range slices.Sorted(maps.Keys(builds)) {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
-				program := testutil.BuildLinuxProgram(t, compiler, dirs[name], "-debug")
-				verifyDebug(t, dwarfdump, program)
+				b := builds[name]
+				if b.flags == nil {
+					verifyDebug(t, dwarfdump, testutil.BuildLinuxProgram(t, compiler, b.dir, "-debug"))
+					return
+				}
+				verifyDebug(t, dwarfdump, testutil.BuildProgram(t, compiler, b.dir, append([]string{"-debug"}, b.flags...)...))
 			})
 		}
 	})
@@ -167,59 +193,120 @@ var (
 	gdbProcess = regexp.MustCompile(`process \d+`)
 )
 
+// startLine is a line of the file of the library that starts every program: it is in
+// each backtrace, and moves with every change of that file.
+var startLine = regexp.MustCompile(`(\bstart_hosted\.vare):\d+`)
+
 // TestDebugGDB runs gdb on the programs of testdata/debug with the commands of
 // their gdb.txt: break, run, backtrace and the like. What gdb says is the
 // golden file, after the addresses are taken out. It is what the gdb of the machine says: another version may word a line differently.
 // covers: VR-2363
 func TestDebugGDB(t *testing.T) {
 	testutil.NeedNative(t) // no gdb helps a machine that cannot run the program
-	gdb := needTool(t, "gdb")
+	eachDebugged(t, func(t *testing.T, compiler, dir string) {
+		program := testutil.BuildProgram(t, compiler, dir, "-debug", "-backend", "native")
+		compareGolden(t, filepath.Join(dir, "want.txt"), askGDB(t, dir, filepath.Join(dir, "gdb.txt"), program))
+	})
+}
+
+// TestDebugGDBARM64 is TestDebugGDB for arm64: the emulator runs the program and does what
+// gdb asks for (its flag -g), so gdb joins a program that has started in the place of
+// starting it. The golden files are want-arm64.txt.
+// covers native-arm64: VR-2354 VR-2357 VR-2360 VR-3351
+func TestDebugGDBARM64(t *testing.T) {
+	flags := testutil.NativeCrossVariants(t)
+	if len(flags) == 0 {
+		t.Skip("there is no emulator for arm64")
+	}
+	runner := testutil.Runner(t, flags[0].Target)
+	eachDebugged(t, func(t *testing.T, compiler, dir string) {
+		program := testutil.BuildProgram(t, compiler, dir, append([]string{"-debug"}, flags[0].Flags...)...)
+		// The name of a socket has room for 108 bytes.
+		work, err := os.MkdirTemp("", "gdb")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(work) })
+		socket, commands := filepath.Join(work, "s"), filepath.Join(work, "gdb.txt")
+		text := strings.Replace(string(readFile(t, filepath.Join(dir, "gdb.txt"))), "run\n", "target remote "+socket+"\ncontinue\n", 1)
+		if err := os.WriteFile(commands, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cmd := testutil.Timed(t, 120, runner.Command[0], append(slices.Clone(runner.Command[1:]), "-g", socket, program)...)
+		cmd.Env = append(os.Environ(), "VAREMARA_PRINT_FD=1")
+		var out bytes.Buffer
+		cmd.Stdout = &out // the emulator has words of its own for the end
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		for range 600 {
+			if _, err := os.Stat(socket); err == nil {
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		got := askGDB(t, dir, commands, program)
+		// What the program printed stands behind it. It ends by itself, or with gdb.
+		_ = cmd.Wait()
+		got = append(got, out.Bytes()...)
+		compareGolden(t, filepath.Join(dir, "want-arm64.txt"), bytes.ReplaceAll(got, []byte(socket), []byte("SOCKET")))
+	})
+}
+
+// eachDebugged runs the test for each directory of testdata/debug.
+func eachDebugged(t *testing.T, test func(t *testing.T, compiler, dir string)) {
+	t.Helper()
 	entries, err := os.ReadDir(debugDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	printers, err := filepath.Abs("../../scripts/gdb/varemara.py")
-	if err != nil {
-		t.Fatal(err)
-	}
+	needTool(t, "gdb")
 	compiler := testutil.BuildCompiler(t)
 	for _, entry := range entries {
 		if !entry.IsDir() {
 			continue
 		}
-		name := entry.Name()
-		t.Run(name, func(t *testing.T) {
+		t.Run(entry.Name(), func(t *testing.T) {
 			t.Parallel()
-			dir, err := filepath.Abs(filepath.Join(debugDir, name))
+			dir, err := filepath.Abs(filepath.Join(debugDir, entry.Name()))
 			if err != nil {
 				t.Fatal(err)
 			}
-			program := testutil.BuildProgram(t, compiler, dir, "-debug", "-backend", "native")
-			args := []string{"-q", "-batch", "-nx",
-				"-ex", "set pagination off", "-ex", "set confirm off", "-ex", "set width 0", "-ex", "set height 0",
-				"-ex", "set style enabled off", "-ex", "set disable-randomization on"}
-			// A program with a file "printers" is read with the printers of
-			// scripts/gdb/varemara.py (step 43.2).
-			if _, err := os.Stat(filepath.Join(dir, "printers")); err == nil {
-				args = append(args, "-ex", "source "+printers)
-			}
-			args = append(args, "-x", filepath.Join(dir, "gdb.txt"), program)
-			cmd := testutil.Timed(t, 600, gdb, args...)
-			// The files are named by their place in the module, and gdb finds
-			// them from the root of it.
-			cmd.Dir = dir
-			cmd.Env = append(os.Environ(), "DEBUGINFOD_URLS=", "LC_ALL=C")
-			var out bytes.Buffer
-			cmd.Stdout, cmd.Stderr = &out, &out
-			if err := cmd.Run(); err != nil {
-				t.Fatalf("gdb: %v\n%s", err, out.String())
-			}
-			got := gdbAddress.ReplaceAll(out.Bytes(), []byte("0xADDR"))
-			got = gdbProcess.ReplaceAll(got, []byte("process PID"))
-			got = bytes.ReplaceAll(got, []byte(program), []byte("PROGRAM"))
-			compareGolden(t, filepath.Join(dir, "want.txt"), got)
+			test(t, compiler, dir)
 		})
 	}
+}
+
+// askGDB returns what gdb says of the program with the commands of the file, without
+// what differs from run to run.
+func askGDB(t *testing.T, dir, commands, program string) []byte {
+	t.Helper()
+	printers, err := filepath.Abs("../../scripts/gdb/varemara.py")
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"-q", "-batch", "-nx",
+		"-ex", "set pagination off", "-ex", "set confirm off", "-ex", "set width 0", "-ex", "set height 0",
+		"-ex", "set style enabled off", "-ex", "set disable-randomization on"}
+	// A program with a file "printers" is read with the printers of
+	// scripts/gdb/varemara.py (step 43.2).
+	if _, err := os.Stat(filepath.Join(dir, "printers")); err == nil {
+		args = append(args, "-ex", "source "+printers)
+	}
+	cmd := testutil.Timed(t, 600, "gdb", append(args, "-x", commands, program)...)
+	// The files are named by their place in the module, and gdb finds
+	// them from the root of it.
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "DEBUGINFOD_URLS=", "LC_ALL=C")
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("gdb: %v\n%s", err, out.String())
+	}
+	got := gdbAddress.ReplaceAll(out.Bytes(), []byte("0xADDR"))
+	got = gdbProcess.ReplaceAll(got, []byte("process PID"))
+	got = startLine.ReplaceAll(got, []byte("$1:LINE"))
+	return bytes.ReplaceAll(got, []byte(program), []byte("PROGRAM"))
 }
 
 // compareGolden compares what a debugger said with the golden file, which
@@ -299,6 +386,7 @@ func withoutPlaces(said []byte, program string) []byte {
 	said = bytes.ReplaceAll(said, []byte(program), []byte("PROGRAM"))
 	said = gdbAddress.ReplaceAll(said, []byte("0xADDR"))
 	said = lldbProcess.ReplaceAll(said, []byte("Process PID"))
+	said = startLine.ReplaceAll(said, []byte("$1:LINE"))
 	return lldbOffset.ReplaceAll(said, []byte(" + OFFSET at "))
 }
 

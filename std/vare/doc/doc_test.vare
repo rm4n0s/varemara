@@ -389,7 +389,7 @@ func TestText(t *testing.T) {
 	if x := tree.Decls[2].(*ast.GenDecl); Text(x.Doc, a) != "Three.\nFour." {
 		t.Errorf("Text with a directive in it = %q", Text(x.Doc, a))
 	}
-	if !IsExported("Name") || !IsExported("Zed") || !IsExported("A") || IsExported("name") || IsExported("") || IsExported("_X") {
+	if !IsExported("Name") || !IsExported("Zed") || !IsExported("A") || IsExported("name") || IsExported("") || IsExported("_X") || !IsExported("Élan") || !IsExported("Ωmega") || IsExported("élan") || IsExported("世界") {
 		t.Errorf("IsExported")
 	}
 }

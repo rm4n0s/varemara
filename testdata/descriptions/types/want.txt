@@ -548,7 +548,7 @@ type "func(main.Point, main.Point) float64"
           [1]: &type "main.Point"
         Out: 1
           [0]: &type "float64"
-        Shape: 44
+        Shape: 46
       Any:
         Typ: &type "func(main.Point, main.Point) float64"
 
@@ -564,7 +564,7 @@ type "func(*main.Point, int, int)"
           [0]: &type "*main.Point"
           [1]: &type "int"
           [2]: &type "int"
-        Shape: 46
+        Shape: 48
       Any:
         Typ: &type "func(*main.Point, int, int)"
 
@@ -584,7 +584,7 @@ type "func(main.Top, string, ...int) (string, int)"
           [0]: &type "string"
           [1]: &type "int"
         Flags: 1
-        Shape: 49
+        Shape: 51
       Any:
         Typ: &type "func(main.Top, string, ...int) (string, int)"
 

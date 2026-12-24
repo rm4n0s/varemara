@@ -13,13 +13,12 @@ import (
 )
 
 // The CPU profile (SPEC §25.6, step 43.4): "varemara test -cpuprofile file"
-// writes the profile of the tests, and the tool of tools/prof and "go tool pprof"
+// writes the profile of the tests, and "varemara prof" and "go tool pprof"
 // read it. The package testdata/vtest/43.4-cpuprofile has a function Hot that
 // nearly all of the time of its test is spent in.
 
 const (
 	hotPackage = vtestData + "43.4-cpuprofile"
-	profTool   = "../../tools/prof"
 )
 
 // profileBackends are the ways to build the program of the tests; a C compiler
@@ -92,7 +91,7 @@ type profRow struct {
 // here), and returns its rows.
 func profRows(t *testing.T, file string) []profRow {
 	t.Helper()
-	code, stdout, stderr := runCommand("run", profTool, "--", file)
+	code, stdout, stderr := runCommand("prof", file)
 	if code != exitOK || stderr != "" {
 		t.Fatalf("prof: exit %d, stderr %q", code, stderr)
 	}
@@ -180,9 +179,11 @@ func TestCPUProfileErrors(t *testing.T) {
 	t.Run("a directory that is not there", func(t *testing.T) {
 		needHost(t, hotPackage)
 		file := filepath.Join(t.TempDir(), "no", "such", "dir", "cpu.prof")
-		code, stdout, _ := runCommand("test", "-backend", hostBackend(), "-cpuprofile", file, hotPackage)
-		if code != 1 || !strings.Contains(stdout, "testing: cannot start the CPU profile: ") || !strings.HasSuffix(stdout, "FAIL\nFAIL\t43.4-cpuprofile\n") {
-			t.Errorf("exit %d, stdout %q", code, stdout)
+		var stdout, stderr bytes.Buffer
+		code, err := dispatch([]string{"test", "-backend", hostBackend(), "-cpuprofile", file, hotPackage}, &stdout, &stderr)
+		appErr, ok := errors.FromError(err)
+		if code != exitError || !ok || !appErr.HasRoute("dispatch->cmdTest->placeProfiles->newProfile->Output.Create.ProfileWriteFailed") || appErr.Metadata["file"] != file || stdout.Len() > 0 {
+			t.Errorf("exit %d, %v, stdout %q", code, err, &stdout)
 		}
 		if _, err := os.Stat(file); err == nil {
 			t.Errorf("the file was made")

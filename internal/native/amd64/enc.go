@@ -5,64 +5,24 @@ import (
 	"math"
 
 	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/native/fix"
+	"github.com/rm4n0s/varemara/internal/native/walk"
 )
 
 // FixKind says how the bytes of a Fixup are filled in.
-type FixKind uint8
+type FixKind = fix.Kind
 
+// The kinds of this processor.
 const (
-	// Rel32 is a signed number of 32 bits: the address of the symbol, plus
-	// the addend, minus the address of the four bytes themselves.
-	Rel32 FixKind = iota
-	// Abs64 is the address of the symbol plus the addend, in 64 bits.
-	Abs64
-	// Abs32 is the same in 32 bits, which the address must fit without a
-	// sign. Only data of the assembler has it.
-	Abs32
+	Rel32 = fix.Rel32
+	Abs64 = fix.Abs64
+	Abs32 = fix.Abs32
 )
 
-// Size returns the number of bytes that a fixup of this kind fills in.
-func (k FixKind) Size() int {
-	if k == Abs64 {
-		return 8
-	}
-	return 4
-}
-
 // Fixup is a place in the code that holds zeros until the address of a
-// symbol is known. Its meaning is that of a relocation of ELF, whose addend
-// is the same number.
-type Fixup struct {
-	Offset int32 // of the first byte to fill in
-	Kind   FixKind
-	Branch bool  // a Rel32 of a call or a jump of 64-bit code, which an object file marks as such
-	Sym    int32 // the number that the caller gave the symbol
-	Addend int64
-}
-
-// Apply fills the place of f in code in, where place is the address that the
-// byte at f.Offset will have and target is the address of the symbol. It
-// reports false, and changes nothing, when the distance or the address does
-// not fit.
-func (f Fixup) Apply(code []byte, place, target uint64) bool {
-	v := target + uint64(f.Addend)
-	switch f.Kind {
-	case Abs64:
-		binary.LittleEndian.PutUint64(code[f.Offset:], v)
-		return true
-	case Abs32:
-		if v > math.MaxUint32 {
-			return false
-		}
-	default:
-		v -= place
-		if int64(v) != int64(int32(v)) {
-			return false
-		}
-	}
-	binary.LittleEndian.PutUint32(code[f.Offset:], uint32(v))
-	return true
-}
+// symbol is known.
+type Fixup = fix.Fixup
 
 // Label is a place in the code of one Buf, made by NewLabel. The zero Label
 // is none.
@@ -94,6 +54,9 @@ type Buf struct {
 	bits32  bool
 	avx     bool   // see SetAVX
 	vecLen  VecLen // see SetVecLen
+	stack   depth
+	track   bool            // backs is wanted
+	backs   []walk.BackJump // the jumps to code in front of them
 }
 
 // Len returns the number of bytes so far, which is the position of the next
@@ -118,6 +81,10 @@ func (b *Buf) SetAVX(on bool) { b.avx, b.vecLen = on, L128 }
 // SetVecLen says how long the vectors are that those methods work on when
 // they write a VEX prefix (SetAVX). Without one it must be L128.
 func (b *Buf) SetVecLen(l VecLen) { b.vecLen = l }
+
+// TrackBacks forgets the jumps back that it noted, and says whether it notes those that
+// come.
+func (b *Buf) TrackBacks(on bool) { b.track, b.backs = on, b.backs[:0] }
 
 // NewLabel returns a label that has no place yet.
 func (b *Buf) NewLabel() Label {
@@ -175,6 +142,9 @@ func (b *Buf) FinishLabels() error {
 // the opcode short with one of 8 bits. A short of 0 says that there is none.
 func (b *Buf) branch(long opcode, short byte, l Label) {
 	info := &b.labels[l-1]
+	if b.track && info.at >= 0 && short != 0 { // a call of a label has no short form
+		b.backs = append(b.backs, walk.BackJump{At: int32(len(b.Code)), To: info.at})
+	}
 	if info.at >= 0 && short != 0 {
 		if d := int(info.at) - (len(b.Code) + 2); d >= math.MinInt8 {
 			b.Code = append(b.Code, short, byte(d))

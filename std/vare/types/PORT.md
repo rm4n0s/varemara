@@ -244,6 +244,14 @@ Part B of step 42.7:
 | `[]Type{v}` and `[][]*term{{{typ: t}}}` in a struct that is kept | `one[Type](a, v)`, `one(a, one(a, ptr(a, term{typ: t})))` | the backing array of a literal is a variable of the function (QUESTIONS 652: the address sanitizer found the one of `constraintType`) |
 | the test files `generic_test.go` and `vector_test.go` | `generic_test.vare` and `vector_test.vare`, with `methodNames` for the `range methodOps` of `checkMethods` | |
 
+Since the review of M30 (SPEC §25.8, VR-3199, QUESTIONS 2301), in the mode of an editor (`Config.IDE`) alone, which `internal/types` does not have:
+
+| Go | Here | Why |
+|---|---|---|
+| an instance hangs on its declaration (`Func.Instances`, `TypeName.Instances`), also when another package made it | the package whose check made it has it: `Info.MadeFuncs`, `Info.MadeTypes` (`instMaker`, `apart`, `argScope`, `ownMethod` in `instantiate.vare`) | an editor frees the check of a package and keeps the packages that it imports: an instance in one of them would be memory that is gone |
+| a mistake inside an instance is of the package that declares it | also in `Info.Elsewhere` of the package that made the instance, a list of `Mistake` | it goes with the call that made it |
+| two instances of one generic type are identical when they are one object | also when they are of one declaration with identical type arguments (`identical`) | two packages have each their own; without the mode there is one of them, and nothing changes |
+
 ## Left out
 
 | What | Why |

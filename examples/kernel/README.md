@@ -27,4 +27,4 @@ The script builds the kernel with the native backend, which needs no assembler, 
 
 **How it is started.** QEMU's `-kernel` takes an ELF file of 64 bits with a PVH note: the section `.note.pvh`, an ELF note of the owner `Xen` with the type 18, whose value is the address to jump to. The compiler puts sections named `.note.*` where a loader looks for them, and sections named `.boot` in front of all code. The multiboot way is not used: QEMU refuses a 64-bit file for it.
 
-**What it does without.** There is no heap, so `context.allocator` is the pool, which `kmain` sets first. There is no standard error output, so `println` does not exist and a panic goes to `vr_os_panic`, which the kernel has in `kernel.vare`. An exported function starts with an empty context, the handler of the interrupt too.
+**What it does without.** There is no heap, so `context.allocator` is the pool, which `kmain` sets first. There is no standard error output, so `println` does not exist and a panic goes to the panic handler of the kernel, `onPanic` with `//vare:panic` in `kernel.vare`. An exported function starts with an empty context, the handler of the interrupt too.

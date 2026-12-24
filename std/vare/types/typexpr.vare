@@ -130,7 +130,9 @@ func (check *Checker) typInternal(e ast.Expr) Type {
 		}
 		length := check.arrayLength(e.Len)
 		elem := check.varType(e.Elt)
-		return NewArray(elem, length)
+		arr := NewArray(elem, length)
+		check.later(ptr(context.allocator, sizeCheck{e.Pos(), arr}))
+		return arr
 
 	case *ast.SliceType:
 		return NewSlice(check.varType(e.Elt))
@@ -150,7 +152,9 @@ func (check *Checker) typInternal(e ast.Expr) Type {
 		return NewPointer(check.varType(e.X))
 
 	case *ast.StructType:
-		return check.structType(e)
+		s := check.structType(e)
+		check.later(ptr(context.allocator, sizeCheck{e.Pos(), s}))
+		return s
 
 	case *ast.FuncType:
 		sig := check.funcType(nil, e)

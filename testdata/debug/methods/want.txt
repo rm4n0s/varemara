@@ -8,8 +8,8 @@ Breakpoint 1.2, main.Rect.Area () at main.vare:11
 #2  0xADDR in main.main.func1 () at main.vare:36
 #3  0xADDR in main.apply (f=...) at main.vare:30
 #4  0xADDR in main.main () at main.vare:35
-#5  0xADDR in runtime.runMain () at std/runtime/start_hosted.vare:39
-#6  0xADDR in runtime.rt0 (c=1, v=0xADDR) at std/runtime/start_hosted.vare:31
+#5  0xADDR in runtime.runMain () at std/runtime/start_hosted.vare:LINE
+#6  0xADDR in runtime.rt0 (c=1, v=0xADDR) at std/runtime/start_hosted.vare:LINE
 #7  0xADDR in _start ()
 
 Breakpoint 1.1, main.Rect.Area (r=...) at main.vare:12
@@ -20,8 +20,8 @@ Breakpoint 1.1, main.Rect.Area (r=...) at main.vare:12
 #3  0xADDR in main.main.func1 () at main.vare:36
 #4  0xADDR in main.apply (f=...) at main.vare:30
 #5  0xADDR in main.main () at main.vare:35
-#6  0xADDR in runtime.runMain () at std/runtime/start_hosted.vare:39
-#7  0xADDR in runtime.rt0 (c=1, v=0xADDR) at std/runtime/start_hosted.vare:31
+#6  0xADDR in runtime.runMain () at std/runtime/start_hosted.vare:LINE
+#7  0xADDR in runtime.rt0 (c=1, v=0xADDR) at std/runtime/start_hosted.vare:LINE
 #8  0xADDR in _start ()
 main_Rect_Area + 61 in section .text of PROGRAM
 

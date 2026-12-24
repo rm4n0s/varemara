@@ -1,0 +1,80 @@
+// What the compiler checks of the body of a panic handler (SPEC §22.10), in a program
+// without a profile too: it never returns, and it asks for no memory, neither itself nor
+// in a function that it can call.
+//
+// covers: VR-2057 VR-2058 VR-3238 VR-3239
+package main
+
+import (
+	"fmt"
+	"mem"
+	"os"
+	"runtime"
+)
+
+var (
+	names  map[string]int
+	lines  [dynamic]string
+	screen device = printer{}
+	text   [256]byte
+)
+
+type device interface {
+	show(s string)
+}
+
+type printer struct{}
+
+func (p printer) show(s string) { lines = append(lines, s) } // ERROR "the panic handler onPanic asks for memory: onPanic->printer.show"
+
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	names["panics"] = 1         // ERROR "the panic handler onPanic asks for memory: onPanic"
+	x := new(int)               // ERROR "asks for memory: onPanic (SPEC §22.10)"
+	b := make([]byte, 4)        // ERROR "asks for memory: onPanic (SPEC §22.10)"
+	f := clone(func() { *x++ }) // ERROR "asks for memory: onPanic (SPEC §22.10)"
+	f()
+	place := here() // ERROR "asks for memory: onPanic (SPEC §22.10)"
+	free(place)
+	println(len(b), len(own(context.allocator))) // ERROR "the panic handler onPanic calls a function that takes a mem.Allocator: onPanic->own"
+	screen.show("a")
+	deep(p)
+	if err := risky(p.Line); err != nil {
+		return // ERROR "the panic handler onPanic returns: there is nothing to go back to"
+	}
+	func() {
+		return // that of the literal
+	}()
+	switch p.Kind {
+	case runtime.PanicCall:
+		os.Exit(3)
+	case runtime.PanicIndex:
+		for {
+			if p.Line > 3 {
+				break
+			}
+		}
+	default:
+		runtime.Exit(4)
+	}
+} // ERROR "the panic handler onPanic comes to its end: every way through it ends in "for { }" without a break, or in a call of a function with //vare:noreturn, such as runtime.Exit"
+
+func own(a mem.Allocator) string { return "" }
+
+func deep(p *runtime.Panic) { deeper(p) }
+
+func deeper(p *runtime.Panic) {
+	println(fmt.Sprintf("%s", p.Message)) // ERROR "calls a function that takes a mem.Allocator: onPanic->deep->deeper->fmt.Sprintf"
+	n := p.Text(text[:])
+	print(n)
+}
+
+func risky(n int) cant Bad {
+	if n < 0 {
+		fail Bad("a line below zero") // ERROR "asks for memory: onPanic->risky"
+	}
+}
+
+func main() {
+	panic("x")
+}

@@ -1,0 +1,44 @@
+// Package limits is run with -evidence-limit 3: the limit comes in the middle of a group of records that waited, and in front of one.
+package limits
+
+import "testing"
+
+func broken() cant Broken { fail Broken("broken") }
+
+// above and outer pass the error on, or keep it: the same error leaves one, two or three functions.
+func above(ways int) cant {
+	err := broken()
+	if ways == 1 {
+		free(err)
+		return
+	}
+	fail err
+}
+
+func outer(ways int) cant {
+	err := above(ways)
+	if ways == 2 {
+		free(err)
+		return
+	}
+	if err != nil {
+		fail err
+	}
+}
+
+func all(t *testing.T) {
+	for _, ways := range []int{1, 2, 3} {
+		if err := outer(ways); err != nil {
+			if !err.HasRoute(broken.Broken) {
+				t.Error("the route")
+			}
+			free(err)
+		}
+	}
+}
+
+// TestMiddle writes "fail" and "exit" of the first error, and "fail" of the second, which waited since it is the first one again until it leaves a function more.
+func TestMiddle(t *testing.T) { all(t) }
+
+// TestAfter has errors that are like earlier ones when nothing is written any more.
+func TestAfter(t *testing.T) { all(t) }

@@ -1,0 +1,160 @@
+Step 36.5: threads, the heap and atomic operations on arm64
+===========================================================
+
+1. Eight threads that count in one variable and in a map behind a mutex, and the code of the
+   addition:
+
+   package main
+   
+   import (
+   	"fmt"
+   	"runtime"
+   	"sync"
+   	"sync/atomic"
+   	"thread"
+   )
+   
+   var (
+   	total atomic.Int64
+   	mu    sync.Mutex
+   	seen  = map[int]int{}
+   )
+   
+   func count(id int) {
+   	for i := range 50000 {
+   		total.Add(1)
+   		if i%100 == 0 {
+   			mu.Lock()
+   			seen[i]++
+   			mu.Unlock()
+   		}
+   	}
+   	_ = id
+   }
+   
+   func main() {
+   	var threads [8]*thread.Thread
+   	for i := range threads {
+   		t, err := thread.Start(func() cant { count(i) })
+   		if err != nil {
+   			panic("no thread")
+   		}
+   		threads[i] = t
+   	}
+   	for i := range threads {
+   		if err := threads[i].Join(); err != nil {
+   			panic("a thread failed")
+   		}
+   	}
+   	fmt.Println(total.Load(), len(seen), seen[0], runtime.PageSize())
+   }
+
+   $ ./varemara run -backend native -target linux/arm64 ./count
+   400000 500 8 4096
+   $ ./varemara build -backend native -target linux/arm64 -o count-arm64 ./count
+   $ llvm-objdump -d --disassemble-symbols=sync__atomic_AddInt64 count-arm64 | grep -B2 -A1 stlxr
+     419e7c:      	ldaxr	x0, [x9]
+     419e80:      	add	x0, x0, x1
+     419e84:      	stlxr	w15, x0, [x9]
+     419e88:      	cbnz	w15, 0x419e7c <sync__atomic_AddInt64+0x2c>
+   $ ./varemara version -targets | head -2
+   linux/amd64: native, through C (gcc, clang)
+   linux/arm64: native, through C (clang with -sysroot)
+
+2. Every atomic statement on six types against what Go works out, and which instructions stand in
+   the code; the numbers of the runtime against the headers of C; the runner:
+
+   --- PASS: TestARM64Atomics
+       --- PASS: TestARM64Atomics/int8
+       --- PASS: TestARM64Atomics/uint16
+       --- PASS: TestARM64Atomics/int32
+       --- PASS: TestARM64Atomics/uint32
+       --- PASS: TestARM64Atomics/int64
+       --- PASS: TestARM64Atomics/uint64
+   PASS
+   ok  	github.com/rm4n0s/varemara/internal/native
+   --- PASS: TestFindRunner
+       --- PASS: TestFindRunner/this_machine
+       --- PASS: TestFindRunner/this_machine_by_its_name
+       --- PASS: TestFindRunner/a_command_for_this_machine
+       --- PASS: TestFindRunner/the_emulator
+       --- PASS: TestFindRunner/the_other_emulator
+       --- PASS: TestFindRunner/with_a_sysroot
+       --- PASS: TestFindRunner/with_the_variable
+       --- PASS: TestFindRunner/a_command_for_another_machine
+       --- PASS: TestFindRunner/no_emulator
+       --- PASS: TestFindRunner/a_system_without_one
+       --- PASS: TestFindRunner/no_target
+   --- PASS: TestKernelNumbers
+       --- PASS: TestKernelNumbers/amd64
+       --- PASS: TestKernelNumbers/arm64
+   --- PASS: TestTargetLines
+       --- PASS: TestTargetLines/every_compiler
+       --- PASS: TestTargetLines/clang_alone
+       --- PASS: TestTargetLines/none
+   PASS
+   ok  	github.com/rm4n0s/varemara/internal/build
+
+3. The size of a page out of what a kernel gives a program (varemara test -v std/runtime for arm64):
+
+   backend: native
+   --- PASS: TestPageSizeBehind
+   PASS
+   ok  	runtime
+
+4. The tests of the 182 packages of std that have tests, natively for arm64 in the emulator
+   (varemara test -no-ledger -backend native -target linux/arm64 std/...):
+
+   172 of 182 packages pass
+   std/c: uses C (step 36.6)
+   std/html/template: calls through reflect (step 36.9)
+   std/image/color: calls through reflect (step 36.9)
+   std/image/draw: calls through reflect (step 36.9)
+   std/os/signal: receives signals (step 36.9)
+   std/reflect: calls through reflect (step 36.9)
+   std/runtime/pprof: receives signals (step 36.9)
+   std/testing/fuzzhost: calls through reflect (step 36.9)
+   std/testing/quick: calls through reflect (step 36.9)
+   std/text/template: calls through reflect (step 36.9)
+
+5. Breakages: each change is made, the test that should see it runs, and the change is
+   taken back. Each one makes a test fail.
+
+    1. a swap does not ask whether it wrote
+       noticed: FAIL: 36.5-atomic-threads does not end: the lock of sync is a swap
+    2. an addition does not ask either
+       noticed: --- FAIL: TestHammer32 (0.00s)
+    3. compare and swap does not ask either
+       noticed: --- FAIL: TestHammer32 (0.00s)
+    4. a loaded word is read without an order
+       noticed: --- FAIL: TestARM64Atomics (0.65s)
+    5. a word is stored without an order
+       noticed: --- FAIL: TestARM64Atomics (0.83s)
+    6. ldaxr is ldxr
+       noticed: --- FAIL: TestARM64Atomics (0.54s)
+    7. stlxr is stxr
+       noticed: --- FAIL: TestARM64Atomics (0.65s)
+    8. a value that is expected keeps its sign
+       noticed: --- FAIL: TestARM64Atomics (0.46s)
+    9. and is or
+       noticed: --- FAIL: TestARM64Atomics (0.72s)
+   10. compare and swap says what it read
+       noticed: --- FAIL: TestARM64Atomics (0.46s)
+   11. an addition gives the value from before
+       noticed: --- FAIL: TestARM64Atomics (0.71s)
+   12. the size of a page is taken from another pair
+       noticed: --- FAIL: TestKernelNumbers (3.29s)
+   13. the search for it begins behind the arguments
+       noticed: --- FAIL: TestPageSizeBehind (0.00s)
+   14. a number that is a value is taken for one of a pair
+       noticed: --- FAIL: TestPageSizeBehind (0.00s)
+   15. nothing asks for the size of a page
+       noticed: --- FAIL: TestPageSizeBehind (0.00s)
+   16. a program does not learn that it runs in an emulator
+       noticed: --- FAIL: TestFindRunner (0.00s)
+   17. version -targets does not say native
+       noticed: --- FAIL: TestTargetLines (0.00s)
+   18. and and or do not ask whether they wrote
+       noticed: --- FAIL: TestRun (9.13s)
+   19. std/runtime is skipped for its file about signals
+       noticed: --- FAIL: TestSkippedOn (0.00s)

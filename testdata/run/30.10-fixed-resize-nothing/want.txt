@@ -1,0 +1,6 @@
+the next block has another address: true
+a block after its Free too: true 7
+and after a block of no bytes: true
+used: 1
+used: 16
+used: 0

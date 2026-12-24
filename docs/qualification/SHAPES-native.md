@@ -38,13 +38,13 @@ The code follows the calling convention of System V for x86-64. `rbp` is the fra
 
 What lies in the frame gets its place in this order, downwards from `rbp`: each time the offset grows by the size of the thing and is then rounded up to its alignment.
 
-1. **The words that came as arguments**, 8 bytes each, in the order of the convention: the parameters, and behind the first one the address for the result, when the result is a struct or an array (when there is no parameter, or only one, it is the last). An integer, a pointer or a truth value is one word in the next of `rdi`, `rsi`, `rdx`, `rcx`, `r8`, `r9`; a float is one in the next of `xmm0` to `xmm7`; a struct or an array is one word, its address, as an integer is. A word that finds no register is on the stack of the caller, the first one at `[rbp + 16]`, and goes through `rax`. A parameter of no bytes is no word.
+1. **The words that came as arguments**, 8 bytes each, in the order of the convention: the parameters, and behind the first one the address for the result, when the result is a struct or an array (when there is no parameter, or only one, it is the last). An integer, a pointer or a truth value is one word in the next of `rdi`, `rsi`, `rdx`, `rcx`, `r8`, `r9`; a float is one in the next of `xmm0` to `xmm7`; a struct or an array is one word, its address, as an integer is. A word that finds no register is on the stack of the caller, the first one at `[rbp + 16]`, and goes through `rax`. A parameter of no bytes is no word, and lies where the words before it end; a result of no bytes has no address.
 2. **A copy of each parameter that is a struct or an array**, in the order of the parameters. All other parameters live where their word is.
 3. **The variables**, in their order.
 4. **What a statement keeps** while it is worked out. Its places are free again after the statement.
 5. At the lower end, from `rsp` upwards, **the arguments on the stack** of the calls of the function.
 
-After the parameters the bytes from the last variable up to the first one are made zero at once, the gaps between them included. Then come the statements, and behind the last one always **the end**: `leave`, `ret`. A `return` has an end of its own.
+After the parameters the bytes from the last variable up to where the parameters and their copies end are made zero at once, the gaps between them included. Then come the statements, and behind the last one always **the end**: `leave`, `ret`. A `return` has an end of its own.
 
 ```lowered
 func @nothing "nothing" () void {
@@ -926,6 +926,93 @@ func @cpuFeatures "cpuFeatures" () uint32 {
 	ret
 	leave
 	ret
+```
+
+The function has no other form than this one, byte for byte. It is the only code that the compiler writes without a function of the lowered form. The bits of the result are those of `internal/cpu`: 1 SSSE3, 2 SSE4.1, 4 SSE4.2, 8 AVX, 16 AVX2, 32 BMI2, 64 AES, 128 PCLMUL, 256 SHA. `esi` is 1 when the system saves the registers `ymm`, and AVX and AVX2 count only then.
+
+```cpu
+53                    push rbx
+45 31 c0              xor r8d, r8d
+31 c0                 xor eax, eax
+31 c9                 xor ecx, ecx
+0f a2                 cpuid
+41 89 c1              mov r9d, eax
+b8 01 00 00 00        mov eax, 1
+31 c9                 xor ecx, ecx
+0f a2                 cpuid
+41 89 ca              mov r10d, ecx
+31 f6                 xor esi, esi
+41 f7 c2 00 00 00 08  test r10d, 134217728
+0f 84 0f 00 00 00     je 0x37
+31 c9                 xor ecx, ecx
+0f 01 d0              xgetbv
+83 e0 06              and eax, 6
+83 f8 06              cmp eax, 6
+40 0f 94 c6           sete sil
+44 89 d0              mov eax, r10d
+d1 e8                 shr eax, 1
+83 e0 01              and eax, 1
+f7 d8                 neg eax
+25 80 00 00 00        and eax, 128
+41 09 c0              or r8d, eax
+44 89 d0              mov eax, r10d
+c1 e8 09              shr eax, 9
+83 e0 01              and eax, 1
+f7 d8                 neg eax
+83 e0 01              and eax, 1
+41 09 c0              or r8d, eax
+44 89 d0              mov eax, r10d
+c1 e8 13              shr eax, 19
+83 e0 01              and eax, 1
+f7 d8                 neg eax
+83 e0 02              and eax, 2
+41 09 c0              or r8d, eax
+44 89 d0              mov eax, r10d
+c1 e8 14              shr eax, 20
+83 e0 01              and eax, 1
+f7 d8                 neg eax
+83 e0 04              and eax, 4
+41 09 c0              or r8d, eax
+44 89 d0              mov eax, r10d
+c1 e8 19              shr eax, 25
+83 e0 01              and eax, 1
+f7 d8                 neg eax
+83 e0 40              and eax, 64
+41 09 c0              or r8d, eax
+44 89 d0              mov eax, r10d
+c1 e8 1c              shr eax, 28
+83 e0 01              and eax, 1
+21 f0                 and eax, esi
+f7 d8                 neg eax
+83 e0 08              and eax, 8
+41 09 c0              or r8d, eax
+41 83 f9 07           cmp r9d, 7
+0f 82 3d 00 00 00     jb 0xe7
+b8 07 00 00 00        mov eax, 7
+31 c9                 xor ecx, ecx
+0f a2                 cpuid
+89 d8                 mov eax, ebx
+c1 e8 05              shr eax, 5
+83 e0 01              and eax, 1
+21 f0                 and eax, esi
+f7 d8                 neg eax
+83 e0 10              and eax, 16
+41 09 c0              or r8d, eax
+89 d8                 mov eax, ebx
+c1 e8 08              shr eax, 8
+83 e0 01              and eax, 1
+f7 d8                 neg eax
+83 e0 20              and eax, 32
+41 09 c0              or r8d, eax
+89 d8                 mov eax, ebx
+c1 e8 1d              shr eax, 29
+83 e0 01              and eax, 1
+f7 d8                 neg eax
+25 00 01 00 00        and eax, 256
+41 09 c0              or r8d, eax
+44 89 c0              mov eax, r8d
+5b                    pop rbx
+c3                    ret
 ```
 
 ## Operations on one value
@@ -3816,52 +3903,55 @@ func @callForFloat32 "callForFloat32" (%ctx *Context, %f func(*Context) float32)
 
 ```lowered
 func @callWithStruct "callWithStruct" (%ctx *Context, %f func(*Context, Pair, Large) Pair, %p *Pair, %q *Large) void {
-	(*%p) = call %f(%ctx, (*%p), (*%q))
+	var %t Pair
+	%t = call %f(%ctx, (*%p), (*%q))
 }
 ```
 ```asm
 	push rbp
 	mov rbp, rsp
-	mov r11d, 160
+	mov r11d, 192
 	sub rsp, r11
 	mov qword [rbp - 8], rdi
 	mov qword [rbp - 16], rsi
 	mov qword [rbp - 24], rdx
 	mov qword [rbp - 32], rcx
+	lea rax, [rbp - 48]
+	mov qword [rax], 0
+	mov qword [rax + 8], 0
 	lea rax, [rbp - 16]
 	mov rax, qword [rax]
-	mov qword [rbp - 40], rax
+	mov qword [rbp - 56], rax
 	lea rax, [rbp - 8]
 	mov rax, qword [rax]
-	mov qword [rbp - 48], rax
-	lea rax, [rbp - 24]
-	mov rax, qword [rax]
-	mov qword [rbp - 56], rax
+	mov qword [rbp - 64], rax
+	lea rax, [rbp - 48]
+	mov qword [rbp - 72], rax
 	lea rax, [rbp - 24]
 	mov rax, qword [rax]
 	mov rcx, rax
-	lea rax, [rbp - 72]
+	lea rax, [rbp - 88]
 	mov rdx, qword [rcx]
 	mov qword [rax], rdx
 	mov rdx, qword [rcx + 8]
 	mov qword [rax + 8], rdx
-	lea rax, [rbp - 72]
-	mov qword [rbp - 80], rax
+	lea rax, [rbp - 88]
+	mov qword [rbp - 96], rax
 	lea rax, [rbp - 32]
 	mov rax, qword [rax]
 	mov rcx, rax
-	lea rax, [rbp - 152]
+	lea rax, [rbp - 168]
 	mov rdi, rax
 	mov rsi, rcx
 	mov ecx, 72
 	rep movsb
-	lea rax, [rbp - 152]
-	mov qword [rbp - 160], rax
-	mov rdi, qword [rbp - 48]
-	mov rsi, qword [rbp - 56]
-	mov rdx, qword [rbp - 80]
-	mov rcx, qword [rbp - 160]
-	mov rax, qword [rbp - 40]
+	lea rax, [rbp - 168]
+	mov qword [rbp - 176], rax
+	mov rdi, qword [rbp - 64]
+	mov rsi, qword [rbp - 72]
+	mov rdx, qword [rbp - 96]
+	mov rcx, qword [rbp - 176]
+	mov rax, qword [rbp - 56]
 	call rax
 	leave
 	ret
@@ -4024,6 +4114,82 @@ func @panicsWithoutContext "panicsWithoutContext" () void {
 	mov r11d, 0
 	sub rsp, r11
 	ud2
+	leave
+	ret
+```
+
+**`at <n>`** behind a `panic`, or behind a `notnil`, is a part of the number of the kind: 256 times `n` is added to it.
+
+```lowered
+func @panicsAtAPlace "panicsAtAPlace" (%ctx *Context) void {
+	panic DivideByZero() at 17
+}
+```
+```asm
+	push rbp
+	mov rbp, rsp
+	mov r11d, 64
+	sub rsp, r11
+	mov qword [rbp - 8], rdi
+	lea rax, [rbp - 8]
+	mov rax, qword [rax]
+	mov qword [rbp - 16], rax
+	mov eax, 4353
+	mov qword [rbp - 24], rax
+	mov eax, 0
+	mov qword [rbp - 32], rax
+	mov eax, 0
+	mov qword [rbp - 40], rax
+	mov eax, 0
+	mov qword [rbp - 48], rax
+	mov rdi, qword [rbp - 16]
+	mov rsi, qword [rbp - 24]
+	mov rdx, qword [rbp - 32]
+	mov rcx, qword [rbp - 40]
+	mov r8, qword [rbp - 48]
+	call runtime_check
+	ud2
+	leave
+	ret
+```
+
+**`notnil`**, which only a program with the safety profile has (SPEC §22.8, SP-10), works out the pointer, `test rax, rax`, and goes with `jne` over the call that `panic NilPointer()` is.
+
+```lowered
+func @notNil "notNil" (%ctx *Context, %p *int64) void {
+	notnil %p
+}
+```
+```asm
+	push rbp
+	mov rbp, rsp
+	mov r11d, 64
+	sub rsp, r11
+	mov qword [rbp - 8], rdi
+	mov qword [rbp - 16], rsi
+	lea rax, [rbp - 16]
+	mov rax, qword [rax]
+	test rax, rax
+	jne .1
+	lea rax, [rbp - 8]
+	mov rax, qword [rax]
+	mov qword [rbp - 24], rax
+	mov eax, 11
+	mov qword [rbp - 32], rax
+	mov eax, 0
+	mov qword [rbp - 40], rax
+	mov eax, 0
+	mov qword [rbp - 48], rax
+	mov eax, 0
+	mov qword [rbp - 56], rax
+	mov rdi, qword [rbp - 24]
+	mov rsi, qword [rbp - 32]
+	mov rdx, qword [rbp - 40]
+	mov rcx, qword [rbp - 48]
+	mov r8, qword [rbp - 56]
+	call runtime_check
+	ud2
+.1:
 	leave
 	ret
 ```

@@ -24,10 +24,14 @@ func (g *Gen) stmt(s lower.Stmt) {
 		g.assign(s.Dst, s.Src)
 
 	case *lower.CallStmt:
+		g.flow.Statement(s)
 		g.call(s.Dst, s.Fn, s.Args)
 
 	case *lower.Atomic:
 		g.atomic(s)
+
+	case *lower.NilCheck:
+		g.nilCheck(s)
 
 	case *lower.If:
 		g.ifStmt(s)
@@ -35,9 +39,11 @@ func (g *Gen) stmt(s lower.Stmt) {
 	case *lower.Loop:
 		top, after := b.NewLabel(), b.NewLabel()
 		b.Bind(top)
+		loop := g.flow.Loop(b.Len(), s)
 		g.labels = append(g.labels, openLabel{s.Label, after})
 		g.stmts(s.Body)
 		g.labels = g.labels[:len(g.labels)-1]
+		g.flow.Back(b.Len(), loop)
 		b.Jmp(top)
 		b.Bind(after)
 
@@ -62,6 +68,7 @@ func (g *Gen) stmt(s lower.Stmt) {
 		g.leave()
 
 	case *lower.Panic:
+		g.flow.Statement(s)
 		g.panicNow(s)
 
 	case *lower.VecStore:
@@ -80,7 +87,7 @@ func (g *Gen) ifStmt(s *lower.If) {
 		if p, ok := s.Then[0].(*lower.Panic); ok {
 			at := b.NewLabel()
 			g.jump(s.Cond, true, at)
-			g.cold = append(g.cold, coldPanic{at, p})
+			g.cold = append(g.cold, coldPanic{at, p, p})
 			return
 		}
 	}
@@ -98,12 +105,20 @@ func (g *Gen) ifStmt(s *lower.If) {
 	b.Bind(after)
 }
 
+// nilCheck ends the program when the pointer is nil. The code of that stands behind
+// the function, as for the other checks (ifStmt).
+func (g *Gen) nilCheck(s *lower.NilCheck) {
+	at := g.Buf.NewLabel()
+	g.jump(&lower.Binary{Op: lower.Eq, X: s.Ptr, Y: &lower.Const{Typ: s.Ptr.Type()}}, true, at)
+	g.cold = append(g.cold, coldPanic{at, s.Panic(), s})
+}
+
 // panicNow ends the program through the runtime.
 func (g *Gen) panicNow(s *lower.Panic) {
 	if ctx := g.fn.Context(); g.check != nil && ctx != nil {
 		args := []lower.Expr{
 			&lower.Load{X: &lower.LocalRef{Local: ctx}},
-			&lower.Const{Typ: lower.Int32Type, Bits: uint64(s.Kind)},
+			&lower.Const{Typ: lower.Int32Type, Bits: uint64(s.Number())},
 		}
 		for _, a := range s.Args {
 			args = append(args, &lower.Convert{To: lower.Int64Type, X: a})
@@ -310,6 +325,7 @@ func (g *Gen) call(dst lower.Place, fn lower.Expr, exprs []lower.Expr) {
 	g.clearUpper()
 	switch {
 	case named:
+		g.flow.Call(b.Len(), name.Fn)
 		if name.Fn.Variadic > 0 {
 			// A function with a "..." reads in al how many of its
 			// arguments came in the registers of floats.
@@ -317,9 +333,11 @@ func (g *Gen) call(dst lower.Place, fn lower.Expr, exprs []lower.Expr) {
 		}
 		b.CallSym(g.syms.Symbol(name.Fn))
 	case target.Base != NoReg:
+		g.flow.Call(b.Len(), nil)
 		b.CallM(target)
 	default:
 		g.simpleTo(RAX, fn)
+		g.flow.Call(b.Len(), nil)
 		b.CallR(RAX)
 	}
 
@@ -356,8 +374,8 @@ func (g *Gen) keep(r Reg) Mem {
 func (g *Gen) largeArg(a *argument) {
 	load, isLoad := a.expr.(*lower.Load)
 	if isLoad {
-		if p, ok := load.X.(*lower.LocalRef); ok && g.locals[p.Local].byAddr {
-			a.from, a.done = MemB(RBP, g.locals[p.Local].off), true
+		if p, ok := load.X.(*lower.LocalRef); ok && g.vars.Slots[p.Local].ByAddr {
+			a.from, a.done = MemB(RBP, g.vars.Slots[p.Local].Off), true
 			return
 		}
 		if v, ok := load.X.(*lower.GlobalRef); ok && v.Global.ReadOnly {
@@ -365,7 +383,7 @@ func (g *Gen) largeArg(a *argument) {
 			return
 		}
 		if l := root(load.X); l != nil {
-			if s := g.locals[l]; !s.addressed && !s.byAddr {
+			if s := g.vars.Slots[l]; !s.Addressed && !s.ByAddr {
 				if m, ok := g.direct(load.X); ok {
 					a.from = m
 					return

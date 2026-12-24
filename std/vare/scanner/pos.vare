@@ -105,6 +105,11 @@ func (s *Set) Remove(f *File) {
 	}
 }
 
+// End returns how many positions the set has given to files, those that Remove took out
+// included. A Pos holds 2,147,483,647 of them: a program that adds and removes files for as long
+// as it runs starts a new set before that (tools/internal/ide).
+func (s *Set) End() int { return s.next }
+
 // Files returns the files of the set in the order they were added. The slice
 // is a view of the table of the set: it is good until the next Add.
 func (s *Set) Files() []*File { return s.files[:] }

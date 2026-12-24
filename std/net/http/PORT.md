@@ -294,7 +294,7 @@ The tests of `transport_test.go` that are not ported, each with its reason:
 
 How the ported ones differ from Go's: what Go runs for HTTP/1, HTTPS and HTTP/2 runs for all three (`bothH2` in `transport_x_test.vare`, 24 tests; the tests of `transport_test.vare` run HTTP/1 only, as noted in "HTTP/2"). `Request.Cancel`, the method `CancelRequest` and the contexts are all the token of `context.cancel`. Where Go has hooks of its tests (the connections that are idle, the time limit of a `CONNECT`, the end of a reading goroutine), the test looks at the fields of the `Transport`, holds the server back or cancels a token. `TestTransportNoReuseAfterEarlyResponse` and the two tests of the draining of a body send the end from another thread, since `Close` waits for it. `TestTransportFlushesBodyChunks` and the tests of `Expect: 100-continue` use a server on the loopback address. `TestTransportRejectsAlphaPort`, `TestTransportDialPreservesNetOpProxyError` and `TestMissingStatusNoPanic` look at tags, not at texts and types of errors. `TestTransportRequestWriteRoundTrip` does not count `ReadFrom`, which there is not. `TestTLSServerClosesConnection` tries 5 times, `TestTransportReuseConnEmptyResponseBody` 10, `TestTransportPersistConnContextLeakMaxConnsPerHost` has 32 threads, and `TestErrorWriteLoopRace` 100 rounds.
 
-Besides these, `TestClientRequestFormats`, `TestDefaultClient`, `TestClientCancel`, `TestClientErrors`, `TestRedirectCopiesNoAddedHeader`, `TestTransportAltProtoCannotRewind` and nine more tests in `transport_test.vare` are of this port: what a request and a response cannot be, the tags with their routes, the cancelling at every place, many threads with one `Transport`, and who frees what. The tests pass under the thread sanitizer.
+Besides these, `TestClientRequestFormats`, `TestDefaultClient`, `TestClientCancel`, `TestClientErrors`, `TestRedirectCopiesNoAddedHeader`, `TestTransportAltProtoCannotRewind`, `TestBodyCloseDuringLastRead` and nine more tests in `transport_test.vare` are of this port: what a request and a response cannot be, the tags with their routes, the cancelling at every place, many threads with one `Transport`, and who frees what. The tests pass under the thread sanitizer.
 
 Compared once besides, when the client was ported, with programs that are not kept: a program with this client against a server of Go 1.27.3, with bodies of 3 MB, an answer before the body was read, gzip, the five kinds of redirects, a trailer, a 103 before a 204, and a body that came in pieces.
 
@@ -333,6 +333,7 @@ Compared once besides, when the client was ported, with programs that are not ke
 - **The token of the server ends no write of the response.** A client may close its side and read on, and it gets the whole answer, as in Go. A token that the handler made and put into `context.cancel` ends a write that waits, as it ends every other call that waits; in Go a context does not end a write of a response.
 - **`TimeoutHandler`** runs the handler on a thread of its own. The answer of a handler that is too slow is sent at once, but the connection is free for the next request only when the handler has returned, since it uses the request. In Go the handler goes on alone. A handler that returns when its time is over gets the answer 503; in Go either answer can come then.
 - **The functions of `RegisterOnShutdown`** run one after the other. In Go each has a goroutine.
+- **`Shutdown` and a connection of HTTP/2 that is just beginning.** A connection whose handshake ends while `Shutdown` runs is told to end as the others are. Go tells only those that it knows at that moment, and its `Shutdown` waits until the client of such a connection goes away.
 - **`Close`** breaks the connections off and their threads close them, so it does not wait for them, and `Shutdown` does not wait for the threads of the connections that it closes: both may be called in a handler, on such a thread. `Free` waits for all of them, and is what a program calls before the `Server`, its `Memory` or a tree of outcomes goes (SPEC §17.5).
 - **A message of the log about a wrong call of a handler** (`superfluous response.WriteHeader call`) names the line of the function that made it, not the line of the call.
 - A response has no `ReadFrom`: `io.Copy` of a file goes through `Write`, and not through `sendfile`.
@@ -417,7 +418,7 @@ The protocol is `net/http/internal/http2` (its `PORT.md`); `http2.go` of Go is `
 - The connections, their buffers and the threads are memory of `Server.Memory` and `Transport.Memory`. Each request and each response of the server is an arena, freed after the handler returns. A response of the client is an arena of the allocator of the call.
 - **Who frees what (client).** The caller closes the `Body`, then `Response.Free` gives back the arena, and the `ClientResponse` of the pool with it (`Response.h2`); `Transport.Free` is last. A `Request` that was sent must live until the body was closed.
 - A connection of HTTP/2 has a thread that reads, one that writes, one for each running request (of the client) or each running handler (of the server), and short ones; they are all joined by `Free` or by the end of the connection.
-- `Response.TLS` of a response of HTTP/2 points into the connection of the pool, and is good until that connection is closed (the pool gives it back when it is idle for `IdleConnTimeout`, or at `Transport.Free`). Copy it to keep it.
+- `Response.TLS` of a response of HTTP/2 points into the connection of the pool, which is not given back before `Response.Free`, also when it is closed and out of the pool.
 
 ### Changed
 
@@ -450,7 +451,7 @@ The files that are of this port, and not Go's:
 | `http2_test.vare` | 9 | the choice by ALPN in five combinations (`TestH2ChoiceOfProtocol`), the tags of the `http2ResponseWriter` (`BodyNotAllowed`, `ContentLength`, `Push`, `Timeout`), the `RoundTripper` that skips, `TestTransportAutomaticHTTP2`, `TestAutomaticHTTP2Serve`, `TestServerHTTP2Disabled`, `TestIssue58237`, a server that is freed at once |
 | `http2_e2e_test.vare` | 15 | over TCP and TLS: 8 threads of 50 requests with bodies of 0 to 200 KB, checked byte by byte; a response with `Flush`; trailers both ways; `Expect: 100-continue`; the cancelling by a token; `CloseIdleConnections`; bodies that are not read; the limit of streams; a server that closes in the middle of a body; `Shutdown` with open streams; 2000 requests one after the other with the tracking allocators (no growth); `MaxConnsPerHost`; clients that send garbage, a wrong preface, frames that are too large or wrong, and an idle connection at `Shutdown`; server push, with a client that allows it |
 | `http2_transport_test.vare` | 15 | the tests of `transport_test.go` of the package `http2` that need `net/http` (12 of the 48 that part 3 left, and the three of `transport_test.go` of `net/http` for connections of HTTP/2: `TestDontCacheBrokenHTTP2Conn`, `TestIdleConnH2Crash` and `TestTransportDecrementConnWhenIdleConnRemoved`) |
-| `http2_trace_test.vare` | 1 | `Request.Trace` over HTTP/1 and HTTP/2: `GetConn`, `GotConn` (`Reused`, `WasIdle`), `GotFirstResponseByte`, `WroteRequest` |
+| `http2_trace_test.vare` | 2 | `Request.Trace` over HTTP/1 and HTTP/2: `GetConn`, `GotConn` (`Reused`, `WasIdle`), `GotFirstResponseByte`, `WroteRequest`; and that the hooks follow a redirect and a user in the URL (`TestRequestTraceFollows`) |
 | `curl_test.vare` | 6 | `curl --http2 -k` against a server of this package: GET, POST, two URLs on one connection, 1 MB both ways, a trailer, and the fallback to HTTP/1.1; skipped when `curl` is not there or has no HTTP/2 |
 
 Of the 48 tests that part 3 left (`internal/http2/PORT.md`), the ones ported by name are `TestH2TransportReusesConns`, `...Path`, `...Body`, `...FullDuplex`, `...DisableKeepAlives`, `...DisableKeepAlivesConcurrency`, `...RequestsLowServerLimit`, `...NoRaceOnRequestObjectAfterRequestComplete`, `...ResponseWithoutConsumingBody` (`TestTransportResponseAndResetWithoutConsumingBodyRace`), `...FrameBufferReuse`, `...ConnectRequest`, and `TestH2IdleConnTimeout` (of `TestIdleConnTimeout`). Not ported:
@@ -471,7 +472,7 @@ Of the 48 tests that part 3 left (`internal/http2/PORT.md`), the ones ported by 
 ### Questions that this part leaves
 
 1. **HTTP/2 without TLS (h2c).** Not wired. Recommended: leave it out until a program needs it; the package has the settings.
-2. **`Response.TLS` of HTTP/2** points into the connection of the pool. Recommended: keep; copy to keep.
+2. **`Response.TLS` of HTTP/2** points into the connection of the pool, which the response keeps until it is freed. Recommended: keep.
 3. **The TLS sessions of a name are shared** until `Transport.Free` while HTTP/2 is on. Recommended: keep.
 4. **A connection of HTTP/2 is never evicted** when `MaxConns` is reached (the server counts it as serving), and is not closed except by `Close`, `Shutdown` or an idle timeout. Recommended: keep.
 5. **`ErrAbortHandler` and `panic`** of a handler of HTTP/2: not there, as for HTTP/1.
@@ -495,7 +496,7 @@ What could keep the package out of a program: the compiler links by reachability
 | Go | Here | Why |
 |---|---|---|
 | `Open(name string) (File, error)` of `FileSystem` | `Open(name string, a mem.Allocator = context.allocator) File cant` | the file is memory of `a`, which its `Close` gives back |
-| `Readdir(count int) ([]fs.FileInfo, error)` of `File` | `Readdir(count int, a mem.Allocator = context.allocator) []fs.FileInfo cant EOF` | new memory: the list and its names are one block |
+| `Readdir(count int) ([]fs.FileInfo, error)` of `File` | `Readdir(count int, a mem.Allocator = context.allocator) []fs.FileInfo cant EOF` | new memory: the list and its names are one block. Go returns the end beside the last files, here the call after them has it (`TestFSReaddirInPieces`) |
 | the file of `Dir.Open` is an `*os.File` | a type that wraps an `os.File` | `os.File` is a value, and its `Readdir` takes no allocator |
 | `FS(fsys fs.FS) FileSystem` | it returns a value; the address of the variable that holds it is the `FileSystem` | an interface that is kept holds a pointer |
 | `FileServer(root)`, `FileServerFS(root)`, `NewFileTransport(fsys)`, `NewFileTransportFS(fsys)` | with `a mem.Allocator = context.allocator`, and pointers as results | `free(x, a)` gives them back. A `Dir` is copied into the handler; another `FileSystem` stays the program's |
@@ -542,4 +543,4 @@ Go has no assembly for these files.
 | `range_test.go` | 2 | 2 | the rows of `TestParseRangeLimit` for `GODEBUG` |
 | `filetransport_test.go` | 2 | 2 | |
 
-Three tests are of this port: `TestDirOpenInvalidPath`, `TestFSWithoutSeek` and `TestFileTransportClose`. `TestDirJoin` uses a file that it makes, where Go's reads `/etc/hosts`; `TestEmptyDirOpenCWD` and `TestServeFileFromCWD` open `fs_test.vare`. The files of `testdata` are Go's.
+Four tests are of this port: `TestDirOpenInvalidPath`, `TestFSReaddirInPieces`, `TestFSWithoutSeek` and `TestFileTransportClose`. `TestDirJoin` uses a file that it makes, where Go's reads `/etc/hosts`; `TestEmptyDirOpenCWD` and `TestServeFileFromCWD` open `fs_test.vare`. The files of `testdata` are Go's.

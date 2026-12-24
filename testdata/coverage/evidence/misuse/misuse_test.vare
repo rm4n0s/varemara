@@ -1,0 +1,15 @@
+// Package misuse starts a run, ends it and closes the stream before the package testing opens it: the stream has nothing but its head.
+package misuse
+
+import (
+	"runtime"
+	"testing"
+)
+
+func init() {
+	run := runtime.EvidenceStart("early", nil, 0)
+	runtime.EvidenceEnd(run, true)
+	runtime.EvidenceClose()
+}
+
+func TestNothing(t *testing.T) { runtime.EvidenceMark("nobody sees it") }

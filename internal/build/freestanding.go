@@ -3,7 +3,7 @@ package build
 import (
 	"debug/elf"
 	"debug/macho"
-	"os"
+	"io"
 	"path/filepath"
 	"strings"
 
@@ -25,9 +25,6 @@ const TargetFreestanding = "freestanding/amd64"
 // hookPrefix is the start of the names of what the program supplies to its
 // runtime (std/runtime/os_freestanding.vare).
 const hookPrefix = "vr_os_"
-
-// panicHook is the one that every program has: the text of a panic goes there.
-const panicHook = "vr_os_panic"
 
 // randomHook gives the random bytes of crypto/rand.
 const randomHook = "vr_os_random"
@@ -92,8 +89,6 @@ func checkHooks(pkgs []*Package, prog *lower.Program, res *Result) {
 	for _, f := range prog.Funcs {
 		switch {
 		case !strings.HasPrefix(f.Extern, hookPrefix) || supplied[f.Extern]:
-		case f.Extern == panicHook:
-			res.Diags.Add(pos, "freestanding: %s is not supplied: the program says what happens with the text of a panic (SPEC §13.1)", f.Extern)
 		case f.Extern == randomHook:
 			res.Diags.Add(pos, "freestanding: random bytes are asked for (crypto/rand) but %s is not supplied (SPEC §13.1)", f.Extern)
 		default:
@@ -104,30 +99,25 @@ func checkHooks(pkgs []*Package, prog *lower.Program, res *Result) {
 
 // buildFreestanding writes the program natively: as an object file, or as an
 // executable when the options name its entry.
-func buildFreestanding(opts Options, pkgs []*Package, prog *lower.Program, res *Result) error {
+func buildFreestanding(opts Options, pkgs []*Package, prog *lower.Program, added libraryObjects, ask *stackAsk, res *Result) error {
 	opts.Timings.start(StageGenerate)
-	objects := assembly(pkgs)
-	calls, err := reflectCallObjects(opts.Loader.Std, prog, res)
-	if err != nil || res.Diags.Len() > 0 {
-		return err
-	}
-	objects = append(objects, calls...)
+	objects := append(assembly(pkgs), added.calls...)
 	if opts.Entry != "" {
 		exe := obj.ExeOptions{Base: opts.Base}
-		img, err := native.Compile(prog, native.Objects{Program: objects}, native.Options{Entry: opts.Entry, Exe: exe, CPU: opts.CPU, Checked: opts.Checked, Rules: opts.Rules, Debug: debugOf(opts, pkgs, res.Set), Linking: func() { opts.Timings.start(StageLink) }})
-		if err != nil {
+		img, err := native.Compile(prog, native.Objects{Program: objects}, native.Options{Entry: opts.Entry, Exe: exe, CPU: opts.CPU, Checked: opts.Checked, Rules: opts.Rules, Facts: ask.native(), Debug: debugOf(opts, pkgs, res.Set), Linking: func() { opts.Timings.start(StageLink) }})
+		if err != nil || ask.nativeDone(res) {
 			return err
 		}
 		opts.Timings.start(StageWrite)
 		if opts.Keep != "" {
-			if err := keepImage(opts.Keep, img, exe); err != nil {
+			if err := opts.keepImage(img, exe); err != nil {
 				return err
 			}
 		}
-		return writeExecutable(opts.Output, img, exe)
+		return writeExecutable(opts.out, img, exe)
 	}
-	unit, err := native.CompileUnitWith(prog, native.Options{CPU: opts.CPU, Checked: opts.Checked, Rules: opts.Rules, Debug: debugOf(opts, pkgs, res.Set), Linking: func() { opts.Timings.start(StageLink) }})
-	if err != nil {
+	unit, err := native.CompileUnitWith(prog, native.Options{CPU: opts.CPU, Checked: opts.Checked, Rules: opts.Rules, Facts: ask.native(), Debug: debugOf(opts, pkgs, res.Set), Linking: func() { opts.Timings.start(StageLink) }})
+	if err != nil || ask.nativeDone(res) {
 		return err
 	}
 	units := []*obj.Unit{unit}
@@ -138,18 +128,7 @@ func buildFreestanding(opts Options, pkgs []*Package, prog *lower.Program, res *
 		return err
 	}
 	opts.Timings.start(StageWrite)
-	file, err := os.Create(opts.Output)
-	if err != nil {
-		return errors.NewErr(obj.TagObjectWriteFailed, err).SetMetadata("file", opts.Output)
-	}
-	if err := obj.WriteObject(file, unit); err != nil {
-		_ = file.Close()
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return errors.NewErr(obj.TagObjectWriteFailed, err).SetMetadata("file", opts.Output)
-	}
-	return nil
+	return opts.out.create(obj.TagObjectWriteFailed, 0o644, func(w io.Writer) error { return obj.WriteObject(w, unit) })
 }
 
 // noLoopCalls keeps gcc from writing a loop that copies or clears memory as a
@@ -159,41 +138,50 @@ func buildFreestanding(opts Options, pkgs []*Package, prog *lower.Program, res *
 const noLoopCalls = "-fno-tree-loop-distribute-patterns"
 
 // freestandingC builds the program through C into one object file: program.c
-// in the directory work, joined with the object files of its assembly.
-func freestandingC(cc, mode, work string, opts Options, srcs, assembled []string) error {
+// in the directory work, joined with the object files of its assembly. With
+// crypto the file has functions of std/crypto and gets their flags.
+func freestandingC(cc Compiler, mode, work string, opts Options, srcs, assembled []string, crypto bool, ask *stackAsk, res *Result) error {
 	flags := append(opts.ccFlags(cc, mode, opts.Debug), "-ffreestanding", "-fno-stack-protector", "-mno-red-zone", "-fno-pic", "-c")
-	flags = without(flags, "-pthread")
+	flags = append(without(flags, "-pthread"), prefixMap(work, "."))
 	// No check that the processor has them: the program has no system to say it
 	// to, and starts in code of its own.
-	flags = append(flags, cpuFlags(opts.CPU, Arch(opts.Target), false)...)
+	flags = append(flags, cpuFlags(opts.CPU, targetOf(opts.Target, "").Processor, false)...)
 	if takesFlag(cc, noLoopCalls) {
 		flags = append(flags, noLoopCalls)
 	}
-	srcs, err := compileCrypto(cc, work, flags, srcs)
-	if err != nil {
+	if opts.Profile != "" || opts.asksStack() {
+		flags = append(flags, stackFlags(cc, false)...)
+	}
+	if crypto {
+		flags = cryptoFlags(flags)
+	}
+	srcs, done, err := ask.throughC(cc, work, without(flags, "-c"), srcs, res)
+	if err != nil || done {
 		return err
 	}
-	// The functions of std/crypto are an object file already.
+	if srcs, err = compileCrypto(opts.context(), cc, work, flags, srcs); err != nil {
+		return err
+	}
+	// The functions of std/crypto are an object file already, or in the one file, and with a question about
+	// the stack the others are too.
 	assembled = append(assembled, srcs[1:]...)
 	srcs = srcs[:1]
-	if len(assembled) == 0 {
-		if err := RunCC(cc, flags, srcs, opts.Output); err != nil {
-			return err
-		}
-		if err := checkObject(cc, opts.Output); err != nil {
-			_ = os.Remove(opts.Output) // the error says what matters
-			return err
-		}
-		return nil
-	}
 	object := filepath.Join(work, "program.o")
-	if err := RunCC(cc, flags, srcs, object); err != nil {
+	if srcs[0] != object {
+		if len(assembled) == 0 {
+			if err := RunCC(opts.context(), work, cc, flags, srcs, opts.out.Temp, work); err != nil {
+				return err
+			}
+			return checkObject(cc.Path, opts.out.Temp)
+		}
+		if err := RunCC(opts.context(), work, cc, flags, srcs, object, work); err != nil {
+			return err
+		}
+	}
+	if err := checkObject(cc.Path, object); err != nil {
 		return err
 	}
-	if err := checkObject(cc, object); err != nil {
-		return err
-	}
-	return RunCC(cc, []string{"-nostdlib", "-no-pie", "-r"}, append([]string{object}, assembled...), opts.Output)
+	return RunCC(opts.context(), work, cc, []string{"-nostdlib", "-no-pie", "-r"}, append([]string{object}, assembled...), opts.out.Temp, work)
 }
 
 // checkObject returns an error when the object file that the C compiler wrote for

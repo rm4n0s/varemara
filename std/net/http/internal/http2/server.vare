@@ -135,6 +135,7 @@ func isClientGone(err error) bool {
 type Server struct {
 	mu          sync.Mutex
 	activeConns map[*serverConn]struct{}
+	stopping    bool          // startGracefulShutdown was called
 	alloc       mem.Allocator // nil for context.allocator
 }
 
@@ -155,6 +156,12 @@ func (s *Server) registerConn(sc *serverConn) {
 		s.activeConns = make(map[*serverConn]struct{}, s.allocator())
 	}
 	s.activeConns[sc] = struct{}{}
+	if s.stopping {
+		// startGracefulShutdown has gone through the table already: nobody else
+		// would tell this connection. (Go does not look, and its Shutdown then
+		// waits until the client goes away.)
+		sc.startGracefulShutdown()
+	}
 	s.mu.Unlock()
 }
 
@@ -173,6 +180,7 @@ func (s *Server) startGracefulShutdown() {
 		return // if the Server was used without calling ConfigureServer
 	}
 	s.mu.Lock()
+	s.stopping = true
 	for sc := range s.activeConns {
 		sc.startGracefulShutdown()
 	}
@@ -228,8 +236,8 @@ func (s *Server) Free() {
 	}
 }
 
-// GracefulShutdown asks every connection that is served to say GOAWAY to its
-// client and to end when its streams have.
+// GracefulShutdown asks every connection that is served, and every one that comes
+// later, to say GOAWAY to its client and to end when its streams have.
 func (s *Server) GracefulShutdown() {
 	s.startGracefulShutdown()
 }

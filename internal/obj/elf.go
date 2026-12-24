@@ -55,9 +55,22 @@ func (f *fileWriter) padTo(n uint64) {
 
 func (f *fileWriter) align(to uint64) { f.padTo(roundUp(f.len(), to)) }
 
+// A Machine is the processor that a file is for.
+type Machine uint8
+
+// The processors.
+const (
+	AMD64 Machine = iota // x86-64
+	ARM64
+)
+
+// machineTypes has the number of each processor in the format.
+var machineTypes = [...]uint16{AMD64: emX86_64, ARM64: emAArch64}
+
 // A header is what the ELF header says of one file.
 type header struct {
 	kind    uint16
+	machine Machine
 	entry   uint64
 	phnum   uint16
 	shoff   uint64
@@ -72,7 +85,7 @@ func (f *fileWriter) ehdr(h header) {
 	// The magic number, 64 bits, low byte first, version 1, System V.
 	f.bytes([]byte{0x7f, 'E', 'L', 'F', 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0})
 	f.u16(h.kind)
-	f.u16(emX86_64)
+	f.u16(machineTypes[h.machine])
 	f.u32(1) // the version of the format
 	f.u64(h.entry)
 	if h.phnum > 0 {

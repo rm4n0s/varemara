@@ -12,13 +12,14 @@
 # directory of DIR with what the reference and that way did. The last line has the
 # counts; the exit code is 1 when a program was kept, and 2 for a wrong flag.
 #
-# VAREMARA names the compiler; without it the one of this tree is built. A build
-# takes up to a gigabyte: -jobs is half of the processors when it is left out.
+# VAREMARA names the compiler, with varecheck beside it; without it those of this
+# tree are built. A build takes up to a gigabyte: -jobs is half of the processors
+# when it is left out.
 #
-# A way that this machine cannot build in, without a native backend for it or without
-# the compiler of C, is left out with a note, and so are the ways of a gcc that is
-# clang (on a Mac) which clang has too. One that -ways names must be there: the exit
-# code is 2 otherwise, and when fewer than two are left.
+# A way that this machine cannot build in, without a native backend for it, the
+# compiler of C or the emulator, is left out with a note, and so are the ways of a gcc
+# that is clang (on a Mac) which clang has too. One that -ways names must be there: the
+# exit code is 77 otherwise, and when fewer than two are left.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 . "$root/scripts/portable.sh"
@@ -83,7 +84,7 @@ trap 'exit 130' HUP INT TERM
 compiler=${VAREMARA:-}
 if [ -z "$compiler" ]; then
 	compiler=$work/varemara
-	(cd "$root" && go build -o "$compiler" ./cmd/varemara)
+	(cd "$root" && go build -o "$work/" ./cmd/varemara ./cmd/varecheck) # the validator lies beside the compiler
 fi
 (cd "$root" && go build -o "$work/varesmith" ./cmd/varesmith)
 
@@ -92,6 +93,7 @@ gcc_is_clang=
 if is_clang gcc; then gcc_is_clang=yes; fi
 names=()
 flags=()
+runners=() # what starts the program of each way: an emulator, or nothing
 left= # the ways that are left out
 while read -r name rest; do
 	if [ -n "$chosen" ] && [[ " $chosen " != *" $name "* ]]; then continue; fi
@@ -99,7 +101,7 @@ while read -r name rest; do
 	lacks=$(way_lacks "$compiler" $rest)
 	if [ -n "$lacks" ] && [ -n "$chosen" ]; then
 		echo "smith.sh: the way $name needs what is not here: $lacks" >&2
-		exit 2
+		exit 77
 	elif [ -n "$lacks" ]; then
 		echo "smith.sh: without the way $name, which needs $lacks" >&2
 		left="$left $name"
@@ -115,11 +117,13 @@ while read -r name rest; do
 	fi
 	names+=("$name")
 	flags+=("$rest")
+	# shellcheck disable=SC2086 # the flags are words
+	runners+=("$(way_runner $rest)")
 done <"$ways"
 if [ ${#names[@]} -eq 0 ] && [ -z "$left" ]; then usage; fi
 if [ -n "$left" ] && [ ${#names[@]} -lt 2 ]; then
 	echo "smith.sh: nothing to compare: this machine has ${#names[@]} of the ways" >&2
-	exit 2
+	exit 77
 fi
 [ -n "$keep" ] || keep=$(mktemp -d "${TMPDIR:-/tmp}/smith.XXXXXX")
 mkdir -p "$keep"
@@ -142,7 +146,8 @@ try() {
 			continue
 		fi
 		code=0
-		timeout -k 1 "$seconds" "$out" >"$out.stdout" 2>"$out.stderr" || code=$?
+		# shellcheck disable=SC2086 # without a runner there is no word
+		timeout -k 1 "$seconds" ${runners[way]} "$out" >"$out.stdout" 2>"$out.stderr" || code=$?
 		echo "$code" >"$out.exit"
 		rm -f "$out" "$out.build"
 		if [ "$code" -eq 124 ] || [ "$code" -eq 137 ]; then

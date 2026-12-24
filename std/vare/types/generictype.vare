@@ -65,8 +65,9 @@ type TypeInstance struct {
 	TypeArgs []Type    // one for each type parameter
 
 	ctx         *instCtx
-	constraints []Type // the constraint of each type parameter, with the type arguments in place
-	unfit       bool   // a type argument does not satisfy its constraint: the type is not made
+	constraints []Type     // the constraint of each type parameter, with the type arguments in place
+	unfit       bool       // a type argument does not satisfy its constraint: the type is not made
+	maker       *instMaker // the package whose check made it
 }
 
 // IsGeneric reports whether the name is the name of a type with type
@@ -209,6 +210,7 @@ func (check *Checker) genericReceiver(obj *Func, d *declInfo) bool {
 		return true
 	}
 	seen := make(map[string]bool, context.temp)
+	var names []*ast.Ident
 	for _, p := range params {
 		id, isName := unparenExpr(p).(*ast.Ident)
 		switch {
@@ -220,7 +222,9 @@ func (check *Checker) genericReceiver(obj *Func, d *declInfo) bool {
 			return true
 		}
 		seen[id.Name] = true
+		names = appendTo(names, context.temp, id)
 	}
+	check.paramsAgain(fdecl, names)
 	if fdecl.Body == nil {
 		check.errorf(fdecl.Name.Pos(), "missing function body")
 		return true
@@ -342,10 +346,14 @@ func (check *Checker) instanceType(e *ast.IndexExpr, tn *TypeName) Type {
 // a diagnostic at pos.
 func (check *Checker) typeInstance(tn *TypeName, targs []Type, pos scanner.Pos) *Named {
 	g := tn.generic
-	for _, n := range g.instances {
-		same := true
+	made, reported := &g.instances, g.reported
+	if check.apart(tn.pkg) {
+		made, reported = &check.maker.info.MadeTypes, check.maker.reported
+	}
+	for _, n := range *made {
+		same := n.inst.Origin == tn
 		for i, t := range n.inst.TypeArgs {
-			if !Identical(t, targs[i]) {
+			if !same || !Identical(t, targs[i]) {
 				same = false
 				break
 			}
@@ -374,10 +382,10 @@ func (check *Checker) typeInstance(tn *TypeName, targs []Type, pos scanner.Pos) 
 		usedAt:   pos,
 		depth:    depth,
 		outer:    check.inst,
-		reported: g.reported,
+		reported: reported,
 	})
-	named.inst = ptr(context.allocator, TypeInstance{Origin: tn, TypeArgs: targs, ctx: ctx})
-	g.instances = appendTo(g.instances, context.allocator, named)
+	named.inst = ptr(context.allocator, TypeInstance{Origin: tn, TypeArgs: targs, ctx: ctx, maker: check.maker})
+	*made = appendTo(*made, context.allocator, named)
 
 	c := check
 	var d *declInfo
@@ -387,7 +395,7 @@ func (check *Checker) typeInstance(tn *TypeName, targs []Type, pos scanner.Pos) 
 		c = check.sub(tn.pkg)
 	}
 	spec := ast.Clone(g.decl)
-	scope := NewScope(g.file, spec.Pos(), spec.End(), "type parameters")
+	scope := check.argScope(tn.pkg, g.file, spec)
 	for i, name := range g.names {
 		if name.Name == "_" || scope.Lookup(name.Name) != nil {
 			continue // reported at the declaration
@@ -485,12 +493,13 @@ func (check *Checker) fits(named *Named, pos scanner.Pos) bool {
 func (check *Checker) instanceMethods(named *Named) {
 	tn := named.inst.Origin
 	g := tn.generic
+	reported := named.inst.ctx.reported
 	if tn.pkg == check.pkg {
 		check.resolveMethods() // every method of the package stands with its type
 	}
 	for _, gm := range g.methods {
 		decl := ast.Clone(gm.decl)
-		scope := NewScope(gm.file, decl.Pos(), decl.End(), "type parameters")
+		scope := check.argScope(tn.pkg, gm.file, decl)
 		base := unparenExpr(decl.Recv.List[0].Type)
 		if star, ok := base.(*ast.StarExpr); ok {
 			base = unparenExpr(star.X)
@@ -519,7 +528,7 @@ func (check *Checker) instanceMethods(named *Named) {
 			usedAt:   named.inst.ctx.usedAt,
 			depth:    named.inst.ctx.depth,
 			outer:    named.inst.ctx.outer,
-			reported: g.reported,
+			reported: reported,
 		})
 		m.inst = ptr(context.allocator, Instance{Recv: named, TypeArgs: named.inst.TypeArgs, Decl: decl, Info: check.info, ctx: ctx, file: scope, decl: d})
 		check.inInstance(ctx, func() {
@@ -541,8 +550,8 @@ func (check *Checker) instanceMethods(named *Named) {
 			for _, f := range st.fields {
 				if f.name == m.name {
 					key := instDiag{decl.Name.Pos(), "field"}
-					if !g.reported[key] {
-						g.reported[key] = true
+					if !reported[key] {
+						reported[key] = true
 						check.errorf(decl.Name.Pos(), "field and method with the same name %s (the field is declared at %s)", m.name, check.posString(f.pos))
 					}
 				}
@@ -625,7 +634,7 @@ func (check *Checker) useMethodsOf(t Type, pos scanner.Pos, seen map[*Named]bool
 		seen[named] = true
 		if named.inst != nil {
 			for _, m := range named.allMethods() {
-				check.useMethod(m, pos)
+				check.useMethod(check.ownMethod(m, pos), pos)
 			}
 		}
 	}

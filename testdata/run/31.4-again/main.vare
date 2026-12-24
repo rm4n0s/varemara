@@ -1,0 +1,23 @@
+// A panic in the panic handler (SPEC §22.10): the handler is not called again, nothing is
+// written for it, and the program ends with the exit code 2.
+//
+// covers: VR-2059 VR-2061
+package main
+
+import "runtime"
+
+var bytes [4]byte
+
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	println("the handler of:", p.Message)
+	n := p.Text(bytes[:])
+	bytes[n+p.Line] = 1
+	println("not reached")
+	runtime.Exit(9)
+}
+
+func main() {
+	println("before")
+	panic("once")
+}

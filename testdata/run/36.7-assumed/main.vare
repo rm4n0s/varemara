@@ -1,0 +1,31 @@
+// A program for arm64 that is built with -cpu aes,pmull,sha2 (SPEC §5.4): it starts
+// on a processor with the three, cpu.Has is the constant true for what the flag names,
+// so nothing hides it, and asks the system for the rest.
+// covers: VR-0400 VR-0401 VR-3348
+package main
+
+import (
+	"cpu"
+	"simd"
+)
+
+//vare:cpu aes, pmull
+func mix(s, k simd.U8x16) simd.U8x16 {
+	return simd.AESEnc(s, k) ^ simd.CLMul(s.AsU64x2(), k.AsU64x2(), 2).AsU8x16()
+}
+
+func main() {
+	println(cpu.Has(cpu.AES), cpu.Has(cpu.PMULL|cpu.SHA2), cpu.Has(cpu.AVX2), cpu.Has(cpu.SHA))
+	before := cpu.Hide(cpu.AES | cpu.NEON)
+	aes, neon := cpu.AES, cpu.NEON
+	println(cpu.Has(cpu.AES), cpu.Has(neon), cpu.Has(aes))
+	cpu.Restore(before)
+	println(cpu.Has(neon), cpu.Has(aes|neon))
+
+	s, k := simd.SplatU8x16(0x5a), simd.U8x16{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}
+	for range 100 {
+		s = mix(s, k)
+	}
+	w := s.AsU64x2()
+	println(w[0], w[1])
+}

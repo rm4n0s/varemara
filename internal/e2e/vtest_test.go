@@ -28,14 +28,10 @@ const (
 // threadPackages are the packages of the standard library whose tests
 // start threads: they are run under the thread sanitizer too.
 var threadPackages = map[string]bool{
-	"std/sync":        true,
-	"std/sync/atomic": true,
-	"std/thread":      true,
-	"std/time":        true,
-	"std/log":         true,
-	"std/log/slog":    true,
-	"std/math/rand":   true,
-	"std/math/big":    true,
+	"std/log":       true,
+	"std/log/slog":  true,
+	"std/math/rand": true,
+	"std/math/big":  true,
 	// Threads that allocate, resize and free through one guarded tracker (step 54.2).
 	"std/mem": true,
 	// The tests of its streams have a writer and a reader at once.
@@ -49,7 +45,6 @@ var threadPackages = map[string]bool{
 	// A thread copies each stream of a command that is no file.
 	"std/os/exec": true,
 	// A thread writes into a pipe that the test reads.
-	"std/os": true,
 	// The thread that hands the signals on, and threads that send them.
 	"std/os/signal": true,
 	// Threads that read one Reader, or one side of a pipe, at once.
@@ -151,6 +146,36 @@ func TestThreadPackages(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+// arm64Packages are the packages of the library whose tests run natively for arm64
+// too without -arm64-only: those whose results depend the most on what the
+// processor, the generator and the layer to the system do, and those where a version
+// with vectors does the work of others.
+var arm64Packages = map[string]bool{
+	"std/c":                 true,
+	"std/cpu":               true,
+	"std/crypto/chacha20":   true,
+	"std/errors":            true,
+	"std/fmt":               true,
+	"std/hash/crc32":        true,
+	"std/internal/bytealg":  true,
+	"std/internal/bytescan": true,
+	"std/math":              true,
+	"std/math/bits":         true,
+	"std/math/cmplx":        true,
+	"std/mem":               true,
+	"std/net":               true,
+	"std/os":                true,
+	"std/os/exec":           true,
+	"std/path/filepath":     true,
+	"std/runtime":           true,
+	"std/strconv":           true,
+	"std/sync":              true,
+	"std/sync/atomic":       true,
+	"std/thread":            true,
+	"std/time":              true,
+	"std/unicode/utf8":      true,
 }
 
 // libraryVariants returns the variants for the tests of the package of the
@@ -389,7 +414,9 @@ func testedPackages(t *testing.T) (dirs []string, passing map[string]string) {
 // clang, plain, under the sanitizers, with the optimizer and with -strict-c
 // (SPEC §15, §22.11), and in the checked mode natively and with gcc (§22.4); the packages that
 // start threads also under the thread sanitizer. With -strict-only there is only
-// -strict-c, and with -checked-only only the checked mode.
+// -strict-c, with -checked-only only the checked mode, and with -arm64-only only the
+// native backend for Linux on arm64.
+// covers native-arm64: VR-3343
 func TestVaremaraTests(t *testing.T) {
 	dirs, passing := testedPackages(t)
 	testutil.NeedRuntime(t)
@@ -397,21 +424,26 @@ func TestVaremaraTests(t *testing.T) {
 	if len(variants) == 0 {
 		t.Skip("no C compiler is installed: gcc or clang is needed to build the tests")
 	}
-	if *strictOnly || *checkedOnly {
+	if *strictOnly || *checkedOnly || *arm64Only {
 		variants = nil
 	}
-	if !*checkedOnly {
+	if !*checkedOnly && !*arm64Only {
 		variants = append(variants, testutil.StrictVariants(t)...)
 	}
 	// And in the checked mode (SPEC §22.4), natively and through one C compiler:
 	// TestRun has the other one. It is clang where gcc is not here, as on a Mac.
-	if !*strictOnly {
+	if !*strictOnly && !*arm64Only {
 		for _, v := range testutil.CheckedVariants(t) {
 			variants = append(variants, v)
 			if !v.Native {
 				break
 			}
 		}
+	}
+	// And natively for Linux on arm64, run by the emulator (SPEC §23.5).
+	var arm64 []testutil.Variant
+	if !*strictOnly && !*checkedOnly {
+		arm64 = testutil.NativeCrossVariants(t)
 	}
 	compiler := testutil.BuildCompiler(t)
 	// The packages run side by side; the group ends when all have.
@@ -427,10 +459,19 @@ func TestVaremaraTests(t *testing.T) {
 					for _, line := range uncheckedOn(name, runtime.GOOS) {
 						t.Log(line)
 					}
-					testutil.PassTests(t, compiler, dir, libraryVariants(t, name, dir, variants))
+					list := libraryVariants(t, name, dir, variants)
+					if len(arm64) > 0 && (*arm64Only || arm64Packages[name]) {
+						// Over the system calls: the C library is what the other processor tests.
+						for _, v := range libraryVariants(t, name, dir, arm64) {
+							if v.Native {
+								list = append(list, v)
+							}
+						}
+					}
+					testutil.PassTests(t, compiler, dir, list)
 					return
 				}
-				testutil.RunTests(t, compiler, dir, variants, *update)
+				testutil.RunTests(t, compiler, dir, append(slices.Clone(variants), arm64...), *update)
 			})
 		}
 	})

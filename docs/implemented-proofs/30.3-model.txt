@@ -1,0 +1,64 @@
+Step 30.3: the model of the instructions, tested against the processor
+======================================================================
+
+1. The tests (AMD Ryzen 9 6900HX with Radeon Graphics, GNU assembler version 2.47.20260726, GNU ld version 2.47.20260726):
+
+       290 instructions, 8744 records each
+   --- PASS: TestModel
+   --- PASS: TestCalls
+       4800000 expressions, 2088051 of which a step made to a part or a number
+   --- PASS: TestSteps
+   --- PASS: TestSame
+   --- PASS: TestDocument
+   ok  	github.com/rm4n0s/varemara/check/x86
+
+   and all tests of the package with the race detector, which has fewer values:
+
+       290 instructions, 400 records each
+       240000 expressions, 104300 of which a step made to a part or a number
+   ok  	github.com/rm4n0s/varemara/check/x86
+
+2. Breakages: each change is made, the tests of the model run (the short form), and the
+   change is taken back. Each one makes a test fail; below each, the tests that failed
+   (TestModel/n has the instructions n to n+4).
+
+    1. a register of 32 bits keeps its upper half
+       TestModel/180, TestModel/0, TestModel/275 and 14 more
+    2. movsx fills in zeros
+       TestModel/90, TestModel/95, TestModel/70 and 3 more
+    3. setbe asks for the flag of equal alone
+       TestModel/110, TestModel/205, TestModel/200 and 1 more
+    4. less is the sign of the difference
+       TestModel/215, TestModel/210, TestModel/120 and 1 more
+    5. the overflow of a sum is not seen
+       TestModel/55, TestModel/230, TestModel/85
+    6. mul gives the lower half twice
+       TestModel/255, TestModel/90
+    7. sbb forgets the carry
+       TestModel/105, TestModel/235
+    8. ucomisd takes an unordered pair for one that is not below
+       TestModel/280, TestModel/130, TestModel/135 and 1 more
+    9. ucomisd takes an unordered pair for one that is not equal
+       TestModel/130, TestModel/280, TestModel/135 and 1 more
+   10. push writes before it moves the stack
+       TestModel/0, TestModel/25, TestModel/55 and 1 more
+   11. rep stosb leaves rdi
+       TestModel/50
+   12. xadd leaves the register
+       TestModel/270, TestModel/180
+   13. cvtsd2ss clears the rest of the register
+       TestModel/225, TestModel/145, TestModel/135 and 3 more
+   14. a count of a shift has seven bits
+       TestModel/110
+   15. step B: the number of a difference keeps its sign
+       TestModel/0, TestModel/95, TestModel/250 and 6 more
+   16. step D: a value of 8 bits has no sign
+       TestModel/15, TestModel/65, TestModel/250 and 1 more
+   17. step E: the other side of below is below
+       TestModel/55, TestModel/230, TestModel/85 and 2 more
+   18. step F: any value is a mask
+       TestSteps
+   19. step G: the opposite condition keeps the sides
+       TestSteps
+   20. the document lacks an instruction
+       TestDocument

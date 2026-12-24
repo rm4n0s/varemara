@@ -1,0 +1,71 @@
+// A program with the safety profile that uses each of the packages of the library that
+// have to be in it: cmp, math/bits, mem, runtime, sync/atomic, unicode/utf8 and unsafe
+// (SPEC §22.8, step 31.8).
+//
+// covers: VR-3252
+package main
+
+import (
+	"cmp"
+	"math/bits"
+	"mem"
+	"runtime"
+	"sync/atomic"
+	"unicode/utf8"
+	"unsafe"
+)
+
+var (
+	buffer [4096]byte
+	fixed  mem.Fixed
+	calls  atomic.Int64
+	last   atomic.Pointer[point]
+)
+
+type point struct{ x, y int }
+
+//vare:startup
+func memory() mem.Allocator {
+	fixed = mem.NewFixed(buffer[:])
+	return &fixed
+}
+
+func main() {
+	context.allocator = memory()
+	println("least", cmp.Compare(3, 5), cmp.Less("b", "a"), cmp.Or(0, 7, 9))
+	println("bits", bits.Len(1000), bits.OnesCount(255), bits.Reverse8(1), bits.LeadingZeros64(1))
+	hi, lo := bits.Mul64(1<<63, 6)
+	println("product", hi, lo)
+
+	text := "aß€😀"
+	n := 0
+	for i := 0; i < len(text); {
+		r, size := utf8.DecodeRuneInString(text[i:])
+		println("rune", r, size, utf8.RuneLen(r))
+		i += size
+		n++
+	}
+	println("valid", utf8.ValidString(text), utf8.ValidString(text[:2]), utf8.RuneCountInString(text) == n)
+	var place [4]byte
+	println("encoded", utf8.EncodeRune(place[:], '€'), place[0], place[1], place[2])
+
+	for i := 0; i < 3; i++ {
+		p := new(point)
+		p.x, p.y = i, i*i
+		last.Store(p)
+		calls.Add(2)
+	}
+	println("last", last.Load().x, last.Load().y, calls.Load())
+	second := (*int)(unsafe.Add(unsafe.Pointer(last.Load()), unsafe.Offsetof(point{}.y)))
+	println("second", *second, unsafe.Sizeof(point{}))
+	println("used", fixed.Used() > 0, mem.KB, runtime.SealBuild())
+}
+
+var panicText [1024]byte
+
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	n := p.Text(panicText[:])
+	_, _ = runtime.FileWrite(2, panicText[:n])
+	runtime.Exit(2)
+}

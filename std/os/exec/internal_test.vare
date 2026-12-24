@@ -93,7 +93,7 @@ func TestDedupEnv(t *testing.T) {
 
 // Each thing that keeps a command from starting, or makes it end badly, through each function that starts one.
 func TestRoutesOfEveryCommand(t *testing.T) {
-	if noShell() {
+	if noShell() || emulated() {
 		return
 	}
 	context.allocator = context.temp

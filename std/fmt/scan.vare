@@ -384,7 +384,7 @@ func (s *ss) init(r io.Reader, nlIsSpace, nlIsEnd bool) {
 
 // free gives back the memory of s, and an error that it still holds.
 func (s *ss) free() {
-	free(s.buf)
+	runtime.GiveBackArray((*[dynamic]byte)(&s.buf))
 	if s.err != nil {
 		free(s.err)
 	}

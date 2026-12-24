@@ -89,7 +89,7 @@ A handler of a program looks at an error with a type switch or with `err, ok := 
 
 ## Memory
 
-- A log call that the level switches off takes no memory, and one that is written takes none for an ordinary line: up to 17 Attrs, a line of 1024 bytes, and 1024 bytes for what the line needs beside itself. What is longer takes memory of `context.temp`. `TestAlloc`, `TestLineAllocs`, `TestTextHandlerAlloc` and `TestJSONAllocs` count the blocks of both allocators. The arguments are worked out by the caller before the level is looked at: a `Group` among them takes its list of `context.temp` in any case.
+- A log call that the level switches off takes no memory, and one that is written takes none for an ordinary line: up to 17 Attrs, a line of 1024 bytes, and 1024 bytes for what the line needs beside itself. What is longer takes memory of `context.temp`, and gives the line back when it is written (`TestLongLinesGiveTheirMemoryBack`). `TestAlloc`, `TestLineAllocs`, `TestTextHandlerAlloc` and `TestJSONAllocs` count the blocks of both allocators. The arguments are worked out by the caller before the level is looked at: a `Group` among them takes its list of `context.temp` in any case.
 - The first line of a program reads the local time zone (`time.Now`), which takes memory once.
 - A value with a method `MarshalJSON` of its own takes 10 KB of `context.temp`, which `encoding/json` needs to check what the method returned. A `Level` is written without it.
 - `New`, `Logger.With`, `WithIn`, `Logger.WithGroup`, `NewTextHandler`, `NewJSONHandler`, `NewMultiHandler`, and `WithAttrs` and `WithGroup` of the handlers: given back with `Free`. `NewLogLogger`: with `free(l, a)`.

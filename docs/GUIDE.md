@@ -23,7 +23,8 @@ This guide has every difference from Go that a program meets, in the order of th
 19. [Dependencies](#19-dependencies)
 20. [Editors and the playground](#20-editors-and-the-playground)
 21. [Coverage](#21-coverage)
-22. [Not yet in 0.11](#22-not-yet-in-011)
+22. [The safety profile](#22-the-safety-profile)
+23. [Not yet in 0.13](#23-not-yet-in-013)
 
 ## 1. Source files
 
@@ -34,6 +35,18 @@ module example.com/shop
 ```
 
 An import path is the path of the module with the directory behind it, a package of the library, or a package of another module that `vare.mod` requires ([19](#19-dependencies)): `"example.com/shop/store"`, `"strings"`, `"github.com/rm4n0s/units"`. Upper case exports a name.
+
+A file can be for some builds only, as in Go. The end of its name says it: `clock_linux.vare` is for Linux, `sum_arm64.vare` for that processor, and `clock_linux_arm64.vare` for both together. So does a line before the package clause, with the grammar of `//go:build`:
+
+```vare
+//vare:build unix && !slow
+
+package main
+
+func main() { println("fast") }
+```
+
+The words are the systems (`linux`, `android`, `darwin`, `ios`, and `unix` for all four), the processors (`amd64`, `arm64`), `test` for the program of `varemara test`, `freestanding` and its opposite `hosted`, and any word that `-tags slow,other` names.
 
 There are seven more keywords: `cant`, `fail`, `try`, `grows`, `grow`, `resume` and `context`. The last one is no package here.
 
@@ -187,6 +200,41 @@ func newOrc(name string, a mem.Allocator = context.allocator) *Orc {
 	o.name = name
 	return o
 }
+```
+
+The elements of a slice literal `[]T{...}` are such a variable too, an array, and so is the receiver of a method value `x.m`. Each place in the source has one of them. A loop writes it again in every pass, so what an earlier pass made sees what the last pass wrote. A loop that collects slices takes each from `make` (or collects dynamic arrays), and one that collects method values clones them:
+
+```vare
+type Counter struct{ n int }
+
+func (c Counter) Get() int { return c.n }
+
+func main() {
+	counters := [3]Counter{{10}, {20}, {30}}
+	var rows, made [3][]int
+	var gets, kept [3]func() int
+	for i := range 3 {
+		rows[i] = []int{i, i * 10}       // one array for the three rows
+		made[i] = make([]int, 2)         // an array for each
+		made[i][1] = i * 10
+		gets[i] = counters[i].Get        // one receiver for the three
+		kept[i] = clone(counters[i].Get) // a receiver for each
+	}
+	println(rows[0][1], rows[1][1], rows[2][1])
+	println(made[0][1], made[1][1], made[2][1])
+	println(gets[0](), gets[1](), gets[2]())
+	println(kept[0](), kept[1](), kept[2]())
+	for i := range 3 {
+		free(made[i])
+		free(kept[i])
+	}
+}
+```
+```output
+20 20 20
+0 10 20
+30 30 30
+10 20 30
 ```
 
 ### Complex numbers
@@ -406,7 +454,7 @@ func main() {
 	best := min(70, 30, 50)
 	seen := map[string]bool{"ann": true}
 	defer free(seen)
-	row := []int{1, 2, 3} // its elements are in this function: nothing to free
+	row := []int{1, 2, 3}
 	clear(seen)
 	clear(row)
 	println(best, max(best, 100), len(seen), len(row), row[2])
@@ -994,9 +1042,21 @@ func main() {
 10 20 30
 ```
 
+**A library for a program of C.** `varemara build -lib shared -o libtally.so ./tally` builds the package `main` of that directory as a library, and writes the header `tally.h` beside it, with a prototype for each function that has `//vare:export`; `-lib static` writes `libtally.a`. The package has no function `main`: the program that loads the library has one. When the system loads the library, the variables of its packages get their values and the functions `init` run, once, before any of its functions can be called. An exported function may be called from any thread.
+
+```
+//vare:export tally_add
+func add(a, b int32) int32 { return a + b }
+```
+```
+/* Written by the Varemara compiler from ./tally. Do not edit. */
+#include <stdint.h>
+int32_t tally_add(int32_t a, int32_t b);
+```
+
 Above the package clause, `//vare:link -lsqlite3` names a library and `//vare:include <sqlite3.h>` a header: the compiler then compares every declaration with the header. The `.c` files in the directory of a package are built with it.
 
-A package may have assembly files too. The compiler assembles them itself, in a syntax of its own that is close to Intel's: the destination first, one instruction a line. The name of the file says for which processor it is, `name_amd64.s`. A function in it has the calling convention of C (the arguments in `rdi`, `rsi`, `rdx`, `rcx`, `r8`, `r9`, the result in `rax`), a `.global`, and a declaration in Varemara like a function of C:
+A package may have assembly files too. The compiler assembles them itself, in a syntax of its own that is close to Intel's for x86-64 and is Arm's own for arm64: the destination first, one instruction a line. The name of the file says for which processor it is, `name_amd64.s` or `name_arm64.s`, and a build takes the files for its own. A function in it has the calling convention of C (on x86-64 the arguments in `rdi`, `rsi`, `rdx`, `rcx`, `r8`, `r9`, the result in `rax`), a `.global`, and a declaration in Varemara like a function of C:
 
 ```asm
 // mulHigh(x, y uint64) uint64: the upper half of the product.
@@ -1105,6 +1165,7 @@ Compare the ones with the same count and look at the spread before the differenc
 | `wrongallocator` | a free through an allocator that is provably not the one that gave the block |
 | `stackescape` | a return of an address or a view of a local through a name (`p := &x; return p`), also when the name holds it on one of the ways only (`p := args; if len(p) == 0 { p = []string{"."} }; return p`), of a block whose field was given one (`b.items = []int{1}; return b`), or of a block that a pending `defer free` releases before the caller can use it |
 | `lostmemory` | a result that is new memory and is dropped |
+| `loopshare` | a loop that collects what all of its passes share: `rows = append(rows, []int{i})` and `gets[i] = xs[i].Get`, whose slice literal and whose receiver are one hidden variable for the place |
 
 ```text
 $ varemara vet ./...
@@ -1482,7 +1543,7 @@ A method value of `Method` and `MethodByName` (and the `Func` of a `Method`) can
 - **Panics, and no `recover`.** A wrong `Kind` (`Int` of a string), a `Set` of what cannot be set, a call with the wrong arguments and an index past the end are a panic with Go's text, and a panic ends the program. In Go a program that reads values it does not know `recover`s and goes on; here the program must ask first (`Kind`, `CanSet`, `IsValid`, `NumIn`) and a mistake of the program is fatal.
 - **Nothing is checked when you compile.** `MethodByName("Aera")` and a tag that is misspelt are found when the program runs, if they are found at all. A call through `reflect` has no `cant` list of its own: the error that comes out is the callee's, and `varemara cant` cannot draw what it does not know.
 - **What the language gives you instead.** An interface (`Area() int`) and a type parameter check the call when the program is compiled and cost nothing at run time; a `switch x := v.(type)` covers the types that a function knows; code that is written by a program (a generator that writes the methods of a type) is read by a person and can be tested. `fmt` and `encoding/json` read the shape of your type without your writing `reflect`. Reach for `reflect` when the types are not known where the code is written: a decoder, a template, a test helper such as `testing/quick`, a plug-in table of functions.
-- **The safety profile.** Code under the profile (milestone M31) does not call through `reflect`, since the compiler cannot know what is called: rule SP-11, which the compiler checks when the profile exists (step 31.3). Until then it is a rule of yours.
+- **The safety profile.** A program that asks for the safety profile ([section 22](#22-the-safety-profile)) does not call through `reflect`, since the compiler cannot know what is called: it refuses `Call` and `CallSlice` of a `Value` (rule SP-11).
 
 ```vare
 type Area interface{ Area() int }
@@ -2048,6 +2109,7 @@ There is no `main`. The program is entered through its functions with `//vare:ex
 
 ```vare
 import "mem"
+import "runtime"
 import "unsafe"
 
 var memory [64*4096 + 16]byte
@@ -2067,11 +2129,14 @@ func boot() cant NoDisk {
 	fail NoDisk("there is no disk")
 }
 
-// The runtime gives the text of a panic to this function, which does not
-// return.
-//vare:export vr_os_panic
-func onPanic(msg *byte, n uintptr) {
-	say(unsafe.String(msg, n))
+var text [1024]byte
+
+// The panic handler: the runtime calls it when the program cannot go on. It
+// never returns, and takes no memory: the compiler checks both.
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	n := p.Text(text[:])
+	say(unsafe.String(&text[0], n))
 	for {
 	}
 }
@@ -2099,6 +2164,74 @@ func outb(port uint16, value uint8)
 On Linux on x86-64 `build`, `run` and `test` write machine code themselves. A small program is built in about a tenth of a second, the next time in a hundredth, and no C compiler is needed unless the program uses C. The program that comes out is simple code, about as fast as C without an optimizer.
 
 `-release` builds through C with the optimizer of gcc or clang: the program is several times as fast, and the build takes seconds. `-sanitize`, `-sanitize-threads`, `-cc` and `-backend c` go through C too, and so does every build on another machine. `-v` says which backend it was. A program does the same with both: the specification says what it does, and leaves to a C compiler nothing that it might do in its own way. [BENCHMARKS.md](BENCHMARKS.md) has the times.
+
+### Other systems
+
+`-target` names the system and the processor that a program is for; without it that is the machine that the compiler runs on. This version builds for these, and [SPEC §23.1](SPEC.md) has the ones that come:
+
+| `-target` | Natively | Through C, with | What is built |
+|---|---|---|---|
+| `linux/amd64` | yes | gcc, clang | programs, libraries |
+| `linux/arm64` | yes | clang with `-sysroot`, or a cross compiler | programs, libraries |
+| `freestanding/amd64` | yes | gcc, clang | object files, executables ([14](#14-programs-without-an-operating-system)) |
+
+`varemara version -targets` lists all of them, with what builds each on this machine or what it would need.
+
+**For Linux on arm64** `varemara build -target linux/arm64` needs the headers and the libraries of that system: `-sysroot <dir>`, or the variable `VAREMARA_SYSROOT_ARM64`, names their directory for clang, and `-cc aarch64-linux-gnu-gcc` names a cross compiler that knows them itself. `run` and `test` take `-target` too and start the program in the emulator `qemu-aarch64-static`, or through the command that `-exec "<command>"` names, which gets the path of the program and its arguments. With `-backend native` the compiler writes the program for arm64 by itself and needs none of this, but for a program that uses C and for `-lib`.
+
+**A file for one system** says so at the end of its name or in a line `//vare:build` ([1](#1-source-files)). `clock_linux.vare` belongs to every build for Linux, and `clock_android.vare` or `clock_darwin.vare` will be the one of another system. A name can also end in the layer below the library, which stands first: `clock_sys_linux.vare` is for a program that calls the kernel itself, `clock_libc_linux.vare` for one over the C library.
+
+**A library for an app** is a package `main` without a function `main`. Its functions with `//vare:export` are what the app sees:
+
+```vare,lib
+package main
+
+import "unsafe"
+
+var words int64 // of all calls
+
+// count adds the words of the text to the ones that were counted before.
+//
+//vare:export tally_words
+func count(text *byte, n int64) int64 {
+	inside := false
+	for _, r := range unsafe.String(text, int(n)) {
+		if r != ' ' && !inside {
+			words++
+		}
+		inside = r != ' '
+	}
+	return words
+}
+```
+
+`varemara build -lib static -o libtally.a ./tally` writes the library and its header `tally.h` beside it; `-lib shared -o libtally.so` writes the same header:
+
+```h
+/* Written by the Varemara compiler from tally. Do not edit. */
+#include <stdint.h>
+int64_t tally_words(uint8_t *text, int64_t n);
+```
+
+A program in C, or in anything that can call C, uses it as any other library (`cc main.c libtally.a`):
+
+```c
+#include <inttypes.h>
+#include <stdio.h>
+#include "tally.h"
+
+int main(void) {
+    tally_words("one two", 7);
+    printf("%" PRId64 " words\n", tally_words("three", 5));
+    return 0;
+}
+```
+
+```output
+3 words
+```
+
+The section on [C](#11-c-and-assembly) says when the variables of a library get their values. Two static libraries of Varemara cannot be linked into one program; two shared ones can.
 
 ### Strict C
 
@@ -2166,6 +2299,31 @@ static int32_t main_firstBelow(vr_ctx *ctx, vr_slice_int32 xs, int32_t limit) {
 - **The program does the same** as without the flag. It goes with `-release`, `-sanitize` and `-target`, and with `test`; it is a mistake with `-backend native`, and with `-cpu`, since C11 has no instructions of one processor. Vectors are loops, `simd.Enabled()` is `false`, and `cpu.Has` says no to everything, so a program that lives from vectors is slower.
 - **`-keep` leaves `symbols.tsv`** beside the C, with both names of each symbol that is longer than the 31 characters that C11 promises to tell apart.
 - The C files of a program itself, and what it asks of C with `//vare:extern`, are not touched.
+
+### The checked mode
+
+`-checked` is for a program whose machine code, or whose C, is to be compared with what the compiler made of the source. The backend then changes nothing for speed and writes only the shapes of code that a document lists, and a second program, `varecheck`, reads the lowered form of the program (the plain operations that a backend starts from) and what the backend wrote, and compares the two function by function:
+
+```sh
+varemara build -checked -v -o hello .
+```
+
+```text
+backend: native
+checked: 79 functions, 59 tables of data, 1 entry: shown equal to the lowered form (varecheck 0.15.0)
+taken as written: 2 assembly files of std/runtime
+```
+
+`varecheck` lies beside the compiler (`go build -o bin/ ./cmd/varemara ./cmd/varecheck` puts both into `bin`), or `-validator <file>` names it, and it must be of the same version. When it cannot show something, the build prints the function and the reason, ends with 1, and leaves no program. It works natively and through C, with `run` and `test` too. `-cpu` and `-debug` are refused, vectors are loops, and the program is slower than an ordinary native one.
+
+What the check does not show ([SPEC §22.5](SPEC.md)):
+
+- That the lowered form means what the source means.
+- That an instruction does what the model of the validator says, on another processor than the one that the model was tested on.
+- Anything after the C: the C compiler, the linker and the C library. The same holds for a native program with C files, which a C compiler links; `-v` then says `linked by gcc: not checked`.
+- Assembly files and the C files of a program. They are taken as written, and `-v` counts them.
+- That the program ends, how long it takes, and what several threads do to each other.
+- That the validator itself is right.
 
 ## 16. Vectors
 
@@ -2253,7 +2411,7 @@ brake/filter.vare:32:3: vet(selfassign): self-assignment of sum to sum
 brake/filter.vare:34:9: vet(printf): Sprintf has 1 value for 2 verbs
 ```
 
-**`varemara doc`** shows the comment and the declaration of a package, of a name in it, or of a method, and for a function the last line `can't:` with what it can fail with, which only Varemara can say. `-all` prints a whole package; `-html dir` writes the pages of a module.
+**`varemara doc`** shows the comment and the declaration of a package, of a name in it, or of a method, and for a function the last line `can't:` with what it can fail with, which only Varemara can say. `-all` prints a whole package; `-html dir` writes the pages of a module. `doc` and `vet` read the files of a build for this machine; `-target linux/arm64` and `-tags a,b` ask for those of another build.
 
 ```text
 $ varemara doc example.org/brake/brake.Scale
@@ -2308,6 +2466,43 @@ FAIL
 ```
 
 A panic ends the program, as it does in any test, so the report is the panic and its route, and the file keeps the input that caused it. Each input runs in an arena of its own that is destroyed after it, so memory that one input does not free is not a failure of the run: a function that must not leak checks that itself.
+
+### What built this
+
+**`varemara version -v`** says what the compiler itself is made of: the commit and whether the tree had changes, the Go toolchain with its settings, and the hashes of the file that runs and of the library inside it. `scripts/build.sh` builds the compiler with the same bytes from the same commit and the same Go toolchain, in any directory and on any machine; a compiler that something else built says `commit: unknown (not built by scripts/build.sh)`.
+
+```text
+$ varemara version -v
+varemara 0.15.0
+commit: 3f2c9a1e5b0c... (no changes)
+built with: go1.27.3 linux/amd64, -trimpath, CGO_ENABLED=0
+this file: sha256 ce9dedfa0c1c...
+library: sha256 a34971913481... (std, inside the compiler)
+```
+
+The first three lines and the hashes are shortened here; behind them come the backends and their targets, as `varemara version` prints them.
+
+**`-manifest <file>`** writes down what a program was made of, as JSON: the command that makes it again, every file that was read with its SHA-256 (those of the library and of other modules too), the modules with their versions, the C compiler and the validator, the compiler as `version -v` describes it, and every file that the build wrote. It has no time, no user and no place in it, so the same build writes the same manifest on every machine. **`varemara manifest check <file>`** builds again into a directory of its own, and writes a line for each hash that is another one now:
+
+```text
+$ varemara build -manifest hello.json -o hello .
+$ varemara manifest check hello.json
+$ sed -i 's/hello/hallo/' main.vare
+$ varemara manifest check hello.json
+differs: input main.vare: 7a92ac90d000... in the manifest, b698feee445f... now
+differs: output hello: 269a4b816843... in the manifest, bb9bc02bbb30... now
+```
+
+Nothing is written when nothing differs; the exit code is 1 when a line was. Keep the manifest beside a program that you give away: whoever has the sources and the compiler can find out whether the program is made of them. A native program is the same byte for byte; one that a C compiler wrote is the same as far as that C compiler repeats itself, and the manifest names its version and its hash.
+
+**To check a release of the compiler**, put its files into one directory with `SHA256SUMS` and run, from a clone of the repository:
+
+```sh
+scripts/release-verify.sh <the directory>
+```
+
+It ends with 0 when the files are those of the checksums and the signature is good, with 1 when something is wrong, and with 3 when the files are right and no signature was checked. A checksum shows that a download is whole, not who made it, and there is no key in the repository yet. What shows more is to build the release yourself: with the tag and the Go toolchain that `version -v` names, `scripts/build.sh` gives the same bytes. [RELEASING.md](RELEASING.md) has every step.
+
 ## 18. Profiles and debuggers
 
 Three tools look into a program that runs: a debugger (`gdb`, `lldb`), the profile of the time that it spends, and the profile of the memory that it holds. The first is for *where is it, and what does it hold*, the other two for *why is it slow* and *why is it big*. All three work on the native backend of Linux on x86-64, which is the system of 0.8.
@@ -2469,6 +2664,180 @@ example.org/grade/main.vare:4:20: condition 2 of 2 was not shown to decide alone
 
 The decision was true and false, but no score above 100 showed that `score <= 100` decides it alone. `varemara test -cover` prints the shares of the package under test before its last line, `coverage: 87.5% of statements`. A decision of more than six conditions is not measured. The counters are added in the lowered form, so both backends count the same. A program without an operating system has its counters between the symbols `vr_cover_start` and `vr_cover_end`; `runtime.CoverBytes()` gives them to it, it sends them out by its own means, and `varemara cover -raw <bytes> <executable>` makes a profile of them: [examples/kernel](../examples/kernel/README.md) does so over its serial port. The format of a profile is in [docs/qualification/README.md](qualification/README.md).
 
-## 22. Not yet in 0.11
+## 22. The safety profile
+
+A program can ask for a set of written rules that the compiler checks, in the program and in every package that goes into it, the runtime and the library included (SPEC §22.8): the line `profile safety` in its `vare.mod`, or `-profile safety` for `build` and `run`. The name is that of the set of rules. In short, the program takes all of its memory and starts its threads while it starts, no function calls itself, no error is dropped, and it has a panic handler:
+
+```vare,profile
+package main
+
+import (
+	"mem"
+	"runtime"
+)
+
+var (
+	memory [4096]byte
+	fixed  mem.Fixed
+	text   [512]byte
+)
+
+// setup runs while the program starts. Only such a function may take memory of the
+// system or start a thread; this one divides an array.
+//
+//vare:startup
+func setup() mem.Allocator {
+	fixed = mem.NewFixed(memory[:])
+	return &fixed
+}
+
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	n := p.Text(text[:])
+	runtime.FileWrite(2, text[:n])
+	runtime.Exit(2)
+}
+
+func main() {
+	context.allocator = setup()
+	// The start ends here. From now on the system gives no memory, but fixed does.
+	speeds := make([]int, 3)
+	for i := range speeds {
+		speeds[i] = 10 * (i + 1)
+	}
+	println(speeds[0] + speeds[1] + speeds[2])
+}
+```
+
+```output
+60
+```
+
+**The start** is the first statements of `main` that call a function with `//vare:startup` or set `context.allocator` and `context.temp`. Behind it memory of the system is a panic, and an arena or a pool that was made before goes on working in the memory that it has. A `main` that takes no memory says `context.allocator = nil`. A program without an operating system has no `main`: its entry function has the directive too, calls the start functions, and then `runtime.SealStart()`.
+
+**The mistakes that are made first.**
+
+*Text through `fmt` after the start.* `fmt.Sprintf` prints a value inside a value by calling itself, so nobody could say how much stack it needs. The compiler refuses it with the lines of the library that break the rule, not with yours:
+
+```vare,wrong,profile
+package main
+
+import (
+	"fmt"
+	"runtime"
+)
+
+//vare:panic
+func onPanic(p *runtime.Panic) { runtime.Exit(2) }
+
+func main() {
+	context.allocator = nil
+	println(fmt.Sprintf("speed %d", 30))
+}
+```
+
+```library
+std:fmt/print.vare: profile safety (SP-2): recursion: fmt.pp.badVerb->fmt.pp.printArg->fmt.pp.badVerb
+std:internal/fmtsort/sort.vare: profile safety (SP-2): recursion: fmtsort.compare->fmtsort.compare
+std:slices/zsortanyfunc.vare: profile safety (SP-2): recursion: slices.symMergeCmpFunc->slices.symMergeCmpFunc
+```
+
+Write the digits into an array of your own, as [`examples/safety`](../examples/safety) does. [std/README.md](../std/README.md) says which packages keep the rules: `runtime`, `mem`, `unsafe`, `sync/atomic`, `math/bits`, `cmp` and `unicode/utf8`.
+
+*A walk that calls itself.* A loop with a stack of its own has a limit that you can read:
+
+```vare,wrong,profile
+package main
+
+import "runtime"
+
+type node struct {
+	value       int
+	left, right *node
+}
+
+func (n *node) sum() int { // ERROR "profile safety (SP-2): recursion: node.sum->node.sum"
+	if n == nil {
+		return 0
+	}
+	return n.value + n.left.sum() + n.right.sum()
+}
+
+// total does the same with the nodes that wait in an array. More than 16 of them are
+// an error, and no overflow of the stack.
+func total(root *node) int cant TooDeep {
+	var waiting [16]*node
+	waiting[0] = root
+	sum := 0
+	for n := 1; n > 0; {
+		n--
+		at := waiting[n]
+		if at == nil {
+			continue
+		}
+		if n+2 > len(waiting) {
+			fail TooDeep("the tree is too deep")
+		}
+		sum += at.value
+		waiting[n], waiting[n+1] = at.left, at.right
+		n += 2
+	}
+	return sum
+}
+
+//vare:panic
+func onPanic(p *runtime.Panic) { runtime.Exit(2) }
+
+func main() {
+	context.allocator = nil
+	leaf := node{value: 2}
+	root := node{value: 1, left: &leaf}
+	println(root.sum())
+	sum, err := total(&root)
+	if err == nil {
+		println(sum)
+	}
+}
+```
+
+*A panic handler that formats with `fmt`*, and *a `main` that keeps the heap*:
+
+```vare,wrong,profile
+package main
+
+import (
+	"fmt"
+	"runtime"
+)
+
+var text [512]byte
+
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	n := p.Text(text[:]) // RIGHT: into memory that was there before
+	runtime.FileWrite(2, text[:n])
+	println(fmt.Sprintf("line %d", p.Line)) // ERROR "the panic handler onPanic calls a function that takes a mem.Allocator"
+	runtime.Exit(2)
+}
+
+func main() { // ERROR "main leaves the heap as context.allocator after the start"
+	list := make([]int, 4)
+	println(len(list))
+}
+```
+
+```library
+std:fmt/print.vare: profile safety (SP-2): recursion
+std:internal/fmtsort/sort.vare: profile safety (SP-2): recursion
+std:slices/zsortanyfunc.vare: profile safety (SP-2): recursion
+```
+
+**The other rules.** `_` takes no error (SP-6). `unsafe` is imported by the packages that a line `unsafe <import path>` of `vare.mod` names (SP-7). A decision has at most six conditions (SP-8). `-no-bounds-check` is refused (SP-5), and so is a call through `reflect` (SP-11). A nil pointer that is followed is the panic `nil pointer`, which it is in no other program (SP-10). A function of C or of assembly says how much stack it uses, `//vare:stack 128` (SP-3).
+
+**The stack.** `varemara stack` prints the most stack that `main`, each thread and each exported function can use, with the deepest way there, natively and through C (SPEC §22.9). `-stack-limit 6144` makes a build fail that could need more. `-flow <file>` writes the calls and the loops of the program for a tool that works out times.
+
+**What the rules do not show:** that a loop ends, that an arena is large enough, that the numbers of `//vare:stack` are right, that two threads do not use the same memory, and that the program does what it should. `varemara test` prints no diagnostic of the profile, since the program of the tests has a `main` of its own. [`examples/safety`](../examples/safety) is a whole program with the profile, for a machine without an operating system, with its tests.
+
+## 23. Not yet in 0.13
 
 The specification describes more than the compiler has. Networking (`net`, `net/netip`, `net/url`), cryptography (the packages under `crypto`, among them `crypto/x509`, and `encoding/pem`), TLS (`crypto/tls`), HTTP/1.1 and HTTP/2 (`net/http`, with `net/http/cookiejar`), logs with structure (`log/slog`), databases (`database/sql`), reflection (`reflect`, `testing/quick`), templates (`text/template`, `html/template`), `encoding/xml`, images (`image`, `image/png`, `image/gif`, `image/jpeg`) and signals (`os/signal`) are already there. What the versions after this one bring is in [IMPLEMENTATION.md](IMPLEMENTATION.md); the compiler refuses a program that asks for one of those things. [std/README.md](../std/README.md) has the table of the packages.

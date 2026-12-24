@@ -14,7 +14,7 @@ func (p *parser) parseFile() {
 	f.Package = p.pos
 	if p.tok == token.Package {
 		f.Doc = p.leadComment
-		f.Directives = p.takeDirectives()
+		f.Directives = p.takeFileDirectives()
 		p.next()
 		if p.tok == token.Ident && p.lit == "_" {
 			p.error(p.pos, "invalid package name _")
@@ -109,7 +109,7 @@ func (p *parser) parseSpec(keyword token.Kind, doc *ast.CommentGroup, directives
 	switch keyword {
 	case token.Import:
 		for _, d := range directives {
-			p.error(d.Slash, "directive is not directly above a declaration")
+			p.strayDirective(d)
 		}
 		return p.parseImportSpec(doc)
 	case token.Type:

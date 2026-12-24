@@ -284,6 +284,33 @@ func (p *parser) next() {
 	}
 }
 
+// buildDirective is the name of the line that says for which builds a file is
+// (SPEC §24.4). It stands before the package clause, with or without empty lines
+// behind it.
+const buildDirective = "build"
+
+// takeFileDirectives returns the directives of the file, in their order: the
+// lines //vare:build before the package clause, which starts at the current
+// token, and the directives that stand directly above it, a line //vare:build
+// between them or not.
+func (p *parser) takeFileDirectives() []*ast.Directive {
+	var list []*ast.Directive
+	want := p.line(p.pos)
+	first := len(p.directives) // of the ones directly above the clause
+	for ; first > 0 && p.line(p.directives[first-1].Slash)+1 == want; first-- {
+		want--
+	}
+	for i, d := range p.directives {
+		if i < first && d.Name != buildDirective {
+			p.error(d.Slash, "directive is not directly above a declaration")
+			continue
+		}
+		list = appendTo(list, p.alloc, d)
+	}
+	p.directives = nil
+	return list
+}
+
 // takeDirectives returns the directives that stand directly above the
 // declaration that starts at the current token. A directive that does not
 // is a mistake.
@@ -297,9 +324,9 @@ func (p *parser) takeDirectives() []*ast.Directive {
 	// by the declaration.
 	want := p.line(p.pos)
 	for i := len(list) - 1; i >= 0; i-- {
-		if p.line(list[i].Slash)+1 != want {
+		if p.line(list[i].Slash)+1 != want || list[i].Name == buildDirective {
 			for _, d := range list[:i+1] {
-				p.error(d.Slash, "directive is not directly above a declaration")
+				p.strayDirective(d)
 			}
 			return list[i+1:]
 		}
@@ -311,9 +338,18 @@ func (p *parser) takeDirectives() []*ast.Directive {
 // dropDirectives reports the directives that no declaration can take.
 func (p *parser) dropDirectives() {
 	for _, d := range p.directives {
-		p.error(d.Slash, "directive is not directly above a declaration")
+		p.strayDirective(d)
 	}
 	p.directives = nil
+}
+
+// strayDirective reports a directive that stands where it means nothing.
+func (p *parser) strayDirective(d *ast.Directive) {
+	if d.Name == buildDirective {
+		p.error(d.Slash, "the line //vare:build is not before the package clause")
+		return
+	}
+	p.error(d.Slash, "directive is not directly above a declaration")
 }
 
 // ----------------------------------------------------------------------------

@@ -1,0 +1,31 @@
+define an odd number 0
+define false 0
+assign an odd number 0
+assign false 0
+true 0
+results false 0
+add 2 an odd number true
+add false 0
+from a variable true an odd number
+from a variable false 0
+from a field true an odd number
+from a field false 0
+true
+from a map true an odd number 0
+from a map false 2
+1 true
+handed over an odd number
+handed over false 1
+0
+define true 0
+assign true 0
+false 0
+results true 0
+add true 0
+from a variable true 0
+from a field true 0
+true
+from a map true 2
+1 true
+handed over true 0
+0

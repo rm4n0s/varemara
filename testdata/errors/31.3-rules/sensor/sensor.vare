@@ -1,0 +1,15 @@
+// Package sensor is held to the rules like the package main.
+package sensor
+
+// Read gives a number that a sensor has.
+func Read(n int) int cant {
+	_ = Check(n) // ERROR "the error of Check is dropped"
+	return n
+}
+
+// Check fails for a sensor that is not there.
+func Check(n int) cant NoSensor {
+	if n < 0 {
+		fail NoSensor("no")
+	}
+}

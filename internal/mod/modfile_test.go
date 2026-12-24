@@ -21,7 +21,7 @@ func TestParseModFile(t *testing.T) {
 		{"two blocks", "module m\nrequire (\n a v1.0.0\n)\nrequire b v1.0.0\n", File{Module: "m", Require: []Require{{"a", "v1.0.0", 3}, {"b", "v1.0.0", 5}}}},
 		{"replace", "module m\nreplace a.org/x => ../x\nreplace (\n\tb.org/y => /abs/y\n\tc.org/z => vendor-ish/z\n)\n", File{Module: "m", Replace: []Replace{{"a.org/x", "../x", 2}, {"b.org/y", "/abs/y", 4}, {"c.org/z", "vendor-ish/z", 5}}}},
 		{"safety", "module m\nunsafe a.org/x b.org/y\nunsafe c.org/z\nprofile safety\n", File{Module: "m", Unsafe: []string{"a.org/x", "b.org/y", "c.org/z"}, Profile: "safety"}},
-		{"everything", "module m\nrequire a v1.0.0\nreplace a => ./a\nunsafe unsafe-user\nprofile safety-2\n", File{Module: "m", Require: []Require{{"a", "v1.0.0", 2}}, Replace: []Replace{{"a", "./a", 3}}, Unsafe: []string{"unsafe-user"}, Profile: "safety-2"}},
+		{"everything", "module m\nrequire a v1.0.0\nreplace a => ./a\nunsafe unsafe-user\nprofile safety\n", File{Module: "m", Require: []Require{{"a", "v1.0.0", 2}}, Replace: []Replace{{"a", "./a", 3}}, Unsafe: []string{"unsafe-user"}, Profile: "safety"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			got, errs := ParseModFile([]byte(tt.src))
@@ -59,7 +59,7 @@ func TestParseModFileErrors(t *testing.T) {
 		{"replace shape", "module m\nreplace a ../a\nreplace b => \nreplace c => d e\n", []string{"2: the line replace has a module and a directory", "3: the line replace", "4: the line replace"}},
 		{"replace twice", "module m\nreplace a => x\nreplace a => y\n", []string{"3: the module a is replaced twice"}},
 		{"unsafe empty", "module m\nunsafe\nunsafe a b/../c\n", []string{"2: the line unsafe has import paths", "3: invalid import path b/../c"}},
-		{"profile", "module m\nprofile\nprofile Safety\nprofile a\nprofile b\n", []string{"2: the line profile has a name", "3: invalid profile name Safety", "5: a second profile line"}},
+		{"profile", "module m\nprofile\nprofile Safety\nprofile safety\nprofile safety\nprofile safety-2\n", []string{"2: the line profile has a name", "3: unknown profile Safety: there is safety", "5: a second profile line", "6: unknown profile safety-2: there is safety"}},
 		{"open block", "module m\nrequire (\n\ta v1.0.0\n", []string{"2: the block require ( is not closed"}},
 		{"unknown in block", "module m\nrequire (\n\ta\n)\n", []string{"3: the line require has a module and a version"}},
 		{"stray paren", "module m\n)\n", []string{"2: unknown directive )"}},

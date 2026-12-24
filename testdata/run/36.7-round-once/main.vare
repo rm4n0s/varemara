@@ -1,0 +1,21 @@
+// Four integers of 64 bits as float32 (SPEC §5.4, §7.1): each is rounded once. The numbers
+// lie a little above the middle between two float32, by less than a float64 has room for:
+// by way of one they would come out as the lower neighbour.
+// covers: VR-0383 VR-3341
+package main
+
+import "simd"
+
+func signed(v simd.I64x4) simd.F32x4 { return v.ToF32x4() }
+
+func unsigned(v simd.U64x4) simd.F32x4 { return v.ToF32x4() }
+
+func main() {
+	const above = 1<<60 + 1<<36 + 1
+	a, b := signed(simd.I64x4{above, -above, above - 2, 3}), unsigned(simd.U64x4{above << 3, above, 1<<64 - 1, 0})
+	x := simd.I64x4{above, -above, above - 2, 3}
+	y := simd.U64x4{above << 3, above, 1<<64 - 1, 0}
+	for i := range 4 {
+		println(a[i] == float32(x[i]), b[i] == float32(y[i]), int64(a[i]), uint64(b[i]/2))
+	}
+}

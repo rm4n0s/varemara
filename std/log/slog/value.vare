@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"math"
 	"mem"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -389,7 +390,7 @@ func (v Value) String(a mem.Allocator = context.allocator) string {
 	var room [valueBytes]byte
 	scratch := mem.NewStackFallback(room[:], context.temp)
 	b := make([dynamic]byte, 0, valueBytes, &scratch)
-	defer free(b)
+	defer runtime.GiveBackArray(&b)
 	b = v.AppendString(b)
 	return cloneString(b[:], a)
 }

@@ -1,0 +1,31 @@
+package runtime_test
+
+import (
+	"runtime"
+	"testing"
+	"unsafe"
+)
+
+// The size of a page out of tables like the ones that a kernel makes: two words stand
+// for the pointers to an argument and to a variable.
+// covers: VR-3344
+func TestPageSizeBehind(t *testing.T) {
+	type words [14]uintptr
+	word := uintptr(unsafe.Pointer(t))
+	for _, tt := range [...]struct {
+		args  int
+		table words
+		want  uintptr
+	}{
+		{1, words{word, 0, word, word, 0, 3, 64, runtime.AT_PAGESZ, 65536, 16, 1, 0, 0}, 65536},
+		{2, words{word, word, 0, 0, runtime.AT_PAGESZ, 16384, 9, runtime.AT_PAGESZ, 0, 0}, 16384},
+		{0, words{0, word, 0, 5, runtime.AT_PAGESZ, runtime.AT_PAGESZ, 4096, 0, runtime.AT_PAGESZ, 1}, 4096},
+	} {
+		if got := runtime.PageSizeBehind(unsafe.Pointer(&tt.table), tt.args); got != tt.want {
+			t.Errorf("%d arguments: pages of %d bytes, want %d", tt.args, got, tt.want)
+		}
+	}
+	if size := runtime.PageSize(); size < 4096 || size&(size-1) != 0 {
+		t.Errorf("a page of this system has %d bytes", size)
+	}
+}

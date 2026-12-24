@@ -12,8 +12,8 @@ import (
 func (g *Gen) direct(p lower.Place) (Mem, bool) {
 	switch p := p.(type) {
 	case *lower.LocalRef:
-		s := g.locals[p.Local]
-		return MemB(RBP, s.off), !s.byAddr
+		s := g.vars.Slots[p.Local]
+		return MemB(RBP, s.Off), !s.ByAddr
 	case *lower.GlobalRef:
 		return MemSym(g.syms.Symbol(p.Global), 0), true
 	case *lower.FieldOf:
@@ -48,11 +48,6 @@ func (m Mem) at(n int64) Mem {
 	return m
 }
 
-// farthest is the distance from a register or a symbol up to which it stands
-// in the instruction. One has room for twice as much; the rest is for what
-// lies behind the place.
-const farthest = 1 << 30
-
 // near returns the address that lies n bytes behind m, and whether that is
 // near enough for an instruction. It is not when ok is false.
 func (m Mem) near(n int64, ok bool) (Mem, bool) {
@@ -75,42 +70,6 @@ func (g *Gen) far(m Mem, n int64) Mem {
 	return MemB(RAX, 0)
 }
 
-// isNear reports whether the parts at a fixed distance that the place p is
-// made of lie near what it starts with, together.
-func isNear(p lower.Place) bool {
-	for n := int64(0); n >= 0 && n <= farthest; {
-		switch q := p.(type) {
-		case *lower.FieldOf:
-			n += lower.Offsetof(q.X.Type().(*lower.Struct), q.Index)
-			p = q.X
-		case *lower.IndexOf:
-			n += fixed(q, q.Index)
-			p = q.X
-		case *lower.VecElem:
-			n += fixed(q, q.Index)
-			p = q.X
-		case *lower.Deref:
-			a, ok := q.Ptr.(*lower.AddrOf)
-			if !ok {
-				return true
-			}
-			p = a.X
-		default:
-			return true
-		}
-	}
-	return false
-}
-
-// fixed returns how far the place p, an element, lies behind the first one,
-// when the index is a constant.
-func fixed(p lower.Place, index lower.Expr) int64 {
-	if c, ok := index.(*lower.Const); ok {
-		return int64(c.Bits) * lower.Sizeof(p.Type())
-	}
-	return 0
-}
-
 // semi returns the address of a place that needs one register: what a
 // pointer in a direct place points to, or a part of that at a fixed
 // distance. It loads the pointer into r and changes no other register. It
@@ -125,7 +84,7 @@ func (g *Gen) semi(p lower.Place, r Reg) (Mem, bool) {
 	}
 	switch p := p.(type) {
 	case *lower.LocalRef: // a large parameter
-		g.Buf.MovRM(W64, r, MemB(RBP, g.locals[p.Local].off))
+		g.Buf.MovRM(W64, r, MemB(RBP, g.vars.Slots[p.Local].Off))
 		return MemB(r, 0), true
 	case *lower.FieldOf:
 		m, ok := g.semi(p.X, r)

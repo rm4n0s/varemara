@@ -56,10 +56,10 @@ func tryMakeSlice(a Allocator, size, align uintptr, n, c int) unsafe.Pointer {
 // checking the length n and the capacity c of a make.
 func sliceBytes(size uintptr, n, c int) uintptr {
 	if n < 0 || size != 0 && uintptr(n) > maxAlloc/size {
-		panicMake("length", n)
+		panicMake("make: length", n)
 	}
 	if c < n || size != 0 && uintptr(c) > maxAlloc/size {
-		panicMake("capacity", c)
+		panicMake("make: capacity", c)
 	}
 	return size * uintptr(c)
 }
@@ -84,20 +84,22 @@ func freeAll(a Allocator) {
 // panicNoMemory ends the program for a new or a make that got no memory.
 func panicNoMemory(noAllocator bool) {
 	if noAllocator {
-		panicMessage("out of memory: the allocator is nil")
+		panicMemory("out of memory: the allocator is nil")
 	}
-	panicMessage("out of memory")
+	panicMemory("out of memory")
 }
 
-// panicMake ends the program for a make with a length or a capacity that
-// no slice can have.
+// panicMemory ends the program for a request that got no memory, with the message msg.
 //
-// vet:borrow what
-func panicMake(what string, n int) {
-	errorString("panic: make: ")
-	errorString(what)
-	errorString(" ")
-	errorInt(n)
-	errorString(" out of range")
-	panicEnd()
+// vet:borrow msg
+func panicMemory(msg string) { raise(newPanic(PanicNoMemory, msg), 0) }
+
+// panicMake ends the program for a make with a length or a capacity, n, that no slice
+// can have: msg says which.
+//
+// vet:borrow msg
+func panicMake(msg string, n int) {
+	p := newPanic(PanicMake, msg)
+	p.A = n
+	raise(p, 0)
 }

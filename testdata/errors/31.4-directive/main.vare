@@ -1,0 +1,80 @@
+// What the checker refuses of //vare:panic and //vare:noreturn (SPEC §22.10).
+//
+// covers: VR-0065 VR-2056 VR-3236
+package main
+
+import (
+	"example.org/directive/dev"
+	"runtime"
+)
+
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	dev.Halt()
+}
+
+//vare:panic
+func another(p *runtime.Panic) { // ERROR "a program has one panic handler, and onPanic is one already"
+	for {
+	}
+}
+
+//vare:panic now
+func argument(p *runtime.Panic) { // ERROR "//vare:panic takes no argument (found "now")"
+	for {
+	}
+}
+
+//vare:panic
+func byValue(p runtime.Panic) {} // ERROR "the panic handler byValue has the wrong type: it is func byValue(p *runtime.Panic), without a result and without cant"
+
+//vare:panic
+func withResult(p *runtime.Panic) int { return 0 } // ERROR "the panic handler withResult has the wrong type"
+
+//vare:panic
+func canFail(p *runtime.Panic) cant {} // ERROR "the panic handler canFail has the wrong type"
+
+//vare:panic
+func nothing() {} // ERROR "the panic handler nothing has the wrong type"
+
+//vare:panic
+func unknown(p *runtime.Panics) {} // ERROR "undefined: runtime.Panics"
+
+type screen struct{}
+
+//vare:panic
+func (s *screen) stop(p *runtime.Panic) {} // ERROR "stop cannot have //vare:panic: the panic handler is a function of its own that the runtime calls"
+
+//vare:panic
+//vare:export on_panic
+func exported(p *runtime.Panic) {} // ERROR "exported cannot have //vare:panic"
+
+//vare:panic
+func generic[T any](p *runtime.Panic) {} // ERROR "//vare:panic is for a function without type parameters"
+
+//vare:panic
+func init() {} // ERROR "func init cannot have //vare:panic"
+
+//vare:noreturn
+func ends() { // ERROR "the function ends has //vare:noreturn and a body: the directive is for a function without a body, into which the compiler does not see"
+	for {
+	}
+}
+
+//vare:extern
+//vare:noreturn
+func number() int32 // ERROR "the function number has //vare:noreturn and a result: it never returns one"
+
+//vare:extern
+//vare:noreturn please
+func stop() // ERROR "//vare:noreturn takes no argument (found "please")"
+
+func main() {
+	var p runtime.Panic
+	onPanic(&p)  // ERROR "onPanic has //vare:panic: the runtime calls it, and the program neither calls it nor uses it as a value"
+	f := onPanic // ERROR "onPanic has //vare:panic: the runtime calls it"
+	f(&p)
+	number()
+	stop()
+	ends()
+}

@@ -4,7 +4,9 @@ import (
 	"cancel"
 	"internal/testfaults"
 	"internal/testroutes"
+	"sync/atomic"
 	"testing"
+	"thread"
 	"time"
 )
 
@@ -85,4 +87,54 @@ func TestNoThread(t *testing.T) {
 		db.Free()
 	}
 	list.Done()
+}
+
+// Close of a statement waits for a Tx.Stmt of it that another thread is in: the statement of the driver, which Close
+// gives back, goes to the new statement there.
+func TestTxStmtHoldsOffClose(t *testing.T) { testDatabase(t, testTxStmtHoldsOffClose) }
+
+func testTxStmtHoldsOffClose(t *testing.T, db *DB) {
+	populate(t, db, "people")
+	stmt, err := db.Prepare("SELECT|people|name|")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stmt.Free()
+	first, err := db.Conn() // the connection that has the statement
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Free()
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Free()
+
+	var closer *thread.Thread
+	closed := new(atomic.Bool) // the thread has a copy of the variables
+	defer free(closed)
+	early := false
+	hookPrepareBadConn = func() bool {
+		closer, _ = thread.Start(func() cant {
+			_ = stmt.Close()
+			closed.Store(true)
+		})
+		time.Sleep(100 * time.Millisecond)
+		early = closed.Load()
+		return false
+	}
+	own := tx.Stmt(stmt)
+	hookPrepareBadConn = nil
+	if closer == nil {
+		t.Fatal("the statement was not prepared on the connection of the transaction")
+	}
+	_ = closer.Join()
+	if early {
+		t.Error("the statement was closed while Tx.Stmt worked with it")
+	}
+	name := ""
+	if err := own.QueryRow().Scan(&name); err != nil {
+		t.Errorf("the statement of the transaction: %v", err)
+	}
 }

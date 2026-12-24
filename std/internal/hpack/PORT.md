@@ -63,7 +63,7 @@ An error of the writer of `WriteField` is passed on.
 - `Decoder.Write` allocates for the dynamic table (a block for each entry that is added, given back when it is evicted), for `saveBuf` when a field is split between two calls, and for `scratch` (twice the length of a Huffman string, kept and reused). It allocates nothing for a field that is indexed in the static or the dynamic table, or that is a plain string and is not added: `TestRepeatedIndexIsFree` has 100,000 references to a table entry of 30 KB and counts the blocks and the bytes before and after.
 - The table has at most its maximum size, and the memory that the decoder holds stays near it (`TestTableLimit`: 20,000 fields of 140 bytes under a table of 4096 bytes). A string that says that it is a terabyte long keeps nothing of what was not sent (`TestStringBomb`); under `SetMaxStringLength` it is refused at once.
 - `Encoder.WriteField` allocates for the entry that it adds to the table, and for its buffer when it grows.
-- `DecodeFull(p, a)` allocates one block with the fields and the texts, `free(fields, a)`. `HeaderField.String(a)` allocates a string, `strings.Free(s, a)`. `HuffmanDecodeToString(v, a)` the same. `HuffmanDecode` allocates its buffer from `context.temp`.
+- `DecodeFull(p, a)` allocates one block with the fields and the texts, `free(fields, a)`. `HeaderField.String(a)` allocates a string, `strings.Free(s, a)`. `HuffmanDecodeToString(v, a)` the same. `HuffmanDecode` allocates its buffer from `context.temp`; both give it back (`TestHuffmanGivesItsBufferBack`).
 - `AppendHuffmanString`, `HuffmanEncodeLength`, `HeaderField.Size` and `IsPseudo`, `readVarInt`, `appendVarInt` allocate nothing, but for the growth of the array that they append to.
 
 ## SIMD

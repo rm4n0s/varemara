@@ -1,0 +1,9 @@
+the variables of names
+init of names
+the variables of main
+the first init of main
+the second init of main, 0 arguments, set
+main of C
+hello from  1
+hello from  2
+2 calls, 42

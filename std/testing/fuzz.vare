@@ -97,8 +97,9 @@ type FuzzHost struct {
 	// wrong with it.
 	Unmarshal func(data []byte) (args []FuzzValue, wrong string)
 	// Corpus returns the files of the directory dir, by name; none for a
-	// directory that is not there.
-	Corpus func(dir string) []FuzzFile
+	// directory that is not there. The text says what is wrong with a directory
+	// or a file that cannot be read.
+	Corpus func(dir string) (files []FuzzFile, wrong string)
 }
 
 // A Fuzzer is one fuzz function of a package: its name and its function. The
@@ -323,6 +324,13 @@ func (f *F) Fuzz(ff any) {
 		f.work(ff, kinds)
 		return
 	}
+	// Before anything runs: an input that was kept and cannot be read is a failure
+	// of the test, and not one input less.
+	files, wrong := fuzzHost.Corpus(joinName("testdata/fuzz/", f.name))
+	if wrong != "" {
+		f.t.logf(file, line, "testing: %s", []any{wrong})
+		f.t.FailNow()
+	}
 	for i := range f.seeds {
 		seed := f.seeds[i]
 		if wrong := mismatch(kinds, seed); wrong != "" {
@@ -336,9 +344,7 @@ func (f *F) Fuzz(ff any) {
 		f.t.Run(name.string(), func(t *T) { fuzzHost.Call(ff, t, seed) })
 		name.free()
 	}
-	dir := "testdata/fuzz/"
-	dir = joinName(dir, f.name)
-	for _, file := range fuzzHost.Corpus(dir) {
+	for _, file := range files {
 		data := file.Data
 		f.t.Run(file.Name, func(t *T) {
 			args, wrong := fuzzHost.Unmarshal(data)

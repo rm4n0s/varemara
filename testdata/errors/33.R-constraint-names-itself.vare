@@ -1,0 +1,49 @@
+// A type argument that does not satisfy an interface whose own method names the
+// instance is reported where it is written, when the interface is declared.
+// covers: VR-3134
+package main
+
+type Linker interface {
+	Link(next *Chain[*Node]) // ERROR "*Node does not satisfy Linker (missing method Link)"
+}
+
+type Chain[T Linker] struct{ first T }
+
+type Node struct{}
+
+// The method is there and has another type.
+type Marker interface {
+	Mark(in *Set[*Pen]) // ERROR "*Pen does not satisfy Marker (wrong type for method Mark: have func(n int), want func(in *main.Set[*main.Pen]))"
+}
+
+type Set[T Marker] struct{ of T }
+
+type Pen struct{}
+
+func (p *Pen) Mark(n int) {}
+
+// The list of types comes from the interface that is written in this one.
+type Outer interface {
+	Put(b Box[string]) // ERROR "string does not satisfy Outer (string missing in int)"
+	int
+}
+
+type Box[T Outer] struct{ v T }
+
+// The mistake is in an interface that is written in the constraint.
+type Part interface {
+	Give(g Gift[bool]) // ERROR "bool does not satisfy Whole (missing method Give)"
+}
+
+type Whole interface {
+	Part
+}
+
+type Gift[T Whole] struct{ v T }
+
+// A type that is no interface is the list of the one type.
+type Only struct{ keep *Keep[int] } // ERROR "int does not satisfy Only (int missing in Only)"
+
+type Keep[T Only] struct{ v T }
+
+func main() {}

@@ -1,0 +1,792 @@
+Step 31.5: the stack of a program, natively
+===========================================
+
+1. A program whose deepest path is known: main calls first, second and third, with arrays of 1000, 2000 and 4000 bytes, and the check in third fails.
+
+$ cat testdata/run/31.5-stack/main.vare
+// A program whose deepest path is known (SPEC §22.9): main calls first, second and third,
+// each with a larger array than what lies beside it, and third ends the program, so the
+// handler runs below it. TestStack of cmd/varemara reads its report, and
+// TestStackUsed of internal/e2e compares that with the stack that it really used.
+//
+// covers: VR-2035 VR-2040 VR-2062
+package main
+
+import (
+	"mem"
+	"runtime"
+	"thread"
+)
+
+type shape interface {
+	area(n int) int
+}
+
+type small struct{}
+
+func (s small) area(n int) int { return n }
+
+type large struct{}
+
+func (l large) area(n int) int {
+	var room [600]byte
+	room[n] = 1
+	return int(room[n])
+}
+
+func first(n int) int {
+	var room [1000]byte
+	room[n] = 2
+	return second(n) + int(room[n])
+}
+
+func second(n int) int {
+	var room [2000]byte
+	room[n] = 3
+	return third(n) + int(room[n])
+}
+
+func third(n int) int {
+	var room [4000]byte
+	room[n] = 4
+	return int(room[n*n*n])
+}
+
+// beside is called by main too, and needs less.
+func beside(f func(n int) int, s shape) int { return f(1) + s.area(2) }
+
+func work() cant {
+	var room [6000]byte
+	room[len(room)-1] = 1
+}
+
+func idle() cant {}
+
+//vare:startup
+func start() {
+	for _, f := range []func() cant{work, idle} {
+		t, err := thread.Start(f)
+		if err != nil {
+			panic("no thread")
+		}
+		err = t.Join()
+		if err != nil {
+			panic("an error of a thread")
+		}
+	}
+}
+
+//vare:startup
+func memory() *mem.Arena { return mem.NewArena(4096, mem.Heap()) }
+
+//vare:export stack_entry
+func entry(n int32) int32 {
+	var room [500]byte
+	room[n] = 1
+	return int32(room[n])
+}
+
+func main() {
+	arena := memory()
+	context.allocator = arena
+	start()
+	println(beside(func(n int) int { return n + 1 }, small{}), beside(first3, large{}))
+	println(first(20))
+}
+
+func first3(n int) int { return n * 3 }
+
+var panicText [1024]byte
+
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	var room [700]byte
+	n := p.Text(panicText[:])
+	room[n] = 1
+	_, _ = runtime.FileWrite(2, panicText[:n])
+	runtime.Exit(2)
+}
+
+$ varemara stack testdata/run/31.5-stack
+entry           bytes   deepest path
+main            11736   main->first->second->third->runtime.panicCheck->runtime.raise->runtime.callHandler->onPanic->runtime.Panic.Text->runtime.Panic.writeText->runtime.Panic.writeRoute->runtime.routeSteps->runtime.routeLen->runtime.isFuncFrame->runtime.panicCheck->runtime.newPanic->runtime.panicAgain->runtime.osExitNow->runtime.sayStack->runtime.writeUint->runtime.osWrite->runtime.rawSyscall
+thread work      6656   work
+thread idle      5064   runtime.threadMain->thread.run->thread.Thread.release->runtime.freeFunc->runtime.heap.Free->runtime.osFree->runtime.osMutexLock->runtime.atomicCompareAndSwapUint32->runtime.panicCheck->runtime.raise->runtime.callHandler->onPanic->runtime.Panic.Text->runtime.Panic.writeText->runtime.Panic.writeRoute->runtime.routeSteps->runtime.routeLen->runtime.isFuncFrame->runtime.panicCheck->runtime.newPanic->runtime.panicAgain->runtime.osExitNow->runtime.sayStack->runtime.writeUint->runtime.osWrite->runtime.rawSyscall
+stack_entry      4648   entry->runtime.panicCheck->runtime.raise->runtime.callHandler->onPanic->runtime.Panic.Text->runtime.Panic.writeText->runtime.Panic.writeRoute->runtime.routeSteps->runtime.routeLen->runtime.isFuncFrame->runtime.panicCheck->runtime.newPanic->runtime.panicAgain->runtime.osExitNow->runtime.sayStack->runtime.writeUint->runtime.osWrite->runtime.rawSyscall
+frames: as the native backend writes them
+taken as written: runtime.memcmp0 (//vare:stack 0), runtime.memmove0 (//vare:stack 0), runtime.memzero0 (//vare:stack 0), runtime.rawSyscall (//vare:stack 0), runtime.threadStart0 (//vare:stack 8)
+not counted: what the system or the processor puts on the stack at the entry, at an interrupt and at a signal
+exit code 0
+
+$ varemara stack -checked testdata/run/31.5-stack
+entry           bytes   deepest path
+main            12840   main->first->second->third->runtime.panicCheck->runtime.raise->runtime.callHandler->onPanic->runtime.Panic.Text->runtime.Panic.writeText->runtime.Panic.writeRoute->runtime.routeSteps->runtime.routeLen->runtime.isFuncFrame->runtime.panicCheck->runtime.newPanic->runtime.panicAgain->runtime.osExitNow->runtime.sayStack->runtime.writeUint->runtime.osWrite->runtime.rawSyscall
+thread work      6800   work
+thread idle      6280   runtime.threadMain->thread.run->thread.Thread.release->runtime.freeFunc->runtime.heap.Free->runtime.osFree->runtime.osMutexLock->runtime.atomicCompareAndSwapUint32->runtime.panicCheck->runtime.raise->runtime.callHandler->onPanic->runtime.Panic.Text->runtime.Panic.writeText->runtime.Panic.writeRoute->runtime.routeSteps->runtime.routeLen->runtime.isFuncFrame->runtime.panicCheck->runtime.newPanic->runtime.panicAgain->runtime.osExitNow->runtime.sayStack->runtime.writeUint->runtime.osWrite->runtime.rawSyscall
+stack_entry      5544   entry->runtime.panicCheck->runtime.raise->runtime.callHandler->onPanic->runtime.Panic.Text->runtime.Panic.writeText->runtime.Panic.writeRoute->runtime.routeSteps->runtime.routeLen->runtime.isFuncFrame->runtime.panicCheck->runtime.newPanic->runtime.panicAgain->runtime.osExitNow->runtime.sayStack->runtime.writeUint->runtime.osWrite->runtime.rawSyscall
+frames: as the native backend writes them, in the checked mode
+taken as written: runtime.memcmp0 (//vare:stack 0), runtime.memmove0 (//vare:stack 0), runtime.memzero0 (//vare:stack 0), runtime.rawSyscall (//vare:stack 0), runtime.threadStart0 (//vare:stack 8)
+not counted: what the system or the processor puts on the stack at the entry, at an interrupt and at a signal
+exit code 0
+
+2. What it really uses: the start writes a pattern over 100000 bytes of the stack, and the end says how much of it something else was written over.
+
+$ VAREMARA_TEST_STACK=100000 ./stack
+4 4
+panic: index out of range [8000] with length 4000
+route: main->first->second->third
+stack: 10946 bytes
+exit code 2
+
+$ VAREMARA_TEST_STACK=100000 ./stack   (built with -checked)
+4 4
+panic: index out of range [8000] with length 4000
+route: main->first->second->third
+stack: 11728 bytes
+exit code 2
+
+3. A limit.
+
+$ varemara build -stack-limit 16000 -o a testdata/run/31.5-stack
+exit code 0
+
+$ varemara build -stack-limit 8000 -o a testdata/run/31.5-stack
+testdata/run/31.5-stack/main.vare:83:6: -stack-limit 8000: main can need 11736 bytes of the stack: main->first->second->third->runtime.panicCheck->runtime.raise->runtime.callHandler->onPanic->runtime.Panic.Text->runtime.Panic.writeText->runtime.Panic.writeRoute->runtime.routeSteps->runtime.routeLen->runtime.isFuncFrame->runtime.panicCheck->runtime.newPanic->runtime.panicAgain->runtime.osExitNow->runtime.sayStack->runtime.writeUint->runtime.osWrite->runtime.rawSyscall
+exit code 1
+
+$ varemara build -stack-limit 0 -o a testdata/run/31.5-stack
+varemara: -stack-limit takes a number of bytes above 0
+  route: dispatch->cmdBuild->buildFlags->stackLimit.StackLimit
+  stack-limit: 0
+exit code 2
+
+4. No limit: a recursion, and a function of assembly without a number.
+
+$ cat main.vare
+package main
+
+func main() { println(down(3)) }
+
+func down(n int) int {
+	if n == 0 {
+		return 0
+	}
+	return 1 + down(n-1)
+}
+
+$ varemara stack r
+entry     bytes   deepest path
+main   no limit: recursion down->down
+frames: as the native backend writes them
+taken as written: runtime.memcmp0 (//vare:stack 0), runtime.rawSyscall (//vare:stack 0)
+not counted: what the system or the processor puts on the stack at the entry, at an interrupt and at a signal
+exit code 0
+
+$ varemara stack -target freestanding/amd64 examples/kernel
+entry                    bytes   deepest path
+vr_init                    288   runtime.initPackages->runtime.runMain->fmt.init->fmt.hasLookup->cpu.Has
+handleBreakpoint      no limit: inb has no body and no //vare:stack
+kmain                 no limit: outb has no body and no //vare:stack
+vr_os_thread_start    no limit: inb has no body and no //vare:stack
+vr_os_thread_exit     no limit: switchTo has no body and no //vare:stack
+vr_os_yield           no limit: switchTo has no body and no //vare:stack
+vr_os_mutex_lock      no limit: switchTo has no body and no //vare:stack
+vr_os_mutex_unlock         128   onMutexUnlock
+vr_os_cond_wait       no limit: switchTo has no body and no //vare:stack
+vr_os_cond_signal     no limit: inb has no body and no //vare:stack
+vr_os_cond_broadcast  no limit: inb has no body and no //vare:stack
+frames: as the native backend writes them
+taken as written: runtime.halt (//vare:stack 0)
+not counted: what the system or the processor puts on the stack at the entry, at an interrupt and at a signal
+exit code 0
+
+5. SP-3 asks for the number.
+
+$ cat testdata/errors/31.5-bodyless/main.vare
+// SP-3 of the safety profile (SPEC §22.8): a function without a body that the program
+// calls says how much stack it uses, one that the runtime asks for too, unless the
+// program supplies it in the language.
+//
+// covers: VR-2016 VR-3245
+package main // ERROR "profile safety (SP-3): vr_os_mutex_unlock has no body and no //vare:stack"
+
+import (
+	"runtime"
+	"unsafe"
+)
+
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	stop()
+}
+
+//vare:extern
+//vare:noreturn
+//vare:stack 0
+func stop()
+
+//vare:extern adc_read
+func read(channel int32) int32 // ERROR "profile safety (SP-3): read has no body and no //vare:stack"
+
+//vare:extern adc_start
+//vare:stack 128
+func begin(channel int32)
+
+// Nothing calls this one.
+//
+//vare:extern
+func unused()
+
+//vare:extern vr_os_mutex_lock
+//vare:stack 32
+func lock(m *uint32)
+
+//vare:export vr_os_yield
+func yield() {}
+
+var word [16]byte
+
+//vare:export
+//vare:startup
+func kmain() int32 {
+	runtime.SealStart()
+	begin(1)
+	runtime.Yield()
+	runtime.MutexLock(unsafe.Pointer(&word[0]))
+	runtime.MutexUnlock(unsafe.Pointer(&word[0]))
+	return read(1)
+}
+
+$ varemara build -target freestanding/amd64 -o a testdata/errors/31.5-bodyless
+testdata/errors/31.5-bodyless/main.vare:6:9: profile safety (SP-3): vr_os_mutex_unlock has no body and no //vare:stack
+testdata/errors/31.5-bodyless/main.vare:24:6: profile safety (SP-3): read has no body and no //vare:stack
+exit code 1
+
+$ varemara build -o a testdata/errors/31.5-directive.vare
+testdata/errors/31.5-directive.vare:17:6: //vare:stack takes the number of bytes that the function uses, its return address left out (found "")
+testdata/errors/31.5-directive.vare:21:6: //vare:stack takes the number of bytes that the function uses, its return address left out (found "-8")
+testdata/errors/31.5-directive.vare:25:6: //vare:stack takes the number of bytes that the function uses, its return address left out (found "1 2")
+testdata/errors/31.5-directive.vare:29:6: //vare:stack takes the number of bytes that the function uses, its return address left out (found "99999999999999999999")
+testdata/errors/31.5-directive.vare:32:6: the function body has //vare:stack and a body: the compiler knows the stack of a function that it compiles (SPEC §22.8)
+testdata/errors/31.5-directive.vare:35:6: //vare:stack is for a function without type parameters
+testdata/errors/31.5-directive.vare:38:6: func init cannot have //vare:stack
+exit code 1
+
+6. The chunks of an arena in a program with the profile.
+
+$ cat testdata/run/31.5-arena/main.vare
+// The chunks of an arena in a program with the safety profile (SPEC §22.8): each arena
+// takes its first one when it is made, or when Init makes it empty; a further one comes
+// from the heap or the pages, while the program starts; an arena over another arena has
+// its first chunk and no other.
+//
+// covers: VR-3243
+package main
+
+import (
+	"mem"
+	"runtime"
+)
+
+var (
+	fixed mem.Arena
+	made  [5]*mem.Arena // they live as long as the program
+)
+
+// chunks returns how many blocks of 1000 bytes the arena gives, up to 10.
+func chunks(a *mem.Arena) int {
+	for i := range 10 {
+		if a.Alloc(1000, 8) == nil {
+			return i
+		}
+	}
+	return 10
+}
+
+//vare:startup
+func start() *mem.Arena {
+	early := mem.NewArena(2048, mem.Heap())
+	made[0] = early
+	println("over the heap, while the program starts:", chunks(early))
+	pages := mem.NewArena(2048, mem.Pages())
+	made[1] = pages
+	println("over the pages:", chunks(pages))
+	outer := mem.NewArena(20000, mem.Heap())
+	inner := mem.NewArena(2048, outer)
+	made[2], made[3] = outer, inner
+	println("over an arena:", chunks(inner))
+	fixed.Init(3072, outer)
+	println("a variable over an arena:", chunks(&fixed))
+	inner.Reset()
+	println("after Reset:", chunks(inner))
+	made[4] = mem.NewArena(4096, mem.Heap())
+	return made[4]
+}
+
+func main() {
+	arena := start()
+	context.allocator = arena
+	println("over the heap, after the start:", chunks(arena))
+}
+
+var text [256]byte
+
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	for _, a := range made {
+		if a == nil {
+			runtime.Exit(4)
+		}
+	}
+	_, _ = runtime.FileWrite(1, text[:p.Text(text[:])])
+	runtime.Exit(3)
+}
+
+$ varemara run testdata/run/31.5-arena
+over the heap, while the program starts: 10
+over the pages: 10
+over an arena: 2
+a variable over an arena: 3
+after Reset: 2
+panic: memory asked of the system after the start
+route: main->chunks
+exit code 3
+
+7. The tests:
+
+$ go test -v ./internal/profile -run TestStack
+--- PASS: TestStackOfPaths
+--- PASS: TestStackOfASecondPanic
+--- PASS: TestStackPrint
+--- PASS: TestStackLimit
+ok  	github.com/rm4n0s/varemara/internal/profile
+
+$ go test -v ./internal/build -run TestFramesAreTheCode|TestCacheCounters
+--- PASS: TestCacheCounters
+    frames_test.go:165: ../../testdata/run/31.5-stack, checked false: 244 functions
+    frames_test.go:165: ../../testdata/run/31.5-stack, checked true: 244 functions
+    frames_test.go:165: ../../testdata/run/24.7-frames, checked false: 182 functions
+    frames_test.go:165: ../../testdata/run/24.7-frames, checked true: 182 functions
+--- PASS: TestFramesAreTheCode
+ok  	github.com/rm4n0s/varemara/internal/build
+
+$ go test -v ./cmd/varemara -run TestStack
+--- PASS: TestStack
+    --- PASS: TestStack/#00
+    --- PASS: TestStack/-checked
+    --- PASS: TestStack/-profile_safety
+--- PASS: TestStackDiagnostics
+    --- PASS: TestStackDiagnostics/a_mistake
+    --- PASS: TestStackDiagnostics/build_with_a_limit
+    --- PASS: TestStackDiagnostics/run_with_a_limit
+--- PASS: TestStackErrors
+    --- PASS: TestStackErrors/two_directories
+    --- PASS: TestStackErrors/a_flag_of_build
+    --- PASS: TestStackErrors/a_limit_that_is_no_number
+    --- PASS: TestStackErrors/a_limit_of_nothing
+    --- PASS: TestStackErrors/a_limit_for_the_tests
+    --- PASS: TestStackErrors/a_sanitizer
+    --- PASS: TestStackErrors/a_limit_with_a_sanitizer
+    --- PASS: TestStackErrors/no_such_directory
+    --- PASS: TestStackErrors/through_C
+ok  	github.com/rm4n0s/varemara/cmd/varemara
+
+$ go test -v ./internal/e2e -run TestStackUsed   (the bytes that were used, and the bytes of the report)
+    stack_test.go:80: : 1584 of 5128 bytes
+    stack_test.go:80: : 3410 of 5112 bytes
+    stack_test.go:80: : 3442 of 4888 bytes
+    stack_test.go:80: : 1264 of 5512 bytes
+    stack_test.go:80: : 3298 of 4440 bytes
+    stack_test.go:80: : 3250 of 4840 bytes
+    stack_test.go:80: : 3186 of 4824 bytes
+    stack_test.go:80: : 3746 of 4888 bytes
+    stack_test.go:80: read: 3042 of 4856 bytes
+    stack_test.go:80: write: 3042 of 4856 bytes
+    stack_test.go:80: add: 3042 of 4856 bytes
+    stack_test.go:80: field: 3042 of 4856 bytes
+    stack_test.go:80: store: 3042 of 4856 bytes
+    stack_test.go:80: address: 3058 of 4856 bytes
+    stack_test.go:80: far: 3042 of 4856 bytes
+    stack_test.go:80: whole: 3058 of 4856 bytes
+    stack_test.go:80: index: 3042 of 4856 bytes
+    stack_test.go:80: element: 3042 of 4856 bytes
+    stack_test.go:80: slice: 3090 of 4856 bytes
+    stack_test.go:80: ranged: 3058 of 4856 bytes
+    stack_test.go:80: value: 3058 of 4856 bytes
+    stack_test.go:80: method: 3106 of 4856 bytes
+    stack_test.go:80: bound: 3122 of 4856 bytes
+    stack_test.go:80: expr: 3154 of 4856 bytes
+    stack_test.go:80: iface: 3170 of 4856 bytes
+    stack_test.go:80: embedded: 3058 of 4856 bytes
+    stack_test.go:80: promoted: 3186 of 4856 bytes
+    stack_test.go:80: promotedNil: 3170 of 4856 bytes
+    stack_test.go:80: twice: 3058 of 4856 bytes
+    stack_test.go:80: atomicAdd: 3090 of 4856 bytes
+    stack_test.go:80: : 10946 of 11736 bytes
+    stack_test.go:80: register: 3042 of 4856 bytes
+    stack_test.go:80: registers: 3042 of 4856 bytes
+    stack_test.go:80: deferred: 3058 of 4856 bytes
+    stack_test.go:80: : 4496 of 6424 bytes
+    stack_test.go:80: : 4928 of 6456 bytes
+    stack_test.go:80: : 1344 of 7064 bytes
+    stack_test.go:80: : 4128 of 6264 bytes
+    stack_test.go:80: : 4288 of 6648 bytes
+    stack_test.go:80: : 4080 of 6280 bytes
+    stack_test.go:80: : 4032 of 5736 bytes
+    stack_test.go:80: : 2288 of 6680 bytes
+    stack_test.go:80: read: 3728 of 6392 bytes
+    stack_test.go:80: write: 3728 of 6392 bytes
+    stack_test.go:80: add: 3728 of 6392 bytes
+    stack_test.go:80: field: 3728 of 6392 bytes
+    stack_test.go:80: : 11728 of 12840 bytes
+    stack_test.go:80: store: 3728 of 6392 bytes
+    stack_test.go:80: address: 3760 of 6392 bytes
+    stack_test.go:80: far: 3728 of 6392 bytes
+    stack_test.go:80: whole: 3760 of 6392 bytes
+    stack_test.go:80: index: 3728 of 6392 bytes
+    stack_test.go:80: element: 3728 of 6392 bytes
+    stack_test.go:80: slice: 3792 of 6392 bytes
+    stack_test.go:80: ranged: 3760 of 6392 bytes
+    stack_test.go:80: value: 3760 of 6392 bytes
+    stack_test.go:80: method: 3840 of 6392 bytes
+    stack_test.go:80: bound: 3824 of 6392 bytes
+    stack_test.go:80: expr: 3904 of 6392 bytes
+    stack_test.go:80: iface: 3872 of 6392 bytes
+    stack_test.go:80: embedded: 3760 of 6392 bytes
+    stack_test.go:80: promoted: 3936 of 6392 bytes
+    stack_test.go:80: promotedNil: 3904 of 6392 bytes
+    stack_test.go:80: twice: 3760 of 6392 bytes
+    stack_test.go:80: atomicAdd: 3840 of 6392 bytes
+    stack_test.go:80: register: 3760 of 6392 bytes
+    stack_test.go:80: registers: 3728 of 6392 bytes
+    stack_test.go:80: deferred: 3760 of 6392 bytes
+--- PASS: TestStackUsed
+    --- PASS: TestStackUsed/native
+        --- PASS: TestStackUsed/native/31.2-late-thread
+        --- PASS: TestStackUsed/native/31.2-arena
+        --- PASS: TestStackUsed/native/31.5-arena
+        --- PASS: TestStackUsed/native/31.2-late-pages
+        --- PASS: TestStackUsed/native/31.3-rules
+        --- PASS: TestStackUsed/native/31.3-nil
+        --- PASS: TestStackUsed/native/31.2-late-resize
+        --- PASS: TestStackUsed/native/31.2-late-heap
+        --- PASS: TestStackUsed/native/31.2-late-arena
+        --- PASS: TestStackUsed/native/31.2-threads
+        --- PASS: TestStackUsed/native/handler
+        --- PASS: TestStackUsed/native/31.5-stack
+        --- PASS: TestStackUsed/native/nil
+    --- PASS: TestStackUsed/native-checked
+        --- PASS: TestStackUsed/native-checked/31.2-late-pages
+        --- PASS: TestStackUsed/native-checked/31.2-late-thread
+        --- PASS: TestStackUsed/native-checked/31.2-late-arena
+        --- PASS: TestStackUsed/native-checked/31.3-rules
+        --- PASS: TestStackUsed/native-checked/31.2-late-resize
+        --- PASS: TestStackUsed/native-checked/31.5-arena
+        --- PASS: TestStackUsed/native-checked/31.2-late-heap
+        --- PASS: TestStackUsed/native-checked/31.3-nil
+        --- PASS: TestStackUsed/native-checked/31.2-arena
+        --- PASS: TestStackUsed/native-checked/handler
+        --- PASS: TestStackUsed/native-checked/31.2-threads
+        --- PASS: TestStackUsed/native-checked/31.5-stack
+        --- PASS: TestStackUsed/native-checked/nil
+ok  	github.com/rm4n0s/varemara/internal/e2e
+
+$ go test -v ./internal/e2e -run TestRun/programs/31.5
+--- PASS: TestRun
+    --- PASS: TestRun/programs
+        --- PASS: TestRun/programs/31.5-arena
+            --- PASS: TestRun/programs/31.5-arena/native
+            --- PASS: TestRun/programs/31.5-arena/gcc
+            --- PASS: TestRun/programs/31.5-arena/gcc-sanitize
+            --- PASS: TestRun/programs/31.5-arena/gcc-release
+            --- PASS: TestRun/programs/31.5-arena/clang
+            --- PASS: TestRun/programs/31.5-arena/clang-sanitize
+            --- PASS: TestRun/programs/31.5-arena/clang-release
+            --- PASS: TestRun/programs/31.5-arena/native-libc
+            --- PASS: TestRun/programs/31.5-arena/gcc-strict
+            --- PASS: TestRun/programs/31.5-arena/clang-strict
+            --- PASS: TestRun/programs/31.5-arena/gcc-strict-sanitize
+            --- PASS: TestRun/programs/31.5-arena/native-checked
+            --- PASS: TestRun/programs/31.5-arena/gcc-checked
+            --- PASS: TestRun/programs/31.5-arena/clang-checked
+        --- PASS: TestRun/programs/31.5-stack
+            --- PASS: TestRun/programs/31.5-stack/native
+            --- PASS: TestRun/programs/31.5-stack/gcc
+            --- PASS: TestRun/programs/31.5-stack/gcc-sanitize
+            --- PASS: TestRun/programs/31.5-stack/gcc-release
+            --- PASS: TestRun/programs/31.5-stack/clang
+            --- PASS: TestRun/programs/31.5-stack/clang-sanitize
+            --- PASS: TestRun/programs/31.5-stack/clang-release
+            --- PASS: TestRun/programs/31.5-stack/native-libc
+            --- PASS: TestRun/programs/31.5-stack/clang-threads
+            --- PASS: TestRun/programs/31.5-stack/gcc-strict
+            --- PASS: TestRun/programs/31.5-stack/clang-strict
+            --- PASS: TestRun/programs/31.5-stack/gcc-strict-sanitize
+            --- PASS: TestRun/programs/31.5-stack/native-checked
+            --- PASS: TestRun/programs/31.5-stack/gcc-checked
+            --- PASS: TestRun/programs/31.5-stack/clang-checked
+ok  	github.com/rm4n0s/varemara/internal/e2e
+
+8.
+
+Breakages: each change is made, the tests run, and the change is taken back. Each one makes a test fail.
+
+== breakage: what a function pushes is not counted
+   internal/profile/stack.go: bytes: frame.Size + max(frame.Pushed, most.bytes),  =>  bytes: frame.Size + most.bytes,
+$ timeout -k 10 900 go test ./internal/profile -run TestStack
+--- FAIL: TestStackOfPaths
+    stack_test.go:165: through_value: got "900 value->six->five->four->three->two->one->leaf", want "907 value->six->five->four->three->two->one->leaf"
+    stack_test.go:165: with_defer: got "400 deferred->two->one->leaf", want "407 deferred->two->one->leaf"
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/profile
+FAIL
+   caught
+
+== breakage: a panic does not reach the handler
+   internal/profile/stack.go: one = s.handler(to)  =>  one = need{}
+$ timeout -k 10 900 go test ./internal/profile -run TestStack
+--- FAIL: TestStackOfPaths
+    stack_test.go:165: with_panic: got "507 check->runtime.panicCheck->runtime.raise->runtime.panicPlace->runtime.placeCount", want "632 check->runtime.panicCheck->runtime.raise->runtime.callHandler->onPanic->halt->stop"
+    stack_test.go:173: the functions whose number is taken as written are large (//vare:stack 1000), runtime.halt (//vare:stack 0)
+--- FAIL: TestStackOfASecondPanic
+    stack_test.go:205: the deepest path is entry->runtime.panicCheck->runtime.raise->runtime.panicPlace->runtime.placeCount, want entry->runtime.panicCheck->runtime.raise->runtime.callHandler->onPanic->runtime.panicCheck->runtime.
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/profile
+FAIL
+   caught
+
+== breakage: the checks of a function are forgotten
+   internal/profile/stack.go: if s.checks(n) {  =>  if false && s.checks(n) {
+$ timeout -k 10 900 go test ./internal/profile -run TestStack
+--- FAIL: TestStackOfPaths
+    stack_test.go:165: with_panic: got "107 check", want "632 check->runtime.panicCheck->runtime.raise->runtime.callHandler->onPanic->halt->stop"
+    stack_test.go:173: the functions whose number is taken as written are large (//vare:stack 1000)
+--- FAIL: TestStackOfASecondPanic
+    stack_test.go:205: the deepest path is entry, want entry->runtime.panicCheck->runtime.raise->runtime.callHandler->onPanic->runtime.panicCheck->runtime.newPanic->runtime.panicAgain->
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/profile
+FAIL
+   caught
+
+== breakage: a panic of the handler is not counted
+   internal/profile/stack.go: most = deeper(most, s.again())  =>  _ = s.again
+$ timeout -k 10 900 go test ./internal/profile -run TestStack
+--- FAIL: TestStackOfASecondPanic
+    stack_test.go:205: the deepest path is entry->runtime.panicCheck->runtime.raise->runtime.callHandler->onPanic->show, want entry->runtime.panicCheck->runtime.raise->runtime.callHandler->onPanic->runtime.panicCheck->runtime.newP
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/profile
+FAIL
+   caught
+
+== breakage: a cycle counts once
+   internal/profile/stack.go: if s.cyclic[n] {  =>  if false {
+$ timeout 60 go test -timeout 50s ./internal/profile -run TestStack
+fatal error: stack overflow
+	.git/m26-work/wt-31/internal/profile/stack_test.go:140 +0x80e fp=0x3bcb16f5fcb0 sp=0x3bcb16f5f8c0 pc=0x8523ce
+	.git/m26-work/wt-31/internal/profile/stack_test.go:149 +0x36 fp=0x3bcb16f5ff70 sp=0x3bcb16f5fcb0 pc=0x852436
+FAIL	github.com/rm4n0s/varemara/internal/profile
+FAIL
+   caught
+
+== breakage: a function without a number counts as nothing
+   internal/profile/stack.go: return need{noLimit: n.Name + " has no body and no //vare:stack", path: []*Node{n}}  =>  return need{path: []*Node{n}}
+$ timeout -k 10 900 go test ./internal/profile -run TestStack
+--- FAIL: TestStackOfPaths
+    stack_test.go:165: no_number: got "307 none->one->leaf", want "no limit: unknown has no body and no //vare:stack"
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/profile
+FAIL
+   caught
+
+== breakage: the return address is left out
+   internal/profile/stack.go: return need{bytes: returnAddress + bytes, path: []*Node{n}}  =>  return need{bytes: bytes, path: []*Node{n}}
+$ timeout -k 10 900 go test ./internal/profile -run TestStack
+--- FAIL: TestStackOfPaths
+    stack_test.go:165: through_interface: got "1300 iface->network.put->large", want "1308 iface->network.put->large"
+    stack_test.go:165: with_panic: got "624 check->runtime.panicCheck->runtime.raise->runtime.callHandler->onPanic->halt->stop", want "632 check->runtime.panicCheck->runtime.raise->runtime.callHandler->onPanic->halt->stop"
+--- FAIL: TestStackOfASecondPanic
+    stack_test.go:205: the deepest path is entry->runtime.panicCheck->runtime.raise->runtime.callHandler->onPanic->runtime.panicCheck->runtime.newPanic->runtime.atomicCompareAndSwapUint32, want entry->runtime.panicCheck->runtime.r
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/profile
+FAIL
+   caught
+
+== breakage: a function without a body needs no number
+   internal/profile/profile.go: c.bodyless()  =>  (nothing)
+$ timeout -k 10 900 go test ./internal/types -run TestErrorFiles/errors/31.5
+--- FAIL: TestErrorFiles
+    --- FAIL: TestErrorFiles/errors/31.5-bodyless
+        errors_test.go:28: ../../testdata/errors/31.5-bodyless/main.vare:6: no diagnostic with "profile safety (SP-3): vr_os_mutex_unlock has no body and no //vare:stack"; the line has:
+        errors_test.go:28: ../../testdata/errors/31.5-bodyless/main.vare:24: no diagnostic with "profile safety (SP-3): read has no body and no //vare:stack"; the line has:
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/types
+FAIL
+   caught
+
+== breakage: -stack-limit lets an entry without a limit pass
+   internal/profile/stack.go: case e.NoLimit != "": diags  =>  case false: diags
+$ timeout -k 10 900 go test ./internal/profile -run TestStack
+--- FAIL: TestStackLimit
+    stack_test.go:283: got "" for a program that calls itself
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/profile
+FAIL
+   caught
+
+== breakage: the native backend says 100 bytes less
+   internal/build/stack.go: Size: int(f.Stack.Size),  =>  Size: int(f.Stack.Size) - 100,
+$ timeout -k 10 900 go test ./internal/e2e -run TestStackUsed
+--- FAIL: TestStackUsed
+    --- FAIL: TestStackUsed/native
+        --- FAIL: TestStackUsed/native/31.2-late-arena
+            stack_test.go:80: : the program used 3746 bytes of the stack, and the report says 2088 at most
+            stack_test.go:80: : 3746 of 2088 bytes
+        --- FAIL: TestStackUsed/native/31.2-late-resize
+            stack_test.go:80: : the program used 3250 bytes of the stack, and the report says 2300 at most
+            stack_test.go:80: : 3250 of 2300 bytes
+        --- FAIL: TestStackUsed/native/31.2-late-heap
+            stack_test.go:80: : the program used 3186 bytes of the stack, and the report says 2088 at most
+            stack_test.go:80: : 3186 of 2088 bytes
+        --- FAIL: TestStackUsed/native/31.3-nil
+            stack_test.go:80: : the program used 3298 bytes of the stack, and the report says 2192 at most
+            stack_test.go:80: : 3298 of 2192 bytes
+   caught
+
+== breakage: what is pushed for a moment is not said
+   internal/build/stack.go: , Pushed: int(f.Stack.Pushed)}  =>  }
+$ timeout -k 10 900 go test ./internal/build -run TestFramesAreTheCode
+--- FAIL: TestFramesAreTheCode
+    frames_test.go:157: runtime_mapSlot: the backend says 48 bytes, and the code takes 56
+    frames_test.go:157: thread_Start: the backend says 400 bytes, and the code takes 408
+    frames_test.go:157: destiny_growLeaf: the backend says 1856 bytes, and the code takes 1864
+    frames_test.go:157: cpu_load: the backend says 32 bytes, and the code takes 48
+    frames_test.go:157: runtime_allocPages: the backend says 96 bytes, and the code takes 104
+    frames_test.go:157: runtime_copyInto: the backend says 112 bytes, and the code takes 120
+    frames_test.go:157: runtime_markStack: the backend says 144 bytes, and the code takes 152
+    frames_test.go:157: runtime_mapCompact: the backend says 160 bytes, and the code takes 168
+    frames_test.go:157: runtime_carriedSize: the backend says 64 bytes, and the code takes 72
+    frames_test.go:157: runtime_panicWriter_text: the backend says 64 bytes, and the code takes 72
+    frames_test.go:157: runtime_mapIndex: the backend says 80 bytes, and the code takes 88
+    frames_test.go:157: destiny_sameSteps: the backend says 128 bytes, and the code takes 136
+    frames_test.go:157: runtime_mapEntry: the backend says 48 bytes, and the code takes 56
+   caught
+
+== breakage: a further chunk comes from any allocator
+   std/runtime/arena.vare: return systemAlloc(a.backing, size)  =>  return a.backing.Alloc(size, 16)
+$ timeout -k 10 900 go test ./internal/e2e -run TestStackUsed/native$|TestRun/programs/31.5-arena/^native$
+--- FAIL: TestRun
+    --- FAIL: TestRun/programs
+        --- FAIL: TestRun/programs/31.5-arena
+            --- FAIL: TestRun/programs/31.5-arena/native
+                runprog.go:595: standard output:
+                    panic: memory asked of the system after the start
+                    panic: memory asked of the system after the start
+--- FAIL: TestStackUsed
+    --- FAIL: TestStackUsed/native
+        --- FAIL: TestStackUsed/native/31.2-late-pages
+            stack_test.go:80: the report has no number for main:
+        --- FAIL: TestStackUsed/native/31.2-late-resize
+            stack_test.go:80: the report has no number for main:
+        --- FAIL: TestStackUsed/native/31.3-nil
+   caught
+
+== breakage: Init takes no chunk
+   std/runtime/arena.vare: if backing != nil && chunkSize <= maxAlloc-arenaChunkHeader {  =>  if false && chunkSize <= maxAlloc-arenaChunkHeader {
+$ timeout -k 10 900 go test ./internal/e2e -run TestRun/programs/31.5-arena/^native$
+--- FAIL: TestRun
+    --- FAIL: TestRun/programs
+        --- FAIL: TestRun/programs/31.5-arena
+            --- FAIL: TestRun/programs/31.5-arena/native
+                runprog.go:595: standard output:
+                    panic: memory asked of the system after the start
+                    panic: memory asked of the system after the start
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/e2e
+FAIL
+   caught
+
+== breakage: the threads are no entries
+   internal/profile/stack.go: list = append(list, s.threads()...)  =>  _ = s.threads
+$ timeout -k 10 900 go test ./cmd/varemara -run TestStack
+--- FAIL: TestStack
+    --- FAIL: TestStack/#00
+        stack_test.go:56: no line for thread idle in
+        stack_test.go:56: no line for thread work in
+        stack_test.go:56: no line for stack_entry in
+    --- FAIL: TestStack/-checked
+        stack_test.go:56: no line for thread idle in
+        stack_test.go:56: no line for thread work in
+        stack_test.go:56: no line for stack_entry in
+    --- FAIL: TestStack/-profile_safety
+        stack_test.go:56: no line for thread idle in
+        stack_test.go:56: no line for thread work in
+        stack_test.go:56: no line for stack_entry in
+FAIL
+   caught
+
+== breakage: a limit of nothing is taken
+   cmd/varemara/stack.go: if n < 1 {  =>  if n < 0 {
+$ timeout -k 10 900 go test ./cmd/varemara -run TestStack
+--- FAIL: TestStack
+    --- FAIL: TestStack/#00
+        stack_test.go:56: no line for stack_entry in
+    --- FAIL: TestStack/-checked
+        stack_test.go:56: no line for stack_entry in
+    --- FAIL: TestStack/-profile_safety
+        stack_test.go:56: no line for stack_entry in
+--- FAIL: TestStackErrors
+    --- FAIL: TestStackErrors/a_limit_of_nothing
+        stack_test.go:133: exit code 2, error <nil>: <nil>
+FAIL
+FAIL	github.com/rm4n0s/varemara/cmd/varemara
+FAIL
+   caught
+
+== breakage: a build with a limit comes from the cache of one without
+   internal/build/cache.go: if opts.StackLimit > 0 {  =>  if false {
+$ timeout -k 10 900 go test ./internal/build -run TestCache
+--- FAIL: TestCacheMemSites
+    cache_test.go:423: a program with -stack-limit has the entry of one with another limit, or without one
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/build
+FAIL
+   caught
+
+== breakage: the native backend forgets the old rbp
+   internal/native/amd64/frame.go: f := Frame{Size: 2*wordSize + size  =>  f := Frame{Size: wordSize + size
+$ timeout -k 10 900 go test ./internal/build -run TestFramesAreTheCode
+--- FAIL: TestFramesAreTheCode
+    frames_test.go:157: main_idle: the backend says 40 bytes, and the code takes 48
+    frames_test.go:157: runtime_refusing_Alloc_iface_1: the backend says 56 bytes, and the code takes 64
+    frames_test.go:157: runtime_mapFind: the backend says 168 bytes, and the code takes 176
+    frames_test.go:157: runtime_tryHerePlace: the backend says 232 bytes, and the code takes 240
+    frames_test.go:157: runtime_heap_Free_iface_1: the backend says 40 bytes, and the code takes 48
+    frames_test.go:157: runtime_arenaChunk_hide: the backend says 56 bytes, and the code takes 64
+    frames_test.go:157: runtime_classSize: the backend says 40 bytes, and the code takes 48
+    frames_test.go:157: runtime_classOf: the backend says 56 bytes, and the code takes 64
+    frames_test.go:157: runtime_formatUint: the backend says 48 bytes, and the code takes 56
+    frames_test.go:157: runtime_Wake: the backend says 24 bytes, and the code takes 32
+    frames_test.go:157: destiny_hashSteps: the backend says 120 bytes, and the code takes 128
+    frames_test.go:157: destiny_sameSteps: the backend says 128 bytes, and the code takes 136
+    frames_test.go:157: runtime_mapEntry: the backend says 48 bytes, and the code takes 56
+   caught
+
+== breakage: a function with vectors loses nothing
+   internal/native/amd64/frame.go: f.Size += alignLoss  =>  _ = alignLoss
+$ timeout -k 10 900 go test ./internal/build -run TestFramesAreTheCode
+--- FAIL: TestFramesAreTheCode
+    frames_test.go:163: ../../testdata/run/31.5-stack, checked false: 244 functions
+    frames_test.go:163: ../../testdata/run/31.5-stack, checked true: 244 functions
+    frames_test.go:157: main_deep: the backend says 240 bytes, and the code takes 256
+    frames_test.go:157: main_many: the backend says 640 bytes, and the code takes 656
+    frames_test.go:157: main_fast: the backend says 408 bytes, and the code takes 424
+    frames_test.go:157: main_same: the backend says 408 bytes, and the code takes 424
+    frames_test.go:157: main_slow: the backend says 168 bytes, and the code takes 184
+    frames_test.go:157: main_plain: the backend says 160 bytes, and the code takes 176
+    frames_test.go:157: main_main: the backend says 1128 bytes, and the code takes 1144
+    frames_test.go:157: main_main_func1: the backend says 176 bytes, and the code takes 192
+    frames_test.go:163: ../../testdata/run/24.7-frames, checked false: 182 functions
+    frames_test.go:157: main_fast: the backend says 864 bytes, and the code takes 880
+    frames_test.go:157: main_slow: the backend says 360 bytes, and the code takes 376
+   caught
+

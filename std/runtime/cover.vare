@@ -26,7 +26,7 @@ func coverCounters() unsafe.Pointer { return nil }
 func coverPositions() unsafe.Pointer { return nil }
 
 // coverEnd is called by the end of a program on a system, before its exit
-// (os_linux.vare, os_libc.vare). The compiler writes the body of a program with
+// (os_sys_linux.vare, os_libc.vare). The compiler writes the body of a program with
 // counters: a call of coverWrite, which writes the profile
 // (cover_hosted.vare). In every other program it does nothing.
 func coverEnd() {}

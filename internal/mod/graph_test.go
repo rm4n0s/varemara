@@ -1,6 +1,7 @@
 package mod
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -237,5 +238,44 @@ func TestOwner(t *testing.T) {
 		if ok != tt.ok || m.Path != tt.owner || rest != tt.rest {
 			t.Errorf("Owner(%q) = %q, %q, %v; want %q, %q, %v", tt.path, m.Path, rest, ok, tt.owner, tt.rest, tt.ok)
 		}
+	}
+}
+
+// TestResolveNotes: the files that the choice of the versions depends on, each
+// with its content, and without one for a module that is not on the machine.
+func TestResolveNotes(t *testing.T) {
+	root, mods := t.TempDir(), t.TempDir()
+	write := func(dir, text string) {
+		t.Helper()
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, FileName), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, b := filepath.Join(root, "local"), ModuleDir(mods, "m/b", "v1.0.0")
+	write(a, "module m/a\nrequire m/b v1.0.0\n")
+	write(b, "module m/b\nrequire m/c v1.0.0\n")
+	file, errs := ParseModFile([]byte("module m\nrequire m/a v0.0.0\nreplace m/a => ./local\n"))
+	if len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	got := map[string]string{}
+	if _, err := Resolve(root, file, mods, func(name string, content []byte) {
+		got[name] = string(content)
+		if content == nil {
+			got[name] = "missing"
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		filepath.Join(a, FileName):                                "module m/a\nrequire m/b v1.0.0\n",
+		filepath.Join(b, FileName):                                "module m/b\nrequire m/c v1.0.0\n",
+		filepath.Join(ModuleDir(mods, "m/c", "v1.0.0"), FileName): "missing",
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("the files are %v, want %v", got, want)
 	}
 }

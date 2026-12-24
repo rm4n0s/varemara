@@ -84,8 +84,7 @@ type Snapshot struct {
 // vet:borrow std
 func Open(dir, std string, a mem.Allocator = context.allocator) *Snapshot cant {
 	abs := try filepath.Abs(dir, context.temp)
-	s := ptr(a, session{alloc: a, set: scanner.NewSet(a), dir: strings.Clone(abs, a), std: strings.Clone(std, a)})
-	snap := newSnapshot(s)
+	snap := newSnapshot(newSession(abs, std, a))
 	if err := snap.load(nil, ""); err != nil {
 		kept := err.Clone(context.allocator) // err is memory of the snapshot
 		free(err)
@@ -93,6 +92,23 @@ func Open(dir, std string, a mem.Allocator = context.allocator) *Snapshot cant {
 		fail kept
 	}
 	return snap
+}
+
+// maxPositions is how many positions a session gives (scanner.Set.End) before the next snapshot
+// starts a new one. Every change of a file gives new positions to all the files of the packages
+// that are loaded again, and a Pos has 31 bits: with a package of 1 MB they were used up after
+// 2,000 changes. The rest of them is for the files of one load. The test makes it small.
+var maxPositions = 1 << 30
+
+// newSession returns a session without a snapshot, for the program in the directory dir.
+//
+// Allocates: the session, its set and the names are memory of a, which the last Snapshot.Free
+// gives back.
+//
+// vet:borrow dir
+// vet:borrow std
+func newSession(dir, std string, a mem.Allocator) *session {
+	return ptr(a, session{alloc: a, set: scanner.NewSet(a), dir: strings.Clone(dir, a), std: strings.Clone(std, a)})
 }
 
 // newSnapshot returns an empty snapshot of the session s.
@@ -135,7 +151,12 @@ func (snap *Snapshot) Without(file string) *Snapshot cant {
 // vet:borrow text
 func (snap *Snapshot) next(file, text string, held bool) *Snapshot cant {
 	name := snap.abs(file)
-	next := newSnapshot(snap.s)
+	s, old := snap.s, snap
+	if s.set.End() > maxPositions {
+		// A new session, which shares nothing: every package is loaded again, once in a while.
+		s, old = newSession(s.dir, s.std, s.alloc), nil
+	}
+	next := newSnapshot(s)
 	sa := next.arena.Allocator()
 	for f, t := range snap.overlay {
 		if f != name {
@@ -145,7 +166,7 @@ func (snap *Snapshot) next(file, text string, held bool) *Snapshot cant {
 	if held {
 		next.overlay[strings.Clone(name, sa)] = strings.Clone(text, sa)
 	}
-	if err := next.load(snap, name); err != nil {
+	if err := next.load(old, name); err != nil {
 		kept := err.Clone(context.allocator) // err is memory of the snapshot
 		free(err)
 		next.Free()
@@ -246,9 +267,15 @@ func (snap *Snapshot) sortDiagnostics(diags *scanner.Diagnostics, made map[strin
 		var owner *entry
 		for key := range made {
 			e := snap.pkgs[key]
-			if e != nil && e.pkg != nil && holds(e.pkg, d.Pos) {
+			if e == nil || e.pkg == nil {
+				continue
+			}
+			if elsewhere(e.pkg, d) {
 				owner = e
-				break
+				break // found by the check of e, in the file of a package that may live on
+			}
+			if holds(e.pkg, d.Pos) {
+				owner = e
 			}
 		}
 		if owner == nil {
@@ -263,6 +290,21 @@ func (snap *Snapshot) sortDiagnostics(diags *scanner.Diagnostics, made map[strin
 			sort.SliceStable(e.diags, func(i, j int) bool { return e.diags[i].Pos < e.diags[j].Pos })
 		}
 	}
+}
+
+// elsewhere reports whether the check of p found the mistake in the file of another package.
+//
+// vet:borrow p
+func elsewhere(p *load.Package, d scanner.Diagnostic) bool {
+	if p.Result == nil || p.Result.Info == nil {
+		return false
+	}
+	for _, m := range p.Result.Info.Elsewhere {
+		if m.Pos == d.Pos && m.Msg == d.Msg {
+			return true
+		}
+	}
+	return false
 }
 
 // holds reports whether the position lies in one of the files of p.

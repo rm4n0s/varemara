@@ -139,6 +139,11 @@ func (f *Fixed) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe
 		}
 		end := f.used
 		f.used = f.last + newSize
+		if newSize == 0 {
+			// A block of no bytes keeps one, as in Alloc: the next block
+			// must not get its address, or its Free would free that one.
+			f.used++
+		}
 		f.hide(f.used, end)
 		return p
 	}

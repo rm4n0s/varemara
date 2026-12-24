@@ -1199,7 +1199,7 @@ func (v Value) assignTo(what string, dst *runtime.Type, target unsafe.Pointer, s
 		if !runtime.OnePointer(t) && t.Size > 0 {
 			switch {
 			case sl != nil && (sl.always || misalignedAt(t, data)):
-				p := sl.take(t.Size, t.Align)
+				p := sl.box(t.Size, t.Align)
 				mem.Copy(p, data, t.Size)
 				data = p
 			case sl == nil && misalignedAt(t, data):
@@ -2021,7 +2021,7 @@ func (v Value) SetMapIndex(key, elem Value) {
 	assignInto(kt, k, key, "reflect.Value.SetMapIndex", nil)
 	if elem.typ_ == nil {
 		runtime.MapDelete(shape.Map, v.pointer(), k)
-		kb.give(k)
+		kb.give(k, kt.Size, kt.Align)
 		return
 	}
 	elem.flag.mustBeExported("reflect.Value.SetMapIndex")
@@ -2038,8 +2038,8 @@ func (v Value) SetMapIndex(key, elem Value) {
 	}
 	_, ep, _ := runtime.MapSet(shape.Map, unsafe.Pointer(&m), k)
 	mem.Copy(ep, e, et.Size)
-	kb.give(k)
-	eb.give(e)
+	eb.give(e, et.Size, et.Align) // the block of the scratch memory that was taken last is the one that goes back
+	kb.give(k, kt.Size, kt.Align)
 }
 
 // A smallBlock is room for a value of up to 64 bytes, on the stack, so that
@@ -2055,10 +2055,10 @@ func (b *smallBlock) take(size, align uintptr) unsafe.Pointer {
 	return scratch(size, maxAlign(align))
 }
 
-// give returns what take returned.
-func (b *smallBlock) give(p unsafe.Pointer) {
+// give returns what take returned for the size and alignment.
+func (b *smallBlock) give(p unsafe.Pointer, size, align uintptr) {
 	if p != unsafe.Pointer(b) {
-		release(context.temp, p)
+		runtime.GiveBackBlock(p, size, maxAlign(align), context.temp)
 	}
 }
 
@@ -2229,7 +2229,7 @@ func AppendIn(a mem.Allocator, s Value, x ...Value) Value {
 	if len(x) > 0 {
 		h := load[sliceHeader](s.ptr)
 		mem.Copy(unsafe.Add(h.data, uintptr(n)*elem.Size), tmp, uintptr(len(x))*elem.Size)
-		release(context.temp, tmp) // not a defer: that would end with the block above
+		runtime.GiveBackBlock(tmp, uintptr(len(x))*elem.Size, maxAlign(elem.Align), context.temp) // not a defer: that would end with the block above
 	}
 	return s
 }

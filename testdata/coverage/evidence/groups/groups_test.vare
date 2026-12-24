@@ -1,0 +1,187 @@
+// Package groups makes the same errors again and again, in the ways that the stream has to tell apart: a group
+// of records that was left out and goes on, one that waits when the buffer is half full, one that is written in two parts,
+// and errors that are read for another run than the one that they were made for.
+package groups
+
+import (
+	"destiny"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+// Before the first test, and without a limit.
+func init() { runtime.EvidenceMark("a:b@c%d\x7fe f") }
+
+func broken() cant Broken { fail Broken("broken") }
+
+// through leaves n functions more.
+func through(n int) cant {
+	if n > 0 {
+		try through(n - 1)
+		return
+	}
+	try broken()
+}
+
+// TestWays has the same error with the same ways out twice: the second group is left out.
+func TestWays(t *testing.T) {
+	for range 2 {
+		if err := broken(); err != nil {
+			free(err)
+		}
+	}
+	for range 2 {
+		if err := through(2); err != nil {
+			free(err)
+		}
+	}
+}
+
+// TestRoom has an error that waits when half of the buffer is full: it goes to the channel first.
+func TestRoom(t *testing.T) {
+	err := through(1)
+	runtime.EvidenceMark(strings.Repeat("a", 40000, context.temp))
+	again := through(1)
+	if !again.HasRoute(broken.Broken) {
+		t.Error("the route")
+	}
+	free(again)
+	free(err)
+}
+
+// again fails under a name that branch gave: its group is written each time that it comes.
+func again(name string) cant Again {
+	branch(name)
+	fail Again("again")
+}
+
+func above(name string) cant { try again(name) }
+
+// TestParts has a group whose records do not fit into the buffer together, twice.
+func TestParts(t *testing.T) {
+	name := strings.Repeat("b", 12000, context.temp)
+	for range 2 {
+		runtime.EvidenceMark(strings.Repeat("c", 30000, context.temp))
+		if err := above(name); err != nil {
+			free(err)
+		}
+	}
+}
+
+// late has a deferred call that makes another error before the first one leaves the function.
+func late(n int) cant Late {
+	defer func() {
+		if err := broken(); err != nil {
+			free(err)
+		}
+	}()
+	fail Late("late")
+}
+
+func nothing() error { return nil }
+
+// passOn fails with what may be no error: then it does not fail, and has no record.
+func passOn() cant { fail nothing() }
+
+func TestNothing(t *testing.T) {
+	if err := passOn(); err != nil {
+		t.Error("an error of nothing")
+	}
+}
+
+// TestLate leaves the second error of late out before it left its function.
+func TestLate(t *testing.T) {
+	for i := range 2 {
+		if err := late(i); err != nil {
+			free(err)
+		}
+	}
+}
+
+var (
+	kept place
+	held error
+)
+
+// TestKeep keeps the route of its run, and an error that was left out.
+func TestKeep(t *testing.T) {
+	kept = here()
+	if err := broken(); err != nil {
+		free(err)
+	}
+	held = broken()
+	runtime.EvidenceMark("held")
+}
+
+// lend fails with a copy of an error that was made elsewhere.
+func lend(err error) cant { fail err.Clone() }
+
+// lendAs fails with the error that it made under its first name.
+func lendAs(name string) cant {
+	branch(name)
+	if name == "one" {
+		free(held)
+		held = broken()
+	}
+	fail held.Clone()
+}
+
+func hit() grows Hit { grow Hit() }
+
+// TestOther reads the error of the run before, for this run and for the one that has ended.
+func TestOther(t *testing.T) {
+	if !held.HasRoute(broken.Broken) {
+		t.Error("the route")
+	}
+	resume kept {
+		if !held.HasRoute(broken.Broken) {
+			t.Error("the route for the run that has ended")
+		}
+		branch("in the place")
+		if err := broken(); err != nil {
+			free(err)
+		}
+	}
+	// Functions that did not make the error, with as many steps as its own route.
+	if err := lend(held); err != nil {
+		free(err)
+	}
+	for _, name := range []string{"one", "two"} {
+		if err := lendAs(name); err != nil {
+			free(err)
+		}
+	}
+	tree := destiny.NewTree()
+	context.fate = tree
+	resume kept {
+		// The name belongs to no function: the route goes on in the place.
+		branch("in the place too")
+		hit()
+		held = broken()
+	}
+	if !held.HasRoute(broken.Broken) {
+		t.Error("the route under a name in a place")
+	}
+	free(held)
+	context.fate = nil
+	tree.Free()
+	free(held)
+	err := broken()
+	resume kept {
+		if !err.HasRoute(broken.Broken) {
+			t.Error("the error of one run, read for another")
+		}
+	}
+	free(err)
+	free(kept)
+}
+
+// TestFull makes an error for the first time when half of the buffer is full: the buffer goes to the channel
+// before, so that the records of the error are together.
+func TestFull(t *testing.T) {
+	runtime.EvidenceMark(strings.Repeat("d", 40000, context.temp))
+	if err := through(3); err != nil {
+		free(err)
+	}
+}

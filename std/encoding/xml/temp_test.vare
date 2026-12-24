@@ -1,0 +1,37 @@
+package xml
+
+import (
+	"mem"
+	"strings"
+	"testing"
+)
+
+// Free looks at the fields of every value, and a value may have very many: what
+// it needs for a field does not stay in context.temp.
+func TestFreeOfManyValues(t *testing.T) {
+	type item struct {
+		Name string `xml:"name,attr"`
+		Text string `xml:"text"`
+	}
+	type list struct {
+		Items []item `xml:"item"`
+	}
+	text := strings.Repeat(`<item name="n"><text>x</text></item>`, 2000)
+	defer strings.Free(text)
+	whole := strings.Concat(context.allocator, "<list>", text, "</list>")
+	defer strings.Free(whole)
+	var v list
+	if err := Unmarshal(strings.Bytes(whole, context.temp), &v); err != nil {
+		t.Fatal(err)
+	}
+	if len(v.Items) != 2000 || v.Items[1999].Text != "x" {
+		t.Fatalf("%d items", len(v.Items))
+	}
+	arena := mem.NewArena(64 * mem.KB) // as context.temp of a program
+	defer arena.Destroy()
+	context.temp = arena.Allocator()
+	Free(&v)
+	if used := arena.Used(); used != 0 {
+		t.Errorf("%d bytes of context.temp are in use", used)
+	}
+}

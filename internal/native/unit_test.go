@@ -13,7 +13,7 @@ import (
 )
 
 // TestWorkers compiles a program of many units with one worker and with
-// several: the image is the same, whatever the number of them.
+// several, for each processor: the image is the same, whatever the number of them.
 func TestWorkers(t *testing.T) {
 	var src strings.Builder
 	src.WriteString("package main\n\nvar total int\n\nfunc main() {\n")
@@ -28,18 +28,21 @@ func TestWorkers(t *testing.T) {
 			i, strings.Repeat(" + x*3", i%17), (i*31+5)%n)
 	}
 	prog := lowered(t, src.String())
-	want, err := compile(prog, Objects{}, Options{Entry: "main_main"}, 1, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, workers := range []int{2, 3, 8, 64} {
-		got, err := compile(prog, Objects{}, Options{Entry: "main_main"}, workers, nil)
+	for _, arm64 := range []bool{false, true} {
+		opts := Options{ARM64: arm64, Entry: "main_main"}
+		want, err := compile(prog, Objects{}, opts, 1, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !bytes.Equal(got.Text, want.Text) || !bytes.Equal(got.ROData, want.ROData) || !bytes.Equal(got.Data, want.Data) ||
-			got.BSS != want.BSS || got.Entry != want.Entry || !reflect.DeepEqual(got.Symbols, want.Symbols) {
-			t.Errorf("%d workers: the image is another one than that of 1 worker", workers)
+		for _, workers := range []int{2, 3, 8, 64} {
+			got, err := compile(prog, Objects{}, opts, workers, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(got.Text, want.Text) || !bytes.Equal(got.ROData, want.ROData) || !bytes.Equal(got.Data, want.Data) ||
+				got.BSS != want.BSS || got.Entry != want.Entry || !reflect.DeepEqual(got.Symbols, want.Symbols) {
+				t.Errorf("%d workers: the image is another one than that of 1 worker (for arm64: %v)", workers, arm64)
+			}
 		}
 	}
 }

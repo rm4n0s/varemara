@@ -1,0 +1,826 @@
+/*
+ * Written by the Varemara compiler with -checked. Do not edit.
+ *
+ * C11 that keeps the rules SC-1 to SC-12 of the Varemara specification
+ * (section 22.11), in the shapes of SHAPES-c.md. A line that does not keep a
+ * rule ends with the number of the reason in EXCEPTIONS.md. So do the flags
+ * that say what C11 leaves open or to the compiler:
+ */
+/* -fno-strict-aliasing -fno-finite-loops */ /* E-14 */
+/* -ffp-contract=off */ /* E-15 */
+/* -fno-builtin */ /* E-16 */
+/* -Wno-infinite-recursion -Wno-dangling-pointer -Wno-type-limits -Wno-tautological-compare, and with the optimizer what it warns of */ /* E-19 */
+/* -Wno-unused -Wno-unused-parameter -Wno-self-assign */ /* E-20 */
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdatomic.h>
+
+/* An atomic object is like any other of its type. */
+_Static_assert(sizeof(_Atomic(int8_t)) == sizeof(int8_t) && _Alignof(_Atomic(int8_t)) == _Alignof(int8_t), "the layout of an atomic object");
+_Static_assert(sizeof(_Atomic(int16_t)) == sizeof(int16_t) && _Alignof(_Atomic(int16_t)) == _Alignof(int16_t), "the layout of an atomic object");
+_Static_assert(sizeof(_Atomic(int32_t)) == sizeof(int32_t) && _Alignof(_Atomic(int32_t)) == _Alignof(int32_t), "the layout of an atomic object");
+_Static_assert(sizeof(_Atomic(int64_t)) == sizeof(int64_t) && _Alignof(_Atomic(int64_t)) == _Alignof(int64_t), "the layout of an atomic object");
+_Static_assert(sizeof(_Atomic(uint8_t)) == sizeof(uint8_t) && _Alignof(_Atomic(uint8_t)) == _Alignof(uint8_t), "the layout of an atomic object");
+_Static_assert(sizeof(_Atomic(uint16_t)) == sizeof(uint16_t) && _Alignof(_Atomic(uint16_t)) == _Alignof(uint16_t), "the layout of an atomic object");
+_Static_assert(sizeof(_Atomic(uint32_t)) == sizeof(uint32_t) && _Alignof(_Atomic(uint32_t)) == _Alignof(uint32_t), "the layout of an atomic object");
+_Static_assert(sizeof(_Atomic(uint64_t)) == sizeof(uint64_t) && _Alignof(_Atomic(uint64_t)) == _Alignof(uint64_t), "the layout of an atomic object");
+_Static_assert(sizeof(_Atomic(void *)) == sizeof(void *) && _Alignof(_Atomic(void *)) == _Alignof(void *), "the layout of an atomic object");
+
+/* The signed number with the bits of x. */
+static inline int8_t vr_s8(uint8_t x) {
+    return (int8_t)(x <= (uint8_t)INT8_MAX ? (int8_t)x : (int8_t)((int8_t)-1 - (int8_t)(uint8_t)~x));
+}
+static inline int16_t vr_s16(uint16_t x) {
+    return (int16_t)(x <= (uint16_t)INT16_MAX ? (int16_t)x : (int16_t)((int16_t)-1 - (int16_t)(uint16_t)~x));
+}
+static inline int32_t vr_s32(uint32_t x) {
+    return x <= (uint32_t)INT32_MAX ? (int32_t)x : -1 - (int32_t)~x;
+}
+static inline int64_t vr_s64(uint64_t x) {
+    return x <= (uint64_t)INT64_MAX ? (int64_t)x : -INT64_C(1) - (int64_t)~x;
+}
+
+/*
+ * The bits of a smaller number with a sign. (gcc takes the cast for a change of
+ * the sign, and warns, where it is a side of "^", "|" or "&".)
+ */
+static inline uint32_t vr_u32_s16(int16_t x) {
+    return (uint32_t)x;
+}
+
+/*
+ * Every bit turned, of a number that was a smaller one without a sign. (gcc warns
+ * where "~x" is compared then.)
+ */
+static inline int32_t vr_turned_s32(int32_t x) {
+    return ~x;
+}
+static inline int64_t vr_turned_s64(int64_t x) {
+    return ~x;
+}
+
+/* Arithmetic on signed numbers wraps around (section 7.1). */
+static inline int8_t vr_add_s8(int8_t x, int8_t y) {
+    return vr_s8((uint8_t)((uint32_t)x + (uint32_t)y));
+}
+static inline int16_t vr_add_s16(int16_t x, int16_t y) {
+    return vr_s16((uint16_t)((uint32_t)x + (uint32_t)y));
+}
+static inline int32_t vr_add_s32(int32_t x, int32_t y) {
+    return vr_s32((uint32_t)x + (uint32_t)y);
+}
+static inline int64_t vr_add_s64(int64_t x, int64_t y) {
+    return vr_s64((uint64_t)x + (uint64_t)y);
+}
+static inline int8_t vr_sub_s8(int8_t x, int8_t y) {
+    return vr_s8((uint8_t)((uint32_t)x - (uint32_t)y));
+}
+static inline int16_t vr_sub_s16(int16_t x, int16_t y) {
+    return vr_s16((uint16_t)((uint32_t)x - (uint32_t)y));
+}
+static inline int32_t vr_sub_s32(int32_t x, int32_t y) {
+    return vr_s32((uint32_t)x - (uint32_t)y);
+}
+static inline int64_t vr_sub_s64(int64_t x, int64_t y) {
+    return vr_s64((uint64_t)x - (uint64_t)y);
+}
+static inline int8_t vr_mul_s8(int8_t x, int8_t y) {
+    return vr_s8((uint8_t)((uint32_t)x * (uint32_t)y));
+}
+static inline int16_t vr_mul_s16(int16_t x, int16_t y) {
+    return vr_s16((uint16_t)((uint32_t)x * (uint32_t)y));
+}
+static inline int32_t vr_mul_s32(int32_t x, int32_t y) {
+    return vr_s32((uint32_t)x * (uint32_t)y);
+}
+static inline int64_t vr_mul_s64(int64_t x, int64_t y) {
+    return vr_s64((uint64_t)x * (uint64_t)y);
+}
+static inline int8_t vr_neg_s8(int8_t x) {
+    return vr_s8((uint8_t)((uint32_t)0 - (uint32_t)x));
+}
+static inline int16_t vr_neg_s16(int16_t x) {
+    return vr_s16((uint16_t)((uint32_t)0 - (uint32_t)x));
+}
+static inline int32_t vr_neg_s32(int32_t x) {
+    return vr_s32((uint32_t)0 - (uint32_t)x);
+}
+static inline int64_t vr_neg_s64(int64_t x) {
+    return vr_s64((uint64_t)0 - (uint64_t)x);
+}
+
+/*
+ * The smallest number divided by -1 is itself, with the remainder 0. The
+ * statements before a division checked that y is not 0.
+ */
+static inline int8_t vr_div_s8(int8_t x, int8_t y) {
+    return (int8_t)(y == (int8_t)-1 ? vr_neg_s8(x) : (int8_t)(x / y));
+}
+static inline int16_t vr_div_s16(int16_t x, int16_t y) {
+    return (int16_t)(y == (int16_t)-1 ? vr_neg_s16(x) : (int16_t)(x / y));
+}
+static inline int32_t vr_div_s32(int32_t x, int32_t y) {
+    return y == -1 ? vr_neg_s32(x) : x / y;
+}
+static inline int64_t vr_div_s64(int64_t x, int64_t y) {
+    return y == -INT64_C(1) ? vr_neg_s64(x) : x / y;
+}
+static inline int8_t vr_rem_s8(int8_t x, int8_t y) {
+    return (int8_t)(y == (int8_t)-1 ? (int8_t)0 : (int8_t)(x % y));
+}
+static inline int16_t vr_rem_s16(int16_t x, int16_t y) {
+    return (int16_t)(y == (int16_t)-1 ? (int16_t)0 : (int16_t)(x % y));
+}
+static inline int32_t vr_rem_s32(int32_t x, int32_t y) {
+    return y == -1 ? (int32_t)0 : x % y;
+}
+static inline int64_t vr_rem_s64(int64_t x, int64_t y) {
+    return y == -INT64_C(1) ? (int64_t)0 : x % y;
+}
+
+/*
+ * Shifts by any count: 0 when it is the width or more, and -1 for a negative
+ * number shifted to the right.
+ */
+static inline uint8_t vr_shl_u8(uint8_t x, uint64_t n) {
+    return (uint8_t)(n >= UINT64_C(8) ? (uint8_t)0 : (uint8_t)((uint32_t)x << n));
+}
+static inline uint16_t vr_shl_u16(uint16_t x, uint64_t n) {
+    return (uint16_t)(n >= UINT64_C(16) ? (uint16_t)0 : (uint16_t)((uint32_t)x << n));
+}
+static inline uint32_t vr_shl_u32(uint32_t x, uint64_t n) {
+    return n >= UINT64_C(32) ? (uint32_t)0 : (x << n);
+}
+static inline uint64_t vr_shl_u64(uint64_t x, uint64_t n) {
+    return n >= UINT64_C(64) ? (uint64_t)0 : (x << n);
+}
+static inline int8_t vr_shl_s8(int8_t x, uint64_t n) {
+    return (int8_t)(n >= UINT64_C(8) ? (int8_t)0 : vr_s8((uint8_t)((uint32_t)x << n)));
+}
+static inline int16_t vr_shl_s16(int16_t x, uint64_t n) {
+    return (int16_t)(n >= UINT64_C(16) ? (int16_t)0 : vr_s16((uint16_t)((uint32_t)x << n)));
+}
+static inline int32_t vr_shl_s32(int32_t x, uint64_t n) {
+    return n >= UINT64_C(32) ? (int32_t)0 : vr_s32((uint32_t)x << n);
+}
+static inline int64_t vr_shl_s64(int64_t x, uint64_t n) {
+    return n >= UINT64_C(64) ? (int64_t)0 : vr_s64((uint64_t)x << n);
+}
+static inline uint8_t vr_shr_u8(uint8_t x, uint64_t n) {
+    return (uint8_t)(n >= UINT64_C(8) ? (uint8_t)0 : (uint8_t)((uint32_t)x >> n));
+}
+static inline uint16_t vr_shr_u16(uint16_t x, uint64_t n) {
+    return (uint16_t)(n >= UINT64_C(16) ? (uint16_t)0 : (uint16_t)((uint32_t)x >> n));
+}
+static inline uint32_t vr_shr_u32(uint32_t x, uint64_t n) {
+    return n >= UINT64_C(32) ? (uint32_t)0 : (x >> n);
+}
+static inline uint64_t vr_shr_u64(uint64_t x, uint64_t n) {
+    return n >= UINT64_C(64) ? (uint64_t)0 : (x >> n);
+}
+static inline int8_t vr_shr_s8(int8_t x, uint64_t n) {
+    const uint64_t m = n >= UINT64_C(8) ? UINT64_C(7) : n;
+    return (int8_t)(x < (int8_t)0 ? (int8_t)(~(~x >> m)) : (int8_t)(x >> m));
+}
+static inline int16_t vr_shr_s16(int16_t x, uint64_t n) {
+    const uint64_t m = n >= UINT64_C(16) ? UINT64_C(15) : n;
+    return (int16_t)(x < (int16_t)0 ? (int16_t)(~(~x >> m)) : (int16_t)(x >> m));
+}
+static inline int32_t vr_shr_s32(int32_t x, uint64_t n) {
+    const uint64_t m = n >= UINT64_C(32) ? UINT64_C(31) : n;
+    return x < (int32_t)0 ? ~(~x >> m) : x >> m;
+}
+static inline int64_t vr_shr_s64(int64_t x, uint64_t n) {
+    const uint64_t m = n >= UINT64_C(64) ? UINT64_C(63) : n;
+    return x < (int64_t)0 ? ~(~x >> m) : x >> m;
+}
+
+/*
+ * A float as an integer: the fraction is cut, a value that does not fit gives
+ * the nearest one, and NaN gives 0. A double holds each limit, or rounds it up
+ * to one more, which is why the second test is ">=".
+ */
+static inline int8_t vr_float_to_s8(double x) {
+    int8_t r = (int8_t)0;
+    if (x <= (double)(int8_t)INT8_MIN) {
+        r = (int8_t)INT8_MIN;
+    } else if (x >= (double)(int8_t)INT8_MAX) {
+        r = (int8_t)INT8_MAX;
+    } else if (x == x) {
+        r = (int8_t)x;
+    }
+    return r;
+}
+static inline int16_t vr_float_to_s16(double x) {
+    int16_t r = (int16_t)0;
+    if (x <= (double)(int16_t)INT16_MIN) {
+        r = (int16_t)INT16_MIN;
+    } else if (x >= (double)(int16_t)INT16_MAX) {
+        r = (int16_t)INT16_MAX;
+    } else if (x == x) {
+        r = (int16_t)x;
+    }
+    return r;
+}
+static inline int32_t vr_float_to_s32(double x) {
+    int32_t r = (int32_t)0;
+    if (x <= (double)INT32_MIN) {
+        r = INT32_MIN;
+    } else if (x >= (double)INT32_MAX) {
+        r = INT32_MAX;
+    } else if (x == x) {
+        r = (int32_t)x;
+    }
+    return r;
+}
+static inline int64_t vr_float_to_s64(double x) {
+    int64_t r = (int64_t)0;
+    if (x <= (double)INT64_MIN) {
+        r = INT64_MIN;
+    } else if (x >= (double)INT64_MAX) {
+        r = INT64_MAX;
+    } else if (x == x) {
+        r = (int64_t)x;
+    }
+    return r;
+}
+static inline uint8_t vr_float_to_u8(double x) {
+    uint8_t r = (uint8_t)0;
+    if (x <= 0x0p+0) {
+        r = (uint8_t)0;
+    } else if (x >= (double)(uint8_t)UINT8_MAX) {
+        r = (uint8_t)UINT8_MAX;
+    } else if (x == x) {
+        r = (uint8_t)x;
+    }
+    return r;
+}
+static inline uint16_t vr_float_to_u16(double x) {
+    uint16_t r = (uint16_t)0;
+    if (x <= 0x0p+0) {
+        r = (uint16_t)0;
+    } else if (x >= (double)(uint16_t)UINT16_MAX) {
+        r = (uint16_t)UINT16_MAX;
+    } else if (x == x) {
+        r = (uint16_t)x;
+    }
+    return r;
+}
+static inline uint32_t vr_float_to_u32(double x) {
+    uint32_t r = (uint32_t)0;
+    if (x <= 0x0p+0) {
+        r = (uint32_t)0;
+    } else if (x >= (double)UINT32_MAX) {
+        r = UINT32_MAX;
+    } else if (x == x) {
+        r = (uint32_t)x;
+    }
+    return r;
+}
+static inline uint64_t vr_float_to_u64(double x) {
+    uint64_t r = (uint64_t)0;
+    if (x <= 0x0p+0) {
+        r = (uint64_t)0;
+    } else if (x >= (double)UINT64_MAX) {
+        r = UINT64_MAX;
+    } else if (x == x) {
+        r = (uint64_t)x;
+    }
+    return r;
+}
+
+/*
+ * The upper 64 bits of the product of two numbers of 64 bits, from the
+ * products of their halves. The time does not depend on the numbers.
+ */
+static inline uint64_t vr_mulhigh_u64(uint64_t x, uint64_t y) {
+    const uint64_t low = UINT64_C(0xffffffff);
+    const uint64_t a = x & low;
+    const uint64_t b = x >> 32;
+    const uint64_t c = y & low;
+    const uint64_t d = y >> 32;
+    const uint64_t m = b * c + ((a * c) >> 32);
+    const uint64_t n = a * d + (m & low);
+    return b * d + (m >> 32) + (n >> 32);
+}
+
+/* How many bits a number needs: 0 for 0. */
+static inline uint64_t vr_bitlen_u64(uint64_t x) {
+    uint64_t rest = x;
+    uint64_t n = UINT64_C(0);
+    uint64_t half = UINT64_C(32);
+    while (half != UINT64_C(0)) {
+        if ((rest >> half) != UINT64_C(0)) {
+            rest = rest >> half;
+            n = n + half;
+        }
+        half = half >> 1;
+    }
+    return n + rest;
+}
+
+/* How many bits are 0 below the lowest 1: 64 for 0. */
+static inline uint64_t vr_zeros_u64(uint64_t x) {
+    return x == UINT64_C(0) ? UINT64_C(64) : vr_bitlen_u64(x & (UINT64_C(0) - x)) - UINT64_C(1);
+}
+
+/*
+ * The square root, correctly rounded. The number is taken as m * s * s, with a
+ * power of two for s and m from 1 to 4; the root of m is worked out bit by bit,
+ * to one bit more than a double has, and the last one rounds it: a remainder
+ * says that the root is above it, and no root lies in the middle.
+ */
+static inline double vr_sqrt(double x) {
+    double r = x; /* 0, infinity and NaN are their own */
+    if (x < 0x0p+0) {
+        r = (x - x) / (x - x); /* NaN */
+    } else if (x > 0x0p+0 && x <= 0x1.fffffffffffffp+1023) {
+        double m = x;
+        double s = 0x1p+0;
+        uint64_t rest = UINT64_C(0);
+        uint64_t root = UINT64_C(0);
+        uint64_t sum = UINT64_C(0);
+        uint64_t bit = UINT64_C(1) << 53;
+        while (m >= 0x1p+64) {
+            m = m * 0x1p-64;
+            s = s * 0x1p+32;
+        }
+        while (m < 0x1p-64) {
+            m = m * 0x1p+64;
+            s = s * 0x1p-32;
+        }
+        while (m >= 0x1p+2) {
+            m = m * 0x1p-2;
+            s = s * 0x1p+1;
+        }
+        while (m < 0x1p+0) {
+            m = m * 0x1p+2;
+            s = s * 0x1p-1;
+        }
+        rest = (uint64_t)(m * 0x1p+53);
+        while (bit != UINT64_C(0)) {
+            if (sum + bit <= rest) {
+                sum = sum + bit;
+                rest = rest - sum;
+                sum = sum + bit;
+                root = root + bit;
+            }
+            rest = rest << 1;
+            bit = bit >> 1;
+        }
+        if (rest != UINT64_C(0)) {
+            root = root + (root & UINT64_C(1));
+        }
+        r = (double)(root >> 1) * 0x1p-52 * s;
+    }
+    return r;
+}
+
+/* Arithmetic on numbers without a sign, with 32 bits when they have fewer. */
+static inline uint8_t vr_add_u8(uint8_t x, uint8_t y) {
+    return (uint8_t)((uint32_t)x + (uint32_t)y);
+}
+static inline uint16_t vr_add_u16(uint16_t x, uint16_t y) {
+    return (uint16_t)((uint32_t)x + (uint32_t)y);
+}
+static inline uint32_t vr_add_u32(uint32_t x, uint32_t y) {
+    return x + y;
+}
+static inline uint64_t vr_add_u64(uint64_t x, uint64_t y) {
+    return x + y;
+}
+static inline uint8_t vr_sub_u8(uint8_t x, uint8_t y) {
+    return (uint8_t)((uint32_t)x - (uint32_t)y);
+}
+static inline uint16_t vr_sub_u16(uint16_t x, uint16_t y) {
+    return (uint16_t)((uint32_t)x - (uint32_t)y);
+}
+static inline uint32_t vr_sub_u32(uint32_t x, uint32_t y) {
+    return x - y;
+}
+static inline uint64_t vr_sub_u64(uint64_t x, uint64_t y) {
+    return x - y;
+}
+static inline uint8_t vr_mul_u8(uint8_t x, uint8_t y) {
+    return (uint8_t)((uint32_t)x * (uint32_t)y);
+}
+static inline uint16_t vr_mul_u16(uint16_t x, uint16_t y) {
+    return (uint16_t)((uint32_t)x * (uint32_t)y);
+}
+static inline uint32_t vr_mul_u32(uint32_t x, uint32_t y) {
+    return x * y;
+}
+static inline uint64_t vr_mul_u64(uint64_t x, uint64_t y) {
+    return x * y;
+}
+static inline uint8_t vr_div_u8(uint8_t x, uint8_t y) {
+    return (uint8_t)((uint32_t)x / (uint32_t)y);
+}
+static inline uint16_t vr_div_u16(uint16_t x, uint16_t y) {
+    return (uint16_t)((uint32_t)x / (uint32_t)y);
+}
+static inline uint32_t vr_div_u32(uint32_t x, uint32_t y) {
+    return x / y;
+}
+static inline uint64_t vr_div_u64(uint64_t x, uint64_t y) {
+    return x / y;
+}
+static inline uint8_t vr_rem_u8(uint8_t x, uint8_t y) {
+    return (uint8_t)((uint32_t)x % (uint32_t)y);
+}
+static inline uint16_t vr_rem_u16(uint16_t x, uint16_t y) {
+    return (uint16_t)((uint32_t)x % (uint32_t)y);
+}
+static inline uint32_t vr_rem_u32(uint32_t x, uint32_t y) {
+    return x % y;
+}
+static inline uint64_t vr_rem_u64(uint64_t x, uint64_t y) {
+    return x % y;
+}
+static inline uint8_t vr_neg_u8(uint8_t x) {
+    return (uint8_t)((uint32_t)0 - (uint32_t)x);
+}
+static inline uint16_t vr_neg_u16(uint16_t x) {
+    return (uint16_t)((uint32_t)0 - (uint32_t)x);
+}
+static inline uint32_t vr_neg_u32(uint32_t x) {
+    return (uint32_t)0 - x;
+}
+static inline uint64_t vr_neg_u64(uint64_t x) {
+    return (uint64_t)0 - x;
+}
+
+/* Operations on the bits of a number. */
+static inline int8_t vr_and_s8(int8_t x, int8_t y) {
+    return (int8_t)(x & y);
+}
+static inline int16_t vr_and_s16(int16_t x, int16_t y) {
+    return (int16_t)(x & y);
+}
+static inline int32_t vr_and_s32(int32_t x, int32_t y) {
+    return x & y;
+}
+static inline int64_t vr_and_s64(int64_t x, int64_t y) {
+    return x & y;
+}
+static inline uint8_t vr_and_u8(uint8_t x, uint8_t y) {
+    return (uint8_t)((uint32_t)x & (uint32_t)y);
+}
+static inline uint16_t vr_and_u16(uint16_t x, uint16_t y) {
+    return (uint16_t)((uint32_t)x & (uint32_t)y);
+}
+static inline uint32_t vr_and_u32(uint32_t x, uint32_t y) {
+    return x & y;
+}
+static inline uint64_t vr_and_u64(uint64_t x, uint64_t y) {
+    return x & y;
+}
+static inline int8_t vr_or_s8(int8_t x, int8_t y) {
+    return (int8_t)(x | y);
+}
+static inline int16_t vr_or_s16(int16_t x, int16_t y) {
+    return (int16_t)(x | y);
+}
+static inline int32_t vr_or_s32(int32_t x, int32_t y) {
+    return x | y;
+}
+static inline int64_t vr_or_s64(int64_t x, int64_t y) {
+    return x | y;
+}
+static inline uint8_t vr_or_u8(uint8_t x, uint8_t y) {
+    return (uint8_t)((uint32_t)x | (uint32_t)y);
+}
+static inline uint16_t vr_or_u16(uint16_t x, uint16_t y) {
+    return (uint16_t)((uint32_t)x | (uint32_t)y);
+}
+static inline uint32_t vr_or_u32(uint32_t x, uint32_t y) {
+    return x | y;
+}
+static inline uint64_t vr_or_u64(uint64_t x, uint64_t y) {
+    return x | y;
+}
+static inline int8_t vr_xor_s8(int8_t x, int8_t y) {
+    return (int8_t)(x ^ y);
+}
+static inline int16_t vr_xor_s16(int16_t x, int16_t y) {
+    return (int16_t)(x ^ y);
+}
+static inline int32_t vr_xor_s32(int32_t x, int32_t y) {
+    return x ^ y;
+}
+static inline int64_t vr_xor_s64(int64_t x, int64_t y) {
+    return x ^ y;
+}
+static inline uint8_t vr_xor_u8(uint8_t x, uint8_t y) {
+    return (uint8_t)((uint32_t)x ^ (uint32_t)y);
+}
+static inline uint16_t vr_xor_u16(uint16_t x, uint16_t y) {
+    return (uint16_t)((uint32_t)x ^ (uint32_t)y);
+}
+static inline uint32_t vr_xor_u32(uint32_t x, uint32_t y) {
+    return x ^ y;
+}
+static inline uint64_t vr_xor_u64(uint64_t x, uint64_t y) {
+    return x ^ y;
+}
+static inline int8_t vr_andnot_s8(int8_t x, int8_t y) {
+    return (int8_t)(x & (int8_t)~y);
+}
+static inline int16_t vr_andnot_s16(int16_t x, int16_t y) {
+    return (int16_t)(x & (int16_t)~y);
+}
+static inline int32_t vr_andnot_s32(int32_t x, int32_t y) {
+    return x & ~y;
+}
+static inline int64_t vr_andnot_s64(int64_t x, int64_t y) {
+    return x & ~y;
+}
+static inline uint8_t vr_andnot_u8(uint8_t x, uint8_t y) {
+    return (uint8_t)((uint32_t)x & ~(uint32_t)y);
+}
+static inline uint16_t vr_andnot_u16(uint16_t x, uint16_t y) {
+    return (uint16_t)((uint32_t)x & ~(uint32_t)y);
+}
+static inline uint32_t vr_andnot_u32(uint32_t x, uint32_t y) {
+    return x & ~y;
+}
+static inline uint64_t vr_andnot_u64(uint64_t x, uint64_t y) {
+    return x & ~y;
+}
+static inline int8_t vr_compl_s8(int8_t x) {
+    return (int8_t)(~x);
+}
+static inline int16_t vr_compl_s16(int16_t x) {
+    return (int16_t)(~x);
+}
+static inline int32_t vr_compl_s32(int32_t x) {
+    return ~x;
+}
+static inline int64_t vr_compl_s64(int64_t x) {
+    return ~x;
+}
+static inline uint8_t vr_compl_u8(uint8_t x) {
+    return (uint8_t)(~(uint32_t)x);
+}
+static inline uint16_t vr_compl_u16(uint16_t x) {
+    return (uint16_t)(~(uint32_t)x);
+}
+static inline uint32_t vr_compl_u32(uint32_t x) {
+    return ~x;
+}
+static inline uint64_t vr_compl_u64(uint64_t x) {
+    return ~x;
+}
+
+/* Truth values. */
+static inline bool vr_and_bool(bool x, bool y) {
+    return x && y;
+}
+static inline bool vr_or_bool(bool x, bool y) {
+    return x || y;
+}
+static inline bool vr_xor_bool(bool x, bool y) {
+    return x != y;
+}
+static inline bool vr_eq_bool(bool x, bool y) {
+    return x == y;
+}
+static inline bool vr_ne_bool(bool x, bool y) {
+    return x != y;
+}
+static inline bool vr_not_bool(bool x) {
+    return !x;
+}
+
+/* Arithmetic on floats, each operation rounded by itself. */
+static inline float vr_add_f32(float x, float y) {
+    return x + y;
+}
+static inline float vr_sub_f32(float x, float y) {
+    return x - y;
+}
+static inline float vr_mul_f32(float x, float y) {
+    return x * y;
+}
+static inline float vr_div_f32(float x, float y) {
+    return x / y;
+}
+static inline float vr_neg_f32(float x) {
+    return -x;
+}
+static inline double vr_add_f64(double x, double y) {
+    return x + y;
+}
+static inline double vr_sub_f64(double x, double y) {
+    return x - y;
+}
+static inline double vr_mul_f64(double x, double y) {
+    return x * y;
+}
+static inline double vr_div_f64(double x, double y) {
+    return x / y;
+}
+static inline double vr_neg_f64(double x) {
+    return -x;
+}
+
+/* Comparisons. An address is compared as a number. */
+static inline bool vr_eq_f32(float x, float y) {
+    return x == y;
+}
+static inline bool vr_ne_f32(float x, float y) {
+    return x != y;
+}
+static inline bool vr_lt_f32(float x, float y) {
+    return x < y;
+}
+static inline bool vr_le_f32(float x, float y) {
+    return x <= y;
+}
+static inline bool vr_gt_f32(float x, float y) {
+    return x > y;
+}
+static inline bool vr_ge_f32(float x, float y) {
+    return x >= y;
+}
+static inline bool vr_eq_f64(double x, double y) {
+    return x == y;
+}
+static inline bool vr_ne_f64(double x, double y) {
+    return x != y;
+}
+static inline bool vr_lt_f64(double x, double y) {
+    return x < y;
+}
+static inline bool vr_le_f64(double x, double y) {
+    return x <= y;
+}
+static inline bool vr_gt_f64(double x, double y) {
+    return x > y;
+}
+static inline bool vr_ge_f64(double x, double y) {
+    return x >= y;
+}
+static inline bool vr_eq_ptr(uintptr_t x, uintptr_t y) {
+    return x == y;
+}
+static inline bool vr_ne_ptr(uintptr_t x, uintptr_t y) {
+    return x != y;
+}
+static inline bool vr_lt_ptr(uintptr_t x, uintptr_t y) {
+    return x < y;
+}
+static inline bool vr_le_ptr(uintptr_t x, uintptr_t y) {
+    return x <= y;
+}
+static inline bool vr_gt_ptr(uintptr_t x, uintptr_t y) {
+    return x > y;
+}
+static inline bool vr_ge_ptr(uintptr_t x, uintptr_t y) {
+    return x >= y;
+}
+static inline bool vr_eq_s8(int8_t x, int8_t y) {
+    return x == y;
+}
+static inline bool vr_ne_s8(int8_t x, int8_t y) {
+    return x != y;
+}
+static inline bool vr_lt_s8(int8_t x, int8_t y) {
+    return x < y;
+}
+static inline bool vr_le_s8(int8_t x, int8_t y) {
+    return x <= y;
+}
+static inline bool vr_gt_s8(int8_t x, int8_t y) {
+    return x > y;
+}
+static inline bool vr_ge_s8(int8_t x, int8_t y) {
+    return x >= y;
+}
+static inline bool vr_eq_u8(uint8_t x, uint8_t y) {
+    return x == y;
+}
+static inline bool vr_ne_u8(uint8_t x, uint8_t y) {
+    return x != y;
+}
+static inline bool vr_lt_u8(uint8_t x, uint8_t y) {
+    return x < y;
+}
+static inline bool vr_le_u8(uint8_t x, uint8_t y) {
+    return x <= y;
+}
+static inline bool vr_gt_u8(uint8_t x, uint8_t y) {
+    return x > y;
+}
+static inline bool vr_ge_u8(uint8_t x, uint8_t y) {
+    return x >= y;
+}
+static inline bool vr_eq_s16(int16_t x, int16_t y) {
+    return x == y;
+}
+static inline bool vr_ne_s16(int16_t x, int16_t y) {
+    return x != y;
+}
+static inline bool vr_lt_s16(int16_t x, int16_t y) {
+    return x < y;
+}
+static inline bool vr_le_s16(int16_t x, int16_t y) {
+    return x <= y;
+}
+static inline bool vr_gt_s16(int16_t x, int16_t y) {
+    return x > y;
+}
+static inline bool vr_ge_s16(int16_t x, int16_t y) {
+    return x >= y;
+}
+static inline bool vr_eq_u16(uint16_t x, uint16_t y) {
+    return x == y;
+}
+static inline bool vr_ne_u16(uint16_t x, uint16_t y) {
+    return x != y;
+}
+static inline bool vr_lt_u16(uint16_t x, uint16_t y) {
+    return x < y;
+}
+static inline bool vr_le_u16(uint16_t x, uint16_t y) {
+    return x <= y;
+}
+static inline bool vr_gt_u16(uint16_t x, uint16_t y) {
+    return x > y;
+}
+static inline bool vr_ge_u16(uint16_t x, uint16_t y) {
+    return x >= y;
+}
+static inline bool vr_eq_s32(int32_t x, int32_t y) {
+    return x == y;
+}
+static inline bool vr_ne_s32(int32_t x, int32_t y) {
+    return x != y;
+}
+static inline bool vr_lt_s32(int32_t x, int32_t y) {
+    return x < y;
+}
+static inline bool vr_le_s32(int32_t x, int32_t y) {
+    return x <= y;
+}
+static inline bool vr_gt_s32(int32_t x, int32_t y) {
+    return x > y;
+}
+static inline bool vr_ge_s32(int32_t x, int32_t y) {
+    return x >= y;
+}
+static inline bool vr_eq_u32(uint32_t x, uint32_t y) {
+    return x == y;
+}
+static inline bool vr_ne_u32(uint32_t x, uint32_t y) {
+    return x != y;
+}
+static inline bool vr_lt_u32(uint32_t x, uint32_t y) {
+    return x < y;
+}
+static inline bool vr_le_u32(uint32_t x, uint32_t y) {
+    return x <= y;
+}
+static inline bool vr_gt_u32(uint32_t x, uint32_t y) {
+    return x > y;
+}
+static inline bool vr_ge_u32(uint32_t x, uint32_t y) {
+    return x >= y;
+}
+static inline bool vr_eq_s64(int64_t x, int64_t y) {
+    return x == y;
+}
+static inline bool vr_ne_s64(int64_t x, int64_t y) {
+    return x != y;
+}
+static inline bool vr_lt_s64(int64_t x, int64_t y) {
+    return x < y;
+}
+static inline bool vr_le_s64(int64_t x, int64_t y) {
+    return x <= y;
+}
+static inline bool vr_gt_s64(int64_t x, int64_t y) {
+    return x > y;
+}
+static inline bool vr_ge_s64(int64_t x, int64_t y) {
+    return x >= y;
+}
+static inline bool vr_eq_u64(uint64_t x, uint64_t y) {
+    return x == y;
+}
+static inline bool vr_ne_u64(uint64_t x, uint64_t y) {
+    return x != y;
+}
+static inline bool vr_lt_u64(uint64_t x, uint64_t y) {
+    return x < y;
+}
+static inline bool vr_le_u64(uint64_t x, uint64_t y) {
+    return x <= y;
+}
+static inline bool vr_gt_u64(uint64_t x, uint64_t y) {
+    return x > y;
+}
+static inline bool vr_ge_u64(uint64_t x, uint64_t y) {
+    return x >= y;
+}

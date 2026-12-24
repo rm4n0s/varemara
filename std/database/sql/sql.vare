@@ -2546,6 +2546,10 @@ func (tx *Tx) Stmt(stmt *Stmt) *Stmt {
 	if tx.db != stmt.db {
 		return tx.stickyStmt(otherDatabase, nil)
 	}
+	// Close of stmt, which another thread may call, waits until the new statement holds
+	// the one of the driver: it gives the memory of that one back.
+	stmt.closemu.RLock()
+	defer stmt.closemu.RUnlock()
 	var ds *driverStmt
 	var parentStmt *Stmt
 	stmt.mu.Lock()

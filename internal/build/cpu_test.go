@@ -49,7 +49,7 @@ func TestCPUCheck(t *testing.T) {
 	if err != nil {
 		t.Skip(err)
 	}
-	system, err := systemFlags("", runtime.GOOS+"/"+runtime.GOARCH, "")
+	system, err := systemFlags(targetOf("", ""), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestCPUCheck(t *testing.T) {
 		run := func(f cpu.Features) (int, string) {
 			t.Helper()
 			work := t.TempDir()
-			object, err := compileCheck(cc, work, "", flags, f)
+			object, err := compileCheck(t.Context(), Compiler{Path: cc}, work, "", flags, f)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -70,7 +70,7 @@ func TestCPUCheck(t *testing.T) {
 			if err := os.WriteFile(src, []byte("int main(void) { return 7; }\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if err := RunCC(cc, flags, []string{src, object}, program); err != nil {
+			if err := RunCC(t.Context(), t.TempDir(), Compiler{Path: cc}, flags, []string{src, object}, program, work); err != nil {
 				t.Fatal(err)
 			}
 			cmd := hosttest.Timed(t, 20, program)
@@ -87,8 +87,8 @@ func TestCPUCheck(t *testing.T) {
 		}
 	}
 
-	_, err = compileCheck("cc", t.TempDir(), filepath.Join(t.TempDir(), "none"), nil, cpu.AVX2)
-	wantError(t, err, TagCheckWriteFailed, "compileCheck.CheckWriteFailed")
+	_, err = compileCheck(t.Context(), Compiler{Path: "cc"}, t.TempDir(), filepath.Join(t.TempDir(), "none"), nil, cpu.AVX2)
+	wantError(t, err, TagCheckWriteFailed, "compileCheck->writeText->WriteFile->Output.create.CheckWriteFailed")
 }
 
 // TestCPUFeaturesOfMac: what the file of C of a program for macOS on arm64 may use

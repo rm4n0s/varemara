@@ -1,0 +1,1046 @@
+Step 31.3: the other rules that the compiler checks
+===================================================
+
+1. A program that breaks SP-6, SP-7, SP-8 and SP-11.
+
+$ cat testdata/errors/31.3-rules/vare.mod
+module example.org/rules
+
+profile safety
+unsafe example.org/rules/port
+
+$ cat testdata/errors/31.3-rules/main.vare
+// SP-6, SP-7, SP-8 and SP-11 of the safety profile (SPEC §22.8): no error is dropped,
+// unsafe is imported where vare.mod says so, a decision has at most six conditions, and
+// nothing is called through reflect.
+//
+// covers: VR-1958 VR-2019 VR-2020 VR-2021 VR-2024 VR-2225 VR-3219 VR-3220 VR-3221 VR-3222 VR-3223 VR-3227
+package main
+
+import (
+	"example.org/rules/port"
+	"example.org/rules/reg"
+	"example.org/rules/sensor"
+	"math" // it imports unsafe, and is one of the list of the library
+	"reflect"
+)
+
+// The values of the variables of a package run too.
+var first, _ = sensor.Read(0) // ERROR "profile safety (SP-6): the error of sensor.Read is dropped"
+
+type meter struct {
+	last int
+}
+
+func (m *meter) check() cant Negative {
+	if m.last < 0 {
+		fail Negative("no")
+	}
+}
+
+func (m *meter) each(n int) {
+	m.last = n
+	_ = m.check() // ERROR "the error of m.check is dropped"
+}
+
+type source interface {
+	Next() int cant
+}
+
+func read(s source) int {
+	n, _ := s.Next()   // ERROR "the error of s.Next is dropped"
+	n, _ = (s.Next()) // ERROR "the error of s.Next is dropped"
+	_, err := s.Next() // a value that nothing needs is no error
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+type fixed int
+
+func (f fixed) Next() int cant Zero {
+	if f == 0 {
+		fail Zero("no")
+	}
+	return int(f)
+}
+
+func check() cant { try sensor.Check(1) }
+
+func main() {
+	context.allocator = nil
+	m := &meter{}
+	m.each(first)
+	println(read(fixed(2)))
+	var _, err = 1, check()
+	a, _ := 2, check() // ERROR "the error of check is dropped"
+	println(err == nil, a, port.Size(), reg.Size(), math.Sqrt(4))
+	func() {
+		_ = check() // ERROR "the error of check is dropped"
+	}()
+	decide(true, false)
+	call(nothing)
+}
+
+func decide(p, q bool) {
+	if p && q && p && q && p && q {
+		println("six")
+	}
+	if p && q && p || (q && p && !(q || p)) { // ERROR "profile safety (SP-8): a decision of 7 conditions: its coverage is measured up to 6"
+		println("seven")
+	}
+	for p && q && p && q && p && q && p { // ERROR "a decision of 7 conditions"
+		println("a loop")
+	}
+	all := p || q || p || q || p || q || p || q // ERROR "a decision of 8 conditions"
+	println(all)
+	// A condition may have a decision of its own: neither of the two is too large.
+	if p && q && one(p || q || p || q) && p && q {
+		println("two decisions")
+	}
+	if one(p || q || p || q || p || q || p) && p { // ERROR "a decision of 7 conditions"
+		println("the inner one")
+	}
+	// The conditions stay one by one in a switch.
+	switch {
+	case p && q, q && p, p, q, !p, !q, p || q:
+		println("a switch")
+	}
+}
+
+func one(p bool) bool { return p }
+
+func nothing() {}
+
+func call(f func()) {
+	v := reflect.ValueOf(f)
+	r, err := v.Call(nil) // ERROR "profile safety (SP-11): call through reflect: the compiler cannot know what is called"
+	println(len(r), err == nil)
+	_, err = v.CallSlice(nil) // ERROR "call through reflect: the compiler cannot know what is called"
+	later := v.Call           // ERROR "call through reflect: the compiler cannot know what is called"
+	r, err = later(nil, nil)
+	println(len(r), err == nil, v.Kind() == reflect.Func)
+}
+
+// Nothing calls this one: it is no part of the program.
+func unused(p bool) {
+	_ = check()
+	if p && p && p && p && p && p && p {
+		println("unused")
+	}
+}
+
+$ cat testdata/errors/31.3-rules/sensor/sensor.vare
+// Package sensor is held to the rules like the package main.
+package sensor
+
+// Read gives a number that a sensor has.
+func Read(n int) int cant {
+	_ = Check(n) // ERROR "the error of Check is dropped"
+	return n
+}
+
+// Check fails for a sensor that is not there.
+func Check(n int) cant NoSensor {
+	if n < 0 {
+		fail NoSensor("no")
+	}
+}
+
+$ cat testdata/errors/31.3-rules/reg/reg.vare
+// Package reg imports unsafe, and no line of vare.mod says that it may.
+package reg
+
+import mem "unsafe" // ERROR "profile safety (SP-7): example.org/rules/reg imports unsafe, and no line "unsafe example.org/rules/reg" of the program's vare.mod allows it"
+
+// Size is the number of bytes of a register.
+func Size() int { return int(mem.Sizeof(uint32(0))) }
+
+$ varemara build -o a testdata/errors/31.3-rules
+testdata/errors/31.3-rules/main.vare:17:12: profile safety (SP-6): the error of sensor.Read is dropped
+testdata/errors/31.3-rules/main.vare:31:2: profile safety (SP-6): the error of m.check is dropped
+testdata/errors/31.3-rules/main.vare:39:5: profile safety (SP-6): the error of s.Next is dropped
+testdata/errors/31.3-rules/main.vare:40:5: profile safety (SP-6): the error of s.Next is dropped
+testdata/errors/31.3-rules/main.vare:65:5: profile safety (SP-6): the error of check is dropped
+testdata/errors/31.3-rules/main.vare:68:3: profile safety (SP-6): the error of check is dropped
+testdata/errors/31.3-rules/main.vare:78:5: profile safety (SP-8): a decision of 7 conditions: its coverage is measured up to 6
+testdata/errors/31.3-rules/main.vare:81:6: profile safety (SP-8): a decision of 7 conditions: its coverage is measured up to 6
+testdata/errors/31.3-rules/main.vare:84:9: profile safety (SP-8): a decision of 8 conditions: its coverage is measured up to 6
+testdata/errors/31.3-rules/main.vare:90:9: profile safety (SP-8): a decision of 7 conditions: its coverage is measured up to 6
+testdata/errors/31.3-rules/main.vare:106:14: profile safety (SP-11): call through reflect: the compiler cannot know what is called
+testdata/errors/31.3-rules/main.vare:108:13: profile safety (SP-11): call through reflect: the compiler cannot know what is called
+testdata/errors/31.3-rules/main.vare:109:13: profile safety (SP-11): call through reflect: the compiler cannot know what is called
+testdata/errors/31.3-rules/reg/reg.vare:4:8: profile safety (SP-7): example.org/rules/reg imports unsafe, and no line "unsafe example.org/rules/reg" of the program's vare.mod allows it
+testdata/errors/31.3-rules/sensor/sensor.vare:6:2: profile safety (SP-6): the error of Check is dropped
+exit code 1
+
+2. SP-5: the checks stay.
+
+$ varemara build -o a -no-bounds-check testdata/run/31.3-rules
+varemara: the profile keeps the checks of the program (SP-5): -no-bounds-check is refused
+  route: dispatch->cmdBuild->runBuild->Build.ChecksRemoved
+  package: example.org/rules
+  profile: safety
+exit code 2
+
+3. SP-10: a program that follows a nil pointer in 25 ways, by its argument.
+
+$ cat testdata/build/nil/main.vare
+// A program that follows a nil pointer in the way that its argument names (SPEC §22.8,
+// SP-10): with the safety profile each is the panic "nil pointer" with the route of the
+// function that does it. TestNilWays of internal/build builds it once for each backend.
+package main
+
+import (
+	"os"
+	"sync/atomic"
+	"unsafe"
+)
+
+type point struct {
+	x, y int
+}
+
+func (p point) sum() int   { return p.x + p.y }
+func (p *point) set(x int) { p.x = x }
+
+type summer interface {
+	sum() int
+}
+
+type inner struct {
+	n int
+}
+
+func (i inner) get() int { return i.n }
+
+type outer struct {
+	*inner
+}
+
+type getter interface {
+	get() int
+}
+
+// A field that no program has near the address 0.
+type large struct {
+	room [1 << 20]byte
+	last int
+}
+
+var (
+	noInt   *int
+	noPoint *point
+	noArray *[4]int
+	noOuter *outer
+	noLarge *large
+	noWord  *uint32
+	noPtr   **int
+)
+
+// *p
+func read() {
+	println(*noInt)
+}
+
+// *p = 1
+func write() {
+	*noInt = 1
+}
+
+// *p += 1
+func add() {
+	*noInt += 1
+}
+
+// p.f
+func field() {
+	println(noPoint.y)
+}
+
+// p.f = 1
+func store() {
+	noPoint.y = 1
+}
+
+// &p.f
+func address() {
+	q := &noPoint.y
+	println(q == nil)
+}
+
+// a field a megabyte behind the pointer
+func far() {
+	println(noLarge.last)
+}
+
+// the whole struct
+func whole() {
+	q := *noPoint
+	println(q.x)
+}
+
+// p[i] of a pointer to an array
+func index() {
+	println(noArray[2])
+}
+
+// p[i] = 1
+func element() {
+	noArray[2] = 1
+}
+
+// p[a:b]
+func slice() {
+	s := noArray[1:3]
+	println(len(s))
+}
+
+// a range that reads the elements
+func ranged() {
+	for _, x := range noArray {
+		println(x)
+	}
+}
+
+// a method with a value receiver
+func value() {
+	println(noPoint.sum())
+}
+
+// a method with a pointer receiver, which follows it
+func method() {
+	noPoint.set(1)
+}
+
+// the value of a method with a value receiver
+func bound() {
+	f := noPoint.sum
+	println(f())
+}
+
+// (*T).m
+func expr() {
+	f := (*point).sum
+	println(f(noPoint))
+}
+
+// a method of an interface that holds a nil pointer
+func iface() {
+	var s summer = noPoint
+	println(s.sum())
+}
+
+// a field behind an embedded pointer
+func embedded() {
+	o := outer{}
+	println(o.n)
+}
+
+// a promoted method, through an interface
+func promoted() {
+	var g getter = &outer{}
+	println(g.get())
+}
+
+// a promoted method of a struct that is not there
+func promotedNil() {
+	var g getter = noOuter
+	println(g.get())
+}
+
+// **p
+func twice() {
+	println(**noPtr)
+}
+
+// an atomic operation
+func atomicAdd() {
+	atomic.AddUint32(noWord, 1)
+}
+
+// unsafe.Load
+func register() {
+	println(unsafe.Load(noWord))
+}
+
+// unsafe.Store
+func registers() {
+	unsafe.Store(noWord, 1)
+}
+
+// the receiver of a deferred call, at the defer statement
+func deferred() {
+	defer noPoint.sum()
+	println("not reached")
+}
+
+func main() {
+	context.allocator = nil
+	switch os.Args[1] {
+	case "read":
+		read()
+	case "write":
+		write()
+	case "add":
+		add()
+	case "field":
+		field()
+	case "store":
+		store()
+	case "address":
+		address()
+	case "far":
+		far()
+	case "whole":
+		whole()
+	case "index":
+		index()
+	case "element":
+		element()
+	case "slice":
+		slice()
+	case "ranged":
+		ranged()
+	case "value":
+		value()
+	case "method":
+		method()
+	case "bound":
+		bound()
+	case "expr":
+		expr()
+	case "iface":
+		iface()
+	case "embedded":
+		embedded()
+	case "promoted":
+		promoted()
+	case "promotedNil":
+		promotedNil()
+	case "twice":
+		twice()
+	case "atomicAdd":
+		atomicAdd()
+	case "register":
+		register()
+	case "registers":
+		registers()
+	case "deferred":
+		deferred()
+	default:
+		println("no such way")
+	}
+}
+
+$ varemara build -backend native -o nil testdata/build/nil
+
+$ ./nil read
+panic: nil pointer
+route: main->read
+exit code 2
+$ ./nil write
+panic: nil pointer
+route: main->write
+exit code 2
+$ ./nil add
+panic: nil pointer
+route: main->add
+exit code 2
+$ ./nil field
+panic: nil pointer
+route: main->field
+exit code 2
+$ ./nil store
+panic: nil pointer
+route: main->store
+exit code 2
+$ ./nil address
+panic: nil pointer
+route: main->address
+exit code 2
+$ ./nil far
+panic: nil pointer
+route: main->far
+exit code 2
+$ ./nil whole
+panic: nil pointer
+route: main->whole
+exit code 2
+$ ./nil index
+panic: nil pointer
+route: main->index
+exit code 2
+$ ./nil element
+panic: nil pointer
+route: main->element
+exit code 2
+$ ./nil slice
+panic: nil pointer
+route: main->slice
+exit code 2
+$ ./nil ranged
+panic: nil pointer
+route: main->ranged
+exit code 2
+$ ./nil value
+panic: nil pointer
+route: main->value
+exit code 2
+$ ./nil method
+panic: nil pointer
+route: main->method->point.set
+exit code 2
+$ ./nil bound
+panic: nil pointer
+route: main->bound
+exit code 2
+$ ./nil expr
+panic: nil pointer
+route: main->expr
+exit code 2
+$ ./nil iface
+panic: nil pointer
+route: main->iface
+exit code 2
+$ ./nil embedded
+panic: nil pointer
+route: main->embedded
+exit code 2
+$ ./nil promoted
+panic: nil pointer
+route: main->promoted
+exit code 2
+$ ./nil promotedNil
+panic: nil pointer
+route: main->promotedNil
+exit code 2
+$ ./nil twice
+panic: nil pointer
+route: main->twice
+exit code 2
+$ ./nil atomicAdd
+panic: nil pointer
+route: main->atomicAdd
+exit code 2
+$ ./nil register
+panic: nil pointer
+route: main->register
+exit code 2
+$ ./nil registers
+panic: nil pointer
+route: main->registers
+exit code 2
+$ ./nil deferred
+panic: nil pointer
+route: main->deferred
+exit code 2
+
+$ varemara build -backend c -cc gcc -release -o nil testdata/build/nil
+
+$ ./nil read
+panic: nil pointer
+route: main->read
+exit code 2
+$ ./nil write
+panic: nil pointer
+route: main->write
+exit code 2
+$ ./nil add
+panic: nil pointer
+route: main->add
+exit code 2
+$ ./nil field
+panic: nil pointer
+route: main->field
+exit code 2
+$ ./nil store
+panic: nil pointer
+route: main->store
+exit code 2
+$ ./nil address
+panic: nil pointer
+route: main->address
+exit code 2
+$ ./nil far
+panic: nil pointer
+route: main->far
+exit code 2
+$ ./nil whole
+panic: nil pointer
+route: main->whole
+exit code 2
+$ ./nil index
+panic: nil pointer
+route: main->index
+exit code 2
+$ ./nil element
+panic: nil pointer
+route: main->element
+exit code 2
+$ ./nil slice
+panic: nil pointer
+route: main->slice
+exit code 2
+$ ./nil ranged
+panic: nil pointer
+route: main->ranged
+exit code 2
+$ ./nil value
+panic: nil pointer
+route: main->value
+exit code 2
+$ ./nil method
+panic: nil pointer
+route: main->method->point.set
+exit code 2
+$ ./nil bound
+panic: nil pointer
+route: main->bound
+exit code 2
+$ ./nil expr
+panic: nil pointer
+route: main->expr
+exit code 2
+$ ./nil iface
+panic: nil pointer
+route: main->iface
+exit code 2
+$ ./nil embedded
+panic: nil pointer
+route: main->embedded
+exit code 2
+$ ./nil promoted
+panic: nil pointer
+route: main->promoted
+exit code 2
+$ ./nil promotedNil
+panic: nil pointer
+route: main->promotedNil
+exit code 2
+$ ./nil twice
+panic: nil pointer
+route: main->twice
+exit code 2
+$ ./nil atomicAdd
+panic: nil pointer
+route: main->atomicAdd
+exit code 2
+$ ./nil register
+panic: nil pointer
+route: main->register
+exit code 2
+$ ./nil registers
+panic: nil pointer
+route: main->registers
+exit code 2
+$ ./nil deferred
+panic: nil pointer
+route: main->deferred
+exit code 2
+
+4. A program with pointers that are not nil: the same output without the profile, natively, through C and checked.
+
+$ varemara run .git/m26-work/scratch-31/p
+12 12
+ parse.Empty
+1x parse.Digit
+true
+true true false
+5 6 11 6 6
+11 106
+106
+5
+60 7 4 5 3 4
+70
+10 1
+11 2 11 true
+11
+11
+6 6
+true true 3
+3
+true
+exit code 0
+
+$ varemara run testdata/run/31.3-rules
+12 12
+ parse.Empty
+1x parse.Digit
+true
+true true false
+5 6 11 6 6
+11 106
+106
+5
+60 7 4 5 3 4
+70
+10 1
+11 2 11 true
+11
+11
+6 6
+true true 3
+3
+true
+exit code 0
+
+$ varemara run -checked -backend c testdata/run/31.3-rules
+not checked: the validator comes with step 30.8
+12 12
+ parse.Empty
+1x parse.Digit
+true
+true true false
+5 6 11 6 6
+11 106
+106
+5
+60 7 4 5 3 4
+70
+10 1
+11 2 11 true
+11
+11
+6 6
+true true 3
+3
+true
+exit code 0
+
+5. The tests:
+
+$ go test -v ./internal/profile -run TestChecksRemoved|TestUnsafe
+--- PASS: TestChecksRemoved
+    --- PASS: TestChecksRemoved/the_option
+    --- PASS: TestChecksRemoved/the_line
+    --- PASS: TestChecksRemoved/the_tests
+    --- PASS: TestChecksRemoved/no_profile
+    --- PASS: TestChecksRemoved/the_checks_stay
+--- PASS: TestUnsafeOfAModule
+    --- PASS: TestUnsafeOfAModule/no_line
+    --- PASS: TestUnsafeOfAModule/the_line_of_the_program
+    --- PASS: TestUnsafeOfAModule/one_of_several_names
+    --- PASS: TestUnsafeOfAModule/the_line_of_the_module
+    --- PASS: TestUnsafeOfAModule/another_package
+    --- PASS: TestUnsafeOfAModule/no_profile
+--- PASS: TestUnsafeInLibrary
+ok  	github.com/rm4n0s/varemara/internal/profile
+
+$ go test -v ./internal/types -run TestErrorFiles/errors/31.3
+--- PASS: TestErrorFiles
+    --- PASS: TestErrorFiles/errors/31.3-rules
+ok  	github.com/rm4n0s/varemara/internal/types
+
+$ go test -v ./internal/build -run TestNilWays
+--- PASS: TestNilWays
+    --- PASS: TestNilWays/native
+    --- PASS: TestNilWays/native,_checked
+    --- PASS: TestNilWays/gcc
+    --- PASS: TestNilWays/gcc,_checked
+    --- PASS: TestNilWays/clang,_optimized
+    --- PASS: TestNilWays/gcc,_optimized
+    --- PASS: TestNilWays/clang_with_the_sanitizers
+ok  	github.com/rm4n0s/varemara/internal/build
+
+$ go test -v ./internal/lower -run TestNilChecks
+--- PASS: TestNilChecks
+ok  	github.com/rm4n0s/varemara/internal/lower
+
+$ go test -v ./internal/native/amd64 -run TestShapes/notNil
+--- PASS: TestShapes
+    --- PASS: TestShapes/notNil
+--- PASS: TestShapesOfConstants
+--- PASS: TestShapesAreAll
+ok  	github.com/rm4n0s/varemara/internal/native/amd64
+
+$ go test -v ./internal/cgen -run TestShapes/notNil
+--- PASS: TestShapes
+    --- PASS: TestShapes/notNil
+--- PASS: TestShapesOfConstants
+--- PASS: TestShapesAreAll
+ok  	github.com/rm4n0s/varemara/internal/cgen
+
+$ go test -v ./internal/e2e -run TestRun/programs/31.3
+--- PASS: TestRun
+    --- PASS: TestRun/programs
+        --- PASS: TestRun/programs/31.3-nil
+            --- PASS: TestRun/programs/31.3-nil/native
+            --- PASS: TestRun/programs/31.3-nil/gcc
+            --- PASS: TestRun/programs/31.3-nil/gcc-sanitize
+            --- PASS: TestRun/programs/31.3-nil/gcc-release
+            --- PASS: TestRun/programs/31.3-nil/clang
+            --- PASS: TestRun/programs/31.3-nil/clang-sanitize
+            --- PASS: TestRun/programs/31.3-nil/clang-release
+            --- PASS: TestRun/programs/31.3-nil/native-libc
+            --- PASS: TestRun/programs/31.3-nil/gcc-strict
+            --- PASS: TestRun/programs/31.3-nil/clang-strict
+            --- PASS: TestRun/programs/31.3-nil/gcc-strict-sanitize
+            --- PASS: TestRun/programs/31.3-nil/native-checked
+            --- PASS: TestRun/programs/31.3-nil/gcc-checked
+            --- PASS: TestRun/programs/31.3-nil/clang-checked
+        --- PASS: TestRun/programs/31.3-rules
+            --- PASS: TestRun/programs/31.3-rules/native
+            --- PASS: TestRun/programs/31.3-rules/gcc
+            --- PASS: TestRun/programs/31.3-rules/gcc-sanitize
+            --- PASS: TestRun/programs/31.3-rules/gcc-release
+            --- PASS: TestRun/programs/31.3-rules/clang
+            --- PASS: TestRun/programs/31.3-rules/clang-sanitize
+            --- PASS: TestRun/programs/31.3-rules/clang-release
+            --- PASS: TestRun/programs/31.3-rules/native-libc
+            --- PASS: TestRun/programs/31.3-rules/gcc-strict
+            --- PASS: TestRun/programs/31.3-rules/clang-strict
+            --- PASS: TestRun/programs/31.3-rules/gcc-strict-sanitize
+            --- PASS: TestRun/programs/31.3-rules/native-checked
+            --- PASS: TestRun/programs/31.3-rules/gcc-checked
+            --- PASS: TestRun/programs/31.3-rules/clang-checked
+ok  	github.com/rm4n0s/varemara/internal/e2e
+
+6.
+
+Breakages: each change is made, the tests run, and the change is taken back. Each one makes a test fail.
+
+== breakage: -no-bounds-check is taken with the profile
+   internal/build/build.go: if rules != "" && opts.NoBoundsCheck {  =>  if false {
+$ timeout -k 10 500 go test ./internal/profile -run TestChecksRemoved
+--- FAIL: TestChecksRemoved
+    --- FAIL: TestChecksRemoved/the_option
+        rules_test.go:45: expected *errors.Error, got <nil>
+    --- FAIL: TestChecksRemoved/the_line
+        rules_test.go:45: expected *errors.Error, got <nil>
+    --- FAIL: TestChecksRemoved/the_tests
+        rules_test.go:45: expected *errors.Error, got <nil>
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/profile
+FAIL
+   caught
+
+== breakage: only the flag, not the line of vare.mod, refuses -no-bounds-check
+   internal/build/build.go: if rules != "" && opts.NoBoundsCheck {  =>  if opts.Profile != "" && opts.NoBoundsCheck {
+$ timeout -k 10 500 go test ./internal/profile -run TestChecksRemoved
+--- FAIL: TestChecksRemoved
+    --- FAIL: TestChecksRemoved/the_line
+        rules_test.go:45: expected *errors.Error, got <nil>
+    --- FAIL: TestChecksRemoved/the_tests
+        rules_test.go:45: expected *errors.Error, got <nil>
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/profile
+FAIL
+   caught
+
+== breakage: the first place is looked at for the error
+   internal/profile/rules.go: at = len(lhs) - 1  =>  at = 0
+$ timeout -k 10 500 go test ./internal/types -run TestErrorFiles/errors/31.3
+--- FAIL: TestErrorFiles
+    --- FAIL: TestErrorFiles/errors/31.3-rules
+        errors_test.go:28: ../../testdata/errors/31.3-rules/main.vare:17: no diagnostic with "profile safety (SP-6): the error of sensor.Read is dropped"; the line has:
+        errors_test.go:28: ../../testdata/errors/31.3-rules/main.vare:39: no diagnostic with "the error of s.Next is dropped"; the line has:
+        errors_test.go:28: ../../testdata/errors/31.3-rules/main.vare:40: no diagnostic with "the error of s.Next is dropped"; the line has:
+        errors_test.go:28: ../../testdata/errors/31.3-rules/main.vare:41: unexpected diagnostic: profile safety (SP-6): the error of s.Next is dropped
+        errors_test.go:28: ../../testdata/errors/31.3-rules/main.vare:108: unexpected diagnostic: profile safety (SP-6): the error of v.CallSlice is dropped
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/types
+FAIL
+   caught
+
+== breakage: a declaration may drop an error
+   internal/profile/rules.go: c.dropped(names, n.Values, info)  =>  _ = names
+$ timeout -k 10 500 go test ./internal/types -run TestErrorFiles/errors/31.3
+--- FAIL: TestErrorFiles
+    --- FAIL: TestErrorFiles/errors/31.3-rules
+        errors_test.go:28: ../../testdata/errors/31.3-rules/main.vare:17: no diagnostic with "profile safety (SP-6): the error of sensor.Read is dropped"; the line has:
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/types
+FAIL
+   caught
+
+== breakage: the line unsafe of a module allows too
+   internal/build/safety.go: for _, pkg := range pkgs {  =>  for _, pkg := range pkgs { if pkg.Module != "" && pkg.Module != pkgs[len(pkgs)-1].Module { p.Unsafe = append(p
+$ timeout -k 10 500 go test ./internal/profile -run TestUnsafeOfAModule
+--- FAIL: TestUnsafeOfAModule
+    --- FAIL: TestUnsafeOfAModule/no_line
+        rules_test.go:81: got "", want "reg.vare:3:8: profile safety (SP-7): example.org/lib/reg imports unsafe, and no line \"unsafe example.org/lib/reg\" of the program's vare.mod allows it"
+    --- FAIL: TestUnsafeOfAModule/the_line_of_the_module
+        rules_test.go:81: got "", want "reg.vare:3:8: profile safety (SP-7): example.org/lib/reg imports unsafe, and no line \"unsafe example.org/lib/reg\" of the program's vare.mod allows it"
+    --- FAIL: TestUnsafeOfAModule/another_package
+        rules_test.go:81: got "", want "reg.vare:3:8: profile safety (SP-7): example.org/lib/reg imports unsafe, and no line \"unsafe example.org/lib/reg\" of the program's vare.mod allows it"
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/profile
+FAIL
+   caught
+
+== breakage: bufio is not in the list of the library
+   internal/profile/unsafe.go: "bufio",  =>  (nothing)
+$ timeout -k 10 500 go test ./internal/profile -run TestUnsafeInLibrary
+--- FAIL: TestUnsafeInLibrary
+    unsafe_test.go:84: bufio: the list of the compiler says false, its files true
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/profile
+FAIL
+   caught
+
+== breakage: a row of std/README.md says no
+   std/README.md: | yes | none | `VL-0006`  =>  | no | none | `VL-0006`
+$ timeout -k 10 500 go test ./internal/profile -run TestUnsafeInLibrary
+--- FAIL: TestUnsafeInLibrary
+    unsafe_test.go:87: testing/simdtest: std/README.md says false, its files true
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/profile
+FAIL
+   caught
+
+== breakage: seven conditions pass
+   internal/lower/mcdc.go: const MaxConditions = 6  =>  const MaxConditions = 7
+$ timeout -k 10 500 go test ./internal/types -run TestErrorFiles/errors/31.3
+--- FAIL: TestErrorFiles
+    --- FAIL: TestErrorFiles/errors/31.3-rules
+        errors_test.go:28: ../../testdata/errors/31.3-rules/main.vare:78: no diagnostic with "profile safety (SP-8): a decision of 7 conditions: its coverage is measured up to 6"; the line has:
+        errors_test.go:28: ../../testdata/errors/31.3-rules/main.vare:81: no diagnostic with "a decision of 7 conditions"; the line has:
+        errors_test.go:28: ../../testdata/errors/31.3-rules/main.vare:90: no diagnostic with "a decision of 7 conditions"; the line has:
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/types
+FAIL
+   caught
+
+== breakage: the parts of a decision are decisions of their own
+   internal/profile/rules.go: inside[part] = true  =>  (nothing)
+$ timeout -k 10 500 go test ./internal/types -run TestErrorFiles/errors/31.3
+--- FAIL: TestErrorFiles
+    --- FAIL: TestErrorFiles/errors/31.3-rules
+        errors_test.go:28: ../../testdata/errors/31.3-rules/main.vare:84: unexpected diagnostic: profile safety (SP-8): a decision of 7 conditions: its coverage is measured up to 6
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/types
+FAIL
+   caught
+
+== breakage: functions that nothing reaches are looked at
+   internal/profile/rules.go: ok && !c.reached[d.Name.Pos()]  =>  ok && false && d != nil
+$ timeout -k 10 500 go test ./internal/types -run TestErrorFiles/errors/31.3
+--- FAIL: TestErrorFiles
+    --- FAIL: TestErrorFiles/errors/31.3-rules
+        errors_test.go:28: ../../testdata/errors/31.3-rules/main.vare:116: unexpected diagnostic: profile safety (SP-6): the error of check is dropped
+        errors_test.go:28: ../../testdata/errors/31.3-rules/main.vare:117: unexpected diagnostic: profile safety (SP-8): a decision of 7 conditions: its coverage is measured up to 6
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/types
+FAIL
+   caught
+
+== breakage: CallSlice is no call through reflect
+   internal/profile/rules.go: "Call": true, "CallSlice": true  =>  "Call": true
+$ timeout -k 10 500 go test ./internal/types -run TestErrorFiles/errors/31.3
+--- FAIL: TestErrorFiles
+    --- FAIL: TestErrorFiles/errors/31.3-rules
+        errors_test.go:28: ../../testdata/errors/31.3-rules/main.vare:108: no diagnostic with "call through reflect: the compiler cannot know what is called"; the line has:
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/types
+FAIL
+   caught
+
+== breakage: natively the check jumps when the pointer is not nil
+   internal/native/amd64/stmt.go: g.jump(&lower.Binary{Op: lower.Eq, X: s.Ptr, Y: &lower.Const{Typ: s.Ptr.Type()}}, true, at)  =>  g.jump(&lower.Binary{Op: lower.Eq, X: s.Ptr, Y: &lower.Const{Typ: s.Ptr.Type()}}, false, at)
+$ timeout -k 10 500 go test ./internal/build -run TestNilWays/(native|gcc)$
+--- FAIL: TestNilWays
+    --- FAIL: TestNilWays/native
+        nil_test.go:63: read: exit code -1, want 2
+        nil_test.go:67: read: the program prints:
+        nil_test.go:63: write: exit code -1, want 2
+        nil_test.go:67: write: the program prints:
+        nil_test.go:63: add: exit code -1, want 2
+        nil_test.go:67: add: the program prints:
+        nil_test.go:63: field: exit code -1, want 2
+        nil_test.go:67: field: the program prints:
+        nil_test.go:63: store: exit code -1, want 2
+        nil_test.go:67: store: the program prints:
+        nil_test.go:63: address: exit code -1, want 2
+        nil_test.go:67: address: the program prints:
+   caught
+
+== breakage: through C there is no check
+   internal/cgen/func.go: g.linef("if (%s) {", g.value(&lower.Binary{Op: lower.Eq, X: s.Ptr, Y: &lower.Const{Typ: s.Ptr.Type()}}))  =>  g.linef("if (0) {")
+$ timeout -k 10 500 go test ./internal/build -run TestNilWays/(native|gcc)$
+--- FAIL: TestNilWays
+    --- FAIL: TestNilWays/gcc
+        nil_test.go:63: read: exit code -1, want 2
+        nil_test.go:67: read: the program prints:
+        nil_test.go:63: write: exit code -1, want 2
+        nil_test.go:67: write: the program prints:
+        nil_test.go:63: add: exit code -1, want 2
+        nil_test.go:67: add: the program prints:
+        nil_test.go:63: field: exit code -1, want 2
+        nil_test.go:67: field: the program prints:
+        nil_test.go:63: store: exit code -1, want 2
+        nil_test.go:67: store: the program prints:
+        nil_test.go:63: address: exit code 0, want 2
+        nil_test.go:67: address: the program prints:
+   caught
+
+== breakage: an interface that holds a nil pointer calls the method
+   internal/lower/iface.go: if l.opts.NilChecks && !byPointer && !key.direct {  =>  if false {
+$ timeout -k 10 500 go test ./internal/build -run TestNilWays/(native|gcc)$
+--- FAIL: TestNilWays
+    --- FAIL: TestNilWays/native
+        nil_test.go:63: iface: exit code -1, want 2
+        nil_test.go:67: iface: the program prints:
+    --- FAIL: TestNilWays/gcc
+        nil_test.go:63: iface: exit code -1, want 2
+        nil_test.go:67: iface: the program prints:
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/build
+FAIL
+   caught
+
+== breakage: an atomic operation has no check
+   internal/lower/atomic.go: if l.opts.NilChecks {  =>  if false {
+$ timeout -k 10 500 go test ./internal/build -run TestNilWays/(native|gcc)$
+--- FAIL: TestNilWays
+    --- FAIL: TestNilWays/native
+        nil_test.go:63: atomicAdd: exit code -1, want 2
+        nil_test.go:67: atomicAdd: the program prints:
+    --- FAIL: TestNilWays/gcc
+        nil_test.go:63: atomicAdd: exit code -1, want 2
+        nil_test.go:67: atomicAdd: the program prints:
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/build
+FAIL
+   caught
+
+== breakage: &x is looked at
+   internal/lower/nilcheck.go: taken := ptr.(*AddrOf); taken  =>  taken := ptr.(*AddrOf); taken && false
+$ timeout -k 10 500 go test ./internal/lower -run TestNilChecks
+--- FAIL: TestNilChecks
+    nilcheck_test.go:99: NilChecks true: variable0 has 1 checks, want 0:
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/lower
+FAIL
+   caught
+
+== breakage: every program has the checks
+   internal/lower/nilcheck.go: if !l.opts.NilChecks {  =>  if false {
+$ timeout -k 10 500 go test ./internal/lower -run TestNilChecks
+--- FAIL: TestNilChecks
+    nilcheck_test.go:99: NilChecks false: load1 has 1 checks, want 0:
+    nilcheck_test.go:99: NilChecks false: store1 has 1 checks, want 0:
+    nilcheck_test.go:99: NilChecks false: add1 has 1 checks, want 0:
+    nilcheck_test.go:99: NilChecks false: field1 has 1 checks, want 0:
+    nilcheck_test.go:99: NilChecks false: address1 has 1 checks, want 0:
+    nilcheck_test.go:99: NilChecks false: index1 has 1 checks, want 0:
+    nilcheck_test.go:99: NilChecks false: slice1 has 1 checks, want 0:
+    nilcheck_test.go:99: NilChecks false: two2 has 2 checks, want 0:
+    nilcheck_test.go:99: NilChecks false: chain2 has 2 checks, want 0:
+    nilcheck_test.go:99: NilChecks false: method1 has 1 checks, want 0:
+    nilcheck_test.go:99: NilChecks false: again2 has 2 checks, want 0:
+    nilcheck_test.go:99: NilChecks false: each1 has 1 checks, want 0:
+    nilcheck_test.go:110: NilChecks false: the program has checks: true
+   caught
+
+== breakage: a range over an array without elements has a check
+   internal/lower/stmt.go: if arr.Len() > 0 { ptr = l.follow(ptr)  =>  if true { ptr = l.follow(ptr)
+$ timeout -k 10 500 go test ./internal/lower -run TestNilChecks
+--- FAIL: TestNilChecks
+    nilcheck_test.go:105: NilChecks true: empty0 has 1 checks, want 0:
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/lower
+FAIL
+   caught
+

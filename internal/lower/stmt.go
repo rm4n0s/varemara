@@ -24,6 +24,7 @@ func (l *lowerer) stmts(list []ast.Stmt) {
 	}
 	for _, s := range list {
 		l.stmt(s, "")
+		l.sealBehind(s)
 	}
 }
 
@@ -435,7 +436,9 @@ func (l *lowerer) forStmt(s *ast.ForStmt, label string) {
 		// freed each time, and not when the loop is left.
 		l.inScope(func() { l.stmt(s.Post, "") })
 	})
-	l.emit(&Loop{At: pos, Label: t.breakTo, Body: body})
+	loop := &Loop{At: pos, Label: t.breakTo, Body: body}
+	loop.Limit, loop.Limited = l.forLimit(s)
+	l.emit(loop)
 }
 
 // rangeStmt lowers "for k, v := range x" over an array, a pointer to an
@@ -467,7 +470,11 @@ func (l *lowerer) rangeStmt(s *ast.RangeStmt, label string) {
 		if arr, ok := p.Elem().Underlying().(*types.Array); ok {
 			n, et = intConst(arr.Len()), arr.Elem()
 			if wantValue {
-				ptr := l.settle(l.expr(s.X))
+				ptr := l.expr(s.X)
+				if arr.Len() > 0 {
+					ptr = l.follow(ptr)
+				}
+				ptr = l.settle(ptr)
 				elem = func(i Expr) Expr { return &Load{X: &IndexOf{X: &Deref{Ptr: ptr}, Index: i}} }
 			} else if l.mayCall(s.X) {
 				l.expr(s.X)
@@ -518,7 +525,11 @@ func (l *lowerer) rangeStmt(s *ast.RangeStmt, label string) {
 		l.pos = pos
 		l.assign(ip, &Binary{Op: Add, X: &Load{X: ip}, Y: intConst(1)})
 	})
-	l.emit(&Loop{At: pos, Label: t.breakTo, Body: body})
+	loop := &Loop{At: pos, Label: t.breakTo, Body: body}
+	if n, ok := n.(*Const); ok { // an array has as many elements as its type says
+		loop.Limit, loop.Limited = int64(n.Bits), true
+	}
+	l.emit(loop)
 }
 
 func isBlank(e ast.Expr) bool {
@@ -771,7 +782,6 @@ func (l *lowerer) returnStmt(s *ast.ReturnStmt) {
 	}
 	res := l.sig.Results()
 	n := res.Len()
-	deferred := l.leaving(0)
 	if n == 0 {
 		l.leave(0)
 		l.ret(l.pos, nil)
@@ -802,7 +812,10 @@ func (l *lowerer) returnStmt(s *ast.ReturnStmt) {
 		l.bug(s.Pos(), s)
 		return
 	}
-	if deferred {
+	// Asked when the values are worked out: a call among them whose error is
+	// only looked at, "return len(give().Message)", has made the block hold
+	// that error, and the way out frees it also when nothing else is pending.
+	if l.leaving(0) {
 		pos := l.pos
 		if len(s.Results) > 0 {
 			for i := range values {

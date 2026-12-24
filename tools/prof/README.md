@@ -18,5 +18,3 @@
 | `testdata/golden.prof` | the profile of the document, written by `testdata/gen_golden.py` (an encoder of its own, so that the tool is not tested with the writer of `runtime/pprof`); `go tool pprof -top` reads it and gives the same numbers |
 | `testdata/want.txt`, `testdata/want-n3.txt` | the table, and the table of `-n 3` |
 | `testdata/heap.prof`, `testdata/want-heap.txt` | a memory profile with the four kinds of values of Go's (`alloc_objects`, `alloc_space`, `inuse_objects`, `inuse_space`), written by `gen_golden.py` too, and its table in bytes; `go tool pprof -top -unit=B` gives the same numbers |
-
-Until the tools of M42 are in the branch with this one the command is run as `varemara run tools/prof -- file` (`docs/QUESTIONS.md`, 750).

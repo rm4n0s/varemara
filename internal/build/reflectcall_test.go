@@ -15,7 +15,7 @@ import (
 type noCallFS struct{ fs.FS }
 
 func (f noCallFS) ReadFile(name string) ([]byte, error) {
-	if name == "runtime/"+callFile {
+	if name == "runtime/"+callFile+"amd64.s" {
 		return nil, fs.ErrPermission
 	}
 	return fs.ReadFile(f.FS, name)
@@ -38,8 +38,8 @@ func f(a int) int { return a }
 	tests := []struct {
 		name, program, target, route string
 	}{
-		{"hosted", imports + fmt.Sprintf(call, "func main()"), "", "Build->buildNative->reflectCallObjects.PackageReadFailed"},
-		{"freestanding", strings.Replace(freeHook, "package main\n", imports, 1) + fmt.Sprintf(call, "//vare:export\nfunc kmain()"), TargetFreestanding, "Build->buildFreestanding->reflectCallObjects.PackageReadFailed"},
+		{"hosted", imports + fmt.Sprintf(call, "func main()"), "", "Build->assembleLibrary->askedObjects.PackageReadFailed"},
+		{"freestanding", strings.Replace(freeHook, "package main\n", imports, 1) + fmt.Sprintf(call, "//vare:export\nfunc kmain()"), TargetFreestanding, "Build->assembleLibrary->askedObjects.PackageReadFailed"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -54,7 +54,7 @@ func f(a int) int { return a }
 				t.Fatalf("diagnostics:\n%s", diagnostics(t, res.Set, res.Diags))
 			}
 			meta := wantError(t, err, TagPackageReadFailed, tt.route)
-			if meta["path"] != "std/runtime/"+callFile {
+			if meta["path"] != "std/runtime/"+callFile+"amd64.s" {
 				t.Errorf("metadata path = %v", meta["path"])
 			}
 			if res == nil {

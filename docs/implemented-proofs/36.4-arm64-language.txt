@@ -1,0 +1,132 @@
+Step 36.4: the native backend for arm64: the whole language
+===========================================================
+
+1. A program with structs, interfaces, closures, generics, maps, defer, errors with routes,
+   complex numbers, and floats that do not fit an integer:
+
+   package main
+   
+   import "fmt"
+   
+   type Shape interface{ Area() float64 }
+   
+   type Square struct{ side float64 }
+   type Circle struct{ r float64 }
+   
+   func (s Square) Area() float64 { return s.side * s.side }
+   func (c Circle) Area() float64 { return 3 * c.r * c.r }
+   
+   func total[T Shape](list []T) float64 {
+   	sum := 0.0
+   	for _, s := range list {
+   		sum += s.Area()
+   	}
+   	return sum
+   }
+   
+   func half(n int) int cant Odd {
+   	if n%2 != 0 {
+   		fail Odd("the number is odd", n: n)
+   	}
+   	return n / 2
+   }
+   
+   func quarter(n int) int cant { return try half(try half(n)) }
+   
+   func main() {
+   	defer fmt.Println("the end")
+   	fmt.Println(total([]Square{{2}, {3}}), total([]Shape{Square{1}, Circle{2}}))
+   	names := map[string]int{"a": 1, "b": 2}
+   	add := func(name string) { names[name] += 10 }
+   	add("b")
+   	fmt.Println(names, len(names))
+   	_, err := quarter(6)
+   	fmt.Println(err.Route())
+   	free(err)
+   	c := complex(1, 2)
+   	fmt.Println(c*c, max(3, 7, 5))
+   	big, none := 1e30, 0.0
+   	fmt.Println(int64(big), int64(-big), uint8(big), int(none/none))
+   }
+
+   $ ./varemara run -backend native -target linux/arm64 ./shapes
+   13 13
+   map[a:1 b:12] 2
+   quarter->half.Odd
+   (-3+4i) 7
+   9223372036854775807 -9223372036854775808 255 0
+   the end
+   $ the same for x86-64
+   13 13
+   map[a:1 b:12] 2
+   quarter->half.Odd
+   (-3+4i) 7
+   9223372036854775807 -9223372036854775808 255 0
+   the end
+
+2. What a later step brings is refused, and the tests skip these programs and no others:
+
+   $ ./varemara build -backend native -target linux/arm64 -o x ./reflected
+   varemara: the native backend cannot build this program yet
+     route: dispatch->cmdBuild->runBuild->Build->assembleLibrary->reflectCallObjects.NativeNotYet
+     construct: a call through reflect
+     processor: arm64
+
+3. Every test program, every example, and every package of testdata/vtest
+   natively for arm64 in the emulator (go test ./internal/e2e -run 'TestRun|TestVaremaraTests'
+   -args -arm64-only): how many passed, and what was skipped with its reason:
+
+   the programs of testdata/run and examples: 576 passed, 44 skipped
+      27  the native backend has not a call through reflect for arm64 until step 36.9
+       7  the native backend builds no program that uses C for arm64 until step 36.6
+       4  the program has assembly for amd64 alone
+       1  the program is not for arm64 (skip-targets): the CPU profile does not know the frames of arm64 until step 36.9
+       1  the program needs a processor with pclmul
+       1  the program is not for arm64 (skip-targets): the features of its flag are those of arm64, which the program has there
+       1  the program needs a processor with pclmul, sha
+       1  the program needs a processor with avx2
+       1  the program is not for arm64 (skip-targets): the memory that it reads in /proc/self/status is the one of the emulator
+   the packages of testdata/vtest: 57 passed, 6 skipped
+       6  the native backend has not a call through reflect for arm64 until step 36.9
+
+4. Breakages: each change is made, the test that should see it runs, and the change is
+   taken back. Each one makes a test fail.
+
+    1. a large result that nobody takes lands in the first variable
+       noticed: --- FAIL: TestARM64Calls (0.04s)
+    2. a call in the arguments of a call fills the registers of the other
+       noticed: --- FAIL: TestRun (21.66s)
+    3. the address of a function that needs work is not kept
+       noticed: --- FAIL: TestARM64Calls (0.49s)
+    4. a zero struct is not written
+       noticed: --- FAIL: TestRun (15.27s)
+    5. a zero result is not written
+       noticed: --- FAIL: TestRun (21.97s)
+    6. a struct is copied to where its source lies
+       noticed: --- FAIL: TestARM64Frames (3.13s)
+    7. the else of an if runs behind its then
+       noticed: --- FAIL: TestRun (6.76s)
+    8. a break leaves the outermost loop
+       noticed: --- FAIL: TestRun (8.41s)
+    9. a panic does not say which
+       noticed: --- FAIL: TestRun (7.73s)
+   10. a panic does not say with which numbers
+       noticed: --- FAIL: TestRun (8.13s)
+   11. a field far from the start is at the start
+       noticed: --- FAIL: TestARM64Frames (4.75s)
+   12. an index into a packed struct is taken with another width
+       noticed: --- FAIL: TestRun (10.19s)
+   13. a loaded int8 is not extended with its sign
+       noticed: --- FAIL: TestRun (19.91s)
+   14. float32 is worked out as float64
+       noticed: --- FAIL: TestRun (43.62s)
+   15. a float that waits is lost
+       noticed: --- FAIL: TestRun (12.90s)
+   16. a program with a signal is built until the linker fails
+       noticed: --- FAIL: TestNativeARM64Refused (3.47s)
+   17. a call through reflect is not refused
+       noticed: --- FAIL: TestNativeARM64Refused (4.97s)
+   18. the tests skip a program for any construct that is missing
+       noticed: --- FAIL: TestLater (0.00s)
+   19. the tests skip a program for x86-64 too
+       noticed: --- FAIL: TestLater (0.00s)

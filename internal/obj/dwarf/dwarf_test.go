@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -227,7 +228,7 @@ func TestLines(t *testing.T) {
 // rulesOf runs the instructions of the entry of the section .debug_frame for
 // the function that starts at low, and returns the rule that holds at each
 // offset that an instruction changed, in words.
-func rulesOf(t *testing.T, data []byte, low uint64) map[uint64]string {
+func rulesOf(t *testing.T, data []byte, m *machine, low uint64) map[uint64]string {
 	t.Helper()
 	// The common entry comes first; the others follow it.
 	at := 4 + int(binary.LittleEndian.Uint32(data))
@@ -240,21 +241,26 @@ func rulesOf(t *testing.T, data []byte, low uint64) map[uint64]string {
 		}
 		code := entry[20:]
 		var (
-			reg   uint64 = regRSP
-			off   uint64 = 8
+			reg   = m.sp
+			off   = m.entry
 			expr  bool
-			saved bool
+			saved = map[uint64]string{}
 			loc   = low
 		)
-		names := map[uint64]string{regRSP: "rsp", regRBP: "rbp", regR11: "r11"}
+		names := map[uint64]string{amd64.sp: "rsp", amd64.fp: "rbp", amd64.aside: "r11"}
+		kept := []byte{0x76, 0x78, dwOpDeref, opPlusUconst, 16}
+		if m == &arm64 {
+			names = map[uint64]string{m.sp: "sp", m.fp: "x29", m.aside: "x17", m.ret: "x30"}
+			kept = []byte{0x8d, 16, dwOpDeref}
+		}
 		rules := map[uint64]string{}
 		describe := func() string {
 			s := fmt.Sprintf("%s+%d", names[reg], off)
 			if expr {
-				s = fmt.Sprintf("[rbp-8]+%d", off)
+				s = fmt.Sprintf("[%s%+d]+%d", names[m.fp], m.kept, off)
 			}
-			if saved {
-				s += " rbp@-16"
+			for _, r := range m.saved {
+				s += saved[r]
 			}
 			return s
 		}
@@ -276,12 +282,16 @@ func rulesOf(t *testing.T, data []byte, low uint64) map[uint64]string {
 			case op&0xc0 == cfaAdvanceLoc:
 				loc += uint64(op & 0x3f)
 			case op&0xc0 == cfaOffset:
-				if r, n := uint64(op&0x3f), uleb(); r != regRBP || n != 2 {
-					t.Fatalf("a rule for register %d at %d", r, n)
-				}
-				saved = true
+				r := uint64(op & 0x3f)
+				saved[r] = fmt.Sprintf(" %s@-%d", names[r], 8*uleb())
 			case op&0xc0 == cfaRestore:
-				saved = false
+				delete(saved, uint64(op&0x3f))
+			case op == cfaExpression:
+				r, n := uleb(), uleb()
+				if n != 2 || next() != dwOpBreg0+byte(m.fp) {
+					t.Fatalf("a rule for register %d", r)
+				}
+				saved[r] = fmt.Sprintf(" %s@%s+%d", names[r], names[m.fp], next())
 			case op == cfaNop:
 			case op == cfaAdvanceLoc1:
 				loc += uint64(next())
@@ -297,10 +307,10 @@ func rulesOf(t *testing.T, data []byte, low uint64) map[uint64]string {
 				n := int(uleb())
 				body := code[:n]
 				code = code[n:]
-				if want := []byte{opBreg6, 0x78, opDeref, opPlusUconst, 16}; !bytes.Equal(body, want) {
-					t.Fatalf("expression % x, want % x", body, want)
+				if !bytes.Equal(body, kept) {
+					t.Fatalf("expression % x, want % x", body, kept)
 				}
-				reg, off, expr = regRBP, 16, true
+				reg, off, expr = m.fp, m.behind, true
 			default:
 				t.Fatalf("instruction %#x", op)
 			}
@@ -325,7 +335,7 @@ func TestFrames(t *testing.T) {
 		{0x80, map[uint64]string{0x80: "rsp+8", 0x81: "rsp+16 rbp@-16", 0x84: "rbp+16 rbp@-16", 0xc8: "rsp+8", 0xc9: "rbp+16 rbp@-16"}},
 	}
 	for _, tt := range tests {
-		got := rulesOf(t, s, tt.low)
+		got := rulesOf(t, s, &amd64, tt.low)
 		if len(got) != len(tt.want) {
 			t.Errorf("function %#x: rules %v, want %v", tt.low, got, tt.want)
 			continue
@@ -345,7 +355,7 @@ func TestWideFrames(t *testing.T) {
 		Lines: []Line{{Off: 0, File: 0, Line: 1}},
 		Frame: []FrameChange{{0, RuleEntry}, {1, RulePushed}, {0x10, RuleSaved}, {0x15, RuleWide}, {0x150, RulePushed}, {0x155, RuleEntry}, {0x156, RuleWide}},
 	}}}
-	got := rulesOf(t, sections(t, p)[FrameSection].Data, 0)
+	got := rulesOf(t, sections(t, p)[FrameSection].Data, &amd64, 0)
 	want := map[uint64]string{
 		0: "rsp+8", 1: "rsp+16 rbp@-16", 0x10: "r11+16 rbp@-16", 0x15: "[rbp-8]+16 rbp@-16",
 		0x150: "rsp+16 rbp@-16", 0x155: "rsp+8", 0x156: "[rbp-8]+16 rbp@-16",
@@ -353,6 +363,48 @@ func TestWideFrames(t *testing.T) {
 	for at, w := range want {
 		if got[at] != w {
 			t.Errorf("at %#x: %q, want %q", at, got[at], w)
+		}
+	}
+}
+
+// TestFramesARM64: the frames of arm64 have a size of their own each, and the registers
+// of the caller lie at the lower end.
+// covers native-arm64: VR-3351 VR-3352
+func TestFramesARM64(t *testing.T) {
+	p := &Program{Name: "a.vare", Files: []string{"a.vare"}, ARM64: true, Funcs: []Func{
+		{
+			Name: "f", File: 0, Line: 1, Low: 0, High: 0x40, Above: 96, Size: 112,
+			Lines: []Line{{Off: 0, File: 0, Line: 1}},
+			Frame: []FrameChange{{0, RuleEntry}, {4, RuleMoved}, {8, RulePushed}, {12, RuleFramed}, {0x30, RuleMoved}, {0x34, RuleEntry}, {0x38, RuleFramed}},
+		},
+		{
+			Name: "wide", File: 0, Line: 1, Low: 0x40, High: 0x200,
+			Lines: []Line{{Off: 0x40, File: 0, Line: 1}},
+			Frame: []FrameChange{{0x40, RuleEntry}, {0x44, RuleSaved}, {0x68, RuleWide}, {0x150, RuleSaved}, {0x154, RuleEntry}, {0x158, RuleWide}},
+		},
+	}}
+	p.Starts = [][2]uint64{{0x200, 0x240}}
+	data := sections(t, p)[FrameSection].Data
+	// The last entry is that of the code where the stack begins: from 0x200 on, 0x40 bytes,
+	// the address that it returns to is not there.
+	if want := append(appendU64(appendU64(nil, 0x200), 0x40), 0x07, 30, 0, 0, 0, 0, 0, 0); !bytes.HasSuffix(data, want) {
+		t.Errorf("the table ends with % x, want % x", data[len(data)-len(want):], want)
+	}
+	for _, tt := range []struct {
+		low  uint64
+		want map[uint64]string
+	}{
+		{0, map[uint64]string{
+			0: "sp+0", 4: "sp+112", 8: "sp+112 x29@-96 x30@-88", 12: "x29+96 x29@-96 x30@-88",
+			0x30: "sp+112", 0x34: "sp+0", 0x38: "x29+96 x29@-96 x30@-88",
+		}},
+		{0x40, map[uint64]string{
+			0x40: "sp+0", 0x44: "x17+0", 0x68: "[x29+16]+0 x29@x29+0 x30@x29+8",
+			0x150: "x17+0", 0x154: "sp+0", 0x158: "[x29+16]+0 x29@x29+0 x30@x29+8",
+		}},
+	} {
+		if got := rulesOf(t, data, &arm64, tt.low); !maps.Equal(got, tt.want) {
+			t.Errorf("function %#x: %v, want %v", tt.low, got, tt.want)
 		}
 	}
 }
@@ -448,14 +500,12 @@ func entryNames(e *dwarf.Entry) string {
 	return e.Tag.String() + " " + name
 }
 
-// TestVars reads the variables of a function: parameters first, then the
-// names that are visible everywhere, then the blocks, each inside the one
-// that holds it; the places are the expressions that the format has.
-func TestVars(t *testing.T) {
-	d := open(t, varsSample())
-	r := d.Reader()
-	var tree []string
-	var locs = map[string][]byte{}
+// varsOf reads the entries of the functions and of their variables: their tags and names, each
+// behind the depth that it stands at, and the expression of the place of each variable.
+func varsOf(t *testing.T, p *Program) (tree []string, locs map[string][]byte) {
+	t.Helper()
+	r := open(t, p).Reader()
+	locs = map[string][]byte{}
 	depth := 0
 	for {
 		e, err := r.Next()
@@ -463,7 +513,7 @@ func TestVars(t *testing.T) {
 			t.Fatal(err)
 		}
 		if e == nil {
-			break
+			return tree, locs
 		}
 		if e.Tag == 0 {
 			depth--
@@ -483,6 +533,13 @@ func TestVars(t *testing.T) {
 			depth++
 		}
 	}
+}
+
+// TestVars reads the variables of a function: parameters first, then the
+// names that are visible everywhere, then the blocks, each inside the one
+// that holds it; the places are the expressions that the format has.
+func TestVars(t *testing.T) {
+	tree, locs := varsOf(t, varsSample())
 	// "late" stands in [0x60, 0x70), inside y: it is a child of the block of y.
 	want := []string{
 		"CompileUnit m/main.vare",
@@ -513,10 +570,23 @@ func TestVars(t *testing.T) {
 		"s":     {dwOpFbreg, 0x60, 0x06}, // -16-16 = -32, then the dereference
 		"head":  {dwOpFbreg, 0x00},       // 16-16
 		"total": {dwOpFbreg, 0x58},       // -24-16 = -40
-		"wide":  {dwOpBreg6, 0xb0, 0x7f}, // -80 from rbp
+		"wide":  {0x76, 0xb0, 0x7f},      // -80 from rbp
 	} {
 		if got := locs[name]; !bytes.Equal(got, want) {
 			t.Errorf("%s is at % x, want % x", name, got, want)
+		}
+	}
+	// On arm64 the frame of each function has a size of its own, and the register of
+	// the frame is x29.
+	p := varsSample()
+	p.ARM64, p.Funcs[0].Above = true, 96
+	_, locs = varsOf(t, p)
+	for name, want := range map[string][]byte{
+		"n":    {dwOpFbreg, 0x98, 0x7f}, // -8-96 = -104
+		"wide": {0x8d, 0xb0, 0x7f},      // -80 from x29
+	} {
+		if got := locs[name]; !bytes.Equal(got, want) {
+			t.Errorf("arm64: %s is at % x, want % x", name, got, want)
 		}
 	}
 }

@@ -1,19 +1,21 @@
 package asm
 
 import (
-	"bytes"
 	"math/bits"
 	"strings"
 
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/native/amd64"
+	"github.com/rm4n0s/varemara/internal/native/fix"
 	"github.com/rm4n0s/varemara/internal/source"
 )
 
 // Object is what the assembler makes of one .s file. The numbers of sections
 // and symbols are their positions in the slices.
 type Object struct {
+	// Processor is the one that the file is for: AMD64 or ARM64.
+	Processor string
 	// Sections has the sections that hold something or have a label: .text,
 	// and then the others in the order in which the file names them.
 	Sections []Section
@@ -60,11 +62,11 @@ type Symbol struct {
 }
 
 // Reloc is a place in a section that holds zeros until the address of a
-// symbol is known. The meaning of its fields is that of amd64.Fixup.
+// symbol is known. The meaning of its fields is that of fix.Fixup.
 type Reloc struct {
 	Section int
 	Offset  uint64
-	Kind    amd64.FixKind
+	Kind    fix.Kind
 	Branch  bool
 	Symbol  int
 	Addend  int64
@@ -109,8 +111,8 @@ const (
 // section is a section while it is filled.
 type section struct {
 	name  string
-	buf   amd64.Buf // all but .bss
-	size  int       // of .bss
+	buf   buffer // all but .bss
+	size  int    // of .bss
 	align int
 	code  bool
 	last  *symbol // the last ordinary label, whose size is not known yet
@@ -131,7 +133,8 @@ func (s *section) len() int {
 	if s.isBSS() {
 		return s.size
 	}
-	return s.buf.Len()
+	code, _ := s.buf.parts()
+	return len(*code)
 }
 
 // symbol is a symbol while the file is assembled.
@@ -142,8 +145,8 @@ type symbol struct {
 	global  bool
 	off     int // where it is defined in the file
 	section int
-	label   amd64.Label // in the buffer of its section
-	at      int         // the offset in the section
+	label   int32 // in the buffer of its section
+	at      int   // the offset in the section
 	size    int
 	number  int // the number in the Object, or -1
 }
@@ -151,27 +154,40 @@ type symbol struct {
 // assembler turns statements into an Object, in two passes: the first finds
 // the labels, so that the second knows which names are in its own section.
 type assembler struct {
-	file     *source.File
-	diags    *source.Diagnostics
-	sections []*section
-	symbols  []*symbol
-	byName   map[string]int32 // the positions in symbols
-	current  int              // the section that is filled
-	code32   bool             // a .code32 is in force
-	limit    int              // the most bytes of a section
+	file      *source.File
+	diags     *source.Diagnostics
+	sections  []*section
+	symbols   []*symbol
+	byName    map[string]int32 // the positions in symbols
+	current   int              // the section that is filled
+	code32    bool             // a .code32 is in force
+	processor string
+	limit     int // the most bytes of a section
 }
 
-// Assemble assembles the .s file, which is in a source.Set, and returns the
-// result. Mistakes are added to diags; after one the result is nil.
+// The processors that the assembler knows, with the names that they have in a
+// target (SPEC §23.1).
+const (
+	AMD64 = "amd64"
+	ARM64 = "arm64"
+)
+
+// Assemble assembles the .s file for x86-64, which is in a source.Set, and returns
+// the result. Mistakes are added to diags; after one the result is nil.
 func Assemble(file *source.File, diags *source.Diagnostics) *Object {
-	return assembleWithin(file, diags, maxSection)
+	return AssembleFor(AMD64, file, diags)
 }
 
-// assembleWithin is Assemble with another limit for the bytes of a section.
-func assembleWithin(file *source.File, diags *source.Diagnostics, limit int) *Object {
+// AssembleFor is Assemble for the processor given, AMD64 or ARM64.
+func AssembleFor(processor string, file *source.File, diags *source.Diagnostics) *Object {
+	return assembleWithin(processor, file, diags, maxSection)
+}
+
+// assembleWithin is AssembleFor with another limit for the bytes of a section.
+func assembleWithin(processor string, file *source.File, diags *source.Diagnostics, limit int) *Object {
 	before := diags.Len()
-	a := &assembler{file: file, diags: diags, byName: map[string]int32{}, limit: limit}
-	stmts := parse(file, diags)
+	a := &assembler{file: file, diags: diags, byName: map[string]int32{}, processor: processor, limit: limit}
+	stmts := parse(file, diags, processor)
 	a.current = a.section(".text")
 	for _, s := range stmts {
 		a.declare(s)
@@ -204,7 +220,7 @@ func (a *assembler) section(name string) int {
 			return i
 		}
 	}
-	a.sections = append(a.sections, &section{name: name, align: 1})
+	a.sections = append(a.sections, &section{name: name, align: 1, buf: a.newBuffer()})
 	return len(a.sections) - 1
 }
 
@@ -244,7 +260,7 @@ func (a *assembler) declare(s stmt) {
 			local:   s.kind == stmtLocalLabel,
 			off:     s.off,
 			section: a.current,
-			label:   a.sections[a.current].buf.NewLabel(),
+			label:   a.sections[a.current].buf.newLabel(),
 			number:  -1,
 		})
 	}
@@ -304,8 +320,8 @@ func (a *assembler) statement(s stmt) {
 			return // the second definition, which has its diagnostic
 		}
 		sym.at = sec.len()
-		if !sec.isBSS() {
-			sec.buf.Bind(sym.label)
+		if !sec.isBSS() && !sec.buf.bind(sym.label) {
+			a.fail(s.off, "a jump to %s does not reach it: it is too far away, or stands at no multiple of 4", s.name)
 		}
 		if !sym.local {
 			sec.endSymbol()
@@ -338,6 +354,11 @@ func (a *assembler) instruction(sec *section, s stmt) {
 		a.fail(s.off, "an instruction in %s: a .text is missing before it", sec.name)
 		return
 	}
+	if a.processor == ARM64 {
+		a.instructionARM64(sec, s)
+		return
+	}
+	buf := sec.buf.(*bufAMD64)
 	ops := make([]amd64.Operand, len(s.args))
 	for i, x := range s.args {
 		switch x.kind {
@@ -370,7 +391,7 @@ func (a *assembler) instruction(sec *section, s stmt) {
 			}
 			ops[i] = amd64.Sym(n)
 			if sym := a.symbols[n]; sym.defined && sym.section == a.current && amd64.IsBranch(s.name) {
-				ops[i] = sym.label
+				ops[i] = amd64.Label(sym.label)
 			}
 		}
 	}
@@ -378,12 +399,15 @@ func (a *assembler) instruction(sec *section, s stmt) {
 	if !a.room(sec, s.off, 0) {
 		return
 	}
-	sec.buf.SetBits32(a.code32)
-	err := sec.buf.Encode(s.name, ops...)
-	if err == nil {
-		return
+	buf.SetBits32(a.code32)
+	if err := buf.Encode(s.name, ops...); err != nil {
+		a.badOperand(s, err)
 	}
-	// The instruction is known, so what is left is a wrong operand.
+}
+
+// badOperand tells what Encode says of an instruction: it is known, so what is
+// left is a wrong operand.
+func (a *assembler) badOperand(s stmt, err error) {
 	off, msg := s.off, err.Error()
 	if appErr, ok := errors.FromError(err); ok {
 		for i, x := range s.args {
@@ -458,9 +482,9 @@ func (a *assembler) directive(sec *section, s stmt) {
 			if !a.room(sec, x.off, len(x.text)+1) {
 				return
 			}
-			sec.buf.Code = append(sec.buf.Code, x.text...)
+			sec.append(x.text)
 			if dir == dirASCIZ {
-				sec.buf.Code = append(sec.buf.Code, 0)
+				sec.append("\x00")
 			}
 		}
 
@@ -477,7 +501,7 @@ func (a *assembler) directive(sec *section, s stmt) {
 			return
 		}
 		if few := int(min(n, uint64(a.limit)+1)); a.room(sec, s.off, few) {
-			sec.pad(few, 0)
+			sec.pad(few)
 		}
 
 	case dirAlign:
@@ -495,11 +519,11 @@ func (a *assembler) directive(sec *section, s stmt) {
 		if !a.room(sec, s.off, gap) {
 			return
 		}
-		fill := byte(0)
 		if sec.code || sec.isText() {
-			fill = 0x90 // the processor may run through it
+			sec.buf.nops(gap) // the processor may run through it
+		} else {
+			sec.pad(gap)
 		}
-		sec.pad(gap, fill)
 		if start != sec.padEnd {
 			sec.padStart = start // else the padding of the .align before goes on
 		}
@@ -520,13 +544,20 @@ func (a *assembler) one(s stmt, what string) (uint64, bool) {
 	return s.args[0].num, true
 }
 
-// pad adds n bytes with the value fill.
-func (s *section) pad(n int, fill byte) {
+// pad adds n zero bytes.
+func (s *section) pad(n int) {
 	if s.isBSS() {
 		s.size += n
 		return
 	}
-	s.buf.Code = append(s.buf.Code, bytes.Repeat([]byte{fill}, n)...)
+	code, _ := s.buf.parts()
+	*code = append(*code, make([]byte, n)...)
+}
+
+// append adds the bytes of a string.
+func (s *section) append(data string) {
+	code, _ := s.buf.parts()
+	*code = append(*code, data...)
 }
 
 // holdsData reports whether the section can hold bytes.
@@ -551,7 +582,7 @@ func (a *assembler) numbers(sec *section, s stmt, w amd64.Width) {
 		if !a.room(sec, x.off, int(w)) {
 			return
 		}
-		at := sec.buf.Len()
+		code, fixups := sec.buf.parts()
 		v := x.num
 		switch x.kind {
 		case opInt:
@@ -568,18 +599,18 @@ func (a *assembler) numbers(sec *section, s stmt, w amd64.Width) {
 			if !ok {
 				continue
 			}
-			kind := amd64.Abs64
+			kind := fix.Abs64
 			if w == amd64.W32 {
-				kind = amd64.Abs32
+				kind = fix.Abs32
 			}
-			sec.buf.Fixups = append(sec.buf.Fixups, amd64.Fixup{Offset: int32(at), Kind: kind, Sym: n, Addend: int64(v)})
+			*fixups = append(*fixups, fix.Fixup{Offset: int32(len(*code)), Kind: kind, Sym: n, Addend: int64(v)})
 			v = 0
 		default:
 			a.fail(x.off, "%s takes numbers, not %s: use .ascii", s.name, x)
 			continue
 		}
 		for range w {
-			sec.buf.Code = append(sec.buf.Code, byte(v))
+			*code = append(*code, byte(v))
 			v >>= 8
 		}
 	}
@@ -596,10 +627,16 @@ func fits(x operand, w amd64.Width) bool {
 	return x.num < 1<<(8*w)
 }
 
+// bytes returns the content of the section, nil when it has none.
+func (s *section) bytes() []byte {
+	code, _ := s.buf.parts()
+	return *code
+}
+
 // object returns the result: what refers to the section it is in is filled
 // in, and everything else becomes a Reloc.
 func (a *assembler) object() *Object {
-	obj := &Object{}
+	obj := &Object{Processor: a.processor}
 	numbers := make([]int, len(a.sections)) // the number of each section in obj
 	for i, s := range a.sections {
 		s.endSymbol()
@@ -612,7 +649,7 @@ func (a *assembler) object() *Object {
 		}
 		numbers[i] = len(obj.Sections)
 		obj.Sections = append(obj.Sections, Section{
-			Name: s.name, Data: s.buf.Code, Size: uint64(s.len()), Align: s.align, Code: s.code,
+			Name: s.name, Data: s.bytes(), Size: uint64(s.len()), Align: s.align, Code: s.code,
 		})
 	}
 	add := func(sym *symbol) {
@@ -630,11 +667,12 @@ func (a *assembler) object() *Object {
 		}
 	}
 	for i, s := range a.sections {
-		for _, f := range s.buf.Fixups {
+		code, fixups := s.buf.parts()
+		for _, f := range *fixups {
 			sym := a.symbols[f.Sym]
 			// A distance too large for the instruction stays a Reloc, so that
 			// whoever joins the objects reports it like any other.
-			if f.Kind == amd64.Rel32 && sym.defined && sym.section == i && f.Apply(s.buf.Code, uint64(f.Offset), uint64(sym.at)) {
+			if f.Kind == fix.Rel32 && sym.defined && sym.section == i && f.Apply(*code, uint64(f.Offset), uint64(sym.at)) {
 				continue
 			}
 			if sym.number < 0 {

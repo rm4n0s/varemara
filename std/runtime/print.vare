@@ -58,22 +58,6 @@ func writeUint(fd int32, v uint) {
 	osWrite(fd, unsafe.Pointer(&buf[i]), 21-i)
 }
 
-// errorString, errorInt and errorUint write to the standard error output: the
-// message of a panic goes there whatever print is set to.
-//
-// vet:borrow s
-func errorString(s string) {
-	writeString(stderr, s)
-}
-
-func errorInt(v int) {
-	writeInt(stderr, v)
-}
-
-func errorUint(v uint) {
-	writeUint(stderr, v)
-}
-
 // The functions that the compiler calls for print and println, one for
 // each kind of value. None of them allocates.
 

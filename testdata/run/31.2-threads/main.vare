@@ -1,0 +1,87 @@
+// Threads that are started while the program starts (SPEC §22.8, SP-4) work on when the
+// start is over: each has had the first chunk of its context.temp since before it ran,
+// and they wait for each other without asking the system for memory.
+//
+// covers: VR-2017 VR-3218
+package main
+
+import (
+	"mem"
+	"runtime"
+	"sync"
+	"thread"
+)
+
+var (
+	mutex sync.Mutex
+	ready = sync.Cond{L: &mutex}
+	open  bool
+	sum   int
+)
+
+//vare:startup
+func memory() mem.Allocator { return mem.NewLocked(mem.NewArena(64*mem.KB, mem.Heap())) }
+
+//vare:startup
+func workers(threads *[3]*thread.Thread) {
+	for i := range threads {
+		n := i + 1
+		t, err := thread.Start(func() cant { work(n) })
+		if err != nil {
+			println("no thread")
+			continue
+		}
+		threads[i] = t
+	}
+}
+
+var threads [3]*thread.Thread
+
+func main() {
+	context.allocator = memory()
+	workers(&threads)
+	mutex.Lock() // the start is over
+	open = true
+	ready.Broadcast()
+	mutex.Unlock()
+	for _, t := range threads {
+		if err := t.Join(); err != nil {
+			println("failed")
+		}
+	}
+	println("sum", sum)
+}
+
+// work waits until the start is over, and then uses the temporary memory of its thread.
+func work(n int) {
+	mutex.Lock()
+	for !open {
+		ready.Wait()
+	}
+	mutex.Unlock()
+	part := 0
+	for range 3 {
+		block := make([]int, 1000, context.temp)
+		for i := range block {
+			block[i] = n
+		}
+		for _, x := range block {
+			part += x
+		}
+		freeAll(context.temp)
+	}
+	mutex.Lock()
+	sum += part
+	mutex.Unlock()
+}
+
+var panicText [1024]byte
+
+// The panic handler says what the runtime says for a program without one.
+//
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	n := p.Text(panicText[:])
+	_, _ = runtime.FileWrite(2, panicText[:n])
+	runtime.Exit(2)
+}

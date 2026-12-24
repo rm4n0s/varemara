@@ -548,3 +548,119 @@ func TestRoutesThatPassOn(t *testing.T) {
 	}
 	list.Done()
 }
+
+// tree is a value that holds itself, as a comment with its answers does.
+type tree struct {
+	Text string
+	Sub  []tree
+}
+
+// TestCountingIsBounded: every array of a tree lies in all those above it, and
+// each is counted before its elements are read. The counting stops after a
+// while, so that the time grows with the input and not with its depth too: a
+// message of a megabyte with 4900 levels took minutes.
+func TestCountingIsBounded(t *testing.T) {
+	const levels, leaves = 3000, 2000
+	b := strings.NewBuilder()
+	defer b.Free()
+	for range levels {
+		b.WriteString(`{"Sub":[`)
+	}
+	for range leaves {
+		b.WriteString(`{"Text":"x"},`)
+	}
+	b.WriteString(`{}`)
+	for range levels {
+		b.WriteString(`]}`)
+	}
+	data := bytesOf(b.String())
+
+	count := mem.NewTracking(mem.Heap(), false)
+	defer count.Destroy()
+	var v tree
+	var d decodeState
+	d.init(data, count)
+	if !d.unmarshal(&v) {
+		t.Fatal("the tree was not read")
+	}
+	if most := (maxCounted + 1) * len(data); d.counted > most {
+		t.Errorf("the arrays of %d bytes were counted over %d bytes, want at most %d", len(data), d.counted, most)
+	}
+	at := &v
+	for range levels - 1 {
+		if len(at.Sub) != 1 || cap(at.Sub) != 1 {
+			t.Fatalf("a level has %d elements and room for %d, want 1", len(at.Sub), cap(at.Sub))
+		}
+		at = &at.Sub[0]
+	}
+	if len(at.Sub) != leaves+1 || cap(at.Sub) != leaves+1 || at.Sub[leaves-1].Text != "x" || at.Sub[leaves].Text != "" {
+		t.Errorf("the last level has %d elements and room for %d, want %d", len(at.Sub), cap(at.Sub), leaves+1)
+	}
+	Free(&v, count)
+	if count.Live() != 0 || count.BadFrees() != nil {
+		t.Errorf("%d blocks are left", count.Live())
+	}
+}
+
+// uncounted decodes in into two values, one with its arrays counted and one
+// with none counted, and compares what is stored, after a failure too.
+func uncounted[T any](t *testing.T, in string) {
+	count := mem.NewTracking(mem.Heap(), false)
+	defer count.Destroy()
+	var v, w T
+	var d, e decodeState
+	// The second time there is something to replace.
+	for range 2 {
+		d.init(bytesOf(in), count)
+		e.init(bytesOf(in), count)
+		e.counted = 1 << 60
+		ok, same := d.unmarshal(&v), e.unmarshal(&w)
+		if ok != same {
+			t.Errorf("%s: %v with the arrays counted, %v without", in, ok, same)
+		}
+		if !ok {
+			break // the rest of a slice that failed is zero: more of it without counting
+		}
+		x, err := Marshal(v)
+		if err != nil {
+			t.Fatalf("%s: %v", in, err)
+		}
+		y, err := Marshal(w)
+		if err != nil {
+			t.Fatalf("%s: %v", in, err)
+		}
+		if stringOf(x) != stringOf(y) {
+			t.Errorf("%s: %s with the arrays counted, %s without", in, x, y)
+		}
+		free(x)
+		free(y)
+	}
+	Free(&v, count)
+	Free(&w, count)
+	if count.Live() != 0 || count.BadFrees() != nil {
+		t.Errorf("%s: %d blocks are left", in, count.Live())
+	}
+}
+
+func TestUncountedArrays(t *testing.T) {
+	for _, in := range [...]string{
+		`[]`, ` [ ] `, `[1]`, `[1,2,3,4]`, `[1,2,3,4,5]`, `[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17]`, `null`, `[1,"x",3]`, `[300,2]`, `{"a":1}`,
+	} {
+		uncounted[[]int8](t, in)
+		uncounted[[dynamic]int8](t, in)
+		uncounted[[3]int8](t, in)
+		uncounted[[]any](t, in)
+	}
+	for _, in := range [...]string{
+		`[[],["a"],["b","c","d","e","f"],null,["g",""]]`, `[["a"],["b",1,"c"],["d"]]`, `[null,null,null,null,null]`,
+	} {
+		uncounted[[][]string](t, in)
+		uncounted[[][dynamic]string](t, in)
+		uncounted[[dynamic][2]string](t, in)
+		uncounted[map[string][][]string](t, strings.Concat(context.temp, `{"k":`, in, `,"l":[],"k":[["z"]]}`))
+	}
+	uncounted[tree](t, `{"Text":"a","Sub":[{"Text":"b","Sub":[{"Text":"c"},{},{},{"Sub":[]},{"Text":"d"}]},{"Text":7},{"Text":"e"}]}`)
+	uncounted[tree](t, `{"Text":"a","Sub":[{"Text":"b","Sub":[{"Text":"c"},{},{},{"Sub":[]},{"Text":"d"}]},{"Text":"e"}]}`)
+	uncounted[[]*tree](t, `[{"Text":"a"},null,{"Sub":[{},{},{},{},{}]},{},{},{"Text":"b"}]`)
+	uncounted[[]struct{}](t, `[{},{},{},{},{},{}]`)
+}

@@ -20,6 +20,7 @@ The package has a `Writer` that aligns the columns of a text whose cells end in 
 - **A failure goes up as a failure.** `write0` panics in Go, and `Write` and `Flush` recover and return the error. There is no `recover` here (SPEC P14): the functions between have `cant` and pass it on. As in Go, `Flush` leaves the `Writer` empty when it fails, and `Write` does not.
 - **A panic of the output ends the program with its own message.** Go adds "tabwriter: panic during Write" in front of it.
 - `Init` on a `Writer` that has been used gives its buffers back first, since the new allocator may be another one; Go keeps them.
+- **`Writer.format` does not call itself.** Go's calls itself for the columns to the right of each column, so two lines of 50000 cells ended the stack of 8 MB of a thread here (Go's grows to a gigabyte). The calls that wait are the list `calls` of the `Writer` (`TestManyColumns`).
 - `dump`, which nothing calls, is not here.
 
 ## Left out
@@ -37,7 +38,7 @@ A negative `minwidth`, `tabwidth` or `padding` is a panic, as in Go.
 
 ## Memory
 
-- `NewWriter` and `Writer.Init` allocate one block of `a`, the list of lines. The text, the cells and the widths are three more, when there are some. They grow with the text between two flushes, and `Writer.Free` gives them back.
+- `NewWriter` and `Writer.Init` allocate one block of `a`, the list of lines. The text, the cells, the widths and what `format` goes back to are four more, when there are some. They grow with the text between two flushes, and `Writer.Free` gives them back.
 - `Writer.Write` and `Writer.Flush` allocate nothing once the buffers are large enough. `TestMemory` counts.
 
 ## SIMD
@@ -54,7 +55,7 @@ Go has no assembly for this package. With vectors:
 | `tabwriter_test.go` | 3, one of them with a table of 53 texts, 4 benchmarks | 1, with the whole table, each text written at once, byte by byte and in pieces | `TestPanicDuringFlush`, `TestPanicDuringWrite` (there is no `recover`); the benchmarks (`varemara test` has none yet) |
 | `example_test.go` | 3 examples | | all: the program below has their cases |
 
-Three tests are of this port: `TestWriterFails` (an output that fails or takes half after each number of bytes), `TestShortWrite` (the two tags) and `TestMemory`.
+Four tests are of this port: `TestWriterFails` (an output that fails or takes half after each number of bytes), `TestShortWrite` (the two tags), `TestMemory` and `TestManyColumns`.
 
 The program `testdata/run/19.12-tabwriter` has Go's examples and writes every text of up to five characters of seven (`a`, the four characters that end a cell, `<` and `Escape`) with twelve sets of settings. Its output, with a hash for each set, is what the same program prints in Go 1.27.3.
 

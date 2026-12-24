@@ -1,0 +1,18 @@
+// Package walk has a circle too: the rules hold for every package of the program.
+package walk
+
+// Down calls itself through a method.
+func Down(n int) int { // ERROR "recursion: walk.Down->walk.step.next->walk.Down"
+	return step{n}.next()
+}
+
+type step struct {
+	n int
+}
+
+func (s step) next() int {
+	if s.n == 0 {
+		return 0
+	}
+	return Down(s.n - 1)
+}

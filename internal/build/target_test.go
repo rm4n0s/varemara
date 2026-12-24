@@ -1,0 +1,81 @@
+package build
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// TestParseTarget reads the names of -target.
+// covers: VR-1375 VR-3292
+func TestParseTarget(t *testing.T) {
+	for _, name := range Targets() {
+		got, err := ParseTarget(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		layer := LayerLibc
+		if name == TargetFreestanding {
+			layer = LayerFreestanding
+		}
+		if got.String() != name || got.Layer != layer {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+	host, err := ParseTarget("")
+	if err != nil || host.String() != hostTarget() {
+		t.Errorf("no target: %+v, %v", host, err)
+	}
+	for _, name := range []string{"plan9/mips", "linux", "arm64", "linux/arm64/x", "Linux/amd64", "windows/arm64"} {
+		_, err := ParseTarget(name)
+		meta := wantError(t, err, TagUnknownTarget, "ParseTarget.UnknownTarget")
+		if list, _ := meta["targets"].(string); meta["target"] != name || !strings.HasPrefix(list, "linux/amd64, linux/arm64, android/arm64, ") {
+			t.Errorf("%s: the metadata is %v", name, meta)
+		}
+	}
+}
+
+// TestTargetsThatAreNotBuilt: a target of the list that this version does not build for.
+// covers: VR-3292
+func TestTargetsThatAreNotBuilt(t *testing.T) {
+	for _, tt := range []struct{ target, backend string }{
+		{"android/arm64", ""}, {"android/arm64", BackendNative}, {"ios/arm64", BackendC},
+	} {
+		_, err := Build(Options{Dir: "../../testdata/run/3.4-hello", Output: filepath.Join(t.TempDir(), "app"), Target: tt.target, Backend: tt.backend})
+		if meta := wantError(t, err, TagNotImplemented, "Build.NotImplemented"); meta["target"] != tt.target {
+			t.Errorf("%s: the metadata is %v", tt.target, meta)
+		}
+	}
+}
+
+// TestTargetLines has the lines of "varemara version -targets" on machines with other programs.
+// covers: VR-3293
+func TestTargetLines(t *testing.T) {
+	const others = `android/arm64: needs the NDK (ANDROID_NDK_HOME)
+android/amd64: needs the NDK (ANDROID_NDK_HOME)
+darwin/arm64: needs a Mac with Apple's clang
+darwin/amd64: needs a Mac with Apple's clang
+ios/arm64: needs a Mac with Xcode
+ios-simulator/arm64: needs a Mac with Xcode
+`
+	tests := []struct {
+		name  string
+		there []string
+		want  string
+	}{
+		{"every compiler", []string{"gcc", "clang", "aarch64-linux-gnu-gcc"},
+			"linux/amd64: native, through C (gcc, clang)\nlinux/arm64: native, through C (aarch64-linux-gnu-gcc with -cc, clang with -sysroot)\n" + others + "freestanding/amd64: native, through C (gcc, clang)\n"},
+		{"clang alone", []string{"clang"},
+			"linux/amd64: native, through C (clang)\nlinux/arm64: native, through C (clang with -sysroot)\n" + others + "freestanding/amd64: native, through C (clang)\n"},
+		{"none", nil,
+			"linux/amd64: native, needs a C compiler (gcc or clang) for a build through C\nlinux/arm64: native, needs clang, or a cross compiler (aarch64-linux-gnu-gcc) for a build through C\n" + others + "freestanding/amd64: native, needs a C compiler (gcc or clang) for a build through C\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			lines := TargetLines(lookIn(tt.there...))
+			if got := strings.Join(lines, "\n") + "\n"; got != tt.want {
+				t.Errorf("the lines are\n%swant\n%s", got, tt.want)
+			}
+		})
+	}
+}

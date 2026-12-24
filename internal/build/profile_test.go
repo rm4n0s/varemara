@@ -169,8 +169,8 @@ func TestProfileKinds(t *testing.T) {
 // when it does not (the review of M43, finding 8).
 func TestCFileFramePointer(t *testing.T) {
 	for _, mode := range []string{ModePlain, ModeRelease, ModeSanitize, ModeThreads} {
-		with := slices.Contains(cFileFlags("gcc", mode, false, true), framePointerFlag)
-		without := slices.Contains(cFileFlags("gcc", mode, false, false), framePointerFlag)
+		with := slices.Contains(cFileFlags(Compiler{Path: "gcc"}, mode, false, true), framePointerFlag)
+		without := slices.Contains(cFileFlags(Compiler{Path: "gcc"}, mode, false, false), framePointerFlag)
 		wantWithout := mode == ModeSanitize || mode == ModeThreads // the sanitizers keep it anyway
 		if !with || without != wantWithout {
 			t.Errorf("%s: %s is in the flags of a program that profiles: %v, in those of one that does not: %v (want true and %v)", mode, framePointerFlag, with, without, wantWithout)

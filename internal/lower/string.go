@@ -192,7 +192,11 @@ func (l *lowerer) rangeInt(s *ast.RangeStmt, label string) {
 		l.pos = pos
 		l.assign(ip, &Binary{Op: Add, X: &Load{X: ip}, Y: &Const{Typ: n.Type(), Bits: 1}})
 	})
-	l.emit(&Loop{At: pos, Label: t.breakTo, Body: body})
+	loop := &Loop{At: pos, Label: t.breakTo, Body: body}
+	if times, ok := l.constInt(s.X); ok {
+		loop.Limit, loop.Limited = max(times, 0), true
+	}
+	l.emit(loop)
 }
 
 // unsafeString lowers unsafe.String(p, n): the string of the n bytes at

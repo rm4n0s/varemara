@@ -1,0 +1,49 @@
+// What the checker refuses of //vare:stack (SPEC §22.8): the directive is for a function
+// without a body, and takes one number of bytes.
+//
+// covers: VR-0065 VR-2026
+package main
+
+//vare:extern
+//vare:stack 128
+func read() int32
+
+//vare:extern
+//vare:stack 0
+func none()
+
+//vare:extern
+//vare:stack
+func nothing() // ERROR "//vare:stack takes the number of bytes that the function uses, its return address left out (found "")"
+
+//vare:extern
+//vare:stack -8
+func negative() // ERROR "//vare:stack takes the number of bytes that the function uses, its return address left out (found "-8")"
+
+//vare:extern
+//vare:stack 1 2
+func two() // ERROR "(found "1 2")"
+
+//vare:extern
+//vare:stack 99999999999999999999
+func tooLarge() // ERROR "(found "99999999999999999999")"
+
+//vare:stack 64
+func body() {} // ERROR "the function body has //vare:stack and a body: the compiler knows the stack of a function that it compiles"
+
+//vare:stack 64
+func generic[T any](v T) {} // ERROR "//vare:stack is for a function without type parameters"
+
+//vare:stack 64
+func init() {} // ERROR "func init cannot have //vare:stack"
+
+func main() {
+	read()
+	none()
+	nothing()
+	negative()
+	two()
+	tooLarge()
+	body()
+	generic(1)
+}

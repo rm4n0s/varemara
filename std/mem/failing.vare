@@ -1,6 +1,9 @@
 package mem
 
-import "unsafe"
+import (
+	"runtime"
+	"unsafe"
+)
 
 // A Failing passes the first allocations on to another allocator and
 // refuses every later one, so that a test can run each path of a program
@@ -21,8 +24,13 @@ type Failing struct {
 }
 
 // NewFailing returns an allocator that passes n allocations on to
-// backing and refuses the ones after them.
+// backing and refuses the ones after them. In a program with the safety profile
+// backing is the heap, the pages, an Arena, a Fixed, a Pool or a StackFallback
+// (SPEC §22.8), and the program ends for any other.
 func NewFailing(n int, backing Allocator = context.allocator) Failing {
+	if runtime.SealBuild() {
+		checkUnder(backing, levelFailing)
+	}
 	return Failing{backing: backing, limit: n}
 }
 
@@ -45,12 +53,21 @@ func (f *Failing) Alloc(size, align uintptr) unsafe.Pointer {
 	if !f.pass() {
 		return nil
 	}
-	return f.backing.Alloc(size, align)
+	if runtime.SealBuild() {
+		return fallbackAlloc(f.backing, size, align)
+	} else {
+		return f.backing.Alloc(size, align)
+	}
 }
 
 // Free is passed on.
 func (f *Failing) Free(p unsafe.Pointer) {
-	if f.backing != nil {
+	if f.backing == nil {
+		return
+	}
+	if runtime.SealBuild() {
+		fallbackFree(f.backing, p)
+	} else {
 		f.backing.Free(p)
 	}
 }
@@ -64,12 +81,21 @@ func (f *Failing) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsa
 	if f.backing == nil {
 		return nil
 	}
-	return f.backing.Resize(p, oldSize, newSize, align)
+	if runtime.SealBuild() {
+		return fallbackResize(f.backing, p, oldSize, newSize, align)
+	} else {
+		return f.backing.Resize(p, oldSize, newSize, align)
+	}
 }
 
 // FreeAll is passed on.
 func (f *Failing) FreeAll() {
-	if f.backing != nil {
+	if f.backing == nil {
+		return
+	}
+	if runtime.SealBuild() {
+		fallbackFreeAll(f.backing)
+	} else {
 		f.backing.FreeAll()
 	}
 }

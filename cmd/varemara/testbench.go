@@ -25,7 +25,7 @@ func benchArgs(fs *flag.FlagSet) ([]string, error) {
 		}
 		return nil, nil
 	}
-	args := []string{"-bench", pattern, "-bench-procs", strconv.Itoa(runtime.NumCPU()), "-bench-host", benchHost()}
+	args := []string{"-bench", pattern, "-bench-procs", strconv.Itoa(runtime.NumCPU()), "-bench-host", benchHost(fs.Lookup("target").Value.String())}
 	if length == "" {
 		return args, nil
 	}
@@ -44,9 +44,18 @@ func benchArgs(fs *flag.FlagSet) ([]string, error) {
 }
 
 // benchHost returns the lines of Go's report that say on what a benchmark
-// ran. The name of the processor is left out where the system does not say it.
-func benchHost() string {
-	host := "goos: " + runtime.GOOS + "\ngoarch: " + runtime.GOARCH + "\n"
+// ran: the target, which is this machine when it is "", and the processor when
+// it is this machine's and the system says its name.
+func benchHost(target string) string {
+	this := runtime.GOOS + "/" + runtime.GOARCH
+	if target == "" {
+		target = this
+	}
+	system, processor, _ := strings.Cut(target, "/")
+	host := "goos: " + system + "\ngoarch: " + processor + "\n"
+	if target != this {
+		return host
+	}
 	if name := cpu.Name(); name != "" {
 		host += "cpu: " + name + "\n"
 	}

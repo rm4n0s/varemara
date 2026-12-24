@@ -1,0 +1,4 @@
+1 the log is full 3 true
+7
+6 0 7
+8 9

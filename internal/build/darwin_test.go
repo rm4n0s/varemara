@@ -45,7 +45,11 @@ func TestSystemFlags(t *testing.T) {
 		{TargetFreestanding, "darwin/arm64", "12.0", "refused"},
 	} {
 		t.Run(fmt.Sprintf("%s on %s %q", tt.target, tt.host, tt.asked), func(t *testing.T) {
-			got, err := systemFlags(tt.target, tt.host, tt.asked)
+			target := tt.target
+			if target == "" {
+				target = tt.host
+			}
+			got, err := systemFlags(targetOf(target, ""), tt.asked)
 			if tt.want == "refused" {
 				if meta := wantError(t, err, TagMinOSRefused, "systemFlags.MinOSRefused"); meta["min-os"] != tt.asked {
 					t.Errorf("metadata %v, want the version %q", meta, tt.asked)
@@ -120,7 +124,7 @@ func TestMinOS(t *testing.T) {
 			}
 			for _, line := range commands() {
 				words := strings.Fields(line)
-				if strings.Contains(line, "varemara-probe-") || strings.Contains(line, " -E ") || strings.HasPrefix(line, "-print-prog-name=") {
+				if strings.Contains(line, "varemara-probe-") || strings.Contains(line, " -E ") || strings.Contains(line, "-print-prog-name=") {
 					continue // a question
 				}
 				compiled++
@@ -359,7 +363,7 @@ func TestSymbolsFailed(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			cc := script("cc", tt.answer)
-			err := bundleSymbols(cc, dir, filepath.Join(dir, "program"))
+			_, err := bundleSymbols(t.Context(), Compiler{Path: cc}, t.TempDir(), NewOutput(filepath.Join(dir, "program")))
 			if meta := wantError(t, err, TagSymbolsFailed, "bundleSymbols.SymbolsFailed"); tt.output != "" && meta["output"] != tt.output {
 				t.Errorf("metadata %v, want the output %q", meta, tt.output)
 			}

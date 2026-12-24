@@ -40,6 +40,7 @@ What differs from the Go package beyond the conventions of SPEC §17.1 (`std/REA
 | `strings.Builder` and `+` for text | `strings.Builder` with `strings.Concat(context.temp, ...)` (`cat`) | there is no `+` for strings at run time (SPEC §5) |
 | `build.CallGraph(pkgs)` | `load.CallGraph(pkgs)` in `std/vare/load` | the loader of the front end in Varemara |
 | the tests, in `package routes_test`, with `build.Load` and `t.TempDir()` | `graph_test.vare`, `tree_test.vare` and `nofail_test.vare`, in `package routes_test`, with `load.Config.Load` over the same programs of the repository and `os.MkdirTemp` for the three that write one | the same tests; `testdata/{pass,dense,densecant,nofail}` are those of `internal/routes` and `cmd/varemara` |
+| `Build` finds the instances of a generic declaration at the declaration | also in `Info.MadeFuncs` and `Info.MadeTypes` of the package that made them | the mode of an editor keeps them there (`std/vare/types/PORT.md`, QUESTIONS 2301) |
 
 ## Left out
 

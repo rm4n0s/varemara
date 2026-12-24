@@ -1,0 +1,27 @@
+package fmt
+
+import (
+	"mem"
+	"strings"
+	"testing"
+)
+
+// A word that is longer than the room on the stack of a scan is memory of
+// context.temp, and goes back.
+func TestScanGivesItsBufferBack(t *testing.T) {
+	arena := mem.NewArena(64 * mem.KB) // as context.temp of a program
+	defer arena.Destroy()
+	context.temp = arena.Allocator()
+	text := strings.Repeat("long", 2000)
+	defer strings.Free(text)
+	for range 100 {
+		var word string
+		if n, err := Sscan(text, &word); n != 1 || err != nil || word != text {
+			t.Fatalf("%d words, %d bytes, %v", n, len(word), err)
+		}
+		strings.Free(word)
+		if used := arena.Used(); used != 0 {
+			t.Fatalf("%d bytes of context.temp are in use", used)
+		}
+	}
+}

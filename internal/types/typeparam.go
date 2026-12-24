@@ -76,6 +76,10 @@ type Instance struct {
 	queued      bool // for a method: its body is checked, or waits to be
 }
 
+// Checked reports whether the body of the copy was checked, or waits to be. That of
+// a method of a generic type is, once something names the method.
+func (inst *Instance) Checked() bool { return inst.Recv == nil || inst.queued }
+
 // IsGeneric reports whether the function has type parameters and is no
 // instance: it can only be given type arguments.
 func (f *Func) IsGeneric() bool { return f.generic != nil }
@@ -129,6 +133,31 @@ func typeArgsString(targs []Type, qf Qualifier) string {
 	return b.String()
 }
 
+// paramsAgain reports the receiver, the parameters and the results of the
+// declaration fdecl that have the name of one of its type parameters, tparams:
+// those are names of the block of the function, as the parameters are, and a
+// block has a name once ("func f[a any](a a)", as in Go).
+func (check *Checker) paramsAgain(fdecl *ast.FuncDecl, tparams []*ast.Ident) {
+	for _, list := range []*ast.FieldList{fdecl.Recv, fdecl.Type.Params, fdecl.Type.Results} {
+		if list == nil {
+			continue
+		}
+		for _, field := range list.List {
+			for _, name := range field.Names {
+				if name.Name == "_" {
+					continue
+				}
+				for _, first := range tparams {
+					if first.Name == name.Name {
+						check.errorf(name.Pos(), "%s redeclared in this block (the other declaration is at %s)", name.Name, check.posString(first.Pos()))
+						break
+					}
+				}
+			}
+		}
+	}
+}
+
 // genericDecl resolves the declaration of a function with type
 // parameters: the names are kept, and nothing else of it is checked until
 // it is used with type arguments (P31).
@@ -152,6 +181,7 @@ func (check *Checker) genericDecl(obj *Func, d *declInfo) {
 			check.errorf(field.Pos(), "a type parameter needs a name before its constraint")
 		}
 	}
+	check.paramsAgain(fdecl, g.names)
 	obj.generic = g
 	obj.typ = &Generic{fn: obj}
 	// The tags belong to the generic function: every instance has them.
@@ -167,6 +197,11 @@ func (check *Checker) genericDecl(obj *Func, d *declInfo) {
 	}
 	if directive(d.directives, "caller") != nil {
 		check.errorf(fdecl.Name.Pos(), "//vare:caller is for a function without type parameters")
+	}
+	for _, name := range []string{"startup", "panic", "noreturn", "stack"} {
+		if directive(d.directives, name) != nil {
+			check.errorf(fdecl.Name.Pos(), "//vare:%s is for a function without type parameters", name)
+		}
 	}
 
 	// The body is not checked here, so a package that it names would

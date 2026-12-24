@@ -14,7 +14,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"strings"
+	"runtime"
 	"sync"
 	"text/template"
 	"text/template/parse"
@@ -268,8 +268,12 @@ func (t *Template) Parse(text string) *Template cant {
 	t.nameSpace.mu.Lock()
 	defer t.nameSpace.mu.Unlock()
 	context.allocator = t.nameSpace.arena.Allocator()
-	all := ret.Templates(context.temp)
-	defer free(all, context.temp)
+	// An arena takes back only the block that it gave out last, and that is the
+	// text of a file (parseFiles): a list of the usual length is on the stack.
+	var room [256]byte
+	list := mem.NewStackFallback(room[:], context.temp)
+	all := ret.Templates(&list)
+	defer runtime.GiveBack(all, &list)
 	for _, v := range all {
 		name := v.Name()
 		tmpl := t.set[name]
@@ -364,8 +368,12 @@ func (t *Template) Clone(a mem.Allocator = context.allocator) *Template cant Exe
 		nil,
 	})
 	ret.set[textClone.Name()] = ret
-	all := textClone.Templates(context.temp)
-	defer free(all, context.temp)
+	// An arena takes back only the block that it gave out last, and that is the
+	// text of a file (parseFiles): a list of the usual length is on the stack.
+	var room [256]byte
+	list := mem.NewStackFallback(room[:], context.temp)
+	all := textClone.Templates(&list)
+	defer runtime.GiveBack(all, &list)
 	for _, x := range all {
 		name := x.Name()
 		src := t.set[name]
@@ -640,7 +648,8 @@ func parseFiles(a mem.Allocator, t *Template, fsys fs.FS, filenames []string) *T
 			}
 			fail err
 		}
-		s := strings.FromBytes(b, context.temp)
+		defer runtime.GiveBack(b, context.temp) //vare:vet-ignore deferblock the text belongs to this pass of the loop: Parse copies it
+		s := view(b)
 		// First template becomes return value if not already defined,
 		// and we use that one for subsequent New calls to associate
 		// all the templates together. Also, if this file has the same name

@@ -1,0 +1,57 @@
+// A program with every kind of data: strings, tables, start values with the
+// addresses of other names, and the descriptions of types and of functions. The
+// tests change bytes of its file (check/native/file_test.go).
+package main
+
+type shape interface {
+	area() int
+}
+
+type square struct {
+	side int
+	name string
+}
+
+func (s square) area() int { return s.side * s.side }
+
+type entry struct {
+	small  int8
+	number float32
+	text   string
+	call   func(int) int
+	next   *int32
+}
+
+const greeting = "hello from a constant"
+
+var limit int32 = -7
+var big [40]int
+var names = [2]string{"north", "south"}
+var limits = [2]*int32{nil, &limit}
+var table = [3]entry{
+	{small: -1, number: 1.5, text: "first", next: &limit},
+	{text: "second", call: twice},
+	{number: -0.25},
+}
+
+func twice(x int) int { return 2 * x }
+
+func find(m map[string]int, key string) int cant Missing {
+	x, ok := m[key]
+	if !ok {
+		fail Missing("no such key", key: key)
+	}
+	return x
+}
+
+func main() {
+	var s shape = square{3, "small"}
+	println(greeting, s.area(), table[0].text, *table[0].next, table[1].call(21), table[2].number)
+	big[limit+10] = 5
+	println(big[3], names[1], *limits[1])
+	m := map[string]int{"one": 1}
+	defer free(m)
+	if _, err := find(m, "two"); err != nil {
+		println(err.Route())
+	}
+}

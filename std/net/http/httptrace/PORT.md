@@ -44,4 +44,4 @@ The package has no loop over bytes or numbers.
 | `trace_test.go` | 2 | 2 | |
 | `example_test.go` | 1 example | 0 | see above |
 
-The tests of this port, in `varemara_test.vare`: all 16 hooks composed in order and their clones given back (`TestComposeEveryHook`), a hook that only the old trace has is not a clone (`TestComposeTakesTheOld`), `hasNetHooks`.
+The tests of this port, in `varemara_test.vare`: all 16 hooks composed in order and their clones given back (`TestComposeEveryHook`), a hook that only the old trace has is not a clone (`TestComposeTakesTheOld`), the error of the hook that is not returned is freed (`TestComposeDropsAnError`), `hasNetHooks`.

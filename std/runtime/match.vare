@@ -25,40 +25,32 @@ type stepWalk struct {
 	left  int    // how many steps of the place are still to give
 }
 
-// next gives the next step outwards in s and reports whether there was
-// one.
+// next gives the next step outwards in s. The caller knows how many there are
+// (routeLen).
 //
 // vet:borrow s
-func (w *stepWalk) next(s *Step) bool {
-	if w.place != nil {
-		if w.left == 0 {
-			return false
-		}
-		w.left--
-		*s = *placeStep(w.place, w.left)
-		return true
-	}
+func (w *stepWalk) next(s *Step) {
 	fr := w.fr
-	if fr == nil {
-		return false
-	}
-	if fr.Fn == &placeDesc {
+	if fr != nil && fr.Fn == &placeDesc {
 		w.place = (*PlaceFrame)(unsafe.Pointer(fr)).Place
 		w.left = w.place.N
 		w.fr = nil
-		return w.next(s)
+	}
+	if w.place != nil {
+		w.left--
+		*s = *placeStep(w.place, w.left)
+		return
 	}
 	if fr.Fn == &branchDesc {
 		b := (*BranchFrame)(unsafe.Pointer(fr))
 		*s = Step{Fn: frameOwner(fr.Parent), Name: b.Name}
-		if b.First && isFuncFrame(fr.Parent) {
+		if b.First {
 			fr = fr.Parent // the name stands for the step of that frame
 		}
 	} else {
 		*s = Step{Fn: fr.Fn}
 	}
 	w.fr = fr.Parent
-	return true
 }
 
 // sameStep reports whether a and b are one step: the same function, and
@@ -116,7 +108,8 @@ func (v *routeView) of(e error, reader *Frame) {
 	}
 	walk := stepWalk{fr: reader}
 	var s Step
-	for j := m - 1; j >= 0 && walk.next(&s); j-- {
+	for j := m - 1; j >= 0; j-- {
+		walk.next(&s)
 		if j < rec.NSteps && !sameStep(&s, stepAt(steps, j)) {
 			shared = j
 		}
@@ -259,17 +252,10 @@ func (b *textBuf) str(s string) {
 	b.n += len(s)
 }
 
+// num writes the number of a line, which is not negative.
 func (b *textBuf) num(v int) {
 	var digits [21]byte
-	u := uint64(v)
-	if v < 0 {
-		u = -u
-	}
-	i := formatUint(&digits, u)
-	if v < 0 {
-		i--
-		digits[i] = '-'
-	}
+	i := formatUint(&digits, uint64(v))
 	if b.p != nil {
 		memMove(unsafe.Add(b.p, uintptr(b.n)), unsafe.Pointer(&digits[i]), uintptr(21-i))
 	}
@@ -297,11 +283,11 @@ func textFrom(a Allocator, v *routeView, trace bool) string {
 		return ""
 	}
 	if a == nil {
-		panicMessage("out of memory: the allocator is nil")
+		panicMemory("out of memory: the allocator is nil")
 	}
 	p := a.Alloc(uintptr(count.n), 1)
 	if p == nil {
-		panicMessage("out of memory")
+		panicMemory("out of memory")
 	}
 	out := textBuf{p: p}
 	writeRoute(&out, v, trace)
@@ -375,6 +361,7 @@ var (
 	ledgerTags unsafe.Pointer // the addresses of ledgerLen Tags
 	ledgerLen  int
 	ledgerSeen []uint32 // a mark for each, 1 when it was seen; nil while nobody asks
+	ledgerMark int      // how many of them ledgerSeen has a mark for
 )
 
 // setTestTags takes the list of the tags of the package under test: n
@@ -401,6 +388,7 @@ func TestTags() []tag {
 // ends it.
 func WatchTags(seen []uint32) {
 	ledgerSeen = seen
+	ledgerMark = min(ledgerLen, len(seen))
 }
 
 // Watching reports whether a ledger is open: whether WatchTags was given
@@ -430,7 +418,7 @@ func MarkOutcome(t *Tag, r route) {
 	// The tag of a leaf that was read from a recording is a name, and
 	// no tag of the program: it is the outcome with that name at that
 	// function, as for Never (SPEC §10.3).
-	for i := 0; i < ledgerLen && i < len(ledgerSeen); i++ {
+	for i := 0; i < ledgerMark; i++ {
 		have := *(**Tag)(unsafe.Add(ledgerTags, uintptr(i)*unsafe.Sizeof(t)))
 		if have.Name == t.Name && have.Func == t.Func {
 			atomicStoreUint32(&ledgerSeen[i], 1)
@@ -443,7 +431,7 @@ func MarkOutcome(t *Tag, r route) {
 //
 // vet:borrow t
 func markTag(t *Tag) bool {
-	for i := 0; i < ledgerLen && i < len(ledgerSeen); i++ {
+	for i := 0; i < ledgerMark; i++ {
 		if *(**Tag)(unsafe.Add(ledgerTags, uintptr(i)*unsafe.Sizeof(t))) == t {
 			atomicStoreUint32(&ledgerSeen[i], 1)
 			return true

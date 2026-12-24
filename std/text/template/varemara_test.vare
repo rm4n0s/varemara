@@ -413,6 +413,32 @@ func TestHugeInput(t *testing.T) {
 	}
 }
 
+// {{continue}} and {{break}} in the {{else}} of a range stand in the range around
+// it. What Go makes of them was tried with Go: the first one goes on with the next
+// element of that range, the second one ends nothing but its own range.
+func TestFlowInElseOfRange(t *testing.T) {
+	for _, tt := range []struct{ word, want string }{
+		{"continue", "[1[2[3"},
+		{"break", "[1after][2after][3after]"},
+	} {
+		text := strings.Concat(context.temp, "{{range .A}}[{{.}}{{range $.E}}x{{else}}{{", tt.word, "}}{{end}}after]{{end}}")
+		tmpl, err := New("x").Parse(text)
+		if err != nil {
+			t.Fatal(execText(err))
+		}
+		defer tmpl.Free()
+		var b strings.Builder
+		defer b.Free()
+		data := struct{ A, E []int }{A: []int{1, 2, 3}}
+		if err := tmpl.Execute(&b, &data); err != nil {
+			t.Fatal(execText(err))
+		}
+		if b.String() != tt.want {
+			t.Errorf("{{%s}}: got %q, want %q", tt.word, b.String(), tt.want)
+		}
+	}
+}
+
 // Templates nest 1000 deep in a parse and 3000 nodes deep in an execution, and
 // a template that calls itself ends with an error, on every backend.
 func TestLimits(t *testing.T) {
@@ -1072,4 +1098,38 @@ func TestRoutesOfTheFiles(t *testing.T) {
 		base.Free()
 	}
 	list.Done()
+}
+
+// pair has a field with a field, for a chain of names in a template.
+type pair struct {
+	In struct{ Name string }
+}
+
+// TestTreeHoldsNoTemporaryMemory parses a text that is in context.temp, empties
+// it and writes over it: the tree that the template keeps has copies of all of
+// it, the names of a chain such as .In.Name, $v.In.Name and (index . 0).In.Name
+// too.
+func TestTreeHoldsNoTemporaryMemory(t *testing.T) {
+	const text = `{{define "part"}}{{.In.Name}}{{end}}` +
+		`{{with $v := index . 0}}{{.In.Name}} {{$v.In.Name}} {{(index $ 1).In.Name}} {{template "part" .}}{{end}} {{printf "%s-%d" "text" 12}}`
+	tmpl := New("root")
+	defer tmpl.Free()
+	if _, err := tmpl.Parse(strings.Clone(text, context.temp)); err != nil {
+		t.Fatal(err)
+	}
+	freeAll(context.temp)
+	for range 8 {
+		_ = strings.Repeat("\xdd", 1000, context.temp)
+	}
+	var data [2]pair
+	data[0].In.Name = "a"
+	data[1].In.Name = "b"
+	var out strings.Builder
+	defer out.Free()
+	if err := tmpl.Execute(&out, &data); err != nil {
+		t.Fatalf("%s: %v", err.Route(), err)
+	}
+	if got := out.String(); got != "a a b a text-12" {
+		t.Errorf("got %q", got)
+	}
 }

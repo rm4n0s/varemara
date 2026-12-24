@@ -1,0 +1,24 @@
+# What is being written at the end of a file: a bracket or a name that is missing there stands behind
+# the last character for the parser. The server shows the declaration up to the end of the file, and
+# every range lies in the file.
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"rootUri":"file://$ROOT","capabilities":{}}}
+< {"jsonrpc":"2.0","id":1,"result":{"capabilities":{"textDocumentSync":{"openClose":true,"change":1},"documentFormattingProvider":true,"hoverProvider":true,"definitionProvider":true,"referencesProvider":true,"documentSymbolProvider":true,"workspaceSymbolProvider":true,"completionProvider":{"triggerCharacters":["."]},"signatureHelpProvider":{"triggerCharacters":["(",","]},"renameProvider":{"prepareProvider":true}},"serverInfo":{"name":"varemara"}}}
+> {"jsonrpc":"2.0","method":"initialized","params":{}}
+> {"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$ROOT/main.vare","languageId":"varemara","version":1,"text":"package main\n\nfunc main() {}\n\nfunc f("}}}
+< {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$ROOT/main.vare","version":1,"diagnostics":[{"range":{"start":{"line":4,"character":5},"end":{"line":4,"character":5}},"severity":1,"source":"varemara","message":"missing function body (a function without a body needs //vare:extern)"},{"range":{"start":{"line":4,"character":7},"end":{"line":4,"character":7}},"severity":1,"source":"varemara","message":"expected ')', found end of file"}]}}
+> {"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$ROOT/main.vare"},"position":{"line":4,"character":5}}}
+< {"jsonrpc":"2.0","id":2,"result":{"contents":{"kind":"markdown","value":"```varemara\nfunc f(\n```"},"range":{"start":{"line":4,"character":5},"end":{"line":4,"character":6}}}}
+> {"jsonrpc":"2.0","id":3,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":"file://$ROOT/main.vare"}}}
+< {"jsonrpc":"2.0","id":3,"result":[{"name":"main","kind":12,"range":{"start":{"line":2,"character":0},"end":{"line":2,"character":14}},"selectionRange":{"start":{"line":2,"character":5},"end":{"line":2,"character":9}}},{"name":"f","kind":12,"range":{"start":{"line":4,"character":0},"end":{"line":4,"character":7}},"selectionRange":{"start":{"line":4,"character":5},"end":{"line":4,"character":6}}}]}
+> {"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$ROOT/main.vare","version":2},"contentChanges":[{"text":"package main\n\nfunc main() {}\n\nfunc f(a int\n"}]}}
+< {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$ROOT/main.vare","version":2,"diagnostics":[{"range":{"start":{"line":4,"character":5},"end":{"line":4,"character":5}},"severity":1,"source":"varemara","message":"missing function body (a function without a body needs //vare:extern)"},{"range":{"start":{"line":4,"character":12},"end":{"line":4,"character":12}},"severity":1,"source":"varemara","message":"missing ',' before newline in parameter list"}]}}
+> {"jsonrpc":"2.0","id":4,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$ROOT/main.vare"},"position":{"line":4,"character":5}}}
+< {"jsonrpc":"2.0","id":4,"result":{"contents":{"kind":"markdown","value":"```varemara\nfunc f(a int\n```"},"range":{"start":{"line":4,"character":5},"end":{"line":4,"character":6}}}}
+# a name that is missing
+> {"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$ROOT/main.vare","version":3},"contentChanges":[{"text":"package main\n\nfunc main() {}\n\nfunc "}]}}
+< {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$ROOT/main.vare","version":3,"diagnostics":[{"range":{"start":{"line":4,"character":5},"end":{"line":4,"character":5}},"severity":1,"source":"varemara","message":"expected 'IDENT', found end of file"},{"range":{"start":{"line":4,"character":5},"end":{"line":4,"character":5}},"severity":1,"source":"varemara","message":"missing function body (a function without a body needs //vare:extern)"}]}}
+> {"jsonrpc":"2.0","id":5,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":"file://$ROOT/main.vare"}}}
+< {"jsonrpc":"2.0","id":5,"result":[{"name":"main","kind":12,"range":{"start":{"line":2,"character":0},"end":{"line":2,"character":14}},"selectionRange":{"start":{"line":2,"character":5},"end":{"line":2,"character":9}}},{"name":"_","kind":12,"range":{"start":{"line":4,"character":0},"end":{"line":4,"character":5}},"selectionRange":{"start":{"line":4,"character":5},"end":{"line":4,"character":5}}}]}
+> {"jsonrpc":"2.0","id":99,"method":"shutdown"}
+< {"jsonrpc":"2.0","id":99,"result":null}
+> {"jsonrpc":"2.0","method":"exit"}

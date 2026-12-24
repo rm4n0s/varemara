@@ -104,7 +104,9 @@ func (check *Checker) typInternal(e ast.Expr) Type {
 		}
 		length := check.arrayLength(e.Len)
 		elem := check.varType(e.Elt)
-		return &Array{len: length, elem: elem}
+		arr := &Array{len: length, elem: elem}
+		check.later(func() { check.checkSize(e.Pos(), arr) }) // when every type is complete
+		return arr
 
 	case *ast.SliceType:
 		return &Slice{elem: check.varType(e.Elt)}
@@ -127,7 +129,9 @@ func (check *Checker) typInternal(e ast.Expr) Type {
 		return &Pointer{base: check.varType(e.X)}
 
 	case *ast.StructType:
-		return check.structType(e)
+		s := check.structType(e)
+		check.later(func() { check.checkSize(e.Pos(), s) })
+		return s
 
 	case *ast.FuncType:
 		sig := check.funcType(nil, e)

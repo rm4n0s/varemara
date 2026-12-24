@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -176,7 +177,7 @@ func TestEvidenceOfChildren(t *testing.T) {
 			run := func(id, name string) string {
 				return "start " + id + " 0 0 " + name + "\nfail " + id + " example.org/children:Half:Odd\nexit " + id + " example.org/children:Half:Odd\ncheck " + id + " example.org/children/children_test.vare:15:20\nend " + id + " pass\n"
 			}
-			want := "varemara-evidence 1\npackage example.org/children\n" + run("1", "TestChild") + run("2", "TestPipe") + "dropped 0\ndone\n"
+			want := "varemara-evidence 1\npackage example.org/children\n" + run("1", "TestChild") + run("2", "TestPipe") + run("3", "TestFile") + "dropped 0\ndone\n"
 			if stream := strings.Join(lines, ""); stream != want {
 				t.Errorf("the stream is\n%s--- want\n%s", stream, want)
 			}
@@ -431,11 +432,35 @@ var (
 	sourceLine = regexp.MustCompile(`^source [0-9a-f]{64}$`)
 )
 
+// shortRuns returns the line with "a{20000}" in place of 20000 times the letter
+// a: a text that a test wrote to fill the buffer of the channel. A run of fewer
+// than 200 stays.
+func shortRuns(line string) string {
+	var b strings.Builder
+	for i := 0; i < len(line); {
+		j := i
+		for j < len(line) && line[j] == line[i] {
+			j++
+		}
+		if j-i < 200 {
+			b.WriteString(line[i:j])
+		} else {
+			fmt.Fprintf(&b, "%c{%d}", line[i], j-i)
+		}
+		i = j
+	}
+	return b.String()
+}
+
 // checkStream compares the stream with want, which has "build *" and
-// "source *" for those lines, and checks that they are of their format: the
-// backend and the options of the flags of the variant.
+// "source *" for those lines and shortRuns of the others, and checks that the
+// two are of their format: the backend and the options of the flags of the
+// variant.
 func checkStream(t *testing.T, stream, want string, flags []string) {
 	t.Helper()
+	if stream == "" && want == "" {
+		return // the program closed the stream before it was opened
+	}
 	lines := strings.Split(stream, "\n")
 	if len(lines) < 4 {
 		t.Fatalf("the stream is too short:\n%s", stream)
@@ -462,6 +487,9 @@ func checkStream(t *testing.T, stream, want string, flags []string) {
 	}
 	lines[1], lines[2] = "build *", "source *"
 	numberLeaves(t, lines)
+	for i := range lines {
+		lines[i] = shortRuns(lines[i])
+	}
 	if got := strings.Join(lines, "\n"); got != want {
 		t.Errorf("the stream is\n%s--- want\n%s", got, want)
 	}

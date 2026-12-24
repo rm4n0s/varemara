@@ -1,0 +1,8 @@
+// SP-9 of the safety profile (SPEC §22.8): the program says what a panic does.
+//
+// covers: VR-2022 VR-2051
+package main
+
+func main() { // ERROR "profile safety (SP-9): the program has no panic handler: a function func(p *runtime.Panic) with //vare:panic in the package main"
+	context.allocator = nil
+}

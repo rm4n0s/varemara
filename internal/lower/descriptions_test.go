@@ -248,7 +248,7 @@ func TestReflectSizes(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Logf("the programs are for linux/amd64, and this machine is %s/%s: they are not run", runtime.GOOS, runtime.GOARCH)
 		for _, name := range names {
-			prog, _ := loadProgramIn(t, filepath.Join("../../testdata/descriptions", "size-"+name), &build.Config{Layer: build.LayerLinux}, lower.Options{})
+			prog, _ := loadProgramIn(t, filepath.Join("../../testdata/descriptions", "size-"+name), &build.Config{Layer: build.LayerSys, Target: "linux/amd64"}, lower.Options{})
 			unit, err := native.CompileUnit(prog, 0, nil)
 			if err != nil {
 				t.Fatal(err)

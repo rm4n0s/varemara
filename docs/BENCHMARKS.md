@@ -93,6 +93,16 @@ The sizes do not depend on the load, and are the same in all six measurements.
 | 50000 | C, `gcc -O0` | 36828 | 65155 | +28327 | +77% | 28326 |
 | 50000 | C, `gcc -O2` | 27284 | 90171 | +62887 | +230% | 62886 |
 
+And natively for `linux/arm64` (step 36.9, 2026-12-23, the same three programs with the compiler of that step; `-ways arm64`):
+
+| functions | build | without debug information, KB | with, KB | added, KB | added | of which in the sections `.debug_*`, KB |
+|---|---|---|---|---|---|---|
+| 1000 | native for arm64, cold cache | 662 | 925 | +263 | +40% | 263 |
+| 10000 | native for arm64, cold cache | 6349 | 8801 | +2452 | +39% | 2452 |
+| 50000 | native for arm64, cold cache | 31768 | 44095 | +12327 | +39% | 12327 |
+
+The code is 2% to 3% larger than for x86-64, and the table of frames has one register more to say.
+
 The sections are not loaded: the segments that the system maps are the same size with and without them (`TestDebug` in `internal/build` compares them), so a program that runs uses the same memory and starts as fast; the cost is the file, and a program that is shipped is made smaller with `-no-debug` or with `strip`.
 
 ### The time of a native build
@@ -170,7 +180,7 @@ The script itself marks a row noisy (the last column), and these are what it mar
 - **The stage times** have the same noise: `lower` for 50,000 functions is 274 ms longer in measurement 2 and 77 and 95 ms longer in 3 and 4, and the total of that stage table in measurement 2 (+1,649 ms) is no more to be believed than the wall times of the same measurement (+382 ms). `generate` and `write` are stable: +232 to +236 ms and +136 to +153 ms at 50,000 functions in all three.
 - **The peak of memory** is the peak of the largest process, and the native one varies with when the garbage collector ran: +0% to +16% between the same two ways. The peak of `gcc -O2` is stable and is a real figure (+35%, +24% and +34% for 1,000, 10,000 and 50,000 functions).
 - **The size of a file is exact**: it has no noise.
-- **Not measured:** `clang`, `varemara run` and `varemara test` (which write none), a build from a warm cache (the key has the flag, so it is a copy of the file), the arm64 backend (step 36.9 adds its rows to these tables), and the time that the debugger takes.
+- **Not measured:** `clang`, `varemara run` and `varemara test` (which write none), a build from a warm cache (the key has the flag, so it is a copy of the file), the time of a build for arm64 (step 36.9 measured the sizes alone: the load of the machine was above 90 on 16 processors for the whole step; `scripts/bench-compile.sh -debug -ways native,arm64 -runs 15` measures it), and the time that the debugger takes.
 
 ### What the numbers say
 
@@ -178,6 +188,19 @@ The script itself marks a row noisy (the last column), and these are what it mar
 - **The native build.** A build with debug information takes 4% to 8% more time of the wall and 4% to 10% more of the processor (the three measurements of fifteen builds; 1.1% for 1,000 functions in one wall time, and 9.7% of the processor for 10,000 in another). All of the extra is in two stages: `generate` takes 1.7 to 1.8 times as long (the notes of the lines, the frames and the variables) and `write` 2.2 to 2.6 times (the sections), 232 and 145 ms at 50,000 functions, together 7.5 microseconds for each function; `lower` takes a few percent more (the names and the types of the variables), but its noise is larger than that. The peak of memory is up to 11% higher in the measurements of fifteen builds.
 - **The C build.** `gcc` takes 3% to 10% more processor time with `-g` at `-O0` (2.6% for 1,000 functions, 6.6% for 10,000; 9.6% for 50,000 in a noisy row), and 19% to 24% more at `-O2` (24.3%, 24.3%, 20.1% and 18.6%), and its peak of memory 24% to 35% more.
 - **The choice of §25.5.** `build` writes the information and `run` and `test` do not. For the native backend the information costs 4% to 8% of a build that takes from 0.2 seconds (1,000 functions) to 6 to 10 seconds (50,000), and 38% of the file: a few hundredths of a second for a program of a thousand functions, which is why leaving it out of `run` and `test` saves little time and why writing it by default in `build` costs little. Through C with `-release` it costs a fifth of the time of the C compiler and a file three times as large, which is a reason to write `-no-debug` when a release is made (QUESTIONS 745).
+
+## A native build for each processor (step 36.8)
+
+`scripts/bench-compile.sh -targets -runs 5 1000 10000`: the generated program that the other tables here build, with 1,000 and with 10,000 functions, natively for each processor, without debug information and with an empty cache each time. The times are what the compiler used of the processor, the median of five builds, which came in turn; "machine code" is the stage of that name in `-timings`, on the wall. The last column is what the program prints, the one for arm64 in its emulator: it is the same.
+
+| functions | for | time of the processor, ms | from, to | machine code, ms | executable, KB | prints |
+|---|---|---|---|---|---|---|
+| 1000 | `linux/amd64` | 690 | 659, 740 | 188.8 | 654 | `3676812541002171996` |
+| 1000 | `linux/arm64` | 700 | 630, 760 | 110.0 | 666 | `3676812541002171996` |
+| 10000 | `linux/amd64` | 3690 | 3650, 3719 | 1235.8 | 6192 | `6939453045557162392` |
+| 10000 | `linux/arm64` | 3639 | 3620, 3890 | 1393.9 | 6353 | `6939453045557162392` |
+
+**The machine had a load of 89 on 16 processors** while this was measured, so compare the two rows of one size with each other and nothing with the tables above. The stage of the machine code is on the wall and says little here. By the time of the processor a build for arm64 costs what one for x86-64 does: the difference is smaller than that between two builds of the same program. Its executable is 2% to 3% larger. How fast the programs run was not measured: there was no arm64 processor, and the times of an emulator say nothing about one.
 
 ## What `varemara routes` costs (steps 63.4 and 63.9)
 

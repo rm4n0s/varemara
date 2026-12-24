@@ -1,0 +1,6 @@
+round 0 sum 0
+round 1 sum 4950
+round 2 sum 9900
+1000 bytes of context.temp
+200 bytes of the arena over pages
+end

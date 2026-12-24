@@ -1,0 +1,5 @@
+swapped: true true
+added: true 12800080000
+bits: 0 0 lost: 0
+compared and swapped: 480000
+behind the lock: 20000

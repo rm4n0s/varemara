@@ -38,11 +38,7 @@ func isEvidenceBuild(obj *types.Func) bool {
 
 // evidenceConst is what runtime.EvidenceBuild answers in this program.
 func (l *lowerer) evidenceConst() *Const {
-	c := &Const{Typ: BoolType}
-	if l.opts.Evidence {
-		c.Bits = 1
-	}
-	return c
+	return boolConst(l.opts.Evidence)
 }
 
 // writeEvidence writes the body of runtime.EvidenceBuild in a program with

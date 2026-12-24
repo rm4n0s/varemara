@@ -441,31 +441,50 @@ func TestServerIdleTimeout(t *testing.T) {
 }
 
 func TestServerIdleTimeout_AfterRequest(t *testing.T) {
-	const (
-		requestTimeout = 400 * time.Millisecond
-		idleTimeout    = 200 * time.Millisecond
-	)
+	// The time of the server runs from the beginning of the connection. On a loaded
+	// machine it can be over before the request is there, which says nothing here.
+	for idleTimeout := 200 * time.Millisecond; !idleTimeoutAfterRequest(t, idleTimeout); idleTimeout *= 5 {
+		if idleTimeout > 10*time.Second {
+			t.Fatal("the request never came before the idle timeout")
+		}
+	}
+}
+
+// idleTimeoutAfterRequest returns false when the server hung up before it had seen the request.
+func idleTimeoutAfterRequest(t *testing.T, idleTimeout time.Duration) bool {
 	cfg := new(testServerConfig)
 	defer free(cfg)
 	cfg.idleTimeout = idleTimeout
 	st := newServerTester(t, func(w *responseWriter, r *ServerRequest) {
-		time.Sleep(requestTimeout)
+		time.Sleep(2 * idleTimeout)
 	}, cfg)
 	defer st.Close()
 
-	st.greet()
-
 	// Send a request which takes twice the timeout. Verifies the
-	// idle timeout doesn't fire while we're in a request:
+	// idle timeout doesn't fire while we're in a request. (Without greet, which
+	// fails when the server hangs up meanwhile.)
+	st.writePreface()
+	st.writeSettings()
 	st.bodylessReq1()
-	st.wantHeaders(wantHeader{
-		streamID:  1,
-		endStream: true,
-	})
+	f := st.readFrame()
+	for f != nil && (f.Header().Type == FrameSettings || f.Header().Type == FrameWindowUpdate) {
+		f = st.readFrame()
+	}
+	if early, ok := f.(*GoAwayFrame); ok && early.LastStreamID == 0 {
+		return false
+	}
+	h, ok := f.(*HeadersFrame)
+	if !ok {
+		t.Fatalf("got %v, want HEADERS", f)
+	}
+	if h.FrameHeader.StreamID != 1 || !h.StreamEnded() {
+		t.Fatalf("got %v, want the HEADERS that end stream 1", summarizeFrame(h, context.temp))
+	}
 
 	// But the idle timeout should be rearmed after the request
 	// is done:
 	st.wantGoAway(1, ErrCodeNo)
+	return true
 }
 
 // grpc-go closes the Request.Body currently with a Read.

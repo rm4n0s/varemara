@@ -638,7 +638,7 @@ func (p *pp) badVerb(arg any, v value, verb rune) {
 	case v.IsValid():
 		p.buf.writeString(v.typ.Name)
 		p.buf.writeByte('=')
-		p.printValue(v, 'v', 0)
+		p.printValue(&v, 'v', 0)
 	default:
 		p.buf.writeString(nilAngleString)
 	}
@@ -792,7 +792,8 @@ func (p *pp) fmtBytes(v []byte, verb rune, typeString string) {
 	case 'q':
 		p.fmt.fmtQ(stringOf(v))
 	default:
-		p.printValue(valueOf(v), verb, 0)
+		f := valueOf(v)
+		p.printValue(&f, verb, 0)
 	}
 }
 
@@ -981,37 +982,268 @@ func (p *pp) printArg(arg any, verb rune) {
 		if !p.handleMethods(arg, valueOf(arg), verb) {
 			// Need to use the shape of the type, since the type had no
 			// interface methods that could be used for formatting.
-			p.printValue(valueOf(arg), verb, 0)
+			v := valueOf(arg)
+			p.printValue(&v, verb, 0)
 		}
 	}
 }
 
 // printValue is similar to printArg but starts with a value, not an interface{} value.
 // It does not handle 'p' and 'T' verbs because these should have been already handled by printArg.
-func (p *pp) printValue(value value, verb rune, depth int) {
-	// Handle values with special methods if not already handled by printArg (depth == 0).
-	if depth > 0 && value.IsValid() && !value.ro {
-		var tab runtime.Itab
-		arg := runtime.InterfaceOf(&tab, value.typ, value.data())
-		if p.handleMethods(arg, value, verb) {
-			return
-		}
-	}
-
-	f := &value
-	if !value.IsValid() {
-		if depth == 0 {
-			p.buf.writeString(nilAngleString)
-		} else {
-			switch verb {
-			case 'v':
-				p.buf.writeString(nilAngleString)
-			default:
-				p.badVerb(nil, value, verb)
-			}
-		}
+// f is a variable of the caller, which has another value afterwards.
+//
+// Go's is one function. Here it and the functions that call it back
+// (printMap, printStruct, printElems) have nothing in them but what a level
+// needs, so that little of each level is on the stack, which does not grow.
+// Whatever holds no other values is printed by printLeaf, which has ended
+// before the next level begins.
+func (p *pp) printValue(f *value, verb rune, depth int) {
+	depth = p.printLeaf(f, verb, depth)
+	if depth < 0 {
 		return
 	}
+	switch f.typ.Kind {
+	case runtime.KindMap:
+		p.printMap(f, verb, depth+1)
+	case runtime.KindStruct:
+		p.printStruct(f, verb, depth+1)
+	default:
+		p.printElems(f, verb, depth+1)
+	}
+}
+
+// printLeaf prints f and returns -1, unless f is a map, a struct, an array, a
+// slice or a dynamic array without a method of its own: of these it prints
+// nothing and returns the depth. When f is an interface or a pointer that
+// leads to one of them, f is that one afterwards.
+func (p *pp) printLeaf(f *value, verb rune, depth int) int {
+	for {
+		// Handle values with special methods if not already handled by printArg (depth == 0).
+		if depth > 0 && f.IsValid() && !f.ro && p.printMethods(f, verb) {
+			return -1
+		}
+		if !f.IsValid() {
+			p.printInvalid(f, verb, depth)
+			return -1
+		}
+		switch f.typ.Kind {
+		case runtime.KindMap, runtime.KindStruct, runtime.KindArray, runtime.KindSlice, runtime.KindDynamic:
+			return depth
+		case runtime.KindInterface:
+			typ := f.typ
+			*f = interfaceElem(f)
+			if !f.IsValid() {
+				p.printNilInterface(typ)
+				return -1
+			}
+		case runtime.KindPointer:
+			// pointer to array or slice or struct? ok at top level
+			// but not embedded (avoid loops)
+			if depth > 0 || f.pointer() == nil || f.typ.Shape == nil || !holdsValues(f.typ.Shape.Elem.Kind) {
+				p.fmtPointer(nil, *f, verb)
+				return -1
+			}
+			p.buf.writeByte('&')
+			*f = f.elem(f.typ.Shape.Elem, f.pointer())
+		default:
+			p.printPlain(*f, verb)
+			return -1
+		}
+		depth++
+	}
+}
+
+// holdsValues reports whether a value of the kind k is printed as the values in it.
+func holdsValues(k uint8) bool {
+	switch k {
+	case runtime.KindArray, runtime.KindSlice, runtime.KindDynamic, runtime.KindStruct, runtime.KindMap:
+		return true
+	}
+	return false
+}
+
+// separate prints what stands between two values.
+func (p *pp) separate() {
+	if p.fmt.sharpV {
+		p.buf.writeString(commaSpaceString)
+	} else {
+		p.buf.writeByte(' ')
+	}
+}
+
+// printMethods prints f with a method of its own, and reports whether it has one.
+func (p *pp) printMethods(f *value, verb rune) bool {
+	var tab runtime.Itab
+	arg := runtime.InterfaceOf(&tab, f.typ, f.data())
+	return p.handleMethods(arg, *f, verb)
+}
+
+// printNilInterface prints an interface of the type typ that holds nothing.
+func (p *pp) printNilInterface(typ *runtime.Type) {
+	if p.fmt.sharpV {
+		p.buf.writeString(typ.Name)
+		p.buf.writeString(nilParenString)
+	} else {
+		p.buf.writeString(nilAngleString)
+	}
+}
+
+// printInvalid prints f, which is no value.
+func (p *pp) printInvalid(f *value, verb rune, depth int) {
+	if depth == 0 {
+		p.buf.writeString(nilAngleString)
+		return
+	}
+	switch verb {
+	case 'v':
+		p.buf.writeString(nilAngleString)
+	default:
+		p.badVerb(nil, *f, verb)
+	}
+}
+
+// printMap prints a map, in the order of its keys. Its keys and values have the depth depth.
+func (p *pp) printMap(f *value, verb rune, depth int) {
+	if !p.openMap(f) {
+		return
+	}
+	sorted := fmtsort.Sort(f.typ, f.pointer(), &p.alloc)
+	for i := 0; i < len(sorted); i++ {
+		if i > 0 {
+			p.separate()
+		}
+		var v value
+		setElem(&v, f, sorted[i].Key.Type, sorted[i].Key.Ptr)
+		p.printValue(&v, verb, depth)
+		p.buf.writeByte(':')
+		setElem(&v, f, sorted[i].Value.Type, sorted[i].Value.Ptr)
+		p.printValue(&v, verb, depth)
+	}
+	free(sorted, &p.alloc)
+	p.closeElems()
+}
+
+// openMap prints what stands before the first key, and reports whether anything comes after it.
+func (p *pp) openMap(f *value) bool {
+	if !p.fmt.sharpV {
+		p.buf.writeString(mapString)
+		return true
+	}
+	p.buf.writeString(f.typ.Name)
+	if f.pointer() == nil {
+		p.buf.writeString(nilParenString)
+		return false
+	}
+	p.buf.writeByte('{')
+	return true
+}
+
+// closeElems prints what stands after the last value of a map, an array, a slice or a dynamic array.
+func (p *pp) closeElems() {
+	if p.fmt.sharpV {
+		p.buf.writeByte('}')
+	} else {
+		p.buf.writeByte(']')
+	}
+}
+
+// setElem makes v the value of the type t at ptr, which is in f.
+func setElem(v, f *value, t *runtime.Type, ptr unsafe.Pointer) {
+	*v = f.elem(t, ptr)
+}
+
+// printStruct prints a struct, whose fields have the depth depth.
+func (p *pp) printStruct(f *value, verb rune, depth int) {
+	if f.typ.Shape == nil {
+		p.unknownType(*f)
+		return
+	}
+	if p.fmt.sharpV {
+		p.buf.writeString(f.typ.Name)
+	}
+	p.buf.writeByte('{')
+	for i := 0; i < len(f.typ.Shape.Fields); i++ {
+		if i > 0 {
+			p.separate()
+		}
+		var v value
+		moved := p.openField(&v, f, i)
+		p.printValue(&v, verb, depth)
+		runtime.Unalign(moved)
+	}
+	p.buf.writeByte('}')
+}
+
+// openField prints the name of the field i of f where the verb asks for it,
+// and makes v its value. The caller gives what it returns to runtime.Unalign.
+func (p *pp) openField(v, f *value, i int) unsafe.Pointer {
+	field := &f.typ.Shape.Fields[i]
+	if (p.fmt.plusV || p.fmt.sharpV) && field.Name != "" {
+		p.buf.writeString(field.Name)
+		p.buf.writeByte(':')
+	}
+	// A field of a packed struct may lie where its value cannot be read.
+	at, moved := runtime.Realign(unsafe.Add(f.ptr, field.Offset), field.Typ)
+	*v = getField(f, i, at)
+	return moved
+}
+
+// printElems prints an array, a slice or a dynamic array, whose elements have the depth depth.
+func (p *pp) printElems(f *value, verb rune, depth int) {
+	base, n := p.openElems(f, verb)
+	if n < 0 {
+		return
+	}
+	for i := 0; i < n; i++ {
+		if i > 0 {
+			p.separate()
+		}
+		var v value
+		setElem(&v, f, f.typ.Shape.Elem, unsafe.Add(base, uintptr(i)*f.typ.Shape.Elem.Size))
+		p.printValue(&v, verb, depth)
+	}
+	p.closeElems()
+}
+
+// openElems prints what stands before the first element of f, and returns
+// where the elements are and how many. The number is -1 when all of f is
+// printed.
+func (p *pp) openElems(f *value, verb rune) (base unsafe.Pointer, n int) {
+	if f.typ.Shape == nil {
+		p.unknownType(*f)
+		return nil, -1
+	}
+	elem := f.typ.Shape.Elem
+	if f.typ.Kind == runtime.KindArray {
+		base, n = f.ptr, f.typ.Shape.Len
+	} else {
+		w := (*sliceWords)(f.ptr)
+		base, n = w.data, w.len
+	}
+	switch verb {
+	case 's', 'q', 'x', 'X':
+		// Handle byte and uint8 slices and arrays special for the above verbs.
+		if elem.Kind == runtime.KindUint8 {
+			p.fmtBytes(bytesAt(base, n), verb, f.typ.Name)
+			return nil, -1
+		}
+	}
+	if !p.fmt.sharpV {
+		p.buf.writeByte('[')
+		return base, n
+	}
+	p.buf.writeString(f.typ.Name)
+	if f.typ.Kind != runtime.KindArray && base == nil {
+		p.buf.writeString(nilParenString)
+		return nil, -1
+	}
+	p.buf.writeByte('{')
+	return base, n
+}
+
+// printPlain prints a value that holds no other values.
+func (p *pp) printPlain(value value, verb rune) {
+	f := &value
 	switch value.typ.Kind {
 	case runtime.KindBool:
 		p.fmtBool(nil, value, *(*bool)(f.ptr), verb)
@@ -1029,138 +1261,6 @@ func (p *pp) printValue(value value, verb rune, depth int) {
 		p.fmtComplex(nil, value, *(*complex128)(f.ptr), 128, verb)
 	case runtime.KindString, runtime.KindRoute:
 		p.fmtString(nil, value, *(*string)(f.ptr), verb)
-	case runtime.KindMap:
-		m := f.pointer()
-		if p.fmt.sharpV {
-			p.buf.writeString(f.typ.Name)
-			if m == nil {
-				p.buf.writeString(nilParenString)
-				return
-			}
-			p.buf.writeByte('{')
-		} else {
-			p.buf.writeString(mapString)
-		}
-		sorted := fmtsort.Sort(f.typ, m, &p.alloc)
-		for i, kv := range sorted {
-			if i > 0 {
-				if p.fmt.sharpV {
-					p.buf.writeString(commaSpaceString)
-				} else {
-					p.buf.writeByte(' ')
-				}
-			}
-			p.printValue(f.elem(kv.Key.Type, kv.Key.Ptr), verb, depth+1)
-			p.buf.writeByte(':')
-			p.printValue(f.elem(kv.Value.Type, kv.Value.Ptr), verb, depth+1)
-		}
-		free(sorted, &p.alloc)
-		if p.fmt.sharpV {
-			p.buf.writeByte('}')
-		} else {
-			p.buf.writeByte(']')
-		}
-	case runtime.KindStruct:
-		if f.typ.Shape == nil {
-			p.unknownType(value)
-			return
-		}
-		if p.fmt.sharpV {
-			p.buf.writeString(f.typ.Name)
-		}
-		p.buf.writeByte('{')
-		for i := 0; i < len(f.typ.Shape.Fields); i++ {
-			if i > 0 {
-				if p.fmt.sharpV {
-					p.buf.writeString(commaSpaceString)
-				} else {
-					p.buf.writeByte(' ')
-				}
-			}
-			if p.fmt.plusV || p.fmt.sharpV {
-				if name := f.typ.Shape.Fields[i].Name; name != "" {
-					p.buf.writeString(name)
-					p.buf.writeByte(':')
-				}
-			}
-			field := &f.typ.Shape.Fields[i]
-			// A field of a packed struct may lie where its value cannot be
-			// read.
-			at, moved := runtime.Realign(unsafe.Add(f.ptr, field.Offset), field.Typ)
-			defer runtime.Unalign(moved) //vare:vet-ignore deferblock the cleanup belongs to this pass of the loop
-			p.printValue(getField(f, i, at), verb, depth+1)
-		}
-		p.buf.writeByte('}')
-	case runtime.KindInterface:
-		value := interfaceElem(f)
-		if !value.IsValid() {
-			if p.fmt.sharpV {
-				p.buf.writeString(f.typ.Name)
-				p.buf.writeString(nilParenString)
-			} else {
-				p.buf.writeString(nilAngleString)
-			}
-		} else {
-			p.printValue(value, verb, depth+1)
-		}
-	case runtime.KindArray, runtime.KindSlice, runtime.KindDynamic:
-		if f.typ.Shape == nil {
-			p.unknownType(value)
-			return
-		}
-		elem := f.typ.Shape.Elem
-		var base unsafe.Pointer
-		n := 0
-		if f.typ.Kind == runtime.KindArray {
-			base, n = f.ptr, f.typ.Shape.Len
-		} else {
-			w := (*sliceWords)(f.ptr)
-			base, n = w.data, w.len
-		}
-		switch verb {
-		case 's', 'q', 'x', 'X':
-			// Handle byte and uint8 slices and arrays special for the above verbs.
-			if elem.Kind == runtime.KindUint8 {
-				p.fmtBytes(bytesAt(base, n), verb, f.typ.Name)
-				return
-			}
-		}
-		if p.fmt.sharpV {
-			p.buf.writeString(f.typ.Name)
-			if f.typ.Kind != runtime.KindArray && base == nil {
-				p.buf.writeString(nilParenString)
-				return
-			}
-			p.buf.writeByte('{')
-			for i := 0; i < n; i++ {
-				if i > 0 {
-					p.buf.writeString(commaSpaceString)
-				}
-				p.printValue(f.elem(elem, unsafe.Add(base, uintptr(i)*elem.Size)), verb, depth+1)
-			}
-			p.buf.writeByte('}')
-		} else {
-			p.buf.writeByte('[')
-			for i := 0; i < n; i++ {
-				if i > 0 {
-					p.buf.writeByte(' ')
-				}
-				p.printValue(f.elem(elem, unsafe.Add(base, uintptr(i)*elem.Size)), verb, depth+1)
-			}
-			p.buf.writeByte(']')
-		}
-	case runtime.KindPointer:
-		// pointer to array or slice or struct? ok at top level
-		// but not embedded (avoid loops)
-		if depth == 0 && f.pointer() != nil && f.typ.Shape != nil {
-			switch a := f.typ.Shape.Elem; a.Kind {
-			case runtime.KindArray, runtime.KindSlice, runtime.KindDynamic, runtime.KindStruct, runtime.KindMap:
-				p.buf.writeByte('&')
-				p.printValue(f.elem(a, f.pointer()), verb, depth+1)
-				return
-			}
-		}
-		p.fmtPointer(nil, value, verb)
 	case runtime.KindFunc, runtime.KindUnsafePointer:
 		p.fmtPointer(nil, value, verb)
 	case runtime.KindError:

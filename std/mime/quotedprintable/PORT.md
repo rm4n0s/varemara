@@ -20,6 +20,8 @@ The files have Go's names (ending in `.vare`), Go's declarations in Go's order a
 
 - **A `Read` with bytes has no error.** Go returns the bytes before a mistake together with the error. Here they are returned first, and the error is the one of the next `Read`, and of every one after it.
 
+- **A `Writer` goes on after a failure.** A full line that the writer below did not take stays, and is the first thing that the next `Write` or `Close` writes. Go's writer then goes on in the full line, behind its 78 bytes, which is a panic that a program there can recover from; here a panic ends the program.
+
 ## Left out
 
 Nothing.
@@ -54,4 +56,4 @@ Go has no assembly for this package. Both directions look at every byte:
 | `writer_test.go` | 3, 1 benchmark | 3 | the benchmark (`varemara test` has none yet) |
 | `example_test.go` | 2 examples | | all: `varemara test` has no example tests. They are in the program `20.9-mime` |
 
-Three tests are of this port, in `varemara_test.vare`: `TestTags` (every tag with its route and its metadata), `TestUnexpectedEOF` and `TestBroken` (the errors of the reader and the writer under it). 9 tests in all, of which 1 is of the versions with vectors (`simd_test.vare`). The package was also compared with Go's once, see `std/net/textproto/PORT.md`: of those texts 20312 went through this package, both ways, in pieces of three sizes.
+Five tests are of this port, in `varemara_test.vare`: `TestTags` (every tag with its route and its metadata), `TestUnexpectedEOF` and `TestBroken` (the errors of the reader and the writer under it), `TestRoutesOfTheWriter`, and `TestWriterGoesOn` (a write after one that failed). 11 tests in all, of which 1 is of the versions with vectors (`simd_test.vare`). The package was also compared with Go's once, see `std/net/textproto/PORT.md`: of those texts 20312 went through this package, both ways, in pieces of three sizes.

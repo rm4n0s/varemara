@@ -85,10 +85,11 @@ func stubUnmarshal(data []byte) ([]FuzzValue, string) {
 func stubMarshal(args []FuzzValue) []byte { return bs("marshal") }
 
 var stubFiles []FuzzFile
+var stubWrong string
 
-func stubCorpus(dir string) []FuzzFile {
+func stubCorpus(dir string) ([]FuzzFile, string) {
 	stub.dir = dir
-	return stubFiles
+	return stubFiles, stubWrong
 }
 
 func useStub() {
@@ -274,6 +275,13 @@ func TestFuzzRuns(t *T) {
 		if !failed || !contains(text, tt.want) {
 			t.Errorf("the file %s: %v %q, want a text with %q", tt.file, failed, text, tt.want)
 		}
+	}
+	// A directory or a file that cannot be read is the failure of the function, before a seed runs.
+	stubWrong = "failed to read corpus file: x"
+	failed, text, calls = run(nil, seed)
+	stubWrong = ""
+	if !failed || !contains(text, "testing: failed to read corpus file: x") || calls != 0 {
+		t.Errorf("a file that cannot be read: %v %q %d", failed, text, calls)
 	}
 	// A seed with the wrong types is the failure of the function, and nothing is called.
 	failed, text, calls = run(nil, kinded(FuzzInt, FuzzInt))

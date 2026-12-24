@@ -59,7 +59,7 @@ func writeInfo(p *Program, funcs []Func, files *fileTable) Section {
 		if len(f.Vars) > 0 && f.File >= 0 {
 			// The frame base: the address of the frame (SPEC §16.4).
 			b = append(b, 1, dwOpCallFrameCFA)
-			b = appendVars(b, &s, f.Vars, offs)
+			b = appendVars(b, &s, f.Vars, frameBase{machineOf(p).fp, f.above(p)}, offs)
 			b = append(b, 0)
 		}
 	}

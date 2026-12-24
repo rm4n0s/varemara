@@ -2571,10 +2571,7 @@ var (
 
 type self struct{}
 
-// Go's `type Loop *Loop` (a pointer to itself) does not build through C: the
-// C that is written has `void **` for what is `void ***` (QUESTIONS 343), so
-// the cycle is a struct that points to itself.
-type Loop struct{ next *Loop }
+type Loop *Loop
 type Loopy any
 
 var loop1, loop2 Loop
@@ -2588,8 +2585,8 @@ type structWithSelfPtr struct {
 
 // makeCycles is Go's init: it makes the values with a cycle.
 func makeCycles() {
-	loop1.next = &loop2
-	loop2.next = &loop1
+	loop1 = &loop2
+	loop2 = &loop1
 
 	loopy1 = &loopy2
 	loopy2 = &loopy1

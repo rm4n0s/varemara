@@ -1,0 +1,25 @@
+package strings
+
+import (
+	"mem"
+	"testing"
+)
+
+// What FieldsFunc takes from context.temp while it runs goes back.
+func TestFieldsFuncGivesItsMemoryBack(t *testing.T) {
+	arena := mem.NewArena(64 * mem.KB) // as context.temp of a program
+	defer arena.Destroy()
+	context.temp = arena.Allocator()
+	text := Repeat("some words ", 100)
+	defer Free(text)
+	for range 200 {
+		list := FieldsFunc(text, func(r rune) bool { return r == ' ' })
+		if len(list) != 200 || list[199] != "words" {
+			t.Fatalf("%d fields", len(list))
+		}
+		free(list)
+		if used := arena.Used(); used != 0 {
+			t.Fatalf("%d bytes of context.temp are in use", used)
+		}
+	}
+}

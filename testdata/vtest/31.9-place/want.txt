@@ -1,0 +1,7 @@
+=== RUN   TestInAPlace
+--- PASS: TestInAPlace (0.00s)
+    place_test.vare:27: 8 bytes, line 0, main->Main->T.guarded->T.within->T.run->TestInAPlace
+    place_test.vare:27: 8 bytes, line 0, main->Main->T.guarded->T.within->T.run->TestInAPlace->named
+    place_test.vare:27: 8 bytes, line 24, main->Main->T.guarded->T.within->T.run->TestInAPlace
+PASS
+ok  	31.9-place

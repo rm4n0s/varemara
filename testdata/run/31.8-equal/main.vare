@@ -1,0 +1,62 @@
+// Two values in interfaces are compared, and used as the keys of a map, in a program with
+// the safety profile: the type of a value in an interface is never an interface, so that
+// is no recursion, and the program has a limit of its stack (SPEC §22.8, SP-2).
+//
+// covers: VR-3253
+package main
+
+import (
+	"mem"
+	"runtime"
+)
+
+type point struct{ x, y int }
+
+type named interface{ Name() string }
+
+type dog struct{ age int }
+
+func (d dog) Name() string { return "dog" }
+
+type cat string
+
+func (c cat) Name() string { return string(c) }
+
+var memory [1 << 14]byte
+var fixed mem.Fixed
+
+//vare:startup
+func start() mem.Allocator {
+	fixed = mem.NewFixed(memory[:])
+	return &fixed
+}
+
+func main() {
+	context.allocator = start()
+	values := []any{1, "one", point{1, 2}, 2.5, nil, point{1, 2}}
+	for i, v := range values {
+		same := 0
+		for _, w := range values {
+			if v == w {
+				same++
+			}
+		}
+		println(i, same)
+	}
+	seen := make(map[any]int)
+	for _, v := range values {
+		seen[v]++
+	}
+	println("keys", len(seen), seen[point{1, 2}], seen["one"], seen[2])
+	var a, b named = dog{3}, cat("cat")
+	println(a == b, a == named(dog{3}), b == named(cat("cat")))
+}
+
+var panicText [1024]byte
+
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	n := p.Text(panicText[:])
+	_, _ = runtime.FileWrite(2, panicText[:n])
+	runtime.Exit(2)
+}

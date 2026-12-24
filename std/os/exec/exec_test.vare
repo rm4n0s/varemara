@@ -36,6 +36,11 @@ func noShell() bool {
 	return err != nil
 }
 
+// emulated reports that the program runs in the emulator of another processor (SPEC
+// §23.5), which does not say when it could not start a program, and has its own
+// numbers for the signals above 31.
+func emulated() bool { return os.Getenv("VAREMARA_EMULATOR") != "" }
+
 // helper returns the command that runs the script with the arguments.
 func helper(script string, args ...string) Cmd {
 	all := make([dynamic]string, context.temp)
@@ -145,6 +150,9 @@ func TestCatGoodAndBadFile(t *testing.T) {
 }
 
 func TestNoExistExecutable(t *testing.T) {
+	if emulated() {
+		return
+	}
 	// Can't run a non-existent executable
 	cmd := Command("/no-exist-executable")
 	defer cmd.Free()
@@ -716,6 +724,9 @@ func TestAbsPathExec(t *testing.T) {
 
 // Calling Start twice is an error, regardless of outcome.
 func TestStart_twice(t *testing.T) {
+	if emulated() {
+		return
+	}
 	cmd := Command("/bin/nonesuch")
 	defer cmd.Free()
 	if err := cmd.Start(); err == nil || !err.HasRoute(Cmd.Start->StartProcess.NotExist) {
@@ -886,7 +897,7 @@ func TestLookPath(t *testing.T) {
 
 		// Clearing cmd.Err should let the execution proceed,
 		// and it should fail because it's not a valid binary.
-		if err := cmd.Run(); err == nil || !err.HasRoute(Cmd.Run->Cmd.Start->StartProcess.Failed) {
+		if err := cmd.Run(); !emulated() && (err == nil || !err.HasRoute(Cmd.Run->Cmd.Start->StartProcess.Failed)) {
 			t.Fatalf("Run returned %v; want error like ENOEXEC", err)
 		}
 		cmd.Free()
@@ -1022,7 +1033,7 @@ func TestFreeWaits(t *testing.T) {
 // TestFailedStartKeepsPipes is not in Go: the files of StdinPipe, StdoutPipe
 // and StderrPipe are the program's until Free, also when Start has failed.
 func TestFailedStartKeepsPipes(t *testing.T) {
-	if noShell() {
+	if noShell() || emulated() {
 		return
 	}
 	for _, path := range []string{"/no/such/program", "/bin/sh"} {

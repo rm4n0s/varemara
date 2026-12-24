@@ -9,6 +9,7 @@ import (
 	"io"
 	"mem"
 	"net/http/httptrace"
+	"net/url"
 	"sync"
 	"testing"
 )
@@ -141,6 +142,53 @@ func TestRequestTraceHooks(t *testing.T) {
 		}
 		if mode == http1Mode && !rec.idle[1] {
 			t.Errorf("%s: the second connection was not idle", mode)
+		}
+	}
+}
+
+// The hooks go with the request where the client makes another one of it: to the
+// place that a redirect names, and to the one that a user in the URL gets a
+// header for.
+func TestRequestTraceFollows(t *testing.T) {
+	cs := newServerMode(t, http1Mode, HandlerFunc(func(w ResponseWriter, r *Request) {
+		if r.URL.Path == "/from" {
+			Redirect(w, r, "/to", StatusFound)
+			return
+		}
+		_, _ = io.WriteString(w, "there")
+	}))
+	defer cs.Free()
+	for _, test := range []struct {
+		path, user string
+		hops       int
+	}{
+		{"/to", "", 1},
+		{"/from", "", 2},
+		{"/to", "gopher", 1},
+		{"/from", "gopher", 2},
+	} {
+		var rec hookLog
+		tr := traceOf(&rec)
+		req := newTestRequest(t, "GET", cs.url, nil)
+		req.URL.Path = test.path
+		if test.user != "" {
+			req.URL.User = url.User(test.user, req.Allocator())
+		}
+		req.Trace = tr
+		res, err := cs.c.Do(req)
+		if err != nil {
+			t.Fatalf("%s: %v", test.path, err)
+		}
+		if got := text(t, res); got != "there" {
+			t.Errorf("%s: body %q", test.path, got)
+		}
+		req.Free()
+		freeTrace(tr)
+		if n := rec.count("GotConn"); n != test.hops {
+			t.Errorf("%s with the user %q: GotConn called %d times; want %d", test.path, test.user, n, test.hops)
+		}
+		if n := rec.count("WroteRequest"); n != test.hops {
+			t.Errorf("%s with the user %q: WroteRequest called %d times; want %d", test.path, test.user, n, test.hops)
 		}
 	}
 }

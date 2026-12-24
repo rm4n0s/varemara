@@ -1,0 +1,4 @@
+# What the calls through reflect of the program reach: Value.Call and Value.CallSlice.
+std:reflect/call.vare: profile safety (SP-11): call through reflect: the compiler cannot know what is called
+std:reflect/type.vare: profile safety (SP-2): recursion: reflect.haveIdenticalType->reflect.haveIdenticalUnderlyingType->reflect.haveIdenticalType
+std:reflect/type.vare: profile safety (SP-8): a decision of 8 conditions: its coverage is measured up to 6

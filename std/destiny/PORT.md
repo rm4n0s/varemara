@@ -174,12 +174,12 @@ The package is no step of a route, so its tests are packages of their own, each 
 |---|---|---|
 | `std/destiny/cmd/destiny` | 8 | `cmd/destiny/main_test.go` (5 of 5), and 3 of its own |
 | `testdata/vtest/10.1-grow` | 7 | written for step 10.1 |
-| `testdata/vtest/10.2-branch` | 11 | `branch_test.go` (9 of 11; one more is in `10.3-tree`, one is left out), and 2 of its own |
+| `testdata/vtest/10.2-branch` | 12 | `branch_test.go` (9 of 11; one more is in `10.3-tree`, one is left out), and 3 of its own |
 | `testdata/vtest/10.3-tree` | 23 | `destiny_test.go` (19 of 19), 1 of `branch_test.go`, and 3 of its own |
 | `testdata/vtest/10.5-read` | 8 | written for step 10.5: `CountsBy`, `Find`, `HasRoute` of a tree, the drawing with names and metadata, two paths with one route, the memory that reading takes, reading while threads grow |
 | `testdata/vtest/10.6-filter` | 7 | `filter_test.go` (6 of 6), and 1 of its own |
 | `testdata/vtest/10.6-ask` | 11 | `ask_test.go` (7 of 7), and 4 of its own |
-| `testdata/vtest/10.7-dump` | 18 | `dump_test.go` (10 of 11), and 8 of its own |
+| `testdata/vtest/10.7-dump` | 21 | `dump_test.go` (10 of 11), and 11 of its own |
 | `testdata/vtest/10.7-compat` | 3 | written for steps 10.7 and 10.8: three recordings of the Go package, one with a tape, read here |
 | `testdata/vtest/10.8-tape` | 21 | `tape_test.go` (21 of 21) |
 | `testdata/vtest/10.9-fork` | 8 | `fork_test.go` (8 of 8) |

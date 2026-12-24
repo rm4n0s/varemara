@@ -1,0 +1,108 @@
+// A program whose panic handler (SPEC §22.10) writes everything that it is told, for
+// each kind of panic: its argument names the kind. TestHandlerKinds of internal/build
+// builds it once for each backend.
+package main
+
+import (
+	"os"
+	"runtime"
+)
+
+var text [1024]byte
+
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	println("kind", int(p.Kind), "message", p.Message)
+	println("at", p.File, p.Line)
+	println("numbers", p.A, p.B, p.C)
+	write("route ", p.Route(text[:]))
+	write("text ", p.Text(text[:]))
+	write("eight bytes ", p.Text(text[:8]))
+	println("nothing", p.Text(nil), p.Route(nil))
+	println("an allocator", context.allocator != nil, context.temp != nil)
+	runtime.Exit(45)
+}
+
+func write(what string, n int) {
+	print(what, n, ":")
+	_, _ = runtime.FileWrite(2, text[:n])
+	println()
+}
+
+type shape interface {
+	area() int
+}
+
+type square struct {
+	side int
+}
+
+func (s square) area() int { return s.side * s.side }
+
+type pair struct {
+	x []int
+}
+
+var (
+	noFunc  func() int
+	noShape shape
+	noPoint *square
+	list    = [3]int{1, 2, 3}
+	names   map[any]int
+)
+
+func five() int { return len(os.Args) + 3 }
+
+func work(kind string) int {
+	s := list[:]
+	switch kind {
+	case "divide":
+		return 7 / (five() - 5)
+	case "index":
+		return s[five()]
+	case "slice":
+		return len(s[1:five()])
+	case "slice2":
+		return len(s[five():2])
+	case "shift":
+		return 1 << (2 - five())
+	case "interface":
+		return noShape.area()
+	case "func":
+		return noFunc()
+	case "string":
+		return len(kind[five() : five()*2])
+	case "unsigned":
+		n := uint(five())
+		return s[n-6]
+	case "max":
+		return len(s[: 4 : five()-4])
+	case "nil":
+		return noPoint.side
+	case "call":
+		panic("no more: " + "stop")
+	case "memory":
+		return *new(int)
+	case "make":
+		return len(make([]int, 4-five()))
+	case "assert":
+		var x any = five()
+		return len(x.(string))
+	case "assertShape":
+		var x any = five()
+		return x.(shape).area()
+	case "compare":
+		var x, y any = pair{}, pair{}
+		if x == y {
+			return 1
+		}
+	case "hash":
+		return names[pair{}]
+	}
+	return 0
+}
+
+func main() {
+	context.allocator = nil
+	println(work(os.Args[1]))
+}

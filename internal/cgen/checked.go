@@ -400,6 +400,13 @@ func (g *generator) checkedStmt(s lower.Stmt) {
 	case *lower.Atomic:
 		g.checkedAtomic(s)
 
+	case *lower.NilCheck:
+		g.linef("if (%s == NULL) {", g.checkedExpr(s.Ptr))
+		g.depth++
+		g.checkedStmt(s.Panic())
+		g.depth--
+		g.linef("}")
+
 	case *lower.If:
 		g.linef("if (%s) {", g.checkedExpr(s.Cond))
 		inside(s.Then)
@@ -437,7 +444,7 @@ func (g *generator) checkedStmt(s lower.Stmt) {
 		for i, a := range s.Args[:min(len(s.Args), len(args))] {
 			args[i] = g.checkedExpr(&lower.Convert{To: lower.Int64Type, X: a})
 		}
-		g.linef("vr_panic(%s, %d, %s); /* %s */", g.ctx, int(s.Kind), strings.Join(args, ", "), s.Kind)
+		g.linef("vr_panic(%s, %d, %s); /* %s */", g.ctx, s.Number(), strings.Join(args, ", "), s.Kind)
 
 	default:
 		g.linef("%s;", g.lack("a statement"))

@@ -1,0 +1,21 @@
+// The least integer of 64 bits divided by -1, as a constant (SPEC §5, §7):
+// a constant has no width, so the quotient is the number 2^63, which a uint64
+// holds. The compiler gave the least integer back, as a processor does: the
+// program was refused, since that number fits no uint64, and a comparison
+// with 0 was false. Of two values the quotient wraps around (SPEC §7.1).
+// covers: VR-3134 VR-3135
+package main
+
+const least = -9223372036854775808
+
+const most = least / -1
+
+func main() {
+	var u uint64 = most
+	println(u, most > 0, least/-1 > 0, most-1 == 9223372036854775807, most == 1<<63)
+	println(least%-1, (least+1)/-1, least/1 == least, most/-1 == least, -most/-1 == most)
+	const r rune = -2147483648
+	println(int64(r)/-1, r%-1)
+	x, y := int64(least), int64(-1)
+	println(x/y, x%y, x/-1 == x)
+}

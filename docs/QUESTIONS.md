@@ -643,6 +643,8 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 
 **Not fixed, and found on the way.** An interface that is a constraint and has a method whose signature names an instance of a type that it constrains (`type Linker interface { Link(next *Chain[*Node]) }` with `type Chain[T Linker] struct`) is refused: the constraint is looked at while the interface is still being declared. Go accepts it. It is rare, the message points at the interface, and the fix is to look at constraints when the declarations are resolved; it waits for a step that touches generics again (11.7, `cmp.Ordered`).
 
+**Outcome (2026-12-23, a fix after step 33.3).** It is accepted now, as in Go (KNOWN-ISSUES KI-2). A constraint that is still being declared, or that is made of one, is compared when the declarations of the package are resolved, in both checkers. The programs are `testdata/run/33.R-constraint-names-itself` and `testdata/errors/33.R-constraint-names-itself.vare`.
+
 **What you may want instead.** The library's rule for an error that passes its starter by (the route starts at the thread it came back through); `-sanitize` and `-sanitize-threads` as one flag with a value (`-sanitize=thread`).
 
 ## 43. "Make sure that simd will be used when the ported function can have it" (2026-12-11, said during step 9.6)
@@ -4017,6 +4019,8 @@ Also chosen: `cant` stays a part of a function type, so `b.Write` as a value is 
 
 **If you choose otherwise.** A step of the fixes: lower a named pointer type that contains itself as `void *` with a cast at each dereference, and add `testdata/run` programs with `type Loop *Loop` (the three lines above) that both backends must print the same for; `TestDeepEqual` can then have Go's rows.
 
+**The outcome** (2026-12-23, a fix of M33). It is fixed, and it was more than the C: the compiler ended with a panic for most programs with such a type, natively too, as soon as something was read through it. The type is still cut where it comes back to itself, since a type of the lowered form has an end, and that gives one type several lowered ones. What is read from a variable, a field or an element, and what goes from one of the types to another, is now taken as the one lowered type of its type (`internal/lower/cut.go`), which is a conversion between pointers in the C and nothing in machine code. An array is cut at the pointer to what holds it, and not where a struct holds it. `testdata/run/33.R-pointer-to-itself` prints what the same program prints in Go, and `TestDeepEqual` has Go's `type Loop *Loop`.
+
 ## 345. How a made `Value` gives its memory back (2026-12-14, step 40.4)
 
 **The question.** A `Value` is a view that owns nothing (§24.6), and `New`, `Zero`, `MakeSlice`, `MakeMap`, `Append`, `Slice`, `Slice3` and `Convert` have to put a new value, a new slice header or a new map somewhere. Where, who owns it, and what gives it back?
@@ -4813,7 +4817,7 @@ The numbers are in the entry of the review in `docs/IMPLEMENTED.md`. They are ab
 
 **What I chose.** Left out: h2c in both directions (`Protocols.UnencryptedHTTP2` is accepted and has no effect; `SawClientPreface` stays for a connection that net/http read the preface of itself), HTTP/3, `GODEBUG`, `gotrack`, `ConfigureServer`/`ConfigureTransports` of x/net, `Transport.NewClientConn` of net/http. The tests that need `testing/synctest` run on a harness of real threads and a real clock with timeouts of 20 to 400 ms (`server_harness_test.vare`, `transport_harness_test.vare`); `TestServerRFC9218PrioritySmallPayload` (the exact order of frames) is left out. A GOAWAY of a connection error is sent and flushed on a thread (Go writes it to a buffer that is never flushed); a SETTINGS flood gets one acknowledgement flag, as Go does; the waits of the client for a token poll every 25 ms (`cancelPollInterval`) because a token cannot wake a futex; a read gives bytes or an error, never both, so `TestTransportBodyDoubleEndStream` is left out.
 
-**If you choose otherwise.** Port h2c (the `Upgrade` and the prior-knowledge preface: some 300 lines in `net/http/http2.go` and `server.go`); make `std/time` able to run on a fake clock and `std/net` pipes with a buffer size, which brings back the synctest tests; let `cancel.Token` wake a futex, which removes the polling.
+**If you choose otherwise.** Port h2c (the `Upgrade` and the prior-knowledge preface: some 340 lines in `net/http/http2.go` and `server.go`); make `std/time` able to run on a fake clock and `std/net` pipes with a buffer size, which brings back the synctest tests; let `cancel.Token` wake a futex, which removes the polling.
 
 ## 444. A program that imports `net/http` is about 1.1 MB larger with HTTP/2 (2026-12-15, step 41.8)
 
@@ -7807,3 +7811,865 @@ What stays C's and the machine's: a float that becomes a smaller float outside i
 **What I chose.** These limits are there against a program that hangs, not to measure. The four have limits that a busy machine keeps, and those of `varemara test` in the suite (`timeLimit`, `buildLimit`) are three times as long for every package, in place of one more name in the list. A program that hangs is found later: after 15 minutes in place of 5.
 
 **Not done.** A limit in processor time would not depend on the load, but a program that waits for ever uses none.
+
+## 1101. How the validator is laid out, and what it counts (2026-12-22, step 30.1)
+
+**The question.** The steps of M30 name the files, and leave open where the test over all programs stands, what a "table of data" is in the line that `varecheck` prints, and whether the validator is one more thing that has to say when a file has a mistake that the compiler's own reader does not look at.
+
+**What I chose.**
+- **One test, `check.TestEveryProgram`, builds each test program once and does everything with it** that the steps ask of every test program. A test of its own in each package would build 612 programs four times.
+- **A table of data is a `global` with `readonly`**, a constant value with an address. The variables that a program writes to are not counted, though step 30.6 compares their start values too. (Changed in step 30.6: question 1104.)
+- **The reader refuses more than the document asks of a reader**: a name that two things have, a start value of another type than its place, a list with too few parts. A validator that goes on with such a file would compare something that means nothing.
+- **The layout of the validator is in `CLAUDE.md`**, as that of the compiler is.
+
+**If you choose otherwise.** The counts are three lines in `cmd/varecheck/text.go`.
+
+## 1102. The model of the instructions without the manual (2026-12-22, step 30.3)
+
+**The question.** SPEC §22.5 says that the model "is written from the manual of the processor", and the step names its volume 2. The manual is not in the project, and an agent does not look for it on the machine or fetch it.
+
+**What I chose.**
+- **The model is written from general knowledge, and the processor decides**: each instruction of the shapes runs with 8744 sets of values, and all registers, the flags and the memory are compared. `VALIDATION.md` says so in these words, and names nothing as read from the manual.
+- **Where I was not sure what is defined, the model says "undefined"**: the flags behind a shift, a multiplication, a division, `neg` and `sbb`, and the upper half of `rax` behind a `lock cmpxchg` of 32 bits. Code that reads such a value is not shown. No shape does.
+- **One processor ran the test, an AMD Ryzen 9 6900HX.** The test runs wherever the tests run, so another machine adds its own.
+
+This is weaker than what §22.5 says: a difference between the manual and this processor, in a value that no test has, would not be seen. Somebody with the manual can go through `check/x86/model.go`, some 340 lines, one instruction after the other.
+
+**If you choose otherwise.** Put the manual under `reference/`, and a step compares the two. The sentence of §22.5 ("The model is written from the manual of the processor") stays until you decide; step 30.5 adds how it is today.
+
+## 1103. What "the same" means for a function (2026-12-22, step 30.4)
+
+**The question.** SPEC §22.5 says that the same values go to the same places in the same order, block by block. Three things are open: from where to where one compares, what an address can lead to, and what of the lowered form had no exact meaning.
+
+**What I chose.**
+- **Statement by statement**, each from a state in which nothing is known of the registers that a statement may change. The shapes keep nothing in a register between two statements, so this is enough, and it shows more than a comparison of whole blocks would: a statement cannot lean on what the one before it happened to leave.
+- **An address that the program worked out does not lead to what the code keeps for itself** (the return address, a value that waits for its call). The lowered form has no name for these places. A program with a wild pointer can reach them, and then the C and the native program differ anyway (SPEC §7.1). This is written in `VALIDATION.md` as taken for granted; it cannot be shown for one function alone.
+- **The result of a call goes to a variable of the function.** All 520,475 calls of the test programs do so. Otherwise the document would have to say whether the place is worked out before the call or after it, and the native backend does the one for a struct and the other for a number.
+- **Reads are compared too, not only by what they give:** code that reads an address which the statement does not read is not shown, and code that leaves a read out is not either.
+- **What the validator does not report is run with numbers.** The step asks that wrong code is reported. Many of the changed instructions make no difference (`add rax, rcx` with a 0 in `rcx`), and a list of them by hand would be a list of excuses. So the test runs both versions with random registers and memory; if one of them does something else, the test fails.
+
+**If you choose otherwise.** A comparison of whole blocks would need the values of the variables carried from statement to statement in `check/native/block.go`.
+
+## 1104. What is counted as a table, and how the start of a program is shown (2026-12-22, step 30.6)
+
+**The question.** The step compares constants, strings, the start values of variables and descriptions. SPEC §22.5 has one number for them ("38 of 38 tables of data") and one for the entry, and does not say what belongs to each. The code at the start of a program is assembly, which the validator does not read.
+
+**What I chose.**
+- **A table of data is every name that has bytes in the file and is no function**: each `data` and each `global` of the lowered form, those that a program writes to included. All are compared in the same way, so a number that leaves some out would say less than what is shown. This takes the place of the count of question 1101.
+- **The entry is shown when the file starts at `_start` and the bytes of `_start` have a call that leads to the function of the line `start`.** The search does not decode the assembly. It finds a wrong address, and it would not find assembly that jumps around the call; assembly is taken as written.
+- **`-entry` and `-base` are flags of `varecheck`**, since the lowered file does not say how an executable of a freestanding program was asked for. Step 30.8 puts them into the head of the file; the flags can go then.
+- **Names that the lowered form does not have are listed and are no mistake.** An assembly file may define what it wants. The list is short, and somebody who reads it sees a name that does not belong there.
+
+**If you choose otherwise.** The count is made in `Report.CountTables` (`check/native/report.go`) and in `counts` (`cmd/varecheck/text.go`).
+
+## 1105. What "the same" means for the C (2026-12-22, step 30.7)
+
+**The question.** The step asks for the meaning that C11 defines, and leaves open how the functions of the head get theirs, how names are found, and what of C11 is trusted besides `-fno-strict-aliasing`.
+
+**What I chose.**
+- **The functions of the head are operations.** The validator does not work out their text: it demands the text of the document and takes each function for the operation that it is named after. A test calls every one of them, built by gcc and by clang, and compares it with the term. So a wrong function in the head would be found by the tests of the validator, with the values that they have, and not by a build.
+- **A name follows from its place** (the order of the document), not from the rules for names that C or the head uses. A wrong name is then either a name that the C compiler refuses or one that belongs to another place, which is reported.
+- **The C is compared as a tree of statements** and not as a graph, since the subset has no jump. The question for the flags is what has to be right, and it has to ask exactly the flags that can be set.
+- **Trusted, and in `VALIDATION.md`**: the flag `-fno-strict-aliasing`, a loop that never ends (VR-3153, `-fno-finite-loops`), what C11 leaves to the compiler, and a variable that changed between `setjmp` and `longjmp`.
+- **One file of C.** The step has `varecheck -lowered file -c program.c`. A release with functions of `crypto` has a second one, `crypto.c`. It is refused as not shown, and not passed over. Step 30.8 meets it when `-checked` and `-release` go together: either the checked mode writes one file, or `-c` may be given twice and the names that both files use are compared too. I would write one file.
+- **The calls by address for `reflect`** are compared with a text that follows from the lines `shape`. `SHAPES-c.md` only named them; the rule is in it now, written from what the compiler writes.
+
+**If you choose otherwise.** To work out the head, the parser would need the rest of the operators of C, conditions and loops with numbers: the terms have what the short functions need, and the loops of `vr_sqrt` and `vr_bitlen_u64` would need a proof of their own.
+
+## 953. What a build with `-checked` leaves and builds (2026-12-22, step 30.8)
+
+**The question.** The step says what the validator is asked and that a build that is not shown leaves no output file. It does not say what happens to the file of an earlier build, how a release with functions of `crypto`, which is two files of C, is checked (question 1105), and what `taken` is when the validator knows functions and not files.
+
+**What I chose.**
+- **A native program is written under the name `<output>.unchecked`** and gets its own name when the validator has shown it, so that there is no moment in which an unchecked program has the name of the output. The file of an earlier build is taken away after a failed check and when the validator is missing or fails: it would pass for the result of the build. A program with mistakes leaves it, as every build does.
+- **The C is checked before the C compiler reads it**, and an object file before the C compiler links it.
+- **The checked mode writes one file of C**, and a release with functions of `crypto` builds all of it with the flags of those packages (`-O1`, no vectors). The other way is to let `varecheck` read two files and the names that they share. The whole program at `-O1` is slower, which the checked mode is anyway, and the code with secrets keeps its flags.
+- **The files that are taken as written stand in the lowered form** (lines `written`), since only the compiler knows them. The compiler's own C beside a program counts too: `start.c`, `threads.c`, and the file that compares the declarations with a header. The format of the file is version 2 now.
+- **`varecheck` has no flags `-entry` and `-base` any more**: the lowered form has them.
+- **`-v` of `varemara test` says nothing of the check**: there the flag is about the tests.
+
+**If you choose otherwise.** `internal/build/checked.go` has all of it but the flags of `crypto`, which are in `Build` and `freestandingC`.
+
+## 954. The largest type (2026-12-23, found while M31 was written, fixed at the end of M30)
+
+A type had no largest size. The size of `[1 << 62]int` wrapped around to 0, so `new([1 << 62]int)` gave a block of no bytes and said that it went well, and with `struct { a [1 << 61]int; b int }` an assignment to `b` wrote into memory that the program never got. gcc refused the C of such a program, the native backend built it. The spec said nothing of it.
+
+**What I chose.** A type has at most 2^50 bytes, which is Go's limit on the same machines, and a larger one is an error where it is written: `type [4611686018427387904]int is larger than the address space`. A part that is too large itself is reported alone, not again with the struct that holds it; an instance of a generic is checked with its types. Every type below the limit is allowed: `new` returns nil and `false` for one that the machine has no room for, and a variable of a package that is larger than 2 GB is still refused when the program is linked.
+
+**If you choose otherwise.** The limit is `MaxSize` in `internal/types/sizes.go` and in `std/vare/types/sizes.vare`.
+
+## 956. What `varecheck` alone notices of a changed backend (2026-12-24, step 30.9)
+
+**The question.** The step asks for the share of the changes of `internal/native` and `internal/cgen` that the validator alone reports, with `varecheck` over the thirty programs as the only test. A test that builds programs and compares them also fails when the compiler itself does: it panics, does not end, or refuses its own code. That is no wrong output, and the validator has seen nothing. The two backends have more than 15,000 changes, and each needs a compiler of its own and thirty programs.
+
+**What I chose.**
+- **Only what `varecheck` says counts for it.** `scripts/validator-alone.sh` is the command of the measurement: it compiles the thirty programs with `-checked`, hands each to `varecheck`, and stops there. No program runs and no C compiler starts. A compiler that fails is a column of its own in `VALIDATION.md`.
+- **A sample.** Every so many changes, over all the files of a backend, and `VALIDATION.md` names the number and how far such a share can be off. The verdicts are kept, so a run with a smaller number goes on from them.
+- **Changes that make no other output are a column of their own.** The script keeps the sum of what the right compiler writes for each program. Nobody who reads the outputs could notice such a change: it is in code that the checked mode does not reach (vectors, the generator of the ordinary mode, debug information) or that these programs do not.
+
+**If you choose otherwise.** `scripts/mutants.sh internal/native -test 'scripts/validator-alone.sh native -log FILE'` without `-sample` makes all of them; it takes days on this machine.
+
+## 957. The mutants of the validator itself (2026-12-24, step 30.9)
+
+**The question.** The step asks for the mutants of `check/` with the floor of 90%. The validator has some 10,700 changes, and the tests of each build programs and look at the validator's answers for thousands of changed instructions: in the way of `scripts/mutants.sh` that is days.
+
+**What I chose.** The step gives the script the package `check`, with the tests of its packages and of `cmd/varecheck`, and records no row. The tests that `check/` lacked, and the count itself, are commits behind this step (`M30 fix: ...`), and the row of `MUTATION.md` comes with them, for the commit that it holds for (b3a07641): 9790 changes, 9374 noticed, 97 alive, 319 the same program, 99.0%, and no package below 98%. The commit of this step has not been counted, and its share is lower: it lacks the tests that were written for that row.
+
+Most of these verdicts come from one build that holds all changes, and not from the script. That build called changes killed that no test notices, and was repaired; the script then ran 655 changes by itself, and `MUTATION.md` says which and what came of it. The 97 are changes whose tests did not end in time in the first count: they count as alive until the script has run them. If they turn out killed, the row is written again.
+
+**If you choose otherwise.** `scripts/mutants.sh check -record` makes the count in the way of the other packages.
+
+## 958. Who decides that changed machine code does the same (2026-12-24, step 30.9)
+
+**The question.** Each change that the validator does not report is to be looked at: it makes no difference, or the validator has a hole. The thirty programs have some 7.4 million changes, and of every 23rd alone 12,486 are left over: nobody reads them one by one.
+
+**What I chose.** `TestFaults` decides it by running both pieces of code with the validator's model of the instructions, twelve times with other registers and another memory, and comparing the calls, what is written outside of the frame, and the result. A difference is a hole, and the test fails. Of what is left Claude has read about forty examples, over the most frequent pairs of instructions, and `VALIDATION.md` has their reasons. Twelve runs are no proof: a change that shows itself for a rare value only would be taken for one that makes no difference. The validator, which looks at all values, would have to be wrong at the same place for that to hide something.
+
+**If you choose otherwise.** `sameWhenRun` in `check/native/concrete_test.go` has the number of the runs; `scripts/check-faults.sh -list FILE` writes the changes that are left.
+
+## 959. The lines `#line` of the C are not compared (2026-12-24, the fixes behind step 30.9)
+
+**The question.** Three changes of the C backend wrote other lines `#line`: one more, one less, or one without the name of its file. `varecheck` leaves these lines out, so it reported none of them. The lowered form has the position of each statement, so they could be compared.
+
+**What I chose.** They stay out, and `VALIDATION.md` says so. SPEC §22.5 lists what is shown for the C: the text of the head, the types, and what the statements do. A wrong `#line` changes none of that; it misleads who reads a message or steps through the program. The tests of the C backend compare whole files of C and notice each of the three.
+
+**If you choose otherwise.** `lineDirective` in `check/c/lex.go` finds the lines; the positions are in `Pos` of `check/lowered`.
+
+## 1701. The least integer of 64 bits divided by -1, as a constant (2026-12-23, the review of M30)
+
+**The question.** `const most = -9223372036854775808 / -1` was the least integer again, and not 2^63: `var u uint64 = most` was refused, and `most > 0` was false. The compiler works constants out with Go's package `go/constant`, which divides two integers that fit 64 bits as a processor does, and Go 1.27 itself compiles the same line to the same wrong number. The spec says of constants that they are Go's (§5, §7), and Go's specification says that a constant expression is always evaluated exactly. So what Go's compiler does here is a mistake of Go against its own specification, and the question is whether the language keeps the mistake.
+
+**What I chose.** No: the quotient of a constant by -1 is its negation, worked out exactly. An untyped constant is then 2^63, and a typed one is the diagnostic that `-x` already was: `constant 9223372036854775808 overflows int64`. Nothing changes for two values: the least integer divided by -1 is itself when the program runs (§7.1). The package of the constants stays Go's file, in the compiler and in `std/vare/types/internal/constant`, which is compared with Go's bit for bit; the two checkers ask it for the negation.
+
+**If you choose otherwise.** The four lines are in `binary` of `internal/types/expr.go` and of `std/vare/types/expr.vare`; the tests are `testdata/run/30.10-const-least` and `testdata/errors/30.10-constants.vare`.
+
+## 1702. An error that a deferred call returns (2026-12-23, the review of M30)
+
+**The question.** `defer report()` of a function that returns an `error` (no cant function: that one is refused, §9.1) drops the results of the call (§7). §9.6 says who frees an error that nothing takes for `_ = f()`, for `v, _ := f()` and for a call that is a statement, and says nothing of a deferred call. The compiler freed none: every deferred call that returned an error left its block behind, which the leak sanitizer and a tracking allocator show.
+
+**What I chose.** A deferred call is a call that is a statement, at the moment when it runs: an error among its results is freed when the call has returned, on every way out of the block that runs the call. That is the reading that leaves an error with one holder or none (§9.6); the other one, a diagnostic for `defer f()` of a function with an error among its results, would refuse programs that are fine today.
+
+**If you choose otherwise.** `deferStmt` and `runPending` in `internal/lower/defer.go` (the field `errs` of a pending call); the rule is VR-3179 in SPEC §9.6, and the test `testdata/run/30.10-defer-error`.
+
+## 1703. An error on its way when a later `try` fails (2026-12-23, the review of M30)
+
+**The question.** In `a, n := give(), try count()` the error of `give` is worked out first and has no holder yet when `count` fails: `a` gets its values only when all of them are there (§7.1). §9.6 says that an error has one holder at a time and does not say what becomes of this one. The compiler lost it: the function returned the error of the `try`, and the block of the other stayed allocated, with nothing in the program that could free it. The same held for an assignment, a `return` with several values, `append` with several values, and the arguments for a parameter that has the type `error` through a type parameter; and for an error that the statement reads out of a variable, a field or a map, which had left its place nil by then.
+
+**What I chose.** The error is freed on that way out, and the place that it was read from stays nil: the move has happened, the statement that wanted the error did not. While a later operand of the statement has a `try`, the error waits in a hidden variable of the block, which holds it like any variable of the type `error` (so the free is the one of §9.6, in its place among the deferred calls), and is taken out of it when every operand is worked out. A statement without such a `try` is lowered as before.
+
+**A composite literal** is question 1709.
+
+**If you choose otherwise.** `movedOperands`, `takesError` and `anyMayFail` in `internal/lower/errlife.go`; the rule is VR-3180 in SPEC §9.6, and the test `testdata/run/30.10-error-moving`.
+
+## 1704. An output that is a directory (2026-12-23, the review of M30)
+
+**The question.** `varemara build -o out` with a directory `out`. The spec says what a build writes and not what it does to something that has the name already. The native backend removes the old program first, so that a program that runs is not written into, and took an empty directory for one: the directory was gone, and a program had its name. A directory with something in it was an error (`directory not empty`), and through C the linker refuses both. A build with `-checked` that wrote no program did the same when it removed "the file of an earlier build" (§22.4): an empty directory with the name of the output was removed.
+
+**What I chose.** A directory is never removed and never replaced. The native backend reports it before it writes anything (`the output is a directory: a program is written as a file`, the tag `OutputIsDirectory`), and the checked mode removes only what is no directory. `go build -o dir` writes the program into the directory; that would be a new rule of the language's tools, and I did not make it.
+
+**If you choose otherwise.** `writeProgram` in `internal/build/native.go` and `removeProgram` in `internal/build/checked.go`; the tests are the row "an output that is a directory" of `TestBuildErrors` and `TestCheckedKeepsADirectory`.
+
+## 1705. A parameter with the name of a type parameter (2026-12-23, the review of M30)
+
+**The question.** `func f[a any](a a) {}` was accepted: the type parameters stand in a scope of their own around the one of the function, so the parameter `a` hid the type parameter. Go refuses it (`a redeclared in this block`), because there the type parameters are names of the block of the function. §5.3 says that type parameters are "written as in Go" and did not say whose names they are. The same held for a result, for the receiver of a method of a generic type (`func (T Box[T]) m()`), and for `var T int`, `const T`, `type T` and `T := x` directly in the body.
+
+**What I chose.** Go's rule, in both front ends, with Go's positions: each of them is `T redeclared in this block (the other declaration is at …)`, and `T := x` is `cannot assign to T`, as Go says it. The receiver, the parameters and the results are reported where the function is declared, whether it is used or not; a declaration in the body with its copy, as everything in a body is (P31). A block inside the function, a function literal, a function type and a field may have the name, as in Go.
+
+**If you choose otherwise.** `paramsAgain` (`typeparam.go`), `Scope.typeParam` (`scope.go`) and its two callers, `declare` and `shortVarDecl`, in `internal/types` and the same in `std/vare/types`; the rule is VR-3181, the test `testdata/errors/30.10-type-parameter-names.vare`. No file of the repository had such a name.
+
+## 1706. A call that is only looked at, in the value of a variable of a package (2026-12-23, the review of M30)
+
+**The question.** `var first = lines(give())` outside every function: the error that `give` returns is only looked at, and §9.6 says that the block holds it until it ends. There is no block. The compiler gave it no holder at all and never freed it: the leak sanitizer reported every such error when the program ended, and a program that is built with `-sanitize` ended with the code of a leak.
+
+**What I chose.** The value of the variable is the block: the error is held until the variables of the declaration have their value, and is freed then. So `var n = len(name(give()))` may look at a view of the error (`err.String`, `err.Keys`) while the value is worked out, and a variable that keeps such a view, `var file = name(give())`, keeps a view of memory that is gone, as a function does that returns one (§9.6, nothing checks it).
+
+**What I tried first.** A hidden variable of the package that holds the error as long as the program runs, which would keep such views good. The memory is then never freed, only reachable, and not even that in every build: the sanitized build of strict C (§22.11) with gcc reported the leak again, though the C had the variable and the store. I did not find out why for certain; a C compiler may remove a static variable whose value it never needs to read back, and builds with a sanitizer are optimized (`-O1`).
+
+**If you choose otherwise.** `lowerInits` in `internal/lower/lower.go` lowers each value in a block of its own (`lowerInit`); the rule is VR-3182 in SPEC §9.6, and the test `testdata/run/30.10-package-looked-at`, which the sanitized builds of the tests run.
+
+## 1707. The directory of `varemara run` when a signal ends the compiler (2026-12-23, the review of M30)
+
+**The question.** `varemara run` builds the program into a directory `varemara-run-…` among the temporary files and removes it when the program has ended. Ctrl-C in a terminal sends SIGINT to the program and to the compiler, and the compiler ended at once, as every Go program does: the directory stayed, with the program in it, once for every run that was stopped that way (a server, a program that waits). The spec said nothing of that directory.
+
+**What I chose.** The compiler removes the directory when a SIGINT, a SIGTERM or a SIGHUP reaches it during `run`, and then ends by the same signal, so that a shell sees what it saw before. A signal that the compiler was started to ignore, as under `nohup`, stays ignored, and the directory stays until the program has ended. The compiler does not wait for the program and sends it nothing: the terminal has sent it the signal, and the system keeps the file of a program that still runs. The other way, Go's (`go run` ignores the signal and waits for the program), would change what `varemara run` returns when a program handles the signal, and would make a compiler that got SIGTERM alone wait for a program that got none.
+
+**What is not covered.** The other commands were as they were until question 1713, which has them. (This paragraph said that `varemara test` takes these signals itself while a test program runs. That was wrong: only the tool of `test -fuzz` is run that way, by `runProgramGroup`.)
+
+**Since step 33.1** every command watches the signals (`cmd/varemara/session.go`, SPEC §22.14), so `signalWatch` is gone: `run` hands SIGTERM and SIGHUP on to the program, leaves SIGINT to it, waits for it, removes the directory and has its exit code, 128 plus the number for a program that the signal ended.
+
+**If you choose otherwise.** `session.pass` in `cmd/varemara/session.go`; the rule is VR-3183 in SPEC §16.1, and the test `TestRunLeavesNothingAtASignal` in `cmd/varemara/runsignal_test.go`.
+
+## 1708. A method value that a loop makes again (2026-12-23, the review of M30)
+
+**The question.** `for i := range 3 { gets[i] = xs[i].Get }`, and then `gets[0]()`. §5.2 says that the receiver is worked out when the value is made, a copy of `x` "as it is then" for a value receiver and the address of `x` for a pointer receiver, and that the value is valid while the function that made it runs. §21 says that the receiver is in a hidden variable of the function. It is one variable for each place in the source, so the three values of the loop share it: all of them call `Get` with `xs[2]`, and with a pointer receiver all of them change `xs[2]` (Go gives each its own receiver, on its heap). The spec said this of an interface that a loop fills (§5.1) and of `&T{...}` in a loop (§5), and not of a method value.
+
+**What I chose.** The compiler stays as it is, and §5.2 says it: a place that runs again writes its hidden variable again, and a value of an earlier pass calls the method with the receiver of the last pass. A receiver of its own for every pass needs memory for every pass, which making a function value never takes (P13); `clone(x.m)` is the way to keep one, as it is for a closure that must outlive its variables.
+
+**If you choose otherwise.** `methodValue` in `internal/lower/closure.go` (`hiddenPlace`); the rule is VR-3184, and the test `testdata/run/30.10-method-value-loop`, which would then print 10 20 30 and 11 21 31 in its first two lines.
+
+## 1709. A `try` that fails while a composite literal is built (2026-12-23, the review of M30)
+
+**The question.** `h := Holder{give(), try count()}`: the error of `give` is in the literal when `count` fails, and the literal is in nobody's hands. Question 1703 left it there, with the reason that an error in a field is never freed by itself and that the compiler cannot follow a literal to where it goes. The same block stays behind for a literal of an array, a slice, a dynamic array and a map, for a literal inside a literal, and for `h, n := Holder{give(), 0}, try count()`, where the literal is built and a later operand fails. A literal of a dynamic array or of a map leaves its own memory behind too (§11.3), with or without errors in it, and the program has no name to free it by.
+
+**What I chose.** While a literal is built, and until every operand of the statement that it is an operand of is worked out, nothing of the program can reach it: a failing `try` in that time frees the errors that its elements took (also through a literal that is an element, `&T{...}` included, and in an interface that the error went into), and gives the memory of a literal of a dynamic array or of a map back. Each of them has a hidden variable of the block for that time, which is cleared when somebody has the literal. A call among the elements is different: it may keep or free what it is given, so a literal among its arguments is watched over only until the call has its arguments, and what the call returned is never freed. An error that an assignment moves into an interface beside a later `try` (`a, n = give(), try count()` with `a` an `any`) is freed the same way; 1703 had left that out without saying so.
+
+**What is not covered.** A literal that is neither built any more nor an operand of the statement when the `try` fails, as the one that is indexed in `[]error{give()}[try at()]`: its errors are in elements, and stay there.
+
+**If you choose otherwise.** `litGuards`, `guardLit`, `guardError` and `guardMemory` in `internal/lower/errlife.go`, called by `element`, `compositeLit` and `hiddenVar` (`expr.go`), `mapLit` and `dynamicLit` (`map.go`) and `movedOperands`; the rules are VR-3185 and VR-3186 in SPEC §9.6, and the test `testdata/run/30.10-literal-unfinished`.
+
+## 1710. A slice literal that a loop writes again (2026-12-23, the review of M30)
+
+**The question.** `for i := range 3 { rows[i] = []int{i, i * 10} }` leaves three rows that are one array: `rows[0][1]` is 20. The elements of a slice literal are a hidden variable of the function, one for each place in the source (§5.2 and §11.2 say whose memory they are, for a clone and for a `return`), and the loop writes it again in every pass. The spec said what a loop does to `&T{...}`, to an interface and, since question 1708, to a method value, and not to a slice literal; the two guides said nothing of a loop either. Go gives every evaluation of the literal a new array.
+
+**What I chose.** The compiler stays as it is: a slice literal takes no memory (§11.3), and an array for every pass would need some. §5 says it now beside `&T{...}`, both guides show the loop with a slice literal and with a method value and what to write in its place, and `varemara vet` reports the two where a loop collects them (question 1712).
+
+**If you choose otherwise.** `sliceLit` in `internal/lower/expr.go` (`hiddenPlace`); a literal in a loop would be a dynamic array without a name that somebody must free, which is what `[dynamic]T{...}` is for. The rule is VR-3187, and the test `testdata/run/30.10-slice-literal-loop`.
+
+**Found on the way.** The example of `clear` in the guide freed a slice literal (`row := []int{1, 2, 3}` and `defer free(row)`), which `vet` reports and the address sanitizer stops; natively the free of an address of the stack went unnoticed. The `free` is gone, and the test of the documents now runs every example that frees something under the sanitizers too.
+
+## 1711. The order of the variables of a package, and a constant (2026-12-23, the review of M30)
+
+**The question.** `var v0 = initv0()`, then `var v1 = initv1()`, then `const c = "c"`, where `initv0` reads `c`: the program gave `v1` its value first. The checker takes the order from Go (`internal/types/initorder.go` is Go's algorithm: the object with the fewest things to wait for comes first, then the order of the source), and a constant was an object to wait for like a variable, so `v0` waited for `c` while `v1` waited for nothing. Go had the same mistake and repaired it (go.dev/issue/66575: all constants are taken first). The spec said nothing of the order among the variables of one package, only that they have their values before `init` runs (§6).
+
+**What I chose.** Go's rule with Go's repair, in both front ends (`internal/types` and `std/vare/types`): a constant never holds a variable back. §6 has the rule now (VR-3188): the order of the source, each variable after the variables that its value needs, itself or through the functions that it names. Any other order would make the two languages differ where a program that is moved from Go cannot see it.
+
+**If you choose otherwise.** `nodeQueue.Less` in `internal/types/initorder.go` and in `std/vare/types/initorder.vare`; the tests are `TestInitOrderConstants` (`internal/types/stmt_test.go`), three rows of `TestInitOrder` (`std/vare/types/check_test.vare`) and `testdata/run/30.10-init-order-constant`, which printed `second` before `first`.
+
+## 1712. Whether `varemara vet` can report what a loop shares (2026-12-23, the review of M30)
+
+**The question.** Questions 1708 and 1710 leave the compiler as it is: a method value and a slice literal that a loop makes again share one hidden variable. The mistake is silent (`rows[0][1]` is 20, every function calls `Get` with the last counter). Can `vet` find it without reporting code that is right?
+
+**What I chose.** Yes, for the form in which the loop keeps one for every pass, and only there. The new check `loopshare` reports a slice literal with elements, or a method value, that is an argument of `append` to something that is declared outside the loop, or that is assigned to an element of such a thing (also inside a literal of a struct or an array that is appended or assigned). It is silent unless all of this holds: the literal or the receiver, and the index of the element, name a variable that the loop declares or changes, or call something (a literal of constants and a receiver that stays are the same in every pass, and one index is one place); the block of the statement does not end with `return`, `fail` or `break`; and no other statement of the loop gives the collection a value, clears it, frees it or takes its address (a loop that uses its collection up in every pass). It does not look into a function literal or follow a value through a variable (`row := []int{i}; rows = append(rows, row)` is not found), so it misses cases; what it reports I could not make right code out of. Run over the library, the tools and the examples it reports nothing.
+
+**What it does not do.** `&T{...}` and a value that goes into an interface share their hidden variable in the same way (§5, §5.1). They are not reported: a pointer that is appended in a loop is very often meant to be the one variable (`&item` of a table), and an interface that holds a number or a string is copied out again by most code, so a finding there would be wrong more often than right.
+
+**If you choose otherwise.** `tools/vet/checks/loopshare.vare`, its fixture `testdata/loopshare/p.vare` with the findings and the code that is none, and the name in `checks.vare`; the rule is VR-3189 in SPEC §25.2.
+
+## 1713. The directories of `test`, `test -fuzz`, `destiny` and `build` when a signal ends the compiler (2026-12-23, the review of M30)
+
+**The question.** Question 1707 gave `varemara run` a directory that a signal removes, and left the other commands. Tried with the compiler of that day: a SIGTERM while a test of `varemara test` runs leaves `varemara-test-…` with the program of the tests in it; a SIGINT to the group of `varemara build -backend c` while the C compiler works leaves `varemara-build-…` with the C that was written; a SIGTERM while `varemara destiny` builds its tool leaves `varemara-destiny-…`. `test -fuzz` is the same code until its tool runs, which ends its workers and lets the compiler remove the directory (`runProgramGroup`). And `run` itself left `varemara-build-…` when the signal came while the C compiler worked: only the directory of the program was watched.
+
+**What I chose.** The same as for `run`, for each of them: the compiler removes what the command made among the temporary files and ends by the signal. A command has one directory there, made after the watch of the signals has started, and everything else is inside it: `varemara test dir/...` tests several packages at once, each in a directory of its own inside the one of the command, and a build writes its own directories (`varemara-build-…` of a build through C, `varemara-checked-…` of the checked mode) where the command tells it to, by the new `build.Options.TempDir`. So one directory is removed, by one watch, however many packages are built at the moment. `varemara build` makes such a directory only for a build that needs one (not native, or checked): a native build writes nothing among the temporary files, and still works where there is no place for them. The C compiler that got the signal too may write a last file while the directory is removed, so the removal is tried again for a fifth of a second. The C compiler has files of its own among the temporary files (`cc….s`, `cc….o`), which it removes itself at a signal, but perhaps after `varemara` has ended, and not at all when it is killed: a build gives it its own directory for them (`TMPDIR`), since 2026-12-24, when the whole run of M30 found such a file.
+
+**What is not covered.** A SIGKILL, which nothing can take. The C compiler and the test programs are not ended by the compiler: a signal from a terminal reaches them by itself, and after a signal to the compiler alone they run on until they are done, the C compiler into a directory that is gone. Between the end of the watch of `test -fuzz` and the start of its tool, which watches the signals itself, a signal ends the compiler with the directory left; that is a few instructions. The two short directories of `internal/build` that no option reaches (`varemara-probe-…`, where a C compiler is asked once whether it links the undefined-behaviour sanitizer, and `varemara-headers-…` of `varemara dev check`) are as they were, and so are the directories `new-…` that the first use of a tool makes in the cache of the compiler, which is no place of temporary files (`internal/build/tool.go`).
+
+**Since step 33.1** a signal ends the context of the command (`cmd/varemara/session.go`, SPEC §22.14): the build stops, the C compiler and the programs of the tests are ended, and every directory is removed by the function that made it. The one directory of a command, `signalWatch` and `build.Options.TempDir` are gone with that; the exit code is 128 plus the number of the signal.
+
+**If you choose otherwise.** `session` in `cmd/varemara/session.go` and `Options.Context` in `internal/build/build.go`. The rule is VR-3190 in SPEC §16.1, and the tests are the rows of `TestRunLeavesNothingAtASignal` in `cmd/varemara/runsignal_test.go`.
+
+## 1714. The cache and another directory of modules (2026-12-23, the review of M30)
+
+**The question.** An entry of the cache lists the files that its build read, and is good while they are as they were. A program whose modules came from the directory of modules is built again with another such directory (`Loader.ModDir` in a test, or another `XDG_CACHE_HOME` while the cache is elsewhere, `-cache local`): the old directory still has its files, so the entry is good and the program is served, also when the new directory has none of the modules, where a build without the cache ends with `ModuleNotOnMachine`.
+
+**What I chose (the session's answer to the second report).** It stays. `vare.sum` is an input of every entry and pins the content of each module, so the program that is served is the one that the build would make from the modules that `vare.sum` names; the only difference is that modules which are missing in the new directory go unnoticed. The directory in the key would change the key of every entry, which `TestCacheMemSites` and `TestCacheCounters` keep as it was on purpose. A directory `vendor/<path>` that a program gets later is another matter and builds again (`TestCacheModules`).
+
+**If you choose otherwise.** `entryName` in `internal/build/cache.go`: the directory of modules as a part of the key (`opts.Loader.ModDir`, or `modpkg.CacheDir()`), and the two tests that compare the key with the one of earlier compilers.
+
+## 1715. What a signal leaves in the cache of the tools (2026-12-23, the review of M30)
+
+**The question.** The first use of a tool writes into the cache of the compiler under a name `new-…` and renames it when it is whole (§25: `src`, `std`, and the program in `bin`). Tried: a SIGTERM to `varemara vet .` with an empty cache, while the tool is built, leaves `tools/<hash>/bin/new-2465627263` there, and nothing ever removes it. It is not among the temporary files, so question 1713 does not reach it, and the directory must be in the cache for the rename.
+
+**What I chose.** The next call that writes at the same place removes every directory `new-…` there that is older than an hour (`sweep` in `internal/build/tool.go`). The directory of a call that is at work, in this process or another, is younger and stays; a build of a tool takes seconds, and minutes on a machine that is busy. This also takes away what a SIGKILL or a crash left, which a watch of the signals could not. The other way, the watch of question 1713, would need the command to know the directories that `internal/build` makes inside the cache, and would still miss those two.
+
+**What is not covered.** The cache of another compiler (another hash) is not visited, so what was left there stays until `varemara dev cache clean`, as the whole of that directory does.
+
+**If you choose otherwise.** `sweep` and `staleAfter`; the rule is VR-3191 in SPEC §25, the test `TestToolSweep`.
+
+## 1716. What `varemara cant` and `varemara routes` do not follow (2026-12-23, the review of M30)
+
+**The question.** Three things that I tried or read and did not change, because each is a choice about what the tree should say.
+
+1. `varemara cant` follows an error from a call into a variable and from there to `fail e` or a `return` (§16.1, VR-1422). It does not follow it when the variable is assigned inside a function literal (`var e error; func() { e = f7() }(); fail e`, and the same with a result that has a name and a deferred literal, `defer func() { if err == nil { err = fd() } }()`), nor through a field (`h.e = ff(); fail h.e`) or an element (`es[0] = fg(); e := es[0]; fail e`). For each of the four `varemara cant` prints the name of the function and nothing below it, and the program gets the errors with the routes `c7->c7.func1->f7.T7`, `cd->cd.func1->fd.TD`, `cf->ff.TF` and `cg->fg.TG`.
+2. `-routes` could not say the first two exactly even if the tree had them: a literal that is passed to another function and called there has that function in its route.
+3. `varemara routes` follows a call of a function value into the functions that the declaration around it names, when it names any (§28.9, VR-3092; `candidates` in `internal/routes/open.go`). The declaration may call a parameter and also name a function of that type (`if f == nil { f = fallback }; f()`): the route is then the one of `fallback` alone, and what a caller passes is not an open route. I read this and did not try it; it is what the rule says.
+
+**What I chose.** Nothing is changed. For 1, following a field or an element by the variable that holds it would also name functions whose error the function handled (two fields, one of them handled), which VR-1423 forbids, and a literal needs the decision of 2. For 3 the rule would have to tell a value that the declaration made from one that it was given.
+
+**If you choose otherwise.** `passing` (`look`, `assign`, `out`) and `passOn` in `internal/routes/tree.go`, and `walk` in `graph.go`, which gives every function literal a `passing` of its own; `candidates` and `named` in `open.go`. The program of the four cases is in the report of the review.
+
+## 1717. A comparison with a NaN after another one, and gcc 16.2 (2026-12-23, the review of M30)
+
+**The question.** `if a < b { ... }` and then `if !(a >= b) && !(a == b) { ... }`, with `b` a NaN: the second condition is true (§7.1, IEEE 754), and the native backend, clang, and gcc without its optimizer say so. A program built with `-sanitize` by gcc 16.2.1 (the C of either kind, `-strict-c` or not) takes the second branch for no NaN: `testdata/run/30.10-nan-after-compare` printed 96 and 64 where it prints 224 and 448. The C that the backend writes is right (`t_1 = !(a >= b); if (t_1) { t_1 = !(a == b); }`). The same C by hand, with `-O1` or `-O2` and no other flag, is wrong with that gcc and right with `-O0` and with clang; it is right again with `-fno-thread-jumps`, with `-fno-tree-dominator-opts`, and with `-fno-trapping-math`. So the optimizer of gcc takes the answer of `a >= b` from the earlier `a < b` as if no NaN were there. A release (`-O2`) of the test program happened to be right; nothing says that every release is.
+
+**What I chose.** `-fno-trapping-math` for every build with the optimizer of the C compiler, where the compiler knows the flag, as `-fno-optimize-crc` is there for the other mistake of this gcc. The flag says that an operation on floats raises nothing that the program could see, which is true of every Varemara program (the language has no way to look at the flags of the processor or to ask for a trap) and is what clang assumes. With it gcc has the comparisons that are true for a NaN and uses them. `-fno-thread-jumps` would also do, and takes an optimization away from all code, floats or not.
+
+**What is not known.** Whether gcc has other places where it is wrong about a NaN with the default; the test program and the probes of the review (all six comparisons of float64 and float32 with NaN, infinities and both zeros, as values and as conditions) are right with the flag in `-sanitize`, and were right in a release without it.
+
+**If you choose otherwise.** `noTrappingMath` in `internal/build/cc.go` (`ccFlags`); the rule is VR-3192 in SPEC §16.5, the tests `testdata/run/30.10-nan-after-compare` and `TestCCFlags`.
+
+## 2101. An error with 4 GiB of metadata (2026-12-23, the review of M30)
+
+**The question.** An error keeps a string of its metadata as the place of the bytes in its block and their number, 32 bits each (`runtime.Value`). Nothing looked at the size: with 4 GiB of strings in one `fail` the two numbers ran into each other, and reading the string would have read outside the block. The spec named no limit.
+
+**What I chose.** The block of an error has less than 4 GiB. A `fail` that would need more makes the reduced error (SPEC §9.4), as it does when the allocator has no memory, without asking the allocator; an error that is read from JSON does the same. The tag and the message are there, the metadata and the route are not. A `Value` of three words would have no limit and would make every error larger for a case that no program has.
+
+**If you choose otherwise.** `maxRecord` in `std/runtime/error.vare`; the rule is VR-3193, the test `std/runtime/error_test.vare`.
+
+## 2102. Who owns the name that `branch` gives (2026-12-23, the review of M30)
+
+**The question.** `branch(name)` takes any string (SPEC §8.3), and the frame of the step holds a view of it. An error, a place and a path of a tree copied the steps of the route and not the texts of the names: when the program freed a name that it had made, `defer free(name)` in the function that called `branch`, the route of an error that left this function was read from freed memory, although §9.4 says that an error depends on nothing else. Question 482 saw the same for the routes of a tracking allocator.
+
+**What I chose.** Whatever keeps a route copies the names into its own block: `fail` and `here()` ask for as many bytes more as the names have, and still make one request; a tree does so once for each path. A route without a name of `branch` costs what it did in memory, and `fail` walks the frames once more to count. `branch` itself copies nothing, so the string must live until the function that gave it returns. A tracking allocator without a history stays as question 482 left it: its report reads the names at the end of the test.
+
+**If you choose otherwise.** (a) `branch` takes constants only: the behaviour trees whose nodes have names from data (§8.3, `branch(n.name)`) would not compile. (b) `branch` copies the name: an allocation for each call. The code is `routeNames` and `ownNames` in `std/runtime/route.vare`, and `intern` in `std/destiny/path.vare`; the rule is VR-3194, the test `testdata/run/30.10-branch-names`.
+
+## 2103. A file of a fuzz corpus that cannot be read (2026-12-23, the review of M30)
+
+**The question.** `corpusFiles`, which gives a fuzz test the inputs that were kept under `testdata/fuzz/<Name>`, left out a file that could not be read, and gave none for a directory that could not be read. A test said so, and nothing else: an input that was kept because it had found a mistake was not run any more, and the test passed. Go's `internal/fuzz.ReadCorpus` fails the test.
+
+**What I chose.** What Go does: the fuzz test fails before it runs an input, with Go's text (`failed to read corpus file: ...`, `reading seed corpus from testdata: ...`). A directory that is not there is still no corpus. `varemara test -fuzz` skipped such a file too; it names it now, as it names a file that is no input. One difference stays: a file whose name starts with a dot is left out, and Go reads it as an input, and fails when it is none (`.DS_Store`, the `.x.swp` of an editor).
+
+**If you choose otherwise.** `corpusFiles` in `std/testing/fuzzhost/host.vare`; for the files with a dot in front, take the call of `strings.HasPrefix` out.
+
+## 2301. The instances of generic code of a package that snapshots of the language server share (2026-12-23, the review of M30)
+
+**The question.** A snapshot shares the packages that a change did not touch (QUESTIONS 925), and each is in an arena of its own. The checker kept the instances of a generic function or type with the package that declares it, wherever the use stands: with `slices.Sort(xs)` in `main`, the instance, made of types of `main` and in the memory of the check of `main`, hung on the shared package `slices`. The next edit freed that memory, and the server read it: it ended with a SIGSEGV after a few edits of a file with a call of a generic function of another package. A mistake inside an instance was in the diagnostics of the package that declares it, so it was shown by the first snapshot only, or stayed when the call was gone.
+
+**What I chose.** The package whose check makes an instance keeps it (`Info.MadeFuncs`, `Info.MadeTypes`), and so does a mistake that the check finds in a file of another package (`Info.Elsewhere`). Two packages may then each have made `Box[int]`: instances are the same type when they are of one generic type and have identical arguments, not when they are one object. The compiler, which checks a program once, is as before: one instance for each list of arguments. The rule is VR-3199.
+
+**If you choose otherwise.** `apart` and `instMaker` in `std/vare/types/instantiate.vare`; the other way is to check again, at each edit, every package with a generic declaration that the root uses, which is most of `std`. The test is `TestInstancesOfSharedPackages` in `tools/internal/ide`.
+
+## 2302. A comment that the printer has no place for (2026-12-23, the review of M30)
+
+**The question.** `varemara fmt` wrote a file that does not parse for `type T [` with `/*c*/]int` on the next line, for `cant` with a comment behind it at the end of a line, and for a comment between a directive and its declaration; and for a comment behind the brace of a literal it gave another text the second time, against VR-2263. The printer is Go's, and `gofmt` does the same: the tree has no place for the brackets of a slice type, and the comment comes out behind them, where it ends the line. Of 2000 files of the repository whose blanks, line ends and comments were changed at random, 9 did not parse afterwards and 19 changed when they were formatted again.
+
+**What I chose.** `printer.Format` prints, reads what it printed, and prints again until the text stays as it is. When the text has a mistake, the file is left as it is, and `varemara fmt` says that a comment stands where it cannot keep it. `cant` and `context` count as words that end a line, as `return` does. The command takes about twice the time for a file that changes, and one more round for each that changes again; a file that is formatted already is printed once, as before.
+
+**If you choose otherwise.** `Format` in `std/vare/printer/printer.vare`, used by `tools/fmt`, `tools/lsp` and `tools/play`; the better way is a tree that knows the places of all its tokens, which is a change of `vare/ast` and of the parser in both languages. The rule is VR-3197.
+
+## 2303. Which requests the playground answers (2026-12-23, the review of M30)
+
+**The question.** `varemara play` listens on the machine's own address, and `POST /run` builds and runs what it is sent. Every page that a browser on the machine shows can send such a request (a form or `fetch` with `text/plain` asks nobody first), so a page of any server could run a program on the machine of somebody who has the playground open: a request with `Origin: http://evil.example` was built and run.
+
+**What I chose.** A request with a header `Origin` is answered only when it names the host that the request is for. A server that gives its own name the address 127.0.0.1 has the same name in both, so on a loopback address the host of the request must be `localhost` or a loopback address. Anything else is the status 403. A program without the header (`curl`) is answered as before. With `-addr` and another address only the header `Origin` is looked at, since the names of the machine are not known.
+
+**If you choose otherwise.** `foreign` in `tools/play/server.vare`; the rule is VR-3200 in SPEC §25.9, and the test `TestForeignPage`.
+
+## 2304. How a tool ends when a signal comes (2026-12-23, the review of M30)
+
+**The question.** `routes` keeps the evidence of the tests in a directory among the temporary files, and `mod` makes a module and `vendor` in a directory beside its place. `Ctrl-C` ended the tool and left the directory, the one of `mod` for ever in the cache of the modules. The compiler removes its own directories and then ends by the signal itself (VR-3183, VR-3190).
+
+**What I chose.** `tools/internal/workdir` waits for `SIGINT`, `SIGTERM` and `SIGHUP` on a thread, removes the directory and ends the tool with the exit code 128 and the number of the signal, as `play` does and as a shell reports a program that a signal ended. The tool could give the signal back its meaning (`signal.Reset`) and send it to itself, as the compiler does; it makes no difference to anybody who started it through the compiler. The compiler, which gets the signal of the terminal too, ends by it as before, so a shell sees no difference. A signal that the tool was started to ignore stays ignored.
+
+**Since step 33.1** the compiler hands `SIGTERM` and `SIGHUP` on to the tool, waits for it, and has its exit code, 128 and the number of the signal too (`cmd/varemara/session.go`, SPEC §22.14).
+
+**If you choose otherwise.** `Dir.watch` in `tools/internal/workdir/workdir.vare`; the rule is VR-3201 in SPEC §16.1, and the test `TestToolsLeaveNothingAtASignal`.
+
+## 1730. How long the value of an interface argument of `reflect.Value.Call` lives (2026-12-24, the review of M30)
+
+**The question.** `Call` copies a value that goes into an interface parameter into its scratch memory (question 366) and gave that back before it returned. A function may return an interface that it was given (§5.1): `func same(x any) any { return x }`, called through `Call` with 5, returned an interface whose value was gone. With an arena as `context.temp` nobody noticed, since its `Free` does nothing; with an allocator whose `Free` counts the result was what the next user of the memory wrote. `text/template` calls its functions this way, and `{{default 7 .N}}`, with a function `func(any, ...any) any`, is common. A function of a template that emptied `context.temp` broke the values that others had returned, with an arena too.
+
+**What I chose.** When a result may be an interface or have one in it (it is no number, no bool and no string), `Call` leaves these copies in `context.temp` and never frees them: they go when the program empties it, as everything that a function returns there (`TestCallReturnsInterfaceArgument`). For any other function they go back with the rest of the scratch memory (`TestCallScratchIsGivenBack`): a function that keeps an interface somewhere else breaks §5.1, as it would after a direct call. `text/template` makes the interface itself, with the copy in the arena of the execution (`boxArgs`), so there the value lives as long as the execution and nothing stays in `context.temp` (`TestInterfaceArgumentsLive`).
+
+**What it costs.** With an allocator other than an arena as `context.temp`, a program that calls such functions through `reflect` has to empty it, or loses the size of each value.
+
+**If you choose otherwise.** `scratchList.box` in `std/reflect/call.vare`: the copy could go into `a` with the results, and `FreeResults` would have to know of it.
+
+## 1731. How deeply the templates of a set may nest for `html/template` (2026-12-24, the review of M30)
+
+**The question.** Before a set is executed the first time, the escaper walks through its templates, and into each template where it is called. Nothing counted how deeply: six templates of 500 nested `{{if}}` each, which call one another, ended the program with the end of the stack (natively at about 2900 levels, through gcc between 2500 and 3000, through clang between 1500 and 2000). The parser counts only inside one template (1000 levels), and the count of an execution (3000 nodes) comes later. Go walks on until its stack has a gigabyte.
+
+**What I chose.** The escaper refuses more than 500 nodes inside one another with its own error, code `ErrOutputContext`, text `exceeded maximum template depth (500)`. A template that is called counts as three: about 160 templates may call one another in a row. The number is a third of the weakest build that I measured, since a sanitizer makes the frames larger. A template with 501 to 1000 nested `{{if}}`, which `text/template` takes, is refused by `html/template` now, where it worked before.
+
+**If you choose otherwise.** `maxEscapeDepth` and `templateDepth` in `std/html/template/escape.vare`, `TestEscapeDepth`, and the row in `PORT.md`.
+
+## 1201. What the safety profile looks at (2026-12-22, step 31.1)
+
+**The question.** The step does not say what happens with the tests of a program that asks for the profile, with the modules that it needs, and which of two sentences holds for a call through an interface: SPEC §22.8 says "of every type that the program puts into the interface", the plan "of every type that has the methods of the interface and that the program converts to an interface somewhere".
+
+**What I chose.**
+- **`varemara test` prints no diagnostic of the profile.** The program of the tests has a `main` that takes the heap, starts threads and calls the tests through function values, so it would break the rules in every package. The line and the flag are accepted; what the profile changes in the program (the nil check of step 31.3) holds for the tests too.
+- **A module that the program needs is held to the rules like the program**, and its own line `profile` does not count. The plan prints diagnostics "only for a package of the program's own module" until step 31.8, with the reason that the tests must not wait for the library; so only the library is left out.
+- **The sentence of the specification.** The compiler has the exact set already: the tables of methods that a value of the interface can point to. A type that is put into `any`, and never comes to the interface, is not in it.
+- **A thread is not called by the function that starts it**: it has a stack of its own, and the calls of a thread that starts another thread do not come back.
+- **An unknown name in the line `profile` is a mistake of the reader of `vare.mod`**, in both front ends. Any name of small letters was accepted since step 44.1.
+- **The numbers of the new rules have a gap** (VR-3163 to VR-3320 are of the milestones that are made at the same time), and `TestTheList` of `cmd/reqtrace` says so until the numbers are made one row at the merge.
+
+**If you choose otherwise.** `rules != "" && !opts.Test` in `internal/build/build.go` is the place where the tests are left out; `shown` in `internal/profile/profile.go` says which packages have diagnostics.
+
+## 1202. The start of a program with the safety profile (2026-12-22, step 31.2)
+
+**The question.** The step says who may name the heap and what the start of `main` is. It does not say what happens with an arena that is made at the start and first used later, with the start functions of the library, and with a call that cannot be followed.
+
+**What I chose.**
+- **`mem.NewArena` takes its first chunk at once in a program with the profile.** It takes it at the first block in every other program, and so an arena that `main` was given would have had no memory when the start was over: `context.allocator = setup()` and then the first `new` was the panic. `context.temp` and the arena of a thread take theirs early for the same reason, as the step says.
+- **`mem.Heap`, `mem.Pages`, `mem.NewLocked`, `thread.Start` and `thread.NewPool` have the directive themselves.** So a call of `NewLocked` or `NewPool` behind the start is a diagnostic at the call in the program, and not one inside the library. `sync.WaitGroup.Go`, `time.AfterFunc` and the others that start a thread or take the heap inside are methods or take more thought: the runtime refuses them after the start, and step 31.8 says of each package what it breaks.
+- **`thread.Start` may stand in the start of `main` too**, as any start function; `mem.Heap` and `mem.Pages` may not, as the step says, since `main` would then hand the heap to the rest of the program.
+- **A method, a generic function, `init` and `main` cannot have the directive.** A method could be called through an interface, where its name says nothing.
+- **A start function is no value**: nothing says when it is called. One with `//vare:export` may be given to C, with `unsafe.FuncAddr`.
+- **A block that is made smaller stays where it is** when the start is over, also where the heap would move it into a smaller class: that would ask for memory.
+- **What the first request after the start finds is not always the first that the program makes**: the libraries of the system (the C library, the kernel) take memory of their own, which the language does not see.
+- **A program without memory writes `context.allocator = nil`**, which says so, and every `new` is then the panic `out of memory: the allocator is nil`.
+
+**If you choose otherwise.** The lists of the functions stand at the top of `internal/profile/startup.go`, the statements of the start in `internal/lower/startup.go`, and what the runtime refuses in `std/runtime/memory_hosted.vare`.
+
+## 1203. The rules on the source, and the nil check (2026-12-22, step 31.3)
+
+**The question.** The step names the rules in a line each. It does not say which functions they look at, what an error is that goes into a variable and is dropped there, where a decision ends, and whether the runtime and the library have the nil check too.
+
+**What I chose.**
+- **SP-6, SP-8 and SP-11 look at the functions that the program reaches**, as SP-1 and SP-2 do; an import of `unsafe` (SP-7) counts in every package that goes into the program.
+- **SP-6 is what the rule says and no more**: the place of the error of a call is `_`. An error that is given to a variable and then to `_` (`_ = err`) passes: somebody wrote two lines to say so. A review finds it by the text `_ = err`.
+- **SP-7 is told at the import, with the line that is missing.** The name in the line is the import path, for the package `main` that of its directory in the module. A program without a `vare.mod` has no such line, so its `main` cannot import `unsafe`. A line for a package that does not import it says nothing wrong.
+- **The packages of the library that import `unsafe` are 101**, all of them in the list: nothing is judged by being there. The column of `std/README.md` stands before "Outcomes", since the tests of the table read the last two columns by their place.
+- **SP-8 counts as the coverage does** (`lower.Conditions`), and a decision inside a condition is one of its own.
+- **SP-11 is every use of `Call` and `CallSlice` of a `reflect.Value`**, also as a value: `f := v.Call` hides the same call.
+- **The nil check is in every function of the program, those of the runtime and the library too.** Its place is in front of the operation, where the pointer has its value already, so the values behind it are not worked out when it is nil. The calls that the lowering writes itself (to the context, to the variables of a literal) have no check, since those pointers are never nil.
+- **The pointer that an operation of `sync/atomic`, `unsafe.Load` and `unsafe.Store` get is looked at too**; the step does not name them. What `copy` and the other operations on memory of the runtime get are slices, or pointers of the runtime.
+- **`varemara test` of a program with the profile has the nil checks**, and `-no-bounds-check` is refused for it as well: the tests are of the program that will run.
+
+**If you choose otherwise.** The rules stand in `internal/profile/rules.go`, each in a function of its own; `follow` in `internal/lower/nilcheck.go` is the one place that puts a check in.
+
+## 1204. The panic handler (2026-12-22, step 31.4)
+
+**The question.** What the place of a panic is that the runtime finds, how the compiler tells the runtime where a check stands without a cost for every program, what the threads do that panic together, and which tests have the handler of the program.
+
+**What I chose.**
+- **The place of a check, of a call of `panic` and of a type assertion is their statement. The place of a panic that a function of the runtime finds is the declaration of the innermost function of the route** (no memory for `new`, `make` with a bad length, an append, a map, a comparison). The runtime does not know the line of the statement that called it, and to tell it at every `new` would cost every program with a handler a store for each. The route says which function it was.
+- **The number of the place goes with the kind of the check**, in the 24 bits above it, and the runtime has a table of the files and lines. Only a program with a handler has the numbers and the table: the code of every other program is what it was. The lowered form writes it as `at <n>` behind a `panic` or a `notnil`.
+- **A panic while the handler of the program runs ends a hosted program at once**, as SPEC §22.10 says, also when it is another thread that panics and the handler has not finished. For the handler of the runtime another thread waits: it would take away the text of the first panic.
+- **The kinds that the runtime finds** have names too, besides the ones that the step lists: `PanicMake`, `PanicAssert`, `PanicUncomparable` and `PanicRuntime`. `PanicNoMemory` is also the kind of `memory asked of the system after the start`.
+- **`Route` writes the route alone**, without `route: ` and without the end of the line.
+- **`//vare:noreturn` stands above a function with a body only in the library** (`runtime.Exit`, `os.Exit`). A function of the program with a body is one that the compiler could look into; so far it does not, and a handler that ends with a call of its own function has a `for { }` behind it.
+- **"It allocates nothing" is found by what a function does and not by its name**: a function that asks a `mem.Allocator` for memory, itself or through the runtime, and a function outside the runtime with a parameter of the type `mem.Allocator`. `free` is allowed. `os.Stderr.Write` asks for memory (for its error), so a handler of a hosted program writes with `runtime.FileWrite(2, buf[:n])`.
+- **The tests of a program have the handler of the runtime**: the package `main` is not the package `main` of the program of its tests, and a test that panics must be seen in the report.
+- **A freestanding program without a handler has one diagnostic**, that of the target, and not SP-9 too.
+
+**If you choose otherwise.** `panicPlace` and `panicAgain` in `std/runtime/panic.vare` and `panic_hosted.vare` decide about the place and about the threads; `noMemory` in `internal/profile/handler.go` about the memory.
+
+## 1205. How much stack a program uses, natively (2026-12-22, step 31.5)
+
+**The question.** The step says that the path of a panic is part of every path. It does not say what happens with a panic of the handler, what is counted at the start of a program and of a thread, and what `varemara stack` says of a program that calls the library's allocators, which call each other.
+
+**What I chose.**
+- **The path of a panic goes on into the handler, and a check that fails there is counted to the end of the program**: the runtime stops the program there, and that takes stack. The checks of the few functions that stop it are not counted, since the same function would stop them.
+- **Every entry is counted from its caller's side**: its return address, and for `main` and a thread the `Context` (80 bytes) that the start puts on the stack in front of them. What the system puts there (the arguments, the environment, the frame of a signal) is named in the last line of the report as not counted.
+- **A thread has the functions of the library in its number** that run before and behind the function of the program. When that is where the deepest path goes, the path of the report shows it, from `runtime.threadMain` on.
+- **A call of a function value counts every function of that type**, so a cycle that cannot happen gives `no limit` too. The library has some: `mem.Locked` and `mem.Arena` work over any allocator. **An arena of a program with the profile therefore asks only the heap or the pages for a further chunk**, and one over another allocator has its first chunk and no other; so a program with an arena has a number. `mem.Locked` and the comparison of values in interfaces still have none; step 31.8 looks at the library.
+- **`reflect.Value.Call` has no number on purpose**: nobody knows what it calls. SP-11 refuses it with the profile, and without it the report says `no limit`.
+- **The numbers of the assembly functions of the runtime** are read from their code (none of them pushes, but the start of a thread) and compared by `TestStackUsed`, which measures whole programs. No test measures one of them alone.
+- **The start of a program looks at `VAREMARA_TEST_STACK`** in every hosted program, as it looks at `VAREMARA_PRINT_FD`: one more name in the environment to compare with, and about 300 bytes of code.
+- **`varemara stack` and `-stack-limit` with a sanitizer are refused**, with the tag `StackSanitized`.
+
+**If you choose otherwise.** What is counted is in `work`, `again` and `threads` of `internal/profile/stack.go`; the chunks of an arena are in `more` of `std/runtime/arena.vare`.
+
+## 1206. How much stack a program uses that is built through C (2026-12-22, step 31.6)
+
+**The question.** The step says to add up what the C compiler reports. The C compilers do not report everything: the functions of the C library, what the dynamic linker takes, the bytes below the stack pointer, and what became of a function that is not in the report.
+
+**What I chose.**
+- **The functions of the C library that the runtime calls have numbers in `std/runtime`** (512, 1024 for memory and the end of the program, 2048 for the start of a thread). They are written down after measuring glibc 2.44 on x86-64, where none takes more than two thirds of its number, and `TestCLibraryStack` measures them again on the machine of the tests. Without them every program through C would have `no limit`. For another C library they are a guess; a program says a larger number with a declaration of its own, and the largest counts. The functions for directories, processes and the network have none.
+- **A program over the C library that has the profile or `-stack-limit` is linked with `-z now`.** Otherwise the first call of each function of the C library runs the dynamic linker, which takes 1700 bytes of the stack of whoever calls it.
+- **It is built through gcc with `-fno-ipa-icf`.** gcc makes one function of two that do the same with `-O2`, and says nothing of the other one, which looks as if it was put into its callers: the report was then short by the whole frame (`TestSameCode`). So such a program may be larger than without the profile.
+- **Every function counts some bytes more than its frame**: the red zone of x86-64 (128, which neither compiler reports), a call of `memcpy` or one of the others that a C compiler writes by itself (256), and all functions together that the C backend writes for operations (some 16 bytes each at `-O0`, gone with `-release`). It counts once in a path, at its deepest function.
+- **clang reports a frame without the return address and gcc with it**; the compiler adds it for clang.
+- **A sanitizer with `varemara stack` stays refused**: its functions have no numbers.
+
+**If you choose otherwise.** All of it stands in `internal/build/stackusage.go`; the numbers of the C library in `std/runtime/{os,random,poison}_libc.vare`.
+
+## 1207. The file for timing tools (2026-12-22, step 31.7)
+
+**The question.** SPEC §22.9 says what is in the file. It does not say what the third form of a limit covers ("a count that is a constant"), what the file says of code that the backend writes by itself, and what the addresses of an object file are.
+
+**What I chose.**
+- **The third form is `for i := a; i < b; i += c` with constants**, up or down, with `<`, `<=`, `>`, `>=`. The body must leave the variable alone, which is looked at by its name: an assignment, `&i` or a method of it, and the loop has no limit. A loop whose variable would wrap around in front of the limit (`for i := uint8(0); i <= 255; i++`) has none.
+- **The limit counts the runs of the body**, not of the test in front of it.
+- **The calls of checks are in the file** (`"kind": "check"`): they are call instructions, and a tool that follows the code comes to them. So is a loop that the backend writes for an atomic operation, without a line and without a limit. An instruction with `rep` is not.
+- **The addresses are read from the symbol table of the output**, so they are right for a program that the C linker put together too. In an object file they are places in its section `.text`.
+- **Names are symbols everywhere but in the field `name`**: the instances of a generic function have one name.
+- **Every function of the program is in the file**, those of the runtime and the library too: 112 for the test program.
+- **`-flow` is a flag of `build` alone.** The program of `run` and `test` is gone when the file could be used.
+- **A build with `-flow` does not use the cache of programs.**
+
+**If you choose otherwise.** The file is made in `internal/build/flow.go`; the limits in `internal/lower/looplimit.go`.
+
+## 1208. The library in the safety profile (2026-12-22, step 31.8)
+
+**The question.** The step asks for a program that imports one package, and for the packages that break a rule as a list. An import alone reaches next to nothing of a package, so every one of them would pass. The plan also says that `mem` has to pass, which has allocators that work over others, and SPEC §22.8 does not say what becomes of them. **And which of the packages below should be rewritten?**
+
+**What I chose.**
+- **"All of it passes" is taken by the word**: every function and method of the package is in the program that is looked at, whether something calls it or not, and of a generic one the instance for `int`. A program is held to what it reaches, as before, so it may use `math.Sqrt` although `math` is not in the profile, for `math.Pow`.
+- **62 of the 165 packages with a row keep every rule, one is a program, and 102 do not.** The first rule that each breaks is in the column "Safety profile" of `std/README.md`, with the line:
+  - **SP-1**, 10: `testing`, `internal/testroutes`, `internal/testfaults`, `internal/testhash`, `time`, `net/http/httputil`, `mime`, `image`, `image/jpeg`, `vare/mod`.
+  - **SP-2**, 51: `internal/testoutcomes`, `thread`, `sync`, `cancel`, `destiny`, `math`, `math/cmplx`, `crypto/cryptobyte`, `encoding/pem`, `crypto/cipher`, `crypto/ed25519`, `crypto/ecdsa`, `crypto/x509/pkix`, `crypto/rand`, `encoding/binary`, `encoding/base32`, `slices`, `io`, `strings`, `sort`, `path/filepath`, `io/fs`, `testing/fstest`, `internal/fmtsort`, `fmt`, `text/tabwriter`, `regexp`, `net`, `net/http/httptrace`, `net/http/internal/httpcommon`, `internal/hpack`, `regexp/syntax`, `encoding/json`, `log/slog`, `compress/flate`, `compress/bzip2`, `database/sql`, `database/sql/driver`, `testing/quick`, `text/template`, `text/template/parse`, `image/draw`, `os/signal`, `vare/token`, `vare/scanner`, `vare/ast`, `vare/parser`, `vare/load`, `vare/routes`, `vare/doc`, `vare/types`.
+  - **SP-3**, 1: `c`.
+  - **SP-4**, 2: `net/http/httptest`, `net/http/internal/http2`.
+  - **SP-6**, 25: `runtime/pprof`, `math/big`, `crypto/chacha20poly1305`, `crypto/ecdh`, `crypto/rsa`, `crypto/tls`, `encoding/hex`, `encoding/csv`, `bufio`, `os`, `os/exec`, `log`, `flag`, `net/textproto`, `net/http`, `net/http/internal`, `mime/quotedprintable`, `mime/multipart`, `testing/slogtest`, `compress/gzip`, `compress/zlib`, `archive/zip`, `encoding/xml`, `image/gif`, `net/http/cookiejar`.
+  - **SP-8**, 11: `internal/jsonwire`, `internal/errjson`, `internal/bytescan`, `crypto/x509`, `encoding/base64`, `net/url`, `internal/httpproxy`, `archive/tar`, `html/template`, `image/png`, `vare/printer`.
+  - **SP-11**, 2: `testing/fuzzhost`, `reflect`.
+  Many of them would break another one behind the first. Most of SP-2 is a cycle that no program runs, through a function value or an interface of the same type.
+- **None of them is rewritten**, as the plan says. Those that a program with the profile misses first are, I think: `sync` (`OnceFunc` alone, and `WaitGroup.Go`, which starts a thread), `math` (`Pow` calls itself once, for an infinite number below 0), `sort` and `slices` (the sorts with a function), `strings` (`Replacer`), `fmt`, and `thread` (below). **If you want some, name them.**
+- **`thread.Pool` has no limit of its stack**, although SP-4 names `thread.NewPool`: the thread of a pool is started with a function of the type of its tasks, so the pool counts as a task of itself. Another type for it means that the tag `StartFailed` and the outcome `Started` belong to another function than `thread.Start`, which changes what programs see. I tried it, and took it back.
+- **`mem.Locked`, `mem.Failing` and `mem.StackFallback` have an order in a program with the profile.** Each asks what is under it by its type, and takes only what stands lower. They end the program for anything else, an allocator that the program wrote among it: the compiler cannot know that this one does not come back. In every other program they are what they were, and pay nothing.
+- **`mem.Tracking` is not for a program with the profile**: its notes are a map, and a map asks for memory through the interface. The name `mem.NewTracking` is a diagnostic there. Its tests have it.
+- **The comparison of values in interfaces has a limit now.** What was counted was the function of the interface types themselves, which no value in an interface has; it is for the keys of maps alone. **A type that has an interface in it and is put into one stays recursion**, and is SP-2 where such values are compared: they can hold each other to any depth, and a loop would need memory for the way back.
+- **`runtime.CallFunc` is SP-11** and not SP-3: nobody can write a number for the stack of a function that nobody knows.
+- **Every function of the C library that the runtime declares has a number now**, measured like the first ones: 117.
+- **`unicode/utf8` has one decision less like Go's**: seven conditions are two statements.
+- **A start function that is called by its name in C is not seen by the compiler**; the runtime refuses what it asks for (`testdata/run/31.2-late-thread`).
+
+**If you choose otherwise.** What is looked at is in `internal/build/whole.go` and `internal/lower/whole.go`; the order of the allocators in `std/mem/under.vare`; the keys of the comparisons in `internal/lower/links.go`.
+
+## 1209. The coverage of the runtime (2026-12-23, step 31.9)
+
+**The question.** SPEC §22.8 says that every decision of the runtime is covered or listed with its reason, and that both backends are measured. It does not say what counts when a line is reached only now and then, how the runtime is brought to the ways on which the system refuses something, and what becomes of a condition that nothing can decide.
+
+**What I chose.**
+- **The list says `never` or `sometimes`.** `never` is a claim: the check fails when a test reaches it after all. `sometimes` is for what needs two threads or a signal to meet at the right moment, and may be covered or not. Without the second word the check would fail now and then, and a check that does so is one that nobody reads.
+- **A condition that nothing can decide was taken out** where the code says itself that it cannot be: a test for nil behind a caller that has made the same test, a bound that another bound contains. Each is a line less to give a reason for. Where the condition is the protection against a mistake of the compiler or of the kernel, it stays, and is listed.
+- **The system refuses by a tool**, `testdata/deny/tool/deny.c`: it starts a program under `ptrace`, and answers chosen system calls with an error once the program is ready. The program itself is the one that everybody builds. A library that is loaded in front of the C library would not reach the layer that calls Linux itself.
+- **The two backends are compared over the C library**, where both of them run the same files. What one alone reaches is a mistake, unless it is listed as `sometimes`.
+- **`%p` in the name of the file of counts** is the number of the process. A test of `os/exec`, and a program that ends in a panic for each of its cases, start themselves, and the last one to end wrote over the others.
+- **What the address sanitizer alone has** is measured in a way of its own (`sanitize`), and what a kernel alone has in another (`kernel`), so a line of the list is covered in none of the five.
+
+**A mistake that this found.** `SnapEnable`, which the library calls to keep the routes of blocks of memory for the address sanitizer, lost the address of its old ring when it was called for a larger one: LeakSanitizer said that the program had lost it. The new ring keeps it now.
+
+**If you choose otherwise.** The ways are in `scripts/coverage-runtime.sh`, the list in `docs/qualification/uncovered.tsv`.
+
+## 1210. The example with the profile, and the guides (2026-12-23, step 31.10)
+
+**The question.** The plan asks for a controller that reads numbers, filters them and sets an output, with the limit of its stack in its README, and for a section on the profile in each guide whose code is checked. It does not say where the numbers come from, for which build a limit holds, and how a document shows a program that the profile refuses in the library and not in its own lines.
+
+**What I chose.**
+- **The sensor is the serial line, and the valve the lowest bit of the parallel port.** Both are in the emulator, so the tests give the controller a file of readings and compare every setting of the valve, also the one by the panic handler. A dot alone ends the run, which only an emulator needs.
+- **The program imports neither `fmt` nor `unsafe`**, so its `vare.mod` has the line `profile safety` and no line `unsafe`. It is the shortest form of a program with the profile.
+- **The memory is one array.** The filter has its slices for good, and an arena what one reading needs, which starts again with each reading.
+- **The limits are 6144 bytes natively and 9216 through gcc**, both with `-checked`, as the scripts build. The test asks that the native one is what `varemara stack` says, rounded up to the next 1024. For gcc it asks only that the number is below the limit: another version of gcc has other frames, and a test must not fail for that. clang is below the limit too.
+- **What decides is a package of its own, `control`**, since the tests of a package `main` that is entered by assembly cannot be linked for this machine.
+- **A block of code in the documents may have the mark `profile`**, which gives it a `vare.mod` that asks for the profile, and a block `library` behind it, which is what the profile says of the library.
+- **`docs/claims_test.go` reads the examples whole** now, comments and scripts too, where it read their Markdown files alone.
+- **`CLAUDE.md` is not changed.** Its section "Layout" lacks `internal/profile`; an agent does not change that file. The words for it are in the entry of the step.
+
+**If you choose otherwise.** The limits are in `examples/safety/{run,run-c}.sh` and its README; what the test asks of them is `TestSafetyLimit` in `internal/e2e/safety_test.go`.
+
+## 1301. The names of the files in what a build writes (2026-12-22, step 32.1)
+
+**The question.** SPEC §22.12 wants the same bytes wherever a program lies, and two things that a build writes had the names of the files as the diagnostics show them, from where the compiler was started: the `#line` lines of the C, and the file with the lowered form of `-checked`. The spec does not say which name they get, nor what a file of another module (SPEC §25.7) is called there: `log.vare` of two modules was one name in the debug information.
+
+**What I chose.**
+- **All of them have the names of the debug information of the native backend** (SPEC §25.5, question of step 43.1): the place in the module, `cmd/brake/filter.vare`, and `std/runtime/panic.vare`. `vare.mod` and `vare.sum`, which the lowered form lists too, are named without a directory.
+- **A file of another module has the path of that module in front**, `example.org/units/text/log.vare`, in the native debug information too. The program's own files stay as they were.
+- **The C files of a package are named the same way** in the debug information of the C compiler (`-ffile-prefix-map`), and the C compiler runs in the directory of the file that it compiles: a sanitizer writes the name of a source as it was given to the compiler into the program.
+
+A debugger that is started somewhere else than in the directory of the module now needs `directory <module>` for a program built through C, as for a native one.
+
+**If you choose otherwise.** `writtenNames` in `internal/build/build.go` is the one place for the first two, and `RunCC` and `compileC` for the third.
+
+## 1302. What counts as an input that the spec does not list (2026-12-22, step 32.1)
+
+**The question.** The inputs of a build are "the bytes of the source files, the flags, the target, the compiler, and for a build through C the C compiler". Two things are none of these and change the bytes. A program without a `vare.mod` has the name of its directory as the path of its module (SPEC §4.1), and a trace prints it. And gcc and clang read variables of the environment of their own (`CPATH`, `C_INCLUDE_PATH`, `LIBRARY_PATH`).
+
+**What I chose.**
+- **The name of that one directory is an input**, and the spec says so now; the place where the directory lies is none. The test builds each program in a directory of the same name.
+- **The variables of the C compiler belong to the C compiler.** They are passed on: a system that keeps its headers elsewhere needs them. The spec names them beside the list of the variables that the compiler itself reads.
+- **A difference between two executables of a C compiler fails the test when the compiler repeats itself in one place.** The step says that such a difference does not fail; SPEC §22.12 says that the executable is the same as far as the C compiler repeats itself. So the test asks the compiler a third time, in the first place: only a compiler that writes other bytes there too is excused. gcc and clang of this machine repeat themselves for every program.
+
+**If you choose otherwise.** `-Wdate-time` and an empty environment for the C compiler are a line each in `RunCC`.
+
+## 1303. What `scripts/build.sh` tells the compiler, and how (2026-12-22, step 32.2)
+
+**The question.** The step builds with `-buildvcs=true`, reads the commit from what Go then writes into the file, and sets an empty build number (`-buildid=`). Two clones of one commit gave other bytes that way: since Go 1.24 `-buildvcs` also writes a version of the module made from the nearest tag, so a clone without the tags, or with the last commit alone, or one made before the tag of the release, is another compiler. And the cache of programs (SPEC §16.2) tells one compiler from another by the build number, and hashes the whole file when there is none: 0.1 seconds in place of 0.01 for a program that did not change, on this machine beside other work.
+
+**What I chose.**
+- **The script asks git itself** and hands the commit, and whether the tree has changes, to the linker (`-X main.commit`, `-X main.changes`, beside `-X main.builtBy`), with `-buildvcs=false`.
+- **The build number is `scripts/build.sh/<commit>/<version of Go>/<system>/<processor>/<hash of GCFLAGS>`** for a tree without changes: the same whenever the bytes are. A tree with changes has none, and there the cache hashes the file.
+- **Every setting of Go that changes the bytes is set by the script** (`GOFLAGS`, `GOEXPERIMENT`, `GOAMD64`, `GOARM64`, `GOFIPS140`, `GOWORK`, what `go env -w` keeps), and `GOTOOLCHAIN=local` takes the toolchain that was named: none is fetched.
+- **The constant `version` stays in `cmd/varemara/run.go`**, where the steps that set it look for it; `version.go` has the command.
+
+**If you choose otherwise.** The flags stand in the last lines of the script. With `-buildvcs=true`, `docs/RELEASING.md` would have to say that a release is checked in a clone with all tags.
+
+## 1304. What a manifest has and what its check compares (2026-12-22, step 32.3)
+
+**The question.** The step names the parts of the manifest and leaves open how the command is written so that it can be run again, what stands for a file that lies outside the module, which headers of C count, what a replaced module has in place of a hash, and what `manifest check` says when the program does not build any more.
+
+**What I chose.**
+- **The command is made of the flags, sorted by name, and names what the call left open**: the backend, the output, the C compiler that ran (which `CC` or the path may have chosen), and the features of `-cpu native`. Flags that change nothing of the program (`-v`, `-timings`, `-no-cache`, `-cache`, `-manifest`) are left out. So two calls that build the same have the same manifest.
+- **A build with `-manifest` does not take its program from the cache**, as one with `-keep` does not: the cache keeps only the inputs that can change, and not the files of the library.
+- **The C compiler is asked which files it read** (`-MMD`), so a header in another directory of the module counts, and those of the system do not.
+- **Every file of a module of the build that is not the program's is named by the path of the module**, `example.org/units@v1.2.0:text/log.vare`, a replaced one without a version. A replaced module has no hash of its own, since `vare.sum` has none; its files stand among the inputs with theirs.
+- **The C compiler's file is hashed, and what it starts is not**: gcc is a driver, and its parts, the system's headers and the libraries are named as "not shown" in the document.
+- **The check compares only what the build came to** when the program has a mistake now, and writes the diagnostics.
+- **The files that `-keep` keeps are outputs**, with the C and the lowered form.
+
+**If you choose otherwise.** `manifestCommand` in `cmd/varemara/manifest.go` and `Result.Manifest` in `internal/build/manifest.go` are the two places. The parts of gcc could be hashed too (`gcc -print-prog-name=cc1`), which clang answers in its own way.
+
+## 1305. How the two toolchains are compared (2026-12-22, step 32.5)
+
+**The question.** The script builds every test program with three compilers and both backends. The step does not say what counts as a second toolchain in the test, over how many programs the test runs, what happens with a program that one compiler builds and another refuses, or why a C compiler should run when only the C files are compared.
+
+**What I chose.**
+- **The C files are compared and no C compiler runs**: a script that does nothing stands in its place (`-cc`). What gcc makes of one file is a question about gcc, and step 32.1 has it. A native program that uses C is still linked by the real one.
+- **A program that one compiler refuses and another builds is a difference**, and one that all refuse is counted in a line of its own (a program that the native backend does not have, or that needs a flag).
+- **The test runs over the thirty programs of `cmd/mutants/programs.txt`** (`-programs`), and the run over all of them is in the proof of the step and is one command.
+- **The two versions must differ** in the test: a `VAREMARA_GO2` that names the toolchain of `go` fails it.
+- **On this machine** there are three: `go` is go1.27.3; `go1.27.0` is in the path since 2026-12-12 and is what the test finds by itself; and the cache of the Go command has a complete go1.27.4 from an earlier download, which `VAREMARA_GO2` named for the run over every program. Nothing was fetched. A machine without a second one compares the build without Go's optimizer, and the test says so.
+
+**If you choose otherwise.** With `-cc gcc` in `program()` of the script, the executables through C can be compared too, for about four times the time.
+
+## 1306. What a release refuses, and the files for Windows (2026-12-22, step 32.4)
+
+**The question.** The step says that the script checks the tag and the tree, builds twice and stops on a difference. It does not say how different the second build has to be, whether the version in the compiler is checked, where the files go, or how the files for Windows are called; and the compiler did not build for Windows at all: it ends the process group of a tool with calls that only Unix has.
+
+**What I chose.**
+- **The second build is made in a fresh clone in another directory, with an empty cache of Go.** With the cache of the first build, Go would hand out the same object files again, and the comparison would show little.
+- **The compiler is asked for its version** before anything else is built: a tag on a commit whose constant is another version stops the script.
+- **The files go to `release/<version>/`**, which `.gitignore` has: in a place that git sees, they would be changes of the tree. A release that is there is not written over.
+- **The files for Windows end in `.exe`**, which the step does not write: Windows does not start a program without it.
+- **On a system that is no Unix a tool runs without a process group of its own**, so a signal ends the compiler and not what the tool started (`cmd/varemara/nogroup.go`); M49 can do it with a job object.
+- **`release-verify.sh` ends with 3 when there is no signature or no key**, with a line that starts with "not checked", so that a release without a signature is never taken for a signed one.
+- **`docs/release/allowed_signers` is not there.** An empty file could be taken for one that says something.
+
+**If you choose otherwise.** The targets are the variable at the top of the script, and `-targets` names others.
+
+## 1307. The validator in the manifest, and the names of the files that it takes as written (2026-12-22, M32 with step 30.8)
+
+**The question.** Step 30.8 named the files of the lines `written` as the messages of a program name them (`brake/one_amd64.s`), and step 32.1 names every file that a build writes down by its place in the module. The two met in one file. The steps also leave open what the manifest has of the validator besides the count of functions, and what its command says about a validator that lies somewhere on the machine of the user.
+
+**What I chose.**
+- **One name for a file in everything that a build writes**: its place in the module (question 1301), in the lines `file` and `written` of the lowered form, in what `varecheck` prints and in the manifest. `-v` counts `1 C file of the root of the module` where it had the last part of the module's path.
+- **A file that the compiler wrote itself** (`start.c`, `threads.c`, the comparison with a header) has `compiler:` in front of its name. Without a directory `start.c` was enough to tell it apart; now a program may have a `start.c` in the root of its module.
+- **The manifest has the files that were taken as written**, the tables and the entries too, and not only the functions: what the validator did not look at is the part that somebody has to look at in another way. `not_shown` is 0 in every manifest, since no program is written otherwise; it stays because the example of the spec has it.
+- **The validator is a tool like the C compiler**, with its path, its version and the hash of its file.
+- **The command names a validator only when it lies in the module.** Any other path would be one of this machine. `manifest check` then takes the one beside the compiler, and a line says when it is another file.
+- **`manifest check` prints what the validator does not show any more**, and ends with 1, as a build does.
+- **`release.sh` asks `varecheck` for its version too**: a release whose two programs do not fit each other could not build with `-checked`.
+
+**If you choose otherwise.** `origin` in `internal/build/checked.go` makes the names, and `Validation.manifest` in `internal/build/manifest.go` the part of the manifest.
+
+## 1308. What a build leaves when it goes wrong, and what a signal does (2026-12-22, step 33.1)
+
+**The question.** The step says that every output is renamed when it is whole, that the file of an earlier build stays, and that `SIGINT` and `SIGTERM` are caught to clean up. It does not say what the exit code of a stopped build is, what happens to a C compiler that runs meanwhile, what a signal does when `varemara run` has started the program, whether the C of `-keep` stays when the C compiler refuses it, or how the test knows that a build waits. And for `-checked` it says something else than SPEC §22.4: there the file of an earlier build is taken away when the validator is missing, fails or shows less.
+
+**What I chose.**
+- **SPEC §22.4 holds for the validator**: an earlier program would pass for the checked one. Every other error leaves it.
+- **A stopped build ends with 128 plus the number of the signal**, as a shell says it, with a message and a route.
+- **A tool of a build is the leader of a process group of its own**, so that what gcc starts ends with it: `SIGTERM`, and `SIGKILL` two seconds later. When the system ends the compiler itself, Linux ends the tool too (`PR_SET_PDEATHSIG`), and not what the tool has started. A build that nothing can stop (a test in Go) leaves the tool in its own group, where the terminal reaches it.
+- **While a program runs, `SIGTERM` and `SIGHUP` go to it and `SIGINT` does not**: the terminal has given that to it already, and a program may catch it, as a server does that ends in order. `go run` does the same. So `kill -INT` of the compiler alone does nothing while the program runs.
+- **The files of `-keep` stay**, each of them whole, when a later part of the build fails.
+- **A profile gets its name when the program has written it**; a program that a signal ended leaves the profile of the run before. Before this step that one was removed first. A profile that cannot be made is an error before the program runs.
+- **A C compiler that ends with 0 and has written nothing is one that failed.**
+- **A build that waits for a test says so with a file**, `<VAREMARA_TEST_GO>.waiting`.
+- **A rename makes a new file**: a symbolic link with the name of the output is replaced and not followed, and the permissions are those of a new file. A text (a manifest, `cant.lock`, a file of `-keep`), a profile or a stream of evidence that is there and that nobody may write to is not replaced, although the system would allow it: that is an error, as it was.
+
+**Left as it is.** A program with counters drops what it cannot write of its profile (step 27.7), so a disk that is full while it ends can leave a profile that stops in the middle. `varemara dev` is not covered: it prints, and writes only what the tests of the compiler ask of it.
+
+**If you choose otherwise.** `internal/build/output.go` has the names, `internal/build/stop.go` and `cmd/varemara/session.go` what a signal does.
+
+## 1309. Which mistakes are in the list of known issues (2026-12-23, step 33.2)
+
+**The question.** SPEC §22.14 says "every mistake of the compiler that made a wrong program", and the step "every mistake of the compiler, the runtime and the library that made a program do something else than the specification says". Neither says from which version on, whether a program that is refused counts, or a mistake that no published version had, or one of the tools; and the logs of the work name several hundred mistakes, most of them found and fixed within a step.
+
+**What I chose.**
+- **From 0.1.0 on, and only what a published version had.** The versions before have no users to warn, and the changes since would fill the list. A mistake that was there and gone between two versions concerns nobody who builds with a version.
+- **A right program that is refused is in the list**, in a part of its own: the specification allows it and the compiler says something else. It is less serious, since no program is made.
+- **The tools that read a program and do not build it are left out** (`vet`, `cant`, `grows`, `routes`, `doc`, `fmt`, `lsp`), and what costs only time or memory. `cant` and `grows` are the doubtful ones: somebody may rely on "never", and a mistake of theirs is a wrong statement about a program. The evidence of §22 does not rest on them.
+- **Each entry has a line `Versions:`** besides the two that the format of step 29.8 has, and says whether the versions were found by running the old compilers or by reading the commits. 19 of the 31 entries were run.
+- **An open entry says how to keep away from the mistake**, and the test asks for that.
+- **An entry may name a mistake whose fix is not published yet**, with the number that the plan has for the version.
+
+**If you choose otherwise.** `docs/qualification/KNOWN-ISSUES.md` says at its head what is in it; `issuesOf` in `docs/known_issues_test.go` says what an entry has.
+
+## 1310. What `scripts/evidence.sh` runs, and what its test runs of it (2026-12-23, step 33.3)
+
+**The question.** The step says that a test runs the script with `-quick`, and that `trace.sh`, `coverage.sh` and `profile-std.sh` have no short form and "run as always". The first two run every test of the repository, and the test of the script is one of them: it would start itself, and without that it would make `go test ./...` three times as long. The step also puts `trace.sh` before `coverage.sh`, wants "not done" for a Go test "whose every subtest was skipped", and names tests of M31 that this branch does not have.
+
+**What I chose.**
+- **The test runs three things.** `TestEvidenceScript` runs the script over a small table of its own (`EVIDENCE_TEST_TABLE`), with a line for each way that a check can end: it takes a minute and shows everything that the script decides. `TestEvidenceTable` reads the real table in its three ways and looks whether every script, file and test that it names is there. `TestEvidenceQuick` runs four real checks with `-quick`, one of them made to fail and one without its tool. What the other lines start is what `go test ./...` runs under the names of those tests anyway. A run of every line but `coverage` and `trace` with `-quick` is in the proof.
+- **The script does not run its own test**: it sets `VAREMARA_EVIDENCE`, and `TestEvidenceQuick` is skipped then. The two others run, so the rules have their tests in `trace` too.
+- **`coverage` before `trace`**: `coverage.sh -json` keeps what the tests said, which `trace.sh -from` reads (step 27.7 made them so). That saves a run of every test, which is hours.
+- **A case that was skipped in a check that passed is told too**, in the part "Not done", with its reason. The step asks for this only when all of them were skipped, and SPEC §22.1 says that what did not run never counts as passed.
+- **A line says what it needs**, a tool or a file. That gives the reason for the lines whose script or test comes with M30.9 or M31, and for a tool that a Go program needs (`golangci-lint`).
+- **`strict-c.sh` fails when a run differed.** It printed the number and ended with 0.
+- **`ddc.sh` with one toolchain ends with 77** when nothing differed: what the check is for was not done.
+- **Two more lines** than the step has: `strict-rules` (`TestStrictC` and `TestCheckedC`, which `strict-c.sh` does not run) and `validation` (the numbers of `VALIDATION.md`), beside `checked`, which runs the programs.
+- **`-only`, `-o` and `-list`** are not in the step. A check that `-only` leaves out counts as not done.
+- **A directory that is there is not written over**, and that of `-quick`, of `-full` and of a tree with changes has that in its name.
+
+**If you choose otherwise.** The table is at the head of `scripts/evidence.sh`, and `internal/e2e/evidencescript_test.go` has the names of the checks that the test runs.
+
+## 1720. A signal that the C compiler sees before the compiler does (2026-12-24, after step 33.1)
+
+**The question.** A signal from a terminal or to a process group goes to everything that runs in the group. Step 33.1 gives the C compiler a group of its own, but a C compiler that is just being started is still in the group of the compiler for a moment. When the signal comes then, the C compiler ends by it, and the build failed with `CCFailed` and the exit code 2 before the compiler had taken its own signal (once in some hundred tries). In the same way an interrupt that came just before the program of `run` or `test` was there reached the compiler alone, which left it to the program, as it does with every interrupt, and waited for a program that knew nothing of it.
+
+**What I chose.**
+- **A tool that ended by `SIGINT`, `SIGTERM` or `SIGHUP`** makes the build wait for the same signal, for five seconds at most, and the build is stopped when it comes. A signal that was for the C compiler alone is a failure of the C compiler as before, with the exit code 2, five seconds later.
+- **At the end of a command that failed** the session takes every signal that has arrived, and the command ends with `Stopped` and 128 plus the number of the signal, whatever failed.
+- **An interrupt while a program is being started** is sent on to the program. It may get it twice then, from the terminal and from the compiler.
+- **A command that has done its work** when the signal comes keeps its exit code, as before.
+
+**If you choose otherwise.** The wait is in `runTool` of `internal/build/stop.go` (`signalGrace`), the rest in `cmd/varemara/session.go` (`end`, `start`).
+
+## 1401. The names of files: what they reach and what they do not (2026-12-22, step 34.1)
+
+**The question.** SPEC §23.2 gives the rule and leaves open what it means for files of C, for words that no milestone brought yet, for a directory whose only files have wrong names, which targets are "the list", and which layer `varemara vet -target` and `varemara doc -target` read.
+
+**What I chose.**
+- **A file of C belongs to every build, whatever its name.** The section speaks of source files, C has a preprocessor, and a C file that a program has today would silently leave its build. Go does choose its C files by their names.
+- **A word chooses from its milestone on.** `a_windows.vare` belongs to every build until M48, as it does today.
+- **The list has the nine targets of M34 to M36 and M50 to M52.** `-target windows/amd64` is `UnknownTarget` until its milestone adds it: M46 to M48 say in their steps that they add the target and its endings together. `android/arm64` and the others that are in the list and that nothing builds yet are `NotImplemented`.
+- **A wrong name is told at 1:1 of the file, in a build for every target, and the file is not read.** A package of which every file has a wrong name has these diagnostics and not the error `NoSourceFiles` besides.
+- **`vet` and `doc` read the layer of the C library**, as they did without the flag, and the layer of the program for `freestanding/amd64`. A flag for the layer would only serve the runtime.
+- **The assembly of the runtime keeps the names of its parts**, so `sys_linux_amd64.s` is `sys_sys_linux_amd64.s` now: the first `sys` is what the file is about, the second its layer. Step 36.2 names its files in the same way.
+
+**What changes for a program.** A file `x_linux.vare` belonged to a native build without C alone, and now belongs to every build for Linux; for the old meaning it is `x_sys_linux.vare`. The release notes of 0.13.1 have to say it (step 34.6).
+
+**If you choose otherwise.** `internal/build/{files,target}.go` and `std/vare/load/{files,target}.vare` have all of it.
+
+## 1402. The line `//vare:build`: words, places and what is a mistake (2026-12-22, step 34.2)
+
+**The question.** SPEC §24.4 and the step give the grammar and the words, and leave open: what a known word means in `-tags`, what `test` covers, whether an assembly file and a file that is named on the command line have a line, how far "false whatever its words are" is looked for, and which tools take `-tags`.
+
+**What I chose.**
+- **`-tags` with a word of the compiler is an error** (`BadTags`). `-tags linux` would make a file for Linux a part of a build for macOS. Go takes it. The words of the later milestones (`windows`, `wasip1`, `js`, `riscv64`, `wasm32`) are the compiler's already and false, so that no program uses one as a tag that would get another meaning.
+- **`test` is true in every package of the program of `varemara test`**, those of the library too, and not only in the package under test: a package is one thing in one program.
+- **An assembly file has a line**, as in Go. The files of the runtime's own assembly are chosen by their names alone, since the build picks them one by one (`hasRuntimeObject`).
+- **A file that is named itself (`varemara run x_darwin.vare`) is built whatever its name and line say.** So it was for the names, and Go does the same.
+- **A line that is never true is found by trying every way for its words, up to 16 of them** (65,536 ways). A longer line is not looked at: nobody writes one, and the search doubles with each word.
+- **A line below the package clause is a mistake** of the parser, in both front ends. Go ignores it (and `go vet` reports it).
+- **`varemara routes` takes `-tags` too**: it loads the packages that it builds the tests of, and a file that only one of the two has would make the report wrong. `varemara cant` and `grows` have no `-tags` yet, and read the files of a build without tags. `varemara lsp` reads those as well.
+- **The tags stand in the line "build" of the evidence of a test** (§28.3), so that a report is not compared with one of other tags.
+
+**What is left.** The manifest of a build (§22.12) is step 32.3's: it has to write the tags. In the language server the diagnostic of a wrong name or line is told when the package is loaded, and is gone after a change in another package, until the package is loaded again.
+
+**If you choose otherwise.** `internal/build/constraint.go` and `std/vare/load/constraint.vare` have the words and the rules, and `internal/parser/parser.go` and `std/vare/parser/parser.vare` the place of the line.
+
+## 1403. The files of numbers, and the names that a package of the library may give them (2026-12-22, step 34.3)
+
+**The question.** Step 34.3 names `consts_linux.vare`, `consts_linux_<processor>.vare`, `types_linux_<processor>.vare` and `sysnum_linux_amd64.vare`. It leaves open where the types stand that are the same on every processor of Linux, what the types are that differ (the runtime asks about a file with `statx` and not with `stat`), and what `os.SIGHUP` is, which has the name of a number of the system and is a part of the package `os` for programs.
+
+**What I chose.**
+- **A fifth file, `types_linux.vare`,** for the types that every processor has alike, which are all structures that the runtime uses. The test takes it, and the files of the system calls, with the others.
+- **`types_linux_<processor>.vare` has where the registers stand in a `ucontext_t`,** the only thing that the kernel gives the runtime and that differs. The names are the same on both processors (`ucPC`, `ucFP`, `ucSP`, and `ucAside` for the register that has what a frame does not have yet), so that `profile_hosted.vare` names no register. Its walk still knows the instructions of x86-64: step 34.4 or 36.9 has to give arm64 its own.
+- **A package may give a constant the name of a number when its value is the runtime's:** `SIGHUP Signal = runtime.SIGHUP` in `std/os/signals_linux.vare`. A number there is a failure of the test. The signals of Linux are a file for Linux, since macOS has others.
+- **`std/os/zerrors_linux.vare` and `std/internal/errno/errno_linux.vare`** have the tables of texts, whose places are the numbers.
+- **`FileStat`, `Dirent` and `SockAddr` stay in the files for every system:** the runtime fills them in, not the system. `DirentAt`, which reads an entry as Linux writes it, is in `kernel_hosted_linux.vare`.
+- **More than the step names went to `_libc_linux`:** `eventfd`, `process_vm_readv`, `sigaction` (its structure differs in Android's library) and the making of a socket (`SOCK_NONBLOCK`), since no Mac has them this way.
+
+**What is left.** A build for a system without these files does not find the numbers: `varemara vet -target darwin/arm64 std/os` says `undefined: runtime.O_RDONLY` until M50 writes them. It took the numbers of Linux before.
+
+**If you choose otherwise.** The files are found by their names in `internal/build/sysnames_test.go`.
+
+## 1404. Linux on arm64 through C: the sysroot, the compiler and what was tried (2026-12-22, step 34.4)
+
+**The question.** Step 34.4 needs a sysroot for arm64, a directory with the headers and the libraries of Linux for that processor. This machine has none that the project knows of, and nothing was looked for, downloaded or installed. The step leaves open what `-cc` and the sysroot mean together, what `-cpu native` is for another machine, and what happens with a compiler that writes for the wrong processor.
+
+**What the owner can do.** On Fedora this should make a sysroot in a directory of your own, with the packages of Fedora for arm64 (`dnf --installroot` needs `sudo` and downloads them; the command was not run here):
+
+```
+sudo dnf --installroot=$HOME/sysroot-arm64 --forcearch=aarch64 --releasever=45 --setopt=install_weak_deps=False install glibc-devel libgcc gcc libasan libubsan
+export VAREMARA_SYSROOT_ARM64=$HOME/sysroot-arm64
+go test ./internal/e2e -run 'TestRun$'     # with the variants clang-arm64
+```
+
+The scripts of the packages run as programs for arm64 and may fail without the emulator in the kernel (`binfmt_misc`); the files are there all the same. Whether clang finds everything in that directory was not tried.
+
+**What was tried in its place.** `VAREMARA_CC_ARM64` names a C compiler that needs no sysroot, and the test programs are then built with it (the variants `cc-arm64`). With `zig cc -target aarch64-linux-musl`, which is on this machine, every test program was built and run in the emulator; the entry of the step has what passed. That is musl and not glibc, linked statically. **What was not tried:** clang with `-sysroot`, a program for arm64 with shared libraries (`QEMU_LD_PREFIX`), glibc on arm64, and `aarch64-linux-gnu-gcc`. The arguments that they get are tested, not what they do with them.
+
+**What I chose.**
+- **With `-sysroot` or the variable the compiler is clang, whatever `CC` says,** since `CC` is a compiler for this machine. A `-cc` whose name starts with `clang` gets `--target` and the sysroot, also that of the variable; every other `-cc` gets `--sysroot` when the flag names one, and nothing of the variable.
+- **The compiler is asked for its processor before the build** (`WrongCompiler`): `-target linux/arm64 -cc gcc` would otherwise write a program for x86-64 and say nothing.
+- **clang links with `aarch64-linux-gnu-ld` when the machine has it, and else with `ld.lld`.**
+- **`-cpu native` with another processor is a mistake** (`NativeCPU`).
+- **`-exec` is for `run` and `test` with every target,** also this machine's own (`-exec "strace -f"`), and `-fuzz` refuses it, since the tool starts the program itself.
+- **The CPU profile is not there on arm64 until step 36.9:** `StartCPUProfile` fails with `NotAvailable`. Its walk knows the instructions that x86-64 starts and ends a function with, and would name wrong functions.
+- **`std/cpu/cpu_arm64.vare`, which the step names, was never written,** and is not needed through C: the prelude of the C backend asks `getauxval` (`internal/cgen/prelude_cpu.h`), and did before. Step 36.7 needs the file for the way without a C library.
+- **A program that uses `os` does not link with musl as it comes:** musl 1.2.4 and later has `getdents64` as a macro in C and no function of that name. For the run above it was given one. The libraries that the project names are glibc and Android's, which have it.
+
+**If you choose otherwise.** `internal/build/{cross,runner}.go` have all of it, and `internal/testutil/cross.go` the variants.
+
+## 1405. Libraries: their names in the linker, their environment, and what they cannot be (2026-12-22, step 34.5)
+
+**The question.** SPEC §23.3 and the step say what a library is and how its header looks. They leave open what else of the library a program sees, what `os.Args` and the environment are in one, what a static library is made of, and which flags go with `-lib`.
+
+**What I chose.**
+- **A shared library shows the names of its header and no others,** through a script for the linker (`--version-script`). So the functions of `.c` files of its packages, the runtime and the parts of a C library that it was linked with are not visible, and two libraries of Varemara can be loaded by one program.
+- **A static library is an archive with one object.** A linker takes only the objects of an archive that it needs a name of, and nothing asks for the start. The names in it that are not of the header are still there: **two static libraries of Varemara cannot be linked into one program** when both start threads (`vr_thread_start` and its neighbours are defined twice). A shared one has no such limit. Hiding them needs `objcopy`, one more tool; step 35.4 or 52.1 may want it.
+- **The functions that packages of the standard library export** (the handlers of `os/signal` and `runtime/pprof`) are neither in the header nor visible.
+- **`os.Args` is empty and the environment is the one at the time of loading.** glibc hands the arguments of the program to such a function; musl, Android and macOS do not all do so, and they are the program's, not the library's. A variable that the program sets later with `setenv` is not seen by `os.Getenv`.
+- **`print` obeys `VAREMARA_PRINT_FD`** in a library as in a program.
+- **A package with a function `main` is no library** and one without an exported function neither: both are diagnostics, though the first could be left out without harm. Somebody who builds a program as a library by mistake is told.
+- **`-checked` is refused** (`Library`): the validator knows how a program starts, and not how a library does. `-cover` is refused because the counters are written when a program ends. A freestanding program is an object file already.
+- **The header names the flags of `//vare:link` for a static library** in a second comment, which the example of the spec does not have since it uses no library. It has no `extern "C"`: a program in C++ writes that around the `#include`.
+- **The tag of a wrong combination of flags is `Library`.**
+
+**If you choose otherwise.** `internal/build/lib.go` makes both kinds, `internal/cgen/header.go` the header, `libraryStart` in `std/runtime/start_hosted.vare` the start.
+
+## 1901. The sysroot in the manifest of a build (2026-12-23, the joining of M32 and M34)
+
+**The question.** A manifest has the command that makes the same program again on any machine, and nothing in it says where a file lies (SPEC §22.12). `-sysroot` is a directory, mostly one outside of the module.
+
+**What I chose.** As for `-validator`: a sysroot inside the module is in the command, with its place in the module, and one outside is not. `varemara manifest check` then takes the directory that `VAREMARA_SYSROOT_ARM64` names, and says so with the error `NoSysroot` when there is none. The files of the sysroot are files of the system, which a manifest does not list for this machine either.
+
+**If you choose otherwise.** `manifestCommand` in `cmd/varemara/manifest.go` leaves the flag out; `manifest check` could take a `-sysroot` of its own.
+
+## 1406. The instructions of arm64: where the encodings come from, and which are left out (2026-12-23, step 36.1)
+
+**The question.** Step 36.1 says to read Arm's manual for the encodings. No document outside the project folder is read, and the manual is not in it. The list of the step also leaves open which of the many names of an instruction are there.
+
+**What I chose.**
+- **The encodings were written from what is known of the instruction set, and every one is compared** with GNU `as` and `llvm-mc` (101,507 instructions), and read back by both disassemblers. Nothing rests on the table being right by itself.
+- **The names are those that a person writes:** `mov`, `cmp`, `lsl`, `cset`, `mul`, `ubfx` and the like, and beside them the instructions that they stand for, where these have a use of their own (`movz`, `subs`, `csinc`, `madd`, `extr`). `ubfm`, `sbfm` and `bfm`, whose numbers nobody writes by hand, are not there.
+- **More than the list of the step, because the backend or the runtime needs it:** `clz`, `rbit`, `rev`, the moves of fields of bits, `csel` and its relatives, `ccmp`, `adr` and `adrp`, `udf` (what `ud2` is on x86-64), the loads and stores of 128 bits, and `ldaxr` and `stlxr`, the exclusive ones that order what stands around them. **Not there:** the multiplication of floats with an addition, their rounding, minimum and maximum, and everything on vectors (step 36.7).
+- **What the processor leaves open is refused** (SPEC §22.6). GNU `as` warns of it and `llvm-mc` refuses it.
+
+**If you choose otherwise.** A form is one line of the table in `internal/native/arm64/encode.go`; the tests find it by themselves.
+
+## 1407. Assembly for arm64: whose syntax (2026-12-23, step 36.2)
+
+**The question.** Step 36.2 says "the syntax of §14.3 for arm64: the registers, the kinds of address, the same directives". It does not say whether an instruction is written as Arm writes it, or in the way of §14.3 for x86-64 (`[x1 + x2*8]`, `[rel name]`, a size before the bracket).
+
+**What I chose.**
+- **The instructions are Arm's own**, a part of what GNU `as` and `llvm-mc` read: `[x1, x2, lsl #3]`, `[x1, #8]!`, `:lo12:name`. Every manual, every disassembler and every example on the net writes them so, the shifts and extensions of an operand have no form on x86-64 to copy, and the two tools can read the same lines, which is how the assembler is tested. The `#` before a number may be left out, as both tools allow it.
+- **The rest of a file is Varemara's**: comments, local labels, sections, and the directives with their sizes. So `.word` is 16 bits and `.align 8` is 8 bytes, as on x86-64. In the tools of Arm `.word` is 32 bits and `.align 3` is 8 bytes: whoever copies such a file has to look at these two.
+- **A jump that does not reach is a mistake.** GNU `as` also has none longer to write in its place.
+
+**If you choose otherwise.** The operands are read in `internal/asm/arm64.go` alone, and the runtime has three short files of assembly for arm64 so far.
+
+## 1408. What an emulator does in another way than Linux (2026-12-23, step 36.5)
+
+**The question.** Programs for arm64 are tested in `qemu-aarch64-static`. Two things are different there from a real system. A new process that the runtime starts shares the memory of its parent until it runs the other program, and leaves there why it could not; the emulator makes a copy of the memory in its place, so `os.StartProcess` of a program that does not exist gives a process that ends with 127 and no error. And the signals above 31 have other numbers for a program that waits for another. The step does not say what to do with the tests that ask for these.
+
+**What I chose.**
+- **The runtime stays as it is.** Go sends the reason through a pipe, which works in the emulator too, but costs four system calls more for each process that is started, on every system, and the descriptor of the pipe has to be kept out of the way of the files that the new process gets.
+- **A program learns from the variable `VAREMARA_EMULATOR` that it runs in an emulator**, which `varemara run` and `varemara test` set when they start one, and not for `-exec`. Eight tests of `std/os` and `std/os/exec` leave out by it what cannot be there. The same tests ask for everything on x86-64, and will on a device.
+- **The ledger of the tags is not asked for in an emulator** (`-no-ledger` in the tests of the compiler): the tags that only those tests see would be missing.
+
+**If you choose otherwise.** With a pipe, `vr_spawn` in `std/runtime/sys_sys_linux_{amd64,arm64}.s` and `process_sys_linux.vare` change, and the checks for the variable go away. It is worth it if programs of Varemara shall run in such an emulator for real, as in a container for arm64 on a machine with x86-64: there a program that cannot be started is not reported today.
+
+## 1409. Vectors on arm64: the lengths where they begin, and the instructions for SHA (2026-12-23, step 36.7)
+
+**The question.** Two things of step 36.7 have no answer in the spec. Its task 4 measures the functions of M25 again on an arm64 processor, and the machine of the step has none: what the emulator needs for an instruction of NEON says nothing about a processor. And its task 3 wants "the instructions for AES, carry-less multiplication and SHA behind `//vare:cpu`". The functions of the package `simd` for SHA are the instructions of x86-64 (SPEC §5.4), and those of arm64 are cut in another way: `sha256h` does four rounds on two halves of the state in another order, `sha256rnds2` two.
+
+**What I chose.**
+- **Every version with vectors runs on arm64 from the length where it begins on x86-64.** `docs/SIMD.md` has no reason for another one that could be seen without a measurement. The tests compare each version with the ported code there, natively, with vectors and with `-no-simd`.
+- **What is open is measured on a real processor** (a device, a server, or the Mac of M51): `scripts/bench-simd.sh` for `linux/arm64`, and then the rule of `docs/SIMD.md`, 1.5 times as fast from 64 bytes on. The rows most in doubt are those whose gain on x86-64 is small (1.5 to 2 times), and those that look for a byte by the bits of a mask: x86-64 has one instruction for these bits and NEON needs six.
+- **`simd.SHA1Rounds4`, `simd.SHA256Rounds2` and the others stay functions of x86-64**, and are slow code of the package elsewhere, as through C. SHA-1 and SHA-256 of the library are Go's plain code on arm64. The assembler has `sha256h`, `sha1c` and the rest, so a package can have its own file `name_arm64.s`.
+
+**If you choose otherwise.** For SHA on arm64 `simd` would get functions of its own (`simd.SHA256H`, `simd.SHA256H2`, `simd.SHA256SU0`, `simd.SHA256SU1` behind `sha2`), and `std/crypto/internal/sha256` a version with them. This is a new part of the language for both backends, a step of its own.
+
+## 1290. What a rule needs for a second processor (2026-12-24, step 36.8)
+
+**The question.** Step 36.8 wants a column of `cmd/reqtrace` for each native processor, and says that "the rules that need a native test need one for arm64, or are in `open.tsv`". A rule can be about x86-64 alone, about arm64 alone, or about both; and a program that uses C runs for arm64 only on a machine with a compiler for it, so the same tree has a test for such a rule on one machine and none on another.
+
+**What I chose.**
+- **A rule about one processor has it in its mark** (`<!--VR-nnnn native-arm64-->`), and needs a test there alone. A rule about the code for x86-64 stays `native`, with a line `native-arm64` in `open.tsv` that says so: 27 lines, for the code of x86-64, the checked mode, programs without an operating system, and two more.
+- **A line of `open.tsv` for a processor may have a test**, and is no mistake then: it is a matter of the tools of the machine. For `native`, `c` and `front` nothing changes: a line there that has a test fails the check.
+- **The library is run for arm64 by a second command** (`go test ./internal/e2e -run '^TestVaremaraTests$' -arm64-only`), since a run of every test has a part of it alone in the emulator, for the sake of its time. `scripts/trace.sh` runs both.
+
+**If you choose otherwise.** With a need of its own for x86-64 (`native-amd64`) the 11 lines about its code go away, and `processors` in `cmd/reqtrace/spec.go` gets a third entry; every mark of §16.4 and §25.5 about x86-64 changes.
+
+## 1291. The hashes for the comparison with a Mac are not in the repository yet (2026-12-24, step 36.8)
+
+**The question.** `scripts/repro-hashes.sh` writes `testdata/repro/linux.sha256`, and the step says that the file is good for its commit only, and that the last step that is worked on Linux runs the script again. A file that this step commits is wrong from the next commit on.
+
+**What I chose.** The script is there and tested (`TestReproHashes` writes a file, compares it, and finds a program that is another one), and the file is not. The last step on Linux writes it as its last change. Its first line then names the commit before it, with "(with changes)": the hash of a commit cannot stand in it.
+
+**If you choose otherwise.** `scripts/repro-hashes.sh` and a commit of the file, at any time.
+
+## 1292. How the changes of the generator for arm64 were run (2026-12-24, step 36.8)
+
+**The question.** `scripts/mutants.sh internal/native/arm64` builds the package and its tests again for each of 5,800 changes. On the machine of this step, whose processors were shared with a load of 100 and more, that is a matter of days.
+
+**What I chose.** The changes were put into the package all at once, each behind its number, and the tests were built once and run with one number after the other. A change stands in the place of the code that it changes, so that no function has another name, which had made false kills in the packages of the validator. The first count, of 5504, was made in pieces, and 11 changes that never end were written down as alive in it. All changes of the shared build ran again, each in a process of its own and without a test that asks for a route: no kill was false. 150 of the killed ones, drawn at random, ran with the script as well, and all of them were killed there. The changes that cannot stand beside the others (in a constant, for the most part) ran one by one with `cmd/mutants`. All of them met the tests of the package alone, so a share of the ones that are alive would be found by the thirty programs. The verdicts are in the log that the script reads, and it wrote the row of `MUTATION.md` from it; a section there says what was run. `scripts/mutants.sh internal/native/arm64 -again -record` runs those that are alive again, in the full way. The program that puts the changes together is not in the repository: it is a tool of one afternoon, and `cmd/mutants` stays the one that anybody can run and read.
+
+**If you choose otherwise.** The program can become a flag of `cmd/mutants` (`-together`), 400 lines of Go with tests of their own. It would make every package about ten times as fast, and is worth a step if the numbers are to be made again for each release.

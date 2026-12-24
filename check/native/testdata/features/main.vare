@@ -1,0 +1,8 @@
+// A program that asks what the processor has: the package strconv does it.
+package main
+
+import "strconv"
+
+func main() {
+	println(strconv.Quote("a processor"))
+}

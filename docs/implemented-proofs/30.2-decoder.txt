@@ -1,0 +1,68 @@
+Step 30.2: the validator reads executables and instructions
+===========================================================
+
+1. The tests of the two packages, with the race detector (GNU objdump version 2.47.20260726, GNU assembler version 2.47.20260726):
+
+   --- PASS: TestShapes
+   --- PASS: TestNotInModel
+       87365 of 87365 instructions are the same
+   --- PASS: TestEveryStart
+   ok  	github.com/rm4n0s/varemara/check/x86
+   --- PASS: TestObject
+   --- PASS: TestDamage
+       --- PASS: TestDamage/no_ELF
+       --- PASS: TestDamage/cut_off
+       --- PASS: TestDamage/another_processor
+       --- PASS: TestDamage/a_library
+       --- PASS: TestDamage/a_section_behind_the_end
+       --- PASS: TestDamage/a_relocation_without_a_symbol
+       --- PASS: TestDamage/a_relocation_of_an_unknown_symbol
+       --- PASS: TestDamage/a_relocation_behind_its_section
+       --- PASS: TestDamage/a_list_that_is_cut_off
+       --- PASS: TestDamage/relocations_without_addends
+       --- PASS: TestDamage/a_symbol_in_no_section
+   ok  	github.com/rm4n0s/varemara/check/elf
+   (83 kinds of bytes in TestNotInModel)
+
+2. Every function of every test program and example, built natively with -checked: each
+   decodes from its first to its last byte, and each instruction is what objdump reads
+   there (go test -race -v ./check):
+
+   programs passed:        610
+   programs skipped:       2 (built with -cpu, which the checked mode does not have)
+   instructions compared:  52802261
+   ok  	github.com/rm4n0s/varemara/check
+
+3. Breakages: each change is made, the test that should see it runs, and the change is
+   taken back. Each one makes a test fail; below each, the tests that failed.
+
+    1. the high bit of a base register is lost
+       TestShapes, TestEveryStart
+    2. the high bit of the first register is lost
+       TestShapes, TestEveryStart
+    3. a distance of one byte has no sign
+       TestShapes, TestEveryStart
+    4. a jump counts from its own start
+       TestShapes, TestEveryStart
+    5. the two operands of mov are the wrong way round
+       TestEveryProgram/3.4-hello
+    6. sub and xor are taken for each other
+       TestShapes, TestEveryStart
+    7. shr and sar are taken for each other
+       TestShapes, TestEveryStart
+    8. ah is taken for spl
+       TestNotInModel/mov_ah,_1_as_a_register, TestNotInModel/sete_ah, TestNotInModel/movzx_eax,_ah and 1 more
+    9. an index in an address is not seen
+       TestNotInModel/mov_rax,_[rsp_+_rcx]
+   10. lock add is taken for lock xadd
+       TestEveryStart
+   11. adc is an instruction of the model
+       TestNotInModel/adc_rax,_rcx, TestNotInModel/adc_rax,_1, TestEveryStart
+   12. movss is taken for movsd
+       TestNotInModel/movups, TestNotInModel/movss, TestEveryStart
+   13. the addend of a relocation is lost
+       TestObject
+   14. a symbol is taken for the one before it
+       TestObject
+   15. a section may lie behind the end of the file
+       TestDamage/a_section_behind_the_end

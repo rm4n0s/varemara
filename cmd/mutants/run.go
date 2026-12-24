@@ -79,9 +79,13 @@ func (r *runner) copyModule(to string) error {
 	return nil
 }
 
+// fileVar is the variable of the environment that has the file of the change, from
+// the root of the module, so that a command can start with the tests beside it.
+const fileVar = "MUTANT_FILE"
+
 // command runs a command in a directory and reports whether it ended with 0, and
 // whether it did so in time. Everything that it started ends with it.
-func command(ctx context.Context, dir string, limit time.Duration, name string, args ...string) (ok, inTime bool, output string) {
+func command(ctx context.Context, dir, file string, limit time.Duration, name string, args ...string) (ok, inTime bool, output string) {
 	if limit > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, limit)
@@ -89,6 +93,7 @@ func command(ctx context.Context, dir string, limit time.Duration, name string, 
 	}
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
+	cmd.Env = append(cmd.Environ(), fileVar+"="+file)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = 10 * time.Second
@@ -104,7 +109,7 @@ func (r *runner) build(ctx context.Context, dir string) bool {
 	for _, p := range r.packages {
 		args = append(args, "./"+p)
 	}
-	ok, _, _ := command(ctx, dir, 0, "go", args...)
+	ok, _, _ := command(ctx, dir, "", 0, "go", args...)
 	return ok
 }
 
@@ -118,7 +123,7 @@ func (r *runner) first(ctx context.Context, dir string) error {
 	var took time.Duration
 	for range 2 {
 		start := time.Now()
-		if ok, _, out := command(ctx, dir, 0, "sh", "-c", r.test); !ok {
+		if ok, _, out := command(ctx, dir, "", 0, "sh", "-c", r.test); !ok {
 			if ctx.Err() != nil {
 				return errors.NewErr(tagStopped, ctx.Err())
 			}
@@ -148,7 +153,7 @@ func (r *runner) one(ctx context.Context, dir string, m *mutant) (verdict, error
 	result := alive
 	if !r.build(ctx, dir) {
 		result = notBuilt
-	} else if ok, inTime, _ := command(ctx, dir, r.limit, "sh", "-c", r.test); !inTime {
+	} else if ok, inTime, _ := command(ctx, dir, m.file, r.limit, "sh", "-c", r.test); !inTime {
 		result = slow
 	} else if !ok {
 		result = killed

@@ -1,0 +1,736 @@
+Step 31.6: the stack through C
+==============================
+
+1. The program of step 31.5 through both C compilers: the report, and what the program really uses.
+
+$ varemara stack -cc gcc testdata/run/31.5-stack
+entry           bytes   deepest path
+main            22152   main->first->second->third->runtime.panicCheck->runtime.raise->runtime.callHandler->onPanic->runtime.Panic.Text->runtime.Panic.writeText->runtime.Panic.writeRoute->runtime.routeSteps->runtime.routeLen->runtime.isFuncFrame->runtime.panicCheck->runtime.newPanic->runtime.panicAgain->runtime.osExitNow->runtime.abort
+thread work     13472   work
+thread idle      8424   runtime.threadMain->thread.run->thread.Thread.release->runtime.freeFunc->runtime.wordAt->runtime.panicCheck->runtime.raise->runtime.callHandler->onPanic->runtime.Panic.Text->runtime.Panic.writeText->runtime.Panic.writeRoute->runtime.routeSteps->runtime.routeLen->runtime.isFuncFrame->runtime.panicCheck->runtime.newPanic->runtime.panicAgain->runtime.osExitNow->runtime.abort
+stack_entry      8504   entry->runtime.panicCheck->runtime.raise->runtime.callHandler->onPanic->runtime.Panic.Text->runtime.Panic.writeText->runtime.Panic.writeRoute->runtime.routeSteps->runtime.routeLen->runtime.isFuncFrame->runtime.panicCheck->runtime.newPanic->runtime.panicAgain->runtime.osExitNow->runtime.abort
+frames: as the C compiler reports them: gcc (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3), with -std=c11 -Wall -Wextra -Werror -Wno-overflow -Wno-type-limits -Wno-tautological-compare -fwrapv -fno-strict-aliasing -ffp-contract=off -fno-math-errno -fno-builtin-malloc -fno-builtin-calloc -fno-builtin-realloc -fno-builtin-aligned_alloc -fno-builtin-free -pthread -O0 -fno-ipa-icf -Wl,-z,now
+taken as written: runtime.abort (//vare:stack 1024), runtime.cSizeofCond (//vare:stack 64), runtime.cSizeofMutex (//vare:stack 64), runtime.cThreadStart (//vare:stack 2048), runtime.calloc (//vare:stack 1024), runtime.cclockGettime (//vare:stack 512), runtime.cgetrandom (//vare:stack 512), runtime.cmemcmp (//vare:stack 256), runtime.cmemmove (//vare:stack 256), runtime.cmemset (//vare:stack 256), runtime.errnoLocation (//vare:stack 512), runtime.exit (//vare:stack 1024), runtime.exitNow (//vare:stack 512), runtime.free (//vare:stack 1024), runtime.getenv (//vare:stack 512), runtime.mmap (//vare:stack 512), runtime.posixMemalign (//vare:stack 1024), runtime.pthreadCondBroadcast (//vare:stack 512), runtime.pthreadCondDestroy (//vare:stack 512), runtime.pthreadCondInit (//vare:stack 512), runtime.pthreadCondSignal (//vare:stack 512), runtime.pthreadCondWait (//vare:stack 512), runtime.pthreadMutexDestroy (//vare:stack 512), runtime.pthreadMutexInit (//vare:stack 512), runtime.pthreadMutexLock (//vare:stack 512), runtime.pthreadMutexUnlock (//vare:stack 512), runtime.realloc (//vare:stack 1024), runtime.schedYield (//vare:stack 512), runtime.sysconf (//vare:stack 512), runtime.write (//vare:stack 512)
+not counted: what the system or the processor puts on the stack at the entry, at an interrupt and at a signal
+exit code 0
+
+$ varemara build -cc gcc -stack-limit 100000 -o stack testdata/run/31.5-stack; VAREMARA_TEST_STACK=100000 ./stack
+stack: 20544 bytes
+
+$ varemara stack -cc clang testdata/run/31.5-stack
+entry           bytes   deepest path
+main            22104   main->first->second->third->runtime.panicCheck->runtime.raise->runtime.callHandler->onPanic->runtime.Panic.Text->runtime.Panic.writeText->runtime.Panic.writeRoute->runtime.routeSteps->runtime.routeLen->runtime.isFuncFrame->runtime.panicCheck->runtime.newPanic->runtime.panicAgain->runtime.osExitNow->runtime.abort
+thread work     13408   work
+thread idle      8280   runtime.threadMain->thread.run->thread.Thread.release->runtime.freeFunc->runtime.wordAt->runtime.panicCheck->runtime.raise->runtime.callHandler->onPanic->runtime.Panic.Text->runtime.Panic.writeText->runtime.Panic.writeRoute->runtime.routeSteps->runtime.routeLen->runtime.isFuncFrame->runtime.panicCheck->runtime.newPanic->runtime.panicAgain->runtime.osExitNow->runtime.abort
+stack_entry      8408   entry->runtime.panicCheck->runtime.raise->runtime.callHandler->onPanic->runtime.Panic.Text->runtime.Panic.writeText->runtime.Panic.writeRoute->runtime.routeSteps->runtime.routeLen->runtime.isFuncFrame->runtime.panicCheck->runtime.newPanic->runtime.panicAgain->runtime.osExitNow->runtime.abort
+frames: as the C compiler reports them: clang version 23.1.6 (Fedora 23.1.6-1.fc45), with -std=c11 -Wall -Wextra -Werror -Wno-overflow -Wno-type-limits -Wno-tautological-compare -fwrapv -fno-strict-aliasing -ffp-contract=off -fno-math-errno -fno-builtin-malloc -fno-builtin-calloc -fno-builtin-realloc -fno-builtin-aligned_alloc -fno-builtin-free -pthread -O0 -Wl,-z,now
+taken as written: runtime.abort (//vare:stack 1024), runtime.cSizeofCond (//vare:stack 64), runtime.cSizeofMutex (//vare:stack 64), runtime.cThreadStart (//vare:stack 2048), runtime.calloc (//vare:stack 1024), runtime.cclockGettime (//vare:stack 512), runtime.cgetrandom (//vare:stack 512), runtime.cmemcmp (//vare:stack 256), runtime.cmemmove (//vare:stack 256), runtime.cmemset (//vare:stack 256), runtime.errnoLocation (//vare:stack 512), runtime.exit (//vare:stack 1024), runtime.exitNow (//vare:stack 512), runtime.free (//vare:stack 1024), runtime.getenv (//vare:stack 512), runtime.mmap (//vare:stack 512), runtime.posixMemalign (//vare:stack 1024), runtime.pthreadCondBroadcast (//vare:stack 512), runtime.pthreadCondDestroy (//vare:stack 512), runtime.pthreadCondInit (//vare:stack 512), runtime.pthreadCondSignal (//vare:stack 512), runtime.pthreadCondWait (//vare:stack 512), runtime.pthreadMutexDestroy (//vare:stack 512), runtime.pthreadMutexInit (//vare:stack 512), runtime.pthreadMutexLock (//vare:stack 512), runtime.pthreadMutexUnlock (//vare:stack 512), runtime.realloc (//vare:stack 1024), runtime.schedYield (//vare:stack 512), runtime.sysconf (//vare:stack 512), runtime.write (//vare:stack 512)
+not counted: what the system or the processor puts on the stack at the entry, at an interrupt and at a signal
+exit code 0
+
+$ varemara build -cc clang -stack-limit 100000 -o stack testdata/run/31.5-stack; VAREMARA_TEST_STACK=100000 ./stack
+stack: 20489 bytes
+
+$ varemara stack -cc gcc -release testdata/run/31.5-stack
+entry           bytes   deepest path
+main             7792   main->first->second->third->runtime.panicCheck->runtime.raise->runtime.callHandler->onPanic->runtime.Panic.Text->runtime.Panic.writeText->runtime.Panic.writeRoute->runtime.panicWriter.text->runtime.panicWriter.flush->runtime.panicCheck->runtime.newPanic->runtime.panicAgain->runtime.osExitNow->runtime.abort
+thread work      3720   runtime.threadMain->thread.run->thread.Thread.release->runtime.freeFunc->runtime.wordAt->runtime.panicCheck->runtime.raise->runtime.callHandler->onPanic->runtime.Panic.Text->runtime.Panic.writeText->runtime.Panic.writeRoute->runtime.panicWriter.text->runtime.panicWriter.flush->runtime.panicCheck->runtime.newPanic->runtime.panicAgain->runtime.osExitNow->runtime.abort
+thread idle      3720   runtime.threadMain->thread.run->thread.Thread.release->runtime.freeFunc->runtime.wordAt->runtime.panicCheck->runtime.raise->runtime.callHandler->onPanic->runtime.Panic.Text->runtime.Panic.writeText->runtime.Panic.writeRoute->runtime.panicWriter.text->runtime.panicWriter.flush->runtime.panicCheck->runtime.newPanic->runtime.panicAgain->runtime.osExitNow->runtime.abort
+stack_entry      3264   entry->runtime.panicCheck->runtime.raise->runtime.callHandler->onPanic->runtime.Panic.Text->runtime.Panic.writeText->runtime.Panic.writeRoute->runtime.panicWriter.text->runtime.panicWriter.flush->runtime.panicCheck->runtime.newPanic->runtime.panicAgain->runtime.osExitNow->runtime.abort
+frames: as the C compiler reports them: gcc (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3), with -std=c11 -Wall -Wextra -Werror -Wno-overflow -Wno-type-limits -Wno-tautological-compare -fwrapv -fno-strict-aliasing -ffp-contract=off -fno-math-errno -fno-builtin-malloc -fno-builtin-calloc -fno-builtin-realloc -fno-builtin-aligned_alloc -fno-builtin-free -pthread -O2 -fno-optimize-crc -fno-ipa-icf -Wl,-z,now
+taken as written: runtime.abort (//vare:stack 1024), runtime.cSizeofCond (//vare:stack 64), runtime.cSizeofMutex (//vare:stack 64), runtime.cThreadStart (//vare:stack 2048), runtime.calloc (//vare:stack 1024), runtime.cclockGettime (//vare:stack 512), runtime.cgetrandom (//vare:stack 512), runtime.cmemcmp (//vare:stack 256), runtime.cmemmove (//vare:stack 256), runtime.cmemset (//vare:stack 256), runtime.errnoLocation (//vare:stack 512), runtime.exit (//vare:stack 1024), runtime.exitNow (//vare:stack 512), runtime.free (//vare:stack 1024), runtime.getenv (//vare:stack 512), runtime.mmap (//vare:stack 512), runtime.posixMemalign (//vare:stack 1024), runtime.pthreadCondBroadcast (//vare:stack 512), runtime.pthreadCondDestroy (//vare:stack 512), runtime.pthreadCondInit (//vare:stack 512), runtime.pthreadCondSignal (//vare:stack 512), runtime.pthreadCondWait (//vare:stack 512), runtime.pthreadMutexDestroy (//vare:stack 512), runtime.pthreadMutexInit (//vare:stack 512), runtime.pthreadMutexLock (//vare:stack 512), runtime.pthreadMutexUnlock (//vare:stack 512), runtime.realloc (//vare:stack 1024), runtime.schedYield (//vare:stack 512), runtime.sysconf (//vare:stack 512), runtime.write (//vare:stack 512)
+not counted: what the system or the processor puts on the stack at the entry, at an interrupt and at a signal
+exit code 0
+
+$ varemara build -cc gcc -release -stack-limit 100000 -o stack testdata/run/31.5-stack; VAREMARA_TEST_STACK=100000 ./stack
+stack: 6296 bytes
+
+$ varemara stack -cc clang -release testdata/run/31.5-stack
+entry           bytes   deepest path
+main            15912   main->first->second->third->runtime.panicCheck->runtime.raise->runtime.callHandler->onPanic->runtime.Panic.Text->runtime.Panic.writeText->runtime.Panic.writeRoute->runtime.panicWriter.text->runtime.panicWriter.flush->runtime.panicCheck->runtime.newPanic->runtime.panicAgain->runtime.osExitNow->runtime.abort
+thread work      3792   runtime.threadMain->thread.run->thread.Thread.release->runtime.freeFunc->runtime.wordAt->runtime.panicCheck->runtime.raise->runtime.callHandler->onPanic->runtime.Panic.Text->runtime.Panic.writeText->runtime.Panic.writeRoute->runtime.panicWriter.text->runtime.panicWriter.flush->runtime.panicCheck->runtime.newPanic->runtime.panicAgain->runtime.osExitNow->runtime.abort
+thread idle      3792   runtime.threadMain->thread.run->thread.Thread.release->runtime.freeFunc->runtime.wordAt->runtime.panicCheck->runtime.raise->runtime.callHandler->onPanic->runtime.Panic.Text->runtime.Panic.writeText->runtime.Panic.writeRoute->runtime.panicWriter.text->runtime.panicWriter.flush->runtime.panicCheck->runtime.newPanic->runtime.panicAgain->runtime.osExitNow->runtime.abort
+stack_entry      3368   entry->runtime.panicCheck->runtime.raise->runtime.callHandler->onPanic->runtime.Panic.Text->runtime.Panic.writeText->runtime.Panic.writeRoute->runtime.panicWriter.text->runtime.panicWriter.flush->runtime.panicCheck->runtime.newPanic->runtime.panicAgain->runtime.osExitNow->runtime.abort
+frames: as the C compiler reports them: clang version 23.1.6 (Fedora 23.1.6-1.fc45), with -std=c11 -Wall -Wextra -Werror -Wno-overflow -Wno-type-limits -Wno-tautological-compare -fwrapv -fno-strict-aliasing -ffp-contract=off -fno-math-errno -fno-builtin-malloc -fno-builtin-calloc -fno-builtin-realloc -fno-builtin-aligned_alloc -fno-builtin-free -pthread -O2 -Wl,-z,now
+taken as written: runtime.abort (//vare:stack 1024), runtime.cSizeofCond (//vare:stack 64), runtime.cSizeofMutex (//vare:stack 64), runtime.cThreadStart (//vare:stack 2048), runtime.calloc (//vare:stack 1024), runtime.cclockGettime (//vare:stack 512), runtime.cgetrandom (//vare:stack 512), runtime.cmemcmp (//vare:stack 256), runtime.cmemmove (//vare:stack 256), runtime.cmemset (//vare:stack 256), runtime.errnoLocation (//vare:stack 512), runtime.exit (//vare:stack 1024), runtime.exitNow (//vare:stack 512), runtime.free (//vare:stack 1024), runtime.getenv (//vare:stack 512), runtime.mmap (//vare:stack 512), runtime.posixMemalign (//vare:stack 1024), runtime.pthreadCondBroadcast (//vare:stack 512), runtime.pthreadCondDestroy (//vare:stack 512), runtime.pthreadCondInit (//vare:stack 512), runtime.pthreadCondSignal (//vare:stack 512), runtime.pthreadCondWait (//vare:stack 512), runtime.pthreadMutexDestroy (//vare:stack 512), runtime.pthreadMutexInit (//vare:stack 512), runtime.pthreadMutexLock (//vare:stack 512), runtime.pthreadMutexUnlock (//vare:stack 512), runtime.realloc (//vare:stack 1024), runtime.schedYield (//vare:stack 512), runtime.sysconf (//vare:stack 512), runtime.write (//vare:stack 512)
+not counted: what the system or the processor puts on the stack at the entry, at an interrupt and at a signal
+exit code 0
+
+$ varemara build -cc clang -release -stack-limit 100000 -o stack testdata/run/31.5-stack; VAREMARA_TEST_STACK=100000 ./stack
+stack: 2280 bytes
+
+2. A limit through C.
+
+$ varemara build -cc gcc -stack-limit 12000 -o a testdata/run/31.5-stack
+testdata/run/31.5-stack/main.vare:52:6: -stack-limit 12000: thread work can need 13472 bytes of the stack: work
+testdata/run/31.5-stack/main.vare:83:6: -stack-limit 12000: main can need 22152 bytes of the stack: main->first->second->third->runtime.panicCheck->runtime.raise->runtime.callHandler->onPanic->runtime.Panic.Text->runtime.Panic.writeText->runtime.Panic.writeRoute->runtime.routeSteps->runtime.routeLen->runtime.isFuncFrame->runtime.panicCheck->runtime.newPanic->runtime.panicAgain->runtime.osExitNow->runtime.abort
+exit code 1
+
+$ varemara build -cc gcc -release -stack-limit 12000 -o a testdata/run/31.5-stack
+exit code 0
+
+3. gcc makes one function of two that do the same, and says nothing of the other one. The number of both has the array of 5000 bytes, since the build has -fno-ipa-icf.
+
+$ cat testdata/build/samecode/main.vare
+// Two functions that do the same (SPEC §22.9): a C compiler may make one of them, and then
+// says nothing about the other. "varemara stack" has a number for both. They have no
+// check that could fail, and so no frame of a route, which would have their names.
+package main
+
+//vare:export entry_left
+func callLeft(n int32) int32 { return left(n) + left(n+1) }
+
+//vare:export entry_right
+func callRight(n int32) int32 { return right(n) + right(n+1) }
+
+func left(n int32) int32 {
+	var room [5000]byte
+	for i := range room {
+		room[i] = byte(n) + byte(i)
+	}
+	count := int32(0)
+	for _, b := range room {
+		if b == byte(count) {
+			count++
+		}
+	}
+	return count
+}
+
+func right(n int32) int32 {
+	var room [5000]byte
+	for i := range room {
+		room[i] = byte(n) + byte(i)
+	}
+	count := int32(0)
+	for _, b := range room {
+		if b == byte(count) {
+			count++
+		}
+	}
+	return count
+}
+
+func main() { println(left(1), right(2)) }
+
+$ varemara stack -cc gcc -release testdata/build/samecode
+entry           bytes   deepest path
+main            14504   main->left->runtime.panicCheck->runtime.raise->runtime.callHandler->runtime.defaultHandler->runtime.Panic.writeText->runtime.Panic.writeRoute->runtime.panicWriter.text->runtime.panicWriter.flush->runtime.panicCheck->runtime.newPanic->runtime.panicAgain->runtime.osExitNow->runtime.abort
+entry_left      14336   callLeft->left->runtime.panicCheck->runtime.raise->runtime.callHandler->runtime.defaultHandler->runtime.Panic.writeText->runtime.Panic.writeRoute->runtime.panicWriter.text->runtime.panicWriter.flush->runtime.panicCheck->runtime.newPanic->runtime.panicAgain->runtime.osExitNow->runtime.abort
+entry_right     14336   callRight->right->runtime.panicCheck->runtime.raise->runtime.callHandler->runtime.defaultHandler->runtime.Panic.writeText->runtime.Panic.writeRoute->runtime.panicWriter.text->runtime.panicWriter.flush->runtime.panicCheck->runtime.newPanic->runtime.panicAgain->runtime.osExitNow->runtime.abort
+frames: as the C compiler reports them: gcc (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3), with -std=c11 -Wall -Wextra -Werror -Wno-overflow -Wno-type-limits -Wno-tautological-compare -fwrapv -fno-strict-aliasing -ffp-contract=off -fno-math-errno -fno-builtin-malloc -fno-builtin-calloc -fno-builtin-realloc -fno-builtin-aligned_alloc -fno-builtin-free -pthread -O2 -fno-optimize-crc -fno-ipa-icf -Wl,-z,now
+taken as written: runtime.abort (//vare:stack 1024), runtime.cgetrandom (//vare:stack 512), runtime.cmemcmp (//vare:stack 256), runtime.errnoLocation (//vare:stack 512), runtime.exit (//vare:stack 1024), runtime.exitNow (//vare:stack 512), runtime.getenv (//vare:stack 512), runtime.schedYield (//vare:stack 512), runtime.sysconf (//vare:stack 512), runtime.write (//vare:stack 512)
+not counted: what the system or the processor puts on the stack at the entry, at an interrupt and at a signal
+exit code 0
+
+4. A C compiler that does not know the flag.
+
+$ varemara stack -cc oldcc testdata/run/31.5-stack
+varemara: how much stack the program uses is not known: the C compiler does not know the flag -fstack-usage
+  route: dispatch->cmdStack->Build->stackAsk.throughC.NoStackUsage
+  cc: oldcc
+exit code 2
+
+5. The tests. TestCLibraryStack prints how much stack the functions of the C library of this machine take, their caller in the test included.
+
+$ go test -v ./internal/build -run TestCLibraryStack
+    stackusage_test.go:306: gcc: none 40, memcpy 56, write 64, exit 512, _exit 56, abort 344, getenv 120, memmove 56, memcmp 56, memset 56, calloc 456, malloc 440, free 488, realloc 584, posix_memalign 552, sysconf 168, getrandom 296, mmap 80, munmap 96, vr_thread_start 800, sched_yield 56, pthread_mutex_init 72, pthread_mutex_lock 88, pthread_mutex_trylock 64, pthread_mutex_unlock 88, pthread_mutex_destroy 56, pthread_cond_init 56, pthread_cond_wait 296, pthread_cond_signal 80, pthread_cond_broadcast 88, pthread_cond_destroy 56, pthread_cond_timedwait 328, __errno_location 56, open 136, close 56, read 64, pread 64, pwrite 64, lseek 56, clock_gettime 112, nanosleep 88, _setjmp 56, longjmp 120
+    stackusage_test.go:306: clang: none 40, memcpy 56, write 48, exit 512, _exit 56, abort 344, getenv 120, memmove 56, memcmp 56, memset 56, calloc 456, malloc 440, free 456, realloc 568, posix_memalign 536, sysconf 168, getrandom 280, mmap 80, munmap 80, vr_thread_start 784, sched_yield 40, pthread_mutex_init 56, pthread_mutex_lock 88, pthread_mutex_trylock 64, pthread_mutex_unlock 88, pthread_mutex_destroy 40, pthread_cond_init 40, pthread_cond_wait 296, pthread_cond_signal 64, pthread_cond_broadcast 72, pthread_cond_destroy 40, pthread_cond_timedwait 328, __errno_location 56, open 136, close 40, read 48, pread 48, pwrite 48, lseek 40, clock_gettime 112, nanosleep 88, _setjmp 56, longjmp 120
+--- PASS: TestCLibraryStack
+PASS
+ok  	github.com/rm4n0s/varemara/internal/build
+
+$ go test -v ./internal/build -run TestReadStackUsage|TestCFrames|TestSameCode|TestFreestandingStackC|TestNoStackUsage|TestBoundAtStart
+--- PASS: TestReadStackUsage
+--- PASS: TestCFrames
+--- PASS: TestSameCode
+--- PASS: TestFreestandingStackC
+--- PASS: TestNoStackUsage
+    --- PASS: TestNoStackUsage/does_not_know_the_flag
+    --- PASS: TestNoStackUsage/writes_nothing
+--- PASS: TestBoundAtStart
+    --- PASS: TestBoundAtStart/with_a_limit
+    --- PASS: TestBoundAtStart/with_the_profile
+    --- PASS: TestBoundAtStart/natively_over_the_C_library
+ok  	github.com/rm4n0s/varemara/internal/build
+
+$ go test -v ./cmd/varemara -run TestStack
+--- PASS: TestStack
+    --- PASS: TestStack/#00
+    --- PASS: TestStack/-checked
+    --- PASS: TestStack/-profile_safety
+--- PASS: TestStackThroughC
+    --- PASS: TestStackThroughC/gcc
+    --- PASS: TestStackThroughC/gcc-release
+    --- PASS: TestStackThroughC/gcc-release_-strict-c
+    --- PASS: TestStackThroughC/clang-release
+--- PASS: TestStackDiagnostics
+    --- PASS: TestStackDiagnostics/a_mistake
+    --- PASS: TestStackDiagnostics/build_with_a_limit
+    --- PASS: TestStackDiagnostics/run_with_a_limit
+--- PASS: TestStackErrors
+    --- PASS: TestStackErrors/two_directories
+    --- PASS: TestStackErrors/a_flag_of_build
+    --- PASS: TestStackErrors/a_limit_that_is_no_number
+    --- PASS: TestStackErrors/a_limit_of_nothing
+    --- PASS: TestStackErrors/a_limit_for_the_tests
+    --- PASS: TestStackErrors/a_sanitizer
+    --- PASS: TestStackErrors/a_limit_with_a_sanitizer
+    --- PASS: TestStackErrors/no_such_directory
+ok  	github.com/rm4n0s/varemara/cmd/varemara
+
+$ go test -v ./internal/e2e -run 'TestStackUsed/(native-libc|gcc|clang)'   (the bytes that were used, and the bytes of the report)
+    stack_test.go:94: : 3250 of 5608 bytes
+    stack_test.go:94: : 1264 of 6280 bytes
+    stack_test.go:94: : 3410 of 5880 bytes
+    stack_test.go:94: : 3746 of 5656 bytes
+    stack_test.go:94: : 3298 of 5208 bytes
+    stack_test.go:94: : 3186 of 5592 bytes
+    stack_test.go:94: : 3442 of 5656 bytes
+    stack_test.go:94: : 1320 of 5896 bytes
+    stack_test.go:94: : 10946 of 12488 bytes
+    stack_test.go:94: read: 3042 of 5624 bytes
+    stack_test.go:94: write: 3042 of 5624 bytes
+    stack_test.go:94: add: 3042 of 5624 bytes
+    stack_test.go:94: field: 3042 of 5624 bytes
+    stack_test.go:94: store: 3042 of 5624 bytes
+    stack_test.go:94: address: 3058 of 5624 bytes
+    stack_test.go:94: far: 3042 of 5624 bytes
+    stack_test.go:94: whole: 3058 of 5624 bytes
+    stack_test.go:94: index: 3042 of 5624 bytes
+    stack_test.go:94: element: 3042 of 5624 bytes
+    stack_test.go:94: slice: 3090 of 5624 bytes
+    stack_test.go:94: ranged: 3058 of 5624 bytes
+    stack_test.go:94: value: 3058 of 5624 bytes
+    stack_test.go:94: method: 3106 of 5624 bytes
+    stack_test.go:94: bound: 3122 of 5624 bytes
+    stack_test.go:94: expr: 3154 of 5624 bytes
+    stack_test.go:94: iface: 3170 of 5624 bytes
+    stack_test.go:94: embedded: 3058 of 5624 bytes
+    stack_test.go:94: promoted: 3186 of 5624 bytes
+    stack_test.go:94: promotedNil: 3170 of 5624 bytes
+    stack_test.go:94: twice: 3058 of 5624 bytes
+    stack_test.go:94: atomicAdd: 3090 of 5624 bytes
+    stack_test.go:94: register: 3042 of 5624 bytes
+    stack_test.go:94: registers: 3042 of 5624 bytes
+    stack_test.go:94: deferred: 3058 of 5624 bytes
+    stack_test.go:94: : 5616 of 7704 bytes
+    stack_test.go:94: : 5040 of 7544 bytes
+    stack_test.go:94: : 5248 of 7960 bytes
+    stack_test.go:94: : 5184 of 7224 bytes
+    stack_test.go:94: : 5328 of 7704 bytes
+    stack_test.go:94: : 1504 of 7992 bytes
+    stack_test.go:94: : 1296 of 8328 bytes
+    stack_test.go:94: : 5072 of 7512 bytes
+    stack_test.go:94: read: 4912 of 7640 bytes
+    stack_test.go:94: write: 4912 of 7640 bytes
+    stack_test.go:94: add: 4912 of 7640 bytes
+    stack_test.go:94: field: 4912 of 7640 bytes
+    stack_test.go:94: store: 4912 of 7640 bytes
+    stack_test.go:94: address: 4928 of 7640 bytes
+    stack_test.go:94: far: 4912 of 7640 bytes
+    stack_test.go:94: whole: 4928 of 7640 bytes
+    stack_test.go:94: index: 4912 of 7640 bytes
+    stack_test.go:94: element: 4912 of 7640 bytes
+    stack_test.go:94: slice: 4976 of 7640 bytes
+    stack_test.go:94: ranged: 4944 of 7640 bytes
+    stack_test.go:94: value: 4928 of 7640 bytes
+    stack_test.go:94: method: 4976 of 7640 bytes
+    stack_test.go:94: bound: 5008 of 7640 bytes
+    stack_test.go:94: expr: 5040 of 7640 bytes
+    stack_test.go:94: iface: 5024 of 7640 bytes
+    stack_test.go:94: embedded: 4928 of 7640 bytes
+    stack_test.go:94: promoted: 5040 of 7640 bytes
+    stack_test.go:94: promotedNil: 5024 of 7640 bytes
+    stack_test.go:94: twice: 4928 of 7640 bytes
+    stack_test.go:94: atomicAdd: 4992 of 7640 bytes
+    stack_test.go:94: register: 4928 of 7640 bytes
+    stack_test.go:94: registers: 4912 of 7640 bytes
+    stack_test.go:94: deferred: 4944 of 7640 bytes
+    stack_test.go:94: : 20544 of 22152 bytes
+    stack_test.go:94: : 2376 of 3792 bytes
+    stack_test.go:94: : 2168 of 4000 bytes
+    stack_test.go:94: : 2232 of 3960 bytes
+    stack_test.go:94: : 1136 of 4344 bytes
+    stack_test.go:94: : 2360 of 4232 bytes
+    stack_test.go:94: : 2360 of 4120 bytes
+    stack_test.go:94: : 2280 of 4088 bytes
+    stack_test.go:94: : 1136 of 4152 bytes
+    stack_test.go:94: read: 2248 of 4008 bytes
+    stack_test.go:94: write: 2184 of 4008 bytes
+    stack_test.go:94: add: 2184 of 4008 bytes
+    stack_test.go:94: field: 2248 of 4008 bytes
+    stack_test.go:94: store: 2184 of 4008 bytes
+    stack_test.go:94: address: 2248 of 4008 bytes
+    stack_test.go:94: far: 2248 of 4008 bytes
+    stack_test.go:94: whole: 2248 of 4008 bytes
+    stack_test.go:94: index: 2248 of 4008 bytes
+    stack_test.go:94: element: 2184 of 4008 bytes
+    stack_test.go:94: slice: 2248 of 4008 bytes
+    stack_test.go:94: ranged: 2264 of 4008 bytes
+    stack_test.go:94: value: 2248 of 4008 bytes
+    stack_test.go:94: method: 2200 of 4008 bytes
+    stack_test.go:94: bound: 2248 of 4008 bytes
+    stack_test.go:94: expr: 2248 of 4008 bytes
+    stack_test.go:94: iface: 2248 of 4008 bytes
+    stack_test.go:94: embedded: 2216 of 4008 bytes
+    stack_test.go:94: promoted: 2232 of 4008 bytes
+    stack_test.go:94: promotedNil: 2248 of 4008 bytes
+    stack_test.go:94: twice: 2248 of 4008 bytes
+    stack_test.go:94: atomicAdd: 2200 of 4008 bytes
+    stack_test.go:94: register: 2248 of 4008 bytes
+    stack_test.go:94: registers: 2184 of 4008 bytes
+    stack_test.go:94: deferred: 2248 of 4008 bytes
+    stack_test.go:94: : 6296 of 7792 bytes
+    stack_test.go:94: : 1536 of 8120 bytes
+    stack_test.go:94: : 5288 of 7336 bytes
+    stack_test.go:94: : 5400 of 8088 bytes
+    stack_test.go:94: : 5160 of 7672 bytes
+    stack_test.go:94: : 5464 of 7832 bytes
+    stack_test.go:94: : 1320 of 8536 bytes
+    stack_test.go:94: : 5768 of 7832 bytes
+    stack_test.go:94: : 5192 of 7656 bytes
+    stack_test.go:94: read: 5032 of 7800 bytes
+    stack_test.go:94: write: 5032 of 7800 bytes
+    stack_test.go:94: add: 5048 of 7800 bytes
+    stack_test.go:94: field: 5032 of 7800 bytes
+    stack_test.go:94: store: 5032 of 7800 bytes
+    stack_test.go:94: address: 5048 of 7800 bytes
+    stack_test.go:94: far: 5032 of 7800 bytes
+    stack_test.go:94: whole: 5048 of 7800 bytes
+    stack_test.go:94: index: 5032 of 7800 bytes
+    stack_test.go:94: element: 5032 of 7800 bytes
+    stack_test.go:94: slice: 5096 of 7800 bytes
+    stack_test.go:94: ranged: 5064 of 7800 bytes
+    stack_test.go:94: value: 5048 of 7800 bytes
+    stack_test.go:94: method: 5096 of 7800 bytes
+    stack_test.go:94: bound: 5128 of 7800 bytes
+    stack_test.go:94: expr: 5160 of 7800 bytes
+    stack_test.go:94: iface: 5144 of 7800 bytes
+    stack_test.go:94: embedded: 5048 of 7800 bytes
+    stack_test.go:94: promoted: 5160 of 7800 bytes
+    stack_test.go:94: promotedNil: 5144 of 7800 bytes
+    stack_test.go:94: twice: 5048 of 7800 bytes
+    stack_test.go:94: atomicAdd: 5112 of 7800 bytes
+    stack_test.go:94: register: 5048 of 7800 bytes
+    stack_test.go:94: registers: 5032 of 7800 bytes
+    stack_test.go:94: deferred: 5064 of 7800 bytes
+    stack_test.go:94: : 20712 of 22264 bytes
+    stack_test.go:94: : 5368 of 8184 bytes
+    stack_test.go:94: : 6024 of 8408 bytes
+    stack_test.go:94: : 5688 of 8408 bytes
+    stack_test.go:94: : 5480 of 7832 bytes
+    stack_test.go:94: : 1632 of 8744 bytes
+    stack_test.go:94: : 5352 of 8216 bytes
+    stack_test.go:94: : 5592 of 8664 bytes
+    stack_test.go:94: : 1416 of 9328 bytes
+    stack_test.go:94: read: 5192 of 8472 bytes
+    stack_test.go:94: write: 5192 of 8472 bytes
+    stack_test.go:94: add: 5208 of 8472 bytes
+    stack_test.go:94: field: 5192 of 8472 bytes
+    stack_test.go:94: store: 5192 of 8472 bytes
+    stack_test.go:94: address: 5192 of 8472 bytes
+    stack_test.go:94: far: 5192 of 8472 bytes
+    stack_test.go:94: whole: 5208 of 8472 bytes
+    stack_test.go:94: index: 5192 of 8472 bytes
+    stack_test.go:94: element: 5192 of 8472 bytes
+    stack_test.go:94: slice: 5256 of 8472 bytes
+    stack_test.go:94: ranged: 5224 of 8472 bytes
+    stack_test.go:94: value: 5192 of 8472 bytes
+    stack_test.go:94: method: 5272 of 8472 bytes
+    stack_test.go:94: bound: 5272 of 8472 bytes
+    stack_test.go:94: expr: 5320 of 8472 bytes
+    stack_test.go:94: iface: 5320 of 8472 bytes
+    stack_test.go:94: embedded: 5208 of 8472 bytes
+    stack_test.go:94: promoted: 5336 of 8472 bytes
+    stack_test.go:94: promotedNil: 5320 of 8472 bytes
+    stack_test.go:94: twice: 5192 of 8472 bytes
+    stack_test.go:94: atomicAdd: 5256 of 8472 bytes
+    stack_test.go:94: register: 5192 of 8472 bytes
+    stack_test.go:94: registers: 5192 of 8472 bytes
+    stack_test.go:94: deferred: 5208 of 8472 bytes
+    stack_test.go:94: : 20968 of 23104 bytes
+    stack_test.go:94: : 5497 of 7592 bytes
+    stack_test.go:94: : 5193 of 7144 bytes
+    stack_test.go:94: : 5161 of 7912 bytes
+    stack_test.go:94: : 1496 of 7896 bytes
+    stack_test.go:94: : 4921 of 7464 bytes
+    stack_test.go:94: : 4969 of 7464 bytes
+    stack_test.go:94: : 5209 of 7640 bytes
+    stack_test.go:94: : 1312 of 8248 bytes
+    stack_test.go:94: read: 4857 of 7560 bytes
+    stack_test.go:94: write: 4857 of 7560 bytes
+    stack_test.go:94: add: 4857 of 7560 bytes
+    stack_test.go:94: field: 4857 of 7560 bytes
+    stack_test.go:94: store: 4857 of 7560 bytes
+    stack_test.go:94: address: 4857 of 7560 bytes
+    stack_test.go:94: far: 4857 of 7560 bytes
+    stack_test.go:94: whole: 4873 of 7560 bytes
+    stack_test.go:94: index: 4857 of 7560 bytes
+    stack_test.go:94: element: 4857 of 7560 bytes
+    stack_test.go:94: slice: 4905 of 7560 bytes
+    stack_test.go:94: ranged: 4873 of 7560 bytes
+    stack_test.go:94: value: 4857 of 7560 bytes
+    stack_test.go:94: method: 4921 of 7560 bytes
+    stack_test.go:94: bound: 4937 of 7560 bytes
+    stack_test.go:94: expr: 4953 of 7560 bytes
+    stack_test.go:94: iface: 4969 of 7560 bytes
+    stack_test.go:94: embedded: 4873 of 7560 bytes
+    stack_test.go:94: promoted: 4985 of 7560 bytes
+    stack_test.go:94: promotedNil: 4969 of 7560 bytes
+    stack_test.go:94: twice: 4857 of 7560 bytes
+    stack_test.go:94: atomicAdd: 4905 of 7560 bytes
+    stack_test.go:94: register: 4857 of 7560 bytes
+    stack_test.go:94: registers: 4857 of 7560 bytes
+    stack_test.go:94: deferred: 4873 of 7560 bytes
+    stack_test.go:94: : 20489 of 22104 bytes
+    stack_test.go:94: : 2248 of 4120 bytes
+    stack_test.go:94: : 2280 of 4096 bytes
+    stack_test.go:94: : 2312 of 3832 bytes
+    stack_test.go:94: : 1104 of 4128 bytes
+    stack_test.go:94: : 2248 of 4112 bytes
+    stack_test.go:94: : 2232 of 3984 bytes
+    stack_test.go:94: : 2248 of 4096 bytes
+    stack_test.go:94: : 1104 of 4336 bytes
+    stack_test.go:94: : 2280 of 15912 bytes
+    stack_test.go:94: read: 2264 of 4032 bytes
+    stack_test.go:94: write: 2264 of 4032 bytes
+    stack_test.go:94: add: 2264 of 4032 bytes
+    stack_test.go:94: field: 2264 of 4032 bytes
+    stack_test.go:94: store: 2296 of 4032 bytes
+    stack_test.go:94: address: 2328 of 4032 bytes
+    stack_test.go:94: far: 2328 of 4032 bytes
+    stack_test.go:94: whole: 2328 of 4032 bytes
+    stack_test.go:94: index: 2328 of 4032 bytes
+    stack_test.go:94: element: 2296 of 4032 bytes
+    stack_test.go:94: slice: 2344 of 4032 bytes
+    stack_test.go:94: ranged: 2328 of 4032 bytes
+    stack_test.go:94: value: 2328 of 4032 bytes
+    stack_test.go:94: method: 2312 of 4032 bytes
+    stack_test.go:94: bound: 2328 of 4032 bytes
+    stack_test.go:94: expr: 2328 of 4032 bytes
+    stack_test.go:94: iface: 2328 of 4032 bytes
+    stack_test.go:94: embedded: 2296 of 4032 bytes
+    stack_test.go:94: promoted: 2296 of 4032 bytes
+    stack_test.go:94: promotedNil: 2328 of 4032 bytes
+    stack_test.go:94: twice: 2328 of 4032 bytes
+    stack_test.go:94: atomicAdd: 2296 of 4032 bytes
+    stack_test.go:94: register: 2328 of 4032 bytes
+    stack_test.go:94: registers: 2296 of 4032 bytes
+    stack_test.go:94: deferred: 2328 of 4032 bytes
+    stack_test.go:94: : 5512 of 7768 bytes
+    stack_test.go:94: : 5256 of 8088 bytes
+    stack_test.go:94: : 1400 of 9240 bytes
+    stack_test.go:94: : 5560 of 8344 bytes
+    stack_test.go:94: : 1640 of 8648 bytes
+    stack_test.go:94: : 5480 of 8600 bytes
+    stack_test.go:94: : 5896 of 8312 bytes
+    stack_test.go:94: : 5320 of 8168 bytes
+    stack_test.go:94: : 20920 of 23048 bytes
+    stack_test.go:94: read: 5160 of 8344 bytes
+    stack_test.go:94: write: 5160 of 8344 bytes
+    stack_test.go:94: add: 5160 of 8344 bytes
+    stack_test.go:94: field: 5160 of 8344 bytes
+    stack_test.go:94: store: 5160 of 8344 bytes
+    stack_test.go:94: address: 5176 of 8344 bytes
+    stack_test.go:94: far: 5160 of 8344 bytes
+    stack_test.go:94: whole: 5176 of 8344 bytes
+    stack_test.go:94: index: 5160 of 8344 bytes
+    stack_test.go:94: element: 5160 of 8344 bytes
+    stack_test.go:94: slice: 5208 of 8344 bytes
+    stack_test.go:94: ranged: 5192 of 8344 bytes
+    stack_test.go:94: value: 5176 of 8344 bytes
+    stack_test.go:94: method: 5224 of 8344 bytes
+    stack_test.go:94: bound: 5256 of 8344 bytes
+    stack_test.go:94: expr: 5288 of 8344 bytes
+    stack_test.go:94: iface: 5288 of 8344 bytes
+    stack_test.go:94: embedded: 5192 of 8344 bytes
+    stack_test.go:94: promoted: 5320 of 8344 bytes
+    stack_test.go:94: promotedNil: 5288 of 8344 bytes
+    stack_test.go:94: twice: 5176 of 8344 bytes
+    stack_test.go:94: atomicAdd: 5224 of 8344 bytes
+    stack_test.go:94: register: 5160 of 8344 bytes
+    stack_test.go:94: registers: 5160 of 8344 bytes
+    stack_test.go:94: deferred: 5192 of 8344 bytes
+--- PASS: TestStackUsed
+    --- PASS: TestStackUsed/native-libc
+        --- PASS: TestStackUsed/native-libc/31.2-late-thread
+        --- PASS: TestStackUsed/native-libc/31.2-late-resize
+        --- PASS: TestStackUsed/native-libc/31.3-rules
+        --- PASS: TestStackUsed/native-libc/31.5-arena
+        --- PASS: TestStackUsed/native-libc/31.2-late-arena
+        --- PASS: TestStackUsed/native-libc/31.3-nil
+        --- PASS: TestStackUsed/native-libc/31.2-late-heap
+        --- PASS: TestStackUsed/native-libc/31.2-threads
+        --- PASS: TestStackUsed/native-libc/31.2-late-pages
+        --- PASS: TestStackUsed/native-libc/31.2-arena
+        --- PASS: TestStackUsed/native-libc/handler
+        --- PASS: TestStackUsed/native-libc/31.5-stack
+        --- PASS: TestStackUsed/native-libc/nil
+    --- PASS: TestStackUsed/gcc
+        --- PASS: TestStackUsed/gcc/31.2-late-thread
+        --- PASS: TestStackUsed/gcc/31.2-late-arena
+        --- PASS: TestStackUsed/gcc/31.2-late-heap
+        --- PASS: TestStackUsed/gcc/31.5-arena
+        --- PASS: TestStackUsed/gcc/31.3-nil
+        --- PASS: TestStackUsed/gcc/31.2-late-pages
+        --- PASS: TestStackUsed/gcc/31.2-arena
+        --- PASS: TestStackUsed/gcc/31.3-rules
+        --- PASS: TestStackUsed/gcc/handler
+        --- PASS: TestStackUsed/gcc/31.2-late-resize
+        --- PASS: TestStackUsed/gcc/31.2-threads
+        --- PASS: TestStackUsed/gcc/nil
+        --- PASS: TestStackUsed/gcc/31.5-stack
+    --- PASS: TestStackUsed/gcc-release
+        --- PASS: TestStackUsed/gcc-release/31.2-late-thread
+        --- PASS: TestStackUsed/gcc-release/31.3-nil
+        --- PASS: TestStackUsed/gcc-release/31.2-late-heap
+        --- PASS: TestStackUsed/gcc-release/31.2-late-resize
+        --- PASS: TestStackUsed/gcc-release/31.3-rules
+        --- PASS: TestStackUsed/gcc-release/31.5-arena
+        --- PASS: TestStackUsed/gcc-release/31.2-late-arena
+        --- PASS: TestStackUsed/gcc-release/31.2-late-pages
+        --- PASS: TestStackUsed/gcc-release/31.2-arena
+        --- PASS: TestStackUsed/gcc-release/handler
+        --- PASS: TestStackUsed/gcc-release/31.2-threads
+        --- PASS: TestStackUsed/gcc-release/nil
+        --- PASS: TestStackUsed/gcc-release/31.5-stack
+    --- PASS: TestStackUsed/gcc-strict
+        --- PASS: TestStackUsed/gcc-strict/31.2-late-thread
+        --- PASS: TestStackUsed/gcc-strict/31.2-arena
+        --- PASS: TestStackUsed/gcc-strict/31.3-nil
+        --- PASS: TestStackUsed/gcc-strict/31.5-arena
+        --- PASS: TestStackUsed/gcc-strict/31.2-late-heap
+        --- PASS: TestStackUsed/gcc-strict/31.2-late-pages
+        --- PASS: TestStackUsed/gcc-strict/31.3-rules
+        --- PASS: TestStackUsed/gcc-strict/31.2-late-arena
+        --- PASS: TestStackUsed/gcc-strict/31.2-late-resize
+        --- PASS: TestStackUsed/gcc-strict/handler
+        --- PASS: TestStackUsed/gcc-strict/31.2-threads
+        --- PASS: TestStackUsed/gcc-strict/nil
+        --- PASS: TestStackUsed/gcc-strict/31.5-stack
+    --- PASS: TestStackUsed/gcc-checked
+        --- PASS: TestStackUsed/gcc-checked/31.2-late-thread
+        --- PASS: TestStackUsed/gcc-checked/handler
+        --- PASS: TestStackUsed/gcc-checked/31.2-late-resize
+        --- PASS: TestStackUsed/gcc-checked/31.2-late-arena
+        --- PASS: TestStackUsed/gcc-checked/31.2-late-pages
+        --- PASS: TestStackUsed/gcc-checked/31.3-nil
+        --- PASS: TestStackUsed/gcc-checked/31.2-arena
+        --- PASS: TestStackUsed/gcc-checked/31.2-late-heap
+        --- PASS: TestStackUsed/gcc-checked/31.5-arena
+        --- PASS: TestStackUsed/gcc-checked/31.3-rules
+        --- PASS: TestStackUsed/gcc-checked/31.2-threads
+        --- PASS: TestStackUsed/gcc-checked/nil
+        --- PASS: TestStackUsed/gcc-checked/31.5-stack
+    --- PASS: TestStackUsed/clang
+        --- PASS: TestStackUsed/clang/31.2-late-thread
+        --- PASS: TestStackUsed/clang/31.2-late-arena
+        --- PASS: TestStackUsed/clang/31.3-nil
+        --- PASS: TestStackUsed/clang/31.5-arena
+        --- PASS: TestStackUsed/clang/31.2-arena
+        --- PASS: TestStackUsed/clang/31.2-late-heap
+        --- PASS: TestStackUsed/clang/31.2-late-resize
+        --- PASS: TestStackUsed/clang/31.2-late-pages
+        --- PASS: TestStackUsed/clang/31.3-rules
+        --- PASS: TestStackUsed/clang/handler
+        --- PASS: TestStackUsed/clang/31.2-threads
+        --- PASS: TestStackUsed/clang/nil
+        --- PASS: TestStackUsed/clang/31.5-stack
+    --- PASS: TestStackUsed/clang-release
+        --- PASS: TestStackUsed/clang-release/31.2-late-thread
+        --- PASS: TestStackUsed/clang-release/31.2-late-heap
+        --- PASS: TestStackUsed/clang-release/31.2-late-pages
+        --- PASS: TestStackUsed/clang-release/31.3-nil
+        --- PASS: TestStackUsed/clang-release/handler
+        --- PASS: TestStackUsed/clang-release/31.2-arena
+        --- PASS: TestStackUsed/clang-release/31.2-late-arena
+        --- PASS: TestStackUsed/clang-release/31.2-late-resize
+        --- PASS: TestStackUsed/clang-release/31.5-arena
+        --- PASS: TestStackUsed/clang-release/31.3-rules
+        --- PASS: TestStackUsed/clang-release/31.2-threads
+        --- PASS: TestStackUsed/clang-release/31.5-stack
+        --- PASS: TestStackUsed/clang-release/nil
+    --- PASS: TestStackUsed/clang-checked
+        --- PASS: TestStackUsed/clang-checked/31.2-late-thread
+        --- PASS: TestStackUsed/clang-checked/31.3-nil
+        --- PASS: TestStackUsed/clang-checked/31.2-late-heap
+        --- PASS: TestStackUsed/clang-checked/31.3-rules
+        --- PASS: TestStackUsed/clang-checked/31.2-late-pages
+        --- PASS: TestStackUsed/clang-checked/31.2-arena
+        --- PASS: TestStackUsed/clang-checked/31.5-arena
+        --- PASS: TestStackUsed/clang-checked/31.2-late-arena
+        --- PASS: TestStackUsed/clang-checked/31.2-late-resize
+        --- PASS: TestStackUsed/clang-checked/handler
+        --- PASS: TestStackUsed/clang-checked/31.2-threads
+        --- PASS: TestStackUsed/clang-checked/31.5-stack
+        --- PASS: TestStackUsed/clang-checked/nil
+ok  	github.com/rm4n0s/varemara/internal/e2e
+
+6.
+
+Breakages: each change is made, the tests run, and the change is taken back. Each one makes a test fail.
+
+== breakage: gcc may make one function of two
+   internal/build/stackusage.go: if takesFlag(cc, noSameCode) {  =>  if false && takesFlag(cc, noSameCode) {
+$ timeout -k 10 900 go test ./internal/build -run TestSameCode
+--- FAIL: TestSameCode
+    stackusage_test.go:104: gcc: entry_right can need 4312 bytes , and its array has 5000
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/build
+FAIL
+   caught
+
+== breakage: the program is bound late
+   internal/build/stackusage.go: if linked {  =>  if false {
+$ timeout -k 10 900 go test ./internal/build -run TestBoundAtStart
+--- FAIL: TestBoundAtStart
+    --- FAIL: TestBoundAtStart/with_a_limit
+        stackusage_test.go:176: bound at the start: false, want true
+    --- FAIL: TestBoundAtStart/with_the_profile
+        stackusage_test.go:176: bound at the start: false, want true
+    --- FAIL: TestBoundAtStart/natively_over_the_C_library
+        stackusage_test.go:176: bound at the start: false, want true
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/build
+FAIL
+   caught
+
+== breakage: the return address of clang is forgotten
+   internal/build/stackusage.go: n += returnAddress  =>  n += 0
+$ timeout -k 10 900 go test ./internal/build -run TestReadStackUsage
+--- FAIL: TestReadStackUsage
+    stackusage_test.go:49: clang true: main_open is {bytes:32 parts:0 dynamic:true}, want {bytes:40 parts:0 dynamic:true}
+    stackusage_test.go:49: clang true: main_far is {bytes:0 parts:24 dynamic:false}, want {bytes:0 parts:32 dynamic:false}
+    stackusage_test.go:49: clang true: runtime_tryAlloc is {bytes:16 parts:48 dynamic:false}, want {bytes:24 parts:56 dynamic:false}
+    stackusage_test.go:49: clang true: main_step is {bytes:96 parts:0 dynamic:false}, want {bytes:104 parts:0 dynamic:false}
+    stackusage_test.go:49: clang true: main_wide is {bytes:144 parts:0 dynamic:false}, want {bytes:152 parts:0 dynamic:false}
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/build
+FAIL
+   caught
+
+== breakage: a part of a function is not counted
+   internal/build/stackusage.go: bytes := u.bytes + u.parts  =>  bytes := u.bytes
+$ timeout -k 10 900 go test ./internal/build -run TestCFrames
+--- FAIL: TestCFrames
+    stackusage_test.go:72: main_a has {Size:100 Pushed:304 NoLimit:}, want {Size:120 Pushed:304 NoLimit:}
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/build
+FAIL
+   caught
+
+== breakage: a dynamic frame has a number
+   internal/build/stackusage.go: if u.dynamic {  =>  if false {
+$ timeout -k 10 900 go test ./internal/build -run TestCFrames
+--- FAIL: TestCFrames
+    stackusage_test.go:75: the reason of main_b is ""
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/build
+FAIL
+   caught
+
+== breakage: what the C backend writes around is not counted
+   internal/build/stackusage.go: below += bytes  =>  _ = bytes
+$ timeout -k 10 900 go test ./internal/build -run TestCFrames
+--- FAIL: TestCFrames
+    stackusage_test.go:72: main_a has {Size:120 Pushed:264 NoLimit:}, want {Size:120 Pushed:304 NoLimit:}
+    stackusage_test.go:78: a function that was put into its callers has &{Size:0 Pushed:264 NoLimit:}; 2 functions have a frame
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/build
+FAIL
+   caught
+
+== breakage: the names of the C are not known
+   internal/cgen/cgen.go: names[g.symbols[f]] = f.Symbol  =>  _ = f.Symbol
+$ timeout -k 10 900 go test ./cmd/varemara -run TestStackThroughC
+--- FAIL: TestStackThroughC
+    --- FAIL: TestStackThroughC/gcc
+        stack_test.go:108: main has no number:
+            frames: as the C compiler reports them: gcc (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3), with -std=c11 -Wall -Wextra -Werror -Wno-overflow -Wno-type-limits -Wno-tautological-compare -fwrapv -fno-strict-aliasing -ffp-contr
+    --- FAIL: TestStackThroughC/gcc-release
+        stack_test.go:108: main has no number:
+            frames: as the C compiler reports them: gcc (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3), with -std=c11 -Wall -Wextra -Werror -Wno-overflow -Wno-type-limits -Wno-tautological-compare -fwrapv -fno-strict-aliasing -ffp-contr
+    --- FAIL: TestStackThroughC/gcc-release_-strict-c
+        stack_test.go:108: main has no number:
+            frames: as the C compiler reports them: gcc (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3), with -std=c11 -pedantic-errors -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wmissing-prototypes -fno-strict-aliasing -ffp-c
+    --- FAIL: TestStackThroughC/clang-release
+        stack_test.go:108: main has no number:
+            frames: as the C compiler reports them: clang version 23.1.6 (Fedora 23.1.6-1.fc45), with -std=c11 -Wall -Wextra -Werror -Wno-overflow -Wno-type-limits -Wno-tautological-compare -fwrapv -fno-strict-aliasing -ffp-contra
+FAIL
+   caught
+
+== breakage: the frame of main is not counted
+   internal/build/stackusage.go: frames.Start = bytes  =>  _ = bytes
+$ timeout -k 10 900 go test ./internal/build -run TestCFrames
+--- FAIL: TestCFrames
+    stackusage_test.go:81: the start has 0 bytes, a thread 128, and the call of the runtime for a check 64
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/build
+FAIL
+   caught
+
+== breakage: a function that is gone has no frame
+   internal/build/stackusage.go: frames.Rest = &profile.Frame{Pushed: below}  =>  frames.Rest = nil
+$ timeout -k 10 900 go test ./cmd/varemara -run TestStackThroughC
+--- FAIL: TestStackThroughC
+    --- FAIL: TestStackThroughC/gcc-release_-strict-c
+        stack_test.go:108: main has no number:
+            frames: as the C compiler reports them: gcc (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3), with -std=c11 -pedantic-errors -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wmissing-prototypes -fno-strict-aliasing -ffp-c
+FAIL
+FAIL	github.com/rm4n0s/varemara/cmd/varemara
+FAIL
+   caught
+
+== breakage: a compiler without the flag is not noticed
+   internal/build/stackusage.go: if !takesFlag(cc, stackUsageFlag) {  =>  if false {
+$ timeout -k 10 900 go test ./internal/build -run TestNoStackUsage
+--- FAIL: TestNoStackUsage
+    --- FAIL: TestNoStackUsage/does_not_know_the_flag
+        stackusage_test.go:131: tag = "CCFailed", want "NoStackUsage"
+        stackusage_test.go:131: unexpected failure path: tRunner->TestNoStackUsage.func1->Build->stackAsk.throughC->RunCC.CCFailed
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/build
+FAIL
+   caught
+
+== breakage: a function of the C library has too small a number
+   std/runtime/os_libc.vare: //vare:stack 1024 func calloc  =>  //vare:stack 128 func calloc
+$ timeout -k 10 900 go test ./internal/build -run TestCLibraryStack
+--- FAIL: TestCLibraryStack
+    stackusage_test.go:239: gcc: calloc takes 456 bytes of the stack, and its number is 128
+    stackusage_test.go:242: gcc: none 40, memcpy 56, write 64, exit 512, _exit 56, abort 344, getenv 120, memmove 56, memcmp 56, memset 56, calloc 456, malloc 440, free 488, realloc 584, posix_memalign 552, sysconf 168, getrandom 
+    stackusage_test.go:239: clang: calloc takes 456 bytes of the stack, and its number is 128
+    stackusage_test.go:242: clang: none 40, memcpy 56, write 48, exit 512, _exit 56, abort 344, getenv 120, memmove 56, memcmp 56, memset 56, calloc 456, malloc 440, free 456, realloc 568, posix_memalign 536, sysconf 168, getrando
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/build
+FAIL
+   caught
+
+== breakage: the smaller number counts
+   internal/profile/stack.go: max(n, written[fn.Extern()])  =>  n + 0*written[fn.Extern()]
+$ timeout -k 10 900 go test ./internal/profile -run TestStackOfPaths
+--- FAIL: TestStackOfPaths
+    stack_test.go:177: two_numbers: got "208 numbers->small", want "408 numbers->small"
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/profile
+FAIL
+   caught
+
+== breakage: the report does not say which compiler
+   internal/build/stackusage.go: reports them: " + ccVersion(cc) +  =>  reports them: " +
+$ timeout -k 10 900 go test ./cmd/varemara -run TestStackThroughC
+--- FAIL: TestStackThroughC
+    --- FAIL: TestStackThroughC/gcc
+        stack_test.go:115: the report does not name the C compiler: as the C compiler reports them: , with -std=c11 -Wall -Wextra -Werror -Wno-overflow -Wno-type-limits -Wno-tautological-compare -fwrapv -fno-strict-aliasing -ffp-c
+    --- FAIL: TestStackThroughC/gcc-release
+        stack_test.go:115: the report does not name the C compiler: as the C compiler reports them: , with -std=c11 -Wall -Wextra -Werror -Wno-overflow -Wno-type-limits -Wno-tautological-compare -fwrapv -fno-strict-aliasing -ffp-c
+    --- FAIL: TestStackThroughC/gcc-release_-strict-c
+        stack_test.go:115: the report does not name the C compiler: as the C compiler reports them: , with -std=c11 -pedantic-errors -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wmissing-prototypes -fno-strict-aliasing -f
+    --- FAIL: TestStackThroughC/clang-release
+        stack_test.go:115: the report does not name the C compiler: as the C compiler reports them: , with -std=c11 -Wall -Wextra -Werror -Wno-overflow -Wno-type-limits -Wno-tautological-compare -fwrapv -fno-strict-aliasing -ffp-c
+FAIL
+FAIL	github.com/rm4n0s/varemara/cmd/varemara
+FAIL
+   caught
+

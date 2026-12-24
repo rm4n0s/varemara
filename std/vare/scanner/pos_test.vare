@@ -120,6 +120,9 @@ func TestSetRemove(t *testing.T) {
 	if d.Base() != c.Base()+3 || set.File(d.Pos(0)) != d {
 		t.Errorf("d has the base %d, after c at %d", d.Base(), c.Base())
 	}
+	if set.End() != d.Base()+2 {
+		t.Errorf("the positions reach to %d, want the end of d, %d", set.End(), d.Base()+2)
+	}
 	set.Remove(b) // no longer in the set: nothing changes
 	if len(set.Files()) != 3 || set.Files()[0] != a || set.Files()[1] != c || set.Files()[2] != d {
 		t.Errorf("the files are %v", set.Files())

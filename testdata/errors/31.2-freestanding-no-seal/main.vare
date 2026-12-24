@@ -1,0 +1,25 @@
+// SP-1 for a program without an operating system (SPEC §22.8): it has no main, so its
+// entry function ends the start itself, with a call of runtime.SealStart.
+//
+// covers: VR-3215
+package main // ERROR "profile safety (SP-1): no call of runtime.SealStart"
+
+import (
+	"runtime"
+	"unsafe"
+)
+
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	for {
+	}
+}
+
+//vare:export kmain
+//vare:startup
+func kmain() { clear(screen[:]) }
+
+var screen [16]byte
+
+//vare:export kaddr
+func kaddr() unsafe.Pointer { return unsafe.Pointer(&screen[0]) }
