@@ -107,9 +107,74 @@ func (check *Checker) externDecl(obj *Func, fdecl *ast.FuncDecl, sig *Signature,
 		check.errorf(fdecl.Name.Pos(), "the //vare:extern function %s cannot fail: the function that calls it turns what C reports into fail (SPEC §14.1)", obj.name)
 	}
 	if sig.variadic {
-		check.errorf(fdecl.Name.Pos(), "the //vare:extern function %s has a ... parameter: a C function with a variable number of arguments cannot be called (SPEC §14.1)", obj.name)
+		check.errorf(fdecl.Name.Pos(), "the //vare:extern function %s has a ... parameter, which is a slice here: declare the arguments that a call gives, and //vare:variadic <n> (SPEC §14.1)", obj.name)
 	}
 	check.cSignature(obj, fdecl, sig, "extern")
+	check.variadicDecl(obj, fdecl, sig)
+}
+
+// variadicDecl checks "//vare:variadic <n>" above the declaration of obj, a
+// function of C (SPEC §14.1): the "..." of the C function begins behind its
+// first n parameters. C has a parameter before every "...", and passes no
+// number behind it that is smaller than an int, and no float: it makes an int
+// or a double of them, so the declaration has the type that C passes.
+//
+// vet:borrow obj
+// vet:borrow fdecl
+// vet:borrow sig
+func (check *Checker) variadicDecl(obj *Func, fdecl *ast.FuncDecl, sig *Signature) {
+	dir := directive(fdecl.Directives, "variadic")
+	if dir == nil {
+		return
+	}
+	at := fdecl.Name.Pos()
+	for _, d := range fdecl.Directives {
+		if d.Name == "variadic" && d != dir {
+			check.errorf(at, "the function %s has //vare:variadic twice", obj.name)
+			break
+		}
+	}
+	if sig.params.Len() == 0 {
+		check.errorf(at, "the function %s has //vare:variadic and no parameter: a function of C has one before its ...", obj.name)
+		return
+	}
+	n, ok := smallNumber(dir.Args)
+	if !ok || n < 1 || n > sig.params.Len() {
+		check.errorf(at, "//vare:variadic takes the number of the parameters before the ... of the C function, 1 to %d here (found %q)", sig.params.Len(), dir.Args)
+		return
+	}
+	obj.variadic = n
+	if sig.variadic {
+		return // reported by externDecl
+	}
+	for _, v := range sig.params.vars[n:] {
+		b, isBasic := v.typ.Underlying().(*Basic)
+		if !isBasic {
+			continue
+		}
+		switch b.kind {
+		case Int8, Int16, Uint8, Uint16:
+			check.errorf(v.pos, "a parameter behind the ... of the C function %s has the type %s: C passes an int there, so declare it as int32", obj.name, v.typ)
+		case Float32:
+			check.errorf(v.pos, "a parameter behind the ... of the C function %s has the type %s: C passes a double there, so declare it as float64", obj.name, v.typ)
+		}
+	}
+}
+
+// smallNumber reads a whole number of at most three digits, and reports
+// whether s is one, written without a sign and without a zero in front.
+func smallNumber(s string) (int, bool) {
+	if s == "" || len(s) > 3 || s[0] == '0' && len(s) > 1 {
+		return 0, false
+	}
+	n := 0
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return 0, false
+		}
+		n = n*10 + int(s[i]-'0')
+	}
+	return n, true
 }
 
 // exportDecl checks the declaration of obj, a function with the directive

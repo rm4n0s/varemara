@@ -34,6 +34,9 @@ func (g *generator) signature(f *lower.Func) string {
 	if len(params) == 0 {
 		params = []string{"void"}
 	}
+	if f.Variadic > 0 {
+		params = append(params[:f.Variadic], "...") // SPEC §14.1
+	}
 	return passed(f.Result, g.symbols[f]) + "(" + strings.Join(params, ", ") + ")"
 }
 
@@ -299,11 +302,22 @@ func (g *generator) stmt(s lower.Stmt) {
 	case *lower.CallStmt:
 		var args []string
 		passed, result := s.Args, lower.Type(nil)
-		if f, ok := s.Fn.(*lower.FuncAddr); ok && g.strict && f.Fn.Extern != "" {
-			passed, result = g.foreignCall(f.Fn, passed)
+		behind := len(passed) // the first argument behind the "..." of a function of C
+		if f, ok := s.Fn.(*lower.FuncAddr); ok && f.Fn.Extern != "" {
+			if g.strict {
+				passed, result = g.foreignCall(f.Fn, passed)
+			} else if f.Fn.Variadic > 0 {
+				behind = f.Fn.Variadic
+			}
 		}
-		for _, a := range passed {
-			args = append(args, g.passed(a))
+		for i, a := range passed {
+			text := g.passed(a)
+			if i >= behind {
+				// No prototype converts it: it goes with the type that it
+				// is written with.
+				text = "(" + g.typeName(a.Type()) + ")(" + unwrap(text) + ")"
+			}
+			args = append(args, text)
 		}
 		call := g.callee(s.Fn) + "(" + strings.Join(args, ", ") + ")"
 		if s.Dst != nil && wide(s.Dst.Type()) {
