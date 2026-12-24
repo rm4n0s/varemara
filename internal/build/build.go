@@ -376,11 +376,23 @@ func Build(opts Options) (*Result, error) {
 		return res, err
 	}
 	if len(system) > 0 {
-		// Only the last command links: the others take no flag for the linker.
-		flags = append(flags, sameBytesFlag)
-		if hasLines(flags) {
-			return res, linkWithSymbols(cc, work, flags, srcs, opts.Output)
+		symbols := hasLines(flags)
+		if symbols {
+			// The error of a file of C has the route that it has elsewhere.
+			for i, src := range srcs {
+				if object, isC := namedObject(work, src); isC {
+					if err := RunCC(cc, append(slices.Clone(flags), "-c"), []string{src}, object); err != nil {
+						return res, err
+					}
+					srcs[i] = object
+				}
+			}
 		}
+		// Only the last command links: the others take no flag for the linker.
+		if err := RunCC(cc, append(flags, sameBytesFlags(work)...), srcs, opts.Output); err != nil || !symbols {
+			return res, err
+		}
+		return res, bundleSymbols(cc, work, opts.Output)
 	}
 	return res, RunCC(cc, flags, srcs, opts.Output)
 }

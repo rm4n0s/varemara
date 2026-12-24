@@ -61,11 +61,14 @@ func systemFlags(target, host, asked string) ([]string, error) {
 	return []string{minOSFlag + asked}, nil
 }
 
-// sameBytesFlag makes the linker of macOS write the same program each time (SPEC
-// §22.12): without it the identifier of the program depends on the name of the
-// file and on the object files, whose names clang draws by chance, and the
-// program has the times of those.
-const sameBytesFlag = "-Wl,-reproducible"
+// sameBytesFlags returns the flags with which the linker of macOS writes the same
+// program each time (SPEC §22.12). Without -reproducible the identifier of the
+// program depends on the name of the file and on the object files, and the
+// program has the times of those; -oso_prefix takes the directory work off their
+// names, which a program with debug information has.
+func sameBytesFlags(work string) []string {
+	return []string{"-Wl,-reproducible", "-Xlinker", "-oso_prefix", "-Xlinker", work + string(filepath.Separator)}
+}
 
 // hasLines reports whether the C compiler writes debug information with the
 // flags: all of it (-g), or the lines for the reports of a sanitizer (-g1).
@@ -73,39 +76,26 @@ func hasLines(flags []string) bool {
 	return slices.Contains(flags, "-g") || slices.Contains(flags, "-g1")
 }
 
-// linkWithSymbols builds a program for macOS with debug information. The linker
-// leaves that in the object files and writes their names into the program, and
-// dsymutil puts it together in the directory <out>.dSYM, where lldb and the
-// sanitizers look for it. clang does all of this in one command, but with
-// object files whose names are others each time: here they have the name of
-// their file of C, and the directory work is taken off, so that the program is
-// the same bytes (SPEC §22.12).
-//
-// It fails with the tag CCFailed, or with SymbolsFailed when dsymutil does.
-func linkWithSymbols(cc, work string, flags, srcs []string, out string) error {
-	compile := append(without(flags, sameBytesFlag), "-c")
-	srcs = slices.Clone(srcs)
-	for i, src := range srcs {
-		name, isC := strings.CutSuffix(filepath.Base(src), ".c")
-		if !isC {
-			continue
-		}
-		object := filepath.Join(work, name+".o")
-		if err := RunCC(cc, compile, []string{src}, object); err != nil {
-			return err
-		}
-		srcs[i] = object
-	}
-	link := append(slices.Clone(flags), "-Xlinker", "-oso_prefix", "-Xlinker", work+string(filepath.Separator))
-	if err := RunCC(cc, link, srcs, out); err != nil {
-		return err
-	}
+// namedObject returns the object file in work for the file of C src, and false
+// when src is something else. A program for macOS with debug information has the
+// names of its object files, and clang draws them by chance when it compiles and
+// links in one command.
+func namedObject(work, src string) (string, bool) {
+	name, isC := strings.CutSuffix(filepath.Base(src), ".c")
+	return filepath.Join(work, name+".o"), isC
+}
+
+// bundleSymbols writes the debug information of a program for macOS into the
+// directory <program>.dSYM, where lldb and the sanitizers look for it: the linker
+// leaves it in the object files, in work. clang runs dsymutil by itself only when
+// it compiles and links in one command. It fails with the tag SymbolsFailed.
+func bundleSymbols(cc, work, program string) error {
 	tool, err := exec.Command(cc, "-print-prog-name=dsymutil").Output()
 	if err != nil {
 		return errors.NewErr(TagSymbolsFailed, err).SetMetadata("cc", cc)
 	}
 	name := strings.TrimSpace(string(tool))
-	if output, err := exec.Command(name, "-oso-prepend-path", work, out).CombinedOutput(); err != nil {
+	if output, err := exec.Command(name, "-oso-prepend-path", work, program).CombinedOutput(); err != nil {
 		return errors.NewErr(TagSymbolsFailed, err).SetMetadata("dsymutil", name, "output", string(output))
 	}
 	return nil

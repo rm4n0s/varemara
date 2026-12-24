@@ -229,8 +229,7 @@ func checkSymbols(t *testing.T, program string, debug bool) {
 	}
 }
 
-// TestSymbolsFailed: the program is built, and its debug information cannot be put
-// together, with a C compiler that names no dsymutil and with one that names a
+// TestSymbolsFailed: the debug information of a program cannot be put together, with a C compiler that names no dsymutil and with one that names a
 // tool which fails.
 func TestSymbolsFailed(t *testing.T) {
 	dir := t.TempDir()
@@ -246,9 +245,9 @@ func TestSymbolsFailed(t *testing.T) {
 		{"a tool that fails", "echo '" + script("tool", "echo no symbols; exit 1") + "'", "no symbols\n"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			cc := script("cc", "[ \"$1\" = -print-prog-name=dsymutil ] || exit 0\n"+tt.answer)
-			err := linkWithSymbols(cc, dir, []string{"-g", sameBytesFlag}, []string{"program.c"}, filepath.Join(dir, "program"))
-			if meta := wantError(t, err, TagSymbolsFailed, "linkWithSymbols.SymbolsFailed"); tt.output != "" && meta["output"] != tt.output {
+			cc := script("cc", tt.answer)
+			err := bundleSymbols(cc, dir, filepath.Join(dir, "program"))
+			if meta := wantError(t, err, TagSymbolsFailed, "bundleSymbols.SymbolsFailed"); tt.output != "" && meta["output"] != tt.output {
 				t.Errorf("metadata %v, want the output %q", meta, tt.output)
 			}
 		})
