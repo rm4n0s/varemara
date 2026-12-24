@@ -150,16 +150,33 @@ func other(x int32) int32 { return abs(x) + dprintf(x, nil, x) + execl(nil, nil,
 // Apple's translator runs it for its Intel processors too.
 // covers: VR-0056
 func TestVariadicCalls(t *testing.T) {
-	ccs := needCCs(t)
 	kinds := [][]string{{"-O0"}, {"-O2"}}
-	if runtime.GOOS == "darwin" && runtime.GOARCH == "arm64" {
-		if why := hosttest.NoIntel(t); why != "" {
-			t.Logf("not run for x86-64: %s", why)
-		} else {
-			kinds = append(kinds, []string{"-O0", "-arch", "x86_64"}, []string{"-O2", "-arch", "x86_64"})
-		}
+	if runsIntel(t) {
+		kinds = append(kinds, []string{"-O0", "-arch", "x86_64"}, []string{"-O2", "-arch", "x86_64"})
 	}
-	const want = "-10999999788.5|-5000000000|2.50 %lld\n"
+	runWithC(t, variadicSource, variadicMain, kinds, "-10999999788.5|-5000000000|2.50 %lld\n")
+}
+
+// runsIntel reports whether this is a Mac with Apple's processor that runs
+// programs for the one of Intel too.
+func runsIntel(t *testing.T) bool {
+	t.Helper()
+	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
+		return false
+	}
+	why := hosttest.NoIntel(t)
+	if why != "" {
+		t.Logf("not run for x86-64: %s", why)
+	}
+	return why == ""
+}
+
+// runWithC writes the C of a file of Varemara in the three ways, builds each
+// with a file of C that has the function main, with every C compiler and with
+// each of the kinds of flags, and compares what the program prints.
+func runWithC(t *testing.T, vare, mainC string, kinds [][]string, want string) {
+	t.Helper()
+	ccs := needCCs(t)
 	opts := cgen.Options{SymbolPrefix: hostPrefix()}
 	for _, mode := range []string{"plain", "strict", "checked"} {
 		strict := mode != "plain"
@@ -170,11 +187,11 @@ func TestVariadicCalls(t *testing.T) {
 		}
 		dir := t.TempDir()
 		source, piece, main := filepath.Join(dir, "a.vare"), filepath.Join(dir, "a.c"), filepath.Join(dir, "main.c")
-		if err := os.WriteFile(source, []byte(variadicSource), 0o600); err != nil {
+		if err := os.WriteFile(source, []byte(vare), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		code := generateAs(t, source, false, opts, lower.Options{TypedSlices: strict, NoSIMD: opts.Checked, NoBoundsCheck: true})
-		for file, text := range map[string]string{piece: code, main: variadicMain} {
+		for file, text := range map[string]string{piece: code, main: mainC} {
 			if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
 				t.Fatal(err)
 			}

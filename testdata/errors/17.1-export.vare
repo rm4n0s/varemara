@@ -15,6 +15,9 @@ func two() {} // ERROR "//vare:export takes one name, the name of the function i
 //vare:export 2x
 func digits() {} // ERROR "//vare:export 2x: 2x is not a name of C"
 
+//vare:export a$b
+func dollar() {} // ERROR "//vare:export a$b: a$b is not a name of C"
+
 //vare:export main
 func start() {} // ERROR "//vare:export main: the function main of C is the start of the program, which the compiler writes"
 

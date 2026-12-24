@@ -280,6 +280,52 @@ int main(void) { return run("ildulllldddddddd"); }
 	}
 }
 
+// TestLinkNameUnit: a function of C with a "$" in its name (SPEC §14.1) has it
+// in the object file too, once for all its declarations, and the linker finds it
+// there.
+func TestLinkNameUnit(t *testing.T) {
+	prog := lowered(t, `package main
+
+//vare:extern twice$NEW
+func twice(x int32) int32
+
+//vare:extern twice$NEW
+func again(x int32) int32
+
+//vare:extern twice_NEW
+func other(x int32) int32
+
+//vare:export run
+func run(x int32) int32 { return twice(x) + again(1) + other(x) }
+`)
+	var objects []string
+	for _, checked := range []bool{false, true} {
+		u, err := CompileUnitWith(prog, Options{Checked: checked})
+		if err != nil {
+			t.Fatal(err)
+		}
+		calls := map[string]int{}
+		for _, r := range u.Relocs {
+			if name := u.Symbols[r.Symbol].Name; strings.HasPrefix(name, "twice") {
+				calls[name]++
+			}
+		}
+		if calls["twice$NEW"] != 2 || calls["twice_NEW"] != 1 {
+			t.Errorf("checked %v: the calls are %v, want 2 of twice$NEW and 1 of twice_NEW", checked, calls)
+		}
+		objects = append(objects, writeObject(t, u))
+	}
+	for _, object := range objects {
+		linkAndRun(t, `int twice$NEW(int x);
+int twice_NEW(int x);
+int run(int x);
+int twice$NEW(int x) { return x * 2; }
+int twice_NEW(int x) { return x * 10; }
+int main(void) { return run(3) == 38 ? 42 : 1; }
+`, object)
+	}
+}
+
 // TestAsmUnit assembles the same code with the assembler of Varemara and with
 // as, or clang in its place (hosttest.X86As), and compares the places that are
 // left open: their kinds, their symbols and how far from the symbol they point.

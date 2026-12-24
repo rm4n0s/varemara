@@ -1,0 +1,36 @@
+// Functions of C with a "$" in the name that the linker knows (SPEC §14.1): each is another function than the one without it, and than the one with a "_" there; with a "...", as a value and by its address too.
+// covers: VR-1159 VR-1160
+package main
+
+import "unsafe"
+
+//vare:extern
+func twice(x int32) int32
+
+//vare:extern twice$NEW
+func twiceNew(x int32) int32
+
+//vare:extern twice_NEW
+func twiceOther(x int32) int32
+
+// The same function once more, with another type of the number.
+type Count int32
+
+//vare:extern twice$NEW
+func twiceCount(x Count) Count
+
+//vare:extern sum$ALL$2
+//vare:variadic 1
+func sum(n int32, a, b, c int64) int64
+
+//vare:extern sum$ALL$2
+//vare:variadic 1
+func none(n int32) int64
+
+func main() {
+	println(twice(21), twiceNew(21), twiceOther(21), twiceCount(-4))
+	println(sum(3, 1, -20, 5000000000), sum(2, 1, 2, 3), none(0))
+	f := twiceNew
+	println(f(50))
+	println(unsafe.FuncAddr(twiceNew) == unsafe.FuncAddr(twiceCount), unsafe.FuncAddr(twiceNew) == unsafe.FuncAddr(twice))
+}
