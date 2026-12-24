@@ -970,6 +970,8 @@ func main() {
 
 Parameters and results are numbers and pointers. A string of Varemara has no zero byte at its end: `c.String(s)` makes a copy for C, and `c.GoString(p)` is a view of a string of C. What C reports with a number becomes a `fail` in the function that calls it.
 
+A function of C with a `...`, such as `snprintf`, is declared with the parameters that a call gives it, and `//vare:variadic 3` beside `//vare:extern` says that the `...` begins behind the first three: some systems pass what stands there in another place. C has no small numbers there: an `int32` stands for an `int`, and a `float64` for a `double`. Each list of arguments has a declaration of its own, `//vare:extern snprintf` above a function with a name that you choose.
+
 A function that C calls has `//vare:export`, with its name in C when that is another. `unsafe.FuncAddr` gives C its address. It starts with an empty context, so it sets `context.allocator` before it takes memory, and it handles its errors itself.
 
 ```vare

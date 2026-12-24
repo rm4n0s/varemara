@@ -11,12 +11,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/native/amd64"
 	"github.com/rm4n0s/varemara/internal/source"
 )
@@ -310,36 +310,56 @@ func target(name, section string, offset, addend int64) string {
 	return fmt.Sprintf("%s:%#x", section, offset+addend)
 }
 
-// TestAgainstGNU translates the files of testdata for GNU as and compares the sections, the labels and the relocations.
+// farJump is a jump to a label of another segment, as toGNU writes it.
+var farJump = regexp.MustCompile(`(?m)^jmp (0x\w+):(\w+)$`)
+
+// TestAgainstGNU translates the files of testdata for GNU as, or clang in its place (hosttest.X86As), and compares the sections, the labels and the relocations.
 // covers: VR-1210
 func TestAgainstGNU(t *testing.T) {
-	as, err := exec.LookPath("as")
-	if err != nil {
-		t.Skip("GNU as is not installed")
-	}
+	as, isClang := hosttest.X86As(t)
 	for _, name := range good {
 		t.Run(name, func(t *testing.T) {
 			src, err := os.ReadFile(filepath.Join("testdata", name))
 			if err != nil {
 				t.Fatal(err)
 			}
-			obj := mustAssemble(t, name)
+			if isClang && name == "boot.s" {
+				// clang takes the names of these two labels for words of its own.
+				src = regexp.MustCompile(`\b(flags|long)\b`).ReplaceAll(src, []byte("${1}Label"))
+				src = bytes.ReplaceAll(src, []byte(".longLabel"), []byte(".long"))
+			}
+			obj, msgs := assemble(t, name, string(src))
+			if obj == nil {
+				t.Fatalf("diagnostics:\n%s", msgs)
+			}
+			if isClang {
+				// clang aligns the code of every file to 4 bytes at least.
+				if i := slices.IndexFunc(obj.Sections, func(s Section) bool { return s.Name == ".text" }); i >= 0 {
+					obj.Sections[i].Align = max(obj.Sections[i].Align, 4)
+				}
+			}
 			dir := t.TempDir()
 			in, out := filepath.Join(dir, "a.s"), filepath.Join(dir, "a.o")
 			gnu := toGNU(string(src))
+			if isClang {
+				// It knows a jump to another segment in the other syntax alone.
+				gnu = farJump.ReplaceAllString(gnu, ".att_syntax\nljmp $$$1, $$$2\n.intel_syntax noprefix")
+			}
 			if err := os.WriteFile(in, []byte(gnu), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if msg, err := exec.Command(as, "--64", "-o", out, in).CombinedOutput(); err != nil || len(msg) > 0 {
+			if msg, err := exec.Command(as[0], append(as[1:], "-o", out, in)...).CombinedOutput(); err != nil || len(msg) > 0 {
 				t.Fatalf("as: %v\n%s\n%s", err, msg, gnu)
 			}
-			compareELF(t, obj, out)
+			compareELF(t, obj, out, isClang && name == "boot.s")
 		})
 	}
 }
 
-// compareELF compares an object with a file that GNU as wrote.
-func compareELF(t *testing.T, obj *Object, file string) {
+// compareELF compares an object with a file that GNU as wrote. With signed the
+// file has 32-bit code of clang, which asks for a signed address of 32 bits in
+// front of an index where as asks for one without a sign: the same in that mode.
+func compareELF(t *testing.T, obj *Object, file string, signed bool) {
 	t.Helper()
 	f, err := elf.Open(file)
 	if err != nil {
@@ -425,6 +445,9 @@ func compareELF(t *testing.T, obj *Object, file string) {
 				if section != "" && typ == elf.R_X86_64_PLT32 {
 					typ = elf.R_X86_64_PC32 // the same where the label is in the file
 				}
+				if signed && typ == elf.R_X86_64_32S {
+					typ = elf.R_X86_64_32
+				}
 				want = append(want, fmt.Sprintf("%#x %v %s", f.ByteOrder.Uint64(data), typ,
 					target(sym.Name, section, int64(sym.Value), int64(f.ByteOrder.Uint64(data[16:])))))
 			}
@@ -501,13 +524,11 @@ func link(t *testing.T, objs ...*Object) []byte {
 // TestRun runs a program made of two files: _start reads the arguments from
 // the stack, and the function for system calls takes six arguments.
 func TestRun(t *testing.T) {
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("the program needs Linux on x86-64")
-	}
 	file := filepath.Join(t.TempDir(), "program")
 	if err := os.WriteFile(file, link(t, mustAssemble(t, "start.s"), mustAssemble(t, "syscall.s")), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	hosttest.LinuxAMD64(t, "the program")
 	tests := []struct {
 		args []string
 		out  string

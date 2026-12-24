@@ -5,14 +5,17 @@ package docs
 import (
 	"io/fs"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/testutil"
 	"github.com/rm4n0s/varemara/std"
 )
@@ -214,6 +217,12 @@ func TestCode(t *testing.T) {
 				if len(variants) == 0 {
 					t.Skip("no C compiler is installed: gcc or clang is needed to run the program")
 				}
+				if b.asm != "" && runtime.GOARCH != "amd64" {
+					t.Skipf("the program was checked and is not built: its assembly file is for x86-64, and this machine is %s", runtime.GOARCH)
+				}
+				if !hosttest.HasRuntime(t) {
+					buildOpen(t, compiler, dir)
+				}
 				got := testutil.BuildAndRun(t, compiler, dir, variants[0])
 				for _, diff := range testutil.Compare(testutil.Expectation{Output: []byte(b.output)}, got) {
 					t.Error(diff)
@@ -234,6 +243,18 @@ func TestCode(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// buildOpen builds the program in dir through a C compiler of hosttest.OpenCC,
+// on a machine that compiles its C and cannot run it, before the test is skipped.
+func buildOpen(t *testing.T, compiler, dir string) {
+	t.Helper()
+	cc := hosttest.OpenCC(t, testutil.AnyCC(t))
+	cmd := exec.Command("timeout", "-k", "5", "120", compiler, "build", "-no-debug", "-backend", "c", "-cc", cc, "-o", filepath.Join(t.TempDir(), "program"), dir)
+	cmd.Env = testutil.CompilerEnv(compiler)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
 	}
 }
 

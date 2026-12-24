@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -43,11 +42,8 @@ func memRows(t *testing.T, file string) []string {
 func TestMemProfileLeaks(t *testing.T) {
 	for _, b := range profileBackends {
 		t.Run(b.name, func(t *testing.T) {
-			if b.cc != "" {
-				if _, err := exec.LookPath(b.cc); err != nil {
-					t.Skipf("no %s on this machine", b.cc)
-				}
-			}
+			needCC(t, b.args)
+			needRun(t, b.args)
 			file := filepath.Join(t.TempDir(), "mem.prof")
 			code, stdout, stderr := runCommand(append(append([]string{"test", "-memprofile", file}, b.args...), leakyPackage)...)
 			// The tests leak, so they fail as they do without the flag.
@@ -94,6 +90,7 @@ func pprofBytes(t *testing.T, file string) {
 // TestMemProfileClean: tests that leave nothing give a file that has no sample: the tests pass, and the table has its head and no row.
 // covers: VR-2405
 func TestMemProfileClean(t *testing.T) {
+	onlyNative(t)
 	file := filepath.Join(t.TempDir(), "mem.prof")
 	code, stdout, stderr := runCommand("test", "-backend", "native", "-memprofile", file, cleanPackage)
 	if code != exitOK || !strings.HasSuffix(stdout, "PASS\nok  \t43.4-cpuprofile\n") || stderr != "" {
@@ -107,6 +104,7 @@ func TestMemProfileClean(t *testing.T) {
 // TestMemProfileWithCPUProfile: both flags in one run write both files.
 // covers: VR-1409
 func TestMemProfileWithCPUProfile(t *testing.T) {
+	onlyNative(t)
 	dir := t.TempDir()
 	cpu, memory := filepath.Join(dir, "cpu.prof"), filepath.Join(dir, "mem.prof")
 	code, stdout, _ := runCommand("test", "-backend", "native", "-cpuprofile", cpu, "-memprofile", memory, hotPackage)
@@ -150,6 +148,7 @@ func TestMemProfileErrors(t *testing.T) {
 		})
 	}
 	t.Run("a directory that is not there", func(t *testing.T) {
+		onlyNative(t)
 		file := filepath.Join(t.TempDir(), "no", "such", "dir", "mem.prof")
 		code, stdout, _ := runCommand("test", "-backend", "native", "-memprofile", file, cleanPackage)
 		if code != 1 || !strings.Contains(stdout, "testing: cannot write the memory profile: ") || !strings.HasSuffix(stdout, "FAIL\nFAIL\t43.4-cpuprofile\n") {
@@ -166,6 +165,7 @@ func TestMemProfileErrors(t *testing.T) {
 // has what those inner tests left. (The first version of TestMemProfileKept of
 // that package took the flag's list for its own and failed under it.)
 func TestMemProfileOfTesting(t *testing.T) {
+	onlyNative(t)
 	file := filepath.Join(t.TempDir(), "mem.prof")
 	code, stdout, stderr := runCommand("test", "-backend", "native", "-memprofile", file, "../../std/testing")
 	if code != exitOK || !strings.HasSuffix(stdout, "PASS\nok  \ttesting\n") || stderr != "" {
@@ -178,13 +178,11 @@ func TestMemProfileOfTesting(t *testing.T) {
 }
 
 // TestProfilePathFailure: a relative path of a profile is made absolute from the
-// directory of the process, and a process whose directory was removed has none:
+// directory of the process, and a process whose directory was removed has none
+// (on macOS one whose directory cannot be read):
 // "test" says so with a tag of its own, for each of the two flags, and runs
 // nothing.
 func TestProfilePathFailure(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("the directory of a process that was removed cannot be read on Linux only")
-	}
 	old, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -206,7 +204,22 @@ func TestProfilePathFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := os.Getwd(); err == nil {
-		t.Skip("the system still gives the directory of a process that was removed")
+		// macOS still gives a directory that was removed, but not one that
+		// the user may not read.
+		locked := filepath.Join(t.TempDir(), "locked")
+		if err := os.Mkdir(locked, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chdir(locked); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PWD", locked)
+		if err := os.Chmod(locked, 0); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Getwd(); err == nil {
+			t.Skip("the system gives the directory of a process that was removed, and this user may read every directory")
+		}
 	}
 	for _, flag := range []string{"-cpuprofile", "-memprofile"} {
 		t.Run(flag, func(t *testing.T) {

@@ -6,11 +6,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/rm4n0s/varemara/internal/ast"
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/native/amd64"
 	"github.com/rm4n0s/varemara/internal/obj"
@@ -119,9 +119,6 @@ func imageOf(t *testing.T, prog *lower.Program, n int, opts Options) *obj.Image 
 // outputs and the exit code.
 func run(t *testing.T, img *obj.Image) (stdout, stderr []byte, code int) {
 	t.Helper()
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("the code is for Linux on x86-64, and this machine is " + runtime.GOOS + " on " + runtime.GOARCH)
-	}
 	var buf bytes.Buffer
 	if err := obj.WriteExecutable(&buf, img, obj.ExeOptions{}); err != nil {
 		t.Fatal(err)
@@ -135,6 +132,7 @@ func run(t *testing.T, img *obj.Image) (stdout, stderr []byte, code int) {
 			t.Fatal(err)
 		}
 	}
+	hosttest.LinuxAMD64(t, "the program")
 	cmd := exec.Command("timeout", "-k", "5", "20", name)
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,6 +17,7 @@ import (
 	"github.com/rm4n0s/varemara/internal/ast"
 	"github.com/rm4n0s/varemara/internal/build"
 	"github.com/rm4n0s/varemara/internal/cgen"
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/parser"
 	"github.com/rm4n0s/varemara/internal/source"
@@ -74,6 +76,15 @@ func generateAs(t *testing.T, path string, lines bool, opts cgen.Options, how lo
 	return out.String()
 }
 
+// hostPrefix returns what the object files of this machine have in front of the
+// names of C (cgen.Options.SymbolPrefix), for the C that a test builds here.
+func hostPrefix() string {
+	if runtime.GOOS == "darwin" {
+		return "_"
+	}
+	return ""
+}
+
 // compare compares got with the golden file, or writes the file with
 // -update.
 func compare(t *testing.T, golden, got string) {
@@ -118,7 +129,7 @@ var (
 // strict C here: with -strict-c the lowering makes loops of the operations, and
 // the driver knows the vector types of C.)
 func TestPrograms(t *testing.T) {
-	needCCs(t)
+	ccs := needCCs(t)
 	dir, err := filepath.Abs("../../testdata/cgen")
 	if err != nil {
 		t.Fatal(err)
@@ -139,6 +150,9 @@ func TestPrograms(t *testing.T) {
 			rel := "../../testdata/cgen/" + name + ".vare"
 			code := generate(t, rel, true, false)
 			compare(t, filepath.Join(dir, name+".c"), code)
+			if prefix := hostPrefix(); prefix != "" {
+				code = generateAs(t, rel, true, cgen.Options{SymbolPrefix: prefix}, lower.Options{})
+			}
 			driver, err := os.ReadFile(filepath.Join(dir, "driver_"+name+".c"))
 			if err != nil {
 				t.Fatal(err)
@@ -155,6 +169,10 @@ func TestPrograms(t *testing.T) {
 
 			if testing.Short() {
 				return // the text alone
+			}
+
+			if name == "extern" && runtime.GOOS == "darwin" && !hosttest.HasRuntime(t) {
+				t.Skip("the C was compared and is not built: the functions of C have a _ in front for the linker of macOS, and uint64_t is another type than size_t there, so a declaration of memset clashes with the one of <string.h> (docs/IMPLEMENTATION.md, step 50.2)")
 			}
 
 			// One file: the driver sees the types and the prototypes
@@ -176,7 +194,7 @@ func TestPrograms(t *testing.T) {
 					t.Fatal(err)
 				}
 				for _, mode := range modes {
-					for _, cc := range []string{"gcc", "clang"} {
+					for _, cc := range ccs {
 						bin := filepath.Join(work, kind.name+cc+"-"+mode.name)
 						args := append(cgen.Flags(isStrict), mode.flags...)
 						if isStrict {
@@ -274,7 +292,7 @@ func TestCWriteFailed(t *testing.T) {
 // whose body is somewhere else. Without a set of source files the C has
 // no #line directive.
 func TestHandBuilt(t *testing.T) {
-	needCCs(t)
+	ccs := needCCs(t)
 	ctx := func() *lower.Local { return &lower.Local{Name: "ctx", Type: lower.ContextPtr} }
 	load := func(l *lower.Local) lower.Expr { return &lower.Load{X: &lower.LocalRef{Local: l}} }
 	i64 := func(n int64) lower.Expr { return &lower.Const{Typ: lower.Int64Type, Bits: uint64(n)} }
@@ -366,7 +384,7 @@ int main(void) {
 	if err := os.WriteFile(src, []byte(code+driver), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, cc := range []string{"gcc", "clang"} {
+	for _, cc := range ccs {
 		bin := filepath.Join(work, cc)
 		args := append(append([]string{}, cgen.Flags(false)...), "-O2", "-o", bin, src)
 		if out, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
@@ -439,13 +457,19 @@ func TestStart(t *testing.T) {
 	}
 }
 
-// needCCs skips the test on a machine without gcc or without clang: the C
-// that the backend writes is built with both.
-func needCCs(t *testing.T) {
+// needCCs returns the C compilers that the C of the backend is built with, gcc
+// and clang, and skips the test on a machine without one of them. Where the
+// command gcc is clang, as on a Mac, that is clang alone, with a note in the log.
+func needCCs(t *testing.T) []string {
 	t.Helper()
 	for _, cc := range []string{"gcc", "clang"} {
 		if _, err := exec.LookPath(cc); err != nil {
 			t.Skipf("%s is not installed: the C backend is tested with gcc and clang", cc)
 		}
 	}
+	if why := hosttest.MissingCC("gcc"); why != "" {
+		t.Log(why + ": the C is built with clang alone")
+		return []string{"clang"}
+	}
+	return []string{"gcc", "clang"}
 }

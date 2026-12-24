@@ -1,12 +1,15 @@
 package build
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/hosttest"
 )
 
 // asmMain declares a function of an assembly file and calls it.
@@ -32,7 +35,7 @@ func asmProgram(t *testing.T, files map[string]string) string {
 // TestAssemblyMistakes has programs whose assembly files are wrong: the diagnostics are the same with both backends.
 // covers: VR-0023 VR-1182 VR-1185 VR-1186 VR-1188
 func TestAssemblyMistakes(t *testing.T) {
-	nativeOnly(t)
+	backends := hostBackends(t)
 	if _, err := FindCC(""); err != nil {
 		t.Skip("no C compiler is installed")
 	}
@@ -55,7 +58,7 @@ func TestAssemblyMistakes(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := asmProgram(t, tt.files)
-			for _, backend := range []string{BackendNative, BackendC} {
+			for _, backend := range backends {
 				res, err := Build(Options{Dir: dir, Output: filepath.Join(t.TempDir(), "app"), Backend: backend})
 				if err != nil {
 					t.Fatalf("%s: %v", backend, err)
@@ -72,12 +75,21 @@ func TestAssemblyMistakes(t *testing.T) {
 // TestAssemblyErrors has programs whose assembly files do not fit together, natively: what a linker says of them.
 // covers: VR-1187 VR-1189
 func TestAssemblyErrors(t *testing.T) {
-	nativeOnly(t)
+	// A freestanding program has the same linker, on every machine.
+	free := map[string]string{"main.vare": freeHook + "\n//vare:extern\nfunc seven() int32\n\n//vare:export\nfunc kmain() int32 { return seven() }\n"}
+	with := func(files map[string]string) map[string]string {
+		maps.Copy(files, free)
+		return files
+	}
 	tests := []struct {
 		name, symbol string
 		files        map[string]string
 		route        string
 	}{
+		{"freestanding: a name that nothing defines", "eight", with(map[string]string{"seven_amd64.s": ".text\n.global seven\nseven:\n\tjmp eight\n"}),
+			"Build->buildFreestanding->Compile->compile->linker.resolve.UndefinedSymbol"},
+		{"freestanding: two files that define a name", "seven", with(map[string]string{"seven_amd64.s": asmSeven, "again_amd64.s": asmSeven}),
+			"Build->buildFreestanding->Compile->compile->linker.join->linker.object.SymbolDefinedTwice"},
 		{"a name that nothing defines", "eight", map[string]string{"main.vare": asmMain, "seven_amd64.s": ".text\n.global seven\nseven:\n\tjmp eight\n"},
 			"Build->buildNative->Compile->compile->linker.resolve.UndefinedSymbol"},
 		{"two files that define a name", "seven", map[string]string{"main.vare": asmMain, "seven_amd64.s": asmSeven, "again_amd64.s": asmSeven},
@@ -87,7 +99,14 @@ func TestAssemblyErrors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := Build(Options{Dir: asmProgram(t, tt.files), Output: filepath.Join(t.TempDir(), "app"), Backend: BackendNative})
+			opts := Options{Output: filepath.Join(t.TempDir(), "app"), Backend: BackendNative}
+			if strings.HasPrefix(tt.name, "freestanding") {
+				opts.Target, opts.Entry = TargetFreestanding, "kmain"
+			} else {
+				nativeOnly(t)
+			}
+			opts.Dir = asmProgram(t, tt.files)
+			_, err := Build(opts)
 			appErr, ok := errors.FromError(err)
 			if !ok {
 				t.Fatalf("expected *errors.Error, got %T: %v", err, err)
@@ -125,14 +144,18 @@ func TestAssemblyFiles(t *testing.T) {
 			dir := asmProgram(t, tt.files)
 			for backend, want := range map[string]int{BackendNative: tt.native, BackendC: tt.throughC} {
 				bin := filepath.Join(t.TempDir(), "app")
-				res, err := Build(Options{Dir: dir, Output: bin, Backend: backend})
+				res, err := Build(Options{Dir: dir, Output: bin, Backend: backend, CC: hosttest.LinkCC(t, "")})
 				if err != nil || res.Diags.Len() > 0 {
 					t.Fatalf("%s: %v\n%s", backend, err, diagnostics(t, res.Set, res.Diags))
+				}
+				if !hosttest.RunsLinuxAMD64() {
+					continue
 				}
 				if got := run(t, bin); got != want {
 					t.Errorf("%s: the program ends with %d, want %d", backend, got, want)
 				}
 			}
+			hosttest.LinuxAMD64(t, "the program, which was built and not run,")
 		})
 	}
 }

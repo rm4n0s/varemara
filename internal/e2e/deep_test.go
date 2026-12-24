@@ -18,6 +18,7 @@ import (
 // into each function with a step (SPEC §27.2). The decoder, the encoder and Free
 // call themselves for each level, and did not fit (step 64.2).
 func TestDeepJSON(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	dir, err := filepath.Abs(filepath.Join(stdDir, "encoding", "json"))
 	if err != nil {
@@ -26,9 +27,7 @@ func TestDeepJSON(t *testing.T) {
 	for _, cc := range []string{"gcc", "clang"} {
 		t.Run(cc, func(t *testing.T) {
 			t.Parallel()
-			if _, err := exec.LookPath(cc); err != nil {
-				t.Skip("no " + cc)
-			}
+			testutil.NeedCC(t, cc)
 			ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
 			defer cancel()
 			cmd := exec.CommandContext(ctx, "bash", "-c", `ulimit -s 8192 && exec timeout -k 5 280 "$@"`, "bash",

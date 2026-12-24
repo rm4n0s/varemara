@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -31,15 +32,21 @@ func needTool(t *testing.T, tool string) string {
 	return path
 }
 
-// TestDebugVerify builds every program of testdata/run and every example with
-// debug information, natively, and asks llvm-dwarfdump to check what was
-// written: it finds no error.
-func TestDebugVerify(t *testing.T) {
-	dwarfdump := needTool(t, "llvm-dwarfdump")
-	if !testutil.Native() {
-		t.Skip("the native backend writes programs for linux/amd64, and this machine is another")
+// needDwarfdump returns the dwarfdump of LLVM, and skips the test when there is
+// none. The tools of Apple have it under the name dwarfdump; on another system
+// the command of that name is the one of libdwarf, which has other flags.
+func needDwarfdump(t *testing.T) string {
+	t.Helper()
+	if _, err := exec.LookPath("llvm-dwarfdump"); err != nil && runtime.GOOS == "darwin" {
+		return needTool(t, "dwarfdump")
 	}
-	compiler := testutil.BuildCompiler(t)
+	return needTool(t, "llvm-dwarfdump")
+}
+
+// nativePrograms returns the directories of the programs of testdata/run and of
+// the examples that the native backend builds, by their names in a test.
+func nativePrograms(t *testing.T) map[string]string {
+	t.Helper()
 	dirs := map[string]string{}
 	for root, prefix := range map[string]string{runDir: "", examplesDir: "examples/"} {
 		entries, err := os.ReadDir(root)
@@ -59,25 +66,57 @@ func TestDebugVerify(t *testing.T) {
 	if len(dirs) == 0 {
 		t.Fatal("no program found")
 	}
+	return dirs
+}
+
+// TestDebugVerify builds every program of testdata/run and every example with
+// debug information, natively, and asks llvm-dwarfdump to check what was
+// written: it finds no error.
+func TestDebugVerify(t *testing.T) {
+	dwarfdump := needDwarfdump(t)
+	compiler := testutil.BuildLinuxCompiler(t)
+	dirs := nativePrograms(t)
 	t.Run("programs", func(t *testing.T) {
 		for _, name := range slices.Sorted(maps.Keys(dirs)) {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
-				program := testutil.BuildProgram(t, compiler, dirs[name], "-debug", "-backend", "native")
-				out, err := exec.Command("timeout", "-k", "5", "600", dwarfdump, "--verify", program).CombinedOutput()
-				if err != nil {
-					t.Errorf("llvm-dwarfdump --verify: %v\n%s", err, tail(out))
-				}
-				// A warning is a finding too: an entry that says that it has
-				// children and has none, and the like. In a program that has
-				// the unit of the compiler alone: the unit that gcc writes for
-				// a file of C has warnings of its own.
-				if bytes.Contains(out, []byte("unit: 1 / 1,")) && bytes.Contains(out, []byte("warning:")) {
-					t.Errorf("llvm-dwarfdump --verify has warnings:\n%s", tail(out))
-				}
+				program := testutil.BuildLinuxProgram(t, compiler, dirs[name], "-debug")
+				verifyDebug(t, dwarfdump, program)
 			})
 		}
 	})
+}
+
+// verifyDebug asks dwarfdump to check the debug information of the program.
+func verifyDebug(t *testing.T, dwarfdump, program string) {
+	t.Helper()
+	out, err := exec.Command("timeout", "-k", "5", "600", dwarfdump, "--verify", program).CombinedOutput()
+	if err != nil {
+		t.Errorf("dwarfdump --verify: %v\n%s", err, tail(out))
+	}
+	// A warning is a finding too: an entry that says that it has children and
+	// has none, and the like. In a program that has the unit of the compiler
+	// alone: the unit that gcc writes for a file of C has warnings of its own.
+	if bytes.Contains(out, []byte("unit: 1 / 1,")) && bytes.Contains(out, []byte("warning:")) {
+		t.Errorf("dwarfdump --verify has warnings:\n%s", tail(out))
+	}
+}
+
+// TestDebugKernel is TestDebugVerify and TestDebugFrames for the kernel, which
+// the compiler builds on any machine without being told that it is another.
+func TestDebugKernel(t *testing.T) {
+	dwarfdump := needDwarfdump(t)
+	kernel := buildKernel(t, testutil.BuildCompiler(t), "-debug")
+	f, err := elf.Open(kernel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	if f.Section(".debug_info") == nil {
+		t.Fatal("the kernel has no debug information")
+	}
+	verifyDebug(t, dwarfdump, kernel)
+	checkFrames(t, dwarfdump, kernel)
 }
 
 // tail returns the end of what a tool said, so that a long report does not
@@ -94,15 +133,19 @@ func tail(out []byte) string {
 // debugger tests: every function has an entry of the table of frames that
 // covers it, and the entries are as the native backend writes its frames.
 func TestDebugFrames(t *testing.T) {
-	dwarfdump := needTool(t, "llvm-dwarfdump")
-	if !testutil.Native() {
-		t.Skip("the native backend writes programs for linux/amd64, and this machine is another")
-	}
-	compiler := testutil.BuildCompiler(t)
-	program := testutil.BuildProgram(t, compiler, filepath.Join(debugDir, "lines"), "-debug", "-backend", "native")
+	dwarfdump := needDwarfdump(t)
+	compiler := testutil.BuildLinuxCompiler(t)
+	program := testutil.BuildLinuxProgram(t, compiler, filepath.Join(debugDir, "lines"), "-debug")
+	checkFrames(t, dwarfdump, program)
+}
+
+// checkFrames asks dwarfdump for the table of frames of the program: it has the
+// entries of a function with a frame of the native backend.
+func checkFrames(t *testing.T, dwarfdump, program string) {
+	t.Helper()
 	out, err := exec.Command("timeout", "-k", "5", "60", dwarfdump, "--debug-frame", program).CombinedOutput()
 	if err != nil {
-		t.Fatalf("llvm-dwarfdump --debug-frame: %v\n%s", err, tail(out))
+		t.Fatalf("dwarfdump --debug-frame: %v\n%s", err, tail(out))
 	}
 	text := string(out)
 	for _, want := range []string{
@@ -129,10 +172,8 @@ var (
 // golden file, after the addresses are taken out. It is what the gdb of the machine says: another version may word a line differently.
 // covers: VR-2363
 func TestDebugGDB(t *testing.T) {
+	testutil.NeedNative(t) // no gdb helps a machine that cannot run the program
 	gdb := needTool(t, "gdb")
-	if !testutil.Native() {
-		t.Skip("the native backend writes programs for linux/amd64, and this machine is another")
-	}
 	entries, err := os.ReadDir(debugDir)
 	if err != nil {
 		t.Fatal(err)
@@ -210,10 +251,8 @@ var (
 // want-lldb.txt, after the addresses and the number of the process are taken
 // out.
 func TestDebugLLDB(t *testing.T) {
+	testutil.NeedNative(t) // no lldb helps a machine that cannot run the program
 	lldb := needTool(t, "lldb")
-	if !testutil.Native() {
-		t.Skip("the native backend writes programs for linux/amd64, and this machine is another")
-	}
 	entries, err := os.ReadDir(debugDir)
 	if err != nil {
 		t.Fatal(err)
@@ -244,16 +283,65 @@ func TestDebugLLDB(t *testing.T) {
 			if err := cmd.Run(); err != nil {
 				t.Fatalf("lldb: %v\n%s", err, out.String())
 			}
-			got := bytes.ReplaceAll(out.Bytes(), []byte(program), []byte("PROGRAM"))
-			got = bytes.ReplaceAll(got, []byte(filepath.Join(dir, "lldb.txt")), []byte("lldb.txt"))
-			got = gdbAddress.ReplaceAll(got, []byte("0xADDR"))
-			got = lldbProcess.ReplaceAll(got, []byte("Process PID"))
-			got = lldbOffset.ReplaceAll(got, []byte(" + OFFSET at "))
-			compareGolden(t, filepath.Join(dir, "want-lldb.txt"), got)
+			got := bytes.ReplaceAll(out.Bytes(), []byte(filepath.Join(dir, "lldb.txt")), []byte("lldb.txt"))
+			compareGolden(t, filepath.Join(dir, "want-lldb.txt"), withoutPlaces(got, program))
 		})
 	}
 	if !found {
 		t.Fatal("no program of testdata/debug has a file lldb.txt")
+	}
+}
+
+// withoutPlaces returns what lldb says of the program without what another build
+// or another run has in another place: the path, the addresses and the number of
+// the process.
+func withoutPlaces(said []byte, program string) []byte {
+	said = bytes.ReplaceAll(said, []byte(program), []byte("PROGRAM"))
+	said = gdbAddress.ReplaceAll(said, []byte("0xADDR"))
+	said = lldbProcess.ReplaceAll(said, []byte("Process PID"))
+	return lldbOffset.ReplaceAll(said, []byte(" + OFFSET at "))
+}
+
+// TestDebugBreakpoints is the part of TestDebugLLDB that starts no program, on
+// any machine with lldb: it reads the program for Linux, and finds the lines and
+// the functions of the breakpoints of lldb.txt where want-lldb.txt has them.
+func TestDebugBreakpoints(t *testing.T) {
+	lldb := needTool(t, "lldb")
+	lists, err := filepath.Glob(filepath.Join(debugDir, "*", "lldb.txt"))
+	if err != nil || len(lists) == 0 {
+		t.Fatalf("no program of testdata/debug has a file lldb.txt: %v", err)
+	}
+	compiler := testutil.BuildLinuxCompiler(t)
+	for _, list := range lists {
+		dir := filepath.Dir(list)
+		t.Run(filepath.Base(dir), func(t *testing.T) {
+			t.Parallel()
+			program := testutil.BuildLinuxProgram(t, compiler, dir, "-debug")
+			args := []string{"-k", "5", "120", lldb, "--batch", "--no-lldbinit"}
+			for command := range strings.Lines(string(readFile(t, list))) {
+				if strings.HasPrefix(command, "breakpoint set ") {
+					args = append(args, "-o", strings.TrimSpace(command))
+				}
+			}
+			cmd := exec.Command("timeout", append(args, program)...)
+			cmd.Env = append(os.Environ(), "LC_ALL=C", "NO_COLOR=1")
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("lldb: %v\n%s", err, out)
+			}
+			breakpoints := func(said []byte) (list []string) {
+				for line := range strings.Lines(string(said)) {
+					if strings.HasPrefix(line, "Breakpoint ") {
+						list = append(list, line)
+					}
+				}
+				return list
+			}
+			got, want := breakpoints(withoutPlaces(out, program)), breakpoints(readFile(t, filepath.Join(dir, "want-lldb.txt")))
+			if len(want) == 0 || !slices.Equal(got, want) {
+				t.Errorf("the breakpoints are\n%swant\n%s%s", strings.Join(got, ""), strings.Join(want, ""), out)
+			}
+		})
 	}
 }
 
@@ -289,7 +377,6 @@ func readFile(t *testing.T, name string) []byte {
 // TestDebugSameBytes builds the same module in two directories: the program
 // is the same bytes (SPEC §22.12), natively and through each C compiler.
 func TestDebugSameBytes(t *testing.T) {
-	compiler := testutil.BuildCompiler(t)
 	src, err := os.ReadFile(filepath.Join(debugDir, "methods", "main.vare"))
 	if err != nil {
 		t.Fatal(err)
@@ -313,17 +400,17 @@ func TestDebugSameBytes(t *testing.T) {
 		}
 	}
 	ways := map[string][]string{"native": {"-backend", "native"}}
-	for _, cc := range []string{"gcc", "clang"} {
-		if _, err := exec.LookPath(cc); err == nil {
-			ways[cc] = []string{"-backend", "c", "-cc", cc}
-		} else {
-			t.Logf("%s is not installed: the program is not built with it", cc)
-		}
+	for _, cc := range testutil.CCs(t) {
+		ways[cc] = []string{"-backend", "c", "-cc", cc}
 	}
 	for _, way := range slices.Sorted(maps.Keys(ways)) {
 		t.Run(way, func(t *testing.T) {
-			if way == "native" && !testutil.Native() {
-				t.Skip("the native backend writes programs for linux/amd64, and this machine is another")
+			var compiler string
+			if way == "native" {
+				compiler = testutil.BuildLinuxCompiler(t) // no program is run
+			} else {
+				testutil.NeedRuntime(t)
+				compiler = testutil.BuildCompiler(t)
 			}
 			var built [][]byte
 			for _, dir := range dirs[:2] {

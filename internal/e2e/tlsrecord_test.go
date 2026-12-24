@@ -27,14 +27,20 @@ import (
 // outcomes, and none of the bytes of the private key of the server, of the
 // secrets of the sessions, of the random numbers or of the certificates.
 func TestRecordingOfHandshake(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	program := filepath.Join("testdata", "26.5-tls-record")
-	for _, backend := range []string{"native", "gcc"} {
+	backends := []string{"native"}
+	if ccs := testutil.CCs(t); len(ccs) > 0 {
+		backends = append(backends, ccs[0])
+	}
+	for _, backend := range backends {
 		t.Run(backend, func(t *testing.T) {
 			flags := []string{"-backend", "native"}
-			if backend == "gcc" {
-				testutil.NeedCC(t, "gcc")
-				flags = []string{"-backend", "c", "-cc", "gcc"}
+			if backend == "native" {
+				testutil.NeedNative(t)
+			} else {
+				flags = []string{"-backend", "c", "-cc", backend}
 			}
 			dir := t.TempDir()
 			secret := writeCertificates(t, dir)

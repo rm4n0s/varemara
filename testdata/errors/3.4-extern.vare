@@ -77,7 +77,7 @@ func two() (int, int) // ERROR "the //vare:extern function two has 2 results: a 
 func canFail() cant Broken // ERROR "the //vare:extern function canFail cannot fail: the function that calls it turns what C reports into fail (SPEC §14.1)"
 
 //vare:extern
-func printf(format *byte, args ...int) int32 // ERROR "the //vare:extern function printf has a ... parameter: a C function with a variable number of arguments cannot be called (SPEC §14.1)"
+func printf(format *byte, args ...int) int32 // ERROR "the //vare:extern function printf has a ... parameter, which is a slice here: declare the arguments that a call gives, and //vare:variadic <n> (SPEC §14.1)"
 
 //vare:extern
 func grower() grows Done // ERROR "the //vare:extern function grower cannot grow an outcome"

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/source"
 	"github.com/rm4n0s/varemara/internal/types"
@@ -63,7 +64,7 @@ func syscallName(name string) string {
 // errors, of the flags, and the size of each struct with the place of each
 // field.
 func TestKernelNumbers(t *testing.T) {
-	nativeOnly(t)
+	hosttest.LinuxAMD64(t, "the layer whose numbers are compared with the headers of the system")
 	cc, err := FindCC("")
 	if err != nil {
 		t.Skip("no C compiler is installed: gcc or clang is needed to read the headers")

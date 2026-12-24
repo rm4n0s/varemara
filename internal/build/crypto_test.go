@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/rm4n0s/varemara/internal/hosttest"
 )
 
 // cryptoMain uses functions of std/crypto, with the packages of small
@@ -80,7 +82,7 @@ func TestCryptoFlags(t *testing.T) {
 			needCC(t, cc)
 			dir := t.TempDir()
 			write(t, dir, "main.vare", cryptoMain)
-			script, commands := loggingCC(t, cc)
+			script, commands := loggingCC(t, hosttest.OpenCC(t, cc))
 			bin, keep := filepath.Join(dir, "program"), filepath.Join(dir, "keep")
 
 			build := func(opts Options) []string {
@@ -93,9 +95,11 @@ func TestCryptoFlags(t *testing.T) {
 				if res.Diags.Len() != 0 {
 					t.Fatalf("diagnostics:\n%s", diagnostics(t, res.Set, res.Diags))
 				}
-				if code := run(t, bin); code != 0 {
-					t.Errorf("the program ends with %d", code)
-				}
+				t.Run("run", func(t *testing.T) {
+					if code := run(t, bin); code != 0 {
+						t.Errorf("the program ends with %d", code)
+					}
+				})
 				return commands()
 			}
 
@@ -159,7 +163,16 @@ func TestCryptoFlags(t *testing.T) {
 // TestFreestandingCrypto builds a freestanding release with std/crypto: one
 // object file that has the functions of both files.
 func TestFreestandingCrypto(t *testing.T) {
-	needCC(t, "gcc")
+	for _, cc := range []string{"gcc", "clang"} {
+		t.Run(cc, func(t *testing.T) { freestandingCrypto(t, cc) })
+	}
+}
+
+// freestandingCrypto is TestFreestandingCrypto for one C compiler. The linker of
+// a Mac does not join two object files for Linux: there the test ends behind the
+// commands that compile them.
+func freestandingCrypto(t *testing.T, cc string) {
+	needCC(t, cc)
 	dir := t.TempDir()
 	write(t, dir, "main.vare", `package main
 
@@ -172,19 +185,24 @@ func onPanic(msg *byte, n uintptr) { for {} }
 func kmain(v int32) int32 { return int32(subtle.ConstantTimeEq(v, 5)) }
 `)
 	object := filepath.Join(dir, "kernel.o")
-	script, commands := loggingCC(t, "gcc")
+	script, commands := loggingCC(t, hosttest.ObjectCC(t, cc))
 	res, err := Build(Options{Dir: dir, Output: object, CC: script, Backend: BackendC, Release: true, Target: TargetFreestanding})
-	if err != nil {
+	list := commands()
+	joining := !hosttest.RunsLinuxAMD64() && strings.Contains(" "+list[len(list)-1]+" ", " -r ")
+	if err != nil && !joining {
 		t.Fatal(err)
 	}
 	if res.Diags.Len() != 0 {
 		t.Fatalf("diagnostics:\n%s", diagnostics(t, res.Set, res.Diags))
 	}
-	crypto := strings.Fields(compiles(commands(), "crypto.c"))
+	crypto := strings.Fields(compiles(list, "crypto.c"))
 	for _, want := range []string{"-O1", "-fno-tree-vectorize", "-ffreestanding", "-mno-red-zone"} {
 		if !slices.Contains(crypto, want) {
 			t.Errorf("crypto.c is built without %s: %q", want, crypto)
 		}
+	}
+	if err != nil {
+		hosttest.LinuxAMD64(t, "the linker that joins the two object files, which were compiled,")
 	}
 	file, err := elf.Open(object)
 	if err != nil {

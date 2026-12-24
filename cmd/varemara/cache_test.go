@@ -4,12 +4,12 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/build"
+	"github.com/rm4n0s/varemara/internal/hosttest"
 )
 
 // TestMain gives the commands that the tests run a cache of their own: no
@@ -43,9 +43,7 @@ func entries(t *testing.T, dir string) int {
 // TestCacheFlags builds a program with each way to name the cache, and looks where it is; then "varemara dev cache clean" empties that of the user.
 // covers: VR-1384 VR-1385
 func TestCacheFlags(t *testing.T) {
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("the native backend writes programs for linux/amd64")
-	}
+	builtNative(t)
 	home := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", home)
 	user := filepath.Join(home, "varemara")
@@ -78,6 +76,13 @@ func TestCacheFlags(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			needCC(t, tt.args)
+			if tt.args[0] == "run" && !hosttest.RunsLinuxAMD64() {
+				// The program is built the same way, and not run.
+				if tt.args[2] == build.BackendC {
+					openCC(t)
+				}
+				tt.args = append([]string{"build", "-o", filepath.Join(t.TempDir(), "x")}, tt.args[1:]...)
+			}
 			var stdout, stderr bytes.Buffer
 			if code := run(tt.args, &stdout, &stderr); code != exitOK || stderr.Len() != 0 {
 				t.Fatalf("exit code %d, stderr:\n%s", code, stderr.String())

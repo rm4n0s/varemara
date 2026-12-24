@@ -1,6 +1,7 @@
 package testutil
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rm4n0s/varemara/internal/build"
 	"github.com/rm4n0s/varemara/internal/cpu"
 )
 
@@ -167,6 +169,7 @@ func TestRunProgram(t *testing.T) {
 			t.Fatalf("the variant %s is not in its place: %+v", v.Name, variants)
 		}
 	}
+	NeedRuntime(t)
 	compiler := BuildCompiler(t)
 	dir := t.TempDir()
 	src := "// A program of the test of the harness.\npackage main\n\nfunc main() {\n\ta := [2]int{1, 2}\n\ti := 2\n\tprintln(\"before\")\n\tprintln(a[i])\n}\n"
@@ -208,6 +211,67 @@ func TestRunProgram(t *testing.T) {
 	got = BuildAndRun(t, compiler, unchecked, variants[0])
 	if diffs := Compare(Expectation{Exit: 2, Stderr: []string{"panic: index out of range [2] with length 2"}}, got); len(diffs) != 0 {
 		t.Errorf("without the file flags: %q", diffs)
+	}
+}
+
+// TestBuildAndRun checks what the harness does with a program, on every system,
+// also where no program of Varemara runs: a script takes the place of the
+// compiler, and the program that it writes is another. The program gets the
+// variables of the environment, and how it ends reaches the outcome.
+func TestBuildAndRun(t *testing.T) {
+	const quote = "'"
+	tests := []struct {
+		name    string
+		program string // the program, in the language of the shell, without a "'"
+		cover   bool   // the directory has a file want.cover
+		want    Outcome
+	}{
+		{"ends well", `echo out`, false, Outcome{Output: []byte("out\n")}},
+		{"a panic", `echo out; echo "panic: no" >&2; exit 2`, false, Outcome{Output: []byte("out\n"), Stderr: []byte("panic: no\n"), Exit: 2}},
+		{"print", `echo "$VAREMARA_PRINT_FD"`, false, Outcome{Output: []byte("1\n")}},
+		{"a profile", `echo counted > "$VAREMARA_COVER_FILE"`, true, Outcome{Cover: []byte("counted\n")}},
+		{"a profile that is not asked for", `echo "[$VAREMARA_COVER_FILE]"`, false, Outcome{Output: []byte("[]\n")}},
+		{"a profile that is not written", `:`, true, Outcome{}},
+		{"a signal", `kill -TERM $$`, false, Outcome{Exit: 143}},
+		{"no input", `cat`, false, Outcome{}},
+	}
+	t.Setenv(coverFileVar, "")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if tt.cover {
+				if err := os.WriteFile(filepath.Join(dir, wantCoverFile), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.WriteFile(filepath.Join(dir, flagsFile), []byte("-of-the-program\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			// The compiler: "build -no-debug -o <program> <flags of the variant>
+			// <flags of the program> <directory>".
+			compiler := fakeCompiler(t, `[ "$1 $2 $3 $5 $6 $7" = "build -no-debug -o -of-the-variant -of-the-program `+dir+`" ] || { echo "$@"; exit 1; }
+printf "%s\n" "#!/bin/sh" `+quote+tt.program+quote+` > "$4" && chmod +x "$4"`)
+			got := buildAndRun(t, compiler, dir, Variant{Name: "fake", Flags: []string{"-of-the-variant"}})
+			if got.Exit == -1 {
+				got.Exit = 143 // timeout ended by the signal itself, and did not say 128 plus its number
+			}
+			if !bytes.Equal(got.Output, tt.want.Output) || !bytes.Equal(got.Stderr, tt.want.Stderr) || !bytes.Equal(got.Cover, tt.want.Cover) || got.Exit != tt.want.Exit {
+				t.Errorf("got %q, %q, %q and the exit code %d, want %q, %q, %q and %d", got.Output, got.Stderr, got.Cover, got.Exit, tt.want.Output, tt.want.Stderr, tt.want.Cover, tt.want.Exit)
+			}
+		})
+	}
+}
+
+// TestBuildAndRunWithoutCC: a program that uses C is skipped, and does not fail,
+// where the compiler finds no C compiler.
+func TestBuildAndRunWithoutCC(t *testing.T) {
+	skipped := false
+	t.Run("program", func(t *testing.T) {
+		defer func() { skipped = t.Skipped() }()
+		buildAndRun(t, fakeCompiler(t, `echo "varemara: no C compiler"; echo "  route: Build->FindCC.`+build.TagCCNotFound+`"; exit 1`), t.TempDir(), Variant{Name: "fake"})
+	})
+	if !skipped {
+		t.Error("the test of the program is not skipped")
 	}
 }
 
@@ -335,7 +399,8 @@ func TestUncheckedFor(t *testing.T) {
 func TestNeedCPU(t *testing.T) {
 	have, err := cpu.Host()
 	if err != nil {
-		t.Skip(err)
+		t.Logf("a test for what this processor has is not made: %v", err)
+		have = 0
 	}
 	for _, tt := range []struct {
 		name, list string
@@ -358,6 +423,33 @@ func TestNeedCPU(t *testing.T) {
 		})
 		if skipped != tt.skipped {
 			t.Errorf("%s: skipped is %t, want %t", tt.name, skipped, tt.skipped)
+		}
+	}
+}
+
+// TestMissingCPU checks the reason that a program is not run for its processor,
+// for the processors and the systems that this machine is not.
+func TestMissingCPU(t *testing.T) {
+	has := func(f cpu.Features) func() (cpu.Features, error) {
+		return func() (cpu.Features, error) { return f, nil }
+	}
+	silent := func() (cpu.Features, error) { return 0, os.ErrNotExist }
+	for _, tt := range []struct {
+		name string
+		need cpu.Features
+		arch string
+		host func() (cpu.Features, error)
+		want string
+	}{
+		{"nothing", 0, "arm64", silent, ""},
+		{"there", cpu.AVX2, "amd64", has(cpu.AVX2.All()), ""},
+		{"an older processor", cpu.AVX2 | cpu.AES, "amd64", has(cpu.AES), "the processor of this machine has no avx2"},
+		{"another architecture", cpu.AVX2 | cpu.AES, "arm64", has(cpu.AES), "no processor for arm64 has avx2"},
+		{"another architecture, a Mac", cpu.AVX2, "arm64", silent, "no processor for arm64 has avx2"},
+		{"a Mac", cpu.AES, "arm64", silent, "the system does not say what its processor has (file does not exist)"},
+	} {
+		if got := missingCPU(tt.need, tt.arch, tt.host); got != tt.want {
+			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)
 		}
 	}
 }
@@ -400,6 +492,7 @@ func TestThreadVariant(t *testing.T) {
 	if len(variants) == 0 || !variants[len(variants)-1].Threads {
 		t.Skip("no C compiler here builds a program that runs under the thread sanitizer")
 	}
+	NeedRuntime(t)
 	compiler := BuildCompiler(t)
 	// The plain build knows nothing of it.
 	got := BuildAndRun(t, compiler, dir, variants[0])

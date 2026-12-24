@@ -8,12 +8,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/rm4n0s/varemara/internal/asm"
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/obj"
 	"github.com/rm4n0s/varemara/internal/source"
 )
@@ -36,9 +36,7 @@ func writeObject(t *testing.T, u *obj.Unit) string {
 // when it has none, or cannot run what they build.
 func compilers(t *testing.T) []string {
 	t.Helper()
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("the code is for Linux on x86-64, and this machine is " + runtime.GOOS + " on " + runtime.GOARCH)
-	}
+	hosttest.LinuxAMD64(t, "the object file that a C compiler links here")
 	var list []string
 	for _, cc := range []string{"gcc", "clang"} {
 		if _, err := exec.LookPath(cc); err == nil {
@@ -199,14 +197,90 @@ func TestUnitSymbols(t *testing.T) {
 	}
 }
 
-// TestAsmUnit assembles the same code with the assembler of Varemara and with
-// as, and compares the places that are left open: their kinds, their symbols
-// and how far from the symbol they point.
-func TestAsmUnit(t *testing.T) {
-	as, err := exec.LookPath("as")
-	if err != nil {
-		t.Skip("there is no assembler as")
+// TestVariadicCall: a call of a function of C with //vare:variadic says in al
+// how many arguments are in the registers of floats, which is where such a
+// function looks before it saves them (the System V convention of x86-64); a
+// call of any other function says nothing.
+func TestVariadicCall(t *testing.T) {
+	const decl = "package main\n\n//vare:extern\n%sfunc f(p *byte, %s)\n\nfunc main() { f(nil, %s) }\n"
+	for _, tt := range []struct {
+		directive, params, args string
+		want                    int // the number in al, or -1 for none
+	}{
+		{"//vare:variadic 1\n", "x int", "7", 0},
+		{"//vare:variadic 1\n", "x int, y, z float64", "7, 1.5, 2.5", 2},
+		{"//vare:variadic 2\n", "y float64", "1.5", 1},
+		{"//vare:variadic 1\n", "a, b, c, d, e, f, g, h, i, j float64", "1, 2, 3, 4, 5, 6, 7, 8, 9, 10", 8},
+		{"", "x int, y, z float64", "7, 1.5, 2.5", -1},
+	} {
+		prog := lowered(t, fmt.Sprintf(decl, tt.directive, tt.params, tt.args))
+		u, err := CompileUnit(prog, 0, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		calls := 0
+		for _, r := range u.Relocs {
+			if u.Symbols[r.Symbol].Name != "f" {
+				continue
+			}
+			calls++
+			// mov eax, n; call f
+			code := u.Sections[r.Section].Data[:r.Offset]
+			found := -1
+			if n := len(code); n >= 6 && code[n-6] == 0xb8 && code[n-1] == 0xe8 {
+				found = int(binary.LittleEndian.Uint32(code[n-5:]))
+			}
+			if found != tt.want {
+				t.Errorf("%q, (%s): al is %d, want %d; the code before the call is % x", tt.directive, tt.params, found, tt.want, code[max(0, len(code)-12):])
+			}
+		}
+		if calls != 1 {
+			t.Errorf("(%s): %d calls of f, want 1", tt.params, calls)
+		}
 	}
+}
+
+// TestVariadicUnit links a program that calls a function of C with a "..."
+// with that C, which reads numbers of every kind behind it, more of them than
+// the registers hold.
+func TestVariadicUnit(t *testing.T) {
+	prog := lowered(t, `package main
+
+//vare:extern
+//vare:variadic 1
+func sum(kinds *byte, a int32, b int64, c float64, d uint32, e, f, g, h int64, i, j, k, l, m, n, o, p float64) int32
+
+//vare:export run
+func run(kinds *byte) int32 {
+	return sum(kinds, -100, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 37)
+}
+`)
+	u, err := CompileUnit(prog, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	linkAndRun(t, `#include <stdarg.h>
+#include <stdint.h>
+int sum(const char *kinds, ...) {
+	va_list list;
+	double all = 0;
+	va_start(list, kinds);
+	for (; *kinds; kinds++)
+		all += *kinds == 'i' ? va_arg(list, int) : *kinds == 'u' ? va_arg(list, unsigned)
+			: *kinds == 'l' ? (double)va_arg(list, int64_t) : va_arg(list, double);
+	va_end(list);
+	return (int)all;
+}
+int run(const char *kinds);
+int main(void) { return run("ildulllldddddddd"); }
+`, writeObject(t, u))
+}
+
+// TestAsmUnit assembles the same code with the assembler of Varemara and with
+// as, or clang in its place (hosttest.X86As), and compares the places that are
+// left open: their kinds, their symbols and how far from the symbol they point.
+func TestAsmUnit(t *testing.T) {
+	as, isClang := hosttest.X86As(t)
 	const ours = `.text
 .global entry
 entry:
@@ -262,10 +336,14 @@ table:
 		t.Fatal(err)
 	}
 	other := filepath.Join(dir, "unit.o")
-	if out, err := exec.Command(as, "-o", other, filepath.Join(dir, "unit.s")).CombinedOutput(); err != nil {
+	if out, err := exec.Command(as[0], append(as[1:], "-o", other, filepath.Join(dir, "unit.s"))...).CombinedOutput(); err != nil {
 		t.Fatalf("as: %v\n%s", err, out)
 	}
 	got, want := openPlaces(t, mine), openPlaces(t, other)
+	if isClang {
+		// clang leaves the jump to a global name of the same section to the linker.
+		want = slices.DeleteFunc(want, func(s string) bool { return s == ".rela.text R_X86_64_PLT32 entry-4" })
+	}
 	if !slices.Equal(got, want) {
 		t.Errorf("left open:\n%s\nby as:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}

@@ -261,7 +261,7 @@ func TestReadC(t *testing.T) {
 
 // TestStrictVariants: the three variants, named and with their flags.
 func TestStrictVariants(t *testing.T) {
-	NeedCC(t, "gcc", "clang")
+	NeedCC(t, "gcc", "clang") // the other machines are TestCCs'
 	var names []string
 	for _, v := range StrictVariants(t) {
 		names = append(names, v.Name)

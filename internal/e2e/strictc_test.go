@@ -196,19 +196,49 @@ var externLine = regexp.MustCompile(`(?m)^//vare:extern *(\w*)\n(?://.*\n)*func 
 // belongs to the program or to the C that it uses (SPEC §14.2).
 var writtenC = map[string]bool{"program.c": true, "threads.c": true, "crypto.c": true}
 
-// noCompile is a C compiler that leaves the program alone: the C of a test
-// program is read here, and TestRun compiles it. What the build asks of the
-// headers that a program uses goes to gcc.
-const noCompile = `#!/bin/sh
+// noCompile is a C compiler that links nothing: the C of a test program is read
+// here, and TestRun compiles it. Where TestRun runs no program, check is set, and
+// cc looks at the C on the way, with the flags and the warnings of the build. What
+// the build asks of the headers that a program uses goes to the C compiler cc.
+func noCompile(cc string, check bool) string {
+	look := ""
+	if check {
+		look = cc + ` -fsyntax-only -Wno-unused-command-line-argument "$@" || exit
+`
+	}
+	return `#!/bin/sh
 out= last= ours=
 for a in "$@"; do
 	case $last in -o) out=$a ;; esac
 	case $a in *program.c|*threads.c|*crypto.c|*program.o|*threads.o|*crypto.o) ours=1 ;; esac
 	last=$a
 done
-[ -n "$ours" ] || exec gcc "$@"
-[ -z "$out" ] || : > "$out"
+[ -n "$ours" ] || exec ` + cc + ` "$@"
+` + look + `[ -z "$out" ] || : > "$out"
 `
+}
+
+// readerCC writes noCompile and returns its path.
+func readerCC(t *testing.T) string {
+	t.Helper()
+	cc := filepath.Join(t.TempDir(), "cc")
+	if err := os.WriteFile(cc, []byte(noCompile(testutil.AnyCC(t), !testutil.HasRuntime(t))), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return cc
+}
+
+// strictCC returns the C compiler for a test that builds a program and reads the
+// C of it: a real one, but on a system where the program cannot be linked the
+// one of readerCC.
+func strictCC(t *testing.T) string {
+	t.Helper()
+	if testutil.HasRuntime(t) {
+		return testutil.AnyCC(t)
+	}
+	t.Log("the C is read and checked by the C compiler, and nothing is linked: this system has no runtime of Varemara yet")
+	return readerCC(t)
+}
 
 // tidyOnPurpose has the test programs that do on purpose what a check of
 // clang-tidy looks for: the check, and what the program does.
@@ -358,12 +388,8 @@ func startsWithHead(t *testing.T, keep string) {
 // side; writeStrict returns when all are done, with the number of programs.
 func writeStrict(t *testing.T, flags []string, read func(t *testing.T, b strictBuild, keep string)) int {
 	t.Helper()
-	testutil.NeedCC(t, "gcc")
+	cc := readerCC(t)
 	compiler := testutil.BuildCompiler(t)
-	cc := filepath.Join(t.TempDir(), "cc")
-	if err := os.WriteFile(cc, []byte(noCompile), 0o755); err != nil {
-		t.Fatal(err)
-	}
 	builds := strictBuilds()
 	var dirs []string
 	for _, root := range []string{runDir, examplesDir} {
@@ -382,6 +408,7 @@ func writeStrict(t *testing.T, flags []string, read func(t *testing.T, b strictB
 	t.Run("programs", func(t *testing.T) {
 		for _, b := range builds {
 			t.Run(b.name(), func(t *testing.T) {
+				needLinuxC(t, b.dir)
 				t.Parallel()
 				keep := t.TempDir()
 				args := slices.Concat([]string{"-k", "5", "300", compiler, "build"}, flags, []string{"-no-cache", "-cc", cc, "-keep", keep, "-o", filepath.Join(t.TempDir(), "program")}, b.flags)
@@ -430,13 +457,13 @@ func TestStrictLibrary(t *testing.T) {
 // vectors and of one with threads is read by testutil.ReadC, every
 // token of it, and has the function main of the program.
 func TestReadStrictC(t *testing.T) {
-	testutil.NeedCC(t, "gcc")
+	cc := strictCC(t)
 	compiler := testutil.BuildCompiler(t)
 	for _, dir := range []string{filepath.Join(examplesDir, "simd-sum"), filepath.Join(examplesDir, "threads")} {
 		t.Run(filepath.Base(dir), func(t *testing.T) {
 			t.Parallel()
 			keep := t.TempDir()
-			out, err := exec.Command("timeout", "-k", "5", "300", compiler, "build", "-strict-c", "-cc", "gcc", "-keep", keep, "-o", filepath.Join(t.TempDir(), "program"), dir).CombinedOutput()
+			out, err := exec.Command("timeout", "-k", "5", "300", compiler, "build", "-strict-c", "-cc", cc, "-keep", keep, "-o", filepath.Join(t.TempDir(), "program"), dir).CombinedOutput()
 			if err != nil {
 				t.Fatalf("build: %v\n%s", err, out)
 			}
@@ -462,7 +489,7 @@ func TestReadStrictC(t *testing.T) {
 // TestStrictGuide: the function in C that docs/GUIDE.md shows is the one that
 // -strict-c writes for the program above it.
 func TestStrictGuide(t *testing.T) {
-	testutil.NeedCC(t, "gcc")
+	cc := strictCC(t)
 	guide, err := os.ReadFile("../../docs/GUIDE.md")
 	if err != nil {
 		t.Fatal(err)
@@ -475,7 +502,7 @@ func TestStrictGuide(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "main.vare"), blocks[1], 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := exec.Command("timeout", "-k", "5", "300", testutil.BuildCompiler(t), "build", "-strict-c", "-cc", "gcc", "-keep", keep, "-o", filepath.Join(t.TempDir(), "program"), dir).CombinedOutput(); err != nil {
+	if out, err := exec.Command("timeout", "-k", "5", "300", testutil.BuildCompiler(t), "build", "-strict-c", "-cc", cc, "-keep", keep, "-o", filepath.Join(t.TempDir(), "program"), dir).CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
 	code, err := os.ReadFile(filepath.Join(keep, "program.c"))
@@ -487,6 +514,9 @@ func TestStrictGuide(t *testing.T) {
 		t.Errorf("the C of the program does not have the function of the guide:\n%s", blocks[2])
 	}
 }
+
+// strictReleased are the test programs that TestStrictRelease builds.
+var strictReleased = []string{"21.10-rsa", "28.3-limits"}
 
 // TestStrictRelease: strict C is also built with the optimizer, by gcc and by
 // clang, in a program with a file crypto.c, which has helper functions of its
@@ -501,8 +531,9 @@ func TestCheckedRelease(t *testing.T) { releases(t, checkedFlags) }
 // releases builds the two programs with -release and the flags given, and runs
 // them.
 func releases(t *testing.T, flags []string) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
-	for _, name := range []string{"21.10-rsa", "28.3-limits"} {
+	for _, name := range strictReleased {
 		for _, cc := range []string{"gcc", "clang"} {
 			t.Run(name+"/"+cc, func(t *testing.T) {
 				testutil.NeedCC(t, cc)
@@ -534,6 +565,7 @@ func releases(t *testing.T, flags []string) {
 // covers native: VR-3153
 // covers c: VR-3153
 func TestEndlessLoop(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	dir := t.TempDir()
 	const text = "package main\n\n// The number stays odd.\nfunc spin(p *int) int {\n\tn := *p\n\tfor n != 0 {\n\t\tn = n*3 | 1\n\t}\n\treturn n\n}\n\nfunc main() {\n\tx := 5\n\tprintln(spin(&x))\n}\n"
@@ -548,8 +580,8 @@ func TestEndlessLoop(t *testing.T) {
 	for _, flags := range ways {
 		t.Run(strings.Join(flags, " "), func(t *testing.T) {
 			t.Parallel()
-			if flags[1] == "native" && !testutil.Native() {
-				t.Skip("the native backend writes no programs for this machine")
+			if flags[1] == "native" {
+				testutil.NeedNative(t)
 			}
 			if i := slices.Index(flags, "-cc"); i >= 0 {
 				testutil.NeedCC(t, flags[i+1])

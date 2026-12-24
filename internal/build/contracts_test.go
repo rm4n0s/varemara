@@ -43,7 +43,7 @@ func main() {
 // same bytes.
 func TestContractsChangeNothing(t *testing.T) {
 	needCC(t)
-	for _, backend := range []string{BackendC, BackendNative} {
+	for _, backend := range hostBackends(t) {
 		t.Run(backend, func(t *testing.T) {
 			var outputs [2][]byte
 			for i, prefix := range []string{"vet:", "note "} {

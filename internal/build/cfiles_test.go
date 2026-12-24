@@ -1,6 +1,7 @@
 package build
 
 import (
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,7 +11,10 @@ import (
 
 	"github.com/rm4n0s/errors"
 
+	"github.com/rm4n0s/varemara/internal/hosttest"
+	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/source"
+	"github.com/rm4n0s/varemara/internal/types"
 )
 
 // buildFiles writes the files into a directory and builds the program
@@ -118,6 +122,11 @@ func TestCErrors(t *testing.T) {
 func TestCFiles(t *testing.T) {
 	needCC(t)
 	for _, cc := range []string{"gcc", "clang"} {
+		if why := hosttest.MissingCC(cc); why != "" {
+			t.Log(why)
+			continue
+		}
+		cc = hosttest.OpenCC(t, cc)
 		_, diags, err := buildFiles(t, cc, map[string]string{
 			"main.vare":   "//vare:link -lm -pthread -lm\npackage main\n\n//vare:extern\nfunc seven() int32\n\nfunc main() { println(seven()) }\n",
 			"seven.c":     "#include \"seven.h\"\n#include <math.h>\nint seven(void) { int unused; return SEVEN + (int)floor(0.5); }\n",
@@ -185,6 +194,10 @@ func none()
 //vare:extern c_name
 func many(p *Pair, q unsafe.Pointer, s **byte, i Id, f *float64) *uint16
 
+//vare:extern printf
+//vare:variadic 1
+func open(format *byte, x int) int32
+
 func own() {}
 `)
 	set, diags := source.NewSet(), &source.Diagnostics{}
@@ -202,29 +215,39 @@ uint8_t *const vr_v_app__x_P = P;
 _Static_assert((uint32_t)(A_B) == (A_B), "A_B does not fit"); uint32_t const vr_v_app__x_b = A_B;
 uint16_t *vr_x_app__x_many(void *a0, void *a1, void *a2, uint32_t a3, double *a4) { return c_name(a0, a1, a2, a3, a4); }
 void vr_x_app__x_none(void) { none(); }
+int32_t vr_x_app__x_open(uint8_t *a0, int64_t a1) { return printf(a0, a1); }
 `
 	if got := strings.TrimPrefix(text, glueStart); got != want {
 		t.Errorf("glue file:\n%s\nwant:\n%s", got, want)
 	}
 	first := strings.Count(glueStart, "\n") + 1
-	for i, line := range []int{1, 2, 19, 16, 13, 25, 22} {
+	for i, line := range []int{1, 2, 19, 16, 13, 25, 22, 29} {
 		if got := set.Position(lines[first+i]).Line; got != line {
 			t.Errorf("line %d of the glue file stands for line %d, want %d", first+i, got, line)
 		}
 	}
 }
 
-// needCC skips the test on a machine without the C compilers named, or when
-// none is named, without any.
+// needCC skips a test on a machine without the C compilers named, or without
+// any when none is named. Without a name the test builds with the compiler that
+// Build finds: where no program can be linked yet that is the one of
+// hosttest.OpenCC, so that the C is still compiled and read.
 func needCC(t *testing.T, names ...string) {
 	t.Helper()
 	for _, cc := range names {
-		if _, err := exec.LookPath(cc); err != nil {
-			t.Skipf("the C compiler %s is not installed", cc)
+		if why := hosttest.MissingCC(cc); why != "" {
+			t.Skip(why)
 		}
 	}
-	if _, err := FindCC(""); err != nil && len(names) == 0 {
+	if len(names) > 0 {
+		return
+	}
+	path, err := FindCC("")
+	if err != nil {
 		t.Skip("no C compiler is installed: gcc or clang is needed for this test")
+	}
+	if cc := hosttest.OpenCC(t, path); cc != path {
+		t.Setenv("CC", cc)
 	}
 }
 
@@ -238,18 +261,93 @@ func TestCFilesOfTests(t *testing.T) {
 	write(t, dir, "two.c", "int two(void) { return 2; }\n")
 	write(t, dir, "two.vare", "package two\n\n//vare:extern\nfunc two() int32\n")
 	write(t, dir, "two_test.vare", "package two\n\nimport \"testing\"\n\nfunc TestTwo(t *testing.T) {\n\tif two() != 2 {\n\t\tt.Error(two())\n\t}\n}\n")
-	for _, backend := range []string{BackendNative, BackendC} {
+	for _, backend := range hostBackends(t) {
 		bin := filepath.Join(t.TempDir(), "tests")
-		res, err := Build(Options{Dir: dir, Output: bin, Backend: backend, Test: true})
+		opts := Options{Dir: dir, Output: bin, Backend: backend, Test: true}
+		if backend == BackendNative {
+			opts.CC = hosttest.LinkCC(t, "")
+		}
+		res, err := Build(opts)
 		if err != nil {
 			t.Fatalf("%s: %v", backend, err)
 		}
 		if res.Diags.Len() != 0 {
 			t.Fatalf("%s: diagnostics:\n%s", backend, diagnostics(t, res.Set, res.Diags))
 		}
+		needRun(t, backend)
 		out, err := exec.Command("timeout", "-k", "5", "60", bin).CombinedOutput()
 		if err != nil || string(out) != "PASS\nok  \texample.com/two\n" {
 			t.Errorf("%s: %v\n%s", backend, err, out)
 		}
+	}
+}
+
+// TestVariadicGlue: the function of a glue file has the parameters of the
+// declaration, so a call of it passes none behind a "...", whatever
+// //vare:variadic says of the function of C behind it (SPEC §14.1, §14.5).
+func TestVariadicGlue(t *testing.T) {
+	const body = "package main\n\n//vare:extern\n//vare:variadic 1\nfunc printf(format *byte, x int32) int32\n\nfunc main() { printf(nil, 1) }\n"
+	for _, tt := range []struct {
+		name, src, extern string
+		variadic          int
+	}{
+		{"without a header", body, "printf", 1},
+		{"with a header", "//vare:include <stdio.h>\n" + body, lower.GlueFunc("main", "printf"), 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			write(t, dir, "main.vare", tt.src)
+			set, diags := source.NewSet(), &source.Diagnostics{}
+			pkgs, err := Load(dir, set, diags)
+			if err != nil {
+				t.Fatal(err)
+			}
+			list := make([]lower.Package, len(pkgs))
+			for i, p := range pkgs {
+				list[i] = lower.Package{Path: p.Path, Result: p.Result}
+			}
+			prog, err := lower.Lower(list, set, diags, lower.Options{})
+			if err != nil || diags.Len() > 0 {
+				t.Fatal(err, diags.List())
+			}
+			for _, f := range prog.Funcs {
+				if f.Name == "main.printf" {
+					if f.Extern != tt.extern || f.Variadic != tt.variadic {
+						t.Errorf("%q with %d parameters before the ..., want %q with %d", f.Extern, f.Variadic, tt.extern, tt.variadic)
+					}
+					return
+				}
+			}
+			t.Error("the program has no function main.printf")
+		})
+	}
+}
+
+// TestVariadicLayer: the layer over a C library says of every function of C
+// with a "..." that it declares where the "..." begins (SPEC §14.1): Apple's
+// arm64 would call it wrongly otherwise.
+func TestVariadicLayer(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "main.vare", "package main\n\nimport \"os\"\n\nfunc main() { println(len(os.Args)) }\n")
+	set, diags := source.NewSet(), &source.Diagnostics{}
+	pkgs, err := Load(dir, set, diags)
+	if err != nil || diags.Len() > 0 {
+		t.Fatal(err, diags.List())
+	}
+	want := map[string]int{"open": 2, "openat": 3, "fcntl": 2, "ioctl": 2}
+	found := map[string]int{}
+	for _, p := range pkgs {
+		if p.Path != lower.RuntimePath {
+			continue
+		}
+		scope := p.Result.Pkg.Scope()
+		for _, name := range scope.Names() {
+			if fn, ok := scope.Lookup(name).(*types.Func); ok && (fn.Variadic() > 0 || want[fn.Extern()] > 0) {
+				found[fn.Extern()] = fn.Variadic()
+			}
+		}
+	}
+	if !maps.Equal(found, want) {
+		t.Errorf("the parameters before each ...: %v, want %v", found, want)
 	}
 }

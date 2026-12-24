@@ -19,16 +19,6 @@ func TestCoverageExampleTheLedgerMisses(t *testing.T) {
 	compiler := testutil.BuildCompiler(t)
 	env := testutil.CompilerEnv(compiler)
 	module := filepath.Join(repoRoot, "testdata", "coverage", "basic")
-	for _, pkg := range []string{"./store", "./service"} {
-		out, err := run(env, module, compiler, "test", pkg)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if out.exit != 0 {
-			t.Errorf("varemara test %s: exit code %d, stdout:\n%s\nstderr:\n%s", pkg, out.exit, out.stdout, out.stderr)
-		}
-	}
-
 	text, err := os.ReadFile(filepath.Join(module, "inventory.txt"))
 	if err != nil {
 		t.Fatal(err)
@@ -47,6 +37,17 @@ func TestCoverageExampleTheLedgerMisses(t *testing.T) {
 	}
 	if got, want := string(out.stdout), "UserService.CreateUser->Save.DiskFull\n"; out.exit != 0 || got != want {
 		t.Errorf("cant -routes: exit code %d, stdout %q, want %q; stderr:\n%s", out.exit, got, want, out.stderr)
+	}
+
+	testutil.NeedRuntime(t)
+	for _, pkg := range []string{"./store", "./service"} {
+		out, err := run(env, module, compiler, "test", pkg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out.exit != 0 {
+			t.Errorf("varemara test %s: exit code %d, stdout:\n%s\nstderr:\n%s", pkg, out.exit, out.stdout, out.stderr)
+		}
 	}
 
 	out, err = run(env, repoRoot, compiler, "test", "tools/routes/internal/model")

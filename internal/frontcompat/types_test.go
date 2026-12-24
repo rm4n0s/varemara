@@ -35,6 +35,7 @@ func programDirs(t *testing.T, dir string) []string {
 // output). The two front ends, the compiler's and the one in Varemara, agree on the type of
 // every expression of every program of the repository that is a program.
 func TestTypesOfPrograms(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	env := loadEnv(t, compiler)
 	dump := buildDump(t, compiler, env)

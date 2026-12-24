@@ -7,6 +7,7 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/cpu"
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/lower"
 )
 
@@ -26,9 +27,14 @@ func asking(t *testing.T) *lower.Program {
 // what the system says, and checks the start of a program that needs some of
 // it (SPEC §5.4, -cpu).
 func TestCPUFeatures(t *testing.T) {
-	have, err := cpu.Host()
-	if err != nil {
-		t.Skip(err)
+	// On another machine the programs are written with the features of some
+	// processor of the target, and run skips the rest.
+	have := cpu.AVX2
+	if hosttest.RunsLinuxAMD64() {
+		var err error
+		if have, err = cpu.Host(); err != nil {
+			t.Skip(err)
+		}
 	}
 	missing := cpu.PMULL | cpu.SHA2 // which no processor of this target has
 	tests := []struct {

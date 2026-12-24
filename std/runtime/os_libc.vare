@@ -487,6 +487,7 @@ func errnoLocation() *int32
 // vet:borrow path
 //
 //vare:extern open
+//vare:variadic 2
 func copen(path *byte, flags int32, mode uint32) int32
 
 //vare:extern close
@@ -581,6 +582,7 @@ func cgetpid() int32
 // vet:borrow path
 //
 //vare:extern openat
+//vare:variadic 3
 func copenat(dir int32, path *byte, flags int32, mode uint32) int32
 
 // vet:borrow path

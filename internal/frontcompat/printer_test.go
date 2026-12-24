@@ -26,6 +26,7 @@ import (
 // With the imports sorted (dump fmt -sort) the text is a fixed point too and has the same comments.
 // covers: VR-2253
 func TestPrinter(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	env := testutil.CompilerEnv(compiler)
 	dump := buildDump(t, compiler, env)

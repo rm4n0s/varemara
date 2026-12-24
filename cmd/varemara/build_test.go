@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -24,6 +23,18 @@ const buildData = "../../testdata/build/"
 // file of -o, or to a file with the name of the directory, and nothing is printed.
 // covers: VR-1355
 func TestBuildCommand(t *testing.T) {
+	if !testutil.Native() {
+		openCC(t)
+	}
+	// start runs a program that was built.
+	start := func(what, program string) {
+		t.Run("run "+what, func(t *testing.T) {
+			testutil.NeedRuntime(t)
+			if err := exec.Command(program).Run(); err != nil {
+				t.Errorf("%s: %v", what, err)
+			}
+		})
+	}
 	work := t.TempDir()
 	out := filepath.Join(work, "named")
 	var stdout, stderr bytes.Buffer
@@ -33,9 +44,7 @@ func TestBuildCommand(t *testing.T) {
 	if stdout.Len() != 0 || stderr.Len() != 0 {
 		t.Errorf("build printed %q and %q", stdout.String(), stderr.String())
 	}
-	if err := exec.Command(out).Run(); err != nil {
-		t.Errorf("the program that was built: %v", err)
-	}
+	start("the program that was built", out)
 
 	// Without -o: the name of the directory, in the current directory.
 	abs, err := filepath.Abs(buildData + "app")
@@ -46,9 +55,7 @@ func TestBuildCommand(t *testing.T) {
 	if code := run([]string{"build", abs}, &stdout, &stderr); code != exitOK {
 		t.Fatalf("exit code %d: %s", code, stderr.String())
 	}
-	if err := exec.Command(filepath.Join(work, "app")).Run(); err != nil {
-		t.Errorf("the program with the name of the directory: %v", err)
-	}
+	start("the program with the name of the directory", filepath.Join(work, "app"))
 
 	// Without a directory: the current one. One file: its name without
 	// the ending.
@@ -68,9 +75,7 @@ func TestBuildCommand(t *testing.T) {
 		t.Fatalf("exit code %d: %s", code, stderr.String())
 	}
 	for _, name := range []string{"hello", "single"} {
-		if err := exec.Command(filepath.Join(prog, name)).Run(); err != nil {
-			t.Errorf("the program %s: %v", name, err)
-		}
+		start("the program "+name, filepath.Join(prog, name))
 	}
 }
 
@@ -105,6 +110,9 @@ func TestRunCommand(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			needCC(t, tt.args)
+			if tt.wantCode != exitDiagnostics {
+				needRun(t, tt.args)
+			}
 			var stdout, stderr bytes.Buffer
 			code := run(tt.args, &stdout, &stderr)
 			if code != tt.wantCode {
@@ -128,6 +136,7 @@ func TestCPUFlag(t *testing.T) {
 	}
 	testutil.NeedCC(t)
 	args := []string{"run", "-cpu", "native", buildData + "app"}
+	needRun(t, args)
 	var stdout, stderr bytes.Buffer
 	if code := run(args, &stdout, &stderr); code != exitOK || stderr.Len() != 0 {
 		t.Errorf("exit code %d: %s", code, stderr.String())
@@ -135,25 +144,30 @@ func TestCPUFlag(t *testing.T) {
 }
 
 // TestCPUFeaturesOfTheFlag checks that -cpu takes every feature of SPEC §5.4, and that one of another kind of processor than the target's does nothing.
+// The processor of a freestanding program is its own on every machine.
 // covers: VR-0393 VR-0403
 func TestCPUFeaturesOfTheFlag(t *testing.T) {
-	if runtime.GOARCH != "amd64" {
-		t.Skip("the features wanted here are those of x86-64")
-	}
 	x86 := cpu.SSSE3 | cpu.SSE41 | cpu.SSE42 | cpu.AVX | cpu.AVX2 | cpu.BMI2 | cpu.AES | cpu.PCLMUL | cpu.SHA
+	arm := cpu.AES | cpu.PMULL | cpu.SHA2
 	for _, tt := range []struct {
-		list string
-		want cpu.Features
+		list, arch string
+		want       cpu.Features
 	}{
-		{cpu.Known(), x86},
-		{"pmull,sha2", 0},
-		{"avx2,pmull", cpu.AVX2},
-		{"aes", cpu.AES},
+		{cpu.Known(), "amd64", x86},
+		{"pmull,sha2", "amd64", 0},
+		{"avx2,pmull", "amd64", cpu.AVX2},
+		{"aes", "amd64", cpu.AES},
+		{cpu.Known(), "arm64", arm},
+		{"avx2,pmull", "arm64", cpu.PMULL},
 	} {
-		got, err := cpuFeatures(tt.list)
+		got, err := cpuFeatures(tt.list, tt.arch)
 		if err != nil || got != tt.want {
-			t.Errorf("-cpu %s: %v, %v, want %v", tt.list, got, err, tt.want)
+			t.Errorf("-cpu %s for %s: %v, %v, want %v", tt.list, tt.arch, got, err, tt.want)
 		}
+	}
+	opts, _, err := buildFlags("build", []string{"-target", build.TargetFreestanding, "-cpu", "avx2,sha2"})
+	if err != nil || opts.CPU != cpu.AVX2 {
+		t.Errorf("-cpu avx2,sha2 for %s: %v, %v, want avx2", build.TargetFreestanding, opts.CPU, err)
 	}
 }
 
@@ -185,35 +199,53 @@ func TestDebugFlags(t *testing.T) {
 	}
 }
 
+// freeProgram is a freestanding program, which the native backend builds on
+// every machine.
+const freeProgram = "package main\n\n//vare:export vr_os_panic\nfunc onPanic(msg *byte, n uintptr) {\n\tfor {\n\t}\n}\n"
+
 // TestBuildDebugSections builds with the command: the program has the sections of a debugger by default, and none with -no-debug.
+// The freestanding program is built on every machine.
 // covers: VR-1410
 func TestBuildDebugSections(t *testing.T) {
-	if runtime.GOOS+"/"+runtime.GOARCH != "linux/amd64" {
-		t.Skip("the native backend writes programs for linux/amd64")
+	free := t.TempDir()
+	putFiles(t, free, map[string]string{"main.vare": freeProgram})
+	programs := []struct {
+		name string
+		args []string
+	}{
+		{"hosted", []string{buildData + "app"}},
+		{"freestanding", []string{"-target", "freestanding/amd64", "-entry", "vr_os_panic", free}},
 	}
-	for _, tt := range []struct {
-		flag string
-		want bool
-	}{{"-debug", true}, {"-no-debug", false}, {"", true}} {
-		out := filepath.Join(t.TempDir(), "program")
-		args := []string{"build", "-no-cache", "-o", out, buildData + "app"}
-		if tt.flag != "" {
-			args = slices.Insert(args, 1, tt.flag)
-		}
-		var stdout, stderr bytes.Buffer
-		if code := run(args, &stdout, &stderr); code != exitOK {
-			t.Fatalf("%v: exit code %d: %s", args, code, stderr.String())
-		}
-		f, err := elf.Open(out)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := f.Section(".debug_line") != nil; got != tt.want {
-			t.Errorf("%q: has .debug_line: %v, want %v", tt.flag, got, tt.want)
-		}
-		if err := f.Close(); err != nil {
-			t.Fatal(err)
-		}
+	for _, p := range programs {
+		t.Run(p.name, func(t *testing.T) {
+			if p.name == "hosted" {
+				builtNative(t)
+			}
+			for _, tt := range []struct {
+				flag string
+				want bool
+			}{{"-debug", true}, {"-no-debug", false}, {"", true}} {
+				out := filepath.Join(t.TempDir(), "program")
+				args := append([]string{"build", "-no-cache", "-o", out}, p.args...)
+				if tt.flag != "" {
+					args = slices.Insert(args, 1, tt.flag)
+				}
+				var stdout, stderr bytes.Buffer
+				if code := run(args, &stdout, &stderr); code != exitOK {
+					t.Fatalf("%v: exit code %d: %s", args, code, stderr.String())
+				}
+				f, err := elf.Open(out)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := f.Section(".debug_line") != nil; got != tt.want {
+					t.Errorf("%q: has .debug_line: %v, want %v", tt.flag, got, tt.want)
+				}
+				if err := f.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
 	}
 }
 
@@ -244,7 +276,7 @@ func TestBuildCommandErrors(t *testing.T) {
 		{"build: a layer for the C backend", []string{"build", "-backend", "c", "-layer", "libc", buildData + "app"}, tagBuildUsage, "dispatch->cmdBuild->buildFlags.BuildUsage"},
 		{"build: a flag of the C compiler", []string{"build", "-backend", "native", "-release", buildData + "app"}, tagBackendClash, "dispatch->cmdBuild->buildFlags.BackendClash"},
 		{"build: strict C natively", []string{"build", "-backend", "native", "-strict-c", buildData + "app"}, tagBackendClash, "dispatch->cmdBuild->buildFlags.BackendClash"},
-		{"build: strict C for a processor", []string{"build", "-strict-c", "-cpu", "avx2", buildData + "app"}, tagStrictCPUClash, "dispatch->cmdBuild->buildFlags.StrictCPUClash"},
+		{"build: strict C for a processor", []string{"build", "-strict-c", "-cpu", "aes", buildData + "app"}, tagStrictCPUClash, "dispatch->cmdBuild->buildFlags.StrictCPUClash"},
 		{"run: strict C natively", []string{"run", "-strict-c", "-backend", "native", buildData + "app"}, tagBackendClash, "dispatch->cmdRun->buildFlags.BackendClash"},
 		{"build: the checked mode for a processor", []string{"build", "-checked", "-cpu", "avx2", buildData + "app"}, tagCheckedClash, "dispatch->cmdBuild->buildFlags.CheckedClash"},
 		// On x86-64 there is nothing of these: the flag is refused all the same.

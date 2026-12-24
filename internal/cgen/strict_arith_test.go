@@ -21,7 +21,7 @@ import (
 // gcc and by clang, plain, with the sanitizers and with the optimizer.
 // covers: VR-2075 VR-2093
 func TestStrictHelpers(t *testing.T) {
-	needCCs(t)
+	ccs := needCCs(t)
 	text := cgen.StrictHelpers(cgen.StrictHelperNames()...)
 	tokens, err := testutil.TokenizeC("helpers.c", []byte(text))
 	if err != nil {
@@ -36,7 +36,7 @@ func TestStrictHelpers(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := strictWant()
-	for _, cc := range []string{"gcc", "clang"} {
+	for _, cc := range ccs {
 		for _, mode := range modes {
 			t.Run(cc+"-"+mode.name, func(t *testing.T) {
 				t.Parallel()
