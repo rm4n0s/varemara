@@ -321,10 +321,12 @@ var vectorCPUs = []cpu.Features{cpu.SSSE3, cpu.SSE41, cpu.SSE42, cpu.AVX2}
 // TestVectorOps compares every operation on vectors, each by itself, with the
 // C backend: natively with the instructions of every processor, and with those
 // that this one has. One program does all of them, on edge values and on
-// 1000 random ones.
+// 1000 random ones. On a machine that the native backend writes no programs for,
+// as a Mac, it compares the C backend with itself: with the vectors of the C
+// compiler, and with a loop in the place of each operation, also as a release.
 func TestVectorOps(t *testing.T) {
-	testutil.NeedNative(t)
-	testutil.NeedCC(t, "gcc")
+	testutil.NeedRuntime(t)
+	cc := testutil.AnyCC(t)
 	dir := writeVectorProgram(t)
 	compiler := testutil.BuildCompiler(t)
 	run := func(t *testing.T, flags ...string) []string {
@@ -334,9 +336,37 @@ func TestVectorOps(t *testing.T) {
 		}
 		return strings.Split(string(got.Output), "\n")
 	}
-	want := run(t, "-backend", "c", "-cc", "gcc")
+	want := run(t, "-backend", "c", "-cc", cc)
 	if len(want) < 1000 {
 		t.Errorf("the program did %d operations, want 1000 or more", len(want))
+	}
+	for _, v := range vectorVariants(t, cc) {
+		t.Run(v.Name, func(t *testing.T) {
+			t.Parallel()
+			got := run(t, v.Flags...)
+			if len(got) != len(want) {
+				t.Fatalf("%d lines, want %d", len(got), len(want))
+			}
+			for i := range want {
+				if got[i] != want[i] {
+					t.Errorf("got  %s\nwant %s", got[i], want[i])
+				}
+			}
+		})
+	}
+}
+
+// vectorVariants returns the ways in which TestVectorOps builds its program, to
+// compare each with the plain build through the C compiler cc.
+func vectorVariants(t *testing.T, cc string) []testutil.Variant {
+	t.Helper()
+	if !testutil.Native() {
+		t.Log("the native backend writes no programs for this machine: the C backend is compared with itself")
+		return []testutil.Variant{
+			{Name: cc + "-nosimd", Flags: []string{"-backend", "c", "-cc", cc, "-no-simd"}},
+			{Name: cc + "-release", Flags: []string{"-backend", "c", "-cc", cc, "-release"}},
+			{Name: cc + "-release-nosimd", Flags: []string{"-backend", "c", "-cc", cc, "-release", "-no-simd"}},
+		}
 	}
 	list := []testutil.Variant{
 		{Name: "native", Flags: []string{"-backend", "native"}},
@@ -353,27 +383,12 @@ func TestVectorOps(t *testing.T) {
 		}
 		list = append(list, testutil.Variant{Name: "native-" + f.String(), Flags: []string{"-backend", "native", "-cpu", f.String()}})
 	}
-	for _, v := range list {
-		t.Run(v.Name, func(t *testing.T) {
-			t.Parallel()
-			got := run(t, v.Flags...)
-			if len(got) != len(want) {
-				t.Fatalf("%d lines, want %d", len(got), len(want))
-			}
-			for i := range want {
-				if got[i] != want[i] {
-					t.Errorf("got  %s\nwant %s", got[i], want[i])
-				}
-			}
-		})
-	}
+	return list
 }
 
-// TestCompilesVectorOps is TestCompiles and TestLinuxPrograms for the program of
-// TestVectorOps, where that cannot run: the C compiler of the machine takes the C
-// of every operation on vectors, in every variant and as strict C, and the native
-// backend writes the program for Linux with the instructions of every processor,
-// twice with the same bytes.
+// TestCompilesVectorOps is TestCompiles for the program of TestVectorOps, where
+// that cannot run: the C compiler of the machine takes the C of every operation on
+// vectors, in every variant and as strict C.
 func TestCompilesVectorOps(t *testing.T) {
 	cc := noLinkCC(t, "TestVectorOps")
 	variants := append(testutil.Variants(t), testutil.StrictVariants(t)...)
@@ -388,6 +403,17 @@ func TestCompilesVectorOps(t *testing.T) {
 			compileProgram(t, compiler, cc, dir, v.Flags...)
 		})
 	}
+}
+
+// TestLinuxVectorOps is TestLinuxPrograms and TestLinuxC for the program of
+// TestVectorOps: the native backend writes every operation on vectors for Linux
+// with the instructions of every processor, twice with the same bytes, and clang
+// compiles the C of them for the same processors.
+func TestLinuxVectorOps(t *testing.T) {
+	if testutil.Native() {
+		t.Skip("this machine runs the programs that the native backend writes: TestVectorOps builds all of these")
+	}
+	dir := writeVectorProgram(t)
 	linux := testutil.BuildLinuxCompiler(t)
 	ways := map[string][]string{"native": nil, "native-nosimd": {"-no-simd"}}
 	for _, f := range vectorCPUs {
@@ -399,4 +425,13 @@ func TestCompilesVectorOps(t *testing.T) {
 			buildLinuxTwice(t, linux, dir, flags...)
 		})
 	}
+	t.Run("c", func(t *testing.T) {
+		cc := writeLinuxCC(t)
+		for name, flags := range ways {
+			t.Run(strings.Replace(name, "native", "clang", 1), func(t *testing.T) {
+				t.Parallel()
+				buildLinuxC(t, linux, cc, dir, flags...)
+			})
+		}
+	})
 }
