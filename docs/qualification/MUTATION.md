@@ -15,7 +15,7 @@ A mutant that is alive says that no test looks at that place. It does not say th
 | `internal/asm` | 90% | 914b3a72 | 2026-12-24 | 878 | 856 | 0 | 22 |
 | `internal/obj` | 90% | 914b3a72 | 2026-12-24 | 1219 | 1213 | 0 | 6 |
 | `internal/cgen` | 90% | 914b3a72 | 2026-12-24 | 3019 | 2897 | 0 | 122 |
-| `internal/native` | 90% | 914b3a72 | 2026-12-24 | 10854 | 10499 | 0 | 355 |
+| `internal/native` | 90% | 914b3a72 | 2026-12-24 | 10854 | 10500 | 0 | 354 |
 | `internal/native/arm64` | 90% | 8f8128fb | 2026-12-24 | 5836 | 5579 | 257 | 0 |
 | `check` | 90% | b3a07641 | 2026-12-24 | 9790 | 9374 | 97 | 319 |
 
@@ -62,6 +62,8 @@ The changes stood in one build side by side there too, as for the validator abov
 ## Taken out of the count
 
 A change that nothing a program does can show, with the reason, as a person has found it. The number is the place of the change among those of its file (`go run ./cmd/mutants -list <package>`), so it holds for the file as it is: the tool fails when the number names another change.
+
+One reason was wrong until 2026-12-24: `internal/native/amd64/gen.go#294` (a place of 7 bytes in place of 8 for an argument that came on the stack) was said to give the same program. It does not when a truth value stands in front of it in a frame with a vector of 256 bits. The generator was right; `TestPlacesLieApart` and the program `29.11-odd-frame` notice the change now, and it counts as killed.
 
 | Mutant | Change | Reason |
 |---|---|---|
@@ -395,7 +397,6 @@ A change that nothing a program does can show, with the reason, as a person has 
 | `internal/native/amd64/gen.go#192` | `16 to 17` | Every alignment is a power of 2 |
 | `internal/native/amd64/gen.go#209` | `1 to 2` | The number is only asked for being below 0 |
 | `internal/native/amd64/gen.go#221` | `1 to 2` | The number is only asked for being below 0 |
-| `internal/native/amd64/gen.go#294` | `8 to 7` | The place gets a whole number of 8 bytes, so 7 take as much room as 8 |
 | `internal/native/amd64/gen.go#307` | `the condition is true` | Nothing is written for no bytes |
 | `internal/native/amd64/gen.go#310` | `> to >=` | Nothing is written for no bytes |
 | `internal/native/walk/notes.go#4` | `0 to 1` | Without notes nothing is cut off |

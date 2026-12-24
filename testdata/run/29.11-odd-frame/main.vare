@@ -1,0 +1,20 @@
+// A truth value beside an argument that came on the stack, in a function whose frame
+// lies at a multiple of 32 for a vector: the argument gets a place of 8 whole bytes.
+// covers: VR-1491
+package main
+
+import (
+	"fmt"
+	"simd"
+)
+
+func sixth(xs []int64, a, b, c int, on bool, last int) (int64, bool, int) {
+	v := simd.LoadI64x4(xs)
+	return (v + v)[0], on, last + a + b + c
+}
+
+func main() {
+	xs := []int64{1, 2, 3, 4}
+	fmt.Println(sixth(xs, 1, 2, 3, false, -100))
+	fmt.Println(sixth(xs, 1, 2, 3, true, 100))
+}
