@@ -18,7 +18,8 @@
 # change, with the floor of the package. Neither goes with -record, which writes the
 # numbers and the floor of a whole package into docs/qualification/MUTATION.md. The
 # verdicts are kept in <git dir>/mutants, so a run that was stopped goes on where it
-# was; -again runs those that are alive again, after a test was written. The ones that
+# was; -again runs those that are alive again, after a test was written, and those whose tests
+# did not end in time, as on a machine with other work. The ones that
 # are alive are listed in <package>.alive there.
 #
 # -test runs another command in place of those tests, in the root of each copy of
@@ -130,7 +131,14 @@ kept=$(git rev-parse --path-format=absolute --git-common-dir)/mutants
 mkdir -p "$kept"
 # On the disk, with a cache of Go's own: thousands of builds are not for the cache of
 # the user, and a test that is ended leaves its files.
-work=$(mktemp -d "$kept/work.XXXXXX")
+# A run that SIGKILL ended leaves them, some 200 MB, with the number of its process in the
+# name. They are named and not removed: a test may still run in there.
+for old in "$kept"/work.*.*; do
+	pid=${old##*/work.} pid=${pid%%.*}
+	[ -d "$old" ] && ! ps -p "$pid" >/dev/null 2>&1 || continue
+	echo "mutants.sh: a run that was killed left $old: remove it when no test runs there" >&2
+done
+work=$(mktemp -d "$kept/work.$$.XXXXXX")
 at_exit 'chmod -R u+w "$work" && rm -rf "$work"'
 mkdir "$work/tmp" "$work/copies"
 
