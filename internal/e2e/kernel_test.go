@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/rm4n0s/varemara/internal/testutil"
@@ -37,9 +38,7 @@ func TestKernel(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if tt.cc != "" {
 				testutil.NeedCC(t, tt.cc)
-				if _, err := exec.LookPath("ld"); err != nil {
-					t.Skip("ld is not installed")
-				}
+				needLinkerELF(t)
 			}
 			// The script works in a directory below this one, which is in
 			// the command of the emulator: no process may be left with it.
@@ -60,6 +59,54 @@ func TestKernel(t *testing.T) {
 			}
 			if left, err := exec.Command("pgrep", pgrepLines(), work).Output(); err == nil {
 				t.Errorf("still running:\n%s", left)
+			}
+		})
+	}
+}
+
+// linkerForELF says why the command ld cannot link the kernel, or returns "": it
+// is not installed, or it is a linker for another system, as the one of Apple,
+// which takes no linker script of GNU's and writes no ELF file. GNU's linker says
+// in its version that it is GNU's, and the others that work as it does name it.
+func linkerForELF() string {
+	path, err := exec.LookPath("ld")
+	if err != nil {
+		return "ld is not installed"
+	}
+	out, err := exec.Command(path, "--version").CombinedOutput()
+	first, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
+	if err != nil || !strings.Contains(first, "GNU") {
+		return "the command ld of this machine is not a linker for ELF files that takes the scripts of GNU's (ld --version: " + first + ")"
+	}
+	return ""
+}
+
+// needLinkerELF skips the test on a machine whose ld cannot link the kernel.
+func needLinkerELF(t *testing.T) {
+	t.Helper()
+	if why := linkerForELF(); why != "" {
+		t.Skip(why)
+	}
+}
+
+// TestLinkerForELF: which command ld the kernel is linked with.
+func TestLinkerForELF(t *testing.T) {
+	for _, tt := range []struct{ name, script, want string }{
+		{"GNU", "echo 'GNU ld (GNU Binutils) 2.45.1'; echo more", ""},
+		{"LLVM", "echo 'LLD 21.1.6 (compatible with GNU linkers)'", ""},
+		{"Apple", "echo 'ld: unknown options: --version ' >&2; exit 1", "the command ld of this machine is not a linker for ELF files that takes the scripts of GNU's (ld --version: ld: unknown options: --version)"},
+		{"none", "", "ld is not installed"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if tt.script != "" {
+				if err := os.WriteFile(filepath.Join(dir, "ld"), []byte("#!/bin/sh\n"+tt.script+"\n"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Setenv("PATH", dir)
+			if got := linkerForELF(); got != tt.want {
+				t.Errorf("got  %q\nwant %q", got, tt.want)
 			}
 		})
 	}
@@ -110,6 +157,88 @@ func TestKernelBuild(t *testing.T) {
 	}
 }
 
+// kernelCC is a C compiler for the kernel on any machine: clang, told that the
+// object file is for x86-64 and ELF. Joining that file with those of the assembly
+// needs a linker for ELF, which a Mac lacks, so the joined file is the one of the
+// C alone.
+const kernelCC = `#!/bin/sh
+out= last= object= join=
+for a in "$@"; do
+	case $last in -o) out=$a ;; esac
+	case $a in -r) join=1 ;; */program.o) object=$a ;; esac
+	last=$a
+done
+if [ -n "$join" ]; then exec cp "$object" "$out"; fi
+exec clang --target=x86_64-unknown-linux-gnu "$@"
+`
+
+// TestKernelC has clang compile the C of the example examples/kernel for x86-64
+// on any machine, without the emulator and a linker, in the ways of TestKernel and
+// with -cover: the C has no warning, two builds give the same bytes, the object
+// file has the start of the kernel, and all that it lacks is in the assembly of
+// the kernel.
+func TestKernelC(t *testing.T) {
+	testutil.NeedCC(t, "clang")
+	dir := filepath.Join(examplesDir, "kernel")
+	sources, err := filepath.Glob(filepath.Join(dir, "*.s"))
+	if err != nil || len(sources) == 0 {
+		t.Fatalf("no assembly in %s: %v", dir, err)
+	}
+	var assembly []byte
+	for _, source := range sources {
+		assembly = append(append(assembly, '\n'), readFile(t, source)...)
+	}
+	cc := filepath.Join(t.TempDir(), "cc")
+	if err := os.WriteFile(cc, []byte(kernelCC), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	compiler := testutil.BuildCompiler(t)
+	for name, flags := range map[string][]string{
+		"plain":           nil,
+		"release":         {"-release"},
+		"strict":          {"-strict-c"},
+		"strict, release": {"-strict-c", "-release"},
+		"cover":           {"-cover"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var built [2][]byte
+			for i := range built {
+				object := filepath.Join(t.TempDir(), "kernel.o")
+				args := append([]string{"-k", "5", "120", compiler, "build", "-no-cache", "-no-debug", "-target", "freestanding/amd64", "-backend", "c", "-cc", cc, "-o", object}, flags...)
+				if out, err := exec.Command("timeout", append(args, dir)...).CombinedOutput(); err != nil {
+					t.Fatalf("varemara build: %v\n%s", err, out)
+				}
+				built[i] = readFile(t, object)
+			}
+			if !bytes.Equal(built[0], built[1]) {
+				t.Error("two builds of the kernel give two object files")
+			}
+			f, err := elf.NewFile(bytes.NewReader(built[0]))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if f.Type != elf.ET_REL || f.Machine != elf.EM_X86_64 {
+				t.Errorf("the kernel is a file %v for %v, want an object file for x86-64", f.Type, f.Machine)
+			}
+			symbols, err := f.Symbols()
+			if err != nil {
+				t.Fatal(err)
+			}
+			starts := false
+			for _, s := range symbols {
+				if s.Section == elf.SHN_UNDEF && s.Name != "" && !bytes.Contains(assembly, []byte("\n"+s.Name+":")) {
+					t.Errorf("the kernel needs %s, which its assembly does not have", s.Name)
+				}
+				starts = starts || s.Name == "kmain" && s.Section != elf.SHN_UNDEF
+			}
+			if !starts {
+				t.Error("the object file has no kmain")
+			}
+		})
+	}
+}
+
 // TestKernelCover builds the kernel with -cover, natively and through gcc and
 // clang (step 27.11, SPEC §22.3): what it writes before the line "--- cover <n>
 // bytes ---" is its output without -cover, the n bytes behind it are its
@@ -135,9 +264,7 @@ func TestKernelCover(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if tt.cc != "" {
 				testutil.NeedCC(t, tt.cc)
-				if _, err := exec.LookPath("ld"); err != nil {
-					t.Skip("ld is not installed")
-				}
+				needLinkerELF(t)
 			}
 			work := t.TempDir()
 			elf := filepath.Join(work, "kernel.elf")
