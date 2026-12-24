@@ -52,18 +52,14 @@ type Variant struct {
 // CheckedVariants returns the three ways in which every test program is also
 // built in the checked mode (SPEC §22.4): natively, and through strict C with gcc
 // and with clang. A C compiler that is not installed is left out, with a note in
-// the log of the test.
+// the log of the test, and so is a gcc that is clang, as on a Mac (CCs).
 func CheckedVariants(t testing.TB) []Variant {
 	t.Helper()
 	var list []Variant
 	if Native() {
 		list = append(list, Variant{Name: "native-checked", Flags: []string{"-backend", "native", "-checked"}, Native: true, Checked: true})
 	}
-	for _, cc := range []string{"gcc", "clang"} {
-		if _, err := exec.LookPath(cc); err != nil {
-			t.Logf("the C compiler %s is not installed: the test programs are not built with it and -checked", cc)
-			continue
-		}
+	for _, cc := range CCs(t) {
 		list = append(list, Variant{Name: cc + "-checked", Flags: []string{"-backend", "c", "-cc", cc, "-checked"}, Checked: true})
 	}
 	return list

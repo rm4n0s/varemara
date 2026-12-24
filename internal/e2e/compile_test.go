@@ -123,7 +123,8 @@ func TestCompiles(t *testing.T) {
 // one of a release has two files when the program has functions of crypto, and
 // the one without vectors has loops. It takes the programs that differ the most:
 // the examples, and the test programs with vectors, with threads and with
-// functions of crypto; and those of TestStrictRelease as strict C for a release.
+// functions of crypto; and those of TestStrictRelease as strict C and in the
+// checked mode for a release.
 func TestCompilesVariants(t *testing.T) {
 	cc := noLinkCC(t, "TestRun")
 	variants := testutil.Variants(t)
@@ -146,12 +147,14 @@ func TestCompilesVariants(t *testing.T) {
 			})
 		}
 	}
-	// What TestStrictRelease runs elsewhere.
+	// What TestStrictRelease and TestCheckedRelease run elsewhere.
 	for _, name := range strictReleased {
-		t.Run(name+"/strict-release", func(t *testing.T) {
-			t.Parallel()
-			compileProgram(t, compiler, cc, dirs[name], "-strict-c", "-release")
-		})
+		for way, flags := range map[string][]string{"strict-release": strictFlags, "checked-release": checkedFlags} {
+			t.Run(name+"/"+way, func(t *testing.T) {
+				t.Parallel()
+				compileProgram(t, compiler, cc, dirs[name], append(slices.Clone(flags), "-release")...)
+			})
+		}
 	}
 }
 

@@ -77,6 +77,18 @@ func TestCCs(t *testing.T) {
 			if !slices.Equal(strict, tt.strict) {
 				t.Errorf("the variants of strict C are %q, want %q", strict, tt.strict)
 			}
+			var checked, wantChecked []string
+			for _, v := range CheckedVariants(t) {
+				if !v.Native { // which has no C compiler
+					checked = append(checked, v.Name)
+				}
+			}
+			for _, cc := range tt.want {
+				wantChecked = append(wantChecked, cc+"-checked")
+			}
+			if !slices.Equal(checked, wantChecked) {
+				t.Errorf("the variants of the checked mode are %q, want %q", checked, wantChecked)
+			}
 			skips := func(need func(t *testing.T)) (skipped bool) {
 				t.Run("need", func(t *testing.T) {
 					defer func() { skipped = t.Skipped() }()
