@@ -23,13 +23,14 @@
 #   scripts/mutants.sh internal/native -sample 80 \
 #       -test 'scripts/validator-alone.sh native -log FILE -right DIR'
 set -u
+. "$(dirname "$0")/portable.sh"
 usage() {
 	sed -n '2s/^# */usage: scripts\//p' "$0" >&2
 	exit 2
 }
 case ${1:-} in
-native) flags=(-backend native) ;;
-c) flags=(-backend c -cc gcc) ;;
+native) flags='-backend native' ;;
+c) flags='-backend c -cc gcc' ;;
 *) usage ;;
 esac
 shift
@@ -37,24 +38,27 @@ log=/dev/null right=
 while [ $# -gt 0 ]; do
 	[ $# -ge 2 ] || usage
 	case $1 in
-	-log) log=$(realpath -m "$2") ;;
-	-right) right=$(realpath -m "$2") && mkdir -p "$right" || exit 2 ;;
+	-log) log=$(absolute "$2") ;;
+	-right) right=$(absolute "$2") && mkdir -p "$right" || exit 2 ;;
 	*) usage ;;
 	esac
 	shift 2
 done
 cd "$(dirname "$0")/.." || exit 2
+need go timeout
 work=$(mktemp -d) || exit 2
 trap 'rm -rf "$work"' EXIT
 go build -o "$work/varemara" ./cmd/varemara && go build -o "$work/real" ./cmd/varecheck || exit 2
 # The compiler starts this in place of varecheck. It keeps what varecheck said, and fails, so that
 # the build ends there: no C compiler is asked to do anything.
+export PORTABLE=$PWD/scripts/portable.sh
 cat >"$work/varecheck" <<'Y'
 #!/bin/sh
+. "$PORTABLE"
 [ "$1" != -version ] || exec "$(dirname "$0")/real" -version
 if [ -n "$RIGHT" ]; then
 	for file; do :; done
-	sum=$(sha256sum <"$file")
+	sum=$(sha256 <"$file")
 	if [ ! -e "$RIGHT" ]; then
 		echo "$sum" >"$RIGHT"
 	elif [ "$sum" = "$(cat "$RIGHT")" ]; then
@@ -69,14 +73,14 @@ echo $? >"$SAID/code"
 exit 9
 Y
 chmod +x "$work/varecheck"
-export work right
+export work right flags
 # one builds one program. 255 ends xargs: varecheck has reported something.
 one() {
 	local dir=testdata/run/$1 more=()
 	shift
-	export SAID=$work/$BASHPID
+	SAID=$(mktemp -d "$work/one.XXXXXX") || exit 255
+	export SAID
 	export RIGHT=${right:+$right/${dir##*/}}
-	mkdir "$SAID"
 	[ ! -f "$dir/flags" ] || read -r -d '' -a more <"$dir/flags"
 	timeout -k 5 120 "$work/varemara" build -checked "$@" ${more[@]+"${more[@]}"} -o "$SAID/program" "$dir" >"$SAID/out" 2>&1
 	if [ ! -s "$SAID/code" ]; then
@@ -90,7 +94,7 @@ one() {
 }
 export -f one
 # Four at once: they are small, and the first one that varecheck reports ends all.
-xargs -P 4 -I '{}' bash -c 'one "$@"' one '{}' "${flags[@]}" <cmd/mutants/programs.txt 2>/dev/null
+xargs -P 4 -n 1 bash -c 'one "$1" $flags' one <cmd/mutants/programs.txt 2>/dev/null
 for what in reported failed changed; do
 	if said=$(cat "$work"/*/$what 2>/dev/null | head -n 1) && [ -n "$said" ]; then
 		echo "$what	$said" | tee -a "$log"

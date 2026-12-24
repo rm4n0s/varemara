@@ -342,7 +342,9 @@ func TestScriptsWithoutTheirTools(t *testing.T) {
 	run := func(result string) string {
 		return `{"Time":"","Action":"` + result + `","Package":"e2e","Test":"TestRun/programs/3.5-wrap/gcc-strict","Elapsed":1}` + "\n"
 	}
-	same, differs := write("same.json", run("pass")), write("differs.json", run("fail"))
+	// What the test of the programs writes when it comes to its end.
+	const ended = `{"Action":"pass","Package":"e2e","Test":"TestRun","Elapsed":1}` + "\n"
+	same, differs := write("same.json", run("pass")+ended), write("differs.json", run("fail")+ended)
 	skipped := write("skipped.txt", "--- PASS: TestEveryProgram (1.00s)\n=== NAME  TestEveryC\n    testbuild.go:87: gcc is not installed\n--- SKIP: TestEveryC (0.00s)\n")
 	failed := write("failed.txt", "--- FAIL: TestEveryProgram (1.00s)\n    testbuild.go:87: gcc is not installed\n--- SKIP: TestEveryC (0.00s)\n")
 	for _, tt := range []struct {

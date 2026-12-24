@@ -2593,11 +2593,11 @@ static void vr_reflect_call(void *ctx, runtime_CallFrame *fr) {
 
 ```c-text
 static void vr_asan_install(void) {}
-static void vr_asan_poison(void *p, uintptr_t n) {
+static void vr_asan_poison(void *p, uint64_t n) {
     (void)p;
     (void)n;
 }
-static void vr_asan_unpoison(void *p, uintptr_t n) {
+static void vr_asan_unpoison(void *p, uint64_t n) {
     (void)p;
     (void)n;
 }
@@ -2610,19 +2610,19 @@ With `sanitize "address"` in the lowered form they call the sanitizer, whose fun
 
 ```c-text
 void __asan_poison_memory_region(void const volatile *addr, size_t size);
-static void vr_asan_poison(void *p, uintptr_t n) {
-    uintptr_t a = (uintptr_t)p;
-    if (n <= UINTPTR_MAX - a - (uintptr_t)7) {
-        uintptr_t lo = (a + (uintptr_t)7) & ~(uintptr_t)7;
-        uintptr_t hi = (a + n) & ~(uintptr_t)7;
+static void vr_asan_poison(void *p, uint64_t n) {
+    uint64_t a = (uint64_t)(uintptr_t)p;
+    if (n <= UINT64_MAX - a - UINT64_C(7)) {
+        uint64_t lo = (a + UINT64_C(7)) & ~UINT64_C(7);
+        uint64_t hi = (a + n) & ~UINT64_C(7);
         if (hi > lo) {
-            __asan_poison_memory_region((void *)lo, (size_t)(hi - lo)); /* E-9 */
+            __asan_poison_memory_region((void *)(uintptr_t)lo, (size_t)(hi - lo)); /* E-9 */
         }
     }
 }
 void __asan_unpoison_memory_region(void const volatile *addr, size_t size);
-static void vr_asan_unpoison(void *p, uintptr_t n) {
-    if (n > (uintptr_t)0) {
+static void vr_asan_unpoison(void *p, uint64_t n) {
+    if (n > UINT64_C(0)) {
         __asan_unpoison_memory_region(p, (size_t)n);
     }
 }

@@ -221,17 +221,18 @@ module=$(sed -n 's/^module[[:space:]]\{1,\}//p' "$root/vare.mod" 2>/dev/null | h
 [ -z "$module" ] && { echo "audit-std.sh: $root has no vare.mod with a module" >&2; exit 2; }
 IFS=, read -r -a mode_list <<<"$modes"
 
-# discover lists the packages below the root: the directory, relative to it.
+# discover lists the packages below the root: the directory, relative to it. It
+# starts no program for a file: the library has some thousands.
 discover() {
 	(cd "$root" && find . \( -type d \( -name testdata -o -name '.?*' -o -name '_*' \) -prune \) -o -type f -name '*.vare' -print) |
-		while read -r f; do
-			d=$(dirname "$f")
+		sed 's,/[^/]*$,,' | sort -u |
+		while read -r d; do
 			# A module of its own below the root is not one of its packages.
 			p=$d
 			inner=
 			while [ "$p" != . ]; do
 				[ -f "$root/$p/vare.mod" ] && inner=1
-				p=$(dirname "$p")
+				p=${p%/*}
 			done
 			[ -z "$inner" ] && echo "${d#./}"
 		done | sort -u
@@ -362,6 +363,13 @@ if [ "$memory" -gt 0 ]; then
 fi
 [ -z "$jobs" ] && jobs=$half
 
+# A run of no package has nothing that fails. It is said before anything is built.
+found=$(discover | { if [ -n "$only" ]; then grep -E -- "$only"; else cat; fi; })
+if [ -z "$found" ]; then
+	echo "audit-std.sh: no package${only:+ whose name matches $only} below $root" >&2
+	exit 2
+fi
+
 if [ -e "$out" ]; then
 	echo "audit-std.sh: $out exists: a baseline is never written over; give another -out" >&2
 	exit 2
@@ -429,7 +437,7 @@ threadlist=
 if [ "$module" = std ] && [ -f "$top/internal/e2e/vtest_test.go" ]; then
 	threadlist=$(sed -n '/^var threadPackages/,/^}/p' "$top/internal/e2e/vtest_test.go" | grep -oE '"std/[^"]+"' | tr -d '"' | sed 's#^std/##')
 fi
-discover | { if [ -n "$only" ]; then grep -E "$only"; else cat; fi; } | while read -r pkg; do
+while read -r pkg; do
 	d=$root/$pkg
 	[ "$pkg" = . ] && d=$root
 	tests=no
@@ -443,13 +451,7 @@ discover | { if [ -n "$only" ]; then grep -E "$only"; else cat; fi; } | while re
 	files=$(ls "$d"/*.vare | count_lines)
 	target=$(ls "$d"/*.vare | sed 's#.*/##' | grep -E '_(libc|sys|freestanding|hosted|linux|android|darwin|ios|wasip1|js|windows|amd64|arm64|wasm32|riscv64)(_test)?\.vare$' | tr '\n' ' ')
 	printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$pkg" "$tests" "$threads" "${why%,}" "$files" "${target% }"
-done >"$out/packages.tsv"
-# A run of no package has nothing that fails.
-if [ ! -s "$out/packages.tsv" ]; then
-	echo "audit-std.sh: no package${only:+ whose name matches $only} below $root" >&2
-	rm -rf "$out"
-	exit 2
-fi
+done <<<"$found" >"$out/packages.tsv"
 
 # The sets: the packages found here, those that the runner of the tests names
 # (the loader), and the directories of the embedded library. The runner builds

@@ -58,6 +58,7 @@ var linuxOnly = []struct {
 	{"bash 4: |&, &>>, ;& and ;;&", regexp.MustCompile(`\|&|&>>|;&`), "2>&1"},
 	{"bash 4: wait -n", regexp.MustCompile(`\bwait\s+-`), "xargs -P"},
 	{"bash 4: ${a[-1]}, which is empty and no failure", regexp.MustCompile(`\$\{\w+\[-`), "${a[${#a[@]}-1]}"},
+	{"bash 4: a[-1]=x, which ends the script", regexp.MustCompile(`(^|[\s;(])\w+\[-\d+\]\+?=`), "a[${#a[@]} - 1]=x"},
 	{"bash 4: ${x@Q}", regexp.MustCompile(`\$\{\w+(\[[^]]*\])?@[A-Za-z]\}`), "printf %q"},
 	{"bash 4: globstar, coproc", regexp.MustCompile(`\b(globstar|coproc)\b`), "find, a pipe"},
 	{"bash 4: printf %(...)T", regexp.MustCompile(`\bprintf\b.*%\([^)]*\)T`), "date"},
@@ -529,6 +530,8 @@ func TestRules(t *testing.T) {
 		bad  bool
 	}{
 		{`sed 's/a\|b/x/' f`, true},
+		{`limits[-1]=$limit commands[-1]=$command`, true},
+		{`limits[${#limits[@]} - 1]=$limit`, false},
 		{`sed -n 's/a\+/x/p' f`, true},
 		{`sed -E 's/(a|b)+\|/x/' f`, false},
 		{`grep -c 'a\|b' f`, false},
@@ -1230,6 +1233,64 @@ func TestRenumberMerged(t *testing.T) {
 	}
 }
 
+// TestRenumberTwice runs renumber-mutants.py again before its table is committed. Two
+// rows say the same but for the number, so the new row of the first is the old one of the
+// second, and git blame takes it for that: the second run has to leave it, and to move
+// both when there is another line.
+func TestRenumberTwice(t *testing.T) {
+	t.Parallel()
+	list := pythons()
+	if len(list) == 0 {
+		t.Skip("python3 is not installed: renumber-mutants.py cannot run")
+	}
+	for _, tool := range []string{"git", "go"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s is not installed", tool)
+		}
+	}
+	numbered := func(changes ...string) string {
+		var b strings.Builder
+		for i, change := range changes {
+			fmt.Fprintf(&b, "a/b.go#%d:%d: %s\n", i+1, i+3, change)
+		}
+		return b.String()
+	}
+	table := func(first, second int) string {
+		return fmt.Sprintf("# Mutants\n\n## Taken out of the count\n\n| Mutant | Change | Reason |\n|---|---|---|\n"+
+			"| `a/b.go#%d` | `0 to 1` | same |\n| `a/b.go#%d` | `0 to 1` | same |\n", first, second)
+	}
+	const x, y, z, w = "0 to 1: x = 0", "0 to 1: y = 0", "5 to 6: z = 5", "7 to 8: w = 7"
+	small := newMutantsRepo(t, numbered(x, y), table(1, 2))
+	for _, step := range []struct {
+		name, list, table string // the list and, when it is set, the table before the run
+		args              []string
+		code              int
+		said, want        string
+	}{
+		{"a line more", numbered(z, x, y), "", nil, 0, "2 numbers changed\n", table(2, 3)},
+		{"again", numbered(z, x, y), "", nil, 0, "0 numbers changed\n", table(2, 3)},
+		{"again, -check", numbered(z, x, y), "", []string{"--check"}, 0, "0 numbers to change\n", table(2, 3)},
+		{"another line", numbered(w, z, x, y), "", nil, 0, "2 numbers changed\n", table(3, 4)},
+		{"the table of the commit again", numbered(w, z, x, y), table(1, 2), nil, 0, "2 numbers changed\n", table(3, 4)},
+	} {
+		small.write(t, mutantsList, step.list)
+		if step.table != "" {
+			small.write(t, mutantsTable, step.table)
+		}
+		if out, code := small.renumber(t, list[0], step.args...); code != step.code || out != step.said {
+			t.Errorf("%s: exit code %d, it said\n%swant %d and\n%s", step.name, code, out, step.code, step.said)
+		}
+		if got := small.table(t); got != step.want {
+			t.Errorf("%s: the table is\n%s\nwant\n%s", step.name, got, step.want)
+		}
+	}
+	small.git(t, "commit", "-qam", "new numbers")
+	small.write(t, mutantsList, numbered(z, w, z, x, y))
+	if out, code := small.renumber(t, list[0]); code != 0 || small.table(t) != table(4, 5) {
+		t.Errorf("after a commit: exit code %d, it said\n%sand the table is\n%s", code, out, small.table(t))
+	}
+}
+
 // TestRenumberWrong: a row whose number is another change in the tree of its
 // commit, or in the one that it was not committed to yet, is named.
 func TestRenumberWrong(t *testing.T) {
@@ -1487,6 +1548,9 @@ func TestFunctions(t *testing.T) {
 		{"processors", "processors", 0, `[1-9][0-9]*\n`},
 		{"memory_gb", "memory_gb", 0, `[1-9][0-9]*`},
 		{"load_average", "load_average", 0, `[0-9]+\.[0-9]+ [0-9]+\.[0-9]+ [0-9]+\.[0-9]+\n`},
+		{"absolute", `cd /; absolute a/none; absolute '/b c'`, 0, `//?a/none\n/b c\n`},
+		{"system_name", "system_name", 0, `([^\n]+\n)?`},
+		{"processor_name", "processor_name", 0, `([^\n]+\n)?`},
 		{"file_size", `printf 12345 >"$T/f"; file_size "$T/f"`, 0, `5\n`},
 		{"count_lines", `printf '1\n2\n3\n' | count_lines`, 0, `3\n`},
 		{"sha256", `printf abc >"$T/f"; cd "$T"; sha256 f`, 0, `ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  f\n`},
@@ -1623,20 +1687,24 @@ func TestLinuxEvidence(t *testing.T) {
 	}{
 		{"trace on Linux", "Linux", []string{"trace.sh", "-from", "run.json"}, 0, "", traceFile},
 		{"trace on a Mac", "Darwin", []string{"trace.sh", "-from", "run.json"}, 0, "stays as it is", ".git/trace/TRACE.md"},
-		{"trace of a file that is not there", "Linux", []string{"trace.sh", "-from", "none.json"}, 2, "none.json", ""},
+		{"trace of a file that is not there", "Linux", []string{"trace.sh", "-from", "none.json"}, 2, "trace.sh: cannot read ", ""},
+		{"trace of two files, one of them not there", "Linux", []string{"trace.sh", "-from", "run.json", "-from", "none.json"}, 2, "none.json\n", ""},
 		{"floors of the compiler on a Mac", "Darwin", []string{"coverage.sh", "-write-floors"}, 2, "coverage.sh: the floors of the repository are of the tests on Linux", ""},
 		{"floors of the library on a Mac", "Darwin", []string{"coverage-std.sh", "-write-floors", "-from", "runs"}, 2, "coverage-std.sh: the floors of the repository are of the tests on Linux", ""},
 		{"floors of the library on Linux", "Linux", []string{"coverage-std.sh", "-write-floors", "-from", "runs"}, 0, "std/a ", floors},
+		{"below the floors of Linux on a Mac", "Darwin", []string{"coverage-std.sh", "-from", "runs"}, 1, "and the floors are of the tests on Linux: on this machine that alone is no mistake", ""},
+		{"below the floors on Linux", "Linux", []string{"coverage-std.sh", "-from", "runs"}, 1, "  no floor\n$", ""},
+		{"below other floors on a Mac", "Darwin", []string{"coverage-std.sh", "-from", "runs", "-floor", "mine.tsv"}, 1, "  no floor\n$", ""},
 		{"floors in another file on a Mac", "Darwin", []string{"coverage-std.sh", "-write-floors", "-from", "runs", "-floor", "mine.tsv"}, 0, "std/a ", "mine.tsv"},
-		{"strict C", "Linux", []string{"strict-c.sh", "-from", "run.json"}, 0, "with -strict-c: 2 programs built and run, 1 differences\n", ""},
-		{"what clang-tidy found, behind a backslash", "Linux", []string{"strict-c.sh", "-from", "run.json"}, 0, "\nclang-tidy 1.0: the C of 0 programs\n", ""},
+		{"strict C", "Linux", []string{"strict-c.sh", "-from", "run.json"}, 1, "with -strict-c: 2 programs built and run, 1 differences\n", ""},
+		{"what clang-tidy found, behind a backslash", "Linux", []string{"strict-c.sh", "-from", "run.json"}, 1, "\nclang-tidy 1.0: the C of 0 programs\n", ""},
 		{"strict C of a file that is not there", "Linux", []string{"strict-c.sh", "-from", "none.json"}, 2, "strict-c.sh: cannot read none.json\n", ""},
 		{"strict C with a test that does not run", "Linux", []string{"strict-c.sh"}, 2, "strict-c.sh: the test of the programs did not run\n", ""},
 		{"strict C with a panic", "Linux", []string{"strict-c.sh", "-from", "panic.json"}, 2, "stopped before its end: panic: x [recovered, repanicked]\n", ""},
 		{"strict C with a signal", "Linux", []string{"strict-c.sh", "-from", "killed.json"}, 2, "stopped before its end: signal: killed\n", ""},
 		{"strict C of a file that is cut", "Linux", []string{"strict-c.sh", "-from", "cut.json"}, 2, "stopped before its end: no result of TestRun\n", ""},
 		{"coverage of a directory without counters", "Linux", []string{"coverage.sh", "-from", "runs"}, 2, "coverage.sh: no counters in ", ""},
-		{"strict C without a program", "Linux", []string{"strict-c.sh", "-from", "empty.json"}, 0, "with -strict-c: no program was built and run, so nothing was compared\n", ""},
+		{"strict C without a program", "Linux", []string{"strict-c.sh", "-from", "empty.json"}, 1, "with -strict-c: no program was built and run, so nothing was compared\n", ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -1675,7 +1743,8 @@ func TestLinuxEvidence(t *testing.T) {
 			if code := cmd.ProcessState.ExitCode(); code != tt.code {
 				t.Errorf("exit code %d, want %d: %v", code, tt.code, err)
 			}
-			if !strings.Contains(string(out), tt.want) {
+			// A $ at the end of what is wanted stands for the end of the output.
+			if want, last := strings.CutSuffix(tt.want, "$"); !strings.Contains(string(out), want) || last && !strings.HasSuffix(string(out), want) {
 				t.Errorf("no %q in the output", tt.want)
 			}
 			for _, name := range []string{traceFile, floors, ".git/trace/TRACE.md", "mine.tsv"} {
@@ -1690,15 +1759,18 @@ func TestLinuxEvidence(t *testing.T) {
 	}
 }
 
-// reqtrace is a command in place of cmd/reqtrace: "report -json FILE -trace FILE"
-// writes the second file, and ends with 2 when the first is not there.
+// reqtrace is a command in place of cmd/reqtrace: "report -json - -trace FILE" reads
+// the standard input and writes the file, and ends with 2 when nothing comes in.
 const reqtrace = `package main
 
-import "os"
+import (
+	"io"
+	"os"
+)
 
 func main() {
-	if _, err := os.Stat(os.Args[3]); err != nil {
-		println(err.Error())
+	if in, err := io.ReadAll(os.Stdin); err != nil || len(in) == 0 || os.Args[3] != "-" {
+		println("nothing to read")
 		os.Exit(2)
 	}
 	if os.WriteFile(os.Args[5], []byte("written"), 0o644) != nil {
@@ -1780,6 +1852,11 @@ func TestReproCompare(t *testing.T) {
 	write("unknown.sha256", strings.Replace(good, first, strings.Repeat("ab", 20), 1))
 	write("empty.sha256", "commit "+first+"\n")
 	write("hashless.sha256", good+"FAILED third\n")
+	// Remarks, as repro-hashes.sh writes them, and the programs of two targets, of which
+	// this machine writes one.
+	write("remarks.sha256", good+"# linux/arm64/third: some of its functions are in C\n")
+	write("targets.sha256", "# commit "+first+"\n"+second+"  linux/arm64/p\n"+other+"  linux/amd64/p\n")
+	write("targets.sh", "[ \"$*\" = linux/arm64 ] || { echo \"asked for '$*'\"; exit 3; }\nmkdir -p testdata/repro\n{ echo '# commit'; echo '"+second+"  linux/arm64/p'; echo '# linux/arm64/q: in C'; } >"+file+"\n")
 	// A script whose second program cannot be built here, alone and with another
 	// first program, and one that can build none.
 	unbuilt := func(first string) string {
@@ -1829,6 +1906,11 @@ func TestReproCompare(t *testing.T) {
 		{"no program built here", []string{"-script", "none.sh"}, 2, []string{"not the same: 2 of 2", "the same: 0 hashes\n", "2 programs could not be compared"}},
 		{"a script that fails", []string{"-script", "fails.sh"}, 2, []string{"it broke", "failed on this machine"}},
 		{"a script that writes nothing", []string{"-script", "silent.sh"}, 2, []string{"wrote no " + file}},
+		{"remarks in the file", []string{"-baseline", "remarks.sha256"}, 0, []string{"the same: 2 hashes"}},
+		{"one target", []string{"-baseline", "targets.sha256", "-script", "targets.sh", "-target", "linux/arm64"}, 0, []string{"the same: 1 hashes"}},
+		{"every target", []string{"-baseline", "targets.sha256", "-script", "targets.sh"}, 2, []string{"asked for ''", "failed on this machine"}},
+		{"a target without a hash", []string{"-target", "linux/amd64"}, 2, []string{"has no hash for linux/amd64"}},
+		{"no such target", []string{"-target", "windows/amd64"}, 2, []string{"scripts/repro-compare.sh [-baseline FILE]"}},
 		{"no such flag", []string{"-x", "y"}, 2, []string{"scripts/repro-compare.sh [-baseline FILE]"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1846,10 +1928,17 @@ func TestReproCompare(t *testing.T) {
 	}
 }
 
-// stubGo is a go command that builds a stub in place of the compiler, and is
-// the real one for everything else.
+// stubGo is a go command that builds a stub in place of the compiler, or of each
+// command when the output is a directory, and is the real one for everything else.
 const stubGo = `#!/bin/sh
-if [ "$1" = build ]; then cp "$STUB" "$3"; exit; fi
+case "$1 $3" in
+"build "*/)
+	dir=$3
+	shift 3
+	for command; do cp "$STUB" "$dir${command##*/}" || exit; done
+	exit ;;
+"build "*) cp "$STUB" "$3"; exit ;;
+esac
 exec "$REAL_GO" "$@"
 `
 

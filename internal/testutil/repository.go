@@ -14,7 +14,9 @@ import (
 // user and of the machine, and whatever it commits is by "tests".
 func Git(t testing.TB, dir string, args ...string) string {
 	t.Helper()
-	settings := []string{"-c", "user.name=tests", "-c", "user.email=tests@varemara.invalid", "-c", "init.defaultBranch=main", "-c", "advice.detachedHead=false"}
+	// After a commit of many files git packs them behind the back of the caller, and
+	// takes away the files that a clone is copying.
+	settings := []string{"-c", "maintenance.auto=false", "-c", "gc.auto=0", "-c", "user.name=tests", "-c", "user.email=tests@varemara.invalid", "-c", "init.defaultBranch=main", "-c", "advice.detachedHead=false"}
 	cmd := exec.Command("git", append(settings, args...)...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_SYSTEM="+os.DevNull, "GIT_TERMINAL_PROMPT=0")

@@ -777,7 +777,7 @@ A change that nothing a program does can show, with the reason, as a person has 
 | `check/testbuild/testbuild.go#21` | `0o755 to 492` | the script stays readable and runnable for its owner, who is the one that uses it |
 | `check/testbuild/testbuild.go#39` | `\|\| to &&` | where the tests run both are false; only a machine of another kind tells them apart |
 | `check/testbuild/testbuild.go#41` | `without the statement` | the tests run on linux/amd64, where the test is not skipped |
-| `check/testbuild/testbuild.go#47` | `without the statement` | only the line that a failure of a test names changes |
+| `check/testbuild/testbuild.go#80` | `without the statement` | only the line that a failure of a test names changes |
 | `check/x86/decode.go#32` | `0 to 1` | the value stands beside a false, and no caller reads it then |
 | `check/x86/decode.go#81` | `0 to 1` | the value stands beside a false, and no caller reads it then |
 | `check/x86/decode.go#98` | `8 to 9` | nobody asks for the size of an address in the code |

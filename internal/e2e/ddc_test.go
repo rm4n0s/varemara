@@ -107,9 +107,6 @@ func TestTwoToolchains(t *testing.T) {
 // names the program and the file, and ends with 1.
 // covers: VR-2107 VR-3272
 func TestTwoToolchainsDiffer(t *testing.T) {
-	if !testutil.Native() {
-		t.Skip("the native backend writes programs for linux/amd64 alone")
-	}
 	compiler := testutil.BuildCompiler(t)
 	dir := t.TempDir()
 	list := filepath.Join(dir, "programs.txt")
