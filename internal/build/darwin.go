@@ -1,6 +1,7 @@
 package build
 
 import (
+	"fmt"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -76,6 +77,24 @@ func systemFlags(target, host, asked string) ([]string, error) {
 // names, which a program with debug information has.
 func sameBytesFlags(work string) []string {
 	return []string{"-Wl,-reproducible", "-Xlinker", "-oso_prefix", "-Xlinker", work + string(filepath.Separator)}
+}
+
+// sanitizeStack is the stack of the main thread of a program for macOS with the
+// address sanitizer, in bytes: twice the 8 MB that the linker gives, and a whole
+// number of pages of both processors.
+const sanitizeStack = 16 << 20
+
+// stackFlags returns the flags with which the linker of macOS gives the main
+// thread of a program its stack. The address sanitizer of Apple's clang puts so
+// much room around the variables of a function that code which calls itself for
+// each level of its data fills 8 MB where the same program on Linux does not:
+// the 10000 levels that encoding/json takes need between 10 and 12 MB. The size
+// stands in the program, so "ulimit -s" has no say in it.
+func stackFlags(mode string) []string {
+	if mode != ModeSanitize {
+		return nil
+	}
+	return []string{fmt.Sprintf("-Wl,-stack_size,%#x", sanitizeStack)}
 }
 
 // hasLines reports whether the C compiler writes debug information with the

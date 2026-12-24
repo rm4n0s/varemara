@@ -141,6 +141,66 @@ func TestMinOS(t *testing.T) {
 	}
 }
 
+// TestSanitizeStack: the main thread of a program for macOS has more stack than
+// the linker gives by itself when the program is built with the address sanitizer,
+// and only then.
+func TestSanitizeStack(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skipf("the test reads a program for macOS, and this machine is %s", runtime.GOOS)
+	}
+	dir := writeTree(t, twiceProgram)
+	for _, tt := range []struct {
+		name string
+		opts Options
+		want uint64 // in the program, where 0 is the 8 MB of the system
+	}{
+		{"plain", Options{}, 0},
+		{"release", Options{Release: true}, 0},
+		{"threads", Options{Threads: true}, 0},
+		{"sanitizers", Options{Sanitize: true}, sanitizeStack},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			opts := tt.opts
+			opts.Dir, opts.Output, opts.CC, opts.Backend = dir, filepath.Join(t.TempDir(), "program"), hosttest.OpenCC(t, "clang"), BackendC
+			res, err := Build(opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Diags.Len() > 0 {
+				t.Fatalf("diagnostics: %v", res.Diags)
+			}
+			if got := mainStack(t, opts.Output); got != tt.want {
+				t.Errorf("the program asks for a stack of %d bytes, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
+// mainStack returns the size of the stack that a program for macOS asks for its
+// main thread, or 0 when it leaves that to the system.
+func mainStack(t *testing.T, program string) uint64 {
+	t.Helper()
+	const loadMain = 0x80000028 // LC_MAIN of mach-o/loader.h, which debug/macho does not name
+	f, err := macho.Open(program)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := f.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	for _, load := range f.Loads {
+		// Its number, its size, where main is, and the size of the stack.
+		if raw := load.Raw(); len(raw) >= 24 && f.ByteOrder.Uint32(raw) == loadMain {
+			return f.ByteOrder.Uint64(raw[16:])
+		}
+	}
+	t.Fatalf("%s has no command LC_MAIN", program)
+	return 0
+}
+
 // TestMinOSOfHeader: a function that the header says is newer than the oldest macOS
 // of the program is a mistake of its declaration, since the program would call
 // nothing there; with a -min-os that has it the program builds.
