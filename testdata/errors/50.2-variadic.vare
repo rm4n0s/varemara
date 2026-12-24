@@ -114,6 +114,11 @@ var variable int // ERROR "//vare:variadic is for a function with //vare:extern"
 //vare:variadic 1
 const constant = 1 // ERROR "//vare:variadic is for a function with //vare:extern"
 
+type box[T any] struct{ x T }
+
+//vare:variadic 1
+func (b *box[T]) method(x int32) {} // ERROR "//vare:variadic is for a function without type parameters: a function of C has one type"
+
 func local() {
 	//vare:variadic 1
 	type inside int // ERROR "//vare:variadic is for a function with //vare:extern"

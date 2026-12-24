@@ -1,5 +1,6 @@
-package p 27 names
+package p 28 names
 body	function body	func(x int)
+box	type box	generic type box
 constant	constant constant	untyped int
 exported	function exported	func(x int)
 fixed	function fixed	func(a int8, b uint16, c float32, d int64)
@@ -26,7 +27,7 @@ twoNumbers	function twoNumbers	func(x int32, y int32)
 variable	variable variable	int
 zero	function zero	func(x int32)
 zeroInFront	function zeroInFront	func(x int32, y int32)
-recorded: 73 defs, 46 uses, 50 types, 21 scopes, 0 initializers
+recorded: 75 defs, 46 uses, 50 types, 21 scopes, 0 initializers
 types
 00007:0012	int16	type	int16
 00009:0011	float32	type	float32
@@ -77,7 +78,7 @@ types
 00109:0013	int	type	int
 00112:0014	int	type	int
 00115:0018	1	const 1	untyped int
-00119:0014	int	type	int
+00124:0014	int	type	int
 defs
 00003:0009	p	-
 00007:0006	short	type short	p.short
@@ -150,8 +151,10 @@ defs
 00109:0006	number	type number	p.number
 00112:0005	variable	variable variable	int
 00115:0007	constant	constant constant	untyped int
-00117:0006	local	function local	func()
-00119:0007	inside	type inside	p.inside
+00117:0006	box	type box	generic type box
+00120:0018	method	function method	invalid type
+00122:0006	local	function local	func()
+00124:0007	inside	type inside	p.inside
 uses
 00007:0012	int16	type int16	-
 00009:0011	float32	type float32	-
@@ -198,7 +201,7 @@ uses
 00106:0028	int32	type int32	-
 00109:0013	int	type int	-
 00112:0014	int	type int	-
-00119:0014	int	type int	-
+00124:0014	int	type int	-
 selections
 routes
 slicelits
@@ -206,6 +209,7 @@ implicits
 captures
 instances
 generics
+box	type
 generic	func	T
 initorder
 ---
@@ -234,5 +238,6 @@ initorder
 ../../../testdata/errors/50.2-variadic.vare:109:6: //vare:variadic is for a function with //vare:extern
 ../../../testdata/errors/50.2-variadic.vare:112:5: //vare:variadic is for a function with //vare:extern
 ../../../testdata/errors/50.2-variadic.vare:115:7: //vare:variadic is for a function with //vare:extern
-../../../testdata/errors/50.2-variadic.vare:119:7: //vare:variadic is for a function with //vare:extern
+../../../testdata/errors/50.2-variadic.vare:120:18: //vare:variadic is for a function without type parameters: a function of C has one type
+../../../testdata/errors/50.2-variadic.vare:124:7: //vare:variadic is for a function with //vare:extern
 exit 1

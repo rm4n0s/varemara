@@ -1023,6 +1023,12 @@ func (r *typeReader) call(line int, t *cType) *cType {
 	for i, p := range t.params {
 		r.assign(line, p, args[i])
 	}
+	for _, a := range args[len(t.params):] {
+		if a == nullType {
+			// It may be a 0, which no parameter makes a pointer here.
+			r.convert(line, "NULL behind the ... of a function without a cast")
+		}
+	}
 	return t.elem
 }
 

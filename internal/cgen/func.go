@@ -304,17 +304,21 @@ func (g *generator) stmt(s lower.Stmt) {
 		passed, result := s.Args, lower.Type(nil)
 		behind := len(passed) // the first argument behind the "..." of a function of C
 		if f, ok := s.Fn.(*lower.FuncAddr); ok && f.Fn.Extern != "" {
+			fixed := f.Fn.Variadic
 			if g.strict {
 				passed, result = g.foreignCall(f.Fn, passed)
-			} else if f.Fn.Variadic > 0 {
-				behind = f.Fn.Variadic
+				fixed = g.open[f.Fn.Extern]
+			}
+			if fixed > 0 {
+				behind = fixed
 			}
 		}
 		for i, a := range passed {
 			text := g.passed(a)
-			if i >= behind {
+			if i >= behind && (!g.strict || text == "NULL") {
 				// No prototype converts it: it goes with the type that it
-				// is written with.
+				// is written with. Strict C writes every number with its
+				// type already, but NULL may be a 0 there (C11 7.19).
 				text = "(" + g.typeName(a.Type()) + ")(" + unwrap(text) + ")"
 			}
 			args = append(args, text)

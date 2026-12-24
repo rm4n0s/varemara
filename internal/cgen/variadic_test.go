@@ -84,7 +84,8 @@ int main(void) {
 // TestVariadicPrototype: a function with //vare:variadic is declared with the
 // "..." of C behind its first parameters, in both kinds of C; what a call
 // gives there has its type written out in the plain one, since no prototype
-// converts it. A function without the directive is declared as it stands, but in
+// converts it, and so has a nil in both, since NULL may be a 0 in C, which is
+// no pointer there. A function without the directive is declared as it stands, but in
 // strict C for one that is known to have a "...".
 // covers: VR-0056
 func TestVariadicPrototype(t *testing.T) {
@@ -96,8 +97,12 @@ func abs(x int32) int32
 //vare:extern
 func dprintf(fd int32, format *byte, x int32) int32
 
+//vare:extern
+//vare:variadic 2
+func execl(path, arg *byte, end *byte) int32
+
 //vare:export other
-func other(x int32) int32 { return abs(x) + dprintf(x, nil, x) }
+func other(x int32) int32 { return abs(x) + dprintf(x, nil, x) + execl(nil, nil, nil) }
 `
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
@@ -114,12 +119,14 @@ func other(x int32) int32 { return abs(x) + dprintf(x, nil, x) }
 			"\nint32_t main_abs(int32_t x) __asm__(\"abs\");\n",
 			"\nint32_t main_dprintf(int32_t fd, uint8_t *format, int32_t x) __asm__(\"dprintf\");\n",
 			"main_number(buf, UINT64_C(32), long_, (int64_t)(x));",
+			"main_execl(NULL, NULL, (uint8_t *)(NULL));",
 		}},
 		{true, []string{
 			"\ndouble sum(uint8_t *kinds, ...);\n",
 			"\nint32_t snprintf(void *buf, uint64_t n, uint8_t *format, ...);\n",
 			"\nint32_t abs(int32_t x);\n",
 			"\nint32_t dprintf(int32_t fd, uint8_t *format, ...);\n",
+			" execl(NULL, NULL, (uint8_t *)(NULL));",
 		}},
 	} {
 		code := generate(t, path, false, tt.strict)
@@ -150,10 +157,7 @@ func TestVariadicCalls(t *testing.T) {
 		}
 	}
 	const want = "-10999999788.5|-5000000000|2.50 %lld\n"
-	opts := cgen.Options{}
-	if runtime.GOOS == "darwin" {
-		opts.SymbolPrefix = "_"
-	}
+	opts := cgen.Options{SymbolPrefix: hostPrefix()}
 	for _, strict := range []bool{false, true} {
 		opts.StrictC = strict
 		dir := t.TempDir()
