@@ -171,7 +171,11 @@ func TestLibraryNamesOfTheCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(filepath.Dir(dir))
-	for kind, name := range map[string]string{"static": "libtally.a", "shared": "libtally.so"} {
+	shared := "libtally.so"
+	if runtime.GOOS == "darwin" {
+		shared = "libtally.dylib"
+	}
+	for kind, name := range map[string]string{"static": "libtally.a", "shared": shared} {
 		var stdout, stderr bytes.Buffer
 		if code := run([]string{"build", "-lib", kind, "./tally"}, &stdout, &stderr); code != exitOK || stdout.Len()+stderr.Len() > 0 {
 			t.Fatalf("-lib %s: exit code %d\n%s%s", kind, code, stdout.String(), stderr.String())
