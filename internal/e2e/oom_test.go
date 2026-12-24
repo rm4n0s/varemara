@@ -67,7 +67,7 @@ func sweepOutOfMemory(t *testing.T, name, env string, least int) {
 				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 				defer cancel()
 				cmd := exec.CommandContext(ctx, program)
-				cmd.Env = append(os.Environ(), env+"="+oom, "ASAN_OPTIONS=detect_leaks=0")
+				cmd.Env = append(os.Environ(), env+"="+oom, testutil.AsanNoLeaks())
 				var out, errOut bytes.Buffer
 				cmd.Stdout, cmd.Stderr = &out, &errOut
 				err := cmd.Run()
@@ -265,7 +265,7 @@ func sweepPackageOutOfMemoryTolerating(t *testing.T, dir, env, test string, leas
 				args = append(args, "-run", test, "-v", dir)
 				cmd := exec.CommandContext(ctx, compiler, args...)
 				cmd.WaitDelay = 5 * time.Second // the program of the tests has the output too
-				cmd.Env = append(os.Environ(), env+"="+oom, "XDG_CACHE_HOME="+cache, "TMPDIR="+tmp, "ASAN_OPTIONS=detect_leaks=0")
+				cmd.Env = append(os.Environ(), env+"="+oom, "XDG_CACHE_HOME="+cache, "TMPDIR="+tmp, testutil.AsanNoLeaks())
 				var out, errOut bytes.Buffer
 				cmd.Stdout, cmd.Stderr = &out, &errOut
 				err := cmd.Run()
