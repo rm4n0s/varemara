@@ -27,11 +27,15 @@ func cmemmove(dst, src unsafe.Pointer, n uintptr) unsafe.Pointer
 //vare:extern memcmp
 func cmemcmp(a, b unsafe.Pointer, n uintptr) int32
 
+// maxWrite is the most that osWrite asks of one write, as in the package os:
+// macOS refuses one of 2 GB and writes nothing.
+const maxWrite = 1 << 30
+
 // osWrite writes the n bytes at p to the file descriptor fd. What cannot
 // be written is dropped: there is nobody to tell.
 func osWrite(fd int32, p unsafe.Pointer, n int) {
 	for n > 0 {
-		done := write(fd, p, uintptr(n))
+		done := write(fd, p, uintptr(min(n, maxWrite)))
 		if done <= 0 {
 			return
 		}
