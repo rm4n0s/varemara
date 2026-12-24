@@ -178,7 +178,8 @@ func TestMemProfileOfTesting(t *testing.T) {
 }
 
 // TestProfilePathFailure: a relative path of a profile is made absolute from the
-// directory of the process, and a process whose directory was removed has none:
+// directory of the process, and a process whose directory was removed has none
+// (on macOS one whose directory cannot be read):
 // "test" says so with a tag of its own, for each of the two flags, and runs
 // nothing.
 func TestProfilePathFailure(t *testing.T) {
@@ -203,7 +204,22 @@ func TestProfilePathFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := os.Getwd(); err == nil {
-		t.Skip("the system still gives the directory of a process that was removed")
+		// macOS still gives a directory that was removed, but not one that
+		// the user may not read.
+		locked := filepath.Join(t.TempDir(), "locked")
+		if err := os.Mkdir(locked, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chdir(locked); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PWD", locked)
+		if err := os.Chmod(locked, 0); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Getwd(); err == nil {
+			t.Skip("the system gives the directory of a process that was removed, and this user may read every directory")
+		}
 	}
 	for _, flag := range []string{"-cpuprofile", "-memprofile"} {
 		t.Run(flag, func(t *testing.T) {
