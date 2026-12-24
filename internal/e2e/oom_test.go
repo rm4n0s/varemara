@@ -260,21 +260,19 @@ func sweepPackageOutOfMemoryTolerating(t *testing.T, dir, env, test string, leas
 			// removed by its defers: the directory is one of this test, which removes it.
 			tmp := t.TempDir()
 			run := func(oom string) (stdout, stderr string, exit int) {
-				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-				defer cancel()
 				args := append([]string{"test"}, v.flags...)
 				args = append(args, "-run", test, "-v", dir)
-				cmd := exec.CommandContext(ctx, compiler, args...)
-				cmd.WaitDelay = 5 * time.Second // the program of the tests has the output too
-				cmd.Env = append(os.Environ(), env+"="+oom, "XDG_CACHE_HOME="+cache, "TMPDIR="+tmp, testutil.AsanNoLeaks())
+				cmd := testutil.CompilerCommand(t, compileLimit, compiler, args...) // through C each run is a build
+				cmd.Env = append(cmd.Env, env+"="+oom, "XDG_CACHE_HOME="+cache, "TMPDIR="+tmp, testutil.AsanNoLeaks())
 				var out, errOut bytes.Buffer
 				cmd.Stdout, cmd.Stderr = &out, &errOut
-				err := cmd.Run()
-				if exited, ok := err.(*exec.ExitError); ok {
-					exit = exited.ExitCode()
-				} else if err != nil {
+				if err := cmd.Run(); cmd.ProcessState == nil {
 					return "", err.Error(), -1 // no answer that a caller asks for
 				}
+				if testutil.TimedOut(cmd.ProcessState) {
+					fmt.Fprintf(&errOut, "[ended after %d s]\n", compileLimit)
+				}
+				exit = testutil.ExitCode(cmd.ProcessState)
 				return out.String(), errOut.String(), exit
 			}
 
