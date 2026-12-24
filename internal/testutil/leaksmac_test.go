@@ -30,7 +30,9 @@ func TestLeakReport(t *testing.T) {
 		{"no answer, exit code 0", 0, "out\n", "leaks did not look at the program, exit code 0:\nout\n", ""},
 		{"no answer, exit code 1", 1, "out\n", "leaks did not look at the program, exit code 1:\nout\n", ""},
 		{"it could not look", 2, "leaks: no such process\n", "leaks did not look at the program, exit code 2:\n", "no such process"},
-		{"ended for its time", timedOutExit, noLeak, "leaks did not look at the program, exit code 124:\n", ""},
+		{"ended for its time", timedOutExit, "out\n", "the program was ended after 180 s under leaks, exit code 124, and the run before ended by itself: it hangs in some of its runs, or the machine is very busy\nout\n", ""},
+		{"ended for its time behind the report", timedOutExit, noLeak, "the program was ended after 180 s under leaks, exit code 124,", ""},
+		{"killed for its time", 137, "out\n", "the program was ended after 180 s under leaks, exit code 137,", "\nout\n"},
 		{"a long report", 1, oneLeak + strings.Repeat("x", 2*maxLeakReport), "Process 1: 1 leak for ", "[cut]"},
 	} {
 		got := leakReport(tt.exit, tt.out)
