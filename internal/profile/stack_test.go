@@ -10,6 +10,7 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/build"
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/profile"
 	"github.com/rm4n0s/varemara/internal/source"
@@ -283,6 +284,10 @@ func deep(n int) int {
 		{20000, "main.vare:3:6: -stack-limit 20000: main can need "},
 	} {
 		for _, opts := range []build.Options{{}, {Checked: true}} {
+			if opts.Checked && !hosttest.RunsLinuxAMD64() {
+				t.Log("the checked mode of the native backend is for Linux on x86-64: not asked on this machine")
+				continue
+			}
 			opts.Dir, opts.Output, opts.Profile, opts.StackLimit = dir, filepath.Join(t.TempDir(), "x"), profile.Safety, tt.limit
 			opts.Validator, opts.Version = shows(t), "1.2.3"
 			got := built(t, opts)
@@ -315,6 +320,9 @@ func shows(t *testing.T) string {
 func built(t *testing.T, opts build.Options) string {
 	t.Helper()
 	opts.Backend = build.BackendNative
+	if !hosttest.RunsLinuxAMD64() {
+		opts.Target = "linux/arm64" // the native target that every machine builds for
+	}
 	res, err := build.Build(opts)
 	if err != nil {
 		t.Fatal(err)

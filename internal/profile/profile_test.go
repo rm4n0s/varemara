@@ -73,7 +73,7 @@ func graphOf(t *testing.T, dir string) (*profile.Graph, *lower.Program) {
 	t.Helper()
 	set := source.NewSet()
 	var diags source.Diagnostics
-	conf := build.Config{Layer: build.LayerSys}
+	conf := build.Config{Target: "linux/amd64", Layer: build.LayerSys}
 	pkgs, err := conf.LoadProgram(dir, set, &diags)
 	if err != nil {
 		t.Fatal(err)

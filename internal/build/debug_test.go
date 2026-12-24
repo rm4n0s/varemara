@@ -463,6 +463,9 @@ func TestWrittenNames(t *testing.T) {
 				continue
 			}
 			opts.Dir, opts.Loader.ModDir = filepath.Join(app, "cmd"), mods
+			if runtime.GOOS == "darwin" {
+				opts.Target = "darwin/amd64" // of the assembly file, on both processors of a Mac
+			}
 			opts.Keep = filepath.Join(t.TempDir(), "kept")
 			if opts.Checked {
 				opts.Validator, opts.Version = validatorOf(t, saysShown), testVersion

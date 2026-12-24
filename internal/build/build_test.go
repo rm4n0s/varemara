@@ -961,7 +961,7 @@ func TestBuildErrors(t *testing.T) {
 		{"no such directory", Options{Dir: filepath.Join(work, "none"), Output: bin}, TagModuleNotFound, "Build->loadFor->Config.LoadProgram->Config.load->Config.findModule->FindModule.ModuleNotFound"},
 		{"two things with one symbol", Options{Dir: testdata + "clash", Output: bin}, "SymbolClash", "Build->Lower->lowerer.declareFuncs->lowerer.declare.SymbolClash"},
 		{"no such C compiler", Options{Dir: testdata + "app", Output: bin, CC: "no-such-c-compiler"}, TagCCNotFound, "Build->Options.compiler->FindCC.CCNotFound"},
-		{"the C compiler fails", Options{Dir: testdata + "app", Output: bin, CC: fake}, TagCCFailed, "Build->RunCC.CCFailed"},
+		{"the C compiler fails", Options{Dir: testdata + "app", Output: bin, CC: fake}, TagCCFailed, linkRoute()},
 		{"the C cannot be kept", Options{Dir: testdata + "app", Output: bin, Backend: BackendC, Keep: filepath.Join(file, "sub")}, TagCWriteFailed, "Build->writeParts->writeC.CWriteFailed"},
 	}
 	for _, tt := range tests {
@@ -982,7 +982,7 @@ func TestBuildErrors(t *testing.T) {
 
 	t.Run("a long output of the C compiler is cut", func(t *testing.T) {
 		_, err := Build(Options{Dir: testdata + "app", Output: bin, CC: loud})
-		meta := wantError(t, err, TagCCFailed, "Build->RunCC.CCFailed")
+		meta := wantError(t, err, TagCCFailed, linkRoute())
 		output, _ := meta["output"].(string)
 		if len(output) != maxCCOutput+len("\n[cut]") || !strings.HasSuffix(output, "\n[cut]") {
 			t.Errorf("the output has %d bytes and ends with %q", len(output), output[len(output)-10:])

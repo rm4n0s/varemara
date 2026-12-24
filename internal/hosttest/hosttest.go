@@ -165,6 +165,9 @@ func HasRuntime(t testing.TB) bool {
 	if runtime.GOOS == "linux" {
 		return true
 	}
+	if os.Getenv(toldLinux) != "" {
+		return false // the programs are for Linux, and this machine is another one
+	}
 	for _, pattern := range []string{"runtime/*_libc_" + runtime.GOOS + ".vare", "runtime/*_libc_" + runtime.GOOS + "_" + runtime.GOARCH + ".vare"} {
 		files, err := fs.Glob(std.FS, pattern)
 		if err != nil {
@@ -181,6 +184,9 @@ func HasRuntime(t testing.TB) bool {
 // stands before the program is run, behind everything that does not need it.
 func NeedRuntime(t testing.TB) {
 	t.Helper()
+	if os.Getenv(toldLinux) != "" && !RunsLinuxAMD64() {
+		t.Skipf("the program was built for Linux, and this machine is %s on %s", runtime.GOOS, runtime.GOARCH)
+	}
 	if !HasRuntime(t) {
 		t.Skipf("no program of Varemara runs on %s/%s yet: std/runtime has no file *_libc_%s.vare or *_libc_%s_%s.vare, the layer over the C library of this system (for macOS docs/IMPLEMENTATION.md, step 50.2)", runtime.GOOS, runtime.GOARCH, runtime.GOOS, runtime.GOOS, runtime.GOARCH)
 	}
@@ -197,18 +203,40 @@ func OpenCC(t testing.TB, cc string) string {
 	if runtime.GOOS != "darwin" || HasRuntime(t) {
 		return cc
 	}
+	return openCC(t, cc, os.Getenv(toldLinux) != "")
+}
+
+// openCC writes the script of OpenCC and returns its path. For the tests of
+// ToldLinux the C is compiled for x86-64, whose flags a build for linux/amd64 has.
+func openCC(t testing.TB, cc string, told bool) string {
+	t.Helper()
 	path, err := exec.LookPath(cc)
 	if err != nil {
 		t.Skipf("the C compiler %s is not installed", cc)
 	}
 	script := filepath.Join(t.TempDir(), filepath.Base(cc))
-	// With -c nothing is linked, and a flag for the linker is a warning.
-	text := "#!/bin/sh\nfor a; do [ \"$a\" = -c ] && exec '" + path + "' \"$@\"; done\nexec '" + path + "' \"$@\" -Wl,-undefined,dynamic_lookup\n"
+	text := "#!/bin/sh\ncc='" + path + "'\n"
+	if told {
+		text += "set -- -arch x86_64 \"$@\"\n"
+	}
+	text += openLinker
 	if err := os.WriteFile(script, []byte(text), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return script
 }
+
+// openLinker is the C compiler of OpenCC behind the line that names the one of the
+// Mac. With -c nothing is linked, and a flag for the linker is a warning. The flags
+// that only the linker of Linux knows, which a build for Linux has, are left out, and
+// the same C gives the same program, as there.
+const openLinker = `for a; do [ "$a" = -c ] && exec "$cc" "$@"; done
+for a; do
+	shift
+	case $a in -no-pie | -Wl,--version-script=* | -Wl,-z,*) ;; *) set -- "$@" "$a" ;; esac
+done
+exec "$cc" "$@" -Wl,-undefined,dynamic_lookup -Wl,-reproducible
+`
 
 // SetOpenCC makes the C compiler that a build finds by itself (the variable CC)
 // the one of OpenCC, for a test that builds programs and does not run them.
@@ -337,7 +365,7 @@ func TwinFlags(t testing.TB, twin string) []string {
 
 // objectLinker is a C compiler that compiles and links nothing: what it is asked
 // to link is the object file of the native backend, which it copies in the place
-// of the program, and what it is asked to compile is an empty file.
+// of the program, and what it is asked to compile is a file that says so.
 const objectLinker = `#!/bin/sh
 out= last= object=
 for a in "$@"; do
@@ -346,7 +374,7 @@ for a in "$@"; do
 	last=$a
 done
 [ -n "$out" ] || exit 0
-if [ -n "$object" ]; then cp "$object" "$out"; else : > "$out"; fi
+if [ -n "$object" ]; then cp "$object" "$out"; else echo 'nothing was compiled' > "$out"; fi
 chmod +x "$out"
 `
 

@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/rm4n0s/varemara/internal/hosttest"
 )
 
 // TestLibraryNames: the names of a library and of its header.
@@ -165,7 +167,9 @@ func TestLibraryInProfile(t *testing.T) {
 		t.Run(tt.backend+"/"+tt.kind, func(t *testing.T) {
 			if tt.backend == BackendNative {
 				nativeOnly(t)
+				hosttest.LinuxAMD64(t, "the linker that makes a library of native code")
 			}
+			hosttest.NeedRuntime(t) // the library is one for this machine
 			work := t.TempDir()
 			res, err := Build(Options{Dir: dir, Output: filepath.Join(work, LibraryOutput(tt.kind, "half", "")), Lib: tt.kind, Backend: tt.backend, Profile: "safety", StackLimit: 1 << 20, Flow: filepath.Join(work, "flow.json")})
 			if err != nil {

@@ -709,13 +709,13 @@ func TestFreestandingEntry(t *testing.T) {
 
 	opts := Options{Dir: dir, Output: "/no/such/directory/kernel", Backend: BackendNative, Target: TargetFreestanding, Entry: "_start"}
 	_, err = Build(opts)
-	wantError(t, err, obj.TagExeWriteFailed, "Build->buildFreestanding->writeExecutable->writeProgram.ExeWriteFailed")
+	wantError(t, err, obj.TagExeWriteFailed, "Build->buildFreestanding->writeExecutable->Output.create.ExeWriteFailed")
 	opts.Output, opts.Keep = bin, filepath.Join(write(t, t.TempDir(), "file", "in the way"), "sub")
 	_, err = Build(opts)
-	wantError(t, err, TagKeepWriteFailed, "Build->buildFreestanding->keepImage.KeepWriteFailed")
+	wantError(t, err, TagKeepWriteFailed, "Build->buildFreestanding->Options.keepImage.KeepWriteFailed")
 	opts.Output, opts.Keep, opts.Entry = "/no/such/directory/kernel.o", "", ""
 	_, err = Build(opts)
-	wantError(t, err, obj.TagObjectWriteFailed, "Build->buildFreestanding.ObjectWriteFailed")
+	wantError(t, err, obj.TagObjectWriteFailed, "Build->buildFreestanding->Output.create.ObjectWriteFailed")
 }
 
 // TestFreestandingCPU builds a program with an instruction for cryptography

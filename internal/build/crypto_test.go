@@ -223,6 +223,9 @@ func kmain(v int32) int32 { return int32(subtle.ConstantTimeEq(v, 5)) }
 			t.Errorf("crypto.c is built without %s: %q", want, crypto)
 		}
 	}
+	if _, missing := os.Stat(twin); missing != nil {
+		twin = "" // the runtime has a file of assembly, whose object has no twin (TwinCC)
+	}
 	defined, flags := map[string]bool{}, []string{"-no-pie"}
 	if twin != "" {
 		file, err := macho.Open(twin)

@@ -17,6 +17,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 )
 
 // testDir makes a directory for the sockets of a test, which removes it.
@@ -368,25 +369,31 @@ func TestUnixRights(t *testing.T) {
 
 	file := newLocalPacketConn(t, "udp4")
 	defer file.Free()
-	// The length is a word, then level and type, then the descriptor.
-	var out, got [24]byte
-	out[0], out[8], out[12] = 20, runtime.SOL_SOCKET, 1
-	err = file.Control(func(fd int) { out[16] = byte(fd) })
+	// The length has the type of Msghdr.Controllen, then come level and type, then
+	// the descriptor. A level can have more than one byte (0xffff on macOS).
+	var m runtime.Msghdr
+	word := int(unsafe.Sizeof(m.Controllen))
+	level := runtime.SOL_SOCKET
+	var space, room [24]byte
+	size := (word + 12 + word - 1) &^ (word - 1)
+	out, got := space[:size], room[:size]
+	out[0], out[word], out[word+1], out[word+4] = byte(word+12), byte(level), byte(level>>8), 1
+	err = file.Control(func(fd int) { out[word+8] = byte(fd) })
 	check(t, "Control", err)
-	n, oobn, err := c.WriteMsgUnix(nil, out[:], nil)
+	n, oobn, err := c.WriteMsgUnix(nil, out, nil)
 	if n != 0 || oobn != len(out) || err != nil {
 		t.Fatalf("WriteMsgUnix = %d, %d, %v", n, oobn, err)
 	}
-	n, oobn, flags, from, err := s.ReadMsgUnix(nil, got[:])
-	if n != 0 || oobn < 20 || flags&runtime.MSG_CTRUNC != 0 || from != nil || err != nil || got[0] != 20 || got[12] != 1 {
+	n, oobn, flags, from, err := s.ReadMsgUnix(nil, got)
+	if n != 0 || oobn < word+12 || flags&runtime.MSG_CTRUNC != 0 || from != nil || err != nil || int(got[0]) != word+12 || got[word+4] != 1 {
 		t.Fatalf("ReadMsgUnix = %d, %d, %#x, %v, %v: %v", n, oobn, flags, from, err, got)
 	}
 	// It is another descriptor of the same socket.
-	fd := int(got[16]) | int(got[17])<<8
+	fd := int(got[word+8]) | int(got[word+9])<<8
 	var a runtime.SockAddr
 	if e := runtime.Getsockname(fd, &a); e != 0 {
 		t.Errorf("Getsockname: %d", e)
-	} else if _, port := a.Inet4(); port != file.laddr.Port || fd == int(out[16]) {
+	} else if _, port := a.Inet4(); port != file.laddr.Port || fd == int(out[word+8]) {
 		t.Errorf("the descriptor %d has the port %d", fd, port)
 	}
 	runtime.FileClose(fd)

@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/native"
 )
 
@@ -72,13 +73,14 @@ func machineCodeBy(t *testing.T, output string, object bool, tool string, flags 
 	lines := bufio.NewScanner(bytes.NewReader(out))
 	lines.Buffer(nil, 1<<20)
 	line := regexp.MustCompile(`^\s*([0-9a-f]+): *\t(.*)$`)
+	target := regexp.MustCompile(`^(call|j[a-z]+)\s+(?:0x([0-9a-f]))?`) // the objdump of LLVM has a tab, and 0x
 	for lines.Scan() {
 		if strings.HasPrefix(lines.Text(), "Disassembly of section") && object && len(list) > 0 {
 			break // the code of an assembly file, whose section starts at 0 too
 		}
 		m := line.FindStringSubmatch(lines.Text())
 		if m == nil {
-			if _, reloc, ok := strings.Cut(lines.Text(), ": R_X86_64_"); ok && len(list) > 0 {
+			if _, reloc, ok := strings.Cut(lines.Text(), " R_X86_64_"); ok && len(list) > 0 {
 				list[len(list)-1].text += " reloc " + reloc
 			}
 			continue
@@ -87,7 +89,7 @@ func machineCodeBy(t *testing.T, output string, object bool, tool string, flags 
 		if err != nil {
 			t.Fatal(err)
 		}
-		list = append(list, instruction{at, m[2]})
+		list = append(list, instruction{at, target.ReplaceAllString(m[2], "$1 $2")})
 	}
 	return list
 }
@@ -111,6 +113,9 @@ func TestFlow(t *testing.T) {
 		{"an object file", Options{Dir: freestandingDir(t), Backend: BackendNative, Target: TargetFreestanding}, "object"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			if tt.opts.Loader.Layer == LayerLibc {
+				hosttest.LinuxAMD64(t, "the linker that gives the functions their addresses")
+			}
 			_, file, output := flowOf(t, tt.opts)
 			if file.Version != 1 || file.Backend != BackendNative || file.Checked != tt.opts.Checked || file.Addresses != tt.addresses {
 				t.Errorf("the head is %d %s %v %s", file.Version, file.Backend, file.Checked, file.Addresses)
@@ -231,6 +236,8 @@ func TestFlowOfSource(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if tt.opts.Backend == BackendNative {
 				nativeOnly(t)
+			} else {
+				hosttest.NeedRuntime(t) // the program is one for this machine
 			}
 			tt.opts.Dir = testdata + "flow"
 			text, file, _ := flowOf(t, tt.opts)

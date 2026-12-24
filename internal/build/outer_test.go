@@ -331,6 +331,7 @@ func TestArena(t *testing.T) {
 		// that this test is about.
 		"runtime/reflect_test.vare":              "package runtime_test\n",
 		"runtime/profile_hosted_amd64_test.vare": "package runtime_test\n", // step 43.4: the walk of the frames of a CPU profile
+		"runtime/profile_hosted_arm64_test.vare": "package runtime_test\n", // step 36.9: the same on arm64
 		"runtime/time_test.vare":                 "package runtime_test\n", // the clock of a thread
 		"runtime/error_test.vare":                "package runtime_test\n", // the largest block of an error
 		"runtime/giveback_test.vare":             "package runtime_test\n", // the memory that goes back to an arena
@@ -339,6 +340,7 @@ func TestArena(t *testing.T) {
 		"runtime/system_test.vare":               "package runtime_test\n", // step 31.9
 		// ... and what a signal does in a process that starts.
 		"runtime/process_sys_linux_amd64_test.vare": "package runtime_test\n",
+		"runtime/page_sys_linux_arm64_test.vare":    "package runtime_test\n",
 		"relay/relay.vare":                          string(relay),
 		"relay/relay_test.vare": `package relay_test
 

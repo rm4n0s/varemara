@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -25,7 +24,7 @@ import (
 // of its code for the processor, and the code as an object file.
 func nativeFacts(t *testing.T, dir, arch string, checked bool) (native.Facts, *obj.Unit) {
 	t.Helper()
-	conf := Config{Layer: LayerSys}
+	conf := Config{Target: "linux/" + arch, Layer: LayerSys}
 	set := source.NewSet()
 	var diags source.Diagnostics
 	pkgs, err := conf.LoadProgram(dir, set, &diags)
@@ -54,6 +53,10 @@ func nativeFacts(t *testing.T, dir, arch string, checked bool) (native.Facts, *o
 	}
 	return facts, unit
 }
+
+// asGNU takes the spaces away that the objdump of LLVM, which a Mac has, writes in an
+// operand and the one of GNU does not.
+var asGNU = strings.NewReplacer(", ", ",", " - ", "-", " + ", "+", "\t", " ")
 
 // disassembled returns the instructions of each function of the object, as objdump
 // writes them.
@@ -94,7 +97,7 @@ func disassembledBy(t *testing.T, unit *obj.Unit, tool string, flags ...string) 
 			continue
 		}
 		if _, inst, ok := strings.Cut(lines.Text(), "\t"); ok {
-			code[name] = append(code[name], strings.TrimSpace(inst))
+			code[name] = append(code[name], strings.TrimSpace(asGNU.Replace(inst)))
 		}
 	}
 	return code
@@ -113,7 +116,7 @@ func TestFramesAreTheCode(t *testing.T) {
 	wide, pushes := 0, 0
 	for _, dir := range []string{"../../testdata/run/31.5-stack", "../../testdata/run/24.7-frames"} {
 		for _, checked := range []bool{false, true} {
-			facts, unit := nativeFacts(t, dir, runtime.GOARCH, checked)
+			facts, unit := nativeFacts(t, dir, asm.AMD64, checked)
 			code := disassembled(t, unit)
 			frames := framesOf(&facts)
 			for _, f := range facts.Funcs {

@@ -42,6 +42,10 @@ func TestAssemblyMistakes(t *testing.T) {
 	if _, err := FindCC(""); err != nil {
 		t.Skip("no C compiler is installed")
 	}
+	target := "" // the files are for x86-64, which a Mac builds for on both processors
+	if runtime.GOOS == "darwin" {
+		target = "darwin/amd64"
+	}
 	tests := []struct {
 		name  string
 		files map[string]string
@@ -62,7 +66,7 @@ func TestAssemblyMistakes(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := asmProgram(t, tt.files)
 			for _, backend := range backends {
-				res, err := Build(Options{Dir: dir, Output: filepath.Join(t.TempDir(), "app"), Backend: backend})
+				res, err := Build(Options{Dir: dir, Output: filepath.Join(t.TempDir(), "app"), Backend: backend, Target: target})
 				if err != nil {
 					t.Fatalf("%s: %v", backend, err)
 				}
@@ -181,12 +185,12 @@ func TestAssemblyMac(t *testing.T) {
 		"unused_amd64.s": ".text\n.global seven_of_two\nseven_of_two:\n\tjmp seven\n",
 	})
 	set, diags := source.NewSet(), &source.Diagnostics{}
-	pkgs, err := (&Config{}).LoadProgram(dir, set, diags)
+	pkgs, err := (&Config{Target: "darwin/amd64"}).LoadProgram(dir, set, diags)
 	if err != nil || diags.Len() > 0 {
 		t.Fatalf("%v\n%s", err, diagnostics(t, set, diags))
 	}
 	work := t.TempDir()
-	objects, err := writeAssembly(work, isMac(targetOf("", "")), pkgs)
+	objects, err := writeAssembly(work, true, pkgs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,8 +218,8 @@ func TestAssemblyNotForMac(t *testing.T) {
 	}
 	needCC(t)
 	dir := asmProgram(t, map[string]string{"main.vare": asmMain, "seven_amd64.s": asmSeven + "\n.data\n\t.long seven\n"})
-	_, err := Build(Options{Dir: dir, Output: filepath.Join(t.TempDir(), "app"), Backend: BackendC})
-	if meta := wantError(t, err, obj.TagNotInMachO, "Build->writeAssembly->WriteMachO.NotInMachO"); meta["symbol"] != "seven" {
+	_, err := Build(Options{Dir: dir, Output: filepath.Join(t.TempDir(), "app"), Backend: BackendC, Target: "darwin/amd64"})
+	if meta := wantError(t, err, obj.TagNotInMachO, "Build->writeAssembly->WriteFile->Output.create->writeAssembly.func1->WriteMachO.NotInMachO"); meta["symbol"] != "seven" {
 		t.Errorf("metadata %v, want the symbol seven", meta)
 	}
 }

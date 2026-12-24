@@ -306,7 +306,7 @@ func TestReadFileErrors(t *testing.T) {
 // parameters that the function has, and only a function of C has one.
 // covers: VR-0056
 func TestReadFileVariadic(t *testing.T) {
-	const function = "varemara lowered 1\nfunc @open \"main.open\" (%%path *uint8, %%flags int32) int32%s\nend 0 0 0 1\n"
+	const function = "varemara lowered 2\nfunc @open \"main.open\" (%%path *uint8, %%flags int32) int32%s\nend 0 0 0 1\n"
 	for _, tt := range []struct {
 		behind string
 		want   int    // Func.Variadic

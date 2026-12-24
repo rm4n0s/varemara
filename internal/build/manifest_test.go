@@ -14,6 +14,7 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/cpu"
+	"github.com/rm4n0s/varemara/internal/hosttest"
 )
 
 // TestManifestFiles: the manifest of a build has every file that the compiler
@@ -43,6 +44,9 @@ func TestManifestFiles(t *testing.T) {
 				nativeOnly(t)
 			}
 			opts := tt.opts
+			if tt.name == "native with C" {
+				hosttest.LinuxAMD64(t, "the linker that joins the native code and the C")
+			}
 			work := t.TempDir()
 			var err error
 			if tt.dir, err = filepath.Abs(tt.dir); err != nil {
@@ -78,7 +82,8 @@ func TestManifestFiles(t *testing.T) {
 			}
 			got := map[string]bool{}
 			for _, f := range m.Inputs {
-				if ext := filepath.Ext(f.Path); ext != ".c" && ext != ".h" {
+				// Apple's clang names the file with the version of its headers beside them.
+				if ext := filepath.Ext(f.Path); ext != ".c" && ext != ".h" && f.Path != "SDKSettings.json" {
 					got[f.Path+" "+f.SHA256] = true
 				}
 			}

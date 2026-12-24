@@ -90,6 +90,15 @@ func TestCDirectives(t *testing.T) {
 	}
 }
 
+// linkRoute is the route from Build to the C compiler that links the program of this
+// machine and fails.
+func linkRoute() string {
+	if runtime.GOOS == "darwin" {
+		return "Build->Options.linkMac->RunCC.CCFailed"
+	}
+	return "Build->RunCC.CCFailed"
+}
+
 // TestCErrors checks the errors of the compiler by their routes.
 // covers: VR-1177
 func TestCErrors(t *testing.T) {
@@ -109,7 +118,7 @@ func TestCErrors(t *testing.T) {
 
 	// A library that is not there is a mistake that the linker tells.
 	_, _, err = buildFiles(t, "", map[string]string{"main.vare": "//vare:link -lno_such_library\n" + main})
-	wantError(t, err, TagCCFailed, "Build->RunCC.CCFailed")
+	wantError(t, err, TagCCFailed, linkRoute())
 
 	// The glue file cannot be written where its name is a directory.
 	keep := t.TempDir()
@@ -519,6 +528,14 @@ int setopt(int n, int what, ...);
 #define setopt(n, what, value) setopt(n, what, value)
 #define alias(...) add(__VA_ARGS__)
 `
+	// The glue file calls what is declared, so the program is linked with it.
+	const functions = `#include "some.h"
+int say(const char *format, ...) { return format != 0; }
+int add(int n, int m, ...) { return n + m; }
+void none(int n, ...) { (void)n; }
+int plain(int n, int m) { return n + m; }
+int (setopt)(int n, int what, ...) { return n + what; }
+`
 	const differs = "main.vare:6: //vare:variadic "
 	tests := []struct{ name, directive, decl, want string }{
 		{"one before it", "//vare:variadic 1", "func say(f *byte, x int32, y float64) int32", ""},
@@ -548,6 +565,7 @@ int setopt(int n, int what, ...);
 				_, diags, err := buildFiles(t, cc, map[string]string{
 					"main.vare": "//vare:include \"some.h\"\npackage main\nimport \"unsafe\"\n" + tt.directive + "\n//vare:extern\n" + tt.decl + "\nvar p unsafe.Pointer\nfunc main() { println(p == nil) }\n",
 					"some.h":    header,
+					"some.c":    functions,
 				})
 				if err != nil {
 					t.Fatal(err)

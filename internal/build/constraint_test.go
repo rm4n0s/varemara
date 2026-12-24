@@ -262,7 +262,7 @@ func TestWrongLines(t *testing.T) {
 	std := fstest.MapFS{"q/q.vare": {Data: []byte("package q\n")}, "q/r.vare": {Data: []byte("//vare:build !\npackage q\n")}}
 	set := source.NewSet()
 	var diags source.Diagnostics
-	if _, err := (&Config{Std: std}).Load(dir, set, &diags); err != nil {
+	if _, err := (&Config{Std: std, Target: "linux/amd64"}).Load(dir, set, &diags); err != nil {
 		t.Fatal(err)
 	}
 	want := `a.vare:2:22: the line //vare:build: unexpected end of expression

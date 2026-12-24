@@ -9,11 +9,15 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 )
+
+// toldLinux is the variable that the tests of ToldLinux have in their environment.
+const toldLinux = "VAREMARA_TEST_TOLD_LINUX"
 
 // hostName finds where a source asks which machine it runs on.
 var hostName = regexp.MustCompile(`\bruntime\.(GOOS|GOARCH)\b`)
@@ -23,6 +27,10 @@ var hostName = regexp.MustCompile(`\bruntime\.(GOOS|GOARCH)\b`)
 // linux/amd64: the native backend writes the programs for Linux on every machine
 // (docs/IMPLEMENTATION.md, step 50.1), and before step 34.1 a program is for the
 // machine of the compiler alone.
+//
+// A program through C is one for Linux there too, whose C library this machine
+// lacks: HasRuntime is false in the copy, and the C compiler of a build that names
+// none is the one of OpenCC.
 //
 // The tests are those that call one of the functions markers of their package,
 // which skip, or leave out, what builds natively when runtime.GOOS and
@@ -57,6 +65,10 @@ func ToldLinux(t *testing.T, markers []string, dirs ...string) {
 	}
 	cmd := Timed(t, 600, "go", "test", "-overlay", overlay, "-count=1", "-timeout", "590s", "-v",
 		"-run", "^("+strings.Join(tests, "|")+")$", ".")
+	cmd.Env = append(cmd.Environ(), toldLinux+"=1")
+	if runtime.GOOS == "darwin" {
+		cmd.Env = append(cmd.Env, "CC="+openCC(t, "clang", true))
+	}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
