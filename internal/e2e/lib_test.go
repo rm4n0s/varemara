@@ -44,6 +44,7 @@ var libraryWays = []struct {
 // function main of C.
 // covers native: VR-3307 VR-3309 VR-3310 VR-3311 VR-3312 VR-3313 VR-3315 VR-2114
 // covers c: VR-3307 VR-3309 VR-3310 VR-3311 VR-3312 VR-3313 VR-3315 VR-2114
+// covers front: VR-3314
 func TestLibraries(t *testing.T) {
 	entries, err := os.ReadDir(libDir)
 	if err != nil {
