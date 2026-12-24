@@ -227,7 +227,10 @@ func TestGo(t *testing.T) {
 				}
 			}
 			ours, theirs := filepath.Join(dir, "ours"), filepath.Join(dir, "theirs")
-			if out, err := exec.Command("go", "build", "-o", theirs, filepath.Join(dir, "main.go")).CombinedOutput(); err != nil {
+			// On arm64 Go makes one operation of x*y + z, which rounds once, and
+			// Varemara rounds twice (SPEC §7.1). fmahash=n is a fusion nowhere, and all= is for the
+			// division of complex numbers, which is in the runtime of Go.
+			if out, err := exec.Command("go", "build", "-gcflags=all=-d=fmahash=n", "-o", theirs, filepath.Join(dir, "main.go")).CombinedOutput(); err != nil {
 				t.Fatalf("%v\n%s", err, out)
 			}
 			compiler.compile(t, filepath.Join(dir, "main.vare"), ours)
