@@ -425,6 +425,7 @@ func TestStrictVariadic(t *testing.T) {
 	for name, fixed := range map[string]int{ // from the manual pages
 		"open": 2, "openat": 3, "fcntl": 2, "ioctl": 2, "prctl": 1, "syscall": 1, "execl": 2, "execlp": 2, "printf": 1, "fprintf": 2,
 		"dprintf": 2, "sprintf": 2, "snprintf": 3, "scanf": 1, "fscanf": 2, "sscanf": 2, "close": 4,
+		"sem_open": 2, "shm_open": 2, "mq_open": 2, "semctl": 3, "syslog": 2, "ulimit": 1, "wprintf": 1, "swprintf": 3, "strfmon": 3,
 	} {
 		f := &lower.Func{Symbol: "main_f", Name: "main.f", Extern: name, Result: lower.Int32Type}
 		params := make([]string, 4)

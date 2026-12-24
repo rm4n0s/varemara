@@ -70,6 +70,7 @@ func TestVariadicDeclared(t *testing.T) {
 		{"//vare:variadic 2\n//vare:extern open\nfunc copen(path *byte, flags, mode int32) int32", ""},
 		{"//vare:extern open\nfunc copen(path *byte, flags int32) int32", ""},
 		{"//vare:extern\nfunc sem_open(name *byte, flags int32, mode, value uint32) unsafe.Pointer", "sem_open"},
+		{"//vare:extern\nfunc shm_open(name *byte, flags int32, mode uint32) int32", "shm_open"},
 		{"//vare:extern\n//vare:variadic 3\nfunc semctl(id, n, what int32, arg *byte) int32", ""},
 		{"//vare:extern\nfunc close(fd, a, b int32) int32", ""},
 		{"func open(path *byte, flags, mode int32) int32 { return 0 }", ""},

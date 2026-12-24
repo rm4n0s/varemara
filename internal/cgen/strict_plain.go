@@ -399,11 +399,14 @@ func (g *generator) strictTypeDef(t lower.Type) {
 // A function of C that takes any number of arguments after the first few is
 // declared so. //vare:variadic says how many the first few are (SPEC §14.1);
 // this is the number for the ones that a program is likely to declare without
-// it.
+// it. A name that a program may give to a function of its own, such as warn and
+// err, is not here: that one has no "...". The function shm_open has one on
+// macOS alone, and elsewhere it is called in the same way with one.
 var variadic = map[string]int{
 	"open": 2, "openat": 3, "fcntl": 2, "ioctl": 2, "prctl": 1, "syscall": 1, "execl": 2, "execlp": 2, "execle": 2,
-	"sem_open": 2, "semctl": 3, "syslog": 2,
+	"sem_open": 2, "shm_open": 2, "mq_open": 2, "semctl": 3, "mremap": 4, "ulimit": 1, "syslog": 2, "makecontext": 3,
 	"printf": 1, "fprintf": 2, "dprintf": 2, "sprintf": 2, "snprintf": 3, "asprintf": 2, "scanf": 1, "fscanf": 2, "sscanf": 2,
+	"wprintf": 1, "fwprintf": 2, "swprintf": 3, "wscanf": 1, "fwscanf": 2, "swscanf": 2, "strfmon": 3,
 }
 
 // foreign works out the one declaration of each function of C and of assembly
