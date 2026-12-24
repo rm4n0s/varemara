@@ -62,13 +62,9 @@ func syscallName(name string) string {
 // TestKernelNumbers compares what the layer of Linux (SPEC §16.6) knows of the
 // kernel with the headers of C: the numbers of the system calls, of the
 // errors, of the flags, and the size of each struct with the place of each
-// field.
+// field. Another system has no such headers: there the test ends when it has
+// found every name in the layer.
 func TestKernelNumbers(t *testing.T) {
-	hosttest.LinuxAMD64(t, "the layer whose numbers are compared with the headers of the system")
-	cc, err := FindCC("")
-	if err != nil {
-		t.Skip("no C compiler is installed: gcc or clang is needed to read the headers")
-	}
 	dir := t.TempDir()
 	write(t, dir, "main.vare", "package main\n\nimport (\n\t\"os\"\n\t\"time\"\n)\n\nfunc main() {\n\tinfo, err := os.Stat(\".\")\n\tprintln(info.Size(), err == nil, time.Now().Unix())\n}\n")
 	set := source.NewSet()
@@ -158,6 +154,14 @@ func TestKernelNumbers(t *testing.T) {
 		}
 	}
 
+	if t.Failed() {
+		return
+	}
+	hosttest.LinuxAMD64(t, "the layer, whose names were found and whose numbers are compared with the headers of the system,")
+	cc, err := FindCC("")
+	if err != nil {
+		t.Skip("no C compiler is installed: gcc or clang is needed to read the headers")
+	}
 	src := write(t, dir, "numbers.c", "#define _GNU_SOURCE\n#include <errno.h>\n#include <stddef.h>\n#include <stdio.h>\n#include <time.h>\n#include <sys/mman.h>\n#include <sys/syscall.h>\n"+
 		"#include <linux/fcntl.h>\n#include <linux/futex.h>\n#include <linux/stat.h>\n\nint main(void) {\n"+body.String()+"\treturn 0;\n}\n")
 	program := filepath.Join(dir, "numbers")

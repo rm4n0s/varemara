@@ -129,7 +129,7 @@ func TestTestCommandErrors(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			if tt.wantTag == tagNoFuzzFunction || tt.wantTag == tagManyFuzzFunctions {
-				testutil.NeedRuntime(t) // the program of the tests lists its fuzz functions
+				needRun(t, tt.args) // the program of the tests lists its fuzz functions
 			}
 			var stdout, stderr bytes.Buffer
 			code, err := dispatch(tt.args, &stdout, &stderr)

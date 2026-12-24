@@ -77,7 +77,6 @@ func TestTestAll(t *testing.T) {
 // TestTestAllOuter: a directory whose test files are all of the outer test package has tests (SPEC §15).
 // covers: VR-1258
 func TestTestAllOuter(t *testing.T) {
-	testutil.NeedRuntime(t)
 	dir := t.TempDir()
 	for name, content := range map[string]string{
 		"vare.mod":        "module example.com/all\n",
@@ -91,8 +90,10 @@ func TestTestAllOuter(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	args := []string{"test", dir + "/..."}
+	needRun(t, args)
 	var stdout, stderr bytes.Buffer
-	code := run([]string{"test", dir + "/..."}, &stdout, &stderr)
+	code := run(args, &stdout, &stderr)
 	if code != 0 || stdout.String() != "ok  \texample.com/all/kit\n" || stderr.Len() != 0 {
 		t.Errorf("exit code %d, stdout:\n%sstderr:\n%s", code, stdout.String(), stderr.String())
 	}
