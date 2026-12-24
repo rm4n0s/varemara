@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -31,12 +32,23 @@ func needTool(t *testing.T, tool string) string {
 	return path
 }
 
+// needDwarfdump returns the dwarfdump of LLVM, and skips the test when there is
+// none. The tools of Apple have it under the name dwarfdump; on another system
+// the command of that name is the one of libdwarf, which has other flags.
+func needDwarfdump(t *testing.T) string {
+	t.Helper()
+	if _, err := exec.LookPath("llvm-dwarfdump"); err != nil && runtime.GOOS == "darwin" {
+		return needTool(t, "dwarfdump")
+	}
+	return needTool(t, "llvm-dwarfdump")
+}
+
 // TestDebugVerify builds every program of testdata/run and every example with
 // debug information, natively, and asks llvm-dwarfdump to check what was
 // written: it finds no error.
 func TestDebugVerify(t *testing.T) {
-	dwarfdump := needTool(t, "llvm-dwarfdump")
 	testutil.NeedNative(t)
+	dwarfdump := needDwarfdump(t)
 	compiler := testutil.BuildCompiler(t)
 	dirs := map[string]string{}
 	for root, prefix := range map[string]string{runDir: "", examplesDir: "examples/"} {
@@ -62,20 +74,43 @@ func TestDebugVerify(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 				program := testutil.BuildProgram(t, compiler, dirs[name], "-debug", "-backend", "native")
-				out, err := exec.Command("timeout", "-k", "5", "120", dwarfdump, "--verify", program).CombinedOutput()
-				if err != nil {
-					t.Errorf("llvm-dwarfdump --verify: %v\n%s", err, tail(out))
-				}
-				// A warning is a finding too: an entry that says that it has
-				// children and has none, and the like. In a program that has
-				// the unit of the compiler alone: the unit that gcc writes for
-				// a file of C has warnings of its own.
-				if bytes.Contains(out, []byte("unit: 1 / 1,")) && bytes.Contains(out, []byte("warning:")) {
-					t.Errorf("llvm-dwarfdump --verify has warnings:\n%s", tail(out))
-				}
+				verifyDebug(t, dwarfdump, program)
 			})
 		}
 	})
+}
+
+// verifyDebug asks dwarfdump to check the debug information of the program.
+func verifyDebug(t *testing.T, dwarfdump, program string) {
+	t.Helper()
+	out, err := exec.Command("timeout", "-k", "5", "120", dwarfdump, "--verify", program).CombinedOutput()
+	if err != nil {
+		t.Errorf("dwarfdump --verify: %v\n%s", err, tail(out))
+	}
+	// A warning is a finding too: an entry that says that it has children and
+	// has none, and the like. In a program that has the unit of the compiler
+	// alone: the unit that gcc writes for a file of C has warnings of its own.
+	if bytes.Contains(out, []byte("unit: 1 / 1,")) && bytes.Contains(out, []byte("warning:")) {
+		t.Errorf("dwarfdump --verify has warnings:\n%s", tail(out))
+	}
+}
+
+// TestDebugKernel is TestDebugVerify and TestDebugFrames for the kernel, which
+// the native backend builds on any machine, also on one that it writes no other
+// programs for.
+func TestDebugKernel(t *testing.T) {
+	dwarfdump := needDwarfdump(t)
+	kernel := buildKernel(t, testutil.BuildCompiler(t), "-debug")
+	f, err := elf.Open(kernel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	if f.Section(".debug_info") == nil {
+		t.Fatal("the kernel has no debug information")
+	}
+	verifyDebug(t, dwarfdump, kernel)
+	checkFrames(t, dwarfdump, kernel)
 }
 
 // tail returns the end of what a tool said, so that a long report does not
@@ -92,13 +127,20 @@ func tail(out []byte) string {
 // debugger tests: every function has an entry of the table of frames that
 // covers it, and the entries are as the native backend writes its frames.
 func TestDebugFrames(t *testing.T) {
-	dwarfdump := needTool(t, "llvm-dwarfdump")
 	testutil.NeedNative(t)
+	dwarfdump := needDwarfdump(t)
 	compiler := testutil.BuildCompiler(t)
 	program := testutil.BuildProgram(t, compiler, filepath.Join(debugDir, "lines"), "-debug", "-backend", "native")
+	checkFrames(t, dwarfdump, program)
+}
+
+// checkFrames asks dwarfdump for the table of frames of the program: it has the
+// entries of a function with a frame of the native backend.
+func checkFrames(t *testing.T, dwarfdump, program string) {
+	t.Helper()
 	out, err := exec.Command("timeout", "-k", "5", "60", dwarfdump, "--debug-frame", program).CombinedOutput()
 	if err != nil {
-		t.Fatalf("llvm-dwarfdump --debug-frame: %v\n%s", err, tail(out))
+		t.Fatalf("dwarfdump --debug-frame: %v\n%s", err, tail(out))
 	}
 	text := string(out)
 	for _, want := range []string{

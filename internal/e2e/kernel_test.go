@@ -65,24 +65,34 @@ func TestKernel(t *testing.T) {
 	}
 }
 
+// kernelBase is the address that buildKernel puts the kernel at.
+const kernelBase = 0x100000
+
+// buildKernel builds the example examples/kernel with the native backend and the
+// flags given, as its run.sh does, and returns the path of the executable.
+func buildKernel(t *testing.T, compiler string, flags ...string) string {
+	t.Helper()
+	kernel := filepath.Join(t.TempDir(), "kernel.elf")
+	args := append([]string{"-k", "5", "120", compiler, "build", "-no-cache", "-target", "freestanding/amd64", "-backend", "native",
+		"-entry", "start32", "-base", fmt.Sprintf("%#x", kernelBase), "-o", kernel}, flags...)
+	cmd := exec.Command("timeout", append(args, filepath.Join(examplesDir, "kernel"))...)
+	cmd.Env = testutil.CompilerEnv(compiler)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("varemara build: %v\n%s", err, out)
+	}
+	return kernel
+}
+
 // TestKernelBuild builds the example examples/kernel natively twice, on any
 // machine and without the emulator: the kernel is an executable for x86-64 that
 // starts at the base that the build gives it or behind it, and the two are the
 // same bytes. It is the one program that a machine that is not Linux on x86-64
 // builds with the native backend.
 func TestKernelBuild(t *testing.T) {
-	const base = 0x100000
 	compiler := testutil.BuildCompiler(t)
 	var built [2][]byte
 	for i := range built {
-		kernel := filepath.Join(t.TempDir(), "kernel.elf")
-		cmd := exec.Command("timeout", "-k", "5", "120", compiler, "build", "-no-cache", "-target", "freestanding/amd64", "-backend", "native",
-			"-entry", "start32", "-base", fmt.Sprintf("%#x", base), "-o", kernel, filepath.Join(examplesDir, "kernel"))
-		cmd.Env = testutil.CompilerEnv(compiler)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("varemara build: %v\n%s", err, out)
-		}
-		data, err := os.ReadFile(kernel)
+		data, err := os.ReadFile(buildKernel(t, compiler))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -95,8 +105,8 @@ func TestKernelBuild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.Type != elf.ET_EXEC || f.Machine != elf.EM_X86_64 || f.Entry < base {
-		t.Errorf("the kernel is a file %v for %v that starts at %#x, want an executable for x86-64 from %#x on", f.Type, f.Machine, f.Entry, base)
+	if f.Type != elf.ET_EXEC || f.Machine != elf.EM_X86_64 || f.Entry < kernelBase {
+		t.Errorf("the kernel is a file %v for %v that starts at %#x, want an executable for x86-64 from %#x on", f.Type, f.Machine, f.Entry, kernelBase)
 	}
 }
 
