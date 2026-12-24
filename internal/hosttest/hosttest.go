@@ -7,6 +7,8 @@ package hosttest
 import (
 	"context"
 	"debug/macho"
+	stderrors "errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -14,6 +16,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -88,7 +91,9 @@ func Timed(t testing.TB, seconds int, program string, args ...string) *exec.Cmd 
 
 func timed(ctx context.Context, tool string, seconds int, program string, args []string) *exec.Cmd {
 	if path, err := exec.LookPath(tool); err == nil {
-		return exec.Command(path, append([]string{"-k", "5", strconv.Itoa(seconds), program}, args...)...)
+		cmd := exec.Command(path, append([]string{"-k", "5", strconv.Itoa(seconds), program}, args...)...)
+		cmd.WaitDelay = outputDelay
+		return cmd
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(seconds)*time.Second)
 	cmd := exec.CommandContext(ctx, program, args...)
@@ -96,9 +101,47 @@ func timed(ctx context.Context, tool string, seconds int, program string, args [
 		cancel()
 		return cmd.Process.Kill()
 	}
-	cmd.WaitDelay = 5 * time.Second // what the program started may hold its output open
+	cmd.WaitDelay = outputDelay
 	return cmd
 }
+
+// outputDelay is how long the output of a program is read after its end: what
+// it started may hold that open, and so may a program that no signal ends, which
+// a Mac has when Rosetta does not answer.
+const outputDelay = 5 * time.Second
+
+// NoIntel says why this Mac runs no program for x86-64 that was just built, or
+// returns "". A program of the system is no proof: Rosetta has translated it before,
+// and runs it even when it does not come to an end with a new one. The machine is
+// asked once, since a Mac whose Rosetta does not answer takes 15 seconds to say so.
+func NoIntel(t testing.TB) string {
+	t.Helper()
+	why, err := noIntel()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return why
+}
+
+var noIntel = sync.OnceValues(func() (why string, err error) {
+	dir, err := os.MkdirTemp("", "intel")
+	if err != nil {
+		return "", err
+	}
+	defer func() { err = stderrors.Join(err, os.RemoveAll(dir)) }()
+	source, program := filepath.Join(dir, "intel.c"), filepath.Join(dir, "intel")
+	if err := os.WriteFile(source, []byte("int main(void) { return 42; }\n"), 0o600); err != nil {
+		return "", err
+	}
+	if out, err := exec.Command("clang", "-arch", "x86_64", "-o", program, source).CombinedOutput(); err != nil {
+		return fmt.Sprintf("clang builds no program for x86-64: %v\n%s", err, out), nil
+	}
+	cmd := timed(context.Background(), "timeout", 10, program, nil)
+	if err := cmd.Run(); cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 42 {
+		return fmt.Sprintf("this Mac runs no new program for x86-64 (Rosetta is not installed, or does not answer): %v", err), nil
+	}
+	return "", nil
+})
 
 // RunsLinuxAMD64 reports whether this machine runs programs for Linux on x86-64.
 func RunsLinuxAMD64() bool { return runtime.GOOS == "linux" && runtime.GOARCH == "amd64" }
@@ -217,8 +260,8 @@ func TwinCC(t testing.TB, cc string) (compiler, twin string) {
 	if runtime.GOOS != "darwin" {
 		return compiler, ""
 	}
-	if err := exec.Command("/usr/bin/arch", "-x86_64", "/usr/bin/true").Run(); err != nil {
-		t.Logf("this Mac runs no program for x86-64 (Rosetta is not installed?): %v", err)
+	if why := NoIntel(t); why != "" {
+		t.Log(why)
 		return compiler, ""
 	}
 	dir := t.TempDir()

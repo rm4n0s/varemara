@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/rm4n0s/varemara/internal/cgen"
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/lower"
 )
 
@@ -149,11 +150,11 @@ func other(x int32) int32 { return abs(x) + dprintf(x, nil, x) + execl(nil, nil,
 // Apple's translator runs it for its Intel processors too.
 // covers: VR-0056
 func TestVariadicCalls(t *testing.T) {
-	needCCs(t)
+	ccs := needCCs(t)
 	kinds := [][]string{{"-O0"}, {"-O2"}}
 	if runtime.GOOS == "darwin" && runtime.GOARCH == "arm64" {
-		if err := exec.Command("arch", "-x86_64", "/usr/bin/true").Run(); err != nil {
-			t.Logf("not run for x86-64, which needs Apple's translator: %v", err)
+		if why := hosttest.NoIntel(t); why != "" {
+			t.Logf("not run for x86-64: %s", why)
 		} else {
 			kinds = append(kinds, []string{"-O0", "-arch", "x86_64"}, []string{"-O2", "-arch", "x86_64"})
 		}
@@ -178,7 +179,7 @@ func TestVariadicCalls(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		for _, cc := range []string{"gcc", "clang"} {
+		for _, cc := range ccs {
 			for _, kind := range kinds {
 				object, program := filepath.Join(dir, "a.o"), filepath.Join(dir, "a")
 				if out, err := exec.Command(cc, append(append(slices.Clone(flags), kind...), "-c", "-o", object, piece)...).CombinedOutput(); err != nil {
@@ -187,7 +188,7 @@ func TestVariadicCalls(t *testing.T) {
 				if out, err := exec.Command(cc, append([]string{"-std=c11", "-o", program, main, object}, kind...)...).CombinedOutput(); err != nil {
 					t.Fatalf("%s, %s %s: %v\n%s", mode, cc, kind, err, out)
 				}
-				out, err := exec.Command("timeout", "-k", "5", "20", program).CombinedOutput()
+				out, err := hosttest.Timed(t, 20, program).CombinedOutput()
 				if err != nil || string(out) != want {
 					t.Errorf("%s, %s %s: %v, %q, want %q", mode, cc, kind, err, out, want)
 				}
