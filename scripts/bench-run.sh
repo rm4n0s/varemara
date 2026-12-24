@@ -88,15 +88,18 @@ for dir in testdata/bench/*/; do
 done
 
 # buildAll <flags> <directories...>: builds each program, as many at the same
-# time as the machine has processors, without the cache.
+# time as the machine has processors, without the cache. It fails when one of
+# them does not build: the time of an error is not that of a build. (set -e does
+# not hold in here, since the caller asks for the exit code.)
 buildAll() {
-    local flags=$1
+    local flags=$1 code=0
     shift
     mkdir -p "$work/all"
     # shellcheck disable=SC2086
     printf '%s\0' "$@" | xargs -0 -n 1 -P "$(processors)" sh -c \
-        '"$1" build -no-cache -no-debug $2 -o "$3/$(echo "$4" | tr / _)" "$4"' sh "$varemara" "$flags" "$work/all"
+        '"$1" build -no-cache -no-debug $2 -o "$3/$(echo "$4" | tr / _)" "$4"' sh "$varemara" "$flags" "$work/all" || code=1
     rm -rf "$work/all"
+    return $code
 }
 
 # The kernel is no program for this machine, and a program with flags of its
