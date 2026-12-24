@@ -136,10 +136,19 @@ func other(x int32) int32 { return abs(x) + dprintf(x, nil, x) }
 
 // TestVariadicCalls builds variadicSource with C that reads the arguments, and
 // runs it: they are where C looks for them, also on a system that has them
-// elsewhere than the arguments of other functions (Apple's arm64).
+// elsewhere than the arguments of other functions (Apple's arm64). A Mac with
+// Apple's translator runs it for its Intel processors too.
 // covers: VR-0056
 func TestVariadicCalls(t *testing.T) {
 	needCCs(t)
+	kinds := [][]string{{"-O0"}, {"-O2"}}
+	if runtime.GOOS == "darwin" && runtime.GOARCH == "arm64" {
+		if err := exec.Command("arch", "-x86_64", "/usr/bin/true").Run(); err != nil {
+			t.Logf("not run for x86-64, which needs Apple's translator: %v", err)
+		} else {
+			kinds = append(kinds, []string{"-O0", "-arch", "x86_64"}, []string{"-O2", "-arch", "x86_64"})
+		}
+	}
 	const want = "-10999999788.5|-5000000000|2.50 %lld\n"
 	opts := cgen.Options{}
 	if runtime.GOOS == "darwin" {
@@ -159,17 +168,17 @@ func TestVariadicCalls(t *testing.T) {
 			}
 		}
 		for _, cc := range []string{"gcc", "clang"} {
-			for _, level := range []string{"-O0", "-O2"} {
+			for _, kind := range kinds {
 				object, program := filepath.Join(dir, "a.o"), filepath.Join(dir, "a")
-				if out, err := exec.Command(cc, append(cgen.Flags(strict), level, "-c", "-o", object, piece)...).CombinedOutput(); err != nil {
-					t.Fatalf("strict %v, %s %s: %v\n%s\n%s", strict, cc, level, err, out, code[strings.Index(code, "/* Functions. */"):])
+				if out, err := exec.Command(cc, append(append(cgen.Flags(strict), kind...), "-c", "-o", object, piece)...).CombinedOutput(); err != nil {
+					t.Fatalf("strict %v, %s %s: %v\n%s\n%s", strict, cc, kind, err, out, code[strings.Index(code, "/* Functions. */"):])
 				}
-				if out, err := exec.Command(cc, "-std=c11", level, "-o", program, main, object).CombinedOutput(); err != nil {
-					t.Fatalf("strict %v, %s %s: %v\n%s", strict, cc, level, err, out)
+				if out, err := exec.Command(cc, append([]string{"-std=c11", "-o", program, main, object}, kind...)...).CombinedOutput(); err != nil {
+					t.Fatalf("strict %v, %s %s: %v\n%s", strict, cc, kind, err, out)
 				}
 				out, err := exec.Command("timeout", "-k", "5", "20", program).CombinedOutput()
 				if err != nil || string(out) != want {
-					t.Errorf("strict %v, %s %s: %v, %q, want %q", strict, cc, level, err, out, want)
+					t.Errorf("strict %v, %s %s: %v, %q, want %q", strict, cc, kind, err, out, want)
 				}
 			}
 		}
