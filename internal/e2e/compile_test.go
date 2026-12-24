@@ -7,13 +7,19 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/rm4n0s/varemara/internal/testutil"
 )
 
+// compiledMark is what a program that noLink made prints.
+const compiledMark = "compiled and not linked"
+
 // noLink is a C compiler that reads the C that it is given, with the flags and
-// the warnings of the build, and links nothing: the program is an empty file.
+// the warnings of the build, and links nothing: the program that it writes is a
+// script that prints compiledMark, so that who runs it sees that the C compiler
+// took the C.
 func noLink(cc string) string {
 	return `#!/bin/sh
 out= last=
@@ -22,8 +28,24 @@ for a in "$@"; do
 	last=$a
 done
 ` + cc + ` -fsyntax-only -Wno-unused-command-line-argument "$@" || exit
-[ -z "$out" ] || : > "$out"
+[ -n "$out" ] || exit 0
+printf '#!/bin/sh\necho "` + compiledMark + `"\n' > "$out" && chmod +x "$out"
 `
+}
+
+// noLinkCC skips the test on a system where programs are linked and run, since
+// instead builds the same with every variant there, and otherwise writes noLink
+// and returns its path.
+func noLinkCC(t *testing.T, instead string) string {
+	t.Helper()
+	if testutil.HasRuntime(t) {
+		t.Skipf("programs are linked and run on this system: %s builds all of these", instead)
+	}
+	cc := filepath.Join(t.TempDir(), "cc")
+	if err := os.WriteFile(cc, []byte(noLink(testutil.AnyCC(t))), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return cc
 }
 
 // linuxC has the test programs whose own C is written for Linux: no C compiler of
@@ -46,13 +68,7 @@ func needLinuxC(t *testing.T, dir string) {
 // test program and of every example, with the warnings of the build as errors.
 // Where a program can be linked, TestRun builds and runs them all.
 func TestCompiles(t *testing.T) {
-	if testutil.HasRuntime(t) {
-		t.Skip("programs are linked and run on this system: TestRun builds all of these")
-	}
-	cc := filepath.Join(t.TempDir(), "cc")
-	if err := os.WriteFile(cc, []byte(noLink(testutil.AnyCC(t))), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	cc := noLinkCC(t, "TestRun")
 	dirs := map[string]string{}
 	for root, prefix := range map[string]string{runDir: "", examplesDir: "examples/"} {
 		mains, err := filepath.Glob(filepath.Join(root, "*", "*.vare"))
@@ -74,10 +90,75 @@ func TestCompiles(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			needLinuxC(t, dirs[name])
 			t.Parallel()
-			args := []string{"-k", "5", "300", compiler, "build", "-no-cache", "-no-debug", "-backend", "c", "-cc", cc, "-o", filepath.Join(t.TempDir(), "program")}
+			program := filepath.Join(t.TempDir(), "program")
+			args := []string{"-k", "5", "300", compiler, "build", "-no-cache", "-no-debug", "-backend", "c", "-cc", cc, "-o", program}
 			args = append(append(args, testutil.ReadFlags(t, dirs[name])...), dirs[name])
 			if out, err := exec.Command("timeout", args...).CombinedOutput(); err != nil {
-				t.Errorf("build: %v\n%.3000s", err, out)
+				t.Fatalf("build: %v\n%.3000s", err, out)
+			}
+			if made, err := os.ReadFile(program); err != nil || !strings.Contains(string(made), compiledMark) {
+				t.Errorf("the C compiler was not asked for the program: %v", err)
+			}
+		})
+	}
+}
+
+// TestCompilesTests is TestCompiles for the packages that TestVaremaraTests
+// runs: the library, the tools, the examples and testdata/vtest. "varemara test"
+// builds the program of the tests of each, and runs what noLink made of it.
+func TestCompilesTests(t *testing.T) {
+	cc := noLinkCC(t, "TestVaremaraTests")
+	dirs, passing := testedPackages(t)
+	compiler := testutil.BuildCompiler(t)
+	for _, dir := range dirs {
+		name := passing[dir]
+		if name == "" {
+			name = filepath.Base(dir)
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			args := []string{"-k", "5", "600", compiler, "test", "-no-cache", "-no-lock", "-backend", "c", "-cc", cc}
+			args = append(append(args, testutil.ReadFlags(t, dir)...), dir)
+			out, err := exec.Command("timeout", args...).CombinedOutput()
+			if err != nil || !strings.Contains(string(out), compiledMark+"\n") {
+				t.Errorf("varemara test: %v\n%.3000s", err, out)
+			}
+		})
+	}
+}
+
+// TestNoLink: the C compilers that link nothing, noLink and noCompile, fail for C
+// that the C compiler does not take, with the flags of the build, and write a
+// program for C that it takes. noCompile looks at the C only when it is told to.
+func TestNoLink(t *testing.T) {
+	cc := testutil.AnyCC(t)
+	const good, warned = "int main(void) { return 0; }\n", "int main(void) { int unused; return 0; }\n"
+	for _, tt := range []struct {
+		name, script, c string
+		fails           bool
+		program         string // what the program is that the script writes
+	}{
+		{"noLink", noLink(cc), good, false, "#!/bin/sh\necho \"" + compiledMark + "\"\n"},
+		{"noLink and a warning", noLink(cc), warned, true, ""},
+		{"noCompile that looks", noCompile(cc, true), good, false, ""},
+		{"noCompile that looks and a warning", noCompile(cc, true), warned, true, ""},
+		{"noCompile that does not look", noCompile(cc, false), warned, false, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			script, source, program := filepath.Join(dir, "cc"), filepath.Join(dir, "program.c"), filepath.Join(dir, "program")
+			for path, text := range map[string]string{script: tt.script, source: tt.c} {
+				if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			out, err := exec.Command(script, "-Wall", "-Werror", "-o", program, source).CombinedOutput()
+			if (err != nil) != tt.fails {
+				t.Fatalf("the C compiler ends with %v, want a failure: %t\n%s", err, tt.fails, out)
+			}
+			made, err := os.ReadFile(program)
+			if (err != nil) != tt.fails || string(made) != tt.program {
+				t.Errorf("the program is %q (%v), want %q", made, err, tt.program)
 			}
 		})
 	}
