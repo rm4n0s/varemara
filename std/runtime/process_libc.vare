@@ -110,15 +110,6 @@ func osSpawn(path *byte, argv, envp **byte, dir *byte, ops []SpawnOp) (int, int)
 	return int(pid), int(e)
 }
 
-// osAwait waits until the child pid has ended, and leaves it as it is.
-func osAwait(pid int32) int {
-	var info [32]uint64
-	if cwaitid(waitPid, pid, unsafe.Pointer(&info), waitExited|waitNowait) < 0 {
-		return errno()
-	}
-	return 0
-}
-
 // vet:borrow status
 // vet:borrow usage
 func osWait4(pid int32, status *int32, usage *Usage) int {

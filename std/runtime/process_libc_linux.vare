@@ -46,3 +46,12 @@ func osPipeWrite(fd int32, p unsafe.Pointer, n int) (int, int) {
 	csigmask(sigSetmask, unsafe.Pointer(&old), nil)
 	return done, e
 }
+
+// osAwait waits until the child pid has ended, and leaves it as it is.
+func osAwait(pid int32) int {
+	var info [32]uint64
+	if cwaitid(waitPid, pid, unsafe.Pointer(&info), waitExited|waitNowait) < 0 {
+		return errno()
+	}
+	return 0
+}

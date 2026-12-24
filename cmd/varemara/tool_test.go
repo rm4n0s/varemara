@@ -256,7 +256,8 @@ func TestToolRunner(t *testing.T) {
 // recorded when VAREMARA_RECORD names a file, as every tool that a user starts.
 // covers: VR-1371 VR-2235
 func TestProfCommand(t *testing.T) {
-	native(t)
+	hosttest.SetOpenCC(t)
+	testutil.NeedRuntime(t)
 	ownCache(t)
 	record := filepath.Join(t.TempDir(), "prof.rec")
 	t.Setenv("VAREMARA_RECORD", record)

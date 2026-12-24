@@ -69,3 +69,31 @@ func osPipeWrite(fd int32, p unsafe.Pointer, n int) (int, int) {
 	cfcntl(fd, F_SETNOSIGPIPE, 1)
 	return osWriteSome(fd, p, n)
 }
+
+// osAwait waits until the child pid has ended, and leaves it as it is. waitid does not
+// do on macOS: it can miss the end of a child that was stopped (Go's issue 19314).
+// A queue of events tells the end instead, and says ESRCH of a child that has ended
+// before it was asked, for which there is nothing to wait. waitid only says before that
+// whether pid is a child.
+func osAwait(pid int32) int {
+	var info [32]uint64
+	if cwaitid(waitPid, pid, unsafe.Pointer(&info), waitExited|waitNowait|waitNohang) < 0 {
+		return errno()
+	}
+	fd := ckqueue()
+	if fd < 0 {
+		return errno()
+	}
+	e := 0
+	watch := keventArgs{ident: uintptr(pid), filter: EVFILT_PROC, flags: EV_ADD, fflags: NOTE_EXIT}
+	if cfcntl(fd, F_SETFD, FD_CLOEXEC) < 0 || ckevent(fd, unsafe.Pointer(&watch), 1, unsafe.Pointer(&watch), 1, nil) < 0 {
+		e = errno()
+	} else if watch.flags&EV_ERROR != 0 {
+		e = watch.data
+	}
+	osClose(fd)
+	if e == ESRCH {
+		return 0
+	}
+	return e
+}
