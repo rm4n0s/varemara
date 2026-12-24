@@ -1,6 +1,8 @@
 package build
 
 import (
+	"debug/elf"
+	"debug/macho"
 	"os"
 	"path/filepath"
 	"strings"
@@ -175,13 +177,43 @@ func freestandingC(cc, mode, work string, opts Options, srcs, assembled []string
 	assembled = append(assembled, srcs[1:]...)
 	srcs = srcs[:1]
 	if len(assembled) == 0 {
-		return RunCC(cc, flags, srcs, opts.Output)
+		if err := RunCC(cc, flags, srcs, opts.Output); err != nil {
+			return err
+		}
+		if err := checkObject(cc, opts.Output); err != nil {
+			_ = os.Remove(opts.Output) // the error says what matters
+			return err
+		}
+		return nil
 	}
 	object := filepath.Join(work, "program.o")
 	if err := RunCC(cc, flags, srcs, object); err != nil {
 		return err
 	}
+	if err := checkObject(cc, object); err != nil {
+		return err
+	}
 	return RunCC(cc, []string{"-nostdlib", "-no-pie", "-r"}, append([]string{object}, assembled...), opts.Output)
+}
+
+// checkObject returns an error when the object file that the C compiler wrote for
+// a freestanding program is one for another machine. A compiler that is made for
+// that machine takes the same flags and says nothing: the clang of a Mac does.
+func checkObject(cc, file string) error {
+	machine := ""
+	if f, err := elf.Open(file); err == nil {
+		if f.Machine != elf.EM_X86_64 {
+			machine = "ELF " + f.Machine.String()
+		}
+		_ = f.Close() // it was only read
+	} else if f, err := macho.Open(file); err == nil {
+		machine = "Mach-O " + f.Cpu.String()
+		_ = f.Close()
+	}
+	if machine == "" {
+		return nil
+	}
+	return errors.New(TagObjectOfOtherMachine, "the C compiler writes object files for another machine than "+TargetFreestanding+": name one for x86-64 and ELF with -cc, or build with -backend native", "cc", cc, "object", machine)
 }
 
 func without(list []string, s string) []string {

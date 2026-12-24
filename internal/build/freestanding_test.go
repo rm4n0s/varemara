@@ -3,6 +3,8 @@ package build
 import (
 	"bytes"
 	"debug/elf"
+	"debug/macho"
+	"encoding/binary"
 	"fmt"
 	"os"
 	"os/exec"
@@ -435,6 +437,63 @@ const (
 	// freeStart is the entry of one, which starts a thread.
 	freeStart = "\nimport \"thread\"\n\n//vare:export\nfunc kmain() {\n\t_, _ = thread.Start(func() cant {})\n}\n"
 )
+
+// TestFreestandingOtherMachine has C compilers that write the object file for
+// another machine, with an assembly file beside the C and without: the build fails
+// and leaves no file, and does not say that it is done.
+func TestFreestandingOtherMachine(t *testing.T) {
+	object := func(machine elf.Machine) string {
+		var b bytes.Buffer
+		header := elf.Header64{Ident: [16]byte{0x7f, 'E', 'L', 'F', 2, 1, 1}, Type: uint16(elf.ET_REL), Machine: uint16(machine), Version: 1, Ehsize: 64, Shentsize: 64}
+		if err := binary.Write(&b, binary.LittleEndian, header); err != nil {
+			t.Fatal(err)
+		}
+		return b.String()
+	}
+	var mach bytes.Buffer
+	if err := binary.Write(&mach, binary.LittleEndian, []uint32{macho.Magic64, uint32(macho.CpuArm64), 0, uint32(macho.TypeObj), 0, 0, 0, 0}); err != nil {
+		t.Fatal(err)
+	}
+	asmFile := map[string]string{"seven_amd64.s": asmSeven}
+	tests := []struct {
+		name, object string
+		files        map[string]string
+		want         string // the machine in the metadata, or "" for a build that is done
+	}{
+		{"x86-64", object(elf.EM_X86_64), nil, ""},
+		{"arm64", object(elf.EM_AARCH64), nil, "ELF EM_AARCH64"},
+		{"a Mac", mach.String(), nil, "Mach-O CpuArm64"},
+		{"a Mac, with assembly", mach.String(), asmFile, "Mach-O CpuArm64"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			work := t.TempDir()
+			dir := asmProgram(t, map[string]string{"main.vare": freeHook})
+			for name, content := range tt.files {
+				write(t, dir, name, content)
+			}
+			// It writes the object to the file behind -o.
+			cc := write(t, work, "cc", "#!/bin/sh\nout= last=\nfor a; do [ \"$last\" = -o ] && out=$a; last=$a; done\n[ -z \"$out\" ] || cp '"+write(t, work, "object", tt.object)+"' \"$out\"\n")
+			if err := os.Chmod(cc, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			output := filepath.Join(work, "kernel.o")
+			_, err := Build(Options{Dir: dir, Output: output, Backend: BackendC, CC: cc, Target: TargetFreestanding})
+			if tt.want == "" {
+				if err != nil {
+					t.Error(err)
+				}
+				return
+			}
+			if meta := wantError(t, err, TagObjectOfOtherMachine, "Build->freestandingC->checkObject.ObjectOfOtherMachine"); meta["object"] != tt.want || meta["cc"] != cc {
+				t.Errorf("metadata %v, want the object %s", meta, tt.want)
+			}
+			if _, err := os.Stat(output); err == nil {
+				t.Error("the object file for another machine is still there")
+			}
+		})
+	}
+}
 
 // TestFreestandingMistakes has programs that cannot be freestanding ones.
 // covers: VR-1127 VR-1141 VR-1126 VR-1128 VR-1130 VR-0060
