@@ -78,14 +78,14 @@ type assembled struct {
 	fixups []Fixup // with the number of sym<n> as the symbol
 }
 
-// gnuAssemble runs GNU as, or clang in its place (hosttest.X86As), on the lines, each of which is one or more
-// instructions, and returns what became of each. The mode is the directive for
+// gnuAssemble runs GNU as, or clang in its place (hosttest.X86As), on the
+// lines, each of which is one or more instructions, and returns what became of each. The mode is the directive for
 // the code of the processor's mode, .code64 or .code32. It skips the test when
 // there is neither.
 func gnuAssemble(t *testing.T, mode string, lines []string) []assembled {
 	t.Helper()
-	command, _ := hosttest.X86As(t)
-	return assembleWith(t, mode, lines, command...)
+	as, _ := hosttest.X86As(t)
+	return assembleWith(t, mode, lines, as...)
 }
 
 // assembleWith is gnuAssemble with another assembler that reads the same syntax:

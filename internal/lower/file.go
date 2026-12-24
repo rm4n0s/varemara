@@ -271,6 +271,9 @@ func (f *fileWriter) function(fn *Func) {
 	f.put(") ", f.typeOf(fn.Result))
 	if fn.Extern != "" {
 		f.put(" extern ", strconv.QuoteToASCII(fn.Extern))
+		if fn.Variadic > 0 {
+			f.put(" variadic ", strconv.Itoa(fn.Variadic))
+		}
 	}
 	if fn.Export != "" {
 		f.put(" export ", strconv.QuoteToASCII(fn.Export))

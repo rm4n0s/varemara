@@ -1,7 +1,11 @@
-package p 28 names
+package p 32 names
 body	function body	func(x int)
 box	type box	generic type box
 constant	constant constant	untyped int
+dprint	function dprint	func(fd int32, format *byte, x int32) int32
+dprintOther	function dprintOther	func(fd int32, format *byte, x int32) int32
+dprintSilent	function dprintSilent	func(fd int32, format *byte, x int32) int32
+dprintWrong	function dprintWrong	func(fd int32, format *byte, x int32) int32
 exported	function exported	func(x int)
 fixed	function fixed	func(a int8, b uint16, c float32, d int64)
 generic	function generic	generic function generic
@@ -27,7 +31,7 @@ twoNumbers	function twoNumbers	func(x int32, y int32)
 variable	variable variable	int
 zero	function zero	func(x int32)
 zeroInFront	function zeroInFront	func(x int32, y int32)
-recorded: 75 defs, 46 uses, 50 types, 21 scopes, 0 initializers
+recorded: 91 defs, 62 uses, 70 types, 25 scopes, 0 initializers
 types
 00007:0012	int16	type	int16
 00009:0011	float32	type	float32
@@ -79,6 +83,26 @@ types
 00112:0014	int	type	int
 00115:0018	1	const 1	untyped int
 00124:0014	int	type	int
+00131:0016	int32	type	int32
+00131:0030	*byte	type	*byte
+00131:0031	byte	type	byte
+00131:0039	int32	type	int32
+00131:0046	int32	type	int32
+00135:0021	int32	type	int32
+00135:0035	*byte	type	*byte
+00135:0036	byte	type	byte
+00135:0044	int32	type	int32
+00135:0051	int32	type	int32
+00138:0022	int32	type	int32
+00138:0036	*byte	type	*byte
+00138:0037	byte	type	byte
+00138:0045	int32	type	int32
+00138:0052	int32	type	int32
+00142:0021	int32	type	int32
+00142:0035	*byte	type	*byte
+00142:0036	byte	type	byte
+00142:0044	int32	type	int32
+00142:0051	int32	type	int32
 defs
 00003:0009	p	-
 00007:0006	short	type short	p.short
@@ -155,6 +179,22 @@ defs
 00120:0018	method	function method	invalid type
 00122:0006	local	function local	func()
 00124:0007	inside	type inside	p.inside
+00131:0006	dprint	function dprint	func(fd int32, format *byte, x int32) int32
+00131:0013	fd	variable fd	int32
+00131:0023	format	variable format	*byte
+00131:0037	x	variable x	int32
+00135:0006	dprintOther	function dprintOther	func(fd int32, format *byte, x int32) int32
+00135:0018	fd	variable fd	int32
+00135:0028	format	variable format	*byte
+00135:0042	x	variable x	int32
+00138:0006	dprintSilent	function dprintSilent	func(fd int32, format *byte, x int32) int32
+00138:0019	fd	variable fd	int32
+00138:0029	format	variable format	*byte
+00138:0043	x	variable x	int32
+00142:0006	dprintWrong	function dprintWrong	func(fd int32, format *byte, x int32) int32
+00142:0018	fd	variable fd	int32
+00142:0028	format	variable format	*byte
+00142:0042	x	variable x	int32
 uses
 00007:0012	int16	type int16	-
 00009:0011	float32	type float32	-
@@ -202,6 +242,22 @@ uses
 00109:0013	int	type int	-
 00112:0014	int	type int	-
 00124:0014	int	type int	-
+00131:0016	int32	type int32	-
+00131:0031	byte	type byte	-
+00131:0039	int32	type int32	-
+00131:0046	int32	type int32	-
+00135:0021	int32	type int32	-
+00135:0036	byte	type byte	-
+00135:0044	int32	type int32	-
+00135:0051	int32	type int32	-
+00138:0022	int32	type int32	-
+00138:0037	byte	type byte	-
+00138:0045	int32	type int32	-
+00138:0052	int32	type int32	-
+00142:0021	int32	type int32	-
+00142:0036	byte	type byte	-
+00142:0044	int32	type int32	-
+00142:0051	int32	type int32	-
 selections
 routes
 slicelits
@@ -240,4 +296,7 @@ initorder
 ../../../testdata/errors/50.2-variadic.vare:115:7: //vare:variadic is for a function with //vare:extern
 ../../../testdata/errors/50.2-variadic.vare:120:18: //vare:variadic is for a function without type parameters: a function of C has one type
 ../../../testdata/errors/50.2-variadic.vare:124:7: //vare:variadic is for a function with //vare:extern
+../../../testdata/errors/50.2-variadic.vare:135:6: the C function dprintf has its ... behind 2 of the parameters of dprint, and behind 1 of those of dprintOther: it begins at one place
+../../../testdata/errors/50.2-variadic.vare:138:6: the function dprintSilent needs //vare:variadic 2: dprint says so of the C function dprintf
+../../../testdata/errors/50.2-variadic.vare:142:6: //vare:variadic takes the number of the parameters before the ... of the C function, 1 to 3 here (found "4")
 exit 1

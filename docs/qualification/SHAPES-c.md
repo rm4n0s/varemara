@@ -26,6 +26,7 @@ global @number int64
 global @pair Pair
 func @runtime_check "runtime.check" (%ctx *Context, %kind int32, %a int64, %b int64, %c int64) void
 func @callee "callee" (%ctx *Context, %x int64) int64
+func @report "report" (%format *uint8, %x int64, %y float64, %z float64, %last *uint8) int32 extern "report" variadic 1
 check @runtime_check
 ```
 
@@ -83,7 +84,7 @@ The parts of a file come in this order:
 
 1. **The head**, the last part of this document: one text for every program.
 2. **The types**: a `typedef` for each struct and each array, then one for each type of the address of a function; then each struct, after the ones that it holds.
-3. **The prototypes** of all functions of the lowered form, and in front of them the one of `vr_panic`. A function of C or of assembly has one under its own name; when two of the lowered form have one name, the first says the types, and a parameter that is a pointer to different things in them is a `void *`.
+3. **The prototypes** of all functions of the lowered form, and in front of them the one of `vr_panic`. A function of C or of assembly has one under its own name; when two of the lowered form have one name, the first says the types, and a parameter that is a pointer to different things in them is a `void *`. One that has `variadic <n>` has `...` in place of the parameters behind the first n.
 4. **`vr_panic`**, which calls the function of the line `check`.
 5. **The variables**: constant bytes with a 0 behind them, then the globals with their values. One whose address stands in the value of another one is declared before all of them. Behind a variable with more names (`name` and `endname`) stands a line for each: `__asm__(".globl vr_cover_end\012\011.set vr_cover_end, runtime_cover_counters + 592"); /* E-21 */`, where the number is the size of the variable, and nothing for a `name`. Such a variable is not `static`, so that a C compiler keeps it.
 6. **The functions**, in the order of the lowered form.
@@ -2201,7 +2202,7 @@ static void storeNothing(Nothing *p) {
 
 ## Calls
 
-The arguments stand in their order. A function that is no name stands in parentheses. A result that nobody takes, or that has no size, is dropped with `(void)`. A call of a function of C whose prototype has other types (The file, 3) converts what it gives and what it gets.
+The arguments stand in their order. A function that is no name stands in parentheses. A result that nobody takes, or that has no size, is dropped with `(void)`. A call of a function of C whose prototype has other types (The file, 3) converts what it gives and what it gets. Behind the `...` of a function of C no prototype converts anything: an argument has the type that the lowered form gives it there, and one that is `NULL`, which may be a plain 0 in C, has its type in front of it.
 
 ```lowered
 func @call "call" (%ctx *Context, %x int64) int64 {
@@ -2230,6 +2231,17 @@ func @callDropped "callDropped" (%ctx *Context, %x int64) void {
 ```c
 static void callDropped(vr_ctx *ctx, int64_t x) {
     (void)callee(ctx, x);
+}
+```
+
+```lowered
+func @callVariadic "callVariadic" (%ctx *Context, %x int64, %y float64) void {
+	call fn(@report)(nil:*uint8, %x, %y, %y, nil:*uint8)
+}
+```
+```c
+static void callVariadic(vr_ctx *ctx, int64_t x, double y) {
+    (void)report(NULL, x, y, y, (uint8_t *)NULL);
 }
 ```
 

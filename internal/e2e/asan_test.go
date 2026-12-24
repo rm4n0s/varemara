@@ -160,6 +160,9 @@ func TestAsanHooksOff(t *testing.T) {
 			if slices.Contains(w.flags, "native") {
 				testutil.NeedNative(t)
 			}
+			if slices.Contains(w.flags, "-sanitize-threads") {
+				testutil.NeedThreadSanitizer(t, w.cc)
+			}
 			program := asanBuild(t, compiler, asanProgram, w.flags...)
 			for _, c := range cases {
 				out, errOut, exit := asanRun(t, program, c)
@@ -396,6 +399,9 @@ func TestAsanArenaOff(t *testing.T) {
 			if slices.Contains(w.flags, "native") {
 				testutil.NeedNative(t)
 			}
+			if slices.Contains(w.flags, "-sanitize-threads") {
+				testutil.NeedThreadSanitizer(t, w.cc)
+			}
 			program := asanBuild(t, compiler, arenaProgram, w.flags...)
 			for _, c := range arenaClean {
 				out, errOut, exit := asanRun(t, program, c.name)
@@ -531,6 +537,9 @@ func TestAsanScopedOff(t *testing.T) {
 			}
 			if slices.Contains(w.flags, "native") {
 				testutil.NeedNative(t)
+			}
+			if slices.Contains(w.flags, "-sanitize-threads") {
+				testutil.NeedThreadSanitizer(t, w.cc)
 			}
 			program := asanBuild(t, compiler, scopedProgram, w.flags...)
 			for _, c := range scopedClean {

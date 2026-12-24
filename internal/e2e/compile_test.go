@@ -91,9 +91,9 @@ func compiledPrograms(t *testing.T) map[string]string {
 func compileProgram(t *testing.T, compiler, cc, dir string, flags ...string) {
 	t.Helper()
 	program := filepath.Join(t.TempDir(), "program")
-	args := append([]string{"-k", "5", "300", compiler, "build", "-no-cache", "-no-debug", "-o", program}, flags...)
+	args := append([]string{"build", "-no-cache", "-no-debug", "-o", program}, flags...)
 	args = append(append(args, "-backend", "c", "-cc", cc), testutil.ReadFlags(t, dir)...)
-	if out, err := exec.Command("timeout", append(args, dir)...).CombinedOutput(); err != nil {
+	if out, err := testutil.Timed(t, 300, compiler, append(args, dir)...).CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%.3000s", err, out)
 	}
 	if made, err := os.ReadFile(program); err != nil || !strings.Contains(string(made), compiledMark) {
@@ -123,7 +123,8 @@ func TestCompiles(t *testing.T) {
 // one of a release has two files when the program has functions of crypto, and
 // the one without vectors has loops. It takes the programs that differ the most:
 // the examples, and the test programs with vectors, with threads and with
-// functions of crypto; and those of TestStrictRelease as strict C for a release.
+// functions of crypto; and those of TestStrictRelease as strict C and in the
+// checked mode for a release.
 func TestCompilesVariants(t *testing.T) {
 	cc := noLinkCC(t, "TestRun")
 	variants := testutil.Variants(t)
@@ -146,12 +147,14 @@ func TestCompilesVariants(t *testing.T) {
 			})
 		}
 	}
-	// What TestStrictRelease runs elsewhere.
+	// What TestStrictRelease and TestCheckedRelease run elsewhere.
 	for _, name := range strictReleased {
-		t.Run(name+"/strict-release", func(t *testing.T) {
-			t.Parallel()
-			compileProgram(t, compiler, cc, dirs[name], "-strict-c", "-release")
-		})
+		for way, flags := range map[string][]string{"strict-release": strictFlags, "checked-release": checkedFlags} {
+			t.Run(name+"/"+way, func(t *testing.T) {
+				t.Parallel()
+				compileProgram(t, compiler, cc, dirs[name], append(slices.Clone(flags), "-release")...)
+			})
+		}
 	}
 }
 
@@ -180,7 +183,8 @@ func importsCrypto(t *testing.T, dir string) bool {
 
 // TestCompilesTests is TestCompiles for the packages that TestVaremaraTests
 // runs: the library, the tools, the examples and testdata/vtest. "varemara test"
-// builds the program of the tests of each, and runs what noLink made of it.
+// builds the program of the tests of each, and runs what noLink made of it, also
+// in the checked mode.
 func TestCompilesTests(t *testing.T) {
 	cc := noLinkCC(t, "TestVaremaraTests")
 	dirs, passing := testedPackages(t)
@@ -193,6 +197,10 @@ func TestCompilesTests(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			compileTests(t, compiler, cc, dir)
+			// The checked mode has no instructions of one processor (SPEC §22.4).
+			if !slices.ContainsFunc(testutil.ReadFlags(t, dir), func(f string) bool { return strings.HasPrefix(f, "-cpu") }) {
+				compileTests(t, compiler, cc, dir, checkedFlags...)
+			}
 		})
 	}
 }
@@ -202,9 +210,9 @@ func TestCompilesTests(t *testing.T) {
 // run what that made of it.
 func compileTests(t *testing.T, compiler, cc, dir string, flags ...string) {
 	t.Helper()
-	args := append([]string{"-k", "5", "600", compiler, "test", "-no-cache", "-no-lock"}, flags...)
+	args := append([]string{"test", "-no-cache", "-no-lock"}, flags...)
 	args = append(append(args, "-backend", "c", "-cc", cc), testutil.ReadFlags(t, dir)...)
-	out, err := exec.Command("timeout", append(args, dir)...).CombinedOutput()
+	out, err := testutil.Timed(t, 600, compiler, append(args, dir)...).CombinedOutput()
 	if err != nil || !strings.Contains(string(out), compiledMark+"\n") {
 		t.Errorf("varemara test: %v\n%.3000s", err, out)
 	}

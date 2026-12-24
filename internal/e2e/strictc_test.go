@@ -266,7 +266,7 @@ func TestStrictTidy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	args := []string{"-k", "5", "900", tidy, "--quiet", "--config={}", "--checks=" + rules.Tidy()}
+	args := []string{"--quiet", "--config={}", "--checks=" + rules.Tidy()}
 	for _, arg := range []string{"-Xclang", "-analyzer-config", "-Xclang", "mode=shallow", "-Xclang", "-analyzer-config", "-Xclang", "max-nodes=4000"} {
 		args = append(args, "--extra-arg="+arg)
 	}
@@ -280,7 +280,7 @@ func TestStrictTidy(t *testing.T) {
 			if _, err := os.Stat(path); err != nil {
 				continue // the program has no such file
 			}
-			out, err := exec.Command("timeout", append(slices.Clone(args), path, "--", "-std=c11", "-fno-builtin", "-w")...).Output()
+			out, err := testutil.Timed(t, 900, tidy, append(slices.Clone(args), path, "--", "-std=c11", "-fno-builtin", "-w")...).Output()
 			if err != nil {
 				t.Errorf("clang-tidy: %v\n%.2000s", err, out)
 			}
@@ -411,8 +411,8 @@ func writeStrict(t *testing.T, flags []string, read func(t *testing.T, b strictB
 				needLinuxC(t, b.dir)
 				t.Parallel()
 				keep := t.TempDir()
-				args := slices.Concat([]string{"-k", "5", "300", compiler, "build"}, flags, []string{"-no-cache", "-cc", cc, "-keep", keep, "-o", filepath.Join(t.TempDir(), "program")}, b.flags)
-				out, err := exec.Command("timeout", append(args, b.dir)...).CombinedOutput()
+				args := slices.Concat([]string{"build"}, flags, []string{"-no-cache", "-cc", cc, "-keep", keep, "-o", filepath.Join(t.TempDir(), "program")}, b.flags)
+				out, err := testutil.Timed(t, 300, compiler, append(args, b.dir)...).CombinedOutput()
 				if err != nil {
 					t.Fatalf("build: %v\n%s", err, out)
 				}
@@ -463,7 +463,7 @@ func TestReadStrictC(t *testing.T) {
 		t.Run(filepath.Base(dir), func(t *testing.T) {
 			t.Parallel()
 			keep := t.TempDir()
-			out, err := exec.Command("timeout", "-k", "5", "300", compiler, "build", "-strict-c", "-cc", cc, "-keep", keep, "-o", filepath.Join(t.TempDir(), "program"), dir).CombinedOutput()
+			out, err := testutil.Timed(t, 300, compiler, "build", "-strict-c", "-cc", cc, "-keep", keep, "-o", filepath.Join(t.TempDir(), "program"), dir).CombinedOutput()
 			if err != nil {
 				t.Fatalf("build: %v\n%s", err, out)
 			}
@@ -502,7 +502,7 @@ func TestStrictGuide(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "main.vare"), blocks[1], 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := exec.Command("timeout", "-k", "5", "300", testutil.BuildCompiler(t), "build", "-strict-c", "-cc", cc, "-keep", keep, "-o", filepath.Join(t.TempDir(), "program"), dir).CombinedOutput(); err != nil {
+	if out, err := testutil.Timed(t, 300, testutil.BuildCompiler(t), "build", "-strict-c", "-cc", cc, "-keep", keep, "-o", filepath.Join(t.TempDir(), "program"), dir).CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
 	code, err := os.ReadFile(filepath.Join(keep, "program.c"))
@@ -540,10 +540,10 @@ func releases(t *testing.T, flags []string) {
 				t.Parallel()
 				dir := filepath.Join(runDir, name)
 				program := filepath.Join(t.TempDir(), "program")
-				if out, err := exec.Command("timeout", slices.Concat([]string{"-k", "5", "300", compiler, "build"}, flags, []string{"-release", "-no-cache", "-cc", cc, "-o", program, dir})...).CombinedOutput(); err != nil {
+				if out, err := testutil.Timed(t, 300, compiler, slices.Concat([]string{"build"}, flags, []string{"-release", "-no-cache", "-cc", cc, "-o", program, dir})...).CombinedOutput(); err != nil {
 					t.Fatalf("build: %v\n%s", err, out)
 				}
-				got, err := exec.Command("timeout", "-k", "5", "60", program).Output()
+				got, err := testutil.Timed(t, 60, program).Output()
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -591,10 +591,10 @@ func TestEndlessLoop(t *testing.T) {
 			if out, err := exec.Command(compiler, append(args, dir)...).CombinedOutput(); err != nil {
 				t.Fatalf("build: %v\n%s", err, out)
 			}
-			cmd := exec.Command("timeout", "-k", "1", "2", program)
+			cmd := testutil.Timed(t, 2, program)
 			out, _ := cmd.CombinedOutput()
-			if code := cmd.ProcessState.ExitCode(); code != 124 || len(out) > 0 {
-				t.Errorf("the loop ends: exit code %d, %q", code, out)
+			if !testutil.TimedOut(cmd.ProcessState) || len(out) > 0 {
+				t.Errorf("the loop ends: %v, %q", cmd.ProcessState, out)
 			}
 		})
 	}

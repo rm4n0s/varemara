@@ -51,8 +51,8 @@ type Variant struct {
 
 // CheckedVariants returns the three ways in which every test program is also
 // built in the checked mode (SPEC §22.4): natively, and through strict C with gcc
-// and with clang. A C compiler that is not here is left out, with a note in the log
-// of the test (CCs).
+// and with clang. A C compiler that is not installed is left out, with a note in
+// the log of the test, and so is a gcc that is clang, as on a Mac (CCs).
 func CheckedVariants(t testing.TB) []Variant {
 	t.Helper()
 	var list []Variant
@@ -212,15 +212,9 @@ func (v Variant) For(dir string) bool {
 // noThreadSanitizer says why no program runs under the thread sanitizer of the C
 // compiler cc, or returns "" when one does: the compiler may have no library for
 // it, and on some systems the sanitizer cannot place its memory and ends the
-// program before main. A machine without the command timeout, which every
-// program of the tests runs under and which older versions of macOS lack, is
-// told that, and not that its sanitizer does not work.
+// program before main.
 func noThreadSanitizer(t testing.TB, cc string) string {
 	t.Helper()
-	timeout, err := exec.LookPath("timeout")
-	if err != nil {
-		return "the command timeout, which the tests run a program with, is not installed, so that " + cc + " was not asked for a program with -fsanitize=thread"
-	}
 	dir := t.TempDir()
 	src := filepath.Join(dir, "probe.c")
 	if err := os.WriteFile(src, []byte("int main(void) { return 0; }\n"), 0o644); err != nil {
@@ -230,10 +224,20 @@ func noThreadSanitizer(t testing.TB, cc string) string {
 	if out, err := exec.Command(cc, "-fsanitize=thread", "-pthread", "-o", program, src).CombinedOutput(); err != nil {
 		return cc + " builds no program with -fsanitize=thread (" + failure(err, out) + ")"
 	}
-	if out, err := exec.Command(timeout, "-k", "5", "30", program).CombinedOutput(); err != nil {
+	if out, err := Timed(t, 30, program).CombinedOutput(); err != nil {
 		return "a program that " + cc + " built with -fsanitize=thread does not run (" + failure(err, out) + ")"
 	}
 	return ""
+}
+
+// NeedThreadSanitizer skips the test on a machine without the C compiler cc, or
+// where no program runs under its thread sanitizer, with the reason.
+func NeedThreadSanitizer(t testing.TB, cc string) {
+	t.Helper()
+	NeedCC(t, cc)
+	if why := noThreadSanitizer(t, cc); why != "" {
+		t.Skip(why)
+	}
 }
 
 // failure returns how a command failed: its error and the first line of what it
@@ -346,7 +350,7 @@ func callsC(t testing.TB, dir string) bool {
 // CompilerEnv returns the environment for a run of the compiler that
 // BuildCompiler made: its cache is beside it, and not that of the user.
 func CompilerEnv(compiler string) []string {
-	return append(os.Environ(), "XDG_CACHE_HOME="+filepath.Join(filepath.Dir(compiler), "cache"))
+	return append(append(os.Environ(), sanitizerEnv()...), "XDG_CACHE_HOME="+filepath.Join(filepath.Dir(compiler), "cache"))
 }
 
 // readAll reads every file under dir, so that the test depends on them:
@@ -561,8 +565,8 @@ func buildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	}
 
 	var stdout, stderr bytes.Buffer
-	cmd := exec.Command("timeout", "-k", "5", "60", program)
-	cmd.Env = append(os.Environ(), PrintFDVar)
+	cmd := Timed(t, 60, program)
+	cmd.Env = append(append(os.Environ(), sanitizerEnv()...), PrintFDVar)
 	// A program with a profile to compare writes it next to itself.
 	profile := ""
 	if _, err := os.Stat(filepath.Join(dir, wantCoverFile)); err == nil {
@@ -577,7 +581,7 @@ func buildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	// Wait fails for every program that does not end with 0: what the
 	// program did is in its state.
 	_ = cmd.Wait()
-	got := Outcome{Output: stdout.Bytes(), Exit: cmd.ProcessState.ExitCode(), Stderr: stderr.Bytes()}
+	got := Outcome{Output: stdout.Bytes(), Exit: ExitCode(cmd.ProcessState), Stderr: stderr.Bytes()}
 	if profile != "" {
 		got.Cover = readOptional(t, profile)
 	}

@@ -325,13 +325,12 @@ func TestVaremaraTests(t *testing.T) {
 		variants = append(variants, testutil.StrictVariants(t)...)
 	}
 	// And in the checked mode (SPEC §22.4), natively and through one C compiler:
-	// TestRun has the other one, where there are two.
+	// TestRun has the other one. It is clang where gcc is not here, as on a Mac.
 	if !*strictOnly {
-		checked := testutil.CheckedVariants(t)
-		both := slices.ContainsFunc(checked, func(v testutil.Variant) bool { return v.Name == "gcc-checked" })
-		for _, v := range checked {
-			if v.Name != "clang-checked" || !both {
-				variants = append(variants, v)
+		for _, v := range testutil.CheckedVariants(t) {
+			variants = append(variants, v)
+			if !v.Native {
+				break
 			}
 		}
 	}

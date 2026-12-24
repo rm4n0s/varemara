@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -82,9 +83,9 @@ int main(void) {
 `
 
 // TestVariadicPrototype: a function with //vare:variadic is declared with the
-// "..." of C behind its first parameters, in both kinds of C; what a call
+// "..." of C behind its first parameters, in every kind of C; what a call
 // gives there has its type written out in the plain one, since no prototype
-// converts it, and so has a nil in both, since NULL may be a 0 in C, which is
+// converts it, and so has a nil in all of them, since NULL may be a 0 in C, which is
 // no pointer there. A function without the directive is declared as it stands, but in
 // strict C for one that is known to have a "...".
 // covers: VR-0056
@@ -107,11 +108,17 @@ func other(x int32) int32 { return abs(x) + dprintf(x, nil, x) + execl(nil, nil,
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	strict := []string{
+		"\ndouble sum(uint8_t *kinds, ...);\n",
+		"\nint32_t snprintf(void *buf, uint64_t n, uint8_t *format, ...);\n",
+		"\nint32_t abs(int32_t x);\n",
+		"\nint32_t dprintf(int32_t fd, uint8_t *format, ...);\n",
+	}
 	for _, tt := range []struct {
-		strict bool
-		want   []string
+		strict, checked bool
+		want            []string
 	}{
-		{false, []string{
+		{false, false, []string{
 			"\ndouble main_sum(uint8_t *kinds, ...) __asm__(\"sum\");\n",
 			"\ndouble main_none(uint8_t *kinds, ...) __asm__(\"sum\");\n",
 			"\nint32_t main_number(uint8_t *buf, uint64_t n, uint8_t *format, ...) __asm__(\"snprintf\");\n",
@@ -121,18 +128,13 @@ func other(x int32) int32 { return abs(x) + dprintf(x, nil, x) + execl(nil, nil,
 			"main_number(buf, UINT64_C(32), long_, (int64_t)(x));",
 			"main_execl(NULL, NULL, (uint8_t *)(NULL));",
 		}},
-		{true, []string{
-			"\ndouble sum(uint8_t *kinds, ...);\n",
-			"\nint32_t snprintf(void *buf, uint64_t n, uint8_t *format, ...);\n",
-			"\nint32_t abs(int32_t x);\n",
-			"\nint32_t dprintf(int32_t fd, uint8_t *format, ...);\n",
-			" execl(NULL, NULL, (uint8_t *)(NULL));",
-		}},
+		{true, false, append(slices.Clone(strict), " execl(NULL, NULL, (uint8_t *)(NULL));")},
+		{true, true, append(slices.Clone(strict), " execl(NULL, NULL, (uint8_t *)NULL);")},
 	} {
-		code := generate(t, path, false, tt.strict)
+		code := generateAs(t, path, false, cgen.Options{StrictC: tt.strict, Checked: tt.checked}, lower.Options{TypedSlices: tt.strict, NoSIMD: tt.checked})
 		for _, want := range tt.want {
 			if strings.Count(code, want) != 1 {
-				t.Errorf("strict %v: the C has %d times %q, want 1", tt.strict, strings.Count(code, want), want)
+				t.Errorf("strict %v, checked %v: the C has %d times %q, want 1", tt.strict, tt.checked, strings.Count(code, want), want)
 			}
 		}
 		if t.Failed() {
@@ -158,14 +160,19 @@ func TestVariadicCalls(t *testing.T) {
 	}
 	const want = "-10999999788.5|-5000000000|2.50 %lld\n"
 	opts := cgen.Options{SymbolPrefix: hostPrefix()}
-	for _, strict := range []bool{false, true} {
-		opts.StrictC = strict
+	for _, mode := range []string{"plain", "strict", "checked"} {
+		strict := mode != "plain"
+		opts.StrictC, opts.Checked = strict, mode == "checked"
+		flags := cgen.Flags(strict)
+		if opts.Checked {
+			flags = append(flags, cgen.CheckedWarnings()...)
+		}
 		dir := t.TempDir()
 		source, piece, main := filepath.Join(dir, "a.vare"), filepath.Join(dir, "a.c"), filepath.Join(dir, "main.c")
 		if err := os.WriteFile(source, []byte(variadicSource), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		code := generateAs(t, source, false, opts, lower.Options{TypedSlices: strict, NoBoundsCheck: true})
+		code := generateAs(t, source, false, opts, lower.Options{TypedSlices: strict, NoSIMD: opts.Checked, NoBoundsCheck: true})
 		for file, text := range map[string]string{piece: code, main: variadicMain} {
 			if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
 				t.Fatal(err)
@@ -174,15 +181,15 @@ func TestVariadicCalls(t *testing.T) {
 		for _, cc := range []string{"gcc", "clang"} {
 			for _, kind := range kinds {
 				object, program := filepath.Join(dir, "a.o"), filepath.Join(dir, "a")
-				if out, err := exec.Command(cc, append(append(cgen.Flags(strict), kind...), "-c", "-o", object, piece)...).CombinedOutput(); err != nil {
-					t.Fatalf("strict %v, %s %s: %v\n%s\n%s", strict, cc, kind, err, out, code[strings.Index(code, "/* Functions. */"):])
+				if out, err := exec.Command(cc, append(append(slices.Clone(flags), kind...), "-c", "-o", object, piece)...).CombinedOutput(); err != nil {
+					t.Fatalf("%s, %s %s: %v\n%s\n%s", mode, cc, kind, err, out, code[strings.Index(code, "/* Functions. */"):])
 				}
 				if out, err := exec.Command(cc, append([]string{"-std=c11", "-o", program, main, object}, kind...)...).CombinedOutput(); err != nil {
-					t.Fatalf("strict %v, %s %s: %v\n%s", strict, cc, kind, err, out)
+					t.Fatalf("%s, %s %s: %v\n%s", mode, cc, kind, err, out)
 				}
 				out, err := exec.Command("timeout", "-k", "5", "20", program).CombinedOutput()
 				if err != nil || string(out) != want {
-					t.Errorf("strict %v, %s %s: %v, %q, want %q", strict, cc, kind, err, out, want)
+					t.Errorf("%s, %s %s: %v, %q, want %q", mode, cc, kind, err, out, want)
 				}
 			}
 		}

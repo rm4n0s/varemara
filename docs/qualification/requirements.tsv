@@ -1328,7 +1328,7 @@ VR-1161	14.1	front	in force	the declaration is the contract.
 VR-1162	14.1	front	in force	integers, floats, pointers and `unsafe.Pointer`, and at most one result.
 VR-1163	14.1	both	in force	A struct is passed by a pointer to it;
 VR-1164	14.1	both	in force	it has C's layout (§5).
-VR-1165	14.1	front	in force	A C function with a `...` is declared with the parameters that a call gives it, and `//vare:variadic n` says that the `...` begins behind the first n of them, at least one; a parameter behind it is no integer of 8 or 16 bits and no `float32`, since C passes an `int` or a `double` there.
+VR-1165	14.1	front	in force	A C function with a `...` is declared with the parameters that a call gives it, and `//vare:variadic n` says that the `...` begins behind the first n of them, at least one; a parameter behind it is no integer of 8 or 16 bits and no `float32`, since C passes an `int` or a `double` there, and all declarations of one C function in a package say the same n.
 VR-1166	14.1	both	in force	A string is not passed as it is: it has no zero byte at its end. The package `c` has what a program needs for C: `c.String(s)` makes a copy for C with `context.temp`, `c.GoString(p)` is a view of a string of C, `c.Malloc` and `c.Free` are the memory of the C library, and `c.Errno()` is its `errno`.
 VR-1167	14.1	both	in force	A function of the program that C calls has `//vare:export` (§13.2), and `unsafe.FuncAddr(f)` is what C gets as its function pointer.
 VR-1168	14.1	front	in force	a parameter of a function type is a diagnostic that says so.

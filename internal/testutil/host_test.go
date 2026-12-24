@@ -77,6 +77,18 @@ func TestCCs(t *testing.T) {
 			if !slices.Equal(strict, tt.strict) {
 				t.Errorf("the variants of strict C are %q, want %q", strict, tt.strict)
 			}
+			var checked, wantChecked []string
+			for _, v := range CheckedVariants(t) {
+				if !v.Native { // which has no C compiler
+					checked = append(checked, v.Name)
+				}
+			}
+			for _, cc := range tt.want {
+				wantChecked = append(wantChecked, cc+"-checked")
+			}
+			if !slices.Equal(checked, wantChecked) {
+				t.Errorf("the variants of the checked mode are %q, want %q", checked, wantChecked)
+			}
 			skips := func(need func(t *testing.T)) (skipped bool) {
 				t.Run("need", func(t *testing.T) {
 					defer func() { skipped = t.Skipped() }()
@@ -104,7 +116,7 @@ func TestCCs(t *testing.T) {
 }
 
 // TestNoThreadSanitizer: why no program runs under the thread sanitizer of a C
-// compiler is said as it is, also where the command timeout is what is missing.
+// compiler is said as it is, and a machine without the command timeout asks too.
 func TestNoThreadSanitizer(t *testing.T) {
 	const timeout = "#!/bin/sh\nshift 3\nexec \"$@\"\n"
 	// A C compiler that writes the program given to the path behind -o.
@@ -119,8 +131,9 @@ func TestNoThreadSanitizer(t *testing.T) {
 			"a program that clang built with -fsanitize=thread does not run (exit status 66: FATAL: ThreadSanitizer)"},
 		{"it says nothing", writes("exit 1"), timeout,
 			"a program that clang built with -fsanitize=thread does not run (exit status 1)"},
-		{"no timeout", writes("exit 0"), "",
-			"the command timeout, which the tests run a program with, is not installed, so that clang was not asked for a program with -fsanitize=thread"},
+		{"no timeout", writes("exit 0"), "", ""},
+		{"no timeout and no place", writes("exit 66"), "",
+			"a program that clang built with -fsanitize=thread does not run (exit status 66)"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -136,7 +149,71 @@ func TestNoThreadSanitizer(t *testing.T) {
 			if got := noThreadSanitizer(t, "clang"); got != tt.want {
 				t.Errorf("got  %q\nwant %q", got, tt.want)
 			}
+			skipped := false
+			t.Run("need", func(t *testing.T) {
+				defer func() { skipped = t.Skipped() }()
+				NeedThreadSanitizer(t, "clang")
+			})
+			if want := tt.want != ""; skipped != want {
+				t.Errorf("a test that needs the thread sanitizer is skipped: %t, want %t", skipped, want)
+			}
 		})
+	}
+}
+
+// TestSanitizerEnv: a program of C that a sanitizer reports something in ends with
+// the same exit code on every machine, in the environment that the harness gives the
+// programs of the tests.
+func TestSanitizerEnv(t *testing.T) {
+	const address = `#include <stdlib.h>
+int main(int argc, char **argv) { char *p = malloc(8); (void)argv; free(p); return p[argc]; }
+`
+	const undefined = `#include <limits.h>
+int main(int argc, char **argv) { volatile int x = INT_MAX; (void)argv; x = x + argc; return 0; }
+`
+	const threads = `#include <pthread.h>
+static int n;
+static void *add(void *p) { n++; return p; }
+int main(void) { pthread_t t; if (pthread_create(&t, 0, add, 0)) return 3; n++; pthread_join(t, 0); return 0; }
+`
+	for _, cc := range CCs(t) {
+		for _, tt := range []struct {
+			name, source, flag string
+			env                []string
+			want               int
+		}{
+			{"address", address, "address", sanitizerEnv(), 1},
+			{"address, leaks", address, "address", []string{AsanLeaks()}, 1},
+			{"undefined", undefined, "undefined", sanitizerEnv(), 1},
+			{"thread", threads, "thread", sanitizerEnv(), 66},
+		} {
+			t.Run(cc+"/"+tt.name, func(t *testing.T) {
+				if tt.flag == "thread" {
+					NeedThreadSanitizer(t, cc)
+				}
+				dir := t.TempDir()
+				source, program := filepath.Join(dir, "main.c"), filepath.Join(dir, "main")
+				if err := os.WriteFile(source, []byte(tt.source), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				if out, err := Timed(t, 60, cc, "-g", "-pthread", "-fsanitize="+tt.flag, "-fno-sanitize-recover=undefined", "-o", program, source).CombinedOutput(); err != nil {
+					t.Skipf("%s builds no program with -fsanitize=%s (%s)", cc, tt.flag, failure(err, out))
+				}
+				// The thread sanitizer does not see a race in every run.
+				for attempt := 1; ; attempt++ {
+					cmd := Timed(t, 60, program)
+					cmd.Env = append(os.Environ(), tt.env...)
+					out, _ := cmd.CombinedOutput() // the exit code is looked at
+					code := ExitCode(cmd.ProcessState)
+					if code == tt.want && len(out) > 0 {
+						break
+					}
+					if code != 0 || attempt == 5 {
+						t.Fatalf("the program ends with %d, want %d and a report:\n%s", code, tt.want, out)
+					}
+				}
+			})
+		}
 	}
 }
 
