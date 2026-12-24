@@ -185,13 +185,82 @@ func TestCompilesTests(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			args := []string{"-k", "5", "600", compiler, "test", "-no-cache", "-no-lock", "-backend", "c", "-cc", cc}
-			args = append(append(args, testutil.ReadFlags(t, dir)...), dir)
-			out, err := exec.Command("timeout", args...).CombinedOutput()
-			if err != nil || !strings.Contains(string(out), compiledMark+"\n") {
-				t.Errorf("varemara test: %v\n%.3000s", err, out)
-			}
+			compileTests(t, compiler, cc, dir)
 		})
+	}
+}
+
+// compileTests has "varemara test" build the program of the tests of the
+// package in dir with the flags given and cc, a C compiler that noLink made, and
+// run what that made of it.
+func compileTests(t *testing.T, compiler, cc, dir string, flags ...string) {
+	t.Helper()
+	args := append([]string{"-k", "5", "600", compiler, "test", "-no-cache", "-no-lock"}, flags...)
+	args = append(append(args, "-backend", "c", "-cc", cc), testutil.ReadFlags(t, dir)...)
+	out, err := exec.Command("timeout", append(args, dir)...).CombinedOutput()
+	if err != nil || !strings.Contains(string(out), compiledMark+"\n") {
+		t.Errorf("varemara test: %v\n%.3000s", err, out)
+	}
+}
+
+// TestCompilesOthers is TestCompilesVariants for the programs and the packages
+// that other tests of this package build, and that are skipped where no program
+// can be linked: those of the address sanitizer, of the debuggers, of the heap
+// that says no, of the evidence and of the fuzzer. The programs are written as
+// strict C too, and the packages with evidence.
+func TestCompilesOthers(t *testing.T) {
+	cc := noLinkCC(t, "the test that each belongs to")
+	variants := append(testutil.Variants(t), testutil.StrictVariants(t)...)
+	compiler := testutil.BuildCompiler(t)
+	programs, packages := 0, 0
+	for _, root := range []string{"asan", "debug", "e2e", "coverage", "fuzzrun"} {
+		root = filepath.Join("../../testdata", root)
+		err := filepath.WalkDir(root, func(dir string, d os.DirEntry, err error) error {
+			if err != nil || !d.IsDir() {
+				return err
+			}
+			sources, err := filepath.Glob(filepath.Join(dir, "*.vare"))
+			if err != nil || len(sources) == 0 {
+				return err
+			}
+			name, err := filepath.Rel("../../testdata", dir)
+			if err != nil {
+				return err
+			}
+			if slices.ContainsFunc(sources, func(s string) bool { return strings.HasSuffix(s, "_test.vare") }) {
+				packages++
+				for way, flags := range map[string][]string{
+					"evidence": {"-evidence", filepath.Join(t.TempDir(), "tests.evidence")},
+					"sanitize": {"-sanitize"},
+				} {
+					t.Run(name+"/"+way, func(t *testing.T) {
+						t.Parallel()
+						compileTests(t, compiler, cc, dir, flags...)
+					})
+				}
+				return nil
+			}
+			if !slices.ContainsFunc(sources, func(s string) bool { return strings.Contains(string(readFile(t, s)), "\nfunc main()") }) {
+				return nil // a package that others import
+			}
+			programs++
+			for _, v := range variants {
+				if v.Native || !v.Threads && !v.For(dir) {
+					continue
+				}
+				t.Run(name+"/"+v.Name, func(t *testing.T) {
+					t.Parallel()
+					compileProgram(t, compiler, cc, dir, v.Flags...)
+				})
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if programs == 0 || packages == 0 {
+		t.Errorf("%d programs and %d packages were found", programs, packages)
 	}
 }
 
