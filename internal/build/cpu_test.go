@@ -60,7 +60,7 @@ func TestCPUCheck(t *testing.T) {
 			if err := os.WriteFile(src, []byte("int main(void) { return 7; }\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if err := RunCC(cc, CCFlags(cc, ModePlain), []string{src, object}, program); err != nil {
+			if err := RunCC(cc, CCFlags(cc, ModePlain), []string{src, object}, program, work); err != nil {
 				t.Fatal(err)
 			}
 			cmd := exec.Command(program)

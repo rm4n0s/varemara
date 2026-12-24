@@ -58,7 +58,7 @@ func TestCDirectives(t *testing.T) {
 			[]string{"main.vare:2: the C header cannot be used: "}},
 		{"a header with a mistake", map[string]string{"main.vare": "//vare:include \"bad.h\"\n" + body, "bad.h": "\nint abs(int n)\n"},
 			[]string{"main.vare:1: the C header cannot be used: "}},
-		{"a declaration that does not fit", map[string]string{"main.vare": "//vare:include <stdlib.h>\npackage main\n\n//vare:extern\nfunc abs(n int64) int32\n\nfunc main() {}\n"},
+		{"a declaration that does not fit", map[string]string{"main.vare": "//vare:include <stdlib.h>\n//vare:include \"seven.h\"\npackage main\n\n//vare:extern\nfunc abs(n int64) int32\n\nfunc main() {}\n"},
 			[]string{"main.vare:5: the declaration does not fit the C header: "}},
 	}
 	for _, tt := range tests {
@@ -126,6 +126,45 @@ func TestCFiles(t *testing.T) {
 		})
 		if err != nil || len(diags) > 0 {
 			t.Errorf("%s: %v %v", cc, diags, err)
+		}
+	}
+}
+
+// TestCCWorkDirectory: every C compiler of a build has the directory of the build for its temporary files, so that
+// they go with it when a signal ends the C compiler before it removes them. The compiler is a script that writes
+// down what it was given and calls the real one.
+// covers: VR-3190
+func TestCCWorkDirectory(t *testing.T) {
+	needCC(t)
+	real, err := exec.LookPath("gcc")
+	if err != nil {
+		t.Skip("gcc is not installed")
+	}
+	dir, tmp, tools := t.TempDir(), t.TempDir(), t.TempDir()
+	log := filepath.Join(tools, "log")
+	script := "#!/bin/sh\ncase \" $* \" in *\" -o \"*) echo \"$TMPDIR\" >>'" + log + "';; esac\nexec '" + real + "' \"$@\"\n"
+	cc := filepath.Join(tools, "gcc")
+	if err := os.WriteFile(cc, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, "main.vare", "//vare:include <stdlib.h>\n//vare:include \"seven.h\"\npackage main\n\n//vare:extern\nfunc abs(n int32) int32\n\n//vare:extern\nfunc seven() int32\n\nfunc main() { println(abs(seven())) }\n")
+	write(t, dir, "seven.h", "int seven(void);\n")
+	write(t, dir, "seven.c", "#include \"seven.h\"\nint seven(void) { return 7; }\n")
+	res, err := Build(Options{Dir: dir, Output: filepath.Join(tools, "prog"), Backend: BackendC, CC: cc, TempDir: tmp})
+	if err != nil || res.Diags.Len() > 0 {
+		t.Fatal(err, res.Diags.List())
+	}
+	text, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Fields(string(text))
+	if len(got) != 3 { // the glue, seven.c and the program
+		t.Errorf("the C compiler ran %d times, want 3", len(got))
+	}
+	for _, d := range got {
+		if filepath.Dir(d) != tmp || !strings.HasPrefix(filepath.Base(d), "varemara-build-") {
+			t.Errorf("TMPDIR is %q, want the directory of the build in %s", d, tmp)
 		}
 	}
 }

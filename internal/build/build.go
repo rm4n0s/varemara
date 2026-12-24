@@ -394,7 +394,7 @@ func Build(opts Options) (*Result, error) {
 	if crypto && !apart {
 		flags = cryptoFlags(flags)
 	}
-	return res, RunCC(cc, flags, srcs, opts.Output)
+	return res, RunCC(cc, flags, srcs, opts.Output, work)
 }
 
 // mode returns how the C of the program is built.

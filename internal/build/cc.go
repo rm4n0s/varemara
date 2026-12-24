@@ -158,7 +158,7 @@ func compileCrypto(cc, work string, flags, srcs []string) ([]string, error) {
 		return srcs, nil
 	}
 	object := filepath.Join(work, "crypto.o")
-	if err := RunCC(cc, append(cryptoFlags(flags), "-c"), srcs[i:i+1], object); err != nil {
+	if err := RunCC(cc, append(cryptoFlags(flags), "-c"), srcs[i:i+1], object, work); err != nil {
 		return nil, err
 	}
 	out := slices.Clone(srcs)
@@ -209,7 +209,7 @@ func compileCheck(cc, work, keep string, flags []string, f cpu.Features) (string
 		}
 	}
 	object := filepath.Join(work, "cpu.o")
-	return object, RunCC(cc, append(slices.Clone(flags), "-c"), []string{src}, object)
+	return object, RunCC(cc, append(slices.Clone(flags), "-c"), []string{src}, object, work)
 }
 
 // TagCheckWriteFailed is the tag of the error of Build when it cannot write
@@ -295,12 +295,15 @@ func sanitizers(cc, mode string) []string {
 
 // RunCC runs the C compiler cc with the flags on the files srcs, which
 // may have flags for the linker behind them, and
-// writes the program out. It fails with the tag CCFailed when the
+// writes the program out. What the C compiler writes among the temporary files
+// goes into the directory work. It fails with the tag CCFailed when the
 // compiler does, with what it printed in the metadata "output", cut to
 // 4 KB.
-func RunCC(cc string, flags []string, srcs []string, out string) error {
+func RunCC(cc string, flags []string, srcs []string, out, work string) error {
 	args := append(append(append([]string{}, flags...), "-o", out), srcs...)
-	output, err := exec.Command(cc, args...).CombinedOutput()
+	cmd := exec.Command(cc, args...)
+	cmd.Env = ccEnv(work)
+	output, err := cmd.CombinedOutput()
 	if err != nil {
 		text := string(output)
 		if len(text) > maxCCOutput {
@@ -309,6 +312,14 @@ func RunCC(cc string, flags []string, srcs []string, out string) error {
 		return errors.NewErr(TagCCFailed, err).SetMetadata("cc", cc, "output", text)
 	}
 	return nil
+}
+
+// ccEnv is the environment of a C compiler that writes its temporary files into
+// the directory work, where they go with everything else that a build leaves
+// when a signal ends it (SPEC §16.1): a C compiler that a signal ends has no
+// time to remove its own, or does so when this process has ended.
+func ccEnv(work string) []string {
+	return append(os.Environ(), "TMPDIR="+work)
 }
 
 const (

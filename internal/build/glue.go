@@ -167,7 +167,7 @@ func buildGlue(cc, mode, work, keep string, pkgs []*Package, diags *source.Diagn
 		object := filepath.Join(work, base+".o")
 		args = append(append(args, sanitizers(cc, mode)...), "-c", "-o", object, file)
 		cmd := exec.Command(cc, args...)
-		cmd.Env = append(os.Environ(), "LC_ALL=C")
+		cmd.Env = append(ccEnv(work), "LC_ALL=C")
 		output, err := cmd.CombinedOutput()
 		if err == nil {
 			objects = append(objects, object)

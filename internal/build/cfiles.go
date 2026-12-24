@@ -78,7 +78,7 @@ func compileC(cc, mode string, debug, frames bool, work string, files []string) 
 	var objects []string
 	for i, file := range files {
 		object := filepath.Join(work, strconv.Itoa(i)+"_"+strings.TrimSuffix(filepath.Base(file), ".c")+".o")
-		if err := RunCC(cc, append(flags[:len(flags):len(flags)], "-c"), []string{file}, object); err != nil {
+		if err := RunCC(cc, append(flags[:len(flags):len(flags)], "-c"), []string{file}, object, work); err != nil {
 			return nil, err
 		}
 		objects = append(objects, object)

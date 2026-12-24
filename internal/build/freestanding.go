@@ -175,13 +175,13 @@ func freestandingC(cc, mode, work string, opts Options, srcs, assembled []string
 	assembled = append(assembled, srcs[1:]...)
 	srcs = srcs[:1]
 	if len(assembled) == 0 {
-		return RunCC(cc, flags, srcs, opts.Output)
+		return RunCC(cc, flags, srcs, opts.Output, work)
 	}
 	object := filepath.Join(work, "program.o")
-	if err := RunCC(cc, flags, srcs, object); err != nil {
+	if err := RunCC(cc, flags, srcs, object, work); err != nil {
 		return err
 	}
-	return RunCC(cc, []string{"-nostdlib", "-no-pie", "-r"}, append([]string{object}, assembled...), opts.Output)
+	return RunCC(cc, []string{"-nostdlib", "-no-pie", "-r"}, append([]string{object}, assembled...), opts.Output, work)
 }
 
 func without(list []string, s string) []string {
