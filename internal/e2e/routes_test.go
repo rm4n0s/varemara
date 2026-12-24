@@ -104,6 +104,21 @@ type routesDoc struct {
 	} `json:"unmatched"`
 }
 
+// routesLimit is how many seconds a command of the tests of "varemara routes" may
+// take: it builds the tool, and the program of the tests of each package.
+const routesLimit = 600
+
+// routesCommand returns the command that runs the compiler with the arguments in
+// dir, with a limit, and with the environment of testutil.CompilerEnv: its cache is
+// not that of the user, and the report of a sanitizer ends the program of the tests
+// on a Mac as on Linux.
+func routesCommand(t *testing.T, compiler, dir string, args ...string) *exec.Cmd {
+	t.Helper()
+	cmd := testutil.Timed(t, routesLimit, compiler, args...)
+	cmd.Dir, cmd.Env = dir, testutil.CompilerEnv(compiler)
+	return cmd
+}
+
 // TestRoutesExamples runs "varemara routes" on a copy of each example of route coverage, in
 // a directory outside the checkout and with a cache of its own, which starts empty: the tool is
 // built from the copy of the module tools that the compiler carries. It runs it with the native
@@ -145,9 +160,8 @@ func TestRoutesExamples(t *testing.T) {
 				for i, backend := range backends {
 					out := t.TempDir()
 					report, page, recording := filepath.Join(out, "r.json"), filepath.Join(out, "r.html"), filepath.Join(out, "r.destiny")
-					cmd := exec.Command(compiler, "routes", "-backend", backend, "-func", ex.fn, "-json", report, "-html", page, ".")
-					cmd.Dir = dir
-					cmd.Env = append(os.Environ(), "XDG_CACHE_HOME="+cache, "VAREMARA_RECORD="+recording)
+					cmd := routesCommand(t, compiler, dir, "routes", "-backend", backend, "-func", ex.fn, "-json", report, "-html", page, ".")
+					cmd.Env = append(cmd.Env, "XDG_CACHE_HOME="+cache, "VAREMARA_RECORD="+recording)
 					var stdout, stderr bytes.Buffer
 					cmd.Stdout, cmd.Stderr = &stdout, &stderr
 					if err := cmd.Run(); err != nil {
@@ -284,8 +298,8 @@ func checkRoutesPage(t *testing.T, name, page, kind, route string, before bool) 
 // checks its outcomes.
 func checkRoutesRecording(t *testing.T, name, compiler, cache, recording string, secrets []string) {
 	t.Helper()
-	cmd := exec.Command(compiler, "destiny", "-counts", recording)
-	cmd.Env = append(os.Environ(), "XDG_CACHE_HOME="+cache)
+	cmd := routesCommand(t, compiler, "", "destiny", "-counts", recording)
+	cmd.Env = append(cmd.Env, "XDG_CACHE_HOME="+cache)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%s: varemara destiny: %v\n%s", name, err, out)
@@ -301,7 +315,7 @@ func checkRoutesRecording(t *testing.T, name, compiler, cache, recording string,
 	if counts["main->run->analysed.Analysed"] != 1 || counts["main->run->written.Written"] != 2 {
 		t.Errorf("%s: the recording has %d Analysed and %d Written, want 1 and 2:\n%s", name, counts["main->run->analysed.Analysed"], counts["main->run->written.Written"], out)
 	}
-	dump := exec.Command(compiler, "destiny", recording)
+	dump := routesCommand(t, compiler, "", "destiny", recording)
 	dump.Env = cmd.Env
 	text, err := dump.CombinedOutput()
 	if err != nil {
@@ -363,9 +377,8 @@ func TestRoutesMatrix(t *testing.T) {
 	cache := t.TempDir()
 	run := func(t *testing.T, args ...string) []byte {
 		t.Helper()
-		cmd := exec.Command(compiler, append(append([]string{"routes", "-json", "-"}, args...), "./...")...)
-		cmd.Dir = matrixDir
-		cmd.Env = append(os.Environ(), "XDG_CACHE_HOME="+cache)
+		cmd := routesCommand(t, compiler, matrixDir, append(append([]string{"routes", "-json", "-"}, args...), "./...")...)
+		cmd.Env = append(cmd.Env, "XDG_CACHE_HOME="+cache)
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr
 		if err := cmd.Run(); err != nil {
@@ -532,17 +545,13 @@ func TestRoutesDiagnostics(t *testing.T) {
 	durations := regexp.MustCompile(`\([0-9.]+s\)`)
 	for _, dir := range []string{"../../tools/routes/testdata/mod/untested", "../../tools/routes/testdata/mod/locked", "../../tools/routes/testdata/mod/failing", "../../testdata/coverage/diagnostics/leak"} {
 		t.Run(filepath.Base(dir), func(t *testing.T) {
-			test := exec.Command(compiler, "test", ".")
-			test.Dir = dir
-			test.Env = testutil.CompilerEnv(compiler)
+			test := routesCommand(t, compiler, dir, "test", ".")
 			plain, _ := test.CombinedOutput()
-			cov := exec.Command(compiler, "routes", ".")
-			cov.Dir = dir
-			cov.Env = testutil.CompilerEnv(compiler)
+			cov := routesCommand(t, compiler, dir, "routes", ".")
 			var stdout, stderr bytes.Buffer
 			cov.Stdout, cov.Stderr = &stdout, &stderr
-			if err := cov.Run(); err == nil {
-				t.Fatalf("routes passed:\n%s", stderr.String())
+			if err := cov.Run(); err == nil || testutil.TimedOut(cov.ProcessState) || testutil.TimedOut(test.ProcessState) {
+				t.Fatalf("routes passed, or a command was ended for its time:\n%s", stderr.String())
 			}
 			got := durations.ReplaceAllString(stderr.String(), "(*)")
 			want := durations.ReplaceAllString(string(plain), "(*)")
@@ -554,8 +563,7 @@ func TestRoutesDiagnostics(t *testing.T) {
 	small := filepath.Join(matrixDir, "small")
 	for _, with := range [][]string{nil, {"-evidence", filepath.Join(t.TempDir(), "tests.evidence")}} {
 		profile := filepath.Join(t.TempDir(), "cpu.prof")
-		cmd := exec.Command(compiler, append(append([]string{"test", "-cpuprofile", profile}, with...), small)...)
-		cmd.Env = testutil.CompilerEnv(compiler)
+		cmd := routesCommand(t, compiler, "", append(append([]string{"test", "-cpuprofile", profile}, with...), small)...)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("%v: %v\n%s", cmd.Args, err, out)
 		}
@@ -577,8 +585,7 @@ func TestRoutesOfTheLibrary(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			cmd := exec.Command(compiler, "routes", "-json", "-", c.pattern)
-			cmd.Dir = c.dir
+			cmd := routesCommand(t, compiler, c.dir, "routes", "-json", "-", c.pattern)
 			var stdout, stderr bytes.Buffer
 			cmd.Stdout, cmd.Stderr = &stdout, &stderr
 			if err := cmd.Run(); err != nil {
@@ -627,8 +634,7 @@ func TestRoutesOpenOfTheLibrary(t *testing.T) {
 	dir := filepath.Join(stdDir, "bufio")
 	report := filepath.Join(t.TempDir(), "report.json")
 	for _, args := range [][]string{{"-json", report}, {"-baseline", report, "-fail-on-regression"}} {
-		cmd := exec.Command(compiler, append(append([]string{"routes"}, args...), ".")...)
-		cmd.Dir = dir
+		cmd := routesCommand(t, compiler, dir, append(append([]string{"routes"}, args...), ".")...)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("routes %v: %v\n%s", args, err, out)
 		}
@@ -725,8 +731,8 @@ func TestRoutesManyRoutes(t *testing.T) {
 		limit = ""
 	}
 	for _, args := range [][]string{{"-json", "first.json"}, {"-json", "second.json", "-html", "page.html", "-baseline", "first.json"}} {
-		cmd := exec.Command("sh", append([]string{"-c", limit + `exec "$@"`, "sh", compiler, "routes"}, append(args, "-missing", "-outcomes")...)...)
-		cmd.Dir = dir
+		cmd := testutil.Timed(t, routesLimit, "sh", append([]string{"-c", limit + `exec "$@"`, "sh", compiler, "routes"}, append(args, "-missing", "-outcomes")...)...)
+		cmd.Dir, cmd.Env = dir, testutil.CompilerEnv(compiler)
 		out, err := cmd.CombinedOutput()
 		// The tests pass and the ledger does not: no test asks for a tag.
 		var exit *exec.ExitError

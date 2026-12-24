@@ -24,6 +24,17 @@ import (
 // case is a child of its own and the clean matrix never runs them.
 const asanProgram = "../../testdata/asan/58.1-poison"
 
+// plainCC returns the C compiler of the variant that is built without a flag, for a
+// test that has native variants too: gcc, or clang on a machine whose gcc is clang.
+// It is gcc where there is none, so that testutil.NeedCC skips that variant alone.
+func plainCC(t *testing.T) string {
+	t.Helper()
+	if list := testutil.CCs(t); len(list) > 0 {
+		return list[0]
+	}
+	return "gcc"
+}
+
 // asanBuild builds the program in dir with the flags and returns the path of
 // the executable.
 func asanBuild(t *testing.T, compiler, dir string, flags ...string) string {
@@ -433,12 +444,13 @@ func TestAsanArenaOff(t *testing.T) {
 	}
 	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
+	cc := plainCC(t)
 	ways := []struct {
 		name  string
 		cc    string
 		flags []string
 	}{
-		{"gcc", "gcc", []string{"-backend", "c", "-cc", "gcc"}},
+		{cc, cc, []string{"-backend", "c", "-cc", cc}},
 		{"clang-release", "clang", []string{"-backend", "c", "-cc", "clang", "-release"}},
 		{"clang-threads", "clang", []string{"-backend", "c", "-cc", "clang", "-sanitize-threads"}},
 		{"native", "", []string{"-backend", "native"}},
@@ -572,12 +584,13 @@ func TestAsanScopedOff(t *testing.T) {
 	}
 	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
+	cc := plainCC(t)
 	ways := []struct {
 		name  string
 		cc    string
 		flags []string
 	}{
-		{"gcc", "gcc", []string{"-backend", "c", "-cc", "gcc"}},
+		{cc, cc, []string{"-backend", "c", "-cc", cc}},
 		{"clang-release", "clang", []string{"-backend", "c", "-cc", "clang", "-release"}},
 		{"clang-threads", "clang", []string{"-backend", "c", "-cc", "clang", "-sanitize-threads"}},
 		{"native", "", []string{"-backend", "native"}},

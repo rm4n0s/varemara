@@ -142,7 +142,7 @@ const childrenDir = "../../testdata/coverage/children"
 func TestEvidenceOfChildren(t *testing.T) {
 	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
-	for _, flags := range [][]string{{"-backend", "native"}, {"-backend", "c", "-cc", "gcc"}, {"-backend", "c", "-cc", "clang", "-sanitize"}} {
+	for _, flags := range [][]string{{"-backend", "native"}, {"-backend", "c", "-cc", plainCC(t)}, {"-backend", "c", "-cc", "clang", "-sanitize"}} {
 		v := testutil.Variant{Name: strings.TrimLeft(strings.Join(flags[1:], ""), "-"), Flags: flags, Native: flags[1] == "native"}
 		t.Run(v.Name, func(t *testing.T) {
 			t.Parallel()
