@@ -10,7 +10,7 @@
 #   3. what clang-tidy found in the C of every program (TestStrictTidy), a few minutes of work.
 # The first line comes from "go test -json ./internal/e2e -run '^TestRun$' -args -strict-only",
 # which builds every test program in the strict variants only (gcc-strict, clang-strict,
-# gcc-strict-sanitize); with -from FILE it is read from the output of such a run instead.
+# gcc-strict-sanitize) and says so when none ran, as where the tests skip them; with -from FILE it is read from the output of such a run instead.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
@@ -39,7 +39,11 @@ grep -E '"Action":"(pass|fail)","Package":"[^"]*","Test":"TestRun/programs/[^"]*
 	sed -E 's/.*"Action":"([a-z]+)".*"Test":"TestRun\/programs\/([^"]*)\/[a-z]+-strict[a-z-]*".*/\1 \2/' |
 	awk -v v="$versions" '
 		{ programs[$2] = 1; if ($1 == "fail") failed++ }
-		END { n = 0; for (p in programs) n++; printf "%s with -strict-c: %d programs built and run, %d differences\n", v, n, failed + 0 }'
+		END {
+			n = 0; for (p in programs) n++
+			if (n == 0) { print v " with -strict-c: no program was built and run, so nothing was compared"; exit }
+			printf "%s with -strict-c: %d programs built and run, %d differences\n", v, n, failed + 0
+		}'
 
 # 2. The rules by the kind of their first row, once no row is open.
 exceptions=$(grep -c '^### E-' "$docs/EXCEPTIONS.md" || true)

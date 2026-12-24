@@ -89,6 +89,10 @@ measured() {
 	return "$measured_code"
 }
 
+# on_linux: whether this is Linux, whose tests are the ones that the committed evidence in
+# docs/qualification is of. On another system some are skipped, and what is measured is less.
+on_linux() { [ "$(uname -s)" = Linux ]; }
+
 # is_clang <compiler>: whether it is clang by whatever name: on a Mac, gcc is.
 is_clang() { "$1" -dM -E -x c /dev/null 2>/dev/null | grep '__clang__' >/dev/null; }
 
