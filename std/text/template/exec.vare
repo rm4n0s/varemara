@@ -419,7 +419,7 @@ func (s *state) walk(dot reflect.Value, node parse.Node) flow cant {
 			}
 		}
 	case *parse.RangeNode:
-		try s.walkRange(dot, node)
+		return try s.walkRange(dot, node)
 	case *parse.TemplateNode:
 		try s.walkTemplate(dot, node)
 	case *parse.TextNode:
@@ -529,7 +529,10 @@ func (s *state) oneIteration(r *parse.RangeNode, mark int, index, elem reflect.V
 	return try s.walk(elem, r.List)
 }
 
-func (s *state) walkRange(dot reflect.Value, r *parse.RangeNode) cant {
+// walkRange walks a range. The flow is the one of its {{else}}.
+//
+// vet:borrow r
+func (s *state) walkRange(dot reflect.Value, r *parse.RangeNode) flow cant {
 	s.at(r)
 	defer s.pop(s.mark())
 	piped := try s.evalPipeline(dot, r.Pipe)
@@ -566,13 +569,13 @@ func (s *state) walkRange(dot reflect.Value, r *parse.RangeNode) cant {
 			// Pass element as second value, as we do for channels.
 			f := try s.oneIteration(r, mark, reflect.Value{}, v)
 			if f == flowBreak {
-				return
+				return flowNext
 			}
 		}
 		if !run {
 			break
 		}
-		return
+		return flowNext
 	case reflect.Array, reflect.Slice, reflect.Dynamic:
 		if val.Len() == 0 {
 			break
@@ -580,10 +583,10 @@ func (s *state) walkRange(dot reflect.Value, r *parse.RangeNode) cant {
 		for i := 0; i < val.Len(); i++ {
 			f := try s.oneIteration(r, mark, s.valueOf(i), val.Index(i))
 			if f == flowBreak {
-				return
+				return flowNext
 			}
 		}
-		return
+		return flowNext
 	case reflect.Map:
 		if val.Len() == 0 {
 			break
@@ -592,10 +595,10 @@ func (s *state) walkRange(dot reflect.Value, r *parse.RangeNode) cant {
 		for _, m := range om {
 			f := try s.oneIteration(r, mark, m.Key, m.Value)
 			if f == flowBreak {
-				return
+				return flowNext
 			}
 		}
-		return
+		return flowNext
 	case reflect.Invalid:
 		break // An invalid value is likely a nil map, etc. and acts like an empty map.
 	default:
@@ -604,8 +607,13 @@ func (s *state) walkRange(dot reflect.Value, r *parse.RangeNode) cant {
 		try s.errorf("range can't iterate over %v", showValue(val))
 	}
 	if r.ElseList != nil {
-		_ = try s.walk(dot, r.ElseList)
+		// A {{continue}} there is one of the range around this one. So is a
+		// {{break}}, but Go's walkRange recovers its panic, and it ends only this one.
+		if f := try s.walk(dot, r.ElseList); f == flowContinue {
+			return f
+		}
 	}
+	return flowNext
 }
 
 // keyValue is a key and the value of a map.
