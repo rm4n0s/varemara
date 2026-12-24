@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/testutil"
 )
 
 // lockProgram writes the program of the tests of cant.lock into a new
@@ -543,7 +545,7 @@ func TestTestLock(t *testing.T) {
 	}
 
 	t.Run("a tree of packages", func(t *testing.T) {
-		needRun(t, []string{"test"})
+		testutil.NeedRuntime(t) // the same packages were built above
 		root := t.TempDir()
 		copyDir(t, vtestData+"37.5-lock", filepath.Join(root, "fits"))
 		copyDir(t, vtestData+"37.5-lock-changed", filepath.Join(root, "changed"))
@@ -565,7 +567,7 @@ func TestTestLock(t *testing.T) {
 		{"no directory, a lock that changed", "37.5-lock-changed", 1, []string{"cant.lock: the tree of Pay changed\n", "FAIL\nFAIL\t"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			needRun(t, []string{"test"})
+			testutil.NeedRuntime(t) // the same packages were built above
 			dir := t.TempDir()
 			copyDir(t, vtestData+tt.from, dir)
 			t.Chdir(dir)
@@ -588,7 +590,7 @@ func TestTestLock(t *testing.T) {
 	}
 
 	t.Run("a lock that cannot be read", func(t *testing.T) {
-		needRun(t, []string{"test"})
+		testutil.NeedRuntime(t) // the same packages were built above
 		dir := t.TempDir()
 		copyDir(t, vtestData+"37.5-lock", dir)
 		if err := os.Remove(filepath.Join(dir, cantLockFile)); err != nil {

@@ -14,13 +14,18 @@ import (
 	"github.com/rm4n0s/varemara/internal/testutil"
 )
 
-// onlyNative skips the test on a machine that the native backend does not
-// write programs for.
-func onlyNative(t *testing.T) {
+// onlyNative skips a test that runs a native program on a machine that the
+// native backend does not write programs for. The arguments are the call of
+// "varemara test" whose program the test runs: where TestToldLinux runs the
+// test, that program is built, and only its run is skipped.
+func onlyNative(t *testing.T, args ...string) {
 	t.Helper()
-	if !testutil.Native() {
-		t.Skipf("the native backend writes programs for linux/amd64, and this machine is %s/%s", runtime.GOOS, runtime.GOARCH)
+	if testutil.Native() {
+		return
 	}
+	builtNative(t)
+	buildTests(t, args)
+	hosttest.LinuxAMD64(t, "the program, which was built and not run,")
 }
 
 // nativeHost reports whether the compiler of this package writes programs for its
@@ -37,26 +42,94 @@ func builtNative(t *testing.T) {
 	}
 }
 
-// TestToldLinux runs the tests that builtNative skips on this machine.
+// TestToldLinux runs the tests that builtNative and onlyNative skip on this
+// machine.
 func TestToldLinux(t *testing.T) {
-	hosttest.ToldLinux(t, []string{"builtNative"}, ".", "../../internal/build")
+	hosttest.ToldLinux(t, []string{"builtNative", "onlyNative", "needRun"}, ".", "../../internal/build")
 }
 
-// needRun skips the test when the command with the arguments runs a program and
-// this machine cannot run one: the native backend does not write programs for
-// it, or std/runtime has no layer for its system. What "run" would build with the
-// arguments is built there first.
+// needRun skips the test when the command with the arguments, "run" or "test"
+// and what follows it, runs a program and this machine cannot run one: the
+// native backend does not write programs for it, or std/runtime has no layer for
+// its system. The program is built first, by the native backend in TestToldLinux.
 func needRun(t *testing.T, args []string) {
 	t.Helper()
-	for i, a := range args {
-		if a == build.BackendNative && i > 0 && args[i-1] == "-backend" {
-			onlyNative(t)
+	opts, _, err := buildFlags(args[0], args[1:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opts.Backend == build.BackendNative {
+		builtNative(t)
+	}
+	told := nativeHost() && !testutil.Native()
+	if told && opts.Backend != build.BackendNative {
+		t.Skip("the program is built through C: the test itself does that on this machine")
+	}
+	if told || !hosttest.HasRuntime(t) {
+		if args[0] == "test" {
+			buildTests(t, args)
+		} else {
+			buildInPlace(t, args)
 		}
 	}
-	if args[0] == "run" && !hosttest.HasRuntime(t) {
-		buildInPlace(t, args)
+	if told {
+		hosttest.LinuxAMD64(t, "the program, which was built and not run,")
 	}
 	testutil.NeedRuntime(t)
+}
+
+// buildTests builds the program of a call of "varemara test", with its flags,
+// and does not run it: of "dir/..." the program of every package that has tests,
+// where one with a mistake is left to the test that runs the command.
+func buildTests(t *testing.T, args []string) {
+	t.Helper()
+	opts, fs, err := buildFlags("test", args[1:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opts.Backend == build.BackendC {
+		if opts.CC == "" {
+			opts.CC = testutil.AnyCC(t)
+		}
+		opts.CC = hosttest.OpenCC(t, opts.CC)
+	}
+	opts.Test = true
+	history, err := memHistoryArgs(fs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts.MemSites = memSites(history)
+	if _, err := evidenceArgs(fs, &opts); err != nil {
+		t.Fatal(err)
+	}
+	dirs := []string{fs.Arg(0)}
+	root, tree := strings.CutSuffix(fs.Arg(0), "...")
+	if tree {
+		dirs = nil
+		list, err := build.ListPackages(filepath.Clean(root))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range list {
+			if p.HasTests {
+				dirs = append(dirs, p.Dir)
+			}
+		}
+	}
+	for _, dir := range dirs {
+		opts.Dir, opts.Output = dir, filepath.Join(t.TempDir(), "tests")
+		var stderr bytes.Buffer
+		code, err := runBuild(opts, &stderr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tree && code == exitDiagnostics {
+			continue
+		}
+		if code != exitOK || stderr.Len() != 0 {
+			t.Fatalf("the tests of %s are not built: exit code %d, stderr:\n%s", dir, code, stderr.String())
+		}
+	}
 }
 
 // buildInPlace builds the program of a call of "varemara run", with its flags,

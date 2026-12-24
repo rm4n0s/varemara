@@ -39,7 +39,7 @@ func runBench(t *testing.T, args ...string) (int, string, map[string][]string) {
 // TestBench runs the benchmarks of a package natively: which ones run, and what their lines say.
 // covers: VR-1343
 func TestBench(t *testing.T) {
-	onlyNative(t)
+	onlyNative(t, "test", "-backend", "native", "-bench", ".", withBenchmarks+"/...")
 	native := []string{"-backend", "native", "-benchtime", "100x"}
 	tests := []struct {
 		pattern  string
@@ -111,7 +111,7 @@ type spinRun struct{ turns, setup, timed, untimed float64 }
 // here is a fixed time: the turns and the time are held to what the clock of the benchmark itself measured.
 // covers: VR-1397
 func TestBenchTime(t *testing.T) {
-	onlyNative(t)
+	onlyNative(t, "test", "-backend", "native", "-bench", "Spin", withBenchmarks)
 	const turn, asked = 200 * time.Microsecond, 20 * time.Millisecond
 	for try := 1; ; try++ {
 		code, report, results := runBench(t, "-backend", "native", "-bench", "Spin", "-benchtime", asked.String(), withBenchmarks)

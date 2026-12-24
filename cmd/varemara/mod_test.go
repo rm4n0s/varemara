@@ -80,10 +80,10 @@ func TestModulesBuildAndRun(t *testing.T) {
 	for _, b := range profileBackends {
 		t.Run(b.name, func(t *testing.T) {
 			needCC(t, b.args)
-			needRun(t, b.args)
 			w := newModWorld(t)
-			args := append([]string{"run"}, b.args...)
-			code, stdout, stderr := runCommand(append(args, w.app)...)
+			args := append(append([]string{"run"}, b.args...), w.app)
+			needRun(t, args)
+			code, stdout, stderr := runCommand(args...)
 			if code != exitOK || stdout != "b v1.2.0\n" || stderr != "" {
 				t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 			}

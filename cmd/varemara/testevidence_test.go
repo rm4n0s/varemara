@@ -97,7 +97,7 @@ func TestEvidenceFile(t *testing.T) {
 // TestEvidenceRun: the stream of a run of one package is in the file, and the report on the standard output is that of the run without evidence.
 // covers: VR-2923
 func TestEvidenceRun(t *testing.T) {
-	onlyNative(t)
+	onlyNative(t, "test", "-backend", "native", "-evidence", "s.evidence", evidenceData+"filtered")
 	file := filepath.Join(t.TempDir(), "s.evidence")
 	code, stdout, stderr := runCommand("test", "-backend", "native", "-run", "Kept", "-evidence", file, evidenceData+"filtered")
 	plainCode, plainOut, plainErr := runCommand("test", "-backend", "native", "-run", "Kept", evidenceData+"filtered")

@@ -109,7 +109,6 @@ func TestMemHistoryErrors(t *testing.T) {
 // the default, and with a count a second release is told from a free of an address that is no block, with the exit code of the tests.
 // covers: VR-2500 VR-2506 VR-2533
 func TestMemHistoryCommand(t *testing.T) {
-	testutil.NeedRuntime(t)
 	// The lines of a history with positions (SPEC §27.2, step 55.3), for
 	// TestDoubleFree of testdata/vtest/8.2-leak and of 54.3-history.
 	const doubleFreeLeak = "    double free\n" +
@@ -168,6 +167,7 @@ func TestMemHistoryCommand(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			needCC(t, tt.args)
+			needRun(t, tt.args)
 			var stdout, stderr bytes.Buffer
 			code := run(tt.args, &stdout, &stderr)
 			if code != tt.wantCode {
@@ -197,6 +197,7 @@ func TestMemHistoryCommand(t *testing.T) {
 	}
 
 	t.Run("0 is the default report", func(t *testing.T) {
+		testutil.NeedRuntime(t)
 		var plain, zero, errOut bytes.Buffer
 		codePlain := run([]string{"test", vtestData + "8.2-leak"}, &plain, &errOut)
 		codeZero := run([]string{"test", "-mem-history", "0", vtestData + "8.2-leak"}, &zero, &errOut)
@@ -209,7 +210,6 @@ func TestMemHistoryCommand(t *testing.T) {
 // TestMemHistoryEveryPackage: the count goes to the program of every package
 // of "dir/...", and a package that passes says only "ok".
 func TestMemHistoryEveryPackage(t *testing.T) {
-	testutil.NeedRuntime(t)
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "vare.mod"), []byte("module example.com/hist\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -221,6 +221,7 @@ func TestMemHistoryEveryPackage(t *testing.T) {
 	}
 	args := []string{"test", "-mem-history", "2", "-run", "TestEvicted", root + "/..."}
 	needCC(t, args)
+	needRun(t, args)
 	var stdout, stderr bytes.Buffer
 	code := run(args, &stdout, &stderr)
 	// The file of a position is named with the import path of its package.
