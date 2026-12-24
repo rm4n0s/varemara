@@ -69,6 +69,7 @@ func testPackageWithin(t testing.TB, compiler, dir string, v Variant, buildLimit
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.WaitDelay = outputDelay
 	exit, report, err := runWithin(cmd, buildLimit, runLimit)
 	if err != nil {
 		t.Fatalf("varemara test %s cannot be started: %v", dir, err)

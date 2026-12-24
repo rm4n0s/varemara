@@ -14,6 +14,12 @@ import (
 // Linux, and of macOS from version 27 on.
 const timeoutTool = "timeout"
 
+// outputDelay is how long the output of a program is still read when the program
+// has ended and a process that it left behind holds the output open. Without it
+// the limit of Timed is none for such a process: it may be one that no signal
+// ends, as every new program for x86-64 on a Mac whose Rosetta hangs.
+const outputDelay = 10 * time.Second
+
 // Timed returns the command that runs the program with the arguments and ends
 // it, with all that it started, after so many seconds: under the command timeout,
 // or by a signal of the test on a machine without it, such as a Mac before macOS
@@ -28,14 +34,16 @@ func Timed(t testing.TB, seconds int, program string, args ...string) *exec.Cmd 
 func timed(t testing.TB, tool string, seconds int, program string, args []string) *exec.Cmd {
 	t.Helper()
 	if path, err := exec.LookPath(tool); err == nil {
-		return exec.Command(path, append([]string{"-k", "5", strconv.Itoa(seconds), program}, args...)...)
+		cmd := exec.Command(path, append([]string{"-k", "5", strconv.Itoa(seconds), program}, args...)...)
+		cmd.WaitDelay = outputDelay
+		return cmd
 	}
 	ctx, stop := context.WithTimeout(t.Context(), time.Duration(seconds)*time.Second)
 	t.Cleanup(stop)
 	cmd := exec.CommandContext(ctx, program, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.WaitDelay = 5 * time.Second
+	cmd.WaitDelay = outputDelay
 	return cmd
 }
 
