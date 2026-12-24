@@ -224,12 +224,12 @@ func WriteMachO(w io.Writer, u *Unit) error {
 	for _, v := range []uint32{lcDysymtab, dysymtabSize, 0, count[0], count[0], count[1], count[0] + count[1], count[2]} {
 		f.u32(v)
 	}
-	f.bytes(make([]byte, dysymtabSize-8*4)) // tables that an object file does not have
+	// What is left of the last command is of tables that an object file does not
+	// have. The symbols stand behind start also when no section has bytes.
+	f.padTo(start)
 	for _, s := range sections {
-		if s.offset > 0 {
-			f.padTo(s.offset)
-			f.bytes(s.data)
-		}
+		f.padTo(s.offset) // 0, which the file is past, for one of zeros
+		f.bytes(s.data)
 	}
 	f.align(8)
 	for _, s := range sections {
