@@ -2742,7 +2742,7 @@ Flags:
 |---|---|
 | `-ndk <dir>` | Android's NDK; when left out, the variable `ANDROID_NDK_HOME` of the environment, and then the newest NDK in the directory `ndk` of `ANDROID_HOME` |
 | `-android-api <level>` | the oldest Android that the program runs on; 28 (Android 9) when left out |
-| `-min-os <version>` | the oldest macOS or iOS that the program runs on; macOS 12 and iOS 15 when left out |
+| `-min-os <version>` | the oldest macOS or iOS that the program runs on; macOS 12 and iOS 15 when left out, and an older one is refused, as the flag is for another system (`MinOSRefused`) |
 | `-cc <command>`, `-sysroot <dir>` | for `linux/arm64` through C from another machine: the cross compiler, and where its files of the system are |
 | `-exec "<command>"` | `run` and `test`: start the program through this command, which gets the path of the program and its arguments. Without it a program for another system is started through the runner that the machine has for the target (§23.5), and it is a mistake when there is none |
 

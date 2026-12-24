@@ -30,6 +30,7 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&opts.Target, "target", "", "")
 	fs.StringVar(&opts.Backend, "backend", "", "")
+	fs.StringVar(&opts.MinOS, "min-os", "", "")
 	fs.BoolVar(&opts.Release, "release", false, "")
 	fs.StringVar(&opts.CC, "cc", "", "")
 	fs.BoolVar(&opts.Sanitize, "sanitize", false, "")

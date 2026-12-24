@@ -284,6 +284,7 @@ func TestBuildCommandErrors(t *testing.T) {
 		{"build: the checked mode for a debugger", []string{"build", "-checked", "-debug", buildData + "app"}, tagCheckedClash, "dispatch->cmdBuild->buildFlags.CheckedClash"},
 		{"run: a feature that does not exist", []string{"run", "-cpu", "avx2,mmx3", buildData + "app"}, tagUnknownFeature, "dispatch->cmdRun->buildFlags->cpuFeatures.UnknownFeature"},
 		{"run: another target", []string{"run", "-target", "plan9/mips", buildData + "app"}, build.TagNotImplemented, "dispatch->cmdRun->runBuild->Build.NotImplemented"},
+		{"build: no version of macOS", []string{"build", "-backend", "c", "-min-os", "monterey", buildData + "app"}, build.TagMinOSRefused, "dispatch->cmdBuild->runBuild->Build->systemFlags.MinOSRefused"},
 		{"run: freestanding", []string{"run", "-target", "freestanding/amd64", buildData + "app"}, tagBuildUsage, "dispatch->cmdRun->buildFlags->freestandingFlags.BuildUsage"},
 		{"build: freestanding with a sanitizer", []string{"build", "-target", "freestanding/amd64", "-sanitize", buildData + "app"}, tagBuildUsage, "dispatch->cmdBuild->buildFlags->freestandingFlags.BuildUsage"},
 		{"build: an entry on an operating system", []string{"build", "-entry", "kmain", buildData + "app"}, tagBuildUsage, "dispatch->cmdBuild->buildFlags->freestandingFlags.BuildUsage"},

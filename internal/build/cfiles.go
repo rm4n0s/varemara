@@ -70,12 +70,11 @@ func cFileFlags(cc, mode string, debug, frames bool) []string {
 	return flags
 }
 
-// compileC compiles each file of C into an object file in work, and
-// returns the objects. The files are not the compiler's output: a warning
+// compileC compiles each file of C with the flags into an object file in work,
+// and returns the objects. The files are not the compiler's output: a warning
 // in them is no error. A header is found next to the file that includes it.
 // It fails with the tag CCFailed when a file is wrong.
-func compileC(cc, mode string, debug, frames bool, work string, files []string) ([]string, error) {
-	flags := cFileFlags(cc, mode, debug, frames)
+func compileC(cc string, flags []string, work string, files []string) ([]string, error) {
 	var objects []string
 	for i, file := range files {
 		object := filepath.Join(work, strconv.Itoa(i)+"_"+strings.TrimSuffix(filepath.Base(file), ".c")+".o")

@@ -72,6 +72,7 @@ type Options struct {
 	Keep          string        // -keep: a directory that gets the C that was written, or the sections and the symbols of a native program
 	Backend       string        // -backend: BackendC, BackendNative, or "" for the one of ChooseBackend
 	Target        string        // -target: "<os>/<cpu>", or "" for the machine of the compiler
+	MinOS         string        // -min-os: the oldest macOS that the program runs on, or "" for macOS 12 (SPEC §23.1)
 	Entry         string        // -entry: the symbol that a freestanding program starts at; it is then an executable
 	Base          uint64        // -base: its address in memory, with Entry; 0 is obj.DefaultBase
 	NoBoundsCheck bool          // -no-bounds-check
@@ -120,7 +121,7 @@ type Result struct {
 // only for what the compiler itself could not do: the tags of Load and
 // of LoadTest,
 // NotImplemented for a backend or a target that does not exist yet,
-// WorkDirFailed, CWriteFailed, CCNotFound, CCFailed, ObjectOfOtherMachine, and
+// MinOSRefused, WorkDirFailed, CWriteFailed, CCNotFound, CCFailed, ObjectOfOtherMachine, and
 // the tags of lower.Lower.
 func Build(opts Options) (*Result, error) {
 	res := &Result{Set: source.NewSet(), Diags: &source.Diagnostics{}}
@@ -142,6 +143,10 @@ func Build(opts Options) (*Result, error) {
 	freestanding := opts.Target == TargetFreestanding
 	if opts.Target != "" && opts.Target != host && !freestanding {
 		return res, errors.New(TagNotImplemented, "the targets are the machine of the compiler and "+TargetFreestanding, "target", opts.Target, "host", host)
+	}
+	system, err := systemFlags(opts.Target, runtime.GOOS, opts.MinOS)
+	if err != nil {
+		return res, err
 	}
 	if freestanding {
 		opts.Loader.Layer = LayerFreestanding
@@ -320,11 +325,11 @@ func Build(opts Options) (*Result, error) {
 
 	// What the packages use of C (SPEC §14): the headers first, since a
 	// declaration that does not fit one is a mistake of the program.
-	objects, err := buildGlue(cc, mode, work, opts.Keep, pkgs, res.Diags)
+	objects, err := buildGlue(cc, mode, system, work, opts.Keep, pkgs, res.Diags)
 	if err != nil || res.Diags.Len() > 0 {
 		return res, err
 	}
-	compiled, err := compileC(cc, mode, opts.Debug, profiles(prog), work, cfiles)
+	compiled, err := compileC(cc, append(cFileFlags(cc, mode, opts.Debug, profiles(prog)), system...), work, cfiles)
 	if err != nil {
 		return res, err
 	}
@@ -345,7 +350,7 @@ func Build(opts Options) (*Result, error) {
 	// What the native backend wrote has its own debug information; the C of
 	// the program beside it is the glue that the compiler wrote, which has
 	// none, and the files of the packages, which are compiled one by one.
-	flags := opts.ccFlags(cc, mode, opts.Debug && !isNative)
+	flags := append(opts.ccFlags(cc, mode, opts.Debug && !isNative), system...)
 	if opts.Debug && !isNative {
 		flags = append(flags, debugPaths(work)...)
 	}

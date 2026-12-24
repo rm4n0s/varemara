@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -135,7 +136,7 @@ var cNumbers = map[types.BasicKind]string{
 // The files are compiled as gnu11: a header of the system shows what
 // belongs to POSIX only then. It fails with the tag GlueWriteFailed, and
 // with CCFailed when the C compiler fails and says nothing about the file.
-func buildGlue(cc, mode, work, keep string, pkgs []*Package, diags *source.Diagnostics) ([]string, error) {
+func buildGlue(cc, mode string, system []string, work, keep string, pkgs []*Package, diags *source.Diagnostics) ([]string, error) {
 	var objects []string
 	var limit []string // clang stops after 20 errors by itself
 	for _, p := range pkgs {
@@ -165,7 +166,7 @@ func buildGlue(cc, mode, work, keep string, pkgs []*Package, diags *source.Diagn
 		}
 		args = append(args, limit...)
 		object := filepath.Join(work, base+".o")
-		args = append(append(args, sanitizers(cc, mode)...), "-c", "-o", object, file)
+		args = append(append(append(args, system...), sanitizers(cc, mode)...), "-c", "-o", object, file)
 		cmd := exec.Command(cc, args...)
 		cmd.Env = append(os.Environ(), "LC_ALL=C")
 		output, err := cmd.CombinedOutput()
@@ -194,7 +195,11 @@ func CheckHeaders(ccName string, pkgs []*Package, diags *source.Diagnostics) err
 		return errors.NewErr(TagWorkDirFailed, err)
 	}
 	defer func() { _ = os.RemoveAll(work) }()
-	_, err = buildGlue(cc, ModePlain, work, "", pkgs, diags)
+	system, err := systemFlags("", runtime.GOOS, "")
+	if err != nil {
+		return err
+	}
+	_, err = buildGlue(cc, ModePlain, system, work, "", pkgs, diags)
 	return err
 }
 
