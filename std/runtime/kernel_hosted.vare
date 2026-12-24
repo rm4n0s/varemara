@@ -42,8 +42,35 @@ const (
 	atFdCwd           = -100
 	atSymlinkNoFollow = 0x100
 	atRemoveDir       = 0x200
+	atEaccess         = 0x200
 	atEmptyPath       = 0x1000
 	statxBasicStats   = 0x7ff
+)
+
+// What waitid waits for (one process, by its number) and how: until it has
+// ended, and leaving it as it is.
+const (
+	pPid    = 1
+	wExited = 0x4
+	wNowait = 0x1000000
+)
+
+// What pthread_sigmask does with the set of signals that it is given.
+const (
+	sigBlock   = 0
+	sigUnblock = 1
+	sigSetmask = 2
+)
+
+// The questions of fcntl and ioctl, and the flag of a descriptor.
+const (
+	fSetfd        = 2
+	fGetfl        = 3
+	fSetfl        = 4
+	fDupfdCloexec = 1030
+	fdCloexec     = 1
+	siocgifname   = 0x8910
+	siocgifindex  = 0x8933
 )
 
 // fillStat writes what statx said as a FileStat.

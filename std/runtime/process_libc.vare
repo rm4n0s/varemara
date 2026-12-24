@@ -109,7 +109,7 @@ func osSpawn(path *byte, argv, envp **byte, dir *byte, ops []SpawnOp) (int, int)
 // with P_PID, WEXITED and WNOWAIT.
 func osAwait(pid int32) int {
 	var info [32]uint64
-	if cwaitid(1, pid, unsafe.Pointer(&info), 0x1000004) < 0 {
+	if cwaitid(pPid, pid, unsafe.Pointer(&info), wExited|wNowait) < 0 {
 		return errno()
 	}
 	return 0
@@ -145,25 +145,24 @@ func osPipe(fds *[2]int32) int {
 // with a short count, when the last reader goes in the middle of a write.
 func osPipeWrite(fd int32, p unsafe.Pointer, n int) (int, int) {
 	var mask, old [32]uint64
-	const block, set = 0, 2
 	csigemptyset(unsafe.Pointer(&mask))
 	csigaddset(unsafe.Pointer(&mask), SIGPIPE)
-	csigmask(block, unsafe.Pointer(&mask), unsafe.Pointer(&old))
+	csigmask(sigBlock, unsafe.Pointer(&mask), unsafe.Pointer(&old))
 	done, e := osWriteSome(fd, p, n)
 	if (e == EPIPE || done < n) && csigismember(unsafe.Pointer(&old), SIGPIPE) == 0 {
 		var now [2]int64 // do not wait
 		csigtimedwait(unsafe.Pointer(&mask), nil, unsafe.Pointer(&now))
 	}
-	csigmask(set, unsafe.Pointer(&old), nil)
+	csigmask(sigSetmask, unsafe.Pointer(&old), nil)
 	return done, e
 }
 
-// osExecutable asks for X_OK with the rights that the program has now
-// (AT_FDCWD and AT_EACCESS).
+// osExecutable asks for X_OK, 1 on every system, with the rights that the
+// program has now.
 //
 // vet:borrow path
 func osExecutable(path *byte) int {
-	if cfaccessat(-100, path, 1, 0x200) < 0 {
+	if cfaccessat(atFdCwd, path, 1, atEaccess) < 0 {
 		return errno()
 	}
 	return 0
@@ -290,12 +289,10 @@ func osFchown(fd, uid, gid int32) int {
 	return 0
 }
 
-// The first argument is AT_FDCWD.
-//
 // vet:borrow path
 // vet:borrow times
 func osUtimes(path *byte, times *[4]int64) int {
-	if cutimensat(-100, path, times, 0) < 0 {
+	if cutimensat(atFdCwd, path, times, 0) < 0 {
 		return errno()
 	}
 	return 0

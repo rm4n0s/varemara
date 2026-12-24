@@ -72,18 +72,16 @@ func osSigGet(s int32) (uintptr, int) {
 // been started without.
 func osSigUnblock(s int32) {
 	var mask [16]uint64
-	const unblock = 1
 	csigemptyset(unsafe.Pointer(&mask))
 	csigaddset(unsafe.Pointer(&mask), s)
-	csigmask(unblock, unsafe.Pointer(&mask), nil)
+	csigmask(sigUnblock, unsafe.Pointer(&mask), nil)
 }
 
 // osEventfd makes an eventfd: a descriptor with a counter that a write adds
 // to and a read takes away and waits for. It returns the error number of the
 // system, 0 when the call worked.
 func osEventfd() (int32, int) {
-	const cloexec = 0x80000
-	fd := ceventfd(0, cloexec)
+	fd := ceventfd(0, O_CLOEXEC)
 	if fd < 0 {
 		return 0, errno()
 	}

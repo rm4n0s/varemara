@@ -407,8 +407,7 @@ func Recvmsg(fd int, p, oob []byte, from *SockAddr, flags int) (n, oobn, got, er
 
 // SetNonblock says whether the calls for the descriptor wait.
 func SetNonblock(fd int, on bool) (errno int) {
-	const getFlags, setFlags = 3, 4
-	flags, e := osFcntl(int32(fd), getFlags, 0)
+	flags, e := osFcntl(int32(fd), fGetfl, 0)
 	if e != 0 {
 		return e
 	}
@@ -419,15 +418,14 @@ func SetNonblock(fd int, on bool) (errno int) {
 	if want == flags {
 		return 0
 	}
-	_, e = osFcntl(int32(fd), setFlags, int32(want))
+	_, e = osFcntl(int32(fd), fSetfl, int32(want))
 	return e
 }
 
 // Dup returns another descriptor for what fd is, which the programs that this
 // one starts do not have.
 func Dup(fd int) (copied, errno int) {
-	const dupCloexec = 1030
-	return osFcntl(int32(fd), dupCloexec, 0)
+	return osFcntl(int32(fd), fDupfdCloexec, 0)
 }
 
 // An ifreq is struct ifreq, with the one of its fields that is used here.
@@ -443,7 +441,6 @@ type ifreq struct {
 //
 // vet:borrow name
 func InterfaceIndex(fd int, name string) (index, errno int) {
-	const getIndex = 0x8933
 	var r ifreq
 	if len(name) >= len(r.name) {
 		return 0, EINVAL
@@ -451,15 +448,14 @@ func InterfaceIndex(fd int, name string) (index, errno int) {
 	for i := 0; i < len(name); i++ {
 		r.name[i] = name[i]
 	}
-	e := osIoctl(int32(fd), getIndex, unsafe.Pointer(&r))
+	e := osIoctl(int32(fd), siocgifindex, unsafe.Pointer(&r))
 	return int(r.index), e
 }
 
 // vet:borrow buf
 func InterfaceName(fd, index int, buf *[16]byte) (n, errno int) {
-	const getName = 0x8910
 	r := ifreq{index: int32(index)}
-	if e := osIoctl(int32(fd), getName, unsafe.Pointer(&r)); e != 0 {
+	if e := osIoctl(int32(fd), siocgifname, unsafe.Pointer(&r)); e != 0 {
 		return 0, e
 	}
 	*buf = r.name
