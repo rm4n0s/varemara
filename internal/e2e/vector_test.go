@@ -1,7 +1,6 @@
 package e2e
 
 import (
-	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -397,11 +396,7 @@ func TestCompilesVectorOps(t *testing.T) {
 	for name, flags := range ways {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			program := readFile(t, testutil.BuildLinuxProgram(t, linux, dir, flags...))
-			if again := readFile(t, testutil.BuildLinuxProgram(t, linux, dir, flags...)); !bytes.Equal(program, again) {
-				t.Error("two builds of the program give two files")
-			}
-			checkLinuxProgram(t, program)
+			buildLinuxTwice(t, linux, dir, flags...)
 		})
 	}
 }
