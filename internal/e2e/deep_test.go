@@ -15,13 +15,12 @@ import (
 // into each function with a step (SPEC §27.2). The decoder, the encoder and Free
 // call themselves for each level, and did not fit (step 64.2).
 //
-// It does not fit through Apple's clang 21 on arm64, with the history or without
-// it (measured on 2026-12-24 with a stand-in for the layer of step 50.2): value and
-// object of the decoder take 1.1 KB a level there, of which 224 and 448 bytes are
-// blocks of the sanitizer that -fstack-usage does not count, so that the test needs
-// between 10 and 12 MB. The same program passes when it is linked with
-// -Wl,-stack_size,0x1000000, which gives the main thread 16 MB whatever ulimit
-// says: a sanitized build for macOS needs that flag, or smaller frames.
+// Through Apple's clang 21 on arm64 it needs between 10 and 12 MB, with the history
+// or without it (measured on 2026-12-24 with a stand-in for the layer of step 50.2):
+// value and object of the decoder take 1.1 KB a level there, of which 224 and 448
+// bytes are blocks of the sanitizer that -fstack-usage does not count. A sanitized
+// program for macOS is linked with a stack of 16 MB for that (stackFlags in
+// internal/build), whatever ulimit says, so what is tested there is that stack.
 func TestDeepJSON(t *testing.T) {
 	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
