@@ -392,7 +392,7 @@ func Build(opts Options) (*Result, error) {
 			}
 		}
 		// Only the last command links: the others take no flag for the linker.
-		flags = append(append(flags, sameBytesFlags(work)...), stackFlags(mode)...)
+		flags = append(append(flags, sameBytesFlags(work)...), mainStackFlags(mode)...)
 		if err := RunCC(cc, flags, srcs, opts.Output); err != nil || !symbols {
 			return res, err
 		}

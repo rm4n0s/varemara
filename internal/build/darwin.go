@@ -84,14 +84,14 @@ func sameBytesFlags(work string) []string {
 // 8 MB of any other program, and a whole number of pages of both processors.
 const sanitizeStack = 16 << 20
 
-// stackFlags returns the flags with which the linker of macOS gives the main
+// mainStackFlags returns the flags with which the linker of macOS gives the main
 // thread of a program its stack. The address sanitizer of Apple's clang puts so
 // much room around the variables of a function that code which calls itself for
 // each level of its data fills 8 MB where the same program on Linux does not:
 // encoding/json does for a struct with 9999 levels. The size stands in the
 // program, so "ulimit -s" has no say in it. The stack of the other threads is in
 // threads.c (writeC).
-func stackFlags(mode string) []string {
+func mainStackFlags(mode string) []string {
 	if mode != ModeSanitize {
 		return nil
 	}
