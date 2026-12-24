@@ -72,10 +72,10 @@ func TestEvidence(t *testing.T) {
 func TestEvidenceOfATree(t *testing.T) {
 	dirs := evidencePackages(t)
 	testutil.NeedCC(t)
-	testutil.NeedNative(t)
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	out := filepath.Join(t.TempDir(), "streams")
-	v := testutil.Variant{Name: "native", Flags: []string{"-backend", "native"}, Native: true}
+	v := testutil.Variants(t)[0] // the native backend, or the first C compiler where that writes no programs
 	got := testutil.TestPackageWith(t, compiler, evidenceDir+"/...", v, "-evidence", out)
 	if got.Exit != 1 {
 		t.Errorf("exit code %d, want 1: basic fails, and interrupted ends with 3\n%s", got.Exit, got.Output)

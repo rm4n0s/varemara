@@ -117,7 +117,12 @@ func TestRoutesExamples(t *testing.T) {
 	if len(testutil.Variants(t)) == 0 {
 		t.Skip("no C compiler is installed: gcc or clang is needed for -backend c")
 	}
-	testutil.NeedNative(t) // the two backends are compared
+	testutil.NeedRuntime(t)
+	backends := []string{"native", "c"}
+	if !testutil.Native() {
+		t.Log("the native backend writes no programs for this machine: the reports are checked through C, and compared with no other backend")
+		backends = []string{"c"}
+	}
 	compiler := testutil.BuildCompiler(t)
 	cache := t.TempDir()
 	for _, ex := range routesExamples {
@@ -136,8 +141,8 @@ func TestRoutesExamples(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				var texts, docs [2]string
-				for i, backend := range []string{"native", "c"} {
+				texts, docs := make([]string, len(backends)), make([]string, len(backends))
+				for i, backend := range backends {
 					out := t.TempDir()
 					report, page, recording := filepath.Join(out, "r.json"), filepath.Join(out, "r.html"), filepath.Join(out, "r.destiny")
 					cmd := exec.Command(compiler, "routes", "-backend", backend, "-func", ex.fn, "-json", report, "-html", page, ".")
@@ -160,10 +165,11 @@ func TestRoutesExamples(t *testing.T) {
 					checkRoutesPage(t, name, page, ex.kind, ex.unchecked, stage == "before")
 					checkRoutesRecording(t, name, compiler, cache, recording, ex.secrets)
 				}
-				if texts[0] != texts[1] {
-					t.Errorf("%s: the text of the native backend\n%s\nand of C\n%s", stage, texts[0], texts[1])
+				last := len(backends) - 1
+				if texts[0] != texts[last] {
+					t.Errorf("%s: the text of the native backend\n%s\nand of C\n%s", stage, texts[0], texts[last])
 				}
-				if docs[0] != docs[1] {
+				if docs[0] != docs[last] {
 					t.Errorf("%s: the JSON of the two backends differs beyond the backend", stage)
 				}
 			}
@@ -345,10 +351,14 @@ const matrixDir = "../../testdata/coverage/matrix"
 // the statuses, the counts, the limitations and the paths outside the inventory). The first native run
 // has an empty cache and the second one the same, full: the bytes are the same. With -limit 5 the
 // searches of the dense fixture overflow, the counts of the error routes are partial, and every variant
-// still says the same.
+// still says the same. Where the native backend writes no programs, the first C compiler takes its place.
 func TestRoutesMatrix(t *testing.T) {
 	variants := routesVariants(t)
-	testutil.NeedNative(t) // the two backends are compared
+	testutil.NeedRuntime(t)
+	first := testutil.Variant{Name: "native", Flags: []string{"-backend", "native"}, Native: true}
+	if !testutil.Native() {
+		first, variants = variants[0], variants[1:]
+	}
 	compiler := testutil.BuildCompiler(t)
 	cache := t.TempDir()
 	run := func(t *testing.T, args ...string) []byte {
@@ -363,21 +373,21 @@ func TestRoutesMatrix(t *testing.T) {
 		}
 		return stdout.Bytes()
 	}
-	cold := run(t, "-backend", "native")
-	if hot := run(t, "-backend", "native"); !bytes.Equal(cold, hot) {
+	cold := run(t, first.Flags...)
+	if hot := run(t, first.Flags...); !bytes.Equal(cold, hot) {
 		t.Errorf("the run with a full cache wrote other bytes")
 	}
 	want := normalizeReport(t, cold)
 	checkMatrix(t, cold, false)
-	limited := normalizeReport(t, run(t, "-backend", "native", "-limit", "5"))
+	limited := normalizeReport(t, run(t, append(slices.Clone(first.Flags), "-limit", "5")...))
 	checkMatrix(t, []byte(limited), true)
 	for _, v := range variants {
 		t.Run(v.Name, func(t *testing.T) {
 			if got := normalizeReport(t, run(t, v.Flags...)); got != want {
-				t.Errorf("the report of %s differs from the native one:\n%s\n--- native:\n%s", v.Name, got, want)
+				t.Errorf("the report of %s differs from the one of %s:\n%s\n--- %s:\n%s", v.Name, first.Name, got, first.Name, want)
 			}
 			if got := normalizeReport(t, run(t, append(slices.Clone(v.Flags), "-limit", "5")...)); got != limited {
-				t.Errorf("with -limit 5 the report of %s differs from the native one", v.Name)
+				t.Errorf("with -limit 5 the report of %s differs from the one of %s", v.Name, first.Name)
 			}
 		})
 	}
