@@ -306,8 +306,8 @@ func vecPools() string {
 // that this one has. One program does all of them, on edge values and on
 // 1000 random ones.
 func TestVectorOps(t *testing.T) {
-	testutil.NeedCC(t, "gcc")
 	testutil.NeedNative(t)
+	testutil.NeedCC(t, "gcc")
 	dir := t.TempDir()
 	write := func(name, text string) {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
