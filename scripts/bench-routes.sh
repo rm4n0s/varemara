@@ -32,7 +32,7 @@ if [ $# -eq 0 ]; then
 	set -- testdata/coverage/matrix/small testdata/coverage/matrix/dense testdata/coverage/matrix/recursive testdata/coverage/matrix/threaded
 fi
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+at_exit 'rm -rf "$work"'
 own_cache "$work/cache"
 
 # measure prints "wall cpu peak" of the command: seconds, seconds and megabytes.
@@ -101,3 +101,4 @@ rm -rf "$cache"
 cold=$(measure "$compiler" routes -json "$work/r.json" "$@")
 warm=$(measure "$compiler" routes -json "$work/r.json" "$@")
 echo "all the packages at once: an empty cache $cold, a warm cache $warm (wall s, cpu s, peak MB)"
+finish

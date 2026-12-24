@@ -67,7 +67,7 @@ sizes=("$@")
 [ ${#sizes[@]} -gt 0 ] || sizes=(1000 10000 50000)
 
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+at_exit 'rm -rf "$work"'
 own_cache "$work/cache"
 export VAREMARA_PRINT_FD=1
 go build -o "$work/varemara" ./cmd/varemara
@@ -320,3 +320,4 @@ cost_tables() {
 }
 
 if [ $debug = 1 ]; then cost_tables; else compile_tables; fi
+finish

@@ -28,7 +28,7 @@ need_clock
 runs=5
 
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+at_exit 'rm -rf "$work"'
 own_cache "$work/cache"
 export VAREMARA_PRINT_FD=1
 go build -o "$work/varemara" ./cmd/varemara
@@ -132,3 +132,4 @@ for i in "${!names[@]}"; do
     line+=" $(seconds "$varemara" test -no-cache ${flags[$i]} std/...) |"
 done
 echo "$line"
+finish

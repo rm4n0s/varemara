@@ -24,17 +24,23 @@ if [ "${1:-}" = "-from" ]; then
 else
 	[ $# -eq 0 ] || { echo "usage: scripts/strict-c.sh [-from FILE]" >&2; exit 2; }
 	json=$(mktemp)
-	trap 'rm -f "$json"' EXIT
+	at_exit 'rm -f "$json"'
 	go test -json -count=1 -timeout 600m ./internal/e2e -run '^TestRun$' -args -strict-only > "$json" || true
 fi
 
 # 1. The runs of the strict variants: a leaf "TestRun/programs/<program>/<variant>".
 if is_clang gcc; then
 	gcc="gcc (clang by another name here)"
+elif command -v gcc >/dev/null; then
+	gcc="gcc $(gcc -dumpfullversion)"
 else
-	gcc="gcc $(gcc -dumpfullversion 2>/dev/null || echo '(not installed)')"
+	gcc="gcc (not installed)"
 fi
-versions="$gcc and clang $(clang --version 2>/dev/null | sed -n 's/.*clang version \([0-9.]*\).*/\1/p' | head -1)"
+clang="clang (not installed)"
+if command -v clang >/dev/null; then
+	clang="clang $(clang --version | sed -n 's/.*clang version \([0-9.]*\).*/\1/p' | head -1)"
+fi
+versions="$gcc and $clang"
 grep -E '"Action":"(pass|fail)","Package":"[^"]*","Test":"TestRun/programs/[^"]*-strict(-sanitize)?"' "$json" |
 	sed -E 's/.*"Action":"([a-z]+)".*"Test":"TestRun\/programs\/([^"]*)\/[a-z]+-strict[a-z-]*".*/\1 \2/' |
 	awk -v v="$versions" '
@@ -70,3 +76,4 @@ else
 	tidy=$(go test -count=1 -v -timeout 600m ./internal/e2e -run '^TestStrictTidy$' 2>&1) || true
 	echo "$tidy" | sed -n 's/.*: \(clang-tidy [0-9.]*: the C of .*\)/\1/p' | grep . || { echo "$tidy" | tail -20 >&2; exit 1; }
 fi
+finish

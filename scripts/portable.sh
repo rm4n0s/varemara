@@ -31,6 +31,29 @@ need() {
 	exit 2
 }
 
+# at_exit <command>: runs the command, one that removes what the script made, when the script ends.
+# It takes the place of "trap ... EXIT" in a script with set -e, which then ends with finish: the
+# bash of macOS gives 0 for a script with both set -eu and such a trap that stops at a variable
+# without a value, so one that did not come to its end would pass. This one ends with 2.
+at_exit() {
+	at_exit_command=$1
+	finished=
+	trap '
+		at_exit_code=$?
+		eval "$at_exit_command"
+		if [ "$at_exit_code$finished" = 0 ]; then
+			echo "$(basename "$0"): stopped before its end" >&2
+			at_exit_code=2
+		fi
+		exit "$at_exit_code"' EXIT
+}
+
+# finish: ends the script, which has done its work, with 0.
+finish() {
+	finished=yes
+	exit 0
+}
+
 # processors: how many the machine has.
 processors() { nproc 2>/dev/null || getconf _NPROCESSORS_ONLN; }
 
