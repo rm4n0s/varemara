@@ -186,14 +186,18 @@ func TestELF(t *testing.T) {
 }
 
 // TestReadelf asks the tools of the system: they warn of what is wrong in a
-// header and that Go's reader does not look at.
+// header and that Go's reader does not look at. A Mac has no readelf, and the
+// llvm-objdump of Xcode reads the same tables.
 func TestReadelf(t *testing.T) {
-	path, err := exec.LookPath("readelf")
-	if err != nil {
-		t.Skip("readelf is not installed")
+	args := []string{"readelf", "-hlS", "--syms"}
+	if _, err := exec.LookPath("readelf"); err != nil {
+		if err := exec.Command("xcrun", "-f", "llvm-objdump").Run(); err != nil {
+			t.Skip("neither readelf nor the llvm-objdump of Xcode is installed")
+		}
+		args = []string{"xcrun", "llvm-objdump", "--all-headers", "--disassemble"}
 	}
 	for name, img := range map[string]*Image{"small": {Text: exit42}, "sections": hello(ExeOptions{})} {
-		cmd := exec.Command(path, "-hlS", "--syms", writeExe(t, img, ExeOptions{}))
+		cmd := exec.Command(args[0], append(slices.Clone(args[1:]), writeExe(t, img, ExeOptions{}))...)
 		cmd.Env = append(os.Environ(), "LC_ALL=C")
 		out, err := cmd.CombinedOutput()
 		if err != nil || strings.Contains(string(out), "arning") || strings.Contains(string(out), "rror") {

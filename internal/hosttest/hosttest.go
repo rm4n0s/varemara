@@ -160,6 +160,37 @@ func ObjectCC(t testing.TB, cc string) string {
 	return script
 }
 
+// objectLinker is a C compiler that compiles and links nothing: what it is asked
+// to link is the object file of the native backend, which it copies in the place
+// of the program, and what it is asked to compile is an empty file.
+const objectLinker = `#!/bin/sh
+out= last= object=
+for a in "$@"; do
+	case $last in -o) out=$a ;; esac
+	case $a in */program.o) object=$a ;; esac
+	last=$a
+done
+[ -n "$out" ] || exit 0
+if [ -n "$object" ]; then cp "$object" "$out"; else : > "$out"; fi
+chmod +x "$out"
+`
+
+// LinkCC returns the C compiler cc for a test that links a native program for
+// Linux on x86-64 with C and does not run it. A machine of another kind has no C
+// library for that system: there it is a script, and the program is the object
+// file that the native backend wrote for the linker.
+func LinkCC(t testing.TB, cc string) string {
+	t.Helper()
+	if RunsLinuxAMD64() {
+		return cc
+	}
+	script := filepath.Join(t.TempDir(), "cc")
+	if err := os.WriteFile(script, []byte(objectLinker), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return script
+}
+
 // MissingCC says why the C compiler cc cannot be used under that name, or
 // returns "": it is not installed, or it is a gcc that is clang, as on a Mac.
 func MissingCC(cc string) string {

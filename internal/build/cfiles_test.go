@@ -263,14 +263,18 @@ func TestCFilesOfTests(t *testing.T) {
 	write(t, dir, "two_test.vare", "package two\n\nimport \"testing\"\n\nfunc TestTwo(t *testing.T) {\n\tif two() != 2 {\n\t\tt.Error(two())\n\t}\n}\n")
 	for _, backend := range hostBackends(t) {
 		bin := filepath.Join(t.TempDir(), "tests")
-		res, err := Build(Options{Dir: dir, Output: bin, Backend: backend, Test: true})
+		opts := Options{Dir: dir, Output: bin, Backend: backend, Test: true}
+		if backend == BackendNative {
+			opts.CC = hosttest.LinkCC(t, "")
+		}
+		res, err := Build(opts)
 		if err != nil {
 			t.Fatalf("%s: %v", backend, err)
 		}
 		if res.Diags.Len() != 0 {
 			t.Fatalf("%s: diagnostics:\n%s", backend, diagnostics(t, res.Set, res.Diags))
 		}
-		hosttest.NeedRuntime(t)
+		needRun(t, backend)
 		out, err := exec.Command("timeout", "-k", "5", "60", bin).CombinedOutput()
 		if err != nil || string(out) != "PASS\nok  \texample.com/two\n" {
 			t.Errorf("%s: %v\n%s", backend, err, out)

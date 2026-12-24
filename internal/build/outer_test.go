@@ -69,14 +69,18 @@ func runTestProgram(t *testing.T, conf Config, dir, want string) {
 	t.Helper()
 	for _, backend := range hostBackends(t) {
 		bin := filepath.Join(t.TempDir(), "tests")
-		res, err := Build(Options{Dir: dir, Output: bin, Backend: backend, Test: true, Loader: conf})
+		opts := Options{Dir: dir, Output: bin, Backend: backend, Test: true, Loader: conf}
+		if backend == BackendNative {
+			opts.CC = hosttest.LinkCC(t, "")
+		}
+		res, err := Build(opts)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if res.Diags.Len() != 0 {
 			t.Fatalf("%s: diagnostics:\n%s", backend, diagnostics(t, res.Set, res.Diags))
 		}
-		hosttest.NeedRuntime(t)
+		needRun(t, backend)
 		cmd := exec.Command("timeout", "-k", "5", "60", bin, "-v")
 		cmd.Dir = dir
 		out, err := cmd.CombinedOutput()

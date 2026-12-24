@@ -13,6 +13,7 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/cpu"
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/source"
 )
 
@@ -38,18 +39,28 @@ func cacheProgram(t *testing.T) string {
 func hostBackends(t *testing.T) []string {
 	t.Helper()
 	if runtime.GOOS+"/"+runtime.GOARCH != nativeTarget {
-		t.Log("the native backend writes programs for " + nativeTarget + ": the test is for the C backend alone")
+		t.Log("the native backend writes programs for " + nativeTarget + ": TestToldLinux runs the test for it, and here it is for the C backend alone")
 		return []string{BackendC}
 	}
 	return []string{BackendNative, BackendC}
 }
 
+// needRun skips what runs a program of the backend on a machine that cannot.
+func needRun(t *testing.T, backend string) {
+	t.Helper()
+	if backend == BackendNative {
+		hosttest.LinuxAMD64(t, "the program, which was built and not run,")
+	}
+	hosttest.NeedRuntime(t)
+}
+
 // nativeOnly skips a test on a machine that the native backend does not
-// write programs for.
+// write programs for. There TestToldLinux runs the test: what follows this call
+// may build natively, and must not run a program without hosttest.LinuxAMD64.
 func nativeOnly(t *testing.T) {
 	t.Helper()
 	if runtime.GOOS+"/"+runtime.GOARCH != nativeTarget {
-		t.Skip("the native backend writes programs for " + nativeTarget)
+		t.Skip("the native backend writes programs for " + nativeTarget + ": TestToldLinux runs this part of the test")
 	}
 }
 
@@ -196,6 +207,7 @@ func TestCacheMistakes(t *testing.T) {
 	}
 	write(t, app, "main.vare", "package main\n\nfunc main() {}\n")
 	write(t, app, "part.c", "int part;\n")
+	opts.CC = hosttest.LinkCC(t, "")
 	for range 2 {
 		res, err := Build(opts)
 		if tagOf(err) == TagCCNotFound {

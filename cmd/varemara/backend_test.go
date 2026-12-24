@@ -23,6 +23,25 @@ func onlyNative(t *testing.T) {
 	}
 }
 
+// nativeHost reports whether the compiler of this package writes programs for its
+// machine natively. TestToldLinux makes it so on every machine.
+func nativeHost() bool { return runtime.GOOS == "linux" && runtime.GOARCH == "amd64" }
+
+// builtNative skips what builds natively and runs nothing on a machine that the
+// native backend does not write programs for. There TestToldLinux runs the test:
+// what follows this call must not run a program without hosttest.LinuxAMD64.
+func builtNative(t *testing.T) {
+	t.Helper()
+	if !nativeHost() {
+		t.Skipf("the native backend writes programs for linux/amd64, and this machine is %s/%s: TestToldLinux runs this part of the test", runtime.GOOS, runtime.GOARCH)
+	}
+}
+
+// TestToldLinux runs the tests that builtNative skips on this machine.
+func TestToldLinux(t *testing.T) {
+	hosttest.ToldLinux(t, []string{"builtNative"}, ".", "../../internal/build")
+}
+
 // needRun skips the test when the command with the arguments runs a program and
 // this machine cannot run one: the native backend does not write programs for
 // it, or std/runtime has no layer for its system.
@@ -68,7 +87,7 @@ func needCC(t *testing.T, args []string) {
 func TestDefaultBackend(t *testing.T) {
 	// For a machine that the native backend does not know it is the C backend.
 	host := build.BackendC
-	if testutil.Native() {
+	if nativeHost() {
 		host = build.BackendNative
 	}
 	tests := []struct {
@@ -91,7 +110,7 @@ func TestDefaultBackend(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.flags, func(t *testing.T) {
 			if strings.HasPrefix(tt.flags, "-backend native") {
-				onlyNative(t)
+				builtNative(t)
 			}
 			// The program has a mistake, so that no C compiler is run.
 			args := append([]string{"build", "-v", "-o", filepath.Join(t.TempDir(), "x")}, strings.Fields(tt.flags)...)
@@ -110,7 +129,7 @@ func TestDefaultBackend(t *testing.T) {
 // TestWithoutCCompiler builds, runs and tests programs on a machine that has
 // no C compiler, and no other program either: the native backend needs none.
 func TestWithoutCCompiler(t *testing.T) {
-	onlyNative(t)
+	builtNative(t)
 	t.Setenv("PATH", "")
 	tests := []struct {
 		name string
@@ -123,6 +142,9 @@ func TestWithoutCCompiler(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			if tt.name != "build" {
+				hosttest.LinuxAMD64(t, "the program that the command runs")
+			}
 			var stdout, stderr bytes.Buffer
 			if code, err := dispatch(tt.args, &stdout, &stderr); code != exitOK || err != nil {
 				t.Fatalf("exit code %d, %v\n%s%s", code, err, stdout.String(), stderr.String())
