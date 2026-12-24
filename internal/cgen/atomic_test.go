@@ -94,6 +94,10 @@ func TestAtomic(t *testing.T) {
 		t.Logf("the C:\n%s", code[strings.Index(code, "/* Functions. */"):])
 	}
 
+	if testing.Short() {
+		return // the text alone
+	}
+
 	driver := `
 #include <stdlib.h>
 _Noreturn void vr_panic(vr_ctx *ctx, int32_t kind, int64_t a, int64_t b, int64_t c) {
@@ -124,6 +128,73 @@ int main(void) {
 		}
 		if got := runProgram(t, bin); got != "exit code 0\n" {
 			t.Errorf("%s: the program ends with %q", cc, got)
+		}
+	}
+}
+
+// TestStrictAtomic compares the C11 of every atomic operation, on a number with
+// a sign, one without, and a pointer, with and without a place for the result,
+// with a golden file, and builds it with gcc and clang. The C of the checked mode
+// has a golden file too.
+// covers c: VR-1576
+func TestStrictAtomic(t *testing.T) {
+	needCCs(t)
+	var funcs []*lower.Func
+	for _, typ := range []struct {
+		name string
+		elem lower.Type
+		ops  []lower.AtomicOp
+	}{
+		{"int32", lower.Int32Type, []lower.AtomicOp{lower.AtomicLoad, lower.AtomicStore, lower.AtomicSwap, lower.AtomicAdd, lower.AtomicAnd, lower.AtomicOr, lower.AtomicCompareAndSwap}},
+		{"uint", lower.UintType, []lower.AtomicOp{lower.AtomicAdd, lower.AtomicOr}},
+		{"pointer", lower.RawPtr, []lower.AtomicOp{lower.AtomicLoad, lower.AtomicStore, lower.AtomicSwap, lower.AtomicCompareAndSwap}},
+	} {
+		at := &lower.Local{Name: "at", Type: &lower.Ptr{Elem: typ.elem}}
+		x := &lower.Local{Name: "x", Type: typ.elem}
+		got := &lower.Local{Name: "got", Type: typ.elem}
+		done := &lower.Local{Name: "done", Type: lower.BoolType}
+		f := &lower.Func{Symbol: "pkg_" + typ.name, Name: "pkg." + typ.name, HasBody: true, Params: []*lower.Local{context(), at, x}, Locals: []*lower.Local{got, done}}
+		for _, op := range typ.ops {
+			args := []lower.Expr{contents(x)}
+			dst := got
+			switch op {
+			case lower.AtomicLoad:
+				args = nil
+			case lower.AtomicCompareAndSwap:
+				args, dst = append(args, contents(got)), done
+			}
+			f.Body = append(f.Body, &lower.Atomic{Op: op, Addr: contents(at), Args: args})
+			if op != lower.AtomicStore {
+				f.Body = append(f.Body, &lower.Atomic{Op: op, Dst: &lower.LocalRef{Local: dst}, Addr: contents(at), Args: args})
+			}
+		}
+		f.Body = append(f.Body, &lower.Return{})
+		funcs = append(funcs, f)
+	}
+	var checked bytes.Buffer
+	if err := cgen.Generate(&checked, &lower.Program{Funcs: funcs}, cgen.Options{StrictC: true, Checked: true}); err != nil {
+		t.Fatal(err)
+	}
+	_, code, _ := strings.Cut(checked.String(), "/* Functions. */\n")
+	compare(t, "../../testdata/cgen/checked_atomic.c", code)
+
+	var out bytes.Buffer
+	if err := cgen.Generate(&out, &lower.Program{Funcs: funcs}, cgen.Options{StrictC: true}); err != nil {
+		t.Fatal(err)
+	}
+	_, code, _ = strings.Cut(out.String(), "#include <stdint.h>\n")
+	compare(t, "../../testdata/cgen/strict_atomic.c", code)
+	if testing.Short() {
+		return // the text alone
+	}
+	src := filepath.Join(t.TempDir(), "a.c")
+	if err := os.WriteFile(src, out.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, cc := range []string{"gcc", "clang"} {
+		args := append(append(cgen.Flags(true), cgen.StrictWarnings(true)...), "-c", "-o", src+"."+cc+".o", src)
+		if out, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
+			t.Errorf("%s: %v\n%s", cc, err, out)
 		}
 	}
 }

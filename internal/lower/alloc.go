@@ -123,10 +123,10 @@ func (l *lowerer) makeSlice(e *ast.CallExpr) []Expr {
 		kinds[len(kinds)-1] = l.allocatorType()
 	}
 	ops := l.operands(e.Args[1:], kinds)
-	n := l.reuse(toInt(ops[0]))
+	n := l.reuse(l.toInt(ops[0]))
 	c := n
 	if len(rest) == 2 {
-		c = l.reuse(toInt(ops[1]))
+		c = l.reuse(l.toInt(ops[1]))
 	}
 	var a Expr
 	if arg != nil {

@@ -1,0 +1,113 @@
+section 0 .text zeros 0 align 1 code true writes false 11
+  0000 e8 00 00 00 00 e9 00 00 00 00 c3
+section 1 .data zeros 0 align 1 code false writes true 19
+  0000 01 02 03 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0010 00 00 00
+section 2 .bss zeros 65 align 1 code false writes true 0
+section 3 .text zeros 0 align 16 code true writes false 205
+  0000 55 48 89 e5 48 81 ec 10 00 00 00 48 8d 15 00 00
+  0010 00 00 48 89 55 f8 48 8d 15 00 00 00 00 48 89 55
+  0020 f8 48 8d 15 00 00 00 00 48 89 55 f8 48 8d 15 00
+  0030 00 00 00 48 89 55 f8 48 8d 15 00 00 00 00 48 89
+  0040 55 f8 48 8d 15 00 00 00 00 48 89 55 f8 48 8d 15
+  0050 00 00 00 00 48 89 55 f8 48 8d 15 00 00 00 00 48
+  0060 89 55 f8 48 8d 15 00 00 00 00 48 89 55 f8 48 8d
+  0070 15 00 00 00 00 48 89 55 f8 48 8d 15 00 00 00 00
+  0080 48 89 55 f8 e8 00 00 00 00 e8 00 00 00 00 e8 00
+  0090 00 00 00 e8 00 00 00 00 e8 00 00 00 00 48 c7 05
+  00a0 00 00 00 00 01 00 00 00 c9 c3 cc cc cc cc cc cc
+  00b0 55 48 89 e5 48 81 ec 00 00 00 00 c9 c3 cc cc cc
+  00c0 55 48 89 e5 48 81 ec 00 00 00 00 c9 c3
+section 4 .data.rel.ro zeros 0 align 16 code false writes true 25
+  0000 68 65 6c 6c 6f 61 62 63 00 00 00 00 00 00 00 00
+  0010 00 00 00 00 00 00 00 00 00
+section 5 .data zeros 0 align 32 code false writes true 128
+  0000 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0010 11 00 fe ff 00 00 c0 3f 00 00 00 00 00 00 00 00
+  0020 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0030 00 00 00 00 00 00 00 00 22 21 00 00 26 25 00 00
+  0040 00 00 00 00 00 00 04 c0 00 00 00 00 00 00 00 00
+  0050 32 31 34 33 00 00 38 37 00 00 00 00 00 00 00 00
+  0060 05 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0070 00 00 00 00 00 00 00 00 06 00 00 00 00 00 00 00
+section 6 .bss zeros 69 align 32 code false writes true 0
+section 7 .text zeros 0 align 32 code true writes false 45
+  0000 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+  0010 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+  0020 48 8d 05 00 00 00 00 e8 00 00 00 00 c3
+section 8 .boot.first zeros 0 align 1 code false writes true 4
+  0000 02 b0 ad 1b
+section 9 .note.one zeros 0 align 1 code false writes false 28
+  0000 04 00 00 00 04 00 00 00 01 00 00 00 41 42 43 00
+  0010 07 00 00 00 08 00 00 00 09 00 00 00
+section 10 .note.two zeros 0 align 1 code false writes false 4
+  0000 05 00 00 00
+section 11 .boot.second zeros 0 align 1 code false writes true 9
+  0000 09 00 00 00 00 00 00 00 00
+section 12 .rodata zeros 0 align 8 code false writes false 24
+  0000 05 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0010 00 00 00 00 00 00 00 00
+section 13 .bss zeros 164 align 64 code false writes true 0
+section 14 .tables zeros 0 align 1 code false writes true 9
+  0000 06 00 00 00 00 00 00 00 00
+section 15 .late zeros 0 align 1 code true writes false 6
+  0000 e8 00 00 00 00 c3
+symbol 0 asm_shared 0+0x0 10 global true
+symbol 1 local 0+0xa 1 global false
+symbol 2 runtime_word 1+0x3 16 global true
+symbol 3 table 2+0x40 1 global false
+symbol 4 main_helper 7+0x20 13 global true
+symbol 5 c_exported 3+0xc0 13 global true
+symbol 6 main_start 3+0x0 170 global true
+symbol 7 main_helper 3+0xb0 13 global false
+symbol 8 small 6+0x0 1 global false
+symbol 9 small_too 6+0x0 0 global true
+symbol 10 small_end 6+0x1 0 global true
+symbol 11 small_over 6+0x1 0 global true
+symbol 12 number 6+0x8 8 global false
+symbol 13 lanes 6+0x20 32 global false
+symbol 14 tail 6+0x40 5 global false
+symbol 15 tail_end 6+0x45 0 global true
+symbol 16 one 5+0x0 1 global false
+symbol 17 filled 5+0x10 80 global false
+symbol 18 filled_too 5+0x10 0 global true
+symbol 19 aligned 5+0x60 32 global false
+symbol 20 fixed 4+0x8 8 global false
+symbol 21 zeros 4+0x10 9 global false
+symbol 22 glue_outside -1+0x0 0 global false
+symbol 23 text 4+0x0 5 global false
+symbol 24 more 4+0x5 3 global false
+symbol 25 boot 11+0x0 9 global false
+symbol 26 table 12+0x8 16 global false
+symbol 27 room 13+0x40 100 global true
+at 0+0x1 kind 1 main_helper-4
+at 1+0x3 kind 2 local+1
+at 1+0xb kind 2 table+0
+at 3+0xe kind 0 text-4
+at 3+0x19 kind 0 main_helper-4
+at 3+0x24 kind 0 small-4
+at 3+0x2f kind 0 number-4
+at 3+0x3a kind 0 lanes-4
+at 3+0x45 kind 0 tail-4
+at 3+0x50 kind 0 filled-4
+at 3+0x5b kind 0 one-4
+at 3+0x66 kind 0 aligned-4
+at 3+0x71 kind 0 fixed-4
+at 3+0x7c kind 0 zeros-4
+at 3+0x85 kind 1 main_helper-4
+at 3+0x8a kind 1 c_exported-4
+at 3+0x8f kind 1 asm_shared-4
+at 3+0x94 kind 1 asm_shared-4
+at 3+0x99 kind 1 c_exported-4
+at 3+0xa0 kind 0 glue_outside-8
+at 4+0x8 kind 2 filled+0
+at 5+0x18 kind 2 more+0
+at 5+0x20 kind 2 main_helper+0
+at 5+0x30 kind 2 number+0
+at 7+0x23 kind 0 table-4
+at 7+0x28 kind 1 asm_shared-4
+at 11+0x1 kind 2 boot+0
+at 12+0x8 kind 2 main_helper+2
+at 12+0x10 kind 2 runtime_word+0
+at 14+0x1 kind 2 room+0
+at 15+0x1 kind 1 main_helper-4

@@ -52,13 +52,13 @@ func (l *lowerer) stringSlice(e *ast.SliceExpr) Expr {
 
 	low, high := Expr(intConst(0)), length
 	if e.Low != nil {
-		low = toInt(l.expr(e.Low))
+		low = l.toInt(l.expr(e.Low))
 		if !stable(low) && l.mayCall(e.High) {
 			low = l.temp(low)
 		}
 	}
 	if e.High != nil {
-		high = toInt(l.expr(e.High))
+		high = l.toInt(l.expr(e.High))
 	}
 
 	// 0 <= low <= high <= len, each as one comparison without a sign. A
@@ -71,10 +71,10 @@ func (l *lowerer) stringSlice(e *ast.SliceExpr) Expr {
 		low, high, length = l.reuse(low), l.reuse(high), l.reuse(length)
 		var cond Expr
 		above := func(x, limit Expr) {
-			if c, ok := x.(*Const); ok && c.Bits == 0 {
-				return // zero is above nothing
+			if l.neverAbove(x) {
+				return
 			}
-			over := Expr(&Binary{Op: Gt, X: toUint(x), Y: toUint(limit)})
+			over := Expr(&Binary{Op: Gt, X: l.toUint(x), Y: l.toUint(limit)})
 			if cond == nil {
 				cond = over
 			} else {
@@ -97,11 +97,11 @@ func (l *lowerer) stringSlice(e *ast.SliceExpr) Expr {
 	view := l.newLocal("t", StringType)
 	view.Temp = true
 	vp := &LocalRef{Local: view}
-	if c, ok := low.(*Const); !ok || c.Bits != 0 {
+	if !l.atStart(low) {
 		data = &Binary{Op: PtrAdd, X: data, Y: low}
 	}
 	l.assign(&FieldOf{X: vp, Index: 0}, data)
-	l.assign(&FieldOf{X: vp, Index: 1}, sub(high, low))
+	l.assign(&FieldOf{X: vp, Index: 1}, l.sub(high, low))
 	return &Load{X: vp}
 }
 
@@ -202,7 +202,7 @@ func (l *lowerer) unsafeString(e *ast.CallExpr) Expr {
 	value := l.newLocal("t", StringType)
 	value.Temp = true
 	vp := &LocalRef{Local: value}
-	n := toInt(ops[1])
+	n := l.toInt(ops[1])
 	l.assign(&FieldOf{X: vp, Index: 0}, &Convert{To: BytePtr, X: ops[0], Why: WhySource})
 	l.assign(&FieldOf{X: vp, Index: 1}, n)
 	return &Load{X: vp}

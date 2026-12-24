@@ -31,12 +31,11 @@ var standardLengths = [lineOpcodeBase - 1]byte{0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 
 func writeLines(funcs []Func, files *fileTable) Section {
 	s := Section{Name: LineSection}
 	var b []byte
-	b = appendU32(b, 0) // the length of the table, filled in below
+	b = appendRoom(b) // the length of the table
 	b = appendU16(b, 5)
 	b = append(b, 8, 0) // the size of an address, of a segment selector
-	headerLength := len(b)
-	b = appendU32(b, 0)
-	start := len(b)
+	header := len(b)
+	b = appendRoom(b)      // the length of the rest of the header
 	b = append(b, 1, 1, 1) // the shortest instruction, the operations in one, is_stmt
 	b = append(b, byte(lineBase&0xff), lineRange, lineOpcodeBase)
 	b = append(b, standardLengths[:]...)
@@ -59,7 +58,7 @@ func writeLines(funcs []Func, files *fileTable) Section {
 		b = appendString(b, name)
 		b = appendULEB(b, 0)
 	}
-	putU32(b, headerLength, uint32(len(b)-start))
+	fillRoom(b, header)
 
 	for _, f := range funcs {
 		if len(f.Lines) == 0 {
@@ -67,7 +66,7 @@ func writeLines(funcs []Func, files *fileTable) Section {
 		}
 		b = appendSequence(b, &s, f, files)
 	}
-	putU32(b, 0, uint32(len(b)-4))
+	fillRoom(b, 0)
 	s.Data = b
 	return s
 }

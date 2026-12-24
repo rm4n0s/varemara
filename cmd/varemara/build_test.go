@@ -252,6 +252,7 @@ func TestBuildDebugSections(t *testing.T) {
 // TestBuildCommandErrors checks the errors of the compiler that build and
 // run can end with, by their routes.
 // covers: VR-1400 VR-2073 VR-3146
+// covers: VR-1965 VR-1971
 func TestBuildCommandErrors(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -277,6 +278,11 @@ func TestBuildCommandErrors(t *testing.T) {
 		{"build: strict C natively", []string{"build", "-backend", "native", "-strict-c", buildData + "app"}, tagBackendClash, "dispatch->cmdBuild->buildFlags.BackendClash"},
 		{"build: strict C for a processor", []string{"build", "-strict-c", "-cpu", "aes", buildData + "app"}, tagStrictCPUClash, "dispatch->cmdBuild->buildFlags.StrictCPUClash"},
 		{"run: strict C natively", []string{"run", "-strict-c", "-backend", "native", buildData + "app"}, tagBackendClash, "dispatch->cmdRun->buildFlags.BackendClash"},
+		{"build: the checked mode for a processor", []string{"build", "-checked", "-cpu", "avx2", buildData + "app"}, tagCheckedClash, "dispatch->cmdBuild->buildFlags.CheckedClash"},
+		// On x86-64 there is nothing of these: the flag is refused all the same.
+		{"build: the checked mode for another processor", []string{"build", "-checked", "-cpu", "pmull,sha2", buildData + "app"}, tagCheckedClash, "dispatch->cmdBuild->buildFlags.CheckedClash"},
+		{"build: strict C for another processor", []string{"build", "-strict-c", "-cpu", "pmull,sha2", buildData + "app"}, tagStrictCPUClash, "dispatch->cmdBuild->buildFlags.StrictCPUClash"},
+		{"build: the checked mode for a debugger", []string{"build", "-checked", "-debug", buildData + "app"}, tagCheckedClash, "dispatch->cmdBuild->buildFlags.CheckedClash"},
 		{"run: a feature that does not exist", []string{"run", "-cpu", "avx2,mmx3", buildData + "app"}, tagUnknownFeature, "dispatch->cmdRun->buildFlags->cpuFeatures.UnknownFeature"},
 		{"run: another target", []string{"run", "-target", "plan9/mips", buildData + "app"}, build.TagNotImplemented, "dispatch->cmdRun->runBuild->Build.NotImplemented"},
 		{"run: freestanding", []string{"run", "-target", "freestanding/amd64", buildData + "app"}, tagBuildUsage, "dispatch->cmdRun->buildFlags->freestandingFlags.BuildUsage"},

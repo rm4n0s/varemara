@@ -29,18 +29,7 @@ type ins struct {
 func in(name string, ops ...Operand) ins { return ins{name: name, ops: ops} }
 
 // String returns the instruction as the assembler of Varemara reads it.
-func (i ins) String() string {
-	var ops []string
-	for _, o := range i.ops {
-		s := o.String()
-		if p, ok := o.(Ptr); ok && i.bits32 {
-			s = strings.TrimPrefix(Ptr{p.Size, MemB(NoReg, 0)}.String(), "[0]")
-			s = strings.TrimSuffix(s, "[0]") + mem32(p.Mem)
-		}
-		ops = append(ops, s)
-	}
-	return strings.TrimSpace(i.name + " " + strings.Join(ops, ", "))
-}
+func (i ins) String() string { return textOf(i.name, i.ops, i.bits32) }
 
 // gnu returns the instruction as GNU as reads it in its Intel syntax.
 func (i ins) gnu() string {
@@ -51,7 +40,7 @@ func (i ins) gnu() string {
 			s = p.Mem.String()
 			if i.bits32 {
 				s = mem32(p.Mem)
-				if p.Mem.Base == NoReg && p.Mem.Index == NoReg && p.Mem.Sym < 0 {
+				if p.Mem.Base == NoReg && p.Mem.Index == NoReg && p.Mem.Sym < 0 && i.name != "lea" {
 					s = "ds:" + s
 				}
 			}
@@ -89,13 +78,20 @@ type assembled struct {
 	fixups []Fixup // with the number of sym<n> as the symbol
 }
 
-// gnuAssemble runs GNU as, or clang in its place (hosttest.X86As), on the lines, each of which is one or more
-// instructions, and returns what became of each. The mode is the directive for
+// gnuAssemble runs GNU as, or clang in its place (hosttest.X86As), on the
+// lines, each of which is one or more instructions, and returns what became of each. The mode is the directive for
 // the code of the processor's mode, .code64 or .code32. It skips the test when
 // there is neither.
 func gnuAssemble(t *testing.T, mode string, lines []string) []assembled {
 	t.Helper()
-	as, isClang := hosttest.X86As(t)
+	as, _ := hosttest.X86As(t)
+	return assembleWith(t, mode, lines, as...)
+}
+
+// assembleWith is gnuAssemble with another assembler that reads the same syntax:
+// a command with its flags, to which the files are added.
+func assembleWith(t *testing.T, mode string, lines []string, command ...string) []assembled {
+	t.Helper()
 	var src strings.Builder
 	src.WriteString(".intel_syntax noprefix\n.text\n" + mode + "\n")
 	for i, l := range lines {
@@ -107,10 +103,10 @@ func gnuAssemble(t *testing.T, mode string, lines []string) []assembled {
 	if err := os.WriteFile(in, []byte(src.String()), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if msg, err := exec.Command(as[0], append(as[1:], "-o", out, in)...).CombinedOutput(); err != nil {
-		t.Fatalf("as: %v\n%s", err, msg)
+	if msg, err := exec.Command(command[0], append(command[1:], "-o", out, in)...).CombinedOutput(); err != nil {
+		t.Fatalf("%s: %v\n%.4000s", command[0], err, msg)
 	} else if len(msg) > 0 {
-		t.Fatalf("as has something to say:\n%s", msg)
+		t.Fatalf("%s has something to say:\n%.4000s", command[0], msg)
 	}
 	f, err := elf.Open(out)
 	if err != nil {
@@ -159,12 +155,7 @@ func gnuAssemble(t *testing.T, mode string, lines []string) []assembled {
 				fix.Kind, fix.Branch = Rel32, true
 			case elf.R_X86_64_64:
 				fix.Kind = Abs64
-			case elf.R_X86_64_32:
-				fix.Kind = Abs32
-			case elf.R_X86_64_32S: // the same four bytes, where clang writes 32-bit code
-				if !isClang || mode != ".code32" {
-					t.Fatalf("relocation of the type %v", typ)
-				}
+			case elf.R_X86_64_32, elf.R_X86_64_32S: // llvm-mc and clang write the second in 32-bit code
 				fix.Kind = Abs32
 			default:
 				t.Fatalf("relocation of the type %v", typ)
@@ -619,7 +610,12 @@ func sweep() []ins {
 }
 
 // TestAgainstGNU compares the encoder with GNU as.
-func TestAgainstGNU(t *testing.T) { against(t, sweep()) }
+func TestAgainstGNU(t *testing.T) {
+	if testing.Short() {
+		t.Skip("-short: the golden files have the bytes")
+	}
+	against(t, sweep())
+}
 
 // against compares the encoder with GNU as, which assembles the same
 // instructions. Where clang takes its place, the instructions that it encodes in

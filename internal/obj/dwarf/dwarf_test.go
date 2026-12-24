@@ -3,8 +3,12 @@ package dwarf
 import (
 	"bytes"
 	"debug/dwarf"
+	"encoding/binary"
+	"flag"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -226,12 +230,12 @@ func TestLines(t *testing.T) {
 func rulesOf(t *testing.T, data []byte, low uint64) map[uint64]string {
 	t.Helper()
 	// The common entry comes first; the others follow it.
-	at := 4 + int(readU32(data))
+	at := 4 + int(binary.LittleEndian.Uint32(data))
 	for at < len(data) {
-		length := int(readU32(data[at:]))
+		length := int(binary.LittleEndian.Uint32(data[at:]))
 		entry := data[at+4 : at+4+length]
 		at += 4 + length
-		if readU64(entry[4:]) != low {
+		if binary.LittleEndian.Uint64(entry[4:]) != low {
 			continue
 		}
 		code := entry[20:]
@@ -370,7 +374,7 @@ func TestRelocs(t *testing.T) {
 	for _, r := range info.Relocs {
 		if r.Target == ToText {
 			n++
-			if got := readU64(info.Resolve(textBase)[r.Offset:]) - readU64(info.Data[r.Offset:]); got != textBase {
+			if got := binary.LittleEndian.Uint64(info.Resolve(textBase)[r.Offset:]) - binary.LittleEndian.Uint64(info.Data[r.Offset:]); got != textBase {
 				t.Errorf("reloc at %d added %#x", r.Offset, got)
 			}
 		}
@@ -544,6 +548,7 @@ func TestTypes(t *testing.T) {
 	// The strings are the way that the package writes a type.
 	for name, want := range map[string]string{
 		"n":     "int",
+		"s":     "",
 		"head":  "*struct main.Node",
 		"total": "main.Celsius",
 		"y":     "[3]int",
@@ -655,4 +660,102 @@ func TestColdLines(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("rows = %v, want %v", got, want)
 	}
+}
+
+var update = flag.Bool("update", false, "rewrite the golden files")
+
+// TestGolden compares the bytes of the sections with golden files. The other tests
+// read them with the numbers of this package, or with a reader that passes over
+// what it does not know, so a number of the format that is wrong is seen here (and
+// by llvm-dwarfdump, which internal/e2e asks).
+func TestGolden(t *testing.T) {
+	kinds := &Program{Producer: "varemara test", Name: "m/kinds.vare", Files: []string{"m/kinds.vare"}, Funcs: []Func{{
+		Name: "main.kinds", File: 0, Line: 1, Low: 0, High: 0x20,
+		Lines: []Line{{Off: 0, File: 0, Line: 1}},
+		Frame: []FrameChange{{0, RuleEntry}},
+		Vars: []Var{
+			{Name: "b", Type: &Type{Kind: TypeBool, Name: "bool", Size: 1}, Off: -8},
+			{Name: "i", Type: &Type{Kind: TypeInt, Name: "int8", Size: 1}, Off: -16},
+			{Name: "u", Type: &Type{Kind: TypeUint, Name: "uint16", Size: 2}, Off: -24},
+			{Name: "f", Type: &Type{Kind: TypeFloat, Name: "float32", Size: 4}, Off: -32},
+			{Name: "p", Type: &Type{Kind: TypePointer, Size: 8}, Off: -40},
+			{Name: "e", Type: &Type{Kind: TypeStruct, Name: "main.Empty"}, Off: -48},
+			{Name: "far", Type: &Type{Kind: TypeInt, Name: "int", Size: 8}, Off: -100000},
+		},
+	}}}
+	// A program that has no name has the one of its first file, when it has a file.
+	unnamed := sample()
+	unnamed.Name = ""
+	bare := &Program{Producer: "varemara test", Funcs: []Func{{Name: "vr_glue", File: -1, High: 4}}}
+	// One file and no name, and one variable. The rules may change at the first
+	// byte, and be named again later on.
+	one := &Program{Producer: "varemara test", Files: []string{"m/one.vare"}, Funcs: []Func{{
+		Name: "main.one", File: 0, Line: 1, High: 9,
+		Vars:  []Var{{Name: "n", Type: &Type{Kind: TypeInt, Name: "int", Size: 8}, Off: -8}},
+		Frame: []FrameChange{{0, RuleFramed}, {2, RuleFramed}, {5, RuleEntry}},
+	}}}
+	for name, p := range map[string]*Program{"functions": sample(), "variables": varsSample(), "kinds": kinds, "unnamed": unnamed, "bare": bare, "one": one, "edges": edges()} {
+		var got strings.Builder
+		for _, s := range Write(p) {
+			fmt.Fprintf(&got, "section %s\n", s.Name)
+			for i := 0; i < len(s.Data); i += 16 {
+				fmt.Fprintf(&got, "  %04x  % x\n", i, s.Data[i:min(i+16, len(s.Data))])
+			}
+			for _, r := range s.Relocs {
+				fmt.Fprintf(&got, "  reloc %+v\n", r)
+			}
+		}
+		file := filepath.Join("testdata", name+".golden")
+		if *update {
+			if err := os.WriteFile(file, []byte(got.String()), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		want, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatalf("%v (run the test with -update to write it)", err)
+		}
+		if got.String() != string(want) {
+			t.Errorf("%s differs; got\n%s", file, got.String())
+		}
+	}
+}
+
+// edges is a program with the distances at which the format changes its way of
+// writing them, and with blocks that touch, hold and cut one another.
+func edges() *Program {
+	f := Func{Name: "main.edges", File: 0, Line: 128, Low: 0x100, Frame: []FrameChange{{0x100, RuleEntry}}}
+	off := f.Low
+	for i, d := range []uint64{63, 64, 255, 256, 65535, 65536, 1, 1, 1, 1} {
+		off += d
+		f.Frame = append(f.Frame, FrameChange{off, []FrameRule{RulePushed, RuleFramed, RuleWide, RuleFramed, RuleSaved, RuleFramed, RuleEntry, RuleSaved, RuleWide, RuleEntry}[i]})
+	}
+	f.High = off + 200
+	line := 1
+	off = f.Low
+	// A special opcode has a line from -5 to 8 and ends at 255: 17 bytes with the
+	// line before are the last, and 17 with the same line are too far.
+	for _, d := range []struct {
+		addr uint64
+		line int
+	}{{0, 200}, {1, -5}, {1, -6}, {1, 8}, {1, 9}, {17, -1}, {17, -1}, {17, 0}, {16, 8}, {17, 4}, {17, 5}, {0, 1}, {0, 9}, {300, 0}} {
+		off += d.addr
+		line += d.line
+		f.Lines = append(f.Lines, Line{Off: off, File: 0, Line: line})
+	}
+	word := &Type{Kind: TypeInt, Name: "int", Size: 8}
+	add := func(name string, low, high uint64) {
+		f.Vars = append(f.Vars, Var{Name: name, Type: word, Off: -8 * int64(len(f.Vars)+1), Low: low, High: high})
+	}
+	add("outer", 0x100, 0x200)
+	add("beside", 0x100, 0x200)
+	add("inner", 0x100, 0x180)
+	add("touches", 0x180, 0x1a0)
+	add("cut", 0x190, 0x280)
+	add("behind", 0x200, 0x240)
+	add("within", 0x210, 0x220)
+	add("whole", 0, 0)
+	// The only function of its file, without lines.
+	before := Func{Name: "main.before", File: 1, Line: 127, Low: 0x40, High: 0xc0}
+	return &Program{Producer: "varemara test", Name: "m/edges.vare", Files: []string{"m/edges.vare", "m/before.vare"}, Funcs: []Func{f, before}}
 }

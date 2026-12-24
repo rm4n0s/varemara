@@ -4,3 +4,4 @@
 	jmp .lost
 	lea rax, [rel .lost]
 	.quad .lost
+.gone:

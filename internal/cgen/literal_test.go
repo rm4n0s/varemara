@@ -20,6 +20,7 @@ func TestCString(t *testing.T) {
 		{"tab\there", `"tab\011here"`},
 		{"line\n", `"line\012"`},
 		{"zero\x00one", `"zero\000one"`},
+		{"\x1f \x7e", `"\037 ~"`}, // the first and the last one that stand as they are
 		{"\x01\x7f\xff", `"\001\177\377"`},
 		{"é", `"\303\251"`},
 		{"\x0012", `"\00012"`}, // an octal escape ends after three digits
@@ -66,6 +67,7 @@ func TestConstant(t *testing.T) {
 		{&lower.Const{Typ: lower.Float64Type, Float: math.SmallestNonzeroFloat64}, "0x1p-1074"},
 		{&lower.Const{Typ: lower.Float32Type, Float: float64(float32(0.1))}, "0x1.99999ap-04f"},
 		{&lower.Const{Typ: ptr}, "NULL"},
+		{&lower.Const{Typ: lower.BytePtr, Bits: 0xb8000}, "(uint8_t *)UINT64_C(753664)"}, // the address of a device
 		{&lower.Const{Typ: &lower.FuncPtr{}}, "NULL"},
 	}
 	for _, tt := range tests {
@@ -124,6 +126,8 @@ func TestUnwrap(t *testing.T) {
 		{"(int8_t)x", "(int8_t)x"},
 		{"f(x)", "f(x)"},
 		{"()", ""},
+		{"(", "("},
+		{"(a", "(a"},
 		{"", ""},
 	}
 	for _, tt := range tests {

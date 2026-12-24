@@ -5,8 +5,9 @@ type TypeKind uint8
 
 // The kinds of a Type.
 const (
+	_ TypeKind = iota
 	// TypeBool is a truth value of Size bytes.
-	TypeBool TypeKind = iota + 1
+	TypeBool
 	// TypeInt is a signed integer of Size bytes.
 	TypeInt
 	// TypeUint is an unsigned integer of Size bytes.
@@ -70,6 +71,15 @@ func collectTypes(funcs []Func) []*Type {
 	return list
 }
 
+// appendTypes appends the entries of the types, and sets where each one stands.
+func appendTypes(b []byte, types []*Type, offs map[*Type]uint32) []byte {
+	for _, t := range types {
+		offs[t] = uint32(len(b))
+		b = appendType(b, t, offs)
+	}
+	return b
+}
+
 // appendType appends the entry of t, and for a struct and an array the
 // entries inside it. offs has where the entry of each type stands, from the
 // start of the unit: the entries that are not written yet have 0, which is
@@ -121,10 +131,9 @@ func appendType(b []byte, t *Type, offs map[*Type]uint32) []byte {
 		b = appendULEB(b, abbrevSubrange)
 		b = appendULEB(b, uint64(t.Len))
 		return append(b, 0)
-	case TypeTypedef:
-		b = appendULEB(b, abbrevTypedef)
-		b = appendString(b, t.Name)
-		return append(b, ref(t.Elem)...)
 	}
-	return b
+	// A TypeTypedef.
+	b = appendULEB(b, abbrevTypedef)
+	b = appendString(b, t.Name)
+	return append(b, ref(t.Elem)...)
 }

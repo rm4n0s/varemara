@@ -1,6 +1,7 @@
 package amd64
 
 import (
+	"encoding/hex"
 	"flag"
 	"math/rand/v2"
 	"slices"
@@ -279,6 +280,9 @@ func TestEncodeSIMDGolden(t *testing.T) {
 // TestAgainstGNUSIMD compares more of them with GNU as: the products of the
 // registers, and of the registers and the shapes of memory.
 func TestAgainstGNUSIMD(t *testing.T) {
+	if testing.Short() {
+		t.Skip("-short: the golden files have the bytes")
+	}
 	list := vecTableIns(t)
 	mems := vecMems()
 	for _, name := range []string{"paddd", "pshufb", "palignr", "movaps", "movsd", "movq", "psllw", "pmovsxbw", "cvtpd2ps", "vpermq", "vpsllvq", "vpblendvb", "pextrw", "pinsrq", "cvtsi2sd", "cvttss2si"} {
@@ -363,6 +367,26 @@ func TestVecTable(t *testing.T) {
 	}
 }
 
+// TestMovqForm: of the two forms that move 64 bits between xmm registers, the VEX
+// prefix has the one that is a byte shorter, as the assembler of GNU does.
+// covers: VR-1496
+func TestMovqForm(t *testing.T) {
+	for _, tt := range []struct {
+		to, from XReg
+		want     string
+	}{
+		{1, 7, "c5fa7ecf"}, {1, 8, "c579d6c1"}, {7, 8, "c579d6c7"}, {8, 8, "c4417a7ec0"}, {8, 7, "c57a7ec7"},
+	} {
+		var b Buf
+		if err := b.Encode("vmovq", tt.to, tt.from); err != nil {
+			t.Fatal(err)
+		}
+		if got := hex.EncodeToString(b.Code); got != tt.want {
+			t.Errorf("vmovq xmm%d, xmm%d is %s, want %s", tt.to, tt.from, got, tt.want)
+		}
+	}
+}
+
 // TestVecErrors checks what Encode says about wrong operands of the
 // instructions on vectors.
 func TestVecErrors(t *testing.T) {
@@ -406,6 +430,8 @@ func TestVecErrors(t *testing.T) {
 		{in("psllw", X1, Imm(256)), 1, "from 0 to 255"},
 		{in("vpslldq", y1, y2, Imm(-1)), 2, "from 0 to 255"},
 		{in("pslldq", X1, X2), -1, "no form"},
+		{in("pslldq", X1, mem(W64)), 1, "has 16 bytes: xmmword"},
+		{in("psrldq", X1, mem(W64)), 1, "has 16 bytes: xmmword"},
 		{in("vpsllw", y1, y2, y2), 2, "is an xmm register"},
 		{in("vpsllw", y1, y2, mem(W256)), 2, "has 16 bytes"},
 		{in("vpmovzxbw", y1, y2), 1, "is an xmm register"},
@@ -414,6 +440,8 @@ func TestVecErrors(t *testing.T) {
 		{in("vcvtpd2ps", X1, mem(0)), 1, "write xmmword or ymmword"},
 		{in("vcvtpd2ps", X1, mem(W64)), 1, "an xmmword or a ymmword"},
 		{in("movhlps", X1, mem(0)), 1, "takes no memory"},
+		{in("movhlps", X1, mem(W64)), 1, "has 16 bytes: xmmword"},
+		{in("movlhps", X1, mem(W64)), 1, "has 16 bytes: xmmword"},
 		{in("movhps", X1, X2), 1, "is memory"},
 		{in("vmovhps", X1, X2, X3), 2, "is memory"},
 		{in("vmovhps", X1, mem(0)), -1, "no form"},
@@ -424,6 +452,9 @@ func TestVecErrors(t *testing.T) {
 		{in("vmovss", X1, X2, mem(0)), -1, "two operands"},
 		{in("pmovmskb", rax, X1), 0, "32 bits"},
 		{in("pmovmskb", eax, mem(0)), -1, "no form"},
+		{in("pmovmskb", eax, mem(W64)), 1, "has no size"},
+		{in("movmskpd", eax, mem(W64)), 1, "has no size"},
+		{in("movmskps", eax, mem(W64)), 1, "has no size"},
 		{in("pextrb", GP{RAX, W8}, X1, Imm(1)), 0, "32 bits"},
 		{in("pextrq", eax, X1, Imm(1)), 0, "64 bits"},
 		{in("pextrd", X1, eax, Imm(1)), -1, "no form"},

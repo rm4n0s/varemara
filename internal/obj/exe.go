@@ -127,10 +127,9 @@ func WriteExecutable(w io.Writer, img *Image, opts ExeOptions) error {
 		kind:    etExec,
 		entry:   l.Addr(Text, img.Entry),
 		phnum:   segments,
-		shoff:   0, // filled in below
 		shnum:   uint16(8 + len(debug)),
 		shstrnd: uint16(7 + len(debug)),
-	})
+	}) // setShoff has the place of the section headers
 	f.phdr(segment{kind: ptLoad, flags: pfR | pfX, offset: l.start[Text], addr: l.Addr(Text, 0), file: l.size[Text], mem: l.size[Text], align: PageSize})
 	f.phdr(segment{kind: ptLoad, flags: pfR, offset: l.start[ROData], addr: l.Addr(ROData, 0), file: l.size[ROData], mem: l.size[ROData], align: PageSize})
 	f.phdr(segment{kind: ptLoad, flags: pfR | pfW, offset: l.start[Data], addr: l.Addr(Data, 0), file: l.size[Data], mem: l.start[BSS] + l.size[BSS] - l.start[Data], align: PageSize})
@@ -200,8 +199,8 @@ func WriteExecutable(w io.Writer, img *Image, opts ExeOptions) error {
 	for i, s := range debug {
 		list = append(list, section{name: heads.add(s.Name), kind: shtProgBits, offset: debugAt[i], size: uint64(len(s.Data)), align: 1})
 	}
-	list = append(list, section{name: heads.add(".shstrtab"), kind: shtStrtab, offset: shstrtab, size: 0, align: 1})
-	list[len(list)-1].size = uint64(len(heads.data))
+	list = append(list, section{name: heads.add(".shstrtab"), kind: shtStrtab, offset: shstrtab, align: 1})
+	list[len(list)-1].size = uint64(len(heads.data)) // its own name is among them
 	f.bytes(heads.data)
 	f.align(8)
 	f.setShoff(f.len())

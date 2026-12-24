@@ -10,6 +10,9 @@ import (
 
 // place writes a place as a C expression that can be assigned to.
 func (g *generator) place(p lower.Place) string {
+	if g.checked {
+		return g.checkedPlace(p)
+	}
 	switch p := p.(type) {
 	case *lower.LocalRef:
 		return g.locals[p.Local]
@@ -76,6 +79,9 @@ func (g *generator) callee(e lower.Expr) string {
 // any operator with two operands and of a cast: it is a name, a literal,
 // a call, a cast, or in parentheses.
 func (g *generator) expr(e lower.Expr) string {
+	if g.checked {
+		return g.checkedExpr(e)
+	}
 	switch e := e.(type) {
 	case *lower.Const:
 		return g.constant(e)

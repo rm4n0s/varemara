@@ -1,0 +1,10 @@
+mistakes3.s:2:11: mov: the number does not fit in 32 bits
+mistakes3.s:3:11: mov: the number 9223372036854775808 does not fit
+mistakes3.s:4:11: mov: the number 9223372036854775809 does not fit
+mistakes3.s:5:11: mov: the number 18446744073709551615 does not fit
+mistakes3.s:6:19: mov: the number 9223372036854775808 does not fit
+mistakes3.s:7:10: mov: the number does not fit in 16 bits
+mistakes3.s:8:7: push: the number 9223372036854775808 does not fit
+mistakes3.s:10:2: .ascii in .bss, which holds zeros alone: use .zero
+mistakes3.s:11:2: .asciz in .bss, which holds zeros alone: use .zero
+mistakes3.s:12:2: .byte in .bss, which holds zeros alone: use .zero

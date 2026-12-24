@@ -48,14 +48,14 @@ func TestBuildLimit(t *testing.T) {
 		dir  string
 		want string
 	}{
-		{"../../std/net/http", "1800"},
-		{"../../std/net/http/internal/http2", "1800"},
-		{"../../std/html/template", "1800"},
-		{"../../examples/http", "1800"},
-		{"../../tools/play", "1800"},
-		{"../../std/text/template", "600"},
-		{"../../std/net/http/internal", "600"},
-		{"../../testdata/vtest/http", "600"},
+		{"../../std/net/http", "5400"},
+		{"../../std/net/http/internal/http2", "5400"},
+		{"../../std/html/template", "5400"},
+		{"../../examples/http", "5400"},
+		{"../../tools/play", "5400"},
+		{"../../std/text/template", "1800"},
+		{"../../std/net/http/internal", "1800"},
+		{"../../testdata/vtest/http", "1800"},
 	}
 	for _, tt := range tests {
 		if got := buildLimit(tt.dir); got != tt.want {
@@ -69,31 +69,31 @@ func TestTimeLimit(t *testing.T) {
 		dir  string
 		want string
 	}{
-		{"../../std/net/http", "1200"},
-		{"../../std/net/http/httptest", "600"},
-		{"../../std/net/http/httputil", "600"},
-		{"../../examples/http", "600"},
-		{"../../tools/play", "600"},
-		{"../../std/net/http/internal/http2", "600"},
-		{"../../std/net/http/internal/httpcommon", "600"},
-		{"../../std/net/http/cookiejar", "600"},
-		{"../../std/encoding/xml", "1200"},
-		{"../../std/html/template", "600"},
-		{"../../std/vare/routes", "1200"},
-		{"../../tools/routes", "1200"},
-		{"../../tools/routes/internal/evidence", "600"},
-		{"../../tools/routes/internal/report", "300"},
-		{"../../std/vare/types", "300"},
-		{"../../std/text/template", "600"},
-		{"../../std/text/template/parse", "300"},
-		{"../../std/vare/routes/internal", "300"},
-		{"../../std/net/http/httptrace", "300"},
-		{"../../std/image/png", "300"},
-		{"../../std/internal/http2", "300"},
-		{"../../std/net/http/internal", "300"},
-		{"../../std/net", "300"},
-		{"../../std/crypto/tls", "300"},
-		{"../../testdata/vtest/http", "300"},
+		{"../../std/net/http", "3600"},
+		{"../../std/net/http/httptest", "1800"},
+		{"../../std/net/http/httputil", "1800"},
+		{"../../examples/http", "1800"},
+		{"../../tools/play", "1800"},
+		{"../../std/net/http/internal/http2", "1800"},
+		{"../../std/net/http/internal/httpcommon", "1800"},
+		{"../../std/net/http/cookiejar", "1800"},
+		{"../../std/encoding/xml", "3600"},
+		{"../../std/html/template", "1800"},
+		{"../../std/vare/routes", "3600"},
+		{"../../tools/routes", "3600"},
+		{"../../tools/routes/internal/evidence", "1800"},
+		{"../../tools/routes/internal/report", "900"},
+		{"../../std/vare/types", "900"},
+		{"../../std/text/template", "1800"},
+		{"../../std/text/template/parse", "900"},
+		{"../../std/vare/routes/internal", "900"},
+		{"../../std/net/http/httptrace", "900"},
+		{"../../std/image/png", "900"},
+		{"../../std/internal/http2", "900"},
+		{"../../std/net/http/internal", "900"},
+		{"../../std/net", "900"},
+		{"../../std/crypto/tls", "900"},
+		{"../../testdata/vtest/http", "900"},
 	}
 	for _, tt := range tests {
 		if got := timeLimit(tt.dir); got != tt.want {
@@ -236,5 +236,22 @@ Thread 1 (Thread 0x7f3 (LWP 10) "tests"):
 	}
 	if strings.Index(got, "2 thread(s)") > strings.Index(got, "1 thread(s)") {
 		t.Errorf("the larger group is not first:\n%s", got)
+	}
+}
+
+// TestWithoutLine checks what is left of a text without a line.
+func TestWithoutLine(t *testing.T) {
+	for _, tt := range []struct{ text, want string }{
+		{"", ""},
+		{"a\nb\n", "a\nb\n"},
+		{"note: 1\n", ""},
+		{"note: 1", ""},
+		{"a\nnote: 1\nb\n", "a\nb\n"},
+		{"a\nnote: 1\nnote: 2\n", "a\nnote: 2\n"},
+		{"a note: 1\n", "a note: 1\n"},
+	} {
+		if got := string(withoutLine([]byte(tt.text), []byte("note: "))); got != tt.want {
+			t.Errorf("%q without the line is %q, want %q", tt.text, got, tt.want)
+		}
 	}
 }

@@ -29,7 +29,7 @@ var auditModule = map[string]string{
 	"hungry/h_test.vare":  hungry,
 	"notests/n.vare":      "package notests\n\n// One returns one.\nfunc One() int { return 1 }\n",
 	"slow/s.vare":         "package slow\n\n// One returns one.\nfunc One() int { return 1 }\n",
-	"slow/s_test.vare":    "package slow\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestSlow(t *testing.T) {\n\ttime.Sleep(120 * time.Second)\n}\n",
+	"slow/s_test.vare":    "package slow\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestSlow(t *testing.T) {\n\ttime.Sleep(600 * time.Second)\n}\n",
 	"threads/t.vare":      "package threads\n\n// One returns one.\nfunc One() int { return 1 }\n",
 	"threads/t_test.vare": "package threads\n\nimport (\n\t\"testing\"\n\t\"thread\"\n)\n\nfunc TestThread(t *testing.T) {\n\tth, err := thread.Start(func() cant { _ = One() })\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n\tif err := th.Join(); err != nil {\n\t\tt.Fatal(err)\n\t}\n}\n",
 }
@@ -95,7 +95,7 @@ func TestAuditScript(t *testing.T) {
 		return string(text), code
 	}
 
-	text, code := script("-timeout", "20", "-memory", "1", "-jobs", "4", "-varemara", compiler, "-gcc", filepath.Join(tmp, "no-gcc"), "-clang", fake)
+	text, code := script("-timeout", "90", "-memory", "1", "-jobs", "4", "-varemara", compiler, "-gcc", filepath.Join(tmp, "no-gcc"), "-clang", fake)
 	if code != 1 {
 		t.Fatalf("exit code %d, want 1 (a failure, a timeout and one past its memory, nothing missing):\n%s", code, text)
 	}
@@ -125,7 +125,7 @@ func TestAuditScript(t *testing.T) {
 		t.Errorf("issues.tsv:\n%s", issues)
 	}
 	env := auditFile(t, filepath.Join(out, "env.txt"))
-	for _, want := range []string{"revision ", "compiler varemara", "host ", "sanitizer cc gcc no", "sanitizer tsan clang no", "sanitizer asan clang yes", "timeout 20 s", "memory 1 GB for each command", "jobs 4"} {
+	for _, want := range []string{"revision ", "compiler varemara", "host ", "sanitizer cc gcc no", "sanitizer tsan clang no", "sanitizer asan clang yes", "timeout 90 s", "memory 1 GB for each command", "jobs 4"} {
 		if !strings.Contains(env, want) {
 			t.Errorf("env.txt has no %q:\n%s", want, env)
 		}

@@ -298,6 +298,38 @@ func TestNoSIMDVariants(t *testing.T) {
 	}
 }
 
+// TestUncheckedFor: a program that asks for instructions of one processor or for
+// another layer has no build in the checked mode, and one that the native
+// backend cannot build has it through C alone. Each says why.
+func TestUncheckedFor(t *testing.T) {
+	native, c := Variant{Name: "native-checked", Native: true, Checked: true}, Variant{Name: "gcc-checked", Checked: true}
+	for _, tt := range []struct {
+		name, file, text string
+		native, c        string
+	}{
+		{"plain", "", "", "", ""},
+		{"other flags", flagsFile, "-no-fate\n", "", ""},
+		{"a processor", flagsFile, "-cpu avx2\n", "-cpu", "-cpu"},
+		{"a layer", flagsFile, "-layer libc\n", "-layer", "-layer"},
+		{"not native", skipNativeFile, "Step 16.2\n", skipNativeFile, ""},
+	} {
+		dir := t.TempDir()
+		if tt.file != "" {
+			if err := os.WriteFile(filepath.Join(dir, tt.file), []byte(tt.text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, v := range []struct {
+			variant Variant
+			want    string
+		}{{native, tt.native}, {c, tt.c}} {
+			if got := uncheckedFor(v.variant, dir); (got == "") != (v.want == "") || !strings.Contains(got, v.want) {
+				t.Errorf("%s: %s is left out for %q, want %q", tt.name, v.variant.Name, got, v.want)
+			}
+		}
+	}
+}
+
 // TestNeedCPU checks the file "cpu": a test whose features no processor has
 // together is skipped, and one without the file, or with features of this
 // machine, is not.

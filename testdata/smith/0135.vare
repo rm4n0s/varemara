@@ -1,0 +1,558 @@
+// Written by varesmith -seed 135 -size 100.
+package main
+
+import (
+	"math"
+	"mem"
+	"simd"
+	"strings"
+)
+
+// check is a sum over every variable of the program.
+var check uint64 = 14695981039346656037
+
+// some is a number that the compiler does not know.
+var some uint64 = 283
+
+func mix(v uint64) { check = (check ^ v) * 1099511628211 }
+
+func bit(b bool) uint64 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+type S1 struct {
+	e2 [9]string
+}
+
+type S3 struct {
+	e4 uint
+	e5 int8
+	e6 int
+}
+
+type S7 struct {
+	e8 uint16
+}
+
+var g9 S7 = S7{}
+var g10 int = 1543697183136503727
+var g11 simd.I32x8
+var g12 S7
+
+type I13 interface {
+	m14() S1
+	m15(a0 int8, a1 simd.U64x2) (uint64, int)
+}
+
+func (r *S1) m14() S1 {
+	a16 := mem.NewArena(1000)
+	defer a16.Destroy()
+	context.allocator = a16.Allocator()
+	switch strings.ToUpper(r.e2[4], context.temp) {
+	case "a":
+		var v17 float32
+		mix(bits(float64(v17)))
+	default:
+		for range 0 {
+			s18 := make([]S3, 8)
+			for i19 := range s18 {
+				s18[i19] = S3{e4: 56, e5: 103, e6: 68}
+			}
+			for k20, k21 := range s18 {
+				mix(uint64(k20))
+				mix(uint64(k21.e4))
+				mix(uint64(k21.e5))
+				mix(uint64(k21.e6))
+			}
+		}
+		println("p21")
+	}
+	v22 := g10
+	g10 = (min((v22 << 63), (v22 * v22)) % int(96))
+	println("p22", v22, v22)
+	{
+		m23 := make(map[int]float64)
+		m23[either[int](false, v22, v22)] = float64(math.NaN())
+		for k24, k25 := range m23 {
+			mix(uint64(k24))
+			mix(bits(k25))
+		}
+	}
+	v26 := ((uint(len(r.e2[0])) >> 200) / uint(2097152))
+	println("p26", g11[5])
+	v27 := S3{}
+	println("p27")
+	var v28 string = either[string]((either[int64](true, int64(-67), int64(5)) != (int64(some) & int64(8819031981992350926))), strings.ToUpper(r.e2[3], context.temp), r.e2[uint(uint32(some))%9])
+	var a29 any = int32(g11[7])
+	v30 := a29.(int32)
+	{
+		var d31 [dynamic][8]int
+		d31 = append(d31, [8]int{0, 9223372036854775807, 15, 49, 9223372036854775807, -89})
+		println("p31")
+		d31[uint((v27.e5 ^ v27.e5))%uint(len(d31))] = d31[uint(uint8(some))%uint(len(d31))]
+		for k32, k33 := range d31 {
+			mix(uint64(k32))
+			for k34 := range 8 {
+				mix(uint64(k33[k34]))
+			}
+		}
+	}
+	if true {
+		var v35 float64
+		{
+			v28 = string("a")
+			{
+				v36 := float64(v27.e5)
+				println("p36", v27.e6)
+				mix(bits(v36))
+			}
+		}
+		mix(bits(v35))
+	} else if (uint8(float64(some)) == uint8(225)) {
+	} else if (v30 > (g11[5] * g11[2])) {
+	}
+	var a37 any = r.e2
+	v38 := a37.([9]string)
+	println("p38", v28)
+	g11 = g11
+	println("p38", v28)
+	for k39 := range 9 {
+		mix(sum(r.e2[k39]))
+	}
+	mix(uint64(v22))
+	mix(uint64(v26))
+	mix(uint64(v27.e4))
+	mix(uint64(v27.e5))
+	mix(uint64(v27.e6))
+	mix(sum(v28))
+	mix(uint64(v30))
+	for k40 := range 9 {
+		mix(sum(v38[k40]))
+	}
+	return (*r)
+}
+
+func (r S1) m15(p41 int8, p42 simd.U64x2) (uint64, int) {
+	var v43 uint64 = p42[0]
+	println("p43", p41, g11[6], p42[1])
+	var a44 any = int32(int32((int64(-9223372036854775808) * int64(some))))
+	println("a44", a44 == any(int32(^(simd.I32x4{34, 255, 536870912, 432917548}).Sum())))
+	s45 := make([]S3, 1)
+	defer free(s45)
+	for i46 := range s45 {
+		s45[i46] = S3{e4: 80, e6: 63}
+	}
+	for k47 := range 9 {
+		mix(sum(r.e2[k47]))
+	}
+	mix(uint64(p41))
+	for k48 := range 2 {
+		mix(uint64(p42[k48]))
+	}
+	mix(uint64(v43))
+	for k49, k50 := range s45 {
+		mix(uint64(k49))
+		mix(uint64(k50.e4))
+		mix(uint64(k50.e5))
+		mix(uint64(k50.e6))
+	}
+	return max((v43 << (uint8(some) & 127)), uint64(11)), max(min(g10, g10), int(2724618534120115721))
+}
+
+func (r *S3) m14() S1 {
+	for i51 := uint8(0); i51 < 8; i51++ {
+		mix(uint64(i51))
+		if (g11[1] < g11[4]) {
+			var a52 any = (*r)
+			v53, v54 := a52.(S3)
+			println("p54", g10, g10)
+			mix(uint64(v53.e4))
+			mix(uint64(v53.e5))
+			mix(uint64(v53.e6))
+			mix(bit(v54))
+		} else {
+		}
+	}
+	var d55 [dynamic]simd.U32x4
+	defer free(d55)
+	d55 = append(d55, ((simd.U32x4{57, 24, 0, 3689866534}) * (simd.U32x4{84, 85, 20, 63})))
+	println("p55", g10)
+	v56 := cut(cut("unknown", int(some)), int((int64(some) * int64(9223372036854775807))))[g10:g10]
+	println("p56", g12.e8, r.e5)
+	switch {
+	case (some != 0):
+		if len(d55) < 12 {
+			d55 = append(d55, ((d55[uint(int64(some))%uint(len(d55))]) ^ (((simd.U32x4{845806312, 0, 27, 0}) ^ (d55[uint(r.e5)%uint(len(d55))])))))
+		}
+		var v57 string = strings.TrimSpace(join(either[string](true, v56, v56), string("a")))
+		println("p57", v57, r.e5, v56)
+		d55[uint((uint8(some) * uint8(40)))%uint(len(d55))] = simd.U32x4{15, 16383, 82, 53}
+		mix(sum(v57))
+	case !(g9.e8 != g12.e8):
+		m58 := make(map[int]simd.I32x8)
+		defer free(m58)
+		m58[(g10 << 64)] = (simd.I32x8{131072, 53, 127, 2147483647, 2147483647, 0, -61, -15}).Min(simd.I32x8{58, 16777216, 98, 2147483647, -47, 1097252727, 81, 2147483647})
+		switch (either[uint32](false, d55[uint(r.e6)%uint(len(d55))][0], uint32(64)) & 3) {
+		case 2:
+			v59 := g12
+			var v60 simd.I32x8 = simd.SplatI32x8(min(int32(int16(some)), (m58[g10]).MaxOf()))
+			mix(uint64(v59.e8))
+			for k61 := range 8 {
+				mix(uint64(v60[k61]))
+			}
+		case 0, 3:
+			v62 := simd.I8x16{-128, 63, 16, -65, 89, 0, 0, -31, 22, 127, 127, -45, -77, 63, -51, 0}
+			for k63 := range 16 {
+				mix(uint64(v62[k63]))
+			}
+		case 1:
+			clear(m58)
+		default:
+			v64 := [8]int{}
+			var v65 S3
+			for k66 := range 8 {
+				mix(uint64(v64[k66]))
+			}
+			mix(uint64(v65.e4))
+			mix(uint64(v65.e5))
+			mix(uint64(v65.e6))
+		}
+		println("p66", r.e5, v56)
+		for k67, k68 := range m58 {
+			mix(uint64(k67))
+			for k69 := range 8 {
+				mix(uint64(k68[k69]))
+			}
+		}
+	default:
+	}
+	println("p69", r.e4, r.e5)
+	if false {
+		v70 := g9
+		switch {
+		case (some != 0):
+			switch (g12.e8 * uint16(38)) {
+			case 53, 1024, 41:
+				var v71 [8]int = [8]int{0, -90, -9223372036854775808, -92, -9223372036854775808}
+				println("p71", v71[5])
+				v56, v56 = v56, string("日本")
+				h72 := func(p73 int) int {
+					h74 := (S1{e2: [9]string{"The quick brown fox", "hello", "hello", "\x00\xff", "aé\xc3", "b"}}).m15
+					h75 := clone(h74)
+					defer free(h75)
+					mix(uint64(p73))
+					_ = h74
+					_ = h75
+					return ((r.e6 % (p73 | 1)) & (p73 - r.e6))
+				}
+				for k76 := range 8 {
+					mix(uint64(v71[k76]))
+				}
+				_ = h72
+			case 7, 9124:
+				g12 = S7{e8: 0}
+				v77 := float32(uint8(some))
+				mix(bits(float64(v77)))
+			case 22:
+				g11[2] = (min(g11[7], int32(float32(some))) * min((g11[6] &^ int32(2147483647)), (g11[2] / (g11[6] | 1))))
+				switch {
+				case ((d55[uint(r.e4)%uint(len(d55))][2] - uint32(4294967295)) == uint32(int64(some))):
+					var a78 any = uint8(uint8(69))
+					println("a78", a78 == any(uint8(((uint8(some) + uint8(1)) ^ uint8(93)))))
+				}
+				println("p78")
+			case 3, 127:
+			default:
+			}
+		case ((r.e4 & r.e4) != r.e4):
+		}
+		mix(uint64(v70.e8))
+	}
+	println("p78")
+	L79:
+	for i80 := int64(0); i80 > 0; i80 -= 2 {
+		if true {
+			break L79
+		}
+		mix(uint64(i80))
+		var a81 any = (((simd.I16x8{0, 23, 17732, 4096, 2, -72, 32767, 43}).Ne(simd.I16x8{32767, -27, -32768, -32768, 4095, 93, 70, -30}).Select(simd.I16x8{2970, 32767, 24, -32768, 16, 28, 83, 8192}, simd.I16x8{0, -12, -8, 29, 1023, -57, 38, -21})) | (((simd.I16x8{0, 25544, 32, 54, 128, 27377, -41, 63}) + (simd.I16x8{26, 48, 87, 32767, 26, -5, -32768, 71}))))
+		_ = a81
+		m82 := make(map[string]simd.I64x2)
+		defer free(m82)
+		m82[v56] = ((simd.I64x2{-43, 48}) - (simd.I64x2{91, 9098708269540678283}))
+		switch ((r.e5 + r.e5) & 3) {
+		case 1, 3:
+		case 0:
+		case 2:
+		default:
+		}
+		for k83, k84 := range m82 {
+			mix(sum(k83))
+			for k85 := range 2 {
+				mix(uint64(k84[k85]))
+			}
+		}
+	}
+	println("p85", r.e6)
+	switch {
+	case (g10 < (g10 >> 200)):
+		if strings.Contains(cut(strings.TrimSpace(v56), int((int16(some) - int16(18140)))), max(strings.TrimSpace(v56), cut(v56, int(int64(some))))) {
+			var v86 int64
+			println("p86")
+			g9 = g9
+			mix(uint64(v86))
+		}
+		v87 := uint64(max((int8(-2) * r.e5), either[int8](false, int8(64), r.e5)))
+		v88 := (-((((simd.F32x4{0, -22.946, 10.225, 4294967296}) * (simd.F32x4{0.5, 1e-45, -63.120, 3.4e38}))).Sqrt()))
+		mix(uint64(v87))
+		for k89 := range 4 {
+			mix(bits(float64(v88[k89])))
+		}
+	case !((some != 0) || false):
+		v90, _ := (S1{e2: [9]string{"", "b", "hello", "a", "b"}}).m15(min(^r.e5, (simd.I8x16{1, 59, 68, 95, 83, 96, 81, 61, 3, 10, 58, 43, 54, -128, 0, -67}).MinOf()), (simd.U64x2{89, 42}).Ne((simd.U64x2{15, 16}).Eq(simd.U64x2{33, 17592186044416}).Select(simd.U64x2{33, 73}, simd.U64x2{9223372036854775808, 0})).Select(((simd.U64x2{0, 7}) - (simd.U64x2{1024, 0})), simd.U64x2{268435455, 0}))
+		h91 := func(p92 int, p93 S3, p94 simd.I16x8) S7 {
+			if (max((p93.e5 << 1), (r.e5 * int8(-39))) <= -(p93.e5 - r.e5)) {
+				var v95 uint = uint(8)
+				println("p95")
+				g11[0] = g11[5]
+				v96, v97 := (S1{e2: [9]string{"", " x ", " x ", "The quick brown fox", "héllo", "", "b", " x "}}).m15(int8((v95 + uint(12))), ((simd.SplatU64x2(v90)) | (((simd.U64x2{18446744073709551615, 11}) - (simd.U64x2{2251799813685247, 137438953472})))))
+				mix(uint64(v95))
+				mix(uint64(v96))
+				mix(uint64(v97))
+				return g12
+			} else {
+			}
+			mix(uint64(p92))
+			mix(uint64(p93.e4))
+			mix(uint64(p93.e5))
+			mix(uint64(p93.e6))
+			for k98 := range 8 {
+				mix(uint64(p94[k98]))
+			}
+			return g9
+		}
+		mix(uint64(v90))
+		_ = h91
+	case (some != 0):
+	case (uint64(len(d55)) == uint64(r.e4)):
+	default:
+	}
+	mix(uint64(r.e4))
+	mix(uint64(r.e5))
+	mix(uint64(r.e6))
+	for k99, k100 := range d55 {
+		mix(uint64(k99))
+		for k101 := range 4 {
+			mix(uint64(k100[k101]))
+		}
+	}
+	mix(sum(v56))
+	return S1{e2: [9]string{"The quick brown fox", "", "héllo", "héllo", "日本", "The quick brown fox", " x ", "\x00\xff"}}
+}
+
+func (r *S3) m15(p102 int8, p103 simd.U64x2) (uint64, int) {
+	var v104 string = string("The quick brown fox")
+	println("p104")
+	for range 2 {
+		v105, v106 := (*r).m14().m15(int8(0), simd.U64x2{18446744073709551615, 24})
+		m107 := make(map[uint16]int)
+		defer free(m107)
+		m107[(g12.e8 >> (uint8(some) & 31))] = (v106 ^ g10)
+		defer println("q108", bits(float64(float32(uint32(some)))))
+		L109:
+		for i110 := uint64(24); i110 > 0; i110 -= 3 {
+			if (uint8(some) <= uint8(0)) {
+				continue L109
+			}
+			mix(uint64(i110))
+			var v111 simd.I32x4 = ((simd.I32x4{2147483647, 1737828844, 2147483647, 131071}) | (simd.I32x4{0, -32, 52, -2147483648}))
+			s112 := make([]simd.I32x8, 1)
+			defer free(s112)
+			for i113 := range s112 {
+				s112[i113] = simd.SplatI32x8(v111[1])
+			}
+			println("p113", v104, s112[uint(r.e4)%uint(len(s112))][4])
+			h114 := func(p115 float64, p116 [8]int, p117 string) {
+				if n := len(m107); n > 0 && n < 24 {
+					m107[g9.e8] = int(float32(some))
+				}
+				println("p117", p117, r.e4)
+				mix(bits(p115))
+				for k118 := range 8 {
+					mix(uint64(p116[k118]))
+				}
+				mix(sum(p117))
+			}
+			for k119 := range 4 {
+				mix(uint64(v111[k119]))
+			}
+			for k120, k121 := range s112 {
+				mix(uint64(k120))
+				for k122 := range 8 {
+					mix(uint64(k121[k122]))
+				}
+			}
+			_ = h114
+		}
+		mix(uint64(v105))
+		mix(uint64(v106))
+		for k123, k124 := range m107 {
+			mix(uint64(k123))
+			mix(uint64(k124))
+		}
+	}
+	v104 = v104
+	println("p124", g12.e8, v104)
+	for range 5 {
+		var d125 [dynamic]S1
+		defer free(d125)
+		d125 = append(d125, S1{e2: [9]string{"The quick brown fox", " x ", "The quick brown fox", "héllo", "日本", "日本", "a"}})
+		for k126, k127 := range d125 {
+			mix(uint64(k126))
+			for k128 := range 9 {
+				mix(sum(k127.e2[k128]))
+			}
+		}
+	}
+	println("p128", g12.e8)
+	switch {
+	case (float64(g10) == (float64(some) - float64(1e19))):
+		(*r), (*r), g9 = S3{e4: (r.e4 ^ r.e4), e5: int8(19)}, (*r), g12
+		var v129 string = strings.TrimSpace(v104[:uint(r.e5)%uint(len(v104)+1)])[r.e6:g10]
+		var v130 simd.F32x4 = simd.F32x4{-2.25, 88.542, 1e-45, 0.5}
+		mix(sum(v129))
+		for k131 := range 4 {
+			mix(bits(float64(v130[k131])))
+		}
+	case ((int64(some) >> 65) <= int64(52)):
+		v132 := S3{e4: min(min(r.e4, r.e4), min(r.e4, r.e4)), e6: int(37)}
+		v133 := cut(cut(v104, int(int16(at(v104, uint(uint8(some)))))), int(p103[0]))
+		mix(uint64(v132.e4))
+		mix(uint64(v132.e5))
+		mix(uint64(v132.e6))
+		mix(sum(v133))
+	case (either[uint16](true, uint16(256), uint16(65535)) <= g9.e8):
+		if ((uint16(float32(some)) <= min(g9.e8, uint16(54))) || ((g11[2] == g11[5]) && false)) {
+			if true {
+				for range 17 {
+					v134, v135 := (S1{e2: [9]string{"b", "The quick brown fox", " x ", "The quick brown fox", "", "a"}}).m15((-r.e5 | (r.e5 - r.e5)), ((simd.SplatU64x2(p103[0])) * (simd.U64x2{0, 9825516494098988909})))
+					var v136 [8]int = [8]int{39, 6, 0, -91, 9223372036854775807, -9223372036854775808, 55}
+					println("p136")
+					mix(uint64(v134))
+					mix(uint64(v135))
+					for k137 := range 8 {
+						mix(uint64(v136[k137]))
+					}
+				}
+			} else if (-g12.e8 > (g9.e8 / uint16(31))) {
+				v138 := ((either[simd.U16x8](((some != 0) && false), simd.U16x8{0, 65535, 0, 0, 0, 1, 0, 65535}, ((simd.U16x8{65535, 86, 0, 1, 1, 53045, 8, 81}) ^ (simd.U16x8{96, 8, 46, 8, 52, 42, 20, 65535})))) * (((simd.U16x8{75, 0, 53, 14, 15, 99, 49, 80}) & (simd.U16x8{21, 7, 0, 32767, 2, 27, 33, 21464}))))
+				var d139 [dynamic]string
+				defer free(d139)
+				d139 = append(d139, strings.TrimSpace(v104))
+				var a140 any = S1{e2: [9]string{"b", "héllo", "b", "a"}}
+				v141, v142 := a140.(S7)
+				for k143 := range 8 {
+					mix(uint64(v138[k143]))
+				}
+				for k144, k145 := range d139 {
+					mix(uint64(k144))
+					mix(sum(k145))
+				}
+				mix(uint64(v141.e8))
+				mix(bit(v142))
+			} else if ((uint8(some) & uint8(193)) < uint8(97)) {
+			}
+		}
+		println("p145", r.e4)
+	}
+	println("p145")
+	mix(uint64(r.e4))
+	mix(uint64(r.e5))
+	mix(uint64(r.e6))
+	mix(uint64(p102))
+	for k146 := range 2 {
+		mix(uint64(p103[k146]))
+	}
+	mix(sum(v104))
+	return p103[1], max((g10 << (uint8(some) & 31)), r.e6)
+}
+
+func (r *S7) m14() S1 {
+	a147 := mem.NewArena(64)
+	defer a147.Destroy()
+	context.allocator = a147.Allocator()
+	mix(uint64(r.e8))
+	return S1{e2: [9]string{"\x00\xff", "The quick brown fox", "aé\xc3", "héllo", " x "}}
+}
+
+func (r S7) m15(p148 int8, p149 simd.U64x2) (uint64, int) {
+	mix(uint64(r.e8))
+	mix(uint64(p148))
+	for k150 := range 2 {
+		mix(uint64(p149[k150]))
+	}
+	return -uint64(at(cut("unknown", int(some)), uint(g11[7]))), (int(float32(some)) & g10)
+}
+
+func init() {
+}
+
+func main() {
+	a151 := mem.NewArena(64)
+	defer a151.Destroy()
+	context.allocator = a151.Allocator()
+	mix(uint64(g9.e8))
+	mix(uint64(g10))
+	for k152 := range 8 {
+		mix(uint64(g11[k152]))
+	}
+	mix(uint64(g12.e8))
+	println("check", check)
+}
+
+// bits returns the bits of x, and 1 for every NaN.
+func bits(x float64) uint64 {
+	if x != x {
+		return 1
+	}
+	return math.Float64bits(x)
+}
+
+// sum returns a number that is made of the bytes of s.
+func sum(s string) uint64 {
+	h := uint64(len(s))
+	for i := range len(s) {
+		h = h*31 + uint64(s[i])
+	}
+	return h
+}
+
+// at returns a byte of s, and 0 when it has none.
+func at(s string, n uint) byte {
+	if s == "" {
+		return 0
+	}
+	return s[n%uint(len(s))]
+}
+
+// cut returns s without its first bytes.
+func cut(s string, n int) string { return s[uint(n)%uint(len(s)+1):] }
+
+// join returns a and b as one string, as long as that is short.
+func join(a, b string) string {
+	if len(a)+len(b) > 100 {
+		return b
+	}
+	return strings.Concat(context.temp, a, b)
+}
+
+// either returns a or b.
+func either[T any](c bool, a, b T) T {
+	if c {
+		return a
+	}
+	return b
+}

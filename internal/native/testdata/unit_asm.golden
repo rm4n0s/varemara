@@ -1,0 +1,54 @@
+section 0 .text zeros 0 align 1 code true writes false 11
+  0000 e8 00 00 00 00 e9 00 00 00 00 c3
+section 1 .data zeros 0 align 1 code false writes true 19
+  0000 01 02 03 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0010 00 00 00
+section 2 .bss zeros 65 align 1 code false writes true 0
+symbol 0 asm_shared 0+0x0 10 global true
+symbol 1 local 0+0xa 1 global false
+symbol 2 runtime_word 1+0x3 16 global true
+symbol 3 table 2+0x40 1 global false
+symbol 4 main_helper -1+0x0 0 global false
+at 0+0x1 kind 1 main_helper-4
+at 1+0x3 kind 2 local+1
+at 1+0xb kind 2 table+0
+section 0 .text zeros 0 align 32 code true writes false 45
+  0000 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+  0010 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+  0020 48 8d 05 00 00 00 00 e8 00 00 00 00 c3
+section 1 .boot.first zeros 0 align 1 code false writes true 4
+  0000 02 b0 ad 1b
+section 2 .note.one zeros 0 align 1 code false writes false 28
+  0000 04 00 00 00 04 00 00 00 01 00 00 00 41 42 43 00
+  0010 07 00 00 00 08 00 00 00 09 00 00 00
+section 3 .note.two zeros 0 align 1 code false writes false 4
+  0000 05 00 00 00
+section 4 .boot.second zeros 0 align 1 code false writes true 9
+  0000 09 00 00 00 00 00 00 00 00
+section 5 .rodata zeros 0 align 8 code false writes false 24
+  0000 05 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0010 00 00 00 00 00 00 00 00
+section 6 .bss zeros 164 align 64 code false writes true 0
+section 7 .tables zeros 0 align 1 code false writes true 9
+  0000 06 00 00 00 00 00 00 00 00
+section 8 .late zeros 0 align 1 code true writes false 6
+  0000 e8 00 00 00 00 c3
+symbol 0 main_helper 0+0x20 13 global true
+symbol 1 boot 4+0x0 9 global false
+symbol 2 table 5+0x8 16 global false
+symbol 3 room 6+0x40 100 global true
+symbol 4 asm_shared -1+0x0 0 global false
+symbol 5 runtime_word -1+0x0 0 global false
+at 0+0x23 kind 0 table-4
+at 0+0x28 kind 1 asm_shared-4
+at 4+0x1 kind 2 boot+0
+at 5+0x8 kind 2 main_helper+2
+at 5+0x10 kind 2 runtime_word+0
+at 7+0x1 kind 2 room+0
+at 8+0x1 kind 1 main_helper-4
+section 0 .text zeros 0 align 1 code true writes false 6
+  0000 b8 00 00 00 00 c3
+section 1 .bss zeros 8 align 1 code false writes true 0
+symbol 0 next 0+0x5 1 global false
+symbol 1 stack 1+0x0 8 global false
+at 0+0x1 kind 3 stack+0

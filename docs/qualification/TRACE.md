@@ -675,12 +675,12 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-0504 | 7 | both |  | `testdata/run/37.2-init-panic` | `testdata/run/37.2-init-panic` |
 | VR-0505 | 7 | both |  | `testdata/run/7.1-panic-deep` | `testdata/run/7.1-panic-deep` |
 | VR-0506 | 7 | both |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |
-| VR-0507 | 7.1 | both |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |
+| VR-0507 | 7.1 | both |  | `testdata/run/29.5-far`, `testdata/run/29.5-rules` | `testdata/run/29.5-far`, `testdata/run/29.5-rules` |
 | VR-0508 | 7.1 | both |  | `testdata/run/3.5-order` | `testdata/run/3.5-order` |
 | VR-0509 | 7.1 | both |  | `testdata/run/53.2-range-assign` | `testdata/run/53.2-range-assign` |
-| VR-0510 | 7.1 | both |  | `testdata/run/24.2-constant-wrap`, `testdata/run/28.3-limits`, `testdata/run/29.6-warnings`, `testdata/run/3.5-convert-ints`, `testdata/run/3.5-divide`, `testdata/run/3.5-wrap` | `testdata/run/24.2-constant-wrap`, `testdata/run/28.3-limits`, `testdata/run/29.6-warnings`, `testdata/run/3.5-convert-ints`, `testdata/run/3.5-divide`, `testdata/run/3.5-wrap` |
+| VR-0510 | 7.1 | both |  | `testdata/run/24.2-constant-wrap`, `testdata/run/28.3-limits`, `testdata/run/29.5-rules`, `testdata/run/29.6-warnings`, `testdata/run/3.5-convert-ints`, `testdata/run/3.5-divide`, `testdata/run/3.5-wrap` | `testdata/run/24.2-constant-wrap`, `testdata/run/28.3-limits`, `testdata/run/29.5-rules`, `testdata/run/29.6-warnings`, `testdata/run/3.5-convert-ints`, `testdata/run/3.5-divide`, `testdata/run/3.5-wrap` |
 | VR-0511 | 7.1 | both |  | `testdata/run/3.4-divide`, `testdata/run/3.5-divide`, `testdata/run/3.5-divide-zero-constant`, `testdata/run/3.5-divide-zero-unsigned`, `testdata/run/3.5-remainder-zero` | `testdata/run/3.4-divide`, `testdata/run/3.5-divide`, `testdata/run/3.5-divide-zero-constant`, `testdata/run/3.5-divide-zero-unsigned`, `testdata/run/3.5-remainder-zero` |
-| VR-0512 | 7.1 | both |  | `testdata/run/28.3-limits`, `testdata/run/3.5-shifts` | `testdata/run/28.3-limits`, `testdata/run/3.5-shifts` |
+| VR-0512 | 7.1 | both |  | `testdata/run/28.3-limits`, `testdata/run/29.5-rules`, `testdata/run/3.5-shifts` | `testdata/run/28.3-limits`, `testdata/run/29.5-rules`, `testdata/run/3.5-shifts` |
 | VR-0513 | 7.1 | both |  | `testdata/run/24.2-panic-shift`, `testdata/run/3.5-shift-negative`, `testdata/run/3.5-shift-negative-right` | `testdata/run/24.2-panic-shift`, `testdata/run/3.5-shift-negative`, `testdata/run/3.5-shift-negative-right` |
 | VR-0514 | 7.1 | both |  | `testdata/run/3.5-convert-floats` | `testdata/run/3.5-convert-floats` |
 | VR-0515 | 7.1 | both |  | `testdata/run/3.5-convert-floats` | `testdata/run/3.5-convert-floats` |
@@ -1567,7 +1567,7 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-1396 | 16.1 | front | `internal/build.TestLoadBench` |  |  |
 | VR-1397 | 16.1 | front | `cmd/varemara.TestBenchTime` |  |  |
 | VR-1398 | 16.1 | front | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) |  |  |
-| VR-1399 | 16.1 | front | open: waits for M29 (the checked mode, steps 29.1 to 29.5) |  |  |
+| VR-1399 | 16.1 | front | `internal/build.TestChecked` |  |  |
 | VR-1400 | 16.1 | front | `cmd/varemara.TestBuildCommandErrors`, `internal/build.TestChooseBackend` |  |  |
 | VR-1401 | 16.1 | front | open: waits for M31 (the safety profile, steps 31.1 to 31.3) |  |  |
 | VR-1402 | 16.1 | front | open: waits for steps 31.5 to 31.7 (the stack and the file for timing tools) |  |  |
@@ -1642,7 +1642,7 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-1471 | 16.4 | native |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |
 | VR-1472 | 16.4 | native |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |
 | VR-1473 | 16.4 | native |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |
-| VR-1474 | 16.4 | native |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |
+| VR-1474 | 16.4 | native |  | `internal/native/amd64.TestFrameLimit`, `internal/native/amd64.TestListing`, `internal/native/amd64.TestNotYet`, `internal/native/amd64.TestTypedAVX` |  |
 | VR-1475 | 16.4 | native |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |
 | VR-1476 | 16.4 | native |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |
 | VR-1477 | 16.4 | native |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |
@@ -1651,9 +1651,9 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-1480 | 16.4 | native |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |
 | VR-1481 | 16.4 | native |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |
 | VR-1482 | 16.4 | native |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |
-| VR-1483 | 16.4 | native |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |
-| VR-1484 | 16.4 | native |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |
-| VR-1485 | 16.4 | native |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |
+| VR-1483 | 16.4 | native |  | `internal/native.TestUnitGolden` |  |
+| VR-1484 | 16.4 | native |  | `internal/native.TestImage` |  |
+| VR-1485 | 16.4 | native |  | `internal/native/amd64.TestNotes` |  |
 | VR-1486 | 16.4 | native |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |
 | VR-1487 | 16.4 | native |  | `testdata/run/40.R-route-through-call` |  |
 | VR-1488 | 16.4 | native |  | `testdata/run/40.5-call-kinds`, `testdata/run/40.5-call-many` |  |
@@ -1661,17 +1661,17 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-1490 | 16.4 | native |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |
 | VR-1491 | 16.4 | native |  | `testdata/run/24.7-frames` |  |
 | VR-1492 | 16.4 | native |  | `testdata/run/40.5-call-vectors` |  |
-| VR-1493 | 16.4 | native |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |
+| VR-1493 | 16.4 | native |  | `internal/native/amd64.TestListing` |  |
 | VR-1494 | 16.4 | native |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |
 | VR-1495 | 16.4 | both |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |
-| VR-1496 | 16.4 | native |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |
+| VR-1496 | 16.4 | native |  | `internal/native/amd64.TestListing`, `internal/native/amd64.TestMovqForm`, `internal/native/amd64.TestVecMethodsAVX` |  |
 | VR-1497 | 16.4 | native |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |
 | VR-1498 | 16.4 | native |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |
 | VR-1499 | 16.4 | native |  | `internal/obj/dwarf.TestWideFrames` |  |
 | VR-1500 | 16.4 | native |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |
 | VR-1501 | 16.4 | native |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |
-| VR-1502 | 16.4 | both |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |
-| VR-1503 | 16.4 | native |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |
+| VR-1502 | 16.4 | both |  | `internal/native.TestCPUGolden` | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |
+| VR-1503 | 16.4 | native |  | `internal/native.TestCPUGolden` |  |
 | VR-1504 | 16.4 | both |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |
 | VR-1505 | 16.5 | c |  |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |
 | VR-1506 | 16.5 | c |  |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |
@@ -1716,7 +1716,7 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-1545 | 16.5 | native |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |
 | VR-1546 | 16.5 | native |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |
 | VR-1547 | 16.5 | native |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |
-| VR-1548 | 16.5 | both |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) | `internal/cgen.TestStrictSqrt32` |
+| VR-1548 | 16.5 | both |  | `testdata/run/29.2-one-instruction` | `internal/cgen.TestStrictSqrt32`, `testdata/run/29.2-one-instruction` |
 | VR-1549 | 16.5 | both |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |
 | VR-1550 | 16.5 | both |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |
 | VR-1551 | 16.5 | both |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |
@@ -1740,15 +1740,15 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-1569 | 16.5 | c |  |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |
 | VR-1570 | 16.5 | c |  |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |
 | VR-1571 | 16.5 | c |  |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |
-| VR-1572 | 16.5 | c |  |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |
+| VR-1572 | 16.5 | c |  |  | `internal/cgen.TestNumbersAndCalls` |
 | VR-1573 | 16.5 | c |  |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |
 | VR-1574 | 16.5 | c |  |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |
 | VR-1575 | 16.5 | both |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |
-| VR-1576 | 16.5 | c |  |  | `internal/cgen.TestAtomic` |
+| VR-1576 | 16.5 | c |  |  | `internal/cgen.TestAtomic`, `internal/cgen.TestStrictAtomic` |
 | VR-1577 | 16.5 | front | `internal/lower.TestAtomicMismatch` |  |  |
 | VR-1578 | 16.5 | c |  |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |
 | VR-1579 | 16.5 | c |  |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |
-| VR-1580 | 16.5 | c |  |  | `internal/cgen.TestStart` |
+| VR-1580 | 16.5 | c |  |  | `internal/cgen.TestBuiltProgram`, `internal/cgen.TestStart`, `internal/cgen.TestVectorPassed`, `internal/cgen.TestVectorText` |
 | VR-1581 | 16.5 | c |  |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |
 | VR-1582 | 16.5 | c |  |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |
 | VR-1583 | 16.5 | c |  |  | `internal/cgen.TestStart` |
@@ -2088,9 +2088,9 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-1917 | 22.1 | front | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |  |
 | VR-1918 | 22.1 | front | `cmd/reqtrace.TestTheList` |  |  |
 | VR-1919 | 22.1 | front | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) |  |  |
-| VR-1920 | 22.1 | front | open: waits for M29 (the checked mode, steps 29.1 to 29.5) |  |  |
+| VR-1920 | 22.1 | front | `internal/cgen.TestShapes`, `internal/cgen.TestShapesAreAll`, `internal/lower.TestLoweredDocument`, `internal/native/amd64.TestShapes`, `internal/native/amd64.TestShapesAreAll` |  |  |
 | VR-1921 | 22.1 | front | open: waits for M30 (translation validation) |  |  |
-| VR-1922 | 22.1 | front | open: waits for steps 29.4 and 29.5 (the encodings and the rewrite rules) |  |  |
+| VR-1922 | 22.1 | front | `internal/rewrite.TestEveryRuleHasItsProof` |  |  |
 | VR-1923 | 22.1 | front | `internal/e2e.TestStrictC`, `internal/testutil.TestRulesFile` |  |  |
 | VR-1924 | 22.1 | front | open: waits for M31 (the safety profile, steps 31.1 to 31.3) |  |  |
 | VR-1925 | 22.1 | front | open: waits for steps 31.5 to 31.7 (the stack and the file for timing tools) |  |  |
@@ -2131,22 +2131,22 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-1960 | 22.3 | front | `cmd/varemara.TestCoverFormatDocumented` |  |  |
 | VR-1961 | 22.3 | both |  | `testdata/run/27.11-cover-bytes` | `testdata/run/27.11-cover-bytes` |
 | VR-1962 | 22.3 | front | `cmd/varemara.TestCoverRaw`, `internal/e2e.TestKernelCover` |  |  |
-| VR-1963 | 22.4 | front | open: waits for M29 (the checked mode, steps 29.1 to 29.5) |  |  |
-| VR-1964 | 22.4 | front | open: waits for M29 (the checked mode, steps 29.1 to 29.5) |  |  |
-| VR-1965 | 22.4 | front | open: waits for M29 (the checked mode, steps 29.1 to 29.5) |  |  |
-| VR-1966 | 22.4 | front | open: waits for M29 (the checked mode, steps 29.1 to 29.5) |  |  |
-| VR-1967 | 22.4 | c |  |  | open: waits for M29 (the checked mode, steps 29.1 to 29.5) |
-| VR-1968 | 22.4 | front | open: waits for M29 (the checked mode, steps 29.1 to 29.5) |  |  |
-| VR-1969 | 22.4 | front | open: waits for M29 (the checked mode, steps 29.1 to 29.5) |  |  |
-| VR-1970 | 22.4 | front | open: waits for M29 (the checked mode, steps 29.1 to 29.5) |  |  |
-| VR-1971 | 22.4 | front | open: waits for M29 (the checked mode, steps 29.1 to 29.5) |  |  |
-| VR-1972 | 22.4 | front | open: waits for M29 (the checked mode, steps 29.1 to 29.5) |  |  |
-| VR-1973 | 22.4 | front | open: waits for M29 (the checked mode, steps 29.1 to 29.5) |  |  |
-| VR-1974 | 22.4 | front | open: waits for M29 (the checked mode, steps 29.1 to 29.5) |  |  |
-| VR-1975 | 22.4 | front | open: waits for M29 (the checked mode, steps 29.1 to 29.5) |  |  |
-| VR-1976 | 22.4 | front | open: waits for M29 (the checked mode, steps 29.1 to 29.5) |  |  |
-| VR-1977 | 22.4 | front | open: waits for M29 (the checked mode, steps 29.1 to 29.5) |  |  |
-| VR-1978 | 22.4 | front | open: waits for M29 (the checked mode, steps 29.1 to 29.5) |  |  |
+| VR-1963 | 22.4 | front | `internal/cgen.TestShapes`, `internal/cgen.TestShapesAreAll`, `internal/cgen.TestShapesOfConstants`, `internal/native/amd64.TestShapes`, `internal/native/amd64.TestShapesAreAll`, `internal/native/amd64.TestShapesOfConstants` |  |  |
+| VR-1964 | 22.4 | front | open: waits for M30 (the validator) |  |  |
+| VR-1965 | 22.4 | front | `cmd/varemara.TestBuildCommandErrors`, `internal/build.TestCheckedOptions` |  |  |
+| VR-1966 | 22.4 | front | `internal/lower.TestFileFails` |  |  |
+| VR-1967 | 22.4 | c |  |  | `internal/cgen.TestShapes`, `internal/e2e.TestCheckedC` |
+| VR-1968 | 22.4 | front | open: no test names it yet |  |  |
+| VR-1969 | 22.4 | both |  | `testdata/run/29.2-one-instruction` | `testdata/run/29.2-one-instruction` |
+| VR-1970 | 22.4 | front | `internal/build.TestChecked`, `internal/build.TestCheckedOptions` |  |  |
+| VR-1971 | 22.4 | front | `cmd/varemara.TestBuildCommandErrors`, `internal/build.TestCheckedOptions`, `internal/e2e.TestCheckedFile` |  |  |
+| VR-1972 | 22.4 | front | open: waits for M30 (the validator) |  |  |
+| VR-1973 | 22.4 | front | `internal/build.TestChecked`, `internal/e2e.TestCheckedFile`, `internal/lower.TestLoweredDocument` |  |  |
+| VR-1974 | 22.4 | front | `internal/e2e.TestCheckedFile` |  |  |
+| VR-1975 | 22.4 | front | open: waits for M30 (the validator) |  |  |
+| VR-1976 | 22.4 | front | open: waits for M30 (the validator) |  |  |
+| VR-1977 | 22.4 | front | open: waits for M30 (the validator) |  |  |
+| VR-1978 | 22.4 | front | open: waits for step 32.3 (the manifest of a build) |  |  |
 | VR-1979 | 22.5 | front | open: waits for M30 (translation validation) |  |  |
 | VR-1980 | 22.5 | front | open: waits for M30 (translation validation) |  |  |
 | VR-1981 | 22.5 | front | open: waits for M30 (translation validation) |  |  |
@@ -2166,20 +2166,20 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-1995 | 22.5 | front | open: waits for M30 (translation validation) |  |  |
 | VR-1996 | 22.5 | front | open: waits for M30 (translation validation) |  |  |
 | VR-1997 | 22.5 | front | open: waits for M30 (translation validation) |  |  |
-| VR-1998 | 22.6 | front | open: waits for steps 29.4 and 29.5 (the encodings and the rewrite rules) |  |  |
-| VR-1999 | 22.6 | front | open: waits for steps 29.4 and 29.5 (the encodings and the rewrite rules) |  |  |
-| VR-2000 | 22.6 | front | open: waits for steps 29.4 and 29.5 (the encodings and the rewrite rules) |  |  |
-| VR-2001 | 22.6 | front | open: waits for steps 29.4 and 29.5 (the encodings and the rewrite rules) |  |  |
-| VR-2002 | 22.6 | front | open: waits for steps 29.4 and 29.5 (the encodings and the rewrite rules) |  |  |
-| VR-2003 | 22.7 | front | open: waits for steps 29.6 to 29.11 (random programs and mutants) |  |  |
-| VR-2004 | 22.7 | front | open: waits for steps 29.6 to 29.11 (random programs and mutants) |  |  |
-| VR-2005 | 22.7 | front | open: waits for steps 29.6 to 29.11 (random programs and mutants) |  |  |
-| VR-2006 | 22.7 | front | open: waits for steps 29.6 to 29.11 (random programs and mutants) |  |  |
-| VR-2007 | 22.7 | front | open: waits for steps 29.6 to 29.11 (random programs and mutants) |  |  |
-| VR-2008 | 22.7 | front | open: waits for steps 29.6 to 29.11 (random programs and mutants) |  |  |
-| VR-2009 | 22.7 | front | open: waits for steps 29.6 to 29.11 (random programs and mutants) |  |  |
-| VR-2010 | 22.7 | front | open: waits for steps 29.6 to 29.11 (random programs and mutants) |  |  |
-| VR-2011 | 22.7 | front | open: waits for steps 29.6 to 29.11 (random programs and mutants) |  |  |
+| VR-1998 | 22.6 | front | `internal/asm.TestAllForms`, `internal/native/amd64.TestAllGNU`, `internal/native/amd64.TestAllLLVM`, `internal/native/amd64.TestAllReadBack` |  |  |
+| VR-1999 | 22.6 | front | `internal/native/amd64.TestAllGolden`, `internal/native/amd64.TestFormText` |  |  |
+| VR-2000 | 22.6 | front | `internal/rewrite.TestEveryRuleHasItsProof`, `internal/rewrite.TestEveryValue`, `internal/rewrite.TestSolver` |  |  |
+| VR-2001 | 22.6 | front | `internal/rewrite.TestEveryRuleHasItsProof` |  |  |
+| VR-2002 | 22.6 | front | `internal/build.TestRules`, `internal/cgen.TestShapesOfConstants`, `internal/native/amd64.TestShapesOfConstants` |  |  |
+| VR-2003 | 22.7 | front | `cmd/varesmith.TestGolden`, `cmd/varesmith.TestPrograms`, `cmd/varesmith.TestSize` |  |  |
+| VR-2004 | 22.7 | front | `cmd/varesmith.TestPrograms` |  |  |
+| VR-2005 | 22.7 | front | `internal/e2e.TestSmith`, `internal/e2e.TestSmithScript` |  |  |
+| VR-2006 | 22.7 | front | `internal/e2e.TestSmithDiffers` |  |  |
+| VR-2007 | 22.7 | front | `internal/e2e.TestSmith` |  |  |
+| VR-2008 | 22.7 | front | `cmd/mutants.TestRun`, `internal/e2e.TestMutantsScript` |  |  |
+| VR-2009 | 22.7 | front | `internal/e2e.TestMutantsScript` |  |  |
+| VR-2010 | 22.7 | front | `cmd/mutants.TestTable` |  |  |
+| VR-2011 | 22.7 | front | `cmd/mutants.TestTable` |  |  |
 | VR-2012 | 22.8 | front | open: waits for M31 (the safety profile, steps 31.1 to 31.3) |  |  |
 | VR-2013 | 22.8 | front | open: waits for M31 (the safety profile, steps 31.1 to 31.3) |  |  |
 | VR-2014 | 22.8 | both |  | open: waits for M31 (the safety profile, steps 31.1 to 31.3) | open: waits for M31 (the safety profile, steps 31.1 to 31.3) |
@@ -2244,13 +2244,13 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-2073 | 22.11 | front | `cmd/varemara.TestBuildCommandErrors` |  |  |
 | VR-2074 | 22.11 | c |  |  | `internal/e2e.TestStrictC`, `testdata/run/28.5-plain` |
 | VR-2075 | 22.11 | c |  |  | `internal/cgen.TestStrictHelpers`, `internal/e2e.TestStrictC`, `testdata/run/28.3-limits`, `testdata/run/29.6-warnings` |
-| VR-2076 | 22.11 | c |  |  | `internal/e2e.TestStrictC` |
-| VR-2077 | 22.11 | c |  |  | `internal/e2e.TestStrictC` |
+| VR-2076 | 22.11 | c |  |  | `internal/cgen.TestStrictFlow`, `internal/e2e.TestStrictC` |
+| VR-2077 | 22.11 | c |  |  | `internal/cgen.TestStrictFlow`, `internal/e2e.TestStrictC` |
 | VR-2078 | 22.11 | c |  |  | `internal/e2e.TestStrictC` |
 | VR-2079 | 22.11 | c |  |  | `internal/e2e.TestStrictC`, `testdata/run/28.4-types` |
 | VR-2080 | 22.11 | c |  |  | `internal/e2e.TestStrictC`, `testdata/run/28.3-limits`, `testdata/run/29.6-warnings` |
 | VR-2081 | 22.11 | c |  |  | `internal/e2e.TestStrictC` |
-| VR-2082 | 22.11 | c |  |  | `internal/cgen.TestStrictHelpersNeeded`, `internal/cgen.TestStrictThreads`, `internal/e2e.TestStrictC` |
+| VR-2082 | 22.11 | c |  |  | `internal/cgen.TestBuiltProgram`, `internal/cgen.TestLinkageOfCalls`, `internal/cgen.TestStrictHelpersNeeded`, `internal/cgen.TestStrictThreads`, `internal/cgen.TestStrictUsage`, `internal/e2e.TestStrictC` |
 | VR-2083 | 22.11 | c |  |  | `internal/e2e.TestStrictC`, `testdata/run/28.4-types` |
 | VR-2084 | 22.11 | c |  |  | `internal/e2e.TestStrictC` |
 | VR-2085 | 22.11 | c |  |  | `internal/build.TestStrictSymbols`, `internal/e2e.TestStrictC`, `testdata/run/28.4-types` |
@@ -2259,8 +2259,8 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-2088 | 22.11 | c |  |  | `internal/e2e.TestStrictTidy` |
 | VR-2089 | 22.11 | c |  |  | `internal/e2e.TestStrictTidy` |
 | VR-2090 | 22.11 | c |  |  | `internal/e2e.TestRun` |
-| VR-2091 | 22.11 | c |  |  | `internal/e2e.TestStrictC`, `testdata/run/28.2-ways-out` |
-| VR-2092 | 22.11 | c |  |  | `internal/e2e.TestStrictC`, `testdata/run/28.2-ways-out` |
+| VR-2091 | 22.11 | c |  |  | `internal/cgen.TestStrictFlow`, `internal/cgen.TestStrictSetjmp`, `internal/e2e.TestStrictC`, `testdata/run/28.2-ways-out` |
+| VR-2092 | 22.11 | c |  |  | `internal/cgen.TestStrictFlow`, `internal/cgen.TestStrictSharedEnd`, `internal/e2e.TestStrictC`, `testdata/run/28.2-ways-out` |
 | VR-2093 | 22.11 | c |  |  | `internal/cgen.TestStrictHelpers`, `internal/cgen.TestStrictHelpersNeeded`, `internal/e2e.TestStrictC`, `testdata/run/28.3-limits` |
 | VR-2094 | 22.11 | c |  |  | `internal/e2e.TestStrictC`, `testdata/run/28.4-types` |
 | VR-2095 | 22.11 | front | open: a sentence about the documents: docs/claims_test.go reads them for the words of §22.1 only |  |  |
@@ -2514,15 +2514,15 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-2343 | 25.4 | both |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |
 | VR-2344 | 25.5 | native |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |
 | VR-2345 | 25.5 | front | `cmd/varemara.TestDebugFlags` |  |  |
-| VR-2346 | 25.5 | front | open: waits for M29 (the checked mode, steps 29.1 to 29.5) |  |  |
+| VR-2346 | 25.5 | front | `internal/e2e.TestCheckedFile` |  |  |
 | VR-2347 | 25.5 | c |  |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |
 | VR-2348 | 25.5 | front | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |  |
 | VR-2349 | 25.5 | native |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |
-| VR-2350 | 25.5 | native |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |
+| VR-2350 | 25.5 | native |  | `internal/native.TestDebugGolden` |  |
 | VR-2351 | 25.5 | native |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |
-| VR-2352 | 25.5 | native |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |
-| VR-2353 | 25.5 | native |  | `internal/native.TestDebugColdLines` |  |
-| VR-2354 | 25.5 | native |  | `internal/native.TestDebugVars` |  |
+| VR-2352 | 25.5 | native |  | `internal/native.TestDebugGolden` |  |
+| VR-2353 | 25.5 | native |  | `internal/native.TestDebugColdLines`, `internal/native.TestDebugGolden` |  |
+| VR-2354 | 25.5 | native |  | `internal/native.TestDebugGolden`, `internal/native.TestDebugVars` |  |
 | VR-2355 | 25.5 | native |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |
 | VR-2356 | 25.5 | native |  | `internal/native.TestDebugVars` |  |
 | VR-2357 | 25.5 | native |  | `internal/obj/dwarf.TestBlocks` |  |
@@ -2534,7 +2534,7 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-2363 | 25.5 | front | `internal/e2e.TestDebugGDB` |  |  |
 | VR-2364 | 25.5 | front | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |  |
 | VR-2365 | 25.5 | native |  | `internal/native.TestDebugColdLines` |  |
-| VR-2366 | 25.5 | native |  | `internal/obj/dwarf.TestFrames` |  |
+| VR-2366 | 25.5 | native |  | `internal/native/amd64.TestNotes`, `internal/obj/dwarf.TestFrames` |  |
 | VR-2367 | 25.5 | native |  | `internal/obj/dwarf.TestWideFrames` |  |
 | VR-2368 | 25.5 | native |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |
 | VR-2369 | 25.5 | native |  | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |
@@ -3305,10 +3305,10 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-3134 | 5 | front | `testdata/errors/2.1-decls.vare`, `testdata/errors/2.1-types.vare`, `testdata/errors/2.2-assign.vare`, `testdata/errors/2.2-constants.vare`, `testdata/errors/2.4-arrays.vare`, `testdata/errors/2.4-pointers.vare`, `testdata/errors/2.4-structs.vare`, `testdata/errors/4.1-methods.vare` |  |  |
 | VR-3135 | 7 | front | `testdata/errors/2.2-comparisons.vare`, `testdata/errors/2.2-operators.vare`, `testdata/errors/2.2-shifts.vare`, `testdata/errors/2.3-assign.vare`, `testdata/errors/2.3-calls.vare`, `testdata/errors/2.3-statements.vare`, `testdata/errors/2.4-builtins.vare`, `testdata/errors/2.5-more.vare` |  |  |
 | VR-3136 | 22.3 | both |  | `testdata/run/27.8-cover-pkg` | `testdata/run/27.8-cover-pkg` |
-| VR-3137 | 16.5 | c |  |  | `internal/cgen.TestStrictForeign`, `testdata/run/28.5-library` |
+| VR-3137 | 16.5 | c |  |  | `internal/cgen.TestStrictDeclarations`, `internal/cgen.TestStrictDeclaredInParts`, `internal/cgen.TestStrictForeign`, `internal/cgen.TestStrictParts`, `internal/cgen.TestStrictReasons`, `internal/cgen.TestStrictVariadic`, `testdata/run/28.5-library` |
 | VR-3138 | 22.11 | c |  |  | `internal/build.TestStrictSymbols` |
 | VR-3139 | 22.11 | c |  |  | `internal/e2e.TestStrictC` |
-| VR-3140 | 22.11 | c |  |  | `internal/cgen.TestStrictNothing`, `testdata/run/28.5-empty-literal`, `testdata/run/28.5-plain` |
+| VR-3140 | 22.11 | c |  |  | `internal/cgen.TestStrictNothing`, `internal/cgen.TestStrictParts`, `internal/cgen.TestStrictPlain`, `testdata/run/28.5-empty-literal`, `testdata/run/28.5-plain` |
 | VR-3141 | 22.11 | c |  |  | `internal/cgen.TestStrictComparisons`, `internal/cgen.TestStrictTwice`, `testdata/run/28.5-plain` |
 | VR-3142 | 22.11 | c |  |  | `internal/cgen.TestStrictNever` |
 | VR-3143 | 22.11 | c |  |  | `testdata/run/28.6-long-strings` |
@@ -3322,3 +3322,18 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-3151 | 16.5 | c |  |  | `internal/e2e.TestStrictC`, `testdata/run/28.5-plain` |
 | VR-3152 | 25.6 | c |  |  | open: no test names it yet |
 | VR-3153 | 7.1 | both |  | `internal/e2e.TestEndlessLoop` | `internal/e2e.TestEndlessLoop` |
+| VR-3154 | 22.4 | c |  |  | `internal/cgen.TestCheckedHead`, `internal/e2e.TestCheckedC` |
+| VR-3155 | 22.4 | c |  |  | `internal/e2e.TestCheckedC` |
+| VR-3156 | 22.4 | front | `internal/build.TestChecked` |  |  |
+| VR-3157 | 22.6 | front | `internal/native/amd64.TestAllLLVM` |  |  |
+| VR-3158 | 22.6 | front | `internal/rewrite.TestFiles` |  |  |
+| VR-3159 | 22.6 | front | `internal/build.TestRules`, `internal/lower.TestRules` |  |  |
+| VR-3160 | 22.7 | front | `cmd/varesmith.TestChosen`, `cmd/varesmith.TestFeatures` |  |  |
+| VR-3161 | 22.7 | front | `cmd/varesmith.TestGo` |  |  |
+| VR-3162 | 22.7 | front | `cmd/varesmith.TestLeaks` |  |  |
+| VR-3163 | 22.4 | native |  | `internal/native/amd64.TestListing`, `internal/native/amd64.TestShapes` |  |
+| VR-3164 | 22.7 | front | `internal/e2e.TestSmithScript` |  |  |
+| VR-3165 | 22.7 | front | `internal/e2e.TestSmithScript` |  |  |
+| VR-3166 | 22.7 | front | `cmd/varereduce.TestReduce`, `internal/e2e.TestSmithDiffers` |  |  |
+| VR-3167 | 22.7 | front | `cmd/mutants.TestRun`, `cmd/mutants.TestSlow` |  |  |
+| VR-3168 | 22.7 | front | `cmd/mutants.TestTable` |  |  |

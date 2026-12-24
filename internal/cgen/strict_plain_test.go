@@ -1,10 +1,13 @@
 package cgen_test
 
 import (
+	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -57,6 +60,7 @@ func TestStrictComparisons(t *testing.T) {
 		{"x int64", "x >= 0", "x >= INT64_C(0)"},
 		{"x uint8", "int64(x) < 0", "false"},
 		{"x uint8", "int64(x) == 256", "false"},
+		{"x int64", "int64(uint8(x)) < 0", "false"},
 		{"x uint8", "int64(x) != -1", "true"},
 		{"x uint8", "int64(x) > 254", "(int64_t)x > INT64_C(254)"},
 		{"x int8", "uint64(x) < 200", "(uint64_t)x < UINT64_C(200)"},
@@ -69,6 +73,9 @@ func TestStrictComparisons(t *testing.T) {
 		{"x float32", "float64(x) == 0.5", "(double)x == 0x1p-01"},
 		{"x float32", "float64(x) < 0.1", "(double)x < 0x1.999999999999ap-04"},
 		{"x int64", "&x == nil", "false"},
+		{"x [3]int64", "&x[1] == nil", "false"},
+		{"x struct{ a, b int64 }", "&x.b != nil", "true"},
+		{"x *[3]int64", "&x[1] == nil", "(&(*x).a[1]) == NULL"},
 		{"x *int64", "x == nil", "x == NULL"},
 	}
 	for _, tt := range tests {
@@ -100,11 +107,17 @@ type Last struct {
 	a    int8
 	wide [0]int64
 }
+type Half struct {
+	a    int8
+	wide [0]int16
+}
+type Small struct{ a, b int8 }
 
 func store(p *T, q *Empty, e Empty) { p.none = e; *q = p.none; p.b = p.b }
 func address(p *T) *Empty { return &p.none }
 func element(list []Empty, i int) *Empty { return &list[i] }
 func read(p *Last) int8 { return p.a }
+func more(p *Half, q *Small) int8 { return p.a + q.b }
 func either(p *Empty, n *int, b bool) {
 	if b {
 		*n = 1
@@ -116,6 +129,8 @@ func either(p *Empty, n *int, b bool) {
 	for _, want := range []string{
 		"struct main_T {\n    int8_t a;\n    _Alignas(8) int8_t b;\n};",
 		"struct main_Last {\n    _Alignas(8) int8_t a;\n};",
+		"struct main_Half {\n    _Alignas(2) int8_t a;\n};",
+		"struct main_Small {\n    int8_t a;\n    int8_t b;\n};",
 		"struct main_Empty {\n    uint8_t none;\n};\n\n", // and no check of a layout that it does not have
 	} {
 		if !strings.Contains(code, want) {
@@ -189,7 +204,7 @@ func branches(x int, n *int) {
 // the name.
 // covers: VR-3137
 func TestStrictForeign(t *testing.T) {
-	code := strictOf(t, `package main
+	const src = `package main
 
 import "unsafe"
 
@@ -214,7 +229,29 @@ func f(s *byte) (*byte, unsafe.Pointer) {
 }
 
 func g() int32 { return flags(1, 2, 3) }
-`, cgen.NoSanitizer)
+
+//vare:extern _setjmp
+func save(buf unsafe.Pointer) int32
+
+//vare:export twice_c
+func twice(buf unsafe.Pointer, n int32) int32 {
+	if save(buf) != 0 {
+		return n
+	}
+	return text("a")
+}
+
+//vare:export once_c
+func once(n int32) int32 {
+	if n != 0 {
+		return n
+	}
+	return text("b")
+}
+
+func text(s string) int32 { return int32(len(s)) }
+`
+	code := strictOf(t, src, cgen.NoSanitizer)
 	for want, n := range map[string]int{
 		"\nvoid *strchr(void *s, int32_t c);\n": 1,
 		"strchr(":                               3,
@@ -231,6 +268,21 @@ func g() int32 { return flags(1, 2, 3) }
 	if t.Failed() {
 		t.Log(code[strings.Index(code, "/* Functions. */"):])
 	}
+
+	// What is set between the two returns of setjmp is volatile, and nothing else.
+	if body := bodyOf(t, code, "twice_c"); strings.Count(body, "volatile ") != 2 {
+		t.Errorf("twice_c has not two variables that are volatile, the result and the flag: %s", body)
+	}
+	if body := bodyOf(t, code, "once_c"); strings.Contains(body, "volatile") {
+		t.Errorf("once_c has a variable that is volatile: %s", body)
+	}
+	// The checked mode has the same declarations, and says each conversion.
+	path := filepath.Join(t.TempDir(), "a.vare")
+	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	checked := generateAs(t, path, false, cgen.Options{StrictC: true, Checked: true}, lower.Options{TypedSlices: true})
+	compare(t, "../../testdata/cgen/checked_foreign.c", checked[strings.Index(checked, "/* Functions. */"):])
 }
 
 // TestStrictSqrt32: the helper function for the root is right for a float32 too,
@@ -238,6 +290,9 @@ func g() int32 { return flags(1, 2, 3) }
 // 4, which stand for all, since the root of 4x is twice the one of x.
 // covers: VR-1548
 func TestStrictSqrt32(t *testing.T) {
+	if testing.Short() {
+		t.Skip("-short: millions of numbers take a while")
+	}
 	ccs := needCCs(t)
 	dir := t.TempDir()
 	src := filepath.Join(dir, "sqrt.c")
@@ -301,5 +356,238 @@ outer:
 	}
 	if !strings.Contains(code, "\n_Noreturn void abort(void);\n") {
 		t.Error("abort is not declared as a function that never returns")
+	}
+}
+
+// TestStrictPlain: what strict C does not have is taken out in every place where an
+// expression stands: the address of what a pointer leads to is the pointer, a value
+// without a size is a zero one, and what has no size has the address of what it is a
+// part of.
+// covers: VR-3140
+func TestStrictPlain(t *testing.T) {
+	i64 := lower.Int64Type
+	empty := &lower.Struct{Name: "main_Empty"}
+	tail := &lower.Struct{Name: "main_Tail", Fields: []lower.Field{{Name: "a", Type: lower.Int8Type}, {Name: "none", Type: empty}}}
+	head := &lower.Struct{Name: "main_Head", Fields: []lower.Field{{Name: "none", Type: empty}, {Name: "a", Type: lower.Int8Type}}}
+	local := func(name string, typ lower.Type) *lower.Local { return &lower.Local{Name: name, Type: typ} }
+	ctx, x, v, e, n, i := context(), local("x", &lower.Ptr{Elem: i64}), local("v", i64), local("e", empty), local("n", lower.UintType), local("i", i64)
+	list, last, first, to := local("list", &lower.Ptr{Elem: &lower.Array{Len: 3, Elem: empty}}), local("last", &lower.Ptr{Elem: tail}), local("first", &lower.Ptr{Elem: head}), local("to", &lower.Ptr{Elem: empty})
+	behind := func(p *lower.Local) lower.Place { return &lower.Deref{Ptr: contents(p)} }
+	again := &lower.AddrOf{X: behind(x)} // which is x
+	yes := local("yes", lower.BoolType)
+	isNil := func(p lower.Expr) lower.Stmt {
+		return &lower.Assign{Dst: &lower.LocalRef{Local: yes}, Src: &lower.Binary{Op: lower.Eq, X: p, Y: &lower.Const{Typ: p.Type()}}}
+	}
+	when := func(v *lower.Local, then ...lower.Stmt) lower.Stmt { return &lower.If{Cond: contents(v), Then: then} }
+	set := func(dst lower.Place, src lower.Expr) lower.Stmt { return &lower.Assign{Dst: dst, Src: src} }
+	whole := &lower.Func{Symbol: "main_g", Name: "main.g", Result: i64, Params: []*lower.Local{ctx, x, e}}
+	hollow := &lower.Func{Symbol: "main_h", Name: "main.h", Result: empty, Params: []*lower.Local{ctx}}
+	for _, tt := range []struct {
+		name string
+		s    lower.Stmt
+		want string
+	}{
+		{"what a call returns", &lower.CallStmt{Dst: &lower.Deref{Ptr: again}, Fn: &lower.FuncAddr{Fn: whole}, Args: []lower.Expr{contents(ctx), again, contents(e)}}, "*x = main_g(ctx, x, (main_Empty){0});"},
+		{"nothing that a call returns", &lower.CallStmt{Dst: &lower.LocalRef{Local: e}, Fn: &lower.FuncAddr{Fn: hollow}, Args: []lower.Expr{contents(ctx)}}, "(void)main_h(ctx);"},
+		{"an atomic operation", &lower.Atomic{Op: lower.AtomicSwap, Dst: &lower.Deref{Ptr: again}, Addr: again, Args: []lower.Expr{&lower.Load{X: &lower.Deref{Ptr: again}}}}, "*x = atomic_exchange((_Atomic(int64_t) *)x, *x);"},
+		{"an atomic store", &lower.Atomic{Op: lower.AtomicStore, Addr: again, Args: []lower.Expr{contents(v)}}, "atomic_store((_Atomic(int64_t) *)x, v);"},
+		{"a conversion", set(&lower.LocalRef{Local: n}, &lower.Convert{To: lower.UintType, X: again}), "n = (uint64_t)x;"},
+		{"an element without a size", set(&lower.LocalRef{Local: to}, &lower.AddrOf{X: &lower.IndexOf{X: behind(list), Index: contents(i)}}), "to = (main_Empty *)list;"},
+		{"a field without a size at the end", set(&lower.LocalRef{Local: to}, &lower.AddrOf{X: &lower.FieldOf{X: behind(last), Index: 1}}), "to = (main_Empty *)((uint8_t *)last + INT64_C(1));"},
+		{"the address of a function", isNil(&lower.FuncAddr{Fn: whole}), "yes = false;"},
+		{"the address of bytes", isNil(&lower.DataAddr{Data: &lower.Data{Symbol: "text", Bytes: []byte("a")}}), "yes = false;"},
+		{"the address of a function as another pointer", isNil(&lower.Convert{To: lower.RawPtr, X: &lower.FuncAddr{Fn: whole}}), "yes = false;"},
+		{"another pointer", isNil(&lower.Convert{To: lower.RawPtr, X: contents(x)}), "yes = (void *)x == NULL;"},
+		{"a condition of nothing", when(yes, set(&lower.LocalRef{Local: e}, &lower.Zero{Typ: empty})), "if (yes) { }"},
+		{"a question that stands twice", when(yes, when(yes, set(behind(x), contents(v)))), "if (yes) { *x = v; }"},
+		{"a question that stands twice, with more behind it", when(yes, when(yes, set(behind(x), contents(v))), set(behind(x), contents(i))), "if (yes) { if (yes) { *x = v; } *x = i; }"},
+		{"a field without a size at the start", set(&lower.LocalRef{Local: to}, &lower.AddrOf{X: &lower.FieldOf{X: behind(first), Index: 0}}), "to = (main_Empty *)first;"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := &lower.Func{Symbol: "main_f", Name: "main.f", HasBody: true, Params: []*lower.Local{ctx, x, v, e, n, i, list, last, first, to, yes}, Body: []lower.Stmt{tt.s}}
+			var out bytes.Buffer
+			if err := cgen.Generate(&out, &lower.Program{Types: append(lower.BuiltinStructs(), empty, tail, head), Funcs: []*lower.Func{whole, hollow, f}}, cgen.Options{StrictC: true}); err != nil {
+				t.Fatal(err)
+			}
+			body := regexp.MustCompile(`\(void\)\w+; |/\*.*?\*/ ?`).ReplaceAllString(bodyOf(t, out.String(), "main_f")+" ", "")
+			if body = strings.TrimSpace(body); body != tt.want {
+				t.Errorf("the statement is\n%s\nwant\n%s", body, tt.want)
+			}
+		})
+	}
+}
+
+// TestStrictVariadic: a function of the C library that takes any number of arguments
+// is declared with the ones that it always has.
+// covers: VR-3137
+func TestStrictVariadic(t *testing.T) {
+	for name, fixed := range map[string]int{ // from the manual pages
+		"open": 2, "openat": 3, "fcntl": 2, "ioctl": 2, "prctl": 1, "syscall": 1, "execl": 2, "execlp": 2, "printf": 1, "fprintf": 2,
+		"dprintf": 2, "sprintf": 2, "snprintf": 3, "scanf": 1, "fscanf": 2, "sscanf": 2, "close": 4,
+	} {
+		f := &lower.Func{Symbol: "main_f", Name: "main.f", Extern: name, Result: lower.Int32Type}
+		params := make([]string, 4)
+		for i := range params {
+			params[i] = fmt.Sprintf("int32_t p%d", i)
+			f.Params = append(f.Params, &lower.Local{Name: fmt.Sprintf("p%d", i), Type: lower.Int32Type})
+		}
+		want := "int32_t " + name + "(" + strings.Join(params[:fixed], ", ") + ", ...);\n"
+		if name == "close" {
+			want = "int32_t close(" + strings.Join(params, ", ") + ");\n"
+		}
+		var out bytes.Buffer
+		if err := cgen.Generate(&out, &lower.Program{Types: lower.BuiltinStructs(), Funcs: []*lower.Func{f}}, cgen.Options{StrictC: true}); err != nil {
+			t.Fatal(err)
+		}
+		if _, code, _ := strings.Cut(out.String(), "/* Functions. */\n"); !strings.HasPrefix(code, want) {
+			t.Errorf("the declaration is %q, want %q", code, want)
+		}
+	}
+}
+
+// TestStrictDeclarations: strict C has one declaration of each function of C, whatever the
+// packages say about it, and the calls give and get what that one has.
+// covers: VR-3137
+func TestStrictDeclarations(t *testing.T) {
+	i64, u8, i32 := lower.Int64Type, lower.Uint8Type, lower.Int32Type
+	ptr := func(elem lower.Type) lower.Type { return &lower.Ptr{Elem: elem} }
+	outside := func(name string, result lower.Type, params ...lower.Type) *lower.Func {
+		f := &lower.Func{Symbol: "main_" + name, Name: "main." + name, Extern: name, Result: result}
+		for i, typ := range params {
+			f.Params = append(f.Params, &lower.Local{Name: string(rune('a' + i)), Type: typ})
+		}
+		return f
+	}
+	exported := func(name string, result lower.Type, params ...lower.Type) *lower.Func {
+		f := outside(name, result, params...)
+		f.Extern, f.Export, f.HasBody = "", name, true
+		f.Body = []lower.Stmt{&lower.Return{Value: &lower.Zero{Typ: result}}}
+		return f
+	}
+	uncalled := map[*lower.Func]bool{}
+	nobodyCalls := func(f *lower.Func) *lower.Func {
+		uncalled[f] = true
+		return f
+	}
+	for _, tt := range []struct {
+		name  string
+		funcs []*lower.Func
+		decls []string // every line with the name, but for the calls
+		calls []string
+	}{
+		{"one", []*lower.Func{outside("near", ptr(i64), ptr(i64), i64)},
+			[]string{"int64_t *near(int64_t *a, int64_t b);"},
+			[]string{"r0 = near(x0, x1);"}},
+		{"two that are the same", []*lower.Func{outside("near", ptr(i64), ptr(i64)), outside("near", ptr(i64), ptr(i64))},
+			[]string{"int64_t *near(int64_t *a);"},
+			[]string{"r0 = near(x0);", "r1 = near(y0);"}},
+		{"pointers to two types", []*lower.Func{outside("near", ptr(i64), ptr(i64), i64), outside("near", ptr(u8), ptr(u8), i64)},
+			[]string{"void *near(void *a, int64_t b);"},
+			[]string{"r0 = (int64_t *)near((void *)x0, x1); /* E-4 */", "r1 = (uint8_t *)near((void *)y0, y1); /* E-4 */"}},
+		{"a number of another size", []*lower.Func{outside("near", i64, i64), outside("near", i32, i32)},
+			[]string{"int64_t near(int64_t a);"},
+			[]string{"r0 = near(x0);", "r1 = vr_s32((uint32_t)near((int64_t)y0));"}},
+		{"a number without a sign", []*lower.Func{outside("near", i64), outside("near", lower.UintType)},
+			[]string{"int64_t near(void);"},
+			[]string{"r0 = near();", "r1 = (uint64_t)near();"}},
+		{"any pointer from the program itself", []*lower.Func{exported("near", ptr(i64)), outside("near", lower.RawPtr)},
+			[]string{"int64_t *near(void); /* exported */", "int64_t *near(void) {"},
+			[]string{"r0 = near();", "r1 = (void *)near();"}},
+		{"more parameters in the second", []*lower.Func{outside("near", i64, i64), outside("near", i64, i64, i32)},
+			[]string{"int64_t near(int64_t a, ...);"},
+			[]string{"r0 = near(x0);", "r1 = near(y0, y1);"}},
+		{"fewer parameters in the second", []*lower.Func{outside("near", i64, i64, i32), outside("near", i64, i64)},
+			[]string{"int64_t near(int64_t a, ...);"},
+			[]string{"r0 = near(x0, x1);", "r1 = near(y0);"}},
+		{"no parameter in the first alone", []*lower.Func{outside("near", i64), outside("near", i64, i64)}, // C11 has no word for it, and the C compiler refuses the second call
+			[]string{"int64_t near(void);"},
+			[]string{"r0 = near();", "r1 = near(y0);"}},
+		{"three", []*lower.Func{outside("near", i64, i64, i32, i32), outside("near", i64, i64, i32), outside("near", i64, i64, i32, i32)},
+			[]string{"int64_t near(int64_t a, int32_t b, ...);"},
+			[]string{"r0 = near(x0, x1, x2);", "r1 = near(y0, y1);", "r2 = near(z0, z1, z2);"}},
+		{"no parameters in the first", []*lower.Func{outside("near", i64), outside("near", i64)},
+			[]string{"int64_t near(void);"},
+			[]string{"r0 = near();", "r1 = near();"}},
+		{"one that nobody calls", []*lower.Func{outside("near", ptr(i64), ptr(i64)), nobodyCalls(outside("near", ptr(u8), ptr(u8)))},
+			[]string{"int64_t *near(int64_t *a);"},
+			[]string{"r0 = near(x0);"}},
+		{"a variadic one with what is fixed", []*lower.Func{outside("open", i32, ptr(u8), i32)},
+			[]string{"int32_t open(uint8_t *a, int32_t b, ...);"},
+			[]string{"r0 = open(x0, x1);"}},
+		{"a variadic one with less", []*lower.Func{outside("open", i32, ptr(u8))},
+			[]string{"int32_t open(uint8_t *a);"},
+			[]string{"r0 = open(x0);"}},
+		{"a variadic one that others give more", []*lower.Func{outside("printf", i32, ptr(u8), i32), outside("printf", i32, ptr(u8), i32, i32)},
+			[]string{"int32_t printf(uint8_t *a, ...);"},
+			[]string{"r0 = printf(x0, x1);", "r1 = printf(y0, y1, y2);"}},
+		{"one that the program has itself", []*lower.Func{exported("near", ptr(i64), ptr(i64)), outside("near", ptr(u8), ptr(u8))},
+			[]string{"int64_t *near(int64_t *a); /* exported */", "int64_t *near(int64_t *a) {"},
+			[]string{"r0 = near(x0);", "r1 = (uint8_t *)near((int64_t *)y0); /* E-4 */"}},
+		{"one that the program has itself, later", []*lower.Func{outside("near", ptr(u8), ptr(u8)), exported("near", ptr(i64), ptr(i64))},
+			[]string{"int64_t *near(int64_t *a); /* exported */", "int64_t *near(int64_t *a) {"},
+			[]string{"r0 = (uint8_t *)near((int64_t *)x0); /* E-4 */", "r1 = near(y0);"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			caller := &lower.Func{Symbol: "main_g", Name: "main.g", Export: "for_c", HasBody: true}
+			for i, f := range tt.funcs {
+				if uncalled[f] {
+					continue
+				}
+				var args []lower.Expr
+				for k, p := range f.Params {
+					l := &lower.Local{Name: fmt.Sprintf("%c%d", 'x'+i, k), Type: p.Type}
+					caller.Params = append(caller.Params, l)
+					args = append(args, contents(l))
+				}
+				r := &lower.Local{Name: fmt.Sprintf("r%d", i), Type: f.Result}
+				caller.Locals = append(caller.Locals, r)
+				caller.Body = append(caller.Body, &lower.CallStmt{Dst: &lower.LocalRef{Local: r}, Fn: &lower.FuncAddr{Fn: f}, Args: args})
+			}
+			var out bytes.Buffer
+			prog := &lower.Program{Types: lower.BuiltinStructs(), Funcs: append(tt.funcs, caller)}
+			if err := cgen.Generate(&out, prog, cgen.Options{StrictC: true}); err != nil {
+				t.Fatal(err)
+			}
+			_, code, _ := strings.Cut(out.String(), "/* Functions. */\n")
+			var decls, calls []string
+			for line := range strings.Lines(code) {
+				line = strings.TrimSpace(line)
+				name := tt.funcs[0].Extern + tt.funcs[0].Export + "("
+				switch {
+				case !strings.Contains(line, name):
+				case strings.Contains(line, " = "):
+					calls = append(calls, line)
+				default:
+					decls = append(decls, line)
+				}
+			}
+			if !slices.Equal(decls, tt.decls) {
+				t.Errorf("declared as\n%s\nwant\n%s", strings.Join(decls, "\n"), strings.Join(tt.decls, "\n"))
+			}
+			if !slices.Equal(calls, tt.calls) {
+				t.Errorf("called as\n%s\nwant\n%s\nin\n%s", strings.Join(calls, "\n"), strings.Join(tt.calls, "\n"), code)
+			}
+		})
+	}
+}
+
+// TestStrictDeclaredInParts: when a program is written as two files, the one that
+// does not have a function for C declares it as it is called there.
+// covers: VR-3137
+func TestStrictDeclaredInParts(t *testing.T) {
+	near := &lower.Func{Symbol: "main_near", Name: "main.near", Export: "near", HasBody: true, Params: []*lower.Local{{Name: "a", Type: lower.Int64Type}}, Body: []lower.Stmt{&lower.Return{}}}
+	other := &lower.Func{Symbol: "sha_near", Name: "crypto/sha.near", Extern: "near", Params: near.Params}
+	block := &lower.Func{Symbol: "sha_block", Name: "crypto/sha.block", HasBody: true, Params: []*lower.Local{context()}, Body: []lower.Stmt{
+		&lower.CallStmt{Fn: &lower.FuncAddr{Fn: other}, Args: []lower.Expr{number(1)}}, &lower.Return{}}}
+	call := &lower.Func{Symbol: "main_call", Name: "main.call", Export: "for_c", HasBody: true, Body: []lower.Stmt{
+		&lower.CallStmt{Fn: &lower.FuncAddr{Fn: block}, Args: []lower.Expr{&lower.Zero{Typ: lower.ContextPtr}}}, &lower.Return{}}}
+	for part, want := range map[cgen.Part]string{cgen.Main: "\nvoid near(int64_t a); /* exported */\n", cgen.Crypto: "\nvoid near(int64_t a);\n"} {
+		var out bytes.Buffer
+		if err := cgen.Generate(&out, &lower.Program{Types: lower.BuiltinStructs(), Funcs: []*lower.Func{near, other, block, call}}, cgen.Options{StrictC: true, Part: part}); err != nil {
+			t.Fatal(err)
+		}
+		if n := strings.Count(out.String(), want); n != 1 {
+			t.Errorf("part %d has %d times %q:\n%s", part, n, want, out.String()[strings.Index(out.String(), "/* Functions. */"):])
+		}
 	}
 }

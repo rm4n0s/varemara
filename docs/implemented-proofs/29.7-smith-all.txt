@@ -1,0 +1,143 @@
+Step 29.7: random programs: the rest of the language
+====================================================
+
+1. The features, each with its flag:
+
+   Usage of varesmith:
+     -no-arenas
+       	leave out: functions that work in an arena
+     -no-closures
+       	leave out: function literals, function values and their clones
+     -no-complex
+       	leave out: complex numbers
+     -no-defer
+       	leave out: deferred calls
+     -no-dynamic
+       	leave out: dynamic arrays
+     -no-embedding
+       	leave out: structs with an embedded one
+     -no-errors
+       	leave out: cant, fail and try, and the routes of the errors
+     -no-floats
+       	leave out: float32 and float64
+     -no-generics
+       	leave out: functions and types with type parameters
+     -no-init
+       	leave out: functions init
+     -no-interfaces
+       	leave out: interfaces and type switches
+     -no-maps
+       	leave out: maps, and an assignment to one that is nil
+     -no-memory
+       	leave out: new, make and free
+     -no-methods
+       	leave out: methods
+     -no-pointers
+       	leave out: pointers to variables
+     -no-slices
+       	leave out: slices and slice expressions
+     -no-strings
+       	leave out: strings: parts of them, joining, range
+     -no-vectors
+       	leave out: the vectors of the package simd
+     -only string
+       	the features that the program has, with commas between them (default: all)
+     -pure
+       	write a program that means the same in Go
+     -seed uint
+       	the number that the program is made from (default 1)
+     -size int
+       	how many statements the program has (default 100)
+
+2. One function of a small program, and what the program prints:
+
+   $ varesmith -seed 23 -size 25 -only maps,errors,closures > main.vare; varemara run main.vare
+   | func f9(p10 int) (int16, int) {
+   | 	g7 = g7
+   | 	println("p10", g8, g7.e4)
+   | 	mix(uint64(p10))
+   | 	return ((int16(some) % int16(32767)) / ((int16(some) >> uint(some)) | 1)), ((g7.e5 ^ g7.e5) >> 65)
+   | }
+   | func f11(p14 uint, p15 map[int64]uint16) int8 cant T12, T13 {
+   | 	if (g7.e5 == g7.e5) && !g7.e6 {
+   | 		fail T12("it is T12", a: (g8 | uint32(25)), b: uint(int8(some)))
+   | 	}
+   | 	if !g7.e6 && (int8(some) != int8(31)) {
+   | 		fail T13("it is T13", a: int(int8(some)))
+   | 	}
+   | 	m16 := make(map[uint8]int64)
+   | 	defer free(m16)
+   | 	m16[^uint8(some)] = int64(g7.e5)
+   | 	mix(uint64(p14))
+   | 	for k17, k18 := range p15 {
+   | 		mix(uint64(k17))
+   | 		mix(uint64(k18))
+   | 	}
+   | 	for k19, k20 := range m16 {
+   | 		mix(uint64(k19))
+   | 		mix(uint64(k20))
+   | 	}
+   | 	return (int8(some) >> 7)
+   | }
+   p24 0
+   p26 0
+   p28 0
+   p28 1073741823
+   error f11.T12 T12 f11
+   false
+   b -47
+   p32 0
+   p33 0
+   p34 0 0 0
+   p38 0
+   check 4114540189503359905
+
+3. The tests, as every run of all the tests has them:
+
+   --- PASS: TestGolden
+   --- PASS: TestSource
+   --- PASS: TestPrograms
+   --- PASS: TestLeaks
+   --- PASS: TestGo
+   --- PASS: TestKinds
+   --- PASS: TestFeatures
+   --- PASS: TestChosen
+   --- PASS: TestSize
+   ok  	github.com/rm4n0s/varemara/cmd/varesmith
+   programs that passed: 700, under the tracking allocator 60, in Go too 80
+
+4. With -full: 500 programs of each feature alone, 500 with all of them, 500 with none, 40 large
+   ones, and 500 under the tracking allocator; 500 that Go runs too:
+
+   ok  	github.com/rm4n0s/varemara/cmd/varesmith
+   ok  	github.com/rm4n0s/varemara/cmd/varesmith
+
+5. Programs built in the eleven ways that step 29.8 compares:
+
+   seeds 1 to 500 (a draft of the generator, before its last small changes):     500 same
+   seeds 3001 to 3024, 600 statements (gcc-sanitize takes over a minute for one):    24 same
+   seeds 4001 to 4100 (the generator of this step):                              100 same
+
+6. Breakages: each change is made, the test that should see it runs, and the change is taken
+   back. Each one makes a test fail.
+
+== free: what owns memory is not given back
+   exit 1: --- FAIL: TestLeaks (3.95s) | gen_test.go:156: the program does not give its memory back: | gen_test.go:156: the program does not give its memory back:
+== twice: a block of new is given back twice
+   exit 1: --- FAIL: TestLeaks (3.47s) | gen_test.go:156: the program does not give its memory back: | gen_test.go:156: the program does not give its memory back:
+== flag: a flag does not turn its feature off
+   exit 1: --- FAIL: TestFeatures (0.00s) | gen_test.go:282: programs without defer have "defer println(" | gen_test.go:282: programs without defer have "defer func() {"
+== missing: no function literal is ever cloned
+   exit 1: --- FAIL: TestFeatures (0.00s) | gen_test.go:277: 300 programs with closures alone have no ":= clone(" | gen_test.go:277: 300 programs with closures alone have no "defer free(h"
+== tag: a tag that no statement fails with
+   exit 1: --- FAIL: TestPrograms (4.04s) | gen_test.go:126: the program is not valid: exit status 1 | gen_test.go:126: the program is not valid: exit status 1
+== try: try in a function that cannot fail
+   exit 1: --- FAIL: TestPrograms (2.08s) | gen_test.go:126: the program is not valid: exit status 1 | gen_test.go:126: the program is not valid: exit status 1
+== promoted: a method is taken from the outer struct though that has one of the name
+   exit 1: --- FAIL: TestPrograms (2.75s) | gen_test.go:126: the program is not valid: exit status 1 | gen_test.go:126: the program does two things
+== indexes: a constant is an index of a slice
+   exit 1: --- FAIL: TestPrograms (2.64s) | gen_test.go:126: the program is not valid: exit status 1 | gen_test.go:126: the program is not valid: exit status 1
+== chosen: a pure program has maps
+   exit 1: --- FAIL: TestGo (2.79s) | gen_test.go:201: exit status 1 | gen_test.go:201: exit status 1
+== complex: the lowering makes the imaginary part of a product with a difference, for every backend alike
+   exit 1: --- FAIL: TestGo (2.44s) | gen_test.go:208: the program prints | gen_test.go:208: the program prints
