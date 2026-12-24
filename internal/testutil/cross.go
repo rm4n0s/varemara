@@ -12,6 +12,7 @@ import (
 
 	"github.com/rm4n0s/varemara/internal/build"
 	"github.com/rm4n0s/varemara/internal/cpu"
+	"github.com/rm4n0s/varemara/internal/hosttest"
 )
 
 // The test programs built for another machine and run by its emulator (SPEC
@@ -108,8 +109,8 @@ func IntelVariants(t testing.TB) []Variant {
 	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" || missingCC("clang") != "" {
 		return nil
 	}
-	if out, err := exec.Command("arch", "-x86_64", "/usr/bin/true").CombinedOutput(); err != nil {
-		t.Logf("the test programs are not built for %s: Apple's translator, Rosetta, does not run a program (%s)", intelMac, failure(err, out))
+	if why := hosttest.NoIntel(t); why != "" {
+		t.Logf("%s: the test programs are not built for %s", why, intelMac)
 		return nil
 	}
 	v := Variant{Name: "clang-amd64", Flags: []string{"-backend", "c", "-cc", "clang", "-target", intelMac}, Target: intelMac}
@@ -144,7 +145,7 @@ func needTranslated(t testing.TB, dir string) string {
 		return ""
 	}
 	need, _ := cpu.Parse(list) // needCPU fails for a name that is none
-	has, err := exec.Command("arch", "-x86_64", "/usr/sbin/sysctl", "-n", "machdep.cpu.features").Output()
+	has, err := Timed(t, 30, "arch", "-x86_64", "/usr/sbin/sysctl", "-n", "machdep.cpu.features").Output()
 	if err != nil {
 		return "Apple's translator does not say what its processor has: " + failure(err, nil)
 	}
