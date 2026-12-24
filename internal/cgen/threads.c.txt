@@ -34,7 +34,7 @@ int32_t vr_thread_start(void *arg) {
     pthread_attr_t attr = {0};
     pthread_t thread = {0};
     const size_t least = (size_t)8388608;
-    size_t size = 0;
+    size_t size = (size_t)0;
     int32_t ok = 0;
     if (pthread_attr_init(&attr) == 0) {
         if (pthread_attr_getstacksize(&attr, &size) == 0 && size < least) {
