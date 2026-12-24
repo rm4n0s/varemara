@@ -28,6 +28,11 @@ var checkedOnly = flag.Bool("checked-only", false, "build the test programs with
 // only those of arm64Packages are, since the emulator takes its time.
 var arm64Only = flag.Bool("arm64-only", false, "build the test programs, and every package with tests, natively for Linux on arm64 only (native-arm64)")
 
+// intelOnly makes TestRun and TestVaremaraTests build for an Intel Mac alone, on a Mac
+// with Apple's processor, whose translator runs the programs. Without the flag TestRun
+// builds every program for it too, and TestVaremaraTests no package.
+var intelOnly = flag.Bool("intel-only", false, "on a Mac with Apple's processor: build the test programs, and every package with tests, for an Intel Mac only (clang-amd64)")
+
 // runDir holds the test programs that run, and examplesDir the examples
 // for people, one directory each.
 const (
@@ -42,6 +47,8 @@ const (
 // clang-checked). Where the emulator is installed, every program is
 // built natively for Linux on arm64 too. Where a sysroot or a cross compiler for Linux on arm64 is named,
 // every program is built for it too, and run by the emulator.
+// On a Mac with Apple's processor every program is built for an Intel Mac too
+// (clang-amd64), and run by Apple's translator.
 // covers: VR-1379
 // covers native-arm64: VR-3335 VR-3341 VR-3343
 // covers c: VR-2090 VR-3144
@@ -73,20 +80,23 @@ func TestRun(t *testing.T) {
 		t.Skip("no C compiler is installed: gcc or clang is needed to build the test programs")
 	}
 	// Every program is built with -strict-c too, and does the same (SPEC §22.11).
-	if *strictOnly || *arm64Only {
+	if *strictOnly || *arm64Only || *intelOnly {
 		variants = nil
 	}
 	if *checkedOnly {
 		variants = nil
-	} else if !*arm64Only {
+	} else if !*arm64Only && !*intelOnly {
 		variants = append(variants, testutil.StrictVariants(t)...)
 	}
 	// And in the checked mode (SPEC §22.4).
-	if !*strictOnly && !*arm64Only {
+	if !*strictOnly && !*arm64Only && !*intelOnly {
 		variants = append(variants, testutil.CheckedVariants(t)...)
 	}
 	// And for another processor, run by its emulator (SPEC §23.5).
-	if !*strictOnly && !*checkedOnly {
+	if !*strictOnly && !*checkedOnly && !*arm64Only {
+		variants = append(variants, testutil.IntelVariants(t)...)
+	}
+	if !*strictOnly && !*checkedOnly && !*intelOnly {
 		variants = append(variants, testutil.NativeCrossVariants(t)...)
 		if !*arm64Only {
 			variants = append(variants, testutil.CrossVariants(t)...)

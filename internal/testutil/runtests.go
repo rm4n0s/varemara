@@ -264,7 +264,7 @@ func PassTests(t *testing.T, compiler, dir string, variants []Variant) {
 			continue
 		}
 		var extra []string
-		if v.Target != "" {
+		if v.Target != "" && emulated(v.Target) {
 			// In an emulator some tests leave something out (SPEC §23.5): whether every
 			// tag has a test is asked by the variants for this machine.
 			extra = []string{"-no-ledger"}

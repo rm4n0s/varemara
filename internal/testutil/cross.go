@@ -5,11 +5,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/rm4n0s/varemara/internal/build"
+	"github.com/rm4n0s/varemara/internal/cpu"
+	"github.com/rm4n0s/varemara/internal/hosttest"
 )
 
 // The test programs built for another machine and run by its emulator (SPEC
@@ -88,6 +91,67 @@ func CrossVariants(t testing.TB) []Variant {
 	return []Variant{v, withoutVectors(v)}
 }
 
+// intelMac is the target of IntelVariants.
+const intelMac = "darwin/amd64"
+
+// emulated reports whether the programs for the target, which is not this machine, run
+// in an emulator that lacks what a system has. Apple's translator is none: the system
+// under a program for an Intel Mac is the one of the machine.
+func emulated(target string) bool { return target != intelMac }
+
+// IntelVariants returns the ways in which every test program is also built on a Mac
+// with Apple's processor for one with an Intel processor, which Apple's translator
+// runs (SPEC §23.1): "clang-amd64", and "clang-amd64-nosimd" for the programs with
+// vectors. Any other machine has none, and neither has a Mac without the translator,
+// with a note in the log of the test.
+func IntelVariants(t testing.TB) []Variant {
+	t.Helper()
+	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" || missingCC("clang") != "" {
+		return nil
+	}
+	if why := hosttest.NoIntel(t); why != "" {
+		t.Logf("%s: the test programs are not built for %s", why, intelMac)
+		return nil
+	}
+	v := Variant{Name: "clang-amd64", Flags: []string{"-backend", "c", "-cc", "clang", "-target", intelMac}, Target: intelMac}
+	return []Variant{v, withoutVectors(v)}
+}
+
+// translatedNames are the features of x86-64 of the files "cpu" that Apple's translator
+// can have, by the names that sysctl gives them there.
+var translatedNames = map[cpu.Features]string{cpu.AES: "AES", cpu.PCLMUL: "PCLMULQDQ"}
+
+// notTranslated says which of the features need, those of x86-64 among them, a
+// processor does not have whose sysctl machdep.cpu.features says has, or returns "".
+func notTranslated(need cpu.Features, has string) string {
+	need = need.On("amd64")
+	for feature, name := range translatedNames {
+		if slices.Contains(strings.Fields(has), name) {
+			need &^= feature
+		}
+	}
+	if need == 0 {
+		return ""
+	}
+	return "Apple's translator has no " + need.String()
+}
+
+// needTranslated returns why Apple's translator does not run the test program in dir:
+// its file "cpu" has a feature that the translator lacks. It returns "" when it does.
+func needTranslated(t testing.TB, dir string) string {
+	t.Helper()
+	list := strings.TrimSpace(string(readOptional(t, filepath.Join(dir, cpuFile))))
+	if list == "" {
+		return ""
+	}
+	need, _ := cpu.Parse(list) // needCPU fails for a name that is none
+	has, err := Timed(t, 30, "arch", "-x86_64", "/usr/sbin/sysctl", "-n", "machdep.cpu.features").Output()
+	if err != nil {
+		return "Apple's translator does not say what its processor has: " + failure(err, nil)
+	}
+	return notTranslated(need, string(has))
+}
+
 // withoutVectors is the variant v with -no-simd, for the programs with vectors.
 func withoutVectors(v Variant) Variant {
 	v.Name, v.Flags, v.Vectors = v.Name+"-nosimd", append(slices.Clone(v.Flags), "-no-simd"), true
@@ -157,8 +221,14 @@ func LeftOut(t testing.TB, v Variant, dir string) string {
 	if v.Target == "" {
 		return ""
 	}
-	if why := skippedOn(t, v.Target, dir); why != "" || !v.ofNative() {
+	if why := skippedOn(t, v.Target, dir); why != "" {
 		return why
+	}
+	if v.Target == intelMac {
+		return needTranslated(t, dir)
+	}
+	if !v.ofNative() {
+		return ""
 	}
 	return notNativeOn(t, dir)
 }
@@ -202,7 +272,11 @@ func notFor(t testing.TB, dir string, words ...string) string {
 func skippedOn(t testing.TB, target, dir string) string {
 	t.Helper()
 	system, processor, _ := strings.Cut(target, "/")
-	if why := notFor(t, dir, system, processor, emulatorWord); why != "" {
+	words := []string{system, processor}
+	if emulated(target) {
+		words = append(words, emulatorWord)
+	}
+	if why := notFor(t, dir, words...); why != "" {
 		return why
 	}
 	for _, other := range []string{"amd64", "arm64"} {

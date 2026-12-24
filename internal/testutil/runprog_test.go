@@ -725,14 +725,81 @@ func TestSkippedOn(t *testing.T) {
 		{"assembly for both", map[string]string{"add_amd64.s": "", "add_arm64.s": ""}, ""},
 		{"a feature of x86-64, which does nothing there", map[string]string{cpuFile: "aes, pclmul\n"}, ""},
 	} {
-		dir := t.TempDir()
-		for name, text := range tt.files {
-			if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
-				t.Fatal(err)
-			}
-		}
+		dir := filesIn(t, tt.files)
 		if got := skippedOn(t, arm64Target, dir); (got == "") != (tt.want == "") || !strings.Contains(got, tt.want) {
 			t.Errorf("%s: left out for %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}
+
+// filesIn returns a new directory with the files given.
+func filesIn(t *testing.T, files map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, text := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// TestSkippedOnIntel: which test programs are not built for an Intel Mac beside one with
+// Apple's processor. What an emulator lacks is no reason: there is none.
+func TestSkippedOnIntel(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		files map[string]string
+		want  string // a part of the reason, "" for none
+	}{
+		{"a program for every processor", nil, ""},
+		{"not for the emulator", map[string]string{skipTargetsFile: "emulator: has no such call\n"}, ""},
+		{"not for macOS", map[string]string{skipTargetsFile: "darwin: reads /proc\n"}, "reads /proc"},
+		{"not for x86-64", map[string]string{skipTargetsFile: "amd64: names pmull\n"}, "names pmull"},
+		{"assembly for x86-64", map[string]string{"add_amd64.s": ""}, ""},
+		{"assembly for arm64", map[string]string{"add_arm64.s": ""}, "assembly for arm64 alone"},
+	} {
+		if got := skippedOn(t, intelMac, filesIn(t, tt.files)); (got == "") != (tt.want == "") || !strings.Contains(got, tt.want) {
+			t.Errorf("%s: left out for %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}
+
+// TestNotTranslated: a program that needs a feature of x86-64 that Apple's translator
+// lacks is not run there, and one of arm64 does nothing for a program for x86-64.
+func TestNotTranslated(t *testing.T) {
+	const has = "FPU SSE4.1 SSE4.2 AES PCLMULQDQ SEGLIM64\n"
+	for _, tt := range []struct {
+		need cpu.Features
+		has  string
+		want string
+	}{
+		{0, has, ""},
+		{cpu.AES | cpu.PCLMUL, has, ""},
+		{cpu.AES | cpu.PMULL | cpu.SHA2, has, ""},
+		{cpu.AES | cpu.SHA, has, "Apple's translator has no sha"},
+		{cpu.AVX2, has, "Apple's translator has no avx2"},
+		{cpu.AES, "FPU AESNI\n", "Apple's translator has no aes"},
+	} {
+		if got := notTranslated(tt.need, tt.has); got != tt.want {
+			t.Errorf("%v of %q: %q, want %q", tt.need, tt.has, got, tt.want)
+		}
+	}
+}
+
+// TestIntelVariants: they are for a Mac with Apple's processor alone, and name the
+// target.
+func TestIntelVariants(t *testing.T) {
+	list := IntelVariants(t)
+	if len(list) > 0 && (runtime.GOOS != "darwin" || runtime.GOARCH != "arm64") {
+		t.Fatalf("%s/%s has %v", runtime.GOOS, runtime.GOARCH, list)
+	}
+	for _, v := range list {
+		if !slices.Contains(v.Flags, intelMac) || v.Target != intelMac || v.Native || v.Vectors != strings.HasSuffix(v.Name, "-nosimd") {
+			t.Errorf("the variant is %+v", v)
+		}
+		if r := Runner(t, v.Target); r.Command != nil {
+			t.Errorf("%s runs in %v, want no emulator", v.Name, r.Command)
 		}
 	}
 }

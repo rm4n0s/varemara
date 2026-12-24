@@ -460,7 +460,7 @@ func testedPackages(t *testing.T) (dirs []string, passing map[string]string) {
 // (SPEC §15, §22.11), and in the checked mode natively and with gcc (§22.4); the packages that
 // start threads also under the thread sanitizer. With -strict-only there is only
 // -strict-c, with -checked-only only the checked mode, and with -arm64-only only the
-// native backend for Linux on arm64.
+// native backend for Linux on arm64, and with -intel-only only an Intel Mac.
 // covers native-arm64: VR-3343
 func TestVaremaraTests(t *testing.T) {
 	dirs, passing := testedPackages(t)
@@ -469,15 +469,18 @@ func TestVaremaraTests(t *testing.T) {
 	if len(variants) == 0 {
 		t.Skip("no C compiler is installed: gcc or clang is needed to build the tests")
 	}
-	if *strictOnly || *checkedOnly || *arm64Only {
+	if *strictOnly || *checkedOnly || *arm64Only || *intelOnly {
 		variants = nil
 	}
-	if !*checkedOnly && !*arm64Only {
+	if *intelOnly {
+		variants = testutil.IntelVariants(t)
+	}
+	if !*checkedOnly && !*arm64Only && !*intelOnly {
 		variants = append(variants, testutil.StrictVariants(t)...)
 	}
 	// And in the checked mode (SPEC §22.4), natively and through one C compiler:
 	// TestRun has the other one. It is clang where gcc is not here, as on a Mac.
-	if !*strictOnly && !*arm64Only {
+	if !*strictOnly && !*arm64Only && !*intelOnly {
 		for _, v := range testutil.CheckedVariants(t) {
 			variants = append(variants, v)
 			if !v.Native {
@@ -487,7 +490,7 @@ func TestVaremaraTests(t *testing.T) {
 	}
 	// And natively for Linux on arm64, run by the emulator (SPEC §23.5).
 	var arm64 []testutil.Variant
-	if !*strictOnly && !*checkedOnly {
+	if !*strictOnly && !*checkedOnly && !*intelOnly {
 		arm64 = testutil.NativeCrossVariants(t)
 	}
 	compiler := testutil.BuildCompiler(t)
