@@ -165,7 +165,7 @@ func freestandingC(cc, mode, work string, opts Options, srcs, assembled []string
 	flags = without(flags, "-pthread")
 	// No check that the processor has them: the program has no system to say it
 	// to, and starts in code of its own.
-	flags = append(flags, cpuFlags(opts.CPU, Arch(opts.Target))...)
+	flags = append(flags, cpuFlags(opts.CPU, Arch(opts.Target), false)...)
 	if takesFlag(cc, noLoopCalls) {
 		flags = append(flags, noLoopCalls)
 	}

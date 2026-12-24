@@ -370,7 +370,7 @@ func Build(opts Options) (*Result, error) {
 			return res, err
 		}
 		srcs = append(srcs, object)
-		flags = append(flags, cpuFlags(opts.CPU, runtime.GOARCH)...)
+		flags = append(flags, cpuFlags(opts.CPU, runtime.GOARCH, isMac(opts.Target, runtime.GOOS))...)
 	}
 	if srcs, err = compileCrypto(cc, work, flags, srcs); err != nil {
 		return res, err
