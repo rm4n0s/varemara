@@ -231,7 +231,7 @@ func TestVariantNames(t *testing.T) {
 	}{
 		{"Linux on x86-64", hostParts{native: true, ccs: []string{"gcc", "clang"}, avx2: true, threads: "clang"},
 			"native native-nosimd gcc gcc-sanitize gcc-release gcc-nosimd gcc-sanitize-nosimd gcc-release-nosimd clang clang-sanitize clang-release clang-nosimd clang-sanitize-nosimd clang-release-nosimd native-avx2 gcc-avx2 native-libc clang-threads"},
-		{"a Mac", hostParts{ccs: []string{"clang"}, threads: "clang"},
+		{"a Mac", hostParts{ccs: []string{"clang"}, leaks: true, threads: "clang"},
 			"clang clang-sanitize clang-release clang-nosimd clang-sanitize-nosimd clang-release-nosimd clang-threads"},
 		{"no C compiler", hostParts{native: true}, "native native-nosimd"},
 		{"no thread sanitizer", hostParts{ccs: []string{"gcc"}}, "gcc gcc-sanitize gcc-release gcc-nosimd gcc-sanitize-nosimd gcc-release-nosimd"},
@@ -242,6 +242,10 @@ func TestVariantNames(t *testing.T) {
 			names = append(names, v.Name)
 			if v.Threads != strings.HasSuffix(v.Name, "-threads") {
 				t.Errorf("%s: %+v", tt.name, v)
+			}
+			// Leaks are looked for once, without a sanitizer, which has its own memory.
+			if v.Leaks != (tt.host.leaks && v.Name == tt.host.ccs[0]) {
+				t.Errorf("%s: %s looks for leaks: %t", tt.name, v.Name, v.Leaks)
 			}
 		}
 		if got := strings.Join(names, " "); got != tt.want {

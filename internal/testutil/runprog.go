@@ -47,6 +47,7 @@ type Variant struct {
 	Vectors bool     // only for the test programs with vectors: the ones with a file "simd"
 	Strict  bool     // built with -strict-c (StrictVariants, SPEC §22.11)
 	Checked bool     // built with -checked (CheckedVariants, SPEC §22.4)
+	Leaks   bool     // a program that ends with 0 is run once more under the command leaks of macOS (macLeaks)
 }
 
 // CheckedVariants returns the three ways in which every test program is also
@@ -108,6 +109,10 @@ const nativeLibc = "native-libc"
 // that start threads are built with it (Variant.For). It is left out,
 // with a note, where no C compiler can build and run a program with that
 // sanitizer.
+//
+// On a Mac, where the address sanitizer reports no leaks, the plain variant of the
+// first C compiler looks for them (Variant.Leaks) in the programs that end with 0.
+// The tests of a package have the leak check of std/testing on every system.
 func Variants(t testing.TB) []Variant {
 	t.Helper()
 	host := hostParts{native: Native(), ccs: CCs(t)}
@@ -115,6 +120,11 @@ func Variants(t testing.TB) []Variant {
 		t.Logf("%s: the test programs with vectors are not built with -cpu avx2", why)
 	} else {
 		host.avx2 = true
+	}
+	if why := missingLeaks(runtime.GOOS, have); why != "" {
+		t.Logf("%s: the test programs are not looked at for memory that they never free", why)
+	} else {
+		host.leaks = onMac
 	}
 	// clang first: its thread sanitizer is part of the compiler, the one
 	// of gcc is a library that is often not installed.
@@ -134,6 +144,7 @@ type hostParts struct {
 	native  bool     // the native backend writes programs for it
 	ccs     []string // its C compilers (CCs)
 	avx2    bool     // its processor has AVX2
+	leaks   bool     // it has the command leaks of macOS, and no report of leaks of a sanitizer
 	threads string   // the C compiler whose thread sanitizer works, or ""
 }
 
@@ -146,9 +157,9 @@ func (h hostParts) variants() []Variant {
 			Variant{Name: "native", Flags: []string{"-backend", "native"}, Native: true},
 			Variant{Name: "native-nosimd", Flags: []string{"-backend", "native", "-no-simd"}, Native: true, Vectors: true})
 	}
-	for _, cc := range h.ccs {
+	for i, cc := range h.ccs {
 		list = append(list,
-			Variant{Name: cc, Flags: []string{"-backend", "c", "-cc", cc}},
+			Variant{Name: cc, Flags: []string{"-backend", "c", "-cc", cc}, Leaks: h.leaks && i == 0},
 			Variant{Name: cc + "-sanitize", Flags: []string{"-backend", "c", "-cc", cc, "-sanitize"}},
 			Variant{Name: cc + "-release", Flags: []string{"-backend", "c", "-cc", cc, "-release"}})
 		for _, v := range list[len(list)-3:] {
@@ -401,6 +412,7 @@ type Outcome struct {
 	Exit   int
 	Stderr []byte
 	Cover  []byte // the profile that the program wrote, when it has a file want.cover
+	Leaks  string // the report of the memory that the program never freed (Variant.Leaks), or ""
 }
 
 // ReadExpectation reads the files want.txt, want.exit, want.stderr and
@@ -450,6 +462,9 @@ func Compare(want Expectation, got Outcome) []string {
 	}
 	if want.Exit != got.Exit {
 		diffs = append(diffs, "exit code: got "+strconv.Itoa(got.Exit)+", want "+strconv.Itoa(want.Exit))
+	}
+	if got.Leaks != "" {
+		diffs = append(diffs, "memory that is never freed:\n"+got.Leaks+"---")
 	}
 	if len(want.Stderr) == 0 && len(got.Stderr) > 0 {
 		diffs = append(diffs, "standard error output: got\n"+string(got.Stderr)+"--- want nothing")
@@ -595,6 +610,10 @@ func buildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	got := Outcome{Output: stdout.Bytes(), Exit: ExitCode(cmd.ProcessState), Stderr: stderr.Bytes()}
 	if profile != "" {
 		got.Cover = readOptional(t, profile)
+	}
+	if v.Leaks && got.Exit == 0 {
+		// A program that panics ends without its deferred calls and frees nothing.
+		got.Leaks = macLeaks(t, program, cmd.Env)
 	}
 	return got
 }

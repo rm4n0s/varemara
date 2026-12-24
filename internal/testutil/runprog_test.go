@@ -58,6 +58,7 @@ func TestCompare(t *testing.T) {
 		{"an output that nobody expects", Expectation{}, Outcome{Output: []byte("b\n")}, []string{"standard output:"}},
 		{"another exit code", Expectation{Exit: 2}, Outcome{Exit: 1}, []string{"exit code: got 1, want 2"}},
 		{"a program that should have ended with 0", Expectation{}, Outcome{Exit: 124}, []string{"exit code: got 124, want 0"}},
+		{"memory that is never freed", Expectation{}, Outcome{Leaks: "1 leak\n"}, []string{"memory that is never freed:\n1 leak\n---"}},
 		{"a standard error output that nobody expects", Expectation{}, Outcome{Stderr: []byte("warning\n")}, []string{"standard error output: got\nwarning\n--- want nothing"}},
 		{
 			"a line that is missing",
