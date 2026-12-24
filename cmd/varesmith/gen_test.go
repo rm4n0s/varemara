@@ -7,7 +7,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -288,6 +290,23 @@ func TestFeatures(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestImports: a program imports the packages that it uses, and no other. The one of the first
+// seed made an expression with a function of strings, and did not write it.
+func TestImports(t *testing.T) {
+	for i := range uint64(2000) {
+		seed := i
+		if i == 0 {
+			seed = 1001028
+		}
+		head, body, _ := strings.Cut(generate(seed, 100, false, all()), "// check is a sum")
+		for _, name := range []string{"math", "mem", "simd", "strings"} {
+			if imported, used := strings.Contains(head, strconv.Quote(name)), regexp.MustCompile(`\b`+name+`\.[A-Z]`).MatchString(body); imported != used {
+				t.Errorf("the program of the seed %d imports %s: %v, and uses it: %v", seed, name, imported, used)
+			}
+		}
 	}
 }
 

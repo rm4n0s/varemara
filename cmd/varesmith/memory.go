@@ -388,7 +388,7 @@ func (g *generator) newStmt() bool {
 	t := g.anyType()
 	p := g.name("a")
 	if g.has("strings") && g.oneIn(4) {
-		g.uses["strings"], g.uses["sum"] = true, true
+		g.uses["sum"] = true
 		g.linef("%s := strings.Clone(%s)", p, g.expr(stringType, 2).text)
 		g.free(p)
 		g.linef("mix(sum(%s))", p) // no other variable gets it: it would be gone
@@ -424,7 +424,6 @@ func (g *generator) arenaOf(f *function) {
 	if !g.has("arenas") || f != nil && f.cant || !g.oneIn(4) {
 		return
 	}
-	g.uses["mem"] = true
 	x := g.name("a")
 	g.work += 10
 	g.linef("%s := mem.NewArena(%d)", x, pick(&g.source, []int{64, 1000, 4096}))
