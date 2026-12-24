@@ -5,7 +5,6 @@
 package runtime_test
 
 import (
-	"os"
 	"runtime"
 	"testing"
 	"unsafe"
@@ -76,12 +75,6 @@ func codeOf() []runtime.ProfileFunc {
 	}
 	return funcs
 }
-
-// emulated reports whether the program runs in an emulator (SPEC §23.5), where these tests
-// are left out: QEMU has no system call process_vm_readv, with which the walk reads a
-// frame that may not be there, and so no CPU profile. TestProfileARM64 of the compiler runs them
-// there with another read.
-func emulated() bool { return os.Getenv("VAREMARA_EMULATOR") != "" }
 
 // covers: VR-2383
 func TestProfileWalkStates(t *testing.T) {
