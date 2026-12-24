@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -47,14 +48,16 @@ func releaseVersion(t *testing.T) string {
 // sha256sum accepts, and scripts/release-verify.sh too.
 // covers: VR-2105 VR-3273
 func TestRelease(t *testing.T) {
-	if !testutil.Native() {
-		t.Skip("the test runs the release of linux/amd64")
+	here := runtime.GOOS + "/" + runtime.GOARCH
+	if !slices.Contains([]string{"linux/amd64", "linux/arm64", "darwin/arm64", "darwin/amd64"}, here) {
+		t.Skipf("the test runs the release of this machine, and there is none for %s", here)
 	}
+	named := "-" + runtime.GOOS + "-" + runtime.GOARCH
 	version := releaseVersion(t)
 	repository, clone := testutil.Repository(t, "../.."), filepath.Join(t.TempDir(), "clone")
 	testutil.Git(t, repository, "tag", "v"+version)
 	testutil.Git(t, repository, "clone", "-q", ".", clone)
-	code, said := script(t, clone, "release.sh", "-targets", "linux/amd64 windows/amd64", version)
+	code, said := script(t, clone, "release.sh", "-targets", here+" windows/amd64", version)
 	if code != 0 {
 		t.Fatalf("release.sh: exit code %d\n%s", code, said)
 	}
@@ -69,7 +72,7 @@ func TestRelease(t *testing.T) {
 	}
 	want = append(want, "SHA256SUMS")
 	for _, command := range []string{"varemara", "varecheck"} {
-		want = append(want, command+"-"+version+"-linux-amd64", command+"-"+version+"-windows-amd64.exe")
+		want = append(want, command+"-"+version+named, command+"-"+version+"-windows-amd64.exe")
 	}
 	slices.Sort(want)
 	if !slices.Equal(names, want) {
@@ -83,11 +86,11 @@ func TestRelease(t *testing.T) {
 	if text, err := sums.CombinedOutput(); err != nil || strings.Count(string(text), ": OK\n") != len(want)-1 {
 		t.Errorf("sha256sum -c: %v\n%s", err, text)
 	}
-	lines := versionLines(t, filepath.Join(dir, "varemara-"+version+"-linux-amd64"))
+	lines := versionLines(t, filepath.Join(dir, "varemara-"+version+named))
 	if commit := testutil.Git(t, clone, "rev-parse", "HEAD"); lines["commit"] != commit+" (no changes)" {
 		t.Errorf("the compiler of the release says commit: %s, want %s", lines["commit"], commit)
 	}
-	if says, err := exec.Command(filepath.Join(dir, "varecheck-"+version+"-linux-amd64"), "-version").Output(); err != nil || string(says) != "varecheck "+version+"\n" {
+	if says, err := exec.Command(filepath.Join(dir, "varecheck-"+version+named), "-version").Output(); err != nil || string(says) != "varecheck "+version+"\n" {
 		t.Errorf("the validator of the release says %q (%v)", says, err)
 	}
 	head, err := os.ReadFile(filepath.Join(dir, "varemara-"+version+"-windows-amd64.exe"))
@@ -96,7 +99,7 @@ func TestRelease(t *testing.T) {
 	}
 
 	code, said = script(t, clone, "release-verify.sh", dir)
-	if code != 3 || !strings.Contains(said, "varemara-"+version+"-linux-amd64: OK\n") || !strings.HasSuffix(said, "not checked: the release has no signature (SHA256SUMS.sig)\n") {
+	if code != 3 || !strings.Contains(said, "varemara-"+version+named+": OK\n") || !strings.HasSuffix(said, "not checked: the release has no signature (SHA256SUMS.sig)\n") {
 		t.Errorf("release-verify.sh: exit code %d\n%s", code, said)
 	}
 }
