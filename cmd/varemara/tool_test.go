@@ -12,6 +12,7 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/build"
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/testutil"
 )
 
@@ -26,7 +27,7 @@ func ownCache(t *testing.T) string {
 // TestDevTool: "varemara dev tool dump" builds the tool, and the second time finds it; its program runs and writes what "varemara dev tokens" writes.
 // covers: VR-2247
 func TestDevTool(t *testing.T) {
-	testutil.NeedRuntime(t)
+	hosttest.SetOpenCC(t) // where no program runs the tool is built all the same
 	cache := ownCache(t)
 
 	var first, second bytes.Buffer
@@ -48,6 +49,7 @@ func TestDevTool(t *testing.T) {
 	}
 
 	// The program is the tool: the tokens of a file are those of dev tokens.
+	testutil.NeedRuntime(t)
 	const file = "../../testdata/lexer/tour.vare"
 	var want, got bytes.Buffer
 	if code := run([]string{"dev", "tokens", file}, &want, &bytes.Buffer{}); code != exitOK {

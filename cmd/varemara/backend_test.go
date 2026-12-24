@@ -44,7 +44,8 @@ func TestToldLinux(t *testing.T) {
 
 // needRun skips the test when the command with the arguments runs a program and
 // this machine cannot run one: the native backend does not write programs for
-// it, or std/runtime has no layer for its system.
+// it, or std/runtime has no layer for its system. What "run" would build with the
+// arguments is built there first.
 func needRun(t *testing.T, args []string) {
 	t.Helper()
 	for i, a := range args {
@@ -52,7 +53,30 @@ func needRun(t *testing.T, args []string) {
 			onlyNative(t)
 		}
 	}
+	if args[0] == "run" && !hosttest.HasRuntime(t) {
+		buildInPlace(t, args)
+	}
 	testutil.NeedRuntime(t)
+}
+
+// buildInPlace builds the program of a call of "varemara run", with its flags,
+// through a C compiler of hosttest.OpenCC, and does not run it.
+func buildInPlace(t *testing.T, args []string) {
+	t.Helper()
+	openCC(t)
+	call := []string{"build", "-o", filepath.Join(t.TempDir(), "x")}
+	for i, a := range args[1:] {
+		if a == "--" {
+			break // the rest is for the program
+		}
+		if args[i] == "-cc" {
+			a = hosttest.OpenCC(t, a)
+		}
+		call = append(call, a)
+	}
+	if code, stdout, stderr := runCommand(call...); code != exitOK || stdout != "" || stderr != "" {
+		t.Fatalf("%q: exit code %d, stdout:\n%sstderr:\n%s", call, code, stdout, stderr)
+	}
 }
 
 // openCC makes the C compiler that the commands find the one of
