@@ -338,6 +338,9 @@ func stacks(pid int) string {
 	var err error
 	switch {
 	case onMac && have("sample"):
+		if why := NoAttach(); why != "" {
+			return "    (the stacks could not be read: " + why + ")\n"
+		}
 		return macStacks(ctx, pid)
 	case have("gdb"):
 		out, err = exec.CommandContext(ctx, "gdb", "-p", strconv.Itoa(pid), "-batch",
