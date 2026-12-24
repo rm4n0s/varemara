@@ -424,7 +424,7 @@ probe() { # cc flags... : yes when cc builds and runs a program with them
 } >"$out/env.txt"
 
 # The packages: the directory, whether it has tests, whether it uses threads,
-# its files, and those of one target only.
+# its files, and those of one target only, by the ends of the names of SPEC §23.2.
 threadlist=
 if [ "$module" = std ] && [ -f "$top/internal/e2e/vtest_test.go" ]; then
 	threadlist=$(sed -n '/^var threadPackages/,/^}/p' "$top/internal/e2e/vtest_test.go" | grep -oE '"std/[^"]+"' | tr -d '"' | sed 's#^std/##')
@@ -441,7 +441,7 @@ discover | { if [ -n "$only" ]; then grep -E "$only"; else cat; fi; } | while re
 	grep -lqE '^[[:space:]]*"thread"$|^import "thread"$' "$d"/*.vare 2>/dev/null && why="${why}import,"
 	[ -n "$why" ] && threads=yes
 	files=$(ls "$d"/*.vare | count_lines)
-	target=$(ls "$d"/*.vare | sed 's#.*/##' | grep -E '_(linux|libc|hosted|freestanding|amd64|arm64)(_test)?\.vare$' | tr '\n' ' ')
+	target=$(ls "$d"/*.vare | sed 's#.*/##' | grep -E '_(libc|sys|freestanding|hosted|linux|android|darwin|ios|wasip1|js|windows|amd64|arm64|wasm32|riscv64)(_test)?\.vare$' | tr '\n' ' ')
 	printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$pkg" "$tests" "$threads" "${why%,}" "$files" "${target% }"
 done >"$out/packages.tsv"
 # A run of no package has nothing that fails.

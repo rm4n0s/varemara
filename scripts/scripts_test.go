@@ -1902,6 +1902,9 @@ func TestAudit(t *testing.T) {
 		compiler:                                  auditCompiler,
 		filepath.Join(root, "vare.mod"):           "module m\n",
 		filepath.Join(root, "a/a.vare"):           "package a\n",
+		filepath.Join(root, "a/a_sys.vare"):       "package a\n",
+		filepath.Join(root, "a/a_darwin.vare"):    "package a\n",
+		filepath.Join(root, "a/a_unix.vare"):      "package a\n", // the word unix chooses nothing
 		filepath.Join(root, "a/a_test.vare"):      "package a\n\nimport \"thread\"\n",
 		filepath.Join(root, "fails/f_test.vare"):  "package fails\n",
 		filepath.Join(root, "slow/s_test.vare"):   "package slow\n",
@@ -1952,7 +1955,7 @@ func TestAudit(t *testing.T) {
 			if t.Failed() {
 				t.Logf("index.tsv:\n%s", index)
 			}
-			for file, want := range map[string]string{"sets.txt": "", "missing.txt": "", "packages.tsv": "a\tyes\tyes\timport\t2\t\nfails\tyes\tno\t\t1\t\nnone\tno\tno\t\t1\t\nslow\tyes\tno\t\t1\t\n"} {
+			for file, want := range map[string]string{"sets.txt": "", "missing.txt": "", "packages.tsv": "a\tyes\tyes\timport\t5\ta_darwin.vare a_sys.vare\nfails\tyes\tno\t\t1\t\nnone\tno\tno\t\t1\t\nslow\tyes\tno\t\t1\t\n"} {
 				if got := read(t, filepath.Join(out, file)); got != want {
 					t.Errorf("%s: %q, want %q", file, got, want)
 				}
