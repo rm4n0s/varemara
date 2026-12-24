@@ -16,7 +16,7 @@ A mutant that is alive says that no test looks at that place. It does not say th
 | `internal/obj` | 90% | 914b3a72 | 2026-12-24 | 1219 | 1213 | 0 | 6 |
 | `internal/cgen` | 90% | 914b3a72 | 2026-12-24 | 3019 | 2897 | 0 | 122 |
 | `internal/native` | 90% | 914b3a72 | 2026-12-24 | 10854 | 10499 | 0 | 355 |
-| `internal/native/arm64` | 90% | f2d2d018 | 2026-12-24 | 5836 | 5504 | 332 | 0 |
+| `internal/native/arm64` | 90% | 8f8128fb | 2026-12-24 | 5836 | 5579 | 257 | 0 |
 | `check` | 90% | b3a07641 | 2026-12-24 | 9790 | 9374 | 97 | 319 |
 
 ## The packages of the validator
@@ -55,9 +55,9 @@ The reasons of these packages, in the table below, are from the code as Claude h
 
 ## The generator for arm64
 
-The row `internal/native/arm64` was made on 2026-12-24 with a part of what the script runs: the tests of the package alone, with `-short`, the comparison of every form of the encoder with its golden file among them. The test of functions so long that a jump does not reach (`TestLabels`) ran for the changes of `enc.go` alone, where the jumps are written, and for those that were built one by one. The tests of `internal/native` and the thirty programs in the emulator, which the script runs for what is alive after that, did not run. So a killed change is killed, and one that is counted as alive can still fail one of those. Nothing was taken out of the count, though some of the changes give the same program: a number that `Patch32` fills in later, for example, or a limit of 4095 beside sizes that are multiples of 16.
+The row `internal/native/arm64` was made on 2026-12-24 with a part of what the script runs: the tests of the package alone, `TestLabels` and the comparison of every form of the encoder with its golden file among them. The tests of `internal/native` and the thirty programs in the emulator, which the script runs for what is alive after that, did not run for all of them. So one that is counted as alive can still fail one of those. Nothing was taken out of the count, though some of the changes give the same program: a number that `Patch32` fills in later, for example, or a limit of 4095 beside sizes that are multiples of 16.
 
-The changes stood in one build side by side there too, as for the validator above, and those that cannot, of constants for the most part, were built one by one (QUESTIONS 1292). The verdicts are in the log of the script, which made the row from them. The commit of the row is one of those that became step 36.8, with the same files.
+The changes stood in one build side by side there too, as for the validator above, and those that cannot, of constants for the most part, were built one by one (QUESTIONS 1292). In this build a change stands in the place of the code that it changes, so that no function gets another name. To see that no kill comes from a name in a route, every change of the shared build ran again in a process of its own, with tests that asked for the tag of an error in place of its route: every one that had been counted as killed failed there too. 22 of the killed ones did not end in time, and 42 more took memory until there was none. As a check from outside, 150 of the killed ones, drawn with a fixed seed before there was a result, ran with `scripts/mutants.sh` itself: all of them were killed there too. The verdicts are in the log of the script, which made the row from them.
 
 ## Taken out of the count
 
