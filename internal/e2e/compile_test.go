@@ -143,6 +143,11 @@ func compiledPrograms(t *testing.T) map[string]string {
 	return dirs
 }
 
+// compileLimit is how many seconds the compiler may take for one program, with the
+// C compiler that it runs: more than any takes on a loaded machine, and an end for
+// one that hangs, which would hold the whole run (testutil has the same limit).
+const compileLimit = 1800
+
 // compileProgram builds the program in dir with the flags given and cc, a C
 // compiler that noLink made.
 func compileProgram(t *testing.T, compiler, cc, dir string, flags ...string) {

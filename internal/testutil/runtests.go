@@ -152,7 +152,8 @@ func timeLimit(dir string) string {
 }
 
 // buildLimit returns how many seconds "varemara test" may take to build the program
-// of the tests of the package in dir, against a compiler that hangs. A package
+// of the tests of the package in dir, and "varemara build" the test program in dir
+// (runBuild), against a compiler that hangs. A package
 // takes seconds to a minute by itself. The large ones (largePackage): with the TLS
 // below net/http their tests are half a million lines of C, which takes a compiler
 // about five minutes with -release or a sanitizer, and so have the packages whose
