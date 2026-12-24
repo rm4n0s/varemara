@@ -17,7 +17,7 @@ A mutant that is alive says that no test looks at that place. It does not say th
 | `internal/cgen` | 90% | 914b3a72 | 2026-12-24 | 3019 | 2897 | 0 | 122 |
 | `internal/native` | 90% | 914b3a72 | 2026-12-24 | 10854 | 10500 | 0 | 354 |
 | `internal/native/arm64` | 90% | 0c4d59f1 and changes | 2026-12-24 | 5836 | 5580 | 256 | 0 |
-| `check` | 90% | b3a07641 | 2026-12-24 | 9790 | 9471 | 0 | 319 |
+| `check` | 90% | cb771b76 | 2026-12-24 | 9866 | 9546 | 0 | 320 |
 
 ## The packages of the validator
 
@@ -25,23 +25,26 @@ They are in the row `check` together, and the floor is for each of them.
 
 | Package | Mutants | Killed | Alive | The same program | Share |
 |---|---|---|---|---|---|
-| `check/c` | 2726 | 2652 | 0 | 74 | 100.0% |
+| `check/c` | 2737 | 2663 | 0 | 74 | 100.0% |
 | `check/elf` | 142 | 142 | 0 | 0 | 100.0% |
 | `check/faults` | 342 | 335 | 0 | 7 | 100.0% |
-| `check/lowered` | 1713 | 1675 | 0 | 38 | 100.0% |
+| `check/lowered` | 1764 | 1725 | 0 | 39 | 100.0% |
 | `check/meaning` | 322 | 319 | 0 | 3 | 100.0% |
-| `check/native` | 2181 | 2106 | 0 | 75 | 100.0% |
-| `check/testbuild` | 213 | 204 | 0 | 9 | 100.0% |
+| `check/native` | 2196 | 2121 | 0 | 75 | 100.0% |
+| `check/testbuild` | 212 | 203 | 0 | 9 | 100.0% |
 | `check/x86` | 2151 | 2038 | 0 | 113 | 100.0% |
 
-The numbers hold for the commit in the row. Since then the checks of the safety profile (M31) have changed nine files of `check/`: 111 changes of the code there are new, and have not been counted.
+The numbers hold for the code of the commit in the row, with the tests of the commit that writes the row (`TestNotNil` and two cases of `TestStartValues` are new). The changes were counted in two parts:
+
+- **The code of b3a07641 (M30):** 9790 changes, 9471 killed, 319 the same program. How they were counted stands below. 9764 of them are in the code still, and keep their verdicts: they did not run again on the later commit.
+- **What M31 added for the safety profile:** 111 changes in nine files, of which 9 do not build. All ran in the way of the script, each alone, with 3 GB at most. A test failed for 97. The other 5 were alive. For 4 of them tests were written, and those failed when the 4 ran again. The fifth, `check/lowered/read.go#858`, has a reason in the table below. One of the 4, `check/c/data.go#171`, was a real gap in the tests: with it the validator took C that has zeros in place of the value of an array of one byte.
 
 A run of `check` in the way of the script takes days, since each change is a build of its own and the tests of the validator build programs. So most verdicts come from another way:
 
 - **One build with all changes.** All changes of a package stand in one build side by side, a variable of the environment chooses the one that runs, and a test runs for a change when it comes to the line of it. The changes that no running program can choose, those of constants, were built one by one.
 - **It was wrong at first.** A changed function has another name in that build, and the name stands in the route of an error. So every test that asks for a route failed for each change on its way, whether the change did anything or not. A copy of the package `errors` that takes the added part of the name off was put in its place, and the changes that such a test had killed were to run once more. That repair was not complete, as the next list shows.
 
-Then 752 changes ran in the way of the script: each a build of its own, with the command of `scripts/mutants.sh`, through a copy of `cmd/mutants` that takes a list of changes:
+Then 752 changes of b3a07641 ran in the way of the script: each a build of its own, with the command of `scripts/mutants.sh`, through a copy of `cmd/mutants` that takes a list of changes:
 
 - **Killed by a test that asks for a route, 712.** For 206 of them nothing showed that they had run again after the repair. All of these ran: 202 are killed and 4 were alive, all in `check/native/link.go`. One of the 4 has a test now, and three have a reason in the table below. Of the other 506 a sample of 100 ran, and all 100 are killed.
 - **Killed by another test.** A sample of 252, at least 10 of each package, chosen by a fixed seed before any of them ran: all 252 are killed.
@@ -50,7 +53,7 @@ Then 752 changes ran in the way of the script: each a build of its own, with the
 - **One in `check/elf/elf.go`** that the limit of memory had ended ran again with 3 GB: it is a loop without an end, and counts as killed.
 - **Without an end in the first count, 97.** Their tests had not ended there within thirty times the usual time. All 97 are killed. For 2 a test fails, and for 12 the stack grows until Go stops the program. The other 83 are loops without an end: 45 were stopped after 300 seconds of the processor (all these tests without a change take 180 together), and 38 when they had filled 3 GB. No test says what is wrong with these 83; Claude has read each, and it takes away what ends a loop.
 
-The one in `check/elf/elf.go` is in the sample too. So of the 9471 killed ones the script has confirmed 696, and 8775 rest on the repaired build alone. Of the 319 with a reason the script has seen 45 alive.
+The one in `check/elf/elf.go` is in the sample too. With those of M31 the script has confirmed 797 of the 9546 killed ones, and 8749 rest on the repaired build alone. Of the 320 with a reason the script has seen 46 alive.
 
 The reasons of these packages, in the table below, are from the code as Claude has read and tried it while the tests were written; nobody else has looked at them yet.
 
@@ -672,6 +675,7 @@ One reason was wrong until 2026-12-24: `internal/native/amd64/gen.go#294` (a pla
 | `check/lowered/read.go#736` | `the condition is false` | what follows gives the variable a name or finds a second mistake, and the first one stays |
 | `check/lowered/read.go#773` | `returns zero values` | behind a mistake nobody reads the statements |
 | `check/lowered/read.go#845` | `without the statement` | Assign is the zero value |
+| `check/lowered/read.go#858` | `the condition is false` | the file has a mistake already: the first one stays, nothing more is taken from the line, and no caller sees the statement |
 | `check/lowered/read.go#947` | `the condition is false` | the name behind a mistake is empty: what follows finds no type or the one with an empty name, and nobody uses it |
 | `check/lowered/read.go#996` | `the condition is true` | behind a mistake nothing is taken, and the loop ends with its default |
 | `check/lowered/read.go#1002` | `the condition is false` | what follows makes a place or finds a second mistake, and the first one stays |
