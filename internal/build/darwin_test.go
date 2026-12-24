@@ -141,14 +141,14 @@ func TestMinOS(t *testing.T) {
 	}
 }
 
-// TestSanitizeStack: the main thread of a program for macOS has more stack than
-// the linker gives by itself when the program is built with the address sanitizer,
-// and only then.
+// TestSanitizeStack: the threads of a program for macOS, the main one and the
+// others, have more stack than 8 MB when the program is built with the address
+// sanitizer, and only then.
 func TestSanitizeStack(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skipf("the test reads a program for macOS, and this machine is %s", runtime.GOOS)
 	}
-	dir := writeTree(t, twiceProgram)
+	dir := writeTree(t, map[string]string{"main.vare": "package main\n\nimport \"thread\"\n\nfunc main() {\n\t_, _ = thread.Start(func() cant {})\n}\n"})
 	for _, tt := range []struct {
 		name string
 		opts Options
@@ -158,17 +158,26 @@ func TestSanitizeStack(t *testing.T) {
 		{"release", Options{Release: true}, 0},
 		{"threads", Options{Threads: true}, 0},
 		{"sanitizers", Options{Sanitize: true}, sanitizeStack},
+		{"sanitizers, strict C", Options{Sanitize: true, StrictC: true}, sanitizeStack},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			opts := tt.opts
 			opts.Dir, opts.Output, opts.CC, opts.Backend = dir, filepath.Join(t.TempDir(), "program"), hosttest.OpenCC(t, "clang"), BackendC
+			opts.Keep = t.TempDir()
 			res, err := Build(opts)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if res.Diags.Len() > 0 {
 				t.Fatalf("diagnostics: %v", res.Diags)
+			}
+			threads, err := os.ReadFile(filepath.Join(opts.Keep, "threads.c"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if least := fmt.Sprintf(" least = (size_t)%d;\n", max(tt.want, 8<<20)); !strings.Contains(string(threads), least) {
+				t.Errorf("threads.c does not have the line%s%s", least, threads)
 			}
 			if got := mainStack(t, opts.Output); got != tt.want {
 				t.Errorf("the program asks for a stack of %d bytes, want %d", got, tt.want)
