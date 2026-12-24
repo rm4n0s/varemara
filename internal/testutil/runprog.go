@@ -350,7 +350,7 @@ func callsC(t testing.TB, dir string) bool {
 // CompilerEnv returns the environment for a run of the compiler that
 // BuildCompiler made: its cache is beside it, and not that of the user.
 func CompilerEnv(compiler string) []string {
-	return append(os.Environ(), "XDG_CACHE_HOME="+filepath.Join(filepath.Dir(compiler), "cache"))
+	return append(append(os.Environ(), sanitizerEnv()...), "XDG_CACHE_HOME="+filepath.Join(filepath.Dir(compiler), "cache"))
 }
 
 // readAll reads every file under dir, so that the test depends on them:
@@ -566,7 +566,7 @@ func buildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 
 	var stdout, stderr bytes.Buffer
 	cmd := Timed(t, 60, program)
-	cmd.Env = append(os.Environ(), PrintFDVar)
+	cmd.Env = append(append(os.Environ(), sanitizerEnv()...), PrintFDVar)
 	// A program with a profile to compare writes it next to itself.
 	profile := ""
 	if _, err := os.Stat(filepath.Join(dir, wantCoverFile)); err == nil {

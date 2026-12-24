@@ -161,6 +161,62 @@ func TestNoThreadSanitizer(t *testing.T) {
 	}
 }
 
+// TestSanitizerEnv: a program of C that a sanitizer reports something in ends with
+// the same exit code on every machine, in the environment that the harness gives the
+// programs of the tests.
+func TestSanitizerEnv(t *testing.T) {
+	const address = `#include <stdlib.h>
+int main(int argc, char **argv) { char *p = malloc(8); (void)argv; free(p); return p[argc]; }
+`
+	const undefined = `#include <limits.h>
+int main(int argc, char **argv) { volatile int x = INT_MAX; (void)argv; x = x + argc; return 0; }
+`
+	const threads = `#include <pthread.h>
+static int n;
+static void *add(void *p) { n++; return p; }
+int main(void) { pthread_t t; if (pthread_create(&t, 0, add, 0)) return 3; n++; pthread_join(t, 0); return 0; }
+`
+	for _, cc := range CCs(t) {
+		for _, tt := range []struct {
+			name, source, flag string
+			env                []string
+			want               int
+		}{
+			{"address", address, "address", sanitizerEnv(), 1},
+			{"address, leaks", address, "address", []string{AsanLeaks()}, 1},
+			{"undefined", undefined, "undefined", sanitizerEnv(), 1},
+			{"thread", threads, "thread", sanitizerEnv(), 66},
+		} {
+			t.Run(cc+"/"+tt.name, func(t *testing.T) {
+				if tt.flag == "thread" {
+					NeedThreadSanitizer(t, cc)
+				}
+				dir := t.TempDir()
+				source, program := filepath.Join(dir, "main.c"), filepath.Join(dir, "main")
+				if err := os.WriteFile(source, []byte(tt.source), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				if out, err := Timed(t, 60, cc, "-g", "-pthread", "-fsanitize="+tt.flag, "-fno-sanitize-recover=undefined", "-o", program, source).CombinedOutput(); err != nil {
+					t.Skipf("%s builds no program with -fsanitize=%s (%s)", cc, tt.flag, failure(err, out))
+				}
+				// The thread sanitizer does not see a race in every run.
+				for attempt := 1; ; attempt++ {
+					cmd := Timed(t, 60, program)
+					cmd.Env = append(os.Environ(), tt.env...)
+					out, _ := cmd.CombinedOutput() // the exit code is looked at
+					code := ExitCode(cmd.ProcessState)
+					if code == tt.want && len(out) > 0 {
+						break
+					}
+					if code != 0 || attempt == 5 {
+						t.Fatalf("the program ends with %d, want %d and a report:\n%s", code, tt.want, out)
+					}
+				}
+			})
+		}
+	}
+}
+
 // TestVariantNames: which variants a machine has, in their order, without
 // asking this one.
 func TestVariantNames(t *testing.T) {
