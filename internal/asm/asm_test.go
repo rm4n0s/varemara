@@ -310,20 +310,28 @@ func target(name, section string, offset, addend int64) string {
 	return fmt.Sprintf("%s:%#x", section, offset+addend)
 }
 
+// farJump is a jump to a label of another segment, as toGNU writes it.
+var farJump = regexp.MustCompile(`(?m)^jmp (0x\w+):(\w+)$`)
+
 // TestAgainstGNU translates the files of testdata for GNU as, or clang in its place (hosttest.X86As), and compares the sections, the labels and the relocations.
 // covers: VR-1210
 func TestAgainstGNU(t *testing.T) {
 	as, isClang := hosttest.X86As(t)
 	for _, name := range good {
 		t.Run(name, func(t *testing.T) {
-			if isClang && name == "boot.s" {
-				hosttest.GNUAs(t) // clang takes its labels flags and long for words of its own
-			}
 			src, err := os.ReadFile(filepath.Join("testdata", name))
 			if err != nil {
 				t.Fatal(err)
 			}
-			obj := mustAssemble(t, name)
+			if isClang && name == "boot.s" {
+				// clang takes the names of these two labels for words of its own.
+				src = regexp.MustCompile(`\b(flags|long)\b`).ReplaceAll(src, []byte("${1}Label"))
+				src = bytes.ReplaceAll(src, []byte(".longLabel"), []byte(".long"))
+			}
+			obj, msgs := assemble(t, name, string(src))
+			if obj == nil {
+				t.Fatalf("diagnostics:\n%s", msgs)
+			}
 			if isClang {
 				// clang aligns the code of every file to 4 bytes at least.
 				if i := slices.IndexFunc(obj.Sections, func(s Section) bool { return s.Name == ".text" }); i >= 0 {
@@ -333,19 +341,25 @@ func TestAgainstGNU(t *testing.T) {
 			dir := t.TempDir()
 			in, out := filepath.Join(dir, "a.s"), filepath.Join(dir, "a.o")
 			gnu := toGNU(string(src))
+			if isClang {
+				// It knows a jump to another segment in the other syntax alone.
+				gnu = farJump.ReplaceAllString(gnu, ".att_syntax\nljmp $$$1, $$$2\n.intel_syntax noprefix")
+			}
 			if err := os.WriteFile(in, []byte(gnu), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			if msg, err := exec.Command(as[0], append(as[1:], "-o", out, in)...).CombinedOutput(); err != nil || len(msg) > 0 {
 				t.Fatalf("as: %v\n%s\n%s", err, msg, gnu)
 			}
-			compareELF(t, obj, out)
+			compareELF(t, obj, out, isClang && name == "boot.s")
 		})
 	}
 }
 
-// compareELF compares an object with a file that GNU as wrote.
-func compareELF(t *testing.T, obj *Object, file string) {
+// compareELF compares an object with a file that GNU as wrote. With signed the
+// file has 32-bit code of clang, which asks for a signed address of 32 bits in
+// front of an index where as asks for one without a sign: the same in that mode.
+func compareELF(t *testing.T, obj *Object, file string, signed bool) {
 	t.Helper()
 	f, err := elf.Open(file)
 	if err != nil {
@@ -430,6 +444,9 @@ func compareELF(t *testing.T, obj *Object, file string) {
 				typ := elf.R_X86_64(info & 0xffffffff)
 				if section != "" && typ == elf.R_X86_64_PLT32 {
 					typ = elf.R_X86_64_PC32 // the same where the label is in the file
+				}
+				if signed && typ == elf.R_X86_64_32S {
+					typ = elf.R_X86_64_32
 				}
 				want = append(want, fmt.Sprintf("%#x %v %s", f.ByteOrder.Uint64(data), typ,
 					target(sym.Name, section, int64(sym.Value), int64(f.ByteOrder.Uint64(data[16:])))))
