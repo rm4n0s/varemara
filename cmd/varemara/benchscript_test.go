@@ -19,7 +19,7 @@ import (
 func needBench(t *testing.T) {
 	t.Helper()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("the script builds natively and reads the load of Linux")
+		t.Skipf("scripts/bench-compile.sh was not run with the real compiler: the native backend writes programs for linux/amd64, and this machine is %s/%s (go test ./scripts runs it, without -debug, with a compiler in its place)", runtime.GOOS, runtime.GOARCH)
 	}
 	for _, tool := range []string{"gcc", "readelf", "/usr/bin/time", "go"} {
 		if _, err := exec.LookPath(tool); err != nil {
