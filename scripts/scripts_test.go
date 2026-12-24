@@ -675,6 +675,12 @@ func TestLinuxEvidence(t *testing.T) {
 		strict    = `{"Action":"pass","Package":"e2e","Test":"TestRun/programs/a/clang-strict"}` + "\n" +
 			`{"Action":"fail","Package":"e2e","Test":"TestRun/programs/b/clang-strict"}` + "\n" +
 			`{"Action":"skip","Package":"e2e","Test":"TestRun/programs/c/clang-strict"}` + "\n"
+		// What go test -json writes at the end of a test, at a panic in it and at a signal.
+		ended    = `{"Action":"fail","Package":"e2e","Test":"TestRun","Elapsed":0}` + "\n"
+		panicked = `{"Action":"output","Package":"e2e","Test":"TestRun","Output":"panic: x [recovered, repanicked]\n"}` + "\n"
+		killed   = `{"Action":"output","Package":"e2e","Test":"TestRun/programs/d/clang-strict","Output":"signal: killed\n"}` + "\n"
+		// A program that prints a panic, in the report of its test.
+		reported = `{"Action":"output","Package":"e2e","Test":"TestRun/programs/b/clang-strict","Output":"        panic: x\n"}` + "\n"
 	)
 	for _, tt := range []struct {
 		name, system string
@@ -693,6 +699,9 @@ func TestLinuxEvidence(t *testing.T) {
 		{"strict C", "Linux", []string{"strict-c.sh", "-from", "run.json"}, 0, "with -strict-c: 2 programs built and run, 1 differences\n", ""},
 		{"strict C of a file that is not there", "Linux", []string{"strict-c.sh", "-from", "none.json"}, 2, "strict-c.sh: cannot read none.json\n", ""},
 		{"strict C with a test that does not run", "Linux", []string{"strict-c.sh"}, 2, "strict-c.sh: the test of the programs did not run\n", ""},
+		{"strict C with a panic", "Linux", []string{"strict-c.sh", "-from", "panic.json"}, 2, "stopped before its end: panic: x [recovered, repanicked]\n", ""},
+		{"strict C with a signal", "Linux", []string{"strict-c.sh", "-from", "killed.json"}, 2, "stopped before its end: signal: killed\n", ""},
+		{"strict C of a file that is cut", "Linux", []string{"strict-c.sh", "-from", "cut.json"}, 2, "stopped before its end: no result of TestRun\n", ""},
 		{"coverage of a directory without counters", "Linux", []string{"coverage.sh", "-from", "runs"}, 2, "coverage.sh: no counters in ", ""},
 		{"strict C without a program", "Linux", []string{"strict-c.sh", "-from", "empty.json"}, 0, "with -strict-c: no program was built and run, so nothing was compared\n", ""},
 	} {
@@ -701,7 +710,8 @@ func TestLinuxEvidence(t *testing.T) {
 			repo := t.TempDir()
 			files := map[string]string{
 				traceFile: "of Linux\n", floors: "package\tstatements\tdecisions\tconditions\n", ".git/trace/TRACE.md": "", "mine.tsv": "",
-				"run.json": strict, "empty.json": "", "runs/test-1.txt": "coverage: 90.0% of statements, 80.0% of decisions, 70.0% of conditions (MC/DC)\nok  \ta\t0.1s\n",
+				"run.json": strict + reported + ended, "empty.json": "",
+				"panic.json": strict + panicked + ended, "killed.json": strict + killed, "cut.json": strict, "runs/test-1.txt": "coverage: 90.0% of statements, 80.0% of decisions, 70.0% of conditions (MC/DC)\nok  \ta\t0.1s\n",
 				"docs/qualification/strict-c/RULES.tsv": "id\tkind\n", "docs/qualification/strict-c/EXCEPTIONS.md": "",
 				"go.mod":                    "module example.org/evidence\n\ngo 1.27\n",
 				"cmd/reqtrace/main.go":      reqtrace,
