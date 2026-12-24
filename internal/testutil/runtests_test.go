@@ -200,9 +200,11 @@ func TestHungRunIsReported(t *testing.T) {
 			if strings.HasPrefix(tt.name, "hung test") && (have("gdb") || onMac && have("sample")) && !strings.Contains(string(got.Stderr), "thread(s) with this stack") {
 				t.Errorf("gdb, or sample on a Mac, is installed and the report has no stack:\n%s", got.Stderr)
 			}
-			// Nothing of the run is left.
+			// Nothing of the run is left. The same test in another working copy has
+			// processes too, so only those below the directory of this one count.
+			mine := filepath.Join(filepath.Base(filepath.Dir(work)), filepath.Base(work), "varemara-test-x")
 			for _, p := range processes() {
-				if strings.Contains(p.exe, "varemara-test-x") {
+				if strings.Contains(p.exe, mine) {
 					t.Errorf("process %d is still there: %s", p.pid, p.exe)
 				}
 			}

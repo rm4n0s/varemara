@@ -201,9 +201,12 @@ int main(void) { pthread_t t; if (pthread_create(&t, 0, add, 0)) return 3; n++; 
 				}
 				// The thread sanitizer does not see a race in every run.
 				for attempt := 1; ; attempt++ {
-					cmd := Timed(t, 60, program)
+					cmd := Timed(t, 30, program)
 					cmd.Env = append(os.Environ(), tt.env...)
 					out, _ := cmd.CombinedOutput() // the exit code is looked at
+					if TimedOut(cmd.ProcessState) {
+						t.Fatalf("%s:\n%s", ReportHangs, out)
+					}
 					code := ExitCode(cmd.ProcessState)
 					if code == tt.want && len(out) > 0 {
 						break

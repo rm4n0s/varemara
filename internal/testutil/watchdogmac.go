@@ -127,6 +127,11 @@ func macThreadStates(text string) string {
 // the share of the processor. The heading has no number there.
 var threadLine = regexp.MustCompile(`^.*?\s\d+[.,]\d\s+([A-Z]\S*)\s`)
 
+// sampleTime is how long sample may take: it looks for a second, and then reads the
+// symbols. It is far below gdbTime because the service of the system that sample
+// asks for them can hang for every program, and the rest of the report waits.
+const sampleTime = 30 * time.Second
+
 // macStacks is stacks on a Mac: sample looks at the threads for a second.
 func macStacks(ctx context.Context, pid int) string {
 	dir, err := os.MkdirTemp("", "varemara-sample-")
@@ -135,7 +140,12 @@ func macStacks(ctx context.Context, pid int) string {
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	file := filepath.Join(dir, "sample.txt")
-	out, err := exec.CommandContext(ctx, "sample", strconv.Itoa(pid), "1", "10", "-mayDie", "-file", file).CombinedOutput()
+	cmd := exec.CommandContext(ctx, "sample", strconv.Itoa(pid), "1", "10", "-mayDie", "-file", file)
+	cmd.WaitDelay = time.Second // what sample started may hold its output open
+	out, err := cmd.CombinedOutput()
+	if ctx.Err() != nil {
+		return "    (the stacks could not be read: sample did not answer in time)\n"
+	}
 	if err != nil {
 		return fmt.Sprintf("    (the stacks could not be read: %v)\n%s", err, out)
 	}
