@@ -4480,6 +4480,7 @@ M27 to M33 are done when these steps start. So a step here that changes the lang
 3. The same bytes from the same inputs (§22.12): the identifier in the file is a hash of its content.
 4. A program that uses C or frameworks is still linked by `clang`.
 5. Without `clang` there is no `threads.c` (§16.5), which tells the runtime the sizes of a mutex and of a condition variable and starts a thread. For macOS the two sizes are constants of `types_darwin_<processor>.vare`, and the function that a new thread starts in is written in Varemara and exported; a test through C compares the constants with `sizeof`.
+What a Mac says (macOS 27.2 on arm64, measured on 2026-12-24): a program without the command `LC_UUID` is ended before it starts (`missing LC_UUID load command`, exit code 134) when its `LC_BUILD_VERSION` names an SDK of 26.0 or later, and runs when it names 12.0 or 15.0. So the executable gets one, made of its content like the identifier of task 3.
 **Tests:** the executables against `otool -l`, `codesign -v`; every test program built without any other tool and run (the loader of the system refuses a file that is wrong); two builds, the same bytes; the time of `varemara build` of `hello` this way and through `clang`, written into `docs/BENCHMARKS.md`.
 
 ### 51.3 Vectors, the cache, and what built it
@@ -4487,6 +4488,10 @@ M27 to M33 are done when these steps start. So a step here that changes the lang
 **Read:** SPEC §5.4, §16.2, §22.12; steps 36.7, 32.2 and 32.4.
 **Files:** `std/cpu/cpu_darwin.vare`, `internal/build`, `scripts/{build.sh,release.sh}`, tests.
 **Tasks:** `cpu.Has` asked of the system by name; the vector programs four ways on the Mac; the cache in the directory that macOS has for it; `scripts/build.sh` and `scripts/release.sh` build the compiler for `darwin/arm64` too, the same bytes from Linux and from the Mac; `varemara version -v` on a Mac.
+What a Mac says (macOS 27.2 on arm64, go1.27.3, measured on 2026-12-24 with the command of step 32.2 before `scripts/build.sh` was there):
+- Two clones of a commit in two directories give the same bytes for `darwin/arm64`, `darwin/amd64`, `linux/arm64` and `linux/amd64`. For Linux to compare, `cmd/varemara` of the commit `a0f3430e`, in a clone with the tag `v0.11.2`, has the SHA-256 `9f88719026e35bb21ffb022c4246c2d30a26df159f5f4e56c1d504a9648022ef` for `darwin/arm64` and `01b195a03ee2efe39ba61e16b20a8ca860d06465cb022119bcbc24953a53058b` for `linux/amd64`. Nobody has compared them yet.
+- The bytes depend on the tags of the clone: `-buildvcs=true` writes the version of the module, which is `v0.11.2` where the tag of the commit is there and `v0.0.0-20261224043507-a0f3430e0486` where it is not. Two machines that compare need the same tags, and the same version of Go.
+- With `-buildid=` the file for macOS still has an `LC_UUID` (Go's linker takes a hash of the file), which macOS asks for (step 51.2), and the one for `darwin/arm64` has a signature that `codesign -v` accepts. The one for `darwin/amd64` has none, and runs through Apple's translator.
 **Tests:** the tests of M24 and M25 on the Mac; the release script's two builds; the compiler for macOS that Linux built is, byte for byte, the one that the Mac built.
 
 ### 51.4 Debuggers, profiles and signals on a Mac
