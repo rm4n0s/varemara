@@ -79,17 +79,18 @@ func sameBytesFlags(work string) []string {
 	return []string{"-Wl,-reproducible", "-Xlinker", "-oso_prefix", "-Xlinker", work + string(filepath.Separator)}
 }
 
-// sanitizeStack is the stack of the main thread of a program for macOS with the
-// address sanitizer, in bytes: twice the 8 MB that the linker gives, and a whole
-// number of pages of both processors.
+// sanitizeStack is the stack of the main thread, and the least one of another
+// thread, of a program for macOS with the address sanitizer, in bytes: twice the
+// 8 MB of any other program, and a whole number of pages of both processors.
 const sanitizeStack = 16 << 20
 
 // stackFlags returns the flags with which the linker of macOS gives the main
 // thread of a program its stack. The address sanitizer of Apple's clang puts so
 // much room around the variables of a function that code which calls itself for
 // each level of its data fills 8 MB where the same program on Linux does not:
-// the 10000 levels that encoding/json takes need between 10 and 12 MB. The size
-// stands in the program, so "ulimit -s" has no say in it.
+// encoding/json does for a struct with 9999 levels. The size stands in the
+// program, so "ulimit -s" has no say in it. The stack of the other threads is in
+// threads.c (writeC).
 func stackFlags(mode string) []string {
 	if mode != ModeSanitize {
 		return nil

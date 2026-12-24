@@ -1,6 +1,7 @@
 package cgen
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 
@@ -115,6 +116,15 @@ func StrictThreads(p *lower.Program) string {
 		}
 	}
 	return strings.TrimSuffix(strings.Join(parts, "\n\n"), "\n") + "\n"
+}
+
+// leastStack is the line of Threads with the least stack of a thread.
+const leastStack = "const size_t least = (size_t)%d;"
+
+// WithThreadStack returns text, which is Threads or what StrictThreads returns,
+// for threads whose stack has room for size bytes at least, in place of 8 MB.
+func WithThreadStack(text string, size int) string {
+	return strings.Replace(text, fmt.Sprintf(leastStack, 8<<20), fmt.Sprintf(leastStack, size), 1)
 }
 
 // threadsFunc finds the function of Threads that a line is about.

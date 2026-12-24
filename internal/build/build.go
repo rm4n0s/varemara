@@ -622,6 +622,9 @@ func writeC(dir string, prog *lower.Program, apart bool, opts cgen.Options) ([]s
 		if opts.StrictC {
 			text = cgen.StrictThreads(prog)
 		}
+		if opts.Sanitizer == cgen.Address && opts.SymbolPrefix != "" { // for macOS
+			text = cgen.WithThreadStack(text, sanitizeStack)
+		}
 		if err := os.WriteFile(threads, []byte(text), 0o644); err != nil {
 			return nil, errors.NewErr(TagThreadsWriteFailed, err).SetMetadata("file", threads)
 		}
