@@ -308,7 +308,7 @@ func cmdBuild(ctx context.Context, args []string, stderr io.Writer) (int, error)
 			return exitError, err
 		}
 		if opts.Lib != "" {
-			opts.Output = build.LibraryOutput(opts.Lib, opts.Output)
+			opts.Output = build.LibraryOutput(opts.Lib, opts.Output, opts.Target)
 		}
 	}
 	if err := sayBackend(fs, opts, stderr); err != nil {

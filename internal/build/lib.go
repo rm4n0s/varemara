@@ -28,16 +28,20 @@ import (
 // The kinds of a library, as -lib names them.
 const (
 	LibStatic = "static" // an archive, .a
-	LibShared = "shared" // a shared object, .so
+	LibShared = "shared" // a shared object, .so, or .dylib for macOS
 )
 
 // LibraryKinds returns the values of -lib.
 func LibraryKinds() []string { return []string{LibStatic, LibShared} }
 
-// LibraryOutput returns the name of the file of a library called name.
-func LibraryOutput(kind, name string) string {
-	if kind == LibStatic {
+// LibraryOutput returns the name of the file of a library called name for the
+// target, which -target names.
+func LibraryOutput(kind, name, target string) string {
+	switch {
+	case kind == LibStatic:
 		return "lib" + name + ".a"
+	case targetOf(target, "").isDarwin():
+		return "lib" + name + ".dylib"
 	}
 	return "lib" + name + ".so"
 }
@@ -114,8 +118,8 @@ func prototypes(funcs []*types.Func) []cgen.Prototype {
 	return list
 }
 
-// exportsFile is the script for the linker with the names that a shared library
-// shows: those of its header, and nothing of the runtime or of the C library.
+// exportsFile is the file for the linker with the names that a library shows
+// outside: those of its header, and nothing of the runtime or of the C library.
 const exportsFile = "exports.map"
 
 // linkLibrary makes the library of the C files, the objects and the flags for
@@ -129,20 +133,16 @@ func linkLibrary(opts Options, cc Compiler, target Target, work string, flags, s
 	}
 	funcs := exportedFuncs(pkgs)
 	link := slices.DeleteFunc(slices.Clone(srcs), func(s string) bool { return !strings.HasPrefix(s, "-") })
+	exports, err := writeExports(work, target, funcs)
+	if err != nil {
+		return header, err
+	}
 	if opts.Lib == LibShared {
-		text := "{\n  global:\n"
-		for _, fn := range funcs {
-			text += "    " + fn.Export() + ";\n"
-		}
-		script := filepath.Join(work, exportsFile)
-		if err := writeText(TagCWriteFailed, script, []byte(text+"  local: *;\n};\n")); err != nil {
-			return header, err
-		}
 		link = nil // the library names its own libraries
-		if err := RunCC(opts.context(), work, cc, append(slices.Clone(flags), "-shared", "-Wl,--version-script="+script), srcs, opts.out.Temp, work); err != nil {
+		if err := RunCC(opts.context(), work, cc, append(slices.Clone(flags), sharedFlags(target, exports, opts.Output)...), srcs, opts.out.Temp, work); err != nil {
 			return header, err
 		}
-	} else if err := archive(opts, cc, target, work, flags, srcs); err != nil {
+	} else if err := archive(opts, cc, target, work, exports, flags, srcs); err != nil {
 		return header, err
 	}
 	opts.made.keep(header.Name)
@@ -157,7 +157,7 @@ func linkLibrary(opts Options, cc Compiler, target Target, work string, flags, s
 // are joined into one, and the archive has that one alone. A linker takes the
 // objects of an archive that define a name that it looks for: with several, the
 // one with the start stays behind when nothing else in it is asked for.
-func archive(opts Options, cc Compiler, target Target, work string, flags, srcs []string) error {
+func archive(opts Options, cc Compiler, target Target, work, exports string, flags, srcs []string) error {
 	var objects []string
 	for _, src := range srcs {
 		switch {
@@ -165,7 +165,7 @@ func archive(opts Options, cc Compiler, target Target, work string, flags, srcs 
 			// A flag for the linker: the header names it.
 		case filepath.Ext(src) == ".c":
 			object := filepath.Join(work, "lib_"+strings.TrimSuffix(filepath.Base(src), ".c")+".o")
-			if err := RunCC(opts.context(), work, cc, append(without(flags, bindNow), "-c"), []string{src}, object, work); err != nil {
+			if err := RunCC(opts.context(), work, cc, append(without(without(flags, bindNow), bindNowMac), "-c"), []string{src}, object, work); err != nil {
 				return err
 			}
 			objects = append(objects, object)
@@ -174,7 +174,7 @@ func archive(opts Options, cc Compiler, target Target, work string, flags, srcs 
 		}
 	}
 	whole := libraryObject(opts, work)
-	if err := RunCC(opts.context(), work, cc, []string{"-nostdlib", "-no-pie", "-r"}, objects, whole, work); err != nil {
+	if err := RunCC(opts.context(), work, cc, joinFlags(target, exports), objects, whole, work); err != nil {
 		return err
 	}
 	ar := arFor(target, exec.LookPath)
@@ -185,7 +185,14 @@ func archive(opts Options, cc Compiler, target Target, work string, flags, srcs 
 		}
 	}
 	ctx := opts.context()
-	out, err := toolSaid(ctx, tool(ctx, ar, "rcsD", opts.out.Temp, whole))
+	command := tool(ctx, ar, "rcsD", opts.out.Temp, whole)
+	if target.isDarwin() {
+		// The ar of Apple does not know D, and asks the environment for the same bytes
+		// each time (SPEC §22.12).
+		command = tool(ctx, ar, "rcs", opts.out.Temp, whole)
+		command.Env = append(os.Environ(), "ZERO_AR_DATE=1")
+	}
+	out, err := toolSaid(ctx, command)
 	if stopped := goOn(ctx); stopped != nil {
 		return stopped
 	}
@@ -193,6 +200,45 @@ func archive(opts Options, cc Compiler, target Target, work string, flags, srcs 
 		return errors.NewErr(TagArchiveFailed, err).SetMetadata("ar", ar, "output", out)
 	}
 	return nil
+}
+
+// writeExports writes the file exportsFile into work, as the linker of the target
+// reads it, and returns its path: a script of GNU's, or for macOS a name in each
+// line with the _ that every function of C has there.
+func writeExports(work string, target Target, funcs []*types.Func) (string, error) {
+	start, before, after, end := "{\n  global:\n", "    ", ";\n", "  local: *;\n};\n"
+	if target.isDarwin() {
+		start, before, after, end = "", "_", "\n", ""
+	}
+	text := start
+	for _, fn := range funcs {
+		text += before + fn.Export() + after
+	}
+	name := filepath.Join(work, exportsFile)
+	return name, writeText(TagCWriteFailed, name, []byte(text+end))
+}
+
+// sharedFlags returns the flags with which the C compiler links the shared library
+// output for the target, which shows the names in the file exports. A program for
+// macOS looks for a library under the name that the library gives itself: that is
+// @rpath and the name of the file, so that the program says with -rpath where its
+// libraries are, and not the path at which this one was built.
+func sharedFlags(target Target, exports, output string) []string {
+	if target.isDarwin() {
+		return []string{"-dynamiclib", "-Wl,-exported_symbols_list," + exports, "-Wl,-install_name,@rpath/" + filepath.Base(output)}
+	}
+	return []string{"-shared", "-Wl,--version-script=" + exports}
+}
+
+// joinFlags returns the flags with which the C compiler joins the object files of a
+// static library for the target into one. For macOS the names that the file exports
+// does not have are hidden: two libraries that both have the runtime could not be
+// linked into one program.
+func joinFlags(target Target, exports string) []string {
+	if target.isDarwin() {
+		return []string{"-nostdlib", "-r", "-Wl,-exported_symbols_list," + exports}
+	}
+	return []string{"-nostdlib", "-no-pie", "-r"}
 }
 
 // libraryObject is the one object of a static library, before the archive has it.
