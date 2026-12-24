@@ -172,8 +172,8 @@ var (
 // golden file, after the addresses are taken out. It is what the gdb of the machine says: another version may word a line differently.
 // covers: VR-2363
 func TestDebugGDB(t *testing.T) {
+	testutil.NeedNative(t) // no gdb helps a machine that cannot run the program
 	gdb := needTool(t, "gdb")
-	testutil.NeedNative(t)
 	entries, err := os.ReadDir(debugDir)
 	if err != nil {
 		t.Fatal(err)
@@ -251,8 +251,8 @@ var (
 // want-lldb.txt, after the addresses and the number of the process are taken
 // out.
 func TestDebugLLDB(t *testing.T) {
+	testutil.NeedNative(t) // no lldb helps a machine that cannot run the program
 	lldb := needTool(t, "lldb")
-	testutil.NeedNative(t)
 	entries, err := os.ReadDir(debugDir)
 	if err != nil {
 		t.Fatal(err)

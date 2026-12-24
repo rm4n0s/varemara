@@ -75,7 +75,7 @@ func AnyCC(t testing.TB) string {
 // system, as NeedRuntime says.
 func HasRuntime(t testing.TB) bool {
 	t.Helper()
-	have, err := hasRuntime(std.FS, runtime.GOOS)
+	have, err := hasRuntime(std.FS, runtime.GOOS, runtime.GOARCH)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func HasRuntime(t testing.TB) bool {
 func NeedRuntime(t testing.TB) {
 	t.Helper()
 	if !HasRuntime(t) {
-		t.Skipf("no program of Varemara runs on %s/%s yet: std/runtime has no file *_libc_%s.vare, the layer over the C library of this system (for macOS docs/IMPLEMENTATION.md, step 50.2)", runtime.GOOS, runtime.GOARCH, runtime.GOOS)
+		t.Skipf("no program of Varemara runs on %s/%s yet: std/runtime has no file *_libc_%s.vare or *_libc_%s_%s.vare, the layer over the C library of this system (for macOS docs/IMPLEMENTATION.md, step 50.2)", runtime.GOOS, runtime.GOARCH, runtime.GOOS, runtime.GOOS, runtime.GOARCH)
 	}
 }
 
@@ -113,10 +113,11 @@ func AsanLeaks() string {
 }
 
 // hasRuntime reports whether the runtime in library, the files of std, has a
-// layer for the system goos: the files without a system in their names are
-// written for Linux, and another system has files of its own (SPEC §23.2),
-// which can have a processor behind it.
-func hasRuntime(library fs.FS, goos string) (bool, error) {
+// layer for the system goos on the processor goarch: the files without a system in
+// their names are written for Linux, and another system has files of its own (SPEC
+// §23.2), which can have a processor behind it. A layer for another processor of
+// the system, such as that of an Intel Mac, is none for this one.
+func hasRuntime(library fs.FS, goos, goarch string) (bool, error) {
 	if goos == "linux" {
 		return true, nil
 	}
@@ -126,6 +127,6 @@ func hasRuntime(library fs.FS, goos string) (bool, error) {
 	}
 	return slices.ContainsFunc(entries, func(e fs.DirEntry) bool {
 		name, isSource := strings.CutSuffix(e.Name(), ".vare")
-		return isSource && (strings.HasSuffix(name, "_libc_"+goos) || strings.Contains(name, "_libc_"+goos+"_"))
+		return isSource && (strings.HasSuffix(name, "_libc_"+goos) || strings.HasSuffix(name, "_libc_"+goos+"_"+goarch))
 	}), nil
 }
