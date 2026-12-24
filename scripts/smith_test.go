@@ -1,6 +1,7 @@
 package scripts
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -234,6 +235,39 @@ func noWork(t *testing.T, repo string) {
 	t.Helper()
 	if left, err := filepath.Glob(filepath.Join(repo, ".git", "mutants", "work.*")); err != nil || len(left) > 0 {
 		t.Errorf("left: %v, %v", left, err)
+	}
+}
+
+// TestMutantsKilled: mutants.sh names the directory that a run which SIGKILL ended
+// left, and neither that of a run that goes on nor removes any.
+func TestMutantsKilled(t *testing.T) {
+	t.Parallel()
+	repo, env := searchTree(t, isGCC, forHost)
+	gitCommit(t, repo, env)
+	ended := exec.Command("true")
+	if err := ended.Run(); err != nil {
+		t.Fatal(err)
+	}
+	kept := filepath.Join(repo, ".git", "mutants")
+	left := filepath.Join(kept, fmt.Sprintf("work.%d.aaaaaa", ended.Process.Pid))
+	runs := filepath.Join(kept, fmt.Sprintf("work.%d.aaaaaa", os.Getpid()))
+	for _, dir := range []string{left, runs} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command("bash", "scripts/mutants.sh", "internal/asm", "-memory", "0")
+	cmd.Dir, cmd.Env = repo, env
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if n := strings.Count(string(out), "a run that was killed left "); n != 1 || !strings.Contains(string(out), filepath.Base(left)+": ") {
+		t.Errorf("want one line, with %s:\n%s", filepath.Base(left), out)
+	}
+	have, err := filepath.Glob(filepath.Join(kept, "work.*"))
+	if err != nil || len(have) != 2 || !slices.Contains(have, left) || !slices.Contains(have, runs) {
+		t.Errorf("the directories are %v (%v), want %s and %s", have, err, left, runs)
 	}
 }
 

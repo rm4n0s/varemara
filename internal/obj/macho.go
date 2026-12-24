@@ -93,6 +93,12 @@ func machPlace(s UnitSection, zeros, relocated bool) (segment, name string, flag
 // that is longer than 16 bytes; and more than 255 sections. It fails with the tag
 // ObjectWriteFailed when w does.
 func WriteMachO(w io.Writer, u *Unit) error {
+	return writeMachOWithin(w, u, math.MaxUint32)
+}
+
+// writeMachOWithin is WriteMachO with another limit for the bytes of the file, whose
+// places are numbers of 32 bits.
+func writeMachOWithin(w io.Writer, u *Unit, limit uint64) error {
 	if u.Machine != AMD64 {
 		return errors.New(TagNotInMachO, "the assembler writes object files for macOS on x86-64 alone", "machine", u.Machine)
 	}
@@ -254,7 +260,7 @@ func WriteMachO(w io.Writer, u *Unit) error {
 	}
 	f.bytes(symbols.buf)
 	f.bytes(names.data)
-	if f.len() > math.MaxUint32 {
+	if f.len() > limit {
 		return errors.New(TagNotInMachO, "an object file for macOS has 4 GB at most", "size", f.len())
 	}
 	if _, err := w.Write(f.buf); err != nil {

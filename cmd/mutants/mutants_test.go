@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -217,6 +218,22 @@ func TestTable(t *testing.T) {
 	write(t, file, strings.Replace(document, "`calc/calc.go#4` | `> to >=`", "`calc/calc.go#3` | `> to <=`", 1))
 	if got := runTool(t, exitOK, append(args, "calc")...); !strings.Contains(got, "calc/calc.go#3 is in the list of the reviewed ones, and a test kills it") {
 		t.Errorf("the report:\n%s", got)
+	}
+
+	// One whose tests did not end in time was not noticed by them: it stays
+	// reviewed, and -again asks once more.
+	kept := read(t, log)
+	slowLog := regexp.MustCompile(`(calc/calc\.go#3\t\w+\t)killed\n`).ReplaceAllString(kept, "${1}slow\n")
+	if slowLog == kept {
+		t.Fatalf("no verdict of calc/calc.go#3 to change:\n%s", kept)
+	}
+	write(t, log, slowLog)
+	const unsure = "calc/calc.go#3 is in the list of the reviewed ones, and its tests did not end in time"
+	if got := runTool(t, exitOK, append(args, "calc")...); !strings.Contains(got, unsure) || !strings.Contains(got, "by review: 1\n") || strings.Contains(got, "a test kills it") {
+		t.Errorf("the report:\n%s", got)
+	}
+	if got := runTool(t, exitOK, append(args, "-again", "calc")...); strings.Contains(got, unsure) || !strings.Contains(got, "calc/calc.go#3 is in the list of the reviewed ones, and a test kills it") {
+		t.Errorf("the report with -again:\n%s", got)
 	}
 
 	// A package without a row gets one.

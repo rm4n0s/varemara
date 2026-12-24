@@ -74,7 +74,8 @@ func needLinuxC(t *testing.T, dir string) {
 // linuxRun has the test programs that ask Linux for something while they run which
 // no other system has. Their C is compiled everywhere.
 var linuxRun = map[string]string{
-	"15.1-many": "it reads how much memory it uses from /proc/self/status",
+	"15.1-many":   "it reads how much memory it uses from /proc/self/status",
+	"36.9-stacks": "it reads the ranges of its memory from /proc/self/maps",
 }
 
 // notOnARM has the test programs that print something else on a processor for
@@ -363,9 +364,9 @@ func TestNoLink(t *testing.T) {
 	}{
 		{"noLink", noLink(cc), good, false, "#!/bin/sh\necho \"" + compiledMark + "\"\n"},
 		{"noLink and a warning", noLink(cc), warned, true, ""},
-		{"noCompile that looks", noCompile(cc, true), good, false, ""},
+		{"noCompile that looks", noCompile(cc, true), good, false, "\n"},
 		{"noCompile that looks and a warning", noCompile(cc, true), warned, true, ""},
-		{"noCompile that does not look", noCompile(cc, false), warned, false, ""},
+		{"noCompile that does not look", noCompile(cc, false), warned, false, "\n"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()

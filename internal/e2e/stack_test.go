@@ -81,13 +81,11 @@ func TestStackUsed(t *testing.T) {
 		{"clang-checked", "clang", []string{"-cc", "clang", "-checked"}},
 	} {
 		t.Run(v.name, func(t *testing.T) {
-			if strings.HasPrefix(v.name, "native") && !testutil.Native() {
-				t.Skip("the native backend writes no program for this machine")
+			if strings.HasPrefix(v.name, "native") {
+				testutil.NeedNative(t)
 			}
 			if v.cc != "" {
-				if _, err := exec.LookPath(v.cc); err != nil {
-					t.Skipf("%s is not on this machine", v.cc)
-				}
+				testutil.NeedCC(t, v.cc)
 			}
 			var other testutil.Variant // for another processor
 			var runner []string
@@ -136,7 +134,8 @@ func compareStack(t *testing.T, compiler, dir string, args, flags, runner []stri
 		t.Fatalf("varemara build: %v\n%s", err, out)
 	}
 	for _, arg := range args {
-		cmd := exec.Command("timeout", slices.Concat([]string{"-k", "5", "60"}, runner, []string{bin}, strings.Fields(arg))...)
+		command := slices.Concat(runner, []string{bin}, strings.Fields(arg))
+		cmd := testutil.Timed(t, 60, command[0], command[1:]...)
 		cmd.Env = append(os.Environ(), "VAREMARA_TEST_STACK="+strconv.Itoa(testedStack))
 		out, err := cmd.CombinedOutput()
 		if cmd.ProcessState == nil {

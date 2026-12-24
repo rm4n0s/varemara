@@ -106,7 +106,7 @@ func TestLinuxOverlay(t *testing.T) {
 }
 
 // TestObjectCC: the C compiler that links nothing gives the object file of the
-// native backend for the program, and an empty file for what it compiles.
+// native backend for the program, and a file with an empty line for what it compiles.
 func TestObjectCC(t *testing.T) {
 	dir := t.TempDir()
 	cc, object := filepath.Join(dir, "cc"), filepath.Join(dir, "program.o")
@@ -121,7 +121,7 @@ func TestObjectCC(t *testing.T) {
 		want string
 	}{
 		{"link", []string{"-O0", object, "start.c", "-o", filepath.Join(dir, "link"), "-lm"}, "the object"},
-		{"compile", []string{"-c", "-o", filepath.Join(dir, "compile"), "glue.c"}, ""},
+		{"compile", []string{"-c", "-o", filepath.Join(dir, "compile"), "glue.c"}, "\n"},
 	} {
 		if out, err := exec.Command(cc, tt.args...).CombinedOutput(); err != nil {
 			t.Fatalf("%s: %v\n%s", tt.name, err, out)
