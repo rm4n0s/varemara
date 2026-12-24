@@ -231,7 +231,7 @@ func TestRules(t *testing.T) {
 
 // TestSyntax: the shell of the first line of each script reads it. On a Mac
 // that is bash 3.2. Each Python script is read by every Python that is here: the
-// one of Xcode is 3.9.
+// one of Xcode is 3.9. Node reads each script of its own, where it is.
 func TestSyntax(t *testing.T) {
 	t.Parallel()
 	files, err := filepath.Glob("*.sh")
@@ -245,6 +245,17 @@ func TestSyntax(t *testing.T) {
 		}
 		if out, err := exec.Command(shell, "-n", file).CombinedOutput(); err != nil {
 			t.Errorf("%s -n %s: %v\n%s", shell, file, err, out)
+		}
+	}
+	if _, err := exec.LookPath("node"); err == nil {
+		pages, err := filepath.Glob("*.mjs")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, file := range pages {
+			if out, err := exec.Command("node", "--check", file).CombinedOutput(); err != nil {
+				t.Errorf("node cannot read %s: %v\n%s", file, err, out)
+			}
 		}
 	}
 	files, err = filepath.Glob("*.py")
@@ -397,6 +408,108 @@ func TestFunctions(t *testing.T) {
 		}
 	}
 }
+
+// TestLinuxEvidence: on a system that is not Linux trace.sh leaves the TRACE.md
+// of the repository, -write-floors asks for a file of its own, and strict-c.sh
+// says that nothing was compared when no program ran. A uname of the test says
+// which system it is, so that both are tested on each.
+func TestLinuxEvidence(t *testing.T) {
+	t.Parallel()
+	for _, tool := range []string{"git", "go"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s is not installed: the scripts cannot run", tool)
+		}
+	}
+	const (
+		traceFile = "docs/qualification/TRACE.md"
+		floors    = "docs/qualification/coverage-floor.tsv"
+		strict    = `{"Action":"pass","Package":"e2e","Test":"TestRun/programs/a/clang-strict"}` + "\n" +
+			`{"Action":"fail","Package":"e2e","Test":"TestRun/programs/b/clang-strict"}` + "\n" +
+			`{"Action":"skip","Package":"e2e","Test":"TestRun/programs/c/clang-strict"}` + "\n"
+	)
+	for _, tt := range []struct {
+		name, system string
+		args         []string
+		code         int
+		want         string // a part of the output
+		written      string // the file that the run changes, and no other
+	}{
+		{"trace on Linux", "Linux", []string{"trace.sh", "-from", "run.json"}, 0, "", traceFile},
+		{"trace on a Mac", "Darwin", []string{"trace.sh", "-from", "run.json"}, 0, "stays as it is", ".git/trace/TRACE.md"},
+		{"trace of a file that is not there", "Linux", []string{"trace.sh", "-from", "none.json"}, 2, "none.json", ""},
+		{"floors of the compiler on a Mac", "Darwin", []string{"coverage.sh", "-write-floors"}, 2, "coverage.sh: the floors of the repository are of the tests on Linux", ""},
+		{"floors of the library on a Mac", "Darwin", []string{"coverage-std.sh", "-write-floors", "-from", "runs"}, 2, "coverage-std.sh: the floors of the repository are of the tests on Linux", ""},
+		{"floors of the library on Linux", "Linux", []string{"coverage-std.sh", "-write-floors", "-from", "runs"}, 0, "std/a ", floors},
+		{"floors in another file on a Mac", "Darwin", []string{"coverage-std.sh", "-write-floors", "-from", "runs", "-floor", "mine.tsv"}, 0, "std/a ", "mine.tsv"},
+		{"strict C", "Linux", []string{"strict-c.sh", "-from", "run.json"}, 0, "with -strict-c: 2 programs built and run, 1 differences\n", ""},
+		{"strict C without a program", "Linux", []string{"strict-c.sh", "-from", "empty.json"}, 0, "with -strict-c: no program was built and run, so nothing was compared\n", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			repo := t.TempDir()
+			files := map[string]string{
+				traceFile: "of Linux\n", floors: "package\tstatements\tdecisions\tconditions\n", ".git/trace/TRACE.md": "", "mine.tsv": "",
+				"run.json": strict, "empty.json": "", "runs/test-1.txt": "coverage: 90.0% of statements, 80.0% of decisions, 70.0% of conditions (MC/DC)\nok  \ta\t0.1s\n",
+				"docs/qualification/strict-c/RULES.tsv": "id\tkind\n", "docs/qualification/strict-c/EXCEPTIONS.md": "",
+				"go.mod":                    "module example.org/evidence\n\ngo 1.27\n",
+				"cmd/reqtrace/main.go":      reqtrace,
+				"bin/uname":                 "#!/bin/sh\necho " + tt.system + "\n",
+				"bin/clang-tidy":            "#!/bin/sh\n",
+				"internal/e2e/tidy_test.go": "package e2e\n\nimport \"testing\"\n\nfunc TestStrictTidy(t *testing.T) { t.Log(\"clang-tidy 1.0: the C of 0 programs\") }\n",
+			}
+			for _, name := range []string{"portable.sh", "trace.sh", "coverage.sh", "coverage-std.sh", "strict-c.sh"} {
+				files["scripts/"+name] = read(t, name)
+			}
+			for name, text := range files {
+				path := filepath.Join(repo, filepath.FromSlash(name))
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if out, err := exec.Command("git", "init", "-q", repo).CombinedOutput(); err != nil {
+				t.Fatalf("git init: %v\n%s", err, out)
+			}
+			cmd := exec.Command("bash", append([]string{"scripts/" + tt.args[0]}, tt.args[1:]...)...)
+			cmd.Dir = repo
+			cmd.Env = append(os.Environ(), "PATH="+filepath.Join(repo, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"), "GOFLAGS=", "GOWORK=off")
+			out, err := cmd.CombinedOutput()
+			if code := cmd.ProcessState.ExitCode(); code != tt.code {
+				t.Errorf("exit code %d, want %d: %v", code, tt.code, err)
+			}
+			if !strings.Contains(string(out), tt.want) {
+				t.Errorf("no %q in the output", tt.want)
+			}
+			for _, name := range []string{traceFile, floors, ".git/trace/TRACE.md", "mine.tsv"} {
+				if changed := read(t, filepath.Join(repo, name)) != files[name]; changed != (name == tt.written) {
+					t.Errorf("%s: changed is %v", name, changed)
+				}
+			}
+			if t.Failed() {
+				t.Logf("the output:\n%s", out)
+			}
+		})
+	}
+}
+
+// reqtrace is a command in place of cmd/reqtrace: "report -json FILE -trace FILE"
+// writes the second file, and ends with 2 when the first is not there.
+const reqtrace = `package main
+
+import "os"
+
+func main() {
+	if _, err := os.Stat(os.Args[3]); err != nil {
+		println(err.Error())
+		os.Exit(2)
+	}
+	if os.WriteFile(os.Args[5], []byte("written"), 0o644) != nil {
+		os.Exit(3)
+	}
+}
+`
 
 // hasNative is a script that asks has_native about a compiler whose native
 // backend has these targets.
