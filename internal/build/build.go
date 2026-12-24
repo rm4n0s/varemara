@@ -121,7 +121,7 @@ type Result struct {
 // only for what the compiler itself could not do: the tags of Load and
 // of LoadTest,
 // NotImplemented for a backend or a target that does not exist yet,
-// MinOSRefused, WorkDirFailed, CWriteFailed, CCNotFound, CCFailed, ObjectOfOtherMachine, and
+// MinOSRefused, SymbolsFailed, WorkDirFailed, CWriteFailed, CCNotFound, CCFailed, ObjectOfOtherMachine, and
 // the tags of lower.Lower.
 func Build(opts Options) (*Result, error) {
 	res := &Result{Set: source.NewSet(), Diags: &source.Diagnostics{}}
@@ -324,12 +324,17 @@ func Build(opts Options) (*Result, error) {
 	}
 
 	// What the packages use of C (SPEC §14): the headers first, since a
-	// declaration that does not fit one is a mistake of the program.
-	objects, err := buildGlue(cc, mode, system, work, opts.Keep, pkgs, res.Diags)
+	// declaration that does not fit one is a mistake of the program. Their
+	// debug information has no directory of this machine either.
+	every := system
+	if opts.Debug {
+		every = append(slices.Clone(system), debugPaths(work)...)
+	}
+	objects, err := buildGlue(cc, mode, every, work, opts.Keep, pkgs, res.Diags)
 	if err != nil || res.Diags.Len() > 0 {
 		return res, err
 	}
-	compiled, err := compileC(cc, append(cFileFlags(cc, mode, opts.Debug, profiles(prog)), system...), work, cfiles)
+	compiled, err := compileC(cc, append(cFileFlags(cc, mode, opts.Debug, profiles(prog)), every...), work, cfiles)
 	if err != nil {
 		return res, err
 	}
@@ -369,6 +374,13 @@ func Build(opts Options) (*Result, error) {
 	}
 	if srcs, err = compileCrypto(cc, work, flags, srcs); err != nil {
 		return res, err
+	}
+	if len(system) > 0 {
+		// Only the last command links: the others take no flag for the linker.
+		flags = append(flags, sameBytesFlag)
+		if hasLines(flags) {
+			return res, linkWithSymbols(cc, work, flags, srcs, opts.Output)
+		}
 	}
 	return res, RunCC(cc, flags, srcs, opts.Output)
 }
