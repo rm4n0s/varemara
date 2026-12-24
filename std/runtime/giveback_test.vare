@@ -65,7 +65,7 @@ func TestGiveBackArena(t *testing.T) {
 
 // For an allocator whose Free counts, the block is freed once.
 //
-// covers: VR-0988, VR-0992
+// covers: VR-0988 VR-0992
 func TestGiveBackOthers(t *testing.T) {
 	check := func(name string, a mem.Allocator) {
 		track := mem.NewTracking(a)

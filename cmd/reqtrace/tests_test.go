@@ -1,11 +1,14 @@
 package main
 
 import (
+	"io"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/rm4n0s/errors"
 )
 
 // TestProgramsNameTheirRules: every program of testdata/run and of
@@ -71,5 +74,24 @@ func TestProgramsNameTheirRules(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestReportReadsTheTree makes the report of this repository out of no test that ran: it
+// reads every comment covers: of every test, and stops at a word that is no rule in force.
+// covers: VR-1936
+func TestReportReadsTheTree(t *testing.T) {
+	root := filepath.Join("..", "..")
+	open := filepath.Join(root, "docs", "qualification", "open.tsv")
+	code, err := reportCommand([]string{"-root", root, "-list", listFile, "-open", open, "-trace", "", "-json", "-"}, strings.NewReader(""), io.Discard)
+	if err != nil {
+		var route string
+		if appErr, ok := errors.FromError(err); ok {
+			route = appErr.Route()
+		}
+		t.Fatalf("%v (%s)", err, route)
+	}
+	if code != exitMissing {
+		t.Errorf("exit code %d, want %d: no rule has a test that ran", code, exitMissing)
 	}
 }

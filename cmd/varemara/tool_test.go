@@ -261,7 +261,7 @@ func TestToolRunner(t *testing.T) {
 
 // TestProfCommand: "varemara prof" is a command that reads a profile, and it is
 // recorded when VAREMARA_RECORD names a file, as every tool that a user starts.
-// covers: VR-1371, VR-2235
+// covers: VR-1371 VR-2235
 func TestProfCommand(t *testing.T) {
 	native(t)
 	ownCache(t)
