@@ -13,13 +13,15 @@ import (
 // stubWays is a compiler, the generator of programs and cmd/mutants in one. A
 // program that it builds prints 42, or 43 with the flag $WRONG; it refuses a
 // build with the flag $REFUSES; and with $PID the program writes its number
-// there and does not end. As cmd/mutants it prints the tests that it is to run
-// and its arguments.
+// there and does not end, as cmd/mutants does itself, which without $PID prints
+// the tests that it is to run and its arguments.
 const stubWays = `#!/bin/sh
 case $1 in
 version) echo "varemara 1"; echo "  native: $NATIVE"; exit ;;
 -seed) echo "program $2"; exit ;;
--test) eval "cat ${2#sh }"; echo "arguments: $*"; exit ;;
+-test)
+	[ -z "$PID" ] || { echo $$ >"$PID.new"; mv "$PID.new" "$PID"; exec sleep 60; }
+	eval "cat ${2#sh }"; echo "arguments: $*"; exit ;;
 esac
 [ -z "$REFUSES" ] || case " $* " in *" $REFUSES "*) echo no >&2; exit 1 ;; esac
 answer=42
@@ -182,8 +184,8 @@ func TestSmithDiffersWays(t *testing.T) {
 	}
 }
 
-// TestSmithStopped: a signal to either script alone ends the program that runs,
-// and removes the temporary files.
+// TestSmithStopped: a signal to one of the scripts alone ends what it runs, and
+// removes the temporary files.
 func TestSmithStopped(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -192,11 +194,13 @@ func TestSmithStopped(t *testing.T) {
 	}{
 		{"scripts/smith.sh -programs 1 -jobs 1 -keep keep", 130},
 		{"scripts/smith-differs.sh gcc gcc-strict program.vare", 143},
+		{"scripts/mutants.sh internal/asm -memory 0", 143},
 	} {
 		t.Run(tt.script, func(t *testing.T) {
 			t.Parallel()
 			pid := filepath.Join(t.TempDir(), "pid")
 			repo, env := searchTree(t, isGCC, forHost, "PID="+pid)
+			gitCommit(t, repo, env)
 			cmd := exec.Command("bash", "-c", `bash `+tt.script+` & script=$!
 				i=0; until [ -s "$PID" ] || [ $i -ge 300 ]; do sleep 0.1; i=$((i + 1)); done
 				kill "$script"; code=0; wait "$script" || code=$?
@@ -207,7 +211,29 @@ func TestSmithStopped(t *testing.T) {
 				t.Errorf("exit code %d, want %d and no process: %v\n%s", code, tt.code, err, out)
 			}
 			nothingLeft(t, repo)
+			noWork(t, repo)
 		})
+	}
+}
+
+// gitCommit makes the tree a repository with a commit, which mutants.sh names.
+func gitCommit(t *testing.T, repo string, env []string) {
+	t.Helper()
+	for _, args := range [][]string{{"init", "-q"}, {"commit", "-q", "--allow-empty", "-m", "one"}} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = repo
+		cmd.Env = append(slices.Clone(env), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.org", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.org", "GIT_CONFIG_GLOBAL="+os.DevNull)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %q: %v\n%s", args, err, out)
+		}
+	}
+}
+
+// noWork checks that mutants.sh removed the copies of the module.
+func noWork(t *testing.T, repo string) {
+	t.Helper()
+	if left, err := filepath.Glob(filepath.Join(repo, ".git", "mutants", "work.*")); err != nil || len(left) > 0 {
+		t.Errorf("left: %v, %v", left, err)
 	}
 }
 
@@ -232,21 +258,13 @@ func TestMutantsWays(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			repo, env := searchTree(t, tt.gcc, tt.native, "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.org", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.org", "GIT_CONFIG_GLOBAL="+os.DevNull)
+			repo, env := searchTree(t, tt.gcc, tt.native)
 			if err := os.WriteFile(filepath.Join(repo, "bin", "uname"), []byte("#!/bin/sh\necho "+tt.system+"\n"), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			for _, args := range [][]string{{"init", "-q"}, {"commit", "-q", "--allow-empty", "-m", "one"}} {
-				cmd := exec.Command("git", args...)
-				cmd.Dir, cmd.Env = repo, env
-				if out, err := cmd.CombinedOutput(); err != nil {
-					t.Fatalf("git %q: %v\n%s", args, err, out)
-				}
-			}
+			gitCommit(t, repo, env)
 			checkRun(t, repo, env, tt.code, tt.want, "mutants.sh", tt.args...)
-			if left, err := filepath.Glob(filepath.Join(repo, ".git", "mutants", "work.*")); err != nil || len(left) > 0 {
-				t.Errorf("left: %v, %v", left, err)
-			}
+			noWork(t, repo)
 		})
 	}
 }
