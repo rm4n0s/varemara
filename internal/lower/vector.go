@@ -320,7 +320,7 @@ func (l *lowerer) vecBits(mask Expr) Expr {
 	l.assign(rp, zero(rp.Type()))
 	l.vecLoop(intConst(int64(t.N)), func(i Expr) {
 		bit := &Binary{Op: And, X: ms(i), Y: &Const{Typ: t.Elem, Bits: 1}}
-		l.assign(rp, &Binary{Op: Or, X: &Load{X: rp}, Y: &Binary{Op: Shl, X: &Convert{To: rp.Type(), X: bit}, Y: toUint(i)}})
+		l.assign(rp, &Binary{Op: Or, X: &Load{X: rp}, Y: &Binary{Op: Shl, X: &Convert{To: rp.Type(), X: bit}, Y: l.toUint(i)}})
 	})
 	result.Temp = true // not assigned again
 	return &Load{X: rp}
@@ -579,7 +579,7 @@ func (l *lowerer) vecReduce(x Expr, combine func(x, y Expr) Expr) Expr {
 func (l *lowerer) maskCount(mask Expr) Expr {
 	n := vecOf(mask.Type()).N
 	num := func(v uint64) Expr { return &Const{Typ: UintType, Bits: v} }
-	x := l.temp(toUint(l.vecBits(mask)))
+	x := l.temp(l.toUint(l.vecBits(mask)))
 	// The sums of 2, of 4 and of 8 bits at their places, then of the bytes.
 	for _, s := range []struct{ shift, keep uint64 }{{1, 0x55555555}, {2, 0x33333333}, {4, 0x0F0F0F0F}, {8, 0x00FF00FF}, {16, 0xFFFF}} {
 		if s.shift >= uint64(n) {

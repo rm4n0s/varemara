@@ -2,9 +2,11 @@ package main
 
 import (
 	"bytes"
+	debugelf "debug/elf"
 	"encoding/binary"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -490,6 +492,44 @@ func TestCoverRaw(t *testing.T) {
 	code, stdout, stderr := runCommand("cover", "-raw", write("four", 1, 2, 0, 1), elf)
 	if want := "mode: statement\nlib/lib.vare:5.2,7.3 1 1\nlib/lib.vare:6.3,6.11 1 2\nlib/lib.vare:8.2,8.14 1 0\nlib/lib.vare:13.2,14.3 1 1\n"; code != exitOK || stdout != want {
 		t.Errorf("exit %d, %s\n%s\nwant\n%s", code, stderr, stdout, want)
+	}
+	// In the checked mode the names come through the file with the lowered form.
+	checked := filepath.Join(tmp, "checked.elf")
+	if code, _, stderr := runCommand("build", "-target", "freestanding/amd64", "-backend", "native", "-entry", "twice", "-cover", "-checked", "-o", checked, dir); code != exitOK {
+		t.Fatalf("build: %s", stderr)
+	}
+	if code, again, stderr := runCommand("cover", "-raw", filepath.Join(tmp, "four"), checked); code != exitOK || again != stdout {
+		t.Errorf("the checked mode: exit %d, %s\n%s", code, stderr, again)
+	}
+	// Strict C writes what the program reaches, and these variables too, in a form
+	// that the optimizer of a C compiler keeps.
+	for _, flags := range [][]string{{"-backend", "c"}, {"-strict-c"}, {"-strict-c", "-release"}, {"-backend", "c", "-checked", "-release"}} {
+		for _, cc := range []string{"gcc", "clang"} {
+			if _, err := exec.LookPath(cc); err != nil {
+				continue
+			}
+			object := filepath.Join(tmp, "object.o")
+			args := append([]string{"build", "-target", "freestanding/amd64", "-cover", "-cc", cc, "-o", object}, flags...)
+			if code, _, stderr := runCommand(append(args, dir)...); code != exitOK {
+				t.Fatalf("build: %s", stderr)
+			}
+			file, err := debugelf.Open(object)
+			if err != nil {
+				t.Fatal(err)
+			}
+			symbols, err := file.Symbols()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{lower.CoverStart, lower.CoverEnd, lower.CoverTable, lower.CoverMode} {
+				if !slices.ContainsFunc(symbols, func(s debugelf.Symbol) bool { return s.Name == name && s.Section != debugelf.SHN_UNDEF }) {
+					t.Errorf("%s %q: the object file has no %s", cc, flags, name)
+				}
+			}
+			if err := file.Close(); err != nil {
+				t.Error(err)
+			}
+		}
 	}
 	self, err := os.Executable()
 	if err != nil {

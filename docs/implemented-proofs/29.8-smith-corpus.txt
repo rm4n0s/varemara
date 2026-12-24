@@ -1,0 +1,64 @@
+Step 29.8: the comparison, the corpus and the script
+====================================================
+
+1. The ways (scripts/smith-ways.txt), the first one the reference:
+
+   native -backend native
+   gcc -backend c -cc gcc
+   gcc-release -backend c -cc gcc -release
+   gcc-sanitize -backend c -cc gcc -sanitize
+   clang -backend c -cc clang
+   clang-release -backend c -cc clang -release
+   clang-sanitize -backend c -cc clang -sanitize
+   gcc-no-simd -backend c -cc gcc -no-simd
+   gcc-strict -backend c -cc gcc -strict-c
+   native-checked -backend native -checked
+   gcc-checked -backend c -cc gcc -checked
+
+2. The corpus: 200 programs, 124371 lines. They are what the generator writes for the seeds 1 to 200 today:
+
+   the same: 200
+
+3. TestSmith, every program in every way:
+
+   programs that passed: 200   failed: 0   skipped: 0
+
+4. The tests of the script and of the list of known issues:
+
+   --- PASS: TestOpenIssues
+   --- PASS: TestSmithScript
+       --- PASS: TestSmithScript/a_wrong_flag
+       --- PASS: TestSmithScript/one_line_more_of_the_errors
+       --- PASS: TestSmithScript/another_output
+       --- PASS: TestSmithScript/no_difference
+       --- PASS: TestSmithScript/another_exit_code
+       --- PASS: TestSmithScript/refused
+       --- PASS: TestSmithScript/no_end
+   ok  	github.com/rm4n0s/varemara/internal/e2e
+
+5. An hour of new programs, five at a time, beside other runs:
+
+   $ scripts/smith.sh -minutes 60 -jobs 5
+   programs: 860   ways: 11   differences: 0   refused by the compiler: 0   too slow: 0
+
+6. Breakages: each change is made, the test that should see it runs, and the change is taken
+   back. Each one makes a test fail.
+
+== native: the native backend turns only half of the bits for &^
+   exit 1: --- FAIL: TestSmith (2.38s) | smith_test.go:124: native: the program ends with -1 | smith_test.go:129: gcc does something else than native (exit 2 and -1):
+== ways: a way is missing
+   exit 1: --- FAIL: TestSmith (0.00s) | smith_test.go:97: smith-ways.txt has 10 ways, want 11
+== exit: the script does not look at the exit code
+   exit 1: --- FAIL: TestSmithScript (2.14s) | smith_test.go:200: exit code 0, want 1 | smith_test.go:203: the script prints
+== stderr: the script does not look at the standard error output
+   exit 1: --- FAIL: TestSmithScript (3.64s) | smith_test.go:202: exit code 0, want 1 | smith_test.go:205: the script prints
+== slow: a program that does not end counts as one with another output
+   exit 1: --- FAIL: TestSmithScript (3.87s) | smith_test.go:203: the script prints
+== refused: a way that refuses a program is passed over
+   exit 1: --- FAIL: TestSmithScript (2.84s) | smith_test.go:200: exit code 0, want 1 | smith_test.go:203: the script prints
+== issue: an entry of the known issues that is fixed takes its program out
+   exit 1: --- FAIL: TestOpenIssues (0.00s) | smith_test.go:81: open: map[testdata/smith/0007.vare:KI-1 testdata/smith/0008.vare:KI-2 testdata/smith/0009.vare:KI-4], want map[testdata/smith/0007.vare:KI-1 testdata/smith/0009.vare:
+== strict: strict C wraps a difference of small numbers around wrongly
+   exit 1: --- FAIL: TestSmith (1.82s) | smith_test.go:129: gcc-strict does something else than native (exit -1 and 2): | smith_test.go:129: gcc-checked does something else than native (exit -1 and 2):
+== nosimd: the bits of a mask, worked out as a loop, are one place too far
+   exit 1: --- FAIL: TestSmith (0.98s) | smith_test.go:129: gcc-no-simd does something else than native (exit 0 and 0): | smith_test.go:129: gcc-strict does something else than native (exit 0 and 0):

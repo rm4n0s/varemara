@@ -28,6 +28,43 @@ const strictDocs = "../../docs/qualification/strict-c"
 // covers c: VR-1537 VR-2070 VR-2071 VR-2074 VR-2075 VR-2076 VR-2077 VR-2078 VR-2079 VR-2080 VR-2081 VR-2082 VR-2083 VR-2084 VR-2085
 // covers c: VR-2091 VR-2092 VR-2093 VR-2094 VR-3139 VR-3147 VR-3148 VR-3149 VR-3150 VR-3151
 func TestStrictC(t *testing.T) {
+	exceptions, numbers := holdToRules(t, strictFlags)
+	// An exception that no C needs is not one: its number stands in the C of
+	// some program, or it leaves EXCEPTIONS.md.
+	t.Run("exceptions", func(t *testing.T) {
+		for _, e := range exceptions.List {
+			if !numbers[e.Number] && e.Number != checkedException {
+				t.Errorf("the C of no program has E-%d (%s, %s)", e.Number, e.Rule, e.Where)
+			}
+		}
+	})
+}
+
+// TestCheckedC holds the C of the checked mode (SPEC §22.4) to the same rules,
+// and checks that each file starts with the text that SHAPES-c.md has at its end.
+// covers c: VR-1967 VR-3154 VR-3155
+func TestCheckedC(t *testing.T) {
+	_, numbers := holdToRules(t, checkedFlags)
+	if !numbers[checkedException] {
+		t.Errorf("the C of no program has E-%d", checkedException)
+	}
+}
+
+// checkedException is the number of the exception that the C of the checked mode
+// alone has.
+const checkedException = 20
+
+// The flags that ask for the C that the tests read.
+var (
+	strictFlags  = []string{"-strict-c"}
+	checkedFlags = []string{"-backend", "c", "-checked"}
+)
+
+// holdToRules checks the C that the flags ask for, of every program, with a
+// subtest for each rule. It returns the exceptions of EXCEPTIONS.md, and the
+// numbers of the ones that the C names.
+func holdToRules(t *testing.T, flags []string) (*testutil.Exceptions, map[int]bool) {
+	t.Helper()
 	rules, err := testutil.ReadRules(filepath.Join(strictDocs, "RULES.tsv"))
 	if err != nil {
 		t.Fatal(err)
@@ -37,7 +74,7 @@ func TestStrictC(t *testing.T) {
 		t.Fatal(err)
 	}
 	checks := strictChecks()
-	found, numbers, programs := strictFindings(t, checks, exceptions)
+	found, numbers, programs := strictFindings(t, flags, checks, exceptions)
 	for _, rule := range testutil.StrictRules() {
 		t.Run(rule, func(t *testing.T) {
 			if rules.Open(rule) {
@@ -56,15 +93,7 @@ func TestStrictC(t *testing.T) {
 			t.Logf("the C of %d programs", programs)
 		})
 	}
-	// An exception that no C needs is not one: its number stands in the C of
-	// some program, or it leaves EXCEPTIONS.md.
-	t.Run("exceptions", func(t *testing.T) {
-		for _, e := range exceptions.List {
-			if !numbers[e.Number] {
-				t.Errorf("the C of no program has E-%d (%s, %s)", e.Number, e.Rule, e.Where)
-			}
-		}
-	})
+	return exceptions, numbers
 }
 
 // strictChecks returns the check of each rule that a test reads in the C.
@@ -103,7 +132,7 @@ type strictProgram struct {
 type strictCheck func(p *strictProgram, i int) []testutil.Finding
 
 // A strictBuild is a program and the flags that it is built with besides
-// -strict-c.
+// -strict-c or -checked.
 type strictBuild struct {
 	dir   string
 	flags []string
@@ -117,10 +146,11 @@ func (b strictBuild) name() string {
 // strictBuilds are the builds that writeStrict adds to the plain one of every
 // program: the C of a build with a sanitizer, and of a release with functions of
 // crypto, which is two files, is not all the same; and the kernel is a program
-// without a C library.
+// without a C library, whose counters have more names than one.
 func strictBuilds() []strictBuild {
 	return []strictBuild{
 		{filepath.Join(examplesDir, "kernel"), []string{"-target", "freestanding/amd64", "-backend", "c"}},
+		{filepath.Join(examplesDir, "kernel"), []string{"-target", "freestanding/amd64", "-backend", "c", "-cover"}},
 		{filepath.Join(examplesDir, "threads"), []string{"-sanitize"}},
 		{filepath.Join(examplesDir, "threads"), []string{"-sanitize-threads"}},
 		{filepath.Join(runDir, "21.10-rsa"), []string{"-release"}},
@@ -243,7 +273,7 @@ func TestStrictTidy(t *testing.T) {
 	var found []string
 	purpose := map[string]bool{}
 	var mu sync.Mutex
-	programs := writeStrict(t, func(t *testing.T, b strictBuild, keep string) {
+	programs := writeStrict(t, strictFlags, func(t *testing.T, b strictBuild, keep string) {
 		meant, isMeant := tidyOnPurpose[b.name()]
 		for _, file := range slices.Sorted(maps.Keys(writtenC)) {
 			path := filepath.Join(keep, file)
@@ -289,7 +319,7 @@ var tidyFinding = regexp.MustCompile(`(?m)^[^\n]*\.c(:\d+:\d+: (?:warning|error)
 // returns what each found, sorted, the numbers of the exceptions that the C
 // names, and how many programs there are. A line that names an exception from
 // the rule is passed over.
-func strictFindings(t *testing.T, checks map[string]strictCheck, exceptions *testutil.Exceptions) (found map[string][]string, numbers map[int]bool, programs int) {
+func strictFindings(t *testing.T, flags []string, checks map[string]strictCheck, exceptions *testutil.Exceptions) (found map[string][]string, numbers map[int]bool, programs int) {
 	t.Helper()
 	hosted := map[string]bool{}
 	for _, name := range exceptions.Library {
@@ -297,10 +327,13 @@ func strictFindings(t *testing.T, checks map[string]strictCheck, exceptions *tes
 	}
 	found, numbers = map[string][]string{}, map[int]bool{}
 	var mu sync.Mutex
-	programs = writeStrict(t, func(t *testing.T, b strictBuild, keep string) {
+	programs = writeStrict(t, flags, func(t *testing.T, b strictBuild, keep string) {
 		files, err := testutil.ReadC(keep)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if slices.Contains(flags, "-checked") {
+			startsWithHead(t, keep)
 		}
 		p := &strictProgram{files: slices.DeleteFunc(files, func(f testutil.CFile) bool { return !writtenC[f.Name] })}
 		if p.library.Own, err = ownExterns(b.dir); err != nil {
@@ -331,11 +364,29 @@ func strictFindings(t *testing.T, checks map[string]strictCheck, exceptions *tes
 	return found, numbers, programs
 }
 
+// startsWithHead checks that the files that the checked mode wrote for a program
+// start with the text of cgen.CheckedHead.
+func startsWithHead(t *testing.T, keep string) {
+	t.Helper()
+	for _, name := range []string{"program.c", "crypto.c"} {
+		code, err := os.ReadFile(filepath.Join(keep, name))
+		if os.IsNotExist(err) && name == "crypto.c" {
+			continue // the program has one file
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(string(code), cgen.CheckedHead()+"\n/* Types. */\n") {
+			t.Errorf("%s does not start with the text that SHAPES-c.md has", name)
+		}
+	}
+}
+
 // writeStrict writes the C of every program of testdata/run and of every
-// example with -strict-c, and of the builds of strictBuilds, and calls read
+// example with the flags given (-strict-c or -checked), and of the builds of strictBuilds, and calls read
 // with the directory that has it, in a subtest for each build. They run side by
 // side; writeStrict returns when all are done, with the number of programs.
-func writeStrict(t *testing.T, read func(t *testing.T, b strictBuild, keep string)) int {
+func writeStrict(t *testing.T, flags []string, read func(t *testing.T, b strictBuild, keep string)) int {
 	t.Helper()
 	cc := readerCC(t)
 	compiler := testutil.BuildCompiler(t)
@@ -360,7 +411,7 @@ func writeStrict(t *testing.T, read func(t *testing.T, b strictBuild, keep strin
 				needLinuxC(t, b.dir)
 				t.Parallel()
 				keep := t.TempDir()
-				args := append([]string{"-k", "5", "300", compiler, "build", "-strict-c", "-no-cache", "-cc", cc, "-keep", keep, "-o", filepath.Join(t.TempDir(), "program")}, b.flags...)
+				args := slices.Concat([]string{"-k", "5", "300", compiler, "build"}, flags, []string{"-no-cache", "-cc", cc, "-keep", keep, "-o", filepath.Join(t.TempDir(), "program")}, b.flags)
 				out, err := exec.Command("timeout", append(args, b.dir)...).CombinedOutput()
 				if err != nil {
 					t.Fatalf("build: %v\n%s", err, out)
@@ -472,7 +523,14 @@ var strictReleased = []string{"21.10-rsa", "28.3-limits"}
 // own, and in one that takes the arithmetic to its limits; it prints what it
 // prints otherwise. (TestRun builds every program as strict C without the
 // optimizer.)
-func TestStrictRelease(t *testing.T) {
+func TestStrictRelease(t *testing.T) { releases(t, strictFlags) }
+
+// TestCheckedRelease is the same for the C of the checked mode (SPEC §22.4).
+func TestCheckedRelease(t *testing.T) { releases(t, checkedFlags) }
+
+// releases builds the two programs with -release and the flags given, and runs
+// them.
+func releases(t *testing.T, flags []string) {
 	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	for _, name := range strictReleased {
@@ -482,7 +540,7 @@ func TestStrictRelease(t *testing.T) {
 				t.Parallel()
 				dir := filepath.Join(runDir, name)
 				program := filepath.Join(t.TempDir(), "program")
-				if out, err := exec.Command("timeout", "-k", "5", "300", compiler, "build", "-strict-c", "-release", "-no-cache", "-cc", cc, "-o", program, dir).CombinedOutput(); err != nil {
+				if out, err := exec.Command("timeout", slices.Concat([]string{"-k", "5", "300", compiler, "build"}, flags, []string{"-release", "-no-cache", "-cc", cc, "-o", program, dir})...).CombinedOutput(); err != nil {
 					t.Fatalf("build: %v\n%s", err, out)
 				}
 				got, err := exec.Command("timeout", "-k", "5", "60", program).Output()
@@ -514,9 +572,10 @@ func TestEndlessLoop(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "main.vare"), []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	ways := [][]string{{"-backend", "native"}}
+	ways := [][]string{{"-backend", "native"}, {"-backend", "native", "-checked"}}
 	for _, cc := range []string{"gcc", "clang"} {
-		ways = append(ways, []string{"-backend", "c", "-cc", cc, "-release"}, []string{"-cc", cc, "-strict-c"}, []string{"-cc", cc, "-strict-c", "-release"})
+		ways = append(ways, []string{"-backend", "c", "-cc", cc, "-release"}, []string{"-cc", cc, "-strict-c"}, []string{"-cc", cc, "-strict-c", "-release"},
+			[]string{"-backend", "c", "-cc", cc, "-checked"}, []string{"-backend", "c", "-cc", cc, "-checked", "-release"})
 	}
 	for _, flags := range ways {
 		t.Run(strings.Join(flags, " "), func(t *testing.T) {

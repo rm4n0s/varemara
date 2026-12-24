@@ -235,6 +235,16 @@ func TestNotes(t *testing.T) {
 	}
 }
 
+// TestSectionNames has the names of the sections, and what a number that is none
+// gives.
+func TestSectionNames(t *testing.T) {
+	for s, want := range []string{".text", ".rodata", ".data", ".bss", "Section?"} {
+		if got := Section(s).String(); got != want {
+			t.Errorf("section %d is %q, want %q", s, got, want)
+		}
+	}
+}
+
 // TestLayout checks the addresses for sections of sizes around a page.
 func TestLayout(t *testing.T) {
 	tests := []struct {

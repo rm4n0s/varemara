@@ -8,6 +8,7 @@ import (
 	"github.com/rm4n0s/varemara/internal/cpu"
 	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/obj/dwarf"
+	"github.com/rm4n0s/varemara/internal/rewrite"
 	varesource "github.com/rm4n0s/varemara/internal/source"
 )
 
@@ -39,8 +40,17 @@ type Gen struct {
 	// Notes, when it is not nil, gets what a debugger needs of each function
 	// that is written (SPEC §25.5).
 	Notes *Notes
-	syms  Symbols
-	check *lower.Func // what a Panic calls, or nil
+	// Checked makes Func write the shapes of the checked mode (SPEC §22.4,
+	// shapes), which have no notes and use no instruction that only some
+	// processors have.
+	Checked bool
+
+	// Rules is the table of the rewrite rules (SPEC §22.6). With Checked nothing
+	// asks it.
+	Rules  rewrite.Table
+	shapes shapes
+	syms   Symbols
+	check  *lower.Func // what a Panic calls, or nil
 
 	assumed cpu.Features // what every function may use (SPEC §5.4, -cpu)
 
@@ -163,6 +173,11 @@ func signed(t lower.Type) bool {
 // NativeNotYet, and the name of the construct, for what the generator cannot
 // do yet.
 func (g *Gen) Func(f *lower.Func) error {
+	if g.Checked {
+		g.Buf.SetAVX(false)
+		g.shapes.buf, g.shapes.syms, g.shapes.check = &g.Buf, g.syms, g.check
+		return g.shapes.function(f)
+	}
 	start, fixups := len(g.Buf.Code), len(g.Buf.Fixups)
 	lines, frame, vars := g.Notes.mark()
 	g.wide, g.needWide = false, false
@@ -325,9 +340,26 @@ func (g *Gen) notYet(what string) {
 
 // alloc gives out a place in the frame and returns where it is, from rbp.
 func (g *Gen) alloc(size, align int64) int32 {
-	g.frame = int32((int64(g.frame) + size + align - 1) / align * align)
+	end, ok := inFrame(g.frame, size, align)
+	if !ok {
+		g.notYet(largeFrame)
+	}
+	g.frame = end
 	g.maxFrame = max(g.maxFrame, g.frame)
 	return -g.frame
+}
+
+// largeFrame is the construct that no stack has the room for.
+const largeFrame = "a function with more than 1 GB of variables"
+
+// inFrame returns where a place of the frame ends, below rbp, when the frame
+// has the given bytes already, and false when that is too far for an
+// instruction.
+func inFrame(frame int32, size, align int64) (int32, bool) {
+	if size > farthest || int64(frame)+size+align > farthest {
+		return frame, false
+	}
+	return int32((int64(frame) + size + align - 1) / align * align), true
 }
 
 // allocFor returns a place in the frame for a value of the type t. The frame

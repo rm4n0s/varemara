@@ -1,0 +1,107 @@
+Step 29.10: mutants: the tool
+=============================
+
+1. The tests:
+
+   --- PASS: TestMutantsOf
+       --- PASS: TestMutantsOf/a_comparison
+       --- PASS: TestMutantsOf/equal
+       --- PASS: TestMutantsOf/arithmetic
+       --- PASS: TestMutantsOf/and,_or
+       --- PASS: TestMutantsOf/numbers
+       --- PASS: TestMutantsOf/no_whole_number
+       --- PASS: TestMutantsOf/a_condition
+       --- PASS: TestMutantsOf/a_constant_condition
+       --- PASS: TestMutantsOf/statements
+       --- PASS: TestMutantsOf/steps
+       --- PASS: TestMutantsOf/a_return
+       --- PASS: TestMutantsOf/a_return_of_zeros
+       --- PASS: TestMutantsOf/a_function_inside
+       --- PASS: TestMutantsOf/a_function_without_results
+       --- PASS: TestMutantsOf/a_jump
+       --- PASS: TestMutantsOf/a_constant_and_a_type
+   --- PASS: TestRun
+   --- PASS: TestSlow
+   --- PASS: TestTable
+   --- PASS: TestErrors
+       --- PASS: TestErrors/no_package
+       --- PASS: TestErrors/no_command
+       --- PASS: TestErrors/an_unknown_flag
+       --- PASS: TestErrors/a_sample_of_none
+       --- PASS: TestErrors/a_record_of_a_sample
+       --- PASS: TestErrors/a_package_that_is_not_there
+       --- PASS: TestErrors/a_package_without_Go
+       --- PASS: TestErrors/a_file_that_is_no_Go
+       --- PASS: TestErrors/tests_that_fail_without_a_change
+       --- PASS: TestErrors/a_package_that_does_not_build
+       --- PASS: TestErrors/no_place_for_the_copies
+       --- PASS: TestErrors/no_table
+       --- PASS: TestErrors/a_floor_that_is_no_number
+       --- PASS: TestErrors/a_row_that_is_too_short
+       --- PASS: TestErrors/a_review_without_a_reason
+       --- PASS: TestErrors/a_review_of_another_change
+       --- PASS: TestErrors/a_review_of_a_number_that_is_gone
+       --- PASS: TestErrors/a_file_for_the_alive_ones_that_cannot_be_written
+       --- PASS: TestErrors/a_log_that_cannot_be_made
+       --- PASS: TestErrors/a_log_that_cannot_be_read
+       --- PASS: TestErrors/a_document_without_a_table
+       --- PASS: TestErrors/stopped
+       --- PASS: TestErrors/nobody_reads
+       --- PASS: TestErrors/a_table_that_cannot_be_written
+       --- PASS: TestErrors/a_file_that_cannot_be_read
+       --- PASS: TestErrors/a_copy_that_cannot_be_written
+       --- PASS: TestErrors/a_log_that_is_full
+       --- PASS: TestErrors/a_directory_that_is_gone
+       --- PASS: TestErrors/a_copy_without_the_file
+   ok  	github.com/rm4n0s/varemara/cmd/mutants
+   --- PASS: TestMutantsScript
+   ok  	github.com/rm4n0s/varemara/internal/e2e
+
+2. The changes of each package (mutants -list):
+
+   ./internal/native/...: 11510
+   ./internal/asm: 996
+   ./internal/obj/...: 1469
+   ./internal/cgen: 4084
+
+   the first ones of internal/asm:
+   internal/asm/asm.go#1:44: 1 to 2: const Undefined = -1
+   internal/asm/asm.go#2:44: 1 to 0: const Undefined = -1
+   internal/asm/asm.go#3:104: 1 to 2: maxSection = 1 << 30 // the bytes of a section: every distance in it has 32 bits
+   internal/asm/asm.go#4:104: 1 to 0: maxSection = 1 << 30 // the bytes of a section: every distance in it has 32 bits
+   internal/asm/asm.go#5:104: << to >>: maxSection = 1 << 30 // the bytes of a section: every distance in it has 32 bits
+   internal/asm/asm.go#6:104: 30 to 31: maxSection = 1 << 30 // the bytes of a section: every distance in it has 32 bits
+   internal/asm/asm.go#7:104: 30 to 29: maxSection = 1 << 30 // the bytes of a section: every distance in it has 32 bits
+   internal/asm/asm.go#8:105: 4096 to 4097: maxAlign   = 4096    // a page: a file that is loaded keeps no larger alignment
+   internal/asm/asm.go#9:105: 4096 to 4095: maxAlign   = 4096    // a page: a file that is loaded keeps no larger alignment
+   internal/asm/asm.go#10:123: returns zero values: func (s *section) isBSS() bool { return s.name == ".bss" || strings.HasPrefix(s.name, ".bss.") }
+   internal/asm/asm.go#11:123: == to !=: func (s *section) isBSS() bool { return s.name == ".bss" || strings.HasPrefix(s.name, ".bss.") }
+   internal/asm/asm.go#12:123: || to &&: func (s *section) isBSS() bool { return s.name == ".bss" || strings.HasPrefix(s.name, ".bss.") }
+
+3. Breakages: each change is made, the test that should see it runs, and the change is taken
+   back. Each one makes a test fail.
+
+== neighbour: a comparison is not changed into its neighbour
+   exit 1: --- FAIL: TestRun (8.47s) | mutants_test.go:115: the report: | mutants_test.go:121: alive:
+== numbers: the changes are numbered as they are found and not by their place
+   exit 1: --- FAIL: TestMutantsOf (0.00s) | mutants_test.go:57: the changes of "x := a&^b + c<<d": | mutants_test.go:57: the changes of "x := a && b || c":
+== nobuild: a change that does not build counts as killed
+   exit 1: --- FAIL: TestRun (6.08s) | mutants_test.go:115: the report:
+== back: the file of a copy stays changed
+   exit 1: panic: runtime error: slice bounds out of range [435:434] [recovered, repanicked]
+== first: the tests are not run without a change
+   exit 1: --- FAIL: TestErrors (24.52s) | mutants_test.go:246: expected *errors.Error, got <nil> | mutants_test.go:246: expected *errors.Error, got <nil>
+== review: a reviewed mutant is not taken out of the count
+   exit 1: --- FAIL: TestTable (23.58s) | mutants_test.go:159: exit code 1, want 0 | mutants_test.go:161: the report:
+== moved: a review of another change is taken as it is
+   exit 1: --- FAIL: TestErrors (35.31s) | mutants_test.go:246: expected *errors.Error, got <nil> | mutants_test.go:246: expected *errors.Error, got <nil>
+== floor: a share below the floor is no failure
+   exit 1: --- FAIL: TestTable (16.21s) | mutants_test.go:175: exit code 0, want 1
+== down: a record takes the floor down
+   exit 1: --- FAIL: TestTable (20.50s) | mutants_test.go:178: exit code 0, want 1 | mutants_test.go:180: a floor went down:
+== log: the verdicts of the log are not used
+   exit 1: --- FAIL: TestTable (3.25s) | mutants_test.go:167: the tests fail without a change
+== generated: a file that a program wrote is changed
+   exit 1: --- FAIL: TestRun (7.43s) | mutants_test.go:115: the report: | mutants_test.go:121: alive:
+== slow: the note on tests that do not end is missing
+   exit 1: --- FAIL: TestSlow (7.03s) | mutants_test.go:141: the report:

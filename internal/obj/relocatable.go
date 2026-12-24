@@ -126,11 +126,9 @@ func WriteObject(w io.Writer, u *Unit) error {
 	symtab := f.len()
 	f.sym(symbol{})
 	count := uint64(1)
-	firstGlobal := count
+	var firstGlobal uint64
 	for _, global := range []bool{false, true} {
-		if global {
-			firstGlobal = count
-		}
+		firstGlobal = count // the second time round, which is the one that stays
 		for i, s := range u.Symbols {
 			if (s.Global || s.Section == UndefinedSection) != global {
 				continue
@@ -209,9 +207,6 @@ const TagObjectWriteFailed = "ObjectWriteFailed"
 // code or with the place of another of these sections.
 func (u *Unit) AddDebug(p *dwarf.Program, text int) {
 	sections := dwarf.Write(p)
-	if len(sections) == 0 {
-		return
-	}
 	first := len(u.Sections)
 	// A symbol for the start of each section that a place refers to.
 	symbol := map[string]int{}
@@ -224,7 +219,7 @@ func (u *Unit) AddDebug(p *dwarf.Program, text int) {
 		return symbol[name]
 	}
 	for i, s := range sections {
-		u.Sections = append(u.Sections, UnitSection{Name: s.Name, Data: s.Data, Align: 1, Debug: true})
+		u.Sections = append(u.Sections, UnitSection{Name: s.Name, Data: s.Data, Debug: true})
 		for _, r := range s.Relocs {
 			rel := Reloc{Section: first + i, Offset: r.Offset, Kind: RelocAbs64}
 			if r.Size == 4 {

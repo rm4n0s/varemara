@@ -46,6 +46,42 @@ type Variant struct {
 	Native  bool     // not for the programs with a file "skip-native"
 	Vectors bool     // only for the test programs with vectors: the ones with a file "simd"
 	Strict  bool     // built with -strict-c (StrictVariants, SPEC §22.11)
+	Checked bool     // built with -checked (CheckedVariants, SPEC §22.4)
+}
+
+// CheckedVariants returns the three ways in which every test program is also
+// built in the checked mode (SPEC §22.4): natively, and through strict C with gcc
+// and with clang. A C compiler that is not installed is left out, with a note in
+// the log of the test.
+func CheckedVariants(t testing.TB) []Variant {
+	t.Helper()
+	var list []Variant
+	if Native() {
+		list = append(list, Variant{Name: "native-checked", Flags: []string{"-backend", "native", "-checked"}, Native: true, Checked: true})
+	}
+	for _, cc := range []string{"gcc", "clang"} {
+		if _, err := exec.LookPath(cc); err != nil {
+			t.Logf("the C compiler %s is not installed: the test programs are not built with it and -checked", cc)
+			continue
+		}
+		list = append(list, Variant{Name: cc + "-checked", Flags: []string{"-backend", "c", "-cc", cc, "-checked"}, Checked: true})
+	}
+	return list
+}
+
+// uncheckedFor returns why the program in dir has no build in the variant v of
+// the checked mode, or "" when it has one.
+func uncheckedFor(v Variant, dir string) string {
+	flags, err := os.ReadFile(filepath.Join(dir, flagsFile))
+	for _, flag := range []string{"-cpu", "-layer"} {
+		if err == nil && strings.Contains(string(flags), flag) {
+			return "the program is built with " + flag + ", which the checked mode does not have"
+		}
+	}
+	if v.Native && !NativeFor(dir) {
+		return "the native backend does not build the program (" + skipNativeFile + ")"
+	}
+	return ""
 }
 
 // nativeLibc is the name of the variant of the native backend with the C
@@ -612,6 +648,12 @@ func RunProgram(t *testing.T, compiler, dir string, variants []Variant, update b
 	}
 	want := ReadExpectation(t, dir)
 	for _, v := range variants {
+		if v.Checked {
+			if why := uncheckedFor(v, dir); why != "" {
+				t.Run(v.Name, func(t *testing.T) { t.Skip(why) })
+				continue
+			}
+		}
 		if !v.For(dir) {
 			continue
 		}

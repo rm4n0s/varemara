@@ -14,6 +14,9 @@ var endsProgram = map[string]bool{"abort": true, "exit": true, "_exit": true}
 // comesBack returns the word for a function that never returns, and nothing for
 // any other.
 func (g *generator) comesBack(f *lower.Func) string {
+	if g.checked {
+		return "" // a word that would have to be shown to be true
+	}
 	if g.never == nil {
 		g.never = neverReturn(g.prog.Funcs, g.body)
 	}

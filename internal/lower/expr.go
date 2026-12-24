@@ -506,38 +506,10 @@ func (l *lowerer) indexPlace(e *ast.IndexExpr) Place {
 // which points to elements of the type elem.
 func (l *lowerer) elemPlace(data Expr, elem Type, i Expr) Place {
 	ptr := l.pointer(&Ptr{Elem: elem}, data, WhyBlock)
-	if c, ok := i.(*Const); !ok || c.Bits != 0 {
+	if !l.atStart(i) {
 		ptr = &Binary{Op: PtrAdd, X: ptr, Y: i}
 	}
 	return &Deref{Ptr: ptr}
-}
-
-// toInt returns x as an int.
-func toInt(x Expr) Expr {
-	if Same(x.Type(), IntType) {
-		return x
-	}
-	if c, ok := x.(*Const); ok {
-		if t, ok := c.Typ.(*Int); ok {
-			if t.Signed {
-				return intConst(signExtend(c.Bits, t.Bits))
-			}
-			return intConst(int64(c.Bits))
-		}
-	}
-	return &Convert{To: IntType, X: x}
-}
-
-// toUint returns the integer x as a uint: the same bits for an int, and
-// the same value for a smaller type without a sign.
-func toUint(x Expr) Expr {
-	if Same(x.Type(), UintType) {
-		return x
-	}
-	if c, ok := toInt(x).(*Const); ok {
-		return &Const{Typ: UintType, Bits: c.Bits}
-	}
-	return &Convert{To: UintType, X: x}
 }
 
 // index lowers the index expression e of something with n elements and
@@ -550,9 +522,11 @@ func (l *lowerer) index(e ast.Expr, n Expr, length int64) Expr {
 	if Same(given.Type(), UintType) {
 		kind = UintOutOfRange
 	}
-	x := toInt(given)
-	if c, ok := x.(*Const); ok && length >= 0 && int64(c.Bits) >= 0 && int64(c.Bits) < length {
-		return x
+	x := l.toInt(given)
+	if c, ok := x.(*Const); ok && length >= 0 {
+		if outside, ok := l.folds(Ge, UintType, c.Bits, uint64(length)); ok && !outside {
+			return x
+		}
 	}
 	if l.opts.NoBoundsCheck {
 		return x
@@ -562,7 +536,7 @@ func (l *lowerer) index(e ast.Expr, n Expr, length int64) Expr {
 	// without a sign.
 	l.emit(&If{
 		At:   l.pos,
-		Cond: &Binary{Op: Ge, X: toUint(x), Y: toUint(n)},
+		Cond: &Binary{Op: Ge, X: l.toUint(x), Y: l.toUint(n)},
 		Then: []Stmt{&Panic{At: l.pos, Kind: kind, Args: []Expr{x, n}}},
 	})
 	return x
@@ -619,7 +593,7 @@ func (l *lowerer) sliceExpr(e *ast.SliceExpr) Expr {
 		if b == nil {
 			return missing
 		}
-		x := toInt(l.expr(b))
+		x := l.toInt(l.expr(b))
 		if !stable(x) && l.anyMayCall(rest) {
 			x = l.temp(x)
 		}
@@ -630,18 +604,22 @@ func (l *lowerer) sliceExpr(e *ast.SliceExpr) Expr {
 	max := bound(e.Max, capacity)
 
 	// 0 <= low <= high <= max <= cap, each as one comparison without a
-	// sign. A bound that is left out needs none, and neither do two
-	// constants, which the checker compared.
+	// sign. A bound that is left out needs none.
 	if !l.opts.NoBoundsCheck {
 		low, high, max, capacity = l.reuse(low), l.reuse(high), l.reuse(max), l.reuse(capacity)
 		var cond Expr
 		above := func(x, limit Expr) {
-			c, cx := x.(*Const)
-			_, cl := limit.(*Const)
-			if cx && (cl || c.Bits == 0) {
-				return // compared by the checker, or zero, which is above nothing
+			cx, okx := x.(*Const)
+			cl, okl := limit.(*Const)
+			if okx && okl {
+				if over, ok := l.folds(Gt, UintType, cx.Bits, cl.Bits); ok && !over {
+					return
+				}
 			}
-			over := Expr(&Binary{Op: Gt, X: toUint(x), Y: toUint(limit)})
+			if l.neverAbove(x) {
+				return
+			}
+			over := Expr(&Binary{Op: Gt, X: l.toUint(x), Y: l.toUint(limit)})
 			if cond == nil {
 				cond = over
 			} else {
@@ -675,27 +653,14 @@ func (l *lowerer) sliceExpr(e *ast.SliceExpr) Expr {
 	view := l.newLocal("t", l.sliceOf(elem))
 	view.Temp = true
 	vp := &LocalRef{Local: view}
-	if c, ok := low.(*Const); !ok || c.Bits != 0 {
+	if !l.atStart(low) {
 		start := &Binary{Op: PtrAdd, X: l.pointer(&Ptr{Elem: l.typ(elem)}, data, WhyBlock), Y: low}
 		data = &Convert{To: RawPtr, X: start}
 	}
 	l.assign(&FieldOf{X: vp, Index: 0}, data)
-	l.assign(&FieldOf{X: vp, Index: 1}, sub(high, low))
-	l.assign(&FieldOf{X: vp, Index: 2}, sub(max, low))
+	l.assign(&FieldOf{X: vp, Index: 1}, l.sub(high, low))
+	l.assign(&FieldOf{X: vp, Index: 2}, l.sub(max, low))
 	return &Load{X: vp}
-}
-
-// sub returns x - y for two ints, worked out now when both are constants.
-func sub(x, y Expr) Expr {
-	cx, okx := x.(*Const)
-	cy, oky := y.(*Const)
-	switch {
-	case okx && oky:
-		return intConst(int64(cx.Bits) - int64(cy.Bits))
-	case oky && cy.Bits == 0:
-		return x
-	}
-	return &Binary{Op: Sub, X: x, Y: y}
 }
 
 // unary lowers an operation on one operand.
@@ -771,8 +736,10 @@ func (l *lowerer) arith(op Op, x, y Expr) Expr {
 		if _, isInt := x.Type().(*Int); !isInt {
 			break
 		}
-		if c, ok := y.(*Const); ok && c.Bits != 0 {
-			break // the checker refused a constant zero
+		if c, ok := y.(*Const); ok {
+			if zero, ok := l.folds(Eq, c.Typ, c.Bits, 0); ok && !zero {
+				break
+			}
 		}
 		y = l.reuse(y)
 		l.emit(&If{
@@ -785,23 +752,20 @@ func (l *lowerer) arith(op Op, x, y Expr) Expr {
 		return l.temp(&Binary{Op: op, X: x, Y: y})
 
 	case Shl, Shr:
-		width := uint64(x.Type().(*Int).Bits)
 		if c, ok := y.(*Const); ok {
-			count := c.Bits
-			if t := c.Typ.(*Int); t.Signed {
-				count = uint64(signExtend(c.Bits, t.Bits)) // not negative: the checker refused that
+			if shifted := l.shiftConst(op, x, c); shifted != nil {
+				return shifted
 			}
-			return &Binary{Op: op, X: x, Y: &Const{Typ: UintType, Bits: count}, Wide: count >= width}
 		}
 		if t := y.Type().(*Int); t.Signed {
 			y = l.reuse(y)
 			l.emit(&If{
 				At:   l.pos,
 				Cond: &Binary{Op: Lt, X: y, Y: &Const{Typ: y.Type()}},
-				Then: []Stmt{&Panic{At: l.pos, Kind: NegativeShift, Args: []Expr{toInt(y)}}},
+				Then: []Stmt{&Panic{At: l.pos, Kind: NegativeShift, Args: []Expr{l.toInt(y)}}},
 			})
 		}
-		y = toUint(y)
+		y = l.toUint(y)
 		return &Binary{Op: op, X: x, Y: y, Wide: true}
 	}
 	return &Binary{Op: op, X: x, Y: y}
@@ -1065,7 +1029,7 @@ func (l *lowerer) conversion(e *ast.CallExpr) Expr {
 			return l.pointer(to.(*Ptr), x, WhySource)
 		case *Int:
 			// unsafe.Pointer(n), for a uintptr n (SPEC §14.4).
-			return &Convert{To: to, X: toUint(x), Why: WhySource}
+			return &Convert{To: to, X: l.toUint(x), Why: WhySource}
 		}
 	case *Struct, *Array:
 		// Two types with the same fields in the same places: the bytes
@@ -1163,7 +1127,7 @@ func (l *lowerer) builtin(e *ast.CallExpr, name string) []Expr {
 		l.callRuntime(move,
 			&Load{X: &FieldOf{X: dst, Index: 0}},
 			&Load{X: &FieldOf{X: src, Index: 0}},
-			&Binary{Op: Mul, X: toUint(count), Y: size})
+			&Binary{Op: Mul, X: l.toUint(count), Y: size})
 		return []Expr{count}
 
 	case "min", "max":
@@ -1233,7 +1197,7 @@ func (l *lowerer) builtin(e *ast.CallExpr, name string) []Expr {
 		// negative.
 		ops := l.operands(e.Args, []types.Type{types.Typ[types.UnsafePointer], nil})
 		bytes := &Convert{To: BytePtr, X: ops[0], Why: WhySource}
-		return []Expr{&Convert{To: RawPtr, X: &Binary{Op: PtrAdd, X: bytes, Y: toInt(ops[1])}}}
+		return []Expr{&Convert{To: RawPtr, X: &Binary{Op: PtrAdd, X: bytes, Y: l.toInt(ops[1])}}}
 	}
 	l.bug(e.Pos(), e)
 	return l.zeroResults(e)
@@ -1284,9 +1248,9 @@ func (l *lowerer) print(e *ast.CallExpr, line bool) {
 				continue
 			case *Int:
 				if lt.Signed {
-					l.callRuntime(l.runtimeFunc("printInt", nil, IntType), toInt(x))
+					l.callRuntime(l.runtimeFunc("printInt", nil, IntType), l.toInt(x))
 				} else {
-					l.callRuntime(l.runtimeFunc("printUint", nil, UintType), toUint(x))
+					l.callRuntime(l.runtimeFunc("printUint", nil, UintType), l.toUint(x))
 				}
 				continue
 			case *Float:

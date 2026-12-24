@@ -40,6 +40,7 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	fs.BoolVar(&opts.NoFate, "no-fate", false, "")
 	fs.BoolVar(&opts.NoSIMD, "no-simd", false, "")
 	fs.BoolVar(&opts.StrictC, "strict-c", false, "")
+	fs.BoolVar(&opts.Checked, "checked", false, "")
 	debug := fs.Bool("debug", false, "")
 	noDebug := fs.Bool("no-debug", false, "")
 	features := fs.String("cpu", "", "")
@@ -108,6 +109,12 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	// What a debugger reads is written by build and not by run and test, which
 	// are to stay fast (SPEC §25.5).
 	opts.Debug = *debug || command == "build" && !*noDebug
+	if opts.Checked && *debug {
+		return opts, nil, errors.New(tagCheckedClash, "-checked writes no debug information: leave -debug out", "command", command)
+	}
+	if opts.Checked && *features != "" {
+		return opts, nil, errors.New(tagCheckedClash, "-checked writes no instruction that only some processors have: leave -cpu out", "command", command)
+	}
 	if opts.Sanitize && opts.Threads {
 		return opts, nil, errors.New(tagSanitizersClash, "-sanitize and -sanitize-threads cannot be used together: a C compiler builds a program with the one or with the other", "command", command)
 	}
@@ -138,7 +145,7 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 			}
 		}
 	}
-	if opts.StrictC && opts.CPU != 0 {
+	if opts.StrictC && *features != "" {
 		return opts, nil, errors.New(tagStrictCPUClash, "strict C is plain C11, which has no instructions of one processor: leave out -strict-c or -cpu", "command", command)
 	}
 	if build.HasBackend(opts.Backend) {
@@ -265,6 +272,10 @@ func sayBackend(fs *flag.FlagSet, opts build.Options, stderr io.Writer) error {
 	return nil
 }
 
+// notChecked is what a build with -checked says until the validator is there
+// (step 30.8).
+const notChecked = "not checked: the validator comes with step 30.8"
+
 // runBuild builds with the options and prints the diagnostics of the
 // program, sorted, to stderr; or, when it has none, the times of -timings.
 func runBuild(opts build.Options, stderr io.Writer) (int, error) {
@@ -273,6 +284,11 @@ func runBuild(opts build.Options, stderr io.Writer) (int, error) {
 		return exitError, err
 	}
 	if res.Diags.Len() == 0 {
+		if opts.Checked {
+			if _, err := fmt.Fprintln(stderr, notChecked); err != nil {
+				return exitError, errors.NewErr(tagOutputWriteFailed, err)
+			}
+		}
 		if opts.Timings != nil {
 			if err := opts.Timings.Print(stderr); err != nil {
 				return exitError, err
@@ -482,5 +498,6 @@ const (
 	tagNoFateInTest       = "NoFateInTest"
 	tagBackendClash       = "BackendClash"
 	tagStrictCPUClash     = "StrictCPUClash"
+	tagCheckedClash       = "CheckedClash"
 	tagUnknownFeature     = "UnknownFeature"
 )

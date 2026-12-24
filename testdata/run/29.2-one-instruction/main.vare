@@ -1,0 +1,352 @@
+// The functions of the library that the compiler writes as an instruction, or as
+// a few, and not from their source (SPEC §16.5), against copies of the source, for
+// numbers that have the limits of their types among them. The copies are of Go's
+// files src/math/sqrt.go and src/math/bits/bits.go, as std has them.
+// covers: VR-1548 VR-1969
+package main
+
+import (
+	"fmt"
+	"math"
+	"math/bits"
+	"sync/atomic"
+)
+
+const (
+	mask  = 0x7FF
+	shift = 64 - 11 - 1
+	bias  = 1023
+
+	deBruijn32 = 0x077CB531
+	deBruijn64 = 0x03f79d71b4ca8b09
+)
+
+var deBruijn32tab = [32]byte{
+	0, 1, 28, 2, 29, 14, 24, 3, 30, 22, 20, 15, 25, 17, 4, 8,
+	31, 27, 13, 23, 21, 19, 16, 7, 26, 12, 18, 6, 11, 5, 10, 9,
+}
+
+var deBruijn64tab = [64]byte{
+	0, 1, 56, 2, 57, 49, 28, 3, 61, 58, 42, 50, 38, 29, 17, 4,
+	62, 47, 59, 36, 45, 43, 51, 22, 53, 39, 33, 30, 24, 18, 12, 5,
+	63, 55, 48, 27, 60, 41, 37, 16, 46, 35, 44, 21, 52, 32, 23, 11,
+	54, 26, 40, 15, 34, 20, 31, 10, 25, 14, 19, 9, 13, 8, 7, 6,
+}
+
+// len8tab has the number of bits of each byte.
+var len8tab [256]uint8
+
+func sourceLen32(x uint32) (n int) {
+	if x >= 1<<16 {
+		x >>= 16
+		n = 16
+	}
+	if x >= 1<<8 {
+		x >>= 8
+		n += 8
+	}
+	return n + int(len8tab[uint8(x)])
+}
+
+func sourceLen64(x uint64) (n int) {
+	if x >= 1<<32 {
+		x >>= 32
+		n = 32
+	}
+	if x >= 1<<16 {
+		x >>= 16
+		n += 16
+	}
+	if x >= 1<<8 {
+		x >>= 8
+		n += 8
+	}
+	return n + int(len8tab[uint8(x)])
+}
+
+func sourceLeadingZeros64(x uint64) int { return 64 - sourceLen64(x) }
+
+func sourceTrailingZeros32(x uint32) int {
+	if x == 0 {
+		return 32
+	}
+	return int(deBruijn32tab[(x&-x)*deBruijn32>>(32-5)])
+}
+
+func sourceTrailingZeros64(x uint64) int {
+	if x == 0 {
+		return 64
+	}
+	return int(deBruijn64tab[(x&-x)*deBruijn64>>(64-6)])
+}
+
+func sourceAdd64(x, y, carry uint64) (sum, carryOut uint64) {
+	sum = x + y + carry
+	carryOut = ((x & y) | ((x | y) &^ sum)) >> 63
+	return
+}
+
+func sourceSub64(x, y, borrow uint64) (diff, borrowOut uint64) {
+	diff = x - y - borrow
+	borrowOut = ((^x & y) | (^(x ^ y) & diff)) >> 63
+	return
+}
+
+func sourceMul64(x, y uint64) (hi, lo uint64) {
+	const mask32 = 1<<32 - 1
+	x0 := x & mask32
+	x1 := x >> 32
+	y0 := y & mask32
+	y1 := y >> 32
+	w0 := x0 * y0
+	t := x1*y0 + w0>>32
+	w1 := t & mask32
+	w2 := t >> 32
+	w1 += x0 * y1
+	hi = x1*y1 + w2 + w1>>32
+	lo = x * y
+	return
+}
+
+func sourceSqrt(x float64) float64 {
+	// special cases
+	switch {
+	case x == 0 || math.IsNaN(x) || math.IsInf(x, 1):
+		return x
+	case x < 0:
+		return math.NaN()
+	}
+	ix := math.Float64bits(x)
+	// normalize x
+	exp := int((ix >> shift) & mask)
+	if exp == 0 { // subnormal x
+		for ix&(1<<shift) == 0 {
+			ix <<= 1
+			exp--
+		}
+		exp++
+	}
+	exp -= bias // unbias exponent
+	ix &^= mask << shift
+	ix |= 1 << shift
+	if exp&1 == 1 { // odd exp, double x to make it even
+		ix <<= 1
+	}
+	exp >>= 1 // exp = exp/2, exponent of square root
+	// generate sqrt(x) bit by bit
+	ix <<= 1
+	var q, s uint64               // q = sqrt(x)
+	r := uint64(1 << (shift + 1)) // r = moving bit from MSB to LSB
+	for r != 0 {
+		t := s + r
+		if t <= ix {
+			s = t + r
+			ix -= t
+			q += r
+		}
+		ix <<= 1
+		r >>= 1
+	}
+	// final rounding
+	if ix != 0 { // remainder, result not exact
+		q += q & 1 // round according to extra bit
+	}
+	ix = q>>1 + uint64(exp-1+bias)<<shift // significand + biased exponent
+	return math.Float64frombits(ix)
+}
+
+// numbers returns the powers of two, the numbers beside them, and some that a
+// generator makes.
+func numbers() [260]uint64 {
+	var list [260]uint64
+	for i := range 64 {
+		p := uint64(1) << uint(i)
+		list[3*i], list[3*i+1], list[3*i+2] = p-1, p, p+1
+	}
+	list[192] = math.MaxUint64
+	x := uint64(0x9E3779B97F4A7C15)
+	for i := 193; i < len(list); i++ {
+		x ^= x << 13
+		x ^= x >> 7
+		x ^= x << 17
+		list[i] = x >> (uint(i) % 64)
+	}
+	return list
+}
+
+// A tally counts what was compared, and what was not the same.
+type tally struct{ compared, different int }
+
+func (t *tally) same(ok bool) {
+	t.compared++
+	if !ok {
+		t.different++
+	}
+}
+
+func (t *tally) print(name string) {
+	fmt.Println(name, t.compared, "compared,", t.different, "different")
+}
+
+func main() {
+	for i := 1; i < len(len8tab); i++ {
+		len8tab[i] = len8tab[i/2] + 1
+	}
+	list := numbers()
+
+	var root, length, zeros, sum, difference, product tally
+	for _, x := range list {
+		for _, f := range [...]float64{math.Float64frombits(x), math.Float64frombits(x | 1<<63), float64(x), 1 / float64(x)} {
+			root.same(math.Float64bits(math.Sqrt(f)) == math.Float64bits(sourceSqrt(f)) || (f != f || f < 0) && math.IsNaN(math.Sqrt(f)))
+		}
+		length.same(bits.Len64(x) == sourceLen64(x))
+		length.same(bits.Len(uint(x)) == sourceLen64(x))
+		length.same(bits.Len32(uint32(x)) == sourceLen32(uint32(x)))
+		length.same(bits.Len32(uint32(x>>32)) == sourceLen32(uint32(x>>32)))
+		zeros.same(bits.LeadingZeros64(x) == sourceLeadingZeros64(x))
+		zeros.same(bits.LeadingZeros(uint(x)) == sourceLeadingZeros64(x))
+		zeros.same(bits.TrailingZeros64(x) == sourceTrailingZeros64(x))
+		zeros.same(bits.TrailingZeros(uint(x)) == sourceTrailingZeros64(x))
+		zeros.same(bits.TrailingZeros32(uint32(x)) == sourceTrailingZeros32(uint32(x)))
+		zeros.same(bits.TrailingZeros32(uint32(x>>32)) == sourceTrailingZeros32(uint32(x>>32)))
+		for _, y := range list {
+			for carry := range uint64(2) {
+				a, b := bits.Add64(x, y, carry)
+				c, d := sourceAdd64(x, y, carry)
+				sum.same(a == c && b == d)
+				e, f := bits.Add(uint(x), uint(y), uint(carry))
+				sum.same(uint64(e) == c && uint64(f) == d)
+				a, b = bits.Sub64(x, y, carry)
+				c, d = sourceSub64(x, y, carry)
+				difference.same(a == c && b == d)
+				e, f = bits.Sub(uint(x), uint(y), uint(carry))
+				difference.same(uint64(e) == c && uint64(f) == d)
+			}
+			a, b := bits.Mul64(x, y)
+			c, d := sourceMul64(x, y)
+			product.same(a == c && b == d)
+			e, f := bits.Mul(uint(x), uint(y))
+			product.same(uint64(e) == c && uint64(f) == d)
+		}
+	}
+	root.print("Sqrt")
+	length.print("Len")
+	zeros.print("Zeros")
+	sum.print("Add")
+	difference.print("Sub")
+	product.print("Mul")
+	fmt.Println(math.Sqrt(2), math.Sqrt(-1), 1/math.Sqrt(math.Copysign(0, -1)), math.Sqrt(math.SmallestNonzeroFloat64), math.Sqrt(math.MaxFloat64))
+
+	var kinds [5]tally
+	for i, x := range list {
+		y := list[(i*7+3)%len(list)]
+		kinds[0].atomicInt32(int32(x), int32(y))
+		kinds[1].atomicUint32(uint32(x), uint32(y))
+		kinds[2].atomicInt64(int64(x), int64(y))
+		kinds[3].atomicUint64(uint64(x), uint64(y))
+		kinds[4].atomicUintptr(uintptr(x), uintptr(y))
+	}
+	for i, name := range [...]string{"atomic int32", "atomic uint32", "atomic int64", "atomic uint64", "atomic uintptr"} {
+		kinds[i].print(name)
+	}
+}
+
+// atomicInt32 compares the operations on x and y with what their sources do.
+func (t *tally) atomicInt32(x, y int32) {
+	v := x
+	t.same(atomic.LoadInt32(&v) == x)
+	atomic.StoreInt32(&v, y)
+	t.same(v == y)
+	t.same(atomic.SwapInt32(&v, x) == y && v == x)
+	sum := x
+	sum += y
+	t.same(atomic.AddInt32(&v, y) == sum && v == sum)
+	v = x
+	t.same(atomic.AndInt32(&v, y) == x && v == x&y)
+	v = x
+	t.same(atomic.OrInt32(&v, y) == x && v == x|y)
+	v = x
+	t.same(atomic.CompareAndSwapInt32(&v, x, y) && v == y)
+	v = x
+	t.same(atomic.CompareAndSwapInt32(&v, x+1, y) == false && v == x)
+}
+
+// atomicUint32 compares the operations on x and y with what their sources do.
+func (t *tally) atomicUint32(x, y uint32) {
+	v := x
+	t.same(atomic.LoadUint32(&v) == x)
+	atomic.StoreUint32(&v, y)
+	t.same(v == y)
+	t.same(atomic.SwapUint32(&v, x) == y && v == x)
+	sum := x
+	sum += y
+	t.same(atomic.AddUint32(&v, y) == sum && v == sum)
+	v = x
+	t.same(atomic.AndUint32(&v, y) == x && v == x&y)
+	v = x
+	t.same(atomic.OrUint32(&v, y) == x && v == x|y)
+	v = x
+	t.same(atomic.CompareAndSwapUint32(&v, x, y) && v == y)
+	v = x
+	t.same(atomic.CompareAndSwapUint32(&v, x+1, y) == false && v == x)
+}
+
+// atomicInt64 compares the operations on x and y with what their sources do.
+func (t *tally) atomicInt64(x, y int64) {
+	v := x
+	t.same(atomic.LoadInt64(&v) == x)
+	atomic.StoreInt64(&v, y)
+	t.same(v == y)
+	t.same(atomic.SwapInt64(&v, x) == y && v == x)
+	sum := x
+	sum += y
+	t.same(atomic.AddInt64(&v, y) == sum && v == sum)
+	v = x
+	t.same(atomic.AndInt64(&v, y) == x && v == x&y)
+	v = x
+	t.same(atomic.OrInt64(&v, y) == x && v == x|y)
+	v = x
+	t.same(atomic.CompareAndSwapInt64(&v, x, y) && v == y)
+	v = x
+	t.same(atomic.CompareAndSwapInt64(&v, x+1, y) == false && v == x)
+}
+
+// atomicUint64 compares the operations on x and y with what their sources do.
+func (t *tally) atomicUint64(x, y uint64) {
+	v := x
+	t.same(atomic.LoadUint64(&v) == x)
+	atomic.StoreUint64(&v, y)
+	t.same(v == y)
+	t.same(atomic.SwapUint64(&v, x) == y && v == x)
+	sum := x
+	sum += y
+	t.same(atomic.AddUint64(&v, y) == sum && v == sum)
+	v = x
+	t.same(atomic.AndUint64(&v, y) == x && v == x&y)
+	v = x
+	t.same(atomic.OrUint64(&v, y) == x && v == x|y)
+	v = x
+	t.same(atomic.CompareAndSwapUint64(&v, x, y) && v == y)
+	v = x
+	t.same(atomic.CompareAndSwapUint64(&v, x+1, y) == false && v == x)
+}
+
+// atomicUintptr compares the operations on x and y with what their sources do.
+func (t *tally) atomicUintptr(x, y uintptr) {
+	v := x
+	t.same(atomic.LoadUintptr(&v) == x)
+	atomic.StoreUintptr(&v, y)
+	t.same(v == y)
+	t.same(atomic.SwapUintptr(&v, x) == y && v == x)
+	sum := x
+	sum += y
+	t.same(atomic.AddUintptr(&v, y) == sum && v == sum)
+	v = x
+	t.same(atomic.AndUintptr(&v, y) == x && v == x&y)
+	v = x
+	t.same(atomic.OrUintptr(&v, y) == x && v == x|y)
+	v = x
+	t.same(atomic.CompareAndSwapUintptr(&v, x, y) && v == y)
+	v = x
+	t.same(atomic.CompareAndSwapUintptr(&v, x+1, y) == false && v == x)
+}

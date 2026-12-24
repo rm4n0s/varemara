@@ -391,7 +391,7 @@ func (l *lowerer) hash(p Place, t types.Type) Expr {
 		}
 		return l.callRuntime(l.runtimeFunc("hashFloat", UintType, Float64Type), x)
 	case *Int:
-		return mix(toUint(x))
+		return mix(l.toUint(x))
 	case *Ptr:
 		return mix(&Convert{To: UintType, X: &Convert{To: RawPtr, X: x}})
 	}

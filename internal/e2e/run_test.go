@@ -19,6 +19,10 @@ var update = flag.Bool("update", false, "rewrite want.txt and want.exit of the t
 // scripts/strict-c.sh (SPEC §22.11), and TestVaremaraTests the packages.
 var strictOnly = flag.Bool("strict-only", false, "build the test programs and the packages with tests with -strict-c only (gcc-strict, clang-strict, gcc-strict-sanitize)")
 
+// checkedOnly makes TestRun build the programs in the checked mode alone (SPEC
+// §22.4), and TestVaremaraTests the packages.
+var checkedOnly = flag.Bool("checked-only", false, "build the test programs with -checked only (native-checked, gcc-checked, clang-checked), and the packages with tests (native-checked, gcc-checked)")
+
 // runDir holds the test programs that run, and examplesDir the examples
 // for people, one directory each.
 const (
@@ -28,8 +32,9 @@ const (
 
 // TestRun builds and runs every program of testdata/run, and every
 // example, with gcc and with clang, plain, under the sanitizers and with
-// the optimizer, and with -strict-c (gcc-strict, clang-strict and
-// gcc-strict-sanitize).
+// the optimizer, with -strict-c (gcc-strict, clang-strict and
+// gcc-strict-sanitize), and with -checked (native-checked, gcc-checked and
+// clang-checked).
 // covers: VR-1379
 // covers c: VR-2090 VR-3144
 func TestRun(t *testing.T) {
@@ -63,7 +68,15 @@ func TestRun(t *testing.T) {
 	if *strictOnly {
 		variants = nil
 	}
-	variants = append(variants, testutil.StrictVariants(t)...)
+	if *checkedOnly {
+		variants = nil
+	} else {
+		variants = append(variants, testutil.StrictVariants(t)...)
+	}
+	// And in the checked mode (SPEC §22.4).
+	if !*strictOnly {
+		variants = append(variants, testutil.CheckedVariants(t)...)
+	}
 	compiler := testutil.BuildCompiler(t)
 	// The programs run side by side; the group ends when all have.
 	t.Run("programs", func(t *testing.T) {

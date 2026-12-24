@@ -37,7 +37,6 @@ const (
 	dwAtType      = 0x49
 	dwFormAddr    = 0x01
 	dwFormData1   = 0x0b
-	dwFormData2   = 0x05
 	dwFormString  = 0x08
 	dwFormUdata   = 0x0f
 	dwFormSecOff  = 0x17
@@ -227,3 +226,13 @@ func appendString(b []byte, s string) []byte {
 func appendU16(b []byte, v uint16) []byte { return binary.LittleEndian.AppendUint16(b, v) }
 func appendU32(b []byte, v uint32) []byte { return binary.LittleEndian.AppendUint32(b, v) }
 func appendU64(b []byte, v uint64) []byte { return binary.LittleEndian.AppendUint64(b, v) }
+
+// appendRoom appends the place of a length of 4 bytes, which fillRoom writes when
+// what it counts is there.
+func appendRoom(b []byte) []byte { return append(b, make([]byte, 4)...) }
+
+// fillRoom writes the number of the bytes behind the place at.
+func fillRoom(b []byte, at int) {
+	rest := b[at+4:]
+	binary.LittleEndian.PutUint32(b[at:], uint32(len(rest)))
+}

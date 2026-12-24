@@ -1,0 +1,539 @@
+order_uint8x16:
+55	push rbp
+4889e5	mov rbp, rsp
+4881ec20000000	sub rsp, 0x20
+48897df8	mov qword ptr [rbp - 0x8], rdi
+c4410057ff	vxorps xmm15, xmm15, xmm15
+c578117de0	vmovups xmmword ptr [rbp - 0x20], xmm15
+48c745f000000000	mov qword ptr [rbp - 0x10], 0x0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f828d0	vmovaps xmm2, xmm0
+c5f973d801	vpsrldq xmm0, xmm0, 0x1         # xmm0 = xmm0[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15],zero
+c5e973fa0f	vpslldq xmm2, xmm2, 0xf         # xmm2 = zero,zero,zero,zero,zero,zero,zero,zero,zero,zero,zero,zero,zero,zero,zero,xmm2[0]
+c5f9ebc2	vpor xmm0, xmm0, xmm2
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f828d0	vmovaps xmm2, xmm0
+c5f973d80f	vpsrldq xmm0, xmm0, 0xf         # xmm0 = xmm0[15],zero,zero,zero,zero,zero,zero,zero,zero,zero,zero,zero,zero,zero,zero,zero
+c5e973fa01	vpslldq xmm2, xmm2, 0x1         # xmm2 = zero,xmm2[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14]
+c5f9ebc2	vpor xmm0, xmm0, xmm2
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+48b80f0e0d0c0b0a0908	movabs rax, 0x8090a0b0c0d0e0f
+c4e1f96ed0	vmovq xmm2, rax
+48b80706050403020100	movabs rax, 0x1020304050607
+c461f96ef0	vmovq xmm14, rax
+c4c1696cd6	vpunpcklqdq xmm2, xmm2, xmm14 # xmm2 = xmm2[0],xmm14[0]
+c5f828f0	vmovaps xmm6, xmm0
+c4e24900f2	vpshufb xmm6, xmm6, xmm2
+c5f828c6	vmovaps xmm0, xmm6
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+48b80100030205040706	movabs rax, 0x607040502030001
+c4e1f96ed0	vmovq xmm2, rax
+48b809080b0a0d0c0f0e	movabs rax, 0xe0f0c0d0a0b0809
+c461f96ef0	vmovq xmm14, rax
+c4c1696cd6	vpunpcklqdq xmm2, xmm2, xmm14 # xmm2 = xmm2[0],xmm14[0]
+c5f828f0	vmovaps xmm6, xmm0
+c4e24900f2	vpshufb xmm6, xmm6, xmm2
+c5f828c6	vmovaps xmm0, xmm6
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+48b80d0a0704010e0b08	movabs rax, 0x80b0e0104070a0d
+c4e1f96ed0	vmovq xmm2, rax
+48b805020f0c09060300	movabs rax, 0x306090c0f0205
+c461f96ef0	vmovq xmm14, rax
+c4c1696cd6	vpunpcklqdq xmm2, xmm2, xmm14 # xmm2 = xmm2[0],xmm14[0]
+c5f828f0	vmovaps xmm6, xmm0
+c4e24900f2	vpshufb xmm6, xmm6, xmm2
+c5f828c6	vmovaps xmm0, xmm6
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+48b800020406080a0c0e	movabs rax, 0xe0c0a0806040200
+c4e1f96ed0	vmovq xmm2, rax
+c4e27959d2	vpbroadcastq xmm2, xmm2
+c5f828f0	vmovaps xmm6, xmm0
+c4e24900f2	vpshufb xmm6, xmm6, xmm2
+c5f828c6	vmovaps xmm0, xmm6
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+48b80f0f0f0f0f0f0f0f	movabs rax, 0xf0f0f0f0f0f0f0f
+c4e1f96ed0	vmovq xmm2, rax
+c4e27959d2	vpbroadcastq xmm2, xmm2
+c5f828f0	vmovaps xmm6, xmm0
+c4e24900f2	vpshufb xmm6, xmm6, xmm2
+c5f828c6	vmovaps xmm0, xmm6
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+48b80000010102020303	movabs rax, 0x303020201010000
+c4e1f96ed0	vmovq xmm2, rax
+48b80404050506060707	movabs rax, 0x707060605050404
+c461f96ef0	vmovq xmm14, rax
+c4c1696cd6	vpunpcklqdq xmm2, xmm2, xmm14 # xmm2 = xmm2[0],xmm14[0]
+c5f828f0	vmovaps xmm6, xmm0
+c4e24900f2	vpshufb xmm6, xmm6, xmm2
+c5f828c6	vmovaps xmm0, xmm6
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c9	leave
+c3	ret
+order_uint16x8:
+55	push rbp
+4889e5	mov rbp, rsp
+4881ec20000000	sub rsp, 0x20
+48897df8	mov qword ptr [rbp - 0x8], rdi
+c4410057ff	vxorps xmm15, xmm15, xmm15
+c578117de0	vmovups xmmword ptr [rbp - 0x20], xmm15
+48c745f000000000	mov qword ptr [rbp - 0x10], 0x0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f828d0	vmovaps xmm2, xmm0
+c5f973d802	vpsrldq xmm0, xmm0, 0x2         # xmm0 = xmm0[2,3,4,5,6,7,8,9,10,11,12,13,14,15],zero,zero
+c5e973fa0e	vpslldq xmm2, xmm2, 0xe         # xmm2 = zero,zero,zero,zero,zero,zero,zero,zero,zero,zero,zero,zero,zero,zero,xmm2[0,1]
+c5f9ebc2	vpor xmm0, xmm0, xmm2
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f828d0	vmovaps xmm2, xmm0
+c5f973d80e	vpsrldq xmm0, xmm0, 0xe         # xmm0 = xmm0[14,15],zero,zero,zero,zero,zero,zero,zero,zero,zero,zero,zero,zero,zero,zero
+c5e973fa02	vpslldq xmm2, xmm2, 0x2         # xmm2 = zero,zero,xmm2[0,1,2,3,4,5,6,7,8,9,10,11,12,13]
+c5f9ebc2	vpor xmm0, xmm0, xmm2
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f970f04e	vpshufd xmm6, xmm0, 0x4e        # xmm6 = xmm0[2,3,0,1]
+c5fb70f61b	vpshuflw xmm6, xmm6, 0x1b        # xmm6 = xmm6[3,2,1,0,4,5,6,7]
+c5fa70f61b	vpshufhw xmm6, xmm6, 0x1b        # xmm6 = xmm6[0,1,2,3,7,6,5,4]
+c5f828c6	vmovaps xmm0, xmm6
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5fb70f0b1	vpshuflw xmm6, xmm0, 0xb1        # xmm6 = xmm0[1,0,3,2,4,5,6,7]
+c5fa70f6b1	vpshufhw xmm6, xmm6, 0xb1        # xmm6 = xmm6[0,1,2,3,5,4,7,6]
+c5f828c6	vmovaps xmm0, xmm6
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+48b80a0b04050e0f0809	movabs rax, 0x9080f0e05040b0a
+c4e1f96ed0	vmovq xmm2, rax
+48b802030c0d06070001	movabs rax, 0x10007060d0c0302
+c461f96ef0	vmovq xmm14, rax
+c4c1696cd6	vpunpcklqdq xmm2, xmm2, xmm14 # xmm2 = xmm2[0],xmm14[0]
+c5f828f0	vmovaps xmm6, xmm0
+c4e24900f2	vpshufb xmm6, xmm6, xmm2
+c5f828c6	vmovaps xmm0, xmm6
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+48b80001040508090c0d	movabs rax, 0xd0c090805040100
+c4e1f96ed0	vmovq xmm2, rax
+c4e27959d2	vpbroadcastq xmm2, xmm2
+c5f828f0	vmovaps xmm6, xmm0
+c4e24900f2	vpshufb xmm6, xmm6, xmm2
+c5f828c6	vmovaps xmm0, xmm6
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f970f0ee	vpshufd xmm6, xmm0, 0xee        # xmm6 = xmm0[2,3,2,3]
+c5fb70f6ff	vpshuflw xmm6, xmm6, 0xff        # xmm6 = xmm6[3,3,3,3,4,5,6,7]
+c5fa70f6ff	vpshufhw xmm6, xmm6, 0xff        # xmm6 = xmm6[0,1,2,3,7,7,7,7]
+c5f828c6	vmovaps xmm0, xmm6
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f970f044	vpshufd xmm6, xmm0, 0x44        # xmm6 = xmm0[0,1,0,1]
+c5fb70f650	vpshuflw xmm6, xmm6, 0x50        # xmm6 = xmm6[0,0,1,1,4,5,6,7]
+c5fa70f6fa	vpshufhw xmm6, xmm6, 0xfa        # xmm6 = xmm6[0,1,2,3,6,6,7,7]
+c5f828c6	vmovaps xmm0, xmm6
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5fb70f0e4	vpshuflw xmm6, xmm0, 0xe4        # xmm6 = xmm0[0,1,2,3,4,5,6,7]
+c5fa70f61b	vpshufhw xmm6, xmm6, 0x1b        # xmm6 = xmm6[0,1,2,3,7,6,5,4]
+c5f828c6	vmovaps xmm0, xmm6
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5fb70f0e4	vpshuflw xmm6, xmm0, 0xe4        # xmm6 = xmm0[0,1,2,3,4,5,6,7]
+c5fa70f61b	vpshufhw xmm6, xmm6, 0x1b        # xmm6 = xmm6[0,1,2,3,7,6,5,4]
+c5f828c6	vmovaps xmm0, xmm6
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f828d0	vmovaps xmm2, xmm0
+c5f973d808	vpsrldq xmm0, xmm0, 0x8         # xmm0 = xmm0[8,9,10,11,12,13,14,15],zero,zero,zero,zero,zero,zero,zero,zero
+c5e973fa08	vpslldq xmm2, xmm2, 0x8         # xmm2 = zero,zero,zero,zero,zero,zero,zero,zero,xmm2[0,1,2,3,4,5,6,7]
+c5f9ebc2	vpor xmm0, xmm0, xmm2
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f828d0	vmovaps xmm2, xmm0
+c5f973d808	vpsrldq xmm0, xmm0, 0x8         # xmm0 = xmm0[8,9,10,11,12,13,14,15],zero,zero,zero,zero,zero,zero,zero,zero
+c5e973fa08	vpslldq xmm2, xmm2, 0x8         # xmm2 = zero,zero,zero,zero,zero,zero,zero,zero,xmm2[0,1,2,3,4,5,6,7]
+c5f9ebc2	vpor xmm0, xmm0, xmm2
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f970f044	vpshufd xmm6, xmm0, 0x44        # xmm6 = xmm0[0,1,0,1]
+c5fb70f60f	vpshuflw xmm6, xmm6, 0xf         # xmm6 = xmm6[3,3,0,0,4,5,6,7]
+c5fa70f6a5	vpshufhw xmm6, xmm6, 0xa5        # xmm6 = xmm6[0,1,2,3,5,5,6,6]
+c5f828c6	vmovaps xmm0, xmm6
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f970f044	vpshufd xmm6, xmm0, 0x44        # xmm6 = xmm0[0,1,0,1]
+c5fb70f60f	vpshuflw xmm6, xmm6, 0xf         # xmm6 = xmm6[3,3,0,0,4,5,6,7]
+c5fa70f6a5	vpshufhw xmm6, xmm6, 0xa5        # xmm6 = xmm6[0,1,2,3,5,5,6,6]
+c5f828c6	vmovaps xmm0, xmm6
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f970f0ee	vpshufd xmm6, xmm0, 0xee        # xmm6 = xmm0[2,3,2,3]
+c5fb70f641	vpshuflw xmm6, xmm6, 0x41        # xmm6 = xmm6[1,0,0,1,4,5,6,7]
+c5fa70f6fe	vpshufhw xmm6, xmm6, 0xfe        # xmm6 = xmm6[0,1,2,3,6,7,7,7]
+c5f828c6	vmovaps xmm0, xmm6
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f970f0ee	vpshufd xmm6, xmm0, 0xee        # xmm6 = xmm0[2,3,2,3]
+c5fb70f641	vpshuflw xmm6, xmm6, 0x41        # xmm6 = xmm6[1,0,0,1,4,5,6,7]
+c5fa70f6fe	vpshufhw xmm6, xmm6, 0xfe        # xmm6 = xmm6[0,1,2,3,6,7,7,7]
+c5f828c6	vmovaps xmm0, xmm6
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+48b80001080902030a0b	movabs rax, 0xb0a030209080100
+c4e1f96ed0	vmovq xmm2, rax
+48b804050c0d06070e0f	movabs rax, 0xf0e07060d0c0504
+c461f96ef0	vmovq xmm14, rax
+c4c1696cd6	vpunpcklqdq xmm2, xmm2, xmm14 # xmm2 = xmm2[0],xmm14[0]
+c5f828f0	vmovaps xmm6, xmm0
+c4e24900f2	vpshufb xmm6, xmm6, xmm2
+c5f828c6	vmovaps xmm0, xmm6
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+48b80001080902030a0b	movabs rax, 0xb0a030209080100
+c4e1f96ed0	vmovq xmm2, rax
+48b804050c0d06070e0f	movabs rax, 0xf0e07060d0c0504
+c461f96ef0	vmovq xmm14, rax
+c4c1696cd6	vpunpcklqdq xmm2, xmm2, xmm14 # xmm2 = xmm2[0],xmm14[0]
+c5f828f0	vmovaps xmm6, xmm0
+c4e24900f2	vpshufb xmm6, xmm6, xmm2
+c5f828c6	vmovaps xmm0, xmm6
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+48b80001020304050607	movabs rax, 0x706050403020100
+c4e1f96ed0	vmovq xmm2, rax
+48b808090a0b0c0d0001	movabs rax, 0x1000d0c0b0a0908
+c461f96ef0	vmovq xmm14, rax
+c4c1696cd6	vpunpcklqdq xmm2, xmm2, xmm14 # xmm2 = xmm2[0],xmm14[0]
+c5f828f0	vmovaps xmm6, xmm0
+c4e24900f2	vpshufb xmm6, xmm6, xmm2
+c5f828c6	vmovaps xmm0, xmm6
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+48b80001020304050607	movabs rax, 0x706050403020100
+c4e1f96ed0	vmovq xmm2, rax
+48b808090a0b0c0d0001	movabs rax, 0x1000d0c0b0a0908
+c461f96ef0	vmovq xmm14, rax
+c4c1696cd6	vpunpcklqdq xmm2, xmm2, xmm14 # xmm2 = xmm2[0],xmm14[0]
+c5f828f0	vmovaps xmm6, xmm0
+c4e24900f2	vpshufb xmm6, xmm6, xmm2
+c5f828c6	vmovaps xmm0, xmm6
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c9	leave
+c3	ret
+order_uint32x4:
+55	push rbp
+4889e5	mov rbp, rsp
+4881ec20000000	sub rsp, 0x20
+48897df8	mov qword ptr [rbp - 0x8], rdi
+c4410057ff	vxorps xmm15, xmm15, xmm15
+c578117de0	vmovups xmmword ptr [rbp - 0x20], xmm15
+48c745f000000000	mov qword ptr [rbp - 0x10], 0x0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f970c0e4	vpshufd xmm0, xmm0, 0xe4        # xmm0 = xmm0[0,1,2,3]
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f970c039	vpshufd xmm0, xmm0, 0x39        # xmm0 = xmm0[1,2,3,0]
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f970c093	vpshufd xmm0, xmm0, 0x93        # xmm0 = xmm0[3,0,1,2]
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f970c01b	vpshufd xmm0, xmm0, 0x1b        # xmm0 = xmm0[3,2,1,0]
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f970c0b1	vpshufd xmm0, xmm0, 0xb1        # xmm0 = xmm0[1,0,3,2]
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f970c039	vpshufd xmm0, xmm0, 0x39        # xmm0 = xmm0[1,2,3,0]
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f970c088	vpshufd xmm0, xmm0, 0x88        # xmm0 = xmm0[0,2,0,2]
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f970c0ff	vpshufd xmm0, xmm0, 0xff        # xmm0 = xmm0[3,3,3,3]
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f970c050	vpshufd xmm0, xmm0, 0x50        # xmm0 = xmm0[0,0,1,1]
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c9	leave
+c3	ret
+order_uint64x2:
+55	push rbp
+4889e5	mov rbp, rsp
+4881ec20000000	sub rsp, 0x20
+48897df8	mov qword ptr [rbp - 0x8], rdi
+c4410057ff	vxorps xmm15, xmm15, xmm15
+c578117de0	vmovups xmmword ptr [rbp - 0x20], xmm15
+48c745f000000000	mov qword ptr [rbp - 0x10], 0x0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f970c0e4	vpshufd xmm0, xmm0, 0xe4        # xmm0 = xmm0[0,1,2,3]
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f970c04e	vpshufd xmm0, xmm0, 0x4e        # xmm0 = xmm0[2,3,0,1]
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f970c04e	vpshufd xmm0, xmm0, 0x4e        # xmm0 = xmm0[2,3,0,1]
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f970c04e	vpshufd xmm0, xmm0, 0x4e        # xmm0 = xmm0[2,3,0,1]
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f970c04e	vpshufd xmm0, xmm0, 0x4e        # xmm0 = xmm0[2,3,0,1]
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f970c04e	vpshufd xmm0, xmm0, 0x4e        # xmm0 = xmm0[2,3,0,1]
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f970c044	vpshufd xmm0, xmm0, 0x44        # xmm0 = xmm0[0,1,0,1]
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f970c0ee	vpshufd xmm0, xmm0, 0xee        # xmm0 = xmm0[2,3,2,3]
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f970c044	vpshufd xmm0, xmm0, 0x44        # xmm0 = xmm0[0,1,0,1]
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c9	leave
+c3	ret
+lookup_uint8x16:
+55	push rbp
+4889e5	mov rbp, rsp
+4881ec30000000	sub rsp, 0x30
+48897df8	mov qword ptr [rbp - 0x8], rdi
+c4410057ff	vxorps xmm15, xmm15, xmm15
+c578117dd0	vmovups xmmword ptr [rbp - 0x30], xmm15
+c578117de0	vmovups xmmword ptr [rbp - 0x20], xmm15
+48c745f000000000	mov qword ptr [rbp - 0x10], 0x0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f81055d0	vmovups xmm2, xmmword ptr [rbp - 0x30]
+c4e27900c2	vpshufb xmm0, xmm0, xmm2
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c9	leave
+c3	ret
+converted:
+55	push rbp
+4889e5	mov rbp, rsp
+4881ec60030000	sub rsp, 0x360
+48897df8	mov qword ptr [rbp - 0x8], rdi
+488dbd60ffffff	lea rdi, [rbp - 0xa0]
+b913000000	mov ecx, 0x13
+b800000000	mov eax, 0x0
+f348ab	rep  stosq qword ptr es:[rdi], rax
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f8118550ffffff	vmovups xmmword ptr [rbp - 0xb0], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f960c0	vpunpcklbw xmm0, xmm0, xmm0 # xmm0 = xmm0[0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7]
+c5f971e008	vpsraw xmm0, xmm0, 0x8
+c5f8118540ffffff	vmovups xmmword ptr [rbp - 0xc0], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f968c0	vpunpckhbw xmm0, xmm0, xmm0 # xmm0 = xmm0[8,8,9,9,10,10,11,11,12,12,13,13,14,14,15,15]
+c5f971e008	vpsraw xmm0, xmm0, 0x8
+c5f8118530ffffff	vmovups xmmword ptr [rbp - 0xd0], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f960c0	vpunpcklbw xmm0, xmm0, xmm0 # xmm0 = xmm0[0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7]
+c5f971e008	vpsraw xmm0, xmm0, 0x8
+c5f8118520ffffff	vmovups xmmword ptr [rbp - 0xe0], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f968c0	vpunpckhbw xmm0, xmm0, xmm0 # xmm0 = xmm0[8,8,9,9,10,10,11,11,12,12,13,13,14,14,15,15]
+c5f971e008	vpsraw xmm0, xmm0, 0x8
+c5f8118510ffffff	vmovups xmmword ptr [rbp - 0xf0], xmm0
+c5f81045d0	vmovups xmm0, xmmword ptr [rbp - 0x30]
+c5f8118500ffffff	vmovups xmmword ptr [rbp - 0x100], xmm0
+c5f81045d0	vmovups xmm0, xmmword ptr [rbp - 0x30]
+c5c9eff6	vpxor xmm6, xmm6, xmm6
+c5f960c6	vpunpcklbw xmm0, xmm0, xmm6 # xmm0 = xmm0[0],xmm6[0],xmm0[1],xmm6[1],xmm0[2],xmm6[2],xmm0[3],xmm6[3],xmm0[4],xmm6[4],xmm0[5],xmm6[5],xmm0[6],xmm6[6],xmm0[7],xmm6[7]
+c5f81185f0feffff	vmovups xmmword ptr [rbp - 0x110], xmm0
+c5f81045d0	vmovups xmm0, xmmword ptr [rbp - 0x30]
+c5c9eff6	vpxor xmm6, xmm6, xmm6
+c5f968c6	vpunpckhbw xmm0, xmm0, xmm6 # xmm0 = xmm0[8],xmm6[8],xmm0[9],xmm6[9],xmm0[10],xmm6[10],xmm0[11],xmm6[11],xmm0[12],xmm6[12],xmm0[13],xmm6[13],xmm0[14],xmm6[14],xmm0[15],xmm6[15]
+c5f81185e0feffff	vmovups xmmword ptr [rbp - 0x120], xmm0
+c5f81045d0	vmovups xmm0, xmmword ptr [rbp - 0x30]
+c5c9eff6	vpxor xmm6, xmm6, xmm6
+c5f960c6	vpunpcklbw xmm0, xmm0, xmm6 # xmm0 = xmm0[0],xmm6[0],xmm0[1],xmm6[1],xmm0[2],xmm6[2],xmm0[3],xmm6[3],xmm0[4],xmm6[4],xmm0[5],xmm6[5],xmm0[6],xmm6[6],xmm0[7],xmm6[7]
+c5f81185d0feffff	vmovups xmmword ptr [rbp - 0x130], xmm0
+c5f81045d0	vmovups xmm0, xmmword ptr [rbp - 0x30]
+c5c9eff6	vpxor xmm6, xmm6, xmm6
+c5f968c6	vpunpckhbw xmm0, xmm0, xmm6 # xmm0 = xmm0[8],xmm6[8],xmm0[9],xmm6[9],xmm0[10],xmm6[10],xmm0[11],xmm6[11],xmm0[12],xmm6[12],xmm0[13],xmm6[13],xmm0[14],xmm6[14],xmm0[15],xmm6[15]
+c5f81185c0feffff	vmovups xmmword ptr [rbp - 0x140], xmm0
+c5f81045c0	vmovups xmm0, xmmword ptr [rbp - 0x40]
+c5f81185b0feffff	vmovups xmmword ptr [rbp - 0x150], xmm0
+c5f81045c0	vmovups xmm0, xmmword ptr [rbp - 0x40]
+c5f961c0	vpunpcklwd xmm0, xmm0, xmm0 # xmm0 = xmm0[0,0,1,1,2,2,3,3]
+c5f972e010	vpsrad xmm0, xmm0, 0x10
+c5f81185a0feffff	vmovups xmmword ptr [rbp - 0x160], xmm0
+c5f81045c0	vmovups xmm0, xmmword ptr [rbp - 0x40]
+c5f969c0	vpunpckhwd xmm0, xmm0, xmm0 # xmm0 = xmm0[4,4,5,5,6,6,7,7]
+c5f972e010	vpsrad xmm0, xmm0, 0x10
+c5f8118590feffff	vmovups xmmword ptr [rbp - 0x170], xmm0
+c5f81045c0	vmovups xmm0, xmmword ptr [rbp - 0x40]
+c5f961c0	vpunpcklwd xmm0, xmm0, xmm0 # xmm0 = xmm0[0,0,1,1,2,2,3,3]
+c5f972e010	vpsrad xmm0, xmm0, 0x10
+c5f8118580feffff	vmovups xmmword ptr [rbp - 0x180], xmm0
+c5f81045c0	vmovups xmm0, xmmword ptr [rbp - 0x40]
+c5f969c0	vpunpckhwd xmm0, xmm0, xmm0 # xmm0 = xmm0[4,4,5,5,6,6,7,7]
+c5f972e010	vpsrad xmm0, xmm0, 0x10
+c5f8118570feffff	vmovups xmmword ptr [rbp - 0x190], xmm0
+c5f81045b0	vmovups xmm0, xmmword ptr [rbp - 0x50]
+c5f8118560feffff	vmovups xmmword ptr [rbp - 0x1a0], xmm0
+c5f81045b0	vmovups xmm0, xmmword ptr [rbp - 0x50]
+c5c9eff6	vpxor xmm6, xmm6, xmm6
+c5f961c6	vpunpcklwd xmm0, xmm0, xmm6 # xmm0 = xmm0[0],xmm6[0],xmm0[1],xmm6[1],xmm0[2],xmm6[2],xmm0[3],xmm6[3]
+c5f8118550feffff	vmovups xmmword ptr [rbp - 0x1b0], xmm0
+c5f81045b0	vmovups xmm0, xmmword ptr [rbp - 0x50]
+c5c9eff6	vpxor xmm6, xmm6, xmm6
+c5f969c6	vpunpckhwd xmm0, xmm0, xmm6 # xmm0 = xmm0[4],xmm6[4],xmm0[5],xmm6[5],xmm0[6],xmm6[6],xmm0[7],xmm6[7]
+c5f8118540feffff	vmovups xmmword ptr [rbp - 0x1c0], xmm0
+c5f81045b0	vmovups xmm0, xmmword ptr [rbp - 0x50]
+c5c9eff6	vpxor xmm6, xmm6, xmm6
+c5f961c6	vpunpcklwd xmm0, xmm0, xmm6 # xmm0 = xmm0[0],xmm6[0],xmm0[1],xmm6[1],xmm0[2],xmm6[2],xmm0[3],xmm6[3]
+c5f8118530feffff	vmovups xmmword ptr [rbp - 0x1d0], xmm0
+c5f81045b0	vmovups xmm0, xmmword ptr [rbp - 0x50]
+c5c9eff6	vpxor xmm6, xmm6, xmm6
+c5f969c6	vpunpckhwd xmm0, xmm0, xmm6 # xmm0 = xmm0[4],xmm6[4],xmm0[5],xmm6[5],xmm0[6],xmm6[6],xmm0[7],xmm6[7]
+c5f8118520feffff	vmovups xmmword ptr [rbp - 0x1e0], xmm0
+c5f81045a0	vmovups xmm0, xmmword ptr [rbp - 0x60]
+c5f8118510feffff	vmovups xmmword ptr [rbp - 0x1f0], xmm0
+c5f81045a0	vmovups xmm0, xmmword ptr [rbp - 0x60]
+c5f85bc0	vcvtdq2ps xmm0, xmm0
+c5f8118500feffff	vmovups xmmword ptr [rbp - 0x200], xmm0
+c5f81045a0	vmovups xmm0, xmmword ptr [rbp - 0x60]
+c5f828f0	vmovaps xmm6, xmm0
+c5c972e61f	vpsrad xmm6, xmm6, 0x1f
+c5f962c6	vpunpckldq xmm0, xmm0, xmm6 # xmm0 = xmm0[0],xmm6[0],xmm0[1],xmm6[1]
+c5f81185f0fdffff	vmovups xmmword ptr [rbp - 0x210], xmm0
+c5f81045a0	vmovups xmm0, xmmword ptr [rbp - 0x60]
+c5f828f0	vmovaps xmm6, xmm0
+c5c972e61f	vpsrad xmm6, xmm6, 0x1f
+c5f96ac6	vpunpckhdq xmm0, xmm0, xmm6 # xmm0 = xmm0[2],xmm6[2],xmm0[3],xmm6[3]
+c5f81185e0fdffff	vmovups xmmword ptr [rbp - 0x220], xmm0
+c5f81045a0	vmovups xmm0, xmmword ptr [rbp - 0x60]
+c5f828f0	vmovaps xmm6, xmm0
+c5c972e61f	vpsrad xmm6, xmm6, 0x1f
+c5f962c6	vpunpckldq xmm0, xmm0, xmm6 # xmm0 = xmm0[0],xmm6[0],xmm0[1],xmm6[1]
+c5f81185d0fdffff	vmovups xmmword ptr [rbp - 0x230], xmm0
+c5f81045a0	vmovups xmm0, xmmword ptr [rbp - 0x60]
+c5f828f0	vmovaps xmm6, xmm0
+c5c972e61f	vpsrad xmm6, xmm6, 0x1f
+c5f96ac6	vpunpckhdq xmm0, xmm0, xmm6 # xmm0 = xmm0[2],xmm6[2],xmm0[3],xmm6[3]
+c5f81185c0fdffff	vmovups xmmword ptr [rbp - 0x240], xmm0
+c5f81045a0	vmovups xmm0, xmmword ptr [rbp - 0x60]
+c5fae6c0	vcvtdq2pd xmm0, xmm0
+c5f81185b0fdffff	vmovups xmmword ptr [rbp - 0x250], xmm0
+c5f81045a0	vmovups xmm0, xmmword ptr [rbp - 0x60]
+c5f970c0ee	vpshufd xmm0, xmm0, 0xee        # xmm0 = xmm0[2,3,2,3]
+c5fae6c0	vcvtdq2pd xmm0, xmm0
+c5f81185a0fdffff	vmovups xmmword ptr [rbp - 0x260], xmm0
+c5f8104590	vmovups xmm0, xmmword ptr [rbp - 0x70]
+c5f8118590fdffff	vmovups xmmword ptr [rbp - 0x270], xmm0
+c5f8104590	vmovups xmm0, xmmword ptr [rbp - 0x70]
+c5f828f0	vmovaps xmm6, xmm0
+c5c972f610	vpslld xmm6, xmm6, 0x10
+c5c972d610	vpsrld xmm6, xmm6, 0x10
+c5f972d010	vpsrld xmm0, xmm0, 0x10
+c5f85bf6	vcvtdq2ps xmm6, xmm6
+c5f85bc0	vcvtdq2ps xmm0, xmm0
+48b80000804700008047	movabs rax, 0x4780000047800000
+c4e1f96ef8	vmovq xmm7, rax
+c4e27959ff	vpbroadcastq xmm7, xmm7
+c5f859c7	vmulps xmm0, xmm0, xmm7
+c5f858c6	vaddps xmm0, xmm0, xmm6
+c5f8118580fdffff	vmovups xmmword ptr [rbp - 0x280], xmm0
+c5f8104590	vmovups xmm0, xmmword ptr [rbp - 0x70]
+c5c9eff6	vpxor xmm6, xmm6, xmm6
+c5f962c6	vpunpckldq xmm0, xmm0, xmm6 # xmm0 = xmm0[0],xmm6[0],xmm0[1],xmm6[1]
+c5f8118570fdffff	vmovups xmmword ptr [rbp - 0x290], xmm0
+c5f8104590	vmovups xmm0, xmmword ptr [rbp - 0x70]
+c5c9eff6	vpxor xmm6, xmm6, xmm6
+c5f96ac6	vpunpckhdq xmm0, xmm0, xmm6 # xmm0 = xmm0[2],xmm6[2],xmm0[3],xmm6[3]
+c5f8118560fdffff	vmovups xmmword ptr [rbp - 0x2a0], xmm0
+c5f8104590	vmovups xmm0, xmmword ptr [rbp - 0x70]
+c5c9eff6	vpxor xmm6, xmm6, xmm6
+c5f962c6	vpunpckldq xmm0, xmm0, xmm6 # xmm0 = xmm0[0],xmm6[0],xmm0[1],xmm6[1]
+c5f8118550fdffff	vmovups xmmword ptr [rbp - 0x2b0], xmm0
+c5f8104590	vmovups xmm0, xmmword ptr [rbp - 0x70]
+c5c9eff6	vpxor xmm6, xmm6, xmm6
+c5f96ac6	vpunpckhdq xmm0, xmm0, xmm6 # xmm0 = xmm0[2],xmm6[2],xmm0[3],xmm6[3]
+c5f8118540fdffff	vmovups xmmword ptr [rbp - 0x2c0], xmm0
+c5f8104590	vmovups xmm0, xmmword ptr [rbp - 0x70]
+48b80000304300003043	movabs rax, 0x4330000043300000
+c4e1f96ef0	vmovq xmm6, rax
+c4e27959f6	vpbroadcastq xmm6, xmm6
+c5f962c6	vpunpckldq xmm0, xmm0, xmm6 # xmm0 = xmm0[0],xmm6[0],xmm0[1],xmm6[1]
+48b80000000000003043	movabs rax, 0x4330000000000000
+c4e1f96ef0	vmovq xmm6, rax
+c4e27959f6	vpbroadcastq xmm6, xmm6
+c5f95cc6	vsubpd xmm0, xmm0, xmm6
+c5f8118530fdffff	vmovups xmmword ptr [rbp - 0x2d0], xmm0
+c5f8104590	vmovups xmm0, xmmword ptr [rbp - 0x70]
+c5f970c0ee	vpshufd xmm0, xmm0, 0xee        # xmm0 = xmm0[2,3,2,3]
+48b80000304300003043	movabs rax, 0x4330000043300000
+c4e1f96ef0	vmovq xmm6, rax
+c4e27959f6	vpbroadcastq xmm6, xmm6
+c5f962c6	vpunpckldq xmm0, xmm0, xmm6 # xmm0 = xmm0[0],xmm6[0],xmm0[1],xmm6[1]
+48b80000000000003043	movabs rax, 0x4330000000000000
+c4e1f96ef0	vmovq xmm6, rax
+c4e27959f6	vpbroadcastq xmm6, xmm6
+c5f95cc6	vsubpd xmm0, xmm0, xmm6
+c5f8118520fdffff	vmovups xmmword ptr [rbp - 0x2e0], xmm0
+c5f8104580	vmovups xmm0, xmmword ptr [rbp - 0x80]
+c5f8118510fdffff	vmovups xmmword ptr [rbp - 0x2f0], xmm0
+c5f8104580	vmovups xmm0, xmmword ptr [rbp - 0x80]
+c5f828f0	vmovaps xmm6, xmm0
+c5c973d620	vpsrlq xmm6, xmm6, 0x20
+48b80000008000003045	movabs rax, 0x4530000080000000
+c4e1f96ef8	vmovq xmm7, rax
+c4e27959ff	vpbroadcastq xmm7, xmm7
+c5c9eff7	vpxor xmm6, xmm6, xmm7
+48b80000108000003045	movabs rax, 0x4530000080100000
+c4e1f96ef8	vmovq xmm7, rax
+c4e27959ff	vpbroadcastq xmm7, xmm7
+c5c95cf7	vsubpd xmm6, xmm6, xmm7
+c5f973f020	vpsllq xmm0, xmm0, 0x20
+c5f973d020	vpsrlq xmm0, xmm0, 0x20
+48b80000000000003043	movabs rax, 0x4330000000000000
+c4e1f96ef8	vmovq xmm7, rax
+c4e27959ff	vpbroadcastq xmm7, xmm7
+c5f9ebc7	vpor xmm0, xmm0, xmm7
+c5f958c6	vaddpd xmm0, xmm0, xmm6
+c5f8118500fdffff	vmovups xmmword ptr [rbp - 0x300], xmm0
+c5f8108570ffffff	vmovups xmm0, xmmword ptr [rbp - 0x90]
+c5f81185f0fcffff	vmovups xmmword ptr [rbp - 0x310], xmm0
+c5f8108570ffffff	vmovups xmm0, xmmword ptr [rbp - 0x90]
+c5f828f0	vmovaps xmm6, xmm0
+c5c973d620	vpsrlq xmm6, xmm6, 0x20
+48b80000000000003045	movabs rax, 0x4530000000000000
+c4e1f96ef8	vmovq xmm7, rax
+c4e27959ff	vpbroadcastq xmm7, xmm7
+c5c9eff7	vpxor xmm6, xmm6, xmm7
+48b80000100000003045	movabs rax, 0x4530000000100000
+c4e1f96ef8	vmovq xmm7, rax
+c4e27959ff	vpbroadcastq xmm7, xmm7
+c5c95cf7	vsubpd xmm6, xmm6, xmm7
+c5f973f020	vpsllq xmm0, xmm0, 0x20
+c5f973d020	vpsrlq xmm0, xmm0, 0x20
+48b80000000000003043	movabs rax, 0x4330000000000000
+c4e1f96ef8	vmovq xmm7, rax
+c4e27959ff	vpbroadcastq xmm7, xmm7
+c5f9ebc7	vpor xmm0, xmm0, xmm7
+c5f958c6	vaddpd xmm0, xmm0, xmm6
+c5f81185e0fcffff	vmovups xmmword ptr [rbp - 0x320], xmm0
+c5f8108560ffffff	vmovups xmm0, xmmword ptr [rbp - 0xa0]
+c5fa5bc0	vcvttps2dq xmm0, xmm0
+c5f81185d0fcffff	vmovups xmmword ptr [rbp - 0x330], xmm0
+c5f8108560ffffff	vmovups xmm0, xmmword ptr [rbp - 0xa0]
+c5f85ac0	vcvtps2pd xmm0, xmm0
+c5f81185c0fcffff	vmovups xmmword ptr [rbp - 0x340], xmm0
+c5f8108560ffffff	vmovups xmm0, xmmword ptr [rbp - 0xa0]
+c5f970c0ee	vpshufd xmm0, xmm0, 0xee        # xmm0 = xmm0[2,3,2,3]
+c5f85ac0	vcvtps2pd xmm0, xmm0
+c5f81185b0fcffff	vmovups xmmword ptr [rbp - 0x350], xmm0
+c9	leave
+c3	ret

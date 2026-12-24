@@ -128,18 +128,19 @@ func reserved(name string) string {
 
 // line reads a line: any number of labels, and then a directive, an
 // instruction or nothing.
-func (p *parser) line() bool {
+func (p *parser) line() {
 	for {
 		t := p.next()
 		if t.kind == tokEOL {
-			return true
+			return
 		}
 		if t.kind != tokName {
-			return p.fail(t.off, "unexpected %s, expected a label, a directive or an instruction", t)
+			p.fail(t.off, "unexpected %s, expected a label, a directive or an instruction", t)
+			return
 		}
 		if p.accept(":") {
 			if !p.label(t) {
-				return false
+				return
 			}
 			continue
 		}
@@ -148,7 +149,8 @@ func (p *parser) line() bool {
 		if strings.HasPrefix(t.text, ".") {
 			s.kind = stmtDirective
 			if _, known := directives[t.text]; !known {
-				return p.fail(t.off, "unknown directive %s", t.text)
+				p.fail(t.off, "unknown directive %s", t.text)
+				return
 			}
 			if d := directives[t.text]; d == dirCode32 || d == dirCode64 {
 				p.code32 = d == dirCode32
@@ -159,14 +161,15 @@ func (p *parser) line() bool {
 				s.name += " " + p.next().text
 			}
 			if !amd64.IsInstruction(strings.TrimPrefix(s.name, "lock ")) {
-				return p.fail(t.off, "unknown instruction %s", s.name)
+				p.fail(t.off, "unknown instruction %s", s.name)
+				return
 			}
 			s.args, ok = p.operands(p.operand)
 		}
 		if ok {
 			p.stmts = append(p.stmts, s)
 		}
-		return ok
+		return
 	}
 }
 
@@ -304,19 +307,21 @@ func (p *parser) sum() (int32, bool) {
 }
 
 // addTo adds n to sum, or takes it away, and reports whether the result fits
-// in 32 bits with a sign. The number may be an address in the upper half of
-// the 64 bits, which stands for a negative one. With high, for 32-bit code, the
-// result may also be an address in the upper half of the 32 bits.
+// in 32 bits with a sign. The sum before did, so nothing wraps around into them.
+// The number may be an address in the upper half of the 64 bits, which stands for
+// a negative one. With high, for 32-bit code, the result may also be an address in
+// the upper half of the 32 bits.
 func addTo(sum *int64, n uint64, minus, high bool) bool {
 	v := int64(n)
 	if minus {
 		v = -v
 	}
-	if v < math.MinInt32 || v > math.MaxUint32 {
-		return false
+	limit := int64(math.MaxInt32)
+	if high {
+		limit = math.MaxUint32
 	}
 	*sum += v
-	return *sum == int64(int32(*sum)) || high && *sum > 0 && *sum <= math.MaxUint32
+	return math.MinInt32 <= *sum && *sum <= limit
 }
 
 // operand reads an operand of an instruction.
