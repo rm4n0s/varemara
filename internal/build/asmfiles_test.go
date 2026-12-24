@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/hosttest"
 )
 
 // asmMain declares a function of an assembly file and calls it.
@@ -142,14 +144,18 @@ func TestAssemblyFiles(t *testing.T) {
 			dir := asmProgram(t, tt.files)
 			for backend, want := range map[string]int{BackendNative: tt.native, BackendC: tt.throughC} {
 				bin := filepath.Join(t.TempDir(), "app")
-				res, err := Build(Options{Dir: dir, Output: bin, Backend: backend})
+				res, err := Build(Options{Dir: dir, Output: bin, Backend: backend, CC: hosttest.LinkCC(t, "")})
 				if err != nil || res.Diags.Len() > 0 {
 					t.Fatalf("%s: %v\n%s", backend, err, diagnostics(t, res.Set, res.Diags))
+				}
+				if !hosttest.RunsLinuxAMD64() {
+					continue
 				}
 				if got := run(t, bin); got != want {
 					t.Errorf("%s: the program ends with %d, want %d", backend, got, want)
 				}
 			}
+			hosttest.LinuxAMD64(t, "the program, which was built and not run,")
 		})
 	}
 }

@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/rm4n0s/varemara/internal/hosttest"
 )
 
 // debugMain is the function main of the program of debugModule.
@@ -196,16 +198,18 @@ func TestDebugCache(t *testing.T) {
 }
 
 // TestDebugObject builds a program that uses C natively, which a C compiler
-// links: the debug information of the native part is in the linked program.
+// links: the debug information of the native part is in the linked program, or,
+// where nothing links for Linux, in the object file (hosttest.LinkCC).
 func TestDebugObject(t *testing.T) {
 	nativeOnly(t)
-	if _, err := exec.LookPath("gcc"); err != nil {
+	cc := hosttest.LinkCC(t, "gcc")
+	if _, err := exec.LookPath(cc); err != nil {
 		t.Skip("gcc is not installed")
 	}
 	dir := t.TempDir()
 	write(t, dir, ModFile, "module mod\n")
 	write(t, dir, "main.vare", "//vare:include <stdlib.h>\npackage main\n\n//vare:extern abs\nfunc abs(x int32) int32\n\nfunc main() {\n\tprintln(abs(-5))\n}\n")
-	program, _ := cachedBuild(t, Options{Dir: dir, Debug: true, CC: "gcc", Backend: BackendNative})
+	program, _ := cachedBuild(t, Options{Dir: dir, Debug: true, CC: cc, Backend: BackendNative})
 	if got := debugSections(t, program); !slices.Contains(got, ".debug_line") || !slices.Contains(got, ".debug_frame") {
 		t.Errorf("sections %v", got)
 	}
@@ -221,7 +225,7 @@ func TestDebugObject(t *testing.T) {
 	if err != nil || unit == nil || unit.Val(dwarf.AttrProducer) != producer {
 		t.Fatalf("the first unit is %v (%v)", unit, err)
 	}
-	plain, _ := cachedBuild(t, Options{Dir: dir, CC: "gcc", Backend: BackendNative})
+	plain, _ := cachedBuild(t, Options{Dir: dir, CC: cc, Backend: BackendNative})
 	if got := debugSections(t, plain); len(got) > 0 {
 		t.Errorf("a build without debug information has %v", got)
 	}

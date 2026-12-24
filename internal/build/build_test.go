@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -987,9 +986,7 @@ func TestBuildErrors(t *testing.T) {
 // TestNativeStartsNothing builds a program with the native backend while no
 // program can be found: it needs no C compiler, no assembler and no linker.
 func TestNativeStartsNothing(t *testing.T) {
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("the native backend is for Linux on x86-64")
-	}
+	nativeOnly(t)
 	timeout, err := exec.LookPath("timeout")
 	if err != nil {
 		t.Skip("there is no program timeout to run the result under")
@@ -1008,17 +1005,20 @@ func TestNativeStartsNothing(t *testing.T) {
 		if err != nil || res.Diags.Len() > 0 {
 			t.Fatalf("%s: %v", name, err)
 		}
-		cmd := exec.Command(timeout, "-k", "5", "30", bin)
-		cmd.Env = []string{"VAREMARA_PRINT_FD=1"}
-		out, err := cmd.Output()
-		if err != nil || string(out) != string(want) {
-			t.Errorf("%s: %v, output %q, want %q", name, err, out, want)
+		if hosttest.RunsLinuxAMD64() {
+			cmd := exec.Command(timeout, "-k", "5", "30", bin)
+			cmd.Env = []string{"VAREMARA_PRINT_FD=1"}
+			out, err := cmd.Output()
+			if err != nil || string(out) != string(want) {
+				t.Errorf("%s: %v, output %q, want %q", name, err, out, want)
+			}
 		}
 		symbols, err := os.ReadFile(filepath.Join(work, "kept", "symbols.txt"))
 		if err != nil || !strings.Contains(string(symbols), " .text   main_main\n") || !strings.Contains(string(symbols), " .text   _start\n") {
 			t.Errorf("%s: the list of symbols lacks main_main or _start (%v)", name, err)
 		}
 	}
+	hosttest.LinuxAMD64(t, "the program, which was built and not run,")
 }
 
 // covers c: VR-1537
