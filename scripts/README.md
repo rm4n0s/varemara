@@ -17,7 +17,7 @@ They run on Linux and on macOS, with the bash 3.2 and the tools that macOS has. 
 - `date +%3N` writes `3N`; `%N` is right.
 - `IGNORECASE`, `BEGINFILE` and `ENDFILE` are names like any other for `awk`, which reads the text `"0x1f"` as 31 where GNU's reads 0 (no test finds the last one); `sed '0,/a/d'` and `{,3}` in a regular expression match nothing. The other way round, `\d` in `grep -E` is a digit on a Mac only.
 - `sort`, `tr`, `cut` and `sed` end at a byte that is no UTF-8 (`Illegal byte sequence`), and a pipe hides it without `pipefail`: write `LC_ALL=C` before them for such a text. No test finds this one.
-- `timeout 60 a` waits for ever for a program that does not end at the first signal, as one for x86-64 that Rosetta does not start: write `timeout -k 10 60 a`.
+- `timeout 60 a` waits for ever for a program that does not end at the first signal: write `timeout -k 10 60 a`. A program for x86-64 on a Mac whose Rosetta does not answer ends at no signal at all, SIGKILL included: with `-k` the command `timeout` ends, and the program stays until the Mac is started again and keeps its output open. So the output of such a program goes to a file: `$( )` and a pipe wait for it (no test finds this one).
 - `seq 1 0` counts down, `1 0`, where the one of GNU prints nothing: write `for ((i = 1; i <= n; i++))`.
 - In a language that writes `2,5`, `awk` reads the number `2.5` as `2`. `portable.sh` sets `LC_NUMERIC` and `LC_COLLATE` to `C`, so a script that runs `awk`, `sort` or `comm` reads it, and lists have the same order on every machine.
 

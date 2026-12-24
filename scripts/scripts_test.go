@@ -108,8 +108,8 @@ var linuxOnly = []struct {
 	{"ar with D", regexp.MustCompile(`\bar\s+-?[a-zA-Z]*D[a-zA-Z]*\s`), "ZERO_AR_DATE=1"},
 	{"pidof, setarch, pmap, losetup, ldconfig", regexp.MustCompile(`(^|[|;&(]|\b(then|do|exec)\s)\s*(pidof|setarch|pmap|losetup|ldconfig)\b`), "pgrep -x, a check of on_linux"},
 	{"names from pgrep -a", regexp.MustCompile(`\bpgrep\s+-[a-zA-Z]*a`), "pgrep -fl"},
-	// A program that a Mac cannot start, as one for x86-64 whose Rosetta does not
-	// answer, stays after the first signal, and timeout then waits for it for ever.
+	// timeout waits for ever for a program that the first signal does not end, as one
+	// for x86-64 on a Mac whose Rosetta does not answer; with -k it ends itself.
 	{"timeout without -k", regexp.MustCompile(`(^|[|;&({!]|\b(then|do|else|if|while|until|exec)\s)\s*(\w+=\S*\s+)*(timeout|limited)\s+((-s\s*\S+|--signal=\S+|-[fpv]|--foreground|--preserve-status|--verbose)\s+)*("?\$[^@]|[1-9]|0\.)`), "timeout -k 10 60"},
 }
 
