@@ -183,7 +183,8 @@ func importsCrypto(t *testing.T, dir string) bool {
 
 // TestCompilesTests is TestCompiles for the packages that TestVaremaraTests
 // runs: the library, the tools, the examples and testdata/vtest. "varemara test"
-// builds the program of the tests of each, and runs what noLink made of it.
+// builds the program of the tests of each, and runs what noLink made of it, also
+// in the checked mode.
 func TestCompilesTests(t *testing.T) {
 	cc := noLinkCC(t, "TestVaremaraTests")
 	dirs, passing := testedPackages(t)
@@ -196,6 +197,10 @@ func TestCompilesTests(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			compileTests(t, compiler, cc, dir)
+			// The checked mode has no instructions of one processor (SPEC §22.4).
+			if !slices.ContainsFunc(testutil.ReadFlags(t, dir), func(f string) bool { return strings.HasPrefix(f, "-cpu") }) {
+				compileTests(t, compiler, cc, dir, checkedFlags...)
+			}
 		})
 	}
 }
