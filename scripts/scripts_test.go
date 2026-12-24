@@ -691,6 +691,9 @@ func TestLinuxEvidence(t *testing.T) {
 		{"floors of the library on Linux", "Linux", []string{"coverage-std.sh", "-write-floors", "-from", "runs"}, 0, "std/a ", floors},
 		{"floors in another file on a Mac", "Darwin", []string{"coverage-std.sh", "-write-floors", "-from", "runs", "-floor", "mine.tsv"}, 0, "std/a ", "mine.tsv"},
 		{"strict C", "Linux", []string{"strict-c.sh", "-from", "run.json"}, 0, "with -strict-c: 2 programs built and run, 1 differences\n", ""},
+		{"strict C of a file that is not there", "Linux", []string{"strict-c.sh", "-from", "none.json"}, 2, "strict-c.sh: cannot read none.json\n", ""},
+		{"strict C with a test that does not run", "Linux", []string{"strict-c.sh"}, 2, "strict-c.sh: the test of the programs did not run\n", ""},
+		{"coverage of a directory without counters", "Linux", []string{"coverage.sh", "-from", "runs"}, 2, "coverage.sh: no counters in ", ""},
 		{"strict C without a program", "Linux", []string{"strict-c.sh", "-from", "empty.json"}, 0, "with -strict-c: no program was built and run, so nothing was compared\n", ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

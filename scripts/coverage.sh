@@ -85,6 +85,8 @@ trap 'rm -rf "$work"' EXIT
 if [ -n "$from" ]; then
 	dir=$from
 	[ -d "$dir" ] || { echo "coverage.sh: no directory $dir" >&2; exit 2; }
+	# Without a counter every package would have a share of 0.
+	[ -n "$(find "$dir" -name 'covmeta.*' -print | head -n 1)" ] || { echo "coverage.sh: no counters in $dir" >&2; exit 2; }
 else
 	dir=${counters:-$work/counters}
 	mkdir -p "$dir" || exit 2
