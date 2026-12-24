@@ -49,7 +49,8 @@ function done(code) {
   try {
     process.kill(-proc.pid, "SIGKILL");
   } catch {}
-  rmSync(profile, { recursive: true, force: true });
+  // A process of the browser that is still ending can write there while the directory is removed.
+  rmSync(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
   process.exit(code);
 }
 
