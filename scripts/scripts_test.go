@@ -63,6 +63,20 @@ var linuxOnly = []struct {
 	{"touch -d @seconds", regexp.MustCompile(`\btouch\s+-d\s*["']?@`), "touch -t"},
 	{"tar --sort, --transform", regexp.MustCompile(`\btar\b.*--(sort|transform|owner|group|mtime)`), "a list of sorted names"},
 	{"a limit of ulimit on memory", regexp.MustCompile(`\bulimit\s+-[a-zA-Z]*[vm]`), "a check of uname, and no limit"},
+	// These two do something else on a Mac, and nothing fails.
+	{"mktemp with a text behind the last X: the name is taken as it stands", regexp.MustCompile(`\bmktemp\b.*XXX[^\s"')X]`), "mktemp -d and a name in it"},
+	{"seq that prints nothing when the last number is below the first: it counts down", regexp.MustCompile(`(^|[|;(]|\bin )\s*seq\s`), "for ((i = 1; i <= n; i++))"},
+	{"date -Is", regexp.MustCompile(`\bdate\s+(-u\s+)*-I[a-z]`), "date +%Y-%m-%dT%H:%M:%S"},
+	{"getopt with long flags", regexp.MustCompile(`(^|[|;(]\s*)getopt\s`), "a loop over the arguments"},
+	{"lscpu, free, prlimit, unshare, chrt, ionice, sponge, b2sum", regexp.MustCompile(`(^|[|;&(]|\b(then|do|exec)\s)\s*(lscpu|free|prlimit|unshare|chrt|ionice|sponge|b2sum)\b(\s+[-\w"$|]|$)`), "processors, memory_gb, sha256"},
+	{"/sys", regexp.MustCompile(`(^|[\s"'=<])/sys/`), "a check of uname"},
+	{"bash 4: [[ -v x ]]", regexp.MustCompile(`\[\[\s+(!\s+)?-v\s`), "[ -n \"${x+set}\" ]"},
+	{"bash 4: ${x:0:-1}", regexp.MustCompile(`\$\{\w+:[^:}]+:\s*-`), "${x%?}"},
+	{"bash 4: $BASHPID, which is empty", regexp.MustCompile(`\bBASHPID\b`), "sh -c 'echo $PPID'"},
+	{`bash 4: $'\u00e9', which stays as it is written`, regexp.MustCompile(`\$'[^']*\\[uU]`), "the letter itself"},
+	{"bash 4: exec {fd}>file", regexp.MustCompile(`\{\w+\}[<>]`), "a number"},
+	{"bash 4: read -t with a part of a second", regexp.MustCompile(`\bread\b.*\s-t\s*[0-9]*\.[0-9]`), "whole seconds"},
+	{"bash 4: lastpipe, inherit_errexit", regexp.MustCompile(`\b(lastpipe|inherit_errexit)\b`), "a loop that reads < <(...)"},
 	{"names from pgrep -a", regexp.MustCompile(`\bpgrep\s+-[a-zA-Z]*a`), "pgrep -fl"},
 }
 
@@ -71,6 +85,9 @@ var linuxOnly = []struct {
 // name of the tool and not in the middle of its work.
 var optional = strings.Fields(`go git timeout python3 node readelf objcopy objdump ldd shuf numfmt strace valgrind taskset
 	systemd-run gdb lldb clang-tidy llvm-objdump llvm-readelf llvm-readobj llvm-mc wine docker adb jq csmith creduce frama-c`)
+
+// nanoseconds finds the %N that the date of an older macOS writes as a letter.
+var nanoseconds = regexp.MustCompile(`(?m)^[^#\n]*\bdate\s[^\n]*%N`)
 
 // unasked returns the optional tools that the script runs without asking.
 func unasked(script string) []string {
@@ -152,6 +169,9 @@ func TestAsks(t *testing.T) {
 		if file == "portable.sh" {
 			continue
 		}
+		if text := read(t, file); nanoseconds.MatchString(text) && !regexp.MustCompile(`(?m)^\s*need_clock$`).MatchString(text) {
+			t.Errorf("%s counts nanoseconds with date and does not ask for them: need_clock (portable.sh)", file)
+		}
 		if tools := unasked(read(t, file)); len(tools) > 0 {
 			t.Errorf("%s runs %q and does not ask for them: need %s (portable.sh)", file, tools, strings.Join(tools, " "))
 		}
@@ -199,6 +219,31 @@ func TestRules(t *testing.T) {
 		{`ulimit -n 1000`, false},
 		{`realpath --relative-to=. f`, true},
 		{`ls -A "$dir"`, false},
+		{`f=$(mktemp a.XXXXXX.c)`, true},
+		{`f=$(mktemp "$base/a.XXXXXX") || exit 2`, false},
+		{`for i in $(seq "$n"); do`, true},
+		{`seq -s, 3`, true},
+		{`echo "the seq of it"`, false},
+		{`date -u -Is`, true},
+		{`date -u +%Y-%m-%dT%H:%M:%SZ`, false},
+		{`eval set -- "$(getopt -o a --long b -- "$@")"`, true},
+		{`while getopts ab o; do`, false},
+		{`lscpu | grep name`, true},
+		{`free -g`, true},
+		{`rm -f "$dir/free"`, false},
+		{`cat /sys/devices/system/cpu/present`, true},
+		{`cd "$root/sys/amd64"`, false},
+		{`if [[ -v name ]]; then`, true},
+		{`echo "${x:0:-1}"`, true},
+		{`echo "${x:0:1} ${x: -1}"`, false},
+		{`kill "$BASHPID"`, true},
+		{`echo $'\u00e9'`, true},
+		{`printf %s $'\n\t'`, false},
+		{`exec {fd}>file`, true},
+		{`echo "${out}">file`, false},
+		{`read -r -t 0.5 line`, true},
+		{`read -r -t 5 line`, false},
+		{`shopt -s lastpipe`, true},
 		{`pgrep -af name`, true},
 		{`pgrep -fl name`, false},
 	} {

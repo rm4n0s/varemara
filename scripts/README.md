@@ -2,12 +2,16 @@
 
 The scripts of this repository, one line each.
 
-They run on Linux and on macOS, with the bash 3.2 and the tools that macOS has. What the two systems give in different ways is in `portable.sh`; a tool that is missing is named and the exit code is 2. `go test ./scripts` runs the functions of `portable.sh`, and refuses a script that uses what a Mac lacks or that runs a tool which a machine may not have (`go`, `git`, `timeout`, `readelf`, `clang-tidy` and so on) without asking for it with `need` or `command -v`. Four things fail on a Mac without a word, so a new script is best written without them:
+They run on Linux and on macOS, with the bash 3.2 and the tools that macOS has. What the two systems give in different ways is in `portable.sh`; a tool that is missing is named and the exit code is 2. `go test ./scripts` runs the functions of `portable.sh`, and refuses a script that uses what a Mac lacks or that runs a tool which a machine may not have (`go`, `git`, `timeout`, `readelf`, `clang-tidy` and so on) without asking for it with `need` or `command -v`. Six things fail on a Mac without a word, so a new script is best written without them:
 
 - `\s`, `\w`, `\b`, `\|`, `\+` and `\?` in `sed`, and the first three in `awk`, find nothing: write `[[:space:]]` and `sed -E`. (`grep` knows them.)
 - `${a[-1]}` is empty, with exit code 0: write `${a[${#a[@]}-1]}`.
 - `"${a[@]}"` of an empty array ends a script with `set -u`: ask for `${#a[@]}` first. No test finds this one.
+- `mktemp a.XXXXXX.c` makes a file of that very name, since the letters are not at its end, and fails the second time: write `mktemp -d` and a name in it.
+- `seq 1 0` counts down, `1 0`, where the one of GNU prints nothing: write `for ((i = 1; i <= n; i++))`.
 - In a language that writes `2,5`, `awk` reads the number `2.5` as `2`. `portable.sh` sets `LC_NUMERIC` and `LC_COLLATE` to `C`, so a script that runs `awk`, `sort` or `comm` reads it, and lists have the same order on every machine.
+
+Before step 50.2 no program of Varemara can be linked on a Mac, since the runtime has no layer over the C library of macOS. The scripts that run such programs (`bench-*.sh`, `coverage-std.sh`, `proof.sh`, the modes of tests of `audit-std.sh`) end there with the error of the linker, or record it. Their own work is tested with a compiler in its place (`go test ./scripts`).
 
 What is different on a Mac:
 

@@ -6,6 +6,10 @@
 # 45.6). A file of the page has no backquote, which ends a raw string: the script fails for one.
 # With -check it writes nothing, and fails when page.vare is not what it would write.
 set -eu
+case $#:${1:-} in
+0: | 1:-check) ;;
+*) echo "usage: scripts/play-page.sh [-check]" >&2; exit 2 ;;
+esac
 root=$(cd "$(dirname "$0")/.." && pwd)
 dir="$root/tools/play"
 out="$dir/page.vare"
