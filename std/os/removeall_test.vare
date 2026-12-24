@@ -8,6 +8,7 @@ package os
 
 import (
 	"internal/filepathlite"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -204,7 +205,7 @@ func TestRemoveAllDotDotRaw(t *testing.T) {
 		t.Fatal(err.Message)
 	}
 	err := RemoveAll(in(subsubdir, ".."))
-	if err == nil || !err.HasRoute(RemoveAll.Exist) || text(err, "op") != "unlinkat" || errnoOf(err) != 39 {
+	if err == nil || !err.HasRoute(RemoveAll.Exist) || text(err, "op") != "unlinkat" || errnoOf(err) != runtime.ENOTEMPTY {
 		t.Errorf("RemoveAll of x/y/..: %s", msg(err))
 	}
 	if _, err := Stat(subdir); err != nil {

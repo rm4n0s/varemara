@@ -267,7 +267,7 @@ func TestRootLimits(t *testing.T) {
 
 	// "a/../" many times over: each ".." restarts the walk from the root.
 	long := strings.Repeat("a/../", 300, context.temp)
-	if _, err := r.Open(strings.Concat(context.temp, long, "secret")); err == nil || !err.HasRoute(Root.Open->Root.OpenFile.Failed) || errnoOf(err) != 36 {
+	if _, err := r.Open(strings.Concat(context.temp, long, "secret")); err == nil || !err.HasRoute(Root.Open->Root.OpenFile.Failed) || errnoOf(err) != runtime.ENAMETOOLONG {
 		t.Errorf("Open of 300 restarts: %s", msg(err))
 	}
 	// A few restarts are fine, and so are many steps without restarts.
@@ -281,7 +281,7 @@ func TestRootLimits(t *testing.T) {
 	}
 	// A name that is too long for the system.
 	name := strings.Repeat("n", 300, context.temp)
-	if _, err := r.Open(name); err == nil || !err.HasRoute(Root.Open->Root.OpenFile.Failed) || errnoOf(err) != 36 {
+	if _, err := r.Open(name); err == nil || !err.HasRoute(Root.Open->Root.OpenFile.Failed) || errnoOf(err) != runtime.ENAMETOOLONG {
 		t.Errorf("Open of a name of 300 bytes: %s", msg(err))
 	}
 	// A path of 10000 elements that all stay inside.
@@ -301,7 +301,7 @@ func TestRootLimits(t *testing.T) {
 			t.Fatal(err.Message)
 		}
 	}
-	if _, err := r.Open("l1"); err == nil || !err.HasRoute(Root.Open->Root.OpenFile.Failed) || errnoOf(err) != 40 {
+	if _, err := r.Open("l1"); err == nil || !err.HasRoute(Root.Open->Root.OpenFile.Failed) || errnoOf(err) != runtime.ELOOP {
 		t.Errorf("Open of a chain of 9 links: %s", msg(err))
 	}
 	if f, err := r.Open("l2"); err != nil {

@@ -3,6 +3,7 @@ package os
 import (
 	"io"
 	"io/fs"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -258,7 +259,7 @@ func TestInvalidName(t *testing.T) {
 
 	// A name that is longer than the system takes is its error number.
 	long := strings.Repeat("x", 5000, context.temp)
-	if _, err := Stat(long); err == nil || errnoOf(err) != 36 || text(err, "text") != "file name too long" {
+	if _, err := Stat(long); err == nil || errnoOf(err) != runtime.ENAMETOOLONG || text(err, "text") != "file name too long" {
 		t.Errorf("Stat of a long name: %s", msg(err))
 	}
 }
@@ -291,10 +292,10 @@ func TestPathErrors(t *testing.T) {
 	}
 
 	// Exist: a directory that is there, and one that is not empty.
-	if err := Mkdir(dir, 0777); !IsExist(err) || !err.HasRoute(Mkdir.Exist) || errnoOf(err) != 17 {
+	if err := Mkdir(dir, 0777); !IsExist(err) || !err.HasRoute(Mkdir.Exist) || errnoOf(err) != runtime.EEXIST {
 		t.Errorf("Mkdir: %s", msg(err))
 	}
-	if err := Remove(dir); !IsExist(err) || !err.HasRoute(Remove.Exist) || errnoOf(err) != 39 || text(err, "text") != "directory not empty" {
+	if err := Remove(dir); !IsExist(err) || !err.HasRoute(Remove.Exist) || errnoOf(err) != runtime.ENOTEMPTY || text(err, "text") != "directory not empty" {
 		t.Errorf("Remove: %s", msg(err))
 	}
 
@@ -412,7 +413,7 @@ func TestGetwdErrors(t *testing.T) {
 	if err := Remove(gone); err != nil {
 		t.Fatal(err.Message)
 	}
-	if wd, err := Getwd(context.temp); err == nil || !err.HasRoute(Getwd.NotExist) || !IsNotExist(err) || text(err, "op") != "getwd" || errnoOf(err) != 2 {
+	if wd, err := Getwd(context.temp); err == nil || !err.HasRoute(Getwd.NotExist) || !IsNotExist(err) || text(err, "op") != "getwd" || errnoOf(err) != runtime.ENOENT {
 		t.Errorf("Getwd in a directory that was removed = %q, %s", wd, msg(err))
 	}
 

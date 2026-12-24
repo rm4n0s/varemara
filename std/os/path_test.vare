@@ -7,6 +7,7 @@
 package os
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -42,7 +43,7 @@ func TestMkdirAll(t *testing.T) {
 	if err == nil {
 		t.Fatalf("MkdirAll %q: no error", fpath)
 	}
-	if !err.HasRoute(MkdirAll.Failed) || errnoOf(err) != 20 || text(err, "op") != "mkdir" {
+	if !err.HasRoute(MkdirAll.Failed) || errnoOf(err) != runtime.ENOTDIR || text(err, "op") != "mkdir" {
 		t.Fatalf("MkdirAll %q: %s, errno %d", fpath, err.Route(), errnoOf(err))
 	}
 	if text(err, "path") != fpath {
