@@ -1531,8 +1531,6 @@ VR-1943	front	no test names it yet: step 27.6 named the tests whose comments say
 VR-1958	front	waits for M31 (the safety profile, step 31.3: SP-8)
 VR-1968	front	no test names it yet
 VR-1978	front	waits for step 32.3 (the manifest of a build)
-VR-1996	front	waits for M30 (translation validation)
-VR-1997	front	waits for M30 (translation validation)
 VR-2012	front	waits for M31 (the safety profile, steps 31.1 to 31.3)
 VR-2013	front	waits for M31 (the safety profile, steps 31.1 to 31.3)
 VR-2014	native	waits for M31 (the safety profile, steps 31.1 to 31.3)

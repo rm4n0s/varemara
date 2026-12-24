@@ -2,6 +2,8 @@
 
 What the tests notice of the changes that `cmd/mutants` makes in the Go code of a backend, one at a time (SPEC §22.7): a comparison by its opposite and by its neighbour, an operator by another one, a number by the one above and below it, a condition by `true` and `false`, a `return` by one of zero values, a statement taken out. A change that does not build is not counted. `scripts/mutants.sh <package>` runs them; the tests of a change are those of the package, and then the thirty test programs of `cmd/mutants/programs.txt`, natively, or for the C backend through gcc, also as strict C and in the checked mode.
 
+The validator is counted too, as `check`, with all the packages below `check/` and none of the backends' tests: the tests of a change are those of its packages and of `cmd/varecheck`, with `-short`, so without `check` itself, which builds every test program.
+
 A mutant that is alive says that no test looks at that place. It does not say that the place is wrong, and a share of killed ones says nothing about mistakes that are of another kind than these changes.
 
 ## Results

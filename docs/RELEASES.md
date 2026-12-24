@@ -2,6 +2,23 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
+## 0.12.0 (2026-12-24)
+
+Translation validation, SPEC §22.4 and §22.5 (milestone M30): a second program compares what a backend wrote with the lowered form of the same build.
+
+**What is new**
+
+- **`varecheck`** (steps 30.1 to 30.7), the validator: a program of its own under `check/`, which imports nothing of the compiler and was written from its documents. It reads the lowered form and an executable, an object file or the C of one build, and says for each function and each table of data that it is shown equal to the lowered form, or which block, instruction or line is not. `docs/qualification/VALIDATION.md` says what is shown, what is not, and what is taken for granted.
+- **`-checked` runs it** (step 30.8): `varemara build`, `run` and `test` with `-checked` compile, start the `varecheck` beside the compiler or the one that `-validator <file>` names, and leave no program when something is not shown. `-v` prints the counts.
+- **How much wrong code it reports** is measured (step 30.9): `scripts/check-faults.sh` changes the machine code of thirty programs one instruction at a time, and `scripts/mutants.sh -test` the backends. The numbers are in `VALIDATION.md`.
+- `docs/GUIDE.md` says in "The checked mode" how a build uses it.
+
+**What changes**
+
+- **`varemara version` prints `0.12.0`.**
+- A type larger than 2^50 bytes is an error. The size of `[1 << 62]int` wrapped around to 0, so `new` gave a block without room for it and said that it went well.
+- The C of a release with `-checked` is one file, also with functions of the packages under `std/crypto`.
+
 ## 0.11.2 (2026-12-24)
 
 The backends checked, SPEC §22.4 to §22.7 (milestone M29): a build whose output a second program can compare with what the compiler worked from, and the ways to look for mistakes that no test was written for.

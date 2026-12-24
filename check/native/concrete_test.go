@@ -3,6 +3,7 @@ package native
 import (
 	"encoding/binary"
 	"fmt"
+	"hash/fnv"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -28,6 +29,10 @@ type concrete struct {
 	events []string
 	calls  uint64
 	fault  string
+	// trace has a sum for each call and each write outside of the frame, over it and
+	// all of those before it. running says that the run was stopped.
+	trace   []uint64
+	running bool
 }
 
 const (
@@ -90,6 +95,22 @@ func (c *concrete) write(addr, value uint64, size int) {
 	for i := range size {
 		c.memory[addr+uint64(i)] = byte(value >> (8 * i))
 	}
+	if outside(addr) {
+		c.note(fmt.Appendf(nil, "%x %x %d", addr, value<<(64-8*size), size))
+	}
+}
+
+// outside says whether an address is none of the frame.
+func outside(addr uint64) bool { return addr < concreteStack-1<<20 || addr >= concreteStack }
+
+// note adds something that can be seen from outside to the trace.
+func (c *concrete) note(what []byte) {
+	h := fnv.New64a()
+	if n := len(c.trace); n > 0 {
+		_, _ = h.Write(binary.LittleEndian.AppendUint64(nil, c.trace[n-1]))
+	}
+	_, _ = h.Write(what)
+	c.trace = append(c.trace, h.Sum64())
 }
 
 func (c *concrete) Load(addr *x86.Term, size int) *x86.Term {
@@ -135,6 +156,7 @@ func (c *concrete) Wrong(why string) { c.fault = why }
 
 func (c *concrete) event(format string, args ...any) {
 	c.events = append(c.events, fmt.Sprintf(format, args...))
+	c.note([]byte(c.events[len(c.events)-1]))
 }
 
 // call notes a call with its arguments, and gives the results that some
@@ -174,19 +196,27 @@ func (c *concrete) call(target uint64) {
 	}
 }
 
-// run runs the function to its end, or for some thousand steps. What can be
-// seen of it is what it left in the memory outside its own frame, the calls,
-// and what it returned.
-func (c *concrete) run(f *lowered.Function) string {
+// run runs the function to its end, or for so many steps. What can be seen of it
+// is what it left in the memory outside its own frame, the calls, and what it
+// returned. A jump that is always taken is no step: code that takes
+// one more on its way does the same, and of a loop that does not end just as much
+// is seen. More of them behind each other than the function has instructions go
+// round for ever.
+func (c *concrete) run(f *lowered.Function, limit int) string {
 	pc := 0
 	ended := "still running"
-	for range concreteSteps {
+	for steps, inRow := 0, 0; steps < limit && inRow <= len(c.insts); {
 		if pc >= len(c.insts) {
 			ended = "behind the end"
 			break
 		}
 		inst := &c.insts[pc]
 		pc++
+		if inst.Op == x86.Jmp {
+			inRow++
+		} else {
+			steps, inRow = steps+1, 0
+		}
 		to, jumps := uint64(0), false
 		switch inst.Op {
 		case x86.Jmp:
@@ -237,10 +267,13 @@ func (c *concrete) run(f *lowered.Function) string {
 			break
 		}
 	}
+	c.running = ended == "still running"
+	trace := c.trace
+	defer func() { c.trace = trace }() // without what follows
 	c.event("%s", ended)
 	var left []uint64
 	for addr := range c.memory {
-		if addr < concreteStack-1<<20 || addr >= concreteStack {
+		if outside(addr) {
 			left = append(left, addr)
 		}
 	}
@@ -253,6 +286,14 @@ func (c *concrete) run(f *lowered.Function) string {
 
 // sameWhenRun says whether a function does the same with other code for some
 // random registers and memories.
+//
+// Two runs that end are the same when all that is seen of them is. Of two that are
+// stopped, the code that needs fewer instructions for a turn of its loop has come
+// further: what was seen of one has to be the start of what was seen of the other,
+// and no less than half of it, since a turn that writes or calls and has one
+// instruction less than the other one has at least half of its instructions. Where
+// that does not hold, or one run ends and the other was stopped, both get more time:
+// a loop may end, and what is seen may come behind it.
 func sameWhenRun(low *lowered.Program, img *Image, f *lowered.Function, code, other []byte, addr uint64) bool {
 	a, err := x86.DecodeAll(code, addr)
 	if err != nil {
@@ -263,7 +304,29 @@ func sameWhenRun(low *lowered.Program, img *Image, f *lowered.Function, code, ot
 		return false
 	}
 	for seed := range uint64(12) {
-		if newConcrete(low, img, a, seed).run(f) != newConcrete(low, img, b, seed).run(f) {
+		same := false
+		for steps := concreteSteps; steps <= 9*concreteSteps && !same; steps *= 3 {
+			x, y := newConcrete(low, img, a, seed), newConcrete(low, img, b, seed)
+			seenX, seenY := x.run(f, steps), y.run(f, steps)
+			switch {
+			case x.running && y.running:
+				short, long := x.trace, y.trace
+				if len(short) > len(long) {
+					short, long = long, short
+				}
+				n := len(short)
+				if n > 0 && short[n-1] != long[n-1] {
+					return false
+				}
+				same = 2*n+1 >= len(long)
+			case !x.running && !y.running:
+				if seenX != seenY {
+					return false
+				}
+				same = true
+			}
+		}
+		if !same {
 			return false
 		}
 	}

@@ -2,7 +2,7 @@
 
 `varecheck` compares what a backend wrote in the checked mode with the lowered form of the same build (SPEC §22.5). It is a program of its own under `check/` and `cmd/varecheck`, written from [LOWERED.md](LOWERED.md), [SHAPES-native.md](SHAPES-native.md) and SPEC §21, by somebody who had not read the backends, the assembler or the reader and the writer of the lowered form in the compiler. A test (`check/imports_test.go`) keeps the two apart: neither imports a package of the other. What the operations of the lowered form mean is written down once (`check/meaning`), and both sides of the validator compare with it.
 
-This document says what the validator takes for granted. Each step of M30 adds its part.
+This document says what the validator shows, what it does not, and what it takes for granted. The last part says how much wrong code it reports.
 
 ## How a build uses it
 
@@ -153,3 +153,50 @@ c: 192383 of 192383 functions shown, 551602 tables of data, 609 entries
 The functions that are taken as written are those of the C library, of the runtime's C and assembly files, and of the C and assembly files of the programs.
 
 **How wrong C is found.** `TestWrongC` changes the C of the functions of two programs at one place after the other: another operation, another type or cast, another number, operands swapped, a statement taken out or twice, a condition turned round, a flag not asked, not set or taken for another one, another field, function or pointer. The validator reports all of them but one, `x != y` with its sides swapped, which is the same question. `TestWrongFile` and `TestWrongEnd` change what stands outside of the functions, and `TestNotInSubset` has C that the grammar does not have.
+
+## How much wrong code it reports
+
+Two measurements say how much of what is wrong the validator notices (step 30.9). Both use the thirty test programs of `cmd/mutants/programs.txt`, which go through the most of a backend in little time.
+
+### Changed machine code
+
+`scripts/check-faults.sh` takes every function that the thirty programs have, those of the library included, each once; it changes the machine code at one place after the other with `check/faults`, and compares each result with the lowered form. All the changes are some 7.4 million and take about 27 hours of one processor, so the numbers are those of every 23rd change of each function: `scripts/check-faults.sh -sample 23`, the code of step 30.9, 2026-12-24, 30 programs, 2445 functions.
+
+| Change | Changes | Reported | Makes no difference |
+|---|---|---|---|
+| another register | 163588 | 157237 | 6351 |
+| operands swapped | 4255 | 2543 | 1712 |
+| another size | 30407 | 30202 | 205 |
+| the opposite condition | 917 | 917 | 0 |
+| another operation | 28354 | 28191 | 163 |
+| a neighbouring place | 43290 | 43049 | 241 |
+| another number | 14616 | 14409 | 207 |
+| a jump to a neighbour | 3184 | 1991 | 1193 |
+| taken out | 34089 | 31675 | 2414 |
+| all | 322700 | 310214 | 12486 |
+
+The validator reports 96.1% of them. The others make no difference: the code runs with numbers in place of terms before and after the change, twelve times with other registers and another memory, and what can be seen from outside is the same (`sameWhenRun` in `check/native/concrete_test.go`). A change that is not reported and does make a difference is a hole, and the test fails; there was none (28 that an earlier form of the comparison took for one were decided again: `docs/IMPLEMENTED.md`, 30.9). Twelve runs are no proof.
+
+`-list FILE` writes down what is left. Nobody has read all of it: it falls into some 150 pairs of an instruction before and after the change, and Claude has read about forty examples with the code around them. These are the reasons that they have:
+
+- **A number that is added is 0, or one that is multiplied by is 0 or 1.** The address of the first field of a struct is worked out with `mov ecx, 0` and `add rax, rcx`, and the first element of an array with an index of 0. Without the addition, or with its result in a register that nobody reads, `rax` is the address already. That is most of "another register", "operands swapped" and "taken out".
+- **The register has the value already.** Behind `lea rax, [rbp - 88]` and a copy to that address the same `lea` stands again; a register that is loaded from the frame has the same word as another one, since a call got two zeros or the same address twice.
+- **The value is as wide already.** `movzx eax, al` behind `sete al` or behind a load of one byte, `mov ecx, eax` for the address of a constant, which is below 4 GB in an executable.
+- **The same question.** `cmp` of two values with its sides swapped in front of "equal"; `test rax, rax` behind an operation that has set the flags of the same value; a comparison of two constants that are not equal, with a neighbouring number; `sub` or `xor` for `cmp` when nobody reads the register afterwards.
+- **Code that no way leads to.** The `leave` and `ret` behind a `return`, a jump behind them, the end of a function behind a loop without an end, and the side of an `if` whose condition is constant.
+- **A jump to a neighbour of its target** where the instruction between the two is a jump to the target, or loads what a register has already.
+- **Constants for which both do the same.** A shift by a constant 1 for one by `cl`; a shift by a constant of 64 or more, whose result the next instructions make 0; `je` behind a comparison of a constant divisor with -1, and the `neg` that it would lead to.
+
+### Changed backends
+
+`scripts/mutants.sh <package> -sample N -test 'scripts/validator-alone.sh native -log FILE -right DIR'` changes the Go code of a backend at one place after the other (SPEC §22.7) and asks `varecheck` alone: the changed compiler compiles the thirty programs with `-checked`, and nothing runs. These are samples: every 80th change of `internal/native` and every 28th of `internal/cgen` (with `c` in place of `native`), without those that do not build; the code of step 30.9, 2026-12-24.
+
+| Backend | Changes | Reported | The compiler failed | Another output, not reported | The same output |
+|---|---|---|---|---|---|
+| `internal/native` | 135 | 13 | 6 | 5 | 111 |
+| `internal/cgen` | 112 | 25 | 8 | 8 | 71 |
+
+- **The share of all changes that the validator alone reports** is 9.6% for the native backend and 22.3% for the C backend. With samples of this size it can be off by 5 and by 8 points. There is no floor for it.
+- **The same output** says that all thirty programs came out byte for byte as from the right compiler, so there is nothing that could be reported. Most of the native backend is code that a build with `-checked` does not reach: the vectors, the generator of the ordinary mode, the debug information, instructions that `asm` files alone may use, the messages. The tests of the backends are there for those (`MUTATION.md`).
+- **The compiler failed** where it panicked, refused its own code, or did not end in time (one of the C backend). For another one of the C backend the run says only that it failed. The validator has seen no wrong program there.
+- **Of the changes that came out in a program,** the validator reported 13 of 18 and 25 of 33. What the 5 and the 8 others change in the programs has not been read yet: each makes no difference, or is a hole of the validator, and it is not known which.

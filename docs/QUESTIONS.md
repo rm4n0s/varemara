@@ -7893,3 +7893,30 @@ A type had no largest size. The size of `[1 << 62]int` wrapped around to 0, so `
 **What I chose.** A type has at most 2^50 bytes, which is Go's limit on the same machines, and a larger one is an error where it is written: `type [4611686018427387904]int is larger than the address space`. A part that is too large itself is reported alone, not again with the struct that holds it; an instance of a generic is checked with its types. Every type below the limit is allowed: `new` returns nil and `false` for one that the machine has no room for, and a variable of a package that is larger than 2 GB is still refused when the program is linked.
 
 **If you choose otherwise.** The limit is `MaxSize` in `internal/types/sizes.go` and in `std/vare/types/sizes.vare`.
+
+## 956. What `varecheck` alone notices of a changed backend (2026-12-24, step 30.9)
+
+**The question.** The step asks for the share of the changes of `internal/native` and `internal/cgen` that the validator alone reports, with `varecheck` over the thirty programs as the only test. A test that builds programs and compares them also fails when the compiler itself does: it panics, does not end, or refuses its own code. That is no wrong output, and the validator has seen nothing. The two backends have more than 15,000 changes, and each needs a compiler of its own and thirty programs.
+
+**What I chose.**
+- **Only what `varecheck` says counts for it.** `scripts/validator-alone.sh` is the command of the measurement: it compiles the thirty programs with `-checked`, hands each to `varecheck`, and stops there. No program runs and no C compiler starts. A compiler that fails is a column of its own in `VALIDATION.md`.
+- **A sample.** Every so many changes, over all the files of a backend, and `VALIDATION.md` names the number and how far such a share can be off. The verdicts are kept, so a run with a smaller number goes on from them.
+- **Changes that make no other output are a column of their own.** The script keeps the sum of what the right compiler writes for each program. Nobody who reads the outputs could notice such a change: it is in code that the checked mode does not reach (vectors, the generator of the ordinary mode, debug information) or that these programs do not.
+
+**If you choose otherwise.** `scripts/mutants.sh internal/native -test 'scripts/validator-alone.sh native -log FILE'` without `-sample` makes all of them; it takes days on this machine.
+
+## 957. The mutants of the validator itself (2026-12-24, step 30.9)
+
+**The question.** The step asks for the mutants of `check/` with the floor of 90%. The validator has some 10,700 changes, and the tests of each build programs and look at the validator's answers for thousands of changed instructions: in the way of `scripts/mutants.sh` that is days.
+
+**What I chose.** The step gives the script the package `check`, with the tests of its packages and of `cmd/varecheck`, and records no row. The tests that `check/` lacked, and the count itself, are commits behind this step (`M30 fix: ...`), and the row of `MUTATION.md` comes with them, for the commit that it was counted on (44255624 on the branch `fix/m30-check-tests`: 9779 changes, 9501 noticed, 1 not, 277 the same program). The commit of this step has not been counted, and its share is lower: it lacks the 79 test functions that were written for that row.
+
+**If you choose otherwise.** `scripts/mutants.sh check -record` makes the count in the way of the other packages.
+
+## 958. Who decides that changed machine code does the same (2026-12-24, step 30.9)
+
+**The question.** Each change that the validator does not report is to be looked at: it makes no difference, or the validator has a hole. The thirty programs have some 7.4 million changes, and of every 23rd alone 12,486 are left over: nobody reads them one by one.
+
+**What I chose.** `TestFaults` decides it by running both pieces of code with the validator's model of the instructions, twelve times with other registers and another memory, and comparing the calls, what is written outside of the frame, and the result. A difference is a hole, and the test fails. Of what is left Claude has read about forty examples, over the most frequent pairs of instructions, and `VALIDATION.md` has their reasons. Twelve runs are no proof: a change that shows itself for a rare value only would be taken for one that makes no difference. The validator, which looks at all values, would have to be wrong at the same place for that to hide something.
+
+**If you choose otherwise.** `sameWhenRun` in `check/native/concrete_test.go` has the number of the runs; `scripts/check-faults.sh -list FILE` writes the changes that are left.

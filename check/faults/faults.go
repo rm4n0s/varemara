@@ -6,6 +6,7 @@ package faults
 
 import (
 	"encoding/binary"
+	"iter"
 	"slices"
 
 	"github.com/rm4n0s/varemara/check/x86"
@@ -31,8 +32,20 @@ func Kinds() []string {
 // out: the validator refuses the one at its first step, and the other is no
 // fault.
 func All(code []byte, addr uint64, insts []x86.Inst) []Fault {
-	var list []Fault
+	return slices.Collect(Every(1, code, addr, insts))
+}
+
+// Every makes the faults of All one after the other, but only each n-th.
+func Every(n int, code []byte, addr uint64, insts []x86.Inst) iter.Seq[Fault] {
+	return func(yield func(Fault) bool) { every(n, code, addr, insts, yield) }
+}
+
+func every(nth int, code []byte, addr uint64, insts []x86.Inst, yield func(Fault) bool) {
+	count, more := 0, true
 	for i := range insts {
+		if !more {
+			return
+		}
 		inst := &insts[i]
 		at := int(inst.Addr - addr)
 		old := code[at : at+inst.Len]
@@ -46,9 +59,12 @@ func All(code []byte, addr uint64, insts []x86.Inst) []Fault {
 			if err != nil || kind != "taken out" && len(now) != 1 || now[0].String() == inst.String() {
 				return
 			}
+			if count++; !more || (count-1)%nth != 0 {
+				return
+			}
 			whole := slices.Clone(code)
 			copy(whole[at:], b)
-			list = append(list, Fault{Kind: kind, Index: i, Was: inst.String(), Is: now[0].String(), Code: whole})
+			more = yield(Fault{Kind: kind, Index: i, Was: inst.String(), Is: now[0].String(), Code: whole})
 		}
 		one(inst, old, add)
 		if (inst.Op == x86.Jmp || inst.Op == x86.Jcc || inst.Op == x86.Call) && inst.ImmLen > 0 {
@@ -69,7 +85,6 @@ func All(code []byte, addr uint64, insts []x86.Inst) []Fault {
 			}
 		}
 	}
-	return list
 }
 
 // one makes the faults of an instruction that need no other one.
