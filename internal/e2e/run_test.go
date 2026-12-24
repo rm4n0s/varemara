@@ -43,7 +43,7 @@ const (
 // built natively for Linux on arm64 too. Where a sysroot or a cross compiler for Linux on arm64 is named,
 // every program is built for it too, and run by the emulator.
 // covers: VR-1379
-// covers native: VR-3335 VR-3341 VR-3343
+// covers native-arm64: VR-3335 VR-3341 VR-3343
 // covers c: VR-2090 VR-3144
 func TestRun(t *testing.T) {
 	// The directory of each program, under its name in the test.

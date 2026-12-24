@@ -42,7 +42,8 @@ var libraryWays = []struct {
 // way, compiles the program of C beside it with the header, links the two, and
 // compares what the program prints: the start of a library runs once, before the
 // function main of C.
-// covers: VR-3307 VR-3309 VR-3310 VR-3311 VR-3312 VR-3313 VR-3315 VR-2114
+// covers native: VR-3307 VR-3309 VR-3310 VR-3311 VR-3312 VR-3313 VR-3315 VR-2114
+// covers c: VR-3307 VR-3309 VR-3310 VR-3311 VR-3312 VR-3313 VR-3315 VR-2114
 func TestLibraries(t *testing.T) {
 	entries, err := os.ReadDir(libDir)
 	if err != nil {
@@ -75,7 +76,7 @@ func TestLibraries(t *testing.T) {
 // libraries are of code that lies at any address, and the program of C calls them in
 // the emulator. Where the C compiler has no shared C library, a loader in the program
 // takes the place of the one of the system (testdata/e2e/arm64-library/load.c).
-// covers native: VR-3346
+// covers native-arm64: VR-3346 VR-3307 VR-3309 VR-3310 VR-3311 VR-3312 VR-3313 VR-3315 VR-2114
 func TestLibrariesARM64(t *testing.T) {
 	cc, shared := testutil.CrossC(t)
 	runner := testutil.Runner(t, "linux/arm64")

@@ -22,7 +22,7 @@ const (
 
 // smithWays returns the ways in which a random program is built and compared
 // (SPEC §22.7), of the file that the script reads too, but for those that this
-// machine has no compiler for. The first one is the reference.
+// machine has no compiler or no emulator for. The first one is the reference.
 func smithWays(t *testing.T) []testutil.Variant {
 	t.Helper()
 	data, err := os.ReadFile("../../scripts/smith-ways.txt")
@@ -31,8 +31,8 @@ func smithWays(t *testing.T) []testutil.Variant {
 	}
 	var ways []testutil.Variant
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
-	if len(lines) != 11 {
-		t.Fatalf("smith-ways.txt has %d ways, want 11", len(lines))
+	if len(lines) != 12 {
+		t.Fatalf("smith-ways.txt has %d ways, want 12", len(lines))
 	}
 	for _, line := range lines {
 		words := strings.Fields(line)
@@ -46,6 +46,13 @@ func smithWays(t *testing.T) []testutil.Variant {
 				t.Logf("%s: %s is not installed", way.Name, words[i+1])
 				continue
 			}
+		}
+		if i := slices.Index(words, "-target"); i > 0 {
+			cross := testutil.NativeCrossVariants(t)
+			if len(cross) == 0 { // it says why
+				continue
+			}
+			way.Target = words[i+1]
 		}
 		ways = append(ways, way)
 	}
@@ -82,7 +89,7 @@ func TestOpenIssues(t *testing.T) {
 	}
 }
 
-// TestSmith builds and runs each program of testdata/smith in the eleven ways of
+// TestSmith builds and runs each program of testdata/smith in the twelve ways of
 // SPEC §22.7, and compares all that it prints and its exit code with those of the
 // first way.
 // covers: VR-2005 VR-2007
@@ -147,7 +154,7 @@ func firstDifference(a, b testutil.Outcome) string {
 // TestSmithScript runs scripts/smith.sh for two programs in three ways, and with a
 // compiler that is wrong in one of them: a program that does something else there,
 // one that it refuses and one that does not end are each counted and kept.
-// covers: VR-2005 VR-3164 VR-3165
+// covers: VR-2005 VR-3164 VR-3165 VR-3357
 func TestSmithScript(t *testing.T) {
 	if !testutil.Native() {
 		t.Skip("the native backend writes no programs for this machine")
@@ -222,6 +229,27 @@ func TestSmithScript(t *testing.T) {
 			}
 		})
 	}
+	t.Run("in an emulator", func(t *testing.T) {
+		if len(testutil.NativeCrossVariants(t)) == 0 {
+			t.Skip("there is no emulator for arm64")
+		}
+		// The machine may start such a program without a word, so the emulator tells.
+		emulator := testutil.Runner(t, "linux/arm64").Command[0]
+		tools := t.TempDir()
+		mark := filepath.Join(tools, "mark")
+		if err := os.WriteFile(filepath.Join(tools, "qemu-aarch64-static"), []byte("#!/bin/sh\necho >> '"+mark+"'\nexec '"+emulator+"' \"$@\"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(smithScript, "-programs", "2", "-from", "1", "-ways", "native native-arm64", "-keep", filepath.Join(t.TempDir(), "keep"), "--", "-size", "20")
+		cmd.Env = append(os.Environ(), "VAREMARA="+compiler, "PATH="+tools+":"+os.Getenv("PATH"))
+		out, err := cmd.CombinedOutput()
+		if want := "programs: 2   ways: 2   differences: 0   refused by the compiler: 0   too slow: 0\n"; err != nil || string(out) != want {
+			t.Errorf("%v\n%swant\n%s", err, out, want)
+		}
+		if marks, err := os.ReadFile(mark); err != nil || len(marks) != 2 {
+			t.Errorf("the emulator started %d programs, want 2 (%v)", len(marks), err)
+		}
+	})
 	t.Run("a wrong flag", func(t *testing.T) {
 		for _, args := range [][]string{{}, {"-minutes"}, {"-minutes", "x"}, {"-programs", "1", "-ways", "none"}, {"-seed", "7"}} {
 			out, err := exec.Command(smithScript, args...).CombinedOutput()

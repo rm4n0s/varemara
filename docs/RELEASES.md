@@ -2,6 +2,31 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
+## 0.15.0 (not released yet)
+
+Native programs for Linux on arm64, SPEC §23.5 (milestone M36): the native backend writes them itself, from any machine.
+
+**What is new**
+
+- **`-target linux/arm64 -backend native`** (steps 36.1 to 36.5) writes the machine code and the executable for arm64, without a C compiler, an assembler or a linker. `run` and `test` start the program in `qemu-aarch64-static`, or through the command of `-exec`. `varemara version -targets` says `linux/arm64: native`.
+- **C and libraries** (step 36.6): a program that uses C, and `-lib static` and `-lib shared`, are an object file that the C compiler for arm64 links (`-cc`, or clang with `-sysroot`).
+- **Vectors with NEON** (step 36.7): a type of `simd` uses the vector registers, which every arm64 processor has, also in a build through C. `-cpu` and `cpu.Has` know the features `aes`, `sha1`, `sha2` and `pmull`, and `simd.AESEnc` and `simd.CLMul` are instructions in a function that may use them.
+- **Files of assembly for arm64** (step 36.2) have the names and the instructions of Arm's manual, the destination first and an address in brackets.
+- **`-debug`, `os/signal`, `reflect.Value.Call` and the CPU profile** (step 36.9) for native programs for arm64. `gdb` reads the first over the stub of the emulator or on the machine.
+- **`varemara stack`, `-stack-limit` and `-flow`** (step 36.8) for native programs for arm64: the most stack that a program can use, and the calls and loops with their addresses.
+- **The evidence** (step 36.8): `docs/qualification/TRACE.md` has a column for arm64, the random programs run natively for it, `docs/qualification/MUTATION.md` has what the tests notice of changes in its code generator, and `scripts/repro-hashes.sh` writes the hashes of thirty programs for a comparison with another machine.
+
+**What was tried, and where.** Every test program and every package of the library ran in the emulator `qemu-aarch64-static` on x86-64. Nothing ran on an arm64 processor. No time of a program for arm64 was measured, and so no version with vectors either: each begins at the length that was measured on x86-64.
+
+**What changes**
+
+- **`varemara version` prints `0.15.0`.**
+
+**What stays out**
+
+- **`-checked` with the native backend** knows x86-64 only. Through C (`-backend c`) the checked mode is there for arm64.
+- Android (`android/arm64`) natively, which waits for M35.
+
 ## 0.13.1 (not released yet)
 
 The ground for other systems, SPEC §23.1 to §23.3 (milestone M34): programs for Linux on arm64, files for one system, and libraries for an app.

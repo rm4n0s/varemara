@@ -189,6 +189,19 @@ The script itself marks a row noisy (the last column), and these are what it mar
 - **The C build.** `gcc` takes 3% to 10% more processor time with `-g` at `-O0` (2.6% for 1,000 functions, 6.6% for 10,000; 9.6% for 50,000 in a noisy row), and 19% to 24% more at `-O2` (24.3%, 24.3%, 20.1% and 18.6%), and its peak of memory 24% to 35% more.
 - **The choice of §25.5.** `build` writes the information and `run` and `test` do not. For the native backend the information costs 4% to 8% of a build that takes from 0.2 seconds (1,000 functions) to 6 to 10 seconds (50,000), and 38% of the file: a few hundredths of a second for a program of a thousand functions, which is why leaving it out of `run` and `test` saves little time and why writing it by default in `build` costs little. Through C with `-release` it costs a fifth of the time of the C compiler and a file three times as large, which is a reason to write `-no-debug` when a release is made (QUESTIONS 745).
 
+## A native build for each processor (step 36.8)
+
+`scripts/bench-compile.sh -targets -runs 5 1000 10000`: the generated program that the other tables here build, with 1,000 and with 10,000 functions, natively for each processor, without debug information and with an empty cache each time. The times are what the compiler used of the processor, the median of five builds, which came in turn; "machine code" is the stage of that name in `-timings`, on the wall. The last column is what the program prints, the one for arm64 in its emulator: it is the same.
+
+| functions | for | time of the processor, ms | from, to | machine code, ms | executable, KB | prints |
+|---|---|---|---|---|---|---|
+| 1000 | `linux/amd64` | 690 | 659, 740 | 188.8 | 654 | `3676812541002171996` |
+| 1000 | `linux/arm64` | 700 | 630, 760 | 110.0 | 666 | `3676812541002171996` |
+| 10000 | `linux/amd64` | 3690 | 3650, 3719 | 1235.8 | 6192 | `6939453045557162392` |
+| 10000 | `linux/arm64` | 3639 | 3620, 3890 | 1393.9 | 6353 | `6939453045557162392` |
+
+**The machine had a load of 89 on 16 processors** while this was measured, so compare the two rows of one size with each other and nothing with the tables above. The stage of the machine code is on the wall and says little here. By the time of the processor a build for arm64 costs what one for x86-64 does: the difference is smaller than that between two builds of the same program. Its executable is 2% to 3% larger. How fast the programs run was not measured: there was no arm64 processor, and the times of an emulator say nothing about one.
+
 ## What `varemara routes` costs (steps 63.4 and 63.9)
 
 `scripts/bench-routes.sh -runs 3` with the compiler of 0.8.12 after step 63.8, on the packages of `testdata/coverage/matrix`, on 16 processors (the load is that of each row). "test" is `varemara test` with a warm cache, where the program of the tests comes from the cache and the tests run; "-evidence" is the same with `-evidence FILE`, whose program is another one, cached in the same way; "program" is the size of the native program of the tests (`.text`, `.rodata`, `.data` from `-keep`) without and with evidence; "routes" is `varemara routes -json -html` with a warm cache. Each time is the median of three runs: wall, processor, peak of memory.

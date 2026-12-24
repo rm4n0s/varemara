@@ -24,7 +24,7 @@ const (
 	flagsFile      = "flags"       // more flags for "varemara build", one a line
 	tsanFile       = "tsan"        // the program starts threads: it is built with the thread sanitizer too
 	simdFile       = "simd"        // the program has vectors: it is built with -no-simd too
-	cpuFile        = "cpu"         // features that the processor needs for the program, as -cpu takes them: without one the test is skipped
+	cpuFile        = "cpu"         // features that the processor needs for the program, as -cpu takes them: without one of its kind the test is skipped
 	skipNativeFile = "skip-native" // the native backend cannot build the program yet; the file names the step after which it can
 	wantCoverFile  = "want.cover"  // the profile of its counters (SPEC §22.3): the program is run with VAREMARA_COVER_FILE, and its flags have -cover
 )
@@ -435,10 +435,14 @@ func programFlags(t testing.TB, dir string) []string {
 	return flags
 }
 
-// needCPU skips the test when the processor lacks a feature of the file "cpu"
-// of the test program in dir: "aes, pclmul" (SPEC §5.4).
+// needCPU skips the test when the test program in dir is not for the processor of this
+// machine (its file "skip-targets"), and when the processor lacks a feature of its file
+// "cpu": "aes, pclmul" (SPEC §5.4).
 func needCPU(t testing.TB, dir string) {
 	t.Helper()
+	if why := notFor(t, dir, runtime.GOARCH); why != "" {
+		t.Skip(why)
+	}
 	list := strings.TrimSpace(string(readOptional(t, filepath.Join(dir, cpuFile))))
 	if list == "" {
 		return
@@ -451,7 +455,7 @@ func needCPU(t testing.TB, dir string) {
 	if err != nil {
 		t.Skipf("%s needs %s, and this system does not say what its processor has: %v", dir, need, err)
 	}
-	if missing := need &^ have; missing != 0 {
+	if missing := need.On(runtime.GOARCH) &^ have; missing != 0 {
 		t.Skipf("%s needs a processor with %s", dir, missing)
 	}
 }

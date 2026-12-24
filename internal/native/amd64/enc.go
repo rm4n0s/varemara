@@ -7,6 +7,7 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/native/fix"
+	"github.com/rm4n0s/varemara/internal/native/walk"
 )
 
 // FixKind says how the bytes of a Fixup are filled in.
@@ -54,8 +55,8 @@ type Buf struct {
 	avx     bool   // see SetAVX
 	vecLen  VecLen // see SetVecLen
 	stack   depth
-	track   bool       // backs is wanted
-	backs   []backJump // the jumps to code in front of them
+	track   bool            // backs is wanted
+	backs   []walk.BackJump // the jumps to code in front of them
 }
 
 // Len returns the number of bytes so far, which is the position of the next
@@ -80,6 +81,10 @@ func (b *Buf) SetAVX(on bool) { b.avx, b.vecLen = on, L128 }
 // SetVecLen says how long the vectors are that those methods work on when
 // they write a VEX prefix (SetAVX). Without one it must be L128.
 func (b *Buf) SetVecLen(l VecLen) { b.vecLen = l }
+
+// TrackBacks forgets the jumps back that it noted, and says whether it notes those that
+// come.
+func (b *Buf) TrackBacks(on bool) { b.track, b.backs = on, b.backs[:0] }
 
 // NewLabel returns a label that has no place yet.
 func (b *Buf) NewLabel() Label {
@@ -138,7 +143,7 @@ func (b *Buf) FinishLabels() error {
 func (b *Buf) branch(long opcode, short byte, l Label) {
 	info := &b.labels[l-1]
 	if b.track && info.at >= 0 && short != 0 { // a call of a label has no short form
-		b.backs = append(b.backs, backJump{int32(len(b.Code)), info.at})
+		b.backs = append(b.backs, walk.BackJump{At: int32(len(b.Code)), To: info.at})
 	}
 	if info.at >= 0 && short != 0 {
 		if d := int(info.at) - (len(b.Code) + 2); d >= math.MinInt8 {

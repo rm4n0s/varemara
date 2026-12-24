@@ -99,7 +99,7 @@ const opCount = 42
 
 // TestIntegers works out every operation on every pair of edges, for every
 // integer type, and compares the results with Go's.
-// covers native: VR-3336 VR-3339
+// covers native-arm64: VR-3336 VR-3339
 func TestIntegers(t *testing.T) {
 	tests := []struct {
 		name string

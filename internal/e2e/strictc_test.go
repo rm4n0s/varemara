@@ -536,6 +536,7 @@ func releases(t *testing.T, flags []string) {
 // lets a C compiler take the end of it for granted (6.8.5, paragraph 6). clang -O2
 // left this one out of strict C.
 // covers native: VR-3153
+// covers native-arm64: VR-3153
 // covers c: VR-3153
 func TestEndlessLoop(t *testing.T) {
 	compiler := testutil.BuildCompiler(t)
@@ -549,6 +550,11 @@ func TestEndlessLoop(t *testing.T) {
 		ways = append(ways, []string{"-backend", "c", "-cc", cc, "-release"}, []string{"-cc", cc, "-strict-c"}, []string{"-cc", cc, "-strict-c", "-release"},
 			[]string{"-backend", "c", "-cc", cc, "-checked"}, []string{"-backend", "c", "-cc", cc, "-checked", "-release"})
 	}
+	t.Run("native-arm64", func(t *testing.T) {
+		t.Parallel()
+		runner := testutil.Runner(t, "linux/arm64")
+		endless(t, compiler, dir, []string{"-backend", "native", "-target", "linux/arm64"}, "5", runner.Command)
+	})
 	for _, flags := range ways {
 		t.Run(strings.Join(flags, " "), func(t *testing.T) {
 			t.Parallel()
@@ -558,16 +564,23 @@ func TestEndlessLoop(t *testing.T) {
 			if i := slices.Index(flags, "-cc"); i >= 0 {
 				testutil.NeedCC(t, flags[i+1])
 			}
-			program := filepath.Join(t.TempDir(), "program")
-			args := append([]string{"build", "-no-cache", "-o", program}, flags...)
-			if out, err := exec.Command(compiler, append(args, dir)...).CombinedOutput(); err != nil {
-				t.Fatalf("build: %v\n%s", err, out)
-			}
-			cmd := exec.Command("timeout", "-k", "1", "2", program)
-			out, _ := cmd.CombinedOutput()
-			if code := cmd.ProcessState.ExitCode(); code != 124 || len(out) > 0 {
-				t.Errorf("the loop ends: exit code %d, %q", code, out)
-			}
+			endless(t, compiler, dir, flags, "2", nil)
 		})
+	}
+}
+
+// endless builds the program in dir and fails the test when it ends within the seconds. An
+// emulator stands in front of a program for another machine.
+func endless(t *testing.T, compiler, dir string, flags []string, seconds string, emulator []string) {
+	t.Helper()
+	program := filepath.Join(t.TempDir(), "program")
+	args := append([]string{"build", "-no-cache", "-o", program}, flags...)
+	if out, err := exec.Command(compiler, append(args, dir)...).CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%s", err, out)
+	}
+	cmd := exec.Command("timeout", append(append([]string{"-k", "1", seconds}, emulator...), program)...)
+	out, _ := cmd.CombinedOutput()
+	if code := cmd.ProcessState.ExitCode(); code != 124 || len(out) > 0 {
+		t.Errorf("the loop ends: exit code %d, %q", code, out)
 	}
 }

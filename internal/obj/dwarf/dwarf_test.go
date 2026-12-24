@@ -369,7 +369,7 @@ func TestWideFrames(t *testing.T) {
 
 // TestFramesARM64: the frames of arm64 have a size of their own each, and the registers
 // of the caller lie at the lower end.
-// covers native: VR-3351 VR-3352
+// covers native-arm64: VR-3351 VR-3352
 func TestFramesARM64(t *testing.T) {
 	p := &Program{Name: "a.vare", Files: []string{"a.vare"}, ARM64: true, Funcs: []Func{
 		{

@@ -95,12 +95,15 @@ func (g *Gen) call(dst lower.Place, fn lower.Expr, exprs []lower.Expr) {
 	}
 	switch {
 	case named:
+		g.flow.Call(b.Len(), name.Fn)
 		b.CallSym(g.syms.Symbol(name.Fn))
 	case simple:
 		g.simpleTo(X16, fn)
+		g.flow.Call(b.Len(), nil)
 		b.CallR(X16)
 	default:
 		g.load(lower.Uint64Type, X16, target)
+		g.flow.Call(b.Len(), nil)
 		b.CallR(X16)
 	}
 

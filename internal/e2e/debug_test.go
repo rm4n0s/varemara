@@ -167,7 +167,7 @@ func TestDebugGDB(t *testing.T) {
 // TestDebugGDBARM64 is TestDebugGDB for arm64: the emulator runs the program and does what
 // gdb asks for (its flag -g), so gdb joins a program that has started in the place of
 // starting it. The golden files are want-arm64.txt.
-// covers native: VR-3351
+// covers native-arm64: VR-2354 VR-2357 VR-2360 VR-3351
 func TestDebugGDBARM64(t *testing.T) {
 	flags := testutil.NativeCrossVariants(t)
 	if len(flags) == 0 {

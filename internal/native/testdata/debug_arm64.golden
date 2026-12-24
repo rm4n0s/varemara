@@ -1,0 +1,69 @@
+test a.vare [a.vare b.vare]
+main.lines 0:2 from 0x10 to 0x7c
+  line 0x10 0:2 start false cold false
+  line 0x34 0:4 start true cold false
+  line 0x3c 0:5 start false cold false
+  line 0x54 0:6 start false cold false
+  line 0x5c 1:6 start false cold false
+  line 0x64 0:9 start false cold false
+  line 0x78 0:9 start false cold true
+  frame 0x10 0
+  frame 0x14 5
+  frame 0x18 1
+  frame 0x1c 2
+  frame 0x70 5
+  frame 0x74 0
+  frame 0x78 2
+  variable c at 16 param true indirect false wide false from 0x0 to 0x0: 2 int size 8 len 0
+  variable n at 24 param false indirect false wide false from 0x34 to 0x4c: 2 int size 8 len 0
+main.nameless -1:0 from 0x80 to 0xac
+  line 0x90 0:31 start true cold false
+  frame 0x80 0
+  frame 0x84 5
+  frame 0x88 1
+  frame 0x8c 2
+  frame 0xa4 5
+  frame 0xa8 0
+  frame 0xac 2
+main.none -1:0 from 0xb0 to 0xc8
+  frame 0xb0 0
+  frame 0xb4 5
+  frame 0xb8 1
+  frame 0xbc 2
+  frame 0xc0 5
+  frame 0xc4 0
+  frame 0xc8 2
+main.again 1:2 from 0xd0 to 0x13c
+  line 0xd0 1:2 start false cold false
+  line 0xf4 1:4 start true cold false
+  line 0xfc 1:5 start false cold false
+  line 0x114 1:6 start false cold false
+  line 0x124 1:9 start false cold false
+  line 0x138 1:9 start false cold true
+  frame 0xd0 0
+  frame 0xd4 5
+  frame 0xd8 1
+  frame 0xdc 2
+  frame 0x130 5
+  frame 0x134 0
+  frame 0x138 2
+  variable c at 16 param true indirect false wide false from 0x0 to 0x0: 2 int size 8 len 0
+  variable n at 24 param false indirect false wide false from 0xf4 to 0x10c: 2 int size 8 len 0
+main.types 1:20 from 0x140 to 0x158
+  line 0x140 1:20 start false cold false
+  line 0x14c 1:21 start true cold false
+  frame 0x140 0
+  frame 0x144 5
+  frame 0x148 1
+  frame 0x14c 2
+  frame 0x150 5
+  frame 0x154 0
+  frame 0x158 2
+  variable v0 at 16 param false indirect false wide false from 0x0 to 0x0: 1 kind1 size 8 len 0
+  variable v1 at 24 param false indirect false wide false from 0x0 to 0x0: 2 kind2 size 8 len 0
+  variable v2 at 32 param false indirect false wide false from 0x0 to 0x0: 3 kind3 size 8 len 0
+  variable v3 at 40 param false indirect false wide false from 0x0 to 0x0: 4 kind4 size 8 len 0
+  variable v4 at 48 param false indirect false wide false from 0x0 to 0x0: 8 kind8 size 8 len 0
+  variable v5 at 56 param false indirect false wide false from 0x0 to 0x0: 6 main.Node size 24 len 0 {value at 0: 2 int size 8 len 0} {next at 8: 5 *main.Node size 8 len 0 of (6 main.Node size 24 len 0)} {none at 16: nil}
+  variable v6 at 64 param false indirect false wide false from 0x0 to 0x0: 7 [3]int size 24 len 3 of (2 int size 8 len 0)
+  variable v7 at 72 param false indirect false wide false from 0x0 to 0x0: nil

@@ -46,6 +46,16 @@ type Gen struct {
 	// (SPEC §25.5). The code is the same with it and without.
 	Notes *walk.Notes
 
+	// Stack is how much stack the function that Func wrote last takes.
+	Stack walk.Frame
+	// FeaturesStack is how much of it the function walk.FeaturesFunc takes.
+	FeaturesStack int32
+
+	// Track makes Func note the calls and the loops of the function, into Flow.
+	Track bool
+	Flow  walk.Flow
+	flow  *walk.Tracker // nil without Track
+
 	syms  walk.Symbols
 	check *lower.Func // what a Panic calls, or nil
 
@@ -58,6 +68,7 @@ type Gen struct {
 	maxFrame int32
 	out      int32 // the bytes for arguments on the stack, at the lower end of the frame
 	sret     int32 // where the address for a large result is kept
+	pushed   int32 // the bytes below the frame that a function takes which is none of the program
 	missing  string
 
 	// large says that the function has the other frame (frame.go), and far that a
@@ -86,6 +97,7 @@ type openLabel struct {
 type coldPanic struct {
 	at    Label
 	panic *lower.Panic
+	from  lower.Stmt // the statement that it is for: the Panic, or the NilCheck that it was made of
 }
 
 // NewGen returns a generator for the functions of a program. check is the
@@ -103,6 +115,9 @@ func (g *Gen) Func(f *lower.Func) error {
 	start, fixups := len(b.Code), len(b.Fixups)
 	g.large, g.far = false, false
 	lines, frame, vars := g.Notes.Mark()
+	if g.flow = nil; g.Track {
+		g.flow = &walk.Tracker{}
+	}
 	for {
 		g.needLarge, g.missing = false, ""
 		g.write(f)
@@ -126,7 +141,9 @@ func (g *Gen) Func(f *lower.Func) error {
 // when that has to be another one.
 func (g *Gen) write(f *lower.Func) {
 	g.fn = f
-	g.frame, g.maxFrame, g.out, g.sret = 0, 0, 0, 0
+	g.flow.Begin(g.Buf.Len())
+	g.Buf.TrackBacks(g.flow != nil)
+	g.frame, g.maxFrame, g.out, g.sret, g.pushed = 0, 0, 0, 0, 0
 	g.labels, g.cold = g.labels[:0], g.cold[:0]
 	g.vars.Scan(f)
 	firstLine, _, _ := g.Notes.Mark()
@@ -151,12 +168,14 @@ func (g *Gen) write(f *lower.Func) {
 	g.Notes.AddVars(f, &g.vars, g.large, firstLine, g.Buf.Len())
 	for i := 0; i < len(g.cold); i++ {
 		g.Buf.Bind(g.cold[i].at)
+		g.flow.Statement(g.cold[i].from)
 		g.coldNow = true
 		g.note(g.cold[i].panic.Pos())
 		g.panicNow(g.cold[i].panic)
 		g.coldNow = false
 	}
 	g.finishFrame()
+	g.Flow = g.flow.Done(g.Buf.backs)
 }
 
 // note notes that a statement at pos starts here. A position that is none is no place:

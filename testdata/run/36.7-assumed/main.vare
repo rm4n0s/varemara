@@ -1,8 +1,7 @@
 // A program for arm64 that is built with -cpu aes,pmull,sha2 (SPEC §5.4): it starts
 // on a processor with the three, cpu.Has is the constant true for what the flag names,
 // so nothing hides it, and asks the system for the rest.
-// covers: VR-0400 VR-0401
-// covers native: VR-3348
+// covers: VR-0400 VR-0401 VR-3348
 package main
 
 import (

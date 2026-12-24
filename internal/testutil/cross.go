@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/rm4n0s/varemara/internal/build"
-	"github.com/rm4n0s/varemara/internal/cpu"
 )
 
 // The test programs built for another machine and run by its emulator (SPEC
@@ -177,17 +176,27 @@ func targetWords(target string) string {
 	return of.String()
 }
 
+// notFor returns what the file skip-targets of the test program in dir says of the first
+// of the words that it has, or "" when it has none of them.
+func notFor(t testing.TB, dir string, words ...string) string {
+	t.Helper()
+	for _, line := range nonEmptyLines(readOptional(t, filepath.Join(dir, skipTargetsFile))) {
+		if word, why, _ := strings.Cut(line, ":"); slices.Contains(words, word) {
+			return "the program is not for " + word + " (" + skipTargetsFile + "): " + strings.TrimSpace(why)
+		}
+	}
+	return ""
+}
+
 // skippedOn returns why the test program in dir is not built for the target, or
-// "" when it is: its file skip-targets has the system or the processor, it has a
-// file of assembly for another processor alone, or it needs a feature that no
-// processor of the target has.
+// "" when it is: its file skip-targets has the system or the processor, or it has a
+// file of assembly for another processor alone. A feature of another kind of processor
+// in its file cpu is no reason: it does nothing there (SPEC §5.4).
 func skippedOn(t testing.TB, target, dir string) string {
 	t.Helper()
 	system, processor, _ := strings.Cut(target, "/")
-	for _, line := range nonEmptyLines(readOptional(t, filepath.Join(dir, skipTargetsFile))) {
-		if word, why, _ := strings.Cut(line, ":"); word == system || word == processor {
-			return "the program is not for " + word + " (" + skipTargetsFile + "): " + strings.TrimSpace(why)
-		}
+	if why := notFor(t, dir, system, processor); why != "" {
+		return why
 	}
 	for _, other := range []string{"amd64", "arm64"} {
 		theirs, _ := filepath.Glob(filepath.Join(dir, "*_"+other+".s"))
@@ -195,10 +204,6 @@ func skippedOn(t testing.TB, target, dir string) string {
 		if len(theirs) > 0 && len(ours) == 0 {
 			return "the program has assembly for " + other + " alone"
 		}
-	}
-	need, _ := cpu.Parse(strings.TrimSpace(string(readOptional(t, filepath.Join(dir, cpuFile)))))
-	if missing := need &^ need.On(processor); missing != 0 {
-		return "the program needs a processor with " + missing.String()
 	}
 	return ""
 }

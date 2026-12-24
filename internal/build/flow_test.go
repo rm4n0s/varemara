@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -54,17 +55,23 @@ type instruction struct {
 // relocation of an instruction in an object file stands behind it.
 func machineCode(t *testing.T, output string, object bool) []instruction {
 	t.Helper()
-	if _, err := exec.LookPath("objdump"); err != nil {
-		t.Skip("objdump is not on this machine")
+	return machineCodeBy(t, output, object, "objdump", "-M", "intel")
+}
+
+// machineCodeBy is machineCode with another program, which has the flags of objdump.
+func machineCodeBy(t *testing.T, output string, object bool, tool string, flags ...string) []instruction {
+	t.Helper()
+	if _, err := exec.LookPath(tool); err != nil {
+		t.Skipf("%s is not on this machine", tool)
 	}
-	out, err := exec.Command("objdump", "-d", "-r", "--no-show-raw-insn", "-M", "intel", output).Output()
+	out, err := exec.Command(tool, append(flags, "-d", "-r", "--no-show-raw-insn", output)...).Output()
 	if err != nil {
 		t.Fatal(err)
 	}
 	var list []instruction
 	lines := bufio.NewScanner(bytes.NewReader(out))
 	lines.Buffer(nil, 1<<20)
-	line := regexp.MustCompile(`^\s*([0-9a-f]+):\t(.*)$`)
+	line := regexp.MustCompile(`^\s*([0-9a-f]+): *\t(.*)$`)
 	for lines.Scan() {
 		if strings.HasPrefix(lines.Text(), "Disassembly of section") && object && len(list) > 0 {
 			break // the code of an assembly file, whose section starts at 0 too
@@ -346,7 +353,7 @@ func TestFlowErrors(t *testing.T) {
 	if _, err := Build(opts); err != nil {
 		t.Fatal(err)
 	}
-	facts, _ := nativeFacts(t, testdata+"flow", false)
+	facts, _ := nativeFacts(t, testdata+"flow", runtime.GOARCH, false)
 	opts.out = &Output{Name: opts.Output, Temp: opts.Output}
 	f := &flowWriter{ask: &stackAsk{opts: opts}}
 	for _, one := range facts.Funcs {

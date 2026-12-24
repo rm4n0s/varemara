@@ -308,7 +308,7 @@ func comparesVectors(t *testing.T, dir string) bool {
 // start threads also under the thread sanitizer. With -strict-only there is only
 // -strict-c, with -checked-only only the checked mode, and with -arm64-only only the
 // native backend for Linux on arm64.
-// covers native: VR-3343
+// covers native-arm64: VR-3343
 func TestVaremaraTests(t *testing.T) {
 	entries, err := os.ReadDir(vtestDir)
 	if err != nil {

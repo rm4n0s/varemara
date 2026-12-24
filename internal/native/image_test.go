@@ -334,7 +334,10 @@ func TestLinkErrors(t *testing.T) {
 // file: the lines, of which those without code or without news are left out, the
 // frames, and the variables with types of every kind.
 // covers: VR-2350 VR-2352 VR-2353 VR-2354
-func TestDebugGolden(t *testing.T) {
+// covers native-arm64: VR-2350 VR-2352 VR-2353 VR-2354
+func TestDebugGolden(t *testing.T) { eachProcessor(t, debugGolden) }
+
+func debugGolden(t *testing.T, arm64 bool) {
 	i64, truth := lower.Int64Type, lower.BoolType
 	files := source.NewSet()
 	blank := func(name string) *source.File {
@@ -388,8 +391,12 @@ func TestDebugGolden(t *testing.T) {
 		}
 		return where.File, where.Line
 	}}
-	front := assembled(t, "front.s", ".section .boot\n\t.long 1\n") // the code starts behind it
-	img, err := compile(prog, Objects{Program: []*asm.Object{front}}, Options{Entry: "main_lines", Debug: debug}, 1, nil)
+	const boot = ".section .boot\n\t.long 1\n" // the code starts behind it
+	golden, front := "debug.golden", assembled
+	if arm64 {
+		golden, front = "debug_arm64.golden", func(t *testing.T, _, src string) *asm.Object { return assembleARM64(t, src) }
+	}
+	img, err := compile(prog, Objects{Program: []*asm.Object{front(t, "front.s", boot)}}, Options{ARM64: arm64, Entry: "main_lines", Debug: debug}, 1, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -424,9 +431,9 @@ func TestDebugGolden(t *testing.T) {
 			fmt.Fprintf(&out, "  variable %s at %d param %t indirect %t wide %t from %#x to %#x: %s\n", v.Name, v.Off, v.Param, v.Indirect, v.Wide, v.Low, v.High, typeText(v.Type, 2))
 		}
 	}
-	compareGolden(t, "debug.golden", out.String())
+	compareGolden(t, golden, out.String())
 
-	again, err := CompileUnitWith(prog, Options{Debug: debug})
+	again, err := CompileUnitWith(prog, Options{ARM64: arm64, Debug: debug})
 	if err != nil {
 		t.Fatal(err)
 	}

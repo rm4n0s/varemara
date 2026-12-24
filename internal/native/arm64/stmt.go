@@ -26,6 +26,7 @@ func (g *Gen) stmt(s lower.Stmt) {
 		g.assign(s.Dst, s.Src)
 
 	case *lower.CallStmt:
+		g.flow.Statement(s)
 		g.call(s.Dst, s.Fn, s.Args)
 
 	case *lower.Atomic:
@@ -40,9 +41,11 @@ func (g *Gen) stmt(s lower.Stmt) {
 	case *lower.Loop:
 		top, after := b.NewLabel(), b.NewLabel()
 		b.Bind(top)
+		loop := g.flow.Loop(b.Len(), s)
 		g.labels = append(g.labels, openLabel{s.Label, after})
 		g.stmts(s.Body)
 		g.labels = g.labels[:len(g.labels)-1]
+		g.flow.Back(b.Len(), loop)
 		b.B(top)
 		b.Bind(after)
 
@@ -70,6 +73,7 @@ func (g *Gen) stmt(s lower.Stmt) {
 		g.leave()
 
 	case *lower.Panic:
+		g.flow.Statement(s)
 		g.panicNow(s)
 
 	default:
@@ -85,7 +89,7 @@ func (g *Gen) ifStmt(s *lower.If) {
 		if p, ok := s.Then[0].(*lower.Panic); ok {
 			at := b.NewLabel()
 			g.jump(s.Cond, true, at)
-			g.cold = append(g.cold, coldPanic{at, p})
+			g.cold = append(g.cold, coldPanic{at, p, p})
 			return
 		}
 	}
@@ -108,7 +112,7 @@ func (g *Gen) ifStmt(s *lower.If) {
 func (g *Gen) nilCheck(s *lower.NilCheck) {
 	at := g.Buf.NewLabel()
 	g.jump(&lower.Binary{Op: lower.Eq, X: s.Ptr, Y: &lower.Const{Typ: s.Ptr.Type()}}, true, at)
-	g.cold = append(g.cold, coldPanic{at, s.Panic()})
+	g.cold = append(g.cold, coldPanic{at, s.Panic(), s})
 }
 
 // panicNow ends the program through the runtime.

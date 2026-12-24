@@ -2308,7 +2308,7 @@ varemara build -checked -v -o hello .
 
 ```text
 backend: native
-checked: 79 functions, 59 tables of data, 1 entry: shown equal to the lowered form (varecheck 0.13.1)
+checked: 79 functions, 59 tables of data, 1 entry: shown equal to the lowered form (varecheck 0.15.0)
 taken as written: 2 assembly files of std/runtime
 ```
 
@@ -2471,7 +2471,7 @@ A panic ends the program, as it does in any test, so the report is the panic and
 
 ```text
 $ varemara version -v
-varemara 0.13.1
+varemara 0.15.0
 commit: 3f2c9a1e5b0c... (no changes)
 built with: go1.27.3 linux/amd64, -trimpath, CGO_ENABLED=0
 this file: sha256 ce9dedfa0c1c...

@@ -146,7 +146,7 @@ func sameOnARM64(t *testing.T, src string, want []int64) {
 // of the instructions: more than 4 KB of variables, more arguments on the stack than
 // a pair of registers reaches, an alignment of 32 bytes, and a loop that is longer
 // than a jump on a condition.
-// covers native: VR-3338
+// covers native-arm64: VR-3338
 func TestARM64Frames(t *testing.T) {
 	many := func(n int, format, between string) string {
 		list := make([]string, n)
@@ -299,7 +299,7 @@ func result(i int) int {
 // TestARM64Convention calls a function in assembly with ten numbers and ten floats:
 // the first eight of each are in registers, and the others on the stack in their
 // order.
-// covers native: VR-3337
+// covers native-arm64: VR-3337
 func TestARM64Convention(t *testing.T) {
 	prog := lowered(t, `package main
 
@@ -389,7 +389,7 @@ func result(i int) int64 {
 
 // TestARM64Errors checks the errors of a program that the backend cannot build for
 // arm64.
-// covers native: VR-3340
+// covers native-arm64: VR-3340
 func TestARM64Errors(t *testing.T) {
 	large := &lower.Program{Funcs: []*lower.Func{{Symbol: "start", Name: "main.start", HasBody: true,
 		Locals: []*lower.Local{{Name: "a", Type: &lower.Array{Elem: lower.Uint8Type, Len: 4<<30 + 64}}}}}}

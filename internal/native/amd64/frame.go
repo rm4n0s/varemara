@@ -1,5 +1,7 @@
 package amd64
 
+import "github.com/rm4n0s/varemara/internal/native/walk"
+
 // How much stack a function uses (SPEC §22.9): what its prologue takes, and what the
 // code behind it pushes for a moment.
 
@@ -27,12 +29,6 @@ func (d *depth) call(n int32) {
 	d.now -= wordSize + n
 }
 
-// A Frame is the stack that one function takes.
-type Frame struct {
-	Size   int32 // from the return address, which is a part of it, to the lower end of the frame
-	Pushed int32 // the most that the code pushes below it for a moment; no call of another function stands inside
-}
-
 // featuresPushes is what the function FeaturesFunc takes, its return address left out.
 const featuresPushes = 8
 
@@ -41,8 +37,8 @@ const featuresPushes = 8
 const alignLoss = 16
 
 // frameOf returns the frame of a function whose prologue takes size bytes below rbp.
-func (d *depth) frameOf(size int32, wide bool) Frame {
-	f := Frame{Size: 2*wordSize + size, Pushed: d.most} // the return address and the old rbp
+func (d *depth) frameOf(size int32, wide bool) walk.Frame {
+	f := walk.Frame{Size: 2*wordSize + size, Pushed: d.most} // the return address and the old rbp
 	if wide {
 		f.Size += alignLoss
 	}

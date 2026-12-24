@@ -6,7 +6,7 @@ The documents of SPEC §22. Nothing here makes the compiler qualified or certifi
 |---|---|---|---|
 | `requirements.tsv` | the rules of `docs/SPEC.md` and the packages of the library with their identifiers (SPEC §22.2) | `go run ./cmd/reqtrace list` | 27.1 |
 | `open.tsv` | the rules in force that have no test yet for a backend that they need, each with the reason (SPEC §22.2) | by hand; `scripts/trace.sh` fails for a line whose rule has a test | 27.4 |
-| `TRACE.md` | each rule with the tests that cover it with the front end, the native backend and the C backend | `scripts/trace.sh` | 27.4 |
+| `TRACE.md` | each rule with the tests that cover it with the front end, the native backend, for each of its processors, and the C backend | `scripts/trace.sh` | 27.4 |
 | `coverage-floor.tsv` | the least share of the statements of each package of the compiler that the tests run, and of the statements, decisions and conditions of each package of the library that its tests reach (SPEC §22.3) | `scripts/coverage.sh -write-floors`, `scripts/coverage-std.sh -write-floors` | 27.7, 27.11 |
 | `uncovered.tsv` | every statement, decision, case and condition of the package `runtime` that no test covers, each with the reason (SPEC §22.8) | `scripts/coverage-runtime.sh -write`; the reasons by hand | 31.9 |
 | `strict-c/RULES.tsv`, `strict-c/EXCEPTIONS.md` | the rules SC-1 to SC-12 of strict C with the test or the flag that checks each, and the places where the C does not keep one, with the reasons (SPEC §22.11) | by hand; `TestStrictC` of `internal/e2e` and `scripts/strict-c.sh` compare them with the C | 28.1 |
@@ -49,7 +49,7 @@ A line for each rule, after a line with the names of the columns, sorted by iden
 
 1. **identifier**: `VR-` and four digits for a rule of the specification, `VL-` and four digits for a package of the library. It means nothing and is never used again.
 2. **section**: the number of the heading above the mark, `11.5`.
-3. **need**: which backends the rule needs a test with: `front` for a rule about a diagnostic or a tool, `native` or `c` for a rule of one backend, `both` for a rule about what a program does.
+3. **need**: which backends the rule needs a test with: `front` for a rule about a diagnostic or a tool, `native` or `c` for a rule of one backend, `native-arm64` for one about that processor, `both` for a rule about what a program does.
 4. **state**: `in force`, or `withdrawn` and the version that took the rule away (`withdrawn 0.13.0`).
 5. **text**: the text that the mark ends, with the marks taken out and the spaces made one.
 
@@ -59,7 +59,7 @@ The rules `VL-` stand in the last column of the table of the packages of `std/RE
 
 ### How a mark is read
 
-- A mark is an HTML comment at the end of the text that it names: `<!--VR-0412-->`, or `<!--VR-0412 front-->` with the need (`front`, `native`, `c`; `both` without a word). It is written behind the full stop of a sentence, and in a table row inside the last cell.
+- A mark is an HTML comment at the end of the text that it names: `<!--VR-0412-->`, or `<!--VR-0412 front-->` with the need (`front`, `native`, `c`, or `native-arm64` for a rule about that processor; `both` without a word). It is written behind the full stop of a sentence, and in a table row inside the last cell.
 - A mark between backquotes or in a block of code is text, and no mark.
 - Each paragraph, list item and table row of the specification is one line. A line that goes on below one, without a blank line between, is part of it.
 - A mark in a table row takes the whole row, without its outer bars. A row has one mark at most.
@@ -83,11 +83,13 @@ A test names the rules that it covers in a line `// covers: VR-0733 VR-0734` (on
 | a function `Test...` of a package of `std`, and the rule `VL-` of the package | the subtests `TestVaremaraTests/packages/std/<path>/<variant>` | the same |
 | a function `Test...` of a package of `tools` | the subtests `TestVaremaraTests/packages/tools/<path>/<variant>` | `front` |
 | a program of `testdata/errors` | `TestErrorFiles/errors/<name>` of `internal/types` | `front` |
-| a function `Test...` of Go | the test of its package | `native` for `internal/native`, `internal/asm` and `internal/obj` and the packages below them, `c` for `internal/cgen`, `front` for any other; for the rules of a line `// covers c: VR-2076` (or `native`, `front`) the backend that the line names |
+| a function `Test...` of Go | the test of its package | `native` for `internal/native`, `internal/asm` and `internal/obj` and the packages below them, `c` for `internal/cgen`, `front` for any other; for the rules of a line `// covers c: VR-2076` (or `native`, `native-arm64`, `front`) the backend that the line names; `native-arm64` for `internal/native/arm64` |
 
-A variant whose name starts with `native` is of the native backend, one whose name starts with `gcc` or `clang` of the C backend. A test with variants covers its rules for a backend when at least one variant of that backend passed and none of them failed; a skipped variant is neither; for a test of `front` every variant counts. A test of a package of `testdata/vtest`, which tests the command `varemara test` (§15), and one of a package of `std/vare`, the front end that the tools are written over, count for the front end too when a variant passed and none failed. A Go test of `internal/asm`, the assembler that both backends use (SPEC §14.3), counts for the front end too when it passed. A test that failed, was skipped or did not run covers nothing. A rule `both` needs a test for `native` and one for `c`, a rule `front`, `native` or `c` one for that backend.
+A variant whose name starts with `native` is of the native backend, one that has `arm64` in it too (`native-arm64`, `native-libc-arm64`) of that backend for arm64, one whose name starts with `gcc` or `clang` of the C backend. A test with variants covers its rules for a backend when at least one variant of that backend passed and none of them failed; a skipped variant is neither; for a test of `front` every variant counts. A test of a package of `testdata/vtest`, which tests the command `varemara test` (§15), and one of a package of `std/vare`, the front end that the tools are written over, count for the front end too when a variant passed and none failed. A Go test of `internal/asm`, the assembler that both backends use (SPEC §14.3), counts for the front end too when it passed. A test that failed, was skipped or did not run covers nothing. A rule `both` needs a test for `native` and one for `c`, a rule `front`, `native` or `c` one for that backend. What needs one for `native` needs one for each processor beside x86-64 too (`processors` in `cmd/reqtrace/spec.go`: `arm64`; a variant for a processor that is not there counts for nothing), and a rule `native-arm64` one for that alone.
 
-`open.tsv`: `identifier`, `backend` (`front`, `native` or `c`; a rule open for two has two lines), `reason`, after a line with these names. The report has the numbers of §22.2 and a line for each rule in force that lacks a test that passed for a backend that it needs and is not in `open.tsv`, and for each rule of `open.tsv` that has one; its exit code is then 1. `TRACE.md` has a row for each rule, the tests in three columns.
+A run of every test has the tests of a part of the library alone natively for arm64. Without arguments the script therefore runs those of every package for it too, `go test -json ./internal/e2e -run '^TestVaremaraTests$' -arm64-only`, where the emulator is installed; `-from` can stand there twice, for the outputs of the two.
+
+`open.tsv`: `identifier`, `backend` (`front`, `native`, `native-arm64` or `c`; a rule open for two has two lines; one that is open for `native` is open for every processor), `reason`, after a line with these names. The report has the numbers of §22.2 and a line for each rule in force that lacks a test that passed for a backend that it needs and is not in `open.tsv`, and for each rule of `open.tsv` that has one, but for a line of a processor: whether a program that uses C runs for it depends on the compilers of the machine. Its exit code is then 1. `TRACE.md` has a row for each rule, the tests in a column for each backend and each processor.
 
 ## `claims-allowed.tsv`
 

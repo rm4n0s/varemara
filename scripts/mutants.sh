@@ -4,13 +4,15 @@
 #
 #   scripts/mutants.sh <package> [-sample N] [-record] [-again] [-jobs N] [-memory GB] [-test COMMAND]
 #
-# The package is internal/native (with the packages below it), internal/asm,
+# The package is internal/native (with the packages below it, but for the generators of
+# other processors than x86-64), internal/native/arm64 (one of those), internal/asm,
 # internal/obj (with those below it), internal/cgen or check (the validator, with
 # all of its packages, whose tests alone run). cmd/mutants changes one place
 # at a time, and the tests of a change are those of the package and then the thirty
 # test programs that cmd/mutants/programs.txt lists, natively, or through gcc for the
-# C backend, also as strict C and in the checked mode. A mutant is killed when one of
-# them fails.
+# C backend, also as strict C and in the checked mode; for internal/native/arm64 those
+# of internal/native too, and the programs natively for arm64, in the emulator. A mutant
+# is killed when one of them fails.
 #
 # -sample N takes every N-th change. -record writes the numbers and the floor into
 # docs/qualification/MUTATION.md. The verdicts are kept in <git dir>/mutants, so a run
@@ -29,7 +31,7 @@
 #
 # The exit code is 1 when the share of the killed ones is below the floor of
 # MUTATION.md, 2 when the run could not be made, and 77 when systemd-run is missing or
-# cannot limit the memory; the last line says so.
+# cannot limit the memory, or the emulator is missing; the last line says so.
 set -euo pipefail
 
 usage() {
@@ -75,15 +77,26 @@ done
 [ -z "$command" ] || [[ " ${flags[*]} " != *' -record '* ]] || usage
 
 below=
+packages=() # what is changed, when that is not the package and what is below it
+also= # a package whose tests are for this one too
 quick=
 variants='native|native-checked'
 case $package in
-internal/native) below=/... quick=1 ;;
+internal/native) below=/... quick=1 packages=(internal/native internal/native/{amd64,fix,walk}) ;;
+internal/native/arm64)
+	quick=1 also=./internal/native variants='native-arm64|native-arm64-nosimd'
+	if ! command -v qemu-aarch64-static >/dev/null; then
+		echo "mutants.sh: qemu-aarch64-static is not installed" >&2
+		exit 77
+	fi
+	;;
 internal/obj | check) below=/... ;;
 internal/asm) ;;
 internal/cgen) quick=1 variants='gcc|gcc-strict|gcc-checked' ;;
 *) usage ;;
 esac
+
+[ ${#packages[@]} -gt 0 ] || packages=("$package$below")
 
 cd "$(dirname "$0")/.."
 name=${package//\//-}$sample
@@ -116,14 +129,17 @@ else
 	# Most changes fail a test that takes a second, so the tests run with -short first. A
 	# comparison of the encoder with the tools of others is left out: the golden files have
 	# the bytes of every form, which were compared with them.
+	skip="-skip '^(TestAllGNU|TestAllLLVM|TestAllReadBack|TestAgainstGNU.*)\$'"
 	if [ -n "$quick" ]; then
 		# Most changes of the code generator show in the listings, which one package has.
-		[ "$package" != internal/native ] ||
-			echo "go test -vet=off -count=1 -run '^TestListing\$' ./internal/native/amd64 &&" >"$work/test.sh"
-		echo "go test -vet=off -short -failfast -count=1 -timeout 0 ./$package$below &&" >>"$work/test.sh"
+		case $package in
+		internal/native) echo "go test -vet=off -count=1 -run '^TestListing\$' ./internal/native/amd64 &&" ;;
+		internal/native/*) echo "go test -vet=off -count=1 -run '^TestListing\$' ./$package &&" ;;
+		esac >"$work/test.sh"
+		echo "go test -vet=off -short -failfast -count=1 -timeout 0 $skip ./$package$below $also &&" >>"$work/test.sh"
 	fi
 	cat >>"$work/test.sh" <<X
-go test -vet=off -failfast -count=1 -timeout 0 -skip '^(TestAllGNU|TestAllLLVM|TestAllReadBack|TestAgainstGNU.*)\$' ./$package$below &&
+go test -vet=off -failfast -count=1 -timeout 0 $skip ./$package$below $also &&
 go test -vet=off -failfast -count=1 -timeout 0 -parallel 4 -run '^TestRun\$/^programs\$/^($programs)\$/^($variants)\$' ./internal/e2e
 X
 fi
@@ -142,6 +158,6 @@ commit=$(git rev-parse --short=8 HEAD)
 code=0
 TMPDIR="$work/tmp" GOCACHE="$work/cache" "$work/mutants" -test "$test" -work "$work/copies" -jobs "$jobs" \
 	"${table[@]}" -commit "$commit" -log "$kept/$name.log" -alive "$kept/$name.alive" \
-	"${flags[@]}" "$package$below" || code=$?
+	"${flags[@]}" "${packages[@]}" || code=$?
 [ "$code" -eq 2 ] || echo "the ones that are alive: $kept/$name.alive" >&2
 exit "$code"

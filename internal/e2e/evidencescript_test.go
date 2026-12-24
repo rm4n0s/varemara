@@ -329,7 +329,7 @@ func TestEvidenceQuick(t *testing.T) {
 
 // TestScriptsWithoutTheirTools: a script of the evidence whose tool is not installed
 // ends with 77 and says which, and one that found something wrong with 1 all the same.
-// covers: VR-1913 VR-1914 VR-3284
+// covers: VR-1913 VR-1914 VR-3284 VR-3358
 func TestScriptsWithoutTheirTools(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, text string) string {
@@ -353,6 +353,8 @@ func TestScriptsWithoutTheirTools(t *testing.T) {
 		want         string // the end of what it prints
 	}{
 		{"smith", "gcc", "smith.sh", []string{"-programs", "1", "-ways", "native gcc"}, 77, "smith.sh: gcc is not installed (-ways names the ways to take)\n"},
+		{"smith for arm64", "qemu-aarch64-static", "smith.sh", []string{"-programs", "1", "-ways", "native native-arm64"}, 77, "smith.sh: qemu-aarch64-static is not installed (-ways names the ways to take)\n"},
+		{"the changes of the generator for arm64", "qemu-aarch64-static", "mutants.sh", []string{"internal/native/arm64"}, 77, "mutants.sh: qemu-aarch64-static is not installed\n"},
 		{"strict C", "clang-tidy", "strict-c.sh", []string{"-from", same}, 77, "strict-c.sh: not all of it was done: not installed: clang-tidy\n"},
 		{"strict C with a difference", "clang-tidy", "strict-c.sh", []string{"-from", differs}, 1, "clang-tidy is not installed: the C was not read by it\n"},
 		{"the validator", "gcc", "validation.sh", []string{"-from", skipped}, 77, "validation.sh: not done: gcc is not installed\n"},

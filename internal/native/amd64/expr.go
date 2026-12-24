@@ -92,7 +92,7 @@ func (g *Gen) value(e lower.Expr) {
 	case *lower.VecBits:
 		g.vecBits(e)
 	case *lower.CPUFeatures:
-		g.flow.own(&g.Buf, FeaturesFunc)
+		g.flow.Own(g.Buf.Len(), FeaturesFunc)
 		g.Buf.CallSym(g.syms.Symbol(FeaturesFunc)) // its code says what it changes
 		g.Buf.stack.call(featuresPushes)
 	default:

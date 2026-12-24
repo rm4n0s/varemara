@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -59,6 +60,7 @@ func stackPrograms(t *testing.T) map[string][]string {
 // down something else was written (VAREMARA_TEST_STACK).
 //
 // covers: VR-2035 VR-2036 VR-2038 VR-2062 VR-3240 VR-3246
+// covers native-arm64: VR-2035 VR-2062 VR-3240 VR-3246
 func TestStackUsed(t *testing.T) {
 	compiler := testutil.BuildCompiler(t)
 	for _, v := range []struct {
@@ -68,6 +70,7 @@ func TestStackUsed(t *testing.T) {
 	}{
 		{"native", "", []string{"-backend", "native"}},
 		{"native-checked", "", []string{"-backend", "native", "-checked"}},
+		{"native-arm64", "", []string{"-backend", "native", "-target", "linux/arm64"}},
 		{"native-libc", "gcc", []string{"-backend", "native", "-layer", "libc"}},
 		{"gcc", "gcc", []string{"-cc", "gcc"}},
 		{"gcc-release", "gcc", []string{"-cc", "gcc", "-release"}},
@@ -86,10 +89,23 @@ func TestStackUsed(t *testing.T) {
 					t.Skipf("%s is not on this machine", v.cc)
 				}
 			}
+			var other testutil.Variant // for another processor
+			var runner []string
+			if slices.Contains(v.flags, "linux/arm64") {
+				list := testutil.NativeCrossVariants(t)
+				if len(list) == 0 {
+					t.Skip("there is no emulator for arm64")
+				}
+				other, runner = list[0], testutil.Runner(t, "linux/arm64").Command
+				v.flags = other.Flags // with the C compiler for the programs that use C
+			}
 			for dir, args := range stackPrograms(t) {
 				t.Run(filepath.Base(dir), func(t *testing.T) {
 					t.Parallel()
-					compareStack(t, compiler, dir, args, v.flags)
+					if why := testutil.LeftOut(t, other, dir); why != "" {
+						t.Skip(why)
+					}
+					compareStack(t, compiler, dir, args, v.flags, runner)
 				})
 			}
 		})
@@ -97,8 +113,8 @@ func TestStackUsed(t *testing.T) {
 }
 
 // compareStack compares the number of the report with the stack that the program uses
-// with each of the arguments.
-func compareStack(t *testing.T, compiler, dir string, args, flags []string) {
+// with each of the arguments. The runner starts a program for another processor.
+func compareStack(t *testing.T, compiler, dir string, args, flags, runner []string) {
 	t.Helper()
 	report, err := exec.Command(compiler, append(append([]string{"stack"}, flags...), dir)...).Output()
 	if err != nil {
@@ -120,7 +136,7 @@ func compareStack(t *testing.T, compiler, dir string, args, flags []string) {
 		t.Fatalf("varemara build: %v\n%s", err, out)
 	}
 	for _, arg := range args {
-		cmd := exec.Command("timeout", append([]string{"-k", "5", "60", bin}, strings.Fields(arg)...)...)
+		cmd := exec.Command("timeout", slices.Concat([]string{"-k", "5", "60"}, runner, []string{bin}, strings.Fields(arg))...)
 		cmd.Env = append(os.Environ(), "VAREMARA_TEST_STACK="+strconv.Itoa(testedStack))
 		out, err := cmd.CombinedOutput()
 		if cmd.ProcessState == nil {

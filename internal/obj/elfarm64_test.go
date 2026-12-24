@@ -154,7 +154,7 @@ func runARM64(t *testing.T, qemu []string, name string) (string, int) {
 // TestELFARM64 checks the segments: their places in the file and in memory are
 // equal modulo 64 KB, no two of them share a page of that size, and the file is
 // not larger for it.
-// covers native: VR-3334
+// covers native-arm64: VR-3334
 func TestELFARM64(t *testing.T) {
 	img := imageARM64(t, assembleARM64(t, helloARM64), ExeOptions{})
 	name := writeExe(t, img, ExeOptions{})
@@ -374,6 +374,7 @@ func TestWriteObjectARM64(t *testing.T) {
 // TestLinkObjectARM64 links the object with another one, with every linker for
 // arm64 that the machine has, and runs the program: every kind of reference is
 // filled in.
+// covers native-arm64: VR-1172
 func TestLinkObjectARM64(t *testing.T) {
 	qemu := emulator(t)
 	object := writeUnit(t, unitARM64(assembleARM64(t, everyReloc)))

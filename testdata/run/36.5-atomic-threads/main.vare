@@ -2,8 +2,7 @@
 // same time (step 36.5, SPEC §16.6). An operation that writes over what another
 // thread wrote in between loses something, and the sums say so. Each is done on 32
 // and on 64 bits, and the locks of sync are made of them.
-// covers: VR-1093
-// covers native: VR-1575
+// covers: VR-1093 VR-1575
 package main
 
 import (

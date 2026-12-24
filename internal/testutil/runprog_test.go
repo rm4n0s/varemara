@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -338,17 +339,25 @@ func TestNeedCPU(t *testing.T) {
 	if err != nil {
 		t.Skip(err)
 	}
+	lacking := (^cpu.Features(0)).On(runtime.GOARCH) &^ have
 	for _, tt := range []struct {
 		name, list string
 		skipped    bool
 	}{
 		{"none", "", false},
+		{"not for this processor", "", true},
+		{"what it lacks", strings.Join(lacking.Names(), ", ") + "\n", lacking != 0},
 		{"this machine", strings.Join(have.Names(), ", ") + "\n", false},
-		{"two kinds of processor", "avx2, sha2\n", true},
+		{"another kind of processor, whose features do nothing here", strings.Join((^cpu.Features(0)&^(^cpu.Features(0)).On(runtime.GOARCH)).Names(), ", ") + "\n", false},
 	} {
 		dir := t.TempDir()
 		if tt.list != "" {
 			if err := os.WriteFile(filepath.Join(dir, cpuFile), []byte(tt.list), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if tt.name == "not for this processor" {
+			if err := os.WriteFile(filepath.Join(dir, skipTargetsFile), []byte("other: names it\n"+runtime.GOARCH+": has another one\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -505,8 +514,7 @@ func TestSkippedOn(t *testing.T) {
 		{"assembly for x86-64", map[string]string{"add_amd64.s": ""}, "assembly for amd64 alone"},
 		{"one file more for x86-64", map[string]string{"add_amd64.s": "", "add_arm64.s": "", "signal_amd64.s": ""}, ""},
 		{"assembly for both", map[string]string{"add_amd64.s": "", "add_arm64.s": ""}, ""},
-		{"a feature of x86-64", map[string]string{cpuFile: "aes, pclmul\n"}, "pclmul"},
-		{"a feature of both", map[string]string{cpuFile: "aes\n"}, ""},
+		{"a feature of x86-64, which does nothing there", map[string]string{cpuFile: "aes, pclmul\n"}, ""},
 	} {
 		dir := t.TempDir()
 		for name, text := range tt.files {

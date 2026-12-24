@@ -1,8 +1,7 @@
 // Four integers of 64 bits as float32 (SPEC §5.4, §7.1): each is rounded once. The numbers
 // lie a little above the middle between two float32, by less than a float64 has room for:
 // by way of one they would come out as the lower neighbour.
-// covers: VR-0383
-// covers native: VR-3341
+// covers: VR-0383 VR-3341
 package main
 
 import "simd"

@@ -82,7 +82,9 @@ func (g *Gen) value(e lower.Expr) {
 	case *lower.VecBits:
 		g.vecBits(e)
 	case *lower.CPUFeatures:
+		g.flow.Own(g.Buf.Len(), walk.FeaturesFunc)
 		g.Buf.CallSym(g.syms.Symbol(walk.FeaturesFunc))
+		g.pushed = g.FeaturesStack
 	default:
 		g.notYet("a value")
 	}

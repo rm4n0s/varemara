@@ -2,8 +2,7 @@
 // program has a start of a thread of its own, which blocks the signals before. What the
 // program has of its addresses is the same after 64 threads as before, but for less than the
 // half of their stacks.
-// covers: VL-0013 VL-0154
-// covers native: VR-1653
+// covers: VL-0013 VL-0154 VR-1653
 package main
 
 import (

@@ -8646,3 +8646,30 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 - **`simd.SHA1Rounds4`, `simd.SHA256Rounds2` and the others stay functions of x86-64**, and are slow code of the package elsewhere, as through C. SHA-1 and SHA-256 of the library are Go's plain code on arm64. The assembler has `sha256h`, `sha1c` and the rest, so a package can have its own file `name_arm64.s`.
 
 **If you choose otherwise.** For SHA on arm64 `simd` would get functions of its own (`simd.SHA256H`, `simd.SHA256H2`, `simd.SHA256SU0`, `simd.SHA256SU1` behind `sha2`), and `std/crypto/internal/sha256` a version with them. This is a new part of the language for both backends, a step of its own.
+
+## 1290. What a rule needs for a second processor (2026-12-24, step 36.8)
+
+**The question.** Step 36.8 wants a column of `cmd/reqtrace` for each native processor, and says that "the rules that need a native test need one for arm64, or are in `open.tsv`". A rule can be about x86-64 alone, about arm64 alone, or about both; and a program that uses C runs for arm64 only on a machine with a compiler for it, so the same tree has a test for such a rule on one machine and none on another.
+
+**What I chose.**
+- **A rule about one processor has it in its mark** (`<!--VR-nnnn native-arm64-->`), and needs a test there alone. A rule about the code for x86-64 stays `native`, with a line `native-arm64` in `open.tsv` that says so: 27 lines, for the code of x86-64, the checked mode, programs without an operating system, and two more.
+- **A line of `open.tsv` for a processor may have a test**, and is no mistake then: it is a matter of the tools of the machine. For `native`, `c` and `front` nothing changes: a line there that has a test fails the check.
+- **The library is run for arm64 by a second command** (`go test ./internal/e2e -run '^TestVaremaraTests$' -arm64-only`), since a run of every test has a part of it alone in the emulator, for the sake of its time. `scripts/trace.sh` runs both.
+
+**If you choose otherwise.** With a need of its own for x86-64 (`native-amd64`) the 11 lines about its code go away, and `processors` in `cmd/reqtrace/spec.go` gets a third entry; every mark of §16.4 and §25.5 about x86-64 changes.
+
+## 1291. The hashes for the comparison with a Mac are not in the repository yet (2026-12-24, step 36.8)
+
+**The question.** `scripts/repro-hashes.sh` writes `testdata/repro/linux.sha256`, and the step says that the file is good for its commit only, and that the last step that is worked on Linux runs the script again. A file that this step commits is wrong from the next commit on.
+
+**What I chose.** The script is there and tested (`TestReproHashes` writes a file, compares it, and finds a program that is another one), and the file is not. The last step on Linux writes it as its last change. Its first line then names the commit before it, with "(with changes)": the hash of a commit cannot stand in it.
+
+**If you choose otherwise.** `scripts/repro-hashes.sh` and a commit of the file, at any time.
+
+## 1292. How the changes of the generator for arm64 were run (2026-12-24, step 36.8)
+
+**The question.** `scripts/mutants.sh internal/native/arm64` builds the package and its tests again for each of 5,800 changes. On the machine of this step, whose processors were shared with a load of 100 and more, that is a matter of days.
+
+**What I chose.** The changes were put into the package all at once, each behind its number, and the tests were built once and run with one number after the other. A change whose test fails there fails it in the script too, because the program is the same one. The changes that cannot stand beside the others (in a constant, for the most part) ran one by one with `cmd/mutants`. All of them met the tests of the package alone, so a share of the ones that are alive would be found by the thirty programs. The verdicts are in the log that the script reads, and it wrote the row of `MUTATION.md` from it; a section there says what was run. `scripts/mutants.sh internal/native/arm64 -again -record` runs those that are alive again, in the full way. The program that puts the changes together is not in the repository: it is a tool of one afternoon, and `cmd/mutants` stays the one that anybody can run and read.
+
+**If you choose otherwise.** The program can become a flag of `cmd/mutants` (`-together`), 400 lines of Go with tests of their own. It would make every package about ten times as fast, and is worth a step if the numbers are to be made again for each release.

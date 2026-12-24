@@ -95,7 +95,8 @@ const hasARM64 = cpu.NEON | cpu.AES | cpu.PMULL | cpu.SHA2
 // processor has every feature: once with the newest one that it knows, and once with an old one, which
 // has these four and not much else. The program gets an environment and arguments of
 // several lengths, which stand in front of what it looks for.
-// covers native: VR-0395 VR-0401 VR-3348
+// covers native: VR-0395 VR-0401
+// covers native-arm64: VR-1503 VR-3348
 func TestCPUFeaturesARM64(t *testing.T) {
 	command, ok := emulator()
 	if !ok {

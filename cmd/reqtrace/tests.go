@@ -32,7 +32,7 @@ type unit struct {
 	rules   []string // what it names, and for a test of std the VL- rule of its package
 	pkg     string   // the Go package whose test ran it
 	test    string   // the Go test, or the prefix of its subtests of variants ("TestRun/programs/x/")
-	backend string   // for a Go test and for the others of the front end: front, native or c
+	backend string   // for a Go test and for the others of the front end: front, native, c, or the native backend for a processor (nativeOn)
 	native  bool     // a program of testdata/run or testdata/vtest that is built natively too
 	front   bool     // a test of testdata/vtest (of varemara test), of a package of std/vare (the front end of the tools) or of internal/asm (the assembler of both backends): it counts for the front end too
 }
@@ -42,7 +42,7 @@ type unit struct {
 // belongs to no backend, such as internal/e2e, can say so (// covers c: VR-2076).
 var (
 	coversRe    = regexp.MustCompile(`^\s*//\s*covers:(.*)$`)
-	coversForRe = regexp.MustCompile(`^\s*//\s*covers (front|native|c):(.*)$`)
+	coversForRe = regexp.MustCompile(`^\s*//\s*covers (front|native|native-arm64|c):(.*)$`)
 )
 
 // coveredIDRe is one identifier in a comment covers:.
@@ -203,6 +203,11 @@ func findTests(root string, known map[string]bool, library map[string]string) ([
 
 // goBackend says which backend the Go tests of a package count for.
 func goBackend(dir string) string {
+	for _, p := range processors {
+		if dir == "internal/native/"+p {
+			return nativeOn(p)
+		}
+	}
 	for _, p := range []string{"internal/native", "internal/asm", "internal/obj"} {
 		if dir == p || strings.HasPrefix(dir, p+"/") {
 			return needNative
@@ -294,7 +299,7 @@ func commentedTests(root, file string) ([]commentedTest, error) {
 			continue
 		}
 		tests := map[string]*commentedTest{}
-		for _, backend := range []string{"", needFront, needNative, needC} {
+		for _, backend := range append([]string{""}, backends...) {
 			tests[backend] = &commentedTest{name: m[1], backend: backend}
 		}
 		for j := i - 1; j >= 0 && strings.HasPrefix(strings.TrimSpace(lines[j]), "//"); j-- {
@@ -310,7 +315,7 @@ func commentedTests(root, file string) ([]commentedTest, error) {
 			t.rules = append(strings.Fields(ids), t.rules...)
 			t.line = j + 1
 		}
-		for _, backend := range []string{"", needFront, needNative, needC} {
+		for _, backend := range append([]string{""}, backends...) {
 			if t := tests[backend]; len(t.rules) > 0 {
 				out = append(out, *t)
 			}

@@ -11,7 +11,8 @@
 # with another code, or that runs longer than -timeout seconds (20), is kept in a
 # directory of DIR with what the reference and that way did. The last line has the
 # counts; the exit code is 1 when a program was kept, 2 for a wrong flag, and 77 when
-# a way needs a C compiler that is not installed.
+# a way needs a C compiler that is not installed, or one that -ways names an emulator
+# that is not. Without -ways the ways whose emulator is missing are left out.
 #
 # VAREMARA names the compiler, with varecheck beside it; without it those of this
 # tree are built. A build takes up to a gigabyte: -jobs is half of the processors
@@ -86,8 +87,22 @@ mkdir -p "$keep"
 
 names=()
 flags=()
+runners=() # what starts the program of each way: an emulator, or nothing
 while read -r name rest; do
 	if [ -z "$chosen" ] || [[ " $chosen " == *" $name "* ]]; then
+		case " $rest " in
+		*' -target linux/arm64 '*) runner=qemu-aarch64-static ;;
+		*) runner= ;;
+		esac
+		if [ -n "$runner" ] && ! command -v "$runner" >/dev/null; then
+			if [ -n "$chosen" ]; then
+				echo "smith.sh: $runner is not installed (-ways names the ways to take)" >&2
+				exit 77
+			fi
+			echo "smith.sh: without $name: $runner is not installed" >&2
+			continue
+		fi
+		runners+=("$runner")
 		names+=("$name")
 		flags+=("$rest")
 	fi
@@ -118,7 +133,8 @@ try() {
 			continue
 		fi
 		code=0
-		timeout -k 1 "$seconds" "$out" >"$out.stdout" 2>"$out.stderr" || code=$?
+		# shellcheck disable=SC2086 # without a runner there is no word
+		timeout -k 1 "$seconds" ${runners[way]} "$out" >"$out.stdout" 2>"$out.stderr" || code=$?
 		echo "$code" >"$out.exit"
 		rm -f "$out" "$out.build"
 		if [ "$code" -eq 124 ] || [ "$code" -eq 137 ]; then

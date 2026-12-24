@@ -6,7 +6,7 @@ This document says what the validator shows, what it does not, and what it takes
 
 ## How a build uses it
 
-A build with `-checked` asks `varecheck -version`, which has to be the version of the compiler (`varecheck 0.13.1`), and then starts `varecheck -json -lowered <file> -native <file>` or `... -c <file>`. The lowered form says the rest: the target, `-entry`, `-base`, and which files are a part of the program as they were written. The exit code is 0 when everything is shown, 1 when something is not, and anything else is a validator that failed; the build then fails in each case but the first and leaves no program.
+A build with `-checked` asks `varecheck -version`, which has to be the version of the compiler (`varecheck 0.15.0`), and then starts `varecheck -json -lowered <file> -native <file>` or `... -c <file>`. The lowered form says the rest: the target, `-entry`, `-base`, and which files are a part of the program as they were written. The exit code is 0 when everything is shown, 1 when something is not, and anything else is a validator that failed; the build then fails in each case but the first and leaves no program.
 
 With `-json` the lines are the messages, one for each part that is not shown, and the last line is one object: `version`, `functions`, `functionsShown`, `tables`, `tablesShown`, `entries`, and `taken`, the files that are taken as written. The compiler takes no result whose numbers do not fit the exit code. Without `-json` the lines are for people: the messages, the names of the functions without a body and the files that are taken as written, and the counts.
 

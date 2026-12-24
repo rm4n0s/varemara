@@ -31,7 +31,7 @@ func readList(text string) ([]Rule, error) {
 			return nil, errors.New(tagBadListLine, "a line of the list is not identifier, section, need, state and text", "line", i+1)
 		}
 		switch f[2] {
-		case needFront, needNative, needC, needBoth:
+		case needFront, needNative, nativeOn("arm64"), needC, needBoth:
 		default:
 			return nil, errors.New(tagBadListLine, "a line of the list has an unknown need", "line", i+1, "need", f[2])
 		}

@@ -101,8 +101,11 @@ func (g *Gen) finishFrame() {
 	b := &g.Buf
 	if g.large {
 		g.out = (g.out + largeAlign - 1) &^ (largeAlign - 1)
-		b.Patch32(g.patches.enter, uint32(g.out+saved+g.maxFrame))
+		size := g.out + saved + g.maxFrame
+		b.Patch32(g.patches.enter, uint32(size))
 		b.Patch32(g.patches.out, uint32(g.out))
+		// sp was a multiple of 16 and is one of largeAlign.
+		g.Stack = walk.Frame{Size: (size + largeAlign - 1) &^ 15, Pushed: g.pushed}
 		return
 	}
 	size := g.size()
@@ -110,6 +113,7 @@ func (g *Gen) finishFrame() {
 		g.needLarge = true
 		return
 	}
+	g.Stack = walk.Frame{Size: size, Pushed: g.pushed}
 	add := func(at int, bits uint32) {
 		binary.LittleEndian.PutUint32(b.Code[at:], binary.LittleEndian.Uint32(b.Code[at:])+bits)
 	}

@@ -31,7 +31,7 @@ type generator interface {
 	made() ([]byte, []fix.Fixup)
 	// facts returns how much stack the function takes that was written last, and
 	// where its calls and loops are when somebody asks (Options.Facts).
-	facts() (amd64.Frame, amd64.Flow)
+	facts() (walk.Frame, walk.Flow)
 }
 
 type genAMD64 struct{ *amd64.Gen }
@@ -46,7 +46,7 @@ func (g genAMD64) next() {
 
 func (g genAMD64) made() ([]byte, []fix.Fixup) { return g.Buf.Code, g.Buf.Fixups }
 
-func (g genAMD64) facts() (amd64.Frame, amd64.Flow) { return g.Stack, g.Flow }
+func (g genAMD64) facts() (walk.Frame, walk.Flow) { return g.Stack, g.Flow }
 
 type genARM64 struct{ *arm64.Gen }
 
@@ -60,14 +60,16 @@ func (g genARM64) next() {
 
 func (g genARM64) made() ([]byte, []fix.Fixup) { return g.Buf.Code, g.Buf.Fixups }
 
-// facts returns nothing: a build for arm64 is not asked (build.Options.checkARM64).
-func (g genARM64) facts() (amd64.Frame, amd64.Flow) { return amd64.Frame{}, amd64.Flow{} }
+func (g genARM64) facts() (walk.Frame, walk.Flow) { return g.Stack, g.Flow }
 
 // generator returns a generator for the processor of the program.
 func (l *linker) generator(p *lower.Program) generator {
 	if l.arm64 {
 		g := arm64.NewGen(l, p.Check)
-		g.Rules = l.rules
+		g.Rules, g.Track = l.rules, l.facts != nil
+		if l.unit {
+			g.FeaturesStack = featuresStackC
+		}
 		return genARM64{g}
 	}
 	g := amd64.NewGen(l, p.Check, l.cpu)
@@ -82,8 +84,8 @@ type unit struct {
 	funcs  []*lower.Func
 	starts []int // where the code of each function starts and ends in code
 	ends   []int
-	stacks []amd64.Frame // how much stack each takes
-	flows  []amd64.Flow  // where the calls and loops of each are, when somebody asks
+	stacks []walk.Frame // how much stack each takes
+	flows  []walk.Flow  // where the calls and loops of each are, when somebody asks
 	code   []byte
 	fixups []fix.Fixup
 	// With debug information: what the generator noted, and how much of it

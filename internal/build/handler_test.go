@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -65,6 +66,7 @@ func TestHandlerKinds(t *testing.T) {
 	}{
 		{"native", Options{Backend: BackendNative}},
 		{"native, checked", Options{Backend: BackendNative, Checked: true}},
+		{"native-arm64", Options{Backend: BackendNative, Target: crossTarget}},
 		{"gcc", Options{Backend: BackendC, CC: "gcc"}},
 		{"clang, optimized", Options{Backend: BackendC, CC: "clang", Release: true}},
 		{"gcc with the sanitizers", Options{Backend: BackendC, CC: "gcc", Sanitize: true}},
@@ -74,6 +76,10 @@ func TestHandlerKinds(t *testing.T) {
 			t.Parallel()
 			opts := tt.opts
 			opts.Dir, opts.Output = testdata+"handler", filepath.Join(t.TempDir(), "handler")
+			runner, err := opts.FindRunner("", exec.LookPath)
+			if err != nil {
+				t.Skip(err)
+			}
 			opts.Validator, opts.Version = validatorOf(t, saysShown), testVersion // for Checked; check reads the programs of testdata/run
 			res, err := Build(opts)
 			if err != nil {
@@ -91,7 +97,7 @@ func TestHandlerKinds(t *testing.T) {
 				text := "panic: " + k.text + "\nroute: " + route + "\n"
 				want := fmt.Sprintf("kind %d message %s\nat example.org/handler/main.vare %d\nnumbers %s\nroute %d:%s\ntext %d:%s\neight bytes 8:%s\nnothing 0 0\nan allocator true true\n",
 					k.kind, k.message, line, k.numbers, len(route), route, len(text), text, text[:8])
-				cmd := exec.Command("timeout", "-k", "5", "60", opts.Output, k.arg)
+				cmd := exec.Command("timeout", slices.Concat([]string{"-k", "5", "60"}, runner.Command, []string{opts.Output, k.arg})...)
 				out, err := cmd.CombinedOutput()
 				if cmd.ProcessState == nil {
 					t.Fatal(err)

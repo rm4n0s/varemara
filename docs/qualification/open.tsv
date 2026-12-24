@@ -759,8 +759,11 @@ VR-1132	c	no test names it yet: step 27.6 named the tests whose comments say wha
 VR-1133	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1133	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1135	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
+VR-1135	native-arm64	the rule is about a program without a system, which is built for x86-64 only
 VR-1136	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
+VR-1136	native-arm64	the rule is about a program without a system, which is built for x86-64 only
 VR-1137	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
+VR-1137	native-arm64	the rule is about a program without a system, which is built for x86-64 only
 VR-1140	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1140	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1144	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
@@ -870,6 +873,7 @@ VR-1365	front	waits for steps 27.7 to 27.11 (coverage of the compiler's code and
 VR-1373	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1374	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1376	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
+VR-1376	native-arm64	the rule is about a program without a system, which is built for x86-64 only
 VR-1378	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1380	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1381	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
@@ -907,8 +911,10 @@ VR-1470	c	no test names it yet: step 27.6 named the tests whose comments say wha
 VR-1471	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1472	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1473	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
+VR-1473	native-arm64	the rule is about the code for x86-64
 VR-1475	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1476	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
+VR-1476	native-arm64	the rule is about the code for x86-64
 VR-1477	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1478	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1479	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
@@ -916,15 +922,22 @@ VR-1480	native	no test names it yet: step 27.6 named the tests whose comments sa
 VR-1481	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1482	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1486	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
-VR-1489	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1490	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
+VR-1491	native-arm64	the rule is about the code for x86-64
+VR-1493	native-arm64	the rule is about the code for x86-64
 VR-1494	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
+VR-1494	native-arm64	the rule is about the code for x86-64
 VR-1495	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1495	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
+VR-1496	native-arm64	the rule is about the code for x86-64
 VR-1497	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
+VR-1497	native-arm64	the rule is about the code for x86-64
 VR-1498	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
+VR-1499	native-arm64	the rule is about the code for x86-64
 VR-1500	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1501	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
+VR-1501	native-arm64	the rule is about the code for x86-64
+VR-1502	native-arm64	the rule is about the code for x86-64
 VR-1502	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1504	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1504	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
@@ -995,8 +1008,6 @@ VR-1570	c	no test names it yet: step 27.6 named the tests whose comments say wha
 VR-1571	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1573	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1574	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
-VR-1575	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
-VR-1575	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1578	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1579	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1581	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
@@ -1101,7 +1112,6 @@ VR-1651	native	no test names it yet: step 27.6 named the tests whose comments sa
 VR-1651	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1652	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1652	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
-VR-1653	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1654	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1655	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1655	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
@@ -1507,7 +1517,16 @@ VR-1941	front	no test names it yet: step 27.6 named the tests whose comments say
 VR-1942	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1943	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1968	front	no test names it yet
+VR-1985	native-arm64	the rule is about the validator, which reads the code of the checked mode for x86-64 (SPEC §22.5)
+VR-1986	native-arm64	the rule is about the validator, which reads the code of the checked mode for x86-64 (SPEC §22.5)
+VR-1987	native-arm64	the rule is about the validator, which reads the code of the checked mode for x86-64 (SPEC §22.5)
+VR-1988	native-arm64	the rule is about the validator, which reads the code of the checked mode for x86-64 (SPEC §22.5)
+VR-1989	native-arm64	the rule is about the validator, which reads the code of the checked mode for x86-64 (SPEC §22.5)
+VR-1990	native-arm64	the rule is about the validator, which reads the code of the checked mode for x86-64 (SPEC §22.5)
+VR-1991	native-arm64	the rule is about the validator, which reads the code of the checked mode for x86-64 (SPEC §22.5)
 VR-2012	front	waits for step 31.8 (the runtime and the library in the profile)
+VR-2060	native-arm64	the rule is about a program without a system, which is built for x86-64 only
+VR-2068	native-arm64	the rule is about a program without a system, which is built for x86-64 only
 VR-2072	c	no test names it yet
 VR-2095	front	a sentence about the documents: docs/claims_test.go reads them for the words of §22.1 only
 VR-2096	front	a sentence about the documents: docs/claims_test.go reads them for the words of §22.1 only
@@ -1686,6 +1705,8 @@ VR-2359	native	no test names it yet: step 27.6 named the tests whose comments sa
 VR-2361	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-2362	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-2364	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
+VR-2366	native-arm64	the rule is about the code for x86-64
+VR-2367	native-arm64	the rule is about the code for x86-64
 VR-2368	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-2369	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-2370	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
@@ -2231,3 +2252,6 @@ VR-3111	front	no test names it yet: step 27.6 named the tests whose comments say
 VR-3133	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-3145	c	no test names it yet
 VR-3152	c	no test names it yet
+VR-3163	native-arm64	the rule is about the checked mode, which the native backend has for x86-64 only (SPEC §23.5)
+VR-3247	native-arm64	the numbers of the functions of C are for glibc on x86-64 (SPEC §22.9)
+VR-3265	native-arm64	the test is for this machine (internal/build/debug_test.go); the names of the files are made before the backend

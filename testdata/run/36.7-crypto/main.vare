@@ -3,8 +3,7 @@
 // arm64 begins with the key and one of simd ends with it, and the product without
 // carries of each half with each half. The results are those of 24.5-crypto, and
 // with -no-simd the functions are code of the package simd.
-// covers: VR-0410 VR-0411
-// covers native: VR-3347
+// covers: VR-0410 VR-0411 VR-3347
 package main
 
 import "simd"

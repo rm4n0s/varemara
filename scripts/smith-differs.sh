@@ -43,7 +43,13 @@ run() {
 	fi
 	# shellcheck disable=SC2086 # the flags are words
 	timeout -k 5 300 "$compiler" build -no-cache $flags -o "$work/$2" "$work/program/main.vare" >"$work/$2.build" 2>&1 || return 1
-	timeout -k 1 10 "$work/$2" >"$work/$2.stdout" 2>"$work/$2.stderr" || code=$?
+	local runner=
+	case " $flags " in *' -target linux/arm64 '*) runner=qemu-aarch64-static ;; esac
+	if [ -n "$runner" ] && ! command -v "$runner" >/dev/null; then
+		echo "smith-differs.sh: $runner is not installed" >&2
+		exit 2
+	fi
+	timeout -k 1 10 $runner "$work/$2" >"$work/$2.stdout" 2>"$work/$2.stderr" || code=$?
 	echo "$code" >"$work/$2.exit"
 	[ "$code" -ne 124 ] && [ "$code" -ne 137 ]
 }

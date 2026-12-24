@@ -24,7 +24,7 @@ func (g *Gen) stmt(s lower.Stmt) {
 		g.assign(s.Dst, s.Src)
 
 	case *lower.CallStmt:
-		g.flow.statement(s)
+		g.flow.Statement(s)
 		g.call(s.Dst, s.Fn, s.Args)
 
 	case *lower.Atomic:
@@ -39,11 +39,11 @@ func (g *Gen) stmt(s lower.Stmt) {
 	case *lower.Loop:
 		top, after := b.NewLabel(), b.NewLabel()
 		b.Bind(top)
-		back := g.flow.loop(b, s)
+		loop := g.flow.Loop(b.Len(), s)
 		g.labels = append(g.labels, openLabel{s.Label, after})
 		g.stmts(s.Body)
 		g.labels = g.labels[:len(g.labels)-1]
-		back()
+		g.flow.Back(b.Len(), loop)
 		b.Jmp(top)
 		b.Bind(after)
 
@@ -68,7 +68,7 @@ func (g *Gen) stmt(s lower.Stmt) {
 		g.leave()
 
 	case *lower.Panic:
-		g.flow.statement(s)
+		g.flow.Statement(s)
 		g.panicNow(s)
 
 	case *lower.VecStore:
@@ -325,14 +325,14 @@ func (g *Gen) call(dst lower.Place, fn lower.Expr, exprs []lower.Expr) {
 	g.clearUpper()
 	switch {
 	case named:
-		g.flow.call(b, name.Fn)
+		g.flow.Call(b.Len(), name.Fn)
 		b.CallSym(g.syms.Symbol(name.Fn))
 	case target.Base != NoReg:
-		g.flow.call(b, nil)
+		g.flow.Call(b.Len(), nil)
 		b.CallM(target)
 	default:
 		g.simpleTo(RAX, fn)
-		g.flow.call(b, nil)
+		g.flow.Call(b.Len(), nil)
 		b.CallR(RAX)
 	}
 

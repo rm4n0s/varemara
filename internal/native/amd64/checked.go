@@ -43,9 +43,9 @@ type shapes struct {
 	// has it too. It is found out on the way, as in Gen.
 	wide, needWide bool
 
-	stack   Frame    // what the function that was written last takes
-	flow    *tracker // see Gen
-	missing string   // the first construct that has no shape
+	stack   walk.Frame    // what the function that was written last takes
+	flow    *walk.Tracker // see Gen
+	missing string        // the first construct that has no shape
 }
 
 // largeMove is the number of bytes up to which a struct is copied, or made
@@ -83,7 +83,8 @@ func (s *shapes) write(f *lower.Func) {
 	b := s.buf
 	s.fn, s.places, s.labels = f, map[*lower.Local]int32{}, s.labels[:0]
 	s.frame, s.maxFrame, s.out, s.sret, s.missing = 0, 0, 0, 0, ""
-	s.flow.begin(b)
+	s.flow.Begin(b.Len())
+	b.TrackBacks(s.flow != nil)
 
 	b.Push(RBP)
 	pushed := int32(0) // what the start has pushed below rbp
@@ -265,7 +266,7 @@ func (s *shapes) stmt(st lower.Stmt) {
 	case *lower.Assign:
 		s.assign(st)
 	case *lower.CallStmt:
-		s.flow.statement(st)
+		s.flow.Statement(st)
 		s.call(st.Dst, st.Fn, st.Args)
 	case *lower.Atomic:
 		s.atomic(st)
@@ -275,7 +276,7 @@ func (s *shapes) stmt(st lower.Stmt) {
 		s.value(st.Ptr)
 		b.TestRR(W64, RAX, RAX)
 		b.Jcc(CondNE, after)
-		s.flow.statement(st)
+		s.flow.Statement(st)
 		s.panic(st.Panic())
 		b.Bind(after)
 
@@ -293,9 +294,9 @@ func (s *shapes) stmt(st lower.Stmt) {
 	case *lower.Loop:
 		top, after := b.NewLabel(), b.NewLabel()
 		b.Bind(top)
-		back := s.flow.loop(b, st)
+		loop := s.flow.Loop(b.Len(), st)
 		s.inside(st.Label, after, st.Body)
-		back()
+		s.flow.Back(b.Len(), loop)
 		b.Jmp(top)
 		b.Bind(after)
 
@@ -318,7 +319,7 @@ func (s *shapes) stmt(st lower.Stmt) {
 		s.leave()
 
 	case *lower.Panic:
-		s.flow.statement(st)
+		s.flow.Statement(st)
 		s.panic(st)
 
 	default:
@@ -482,11 +483,11 @@ func (s *shapes) call(dst lower.Place, fn lower.Expr, args []lower.Expr) {
 		}
 	}
 	if isName {
-		s.flow.call(b, named.Fn)
+		s.flow.Call(b.Len(), named.Fn)
 		b.CallSym(s.syms.Symbol(named.Fn))
 	} else {
 		b.MovRM(W64, RAX, target)
-		s.flow.call(b, nil)
+		s.flow.Call(b.Len(), nil)
 		b.CallR(RAX)
 	}
 
@@ -590,7 +591,7 @@ func (s *shapes) value(e lower.Expr) {
 		s.value(e.X)
 		s.convert(e)
 	case *lower.CPUFeatures:
-		s.flow.own(b, FeaturesFunc)
+		s.flow.Own(b.Len(), FeaturesFunc)
 		b.CallSym(s.syms.Symbol(FeaturesFunc)) // its code says what it changes
 		b.stack.call(featuresPushes)
 	default:

@@ -1,8 +1,7 @@
 // A call through reflect keeps the registers that belong to whoever calls the function that
 // makes it (SPEC §16.4): code in assembly puts a number of its own into each, calls a function
 // that calls through reflect, and counts those that came back with another one.
-// covers: VR-1489
-// covers native: VR-3353
+// covers: VR-1489 VR-3353
 package main
 
 import (

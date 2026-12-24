@@ -29,6 +29,11 @@ func featuresOf(src *strings.Builder) {
 	}
 }
 
+// featuresStackC is how much stack the function of cpuSourceC takes: its own 16 bytes,
+// and for getauxval what the runtime counts for a function of the C library that does as
+// little (//vare:stack in std/runtime/os_libc.vare). The one of cpuSourceARM64 takes none.
+const featuresStackC = 16 + 512
+
 // cpuSourceC is the function walk.FeaturesFunc of a program that uses C.
 func cpuSourceC() string {
 	var src strings.Builder

@@ -74,7 +74,7 @@ func osProfRead(pid int, addr uintptr, dst unsafe.Pointer, n uintptr) bool {
 // walk of the frames at every instruction of the two ends of a function, the tests of
 // runtime/pprof, whose samples come while real functions run, and a program with threads.
 // With the library as it is all of them are left out in an emulator.
-// covers native: VR-2383
+// covers native-arm64: VR-2383 VR-2387
 func TestProfileARM64(t *testing.T) {
 	opts := Options{Backend: BackendNative, Target: crossTarget}
 	runner, err := opts.FindRunner("", exec.LookPath)

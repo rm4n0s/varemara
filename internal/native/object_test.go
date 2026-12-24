@@ -110,7 +110,7 @@ func linkAndRun(t *testing.T, c string, objects ...string) {
 // constant of a glue file, the address of a function of C, and variables with
 // addresses in them. C calls a function with registers whose upper bits are not those
 // of the numbers in them.
-// covers native: VR-3346
+// covers native-arm64: VR-1483 VR-3346
 func TestCompileUnit(t *testing.T) {
 	const program = `package main
 

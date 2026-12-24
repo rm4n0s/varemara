@@ -2,9 +2,11 @@ package build
 
 import (
 	"bytes"
+	"debug/elf"
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -42,7 +44,7 @@ func TestNativeARM64Refused(t *testing.T) {
 
 // TestVectorsARM64: a native program for arm64 has the versions with vectors of the library
 // in it, and with -no-simd it has none (SPEC §5.4).
-// covers native: VR-3341
+// covers native-arm64: VR-3341
 func TestVectorsARM64(t *testing.T) {
 	dir := asmProgram(t, map[string]string{"main.vare": "package main\n\nimport \"simd\"\n\nfunc main() { println(simd.Enabled()) }\n"})
 	for _, noSIMD := range []bool{false, true} {
@@ -62,8 +64,9 @@ func TestVectorsARM64(t *testing.T) {
 }
 
 // TestCacheOfTargets builds one program for two targets with one cache: each has a
-// place of its own there, and the second build of each comes from it.
-// covers native: VR-3335
+// place of its own there, and the second build of each comes from it. The program for
+// arm64 has the names of its functions.
+// covers native-arm64: VR-1484 VR-3335
 func TestCacheOfTargets(t *testing.T) {
 	nativeOnly(t)
 	dir, cache := asmProgram(t, map[string]string{"main.vare": "package main\n\nfunc main() { println(7) }\n"}), t.TempDir()
@@ -79,5 +82,18 @@ func TestCacheOfTargets(t *testing.T) {
 	}
 	if bytes.Equal(programs[nativeTarget], programs[crossTarget]) {
 		t.Error("the program for arm64 is that for x86-64")
+	}
+	file, err := elf.NewFile(bytes.NewReader(programs[crossTarget]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	names, err := file.Symbols()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(names, func(s elf.Symbol) bool {
+		return s.Name == "main_main" && elf.ST_TYPE(s.Info) == elf.STT_FUNC && s.Size > 0
+	}) {
+		t.Errorf("the program for arm64 has no function main_main among its %d names", len(names))
 	}
 }

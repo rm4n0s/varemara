@@ -1708,8 +1708,8 @@ VR-1541	16.5	c	in force	Both have every type and declare everything;
 VR-1542	16.5	c	in force	the variables are in `program.c`.
 VR-1543	16.5	c	in force	`crypto.c` has its own copies, `static inline`, of the functions of `math/bits` and `internal/byteorder` that the program reaches, which would otherwise be a call for every rotation and every load.
 VR-1544	16.5	c	in force	`-O0`, or `-O1` with a sanitizer.
-VR-1545	16.5	native	in force	a calculation stays the calculation that the source has, a comparison whose result is a value is a `setcc`, and a shift by a variable number has no jump.
-VR-1546	16.5	native	in force	It jumps for `if`, `for`, `switch`, `&&`, `||` and the checks of §11.5, for a signed division (the divisor -1), for an atomic operation that tries again, and for some operations on floats;
+VR-1545	16.5	native	in force	a calculation stays the calculation that the source has, a comparison whose result is a value is a `setcc` (`cset` on arm64), and a shift by a variable number has no jump.
+VR-1546	16.5	native	in force	It jumps for `if`, `for`, `switch`, `&&`, `||` and the checks of §11.5, for a signed division on x86-64 (the divisor -1), for an atomic operation that tries again, and for some operations on floats;
 VR-1547	16.5	native	in force	code with secrets has none of the last three.
 VR-1548	16.5	both	in force	the compiler writes the function as that instruction, as Go's compiler does, in the lowered form, so for both backends (the C backend writes `__builtin_sqrt`, which with `-fno-math-errno` is the instruction and calls no library; strict C (§22.11), which has neither, has a helper function that works the same bits out).
 VR-1549	16.5	both	in force	The body of the source stays as the function `sqrt`, which the tests of the package compare with.
@@ -3327,7 +3327,7 @@ VR-3160	22.7	front	in force	A program has integers, arrays, structs, control flo
 VR-3161	22.7	front	in force	With `-pure` it has only what means the same in Go, and a test compares such programs with what Go makes of them.
 VR-3162	22.7	front	in force	a test runs programs under the tracking allocator.
 VR-3163	22.4	native	in force	the code of an operation depends on the operation and on the types of its operands and on nothing else, every value is worked out in `rax`, and every parameter and variable lives in the frame, which starts as zeros.
-VR-3164	22.7	front	in force	The eleven ways are `scripts/smith-ways.txt`; the first one, the native backend, is the one that the others are compared with, in all that a program prints and in its exit code.
+VR-3164	22.7	front	in force	The twelve ways are `scripts/smith-ways.txt`; the first one, the native backend, is the one that the others are compared with, in all that a program prints and in its exit code.
 VR-3165	22.7	front	in force	The script keeps a program with a difference, one that a way refuses and one that does not end in time, with what each of the ways did, and ends with 1.
 VR-3166	22.7	front	in force	It takes out declarations, statements and parts of expressions, half of a list first and then less, and keeps each change after which the program is valid and a command still ends with 0:
 VR-3167	22.7	front	in force	One that does not build is not counted, and one whose tests do not end counts as killed.
@@ -3497,23 +3497,29 @@ VR-3330	14.3	front	in force	data in a section of code has an `.align 4` behind i
 VR-3331	14.3	front	in force	In a section of code `.align` puts zeros up to a multiple of 4 and `nop` from there on.
 VR-3332	14.3	front	in force	There is no `.code32`.
 VR-3333	23.2	front	in force	both have the same names, and where Linux has an older and a newer form of a call the layer uses the newer one, which is there on every processor (`openat` and no `open`, `ppoll` and no `poll`).
-VR-3334	16.4	native	in force	The segments of an executable for arm64 lie on pages of 64 KB in memory, since a kernel for that processor may have pages of 4, 16 or 64 KB; in the file they follow each other without the gaps.
-VR-3335	16.4	native	in force	`-target linux/arm64 -backend native`, on any machine.
-VR-3336	16.4	native	in force	**On arm64** the code is made in the same way with the registers of that processor: a value is worked out in `x0`, or in `d0` for a float, with `x1`, `x2` and `d1` beside it, and the variables lie above `x29`.
-VR-3337	16.4	native	in force	The calling convention is Arm's (AAPCS64): `x0` to `x7` and `d0` to `d7`, and 8 bytes on the stack for each argument behind them. The address for a large result is the second argument here too, and not `x8`: no function of Varemara returns a struct as C does.
-VR-3338	16.4	native	in force	Most functions make their frame with one instruction, which takes up to 4 KB. One with a larger frame, with more than 500 bytes of arguments on the stack for a call, or with a variable at a multiple of 32 is written once more with a longer start; and so is one in which a jump on a condition does not reach its place (1 MB), with jumps over one without a condition.
-VR-3339	16.4	native	in force	Where the processor gives what §7.1 says, nothing stands around the instruction: the smallest number divided by -1, a float that does not fit an integer of 32 or 64 bits, a NaN.
-VR-3340	16.4	native	in force	A call reaches 128 MB, so a program has no more code than that (`ImageTooLarge`).
-VR-3341	16.4	native	in force	An operation on a vector (§5.4) uses the instructions of NEON, which every processor for arm64 has: a value is worked out in `v0`, and the upper half of one of 256 bits in `v1`, with the registers up to `v7` and from `v16` on beside them. What NEON has no instruction for is put together from others: the product of integers of 64 bits, the bits of a mask, a number of 64 bits as a `float32`.
+VR-3334	16.4	native-arm64	in force	The segments of an executable for arm64 lie on pages of 64 KB in memory, since a kernel for that processor may have pages of 4, 16 or 64 KB; in the file they follow each other without the gaps.
+VR-3335	16.4	native-arm64	in force	`-target linux/arm64 -backend native`, on any machine.
+VR-3336	16.4	native-arm64	in force	**On arm64** the code is made in the same way with the registers of that processor: a value is worked out in `x0`, or in `d0` for a float, with `x1`, `x2` and `d1` beside it, and the variables lie above `x29`.
+VR-3337	16.4	native-arm64	in force	The calling convention is Arm's (AAPCS64): `x0` to `x7` and `d0` to `d7`, and 8 bytes on the stack for each argument behind them. The address for a large result is the second argument here too, and not `x8`: no function of Varemara returns a struct as C does.
+VR-3338	16.4	native-arm64	in force	Most functions make their frame with one instruction, which takes up to 4 KB. One with a larger frame, with more than 500 bytes of arguments on the stack for a call, or with a variable at a multiple of 32 is written once more with a longer start; and so is one in which a jump on a condition does not reach its place (1 MB), with jumps over one without a condition.
+VR-3339	16.4	native-arm64	in force	Where the processor gives what §7.1 says, nothing stands around the instruction: the smallest number divided by -1, a float that does not fit an integer of 32 or 64 bits, a NaN.
+VR-3340	16.4	native-arm64	in force	A call reaches 128 MB, so a program has no more code than that (`ImageTooLarge`).
+VR-3341	16.4	native-arm64	in force	An operation on a vector (§5.4) uses the instructions of NEON, which every processor for arm64 has: a value is worked out in `v0`, and the upper half of one of 256 bits in `v1`, with the registers up to `v7` and from `v16` on beside them. What NEON has no instruction for is put together from others: the product of integers of 64 bits, the bits of a mask, a number of 64 bits as a `float32`.
 VR-3342	16.4	front	in force	`-checked` is refused there: a build through C is checked on every target.
-VR-3343	23.5	native	in force	A program that uses C needs one of the two after all, and with it every program is also built over the C library (`native-libc-arm64`).
+VR-3343	23.5	native-arm64	in force	A program that uses C needs one of the two after all, and with it every program is also built over the C library (`native-libc-arm64`).
 VR-3344	16.6	native	in force	The size of a page there | on x86-64 4 KB, a constant; on arm64 what the kernel says when it starts the program, in the pairs of words that it puts behind the environment: a kernel for arm64 has pages of 4, 16 or 64 KB | a native build without C
 VR-3345	23.5	front	in force	The program finds the name of the emulator in the variable `VAREMARA_EMULATOR`, and a test of the library leaves out by it what only a real system does.
-VR-3346	16.4	native	in force	A program that uses C and a library (`-lib`) are an object file that a C compiler for that processor links, as on x86-64: the one of `-cc` or of the sysroot (§23.1). The code finds a place by its distance (`adrp` and `add`), so it lies at any address.
-VR-3347	16.4	native	in force	A round of AES in an instruction of arm64 begins with the key, and one of `simd` ends with it: the instruction gets a key of zeros, and the real one comes behind it. `CLMul` is `pmull`. The functions for SHA are code of the package, since the instructions of arm64 do other steps.
-VR-3348	16.4	native	in force	a program without C reads it where it starts, and one that uses C asks `getauxval`.
+VR-3346	16.4	native-arm64	in force	A program that uses C and a library (`-lib`) are an object file that a C compiler for that processor links, as on x86-64: the one of `-cc` or of the sysroot (§23.1). The code finds a place by its distance (`adrp` and `add`), so it lies at any address.
+VR-3347	16.4	native-arm64	in force	A round of AES in an instruction of arm64 begins with the key, and one of `simd` ends with it: the instruction gets a key of zeros, and the real one comes behind it. `CLMul` is `pmull`. The functions for SHA are code of the package, since the instructions of arm64 do other steps.
+VR-3348	16.4	native-arm64	in force	a program without C reads it where it starts, and one that uses C asks `getauxval`.
 VR-3349	14.3	front	in force	`v0.4s` is one with its arrangement (`16b`, `8h`, `4s`, `2d`, and `8b`, `4h`, `2s`, `1d` for the lower half), `v0.s[2]` one element, and `{v0.16b, v1.16b}` the table of a `tbl`, of one or two registers.
 VR-3350	14.3	front	in force	Those for AES, SHA-1, SHA-256 and the product without carries (`aese`, `sha256h`, `pmull` on `1d`) are for a processor that has them, which the program asks (§5.4).
-VR-3351	25.5	native	in force	a function moves `sp` down by the size of its frame, stores `x29` and `x30` and lets `x29` point to them, so the distance from `x29` is another one in each function, and a function with the longer start (§16.4) keeps the address itself behind the two.
-VR-3352	25.5	native	in force	The code where the stack of the program or of a thread begins has an entry too that says that it has no caller, since a debugger for arm64 would look for one in `x30`.
-VR-3353	16.4	native	in force	On arm64 the first seven words of the integers go to `x1` to `x7` and the first eight of the floats to `d0` to `d7`, the result is `x0` and `d0`, and `x29` is the frame pointer.
+VR-3351	25.5	native-arm64	in force	a function moves `sp` down by the size of its frame, stores `x29` and `x30` and lets `x29` point to them, so the distance from `x29` is another one in each function, and a function with the longer start (§16.4) keeps the address itself behind the two.
+VR-3352	25.5	native-arm64	in force	The code where the stack of the program or of a thread begins has an entry too that says that it has no caller, since a debugger for arm64 would look for one in `x30`.
+VR-3353	16.4	native-arm64	in force	On arm64 the first seven words of the integers go to `x1` to `x7` and the first eight of the floats to `d0` to `d7`, the result is `x0` and `d0`, and `x29` is the frame pointer.
+VR-3354	22.2	front	in force	a rule that needs a test with the native backend needs one there too, or a line of `open.tsv` for that processor (`native-arm64`).
+VR-3355	22.2	front	in force	A rule about one processor has `native-arm64` in its mark, and needs a test there alone.
+VR-3356	22.2	front	in force	whether a program that uses C runs for it depends on the compilers of the machine.
+VR-3357	22.7	front	in force	They build it natively for arm64 too and run it in the emulator, when that is installed.
+VR-3358	22.7	front	in force	The generator for arm64 is one too (`internal/native/arm64`), whose programs run in the emulator.
+VR-3359	22.9	native-arm64	in force	the frame of a function has the place for the address that it returns to, and a frame with the longer start (§16.4) counts what it may lose when it is aligned to 32 bytes.

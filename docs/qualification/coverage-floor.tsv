@@ -21,6 +21,9 @@ internal/mathcompat	0
 internal/mod	96		
 internal/native	90		
 internal/native/amd64	90		
+internal/native/arm64	90		
+internal/native/fix	90		
+internal/native/walk	90		
 internal/obj	90		
 internal/obj/dwarf	98		
 internal/parser	90		
@@ -28,6 +31,7 @@ internal/profile	84
 internal/routes	90		
 internal/source	99		
 internal/testutil	74		
+internal/testutil/listed	98		
 internal/token	100		
 internal/types	90		
 internal/x509testgen	24		

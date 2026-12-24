@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rm4n0s/varemara/internal/asm"
 	"github.com/rm4n0s/varemara/internal/cpu"
 	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/native"
@@ -21,8 +22,8 @@ import (
 )
 
 // nativeFacts compiles the program of the directory and returns what the backend knows
-// of its code, and the code as an object file.
-func nativeFacts(t *testing.T, dir string, checked bool) (native.Facts, *obj.Unit) {
+// of its code for the processor, and the code as an object file.
+func nativeFacts(t *testing.T, dir, arch string, checked bool) (native.Facts, *obj.Unit) {
 	t.Helper()
 	conf := Config{Layer: LayerSys}
 	set := source.NewSet()
@@ -35,7 +36,7 @@ func nativeFacts(t *testing.T, dir string, checked bool) (native.Facts, *obj.Uni
 	for i, pkg := range pkgs {
 		list[i] = lower.Package{Path: pkg.Path, Result: pkg.Result, Assembled: pkg.Assembled()}
 	}
-	prog, err := lower.Lower(list, set, &diags, lower.Options{Links: true, NilChecks: true, NoSIMD: checked, CPU: cpu.Features(0).All(), Arch: runtime.GOARCH})
+	prog, err := lower.Lower(list, set, &diags, lower.Options{Links: true, NilChecks: true, NoSIMD: checked, CPU: cpu.Features(0).All(), Arch: arch})
 	if err != nil || diags.Len() > 0 {
 		t.Fatalf("%v, %v", err, diags.List())
 	}
@@ -47,7 +48,7 @@ func nativeFacts(t *testing.T, dir string, checked bool) (native.Facts, *obj.Uni
 		defer through.close()
 	}
 	var facts native.Facts
-	unit, err := native.CompileUnitWith(prog, native.Options{Checked: checked, Facts: &facts})
+	unit, err := native.CompileUnitWith(prog, native.Options{Checked: checked, ARM64: arch == asm.ARM64, Facts: &facts})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,8 +59,14 @@ func nativeFacts(t *testing.T, dir string, checked bool) (native.Facts, *obj.Uni
 // writes them.
 func disassembled(t *testing.T, unit *obj.Unit) map[string][]string {
 	t.Helper()
-	if _, err := exec.LookPath("objdump"); err != nil {
-		t.Skip("objdump is not on this machine")
+	return disassembledBy(t, unit, "objdump", "-M", "intel")
+}
+
+// disassembledBy is disassembled with another program, which has the flags of objdump.
+func disassembledBy(t *testing.T, unit *obj.Unit, tool string, flags ...string) map[string][]string {
+	t.Helper()
+	if _, err := exec.LookPath(tool); err != nil {
+		t.Skipf("%s is not on this machine", tool)
 	}
 	var b bytes.Buffer
 	if err := obj.WriteObject(&b, unit); err != nil {
@@ -69,8 +76,11 @@ func disassembled(t *testing.T, unit *obj.Unit) map[string][]string {
 	if err := os.WriteFile(file, b.Bytes(), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command("objdump", "-d", "-r", "--no-show-raw-insn", "-M", "intel", file).Output()
+	out, err := exec.Command(tool, append(flags, "-d", "-r", "--no-show-raw-insn", file)...).Output()
 	if err != nil {
+		if exit, ok := err.(*exec.ExitError); ok {
+			t.Logf("%s", exit.Stderr)
+		}
 		t.Fatal(err)
 	}
 	code := map[string][]string{}
@@ -103,7 +113,7 @@ func TestFramesAreTheCode(t *testing.T) {
 	wide, pushes := 0, 0
 	for _, dir := range []string{"../../testdata/run/31.5-stack", "../../testdata/run/24.7-frames"} {
 		for _, checked := range []bool{false, true} {
-			facts, unit := nativeFacts(t, dir, checked)
+			facts, unit := nativeFacts(t, dir, runtime.GOARCH, checked)
 			code := disassembled(t, unit)
 			frames := framesOf(&facts)
 			for _, f := range facts.Funcs {

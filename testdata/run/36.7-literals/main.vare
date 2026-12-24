@@ -1,8 +1,7 @@
 // Vectors of constants (SPEC §5.4), which a backend puts into a register as it likes: all
 // bytes the same, all words the same, zeros above, two halves that are the same and two
 // that are not, of both sizes, integers and floats.
-// covers: VR-0360
-// covers native: VR-3341
+// covers: VR-0360 VR-3341
 package main
 
 import "simd"
