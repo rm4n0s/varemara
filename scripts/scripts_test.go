@@ -4,6 +4,7 @@ package scripts
 
 import (
 	"context"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -58,7 +59,7 @@ var linuxOnly = []struct {
 	{`\|, \+ and \? in sed without -E`, regexp.MustCompile(`\bsed\s+(-[ne]\s+)*['"][^'"]*\\[|+?]`), "sed -E"},
 	{`\U, \L in sed`, regexp.MustCompile(`\bsed\b.*\\[ULE]`), "tr"},
 	{"sed -z, sed -s", regexp.MustCompile(`\bsed\s+(-\w+\s+)*-[a-zA-Z]*[zs]\b`), "tr, a loop"},
-	{"a line of text in the command a, i or c of sed", regexp.MustCompile(`\bsed\b.*['"]([0-9]+|\$|/[^/]*/)?[aic] ?\w`), "awk or printf"},
+	{"a line of text in the command a, i or c of sed", regexp.MustCompile(`\bsed\s+(-\w+\s+|'[^']*'\s+|"[^"]*"\s+)*['"]([0-9]+|\$|/[^/]*/)?[aic] ?\w`), "awk or printf"},
 	{"the functions of GNU's awk", regexp.MustCompile(`\b(gensub|strftime|systime|asorti?|PROCINFO)\b`), "sort, date"},
 	{"realpath, comm, tail, cut, uniq, ls, du, ps or tee with a long flag", regexp.MustCompile(`\b(realpath|comm|cut|uniq|ls|du|ps|tee)\s+(-\w+\s+)*--[a-z]|\btail\b.*--pid`), "their short flags"},
 	{"mktemp --suffix", regexp.MustCompile(`\bmktemp\s+(-\w+\s+)*--`), "mktemp -d and a name in it"},
@@ -93,7 +94,7 @@ var linuxOnly = []struct {
 	{"{,n} in a regular expression", regexp.MustCompile(`\b(grep|sed|awk)\b.*[^$]\{,\d`), "{0,n}"},
 	{`\d in grep, which GNU's does not know`, regexp.MustCompile(`\bgrep\b.*\\d`), "[0-9]"},
 	{"IGNORECASE, BEGINFILE, ENDFILE, FPAT, strtonum, and()", regexp.MustCompile(`\b(IGNORECASE|BEGINFILE|ENDFILE|FPAT|FIELDWIDTHS|strtonum)\b|\bawk\b.*\b(and|or|xor|lshift|rshift)\(`), "tolower, FNR == 1, $((0x1f))"},
-	{"test -v x", regexp.MustCompile(`(^|\s)(\[|test)\s+(!\s+)?-v\s`), "[ -n \"${x+set}\" ]"},
+	{"test -v x", regexp.MustCompile(`(^|\s)\[\s+(!\s+)?-v\s|(^|[|;&(!]|\b(if|elif|while|until|then|do|else)\s)\s*test\s+(!\s+)?-v\s`), "[ -n \"${x+set}\" ]"},
 	{"fallocate, getent, factor, base32, unbuffer", regexp.MustCompile(`(^|[|;&(]|\b(then|do|exec)\s)\s*(fallocate|getent|factor|base32|unbuffer)\s`), "head -c n /dev/zero, id"},
 	{"chmod, rm, mv, ln, join, split or touch with a long flag", regexp.MustCompile(`\b(chmod|rm|mv|ln|join|split|touch)\s+(-\w+\s+)*--[a-z]`), "their short flags"},
 	{"readlink -e, realpath -m, mv -T, ln -T, uniq -w, uniq -z, cut -z, pgrep -c", regexp.MustCompile(`\b(readlink|realpath)\s+-[a-z]*[em]\b|\b(mv|ln)\s+-[a-zA-Z]*T|\buniq\s+-[a-z]*[wz]|\bcut\s+-[a-z]*z|\bp(grep|kill)\s+-[a-z]*c`), "readlink -f, awk, tr"},
@@ -199,15 +200,84 @@ func unsafeTrap(script string) bool {
 // not have it takes the one of C.
 const greek = "LC_ALL=el_GR.UTF-8"
 
+// shellLine is the first line of a script of a shell.
+var shellLine = regexp.MustCompile(`^#!.*[/ ](ba|da|z)?sh\b`)
+
+// shellScripts returns the scripts of a shell in this directory and below it: the
+// files that end in .sh, and those whose first line names a shell.
+func shellScripts(t *testing.T) []string {
+	t.Helper()
+	files, err := scriptsBelow(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) == 0 {
+		t.Fatal("no scripts")
+	}
+	return files
+}
+
+// scriptsBelow returns the scripts of a shell below the directory.
+func scriptsBelow(dir string) ([]string, error) {
+	var files []string
+	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || !entry.Type().IsRegular() {
+			return err
+		}
+		if filepath.Ext(path) != ".sh" {
+			text, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			if first, _, _ := strings.Cut(string(text), "\n"); !shellLine.MatchString(first) {
+				return nil
+			}
+		}
+		files = append(files, path)
+		return nil
+	})
+	return files, err
+}
+
+// TestScriptsBelow: a script that comes later is found wherever it lies and
+// whatever its name is.
+func TestScriptsBelow(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "deep"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{
+		"a.sh": "", "deep/b.sh": "#!/bin/sh\n", "deep/c": "#!/usr/bin/env bash\n", "d": "#!/bin/dash -e\n",
+		"e.py": "#!/usr/bin/env python3\n", "f.txt": "sh\n", "g": "", "h.mjs": "#!/usr/bin/env node\n// sh\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(name)), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files, err := scriptsBelow(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, file := range files {
+		name, err := filepath.Rel(dir, file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, filepath.ToSlash(name))
+	}
+	slices.Sort(got)
+	if want := []string{"a.sh", "d", "deep/b.sh", "deep/c"}; !slices.Equal(got, want) {
+		t.Errorf("the scripts are %q, want %q", got, want)
+	}
+}
+
 // TestPortable reads every script, so that one that comes later is held to the
 // same: none uses what a Mac lacks but through portable.sh.
 func TestPortable(t *testing.T) {
 	t.Parallel()
-	files, err := filepath.Glob("*.sh")
-	if err != nil || len(files) == 0 {
-		t.Fatalf("no scripts: %v", err)
-	}
-	for _, file := range files {
+	for _, file := range shellScripts(t) {
 		if file == "portable.sh" {
 			continue
 		}
@@ -245,11 +315,7 @@ func TestPortable(t *testing.T) {
 
 // TestAsks: each script asks for the tools that a machine may lack.
 func TestAsks(t *testing.T) {
-	files, err := filepath.Glob("*.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, file := range files {
+	for _, file := range shellScripts(t) {
 		if file == "portable.sh" {
 			continue
 		}
@@ -279,6 +345,12 @@ func TestRules(t *testing.T) {
 		{`awk '{ gsub(/\s/, "") }' f`, true},
 		{`awk '{ gsub(/\t/, "") }' f`, false},
 		{`sed '1a text' f`, true},
+		{`sed -n -e 's/a/b/' -e '$a text' f`, true},
+		{`sed -E 's/^ *//' f | grep -E 'call|^j'`, false},
+		{`if test -v x; then y; fi`, true},
+		{`[ ! -v x ] || y`, true},
+		{`go test -v ./...`, false},
+		{`"$varemara" test -v std/fmt`, false},
 		{`sed -i 's/a/b/' f`, true},
 		{`sed -z 's/a/b/' f`, true},
 		{`sed -n '/a/p' f`, false},
@@ -484,11 +556,7 @@ func TestRules(t *testing.T) {
 // one of Xcode is 3.9. Node reads each script of its own, where it is.
 func TestSyntax(t *testing.T) {
 	t.Parallel()
-	files, err := filepath.Glob("*.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, file := range files {
+	for _, file := range shellScripts(t) {
 		shell := "sh"
 		if first, _, _ := strings.Cut(read(t, file), "\n"); strings.Contains(first, "bash") {
 			shell = "bash"
@@ -508,7 +576,7 @@ func TestSyntax(t *testing.T) {
 			}
 		}
 	}
-	files, err = filepath.Glob("*.py")
+	files, err := filepath.Glob("*.py")
 	if err != nil || len(files) == 0 {
 		t.Fatalf("no scripts in Python: %v", err)
 	}
@@ -524,19 +592,17 @@ func TestSyntax(t *testing.T) {
 // TestExecutable: a script that is run by its name can be.
 func TestExecutable(t *testing.T) {
 	t.Parallel()
-	for _, pattern := range []string{"*.sh", "*.py"} {
-		files, err := filepath.Glob(pattern)
-		if err != nil || len(files) == 0 {
-			t.Fatalf("no scripts %s: %v", pattern, err)
+	files, err := filepath.Glob("*.py")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no scripts in Python: %v", err)
+	}
+	for _, file := range append(files, shellScripts(t)...) {
+		info, err := os.Stat(file)
+		if err != nil {
+			t.Fatal(err)
 		}
-		for _, file := range files {
-			info, err := os.Stat(file)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if strings.HasPrefix(read(t, file), "#!") && info.Mode()&0o111 == 0 {
-				t.Errorf("%s has the name of its shell in its first line and cannot be executed: chmod +x", file)
-			}
+		if strings.HasPrefix(read(t, file), "#!") && info.Mode()&0o111 == 0 {
+			t.Errorf("%s has the name of its shell in its first line and cannot be executed: chmod +x", file)
 		}
 	}
 }
@@ -738,6 +804,48 @@ func pythons() []string {
 		list = append(list, path)
 	}
 	return list
+}
+
+// TestConvertFiat: without Go's source nothing was compared, which is not the
+// exit code of a file that differs, and the script runs in any directory.
+func TestConvertFiat(t *testing.T) {
+	t.Parallel()
+	list := pythons()
+	if len(list) == 0 {
+		t.Skip("python3 is not installed: convert-fiat.py cannot run")
+	}
+	repo := t.TempDir()
+	if err := os.Mkdir(filepath.Join(repo, "scripts"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := filepath.Join(repo, "scripts", "convert-fiat.py")
+	if err := os.WriteFile(script, []byte(read(t, "convert-fiat.py")), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, err := os.Stat("../reference/go/src/crypto/internal/fips140/nistec/fiat")
+	fetched := err == nil
+	for _, python := range list {
+		for _, tt := range []struct {
+			script string
+			args   []string
+			code   int
+			want   string
+		}{
+			{script, []string{"--check"}, 2, "run scripts/fetch-reference.sh\n"},
+			{script, nil, 2, "run scripts/fetch-reference.sh\n"},
+			{script, []string{"--chek"}, 2, "usage: python3 scripts/convert-fiat.py [--check]\n"},
+			{"convert-fiat.py", []string{"--check"}, 0, ""}, // from this directory, which is not the root
+		} {
+			if tt.code == 0 && !fetched {
+				continue
+			}
+			cmd := exec.Command(python, append([]string{"-I", tt.script}, tt.args...)...)
+			out, err := cmd.CombinedOutput()
+			if code := cmd.ProcessState.ExitCode(); code != tt.code || !strings.HasSuffix(string(out), tt.want) || strings.Contains(string(out), "Traceback") {
+				t.Errorf("%s %s %q: exit code %d, want %d and %q: %v\n%s", python, tt.script, tt.args, code, tt.code, tt.want, err, out)
+			}
+		}
+	}
 }
 
 // TestAuditRoutes runs audit-routes.py, with every Python that is here, on the

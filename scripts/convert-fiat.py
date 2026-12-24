@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Converts Go's generated files of the fields of the curves to Varemara.
 
-usage: python3 scripts/convert-fiat.py [--check]    (in the root of the repository)
+usage: python3 scripts/convert-fiat.py [--check]
 
 The files that Fiat Cryptography made (*_fiat64.go and scalar_fiat.go) and the
 chains of addchain (*_invert.go) under reference/go are compiled as they are,
@@ -10,9 +10,12 @@ but for two things: two declarations that the next line assigns to become one
 "new" becomes variables. Every ported file gets the line that says where it
 comes from, and every function the contracts of its pointers (SPEC 27.5): it
 reads or writes what they point at and keeps none. With --check nothing is written: the committed files are compared
-with what the script would write, and the exit code is 1 when one differs.
+with what the script would write, and the exit code is 1 when one differs or is
+not there. It is 2 when nothing was compared or written, as without reference/go,
+which scripts/fetch-reference.sh fetches.
 """
 
+import os
 import re
 import sys
 
@@ -117,12 +120,24 @@ def files():
 def main():
     check = sys.argv[1:] == ["--check"]
     if sys.argv[1:] and not check:
-        raise SystemExit("usage: python3 scripts/convert-fiat.py [--check]")
+        print("usage: python3 scripts/convert-fiat.py [--check]", file=sys.stderr)
+        return 2
+    os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+    try:
+        # Go's files are all read before one of ours is written.
+        made = list(files())
+    except FileNotFoundError as e:
+        print("convert-fiat.py: no %s: run scripts/fetch-reference.sh" % e.filename, file=sys.stderr)
+        return 2
     differ = False
-    for name, text in files():
+    for name, text in made:
         if not check:
             with open(name, "w", encoding="utf-8") as f:
                 f.write(text)
+            continue
+        if not os.path.exists(name):
+            print(name + " is not there")
+            differ = True
             continue
         with open(name, encoding="utf-8") as f:
             if f.read() != text:
