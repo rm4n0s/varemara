@@ -219,18 +219,18 @@ static _Noreturn void runtime_rt0(vr_ctx *ctx, int32_t argc, void *argv) {
 /* The address sanitizer's view of a range (SPEC §27.4). */
 void __asan_poison_memory_region(void const volatile *addr, size_t size);
 static void vr_asan_poison(void *p, uint64_t n) {
-    uintptr_t a = (uintptr_t)p;
-    if ((uintptr_t)n <= UINTPTR_MAX - a - (uintptr_t)7) {
-        uintptr_t lo = (a + (uintptr_t)7) & ~(uintptr_t)7;
-        uintptr_t hi = (a + (uintptr_t)n) & ~(uintptr_t)7;
+    uint64_t a = (uint64_t)(uintptr_t)p;
+    if (n <= UINT64_MAX - a - UINT64_C(7)) {
+        uint64_t lo = (a + UINT64_C(7)) & ~UINT64_C(7);
+        uint64_t hi = (a + n) & ~UINT64_C(7);
         if (hi > lo) {
-            __asan_poison_memory_region((void *)lo, (size_t)(hi - lo)); /* E-9 */
+            __asan_poison_memory_region((void *)(uintptr_t)lo, (size_t)(hi - lo)); /* E-9 */
         }
     }
 }
 void __asan_unpoison_memory_region(void const volatile *addr, size_t size);
 static void vr_asan_unpoison(void *p, uint64_t n) {
-    if (n > (uint64_t)0) {
+    if (n > UINT64_C(0)) {
         __asan_unpoison_memory_region(p, (size_t)n);
     }
 }
