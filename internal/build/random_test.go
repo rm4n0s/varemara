@@ -4,13 +4,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/rm4n0s/varemara/internal/hosttest"
 )
 
 // TestFreestandingRandom: a program without an operating system that asks for
 // random bytes supplies them itself. This machine runs it, since the entry
 // asks Linux to end it.
 func TestFreestandingRandom(t *testing.T) {
-	nativeOnly(t)
 	const program = `
 //vare:export
 func kmain() int32 {
@@ -45,7 +46,9 @@ func random(p *byte, n uintptr) {
 		t.Fatalf("%v\n%s", err, diagnostics(t, res.Set, res.Diags))
 	}
 	// 6 and 7 of the second call, 5 of the first.
-	if got := run(t, opts.Output); got != 6+2*7+3*5 {
+	if !hosttest.RunsLinuxAMD64() {
+		t.Log("the program is for Linux on x86-64, and is not run on this machine")
+	} else if got := run(t, opts.Output); got != 6+2*7+3*5 {
 		t.Errorf("the program ends with %d, want 35", got)
 	}
 

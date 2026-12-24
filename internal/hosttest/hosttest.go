@@ -56,11 +56,14 @@ func findGNUAs(names []string) (string, []string) {
 	return "", refused
 }
 
+// RunsLinuxAMD64 reports whether this machine runs programs for Linux on x86-64.
+func RunsLinuxAMD64() bool { return runtime.GOOS == "linux" && runtime.GOARCH == "amd64" }
+
 // LinuxAMD64 skips the test on a machine that does not run programs for Linux
 // on x86-64. The word what names the thing that the test would run or link.
 func LinuxAMD64(t testing.TB, what string) {
 	t.Helper()
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+	if !RunsLinuxAMD64() {
 		t.Skipf("%s is for Linux on x86-64, and this machine is %s on %s", what, runtime.GOOS, runtime.GOARCH)
 	}
 }
