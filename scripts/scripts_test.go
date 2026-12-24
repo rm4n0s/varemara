@@ -1692,6 +1692,9 @@ func TestLinuxEvidence(t *testing.T) {
 		{"floors of the compiler on a Mac", "Darwin", []string{"coverage.sh", "-write-floors"}, 2, "coverage.sh: the floors of the repository are of the tests on Linux", ""},
 		{"floors of the library on a Mac", "Darwin", []string{"coverage-std.sh", "-write-floors", "-from", "runs"}, 2, "coverage-std.sh: the floors of the repository are of the tests on Linux", ""},
 		{"floors of the library on Linux", "Linux", []string{"coverage-std.sh", "-write-floors", "-from", "runs"}, 0, "std/a ", floors},
+		{"below the floors of Linux on a Mac", "Darwin", []string{"coverage-std.sh", "-from", "runs"}, 1, "and the floors are of the tests on Linux: on this machine that alone is no mistake", ""},
+		{"below the floors on Linux", "Linux", []string{"coverage-std.sh", "-from", "runs"}, 1, "  no floor\n$", ""},
+		{"below other floors on a Mac", "Darwin", []string{"coverage-std.sh", "-from", "runs", "-floor", "mine.tsv"}, 1, "  no floor\n$", ""},
 		{"floors in another file on a Mac", "Darwin", []string{"coverage-std.sh", "-write-floors", "-from", "runs", "-floor", "mine.tsv"}, 0, "std/a ", "mine.tsv"},
 		{"strict C", "Linux", []string{"strict-c.sh", "-from", "run.json"}, 1, "with -strict-c: 2 programs built and run, 1 differences\n", ""},
 		{"what clang-tidy found, behind a backslash", "Linux", []string{"strict-c.sh", "-from", "run.json"}, 1, "\nclang-tidy 1.0: the C of 0 programs\n", ""},
@@ -1740,7 +1743,8 @@ func TestLinuxEvidence(t *testing.T) {
 			if code := cmd.ProcessState.ExitCode(); code != tt.code {
 				t.Errorf("exit code %d, want %d: %v", code, tt.code, err)
 			}
-			if !strings.Contains(string(out), tt.want) {
+			// A $ at the end of what is wanted stands for the end of the output.
+			if want, last := strings.CutSuffix(tt.want, "$"); !strings.Contains(string(out), want) || last && !strings.HasSuffix(string(out), want) {
 				t.Errorf("no %q in the output", tt.want)
 			}
 			for _, name := range []string{traceFile, floors, ".git/trace/TRACE.md", "mine.tsv"} {

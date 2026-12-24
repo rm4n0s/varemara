@@ -51,7 +51,7 @@ What is different on a Mac:
 | `profile-std.sh` | ends with 77 while there is no native backend for the machine, since it asks about both backends |
 | `examples/safety/run.sh`, `run-c.sh` | need `qemu-system-x86_64` and end with 2 without it |
 | `trace.sh` | leaves `docs/qualification/TRACE.md`, which is of a run on Linux, as it is, and writes the one of the Mac to `<git dir>/trace/TRACE.md`: the tests that a Mac skips cover nothing |
-| `coverage.sh`, `coverage-std.sh` | `-write-floors` needs `-floor FILE`: the floors of the repository are of the tests on Linux. The shares are those of the tests that a Mac runs, so a package can be below its floor there |
+| `coverage.sh`, `coverage-std.sh` | `-write-floors` needs `-floor FILE`: the floors of the repository are of the tests on Linux. The shares are those of the tests that a Mac runs, so a package can be below its floor there: the exit code is 1 as on Linux, and the last line says whose floors they are |
 | `audit-routes.py`, `convert-fiat.py`, `renumber-mutants.py` | run with the Python 3.9 of Xcode |
 | `gdb/varemara.py` | there is no `gdb` for Apple's processors |
 | `routes-html.mjs` | finds Chrome or Chromium in `/Applications` |
