@@ -166,10 +166,16 @@ var externLine = regexp.MustCompile(`(?m)^//vare:extern *(\w*)\n(?://.*\n)*func 
 // belongs to the program or to the C that it uses (SPEC §14.2).
 var writtenC = map[string]bool{"program.c": true, "threads.c": true, "crypto.c": true}
 
-// noCompile is a C compiler that leaves the program alone: the C of a test
-// program is read here, and TestRun compiles it. What the build asks of the
-// headers that a program uses goes to the C compiler cc.
-func noCompile(cc string) string {
+// noCompile is a C compiler that links nothing: the C of a test program is read
+// here, and TestRun compiles it. Where TestRun runs no program, check is set, and
+// cc looks at the C on the way, with the flags and the warnings of the build. What
+// the build asks of the headers that a program uses goes to the C compiler cc.
+func noCompile(cc string, check bool) string {
+	look := ""
+	if check {
+		look = cc + ` -fsyntax-only -Wno-unused-command-line-argument "$@" || exit
+`
+	}
 	return `#!/bin/sh
 out= last= ours=
 for a in "$@"; do
@@ -178,7 +184,7 @@ for a in "$@"; do
 	last=$a
 done
 [ -n "$ours" ] || exec ` + cc + ` "$@"
-[ -z "$out" ] || : > "$out"
+` + look + `[ -z "$out" ] || : > "$out"
 `
 }
 
@@ -186,7 +192,7 @@ done
 func readerCC(t *testing.T) string {
 	t.Helper()
 	cc := filepath.Join(t.TempDir(), "cc")
-	if err := os.WriteFile(cc, []byte(noCompile(testutil.AnyCC(t))), 0o755); err != nil {
+	if err := os.WriteFile(cc, []byte(noCompile(testutil.AnyCC(t), !testutil.HasRuntime(t))), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return cc
@@ -194,13 +200,13 @@ func readerCC(t *testing.T) string {
 
 // strictCC returns the C compiler for a test that builds a program and reads the
 // C of it: a real one, but on a system where the program cannot be linked the
-// one that leaves it alone.
+// one of readerCC.
 func strictCC(t *testing.T) string {
 	t.Helper()
 	if testutil.HasRuntime(t) {
 		return testutil.AnyCC(t)
 	}
-	t.Log("the C is read and not compiled: this system has no runtime of Varemara yet")
+	t.Log("the C is read and checked by the C compiler, and nothing is linked: this system has no runtime of Varemara yet")
 	return readerCC(t)
 }
 

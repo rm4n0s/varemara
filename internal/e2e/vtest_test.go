@@ -275,18 +275,16 @@ func comparesVectors(t *testing.T, dir string) bool {
 	return false
 }
 
-// TestVaremaraTests runs "varemara test" on every package of
-// testdata/vtest, and on every example, every tool of tools and every package
-// of the standard library that has tests, with the native backend, and with gcc and with
-// clang, plain, under the sanitizers, with the optimizer and with -strict-c
-// (SPEC §15, §22.11); the packages that start threads also under the thread
-// sanitizer. With -strict-only there is only -strict-c.
-func TestVaremaraTests(t *testing.T) {
+// testedPackages returns the directories of the packages that TestVaremaraTests
+// tests, sorted, and the names of those that must pass: the examples, the tools
+// and the packages of the library that have a test file. None of them has a
+// want-fail; the others are those of testdata/vtest.
+func testedPackages(t *testing.T) (dirs []string, passing map[string]string) {
+	t.Helper()
 	entries, err := os.ReadDir(vtestDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var dirs []string
 	for _, entry := range entries {
 		if entry.IsDir() {
 			dirs = append(dirs, filepath.Join(vtestDir, entry.Name()))
@@ -295,9 +293,7 @@ func TestVaremaraTests(t *testing.T) {
 	if len(dirs) == 0 {
 		t.Fatalf("no package with tests in %s", vtestDir)
 	}
-	// The examples, the tools and the packages of the library that have a test
-	// file, with their names. They must pass: none of them has a want-fail.
-	passing, err := passingPackages(map[string]string{stdDir: "std/", examplesDir: "examples/", toolsDir: "tools/"})
+	passing, err = passingPackages(map[string]string{stdDir: "std/", examplesDir: "examples/", toolsDir: "tools/"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -305,7 +301,17 @@ func TestVaremaraTests(t *testing.T) {
 		dirs = append(dirs, dir)
 	}
 	sort.Strings(dirs)
+	return dirs, passing
+}
 
+// TestVaremaraTests runs "varemara test" on every package of
+// testdata/vtest, and on every example, every tool of tools and every package
+// of the standard library that has tests, with the native backend, and with gcc and with
+// clang, plain, under the sanitizers, with the optimizer and with -strict-c
+// (SPEC §15, §22.11); the packages that start threads also under the thread
+// sanitizer. With -strict-only there is only -strict-c.
+func TestVaremaraTests(t *testing.T) {
+	dirs, passing := testedPackages(t)
 	testutil.NeedRuntime(t)
 	variants := testutil.Variants(t)
 	if len(variants) == 0 {
