@@ -1402,7 +1402,7 @@ VR-1235	14.4	front	in force	An `error`, a `tag` and a `place` are each one point
 VR-1236	14.4	front	in force	there is no way to make an error but `fail` (§9.2).
 VR-1237	14.5	front	in force	`//vare:include <sqlite3.h>` or `//vare:include "counter.h"` above its package clause, once per header.
 VR-1238	14.5	front	in force	The build then writes a small C file for the package that includes the headers and holds one function for each `//vare:extern` function of the package.
-VR-1239	14.5	front	in force	a wrong number of arguments, a pointer of another type and a number that would lose bits are errors of the build, shown as diagnostics at the declaration.
+VR-1239	14.5	front	in force	a wrong number of arguments, a pointer of another type, a number that would lose bits and a `//vare:variadic n` with another n than the header has are errors of the build, shown as diagnostics at the declaration.
 VR-1240	14.5	both	in force	Both backends call these functions.
 VR-1241	14.5	front	in force	A number that C takes or returns wider than the declaration is converted as C does it and is no mistake, and neither is a function or a constant that the header calls deprecated;
 VR-1242	14.5	front	in force	one that could lose bits or its sign is.

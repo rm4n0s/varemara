@@ -1,0 +1,22 @@
+// What //vare:variadic says is compared with the C header (SPEC §14.5): the "..." begins behind that many parameters there, neither later nor earlier.
+// covers: VR-1239
+//
+//vare:include "count.h"
+package count
+
+//vare:extern
+//vare:variadic 1
+func sum(count, x int32, y float64) int32
+
+// With a header the directive may be left out.
+//
+//vare:extern sum
+func sum1(count, x int32) int32
+
+//vare:extern
+//vare:variadic 2
+func pair(count, first int32) int32
+
+//vare:extern
+//vare:variadic 1
+func fixed(count, first int32) int32 // ERROR "//vare:variadic 1 does not fit the C header: "

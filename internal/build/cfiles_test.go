@@ -348,6 +348,88 @@ func TestGlueDeprecated(t *testing.T) {
 	}
 }
 
+// TestGlueVariadic: what //vare:variadic says is compared with the header (SPEC
+// §14.5), and a declaration without it is none that does not fit. A format with
+// nothing behind it is a call as any other, though a C compiler warns of it.
+// covers: VR-1239
+func TestGlueVariadic(t *testing.T) {
+	needCC(t)
+	const header = `#include <stdarg.h>
+__attribute__((format(printf, 1, 2))) int say(const char *format, ...);
+int add(int n, int m, ...);
+void none(int n, ...);
+int plain(int n, int m);
+int setopt(int n, int what, ...);
+#define setopt(n, what, value) setopt(n, what, value)
+#define alias(...) add(__VA_ARGS__)
+`
+	const differs = "main.vare:6: //vare:variadic "
+	tests := []struct{ name, directive, decl, want string }{
+		{"one before it", "//vare:variadic 1", "func say(f *byte, x int32, y float64) int32", ""},
+		{"a format alone", "//vare:variadic 1", "func say(f *byte) int32", ""},
+		{"a format alone without the directive", "//", "func say(f *byte) int32", ""},
+		{"two before it", "//vare:variadic 2", "func add(n, m int32, x int64) int32", ""},
+		{"two and none behind", "//vare:variadic 2", "func add(n, m int32) int32", ""},
+		{"no result", "//vare:variadic 1", "func none(n int32, x unsafe.Pointer)", ""},
+		{"a macro that takes three", "//vare:variadic 2", "func setopt(n, what, value int32) int32", ""},
+		{"a macro and no function, without the directive", "//", "func alias(n, m, x int32) int32", ""},
+		{"one too few", "//vare:variadic 1", "func add(n, m int32, x int64) int32", differs + "1 does not fit the C header: "},
+		{"one too many", "//vare:variadic 3", "func add(n, m, x int32) int32", differs + "3 does not fit the C header: the header has fewer parameters before the ... of add"},
+		{"two instead of one", "//vare:variadic 2", "func say(f *byte, x int32) int32", differs + "2 does not fit the C header: the header has fewer parameters before the ... of say"},
+		{"no ... in C", "//vare:variadic 1", "func plain(n, m int32) int32", differs + "1 does not fit the C header: "},
+		{"no ... in C, all before it", "//vare:variadic 2", "func plain(n, m int32) int32", differs + "2 does not fit the C header: "},
+		{"a macro and no function", "//vare:variadic 2", "func alias(n, m, x int32) int32", differs + "2 does not fit the C header: "},
+		{"another mistake first", "//vare:variadic 3", "func add(n int32, m unsafe.Pointer, x int32) int32", "main.vare:6: the declaration does not fit the C header: "},
+	}
+	for _, name := range []string{"gcc", "clang"} {
+		if why := hosttest.MissingCC(name); why != "" {
+			t.Log(why)
+			continue
+		}
+		cc := hosttest.OpenCC(t, name)
+		for _, tt := range tests {
+			t.Run(name+"/"+tt.name, func(t *testing.T) {
+				_, diags, err := buildFiles(t, cc, map[string]string{
+					"main.vare": "//vare:include \"some.h\"\npackage main\nimport \"unsafe\"\n" + tt.directive + "\n//vare:extern\n" + tt.decl + "\nvar p unsafe.Pointer\nfunc main() { println(p == nil) }\n",
+					"some.h":    header,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				got := strings.Join(diags, "\n")
+				if (got == "") != (tt.want == "") || !strings.HasPrefix(got, tt.want) || len(diags) > 1 {
+					t.Errorf("diagnostics %q, want %q", got, tt.want)
+				}
+			})
+		}
+	}
+}
+
+// TestVariadicFileErrors: the errors of the compiler when it asks a header about
+// a "...", by their routes.
+func TestVariadicFileErrors(t *testing.T) {
+	needCC(t)
+	cc, err := FindCC("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	write(t, dir, "main.vare", "//vare:include <stdio.h>\npackage main\n\n//vare:extern\n//vare:variadic 1\nfunc printf(format *byte, x int32) int32\n\nfunc main() {}\n")
+	set, diags := source.NewSet(), &source.Diagnostics{}
+	pkgs, err := Load(dir, set, diags)
+	if err != nil || diags.Len() > 0 {
+		t.Fatal(err, diags.List())
+	}
+	p := pkgs[len(pkgs)-1]
+	if err := checkVariadic(cc, nil, filepath.Join(dir, "a.c"), p, diags); err != nil || diags.Len() > 0 {
+		t.Fatal(err, diags.List())
+	}
+	err = checkVariadic(cc, nil, filepath.Join(dir, "none", "a.c"), p, diags)
+	wantError(t, err, TagGlueWriteFailed, "checkVariadic.GlueWriteFailed")
+	err = checkVariadic(cc, []string{"-no-such-flag"}, filepath.Join(dir, "a.c"), p, diags)
+	wantError(t, err, TagCCFailed, "checkVariadic.CCFailed")
+}
+
 // needCC skips a test on a machine without the C compilers named, or without
 // any when none is named. Without a name the test builds with the compiler that
 // Build finds: where no program can be linked yet that is the one of

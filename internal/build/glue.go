@@ -1,11 +1,13 @@
 package build
 
 import (
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -30,11 +32,13 @@ import (
 // function that the header calls deprecated is declared as well as any other: the
 // headers of macOS say it of sem_init, tmpnam and many more. One that is newer
 // than the oldest macOS of the program (-min-os) stays a mistake, which clang tells
-// by itself.
+// by itself. A call of printf with a format and nothing behind it is one that the
+// program may make: clang, and the gcc of some systems, warn of it by themselves.
 const glueStart = `#include <stdint.h>
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
 #pragma GCC diagnostic ignored "-Wpointer-sign"
 #pragma GCC diagnostic ignored "-Wunused-result"
+#pragma GCC diagnostic ignored "-Wformat-security"
 #ifdef __clang__
 #pragma GCC diagnostic ignored "-Wincompatible-pointer-types-discards-qualifiers"
 #else
@@ -74,28 +78,81 @@ func glueFile(p *Package) (string, map[int]source.Pos) {
 	return b.String(), lines
 }
 
-// glueFunc writes the function of the glue file for fn, on one line.
-func glueFunc(path string, fn *types.Func) string {
+// glueParams returns the parameters of fn as C declares them, and their names.
+func glueParams(fn *types.Func) (list string, args []string) {
 	sig := fn.Signature()
 	params := make([]string, sig.Params().Len())
-	args := make([]string, len(params))
+	args = make([]string, len(params))
 	for i := range params {
 		args[i] = "a" + strconv.Itoa(i)
 		params[i] = cType(sig.Params().At(i).Type(), args[i])
 	}
-	list := strings.Join(params, ", ")
-	if list == "" {
-		list = "void"
+	if len(params) == 0 {
+		return "void", nil
 	}
+	return strings.Join(params, ", "), args
+}
+
+// glueFunc writes the function of the glue file for fn, on one line.
+func glueFunc(path string, fn *types.Func) string {
+	list, args := glueParams(fn)
 	head := lower.GlueFunc(path, fn.Name()) + "(" + list + ")"
 	call := fn.Extern() + "(" + strings.Join(args, ", ") + ");"
-	if sig.Results().Len() == 0 {
+	if results := fn.Signature().Results(); results.Len() == 0 {
 		head = "void " + head
 	} else {
-		head = cType(sig.Results().At(0).Type(), head)
+		head = cType(results.At(0).Type(), head)
 		call = "return " + call
 	}
 	return head + " { " + call + " }\n"
+}
+
+// A variadicLine is a line of the file of variadicFile: a call of fn that the
+// C compiler takes, or refuses, when //vare:variadic says what the header says.
+type variadicLine struct {
+	fn      *types.Func
+	refused bool
+}
+
+// variadicFile writes a file of C that asks the headers of the package p about
+// the functions with //vare:variadic (SPEC §14.5), and returns it with what each
+// line is for, by its number. It is "" when there is no such function. The
+// "..." begins behind the first n parameters when C takes a call with more
+// arguments than the declaration has, takes one with n, and refuses one with
+// n-1. C11 has no function with nothing before its "...", so n = 1 needs no third
+// call. The name of the function is in parentheses, since a macro of that name may
+// take another number of arguments; and no call is made, since only its type is
+// asked for.
+func variadicFile(p *Package) (string, map[int]variadicLine) {
+	var b strings.Builder
+	b.WriteString(glueStart)
+	for _, inc := range p.Result.Pkg.Includes() {
+		b.WriteString("#include " + inc.Args + "\n")
+	}
+	lines := map[int]variadicLine{}
+	n := strings.Count(b.String(), "\n")
+	scope, assembled := p.Result.Pkg.Scope(), p.Assembled()
+	for _, name := range scope.Names() {
+		fn, ok := scope.Lookup(name).(*types.Func)
+		if !ok || fn.Variadic() == 0 || assembled[fn.Extern()] {
+			continue
+		}
+		list, args := glueParams(fn)
+		ask := func(refused bool, args ...string) {
+			n++
+			lines[n] = variadicLine{fn, refused}
+			b.WriteString("void vr_ask" + strconv.Itoa(n) + "(" + list + ") { (void)sizeof(__typeof__((" + fn.Extern() + ")(" + strings.Join(args, ", ") + ")) *); }\n")
+		}
+		ask(false, append(args[:len(args):len(args)], "0")...)
+		ask(false, args[:fn.Variadic()]...)
+		if fn.Variadic() > 1 {
+			ask(true, args[:fn.Variadic()-1]...)
+		}
+	}
+	if len(lines) == 0 {
+		return "", nil
+	}
+	return b.String(), lines
 }
 
 // glueVar writes the constant of the glue file for v, on one line. A whole
@@ -166,18 +223,21 @@ func buildGlue(cc, mode string, more []string, work, keep string, pkgs []*Packag
 				return nil, errors.NewErr(TagGlueWriteFailed, err).SetMetadata("file", name)
 			}
 		}
-		args := []string{"-std=gnu11", "-O2", "-Wall", "-Wextra", "-Wconversion", "-Werror", "-pthread"}
+		var flags []string // those of both files
 		if dir, ok := sourceDir(p); ok {
-			args = append(args, "-I", dir)
+			flags = append(flags, "-I", dir)
 		}
-		args = append(args, limit...)
+		flags = append(append(append(flags, limit...), more...), sanitizers(cc, mode)...)
 		object := filepath.Join(work, base+".o")
-		args = append(append(append(args, more...), sanitizers(cc, mode)...), "-c", "-o", object, file)
-		cmd := exec.Command(cc, args...)
+		args := append([]string{"-std=gnu11", "-O2", "-Wall", "-Wextra", "-Wconversion", "-Werror", "-pthread"}, flags...)
+		cmd := exec.Command(cc, append(args, "-c", "-o", object, file)...)
 		cmd.Env = append(os.Environ(), "LC_ALL=C")
 		output, err := cmd.CombinedOutput()
 		if err == nil {
 			objects = append(objects, object)
+			if err := checkVariadic(cc, flags, filepath.Join(work, base+"_variadic.c"), p, diags); err != nil {
+				return nil, err
+			}
 			continue
 		}
 		if !glueDiagnostics(string(output), base+".c", lines, p, diags) {
@@ -185,6 +245,51 @@ func buildGlue(cc, mode string, more []string, work, keep string, pkgs []*Packag
 		}
 	}
 	return objects, nil
+}
+
+// checkVariadic compares what //vare:variadic says of the functions of p with
+// their headers, and adds what does not fit to diags. The C compiler reads the
+// file of variadicFile, which is written to the path file, and makes nothing of
+// it. It fails with the tag GlueWriteFailed, and with CCFailed when the C compiler
+// fails and says nothing about the file.
+func checkVariadic(cc string, flags []string, file string, p *Package, diags *source.Diagnostics) error {
+	text, lines := variadicFile(p)
+	if text == "" {
+		return nil
+	}
+	if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+		return errors.NewErr(TagGlueWriteFailed, err).SetMetadata("file", file)
+	}
+	args := append([]string{"-std=gnu11", "-O2", "-Werror=implicit-function-declaration", "-pthread"}, flags...)
+	cmd := exec.Command(cc, append(args, "-fsyntax-only", file)...)
+	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	output, err := cmd.CombinedOutput()
+	refused := map[int]string{} // what the C compiler says of a line
+	for _, line := range strings.Split(string(output), "\n") {
+		m := glueError.FindStringSubmatch(line)
+		if m == nil || m[3] != "error" || filepath.Base(m[1]) != filepath.Base(file) {
+			continue
+		}
+		if n, err := strconv.Atoi(m[2]); err == nil && refused[n] == "" {
+			refused[n] = m[4]
+		}
+	}
+	if err != nil && len(refused) == 0 {
+		return errors.NewErr(TagCCFailed, err).SetMetadata("cc", cc, "output", string(output))
+	}
+	told := map[*types.Func]bool{} // the first mistake of each, as in glueDiagnostics
+	for _, n := range slices.Sorted(maps.Keys(lines)) {
+		l, why := lines[n], refused[n]
+		if told[l.fn] || l.refused == (why != "") {
+			continue
+		}
+		told[l.fn] = true
+		if l.refused {
+			why = "the header has fewer parameters before the ... of " + l.fn.Extern()
+		}
+		diags.Add(l.fn.Pos(), "//vare:variadic %d does not fit the C header: %s", l.fn.Variadic(), why)
+	}
+	return nil
 }
 
 // CheckHeaders compares the declarations of the packages with the C headers
