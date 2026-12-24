@@ -132,7 +132,8 @@ func TestSafety(t *testing.T) {
 // TestSafetyPanic gives the controller an arena without room for a line: its handler opens
 // the valve, says what happened and stops the machine.
 //
-// covers: VR-2050 VR-2054
+// covers native: VR-2050 VR-2054
+// covers c: VR-2050 VR-2054
 func TestSafetyPanic(t *testing.T) {
 	compiler := testutil.BuildCompiler(t)
 	dir := t.TempDir()

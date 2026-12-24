@@ -322,8 +322,10 @@ type packageRun struct {
 // without tests is not built, and has a line "?". The exit code is 0 when
 // every package passed and 1 otherwise.
 //
-// It fails with the tag NoPackages when there is no package, and with the
-// error of the first package that the compiler itself could not build.
+// It fails with the tag NoPackages when there is no package, with the
+// error of the first package that the compiler itself could not build, and with
+// build.TagStopped when a package did not pass and a signal has come: the
+// programs that ran have ended by it.
 //
 // With evidence, a directory, the stream of each package goes into a file
 // of its own there (evidenceFile).
@@ -410,6 +412,11 @@ func testPackages(root string, opts build.Options, programArgs []string, atOnce 
 		}
 		if _, err := io.WriteString(stdout, out); err != nil {
 			return exitError, errors.NewErr(tagOutputWriteFailed, err)
+		}
+	}
+	if code != exitOK {
+		if cause := caught(contextOf(opts)); cause != nil {
+			return exitError, errors.NewErrf(build.TagStopped, "the tests were stopped: %w", cause)
 		}
 	}
 	return code, nil

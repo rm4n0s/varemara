@@ -211,7 +211,8 @@ func TestNotes(t *testing.T) {
 }
 
 // TestFrameSizes: a function whose variables and arguments fit has the frame that one
-// instruction makes, and beyond the limits the large one, up to a gigabyte.
+// instruction makes, and beyond the limits the large one, up to a gigabyte. What
+// varemara stack says of it is the most that the instructions take.
 // covers: VR-3338
 func TestFrameSizes(t *testing.T) {
 	const gigabyte = 1 << 30
@@ -227,7 +228,8 @@ func TestFrameSizes(t *testing.T) {
 		{"seventeen", []int64{17}, 0, "sub sp, sp, #48"},
 		{"the largest of one instruction", []int64{4080 - 16}, 0, "sub sp, sp, #4080"},
 		{"one byte more", []int64{4080 - 16 + 1}, 0, "large 4089"}, // with the 8 bytes of the old stack pointer
-		{"the most arguments", nil, 8 + 62, "sub sp, sp, #512"},    // 63 take a multiple of 16 bytes, which is 512
+		{"one byte at the end of 16 others", []int64{4080 - 16 + 9}, 0, "large 4097"},
+		{"the most arguments", nil, 8 + 62, "sub sp, sp, #512"}, // 63 take a multiple of 16 bytes, which is 512
 		{"one argument more", nil, 8 + 63, "large 536"},
 		{"a gigabyte with the old stack pointer", []int64{gigabyte - 8}, 0, "large 1073741840"},
 		{"one byte more than that", []int64{gigabyte - 7}, 0, ""},
@@ -260,10 +262,19 @@ func TestFrameSizes(t *testing.T) {
 				t.Fatal(err)
 			}
 			word := func(i int) uint32 { return binary.LittleEndian.Uint32(g.Buf.Code[4*i:]) }
-			got := fmt.Sprintf("sub sp, sp, #%d", word(0)>>10&0xfff)
+			taken := int64(word(0) >> 10 & 0xfff)
+			got := fmt.Sprintf("sub sp, sp, #%d", taken)
 			if word(0)>>10 != 0xd10003ff>>10|word(0)>>10&0xfff || word(0)&0x3ff != 0x3ff {
 				// mov x17, sp; mov w16, #low; movk w16, #high, lsl #16
-				got = fmt.Sprintf("large %d", word(1)>>5&0xffff|word(2)>>5&0xffff<<16)
+				size := int64(word(1)>>5&0xffff | word(2)>>5&0xffff<<16)
+				got, taken = fmt.Sprintf("large %d", size), 0
+				// sp is a multiple of 16 before, and the frame ends at one of 32.
+				for _, sp := range []int64{1 << 40, 1<<40 + 16} {
+					taken = max(taken, sp-(sp-size)&^31)
+				}
+			}
+			if int64(g.Stack.Size) != taken {
+				t.Errorf("the frame is said to take %d bytes, and takes %d", g.Stack.Size, taken)
 			}
 			if got != tt.want {
 				t.Errorf("%s, want %s (%08x %08x %08x)", got, tt.want, word(0), word(1), word(2))

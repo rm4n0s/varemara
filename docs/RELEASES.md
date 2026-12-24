@@ -2,7 +2,7 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
-## 0.15.0 (not released yet)
+## 0.15.0 (2026-12-25)
 
 Native programs for Linux on arm64, SPEC §23.5 (milestone M36): the native backend writes them itself, from any machine.
 
@@ -27,7 +27,7 @@ Native programs for Linux on arm64, SPEC §23.5 (milestone M36): the native back
 - **`-checked` with the native backend** knows x86-64 only. Through C (`-backend c`) the checked mode is there for arm64.
 - Android (`android/arm64`) natively, which waits for M35.
 
-## 0.13.1 (not released yet)
+## 0.13.1 (part of 0.15.0, without a tag)
 
 The ground for other systems, SPEC §23.1 to §23.3 (milestone M34): programs for Linux on arm64, files for one system, and libraries for an app.
 
@@ -44,7 +44,7 @@ The ground for other systems, SPEC §23.1 to §23.3 (milestone M34): programs fo
 - **A file `x_linux.vare` belongs to every build for Linux now.** Before, the ending `_linux` meant the layer of system calls: the file belonged to a native build without a C library alone. **Rename such a file to `x_sys_linux.vare`**, which means what `x_linux.vare` did. A file that stays `x_linux.vare` beside an `x_libc.vare` with the same functions gives the diagnostic that a name is declared twice. The same holds for `x_linux_amd64.vare` and for assembly files: `x_sys_linux_amd64.s`.
 - A name whose endings stand in another order, such as `x_amd64_linux.vare`, is a mistake; before, it was a file for every build or for one processor.
 
-## 0.13.0 (not released yet)
+## 0.13.0 (part of 0.15.0, without a tag)
 
 The evidence together, SPEC §22.14 (milestone M33).
 
@@ -63,7 +63,7 @@ This version has the evidence of SPEC §22, made by one script, `scripts/evidenc
 - A type that contains itself through a pointer alone (`type Loop *Loop`) builds through C, and natively in the places in which the compiler ended with a panic.
 - A type argument is accepted for an interface that names an instance of the type which has the interface as its constraint, as in Go.
 
-## 0.12.2 (not released yet)
+## 0.12.2 (part of 0.15.0, without a tag)
 
 The supply chain, SPEC §22.12 and §22.13 (milestone M32): what a program and the compiler are made of, and how to find out.
 
@@ -82,7 +82,7 @@ The supply chain, SPEC §22.12 and §22.13 (milestone M32): what a program and t
 - A program that `varemara run` takes from its cache is built again when a module that it needs asks for another version of a third one; before, the program of the last build ran.
 - The files of a program have one name in everything that a build writes, their place in the module: the `#line` lines of the C, the lowered form, the debug information and the reports of the sanitizers. Before, they were named from the directory that the compiler was started in.
 
-## 0.12.1 (date)
+## 0.12.1 (part of 0.15.0, without a tag)
 
 The safety profile, SPEC §22.8 to §22.10 (milestone M31): a set of rules that the compiler checks for a program that asks for them, and what a program does when it cannot go on.
 

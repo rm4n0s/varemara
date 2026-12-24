@@ -1,0 +1,56 @@
+// new, make, clone and here with a second result (SPEC §11.2): an allocator without memory
+// gives nil and false and no panic, and the program goes on. With one that has memory the
+// same lines give a value and true.
+// covers: VR-0967
+package main
+
+import (
+	"mem"
+	"unsafe"
+)
+
+// An Empty has no memory, and counts how often it is asked.
+type Empty struct{ asked int }
+
+func (e *Empty) Alloc(size, align uintptr) unsafe.Pointer {
+	e.asked++
+	return nil
+}
+
+func (e *Empty) Resize(p unsafe.Pointer, old, size, align uintptr) unsafe.Pointer { return nil }
+
+func (e *Empty) Free(p unsafe.Pointer) {}
+
+func (e *Empty) FreeAll() {}
+
+// ask uses each of the four, and frees what it gets.
+func ask(name string, n int, a mem.Allocator) {
+	p, ok := new([4]int, a)
+	println(name, "new", p == nil, ok)
+	if ok {
+		free(p, a)
+	}
+	s, ok := make([]int, n, a)
+	println(name, "make", s == nil, len(s), ok)
+	if ok {
+		free(s, a)
+	}
+	f, ok := clone(func() int { return n + 1 }, a)
+	println(name, "clone", f == nil, ok)
+	if ok {
+		println(name, "clone called", f())
+		free(f)
+	}
+	at, ok := here(a)
+	println(name, "here", at == nil, ok)
+	if ok {
+		free(at)
+	}
+}
+
+func main() {
+	empty := Empty{}
+	ask("empty", 5, &empty)
+	println("asked", empty.asked)
+	ask("heap", 5, context.allocator)
+}
