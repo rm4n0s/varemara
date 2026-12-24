@@ -3,7 +3,6 @@ package e2e
 import (
 	"bytes"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -244,18 +243,28 @@ func TestEvidenceOfARecursion(t *testing.T) {
 			if left != 3002 { // down 3001 times, and Open
 				t.Errorf("the error left %d functions, want 3002", left)
 			}
-			cmd := exec.Command(compiler, append(append([]string{"routes"}, flags...), deepDir)...)
-			out, err := cmd.Output()
-			if err != nil {
-				t.Fatalf("routes: %v\n%s", err, out)
-			}
+			out := routesReport(t, compiler, deepDir, flags...)
 			for _, want := range []string{"checked   Open->down.Bottom  ", " -> (2986 more) -> example.org/deep.down", "1 route: 1 checked, 0 ran but not checked, 0 not run."} {
-				if !strings.Contains(string(out), want) {
+				if !strings.Contains(out, want) {
 					t.Errorf("the report has no %q:\n%s", want, out)
 				}
 			}
 		})
 	}
+}
+
+// routesReport returns what "varemara routes" prints for the package in dir with
+// the flags given. When the command fails, the test does, with what the command
+// said on the standard error output.
+func routesReport(t *testing.T, compiler, dir string, flags ...string) string {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	cmd := testutil.Timed(t, 300, compiler, slices.Concat([]string{"routes"}, flags, []string{dir})...)
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("routes: %v\n%s%s", err, stdout.String(), stderr.String())
+	}
+	return stdout.String()
 }
 
 // repeatsDir is a package whose tests make the same errors thousands of times.
@@ -307,16 +316,12 @@ func TestEvidenceOfALoop(t *testing.T) {
 			if !slices.Equal(kinds, want) {
 				t.Errorf("the stream has\n%q, want\n%q", kinds, want)
 			}
-			cmd := exec.Command(compiler, append(append([]string{"routes"}, flags...), repeatsDir)...)
-			out, err := cmd.Output()
-			if err != nil {
-				t.Fatalf("routes: %v\n%s", err, out)
-			}
+			out := routesReport(t, compiler, repeatsDir, flags...)
 			for _, want := range []string{
 				"checked   Load->read.Empty ", "ran       Load->read.Broken ", "checked   Reload->Load->read.Broken ",
 				"checked   Store->Save->write.Full ", "ran       write.Full ", "checked   shut.Closed ",
 			} {
-				if !strings.Contains(string(out), want) {
+				if !strings.Contains(out, want) {
 					t.Errorf("the report has no %q:\n%s", want, out)
 				}
 			}

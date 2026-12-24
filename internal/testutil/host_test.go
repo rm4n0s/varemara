@@ -184,6 +184,7 @@ int main(void) { pthread_t t; if (pthread_create(&t, 0, add, 0)) return 3; n++; 
 		}{
 			{"address", address, "address", sanitizerEnv(), 1},
 			{"address, leaks", address, "address", []string{AsanLeaks()}, 1},
+			{"address, no leaks", address, "address", []string{AsanNoLeaks()}, 1},
 			{"undefined", undefined, "undefined", sanitizerEnv(), 1},
 			{"thread", threads, "thread", sanitizerEnv(), 66},
 		} {

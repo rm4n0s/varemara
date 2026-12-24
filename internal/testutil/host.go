@@ -141,9 +141,20 @@ func missingAssembly(program fs.FS, arch string) (string, error) {
 // sanitizerEnv says of this sanitizer.
 func AsanLeaks() string {
 	if onMac {
-		return symbolized("ASAN_OPTIONS=detect_leaks=0:abort_on_error=0", NoAttach())
+		return AsanNoLeaks()
 	}
 	return "ASAN_OPTIONS=detect_leaks=1"
+}
+
+// AsanNoLeaks returns the variable of the environment that asks the address
+// sanitizer for no report of leaks, for a program that is ended on purpose with
+// memory of its own; on a Mac also for what sanitizerEnv says of this sanitizer.
+func AsanNoLeaks() string {
+	const none = "ASAN_OPTIONS=detect_leaks=0"
+	if onMac {
+		return symbolized(none+":abort_on_error=0", NoAttach())
+	}
+	return none
 }
 
 // sanitizerEnv returns the variables of the environment with which a program that
