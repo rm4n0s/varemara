@@ -21,6 +21,8 @@ They run on Linux and on macOS, with the bash 3.2 and the tools that macOS has. 
 - `sort`, `tr`, `cut` and `sed` end at a byte that is no UTF-8 (`Illegal byte sequence`), and a pipe hides it without `pipefail`: write `LC_ALL=C` before them for such a text. No test finds this one.
 - `timeout 60 a` waits for ever for a program that does not end at the first signal: write `timeout -k 10 60 a`. A program for x86-64 on a Mac whose Rosetta does not answer ends at no signal at all, SIGKILL included: with `-k` the command `timeout` ends, and the program stays until the Mac is started again and keeps its output open. So the output of such a program goes to a file: `$( )` and a pipe wait for it (no test finds this one).
 - `sha256sum -c` ends with 0 for a list that is empty or has no hash in it, where the one of GNU fails, so a download that is a page with an error passes: write `sha256_check`.
+- `tar -cf a.tar dir` packs the attributes that macOS gives to files too, in headers and in a file `._name` beside each, and `tar -t` of a Mac does not show them, so the archive is another one than on Linux: write `git archive`, or `COPYFILE_DISABLE=1 tar --no-xattrs -cf a.tar dir` (each of the two alone leaves a part of them).
+- `cp -n a b` ends with 1 and no message when `b` is there: write `[ -e b ] || cp a b`.
 - `seq 1 0` counts down, `1 0`, where the one of GNU prints nothing: write `for ((i = 1; i <= n; i++))`.
 - In a language that writes `2,5`, `awk` reads the number `2.5` as `2`. `portable.sh` sets `LC_NUMERIC` and `LC_COLLATE` to `C`, so a script that runs `awk`, `sort` or `comm` reads it, and lists have the same order on every machine.
 
