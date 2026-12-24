@@ -626,13 +626,17 @@ func TestAsanScopedOff(t *testing.T) {
 // release (SPEC §27.4, step 58.4).
 const routesPackage = "../../testdata/asan/58.4-routes"
 
+// routesTestLimit is how long one run of routesTest may take, the build of the
+// tests with the sanitizers included, beside the others.
+const routesTestLimit = 15 * time.Minute
+
 // routesTest runs "varemara test" on routesPackage with the flags, for the one
 // test name, as a child with a limit of time: a report that hangs (a deadlock
 // in the callback of the sanitizer) is a failure. It returns the standard
 // output and the standard error output together, and the exit code.
 func routesTest(t *testing.T, compiler, name string, env []string, flags ...string) (string, int) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), routesTestLimit)
 	defer cancel()
 	args := append([]string{"test"}, flags...)
 	args = append(args, "-run", name, routesPackage)
@@ -641,7 +645,7 @@ func routesTest(t *testing.T, compiler, name string, env []string, flags ...stri
 	cmd.Env = append(testutil.CompilerEnv(compiler), env...)
 	out, err := cmd.CombinedOutput()
 	if ctx.Err() != nil {
-		t.Fatalf("varemara %s did not end in 5 minutes\n%s", strings.Join(args, " "), out)
+		t.Fatalf("varemara %s did not end in %s\n%s", strings.Join(args, " "), routesTestLimit, out)
 	}
 	if err != nil && cmd.ProcessState == nil {
 		t.Fatalf("varemara %s cannot be run: %v", strings.Join(args, " "), err)
@@ -650,7 +654,8 @@ func routesTest(t *testing.T, compiler, name string, env []string, flags ...stri
 }
 
 // TestAsanRoutes runs each test of the package of the routes with -sanitize and
-// -mem-history 4, with gcc and with clang, one by one. A stale access must keep
+// -mem-history 4, with gcc and with clang, each test in a run of its own, side by
+// side since each run builds the package. A stale access must keep
 // the report of the sanitizer, its category and the failing exit code, and be
 // followed by the lines of SPEC §27.4: the allocation and the release of the
 // block from the history, with their routes and positions, where the history
@@ -710,6 +715,7 @@ func TestAsanRoutes(t *testing.T) {
 			testutil.NeedCC(t, cc)
 			flags := []string{"-backend", "c", "-cc", cc, "-sanitize", "-mem-history", "4"}
 			t.Run("TestClean", func(t *testing.T) {
+				t.Parallel()
 				out, exit := routesTest(t, compiler, "TestClean", nil, flags...)
 				if exit != 0 || !strings.Contains(out, "ok  \t58.4-routes\n") || strings.Contains(out, "AddressSanitizer") {
 					t.Errorf("exit %d, want 0 and ok\n%s", exit, out)
@@ -717,6 +723,7 @@ func TestAsanRoutes(t *testing.T) {
 			})
 			for _, c := range cases {
 				t.Run(c.name, func(t *testing.T) {
+					t.Parallel()
 					out, exit := routesTest(t, compiler, c.name, c.env, flags...)
 					if exit == 0 {
 						t.Fatalf("a clean exit: the stale access was not reported\n%s", out)
@@ -742,6 +749,7 @@ func TestAsanRoutes(t *testing.T) {
 				})
 			}
 			t.Run("NoHistory", func(t *testing.T) {
+				t.Parallel()
 				out, exit := routesTest(t, compiler, "TestStaleRead", nil, "-backend", "c", "-cc", cc, "-sanitize")
 				if exit == 0 || !strings.Contains(out, "ERROR: AddressSanitizer: heap-use-after-free") || strings.Contains(out, "\nuse after ") {
 					t.Errorf("want the report of the sanitizer and nothing more\n%s", out)

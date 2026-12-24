@@ -324,7 +324,7 @@ func TestSmithScript(t *testing.T) {
 			t.Parallel()
 			needScriptWays(t, plain, "gcc-no-simd", checked)
 			keep := filepath.Join(t.TempDir(), "keep")
-			cmd := exec.Command(smithScript, "-programs", "2", "-from", "1", "-jobs", "2", "-timeout", "5", "-ways", plain+" gcc-no-simd "+checked, "-keep", keep, "--", "-size", "20")
+			cmd := testutil.Timed(t, scriptLimit, smithScript, "-programs", "2", "-from", "1", "-jobs", "2", "-timeout", "5", "-ways", plain+" gcc-no-simd "+checked, "-keep", keep, "--", "-size", "20")
 			cmd.Env = append(testutil.CompilerEnv(compiler), "VAREMARA="+tt.compiler)
 			var stdout, stderr bytes.Buffer
 			cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -407,7 +407,7 @@ func TestSmithDiffers(t *testing.T) {
 			if tt.exit != 2 { // the script says 2 before it builds a program
 				needScriptWays(t, plain, checked)
 			}
-			cmd := exec.Command(script, tt.args...)
+			cmd := testutil.Timed(t, scriptLimit, script, tt.args...)
 			cmd.Env = append(testutil.CompilerEnv(compiler), "VAREMARA="+tt.compiler)
 			out, _ := cmd.CombinedOutput()
 			if got := cmd.ProcessState.ExitCode(); got != tt.exit {
@@ -421,7 +421,7 @@ func TestSmithDiffers(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		cmd := exec.Command("go", "run", "../../cmd/varereduce", "-keep", "'"+abs+"' "+plain+" "+checked, program)
+		cmd := testutil.Timed(t, scriptLimit, "go", "run", "../../cmd/varereduce", "-keep", "'"+abs+"' "+plain+" "+checked, program)
 		cmd.Env = append(testutil.CompilerEnv(compiler), "VAREMARA="+wrong)
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr

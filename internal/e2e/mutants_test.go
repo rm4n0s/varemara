@@ -12,9 +12,11 @@ import (
 	"github.com/rm4n0s/varemara/internal/testutil"
 )
 
-// mutantsLimit is how many seconds the script may take for one change: the tests
-// of the assembler ran for more than five minutes on a Mac with other work.
-const mutantsLimit = 1800
+// scriptLimit is how many seconds a script of scripts may take in a test, against
+// one that hangs, which would hold the whole run and stay behind when it ends. The
+// tests of the assembler, which scripts/mutants.sh runs for one change, took more
+// than five minutes on a Mac with other work.
+const scriptLimit = 1800
 
 // TestMutantsScript runs scripts/mutants.sh for the first change of the assembler,
 // and checks what it prints; and that every program of cmd/mutants/programs.txt is
@@ -48,14 +50,14 @@ func TestMutantsScript(t *testing.T) {
 	// (The systems without systemd-run have no limit.)
 	// The tests of a change run without a limit of their own (-timeout 0), so the
 	// script gets one here: a run that hangs would stay behind when this test ends.
-	cmd := testutil.Timed(t, mutantsLimit, script, "internal/asm", "-sample", "100000", "-jobs", "1", "-again", "-memory", "0")
+	cmd := testutil.Timed(t, scriptLimit, script, "internal/asm", "-sample", "100000", "-jobs", "1", "-again", "-memory", "0")
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err = cmd.Run()
 	if err != nil && cmd.ProcessState == nil {
 		t.Fatal(err)
 	}
 	if testutil.TimedOut(cmd.ProcessState) {
-		t.Fatalf("the script did not end in %d seconds\n%s", mutantsLimit, stderr.String())
+		t.Fatalf("the script did not end in %d seconds\n%s", scriptLimit, stderr.String())
 	}
 	if err != nil && cmd.ProcessState.ExitCode() != 1 {
 		t.Fatalf("%v\n%s", err, stderr.String())

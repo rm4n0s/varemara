@@ -96,7 +96,7 @@ func TestCoverageStdScript(t *testing.T) {
 				args = append(args, "-write-floors")
 			}
 			args = append(args, tt.more...)
-			cmd := exec.Command("bash", args...)
+			cmd := testutil.Timed(t, scriptLimit, "bash", args...)
 			cmd.Dir = repo
 			cmd.Env = append(testutil.CompilerEnv(compiler), "VAREMARA="+compiler, "TMPDIR="+tmp)
 			out, err := cmd.CombinedOutput()
