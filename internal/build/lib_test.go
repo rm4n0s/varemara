@@ -98,6 +98,30 @@ func TestLibraryErrors(t *testing.T) {
 	}
 }
 
+// TestLibraryWithComma: the name of a library and the directory of temporary files may
+// have a comma, at which the C compiler takes its flag -Wl apart.
+func TestLibraryWithComma(t *testing.T) {
+	needCC(t)
+	dir := t.TempDir()
+	write(t, dir, "main.vare", "package main\n\n//vare:export half\nfunc half(x int64) int64 { return x / 2 }\n")
+	temp := filepath.Join(t.TempDir(), "a,b")
+	if err := os.Mkdir(temp, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", temp)
+	for _, kind := range LibraryKinds() {
+		output := filepath.Join(temp, LibraryOutput(kind, "one,two", ""))
+		res, err := Build(Options{Dir: dir, Output: output, Lib: kind, Backend: BackendC})
+		if err != nil || res.Diags.Len() > 0 {
+			t.Errorf("%s: %v, %s", kind, err, diagnostics(t, res.Set, res.Diags))
+			continue
+		}
+		if _, err := os.Stat(output); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
 // TestArFor: the program that writes the archive for this machine and for another one.
 func TestArFor(t *testing.T) {
 	if hostTarget() == crossTarget {

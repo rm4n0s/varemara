@@ -237,9 +237,9 @@ func writeExports(work string, target Target, funcs []*types.Func) (string, erro
 // libraries are, and not the path at which this one was built.
 func sharedFlags(target Target, exports, output string) []string {
 	if isMac(target) {
-		return []string{"-dynamiclib", "-Wl,-exported_symbols_list," + exports, "-Wl,-install_name,@rpath/" + filepath.Base(output)}
+		return append([]string{"-dynamiclib"}, forLinker("-exported_symbols_list", exports, "-install_name", "@rpath/"+filepath.Base(output))...)
 	}
-	return []string{"-shared", "-Wl,--version-script=" + exports}
+	return append([]string{"-shared"}, forLinker("--version-script="+exports)...)
 }
 
 // joinFlags returns the flags with which the C compiler joins the object files of a
@@ -254,7 +254,18 @@ func joinFlags(target Target, work, exports string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return append([]string{"-nostdlib", "-r", "-Wl,-exported_symbols_list," + exports}, sameObjectFlags(real)...), nil
+	return slices.Concat([]string{"-nostdlib", "-r"}, forLinker("-exported_symbols_list", exports), sameObjectFlags(real)), nil
+}
+
+// forLinker returns the flags with which the C compiler gives the words to the linker,
+// each as it is: -Wl takes a word apart at its commas, which the name of a file and the
+// directory of temporary files may have.
+func forLinker(words ...string) []string {
+	var flags []string
+	for _, word := range words {
+		flags = append(flags, "-Xlinker", word)
+	}
+	return flags
 }
 
 // libraryObject is the one object of a static library, before the archive has it.

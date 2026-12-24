@@ -231,9 +231,17 @@ func openCC(t testing.TB, cc string, told bool) string {
 // that only the linker of Linux knows, which a build for Linux has, are left out, and
 // the same C gives the same program, as there.
 const openLinker = `for a; do [ "$a" = -c ] && exec "$cc" "$@"; done
+held=
 for a; do
 	shift
-	case $a in -no-pie | -Wl,--version-script=* | -Wl,-z,*) ;; *) set -- "$@" "$a" ;; esac
+	case $held$a in
+	-no-pie | -Xlinker--version-script=* | -Wl,-z,*) held= ;;
+	-Xlinker) held=$a ;;
+	*)
+		set -- "$@" ${held:+"$held"} "$a"
+		held=
+		;;
+	esac
 done
 exec "$cc" "$@" -Wl,-undefined,dynamic_lookup -Wl,-reproducible
 `

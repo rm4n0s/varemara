@@ -71,7 +71,7 @@ func systemFlags(target Target, asked string) ([]string, error) {
 // which signs the program with the name that it gets, not with that of the
 // unfinished file.
 func sameBytesFlags(work, program string) []string {
-	return append(sameObjectFlags(work), "-Xlinker", "-final_output", "-Xlinker", filepath.Base(program))
+	return append(sameObjectFlags(work), forLinker("-final_output", filepath.Base(program))...)
 }
 
 // sameObjectFlags returns the flags with which the linker of macOS writes the same
@@ -81,7 +81,7 @@ func sameBytesFlags(work, program string) []string {
 // symbolic links (realDir), off their names, which a file with debug information
 // has.
 func sameObjectFlags(work string) []string {
-	return []string{"-Wl,-reproducible", "-Xlinker", "-oso_prefix", "-Xlinker", work + string(filepath.Separator)}
+	return forLinker("-reproducible", "-oso_prefix", work+string(filepath.Separator))
 }
 
 // realDir returns the work directory without symbolic links, as the linker of macOS

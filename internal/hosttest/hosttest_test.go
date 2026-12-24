@@ -175,3 +175,25 @@ func TestTimed(t *testing.T) {
 		}
 	}
 }
+
+// TestOpenLinker: the script of OpenCC leaves out the flags that only the linker of
+// Linux knows, and gives the others on as they are.
+func TestOpenLinker(t *testing.T) {
+	const added = " -Wl,-undefined,dynamic_lookup -Wl,-reproducible"
+	for _, tt := range []struct {
+		name, want string
+		args       []string
+	}{
+		{"nothing is linked", "-c -no-pie a.c", []string{"-c", "-no-pie", "a.c"}},
+		{"flags of Linux", "-O1 a.c" + added, []string{"-O1", "-no-pie", "-Wl,-z,now", "a.c"}},
+		{"the names of a library", "-shared a.c" + added, []string{"-shared", "-Xlinker", "--version-script=a, b", "a.c"}},
+		{"another word for the linker", "-Xlinker -oso_prefix -Xlinker /a/ a.c" + added, []string{"-Xlinker", "-oso_prefix", "-Xlinker", "/a/", "a.c"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			out, err := exec.Command("sh", append([]string{"-c", "cc=echo\n" + openLinker, "cc"}, tt.args...)...).CombinedOutput()
+			if got := strings.TrimSpace(string(out)); err != nil || got != tt.want {
+				t.Errorf("%v: %q, want %q", err, got, tt.want)
+			}
+		})
+	}
+}
