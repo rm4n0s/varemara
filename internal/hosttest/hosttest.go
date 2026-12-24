@@ -37,6 +37,23 @@ func GNUAs(t testing.TB) string {
 	return path
 }
 
+// X86As returns the command of an assembler for x86-64 that reads the syntax of
+// GNU as and writes an object file for Linux, with its flags: GNU as, or clang
+// where there is none, as on a Mac. Of two encodings that mean the same clang
+// chooses another one here and there, which a test that compares bytes has to know.
+// Without either the test is skipped.
+func X86As(t testing.TB) (command []string, isClang bool) {
+	t.Helper()
+	if path, _ := findGNUAs(assemblers); path != "" {
+		return []string{path, "--64"}, false
+	}
+	path, err := exec.LookPath("clang")
+	if err != nil {
+		GNUAs(t) // which says what is missing
+	}
+	return []string{path, "--target=x86_64-unknown-linux-gnu", "-c", "-x", "assembler"}, true
+}
+
 // findGNUAs returns the path of the first of the names that is a GNU as for
 // x86-64, or "" with the paths of the programs that are something else.
 func findGNUAs(names []string) (string, []string) {

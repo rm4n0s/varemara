@@ -89,13 +89,13 @@ type assembled struct {
 	fixups []Fixup // with the number of sym<n> as the symbol
 }
 
-// gnuAssemble runs GNU as on the lines, each of which is one or more
+// gnuAssemble runs GNU as, or clang in its place (hosttest.X86As), on the lines, each of which is one or more
 // instructions, and returns what became of each. The mode is the directive for
 // the code of the processor's mode, .code64 or .code32. It skips the test when
-// there is no GNU as.
+// there is neither.
 func gnuAssemble(t *testing.T, mode string, lines []string) []assembled {
 	t.Helper()
-	as := hosttest.GNUAs(t)
+	as, isClang := hosttest.X86As(t)
 	var src strings.Builder
 	src.WriteString(".intel_syntax noprefix\n.text\n" + mode + "\n")
 	for i, l := range lines {
@@ -107,7 +107,7 @@ func gnuAssemble(t *testing.T, mode string, lines []string) []assembled {
 	if err := os.WriteFile(in, []byte(src.String()), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if msg, err := exec.Command(as, "--64", "-o", out, in).CombinedOutput(); err != nil {
+	if msg, err := exec.Command(as[0], append(as[1:], "-o", out, in)...).CombinedOutput(); err != nil {
 		t.Fatalf("as: %v\n%s", err, msg)
 	} else if len(msg) > 0 {
 		t.Fatalf("as has something to say:\n%s", msg)
@@ -160,6 +160,11 @@ func gnuAssemble(t *testing.T, mode string, lines []string) []assembled {
 			case elf.R_X86_64_64:
 				fix.Kind = Abs64
 			case elf.R_X86_64_32:
+				fix.Kind = Abs32
+			case elf.R_X86_64_32S: // the same four bytes, where clang writes 32-bit code
+				if !isClang || mode != ".code32" {
+					t.Fatalf("relocation of the type %v", typ)
+				}
 				fix.Kind = Abs32
 			default:
 				t.Fatalf("relocation of the type %v", typ)
@@ -510,8 +515,9 @@ func golden(t *testing.T, name string, list []ins) {
 	t.Helper()
 	name = filepath.Join("testdata", name)
 	if *update {
+		hosttest.GNUAs(t) // clang does not write this file
 		var out strings.Builder
-		for i, a := range gnuAssembleAll(t, list) {
+		for i, a := range gnuAssembleAll(t, list, ins.gnu) {
 			out.WriteString(line(list[i], a.code, a.fixups))
 		}
 		if err := os.WriteFile(name, []byte(out.String()), 0o644); err != nil {
@@ -534,16 +540,20 @@ func golden(t *testing.T, name string, list []ins) {
 	}
 }
 
-// gnuAssembleAll runs GNU as on the instructions.
-func gnuAssembleAll(t *testing.T, list []ins) []assembled {
+// gnuAssembleAll runs GNU as on the instructions, or clang on what text gives for
+// them.
+func gnuAssembleAll(t *testing.T, list []ins, text func(ins) string) []assembled {
 	t.Helper()
+	if len(list) == 0 {
+		return nil
+	}
 	mode := ".code64"
 	if list[0].bits32 {
 		mode = ".code32"
 	}
 	var lines []string
 	for _, i := range list {
-		lines = append(lines, i.gnu())
+		lines = append(lines, text(i))
 	}
 	return gnuAssemble(t, mode, lines)
 }
@@ -612,17 +622,85 @@ func sweep() []ins {
 func TestAgainstGNU(t *testing.T) { against(t, sweep()) }
 
 // against compares the encoder with GNU as, which assembles the same
-// instructions.
+// instructions. Where clang takes its place, the instructions that it encodes in
+// another way of the same meaning are assembled again as clangForm writes them,
+// and must be the same bytes then.
 func against(t *testing.T, list []ins) {
 	t.Helper()
-	bad := 0
-	for i, want := range gnuAssembleAll(t, list) {
-		code, fixups := list[i].encode(t)
-		if !bytes.Equal(code, want.code) || !slices.Equal(fixups, want.fixups) {
-			if bad++; bad <= 20 {
-				t.Errorf("%s\n got %x %v\nwant %x %v", list[i], code, fixups, want.code, want.fixups)
+	text := ins.gnu
+	_, isClang := hosttest.X86As(t)
+	if isClang {
+		text = ins.clang
+	}
+	differ := func(list []ins, text func(ins) string, report func(x ins, code []byte, fixups []Fixup, want assembled)) {
+		for i, want := range gnuAssembleAll(t, list, text) {
+			code, fixups := list[i].encode(t)
+			if !bytes.Equal(code, want.code) || !slices.Equal(fixups, want.fixups) {
+				report(list[i], code, fixups, want)
 			}
 		}
 	}
-	t.Logf("%d instructions, %d wrong", len(list), bad)
+	bad := 0
+	wrong := func(x ins, code []byte, fixups []Fixup, want assembled) {
+		if bad++; bad <= 20 {
+			t.Errorf("%s\n got %x %v\nwant %x %v", x, code, fixups, want.code, want.fixups)
+		}
+	}
+	if !isClang {
+		differ(list, text, wrong)
+		t.Logf("%d instructions, %d wrong", len(list), bad)
+		return
+	}
+	var again []ins
+	differ(list, text, func(x ins, code []byte, fixups []Fixup, want assembled) {
+		if x.clangForm() == "" {
+			wrong(x, code, fixups, want)
+			return
+		}
+		again = append(again, x)
+	})
+	differ(again, ins.clangForm, wrong)
+	t.Logf("%d instructions, compared with clang and not with GNU as, %d of them in the form of clangForm; %d wrong", len(list), len(again), bad)
+}
+
+// clang returns the instruction as clang reads it: gnu, but for a jump to another
+// segment, which clang knows in the syntax of AT&T alone, and for the ds: before a
+// number, which clang writes out as a prefix.
+func (i ins) clang() string {
+	if len(i.ops) == 1 {
+		if far, ok := i.ops[0].(Far); ok {
+			return fmt.Sprintf(".att_syntax\nljmp $%d, $sym%d\n.intel_syntax noprefix", far.Segment, far.Sym)
+		}
+	}
+	return strings.Replace(i.gnu(), "ds:[", "[", 1)
+}
+
+// clangForm returns the instruction written so that clang encodes it as GNU as
+// does, where it has another way of its own, or "":
+//   - xchg of two registers, whose order means nothing, the other way round;
+//   - a move to a segment register from 16 bits as one from 32, which has no
+//     prefix and does the same, and one from it to 16 bits with the prefix, which
+//     clang leaves out;
+//   - an instruction with a VEX prefix in the long form of the prefix: for the
+//     short one clang swaps two operands whose order means nothing.
+func (i ins) clangForm() string {
+	if strings.HasPrefix(i.name, "v") {
+		return "{vex3} " + i.gnu()
+	}
+	if len(i.ops) != 2 {
+		return ""
+	}
+	x, xIsGP := i.ops[0].(GP)
+	y, yIsGP := i.ops[1].(GP)
+	_, toSegment := i.ops[0].(SReg)
+	_, fromSegment := i.ops[1].(SReg)
+	switch {
+	case i.name == "xchg" && xIsGP && yIsGP:
+		return ins{name: i.name, ops: []Operand{y, x}, bits32: i.bits32}.gnu()
+	case i.name == "mov" && toSegment && yIsGP && y.Width == W16:
+		return ins{name: i.name, ops: []Operand{i.ops[0], GP{y.Reg, W32}}, bits32: i.bits32}.gnu()
+	case i.name == "mov" && fromSegment && xIsGP && x.Width == W16:
+		return "data16 " + i.gnu()
+	}
+	return ""
 }
