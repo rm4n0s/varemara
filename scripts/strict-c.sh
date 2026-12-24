@@ -104,8 +104,8 @@ case $missing in
 *clang-tidy) echo "clang-tidy is not installed: the C was not read by it" ;;
 *)
 	tidy=$(go test -count=1 -v -timeout 600m ./internal/e2e -run '^TestStrictTidy$' 2>&1) || code=1
-	echo "$tidy" | sed -n 's/.*: \(clang-tidy [0-9.]*: the C of .*\)/\1/p' | grep . || code=1
-	[ $code -ne 1 ] || echo "$tidy" | tail -20 >&2
+	printf '%s\n' "$tidy" | sed -n 's/.*: \(clang-tidy [0-9.]*: the C of .*\)/\1/p' | grep . || code=1
+	[ $code -ne 1 ] || printf '%s\n' "$tidy" | tail -20 >&2
 	;;
 esac
 if [ $code -ne 1 ] && [ -n "$missing" ]; then

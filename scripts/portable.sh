@@ -82,6 +82,30 @@ file_size() { wc -c <"$1" | tr -d ' '; }
 # count_lines: the number of lines of the standard input. The wc of macOS writes blanks before it.
 count_lines() { wc -l | tr -d ' '; }
 
+# absolute <path>: the path from the root of the disk, also of a file that is not there yet, for a
+# script that goes to another directory. The realpath of macOS has no -m.
+absolute() { case $1 in /*) printf '%s\n' "$1" ;; *) printf '%s\n' "$PWD/$1" ;; esac; }
+
+# system_name: the distribution of a Linux or the version of macOS, as its maker writes it, and
+# nothing when the system does not say it.
+system_name() {
+	if [ -r /etc/os-release ]; then
+		sed -n 's/^PRETTY_NAME="\{0,1\}\([^"]*\).*/\1/p' /etc/os-release
+	elif command -v sw_vers >/dev/null 2>&1; then
+		echo "$(sw_vers -productName) $(sw_vers -productVersion) ($(sw_vers -buildVersion))"
+	fi
+}
+
+# processor_name: the model of the processor, and nothing when the system does not say it, as Linux
+# on arm64.
+processor_name() {
+	if [ -r /proc/cpuinfo ]; then
+		sed -n '/^model name/{s/^model name[^:]*: *//p;q;}' /proc/cpuinfo
+	else
+		sysctl -n machdep.cpu.brand_string 2>/dev/null || true
+	fi
+}
+
 # sha256 <file>...: "<hash>  <file>" for each file, as sha256sum writes it.
 sha256() {
 	if command -v sha256sum >/dev/null 2>&1; then

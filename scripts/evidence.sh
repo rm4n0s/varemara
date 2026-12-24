@@ -60,22 +60,22 @@ smith              60  -                                 scripts/smith.sh -minut
 smith-arm64        60  qemu-aarch64-static               scripts/smith.sh -minutes 15 -ways "native native-arm64" -keep "$out/smith-arm64"
 	quick: scripts/smith.sh -minutes 1 -ways "native native-arm64" -keep "$out/smith-arm64"
 	full: 300 scripts/smith.sh -minutes 240 -ways "native native-arm64" -keep "$out/smith-arm64"
-mutants-arm64     600  systemd-run,qemu-aarch64-static   scripts/mutants.sh internal/native/arm64 -sample 50
+mutants-arm64     600  memory-limit,qemu-aarch64-static  scripts/mutants.sh internal/native/arm64 -sample 50
 	quick: scripts/mutants.sh internal/native/arm64 -sample 500
 	full: 6000 scripts/mutants.sh internal/native/arm64
-mutants-native    600  systemd-run                       scripts/mutants.sh internal/native -sample 50
+mutants-native    600  memory-limit                      scripts/mutants.sh internal/native -sample 50
 	quick: scripts/mutants.sh internal/native -sample 500
 	full: 6000 scripts/mutants.sh internal/native
-mutants-asm       300  systemd-run                       scripts/mutants.sh internal/asm -sample 50
+mutants-asm       300  memory-limit                      scripts/mutants.sh internal/asm -sample 50
 	quick: scripts/mutants.sh internal/asm -sample 500
 	full: 6000 scripts/mutants.sh internal/asm
-mutants-obj       300  systemd-run                       scripts/mutants.sh internal/obj -sample 50
+mutants-obj       300  memory-limit                      scripts/mutants.sh internal/obj -sample 50
 	quick: scripts/mutants.sh internal/obj -sample 500
 	full: 6000 scripts/mutants.sh internal/obj
 mutants-cgen      600  systemd-run                       scripts/mutants.sh internal/cgen -sample 50
 	quick: scripts/mutants.sh internal/cgen -sample 500
 	full: 6000 scripts/mutants.sh internal/cgen
-mutants-check     300  systemd-run                       scripts/mutants.sh check -sample 50
+mutants-check     300  memory-limit                      scripts/mutants.sh check -sample 50
 	quick: scripts/mutants.sh check -sample 500
 	full: 6000 scripts/mutants.sh check
 checked           240  -                                 go test -v -count=1 -timeout 0 ./internal/e2e -run '^TestRun$' -args -checked-only
@@ -98,6 +98,7 @@ TABLE
 }
 
 set -uo pipefail
+. "$(dirname "$0")/portable.sh"
 usage() {
 	sed -n '5s/^#  *//p' "$0" >&2
 	exit 2
@@ -136,11 +137,11 @@ names=() limits=() needs=() commands=()
 while IFS= read -r line; do
 	case $line in
 	'' | '#'*) ;;
-	$'\t'quick:*) [ "$way" != quick ] || commands[-1]=${line#*: } ;;
+	$'\t'quick:*) [ "$way" != quick ] || commands[${#commands[@]} - 1]=${line#*: } ;;
 	$'\t'full:*)
 		if [ "$way" = full ]; then
 			read -r _ limit command <<<"$line"
-			limits[-1]=$limit commands[-1]=$command
+			limits[${#limits[@]} - 1]=$limit commands[${#commands[@]} - 1]=$command
 		fi
 		;;
 	*)
@@ -160,6 +161,14 @@ missing() {
 	for need in ${1//,/ }; do
 		case $need in
 		-) ;;
+		memory-limit)
+			# What mutants.sh holds a change to: a control group on Linux, ulimit on a Mac.
+			if on_linux; then
+				command -v systemd-run >/dev/null || { echo "systemd-run is not installed" && return; }
+			else
+				has_memory_limit || { echo "nothing limits the memory of a program here" && return; }
+			fi
+			;;
 		*/*) [ -e "$need" ] || { echo "$need is not in this version" && return; } ;;
 		*) command -v "$need" >/dev/null || { echo "$need is not installed" && return; } ;;
 		esac
@@ -174,10 +183,10 @@ if [ -n "$list" ]; then
 	exit 0
 fi
 
-command -v go >/dev/null || die "go is not installed"
+need git go timeout
 commit=$(git rev-parse HEAD 2>/dev/null) || die "the tree is no git repository: the evidence belongs to a commit"
 changes=$(git status --porcelain)
-work=$(mktemp -d) || exit 2
+work=$(mktemp -d) && work=$(cd "$work" && pwd -P) || exit 2 # a Mac's is behind a link
 trap 'rm -rf "$work"' EXIT
 
 # The compiler that the evidence is about, with the validator beside it. The scripts
@@ -189,7 +198,7 @@ done
 version=$("$work/bin/varemara" version | sed -n '1s/^varemara //p')
 [ -n "$version" ] || die "the compiler does not say its version"
 [ -n "$out" ] || out=$root/evidence/$version-${commit:0:12}${changes:+-changed}${way:+-$way}
-[ ! -e "$out" ] || die "$(realpath --relative-to="$root" "$out") is there already: move it away, or name another place with -o"
+[ ! -e "$out" ] || die "${out#"$root"/} is there already: move it away, or name another place with -o"
 mkdir -p "$out" || exit 2
 out=$(realpath "$out")
 
@@ -203,29 +212,32 @@ secondgo() {
 	done < <([ -z "${VAREMARA_GO2:-}" ] || echo "$VAREMARA_GO2"; compgen -c go1. | sort -u)
 }
 GO2=$(secondgo)
-programs=$(sed 's/\./\\./g' cmd/mutants/programs.txt | paste -sd '|')
+programs=$(sed 's/\./\\./g' cmd/mutants/programs.txt | paste -sd '|' -)
 VAREMARA=$work/bin/varemara
 # The test of this script does not run inside of it.
 VAREMARA_EVIDENCE=1
 export GO2 programs VAREMARA VAREMARA_EVIDENCE out work
 
 # private: takes the directories of the user out of what is kept.
-private() { sed -i -e "s|$work|<work>|g" -e "s|$root|.|g" -e "s|${HOME:-/nonexistent}|~|g" "$@"; }
+private() {
+	LC_ALL=C sed -e "s|$work|<work>|g" -e "s|$root|.|g" -e "s|${HOME:-/nonexistent}|~|g" "$1" >"$work/private" &&
+		cat "$work/private" >"$1"
+}
 
 {
 	date -u '+date: %Y-%m-%d %H:%M UTC'
 	uname -srm | sed 's/^/system: /'
-	[ ! -r /etc/os-release ] || sed -n 's/^PRETTY_NAME="\{0,1\}\([^"]*\).*/distribution: \1/p' /etc/os-release
-	[ ! -r /proc/cpuinfo ] || sed -n '/^model name/{s/^model name[^:]*: */processor: /p;q}' /proc/cpuinfo
-	echo "processors: $(nproc)"
-	[ ! -r /proc/meminfo ] || awk '/^MemTotal/ { printf "memory: %d GB\n", $2 / 1048576 + 0.5 }' /proc/meminfo
+	system_name | sed 's/^/distribution: /'
+	processor_name | sed 's/^/processor: /'
+	echo "processors: $(processors)"
+	echo "memory: $(memory_gb) GB"
 	echo
 	echo "The compiler:"
 	"$work/bin/varemara" version -v
 	echo
 	echo "The validator:"
 	"$work/bin/varecheck" -version 2>&1
-	echo "sha256 $(sha256sum "$work/bin/varecheck" | cut -d ' ' -f 1)"
+	echo "sha256 $(sha256 "$work/bin/varecheck" | cut -d ' ' -f 1)"
 	echo
 	echo "The tools:"
 	# tool <name> <command that prints the version>
@@ -284,7 +296,7 @@ judge() {
 	elif [ "$code" -eq 137 ]; then
 		reason="it was killed: it had no memory, or did not end after its $3 minutes"
 	elif [ "$code" -ne 0 ]; then
-		why=$(sed -n 's/^--- FAIL: \([^ ]*\).*/\1/p' "$file" | head -n 5 | paste -sd ' ')
+		why=$(sed -n 's/^--- FAIL: \([^ ]*\).*/\1/p' "$file" | head -n 5 | paste -sd ' ' -)
 		reason="exit code $code: ${why:-$reason}"
 	elif grep -q '^=== RUN\|^testing: warning: no tests to run' "$file"; then
 		{
@@ -307,7 +319,7 @@ judge() {
 }
 
 # cell <text>: the text as it stands in a table of Markdown.
-cell() { printf '%s' "$1" | cut -c 1-300 | sed 's/|/\\|/g'; }
+cell() { printf '%s' "$1" | cut -c 1-300 | sed 's/[|]/\\&/g'; }
 
 rows=() left=() failed=0 passed=0 undone=0 stopped='' child=''
 # note <name> <result> <reason> <time>
@@ -371,9 +383,9 @@ done
 	[ "$way" != quick ] || printf '**This is no evidence:** it was made with `-quick`, which looks whether the checks run.\n\n'
 	[ -z "${EVIDENCE_TEST_FAIL:-}${EVIDENCE_TEST_TABLE:-}" ] || printf '**This is no evidence:** a variable for the test of the script was set.\n\n'
 	echo "- Commit: \`$commit\`"
-	[ -z "$changes" ] || echo "- **The tree had changes:** $(wc -l <<<"$changes") files are not those of the commit"
+	[ -z "$changes" ] || echo "- **The tree had changes:** $(count_lines <<<"$changes") files are not those of the commit"
 	echo "- Made on $(date -u '+%Y-%m-%d %H:%M UTC') with \`scripts/evidence.sh${way:+ -$way}${only:+ -only \"$only\"}\`"
-	echo "- The compiler: sha256 \`$(sha256sum "$work/bin/varemara" | cut -d ' ' -f 1)\`"
+	echo "- The compiler: sha256 \`$(sha256 "$work/bin/varemara" | cut -d ' ' -f 1)\`"
 	echo "- The machine and the tools: \`TOOLS.txt\`; what each check printed: \`<check>.txt\`"
 	echo "- Checks: ${#names[@]}; passed: $passed; failed: $failed; not done: $undone"
 	echo
@@ -393,12 +405,12 @@ done
 	echo
 	echo "| Check | Result | What it says | Minutes |"
 	echo "|---|---|---|---|"
-	printf '%s\n' "${rows[@]}"
+	printf '%s\n' ${rows[@]+"${rows[@]}"}
 } >"$out/SUMMARY.md"
 private "$out/SUMMARY.md"
 
 echo "checks: ${#names[@]}   passed: $passed   failed: $failed   not done: $undone"
-shown=$(realpath --relative-base="$root" "$out")
+shown=${out#"$root"/}
 echo "the summary: $shown/SUMMARY.md"
 [ -z "$stopped" ] || exit $((128 + stopped))
 [ "$failed" -eq 0 ] || exit 1

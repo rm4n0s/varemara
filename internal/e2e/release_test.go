@@ -120,8 +120,9 @@ func TestReleaseVerify(t *testing.T) {
 		{"a signature and no key", map[string]string{"a": "right", "SHA256SUMS.sig": "text"}, []string{"a"}, nil, 3, "docs/release/allowed_signers has no public key\n"},
 		{"a signature and a file without a key", map[string]string{"a": "right", "SHA256SUMS.sig": "text", "signers": signers}, []string{"a"}, []string{"-signers", "DIR/signers"}, 3, "not checked: DIR/signers has no public key\n"},
 		{"a changed file", map[string]string{"a": "right", "b": "wrong"}, []string{"a", "b"}, nil, 1, "computed checksum did NOT match\n"},
-		{"a changed file and a signature", map[string]string{"a": "wrong", "SHA256SUMS.sig": "text"}, []string{"a"}, nil, 1, "no file was verified\n"},
+		{"a changed file and a signature", map[string]string{"a": "wrong", "SHA256SUMS.sig": "text"}, []string{"a"}, nil, 1, "computed checksum did NOT match\n"},
 		{"none of the files", nil, []string{"a"}, nil, 1, "no file was verified\n"},
+		{"what is no list", map[string]string{"SHA256SUMS": "<html>\n"}, nil, nil, 1, "DIR/SHA256SUMS is not a list of SHA-256 hashes\n"},
 		{"no checksums", map[string]string{"a": "right"}, nil, nil, 1, "DIR has no SHA256SUMS\n"},
 		{"another flag", nil, []string{"a"}, []string{"-key", "a"}, 2, "usage: scripts/release-verify.sh <directory> [-signers <file>]\n"},
 	}
@@ -176,9 +177,13 @@ chmod +x "$out"
 	if err != nil {
 		t.Fatal(err)
 	}
+	portable, err := os.ReadFile("../../scripts/portable.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
 	repository := func(t *testing.T, build string) string {
 		dir := t.TempDir()
-		for name, text := range map[string]string{"scripts/release.sh": string(release), "scripts/build.sh": build, ".gitignore": "/release/\n"} {
+		for name, text := range map[string]string{"scripts/release.sh": string(release), "scripts/portable.sh": string(portable), "scripts/build.sh": build, ".gitignore": "/release/\n"} {
 			if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(name)), 0o755); err != nil {
 				t.Fatal(err)
 			}

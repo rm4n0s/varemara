@@ -174,8 +174,8 @@ compile_tables() {
 
 # ---- the table of step 36.8: the processors
 
-# emulator <processor>: the command that runs a program for it; nothing for this machine.
-emulator() {
+# emulator_for <processor>: the command that runs a program for it; nothing for this machine.
+emulator_for() {
     case $1 in
     arm64) echo qemu-aarch64-static ;;
     esac
@@ -184,7 +184,7 @@ emulator() {
 target_tables() {
     local processors=(amd64 arm64) p i size middle least most
     for p in "${processors[@]}"; do
-        [ -z "$(emulator "$p")" ] || command -v "$(emulator "$p")" >/dev/null || { echo "bench-compile.sh: -targets needs $(emulator "$p")" >&2; exit 1; }
+        [ -z "$(emulator_for "$p")" ] || command -v "$(emulator_for "$p")" >/dev/null || { echo "bench-compile.sh: -targets needs $(emulator_for "$p")" >&2; exit 1; }
     done
     warm_up
     echo "| functions | for | time of the processor, ms | from, to | machine code, ms | executable, KB | prints |"
@@ -200,7 +200,7 @@ target_tables() {
         for p in "${processors[@]}"; do
             read -r middle least most < <(column "$work/times.$size.$p" 2 | stats)
             # shellcheck disable=SC2046 # without an emulator there is no word
-            sum=$(limited -k 10 600 $(emulator "$p") "$work/program.$p")
+            sum=$(limited -k 10 600 $(emulator_for "$p") "$work/program.$p")
             echo "$sum" >>"$work/sums$size"
             echo "| $size | \`linux/$p\` | $middle | $least, $most | $(median1 <"$work/generate.$size.$p") | $(($(file_size "$work/program.$p") / 1024)) | \`$sum\` |"
         done

@@ -2,7 +2,7 @@
 # repro-compare.sh: does a compiler on this machine write the same Linux
 # programs, byte for byte, as the one on Linux did (SPEC §22.12, step 50.1)?
 #
-#   scripts/repro-compare.sh [-baseline FILE] [-commit REV] [-script FILE] [-keep FILE]
+#   scripts/repro-compare.sh [-baseline FILE] [-commit REV] [-script FILE] [-keep FILE] [-target TARGET]
 #
 # The hashes of Linux are in testdata/repro/linux.sha256 (-baseline), which
 # scripts/repro-hashes.sh writes there (step 36.8) with the commit in its first
@@ -14,7 +14,10 @@
 #
 # -commit is for a file whose first line does not name the commit, -script runs
 # another repro-hashes.sh in the clone (one that was made to run on this system
-# after that commit), and -keep keeps the hashes of this machine in FILE.
+# after that commit), and -keep keeps the hashes of this machine in FILE. -target
+# linux/arm64 compares the programs for that target alone, for a compiler that cannot
+# write those for the other one here. A line with a # is a remark, as repro-hashes.sh
+# writes it for a program with functions in C, and is no hash.
 # VAREMARA_REPRO_TIMEOUT is the limit of the run in seconds (1800).
 #
 # Exit code: 0 when every line is the same; 1 when a line differs or is in one
@@ -30,7 +33,7 @@ need git go timeout
 usage() { sed -n '5p' "$0" | sed 's/^# *//' >&2; exit 2; }
 fail() { echo "repro-compare.sh: $*" >&2; exit 2; }
 hashes=testdata/repro/linux.sha256
-baseline=$top/$hashes commit='' script='' keep=''
+baseline=$top/$hashes commit='' script='' keep='' target=''
 while [ $# -gt 0 ]; do
 	[ $# -ge 2 ] || usage
 	case $1 in
@@ -38,6 +41,9 @@ while [ $# -gt 0 ]; do
 	-commit) commit=$2 ;;
 	-script) script=$2 ;;
 	-keep) keep=$2 ;;
+	-target)
+		case $2 in linux/amd64 | linux/arm64) target=$2 ;; *) usage ;; esac
+		;;
 	*) usage ;;
 	esac
 	shift 2
@@ -53,9 +59,9 @@ commit=$(git -C "$top" rev-parse --verify --quiet "$commit^{commit}") || fail "t
 work=$(mktemp -d)
 at_exit 'rm -rf "$work"'
 # lines: what is compared of a file of hashes. The first line is the commit.
-lines() { sed 1d "$1" | sed '/^[[:space:]]*$/d' | LC_ALL=C sort; }
+lines() { sed 1d "$1" | sed -e '/^[[:space:]]*$/d' -e '/^#/d' | { [ -z "$target" ] && cat || grep -F "  $target/" || true; } | LC_ALL=C sort; }
 lines "$baseline" >"$work/linux"
-[ -s "$work/linux" ] || fail "$baseline has no hash"
+[ -s "$work/linux" ] || fail "$baseline has no hash${target:+ for $target}"
 # split <name>: moves the lines of the file without a SHA-256 to <name>.none.
 split() {
 	grep -vwE '[0-9a-f]{64}' "$work/$1" >"$work/$1.none" || true
@@ -78,7 +84,7 @@ fi
 # What the script does not write must not be taken for what it wrote.
 rm -f "$work/tree/$hashes"
 echo "commit $commit, $(go env GOHOSTOS)/$(go env GOHOSTARCH), $(go version)"
-if ! limited -k 10 "${VAREMARA_REPRO_TIMEOUT:-1800}" sh -c 'cd "$1" && exec bash scripts/repro-hashes.sh' sh "$work/tree" >"$work/log" 2>&1; then
+if ! limited -k 10 "${VAREMARA_REPRO_TIMEOUT:-1800}" sh -c 'cd "$1" && shift && exec bash scripts/repro-hashes.sh "$@"' sh "$work/tree" ${target:+"$target"} >"$work/log" 2>&1; then
 	tail -n 20 "$work/log" >&2
 	fail "scripts/repro-hashes.sh failed on this machine"
 fi
