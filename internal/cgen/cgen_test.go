@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -74,6 +75,15 @@ func generateAs(t *testing.T, path string, lines bool, opts cgen.Options, how lo
 	return out.String()
 }
 
+// hostPrefix returns what the object files of this machine have in front of the
+// names of C (cgen.Options.SymbolPrefix), for the C that a test builds here.
+func hostPrefix() string {
+	if runtime.GOOS == "darwin" {
+		return "_"
+	}
+	return ""
+}
+
 // compare compares got with the golden file, or writes the file with
 // -update.
 func compare(t *testing.T, golden, got string) {
@@ -138,6 +148,9 @@ func TestPrograms(t *testing.T) {
 			rel := "../../testdata/cgen/" + name + ".vare"
 			code := generate(t, rel, true, false)
 			compare(t, filepath.Join(dir, name+".c"), code)
+			if prefix := hostPrefix(); prefix != "" {
+				code = generateAs(t, rel, true, cgen.Options{SymbolPrefix: prefix}, lower.Options{})
+			}
 			driver, err := os.ReadFile(filepath.Join(dir, "driver_"+name+".c"))
 			if err != nil {
 				t.Fatal(err)

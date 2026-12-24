@@ -157,10 +157,7 @@ func TestVariadicCalls(t *testing.T) {
 		}
 	}
 	const want = "-10999999788.5|-5000000000|2.50 %lld\n"
-	opts := cgen.Options{}
-	if runtime.GOOS == "darwin" {
-		opts.SymbolPrefix = "_"
-	}
+	opts := cgen.Options{SymbolPrefix: hostPrefix()}
 	for _, strict := range []bool{false, true} {
 		opts.StrictC = strict
 		dir := t.TempDir()
