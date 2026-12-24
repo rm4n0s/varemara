@@ -3,7 +3,6 @@ package build
 import (
 	"bytes"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -64,7 +63,7 @@ func TestCPUCheck(t *testing.T) {
 			if err := RunCC(cc, CCFlags(cc, ModePlain), []string{src, object}, program); err != nil {
 				t.Fatal(err)
 			}
-			cmd := exec.Command(program)
+			cmd := hosttest.Timed(t, 20, program)
 			var stderr bytes.Buffer
 			cmd.Stderr = &stderr
 			_ = cmd.Run() // the exit code says it

@@ -2,7 +2,6 @@ package build
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -89,7 +88,7 @@ func main() {
 			}
 			if p.has {
 				hosttest.LinuxAMD64(t, "the program, which was built and not run,")
-				out, err := exec.Command(bin).CombinedOutput()
+				out, err := hosttest.Timed(t, 20, bin).CombinedOutput()
 				if err != nil {
 					t.Errorf("the program failed: %v\n%s", err, out)
 				}

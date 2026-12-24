@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"debug/elf"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -30,7 +29,7 @@ func TestBuildCommand(t *testing.T) {
 	start := func(what, program string) {
 		t.Run("run "+what, func(t *testing.T) {
 			testutil.NeedRuntime(t)
-			if err := exec.Command(program).Run(); err != nil {
+			if err := testutil.Timed(t, 20, program).Run(); err != nil {
 				t.Errorf("%s: %v", what, err)
 			}
 		})
