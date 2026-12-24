@@ -6,10 +6,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/rm4n0s/varemara/internal/build"
 	"github.com/rm4n0s/varemara/internal/testutil"
 )
 
@@ -134,6 +136,87 @@ func TestLinuxC(t *testing.T) {
 			t.Run(name+"/"+way, func(t *testing.T) {
 				t.Parallel()
 				buildLinuxC(t, compiler, cc, dir, ways[way]...)
+			})
+		}
+	}
+}
+
+// ofProcessor finds what a source has that asks which processor it runs on: a
+// function with instructions that only some have, or a branch on the features or
+// the architecture.
+var ofProcessor = regexp.MustCompile(`(?m)^//vare:cpu |\bcpu\.Has\(|\bGOARCH\b`)
+
+// testedBy has the packages of the library with something of ofProcessor and no
+// tests of their own, and the packages whose tests call them.
+var testedBy = map[string]string{
+	"std/crypto/internal/sha256": "std/crypto/sha256",
+	"std/simd":                   "std/internal/bytealg",
+}
+
+// processorPackages returns the packages of the library with tests of code that
+// is for one kind of processor, as ofProcessor finds it outside the tests: their
+// directories, by their names.
+func processorPackages(t *testing.T) map[string]string {
+	t.Helper()
+	list := map[string]string{}
+	_, passing := testedPackages(t)
+	err := filepath.WalkDir(stdDir, func(path string, d os.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			return err
+		case d.IsDir() && d.Name() == "testdata":
+			return filepath.SkipDir
+		case d.IsDir() || filepath.Ext(path) != ".vare" || strings.HasSuffix(path, build.TestSuffix) || !ofProcessor.Match(readFile(t, path)):
+			return nil
+		}
+		dir := filepath.Dir(path)
+		rel, err := filepath.Rel(stdDir, dir)
+		if err != nil {
+			return err
+		}
+		name := "std/" + filepath.ToSlash(rel)
+		if by := testedBy[name]; by != "" {
+			name, dir = by, filepath.Join(stdDir, filepath.FromSlash(strings.TrimPrefix(by, "std/")))
+		}
+		if passing[dir] == "" {
+			t.Errorf("%s has code for one kind of processor and no tests: name the package whose tests call it in testedBy", name)
+			return nil
+		}
+		list[name] = dir
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return list
+}
+
+// TestLinuxCTests is TestLinuxC for the packages of the library that have code
+// for one kind of processor: "varemara test" writes the C of the tests of each
+// for linux/amd64, also with the instructions of AVX2, and clang compiles it. A
+// program has only the functions that it calls, and those that are for x86-64
+// alone are called on no Mac. This machine then cannot start what clang wrote.
+func TestLinuxCTests(t *testing.T) {
+	if testutil.Native() {
+		t.Skip("this machine is linux/amd64: TestVaremaraTests builds and runs all of these")
+	}
+	packages := processorPackages(t)
+	if packages["std/internal/bytealg"] == "" || packages["std/crypto/sha256"] == "" {
+		t.Errorf("the packages with code for one kind of processor are %v", slices.Sorted(maps.Keys(packages)))
+	}
+	cc := writeLinuxCC(t)
+	compiler := testutil.BuildLinuxCompiler(t)
+	for _, name := range slices.Sorted(maps.Keys(packages)) {
+		for way, flags := range map[string][]string{"plain": nil, "avx2": {"-cpu", "avx2"}} {
+			t.Run(name+"/"+way, func(t *testing.T) {
+				t.Parallel()
+				args := append([]string{"-k", "5", "300", compiler, "test", "-no-cache", "-no-lock", "-backend", "c", "-cc", cc}, flags...)
+				cmd := exec.Command("timeout", append(append(args, testutil.ReadFlags(t, packages[name])...), packages[name])...)
+				cmd.Env = testutil.CompilerEnv(compiler)
+				// The program is built when what fails is its start.
+				if out, err := cmd.CombinedOutput(); err == nil || !notStarted(out) {
+					t.Errorf("varemara test: %v\n%.3000s", err, out)
+				}
 			})
 		}
 	}
