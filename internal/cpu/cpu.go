@@ -131,6 +131,17 @@ func host(file, arch string) (Features, error) {
 	return parseInfo(string(data)).On(arch), nil
 }
 
+// infoName returns the name of the first processor in what Linux says of the
+// processors, or "" when it says none, as on arm64.
+func infoName(text string) string {
+	for line := range strings.Lines(text) {
+		if key, name, ok := strings.Cut(line, ":"); ok && strings.TrimSpace(key) == "model name" {
+			return strings.TrimSpace(name)
+		}
+	}
+	return ""
+}
+
 // parseInfo returns the features of the first processor of the file.
 func parseInfo(text string) Features {
 	var f Features

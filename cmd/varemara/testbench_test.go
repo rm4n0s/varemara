@@ -3,10 +3,13 @@ package main
 import (
 	"bytes"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/rm4n0s/varemara/internal/cpu"
 )
 
 const withBenchmarks = vtestData + "25.1-bench"
@@ -185,5 +188,19 @@ func TestBenchRelease(t *testing.T) {
 		if opts.Release != tt.release || opts.Backend != tt.backend || !opts.Loader.Bench {
 			t.Errorf("%q: release %v, backend %s, benchmarks %v", tt.args, opts.Release, opts.Backend, opts.Loader.Bench)
 		}
+	}
+}
+
+// TestBenchHost: the report says the system, and the processor by the name that
+// the system has for it.
+func TestBenchHost(t *testing.T) {
+	want := "goos: " + runtime.GOOS + "\ngoarch: " + runtime.GOARCH + "\n"
+	if name := cpu.Name(); name != "" {
+		want += "cpu: " + name + "\n"
+	} else if runtime.GOOS == "darwin" {
+		t.Error("a Mac says no name of its processor")
+	}
+	if got := benchHost(); got != want {
+		t.Errorf("benchHost() = %q, want %q", got, want)
 	}
 }

@@ -102,6 +102,23 @@ func TestHost(t *testing.T) {
 	}
 }
 
+// TestName checks how the name of the processor is read, and that a Mac has one.
+func TestName(t *testing.T) {
+	tests := []struct{ name, text, want string }{
+		{"x86-64", "processor\t: 0\nmodel name\t: AMD Ryzen 7 5800X 8-Core Processor\nflags\t: fpu\n\nprocessor\t: 1\nmodel name\t: another\n", "AMD Ryzen 7 5800X 8-Core Processor"},
+		{"arm64", "processor\t: 0\nFeatures\t: fp asimd\n", ""},
+		{"nothing", "", ""},
+	}
+	for _, tt := range tests {
+		if got := infoName(tt.text); got != tt.want {
+			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)
+		}
+	}
+	if got := Name(); runtime.GOOS == "darwin" && (got == "" || strings.TrimSpace(got) != got) {
+		t.Errorf("Name() = %q on a Mac", got)
+	}
+}
+
 // TestDarwinFeatures checks how the values of macOS are read.
 func TestDarwinFeatures(t *testing.T) {
 	apple := map[string]uint32{"hw.optional.arm.FEAT_AES": 1, "hw.optional.arm.FEAT_PMULL": 1, "hw.optional.arm.FEAT_SHA256": 1, "hw.optional.arm.AdvSIMD": 1}

@@ -277,10 +277,10 @@ int main(void) { return run("ildulllldddddddd"); }
 }
 
 // TestAsmUnit assembles the same code with the assembler of Varemara and with
-// as, and compares the places that are left open: their kinds, their symbols
-// and how far from the symbol they point.
+// as, or clang in its place (hosttest.X86As), and compares the places that are
+// left open: their kinds, their symbols and how far from the symbol they point.
 func TestAsmUnit(t *testing.T) {
-	as := hosttest.GNUAs(t)
+	as, isClang := hosttest.X86As(t)
 	const ours = `.text
 .global entry
 entry:
@@ -336,10 +336,14 @@ table:
 		t.Fatal(err)
 	}
 	other := filepath.Join(dir, "unit.o")
-	if out, err := exec.Command(as, "--64", "-o", other, filepath.Join(dir, "unit.s")).CombinedOutput(); err != nil {
+	if out, err := exec.Command(as[0], append(as[1:], "-o", other, filepath.Join(dir, "unit.s"))...).CombinedOutput(); err != nil {
 		t.Fatalf("as: %v\n%s", err, out)
 	}
 	got, want := openPlaces(t, mine), openPlaces(t, other)
+	if isClang {
+		// clang leaves the jump to a global name of the same section to the linker.
+		want = slices.DeleteFunc(want, func(s string) bool { return s == ".rela.text R_X86_64_PLT32 entry-4" })
+	}
 	if !slices.Equal(got, want) {
 		t.Errorf("left open:\n%s\nby as:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}

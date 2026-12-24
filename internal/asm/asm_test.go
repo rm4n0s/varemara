@@ -310,24 +310,33 @@ func target(name, section string, offset, addend int64) string {
 	return fmt.Sprintf("%s:%#x", section, offset+addend)
 }
 
-// TestAgainstGNU translates the files of testdata for GNU as and compares the sections, the labels and the relocations.
+// TestAgainstGNU translates the files of testdata for GNU as, or clang in its place (hosttest.X86As), and compares the sections, the labels and the relocations.
 // covers: VR-1210
 func TestAgainstGNU(t *testing.T) {
-	as := hosttest.GNUAs(t)
+	as, isClang := hosttest.X86As(t)
 	for _, name := range good {
 		t.Run(name, func(t *testing.T) {
+			if isClang && name == "boot.s" {
+				hosttest.GNUAs(t) // clang takes its labels flags and long for words of its own
+			}
 			src, err := os.ReadFile(filepath.Join("testdata", name))
 			if err != nil {
 				t.Fatal(err)
 			}
 			obj := mustAssemble(t, name)
+			if isClang {
+				// clang aligns the code of every file to 4 bytes at least.
+				if i := slices.IndexFunc(obj.Sections, func(s Section) bool { return s.Name == ".text" }); i >= 0 {
+					obj.Sections[i].Align = max(obj.Sections[i].Align, 4)
+				}
+			}
 			dir := t.TempDir()
 			in, out := filepath.Join(dir, "a.s"), filepath.Join(dir, "a.o")
 			gnu := toGNU(string(src))
 			if err := os.WriteFile(in, []byte(gnu), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if msg, err := exec.Command(as, "--64", "-o", out, in).CombinedOutput(); err != nil || len(msg) > 0 {
+			if msg, err := exec.Command(as[0], append(as[1:], "-o", out, in)...).CombinedOutput(); err != nil || len(msg) > 0 {
 				t.Fatalf("as: %v\n%s\n%s", err, msg, gnu)
 			}
 			compareELF(t, obj, out)

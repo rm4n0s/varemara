@@ -24,3 +24,13 @@ func Host() (Features, error) {
 	}
 	return darwinFeatures(runtime.GOARCH, number, text), nil
 }
+
+// Name returns the name of the processor that the compiler runs on, as its maker
+// writes it, or "" when the system does not say it.
+func Name() string {
+	name, err := syscall.Sysctl("machdep.cpu.brand_string")
+	if err != nil {
+		return ""
+	}
+	return name
+}
