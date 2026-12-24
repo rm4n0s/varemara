@@ -13,7 +13,8 @@
 // A mutant runs in a copy of the module: it is built, and then the command runs
 // there, by "sh -c". The mutant is killed when the command fails, and alive when it
 // ends with 0. One whose command does not end in time counts as killed, with a note;
-// a change that does not build is no mutant and is not counted.
+// a reviewed one stays reviewed, since no test noticed it. A change that does not
+// build is no mutant and is not counted.
 //
 //	-root DIR     the module (.)
 //	-only PATTERN the files with such a name only ('macho*.go'); the floor is that of the package
@@ -27,7 +28,8 @@
 //	-alive FILE   write the mutants that are alive there
 //	-log FILE     write each verdict there as it comes; the ones that it has already,
 //	              for files that are the same, are taken from it
-//	-again        run those that are alive in the log again
+//	-again        run those that are alive in the log again, and those whose command
+//	              did not end in time, as on a machine with other work
 //	-list         print the changes and run nothing
 //
 // The exit code is 1 when the share of the killed ones is below the floor of the
@@ -100,7 +102,7 @@ func parseFlags(args []string, stderr io.Writer) (*options, error) {
 	flags.IntVar(&o.jobs, "jobs", 2, "how many at once")
 	flags.DurationVar(&o.timeout, "timeout", 0, "the time for the command")
 	flags.BoolVar(&o.record, "record", false, "write the numbers into the table")
-	flags.BoolVar(&o.again, "again", false, "run the ones that are alive in the log again")
+	flags.BoolVar(&o.again, "again", false, "run the ones that are alive or slow in the log again")
 	flags.BoolVar(&o.list, "list", false, "print the changes and run nothing")
 	if err := flags.Parse(args); err != nil {
 		return nil, errors.NewErr(tagUsage, err)
@@ -267,7 +269,7 @@ func runAll(ctx context.Context, o *options, mutants []*mutant, sources map[stri
 			return nil, err
 		}
 		for _, m := range mutants {
-			if v := known[m.name()+" "+sums[m.file]]; v != "" && (v != alive || !o.again) {
+			if v := known[m.name()+" "+sums[m.file]]; v != "" && (v != alive && v != slow || !o.again) {
 				verdicts[m] = v
 			}
 		}
@@ -344,6 +346,7 @@ type counts struct {
 	mutants, killed, slow, reviewed int
 	aliveOnes                       []*mutant // without the reviewed ones
 	needless                        []*mutant // reviewed ones that a test kills
+	unsure                          []*mutant // reviewed ones whose tests did not end in time
 }
 
 func count(mutants []*mutant, verdicts map[*mutant]verdict, reviewed map[string]string) *counts {
@@ -358,6 +361,9 @@ func count(mutants []*mutant, verdicts map[*mutant]verdict, reviewed map[string]
 		switch {
 		case v == alive && isReviewed:
 			c.reviewed++
+		case v == slow && isReviewed:
+			c.reviewed++
+			c.unsure = append(c.unsure, m)
 		case v == alive:
 			c.aliveOnes = append(c.aliveOnes, m)
 		default:
@@ -394,6 +400,9 @@ func (c *counts) print(w io.Writer, floor int, hasFloor bool) error {
 	}
 	for _, m := range c.needless {
 		_, _ = fmt.Fprintf(b, "%s is in the list of the reviewed ones, and a test kills it\n", m.name())
+	}
+	for _, m := range c.unsure {
+		_, _ = fmt.Fprintf(b, "%s is in the list of the reviewed ones, and its tests did not end in time: -again runs it again\n", m.name())
 	}
 	if err := b.Flush(); err != nil {
 		return errors.NewErr(tagPrintFailed, err)

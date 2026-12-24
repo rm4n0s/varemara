@@ -214,7 +214,7 @@ func TestAssemblyNotForMac(t *testing.T) {
 	needCC(t)
 	dir := asmProgram(t, map[string]string{"main.vare": asmMain, "seven_amd64.s": asmSeven + "\n.data\n\t.long seven\n"})
 	_, err := Build(Options{Dir: dir, Output: filepath.Join(t.TempDir(), "app"), Backend: BackendC})
-	if meta := wantError(t, err, obj.TagNotInMachO, "Build->writeAssembly->WriteMachO.NotInMachO"); meta["symbol"] != "seven" {
+	if meta := wantError(t, err, obj.TagNotInMachO, "Build->writeAssembly->WriteMachO->writeMachOWithin.NotInMachO"); meta["symbol"] != "seven" {
 		t.Errorf("metadata %v, want the symbol seven", meta)
 	}
 }

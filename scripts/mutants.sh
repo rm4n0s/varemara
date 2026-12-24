@@ -15,7 +15,8 @@
 # change, with the floor of the package. Neither goes with -record, which writes the
 # numbers and the floor of a whole package into docs/qualification/MUTATION.md. The
 # verdicts are kept in <git dir>/mutants, so a run that was stopped goes on where it
-# was; -again runs those that are alive again, after a test was written. The ones that
+# was; -again runs those that are alive again, after a test was written, and those whose tests
+# did not end in time, as on a machine with other work. The ones that
 # are alive are listed in <package>.alive there.
 #
 # -jobs says how many run at once (a quarter of the processors when it is left out),
