@@ -51,3 +51,39 @@ func TestImportSpelling(t *testing.T) {
 		})
 	}
 }
+
+// TestImportSpellingHere: the same for a program that is built in its own
+// directory, "varemara build .", where a package of the module has a name without
+// a directory above it.
+func TestImportSpellingHere(t *testing.T) {
+	app := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(app, "low", "deep"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, app, ModFile, "module example.org/app\n")
+	write(t, filepath.Join(app, "low"), "low.vare", "package low\n\nconst X = 1\n")
+	write(t, filepath.Join(app, "low", "deep"), "low.vare", "package low\n\nconst X = 1\n")
+	t.Chdir(app)
+	for _, tt := range []struct{ path, noDir string }{
+		{"low", ""},
+		{"low/deep", ""},
+		{"Low", "Low"},
+		{"Low/deep", filepath.Join("Low", "deep")},
+		{"low/Deep", filepath.Join("low", "Deep")},
+	} {
+		t.Run(tt.path, func(t *testing.T) {
+			write(t, app, "main.vare", "package main\n\nimport low \"example.org/app/"+tt.path+"\"\n\nfunc main() { _ = low.X }\n")
+			set, diags := source.NewSet(), source.Diagnostics{}
+			if _, err := Load(".", set, &diags); err != nil {
+				t.Fatal(err)
+			}
+			want := ""
+			if tt.noDir != "" {
+				want = "main.vare:3:12: package example.org/app/" + tt.path + " not found: the module example.org/app has no directory " + tt.noDir + "\n"
+			}
+			if got := diagnostics(t, set, &diags); got != want {
+				t.Errorf("diagnostics:\n%swant:\n%s", got, want)
+			}
+		})
+	}
+}

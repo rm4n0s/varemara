@@ -24,12 +24,13 @@ func spelled(dir, importPath, modPath string) bool {
 	}
 	rest := strings.Trim(strings.TrimPrefix(importPath, modPath), "/")
 	for rest != "" {
-		parent, name := filepath.Split(dir)
+		// The parent of "lower" is ".", as in "varemara build ."; Split gives "" for it.
+		parent, name := filepath.Dir(dir), filepath.Base(dir)
 		entries, err := os.ReadDir(parent)
 		if err == nil && !slices.ContainsFunc(entries, func(e os.DirEntry) bool { return e.Name() == name }) {
 			return false
 		}
-		dir = filepath.Clean(parent)
+		dir = parent
 		rest = rest[:max(strings.LastIndexByte(rest, '/'), 0)]
 	}
 	return true
