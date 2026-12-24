@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -95,7 +96,7 @@ func TestTwoProcessors(t *testing.T) {
 		t.Skipf("a Mac with Apple's processor runs programs for two, and this machine is %s on %s", runtime.GOOS, runtime.GOARCH)
 	}
 	if testing.Short() {
-		t.Skip("sixty builds take most of a minute")
+		t.Skip("sixty builds take about a minute")
 	}
 	if why := hosttest.NoIntel(t); why != "" {
 		t.Skip(why)
@@ -105,41 +106,63 @@ func TestTwoProcessors(t *testing.T) {
 		t.Setenv("GOARCH", processor)
 		compilers = append(compilers, hosttest.LinuxCompiler(t, ".."))
 	}
-	compared := 0
-	for _, name := range strings.Fields(read(t, "../cmd/mutants/programs.txt")) {
-		dir, out := filepath.Join("../testdata/run", name), filepath.Join(t.TempDir(), "program")
-		args := []string{"build", "-no-cache", "-backend", "native", "-o", out}
-		if flags, err := os.ReadFile(filepath.Join(dir, "flags")); err == nil {
-			args = append(args, strings.Fields(string(flags))...)
-		}
-		var programs [][]byte
-		for _, compiler := range compilers {
-			log, err := hosttest.Timed(t, 120, compiler, append(args, dir)...).CombinedOutput()
-			if err != nil {
-				if !strings.Contains(string(log), "CCFailed") {
-					t.Errorf("%s: %v\n%s", name, err, log)
+	// A few programs at a time: each build is a process of its own.
+	var compared atomic.Int32
+	free := make(chan struct{}, 4)
+	t.Run("programs", func(t *testing.T) {
+		for _, name := range strings.Fields(read(t, "../cmd/mutants/programs.txt")) {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				free <- struct{}{}
+				defer func() { <-free }()
+				if sameProgram(t, compilers, name) {
+					compared.Add(1)
 				}
-				continue // it has C in it, and no C compiler for Linux is here
-			}
-			program, err := os.ReadFile(out)
-			if err != nil {
-				t.Fatal(err)
-			}
-			programs = append(programs, program)
-			if err := os.Remove(out); err != nil {
-				t.Fatal(err)
-			}
+			})
 		}
-		switch {
-		case len(programs) == 0:
-			t.Logf("%s was not compared: it needs a C compiler for Linux", name)
-		case len(programs) == 1 || !bytes.Equal(programs[0], programs[1]):
-			t.Errorf("%s: the compilers for arm64 and for x86-64 write two programs", name)
-		default:
-			compared++
+	})
+	if n := compared.Load(); n < 20 {
+		t.Errorf("%d programs were compared, want 20 or more", n)
+	}
+}
+
+// sameProgram builds the program of testdata/run with each of the compilers and
+// fails when they write two programs. It returns false, and the test is skipped,
+// when none of them can build it.
+func sameProgram(t *testing.T, compilers []string, name string) bool {
+	t.Helper()
+	dir, out := filepath.Join("../testdata/run", name), filepath.Join(t.TempDir(), "program")
+	args := []string{"build", "-no-cache", "-backend", "native", "-o", out}
+	if flags, err := os.ReadFile(filepath.Join(dir, "flags")); err == nil {
+		args = append(args, strings.Fields(string(flags))...)
+	}
+	var programs [][]byte
+	for _, compiler := range compilers {
+		log, err := hosttest.Timed(t, 120, compiler, append(args, dir)...).CombinedOutput()
+		if err != nil {
+			if !strings.Contains(string(log), "CCFailed") {
+				t.Errorf("%s: %v\n%s", name, err, log)
+			}
+			continue // it has C in it, and no C compiler for Linux is here
+		}
+		program, err := os.ReadFile(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		programs = append(programs, program)
+		if err := os.Remove(out); err != nil {
+			t.Fatal(err)
 		}
 	}
-	if compared < 20 {
-		t.Errorf("%d programs were compared, want 20 or more", compared)
+	if len(programs) == 0 {
+		if !t.Failed() {
+			t.Skipf("%s was not compared: it needs a C compiler for Linux", name)
+		}
+		return false
 	}
+	if len(programs) == 1 || !bytes.Equal(programs[0], programs[1]) {
+		t.Errorf("%s: the compilers for arm64 and for x86-64 write two programs", name)
+		return false
+	}
+	return true
 }

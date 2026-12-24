@@ -17,6 +17,7 @@ A reviewed change whose line is another one now, or is gone, is printed and stay
 is: a person looks at its reason again. The exit code is then 1, as with --check when a
 number would change, for which nothing is written; and 2 when the changes cannot be listed.
 """
+import concurrent.futures
 import difflib
 import os
 import re
@@ -29,6 +30,7 @@ HEAD = "\n## Taken out of the count\n"
 ROW = re.compile(r"^\| `([^`#]+)#(\d+)` \|(?= `(.*?)` \|)?", re.M)
 BLAME = re.compile(r"^([0-9a-f]{40,64}) \d+ (\d+)")
 ENTRY = re.compile(r"^(\S+)#(\d+):\d+: (.*)$")
+TOGETHER = 4  # how many commits are listed at once: each builds and runs cmd/mutants
 
 
 def fail(text):
@@ -57,6 +59,15 @@ def changes(root, packages):
             if len(files[m.group(1)]) != int(m.group(2)):
                 fail("the numbers of %s do not go up one by one" % m.group(1))
     return files
+
+
+def changes_at(top, commit, packages, tree):
+    """The changes of each file at a commit, listed in a clone in the directory tree that has
+    only cmd/mutants, the packages and the files above them, not the whole repository."""
+    output(["git", "clone", "--quiet", "--shared", "--no-checkout", top, tree], top)
+    output(["git", "sparse-checkout", "set", "--cone", "cmd/mutants"] + packages, tree)
+    output(["git", "-c", "advice.detachedHead=false", "checkout", "--quiet", commit], tree)
+    return changes(tree, packages)
 
 
 def moved(old, new):
@@ -104,17 +115,14 @@ def main():
         packages.setdefault(source(m), set()).add(os.path.dirname(m.group(1)))
     if not packages:
         fail(TABLE + " has no reviewed mutant")
-    now = changes(top, sorted(set().union(*packages.values())))
-    lines = {None: {name: moved(new, new) for name, new in now.items()}}
-    with tempfile.TemporaryDirectory() as work:
-        tree = os.path.join(work, "tree")
-        output(["git", "clone", "--quiet", "--shared", "--no-checkout", top, tree], top)
-        for at_commit in packages:
-            if at_commit is None:
-                continue
-            output(["git", "-c", "advice.detachedHead=false", "checkout", "--quiet", at_commit], tree)
-            before = changes(tree, sorted(packages[at_commit]))
-            lines[at_commit] = {name: moved(old, now.get(name, [])) for name, old in before.items()}
+    with tempfile.TemporaryDirectory() as work, concurrent.futures.ThreadPoolExecutor(TOGETHER) as pool:
+        here = pool.submit(changes, top, sorted(set().union(*packages.values())))
+        before = {at_commit: pool.submit(changes_at, top, at_commit, sorted(names), os.path.join(work, at_commit))
+                  for at_commit, names in packages.items() if at_commit is not None}
+        now = here.result()
+        lines = {None: {name: moved(new, new) for name, new in now.items()}}
+        for at_commit, listed in before.items():
+            lines[at_commit] = {name: moved(old, now.get(name, [])) for name, old in listed.result().items()}
 
     count, lost = 0, []
 
