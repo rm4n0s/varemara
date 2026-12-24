@@ -54,7 +54,7 @@ func TestGenBench(t *testing.T) {
 			}
 		}
 	}
-	testutil.NeedRuntime(t) // the programs were built; without one nothing ran
+	hosttest.NeedRuntime(t) // the programs were built; without one nothing ran
 }
 
 // TestTimings has the stages of each build, in their order.
@@ -66,7 +66,7 @@ func TestTimings(t *testing.T) {
 		args   []string
 		stages []string
 	}{
-		{"freestanding", []string{"-target", build.TargetFreestanding, "-entry", "vr_os_panic"}, []string{"parse", "check", "routes", "lower", "generate", "link", "write", "total"}},
+		{"freestanding", []string{"-target", build.TargetFreestanding, "-entry", "kmain"}, []string{"parse", "check", "routes", "lower", "generate", "link", "write", "total"}},
 		{"c", []string{"-backend", "c"}, []string{"parse", "check", "routes", "lower", "write C", "compile C", "total"}},
 		{"native", []string{"-backend", "native", "-no-cache"}, []string{"parse", "check", "routes", "lower", "generate", "link", "write", "total"}},
 		{"native, not in the cache", []string{"-backend", "native"}, []string{"cache", "parse", "check", "routes", "lower", "generate", "link", "write", "total"}},

@@ -16,6 +16,7 @@ import (
 
 	"github.com/rm4n0s/varemara/internal/build"
 	"github.com/rm4n0s/varemara/internal/cpu"
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/testutil"
 )
 
@@ -60,7 +61,7 @@ func TestBuildCommand(t *testing.T) {
 	// start runs a program that was built.
 	start := func(what, program string) {
 		t.Run("run "+what, func(t *testing.T) {
-			testutil.NeedRuntime(t)
+			hosttest.NeedRuntime(t)
 			if err := testutil.Timed(t, 20, program).Run(); err != nil {
 				t.Errorf("%s: %v", what, err)
 			}
@@ -345,7 +346,7 @@ func TestDebugFlags(t *testing.T) {
 
 // freeProgram is a freestanding program, which the native backend builds on
 // every machine.
-const freeProgram = "package main\n\n//vare:export vr_os_panic\nfunc onPanic(msg *byte, n uintptr) {\n\tfor {\n\t}\n}\n"
+const freeProgram = "package main\n\nimport \"runtime\"\n\n//vare:panic\nfunc onPanic(p *runtime.Panic) {\n\tfor {\n\t}\n}\n\n//vare:export\nfunc kmain() {}\n"
 
 // TestBuildDebugSections builds with the command: the program has the sections of a debugger by default, and none with -no-debug.
 // The freestanding program is built on every machine.
@@ -358,7 +359,7 @@ func TestBuildDebugSections(t *testing.T) {
 		args []string
 	}{
 		{"hosted", []string{buildData + "app"}},
-		{"freestanding", []string{"-target", "freestanding/amd64", "-entry", "vr_os_panic", free}},
+		{"freestanding", []string{"-target", "freestanding/amd64", "-entry", "kmain", free}},
 	}
 	for _, p := range programs {
 		t.Run(p.name, func(t *testing.T) {

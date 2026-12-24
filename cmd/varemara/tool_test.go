@@ -13,7 +13,6 @@ import (
 
 	"github.com/rm4n0s/varemara/internal/build"
 	"github.com/rm4n0s/varemara/internal/hosttest"
-	"github.com/rm4n0s/varemara/internal/testutil"
 )
 
 // ownCache gives the test a cache of its own, and returns it.
@@ -49,7 +48,7 @@ func TestDevTool(t *testing.T) {
 	}
 
 	// The program is the tool: the tokens of a file are those of dev tokens.
-	testutil.NeedRuntime(t)
+	hosttest.NeedRuntime(t)
 	const file = "../../testdata/lexer/tour.vare"
 	var want, got bytes.Buffer
 	if code := run([]string{"dev", "tokens", file}, &want, &bytes.Buffer{}); code != exitOK {
@@ -109,7 +108,7 @@ func TestDevToolErrors(t *testing.T) {
 // environment, and ends with its exit code (0 for a file without a mistake, 1 for one with, 2 for one that is not there).
 // covers: VR-2240
 func TestCmdTool(t *testing.T) {
-	testutil.NeedRuntime(t)
+	hosttest.NeedRuntime(t)
 	ownCache(t)
 	host, err := toolHost()
 	if err != nil {
@@ -257,7 +256,7 @@ func TestToolRunner(t *testing.T) {
 // covers: VR-1371 VR-2235
 func TestProfCommand(t *testing.T) {
 	hosttest.SetOpenCC(t)
-	testutil.NeedRuntime(t)
+	hosttest.NeedRuntime(t)
 	ownCache(t)
 	record := filepath.Join(t.TempDir(), "prof.rec")
 	t.Setenv("VAREMARA_RECORD", record)

@@ -10,7 +10,7 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/build"
-	"github.com/rm4n0s/varemara/internal/testutil"
+	"github.com/rm4n0s/varemara/internal/hosttest"
 )
 
 const testAllData = "testdata/testall/"
@@ -65,7 +65,7 @@ func TestTestAll(t *testing.T) {
 	}
 
 	t.Run("the tree of the current directory", func(t *testing.T) {
-		testutil.NeedRuntime(t)
+		hosttest.NeedRuntime(t)
 		t.Chdir(testAllData + "good")
 		var stdout, stderr bytes.Buffer
 		if code := run([]string{"test", "..."}, &stdout, &stderr); code != 0 || stdout.String() != "ok  \tall/good/deep\n" {

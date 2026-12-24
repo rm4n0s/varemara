@@ -45,7 +45,7 @@ func destinyBuilt(t *testing.T, cached int) {
 	if !ok {
 		t.Fatalf("expected *errors.Error, got %T: %v", err, err)
 	}
-	if code != exitError || !appErr.HasRoute("dispatch->cmdDestiny->runProgram.ProgramStartFailed") {
+	if code != exitError || !appErr.HasRoute("dispatch->cmdDestiny->runProgram->runProgramWith->start.ProgramStartFailed") {
 		t.Errorf("exit code %d, route %s", code, appErr.Route())
 	}
 	if n := entries(t, filepath.Join(os.Getenv("XDG_CACHE_HOME"), "varemara")); n != cached {

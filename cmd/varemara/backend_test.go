@@ -80,7 +80,7 @@ func needRun(t *testing.T, args []string) {
 	if told {
 		hosttest.LinuxAMD64(t, "the program, which was built and not run,")
 	}
-	testutil.NeedRuntime(t)
+	hosttest.NeedRuntime(t)
 }
 
 // buildTests builds the program of a call of "varemara test", with its flags,
@@ -233,6 +233,7 @@ func TestDefaultBackend(t *testing.T) {
 func TestWithoutCCompiler(t *testing.T) {
 	builtNative(t)
 	t.Setenv("PATH", "")
+	t.Setenv("CC", "")
 	tests := []struct {
 		name string
 		args []string

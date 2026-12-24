@@ -10,7 +10,7 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/build"
-	"github.com/rm4n0s/varemara/internal/testutil"
+	"github.com/rm4n0s/varemara/internal/hosttest"
 )
 
 const vtestData = "../../testdata/vtest/"
@@ -81,7 +81,7 @@ func TestTestCommand(t *testing.T) {
 	}
 
 	t.Run("the package of the current directory", func(t *testing.T) {
-		testutil.NeedRuntime(t)
+		hosttest.NeedRuntime(t)
 		t.Chdir(vtestData + "8.1-run")
 		var stdout, stderr bytes.Buffer
 		code := run([]string{"test", "-run", "TestEven"}, &stdout, &stderr)
