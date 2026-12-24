@@ -177,6 +177,9 @@ func TestDevErrors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			if tt.name == "profile that cannot be written" || tt.name == "lines of profile cannot be written" {
+				builtNative(t) // "dev profile" reads the lowered form of the native backend
+			}
 			code, err := dispatch(tt.args, tt.stdout.writer(), tt.stderr.writer())
 			if code != exitError {
 				t.Errorf("exit code = %d, want %d", code, exitError)
@@ -430,6 +433,7 @@ func TestDevLower(t *testing.T) {
 //
 // covers: VR-2028
 func TestDevProfile(t *testing.T) {
+	builtNative(t)
 	tests := []struct {
 		args []string
 		want string

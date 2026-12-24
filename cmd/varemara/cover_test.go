@@ -543,6 +543,7 @@ func TestCoverRaw(t *testing.T) {
 				if _, err := exec.LookPath(cc); err != nil {
 					t.Skipf("the C compiler %s is not installed", cc)
 				}
+				hosttest.LinuxAMD64(t, "the linker that joins the object files of the program, which are for Linux,")
 				object := filepath.Join(tmp, "object.o")
 				args := append([]string{"build", "-target", "freestanding/amd64", "-cover", "-cc", hosttest.ObjectCC(t, cc), "-o", object}, flags...)
 				if code, _, stderr := runCommand(append(args, dir)...); code != exitOK {

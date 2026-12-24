@@ -213,6 +213,7 @@ func TestDevModGraph(t *testing.T) {
 // module that was not on the machine and now is.
 // covers: VR-1465
 func TestModulesChangedRequire(t *testing.T) {
+	needHost(t)
 	w := newModWorld(t)
 	local := filepath.Join(filepath.Dir(w.app), "local")
 	require := func(version string) {
@@ -226,7 +227,7 @@ func TestModulesChangedRequire(t *testing.T) {
 	w.writeSum(t, "example.org/b@v1.1.0", "example.org/b@v1.2.0")
 	for _, version := range []string{"v1.1.0", "v1.1.0", "v1.2.0"} {
 		require(version)
-		if code, _, stderr := runCommand("run", "-backend", "native", w.app); code != exitOK || stderr != "b "+version+"\n" {
+		if code, _, stderr := runCommand("run", "-backend", hostBackend(), w.app); code != exitOK || stderr != "b "+version+"\n" {
 			t.Errorf("with b %s: exit %d, stderr %q", version, code, stderr)
 		}
 	}
