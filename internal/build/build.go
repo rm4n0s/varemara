@@ -117,8 +117,8 @@ type Result struct {
 // only for what the compiler itself could not do: the tags of Load and
 // of LoadTest,
 // NotImplemented for a backend or a target that does not exist yet,
-// WorkDirFailed, CWriteFailed, CCNotFound, CCFailed, and the tags of
-// lower.Lower.
+// WorkDirFailed, CWriteFailed, CCNotFound, CCFailed, ObjectOfOtherMachine, and
+// the tags of lower.Lower.
 func Build(opts Options) (*Result, error) {
 	res := &Result{Set: source.NewSet(), Diags: &source.Diagnostics{}}
 	if !HasBackend(opts.Backend) {
