@@ -588,7 +588,7 @@ func TestEndlessLoop(t *testing.T) {
 			}
 			program := filepath.Join(t.TempDir(), "program")
 			args := append([]string{"build", "-no-cache", "-o", program}, flags...)
-			if out, err := exec.Command(compiler, append(args, dir)...).CombinedOutput(); err != nil {
+			if out, err := testutil.Timed(t, compileLimit, compiler, append(args, dir)...).CombinedOutput(); err != nil {
 				t.Fatalf("build: %v\n%s", err, out)
 			}
 			cmd := testutil.Timed(t, 2, program)

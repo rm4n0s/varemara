@@ -478,7 +478,7 @@ func TestEvidenceAbsent(t *testing.T) {
 	dir := filepath.Join(examplesDir, "routes-errors")
 	keep := func(compiler string, args ...string) string {
 		out := filepath.Join(t.TempDir(), "kept")
-		cmd := exec.Command(compiler, append(append([]string{args[0], "-keep", out}, args[1:]...), dir)...)
+		cmd := testutil.Timed(t, compileLimit, compiler, append(append([]string{args[0], "-keep", out}, args[1:]...), dir)...)
 		cmd.Env = testutil.CompilerEnv(compiler)
 		if args[0] == "build" {
 			cmd.Args = append(cmd.Args[:len(cmd.Args)-1], "-o", filepath.Join(t.TempDir(), "program"), dir)

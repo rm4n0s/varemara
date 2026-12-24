@@ -415,7 +415,7 @@ func TestDebugSameBytes(t *testing.T) {
 			var built [][]byte
 			for _, dir := range dirs[:2] {
 				out := filepath.Join(t.TempDir(), "program")
-				cmd := exec.Command(compiler, append([]string{"build", "-no-cache", "-debug", "-o", out}, append(ways[way], ".")...)...)
+				cmd := testutil.Timed(t, compileLimit, compiler, append([]string{"build", "-no-cache", "-debug", "-o", out}, append(ways[way], ".")...)...)
 				cmd.Dir = dir
 				cmd.Env = testutil.CompilerEnv(compiler)
 				if output, err := cmd.CombinedOutput(); err != nil {
@@ -434,7 +434,7 @@ func TestDebugSameBytes(t *testing.T) {
 				return // through C the lines have the names of the C backend
 			}
 			out := filepath.Join(t.TempDir(), "program")
-			cmd := exec.Command(compiler, "build", "-no-cache", "-debug", "-backend", "native", "-o", out, ".")
+			cmd := testutil.Timed(t, compileLimit, compiler, "build", "-no-cache", "-debug", "-backend", "native", "-o", out, ".")
 			cmd.Dir = dirs[2]
 			cmd.Env = testutil.CompilerEnv(compiler)
 			if output, err := cmd.CombinedOutput(); err != nil {

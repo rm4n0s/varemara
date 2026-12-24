@@ -12,7 +12,6 @@ import (
 	"encoding/pem"
 	"math/big"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -46,7 +45,7 @@ func TestRecordingOfHandshake(t *testing.T) {
 			secret := writeCertificates(t, dir)
 
 			binary := filepath.Join(t.TempDir(), "program")
-			build := exec.Command(compiler, append(append([]string{"build", "-o", binary}, flags...), program)...)
+			build := testutil.Timed(t, compileLimit, compiler, append(append([]string{"build", "-o", binary}, flags...), program)...)
 			build.Env = testutil.CompilerEnv(compiler)
 			if out, err := build.CombinedOutput(); err != nil {
 				t.Fatalf("varemara build: %v\n%s", err, out)
