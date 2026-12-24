@@ -14,17 +14,26 @@ import (
 	"time"
 )
 
-// benchScript runs scripts/bench-compile.sh with the arguments, in the
-// repository, and returns what it wrote to the standard output.
-func benchScript(t *testing.T, args ...string) (string, error) {
+// needBench skips a test that measures where scripts/bench-compile.sh lacks what
+// it needs.
+func needBench(t *testing.T) {
 	t.Helper()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("the script builds natively and reads the load of Linux")
 	}
-	for _, tool := range []string{"bash", "gcc", "readelf", "/usr/bin/time", "go"} {
+	for _, tool := range []string{"gcc", "readelf", "/usr/bin/time", "go"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Skipf("%s is not installed: scripts/bench-compile.sh cannot run", tool)
 		}
+	}
+}
+
+// benchScript runs scripts/bench-compile.sh with the arguments, in the
+// repository, and returns what it wrote to the standard output.
+func benchScript(t *testing.T, args ...string) (string, error) {
+	t.Helper()
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash is not installed: scripts/bench-compile.sh cannot run")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
@@ -55,6 +64,7 @@ func tableRows(output, first string) [][]string {
 // building, the executable with debug information larger than the one without,
 // and the stages of the native build.
 func TestBenchCompileDebug(t *testing.T) {
+	needBench(t)
 	out, err := benchScript(t, "-debug", "-runs", "3", "-c-runs", "1", "-warmup", "0", "100")
 	if err != nil {
 		t.Fatalf("scripts/bench-compile.sh -debug: %v\n%s", err, out)
@@ -107,6 +117,7 @@ func TestBenchCompileDebug(t *testing.T) {
 // TestBenchCompile runs the script as it was before, with one run and the
 // smallest program: a row for each of four ways of building, and the stages.
 func TestBenchCompile(t *testing.T) {
+	needBench(t)
 	out, err := benchScript(t, "-runs", "1", "-warmup", "0", "100")
 	if err != nil {
 		t.Fatalf("scripts/bench-compile.sh: %v\n%s", err, out)
@@ -161,6 +172,7 @@ func TestBenchCompileUsage(t *testing.T) {
 // TestBenchCompileWays measures only the native way with -ways: a row of sizes
 // and one of times, and the stages.
 func TestBenchCompileWays(t *testing.T) {
+	needBench(t)
 	out, err := benchScript(t, "-debug", "-runs", "3", "-ways", "native", "-warmup", "0", "100")
 	if err != nil {
 		t.Fatalf("scripts/bench-compile.sh -debug -ways native: %v\n%s", err, out)

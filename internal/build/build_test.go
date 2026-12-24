@@ -497,15 +497,19 @@ func TestBuild(t *testing.T) {
 			t.Run(cc+" "+mode, func(t *testing.T) {
 				needCC(t, cc)
 				t.Parallel()
-				for _, prog := range []struct {
+				programs := []struct {
 					dir      string
 					wantCode int
 				}{
 					{"app", 0},
 					{"fails", 2},
 					{"bounds", 2},
-				} {
-					bin := filepath.Join(t.TempDir(), prog.dir)
+				}
+				// All are built first: the first run skips the test where
+				// no program runs.
+				work := t.TempDir()
+				for _, prog := range programs {
+					bin := filepath.Join(work, prog.dir)
 					opts := Options{Dir: testdata + prog.dir, Output: bin, CC: hosttest.OpenCC(t, cc), Release: mode == ModeRelease, Sanitize: mode == ModeSanitize, Backend: "c"}
 					res, err := Build(opts)
 					if err != nil {
@@ -514,7 +518,9 @@ func TestBuild(t *testing.T) {
 					if res.Diags.Len() != 0 {
 						t.Fatalf("%s: diagnostics:\n%s", prog.dir, diagnostics(t, res.Set, res.Diags))
 					}
-					if code := run(t, bin); code != prog.wantCode {
+				}
+				for _, prog := range programs {
+					if code := run(t, filepath.Join(work, prog.dir)); code != prog.wantCode {
 						t.Errorf("%s ends with the exit code %d, want %d", prog.dir, code, prog.wantCode)
 					}
 				}
