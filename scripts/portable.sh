@@ -117,6 +117,30 @@ measured() {
 	return "$measured_code"
 }
 
+# limited <flags and seconds of timeout> <command...>: timeout, whose command ends too when a
+# signal ends the script. It runs in a process group of its own, which neither Ctrl-C nor the
+# signal of a timeout around the script reaches, and a shell first waits for it: without this the
+# command goes on until its own limit, and what at_exit removes stays that long or for good. In a
+# subshell, "( )" or "$( )", it hears what the whole group gets, as from Ctrl-C and timeout, and
+# not a kill of the script alone.
+limited() {
+	limited_pid=
+	trap '
+		trap "" HUP INT TERM
+		if [ -n "$limited_pid" ]; then
+			kill "$limited_pid" 2>/dev/null
+			wait "$limited_pid" 2>/dev/null
+		fi
+		exit 143' HUP INT TERM
+	# The input of a command with a "&" behind it is empty, and in dash "<&0" is that one too.
+	{ timeout "$@" <&3 3<&- & } 3<&0
+	limited_pid=$!
+	limited_code=0
+	wait "$limited_pid" || limited_code=$?
+	trap - HUP INT TERM
+	return "$limited_code"
+}
+
 # on_linux: whether this is Linux, whose tests are the ones that the committed evidence in
 # docs/qualification is of. On another system some are skipped, and what is measured is less.
 on_linux() { [ "$(uname -s)" = Linux ]; }

@@ -143,7 +143,7 @@ fi
         echo
         echo "\$ ./program"
         status=0
-        timeout -k 5 60 "$work/program" 2>&1 || status=$?
+        limited -k 5 60 "$work/program" 2>&1 || status=$?
         echo "exit code $status"
     fi
 
@@ -156,7 +156,7 @@ fi
         echo
         echo "\$ varemara test $tests"
         status=0
-        timeout -k 5 300 "$work/varemara" test "$tests" 2>&1 || status=$?
+        limited -k 5 300 "$work/varemara" test "$tests" 2>&1 || status=$?
         echo "exit code $status"
     fi
 } > "$out"
