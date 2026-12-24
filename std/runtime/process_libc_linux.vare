@@ -23,6 +23,10 @@ func csigtimedwait(set, info, timeout unsafe.Pointer) int32
 // numbers does that there.
 func actionsKeep(actions unsafe.Pointer, fd int32) int32 { return cactionsDup2(actions, fd, fd) }
 
+// actionsClose has the new process not have the descriptor fd. One that is not open
+// is no error there.
+func actionsClose(actions unsafe.Pointer, fd int32) int32 { return cactionsClose(actions, fd) }
+
 // vet:borrow fds
 func osPipe(fds *[2]int32) int {
 	if cpipe2(unsafe.Pointer(fds), O_CLOEXEC) < 0 {

@@ -19,6 +19,26 @@ func cactionsInherit(actions unsafe.Pointer, fd int32) int32
 // numbers does nothing there, and the descriptor is closed.
 func actionsKeep(actions unsafe.Pointer, fd int32) int32 { return cactionsInherit(actions, fd) }
 
+// vet:borrow path
+//
+//vare:extern posix_spawn_file_actions_addopen
+//vare:stack 4096
+func cactionsOpen(actions unsafe.Pointer, fd int32, path *byte, flags int32, mode uint16) int32
+
+// actionsClose has the new process not have the descriptor fd. When fd is not open,
+// closing it ends the start with EBADF, where Linux takes it; and a look at fd here
+// says nothing about the moment of the start, since another thread may close it. So
+// something is opened as fd first, in the place of what is there: the root
+// directory, which every process has.
+func actionsClose(actions unsafe.Pointer, fd int32) int32 {
+	var root [2]byte
+	root[0] = '/'
+	if e := cactionsOpen(actions, fd, &root[0], O_RDONLY, 0); e != 0 {
+		return e
+	}
+	return cactionsClose(actions, fd)
+}
+
 // vet:borrow buf
 // vet:borrow size
 //

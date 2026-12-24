@@ -519,6 +519,13 @@ int setopt(int n, int what, ...);
 #define setopt(n, what, value) setopt(n, what, value)
 #define alias(...) add(__VA_ARGS__)
 `
+	// The program is linked, and the glue has a call of each function.
+	const source = `int say(const char *format, ...) { return format != 0; }
+int add(int n, int m, ...) { return n + m; }
+void none(int n, ...) { (void)n; }
+int plain(int n, int m) { return n + m; }
+int setopt(int n, int what, ...) { return n + what; }
+`
 	const differs = "main.vare:6: //vare:variadic "
 	tests := []struct{ name, directive, decl, want string }{
 		{"one before it", "//vare:variadic 1", "func say(f *byte, x int32, y float64) int32", ""},
@@ -548,6 +555,7 @@ int setopt(int n, int what, ...);
 				_, diags, err := buildFiles(t, cc, map[string]string{
 					"main.vare": "//vare:include \"some.h\"\npackage main\nimport \"unsafe\"\n" + tt.directive + "\n//vare:extern\n" + tt.decl + "\nvar p unsafe.Pointer\nfunc main() { println(p == nil) }\n",
 					"some.h":    header,
+					"some.c":    source,
 				})
 				if err != nil {
 					t.Fatal(err)

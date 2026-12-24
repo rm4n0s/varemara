@@ -95,27 +95,32 @@ const (
 // returns how many bytes it wrote: none at the end.
 //
 // The call of the system for it is not one that a program may make, and an entry
-// does not say where the next one is. So it is done as Go does it (Getdirentries of
-// syscall/syscall_darwin.go, with its reasons): the position of the descriptor,
+// does not say where the next one is. So it is done nearly as Go does it
+// (Getdirentries of syscall/syscall_darwin.go): the position of the descriptor,
 // which nothing else uses for a directory, is the number of entries that were read,
-// and each call opens the directory again and passes over so many. The number stands in
-// each entry (Dirent.Off), so that a reader can go back to one. The descriptor of fd
-// itself cannot be used, since the end of the reading closes it.
+// and each call reads the directory from its start and passes over so many. The
+// number stands in each entry (Dirent.Off), so that a reader can go back to one. The
+// end of the reading closes its descriptor, so it gets a copy of fd. Go opens "."
+// there, for a position of its own; that needs the right to search the directory,
+// which reading it does not, and the position is written anew here in any case.
 func osGetdents(fd int32, buf unsafe.Pointer, n int) (int, int) {
 	passed, e := osSeek(fd, 0, 1)
 	if e != 0 {
 		return 0, e
 	}
-	var here [2]byte
-	here[0] = '.'
-	again, e := osOpenat(fd, &here[0], O_RDONLY|O_DIRECTORY|O_CLOEXEC, 0)
+	again, e := osFcntl(fd, F_DUPFD_CLOEXEC, 0)
 	if e != 0 {
 		return 0, e
 	}
-	d := cfdopendir(again)
+	if _, e = osSeek(fd, 0, 0); e != 0 {
+		osClose(int32(again))
+		return 0, e
+	}
+	d := cfdopendir(int32(again))
 	if d == nil {
 		e = errno()
-		osClose(again)
+		osClose(int32(again))
+		osSeek(fd, passed, 0)
 		return 0, e
 	}
 	done, at := 0, int64(0)
@@ -142,10 +147,12 @@ func osGetdents(fd int32, buf unsafe.Pointer, n int) (int, int) {
 		to := unsafe.Add(buf, done)
 		memMove(to, entry, uintptr(size))
 		*(*int64)(unsafe.Add(to, direntOff)) = at
+		typeEntry(fd, to)
 		done += size
 	}
 	cclosedir(d)
 	if done == 0 {
+		osSeek(fd, passed, 0)
 		return 0, e
 	}
 	// An error behind some entries comes again in the next call.
@@ -153,6 +160,20 @@ func osGetdents(fd int32, buf unsafe.Pointer, n int) (int, int) {
 		return 0, e
 	}
 	return done, 0
+}
+
+// typeEntry asks for the type of a file whose entry does not say it. In /dev/fd none
+// does, and the descriptor that the directory is read with is one of its files, about
+// which nobody can ask when the reading is over.
+func typeEntry(fd int32, entry unsafe.Pointer) {
+	kind := (*uint8)(unsafe.Add(entry, direntType))
+	if *kind != DT_UNKNOWN {
+		return
+	}
+	var x darwinStat
+	if cfstatat(fd, (*byte)(unsafe.Add(entry, direntName)), &x, atSymlinkNoFollow) == 0 {
+		*kind = uint8(x.mode & S_IFMT >> 12)
+	}
 }
 
 // DirentAt reads the entry that starts at buf[at], which DirRead wrote,

@@ -1,0 +1,121 @@
+package signal
+
+import (
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+	"unsafe"
+)
+
+// What the tests of this package ask macOS, which has no /proc: the functions of the
+// system's library.
+
+const (
+	signalsToAsk = 22 // how many signals a program may ask for
+
+	rt1, rt2, rt3 = os.SIGIO, os.SIGINFO, os.SIGVTALRM // there are no real-time signals
+)
+
+//vare:extern proc_pidinfo
+//vare:stack 1024
+func cprocPidinfo(pid, flavor int32, arg uint64, buf unsafe.Pointer, size int32) int32
+
+//vare:extern pthread_sigmask
+//vare:stack 512
+func cthreadMask(how int32, set, old unsafe.Pointer) int32
+
+//vare:extern sigaction
+//vare:stack 2048
+func cactionOf(s int32, act, old unsafe.Pointer) int32
+
+// threadCount returns how many threads the process has: pti_threadnum of struct
+// proc_taskinfo, which PROC_PIDTASKINFO (4) fills in.
+func threadCount() int {
+	var info struct {
+		sizesAndTimes [6]uint64
+		counts        [9]int32
+		threads       int32
+		rest          [2]int32
+	}
+	size := int32(unsafe.Sizeof(info))
+	if cprocPidinfo(int32(os.Getpid()), 4, 0, unsafe.Pointer(&info), size) != size {
+		return 0
+	}
+	return int(info.threads)
+}
+
+// fdCount returns how many descriptors the process has, with those for the reading, 0
+// when nobody can say.
+func fdCount() int {
+	list, err := os.ReadDir("/dev/fd", context.temp)
+	if err != nil {
+		return 0
+	}
+	return len(list)
+}
+
+// ownSignals returns what this thread blocks, and what the process does with the signals.
+func ownSignals(t *testing.T) signalState {
+	var s signalState
+	var mask uint32
+	if e := cthreadMask(1, nil, unsafe.Pointer(&mask)); e != 0 {
+		t.Fatalf("the mask of the thread: %d", e)
+	}
+	s.blocked = uint64(mask)
+	for n := int32(1); n < 32; n++ {
+		var act struct {
+			handler uintptr
+			mask    uint32
+			flags   int32
+		}
+		if n == int32(os.SIGKILL) || n == int32(os.SIGSTOP) {
+			continue // the system does not say, and nobody can change it
+		}
+		if cactionOf(n, nil, unsafe.Pointer(&act)) != 0 {
+			t.Fatalf("the action of the signal %d", n)
+		}
+		switch act.handler {
+		case 0:
+		case 1:
+			s.ignored |= 1 << uint(n-1)
+		default:
+			s.caught |= 1 << uint(n-1)
+		}
+	}
+	return s
+}
+
+// askSignals is a program, with its arguments, whose output signalsOf reads. No tool
+// of the system says what a process does with its signals, so Perl's module POSIX asks.
+// Perl ignores SIGFPE by itself.
+var askSignals = [...]string{"/usr/bin/perl", "-e", `use POSIX;
+my ($b, $c, $i, $old) = (0, 0, 0, POSIX::SigSet->new);
+sigprocmask(SIG_BLOCK, POSIX::SigSet->new, $old);
+for my $n (1..31) {
+	my $a = POSIX::SigAction->new;
+	$b |= 1 << ($n-1) if $old->ismember($n);
+	next if $n == SIGKILL || $n == SIGSTOP || $n == SIGFPE;
+	sigaction($n, undef, $a);
+	if ($a->handler eq "IGNORE") { $i |= 1 << ($n-1) } elsif ($a->handler ne "DEFAULT") { $c |= 1 << ($n-1) }
+}
+print "$b $c $i";`}
+
+// signalsOf reads the three numbers.
+//
+// vet:borrow text
+func signalsOf(t *testing.T, text string) signalState {
+	words := strings.Fields(text, context.temp)
+	if len(words) != 3 {
+		t.Fatalf("the signals of a program: %q", text)
+	}
+	var bits [3]uint64
+	for i, word := range words {
+		n, err := strconv.ParseUint(word, 10, 64)
+		if err != nil {
+			t.Fatalf("the signals of a program: %q", text)
+		}
+		bits[i] = n
+	}
+	return signalState{blocked: bits[0], caught: bits[1], ignored: bits[2]}
+}

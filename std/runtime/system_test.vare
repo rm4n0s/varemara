@@ -123,7 +123,9 @@ func TestMessages(t *testing.T) {
 			t.Errorf("SetNonblock %t: %d", on, e)
 		}
 	}
-	if _, _, _, e := runtime.Recvmsg(fd, nil, nil, nil, 0); e != runtime.EAGAIN {
+	// (With room for a byte: macOS says 0 at once to a receipt that has none.)
+	var room [1]byte
+	if _, _, _, e := runtime.Recvmsg(fd, room[:], nil, nil, 0); e != runtime.EAGAIN {
 		t.Errorf("a receipt that does not wait: %d", e)
 	}
 	// The interface with the number 1 is the one of the machine itself.
