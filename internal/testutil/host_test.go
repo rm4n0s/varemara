@@ -149,6 +149,14 @@ func TestNoThreadSanitizer(t *testing.T) {
 			if got := noThreadSanitizer(t, "clang"); got != tt.want {
 				t.Errorf("got  %q\nwant %q", got, tt.want)
 			}
+			skipped := false
+			t.Run("need", func(t *testing.T) {
+				defer func() { skipped = t.Skipped() }()
+				NeedThreadSanitizer(t, "clang")
+			})
+			if want := tt.want != ""; skipped != want {
+				t.Errorf("a test that needs the thread sanitizer is skipped: %t, want %t", skipped, want)
+			}
 		})
 	}
 }

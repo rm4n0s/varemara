@@ -230,6 +230,16 @@ func noThreadSanitizer(t testing.TB, cc string) string {
 	return ""
 }
 
+// NeedThreadSanitizer skips the test on a machine without the C compiler cc, or
+// where no program runs under its thread sanitizer, with the reason.
+func NeedThreadSanitizer(t testing.TB, cc string) {
+	t.Helper()
+	NeedCC(t, cc)
+	if why := noThreadSanitizer(t, cc); why != "" {
+		t.Skip(why)
+	}
+}
+
 // failure returns how a command failed: its error and the first line of what it
 // said.
 func failure(err error, said []byte) string {

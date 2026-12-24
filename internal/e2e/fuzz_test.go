@@ -297,11 +297,9 @@ func TestFuzzQuiet(t *testing.T) {
 // expired on a thread of its own while the tool points it at the next process) run under the
 // thread sanitizer, which reports no race.
 func TestFuzzToolRace(t *testing.T) {
-	cc := "clang"
-	if _, err := exec.LookPath(cc); err != nil {
-		t.Skip("no clang for the thread sanitizer")
-	}
+	const cc = "clang"
 	testutil.NeedRuntime(t)
+	testutil.NeedThreadSanitizer(t, cc)
 	compiler := testutil.BuildCompiler(t)
 	cmd := testutil.Timed(t, 300, compiler, "test", "-backend", "c", "-cc", cc, "-sanitize-threads", "-run", "TestWatchedRace", filepath.Join("..", "..", "tools", "fuzz"))
 	cmd.Env = testutil.CompilerEnv(compiler)
