@@ -36,7 +36,7 @@ func (o *Options) sysroot(target Target) string {
 }
 
 // compiler returns the C compiler of a build for the target. For the machine
-// itself and for a program without a system it is the one of FindCC.
+// itself, for the other processor of a Mac (systemFlags names it) and for a program without a system it is the one of FindCC.
 //
 // For another machine it is clang, which builds for every processor, with the
 // target and the sysroot; or the command of -cc, which knows its target itself:
@@ -50,7 +50,7 @@ func (o *Options) compiler(target Target) (Compiler, error) {
 	if err != nil {
 		return Compiler{}, err
 	}
-	if target.String() == hostTarget() || target.System == systemFree {
+	if target.ofHost() || target.System == systemFree {
 		path, err := FindCC(o.CC)
 		return Compiler{Path: path, Args: sysrootArgs(asked)}, err
 	}

@@ -35,6 +35,7 @@ var libraryWays = []struct {
 	{"gcc-release", "gcc", []string{"-cc", "gcc", "-release"}, nil},
 	{"clang-release", "clang", []string{"-cc", "clang", "-release"}, nil},
 	{"gcc-strict", "gcc", []string{"-cc", "gcc", "-strict-c"}, nil},
+	{"clang-strict", "clang", []string{"-cc", "clang", "-strict-c"}, nil}, // a Mac has no gcc
 	{"clang-sanitize", "clang", []string{"-cc", "clang", "-sanitize"}, []string{"-fsanitize=address,undefined"}},
 	{"clang-threads", "clang", []string{"-cc", "clang", "-sanitize-threads"}, []string{"-fsanitize=thread"}},
 }
