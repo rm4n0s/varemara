@@ -38,7 +38,10 @@ func (snap *Snapshot) Declaration(obj types.Object) Decl {
 		return d
 	}
 	src := func(from, to scanner.Pos) string {
-		return strings.TrimSpace(strings.FromBytes(sf.Content[int(from)-sf.Base()-1:int(to)-sf.Base()-1], ta)) // a position is the base, the offset and 1
+		// A bracket that is missing at the end of the file stands there for the parser, and the
+		// declaration ends behind it.
+		end := min(int(to)-sf.Base()-1, len(sf.Content)) // a position is the base, the offset and 1
+		return strings.TrimSpace(strings.FromBytes(sf.Content[int(from)-sf.Base()-1:end], ta))
 	}
 	ast.Inspect(tree, func(n ast.Node) bool {
 		if d.Text != "" || n == nil || d.Pos < n.Pos() || d.Pos > n.End() {
@@ -512,7 +515,7 @@ func members(fields *ast.FieldList, kind, parent string) []Symbol {
 	for _, f := range fields.List {
 		if len(f.Names) == 0 {
 			if name := recvName(f.Type); name != "" {
-				list = appendTo(list, context.temp, Symbol{Name: name, Kind: kind, Pos: f.Pos(), End: f.End(), NamePos: f.Type.Pos(), Parent: parent})
+				list = appendTo(list, context.temp, Symbol{Name: name, Kind: kind, Pos: f.Pos(), End: f.End(), NamePos: embeddedPos(f.Type), Parent: parent})
 			}
 			continue
 		}
@@ -543,6 +546,24 @@ func recvName(x ast.Expr) string {
 			x = t.X
 		default:
 			return ""
+		}
+	}
+}
+
+// embeddedPos returns the position of the name that recvName gives.
+func embeddedPos(x ast.Expr) scanner.Pos {
+	for {
+		switch t := x.(type) {
+		case *ast.StarExpr:
+			x = t.X
+		case *ast.IndexExpr:
+			x = t.X
+		case *ast.SelectorExpr:
+			return t.Sel.Pos()
+		case *ast.ParenExpr:
+			x = t.X
+		default:
+			return x.Pos()
 		}
 	}
 }

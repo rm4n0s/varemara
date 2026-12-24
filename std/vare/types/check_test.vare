@@ -776,6 +776,9 @@ func TestInitOrder(t *testing.T) {
 		{"a variable that needs a cycle", []string{"a uses b", "b uses c", "c uses b"}, "a b c;initialization cycle for b: b refers to c, c refers to b", 0, ""},
 		{"a variable in two cycles", []string{"a uses c,b", "b uses a", "c uses a"}, "b a c;initialization cycle for b: b refers to a, a refers to b|initialization cycle for a: a refers to b, b refers to a", 0, ""},
 		{"a cycle of three", []string{"a uses b", "b uses c", "c uses a", "d"}, "d a c b;initialization cycle for a: a refers to b, b refers to c, c refers to a", 0, ""},
+		{"a constant is not waited for (go.dev/issue/66575)", []string{"a uses f", "b", "const c", "func f uses c"}, "a b;", 0, ""},
+		{"nor a constant that needs a constant", []string{"a uses c", "b", "const c uses d", "const d"}, "a b;", 0, ""},
+		{"a variable beside the constant is", []string{"a uses c,b", "b", "const c"}, "b a;", 0, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -789,8 +792,15 @@ func TestInitOrder(t *testing.T) {
 				name, _, _ := strings.Cut(line, " uses ")
 				isFunc := strings.HasPrefix(name, "func ")
 				name = strings.TrimPrefix(name, "func ")
+				isConst := strings.HasPrefix(name, "const ")
+				name = strings.TrimPrefix(name, "const ")
 				d := ptr(context.allocator, declInfo{init: ptr(context.allocator, ast.Ident{Name: name})})
-				if isFunc {
+				if isConst {
+					c := NewConst(pos, check.pkg, name, Typ[Int], constant.MakeInt64(1))
+					check.objMap[c] = d
+					check.objList = appendTo(check.objList, context.allocator, Object(c))
+					byName[name] = c
+				} else if isFunc {
 					f := NewFunc(pos, check.pkg, name, nil)
 					check.objMap[f] = d
 					check.objList = appendTo(check.objList, context.allocator, Object(f))
@@ -802,7 +812,7 @@ func TestInitOrder(t *testing.T) {
 			}
 			for _, line := range tt.src {
 				name, uses, _ := strings.Cut(line, " uses ")
-				name = strings.TrimPrefix(name, "func ")
+				name = strings.TrimPrefix(strings.TrimPrefix(name, "func "), "const ")
 				if uses == "" {
 					continue
 				}
@@ -1521,7 +1531,6 @@ func TestUsage(t *testing.T) {
 }
 
 // TestJoined: a list that joins two keeps the first as it is, whatever room it has.
-// covers: VR-2131
 func TestJoined(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()

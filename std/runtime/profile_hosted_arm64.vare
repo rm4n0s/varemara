@@ -1,0 +1,85 @@
+package runtime
+
+import "unsafe"
+
+// profKnowsFrames says that the walk of the CPU profile (profile_hosted.vare)
+// knows the first and the last instructions of a function on this processor.
+const profKnowsFrames = true
+
+// The instructions of arm64 that the walk knows. A function stores x29, the frame
+// pointer, and x30, the address that it returns to, side by side, and x29 points to the
+// two from then on: at the lower end of its frame, wherever that is, for the native
+// backend (SPEC §16.4) and for a C compiler alike. What a frame looks like above that
+// does not matter here, also not for one with a variable at a multiple of 32.
+const (
+	armRet     = 0xd65f03c0 // ret
+	armMovX15  = 0xaa0f03fd // mov x29, x15: the start of a large frame
+	armMovX17  = 0x9100023f // mov sp, x17: its end
+	armAddFP   = 0x910003fd // add x29, sp, n, which mov x29, sp is with n = 0
+	armAddSP   = 0x910003ff // add sp, sp, n
+	armNoCount = 0xffc003ff // everything of these two but n
+
+	// The frame pointer of a function that has a frame is set in one of its first
+	// instructions, and one that stands farther behind is not looked for: a function
+	// without a frame is left with the address in x30.
+	profProlog = 64
+)
+
+// profInstr returns the instruction at addr.
+func profInstr(addr uintptr) uint32 { return *(*uint32)(unsafe.Pointer(addr)) }
+
+// profCaller returns the address that the function at pc returns to and the
+// frame pointer of its caller, for a function that is past its prologue and has
+// not begun its epilogue, with the frame pointer fp.
+//
+// vet:borrow b
+func profCaller(b *profBlock, pc, fp uintptr) (ra, cfp uintptr, ok bool) {
+	var rec [2]uintptr
+	if !profRead2(b, fp, &rec) {
+		return 0, 0, false
+	}
+	return rec[1], rec[0], true
+}
+
+// profFramed reports whether x29 is the frame pointer of the function that starts at
+// start when the instruction at pc is the next one: the function has set it, and has
+// not brought back the one of its caller. While it is not, x29 and x30 are those that
+// the function was called with.
+func profFramed(start, pc uintptr) bool {
+	set := false
+	for at := start; at < pc && at < start+4*profProlog; at += 4 {
+		i := profInstr(at)
+		if i == armMovX15 || i&armNoCount == armAddFP {
+			set = true
+			break
+		}
+	}
+	if !set {
+		return false
+	}
+	// Behind the load of the two registers stand at most the move of the stack pointer
+	// and the return.
+	i := profInstr(pc)
+	return i != armRet && i != armMovX17 && i&armNoCount != armAddSP
+}
+
+// profFirst returns the address that the function that was interrupted returns
+// to and the frame pointer of its caller. The function may be anywhere in its
+// code, also where its frame is not made yet or not there any more.
+//
+// vet:borrow b
+func profFirst(b *profBlock, pc, fp, sp, x30 uintptr) (ra, cfp uintptr, ok bool) {
+	i := profFind(b.funcs, pc)
+	if i < 0 || pc-uintptr(b.funcs[i].Addr) >= profMaxFunc {
+		// Code that is not in the table: the C library, or a stub of the linker. Most of
+		// it calls nothing, and x30 is then an address of a function of the table.
+		if profInTable(b.funcs, x30) {
+			return x30, fp, true
+		}
+		return profCaller(b, pc, fp)
+	}
+	if !profFramed(uintptr(b.funcs[i].Addr), pc) {
+		return x30, fp, true
+	}
+	return profCaller(b, pc, fp)
+}

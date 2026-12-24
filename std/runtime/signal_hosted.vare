@@ -3,7 +3,7 @@ package runtime
 import "unsafe"
 
 // Signals, for the package os/signal (step 41.6). The functions osXxx that this
-// file calls are the layer's (signal_libc.vare, signal_linux.vare).
+// file calls are the layer's (signal_libc.vare, signal_sys_linux.vare).
 //
 // The method is Go's (runtime/sigqueue.go and runtime/signal_unix.go, which
 // are read and not ported), with the handler that this system allows. The
@@ -25,21 +25,12 @@ import "unsafe"
 // thread looks is one signal, as in Go. Everything else (the channels, the
 // locks, the memory) is the library's, on that thread.
 
-// SignalCount is the number of signals that the library knows: the numbers 0
-// to 64 (Go's numSig is 65, the most of any system).
-const SignalCount = 65
-
 // What the system does with a signal when it has no handler of the program:
 // the value that osSigAction takes in the place of a handler.
 const (
 	sigDfl = 0
 	sigIgn = 1
 )
-
-// SIGHUP is the number of the signal that the system sends when the terminal of
-// a program is closed. (SIGINT, SIGKILL, SIGPIPE and SIGTERM are in
-// process_hosted.vare.)
-const SIGHUP = 1
 
 // sig is what the handler, the thread of the library and the functions of the
 // package share. The words are bits of the signals 0 to 95. Every word that
@@ -63,21 +54,13 @@ var sig struct {
 	delivering uint32 // the number of handlers that are running
 }
 
-// SignalNotifiable reports whether a program may ask for the signal: Go's
-// table (runtime/sigtab_linux_generic.go) marks them _SigNotify. The ones that
-// are not here are the signals of errors (SIGILL, SIGBUS, SIGFPE, SIGSEGV,
-// SIGSYS, SIGTRAP, SIGSTKFLT) that a program must not catch, the two that the
-// system keeps (SIGKILL, SIGSTOP), and 32, 33 and 34, which the C library
-// uses for its threads.
+// SignalNotifiable reports whether a program may ask for the signal
+// (signalNotifiable, which each system has).
 func SignalNotifiable(s int) bool {
-	const notifiable uint64 = 1<<(1-1) | 1<<(2-1) | 1<<(3-1) | 1<<(6-1) | 1<<(10-1) | 1<<(12-1) |
-		1<<(13-1) | 1<<(14-1) | 1<<(15-1) | 1<<(17-1) | 1<<(18-1) | 1<<(20-1) | 1<<(21-1) |
-		1<<(22-1) | 1<<(23-1) | 1<<(24-1) | 1<<(25-1) | 1<<(26-1) | 1<<(27-1) | 1<<(28-1) |
-		1<<(29-1) | 1<<(30-1) | (1<<30-1)<<(35-1)
 	if s < 1 || s >= SignalCount {
 		return false
 	}
-	return notifiable>>uint(s-1)&1 != 0
+	return signalNotifiable>>uint(s-1)&1 != 0
 }
 
 // signalBit returns the index of the word that has the bit of the signal, and
@@ -218,8 +201,11 @@ func SignalOpen() int {
 }
 
 // SignalQuit makes SignalRecv return -1 on the thread of the library, which is
-// asleep or at work.
+// asleep or at work, when it has returned every signal that was noted before: a
+// channel that another thread is stopping still gets them. No signal is wanted
+// any more; a handler that the system called before that is waited for.
 func SignalQuit() {
+	signalDelivered()
 	atomicStoreUint32(&sig.quit, 1)
 	if efd := atomicLoadUint32(&sig.efd); efd != 0 {
 		osEventWake(int32(efd - 1))
@@ -232,14 +218,19 @@ func SignalQuit() {
 // that starts later finds no descriptor.
 func SignalClose() {
 	efd := atomicSwapUint32(&sig.efd, 0)
+	signalDelivered()
+	if efd != 0 {
+		osClose(int32(efd - 1))
+	}
+}
+
+// signalDelivered waits until no handler is running.
+func signalDelivered() {
 	for n := 0; atomicLoadUint32(&sig.delivering) != 0; n++ {
 		osYield()
 		if n > 1000 {
 			osSleep(50000)
 		}
-	}
-	if efd != 0 {
-		osClose(int32(efd - 1))
 	}
 }
 
@@ -293,7 +284,8 @@ func signalForward(s int) {
 // SignalRecv waits for a signal and returns its number. Signals that arrive
 // together are returned one after the other, in the order of their numbers; a
 // signal that arrives twice before the thread has looked is returned once. It
-// returns -1 after SignalQuit. Only the thread of the library calls it.
+// returns -1 after SignalQuit, behind the signals that were noted before. Only
+// the thread of the library calls it.
 func SignalRecv() int {
 	for {
 		for i := 0; i < SignalCount; i++ {
@@ -303,7 +295,7 @@ func SignalRecv() int {
 				return i
 			}
 		}
-		if atomicLoadUint32(&sig.quit) != 0 {
+		if atomicLoadUint32(&sig.quit) != 0 && !signalPending() {
 			return -1
 		}
 		efd := atomicLoadUint32(&sig.efd)

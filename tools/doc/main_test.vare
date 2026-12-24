@@ -159,6 +159,66 @@ func TestPages(t *testing.T) {
 	}
 }
 
+// TestPagesOfLikeNames: packages whose paths differ in a slash, an underscore or the case alone have
+// a page each, and no page takes the place of the index.
+// covers: VR-2310
+func TestPagesOfLikeNames(t *testing.T) {
+	a := mem.NewArena(256 * mem.KB)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	dir, err := os.MkdirTemp("", "doc-", context.allocator)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	put(t, dir, "vare.mod", "module index\n")
+	put(t, dir, "index.vare", "// Package index is the one at the top.\npackage index\n")
+	put(t, dir, "a/b/b.vare", "// Package b is the first.\npackage b\n")
+	put(t, dir, "a_b/b.vare", "// Package b is the second.\npackage b\n")
+	put(t, dir, "A/b/b.vare", "// Package b is the third.\npackage b\n")
+	here, err := os.Getwd(context.allocator)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err.Route())
+	}
+	defer back(here)
+	code, stdout, stderr := do("-html", "out")
+	if code != 0 || stderr != "" || stdout != "5 pages in out\n" {
+		t.Fatalf("exit code %d, standard output %q, standard error output %q", code, stdout, stderr)
+	}
+	index, err := os.ReadFile("out/index.html", context.allocator)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	entries, err := os.ReadDir("out", context.allocator)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	if len(entries) != 5 {
+		t.Errorf("%d files, want 5", len(entries))
+	}
+	all := ""
+	for _, e := range entries {
+		data, err := os.ReadFile(strings.Concat(context.allocator, "out/", e.Name()), context.allocator)
+		if err != nil {
+			t.Fatal(err.Route())
+		}
+		if e.Name() != "index.html" {
+			all = strings.Concat(context.allocator, all, strings.FromBytes(data, context.allocator))
+			if !strings.Contains(strings.FromBytes(index, context.allocator), strings.Concat(context.allocator, "href=\"", e.Name(), "\"")) {
+				t.Errorf("the index has no link to %s", e.Name())
+			}
+		}
+	}
+	for _, text := range [...]string{"is the one at the top", "is the first", "is the second", "is the third"} {
+		if !strings.Contains(all, text) {
+			t.Errorf("no page says that the package %s", text)
+		}
+	}
+}
+
 // covers: VR-1370
 func TestExitCodes(t *testing.T) {
 	a := mem.NewArena(256 * mem.KB)
@@ -166,7 +226,7 @@ func TestExitCodes(t *testing.T) {
 	context.allocator = a.Allocator()
 	here := inModule(t)
 	defer back(here)
-	usage := "usage: varemara doc [-all] <name> | varemara doc -html <dir>\n"
+	usage := "usage: varemara doc [-all] [-target system/processor] [-tags a,b] <name> | varemara doc [-target system/processor] [-tags a,b] -html <dir>\n"
 	tests := []struct {
 		name   string
 		args   []string
@@ -181,6 +241,10 @@ func TestExitCodes(t *testing.T) {
 		{"two names", []string{"a", "b"}, 2, usage},
 		{"a flag that is not one", []string{"-w", "a"}, 2, strings.Concat(context.allocator, "doc: flag provided but not defined: -w\n", usage)},
 		{"-html without a directory", []string{"-html"}, 2, strings.Concat(context.allocator, "doc: flag needs an argument: -html\n", usage)},
+		{"-tags without tags", []string{"-tags"}, 2, strings.Concat(context.allocator, "doc: flag needs an argument: -tags\n", usage)},
+		{"-tags with no word", []string{"-tags", "a,", "os"}, 2, "doc: -tags takes words of letters, digits, _ and . with commas between them: \"\"\n"},
+		{"-target without a target", []string{"-target"}, 2, strings.Concat(context.allocator, "doc: flag needs an argument: -target\n", usage)},
+		{"-target with a name that is no target", []string{"-target", "plan9/mips", "os"}, 2, "doc: there is no such target: plan9/mips (the targets are linux/amd64, linux/arm64, android/arm64, android/amd64, darwin/arm64, darwin/amd64, ios/arm64, ios-simulator/arm64, freestanding/amd64)\n"},
 		{"-html with a name", []string{"-html", "x", "os"}, 2, strings.Concat(context.allocator, "doc: -html takes no name and no -all\n", usage)},
 	}
 	for _, tt := range tests {
@@ -331,6 +395,10 @@ func TestSmallModules(t *testing.T) {
 	put(t, mini, "consts/consts.vare", "// Package consts has only constants: [Big] is one, [Missing] is none, [Big a] is no name,\n// [consts.Big.x y] is not one and [unclosed has no end.\npackage consts\n\n// Big is big.\nconst Big = 1\n")
 	put(t, mini, "funcs/funcs.vare", "package funcs\n\n// Run runs.\nfunc Run() {}\n")
 	put(t, mini, "fails/fails.vare", tags)
+	put(t, mini, "sizes/sizes_amd64.vare", "package sizes\n\nconst Word = 1\n")
+	put(t, mini, "sizes/other.vare", "//vare:build arm64 && !android\n\npackage sizes\n\nconst Word = 1\n")
+	put(t, mini, "sizes/fast.vare", "//vare:build fast && android\n\npackage sizes\n\nconst Fast = 1\n")
+	put(t, mini, "sizes/sizes_libc_android_arm64.vare", "package sizes\n\nconst Word = 2\n")
 	put(t, mini, "empty/README", "no source\n")
 	here := inModule(t)
 	back(here)
@@ -343,6 +411,9 @@ func TestSmallModules(t *testing.T) {
 		{"everything of a package of constants", "-all example.org/mini/consts", "package consts // import \"example.org/mini/consts\"\n\nPackage consts has only constants: [Big] is one, [Missing] is none, [Big a] is no name,\n[consts.Big.x y] is not one and [unclosed has no end.\n\nCONSTANTS\n\nconst Big = 1\n    Big is big.\n"},
 		{"the summary of a package of functions", "example.org/mini/funcs", "package funcs // import \"example.org/mini/funcs\"\n\nfunc Run()\n"},
 		{"everything of a package of functions", "-all example.org/mini/funcs", "package funcs // import \"example.org/mini/funcs\"\n\nFUNCTIONS\n\nfunc Run()\n    Run runs.\n"},
+		{"a package with files for a target", "example.org/mini/sizes", "package sizes // import \"example.org/mini/sizes\"\n\nconst Word = 1\n"},
+		{"the package for another target with a tag", "-tags fast -target android/arm64 example.org/mini/sizes", "package sizes // import \"example.org/mini/sizes\"\n\nconst Fast = 1\n\nconst Word = 2\n"},
+		{"the package for another target", "-target android/arm64 example.org/mini/sizes", "package sizes // import \"example.org/mini/sizes\"\n\nconst Word = 2\n"},
 	} {
 		args := strings.Fields(tt.args, context.allocator)
 		code, stdout, stderr := do(args...)

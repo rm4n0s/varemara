@@ -199,3 +199,34 @@ func TestFromJson_OfAHandMadeTree(t *testing.T) {
 		t.Errorf("the form of no tree as JSON: %s", got)
 	}
 }
+
+// noTag grows a leaf with a tag that names nothing.
+func noTag(tg tag) grows Unnamed {
+	grow Unnamed(why: tg)
+}
+
+// A tag without a function is its name alone in every form: ToJson put a
+// dot in front of it, "." for the zero tag.
+func TestToJson_ATagWithoutAFunction(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	func() {
+		context.fate = tree
+		var zero tag
+		noTag(zero)
+	}()
+	tj := tree.ToJson()
+	defer tj.Free()
+	why, _ := tj.Leaves[0].Metadata["why"].(*string)
+	if why == nil {
+		t.Fatal("the leaf has no tag in the form that is marshaled")
+	}
+	if *why != "" {
+		t.Errorf("the zero tag is %q in the form that is marshaled", *why)
+	}
+	counts := tree.CountsBy("why")
+	defer free(counts)
+	if counts[""] != 1 {
+		t.Errorf("CountsBy does not have the zero tag as the empty text")
+	}
+}

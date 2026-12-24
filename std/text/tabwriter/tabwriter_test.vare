@@ -700,3 +700,30 @@ func TestMemory(t *testing.T) {
 	w.Free()
 	w.Free() // a second Free does nothing
 }
+
+// Lines of very many cells: Go calls itself for each column to the right of a
+// column, which would take more stack than a thread has here.
+func TestManyColumns(t *testing.T) {
+	const n = 100000
+	line := strings.Concat(context.allocator, strings.Repeat("ab\t", n, context.temp), "\n")
+	defer strings.Free(line)
+	var b strings.Builder
+	defer b.Free()
+	w := NewWriter(&b, 0, 8, 1, '.', 0)
+	defer w.Free()
+	for _, s := range []string{line, "x\ty\n", line, line} {
+		if _, err := io.WriteString(&w, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	full := strings.Concat(context.allocator, strings.Repeat("ab.", n, context.temp), "\n")
+	defer strings.Free(full)
+	want := strings.Concat(context.allocator, full, "x..y\n", full, full)
+	defer strings.Free(want)
+	if got := b.String(); got != want {
+		t.Errorf("%d bytes, want %d", len(got), len(want))
+	}
+}

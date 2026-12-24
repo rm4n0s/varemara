@@ -200,16 +200,26 @@ func (b *Buf) SetCC(c Cond, r Reg) { b.opRR(0x90|op0F|rm8|opcode(c), 0, uint8(r)
 func (b *Buf) SetCCM(c Cond, m Mem) { b.opM(0x90|op0F|opcode(c), 0, m, 0) }
 
 // Push puts the 64 bits of r on the stack.
-func (b *Buf) Push(r Reg) { b.opO(0x50, uint8(r)) }
+func (b *Buf) Push(r Reg) {
+	b.opO(0x50, uint8(r))
+	b.stack.push(wordSize)
+}
 
 // Pop takes the 64 bits of r from the stack.
-func (b *Buf) Pop(r Reg) { b.opO(0x58, uint8(r)) }
+func (b *Buf) Pop(r Reg) {
+	b.opO(0x58, uint8(r))
+	b.stack.now -= wordSize
+}
 
 // PushM puts 64 bits of memory on the stack.
-func (b *Buf) PushM(m Mem) { b.opM(0xff, 6, m, 0) }
+func (b *Buf) PushM(m Mem) {
+	b.opM(0xff, 6, m, 0)
+	b.stack.push(wordSize)
+}
 
 // PushI puts v on the stack, as 64 bits with its sign.
 func (b *Buf) PushI(v int32) {
+	b.stack.push(wordSize)
 	if v == int32(int8(v)) {
 		b.Code = append(b.Code, 0x6a, byte(v))
 		return

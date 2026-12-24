@@ -100,7 +100,7 @@ func BuildLinuxCompiler(t testing.TB) string {
 
 // objectCC is a C compiler that compiles and links nothing: what it is asked to
 // link is the object file of the native backend, which it copies in the place of
-// the program, and what it is asked to compile is an empty file.
+// the program, and what it is asked to compile is a file with an empty line.
 const objectCC = `#!/bin/sh
 out= last= object=
 for a in "$@"; do
@@ -109,7 +109,7 @@ for a in "$@"; do
 	last=$a
 done
 [ -n "$out" ] || exit 0
-if [ -n "$object" ]; then cp "$object" "$out"; else : > "$out"; fi
+if [ -n "$object" ]; then cp "$object" "$out"; else echo > "$out"; fi
 `
 
 // LinuxFlags returns the flags that a compiler of BuildLinuxCompiler writes a

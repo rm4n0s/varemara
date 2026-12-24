@@ -109,6 +109,7 @@ func TestCoverErrors(t *testing.T) {
 		{"an end before the start", []string{write("backwards.out", "mode: statement\nmain.vare:6.9,6.2 1 0\n")}, "cmdCover->readCoverProfiles->parseCoverProfile.CoverProfileLine"},
 		{"a decision in a profile of statements", []string{write("decision.out", "mode: statement\nmain.vare:6.2,6.9 decision 1 0\n")}, "cmdCover->readCoverProfiles->parseCoverProfile.CoverProfileLine"},
 		{"a kind that is none", []string{write("kind.out", "mode: decision\nmain.vare:6.2,6.9 branch 1 0\n")}, "cmdCover->readCoverProfiles->parseCoverProfile.CoverProfileLine"},
+		{"a condition that stands nowhere", []string{write("condition.out", "mode: mcdc\nmain.vare:6.2,6.9 mcdc 0 0.0,0.0;6.4,6.9 TT:T;F-:F\n")}, "cmdCover->readCoverProfiles->parseCoverProfile.CoverProfileLine"},
 		{"a case of another switch", []string{write("case1.out", "mode: decision\nmain.vare:6.2,6.9 case 5.1 1\n"), write("case2.out", "mode: decision\nmain.vare:6.2,6.9 case 4.1 1\n")}, "cmdCover->readCoverProfiles->coverProfile.add.CoverProfileMismatch"},
 		{"the source of a decision", []string{"-uncovered", write("nosource.out", "mode: decision\nexample.org/app/main.vare:6.2,6.9 decision 1 0\n")}, "cmdCover->writeUncovered->writeUncovered.func1->coverSource.CoverSourceNotFound"},
 		{"a block twice", []string{write("twice.out", "mode: statement\nmain.vare:6.2,6.9 1 0\nmain.vare:6.2,6.9 1 1\n")}, "cmdCover->readCoverProfiles->parseCoverProfile.CoverProfileLine"},
@@ -127,6 +128,37 @@ func TestCoverErrors(t *testing.T) {
 			}
 			if !appErr.HasRoute(tt.route) {
 				t.Errorf("unexpected failure path: %s", appErr.Route())
+			}
+		})
+	}
+}
+
+// TestCoverLine: the parts of a line, also for a file whose name has blanks, a colon or the form of
+// a place.
+func TestCoverLine(t *testing.T) {
+	block := func(file, kind string) coverBlock {
+		return coverBlock{File: file, Line: 6, Col: 2, EndLine: 7, EndCol: 9, Kind: kind}
+	}
+	tests := []struct {
+		name, line string
+		want       coverBlock
+		count      uint64
+		ok         bool
+	}{
+		{"statements", "m/a.vare:6.2,7.9 3 5", block("m/a.vare", ""), 5, true},
+		{"a blank in the name", "m/my file.vare:6.2,7.9 3 5", block("m/my file.vare", ""), 5, true},
+		{"a decision, two blanks in the name", "m/a  b.vare:6.2,7.9 decision 5 1", block("m/a  b.vare", coverDecision), 5, true},
+		{"ways, a blank in the name", "m/a b.vare:6.2,7.9 mcdc 2 6.2,6.4;6.8,7.9 TT:T;F-:F", block("m/a b.vare", coverMCDC), 2, true},
+		{"a colon in the name", "m/a:1.1,2.2.vare:6.2,7.9 3 5", block("m/a:1.1,2.2.vare", ""), 5, true},
+		{"no name", ":6.2,7.9 3 5", coverBlock{}, 0, false},
+		{"an end in the column 0", "m/a.vare:6.2,7.0 3 5", coverBlock{}, 0, false},
+		{"nothing behind the place", "m/a.vare:6.2,7.9", coverBlock{}, 0, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			b, c, ok := parseCoverLine(tt.line)
+			if ok != tt.ok || ok && (b != tt.want || c.Count != tt.count) {
+				t.Errorf("parseCoverLine(%q) = %+v, %d, %v; want %+v, %d, %v", tt.line, b, c.Count, ok, tt.want, tt.count, tt.ok)
 			}
 		})
 	}
@@ -442,6 +474,8 @@ func TestMCDC(t *testing.T) {
 // the entry is, and the function that a panic needs (SPEC §13.1).
 const coverRawProgram = `package main
 
+import "runtime"
+
 //vare:export
 func twice(n int) int {
 	if n > 2 {
@@ -450,8 +484,8 @@ func twice(n int) int {
 	return 2 * n
 }
 
-//vare:export vr_os_panic
-func onPanic(msg *byte, n uintptr) {
+//vare:panic
+func onPanic(p *runtime.Panic) {
 	for {
 	}
 }
@@ -488,12 +522,13 @@ func TestCoverRaw(t *testing.T) {
 		return path
 	}
 	code, stdout, stderr := runCommand("cover", "-raw", write("four", 1, 2, 0, 1), elf)
-	if want := "mode: statement\nlib/lib.vare:5.2,7.3 1 1\nlib/lib.vare:6.3,6.11 1 2\nlib/lib.vare:8.2,8.14 1 0\nlib/lib.vare:13.2,14.3 1 1\n"; code != exitOK || stdout != want {
+	if want := "mode: statement\nlib/lib.vare:7.2,9.3 1 1\nlib/lib.vare:8.3,8.11 1 2\nlib/lib.vare:10.2,10.14 1 0\nlib/lib.vare:15.2,16.3 1 1\n"; code != exitOK || stdout != want {
 		t.Errorf("exit %d, %s\n%s\nwant\n%s", code, stderr, stdout, want)
 	}
 	// In the checked mode the names come through the file with the lowered form.
+	validator := filepath.Join(filepath.Dir(testutil.BuildCompiler(t)), validatorName)
 	checked := filepath.Join(tmp, "checked.elf")
-	if code, _, stderr := runCommand("build", "-target", "freestanding/amd64", "-backend", "native", "-entry", "twice", "-cover", "-checked", "-o", checked, dir); code != exitOK {
+	if code, _, stderr := runCommand("build", "-target", "freestanding/amd64", "-backend", "native", "-entry", "twice", "-cover", "-checked", "-validator", validator, "-o", checked, dir); code != exitOK {
 		t.Fatalf("build: %s", stderr)
 	}
 	if code, again, stderr := runCommand("cover", "-raw", filepath.Join(tmp, "four"), checked); code != exitOK || again != stdout {
@@ -501,7 +536,7 @@ func TestCoverRaw(t *testing.T) {
 	}
 	// Strict C writes what the program reaches, and these variables too, in a form
 	// that the optimizer of a C compiler keeps.
-	for _, flags := range [][]string{{"-backend", "c"}, {"-strict-c"}, {"-strict-c", "-release"}, {"-backend", "c", "-checked", "-release"}} {
+	for _, flags := range [][]string{{"-backend", "c"}, {"-strict-c"}, {"-strict-c", "-release"}, {"-backend", "c", "-checked", "-validator", validator, "-release"}} {
 		for _, cc := range []string{"gcc", "clang"} {
 			t.Run(strings.Join(flags, " ")+"/"+cc, func(t *testing.T) {
 				if _, err := exec.LookPath(cc); err != nil {

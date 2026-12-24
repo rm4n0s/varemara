@@ -57,7 +57,7 @@ func TestFuzzToolIsInternal(t *testing.T) {
 			t.Errorf("%s: %v, %v", name, row, ok)
 		}
 	}
-	if _, found, err := runTool(tools, "fuzz", nil, nil, nil); found || err != nil {
+	if _, found, err := runTool(t.Context(), tools, "fuzz", nil, nil, nil); found || err != nil {
 		t.Errorf("runTool(fuzz) found a command for a user: %v, %v", found, err)
 	}
 }
@@ -89,7 +89,7 @@ func TestRunProgramGroup(t *testing.T) {
 				_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
 			}()
 			start := time.Now()
-			code, err := runProgramGroup("sh", "", []string{"-c", script}, nil, io.Discard, io.Discard)
+			code, err := runProgramGroup(t.Context(), "sh", "", []string{"-c", script}, nil, io.Discard, io.Discard)
 			if err != nil || code != 128+int(syscall.SIGTERM) && code != 128+int(syscall.SIGKILL) {
 				t.Errorf("runProgramGroup = %d, %v; want 143 (or 137)", code, err)
 			}
@@ -101,11 +101,11 @@ func TestRunProgramGroup(t *testing.T) {
 			}
 		})
 	}
-	code, err := runProgramGroup("sh", "", []string{"-c", "exit 7"}, nil, io.Discard, io.Discard)
+	code, err := runProgramGroup(t.Context(), "sh", "", []string{"-c", "exit 7"}, nil, io.Discard, io.Discard)
 	if err != nil || code != 7 {
 		t.Errorf("a program that ends by itself: %d, %v; want 7", code, err)
 	}
-	_, err = runProgramGroup("/nonexistent/none", "", nil, nil, io.Discard, io.Discard)
+	_, err = runProgramGroup(t.Context(), "/nonexistent/none", "", nil, nil, io.Discard, io.Discard)
 	if appErr, ok := errors.FromError(err); !ok || appErr.Tag != tagProgramStartFailed || !appErr.HasRoute("runProgramGroup.ProgramStartFailed") {
 		t.Errorf("a program that is not there: %v", err)
 	}

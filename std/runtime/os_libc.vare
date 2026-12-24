@@ -6,25 +6,36 @@ import "unsafe"
 // §16.6): the functions of the C library, declared here, and the
 // functions osXxx and memXxx, which are all that the rest of the runtime
 // uses. Another layer has a file with the same functions.
+//
+// The numbers of //vare:stack (SPEC §22.9) are for a program that was bound to the C
+// library when it started. TestCLibraryStack of internal/build measures the functions of
+// the one of this machine: with glibc 2.44 on x86-64 none takes more than two thirds of its
+// number. Every function that is declared here has one (SP-3).
 
 //vare:extern
+//vare:stack 512
 func write(fd int32, p unsafe.Pointer, n uintptr) int
 
 //vare:extern
+//vare:stack 1024
 func exit(code int32)
 
 //vare:extern
+//vare:stack 1024
 func abort()
 
 // vet:borrow name
 //
 //vare:extern
+//vare:stack 512
 func getenv(name *byte) *byte
 
 //vare:extern memmove
+//vare:stack 256
 func cmemmove(dst, src unsafe.Pointer, n uintptr) unsafe.Pointer
 
 //vare:extern memcmp
+//vare:stack 256
 func cmemcmp(a, b unsafe.Pointer, n uintptr) int32
 
 // maxWrite is the most that osWrite asks of one write, as in the package os:
@@ -47,12 +58,14 @@ func osWrite(fd int32, p unsafe.Pointer, n int) {
 // osExit ends the program with the exit code given, after the profile of the
 // counters of statements (cover_hosted.vare). It does not return.
 func osExit(code int32) {
+	sayStack()
 	coverEnd()
 	exit(code)
 	abort()
 }
 
 //vare:extern _exit
+//vare:stack 512
 func exitNow(code int32)
 
 // osExitNow ends the program at once with the exit code given: nothing
@@ -60,6 +73,7 @@ func exitNow(code int32)
 // the program so (SPEC §7): the program stops where it is, and writes no more
 // than the profile of the counters of statements (cover_hosted.vare).
 func osExitNow(code int32) {
+	sayStack()
 	coverEnd()
 	exitNow(code)
 	abort()
@@ -72,6 +86,7 @@ func osExitNow(code int32) {
 // vet:borrow buf
 //
 //vare:extern _setjmp
+//vare:stack 512
 func JumpSave(buf *JumpBuf) int32
 
 // Jump goes back to where JumpSave noted buf, in a function that has
@@ -81,6 +96,7 @@ func JumpSave(buf *JumpBuf) int32
 // vet:borrow buf
 //
 //vare:extern longjmp
+//vare:stack 512
 func Jump(buf *JumpBuf, value int32)
 
 // osGetenv returns the value of the variable of the environment whose
@@ -118,20 +134,25 @@ func memCompare(a, b unsafe.Pointer, n uintptr) int {
 }
 
 //vare:extern
+//vare:stack 1024
 func calloc(n, size uintptr) unsafe.Pointer
 
 //vare:extern
+//vare:stack 1024
 func realloc(p unsafe.Pointer, size uintptr) unsafe.Pointer
 
 //vare:extern
+//vare:stack 1024
 func free(p unsafe.Pointer)
 
 // vet:borrow p
 //
 //vare:extern posix_memalign
+//vare:stack 1024
 func posixMemalign(p *unsafe.Pointer, align, size uintptr) int32
 
 //vare:extern memset
+//vare:stack 256
 func cmemset(p unsafe.Pointer, c int32, n uintptr) unsafe.Pointer
 
 // maxAlign is what the address of every block of the C library is a
@@ -212,21 +233,16 @@ func osRealloc(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer
 }
 
 //vare:extern
+//vare:stack 512
 func sysconf(name int32) int
 
 //vare:extern
+//vare:stack 512
 func mmap(addr unsafe.Pointer, length uintptr, prot, flags, fd int32, offset int) unsafe.Pointer
 
 //vare:extern
+//vare:stack 512
 func munmap(addr unsafe.Pointer, length uintptr) int32
-
-// The numbers of Linux for sysconf and mmap: the size of a page; memory
-// that can be read and written; private memory that is no file.
-const (
-	scPageSize  = 30
-	protRW      = 1 | 2
-	mapPrivAnon = 0x02 | 0x20
-)
 
 // pageSize is the size of a page. osInit sets it before the program has
 // a second thread, and nothing changes it afterwards.
@@ -266,45 +282,59 @@ func osPageFree(p unsafe.Pointer, n uintptr) {
 // variable, which only <pthread.h> knows.
 
 //vare:extern vr_thread_start
+//vare:stack 2048
 func cThreadStart(arg unsafe.Pointer) int32
 
 //vare:extern vr_sizeof_mutex
+//vare:stack 64
 func cSizeofMutex() uintptr
 
 //vare:extern vr_sizeof_cond
+//vare:stack 64
 func cSizeofCond() uintptr
 
 //vare:extern sched_yield
+//vare:stack 512
 func schedYield() int32
 
 //vare:extern pthread_mutex_init
+//vare:stack 512
 func pthreadMutexInit(m, attr unsafe.Pointer) int32
 
 //vare:extern pthread_mutex_lock
+//vare:stack 512
 func pthreadMutexLock(m unsafe.Pointer) int32
 
 //vare:extern pthread_mutex_trylock
+//vare:stack 512
 func pthreadMutexTrylock(m unsafe.Pointer) int32
 
 //vare:extern pthread_mutex_unlock
+//vare:stack 512
 func pthreadMutexUnlock(m unsafe.Pointer) int32
 
 //vare:extern pthread_mutex_destroy
+//vare:stack 512
 func pthreadMutexDestroy(m unsafe.Pointer) int32
 
 //vare:extern pthread_cond_init
+//vare:stack 512
 func pthreadCondInit(c, attr unsafe.Pointer) int32
 
 //vare:extern pthread_cond_wait
+//vare:stack 512
 func pthreadCondWait(c, m unsafe.Pointer) int32
 
 //vare:extern pthread_cond_signal
+//vare:stack 512
 func pthreadCondSignal(c unsafe.Pointer) int32
 
 //vare:extern pthread_cond_broadcast
+//vare:stack 512
 func pthreadCondBroadcast(c unsafe.Pointer) int32
 
 //vare:extern pthread_cond_destroy
+//vare:stack 512
 func pthreadCondDestroy(c unsafe.Pointer) int32
 
 // osThreadStart starts a thread of the system that nobody waits for. The
@@ -426,7 +456,7 @@ func waitInit() {
 			waitEntry = waitCond + (osCondSize()+maxAlign-1)&^(maxAlign-1)
 			table := osAlloc(waitEntries*waitEntry, maxAlign)
 			if table == nil {
-				panicMessage("out of memory: no table for the threads that wait")
+				panicMemory("out of memory: no table for the threads that wait")
 			}
 			for i := uintptr(0); i < waitEntries; i++ {
 				e := unsafe.Add(table, i*waitEntry)
@@ -442,6 +472,10 @@ func waitInit() {
 		}
 	}
 }
+
+// osWaitReady makes the table before a thread waits: a program with the safety
+// profile takes its memory while it starts (startup.vare).
+func osWaitReady() { waitInit() }
 
 // waitAt returns the entry of the table for the word at addr.
 //
@@ -481,156 +515,173 @@ func osWake(addr *uint32) {
 }
 
 // Files (file.vare). Each function returns what the system call returns
-// and the error number of the system, 0 when the call worked. The numbers
-// and the layouts are those of Linux. A path is a string of C: its bytes
-// and a zero.
-
-//vare:extern __errno_location
-func errnoLocation() *int32
+// and the error number of the system, 0 when the call worked. A path is a
+// string of C: its bytes and a zero. The ones that not every C library has are
+// in os_libc_linux.vare.
 
 // vet:borrow path
 //
 //vare:extern open
 //vare:variadic 2
+//vare:stack 512
 func copen(path *byte, flags int32, mode uint32) int32
 
 //vare:extern close
+//vare:stack 512
 func cclose(fd int32) int32
 
 //vare:extern read
+//vare:stack 512
 func cread(fd int32, p unsafe.Pointer, n uintptr) int
 
 //vare:extern pread
+//vare:stack 512
 func cpread(fd int32, p unsafe.Pointer, n uintptr, off int64) int
 
 //vare:extern pwrite
+//vare:stack 512
 func cpwrite(fd int32, p unsafe.Pointer, n uintptr, off int64) int
 
 //vare:extern lseek
+//vare:stack 512
 func clseek(fd int32, off int64, whence int32) int64
-
-// vet:borrow path
-// vet:borrow st
-//
-//vare:extern statx
-func cstatx(dir int32, path *byte, flags int32, mask uint32, st *statx) int32
 
 // vet:borrow path
 //
 //vare:extern mkdir
+//vare:stack 512
 func cmkdir(path *byte, mode uint32) int32
 
 // vet:borrow path
 //
 //vare:extern rmdir
+//vare:stack 512
 func crmdir(path *byte) int32
 
 // vet:borrow path
 //
 //vare:extern unlink
+//vare:stack 512
 func cunlink(path *byte) int32
 
 // vet:borrow from
 // vet:borrow to
 //
 //vare:extern rename
+//vare:stack 512
 func crename(from, to *byte) int32
 
 // vet:borrow target
 // vet:borrow link
 //
 //vare:extern symlink
+//vare:stack 512
 func csymlink(target, link *byte) int32
 
 // vet:borrow path
 // vet:borrow buf
 //
 //vare:extern readlink
+//vare:stack 512
 func creadlink(path, buf *byte, n uintptr) int
-
-//vare:extern getdents64
-func cgetdents64(fd int32, buf unsafe.Pointer, n uintptr) int
 
 // vet:borrow buf
 //
 //vare:extern getcwd
+//vare:stack 512
 func cgetcwd(buf *byte, n uintptr) *byte
 
 // vet:borrow path
 //
 //vare:extern chdir
+//vare:stack 512
 func cchdir(path *byte) int32
 
 //vare:extern ftruncate
+//vare:stack 512
 func cftruncate(fd int32, size int64) int32
 
 // vet:borrow path
 //
 //vare:extern truncate
+//vare:stack 512
 func ctruncate(path *byte, size int64) int32
 
 //vare:extern fsync
+//vare:stack 512
 func cfsync(fd int32) int32
 
 // vet:borrow path
 //
 //vare:extern chmod
+//vare:stack 512
 func cchmod(path *byte, mode uint32) int32
 
 //vare:extern fchmod
+//vare:stack 512
 func cfchmod(fd int32, mode uint32) int32
 
 //vare:extern getpid
+//vare:stack 512
 func cgetpid() int32
 
 // vet:borrow path
 //
 //vare:extern openat
 //vare:variadic 3
+//vare:stack 512
 func copenat(dir int32, path *byte, flags int32, mode uint32) int32
 
 // vet:borrow path
 //
 //vare:extern mkdirat
+//vare:stack 512
 func cmkdirat(dir int32, path *byte, mode uint32) int32
 
 // vet:borrow path
 //
 //vare:extern unlinkat
+//vare:stack 512
 func cunlinkat(dir int32, path *byte, flags int32) int32
 
 // vet:borrow from
 // vet:borrow to
 //
 //vare:extern renameat
+//vare:stack 512
 func crenameat(olddir int32, from *byte, newdir int32, to *byte) int32
 
 // vet:borrow path
 // vet:borrow buf
 //
 //vare:extern readlinkat
+//vare:stack 512
 func creadlinkat(dir int32, path, buf *byte, n uintptr) int
 
 // vet:borrow target
 // vet:borrow link
 //
 //vare:extern symlinkat
+//vare:stack 512
 func csymlinkat(target *byte, dir int32, link *byte) int32
 
 // vet:borrow from
 // vet:borrow to
 //
 //vare:extern linkat
+//vare:stack 512
 func clinkat(olddir int32, from *byte, newdir int32, to *byte, flags int32) int32
 
 // vet:borrow path
 //
 //vare:extern fchmodat
+//vare:stack 512
 func cfchmodat(dir int32, path *byte, mode uint32, flags int32) int32
 
 // vet:borrow path
 //
 //vare:extern fchownat
+//vare:stack 512
 func cfchownat(dir int32, path *byte, uid, gid uint32, flags int32) int32
 
 // errno returns the error number of the system call that just failed on
@@ -708,37 +759,6 @@ func osSeek(fd int32, off int64, whence int32) (int64, int) {
 	return at, 0
 }
 
-// osStat asks about the file at path: about the file that a symbolic link
-// names when follow is set, about the link itself otherwise.
-//
-// vet:borrow path
-// vet:borrow st
-func osStat(path *byte, follow bool, st *FileStat) int {
-	var flags int32
-	if !follow {
-		flags = atSymlinkNoFollow
-	}
-	var x statx
-	if cstatx(atFdCwd, path, flags, statxBasicStats, &x) < 0 {
-		return errno()
-	}
-	fillStat(st, &x)
-	return 0
-}
-
-// osFstat asks about the open file fd.
-//
-// vet:borrow st
-func osFstat(fd int32, st *FileStat) int {
-	var x statx
-	var empty byte
-	if cstatx(fd, &empty, atEmptyPath, statxBasicStats, &x) < 0 {
-		return errno()
-	}
-	fillStat(st, &x)
-	return 0
-}
-
 // osMkdir makes a directory.
 //
 // vet:borrow path
@@ -798,17 +818,6 @@ func osSymlink(target, link *byte) int {
 // vet:borrow buf
 func osReadlink(path, buf *byte, n int) (int, int) {
 	done := creadlink(path, buf, uintptr(n))
-	if done < 0 {
-		return 0, errno()
-	}
-	return done, 0
-}
-
-// osGetdents reads entries of the open directory fd into the n bytes at
-// buf and returns how many bytes it wrote: none at the end. An entry is
-// struct linux_dirent64, which DirentAt reads.
-func osGetdents(fd int32, buf unsafe.Pointer, n int) (int, int) {
-	done := cgetdents64(fd, buf, uintptr(n))
 	if done < 0 {
 		return 0, errno()
 	}
@@ -896,17 +905,20 @@ func osGetpid() int {
 // vet:borrow ts
 //
 //vare:extern clock_gettime
+//vare:stack 512
 func cclockGettime(clock int32, ts *timespec) int32
 
 // vet:borrow req
 // vet:borrow rem
 //
 //vare:extern nanosleep
+//vare:stack 512
 func cnanosleep(req, rem *timespec) int32
 
 // vet:borrow abs
 //
 //vare:extern pthread_cond_timedwait
+//vare:stack 512
 func pthreadCondTimedwait(c, m unsafe.Pointer, abs *timespec) int32
 
 // osNow returns the time of the wall clock: the seconds since the start
@@ -1018,24 +1030,6 @@ func osRenameat(olddirfd int32, from *byte, newdirfd int32, to *byte) int {
 	if crenameat(olddirfd, from, newdirfd, to) < 0 {
 		return errno()
 	}
-	return 0
-}
-
-// osFstatat asks about the file at path: about the file that a symbolic link
-// names when follow is set, about the link itself otherwise.
-//
-// vet:borrow path
-// vet:borrow st
-func osFstatat(dirfd int32, path *byte, follow bool, st *FileStat) int {
-	var flags int32
-	if !follow {
-		flags = atSymlinkNoFollow
-	}
-	var x statx
-	if cstatx(dirfd, path, flags, statxBasicStats, &x) < 0 {
-		return errno()
-	}
-	fillStat(st, &x)
 	return 0
 }
 

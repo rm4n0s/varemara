@@ -103,9 +103,13 @@ func report(err error) {
 	com1.print("\n")
 }
 
-// onPanic gets the text of a panic.
-//vare:export vr_os_panic
-func onPanic(msg *byte, n uintptr) {
-	com1.print(unsafe.String(msg, n))
+// panicText has the text of a panic: memory that is there before anything goes wrong.
+var panicText [1024]byte
+
+// onPanic is the panic handler: it prints what happened and stops the processor.
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	n := p.Text(panicText[:])
+	com1.print(unsafe.String(&panicText[0], n))
 	halt()
 }

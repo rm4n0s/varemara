@@ -1,0 +1,377 @@
+Step 33.3: one script for all of the evidence
+=============================================
+
+1. The tests:
+
+   --- PASS: TestTwoToolchains
+   --- PASS: TestTwoToolchainsDiffer
+       --- PASS: TestTwoToolchainsDiffer/nothing
+       --- PASS: TestTwoToolchainsDiffer/a_byte_of_a_native_program
+       --- PASS: TestTwoToolchainsDiffer/a_line_of_a_file_of_C
+       --- PASS: TestTwoToolchainsDiffer/a_file_of_C_more
+       --- PASS: TestTwoToolchainsDiffer/a_program_that_it_does_not_build
+   --- PASS: TestEvidenceScript
+       --- PASS: TestEvidenceScript/quick
+       --- PASS: TestEvidenceScript/full
+       --- PASS: TestEvidenceScript/one_that_must_fail
+       --- PASS: TestEvidenceScript/a_wrong_call
+       --- PASS: TestEvidenceScript/a_signal
+   --- PASS: TestEvidenceTable
+   --- PASS: TestEvidenceQuick
+   --- PASS: TestScriptsWithoutTheirTools
+       --- PASS: TestScriptsWithoutTheirTools/smith
+       --- PASS: TestScriptsWithoutTheirTools/strict_C
+       --- PASS: TestScriptsWithoutTheirTools/strict_C_with_a_difference
+       --- PASS: TestScriptsWithoutTheirTools/the_validator
+       --- PASS: TestScriptsWithoutTheirTools/the_validator_with_a_failure
+   --- PASS: TestSmithScript
+       --- PASS: TestSmithScript/a_wrong_flag
+       --- PASS: TestSmithScript/another_output
+       --- PASS: TestSmithScript/one_line_more_of_the_errors
+       --- PASS: TestSmithScript/another_exit_code
+       --- PASS: TestSmithScript/no_difference
+       --- PASS: TestSmithScript/refused
+       --- PASS: TestSmithScript/no_end
+   --- PASS: TestReadStrictC
+       --- PASS: TestReadStrictC/simd-sum
+       --- PASS: TestReadStrictC/threads
+   ok  	github.com/rm4n0s/varemara/internal/e2e
+
+2. The table with "scripts/evidence.sh -list -quick" (without its commands): the
+   name of each check, its limit in minutes, and what is missing for it. Six wait
+   for steps of M30 and M31 that this branch does not have.
+
+   format               30  ready
+   vet                  30  ready
+   lint                 30  ready
+   tests               600  ready
+   coverage            600  ready
+   trace               600  ready
+   coverage-std        120  ready
+   coverage-runtime    120  scripts/coverage-runtime.sh is not in this version
+   encodings            60  ready
+   rewrites             30  ready
+   smith                60  ready
+   mutants-native      600  ready
+   mutants-asm         300  ready
+   mutants-obj         300  ready
+   mutants-cgen        600  ready
+   mutants-check       300  check/native/faults_test.go is not in this version
+   checked             240  ready
+   validation          180  ready
+   check-faults       1200  scripts/check-faults.sh is not in this version
+   strict-c            660  ready
+   strict-rules        240  ready
+   profile-std         120  scripts/profile-std.sh is not in this version
+   stack                60  internal/profile/stack_test.go is not in this version
+   flow                 30  internal/build/flow_test.go is not in this version
+   repro               120  ready
+   ddc                 120  ready
+   anomalies            60  ready
+
+3. A run with -quick in a clone of this step, of every check but four: coverage and
+   trace have no short form and take hours, and of the four packages of the backends
+   the two whose changes take longest were left out. It ends with 1, and the check that
+   failed is right: the cases of strict-rules that fail are SC-7 and SC-9 for
+   examples/kernel with -cover (from the fix of M29 of the names of its counters), and
+   examples/threads with the sanitizers in the checked mode (which a fix of M30 above
+   the base of this branch corrects). (The row of a package of mutants.sh has the share
+   of the killed ones now, and strict-rules, repro and anomalies have a longer limit.)
+   The summary:
+
+   # The evidence for varemara 0.11.1
+
+   **This is no evidence:** it was made with `-quick`, which looks whether the checks run.
+
+   - Commit: `55432c205be3cc528b619c2ca710536ebcd16f99`
+   - Made on 2026-12-23 05:31 UTC with `scripts/evidence.sh -quick -only "format vet lint tests coverage-std coverage-runtime encodings rewrites smith mutants-asm mutants-obj mutants-check checked validation check-faults strict-c strict-rules profile-std stack flow repro ddc anomalies"`
+   - The compiler: sha256 `28295958ba5f241cef42117cf5be72ca687d5c854303716d2a2bcdaf6cdf5801`
+   - The machine and the tools: `TOOLS.txt`; what each check printed: `<check>.txt`
+   - Checks: 27; passed: 16; failed: 1; not done: 10
+
+   ## Not done
+
+   What stands here was not checked, on this machine and by this run. It did not pass.
+
+   | Check | What | Why |
+   |---|---|---|
+   | coverage | all of it | left out with -only |
+   | trace | all of it | left out with -only |
+   | coverage-runtime | all of it | scripts/coverage-runtime.sh is not in this version |
+   | mutants-native | all of it | left out with -only |
+   | mutants-cgen | all of it | left out with -only |
+   | mutants-check | all of it | check/native/faults_test.go is not in this version |
+   | check-faults | all of it | scripts/check-faults.sh is not in this version |
+   | profile-std | all of it | scripts/profile-std.sh is not in this version |
+   | stack | all of it | internal/profile/stack_test.go is not in this version |
+   | flow | all of it | internal/build/flow_test.go is not in this version |
+
+   ## Every check
+
+   | Check | Result | What it says | Minutes |
+   |---|---|---|---|
+   | format | passed | files that gofmt changes: none | 0:02 |
+   | vet | passed | it wrote nothing | 0:04 |
+   | lint | passed | 0 issues. | 0:44 |
+   | tests | passed | cases that passed: 448 | 1:19 |
+   | coverage | not done | left out with -only |  |
+   | trace | not done | left out with -only |  |
+   | coverage-std | passed | std/unicode/utf8                        98.0% (floor  97)    92.9% (floor  91)    78.6% (floor  77) | 0:21 |
+   | coverage-runtime | not done | scripts/coverage-runtime.sh is not in this version |  |
+   | encodings | passed | cases that passed: 1492 | 3:14 |
+   | rewrites | passed | cases that passed: 101 | 0:37 |
+   | smith | passed | programs: 4   ways: 11   differences: 0   refused by the compiler: 0   too slow: 0 | 1:46 |
+   | mutants-native | not done | left out with -only |  |
+   | mutants-asm | passed | the ones that are alive: ./.git/mutants/internal-asm-sample.alive | 14:49 |
+   | mutants-obj | passed | the ones that are alive: ./.git/mutants/internal-obj-sample.alive | 4:55 |
+   | mutants-cgen | not done | left out with -only |  |
+   | mutants-check | not done | check/native/faults_test.go is not in this version |  |
+   | checked | passed | cases that passed: 90 | 1:14 |
+   | validation | passed | cases that passed: 60 | 0:55 |
+   | check-faults | not done | scripts/check-faults.sh is not in this version |  |
+   | strict-c | passed | clang-tidy 23.1.6: the C of 621 programs, 0 findings | 31:39 |
+   | strict-rules | failed | exit code 1: TestStrictC TestCheckedC | 28:57 |
+   | profile-std | not done | scripts/profile-std.sh is not in this version |  |
+   | stack | not done | internal/profile/stack_test.go is not in this version |  |
+   | flow | not done | internal/build/flow_test.go is not in this version |  |
+   | repro | passed | cases that passed: 531 | 10:21 |
+   | ddc | passed | programs: 30   files compared: 95 (native executables, C files)   different: 0 | 1:14 |
+   | anomalies | passed | cases that passed: 59 | 0:33 |
+
+   Its TOOLS.txt:
+
+   date: 2026-12-23 03:48 UTC
+   system: Linux 7.3.9-400.vanilla.fc45.x86_64 x86_64
+   distribution: Fedora Linux 45 (Workstation Edition)
+   processor: AMD Ryzen 9 6900HX with Radeon Graphics
+   processors: 6
+   memory: 62 GB
+
+   The compiler:
+   varemara 0.11.1
+   commit: 55432c205be3cc528b619c2ca710536ebcd16f99 (no changes)
+   built with: go1.27.3 linux/amd64, -trimpath, CGO_ENABLED=0
+   this file: sha256 28295958ba5f241cef42117cf5be72ca687d5c854303716d2a2bcdaf6cdf5801
+   library: sha256 dde19df991bed5ff9085c042accc82eb82dd175656d8f17d5eac1215df4b77ee (std, inside the compiler)
+   backends and their targets:
+     native: linux/amd64, freestanding/amd64
+     c (through gcc or clang): linux/amd64, freestanding/amd64
+
+   The validator:
+   varecheck 0.11.1
+   sha256 8eebdd617c32a9635f12404050bc559fcf8efa9a6bea015a3e37980655bb81f3
+
+   The tools:
+   go: go version go1.27.3 linux/amd64 (~/bin/go/bin/go)
+   second go: go version go1.27.0 linux/amd64 (~/go/bin/go1.27.0)
+   golangci-lint: golangci-lint has version 2.15.0 built with go1.27.3 from (unknown, modified: ?, mod sum: "h1:w94zf8HAYI7hm3164kwKsvZRuqXvY+YxeFoTbu1OLg8=") on (unknown) (~/go/bin/golangci-lint)
+   gcc: gcc (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3) (/usr/bin/gcc)
+   clang: clang version 23.1.6 (Fedora 23.1.6-1.fc45) (/usr/bin/clang)
+   clang-tidy:   LLVM version 23.1.6 (/usr/bin/clang-tidy)
+   as: GNU assembler version 2.47.20260726 (/usr/bin/as)
+   ld: GNU ld version 2.47.20260726 (/usr/bin/ld)
+   objdump: GNU objdump version 2.47.20260726 (/usr/bin/objdump)
+   llvm-mc:   LLVM version 23.1.6 (/usr/bin/llvm-mc)
+   llvm-objdump:   LLVM version 23.1.6 (/usr/bin/llvm-objdump)
+   z3: Z3 version 5.3.2 - 64 bit (/usr/bin/z3)
+   gdb: GNU gdb (Fedora Linux) 18.1-1.fc45 (/usr/bin/gdb)
+   lldb: lldb version 23.1.6 (/usr/bin/lldb)
+   qemu-system-x86_64: QEMU emulator version 11.1.3 (qemu-11.1.3-1.fc45) (/usr/bin/qemu-system-x86_64)
+   systemd-run: systemd 262 (262.2-1.fc45) (/usr/bin/systemd-run)
+   git: git version 2.56.1 (/usr/bin/git)
+   bash: GNU bash, version 5.3.15(1)-release (x86_64-redhat-linux-gnu) (/usr/bin/bash)
+
+4. An earlier run was stopped with SIGTERM while mutants.sh worked: the tests of the
+   change ended with it, its directory was taken away, and the summary has the rest as
+
+   | mutants-native | all of it | the run was stopped |
+   | mutants-asm | all of it | the run was stopped |
+
+5. The breakages:
+
+   1. The exit code 77 is a failure
+   scripts/evidence.sh
+     - if [ "$code" -eq 77 ]; then
+     + if [ "$code" -eq 78 ]; then
+   $ go test ./internal/e2e -run TestEvidenceScript$
+   the test fails (exit code 1)
+      --- FAIL: TestEvidenceScript 
+          evidencescript_test.go:94: before the table of every check there is no "- Checks: 15; passed: 5; failed: 4; not done: 6\n"
+          evidencescript_test.go:94: before the table of every check there is no "| ends-with-77 | all of it | the tool z9 is not installed |\n"
+          evidencescript_test.go:112: in the table of every check there is no "| ends-with-77 | not done | the tool z9 is not installed | "
+          evidencescript_test.go:116: the script prints:
+
+   2. A test that skipped all of its cases passes
+   scripts/evidence.sh
+     - if [ "$passed" -eq 0 ]; then
+     + if false; then
+   $ go test ./internal/e2e -run TestEvidenceScript$
+   the test fails (exit code 1)
+      --- FAIL: TestEvidenceScript 
+          evidencescript_test.go:94: before the table of every check there is no "- Checks: 15; passed: 5; failed: 4; not done: 6\n"
+          evidencescript_test.go:94: before the table of every check there is no "| skipped | all of it | the tool z9 is not installed |\n"
+          evidencescript_test.go:94: before the table of every check there is no "| all-skipped | all of it | the tool z9 is not installed |\n"
+          evidencescript_test.go:94: before the table of every check there is no "| no-test | all of it | there is no such test |\n"
+          evidencescript_test.go:112: in the table of every check there is no "| all-skipped | not done | the tool z9 is not installed | "
+      ... 1 more lines
+
+   3. What was skipped in a check that passed is not told
+   scripts/evidence.sh
+     - if (verdict == "SKIP:") {
+     + if (verdict == "NONE:") {
+   $ go test ./internal/e2e -run TestEvidenceScript$
+   the test fails (exit code 1)
+      --- FAIL: TestEvidenceScript 
+          evidencescript_test.go:94: before the table of every check there is no "| some | 2 cases, `TestSomeSkipped/two` the first | the tool z9 \\| z8 is not installed |\n"
+          evidencescript_test.go:94: before the table of every check there is no "| some | `TestSomeSkipped/four` | it does not say why |\n"
+          evidencescript_test.go:94: before the table of every check there is no "| skipped | all of it | the tool z9 is not installed |\n"
+          evidencescript_test.go:94: before the table of every check there is no "| all-skipped | all of it | the tool z9 is not installed |\n"
+          evidencescript_test.go:112: in the table of every check there is no "| all-skipped | not done | the tool z9 is not installed | "
+      ... 1 more lines
+
+   4. A tool that is missing is not noticed
+   scripts/evidence.sh
+     - command -v "$need" >/dev/null || {
+     + true || {
+   $ go test ./internal/e2e -run TestEvidenceScript$
+   the test fails (exit code 1)
+      --- FAIL: TestEvidenceScript 
+          evidencescript_test.go:94: before the table of every check there is no "- Checks: 15; passed: 5; failed: 4; not done: 6\n"
+          evidencescript_test.go:94: before the table of every check there is no "| no-tool | all of it | no-such-tool is not installed |\n"
+          evidencescript_test.go:112: in the table of every check there is no "| no-tool | not done | no-such-tool is not installed |  |\n"
+          evidencescript_test.go:116: the script prints:
+
+   5. A check that failed does not fail the script
+   scripts/evidence.sh
+     - [ "$failed" -eq 0 ] || exit 1
+     + exit 0
+   $ go test ./internal/e2e -run TestEvidenceScript$
+   the test fails (exit code 1)
+      --- FAIL: TestEvidenceScript 
+          evidencescript_test.go:75: exit code 0, want 1, since checks failed
+          evidencescript_test.go:116: the script prints:
+          --- FAIL: TestEvidenceScript/one_that_must_fail 
+              evidencescript_test.go:145: exit code 0, want 1
+
+   6. The limit of the time is another one
+   scripts/evidence.sh
+     - "${limit}m" bash
+     + 9m bash
+   $ go test ./internal/e2e -run TestEvidenceScript$
+   the test fails (exit code 1)
+      --- FAIL: TestEvidenceScript 
+          evidencescript_test.go:94: before the table of every check there is no "- Checks: 15; passed: 5; failed: 4; not done: 6\n"
+          evidencescript_test.go:112: in the table of every check there is no "| no-end | failed | it did not end within 0.02 minutes | "
+          evidencescript_test.go:116: the script prints:
+
+   7. The directory of the user stays in what is written
+   scripts/evidence.sh
+     - -e "s|${HOME:-/nonexistent}|~|g"
+     + (nothing)
+   $ go test ./internal/e2e -run TestEvidenceScript$
+   the test fails (exit code 1)
+      --- FAIL: TestEvidenceScript 
+          evidencescript_test.go:112: in the table of every check there is no "| paths | passed | ./x ~/y | "
+          evidencescript_test.go:116: the script prints:
+
+   8. -quick takes the long command
+   scripts/evidence.sh
+     - [ "$way" != quick ] || commands[-1]=${line#*: }
+     + :
+   $ go test ./internal/e2e -run TestEvidenceScript$
+   the test fails (exit code 1)
+      --- FAIL: TestEvidenceScript 
+          --- FAIL: TestEvidenceScript/quick 
+              evidencescript_test.go:149: the summary has no "| short | passed | short |":
+
+   9. A signal does not end the check that runs
+   scripts/evidence.sh
+     - [ -z "$child" ] || kill -TERM "$child" 2>/dev/null
+     + :
+   $ go test ./internal/e2e -run TestEvidenceScript$
+   the test fails (exit code 1)
+      --- FAIL: TestEvidenceScript 
+          --- FAIL: TestEvidenceScript/a_signal 
+              evidencescript_test.go:206: the script ran on for 1m40.436558279s
+
+   10. trace.sh does not hear -o
+   scripts/trace.sh
+     - trace=(-trace "$2")
+     + :
+   $ go test ./internal/e2e -run TestEvidenceScript$
+   the test fails (exit code 1)
+      --- FAIL: TestEvidenceScript 
+          evidencescript_test.go:124: TRACE.md has no "VR-2108" (open <dir>/TRACE.md: no such file or directory):
+
+   11. A test of the table with a wrong name
+   scripts/evidence.sh
+     - TestReproC|
+     + TestReproOfC|
+   $ go test ./internal/e2e -run TestEvidenceTable
+   the test fails (exit code 1)
+      --- FAIL: TestEvidenceTable 
+          evidencescript_test.go:285: repro: there is no test TestReproOfC
+
+   12. A script that is there and does not run
+   scripts/evidence.sh
+     - smith              60  -
+     + smith              60  scripts/smyth.sh
+   $ go test ./internal/e2e -run TestEvidenceTable
+   the test fails (exit code 1)
+      --- FAIL: TestEvidenceTable 
+          evidencescript_test.go:290: ["-list"]: not there: [coverage-runtime smith mutants-check check-faults profile-std stack flow], want [coverage-runtime mutants-check check-faults profile-std stack flow]: the list notThe
+          evidencescript_test.go:290: ["-list" "-quick"]: not there: [coverage-runtime smith mutants-check check-faults profile-std stack flow], want [coverage-runtime mutants-check check-faults profile-std stack flow]: the li
+          evidencescript_test.go:290: ["-list" "-full"]: not there: [coverage-runtime smith mutants-check check-faults profile-std stack flow], want [coverage-runtime mutants-check check-faults profile-std stack flow]: the lis
+
+   13. smith.sh runs without gcc
+   scripts/smith.sh
+     - exit 77
+     + :
+   $ go test ./internal/e2e -run TestScriptsWithoutTheirTools
+   the test fails (exit code 1)
+      --- FAIL: TestScriptsWithoutTheirTools 
+          --- FAIL: TestScriptsWithoutTheirTools/smith 
+              evidencescript_test.go:375: exit status 1, want the exit code 77 and at the end "smith.sh: gcc is not installed (-ways names the ways to take)\n"
+
+   14. strict-c.sh without clang-tidy ends with 0
+   scripts/strict-c.sh
+     - exit 77
+     + exit 0
+   $ go test ./internal/e2e -run TestScriptsWithoutTheirTools
+   the test fails (exit code 1)
+      --- FAIL: TestScriptsWithoutTheirTools 
+          --- FAIL: TestScriptsWithoutTheirTools/strict_C 
+              evidencescript_test.go:375: <nil>, want the exit code 77 and at the end "strict-c.sh: not all of it was done: not installed: clang-tidy\n"
+
+   15. strict-c.sh does not fail for a difference
+   scripts/strict-c.sh
+     - exit failed > 0 ? 1 :
+     + exit failed > 0 ? 0 :
+   $ go test ./internal/e2e -run TestScriptsWithoutTheirTools
+   the test fails (exit code 1)
+      --- FAIL: TestScriptsWithoutTheirTools 
+          --- FAIL: TestScriptsWithoutTheirTools/strict_C_with_a_difference 
+              evidencescript_test.go:375: exit status 77, want the exit code 1 and at the end "clang-tidy is not installed: the C was not read by it\n"
+
+   16. validation.sh takes a test that was skipped for a failure
+   scripts/validation.sh
+     - exit 77
+     + exit 1
+   $ go test ./internal/e2e -run TestScriptsWithoutTheirTools
+   the test fails (exit code 1)
+      --- FAIL: TestScriptsWithoutTheirTools 
+          --- FAIL: TestScriptsWithoutTheirTools/the_validator 
+              evidencescript_test.go:375: exit status 1, want the exit code 77 and at the end "validation.sh: not done: gcc is not installed\n"
+
+   17. ddc.sh with a difference and one toolchain ends with 77
+   scripts/ddc.sh
+     - [ "$different" = 0 ] && [ "$refuses" = 0 ] || exit 1
+     + (nothing)
+   $ go test ./internal/e2e -run TestTwoToolchainsDiffer
+   the test fails (exit code 1)
+      --- FAIL: TestTwoToolchainsDiffer 
+          --- FAIL: TestTwoToolchainsDiffer/a_byte_of_a_native_program 
+              ddc_test.go:167: exit code 77, want 1 (exit status 77)
+          --- FAIL: TestTwoToolchainsDiffer/a_line_of_a_file_of_C 
+          --- FAIL: TestTwoToolchainsDiffer/a_file_of_C_more 
+          --- FAIL: TestTwoToolchainsDiffer/a_program_that_it_does_not_build

@@ -88,6 +88,10 @@ const (
 	verbProfile = "profile"
 )
 
+// profileSafety is the name that the line "profile" takes: the one set of rules that
+// the compiler checks (SPEC §22.8).
+const profileSafety = "safety"
+
 // ParseModFile reads the content of a vare.mod: empty lines, comments that start with "//"
 // (also at the end of a line), and the lines
 //
@@ -243,8 +247,8 @@ func (f *File) readLine(l *line, lineNo, start int, block *string, haveMod *bool
 		switch {
 		case len(args) != 1:
 			f.bad(lineNo, start, "the line profile has a name: profile <name>")
-		case !validName(args[0]):
-			f.bad(lineNo, start, "invalid profile name ", args[0])
+		case args[0] != profileSafety:
+			f.bad(lineNo, start, "unknown profile ", args[0], ": there is ", profileSafety)
 		case f.Profile != "":
 			f.bad(lineNo, start, "a second profile line: a ", FileName, " has one")
 		default:
@@ -506,17 +510,4 @@ func ValidPath(path string) bool {
 		}
 		path = rest
 	}
-}
-
-// validName reports whether name is a name of a profile: lower-case letters, digits and "-".
-func validName(name string) bool {
-	if name == "" {
-		return false
-	}
-	for _, r := range name {
-		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' {
-			return false
-		}
-	}
-	return true
 }

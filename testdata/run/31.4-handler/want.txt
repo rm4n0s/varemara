@@ -1,0 +1,3 @@
+the lamp is off
+index 7 of 4 sum 9 last 4
+line 62 route main->filling->store.put

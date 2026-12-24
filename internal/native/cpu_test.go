@@ -1,13 +1,18 @@
 package native
 
 import (
+	"bytes"
 	"encoding/binary"
+	"encoding/hex"
 	"fmt"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/rm4n0s/errors"
 
+	"github.com/rm4n0s/varemara/internal/asm"
 	"github.com/rm4n0s/varemara/internal/cpu"
 	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/lower"
@@ -100,6 +105,83 @@ int main(void) {
 `, asked, questions.String(), cpu.SSSE3), u)
 }
 
+// TestCPUShape compares the function that asks the processor with the block `cpu` of
+// SHAPES-native.md, which the validator compares a program with.
+func TestCPUShape(t *testing.T) {
+	text, err := os.ReadFile("../../docs/qualification/SHAPES-native.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, block, _ := strings.Cut(string(text), "```cpu\n")
+	block, _, _ = strings.Cut(block, "```")
+	var want []byte
+	for line := range strings.Lines(block) {
+		b, err := hex.DecodeString(strings.ReplaceAll(line[:22], " ", ""))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want = append(want, b...)
+	}
+	o, err := cpuObject(0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := o.Sections[0].Data; !bytes.Equal(got, want) {
+		t.Errorf("the function is\n% x\nand the document has\n% x", got, want)
+	}
+}
+
+// hasARM64 are features of arm64 that the processor of the emulator has.
+const hasARM64 = cpu.NEON | cpu.AES | cpu.PMULL | cpu.SHA2
+
+// TestCPUFeaturesARM64 is TestCPUFeatures for arm64 in the emulator, whose
+// processor has every feature: once with the newest one that it knows, and once with an old one, which
+// has these four and not much else. The program gets an environment and arguments of
+// several lengths, which stand in front of what it looks for.
+// covers native: VR-0395 VR-0401
+// covers native-arm64: VR-1503 VR-3348
+func TestCPUFeaturesARM64(t *testing.T) {
+	command, ok := emulator()
+	if !ok {
+		t.Skip("qemu-aarch64-static is not installed")
+	}
+	const none = cpu.SHA // which no arm64 processor has
+	for _, tt := range []struct {
+		name   string
+		opts   Options
+		code   int
+		stderr string
+	}{
+		{"asks", Options{}, 0, ""},
+		{"needs what is there", Options{CPU: hasARM64, NeedCPU: true}, 0, ""},
+		{"needs what is not there", Options{CPU: hasARM64 | none | cpu.AVX2, NeedCPU: true}, 2, "this program needs a processor with avx2, sha\n"},
+		{"needs one that is not there", Options{CPU: none, NeedCPU: true}, 2, "this program needs a processor with sha\n"},
+		{"is not checked", Options{CPU: hasARM64 | none}, 0, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			prog := asking(t)
+			tt.opts.ARM64, tt.opts.Entry = true, "start"
+			img, err := compile(prog, Objects{Runtime: []*asm.Object{assembleARM64(t, startARM64(prog, 1))}}, tt.opts, 1, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, args := range [][]string{nil, {"one"}, {"one", "", "three"}} {
+				machine := command
+				if i > 0 {
+					machine = append(slices.Clone(command), "-cpu", "cortex-a57")
+				}
+				out, stderr, code := startOnARM64(t, machine, img, args...)
+				if code != tt.code || stderr != tt.stderr {
+					t.Fatalf("with %q the program ended with %d and %q, want %d and %q", args, code, stderr, tt.code, tt.stderr)
+				}
+				if code == 0 && (len(out) != 8 || cpu.Features(binary.LittleEndian.Uint64(out)) != hasARM64) {
+					t.Errorf("with %q the program found %x, want %x", args, out, uint32(hasARM64))
+				}
+			}
+		})
+	}
+}
+
 // TestCPUObjectError checks the error for code of the compiler itself that
 // cannot be assembled.
 func TestCPUObjectError(t *testing.T) {
@@ -108,10 +190,12 @@ func TestCPUObjectError(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected *errors.Error, got %T", err)
 	}
-	if !appErr.HasRoute("cpuObject.CPUCheckFailed") {
+	if !appErr.HasRoute("cpuObject->assembleCPU.CPUCheckFailed") {
 		t.Errorf("unexpected failure path: %s", appErr.Route())
 	}
-	if _, err := Compile(asking(t), Objects{}, Options{Entry: "no name", CPU: cpu.AVX2, NeedCPU: true}); err == nil {
-		t.Error("Compile takes the entry")
+	for _, arm64 := range []bool{false, true} {
+		if _, err := Compile(asking(t), Objects{}, Options{ARM64: arm64, Entry: "no name", CPU: cpu.AES, NeedCPU: true}); err == nil {
+			t.Errorf("Compile takes the entry (arm64: %v)", arm64)
+		}
 	}
 }

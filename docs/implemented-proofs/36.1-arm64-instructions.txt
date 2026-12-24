@@ -1,0 +1,144 @@
+Step 36.1: the instructions of arm64
+====================================
+
+1. The tools:
+
+   aarch64-linux-gnu-as: GNU assembler version 2.47.20260726
+   aarch64-linux-gnu-objdump: GNU objdump version 2.47.20260726
+   llvm-mc: LLVM version 23.1.6
+   llvm-objdump: LLVM version 23.1.6
+
+2. Every form of every instruction, with every register in each place, every kind of address
+   and the numbers at the limits, against the four tools:
+
+       101507 instructions, 0 wrong
+   --- PASS: TestAllGNU
+       101507 instructions, 0 wrong
+   --- PASS: TestAllLLVM
+   --- PASS: TestAllGolden
+   --- PASS: TestAllMnemonics
+   --- PASS: TestAllJumps
+       --- PASS: TestAllJumps/aarch64-linux-gnu-as
+       --- PASS: TestAllJumps/llvm-mc
+       101507 instructions, 0 read as another one
+       101507 instructions, 0 read as another one
+   --- PASS: TestAllReadBack
+       --- PASS: TestAllReadBack/aarch64-linux-gnu-objdump
+       --- PASS: TestAllReadBack/llvm-objdump
+   --- PASS: TestMeanings
+   PASS
+   ok  	github.com/rm4n0s/varemara/internal/native/arm64
+
+3. Without any tool:
+
+   --- PASS: TestTypedMethods
+   --- PASS: TestMovI
+   --- PASS: TestMov32
+   --- PASS: TestMaskNumber
+   --- PASS: TestNumbersThatDoNotFit
+   --- PASS: TestLabels
+   --- PASS: TestCond
+   --- PASS: TestErrors
+   --- PASS: TestBindTwice
+   --- PASS: TestApply
+   --- PASS: TestLookup
+   --- PASS: TestNoAllocation
+   ok  	github.com/rm4n0s/varemara/internal/native/arm64
+
+4. Some lines of testdata/all.golden: the form, its instructions, the digest of their bits,
+   and the first one with its bits:
+
+   add w, w, w                    94 15c947b392a793af  add w1, w2, w3 0b030041
+   add w, w, w, uxtb              96 8025e70bd1cf9381  add w1, w2, w3, uxtb #1 0b230441
+   add w, w, w, sxth              96 e64dfbe2bb33f1bc  add w1, w2, w3, sxth #1 0b23a441
+   add w, wsp, w                  62 2f76dfac0a18de56  add w1, wsp, w3 0b2343e1
+   add w, wsp, w, uxtw            66 0ead9c7760874e6d  add w1, wsp, w3, uxtw #1 0b2347e1
+   add w, wsp, imm               125 e0eb4e87157af2d2  add w1, wsp, #1 110007e1
+   add x, x, w, uxtw              96 f46121218a5540ee  add x1, x2, w3, uxtw #1 8b234441
+   add x, x, x                    94 b6ad3c38e5b3b8ef  add x1, x2, x3 8b030041
+   add x, x, x, uxtx              96 b886f48ea56e6adc  add x1, x2, x3, uxtx #1 8b236441
+   add x, x, lo12                 64 a636996384e4de86  add x1, x2, :lo12:sym1 91000041
+   add x, sp, w, sxtb             66 42b79ab41c075e95  add x1, sp, w3, sxtb #1 8b2387e1
+   add x, sp, x, lsl              66 11235efaf2ae0534  add x1, sp, x3, lsl #0 8b2363e1
+   add x, sp, imm, lsl           100 e428e35bdb6e7390  add x1, sp, #1, lsl #0 910007e1
+   add wsp, w, w, uxtb            66 82344f0378988adb  add wsp, w2, w3, uxtb #1 0b23045f
+   add wsp, w, w, sxth            66 f5301776220479a5  add wsp, w2, w3, sxth #1 0b23a45f
+   add wsp, wsp, w                32 220c3a19d17f698c  add wsp, wsp, w3 0b2343ff
+   add wsp, wsp, w, uxtw          36 a17c62e6a8784223  add wsp, wsp, w3, uxtw #1 0b2347ff
+   add wsp, wsp, imm              95 74bd00e08889f73a  add wsp, wsp, #1 110007ff
+   add sp, x, w, uxtw             66 5eb15bcd18bb00e2  add sp, x2, w3, uxtw #1 8b23445f
+   add sp, x, x                   62 669386f178f54f0d  add sp, x2, x3 8b23605f
+   add sp, x, imm                125 41d2c9ba601d4e8c  add sp, x2, #1 9100045f
+   add sp, sp, w, uxth            36 0fb3c7e0365749b6  add sp, sp, w3, uxth #1 8b2327ff
+   add sp, sp, w, sxtw            36 e31103350968c504  add sp, sp, w3, sxtw #1 8b23c7ff
+   add sp, sp, x, sxtx            36 06ca832972b1d505  add sp, sp, x3, sxtx #1 8b23e7ff
+   adds w, w, w                   94 e042aabbcf286674  adds w1, w2, w3 2b030041
+   adds w, w, w, uxtb             97 0cb74be5129dde9b  adds w1, w2, w3, uxtb #1 2b230441
+   adds w, w, w, sxth             97 db46bebc72df7762  adds w1, w2, w3, sxth #1 2b23a441
+   adds w, wsp, w                 63 06875f19f49daf9d  adds w1, wsp, w3 2b2343e1
+   adds w, wsp, w, uxtw           67 480f6ca304a65f33  adds w1, wsp, w3, uxtw #1 2b2347e1
+   adds w, wsp, imm              126 fc34ef88b986295b  adds w1, wsp, #1 310007e1
+   adds x, x, w, uxtw             97 0cd30968ef6a935e  adds x1, x2, w3, uxtw #1 ab234441
+   adds x, x, x                   94 a4111d85e3c8e17c  adds x1, x2, x3 ab030041
+   adds x, x, x, uxtx             97 4a4bddcae22f0963  adds x1, x2, x3, uxtx #1 ab236441
+   adds x, sp, w, uxtb            67 e465d900cd252cbb  adds x1, sp, w3, uxtb #1 ab2307e1
+   adds x, sp, w, sxth            67 ea8add710ee8e71b  adds x1, sp, w3, sxth #1 ab23a7e1
+   adds x, sp, x, uxtx            67 868d878d9b01db13  adds x1, sp, x3, uxtx #1 ab2367e1
+   adrp x, sym                    35 0acd9ec085b6b698  adrp x1, sym1 90000001
+   and x, x, x, asr              157 70d70a92aefec24b  and x1, x2, x3, asr #1 8a830441
+   blr x                          32 c54ccb5573d2a3ce  blr x1 d63f0020
+   csetm x, cond                  45 89efda9c9cc87476  csetm x1, eq da9f13e1
+   fcvtzs x, d                    63 ec1bf2833a8dc05d  fcvtzs x1, d2 9e780041
+   ldr x, [x, imm]               226 caa134691dcb7291  ldr x1, [x5] f94000a1
+   ldr x, [x, w, uxtw]           126 1e7ab58b69ce2c5d  ldr x1, [x5, w6, uxtw] f86648a1
+   movk w, imm                    82 7a54770a2fa1dec1  movk w1, #1 72800021
+   stlxr w, w, [x, imm]           90 c213cc9645507d3c  stlxr w1, w2, [x5] 8801fca2
+   svc imm                        51 537484f5ba0a50f6  svc #1 d4000021
+
+5. Breakages: each change is made, the test that should see it runs, and the change is
+   taken back. Each one makes a test fail.
+
+    1. sub is an addition, seen by the assemblers
+       noticed: --- FAIL: TestAllGNU (3.40s)
+    2. the same, seen by the disassemblers
+       noticed: --- FAIL: TestAllReadBack (2.78s)
+    3. the same, seen by the golden file alone
+       noticed: --- FAIL: TestAllGolden (3.78s)
+    4. an unscaled distance has one bit less
+       noticed: --- FAIL: TestAllGNU (3.46s)
+    5. a scaled distance is the distance
+       noticed: --- FAIL: TestAllGNU (2.90s)
+    6. Pre and Post are exchanged
+       noticed: --- FAIL: TestAllReadBack (3.28s)
+    7. the number sp is 0
+       noticed: --- FAIL: TestAllGNU (3.30s)
+    8. cset has the condition and not its opposite
+       noticed: --- FAIL: TestAllReadBack (3.04s)
+    9. the run of ones of a mask starts one bit late
+       noticed: --- FAIL: TestMaskNumber (0.00s)
+   10. a mask that goes around the end is refused
+       noticed: --- FAIL: TestMaskNumber (0.00s)
+   11. a pair whose base changes and is loaded is taken
+       noticed: --- FAIL: TestAllGNU (4.54s)
+   12. an add of a negative number stays an addition
+       noticed: --- FAIL: TestAllGNU (3.35s)
+   13. MovI writes the pieces of a number with ones as with zeros
+       noticed: --- FAIL: TestMovI (0.05s)
+   14. MovI leaves the upper half as it was not
+       noticed: --- FAIL: TestMovI (0.10s)
+   15. a jump forwards counts from the next instruction
+       noticed: --- FAIL: TestLabels (0.65s)
+   16. a jump that is too far is not told
+       noticed: --- FAIL: TestLabels (0.62s)
+   17. the page of an address is not rounded with its addend
+       noticed: --- FAIL: TestApply (0.01s)
+   18. a load of 8 bytes takes an address that is no multiple of 8
+       noticed: --- FAIL: TestApply (0.00s)
+   19. Ldr with a sign has the one of 32 bits
+       noticed: --- FAIL: TestTypedMethods (0.00s)
+   20. uint64 becomes a float as a number with a sign
+       noticed: --- FAIL: TestTypedMethods (0.00s)
+   21. an instruction with a symbol gets the fixup of another one
+       noticed: --- FAIL: TestAllGNU (2.94s)
+   22. a form is taken out of the table
+       noticed: --- FAIL: TestAllGolden (4.06s)

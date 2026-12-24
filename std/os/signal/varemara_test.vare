@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unsafe"
 
 	cancelpkg "cancel"
 )
@@ -64,6 +65,13 @@ func stable(dir string) int {
 	return n
 }
 
+// emulated reports that the program runs in the emulator of another processor (SPEC
+// §23.5). QEMU keeps the last signals for itself, and they do not arrive. And it reads the
+// action of a signal twice while it calls the handler: when Stop takes the handler away
+// on another thread in between, the program jumps to the address 0. So the tests that stop
+// while a signal arrives are left out there.
+func emulated() bool { return os.Getenv("VAREMARA_EMULATOR") != "" }
+
 func TestEverySignalArrives(t *testing.T) {
 	c := newChan(4)
 	defer c.Free()
@@ -71,6 +79,9 @@ func TestEverySignalArrives(t *testing.T) {
 	for _, sig := range list {
 		// SIGPROF and the signals that stop or continue a process are
 		// asked for, like the rest.
+		if emulated() && sig > 60 {
+			break
+		}
 		Notify(c, sig)
 		kill(sig)
 		waitSig(t, c, sig)
@@ -336,6 +347,33 @@ func burstSender(b *burst, sig os.Signal) {
 	}
 }
 
+// TestQuitHandsOnWhatWasNoted: Stop waits until the signals that came before it
+// are handed on, and meanwhile another thread may stop the last other channel
+// and end the thread of the package. The signals that were noted by then are
+// returned first. The test is the thread here, with the runtime alone.
+func TestQuitHandsOnWhatWasNoted(t *testing.T) {
+	if e := runtime.SignalOpen(); e != 0 {
+		t.Fatalf("SignalOpen: %d", e)
+	}
+	defer runtime.SignalClose()
+	first, second := int(os.SIGUSR1), int(os.SIGUSR2)
+	for _, n := range []int{first, second} {
+		if e := runtime.SignalEnable(n, unsafe.FuncAddr(onSignal)); e != 0 {
+			t.Fatalf("SignalEnable(%d): %d", n, e)
+		}
+		runtime.SignalNote(n) // what the handler does
+	}
+	for _, n := range []int{first, second} {
+		runtime.SignalDisable(n)
+	}
+	runtime.SignalQuit()
+	for _, want := range []int{first, second, -1, -1} {
+		if got := runtime.SignalRecv(); got != want {
+			t.Errorf("SignalRecv = %d, want %d", got, want)
+		}
+	}
+}
+
 func TestBurst(t *testing.T) {
 	// Real-time signals queue, so every one of the sends reaches the handler;
 	// the thread of the library takes the bits together, which is a signal that
@@ -563,6 +601,9 @@ func TestNotifyCancelAnySignal(t *testing.T) {
 func TestManyStoppersAndChannelsFromThreads(t *testing.T) {
 	// Threads that start and stop the watching of the same signals while one
 	// sends them: nothing is lost for good, nothing is left, nothing hangs.
+	if emulated() {
+		return
+	}
 	var wg sync.WaitGroup
 	var rounds int32
 	live := &rounds

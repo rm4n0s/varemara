@@ -1,0 +1,99 @@
+// An interface with a method whose signature names an instance of a type that the
+// interface constrains, as Go has it (SPEC §5.3): the type argument is compared with the
+// interface when that is declared. (KI-2: it was refused.)
+// covers: VR-3134
+package main
+
+import "fmt"
+
+// The interface stands first: the checker is inside of it when it meets Chain[*Node].
+type Linker interface {
+	Link(next *Chain[*Node])
+	Name() string
+}
+
+type Chain[T Linker] struct {
+	first T
+	size  int
+}
+
+func (c *Chain[T]) Add(x T) {
+	c.first = x
+	c.size++
+}
+
+type Node struct {
+	name string
+	next *Chain[*Node]
+}
+
+func (n *Node) Link(next *Chain[*Node]) { n.next = next }
+func (n *Node) Name() string            { return n.name }
+
+// Through an interface that is written in another one, and with a list of types.
+type Outer interface {
+	Inner
+	Number
+}
+
+type Inner interface {
+	Put(b Box[Meters]) int
+}
+
+type Number interface {
+	~int | ~int64
+}
+
+type Box[T Outer] struct{ v T }
+
+type Meters int
+
+func (m Meters) Put(b Box[Meters]) int { return int(m) + int(b.v) }
+
+// The interface itself as the type argument.
+type Shape interface {
+	Same(l List[Shape]) bool
+}
+
+type List[T Shape] struct{ items []T }
+
+type Square struct{ side int }
+
+func (s Square) Same(l List[Shape]) bool {
+	for _, x := range l.items {
+		if !fits(x, s) {
+			return false
+		}
+	}
+	return true
+}
+
+func fits(x Shape, s Square) bool {
+	other, ok := x.(Square)
+	return ok && other == s
+}
+
+// A struct as the constraint: the list of the one type.
+type Only struct{ keep *Keep[Only] }
+
+type Keep[T Only] struct{ v T }
+
+func main() {
+	a, b := &Node{name: "a"}, &Node{name: "b"}
+	chain := Chain[*Node]{}
+	chain.Add(a)
+	chain.first.Link(&chain)
+	chain.Add(b)
+	fmt.Println(a.next.first.Name(), a.next == &chain, chain.size)
+
+	fmt.Println(Meters(3).Put(Box[Meters]{v: 4}))
+
+	x, y, z := Square{2}, Square{2}, Square{3}
+	same := []Shape{x, y}
+	other := []Shape{x, z}
+	fmt.Println(x.Same(List[Shape]{same}), x.Same(List[Shape]{other}))
+
+	k := Keep[Only]{}
+	k.v.keep = &k
+	fmt.Println(k.v.keep.v.keep == &k)
+}

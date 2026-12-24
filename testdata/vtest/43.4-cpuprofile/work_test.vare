@@ -7,10 +7,11 @@ import (
 
 var sink int
 
-// burn calls Hot until the time has passed, and Cold once in a hundred calls.
+// burn calls Hot until the time has passed, and 300 times at least, so that a busy
+// machine gives the profile its samples too, and Cold once in a hundred calls.
 func burn(d time.Duration) {
 	start := time.Now()
-	for n := 0; time.Since(start) < d; n++ {
+	for n := 0; n < 300 || time.Since(start) < d; n++ {
 		sink += Hot(1000000)
 		if n%100 == 0 {
 			sink += Cold(1000000)

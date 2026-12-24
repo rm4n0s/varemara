@@ -7,6 +7,7 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/lower"
+	"github.com/rm4n0s/varemara/internal/native/walk"
 )
 
 // The generator of the checked mode (SPEC §22.4). It has one shape of code for
@@ -42,7 +43,9 @@ type shapes struct {
 	// has it too. It is found out on the way, as in Gen.
 	wide, needWide bool
 
-	missing string // the first construct that has no shape
+	stack   walk.Frame    // what the function that was written last takes
+	flow    *walk.Tracker // see Gen
+	missing string        // the first construct that has no shape
 }
 
 // largeMove is the number of bytes up to which a struct is copied, or made
@@ -80,6 +83,8 @@ func (s *shapes) write(f *lower.Func) {
 	b := s.buf
 	s.fn, s.places, s.labels = f, map[*lower.Local]int32{}, s.labels[:0]
 	s.frame, s.maxFrame, s.out, s.sret, s.missing = 0, 0, 0, 0, ""
+	s.flow.Begin(b.Len())
+	b.TrackBacks(s.flow != nil)
 
 	b.Push(RBP)
 	pushed := int32(0) // what the start has pushed below rbp
@@ -100,6 +105,7 @@ func (s *shapes) write(f *lower.Func) {
 	b.MovRI(R11, math.MaxInt32) // the size of the frame is known at the end
 	sizeAt := b.Len() - 4
 	b.AluRR(SUB, W64, RSP, R11)
+	b.stack = depth{}
 	if s.wide {
 		b.MovRM(W64, R10, MemB(RBP, -8))
 	}
@@ -107,7 +113,9 @@ func (s *shapes) write(f *lower.Func) {
 	s.variables()
 	s.stmts(f.Body)
 	s.leave()
-	binary.LittleEndian.PutUint32(b.Code[sizeAt:], uint32((s.maxFrame+s.out+31)&^31-pushed))
+	size := (s.maxFrame + s.out + 31) &^ 31
+	s.stack = b.stack.frameOf(size, s.wide)
+	binary.LittleEndian.PutUint32(b.Code[sizeAt:], uint32(size-pushed))
 }
 
 // leave returns from the function.
@@ -115,6 +123,7 @@ func (s *shapes) leave() {
 	if s.wide {
 		s.buf.MovRM(W64, RSP, MemB(RBP, -8))
 		s.buf.Pop(RBP)
+		s.buf.stack.now += wordSize // it is the push of the prologue
 	} else {
 		s.buf.Leave()
 	}
@@ -123,9 +132,9 @@ func (s *shapes) leave() {
 
 // alloc gives out a place in the frame and returns where it is, from rbp.
 func (s *shapes) alloc(size, align int64) int32 {
-	end, ok := inFrame(s.frame, size, align)
+	end, ok := walk.InFrame(s.frame, size, align)
 	if !ok {
-		s.lack(largeFrame)
+		s.lack(walk.LargeFrame)
 	}
 	s.frame = end
 	s.maxFrame = max(s.maxFrame, s.frame)
@@ -257,9 +266,19 @@ func (s *shapes) stmt(st lower.Stmt) {
 	case *lower.Assign:
 		s.assign(st)
 	case *lower.CallStmt:
+		s.flow.Statement(st)
 		s.call(st.Dst, st.Fn, st.Args)
 	case *lower.Atomic:
 		s.atomic(st)
+
+	case *lower.NilCheck:
+		after := b.NewLabel()
+		s.value(st.Ptr)
+		b.TestRR(W64, RAX, RAX)
+		b.Jcc(CondNE, after)
+		s.flow.Statement(st)
+		s.panic(st.Panic())
+		b.Bind(after)
 
 	case *lower.If:
 		other, after := b.NewLabel(), b.NewLabel()
@@ -275,7 +294,9 @@ func (s *shapes) stmt(st lower.Stmt) {
 	case *lower.Loop:
 		top, after := b.NewLabel(), b.NewLabel()
 		b.Bind(top)
+		loop := s.flow.Loop(b.Len(), st)
 		s.inside(st.Label, after, st.Body)
+		s.flow.Back(b.Len(), loop)
 		b.Jmp(top)
 		b.Bind(after)
 
@@ -298,6 +319,7 @@ func (s *shapes) stmt(st lower.Stmt) {
 		s.leave()
 
 	case *lower.Panic:
+		s.flow.Statement(st)
 		s.panic(st)
 
 	default:
@@ -377,7 +399,7 @@ func (s *shapes) panic(st *lower.Panic) {
 	if ctx := s.fn.Context(); s.check != nil && ctx != nil {
 		args := []lower.Expr{
 			&lower.Load{X: &lower.LocalRef{Local: ctx}},
-			&lower.Const{Typ: lower.Int32Type, Bits: uint64(st.Kind)},
+			&lower.Const{Typ: lower.Int32Type, Bits: uint64(st.Number())},
 		}
 		for _, a := range st.Args {
 			args = append(args, &lower.Convert{To: lower.Int64Type, X: a})
@@ -461,6 +483,7 @@ func (s *shapes) call(dst lower.Place, fn lower.Expr, args []lower.Expr) {
 		}
 	}
 	if isName {
+		s.flow.Call(b.Len(), named.Fn)
 		if named.Fn.Variadic > 0 {
 			// A function with a "..." reads in al how many of its arguments
 			// came in the registers of floats.
@@ -469,6 +492,7 @@ func (s *shapes) call(dst lower.Place, fn lower.Expr, args []lower.Expr) {
 		b.CallSym(s.syms.Symbol(named.Fn))
 	} else {
 		b.MovRM(W64, RAX, target)
+		s.flow.Call(b.Len(), nil)
 		b.CallR(RAX)
 	}
 
@@ -572,7 +596,9 @@ func (s *shapes) value(e lower.Expr) {
 		s.value(e.X)
 		s.convert(e)
 	case *lower.CPUFeatures:
+		s.flow.Own(b.Len(), FeaturesFunc)
 		b.CallSym(s.syms.Symbol(FeaturesFunc)) // its code says what it changes
+		b.stack.call(featuresPushes)
 	default:
 		s.lack("a value")
 	}

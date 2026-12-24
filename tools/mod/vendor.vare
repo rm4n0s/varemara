@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"tools/internal/workdir"
 )
 
 // vendor is "varemara mod vendor": the modules of the build are downloaded, and the files of each
@@ -27,13 +28,13 @@ func vendor(h host, dir string, stdout io.Writer) cant VendorUnwritable {
 	file := try readModFile(root, a)
 	defer file.Free()
 	target := filepath.JoinIn(a, root, "vendor")
-	tmp, err := os.MkdirTemp(root, ".vendor-*", a)
+	work, err := workdir.Make(root, ".vendor-*")
 	if err != nil {
 		defer free(err)
 		fail VendorUnwritable("the directory vendor cannot be made", dir: root, text: err.Message)
 	}
-	done := false
-	defer removeUnless(&done, tmp)
+	defer workdir.Remove(work)
+	tmp := work.Path
 	var txt strings.Builder
 	txt = strings.NewBuilder(a)
 	n := 0
@@ -45,6 +46,10 @@ func vendor(h host, dir string, stdout io.Writer) cant VendorUnwritable {
 		txt.WriteString(strings.Concat(a, "# ", m.Path, " ", m.Version, "\n"))
 		n++
 	}
+	// The old directory goes when nothing but the rename is left to do.
+	if n > 0 {
+		try writeFile(filepath.JoinIn(a, tmp, "modules.txt"), strings.Bytes(txt.String(), a))
+	}
 	if err := os.RemoveAll(target); err != nil {
 		defer free(err)
 		fail VendorUnwritable("the directory vendor cannot be removed", dir: target, text: err.Message)
@@ -53,12 +58,10 @@ func vendor(h host, dir string, stdout io.Writer) cant VendorUnwritable {
 		say(stdout, "vendor: no modules to vendor\n")
 		return
 	}
-	try writeFile(filepath.JoinIn(a, tmp, "modules.txt"), strings.Bytes(txt.String(), a))
 	if err := os.Rename(tmp, target); err != nil {
 		defer free(err)
 		fail VendorUnwritable("the directory vendor cannot be put in its place", dir: target, text: err.Message)
 	}
-	done = true
 }
 
 // copyTree copies the files below the directory src, without the directories named .git, to the

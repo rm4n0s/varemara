@@ -233,6 +233,62 @@ func TestDumperPassesOn(t *testing.T) {
 	}
 }
 
+// once is a writer that fails at one call and works before it and after it.
+type once struct {
+	at    int
+	calls int
+	out   strings.Builder
+}
+
+func (o *once) Write(p []byte) int cant Once {
+	o.calls++
+	if o.calls == o.at {
+		fail Once("one time")
+	}
+	return o.out.Write(p)
+}
+
+// TestDumperGoesOn writes on after a Write that failed, at each of the 36
+// writes of two lines. When the end of a line is what failed, it comes first in
+// the next Write: Go's dumper indexes past the end of the line and panics.
+func TestDumperGoesOn(t *testing.T) {
+	data := strings.Bytes("0123456789abcdefghijklmnopqrstuv", context.temp)
+	want := Dump(data, context.temp)
+	for at := 1; at <= 36; at++ {
+		o := once{at: at}
+		d := Dumper(&o)
+		failed := 0
+		for i := range data {
+			_, err := d.Write(data[i : i+1])
+			if err == nil {
+				continue
+			}
+			failed++
+			if !err.HasRoute(dumper.Write->once.Write.Once) {
+				t.Errorf("Write: %s", err.Route())
+			}
+			if d.used != 16 { // the byte itself was not written
+				if _, err = d.Write(data[i : i+1]); err != nil {
+					t.Errorf("the second Write, after a failure at %d: %v", at, err)
+				}
+			}
+		}
+		if err := d.Close(); err != nil {
+			t.Errorf("Close, after a failure at %d: %v", at, err)
+		}
+		if failed != 1 {
+			t.Errorf("a failure at %d: %d writes failed", at, failed)
+		}
+		// Nothing is lost and nothing is there twice when a line had only to
+		// be ended.
+		if at%18 == 0 && o.out.String() != want {
+			t.Errorf("a failure at %d:\n%s\nwant\n%s", at, o.out.String(), want)
+		}
+		d.Free()
+		o.out.Free()
+	}
+}
+
 // TestDumperClosed: a Write after Close fails.
 func TestDumperClosed(t *testing.T) {
 	d := Dumper(io.Discard)

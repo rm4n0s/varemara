@@ -1,0 +1,34 @@
+package hpack
+
+import (
+	"io"
+	"mem"
+	"strings"
+	"testing"
+)
+
+// The buffer of the decoder of Huffman's code goes back to context.temp, also
+// after text that is broken.
+func TestHuffmanGivesItsBufferBack(t *testing.T) {
+	arena := mem.NewArena(64 * mem.KB) // as context.temp of a program
+	defer arena.Destroy()
+	context.temp = arena.Allocator()
+	code := AppendHuffmanString(make([dynamic]byte, 0, 64), "www.example.com")
+	defer free(code)
+	for range 200 {
+		if n, err := HuffmanDecode(io.Discard, code[:]); n != 15 || err != nil {
+			t.Fatalf("%d bytes, %v", n, err)
+		}
+		s, err := HuffmanDecodeToString(code[:])
+		if s != "www.example.com" || err != nil {
+			t.Fatalf("%q, %v", s, err)
+		}
+		strings.Free(s)
+		if _, err := HuffmanDecode(io.Discard, []byte{0, 0xff, 0xff, 0xff, 0xff}); !IsInvalidHuffman(err) {
+			t.Fatal(err)
+		}
+		if used := arena.Used(); used != 0 {
+			t.Fatalf("%d bytes of context.temp are in use", used)
+		}
+	}
+}

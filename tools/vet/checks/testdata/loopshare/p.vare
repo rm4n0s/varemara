@@ -1,0 +1,154 @@
+package p
+
+import "mem"
+
+type Counter struct{ n int }
+
+func (c Counter) Get() int { return c.n }
+
+func (c *Counter) Inc() int {
+	c.n++
+	return c.n
+}
+
+type Getter interface{ Get() int }
+
+type Row struct {
+	name  string
+	cells []int
+}
+
+type Table struct {
+	rows [dynamic][]int
+	gets map[int]func() int
+}
+
+// What a loop collects.
+func collected(xs []Counter, t *Table, a mem.Allocator) {
+	var rows [dynamic][]int
+	var table [4]Row
+	var gets [dynamic]func() int
+	byName := make(map[int]func() int, a)
+	for i := range xs {
+		rows = append(rows, []int{i, i * 10}) // VET "a slice literal in a loop is one array for every pass: each element that rows gets"
+		table[i] = Row{"row", []int{i}}       // VET "each element that table gets"
+		t.rows = append(t.rows, ([]int{i}))   // VET "each element that t.rows gets"
+		gets = append(gets, xs[i].Get)        // VET "the method value xs[i].Get in a loop has one receiver for every pass: each function that gets gets calls Get"
+		byName[i] = xs[i].Inc                 // VET "the method value xs[i].Inc in a loop has one receiver"
+		t.gets[i*2] = xs[i].Get               // VET "each function that t.gets gets calls Get"
+	}
+	for _, x := range xs {
+		var g Getter = &x
+		gets = append(gets, g.Get) // VET "the method value g.Get in a loop"
+	}
+	n := 0
+	at := &xs[0]
+	for n < len(xs) {
+		n++
+		rows = append(rows, []int{n})     // VET "each element that rows gets"
+		rows = append(rows, []int{sum()}) // VET "each element that rows gets"
+		gets = append(gets, at.Inc)       // VET "the method value at.Inc in a loop"
+		at = &xs[n-1]
+		if n == 2 {
+			gets = append(gets, next(at).Get) // VET "the method value next(at).Get in a loop"
+			continue
+		}
+	}
+	for i := 0; i < 3; i++ {
+		for j := range 3 {
+			rows = append(rows, []int{i, j}) // VET "a slice literal in a loop"
+		}
+		var inner [dynamic][]int
+		for j := range 3 {
+			inner = append(inner, []int{j}) // VET "each element that inner gets"
+		}
+		free(inner)
+	}
+	free(rows)
+	free(gets)
+	free(byName)
+}
+
+// What is no finding.
+func fine(xs []Counter, c *Counter, a mem.Allocator) int {
+	var rows [dynamic][]int
+	var gets [dynamic]func() int
+	var bytes [dynamic][]byte
+	var last []int
+	var one [2][]int
+	var get func() int
+	var exprs [dynamic]func(Counter) int
+	byName := make(map[int]func() int, a)
+	n, k := 0, 1
+	first := xs[0]
+	for i := range xs {
+		last = []int{i}                           // one place, written again
+		one[0] = []int{i}                         // an element with a constant index
+		one[k] = []int{i}                         // an index that is the same in every pass
+		byName[k] = xs[i].Get                     // the same
+		get = xs[i].Get                           // one place
+		n += sum([]int{i, i}...) + get()          // a call, which is over
+		gets = append(gets, c.Inc)                // the receiver is the same in every pass
+		gets = append(gets, first.Get)            // the same
+		exprs = append(exprs, Counter.Get)        // no receiver at all
+		rows = append(rows, []int{})              // no elements
+		rows = append(rows, []int{1, 2})          // the same elements in every pass
+		rows = append(rows, []int{k, int(k)})     // the same
+		bytes = append(bytes, []byte{'\r', '\n'}) // the same
+		row := make([]int, 1, a)
+		rows = append(rows, row)              // memory of its own
+		rows = append(rows, row[:1])          // a slice of something, not a literal
+		gets = append(gets, clone(xs[i].Get)) // a clone has its own receiver
+		local := [dynamic][]int{}
+		local = append(local, []int{i}) // collected in the pass itself
+		free(local)
+		list := []int{i, i + 1}
+		n += copy(row, list) // the elements are copied
+		free(row, a)
+	}
+	// A loop that uses up in every pass what it collects.
+	var line [dynamic][]int
+	for i := range xs {
+		clear(line)
+		line = append(line, []int{i})
+		n += len(line)
+	}
+	var cells [dynamic][]int
+	for i := range xs {
+		cells = cells[:0]
+		cells = append(cells, []int{i})
+		n += len(cells)
+	}
+	// A loop that ends where it has found one.
+	for i := range xs {
+		if xs[i].n > 0 {
+			rows = append(rows, []int{i})
+			gets = append(gets, xs[i].Get)
+			break
+		}
+	}
+	for i := range xs {
+		switch {
+		case xs[i].n < 0:
+			rows = append(rows, []int{i})
+			return n
+		}
+	}
+	f := func() {
+		rows = append(rows, []int{1}) // no loop around it in this function
+	}
+	f()
+	_, _, _ = last, one, get
+	free(rows)
+	free(gets)
+	free(bytes)
+	free(exprs)
+	free(line)
+	free(cells)
+	free(byName)
+	return n
+}
+
+func sum(xs ...int) int { return len(xs) }
+
+func next(c *Counter) *Counter { return c }

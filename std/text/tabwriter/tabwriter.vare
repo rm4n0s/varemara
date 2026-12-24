@@ -102,13 +102,14 @@ type Writer struct {
 	flags    uint
 
 	// current state
-	buf     [dynamic]byte // collected text excluding tabs or line breaks
-	pos     int           // buffer position up to which cell.width of incomplete cell has been computed
-	cell    cell          // current incomplete cell; cell.width is up to buf[pos] excluding ignored sections
-	endChar byte          // terminating char of escaped sequence (Escape for escapes, '>', ';' for HTML tags/entities, or 0)
-	cells   [dynamic]cell // the cells of all lines, one line behind the other
-	lines   [dynamic]int  // list of lines: where in cells each one starts
-	widths  [dynamic]int  // list of column widths in runes - re-used during formatting
+	buf     [dynamic]byte       // collected text excluding tabs or line breaks
+	pos     int                 // buffer position up to which cell.width of incomplete cell has been computed
+	cell    cell                // current incomplete cell; cell.width is up to buf[pos] excluding ignored sections
+	endChar byte                // terminating char of escaped sequence (Escape for escapes, '>', ';' for HTML tags/entities, or 0)
+	cells   [dynamic]cell       // the cells of all lines, one line behind the other
+	lines   [dynamic]int        // list of lines: where in cells each one starts
+	widths  [dynamic]int        // list of column widths in runes - re-used during formatting
+	calls   [dynamic]formatCall // what format has to go back to - re-used during formatting
 }
 
 // addLine adds a new line. A cell is only ever added to the last line, so the
@@ -214,6 +215,7 @@ func (b *Writer) Init(output io.Writer, minwidth, tabwidth, padding int, padchar
 	b.cells = make([dynamic]cell, a)
 	b.lines = make([dynamic]int, a)
 	b.widths = make([dynamic]int, a)
+	b.calls = make([dynamic]formatCall, a)
 	b.output = output
 	b.minwidth = minwidth
 	b.tabwidth = tabwidth
@@ -240,6 +242,7 @@ func (b *Writer) Free() {
 	free(b.cells)
 	free(b.lines)
 	free(b.widths)
+	free(b.calls)
 	*b = Writer{}
 }
 
@@ -342,66 +345,92 @@ func (b *Writer) writeLines(pos0 int, line0, line1 int) (pos int) cant {
 	return pos
 }
 
+// A formatCall is a call of Go's format that waits for the one that it made for
+// the columns to its right: the end of its lines, and the line that it is at.
+type formatCall struct {
+	line1 int
+	this  int
+}
+
 // Format the text between line0 and line1 (excluding line1); pos
 // is the buffer position corresponding to the beginning of line0.
 // Returns the buffer position corresponding to the beginning of
 // line1.
+//
+// Go's function calls itself for the columns to the right of a column, so a
+// line of 100000 cells takes 100000 calls, and more than the 8 MB of stack that a
+// thread has here. The calls that wait are a list of the Writer instead.
 func (b *Writer) format(pos0 int, line0, line1 int) (pos int) cant {
 	pos = pos0
-	column := len(b.widths)
-	for this := line0; this < line1; this++ {
-		line := b.line(this)
+	b.calls = b.calls[:0]
+	this := line0
+	for {
+		column := len(b.widths)
+		// the lines before the next one that has a cell in this column
+		for this < line1 && column >= len(b.line(this))-1 {
+			this++
+		}
+		if this < line1 {
+			// cell exists in this column => this line
+			// has more cells than the previous line
+			// (the last cell per line is ignored because cells are
+			// tab-terminated; the last cell per line describes the
+			// text before the newline/formfeed and does not belong
+			// to a column)
 
-		if column >= len(line)-1 {
+			// print unprinted lines until beginning of block
+			pos = try b.writeLines(pos, line0, this)
+			line0 = this
+
+			// column block begin
+			width := b.minwidth // minimal column width
+			discardable := true // true if all cells in this column are empty and "soft"
+			for ; this < line1; this++ {
+				line := b.line(this)
+				if column >= len(line)-1 {
+					break
+				}
+				// cell exists in this column
+				c := line[column]
+				// update width
+				if w := c.width + b.padding; w > width {
+					width = w
+				}
+				// update discardable
+				if c.width > 0 || c.htab {
+					discardable = false
+				}
+			}
+			// column block end
+
+			// discard empty columns if necessary
+			if discardable && b.flags&DiscardEmptyColumns != 0 {
+				width = 0
+			}
+
+			// format and print all columns to the right of this column
+			// (we know the widths of this column and all columns to the left)
+			b.widths = append(b.widths, width) // push width
+			b.calls = append(b.calls, formatCall{line1, this})
+			line1 = this
+			this = line0
 			continue
 		}
-		// cell exists in this column => this line
-		// has more cells than the previous line
-		// (the last cell per line is ignored because cells are
-		// tab-terminated; the last cell per line describes the
-		// text before the newline/formfeed and does not belong
-		// to a column)
 
-		// print unprinted lines until beginning of block
-		pos = try b.writeLines(pos, line0, this)
-		line0 = this
-
-		// column block begin
-		width := b.minwidth // minimal column width
-		discardable := true // true if all cells in this column are empty and "soft"
-		for ; this < line1; this++ {
-			line = b.line(this)
-			if column >= len(line)-1 {
-				break
-			}
-			// cell exists in this column
-			c := line[column]
-			// update width
-			if w := c.width + b.padding; w > width {
-				width = w
-			}
-			// update discardable
-			if c.width > 0 || c.htab {
-				discardable = false
-			}
-		}
-		// column block end
-
-		// discard empty columns if necessary
-		if discardable && b.flags&DiscardEmptyColumns != 0 {
-			width = 0
+		// print unprinted lines until end
+		pos = try b.writeLines(pos, line0, line1)
+		n := len(b.calls)
+		if n == 0 {
+			return pos
 		}
 
-		// format and print all columns to the right of this column
-		// (we know the widths of this column and all columns to the left)
-		b.widths = append(b.widths, width) // push width
-		pos = try b.format(pos, line0, this)
+		// back to the column to the left, behind the block
+		c := b.calls[n-1]
+		b.calls = b.calls[:n-1]
 		b.widths = b.widths[:len(b.widths)-1] // pop width
-		line0 = this
+		line0, line1 = c.this, c.line1
+		this = c.this + 1
 	}
-
-	// print unprinted lines until end
-	return try b.writeLines(pos, line0, line1)
 }
 
 // Append text to current cell.

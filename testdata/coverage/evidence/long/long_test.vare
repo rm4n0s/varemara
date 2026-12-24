@@ -1,0 +1,40 @@
+// Package long is run with -evidence-limit 1, so that its stream is short: errors that leave more functions than the
+// stream keeps waiting, errors with more steps than one that waits may have, and more errors than the table of those
+// that were seen has room for.
+package long
+
+import (
+	"fmt"
+	"testing"
+)
+
+func broken() cant Broken { fail Broken("broken") }
+
+func through(n int) cant {
+	if n > 0 {
+		try through(n - 1)
+		return
+	}
+	try broken()
+}
+
+func TestDeep(t *testing.T) {
+	for _, n := range []int{70, 70, 260, 260} {
+		if err := through(n); err != nil {
+			free(err)
+		}
+	}
+}
+
+func named(name string) cant Named {
+	branch(name)
+	fail Named("named")
+}
+
+func TestMany(t *testing.T) {
+	for i := range 3100 {
+		if err := named(fmt.SprintIn(context.temp, i)); err != nil {
+			free(err)
+		}
+	}
+}

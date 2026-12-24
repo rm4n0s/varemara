@@ -5,7 +5,7 @@ import "unsafe"
 // The profile of the counters of statements (SPEC §22.3, step 27.8). A program
 // that was built with -cover writes its counters when it ends, by its main
 // returning, os.Exit or a panic, to the file that the variable
-// VAREMARA_COVER_FILE of its environment names, and nowhere without it: a
+// VAREMARA_COVER_FILE of its environment names (coverName), and nowhere without it: a
 // line "mode: statement" or "mode: decision", then a line for each counter,
 // in the order of the table, which the compiler sorted by file, line and
 // column, and the two counters of a decision on one line:
@@ -42,7 +42,11 @@ func coverWrite() {
 	if path == nil {
 		return
 	}
-	fd, errno := FileOpen(path, O_WRONLY|O_CREAT|O_TRUNC|O_CLOEXEC, 0o644)
+	var own [4096]byte
+	if !coverName(path, own[:]) {
+		return
+	}
+	fd, errno := FileOpen(&own[0], O_WRONLY|O_CREAT|O_TRUNC|O_CLOEXEC, 0o644)
 	if errno != 0 {
 		return
 	}
@@ -120,6 +124,34 @@ func coverPath() *byte {
 		}
 	}
 	return nil
+}
+
+// coverName writes the path of the profile of this process into out, with the zero that
+// ends it: path with the number of the process in place of every "%p", so that a program
+// and the ones that it starts, which have its environment, write a file each. It reports
+// whether there was room.
+//
+// vet:borrow path
+// vet:borrow out
+func coverName(path *byte, out []byte) bool {
+	n := 0
+	for i := 0; ; i++ {
+		c := *(*byte)(unsafe.Add(unsafe.Pointer(path), i))
+		if n+21 > len(out) {
+			return false
+		}
+		if c == '%' && *(*byte)(unsafe.Add(unsafe.Pointer(path), i+1)) == 'p' {
+			var digits [21]byte
+			n += copy(out[n:], digits[formatUint(&digits, uint64(osGetpid())):])
+			i++
+			continue
+		}
+		out[n] = c
+		n++
+		if c == 0 {
+			return true
+		}
+	}
 }
 
 // A coverOut gathers the text of the profile, and writes it to its file a

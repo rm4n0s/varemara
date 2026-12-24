@@ -68,7 +68,7 @@ func (l *lowerer) typeAssert(e *ast.TypeAssertExpr, commaOk bool) []Expr {
 		result := l.newLocal("t", InterfaceType)
 		rp := &LocalRef{Local: result}
 		if !commaOk {
-			found := l.callRuntime(l.runtimeFunc("assertItab", RawPtr, RawPtr, RawPtr), want, tab)
+			found := l.callRuntime(l.runtimeFunc("assertItab", RawPtr, RawPtr, RawPtr, IntType), want, tab, l.placeArg())
 			l.assign(&FieldOf{X: rp, Index: 0}, found)
 			l.assign(&FieldOf{X: rp, Index: 1}, data)
 			result.Temp = true
@@ -87,7 +87,7 @@ func (l *lowerer) typeAssert(e *ast.TypeAssertExpr, commaOk bool) []Expr {
 	ok := &Binary{Op: Eq, X: typ, Y: want}
 	if !commaOk {
 		fail := l.block(func() {
-			l.callRuntime(l.runtimeFunc("panicAssert", nil, RawPtr, RawPtr), typ, want)
+			l.callRuntime(l.runtimeFunc("panicAssert", nil, RawPtr, RawPtr, IntType), typ, want, l.placeArg())
 		})
 		l.emit(&If{At: pos, Cond: &Unary{Op: Not, X: ok}, Then: fail})
 		return []Expr{l.temp(l.heldValue(data, T))}
@@ -291,6 +291,10 @@ func (l *lowerer) equalFunc(d *typeDesc) {
 	l.bySymbol[fn.Symbol] = fn
 	l.prog.Funcs = append(l.prog.Funcs, fn)
 	d.global.Init.(*StaticList).Elems[typeEqual] = &FuncAddr{Fn: fn}
+	l.link(linkKeyEqual, fn)
+	if !isInterface(d.typ) {
+		l.link(linkEqual, fn)
+	}
 }
 
 // hashFunc writes the function Hash of the description d (SPEC §21): it
@@ -319,6 +323,10 @@ func (l *lowerer) hashFunc(d *typeDesc) {
 	l.bySymbol[fn.Symbol] = fn
 	l.prog.Funcs = append(l.prog.Funcs, fn)
 	d.global.Init.(*StaticList).Elems[typeHash] = &FuncAddr{Fn: fn}
+	l.link(linkKeyHash, fn)
+	if !isInterface(d.typ) {
+		l.link(linkHash, fn)
+	}
 }
 
 // hash returns the hash of the value at the place p, of the type t: a
@@ -399,44 +407,48 @@ func (l *lowerer) hash(p Place, t types.Type) Expr {
 	return mix(&Convert{To: UintType, X: x})
 }
 
-// writeCallHash writes the body of runtime.callHash, which calls the
-// function Hash of a description, as writeCallEqual does for Equal.
+// writeCallHash writes the bodies of runtime.callHash and of runtime.keyHash, which call
+// the function Hash of a description, as writeCallEqual does for Equal.
 func (l *lowerer) writeCallHash() {
-	if l.bySymbol[RuntimePath+"_callHash"] == nil {
-		return // a runtime without maps
-	}
-	fn := l.runtimeDecl("callHash", UintType, RawPtr, RawPtr)
-	if l.err != nil || !l.reached(fn) {
-		return // a program that hashes nothing has no use for it
-	}
-	result := &Local{Name: "result", Type: UintType, Temp: true}
-	fn.Locals = []*Local{result}
-	load := func(i int) Expr { return &Load{X: &LocalRef{Local: fn.Params[i]}} }
-	hash := &FuncPtr{Params: []Type{ContextPtr, RawPtr}, Result: UintType}
-	fn.Body = []Stmt{
-		&CallStmt{At: fn.Pos, Dst: &LocalRef{Local: result}, Fn: &Convert{To: hash, X: load(1), Why: WhyInterface}, Args: []Expr{load(0), load(2)}},
-		&Return{At: fn.Pos, Value: &Load{X: &LocalRef{Local: result}}},
-	}
+	l.writeCallOf("callHash", linkHash, UintType, 1)
+	l.writeCallOf("keyHash", linkKeyHash, UintType, 1)
 }
 
-// writeCallEqual writes the body of runtime.callEqual, which calls the
-// function Equal of a description: the language cannot call a function
-// that it has as an unsafe.Pointer. What the function has in the source
-// is gone.
+// writeCallEqual writes the bodies of runtime.callEqual and of runtime.keyEqual, which
+// call the function Equal of a description: the first for a value in an interface, the
+// second for a key of a map. The language cannot call a function that it has as an
+// unsafe.Pointer. What the functions have in the source is gone.
 func (l *lowerer) writeCallEqual() {
-	if l.bySymbol[RuntimePath+"_callEqual"] == nil {
-		return // a runtime that compares no interfaces
+	l.writeCallOf("callEqual", linkEqual, BoolType, 2)
+	l.writeCallOf("keyEqual", linkKeyEqual, BoolType, 2)
+}
+
+// writeCallOf writes the body of the function of the runtime with the name given, which
+// calls its first argument with the n addresses that follow it and returns what that
+// returns. key is that of the functions that it may call.
+func (l *lowerer) writeCallOf(name, key string, result Type, n int) {
+	if l.bySymbol[RuntimePath+"_"+name] == nil {
+		return // a runtime without it, in a test
 	}
-	fn := l.runtimeDecl("callEqual", BoolType, RawPtr, RawPtr, RawPtr)
+	params := []Type{RawPtr}
+	calls := &FuncPtr{Params: []Type{ContextPtr}, Result: result}
+	for i := 0; i < n; i++ {
+		params = append(params, RawPtr)
+		calls.Params = append(calls.Params, RawPtr)
+	}
+	fn := l.runtimeDecl(name, result, params...)
 	if l.err != nil || !l.reached(fn) {
-		return // a program that compares nothing has no use for it
+		return // a program that compares or hashes nothing has no use for it
 	}
-	result := &Local{Name: "result", Type: BoolType, Temp: true}
-	fn.Locals = []*Local{result}
+	local := &Local{Name: "result", Type: result, Temp: true}
+	fn.Locals = []*Local{local}
 	load := func(i int) Expr { return &Load{X: &LocalRef{Local: fn.Params[i]}} }
-	equal := &FuncPtr{Params: []Type{ContextPtr, RawPtr, RawPtr}, Result: BoolType}
+	args := []Expr{load(0)}
+	for i := 0; i < n; i++ {
+		args = append(args, load(2+i))
+	}
 	fn.Body = []Stmt{
-		&CallStmt{At: fn.Pos, Dst: &LocalRef{Local: result}, Fn: &Convert{To: equal, X: load(1), Why: WhyInterface}, Args: []Expr{load(0), load(2), load(3)}},
-		&Return{At: fn.Pos, Value: &Load{X: &LocalRef{Local: result}}},
+		&CallStmt{At: fn.Pos, Dst: &LocalRef{Local: local}, Fn: &Convert{To: calls, X: load(1), Why: WhyInterface}, Args: args, Through: l.linked(key)},
+		&Return{At: fn.Pos, Value: &Load{X: &LocalRef{Local: local}}},
 	}
 }

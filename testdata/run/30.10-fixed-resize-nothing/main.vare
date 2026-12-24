@@ -1,0 +1,41 @@
+// A block of a mem.Fixed that Resize makes 0 bytes long keeps its address
+// for itself, as a block that Alloc gives out with 0 bytes does: the next
+// block had the same address, and the Free of the empty one freed it, so
+// that a third block lay over the second.
+// covers: VR-1028
+package main
+
+import "mem"
+
+func main() {
+	var buf [64]byte
+	f := mem.NewFixed(buf[:])
+	a := f.Allocator()
+
+	p := a.Alloc(8, 8)
+	p = a.Resize(p, 8, 0, 8)
+	q := a.Alloc(8, 8)
+	println("the next block has another address:", p != q)
+	*(*int64)(q) = 7
+	a.Free(p) // not the last block: nothing
+	r := a.Alloc(8, 8)
+	*(*int64)(r) = 9
+	println("a block after its Free too:", q != r, *(*int64)(q))
+
+	// The same for a block that had no bytes from the start.
+	f.Reset()
+	z := a.Alloc(0, 1)
+	z = a.Resize(z, 0, 0, 1)
+	y := a.Alloc(4, 1)
+	println("and after a block of no bytes:", z != y)
+
+	// The empty block is still the last one when nothing came after it.
+	f.Reset()
+	p = a.Alloc(8, 8)
+	p = a.Resize(p, 8, 0, 8)
+	println("used:", f.Used())
+	p = a.Resize(p, 0, 16, 8)
+	println("used:", f.Used())
+	a.Free(p)
+	println("used:", f.Used())
+}

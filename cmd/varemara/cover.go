@@ -12,6 +12,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -146,7 +147,14 @@ func isCoverMode(mode string) bool {
 func parseCoverLine(line string) (coverBlock, coverCount, bool) {
 	var b coverBlock
 	var c coverCount
-	fields := strings.Fields(line)
+	// The name of a file may have blanks and colons: the place ends it that a
+	// blank stands behind.
+	m := coverLinePlace.FindStringSubmatch(line)
+	if m == nil {
+		return b, c, false
+	}
+	b.File = m[1]
+	fields := append([]string{m[2]}, strings.Fields(m[3])...)
 	if len(fields) == 5 && fields[1] == coverMCDC {
 		if !parseMCDC(&c, fields[3], fields[4]) {
 			return b, c, false
@@ -161,15 +169,7 @@ func parseCoverLine(line string) (coverBlock, coverCount, bool) {
 	if len(fields) != 3 {
 		return b, c, false
 	}
-	at := strings.LastIndexByte(fields[0], ':')
-	if at <= 0 {
-		return b, c, false
-	}
-	b.File = fields[0][:at]
-	start, end, ok := strings.Cut(fields[0][at+1:], ",")
-	if !ok {
-		return b, c, false
-	}
+	start, end, _ := strings.Cut(fields[0], ",")
 	var err [6]error
 	b.Line, b.Col, err[0], err[1] = parsePlace(start)
 	b.EndLine, b.EndCol, err[2], err[3] = parsePlace(end)
@@ -196,10 +196,16 @@ func parseCoverLine(line string) (coverBlock, coverCount, bool) {
 			return b, c, false
 		}
 	}
-	if b.Line < 1 || b.Col < 1 || b.EndLine < b.Line || b.EndLine == b.Line && b.EndCol < b.Col {
-		return b, c, false
-	}
-	return b, c, true
+	return b, c, b.isPlace()
+}
+
+// coverLinePlace takes the line of a block apart: the file, the place, and the rest.
+var coverLinePlace = regexp.MustCompile(`^(.+):(\d+\.\d+,\d+\.\d+)( .*)$`)
+
+// isPlace reports whether the block starts in a line and a column and does not end
+// before it starts.
+func (b coverBlock) isPlace() bool {
+	return b.Line >= 1 && b.Col >= 1 && b.EndCol >= 1 && (b.EndLine > b.Line || b.EndLine == b.Line && b.EndCol >= b.Col)
 }
 
 // parseMCDC reads the conditions and the ways of an mcdc line: places
@@ -219,6 +225,9 @@ func parseMCDC(c *coverCount, conds, ways string) bool {
 			if e != nil {
 				return false
 			}
+		}
+		if !b.isPlace() {
+			return false
 		}
 		c.Conds = append(c.Conds, b)
 	}
@@ -435,11 +444,44 @@ func (s coverShares) text(mode string) string {
 	return text
 }
 
+// coverFiles returns the profiles that are there under the name that
+// -coverprofile gave: the file itself, or, for a name with "%p", which every
+// process writes its number for (std/runtime, cover_hosted.vare), the files with
+// a number in that place, sorted.
+func coverFiles(name string) []string {
+	dir, base := filepath.Split(name)
+	before, after, each := strings.Cut(base, "%p")
+	if !each {
+		if _, err := os.Stat(name); err != nil {
+			return nil
+		}
+		return []string{name}
+	}
+	if dir == "" {
+		dir = "."
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil // no profile was written there
+	}
+	var files []string
+	for _, e := range entries {
+		number, ok := strings.CutPrefix(e.Name(), before)
+		if ok {
+			number, ok = strings.CutSuffix(number, after)
+		}
+		if _, err := strconv.ParseUint(number, 10, 32); ok && err == nil {
+			files = append(files, filepath.Join(dir, e.Name()))
+		}
+	}
+	return files
+}
+
 // coverLine is the line that "varemara test -cover" prints for the profile
-// in the file name: "coverage: 87.5% of statements", or "coverage: [no
+// in the files given: "coverage: 87.5% of statements", or "coverage: [no
 // statements]" for a package that has none, as Go's.
-func coverLine(name string) (string, error) {
-	p, err := readCoverProfiles([]string{name})
+func coverLine(names []string) (string, error) {
+	p, err := readCoverProfiles(names)
 	if err != nil {
 		return "", err
 	}

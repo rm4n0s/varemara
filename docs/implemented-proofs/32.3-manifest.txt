@@ -1,0 +1,317 @@
+Step 32.3: the manifest of a build
+==================================
+
+1. The tests:
+
+   --- PASS: TestManifestFiles
+       --- PASS: TestManifestFiles/native
+       --- PASS: TestManifestFiles/native_with_C
+       --- PASS: TestManifestFiles/native,_checked
+       --- PASS: TestManifestFiles/native,_a_call_by_the_address_of_a_function
+       --- PASS: TestManifestFiles/C
+       --- PASS: TestManifestFiles/C_with_a_header
+       --- PASS: TestManifestFiles/a_release_with_crypto
+       --- PASS: TestManifestFiles/strict_C
+       --- PASS: TestManifestFiles/a_freestanding_program
+   --- PASS: TestDependencies
+       --- PASS: TestDependencies/one_file
+       --- PASS: TestDependencies/two_lines
+       --- PASS: TestDependencies/odd_names
+       --- PASS: TestDependencies/a_target_with_a_colon
+       --- PASS: TestDependencies/nothing
+   --- PASS: TestManifestToolPath
+   --- PASS: TestManifestRoutes
+       --- PASS: TestManifestRoutes/a_C_compiler_that_is_gone
+       --- PASS: TestManifestRoutes/no_list_of_headers
+       --- PASS: TestManifestRoutes/a_header_that_is_gone
+       --- PASS: TestManifestRoutes/a_C_compiler_that_writes_nothing
+       --- PASS: TestManifestRoutes/a_C_compiler_that_writes_no_list_of_headers
+   --- PASS: TestManifestChecked
+   ok  	github.com/rm4n0s/varemara/internal/build
+   --- PASS: TestManifest
+       --- PASS: TestManifest/native
+       --- PASS: TestManifest/modules
+   --- PASS: TestManifestSame
+   --- PASS: TestManifestCheck
+       --- PASS: TestManifestCheck/nothing
+       --- PASS: TestManifestCheck/a_source_file
+       --- PASS: TestManifestCheck/a_file_that_says_the_same
+       --- PASS: TestManifestCheck/a_file_more
+       --- PASS: TestManifestCheck/a_file_less
+       --- PASS: TestManifestCheck/a_mistake
+       --- PASS: TestManifestCheck/the_compiler
+   --- PASS: TestManifestCheckTools
+   --- PASS: TestManifestErrors
+       --- PASS: TestManifestErrors/no_command
+       --- PASS: TestManifestErrors/another_command
+       --- PASS: TestManifestErrors/two_files
+       --- PASS: TestManifestErrors/no_file
+       --- PASS: TestManifestErrors/no_JSON
+       --- PASS: TestManifestErrors/a_field_that_is_not_known
+       --- PASS: TestManifestErrors/more_behind_it
+       --- PASS: TestManifestErrors/another_command_in_it
+       --- PASS: TestManifestErrors/a_command_without_a_package
+       --- PASS: TestManifestErrors/a_flag_that_is_not_known
+       --- PASS: TestManifestErrors/a_program_that_is_gone
+       --- PASS: TestManifestErrors/a_place_that_is_not_there
+       --- PASS: TestManifestErrors/nobody_reads
+   --- PASS: TestManifestCommand
+       --- PASS: TestManifestCommand/the_features_of_this_processor
+       --- PASS: TestManifestCommand/nothing_said
+       --- PASS: TestManifestCommand/from_the_module
+       --- PASS: TestManifestCommand/flags_that_change_nothing
+       --- PASS: TestManifestCommand/an_output_elsewhere
+       --- PASS: TestManifestCommand/a_program_that_uses_C
+       --- PASS: TestManifestCommand/flags_in_another_order
+   ok  	github.com/rm4n0s/varemara/cmd/varemara
+
+2. A program of two modules that uses C, with the files of the library cut out:
+
+   $ varemara build -checked -manifest brake.json -cc gcc -backend native -o brake ./cmd/brake
+   not checked: the validator comes with step 30.8
+   $ cat brake.json
+   {
+     "command": [
+       "build",
+       "-backend",
+       "native",
+       "-cc",
+       "gcc",
+       "-checked",
+       "-o",
+       "brake",
+       "./cmd/brake"
+     ],
+     "inputs": [
+       {
+         "path": "cmd/brake/main.vare",
+         "sha256": "cd1610c63ad4af14022f0c0ccb727a36366d97d8b206b67543bddf88416792dc"
+       },
+       {
+         "path": "cmd/brake/rest.vare",
+         "sha256": "e3c5b39cbd015edf11b9a3b10aa5ab939f40cb8589f51327052d6cd0854183c4"
+       },
+       {
+         "path": "example.org/units:text/text.vare",
+         "sha256": "08277a31d5f757e4a2159700f63933e8f8c281b70d53ebe1f7cee0c891ad412a"
+       },
+       {
+         "path": "example.org/units:vare.mod",
+         "sha256": "50a3a505f70650d5866d085cfab41ee6682c5dc3c6cc93df5428dfa2ee23d21e"
+       },
+       {
+         "path": "std:bytes/buffer.vare",
+         "sha256": "0437e0520e2461af7be052e7fe29f3b1e4486659c3aef868551199e0e9dd5bea"
+       },
+       [187 more files of the library]
+       {
+         "path": "std:unicode/utf8/utf8.vare",
+         "sha256": "415c6545700e08829cb88f0c7c9656b07f357a8d812163c8a7c56452f0ccd4f8"
+       },
+       {
+         "path": "vare.mod",
+         "sha256": "244f7eb34a0a9d9d592005402ff64221d893c589d4b2f462ee24b5d8a3fff3d6"
+       }
+     ],
+     "modules": [
+       {
+         "dir": "units",
+         "path": "example.org/units"
+       }
+     ],
+     "outputs": [
+       {
+         "path": "brake",
+         "sha256": "bef8c3940383e76222502e02cf80da8f7d47e6a2e23548dd0fb4083cff0ed286"
+       }
+     ],
+     "target": "linux/amd64",
+     "tools": [
+       {
+         "name": "gcc",
+         "path": "/usr/bin/gcc",
+         "sha256": "6f1857076194b73a8a73606c8d13f6f2f4f104c063231bc57850ee5584aec519",
+         "version": "gcc (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3)"
+       }
+     ],
+     "varemara": {
+       "commit": "08903d4391bc5ca0f33dc85fc1133ec4a4384581 (with changes)",
+       "go": "go1.27.3",
+       "library": "dde19df991bed5ff9085c042accc82eb82dd175656d8f17d5eac1215df4b77ee",
+       "sha256": "8a191a331296f31494e0703cc4e8d92dc034f29728ecbc56fd76086d3816c095",
+       "version": "0.11.1"
+     }
+   }
+
+3. The check, with nothing changed; with a changed source; with a changed
+   comment in the other module; and with a mistake:
+
+   $ varemara manifest check brake.json
+   exit code 0
+
+   $ varemara manifest check brake.json
+   differs: input cmd/brake/rest.vare: e3c5b39cbd015edf11b9a3b10aa5ab939f40cb8589f51327052d6cd0854183c4 in the manifest, 3613a2f091f941d4afbb329c262d0a25087624e36a258c618d677a0c590c920f now
+   differs: output brake: bef8c3940383e76222502e02cf80da8f7d47e6a2e23548dd0fb4083cff0ed286 in the manifest, 6a2b22a83167fcd3f09c914b55f7038f6044686a4b30aebb5a6293d9d636441b now
+   exit code 1
+
+   $ varemara manifest check brake.json
+   differs: input example.org/units:text/text.vare: 08277a31d5f757e4a2159700f63933e8f8c281b70d53ebe1f7cee0c891ad412a in the manifest, bfe7e21cfc7fa6f66f6968ac15ad3d93581aabb5191213486790f1afec743e70 now
+   exit code 1
+
+   $ varemara manifest check brake.json
+   differs: input cmd/brake/rest.vare: e3c5b39cbd015edf11b9a3b10aa5ab939f40cb8589f51327052d6cd0854183c4 in the manifest, 543ebe3f93e4b9e79c23a7cb71a210f72d4d6d01f913feb7f7326be88d711a51 now
+   differs: input example.org/units:text/text.vare: 08277a31d5f757e4a2159700f63933e8f8c281b70d53ebe1f7cee0c891ad412a in the manifest, bfe7e21cfc7fa6f66f6968ac15ad3d93581aabb5191213486790f1afec743e70 now
+   <dir>/brake/cmd/brake/rest.vare:7:15: undefined: x
+   exit code 1
+
+4. Changes that a test must notice, each taken back afterwards:
+
+   a) a file of the library is not noted
+   internal/build/native.go
+     - c.inputs.stdFile(full, content)
+     + (nothing)
+   $ go test ./internal/build -run TestManifest|TestDependencies -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestManifestFiles 
+          --- FAIL: TestManifestFiles/native 
+              manifest_test.go:84: the inputs are
+          --- FAIL: TestManifestFiles/native,_checked 
+          --- FAIL: TestManifestFiles/native,_a_call_by_the_address_of_a_function 
+
+   b) the files of the first of two loads stay
+   internal/build/build.go
+     - *opts.made.inputs = inputs{}
+     + (nothing)
+   $ go test ./internal/build -run TestManifest|TestDependencies -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestManifestFiles 
+          --- FAIL: TestManifestFiles/native_with_C 
+              manifest_test.go:84: the inputs are
+
+   d) the headers are not asked for
+   internal/build/cfiles.go
+     - o.made.headers(object, abs, work)
+     + (*made)(nil).headers(object, abs, work)
+   $ go test ./cmd/varemara -run TestManifest -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestManifest 
+          --- FAIL: TestManifest/modules 
+              manifest_test.go:227: the manifest is
+
+   e) a path outside of the module is written whole
+   internal/build/manifest.go
+     - name, inside := filepath.Base(abs), 0
+     + name, inside := abs, 0
+   $ go test ./cmd/varemara -run TestManifest -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestManifest 
+          --- FAIL: TestManifest/modules 
+              manifest_test.go:196: the manifest has the text "<dir>"
+              manifest_test.go:227: the manifest is
+      --- FAIL: TestManifestCommand 
+          --- FAIL: TestManifestCommand/an_output_elsewhere 
+      ... 1 more lines
+
+   f) the home of the user stays in the path of the C compiler
+   internal/build/manifest.go
+     - shown = "~/" + filepath.ToSlash(rest)
+     + shown = home + "/" + filepath.ToSlash(rest)
+   $ go test ./internal/build -run TestManifest|TestDependencies -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestManifestToolPath 
+          manifest_test.go:151: the tools are [{cc <dir>/bin/cc 275239824e00e61b0a220e61a41791c7e9b4bd726f8b0c27077a338f8131c9dc }], want {cc ~/bin/cc 275239824e00e61b0a220e61a41791c7e9b4bd726f8b0c27077a338f8131c9dc }
+
+   h) the features of this processor are not named
+   cmd/varemara/manifest.go
+     - if flags["cpu"] == "native" {
+     + if false {
+   $ go test ./cmd/varemara -run TestManifest -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestManifestCommand 
+          --- FAIL: TestManifestCommand/the_features_of_this_processor 
+              manifest_test.go:495: the command is "build -backend native -cpu native -o brake ./cmd/brake", want "build -backend native -cpu ssse3,sse4.1,sse4.2,avx,avx2,bmi2,aes,pclmul,sha -o brake ./cmd/brake"
+
+   i) a file that is gone is not told
+   internal/build/manifest.go
+     - if a == b || b == "" && !whole {
+     + if a == b || b == "" {
+   $ go test ./cmd/varemara -run TestManifest -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestManifestCheck 
+          --- FAIL: TestManifestCheck/a_file_less 
+              manifest_test.go:352: exit code 1, want 1
+
+   j) the exit code is 0 for a difference
+   cmd/varemara/manifest.go
+     - if len(differences) > 0 {
+     + if false {
+   $ go test ./cmd/varemara -run TestManifest -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestManifestCheck 
+          --- FAIL: TestManifestCheck/a_source_file 
+              manifest_test.go:352: exit code 0, want 1
+          --- FAIL: TestManifestCheck/a_file_that_says_the_same 
+          --- FAIL: TestManifestCheck/a_file_more 
+          --- FAIL: TestManifestCheck/a_file_less 
+      ... 3 more lines
+
+   k) the keys stand in another order
+   internal/build/manifest.go
+     - Command  []string         `json:"command"`           // the
+     + Command  []string         `json:"zcommand"`           // the
+   $ go test ./cmd/varemara -run TestManifest -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestManifest 
+          --- FAIL: TestManifest/native 
+              manifest_test.go:216: the keys are not sorted:
+              manifest_test.go:227: the manifest is
+          --- FAIL: TestManifest/modules 
+      --- FAIL: TestManifestErrors 
+      ... 4 more lines
+
+   l) what -keep keeps is no output
+   internal/build/manifest.go
+     - m.kept = append(m.kept, files...)
+     + _ = append(m.kept, files...)
+   $ go test ./internal/build -run TestManifest|TestDependencies -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestManifestFiles 
+          --- FAIL: TestManifestFiles/native 
+              manifest_test.go:108: the outputs are [{program 6e16e8c7f75aaf7b773daad2562e7458a656c264f5e5aa440859f9cb8efd5b36}], want [kept/data.bin kept/rodata.bin kept/symbols.txt kept/text.bin program]
+          --- FAIL: TestManifestFiles/native_with_C 
+              manifest_test.go:108: the outputs are [{program 1a0da5edbd67b6fbacc6ecf49d9f40f32bfc15588d85666d11097427f87c7484}], want [kept/main_glue.c kept/program.o kept/start.c program]
+          --- FAIL: TestManifestFiles/native,_checked 
+      ... 11 more lines
+
+   m) the check writes the program again where it is
+   cmd/varemara/manifest.go
+     - again.Output = filepath.Join(work, filepath.FromSlash(opts.Output))
+     + again.Output = filepath.Join(mod.Dir, filepath.FromSlash(opts.Output))
+   $ go test ./cmd/varemara -run TestManifest -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestManifestCheck 
+          --- FAIL: TestManifestCheck/a_source_file 
+              manifest_test.go:362: the check has written the program (<nil>)
+          --- FAIL: TestManifestCheck/a_file_less 
+
+
+   g) the command does not name the C compiler (not noticed at first: no test left it open)
+   cmd/varemara/manifest.go
+     - flags["cc"] = tools[0].Name
+     + _ = tools[0].Name
+   $ go test ./cmd/varemara -run TestManifestCommand -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestManifestCommand 
+          --- FAIL: TestManifestCommand/a_program_that_uses_C 
+              manifest_test.go:501: the command is "build -backend native -o c ./cmd/c", want "build -backend native -cc cc -o c ./cmd/c"
+
+   c) the program comes from the cache (not noticed at first: the manifests of three such builds were the same, and had no inputs)
+   internal/build/build.go
+     - opts.Cache = ""
+		opts.Loader.inputs = &inputs{}
+     + opts.Loader.inputs = &inputs{}
+   $ go test ./cmd/varemara -run TestManifestSame -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestManifestSame 
+          manifest_test.go:265: build [-no-cache -release=false -no-simd -backend native -target linux/amd64 -o brake]: the manifest is
+

@@ -244,6 +244,8 @@ func (f *fileReader) program() error {
 		f.rest = rest
 		var err error
 		switch word {
+		case "target", "entry", "base", "sanitize", "written":
+			err = f.origin(word)
 		case "file":
 			continue // positions has them
 		case "type":
@@ -282,6 +284,38 @@ func (f *fileReader) program() error {
 			return errors.New(TagBadLoweredLine, "a line has more than its kind has", "file", f.file, "line", f.n+1, "at", f.rest)
 		}
 	}
+}
+
+// origin reads a line about the build that the program is of.
+func (f *fileReader) origin(word string) error {
+	o := &f.prog.Origin
+	if word == "base" {
+		n, err := strconv.ParseUint(f.rest, 10, 64)
+		if err != nil {
+			return errors.New(TagBadLoweredLine, "the address of a program is a number", "file", f.file, "line", f.n+1, "at", f.rest)
+		}
+		o.Base, f.rest = n, ""
+		return nil
+	}
+	text, err := strconv.Unquote(f.rest)
+	if err != nil {
+		return errors.New(TagBadLoweredLine, "what is said of the build is a text in quotes", "file", f.file, "line", f.n+1, "at", f.rest)
+	}
+	f.rest = ""
+	switch word {
+	case "target":
+		o.Target = text
+	case "entry":
+		o.Entry = text
+	case "sanitize":
+		if text != SanitizeAddress && text != SanitizeThread {
+			return errors.New(TagBadLoweredLine, "the sanitizer of a build is that of addresses or that of threads", "file", f.file, "line", f.n+1, "at", text)
+		}
+		o.Sanitizer = text
+	default:
+		o.Files = append(o.Files, text)
+	}
+	return nil
 }
 
 // finish compares the numbers of the last line with what was read, and the
@@ -903,6 +937,13 @@ func (f *fileReader) stmt() (Stmt, error) {
 		}
 		value, err := f.expr()
 		return &Return{At: at, Value: value}, err
+	case "notnil":
+		ptr, err := f.expr()
+		if err != nil {
+			return nil, err
+		}
+		place, err := f.placeNumber()
+		return &NilCheck{At: at, Ptr: ptr, Place: place}, err
 	case "panic":
 		kind := f.word()
 		k := slices.Index(panicNames[:], kind)
@@ -910,10 +951,26 @@ func (f *fileReader) stmt() (Stmt, error) {
 			return nil, errors.New(TagUnknownLoweredName, "no panic has the name", "file", f.file, "line", f.n+1, "name", kind)
 		}
 		args, err := f.args()
-		return &Panic{At: at, Kind: PanicKind(k), Args: args}, err
+		if err != nil {
+			return nil, err
+		}
+		place, err := f.placeNumber()
+		return &Panic{At: at, Kind: PanicKind(k), Args: args, Place: place}, err
 	default:
 		return nil, errors.New(TagBadLoweredLine, "a statement starts with a place or a word of the format", "file", f.file, "line", f.n+1, "at", word+f.rest)
 	}
+}
+
+// placeNumber takes the number of the place of a panic, "at 17", or nothing: 0.
+func (f *fileReader) placeNumber() (int, error) {
+	if !f.attribute("at") {
+		return 0, nil
+	}
+	n, err := f.number()
+	if err != nil || n < 1 || n > maxPlace {
+		return 0, errors.New(TagBadLoweredLine, "the number of a place was expected behind \"at\"", "file", f.file, "line", f.n+1, "number", n)
+	}
+	return int(n), nil
 }
 
 func (f *fileReader) label() (*Label, error) {

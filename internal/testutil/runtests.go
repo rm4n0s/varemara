@@ -47,6 +47,9 @@ func TestPackageWith(t testing.TB, compiler, dir string, v Variant, extra ...str
 		}
 		limits[i] = time.Duration(seconds) * time.Second
 	}
+	if v.Target != "" {
+		limits[1] *= 4 // an emulator takes its time
+	}
 	return testPackageWithin(t, compiler, dir, v, limits[0], limits[1], extra...)
 }
 
@@ -81,26 +84,10 @@ func testPackageWithin(t testing.TB, compiler, dir string, v Variant, buildLimit
 	if slices.Contains(args, "-v") && bytes.HasPrefix(said, []byte("backend: ")) {
 		_, said, _ = bytes.Cut(said, []byte("\n"))
 	}
-	if v.Checked {
-		said = withoutLine(said, []byte("not checked: "))
-	}
 	if report != "" {
 		said = append(slices.Clone(said), report...)
 	}
 	return Outcome{Output: stdout.Bytes(), Exit: exit, Stderr: said}
-}
-
-// withoutLine returns text without its first line that begins with start.
-func withoutLine(text, start []byte) []byte {
-	for at := 0; at < len(text); {
-		line, _, _ := bytes.Cut(text[at:], []byte("\n"))
-		end := min(at+len(line)+1, len(text))
-		if bytes.HasPrefix(line, start) {
-			return slices.Concat(text[:at], text[end:])
-		}
-		at = end
-	}
-	return text
 }
 
 // timeLimit returns how many seconds the program of the tests of the package in
@@ -221,6 +208,10 @@ func RunTests(t *testing.T, compiler, dir string, variants []Variant, update boo
 	}
 	want := ReadExpectation(t, dir)
 	for _, v := range variants {
+		if why := LeftOut(t, v, dir); why != "" {
+			t.Run(v.Name, func(t *testing.T) { t.Skip(why) })
+			continue
+		}
 		if !v.For(dir) {
 			continue
 		}
@@ -265,8 +256,18 @@ func PassTests(t *testing.T, compiler, dir string, variants []Variant) {
 	t.Helper()
 	readAll(t, dir)
 	for _, v := range variants {
+		if why := LeftOut(t, v, dir); why != "" {
+			t.Run(v.Name, func(t *testing.T) { t.Skip(why) })
+			continue
+		}
+		var extra []string
+		if v.Target != "" {
+			// In an emulator some tests leave something out (SPEC §23.5): whether every
+			// tag has a test is asked by the variants for this machine.
+			extra = []string{"-no-ledger"}
+		}
 		t.Run(v.Name, func(t *testing.T) {
-			got := TestPackage(t, compiler, dir, v)
+			got := TestPackageWith(t, compiler, dir, v, extra...)
 			if got.Exit != 0 {
 				t.Errorf("exit code: got %d, want 0", got.Exit)
 			}

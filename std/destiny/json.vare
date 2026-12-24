@@ -234,6 +234,12 @@ func boxed(l *Leaf, key string, arena *mem.Arena) any {
 	}
 	box := new(string, arena)
 	if tg, ok := l.TagOf(key); ok {
+		if tg.Func == "" {
+			// The zero tag, and one from outside that has no step: its name
+			// alone, as Dump writes it.
+			*box = copyText(tg.Name, arena)
+			return box
+		}
 		size := len(tg.Func) + 1 + len(tg.Name)
 		block := arena.Alloc(uintptr(size), 1)
 		if block == nil {

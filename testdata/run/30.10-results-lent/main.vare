@@ -1,0 +1,110 @@
+// The results of a call as the arguments of another, "log(pair())" (SPEC §7,
+// §9.6): an error among them is lent to the call like any argument, and the
+// block holds it until it ends, as it holds the one of "log(give())". Nothing
+// held it: every such call left the block of its error behind.
+// covers: VR-0748 VR-0759
+package main
+
+import "mem"
+
+func full(n int) cant Full {
+	if n > 0 {
+		fail Full("the log is full", lines: n)
+	}
+}
+
+func give(n int) error {
+	err := full(n)
+	return err
+}
+
+func lines(err error) int {
+	if err == nil {
+		return 0
+	}
+	n, _ := err.Int("lines")
+	return int(n)
+}
+
+func pair(n int) (int, error) { return n, give(n) }
+
+func three(n int) (error, int, error) { return give(n), n, give(n + 1) }
+
+func both(n int) (error, error) { return give(n), give(0) }
+
+func failing(n int) (int, error) cant {
+	try full(n - 10)
+	return n, give(n)
+}
+
+func log(n int, err error) int { return n*100 + lines(err) }
+
+func sum(a error, n int, b error) int { return lines(a) + n + lines(b) }
+
+func all(errs ...error) int {
+	n := 0
+	for _, err := range errs {
+		n = n*10 + lines(err)
+	}
+	return n
+}
+
+func boxed(n int, v any) bool {
+	_, isError := v.(error)
+	return isError
+}
+
+// Generic code is given the error: what it does with it is its own matter.
+func keep[T any](n int, v T) T { return v }
+
+type Log struct{ seen int }
+
+func (l *Log) add(n int, err error) { l.seen += n + lines(err) }
+
+func calls(l *Log) int {
+	n := log(pair(1))
+	n += sum(three(2))
+	n += all(both(4))
+	if boxed(pair(5)) {
+		n += 1000
+	}
+	l.add(pair(6))
+	f := log
+	n += f(pair(7))
+	for i := range 3 {
+		n += log(pair(i)) // held by the pass
+	}
+	defer l.add(pair(8)) // worked out here, and still there when the call runs
+	return n
+}
+
+// println and print take the results of one call too, also when deferred.
+func printed() {
+	defer println(pair(3))
+	println(pair(2))
+	print(both(1))
+	println()
+}
+
+func tried(n int) int cant {
+	return log(try failing(n)) + log(pair(n))
+}
+
+func main() {
+	blocks := mem.NewTracking(mem.Heap(), false)
+	defer blocks.Destroy()
+	context.allocator = blocks.Allocator()
+	var l Log
+	println(calls(&l), l.seen, blocks.Live())
+	printed()
+	println(blocks.Live())
+	v, err := tried(3)
+	println(v, err == nil, blocks.Live())
+	v, err = tried(11)
+	println(v, err.Message, blocks.Live()) // the error of the try is the one block
+	free(err)
+	e := keep(pair(9))
+	println(lines(e), blocks.Live()) // the error that was handed over
+	free(e)
+	println(blocks.Live())
+}

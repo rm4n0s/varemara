@@ -428,6 +428,13 @@ func Build(pkgs []Package) *Graph {
 				g.addType(named)
 			}
 		}
+		// What the package made of the generic declarations of others in the mode of an editor.
+		for _, inst := range p.Info.MadeFuncs {
+			g.instance(inst)
+		}
+		for _, named := range p.Info.MadeTypes {
+			g.addType(named)
+		}
 		g.addStructs(p.Info)
 	}
 

@@ -1,0 +1,118 @@
+package control
+
+import (
+	"strings"
+	"testing"
+)
+
+// read gives the valve a line of text.
+func read(v *Valve, line string) int32 cant {
+	text := strings.Bytes(line)
+	defer free(text)
+	return try v.Reading(text)
+}
+
+// newValve returns a valve in the memory of the test.
+func newValve() Valve { return NewValve(5, context.temp) }
+
+func TestFilter(t *testing.T) {
+	f := NewFilter(3, context.temp)
+	for i, step := range [...]struct{ in, want int32 }{
+		{10, 10}, {20, 20}, {30, 20}, {4000, 30}, {31, 31}, {0, 31}, {32, 31}, {33, 32},
+	} {
+		if got := f.Add(step.in); got != step.want {
+			t.Errorf("step %d: Add(%d) = %d, want %d", i, step.in, got, step.want)
+		}
+	}
+}
+
+// The valve opens at OpenAt and closes at CloseAt, and between the two it stays.
+func TestLimits(t *testing.T) {
+	v := NewValve(1, context.temp)
+	if !v.Open() {
+		t.Error("the valve is closed before the first reading")
+	}
+	for i, step := range [...]struct {
+		line string
+		open bool
+	}{
+		{"2501", true}, {"2500", false}, {"2501", false}, {"2999", false},
+		{"3000", true}, {"2999", true}, {"2501", true}, {"2500", false},
+	} {
+		_, err := read(&v, step.line)
+		if err != nil {
+			t.Fatalf("step %d: %s", i, err.Route())
+		}
+		if v.Open() != step.open {
+			t.Errorf("step %d: open is %v after %s", i, v.Open(), step.line)
+		}
+	}
+}
+
+// One wrong reading among good ones does not open the valve.
+func TestOutlier(t *testing.T) {
+	v := newValve()
+	for _, line := range [...]string{"2000", "2010", "4095", "2020", "2030"} {
+		p, err := read(&v, line)
+		if err != nil {
+			t.Fatal(err.Route())
+		}
+		if v.Open() || p > 2100 {
+			t.Errorf("after %s the pressure is %d, open is %v", line, p, v.Open())
+		}
+	}
+}
+
+// A reading may be missing MaxMissed times in a row. With the next one the valve opens,
+// and it stays open until a pressure closes it.
+func TestMissed(t *testing.T) {
+	v := newValve()
+	_, err := read(&v, "2000")
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	for i := range MaxMissed + 3 {
+		v.Missed()
+		if v.Open() != (i >= MaxMissed) {
+			t.Errorf("open is %v after %d missed", v.Open(), i+1)
+		}
+	}
+	_, err = read(&v, "2000")
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	if v.Open() {
+		t.Error("a good reading leaves the valve open")
+	}
+	v.Missed()
+	if v.Open() {
+		t.Error("the count did not start again")
+	}
+}
+
+// Each wrong line is an error with its way, and counts as missed.
+func TestWrongLines(t *testing.T) {
+	v := newValve()
+	_, err := read(&v, "4095")
+	if err != nil {
+		t.Errorf("the largest reading: %s", err.Route())
+	}
+	_, err = read(&v, "4096")
+	if !err.HasRoute(Valve.Reading->parse.OutOfRange) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	_, err = read(&v, "")
+	if !err.HasRoute(Valve.Reading->parse.NoReading) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	for _, line := range [...]string{"12x", "/", ":", "-5"} {
+		v = newValve()
+		_, err = read(&v, line)
+		if !err.HasRoute(Valve.Reading->parse.NotANumber) {
+			t.Errorf("%q: unexpected path: %s", line, err.Route())
+		}
+		if v.missed != 1 {
+			t.Errorf("%q: %d missed", line, v.missed)
+		}
+	}
+}

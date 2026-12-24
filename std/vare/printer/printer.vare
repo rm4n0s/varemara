@@ -20,6 +20,7 @@ import (
 	"unicode"
 	"unsafe"
 	"vare/ast"
+	"vare/parser"
 	"vare/scanner"
 	"vare/token"
 )
@@ -493,7 +494,7 @@ func (p *printer) print(args ...any) {
 			data = s
 			// some keywords followed by a newline imply a semicolon
 			switch x {
-			case token.Break, token.Continue, token.Fallthrough, token.Return,
+			case token.Break, token.Continue, token.Fallthrough, token.Return, token.Cant, token.Context,
 				token.Inc, token.Dec, token.RParen, token.RBrack, token.RBrace:
 				impliedSemi = true
 			}
@@ -761,6 +762,9 @@ func Fprint(w io.Writer, file *scanner.File, tree *ast.File, a mem.Allocator = c
 	arena := newArena(64*mem.KB, a)
 	defer arena.Destroy()
 	scratch := arena.Allocator()
+	// What outlives the arena is made with the allocator of the caller: the error of a fail
+	// statement, and what w keeps.
+	outer := context.allocator
 	context.allocator = scratch
 
 	all := tree.Comments
@@ -770,6 +774,7 @@ func Fprint(w io.Writer, file *scanner.File, tree *ast.File, a mem.Allocator = c
 	p.init(file, all, make(map[ast.Node]int, scratch), a)
 	p.printNode(tree, comments)
 	if p.tooDeep {
+		context.allocator = outer
 		fail TooDeep("tree is nested too deeply to print")
 	}
 
@@ -784,16 +789,64 @@ func Fprint(w io.Writer, file *scanner.File, tree *ast.File, a mem.Allocator = c
 	tw := tabwriter.NewWriter(&tr, 0, tabwidth, 1, ' ', tabwriter.DiscardEmptyColumns|tabwriter.TabIndent, scratch)
 	defer tw.Free()
 	if _, err := tw.Write(p.output[:]); err != nil {
+		context.allocator = outer
 		fail PrintWriteFailed("tree cannot be written")
 	}
 	if err := tw.Flush(); err != nil {
+		context.allocator = outer
 		fail PrintWriteFailed("tree cannot be written")
 	}
 	text := tr.out[:]
+	context.allocator = outer
 	n, err := w.Write(text)
 	if err != nil || n != len(text) {
 		fail PrintWriteFailed("tree cannot be written")
 	}
+}
+
+// maxRounds is how often Format prints a text before it gives up on one that changes each time.
+const maxRounds = 10
+
+// Format returns the text that formatting the file gives: the one that Fprint makes of tree, or,
+// when Fprint makes another one of that text again, the one that stays as it is, so that
+// formatting twice gives the same (SPEC §25.1). file is the file that tree was parsed from,
+// without a mistake.
+//
+// The printer knows the places of the tokens that the tree has, and a comment beside one that it
+// has not ("[ // c" of a "[]int") may come to stand where it ends a line that must go on. Format
+// parses what it made, and fails with the tag Broken when that has a mistake: such a file is left
+// as it is, and so is one whose text still changes after ten rounds. It fails with TooDeep as
+// Fprint does.
+//
+// Allocates: the text is new memory of a, which the caller frees with free(s, a).
+//
+// vet:borrow file
+// vet:borrow tree
+func Format(file *scanner.File, tree *ast.File, a mem.Allocator = context.allocator) string cant TooDeep, Broken {
+	arena := newArena(64*mem.KB, a)
+	defer arena.Destroy()
+	// The context keeps its allocator: the error of a fail statement comes from it, and has to
+	// outlive the arena.
+	scratch := arena.Allocator()
+
+	for range maxRounds {
+		out := strings.NewBuilder(scratch)
+		if err := Fprint(&out, file, tree, a); err != nil { // a Builder takes every write
+			fail TooDeep("tree is nested too deeply to print")
+		}
+		text := out.String()
+		if text == strings.FromBytes(file.Content, scratch) {
+			return strings.Clone(text, a)
+		}
+		set := scanner.NewSet(scratch)
+		file = set.Add(ptr(scratch, scanner.File{Name: file.Name, Content: strings.Bytes(text, scratch)}))
+		diags := scanner.NewDiagnostics(scratch)
+		tree = parser.ParseFile(file, diags, scratch)
+		if diags.Len() > 0 {
+			fail Broken("a comment stands where the printer cannot keep it")
+		}
+	}
+	fail Broken("each round of the printer gives another text") // no source is known that does this
 }
 
 // ----------------------------------------------------------------------------

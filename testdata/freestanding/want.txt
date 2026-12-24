@@ -1,0 +1,9 @@
+the runtime without a system
+moves: ok
+compares: ok
+calls: ok
+no memory of a system: ok
+waits: ok
+threads: ok
+panic: the end
+route: kmain

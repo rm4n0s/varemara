@@ -7,13 +7,13 @@ Breakpoint 1, main.fib (n=2) at main.vare:9
 #2  0xADDR in main.fib (n=5) at main.vare:12
 #3  0xADDR in main.fib (n=6) at main.vare:12
 #4  0xADDR in main.main () at main.vare:16
-#5  0xADDR in runtime.runMain () at std/runtime/start_hosted.vare:39
-#6  0xADDR in runtime.rt0 (c=1, v=0xADDR) at std/runtime/start_hosted.vare:31
+#5  0xADDR in runtime.runMain () at std/runtime/start_hosted.vare:LINE
+#6  0xADDR in runtime.rt0 (c=1, v=0xADDR) at std/runtime/start_hosted.vare:LINE
 #7  0xADDR in _start ()
 #0  main.fib (n=2) at main.vare:9
 #1  0xADDR in main.fib (n=4) at main.vare:12
 #2  0xADDR in main.fib (n=5) at main.vare:12
-#6  0xADDR in runtime.rt0 (c=1, v=0xADDR) at std/runtime/start_hosted.vare:31
+#6  0xADDR in runtime.rt0 (c=1, v=0xADDR) at std/runtime/start_hosted.vare:LINE
 #7  0xADDR in _start ()
 #2  0xADDR in main.fib (n=5) at main.vare:12
 12		return fib(n-1) + fib(n-2)

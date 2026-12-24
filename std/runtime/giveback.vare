@@ -1,0 +1,50 @@
+package runtime
+
+import "unsafe"
+
+// GiveBack frees s, a slice that a function took from a for as long as it
+// runs, so that also an arena uses the memory again.
+//
+// The Free of an arena does nothing, and context.temp is one: a function
+// that takes a buffer from there and is called in a loop would fill it. But
+// an arena makes the block that it gave out last shorter where it is (SPEC
+// §11.4). So the block is cut to nothing first, and then freed, which is
+// what counts for every other allocator. A block that is not the last one of
+// its arena stays there until the arena is emptied.
+//
+// s starts where its block starts, and has the capacity that it was made
+// with. It is for the packages of the library.
+//
+// vet:own s
+func GiveBack[T any](s []T, a Allocator) {
+	if cap(s) == 0 {
+		return
+	}
+	var e T
+	GiveBackBlock(unsafe.Pointer(&s[:1][0]), uintptr(cap(s))*unsafe.Sizeof(e), unsafe.Alignof(e), a)
+}
+
+// GiveBackArray is [GiveBack] for a dynamic array, which knows its
+// allocator. It takes a pointer, so that a defer frees the block that the
+// array has at the end of the function and not the one that it had at the
+// defer.
+func GiveBackArray[T any](b *[dynamic]T) {
+	h := (*dynamic)(unsafe.Pointer(b))
+	if h.cap == 0 {
+		return
+	}
+	var e T
+	GiveBackBlock(h.data, uintptr(h.cap)*unsafe.Sizeof(e), unsafe.Alignof(e), h.alloc)
+	h.data, h.len, h.cap = nil, 0, 0
+}
+
+// GiveBackBlock is [GiveBack] for the block at p, which has size bytes.
+func GiveBackBlock(p unsafe.Pointer, size, align uintptr, a Allocator) {
+	if p == nil || size == 0 { // no memory of an allocator
+		return
+	}
+	if q := a.Resize(p, size, 0, align); q != nil {
+		p = q
+	}
+	a.Free(p)
+}

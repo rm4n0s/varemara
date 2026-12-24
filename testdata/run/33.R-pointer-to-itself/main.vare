@@ -1,0 +1,265 @@
+// Types that contain themselves through a pointer without a struct that has a name in
+// between: each value of them has one type in the C, wherever it was read from, and the
+// two backends do the same. (KI-1: the C did not build, and the compiler crashed for
+// most of what stands here.)
+// covers: VR-3134
+package main
+
+import (
+	"example.com/loops/ring"
+	"fmt"
+	"reflect"
+)
+
+type Loop *Loop
+
+type Pair struct{ a, b Loop }
+
+func turn(p Loop) Loop   { return *p }
+func point(p *Loop) Loop { return p }
+
+func loops() {
+	var a, b Loop
+	a = &b
+	b = &a
+	fmt.Println(a == &b, *a == &a, **a == b, turn(a) == b, point(&b) == a)
+	p := Pair{&b, a}
+	fmt.Println(p.a == p.b, *p.a == b, p == Pair{a, &b})
+	c := a
+	*c = nil
+	fmt.Println(b == nil, c == nil)
+	q := &a
+	**q = &b
+	fmt.Println(b == &b, *b == b, *q == a)
+	for i, x := range []Loop{a, &b, nil} {
+		fmt.Println(i, x == nil, x == a)
+	}
+	var v any = a
+	d, ok := v.(Loop)
+	fmt.Println(ok, d == a, reflect.TypeOf(v))
+	f := func() Loop { return &a }
+	fmt.Println(*f() == a, Loop(&a) == f())
+	switch a {
+	case nil:
+		fmt.Println("nil")
+	case &b:
+		fmt.Println("the address of b")
+	}
+	defer func(x Loop) { fmt.Println(x == &b) }(a)
+	a, b = *a, a
+	fmt.Println(a == b)
+}
+
+type P *struct {
+	next P
+	arr  [2]P
+	in   struct{ p P }
+	n    int
+}
+
+func structs() {
+	var a, b P
+	a = new(struct {
+		next P
+		arr  [2]P
+		in   struct{ p P }
+		n    int
+	})
+	b = new(struct {
+		next P
+		arr  [2]P
+		in   struct{ p P }
+		n    int
+	})
+	a.next, a.n, b.n = b, 1, 2
+	b.next = a
+	fmt.Println(a.next.n, a.next.next.n, b.next == a, a.next.next.next == b)
+	s := *a
+	s.arr[1] = a
+	a.arr[0] = b
+	a.in.p = a
+	arr, in := a.arr, a.in
+	arr[1] = in.p
+	fmt.Println(s.next == b, s.next.n, s.arr[1].arr[0].n, arr[0] == arr[1], arr[1].in.p.n, in == a.in, *a == s)
+	for i, e := range a.arr {
+		fmt.Println(i, e == nil)
+	}
+	at := &a.arr
+	for i := range at {
+		fmt.Println(at[i] == b)
+	}
+	m := map[string]P{"a": a}
+	fmt.Println(m["a"].arr[0].n, m["b"] == nil)
+	made := struct {
+		next P
+		arr  [2]P
+		in   struct{ p P }
+		n    int
+	}{b, arr, in, 5}
+	fmt.Println(made.next.n, made.arr[1].n, made.in.p.n, P(&made).n, made.arr == arr)
+	free(m)
+	free(b)
+	free(a)
+}
+
+// R leads back to itself through H, which has methods.
+type R *struct {
+	h H
+	n int
+}
+
+type H [2]R
+
+func (h *H) First() R { return h[0] }
+func (h H) Last() R   { return h[1] }
+
+func methods() {
+	x := struct {
+		h H
+		n int
+	}{n: 9}
+	var r R = &x
+	r.h[0] = r
+	r.h[0].h[1] = &x
+	fmt.Println(r.h.First().n, r.h.Last() == r, r.h.First().h.First().h[1].n)
+	f := r.h.First
+	fmt.Println(f() == r)
+}
+
+// Holder holds the array by value, and the array points to it.
+type Slots [2]*Holder
+
+type Holder struct {
+	slots Slots
+	n     int
+}
+
+type Rows [2][]Rows
+
+type Cells [2]struct {
+	rest []Cells
+	n    int
+}
+
+var kept Slots
+
+func holders() {
+	var a, b Holder
+	a.n, b.n = 1, 2
+	a.slots[0], a.slots[1] = &b, &a
+	b.slots = a.slots
+	kept = b.slots
+	fmt.Println(a.n, b.n, a.slots[0].n, a.slots[1].slots[0].n, kept[1].slots[0].n, kept == a.slots)
+	var r Rows
+	r[1] = []Rows{r, r, r}
+	r[1][2][0] = r[1][:2]
+	fmt.Println(len(r[0]), len(r[1]), len(r[1][2][0]), len(r[1][2][0][1][1]))
+	var c Cells
+	c[1].n = 3
+	c[0].rest = []Cells{c, c}
+	c[0].rest[1][0].n = 4
+	fmt.Println(c[0].rest[0][1].n, c[0].rest[1][0].n, len(c[0].rest[1][0].rest), c[1].rest == nil)
+}
+
+type A [2]*A
+
+type B *[2]B
+
+func arrays() {
+	var a, b A
+	a[0], a[1], b[0] = &b, &a, &a
+	fmt.Println(a[1] == &a, a[0][0] == &a, a[1][1][0] == &b)
+	c := *a[0]
+	fmt.Println(c[0] == &a, c[1] == nil, c == b, a == b)
+	var x, y [2]B
+	var p B = &x
+	x[0], y[1], x[1] = &y, p, p
+	fmt.Println(p[0][1] == p, p[0] == &y, p[1][1][0][0] == nil, len(p))
+}
+
+// Node has a name, and the type of the pointer to it stands above it.
+type Q *Node
+
+type Node struct {
+	next Q
+	all  [2]Q
+	n    int
+}
+
+func swap(a, b Q) (Q, Q) { return b, a }
+
+func nodes() {
+	a, b := &Node{n: 1}, &Node{n: 2}
+	a.next = b
+	a.all[1] = a
+	x, y := swap(a, b)
+	fmt.Println(a.next.n, a.all[1].all[1].n, x.n, y.next == x, *a.next == *b)
+	all := a.all
+	all[0] = b
+	fmt.Println(all[0].n, all[1] == a, all == a.all)
+}
+
+type M *N
+
+type N *M
+
+type D **D
+
+func pairs() {
+	var m M
+	var n N
+	m = &n
+	n = &m
+	fmt.Println(**m == m, *m == n, *n == m)
+	var d D
+	var e *D
+	d = &e
+	e = &d
+	fmt.Println(**d == d, *d == e, *e == d)
+
+	var rm ring.M
+	var rn ring.N
+	rm = &rn
+	rn = &rm
+	t, u := ring.Turn(rn, rm)
+	fmt.Println(t == rm, u == rn)
+	var first, last ring.Link
+	last = new(struct {
+		Next ring.Link
+		Name string
+	})
+	last.Name = "last"
+	first = new(struct {
+		Next ring.Link
+		Name string
+	})
+	first.Next = last
+	ring.First = first
+	fmt.Println(ring.Last(ring.First).Name, ring.First.Next == last)
+	free(first)
+	free(last)
+}
+
+type Box[T any] struct{ v T }
+
+func (b *Box[T]) Get() T { return b.v }
+
+func same[T comparable](x, y T) bool { return x == y }
+
+func generics() {
+	var a, b Loop
+	a = &b
+	x := Box[Loop]{&b}
+	fmt.Println(x.Get() == a, same(x.v, a), same[Loop](&a, a))
+}
+
+func main() {
+	loops()
+	structs()
+	methods()
+	holders()
+	arrays()
+	nodes()
+	pairs()
+	generics()
+}

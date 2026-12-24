@@ -9,6 +9,7 @@ package xml
 import (
 	"mem"
 	"reflect"
+	"runtime"
 	"strings"
 )
 
@@ -311,6 +312,7 @@ func lookupXMLName(c *typeCache, typ reflect.Type) (xmlname *fieldInfo) {
 func addFieldInfo(c *typeCache, typ reflect.Type, tinfo *typeInfo, newf *fieldInfo) cant TagPath {
 	mm := c.memory()
 	conflicts := make([dynamic]int, 0, 0, context.temp)
+	defer runtime.GiveBackArray(&conflicts)
 Loop:
 	// First, figure all conflicts. Most working code will have none.
 	for i := range tinfo.fields {

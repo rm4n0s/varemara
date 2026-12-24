@@ -38,6 +38,38 @@ func unused() int { return a + d + e }
 	}
 }
 
+// TestInitOrderConstants: a variable whose value needs a constant, itself
+// or through a function, waits for nothing (go.dev/issue/66575). The
+// constant counted as something to wait for, so a later variable that
+// needs nothing came first.
+func TestInitOrderConstants(t *testing.T) {
+	tests := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{"through a function, the constant last", "var a = f()\nvar b = g()\nconst c = 1\nfunc f() int { return c }\nfunc g() int { return 2 }", "a b"},
+		{"the constant itself", "var a = c + g()\nvar b = g()\nconst c = 1\nfunc g() int { return 2 }", "a b"},
+		{"a constant that needs a constant", "var a = f()\nvar b = g()\nconst c = d + 1\nconst d = 1\nfunc f() int { return c }\nfunc g() int { return 2 }", "a b"},
+		{"a variable is still waited for", "var a = f()\nvar b = g()\nconst c = 1\nfunc f() int { return c + b }\nfunc g() int { return 2 }", "b a"},
+		{"the constant first", "const c = 1\nvar a = f()\nvar b = g()\nfunc f() int { return c }\nfunc g() int { return 2 }", "a b"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			res := mustCheck(t, "package p\n\n"+tt.src+"\n")
+			var order []string
+			for _, init := range res.Info.InitOrder {
+				for _, v := range init.Lhs {
+					order = append(order, v.Name())
+				}
+			}
+			if got := strings.Join(order, " "); got != tt.want {
+				t.Errorf("initialization order: %s, want %s", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestInitCyclesThroughFunctions(t *testing.T) {
 	tests := []struct {
 		name string

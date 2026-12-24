@@ -5,7 +5,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -216,7 +215,7 @@ func TestBuildTests(t *testing.T) {
 		t.Fatal(err)
 	}
 	code = lineDirectives.ReplaceAll(code, nil)
-	prefix := symbolPrefix("", runtime.GOOS)
+	prefix := symbolPrefix(targetOf("", ""))
 	for _, want := range []string{
 		"\nint32_t runtime_JumpSave(runtime_JumpBuf *buf) __asm__(\"" + prefix + "_setjmp\") __attribute__((returns_twice));\n",
 		"\nvoid runtime_Jump(runtime_JumpBuf *buf, int32_t value) __asm__(\"" + prefix + "longjmp\");\n",
@@ -249,7 +248,11 @@ func TestSymbolPrefix(t *testing.T) {
 		{"darwin/arm64", "darwin", "_"},
 		{TargetFreestanding, "darwin", ""},
 	} {
-		if got := symbolPrefix(tt.target, tt.host); got != tt.want {
+		target := tt.target
+		if target == "" {
+			target = tt.host + "/arm64"
+		}
+		if got := symbolPrefix(targetOf(target, "")); got != tt.want {
 			t.Errorf("symbolPrefix(%q, %q) = %q, want %q", tt.target, tt.host, got, tt.want)
 		}
 	}

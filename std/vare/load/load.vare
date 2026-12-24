@@ -45,18 +45,6 @@ const EnvStd = "VAREMARA_STD"
 // modules of a build lie (SPEC §25).
 const EnvCompiler = "VAREMARA"
 
-// The layers to the system (SPEC §16.6). A file whose name ends in "_<layer>.vare" belongs
-// only to a build with that layer.
-const (
-	LayerLibc         = "libc"
-	LayerLinux        = "linux"
-	LayerFreestanding = "freestanding"
-)
-
-// hostedSuffix is the end of the name of a file that belongs to every build for an
-// operating system, whatever its layer.
-const hostedSuffix = "_hosted"
-
 // A Module is a tree of directories whose packages share the start of their import paths
 // (SPEC §4.1).
 type Module struct {
@@ -148,8 +136,11 @@ type typedExpr struct {
 // A Config says where Load finds the packages that are not in the module. The zero Config
 // is the one of a build for the C library, with the library that VAREMARA_STD names.
 type Config struct {
-	Std   string // the directory of the standard library; the one of VAREMARA_STD when empty
-	Layer string // the layer to the system; LayerLibc when empty
+	Std    string   // the directory of the standard library; the one of VAREMARA_STD when empty
+	Target string   // what the program is for, "<system>/<processor>" of Targets; the machine of the compiler when empty
+	Tags   []string // the user's words that are true in the lines //vare:build (SPEC §24.4), as ParseTags returns them
+	Test   bool     // the word test is true in those lines, as in the program of LoadTest
+	Layer  string   // the layer to the system; LayerLibc when empty, LayerFreestanding for a target without a system
 
 	// Compiler is the compiler that says where the modules of a build lie, for a module whose
 	// vare.mod requires others; the one of VAREMARA when empty.
@@ -171,6 +162,13 @@ type Config struct {
 	// syntax, the checker goes on past a mistake (types.Config.IDE), and the route literals are not
 	// checked against the call graph.
 	IDE bool
+}
+
+// target returns what the program of the configuration is built for.
+func (c *Config) target() Target {
+	t := targetOf(c.Target, c.Layer)
+	t.Tags, t.Test = c.Tags, c.Test
+	return t
 }
 
 // A Cache gives Load what an earlier load made (step 45.1). Load asks Reuse once for every
@@ -227,7 +225,7 @@ func (c *Config) Load(path string, set *scanner.Set, diags *scanner.Diagnostics,
 		diags:    diags,
 		mod:      mod,
 		std:      c.Std,
-		layer:    c.Layer,
+		target:   c.target(),
 		compiler: c.Compiler,
 		pkgs:     make(map[string]*Package, a),
 		relative: !filepath.IsAbs(path),
@@ -241,9 +239,6 @@ func (c *Config) Load(path string, set *scanner.Set, diags *scanner.Diagnostics,
 	}
 	if ld.compiler == "" {
 		ld.compiler = os.Getenv(EnvCompiler)
-	}
-	if ld.layer == "" {
-		ld.layer = LayerLibc
 	}
 
 	// The package at path. Its import path is that of its directory in the module.
@@ -376,11 +371,13 @@ func validImportPath(path string) bool {
 
 // A loader is the state of one Load.
 type loader struct {
-	set   *scanner.Set
-	diags *scanner.Diagnostics
-	mod   *Module
-	std   string // the directory of the standard library
-	layer string
+	set    *scanner.Set
+	diags  *scanner.Diagnostics
+	mod    *Module
+	std    string // the directory of the standard library
+	target Target
+	wrong  map[string]bool          // the directories with a file whose name or line //vare:build is wrong, which was reported
+	read   map[string]*scanner.File // the files that were read to look at their line //vare:build, by the names that they are read with; nil for a load with a Cache
 
 	compiler string // the compiler that says where the modules of the build lie
 	deps     []Dep  // the modules of the build that are not the program's, once asked for
@@ -659,7 +656,7 @@ func (ld *loader) load(importPath string, pos scanner.Pos, from *Package) *Packa
 			return nil
 		}
 		names := try ld.sources(q.Dir)
-		if len(names) == 0 {
+		if len(names) == 0 && !ld.hasWrong(q.Dir) {
 			ld.diags.Add(pos, "package %s not found: no source files in %s", importPath, q.Dir)
 			ld.pkgs[importPath] = nil
 			return nil
@@ -680,7 +677,7 @@ func (ld *loader) load(importPath string, pos scanner.Pos, from *Package) *Packa
 		ld.syntaxErrors = true
 	}
 	q.Name = packageName(q.Files)
-	if ld.layer == LayerFreestanding && hosted(q.Files) {
+	if ld.target.Layer == LayerFreestanding && hosted(q.Files) {
 		ld.diags.Add(pos, "package %s is not available for freestanding: it needs an operating system (SPEC §13.1)", importPath)
 		ld.pkgs[importPath] = nil
 		return nil
@@ -852,38 +849,6 @@ func internalRule(importPath, from string, std bool) string {
 	return ""
 }
 
-// wanted reports whether a file with the name given is a source file of a build with the
-// loader's layer to the system; a test file never is.
-//
-// vet:borrow name
-func (ld *loader) wanted(name string) bool {
-	return !strings.HasSuffix(name, TestSuffix) && ld.wantedTest(name)
-}
-
-// wantedTest is wanted for a package with its test files: the layer of one of those is in its name
-// before "_test" (LoadTest).
-//
-// vet:borrow name
-func (ld *loader) wantedTest(name string) bool {
-	if strings.HasPrefix(name, ".") || !strings.HasSuffix(name, SourceExt) {
-		return false
-	}
-	return ld.ofLayer(strings.TrimSuffix(strings.TrimSuffix(name, SourceExt), outerSuffix))
-}
-
-// ofLayer reports whether a file belongs to a build with the loader's layer to the system,
-// by its name without its ending.
-//
-// vet:borrow base
-func (ld *loader) ofLayer(base string) bool {
-	for _, layer := range [...]string{LayerLibc, LayerLinux, LayerFreestanding} {
-		if strings.HasSuffix(base, cat("_", layer)) {
-			return layer == ld.layer
-		}
-	}
-	return !strings.HasSuffix(base, hostedSuffix) || ld.layer != LayerFreestanding
-}
-
 // hosted reports whether one of the files has //vare:hosted above its package clause: the
 // package is for programs on an operating system.
 //
@@ -915,10 +880,8 @@ func (ld *loader) sources(path string, tests bool = false) []string cant Package
 		fail PackageReadFailed("the package cannot be read", path: path)
 	}
 	var names []string
-	for _, entry := range entries {
-		if !entry.IsDir() && (ld.wanted(entry.Name()) || tests && ld.wantedTest(entry.Name())) {
-			names = appendTo(names, a, filepath.JoinIn(a, path, entry.Name()))
-		}
+	for _, name := range ld.listed(path, path, entries, tests) {
+		names = appendTo(names, a, filepath.JoinIn(a, path, name))
 	}
 	sort.Strings(names)
 	return names
@@ -927,16 +890,17 @@ func (ld *loader) sources(path string, tests bool = false) []string cant Package
 // parse parses the package at path on the disk, into the memory of a.
 func (ld *loader) parse(path string, a mem.Allocator = context.allocator) []*ast.File cant {
 	names := try ld.sources(path)
-	try needFiles(names, path)
+	try ld.needFiles(names, path)
 	return try ld.parseNames(names, nil, a)
 }
 
-// needFiles fails with the tag NoSourceFiles for a directory that has no source file.
+// needFiles fails with the tag NoSourceFiles for a directory that has no source file, unless one with a
+// wrong name was reported.
 //
 // vet:borrow names
 // vet:borrow path
-func needFiles(names []string, path string) cant NoSourceFiles {
-	if len(names) == 0 {
+func (ld *loader) needFiles(names []string, path string) cant NoSourceFiles {
+	if len(names) == 0 && !ld.hasWrong(path) {
 		fail NoSourceFiles("no source files in the directory", path: path)
 	}
 }
@@ -974,6 +938,9 @@ func (ld *loader) parseNames(names, shown []string, a mem.Allocator = context.al
 // vet:borrow name
 func (ld *loader) readSource(name string) *scanner.File cant PackageReadFailed {
 	a := context.allocator
+	if file := ld.read[name]; file != nil {
+		return file
+	}
 	if text, ok := ld.overlay[name]; ok {
 		return ptr(a, scanner.File{Name: strings.Clone(name, a), Content: strings.Bytes(text, a)})
 	}
@@ -997,17 +964,15 @@ func (ld *loader) parseStd(importPath string, pa mem.Allocator = context.allocat
 		return nil, false // no such directory: no such package
 	}
 	var names, shown []string
-	for _, entry := range entries {
-		if !entry.IsDir() && ld.wanted(entry.Name()) {
-			names = appendTo(names, a, filepath.JoinIn(a, dir, entry.Name()))
-			shown = appendTo(shown, a, cat("std/", importPath, "/", entry.Name()))
-		}
+	for _, name := range ld.listed(dir, cat("std/", importPath), entries, false) {
+		names = appendTo(names, a, filepath.JoinIn(a, dir, name))
+		shown = appendTo(shown, a, cat("std/", importPath, "/", name))
 	}
 	for i := range shown {
 		shown[i] = strings.Clone(shown[i], a)
 	}
 	files := try ld.parseNames(names, shown, pa)
-	return files, len(files) > 0
+	return files, len(files) > 0 || ld.hasWrong(dir)
 }
 
 // check runs the checker over the package p, once: with what it imports, and with the

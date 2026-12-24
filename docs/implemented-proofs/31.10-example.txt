@@ -1,0 +1,601 @@
+Step 31.10: an example with the safety profile, the guides, version 0.12.1
+==========================================================================
+
+$ varemara version
+varemara 0.12.1
+backends and their targets:
+1. The example: a controller without an operating system that asks for the profile.
+
+$ cat examples/safety/vare.mod
+module safety
+
+// The rules of SPEC §22.8, for this program and every package that goes into it.
+profile safety
+
+$ cat examples/safety/safety.vare
+// A controller with the safety profile (SPEC §22.8): it reads the pressure in a vessel
+// from a sensor, filters the readings and opens a valve while the pressure is high. It
+// runs on a machine without an operating system, takes all of its memory while it starts,
+// and has a handler that opens the valve when the program cannot go on. What it decides is
+// in the package control, whose tests run on the machine of the programmer. README.md says
+// how it is built, run and tested.
+package main
+
+import (
+	"mem"
+	"runtime"
+
+	"safety/control"
+)
+
+const (
+	// window is how many readings the filter looks at.
+	window = 5
+	// maxLine is the longest line that the sensor sends.
+	maxLine = 32
+	// cycleBytes is the memory for one reading: its line, and an error with its route.
+	cycleBytes = 2048
+)
+
+var (
+	// memory is all that the program has. Nothing is asked of the system: there is none.
+	memory [4096]byte
+	fixed  mem.Fixed
+	// cycle is the memory of one reading, which starts empty with the next.
+	cycle *mem.Arena
+	// valve decides whether the valve is open.
+	valve control.Valve
+	// panicText has the text of a panic: memory that is there before anything goes wrong.
+	panicText [512]byte
+)
+
+// kmain is called by boot_amd64.s. A program without an operating system has no main, so
+// it ends its start itself: with runtime.SealStart, behind which nothing gives memory but
+// the allocators that were made before.
+//
+//vare:export
+//vare:startup
+func kmain() {
+	setValve(true) // until the first reading says that it can be closed
+	initSerial()
+	makeMemory()
+	context.allocator = cycle
+	context.temp = cycle
+	runtime.SealStart()
+
+	print("controller started\n")
+	for step() {
+		cycle.Reset()
+	}
+	setValve(true)
+	print("controller stopped, valve open\n")
+	outb(exit, 0x10)
+	halt()
+}
+
+// makeMemory divides the memory: what stays for good, and what one reading needs.
+//
+//vare:startup
+func makeMemory() {
+	fixed = mem.NewFixed(memory[:])
+	valve = control.NewValve(window, &fixed)
+	cycle = mem.NewArena(cycleBytes, &fixed)
+}
+
+// step reads one line, sets the valve and says what it did. It returns false when the
+// line is a dot alone, with which the sensor signs off.
+func step() bool {
+	line, err := readLine()
+	if err == nil && len(line) == 1 && line[0] == '.' {
+		return false
+	}
+	pressure := int32(0)
+	if err == nil {
+		pressure, err = valve.Reading(line)
+	} else {
+		valve.Missed()
+	}
+	setValve(valve.Open())
+	if err != nil {
+		print("error ")
+		print(string(err.Route()))
+	} else {
+		print("pressure ")
+		printNumber(pressure)
+	}
+	if valve.Open() {
+		print(", valve open\n")
+	} else {
+		print(", valve closed\n")
+	}
+	return true
+}
+
+// readLine reads up to the end of a line. One that is too long is read to its end and is
+// an error.
+//
+// Allocates: the line is memory of the cycle.
+func readLine() []byte cant LineTooLong {
+	line := make([]byte, maxLine)
+	n := 0
+	for c := get(); c != '\n'; c = get() {
+		if n < len(line) {
+			line[n] = c
+		}
+		n++
+	}
+	if n > len(line) {
+		fail LineTooLong("the sensor sent a line that is too long", bytes: n)
+	}
+	return line[:n]
+}
+
+// onPanic is what the program does when it cannot go on: it opens the valve first, then it
+// says what happened, and stops the processor.
+//
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	setValve(true)
+	n := p.Text(panicText[:])
+	for _, c := range panicText[:n] {
+		put(c)
+	}
+	outb(exit, 1)
+	halt()
+}
+
+$ cat examples/safety/control/control.vare
+// Package control decides when the valve of a vessel is open. It knows nothing of the
+// machine: it takes lines of text and answers with a number and a bool, so that its tests
+// run on any system.
+package control
+
+import "mem"
+
+const (
+	// MaxPressure is the largest number that the sensor can send: it has 12 bits.
+	MaxPressure = 4095
+	// OpenAt is the pressure at which the valve opens.
+	OpenAt = 3000
+	// CloseAt is the pressure at which an open valve closes again. It is lower than
+	// OpenAt, so that the valve does not move with each small change.
+	CloseAt = 2500
+	// MaxMissed is how many readings in a row may be missing or wrong. With the next one
+	// the valve opens: the pressure is not known any more.
+	MaxMissed = 2
+)
+
+// A Valve is the state of the controller.
+type Valve struct {
+	filter Filter
+	open   bool
+	missed int
+}
+
+// NewValve returns an open valve whose filter looks at the last window readings.
+//
+// Allocates: the memory of the filter, for good.
+func NewValve(window int, a mem.Allocator = context.allocator) Valve {
+	return Valve{filter: NewFilter(window, a), open: true}
+}
+
+// Open says whether the valve is open.
+func (v *Valve) Open() bool { return v.open }
+
+// Reading takes one line of the sensor and returns the filtered pressure. A line that is
+// no pressure is an error, and counts as missed.
+func (v *Valve) Reading(line []byte) int32 cant {
+	p, err := parse(line)
+	if err != nil {
+		v.Missed()
+		fail err
+	}
+	v.missed = 0
+	p = v.filter.Add(p)
+	if p >= OpenAt {
+		v.open = true
+	} else if p <= CloseAt {
+		v.open = false
+	}
+	return p
+}
+
+// Missed says that a reading did not come. After more than MaxMissed in a row the valve
+// opens.
+func (v *Valve) Missed() {
+	if v.missed <= MaxMissed {
+		v.missed++
+	}
+	if v.missed > MaxMissed {
+		v.open = true
+	}
+}
+
+// parse reads a pressure: decimal digits alone.
+func parse(line []byte) int32 cant NoReading, NotANumber, OutOfRange {
+	if len(line) == 0 {
+		fail NoReading("the line is empty")
+	}
+	n := int32(0)
+	for i, c := range line {
+		if c < '0' || c > '9' {
+			fail NotANumber("a reading has digits alone", at: i)
+		}
+		n = n*10 + int32(c-'0')
+		if n > MaxPressure {
+			fail OutOfRange("the sensor cannot send this", max: MaxPressure)
+		}
+	}
+	return n
+}
+
+2. Built natively with -checked, -stack-limit 6144 and -flow, and started in the emulator with readings.txt.
+
+$ paste readings.txt
+2100|2150|4095|2200|2300|2900|3050|3100|3200|3150|2700|2600|2450|2400|12x4|2380|9999||2390, and more than a line may have|2300|2310|2290|2280|2270|.
+
+$ examples/safety/run.sh -flow flow.json
+not checked: the validator comes with step 30.8
+controller started
+pressure 2100, valve closed
+pressure 2150, valve closed
+pressure 2150, valve closed
+pressure 2200, valve closed
+pressure 2200, valve closed
+pressure 2300, valve closed
+pressure 2900, valve closed
+pressure 2900, valve closed
+pressure 3050, valve open
+pressure 3100, valve open
+pressure 3100, valve open
+pressure 3100, valve open
+pressure 2700, valve open
+pressure 2600, valve open
+error Valve.Reading->parse.NotANumber, valve open
+pressure 2450, valve closed
+error Valve.Reading->parse.OutOfRange, valve closed
+error Valve.Reading->parse.NoReading, valve closed
+error readLine.LineTooLong, valve open
+pressure 2400, valve closed
+pressure 2380, valve closed
+pressure 2310, valve closed
+pressure 2300, valve closed
+pressure 2290, valve closed
+controller stopped, valve open
+exit code 0
+
+$ (what the valve was set to: 1 is open)
+   1   0   0   0   0   0   0   0   0   1   1   1   1   1   1   1
+   0   0   0   1   0   0   0   0   0   1
+
+$ (what is in flow.json)
+checked True - addresses executable - cycles [] - functions 143
+main.printNumber safety/io.vare 64 loops [(67, 10), (75, None)]
+
+3. Through C, with gcc and clang: the same bytes.
+
+$ CC=gcc examples/safety/run-c.sh | cmp - examples/safety/want.txt
+no difference
+$ (what the valve was set to: 1 is open)
+   1   0   0   0   0   0   0   0   0   1   1   1   1   1   1   1
+   0   0   0   1   0   0   0   0   0   1
+
+$ CC=clang examples/safety/run-c.sh | cmp - examples/safety/want.txt
+no difference
+$ (what the valve was set to: 1 is open)
+   1   0   0   0   0   0   0   0   0   1   1   1   1   1   1   1
+   0   0   0   1   0   0   0   0   0   1
+
+4. The most stack that it can use, for both backends, and a build whose limit is too small.
+
+$ varemara stack -target freestanding/amd64 -checked -backend native examples/safety
+entry       bytes   deepest path
+vr_init       160   runtime.initPackages->runtime.runMain
+kmain        6040   kmain->step->control.Valve.Reading->control.parse->runtime.newError->runtime.newRecord->mem.Fixed.Alloc->mem.Zero->runtime.MemZero->runtime.memZero->runtime.fill->runtime.panicCheck->runtime.raise->runtime.callHandler->onPanic->runtime.Panic.Text->runtime.Panic.writeText->runtime.Panic.writeRoute->runtime.ste
+frames: as the native backend writes them, in the checked mode
+taken as written: halt (//vare:stack 0), inb (//vare:stack 0), outb (//vare:stack 0), runtime.halt (//vare:stack 0)
+not counted: what the system or the processor puts on the stack at the entry, at an interrupt and at a signal
+exit code 0
+
+$ varemara stack -target freestanding/amd64 -checked -backend c -cc gcc examples/safety
+entry       bytes   deepest path
+vr_init      1872   runtime.initPackages->runtime.runMain
+kmain        9016   kmain->makeMemory->control.NewValve->control.NewFilter->runtime.makeSlice->runtime.alloc->runtime.tryAlloc->mem.Fixed.Alloc->mem.Zero->runtime.MemZero->runtime.memZero->runtime.fill->runtime.panicCheck->runtime.raise->runtime.callHandler->onPanic->runtime.Panic.Text->runtime.Panic.writeText->runtime.Panic.wri
+frames: as the C compiler reports them: gcc (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3), with -std=c11 -pedantic-errors -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wmissing-prototypes -fno-strict-aliasing -ffp-contract=off -fno-builtin -Wno-unknown-warning-option -Wno-infinite-recursion -Wno-dangling-pointer -Wno-type-lim
+taken as written: halt (//vare:stack 0), inb (//vare:stack 0), outb (//vare:stack 0), runtime.halt (//vare:stack 0)
+not counted: what the system or the processor puts on the stack at the entry, at an interrupt and at a signal
+exit code 0
+
+$ varemara stack -target freestanding/amd64 -checked -backend c -cc clang examples/safety
+entry       bytes   deepest path
+vr_init      1907   runtime.initPackages->runtime.runMain
+kmain        8931   kmain->makeMemory->control.NewValve->control.NewFilter->runtime.makeSlice->runtime.alloc->runtime.tryAlloc->mem.Fixed.Alloc->mem.Zero->runtime.MemZero->runtime.memZero->runtime.fill->runtime.panicCheck->runtime.raise->runtime.callHandler->onPanic->runtime.Panic.Text->runtime.Panic.writeText->runtime.Panic.wri
+frames: as the C compiler reports them: clang version 23.1.6 (Fedora 23.1.6-1.fc45), with -std=c11 -pedantic-errors -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wmissing-prototypes -fno-strict-aliasing -ffp-contract=off -fno-builtin -Wno-unknown-warning-option -Wno-infinite-recursion -Wno-dangling-pointer -Wno-type-limi
+taken as written: halt (//vare:stack 0), inb (//vare:stack 0), outb (//vare:stack 0), runtime.halt (//vare:stack 0)
+not counted: what the system or the processor puts on the stack at the entry, at an interrupt and at a signal
+exit code 0
+
+$ varemara build -target freestanding/amd64 -checked -backend native -stack-limit 4096 -o x.o examples/safety
+examples/safety/safety.vare:43:6: -stack-limit 4096: kmain can need 6040 bytes of the stack: kmain->step->control.Valve.Reading->control.parse->runtime.newError->runtime.newRecord->mem.Fixed.Alloc->mem.Zero->runtime.MemZero->runtime.memZero->runtime.fill->runtime.panicCheck->runtime.raise->runtime.callHandler->onPanic->runtime.Panic.Text->runtime.Panic.writeText->runtime.Panic.writeRoute->runtime.stepName->runtime.stringEqual->runtime.memCompare->runtime.panicCheck->runtime.newPanic->runtime.atomicCompareAndSwapUint32
+exit code 1
+
+5. An arena without room for a line (cycleBytes = 16 in a copy): the handler opens the valve and says what happened. The script ends with 1, since the emulator ended with another code.
+
+$ copy/run.sh
+not checked: the validator comes with step 30.8
+controller started
+panic: out of memory
+route: kmain->step->readLine
+exit code 1
+
+$ (what the valve was set to: 1 is open)
+   1   1
+
+6. The tests of what it decides, on this machine.
+
+$ varemara test -covermode mcdc -coverprofile cov examples/safety/control
+PASS
+coverage: 100.0% of statements, 81.8% of decisions, 84.6% of conditions (MC/DC)
+ok  	safety/control
+exit code 0
+
+$ varemara cover -uncovered cov
+safety/control/control.vare:73:2: decision was never false: for i, c := range line
+safety/control/filter.vare:27:2: decision was never false: for i := range f.count
+exit code 0
+
+7. The tests:
+
+$ go test -v ./internal/e2e -run TestSafety
+--- PASS: TestSafety
+    --- PASS: TestSafety/native
+    --- PASS: TestSafety/gcc
+    --- PASS: TestSafety/gcc,_release
+    --- PASS: TestSafety/gcc,_strict
+    --- PASS: TestSafety/clang
+    --- PASS: TestSafety/clang,_release
+    --- PASS: TestSafety/clang,_strict
+    safety_test.go:158: run.sh: exit status 1
+    safety_test.go:158: run-c.sh: exit status 1
+    safety_test.go:158: run-c.sh: exit status 1
+    safety_test.go:158: run-c.sh: exit status 1
+    safety_test.go:158: run-c.sh: exit status 1
+    safety_test.go:158: run-c.sh: exit status 1
+    safety_test.go:158: run-c.sh: exit status 1
+--- PASS: TestSafetyPanic
+    --- PASS: TestSafetyPanic/native
+    --- PASS: TestSafetyPanic/gcc
+    --- PASS: TestSafetyPanic/gcc,_release
+    --- PASS: TestSafetyPanic/gcc,_strict
+    --- PASS: TestSafetyPanic/clang
+    --- PASS: TestSafetyPanic/clang,_release
+    --- PASS: TestSafetyPanic/clang,_strict
+--- PASS: TestSafetyLimit
+    --- PASS: TestSafetyLimit/native
+    --- PASS: TestSafetyLimit/gcc
+ok  	github.com/rm4n0s/varemara/internal/e2e
+
+$ go test -v ./internal/e2e -parallel 3 -run TestVaremaraTests$/^packages$/^examples$/^safety$
+--- PASS: TestVaremaraTests
+    --- PASS: TestVaremaraTests/packages
+        --- PASS: TestVaremaraTests/packages/examples/safety/control
+            --- PASS: TestVaremaraTests/packages/examples/safety/control/native
+            --- PASS: TestVaremaraTests/packages/examples/safety/control/gcc
+            --- PASS: TestVaremaraTests/packages/examples/safety/control/gcc-sanitize
+            --- PASS: TestVaremaraTests/packages/examples/safety/control/gcc-release
+            --- PASS: TestVaremaraTests/packages/examples/safety/control/clang
+            --- PASS: TestVaremaraTests/packages/examples/safety/control/clang-sanitize
+            --- PASS: TestVaremaraTests/packages/examples/safety/control/clang-release
+            --- PASS: TestVaremaraTests/packages/examples/safety/control/native-libc
+            --- PASS: TestVaremaraTests/packages/examples/safety/control/gcc-strict
+            --- PASS: TestVaremaraTests/packages/examples/safety/control/clang-strict
+            --- PASS: TestVaremaraTests/packages/examples/safety/control/gcc-strict-sanitize
+            --- PASS: TestVaremaraTests/packages/examples/safety/control/native-checked
+            --- PASS: TestVaremaraTests/packages/examples/safety/control/gcc-checked
+ok  	github.com/rm4n0s/varemara/internal/e2e
+
+$ go test -v ./docs -p 1 -parallel 2 -run TestClaims|TestFindClaims|TestCode/^(GUIDE.md:(24[89]|25|26)|AI_GUIDE.md:1[56])
+--- PASS: TestClaims
+--- PASS: TestFindClaims
+--- PASS: TestCode
+    --- PASS: TestCode/AI_GUIDE.md:168
+    --- PASS: TestCode/GUIDE.md:259
+    --- PASS: TestCode/AI_GUIDE.md:1638
+    --- PASS: TestCode/AI_GUIDE.md:1572
+    --- PASS: TestCode/GUIDE.md:2559
+    --- PASS: TestCode/AI_GUIDE.md:1539
+    --- PASS: TestCode/GUIDE.md:2615
+    --- PASS: TestCode/GUIDE.md:2532
+    --- PASS: TestCode/AI_GUIDE.md:1508
+    --- PASS: TestCode/GUIDE.md:2481
+ok  	github.com/rm4n0s/varemara/docs
+
+$ go test -v ./cmd/varemara -run TestRun$
+--- PASS: TestRun
+    --- PASS: TestRun/version
+    --- PASS: TestRun/build
+    --- PASS: TestRun/run
+    --- PASS: TestRun/test
+    --- PASS: TestRun/cant
+    --- PASS: TestRun/grows
+    --- PASS: TestRun/unknown
+    --- PASS: TestRun/none
+ok  	github.com/rm4n0s/varemara/cmd/varemara
+
+8. Breakages: each change is made, the tests run, and the change is taken back. Each one makes a test fail.
+
+== breakage: the entry function does not end the start
+   examples/safety/safety.vare: runtime.SealStart()  =>  (nothing)
+$ timeout -k 10 900 go test -count=1 -p 1 -parallel 2 ./internal/e2e -run TestSafety$/^native$
+--- FAIL: TestSafety
+    --- FAIL: TestSafety/native
+        safety_test.go:99: exit status 1, open valve: no such file or directory
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/e2e
+FAIL
+   caught
+
+== breakage: the script leaves out the checked mode
+   examples/safety/run.sh: -checked  =>  (nothing)
+$ timeout -k 10 900 go test -count=1 -p 1 -parallel 2 ./internal/e2e -run TestSafety$/^native$
+--- FAIL: TestSafety
+    --- FAIL: TestSafety/native
+        safety_test.go:119: the file of -flow has checked false and the cycles []
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/e2e
+FAIL
+   caught
+
+== breakage: the valve stays as it is after the last reading
+   examples/safety/safety.vare: setValve(true) print("controller stopped  =>  print("controller stopped
+$ timeout -k 10 900 go test -count=1 -p 1 -parallel 2 ./internal/e2e -run TestSafety$/^native$
+--- FAIL: TestSafety
+    --- FAIL: TestSafety/native
+        safety_test.go:104: the valve was set to [1 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 0 0 0 1 0 0 0 0 0], want [1 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 0 0 0 1 0 0 0 0 0 1]
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/e2e
+FAIL
+   caught
+
+== breakage: the panic handler does not open the valve
+   examples/safety/safety.vare: func onPanic(p *runtime.Panic) { setValve(true)  =>  func onPanic(p *runtime.Panic) {
+$ timeout -k 10 900 go test -count=1 -p 1 -parallel 2 ./internal/e2e -run TestSafetyPanic$/^native$
+--- FAIL: TestSafetyPanic
+    --- FAIL: TestSafetyPanic/native
+        safety_test.go:158: run.sh: exit status 1
+        safety_test.go:163: the valve was set to [1], want open at the start and by the handler
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/e2e
+FAIL
+   caught
+
+== breakage: the frame of a function grows, and the README stays
+   examples/safety/safety.vare: func step() bool {  =>  func step() bool { var more [256]byte more[0] = 1
+$ timeout -k 10 900 go test -count=1 -p 1 -parallel 2 ./internal/e2e -run TestSafetyLimit$/^native$
+--- FAIL: TestSafetyLimit
+    --- FAIL: TestSafetyLimit/native
+        safety_test.go:232: kmain can use 6296 bytes, above the limit 6144
+        safety_test.go:235: kmain can use 6296 bytes, so the limit is 7168; the README has 6040 and 6144
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/e2e
+FAIL
+   caught
+
+== breakage: the valve closes one below its limit
+   examples/safety/control/control.vare: p <= CloseAt  =>  p < CloseAt
+$ timeout -k 10 900 go test -count=1 -p 1 -parallel 2 ./internal/e2e -run TestVaremaraTests$/^packages$/^examples$/^safety$/^control$/^native$
+--- FAIL: TestVaremaraTests
+    --- FAIL: TestVaremaraTests/packages
+        --- FAIL: TestVaremaraTests/packages/examples/safety/control
+            --- FAIL: TestVaremaraTests/packages/examples/safety/control/native
+                    --- FAIL: TestLimits
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/e2e
+FAIL
+   caught
+
+== breakage: the valve opens one missed reading later
+   examples/safety/control/control.vare: if v.missed > MaxMissed {  =>  if v.missed > MaxMissed+1 {
+$ timeout -k 10 900 go test -count=1 -p 1 -parallel 2 ./internal/e2e -run TestVaremaraTests$/^packages$/^examples$/^safety$/^control$/^native$
+--- FAIL: TestVaremaraTests
+    --- FAIL: TestVaremaraTests/packages
+        --- FAIL: TestVaremaraTests/packages/examples/safety/control
+            --- FAIL: TestVaremaraTests/packages/examples/safety/control/native
+                    --- FAIL: TestMissed
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/e2e
+FAIL
+   caught
+
+== breakage: the median is not in the middle
+   examples/safety/control/filter.vare: f.sorted[f.count/2]  =>  f.sorted[(f.count-1)/2]
+$ timeout -k 10 900 go test -count=1 -p 1 -parallel 2 ./internal/e2e -run TestVaremaraTests$/^packages$/^examples$/^safety$/^control$/^native$
+--- FAIL: TestVaremaraTests
+    --- FAIL: TestVaremaraTests/packages
+        --- FAIL: TestVaremaraTests/packages/examples/safety/control
+            --- FAIL: TestVaremaraTests/packages/examples/safety/control/native
+                    --- FAIL: TestFilter
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/e2e
+FAIL
+   caught
+
+== breakage: the guide says too little of what the library breaks
+   docs/GUIDE.md: std:internal/fmtsort/sort.vare: profile safety (SP-2): recursion: fmtsort.compare->fmtsort.compare  =>  (nothing)
+$ timeout -k 10 900 go test -count=1 -p 1 -parallel 2 ./docs -run TestCode/^GUIDE.md:25
+--- FAIL: TestCode
+    --- FAIL: TestCode/GUIDE.md:2532
+        docs_test.go:217: example: unexpected diagnostic in the library: std:internal/fmtsort/sort.vare: profile safety (SP-2): recursion: fmtsort.compare->fmtsort.compare
+        docs_test.go:222: the program:
+FAIL
+FAIL	github.com/rm4n0s/varemara/docs
+FAIL
+   caught
+
+== breakage: a mistake of the guide is none
+   docs/AI_GUIDE.md: _ = check(t.Count())  =>  try check(t.Count())
+$ timeout -k 10 900 go test -count=1 -p 1 -parallel 2 ./docs -run TestCode/^AI_GUIDE.md:16
+--- FAIL: TestCode
+    --- FAIL: TestCode/AI_GUIDE.md:1638
+        docs_test.go:217: example/main.vare:16: no diagnostic with "profile safety (SP-2): recursion: Tree.Count->Tree.Count"; the line has:
+        docs_test.go:217: example/main.vare:36: no diagnostic with "the panic handler onPanic calls a function that takes a mem.Allocator"; the line has:
+        docs_test.go:217: example/main.vare:43: no diagnostic with "profile safety (SP-6): the error of check is dropped"; the line has: try in a function without cant: the error of check
+        docs_test.go:217: example/main.vare:43: unexpected diagnostic: try in a function without cant: the error of check has nowhere to go (SPEC §9.1)
+        docs_test.go:217: example/main.vare:44: no diagnostic with "profile safety (SP-1): mem.Heap is named outside a start function"; the line has:
+        docs_test.go:222: the program:
+            	try check(t.Count())                   // ERROR "profile safety (SP-6): the error of check is dropped"
+FAIL
+FAIL	github.com/rm4n0s/varemara/docs
+FAIL
+   caught
+
+== breakage: the code of a document does not get the profile
+   docs/docs_test.go: module example\n\nprofile safety\n  =>  module example\n
+$ timeout -k 10 900 go test -count=1 -p 1 -parallel 2 ./docs -run TestCode/^(GUIDE.md:25|AI_GUIDE.md:16)
+--- FAIL: TestCode
+    --- FAIL: TestCode/GUIDE.md:2559
+        docs_test.go:217: example/main.vare:11: no diagnostic with "profile safety (SP-2): recursion: node.sum->node.sum"; the line has:
+        docs_test.go:222: the program:
+            // an error, and no overflow of the stack.
+    --- FAIL: TestCode/AI_GUIDE.md:1638
+        docs_test.go:217: example/main.vare:16: no diagnostic with "profile safety (SP-2): recursion: Tree.Count->Tree.Count"; the line has:
+        docs_test.go:217: example/main.vare:36: no diagnostic with "the panic handler onPanic calls a function that takes a mem.Allocator"; the line has:
+        docs_test.go:217: example/main.vare:43: no diagnostic with "profile safety (SP-6): the error of check is dropped"; the line has:
+        docs_test.go:217: example/main.vare:44: no diagnostic with "profile safety (SP-1): mem.Heap is named outside a start function"; the line has:
+        docs_test.go:222: the program:
+            	_ = check(t.Count())                   // ERROR "profile safety (SP-6): the error of check is dropped"
+    --- FAIL: TestCode/GUIDE.md:2532
+        docs_test.go:217: example: no diagnostic in the library as the file library says: std:fmt/print.vare: profile safety (SP-2): recursion: fmt.pp.badVerb->fmt.pp.printArg->fmt.pp.badVer
+   caught
+
+== breakage: the comments of an example are not read for claims
+   docs/claims_test.go: case strings.HasPrefix(rel, "examples/"):  =>  case strings.HasPrefix(rel, "example/"):
+$ timeout -k 10 900 go test -count=1 -p 1 -parallel 2 ./docs -run TestFindClaims
+--- FAIL: TestFindClaims
+    claims_test.go:293: found
+FAIL
+FAIL	github.com/rm4n0s/varemara/docs
+FAIL
+   caught
+
+== breakage: the example says what nobody may say
+   examples/safety/safety.vare: // how it is built, run and tested.  =>  // how it is built, run and tested. This program // is safe.
+$ timeout -k 10 900 go test -count=1 -p 1 -parallel 2 ./docs -run TestClaims
+--- FAIL: TestClaims
+    claims_test.go:104: examples/safety/safety.vare: a sentence says what SPEC §22.1 does not let it say (write what was checked and by what, or list it in qualification/claims-allowed.tsv with the reason):
+FAIL
+FAIL	github.com/rm4n0s/varemara/docs
+FAIL
+   caught
+
+== breakage: the version is the old one
+   cmd/varemara/run.go: "0.12.1"  =>  "0.11.1"
+$ timeout -k 10 900 go test -count=1 -p 1 -parallel 2 ./cmd/varemara -run TestRun$
+--- FAIL: TestRun
+    --- FAIL: TestRun/version
+        run_test.go:42: stdout = "varemara 0.11.1\nbackends and their targets:\n  native: linux/amd64, freestanding/amd64\n  c (through gcc or clang): linux/amd64, freestanding/amd64\n", want "varemara 0.12.1\nbackends and their t
+FAIL
+FAIL	github.com/rm4n0s/varemara/cmd/varemara
+FAIL
+   caught
+

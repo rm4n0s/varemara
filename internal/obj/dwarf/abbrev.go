@@ -51,7 +51,7 @@ const (
 
 	// The operations of the expressions that say where a variable is.
 	dwOpDeref        = 0x06
-	dwOpBreg6        = 0x76 // rbp plus a number
+	dwOpBreg0        = 0x70 // the register 0 plus a number; the others follow
 	dwOpFbreg        = 0x91 // the frame base plus a number
 	dwOpCallFrameCFA = 0x9c // the address of the frame of the caller (SPEC §16.4)
 

@@ -1,0 +1,11 @@
+package tagged
+
+import "testing"
+
+func TestOpen(t *testing.T) {
+	_, err := Open("")
+	check(t, err)
+	if n, err := Open("a"); err != nil || n == 0 {
+		t.Errorf("Open: %d, %v", n, err)
+	}
+}

@@ -1,0 +1,626 @@
+Step 31.2: memory and threads only at the start
+===============================================
+
+1. A program that makes an arena at its start and works in it. Its output is the same natively and through C.
+
+$ cat testdata/run/31.2-arena/vare.mod
+module example.org/arena
+
+profile safety
+
+$ cat testdata/run/31.2-arena/main.vare
+// A program with the safety profile (SPEC §22.8, SP-1) takes its memory while it
+// starts, an arena over the heap and one over pages, and works in it: what an arena has
+// it gives after the start too, and giving memory back is allowed at any time.
+//
+// covers: VR-2014 VR-3216 VR-3217
+package main
+
+import "mem"
+
+type node struct {
+	value int
+	next  *node
+}
+
+var pages *mem.Arena
+
+//vare:startup
+func memory() *mem.Arena {
+	pages = mem.NewArena(8*mem.KB, mem.Pages())
+	return mem.NewArena(32*mem.KB, mem.Heap())
+}
+
+func main() {
+	arena := memory()
+	context.allocator = arena
+
+	// The program works in the memory that it has.
+	for round := range 3 {
+		var list *node
+		for i := range 100 {
+			n := new(node)
+			*n = node{i * round, list}
+			list = n
+		}
+		sum := 0
+		for n := list; n != nil; n = n.next {
+			sum += n.value
+		}
+		println("round", round, "sum", sum)
+		freeAll(context.allocator)
+	}
+
+	// context.temp has had its first chunk since before main.
+	text := make([]byte, 1000, context.temp)
+	println(len(text), "bytes of context.temp")
+	freeAll(context.temp)
+
+	// More bytes of the arena over pages, and an arena that ends: its memory goes
+	// back to the system.
+	more := make([]byte, 200, pages)
+	println(len(more), "bytes of the arena over pages")
+	pages.Destroy()
+	arena.Destroy()
+	println("end")
+}
+
+$ varemara run testdata/run/31.2-arena
+round 0 sum 0
+round 1 sum 4950
+round 2 sum 9900
+1000 bytes of context.temp
+200 bytes of the arena over pages
+end
+exit code 0
+
+$ varemara run -backend c testdata/run/31.2-arena
+round 0 sum 0
+round 1 sum 4950
+round 2 sum 9900
+1000 bytes of context.temp
+200 bytes of the arena over pages
+end
+exit code 0
+
+2. What asks the system for memory after the start is a panic, with the route of who asked.
+
+$ cat testdata/run/31.2-late-arena/main.vare
+// An arena that has no room any more and asks the heap for more when the start of the program is
+// over: the panic of SP-1 (SPEC §22.8), with the route of the function that asked.
+//
+// covers: VR-2014 VR-3216
+package main
+
+import "mem"
+
+//vare:startup
+func memory() *mem.Arena { return mem.NewArena(256, mem.Heap()) }
+
+func main() {
+	context.allocator = memory()
+	println("started")
+	fill(16) // the arena has had its chunk since it was made
+	println("16 blocks of 16 bytes")
+	fill(1)
+}
+
+func fill(blocks int) {
+	for i := range blocks {
+		block := make([]byte, 16)
+		block[0] = byte(i)
+	}
+}
+
+$ varemara run testdata/run/31.2-late-arena
+started
+16 blocks of 16 bytes
+panic: memory asked of the system after the start
+route: main->fill
+exit code 2
+
+$ varemara run -backend c -cc clang -release testdata/run/31.2-late-arena
+started
+16 blocks of 16 bytes
+panic: memory asked of the system after the start
+route: main->fill
+exit code 2
+
+$ varemara run testdata/run/31.2-late-heap
+panic: memory asked of the system after the start
+route: main
+exit code 2
+
+$ varemara run testdata/run/31.2-late-pages
+started
+panic: memory asked of the system after the start
+route: main->ask
+exit code 2
+
+$ varemara run testdata/run/31.2-late-resize
+true 7
+true
+panic: memory asked of the system after the start
+route: main->resize
+exit code 2
+
+$ varemara run testdata/run/31.2-late-thread
+started
+panic: memory asked of the system after the start
+route: main->late
+exit code 2
+
+3. What the compiler finds before the program runs.
+
+$ cat testdata/errors/31.2-startup/main.vare
+// SP-1 and SP-4 of the safety profile (SPEC §22.8): the memory of the system is
+// asked for, and threads are started, only while the program starts: in functions with
+// //vare:startup, in functions init, in the values of the variables of the packages, and
+// a start function is called only by the first statements of main or by another one.
+//
+// covers: VR-2017 VR-2115 VR-3208 VR-3209 VR-3210 VR-3211 VR-3213
+package main
+
+import (
+	"example.org/startup/store"
+	"mem"
+	"thread"
+)
+
+// The values of the variables of a package, and a function init, come before main.
+var scratch = mem.NewArena(1024, mem.Heap())
+
+var table []int
+
+func init() {
+	table = make([]int, 8, mem.Pages())
+	fromInit()
+}
+
+// What an init calls is no start function by that.
+func fromInit() {
+	table[0] = len(make([]int, 1, mem.Heap())) // ERROR "profile safety (SP-1): mem.Heap is named outside a start function"
+}
+
+//vare:startup
+func memory() *mem.Arena { return mem.NewArena(4096, mem.Heap()) }
+
+//vare:startup
+func workers() {
+	run()
+	_, _ = thread.Start(func() cant {
+		try work()
+		run()                         // ERROR "the start function run is called outside the start of the program"
+		_ = make([]int, 1, mem.Heap()) // ERROR "mem.Heap is named outside a start function"
+	})
+}
+
+//vare:startup
+func run() { _, _ = thread.Start(work) }
+
+func work() cant {}
+
+func main() {
+	arena := memory()
+	context.allocator = arena
+	var pool, err = thread.NewPool(2)
+	workers()
+	context.temp = mem.NewLocked(arena)
+	started := err == nil // the first other statement: the start is over
+	run()                 // ERROR "the start function run is called outside the start of the program"
+	late(pool)
+	println(started)
+	context.allocator = scratch
+	heap := mem.Heap() // ERROR "mem.Heap is named outside a start function"
+	_ = heap
+	f := run // ERROR "the start function run is used as a value: nothing says when it is called"
+	f()
+	store.Open()
+}
+
+func late(pool *thread.Pool, a mem.Allocator = mem.Heap()) { // ERROR "mem.Heap is named outside a start function"
+	pages := mem.Pages // ERROR "mem.Pages is named outside a start function"
+	_ = pages
+	t, err := thread.Start(work) // ERROR "profile safety (SP-4): thread.Start is named outside the start of the program"
+	if err == nil {
+		t.Detach()
+	}
+	another, err := thread.NewPool(1) // ERROR "profile safety (SP-4): thread.NewPool is named outside the start of the program"
+	_ = err
+	_ = another
+}
+
+// Nothing calls this one: it is no part of the program.
+func unused() { _ = mem.Heap() }
+
+$ cat testdata/errors/31.2-startup/store/store.vare
+// Package store is held to the rules like the package main.
+package store
+
+import "mem"
+
+var list []byte
+
+// Open asks for memory late.
+func Open() {
+	list = make([]byte, 16, mem.Heap()) // ERROR "profile safety (SP-1): mem.Heap is named outside a start function"
+}
+
+$ varemara build -o a testdata/errors/31.2-startup
+testdata/errors/31.2-startup/main.vare:27:36: profile safety (SP-1): mem.Heap is named outside a start function
+testdata/errors/31.2-startup/main.vare:38:3: profile safety (SP-1): the start function run is called outside the start of the program
+testdata/errors/31.2-startup/main.vare:39:26: profile safety (SP-1): mem.Heap is named outside a start function
+testdata/errors/31.2-startup/main.vare:55:2: profile safety (SP-1): the start function run is called outside the start of the program
+testdata/errors/31.2-startup/main.vare:59:14: profile safety (SP-1): mem.Heap is named outside a start function
+testdata/errors/31.2-startup/main.vare:61:7: profile safety (SP-1): the start function run is used as a value: nothing says when it is called
+testdata/errors/31.2-startup/main.vare:66:52: profile safety (SP-1): mem.Heap is named outside a start function
+testdata/errors/31.2-startup/main.vare:67:15: profile safety (SP-1): mem.Pages is named outside a start function
+testdata/errors/31.2-startup/main.vare:69:19: profile safety (SP-4): thread.Start is named outside the start of the program
+testdata/errors/31.2-startup/main.vare:73:25: profile safety (SP-4): thread.NewPool is named outside the start of the program
+testdata/errors/31.2-startup/store/store.vare:10:30: profile safety (SP-1): mem.Heap is named outside a start function
+exit code 1
+
+$ cat testdata/errors/31.2-startup-main/main.vare
+// SP-1 (SPEC §22.8): one of the first statements of main gives the program its
+// allocator. An assignment behind the first other statement is too late, and so is one
+// in a start function, which ends when that function returns.
+//
+// covers: VR-3214
+package main
+
+import "mem"
+
+var buf [256]byte
+
+//vare:startup
+func setup() {
+	fixed := mem.NewFixed(buf[:])
+	context.allocator = fixed.Allocator()
+}
+
+func main() { // ERROR "profile safety (SP-1): main leaves the heap as context.allocator after the start"
+	setup()
+	println("ready")
+	fixed := mem.NewFixed(buf[:])
+	context.allocator = fixed.Allocator()
+}
+
+$ varemara build -o a testdata/errors/31.2-startup-main
+testdata/errors/31.2-startup-main/main.vare:18:6: profile safety (SP-1): main leaves the heap as context.allocator after the start: one of its first statements gives the program its allocator
+exit code 1
+
+$ varemara build -o a testdata/errors/31.2-startup-directive.vare
+testdata/errors/31.2-startup-directive.vare:15:6: //vare:startup takes no argument (found "now")
+testdata/errors/31.2-startup-directive.vare:20:18: the method probe cannot have //vare:startup: a call through an interface does not show that it is one of the start (SPEC §22.8)
+testdata/errors/31.2-startup-directive.vare:23:6: //vare:startup is for a function without type parameters
+testdata/errors/31.2-startup-directive.vare:26:6: func init cannot have //vare:startup
+testdata/errors/31.2-startup-directive.vare:29:6: func main cannot have //vare:startup: the start of the program is what its first statements call (SPEC §22.8)
+exit code 1
+
+$ varemara build -target freestanding/amd64 -o a testdata/errors/31.2-freestanding-no-seal
+testdata/errors/31.2-freestanding-no-seal/main.vare:5:9: profile safety (SP-1): no call of runtime.SealStart: the entry function of a freestanding program calls it behind its start functions
+exit code 1
+
+$ varemara build -target freestanding/amd64 -o a testdata/errors/31.2-freestanding-late
+testdata/errors/31.2-freestanding-late/main.vare:33:2: profile safety (SP-1): the start function setup is called outside the start of the program
+testdata/errors/31.2-freestanding-late/main.vare:38:2: profile safety (SP-1): the start function setup is called outside the start of the program
+exit code 1
+
+4. The tests: each program in every way of building it.
+
+$ go test -v ./internal/e2e -run TestRun/programs/31.2
+--- PASS: TestRun
+    --- PASS: TestRun/programs
+        --- PASS: TestRun/programs/31.2-late-resize
+            --- PASS: TestRun/programs/31.2-late-resize/native
+            --- PASS: TestRun/programs/31.2-late-resize/gcc
+            --- PASS: TestRun/programs/31.2-late-resize/gcc-sanitize
+            --- PASS: TestRun/programs/31.2-late-resize/gcc-release
+            --- PASS: TestRun/programs/31.2-late-resize/clang
+            --- PASS: TestRun/programs/31.2-late-resize/clang-sanitize
+            --- PASS: TestRun/programs/31.2-late-resize/clang-release
+            --- PASS: TestRun/programs/31.2-late-resize/native-libc
+            --- PASS: TestRun/programs/31.2-late-resize/gcc-strict
+            --- PASS: TestRun/programs/31.2-late-resize/clang-strict
+            --- PASS: TestRun/programs/31.2-late-resize/gcc-strict-sanitize
+            --- PASS: TestRun/programs/31.2-late-resize/native-checked
+            --- PASS: TestRun/programs/31.2-late-resize/gcc-checked
+            --- PASS: TestRun/programs/31.2-late-resize/clang-checked
+        --- PASS: TestRun/programs/31.2-late-heap
+            --- PASS: TestRun/programs/31.2-late-heap/native
+            --- PASS: TestRun/programs/31.2-late-heap/gcc
+            --- PASS: TestRun/programs/31.2-late-heap/gcc-sanitize
+            --- PASS: TestRun/programs/31.2-late-heap/gcc-release
+            --- PASS: TestRun/programs/31.2-late-heap/clang
+            --- PASS: TestRun/programs/31.2-late-heap/clang-sanitize
+            --- PASS: TestRun/programs/31.2-late-heap/clang-release
+            --- PASS: TestRun/programs/31.2-late-heap/native-libc
+            --- PASS: TestRun/programs/31.2-late-heap/gcc-strict
+            --- PASS: TestRun/programs/31.2-late-heap/clang-strict
+            --- PASS: TestRun/programs/31.2-late-heap/gcc-strict-sanitize
+            --- PASS: TestRun/programs/31.2-late-heap/native-checked
+            --- PASS: TestRun/programs/31.2-late-heap/gcc-checked
+            --- PASS: TestRun/programs/31.2-late-heap/clang-checked
+        --- PASS: TestRun/programs/31.2-late-arena
+            --- PASS: TestRun/programs/31.2-late-arena/native
+            --- PASS: TestRun/programs/31.2-late-arena/gcc
+            --- PASS: TestRun/programs/31.2-late-arena/gcc-sanitize
+            --- PASS: TestRun/programs/31.2-late-arena/gcc-release
+            --- PASS: TestRun/programs/31.2-late-arena/clang
+            --- PASS: TestRun/programs/31.2-late-arena/clang-sanitize
+            --- PASS: TestRun/programs/31.2-late-arena/clang-release
+            --- PASS: TestRun/programs/31.2-late-arena/native-libc
+            --- PASS: TestRun/programs/31.2-late-arena/gcc-strict
+            --- PASS: TestRun/programs/31.2-late-arena/clang-strict
+            --- PASS: TestRun/programs/31.2-late-arena/gcc-strict-sanitize
+            --- PASS: TestRun/programs/31.2-late-arena/native-checked
+            --- PASS: TestRun/programs/31.2-late-arena/gcc-checked
+            --- PASS: TestRun/programs/31.2-late-arena/clang-checked
+        --- PASS: TestRun/programs/31.2-arena
+            --- PASS: TestRun/programs/31.2-arena/native
+            --- PASS: TestRun/programs/31.2-arena/gcc
+            --- PASS: TestRun/programs/31.2-arena/gcc-sanitize
+            --- PASS: TestRun/programs/31.2-arena/gcc-release
+            --- PASS: TestRun/programs/31.2-arena/clang
+            --- PASS: TestRun/programs/31.2-arena/clang-sanitize
+            --- PASS: TestRun/programs/31.2-arena/clang-release
+            --- PASS: TestRun/programs/31.2-arena/native-libc
+            --- PASS: TestRun/programs/31.2-arena/gcc-strict
+            --- PASS: TestRun/programs/31.2-arena/clang-strict
+            --- PASS: TestRun/programs/31.2-arena/gcc-strict-sanitize
+            --- PASS: TestRun/programs/31.2-arena/native-checked
+            --- PASS: TestRun/programs/31.2-arena/gcc-checked
+            --- PASS: TestRun/programs/31.2-arena/clang-checked
+        --- PASS: TestRun/programs/31.2-late-pages
+            --- PASS: TestRun/programs/31.2-late-pages/native
+            --- PASS: TestRun/programs/31.2-late-pages/gcc
+            --- PASS: TestRun/programs/31.2-late-pages/gcc-sanitize
+            --- PASS: TestRun/programs/31.2-late-pages/gcc-release
+            --- PASS: TestRun/programs/31.2-late-pages/clang
+            --- PASS: TestRun/programs/31.2-late-pages/clang-sanitize
+            --- PASS: TestRun/programs/31.2-late-pages/clang-release
+            --- PASS: TestRun/programs/31.2-late-pages/native-libc
+            --- PASS: TestRun/programs/31.2-late-pages/gcc-strict
+            --- PASS: TestRun/programs/31.2-late-pages/clang-strict
+            --- PASS: TestRun/programs/31.2-late-pages/gcc-strict-sanitize
+            --- PASS: TestRun/programs/31.2-late-pages/native-checked
+            --- PASS: TestRun/programs/31.2-late-pages/gcc-checked
+            --- PASS: TestRun/programs/31.2-late-pages/clang-checked
+        --- PASS: TestRun/programs/31.2-late-thread
+            --- PASS: TestRun/programs/31.2-late-thread/native
+            --- PASS: TestRun/programs/31.2-late-thread/gcc
+            --- PASS: TestRun/programs/31.2-late-thread/gcc-sanitize
+            --- PASS: TestRun/programs/31.2-late-thread/gcc-release
+            --- PASS: TestRun/programs/31.2-late-thread/clang
+            --- PASS: TestRun/programs/31.2-late-thread/clang-sanitize
+            --- PASS: TestRun/programs/31.2-late-thread/clang-release
+            --- PASS: TestRun/programs/31.2-late-thread/native-libc
+            --- PASS: TestRun/programs/31.2-late-thread/clang-threads
+            --- PASS: TestRun/programs/31.2-late-thread/gcc-strict
+            --- PASS: TestRun/programs/31.2-late-thread/clang-strict
+            --- PASS: TestRun/programs/31.2-late-thread/gcc-strict-sanitize
+            --- PASS: TestRun/programs/31.2-late-thread/native-checked
+            --- PASS: TestRun/programs/31.2-late-thread/gcc-checked
+            --- PASS: TestRun/programs/31.2-late-thread/clang-checked
+        --- PASS: TestRun/programs/31.2-threads
+            --- PASS: TestRun/programs/31.2-threads/native
+            --- PASS: TestRun/programs/31.2-threads/gcc
+            --- PASS: TestRun/programs/31.2-threads/gcc-sanitize
+            --- PASS: TestRun/programs/31.2-threads/gcc-release
+            --- PASS: TestRun/programs/31.2-threads/clang
+            --- PASS: TestRun/programs/31.2-threads/clang-sanitize
+            --- PASS: TestRun/programs/31.2-threads/clang-release
+            --- PASS: TestRun/programs/31.2-threads/native-libc
+            --- PASS: TestRun/programs/31.2-threads/clang-threads
+            --- PASS: TestRun/programs/31.2-threads/gcc-strict
+            --- PASS: TestRun/programs/31.2-threads/clang-strict
+            --- PASS: TestRun/programs/31.2-threads/gcc-strict-sanitize
+            --- PASS: TestRun/programs/31.2-threads/native-checked
+            --- PASS: TestRun/programs/31.2-threads/gcc-checked
+            --- PASS: TestRun/programs/31.2-threads/clang-checked
+ok  	github.com/rm4n0s/varemara/internal/e2e
+
+$ go test -v ./internal/types -run TestErrorFiles/errors/31.2
+--- PASS: TestErrorFiles
+    --- PASS: TestErrorFiles/errors/31.2-freestanding-late
+    --- PASS: TestErrorFiles/errors/31.2-freestanding-no-seal
+    --- PASS: TestErrorFiles/errors/31.2-startup
+    --- PASS: TestErrorFiles/errors/31.2-startup-directive.vare
+    --- PASS: TestErrorFiles/errors/31.2-startup-main
+ok  	github.com/rm4n0s/varemara/internal/types
+
+$ go test -v ./internal/profile -run TestStartKept
+--- PASS: TestStartKept
+ok  	github.com/rm4n0s/varemara/internal/profile
+
+5.
+
+Breakages: each change is made, the tests run, and the change is taken back. Each one makes a test fail.
+
+== breakage: no seal behind the start of main
+   internal/lower/startup.go: l.sealAfter = d.decl.Body.List[n-1]  =>  _ = n
+$ timeout -k 10 500 go test ./internal/e2e -run TestRun/programs/31.2-.*/^native$
+--- FAIL: TestRun
+    --- FAIL: TestRun/programs
+        --- FAIL: TestRun/programs/31.2-late-thread
+            --- FAIL: TestRun/programs/31.2-late-thread/native
+                runprog.go:595: standard output:
+                runprog.go:595: exit code: got 0, want 2
+                runprog.go:595: standard error output: no line "panic: memory asked of the system after the start" in
+                runprog.go:595: standard error output: no line "route: main->late" in
+        --- FAIL: TestRun/programs/31.2-late-resize
+            --- FAIL: TestRun/programs/31.2-late-resize/native
+                runprog.go:595: standard output:
+                runprog.go:595: exit code: got 0, want 2
+                runprog.go:595: standard error output: no line "panic: memory asked of the system after the start" in
+                runprog.go:595: standard error output: no line "route: main->resize" in
+   caught
+
+== breakage: the heap gives memory after the start
+   std/runtime/memory_hosted.vare: if sealBuild() { refuseLate() } return osAlloc(size, align)  =>  return osAlloc(size, align)
+$ timeout -k 10 500 go test ./internal/e2e -run TestRun/programs/31.2-.*/^native$
+--- FAIL: TestRun
+    --- FAIL: TestRun/programs
+        --- FAIL: TestRun/programs/31.2-late-heap
+            --- FAIL: TestRun/programs/31.2-late-heap/native
+                runprog.go:595: standard output:
+                runprog.go:595: exit code: got 0, want 2
+                runprog.go:595: standard error output: no line "panic: memory asked of the system after the start" in
+                runprog.go:595: standard error output: no line "route: main" in
+        --- FAIL: TestRun/programs/31.2-late-arena
+            --- FAIL: TestRun/programs/31.2-late-arena/native
+                runprog.go:595: exit code: got 0, want 2
+                runprog.go:595: standard error output: no line "panic: memory asked of the system after the start" in
+                runprog.go:595: standard error output: no line "route: main->fill" in
+FAIL
+   caught
+
+== breakage: the pages give memory after the start
+   std/runtime/memory_hosted.vare: if sealBuild() { refuseLate() } base := osPageAlloc(n)  =>  base := osPageAlloc(n)
+$ timeout -k 10 500 go test ./internal/e2e -run TestRun/programs/31.2-.*/^native$
+--- FAIL: TestRun
+    --- FAIL: TestRun/programs
+        --- FAIL: TestRun/programs/31.2-late-pages
+            --- FAIL: TestRun/programs/31.2-late-pages/native
+                runprog.go:595: standard output:
+                runprog.go:595: exit code: got 0, want 2
+                runprog.go:595: standard error output: no line "panic: memory asked of the system after the start" in
+                runprog.go:595: standard error output: no line "route: main->ask" in
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/e2e
+FAIL
+   caught
+
+== breakage: a block that gets smaller is refused too
+   std/runtime/memory_hosted.vare: startOver() && p != nil && newSize <= oldSize  =>  startOver() && p != nil && newSize < 0
+$ timeout -k 10 500 go test ./internal/e2e -run TestRun/programs/31.2-.*/^native$
+--- FAIL: TestRun
+    --- FAIL: TestRun/programs
+        --- FAIL: TestRun/programs/31.2-late-resize
+            --- FAIL: TestRun/programs/31.2-late-resize/native
+                runprog.go:595: standard output:
+                runprog.go:595: standard error output: no line "route: main->resize" in
+                    panic: memory asked of the system after the start
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/e2e
+FAIL
+   caught
+
+== breakage: an arena takes its first chunk at its first block
+   std/runtime/arena.vare: if sealBuild() { a.reserve() }  =>  (nothing)
+$ timeout -k 10 500 go test ./internal/e2e -run TestRun/programs/31.2-.*/^native$
+--- FAIL: TestRun
+    --- FAIL: TestRun/programs
+        --- FAIL: TestRun/programs/31.2-late-arena
+            --- FAIL: TestRun/programs/31.2-late-arena/native
+                runprog.go:595: standard output:
+        --- FAIL: TestRun/programs/31.2-late-thread
+            --- FAIL: TestRun/programs/31.2-late-thread/native
+                runprog.go:595: standard error output: no line "route: main->late" in
+                    panic: memory asked of the system after the start
+        --- FAIL: TestRun/programs/31.2-arena
+            --- FAIL: TestRun/programs/31.2-arena/native
+                runprog.go:595: standard output:
+                runprog.go:595: exit code: got 2, want 0
+                runprog.go:595: standard error output: got
+   caught
+
+== breakage: a thread takes the first chunk of its context.temp itself
+   std/runtime/thread_hosted.vare: s.temp.reserve()  =>  (nothing)
+$ timeout -k 10 500 go test ./internal/e2e -run TestRun/programs/31.2-.*/^native$
+--- FAIL: TestRun
+    --- FAIL: TestRun/programs
+        --- FAIL: TestRun/programs/31.2-threads
+            --- FAIL: TestRun/programs/31.2-threads/native
+                runprog.go:595: standard output:
+                runprog.go:595: exit code: got 2, want 0
+                runprog.go:595: standard error output: got
+                    panic: panic: memory asked of the system after the start
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/e2e
+FAIL
+   caught
+
+== breakage: context.temp of main has no chunk before main
+   std/runtime/start_hosted.vare: tempArena.reserve()  =>  (nothing)
+$ timeout -k 10 500 go test ./internal/e2e -run TestRun/programs/31.2-.*/^native$
+--- FAIL: TestRun
+    --- FAIL: TestRun/programs
+        --- FAIL: TestRun/programs/31.2-arena
+            --- FAIL: TestRun/programs/31.2-arena/native
+                runprog.go:595: standard output:
+                runprog.go:595: exit code: got 2, want 0
+                runprog.go:595: standard error output: got
+                    panic: memory asked of the system after the start
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/e2e
+FAIL
+   caught
+
+== breakage: a function literal in a start function is a part of the start
+   internal/profile/startup.go: if at != later {  =>  if false {
+$ timeout -k 10 500 go test ./internal/types -run TestErrorFiles/errors/31.2
+--- FAIL: TestErrorFiles
+    --- FAIL: TestErrorFiles/errors/31.2-startup
+        errors_test.go:28: ../../testdata/errors/31.2-startup/main.vare:38: no diagnostic with "the start function run is called outside the start of the program"; the line has:
+        errors_test.go:28: ../../testdata/errors/31.2-startup/main.vare:39: no diagnostic with "mem.Heap is named outside a start function"; the line has:
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/types
+FAIL
+   caught
+
+== breakage: nothing asks for runtime.SealStart
+   internal/profile/startup.go: c.prog.Freestanding && !c.calls(sealFunc)  =>  c.prog.Freestanding && false
+$ timeout -k 10 500 go test ./internal/types -run TestErrorFiles/errors/31.2
+--- FAIL: TestErrorFiles
+    --- FAIL: TestErrorFiles/errors/31.2-freestanding-no-seal
+        errors_test.go:28: ../../testdata/errors/31.2-freestanding-no-seal/main.vare:5: no diagnostic with "profile safety (SP-1): no call of runtime.SealStart"; the line has:
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/types
+FAIL
+   caught
+
+== breakage: every assignment is one of the start of main
+   internal/lower/startup.go: return s.Tok == token.Assign && allOf(s.Lhs, isContextAllocator) ||  =>  return true ||
+$ timeout -k 10 500 go test ./internal/types -run TestErrorFiles/errors/31.2
+--- FAIL: TestErrorFiles
+    --- FAIL: TestErrorFiles/errors/31.2-startup
+        errors_test.go:28: ../../testdata/errors/31.2-startup/main.vare:55: no diagnostic with "the start function run is called outside the start of the program"; the line has:
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/types
+FAIL
+   caught
+
+== breakage: main need not name an allocator
+   internal/profile/startup.go: if !given {  =>  if false {
+$ timeout -k 10 500 go test ./internal/types -run TestErrorFiles/errors/31.2
+--- FAIL: TestErrorFiles
+    --- FAIL: TestErrorFiles/errors/31.2-startup-main
+        errors_test.go:28: ../../testdata/errors/31.2-startup-main/main.vare:18: no diagnostic with "profile safety (SP-1): main leaves the heap as context.allocator after the start"; the line has:
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/types
+FAIL
+   caught
+
+== breakage: what stands behind the seal is a part of the start
+   internal/profile/startup.go: at = later  =>  (nothing)
+$ timeout -k 10 500 go test ./internal/types -run TestErrorFiles/errors/31.2
+--- FAIL: TestErrorFiles
+    --- FAIL: TestErrorFiles/errors/31.2-freestanding-late
+        errors_test.go:28: ../../testdata/errors/31.2-freestanding-late/main.vare:33: no diagnostic with "profile safety (SP-1): the start function setup is called outside the start of the program"; the line has:
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/types
+FAIL
+   caught
+
+== breakage: a method can be a start function
+   internal/types/directive.go: case fdecl.Recv != nil: check.errorf(at, "the method %s cannot have //vare:startup  =>  case false: check.errorf(at, "the method %s cannot have //vare:startup
+$ timeout -k 10 500 go test ./internal/types -run TestErrorFiles/errors/31.2
+--- FAIL: TestErrorFiles
+    --- FAIL: TestErrorFiles/errors/31.2-startup-directive.vare
+        errors_test.go:28: ../../testdata/errors/31.2-startup-directive.vare:20: no diagnostic with "the method probe cannot have //vare:startup: a call through an interface does not show that it is one of the start"; the line has
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/types
+FAIL
+   caught
+

@@ -1,23 +1,25 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
-	"os/signal"
+	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/build"
 	"github.com/rm4n0s/varemara/internal/cpu"
+	"github.com/rm4n0s/varemara/internal/mod"
 	"github.com/rm4n0s/varemara/internal/obj"
 )
 
@@ -29,10 +31,12 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	fs := flag.NewFlagSet(command, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&opts.Target, "target", "", "")
+	tags := fs.String("tags", "", "")
 	fs.StringVar(&opts.Backend, "backend", "", "")
 	fs.StringVar(&opts.MinOS, "min-os", "", "")
 	fs.BoolVar(&opts.Release, "release", false, "")
 	fs.StringVar(&opts.CC, "cc", "", "")
+	fs.StringVar(&opts.Sysroot, "sysroot", "", "")
 	fs.BoolVar(&opts.Sanitize, "sanitize", false, "")
 	fs.BoolVar(&opts.Threads, "sanitize-threads", false, "")
 	fs.StringVar(&opts.Keep, "keep", "", "")
@@ -41,6 +45,8 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	fs.BoolVar(&opts.NoSIMD, "no-simd", false, "")
 	fs.BoolVar(&opts.StrictC, "strict-c", false, "")
 	fs.BoolVar(&opts.Checked, "checked", false, "")
+	fs.StringVar(&opts.Validator, "validator", "", "")
+	fs.StringVar(&opts.Profile, "profile", "", "")
 	debug := fs.Bool("debug", false, "")
 	noDebug := fs.Bool("no-debug", false, "")
 	features := fs.String("cpu", "", "")
@@ -56,13 +62,21 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	coverPkg := fs.String("coverpkg", "", "")
 	if command != "build" {
 		fs.String("coverprofile", "", "")
+		fs.String("exec", "", "")
+	}
+	limit := new(string)
+	if command == "build" || command == "run" {
+		limit = fs.String("stack-limit", "", "")
 	}
 	base := ""
 	switch command {
 	case "build":
 		fs.StringVar(&opts.Output, "o", "", "")
 		fs.StringVar(&opts.Entry, "entry", "", "")
+		fs.StringVar(&opts.Flow, "flow", "", "")
 		fs.StringVar(&base, "base", "", "")
+		fs.String("manifest", "", "")
+		fs.StringVar(&opts.Lib, "lib", "", "")
 		fs.Bool("v", false, "")
 	case "run":
 		fs.Bool("v", false, "")
@@ -88,10 +102,21 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	if err != nil {
 		return opts, nil, errors.NewErr(tagBuildUsage, err).SetMetadata("command", command)
 	}
-	if *features != "" {
-		if opts.CPU, err = cpuFeatures(*features, build.Arch(opts.Target)); err != nil {
+	if *limit != "" {
+		if opts.StackLimit, err = stackLimit(*limit); err != nil {
 			return opts, nil, err
 		}
+	}
+	if (command == "stack" || *limit != "") && (opts.Sanitize || opts.Threads) {
+		return opts, nil, errors.New(tagStackSanitized, "how much stack a program with a sanitizer uses is not known: the functions of the sanitizer are no part of the program", "command", command)
+	}
+	if *features != "" {
+		if opts.CPU, err = cpuFeatures(*features, opts.Target); err != nil {
+			return opts, nil, err
+		}
+	}
+	if opts.Loader.Tags, err = build.ParseTags(*tags); err != nil {
+		return opts, nil, err
 	}
 	if *coverMode != "" && !isCoverMode(*coverMode) {
 		return opts, nil, errors.New(tagCoverMode, "-covermode takes "+strings.Join(coverModes, ", "), "command", command, "covermode", *coverMode)
@@ -102,6 +127,9 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	opts.CoverPkgs = coverPackages(*coverPkg)
 	if *coverMode != "statement" {
 		opts.CoverMode = *coverMode
+	}
+	if opts.Profile != "" && !slices.Contains(mod.Profiles, opts.Profile) {
+		return opts, nil, errors.New(tagUnknownProfile, "-profile takes "+strings.Join(mod.Profiles, ", "), "command", command, "profile", opts.Profile)
 	}
 	if *debug && *noDebug {
 		return opts, nil, errors.New(tagBuildUsage, "-debug and -no-debug cannot be used together", "command", command)
@@ -114,6 +142,15 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	}
 	if opts.Checked && *features != "" {
 		return opts, nil, errors.New(tagCheckedClash, "-checked writes no instruction that only some processors have: leave -cpu out", "command", command)
+	}
+	if opts.Validator != "" && !opts.Checked {
+		return opts, nil, errors.New(tagCheckedClash, "-validator names the validator of a build with -checked: give both or none", "command", command)
+	}
+	if opts.Checked {
+		opts.Version = version
+		if opts.Validator == "" {
+			opts.Validator = validatorBeside()
+		}
 	}
 	if opts.Sanitize && opts.Threads {
 		return opts, nil, errors.New(tagSanitizersClash, "-sanitize and -sanitize-threads cannot be used together: a C compiler builds a program with the one or with the other", "command", command)
@@ -154,6 +191,9 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	if err := freestandingFlags(command, base, &opts); err != nil {
 		return opts, nil, err
 	}
+	if err := libraryFlags(&opts); err != nil {
+		return opts, nil, err
+	}
 	if *layer != "" {
 		if *layer != build.LayerLibc || opts.Backend != build.BackendNative {
 			return opts, nil, errors.New(tagBuildUsage, "-layer has one value, libc, and is for the native backend", "command", command, "layer", *layer)
@@ -182,18 +222,24 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 // cpuFeatures reads the flag -cpu (SPEC §5.4): a list of features of the
 // processors that the program is for, or native for what this one has. A
 // feature of another kind of processor than the target's is accepted and does
-// nothing, as in //vare:cpu: it is left out of the result. The processor of the
-// target is arch.
-func cpuFeatures(list, arch string) (cpu.Features, error) {
+// nothing, as in //vare:cpu: it is left out of the result. For a target of
+// another processor native is a mistake.
+func cpuFeatures(list, target string) (cpu.Features, error) {
+	of, err := build.ParseTarget(target)
+	if err != nil {
+		return 0, err
+	}
 	if list == "native" {
-		f, err := cpu.Host()
-		return f.On(arch), err
+		if of.Processor != runtime.GOARCH {
+			return 0, errors.New(tagNativeCPU, "-cpu native is what the processor of this machine has, and the program is for another one", "target", of.String())
+		}
+		return cpu.Host()
 	}
 	f, unknown := cpu.Parse(list)
 	if len(unknown) > 0 {
 		return 0, errors.New(tagUnknownFeature, "-cpu has a list of features with commas between them, or native", "unknown", unknown[0], "known", cpu.Known())
 	}
-	return f.On(arch), nil
+	return f.On(of.Processor), nil
 }
 
 // freestandingFlags checks the flags of a program without an operating system
@@ -201,7 +247,7 @@ func cpuFeatures(list, arch string) (cpu.Features, error) {
 func freestandingFlags(command, base string, opts *build.Options) error {
 	freestanding := opts.Target == build.TargetFreestanding
 	switch {
-	case freestanding && command != "build":
+	case freestanding && command != "build" && command != "stack":
 		return errors.New(tagBuildUsage, "a freestanding program is built, and run by a machine or an emulator of one", "command", command)
 	case freestanding && (opts.Sanitize || opts.Threads):
 		return errors.New(tagBuildUsage, "the sanitizers need an operating system", "command", command)
@@ -225,11 +271,29 @@ func freestandingFlags(command, base string, opts *build.Options) error {
 	return nil
 }
 
+// libraryFlags checks the flag -lib (SPEC §23.3) against the others.
+func libraryFlags(opts *build.Options) error {
+	switch {
+	case opts.Lib == "":
+		return nil
+	case !slices.Contains(build.LibraryKinds(), opts.Lib):
+		return errors.New(tagLibrary, "-lib takes "+strings.Join(build.LibraryKinds(), " or "), "lib", opts.Lib)
+	case opts.Target == build.TargetFreestanding:
+		return errors.New(tagLibrary, "a freestanding program is an object file already, which the program that it is a part of links: leave -lib out", "lib", opts.Lib)
+	case opts.Checked:
+		return errors.New(tagLibrary, "-checked shows a program equal to its lowered form, and knows no library: leave one of the two out", "lib", opts.Lib)
+	case opts.Counters:
+		return errors.New(tagLibrary, "the counters of -cover are written when a program ends, and a library has no end: leave one of the two out", "lib", opts.Lib)
+	}
+	return nil
+}
+
 // cmdBuild runs "varemara build [-o file] [flags] [dir]": it builds the
 // program of the package main in dir, the current directory when left
 // out, and writes it to the file of -o, or to a file with the name of the
-// directory.
-func cmdBuild(args []string, stderr io.Writer) (int, error) {
+// directory. With "-manifest <file>" it also writes what the program was made of
+// (SPEC §22.12).
+func cmdBuild(ctx context.Context, args []string, stderr io.Writer) (int, error) {
 	opts, fs, err := buildFlags("build", args)
 	if err != nil {
 		return exitError, err
@@ -243,11 +307,27 @@ func cmdBuild(args []string, stderr io.Writer) (int, error) {
 		if err != nil {
 			return exitError, err
 		}
+		if opts.Lib != "" {
+			opts.Output = build.LibraryOutput(opts.Lib, opts.Output)
+		}
 	}
 	if err := sayBackend(fs, opts, stderr); err != nil {
 		return exitError, err
 	}
-	return runBuild(opts, stderr)
+	name := fs.Lookup("manifest").Value.String()
+	opts.Manifest, opts.Context = name != "", ctx
+	res, code, err := runBuild(opts, verbose(fs), stderr)
+	if err != nil || code != exitOK || name == "" {
+		return code, err
+	}
+	m, err := buildManifest(fs, opts, res)
+	if err != nil {
+		return exitError, err
+	}
+	if err := build.WriteManifest(name, m); err != nil {
+		return exitError, err
+	}
+	return exitOK, nil
 }
 
 // defaultOutput returns the name of the program for the directory or the
@@ -263,9 +343,12 @@ func defaultOutput(dir string) (string, error) {
 	return strings.TrimSuffix(filepath.Base(abs), build.SourceExt), nil
 }
 
+// verbose reports whether -v was given.
+func verbose(fs *flag.FlagSet) bool { return fs.Lookup("v").Value.String() == "true" }
+
 // sayBackend says with -v which backend builds the program.
 func sayBackend(fs *flag.FlagSet, opts build.Options, stderr io.Writer) error {
-	if fs.Lookup("v").Value.String() != "true" {
+	if !verbose(fs) {
 		return nil
 	}
 	if _, err := fmt.Fprintf(stderr, "backend: %s\n", opts.Backend); err != nil {
@@ -274,42 +357,128 @@ func sayBackend(fs *flag.FlagSet, opts build.Options, stderr io.Writer) error {
 	return nil
 }
 
-// notChecked is what a build with -checked says until the validator is there
-// (step 30.8).
-const notChecked = "not checked: the validator comes with step 30.8"
+// validatorName is the name of the validator (cmd/varecheck, SPEC §22.5).
+const validatorName = "varecheck"
+
+// validatorBeside is the validator that a build with -checked starts when
+// -validator names no other: the program that lies beside the compiler.
+func validatorBeside() string {
+	self, err := os.Executable()
+	if err != nil {
+		return validatorName // it is looked for in the path
+	}
+	name := validatorName
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	return filepath.Join(filepath.Dir(self), name)
+}
+
+// notChecked is the last line of a build with -checked whose program is not
+// shown equal to its lowered form.
+const notChecked = "varemara: the build is not checked; no file was written"
+
+// sayNotShown prints what the validator does not show, a line for each, and
+// behind them notChecked. It fails with OutputWriteFailed.
+func sayNotShown(stderr io.Writer, v *build.Validation) error {
+	if _, err := fmt.Fprintln(stderr, strings.Join(append(slices.Clone(v.Messages), notChecked), "\n")); err != nil {
+		return errors.NewErr(tagOutputWriteFailed, err)
+	}
+	return nil
+}
+
+// validated is what -v says of a program that the validator has shown.
+func validated(v *build.Validation) string {
+	text := fmt.Sprintf("checked: %s, %s, %s: shown equal to the lowered form (%s %s)\n",
+		count(v.Functions, "function", "functions"), count(v.Tables, "table of data", "tables of data"), count(v.Entries, "entry", "entries"), validatorName, v.Version)
+	if len(v.Taken) > 0 {
+		text += "taken as written: " + strings.Join(filesTaken(v.Taken), ", ") + "\n"
+	}
+	if v.Linker != "" {
+		text += "linked by " + v.Linker + ": not checked\n"
+	}
+	return text
+}
+
+// filesTaken counts the files that are taken as written by what they are and
+// where they stand, in the order in which they come.
+func filesTaken(files []string) []string {
+	var kinds []string
+	counts := map[string]int{}
+	for _, name := range files {
+		dir := path.Dir(name)
+		if strings.HasPrefix(name, "compiler:") {
+			dir = "the compiler"
+		}
+		kind := "C|" + dir
+		if strings.HasSuffix(name, ".s") {
+			kind = "assembly|" + dir
+		}
+		if counts[kind]++; counts[kind] == 1 {
+			kinds = append(kinds, kind)
+		}
+	}
+	for i, kind := range kinds {
+		language, dir, _ := strings.Cut(kind, "|")
+		if dir == "." {
+			dir = "the root of the module"
+		}
+		kinds[i] = count(counts[kind], language+" file", language+" files") + " of " + dir
+	}
+	return kinds
+}
+
+// count is a number with the word for one or for many.
+func count(n int, one, many string) string {
+	if n == 1 {
+		many = one
+	}
+	return strconv.Itoa(n) + " " + many
+}
 
 // runBuild builds with the options and prints the diagnostics of the
-// program, sorted, to stderr; or, when it has none, the times of -timings.
-func runBuild(opts build.Options, stderr io.Writer) (int, error) {
+// program, sorted, to stderr; or, when it has none, the times of -timings. It
+// returns the result of the build and the exit code.
+//
+// A program that the validator does not show equal to its lowered form is
+// answered with what it says, and with the exit code of a program with mistakes.
+// With verbose it says what the validator showed (SPEC §22.4).
+func runBuild(opts build.Options, verbose bool, stderr io.Writer) (*build.Result, int, error) {
 	res, err := build.Build(opts)
 	if err != nil {
-		return exitError, err
+		return res, exitError, err
+	}
+	if v := res.Validation; v != nil && !v.Shown() {
+		if err := sayNotShown(stderr, v); err != nil {
+			return res, exitError, err
+		}
+		return res, exitDiagnostics, nil
 	}
 	if res.Diags.Len() == 0 {
-		if opts.Checked {
-			if _, err := fmt.Fprintln(stderr, notChecked); err != nil {
-				return exitError, errors.NewErr(tagOutputWriteFailed, err)
+		if verbose && res.Validation != nil {
+			if _, err := io.WriteString(stderr, validated(res.Validation)); err != nil {
+				return res, exitError, errors.NewErr(tagOutputWriteFailed, err)
 			}
 		}
 		if opts.Timings != nil {
 			if err := opts.Timings.Print(stderr); err != nil {
-				return exitError, err
+				return res, exitError, err
 			}
 		}
-		return exitOK, nil
+		return res, exitOK, nil
 	}
 	res.Diags.Sort(res.Set)
 	if err := res.Diags.Print(stderr, res.Set); err != nil {
-		return exitError, err
+		return res, exitError, err
 	}
-	return exitDiagnostics, nil
+	return res, exitDiagnostics, nil
 }
 
 // cmdRun runs "varemara run [flags] [dir] [-- args]": it builds the
 // program into a temporary file, runs it with the arguments after "--",
 // and returns its exit code. A program that a signal ended gives 128 plus
 // the number of the signal, as a shell does.
-func cmdRun(args []string, stdout, stderr io.Writer) (int, error) {
+func cmdRun(ctx context.Context, args []string, stdout, stderr io.Writer) (int, error) {
 	var programArgs []string
 	for i, a := range args {
 		if a == "--" {
@@ -328,24 +497,34 @@ func cmdRun(args []string, stdout, stderr io.Writer) (int, error) {
 	if err := sayBackend(fs, opts, stderr); err != nil {
 		return exitError, err
 	}
+	if opts.Runner, err = opts.FindRunner(fs.Lookup("exec").Value.String(), exec.LookPath); err != nil {
+		return exitError, err
+	}
 
 	work, err := os.MkdirTemp("", "varemara-run-")
 	if err != nil {
 		return exitError, errors.NewErr(build.TagWorkDirFailed, err)
 	}
 	defer func() { _ = os.RemoveAll(work) }()
-	opts.Output = filepath.Join(work, "program")
-	if code, err := runBuild(opts, stderr); err != nil || code != exitOK {
+	opts.Output, opts.Context = filepath.Join(work, "program"), ctx
+	if _, code, err := runBuild(opts, verbose(fs), stderr); err != nil || code != exitOK {
 		return code, err
 	}
 
-	var env []string
-	if file := fs.Lookup("coverprofile").Value.String(); file != "" {
-		if env, err = coverEnv(nil, file); err != nil {
-			return exitError, err
-		}
+	file := fs.Lookup("coverprofile").Value.String()
+	if file == "" {
+		return runProgramWith(ctx, opts.Runner, opts.Output, "", programArgs, nil, nil, stdout, stderr)
 	}
-	return runProgram(opts.Output, "", programArgs, env, stdout, stderr)
+	profile, err := newCoverOutput(file)
+	if err != nil {
+		return exitError, err
+	}
+	defer profile.discard()
+	code, err := runProgramWith(ctx, opts.Runner, opts.Output, "", programArgs, coverEnv(nil, profile.file()), nil, stdout, stderr)
+	if err != nil {
+		return code, err
+	}
+	return code, profile.commit()
 }
 
 // coverPackages returns the import paths of the list of -coverpkg, separated
@@ -364,55 +543,48 @@ func coverPackages(list string) []string {
 
 // coverEnv returns the environment env (the compiler's when nil) with the
 // variable that tells a program with counters where to write its profile, the
-// file path made absolute, since a test runs in the directory of its package.
-// It fails with ProfilePath when the directory of the process cannot be read.
-func coverEnv(env []string, file string) ([]string, error) {
-	abs, err := filepath.Abs(file)
-	if err != nil {
-		return nil, errors.NewErr(tagProfilePath, err).SetMetadata("flag", "-coverprofile", "file", file)
-	}
+// absolute path file.
+func coverEnv(env []string, file string) []string {
 	if env == nil {
 		env = os.Environ()
 	}
-	return append(slices.Clip(env), coverFileVariable+"="+abs), nil
+	return append(slices.Clip(env), coverFileVariable+"="+file)
 }
 
 // runProgram runs the program at path in the directory dir, or in the
 // current one when dir is "", with the arguments, the environment env (the one
 // of the compiler when nil), the standard input of the compiler and the
 // outputs given, and returns its exit code: for a program that a signal ended,
-// 128 plus the number of the signal. It fails with the tag ProgramStartFailed
-// when the program cannot be started.
-func runProgram(path, dir string, args, env []string, stdout, stderr io.Writer) (int, error) {
-	cmd := programCommand(path, dir, args, env, stdout, stderr)
-	if err := cmd.Start(); err != nil {
-		return exitError, errors.NewErr(tagProgramStartFailed, err).SetMetadata("program", path)
-	}
-	// Wait fails for every program that does not end with 0: what the
-	// program did is in its state.
-	_ = cmd.Wait()
-	return programExit(cmd, 0), nil
+// 128 plus the number of the signal. What a signal does that the compiler gets
+// meanwhile is in session.pass. It fails with the tag ProgramStartFailed when the
+// program cannot be started, and with build.TagStopped when a signal came before.
+func runProgram(ctx context.Context, path, dir string, args, env []string, stdout, stderr io.Writer) (int, error) {
+	return runProgramWith(ctx, build.Runner{}, path, dir, args, env, nil, stdout, stderr)
 }
 
-// runProgramWith is runProgram for a program that is given open files
-// besides the standard three: the first of extra is its file descriptor 3,
-// and so on.
-func runProgramWith(path, dir string, args, env []string, extra []*os.File, stdout, stderr io.Writer) (int, error) {
-	cmd := programCommand(path, dir, args, env, stdout, stderr)
+// runProgramWith is runProgram for a program that the runner starts, and that is
+// given open files besides the standard three: the first of extra is its file
+// descriptor 3, and so on.
+func runProgramWith(ctx context.Context, runner build.Runner, path, dir string, args, env []string, extra []*os.File, stdout, stderr io.Writer) (int, error) {
+	cmd := programCommand(runner, path, dir, args, env, stdout, stderr)
 	cmd.ExtraFiles = extra
-	if err := cmd.Start(); err != nil {
-		return exitError, errors.NewErr(tagProgramStartFailed, err).SetMetadata("program", path)
+	if err := start(ctx, cmd); err != nil {
+		return exitError, err
 	}
-	// Wait fails for every program that does not end with 0: what the
-	// program did is in its state.
-	_ = cmd.Wait()
+	wait(ctx, cmd)
 	return programExit(cmd, 0), nil
 }
 
 // programCommand is the command that runProgram and runProgramGroup start.
-func programCommand(path, dir string, args, env []string, stdout, stderr io.Writer) *exec.Cmd {
-	cmd := exec.Command(path, args...)
+func programCommand(runner build.Runner, path, dir string, args, env []string, stdout, stderr io.Writer) *exec.Cmd {
+	cmd := runner.Start(path, args...)
 	cmd.Dir = dir
+	if len(runner.Env) > 0 {
+		if env == nil {
+			env = os.Environ()
+		}
+		env = append(slices.Clip(env), runner.Env...)
+	}
 	cmd.Env = env
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = stdout
@@ -434,65 +606,6 @@ func programExit(cmd *exec.Cmd, got syscall.Signal) int {
 	return 128 + int(got)
 }
 
-// groupGrace is how long the processes of a group have to end after the SIGTERM
-// that runProgramGroup sends them, before they get the SIGKILL.
-const groupGrace = 2 * time.Second
-
-// runProgramGroup is runProgram for a program that starts others (the tool fuzz
-// and its workers, SPEC §25.4): the program is the leader of a process group of
-// its own, and when the compiler gets a SIGINT, SIGTERM or SIGHUP while it runs,
-// it sends SIGTERM to the whole group, and SIGKILL to what is left after
-// groupGrace, so that nothing runs on after the compiler. The call then returns
-// (128 plus the number of the signal at least), and the deferred calls of the
-// callers, which remove the work directory, run. The program does not read the
-// terminal: a process group that is not the one of the terminal is stopped by
-// the system when it does.
-func runProgramGroup(path, dir string, args, env []string, stdout, stderr io.Writer) (int, error) {
-	cmd := programCommand(path, dir, args, env, stdout, stderr)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	// Before the start, so that a signal that comes at once is not lost.
-	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
-	defer signal.Stop(signals)
-	if err := cmd.Start(); err != nil {
-		return exitError, errors.NewErr(tagProgramStartFailed, err).SetMetadata("program", path)
-	}
-	got := waitGroup(cmd, signals)
-	return programExit(cmd, got), nil
-}
-
-// waitGroup waits for the program of cmd, the leader of a group of its own. When
-// the compiler gets a signal of signals first, it ends the group (SIGTERM, and
-// SIGKILL after groupGrace) and returns that signal; it returns 0 otherwise.
-func waitGroup(cmd *exec.Cmd, signals <-chan os.Signal) syscall.Signal {
-	group := -cmd.Process.Pid // the group has the number of its leader
-	done := make(chan struct{})
-	ended := make(chan syscall.Signal)
-	go func() {
-		select {
-		case sig := <-signals:
-			_ = syscall.Kill(group, syscall.SIGTERM)
-			select {
-			case <-done:
-			case <-time.After(groupGrace):
-				_ = syscall.Kill(group, syscall.SIGKILL)
-			}
-			s, _ := sig.(syscall.Signal)
-			ended <- s
-		case <-done:
-			ended <- 0
-		}
-	}()
-	_ = cmd.Wait()
-	close(done)
-	got := <-ended
-	if got != 0 {
-		// What is left of the group (a worker whose tool ended first) goes too.
-		_ = syscall.Kill(group, syscall.SIGKILL)
-	}
-	return got
-}
-
 const (
 	tagBuildUsage         = "BuildUsage"
 	tagProgramStartFailed = "ProgramStartFailed"
@@ -502,4 +615,7 @@ const (
 	tagStrictCPUClash     = "StrictCPUClash"
 	tagCheckedClash       = "CheckedClash"
 	tagUnknownFeature     = "UnknownFeature"
+	tagUnknownProfile     = "UnknownProfile"
+	tagNativeCPU          = "NativeCPU"
+	tagLibrary            = "Library"
 )

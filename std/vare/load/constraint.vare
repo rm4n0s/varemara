@@ -1,0 +1,425 @@
+// Copyright 2020 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// The parser of an expression is ported to Varemara from Go 1.27.3,
+// src/go/build/constraint/expr.go; the rest is the port of internal/build/constraint.go.
+
+package load
+
+import (
+	"mem"
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+// The line //vare:build of a file (SPEC §24.4), which says for which builds the file is. The
+// grammar is that of Go's line //go:build.
+
+// maxSize is a limit used to control the complexity of expressions, in order
+// to prevent stack exhaustion issues due to recursion.
+const maxSize = 1000
+
+// The kinds of an expr.
+const (
+	exprTag = iota
+	exprNot
+	exprAnd
+	exprOr
+)
+
+// An expr is an expression of a line //vare:build: Go's Expr, whose four types are the kinds
+// here.
+type expr struct {
+	kind int
+	tag  string // the word of an exprTag
+	x, y *expr  // what an exprNot (x alone), an exprAnd and an exprOr are made of
+}
+
+// eval reports whether the expression evaluates to true, with holds saying it of each word: every
+// word of the expression is asked for.
+func (e *expr) eval(holds func(tag string) bool) bool {
+	switch e.kind {
+	case exprTag:
+		return holds(e.tag)
+	case exprNot:
+		return !e.x.eval(holds)
+	}
+	// Note: eval both, to make sure holds observes all tags.
+	x := e.x.eval(holds)
+	y := e.y.eval(holds)
+	if e.kind == exprAnd {
+		return x && y
+	}
+	return x || y
+}
+
+// text returns the expression as it is written, in memory of context.temp.
+func (e *expr) text() string {
+	arg := func(x *expr, other int) string {
+		if x.kind == other {
+			return cat("(", x.text(), ")")
+		}
+		return x.text()
+	}
+	switch e.kind {
+	case exprTag:
+		return e.tag
+	case exprNot:
+		if e.x.kind == exprAnd || e.x.kind == exprOr {
+			return cat("!(", e.x.text(), ")")
+		}
+		return cat("!", e.x.text())
+	case exprAnd:
+		return cat(arg(e.x, exprOr), " && ", arg(e.y, exprOr))
+	}
+	return cat(arg(e.x, exprAnd), " || ", arg(e.y, exprAnd))
+}
+
+// An exprParser holds state for parsing a build expression.
+type exprParser struct {
+	s string // input string
+	i int    // next read location in s
+
+	tok   string // last token read
+	isTag bool
+	pos   int // position (start) of last token
+
+	size int
+	a    mem.Allocator // of the expression
+}
+
+// syntaxText returns what Go's SyntaxError says, in memory of context.temp: the message, and behind it
+// the token or the character that the error is about.
+func syntaxText(err error) string {
+	at, ok := err.String("at")
+	if !ok {
+		return strings.Clone(err.Message, context.temp)
+	}
+	return cat(err.Message, " ", at)
+}
+
+// parseExpr parses a boolean build tag expression. It fails with the tag SyntaxError, whose offset is
+// the byte offset in the text where the mistake was detected. The expression is memory of a, and its words are
+// parts of text.
+func parseExpr(text string, a mem.Allocator) *expr cant SyntaxError {
+	p := exprParser{s: text, a: a}
+	x := try p.or()
+	if p.tok != "" {
+		fail SyntaxError("unexpected token", offset: p.pos, at: p.tok)
+	}
+	return x
+}
+
+// or parses a sequence of || expressions.
+// On entry, the next input token has not yet been lexed.
+// On exit, the next input token has been lexed and is in p.tok.
+func (p *exprParser) or() *expr cant {
+	x := try p.and()
+	for p.tok == "||" {
+		y := try p.and()
+		x = ptr(p.a, expr{kind: exprOr, x: x, y: y})
+	}
+	return x
+}
+
+// and parses a sequence of && expressions.
+// On entry, the next input token has not yet been lexed.
+// On exit, the next input token has been lexed and is in p.tok.
+func (p *exprParser) and() *expr cant {
+	x := try p.not()
+	for p.tok == "&&" {
+		y := try p.not()
+		x = ptr(p.a, expr{kind: exprAnd, x: x, y: y})
+	}
+	return x
+}
+
+// not parses a ! expression.
+// On entry, the next input token has not yet been lexed.
+// On exit, the next input token has been lexed and is in p.tok.
+func (p *exprParser) not() *expr cant SyntaxError {
+	p.size++
+	if p.size > maxSize {
+		fail SyntaxError("build expression too large", offset: p.pos)
+	}
+	try p.lex()
+	if p.tok == "!" {
+		try p.lex()
+		if p.tok == "!" {
+			fail SyntaxError("double negation not allowed", offset: p.pos)
+		}
+		x := try p.atom()
+		return ptr(p.a, expr{kind: exprNot, x: x})
+	}
+	return try p.atom()
+}
+
+// atom parses a tag or a parenthesized expression.
+// On entry, the next input token HAS been lexed.
+// On exit, the next input token has been lexed and is in p.tok.
+func (p *exprParser) atom() *expr cant SyntaxError {
+	// first token already in p.tok
+	if p.tok == "(" {
+		pos := p.pos
+		x, err := p.or()
+		if err != nil {
+			if _, ended := err.Bool("ended"); !ended {
+				fail err
+			}
+			at, _ := err.Int("offset")
+			free(err)
+			fail SyntaxError("missing close paren", offset: int(at))
+		}
+		if p.tok != ")" {
+			fail SyntaxError("missing close paren", offset: pos)
+		}
+		try p.lex()
+		return x
+	}
+
+	if !p.isTag {
+		if p.tok == "" {
+			fail SyntaxError("unexpected end of expression", offset: p.pos, ended: true)
+		}
+		fail SyntaxError("unexpected token", offset: p.pos, at: p.tok)
+	}
+	tok := p.tok
+	try p.lex()
+	return ptr(p.a, expr{kind: exprTag, tag: tok})
+}
+
+// lex finds and consumes the next token in the input stream.
+// On return, p.tok is set to the token text,
+// p.isTag reports whether the token was a tag,
+// and p.pos records the byte offset of the start of the token in the input stream.
+// If lex reaches the end of the input, p.tok is set to the empty string.
+func (p *exprParser) lex() cant SyntaxError {
+	p.isTag = false
+	for p.i < len(p.s) && (p.s[p.i] == ' ' || p.s[p.i] == '\t') {
+		p.i++
+	}
+	if p.i >= len(p.s) {
+		p.tok = ""
+		p.pos = p.i
+		return
+	}
+	switch p.s[p.i] {
+	case '(', ')', '!':
+		p.pos = p.i
+		p.i++
+		p.tok = p.s[p.pos:p.i]
+		return
+
+	case '&', '|':
+		if p.i+1 >= len(p.s) || p.s[p.i+1] != p.s[p.i] {
+			fail SyntaxError("invalid syntax at", offset: p.i, at: p.s[p.i : p.i+1])
+		}
+		p.pos = p.i
+		p.i += 2
+		p.tok = p.s[p.pos:p.i]
+		return
+	}
+
+	tag := p.s[p.i:]
+	for i, c := range tag {
+		if !isTagRune(c) {
+			tag = tag[:i]
+			break
+		}
+	}
+	if tag == "" {
+		_, size := utf8.DecodeRuneInString(p.s[p.i:])
+		fail SyntaxError("invalid syntax at", offset: p.i, at: p.s[p.i : p.i+size])
+	}
+
+	p.pos = p.i
+	p.i += len(tag)
+	p.tok = p.s[p.pos:p.i]
+	p.isTag = true
+}
+
+// isTagRune reports whether a word of an expression can have the character: a letter, a digit, an
+// underscore or a dot.
+func isTagRune(c rune) bool {
+	return unicode.IsLetter(c) || unicode.IsDigit(c) || c == '_' || c == '.'
+}
+
+// buildPrefix starts the line.
+const buildPrefix = "//vare:build"
+
+// maxNeverWords is how many words a line may have at most for never to try every way in which they
+// can be true.
+const maxNeverWords = 16
+
+// A buildLine is a line //vare:build: where it starts in the file, and its expression, with the
+// blanks around it.
+type buildLine struct {
+	at   int
+	text string
+}
+
+// buildLines returns the lines //vare:build in the head of a file, the empty lines and the comments
+// before its first word, in memory of context.temp. Their texts are parts of content.
+func buildLines(content string) []buildLine {
+	var lines []buildLine
+	for at := 0; at < len(content); {
+		rest := content[at:]
+		switch {
+		case rest[0] == ' ' || rest[0] == '\t' || rest[0] == '\r' || rest[0] == '\n':
+			at++
+		case strings.HasPrefix(rest, "/*"):
+			end := strings.Index(rest[2:], "*/")
+			if end < 0 {
+				return lines
+			}
+			at += 2 + end + 2
+		case strings.HasPrefix(rest, "//"):
+			end := strings.IndexByte(rest, '\n')
+			if end < 0 {
+				end = len(rest)
+			}
+			words, ok := strings.CutPrefix(rest[:end], buildPrefix)
+			if ok && (words == "" || words[0] == ' ' || words[0] == '\t' || words[0] == '\r') {
+				lines = appendTo(lines, context.temp, buildLine{at, words})
+			}
+			at += end
+		default:
+			return lines
+		}
+	}
+	return lines
+}
+
+// A verdict says whether a file belongs to a build by its line //vare:build. When the line is wrong
+// the file belongs to none, and wrong says what it is, in memory of context.temp, and at where, as
+// an offset in the file.
+type verdict struct {
+	ok    bool
+	wrong string
+	at    int
+}
+
+// belongs returns the verdict on a file that has the content given: a file without a line
+// //vare:build belongs to every build.
+//
+// vet:borrow content
+func (t Target) belongs(content string) verdict {
+	if !strings.Contains(content, buildPrefix) {
+		return verdict{ok: true}
+	}
+	lines := buildLines(content)
+	switch {
+	case len(lines) == 0:
+		return verdict{ok: true}
+	case len(lines) > 1:
+		return verdict{at: lines[1].at, wrong: "a file has one line //vare:build: join the two expressions with && or || (SPEC §24.4)"}
+	}
+	line := lines[0]
+	e, err := parseExpr(strings.TrimSpace(line.text), context.temp)
+	if err != nil {
+		offset, _ := err.Int("offset")
+		text := cat("the line //vare:build: ", syntaxText(err))
+		free(err)
+		return verdict{at: line.at + len(buildPrefix) + len(line.text) - len(strings.TrimLeft(line.text, " \t\r")) + int(offset), wrong: text}
+	}
+	if e.eval(func(word string) bool { return t.holds(word) }) {
+		return verdict{ok: true}
+	}
+	if never(e) {
+		return verdict{at: line.at, wrong: "the line //vare:build is true for no build, whatever its words are"}
+	}
+	return verdict{}
+}
+
+// holds reports whether a word of the line //vare:build is true in a build for the target.
+//
+// vet:borrow word
+func (t Target) holds(word string) bool {
+	if holds, known := t.known(word); known {
+		return holds
+	}
+	return slices.Contains(t.Tags, word)
+}
+
+// known returns whether the word is one that the compiler knows, and then whether it is true in a
+// build for the target. The systems and the processors that come with later milestones are known:
+// they are true for no target yet, and are no names for a tag.
+//
+// vet:borrow word
+func (t Target) known(word string) (holds, isKnown bool) {
+	switch word {
+	case "linux", "android", "darwin", "ios", "windows", "wasip1", "js":
+		return t.hasSystem(word), true
+	case "unix":
+		return t.hasSystem("linux") || t.hasSystem("darwin"), true
+	case "amd64", "arm64", "riscv64", "wasm32":
+		return t.Processor == word, true
+	case LayerLibc, LayerSys, LayerFreestanding:
+		return t.Layer == word, true
+	case layerHosted:
+		return t.Layer != LayerFreestanding, true
+	case "test":
+		return t.Test, true
+	case "wordsize64":
+		return true, true // TODO(step 46.1): the size of the target's word
+	case "wordsize32":
+		return false, true
+	}
+	return false, false
+}
+
+// never reports whether the expression is false whatever its words are, each for itself:
+// "linux && !linux". An expression with more words than maxNeverWords is not looked at.
+//
+// vet:borrow e
+func never(e *expr) bool {
+	var words []string
+	e.eval(func(word string) bool {
+		if !slices.Contains(words, word) {
+			words = appendTo(words, context.temp, word)
+		}
+		return false
+	})
+	if len(words) > maxNeverWords {
+		return false
+	}
+	for way := range 1 << len(words) {
+		if e.eval(func(word string) bool { return way>>slices.Index(words, word)&1 != 0 }) {
+			return false
+		}
+	}
+	return true
+}
+
+// ParseTags reads the flag -tags: words with commas between them, which are true in the lines
+// //vare:build of the program. It fails with the tag BadTags for a word that is none, and for one that
+// is the compiler's.
+//
+// Allocates: the list is a block of a, and its words are parts of list.
+//
+// vet:result 1 own
+func ParseTags(list string, a mem.Allocator = context.allocator) []string cant BadTags {
+	if list == "" {
+		return nil
+	}
+	words := strings.Split(list, ",", context.temp)
+	for _, word := range words {
+		if word == "" || strings.ContainsFunc(word, func(c rune) bool { return !isTagRune(c) }) {
+			fail BadTags("-tags takes words of letters, digits, _ and . with commas between them", word: word)
+		}
+		var none Target
+		if _, known := none.known(word); known {
+			fail BadTags("-tags names words of the program, and this one is the compiler's (SPEC §24.4)", word: word)
+		}
+	}
+	var tags []string
+	for _, word := range words {
+		if !slices.Contains(tags, word) {
+			tags = appendTo(tags, a, word)
+		}
+	}
+	return tags
+}

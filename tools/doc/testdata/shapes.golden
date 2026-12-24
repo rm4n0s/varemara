@@ -17,6 +17,11 @@ type Alias = Rect
 
 type Kind int
 
+const (
+	KindRect Kind = iota // a rectangle
+	KindCircle
+)
+
 type List []Shape
 
 type Opaque struct{ ... }

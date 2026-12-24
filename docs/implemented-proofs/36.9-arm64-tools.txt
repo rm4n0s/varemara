@@ -1,0 +1,272 @@
+Step 36.9: debuggers, profiles, signals and reflect on arm64
+============================================================
+
+1. A program for arm64 with a call through reflect and a signal, in the emulator:
+
+   package main
+   
+   import (
+   	"fmt"
+   	"os"
+   	"os/signal"
+   	"reflect"
+   	"sync"
+   )
+   
+   func area(w, h float64, name string) string { return fmt.Sprintf("%s: %g", name, w*h) }
+   
+   func main() {
+   	out, _ := reflect.ValueOf(area).Call([]reflect.Value{reflect.ValueOf(2.5), reflect.ValueOf(4.0), reflect.ValueOf("room")})
+   	fmt.Println(out[0].String())
+   
+   	c := sync.NewChan[os.Signal](1)
+   	defer c.Free()
+   	signal.Notify(c, os.SIGUSR1)
+   	p := os.FindProcess(os.Getpid())
+   	_ = p.Signal(os.SIGUSR1)
+   	s, _ := c.Recv()
+   	signal.Stop(c)
+   	fmt.Println("got", s.String())
+   }
+
+   $ ./varemara run -backend native -target linux/arm64 ./app
+   room: 10
+   got user defined signal 1
+
+2. The debug information that build writes for it, and the frames of one function:
+
+   $ ./varemara build -backend native -target linux/arm64 -o x ./app
+   $ llvm-dwarfdump --verify x
+   Verifying x:	file format elf64-littleaarch64
+   Verifying .debug_abbrev...
+   Verifying .debug_info Unit Header Chain...
+   Verifying .debug_types Unit Header Chain...
+   Verifying non-dwo Units...
+   Verifying unit: 1 / 1, "main.vare"
+   Verifying dwo Units...
+   Verifying .debug_line...
+   Verifying .debug_str_offsets...
+   No errors.
+
+   $ llvm-dwarfdump --debug-frame steps      (main.square alone)
+     0x404440: CFA=WSP
+     0x404444: CFA=WSP+48
+     0x404448: CFA=WSP+48: W29=[CFA-48], W30=[CFA-40]
+     0x40444c: CFA=W29+48: W29=[CFA-48], W30=[CFA-40]
+     0x404498: CFA=WSP+48
+     0x40449c: CFA=WSP
+     0x4044a0: CFA=W29+48: W29=[CFA-48], W30=[CFA-40]
+
+3. gdb and a program that the emulator runs. testdata/debug/steps goes through four functions one
+   instruction at a time and asks for the caller at each:
+
+   Temporary breakpoint 1 at 0xADDR: file main.vare, line 7.
+   Temporary breakpoint 2 at 0xADDR: file main.vare, line 11.
+   Temporary breakpoint 3 at 0xADDR: file main.vare, line 16.
+   Temporary breakpoint 4 at 0xADDR: file main.vare, line 25.
+   main.square called by main.work at line 30 at each of its instructions: True - and now in main.work
+   main.wide called by main.work at line 30 at each of its instructions: True - and now in main.work
+   main.many called by main.work at line 30 at each of its instructions: True - and now in main.work
+   main.outer called by main.work at line 30 at each of its instructions: True - and now in main.work
+   [Inferior 1 (process PID) exited normally]
+   170
+
+   and testdata/debug/recursion:
+
+   Breakpoint 1 at 0xADDR: file main.vare, line 9.
+   0xADDR in _start ()
+   
+   Breakpoint 1, main.fib (n=2) at main.vare:9
+   9		if n < 2 {
+   #0  main.fib (n=2) at main.vare:9
+   #1  0xADDR in main.fib (n=4) at main.vare:12
+   #2  0xADDR in main.fib (n=5) at main.vare:12
+   #3  0xADDR in main.fib (n=6) at main.vare:12
+   #4  0xADDR in main.main () at main.vare:16
+   #5  0xADDR in runtime.runMain () at std/runtime/start_hosted.vare:LINE
+   #6  0xADDR in runtime.rt0 (c=1, v=0xADDR) at std/runtime/start_hosted.vare:LINE
+   #7  0xADDR in _start ()
+   #0  main.fib (n=2) at main.vare:9
+   #1  0xADDR in main.fib (n=4) at main.vare:12
+   #2  0xADDR in main.fib (n=5) at main.vare:12
+   #6  0xADDR in runtime.rt0 (c=1, v=0xADDR) at std/runtime/start_hosted.vare:LINE
+   #7  0xADDR in _start ()
+   #2  0xADDR in main.fib (n=5) at main.vare:12
+   12		return fib(n-1) + fib(n-2)
+   Stack level 2, frame at 0xADDR:
+    pc = 0xADDR in main.fib (main.vare:12); saved pc = 0xADDR
+    called by frame at 0xADDR, caller of frame at 0xADDR
+    source language c.
+    Arglist at 0xADDR, args: n=5
+    Locals at 0xADDR, Previous frame's sp is 0xADDR
+    Saved registers:
+     x29 at 0xADDR, x30 at 0xADDR
+   
+   Breakpoint 1, main.fib (n=1) at main.vare:9
+   9		if n < 2 {
+
+   --- PASS: TestDebugGDB
+       --- PASS: TestDebugGDB/lines
+       --- PASS: TestDebugGDB/steps
+       --- PASS: TestDebugGDB/wide
+       --- PASS: TestDebugGDB/vars
+       --- PASS: TestDebugGDB/methods
+       --- PASS: TestDebugGDB/recursion
+   --- PASS: TestDebugGDBARM64
+       --- PASS: TestDebugGDBARM64/methods
+       --- PASS: TestDebugGDBARM64/wide
+       --- PASS: TestDebugGDBARM64/vars
+       --- PASS: TestDebugGDBARM64/lines
+       --- PASS: TestDebugGDBARM64/recursion
+       --- PASS: TestDebugGDBARM64/steps
+   PASS
+   ok  	github.com/rm4n0s/varemara/internal/e2e
+
+4. The rules of the frames, the notes of the generator, and the CPU profile with another read (QEMU has
+   no process_vm_readv):
+
+   --- PASS: TestFrames
+   --- PASS: TestWideFrames
+   --- PASS: TestFramesARM64
+   --- PASS: TestVars
+   PASS
+   ok  	github.com/rm4n0s/varemara/internal/obj/dwarf
+   --- PASS: TestDebugLines
+       --- PASS: TestDebugLines/amd64
+       --- PASS: TestDebugLines/arm64
+   --- PASS: TestDebugFrames
+       --- PASS: TestDebugFrames/amd64
+       --- PASS: TestDebugFrames/arm64
+   --- PASS: TestDebugLargeFrame
+   --- PASS: TestDebugWorkers
+       --- PASS: TestDebugWorkers/amd64
+       --- PASS: TestDebugWorkers/arm64
+   --- PASS: TestDebugVars
+       --- PASS: TestDebugVars/amd64
+       --- PASS: TestDebugVars/arm64
+   --- PASS: TestDebugColdLines
+       --- PASS: TestDebugColdLines/amd64
+       --- PASS: TestDebugColdLines/arm64
+   PASS
+   ok  	github.com/rm4n0s/varemara/internal/native
+   --- PASS: TestProfileARM64
+       --- PASS: TestProfileARM64/walk
+       --- PASS: TestProfileARM64/pprof
+       --- PASS: TestProfileARM64/threads
+   PASS
+   ok  	github.com/rm4n0s/varemara/internal/build
+
+5. The tools, built for arm64:
+
+   --- PASS: TestToolsARM64
+       --- PASS: TestToolsARM64/fmt
+       --- PASS: TestToolsARM64/doc
+       --- PASS: TestToolsARM64/vet
+       --- PASS: TestToolsARM64/lsp
+       --- PASS: TestToolsARM64/play
+       --- PASS: TestToolsARM64/mod
+       --- PASS: TestToolsARM64/fuzz
+       --- PASS: TestToolsARM64/routes
+       --- PASS: TestToolsARM64/prof
+   PASS
+   ok  	github.com/rm4n0s/varemara/internal/e2e
+
+6. Every test program and every package with tests natively for arm64 in the emulator:
+
+   programs of testdata/run, native-arm64: 602 passed, 10 skipped, 0 failed
+   programs of testdata/run, native-arm64-nosimd: 29 passed, 10 skipped, 0 failed
+   programs of testdata/run, native-libc-arm64: 601 passed, 10 skipped, 0 failed
+   why, for all of them:
+      12  the program has assembly for amd64 alone
+       3  the program is not for arm64 (skip-targets): the memory that it reads in /proc/self/status is the one of the emulator
+       3  the program needs a processor with pclmul
+       3  the program is not for arm64 (skip-targets): the features of its flag are those of arm64, which the program has there
+       3  the program needs a processor with pclmul, sha
+       3  the program needs a processor with avx2
+       3  the program is not for arm64 (skip-targets): QEMU has no system call process_vm_readv, so there is no CPU profile in it; TestProfileARM64 of internal/build runs the program with another read
+   packages of testdata/vtest, native-arm64: 63 passed, 0 skipped, 0 failed
+   packages of testdata/vtest, native-libc-arm64: 63 passed, 0 skipped, 0 failed
+   (29.5-far over the C library passed by hand and is not counted: it needs 3.2 GB, more than the 3 GB of the run)
+   (36.9-stacks was changed after this run, for the C library of x86-64, and passed again)
+   packages of std, native-arm64: 182 of 182 passed, but not all of them each time (next lines)
+   packages of tools and examples, native-arm64: 31 of 31 passed
+
+   The packages that did not pass in the first run, whose load was above 100 on 16 processors:
+   std/vare/load, tools/doc, tools/vet: tests that expected the machine to be x86-64; corrected, they pass
+   std/c: started without a C compiler; passes with zig cc -target aarch64-linux-musl
+   std/net/http: 2 of 4 runs did not end. The log of the second (the first has none) stops in
+      TestTransportNoReuseAfterEarlyResponse; corrected in the commit "M36 fix: Let a test of net/http ..."
+   std/net/http/internal/http2: TestTransportCloseAfterLostPing in 2 of 3 runs and TestServer_MaxQueuedControlFrames in 1 of 3
+      (their limits of 50 ms and 20 s: PORT.md of the package); 1 run without a failure
+   std/time: TestAfterQueuing in 1 of 3 runs
+   tools/routes: not done after 90 minutes; passes in 83 minutes in the second run
+
+7. Breakages: each change is made, the test that should see it runs, and the change is
+   taken back. Each one makes a test fail.
+
+    1. the rule behind the move of sp is missing
+       noticed: --- FAIL: TestDebugFrames (0.00s)
+    2. the registers are the caller's until the frame register is set
+       noticed: --- FAIL: TestDebugFrames (0.00s)
+    3. the frame is there behind the load of x29 and x30
+       noticed: --- FAIL: TestDebugFrames (0.00s)
+    4. behind a return the frame is gone
+       noticed: --- FAIL: TestDebugFrames (0.00s)
+    5. the start of a large frame has x29 before what sp was
+       noticed: --- FAIL: TestDebugGDBARM64 (33.37s)
+    6. the notes of a function that is written again stay
+       noticed: --- FAIL: TestDebugLargeFrame (0.00s)
+    7. the size of a frame is that of the part above x29
+       noticed: --- FAIL: TestDebugGDBARM64 (9.50s)
+    8. the part above x29 is the whole frame
+       noticed: --- FAIL: TestDebugGDBARM64 (8.79s)
+    9. the variables of a large frame are counted from its address
+       noticed: --- FAIL: TestDebugLargeFrame (0.02s)
+   10. no statement is the first of the body
+       noticed: --- FAIL: TestDebugLines (0.05s)
+   11. the code of a check is a statement
+       noticed: --- FAIL: TestDebugColdLines (0.00s)
+   12. the statements have no lines
+       noticed: --- FAIL: TestDebugLines (0.02s)
+   13. x30 is where x29 is
+       noticed: --- FAIL: TestFramesARM64 (0.00s)
+   14. the registers of a large frame lie below its address
+       noticed: --- FAIL: TestFramesARM64 (0.00s)
+   15. the registers of the caller stay in memory at the end
+       noticed: --- FAIL: TestFrames (0.00s)
+   16. a variable is counted from 16 bytes below the frame
+       noticed: --- FAIL: TestVars (0.00s)
+   17. the stack has no start
+       noticed: --- FAIL: TestDebugGDBARM64 (19.06s)
+   18. the third float of a call is the second
+       noticed: --- FAIL: TestRun (54.43s)
+   19. the context counts as no register
+       noticed: --- FAIL: TestRun (53.51s)
+   20. the words of the stack lie behind a gap
+       noticed: --- FAIL: TestRun (46.27s)
+   21. a float that a function returns is lost
+       noticed: --- FAIL: TestRun (59.98s)
+   22. x19 is not brought back
+       noticed: --- FAIL: TestRun (12.22s)
+   23. a handler returns by another system call
+       noticed: --- FAIL: TestVaremaraTests (48.08s)
+   24. a thread that ends gives another piece of memory back
+       noticed: --- FAIL: TestRun (26.04s)
+   25. a program with signals has the thread that does not block them
+       noticed: --- FAIL: TestVaremaraTests (30.52s)
+   26. x29 is taken for the frame before it is set
+       noticed: --- FAIL: TestProfileARM64 (17.54s)
+   27. x29 is taken for the frame before a return
+       noticed: --- FAIL: TestProfileARM64 (14.32s)
+   28. the end of a large frame is not known
+       noticed: --- FAIL: TestProfileARM64 (23.35s)
+   29. the end of a short frame is not known
+       noticed: --- FAIL: TestProfileARM64 (13.26s)
+   30. the start of a large frame is not known
+       noticed: --- FAIL: TestProfileARM64 (21.86s)
+   31. code outside the program always has a frame
+       noticed: --- FAIL: TestProfileARM64 (14.62s)
+   32. the walk reads the address of the caller as its frame
+       noticed: --- FAIL: TestProfileARM64 (57.38s)
+   33. the profile does not start on arm64
+       noticed: --- FAIL: TestProfileARM64 (15.34s)

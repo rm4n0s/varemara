@@ -415,6 +415,15 @@ func (l *lowerer) localFor(v *types.Var) *Local {
 // place lowers e to the place it names. An expression that names no
 // memory (the result of a call, a literal) gets a temporary for its value.
 func (l *lowerer) place(e ast.Expr) Place {
+	p := l.uncutPlace(e)
+	if l.cuts > 0 {
+		p = l.wholePlace(p, l.typeOf(e))
+	}
+	return p
+}
+
+// uncutPlace is place for a type that does not contain itself (cut.go).
+func (l *lowerer) uncutPlace(e ast.Expr) Place {
 	e = unparen(e)
 	if name := l.qualified(e); name != nil {
 		e = name
@@ -429,7 +438,7 @@ func (l *lowerer) place(e ast.Expr) Place {
 		}
 
 	case *ast.StarExpr:
-		return &Deref{Ptr: l.expr(e.X)}
+		return &Deref{Ptr: l.follow(l.expr(e.X))}
 
 	case *ast.SelectorExpr:
 		if p := l.contextPlace(e); p != nil {
@@ -476,7 +485,7 @@ func (l *lowerer) indexPlace(e *ast.IndexExpr) Place {
 		if arr == nil {
 			break
 		}
-		ptr := l.expr(e.X)
+		ptr := l.follow(l.expr(e.X))
 		if later {
 			ptr = l.settle(ptr)
 		}
@@ -556,7 +565,7 @@ func (l *lowerer) sliceExpr(e *ast.SliceExpr) Expr {
 	xt := l.typeOf(e.X).Underlying()
 	if p, ok := xt.(*types.Pointer); ok {
 		if arr, ok := p.Elem().Underlying().(*types.Array); ok {
-			ptr := l.expr(e.X)
+			ptr := l.follow(l.expr(e.X))
 			if later {
 				ptr = l.settle(ptr)
 			}
@@ -864,6 +873,9 @@ func (l *lowerer) compare(op Op, x, y Expr, t types.Type) Expr {
 	if isComplex(x.Type()) {
 		return l.complexCompare(op, x, y)
 	}
+	if l.cuts > 0 {
+		y = l.as(y, x.Type())
+	}
 	switch x.Type().(type) {
 	case *Int, *Float, *Bool, *Ptr, *FuncPtr:
 		return &Binary{Op: op, X: x, Y: y}
@@ -1144,7 +1156,7 @@ func (l *lowerer) builtin(e *ast.CallExpr, name string) []Expr {
 		// The runtime writes the message and ends the program. The
 		// lowered form says that nothing comes after it.
 		msg := l.expr(e.Args[0])
-		l.callRuntime(l.runtimeFunc("panicMessage", nil, StringType), msg)
+		l.callRuntime(l.runtimeFunc("panicCall", nil, StringType, IntType), msg, l.placeArg())
 		l.emit(&Panic{At: l.pos, Kind: Unreachable})
 		return nil
 
@@ -1168,7 +1180,7 @@ func (l *lowerer) builtin(e *ast.CallExpr, name string) []Expr {
 	case "Load":
 		// unsafe.Load(p) is a statement of its own, also when nothing wants
 		// the value.
-		p := l.expr(e.Args[0])
+		p := l.follow(l.expr(e.Args[0]))
 		out := l.newLocal("register", p.Type().(*Ptr).Elem)
 		l.emit(&Atomic{At: l.pos, Op: RegisterLoad, Dst: &LocalRef{Local: out}, Addr: p})
 		return []Expr{&Load{X: &LocalRef{Local: out}}}
@@ -1176,7 +1188,7 @@ func (l *lowerer) builtin(e *ast.CallExpr, name string) []Expr {
 	case "Store":
 		elem := l.typeOf(e.Args[0]).Underlying().(*types.Pointer).Elem()
 		ops := l.operands(e.Args, []types.Type{nil, elem})
-		l.emit(&Atomic{At: l.pos, Op: RegisterStore, Addr: ops[0], Args: ops[1:]})
+		l.emit(&Atomic{At: l.pos, Op: RegisterStore, Addr: l.follow(ops[0]), Args: ops[1:]})
 		return nil
 
 	case "FuncAddr":
@@ -1221,6 +1233,7 @@ func (l *lowerer) print(e *ast.CallExpr, line bool) {
 	if tuple, ok := firstType(l, e.Args).(*types.Tuple); ok && len(e.Args) == 1 {
 		// "println(f())": the results of one call.
 		values = l.callResults(e.Args[0])
+		l.lentResults(e.Args[0], tuple, values, func(int) bool { return false })
 		for i := 0; i < tuple.Len(); i++ {
 			kinds = append(kinds, tuple.At(i).Type())
 		}
@@ -1337,6 +1350,7 @@ func firstType(l *lowerer, list []ast.Expr) types.Type {
 // temporary of its own, so that its parts may read what it is assigned to
 // ("p = Point{p.y, p.x}").
 func (l *lowerer) compositeLit(e *ast.CompositeLit) Expr {
+	defer l.guardLit(e)()
 	t := l.typeOf(e)
 	if p, ok := t.Underlying().(*types.Pointer); ok {
 		// An element "{...}" of a literal whose elements are pointers
@@ -1380,6 +1394,7 @@ func (l *lowerer) listLit(e *ast.CompositeLit, t types.Type) Expr {
 // that writes the literal, or to the package for a literal outside a
 // function (docs/QUESTIONS.md, by the reasoning of SPEC §11.3 and P29).
 func (l *lowerer) hiddenVar(e *ast.CompositeLit) Place {
+	defer l.guardLit(e)()
 	t := l.typeOf(e)
 	if p, ok := t.Underlying().(*types.Pointer); ok {
 		t = p.Elem()
@@ -1500,7 +1515,18 @@ func (l *lowerer) element(dst Place, elt ast.Expr, t types.Type) {
 			return
 		}
 	}
-	l.assign(dst, l.moved(elt, t))
+	g := l.guards
+	if !isLiteral(elt) {
+		// What the element calls may keep what it is given: a literal in
+		// there is no part of this one.
+		l.guards = nil
+	}
+	x := l.moved(elt, t)
+	l.guards = g
+	if g != nil && g.mayFailAfter(elt.End()) && l.takesError(elt) {
+		x = l.guardError(g, x, t)
+	}
+	l.assign(dst, x)
 }
 
 // fieldPlace returns the place of the field that the selector e names. The

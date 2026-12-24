@@ -1,0 +1,58 @@
+crypto:
+d10183ff	sub sp, sp, #0x60
+a9007bfd	stp x29, x30, [sp]
+910003fd	mov x29, sp
+f9000ba0	str x0, [x29, #0x10]
+910063b1	add x17, x29, #0x18
+a9007e3f	stp xzr, xzr, [x17]
+a9017e3f	stp xzr, xzr, [x17, #0x10]
+a9027e3f	stp xzr, xzr, [x17, #0x20]
+a9037e3f	stp xzr, xzr, [x17, #0x30]
+f900223f	str xzr, [x17, #0x40]
+3dc00ba0	ldr q0, [x29, #0x20]
+3dc00fa2	ldr q2, [x29, #0x30]
+4f00e406	movi v6.16b, #0x0
+4e2848c0	aese v0.16b, v6.16b
+4e286800	aesmc v0.16b, v0.16b
+6e221c00	eor v0.16b, v0.16b, v2.16b
+3d800ba0	str q0, [x29, #0x20]
+3dc00ba0	ldr q0, [x29, #0x20]
+3dc00fa2	ldr q2, [x29, #0x30]
+4f00e406	movi v6.16b, #0x0
+4e2848c0	aese v0.16b, v6.16b
+6e221c00	eor v0.16b, v0.16b, v2.16b
+3d800ba0	str q0, [x29, #0x20]
+3dc00ba0	ldr q0, [x29, #0x20]
+3dc00fa2	ldr q2, [x29, #0x30]
+4f00e406	movi v6.16b, #0x0
+4e2858c0	aesd v0.16b, v6.16b
+4e287800	aesimc v0.16b, v0.16b
+6e221c00	eor v0.16b, v0.16b, v2.16b
+3d800ba0	str q0, [x29, #0x20]
+3dc00ba0	ldr q0, [x29, #0x20]
+3dc00fa2	ldr q2, [x29, #0x30]
+4f00e406	movi v6.16b, #0x0
+4e2858c0	aesd v0.16b, v6.16b
+6e221c00	eor v0.16b, v0.16b, v2.16b
+3d800ba0	str q0, [x29, #0x20]
+3dc013a0	ldr q0, [x29, #0x40]
+3dc017a2	ldr q2, [x29, #0x50]
+0ee2e000	pmull v0.1q, v0.1d, v2.1d
+3d8013a0	str q0, [x29, #0x40]
+3dc013a0	ldr q0, [x29, #0x40]
+3dc017a2	ldr q2, [x29, #0x50]
+6e004000	ext v0.16b, v0.16b, v0.16b, #0x8
+0ee2e000	pmull v0.1q, v0.1d, v2.1d
+3d8013a0	str q0, [x29, #0x40]
+3dc013a0	ldr q0, [x29, #0x40]
+3dc017a2	ldr q2, [x29, #0x50]
+6e024042	ext v2.16b, v2.16b, v2.16b, #0x8
+0ee2e000	pmull v0.1q, v0.1d, v2.1d
+3d8013a0	str q0, [x29, #0x40]
+3dc013a0	ldr q0, [x29, #0x40]
+3dc017a2	ldr q2, [x29, #0x50]
+4ee2e000	pmull2 v0.1q, v0.2d, v2.2d
+3d8013a0	str q0, [x29, #0x40]
+a9407bbd	ldp x29, x30, [x29]
+910183ff	add sp, sp, #0x60
+d65f03c0	ret

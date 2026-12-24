@@ -8,7 +8,6 @@ package template
 
 import (
 	"bytes"
-	"fmt"
 	"internal/bytescan"
 	"simd"
 	"strings"
@@ -190,7 +189,11 @@ func htmlReplacer(s string, replacementTable []string, badRunes bool) string {
 				b.Grow(len(s))
 			}
 			b.WriteString(s[written:i])
-			b.WriteString(fmt.SprintfIn(context.temp, "&#x%x;", r))
+			b.WriteString("&#x")
+			for shift := 12; shift >= 0; shift -= 4 { // r has four digits
+				b.WriteByte(lowerhex[r>>uint(shift)&0xf])
+			}
+			b.WriteByte(';')
 			written = i + w
 		}
 	}

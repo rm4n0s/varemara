@@ -1,0 +1,141 @@
+far:
+d101c3ff	sub sp, sp, #0x70
+a9007bfd	stp x29, x30, [sp]
+910003fd	mov x29, sp
+f9000ba0	str x0, [x29, #0x10]
+f9000fa1	str x1, [x29, #0x18]
+f90013a2	str x2, [x29, #0x20]
+f90017a3	str x3, [x29, #0x28]
+f9001ba4	str x4, [x29, #0x30]
+f9001fa5	str x5, [x29, #0x38]
+f90023a6	str x6, [x29, #0x40]
+f90027a7	str x7, [x29, #0x48]
+a9057fbf	stp xzr, xzr, [x29, #0x50]
+a9067fbf	stp xzr, xzr, [x29, #0x60]
+90000002	adrp x2, .-52
+f9400042	ldr x2, [x2]
+f9000fa2	str x2, [x29, #0x18]
+f94013a2	ldr x2, [x29, #0x20]
+90000010	adrp x16, .-68
+f9000202	str x2, [x16]
+90000000	adrp x0, .-76
+91000000	add x0, x0, #0x0
+d2800111	mov x17, #0x8               // =8
+f2a80011	movk x17, #0x4000, lsl #16
+8b110000	add x0, x0, x17
+f9400000	ldr x0, [x0]
+f9000fa0	str x0, [x29, #0x18]
+90000000	adrp x0, .-104
+91000000	add x0, x0, #0x0
+d2800111	mov x17, #0x8               // =8
+f2a80011	movk x17, #0x4000, lsl #16
+8b110000	add x0, x0, x17
+f94013a2	ldr x2, [x29, #0x20]
+f9000002	str x2, [x0]
+90000002	adrp x2, .-132
+f9400042	ldr x2, [x2]
+f9000fa2	str x2, [x29, #0x18]
+f94013a2	ldr x2, [x29, #0x20]
+90000010	adrp x16, .-148
+f9000202	str x2, [x16]
+90000000	adrp x0, .-156
+91000000	add x0, x0, #0x0
+d2800111	mov x17, #0x8               // =8
+f2a40011	movk x17, #0x2000, lsl #16
+8b110000	add x0, x0, x17
+f9400000	ldr x0, [x0]
+f9000fa0	str x0, [x29, #0x18]
+90000000	adrp x0, .-184
+91000000	add x0, x0, #0x0
+d2800111	mov x17, #0x8               // =8
+f2a40011	movk x17, #0x2000, lsl #16
+8b110000	add x0, x0, x17
+f94013a2	ldr x2, [x29, #0x20]
+f9000002	str x2, [x0]
+910143a0	add x0, x29, #0x50
+d1002000	sub x0, x0, #0x8
+f9400000	ldr x0, [x0]
+f9000fa0	str x0, [x29, #0x18]
+910143a0	add x0, x29, #0x50
+d1002000	sub x0, x0, #0x8
+f94013a2	ldr x2, [x29, #0x20]
+f9000002	str x2, [x0]
+f94037a2	ldr x2, [x29, #0x68]
+f9000fa2	str x2, [x29, #0x18]
+f94013a2	ldr x2, [x29, #0x20]
+f90037a2	str x2, [x29, #0x68]
+f94017a0	ldr x0, [x29, #0x28]
+52a80011	mov w17, #0x40000000        // =1073741824
+8b110000	add x0, x0, x17
+f9400000	ldr x0, [x0]
+f9000fa0	str x0, [x29, #0x18]
+f94017a0	ldr x0, [x29, #0x28]
+f94013a2	ldr x2, [x29, #0x20]
+52a80010	mov w16, #0x40000000        // =1073741824
+8b100010	add x16, x0, x16
+f9000202	str x2, [x16]
+f9401ba0	ldr x0, [x29, #0x30]
+d2800111	mov x17, #0x8               // =8
+f2a80011	movk x17, #0x4000, lsl #16
+8b110000	add x0, x0, x17
+f9400000	ldr x0, [x0]
+f9000fa0	str x0, [x29, #0x18]
+f9401ba0	ldr x0, [x29, #0x30]
+d2800111	mov x17, #0x8               // =8
+f2a80011	movk x17, #0x4000, lsl #16
+8b110000	add x0, x0, x17
+f94013a2	ldr x2, [x29, #0x20]
+f9000002	str x2, [x0]
+f9401fa0	ldr x0, [x29, #0x38]
+d2c00091	mov x17, #0x400000000       // =17179869184
+8b110000	add x0, x0, x17
+f9400000	ldr x0, [x0]
+f9000fa0	str x0, [x29, #0x18]
+f9401fa0	ldr x0, [x29, #0x38]
+d2c00091	mov x17, #0x400000000       // =17179869184
+8b110000	add x0, x0, x17
+f94013a2	ldr x2, [x29, #0x20]
+f9000002	str x2, [x0]
+f94023a0	ldr x0, [x29, #0x40]
+52a80011	mov w17, #0x40000000        // =1073741824
+8b110000	add x0, x0, x17
+f9400000	ldr x0, [x0]
+f9000fa0	str x0, [x29, #0x18]
+f94023a0	ldr x0, [x29, #0x40]
+f94013a2	ldr x2, [x29, #0x20]
+52a80010	mov w16, #0x40000000        // =1073741824
+8b100010	add x16, x0, x16
+f9000202	str x2, [x16]
+f94027a0	ldr x0, [x29, #0x48]
+52a80011	mov w17, #0x40000000        // =1073741824
+8b110000	add x0, x0, x17
+91002000	add x0, x0, #0x8
+f9400000	ldr x0, [x0]
+f9000fa0	str x0, [x29, #0x18]
+f94027a0	ldr x0, [x29, #0x48]
+52a80011	mov w17, #0x40000000        // =1073741824
+8b110000	add x0, x0, x17
+91002000	add x0, x0, #0x8
+f94013a2	ldr x2, [x29, #0x20]
+f9000002	str x2, [x0]
+a9407bbd	ldp x29, x30, [x29]
+9101c3ff	add sp, sp, #0x70
+d65f03c0	ret
+@rule fold-offset
+@rule offset-zero
+@34 5 edge+1073741824
+@38 10 edge+1073741824
+@44 5 edge+1073741824
+@48 10 edge+1073741824
+@4c 5 over+0
+@50 6 over+0
+@68 5 over+0
+@6c 6 over+0
+@84 5 halves+1073741824
+@88 10 halves+1073741824
+@94 5 halves+1073741824
+@98 10 halves+1073741824
+@9c 5 more+536870912
+@a0 6 more+536870912
+@b8 5 more+536870912
+@bc 6 more+536870912

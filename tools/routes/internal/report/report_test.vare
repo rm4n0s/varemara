@@ -303,6 +303,15 @@ func put(w io.Writer, text string, broken bool) cant Broken {
 	}
 }
 
+// modeOf returns the permissions of the file.
+func modeOf(t *testing.T, name string) os.FileMode {
+	info, err := os.Stat(name)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	return info.Mode().Perm()
+}
+
 // A report is written whole or not at all, and leaves nothing beside it: a writer that breaks off, in the buffer or behind it, leaves the report that was there.
 // covers: VR-2979
 func TestWriteFile(t *testing.T) {
@@ -313,6 +322,23 @@ func TestWriteFile(t *testing.T) {
 	name := strings.Concat(context.temp, dir, "/report.json")
 	if werr := WriteFile(name, func(w io.Writer) cant { try put(w, "{}\n", false) }); werr != nil {
 		t.Fatalf("WriteFile: %s", werr.Route())
+	}
+	// The others may read it as they may any file that the test makes, and a mode that was given to it stays.
+	plain := strings.Concat(context.temp, dir, "/plain")
+	if err := os.WriteFile(plain, strings.Bytes("x", context.temp), 0o666); err != nil {
+		t.Fatal(err.Message)
+	}
+	if got, want := modeOf(t, name), modeOf(t, plain); got != want {
+		t.Errorf("a new report has the mode %v, another file %v", got, want)
+	}
+	if err := os.Remove(plain); err != nil {
+		t.Fatal(err.Message)
+	}
+	if err := os.Chmod(name, 0o640); err != nil {
+		t.Fatal(err.Message)
+	}
+	if werr := WriteFile(name, func(w io.Writer) cant { try put(w, "{}\n", false) }); werr != nil || modeOf(t, name) != 0o640 {
+		t.Errorf("a report in the place of one with the mode 0640: %v, the mode is %v", werr, modeOf(t, name))
 	}
 	for _, text := range []string{"half", strings.Repeat("half", 1<<16, context.temp)} {
 		werr := WriteFile(name, func(w io.Writer) cant { try put(w, text, true) })

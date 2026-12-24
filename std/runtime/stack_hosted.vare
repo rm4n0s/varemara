@@ -1,0 +1,57 @@
+package runtime
+
+import "unsafe"
+
+// The stack that a program really used, for the tests of the compiler (SPEC §16.1,
+// §22.9): with the variable VAREMARA_TEST_STACK=<bytes> of the environment the start of
+// the program writes a pattern over that many bytes of its stack, below what it uses
+// itself, and the end of the program says how far down something else was written. The
+// number is counted from the place that "varemara stack" counts from: the end of the
+// Context that the entry of the program puts on the stack for rt0.
+
+// stackMark is the pattern.
+const stackMark = 0xa5
+
+// stackRoom is how far below its own variable markStack starts to write: farther than
+// its frame goes.
+const stackRoom = 1024
+
+var (
+	stackTop  uintptr // the address behind the Context of rt0; 0 when nothing is measured
+	stackSize uintptr
+)
+
+// markStack writes the pattern when the environment asks for it. c is the context that
+// rt0 was given.
+func markStack(c *Context) {
+	name := "VAREMARA_TEST_STACK\x00"
+	v := osGetenv((*stringHeader)(unsafe.Pointer(&name)).data)
+	if v == nil {
+		return
+	}
+	n := uintptr(0)
+	for ; *v >= '0' && *v <= '9'; v = (*byte)(unsafe.Add(unsafe.Pointer(v), 1)) {
+		n = n*10 + uintptr(*v-'0')
+	}
+	stackTop, stackSize = uintptr(unsafe.Pointer(c))+unsafe.Sizeof(*c), n
+	var here byte
+	for at := uintptr(unsafe.Pointer(&here)) - stackRoom; at > stackTop-n; at-- {
+		unsafe.Store((*byte)(unsafe.Pointer(at)), stackMark)
+	}
+}
+
+// sayStack writes how many bytes of the stack the thread that started the program used,
+// when the environment asked for it. The thread that ends the program looks: nothing
+// else has to run then.
+func sayStack() {
+	if stackTop == 0 {
+		return
+	}
+	at := stackTop - stackSize + 1
+	for at < stackTop && unsafe.Load((*byte)(unsafe.Pointer(at))) == stackMark {
+		at++
+	}
+	writeString(stderr, "stack: ")
+	writeUint(stderr, uint(stackTop-at))
+	writeString(stderr, " bytes\n")
+}

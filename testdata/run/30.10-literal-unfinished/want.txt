@@ -1,0 +1,25 @@
+struct 8 true 0
+array 3 true 0
+slice 3 true 0
+dynamic 4 true 0
+map 4 true 0
+nested 26 true 0
+plain 10 true 0
+define 8 true 0
+assign 10 true 0
+argument 10 true 0
+results 1 2 7 true 2
+given 12 true 1 2
+struct 0 false 3
+array 0 false 3
+slice 0 false 3
+dynamic 0 false 3
+map 0 false 3
+nested 0 false 3
+plain 0 false 3
+define 0 false 3
+assign 0 false 3
+argument 0 false 3
+results 0 0 0 false 3
+given 0 false 2 4
+0

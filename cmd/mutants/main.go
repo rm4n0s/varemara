@@ -12,7 +12,8 @@
 //
 // A mutant runs in a copy of the module: it is built, and then the command runs
 // there, by "sh -c". The mutant is killed when the command fails, and alive when it
-// ends with 0. One whose command does not end in time counts as killed, with a note;
+// ends with 0. $MUTANT_FILE is the file that is changed, and empty when the command
+// runs without a change. One whose command does not end in time counts as killed, with a note;
 // a change that does not build is no mutant and is not counted.
 //
 //	-root DIR     the module (.)

@@ -1,0 +1,48 @@
+// Package before is run with -evidence-limit 2: its init function does more than that before the first test, and more than the buffer has room for; a run that starts then has nowhere to be written.
+package before
+
+import (
+	"destiny"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+func broken() cant Broken { fail Broken("broken") }
+
+func init() {
+	for _, text := range []string{"one", "two", "three"} {
+		runtime.EvidenceMark(text)
+	}
+	// A record has room when it would have it with every byte escaped.
+	for _, n := range []int{20000, 15100, 10000, 6700, 4400, 3000, 2000, 1300, 850, 550, 350, 250, 150, 100, 70, 40, 30, 20, 15, 10, 5} {
+		runtime.EvidenceMark(strings.Repeat("a", n, context.temp))
+	}
+	// Now nothing has it.
+	runtime.EvidenceMark(strings.Repeat("b", 100, context.temp))
+	err := above()
+	if !err.HasRoute(broken.Broken) {
+		println("the route")
+	}
+	free(err)
+	tree := destiny.NewTree()
+	context.fate = tree
+	hit()
+	context.fate = nil
+	if !tree.HasRoute(hit.Hit) {
+		println("no leaf")
+	}
+	copied := tree.Tagged("Hit")
+	copied.Free()
+	tree.Free()
+	run := runtime.EvidenceStart("early", nil, 0)
+	err = broken()
+	free(err)
+	runtime.EvidenceEnd(run, true)
+}
+
+func above() cant { try broken() }
+
+func hit() grows Hit { grow Hit() }
+
+func TestNothing(t *testing.T) { runtime.EvidenceMark("four") }

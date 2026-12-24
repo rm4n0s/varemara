@@ -5,6 +5,7 @@ package docs
 import (
 	"io/fs"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -26,11 +27,14 @@ var documents = []string{"../README.md", "GUIDE.md", "AI_GUIDE.md"}
 type block struct {
 	where   string          // the document and the line of the code's first line
 	marks   map[string]bool // what stands behind "vare" in its first line: fragment, wrong
+	library string          // what the profile says of the library, a line for each diagnostic
 	code    string
 	prelude string // declarations that the reader does not see, see readBlocks
 	asm     string // the assembly file of the program, when the document has one before it
 	output  string // what the program prints, when the document says so
 	runs    bool   // the document has an output for it
+	header  string // of a library: the header that the compiler writes
+	caller  string // of a library: the program in C that uses it
 }
 
 // outerModule is the module of a block that is marked outer: the package
@@ -41,11 +45,15 @@ const outerModule = "example.org/kit"
 // After "vare" may stand marks: "fragment" for statements, which the test
 // puts in a function, "wrong" for code that must not compile, and "outer"
 // for a test file of an outer test package (SPEC §15), whose package under
-// test is the comment in front of it. A
+// test is the comment in front of it, and "profile" for a program whose vare.mod
+// asks for the safety profile (SPEC §22.8). A
 // comment of the document that starts with "<!-- vare" holds declarations
 // that the next block needs and the reader can do without. A block
-// ```output behind a block is what that program prints, and a block ```asm in
-// front of one is its assembly file.
+// ```output behind a block is what that program prints, a block ```library is what
+// the profile says of the packages of the library that it uses, without the lines and
+// columns, and a block ```asm in front of one is its assembly file. A block marked
+// "lib" is built with -lib: a block ```h behind it is its header, a block ```c the
+// program that uses it, and the output is that program's.
 func readBlocks(t *testing.T, name string) []block {
 	t.Helper()
 	data, err := os.ReadFile(name)
@@ -73,7 +81,7 @@ func readBlocks(t *testing.T, name string) []block {
 			b := block{where: name + ":" + strconv.Itoa(i+2), marks: map[string]bool{}, prelude: prelude, asm: asm}
 			prelude, asm = "", ""
 			for _, mark := range strings.Split(line, ",")[1:] {
-				if mark != "fragment" && mark != "wrong" && mark != "outer" {
+				if mark != "fragment" && mark != "wrong" && mark != "outer" && mark != "profile" && mark != "lib" {
 					t.Errorf("%s:%d: unknown mark %s", name, i+1, mark)
 				}
 				b.marks[mark] = true
@@ -82,12 +90,21 @@ func readBlocks(t *testing.T, name string) []block {
 			blocks = append(blocks, b)
 		case line == "```asm":
 			asm = until("```")
+		case line == "```h" && len(blocks) > 0 && blocks[len(blocks)-1].marks["lib"]:
+			blocks[len(blocks)-1].header = until("```")
+		case line == "```c" && len(blocks) > 0 && blocks[len(blocks)-1].marks["lib"] && !blocks[len(blocks)-1].runs:
+			blocks[len(blocks)-1].caller = until("```")
 		case line == "```output":
 			if len(blocks) == 0 {
 				t.Fatalf("%s:%d: an output without a program", name, i+1)
 			}
 			last := &blocks[len(blocks)-1]
 			last.output, last.runs = until("```"), true
+		case line == "```library":
+			if len(blocks) == 0 || !blocks[len(blocks)-1].marks["profile"] {
+				t.Fatalf("%s:%d: what the profile says of the library, without a program that asks for the profile", name, i+1)
+			}
+			blocks[len(blocks)-1].library = until("```")
 		case strings.HasPrefix(line, "```"):
 			until("```")
 		}
@@ -127,7 +144,7 @@ func libraryPaths(t *testing.T) map[string]string {
 // first line of the source is the test's, so that the line n of the block
 // is the line n+1 of the program.
 func (b block) program(library map[string]string) string {
-	if strings.HasPrefix(b.code, "package ") {
+	if strings.HasPrefix(b.code, "package ") || strings.HasPrefix(b.code, "//vare:build ") {
 		return "\n" + b.code
 	}
 	all := regexp.MustCompile(`//.*`).ReplaceAllString(b.code+b.prelude, "")
@@ -175,6 +192,9 @@ func TestCode(t *testing.T) {
 			t.Run(b.where, func(t *testing.T) {
 				t.Parallel()
 				dir := filepath.Join(t.TempDir(), "example")
+				if b.marks["lib"] {
+					dir = filepath.Join(filepath.Dir(dir), "tally") // the header names it
+				}
 				if err := os.Mkdir(dir, 0o755); err != nil {
 					t.Fatal(err)
 				}
@@ -201,12 +221,23 @@ func TestCode(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
+				if b.marks["profile"] {
+					for name, content := range map[string]string{"vare.mod": "module example\n\nprofile safety\n", "library": b.library} {
+						if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
 				marks := testutil.ErrorCheck(t, dir)
-				if wrong := b.marks["wrong"]; wrong != (marks > 0) {
+				if wrong := b.marks["wrong"]; wrong != (marks > 0 || b.library != "") {
 					t.Errorf("marked wrong: %t, and %d lines with an ERROR", wrong, marks)
 				}
 				if t.Failed() {
 					t.Logf("the program:\n%s", source)
+					return
+				}
+				if b.marks["lib"] {
+					useLibrary(t, compiler, dir, b)
 					return
 				}
 				if !b.runs {
@@ -268,6 +299,45 @@ func buildOpen(t *testing.T, compiler, dir string) {
 		t.Fatalf("the build was ended after %d s\n%s", openLimit, out)
 	default:
 		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+// useLibrary builds the block as a static and as a shared library, compares the
+// header with the one of the document, and links the program in C with each.
+func useLibrary(t *testing.T, compiler, dir string, b block) {
+	t.Helper()
+	if runtime.GOOS != "linux" {
+		t.Skipf("a library is one for Linux (SPEC §23.3), and this machine is %s", runtime.GOOS)
+	}
+	cc, err := exec.LookPath("cc")
+	if err != nil {
+		t.Skip("there is no C compiler cc")
+	}
+	run := func(name string, args ...string) string {
+		out, err := exec.Command(name, args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s %s: %v\n%s", filepath.Base(name), strings.Join(args, " "), err, out)
+		}
+		return string(out)
+	}
+	for kind, file := range map[string]string{"static": "libtally.a", "shared": "libtally.so"} {
+		work := t.TempDir()
+		library, source, program := filepath.Join(work, file), filepath.Join(work, "main.c"), filepath.Join(work, "main")
+		run(compiler, "build", "-lib", kind, "-o", library, dir)
+		header, err := os.ReadFile(filepath.Join(work, "tally.h"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(header) != b.header {
+			t.Errorf("-lib %s: the header is\n%s", kind, header)
+		}
+		if err := os.WriteFile(source, []byte(b.caller), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		run(cc, "-o", program, source, library, "-Wl,-rpath,"+work, "-pthread")
+		if got := run(program); got != b.output {
+			t.Errorf("-lib %s: the program prints\n%s", kind, got)
+		}
 	}
 }
 

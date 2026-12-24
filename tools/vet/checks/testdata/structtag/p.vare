@@ -22,6 +22,12 @@ type Unexported struct {
 	other  int `db:"other"`
 }
 
+// An upper-case letter of any script starts a name that is exported.
+type Letters struct {
+	Élan int `json:"elan"`
+	élan int `json:"small"` // VET "struct field élan has json tag but is not exported"
+}
+
 type Repeats struct {
 	First  int `json:"id"`
 	Second int `json:"id"` // VET "Second repeats json tag"
@@ -29,6 +35,14 @@ type Repeats struct {
 	Fourth int `json:"other,omitempty"`
 	Fifth  int `json:",omitempty"`
 	Sixth  int `json:",omitempty"`
+}
+
+// An attribute and an element of XML may have one name, two attributes may not.
+type Attributes struct {
+	ID     int `xml:"id,attr"`
+	Inner  int `xml:"id"`
+	Again  int `xml:"id,omitempty,attr"` // VET "Again repeats xml tag"
+	Second int `xml:"id"`                // VET "Second repeats xml tag"
 }
 
 // An embedded field has a tag and no name; a field that is not exported is not looked at for

@@ -1,0 +1,258 @@
+// A program that follows a nil pointer in the way that its argument names (SPEC §22.8,
+// SP-10): with the safety profile each is the panic "nil pointer" with the route of the
+// function that does it. TestNilWays of internal/build builds it once for each backend.
+package main
+
+import (
+	"os"
+	"runtime"
+	"sync/atomic"
+	"unsafe"
+)
+
+type point struct {
+	x, y int
+}
+
+func (p point) sum() int   { return p.x + p.y }
+func (p *point) set(x int) { p.x = x }
+
+type summer interface {
+	sum() int
+}
+
+type inner struct {
+	n int
+}
+
+func (i inner) get() int { return i.n }
+
+type outer struct {
+	*inner
+}
+
+type getter interface {
+	get() int
+}
+
+// A field that no program has near the address 0.
+type large struct {
+	room [1 << 20]byte
+	last int
+}
+
+var (
+	noInt   *int
+	noPoint *point
+	noArray *[4]int
+	noOuter *outer
+	noLarge *large
+	noWord  *uint32
+	noPtr   **int
+)
+
+// *p
+func read() {
+	println(*noInt)
+}
+
+// *p = 1
+func write() {
+	*noInt = 1
+}
+
+// *p += 1
+func add() {
+	*noInt += 1
+}
+
+// p.f
+func field() {
+	println(noPoint.y)
+}
+
+// p.f = 1
+func store() {
+	noPoint.y = 1
+}
+
+// &p.f
+func address() {
+	q := &noPoint.y
+	println(q == nil)
+}
+
+// a field a megabyte behind the pointer
+func far() {
+	println(noLarge.last)
+}
+
+// the whole struct
+func whole() {
+	q := *noPoint
+	println(q.x)
+}
+
+// p[i] of a pointer to an array
+func index() {
+	println(noArray[2])
+}
+
+// p[i] = 1
+func element() {
+	noArray[2] = 1
+}
+
+// p[a:b]
+func slice() {
+	s := noArray[1:3]
+	println(len(s))
+}
+
+// a range that reads the elements
+func ranged() {
+	for _, x := range noArray {
+		println(x)
+	}
+}
+
+// a method with a value receiver
+func value() {
+	println(noPoint.sum())
+}
+
+// a method with a pointer receiver, which follows it
+func method() {
+	noPoint.set(1)
+}
+
+// the value of a method with a value receiver
+func bound() {
+	f := noPoint.sum
+	println(f())
+}
+
+// (*T).m
+func expr() {
+	f := (*point).sum
+	println(f(noPoint))
+}
+
+// a method of an interface that holds a nil pointer
+func iface() {
+	var s summer = noPoint
+	println(s.sum())
+}
+
+// a field behind an embedded pointer
+func embedded() {
+	o := outer{}
+	println(o.n)
+}
+
+// a promoted method, through an interface
+func promoted() {
+	var g getter = &outer{}
+	println(g.get())
+}
+
+// a promoted method of a struct that is not there
+func promotedNil() {
+	var g getter = noOuter
+	println(g.get())
+}
+
+// **p
+func twice() {
+	println(**noPtr)
+}
+
+// an atomic operation
+func atomicAdd() {
+	atomic.AddUint32(noWord, 1)
+}
+
+// unsafe.Load
+func register() {
+	println(unsafe.Load(noWord))
+}
+
+// unsafe.Store
+func registers() {
+	unsafe.Store(noWord, 1)
+}
+
+// the receiver of a deferred call, at the defer statement
+func deferred() {
+	defer noPoint.sum()
+	println("not reached")
+}
+
+func main() {
+	context.allocator = nil
+	switch os.Args[1] {
+	case "read":
+		read()
+	case "write":
+		write()
+	case "add":
+		add()
+	case "field":
+		field()
+	case "store":
+		store()
+	case "address":
+		address()
+	case "far":
+		far()
+	case "whole":
+		whole()
+	case "index":
+		index()
+	case "element":
+		element()
+	case "slice":
+		slice()
+	case "ranged":
+		ranged()
+	case "value":
+		value()
+	case "method":
+		method()
+	case "bound":
+		bound()
+	case "expr":
+		expr()
+	case "iface":
+		iface()
+	case "embedded":
+		embedded()
+	case "promoted":
+		promoted()
+	case "promotedNil":
+		promotedNil()
+	case "twice":
+		twice()
+	case "atomicAdd":
+		atomicAdd()
+	case "register":
+		register()
+	case "registers":
+		registers()
+	case "deferred":
+		deferred()
+	default:
+		println("no such way")
+	}
+}
+
+var panicText [1024]byte
+
+// The panic handler says what the runtime says for a program without one.
+//
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	n := p.Text(panicText[:])
+	_, _ = runtime.FileWrite(2, panicText[:n])
+	runtime.Exit(2)
+}

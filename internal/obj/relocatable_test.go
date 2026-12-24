@@ -201,3 +201,40 @@ func TestWriteObjectError(t *testing.T) {
 		t.Errorf("unexpected failure path: %s", appErr.Route())
 	}
 }
+
+// TestSectionsOfZeros: .bss and its parts have no bytes in an object file, and a
+// section whose name only starts like it keeps its bytes.
+// covers: VR-1218
+func TestSectionsOfZeros(t *testing.T) {
+	tests := []struct {
+		name string
+		zero bool
+	}{
+		{".bss", true}, {".bss.stack", true}, {".bssdata", false}, {".bss_x", false}, {".data", false}, {".sbss", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := UnitSection{Name: tt.name, Align: 8, Writes: true}
+			if tt.zero {
+				s.Zeros = 16
+			} else {
+				s.Data = []byte{1, 2, 3, 4}
+			}
+			var out bytes.Buffer
+			if err := WriteObject(&out, &Unit{Sections: []UnitSection{s}}); err != nil {
+				t.Fatal(err)
+			}
+			f, err := elf.NewFile(bytes.NewReader(out.Bytes()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := f.Section(tt.name)
+			if got == nil || (got.Type == elf.SHT_NOBITS) != tt.zero || got.Size != max(s.Zeros, uint64(len(s.Data))) {
+				t.Errorf("the section is %+v", got)
+			}
+			if IsBSS(tt.name) != tt.zero {
+				t.Errorf("IsBSS(%q) = %v", tt.name, !tt.zero)
+			}
+		})
+	}
+}

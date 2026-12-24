@@ -1,6 +1,7 @@
 package build
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -222,6 +223,55 @@ func TestDepsVendor(t *testing.T) {
 	// A vendored file that changed is a mismatch too.
 	put(t, w.app, map[string]string{"vendor/example.org/b/lower/b.vare": "package lower\n\nfunc Name() string { return \"x\" }\n"})
 	w.wantFailure(t, modpkg.TagHashMismatch, "Check.HashMismatch", "module example.org/b v1.2.0")
+}
+
+// TestCacheModules: the directory vendor that a build looked for and did not
+// find is a part of what it looked at. The cache served the program of an
+// earlier build also when the program had got that directory since: what lies
+// there was never read, nor checked against vare.sum, and a build that fails
+// without the cache gave a program with it.
+// covers: VR-1465
+func TestCacheModules(t *testing.T) {
+	nativeOnly(t)
+	for _, tt := range []struct {
+		name   string
+		change func(t *testing.T, w *depsWorld)
+		want   string // the tag of the failure of the second build; none: the cache serves it
+	}{
+		{"nothing", func(*testing.T, *depsWorld) {}, ""},
+		{"a directory vendor with other files of a module", func(t *testing.T, w *depsWorld) {
+			put(t, filepath.Join(w.app, modpkg.VendorDir, "example.org", "b"), map[string]string{
+				"vare.mod":     "module example.org/b\n",
+				"lower/b.vare": "package lower\n\nfunc Name() string { return \"b of vendor\" }\n",
+			})
+		}, modpkg.TagHashMismatch},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newDepsWorld(t)
+			opts := Options{Dir: w.app, Backend: BackendNative, Cache: t.TempDir(), Loader: Config{ModDir: w.mods}}
+			first, cached := cachedBuild(t, opts)
+			if cached {
+				t.Fatal("the first build came from the cache")
+			}
+			tt.change(t, w)
+			if tt.want == "" {
+				second, cached := cachedBuild(t, opts)
+				if !cached {
+					t.Errorf("the second build did not come from the cache")
+				}
+				if !bytes.Equal(first, second) {
+					t.Errorf("the cache gave another program")
+				}
+				return
+			}
+			opts.Output = filepath.Join(t.TempDir(), "program")
+			res, err := Build(opts)
+			appErr, ok := errors.FromError(err)
+			if !ok || appErr.Tag != tt.want {
+				t.Fatalf("error %v, want the tag %s (from the cache: %t)", err, tt.want, res != nil && res.Cached)
+			}
+		})
+	}
 }
 
 // A package that no module owns is not found, as before.

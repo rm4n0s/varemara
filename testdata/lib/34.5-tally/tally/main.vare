@@ -1,0 +1,89 @@
+// Package main is a library for a program of C (SPEC §23.3): a count that several threads add to, sums, and what the
+// types of the parameters are in C.
+package main
+
+import (
+	"mem"
+	"strings"
+	"sync"
+	"unsafe"
+)
+
+// table is worked out when the library is loaded: the sums of the numbers up to its index.
+var table = sums()
+
+func sums() [101]int64 {
+	var t [101]int64
+	for i := 1; i < len(t); i++ {
+		t[i] = t[i-1] + int64(i)
+	}
+	return t
+}
+
+// total is what every thread adds to, with the lock mu.
+var (
+	mu    sync.Mutex
+	total int64
+)
+
+//vare:export tally_add
+func add(a, b int32) int32 { return a + b }
+
+//vare:export tally_sum
+func sum(n int) int64 {
+	if n < 0 || n >= len(table) {
+		return -1
+	}
+	return table[n]
+}
+
+//vare:export tally_count
+func count(by uint32) {
+	mu.Lock()
+	defer mu.Unlock()
+	total += int64(by)
+}
+
+//vare:export tally_total
+func read() int64 {
+	mu.Lock()
+	defer mu.Unlock()
+	return total
+}
+
+// repeat writes n copies of the string of C at text into the size bytes at to, with a zero behind them, and returns how
+// many bytes they have; -1 when they have no room. It has memory of its own while it works.
+//
+//vare:export tally_repeat
+func repeat(to *byte, size uintptr, text *byte, n int32) int32 {
+	context.allocator = mem.Heap()
+	length := 0
+	for *(*byte)(unsafe.Add(unsafe.Pointer(text), length)) != 0 {
+		length++
+	}
+	s := strings.Repeat(unsafe.String(text, length), int(n))
+	defer strings.Free(s)
+	if uintptr(len(s)) >= size {
+		return -1
+	}
+	out := (*[1 << 30]byte)(unsafe.Pointer(to))[:size]
+	for i := range len(s) {
+		out[i] = s[i]
+	}
+	out[len(s)] = 0
+	return int32(len(s))
+}
+
+// A Point is known to C as an address alone.
+type Point struct{ X, Y float64 }
+
+//vare:export tally_mean
+func mean(register *float32, _ *Point, größe uint8, raw unsafe.Pointer, words **byte, flags uint16) float64 {
+	if register == nil || raw == nil || words != nil {
+		return float64(größe) + float64(flags)
+	}
+	return float64(*register) / 2
+}
+
+// notUsed is no part of the library: nothing that is exported reaches it.
+func notUsed() int { return 42 }

@@ -319,3 +319,28 @@ func TestReadFile(t *testing.T) {
 		})
 	}
 }
+
+// TestRenamed: the files of the other set have the names given, and a position
+// is the same place in both.
+func TestRenamed(t *testing.T) {
+	set := NewSet()
+	set.Add(&File{Name: "/home/a.vare", Content: []byte("one\ntwo\n")})
+	second := set.Add(&File{Name: "/home/b.vare", Content: []byte("three\nfour\n")})
+	other := set.Renamed(filepath.Base)
+	for _, tt := range []struct {
+		at        Pos
+		was, want string
+	}{
+		{Pos(1), "/home/a.vare:1:1", "a.vare:1:1"},
+		{second.Pos(8), "/home/b.vare:2:3", "b.vare:2:3"},
+		{NoPos, "-", "-"},
+	} {
+		if was, got := set.Position(tt.at).String(), other.Position(tt.at).String(); was != tt.was || got != tt.want {
+			t.Errorf("position %d is %s and %s, want %s and %s", tt.at, was, got, tt.was, tt.want)
+		}
+	}
+	third := other.Add(&File{Name: "c.vare", Content: []byte("x")})
+	if got := other.Position(third.Pos(0)).String(); got != "c.vare:1:1" || len(set.Files()) != 2 {
+		t.Errorf("a file added to the other set is at %s, and the first set has %d files", got, len(set.Files()))
+	}
+}

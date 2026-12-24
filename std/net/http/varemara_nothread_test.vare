@@ -75,3 +75,12 @@ func TestNoThreadForTheBody(t *testing.T) {
 	cs.tr.CloseIdleConnections()
 	list.Done()
 }
+
+// The RoundTripper of a file system gives back what it made for the response when there is no thread for the handler.
+// (It asks the heap for the thread, which has one, so this tries only what it does then.)
+func TestNoThreadForTheFileTransport(t *testing.T) {
+	req := newTestRequest(t, "GET", "file:///foo.txt", nil)
+	defer req.Free()
+	rw := newPopulateResponseWriter(req, context.allocator)
+	rw.abandon()
+}

@@ -1,0 +1,173 @@
+// SP-2 of the safety profile (SPEC §22.8): the calls of a program have no cycle. A
+// group of functions that can all reach each other has one diagnostic, at its first
+// function in the order of the source, with the shortest way back to it.
+//
+// covers: VR-2013 VR-2015 VR-3205 VR-3206
+package main
+
+import (
+	"example.org/recursion/walk"
+	"runtime"
+)
+
+func main() {
+	context.allocator = nil // the program takes no memory
+	println(count(3), first(2), walk.Down(3))
+	println(both(2), value(1), deferred(2))
+	apply(double)
+	println(hot(warm, 1), hot(cold, 2))
+	println(apply2(hotter))
+	var s shape = square{2}
+	println(s.area())
+	println(twice(2))
+	println(generic[int](1), generic[string](1))
+	total := 0
+	add := func(n int) { total += n }
+	add(2)
+	println(total)
+	println(parse(1))
+	keep()
+}
+
+// A function that calls itself.
+func count(n int) int { // ERROR "profile safety (SP-2): recursion: count->count"
+	if n == 0 {
+		return 0
+	}
+	return 1 + count(n-1)
+}
+
+// Three functions in a circle: one diagnostic, at the first.
+func first(n int) int { // ERROR "recursion: first->second->third->first"
+	return second(n)
+}
+
+func second(n int) int { return third(n) }
+
+func third(n int) int {
+	if n > 0 {
+		return first(n - 1)
+	}
+	return 0
+}
+
+// Two circles that meet are one group: the shortest way through the first.
+func both(n int) int { // ERROR "recursion: both->left->both"
+	if n == 0 {
+		return 0
+	}
+	return left(n) + right(n)
+}
+
+func left(n int) int { return both(n - 1) }
+
+func right(n int) int { return far(n) }
+
+func far(n int) int { return both(n - 1) }
+
+// A circle through a function value: a call of a func(int) string is one of every
+// function of that type whose value the program takes.
+func value(n int) string { // ERROR "recursion: value->value"
+	f := value
+	if n > 0 {
+		return f(n - 1)
+	}
+	return "end"
+}
+
+// apply calls a func(int) int32, and no function with that type calls it: there is
+// no circle through a value of another type.
+func apply(f func(n int) int32) {
+	println(f(4))
+}
+
+func double(n int) int32 { return int32(2 * n) }
+
+// Nor is there one here: hotter is a value of the type func(int) string and calls
+// hot, which calls values of the type func(celsius) string, whose code takes the
+// same registers.
+type celsius int
+
+func hot(f func(c celsius) string, c celsius) string { return f(c) }
+
+func warm(c celsius) string { return "warm" }
+
+func cold(c celsius) string { return "cold" }
+
+func hotter(n int) string { return hot(warm, celsius(n)) }
+
+func apply2(f func(n int) string) string { return f(3) }
+
+// A circle through a deferred call.
+func deferred(n int) int { // ERROR "recursion: deferred->later->deferred"
+	defer later(n)
+	return n
+}
+
+func later(n int) {
+	if n > 0 {
+		deferred(n - 1)
+	}
+}
+
+// A circle through a method of an interface.
+type shape interface {
+	area() int
+}
+
+type square struct {
+	side int
+}
+
+type pair struct {
+	a, b shape
+}
+
+func (s square) area() int { return s.side * s.side }
+
+func (p pair) area() int { // ERROR "recursion: pair.area->pair.area"
+	return p.a.area() + p.b.area()
+}
+
+func twice(n int) int {
+	var p shape = pair{square{n}, square{n}}
+	return p.area()
+}
+
+// Every instance of a generic function is a function of its own.
+func generic[T any](n int) int { // ERROR "recursion: generic->generic"
+	if n == 0 {
+		return 0
+	}
+	return generic[T](n - 1)
+}
+
+// A function literal counts as called by the function that it is written in, and
+// wherever a value of its type is called.
+func parse(n int) int { // ERROR "recursion: parse->parse.func1->parse"
+	inner := func(n uint8) int {
+		if n == 0 {
+			return 0
+		}
+		return parse(int(n) - 1)
+	}
+	return inner(uint8(n))
+}
+
+// Also where nothing calls a value of its type.
+var kept func(n uint16)
+
+func keep() { // ERROR "recursion: keep->keep.func1->keep"
+	kept = func(n uint16) { keep() }
+}
+
+var panicText [1024]byte
+
+// The panic handler says what the runtime says for a program without one.
+//
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	n := p.Text(panicText[:])
+	_, _ = runtime.FileWrite(2, panicText[:n])
+	runtime.Exit(2)
+}

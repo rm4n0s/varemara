@@ -37,7 +37,7 @@ func TestEvidenceErrors(t *testing.T) {
 		{"a limit that is no number", []string{"test", "-evidence", filepath.Join(t.TempDir(), "s"), "-evidence-limit", "many", evidenceData + "notests"}, tagEvidenceLimit, "dispatch->cmdTest->evidenceArgs.EvidenceLimit"},
 		{"a limit below 0", []string{"test", "-evidence", filepath.Join(t.TempDir(), "s"), "-evidence-limit", "-1", evidenceData + "notests"}, tagEvidenceLimit, "dispatch->cmdTest->evidenceArgs.EvidenceLimit"},
 		{"with -fuzz", []string{"test", "-evidence", filepath.Join(t.TempDir(), "s"), "-fuzz", "FuzzX", evidenceData + "notests"}, tagBuildUsage, "dispatch->cmdTest.BuildUsage"},
-		{"a file in no directory", []string{"test", "-backend", hostBackend(), "-evidence", filepath.Join(t.TempDir(), "no", "such", "s"), evidenceData + "notests"}, tagEvidenceFile, "dispatch->cmdTest->testPackage->testReport->testReport.func1->runTests.EvidenceFile"},
+		{"a file in no directory", []string{"test", "-backend", hostBackend(), "-evidence", filepath.Join(t.TempDir(), "no", "such", "s"), evidenceData + "notests"}, tagEvidenceFile, "dispatch->cmdTest->testPackage->testReport->testReport.func1->runTests->Output.Create.EvidenceFile"},
 		{"a directory below a file", []string{"test", "-backend", hostBackend(), "-evidence", filepath.Join(notADir, "streams"), evidenceData + "..."}, tagEvidenceDir, "dispatch->cmdTest->testPackages.EvidenceDir"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -71,6 +71,7 @@ func TestEvidenceBuildLine(t *testing.T) {
 	}{
 		{build.Options{Backend: build.BackendNative}, version + host + " native"},
 		{build.Options{Backend: build.BackendC, CC: "/usr/bin/gcc", Sanitize: true}, version + host + " c sanitize"},
+		{build.Options{Backend: build.BackendNative, Loader: build.Config{Tags: []string{"fast", "slow"}}}, version + host + " native tags=fast,slow"},
 		{build.Options{Backend: build.BackendC, Release: true, NoSIMD: true, NoBoundsCheck: true}, version + host + " c release no-bounds-check no-simd"},
 		{build.Options{Backend: build.BackendC, Threads: true, CPU: cpu.AVX2}, version + host + " c sanitize-threads cpu=avx2"},
 		{build.Options{Target: build.TargetFreestanding, Backend: build.BackendNative}, version + " " + build.TargetFreestanding + " native"},
@@ -116,17 +117,17 @@ func TestEvidenceRun(t *testing.T) {
 }
 
 // TestEvidenceStartFailed: a program of tests that cannot be started fails
-// where it is started with the file of the stream, by its route; the file is made and empty.
+// where it is started with the file of the stream, by its route, and leaves no file.
 // covers: VR-2960
 func TestEvidenceStartFailed(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "s.evidence")
-	_, err := runTests(filepath.Join(dir, "none"), "", nil, nil, file, &bytes.Buffer{}, &bytes.Buffer{})
+	_, err := runTests(t.Context(), build.Runner{}, filepath.Join(dir, "none"), "", nil, nil, file, &bytes.Buffer{}, &bytes.Buffer{})
 	appErr, ok := errors.FromError(err)
-	if !ok || appErr.Tag != tagProgramStartFailed || !appErr.HasRoute("runTests->runProgramWith.ProgramStartFailed") {
+	if !ok || appErr.Tag != tagProgramStartFailed || !appErr.HasRoute("runTests->runProgramWith->start.ProgramStartFailed") {
 		t.Errorf("err = %v", err)
 	}
-	if data, err := os.ReadFile(file); err != nil || len(data) != 0 {
-		t.Errorf("the file: %q, %v", data, err)
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) > 0 {
+		t.Errorf("the directory has %v, %v", entries, err)
 	}
 }

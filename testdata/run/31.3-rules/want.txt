@@ -1,0 +1,19 @@
+12 12
+ parse.Empty
+1x parse.Digit
+true
+true true false
+5 6 11 6 6
+11 106
+106
+5
+60 7 4 5 3 4
+70
+10 1
+11 2 11 true
+11
+11
+6 6
+true true 3
+3
+true

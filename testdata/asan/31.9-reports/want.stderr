@@ -1,0 +1,227 @@
+-- another kind
+-- a kind that starts like one
+-- no stack
+use after release
+    allocated  unavailable
+    released   unavailable
+    accessed   unavailable  unavailable
+-- no frame
+use after release
+    allocated  unavailable
+    released   unavailable
+    accessed   unavailable  unavailable
+-- no text and no kind
+use after release
+    allocated  unavailable
+    released   unavailable
+    accessed   unavailable  unavailable
+--     #0 0x1 in example_org__reports_TestFrames /a/b.vare:12:3
+use after release
+    allocated  unavailable
+    released   unavailable
+    accessed   TestFrames  example.org/reports/reports_test.vare:12
+--     #0 0x1 in example_org__reports_TestFrames /a/b.vare:12
+use after release
+    allocated  unavailable
+    released   unavailable
+    accessed   TestFrames  example.org/reports/reports_test.vare:12
+--     #0 0x1 in example_org__reports_TestFrames.constprop.0 b.vare:7:1
+use after release
+    allocated  unavailable
+    released   unavailable
+    accessed   TestFrames  example.org/reports/reports_test.vare:7
+--     #0 0x1 in example_org__reports_TestFrames b.vare
+use after release
+    allocated  unavailable
+    released   unavailable
+    accessed   TestFrames  unavailable
+--     #0 0x1 in example_org__reports_TestFrames 12
+use after release
+    allocated  unavailable
+    released   unavailable
+    accessed   TestFrames  unavailable
+--     #0 0x1 in example_org__reports_TestFrames :12
+use after release
+    allocated  unavailable
+    released   unavailable
+    accessed   TestFrames  example.org/reports/reports_test.vare:12
+--     #0 0x1 in example_org__reports_TestFrames
+use after release
+    allocated  unavailable
+    released   unavailable
+    accessed   TestFrames  unavailable
+--     #0 0x1 in nobody b.vare:1:1
+use after release
+    allocated  unavailable
+    released   unavailable
+    accessed   unavailable  unavailable
+--     #0 0x1 in 
+use after release
+    allocated  unavailable
+    released   unavailable
+    accessed   unavailable  unavailable
+--     #0 0x1 i
+use after release
+    allocated  unavailable
+    released   unavailable
+    accessed   unavailable  unavailable
+--     #0 0x1  in
+use after release
+    allocated  unavailable
+    released   unavailable
+    accessed   unavailable  unavailable
+--     #0 0x1 ix example_org__reports_TestFrames
+use after release
+    allocated  unavailable
+    released   unavailable
+    accessed   unavailable  unavailable
+--     #0 0x1 iny example_org__reports_TestFrames
+use after release
+    allocated  unavailable
+    released   unavailable
+    accessed   unavailable  unavailable
+--     #
+use after release
+    allocated  unavailable
+    released   unavailable
+    accessed   unavailable  unavailable
+--     
+use after release
+    allocated  unavailable
+    released   unavailable
+    accessed   unavailable  unavailable
+-- a line of another kind
+use after release
+    allocated  unavailable
+    released   unavailable
+    accessed   unavailable  unavailable
+--     #0 0x1 in example_org__reports_TestFrames b.vare:12:3 (BuildId: 1)
+use after release
+    allocated  unavailable
+    released   unavailable
+    accessed   TestFrames  example.org/reports/reports_test.vare:12
+--     #0 0x1 in example_org__reports_TestFrames b.vare-12
+use after release
+    allocated  unavailable
+    released   unavailable
+    accessed   TestFrames  unavailable
+--     #0 0x1 in example_org__reports_TestFrames b.vare-12:3
+use after release
+    allocated  unavailable
+    released   unavailable
+    accessed   TestFrames  example.org/reports/reports_test.vare:3
+--     , the end
+use after release
+    allocated  unavailable
+    released   unavailable
+    accessed   unavailable  unavailable
+--     #0 0x1, the end
+use after release
+    allocated  unavailable
+    released   unavailable
+    accessed   unavailable  unavailable
+--     #0 0x1 in example_org__reports_TestFrames, the end
+use after release
+    allocated  unavailable
+    released   unavailable
+    accessed   TestFrames  unavailable
+--     #0 0x1 in example_org__reports_TestFrames  , the end
+use after release
+    allocated  unavailable
+    released   unavailable
+    accessed   TestFrames  unavailable
+--     #0 0x1 in example_org__reports_TestFrames b.vare:9, the end
+use after release
+    allocated  unavailable
+    released   unavailable
+    accessed   TestFrames  example.org/reports/reports_test.vare:9
+-- no line behind
+use after release
+    allocated  unavailable
+    released   unavailable
+    accessed   unavailable  unavailable
+-- two steps
+use after release
+    allocated  unavailable
+    released   unavailable
+    accessed   TestFrames->deep  example.org/reports/reports_test.vare:5
+-- many steps
+use after release
+    allocated  unavailable
+    released   unavailable
+    accessed   ...->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep  example.org/reports/reports_test.vare:5
+-- a long route
+use after free
+    allocated  ...->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->TestBlocks.func1  example.org/reports/reports_test.vare:104:7
+    released   ...->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->deep->TestBlocks.func1  example.org/reports/reports_test.vare:105:3
+    accessed   deep  example.org/reports/reports_test.vare:5
+-- a name
+use after free
+    allocated  TestBlocks->short  example.org/reports/reports_test.vare:110:7
+    released   TestBlocks->short  example.org/reports/reports_test.vare:111:3
+    accessed   deep  example.org/reports/reports_test.vare:5
+-- names that are too long
+use after free
+    allocated  TestBlocks->deep->deep->0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789->0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789  example.org/reports/reports_test.vare:110:7
+    released   TestBlocks->deep->deep->TestBlocks.func3->TestBlocks.func2  example.org/reports/reports_test.vare:111:3
+    accessed   deep  example.org/reports/reports_test.vare:5
+-- a name in a place
+use after free
+    allocated  TestBlocks->in a place  unavailable
+    released   TestBlocks->in a place  unavailable
+    accessed   deep  example.org/reports/reports_test.vare:5
+-- a long name in a place
+use after free
+    allocated  TestBlocks->  unavailable
+    released   TestBlocks->  unavailable
+    accessed   deep  example.org/reports/reports_test.vare:5
+-- a block of no bytes
+use after free
+    allocated  unavailable  unavailable
+    released   unavailable  unavailable
+    accessed   deep  example.org/reports/reports_test.vare:5
+-- two blocks at an address
+use after release
+    allocated  unavailable
+    released   unavailable
+    accessed   deep  example.org/reports/reports_test.vare:5
+-- the second one alone
+use after resize
+    allocated  unavailable  unavailable
+    released   unavailable  unavailable
+    accessed   deep  example.org/reports/reports_test.vare:5
+-- behind both
+use after release
+    allocated  unavailable
+    released   unavailable
+    accessed   deep  example.org/reports/reports_test.vare:5
+-- one is forgotten
+use after resize
+    allocated  unavailable  unavailable
+    released   unavailable  unavailable
+    accessed   deep  example.org/reports/reports_test.vare:5
+-- the memory beside it is used again
+use after resize
+    allocated  unavailable  unavailable
+    released   unavailable  unavailable
+    accessed   deep  example.org/reports/reports_test.vare:5
+-- released with everything
+use after freeAll
+    allocated  unavailable  unavailable
+    released   unavailable  unavailable
+    accessed   deep  example.org/reports/reports_test.vare:5
+-- the memory is used again
+use after release
+    allocated  unavailable
+    released   unavailable
+    accessed   deep  example.org/reports/reports_test.vare:5
+-- the memory of the last one is used again
+use after release
+    allocated  unavailable
+    released   unavailable
+    accessed   deep  example.org/reports/reports_test.vare:5
+-- a reason that is none
+use after release
+    allocated  unavailable  unavailable
+    released   unavailable  unavailable
+    accessed   deep  example.org/reports/reports_test.vare:5

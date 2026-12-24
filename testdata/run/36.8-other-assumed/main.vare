@@ -1,0 +1,15 @@
+// A build with -cpu whose list has features of two kinds of processors (SPEC §5.4): the
+// ones of the processor of the program are assumed, and the others do nothing. The
+// program starts without looking for them, and cpu.Has says no.
+// covers: VR-0400 VR-0404
+package main
+
+import "cpu"
+
+func main() {
+	neon := cpu.NEON // in a variable: the program asks what it runs on
+	arm := cpu.Has(neon)
+	println(cpu.Has(cpu.AVX2) == !arm, cpu.Has(cpu.PCLMUL) == !arm, cpu.Has(cpu.AVX2|cpu.PCLMUL) == !arm)
+	println(cpu.Has(cpu.PMULL) == arm, cpu.Has(cpu.SHA2) == arm, cpu.Has(cpu.PMULL|cpu.AVX2))
+	println(cpu.Has(cpu.AES))
+}

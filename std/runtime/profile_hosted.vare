@@ -29,8 +29,8 @@ import "unsafe"
 // that it was at, and the address that each caller of the function would
 // return to, found by walking the frames. The native backend always writes
 // frames, each of which holds the address of the frame of its caller (the
-// instructions push rbp and mov rbp, rsp that start every function and
-// leave or pop rbp that end it), and the C backend builds a program that reaches
+// instructions push rbp and mov rbp, rsp that start every function on x86-64 and
+// leave or pop rbp that end it, and those of arm64 with x29 and x30), and the C backend builds a program that reaches
 // ProfileStart with -fno-omit-frame-pointer. The walk (profWalk) knows the
 // few instructions at the two ends of a function where the frame is not yet
 // or no longer there, and the frames of 32 bytes alignment (the "wide" frames
@@ -62,6 +62,7 @@ const (
 	ProfileBadArg    = -3 // the rate is not from 1 to 1000, or the buffer is too small
 	ProfileNoTable   = -4 // the program has no table of functions
 	ProfileNoSyscall = -5 // the system does not let the program read its own memory
+	ProfileNoFrames  = -6 // the frames of this processor are not known
 )
 
 // ProfileMaxDepth is the number of addresses that a sample has at most: the
@@ -69,7 +70,6 @@ const (
 const ProfileMaxDepth = 64
 
 const (
-	profSigProf  = 27   // SIGPROF
 	profMinWords = 4096 // the smallest buffer
 
 	// No function of a program is as long as this, and an address that is
@@ -77,14 +77,6 @@ const (
 	// else (the C library, the system): the code is not read there.
 	profMaxFunc = 1 << 18
 	profMaxHz   = 1000
-
-	// Where the registers of the interrupted thread are in the third argument
-	// of a handler, a ucontext_t of Linux on x86-64: the structure has 40 bytes
-	// before the registers, which are in the order of the constants REG_...
-	ucR11 = 40 + 3*8
-	ucRBP = 40 + 10*8
-	ucRSP = 40 + 15*8
-	ucRIP = 40 + 16*8
 )
 
 // A profBlock is everything that a profile owns. The handler gets to it
@@ -145,11 +137,14 @@ func atomicCompareAndSwapUint64(addr *uint64, old, new uint64) bool {
 // calls ProfileNote with its third argument and does nothing else) is made the
 // action of the system for it. The records of the samples go into a buffer of
 // words words, made here from the allocator of the context, at least 4096. It
-// returns 0, or one of the values ProfileBusy to ProfileNoSyscall, or the
+// returns 0, or one of the values ProfileBusy to ProfileNoFrames, or the
 // error number of the system.
 func ProfileStart(hz int, handler unsafe.Pointer, words int) int {
 	if hz < 1 || hz > profMaxHz || words < profMinWords || handler == nil {
 		return ProfileBadArg
+	}
+	if !profKnowsFrames {
+		return ProfileNoFrames
 	}
 	if !atomicCompareAndSwapUint32(&prof.taking, 0, 1) {
 		return ProfileBusy
@@ -192,17 +187,17 @@ func ProfileStart(hz int, handler unsafe.Pointer, words int) int {
 	// The handler finds the block, and is allowed to write, in this order.
 	atomicStoreUintptr(&prof.block, uintptr(unsafe.Pointer(b)))
 	atomicStoreUint32(&prof.active, 1)
-	osSigUnblock(profSigProf)
-	if e := osSigAction(profSigProf, uintptr(handler), &b.old); e != 0 {
+	osSigUnblock(SIGPROF)
+	if e := osSigAction(SIGPROF, uintptr(handler), &b.old); e != 0 {
 		atomicStoreUint32(&prof.active, 0)
 		profDrop(b)
 		return e
 	}
 	if e := osProfTimer(hz); e != 0 {
-		osSigAction(profSigProf, sigIgn, nil)
+		osSigAction(SIGPROF, sigIgn, nil)
 		atomicStoreUint32(&prof.active, 0)
 		profWait()
-		osSigAction(profSigProf, b.old, nil)
+		osSigAction(SIGPROF, b.old, nil)
 		profDrop(b)
 		return e
 	}
@@ -246,10 +241,10 @@ func ProfileStop() bool {
 	osProfTimerOff()
 	// An action that ignores a signal discards the ones that are pending,
 	// and the default one would end the program.
-	osSigAction(profSigProf, sigIgn, nil)
+	osSigAction(SIGPROF, sigIgn, nil)
 	atomicStoreUint32(&prof.active, 0)
 	profWait()
-	osSigAction(profSigProf, b.old, nil)
+	osSigAction(SIGPROF, b.old, nil)
 	return true
 }
 
@@ -263,11 +258,7 @@ func ProfileSamples() []uintptr {
 		return nil
 	}
 	b := (*profBlock)(unsafe.Pointer(p))
-	used := atomicLoadUint64(&b.next)
-	if used > uint64(len(b.buf)) {
-		used = uint64(len(b.buf))
-	}
-	return b.buf[:used]
+	return b.buf[:atomicLoadUint64(&b.next)]
 }
 
 // ProfileLost returns how many samples did not fit in the buffer.
@@ -318,9 +309,9 @@ func ProfileFree() {
 func ProfileNote(uc unsafe.Pointer) {
 	atomicAddUint32(&prof.running, 1)
 	if atomicLoadUint32(&prof.active) != 0 {
-		if p := atomicLoadUintptr(&prof.block); p != 0 {
-			profSample((*profBlock)(unsafe.Pointer(p)), uc)
-		}
+		// The block is there: it is made before active is set, and given back when no
+		// handler runs any more (profWait).
+		profSample((*profBlock)(unsafe.Pointer(atomicLoadUintptr(&prof.block))), uc)
 	}
 	atomicAddUint32(&prof.running, ^uint32(0))
 }
@@ -380,21 +371,6 @@ func profByte(addr uintptr) byte {
 	return *(*byte)(unsafe.Pointer(addr))
 }
 
-// profFrame is what is known of the start of the function that an address is
-// in: where its frame starts, and whether the frame is a wide one.
-//
-// A function of the native backend starts with push rbp (55), then mov rbp, rsp
-// (48 89 e5), or, for a frame of 32 bytes alignment, mov r11, rsp (49 89 e3),
-// mov rbp, rsp (48 89 e5) and and rbp, -32 (48 83 e5 e0); a function that the C
-// compiler wrote may have endbr64 (f3 0f 1e fa) in front.
-func profFrame(start uintptr) (prologue uintptr, wide bool) {
-	if profByte(start) == 0xf3 && profByte(start+1) == 0x0f && profByte(start+2) == 0x1e && profByte(start+3) == 0xfa {
-		prologue = 4
-	}
-	wide = profByte(start+prologue+1) == 0x49 && profByte(start+prologue+2) == 0x89 && profByte(start+prologue+3) == 0xe3
-	return prologue, wide
-}
-
 // profRead2 reads the two words at addr, which may be an address that is not
 // there.
 //
@@ -404,108 +380,8 @@ func profRead2(b *profBlock, addr uintptr, out *[2]uintptr) bool {
 	return osProfRead(b.pid, addr, unsafe.Pointer(out), unsafe.Sizeof(*out))
 }
 
-// profCaller returns the address that the function at pc returns to and the
-// frame pointer of its caller, for a function that is past its prologue and has
-// not begun its epilogue, with the frame pointer fp.
-//
-// vet:borrow b
-func profCaller(b *profBlock, pc, fp uintptr) (ra, cfp uintptr, ok bool) {
-	var rec [2]uintptr
-	if i := profFind(b.funcs, pc); i >= 0 && pc-uintptr(b.funcs[i].Addr) < profMaxFunc {
-		if _, wide := profFrame(uintptr(b.funcs[i].Addr)); wide {
-			// The frame pointer is a multiple of 32, and the stack pointer
-			// from before the call is kept in the word under it: the saved
-			// frame pointer and the address are at that one. (The read has two
-			// words, [fp-8] and [fp]; the second is not looked at.)
-			if !profRead2(b, fp-8, &rec) {
-				return 0, 0, false
-			}
-			fp = rec[0]
-			if !profRead2(b, fp, &rec) {
-				return 0, 0, false
-			}
-			return rec[1], rec[0], true
-		}
-	}
-	if !profRead2(b, fp, &rec) {
-		return 0, 0, false
-	}
-	return rec[1], rec[0], true
-}
-
-// profFirst returns the address that the function that was interrupted returns
-// to and the frame pointer of its caller. The function may be anywhere in its
-// code, also where its frame is not made yet or not there any more.
-//
-// vet:borrow b
-func profFirst(b *profBlock, pc, rbp, rsp, r11 uintptr) (ra, cfp uintptr, ok bool) {
-	i := profFind(b.funcs, pc)
-	if i >= 0 && pc-uintptr(b.funcs[i].Addr) >= profMaxFunc {
-		i = -1
-	}
-	if i < 0 {
-		// Code that is not in the table: the C library, or a stub of the
-		// linker. Most of it has no frame (memset, the jump through the table of
-		// the linker), and the address is then the word at the top of the stack,
-		// which is one of the functions of the table; code that has a frame has
-		// there a frame pointer or a word of its own, which is not.
-		var top [1]uintptr
-		if osProfRead(b.pid, rsp, unsafe.Pointer(&top), unsafe.Sizeof(top)) && profInTable(b.funcs, top[0]) {
-			return top[0], rbp, true
-		}
-		return profCaller(b, pc, rbp)
-	}
-	start := uintptr(b.funcs[i].Addr)
-	off := pc - start
-	prologue, wide := profFrame(start)
-	var rec [2]uintptr
-	// The frame is made in three steps (push rbp; mov rbp, rsp; and rbp, -32),
-	// and the thread was before the first, between them, or in the end of the
-	// function.
-	pushed := prologue + 4 // the first instruction past mov rbp, rsp
-	if wide {
-		pushed = prologue + 11 // past and rbp, -32
-	}
-	switch {
-	case off <= prologue:
-		// Before push rbp: the address is at the top, the frame pointer is the
-		// caller's.
-		if !profRead2(b, rsp, &rec) {
-			return 0, 0, false
-		}
-		return rec[0], rbp, true
-	case off < pushed:
-		// After push rbp: the caller's frame pointer is at the top and the
-		// address under it.
-		if !profRead2(b, rsp, &rec) {
-			return 0, 0, false
-		}
-		return rec[1], rec[0], true
-	case wide && off < prologue+22:
-		// The frame pointer is aligned, and the old stack pointer is not yet
-		// kept under it: r11 has it.
-		if !profRead2(b, r11, &rec) {
-			return 0, 0, false
-		}
-		return rec[1], rec[0], true
-	}
-	switch profByte(pc) {
-	case 0xc3: // ret: the frame is gone
-		if !profRead2(b, rsp, &rec) {
-			return 0, 0, false
-		}
-		return rec[0], rbp, true
-	case 0x5d: // pop rbp: the stack pointer is at the saved one
-		if !profRead2(b, rsp, &rec) {
-			return 0, 0, false
-		}
-		return rec[1], rec[0], true
-	}
-	return profCaller(b, pc, rbp)
-}
-
 // ProfileWalk walks the frames of a thread as the handler does, for the registers
-// in the ucontext at uc (a ucontext_t of Linux on x86-64), with the functions
+// in the ucontext at uc (a ucontext_t of Linux on this processor), with the functions
 // given, which are sorted by address (ProfileFuncs gives them so), and writes the
 // addresses into pcs. It returns how many, at most the length of pcs and
 // ProfileMaxDepth. It is the function that the tests of the walk call with a
@@ -530,20 +406,20 @@ func ProfileWalk(funcs []ProfileFunc, uc unsafe.Pointer, pcs []uintptr) int {
 // vet:borrow b
 // vet:borrow pcs
 func profWalk(b *profBlock, uc unsafe.Pointer, pcs *[ProfileMaxDepth]uintptr) int {
-	pc := *(*uintptr)(unsafe.Add(uc, ucRIP))
-	rbp := *(*uintptr)(unsafe.Add(uc, ucRBP))
-	rsp := *(*uintptr)(unsafe.Add(uc, ucRSP))
-	r11 := *(*uintptr)(unsafe.Add(uc, ucR11))
+	pc := *(*uintptr)(unsafe.Add(uc, ucPC))
+	fp := *(*uintptr)(unsafe.Add(uc, ucFP))
+	sp := *(*uintptr)(unsafe.Add(uc, ucSP))
+	aside := *(*uintptr)(unsafe.Add(uc, ucAside))
 	pcs[0] = pc
 	n := 1
-	ra, cfp, ok := profFirst(b, pc, rbp, rsp, r11)
+	ra, cfp, ok := profFirst(b, pc, fp, sp, aside)
 	for ok && n < ProfileMaxDepth {
 		if cfp == 0 || ra < 4096 {
 			break
 		}
 		pcs[n] = ra
 		n++
-		fp := cfp
+		fp = cfp
 		ra, cfp, ok = profCaller(b, ra-1, fp)
 		if ok && cfp != 0 && cfp <= fp {
 			break

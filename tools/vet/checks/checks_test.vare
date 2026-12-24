@@ -120,8 +120,8 @@ func TestNames(t *testing.T) {
 	defer a.Destroy()
 	context.allocator = a.Allocator()
 	names := Names(context.temp)
-	if len(names) != 16 {
-		t.Fatalf("%d checks, want the 11 of SPEC §25.2, the 4 of §27.3 and ownership of §27.5", len(names))
+	if len(names) != 17 {
+		t.Fatalf("%d checks, want the 12 of SPEC §25.2, the 4 of §27.3 and ownership of §27.5", len(names))
 	}
 	for _, name := range names {
 		if !Known(name) {

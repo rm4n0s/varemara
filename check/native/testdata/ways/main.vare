@@ -1,0 +1,88 @@
+// Functions with jumps: conditions, loops, checks, divisions, shifts, floats
+// and atomic operations. The validator shows each of them, and with one
+// instruction changed only where that makes no difference
+// (check/native/ways_test.go).
+package main
+
+import "sync/atomic"
+
+func sign(x int) int {
+	if x < 0 {
+		return -1
+	}
+	if x == 0 {
+		return 0
+	}
+	return 1
+}
+
+func either(a, b uint8, c bool) uint8 {
+	if c && a > b || !c && a < b {
+		return a
+	}
+	return b
+}
+
+func sum(s []int32) int {
+	n := 0
+	for i := 0; i < len(s); i++ {
+		if s[i] == 7 {
+			continue
+		}
+		if s[i] > 1000 {
+			break
+		}
+		n += int(s[i])
+	}
+	return n
+}
+
+func divide(a, b int32) (int32, int32) {
+	return a / b, a % b
+}
+
+func unsigned(a, b uint64) uint64 {
+	return a/b + a%b
+}
+
+func shifts(a int16, b uint32, n uint) (int16, uint32) {
+	return a >> n, b << n
+}
+
+func floats(x, y float64, z float32) bool {
+	return x*y-1 < float64(z)/x || x != y
+}
+
+func convert(x float64, n uint64) (int8, uint64, float32) {
+	return int8(x), uint64(x), float32(n)
+}
+
+func count(p *int64, q *uint32) int64 {
+	old := atomic.SwapUint32(q, 5)
+	if atomic.CompareAndSwapUint32(q, 5, old+1) {
+		atomic.AndUint32(q, 0xff)
+	}
+	return atomic.AddInt64(p, int64(old))
+}
+
+func pick(kind int, f func(int) int) int {
+	switch kind {
+	case 1, 2:
+		return f(kind)
+	case 3:
+		defer println("deferred")
+		return f(-kind)
+	}
+	return 0
+}
+
+func main() {
+	list := []int32{1, 7, 20, 2000, 3}
+	q, r := divide(-17, 5)
+	a, b := shifts(-300, 1, 5)
+	c, d, e := convert(200.5, 1<<63+1)
+	n, m := int64(3), uint32(0x1ff)
+	println(sign(-4), sign(0), sign(9), either(3, 4, true), sum(list), q, r, unsigned(100, 7), a, b)
+	println(floats(1, 2, 3), c, d, e, count(&n, &m), m)
+	println(pick(2, func(x int) int { return x * 2 }), pick(3, sign), pick(4, sign))
+}

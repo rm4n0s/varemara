@@ -288,7 +288,8 @@ func TestInputs(t *testing.T) {
 			t.Fatal(err.Route())
 		}
 	}
-	if err := os.WriteFile(strings.Concat(context.temp, where, "/yy-locked"), strings.Bytes("go test fuzz v1\nstring(\"l\")\nint(1)\n", context.temp), 0o000); err != nil {
+	// A link to nothing: nobody can read it, the user root included.
+	if err := os.Symlink("nothing", strings.Concat(context.temp, where, "/yy-gone")); err != nil {
 		t.Fatal(err.Route())
 	}
 	if err := os.Mkdir(strings.Concat(context.temp, where, "/yy-dir"), 0o755); err != nil {
@@ -301,7 +302,7 @@ func TestInputs(t *testing.T) {
 	if got := inputs[0]; len(got) != 2 || strings.FromBytes(got[0].Bytes, context.temp) != "a\"b" || got[1].Int != -7 {
 		t.Errorf("the input that was read: %v", got)
 	}
-	if len(bad) != 2 || !strings.HasPrefix(bad[0], "zz-kinds: the values are not those") || !strings.HasPrefix(bad[1], "zz-text: malformed") && !strings.HasPrefix(bad[1], "zz-text: unknown encoding") {
+	if len(bad) != 3 || !strings.HasPrefix(bad[0], "yy-gone: ") || !strings.HasPrefix(bad[1], "zz-kinds: the values are not those") || !strings.HasPrefix(bad[2], "zz-text: malformed") && !strings.HasPrefix(bad[2], "zz-text: unknown encoding") {
 		t.Errorf("the files that cannot be used: %v", bad)
 	}
 	// The same input again is the same file.
@@ -398,6 +399,42 @@ func TestShrinkBytes(t *testing.T) {
 	}
 }
 
+// The work with a long input keeps one candidate at a time, whether the function fails with it or not:
+// it kept the scratch memory of every try that did not fail, and a copy of the input for each that did.
+func TestShrinkMemory(t *testing.T) {
+	const size = 4000
+	outer, outerTemp := context.allocator, context.temp
+	for _, fails := range []bool{false, true} {
+		a, tmp := mem.NewTracking(mem.Heap()), mem.NewTracking(mem.Heap())
+		context.allocator, context.temp = a.Allocator(), tmp.Allocator()
+		text := make([]byte, size, mem.Heap())
+		for i := range text {
+			text[i] = 'x'
+		}
+		in := make([]testing.FuzzValue, 1, mem.Heap())
+		in[0] = testing.FuzzValue{Kind: testing.FuzzBytes, Bytes: text}
+		most := uintptr(0)
+		tries := 0
+		sh := shrinker{until: time.Now().Add(time.Hour), check: func(sh *shrinker, cand []testing.FuzzValue) bool {
+			most = max(most, tmp.Bytes()+a.Bytes())
+			tries++
+			// A byte is made simple, and none is taken away.
+			return fails && len(cand[0].Bytes) == size
+		}}
+		_, _ = sh.shrink(in)
+		if tries < 1000 || most > 4*size {
+			t.Errorf("fails %v: %d bytes for an input of %d, in %d tries", fails, most, size, tries)
+		}
+		context.allocator, context.temp = outer, outerTemp
+		free(in, mem.Heap())
+		free(text, mem.Heap())
+		tmp.FreeAll()
+		a.FreeAll()
+		tmp.Destroy()
+		a.Destroy()
+	}
+}
+
 func alwaysFails(sh *shrinker, cand []testing.FuzzValue) bool { return true }
 
 func TestShrinkNumbers(t *testing.T) {
@@ -457,6 +494,10 @@ func testdata(name string) string {
 	return strings.Concat(context.allocator, "testdata/", name)
 }
 
+// untilFound is the time of a run that ends when it has found the mistake of its function: it is only long on a busy
+// machine.
+const untilFound = "120s"
+
 // callOf makes the arguments of a call of the tool.
 func callOf(program, name, dir, span string) []string {
 	args := make([]string, 12, context.allocator)
@@ -486,7 +527,7 @@ func TestRun(t *testing.T) {
 	program := build(t, dir)
 
 	// A function that can fail: found, made small, written, and the lines of §25.4.
-	code, out, errs := runCall(callOf(program, "Find", dir, "20s"))
+	code, out, errs := runCall(callOf(program, "Find", dir, untilFound))
 	if code != exitFail || errs != "" {
 		t.Fatalf("Find: exit code %d, stderr %q, stdout:\n%s", code, errs, out)
 	}
@@ -510,7 +551,7 @@ func TestRun(t *testing.T) {
 	}
 
 	// A worker that ends: what it left on its standard error output is the message.
-	code, out, _ = runCall(callOf(program, "Die", dir, "20s"))
+	code, out, _ = runCall(callOf(program, "Die", dir, untilFound))
 	if code != exitFail || !strings.Contains(out, "    panic: index out of range [3] with length 3\n    route: main->Find\n    fuzzing process terminated unexpectedly: exit status 2\n") {
 		t.Errorf("Die: exit code %d:\n%s", code, out)
 	}
@@ -570,7 +611,7 @@ func TestHang(t *testing.T) {
 	inputTime, minimizeTime = 400*time.Millisecond, 3*time.Second
 	defer func() { inputTime, minimizeTime = 10*time.Second, 20*time.Second }()
 	// The seed has no H, so only a change that adds one can hang the function.
-	code, out, _ := runCall(callOf(program, "Hang", dir, "20s"))
+	code, out, _ := runCall(callOf(program, "Hang", dir, untilFound))
 	if code != exitFail || !strings.Contains(out, "    the fuzz function did not end in 400ms\n") {
 		t.Errorf("Hang: exit code %d:\n%s", code, out)
 	}
@@ -612,7 +653,7 @@ func TestRunModes(t *testing.T) {
 	program := build(t, dir)
 
 	// The directory of the worker is the one that it is given.
-	code, out, _ := runCall(callOf(program, "Dir", dir, "20s"))
+	code, out, _ := runCall(callOf(program, "Dir", dir, untilFound))
 	if code != exitFail || !strings.Contains(out, strings.Concat(context.temp, "    ", dir)) {
 		t.Errorf("Dir: exit code %d:\n%s", code, out)
 	}
@@ -670,8 +711,10 @@ func TestRunModes(t *testing.T) {
 	if err := os.WriteFile(strings.Concat(context.allocator, locked, "/testdata"), strings.Bytes("a file", context.allocator), 0o644); err != nil {
 		t.Fatal(err.Route())
 	}
-	code, out, errs = runCall(callOf(program, "Find", locked, "20s"))
-	if code != exitFail || !strings.HasPrefix(errs, "fuzz: the failing input cannot be written: ") || strings.Contains(out, "Failing input written to") || !strings.Contains(out, "--- FAIL: Find") {
+	code, out, errs = runCall(callOf(program, "Find", locked, untilFound))
+	// The directory of the inputs cannot be read either (testdata is a file), which is said first.
+	noDir := strings.Concat(context.allocator, "fuzz: ", locked, "/testdata/fuzz/Find: ")
+	if code != exitFail || !strings.HasPrefix(errs, noDir) || !strings.Contains(errs, "\nfuzz: the failing input cannot be written: ") || strings.Contains(out, "Failing input written to") || !strings.Contains(out, "--- FAIL: Find") {
 		t.Errorf("an input that cannot be written: exit code %d, stderr %q, stdout:\n%s", code, errs, out)
 	}
 	// A file that cannot be written into: what went wrong, and no path.

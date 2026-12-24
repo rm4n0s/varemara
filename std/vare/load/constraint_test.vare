@@ -1,0 +1,342 @@
+// Copyright 2020 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// TestExprString, TestLex, TestParseExpr, TestParseError, TestExprEval and TestSizeLimits are ported to
+// Varemara from Go 1.27.3, src/go/build/constraint/expr_test.go.
+
+package load
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"vare/scanner"
+)
+
+func tag(name string) *expr { return ptr(context.allocator, expr{kind: exprTag, tag: name}) }
+func not(x *expr) *expr     { return ptr(context.allocator, expr{kind: exprNot, x: x}) }
+func and(x, y *expr) *expr  { return ptr(context.allocator, expr{kind: exprAnd, x: x, y: y}) }
+func or(x, y *expr) *expr   { return ptr(context.allocator, expr{kind: exprOr, x: x, y: y}) }
+
+func TestExprString(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	for _, tt := range []struct {
+		x   *expr
+		out string
+	}{
+		{tag("abc"), "abc"},
+		{not(tag("abc")), "!abc"},
+		{not(and(tag("abc"), tag("def"))), "!(abc && def)"},
+		{and(tag("abc"), or(tag("def"), tag("ghi"))), "abc && (def || ghi)"},
+		{or(and(tag("abc"), tag("def")), tag("ghi")), "(abc && def) || ghi"},
+	} {
+		if s := tt.x.text(); s != tt.out {
+			t.Errorf("text() mismatch:\nhave %s\nwant %s", s, tt.out)
+		}
+	}
+}
+
+func TestLex(t *testing.T) {
+	for _, tt := range []struct{ in, out string }{
+		{"", ""},
+		{"x", "x"},
+		{"x.y", "x.y"},
+		{"x_y", "x_y"},
+		{"αx", "αx"},
+		{"αx²", "αx err: invalid syntax at ²"},
+		{"go1.2", "go1.2"},
+		{"x y", "x y"},
+		{"x!y", "x ! y"},
+		{"&&||!()xy yx ", "&& || ! ( ) xy yx"},
+		{"x~", "x err: invalid syntax at ~"},
+		{"x ~", "x err: invalid syntax at ~"},
+		{"x &", "x err: invalid syntax at &"},
+		{"x &y", "x err: invalid syntax at &"},
+	} {
+		p := exprParser{s: tt.in}
+		out := ""
+		for {
+			err := p.lex()
+			if err == nil && p.tok == "" {
+				break
+			}
+			if out != "" {
+				out = cat(out, " ")
+			}
+			if err != nil {
+				out = cat(out, "err: ", syntaxText(err))
+				if !err.HasRoute(exprParser.lex.SyntaxError) {
+					t.Errorf("unexpected failure path: %s", err.Route())
+				}
+				free(err)
+				break
+			}
+			out = cat(out, p.tok)
+		}
+		if out != tt.out {
+			t.Errorf("lex(%q):\nhave %s\nwant %s", tt.in, out, tt.out)
+		}
+	}
+}
+
+func TestParseExpr(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	for _, tt := range []struct {
+		in string
+		x  *expr
+	}{
+		{"x", tag("x")},
+		{"x&&y", and(tag("x"), tag("y"))},
+		{"x||y", or(tag("x"), tag("y"))},
+		{"(x)", tag("x")},
+		{"x||y&&z", or(tag("x"), and(tag("y"), tag("z")))},
+		{"x&&y||z", or(and(tag("x"), tag("y")), tag("z"))},
+		{"x&&(y||z)", and(tag("x"), or(tag("y"), tag("z")))},
+		{"(x||y)&&z", and(or(tag("x"), tag("y")), tag("z"))},
+		{"!(x&&y)", not(and(tag("x"), tag("y")))},
+	} {
+		x, err := parseExpr(tt.in, context.allocator)
+		if err != nil {
+			t.Fatal(err.Route())
+		}
+		if x.text() != tt.x.text() {
+			t.Errorf("parseExpr(%q):\nhave %s\nwant %s", tt.in, x.text(), tt.x.text())
+		}
+	}
+}
+
+func TestParseError(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	for _, tt := range []struct {
+		in     string
+		offset int
+		msg    string
+	}{
+		{"x && ", 5, "unexpected end of expression"},
+		{"x && (", 6, "missing close paren"},
+		{"x && ||", 5, "unexpected token ||"},
+		{"x && !", 6, "unexpected end of expression"},
+		{"x && !!", 6, "double negation not allowed"},
+		{"x !", 2, "unexpected token !"},
+		{"x && (y", 5, "missing close paren"},
+	} {
+		x, err := parseExpr(tt.in, context.allocator)
+		if err == nil {
+			t.Fatalf("parseExpr(%q) = %s, want an error", tt.in, x.text())
+		}
+		there := false
+		switch tt.in {
+		default:
+			there = err.HasRoute(exprParser.not->exprParser.atom.SyntaxError)
+		case "x && !!":
+			there = err.HasRoute(parseExpr->exprParser.or->exprParser.and->exprParser.not.SyntaxError)
+		case "x !":
+			there = err.HasRoute(parseExpr.SyntaxError)
+		}
+		if !there {
+			t.Errorf("parseExpr(%q): unexpected failure path: %s", tt.in, err.Route())
+		}
+		if offset, _ := err.Int("offset"); syntaxText(err) != tt.msg || int(offset) != tt.offset {
+			t.Errorf("parseExpr(%q): wrong error: %s at %d (%s), want %s at %d", tt.in, syntaxText(err), offset, err.Route(), tt.msg, tt.offset)
+		}
+	}
+}
+
+func TestExprEval(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	for _, tt := range []struct {
+		in   string
+		ok   bool
+		tags string
+	}{
+		{"x", false, "x"},
+		{"x && y", false, "x y"},
+		{"x || y", false, "x y"},
+		{"!x && yes", true, "x yes"},
+		{"yes || y", true, "yes y"},
+	} {
+		x, err := parseExpr(tt.in, context.allocator)
+		if err != nil {
+			t.Fatal(err.Route())
+		}
+		var tags []string
+		ok := x.eval(func(tag string) bool {
+			tags = appendTo(tags, context.temp, tag)
+			return tag == "yes"
+		})
+		if got := strings.Join(tags, " ", context.temp); ok != tt.ok || got != tt.tags {
+			t.Errorf("eval(%s):\nhave ok=%v, tags=%s\nwant ok=%v, tags=%s", tt.in, ok, got, tt.ok, tt.tags)
+		}
+	}
+}
+
+func TestSizeLimits(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	for _, part := range [...]string{"a || ", "a && ", "(a &&", "(a ||"} {
+		_, err := parseExpr(strings.Repeat(part, maxSize+2), context.allocator)
+		if err == nil || err.Message != "build expression too large" {
+			t.Errorf("%q: the expression did not trigger the limit", part)
+		}
+	}
+}
+
+// TestBelongs says which files belong to a build by their line //vare:build; the cases that the two loaders are both asked
+// are in internal/frontcompat.TestBuildLines.
+// covers: VR-2130 VR-3296
+func TestBelongs(t *testing.T) {
+	target := Target{System: "linux", Processor: "amd64", Layer: LayerLibc, Tags: []string{"yes"}}
+	for _, tt := range []struct {
+		content string
+		ok      bool
+		at      int
+		wrong   string
+	}{
+		{"package p\n", true, 0, ""},
+		{"// One.\n\n/* two */ //vare:build no\n\npackage p\n", false, 0, ""},
+		{"//vare:build yes && linux\npackage p\n", true, 0, ""},
+		{"package p\n\n//vare:build no\n", true, 0, ""},
+		{"/*\n//vare:build no\n", true, 0, ""},
+		{"//vare:build yes\n//vare:build yes\npackage p\n", false, 17, "a file has one line //vare:build: join the two expressions with && or || (SPEC §24.4)"},
+		{"//vare:build  yes yes\npackage p\n", false, 18, "the line //vare:build: unexpected token yes"},
+		{"// p\n//vare:build linux && !linux\npackage p\n", false, 5, "the line //vare:build is true for no build, whatever its words are"},
+		{"//vare:build linux && darwin\npackage p\n", false, 0, ""},
+	} {
+		v := target.belongs(tt.content)
+		if v.ok != tt.ok || v.wrong != tt.wrong || v.at != tt.at {
+			t.Errorf("%q: %v, %q at %d; want %v, %q at %d", tt.content, v.ok, v.wrong, v.at, tt.ok, tt.wrong, tt.at)
+		}
+	}
+}
+
+// TestKnownWords has the words that are true for each target.
+// covers: VR-2132 VR-2133
+func TestKnownWords(t *testing.T) {
+	words := [...]string{"linux", "android", "darwin", "ios", "windows", "wasip1", "js", "unix", "amd64", "arm64", "riscv64", "wasm32",
+		"libc", "sys", "hosted", "freestanding", "test", "wordsize32", "wordsize64", "mine", "other", "Linux", "ios-simulator"}
+	for _, tt := range []struct {
+		target Target
+		want   string
+	}{
+		{targetOf("linux/arm64", LayerSys), "linux unix arm64 sys hosted wordsize64"},
+		{targetOf("android/arm64", LayerLibc), "linux android unix arm64 libc hosted wordsize64"},
+		{targetOf("darwin/amd64", LayerLibc), "darwin unix amd64 libc hosted wordsize64"},
+		{targetOf("ios-simulator/arm64", LayerLibc), "darwin ios unix arm64 libc hosted wordsize64"},
+		{targetOf("freestanding/amd64", ""), "amd64 freestanding wordsize64"},
+		{Target{System: "linux", Processor: "amd64", Layer: LayerSys, Tags: []string{"mine", "linux"}, Test: true}, "linux unix amd64 sys hosted test wordsize64 mine"},
+	} {
+		var got []string
+		for _, word := range words {
+			if tt.target.holds(word) {
+				got = appendTo(got, context.temp, word)
+			}
+		}
+		if s := strings.Join(got, " ", context.temp); s != tt.want {
+			t.Errorf("%s/%s with the layer %s: %s, want %s", tt.target.System, tt.target.Processor, tt.target.Layer, s, tt.want)
+		}
+	}
+}
+
+// TestParseTags reads the flag -tags.
+// covers: VR-2133 VR-3297
+func TestParseTags(t *testing.T) {
+	tags, err := ParseTags("b,v1.2,naïve,b,386")
+	defer free(tags)
+	if err != nil || !slices.Equal(tags, []string{"b", "v1.2", "naïve", "386"}) {
+		t.Errorf("tags %s", strings.Join(tags, " ", context.temp))
+	}
+	if none, err := ParseTags(""); err != nil || none != nil {
+		t.Errorf("an empty list has %d tags", len(none))
+	}
+	for _, list := range [...]string{"a,,b", "a, b", "a-b", "a,linux", "windows", "test"} {
+		_, err := ParseTags(list)
+		if !err.HasRoute(ParseTags.BadTags) {
+			t.Errorf("%q: the route is wrong", list)
+		}
+		if err != nil {
+			free(err)
+		}
+	}
+}
+
+// TestLines loads a program whose files have lines: the diagnostics of the wrong ones, in the program and in the library, and
+// which files stay with tags, for a target and with the tests.
+// covers: VR-2134 VR-3296 VR-3299
+func TestLines(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	tr := newTree(t,
+		"vare.mod", "module m\n",
+		"p/a.vare", "package p\n",
+		"p/b.vare", "//vare:build fast\n\npackage p\n",
+		"p/c_linux.vare", "//vare:build !android\n\npackage p\n",
+		"p/d.vare", "//vare:build test\n\npackage p\n",
+		"p/e.vare", "//vare:build freestanding\n\nthis is not read\n",
+		"p/f_test.vare", "//vare:build unix\n\npackage p\n",
+		"own_darwin.vare", "//vare:build android\n\npackage main\n\nfunc main() {}\n",
+		"w/a.vare", "// a\n//vare:build linux &&\n\npackage w\n\nimport _ \"q\"\n\nvar x int = \"not checked\"\n",
+		"w/b.vare", "package w\n\nimport _ \"q\"\n\nvar x int = \"not checked\"\n",
+		"std/q/q.vare", "package q\n",
+		"std/q/r.vare", "//vare:build !\npackage q\n",
+	)
+	defer tr.remove()
+	load := func(conf *Config, dir string, tests bool) loaded {
+		out := loaded{set: scanner.NewSet()}
+		diags := scanner.NewDiagnostics()
+		if tests {
+			program, err := conf.LoadTest(tr.in(dir), out.set, diags)
+			if err != nil {
+				t.Fatal(err.Route())
+			}
+			out.pkgs = program.Packages
+		} else {
+			pkgs, err := conf.Load(tr.in(dir), out.set, diags)
+			if err != nil {
+				t.Fatal(err.Route())
+			}
+			out.pkgs = pkgs
+		}
+		var text strings.Builder
+		if err := diags.Print(&text, out.set); err != nil {
+			t.Fatal(err.Route())
+		}
+		out.msgs = one(context.allocator, strings.ReplaceAll(text.String(), tr.dir, "$DIR"))
+		return out
+	}
+	std := tr.in("std")
+	for _, tt := range []struct {
+		conf  Config
+		tests bool
+		want  string
+	}{
+		{Config{Std: std}, false, "a.vare c_linux.vare"},
+		{Config{Std: std, Tags: []string{"fast"}}, false, "a.vare b.vare c_linux.vare"},
+		{Config{Std: std, Target: "android/arm64"}, false, "a.vare"},
+		{Config{Std: std, Target: "darwin/arm64", Test: true}, false, "a.vare d.vare"},
+		{Config{Std: std}, true, "a.vare c_linux.vare d.vare f_test.vare"},
+	} {
+		got := load(&tt.conf, "p", tt.tests)
+		if got.files("m/p") != tt.want || got.text() != "" {
+			t.Errorf("%s, tags %s: %s, want %s\n%s", tt.conf.Target, strings.Join(tt.conf.Tags, ","), got.files("m/p"), tt.want, got.text())
+		}
+	}
+	conf := Config{Std: std}
+	want := "$DIR/w/a.vare:2:22: the line //vare:build: unexpected end of expression\nstd/q/r.vare:1:15: the line //vare:build: unexpected end of expression\n"
+	if got := load(&conf, "w", false); got.text() != want {
+		t.Errorf("the diagnostics are\n%s\nwant\n%s", got.text(), want)
+	}
+	if got := load(&conf, "own_darwin.vare", false); got.text() != "" || got.files("main") != "own_darwin.vare" {
+		t.Errorf("a file by its name: %s\n%s", got.files("main"), got.text())
+	}
+}

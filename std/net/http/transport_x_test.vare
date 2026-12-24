@@ -832,6 +832,8 @@ func TestTransportNoReuseAfterEarlyResponse(t *testing.T) {
 	var mu sync.Mutex
 	var sconn net.Conn
 	var copier *thread.Thread
+	closed := sync.NewChan[struct{}](1) // the client has closed the first connection
+	defer closed.Free()
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "GET" {
 			say(w, "bar")
@@ -846,7 +848,18 @@ func TestTransportNoReuseAfterEarlyResponse(t *testing.T) {
 		sconn = conn
 		say(conn, "HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nfoo") // keep-alive
 		context.cancel = nil
-		th, err := thread.Start(func() cant { _ = try io.Copy(io.Discard, conn) })
+		// The limit is for a client that keeps the connection: nothing would end the test.
+		if err := conn.SetReadDeadline(time.Now().Add(60 * time.Second)); err != nil {
+			t.Error(err)
+		}
+		th, err := thread.Start(func() cant {
+			_, err := io.Copy(io.Discard, conn)
+			if net.IsTimeout(err) {
+				t.Errorf("the client keeps a connection whose request is not written whole")
+			}
+			free(err)
+			closed.Send(struct{}{})
+		})
 		if err != nil {
 			t.Error(err)
 		}
@@ -870,11 +883,13 @@ func TestTransportNoReuseAfterEarlyResponse(t *testing.T) {
 	defer req.Free()
 	req.ContentLength = bodySize
 
-	// The last byte of the request comes after the response was read. (In Go it
-	// comes when the second request is done. Here the closing of the first
-	// connection waits for the Read of the body.)
+	// The last byte of the request comes when the client has given the connection up.
+	// (In Go it comes when the second request is done. Here the closing of the first
+	// connection waits for the Read of the body.) It must not come before: a request
+	// that is written whole leaves a connection that is used again, in Go too, and
+	// nobody answers on this one.
 	last, err := thread.Start(func() cant {
-		time.Sleep(200 * time.Millisecond)
+		closed.Recv()
 		_, err := io.WriteString(finalW, "x")
 		free(err)
 		finalW.Close()
@@ -895,6 +910,9 @@ func TestTransportNoReuseAfterEarlyResponse(t *testing.T) {
 	if got := get(t, c, ts.URL); got != "bar" {
 		t.Errorf("GET response: %q", got)
 	}
+	// Nobody reads the pipe when the connection was broken off before the rest of the
+	// body was written: the last byte must not wait for a reader then.
+	finalR.Close()
 	free(last.Join())
 
 	mu.Lock()

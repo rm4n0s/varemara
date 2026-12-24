@@ -1,0 +1,33 @@
+// The routes of blocks that are asked for in a block of resume, by the statement itself and under a name that branch gives there: they end at the place, no function of theirs has the position of the operation, and it reads unavailable.
+// covers: VR-2547
+package place
+
+import (
+	"mem"
+	"testing"
+)
+
+func TestInAPlace(t *testing.T) {
+	tr := mem.NewTracking(context.allocator, true)
+	if tr == nil || !tr.EnableHistory(4) {
+		t.Fatal("no tracker with a history")
+	}
+	defer tr.Destroy()
+	at := here()
+	defer free(at)
+	var a, b, c *int
+	resume at {
+		a = new(int, tr)
+		branch("named")
+		b = new(int, tr)
+	}
+	c = new(int, tr)
+	list := tr.Leaks()
+	for _, l := range list {
+		t.Logf("%d bytes, line %d, %s", l.Size, l.Site.Line, string(l.Route))
+	}
+	free(list)
+	free(a, tr)
+	free(b, tr)
+	free(c, tr)
+}

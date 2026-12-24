@@ -644,7 +644,7 @@ func (l *lowerer) vectorFunc(e *ast.CallExpr) (*types.VectorFunc, ast.Expr) {
 func (l *lowerer) vectorOperands(e *ast.CallExpr, f *types.VectorFunc, recv ast.Expr) (x Expr, args []Expr) {
 	if recv != nil {
 		if _, isPtr := l.typeOf(recv).(*types.Pointer); isPtr {
-			x = &Load{X: &Deref{Ptr: l.expr(recv)}}
+			x = &Load{X: &Deref{Ptr: l.follow(l.expr(recv))}}
 		} else {
 			x = l.expr(recv)
 		}

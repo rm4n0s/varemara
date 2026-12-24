@@ -14,6 +14,7 @@ The whole package: the constants and every function. It imports nothing but `uns
 | `RuneCountInString(string(p[n:]))` in `RuneCount` | `RuneCountInString(unsafe.String(&p[n], np-n))` | there is no conversion from bytes to a string; the string is a view of the bytes, which Go's compiler makes of the conversion too |
 | `func word[T string \| []byte](s T) uintptr` | `word(s []byte)` and `wordString(s string)` | a value of a type parameter is not indexed |
 | `p = p[:len(p):len(p)]` at the start of `Valid` | left out | it tells Go's compiler something about the capacity; there is no slice expression with three indexes |
+| one decision of 7 conditions for a rune of 4 bytes in `Valid` and in `ValidString` | two decisions, of 3 and of 4 | a program with the safety profile has at most six conditions in one (SPEC §22.8, SP-8), and this package has to be in it |
 
 `runtime.decodeRune` (`std/runtime/string.vare`, from Go's `runtime/utf8.go`) stays as it is: the runtime decodes the runes of a `range` loop over a string, and cannot import this package, since every package needs the runtime. The two are compared by `TestSequencing`, `TestRuntimeConversion` and `TestDecodeInvalidSequence`.
 

@@ -1,0 +1,40 @@
+// Two functions that do the same (SPEC §22.9): a C compiler may make one of them, and then
+// says nothing about the other. "varemara stack" has a number for both. They have no
+// check that could fail, and so no frame of a route, which would have their names.
+package main
+
+//vare:export entry_left
+func callLeft(n int32) int32 { return left(n) + left(n+1) }
+
+//vare:export entry_right
+func callRight(n int32) int32 { return right(n) + right(n+1) }
+
+func left(n int32) int32 {
+	var room [5000]byte
+	for i := range room {
+		room[i] = byte(n) + byte(i)
+	}
+	count := int32(0)
+	for _, b := range room {
+		if b == byte(count) {
+			count++
+		}
+	}
+	return count
+}
+
+func right(n int32) int32 {
+	var room [5000]byte
+	for i := range room {
+		room[i] = byte(n) + byte(i)
+	}
+	count := int32(0)
+	for _, b := range room {
+		if b == byte(count) {
+			count++
+		}
+	}
+	return count
+}
+
+func main() { println(left(1), right(2)) }

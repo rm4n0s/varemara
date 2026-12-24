@@ -200,7 +200,7 @@ func TestBenchHost(t *testing.T) {
 	} else if runtime.GOOS == "darwin" {
 		t.Error("a Mac says no name of its processor")
 	}
-	if got := benchHost(); got != want {
+	if got := benchHost(""); got != want {
 		t.Errorf("benchHost() = %q, want %q", got, want)
 	}
 }

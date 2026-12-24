@@ -1,0 +1,8 @@
+varemara-evidence 1
+build *
+source *
+package example.org/evidence/closed
+start 1 0 0 TestClosed
+mark 1 the%20last%20one
+dropped 0
+done

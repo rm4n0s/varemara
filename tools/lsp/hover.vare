@@ -55,6 +55,11 @@ func (s *server) spotAt(uri string, at Position) (*program, ide.Spot) {
 //
 // vet:borrow set
 func rangeOf(set *scanner.Set, from, to scanner.Pos) Range {
+	// What is missing at the end of a file stands there for the parser, with a length: the
+	// position behind it is in no file, or in the next one.
+	if sf := set.File(from); sf != nil {
+		to = min(to, sf.Pos(len(sf.Content)))
+	}
 	return Range{Start: positionOf(set, from), End: positionOf(set, to)}
 }
 

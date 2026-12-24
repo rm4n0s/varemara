@@ -18,6 +18,10 @@ import (
 func (check *Checker) declare(scope *Scope, ident *ast.Ident, obj Object, pos scanner.Pos) {
 	// "_" declares nothing, and may be declared any number of times.
 	if obj.Name() != "_" {
+		if alt := scope.typeParam(obj.Name()); alt != nil {
+			check.errorf(obj.Pos(), "%s redeclared in this block (the other declaration is at %s)", obj.Name(), check.posString(alt.Pos()))
+			return
+		}
 		if alt := scope.Insert(obj); alt != nil {
 			check.errorf(obj.Pos(), "%s redeclared in this block (the other declaration is at %s)", obj.Name(), check.posString(alt.Pos()))
 			return
@@ -59,7 +63,7 @@ func (check *Checker) collectInit(obj *Func, info *declInfo) {
 	}
 	// The program calls it at its start and from nowhere else: no directive
 	// that says who else calls it.
-	for _, name := range []string{"export", "extern", "variadic", "caller"} {
+	for _, name := range []string{"export", "extern", "variadic", "caller", "startup", "panic", "noreturn", "stack"} {
 		if dir := directive(info.directives, name); dir != nil {
 			check.errorf(d.Name.Pos(), "func init cannot have //vare:%s", name)
 			return
@@ -729,6 +733,18 @@ func (check *Checker) funcDecl(obj *Func, d *declInfo) {
 	}
 	if dir := directive(d.directives, "caller"); dir != nil {
 		check.callerDecl(obj, fdecl, dir)
+	}
+	if dir := directive(d.directives, "startup"); dir != nil {
+		check.startupDecl(obj, fdecl, dir)
+	}
+	if dir := directive(d.directives, "panic"); dir != nil {
+		check.handlerDecl(obj, fdecl, sig, dir)
+	}
+	if dir := directive(d.directives, "noreturn"); dir != nil {
+		check.noReturnDecl(obj, fdecl, sig, dir)
+	}
+	if dir := directive(d.directives, "stack"); dir != nil {
+		check.stackDecl(obj, fdecl, dir)
 	}
 }
 

@@ -8,6 +8,7 @@ package io
 
 import (
 	"mem"
+	"runtime"
 	"unsafe"
 )
 
@@ -56,9 +57,11 @@ func (mr *multiReader) Read(p []byte) int cant EOF {
 }
 
 // WriteTo fails as [Copy] does, with tags of its own. Its buffer is
-// memory of context.temp.
+// memory of context.temp, as that of Copy, and goes back at the end.
 func (mr *multiReader) WriteTo(w Writer) int64 cant ShortWrite, InvalidWrite {
-	sum, why, err := mr.writeToWithBuffer(w, make([]byte, 1024*32, context.temp))
+	buf := make([]byte, 1024*32, context.temp)
+	defer runtime.GiveBack(buf, context.temp)
+	sum, why, err := mr.writeToWithBuffer(w, buf)
 	fail err
 	switch why {
 	case shortWrite:

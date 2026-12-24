@@ -1,0 +1,28 @@
+// A panic that the runtime finds in a block of resume: the handler of the program gets no file and no line, since the route ends at the place, and an allocator that refuses everything (SPEC §22.10).
+//
+// covers: VR-2053 VR-2066
+package main
+
+import (
+	"runtime"
+	"unsafe"
+)
+
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	println(p.Message, "at", len(p.File), p.Line)
+	var x int
+	context.allocator.Free(unsafe.Pointer(&x))
+	context.allocator.FreeAll()
+	runtime.Exit(5)
+}
+
+func give() map[string]int { return nil }
+
+func main() {
+	at := here()
+	resume at {
+		give()["a"] = 1
+	}
+	println("not reached")
+}

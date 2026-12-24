@@ -1,0 +1,156 @@
+call_none: 48 bytes of stack, 0 pushed
+	call at 0x1c of "callee" for a CallStmt
+	call at 0x28 of "" for a CallStmt
+	call at 0x40 of "" for a CallStmt
+call_int64: 96 bytes of stack, 0 pushed
+	call at 0x28 of "callee" for a CallStmt
+	call at 0x34 of "" for a CallStmt
+	call at 0x4c of "" for a CallStmt
+	call at 0x54 of "callee" for a CallStmt
+	call at 0x64 of "" for a CallStmt
+	call at 0x80 of "" for a CallStmt
+	call at 0x8c of "callee" for a CallStmt
+	call at 0xa0 of "" for a CallStmt
+	call at 0xc0 of "" for a CallStmt
+	call at 0xd0 of "callee" for a CallStmt
+	call at 0xfc of "" for a CallStmt
+	call at 0x134 of "" for a CallStmt
+call_int8: 96 bytes of stack, 0 pushed
+	call at 0x28 of "callee" for a CallStmt
+	call at 0x34 of "" for a CallStmt
+	call at 0x4c of "" for a CallStmt
+	call at 0x54 of "callee" for a CallStmt
+	call at 0x64 of "" for a CallStmt
+	call at 0x80 of "" for a CallStmt
+	call at 0x8c of "callee" for a CallStmt
+	call at 0xa0 of "" for a CallStmt
+	call at 0xc0 of "" for a CallStmt
+	call at 0xd0 of "callee" for a CallStmt
+	call at 0xfc of "" for a CallStmt
+	call at 0x134 of "" for a CallStmt
+call_float32: 96 bytes of stack, 0 pushed
+	call at 0x28 of "callee" for a CallStmt
+	call at 0x34 of "" for a CallStmt
+	call at 0x4c of "" for a CallStmt
+	call at 0x54 of "callee" for a CallStmt
+	call at 0x64 of "" for a CallStmt
+	call at 0x80 of "" for a CallStmt
+	call at 0x8c of "callee" for a CallStmt
+	call at 0xa0 of "" for a CallStmt
+	call at 0xc0 of "" for a CallStmt
+	call at 0xd0 of "callee" for a CallStmt
+	call at 0xfc of "" for a CallStmt
+	call at 0x134 of "" for a CallStmt
+call_float64: 96 bytes of stack, 0 pushed
+	call at 0x28 of "callee" for a CallStmt
+	call at 0x34 of "" for a CallStmt
+	call at 0x4c of "" for a CallStmt
+	call at 0x54 of "callee" for a CallStmt
+	call at 0x64 of "" for a CallStmt
+	call at 0x80 of "" for a CallStmt
+	call at 0x8c of "callee" for a CallStmt
+	call at 0xa0 of "" for a CallStmt
+	call at 0xc0 of "" for a CallStmt
+	call at 0xd0 of "callee" for a CallStmt
+	call at 0xfc of "" for a CallStmt
+	call at 0x134 of "" for a CallStmt
+call_[24]uint8: 128 bytes of stack, 0 pushed
+	call at 0x2c of "callee" for a CallStmt
+	call at 0x3c of "" for a CallStmt
+	call at 0x58 of "" for a CallStmt
+	call at 0x64 of "callee" for a CallStmt
+	call at 0x74 of "" for a CallStmt
+	call at 0x90 of "" for a CallStmt
+	call at 0xa4 of "callee" for a CallStmt
+	call at 0xbc of "" for a CallStmt
+	call at 0xe0 of "" for a CallStmt
+	call at 0x110 of "callee" for a CallStmt
+	call at 0x144 of "" for a CallStmt
+	call at 0x184 of "" for a CallStmt
+call_main_Empty: 48 bytes of stack, 0 pushed
+	call at 0x1c of "callee" for a CallStmt
+	call at 0x28 of "" for a CallStmt
+	call at 0x40 of "" for a CallStmt
+arguments: 384 bytes of stack, 0 pushed
+	call at 0x1a8 of "takes" for a CallStmt
+parameters: 288 bytes of stack, 0 pushed
+odd: 32 bytes of stack, 0 pushed
+atomic_int8: 96 bytes of stack, 0 pushed
+	loop none at 0xa0, back from [0xa8]
+	loop none at 0xc8, back from [0xd0]
+	loop none at 0xec, back from [0xf4]
+	loop none at 0x130, back from [0x13c]
+	loop none at 0x15c, back from [0x168]
+	loop none at 0x184, back from [0x190]
+	loop none at 0x1cc, back from [0x1d8]
+	loop none at 0x1f8, back from [0x204]
+	loop none at 0x220, back from [0x22c]
+	loop none at 0x268, back from [0x274]
+	loop none at 0x294, back from [0x2a0]
+	loop none at 0x2bc, back from [0x2c8]
+	loop none at 0x314, back from [0x324]
+atomic_uint32: 96 bytes of stack, 0 pushed
+	loop none at 0xa0, back from [0xa8]
+	loop none at 0xc8, back from [0xd0]
+	loop none at 0xec, back from [0xf4]
+	loop none at 0x130, back from [0x13c]
+	loop none at 0x15c, back from [0x168]
+	loop none at 0x184, back from [0x190]
+	loop none at 0x1cc, back from [0x1d8]
+	loop none at 0x1f8, back from [0x204]
+	loop none at 0x220, back from [0x22c]
+	loop none at 0x268, back from [0x274]
+	loop none at 0x294, back from [0x2a0]
+	loop none at 0x2bc, back from [0x2c8]
+	loop none at 0x314, back from [0x324]
+atomic_int64: 96 bytes of stack, 0 pushed
+	loop none at 0x94, back from [0x9c]
+	loop none at 0xb8, back from [0xc0]
+	loop none at 0xd8, back from [0xe0]
+	loop none at 0x118, back from [0x124]
+	loop none at 0x140, back from [0x14c]
+	loop none at 0x164, back from [0x170]
+	loop none at 0x1a8, back from [0x1b4]
+	loop none at 0x1d0, back from [0x1dc]
+	loop none at 0x1f4, back from [0x200]
+	loop none at 0x238, back from [0x244]
+	loop none at 0x260, back from [0x26c]
+	loop none at 0x284, back from [0x290]
+	loop none at 0x2d4, back from [0x2e4]
+atomic_ptr: 96 bytes of stack, 0 pushed
+	loop none at 0x94, back from [0x9c]
+	loop none at 0xb8, back from [0xc0]
+	loop none at 0xd8, back from [0xe0]
+	loop none at 0x118, back from [0x124]
+	loop none at 0x140, back from [0x14c]
+	loop none at 0x164, back from [0x170]
+	loop none at 0x1a8, back from [0x1b4]
+	loop none at 0x1d0, back from [0x1dc]
+	loop none at 0x1f4, back from [0x200]
+	loop none at 0x238, back from [0x244]
+	loop none at 0x260, back from [0x26c]
+	loop none at 0x284, back from [0x290]
+	loop none at 0x2d4, back from [0x2e4]
+flow: 48 bytes of stack, 0 pushed
+	call at 0x7c of "check" for a Panic
+	call at 0xbc of "check" for a Panic
+	call at 0xd8 of "check" for a Panic
+	call at 0xf4 of "check" for a Panic
+	loop outer at 0x18, back from [0x54]
+starts: 144 bytes of stack, 0 pushed
+	call at 0xb8 of "takes" for a CallStmt
+	loop outer at 0x80, back from [0xa4]
+loop: 32 bytes of stack, 0 pushed
+	loop only at 0x14, back from [0x20]
+use_function: 48 bytes of stack, 0 pushed
+	call at 0x24 of "" for a CallStmt
+use_argument: 48 bytes of stack, 0 pushed
+	call at 0x20 of "callee" for a CallStmt
+nil_check: 48 bytes of stack, 0 pushed
+	call at 0x54 of "check" for a NilCheck
+	call at 0x70 of "check" for a NilCheck
+features: 32 bytes of stack, 48 pushed
+	call at 0x10 of "vr_cpu_features" for a none
+wide_frame: 80 bytes of stack, 0 pushed
+	call at 0x48 of "check" for a Panic
+	loop ever at 0x34, back from [0x50]

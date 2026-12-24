@@ -102,7 +102,7 @@ func (t *fileTransport) RoundTrip(req *Request, a mem.Allocator = context.alloca
 		rw.finish()
 	}, mem.Heap())
 	if err != nil {
-		rw.res.Free()
+		rw.abandon()
 	}
 	fail err
 	rw.thread = th
@@ -211,6 +211,14 @@ func (pr *populateResponse) Read(p []byte) int cant ReadAfterClose {
 		fail ReadAfterClose("http: read on closed response body")
 	}
 	return try pr.pr.Read(p)
+}
+
+// abandon gives back a response that got no thread for its handler: there is
+// nobody to wait for, as Close does.
+func (pr *populateResponse) abandon() {
+	pr.closed = true
+	pr.pw.Free()
+	pr.res.Free()
 }
 
 // Close ends the reading: a Write of the handler fails from now on. It waits for

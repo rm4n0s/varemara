@@ -19,7 +19,7 @@ import (
 // type typ, is or points to, and the type of that struct.
 func (l *lowerer) structPlace(x ast.Expr, typ types.Type) (Place, types.Type) {
 	if p, ok := typ.Underlying().(*types.Pointer); ok && isStructType(p.Elem()) {
-		return &Deref{Ptr: l.expr(x)}, p.Elem()
+		return &Deref{Ptr: l.follow(l.expr(x))}, p.Elem()
 	}
 	return l.place(x), typ
 }
@@ -36,7 +36,7 @@ func (l *lowerer) followPath(cur Place, typ types.Type, path []int) (Place, type
 		typ = st.Field(index).Type()
 		if n < len(path)-1 {
 			if p, ok := typ.(*types.Pointer); ok {
-				cur = &Deref{Ptr: &Load{X: cur}}
+				cur = &Deref{Ptr: l.follow(&Load{X: cur})}
 				typ = p.Elem()
 			}
 		}
@@ -67,7 +67,7 @@ func (l *lowerer) holderValue(sel *ast.SelectorExpr, s *types.Selection) Expr {
 // with a pointer receiver gets the pointer that the field is, or the address
 // of the field; a method with a value receiver gets what a pointer field
 // points to, or the field.
-func holderReceiver(p Place, typ types.Type, m *types.Func) Expr {
+func (l *lowerer) holderReceiver(p Place, typ types.Type, m *types.Func) Expr {
 	_, wantsPointer := m.Signature().Recv().Type().(*types.Pointer)
 	_, isPointer := typ.(*types.Pointer)
 	switch {
@@ -76,7 +76,7 @@ func holderReceiver(p Place, typ types.Type, m *types.Func) Expr {
 	case wantsPointer:
 		return &AddrOf{X: p}
 	case isPointer:
-		return &Load{X: &Deref{Ptr: &Load{X: p}}}
+		return &Load{X: &Deref{Ptr: l.follow(&Load{X: p})}}
 	}
 	return &Load{X: p}
 }
@@ -131,6 +131,7 @@ func (l *lowerer) promotedWrapper(p *types.Promotion, want *types.Func, t types.
 		Result:  result,
 		HasBody: true,
 		Pos:     pos,
+		Stub:    true,
 	}
 	l.iface.wrappers[key] = w
 	w.Params = []*Local{{Name: "ctx", Type: ContextPtr}, {Name: "data", Type: RawPtr}}
@@ -159,9 +160,10 @@ func (l *lowerer) promotedWrapper(p *types.Promotion, want *types.Func, t types.
 		}
 		l.pos = pos
 		load := func(param *Local) Expr { return &Load{X: &LocalRef{Local: param}} }
-		base := &Deref{Ptr: &Convert{To: &Ptr{Elem: l.typ(outer)}, X: load(w.Params[1]), Why: WhyInterface}}
+		base := &Deref{Ptr: &Convert{To: &Ptr{Elem: l.typ(outer)}, X: l.follow(load(w.Params[1])), Why: WhyInterface}}
 		field, typ := l.followPath(base, outer, p.Path)
 		var callee Expr
+		l.through = ""
 		args := []Expr{load(w.Params[0])}
 		if held {
 			c, data := l.interfaceCallee(&Load{X: field}, it, m, m.Signature())
@@ -169,7 +171,7 @@ func (l *lowerer) promotedWrapper(p *types.Promotion, want *types.Func, t types.
 			args = append(args, data)
 		} else {
 			callee = &FuncAddr{Fn: fn}
-			args = append(args, holderReceiver(field, typ, m))
+			args = append(args, l.holderReceiver(field, typ, m))
 		}
 		for _, param := range w.Params[2:] {
 			if param == out {
@@ -177,7 +179,7 @@ func (l *lowerer) promotedWrapper(p *types.Promotion, want *types.Func, t types.
 			}
 			args = append(args, load(param))
 		}
-		call := &CallStmt{At: pos, Fn: callee, Args: args}
+		call := &CallStmt{At: pos, Fn: callee, Args: args, Through: l.through}
 		ret := &Return{At: pos}
 		var got *Local
 		if result != nil {
@@ -234,7 +236,7 @@ func (l *lowerer) promotedExpr(sel *ast.SelectorExpr, s *types.Selection, sig *t
 			var cur Place
 			typ := s.Recv()
 			if byPointer {
-				cur = &Deref{Ptr: params[0]}
+				cur = &Deref{Ptr: l.follow(params[0])}
 				typ = baseOf(typ)
 			} else {
 				cur = l.asPlace(params[0])
@@ -249,9 +251,9 @@ func (l *lowerer) promotedExpr(sel *ast.SelectorExpr, s *types.Selection, sig *t
 				l.bug(sel.Pos(), sel)
 				return &FuncAddr{Fn: fn}, params
 			}
-			return &FuncAddr{Fn: fn}, append([]Expr{ctx, holderReceiver(field, ftyp, m)}, params[1:]...)
+			return &FuncAddr{Fn: fn}, append([]Expr{ctx, l.holderReceiver(field, ftyp, m)}, params[1:]...)
 		})
-	return l.funcValue(w, nil)
+	return l.funcValue(w, nil, sig)
 }
 
 // baseOf returns the type that t points to, or t itself.

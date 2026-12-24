@@ -1,0 +1,210 @@
+Step 30.7: the C side
+=====================
+
+1. Every test program and example, natively and through C. (The two backends
+   get lowered forms that differ in the runtime, so the counts differ.)
+
+   $ scripts/validation.sh -parallel 8
+   native: 610 programs, 52802261 instructions
+   native: 194238 of 194238 functions shown, 546809 tables of data, 609 entries
+   native: taken as written: __errno_location, _exit, _start, abort, abs, atof, breakpoint, ...
+   c: 610 programs, 18031973 lines of C
+   c: 192383 of 192383 functions shown, 551602 tables of data, 609 entries
+   c: taken as written: __errno_location, _exit, _setjmp, abort, abs, accept4, atof, bind, ...
+
+2. The tests. TestWrongC changes the C of the functions of check/native/testdata/{straight,ways}. The one
+   change that is not reported swaps the sides of `x != y`.
+
+   --- PASS: TestHead
+   --- PASS: TestParts
+     149 blocks
+   --- PASS: TestShapes
+     202 functions, 116503 calls
+     202 functions, 116503 calls
+   --- PASS: TestHelpers
+       --- PASS: TestHelpers/gcc
+       --- PASS: TestHelpers/clang
+   --- PASS: TestNotInSubset
+       --- PASS: TestNotInSubset/another_head
+       --- PASS: TestNotInSubset/a_goto
+       --- PASS: TestNotInSubset/a_for
+       --- PASS: TestNotInSubset/a_do
+       --- PASS: TestNotInSubset/an_operator
+       --- PASS: TestNotInSubset/a_product
+       --- PASS: TestNotInSubset/an_increment
+       --- PASS: TestNotInSubset/a_compound_assignment
+       --- PASS: TestNotInSubset/two_assignments
+       --- PASS: TestNotInSubset/a_conditional
+       --- PASS: TestNotInSubset/an_int
+       --- PASS: TestNotInSubset/a_declaration_in_the_middle
+       --- PASS: TestNotInSubset/a_macro
+       --- PASS: TestNotInSubset/an_include
+       --- PASS: TestNotInSubset/a_character
+       --- PASS: TestNotInSubset/a_comment_without_an_end
+       --- PASS: TestNotInSubset/a_string_with_an_escape
+       --- PASS: TestNotInSubset/an_octal_number
+       --- PASS: TestNotInSubset/a_number_that_is_too_large
+       --- PASS: TestNotInSubset/a_static_variable_of_a_function
+       --- PASS: TestNotInSubset/two_variables_with_one_name
+       --- PASS: TestNotInSubset/a_variable_without_a_value
+       --- PASS: TestNotInSubset/a_return_in_the_middle
+       --- PASS: TestNotInSubset/an_inline_function
+       --- PASS: TestNotInSubset/a_type_behind_the_functions
+       --- PASS: TestNotInSubset/a_union
+   --- PASS: TestNoFile
+        44 of another operation,                 0 not reported, and they make no difference
+         5 of another operation on floats,       0 not reported, and they make no difference
+        44 of another type,                      0 not reported, and they make no difference
+        92 of another cast,                      0 not reported, and they make no difference
+       192 of another number,                    0 not reported, and they make no difference
+         2 of another float,                     0 not reported, and they make no difference
+        33 of operands swapped,                  1 not reported, and they make no difference
+       580 of a statement taken out,             0 not reported, and they make no difference
+       580 of a statement twice,                 0 not reported, and they make no difference
+        25 of the opposite condition,            0 not reported, and they make no difference
+         2 of a flag that is not asked,          0 not reported, and they make no difference
+        12 of no question for the flags,         0 not reported, and they make no difference
+       264 of another flag,                      0 not reported, and they make no difference
+        84 of a flag that is not set,            0 not reported, and they make no difference
+       165 of another field,                     0 not reported, and they make no difference
+         6 of another function,                  0 not reported, and they make no difference
+       196 of another pointer,                   0 not reported, and they make no difference
+         3 of an object that is not atomic,      0 not reported, and they make no difference
+        25 of an else in place of an if,         0 not reported, and they make no difference
+   --- PASS: TestWrongC
+   --- PASS: TestWrongEnd
+       --- PASS: TestWrongEnd/another_hook
+       --- PASS: TestWrongEnd/another_start
+       --- PASS: TestWrongEnd/another_end
+       --- PASS: TestWrongEnd/no_start
+       --- PASS: TestWrongEnd/a_second_start
+   --- PASS: TestWrongBlocks
+       --- PASS: TestWrongBlocks/a_read_more
+       --- PASS: TestWrongBlocks/a_read_less
+       --- PASS: TestWrongBlocks/a_statement_behind_a_return
+       --- PASS: TestWrongBlocks/a_statement_behind_a_break_under_a_question
+       --- PASS: TestWrongBlocks/a_flag_of_an_outer_loop
+       --- PASS: TestWrongBlocks/a_flag_that_is_asked_too_early
+       --- PASS: TestWrongBlocks/a_loop_with_the_wrong_flags
+       --- PASS: TestWrongBlocks/a_loop_for_a_block
+       --- PASS: TestWrongBlocks/another_function
+       --- PASS: TestWrongBlocks/another_struct
+       --- PASS: TestWrongBlocks/a_result_that_is_dropped
+       --- PASS: TestWrongBlocks/a_result_that_is_kept
+       --- PASS: TestWrongBlocks/a_register_read_once_more
+       --- PASS: TestWrongBlocks/a_register_that_is_no_register
+       --- PASS: TestWrongBlocks/the_value_of_an_add_from_before
+       --- PASS: TestWrongBlocks/another_expected_value
+       --- PASS: TestWrongBlocks/a_sign_that_is_lost
+       --- PASS: TestWrongBlocks/another_kind_of_panic
+       --- PASS: TestWrongBlocks/another_context_of_a_panic
+       --- PASS: TestWrongBlocks/the_value_of_the_result
+   --- PASS: TestWrongFile
+       --- PASS: TestWrongFile/a_size
+       --- PASS: TestWrongFile/an_alignment
+       --- PASS: TestWrongFile/an_offset
+       --- PASS: TestWrongFile/a_field_of_another_type
+       --- PASS: TestWrongFile/a_field_too_many
+       --- PASS: TestWrongFile/a_field_missing
+       --- PASS: TestWrongFile/no_layout
+       --- PASS: TestWrongFile/a_string
+       --- PASS: TestWrongFile/the_size_of_a_string
+       --- PASS: TestWrongFile/a_start_value
+       --- PASS: TestWrongFile/a_constant_variable
+       --- PASS: TestWrongFile/a_variable_for_everybody
+       --- PASS: TestWrongFile/a_variable_too_many
+       --- PASS: TestWrongFile/a_variable_missing
+       --- PASS: TestWrongFile/variables_in_another_order
+       --- PASS: TestWrongFile/a_function_for_everybody
+       --- PASS: TestWrongFile/a_function_too_many
+       --- PASS: TestWrongFile/another_name_for_what_is_outside
+       --- PASS: TestWrongFile/another_panic
+       --- PASS: TestWrongFile/a_panic_that_comes_back
+       --- PASS: TestWrongFile/a_main_that_nothing_asks_for
+       --- PASS: TestWrongFile/another_signature
+   ok  	github.com/rm4n0s/varemara/check/c
+   --- PASS: TestDivisions
+   --- PASS: TestConversions
+   --- PASS: TestFloats
+   --- PASS: TestIntegers
+   ok  	github.com/rm4n0s/varemara/check/meaning
+
+3. varecheck on check/native/testdata/ways through C, then with vr_div_s32(a, b) as vr_div_s32(b, a), and
+   then with a / b:
+
+   $ varecheck -lowered ways.low -c program.c
+   taken as written: __errno_location, _exit, abort, calloc, exit, free, getenv, getrandom, memcmp, memmove, memset, posix_memalign, realloc, sched_yield, sysconf, write
+   164 of 164 functions shown, 317 of 317 tables of data, 1 entry
+   exit status 0
+   $ varecheck -lowered ways.low -c swapped.c
+   main.divide: not shown: line 12030: writes signed32(((signed32(mem32[&a]) == -1) ? neg(signed32(mem32[&b])) : (signed32(mem32[&b]) /s signed32(mem32[&a])))), and the lowered form signed32(((signed32(m...
+   taken as written: __errno_location, _exit, abort, calloc, exit, free, getenv, getrandom, memcmp, memmove, memset, posix_memalign, realloc, sched_yield, sysconf, write
+   163 of 164 functions shown, 317 of 317 tables of data, 1 entry
+   exit status 1
+   $ varecheck -lowered ways.low -c operator.c
+   varecheck: operator.c: line 12030: expected ";": found /
+   exit status 2
+
+4. Breakages: each change is made, the tests of check/c run, and the change is taken back. Each one makes
+   a test fail; below each, the tests that failed.
+
+    1. the value of an assignment is not compared
+       TestWrongC, TestWrongBlocks/another_expected_value
+    2. the place of an assignment is not compared
+       TestWrongC
+    3. a read that only the C does passes
+       TestWrongBlocks/a_read_more
+    4. a read that only the lowered form does passes
+       TestWrongBlocks/a_read_less
+    5. a question for the wrong flags passes
+       TestWrongC, TestWrongBlocks/a_flag_of_an_outer_loop, TestWrongBlocks/a_flag_that_is_asked_too_early and 1 more
+    6. a statement may stand behind a break
+       TestWrongBlocks/a_statement_behind_a_return
+    7. a statement may stand behind a break under a question
+       TestWrongBlocks/a_statement_behind_a_break_under_a_question
+    8. a flag that is not cleared passes
+       TestWrongC
+    9. a statement that the C leaves out passes
+       TestWrongC
+   10. a variable may start as anything
+       TestWrongC
+   11. C may convert what is stored
+       TestWrongC
+   12. the arguments of a call are not compared
+       TestWrongC
+   13. the function that is called is not compared
+       TestWrongBlocks/another_function
+   14. an atomic object may be an ordinary one
+       TestWrongC, TestWrongBlocks/a_register_that_is_no_register
+   15. the values of a panic are not compared
+       TestWrongC
+   16. a cast to a smaller number with a sign passes
+       TestWrongBlocks/a_sign_that_is_lost
+   17. a field may lie anywhere
+       TestWrongFile/an_offset
+   18. a size is not compared
+       TestWrongFile/a_size, TestWrongFile/an_alignment, TestWrongFile/another_signature
+   19. a struct may have more fields
+       TestWrongFile/a_field_too_many
+   20. a type may have two pairs
+       TestWrongBlocks/another_struct
+   21. constant bytes are not compared
+       TestWrongFile/a_string
+   22. a start value is not compared
+       TestWrongFile/a_start_value
+   23. a constant variable passes
+       TestWrongFile/a_constant_variable
+   24. the parts have any text
+       TestWrongEnd/another_hook, TestWrongEnd/another_start, TestWrongEnd/another_end
+   25. vr_panic does anything
+       TestWrongFile/another_panic, TestWrongFile/a_panic_that_comes_back
+   26. the head may be another one
+       TestNotInSubset/another_head
+   27. a shift by the width gives the number itself
+       TestHelpers/gcc, TestHelpers/clang
+   28. less and below are taken for each other
+       TestShapes, TestHelpers/gcc, TestHelpers/clang and 3 more
+   29. an octal number is a decimal one
+       TestNotInSubset/an_octal_number
+   30. a name may stand for two variables
+       TestNotInSubset/two_variables_with_one_name, TestWrongC

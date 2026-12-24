@@ -1,0 +1,364 @@
+// The walk of the frames of a CPU profile (step 43.4, profile_hosted.vare),
+// tried in every state that a function can be in when a signal comes, without
+// a signal: the registers, the stack and the code are made here, so the same
+// states are tried on every backend and the test does not wait for a sample to
+// land in a prologue.
+
+package runtime_test
+
+import (
+	"runtime"
+	"testing"
+	"unsafe"
+)
+
+// The code of three functions, as the backends write their first and last
+// instructions: only these bytes are looked at (the address of the first, the
+// byte under the instruction pointer, the bytes of the prologue). A nop stands
+// for every other instruction.
+var (
+	// push rbp; mov rbp, rsp; nop; nop; leave; ret
+	plainCode = [...]byte{0x55, 0x48, 0x89, 0xe5, 0x90, 0x90, 0xc9, 0xc3}
+	// endbr64; push rbp; mov rbp, rsp; nop; pop rbp; ret
+	endbrCode = [...]byte{0xf3, 0x0f, 0x1e, 0xfa, 0x55, 0x48, 0x89, 0xe5, 0x90, 0x5d, 0xc3}
+	// push rbp; mov r11, rsp; mov rbp, rsp; and rbp, -32; lea rsp, [rbp-176]; mov [rbp-8], r11;
+	// nop; mov rsp, [rbp-8]; pop rbp; ret
+	wideCode = [...]byte{
+		0x55, 0x49, 0x89, 0xe3, 0x48, 0x89, 0xe5, 0x48, 0x83, 0xe5, 0xe0,
+		0x48, 0x8d, 0xa5, 0x50, 0xff, 0xff, 0xff, 0x4c, 0x89, 0x5d, 0xf8,
+		0x90, 0x48, 0x8b, 0x65, 0xf8, 0x5d, 0xc3,
+	}
+)
+
+// Where the registers are in the ucontext_t that the system gives a handler of a
+// signal on Linux on x86-64: 40 bytes, then the registers in the order of
+// REG_R8 to REG_RIP.
+const (
+	ucR11 = 40 + 3*8
+	ucRBP = 40 + 10*8
+	ucRSP = 40 + 15*8
+	ucRIP = 40 + 16*8
+
+	maxDepth = runtime.ProfileMaxDepth
+)
+
+// A state is what the system gives a handler of what the thread was doing: the
+// registers that the walk reads, and the memory that they point to.
+type state struct {
+	pc, rbp, rsp, r11 uintptr
+}
+
+// walk runs the walk for the state in a table that has the three functions and
+// one more, "caller", which the return addresses are in, and returns the
+// frames.
+func (s state) walk(t *testing.T, funcs []runtime.ProfileFunc) [maxDepth + 1]uintptr {
+	var uc [32]uintptr // a ucontext_t has 40 bytes before its registers, and 8 each
+	uc[ucRIP/8] = s.pc
+	uc[ucRBP/8] = s.rbp
+	uc[ucRSP/8] = s.rsp
+	uc[ucR11/8] = s.r11
+	var pcs [maxDepth]uintptr
+	n := runtime.ProfileWalk(funcs, unsafe.Pointer(&uc), pcs[:])
+	var out [maxDepth + 1]uintptr
+	out[0] = uintptr(n)
+	copy(out[1:], pcs[:n])
+	return out
+}
+
+// codeTable makes the table of the functions: the three codes, and a function
+// of no code that the return addresses point into, at the addresses that the
+// arrays have.
+func codeTable() ([]runtime.ProfileFunc, [4]uintptr) {
+	addrs := [4]uintptr{uintptr(unsafe.Pointer(&plainCode[0])), uintptr(unsafe.Pointer(&endbrCode[0])), uintptr(unsafe.Pointer(&wideCode[0])), uintptr(unsafe.Pointer(&callerCode[0]))}
+	funcs := make([]runtime.ProfileFunc, 4)
+	for i := range funcs {
+		funcs[i] = runtime.ProfileFunc{Addr: unsafe.Pointer(addrs[i]), Name: "f"}
+	}
+	// Insertion sort: the table that the runtime keeps is sorted the same.
+	for i := 1; i < len(funcs); i++ {
+		for j := i; j > 0 && uintptr(funcs[j-1].Addr) > uintptr(funcs[j].Addr); j-- {
+			funcs[j-1], funcs[j] = funcs[j], funcs[j-1]
+		}
+	}
+	return funcs, addrs
+}
+
+var callerCode [64]byte
+
+// covers: VR-2383
+func TestProfileWalkStates(t *testing.T) {
+	funcs, addr := codeTable()
+	defer free(funcs)
+	plain, endbr, wide, caller := addr[0], addr[1], addr[2], addr[3]
+	// The stack of the thread above the function that was interrupted:
+	// the frame of its caller (the saved frame pointer of the frame above it, and
+	// the address that the caller returns to), and above that, the frame of the
+	// first function (a 0 frame pointer ends the walk).
+	var frames [8]uintptr
+	callerFrame := uintptr(unsafe.Pointer(&frames[2])) // [2]: the caller's caller's frame pointer, [3]: its return address
+	topFrame := uintptr(unsafe.Pointer(&frames[4]))
+	frames[2] = topFrame
+	frames[3] = caller + 20 // the caller returns to the function above it, here
+	frames[4] = 0
+	frames[5] = caller + 30
+	// What the caller of the interrupted function returns to is in the caller.
+	ret := caller + 10
+
+	// The walk of a normal frame, which the frame pointer is the frame of.
+	var own [4]uintptr
+	own[0] = callerFrame
+	own[1] = ret
+	ownFrame := uintptr(unsafe.Pointer(&own[0]))
+
+	want := func(name, state string, got [maxDepth + 1]uintptr, pc uintptr, rest ...uintptr) {
+		if int(got[0]) != 1+len(rest) || got[1] != pc {
+			t.Errorf("%s %s: %d frames %v, want %d", name, state, got[0], got[1:1+got[0]], 1+len(rest))
+			return
+		}
+		for i, r := range rest {
+			if got[2+i] != r {
+				t.Errorf("%s %s: frame %d is %#x, want %#x (%v)", name, state, i+1, got[2+i], r, got[1:1+got[0]])
+			}
+		}
+	}
+
+	for _, c := range []struct {
+		name  string
+		start uintptr
+		off   uintptr
+	}{{"plain", plain, 0}, {"endbr", endbr, 4}} {
+		// Before the push: the address is at the top of the stack, and the frame
+		// pointer is the caller's.
+		var stk [2]uintptr
+		stk[0], stk[1] = ret, 0
+		s := state{pc: c.start, rbp: callerFrame, rsp: uintptr(unsafe.Pointer(&stk[0]))}
+		want(c.name, "before push", s.walk(t, funcs), c.start, ret, frames[3])
+		_ = ownFrame
+		// After the push, before the frame pointer is set: the saved frame
+		// pointer is at the top, the address behind it.
+		stk[0], stk[1] = callerFrame, ret
+		s = state{pc: c.start + c.off + 1, rbp: callerFrame, rsp: uintptr(unsafe.Pointer(&stk[0]))}
+		want(c.name, "after push", s.walk(t, funcs), c.start+c.off+1, ret, frames[3])
+		// With the frame: the frame pointer holds both.
+		s = state{pc: c.start + c.off + 4, rbp: ownFrame, rsp: ownFrame - 16}
+		want(c.name, "with frame", s.walk(t, funcs), c.start+c.off+4, ret, frames[3])
+	}
+	// The end of a plain function: leave, then ret.
+	{
+		var stk [2]uintptr
+		stk[0], stk[1] = ret, 0
+		s := state{pc: plain + 7, rbp: callerFrame, rsp: uintptr(unsafe.Pointer(&stk[0]))}
+		want("ret", "", s.walk(t, funcs), plain+7, ret, frames[3])
+		s = state{pc: plain + 6, rbp: ownFrame, rsp: ownFrame}
+		want("leave", "", s.walk(t, funcs), plain+6, ret, frames[3])
+	}
+	// pop rbp: the frame pointer is still the function's, the stack pointer is
+	// at the saved one.
+	{
+		s := state{pc: endbr + 9, rbp: ownFrame, rsp: ownFrame}
+		want("pop rbp", "", s.walk(t, funcs), endbr+9, ret, frames[3])
+	}
+	// A frame of 32 bytes alignment: in the prologue the registers say it, in
+	// the body the word under the frame pointer holds the stack pointer of
+	// before the call.
+	{
+		var stk [2]uintptr
+		stk[0], stk[1] = callerFrame, ret
+		sp := uintptr(unsafe.Pointer(&stk[0]))
+		s := state{pc: wide + 1, rbp: callerFrame, rsp: sp}
+		want("wide after push", "", s.walk(t, funcs), wide+1, ret, frames[3])
+		s = state{pc: wide + 4, rbp: callerFrame, rsp: sp, r11: sp}
+		want("wide after mov r11", "", s.walk(t, funcs), wide+4, ret, frames[3])
+		s = state{pc: wide + 7, rbp: sp, rsp: sp, r11: sp}
+		want("wide after mov rbp", "", s.walk(t, funcs), wide+7, ret, frames[3])
+		// Past "and rbp, -32": rbp is a multiple of 32 and has nothing of the
+		// caller's; r11 has the old stack pointer until it is kept.
+		var area [16]uintptr
+		aligned := (uintptr(unsafe.Pointer(&area[0])) + 63) &^ 31
+		s = state{pc: wide + 11, rbp: aligned, rsp: sp, r11: sp}
+		want("wide after and", "", s.walk(t, funcs), wide+11, ret, frames[3])
+		s = state{pc: wide + 18, rbp: aligned, rsp: aligned - 176, r11: sp}
+		want("wide before the store", "", s.walk(t, funcs), wide+18, ret, frames[3])
+		// Kept at [rbp-8]: r11 is of no use any more.
+		*(*uintptr)(unsafe.Pointer(aligned - 8)) = sp
+		s = state{pc: wide + 22, rbp: aligned, rsp: aligned - 176, r11: 0xdead}
+		want("wide in the body", "", s.walk(t, funcs), wide+22, ret, frames[3])
+		s = state{pc: wide + 23, rbp: aligned, rsp: aligned - 176, r11: 0xdead}
+		want("wide before mov rsp", "", s.walk(t, funcs), wide+23, ret, frames[3])
+		// The epilogue gives the stack pointer back first: below it the
+		// memory of the frame may be taken by the signal.
+		*(*uintptr)(unsafe.Pointer(aligned - 8)) = 0xdead // the signal wrote its frame there
+		s = state{pc: wide + 27, rbp: aligned, rsp: sp}
+		want("wide pop rbp", "", s.walk(t, funcs), wide+27, ret, frames[3])
+		s = state{pc: wide + 28, rbp: callerFrame, rsp: sp + 8 - 8}
+		stk[0] = ret
+		s.rsp = uintptr(unsafe.Pointer(&stk[0]))
+		want("wide ret", "", s.walk(t, funcs), wide+28, ret, frames[3])
+	}
+	// A wide frame in the middle of the chain: the caller of the interrupted
+	// function is the wide one. The frames are in one array, in the order that
+	// a stack has them: the walk goes up.
+	{
+		var stack [48]uintptr
+		base := uintptr(unsafe.Pointer(&stack[0]))
+		at := func(i int) uintptr { return base + uintptr(i)*8 }
+		inner := at(0)                 // the interrupted function's frame: its caller's frame pointer, and the address
+		aligned := (at(10) + 31) &^ 31 // the frame pointer of the wide caller, a multiple of 32
+		old := at(24)                  // its old stack pointer: the saved frame pointer, the address
+		top := at(32)                  // the frame of the function above, which has the 0 that ends the walk
+		*(*uintptr)(unsafe.Pointer(inner)) = aligned
+		*(*uintptr)(unsafe.Pointer(inner + 8)) = wide + 25
+		*(*uintptr)(unsafe.Pointer(aligned - 8)) = old
+		*(*uintptr)(unsafe.Pointer(old)) = top
+		*(*uintptr)(unsafe.Pointer(old + 8)) = ret
+		*(*uintptr)(unsafe.Pointer(top)) = 0
+		*(*uintptr)(unsafe.Pointer(top + 8)) = caller + 30
+		s := state{pc: plain + 4, rbp: inner, rsp: inner - 16}
+		want("wide caller", "", s.walk(t, funcs), plain+4, wide+25, ret)
+	}
+}
+
+// A frame that cannot be read ends the walk, and one that is not above the
+// last ends it, so that a program that uses the frame pointer for something
+// else (the C library's own code) does no harm.
+func TestProfileWalkStops(t *testing.T) {
+	funcs, addr := codeTable()
+	defer free(funcs)
+	plain := addr[0]
+	// The frame pointer is an address that nothing has: one frame.
+	s := state{pc: plain + 4, rbp: 8, rsp: 8}
+	if got := s.walk(t, funcs); got[0] != 1 {
+		t.Errorf("a frame pointer that is no address: %d frames", got[0])
+	}
+	// The saved frame pointer points to the frame itself: the walk goes on
+	// once, and does not go round.
+	var loop [2]uintptr
+	loop[0] = uintptr(unsafe.Pointer(&loop[0]))
+	loop[1] = addr[3] + 4
+	s = state{pc: plain + 4, rbp: loop[0], rsp: loop[0]}
+	if got := s.walk(t, funcs); got[0] > 3 {
+		t.Errorf("a chain that goes round: %d frames", got[0])
+	}
+	// An address in no function of the table, above them all.
+	var chain [4]uintptr // two frames, the second above the first
+	f, g := chain[0:2], chain[2:4]
+	s = state{pc: 1 << 40, rbp: uintptr(unsafe.Pointer(&f[0])), rsp: uintptr(unsafe.Pointer(&f[0]))}
+	f[0], f[1] = uintptr(unsafe.Pointer(&g[0])), plain+4
+	g[0], g[1] = 0, plain+8
+	if got := s.walk(t, funcs); got[0] != 2 || got[1] != 1<<40 || got[2] != plain+4 {
+		t.Errorf("code that is in no function: %d frames %v", got[0], got[1:1+got[0]])
+	}
+	// The same code with no frame (memset): the address is at the top of the
+	// stack, and the frame pointer is the caller's.
+	{
+		var top [2]uintptr
+		top[0] = addr[3] + 4
+		callerFrame := uintptr(unsafe.Pointer(&f[0]))
+		s = state{pc: 1 << 40, rbp: callerFrame, rsp: uintptr(unsafe.Pointer(&top[0]))}
+		f[0], f[1] = uintptr(unsafe.Pointer(&g[0])), plain+8
+		g[0], g[1] = 0, plain+12
+		if got := s.walk(t, funcs); got[0] != 3 || got[2] != addr[3]+4 || got[3] != plain+8 {
+			t.Errorf("code with no frame: %d frames %v", got[0], got[1:1+got[0]])
+		}
+	}
+	// The record: more frames than a sample has are cut.
+	var deep [maxDepth * 4]uintptr
+	for i := 0; i+2 <= len(deep)-2; i += 2 {
+		deep[i] = uintptr(unsafe.Pointer(&deep[i+2]))
+		deep[i+1] = addr[3] + 4
+	}
+	s = state{pc: plain + 4, rbp: uintptr(unsafe.Pointer(&deep[0])), rsp: uintptr(unsafe.Pointer(&deep[0]))}
+	if got := s.walk(t, funcs); got[0] != maxDepth {
+		t.Errorf("a stack of 128 frames: %d frames", got[0])
+	}
+}
+
+// The table that the runtime keeps is sorted by address, and has the functions
+// of the program: the ones that this test is made of too, also those that
+// nothing calls by a name that a route has.
+func TestProfileTable(t *testing.T) {
+	if e := runtime.ProfileStart(100, unsafe.FuncAddr(handler), 1<<14); e == runtime.ProfileBusy || e == runtime.ProfileBadArg {
+		t.Fatalf("ProfileStart: %d", e)
+	}
+	defer runtime.ProfileFree()
+	funcs := runtime.ProfileFuncs()
+	if len(funcs) < 100 {
+		t.Fatalf("%d functions", len(funcs))
+	}
+	found := 0
+	for i, f := range funcs {
+		if i > 0 && uintptr(funcs[i-1].Addr) > uintptr(f.Addr) {
+			t.Errorf("row %d (%s) is before row %d (%s)", i, f.Name, i-1, funcs[i-1].Name)
+		}
+		if f.Name == "" || f.Addr == nil {
+			t.Errorf("row %d: %q at %p", i, f.Name, f.Addr)
+		}
+		if f.Name == "runtime_test.TestProfileTable" {
+			found++
+			if f.Line == 0 || f.File == "" {
+				t.Errorf("%s has no place: %q:%d", f.Name, f.File, f.Line)
+			}
+		}
+	}
+	if found == 0 {
+		t.Errorf("TestProfileTable is not in the table")
+	}
+}
+
+// A walk through code that begins almost as a function does, and through memory that
+// cannot be read.
+func TestProfileWalkUnreadable(t *testing.T) {
+	var codes = [...][16]byte{
+		{0xf3, 0x90},
+		{0xf3, 0x0f, 0x90},
+		{0xf3, 0x0f, 0x1e, 0xfb},
+		{0x55, 0x49, 0x90},
+		{0x55, 0x49, 0x89, 0x90},
+		{0x55, 0x48, 0x89, 0xe5, 0x90, 0x90, 0xc9, 0xc3, 0x5d},
+		{0x55, 0x49, 0x89, 0xe3, 0x48, 0x89, 0xe5, 0x48, 0x83, 0xe5, 0xe0},
+	}
+	const wide = 6
+	funcs := make([]runtime.ProfileFunc, len(codes))
+	defer free(funcs)
+	for i := range funcs {
+		funcs[i] = runtime.ProfileFunc{Addr: unsafe.Pointer(&codes[i]), Name: "f"}
+	}
+	start := func(i int) uintptr { return uintptr(unsafe.Pointer(&codes[i])) }
+	const nowhere = 8
+	for i := range codes {
+		for _, off := range []uintptr{0, 1, 5, 7, 8, 12} {
+			s := state{pc: start(i) + off, rbp: nowhere, rsp: nowhere, r11: nowhere}
+			if got := s.walk(t, funcs); got[0] != 1 {
+				t.Errorf("function %d at %d, a stack that is not there: %d frames", i, int(off), got[0])
+			}
+		}
+	}
+	// Code below the first function of the table, and no table at all.
+	var stack [6]uintptr
+	at := func(i int) uintptr { return uintptr(unsafe.Pointer(&stack[i])) }
+	stack[0], stack[1] = nowhere, 4 // an address that no code has
+	for _, table := range [][]runtime.ProfileFunc{funcs, nil} {
+		for _, rsp := range []uintptr{nowhere, at(0)} {
+			s := state{pc: 4096, rbp: at(0), rsp: rsp}
+			if got := s.walk(t, table); got[0] != 1 {
+				t.Errorf("code below every function: %d frames", got[0])
+			}
+		}
+	}
+	// A wide function whose frame has the old stack pointer, and nothing there; then one that
+	// has none.
+	stack[1] = nowhere
+	s := state{pc: start(wide) + 15, rbp: at(2), rsp: at(0), r11: nowhere}
+	if got := s.walk(t, funcs); got[0] != 1 {
+		t.Errorf("a wide function in its prologue: %d frames", got[0])
+	}
+	inner := state{pc: start(5) + 5, rbp: at(2), rsp: at(0)}
+	stack[2], stack[3] = at(2), start(wide)+15
+	if got := inner.walk(t, funcs); got[0] != 2 {
+		t.Errorf("a wide caller: %d frames", got[0])
+	}
+	stack[2] = nowhere
+	if got := inner.walk(t, funcs); got[0] != 2 {
+		t.Errorf("a wide caller whose frame is not there: %d frames", got[0])
+	}
+}

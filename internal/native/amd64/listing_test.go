@@ -21,11 +21,12 @@ import (
 	"github.com/rm4n0s/varemara/internal/native/amd64"
 	"github.com/rm4n0s/varemara/internal/rewrite"
 	"github.com/rm4n0s/varemara/internal/source"
+	"github.com/rm4n0s/varemara/internal/testutil/listed"
 )
 
-// listed returns the functions of TestListing. One generator writes them, one
+// copies returns the first functions of TestListing. One generator writes them, one
 // after the other, so that what it keeps of a function shows in the next.
-func listed() []*lower.Func {
+func copies() []*lower.Func {
 	local := func(name string, typ lower.Type) *lower.Local { return &lower.Local{Name: name, Type: typ} }
 	load := func(l *lower.Local) lower.Expr { return &lower.Load{X: &lower.LocalRef{Local: l}} }
 	set := func(l *lower.Local, x lower.Expr) lower.Stmt {
@@ -94,8 +95,8 @@ func listed() []*lower.Func {
 // TestListing compares the code of functions with a golden file for each group of
 // them: the bytes of each instruction, beside them the instruction, which is for the
 // reader, and behind a function the rewrite rules that it was written with and the
-// places where an address is filled in. -update asks llvm-objdump for the text. The functions of listed are written in the checked
-// mode too, some of listedNumbers without a rewrite rule, and the vectors for the processors that have SSE2 alone, up to SSE4.1, and
+// places where an address is filled in. -update asks llvm-objdump for the text. The functions of copies are written in the checked
+// mode too, some of listed.Numbers without a rewrite rule, and the vectors for the processors that have SSE2 alone, up to SSE4.1, and
 // AVX2.
 // covers: VR-1474 VR-1493 VR-1496 VR-3163
 func TestListing(t *testing.T) {
@@ -112,37 +113,37 @@ func TestListing(t *testing.T) {
 		checked bool
 		cpu     cpu.Features
 	}{
-		{"listing", listed(), false, 0},
-		{"listing_checked", listed(), true, 0},
-		{"listing_numbers", listedNumbers(), false, 0},
-		{"listing_no_rules", slices.DeleteFunc(listedNumbers(), func(f *lower.Func) bool {
+		{"listing", copies(), false, 0},
+		{"listing_checked", copies(), true, 0},
+		{"listing_numbers", listed.Numbers(), false, 0},
+		{"listing_no_rules", slices.DeleteFunc(listed.Numbers(), func(f *lower.Func) bool {
 			return !slices.Contains([]string{"numbers_int32", "numbers_uint64", "compared_int64", "truth", "pointers"}, f.Symbol)
 		}), false, 0},
-		{"listing_floats", listedFloats(), false, 0},
-		{"listing_places", listedPlaces(), false, 0},
-		{"listing_stmts", listedStmts(), false, 0},
-		{"listing_vectors", listedVectors(16), false, 0},
-		{"listing_vectors_avx2", listedVectors(32), false, newer("avx2")},
-		{"listing_orders", listedOrders(16, 32), false, 0},
-		{"listing_orders_sse4", listedOrders(16, 32), false, newer("sse4.2")},
-		{"listing_orders_avx2", listedOrders(32), false, newer("avx2")},
-		{"listing_operands", []*lower.Func{listedOperands(32)}, false, 0},
-		{"listing_crypto", listedCrypto(), false, newer("aes, pclmul, sha")},
-		{"listing_crypto_avx2", listedCrypto(), false, newer("aes, pclmul, sha, avx2")},
-		{"listing_uses", listedUses(), false, 0},
-		{"listing_uses_no_rules", listedUses(), false, 0},
-		{"listing_wide", listedVectors(32), false, 0},
-		{"listing_ready", listedReady(16), false, 0},
-		{"listing_ready_wide", listedReady(32), false, 0},
-		{"listing_ready_avx2", listedReady(32), false, newer("avx2")},
-		{"listing_orders_small_avx2", listedOrders(16), false, newer("avx2")},
-		{"listing_widened", listedWidened(), false, 0},
-		{"listing_widened_avx2", listedWidened(), false, newer("avx2")},
-		{"listing_shuffles", listedShuffles(16), false, 0},
-		{"listing_shuffles_wide", listedShuffles(32), false, 0},
-		{"listing_far", listedFar(), false, 0},
-		{"listing_unruled", listedUnruled(), false, 0},
-		{"listing_unruled_no_rules", listedUnruled(), false, 0},
+		{"listing_floats", listed.Floats(), false, 0},
+		{"listing_places", listed.Places(), false, 0},
+		{"listing_stmts", listed.Stmts(), false, 0},
+		{"listing_vectors", listed.Vectors(16), false, 0},
+		{"listing_vectors_avx2", listed.Vectors(32), false, newer("avx2")},
+		{"listing_orders", listed.Orders(16, 32), false, 0},
+		{"listing_orders_sse4", listed.Orders(16, 32), false, newer("sse4.2")},
+		{"listing_orders_avx2", listed.Orders(32), false, newer("avx2")},
+		{"listing_operands", []*lower.Func{listed.Operands(32)}, false, 0},
+		{"listing_crypto", listed.Crypto(), false, newer("aes, pclmul, sha")},
+		{"listing_crypto_avx2", listed.Crypto(), false, newer("aes, pclmul, sha, avx2")},
+		{"listing_uses", listed.Uses(), false, 0},
+		{"listing_uses_no_rules", listed.Uses(), false, 0},
+		{"listing_wide", listed.Vectors(32), false, 0},
+		{"listing_ready", listed.Ready(16), false, 0},
+		{"listing_ready_wide", listed.Ready(32), false, 0},
+		{"listing_ready_avx2", listed.Ready(32), false, newer("avx2")},
+		{"listing_orders_small_avx2", listed.Orders(16), false, newer("avx2")},
+		{"listing_widened", listed.Widened(), false, 0},
+		{"listing_widened_avx2", listed.Widened(), false, newer("avx2")},
+		{"listing_shuffles", listed.Shuffles(16), false, 0},
+		{"listing_shuffles_wide", listed.Shuffles(32), false, 0},
+		{"listing_far", listed.FarPlaces(), false, 0},
+		{"listing_unruled", listed.Unruled(), false, 0},
+		{"listing_unruled_no_rules", listed.Unruled(), false, 0},
 	} {
 		t.Run(tt.name+".golden", func(t *testing.T) {
 			syms := &named{}
@@ -270,8 +271,8 @@ func (p unknownPlace) Type() lower.Type { return p.typ }
 // function, and the next function is written.
 // covers: VR-1474
 func TestNotYet(t *testing.T) {
-	i64, f64 := lower.Int64Type, lower.Type(double)
-	ints, floats, longs := vecOf(intOf(true, 32), 16), vecOf(single, 16), vecOf(double, 16)
+	i64, f64 := lower.Int64Type, lower.Type(listed.Double)
+	ints, floats, longs := listed.Vec(listed.Int(true, 32), 16), listed.Vec(listed.Single, 16), listed.Vec(listed.Double, 16)
 	zero := func(typ lower.Type) lower.Expr { return &lower.Zero{Typ: typ} }
 	label := &lower.Label{Name: "l"}
 	vector := func(op lower.Op, typ lower.Type) lower.Expr {
@@ -285,12 +286,12 @@ func TestNotYet(t *testing.T) {
 	}{
 		{"a value", "a value", unknownExpr{zero(i64)}, nil},
 		{"a value of one side", "the operation sqrt ", &lower.Unary{Op: lower.Sqrt, X: zero(i64)}, nil},
-		{"a value of two sides", "the operation +sat", bin(lower.AddSat, zero(i64), zero(i64)), nil},
+		{"a value of two sides", "the operation +sat", listed.Bin(lower.AddSat, zero(i64), zero(i64)), nil},
 		{"a float", "a float", unknownExpr{zero(f64)}, nil},
 		{"a float of one side", "the operation ^", &lower.Unary{Op: lower.Compl, X: zero(f64)}, nil},
-		{"a float of two sides", "the operation %", bin(lower.Rem, zero(f64), zero(f64)), nil},
+		{"a float of two sides", "the operation %", listed.Bin(lower.Rem, zero(f64), zero(f64)), nil},
 		{"a truth value of a float", "the conversion of a float", &lower.Convert{To: lower.BoolType, X: zero(f64)}, nil},
-		{"a place", "a place", get(unknownPlace{typ: i64}), nil},
+		{"a place", "a place", listed.Get(unknownPlace{typ: i64}), nil},
 		{"a statement", "a statement", nil, unknownStmt{&lower.Return{}}},
 		{"a break", "a break out of no block", nil, &lower.Break{Label: label}},
 		{"the first of two", "a break out of no block", &lower.Unary{Op: lower.Sqrt, X: zero(i64)}, &lower.Break{Label: label}},
@@ -299,17 +300,17 @@ func TestNotYet(t *testing.T) {
 		{"an operation on vectors of integers", "the operation / on vectors", vector(lower.Div, ints), nil},
 		{"a sum with a limit", "the operation +sat on vectors of this type", vector(lower.AddSat, ints), nil},
 		{"a vector of one side", "the operation ! on vectors", &lower.VecUnary{Op: lower.Not, X: zero(ints)}, nil},
-		{"a conversion of vectors", "the conversion of a vector of float64", &lower.VecConvert{To: vecOf(i64, 16), X: zero(longs)}, nil},
+		{"a conversion of vectors", "the conversion of a vector of float64", &lower.VecConvert{To: listed.Vec(i64, 16), X: zero(longs)}, nil},
 		{"an instruction", "the instruction none", &lower.VecInstr{Name: "none", Typ: ints, Args: []lower.Expr{zero(ints)}}, nil},
 	} {
 		t.Run(tt.what, func(t *testing.T) {
 			g := amd64.NewGen(&named{}, nil, 0)
-			m := newMaking("f")
+			m := listed.New("f")
 			if tt.s != nil {
-				m.add(tt.s)
+				m.Add(tt.s)
 			}
 			if tt.x != nil {
-				m.set(m.local(tt.x.Type()), tt.x)
+				m.Set(m.Local(tt.x.Type()), tt.x)
 			}
 			err := g.Func(m.Func)
 			appErr, ok := errors.FromError(err)
@@ -322,7 +323,7 @@ func TestNotYet(t *testing.T) {
 			if what := appErr.Metadata["construct"]; what != tt.want {
 				t.Errorf("the construct is %q, want %q", what, tt.want)
 			}
-			if err := g.Func(newMaking("next").Func); err != nil {
+			if err := g.Func(listed.New("next").Func); err != nil {
 				t.Errorf("the next function: %v", err)
 			}
 		})
@@ -351,47 +352,47 @@ func TestNotes(t *testing.T) {
 		return &lower.Assign{At: at(pos), Dst: dst, Src: x}
 	}
 	plain := func(name string) *lower.Func {
-		m := newMaking(name)
+		m := listed.New(name)
 		m.Pos = at(100)
-		n, yes, big := debug(m.param(i64), 0, 0), debug(m.param(truth), 0, 0), debug(m.param(&lower.Array{Len: 5, Elem: i64}), 0, 0)
-		debug(m.param(&lower.Struct{Name: "main_Empty"}), 0, 0)
-		all, inner, never, late := debug(m.local(i64), 110, 190), debug(m.local(i64), 130, 150), debug(m.local(i64), 181, 182), debug(m.local(i64), 180, 190)
-		m.local(i64)
-		m.add(
-			&lower.Assign{At: m.Pos, Dst: never, Src: num(i64, 3)}, // by the compiler
-			set(110, all, get(&lower.IndexOf{X: big, Index: num(i64, 1)})),
-			&lower.If{At: at(120), Cond: get(yes), Then: []lower.Stmt{
-				set(130, inner, num(i64, 1)), set(140, all, get(inner)),
-				&lower.If{At: at(145), Cond: get(yes), Then: []lower.Stmt{&lower.Panic{At: at(146), Kind: lower.DivideByZero}}},
+		n, yes, big := debug(m.Param(i64), 0, 0), debug(m.Param(truth), 0, 0), debug(m.Param(&lower.Array{Len: 5, Elem: i64}), 0, 0)
+		debug(m.Param(&lower.Struct{Name: "main_Empty"}), 0, 0)
+		all, inner, never, late := debug(m.Local(i64), 110, 190), debug(m.Local(i64), 130, 150), debug(m.Local(i64), 181, 182), debug(m.Local(i64), 180, 190)
+		m.Local(i64)
+		m.Add(
+			&lower.Assign{At: m.Pos, Dst: never, Src: listed.Num(i64, 3)}, // by the compiler
+			set(110, all, listed.Get(&lower.IndexOf{X: big, Index: listed.Num(i64, 1)})),
+			&lower.If{At: at(120), Cond: listed.Get(yes), Then: []lower.Stmt{
+				set(130, inner, listed.Num(i64, 1)), set(140, all, listed.Get(inner)),
+				&lower.If{At: at(145), Cond: listed.Get(yes), Then: []lower.Stmt{&lower.Panic{At: at(146), Kind: lower.DivideByZero}}},
 			}},
-			&lower.Assign{Dst: n, Src: get(all)}, // without a place
-			set(180, late, get(n)),
+			&lower.Assign{Dst: n, Src: listed.Get(all)}, // without a place
+			set(180, late, listed.Get(n)),
 			&lower.Return{At: at(185)},
 		)
 		return m.Func
 	}
-	bare := newMaking("bare")
+	bare := listed.New("bare")
 	bare.Pos = at(10)
 	alone := &lower.Func{Symbol: "alone", Name: "main.alone", HasBody: true}
-	wide := newMaking("wide")
+	wide := listed.New("wide")
 	wide.Pos = at(200)
-	four := vecOf(double, 32)
-	x, y := debug(wide.param(four), 0, 0), debug(wide.local(four), 210, 230)
+	four := listed.Vec(listed.Double, 32)
+	x, y := debug(wide.Param(four), 0, 0), debug(wide.Local(four), 210, 230)
 	var many []lower.Place
 	for range 6 {
-		many = append(many, debug(wide.param(i64), 0, 0))
+		many = append(many, debug(wide.Param(i64), 0, 0))
 	}
-	wide.add(set(210, y, &lower.VecBinary{Op: lower.Add, X: get(x), Y: get(x)}), set(220, many[0], get(many[5])))
+	wide.Add(set(210, y, &lower.VecBinary{Op: lower.Add, X: listed.Get(x), Y: listed.Get(x)}), set(220, many[0], listed.Get(many[5])))
 
 	// Variables whose scope starts with the function, has one statement, starts behind a
 	// later place of the source, and has no code.
-	scopes := newMaking("scopes")
+	scopes := listed.New("scopes")
 	scopes.Pos = at(300)
-	first, one, back := debug(scopes.local(i64), 300, 320), debug(scopes.local(i64), 310, 310), debug(scopes.local(i64), 330, 335)
+	first, one, back := debug(scopes.Local(i64), 300, 320), debug(scopes.Local(i64), 310, 310), debug(scopes.Local(i64), 330, 335)
 	empty := &lower.Struct{Name: "main_Empty"}
-	gone, nothing := debug(scopes.local(i64), 350, 350), scopes.local(empty)
-	scopes.add(set(310, one, num(i64, 1)), set(320, first, num(i64, 2)), set(340, first, num(i64, 3)), set(330, back, num(i64, 4)), set(345, back, num(i64, 5)),
-		set(350, nothing, &lower.Zero{Typ: empty}), set(360, gone, num(i64, 6)))
+	gone, nothing := debug(scopes.Local(i64), 350, 350), scopes.Local(empty)
+	scopes.Add(set(310, one, listed.Num(i64, 1)), set(320, first, listed.Num(i64, 2)), set(340, first, listed.Num(i64, 3)), set(330, back, listed.Num(i64, 4)), set(345, back, listed.Num(i64, 5)),
+		set(350, nothing, &lower.Zero{Typ: empty}), set(360, gone, listed.Num(i64, 6)))
 
 	var want, code []byte
 	for _, notes := range []*amd64.Notes{nil, {}} {
@@ -475,6 +476,25 @@ func TestFrameLimit(t *testing.T) {
 		}
 		if got := hex.EncodeToString(g.Buf.Code[4:11]); got != tt.want {
 			t.Errorf("%v bytes: the prologue has %s, want %s", tt.sizes, got, tt.want)
+		}
+	}
+}
+
+// TestBreakBehindItsBlock: a break names a block or a loop that stands around it. One
+// that has ended is an error, as one that never was.
+func TestBreakBehindItsBlock(t *testing.T) {
+	label := &lower.Label{Name: "ended"}
+	for _, ended := range []lower.Stmt{&lower.Block{Label: label}, &lower.Loop{Label: label}} {
+		g := amd64.NewGen(&named{}, nil, 0)
+		m := listed.New("f")
+		m.Add(&lower.Block{Label: &lower.Label{Name: "outer"}, Stmts: []lower.Stmt{ended, &lower.Break{Label: label}}})
+		err := g.Func(m.Func)
+		appErr, ok := errors.FromError(err)
+		if !ok {
+			t.Fatalf("%T: expected *errors.Error, got %T", ended, err)
+		}
+		if !appErr.HasRoute("Gen.Func.NativeNotYet") {
+			t.Errorf("unexpected failure path: %s", appErr.Route())
 		}
 	}
 }

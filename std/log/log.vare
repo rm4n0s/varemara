@@ -260,7 +260,7 @@ func (l *Logger) output(file string, line int, appendOutput func([dynamic]byte) 
 	var stack [stackBytes]byte
 	alloc := mem.NewStackFallback(stack[:], context.temp)
 	buf := make([dynamic]byte, 0, stackBytes/2, &alloc)
-	defer free(buf)
+	defer runtime.GiveBackArray(&buf)
 	formatHeader(&buf, now, prefix, flag, name, lineNo)
 	buf = appendOutput(buf)
 	if len(buf) == 0 || buf[len(buf)-1] != '\n' {

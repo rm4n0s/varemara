@@ -1,0 +1,94 @@
+// The operations of sync/atomic with eight threads that change one variable at the
+// same time (step 36.5, SPEC §16.6). An operation that writes over what another
+// thread wrote in between loses something, and the sums say so. Each is done on 32
+// and on 64 bits, and the locks of sync are made of them.
+// covers: VR-1093 VR-1575
+package main
+
+import (
+	"sync"
+	"sync/atomic"
+	"thread"
+)
+
+const (
+	workers = 8
+	rounds  = 20000
+)
+
+// A cell is what all threads change.
+type cell struct {
+	put, got, added atomic.Int64
+	last            atomic.Int64
+	last32          atomic.Uint32
+	put32, got32    atomic.Uint32
+	bits            atomic.Uint64
+	bits32          atomic.Uint32
+	lost            atomic.Int32
+	raised          atomic.Uint64
+	mu              sync.Mutex
+	plain           int
+}
+
+// work does every operation many times. Each value that is swapped in comes out of a
+// swap once, or stays as the last one.
+func (c *cell) work(id int) {
+	var put, got int64
+	var put32, got32 uint32
+	bit := uint64(1) << uint(id*8)
+	bit32 := uint32(1) << uint(id*4)
+	for i := range rounds {
+		v := int64(i*workers + id + 1)
+		put += v
+		got += c.last.Swap(v)
+		put32 += uint32(v)
+		got32 += c.last32.Swap(uint32(v))
+		c.added.Add(v)
+
+		// The bit is this thread's own: nobody else sets it or takes it away.
+		if c.bits.Or(bit)&bit != 0 || c.bits.Load()&bit == 0 || c.bits.And(^bit)&bit == 0 || c.bits.Load()&bit != 0 {
+			c.lost.Add(1)
+		}
+		if c.bits32.Or(bit32)&bit32 != 0 || c.bits32.And(^bit32)&bit32 == 0 {
+			c.lost.Add(1)
+		}
+		for {
+			old := c.raised.Load()
+			if c.raised.CompareAndSwap(old, old+3) {
+				break
+			}
+		}
+		if i%8 == 0 {
+			c.mu.Lock()
+			c.plain++
+			c.mu.Unlock()
+		}
+	}
+	c.put.Add(put)
+	c.got.Add(got)
+	c.put32.Add(put32)
+	c.got32.Add(got32)
+}
+
+var shared cell
+
+func main() {
+	var threads [workers]*thread.Thread
+	for i := range threads {
+		t, err := thread.Start(func() cant { shared.work(i) })
+		if err != nil {
+			panic("a thread did not start")
+		}
+		threads[i] = t
+	}
+	for i := range threads {
+		if err := threads[i].Join(); err != nil {
+			panic("a thread failed")
+		}
+	}
+	println("swapped:", shared.got.Load()+shared.last.Load() == shared.put.Load(), shared.got32.Load()+shared.last32.Load() == shared.put32.Load())
+	println("added:", shared.added.Load() == shared.put.Load(), shared.put.Load())
+	println("bits:", shared.bits.Load(), shared.bits32.Load(), "lost:", shared.lost.Load())
+	println("compared and swapped:", shared.raised.Load())
+	println("behind the lock:", shared.plain)
+}
