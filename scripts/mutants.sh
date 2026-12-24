@@ -105,8 +105,13 @@ if [ -n "$command" ]; then
 	printf '%s\n' "$command" >"$work/test.sh"
 elif [ "$package" = check ]; then
 	# With -short a test looks at a part of the changes that it makes, and check
-	# itself, which builds every test program, is left out.
-	echo "go test -vet=off -short -failfast -count=1 -timeout 0 \$(go list ./check/... ./cmd/varecheck | grep -v '/check\$')" >"$work/test.sh"
+	# itself, which builds every test program, is left out. The tests beside the change
+	# run first: they notice most of them.
+	cat >"$work/test.sh" <<'X'
+own=${MUTANT_FILE%/*}
+[ -z "$own" ] || go test -vet=off -short -failfast -count=1 -timeout 0 "./$own" || exit 1
+go test -vet=off -short -failfast -count=1 -timeout 0 $(go list ./check/... ./cmd/varecheck | grep -v -e '/check$' ${own:+-e "/$own\$"})
+X
 else
 	# Most changes fail a test that takes a second, so the tests run with -short first. A
 	# comparison of the encoder with the tools of others is left out: the golden files have

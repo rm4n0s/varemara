@@ -130,6 +130,12 @@ func TestRun(t *testing.T) {
 	if got := runTool(t, exitOK, "-root", dir, "-work", work, "-test", "go test ./calc", "-sample", "5", "calc"); !strings.HasPrefix(got, "mutants: 3   killed: 3   alive: 0 ") {
 		t.Errorf("every fifth:\n%s", got)
 	}
+	// The command knows the file of the change. It runs twice without one.
+	files := filepath.Join(t.TempDir(), "files")
+	runTool(t, exitOK, "-root", dir, "-work", work, "-test", `echo "<$MUTANT_FILE>" >>'`+files+"'", "-jobs", "1", "-sample", "5", "calc")
+	if got, want := read(t, files), "<>\n<>\n"+strings.Repeat("<calc/calc.go>\n", 3); got != want {
+		t.Errorf("the command got\n%swant\n%s", got, want)
+	}
 }
 
 // TestSlow: a change that makes a loop endless is killed by the time, with a note,
