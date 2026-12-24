@@ -711,7 +711,7 @@ func runBuild(t testing.TB, compiler, seconds string, args []string) {
 	case bytes.Contains(out, []byte("."+build.TagCCNotFound+"\n")):
 		t.Skip("no C compiler is installed, and this program uses C")
 	case noMachO(string(out)):
-		t.Skipf("the assembler of the compiler writes no object file for macOS on this processor yet, and this program has assembly\n%s", out)
+		NeedMachO(t, string(out))
 	case cmd.ProcessState != nil && TimedOut(cmd.ProcessState):
 		t.Fatalf("varemara %s: the build was ended after %d s\n%s", strings.Join(args, " "), limit, out)
 	default:
@@ -727,6 +727,15 @@ func runBuild(t testing.TB, compiler, seconds string, args []string) {
 func noMachO(said string) bool {
 	_, rest, found := strings.Cut(said, "."+obj.TagNotInMachO+"\n")
 	return found && strings.HasPrefix(strings.TrimSpace(rest), "machine: ")
+}
+
+// NeedMachO skips the test when a build that failed said that the assembler of the
+// compiler writes no object file of macOS for this processor yet (noMachO).
+func NeedMachO(t testing.TB, said string) {
+	t.Helper()
+	if noMachO(said) {
+		t.Skipf("the assembler of the compiler writes no object file for macOS on this processor yet, and this program has assembly\n%s", said)
+	}
 }
 
 // RunProgram is the harness for one test program that runs: it builds
