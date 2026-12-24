@@ -76,9 +76,9 @@ var cases = []item{
 		println("no pages", mem.Pages().Alloc(10, 16) == nil)
 	}},
 	{"huge", func() {
-		// More than the machine has, and less than the addresses reach: the system refuses it by itself.
+		// More than a program has addresses for (2^47), and less than a type may have (2^50): the system refuses it by itself.
 		h := mem.Heap()
-		p, ok := new([1 << 58][3]byte)
+		p, ok := new([1 << 48][3]byte)
 		println("no value", ok, p == nil)
 		b := h.Alloc(100000, 16)
 		println("no block", h.Alloc(1<<46, 1<<20) == nil, h.Resize(b, 100000, 1<<46, 16) == nil)
