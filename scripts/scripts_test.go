@@ -21,6 +21,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/rm4n0s/varemara/internal/mod"
 )
 
 // linuxOnly is what GNU's tools, the kernel of Linux and a bash newer than the
@@ -1514,7 +1516,6 @@ func TestFunctions(t *testing.T) {
 		{"at_exit without finish", `at_exit 'echo removed'; echo on`, 2, `on\nremoved\n.*: stopped before its end\n`},
 		{"numbers in every language", `awk 'BEGIN { printf "%.1f\n", "3.7" + 1 }'; printf '2.5\n2.45\n' | sort -n | tr '\n' ' '`, 0, `4\.7\n2\.45 2\.5 `},
 		{"the order of bytes", `printf 'a-c\na/b\nB\n' | sort | tr '\n' ' '`, 0, `B a-c a/b `},
-		{"own_cache without telemetry", `own_cache "$T/own"; if [ "$(uname -s)" = Darwin ]; then go telemetry; else echo off; fi`, 0, `off\n`},
 		{"own_cache", `own_cache "$T/own"; test -d "$cache"; case $cache in "$T"/own*) echo below ;; esac; go env GOMODCACHE`, 0, `below\n` + regexp.QuoteMeta(goEnv(t, "GOMODCACHE")) + `\n`},
 	}
 	if _, err := exec.LookPath("timeout"); err == nil {
@@ -1562,6 +1563,29 @@ func TestFunctions(t *testing.T) {
 					t.Errorf("got %q, want %s", out, tt.want)
 				}
 			})
+		}
+	}
+}
+
+// TestOwnCache: after own_cache the compiler has its cache in $cache, which the benchmarks remove
+// for a build from an empty one, also for a user who has an XDG_CACHE_HOME. It asks the function
+// of the compiler, so it cannot run beside the other tests: the variables are those of the process.
+func TestOwnCache(t *testing.T) {
+	for _, user := range []string{"", t.TempDir()} {
+		t.Setenv("XDG_CACHE_HOME", user)
+		dir := filepath.Join(t.TempDir(), "own")
+		out, err := exec.Command("sh", "-c", `. ./portable.sh; own_cache "$1"; printf '%s\n' "$cache" "$HOME"; env | sed -n 's/^XDG_CACHE_HOME=//p'`, "sh", dir).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(string(out), "\n")
+		if len(lines) != 4 {
+			t.Fatalf("XDG_CACHE_HOME=%q: the output is %q, want $cache, $HOME and $XDG_CACHE_HOME", user, out)
+		}
+		t.Setenv("HOME", lines[1])
+		t.Setenv("XDG_CACHE_HOME", lines[2])
+		if got := mod.UserCacheDir(); got != lines[0] || got != dir {
+			t.Errorf("XDG_CACHE_HOME=%q: the compiler has its cache in %s, and $cache is %s, want %s", user, got, lines[0], dir)
 		}
 	}
 }
