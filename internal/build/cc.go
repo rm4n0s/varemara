@@ -158,13 +158,19 @@ func compileCrypto(cc, work string, flags, srcs []string) ([]string, error) {
 }
 
 // cpuFlags returns the flags with which a C compiler for the architecture
-// given may use the instructions of f everywhere (SPEC §5.4, -cpu).
-func cpuFlags(f cpu.Features, arch string) []string {
+// given may use the instructions of f everywhere (SPEC §5.4, -cpu). For macOS on
+// arm64 there are none: clang builds for the first processor of Apple there,
+// which has every feature of f, and -march=armv8-a would take away what it has
+// besides (the products of vectors, SHA-3).
+func cpuFlags(f cpu.Features, arch string, mac bool) []string {
 	f = f.On(arch)
 	if f == 0 {
 		return nil
 	}
 	if arch == "arm64" {
+		if mac {
+			return nil
+		}
 		flag := "-march=armv8-a"
 		if f&(cpu.AES|cpu.PMULL) != 0 {
 			flag += "+aes"
