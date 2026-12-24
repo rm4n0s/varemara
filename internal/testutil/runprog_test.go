@@ -252,9 +252,6 @@ func TestBuildAndRun(t *testing.T) {
 			compiler := fakeCompiler(t, `[ "$1 $2 $3 $5 $6 $7" = "build -no-debug -o -of-the-variant -of-the-program `+dir+`" ] || { echo "$@"; exit 1; }
 printf "%s\n" "#!/bin/sh" `+quote+tt.program+quote+` > "$4" && chmod +x "$4"`)
 			got := buildAndRun(t, compiler, dir, Variant{Name: "fake", Flags: []string{"-of-the-variant"}})
-			if got.Exit == -1 {
-				got.Exit = 143 // timeout ended by the signal itself, and did not say 128 plus its number
-			}
 			if !bytes.Equal(got.Output, tt.want.Output) || !bytes.Equal(got.Stderr, tt.want.Stderr) || !bytes.Equal(got.Cover, tt.want.Cover) || got.Exit != tt.want.Exit {
 				t.Errorf("got %q, %q, %q and the exit code %d, want %q, %q, %q and %d", got.Output, got.Stderr, got.Cover, got.Exit, tt.want.Output, tt.want.Stderr, tt.want.Cover, tt.want.Exit)
 			}

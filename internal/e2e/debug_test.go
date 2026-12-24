@@ -90,7 +90,7 @@ func TestDebugVerify(t *testing.T) {
 // verifyDebug asks dwarfdump to check the debug information of the program.
 func verifyDebug(t *testing.T, dwarfdump, program string) {
 	t.Helper()
-	out, err := exec.Command("timeout", "-k", "5", "600", dwarfdump, "--verify", program).CombinedOutput()
+	out, err := testutil.Timed(t, 600, dwarfdump, "--verify", program).CombinedOutput()
 	if err != nil {
 		t.Errorf("dwarfdump --verify: %v\n%s", err, tail(out))
 	}
@@ -143,7 +143,7 @@ func TestDebugFrames(t *testing.T) {
 // entries of a function with a frame of the native backend.
 func checkFrames(t *testing.T, dwarfdump, program string) {
 	t.Helper()
-	out, err := exec.Command("timeout", "-k", "5", "60", dwarfdump, "--debug-frame", program).CombinedOutput()
+	out, err := testutil.Timed(t, 60, dwarfdump, "--debug-frame", program).CombinedOutput()
 	if err != nil {
 		t.Fatalf("dwarfdump --debug-frame: %v\n%s", err, tail(out))
 	}
@@ -195,7 +195,7 @@ func TestDebugGDB(t *testing.T) {
 				t.Fatal(err)
 			}
 			program := testutil.BuildProgram(t, compiler, dir, "-debug", "-backend", "native")
-			args := []string{"-k", "5", "600", gdb, "-q", "-batch", "-nx",
+			args := []string{"-q", "-batch", "-nx",
 				"-ex", "set pagination off", "-ex", "set confirm off", "-ex", "set width 0", "-ex", "set height 0",
 				"-ex", "set style enabled off", "-ex", "set disable-randomization on"}
 			// A program with a file "printers" is read with the printers of
@@ -204,7 +204,7 @@ func TestDebugGDB(t *testing.T) {
 				args = append(args, "-ex", "source "+printers)
 			}
 			args = append(args, "-x", filepath.Join(dir, "gdb.txt"), program)
-			cmd := exec.Command("timeout", args...)
+			cmd := testutil.Timed(t, 600, gdb, args...)
 			// The files are named by their place in the module, and gdb finds
 			// them from the root of it.
 			cmd.Dir = dir
@@ -275,7 +275,7 @@ func TestDebugLLDB(t *testing.T) {
 				t.Fatal(err)
 			}
 			program := testutil.BuildProgram(t, compiler, dir, "-debug", "-backend", "native")
-			cmd := exec.Command("timeout", "-k", "5", "600", lldb, "--batch", "--no-lldbinit", "-s", filepath.Join(dir, "lldb.txt"), program)
+			cmd := testutil.Timed(t, 600, lldb, "--batch", "--no-lldbinit", "-s", filepath.Join(dir, "lldb.txt"), program)
 			cmd.Dir = dir
 			cmd.Env = append(os.Environ(), "LC_ALL=C", "NO_COLOR=1")
 			var out bytes.Buffer
@@ -317,13 +317,13 @@ func TestDebugBreakpoints(t *testing.T) {
 		t.Run(filepath.Base(dir), func(t *testing.T) {
 			t.Parallel()
 			program := testutil.BuildLinuxProgram(t, compiler, dir, "-debug")
-			args := []string{"-k", "5", "120", lldb, "--batch", "--no-lldbinit"}
+			args := []string{"--batch", "--no-lldbinit"}
 			for command := range strings.Lines(string(readFile(t, list))) {
 				if strings.HasPrefix(command, "breakpoint set ") {
 					args = append(args, "-o", strings.TrimSpace(command))
 				}
 			}
-			cmd := exec.Command("timeout", append(args, program)...)
+			cmd := testutil.Timed(t, 120, lldb, append(args, program)...)
 			cmd.Env = append(os.Environ(), "LC_ALL=C", "NO_COLOR=1")
 			out, err := cmd.CombinedOutput()
 			if err != nil {

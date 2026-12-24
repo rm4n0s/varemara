@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"debug/elf"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -40,7 +39,7 @@ func TestCheckedFile(t *testing.T) {
 	for _, dir := range dirs {
 		t.Run(filepath.Base(dir), func(t *testing.T) {
 			t.Parallel()
-			args := append([]string{"-k", "5", "300", compiler, "build", "-checked"}, testutil.LinuxFlags(t)...)
+			args := append([]string{"build", "-checked"}, testutil.LinuxFlags(t)...)
 			if filepath.Base(dir) == "kernel" {
 				args = append(args, "-target", "freestanding/amd64")
 			}
@@ -51,7 +50,7 @@ func TestCheckedFile(t *testing.T) {
 				args = append(args, strings.Fields(string(flags))...)
 			}
 			keep, program := t.TempDir(), filepath.Join(t.TempDir(), "program")
-			out, err := exec.Command("timeout", append(args, "-keep", keep, "-o", program, dir)...).CombinedOutput()
+			out, err := testutil.Timed(t, 300, compiler, append(args, "-keep", keep, "-o", program, dir)...).CombinedOutput()
 			if err != nil {
 				t.Fatalf("build: %v\n%s", err, out)
 			}

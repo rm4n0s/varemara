@@ -1,11 +1,8 @@
 package e2e
 
 import (
-	"context"
-	"os/exec"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/rm4n0s/varemara/internal/testutil"
 )
@@ -28,9 +25,7 @@ func TestDeepJSON(t *testing.T) {
 		t.Run(cc, func(t *testing.T) {
 			t.Parallel()
 			testutil.NeedCC(t, cc)
-			ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
-			defer cancel()
-			cmd := exec.CommandContext(ctx, "bash", "-c", `ulimit -s 8192 && exec timeout -k 5 280 "$@"`, "bash",
+			cmd := testutil.Timed(t, 280, "bash", "-c", `ulimit -s 8192 && exec "$@"`, "bash",
 				compiler, "test", "-sanitize", "-cc", cc, "-mem-history", "1024", "-run", "TestDeepValues", dir)
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Errorf("%v\n%.2000s", err, out)

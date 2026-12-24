@@ -212,15 +212,9 @@ func (v Variant) For(dir string) bool {
 // noThreadSanitizer says why no program runs under the thread sanitizer of the C
 // compiler cc, or returns "" when one does: the compiler may have no library for
 // it, and on some systems the sanitizer cannot place its memory and ends the
-// program before main. A machine without the command timeout, which every
-// program of the tests runs under and which older versions of macOS lack, is
-// told that, and not that its sanitizer does not work.
+// program before main.
 func noThreadSanitizer(t testing.TB, cc string) string {
 	t.Helper()
-	timeout, err := exec.LookPath("timeout")
-	if err != nil {
-		return "the command timeout, which the tests run a program with, is not installed, so that " + cc + " was not asked for a program with -fsanitize=thread"
-	}
 	dir := t.TempDir()
 	src := filepath.Join(dir, "probe.c")
 	if err := os.WriteFile(src, []byte("int main(void) { return 0; }\n"), 0o644); err != nil {
@@ -230,7 +224,7 @@ func noThreadSanitizer(t testing.TB, cc string) string {
 	if out, err := exec.Command(cc, "-fsanitize=thread", "-pthread", "-o", program, src).CombinedOutput(); err != nil {
 		return cc + " builds no program with -fsanitize=thread (" + failure(err, out) + ")"
 	}
-	if out, err := exec.Command(timeout, "-k", "5", "30", program).CombinedOutput(); err != nil {
+	if out, err := Timed(t, 30, program).CombinedOutput(); err != nil {
 		return "a program that " + cc + " built with -fsanitize=thread does not run (" + failure(err, out) + ")"
 	}
 	return ""
@@ -561,7 +555,7 @@ func buildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	}
 
 	var stdout, stderr bytes.Buffer
-	cmd := exec.Command("timeout", "-k", "5", "60", program)
+	cmd := Timed(t, 60, program)
 	cmd.Env = append(os.Environ(), PrintFDVar)
 	// A program with a profile to compare writes it next to itself.
 	profile := ""
@@ -577,7 +571,7 @@ func buildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	// Wait fails for every program that does not end with 0: what the
 	// program did is in its state.
 	_ = cmd.Wait()
-	got := Outcome{Output: stdout.Bytes(), Exit: cmd.ProcessState.ExitCode(), Stderr: stderr.Bytes()}
+	got := Outcome{Output: stdout.Bytes(), Exit: ExitCode(cmd.ProcessState), Stderr: stderr.Bytes()}
 	if profile != "" {
 		got.Cover = readOptional(t, profile)
 	}

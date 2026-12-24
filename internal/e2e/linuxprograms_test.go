@@ -5,7 +5,6 @@ import (
 	"debug/elf"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -110,7 +109,7 @@ func TestLinuxTests(t *testing.T) {
 			keep := filepath.Join(t.TempDir(), "keep")
 			args := append(testutil.LinuxFlags(t), "-no-cache", "-no-lock", "-keep", keep)
 			args = append(append(args, testutil.ReadFlags(t, dir)...), dir)
-			cmd := exec.Command("timeout", append([]string{"-k", "5", "300", compiler, "test"}, args...)...)
+			cmd := testutil.Timed(t, 300, compiler, append([]string{"test"}, args...)...)
 			cmd.Env = testutil.CompilerEnv(compiler)
 			if out, err := cmd.CombinedOutput(); err != nil && !notStarted(out) {
 				t.Fatalf("varemara test: %v\n%.3000s", err, out)
