@@ -358,6 +358,18 @@ func CompilerEnv(compiler string) []string {
 	return append(append(os.Environ(), sanitizerEnv()...), "XDG_CACHE_HOME="+filepath.Join(filepath.Dir(compiler), "cache"))
 }
 
+// CompilerCommand returns the command that runs the compiler at the path given
+// with the arguments, as Timed does for so many seconds and with CompilerEnv. A
+// test runs the compiler in no other way: without that environment "varemara
+// test" and "varemara routes" write the sources of the tools, 12 MB for each
+// compiler that was built, into the cache of the user, and nothing removes them.
+func CompilerCommand(t testing.TB, seconds int, compiler string, args ...string) *exec.Cmd {
+	t.Helper()
+	cmd := Timed(t, seconds, compiler, args...)
+	cmd.Env = CompilerEnv(compiler)
+	return cmd
+}
+
 // readAll reads every file under dir, so that the test depends on them:
 // a later run of "go test" does not take its result from the cache when
 // one of them has changed.
@@ -631,8 +643,7 @@ func runBuild(t testing.TB, compiler, seconds string, args []string) {
 	if err != nil {
 		t.Fatalf("the time limit of a build is no number: %v", err)
 	}
-	cmd := Timed(t, limit, compiler, args...)
-	cmd.Env = CompilerEnv(compiler)
+	cmd := CompilerCommand(t, limit, compiler, args...)
 	out, err := cmd.CombinedOutput()
 	switch {
 	case err == nil:

@@ -42,8 +42,7 @@ func asanBuild(t *testing.T, compiler, dir string, flags ...string) string {
 	program := filepath.Join(t.TempDir(), "program")
 	args := append([]string{"build", "-o", program}, flags...)
 	args = append(args, dir)
-	cmd := testutil.Timed(t, compileLimit, compiler, args...)
-	cmd.Env = testutil.CompilerEnv(compiler)
+	cmd := testutil.CompilerCommand(t, compileLimit, compiler, args...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("varemara %s: %v\n%s", strings.Join(args, " "), err, out)
 	}
@@ -213,7 +212,7 @@ func TestAsanHooksCache(t *testing.T) {
 	for i, s := range steps {
 		program := filepath.Join(t.TempDir(), "poison")
 		args := append([]string{"build", "-o", program}, s.flags...)
-		cmd := testutil.Timed(t, compileLimit, compiler, append(args, asanProgram)...)
+		cmd := testutil.CompilerCommand(t, compileLimit, compiler, append(args, asanProgram)...)
 		cmd.Env = append(testutil.CompilerEnv(compiler), "XDG_CACHE_HOME="+cache)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("build %d: %v\n%s", i, err, out)

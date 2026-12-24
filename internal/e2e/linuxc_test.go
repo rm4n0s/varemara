@@ -91,7 +91,7 @@ func buildLinuxC(t *testing.T, compiler, cc, dir string, flags ...string) {
 	program := filepath.Join(t.TempDir(), "program")
 	args := append([]string{"build", "-no-cache", "-no-debug", "-o", program}, flags...)
 	args = append(append(args, "-backend", "c", "-cc", cc), testutil.ReadFlags(t, dir)...)
-	if out, err := testutil.Timed(t, 300, compiler, append(args, dir)...).CombinedOutput(); err != nil {
+	if out, err := testutil.CompilerCommand(t, compileLimit, compiler, append(args, dir)...).CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%.3000s", err, out)
 	}
 	checkLinuxProgram(t, readFile(t, program))
@@ -211,8 +211,7 @@ func TestLinuxCTests(t *testing.T) {
 			t.Run(name+"/"+way, func(t *testing.T) {
 				t.Parallel()
 				args := append([]string{"test", "-no-cache", "-no-lock", "-backend", "c", "-cc", cc}, flags...)
-				cmd := testutil.Timed(t, 300, compiler, append(append(args, testutil.ReadFlags(t, packages[name])...), packages[name])...)
-				cmd.Env = testutil.CompilerEnv(compiler)
+				cmd := testutil.CompilerCommand(t, compileLimit, compiler, append(append(args, testutil.ReadFlags(t, packages[name])...), packages[name])...)
 				// The program is built when what fails is its start.
 				if out, err := cmd.CombinedOutput(); err == nil || !notStarted(out) {
 					t.Errorf("varemara test: %v\n%.3000s", err, out)

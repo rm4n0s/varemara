@@ -86,7 +86,7 @@ func TestAuditScript(t *testing.T) {
 	out := filepath.Join(tmp, "out")
 	script := func(args ...string) (string, int) {
 		cmd := exec.Command("bash", append([]string{"scripts/audit-std.sh", "-root", mod, "-out", out, "-modes", "native,gcc,clang-tsan,vet"}, args...)...)
-		cmd.Dir = repo
+		cmd.Dir, cmd.Env = repo, testutil.CompilerEnv(compiler)
 		text, err := cmd.CombinedOutput()
 		code := 0
 		if err != nil {
@@ -171,7 +171,7 @@ func TestAuditScript(t *testing.T) {
 		t.Fatalf("git init: %v\n%s", err, text)
 	}
 	rel := exec.Command("bash", filepath.Join(repo, "scripts", "audit-std.sh"), "-root", mod, "-out", "relative", "-modes", "routes-native", "-only", "^b_pass$", "-varemara", compiler, "-memory", "1", "-jobs", "1")
-	rel.Dir = here
+	rel.Dir, rel.Env = here, testutil.CompilerEnv(compiler)
 	if text, err := rel.CombinedOutput(); err != nil {
 		t.Errorf("a relative -out: %v\n%s", err, text)
 	}

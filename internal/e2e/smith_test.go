@@ -325,7 +325,7 @@ func TestSmithScript(t *testing.T) {
 			needScriptWays(t, plain, "gcc-no-simd", checked)
 			keep := filepath.Join(t.TempDir(), "keep")
 			cmd := exec.Command(smithScript, "-programs", "2", "-from", "1", "-jobs", "2", "-timeout", "5", "-ways", plain+" gcc-no-simd "+checked, "-keep", keep, "--", "-size", "20")
-			cmd.Env = append(os.Environ(), "VAREMARA="+tt.compiler)
+			cmd.Env = append(testutil.CompilerEnv(compiler), "VAREMARA="+tt.compiler)
 			var stdout, stderr bytes.Buffer
 			cmd.Stdout, cmd.Stderr = &stdout, &stderr
 			err := cmd.Run()
@@ -408,7 +408,7 @@ func TestSmithDiffers(t *testing.T) {
 				needScriptWays(t, plain, checked)
 			}
 			cmd := exec.Command(script, tt.args...)
-			cmd.Env = append(os.Environ(), "VAREMARA="+tt.compiler)
+			cmd.Env = append(testutil.CompilerEnv(compiler), "VAREMARA="+tt.compiler)
 			out, _ := cmd.CombinedOutput()
 			if got := cmd.ProcessState.ExitCode(); got != tt.exit {
 				t.Errorf("exit code %d, want %d\n%s", got, tt.exit, out)
@@ -422,7 +422,7 @@ func TestSmithDiffers(t *testing.T) {
 			t.Fatal(err)
 		}
 		cmd := exec.Command("go", "run", "../../cmd/varereduce", "-keep", "'"+abs+"' "+plain+" "+checked, program)
-		cmd.Env = append(os.Environ(), "VAREMARA="+wrong)
+		cmd.Env = append(testutil.CompilerEnv(compiler), "VAREMARA="+wrong)
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr
 		if err := cmd.Run(); err != nil {

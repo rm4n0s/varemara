@@ -122,8 +122,7 @@ func buildKernel(t *testing.T, compiler string, flags ...string) string {
 	kernel := filepath.Join(t.TempDir(), "kernel.elf")
 	args := append([]string{"build", "-no-cache", "-target", "freestanding/amd64", "-backend", "native",
 		"-entry", "start32", "-base", fmt.Sprintf("%#x", kernelBase), "-o", kernel}, flags...)
-	cmd := testutil.Timed(t, 120, compiler, append(args, filepath.Join(examplesDir, "kernel"))...)
-	cmd.Env = testutil.CompilerEnv(compiler)
+	cmd := testutil.CompilerCommand(t, compileLimit, compiler, append(args, filepath.Join(examplesDir, "kernel"))...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("varemara build: %v\n%s", err, out)
 	}
@@ -206,7 +205,7 @@ func TestKernelC(t *testing.T) {
 			for i := range built {
 				object := filepath.Join(t.TempDir(), "kernel.o")
 				args := append([]string{"build", "-no-cache", "-no-debug", "-target", "freestanding/amd64", "-backend", "c", "-cc", cc, "-o", object}, flags...)
-				if out, err := testutil.Timed(t, 120, compiler, append(args, dir)...).CombinedOutput(); err != nil {
+				if out, err := testutil.CompilerCommand(t, compileLimit, compiler, append(args, dir)...).CombinedOutput(); err != nil {
 					t.Fatalf("varemara build: %v\n%s", err, out)
 				}
 				built[i] = readFile(t, object)
@@ -291,7 +290,7 @@ func TestKernelCover(t *testing.T) {
 			if err := os.WriteFile(raw, counts, 0o644); err != nil {
 				t.Fatal(err)
 			}
-			profile, err := exec.Command(compiler, "cover", "-raw", raw, elf).Output()
+			profile, err := testutil.CompilerCommand(t, compileLimit, compiler, "cover", "-raw", raw, elf).Output()
 			if err != nil {
 				t.Fatalf("cover -raw: %v", err)
 			}

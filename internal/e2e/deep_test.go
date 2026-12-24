@@ -32,8 +32,9 @@ func TestDeepJSON(t *testing.T) {
 		t.Run(cc, func(t *testing.T) {
 			t.Parallel()
 			testutil.NeedCC(t, cc)
-			cmd := testutil.Timed(t, 280, "bash", "-c", `ulimit -s 8192 && exec "$@"`, "bash",
+			cmd := testutil.Timed(t, compileLimit, "bash", "-c", `ulimit -s 8192 && exec "$@"`, "bash",
 				compiler, "test", "-sanitize", "-cc", cc, "-mem-history", "1024", "-run", "TestDeepValues", dir)
+			cmd.Env = testutil.CompilerEnv(compiler)
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Errorf("%v\n%.2000s", err, out)
 			}

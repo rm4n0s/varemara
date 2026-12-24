@@ -302,8 +302,7 @@ func TestFuzzToolRace(t *testing.T) {
 	testutil.NeedRuntime(t)
 	testutil.NeedThreadSanitizer(t, cc)
 	compiler := testutil.BuildCompiler(t)
-	cmd := testutil.Timed(t, 300, compiler, "test", "-backend", "c", "-cc", cc, "-sanitize-threads", "-run", "TestWatchedRace", filepath.Join("..", "..", "tools", "fuzz"))
-	cmd.Env = testutil.CompilerEnv(compiler)
+	cmd := testutil.CompilerCommand(t, compileLimit, compiler, "test", "-backend", "c", "-cc", cc, "-sanitize-threads", "-run", "TestWatchedRace", filepath.Join("..", "..", "tools", "fuzz"))
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()

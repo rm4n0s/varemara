@@ -259,7 +259,7 @@ func TestEvidenceOfARecursion(t *testing.T) {
 func routesReport(t *testing.T, compiler, dir string, flags ...string) string {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
-	cmd := testutil.Timed(t, 300, compiler, slices.Concat([]string{"routes"}, flags, []string{dir})...)
+	cmd := testutil.CompilerCommand(t, compileLimit, compiler, slices.Concat([]string{"routes"}, flags, []string{dir})...)
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
 		t.Fatalf("routes: %v\n%s%s", err, stdout.String(), stderr.String())

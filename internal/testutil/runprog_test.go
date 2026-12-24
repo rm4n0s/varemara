@@ -262,6 +262,17 @@ printf "%s\n" "#!/bin/sh" `+quote+tt.program+quote+` > "$4" && chmod +x "$4"`)
 	}
 }
 
+// TestCompilerCommand: the compiler runs with a cache that is beside it, whatever
+// the user has, and with the arguments given.
+func TestCompilerCommand(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", "/the/cache/of/the/user")
+	compiler := fakeCompiler(t, `echo "$XDG_CACHE_HOME: $*"`)
+	out, err := CompilerCommand(t, 30, compiler, "test", "a b").Output()
+	if want := filepath.Join(filepath.Dir(compiler), "cache") + ": test a b\n"; err != nil || string(out) != want {
+		t.Errorf("the compiler ends with %v and says %q, want %q", err, out, want)
+	}
+}
+
 // TestBuildAndRunWithoutCC: a program that uses C is skipped, and does not fail,
 // where the compiler finds no C compiler.
 func TestBuildAndRunWithoutCC(t *testing.T) {

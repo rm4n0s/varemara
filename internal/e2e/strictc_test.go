@@ -412,7 +412,7 @@ func writeStrict(t *testing.T, flags []string, read func(t *testing.T, b strictB
 				t.Parallel()
 				keep := t.TempDir()
 				args := slices.Concat([]string{"build"}, flags, []string{"-no-cache", "-cc", cc, "-keep", keep, "-o", filepath.Join(t.TempDir(), "program")}, b.flags)
-				out, err := testutil.Timed(t, 300, compiler, append(args, b.dir)...).CombinedOutput()
+				out, err := testutil.CompilerCommand(t, compileLimit, compiler, append(args, b.dir)...).CombinedOutput()
 				if err != nil {
 					t.Fatalf("build: %v\n%s", err, out)
 				}
@@ -463,7 +463,7 @@ func TestReadStrictC(t *testing.T) {
 		t.Run(filepath.Base(dir), func(t *testing.T) {
 			t.Parallel()
 			keep := t.TempDir()
-			out, err := testutil.Timed(t, 300, compiler, "build", "-strict-c", "-cc", cc, "-keep", keep, "-o", filepath.Join(t.TempDir(), "program"), dir).CombinedOutput()
+			out, err := testutil.CompilerCommand(t, compileLimit, compiler, "build", "-strict-c", "-cc", cc, "-keep", keep, "-o", filepath.Join(t.TempDir(), "program"), dir).CombinedOutput()
 			if err != nil {
 				t.Fatalf("build: %v\n%s", err, out)
 			}
@@ -502,7 +502,7 @@ func TestStrictGuide(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "main.vare"), blocks[1], 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := testutil.Timed(t, 300, testutil.BuildCompiler(t), "build", "-strict-c", "-cc", cc, "-keep", keep, "-o", filepath.Join(t.TempDir(), "program"), dir).CombinedOutput(); err != nil {
+	if out, err := testutil.CompilerCommand(t, compileLimit, testutil.BuildCompiler(t), "build", "-strict-c", "-cc", cc, "-keep", keep, "-o", filepath.Join(t.TempDir(), "program"), dir).CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
 	code, err := os.ReadFile(filepath.Join(keep, "program.c"))
@@ -540,7 +540,7 @@ func releases(t *testing.T, flags []string) {
 				t.Parallel()
 				dir := filepath.Join(runDir, name)
 				program := filepath.Join(t.TempDir(), "program")
-				if out, err := testutil.Timed(t, 300, compiler, slices.Concat([]string{"build"}, flags, []string{"-release", "-no-cache", "-cc", cc, "-o", program, dir})...).CombinedOutput(); err != nil {
+				if out, err := testutil.CompilerCommand(t, compileLimit, compiler, slices.Concat([]string{"build"}, flags, []string{"-release", "-no-cache", "-cc", cc, "-o", program, dir})...).CombinedOutput(); err != nil {
 					t.Fatalf("build: %v\n%s", err, out)
 				}
 				got, err := testutil.Timed(t, 60, program).Output()
@@ -588,7 +588,7 @@ func TestEndlessLoop(t *testing.T) {
 			}
 			program := filepath.Join(t.TempDir(), "program")
 			args := append([]string{"build", "-no-cache", "-o", program}, flags...)
-			if out, err := testutil.Timed(t, compileLimit, compiler, append(args, dir)...).CombinedOutput(); err != nil {
+			if out, err := testutil.CompilerCommand(t, compileLimit, compiler, append(args, dir)...).CombinedOutput(); err != nil {
 				t.Fatalf("build: %v\n%s", err, out)
 			}
 			cmd := testutil.Timed(t, 2, program)

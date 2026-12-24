@@ -155,7 +155,7 @@ func compileProgram(t *testing.T, compiler, cc, dir string, flags ...string) {
 	program := filepath.Join(t.TempDir(), "program")
 	args := append([]string{"build", "-no-cache", "-no-debug", "-o", program}, flags...)
 	args = append(append(args, "-backend", "c", "-cc", cc), testutil.ReadFlags(t, dir)...)
-	if out, err := testutil.Timed(t, 300, compiler, append(args, dir)...).CombinedOutput(); err != nil {
+	if out, err := testutil.CompilerCommand(t, compileLimit, compiler, append(args, dir)...).CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%.3000s", err, out)
 	}
 	if made, err := os.ReadFile(program); err != nil || !strings.Contains(string(made), compiledMark) {
@@ -274,7 +274,7 @@ func compileTests(t *testing.T, compiler, cc, dir string, flags ...string) {
 	t.Helper()
 	args := append([]string{"test", "-no-cache", "-no-lock"}, flags...)
 	args = append(append(args, "-backend", "c", "-cc", cc), testutil.ReadFlags(t, dir)...)
-	out, err := testutil.Timed(t, 600, compiler, append(args, dir)...).CombinedOutput()
+	out, err := testutil.CompilerCommand(t, compileLimit, compiler, append(args, dir)...).CombinedOutput()
 	if err != nil || !strings.Contains(string(out), compiledMark+"\n") {
 		t.Errorf("varemara test: %v\n%.3000s", err, out)
 	}

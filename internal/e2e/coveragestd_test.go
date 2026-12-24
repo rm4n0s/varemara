@@ -98,7 +98,7 @@ func TestCoverageStdScript(t *testing.T) {
 			args = append(args, tt.more...)
 			cmd := exec.Command("bash", args...)
 			cmd.Dir = repo
-			cmd.Env = append(os.Environ(), "VAREMARA="+compiler, "TMPDIR="+tmp)
+			cmd.Env = append(testutil.CompilerEnv(compiler), "VAREMARA="+compiler, "TMPDIR="+tmp)
 			out, err := cmd.CombinedOutput()
 			code := 0
 			if err != nil {

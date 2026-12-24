@@ -60,8 +60,7 @@ func sweepOutOfMemory(t *testing.T, name, env string, least int) {
 			program := filepath.Join(t.TempDir(), "oom")
 			args := append([]string{"build"}, flags...)
 			args = append(args, "-o", program, dir)
-			build := testutil.Timed(t, 300, compiler, args...)
-			build.Env = testutil.CompilerEnv(compiler)
+			build := testutil.CompilerCommand(t, compileLimit, compiler, args...)
 			if out, err := build.CombinedOutput(); err != nil {
 				t.Fatalf("varemara build: %v\n%s", err, out)
 			}

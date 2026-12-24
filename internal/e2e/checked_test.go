@@ -50,7 +50,7 @@ func TestCheckedFile(t *testing.T) {
 				args = append(args, strings.Fields(string(flags))...)
 			}
 			keep, program := t.TempDir(), filepath.Join(t.TempDir(), "program")
-			out, err := testutil.Timed(t, 300, compiler, append(args, "-keep", keep, "-o", program, dir)...).CombinedOutput()
+			out, err := testutil.CompilerCommand(t, compileLimit, compiler, append(args, "-keep", keep, "-o", program, dir)...).CombinedOutput()
 			if err != nil {
 				t.Fatalf("build: %v\n%s", err, out)
 			}
