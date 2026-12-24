@@ -178,9 +178,9 @@ func TestCPUProfileErrors(t *testing.T) {
 		}
 	})
 	t.Run("a directory that is not there", func(t *testing.T) {
-		onlyNative(t, "test", "-backend", "native", hotPackage)
+		needHost(t, hotPackage)
 		file := filepath.Join(t.TempDir(), "no", "such", "dir", "cpu.prof")
-		code, stdout, _ := runCommand("test", "-backend", "native", "-cpuprofile", file, hotPackage)
+		code, stdout, _ := runCommand("test", "-backend", hostBackend(), "-cpuprofile", file, hotPackage)
 		if code != 1 || !strings.Contains(stdout, "testing: cannot start the CPU profile: ") || !strings.HasSuffix(stdout, "FAIL\nFAIL\t43.4-cpuprofile\n") {
 			t.Errorf("exit %d, stdout %q", code, stdout)
 		}

@@ -90,9 +90,9 @@ func pprofBytes(t *testing.T, file string) {
 // TestMemProfileClean: tests that leave nothing give a file that has no sample: the tests pass, and the table has its head and no row.
 // covers: VR-2405
 func TestMemProfileClean(t *testing.T) {
-	onlyNative(t, "test", "-backend", "native", cleanPackage)
+	needHost(t, cleanPackage)
 	file := filepath.Join(t.TempDir(), "mem.prof")
-	code, stdout, stderr := runCommand("test", "-backend", "native", "-memprofile", file, cleanPackage)
+	code, stdout, stderr := runCommand("test", "-backend", hostBackend(), "-memprofile", file, cleanPackage)
 	if code != exitOK || !strings.HasSuffix(stdout, "PASS\nok  \t43.4-cpuprofile\n") || stderr != "" {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
@@ -104,10 +104,10 @@ func TestMemProfileClean(t *testing.T) {
 // TestMemProfileWithCPUProfile: both flags in one run write both files.
 // covers: VR-1409
 func TestMemProfileWithCPUProfile(t *testing.T) {
-	onlyNative(t, "test", "-backend", "native", hotPackage)
+	needHost(t, hotPackage)
 	dir := t.TempDir()
 	cpu, memory := filepath.Join(dir, "cpu.prof"), filepath.Join(dir, "mem.prof")
-	code, stdout, _ := runCommand("test", "-backend", "native", "-cpuprofile", cpu, "-memprofile", memory, hotPackage)
+	code, stdout, _ := runCommand("test", "-backend", hostBackend(), "-cpuprofile", cpu, "-memprofile", memory, hotPackage)
 	if code != exitOK || !strings.HasSuffix(stdout, "PASS\nok  \t43.4-cpuprofile\n") {
 		t.Fatalf("exit %d, stdout %q", code, stdout)
 	}
@@ -148,9 +148,9 @@ func TestMemProfileErrors(t *testing.T) {
 		})
 	}
 	t.Run("a directory that is not there", func(t *testing.T) {
-		onlyNative(t, "test", "-backend", "native", cleanPackage)
+		needHost(t, cleanPackage)
 		file := filepath.Join(t.TempDir(), "no", "such", "dir", "mem.prof")
-		code, stdout, _ := runCommand("test", "-backend", "native", "-memprofile", file, cleanPackage)
+		code, stdout, _ := runCommand("test", "-backend", hostBackend(), "-memprofile", file, cleanPackage)
 		if code != 1 || !strings.Contains(stdout, "testing: cannot write the memory profile: ") || !strings.HasSuffix(stdout, "FAIL\nFAIL\t43.4-cpuprofile\n") {
 			t.Errorf("exit %d, stdout %q", code, stdout)
 		}
@@ -165,9 +165,9 @@ func TestMemProfileErrors(t *testing.T) {
 // has what those inner tests left. (The first version of TestMemProfileKept of
 // that package took the flag's list for its own and failed under it.)
 func TestMemProfileOfTesting(t *testing.T) {
-	onlyNative(t, "test", "-backend", "native", "../../std/testing")
+	needHost(t, "../../std/testing")
 	file := filepath.Join(t.TempDir(), "mem.prof")
-	code, stdout, stderr := runCommand("test", "-backend", "native", "-memprofile", file, "../../std/testing")
+	code, stdout, stderr := runCommand("test", "-backend", hostBackend(), "-memprofile", file, "../../std/testing")
 	if code != exitOK || !strings.HasSuffix(stdout, "PASS\nok  \ttesting\n") || stderr != "" {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}

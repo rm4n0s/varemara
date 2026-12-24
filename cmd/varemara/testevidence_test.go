@@ -37,12 +37,13 @@ func TestEvidenceErrors(t *testing.T) {
 		{"a limit that is no number", []string{"test", "-evidence", filepath.Join(t.TempDir(), "s"), "-evidence-limit", "many", evidenceData + "notests"}, tagEvidenceLimit, "dispatch->cmdTest->evidenceArgs.EvidenceLimit"},
 		{"a limit below 0", []string{"test", "-evidence", filepath.Join(t.TempDir(), "s"), "-evidence-limit", "-1", evidenceData + "notests"}, tagEvidenceLimit, "dispatch->cmdTest->evidenceArgs.EvidenceLimit"},
 		{"with -fuzz", []string{"test", "-evidence", filepath.Join(t.TempDir(), "s"), "-fuzz", "FuzzX", evidenceData + "notests"}, tagBuildUsage, "dispatch->cmdTest.BuildUsage"},
-		{"a file in no directory", []string{"test", "-backend", "native", "-evidence", filepath.Join(t.TempDir(), "no", "such", "s"), evidenceData + "notests"}, tagEvidenceFile, "dispatch->cmdTest->testPackage->testReport->testReport.func1->runTests.EvidenceFile"},
-		{"a directory below a file", []string{"test", "-backend", "native", "-evidence", filepath.Join(notADir, "streams"), evidenceData + "..."}, tagEvidenceDir, "dispatch->cmdTest->testPackages.EvidenceDir"},
+		{"a file in no directory", []string{"test", "-backend", hostBackend(), "-evidence", filepath.Join(t.TempDir(), "no", "such", "s"), evidenceData + "notests"}, tagEvidenceFile, "dispatch->cmdTest->testPackage->testReport->testReport.func1->runTests.EvidenceFile"},
+		{"a directory below a file", []string{"test", "-backend", hostBackend(), "-evidence", filepath.Join(notADir, "streams"), evidenceData + "..."}, tagEvidenceDir, "dispatch->cmdTest->testPackages.EvidenceDir"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			if slices.Contains(tt.args, build.BackendNative) {
-				builtNative(t)
+			if slices.Contains(tt.args, "-backend") {
+				needCC(t, tt.args)
+				openCC(t) // the tests are built, and never run
 			}
 			var stdout, stderr bytes.Buffer
 			code, err := dispatch(tt.args, &stdout, &stderr)
@@ -97,10 +98,10 @@ func TestEvidenceFile(t *testing.T) {
 // TestEvidenceRun: the stream of a run of one package is in the file, and the report on the standard output is that of the run without evidence.
 // covers: VR-2923
 func TestEvidenceRun(t *testing.T) {
-	onlyNative(t, "test", "-backend", "native", "-evidence", "s.evidence", evidenceData+"filtered")
+	needHost(t, "-evidence", "s.evidence", evidenceData+"filtered")
 	file := filepath.Join(t.TempDir(), "s.evidence")
-	code, stdout, stderr := runCommand("test", "-backend", "native", "-run", "Kept", "-evidence", file, evidenceData+"filtered")
-	plainCode, plainOut, plainErr := runCommand("test", "-backend", "native", "-run", "Kept", evidenceData+"filtered")
+	code, stdout, stderr := runCommand("test", "-backend", hostBackend(), "-run", "Kept", "-evidence", file, evidenceData+"filtered")
+	plainCode, plainOut, plainErr := runCommand("test", "-backend", hostBackend(), "-run", "Kept", evidenceData+"filtered")
 	if code != exitOK || code != plainCode || stdout != plainOut || stderr != plainErr {
 		t.Fatalf("exit %d, %q, %q; without evidence exit %d, %q, %q", code, stdout, stderr, plainCode, plainOut, plainErr)
 	}
@@ -108,7 +109,7 @@ func TestEvidenceRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "varemara-evidence 1\nbuild " + version + " linux/amd64 native\nsource "
+	want := "varemara-evidence 1\nbuild " + version + " " + runtime.GOOS + "/" + runtime.GOARCH + " " + hostBackend() + "\nsource "
 	if !strings.HasPrefix(string(data), want) || !strings.HasSuffix(string(data), "filter Kept\nstart 1 0 0 TestKept\nstart 2 1 0 TestKept/one_case\nmark 2 in%20a%20case\nend 2 pass\nend 1 pass\ndropped 0\ndone\n") {
 		t.Errorf("the stream is\n%s", data)
 	}
