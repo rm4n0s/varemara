@@ -16,6 +16,7 @@ import (
 // packages of the modules, and vet of the directory of lib finds what is wrong in it; doc shows a
 // package of lib and a function of base, which the program has only through lib.
 func TestModulesDocAndVet(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	env := testutil.CompilerEnv(compiler)
 	mods := filepath.Join(filepath.Dir(compiler), "cache", "varemara", "mod")

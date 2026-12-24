@@ -6,23 +6,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/build"
+	"github.com/rm4n0s/varemara/internal/testutil"
 )
-
-// native skips a test that builds a tool when the native backend is not
-// there: a tool is built with the backend that is the default of the machine.
-func native(t *testing.T) {
-	t.Helper()
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("the native backend writes programs for linux/amd64")
-	}
-}
 
 // ownCache gives the test a cache of its own, and returns it.
 func ownCache(t *testing.T) string {
@@ -35,7 +26,7 @@ func ownCache(t *testing.T) string {
 // TestDevTool: "varemara dev tool dump" builds the tool, and the second time finds it; its program runs and writes what "varemara dev tokens" writes.
 // covers: VR-2247
 func TestDevTool(t *testing.T) {
-	native(t)
+	testutil.NeedRuntime(t)
 	cache := ownCache(t)
 
 	var first, second bytes.Buffer
@@ -116,7 +107,7 @@ func TestDevToolErrors(t *testing.T) {
 // environment, and ends with its exit code (0 for a file without a mistake, 1 for one with, 2 for one that is not there).
 // covers: VR-2240
 func TestCmdTool(t *testing.T) {
-	native(t)
+	testutil.NeedRuntime(t)
 	ownCache(t)
 	host, err := toolHost()
 	if err != nil {

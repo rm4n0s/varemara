@@ -18,6 +18,7 @@ import (
 // path that sorts before the files of its directory, an empty file and a file of more than a
 // block. A tree with a link is an error for both.
 func TestModHash(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	env := loadEnv(t, compiler)
 	dump := buildDump(t, compiler, env)

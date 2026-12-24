@@ -57,6 +57,7 @@ func cantFunctions(t *testing.T, dir string) []string {
 // prints what "varemara cant -routes" prints (the same bytes and the same exit code), and the tree that "varemara cant" draws is the same as the tree of "dump cant -tree".
 // covers: VR-1359
 func TestCantOfPrograms(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	env := loadEnv(t, compiler)
 	dump := buildDump(t, compiler, env)
