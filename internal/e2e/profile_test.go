@@ -36,7 +36,7 @@ func TestProfileOfTheLibrary(t *testing.T) {
 		t.Skip("it looks at every package of the library")
 	}
 	t.Parallel()
-	if out, code := profileStd(t, testutil.BuildCompiler(t), "-check", "-jobs", "4"); code != 0 {
+	if out, code := profileStd(t, testutil.BuildLinuxCompiler(t), "-check", "-jobs", "4"); code != 0 {
 		t.Errorf("scripts/profile-std.sh -check ends with %d:\n%s", code, out)
 	}
 }
@@ -46,7 +46,7 @@ func TestProfileOfTheLibrary(t *testing.T) {
 //
 // covers: VR-3252 VR-3257
 func TestProfileOfTheRuntime(t *testing.T) {
-	compiler := testutil.BuildCompiler(t)
+	compiler := testutil.BuildLinuxCompiler(t) // it writes no program
 	for _, target := range [][]string{nil, {"-target", "freestanding/amd64"}} {
 		args := append(append([]string{"dev", "profile", "-all"}, target...), profileBase...)
 		out, err := exec.Command(compiler, args...).CombinedOutput()
@@ -74,7 +74,7 @@ var profileBase = []string{"runtime", "mem", "unsafe", "sync/atomic", "math/bits
 //
 // covers: VR-2028
 func TestProfileStdScript(t *testing.T) {
-	compiler := testutil.BuildCompiler(t)
+	compiler := testutil.BuildLinuxCompiler(t) // it writes no program
 	text, err := os.ReadFile("../../std/README.md")
 	if err != nil {
 		t.Fatal(err)

@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"fmt"
 	"maps"
 	"os"
 	"os/exec"
@@ -18,10 +19,17 @@ const compiledMark = "compiled and not linked"
 
 // noSymbols is the part of noLink and of noCompile that answers for dsymutil,
 // which a build with debug information for macOS asks the C compiler for and runs
-// on the program (SPEC §23.1): the answer is a command that does nothing, since a
-// program that is not linked has no debug information to put together. The real
-// tool is run by the tests of internal/build.
-const noSymbols = `case $1 in -print-prog-name=dsymutil) echo true; exit ;; esac
+// on the program (SPEC §23.1): the answer is the script itself, which makes an empty
+// directory where the debug information goes, since a program that is not linked has
+// none to put together. The real tool is run by the tests of internal/build. The
+// flags for the processor of the target stand in front of the question.
+const noSymbols = `case " $* " in
+*' -print-prog-name=dsymutil '*) echo "$0"; exit ;;
+*' -oso-prepend-path '*)
+	while [ "$1" != -o ]; do shift; done
+	mkdir "$2"
+	exit ;;
+esac
 `
 
 // noLink is a C compiler that reads the C that it is given, with the flags and
@@ -385,12 +393,18 @@ func TestNoLink(t *testing.T) {
 				t.Errorf("the program is %q (%v), want %q", made, err, tt.program)
 			}
 			// What a build for macOS does next, as bundleSymbols of internal/build.
-			tool, err := exec.Command(script, "-print-prog-name=dsymutil").Output()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if out, err := exec.Command(strings.TrimSpace(string(tool)), "-oso-prepend-path", dir, program).CombinedOutput(); err != nil {
-				t.Errorf("%s for the debug information of a program that is not linked: %v\n%s", tool, err, out)
+			for i, target := range [][]string{nil, {"-arch", "arm64"}} {
+				tool, err := exec.Command(script, append(target, "-print-prog-name=dsymutil")...).Output()
+				if err != nil {
+					t.Fatal(err)
+				}
+				symbols := filepath.Join(dir, fmt.Sprintf("%d.dSYM", i))
+				if out, err := exec.Command(strings.TrimSpace(string(tool)), "-oso-prepend-path", dir, "-o", symbols, program).CombinedOutput(); err != nil {
+					t.Errorf("%s, which the script names behind %q, for the debug information of a program that is not linked: %v\n%s", tool, target, err, out)
+				}
+				if info, err := os.Stat(symbols); err != nil || !info.IsDir() {
+					t.Errorf("no directory for the debug information behind %q: %v", target, err)
+				}
 			}
 		})
 	}
