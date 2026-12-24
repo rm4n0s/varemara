@@ -413,8 +413,14 @@ func TestTestProgramsOfTheLibraryCheck(t *testing.T) {
 	if len(dirs) < 100 {
 		t.Fatalf("%d directories with tests in the library and the examples, want many more", len(dirs))
 	}
+	// One after the other they take minutes under the race detector, and each has
+	// its share of the memory, so a few are checked at the same time.
+	slots := make(chan struct{}, 3)
 	for _, dir := range dirs {
 		t.Run(filepath.ToSlash(strings.TrimPrefix(dir, "../../")), func(t *testing.T) {
+			t.Parallel()
+			slots <- struct{}{}
+			defer func() { <-slots }()
 			set := source.NewSet()
 			var diags source.Diagnostics
 			if _, err := (&Config{}).LoadTest(dir, set, &diags); err != nil {
