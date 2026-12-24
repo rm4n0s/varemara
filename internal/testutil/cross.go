@@ -125,11 +125,14 @@ func notNativeOn(t testing.TB, dir string) string {
 }
 
 // callsC reports whether a file of the program in dir declares a function of
-// C.
+// C. What the tests of a package read, in testdata, is no part of the program.
 func callsC(t testing.TB, dir string) bool {
 	t.Helper()
 	found := false
 	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err == nil && d.IsDir() && d.Name() == "testdata" && path != dir {
+			return filepath.SkipDir
+		}
 		if err != nil || d.IsDir() || filepath.Ext(path) != ".vare" {
 			return err
 		}
