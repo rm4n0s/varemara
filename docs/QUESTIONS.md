@@ -7909,7 +7909,9 @@ A type had no largest size. The size of `[1 << 62]int` wrapped around to 0, so `
 
 **The question.** The step asks for the mutants of `check/` with the floor of 90%. The validator has some 10,700 changes, and the tests of each build programs and look at the validator's answers for thousands of changed instructions: in the way of `scripts/mutants.sh` that is days.
 
-**What I chose.** The step gives the script the package `check`, with the tests of its packages and of `cmd/varecheck`, and records no row. The tests that `check/` lacked, and the count itself, are commits behind this step (`M30 fix: ...`), and the row of `MUTATION.md` comes with them, for the commit that it was counted on (38a371ee on the branch `fix/m30-check-tests`: 9779 changes, 9465 noticed, 314 the same program). The commit of this step has not been counted, and its share is lower: it lacks the 79 test functions that were written for that row.
+**What I chose.** The step gives the script the package `check`, with the tests of its packages and of `cmd/varecheck`, and records no row. The tests that `check/` lacked, and the count itself, are commits behind this step (`M30 fix: ...`), and the row of `MUTATION.md` comes with them, for the commit that it holds for (b3a07641): 9790 changes, 9374 noticed, 97 alive, 319 the same program, 99.0%, and no package below 98%. The commit of this step has not been counted, and its share is lower: it lacks the tests that were written for that row.
+
+Most of these verdicts come from one build that holds all changes, and not from the script. That build called changes killed that no test notices, and was repaired; the script then ran 655 changes by itself, and `MUTATION.md` says which and what came of it. The 97 are changes whose tests did not end in time in the first count: they count as alive until the script has run them. If they turn out killed, the row is written again.
 
 **If you choose otherwise.** `scripts/mutants.sh check -record` makes the count in the way of the other packages.
 
