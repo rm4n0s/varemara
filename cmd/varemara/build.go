@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -88,7 +87,7 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 		return opts, nil, errors.NewErr(tagBuildUsage, err).SetMetadata("command", command)
 	}
 	if *features != "" {
-		if opts.CPU, err = cpuFeatures(*features); err != nil {
+		if opts.CPU, err = cpuFeatures(*features, build.Arch(opts.Target)); err != nil {
 			return opts, nil, err
 		}
 	}
@@ -175,16 +174,18 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 // cpuFeatures reads the flag -cpu (SPEC §5.4): a list of features of the
 // processors that the program is for, or native for what this one has. A
 // feature of another kind of processor than the target's is accepted and does
-// nothing, as in //vare:cpu: it is left out of the result.
-func cpuFeatures(list string) (cpu.Features, error) {
+// nothing, as in //vare:cpu: it is left out of the result. The processor of the
+// target is arch.
+func cpuFeatures(list, arch string) (cpu.Features, error) {
 	if list == "native" {
-		return cpu.Host()
+		f, err := cpu.Host()
+		return f.On(arch), err
 	}
 	f, unknown := cpu.Parse(list)
 	if len(unknown) > 0 {
 		return 0, errors.New(tagUnknownFeature, "-cpu has a list of features with commas between them, or native", "unknown", unknown[0], "known", cpu.Known())
 	}
-	return f.On(runtime.GOARCH), nil
+	return f.On(arch), nil
 }
 
 // freestandingFlags checks the flags of a program without an operating system

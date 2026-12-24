@@ -263,13 +263,8 @@ func TestDebugCFileFlags(t *testing.T) {
 	}
 }
 
-// varsModule writes a module whose function has a parameter and variables in
-// blocks, and returns the directory of its program.
-func varsModule(t *testing.T, dir string) string {
-	t.Helper()
-	write(t, dir, ModFile, "module mod\n")
-	write(t, dir, "main.vare", `package main
-
+// varsProgram is a function that has parameters, and variables in blocks.
+const varsProgram = `
 type Point struct{ x, y int }
 
 func area(p Point, scale int) int {
@@ -280,23 +275,33 @@ func area(p Point, scale int) int {
 	}
 	return total
 }
-
-func main() {
-	println(area(Point{3, 4}, 2))
-}
-`)
-	return dir
-}
+`
 
 // TestDebugVars builds a program with debug information and reads the
 // variables of one function back with the package of Go that reads DWARF: the
 // names, the types, the blocks that hold the names of an inner block, and the
-// place of each, which depends on nothing outside the function.
+// place of each, which depends on nothing outside the function. The
+// freestanding program is built on every machine.
 func TestDebugVars(t *testing.T) {
-	nativeOnly(t)
-	app := varsModule(t, t.TempDir())
-	program, _ := cachedBuild(t, Options{Dir: app, Debug: true})
-	f, err := elf.NewFile(bytes.NewReader(program))
+	t.Run("hosted", func(t *testing.T) {
+		nativeOnly(t)
+		debugVars(t, "package main\n"+varsProgram+"\nfunc main() {\n\tprintln(area(Point{3, 4}, 2))\n}\n", Options{})
+	})
+	t.Run("freestanding", func(t *testing.T) {
+		debugVars(t, freeHook+varsProgram+"\n//vare:export\nfunc kmain() int { return area(Point{3, 4}, 2) }\n", Options{Target: TargetFreestanding, Entry: "kmain"})
+	})
+}
+
+// debugVars builds the program with the options, and checks what the debug
+// information says of its function area.
+func debugVars(t *testing.T, program string, opts Options) {
+	t.Helper()
+	opts.Dir = t.TempDir()
+	write(t, opts.Dir, ModFile, "module mod\n")
+	write(t, opts.Dir, "main.vare", program)
+	opts.Debug = true
+	debug, _ := cachedBuild(t, opts)
+	f, err := elf.NewFile(bytes.NewReader(debug))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -357,7 +362,8 @@ func TestDebugVars(t *testing.T) {
 		}
 	}
 	// Without debug information the program has none of it.
-	plain, _ := cachedBuild(t, Options{Dir: app})
+	opts.Debug = false
+	plain, _ := cachedBuild(t, opts)
 	if len(debugSections(t, plain)) != 0 {
 		t.Error("a build without debug information has sections")
 	}

@@ -3,6 +3,7 @@ package build
 import (
 	"bytes"
 	"debug/elf"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/hosttest"
+	"github.com/rm4n0s/varemara/internal/obj"
 )
 
 // freeMain is a freestanding program. It imports packages of every kind that
@@ -508,7 +510,8 @@ _start:
 `
 
 // TestFreestandingEntry builds an executable with its entry and its address
-// given. This machine runs it, since the entry asks Linux to end it.
+// given. This machine runs it when it is Linux on x86-64, since the entry asks
+// Linux to end it. What cannot be written is an error with its tag and route.
 func TestFreestandingEntry(t *testing.T) {
 	dir := asmProgram(t, map[string]string{"main.vare": freeHook + "\n//vare:export\nfunc kmain() int32 { return 5 }\n", "entry_amd64.s": entryAsm})
 	bin := filepath.Join(t.TempDir(), "kernel")
@@ -544,6 +547,43 @@ func TestFreestandingEntry(t *testing.T) {
 	appErr, ok := errors.FromError(err)
 	if !ok || !appErr.HasRoute("Build->buildFreestanding->Compile->compile->linker.resolve.UndefinedSymbol") {
 		t.Errorf("an entry that nobody defines: %v", err)
+	}
+
+	opts := Options{Dir: dir, Output: "/no/such/directory/kernel", Backend: BackendNative, Target: TargetFreestanding, Entry: "_start"}
+	_, err = Build(opts)
+	wantError(t, err, obj.TagExeWriteFailed, "Build->buildFreestanding->writeExecutable->writeProgram.ExeWriteFailed")
+	opts.Output, opts.Keep = bin, filepath.Join(write(t, t.TempDir(), "file", "in the way"), "sub")
+	_, err = Build(opts)
+	wantError(t, err, TagKeepWriteFailed, "Build->buildFreestanding->keepImage.KeepWriteFailed")
+	opts.Output, opts.Keep, opts.Entry = "/no/such/directory/kernel.o", "", ""
+	_, err = Build(opts)
+	wantError(t, err, obj.TagObjectWriteFailed, "Build->buildFreestanding.ObjectWriteFailed")
+}
+
+// TestFreestandingCPU builds a program with an instruction for cryptography
+// that x86-64 has: the target decides about it, and not the machine of the
+// compiler, so the program is the same on every one.
+func TestFreestandingCPU(t *testing.T) {
+	const program = `
+//vare:export
+//vare:cpu %s
+func kmain(a, b *simd.U64x2) { *a = simd.CLMul(*a, *b, 0) }
+`
+	pclmulqdq := []byte{0x0f, 0x3a, 0x44}
+	for feature, want := range map[string]bool{"pclmul": true, "pmull": false} {
+		dir := asmProgram(t, map[string]string{"main.vare": strings.Replace(freeHook, "main\n", "main\n\nimport \"simd\"\n", 1) + fmt.Sprintf(program, feature)})
+		bin := filepath.Join(t.TempDir(), "kernel")
+		res, err := Build(Options{Dir: dir, Output: bin, Backend: BackendNative, Target: TargetFreestanding, Entry: "kmain"})
+		if err != nil || res.Diags.Len() > 0 {
+			t.Fatalf("%s: %v\n%s", feature, err, diagnostics(t, res.Set, res.Diags))
+		}
+		data, err := os.ReadFile(bin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := bytes.Contains(data, pclmulqdq); got != want {
+			t.Errorf("//vare:cpu %s: the program has the instruction pclmulqdq: %v, want %v", feature, got, want)
+		}
 	}
 }
 
