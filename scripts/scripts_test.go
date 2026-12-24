@@ -1238,7 +1238,8 @@ func TestAudit(t *testing.T) {
 }
 
 // TestAuditOnly: a run of some packages compares no sets, so it does not build
-// the tests of every package to name them.
+// the tests of every package to name them. It has no compilers of C, which vet does
+// not need: TestAudit has the check of their sanitizers.
 func TestAuditOnly(t *testing.T) {
 	t.Parallel()
 	for _, tool := range []string{"timeout", "git", "go"} {
@@ -1262,7 +1263,7 @@ func TestAuditOnly(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cmd := exec.Command("bash", "audit-std.sh", "-root", dir, "-out", filepath.Join(dir, "out"), "-varemara", compiler, "-memory", "0", "-jobs", "1", "-modes", "vet", "-only", "^a$")
+	cmd := exec.Command("bash", "audit-std.sh", "-root", dir, "-out", filepath.Join(dir, "out"), "-varemara", compiler, "-gcc", "no-gcc", "-clang", "no-clang", "-memory", "0", "-jobs", "1", "-modes", "vet", "-only", "^a$")
 	cmd.Env = append(os.Environ(), "CALLS="+calls)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
@@ -1272,7 +1273,7 @@ func TestAuditOnly(t *testing.T) {
 	}
 	// No package at all is a mistake of the call, and not an audit that passed.
 	none := filepath.Join(dir, "none")
-	cmd = exec.Command("bash", "audit-std.sh", "-root", dir, "-out", none, "-varemara", compiler, "-memory", "0", "-jobs", "1", "-modes", "vet", "-only", "^c$")
+	cmd = exec.Command("bash", "audit-std.sh", "-root", dir, "-out", none, "-varemara", compiler, "-gcc", "no-gcc", "-clang", "no-clang", "-memory", "0", "-jobs", "1", "-modes", "vet", "-only", "^c$")
 	cmd.Env = append(os.Environ(), "CALLS="+calls)
 	out, err := cmd.CombinedOutput()
 	if code := cmd.ProcessState.ExitCode(); code != 2 || !strings.Contains(string(out), "no package whose name matches ^c$ below ") {
