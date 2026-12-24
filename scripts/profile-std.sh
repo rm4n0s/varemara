@@ -21,7 +21,8 @@
 # as a difference. -jobs N asks about N packages at a time, 2 without it.
 #
 # Exit code: 0; 1 when -check finds a difference; 2 when a package could not be
-# looked at, or the usage is wrong.
+# looked at, or the usage is wrong; 77 on a machine that the native backend does
+# not write programs for, which cannot be asked.
 set -u
 . "$(dirname "$0")/portable.sh"
 need go git
@@ -51,6 +52,10 @@ compiler=${VAREMARA:-}
 if [ -z "$compiler" ]; then
 	compiler=$work/varemara
 	(cd "$repo" && go build -o "$compiler" ./cmd/varemara) || exit 2
+fi
+if ! on_linux && ! has_native "$compiler"; then
+	echo "profile-std.sh: not done: the native backend writes no programs for this machine" >&2
+	exit 77
 fi
 
 # The rows of the packages end in the column of the rule.

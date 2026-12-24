@@ -1924,10 +1924,17 @@ func TestReproCompare(t *testing.T) {
 	}
 }
 
-// stubGo is a go command that builds a stub in place of the compiler, and is
-// the real one for everything else.
+// stubGo is a go command that builds a stub in place of the compiler, or of each
+// command when the output is a directory, and is the real one for everything else.
 const stubGo = `#!/bin/sh
-if [ "$1" = build ]; then cp "$STUB" "$3"; exit; fi
+case "$1 $3" in
+"build "*/)
+	dir=$3
+	shift 3
+	for command; do cp "$STUB" "$dir${command##*/}" || exit; done
+	exit ;;
+"build "*) cp "$STUB" "$3"; exit ;;
+esac
 exec "$REAL_GO" "$@"
 `
 

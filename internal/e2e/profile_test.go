@@ -12,7 +12,7 @@ import (
 )
 
 // profileStd runs scripts/profile-std.sh with the compiler and the arguments given, and
-// returns what it writes and its exit code.
+// returns what it writes and its exit code. It skips the test where the script cannot ask.
 func profileStd(t *testing.T, compiler string, args ...string) (string, int) {
 	t.Helper()
 	cmd := exec.Command("../../scripts/profile-std.sh", args...)
@@ -20,6 +20,9 @@ func profileStd(t *testing.T, compiler string, args ...string) (string, int) {
 	out, err := cmd.CombinedOutput()
 	if cmd.ProcessState == nil {
 		t.Fatal(err)
+	}
+	if cmd.ProcessState.ExitCode() == 77 {
+		t.Skipf("%s", strings.TrimSpace(string(out)))
 	}
 	return string(out), cmd.ProcessState.ExitCode()
 }
