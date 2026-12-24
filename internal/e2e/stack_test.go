@@ -81,8 +81,8 @@ func TestStackUsed(t *testing.T) {
 		{"clang-checked", "clang", []string{"-cc", "clang", "-checked"}},
 	} {
 		t.Run(v.name, func(t *testing.T) {
-			if strings.HasPrefix(v.name, "native") && !testutil.Native() {
-				t.Skip("the native backend writes no program for this machine")
+			if strings.HasPrefix(v.name, "native") {
+				testutil.NeedNative(t)
 			}
 			if v.cc != "" {
 				testutil.NeedCC(t, v.cc)

@@ -182,8 +182,8 @@ func TestAnomalies(t *testing.T) {
 		}
 		for _, backend := range backends {
 			t.Run(a.name+"/"+backend, func(t *testing.T) {
-				if backend == "native" && !testutil.Native() {
-					t.Skip("the native backend writes programs for linux/amd64 alone")
+				if backend == "native" {
+					testutil.NeedNative(t)
 				}
 				if backend == "c" {
 					testutil.NeedCC(t)
@@ -426,9 +426,7 @@ func processesGone(t *testing.T, text string) {
 // built again, whatever part of the entry is damaged.
 // covers: VR-2110
 func TestDamagedCache(t *testing.T) {
-	if !testutil.Native() {
-		t.Skip("the cache has the programs of the native backend")
-	}
+	testutil.NeedNative(t) // its programs alone are in the cache
 	compiler, root := testutil.BuildCompiler(t), t.TempDir()
 	module := filepath.Join(root, "module")
 	if err := os.MkdirAll(module, 0o755); err != nil {
@@ -486,9 +484,7 @@ func TestDamagedCache(t *testing.T) {
 // to write leaves the one from before.
 // covers: VR-3278 VR-3281
 func TestSignalsOfARun(t *testing.T) {
-	if !testutil.Native() {
-		t.Skip("the program is built with the native backend")
-	}
+	testutil.NeedNative(t)
 	compiler := testutil.BuildCompiler(t)
 	const counts = "\nmode: statement\n"
 	program := func(ends string) string {

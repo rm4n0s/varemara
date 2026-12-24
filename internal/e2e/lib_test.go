@@ -62,8 +62,8 @@ func TestLibraries(t *testing.T) {
 					t.Run(e.Name()+"/"+way.name+"-"+kind, func(t *testing.T) {
 						t.Parallel()
 						testutil.NeedCC(t, way.cc)
-						if way.flags[1] == "native" && !testutil.Native() {
-							t.Skip("the native backend does not write libraries for this machine")
+						if way.flags[1] == "native" {
+							testutil.NeedNative(t)
 						}
 						tryLibrary(t, compiler, filepath.Join(libDir, e.Name()), name, kind, []string{way.cc}, way.flags, way.c, nil)
 					})
@@ -261,9 +261,7 @@ func checkSymbols(t *testing.T, library, header string) {
 // one behind that nothing asks for, which the start may be.
 // covers native: VR-3309 VR-3311
 func TestLibraryReaches(t *testing.T) {
-	if !testutil.Native() {
-		t.Skip("the native backend does not write libraries for this machine")
-	}
+	testutil.NeedNative(t)
 	testutil.NeedCC(t, "gcc")
 	compiler, out := testutil.BuildCompiler(t), t.TempDir()
 	cmd := exec.Command(compiler, "build", "-backend", "native", "-lib", "static", "-o", filepath.Join(out, "libtally.a"), "./tally")
