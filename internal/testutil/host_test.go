@@ -169,8 +169,9 @@ func TestVariantNames(t *testing.T) {
 	}
 }
 
-// TestHasRuntime: a system has the runtime when std/runtime has files for it
-// over the C library, and Linux always.
+// TestHasRuntime: a machine with a processor for arm64 has the runtime when
+// std/runtime has files for its system over the C library, for every processor or
+// for that one, and with Linux always.
 func TestHasRuntime(t *testing.T) {
 	library := func(names ...string) fstest.MapFS {
 		files := fstest.MapFS{"runtime/os_libc.vare": {}}
@@ -188,15 +189,16 @@ func TestHasRuntime(t *testing.T) {
 		{"a Mac without a layer", "darwin", library("os_linux.vare", "consts_darwin.vare", "types_darwin_arm64.vare"), false},
 		{"a Mac with a layer", "darwin", library("os_libc_darwin.vare"), true},
 		{"a layer for a processor", "darwin", library("os_libc_darwin_arm64.vare"), true},
+		{"a layer for another processor", "darwin", library("os_libc_darwin_amd64.vare"), false},
 		{"the layer of another system", "freebsd", library("os_libc_darwin.vare"), false},
 		{"a file that is no source", "darwin", library("os_libc_darwin.md"), false},
 	} {
-		got, err := hasRuntime(tt.files, tt.goos)
+		got, err := hasRuntime(tt.files, tt.goos, "arm64")
 		if err != nil || got != tt.want {
 			t.Errorf("%s: %t and %v, want %t", tt.name, got, err, tt.want)
 		}
 	}
-	if _, err := hasRuntime(fstest.MapFS{}, "darwin"); err == nil {
+	if _, err := hasRuntime(fstest.MapFS{}, "darwin", "arm64"); err == nil {
 		t.Error("a library without a runtime is no error")
 	}
 }
