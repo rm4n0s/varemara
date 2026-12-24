@@ -14,7 +14,8 @@ import (
 // gameRecording is a recording of a small game.
 const gameRecording = "../../testdata/vtest/10.7-compat/go-game.destiny"
 
-// destinyOnly skips a test where the command would be built through C.
+// destinyOnly skips a test where the command would be built through C: such a
+// program has no place in the cache.
 func destinyOnly(t *testing.T) {
 	t.Helper()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
@@ -84,7 +85,6 @@ func TestDestinyWithoutCache(t *testing.T) {
 // TestDestinyErrors checks the errors of the compiler by their routes.
 // covers: VR-1411
 func TestDestinyErrors(t *testing.T) {
-	destinyOnly(t)
 	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "none"))
 	code, err := dispatch([]string{"destiny", gameRecording}, &bytes.Buffer{}, &bytes.Buffer{})
 	appErr, ok := errors.FromError(err)

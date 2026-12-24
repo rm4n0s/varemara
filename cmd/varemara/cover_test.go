@@ -13,7 +13,6 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/lower"
-	"github.com/rm4n0s/varemara/internal/testutil"
 )
 
 // coverStd is a profile of RuneLen of the library (std/unicode/utf8), whose
@@ -462,9 +461,6 @@ func onPanic(msg *byte, n uintptr) {
 // symbols, files that cannot be read, and a table that no section has.
 // covers: VR-1961 VR-1962
 func TestCoverRaw(t *testing.T) {
-	if !testutil.Native() {
-		t.Skip("the native backend writes no program for this machine")
-	}
 	tmp := t.TempDir()
 	dir := filepath.Join(tmp, "lib")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -492,9 +488,9 @@ func TestCoverRaw(t *testing.T) {
 	if want := "mode: statement\nlib/lib.vare:5.2,7.3 1 1\nlib/lib.vare:6.3,6.11 1 2\nlib/lib.vare:8.2,8.14 1 0\nlib/lib.vare:13.2,14.3 1 1\n"; code != exitOK || stdout != want {
 		t.Errorf("exit %d, %s\n%s\nwant\n%s", code, stderr, stdout, want)
 	}
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
+	bare := filepath.Join(tmp, "bare.elf")
+	if code, _, stderr := runCommand("build", "-target", "freestanding/amd64", "-backend", "native", "-entry", "twice", "-o", bare, dir); code != exitOK {
+		t.Fatalf("build: %s", stderr)
 	}
 	for _, tt := range []struct {
 		name  string
@@ -502,7 +498,7 @@ func TestCoverRaw(t *testing.T) {
 		route string
 	}{
 		{"three counters of four", []string{"-raw", write("three", 1, 2, 0), elf}, "cmdCover->coverRaw.CoverRawSize"},
-		{"an executable without counters", []string{"-raw", write("none"), self}, "cmdCover->coverRaw.CoverRawSymbol"},
+		{"an executable without counters", []string{"-raw", write("none"), bare}, "cmdCover->coverRaw.CoverRawSymbol"},
 		{"bytes that are not there", []string{"-raw", filepath.Join(tmp, "nothing"), elf}, "cmdCover->coverRaw.CoverRawRead"},
 		{"an executable that is no ELF file", []string{"-raw", write("four", 1, 2, 0, 1), write("four", 1, 2, 0, 1)}, "cmdCover->coverRaw.CoverRawRead"},
 		{"one file", []string{"-raw", elf}, "cmdCover.CoverUsage"},

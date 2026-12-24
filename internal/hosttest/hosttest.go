@@ -120,6 +120,17 @@ func OpenCC(t testing.TB, cc string) string {
 	return script
 }
 
+// SetOpenCC makes the C compiler that a build finds by itself (the variable CC)
+// the one of OpenCC, for a test that builds programs and does not run them.
+// Where programs run nothing changes.
+func SetOpenCC(t testing.TB) {
+	t.Helper()
+	if runtime.GOOS != "darwin" || HasRuntime(t) {
+		return
+	}
+	t.Setenv("CC", OpenCC(t, "clang"))
+}
+
 // MissingCC says why the C compiler cc cannot be used under that name, or
 // returns "": it is not installed, or it is a gcc that is clang, as on a Mac.
 func MissingCC(cc string) string {

@@ -20,6 +20,7 @@ const exitDiagnostics = 1
 // and the same exit code. "dump types" does everything that "dev check" does: the rules of the
 // loader (a cycle of imports, a package internal) and the check of routes (vare/routes).
 func TestErrorPrograms(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	env := loadEnv(t, compiler)
 	dump := buildDump(t, compiler, env)

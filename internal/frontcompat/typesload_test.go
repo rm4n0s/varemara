@@ -75,6 +75,7 @@ func loadPrograms(t *testing.T) []string {
 // diagnostic, "dump types <path>" writes what "varemara dev check -types <path>" writes: the
 // type of every expression of the packages of the program's module, by position.
 func TestTypesLoad(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	env := loadEnv(t, compiler)
 	dump := buildDump(t, compiler, env)
@@ -136,6 +137,7 @@ var typesPrograms = []struct{ name, path string }{
 // the text of the golden file under testdata/types, and that this is what the compiler's
 // "varemara dev check -types" writes (run with -update-types to write the files).
 func TestTypesGolden(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	env := loadEnv(t, compiler)
 	dump := buildDump(t, compiler, env)
@@ -223,6 +225,7 @@ func compilerProgramText(compiler string, env []string, dir, path string) (strin
 // that reach what a program of one file does not (several packages, the package unsafe, the
 // package simd, methods and routes across packages).
 func TestTypesPrograms(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	env := loadEnv(t, compiler)
 	dump := buildDump(t, compiler, env)

@@ -11,6 +11,7 @@ import (
 // function of the library with its comment and what it can't do, a name that does not exist,
 // and a call that is wrong.
 func TestDocCommand(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	env := testutil.CompilerEnv(compiler)
 	docRun := func(args ...string) outcome {

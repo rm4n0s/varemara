@@ -32,7 +32,7 @@ func asmProgram(t *testing.T, files map[string]string) string {
 // TestAssemblyMistakes has programs whose assembly files are wrong: the diagnostics are the same with both backends.
 // covers: VR-0023 VR-1182 VR-1185 VR-1186 VR-1188
 func TestAssemblyMistakes(t *testing.T) {
-	nativeOnly(t)
+	backends := hostBackends(t)
 	if _, err := FindCC(""); err != nil {
 		t.Skip("no C compiler is installed")
 	}
@@ -55,7 +55,7 @@ func TestAssemblyMistakes(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := asmProgram(t, tt.files)
-			for _, backend := range []string{BackendNative, BackendC} {
+			for _, backend := range backends {
 				res, err := Build(Options{Dir: dir, Output: filepath.Join(t.TempDir(), "app"), Backend: backend})
 				if err != nil {
 					t.Fatalf("%s: %v", backend, err)
