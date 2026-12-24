@@ -48,6 +48,7 @@ What is different on a Mac:
 | `evidence.sh` | what needs QEMU, `clang-tidy` or `systemd-run` is not done, and stands in the summary with that reason. The changes of the backends are held to their memory as `mutants.sh` does it, so those of `internal/cgen`, which need `-memory 0`, are not done. It is no evidence for Linux |
 | `coverage-runtime.sh` | ends with 77: its ways are the layers of the runtime on Linux, and `uncovered.tsv` is the list of those. `-from` reads the profiles of a run on Linux, and `-write` needs a `-list` of its own |
 | `validator-alone.sh native`, `check-faults.sh` | the validator knows the native code for x86-64 alone, which the compiler does not write there: the first logs `failed`, for the compiler, and the second ends with 77 |
+| `validation.sh` | ends with 77, since the validator knows the native code for x86-64 on Linux alone; the lines `c:` that it prints before are of the C for macOS, which `TestEveryC` compares there with `clang` |
 | `profile-std.sh` | ends with 77 while there is no native backend for the machine, since it asks about both backends |
 | `examples/safety/run.sh`, `run-c.sh` | need `qemu-system-x86_64` and end with 2 without it |
 | `trace.sh` | leaves `docs/qualification/TRACE.md`, which is of a run on Linux, as it is, and writes the one of the Mac to `<git dir>/trace/TRACE.md`: the tests that a Mac skips cover nothing |
