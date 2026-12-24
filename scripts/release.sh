@@ -17,6 +17,7 @@
 #
 # The variable GO names the Go command, as for scripts/build.sh.
 set -eu
+. "$(dirname "$0")/portable.sh"
 
 usage() {
     echo 'usage: scripts/release.sh [-o directory] [-targets "linux/amd64 ..."] <version>' >&2
@@ -56,6 +57,7 @@ case $out in
 *) out=$PWD/$out ;;
 esac
 
+need git
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 out=${out:-$root/release/$version}
@@ -67,7 +69,7 @@ tagged=$(git rev-parse -q --verify "refs/tags/v$version^{commit}") || fail "ther
 
 work=$(mktemp -d)
 # The directory of Go's cache has files that cannot be written to.
-trap 'chmod -R u+w "$work"; rm -rf "$work"' EXIT
+at_exit 'chmod -R u+w "$work"; rm -rf "$work"'
 trap 'exit 1' INT TERM
 
 commands=varemara
@@ -109,8 +111,9 @@ for file in "$work/first"/*; do
     cmp -s "$file" "$work/second/$name" || fail "$name is not the same when it is built twice: there is no release"
 done
 
-(cd "$work/first" && sha256sum -- * > SHA256SUMS)
+(cd "$work/first" && sha256 -- * > SHA256SUMS)
 mkdir -p "$(dirname "$out")"
 mv "$work/first" "$out"
 chmod 755 "$out"
 echo "release $version: $(ls "$out" | grep -vc SHA256SUMS) files, each built twice with the same bytes, in $out"
+finish

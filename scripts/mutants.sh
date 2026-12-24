@@ -61,10 +61,6 @@ command=
 while [ $# -gt 0 ]; do
 	case $1 in
 	-record | -again)
-		if [ "$1" = -record ] && ! on_linux; then
-			echo "mutants.sh: the table of docs/qualification/MUTATION.md is of runs on Linux, and here some tests are skipped: no -record" >&2
-			exit 2
-		fi
 		flags+=("$1")
 		shift
 		;;
@@ -95,7 +91,13 @@ while [ $# -gt 0 ]; do
 	esac
 done
 [ "$jobs" -gt 0 ] || jobs=1
-[ -z "$command" ] || [[ " ${flags[*]-} " != *' -record '* ]] || usage
+if [[ " ${flags[*]-} " == *' -record '* ]]; then
+	[ -z "$command" ] || usage
+	if ! on_linux; then
+		echo "mutants.sh: the table of docs/qualification/MUTATION.md is of runs on Linux, and here some tests are skipped: no -record" >&2
+		exit 2
+	fi
+fi
 
 below=
 packages=() # what is changed, when that is not the package and what is below it

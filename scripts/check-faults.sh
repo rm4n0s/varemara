@@ -10,6 +10,7 @@
 # difference is not reported, and ends with 77 when the test was skipped: this machine does not run
 # what the native backend writes. The last line says so.
 set -eu
+. "$(dirname "$0")/portable.sh"
 usage() {
 	echo "usage: scripts/check-faults.sh [-sample N] [-list FILE] [flags of go test...]" >&2
 	exit 2
@@ -26,15 +27,16 @@ while :; do
 		;;
 	-list)
 		[ -n "${2:-}" ] || usage
-		list=$(realpath -m "$2") # the test runs in the directory of its package
+		list=$(absolute "$2") # the test runs in the directory of its package
 		;;
 	*) break ;;
 	esac
 	shift 2
 done
 cd "$(dirname "$0")/.."
+need go
 out=$(mktemp)
-trap 'rm -f "$out"' EXIT
+at_exit 'rm -f "$out"'
 code=0
 go test -v -count=1 -timeout 0 "$@" ./check/native -run '^TestFaults$' -every-fault "$every" -fault-list "$list" > "$out" 2>&1 || code=1
 sed -n 's/^ *faults_test\.go:[0-9]*: //p' "$out"
@@ -44,4 +46,5 @@ if grep -q '^--- SKIP: TestFaults' "$out"; then
 fi
 grep -q '^--- PASS: TestFaults' "$out" || { [ $code -ne 0 ] || echo "check-faults.sh: the test did not run" >&2; code=1; }
 [ $code -eq 0 ] || grep -v 'faults_test\.go' "$out" >&2
-exit $code
+[ $code -eq 0 ] || exit $code
+finish

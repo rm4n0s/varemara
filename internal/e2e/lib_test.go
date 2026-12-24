@@ -63,10 +63,10 @@ func TestLibraries(t *testing.T) {
 				for _, kind := range build.LibraryKinds() {
 					t.Run(e.Name()+"/"+way.name+"-"+kind, func(t *testing.T) {
 						t.Parallel()
-						testutil.NeedCC(t, way.cc)
 						if way.flags[1] == "native" {
 							testutil.NeedNative(t)
 						}
+						testutil.NeedCC(t, way.cc)
 						tryLibrary(t, compiler, filepath.Join(libDir, e.Name()), name, kind, []string{way.cc}, way.flags, way.c, nil)
 					})
 				}

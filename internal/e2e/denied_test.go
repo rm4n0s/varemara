@@ -77,10 +77,11 @@ func deniedCases(t *testing.T) []deniedCase {
 // buildDeny builds the tool that refuses system calls and returns its path.
 func buildDeny(t *testing.T) string {
 	t.Helper()
-	testutil.NeedCC(t, "gcc")
+	// The system first: where it is another one, no gcc helps.
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("the tool that refuses system calls is for Linux on x86-64")
+		t.Skipf("the tool that refuses system calls is for Linux on x86-64, and this machine is %s/%s", runtime.GOOS, runtime.GOARCH)
 	}
+	testutil.NeedCC(t, "gcc")
 	tool := filepath.Join(t.TempDir(), "deny")
 	cmd := exec.Command("gcc", "-std=gnu11", "-O1", "-Wall", "-Wextra", "-Werror", "-o", tool, filepath.Join(deniedDir, "tool", "deny.c"))
 	if out, err := cmd.CombinedOutput(); err != nil {

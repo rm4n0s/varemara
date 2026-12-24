@@ -82,7 +82,7 @@ One reason was wrong until 2026-12-24: `internal/native/amd64/gen.go#294` (a pla
 | `internal/asm/asm.go#302` | `0 to 1` | the value stands beside a false, and no caller reads it then |
 | `internal/asm/asm.go#309` | `0 to 1` | the value stands beside a false, and no caller reads it then |
 | `internal/asm/asm.go#337` | `without the statement` | there is a diagnostic already, so the bytes that follow are thrown away |
-| `internal/asm/asm.go#343` | `without the statement` | there is a diagnostic already, and the bytes that follow it are thrown away |
+| `internal/asm/asm.go#343` | `without the statement` | there is a diagnostic already, so the bytes that follow are thrown away |
 | `internal/asm/asm.go#346` | `without the statement` | there is a diagnostic already, so the bytes that follow are thrown away |
 | `internal/asm/asm.go#355` | `without the statement` | there is a diagnostic already, so the bytes that follow are thrown away |
 | `internal/asm/parse.go#15` | `the condition is true` | after the end of a line the parser reads no other token of it |
@@ -688,9 +688,9 @@ One reason was wrong until 2026-12-24: `internal/native/amd64/gen.go#294` (a pla
 | `check/lowered/read.go#1035` | `1 to 2` | every number below 0 says that there is none |
 | `check/lowered/read.go#1041` | `the condition is false` | what follows makes a field or finds a second mistake, and the first one stays |
 | `check/lowered/read.go#1079` | `the condition is false` | behind a mistake the line is at its end, where the next lines give the same value and the first mistake stays |
-| `check/lowered/read.go#1094` | `the condition is false` | what follows makes a value or finds a second mistake, the first one stays, and the value is used by nobody |
+| `check/lowered/read.go#1094` | `the condition is false` | what follows makes a value or finds a second mistake, the first one stays, and nobody uses the value |
 | `check/lowered/read.go#1112` | `the condition is false` | what follows makes a value or finds a second mistake, the first one stays, and nobody uses the value |
-| `check/lowered/read.go#1128` | `the condition is false` | what follows makes a value or finds a second mistake, the first one stays, and the value is used by nobody |
+| `check/lowered/read.go#1128` | `the condition is false` | what follows makes a value or finds a second mistake, the first one stays, and nobody uses the value |
 | `check/lowered/read.go#1146` | `the condition is false` | what follows makes a value or finds a second mistake, the first one stays, and nobody uses the value |
 | `check/lowered/read.go#1192` | `the condition is false` | what follows makes a value or finds a second mistake, the first one stays, and nobody uses the value |
 | `check/lowered/read.go#1288` | `the condition is false` | what follows reads a number or finds a second mistake, the first one stays, and nobody uses the value |

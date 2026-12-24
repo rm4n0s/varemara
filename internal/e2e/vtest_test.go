@@ -5,6 +5,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"sort"
@@ -294,13 +295,12 @@ var linuxAsks = []string{`"/proc/`, `"--ppid"`}
 // linuxAsks, and what becomes of them on another system: most of them pass there
 // without a check, and TestVaremaraTests says it in its log
 // (docs/IMPLEMENTATION.md, step 50.1). The files are named from the directory
-// of their package, whose name is in front.
+// of their package, whose name is in front. A file that only a build for Linux has
+// (linuxFile) is none of them.
 var linuxTests = map[string]string{
 	"std/os/left_test.vare":                    "TestHostname does not compare the name with the one that the kernel says",
 	"std/os/os_test.vare":                      "TestReadFileProc reads no file whose size is said to be 0, and logs that it is skipped",
 	"std/os/root_escape_test.vare":             "TestRootDescriptors does not count the open descriptors, and logs that it is skipped",
-	"std/os/signal/exec_test.vare":             "TestSignalsOfAStartedProgram, which reads the signals of a thread and of a program in /proc, fails",
-	"std/os/signal/varemara_test.vare":         "the tests that count the threads and the descriptors find none, and those that wait for one more fail",
 	"std/thread/pool_test.vare":                "the test of the arena of a task does not measure how much memory the program takes",
 	"tools/internal/workdir/workdir_test.vare": "nothing is left out: no system lets a program make a directory below /proc/no",
 	"tools/fuzz/main_test.vare":                "ps refuses the flag --ppid, and no process that a worker left behind is found",
@@ -308,13 +308,29 @@ var linuxTests = map[string]string{
 	"tools/play/play_test.vare":                "a process that was left behind is taken for one that has ended",
 }
 
-// uncheckedOn returns what the tests of the package with the name given do not
-// check on the system goos because it is not Linux, a line for each file, sorted.
-func uncheckedOn(name, goos string) []string {
+// linuxFile finds the name of a test file that only a build for Linux has (SPEC §23.2).
+var linuxFile = regexp.MustCompile(`_linux(_amd64|_arm64)?_test\.vare$`)
+
+// uncheckedOn returns what the tests of the package with the name and the directory
+// given do not check on the system goos because it is not Linux, a line for each file,
+// sorted: the files of linuxTests, and those with tests that only a build for Linux has.
+func uncheckedOn(t *testing.T, name, dir, goos string) []string {
+	t.Helper()
 	if goos == "linux" {
 		return nil
 	}
 	var list []string
+	for _, file := range testFiles(t, dir) {
+		if base := filepath.Base(file); linuxFile.MatchString(base) {
+			if tests := testNames.FindAllSubmatch(readFile(t, file), -1); len(tests) > 0 {
+				line := name + "/" + base + " is built for Linux alone, and this system is " + goos + ": not run:"
+				for _, test := range tests {
+					line += " " + string(test[1])
+				}
+				list = append(list, line)
+			}
+		}
+	}
 	for file, what := range linuxTests {
 		if path.Dir(file) == name {
 			list = append(list, file+" asks for something of Linux, and this system is "+goos+": "+what)
@@ -324,9 +340,23 @@ func uncheckedOn(name, goos string) []string {
 	return list
 }
 
+// testNames finds the tests of a file.
+var testNames = regexp.MustCompile(`(?m)^func (Test\w+)\(`)
+
+// testFiles returns the test files of the package in dir.
+func testFiles(t *testing.T, dir string) []string {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(dir, "*"+build.TestSuffix))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
+}
+
 // TestLinuxAsks: the test files of the packages that TestVaremaraTests runs and
 // that have one of linuxAsks are those of linuxTests, so that a new one is noticed
-// on Linux, where it passes, and not on another system only.
+// on Linux, where it passes, and not on another system only. What only a build for
+// Linux has is said with the names of its tests.
 func TestLinuxAsks(t *testing.T) {
 	dirs, passing := testedPackages(t)
 	found := map[string]bool{}
@@ -335,13 +365,9 @@ func TestLinuxAsks(t *testing.T) {
 		if !mustPass {
 			name = "vtest/" + filepath.Base(dir)
 		}
-		files, err := filepath.Glob(filepath.Join(dir, "*"+build.TestSuffix))
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, file := range files {
+		for _, file := range testFiles(t, dir) {
 			source := string(readFile(t, file))
-			if !slices.ContainsFunc(linuxAsks, func(ask string) bool { return strings.Contains(source, ask) }) {
+			if linuxFile.MatchString(file) || !slices.ContainsFunc(linuxAsks, func(ask string) bool { return strings.Contains(source, ask) }) {
 				continue
 			}
 			file = name + "/" + filepath.Base(file)
@@ -356,12 +382,24 @@ func TestLinuxAsks(t *testing.T) {
 			t.Errorf("linuxTests has %s, which is no test file with one of %q", file, linuxAsks)
 		}
 	}
-	if got := uncheckedOn("std/os", "linux"); got != nil {
-		t.Errorf("not checked on Linux: %q", got)
-	}
-	got := uncheckedOn("std/os", "darwin")
-	if len(got) != 3 || !strings.HasPrefix(got[0], "std/os/left_test.vare asks for something of Linux, and this system is darwin: ") {
-		t.Errorf("not checked in std/os on macOS: %q, want a line for each of its three files", got)
+	const starts = " asks for something of Linux, and this system is darwin: "
+	for _, tt := range []struct {
+		name, goos string
+		want       []string // how each line starts
+	}{
+		{"std/os", "linux", nil},
+		{"std/os", "darwin", []string{
+			"std/os/layer_linux_test.vare is built for Linux alone, and this system is darwin: not run: Test",
+			"std/os/left_test.vare" + starts, "std/os/os_test.vare" + starts, "std/os/root_escape_test.vare" + starts,
+		}},
+		// Its file for Linux has no test, and macOS has one of its own.
+		{"std/os/signal", "darwin", nil},
+		{"std/thread", "darwin", []string{"std/thread/pool_test.vare" + starts}},
+	} {
+		got := uncheckedOn(t, tt.name, filepath.Join("../..", tt.name), tt.goos)
+		if !slices.EqualFunc(got, tt.want, strings.HasPrefix) {
+			t.Errorf("not checked in %s on %s: %q, want lines that start with %q", tt.name, tt.goos, got, tt.want)
+		}
 	}
 }
 
@@ -463,7 +501,7 @@ func TestVaremaraTests(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 				if mustPass {
-					for _, line := range uncheckedOn(name, runtime.GOOS) {
+					for _, line := range uncheckedOn(t, name, dir, runtime.GOOS) {
 						t.Log(line)
 					}
 					list := libraryVariants(t, name, dir, variants)

@@ -21,8 +21,11 @@
 # as a difference. -jobs N asks about N packages at a time, 2 without it.
 #
 # Exit code: 0; 1 when -check finds a difference; 2 when a package could not be
-# looked at, or the usage is wrong.
+# looked at, or the usage is wrong; 77 on a machine that the native backend does
+# not write programs for, which cannot be asked.
 set -u
+. "$(dirname "$0")/portable.sh"
+need go git
 usage() { sed -n '5p' "$0" | sed 's/^# *//' >&2; exit 2; }
 repo=$(cd "$(dirname "$0")/.." && pwd) || exit 2
 readme=$repo/std/README.md
@@ -50,16 +53,20 @@ if [ -z "$compiler" ]; then
 	compiler=$work/varemara
 	(cd "$repo" && go build -o "$compiler" ./cmd/varemara) || exit 2
 fi
+if ! on_linux && ! has_native "$compiler"; then
+	echo "profile-std.sh: not done: the native backend writes no programs for this machine" >&2
+	exit 77
+fi
 
 # The rows of the packages end in the column of the rule.
 sed -n 's/^| `\([^`]*\)` | .* | `VL-[0-9]*`: .*|$/\1/p' "$readme" | grep -E -- "$only" >"$work/packages"
 [ -s "$work/packages" ] || { echo "profile-std.sh: no package of the table matches $only" >&2; exit 2; }
-sed -n '/\/cmd\//s/$/\ta program/p' "$work/packages" >"$work/found"
+awk '/\/cmd\// { print $0 "\ta program" }' "$work/packages" >"$work/found"
 grep -v /cmd/ "$work/packages" |
 	xargs -r -P "$jobs" -n 4 "$compiler" dev profile >"$work/said" 2>"$work/failed" ||
 	{ echo "profile-std.sh: a package could not be looked at:" >&2; cat "$work/failed" >&2; exit 2; }
 cat "$work/said" >>"$work/found"
-if [ "$(wc -l <"$work/found")" -ne "$(wc -l <"$work/packages")" ]; then
+if [ "$(count_lines <"$work/found")" -ne "$(count_lines <"$work/packages")" ]; then
 	echo "profile-std.sh: the compiler did not speak of every package" >&2
 	exit 2
 fi

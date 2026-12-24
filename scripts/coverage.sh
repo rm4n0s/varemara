@@ -69,6 +69,8 @@ if [ $write = 1 ] && [ -z "$floor" ] && ! on_linux; then
 	echo "coverage.sh: the floors of the repository are of the tests on Linux, and here some are skipped: give -floor FILE for others" >&2
 	exit 2
 fi
+linux_floors=
+[ -n "$floor" ] || on_linux || linux_floors=1
 floor=${floor:-$root/docs/qualification/coverage-floor.tsv}
 abs() { case $1 in /*) printf '%s\n' "$1" ;; *) printf '%s/%s\n' "$PWD" "$1" ;; esac; }
 floor=$(abs "$floor")
@@ -179,4 +181,8 @@ while IFS=$'\t' read -r p s; do
 	fi
 	printf '%-40s %6s%% %6s%s\n' "$p" "$s" "${f:--}" "$note"
 done < "$work/shares.tsv"
+# The last line is the one that evidence.sh takes for its summary.
+if [ $code = 1 ] && [ -n "$linux_floors" ]; then
+	echo "a package is below a floor or has none, and the floors are of the tests on Linux: on this machine that alone is no mistake (-floor FILE compares with others)"
+fi
 exit $code

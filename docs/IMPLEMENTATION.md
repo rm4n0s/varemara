@@ -4427,6 +4427,10 @@ M27 to M33 are done when these steps start. So a step here that changes the lang
    ```
    for p in $(cat cmd/mutants/programs.txt); do ./varemara build -backend native $(cat testdata/run/$p/flags 2>/dev/null) -o program testdata/run/$p && echo "$(sha256sum <program | cut -c1-64)  $p"; rm -f program; done | grep -vE ' (3.4-extern|17.2-callback|20.2-layout)$' | LC_ALL=C sort -k 2 | sha256sum
    ```
+   The same for `linux/arm64`, which a Mac writes since step 36.4, for the commit `7badb06e` (v0.15.0): the Mac has `0bcf5687970be3398a7a7c5ac27356e2d4175775015e7ab9f945f0c1c9524a9a` for the 27 programs, and nobody has compared it with Linux yet. In a clone of that commit on Linux this prints it when the bytes are the same (the `repro-hashes.sh` of that commit does not run with the bash of macOS, so the Mac took the script of step 50.1 there, as `repro-compare.sh -script` does):
+   ```
+   scripts/repro-hashes.sh -o hashes linux/arm64 && grep -v '^#' hashes | LC_ALL=C sort -k 2 | sha256sum
+   ```
 **Tests:** `go test ./...` on the Mac; the entry in `docs/IMPLEMENTED.md` has the list of what is skipped there and why.
 
 ### 50.2 The layer over the system's library
