@@ -144,7 +144,8 @@ func SignalEnable(s int, handler unsafe.Pointer) int {
 
 // SignalDisable gives back to the system what it did with the signal before the
 // first change (the action that the program started with: the default one, or
-// ignoring it for SIGHUP under nohup), and stops handing the signal on. It
+// ignoring it for SIGHUP under nohup), and stops handing the signal on. On macOS the
+// handler stays for some signals and does what their default is (signalStays). It
 // reports whether it gave back an action: not when this library never changed
 // that of the signal.
 func SignalDisable(s int) bool {
@@ -156,7 +157,10 @@ func SignalDisable(s int) bool {
 		h := sig.saved[s]
 		ignore = h == sigIgn
 		if signalHas(&sig.set, s) {
-			gave = osSigAction(int32(s), h, nil) == 0
+			// The handler, which a wanted signal has, does from now on what the
+			// default action does (signalForward) where it has to stay.
+			stays := h == sigDfl && signalStays>>uint(s-1)&1 != 0 && signalHas(&sig.wanted, s)
+			gave = stays || osSigAction(int32(s), h, nil) == 0
 			signalPut(&sig.set, s, !gave)
 		}
 	}
@@ -272,7 +276,7 @@ func signalForward(s int) {
 	if signalHas(&sig.changed, s) {
 		h = sig.saved[s]
 	}
-	if h == sigIgn {
+	if h == sigIgn || signalDropped>>uint(s-1)&1 != 0 {
 		return
 	}
 	if h == sigDfl {

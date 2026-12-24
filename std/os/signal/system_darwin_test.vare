@@ -4,6 +4,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"unsafe"
 )
@@ -118,4 +119,40 @@ func signalsOf(t *testing.T, text string) signalState {
 		bits[i] = n
 	}
 	return signalState{blocked: bits[0], caught: bits[1], ignored: bits[2]}
+}
+
+// TestStopWhileTheSignalComes: macOS ends a process whose handler is taken away while
+// another thread is about to run it, also for a signal that it ignores by default, so
+// the handler of such a signal stays (signalStays of the runtime). This thread
+// blocks the signal, so that it goes to the thread of the package, and stops at once.
+func TestStopWhileTheSignalComes(t *testing.T) {
+	c := newChan(1)
+	defer c.Free()
+	var before uint32
+	if e := cthreadMask(1, nil, unsafe.Pointer(&before)); e != 0 {
+		t.Fatalf("the mask of the thread: %d", e)
+	}
+	defer cthreadMask(3, unsafe.Pointer(&before), nil)
+	// The thread of the package stays, asleep, while this one is wanted.
+	other := newChan(1)
+	defer other.Free()
+	Notify(other, os.SIGUSR2)
+	defer Stop(other)
+	var spin atomic.Uint32
+	for _, sig := range [...]os.Signal{os.SIGWINCH, os.SIGURG, os.SIGIO, os.SIGCHLD, os.SIGCONT, os.SIGINFO} {
+		blocked := before | 1<<uint(sig-1)
+		for i := 0; i < 2000; i++ {
+			Notify(c, sig)
+			cthreadMask(3, unsafe.Pointer(&blocked), nil)
+			kill(sig)
+			for n := i * 13 % 2000; n > 0; n-- {
+				spin.Add(1)
+			}
+			Stop(c)
+			receive(c)
+		}
+		if Ignored(sig) {
+			t.Errorf("%v is ignored after Stop", sig)
+		}
+	}
 }
