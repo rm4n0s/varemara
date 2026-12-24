@@ -30,15 +30,17 @@ func TestInside(t *testing.T) { t.Run("x", func(t *testing.T) { mark(t) }) }
 
 func TestNone(t *testing.T) { _ = mark; other.mark(t) }
 
+func TestOther(t *testing.T) { for range list(t) { } }
+
 func helper(t *testing.T) { mark(t) }
 
 func (s suite) TestMethod(t *testing.T) { mark(t) }
 `
-	got, err := testsThatCall("mark", []byte(src))
-	if err != nil || !slices.Equal(got, []string{"TestDirect", "TestInside"}) {
+	got, err := testsThatCall([]string{"mark", "list"}, []byte(src))
+	if err != nil || !slices.Equal(got, []string{"TestDirect", "TestInside", "TestOther"}) {
 		t.Errorf("testsThatCall = %v, %v", got, err)
 	}
-	if _, err := testsThatCall("mark", []byte("no Go")); err == nil {
+	if _, err := testsThatCall([]string{"mark"}, []byte("no Go")); err == nil {
 		t.Error("a file that is no Go has no error")
 	}
 }

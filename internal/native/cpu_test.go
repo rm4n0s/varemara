@@ -27,10 +27,14 @@ func asking(t *testing.T) *lower.Program {
 // what the system says, and checks the start of a program that needs some of
 // it (SPEC §5.4, -cpu).
 func TestCPUFeatures(t *testing.T) {
-	hosttest.LinuxAMD64(t, "a program that asks for the features of its processor")
-	have, err := cpu.Host()
-	if err != nil {
-		t.Skip(err)
+	// On another machine the programs are written with the features of some
+	// processor of the target, and run skips the rest.
+	have := cpu.AVX2
+	if hosttest.RunsLinuxAMD64() {
+		var err error
+		if have, err = cpu.Host(); err != nil {
+			t.Skip(err)
+		}
 	}
 	missing := cpu.PMULL | cpu.SHA2 // which no processor of this target has
 	tests := []struct {

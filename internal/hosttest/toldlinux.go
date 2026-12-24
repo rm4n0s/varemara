@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -23,14 +24,15 @@ var hostName = regexp.MustCompile(`\bruntime\.(GOOS|GOARCH)\b`)
 // (docs/IMPLEMENTATION.md, step 50.1), and before step 34.1 a program is for the
 // machine of the compiler alone.
 //
-// The tests are those that call the function marker of their package, which skips
-// what follows it when runtime.GOOS and runtime.GOARCH are another machine. The
+// The tests are those that call one of the functions markers of their package,
+// which skip, or leave out, what builds natively when runtime.GOOS and
+// runtime.GOARCH are another machine. The
 // functions of this package ask the machine itself, so what runs a program is
 // still skipped by LinuxAMD64. On Linux on x86-64 ToldLinux has nothing to do.
-func ToldLinux(t *testing.T, marker string, dirs ...string) {
+func ToldLinux(t *testing.T, markers []string, dirs ...string) {
 	t.Helper()
 	if RunsLinuxAMD64() {
-		t.Skip("this machine is linux/amd64: " + marker + " skipped no test")
+		t.Skip("this machine is linux/amd64: no test was skipped")
 	}
 	t.Parallel()
 	var tests []string
@@ -46,7 +48,7 @@ func ToldLinux(t *testing.T, marker string, dirs ...string) {
 				t.Fatal(err)
 			}
 			if dir == "." && strings.HasSuffix(name, "_test.go") {
-				found, err := testsThatCall(marker, src)
+				found, err := testsThatCall(markers, src)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -67,7 +69,7 @@ func ToldLinux(t *testing.T, marker string, dirs ...string) {
 		}
 	}
 	if len(tests) == 0 {
-		t.Fatalf("no test calls %s", marker)
+		t.Fatalf("no test calls one of %v", markers)
 	}
 	list, err := json.Marshal(map[string]any{"Replace": replace})
 	if err != nil {
@@ -111,9 +113,9 @@ func onLinux(src string) string {
 	return text + "\nvar _ = runtime.Version\n"
 }
 
-// testsThatCall returns the names of the tests of a Go file that call the
-// function with the name given.
-func testsThatCall(name string, src []byte) ([]string, error) {
+// testsThatCall returns the names of the tests of a Go file that call one
+// of the functions with the names given.
+func testsThatCall(names []string, src []byte) ([]string, error) {
 	file, err := parser.ParseFile(token.NewFileSet(), "", src, 0)
 	if err != nil {
 		return nil, err
@@ -128,7 +130,7 @@ func testsThatCall(name string, src []byte) ([]string, error) {
 		ast.Inspect(fn, func(n ast.Node) bool {
 			if call, ok := n.(*ast.CallExpr); ok {
 				id, ok := call.Fun.(*ast.Ident)
-				calls = calls || ok && id.Name == name
+				calls = calls || ok && slices.Contains(names, id.Name)
 			}
 			return true
 		})
