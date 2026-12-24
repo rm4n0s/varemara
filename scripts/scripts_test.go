@@ -980,13 +980,23 @@ server.on("upgrade", (_, socket) => socket.destroy());
 server.listen(port, "127.0.0.1", () => require("fs").writeFileSync(process.env.STARTED, process.pid + "\n"));
 setTimeout(() => process.exit(), 60000);
 `
+	// A machine with much work: the browser is up long before the script goes on.
+	const slow = `const child = require("child_process"), start = child.spawn;
+child.spawn = (...args) => {
+	const proc = start(...args);
+	Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500);
+	return proc;
+};
+require("module").syncBuiltinESMExports();
+`
 	for _, tt := range []struct {
-		name, browser string
-		signal        bool
-		want          string
+		name, browser, before string
+		signal                bool
+		want                  string
 	}{
-		{"a signal", silent, true, "stopped by SIGTERM"},
-		{"a closed connection", closing, false, "no browser: it closed the connection"},
+		{"a signal", silent, "", true, "stopped by SIGTERM"},
+		{"a signal at once", silent, slow, true, "stopped by SIGTERM"},
+		{"a closed connection", closing, "", false, "no browser: it closed the connection"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -1000,7 +1010,11 @@ setTimeout(() => process.exit(), 60000);
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 50*time.Second)
 			defer cancel()
-			cmd := exec.CommandContext(ctx, node, "routes-html.mjs", "page.html", browser)
+			before := filepath.Join(dir, "before.cjs")
+			if err := os.WriteFile(before, []byte(tt.before), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.CommandContext(ctx, node, "--require", before, "routes-html.mjs", "page.html", browser)
 			cmd.Env = append(os.Environ(), "TMPDIR="+profiles, "STARTED="+started)
 			var out strings.Builder
 			cmd.Stdout, cmd.Stderr = &out, &out
