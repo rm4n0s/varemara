@@ -102,9 +102,18 @@ var allowed = map[string]string{
 	"audit-std.sh": "g=/sys/fs/cgroup", // in a control group of systemd-run, which a Mac has not
 }
 
+// sorts finds what counts and sorts by the language of the user: a Mac's awk
+// reads the number 2.5 as 2 where one writes 2,5.
+var sorts = regexp.MustCompile(`(?m)^[^#\n]*\b(awk|sort|comm)\s`)
+
+// greek is a language that writes 2,5 for the number 2.5. A machine that does
+// not have it takes the one of C.
+const greek = "LC_ALL=el_GR.UTF-8"
+
 // TestPortable reads every script, so that one that comes later is held to the
 // same: none uses what a Mac lacks but through portable.sh.
 func TestPortable(t *testing.T) {
+	t.Parallel()
 	files, err := filepath.Glob("*.sh")
 	if err != nil || len(files) == 0 {
 		t.Fatalf("no scripts: %v", err)
@@ -113,7 +122,11 @@ func TestPortable(t *testing.T) {
 		if file == "portable.sh" {
 			continue
 		}
-		for n, line := range strings.Split(read(t, file), "\n") {
+		text := read(t, file)
+		if sorts.MatchString(text) && !strings.Contains(text, "portable.sh\"\n") && !strings.Contains(text, ". scripts/portable.sh\n") {
+			t.Errorf("%s runs awk, sort or comm and does not read portable.sh, which makes their numbers and their order those of every language", file)
+		}
+		for n, line := range strings.Split(text, "\n") {
 			if strings.HasPrefix(strings.TrimSpace(line), "#") {
 				continue
 			}
@@ -217,8 +230,10 @@ func TestRules(t *testing.T) {
 }
 
 // TestSyntax: the shell of the first line of each script reads it. On a Mac
-// that is bash 3.2.
+// that is bash 3.2. Each Python script is read by every Python that is here: the
+// one of Xcode is 3.9.
 func TestSyntax(t *testing.T) {
+	t.Parallel()
 	files, err := filepath.Glob("*.sh")
 	if err != nil {
 		t.Fatal(err)
@@ -232,11 +247,88 @@ func TestSyntax(t *testing.T) {
 			t.Errorf("%s -n %s: %v\n%s", shell, file, err, out)
 		}
 	}
+	files, err = filepath.Glob("*.py")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no scripts in Python: %v", err)
+	}
+	for _, python := range pythons() {
+		for _, file := range append(files, "gdb/varemara.py") {
+			if out, err := exec.Command(python, "-I", "-c", "import sys; compile(open(sys.argv[1], encoding='utf-8').read(), sys.argv[1], 'exec')", file).CombinedOutput(); err != nil {
+				t.Errorf("%s cannot read %s: %v\n%s", python, file, err, out)
+			}
+		}
+	}
+}
+
+// pythons are the Pythons of this machine: the first of PATH, and the one of the
+// system when that is another. A Mac without Xcode has a /usr/bin/python3 that
+// only asks for it.
+func pythons() []string {
+	var list []string
+	for _, name := range []string{"python3", "/usr/bin/python3"} {
+		path, err := exec.LookPath(name)
+		if err != nil || len(list) > 0 && list[0] == path || exec.Command(path, "-c", "").Run() != nil {
+			continue
+		}
+		list = append(list, path)
+	}
+	return list
+}
+
+// TestAuditRoutes runs audit-routes.py, with every Python that is here, on the
+// reports of two packages: an end that one of them checks and the other only
+// runs, one that no test checks, and one that a test makes itself.
+func TestAuditRoutes(t *testing.T) {
+	t.Parallel()
+	list := pythons()
+	if len(list) == 0 {
+		t.Skip("python3 is not installed: audit-routes.py cannot run")
+	}
+	dir := t.TempDir()
+	const rest = `"openCalls": [], "summary": {"errors": {"checked": 1, "ran": 2, "notRun": 0, "unreached": 3}, "outcomes": {"checked": 0, "ran": 0, "notRun": 0, "unreached": 0}}, `
+	for name, text := range map[string]string{
+		"reports/a.json": `{"selection": {"packages": ["a"]}, "status": {"complete": true}, ` + rest + `"unmatched": [], "limitations": [], "routes": [
+			{"kind": "error", "route": "F->G.Bad", "status": "checked", "declaredIn": {"package": "a", "function": "G"}},
+			{"kind": "error", "route": "F->H.Lost", "status": "ran", "declaredIn": {"package": "a", "function": "H"}},
+			{"kind": "error", "route": "F->fake.Own", "status": "ran", "declaredIn": {"package": "a", "function": "fake"}}]}`,
+		"reports/b.json": `{"selection": {"packages": ["b"]}, "status": {"complete": false}, ` + rest + `"unmatched": [{"key": "error F -> F : Bad", "reason": "reduced"}], "limitations": [{"reason": "open", "kind": "call"}], "routes": [
+			{"kind": "error", "route": "B->F->G.Bad", "status": "ran", "declaredIn": {"package": "a", "function": "G"}}]}`,
+		"std/a/a_test.vare": "package a\n\nfunc fake() cant {\n}\n",
+	} {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, python := range list {
+		out, err := exec.Command(python, "audit-routes.py", "-list", "-std", filepath.Join(dir, "std"), filepath.Join(dir, "reports")).CombinedOutput()
+		if err != nil {
+			t.Errorf("%s: %v\n%s", python, err, out)
+			continue
+		}
+		for _, want := range []string{
+			"2 packages, 1 of them with partial evidence\n",
+			"  routes: 2 checked, 4 ran and not checked, 0 not run, 6 of functions that no test reaches\n",
+			"  ends:   1 checked, 1 ran and not checked, 0 not run, 1 that a test makes itself\n",
+			"  routes that no test checks and whose end one does: 1\n",
+			"    ran          1  a  F->H.Lost\n",
+			"ran and not in the inventory: 1, 1 of them repeat a function\n",
+			"limitations: 1 open (call)\n",
+		} {
+			if !strings.Contains(string(out), want) {
+				t.Errorf("%s: no %q in:\n%s", python, want, out)
+			}
+		}
+	}
 }
 
 // TestFunctions runs the functions of portable.sh on this machine, with sh and
 // with bash.
 func TestFunctions(t *testing.T) {
+	t.Parallel()
 	const start = "set -eu; . ./portable.sh; "
 	tests := []struct {
 		name, script string
@@ -255,6 +347,9 @@ func TestFunctions(t *testing.T) {
 		{"is_clang of what is no compiler", "is_clang no-such-compiler || echo no", 0, `no\n`},
 		{"has_native", hasNative("linux/none, $(go env GOHOSTOS)/$(go env GOHOSTARCH)"), 0, `yes\n`},
 		{"has_native without it", hasNative("linux/none, freestanding/amd64"), 0, `no\n`},
+		{"numbers in every language", `awk 'BEGIN { printf "%.1f\n", "3.7" + 1 }'; printf '2.5\n2.45\n' | sort -n | tr '\n' ' '`, 0, `4\.7\n2\.45 2\.5 `},
+		{"the order of bytes", `printf 'a-c\na/b\nB\n' | sort | tr '\n' ' '`, 0, `B a-c a/b `},
+		{"own_cache without telemetry", `own_cache "$T/own"; if [ "$(uname -s)" = Darwin ]; then go telemetry; else echo off; fi`, 0, `off\n`},
 		{"own_cache", `own_cache "$T/own"; test -d "$cache"; case $cache in "$T"/own*) echo below ;; esac; go env GOMODCACHE`, 0, `below\n` + regexp.QuoteMeta(goEnv(t, "GOMODCACHE")) + `\n`},
 	}
 	if _, err := os.Stat("/usr/bin/time"); err == nil {
@@ -276,7 +371,7 @@ func TestFunctions(t *testing.T) {
 			t.Run(shell+"/"+tt.name, func(t *testing.T) {
 				t.Parallel()
 				cmd := exec.Command(shell, "-c", start+tt.script)
-				cmd.Env = append(os.Environ(), "T="+t.TempDir())
+				cmd.Env = append(os.Environ(), "T="+t.TempDir(), greek)
 				out, err := cmd.CombinedOutput()
 				if code := cmd.ProcessState.ExitCode(); code != tt.code {
 					t.Fatalf("exit code %d, want %d: %v\n%s", code, tt.code, err, out)
@@ -310,6 +405,7 @@ func TestIsClang(t *testing.T) {
 // repro-hashes.sh writes the hash of one file of the commit: the file of hashes
 // is of the first commit, and the second one changes the file.
 func TestReproCompare(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	run := func(name string, args ...string) (string, int) {
 		t.Helper()
@@ -429,6 +525,7 @@ case "$keep $NATIVE" in ?*' linux/none') ;; ?*' '*) mkdir -p "$keep"; printf 123
 // native backend writes programs for and once for one that it does not, and
 // reads their tables: the measuring itself is that of this machine.
 func TestBenchmarks(t *testing.T) {
+	t.Parallel()
 	for _, tool := range []string{"gcc", "clang", "timeout", "/usr/bin/time"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Skipf("%s is not installed: the benchmarks cannot run", tool)
@@ -477,6 +574,9 @@ func TestBenchmarks(t *testing.T) {
 			calls := filepath.Join(t.TempDir(), "calls")
 			cmd := exec.Command("bash", tt.args...)
 			cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "STUB="+stub, "REAL_GO="+realGo, "NATIVE="+tt.native, "CALLS="+calls)
+			if tt.native != host {
+				cmd.Env = append(cmd.Env, greek)
+			}
 			var stderr strings.Builder
 			cmd.Stderr = &stderr
 			out, err := cmd.Output()
@@ -512,6 +612,7 @@ esac
 // backend writes programs for and for one that it does not. The run with the
 // limit is TestAuditScript of internal/e2e.
 func TestAudit(t *testing.T) {
+	t.Parallel()
 	for _, tool := range []string{"clang", "timeout", "git", "go"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Skipf("%s is not installed: audit-std.sh cannot run", tool)

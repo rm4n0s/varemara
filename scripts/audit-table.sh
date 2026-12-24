@@ -16,6 +16,7 @@
 # backend, as checked/ran only/not run/not reached; and the modes that did not
 # pass, each with its state.
 set -u
+. "$(dirname "$0")/portable.sh"
 [ $# -ge 1 ] && [ $# -le 2 ] && [ -f "$1/index.tsv" ] || { sed -n '5p' "$0" | sed 's/^# *//' >&2; exit 2; }
 tests=$1
 routes=${2:-$1}

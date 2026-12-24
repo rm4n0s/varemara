@@ -20,7 +20,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/portable.sh
-need go
+need go gcc clang
 
 time=1s
 count=1
