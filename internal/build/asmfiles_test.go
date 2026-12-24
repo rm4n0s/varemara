@@ -4,12 +4,15 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/hosttest"
+	"github.com/rm4n0s/varemara/internal/obj"
+	"github.com/rm4n0s/varemara/internal/source"
 )
 
 // asmMain declares a function of an assembly file and calls it.
@@ -162,6 +165,59 @@ func TestAssemblyFiles(t *testing.T) {
 
 // exitMain ends with the number that the assembly file gives.
 const exitMain = "package main\n\nimport \"os\"\n\n//vare:extern\nfunc seven() int64\n\nfunc main() { os.Exit(int(seven())) }\n"
+
+// TestAssemblyMac: on a Mac the C compiler gets the assembly of a program as an object
+// file for macOS. One for x86-64 is linked here with a function main of C, and runs
+// where the Mac runs such programs.
+// covers: VR-1179
+func TestAssemblyMac(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skipf("the linker of macOS reads the object files, and this machine is %s", runtime.GOOS)
+	}
+	dir := asmProgram(t, map[string]string{
+		"main.vare":      asmMain,
+		"seven_amd64.s":  ".data\nfirst:\n\t.quad 3\n\n.text\n.global seven\nseven:\n\tpush rbx\n\tcall four\n\tadd rax, qword [rel first]\n\tpop rbx\n\tret\n",
+		"unused_amd64.s": ".text\n.global seven_of_two\nseven_of_two:\n\tjmp seven\n",
+	})
+	set, diags := source.NewSet(), &source.Diagnostics{}
+	pkgs, err := (&Config{}).LoadProgram(dir, set, diags)
+	if err != nil || diags.Len() > 0 {
+		t.Fatalf("%v\n%s", err, diagnostics(t, set, diags))
+	}
+	work := t.TempDir()
+	objects, err := writeAssembly(work, isMac("", runtime.GOOS), pkgs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, work, "main.c", "long seven(void);\nlong seven_of_two(void);\nlong four(void) { return 4; }\nint main(void) { return seven() * 10 + seven_of_two(); }\n")
+	bin := filepath.Join(work, "app")
+	if err := RunCC("clang", []string{"-arch", "x86_64", "-Wall", "-Werror", "-Wl,-fatal_warnings"}, append(objects, filepath.Join(work, "main.c")), bin); err != nil {
+		t.Fatal(err)
+	}
+	if why := hosttest.NoIntel(t); why != "" {
+		t.Skip("the program was linked and not run: " + why)
+	}
+	// The program is one of C, which needs no runtime of Varemara.
+	cmd := hosttest.Timed(t, 20, bin)
+	out, err := cmd.CombinedOutput()
+	if code := cmd.ProcessState.ExitCode(); code != 77 {
+		t.Errorf("the program ends with %d (%v), want 77\n%s", code, err, out)
+	}
+}
+
+// TestAssemblyNotForMac: assembly with an address of 32 bits, which no program for
+// macOS has, is an error of the build there.
+func TestAssemblyNotForMac(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skipf("an address of 32 bits is refused for macOS, and this machine is %s", runtime.GOOS)
+	}
+	needCC(t)
+	dir := asmProgram(t, map[string]string{"main.vare": asmMain, "seven_amd64.s": asmSeven + "\n.data\n\t.long seven\n"})
+	_, err := Build(Options{Dir: dir, Output: filepath.Join(t.TempDir(), "app"), Backend: BackendC})
+	if meta := wantError(t, err, obj.TagNotInMachO, "Build->writeAssembly->WriteMachO.NotInMachO"); meta["symbol"] != "seven" {
+		t.Errorf("metadata %v, want the symbol seven", meta)
+	}
+}
 
 // TestAssemblyCache has an assembly file as an input of the cache.
 // covers: VR-1187

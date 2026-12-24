@@ -121,7 +121,7 @@ type Result struct {
 // only for what the compiler itself could not do: the tags of Load and
 // of LoadTest,
 // NotImplemented for a backend or a target that does not exist yet,
-// MinOSRefused, SymbolsFailed, WorkDirFailed, CWriteFailed, CCNotFound, CCFailed, ObjectOfOtherMachine, and
+// MinOSRefused, NotInMachO, SymbolsFailed, WorkDirFailed, CWriteFailed, CCNotFound, CCFailed, ObjectOfOtherMachine, and
 // the tags of lower.Lower.
 func Build(opts Options) (*Result, error) {
 	res := &Result{Set: source.NewSet(), Diags: &source.Diagnostics{}}
@@ -308,7 +308,7 @@ func Build(opts Options) (*Result, error) {
 
 	opts.Timings.start(StageCompileC)
 	if freestanding {
-		assembled, err := writeAssembly(work, pkgs)
+		assembled, err := writeAssembly(work, false, pkgs)
 		if err != nil {
 			return res, err
 		}
@@ -346,7 +346,7 @@ func Build(opts Options) (*Result, error) {
 			return res, err
 		}
 	}
-	assembled, err := writeAssembly(work, pkgs, extra...)
+	assembled, err := writeAssembly(work, isMac(opts.Target, runtime.GOOS), pkgs, extra...)
 	if err != nil {
 		return res, err
 	}
@@ -418,11 +418,15 @@ var sanitizerOf = map[string]cgen.Sanitizer{ModeSanitize: cgen.Address, ModeThre
 // program is for the machine of the compiler or for none (SPEC §13.1), and one
 // for none is an ELF file.
 func symbolPrefix(target, host string) string {
-	if host == "darwin" && target != TargetFreestanding {
+	if isMac(target, host) {
 		return "_"
 	}
 	return ""
 }
+
+// isMac reports whether a program for the target is one for macOS, on a machine
+// whose system is host.
+func isMac(target, host string) bool { return host == "darwin" && target != TargetFreestanding }
 
 // hasCrypto reports whether the program has a function of a package under
 // std/crypto.
