@@ -8,12 +8,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/rm4n0s/varemara/internal/build"
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/testutil"
 )
 
@@ -92,10 +94,45 @@ func TestLibrariesARM64(t *testing.T) {
 				if kind == build.LibShared && !shared {
 					link = func(library string) []string { return []string{writeTables(t, library), arm64Loader} }
 				}
-				tryLibrary(t, compiler, filepath.Join(libDir, dir), strings.TrimPrefix(dir, "34.5-"), kind, cc, flags, nil, &other{runner, link})
+				tryLibrary(t, compiler, filepath.Join(libDir, dir), strings.TrimPrefix(dir, "34.5-"), kind, cc, flags, nil, &other{target: "linux/arm64", runner: runner, link: link})
 			})
 		}
 	}
+}
+
+// TestLibrariesIntelMac is TestLibraries through C for a Mac with an Intel processor.
+// A Mac with another one runs the program through Apple's translator, and builds the
+// library and the program alone where that is not installed.
+func TestLibrariesIntelMac(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skipf("the libraries are linked by the linker of macOS, and this machine is %s", runtime.GOOS)
+	}
+	testutil.NeedCC(t, "clang")
+	testutil.NeedRuntime(t)
+	const target = "darwin/amd64"
+	why := hosttest.NoIntel(t)
+	entries, err := os.ReadDir(libDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compiler := testutil.BuildCompiler(t)
+	t.Run("libraries", func(t *testing.T) {
+		for _, e := range entries {
+			_, name, _ := strings.Cut(e.Name(), "-")
+			for _, way := range libraryWays {
+				if way.cc != "clang" || way.flags[1] == "native" {
+					continue
+				}
+				for _, kind := range build.LibraryKinds() {
+					t.Run(e.Name()+"/"+way.name+"-"+kind, func(t *testing.T) {
+						t.Parallel()
+						flags := append([]string{"-target", target}, way.flags...)
+						tryLibrary(t, compiler, filepath.Join(libDir, e.Name()), name, kind, []string{"clang", "-arch", "x86_64"}, flags, way.c, &other{target: target, notRun: why})
+					})
+				}
+			}
+		}
+	})
 }
 
 // arm64Loader is the loader of a shared library in a program without one.
@@ -103,10 +140,13 @@ const arm64Loader = "../../testdata/e2e/arm64-library/load.c"
 
 // other is what a library for another machine needs besides.
 type other struct {
+	target string // as -target names it
 	runner build.Runner
 	// link returns the files that the program is linked with in the place of the
 	// library, which they load; nil when the program is linked with the library.
 	link func(library string) []string
+	// notRun says why the program is built and not run; "" when it is run.
+	notRun string
 }
 
 // writeTables writes the assembly, in a file of C, that load.c needs for the library: the names that
@@ -146,7 +186,7 @@ func tryLibrary(t *testing.T, compiler, dir, name, kind string, cc, flags, cflag
 	out := t.TempDir()
 	target := "" // of this machine
 	if away != nil {
-		target = "linux/arm64"
+		target = away.target
 	}
 	library := filepath.Join(out, build.LibraryOutput(kind, name, target))
 	cmd := exec.Command(compiler, append(append([]string{"build", "-lib", kind, "-o", library}, flags...), "./"+name)...)
@@ -183,6 +223,9 @@ func tryLibrary(t *testing.T, compiler, dir, name, kind string, cc, flags, cflag
 	}
 	if text, err := exec.Command(cc[0], append(slices.Clone(cc[1:]), args...)...).CombinedOutput(); err != nil {
 		t.Fatalf("%s %s: %v\n%s", strings.Join(cc, " "), strings.Join(args, " "), err, text)
+	}
+	if away != nil && away.notRun != "" {
+		t.Skip("the library and the program were built and not run: " + away.notRun)
 	}
 	run := exec.Command("timeout", "-k", "5", "60", program)
 	if away != nil {
