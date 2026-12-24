@@ -739,7 +739,7 @@ A change that nothing a program does can show, with the reason, as a person has 
 | `check/native/frame.go#134` | `> to >=` | every caller asks for a place with bytes |
 | `check/native/frame.go#135` | `0 to 1` | every caller asks for a place with bytes |
 | `check/native/frame.go#172` | `16 to 17` | an alignment is a power of two |
-| `check/native/report.go#10` | `0 to 1` | how many functions are compared side by side changes nothing of the report |
+| `check/native/report.go#12` | `0 to 1` | how many functions are compared side by side changes nothing of the report |
 | `check/testbuild/elf.go#27` | `without the statement` | only the line that a failure of a test names changes |
 | `check/testbuild/elf.go#44` | `> to >=` | to write no bytes changes nothing |
 | `check/testbuild/objdump.go#20` | `0o644 to 421` | the file stays readable for its owner, who is the one that uses it |

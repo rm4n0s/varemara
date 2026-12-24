@@ -105,7 +105,8 @@ and a third line with the names of the functions that are taken as written. Thos
 
 **The whole file.** The file has nothing that is not accounted for:
 
-- Each name of the file is one of the lowered form, or it is listed as taken as written: the names of assembly files, `_start` among them, and in an object file those that the linker has to find. No name stands for two things, and no two lie over each other.
+- The function `vr_cpu_features`, which asks what the processor has, is written by the compiler and is no function of the lowered form. Its code is compared byte for byte with the block `cpu` of `SHAPES-native.md`.
+- Each other name of the file is one of the lowered form, or it is listed as taken as written: the names of assembly files, `_start` among them, and in an object file those that the linker has to find. No name stands for two things, and no two lie over each other.
 - Bytes of a section that belong to no name are 0, or in a section of code the instruction `int3`; or they are a note of ELF (`.note.pvh` of a kernel), which is taken as written. A byte of an executable outside of the sections and the tables of the format is 0.
 - The sections are those that the backend writes: `.text`, `.rodata`, `.data` and `.bss`; in an object file `.data.rel.ro`, which the linker makes read-only, and those of assembly files (`.boot...`, `.note...`).
 - Each section of an executable is loaded, whole, at its address, from its own bytes, `.bss` as zeros. Code can be read and run, constants can be read, variables can be read and written to, and nothing else; the stack cannot be run. No two segments lie over each other.
@@ -132,6 +133,8 @@ and a third line with the names of the functions that are taken as written. Thos
 **Values.** An expression of C means what C11 says, with the types that it has there. The functions of the head are taken for the operations that they are named after; `TestHelpers` builds each of them with gcc and with clang from the text of the head and compares what it gives with the term, for the limits of its types, each with each, and random values. A cast to a number with a sign is a value only when the number fits for its type, since C11 (6.3.1.3) leaves open what it gives otherwise; `vr_s8` to `vr_s64` are there for that.
 
 **Data and the rest.** Every constant and every variable starts with the value that the lowered form has. Behind the functions stand the texts of `SHAPES-c.md` and nothing else: the calls by address for `reflect`, whose text follows from the lines `shape`, the hooks of the address sanitizer, the start of a thread, the options of a sanitizer, and `main`. A build with `-sanitize` or `-sanitize-threads` has other texts there than one without, and the line `sanitize` of the lowered form says which: the text of another build is not shown. Whoever wrote down those of the sanitizers had read the backend, unlike what the first paragraph says of the rest.
+
+**Lines.** The lines `#line` and the comments are left out, and nothing is said of them. A wrong number there changes which line of the source a debugger, a sanitizer or a message of the C compiler names, and nothing that the program does.
 
 **What is taken for granted of C,** besides the C compiler itself:
 
@@ -199,4 +202,14 @@ The validator reports 96.1% of them. The others make no difference: the code run
 - **The share of all changes that the validator alone reports** is 9.6% for the native backend and 22.3% for the C backend. With samples of this size it can be off by 5 and by 8 points. There is no floor for it.
 - **The same output** says that all thirty programs came out byte for byte as from the right compiler, so there is nothing that could be reported. Most of the native backend is code that a build with `-checked` does not reach: the vectors, the generator of the ordinary mode, the debug information, instructions that `asm` files alone may use, the messages. The tests of the backends are there for those (`MUTATION.md`).
 - **The compiler failed** where it panicked, refused its own code, or did not end in time (one of the C backend). For another one of the C backend the run says only that it failed. The validator has seen no wrong program there.
-- **Of the changes that came out in a program,** the validator reported 13 of 18 and 25 of 33. What the 5 and the 8 others change in the programs has not been read yet: each makes no difference, or is a hole of the validator, and it is not known which.
+- **Of the changes that came out in a program,** the validator reported 13 of 18 and 25 of 33. The 5 and the 8 others were read by Claude, in what differs between the two files. One was a hole, which is closed since; none of them changes what a program does on a machine like the one of the tests.
+
+| Change | What is another one in the program | Why nothing is reported |
+|---|---|---|
+| `internal/native/cpu.go#25` | `vr_cpu_features` asks for every feature of the processor, and not for AVX and AVX2 alone, whether the system saves the registers `ymm` | **A hole:** the function was taken as written, though the compiler writes it. With a system that does not save them a program would have been told that the processor has none of the features. The code is compared now |
+| `internal/native/amd64/checked.go#1` | a value of 65 bytes is made zero word by word and not with `rep stosb` | the same bytes at the same places |
+| `internal/native/amd64/enc.go#336`, `#416` | the byte `40` stands in front of more instructions | it has no bit set, and changes only which byte the numbers 4 to 7 name in an instruction on one byte; the decoder reads it so |
+| `internal/native/unit.go#10` | the functions start behind each other, not at multiples of 16 | no function needs it; it is for speed |
+| `internal/cgen/cgen.go#259`, `#315`, `strict_plain.go#360`, `strict_types.go#61` | a comment is another one or is gone | a comment has no meaning in C. Those with `E-` and a number name an exception of `strict-c/EXCEPTIONS.md`; the tests of strict C read them |
+| `internal/cgen/checked.go#303` | the lines are indented in another way | the C is read word by word |
+| `internal/cgen/cgen.go#63`, `checked.go#247`, `func.go#195` | a line `#line` more or less, or without the name of its file | see "Lines" in "The C side": they are not compared |

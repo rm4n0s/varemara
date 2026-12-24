@@ -1,7 +1,11 @@
 package native
 
 import (
+	"bytes"
 	"encoding/binary"
+	"encoding/hex"
+	"os"
+	"strings"
 	"testing"
 
 	"github.com/rm4n0s/errors"
@@ -53,6 +57,32 @@ func TestCPUFeatures(t *testing.T) {
 				t.Errorf("the program found %x, want %x (%v)", out, uint32(have), have)
 			}
 		})
+	}
+}
+
+// TestCPUShape compares the function that asks the processor with the block `cpu` of
+// SHAPES-native.md, which the validator compares a program with.
+func TestCPUShape(t *testing.T) {
+	text, err := os.ReadFile("../../docs/qualification/SHAPES-native.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, block, _ := strings.Cut(string(text), "```cpu\n")
+	block, _, _ = strings.Cut(block, "```")
+	var want []byte
+	for line := range strings.Lines(block) {
+		b, err := hex.DecodeString(strings.ReplaceAll(line[:22], " ", ""))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want = append(want, b...)
+	}
+	o, err := cpuObject(0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := o.Sections[0].Data; !bytes.Equal(got, want) {
+		t.Errorf("the function is\n% x\nand the document has\n% x", got, want)
 	}
 }
 

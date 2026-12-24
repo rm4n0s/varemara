@@ -44,7 +44,8 @@ func Check(low *lowered.Program, img *Image, o Options) *Report {
 	file, entries, right := checkFile(low, img, o)
 	r := &Report{
 		Functions: make([]Verdict, len(low.Functions)), Tables: tables(low, img), Entries: entries, EntriesShown: right,
-		Problems: append(wrongLayouts(low), file.problems...), outside: file.taken,
+		Problems: slices.Concat(wrongLayouts(low), file.problems, wrongFeatures(img)),
+		outside:  slices.DeleteFunc(file.taken, func(name string) bool { return name == featuresName }),
 	}
 	next := make(chan int)
 	var wg sync.WaitGroup

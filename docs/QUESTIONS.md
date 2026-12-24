@@ -7921,6 +7921,14 @@ A type had no largest size. The size of `[1 << 62]int` wrapped around to 0, so `
 
 **If you choose otherwise.** `sameWhenRun` in `check/native/concrete_test.go` has the number of the runs; `scripts/check-faults.sh -list FILE` writes the changes that are left.
 
+## 959. The lines `#line` of the C are not compared (2026-12-24, the fixes behind step 30.9)
+
+**The question.** Three changes of the C backend wrote other lines `#line`: one more, one less, or one without the name of its file. `varecheck` leaves these lines out, so it reported none of them. The lowered form has the position of each statement, so they could be compared.
+
+**What I chose.** They stay out, and `VALIDATION.md` says so. SPEC §22.5 lists what is shown for the C: the text of the head, the types, and what the statements do. A wrong `#line` changes none of that; it misleads who reads a message or steps through the program. The tests of the C backend compare whole files of C and notice each of the three.
+
+**If you choose otherwise.** `lineDirective` in `check/c/lex.go` finds the lines; the positions are in `Pos` of `check/lowered`.
+
 ## 1701. The least integer of 64 bits divided by -1, as a constant (2026-12-23, the review of M30)
 
 **The question.** `const most = -9223372036854775808 / -1` was the least integer again, and not 2^63: `var u uint64 = most` was refused, and `most > 0` was false. The compiler works constants out with Go's package `go/constant`, which divides two integers that fit 64 bits as a processor does, and Go 1.27 itself compiles the same line to the same wrong number. The spec says of constants that they are Go's (§5, §7), and Go's specification says that a constant expression is always evaluated exactly. So what Go's compiler does here is a mistake of Go against its own specification, and the question is whether the language keeps the mistake.
