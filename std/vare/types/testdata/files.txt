@@ -46,6 +46,7 @@
 4.6-strings.vare
 40.4-explicit-type-argument.vare
 5.7-structs.vare
+50.2-variadic-header.vare
 50.2-variadic.vare
 53.2-range-errors.vare
 53.3-cant.vare
