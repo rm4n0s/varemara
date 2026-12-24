@@ -26,7 +26,7 @@ They run on Linux and on macOS, with the bash 3.2 and the tools that macOS has. 
 - `seq 1 0` counts down, `1 0`, where the one of GNU prints nothing: write `for ((i = 1; i <= n; i++))`.
 - In a language that writes `2,5`, `awk` reads the number `2.5` as `2`. `portable.sh` sets `LC_NUMERIC` and `LC_COLLATE` to `C`, so a script that runs `awk`, `sort` or `comm` reads it, and lists have the same order on every machine.
 
-Before step 50.2 no program of Varemara can be linked on a Mac, since the runtime has no layer over the C library of macOS. The scripts that run such programs (`bench-*.sh`, `coverage-std.sh`, `proof.sh`, `smith.sh` and `smith-differs.sh`, `mutants.sh internal/cgen`, every mode of `audit-std.sh`, since `varemara vet` and `varemara routes` build programs of Varemara too) end there with the error of the linker, or record it. Their own work is tested with a compiler in its place (`go test ./scripts`).
+The programs of Varemara are built through C on a Mac, with clang, since the layer over its C library is there (step 50.2). The scripts that run such programs do it there: `smith.sh`, `coverage-std.sh`, `audit-std.sh`, `proof.sh`, `bench-simd.sh` and `bench-routes.sh` were run on a Mac with a program or a package each. Before step 51.1 the native backend writes no programs for a Mac: what a script asks of it is left out there, and the script says so.
 
 What is different on a Mac:
 
