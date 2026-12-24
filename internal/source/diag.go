@@ -16,6 +16,11 @@ const MaxPrinted = 50
 type Diagnostic struct {
 	Pos Pos
 	Msg string
+
+	// File is printed as the file of Pos when it is not "": a rule of the
+	// safety profile names a file of the library so, std:sort/sort.vare (SPEC
+	// §22.8).
+	File string
 }
 
 // Diagnostics collects the mistakes that the stages of the compiler find.
@@ -27,6 +32,12 @@ type Diagnostics struct {
 // Add records a mistake at pos. The message follows fmt.Sprintf.
 func (d *Diagnostics) Add(pos Pos, format string, args ...any) {
 	d.list = append(d.list, Diagnostic{Pos: pos, Msg: fmt.Sprintf(format, args...)})
+}
+
+// AddIn is Add for a diagnostic that prints file in place of the name of the file of pos
+// when it is not "".
+func (d *Diagnostics) AddIn(file string, pos Pos, format string, args ...any) {
+	d.list = append(d.list, Diagnostic{Pos: pos, Msg: fmt.Sprintf(format, args...), File: file})
 }
 
 // Append adds the mistakes of other behind those of d.
@@ -83,7 +94,11 @@ func (d *Diagnostics) Print(w io.Writer, set *Set) error {
 			}
 			return nil
 		}
-		if _, err := fmt.Fprintf(w, "%s: %s\n", set.Position(diag.Pos), diag.Msg); err != nil {
+		at := set.Position(diag.Pos)
+		if diag.File != "" {
+			at.File = diag.File
+		}
+		if _, err := fmt.Fprintf(w, "%s: %s\n", at, diag.Msg); err != nil {
 			return errors.NewErr(TagDiagnosticsWriteFailed, err)
 		}
 	}

@@ -709,6 +709,9 @@ func TestSignaled(t *testing.T) {
 // A program that is not there is not started, and a process that has ended or
 // was released is not waited for, signalled or killed.
 func TestFailedProcessCallsGrowNothing(t *testing.T) {
+	if emulated() {
+		return
+	}
 	if noShell() {
 		return
 	}

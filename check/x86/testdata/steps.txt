@@ -1,0 +1,418 @@
+mov bl, byte [rsi + 8]
+	loads 1 at (rsi + 8)
+	rbx = join8(rbx, mem8[(rsi + 8)])
+mov byte [rsi - 8], bl
+	stores 1 at (rsi + -8): rbx
+xchg byte [r8], bl
+	atomic 0 of 1 at r8: rbx for nothing
+	rbx = join8(rbx, mem8[r8])
+lock xadd byte [r8 + 4], bl
+	atomic 1 of 1 at (r8 + 4): rbx for nothing
+	rbx = join8(rbx, mem8[(r8 + 4)])
+	CF = undefined
+	PF = undefined
+	ZF = undefined
+	SF = undefined
+	OF = undefined
+lock cmpxchg byte [r8 + 4], bl
+	atomic 2 of 1 at (r8 + 4): rbx for low8(rax)
+	rax = join8(rax, mem8[(r8 + 4)])
+	CF = undefined
+	PF = undefined
+	ZF = (low8(rax) == mem8[(r8 + 4)])
+	SF = undefined
+	OF = undefined
+mov bx, word [rsi + 8]
+	loads 2 at (rsi + 8)
+	rbx = join16(rbx, mem16[(rsi + 8)])
+mov word [rsi - 8], bx
+	stores 2 at (rsi + -8): rbx
+xchg word [r8], bx
+	atomic 0 of 2 at r8: rbx for nothing
+	rbx = join16(rbx, mem16[r8])
+lock xadd word [r8 + 4], bx
+	atomic 1 of 2 at (r8 + 4): rbx for nothing
+	rbx = join16(rbx, mem16[(r8 + 4)])
+	CF = undefined
+	PF = undefined
+	ZF = undefined
+	SF = undefined
+	OF = undefined
+lock cmpxchg word [r8 + 4], bx
+	atomic 2 of 2 at (r8 + 4): rbx for low16(rax)
+	rax = join16(rax, mem16[(r8 + 4)])
+	CF = undefined
+	PF = undefined
+	ZF = (low16(rax) == mem16[(r8 + 4)])
+	SF = undefined
+	OF = undefined
+mov ebx, dword [rsi + 8]
+	loads 4 at (rsi + 8)
+	rbx = mem32[(rsi + 8)]
+mov dword [rsi - 8], ebx
+	stores 4 at (rsi + -8): rbx
+xchg dword [r8], ebx
+	atomic 0 of 4 at r8: rbx for nothing
+	rbx = mem32[r8]
+lock xadd dword [r8 + 4], ebx
+	atomic 1 of 4 at (r8 + 4): rbx for nothing
+	rbx = mem32[(r8 + 4)]
+	CF = undefined
+	PF = undefined
+	ZF = undefined
+	SF = undefined
+	OF = undefined
+lock cmpxchg dword [r8 + 4], ebx
+	atomic 2 of 4 at (r8 + 4): rbx for low32(rax)
+	rax = join32(undefined, mem32[(r8 + 4)])
+	CF = undefined
+	PF = undefined
+	ZF = (low32(rax) == mem32[(r8 + 4)])
+	SF = undefined
+	OF = undefined
+mov rbx, qword [rsi + 8]
+	loads 8 at (rsi + 8)
+	rbx = mem64[(rsi + 8)]
+mov qword [rsi - 8], rbx
+	stores 8 at (rsi + -8): rbx
+xchg qword [r8], rbx
+	atomic 0 of 8 at r8: rbx for nothing
+	rbx = mem64[r8]
+lock xadd qword [r8 + 4], rbx
+	atomic 1 of 8 at (r8 + 4): rbx for nothing
+	rbx = mem64[(r8 + 4)]
+	CF = undefined
+	PF = undefined
+	ZF = undefined
+	SF = undefined
+	OF = undefined
+lock cmpxchg qword [r8 + 4], rbx
+	atomic 2 of 8 at (r8 + 4): rbx for rax
+	rax = mem64[(r8 + 4)]
+	CF = undefined
+	PF = undefined
+	ZF = (rax == mem64[(r8 + 4)])
+	SF = undefined
+	OF = undefined
+mov ebx, 7
+	rbx = 7
+mov rbx, -7
+	rbx = -7
+mov rbx, qword [rel 0x1234]
+	loads 8 at 4660
+	rbx = mem64[4660]
+movzx ebx, cl
+	rbx = low8(rcx)
+movsx rbx, cl
+	rbx = signed8(rcx)
+movzx ebx, cx
+	rbx = low16(rcx)
+movsx rbx, cx
+	rbx = signed16(rcx)
+movsxd rbx, dword [rcx]
+	loads 4 at rcx
+	rbx = signed32(mem32[rcx])
+lea rbx, [rcx + 24]
+	rbx = (rcx + 24)
+push rbx
+	stores 8 at (rsp + -8): rbx
+	rsp = (rsp + -8)
+push rsp
+	stores 8 at (rsp + -8): rsp
+	rsp = (rsp + -8)
+pop rbx
+	loads 8 at rsp
+	rbx = mem64[rsp]
+	rsp = (rsp + 8)
+pop rsp
+	loads 8 at rsp
+	rsp = mem64[rsp]
+leave
+	loads 8 at rbp
+	rsp = (rbp + 8)
+	rbp = mem64[rbp]
+add rbx, rcx
+	rbx = (rbx + rcx)
+	CF = (rbx above+less|above+greater (rbx + rcx))
+	PF = even((rbx + rcx))
+	ZF = ((rbx + rcx) == 0)
+	SF = ((rbx + rcx) below+less|above+less 0)
+	OF = addover(rbx, rcx)
+sub rbx, rcx
+	rbx = (rbx - rcx)
+	CF = (rcx above+less|above+greater rbx)
+	PF = even((rbx - rcx))
+	ZF = (rcx == rbx)
+	SF = subsign(rbx, rcx)
+	OF = subover(rbx, rcx)
+sbb rbx, rcx
+	rbx = ((rbx - rcx) - CF)
+	CF = undefined
+	PF = undefined
+	ZF = undefined
+	SF = undefined
+	OF = undefined
+cmp rbx, rcx
+	CF = (rcx above+less|above+greater rbx)
+	PF = even((rbx - rcx))
+	ZF = (rcx == rbx)
+	SF = subsign(rbx, rcx)
+	OF = subover(rbx, rcx)
+and rbx, rcx
+	rbx = (rbx & rcx)
+	CF = 0
+	PF = even((rbx & rcx))
+	ZF = ((rbx & rcx) == 0)
+	SF = ((rbx & rcx) below+less|above+less 0)
+	OF = 0
+or rbx, rcx
+	rbx = (rbx | rcx)
+	CF = 0
+	PF = even((rbx | rcx))
+	ZF = ((rbx | rcx) == 0)
+	SF = ((rbx | rcx) below+less|above+less 0)
+	OF = 0
+xor rbx, rcx
+	rbx = (rbx ^ rcx)
+	CF = 0
+	PF = even((rbx ^ rcx))
+	ZF = ((rbx ^ rcx) == 0)
+	SF = ((rbx ^ rcx) below+less|above+less 0)
+	OF = 0
+test rbx, rcx
+	CF = 0
+	PF = even((rbx & rcx))
+	ZF = ((rbx & rcx) == 0)
+	SF = ((rbx & rcx) below+less|above+less 0)
+	OF = 0
+imul rbx, rcx
+	rbx = (rbx * rcx)
+	CF = undefined
+	PF = undefined
+	ZF = undefined
+	SF = undefined
+	OF = undefined
+and rbp, -32
+	rbp = (rbp & -32)
+	CF = 0
+	PF = even((rbp & -32))
+	ZF = ((rbp & -32) == 0)
+	SF = ((rbp & -32) below+less|above+less 0)
+	OF = 0
+neg rbx
+	rbx = neg(rbx)
+	CF = undefined
+	PF = undefined
+	ZF = undefined
+	SF = undefined
+	OF = undefined
+not rbx
+	rbx = not(rbx)
+mul rbx
+	rax = (rax * rbx)
+	rdx = mulhigh(rax, rbx)
+	CF = undefined
+	PF = undefined
+	ZF = undefined
+	SF = undefined
+	OF = undefined
+div rbx
+	wrong: the upper half of what div divides is not zero
+	divides rax by rbx, signed false
+	rax = (rax / rbx)
+	rdx = (rax % rbx)
+	CF = undefined
+	PF = undefined
+	ZF = undefined
+	SF = undefined
+	OF = undefined
+idiv rbx
+	wrong: the upper half of what idiv divides is not the sign of the lower one
+	divides rax by rbx, signed true
+	rax = (rax /s rbx)
+	rdx = (rax %s rbx)
+	CF = undefined
+	PF = undefined
+	ZF = undefined
+	SF = undefined
+	OF = undefined
+cqo
+	rdx = (rax >>s 63)
+shl rbx, cl
+	rbx = (rbx << rcx)
+	CF = undefined
+	PF = undefined
+	ZF = undefined
+	SF = undefined
+	OF = undefined
+shl rbx, 1
+	rbx = (rbx << 1)
+	CF = undefined
+	PF = undefined
+	ZF = undefined
+	SF = undefined
+	OF = undefined
+shr rbx, cl
+	rbx = (rbx >> rcx)
+	CF = undefined
+	PF = undefined
+	ZF = undefined
+	SF = undefined
+	OF = undefined
+shr rbx, 1
+	rbx = (rbx >> 1)
+	CF = undefined
+	PF = undefined
+	ZF = undefined
+	SF = undefined
+	OF = undefined
+sar rbx, cl
+	rbx = (rbx >>s rcx)
+	CF = undefined
+	PF = undefined
+	ZF = undefined
+	SF = undefined
+	OF = undefined
+sar rbx, 1
+	rbx = (rbx >>s 1)
+	CF = undefined
+	PF = undefined
+	ZF = undefined
+	SF = undefined
+	OF = undefined
+bsf rbx, rcx
+	rbx = ((rcx == 0) ? undefined : lowest(rcx))
+	CF = undefined
+	PF = undefined
+	ZF = (rcx == 0)
+	SF = undefined
+	OF = undefined
+bsr rbx, rcx
+	rbx = ((rcx == 0) ? undefined : highest(rcx))
+	CF = undefined
+	PF = undefined
+	ZF = (rcx == 0)
+	SF = undefined
+	OF = undefined
+cmovb rbx, rcx
+	rbx = (CF ? rcx : rbx)
+setb bl
+	rbx = join8(rbx, CF)
+cmovae rbx, rcx
+	rbx = ((CF ^ 1) ? rcx : rbx)
+setae bl
+	rbx = join8(rbx, (CF ^ 1))
+cmove rbx, rcx
+	rbx = (ZF ? rcx : rbx)
+sete bl
+	rbx = join8(rbx, ZF)
+cmovne rbx, rcx
+	rbx = ((ZF ^ 1) ? rcx : rbx)
+setne bl
+	rbx = join8(rbx, (ZF ^ 1))
+cmovbe rbx, rcx
+	rbx = ((CF | ZF) ? rcx : rbx)
+setbe bl
+	rbx = join8(rbx, (CF | ZF))
+cmova rbx, rcx
+	rbx = (((CF | ZF) ^ 1) ? rcx : rbx)
+seta bl
+	rbx = join8(rbx, ((CF | ZF) ^ 1))
+cmovs rbx, rcx
+	rbx = (SF ? rcx : rbx)
+sets bl
+	rbx = join8(rbx, SF)
+cmovp rbx, rcx
+	rbx = (PF ? rcx : rbx)
+setp bl
+	rbx = join8(rbx, PF)
+cmovnp rbx, rcx
+	rbx = ((PF ^ 1) ? rcx : rbx)
+setnp bl
+	rbx = join8(rbx, (PF ^ 1))
+cmovl rbx, rcx
+	rbx = ((SF ^ OF) ? rcx : rbx)
+setl bl
+	rbx = join8(rbx, (SF ^ OF))
+cmovge rbx, rcx
+	rbx = (((SF ^ OF) ^ 1) ? rcx : rbx)
+setge bl
+	rbx = join8(rbx, ((SF ^ OF) ^ 1))
+cmovle rbx, rcx
+	rbx = ((ZF | (SF ^ OF)) ? rcx : rbx)
+setle bl
+	rbx = join8(rbx, (ZF | (SF ^ OF)))
+cmovg rbx, rcx
+	rbx = (((ZF | (SF ^ OF)) ^ 1) ? rcx : rbx)
+setg bl
+	rbx = join8(rbx, ((ZF | (SF ^ OF)) ^ 1))
+rep movsb
+	copies rcx from rsi to rdi
+	rcx = 0
+	rsi = (rsi + rcx)
+	rdi = (rdi + rcx)
+rep stosb
+	fills rcx at rdi with rax
+	rcx = 0
+	rdi = (rdi + rcx)
+movq xmm1, rbx
+	xmm1 = rbx
+movq rbx, xmm1
+	rbx = xmm1
+movd ebx, xmm1
+	rbx = low32(xmm1)
+movsd xmm1, qword [rbx]
+	loads 8 at rbx
+	xmm1 = mem64[rbx]
+movsd qword [rbx], xmm1
+	stores 8 at rbx: xmm1
+addsd xmm1, xmm2
+	xmm1 = fadd64(xmm1, xmm2)
+subsd xmm1, xmm2
+	xmm1 = fsub64(xmm1, xmm2)
+mulsd xmm1, xmm2
+	xmm1 = fmul64(xmm1, xmm2)
+divsd xmm1, xmm2
+	xmm1 = fdiv64(xmm1, xmm2)
+sqrtsd xmm1, xmm2
+	xmm1 = fsqrt64(xmm2)
+ucomisd xmm1, xmm2
+	CF = (xmm1 <|unordered xmm2)
+	PF = (xmm1 unordered xmm2)
+	ZF = (xmm1 ==|unordered xmm2)
+	SF = 0
+	OF = 0
+addss xmm1, xmm2
+	xmm1 = join32(xmm1, fadd32(low32(xmm1), low32(xmm2)))
+subss xmm1, xmm2
+	xmm1 = join32(xmm1, fsub32(low32(xmm1), low32(xmm2)))
+mulss xmm1, xmm2
+	xmm1 = join32(xmm1, fmul32(low32(xmm1), low32(xmm2)))
+divss xmm1, xmm2
+	xmm1 = join32(xmm1, fdiv32(low32(xmm1), low32(xmm2)))
+ucomiss xmm1, xmm2
+	CF = (low32(xmm1) <|unordered low32(xmm2))
+	PF = (low32(xmm1) unordered low32(xmm2))
+	ZF = (low32(xmm1) ==|unordered low32(xmm2))
+	SF = 0
+	OF = 0
+cvtss2sd xmm1, xmm2
+	xmm1 = widen64(low32(xmm2))
+cvtsd2ss xmm1, xmm2
+	xmm1 = join32(xmm1, narrow32(xmm2))
+cvtsi2sd xmm1, rbx
+	xmm1 = tofloat64(rbx)
+cvtsi2ss xmm1, rbx
+	xmm1 = join32(xmm1, tofloat32(rbx))
+cvttsd2si rbx, xmm2
+	rbx = toint64(xmm2)
+jo 0x5
+	goes on somewhere else
+jmp 0x5
+	goes on somewhere else
+call 0x5
+	goes on somewhere else
+ret 0x5
+	goes on somewhere else
+ud2 0x5
+	goes on somewhere else

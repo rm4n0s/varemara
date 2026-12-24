@@ -893,7 +893,7 @@ func (t *Tree) read(src io.Reader) (int, string) {
 				r.data = buf[start:looked]
 				r.bad = false
 				t.mu.Lock()
-				had := len(t.leaves)
+				had, tick := len(t.leaves), t.tick
 				r.tree()
 				if r.bad {
 					// Nothing of a value that is wrong stays on the tree.
@@ -902,6 +902,7 @@ func (t *Tree) read(src io.Reader) (int, string) {
 						free(l, a)
 					}
 					t.leaves = t.leaves[:had]
+					t.tick = tick
 					why = r.why
 				} else {
 					r.record()

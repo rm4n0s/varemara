@@ -1,0 +1,83 @@
+// Functions without a jump: integers, pointers, structs, strings, slices and
+// calls. The validator shows each of them, and none of them with one
+// instruction changed (check/native/native_test.go).
+package main
+
+type point struct {
+	x, y int
+}
+
+type wide struct {
+	words [10]int
+	last  uint8
+}
+
+var origin = point{1, 2}
+var counter int32
+
+func integers(a, b int) int {
+	return a - b*3
+}
+
+func narrow(a int8, b uint16) uint8 {
+	return uint8(a)&^uint8(b) ^ 5
+}
+
+func compare(a, b uint32) bool {
+	return a <= b
+}
+
+func swap(p, q *int) {
+	t := *p
+	*p = *q
+	*q = t
+}
+
+func masked(p *int) int {
+	return *p & 0
+}
+
+func global(by int32) {
+	counter = -counter + by
+}
+
+func move(p *point, dx int) point {
+	p.x += dx
+	return point{p.x, origin.y}
+}
+
+func largeCopy(p *wide) wide {
+	w := *p
+	w.last = 7
+	return w
+}
+
+func text(s string) int {
+	return len(s) + 1
+}
+
+func rest(s []int32) (*[]int32, int) {
+	return nil, cap(s) - len(s)
+}
+
+func seven(a, b, c, d, e, f, g int, h int8) int {
+	return g - int(h)
+}
+
+func calls(p *point, s string) int {
+	q := move(p, 4)
+	n := integers(q.y, q.x)
+	return seven(n, 2, 3, 4, 5, text(s), n, -8)
+}
+
+func main() {
+	a, b := 40, 2
+	swap(&a, &b)
+	global(3)
+	p := point{5, 6}
+	w := wide{}
+	v := largeCopy(&w)
+	list := []int32{1, 2, 3}
+	_, more := rest(list)
+	println(integers(a, b), narrow(-3, 300), compare(1, 2), counter, calls(&p, "text"), p.x, v.last, more, masked(&a))
+}

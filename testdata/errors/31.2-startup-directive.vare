@@ -1,0 +1,35 @@
+// What the checker refuses of //vare:startup (SPEC §22.8): the directive is for a
+// function without type parameters that is no method, no init and not main, and takes
+// no argument.
+// covers: VR-0065 VR-2025
+package main
+
+//vare:startup
+func setup() {}
+
+//vare:startup
+//vare:export board_setup
+func board() {}
+
+//vare:startup now
+func argument() {} // ERROR "//vare:startup takes no argument (found "now")"
+
+type driver struct{}
+
+//vare:startup
+func (d *driver) probe() {} // ERROR "the method probe cannot have //vare:startup: a call through an interface does not show that it is one of the start"
+
+//vare:startup
+func generic[T any](v T) {} // ERROR "//vare:startup is for a function without type parameters"
+
+//vare:startup
+func init() {} // ERROR "func init cannot have //vare:startup"
+
+//vare:startup
+func main() { // ERROR "func main cannot have //vare:startup: the start of the program is what its first statements call"
+	setup()
+	argument()
+	var d driver
+	d.probe()
+	generic(1)
+}

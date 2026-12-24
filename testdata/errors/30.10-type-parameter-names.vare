@@ -1,0 +1,74 @@
+// The type parameters of a function, and those that the receiver of a method
+// names, are names of the block of the function, as in Go: the receiver, a
+// parameter, a result and a declaration directly in the body cannot have the
+// name of one. A block inside the function, a function literal and a function
+// type have blocks of their own, and a field is no name of a block.
+// covers: VR-3181
+package p
+
+type Box[T any] struct{ T T }
+
+func f1[a any](a a) {} // ERROR "a redeclared in this block (the other declaration is at "
+
+func f2[T any](T int) {} // ERROR "T redeclared in this block"
+
+func f3[T any]() (T int) { return } // ERROR "T redeclared in this block"
+
+func f4[K comparable, V any](m map[K]V, V int) {} // ERROR "V redeclared in this block"
+
+func (b Box[T]) m1(T int) {} // ERROR "T redeclared in this block"
+
+func (T Box[T]) m2() {} // ERROR "T redeclared in this block"
+
+func (b Box[b]) m3() {} // ERROR "b redeclared in this block"
+
+func (b Box[E]) m4() (E int) { return } // ERROR "E redeclared in this block"
+
+func f5[T any](x T) {
+	var T int // ERROR "T redeclared in this block"
+}
+
+func f6[T any](x T) {
+	T := x // ERROR "cannot assign to T"
+}
+
+func f7[T any](x T) {
+	const T = 1 // ERROR "T redeclared in this block"
+}
+
+func (b Box[T]) m5() {
+	type T int // ERROR "T redeclared in this block"
+}
+
+// What is no mistake.
+func fine[T any](x T, g func(T int) int) T {
+	{
+		T := x
+		_ = T
+	}
+	f := func(T int) int { return T }
+	for T := range 3 {
+		_ = f(T) + g(T)
+	}
+	if T := 1; T > 0 {
+		return x
+	}
+	return x
+}
+
+func (b Box[T]) fine(x T) T {
+	{
+		var T = b.T
+		return T
+	}
+}
+
+func use() {
+	f5[int](1)
+	f6[int](1)
+	f7[int](1)
+	var b Box[int]
+	b.m5()
+	_ = fine[int](1, nil)
+	_ = b.fine(1)
+}

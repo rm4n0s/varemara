@@ -125,7 +125,20 @@ type escaper struct {
 	textNodeEdits     map[*parse.TextNode][]byte
 	// rangeContext holds context about the current range loop.
 	rangeContext *rangeContext
+	// depth counts what is escaped inside one another (maxEscapeDepth).
+	depth int
 }
+
+// maxEscapeDepth is how deeply the nodes of the templates of a set may stand
+// inside one another, where a template that is called stands inside the node that
+// calls it and counts as templateDepth nodes. Go has no limit: its stack grows
+// until it has a gigabyte. A thread here has a stack of 8 MB, which is used up at
+// 1500 to 3000 nodes, sooner with a sanitizer, so a set that nests deeper is
+// refused with an error before that.
+const (
+	maxEscapeDepth = 500
+	templateDepth  = 2
+)
 
 // rangeContext holds information about the current range loop.
 type rangeContext struct {
@@ -147,6 +160,7 @@ func makeEscaper(n *nameSpace) escaper {
 		make(map[*parse.TemplateNode]string),
 		make(map[*parse.TextNode][]byte),
 		nil,
+		0,
 	}
 }
 
@@ -159,6 +173,14 @@ const filterFailsafe = "ZgotmplZ"
 
 // escape escapes a template node.
 func (e *escaper) escape(c ctx, n parse.Node) ctx {
+	if e.depth >= maxEscapeDepth {
+		return ctx{
+			state: stateError,
+			err:   errorf(ErrOutputContext, n, 0, "exceeded maximum template depth (%d)", maxEscapeDepth),
+		}
+	}
+	e.depth++
+	defer func() { e.depth-- }()
 	switch n := n.(type) {
 	case *parse.ActionNode:
 		return e.escapeAction(c, n)
@@ -666,6 +688,7 @@ func (e *escaper) escapeList(c ctx, n *parse.ListNode) ctx {
 func (e *escaper) escapeListConditionally(c ctx, n *parse.ListNode, filter func(*escaper, ctx) bool) (ctx, bool) {
 	e1 := makeEscaper(e.ns)
 	e1.rangeContext = e.rangeContext
+	e1.depth = e.depth + templateDepth
 	// Make type inferences available to f.
 	maps.Copy(e1.output, e.output)
 	c = e1.escapeList(c, n)
@@ -747,7 +770,12 @@ func (e *escaper) escapeTree(c ctx, node parse.Node, name string, line int) (ctx
 func (e *escaper) computeOutCtx(c ctx, t *template.Template) ctx {
 	// Propagate context over the body.
 	c1, ok := e.escapeTemplateBody(c, t)
-	if !ok {
+	if !ok && c1.state == stateError {
+		// Go looks for a fixed point here too. There is none: what starts with an
+		// error ends with it. And the second look at each template of a chain takes
+		// twice the time of the one that it calls, 2^n for n templates.
+		e.output[t.Name()] = c1
+	} else if !ok {
 		// Look for a fixed point by assuming c1 as the output context.
 		if c2, ok2 := e.escapeTemplateBody(c1, t); ok2 {
 			c1, ok = c2, true

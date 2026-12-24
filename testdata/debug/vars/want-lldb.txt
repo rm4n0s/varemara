@@ -104,7 +104,7 @@ Process PID stopped
 * thread #1: stop reason = breakpoint 2.1
    * frame #0: 0xADDR main.work at main.vare:73
      frame #1: 0xADDR main.main at main.vare:78
-     frame #2: 0xADDR runtime.runMain at start_hosted.vare:39
+     frame #2: 0xADDR runtime.runMain at start_hosted.vare:LINE
 (lldb) continue
 37
 Process PID resuming

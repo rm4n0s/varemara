@@ -1,0 +1,305 @@
+Step 34.5: libraries with a header
+==================================
+
+1. tally/main.vare:
+
+   // Package main is a library for a program of C (SPEC §23.3): a count that several threads add to, sums, and what the
+   // types of the parameters are in C.
+   package main
+   
+   import (
+   	"mem"
+   	"strings"
+   	"sync"
+   	"unsafe"
+   )
+   
+   // table is worked out when the library is loaded: the sums of the numbers up to its index.
+   var table = sums()
+   
+   func sums() [101]int64 {
+   	var t [101]int64
+   	for i := 1; i < len(t); i++ {
+   		t[i] = t[i-1] + int64(i)
+   	}
+   	return t
+   }
+   
+   // total is what every thread adds to, with the lock mu.
+   var (
+   	mu    sync.Mutex
+   	total int64
+   )
+   
+   //vare:export tally_add
+   func add(a, b int32) int32 { return a + b }
+   
+   //vare:export tally_sum
+   func sum(n int) int64 {
+   	if n < 0 || n >= len(table) {
+   		return -1
+   	}
+   	return table[n]
+   }
+   
+   //vare:export tally_count
+   func count(by uint32) {
+   	mu.Lock()
+   	defer mu.Unlock()
+   	total += int64(by)
+   }
+   
+   //vare:export tally_total
+   func read() int64 {
+   	mu.Lock()
+   	defer mu.Unlock()
+   	return total
+   }
+   
+   // repeat writes n copies of the string of C at text into the size bytes at to, with a zero behind them, and returns how
+   // many bytes they have; -1 when they have no room. It has memory of its own while it works.
+   //
+   //vare:export tally_repeat
+   func repeat(to *byte, size uintptr, text *byte, n int32) int32 {
+   	context.allocator = mem.Heap()
+   	length := 0
+   	for *(*byte)(unsafe.Add(unsafe.Pointer(text), length)) != 0 {
+   		length++
+   	}
+   	s := strings.Repeat(unsafe.String(text, length), int(n))
+   	defer strings.Free(s)
+   	if uintptr(len(s)) >= size {
+   		return -1
+   	}
+   	out := (*[1 << 30]byte)(unsafe.Pointer(to))[:size]
+   	for i := range len(s) {
+   		out[i] = s[i]
+   	}
+   	out[len(s)] = 0
+   	return int32(len(s))
+   }
+   
+   // A Point is known to C as an address alone.
+   type Point struct{ X, Y float64 }
+   
+   //vare:export tally_mean
+   func mean(register *float32, _ *Point, größe uint8, raw unsafe.Pointer, words **byte, flags uint16) float64 {
+   	if register == nil || raw == nil || words != nil {
+   		return float64(größe) + float64(flags)
+   	}
+   	return float64(*register) / 2
+   }
+   
+   // notUsed is no part of the library: nothing that is exported reaches it.
+   func notUsed() int { return 42 }
+
+   and main.c, which calls it from two threads:
+
+   /* A program of C that calls the library from two threads. */
+   #include "tally.h"
+   #include <pthread.h>
+   #include <stdio.h>
+   #include <string.h>
+   
+   static void *work(void *arg) {
+       char out[64];
+       for (int i = 0; i < 1000; i++) {
+           tally_count(3);
+           if (tally_repeat((uint8_t *)out, sizeof out, arg, 3) != 6 || strlen(out) != 6 || memcmp(out, arg, 2) != 0) {
+               return "a wrong string";
+           }
+       }
+       return NULL;
+   }
+   
+   int main(void) {
+       printf("add %d\n", tally_add(40, 2));
+       printf("sum %lld %lld\n", (long long)tally_sum(100), (long long)tally_sum(101));
+       pthread_t one, two;
+       if (pthread_create(&one, NULL, work, "ab") != 0 || pthread_create(&two, NULL, work, "cd") != 0) {
+           return 1;
+       }
+       void *first, *second;
+       pthread_join(one, &first);
+       pthread_join(two, &second);
+       printf("threads: %s, %s\n", first == NULL ? "well" : (char *)first, second == NULL ? "well" : (char *)second);
+       printf("total %lld\n", (long long)tally_total());
+       float f = 3;
+       printf("mean %.2f %.2f\n", tally_mean(&f, NULL, 1, &f, NULL, 2), tally_mean(NULL, NULL, 7, NULL, NULL, 65535));
+       char small[4];
+       printf("no room %d\n", tally_repeat((uint8_t *)small, sizeof small, (uint8_t *)"abcd", 1));
+       return 0;
+   }
+
+   $ varemara build -lib shared -o libtally.so ./tally
+   exit code 0
+
+   $ cat tally.h
+   /* Written by the Varemara compiler from ./tally. Do not edit. */
+   #include <stdint.h>
+   int32_t tally_add(int32_t a, int32_t b);
+   int64_t tally_sum(int64_t n);
+   void tally_count(uint32_t by);
+   int64_t tally_total(void);
+   int32_t tally_repeat(uint8_t *to, uintptr_t size, uint8_t *text, int32_t n);
+   double tally_mean(float *register_, void *, uint8_t, void *raw, void *words, uint16_t flags);
+   exit code 0
+
+   $ nm -D --defined-only libtally.so
+   00000000000074b0 T tally_add
+   0000000000007620 T tally_count
+   0000000000007b90 T tally_mean
+   0000000000007770 T tally_repeat
+   0000000000007530 T tally_sum
+   00000000000076d0 T tally_total
+   exit code 0
+
+   $ readelf -d libtally.so | grep 'NEEDED\|INIT_ARRAY'
+    0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]
+    0x0000000000000019 (INIT_ARRAY)         0x9c38
+    0x000000000000001b (INIT_ARRAYSZ)       16 (bytes)
+   exit code 0
+
+   $ gcc -std=c11 -Wall -Wextra -Werror -D_GNU_SOURCE -o shared main.c -L. -ltally -Wl,-rpath,. && ./shared
+   add 42
+   sum 5050 -1
+   threads: well, well
+   total 6000
+   mean 1.50 65542.00
+   no room -1
+   exit code 0
+
+   $ rm libtally.so
+   exit code 0
+
+   $ varemara build -lib static -backend c -release -o libtally.a ./tally
+   exit code 0
+
+   $ ar t libtally.a
+   libtally.o
+   exit code 0
+
+   $ gcc -std=c11 -Wall -Wextra -Werror -D_GNU_SOURCE -o static main.c -L. -ltally -lm && ./static
+   add 42
+   sum 5050 -1
+   threads: well, well
+   total 6000
+   mean 1.50 65542.00
+   no room -1
+   exit code 0
+
+2. start/main.vare, whose start prints:
+
+   // Package main is a library whose start prints (SPEC §23.3, §24.2): the variables and the functions init run once, in the
+   // order of a program, when the system loads it.
+   package main
+   
+   import (
+   	"os"
+   	"start/names"
+   )
+   
+   var greeting = join("hello from ", names.Count)
+   
+   func join(s string, n int) string {
+   	println("the variables of main")
+   	if n == 3 {
+   		return s
+   	}
+   	return "wrong"
+   }
+   
+   func init() { println("the first init of main") }
+   
+   func init() {
+   	println("the second init of main,", len(os.Args), "arguments,", os.Getenv("START_LIBRARY"))
+   }
+   
+   var calls int
+   
+   //vare:export start_calls
+   func howOften() int32 {
+   	calls++
+   	println(greeting, calls)
+   	return int32(calls)
+   }
+
+   $ varemara build -lib shared -o libstart.so ./start
+   exit code 0
+
+   $ gcc -o program main.c -L. -lstart -Wl,-rpath,. && START_LIBRARY=set ./program
+   the variables of names
+   init of names
+   the variables of main
+   the first init of main
+   the second init of main, 0 arguments, set
+   main of C
+   hello from  1
+   hello from  2
+   2 calls, 42
+   exit code 0
+
+3. What is no library:
+
+   $ varemara build -lib shared both
+   both/main.vare:6:6: a library has no function main: the program that loads it has one (SPEC §23.3)
+   exit code 1
+
+   $ varemara build -lib shared none
+   none/main.vare:1:9: a library has a function with //vare:export, for the program that loads it to call, and this one has none (SPEC §23.3)
+   exit code 1
+
+   $ varemara build -lib shared -checked both
+   varemara: -checked shows a program equal to its lowered form, and knows no library: leave one of the two out
+     route: dispatch->cmdBuild->buildFlags->libraryFlags.Library
+     lib: shared
+   exit code 2
+
+4. The compiler of step 34.4:
+
+   $ varemara build -lib shared ./tally
+   varemara: flag provided but not defined: -lib
+     route: dispatch->cmdBuild->buildFlags.BuildUsage
+     command: build
+
+5. Breakages: each change is made, the test that should see it runs, and the change is
+   taken back. Each one makes a test fail.
+
+    1. the start is not called when the library is loaded, through C
+       noticed: --- FAIL: TestLibraries (8.32s)
+    2. the start is not called, natively
+       noticed: --- FAIL: TestLibraries (8.99s)
+    3. the start ends the program
+       noticed: --- FAIL: TestLibraries (11.47s)
+    4. the objects of a static library are not joined
+       noticed: --- FAIL: TestLibraryReaches (5.32s)
+    5. a shared library shows every name
+       noticed: --- FAIL: TestLibraries (8.81s)
+    6. a library is made without -fPIC
+       noticed: --- FAIL: TestLibraries (8.97s)
+    7. the environment stands one place further
+       noticed: --- FAIL: TestLibraries (16.70s)
+    8. the first variable of the environment is lost
+       noticed: --- FAIL: TestLibraries (7.02s)
+    9. the header has the exports in another order
+       noticed: --- FAIL: TestLibraries (6.03s)
+   10. the header has the exports of the library of Varemara
+       noticed: --- FAIL: TestLibraryMistakes (3.92s)
+   11. a function main is taken
+       noticed: --- FAIL: TestLibraryMistakes (4.22s)
+   12. a library without an exported function is taken
+       noticed: --- FAIL: TestLibraryMistakes (4.80s)
+   13. the header has "lib" in its name
+       noticed: --- FAIL: TestLibraryNames (0.00s)
+   14. an empty list of parameters is ()
+       noticed: --- FAIL: TestHeader (0.01s)
+   15. a parameter is called register
+       noticed: --- FAIL: TestHeader (0.00s)
+   16. the flags for the linker are not in the header
+       noticed: --- FAIL: TestHeaderFlags (1.60s)
+   17. -lib is taken with -checked
+       noticed: --- FAIL: TestBuildCommandErrors (1.22s)
+   18. without -o a library has the name of a program
+       noticed: --- FAIL: TestLibraryNamesOfTheCommand (0.94s)
+   19. the library has every function of its packages
+       noticed: --- FAIL: TestLibraryReaches (8.71s)

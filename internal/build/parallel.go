@@ -60,8 +60,8 @@ type parsing struct {
 func (ld *loader) prefetch(path string, tests bool, library ...string) (wait func()) {
 	p := &prefetcher{ld: ld, files: map[fileKey]*parsing{}, seen: map[string]bool{}, free: make(chan struct{}, runtime.GOMAXPROCS(0))}
 	ld.ahead = p
-	if names, _, err := ld.sources(path, tests); err == nil {
-		p.visit(false, names)
+	if files, err := ld.sources(path, tests); err == nil {
+		p.visit(files.source)
 	}
 	for _, importPath := range library {
 		p.pkg(importPath)
@@ -77,23 +77,21 @@ func (p *prefetcher) pkg(importPath string) {
 	p.seen[importPath] = true
 	if dir, ok := p.ld.moduleDir(importPath); ok {
 		if info, err := os.Stat(dir); err == nil && info.IsDir() {
-			if names, _, err := p.ld.sources(dir, false); err == nil {
-				p.visit(false, names)
+			if files, err := p.ld.sources(dir, false); err == nil {
+				p.visit(files.source)
 			}
 		}
 		return
 	}
-	names, _ := p.ld.stdSources(importPath)
-	p.visit(true, names)
+	p.visit(p.ld.stdSources(importPath).source)
 }
 
 // visit starts the files of one package, and then the packages that they
 // import, in the order in which the loader meets them.
-func (p *prefetcher) visit(std bool, names []string) {
+func (p *prefetcher) visit(files []fileKey) {
 	var imports []string
 	fate, token := false, false
-	for _, name := range names {
-		key := fileKey{std, name}
+	for _, key := range files {
 		file, err := p.ld.read(key)
 		if err != nil || p.files[key] != nil {
 			continue // the loader says what is wrong with it
@@ -141,14 +139,21 @@ func (ld *loader) parseFile(key fileKey) (*ast.File, error) {
 	return parser.ParseFile(ld.set.Add(file), ld.diags), nil
 }
 
-// read reads a file, which is not in the set yet.
+// read reads a file, which is not in the set yet, or returns what it read of it
+// before: the line //vare:build of a file is looked at before the file is
+// parsed.
 func (ld *loader) read(key fileKey) (*source.File, error) {
+	if text := ld.texts[key]; text != nil {
+		return &source.File{Name: text.Name, Content: text.Content}, nil
+	}
 	if !key.std {
 		file, err := source.ReadFile(key.name)
-		if err == nil {
-			ld.inputs.file(key.name, file.Content)
+		if err != nil {
+			return nil, err
 		}
-		return file, err
+		ld.inputs.file(key.name, file.Content)
+		ld.keep(key, file)
+		return file, nil
 	}
 	content, err := fs.ReadFile(ld.std, key.name)
 	if err != nil {
@@ -156,8 +161,20 @@ func (ld *loader) read(key fileKey) (*source.File, error) {
 	}
 	if ld.stdDir != "" {
 		ld.inputs.file(filepath.Join(ld.stdDir, filepath.FromSlash(key.name)), content)
+	} else {
+		ld.inputs.stdFile(key.name, content)
 	}
-	return &source.File{Name: "std/" + key.name, Content: content}, nil
+	file := &source.File{Name: "std/" + key.name, Content: content}
+	ld.keep(key, file)
+	return file, nil
+}
+
+// keep keeps the text of a file for the next time that it is read.
+func (ld *loader) keep(key fileKey, file *source.File) {
+	if ld.texts == nil {
+		ld.texts = map[fileKey]*source.File{}
+	}
+	ld.texts[key] = &source.File{Name: file.Name, Content: file.Content}
 }
 
 // moduleDir returns the directory of the package with the import path given
@@ -172,25 +189,21 @@ func (ld *loader) moduleDir(importPath string) (string, bool) {
 
 // stdSources returns the files of a package of the standard library that
 // belong to the build, by their paths in the library; none when there is no
-// such package. The second list has the assembly files, but for the package
-// runtime, whose files are a part of the layer to the system (runtimeObjects).
-func (ld *loader) stdSources(importPath string) (names []string, assembly []fileKey) {
+// such package. The assembly files of the package runtime are not among them:
+// they are a part of the layer to the system (runtimeObjects).
+func (ld *loader) stdSources(importPath string) packageFiles {
 	entries, err := fs.ReadDir(ld.std, importPath)
 	if err != nil {
-		return nil, nil // no such directory: no such package
+		return packageFiles{} // no such directory: no such package
 	}
 	if ld.stdDir != "" {
 		ld.inputs.dir(filepath.Join(ld.stdDir, filepath.FromSlash(importPath)), entries)
 	}
-	for _, entry := range entries {
-		if !entry.IsDir() && ld.wanted(entry.Name(), false) {
-			names = append(names, path.Join(importPath, entry.Name()))
-		}
-		if !entry.IsDir() && ld.wantedAsm(entry.Name()) && importPath != lower.RuntimePath {
-			assembly = append(assembly, fileKey{true, path.Join(importPath, entry.Name())})
-		}
+	files := ld.target.list(entries, false).keys(true, func(name string) string { return path.Join(importPath, name) })
+	if importPath == lower.RuntimePath {
+		files.assembly = nil
 	}
-	return names, assembly
+	return ld.belonging(files)
 }
 
 // programLibrary are the packages of the library that every program has.

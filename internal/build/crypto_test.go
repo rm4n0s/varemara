@@ -194,10 +194,13 @@ func freestandingCrypto(t *testing.T, cc string) {
 	dir := t.TempDir()
 	write(t, dir, "main.vare", `package main
 
-import "crypto/subtle"
+import (
+	"crypto/subtle"
+	"runtime"
+)
 
-//vare:export vr_os_panic
-func onPanic(msg *byte, n uintptr) { for {} }
+//vare:panic
+func onPanic(p *runtime.Panic) { for {} }
 
 //vare:export
 func kmain(v int32) int32 { return int32(subtle.ConstantTimeEq(v, 5)) }

@@ -1041,7 +1041,18 @@ func identical(a, b Type, tags bool) bool {
 		if b, ok := b.(*Interface); ok {
 			return identicalInterfaces(a, b)
 		}
-	case *Named, *TypeParam, *Vector, *Mask:
+	case *Named:
+		// The instances that two packages have of one generic type, with the same type
+		// arguments, are one type (Config.IDE); without the mode there is one of them.
+		if b, ok := b.(*Named); ok && a.inst != nil && b.inst != nil && a.inst.Origin == b.inst.Origin {
+			for i, t := range a.inst.TypeArgs {
+				if i >= len(b.inst.TypeArgs) || !identical(t, b.inst.TypeArgs[i], tags) {
+					return false
+				}
+			}
+			return true
+		}
+	case *TypeParam, *Vector, *Mask:
 		// Two different declarations are two types, and there is one
 		// Vector for each vector type.
 	}

@@ -508,6 +508,9 @@ func TestMapCurrent(t *testing.T) {
 	}
 	// Clear: no key is left, the memory is.
 	runtime.MapClear(mt, mp)
+	if k5, _ := runtime.MapCurrent(mt, mp, &it); k5 != nil {
+		t.Error("a current entry of a map that was cleared")
+	}
 	if len(m) != 0 {
 		t.Errorf("after MapClear %d entries", len(m))
 	}

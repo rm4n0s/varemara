@@ -72,6 +72,8 @@ type poolTask struct {
 // Start on; with no memory for the block, it fails with StartFailed.
 //
 // vet:result 1 own
+//
+//vare:startup
 func NewPool(threads int, a mem.Allocator = context.allocator) *Pool cant StartFailed {
 	if threads < 1 {
 		panic("thread: NewPool with no threads")

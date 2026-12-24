@@ -48,7 +48,7 @@ func (l *Logger) Error(msg string, err error) {
 	var stack [2 * stackBytes]byte
 	alloc := mem.NewStackFallback(stack[:], context.temp)
 	b := make([dynamic]byte, 0, stackBytes, &alloc)
-	defer free(b)
+	defer runtime.GiveBackArray(&b)
 	b = append(b, `{"time":"`...)
 	b = now.AppendFormat(b, time.RFC3339Nano)
 	b = append(b, `","level":"ERROR","msg":`...)

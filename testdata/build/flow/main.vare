@@ -1,0 +1,108 @@
+// Every kind of call and of loop, for the file of -flow (SPEC §22.9,
+// docs/qualification/FLOW.md). TestFlow of internal/build reads the file and compares it
+// with the machine code.
+package main
+
+import "sync/atomic"
+
+const rows = 4
+
+type table [rows][8]int32
+
+type source interface {
+	next() int32
+}
+
+type counter struct{ n int32 }
+
+func (c *counter) next() int32 { c.n++; return c.n }
+
+type fixed struct{}
+
+func (f fixed) next() int32 { return 7 }
+
+func add(a, b int32) int32 { return a + b }
+
+func sub(a, b int32) int32 { return a - b }
+
+// calls has a call by name, one of a function value, one of a method of an interface and
+// one behind a defer, and a check that calls the runtime.
+func calls(op func(a, b int32) int32, s source, list []int32, i int) int32 {
+	defer last()
+	return add(op(s.next(), 2), list[i])
+}
+
+func last() { println("last") }
+
+// ranges has the loops with a limit in their range, and those over what the program
+// makes, which have none.
+func ranges(t *table, list []int32, n int) int32 {
+	sum := int32(0)
+	for i := range 16 {
+		sum += int32(i)
+	}
+	for i := range rows {
+		for _, x := range t[i] {
+			sum += x
+		}
+	}
+	for i := range t {
+		sum += int32(i)
+	}
+	for _, x := range list {
+		sum += x
+	}
+	for range n {
+		sum++
+	}
+	for _, r := range "abc" {
+		sum += r
+	}
+	return sum
+}
+
+// counts has the loops with a count that is a constant, and some without.
+func counts(n int) int32 {
+	sum := int32(0)
+	for i := 0; i < 10; i++ {
+		sum += int32(i)
+	}
+	for i := 20; i >= 1; i -= 3 {
+		sum += int32(i)
+	}
+	for i := 0; i < n; i++ {
+		sum++
+	}
+	for i := 0; i < 10; i++ {
+		i += n
+		sum++
+	}
+	for sum > 100 {
+		sum -= 7
+	}
+	return sum
+}
+
+// down calls itself: the calls have a cycle.
+func down(n int32) int32 {
+	if n == 0 {
+		return 0
+	}
+	return add(1, down(n-1))
+}
+
+var word int32
+
+func main() {
+	var t table
+	t[1][2] = 5
+	list := []int32{1, 2, 3}
+	op := add
+	var s source = &counter{}
+	if len(list) > 5 {
+		op = sub
+		s = fixed{}
+	}
+	println(calls(op, s, list, 1), ranges(&t, list, 3), counts(3), down(4))
+	println(atomic.OrInt32(&word, 5), word)
+}

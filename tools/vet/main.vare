@@ -1,7 +1,7 @@
 // Command vet is "varemara vet" (SPEC §25.2, step 42.9): it finds what compiles and is probably
 // wrong.
 //
-//	varemara vet [-checks a,b] [pattern ...]
+//	varemara vet [-checks a,b] [-target system/processor] [-tags a,b] [pattern ...]
 //
 // A pattern is a directory, which names the package in it, or a directory and "/..." (or "..."
 // for the current directory), which names every package in it and below it but those under a
@@ -18,7 +18,9 @@
 // of ownership that are missing, missingownership (SPEC §27.5), runs only when it is named:
 // "varemara vet -checks missingownership dir/...", or "-checks missingownership,ownership" for
 // the audit and the check of the contracts that are there. A line that ends with the comment //vare:vet-ignore <check> <reason> is not reported
-// for that check. The exit code is 1 with a finding, 2 with a mistake of the program or of
+// for that check. -target and -tags choose the files of the packages, by the endings of their
+// names (SPEC §23.2) and their lines //vare:build (§24.4): those of a build for that target, and of one
+// for this machine without it, with the words of -tags. The exit code is 1 with a finding, 2 with a mistake of the program or of
 // the call, and 0 otherwise.
 //
 // The tool is recorded when the variable VAREMARA_RECORD names a file (SPEC §25,
@@ -29,6 +31,7 @@ import (
 	"io"
 	"mem"
 	"os"
+	"strconv"
 	"strings"
 	"tools/internal/record"
 	"tools/vet/checks"
@@ -43,7 +46,7 @@ const (
 	exitError = 2 // a mistake of the program or of the call
 )
 
-const usage = "usage: varemara vet [-checks a,b] [pattern ...]"
+const usage = "usage: varemara vet [-checks a,b] [-target system/processor] [-tags a,b] [pattern ...]"
 
 func main() {
 	rec := record.Start()
@@ -75,6 +78,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	context.allocator = arena.Allocator()
 
 	var names []string
+	target, tags := "", ""
 	i := 0
 flags:
 	for ; i < len(args) && strings.HasPrefix(args[i], "-") && args[i] != "-"; i++ {
@@ -93,6 +97,24 @@ flags:
 		case strings.HasPrefix(arg, "-checks=") || strings.HasPrefix(arg, "--checks="):
 			_, value, _ := strings.Cut(arg, "=")
 			names = strings.Split(value, ",", arena.Allocator())
+		case arg == "-target" || arg == "--target":
+			if i+1 >= len(args) {
+				say(stderr, strings.Concat(context.temp, "vet: flag needs an argument: -target\n", usage, "\n"))
+				return exitError
+			}
+			i++
+			target = args[i]
+		case strings.HasPrefix(arg, "-target=") || strings.HasPrefix(arg, "--target="):
+			_, target, _ = strings.Cut(arg, "=")
+		case arg == "-tags" || arg == "--tags":
+			if i+1 >= len(args) {
+				say(stderr, strings.Concat(context.temp, "vet: flag needs an argument: -tags\n", usage, "\n"))
+				return exitError
+			}
+			i++
+			tags = args[i]
+		case strings.HasPrefix(arg, "-tags=") || strings.HasPrefix(arg, "--tags="):
+			_, tags, _ = strings.Cut(arg, "=")
 		default:
 			say(stderr, strings.Concat(context.temp, "vet: flag provided but not defined: ", arg, "\n", usage, "\n"))
 			return exitError
@@ -104,6 +126,16 @@ flags:
 			return exitError
 		}
 	}
+	words, terr := load.ParseTags(tags)
+	if terr != nil {
+		word, _ := terr.String("word")
+		say(stderr, strings.Concat(context.temp, "vet: ", terr.Message, ": ", strconv.Quote(word, context.temp), "\n"))
+		return exitError
+	}
+	if _, err := load.ParseTarget(target); err != nil {
+		say(stderr, strings.Concat(context.temp, "vet: ", err.Message, ": ", target, " (the targets are ", strings.Join(load.Targets(), ", ", context.temp), ")\n"))
+		return exitError
+	}
 	patterns := args[i:]
 	if len(patterns) == 0 {
 		patterns = []string{"."}
@@ -111,11 +143,18 @@ flags:
 
 	set := scanner.NewSet()
 	diags := scanner.NewDiagnostics()
-	var conf load.Config
+	conf := load.Config{Target: target, Tags: words}
 	programs, err := conf.LoadPatterns(patterns, set, diags)
 	freeAll(context.temp)
 	if err != nil {
-		say(stderr, strings.Concat(context.temp, "vet: ", err.Message, "\n"))
+		// What cannot be read, and what the compiler or the system said of it.
+		line := err.Message
+		for _, key := range [3]string{"dir", "path", "text"} {
+			if v, ok := err.String(key); ok && v != "" {
+				line = strings.Concat(context.temp, line, ": ", v)
+			}
+		}
+		say(stderr, strings.Concat(context.temp, "vet: ", line, "\n"))
 		return exitError
 	}
 	if diags.Len() > 0 {

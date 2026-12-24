@@ -9,6 +9,7 @@ The package writes the syntax tree of a Varemara file (`vare/ast`) back as sourc
 | Name | Signature | Does |
 |---|---|---|
 | `Fprint` | `func Fprint(w io.Writer, file *scanner.File, tree *ast.File, a mem.Allocator = context.allocator) cant PrintWriteFailed` | writes the tree as text; `file` gives the lines of the positions |
+| `Format` | `func Format(file *scanner.File, tree *ast.File, a mem.Allocator = context.allocator) string cant TooDeep, Broken` | the text that formatting the file gives: `Fprint`, again on what it wrote until nothing changes, at most ten times. New: Go's `go/format.Source` prints once, and `gofmt` gives another text the second time where a comment stands at a place that the tree does not know (`[ // c`), and one that is no Go for `type T [` with `/*c*/]int` on the next line (QUESTIONS 2302) |
 | `SortImports` | `func SortImports(file *scanner.File, tree *ast.File, a mem.Allocator = context.allocator)` | sorts the imports of the tree, as `gofmt` does (Go's `ast.SortImports`). `Fprint` does not call it, and neither does `varemara fmt` (step 42.4): the order of the imports is the order in which the packages are initialized (SPEC §6, §16.5), so a sort can change what a program does (QUESTIONS 620); it is for a tool that knows its input has no such order |
 
 ## Changed
@@ -55,6 +56,7 @@ New, unexported (not in Go): `withDirectives`, `lineComment`, `fieldComment`, `t
 |---|---|---|
 | the error of the `io.Writer` | the tag `PrintWriteFailed` of `Fprint`; the cause is not kept, as in `ast.Dump` | none |
 | (none: Go's printer recurses on the goroutine stack, which grows) | the tag `TooDeep` of `Fprint`, for a tree nested deeper than `maxDepth` (500; "Depth" below); nothing is written | message only |
+| (none) | the tags of `Format`: `TooDeep` as `Fprint`; `Broken`, the text that was made has a mistake, or ten rounds gave ten texts (no source is known that does) | message only |
 
 Out of memory is the panic `out of memory`, as everywhere in the library (QUESTIONS 582): an arena that the allocator refuses is `newArena`'s panic.
 

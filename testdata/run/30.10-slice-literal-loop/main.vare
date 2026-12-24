@@ -1,0 +1,42 @@
+// A slice literal that is written in a loop (SPEC §5, §11.3): its elements
+// are a hidden variable of the function, an array, one for each place in the
+// source, and every pass writes that array again. A slice that an earlier
+// pass made is a view of the same array and sees the elements of the last
+// pass. A slice from make, and a dynamic array, have memory of their own.
+// covers: VR-3187
+package main
+
+type Row struct {
+	name  string
+	cells []int
+}
+
+func main() {
+	var rows [3][]int
+	var table [3]Row
+	var made [3][]int
+	var grown [3][dynamic]int
+	for i := range 3 {
+		rows[i] = []int{i, i * 10}      // one array for the three
+		table[i] = Row{"row", []int{i}} // and one here
+		made[i] = make([]int, 2)        // three arrays
+		made[i][0], made[i][1] = i, i*10
+		grown[i] = [dynamic]int{i, i * 10} // three arrays, which the literal takes from the allocator
+	}
+	println(rows[0][1], rows[1][1], rows[2][1])
+	println(table[0].cells[0], table[1].cells[0], table[2].cells[0])
+	println(made[0][1], made[1][1], made[2][1])
+	println(grown[0][1], grown[1][1], grown[2][1])
+	// What one of them changes, the others see.
+	rows[0][0] = 7
+	println(rows[1][0], rows[2][0], &rows[0][0] == &rows[2][0])
+	for i := range 3 {
+		free(made[i])
+		free(grown[i])
+	}
+	// Two places have two arrays, and a literal outside a loop is written once.
+	a := []int{1}
+	b := []int{1}
+	a[0] = 2
+	println(a[0], b[0])
+}

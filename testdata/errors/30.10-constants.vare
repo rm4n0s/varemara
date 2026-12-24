@@ -1,0 +1,26 @@
+// The least value of a type divided by -1, as a constant: the quotient is the
+// number above the largest value of the type, which a typed constant cannot
+// be, and which an untyped one is.
+// covers: VR-3134
+package p
+
+const least int64 = -9223372036854775808
+const least8 int8 = -128
+const untyped = -9223372036854775808
+
+const (
+	a1 = least / -1  // ERROR "constant 9223372036854775808 overflows int64"
+	a2 = least8 / -1 // ERROR "constant 128 overflows int8"
+	a3 = least % -1  // 0
+	a4 = (least + 1) / -1
+	a5 = untyped / -1 // 9223372036854775808
+	a6 = a5 - 1
+)
+
+var (
+	u uint64 = a5
+	i int64  = a5 // ERROR "cannot use a5 (untyped int constant 9223372036854775808) as int64 value in variable declaration (overflows)"
+	j int64  = a6
+	k        = untyped / -1 // ERROR "(untyped int constant 9223372036854775808) as int value in variable declaration (overflows)"
+	n int64  = a3 + a4
+)

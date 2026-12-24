@@ -1,0 +1,28 @@
+// A program that asks the processor what it has (SPEC §5.4), for TestArm64: every processor for arm64 has NEON, and the
+// one of the emulator the instructions for cryptography too. None has a feature of x86-64.
+package main
+
+import (
+	"arm64/sums"
+	"cpu"
+	"os"
+	"runtime"
+	"simd"
+)
+
+//vare:cpu pmull
+func product(a, b simd.U64x2) simd.U64x2 { return simd.CLMul(a, b, 0) }
+
+func main() {
+	println("neon", cpu.Has(cpu.NEON), "avx2", cpu.Has(cpu.AVX2))
+	println("aes", cpu.Has(cpu.AES), "pmull", cpu.Has(cpu.PMULL), "sha2", cpu.Has(cpu.SHA2))
+	if cpu.Has(cpu.PMULL) {
+		p := product(simd.U64x2{3, 0}, simd.U64x2{7, 0})
+		println("product", p[0], p[1])
+	}
+	println("sum", sums.Of([]int32{1, 2, 3, 4, 5, 6, 7, 8, 9}))
+	println("O_DIRECTORY", runtime.O_DIRECTORY, len(os.Args), "arguments")
+	if _, err := os.ReadDir("."); err != nil {
+		println("cannot read the directory")
+	}
+}

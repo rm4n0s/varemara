@@ -1,7 +1,10 @@
 package native
 
 import (
+	"slices"
+
 	"github.com/rm4n0s/varemara/internal/lower"
+	"github.com/rm4n0s/varemara/internal/obj"
 	"github.com/rm4n0s/varemara/internal/obj/dwarf"
 	"github.com/rm4n0s/varemara/internal/source"
 )
@@ -25,6 +28,9 @@ func (l *linker) note(u *unit, i int, f *lower.Func, at int) {
 	out := dwarf.Func{
 		Name: f.Name, File: -1,
 		Low: uint64(at + u.starts[i]), High: uint64(at + u.ends[i]),
+	}
+	if i < len(u.notes.Sizes) {
+		out.Above, out.Size = int64(u.notes.Sizes[i].Above), int64(u.notes.Sizes[i].Size)
 	}
 	if file, line := l.debug.Position(f.Pos); file != "" {
 		out.File, out.Line = l.file(file), line
@@ -129,5 +135,17 @@ func (l *linker) program() *dwarf.Program {
 	if l.debug == nil {
 		return nil
 	}
-	return &dwarf.Program{Producer: l.debug.Producer, Name: l.debug.Name, Files: l.sources, Funcs: l.funcs}
+	p := &dwarf.Program{Producer: l.debug.Producer, Name: l.debug.Name, Files: l.sources, Funcs: l.funcs, ARM64: l.arm64}
+	if l.arm64 {
+		for _, s := range l.symbols {
+			if slices.Contains(stackStarts, s.name) && s.defined && s.section == obj.Text {
+				p.Starts = append(p.Starts, [2]uint64{s.offset, s.offset + s.size})
+			}
+		}
+	}
+	return p
 }
+
+// stackStarts are the functions of the runtime in assembly where a stack begins: that of
+// the program, and that of a thread.
+var stackStarts = []string{"_start", "vr_thread_start"}

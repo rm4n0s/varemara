@@ -127,7 +127,7 @@ func oddFile(t *testing.T) string {
 func TestFileOdd(t *testing.T) {
 	text := oddFile(t)
 	for _, want := range []string{
-		"varemara lowered 1\nfile 1 ", "-9223372036854775808", "18446744073709551615:uint64", "-128:int8", "1e-320:float64",
+		"varemara lowered 2\nfile 1 ", "-9223372036854775808", "18446744073709551615:uint64", "-128:int8", "1e-320:float64",
 		`"a\"b\n\x00\xff\u00e9"`, "\t_0 int8 at 0\n\t_1 int16 at 2\n\tx int32 at 4\n\t_2 int64 at 8\n", "type main_Pad size 16 align 8 {",
 	} {
 		if !strings.Contains(text, want) {
@@ -167,7 +167,7 @@ func TestFileTwice(t *testing.T) {
 // function of C with a "...".
 // covers: VR-0056
 func TestFileByHand(t *testing.T) {
-	const text = "varemara lowered 1\nfile 1 \"odd \\\"name\\\".vare\"\n" + contextTypes + `type "int8" size 16 align 8 {
+	const text = "varemara lowered 2\ntarget \"freestanding/amd64\"\nentry \"start\"\nbase 18446744073709547520\nsanitize \"address\"\nwritten \"std/\\u03b8.s\"\nwritten \"main/a.c\"\nfile 1 \"odd \\\"name\\\".vare\"\n" + contextTypes + `type "int8" size 16 align 8 {
 	_ int64 at 0
 	_ bool at 8
 }
@@ -224,7 +224,7 @@ func TestReadFileErrors(t *testing.T) {
 		name, old, new string
 		route          string
 	}{
-		{"another version", "lowered 1\n", "lowered 2\n", "ReadFile.LoweredVersion"},
+		{"another version", "lowered 2\n", "lowered 1\n", "ReadFile.LoweredVersion"},
 		{"no last line", "end 9 1 4 7\n", "", "ReadFile->fileReader.program->fileReader.next.LoweredCut"},
 		{"another number of types", "end 9 ", "end 8 ", "ReadFile->fileReader.program->fileReader.finish.LoweredCut"},
 		{"something behind the last line", "end 9 1 4 7\n", "end 9 1 4 7\ninit @main_pad\n", "fileReader.finish.LoweredCut"},
@@ -234,6 +234,9 @@ func TestReadFileErrors(t *testing.T) {
 		{"more behind a statement", "%index = 0 !18:2", "%index = 0 0 !18:2", "fileReader.function->fileReader.stmts.BadLoweredLine"},
 		{"more behind a variable", "var %sum int64", "var %sum int64 int64", "fileReader.function.BadLoweredLine"},
 		{"more behind a brace", "loop L3 { !20:3", "loop L3 { 1 !20:3", "fileReader.stmt->fileReader.inner.BadLoweredLine"},
+		{"an address that is no number", "\nfile 1 ", "\nbase 0x10\nfile 1 ", "ReadFile->fileReader.program->fileReader.origin.BadLoweredLine"},
+		{"an entry without quotes", "\nfile 1 ", "\nentry main\nfile 1 ", "ReadFile->fileReader.program->fileReader.origin.BadLoweredLine"},
+		{"an unknown sanitizer", "\nfile 1 ", "\nsanitize \"memory\"\nfile 1 ", "ReadFile->fileReader.program->fileReader.origin.BadLoweredLine"},
 		{"a file without a name", `file 1 "`, `file 1 `, "ReadFile->fileReader.positions.BadLoweredLine"},
 		{"a file that is not there", "%index = 0 !18:2", "%index = 0 !7:18:2", "fileReader.positions.UnknownLoweredName"},
 		{"a file that is too large", "%index = 0 !18:2", "%index = 0 !18:2000000000", "fileReader.positions.BadLoweredLine"},
@@ -259,6 +262,9 @@ func TestReadFileErrors(t *testing.T) {
 		{"a function that is not there", "fn(@runtime_stringEqual)", "fn(@runtime_stringEquals)", "fileReader.operation->fileReader.function1.UnknownLoweredName"},
 		{"a label that is not there", "break L3", "break L4", "fileReader.stmt.UnknownLoweredName"},
 		{"a panic that is not there", "panic NilFunc", "panic NilFun", "fileReader.stmt.UnknownLoweredName"},
+		{"the place of a panic", "panic NilFunc()", "panic NilFunc() at 8388607", ""},
+		{"a place that is none", "panic NilFunc()", "panic NilFunc() at 0", "fileReader.stmt->fileReader.placeNumber.BadLoweredLine"},
+		{"a place that is too large", "panic NilFunc()", "panic NilFunc() at 8388608", "fileReader.stmt->fileReader.placeNumber.BadLoweredLine"},
 		{"an operation that is not there", "(%i % 3)", "(%i mod 3)", "fileReader.binary.UnknownLoweredName"},
 		{"a reason that is not there", "convert.function(", "convert.because(", "fileReader.operation->fileReader.convert.UnknownLoweredName"},
 		{"a statement that is not there", "\treturn !11:2", "\tgoto !11:2", "fileReader.stmts->fileReader.stmt.BadLoweredLine"},

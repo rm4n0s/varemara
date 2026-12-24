@@ -10,7 +10,8 @@
 // answers with JSON: output, diagnostics and exit. POST /fmt answers with the source formatted
 // (source, diagnostics), POST /vet with the findings of vet (findings, diagnostics). The page is
 // part of the tool (page.vare, which scripts/play-page.sh writes from page/) and loads nothing from
-// another server. A program and what it starts are stopped together, also when the command gets
+// another server. A request to run, format or vet that another page sent is refused (foreign):
+// every page that a browser on the machine shows can reach the address. A program and what it starts are stopped together, also when the command gets
 // a SIGINT, SIGTERM or SIGHUP. The exit code is 2 when the address cannot be listened on, 1 when
 // the server fails, and 128 plus the number of the signal that stopped it.
 //
@@ -86,6 +87,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	defer l.Free()
 	c := newConfig(compiler)
 	defer c.Free()
+	if tcp, ok := l.Addr().(*net.TCPAddr); ok {
+		c.local = tcp.IP.IsLoopback()
+	}
 	say(stdout, strings.Concat(context.temp, "playground: http://", l.Addr().String(context.temp), "\n"))
 	return serve(c, l, stderr)
 }

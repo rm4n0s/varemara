@@ -343,6 +343,7 @@ func (l *lowerer) itab(iface, t types.Type) *Global {
 			var fn Static
 			if w := l.wrapperFor(t, it.Method(i)); w != nil {
 				fn = &FuncAddr{Fn: w}
+				l.link(l.methodLink(it, it.Method(i).Name()), w)
 			}
 			methods.Elems = append(methods.Elems, fn)
 		}
@@ -401,13 +402,15 @@ func (l *lowerer) wrapper(m, want *types.Func, t types.Type) *Func {
 		Result:  fn.Result,
 		HasBody: true,
 		Pos:     fn.Pos,
+		Stub:    true,
 	}
 	l.iface.wrappers[key] = w
 	ctx := &Local{Name: "ctx", Type: ContextPtr}
 	data := &Local{Name: "data", Type: RawPtr}
 	w.Params = []*Local{ctx, data}
 	var recv Expr = &Convert{To: fn.Params[1].Type, X: &Load{X: &LocalRef{Local: data}}, Why: WhyInterface}
-	if _, byPointer := m.Signature().Recv().Type().(*types.Pointer); !byPointer && !key.direct {
+	_, byPointer := m.Signature().Recv().Type().(*types.Pointer)
+	if !byPointer && !key.direct {
 		recv = &Load{X: &Deref{Ptr: &Convert{To: &Ptr{Elem: fn.Params[1].Type}, X: &Load{X: &LocalRef{Local: data}}, Why: WhyInterface}}}
 	}
 	args := []Expr{&Load{X: &LocalRef{Local: ctx}}, recv}
@@ -426,6 +429,11 @@ func (l *lowerer) wrapper(m, want *types.Func, t types.Type) *Func {
 		ret.Value = &Load{X: &LocalRef{Local: result}}
 	}
 	w.Body = []Stmt{call}
+	if l.opts.NilChecks && !byPointer && !key.direct {
+		// The interface may hold a pointer that is nil: the method gets what it
+		// points to.
+		w.Body = []Stmt{&NilCheck{At: fn.Pos, Ptr: &Load{X: &LocalRef{Local: data}}}, call}
+	}
 	if nilError {
 		// A cant function returns its error and writes every result
 		// through a pointer (resultShape). A method that cannot fail
@@ -463,6 +471,9 @@ func (l *lowerer) flow(x Expr, from, to types.Type) Expr {
 		return x
 	}
 	if !isInterface(to) {
+		if l.cuts > 0 {
+			x = l.whole(x, to)
+		}
 		return l.retype(x, to)
 	}
 	if b, ok := from.(*types.Basic); ok && b.Kind() == types.UntypedNil {
@@ -558,7 +569,8 @@ func addType(list []types.Type, t types.Type) []types.Type {
 // interface type: the function is read from the Itab, at the place of m
 // among the methods of the interface, and the data pointer is its
 // receiver. A value that holds nothing is a panic. It returns the
-// function and the receiver.
+// function and the receiver; the key of what the call can reach is in
+// l.through (links.go).
 func (l *lowerer) interfaceCallee(x Expr, iface *types.Interface, m *types.Func, sig *types.Signature) (Expr, Expr) {
 	src := l.asPlace(x)
 	tab := l.temp(&Load{X: &FieldOf{X: src, Index: 0}})
@@ -580,6 +592,7 @@ func (l *lowerer) interfaceCallee(x Expr, iface *types.Interface, m *types.Func,
 	for _, t := range through {
 		ft.Params = append(ft.Params, &Ptr{Elem: t})
 	}
+	l.through = l.methodLink(iface, m.Name())
 	return &Convert{To: ft, X: fn, Why: WhyInterface}, data
 }
 

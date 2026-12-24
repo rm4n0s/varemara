@@ -1,0 +1,136 @@
+Step 36.6: object files, C and libraries for Linux on arm64 (without Android)
+=============================================================================
+
+1. A program that calls C, whose C calls it back. arm64-cc is zig cc -target aarch64-linux-musl:
+
+   package main
+   
+   //vare:extern c_abs
+   func cAbs(n int32) int32
+   
+   //vare:extern c_sort
+   func cSort(list *int32, n int64)
+   
+   //vare:export vare_order
+   func order(a, b int32) int32 {
+   	switch {
+   	case a < b:
+   		return -1
+   	case a > b:
+   		return 1
+   	}
+   	return 0
+   }
+   
+   func main() {
+   	list := []int32{5, -2, 9, 1}
+   	cSort(&list[0], int64(len(list)))
+   	println(cAbs(-7))
+   	println(list[0], list[1], list[2], list[3])
+   }
+   /* hello.c */
+   #include <stdint.h>
+   #include <stdlib.h>
+   int32_t vare_order(int32_t a, int32_t b);
+   int32_t c_abs(int32_t n) { return n < 0 ? -n : n; }
+   static int each(const void *a, const void *b) { return vare_order(*(const int32_t *)a, *(const int32_t *)b); }
+   void c_sort(int32_t *list, int64_t n) { qsort(list, (size_t)n, sizeof *list, each); }
+
+   $ ./varemara run -backend native -target linux/arm64 -cc ./arm64-cc ./hello
+   7
+   -2 1 5 9
+
+   $ env -u VAREMARA_CC_ARM64 ./varemara build -backend native -target linux/arm64 -o x ./hello
+   varemara: a program for linux/arm64 needs the headers and the libraries of that system: name their directory with -sysroot or in the variable VAREMARA_SYSROOT_ARM64, or a cross compiler with -cc
+     route: dispatch->cmdBuild->runBuild->Build->Options.compiler.NoSysroot
+     target: linux/arm64
+
+2. The object file that the compiler hands to the C compiler, and a shared library with what its code
+   leaves open: nothing in the code itself, only in data:
+
+   $ ./varemara build -backend native -target linux/arm64 -cc ./arm64-cc -keep kept -o x ./hello
+   $ llvm-readelf -h kept/program.o | grep -E "Type|Machine"
+     Type:                              REL (Relocatable file)
+     Machine:                           AArch64
+   $ llvm-readelf -r kept/program.o | grep -o "R_AARCH64_[A-Z0-9_]*" | sort | uniq -c
+        40 R_AARCH64_ABS64
+        47 R_AARCH64_ADD_ABS_LO12_NC
+        68 R_AARCH64_ADR_PREL_PG_HI21
+       180 R_AARCH64_CALL26
+         5 R_AARCH64_LDST32_ABS_LO12_NC
+         4 R_AARCH64_LDST64_ABS_LO12_NC
+        12 R_AARCH64_LDST8_ABS_LO12_NC
+   $ ./varemara build -lib shared -backend native -target linux/arm64 -cc ./arm64-cc -o libtally.so ./tally
+   $ llvm-readelf -d libtally.so | grep -c TEXTREL
+   0
+   $ llvm-readelf --dyn-syms libtally.so | grep -v UND | grep -o "tally_.*"
+   tally_add
+   tally_sum
+   tally_count
+   tally_total
+   tally_repeat
+   tally_mean
+
+3. Calls between C and Varemara with numbers of every kind, and the libraries, static and shared,
+   in the emulator. The C library of zig is static alone: a loader in the program loads the shared ones
+   (testdata/e2e/arm64-library/load.c):
+
+   --- PASS: TestCompileUnit
+   PASS
+   ok  	github.com/rm4n0s/varemara/internal/native
+   --- PASS: TestLibrariesARM64
+       --- PASS: TestLibrariesARM64/34.5-tally/shared
+       --- PASS: TestLibrariesARM64/34.5-tally/static
+       --- PASS: TestLibrariesARM64/34.5-start/shared
+       --- PASS: TestLibrariesARM64/34.5-start/static
+   PASS
+   ok  	github.com/rm4n0s/varemara/internal/e2e
+
+4. Every test program and every package of testdata/vtest natively for arm64, over the system calls and
+   over the C library:
+
+   programs of testdata/run, native-arm64: 569 passed, 37 skipped
+   programs of testdata/run, native-libc-arm64: 569 passed, 37 skipped
+   why, for both:
+      54  the native backend has not a call through reflect for arm64 until step 36.9
+       8  the program has assembly for amd64 alone
+       2  the program is not for arm64 (skip-targets): the CPU profile does not know the frames of arm64 until step 36.9
+       2  the program needs a processor with pclmul
+       2  the program is not for arm64 (skip-targets): the features of its flag are those of arm64, which the program has there
+       2  the program needs a processor with pclmul, sha
+       2  the program needs a processor with avx2
+       2  the program is not for arm64 (skip-targets): the memory that it reads in /proc/self/status is the one of the emulator
+   packages of testdata/vtest, native-arm64: 57 passed, 6 skipped
+   packages of testdata/vtest, native-libc-arm64: 57 passed, 6 skipped
+   why, for both:
+      12  the native backend has not a call through reflect for arm64 until step 36.9
+
+5. Breakages: each change is made, the test that should see it runs, and the change is
+   taken back. Each one makes a test fail.
+
+    1. the object file of a program for arm64 has code for x86-64
+       noticed: --- FAIL: TestRun (23.97s)
+    2. an object file for arm64 says that it is for x86-64
+       noticed: --- FAIL: TestCompileUnit (2.15s)
+    3. data with addresses in it is not for the loader to write
+       noticed: --- FAIL: TestLibrariesARM64 (3.49s)
+    4. the function that C calls on a new thread is a name of the file alone
+       noticed: --- FAIL: TestCompileUnit (1.15s)
+    5. the distance to a page is the one behind it
+       noticed: --- FAIL: TestCompileUnit (2.01s)
+    6. a word is loaded from half its distance
+       noticed: --- FAIL: TestCompileUnit (2.50s)
+    7. a call is a jump on a condition
+       noticed: --- FAIL: TestCompileUnit (2.53s)
+    8. a number that C passes keeps the bits above its own
+       noticed: --- FAIL: TestCompileUnit (1.76s)
+    9. the ninth argument of C lies behind a gap
+       noticed: --- FAIL: TestCompileUnit (2.15s)
+   10. the C of a library is for one address
+       noticed: --- FAIL: TestLibrariesARM64 (4.14s)
+   11. a library for arm64 is refused
+       noticed: --- FAIL: TestLibrariesARM64 (4.35s)
+   12. a program with C is skipped where there is a C compiler
+       noticed: FAIL: 12.1-clib does not run natively for arm64
+   13. no program is built over the C library
+       noticed: --- FAIL: TestCrossVariants (0.00s)

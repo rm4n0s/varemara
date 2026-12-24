@@ -1,0 +1,476 @@
+Step 31.9: what the tests reach of the package runtime
+======================================================
+
+1. The measure: every program of testdata/run, every package of tests of std, testdata/vtest and testdata/coverage, and the programs of testdata/deny, built with -covermode mcdc -coverpkg runtime in five ways, and run. (It was started with -keep DIR and an empty directory.)
+
+$ scripts/coverage-runtime.sh -keep DIR -jobs 3
+== native: 938 programs and packages
+== libc: 938 programs and packages
+== gcc: 938 programs and packages
+== sanitize: 19 programs and packages
+== kernel: 4 programs and packages
+
+The package runtime:
+native     93.4% of statements, 89.4% of decisions, 89.6% of conditions (MC/DC)
+libc       96.1% of statements, 92.1% of decisions, 91.8% of conditions (MC/DC)
+gcc        96.1% of statements, 91.8% of decisions, 91.6% of conditions (MC/DC)
+sanitize   73.8% of statements, 54.4% of decisions, 54.4% of conditions (MC/DC)
+kernel     42.2% of statements, 21.4% of decisions, 17.5% of conditions (MC/DC)
+all        99.0% of statements, 96.6% of decisions, 96.4% of conditions (MC/DC)
+
+86 are not covered; the list has 96 lines
+
+the two backends reach the same over the C library
+exit 0 after 9789 s
+
+Some tests were corrected after that run (one of the runtime asked for a type that clang does not take, a program did not give a text back). The profiles of the programs that changed were taken away, and the script ran those alone and compared again:
+
+$ scripts/coverage-runtime.sh -keep DIR -jobs 3
+== native: 938 programs and packages
+== libc: 938 programs and packages
+== gcc: 938 programs and packages
+== sanitize: 19 programs and packages
+== kernel: 4 programs and packages
+
+The package runtime:
+native     93.4% of statements, 89.4% of decisions, 89.6% of conditions (MC/DC)
+libc       96.1% of statements, 92.1% of decisions, 91.8% of conditions (MC/DC)
+gcc        96.1% of statements, 91.8% of decisions, 91.6% of conditions (MC/DC)
+sanitize   73.8% of statements, 54.4% of decisions, 54.4% of conditions (MC/DC)
+kernel     42.2% of statements, 21.4% of decisions, 17.5% of conditions (MC/DC)
+all        99.0% of statements, 96.6% of decisions, 96.4% of conditions (MC/DC)
+
+86 are not covered; the list has 96 lines
+
+the two backends reach the same over the C library
+exit 0
+
+2. The list: how many lines it has of each kind, and the five reasons that stand there most often.
+
+$ (the fifth column of docs/qualification/uncovered.tsv, counted)
+     66 never
+     30 sometimes
+
+$ (the reasons, counted)
+      5 The function has returned before for a route without steps.
+      5 Only a library that a program in C loads has no argv, and the counters of a program are written by its own start and end, which such a library does not have.
+      5 A handler, or the thread of the library, has to be at work for a thousand turns of the loop.
+      4 Without attributes pthread_mutex_init and pthread_cond_init of glibc have no error.
+      4 Two threads have to be the first to wait at the same moment: one makes the table, and the other comes before it is ready.
+
+3. A line of the list that is taken out is missed.
+
+$ scripts/coverage-runtime.sh -from DIR -list less.tsv (without the line of alloc.vare)
+86 are not covered; the list has 95 lines
+not covered, and not in the list: std/runtime/alloc.vare:34:17: condition 2 of 2 was not shown to decide alone: size > maxAlloc
+
+the two backends reach the same over the C library
+exit code 1
+
+4. A system call that is refused: a thread that gets no stack, and a sleep that the system does not know.
+
+$ deny mmap:1>=8388608=-ENOMEM -- p thread-package
+no thread true
+exit code 0
+
+$ deny nanosleep=-EINVAL clock_nanosleep=-EINVAL -- p sleep-refused
+slept false
+exit code 0
+
+5. A file of counts for each process: a program that starts itself.
+
+$ VAREMARA_COVER_FILE=prof.%p ./panics
+     31 prof.N
+
+6. The tests:
+
+$ go test -v ./internal/e2e -run TestCoverageRuntimeScript|TestFreestandingRuntime|TestEvidenceRefused|TestAsanOddReports
+--- PASS: TestAsanOddReports
+    --- PASS: TestAsanOddReports/gcc
+    --- PASS: TestAsanOddReports/clang
+--- PASS: TestCoverageRuntimeScript
+    --- PASS: TestCoverageRuntimeScript/everything_has_its_reason
+    --- PASS: TestCoverageRuntimeScript/a_line_is_missing
+    --- PASS: TestCoverageRuntimeScript/a_line_is_covered
+    --- PASS: TestCoverageRuntimeScript/a_line_is_covered_at_times
+    --- PASS: TestCoverageRuntimeScript/a_word_that_is_none
+    --- PASS: TestCoverageRuntimeScript/a_way_that_is_none
+--- PASS: TestEvidenceRefused
+    --- PASS: TestEvidenceRefused/native
+    --- PASS: TestEvidenceRefused/native-libc
+    --- PASS: TestEvidenceRefused/gcc
+    --- PASS: TestEvidenceRefused/clang
+--- PASS: TestFreestandingRuntime
+    --- PASS: TestFreestandingRuntime/native
+    --- PASS: TestFreestandingRuntime/gcc
+ok  	github.com/rm4n0s/varemara/internal/e2e
+
+$ go test -v ./internal/e2e -run TestDenied/^(native|gcc)$
+--- PASS: TestDenied
+    --- PASS: TestDenied/native
+        --- PASS: TestDenied/native/7-print
+        --- PASS: TestDenied/native/9-print
+        --- PASS: TestDenied/native/11-print
+        --- PASS: TestDenied/native/13-write
+        --- PASS: TestDenied/native/14-pointer
+        --- PASS: TestDenied/native/15-thread
+        --- PASS: TestDenied/native/17-thread-package
+        --- PASS: TestDenied/native/19-thread
+        --- PASS: TestDenied/native/21-heap
+        --- PASS: TestDenied/native/26-huge
+        --- PASS: TestDenied/native/29-thread-memory
+        --- PASS: TestDenied/native/31-chmod
+        --- PASS: TestDenied/native/33-chmod
+        --- PASS: TestDenied/native/35-chmod
+        --- PASS: TestDenied/native/37-chmod
+        --- PASS: TestDenied/native/39-chmod-link
+        --- PASS: TestDenied/native/41-uname
+        --- PASS: TestDenied/native/43-poll
+        --- PASS: TestDenied/native/45-poll
+        --- PASS: TestDenied/native/47-groups
+        --- PASS: TestDenied/native/49-spawn
+        --- PASS: TestDenied/native/51-spawn-gone
+        --- PASS: TestDenied/native/59-pipe-none
+        --- PASS: TestDenied/native/61-pipe
+        --- PASS: TestDenied/native/63-pipe
+        --- PASS: TestDenied/native/65-signal
+        --- PASS: TestDenied/native/67-signal-init
+        --- PASS: TestDenied/native/69-signal-open
+        --- PASS: TestDenied/native/71-profile
+        --- PASS: TestDenied/native/73-profile
+        --- PASS: TestDenied/native/75-profile
+        --- PASS: TestDenied/native/77-sleep
+        --- PASS: TestDenied/native/79-sleep-refused
+        --- PASS: TestDenied/native/81-random
+        --- PASS: TestDenied/native/83-random
+        --- PASS: TestDenied/native/85-cwd
+        --- PASS: TestDenied/native/87-cwd
+        --- PASS: TestDenied/native/89-cwd
+        --- PASS: TestDenied/native/91-write
+        --- PASS: TestDenied/native/92-write
+        --- PASS: TestDenied/native/93-run
+    --- PASS: TestDenied/gcc
+        --- PASS: TestDenied/gcc/7-print
+        --- PASS: TestDenied/gcc/9-print
+        --- PASS: TestDenied/gcc/11-print
+        --- PASS: TestDenied/gcc/13-write
+        --- PASS: TestDenied/gcc/14-pointer
+        --- PASS: TestDenied/gcc/15-thread
+        --- PASS: TestDenied/gcc/17-thread-package
+        --- PASS: TestDenied/gcc/19-thread
+        --- PASS: TestDenied/gcc/21-heap
+        --- PASS: TestDenied/gcc/26-huge
+        --- PASS: TestDenied/gcc/29-thread-memory
+        --- PASS: TestDenied/gcc/31-chmod
+        --- PASS: TestDenied/gcc/33-chmod
+        --- PASS: TestDenied/gcc/37-chmod
+        --- PASS: TestDenied/gcc/39-chmod-link
+        --- PASS: TestDenied/gcc/41-uname
+        --- PASS: TestDenied/gcc/43-poll
+        --- PASS: TestDenied/gcc/47-groups
+        --- PASS: TestDenied/gcc/49-spawn
+        --- PASS: TestDenied/gcc/51-spawn-gone
+        --- PASS: TestDenied/gcc/53-spawn-dry
+        --- PASS: TestDenied/gcc/55-wait-dry
+        --- PASS: TestDenied/gcc/59-pipe-none
+        --- PASS: TestDenied/gcc/61-pipe
+        --- PASS: TestDenied/gcc/63-pipe
+        --- PASS: TestDenied/gcc/65-signal
+        --- PASS: TestDenied/gcc/67-signal-init
+        --- PASS: TestDenied/gcc/69-signal-open
+        --- PASS: TestDenied/gcc/71-profile
+        --- PASS: TestDenied/gcc/73-profile
+        --- PASS: TestDenied/gcc/75-profile
+        --- PASS: TestDenied/gcc/77-sleep
+        --- PASS: TestDenied/gcc/79-sleep-refused
+        --- PASS: TestDenied/gcc/81-random
+        --- PASS: TestDenied/gcc/83-random
+        --- PASS: TestDenied/gcc/89-cwd
+        --- PASS: TestDenied/gcc/91-write
+        --- PASS: TestDenied/gcc/92-write
+        --- PASS: TestDenied/gcc/93-run
+ok  	github.com/rm4n0s/varemara/internal/e2e
+
+$ go test -v ./internal/e2e -parallel 3 -run TestRun$/programs/^31\.9|TestVaremaraTests/packages/^31\.9
+--- PASS: TestRun
+    --- PASS: TestRun/programs
+        --- PASS: TestRun/programs/31.9-handler
+            --- PASS: TestRun/programs/31.9-handler/native
+            --- PASS: TestRun/programs/31.9-handler/gcc
+            --- PASS: TestRun/programs/31.9-handler/gcc-sanitize
+            --- PASS: TestRun/programs/31.9-handler/gcc-release
+            --- PASS: TestRun/programs/31.9-handler/clang
+            --- PASS: TestRun/programs/31.9-handler/clang-sanitize
+            --- PASS: TestRun/programs/31.9-handler/clang-release
+            --- PASS: TestRun/programs/31.9-handler/native-libc
+            --- PASS: TestRun/programs/31.9-handler/gcc-strict
+            --- PASS: TestRun/programs/31.9-handler/clang-strict
+            --- PASS: TestRun/programs/31.9-handler/gcc-strict-sanitize
+            --- PASS: TestRun/programs/31.9-handler/native-checked
+            --- PASS: TestRun/programs/31.9-handler/gcc-checked
+            --- PASS: TestRun/programs/31.9-handler/clang-checked
+        --- PASS: TestRun/programs/31.9-sealed
+            --- PASS: TestRun/programs/31.9-sealed/native
+            --- PASS: TestRun/programs/31.9-sealed/gcc
+            --- PASS: TestRun/programs/31.9-sealed/gcc-sanitize
+            --- PASS: TestRun/programs/31.9-sealed/gcc-release
+            --- PASS: TestRun/programs/31.9-sealed/clang
+            --- PASS: TestRun/programs/31.9-sealed/clang-sanitize
+            --- PASS: TestRun/programs/31.9-sealed/clang-release
+            --- PASS: TestRun/programs/31.9-sealed/native-libc
+            --- PASS: TestRun/programs/31.9-sealed/gcc-strict
+            --- PASS: TestRun/programs/31.9-sealed/clang-strict
+            --- PASS: TestRun/programs/31.9-sealed/gcc-strict-sanitize
+            --- PASS: TestRun/programs/31.9-sealed/native-checked
+            --- PASS: TestRun/programs/31.9-sealed/gcc-checked
+            --- PASS: TestRun/programs/31.9-sealed/clang-checked
+        --- PASS: TestRun/programs/31.9-panics
+            --- PASS: TestRun/programs/31.9-panics/native
+            --- PASS: TestRun/programs/31.9-panics/gcc
+            --- PASS: TestRun/programs/31.9-panics/gcc-sanitize
+            --- PASS: TestRun/programs/31.9-panics/gcc-release
+            --- PASS: TestRun/programs/31.9-panics/clang
+            --- PASS: TestRun/programs/31.9-panics/clang-sanitize
+            --- PASS: TestRun/programs/31.9-panics/clang-release
+            --- PASS: TestRun/programs/31.9-panics/native-libc
+            --- PASS: TestRun/programs/31.9-panics/gcc-strict
+            --- PASS: TestRun/programs/31.9-panics/clang-strict
+            --- PASS: TestRun/programs/31.9-panics/gcc-strict-sanitize
+            --- PASS: TestRun/programs/31.9-panics/native-checked
+            --- PASS: TestRun/programs/31.9-panics/gcc-checked
+            --- PASS: TestRun/programs/31.9-panics/clang-checked
+--- PASS: TestVaremaraTests
+    --- PASS: TestVaremaraTests/packages
+        --- PASS: TestVaremaraTests/packages/31.9-place
+            --- PASS: TestVaremaraTests/packages/31.9-place/native
+            --- PASS: TestVaremaraTests/packages/31.9-place/gcc
+            --- PASS: TestVaremaraTests/packages/31.9-place/gcc-sanitize
+            --- PASS: TestVaremaraTests/packages/31.9-place/gcc-release
+            --- PASS: TestVaremaraTests/packages/31.9-place/clang
+            --- PASS: TestVaremaraTests/packages/31.9-place/clang-sanitize
+            --- PASS: TestVaremaraTests/packages/31.9-place/clang-release
+            --- PASS: TestVaremaraTests/packages/31.9-place/native-libc
+            --- PASS: TestVaremaraTests/packages/31.9-place/gcc-strict
+            --- PASS: TestVaremaraTests/packages/31.9-place/clang-strict
+            --- PASS: TestVaremaraTests/packages/31.9-place/gcc-strict-sanitize
+            --- PASS: TestVaremaraTests/packages/31.9-place/native-checked
+            --- PASS: TestVaremaraTests/packages/31.9-place/gcc-checked
+ok  	github.com/rm4n0s/varemara/internal/e2e
+
+$ go test -v ./internal/e2e -parallel 3 -run TestEvidence$/packages/^(before|closed|groups|leftout|limits|long|misuse|noquery)$/^(native|gcc)$
+--- PASS: TestEvidence
+    --- PASS: TestEvidence/packages
+        --- PASS: TestEvidence/packages/before/native
+        --- PASS: TestEvidence/packages/misuse/native
+        --- PASS: TestEvidence/packages/limits/native
+        --- PASS: TestEvidence/packages/noquery/native
+        --- PASS: TestEvidence/packages/groups/native
+        --- PASS: TestEvidence/packages/leftout/native
+        --- PASS: TestEvidence/packages/noquery/gcc
+        --- PASS: TestEvidence/packages/leftout/gcc
+        --- PASS: TestEvidence/packages/long/native
+        --- PASS: TestEvidence/packages/groups/gcc
+        --- PASS: TestEvidence/packages/misuse/gcc
+        --- PASS: TestEvidence/packages/closed/native
+        --- PASS: TestEvidence/packages/long/gcc
+        --- PASS: TestEvidence/packages/limits/gcc
+        --- PASS: TestEvidence/packages/closed/gcc
+        --- PASS: TestEvidence/packages/before/gcc
+ok  	github.com/rm4n0s/varemara/internal/e2e
+
+$ go test -v ./std -run TestUncovered
+--- PASS: TestUncovered
+ok  	github.com/rm4n0s/varemara/std
+
+7. Breakages: each change is made, the tests run, and the change is taken back. Each one makes a test fail.
+
+== breakage: what is not covered and not in the list is let through
+   scripts/coverage-runtime.sh: if (!(key in when)) { print "not covered, and not in the list: " key; bad = 1 }  =>  (nothing)
+$ timeout -k 10 900 go test -count=1 ./internal/e2e -run TestCoverageRuntimeScript
+--- FAIL: TestCoverageRuntimeScript
+    --- FAIL: TestCoverageRuntimeScript/a_line_is_missing
+        coverageruntime_test.go:102: exit code 0, want 1 and "not covered, and not in the list: std/runtime/arena.vare:60:2: 1 statement never ran\n"
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/e2e
+FAIL
+   caught
+
+== breakage: what is covered may stay in the list
+   scripts/coverage-runtime.sh: for (key in when) if (when[key] == "never" && !(key in open)) { print "in the list, and covered: " key; bad =   =>  (nothing)
+$ timeout -k 10 900 go test -count=1 ./internal/e2e -run TestCoverageRuntimeScript
+--- FAIL: TestCoverageRuntimeScript
+    --- FAIL: TestCoverageRuntimeScript/a_line_is_covered
+        coverageruntime_test.go:102: exit code 0, want 1 and "in the list, and covered: std/runtime/panic.vare:1:1: decision was never true: x\n"
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/e2e
+FAIL
+   caught
+
+== breakage: the two backends are not compared
+   scripts/coverage-runtime.sh: | sort -u | grep -cxE 'libc|gcc')" = 2 ]  =>  | sort -u | grep -cxE 'libc|gcc')" = 3 ]
+$ timeout -k 10 900 go test -count=1 ./internal/e2e -run TestCoverageRuntimeScript
+--- FAIL: TestCoverageRuntimeScript
+    --- FAIL: TestCoverageRuntimeScript/everything_has_its_reason
+        coverageruntime_test.go:102: exit code 0, want 0 and "the two backends reach the same over the C library\n"
+    --- FAIL: TestCoverageRuntimeScript/a_line_is_covered_at_times
+        coverageruntime_test.go:102: exit code 0, want 0 and "the two backends reach"
+    coverageruntime_test.go:131: one backend reaches more: exit code 0
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/e2e
+FAIL
+   caught
+
+== breakage: every process writes its counts into one file
+   std/runtime/cover_hosted.vare: if c == '%' &&  =>  if false && c == '%' &&
+$ timeout -k 10 900 go test -count=1 ./internal/e2e -run TestCoverageRuntimeScript
+--- FAIL: TestCoverageRuntimeScript
+    coverageruntime_test.go:46: 1 profiles, <nil>
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/e2e
+FAIL
+   caught
+
+== breakage: a line of the runtime moves, and the list stays
+   std/runtime/alloc.vare: // tryAlloc is alloc for  =>  // // tryAlloc is alloc for
+$ timeout -k 10 900 go test -count=1 ./std -run TestUncovered
+--- FAIL: TestUncovered
+    uncovered_test.go:66: uncovered.tsv:2: std/runtime/alloc.vare has no place 34:17
+FAIL
+FAIL	github.com/rm4n0s/varemara/std
+FAIL
+   caught
+
+== breakage: the ring before is forgotten
+   std/runtime/asanroute_libc.vare: snapAt(n).base = old  =>  _ = old
+$ timeout -k 10 900 go test -count=1 ./internal/e2e -run TestAsanOddReports
+--- FAIL: TestAsanOddReports
+    --- FAIL: TestAsanOddReports/gcc
+        asan_test.go:639: exit code 1:
+        asan_test.go:642: the program writes
+    --- FAIL: TestAsanOddReports/clang
+        asan_test.go:639: exit code 1:
+        asan_test.go:642: the program writes
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/e2e
+FAIL
+   caught
+
+== breakage: a run starts after the end of the stream
+   std/runtime/evidence_hosted.vare: if evidence.closed { return nil }  =>  (nothing)
+$ timeout -k 10 900 go test -count=1 ./internal/e2e -run TestEvidence$/packages/^closed$/^gcc-sanitize$
+--- FAIL: TestEvidence
+    --- FAIL: TestEvidence/packages
+        --- FAIL: TestEvidence/packages/closed/gcc-sanitize
+            evidence_test.go:55: with evidence the run is another one:
+                (exit 1, standard error "=================================================================\n==1728588==ERROR: AddressSanitizer: heap-use-after-free on address 0x7b65bbbe0040 at pc 0x00000047ad08 bp 0x7fff68929ff0 s
+                (exit 0, standard error "")
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/e2e
+FAIL
+   caught
+
+== breakage: a stream that is closed before it is opened has a head
+   std/runtime/evidence_hosted.vare: evidence.broken = true // a stream that is opened only after this has no head  =>  (nothing)
+$ timeout -k 10 900 go test -count=1 ./internal/e2e -run TestEvidence$/packages/^misuse$/^native$
+--- FAIL: TestEvidence
+    --- FAIL: TestEvidence/packages
+        --- FAIL: TestEvidence/packages/misuse/native
+            evidence_test.go:61: the stream is
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/e2e
+FAIL
+   caught
+
+== breakage: the limit does not hold for an error that was left out
+   std/runtime/evidence_hosted.vare: if x.from >= 0 && evidenceCount() {  =>  if x.from >= 0 {
+$ timeout -k 10 900 go test -count=1 ./internal/e2e -run TestEvidence$/packages/^leftout$/^native$
+--- FAIL: TestEvidence
+    --- FAIL: TestEvidence/packages
+        --- FAIL: TestEvidence/packages/leftout/native
+            evidence_test.go:61: the stream is
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/e2e
+FAIL
+   caught
+
+== breakage: a path that the kernel cannot reach is taken for the directory
+   std/runtime/os_linux.vare: if *buf != '/' {  =>  if *buf == 0 {
+$ timeout -k 10 900 go test -count=1 ./internal/e2e -run TestDenied/^native$
+--- FAIL: TestDenied
+    --- FAIL: TestDenied/native
+        --- FAIL: TestDenied/native/85-cwd
+            denied_test.go:123: cases.txt:85: getcwd=-5000 -- cwd: the program writes
+                directory 0 error 0
+                directory 0 error 2
+        --- FAIL: TestDenied/native/87-cwd
+            denied_test.go:123: cases.txt:87: getcwd=0 -- cwd: the program writes
+                directory 0 error 0
+                directory 0 error 2
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/e2e
+FAIL
+   caught
+
+== breakage: a sleep that the system refuses starts again
+   std/runtime/os_linux.vare: uintptr(unsafe.Pointer(&rem)), 0, 0, 0, 0)) == EINTR {  =>  uintptr(unsafe.Pointer(&rem)), 0, 0, 0, 0)) == EINVAL {
+$ timeout -k 10 900 go test -count=1 ./internal/e2e -run TestDenied/^native$/sleep
+--- FAIL: TestDenied
+    --- FAIL: TestDenied/native
+        --- FAIL: TestDenied/native/77-sleep
+            denied_test.go:123: cases.txt:77:  -- sleep: the program writes
+        --- FAIL: TestDenied/native/79-sleep-refused
+            denied_test.go:122: the program did not end:
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/e2e
+FAIL
+   caught
+
+== breakage: without an operating system a move copies from the front alone
+   std/runtime/mem_freestanding.vare: copyDown(dst, src, n)  =>  copyUp(dst, src, n)
+$ timeout -k 10 900 go test -count=1 ./internal/e2e -run TestFreestandingRuntime
+--- FAIL: TestFreestandingRuntime
+    --- FAIL: TestFreestandingRuntime/native
+        kernel_test.go:198: the kernel writes
+            panic: the end
+            panic: the end
+    --- FAIL: TestFreestandingRuntime/gcc
+        kernel_test.go:198: the kernel writes
+            panic: the end
+            panic: the end
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/e2e
+FAIL
+   caught
+
+== breakage: an arena asks for a size that wraps around
+   std/runtime/arena.vare: if size > maxAlloc-arenaChunkHeader-align || a.chunkSize  =>  if a.chunkSize
+$ timeout -k 10 900 go test -count=1 ./internal/e2e -run TestVaremaraTests/packages/^std$/^runtime$/^native$
+--- FAIL: TestVaremaraTests
+    --- FAIL: TestVaremaraTests/packages
+        --- FAIL: TestVaremaraTests/packages/std/runtime
+            --- FAIL: TestVaremaraTests/packages/std/runtime/native
+                    --- FAIL: TestArenaEdges
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/e2e
+FAIL
+   caught
+
+== breakage: a letter of an address is a wrong one
+   std/runtime/print.vare: d - 10 + 'a'  =>  d - 10 + 'b'
+$ timeout -k 10 900 go test -count=1 ./internal/e2e -run TestRun$/programs/^31.9-panics$/^native$
+--- FAIL: TestRun
+    --- FAIL: TestRun/programs
+        --- FAIL: TestRun/programs/31.9-panics
+            --- FAIL: TestRun/programs/31.9-panics/native
+                runprog.go:595: standard output:
+                    panic: free without an allocator: the allocator is nil
+                    panic: out of memory: the allocator is nil
+                    panic: out of memory
+                    panic: make: length -1 out of range
+                    panic: make: length 9223372036854775807 out of range
+                    panic: make: capacity 1 out of range
+                    panic: make: capacity 9223372036854775807 out of range
+                    panic: out of memory: the allocator is nil
+                    panic: out of memory
+   caught
+

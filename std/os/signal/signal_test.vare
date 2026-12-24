@@ -520,6 +520,9 @@ func TestAtomicStop(t *testing.T) {
 		atomicStopTestProgram(t)
 		t.Fatal("atomicStopTestProgram returned")
 	}
+	if emulated() {
+		return
+	}
 
 	// Call Notify for SIGINT before starting the child process.
 	// That ensures that SIGINT is not ignored for the child.

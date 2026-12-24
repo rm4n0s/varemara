@@ -20,17 +20,8 @@ import (
 // systemHeaders are the headers of macOS with the functions that the library
 // declares with //vare:extern.
 var systemHeaders = []string{
-	"errno.h", "fcntl.h", "poll.h", "pthread.h", "sched.h", "setjmp.h", "signal.h", "spawn.h", "stdio.h", "stdlib.h", "string.h", "time.h", "unistd.h",
+	"errno.h", "fcntl.h", "poll.h", "pthread.h", "sched.h", "setjmp.h", "signal.h", "spawn.h", "stdio.h", "stdlib.h", "string.h", "time.h", "unistd.h", "dirent.h", "mach/mach.h", "mach/mach_vm.h", "mach-o/dyld.h", "net/if.h",
 	"sys/event.h", "sys/ioctl.h", "sys/mman.h", "sys/random.h", "sys/resource.h", "sys/socket.h", "sys/stat.h", "sys/time.h", "sys/utsname.h", "sys/wait.h",
-}
-
-// waitsForDarwin are the functions of the layer over a C library that the
-// oldest macOS (SPEC P52) does not have. The layer for macOS has others in their
-// place (step 50.2, which empties this list). pipe2 is the one to look out for:
-// macOS 27 has it, so a program that calls it is linked without a word there,
-// and does not start on an older one.
-var waitsForDarwin = []string{
-	"__errno_location", "accept4", "eventfd", "getdents64", "getrandom", "pipe2", "process_vm_readv", "sigtimedwait", "statx",
 }
 
 // asInGo are the functions of C that the library calls by their names in C where
@@ -41,7 +32,7 @@ var asInGo = []string{"getgroups"}
 
 // otherSystem matches the names of the files that no program for macOS through
 // C has.
-var otherSystem = regexp.MustCompile(`_(linux|android|freestanding|amd64)(_test)?\.vare$|_test\.vare$`)
+var otherSystem = regexp.MustCompile(`_(linux|android|sys|freestanding|amd64)(_linux)?(_amd64|_arm64)?(_test)?\.vare$|_test\.vare$`)
 
 // missing matches what clang says of a function that no header declares, and of
 // one that is newer than the macOS that the file is built for.
@@ -204,8 +195,9 @@ func misnamed(where, links map[string]string) map[string]string {
 }
 
 // TestSystemFunctions: the oldest macOS that a program runs on has every
-// function of C that the library declares for it, but the ones of
-// waitsForDarwin. Neither the C compiler nor the linker says it: the C that this
+// function of C that the library declares for it: pipe2 is there from macOS 27 on, so
+// a program that calls it is linked without a word there, and does not start on an
+// older one. Neither the C compiler nor the linker says it: the C that this
 // package writes includes no header, and the linker knows only the macOS that it
 // runs on.
 func TestSystemFunctions(t *testing.T) {
@@ -224,9 +216,7 @@ func TestSystemFunctions(t *testing.T) {
 
 	where := inHeaders(functionsOfC(t, otherSystem.MatchString))
 	for _, name := range absent(t, clang, "12.0", slices.Sorted(maps.Keys(where))) {
-		if !slices.Contains(waitsForDarwin, name) {
-			t.Errorf("%s: macOS 12 has no function %s", where[name], name)
-		}
+		t.Errorf("%s: macOS 12 has no function %s", where[name], name)
 	}
 }
 

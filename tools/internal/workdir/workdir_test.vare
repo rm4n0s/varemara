@@ -1,0 +1,57 @@
+package workdir
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// The directory is there with its name until Remove takes it away with what is in it; one that was
+// renamed stays. The signals are tested with the compiler (cmd/varemara, TestToolsLeaveNothingAtASignal).
+// covers: VR-3201
+func TestMakeAndRemove(t *testing.T) {
+	parent, err := os.MkdirTemp("", "workdir-", context.temp)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	d, err := Make(parent, ".work-*")
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	if filepath.Dir(d.Path, context.temp) != parent || !strings.HasPrefix(filepath.Base(d.Path), ".work-") {
+		t.Errorf("the directory is %q", d.Path)
+	}
+	if err := os.WriteFile(filepath.JoinIn(context.temp, d.Path, "file"), nil, 0o644); err != nil {
+		t.Fatal(err.Route())
+	}
+	Remove(d)
+	kept, err := Make(parent, ".work-*")
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	if err := os.Rename(kept.Path, filepath.JoinIn(context.temp, parent, "kept")); err != nil {
+		t.Fatal(err.Route())
+	}
+	Remove(kept)
+	left, err := os.ReadDir(parent, context.temp)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	if len(left) != 1 || left[0].Name() != "kept" {
+		t.Errorf("%d files are left", len(left))
+	}
+	if err := os.RemoveAll(parent); err != nil {
+		t.Fatal(err.Route())
+	}
+}
+
+// A directory that cannot be made is the error of os.MkdirTemp, and nothing waits for a signal then.
+func TestMakeFails(t *testing.T) {
+	d, err := Make("/proc/no/such/dir", "work-*")
+	if err == nil {
+		Remove(d)
+		t.Fatal("a directory was made")
+	}
+	free(err)
+}

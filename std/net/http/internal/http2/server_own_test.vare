@@ -158,6 +158,33 @@ func TestOwnPrefaceTimeoutOnWire(t *testing.T) {
 	}
 }
 
+// A connection that gets into the table of the server just after GracefulShutdown has
+// gone through it is told as well: nobody would tell it later, and http.Server.Shutdown
+// would wait for its client to go.
+func TestOwnShutdownBeforeTheConnectionIsKnown(t *testing.T) {
+	cfg := testServerConfig{shutdownFirst: true}
+	st := newServerTester(t, nil, &cfg)
+	defer st.Close()
+	st.writePreface()
+	st.writeSettings()
+	told := false
+	for {
+		f := st.readFrame() // fails the test when no frame comes
+		if f == nil {
+			break // the connection has ended
+		}
+		if g, ok := f.(*GoAwayFrame); ok {
+			told = true
+			if g.ErrCode != ErrCodeNo {
+				t.Errorf("GOAWAY with the code %d, want 0", uint32(g.ErrCode))
+			}
+		}
+	}
+	if !told {
+		t.Error("the connection ended without a GOAWAY")
+	}
+}
+
 // newServerTesterNoGreet is a tester whose handler must not be called, and which has
 // not greeted.
 func newServerTesterNoGreet(t *testing.T) *serverTester {

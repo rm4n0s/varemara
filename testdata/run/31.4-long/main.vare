@@ -1,0 +1,11 @@
+// A message that is longer than what the runtime collects at once: the handler of the
+// runtime writes all of it (SPEC §22.10).
+//
+// covers: VR-2052 VR-3235
+package main
+
+import "strings"
+
+func main() {
+	panic(strings.Repeat("0123456789abcdef", 200))
+}

@@ -30,6 +30,11 @@ type Options struct {
 	// the lowered program) with a zero context and its own arguments.
 	Main bool
 
+	// Library asks, with Main, for the start of a library in the place of the
+	// function main (SPEC §23.3): a function that the system calls when it loads
+	// the library.
+	Library bool
+
 	// Part says which functions the file defines.
 	Part Part
 
@@ -61,6 +66,11 @@ type Options struct {
 	// gives to the linker itself, in __asm__, need it; the C compiler puts it
 	// in front of all others.
 	SymbolPrefix string
+	// Names, when it is not nil, gets the symbol of each function that the file
+	// defines, by its name in the C and by the name that the linker sees, when that is
+	// another one: the C compilers say by these names how much stack a function takes
+	// (SPEC §22.9).
+	Names map[string]string
 }
 
 // A Sanitizer is one of those of the C compilers that a program tells
@@ -179,6 +189,7 @@ func Generate(w io.Writer, p *lower.Program, opts Options) error {
 		prog:      p,
 		set:       opts.Set,
 		main:      opts.Main && opts.Part != Crypto,
+		library:   opts.Library,
 		part:      opts.Part,
 		cpu:       opts.CPU,
 		strict:    opts.StrictC || opts.Checked,
@@ -204,6 +215,7 @@ func Generate(w io.Writer, p *lower.Program, opts Options) error {
 	}
 	g.collect()
 	g.file()
+	g.namesOf(opts.Names)
 	if err := g.w.Flush(); err != nil {
 		return errors.NewErr(TagCWriteFailed, err)
 	}
@@ -214,12 +226,13 @@ func Generate(w io.Writer, p *lower.Program, opts Options) error {
 }
 
 type generator struct {
-	w    *bufio.Writer
-	prog *lower.Program
-	set  *source.Set
-	main bool
-	part Part
-	cpu  cpu.Features // what every function may use
+	w       *bufio.Writer
+	prog    *lower.Program
+	set     *source.Set
+	main    bool
+	library bool // with main: the start is the one of a library
+	part    Part
+	cpu     cpu.Features // what every function may use
 
 	strict    bool // the C keeps the rules of strict C (Options.StrictC)
 	rules     rewrite.Table
@@ -500,6 +513,9 @@ func (g *generator) visitStmts(list []lower.Stmt) {
 			if s.Len != nil {
 				g.visitExpr(s.Len)
 			}
+		case *lower.NilCheck:
+			g.visitExpr(s.Ptr)
+			g.note(panics{})
 		case *lower.If:
 			g.visitExpr(s.Cond)
 			g.visitStmts(s.Then)
@@ -716,6 +732,25 @@ func (g *generator) program() {
 	}
 }
 
+// namesOf puts the names of the functions of the file into names (Options.Names), and
+// those of the functions of the address sanitizer, which the backend writes itself.
+func (g *generator) namesOf(names map[string]string) {
+	if names == nil {
+		return
+	}
+	for _, f := range g.prog.Funcs {
+		switch {
+		case strings.HasPrefix(f.Extern, "vr_asan_"):
+			names[g.symbols[f]], names[f.Extern] = f.Extern, f.Extern
+		case g.defines(f) && g.written(f):
+			names[g.symbols[f]] = f.Symbol
+			if f.Export != "" {
+				names[f.Export] = f.Symbol
+			}
+		}
+	}
+}
+
 // storage returns what stands before the declaration and the definition of
 // f: a copy of a function that another file has too belongs to this one.
 // (At -O1 gcc puts a function inline only when it is said to be so.)
@@ -807,6 +842,16 @@ func (g *generator) start() {
 		g.printf("%s", strictSanitizerOptions(g.sanitizer))
 	} else {
 		g.printf("%s", asanOptions)
+	}
+	if g.library {
+		// No arguments, and what stands behind them in a program: the
+		// environment (std/runtime/start_hosted.vare).
+		g.printf("\n/* The start of the library: the system calls it when it loads it. */\n")
+		g.printf("extern char **environ;\n")
+		g.printf("__attribute__((constructor)) static void vr_library_start(void) {\n")
+		g.printf("    vr_ctx ctx = {0};\n")
+		g.printf("    %s(&ctx, -1, (void *)environ);\n}\n", g.symbols[g.prog.Start])
+		return
 	}
 	g.printf("\n/* The start of the program. */\n")
 	g.printf("int main(int argc, char **argv) {\n")

@@ -130,3 +130,27 @@ func TestHasNetHooks(t *testing.T) {
 		t.Error("ConnectDone")
 	}
 }
+
+// TestComposeDropsAnError composes two hooks that both return an error: the caller gets the
+// one of the old trace, as in Go, and the memory of the other is given back.
+func TestComposeDropsAnError(t *testing.T) {
+	stop := func(from string) cant Stop { fail Stop("no more responses", from: from) }
+	var old, trace ClientTrace
+	old.Got1xxResponse = func(int, textproto.MIMEHeader) error {
+		err := stop("old")
+		return err
+	}
+	trace.Got1xxResponse = func(int, textproto.MIMEHeader) error {
+		err := stop("new")
+		return err
+	}
+	WithClientTrace(&old, &trace)
+	defer trace.Free()
+	err := trace.Got1xxResponse(103, nil)
+	if err == nil {
+		t.Fatal("no error")
+	}
+	if from, _ := err.String("from"); from != "old" {
+		t.Errorf("the error of the %s trace, want the one of the old trace", from)
+	}
+}

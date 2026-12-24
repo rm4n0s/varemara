@@ -7,6 +7,7 @@
 package os
 
 import (
+	"internal/errno"
 	"runtime"
 )
 
@@ -80,3 +81,7 @@ func IsNotExist(err error) bool {
 func IsPermission(err error) bool {
 	return err != nil && err.Tag.Name == "Permission"
 }
+
+// errnoText returns the text of the error number e, which is the metadata
+// "text" of a failure of this package.
+func errnoText(e int) string { return errno.Text(e) }

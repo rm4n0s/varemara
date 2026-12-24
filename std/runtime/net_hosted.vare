@@ -4,109 +4,8 @@ import "unsafe"
 
 // Sockets, for std/internal/netfd (SPEC §16.6). Each function is one call of the
 // system and returns its result and the error number, 0 when it worked. The
-// numbers are those of Linux, and the addresses are its structures sockaddr_in,
-// sockaddr_in6 and sockaddr_un.
-
-const (
-	AF_UNSPEC = 0
-	AF_UNIX   = 1
-	AF_INET   = 2
-	AF_INET6  = 10
-
-	SOCK_STREAM    = 1
-	SOCK_DGRAM     = 2
-	SOCK_RAW       = 3
-	SOCK_SEQPACKET = 5
-
-	IPPROTO_IP   = 0
-	IPPROTO_TCP  = 6
-	IPPROTO_UDP  = 17
-	IPPROTO_IPV6 = 41
-
-	SOL_SOCKET   = 1
-	SO_REUSEADDR = 2
-	SO_TYPE      = 3
-	SO_ERROR     = 4
-	SO_BROADCAST = 6
-	SO_SNDBUF    = 7
-	SO_RCVBUF    = 8
-	SO_KEEPALIVE = 9
-	SO_LINGER    = 13
-
-	TCP_NODELAY   = 1
-	TCP_KEEPIDLE  = 4
-	TCP_KEEPINTVL = 5
-	TCP_KEEPCNT   = 6
-
-	IPV6_V6ONLY = 26
-
-	IP_MULTICAST_IF     = 32
-	IP_MULTICAST_TTL    = 33
-	IP_MULTICAST_LOOP   = 34
-	IP_ADD_MEMBERSHIP   = 35
-	IPV6_MULTICAST_IF   = 17
-	IPV6_MULTICAST_HOPS = 18
-	IPV6_MULTICAST_LOOP = 19
-	IPV6_JOIN_GROUP     = 20
-
-	SHUT_RD   = 0
-	SHUT_WR   = 1
-	SHUT_RDWR = 2
-
-	SOMAXCONN = 4096
-
-	// Flags of Recvmsg: descriptors that come with a message are not for the
-	// programs that this one starts.
-	MSG_CMSG_CLOEXEC = 0x40000000
-	MSG_TRUNC        = 0x20
-	MSG_CTRUNC       = 0x8
-
-	sockNonblock = 0x800
-	sockCloexec  = 0x80000
-	msgNosignal  = 0x4000
-)
-
-// Error numbers of sockets.
-const (
-	EAGAIN          = 11
-	EPROTONOSUPPORT = 93
-	EAFNOSUPPORT    = 97
-	EADDRINUSE      = 98
-	EADDRNOTAVAIL   = 99
-	ENETUNREACH     = 101
-	ECONNABORTED    = 103
-	ECONNRESET      = 104
-	EISCONN         = 106
-	ENOTCONN        = 107
-	ETIMEDOUT       = 110
-	ECONNREFUSED    = 111
-	EHOSTUNREACH    = 113
-	EALREADY        = 114
-	EINPROGRESS     = 115
-)
-
-// A SockaddrInet4 is struct sockaddr_in. The port has its higher byte first.
-type SockaddrInet4 struct {
-	Family uint16
-	Port   [2]byte
-	Addr   [4]byte
-	Zero   [8]byte
-}
-
-// A SockaddrInet6 is struct sockaddr_in6.
-type SockaddrInet6 struct {
-	Family uint16
-	Port   [2]byte
-	Flow   uint32
-	Addr   [16]byte
-	Scope  uint32
-}
-
-// A SockaddrUnix is struct sockaddr_un.
-type SockaddrUnix struct {
-	Family uint16
-	Path   [108]byte
-}
+// numbers and the structures are the system's (consts_<system>.vare,
+// types_<system>.vare).
 
 // A SockAddr is the address of a socket, of any of the three kinds: Len bytes
 // at the start of data are it. The zero value is no address.
@@ -122,7 +21,7 @@ func (s *SockAddr) Family() int {
 	if s.Len < 2 {
 		return AF_UNSPEC
 	}
-	return int(*(*uint16)(unsafe.Pointer(&s.data)))
+	return int((*SockaddrInet4)(unsafe.Pointer(&s.data)).Family) // where each kind has it
 }
 
 func portBytes(port int) [2]byte { return [2]byte{byte(port >> 8), byte(port)} }
@@ -143,7 +42,8 @@ func (s *SockAddr) SetInet6(addr [16]byte, port int, scope uint32) {
 }
 
 // SetUnix makes s the address of the socket with the path given. A path that
-// starts with @, or with a zero byte, is a name that is in no directory. It
+// starts with @, or with a zero byte, is a name that is in no directory on a
+// system that has such names (UnixAbstract). It
 // reports false for a path that is too long.
 //
 // vet:borrow path
@@ -151,7 +51,7 @@ func (s *SockAddr) SetUnix(path string) bool {
 	*s = SockAddr{}
 	u := (*SockaddrUnix)(unsafe.Pointer(&s.data))
 	n := len(path)
-	abstract := n > 0 && (path[0] == '@' || path[0] == 0)
+	abstract := UnixAbstract && n > 0 && (path[0] == '@' || path[0] == 0)
 	if n > len(u.Path) || n == len(u.Path) && !abstract {
 		return false
 	}
@@ -198,9 +98,11 @@ func (s *SockAddr) Unix(buf *[108]byte) int {
 	if n > len(u.Path) {
 		n = len(u.Path)
 	}
-	*buf = u.Path
+	for i := range u.Path {
+		buf[i] = u.Path[i]
+	}
 	if u.Path[0] == 0 {
-		if n == 1 {
+		if n == 1 || !UnixAbstract {
 			return 0
 		}
 		buf[0] = '@'
@@ -222,7 +124,7 @@ func (s *SockAddr) Raw() []byte {
 // Socket makes a socket that does not block, and that the programs which this
 // one starts do not have.
 func Socket(family, kind, proto int) (fd, errno int) {
-	return osSocket(int32(family), int32(kind)|sockNonblock|sockCloexec, int32(proto))
+	return osSocket(int32(family), int32(kind), int32(proto))
 }
 
 // Connect starts to connect the socket: EINPROGRESS says that it has not ended
@@ -256,9 +158,7 @@ func Accept(fd int, from *SockAddr) (conn, errno int) {
 
 // cut corrects the length of an address that the system had to cut off.
 func (s *SockAddr) cut() {
-	if s.Len > sockAddrSize {
-		s.Len = sockAddrSize
-	}
+	s.Len = min(s.Len, sockAddrSize)
 }
 
 // Getsockname returns the address of the socket itself, and Getpeername the one
@@ -338,23 +238,6 @@ func Recv(fd int, p []byte, from *SockAddr) (n, errno int) {
 	return n, errno
 }
 
-// An Iovec is a part of a message, as struct iovec of the system has it.
-type Iovec struct {
-	Base unsafe.Pointer
-	Len  uintptr
-}
-
-// A Msghdr is struct msghdr of the system.
-type Msghdr struct {
-	Name       unsafe.Pointer
-	Namelen    uint32
-	Iov        *Iovec
-	Iovlen     uintptr
-	Control    unsafe.Pointer
-	Controllen uintptr
-	Flags      int32
-}
-
 // Sendmsg is Send for a message of several parts, with the control data oob.
 //
 // vet:borrow parts
@@ -365,11 +248,14 @@ func Sendmsg(fd int, parts []Iovec, oob []byte, to *SockAddr) (n, errno int) {
 	if to != nil {
 		m.Name, m.Namelen = unsafe.Pointer(&to.data), to.Len
 	}
+	// macOS refuses a message of no parts, so that one has an empty part.
+	var none Iovec
+	m.Iov, m.Iovlen = &none, 1
 	if len(parts) > 0 {
-		m.Iov, m.Iovlen = &parts[0], uintptr(len(parts))
+		m.Iov, m.Iovlen = &parts[0], messageLen(len(parts))
 	}
 	if len(oob) > 0 {
-		m.Control, m.Controllen = unsafe.Pointer(&oob[0]), uintptr(len(oob))
+		m.Control, m.Controllen = unsafe.Pointer(&oob[0]), messageLen(len(oob))
 	}
 	return osSendmsg(int32(fd), &m, msgNosignal)
 }
@@ -388,7 +274,7 @@ func Recvmsg(fd int, p, oob []byte, from *SockAddr, flags int) (n, oobn, got, er
 	}
 	m.Iov, m.Iovlen = &part, 1
 	if len(oob) > 0 {
-		m.Control, m.Controllen = unsafe.Pointer(&oob[0]), uintptr(len(oob))
+		m.Control, m.Controllen = unsafe.Pointer(&oob[0]), messageLen(len(oob))
 	}
 	if from != nil {
 		*from = SockAddr{}
@@ -407,32 +293,25 @@ func Recvmsg(fd int, p, oob []byte, from *SockAddr, flags int) (n, oobn, got, er
 
 // SetNonblock says whether the calls for the descriptor wait.
 func SetNonblock(fd int, on bool) (errno int) {
-	flags, e := osFcntl(int32(fd), fGetfl, 0)
+	flags, e := osFcntl(int32(fd), F_GETFL, 0)
 	if e != 0 {
 		return e
 	}
-	want := flags &^ sockNonblock
+	want := flags &^ O_NONBLOCK
 	if on {
-		want = flags | sockNonblock
+		want = flags | O_NONBLOCK
 	}
 	if want == flags {
 		return 0
 	}
-	_, e = osFcntl(int32(fd), fSetfl, int32(want))
+	_, e = osFcntl(int32(fd), F_SETFL, int32(want))
 	return e
 }
 
 // Dup returns another descriptor for what fd is, which the programs that this
 // one starts do not have.
 func Dup(fd int) (copied, errno int) {
-	return osFcntl(int32(fd), fDupfdCloexec, 0)
-}
-
-// An ifreq is struct ifreq, with the one of its fields that is used here.
-type ifreq struct {
-	name  [16]byte
-	index int32
-	rest  [20]byte
+	return osFcntl(int32(fd), F_DUPFD_CLOEXEC, 0)
 }
 
 // InterfaceIndex returns the number of the network interface with the name
@@ -441,24 +320,21 @@ type ifreq struct {
 //
 // vet:borrow name
 func InterfaceIndex(fd int, name string) (index, errno int) {
-	var r ifreq
-	if len(name) >= len(r.name) {
+	var with [16]byte
+	if len(name) >= len(with) {
 		return 0, EINVAL
 	}
 	for i := 0; i < len(name); i++ {
-		r.name[i] = name[i]
+		with[i] = name[i]
 	}
-	e := osIoctl(int32(fd), siocgifindex, unsafe.Pointer(&r))
-	return int(r.index), e
+	return osInterfaceIndex(int32(fd), &with)
 }
 
 // vet:borrow buf
 func InterfaceName(fd, index int, buf *[16]byte) (n, errno int) {
-	r := ifreq{index: int32(index)}
-	if e := osIoctl(int32(fd), siocgifname, unsafe.Pointer(&r)); e != 0 {
+	if e := osInterfaceName(int32(fd), int32(index), buf); e != 0 {
 		return 0, e
 	}
-	*buf = r.name
 	for n < len(buf) && buf[n] != 0 {
 		n++
 	}

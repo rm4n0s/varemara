@@ -36,7 +36,7 @@ func asmProgram(t *testing.T, files map[string]string) string {
 }
 
 // TestAssemblyMistakes has programs whose assembly files are wrong: the diagnostics are the same with both backends.
-// covers: VR-0023 VR-1182 VR-1185 VR-1186 VR-1188
+// covers: VR-0018 VR-0023 VR-1182 VR-1185 VR-1186 VR-1188
 func TestAssemblyMistakes(t *testing.T) {
 	backends := hostBackends(t)
 	if _, err := FindCC(""); err != nil {
@@ -49,8 +49,8 @@ func TestAssemblyMistakes(t *testing.T) {
 	}{
 		{"a name without the processor", map[string]string{"main.vare": asmMain, "seven.s": asmSeven},
 			"seven.s:1:1: the name of an assembly file says for which processor it is: seven.s does not end in _amd64.s\n"},
-		{"a processor that the assembler does not know", map[string]string{"main.vare": asmMain, "seven_arm64.s": asmSeven},
-			"seven_arm64.s:1:1: the name of an assembly file says for which processor it is: seven_arm64.s does not end in _amd64.s\n"},
+		{"a name with its endings in the wrong order", map[string]string{"main.vare": asmMain, "seven_amd64_linux.s": asmSeven},
+			"seven_amd64_linux.s:1:1: the name seven_amd64_linux.s has the ending _amd64 before _linux: a name ends in a layer, a system and a processor, one of each at most and in this order (SPEC §23.2)\n"},
 		{"an instruction that does not exist", map[string]string{"main.vare": asmMain, "seven_amd64.s": ".text\n.global seven\nseven:\n\tmove eax, 7\n\tret\n"},
 			"seven_amd64.s:4:2: "},
 		{"a label that no other file sees", map[string]string{"main.vare": asmMain, "seven_amd64.s": ".text\nseven:\n\tmov eax, 7\n\tret\n"},
@@ -121,8 +121,9 @@ func TestAssemblyErrors(t *testing.T) {
 	}
 }
 
-// TestAssemblyFiles builds programs that choose between assembly files, and one that has assembly, C and a header.
-// covers: VR-1661
+// TestAssemblyFiles builds programs that choose between assembly files, and one that has assembly, C and a header. The
+// name of a file of C chooses nothing.
+// covers: VR-1661 VR-3295
 func TestAssemblyFiles(t *testing.T) {
 	nativeOnly(t)
 	if _, err := FindCC(""); err != nil {
@@ -133,14 +134,14 @@ func TestAssemblyFiles(t *testing.T) {
 		files            map[string]string
 		native, throughC int
 	}{
-		{"a file for each layer", map[string]string{"main.vare": exitMain, "seven_linux_amd64.s": asmSeven, "seven_libc_amd64.s": strings.Replace(asmSeven, "7", "9", 1)}, 7, 9},
+		{"a file for each layer", map[string]string{"main.vare": exitMain, "seven_sys_amd64.s": asmSeven, "seven_libc_amd64.s": strings.Replace(asmSeven, "7", "9", 1), "seven_arm64.s": "no assembly for this processor"}, 7, 9},
 		{"a function of a header beside one of assembly", map[string]string{
 			"main.vare":     "//vare:include <stdlib.h>\n" + strings.Replace(exitMain, "func main", "//vare:extern\nfunc abs(n int32) int32\n\nfunc main", 1) + "\nfunc init2() int32 { return abs(-1) }\n",
 			"seven_amd64.s": asmSeven}, 7, 7},
 		{"a C file that calls a function of assembly", map[string]string{
-			"main.vare":     strings.Replace(exitMain, "seven()", "eight()", 2) + "\n//vare:extern\nfunc seven() int64\n\nvar unused = seven()\n",
-			"seven_amd64.s": asmSeven,
-			"eight.c":       "long seven(void);\nlong eight(void) { return seven() + 1; }\n"}, 8, 8},
+			"main.vare":           strings.Replace(exitMain, "seven()", "eight()", 2) + "\n//vare:extern\nfunc seven() int64\n\nvar unused = seven()\n",
+			"seven_amd64.s":       asmSeven,
+			"eight_libc_darwin.c": "long seven(void);\nlong eight(void) { return seven() + 1; }\n"}, 8, 8},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -185,13 +186,13 @@ func TestAssemblyMac(t *testing.T) {
 		t.Fatalf("%v\n%s", err, diagnostics(t, set, diags))
 	}
 	work := t.TempDir()
-	objects, err := writeAssembly(work, isMac("", runtime.GOOS), pkgs)
+	objects, err := writeAssembly(work, isMac(targetOf("", "")), pkgs)
 	if err != nil {
 		t.Fatal(err)
 	}
 	write(t, work, "main.c", "long seven(void);\nlong seven_of_two(void);\nlong four(void) { return 4; }\nint main(void) { return seven() * 10 + seven_of_two(); }\n")
 	bin := filepath.Join(work, "app")
-	if err := RunCC("clang", []string{"-arch", "x86_64", "-Wall", "-Werror", "-Wl,-fatal_warnings"}, append(objects, filepath.Join(work, "main.c")), bin); err != nil {
+	if err := RunCC(t.Context(), work, Compiler{Path: "clang"}, []string{"-arch", "x86_64", "-Wall", "-Werror", "-Wl,-fatal_warnings"}, append(objects, filepath.Join(work, "main.c")), bin, work); err != nil {
 		t.Fatal(err)
 	}
 	if why := hosttest.NoIntel(t); why != "" {

@@ -578,7 +578,15 @@ func (check *Checker) binary(x *operand, e ast.Expr, lhs, rhs ast.Expr, op token
 		if op == token.Quo && isInteger(x.typ) {
 			gop = gotoken.QUO_ASSIGN // the division of integers, for go/constant
 		}
-		x.val = constant.BinaryOp(x.val, gop, y.val)
+		if gop == gotoken.QUO_ASSIGN && constant.Compare(y.val, gotoken.EQL, constant.MakeInt64(-1)) {
+			// go/constant divides two integers that fit 64 bits as a
+			// processor does, so the least of them divided by -1 is itself. A
+			// constant has no such width: the quotient by -1 is the negation,
+			// which is worked out exactly.
+			x.val = constant.UnaryOp(gotoken.SUB, x.val, 0)
+		} else {
+			x.val = constant.BinaryOp(x.val, gop, y.val)
+		}
 		if e != nil {
 			x.expr = e
 		}

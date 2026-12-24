@@ -1,0 +1,44 @@
+// The variables of a package get their values in the order of the source,
+// each after the variables that its value needs, itself or through the
+// functions that it names (Go's rule). A constant is nothing to wait for
+// (go.dev/issue/66575): first needs the constant limit through its
+// function, and second, which needs nothing, came before it.
+// covers: VR-3188
+package main
+
+var (
+	first  = start("first")
+	second = other("second")
+	third  = len(greeting) + mark("third")
+	fourth = mark("fourth")
+	fifth  = mark("fifth") + last
+	last   = mark("last")
+)
+
+const limit = 3
+
+const greeting = "hello"
+
+func start(name string) int {
+	println(name)
+	if limit > 2 {
+		return limit
+	}
+	return 0
+}
+
+func other(name string) int {
+	println(name)
+	return 1
+}
+
+func mark(name string) int {
+	println(name)
+	return doubled
+}
+
+const doubled = limit * 2
+
+func main() {
+	println(first, second, third, fourth, fifth, last)
+}

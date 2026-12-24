@@ -28,7 +28,7 @@ func tryHerePlace(a Allocator) place {
 	c := currentContext()
 	n := routeLen(c.Route)
 	size := unsafe.Sizeof(Place{}) + uintptr(n)*unsafe.Sizeof(Step{})
-	p := (*Place)(a.Alloc(size, unsafe.Alignof(Place{})))
+	p := (*Place)(a.Alloc(size+routeNames(c.Route), unsafe.Alignof(Place{})))
 	if p == nil {
 		return nil
 	}
@@ -42,7 +42,9 @@ func tryHerePlace(a Allocator) place {
 		p.Test = testOf(c)
 	}
 	view := sliceHeader{data: unsafe.Pointer(placeStep(p, 0)), len: n, cap: n}
-	routeSteps(c.Route, *(*[]Step)(unsafe.Pointer(&view)))
+	steps := *(*[]Step)(unsafe.Pointer(&view))
+	routeSteps(c.Route, steps)
+	ownNames(steps, unsafe.Pointer(p), &size)
 	return place(unsafe.Pointer(p))
 }
 
@@ -65,7 +67,7 @@ func rootIndex(c *Context, n int) int {
 			return n - 1 - inner
 		}
 		inner++
-		if fr.Fn == &branchDesc && (*BranchFrame)(unsafe.Pointer(fr)).First && isFuncFrame(fr.Parent) {
+		if fr.Fn == &branchDesc && (*BranchFrame)(unsafe.Pointer(fr)).First {
 			fr = fr.Parent // the name stands for the step of that frame
 			if fr == c.FateRoot {
 				return n - inner

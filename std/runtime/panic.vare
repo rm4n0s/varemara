@@ -2,122 +2,350 @@ package runtime
 
 import "unsafe"
 
-// The kinds of mistake that a check of the compiler finds while the
-// program runs. The numbers are those of the lowered form of the compiler
-// (internal/lower, PanicKind).
+// A PanicKind says what ended the program.
+type PanicKind int
+
+// The kinds of panic. The ones up to PanicNilPointer are the checks that the compiler
+// writes (SPEC §11.5), and have the numbers of its lowered form (internal/lower,
+// PanicKind).
 const (
-	checkDivideByZero    = 1
-	checkIndexOutOfRange = 2
-	checkSliceOutOfRange = 3
-	checkNegativeShift   = 4
-	checkUnreachable     = 5
-	checkNilInterface    = 6
-	checkNilFunc         = 7
-	checkStringSlice     = 8
-	checkUintOutOfRange  = 9
-	checkMaxOutOfRange   = 10
+	PanicDivide       PanicKind = 1  // an integer division or remainder by zero
+	PanicIndex        PanicKind = 2  // an index outside an array, a slice or a string: A is the index, B the length
+	PanicSlice        PanicKind = 3  // the bounds of a slice expression: A and B are the bounds, C the capacity
+	PanicShift        PanicKind = 4  // a shift by a negative count, A
+	PanicUnreachable  PanicKind = 5  // a place that the program cannot get to: a mistake of the compiler
+	PanicNilInterface PanicKind = 6  // a call of a method of an interface that holds nothing
+	PanicNilFunc      PanicKind = 7  // a call of a function value that is nil
+	PanicStringSlice  PanicKind = 8  // the bounds of a slice expression of a string: A and B are the bounds, C the length
+	PanicUintIndex    PanicKind = 9  // an index of an unsigned type above the largest int: A is its bits, B the length
+	PanicSliceMax     PanicKind = 10 // the last two of three bounds of a slice expression: A and B, C is the capacity
+	PanicNilPointer   PanicKind = 11 // a pointer that is nil was followed: in a program with the safety profile alone
+
+	PanicCall         PanicKind = 12 // a call of panic
+	PanicNoMemory     PanicKind = 13 // new, make or another request had no memory, or no allocator
+	PanicMake         PanicKind = 14 // a make with a length or a capacity, A, that nothing can have
+	PanicAssert       PanicKind = 15 // a type assertion that the value does not hold
+	PanicUncomparable PanicKind = 16 // a comparison, or a key of a map, of a type whose values cannot be compared
+	PanicRuntime      PanicKind = 17 // another mistake that the runtime found: the message says which
 )
 
-// panicExit is the exit code of a program that panic ended.
+// A Panic is what the panic handler of the program gets (SPEC §22.10): what
+// happened, and where.
+type Panic struct {
+	Kind    PanicKind
+	Message string // what panic was called with, or a text of the runtime; bytes of the program, no copy
+	File    string // the source file, as a trace names it
+	Line    int
+	A, B, C int // the numbers of a check: Kind says what they are
+
+	have, want string // the names of the types in the message of PanicAssert and of PanicUncomparable
+	route      *Frame // the innermost step of the route of the moment
+}
+
+// The panic that runs. There is one: its record and its context are variables of the
+// runtime, so a panic needs no memory.
+var (
+	panicRunning uint32 // 1 from the first panic of the program on
+	panicRecord  Panic
+	panicContext Context // the context of the handler: that of the panic, with allocators that refuse
+)
+
+// panicExit is the exit code of a program that a panic ended.
 const panicExit = 2
 
-// panicEnd ends the message of a panic and the program: the line of the
-// message, a line with the route of the moment (SPEC §7, §8.5), and the
-// exit code 2.
-func panicEnd() {
-	errorString("\n")
-	errorRoute()
-	osExitNow(panicExit)
+// hasHandler reports whether the program has a function with //vare:panic. The
+// compiler answers a call of it itself, as a constant of the program (internal/lower,
+// handler.go), and the side of an if statement that cannot run is not in the program.
+func hasHandler() bool { return false }
+
+// callHandler calls the panic handler with the context c: the one of the program, or
+// the one of the runtime, defaultHandler. The compiler writes its body.
+//
+// vet:borrow c
+// vet:borrow p
+func callHandler(c *Context, p *Panic) {}
+
+// newPanic begins a panic, and returns its record. Only the first panic of the
+// program gets one: a thread that panics when another panic runs, or the handler
+// itself, stops here for good.
+func newPanic(kind PanicKind, message string) *Panic {
+	if !atomicCompareAndSwapUint32(&panicRunning, 0, 1) {
+		for {
+			panicAgain()
+		}
+	}
+	panicRecord.Kind = kind
+	panicRecord.Message = message
+	return &panicRecord
 }
 
-// panicMessage is the builtin panic (SPEC §7): it writes "panic: " and
-// the message to the standard error output, then the route, and ends the
-// program with the exit code 2.
+// raise calls the handler with the panic p, which the statement with the number place
+// began: 0 when the runtime found the mistake. It does not return.
+func raise(p *Panic, place int) {
+	panicContext = *currentContext()
+	p.route = panicContext.Route
+	if hasHandler() {
+		panicContext.Allocator = &refuses
+		panicContext.Temp = &refuses
+		p.File, p.Line = panicPlace(place, p.route)
+	}
+	callHandler(&panicContext, p)
+	for {
+		// The handler came back, which the compiler does not let it.
+		panicAgain()
+	}
+}
+
+// panicPlace returns the file and the line of the statement with the number place, or
+// for 0 of the function that the innermost step of the route is.
+//
+// vet:borrow route
+func panicPlace(place int, route *Frame) (file string, line int) {
+	if place > 0 {
+		site := (*CallSite)(unsafe.Add(placePositions(), uintptr(place-1)*unsafe.Sizeof(CallSite{})))
+		return site.File, site.Line
+	}
+	if fn := frameOwner(route); fn != nil {
+		return fn.File, fn.Line
+	}
+	return "", 0
+}
+
+// placePositions returns the address of the first entry of the table of the places of
+// the panics, a CallSite: the statement with the number n has the entry n-1. The
+// compiler writes the body (internal/lower, handler.go) in a program with a handler of
+// its own. The body here is that of every other one.
+func placePositions() unsafe.Pointer { return nil }
+
+// A refusing is the allocator of the handler: it has no memory.
+type refusing struct {
+	_ byte
+}
+
+var refuses refusing
+
+func (r *refusing) Alloc(size, align uintptr) unsafe.Pointer { return nil }
+
+func (r *refusing) Free(p unsafe.Pointer) {}
+
+func (r *refusing) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	return nil
+}
+
+func (r *refusing) FreeAll() {}
+
+// panicMessage ends the program for a mistake that the runtime found.
 //
 // vet:borrow msg
-func panicMessage(msg string) {
-	errorString("panic: ")
-	errorString(msg)
-	panicEnd()
-}
+func panicMessage(msg string) { raise(newPanic(PanicRuntime, msg), 0) }
 
-// panicCheck ends the program for a mistake that a check found (SPEC
-// §7.1, §11.5), with a message like the one of panic. a, b and c are what
-// the message shows: the index and the length, or the bounds and the
-// capacity.
-func panicCheck(kind int32, a, b, c int) {
-	errorString("panic: ")
-	switch kind {
-	case checkDivideByZero:
-		errorString("integer divide by zero")
-	case checkIndexOutOfRange:
-		errorString("index out of range [")
-		errorInt(a)
-		errorString("] with length ")
-		errorInt(b)
-	case checkSliceOutOfRange:
-		errorString("slice bounds out of range [")
-		errorInt(a)
-		errorString(":")
-		errorInt(b)
-		errorString("] with capacity ")
-		errorInt(c)
-	case checkNegativeShift:
-		errorString("negative shift amount ")
-		errorInt(a)
-	case checkUnreachable:
-		errorString("the program is at a place that it cannot get to (a mistake of the compiler)")
-	case checkNilInterface:
-		errorString("call of a method of a nil interface value")
-	case checkNilFunc:
-		errorString("call of a nil function value")
-	case checkStringSlice:
-		errorString("slice bounds out of range [")
-		errorInt(a)
-		errorString(":")
-		errorInt(b)
-		errorString("] with length ")
-		errorInt(c)
-	case checkUintOutOfRange:
-		errorString("index out of range [")
-		errorUint(uint(a))
-		errorString("] with length ")
-		errorInt(b)
-	case checkMaxOutOfRange:
-		errorString("slice bounds out of range [:")
-		errorInt(a)
-		errorString(":")
-		errorInt(b)
-		errorString("] with capacity ")
-		errorInt(c)
-	default:
-		errorString("unknown check ")
-		errorInt(int(kind))
-	}
-	panicEnd()
+// panicCall is the builtin panic (SPEC §7) with the message msg, in the statement
+// with the number place.
+//
+// vet:borrow msg
+func panicCall(msg string, place int) { raise(newPanic(PanicCall, msg), place) }
+
+// panicCheck ends the program for a mistake that a check found (SPEC §7.1, §11.5).
+// check is the kind of the panic, and the number of the statement above its lowest 8
+// bits. a, b and c are what the message shows.
+func panicCheck(check int32, a, b, c int) {
+	p := newPanic(PanicKind(check&0xff), "")
+	p.A, p.B, p.C = a, b, c
+	p.Message = checkMessage(p.Kind)
+	raise(p, int(uint32(check)>>8))
 }
 
 // panicAssert ends the program for a type assertion "x.(T)" that x does
-// not hold: have is the Type of the value in x, or nil when x holds
-// nothing, and want is the Type of T.
-func panicAssert(have, want unsafe.Pointer) {
-	errorString("panic: interface conversion: ")
-	if have == nil {
-		errorString("nil")
-	} else {
-		errorString((*Type)(have).Name)
+// not hold, in the statement with the number place: have is the Type of the value in
+// x, or nil when x holds nothing, and want is the Type of T.
+func panicAssert(have, want unsafe.Pointer, place int) {
+	p := newPanic(PanicAssert, "interface conversion")
+	p.have = "nil"
+	if have != nil {
+		p.have = (*Type)(have).Name
 	}
-	errorString(" is not ")
-	errorString((*Type)(want).Name)
-	panicEnd()
+	p.want = (*Type)(want).Name
+	raise(p, place)
+}
+
+// panicType ends the program for the type typ, whose values cannot be compared.
+//
+// vet:borrow msg
+// vet:borrow typ
+func panicType(msg string, typ *Type) {
+	p := newPanic(PanicUncomparable, msg)
+	p.have = typ.Name
+	raise(p, 0)
 }
 
 // panicUncomparable ends the program for a comparison of two interface
 // values that hold the type typ, whose values cannot be compared.
 //
 // vet:borrow typ
-func panicUncomparable(typ *Type) {
-	errorString("panic: comparing uncomparable type ")
-	errorString(typ.Name)
-	panicEnd()
+func panicUncomparable(typ *Type) { panicType("comparing uncomparable type", typ) }
+
+// checkMessage returns the text of a check, without its numbers.
+func checkMessage(kind PanicKind) string {
+	switch kind {
+	case PanicDivide:
+		return "integer divide by zero"
+	case PanicIndex, PanicUintIndex:
+		return "index out of range"
+	case PanicSlice, PanicStringSlice, PanicSliceMax:
+		return "slice bounds out of range"
+	case PanicShift:
+		return "negative shift amount"
+	case PanicNilInterface:
+		return "call of a method of a nil interface value"
+	case PanicNilFunc:
+		return "call of a nil function value"
+	case PanicNilPointer:
+		return "nil pointer"
+	}
+	// PanicUnreachable, the one that is left.
+	return "the program is at a place that it cannot get to (a mistake of the compiler)"
+}
+
+// Text writes the two lines that a program without a handler of its own prints for the
+// panic (SPEC §7) into buf, the message and the route, and returns how many bytes they
+// have there. What has no room is left out.
+//
+// vet:borrow buf
+func (p *Panic) Text(buf []byte) int {
+	w := panicWriter{buf: buf}
+	p.writeText(&w)
+	return w.n
+}
+
+// Route writes the route of the moment of the panic into buf, "main->Game.run", and
+// returns how many bytes it has there. What has no room is left out.
+//
+// vet:borrow buf
+func (p *Panic) Route(buf []byte) int {
+	w := panicWriter{buf: buf}
+	p.writeRoute(&w, "", "")
+	return w.n
+}
+
+// writeText writes the lines of the panic.
+//
+// vet:borrow w
+func (p *Panic) writeText(w *panicWriter) {
+	w.text("panic: ")
+	w.text(p.Message)
+	switch p.Kind {
+	case PanicIndex:
+		w.text(" [")
+		w.number(p.A)
+		w.text("] with length ")
+		w.number(p.B)
+	case PanicUintIndex:
+		w.text(" [")
+		w.unsigned(uint(p.A))
+		w.text("] with length ")
+		w.number(p.B)
+	case PanicSlice, PanicStringSlice, PanicSliceMax:
+		w.text(" [")
+		if p.Kind == PanicSliceMax {
+			w.text(":")
+		}
+		w.number(p.A)
+		w.text(":")
+		w.number(p.B)
+		if p.Kind == PanicStringSlice {
+			w.text("] with length ")
+		} else {
+			w.text("] with capacity ")
+		}
+		w.number(p.C)
+	case PanicShift:
+		w.text(" ")
+		w.number(p.A)
+	case PanicMake:
+		w.text(" ")
+		w.number(p.A)
+		w.text(" out of range")
+	case PanicAssert:
+		w.text(": ")
+		w.text(p.have)
+		w.text(" is not ")
+		w.text(p.want)
+	case PanicUncomparable:
+		w.text(" ")
+		w.text(p.have)
+	}
+	w.text("\n")
+	p.writeRoute(w, "route: ", "\n")
+}
+
+// writeRoute writes the route of the panic between before and after: the innermost
+// panicSteps steps, behind "...->" when it has more. Nothing is written when no step
+// ran.
+//
+// vet:borrow w
+// vet:borrow before
+// vet:borrow after
+func (p *Panic) writeRoute(w *panicWriter, before, after string) {
+	var steps [panicSteps]Step
+	n := routeSteps(p.route, steps[:])
+	if n == 0 {
+		return
+	}
+	w.text(before)
+	if n > panicSteps {
+		w.text("...->")
+		n = panicSteps
+	}
+	for i := 0; i < n; i++ {
+		if i > 0 {
+			w.text("->")
+		}
+		w.text(stepName(&steps[i]))
+	}
+	w.text(after)
+}
+
+// A panicWriter collects the text of a panic in buf. When buf has no room, what is
+// there goes to the file descriptor fd, or, when fd is 0, the rest is left out.
+type panicWriter struct {
+	buf []byte
+	n   int
+	fd  int32
+}
+
+// text writes s.
+func (w *panicWriter) text(s string) {
+	for i := 0; i < len(s); i++ {
+		if w.n == len(w.buf) {
+			if w.fd == 0 {
+				return
+			}
+			w.flush()
+		}
+		w.buf[w.n] = s[i]
+		w.n++
+	}
+}
+
+// flush writes what was collected, which is something: the text of a panic is not empty.
+func (w *panicWriter) flush() {
+	osWrite(w.fd, unsafe.Pointer(&w.buf[0]), w.n)
+	w.n = 0
+}
+
+// number writes v in base 10.
+func (w *panicWriter) number(v int) {
+	if v < 0 {
+		w.text("-")
+		w.unsigned(-uint(v))
+		return
+	}
+	w.unsigned(uint(v))
+}
+
+// unsigned writes v in base 10.
+func (w *panicWriter) unsigned(v uint) {
+	var buf [21]byte
+	i := formatUint(&buf, uint64(v))
+	w.text(unsafe.String(&buf[i], 21-i))
 }

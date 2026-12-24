@@ -488,20 +488,13 @@ func (s *stack) enlarge(n int) {
 
 // release gives the block in use back.
 //
-// An arena, which context.temp mostly is, does nothing when a block is
-// freed. But the block that it gave out last can be made shorter, and what
-// is cut off is used again. So the block is cut to nothing first: a program
-// that calculates in a loop and never empties context.temp does not fill it.
-// For every other allocator the Free is what counts.
+// A program that calculates in a loop and never empties context.temp does
+// not fill it: see runtime.GiveBack.
 func (s *stack) release() {
 	w := s.w
 	link := *(*stackLink)(unsafe.Pointer(&w[0]))
 	s.w, s.n = link.w, link.n
-	p := unsafe.Pointer(&w[0])
-	if q := s.a.Resize(p, uintptr(len(w))*_S, 0, _S); q != nil {
-		p = q
-	}
-	s.a.Free(p)
+	runtime.GiveBack(w, s.a)
 }
 
 // free gives all the memory of the stack back.

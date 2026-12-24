@@ -16,6 +16,7 @@ import (
 	"github.com/rm4n0s/errors"
 
 	modpkg "github.com/rm4n0s/varemara/internal/mod"
+	"github.com/rm4n0s/varemara/internal/obj"
 	"github.com/rm4n0s/varemara/internal/source"
 )
 
@@ -105,12 +106,20 @@ type input struct {
 	Sum  string
 }
 
-// inputs collects what a build looks at. The loader that has none collects
-// nothing.
+// inputs collects what a build looks at, for the cache and for the manifest
+// (Options.Manifest). The loader that has none collects nothing.
 type inputs struct {
 	list []input
 	seen map[string]bool
 	bad  bool // something has no absolute path: there will be no entry
+
+	// For the manifest alone: the files of the library inside the compiler, the
+	// module of the program, and the modules that it needs, with the lines of
+	// vare.sum.
+	std     []ManifestFile
+	mod     *Module
+	modules []modpkg.Module
+	sum     *modpkg.Sum
 }
 
 func (in *inputs) add(kind, path, sum string) {
@@ -152,6 +161,7 @@ func (in *inputs) module(dir string, mod *Module, content []byte, found bool) {
 	if in == nil {
 		return
 	}
+	in.mod = mod
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		in.bad = true
@@ -225,7 +235,7 @@ type entry struct {
 // uses no C, since what the C compiler reads is not known; a build that keeps what
 // it was made of must make it, and a library that a test gave is unknown.
 func openEntry(opts Options, path string) *entry {
-	if opts.Cache == "" || opts.Backend != BackendNative || opts.Loader.Layer != LayerLinux || opts.Keep != "" || opts.Loader.Std != nil {
+	if opts.Cache == "" || opts.Backend != BackendNative || opts.Loader.Layer != LayerSys || opts.Keep != "" || opts.Stack || opts.Flow != "" || opts.Loader.Std != nil {
 		return nil
 	}
 	id := compilerID()
@@ -257,10 +267,18 @@ func entryName(opts Options, path, id string) string {
 		// of every other build is what it was.
 		parts = append(parts, "mem-sites")
 	}
+	if target := targetOf(opts.Target, "").String(); target != hostTarget() {
+		// The key of a program for this machine is what it was.
+		parts = append(parts, "target", target)
+	}
 	if opts.StrictC {
 		// The C of -strict-c is another program (SPEC §22.11): the key of
 		// every other build is what it was.
 		parts = append(parts, "strict-c")
+	}
+	if len(opts.Loader.Tags) > 0 {
+		// The words of -tags choose files (SPEC §24.4).
+		parts = append(parts, "tags", strings.Join(opts.Loader.Tags, ","))
 	}
 	if opts.Counters {
 		// The program with the counters of statements is another program
@@ -283,6 +301,17 @@ func entryName(opts Options, path, id string) string {
 		// its function main.
 		parts = append(parts, "evidence", opts.Loader.Evidence.Limit, opts.Loader.Evidence.Build)
 	}
+	if opts.Profile != "" {
+		// A program with the nil checks of the safety profile is another one
+		// (SPEC §22.8). The key of every other build is what it was; the line
+		// of a vare.mod is one of the inputs of the entry.
+		parts = append(parts, "profile", opts.Profile)
+	}
+	if opts.StackLimit > 0 {
+		// A build that another one with a larger limit passed (SPEC §22.9). The key
+		// of every other build is what it was.
+		parts = append(parts, "stack", opts.StackLimit)
+	}
 	if opts.Debug {
 		// A program with debug information is another one. The key of every
 		// other build is what it was.
@@ -297,8 +326,8 @@ func entryName(opts Options, path, id string) string {
 
 // compilerID returns what tells this compiler, with the standard library
 // inside it, from any other: the number that the Go command gives to what it
-// built, or the hash of the executable. It returns "" when neither can be
-// read.
+// built, or scripts/build.sh to a compiler of a commit, or the hash of the
+// executable. It returns "" when neither can be read.
 func compilerID() string {
 	path, err := os.Executable()
 	if err != nil {
@@ -325,9 +354,9 @@ const (
 	programExt  = ".program"
 )
 
-// load writes the program of the entry to the file output. It reports false
+// load writes the program of the entry to the output. It reports false
 // when there is no entry that can be used; the build then goes on.
-func (e *entry) load(output string) bool {
+func (e *entry) load(output *Output) bool {
 	data, err := os.ReadFile(e.name + manifestExt)
 	if err != nil {
 		return false
@@ -345,7 +374,7 @@ func (e *entry) load(output string) bool {
 	if err != nil || hashOf(program) != m.Program {
 		return false
 	}
-	err = writeProgram(output, func(w io.Writer) error {
+	err = output.create(obj.TagExeWriteFailed, 0o755, func(w io.Writer) error {
 		_, err := w.Write(program)
 		return err
 	})

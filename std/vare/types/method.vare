@@ -192,6 +192,7 @@ func (check *Checker) methodSelector(x *operand, e *ast.SelectorExpr, hit member
 		x.mode = invalid
 		return
 	}
+	m = check.ownMethod(m, e.Sel.Pos())
 	check.recordUse(e.Sel, m)
 	s := ptr(context.allocator, Selection{recv: recvType, method: m, path: hit.path, indirect: hit.indirect})
 	if len(hit.path) > 0 {

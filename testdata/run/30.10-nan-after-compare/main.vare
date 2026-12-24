@@ -1,0 +1,65 @@
+// A comparison of floats that follows another comparison of the same two
+// is worked out again: with a NaN, !(a >= b) is true where a < b was false
+// (SPEC §7.1). gcc 16.2 took the second answer from the first when it
+// optimized (-sanitize, with the C of either kind), and the program printed
+// 96 and 64 for a NaN where it prints 224 and 448.
+// covers: VR-3192
+package main
+
+import "math"
+
+func ways(a, b float64) int {
+	n := 0
+	if a < b {
+		n += 1
+	}
+	if a <= b {
+		n += 2
+	}
+	if a > b {
+		n += 4
+	}
+	if a >= b {
+		n += 8
+	}
+	if a == b {
+		n += 16
+	}
+	if a != b {
+		n += 32
+	}
+	if !(a < b) {
+		n += 64
+	}
+	if !(a >= b) && !(a == b) || a != a {
+		n += 128
+	}
+	return n
+}
+
+func ways32(a, b float32) int {
+	n := 0
+	if a < b {
+		n += 1
+	}
+	if a >= b {
+		n += 8
+	}
+	if !(a < b) {
+		n += 64
+	}
+	if !(a >= b) && !(a == b) {
+		n += 128
+	}
+	if !(a <= b) && !(a > b) {
+		n += 256
+	}
+	return n
+}
+
+func main() {
+	nan := math.NaN()
+	println(ways(0, nan), ways(nan, 0), ways(nan, nan), ways(1, 2), ways(2, 1), ways(1, 1))
+	nan32 := float32(nan)
+	println(ways32(0, nan32), ways32(nan32, 0), ways32(nan32, nan32), ways32(1, 2), ways32(2, 1), ways32(1, 1))
+}

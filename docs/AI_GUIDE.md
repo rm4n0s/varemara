@@ -197,6 +197,36 @@ func push(list **Node, v int, a mem.Allocator = context.allocator) {
 }
 ```
 
+The elements of a slice literal, and the receiver of a method value `x.m`, are hidden variables of the function as well, one for each place in the source. A loop writes the same one in every pass:
+
+```vare
+type Counter struct{ n int }
+
+func (c Counter) Get() int { return c.n }
+
+// WRONG: the rows are one array, with what the last pass wrote, and every
+// function calls Get with the last counter.
+func tableWrong(counters []Counter, rows *[dynamic][]int, gets *[dynamic]func() int) {
+	for i := range counters {
+		*rows = append(*rows, []int{i, i * 10})
+		*gets = append(*gets, counters[i].Get)
+	}
+}
+
+// RIGHT: each row is memory of its own and each function a clone, which the
+// caller frees.
+func table(counters []Counter, rows *[dynamic][]int, gets *[dynamic]func() int, a mem.Allocator = context.allocator) {
+	for i := range counters {
+		row := make([]int, 2, a)
+		row[0], row[1] = i, i*10
+		*rows = append(*rows, row)
+		*gets = append(*gets, clone(counters[i].Get, a))
+	}
+}
+```
+
+`varemara vet` reports the two lines of `tableWrong` (the check `loopshare`): a loop that collects, with `append` or in an element, a slice literal or a method value that its passes share.
+
 ### M6. An interface that is kept holds a pointer.
 
 A value that goes into an interface is copied to a hidden variable of this function, one for each place in the source.
@@ -302,7 +332,7 @@ Do not write `reflect` where an interface, a type parameter or a `switch x := v.
 - **Ownership.** A `Value` is a view and owns nothing. What `reflect` makes is yours: `v.Interface()` of a value that is no pointer is a copy (`reflect.FreeInterface(i)`), `New`, `Zero`, `MakeSlice`, `MakeMap`, `Append`, `Convert` and `Slice` make a block (`reflect.Free(v)`, and `reflect.FreeData(v)` first for the elements), `Call` makes its results (`reflect.FreeResults(out)`), `Field` of a `Type` makes an index (`free(f.Index)`).
 - **The allocator** is the last parameter of each of them (`AppendIn` takes it first). Give a function that makes many values an arena, and free the arena once.
 - **Panics.** A wrong `Kind`, a value that cannot be set, a call with the wrong arguments: a panic with Go's text, which ends the program (there is no `recover`). Ask first: `Kind`, `CanSet`, `CanInterface`, `IsValid`, `NumIn`.
-- **No call through `reflect` in code that has to pass the safety profile** (SP-11, checked from step 31.3): the compiler cannot know what is called, and `varemara cant` cannot draw it.
+- **No call through `reflect` in code that has to pass the safety profile** ([section 11](#11-the-safety-profile)): the compiler cannot know what is called and refuses it (SP-11), and `varemara cant` cannot draw it.
 
 ```vare
 type Item struct {
@@ -1459,11 +1489,14 @@ func nestedWrong(pool *thread.Pool, total *atomic.Int64) {
 
 - A function with `//vare:export` starts with an empty context. Set `context.allocator` before anything that allocates (the printing functions of `fmt` do for a long text), and `context.temp` before `fmt.Tprintf` and the scanning functions. It has no `cant`: handle every error in it.
 - The program cannot call an exported function. Put what it does into an ordinary one, and call that from both.
+- `varemara build -lib static|shared -o libx.a ./x` builds a library with the header `x.h`: a package `main` without a function `main`, with at least one `//vare:export`. Its variables and `init` functions run when it is loaded; `os.Args` is empty in it.
 - `unsafe.FuncAddr(f)` is the function pointer for C. A function value is none.
 - Parameters and results are integers, floats and pointers. A `bool` is an `int32`, a string is a pointer and a length, a struct goes by its address.
 - A C function with a `...` (`printf`, `open`, `fcntl`, `ioctl`) is declared with the parameters that the call gives it, and with `//vare:variadic n` beside `//vare:extern`: the `...` begins behind the first n. Never leave the directive out because the call works without it: on Apple's arm64 the function reads other values. Behind the `...` an integer has at least 32 bits and a float is a `float64`. Another list of arguments is another declaration, `//vare:extern printf` above a function with a name of its own, with the same n: the `...` of a C function begins at one place.
 - A declaration of a C function gets `//vare:include <header.h>` above the package clause: the compiler then compares the two.
-- For `-target freestanding/amd64` there is no `main`, `os`, `time`, `println` or heap, and the program has a `vr_os_panic`. Start from `examples/kernel`.
+- A file for one system or processor says so in its name (`x_linux.vare`, `x_linux_arm64.vare`), or in a line `//vare:build linux && !android` before the package clause, with Go's grammar. The endings stand in the order layer, system, processor; another order is a mistake. `varemara vet -target linux/arm64 ./...` checks the files that a build here leaves out.
+- For `-target freestanding/amd64` there is no `main`, `os`, `time`, `println` or heap, and the program has a panic handler. Start from `examples/kernel`.
+- A panic handler is `//vare:panic` above `func onPanic(p *runtime.Panic)` in the package `main`; a hosted program may have one too. It never returns: end it with `for { }`, `runtime.Exit(2)` or a function without a body that has `//vare:noreturn`. It asks for no memory, neither itself nor in what it calls, so no `fmt`: `p.Text(buf)` writes the message and the route into a buffer that was there before, and `runtime.FileWrite(2, buf[:n])` writes it out.
 - A register of a device is read with `unsafe.Load` and written with `unsafe.Store`, never with `*p`.
 
 ## 10. Vectors
@@ -1555,7 +1588,134 @@ func half(v simd.U32x4) simd.U32x4  { return v / simd.SplatU32x4(2) } // ERROR "
 
 The test runs every length from 0 to a few vectors, and slices that start at every place of one. Build it with `-no-simd` too: a difference there is a mistake of the compiler. `if simd.Enabled() { ... }` leaves the vectors out of such a build, where they would be slow loops, and takes the plain code.
 
-## 11. Before you say that it is done
+## 11. The safety profile
+
+When the `vare.mod` of the program has the line `profile safety` (or the build has `-profile safety`), the compiler checks the rules SP-1 to SP-11 of SPEC §22.8, in the packages of the library too. Do not take the line out to make a build pass, and do not add a line `unsafe <import path>` without asking. [GUIDE.md](GUIDE.md#22-the-safety-profile) has a whole program, and `examples/safety` one for a machine without an operating system.
+
+- **Memory and threads come at the start.** `mem.Heap`, `mem.Pages`, `thread.Start` and `thread.NewPool` stand in a function with `//vare:startup`, which the first statements of `main` call. `main` sets `context.allocator` there: to what a start function returned, or to `nil`. Behind the first other statement the system gives nothing more.
+- **Make a further arena at the start too**, over an array or over the heap, and `Reset` it for each round. An arena over another allocator has one chunk and no other: give it its whole size.
+- **No `fmt`, `strings`, `strconv`, `sort` or `encoding/...`.** Only `runtime`, `mem`, `unsafe`, `sync/atomic`, `math/bits`, `cmp` and `unicode/utf8` keep the rules. A diagnostic that starts with `std:` means that your program reaches such a line: take the call out, not the rule.
+- **No recursion**, also not through an interface or a function value: a call of a method of an interface counts as a call of that method of every type that the program puts into it.
+- **No error goes to `_`.** Handle it or pass it on with `try`.
+- **The entry function of a freestanding program** has `//vare:export` and `//vare:startup`, calls the start functions, and then `runtime.SealStart()`.
+- **Every function without a body** has `//vare:stack <bytes>`. Work the number out from its code, and write how in a comment. Do not guess it.
+- **Put what the program decides into a package of its own** that knows nothing of the machine: `varemara test` runs its tests on this one. It prints no diagnostic of the profile, so run `varemara build` too.
+
+```vare,profile
+package main
+
+import (
+	"mem"
+	"runtime"
+)
+
+var (
+	memory [4096]byte
+	fixed  mem.Fixed
+	round  *mem.Arena // empty again after each round
+	text   [512]byte
+)
+
+//vare:startup
+func setup() {
+	fixed = mem.NewFixed(memory[:])
+	round = mem.NewArena(1024, &fixed)
+}
+
+// RIGHT: the digits stand in an array of the function.
+func printNumber(n uint) {
+	var digits [20]byte
+	i := len(digits)
+	for range len(digits) {
+		i--
+		digits[i] = byte('0' + n%10)
+		n /= 10
+		if n == 0 {
+			break
+		}
+	}
+	runtime.FileWrite(1, digits[i:])
+}
+
+// RIGHT: into an array that was there before, and it does not return.
+//
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	n := p.Text(text[:])
+	runtime.FileWrite(2, text[:n])
+	runtime.Exit(2)
+}
+
+func main() {
+	setup()
+	context.allocator = round
+	for i := range 3 {
+		squares := make([]uint, 4)
+		for j := range squares {
+			squares[j] = uint(i * j * j)
+		}
+		printNumber(squares[3])
+		println()
+		round.Reset()
+	}
+}
+```
+
+```output
+0
+9
+18
+```
+
+```vare,wrong,profile
+package main
+
+import (
+	"mem"
+	"runtime"
+	"strconv"
+)
+
+type Tree struct {
+	value int
+	next  [2]*Tree
+}
+
+// WRONG: a walk that calls itself. Keep the nodes that wait in an array (GUIDE.md).
+func (t *Tree) Count() int { // ERROR "profile safety (SP-2): recursion: Tree.Count->Tree.Count"
+	n := 1
+	for _, c := range t.next {
+		if c != nil {
+			n += c.Count()
+		}
+	}
+	return n
+}
+
+func check(n int) cant Negative {
+	if n < 0 {
+		fail Negative("the count is negative")
+	}
+}
+
+// WRONG: a handler that formats. p.Text writes the message and the route.
+//
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	println(strconv.Itoa(p.Line)) // ERROR "the panic handler onPanic calls a function that takes a mem.Allocator"
+	runtime.Exit(2)
+}
+
+func main() {
+	context.allocator = nil
+	var t Tree
+	_ = check(t.Count())                   // ERROR "profile safety (SP-6): the error of check is dropped"
+	more := mem.NewArena(4096, mem.Heap()) // ERROR "profile safety (SP-1): mem.Heap is named outside a start function"
+	println(more.Used())
+}
+```
+
+## 12. Before you say that it is done
 
 1. `varemara test dir/...` passes, without `-no-ledger`, without `-no-lock` and without `-no-leak-check`.
 2. `varemara test -sanitize dir/...` passes (it needs gcc or clang; the other builds do not): it finds memory that is used after it was freed, also a block of an arena after its `Reset` or `FreeAll`. A test of code that uses a `mem.Pool`, a `mem.Fixed` or a `mem.StackFallback` calls `BeginCheck()` and at once `defer EndCheck()` on it, so that the same is found there. With threads, `-sanitize-threads` too.
@@ -1571,3 +1731,4 @@ The test runs every length from 0 to a few vectors, and slices that start at eve
 12. `varemara fmt -l dir/...` prints nothing: run `varemara fmt dir/...` to write the layout, and read the diff of what it changed.
 13. `varemara vet dir/...` finds nothing, or every finding is repaired or ended by `//vare:vet-ignore <check> <reason>` with a reason that a reader accepts.
 14. `varemara routes -unasserted dir/...` lists no route that one of your tests runs and could check (R6).
+15. A program with `profile safety` builds without a diagnostic, natively and through C, and `varemara stack` has a number for every entry.

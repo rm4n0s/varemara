@@ -1,0 +1,40 @@
+// The largest types (SPEC §5): an allocator is asked for all of their bytes,
+// and the field behind four gigabytes is where it belongs.
+// covers: VR-0967
+package main
+
+import "unsafe"
+
+type Largest [1 << 50]byte
+
+type Halves struct {
+	a, b [1 << 49]byte
+}
+
+type Wide struct {
+	a [1 << 32]byte
+	b int
+}
+
+// Nothing says what it is asked for, and has no memory.
+type Nothing struct{}
+
+func (Nothing) Alloc(size, align uintptr) unsafe.Pointer {
+	println("alloc", size, align)
+	return nil
+}
+
+func (Nothing) Resize(p unsafe.Pointer, old, size, align uintptr) unsafe.Pointer { return nil }
+
+func (Nothing) Free(p unsafe.Pointer) {}
+
+func (Nothing) FreeAll() {}
+
+func main() {
+	p, ok := new(Largest, Nothing{})
+	println(p == nil, ok)
+	h, ok := new(Halves, Nothing{})
+	println(h == nil, ok)
+	w, ok := new(Wide, Nothing{})
+	println(w == nil, ok, unsafe.Offsetof(w.b), unsafe.Sizeof(*w))
+}

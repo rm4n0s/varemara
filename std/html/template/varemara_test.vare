@@ -972,3 +972,88 @@ func TestRoutesOfTheFiles(t *testing.T) {
 	}
 	list.Done()
 }
+
+// chainOf defines n templates, each of which calls the next one inside the nodes
+// open and end, and calls the first one. The last one has the text last.
+//
+// vet:borrow open
+// vet:borrow end
+// vet:borrow last
+func chainOf(n int, open, end, last string) string {
+	var b strings.Builder
+	for i := range n {
+		b.WriteString(fmt.SprintfIn(context.temp, `{{define "t%d"}}%s{{template "t%d" .}}%s{{end}}`, i, open, i+1, end))
+	}
+	b.WriteString(fmt.SprintfIn(context.temp, `{{define "t%d"}}%s{{end}}{{template "t0" .}}`, n, last))
+	return b.String()
+}
+
+// Templates that nest too deeply are an error of the escaper and not the end of
+// the stack.
+func TestEscapeDepth(t *testing.T) {
+	ifs := strings.Repeat("{{if $}}", 240, context.temp)
+	ends := strings.Repeat("{{end}}", 240, context.temp)
+	for _, tt := range []struct {
+		name string
+		text string
+		ok   bool
+	}{
+		{"160 templates", chainOf(160, "", "", "{{.}}"), true},
+		{"1500 templates", chainOf(1500, "", "", "{{.}}"), false},
+		{"2 templates of 240 levels", chainOf(2, ifs, ends, "{{.}}"), true},
+		{"20 templates of 240 levels", chainOf(20, ifs, ends, "{{.}}"), false},
+	} {
+		defer strings.Free(tt.text)
+		tmpl := New("x")
+		defer tmpl.Free()
+		if _, err := tmpl.Parse(tt.text); err != nil {
+			t.Fatal(err)
+		}
+		var b strings.Builder
+		defer b.Free()
+		err := tmpl.Execute(&b, "<")
+		if tt.ok {
+			if err != nil || b.String() != "&lt;" {
+				t.Errorf("%s: %q, %v", tt.name, b.String(), err)
+			}
+			continue
+		}
+		if err == nil || !err.HasRoute(escapeTemplate.Escape) {
+			t.Errorf("%s: expected the tag Escape, got %v", tt.name, err)
+			continue
+		}
+		if text, _ := err.String("description"); text != "exceeded maximum template depth (500)" {
+			t.Errorf("%s: %q", tt.name, text)
+		}
+	}
+}
+
+// A mistake in the last of 60 templates, each of which calls the next one, is
+// found at once. (Go looks at the last one 2^60 times.) A template that has the
+// mistake inside it stays refused, wherever it is called.
+func TestErrorAtTheEndOfAChain(t *testing.T) {
+	text := chainOf(60, "", "", `<a href="{{if .}}"{{end}}>`)
+	defer strings.Free(text)
+	whole := strings.Concat(context.allocator, text, `{{define "other"}}{{template "t0" .}}{{end}}`)
+	defer strings.Free(whole)
+	tmpl := New("x")
+	defer tmpl.Free()
+	if _, err := tmpl.Parse(whole); err != nil {
+		t.Fatal(err)
+	}
+	var b strings.Builder
+	defer b.Free()
+	for _, name := range []string{"x", "other", "t0", "t59"} {
+		err := tmpl.ExecuteTemplate(&b, name, 1)
+		if err == nil || !err.HasRoute(escapeTemplate.Escape) {
+			t.Errorf("%s: expected the tag Escape, got %v", name, err)
+			continue
+		}
+		if text, _ := err.String("description"); !strings.Contains(text, "ends in different contexts") && !strings.Contains(text, "branches end") {
+			t.Errorf("%s: %q", name, text)
+		}
+	}
+	if b.String() != "" {
+		t.Errorf("output %q", b.String())
+	}
+}

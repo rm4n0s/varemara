@@ -5,55 +5,63 @@ import "unsafe"
 // Sockets for the layer of the C library (os_libc.vare).
 
 //vare:extern socket
+//vare:stack 512
 func csocket(family, kind, proto int32) int32
 
 //vare:extern connect
+//vare:stack 512
 func cconnect(fd int32, addr unsafe.Pointer, n uint32) int32
 
 //vare:extern bind
+//vare:stack 512
 func cbind(fd int32, addr unsafe.Pointer, n uint32) int32
 
 //vare:extern listen
+//vare:stack 512
 func clisten(fd, backlog int32) int32
 
 // vet:borrow n
 //
-//vare:extern accept4
-func caccept4(fd int32, addr unsafe.Pointer, n *uint32, flags int32) int32
-
-// vet:borrow n
-//
 //vare:extern getsockname
+//vare:stack 512
 func cgetsockname(fd int32, addr unsafe.Pointer, n *uint32) int32
 
 // vet:borrow n
 //
 //vare:extern getpeername
+//vare:stack 512
 func cgetpeername(fd int32, addr unsafe.Pointer, n *uint32) int32
 
 //vare:extern setsockopt
+//vare:stack 512
 func csetsockopt(fd, level, name int32, value unsafe.Pointer, size uint32) int32
 
 // vet:borrow size
 //
 //vare:extern getsockopt
+//vare:stack 512
 func cgetsockopt(fd, level, name int32, value unsafe.Pointer, size *uint32) int32
 
 //vare:extern shutdown
+//vare:stack 512
 func cshutdown(fd, how int32) int32
 
 //vare:extern sendto
+//vare:stack 512
 func csendto(fd int32, p unsafe.Pointer, n uintptr, flags int32, to unsafe.Pointer, size uint32) int
 
 // vet:borrow size
 //
 //vare:extern recvfrom
+//vare:stack 512
 func crecvfrom(fd int32, p unsafe.Pointer, n uintptr, flags int32, from unsafe.Pointer, size *uint32) int
 
 //vare:extern sendmsg
+//vare:stack 512
 func csendmsg(fd int32, m unsafe.Pointer, flags int32) int
 
 //vare:extern recvmsg
+//vare:stack 512
 func crecvmsg(fd int32, m unsafe.Pointer, flags int32) int
 
 // fcntl and ioctl have a "..." in C, behind which a number and a pointer are
@@ -61,10 +69,12 @@ func crecvmsg(fd int32, m unsafe.Pointer, flags int32) int
 //
 //vare:extern fcntl
 //vare:variadic 2
+//vare:stack 512
 func cfcntl(fd, what, value int32) int32
 
 //vare:extern ioctl
 //vare:variadic 2
+//vare:stack 512
 func cioctl(fd int32, what uintptr, arg unsafe.Pointer) int32
 
 // sized returns the result of a call that says how many, or which descriptor.
@@ -83,18 +93,11 @@ func zeroed(done int32) int {
 	return 0
 }
 
-func osSocket(family, kind, proto int32) (int, int) { return sized(int(csocket(family, kind, proto))) }
-
 func osConnect(fd int32, addr unsafe.Pointer, n uint32) int { return zeroed(cconnect(fd, addr, n)) }
 
 func osBind(fd int32, addr unsafe.Pointer, n uint32) int { return zeroed(cbind(fd, addr, n)) }
 
 func osListen(fd, backlog int32) int { return zeroed(clisten(fd, backlog)) }
-
-// vet:borrow n
-func osAccept(fd int32, addr unsafe.Pointer, n *uint32) (int, int) {
-	return sized(int(caccept4(fd, addr, n, sockNonblock|sockCloexec)))
-}
 
 // vet:borrow n
 func osGetsockname(fd int32, addr unsafe.Pointer, n *uint32) int {

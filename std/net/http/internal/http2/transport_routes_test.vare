@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"thread"
 	"time"
 )
 
@@ -240,6 +241,122 @@ func TestPoolDialAndReuse(t *testing.T) {
 	d.free()
 	src.Free()
 	req.Free()
+}
+
+// A slowDialer is a testDialer whose first dial waits until the token of the request that wanted it is done.
+type slowDialer struct {
+	testDialer
+	started uint32
+}
+
+func (d *slowDialer) DialTLS(network, addr string) net.Conn cant {
+	if atomic.SwapUint32(&d.started, 1) == 0 {
+		for !context.cancel.Wait(time.Hour) {
+		}
+		try cancel.Check()
+	}
+	return try d.testDialer.DialTLS(network, addr)
+}
+
+// Two requests wait for one dial, which the token of the first one ends. The first request fails and is given back with
+// its token; the second one dials again, without a look at that token.
+func TestPoolRetriesTheDialOfAnother(t *testing.T) {
+	var cfg testTransportConfig
+	tr := NewTransport(&cfg)
+	d := new(slowDialer)
+	d.proto = NextProtoTLS
+	tr.Dialer = d
+	p := tr.connPool.clientConnPool
+	src := cancel.New()
+	var cancelled uint32 // the call of Cancel is over
+	cp := &cancelled
+	first, err := thread.Start(func() cant {
+		req := newTestReq(t, "GET", "https://dummy.tld/", nil)
+		req.Cancel = src.Token()
+		_, err := p.GetClientConn(&req.ClientRequest, "dummy.tld:443")
+		if err == nil || err.Tag.Name != "Cancelled" {
+			t.Errorf("the first request: %v, want Cancelled", routeOf(err))
+		}
+		req.Free()
+		for atomic.LoadUint32(cp) == 0 {
+			time.Sleep(time.Millisecond)
+		}
+		src.Free()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !waitCondition(readTimeout, time.Millisecond, func() bool { return atomic.LoadUint32(&d.started) == 1 }) {
+		t.Fatal("no dial")
+	}
+	second, err := thread.Start(func() cant {
+		own := cancel.New()
+		defer own.Free()
+		req := newTestReq(t, "GET", "https://dummy.tld/", nil)
+		defer req.Free()
+		req.Cancel = own.Token()
+		cc, err := p.GetClientConn(&req.ClientRequest, "dummy.tld:443")
+		if err != nil {
+			t.Errorf("the second request: %v", err.Route())
+			return
+		}
+		cc.unpin()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waiting := func() bool {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		call := p.dialing["dummy.tld:443"]
+		return call != nil && call.refs == 3 // the thread that dials and the two requests
+	}
+	if !waitCondition(readTimeout, time.Millisecond, waiting) {
+		t.Fatal("the second request does not wait for the dial of the first")
+	}
+	src.Cancel()
+	atomic.StoreUint32(cp, 1)
+	free(first.Join())
+	free(second.Join())
+	if n := d.dials(); n != 1 {
+		t.Errorf("%d connections, want 1", n)
+	}
+	tr.Free()
+	for _, s := range d.srvs {
+		s.Close()
+		s.Free()
+	}
+	free(d.srvs)
+	free(d)
+}
+
+// A connection that its server closed at once is not given back while the one who made it still works with it.
+func TestNewConnectionIsPinned(t *testing.T) {
+	var cfg testTransportConfig
+	tr := NewTransport(&cfg)
+	cli, srv := newFakeNet()
+	cc, err := tr.newClientConn(cli, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.Close()
+	over := func() bool {
+		cc.mu.Lock()
+		defer cc.mu.Unlock()
+		return cc.closed && atomic.LoadUint32(&cc.readerExited) != 0
+	}
+	if !waitCondition(readTimeout, time.Millisecond, over) {
+		t.Fatal("the reader of the connection does not end")
+	}
+	if cc.reapable() {
+		t.Error("the connection can be given back before its maker has let go of it")
+	}
+	cc.unpin()
+	if !cc.reapable() {
+		t.Error("the connection cannot be given back afterwards")
+	}
+	tr.Free()
+	srv.Free()
 }
 
 func TestPoolDialUnexpectedProtocol(t *testing.T) {

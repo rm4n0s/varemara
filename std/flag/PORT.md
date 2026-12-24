@@ -53,7 +53,7 @@ The message that Go's error has is the line that `Parse` prints; the message of 
 - `Arg` and `FlagSet.Arg`: each does not allocate, it returns an argument.
 - `Args` and `FlagSet.Args`: each does not allocate, it returns a part of the list that `Parse` was given.
 - `FlagSet.Name` does not allocate: it returns the string that the set was given.
-- `Visit` and `VisitAll` sort the flags in `context.temp`; `PrintDefaults` and the messages are written there too.
+- `Visit` and `VisitAll` sort the flags in `context.temp`, and give the list back; `PrintDefaults` and the messages are written there too.
 
 ## SIMD
 

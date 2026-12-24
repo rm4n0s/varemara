@@ -1,0 +1,37 @@
+// A float that is compared with itself (SPEC §22.5): the instructions ask
+// "greater" of the two sides turned round where the lowered form asks "less",
+// and of one value on both sides nothing tells the two apart. The validator
+// took the two questions for different ones, and a build with -checked
+// refused the program. A NaN is the one float that is not equal to itself.
+// covers: VR-1988
+package main
+
+func itself(x float64, y float32) {
+	println(x < x, x <= x, x > x, x >= x, x == x, x != x)
+	println(y < y, y <= y, y > y, y >= y, y == y, y != y)
+	println(!(x < x), !(x <= x), !(x > x), !(x >= x), !(x == x), !(x != x))
+	n := 0
+	if x <= x {
+		n += 1
+	}
+	if x >= x && y >= y {
+		n += 2
+	}
+	if x < x || y > y {
+		n += 4
+	}
+	if !(y <= y) {
+		n += 8
+	}
+	for x > x {
+		n += 16
+	}
+	println(n)
+}
+
+func main() {
+	zero := 0.0
+	itself(1.5, 2.5)
+	itself(zero/zero, float32(zero/zero))
+	itself(1/zero, float32(-1/zero))
+}

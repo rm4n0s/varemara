@@ -1,0 +1,21 @@
+set suppress-cli-notifications on
+tbreak *main_square
+tbreak *main_wide
+tbreak *main_many
+tbreak *main_outer
+run
+python
+for _ in range(4):
+    name, steps = gdb.newest_frame().name(), 0
+    caller = gdb.newest_frame().older()
+    sp, line = caller.read_register("sp"), caller.find_sal().line
+    while gdb.newest_frame().name() == name:
+        up = gdb.newest_frame().older()
+        if up is None or up.name() != "main.work" or up.read_register("sp") != sp or up.find_sal().line != line:
+            print("no caller at", hex(gdb.newest_frame().pc()), "after", steps, "instructions")
+            break
+        gdb.execute("nexti", to_string=True)
+        steps += 1
+    print(name, "called by main.work at line", line, "at each of its instructions:", steps > 5, "- and now in", gdb.newest_frame().name())
+    gdb.execute("continue", to_string=True)
+end

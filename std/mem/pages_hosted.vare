@@ -9,6 +9,8 @@ import "runtime"
 // large buffers and for the memory under another allocator: a block of
 // one byte costs two pages. Its FreeAll does nothing. Safe for several
 // threads.
+//
+//vare:startup
 func Pages() Allocator { return runtime.Pages() }
 
 // PageSize returns the size of a page of the system, in bytes.

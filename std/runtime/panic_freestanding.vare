@@ -1,0 +1,18 @@
+package runtime
+
+// defaultHandler is never called: a program without an operating system has a panic
+// handler of its own (SPEC §22.10), or is not built.
+//
+// vet:borrow p
+func defaultHandler(p *Panic) {}
+
+// panicAgain is what a panic does while another one runs (SPEC §22.10): it stops the
+// processor, which goes on behind that when an interrupt comes. The caller calls it in
+// a loop.
+func panicAgain() { halt() }
+
+// halt stops the processor until the next interrupt.
+//
+//vare:extern vr_halt
+//vare:stack 0
+func halt()

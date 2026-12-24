@@ -1,0 +1,50 @@
+package slog
+
+import (
+	"mem"
+	"strings"
+	"testing"
+)
+
+// A line that is longer than the room on the stack is memory of context.temp,
+// and goes back.
+func TestLongLinesGiveTheirMemoryBack(t *testing.T) {
+	arena := mem.NewArena(64 * mem.KB) // as context.temp of a program
+	defer arena.Destroy()
+	context.temp = arena.Allocator()
+	text := strings.Repeat("long", 2000)
+	defer strings.Free(text)
+	var sink lengthWriter
+	th := NewTextHandler(&sink, nil)
+	defer th.Free()
+	jh := NewJSONHandler(&sink, nil)
+	defer jh.Free()
+	for _, h := range []Handler{th, jh} {
+		l := New(h)
+		for range 50 {
+			l.Info(text, "key", text)
+			if sink.n < 2*len(text) {
+				t.Fatalf("%d bytes were written", sink.n)
+			}
+			sink.n = 0
+			if used := arena.Used(); used != 0 {
+				t.Fatalf("a line left %d bytes of context.temp in use", used)
+			}
+		}
+		free(l)
+	}
+	for range 50 {
+		s := String("key", text).String()
+		if len(s) != 4+len(text) {
+			t.Fatalf("%d bytes", len(s))
+		}
+		strings.Free(s)
+		if used := arena.Used(); used != 0 {
+			t.Fatalf("an attribute left %d bytes of context.temp in use", used)
+		}
+	}
+}
+
+type lengthWriter struct{ n int }
+
+func (w *lengthWriter) Write(p []byte) int { w.n += len(p); return len(p) }

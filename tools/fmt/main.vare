@@ -192,22 +192,22 @@ func formatFile(name string, opts options, stdout, stderr io.Writer, st *state) 
 	if diags.Len() > 0 {
 		// A tree with mistakes is no tree to print: the file stays as it is.
 		diags.Sort(set)
-		if err := diags.Print(stderr, set); err != nil {
+		if perr := diags.Print(stderr, set); perr != nil {
 			say(stderr, strings.Concat(context.temp, "fmt: ", name, ": the diagnostics cannot be written\n"))
 		}
 		st.failed = true
 		return
 	}
-	var out strings.Builder
-	if err := printer.Fprint(&out, file, tree); err != nil {
-		if err.HasRoute(printer.Fprint.TooDeep) {
-			refuse(stderr, st, name, "nested too deeply to format")
-			return
+	text, err := printer.Format(file, tree)
+	if err != nil {
+		why := "nested too deeply to format"
+		if !err.HasRoute(printer.Format.TooDeep) {
+			why = "a comment stands where the formatter cannot keep it: move it to a line of its own"
 		}
-		refuse(stderr, st, name, "the text cannot be made")
+		refuse(stderr, st, name, why)
 		return
 	}
-	text, old := out.String(), strings.FromBytes(file.Content)
+	old := strings.FromBytes(file.Content)
 	report(text != old, len(text))
 	if text == old {
 		return
@@ -238,10 +238,22 @@ func report(changed bool, size int) grows Formatted, Unchanged {
 }
 
 // writeFile writes text to the file name: to a temporary file in the same
-// directory, with the mode of the file, which is then renamed to it. It returns
-// "" or what went wrong; the file is not changed then.
+// directory, with the mode of the file, which is then renamed to it. A symbolic
+// link stays one: the file that it names is written. It returns "" or what went
+// wrong; the file is not changed then.
 func writeFile(name, text string) string {
-	info, err := os.Stat(name)
+	name, err := filepath.EvalSymlinks(name)
+	if err != nil {
+		return err.Message
+	}
+	// A rename asks only the directory: a file that is not to be written is found by
+	// opening it.
+	file, err := os.OpenFile(name, os.O_WRONLY, 0)
+	if err != nil {
+		return err.Message
+	}
+	info, err := file.Stat()
+	_ = file.Close()
 	if err != nil {
 		return err.Message
 	}

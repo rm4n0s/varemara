@@ -1,0 +1,39 @@
+// An arena that has no room any more and asks the heap for more when the start of the program is
+// over: the panic of SP-1 (SPEC §22.8), with the route of the function that asked.
+//
+// covers: VR-2014 VR-3216
+package main
+
+import (
+	"mem"
+	"runtime"
+)
+
+//vare:startup
+func memory() *mem.Arena { return mem.NewArena(256, mem.Heap()) }
+
+func main() {
+	context.allocator = memory()
+	println("started")
+	fill(16) // the arena has had its chunk since it was made
+	println("16 blocks of 16 bytes")
+	fill(1)
+}
+
+func fill(blocks int) {
+	for i := range blocks {
+		block := make([]byte, 16)
+		block[0] = byte(i)
+	}
+}
+
+var panicText [1024]byte
+
+// The panic handler says what the runtime says for a program without one.
+//
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	n := p.Text(panicText[:])
+	_, _ = runtime.FileWrite(2, panicText[:n])
+	runtime.Exit(2)
+}

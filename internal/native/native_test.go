@@ -50,7 +50,8 @@ func lowered(t *testing.T, src string) *lower.Program {
 // results compiles the program, whose function result gives the numbers that
 // the test wants to see, one for each i from 0 to n-1, and runs it. The
 // start of the program writes them to its standard output as bytes. On a Mac the
-// program for Linux is written, and the same functions run in one for macOS.
+// program for Linux is written, and the same functions run in one for macOS. The same
+// program for arm64 has to give the same (sameOnARM64).
 func results(t *testing.T, src string, n int) []int64 {
 	t.Helper()
 	prog := lowered(t, src)
@@ -70,6 +71,7 @@ func results(t *testing.T, src string, n int) []int64 {
 	for i := range list {
 		list[i] = int64(binary.LittleEndian.Uint64(out[8*i:]))
 	}
+	sameOnARM64(t, src, list)
 	return list
 }
 

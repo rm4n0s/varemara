@@ -1,6 +1,6 @@
 # `tools/doc`
 
-`varemara doc [-all] <name>` and `varemara doc -html <dir>`, SPEC §25.3 (step 42.10): what a package says about itself, and what only Varemara can say about a function.
+`varemara doc [-all] [-target system/processor] [-tags a,b] <name>` and `varemara doc [-target system/processor] [-tags a,b] -html <dir>`, SPEC §25.3 (step 42.10; `-target` and `-tags`, which choose the files of the packages by the endings of their names, SPEC §23.2, and their lines `//vare:build`, §24.4, in steps 34.1 and 34.2): what a package says about itself, and what only Varemara can say about a function.
 
 | File | What it is |
 |---|---|

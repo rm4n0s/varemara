@@ -1,0 +1,144 @@
+package mem
+
+import (
+	"runtime"
+	"unsafe"
+)
+
+// The allocators that work over another one, in a program with the safety profile (SPEC
+// §22.8). A call of a method of an interface counts there as a call of that method of
+// every type that the program puts into the interface, so an allocator that calls the
+// methods of an Allocator counts as calling itself, which is recursion (SP-2). There the
+// allocators of this package go another way: each asks what is under it by its type, and
+// takes only one that stands lower in this order:
+//
+//	1. the heap, the pages, an Arena, a Fixed, a Pool
+//	2. a StackFallback
+//	3. a Failing
+//	4. a Locked
+//
+// So no chain of them comes back to its beginning, and the stack of each call has a
+// limit. Under an allocator of any other type, one that the program wrote, the function
+// that makes them ends the program. In every other program they call the methods, and
+// take any allocator.
+
+// Where an allocator stands in the order.
+const (
+	levelBlocks = iota + 1
+	levelFallback
+	levelFailing
+	levelLocked
+)
+
+// checkUnder ends a program with the safety profile when an allocator of the level given
+// cannot work over a. No allocator at all is one that has no memory.
+func checkUnder(a Allocator, level int) {
+	if a == nil || levelOf(a) < level {
+		return
+	}
+	panic("mem: with the safety profile an allocator works over the heap, the pages, an Arena, a Fixed or a Pool, a Failing also over a StackFallback, and a Locked over both")
+}
+
+// levelOf returns where a stands in the order: behind all of them when it is no
+// allocator of this package.
+func levelOf(a Allocator) int {
+	switch a.(type) {
+	case *Arena, *Fixed, *Pool:
+		return levelBlocks
+	case *StackFallback:
+		return levelFallback
+	case *Failing:
+		return levelFailing
+	}
+	if runtime.IsSystem(a) {
+		return levelBlocks
+	}
+	return levelLocked
+}
+
+// blocksAlloc is the Alloc of an allocator of the first level.
+func blocksAlloc(a Allocator, size, align uintptr) unsafe.Pointer {
+	switch b := a.(type) {
+	case *Arena:
+		return b.Alloc(size, align)
+	case *Fixed:
+		return b.Alloc(size, align)
+	case *Pool:
+		return b.Alloc(size, align)
+	}
+	return runtime.SystemAlloc(a, size, align)
+}
+
+// blocksFree is the Free of an allocator of the first level.
+func blocksFree(a Allocator, p unsafe.Pointer) {
+	switch b := a.(type) {
+	case *Arena:
+		b.Free(p)
+	case *Fixed:
+		b.Free(p)
+	case *Pool:
+		b.Free(p)
+	default:
+		runtime.SystemFree(a, p)
+	}
+}
+
+// blocksResize is the Resize of an allocator of the first level.
+func blocksResize(a Allocator, p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	switch b := a.(type) {
+	case *Arena:
+		return b.Resize(p, oldSize, newSize, align)
+	case *Fixed:
+		return b.Resize(p, oldSize, newSize, align)
+	case *Pool:
+		return b.Resize(p, oldSize, newSize, align)
+	}
+	return runtime.SystemResize(a, p, oldSize, newSize, align)
+}
+
+// blocksFreeAll is the FreeAll of an allocator of the first level. That of the heap and
+// that of the pages do nothing.
+func blocksFreeAll(a Allocator) {
+	switch b := a.(type) {
+	case *Arena:
+		b.FreeAll()
+	case *Fixed:
+		b.FreeAll()
+	case *Pool:
+		b.FreeAll()
+	}
+}
+
+// fallbackAlloc is the Alloc of an allocator of the first two levels.
+func fallbackAlloc(a Allocator, size, align uintptr) unsafe.Pointer {
+	if s, ok := a.(*StackFallback); ok {
+		return s.Alloc(size, align)
+	}
+	return blocksAlloc(a, size, align)
+}
+
+// fallbackFree is the Free of an allocator of the first two levels.
+func fallbackFree(a Allocator, p unsafe.Pointer) {
+	if s, ok := a.(*StackFallback); ok {
+		s.Free(p)
+		return
+	}
+	blocksFree(a, p)
+}
+
+// fallbackResize is the Resize of an allocator of the first two levels.
+func fallbackResize(a Allocator, p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	if s, ok := a.(*StackFallback); ok {
+		return s.Resize(p, oldSize, newSize, align)
+	}
+	return blocksResize(a, p, oldSize, newSize, align)
+}
+
+// fallbackFreeAll is the FreeAll of an allocator of the first two levels.
+func fallbackFreeAll(a Allocator) {
+	if s, ok := a.(*StackFallback); ok {
+		s.FreeAll()
+		return
+	}
+	blocksFreeAll(a)
+}

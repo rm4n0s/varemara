@@ -69,6 +69,23 @@ func (s *Scope) End() scanner.Pos { return s.end }
 // vet:borrow name
 func (s *Scope) Lookup(name string) Object { return s.elems[name] }
 
+// typeParam returns the type parameter with the name that the function of the
+// scope s has, or nil. The type parameters of a function, and those that the
+// receiver of a method names, stand in a scope of their own around the one of
+// the function; they are names of the block of the function all the same, as
+// in Go, so that block declares none of them again.
+//
+// vet:borrow name
+func (s *Scope) typeParam(name string) Object {
+	if !s.isFunc || s.parent == nil {
+		return nil
+	}
+	if tn, ok := s.parent.elems[name].(*TypeName); ok && tn.tparam {
+		return tn
+	}
+	return nil
+}
+
 // LookupParent looks for name in s and then in the scopes around it, and
 // returns the scope it was found in with the object, or nil and nil. When
 // pos is valid, an object of a function that is declared after pos is not
@@ -122,6 +139,7 @@ type Package struct {
 	links    []CDirective // //vare:link (SPEC §14.2)
 	includes []CDirective // //vare:include (SPEC §14.5)
 	inits    []*Func      // its functions init, in the order of the source (SPEC §6)
+	handler  *Func        // its function with //vare:panic (SPEC §22.10), or nil
 }
 
 // NewPackage returns a package with an empty scope.
@@ -141,6 +159,10 @@ func (p *Package) Name() string { return p.name }
 // route (SPEC P30): a package of the standard library with //vare:nostep
 // above its package clause.
 func (p *Package) NoStep() bool { return p.noStep }
+
+// PanicHandler returns the function of the package with //vare:panic (SPEC §22.10),
+// which only the package main has, or nil.
+func (p *Package) PanicHandler() *Func { return p.handler }
 
 // Scope returns the scope of the package, with its package-level objects.
 func (p *Package) Scope() *Scope { return p.scope }

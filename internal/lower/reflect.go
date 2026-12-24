@@ -486,6 +486,7 @@ func (l *lowerer) keepMethods(d *typeDesc) {
 			// The type of the method as a value that has it is called:
 			// the parameters behind the receiver (reflect.Value.Method).
 			m.sig = m.plain
+			l.link(l.funcLink(m.sig), w)
 			m.elems[methodTyp] = l.methodTypeOf(m.sig)
 		}
 	}

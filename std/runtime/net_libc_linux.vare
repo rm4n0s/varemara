@@ -1,0 +1,22 @@
+package runtime
+
+import "unsafe"
+
+// Sockets for the layer of the C library, what Linux's has alone: a socket is
+// made and taken with the flags that it does not block and is not for the
+// programs that this one starts.
+
+// vet:borrow n
+//
+//vare:extern accept4
+//vare:stack 512
+func caccept4(fd int32, addr unsafe.Pointer, n *uint32, flags int32) int32
+
+func osSocket(family, kind, proto int32) (int, int) {
+	return sized(int(csocket(family, kind|sockNonblock|sockCloexec, proto)))
+}
+
+// vet:borrow n
+func osAccept(fd int32, addr unsafe.Pointer, n *uint32) (int, int) {
+	return sized(int(caccept4(fd, addr, n, sockNonblock|sockCloexec)))
+}

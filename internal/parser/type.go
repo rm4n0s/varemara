@@ -228,6 +228,9 @@ func (p *parser) parseEmbeddedName(ident *ast.Ident) ast.Expr {
 // parseEmbeddedPointer parses an embedded field that starts with "*", the
 // current token. start is its position, where the mistakes are reported.
 func (p *parser) parseEmbeddedPointer(start source.Pos) ast.Expr {
+	p.enter()
+	defer func() { p.nestLev-- }()
+
 	star := p.expect(token.Mul)
 	switch p.tok {
 	case token.Ident:
@@ -440,8 +443,18 @@ func (p *parser) parseTypeParamDecl() param {
 // parseConstraint parses a constraint: a type, or a list of types joined by
 // "|", each of which may start with "~" (SPEC §5.3).
 func (p *parser) parseConstraint() ast.Expr {
-	x := p.parseConstraintTerm()
+	return p.parseUnion(p.parseConstraintTerm())
+}
+
+// parseUnion parses the "|" and the types behind the first one of a list, x. As
+// in parseBinaryExpr every "|" counts as a level: the tree is as deep as the
+// list is long.
+func (p *parser) parseUnion(x ast.Expr) ast.Expr {
+	n := 0
+	defer func() { p.nestLev -= n }()
 	for p.tok == token.Or {
+		p.enter()
+		n++
 		pos := p.pos
 		p.next()
 		y := p.parseConstraintTerm()
@@ -610,12 +623,7 @@ func (p *parser) parseInterfaceElem() *ast.Field {
 		if p.tok == token.LBrack {
 			typ = p.parseTypeInstance(typ)
 		}
-		for p.tok == token.Or {
-			pos := p.pos
-			p.next()
-			typ = &ast.BinaryExpr{X: typ, OpPos: pos, Op: token.Or, Y: p.parseConstraintTerm()}
-		}
-		return &ast.Field{Doc: doc, Type: typ}
+		return &ast.Field{Doc: doc, Type: p.parseUnion(typ)}
 	}
 	return &ast.Field{Doc: doc, Type: p.parseConstraint()}
 }

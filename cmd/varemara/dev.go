@@ -35,6 +35,9 @@ import (
 //	varemara dev tool <name>     build the tool, or the package under tools/internal
 //	                             with that name, and write the path of its program
 //	                             and "built" or "cached"
+//	varemara dev profile [-all] [-target freestanding/amd64] <import path>...
+//	                             whether the packages of the library keep the rules of
+//	                             the safety profile, one a line (devprofile.go)
 //	varemara dev cache clean     remove what the cache of the user holds
 //	varemara dev gen-bench -funcs N -o dir
 //	                             write a program with N functions into dir
@@ -46,6 +49,9 @@ import (
 func cmdDev(args []string, stdout, stderr io.Writer) (int, error) {
 	if len(args) > 0 && args[0] == "gen-bench" {
 		return devGenBench(args[1:])
+	}
+	if len(args) > 0 && args[0] == "profile" {
+		return devProfile(args[1:], stdout, stderr)
 	}
 	if len(args) == 3 && args[0] == "check" && args[1] == "-types" {
 		return devCheckTypes(args[2], stdout, stderr)
@@ -320,6 +326,6 @@ func devNoFail(path string, stdout, stderr io.Writer) (int, error) {
 	return exitOK, nil
 }
 
-const devUsage = "usage: varemara dev tokens|ast <file>, or varemara dev check|lower <file or directory>, varemara dev check -types <file or directory>, varemara dev nofail <directory>, varemara dev tool <name>, varemara dev cache clean, varemara dev modgraph [<directory>], or varemara dev gen-bench -funcs N -o <directory>"
+const devUsage = "usage: varemara dev tokens|ast <file>, or varemara dev check|lower <file or directory>, varemara dev check -types <file or directory>, varemara dev nofail <directory>, varemara dev tool <name>, varemara dev profile [-all] [-target freestanding/amd64] <import path>..., varemara dev cache clean, varemara dev modgraph [<directory>], or varemara dev gen-bench -funcs N -o <directory>"
 
 const tagDevUsage = "DevUsage"

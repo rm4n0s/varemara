@@ -1,0 +1,36 @@
+// A thread that panics while the panic handler runs in another one (SPEC §22.10): the
+// handler is not called again, nothing is written, and the program ends with the exit
+// code 2.
+//
+// covers: VR-2059 VR-2061
+package main
+
+import (
+	"runtime"
+	"sync/atomic"
+	"thread"
+)
+
+var running uint32
+
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	println("the handler of:", p.Message)
+	atomic.StoreUint32(&running, 1)
+	for {
+		runtime.Yield()
+	}
+}
+
+func second() cant {
+	for atomic.LoadUint32(&running) == 0 {
+		runtime.Yield()
+	}
+	panic("while the handler runs")
+}
+
+func main() {
+	_, err := thread.Start(second)
+	println(err == nil)
+	panic("the first one")
+}

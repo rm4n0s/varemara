@@ -1,21 +1,22 @@
 package build
 
 import (
+	"context"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 
 	"github.com/rm4n0s/errors"
 
-	"github.com/rm4n0s/varemara/internal/asm"
 	"github.com/rm4n0s/varemara/internal/cgen"
 	"github.com/rm4n0s/varemara/internal/cpu"
 	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/native"
 	"github.com/rm4n0s/varemara/internal/obj"
+	"github.com/rm4n0s/varemara/internal/profile"
 	"github.com/rm4n0s/varemara/internal/rewrite"
 	"github.com/rm4n0s/varemara/internal/source"
 	"github.com/rm4n0s/varemara/internal/types"
@@ -37,7 +38,7 @@ func HasBackend(name string) bool {
 // the one that they name, or else the C backend when a flag is for a C
 // compiler, and the native one when it knows the target (SPEC §16.3).
 func (o *Options) ChooseBackend() string {
-	host := runtime.GOOS + "/" + runtime.GOARCH
+	host := hostTarget()
 	switch {
 	case o.Backend != "":
 		return o.Backend
@@ -51,21 +52,12 @@ func (o *Options) ChooseBackend() string {
 	return BackendC
 }
 
-// Arch returns the processor that a program for the target is for, by its name
-// in Go: the one of a freestanding program whatever the machine of the
-// compiler is, and otherwise the one of that machine.
-func Arch(target string) string {
-	if target == TargetFreestanding {
-		return "amd64"
-	}
-	return runtime.GOARCH
-}
-
 // Options say what to build and how (SPEC §16.1).
 type Options struct {
 	Dir           string        // the directory of the package main, or one source file; "." when empty
 	Output        string        // where the program is written; required
 	CC            string        // the C compiler; see FindCC
+	Sysroot       string        // -sysroot: the directory with the headers and the libraries of the target, for a build for another machine
 	Release       bool          // -release: the optimizer of the C compiler
 	Sanitize      bool          // -sanitize: the address and undefined-behaviour sanitizers
 	Threads       bool          // -sanitize-threads: the thread sanitizer, in place of the other two
@@ -81,7 +73,10 @@ type Options struct {
 	NoFate        bool          // -no-fate: the program is built without its grow statements (SPEC §10.4)
 	StrictC       bool          // -strict-c: the C backend writes the C of the rules SC-1 to SC-12 (SPEC §22.11)
 	Checked       bool          // -checked: the checked mode (SPEC §22.4), which decides about NoSIMD, StrictC, Debug and Cache itself
+	Validator     string        // with Checked: the validator, varecheck, which says whether the program is what its lowered form says (SPEC §22.5)
+	Version       string        // with Checked: the version of the compiler, which is to be that of Validator
 	Debug         bool          // -debug: the program has what a debugger reads (SPEC §25.5): the lines, the functions and the frames, natively; the C compiler's -g through C
+	Lib           string        // -lib: LibStatic or LibShared, for a library with a header of C and no program (SPEC §23.3)
 	Library       bool          // Dir is the import path of a program of the standard library inside the compiler
 	Test          bool          // the program of "varemara test": the package of Dir with its tests (LoadTest)
 	MemSites      bool          // with Test, and -mem-history N above 0: every memory operation of the program carries its source position (SPEC §27.2, lower.Options.Sites)
@@ -89,9 +84,24 @@ type Options struct {
 	CoverPkgs     []string      // -coverpkg: the import paths of more packages that get counters with Counters, those of the library too
 	CoverMode     string        // -covermode: what Counters counts, "statement" (or ""), "decision" or "mcdc"
 	Cache         string        // the directory of the cache (UserCache, LocalCache), or "" to build without one
+	Profile       string        // -profile: the set of rules that the program is checked for (SPEC §22.8); the one of the program's vare.mod when empty
+	Stack         bool          // work out how much stack each entry can use, into Result.Stack, and write nothing (SPEC §22.9)
+	StackLimit    int           // -stack-limit: a build in which an entry can need more bytes has a diagnostic; 0 for no limit
+	Flow          string        // -flow: the file that gets the calls and the loops of the program (docs/qualification/FLOW.md), or ""
+	CheckOnly     bool          // stop when every rule of the front end and of the profile was looked at: nothing is written, and Output is not needed
+	Whole         string        // the import path of a package of the library that the program has every function of; see CheckLibrary
 	Rules         rewrite.Table // the rewrite rules (SPEC §22.6), which the backends do not use with Checked; for the tests
 	Timings       *Timings      // measures the stages (-timings), or nil
 	Loader        Config        // where the packages come from
+	Runner        Runner        // for run and test: what starts the program (FindRunner); Build does not use it
+	Manifest      bool          // -manifest: the result has what Result.Manifest needs (SPEC §22.12); the build does not use the cache
+	ManifestRoot  string        // a directory whose files the manifest names as if it were that of the module: the outputs of "manifest check"
+
+	Context context.Context // the build stops when it ends (Stopped); nil for one that nothing stops
+
+	made *made     // collects what the program is made of, with Manifest
+	out  *Output   // the file of Output while it is written
+	stop *testStop // makes the build wait at one phase, for the tests of the compiler
 }
 
 // A Result is what Build made of a program.
@@ -103,11 +113,24 @@ type Result struct {
 	// the same inputs wrote: nothing was read into Set.
 	Cached bool
 
+	// Stack is what each entry of the program can use of the stack, for a build with
+	// Options.Stack or Options.StackLimit that has no diagnostic before.
+	Stack *profile.StackReport
+
+	made *made // what the program was made of, with Options.Manifest
+
 	// Sites is the number of source positions that the lowered program has
 	// in its table (lower.Program.Sites, SPEC §27.2): 0 for a program that
 	// has none, which is every program but the one of a test with
 	// MemSites, and for one that came from the cache.
 	Sites int
+
+	// Validation is what the validator said of the program, with Checked.
+	// When it could not show everything (Shown), no program was written.
+	Validation *Validation
+
+	cc       string // the name of the C compiler that ran, or ""
+	linkedBy string // the C compiler that links a native program with C
 }
 
 // Build makes a program of the package main at opts.Dir, or with
@@ -120,31 +143,66 @@ type Result struct {
 // The mistakes of the program are in the result; Build returns an error
 // only for what the compiler itself could not do: the tags of Load and
 // of LoadTest,
-// NotImplemented for a backend or a target that does not exist yet,
-// MinOSRefused, NotInMachO, SymbolsFailed, WorkDirFailed, CWriteFailed, CCNotFound, CCFailed, ObjectOfOtherMachine, and
-// the tags of lower.Lower.
+// UnknownTarget, MinOSRefused, and NotImplemented for a backend or a target that does not exist yet,
+// WorkDirFailed, CWriteFailed, CCNotFound, NoSysroot, WrongCompiler, CCFailed, ObjectOfOtherMachine, NotInMachO, SymbolsFailed, Stopped,
+// and the tags of lower.Lower. The program gets its name when it is whole: after an error, and
+// after a mistake, the file of an earlier build is as it was, but for what
+// SPEC §22.4 says about -checked.
 func Build(opts Options) (*Result, error) {
 	res := &Result{Set: source.NewSet(), Diags: &source.Diagnostics{}}
 	if !HasBackend(opts.Backend) {
 		return res, errors.New(TagNotImplemented, "there is no such backend (native or c)", "backend", opts.Backend)
 	}
 	opts.Backend = opts.ChooseBackend()
+	if opts.Manifest {
+		// What made a program is known to the build that made it, and not to the
+		// cache.
+		opts.Cache = ""
+		opts.Loader.inputs = &inputs{}
+		opts.made = &made{inputs: opts.Loader.inputs, root: opts.ManifestRoot}
+		res.made = opts.made
+	}
 	opts.checkedOptions()
+	ctx := opts.context()
+	opts.stop = newTestStop(ctx)
+	opts.Loader.stop = opts.stop
+	opts.out = NewOutput(opts.Output)
+	defer opts.out.Discard()
+	if err := goOn(ctx); err != nil {
+		return res, err
+	}
 	isNative := opts.Backend == BackendNative
+	target, err := ParseTarget(opts.Target)
+	if err != nil {
+		return res, err
+	}
+	if isNative && opts.arm64() {
+		if err := opts.checkARM64(); err != nil {
+			return res, err
+		}
+	}
+	if opts.Checked && !opts.CheckOnly && !opts.Stack { // which write no program
+		if err := opts.askValidator(); err != nil {
+			return res, err
+		}
+	}
+	opts.Loader.Target = opts.Target
 	if isNative && opts.Target != TargetFreestanding {
-		if host := runtime.GOOS + "/" + runtime.GOARCH; host != nativeTarget {
-			return res, errors.New(TagNotImplemented, "the native backend writes programs for "+nativeTarget+" alone", "host", host)
+		if !hasNative(target.String()) {
+			return res, errors.New(TagNotImplemented, "the native backend writes programs for "+nativeTarget+", "+crossTarget+" and "+TargetFreestanding+" alone", "target", target.String())
 		}
 		if opts.Loader.Layer == "" {
-			opts.Loader.Layer = LayerLinux
+			opts.Loader.Layer = LayerSys
+		}
+		if opts.Lib != "" {
+			opts.Loader.Layer = LayerLibc // the C compiler makes it, for a program that has a C library
 		}
 	}
-	host := runtime.GOOS + "/" + runtime.GOARCH
 	freestanding := opts.Target == TargetFreestanding
-	if opts.Target != "" && opts.Target != host && !freestanding {
-		return res, errors.New(TagNotImplemented, "the targets are the machine of the compiler and "+TargetFreestanding, "target", opts.Target, "host", host)
+	if host := hostTarget(); target.String() != host && !freestanding && target.String() != crossTarget {
+		return res, errors.New(TagNotImplemented, "this version builds programs for the machine of the compiler, "+crossTarget+" and "+TargetFreestanding+" alone", "target", opts.Target, "host", host)
 	}
-	system, err := systemFlags(opts.Target, host, opts.MinOS)
+	system, err := systemFlags(target, opts.MinOS)
 	if err != nil {
 		return res, err
 	}
@@ -162,10 +220,11 @@ func Build(opts Options) (*Result, error) {
 	cached := openEntry(opts, dir)
 	if cached != nil {
 		opts.Timings.start(StageCache)
-		if cached.load(opts.Output) {
+		if cached.load(opts.out) {
 			res.Cached = true
-			return res, nil
+			return res, opts.finish(obj.TagExeWriteFailed)
 		}
+		opts.out.Discard()
 		opts.Loader.inputs = &inputs{}
 	}
 
@@ -189,6 +248,10 @@ func Build(opts Options) (*Result, error) {
 		if withC {
 			opts.Loader.Layer = LayerLibc
 			res.Set, res.Diags = source.NewSet(), &source.Diagnostics{}
+			if opts.made != nil {
+				// The files of the other layer are no part of the program.
+				*opts.made.inputs = inputs{}
+			}
 			if pkgs, err = loadFor(opts, dir, res); err != nil {
 				return res, err
 			}
@@ -197,14 +260,25 @@ func Build(opts Options) (*Result, error) {
 	for _, p := range pkgs {
 		checkAssembly(p, res)
 	}
+	if err := goOn(ctx); err != nil {
+		return res, err
+	}
 	if res.Diags.Len() == 0 {
 		checkVariadics(pkgs, res)
 	}
 	if res.Diags.Len() == 0 && !opts.Test {
-		checkMain(pkgs[len(pkgs)-1], freestanding, res.Diags)
+		checkMain(pkgs[len(pkgs)-1], freestanding || opts.Lib != "", res.Diags)
+		if opts.Lib != "" {
+			checkLibrary(pkgs, res.Diags)
+		}
 	}
 	if res.Diags.Len() > 0 {
 		return res, nil
+	}
+
+	rules := opts.profileOf(pkgs)
+	if rules != "" && opts.NoBoundsCheck {
+		return res, errors.New(tagChecksRemoved, "the profile keeps the checks of the program (SP-5): -no-bounds-check is refused", "profile", rules, "package", pkgs[len(pkgs)-1].Source)
 	}
 
 	opts.Timings.start(StageLower)
@@ -212,13 +286,17 @@ func Build(opts Options) (*Result, error) {
 	for i, p := range pkgs {
 		lowered[i] = lower.Package{Path: p.Path, Result: p.Result, Assembled: p.Assembled()}
 	}
-	lowerOpts := lower.Options{Rules: opts.Rules, NoBoundsCheck: opts.NoBoundsCheck, NoFate: opts.NoFate, Freestanding: freestanding, Files: fileNames(pkgs, res.Set)}
+	lowerOpts := lower.Options{Rules: opts.Rules, NoBoundsCheck: opts.NoBoundsCheck, NoFate: opts.NoFate, Freestanding: freestanding, Library: opts.Lib != "", Files: fileNames(pkgs, res.Set)}
 	// What the C compilers do with a sum of two vectors of signed numbers
 	// depends on -fwrapv, which strict C is built without: there an operation
 	// on a vector is a loop too (SPEC §22.11).
-	lowerOpts.NoSIMD, lowerOpts.CPU, lowerOpts.Arch = opts.NoSIMD || opts.StrictC, opts.CPU.All(), Arch(opts.Target)
+	lowerOpts.NoSIMD, lowerOpts.CPU, lowerOpts.Arch = opts.NoSIMD || opts.StrictC, opts.CPU.All(), target.Processor
 	lowerOpts.TypedSlices, lowerOpts.ShortNames = opts.StrictC, opts.StrictC
 	lowerOpts.Debug = opts.Debug && isNative // the names and types of the variables (SPEC §25.5)
+	handled := !opts.Test && (freestanding || pkgs[len(pkgs)-1].Result.Pkg.PanicHandler() != nil)
+	lowerOpts.Links, lowerOpts.Seal = rules != "" || handled || opts.asksStack() || opts.Flow != "", rules != "" && !opts.Test
+	lowerOpts.NilChecks = rules != ""
+	opts.whole(&lowerOpts)
 	if opts.Test {
 		lowerOpts.TestTags = TestTags(pkgs, res.Set)
 		lowerOpts.Sites = opts.MemSites
@@ -245,111 +323,185 @@ func Build(opts Options) (*Result, error) {
 		return res, nil
 	}
 	res.Sites = len(prog.Sites)
+	opts.stop.at(stopLowered)
+	if err := goOn(ctx); err != nil {
+		return res, err
+	}
 
 	checkCalled(pkgs, prog, res)
-	if freestanding {
+	if freestanding && opts.Whole == "" {
 		checkHooks(pkgs, prog, res)
 	}
-	if res.Diags.Len() > 0 {
+	if handled || rules != "" && !opts.Test {
+		checked := opts.profiled(pkgs, prog, res.Set, freestanding)
+		if handled {
+			profile.CheckHandler(checked, res.Diags)
+		}
+		if rules != "" {
+			profile.Check(checked, res.Diags)
+		}
+	}
+	if res.Diags.Len() > 0 || opts.CheckOnly {
 		return res, nil
 	}
-	positions := res.Set
+	if isNative {
+		opts.Timings.start(StageGenerate)
+	}
+	added, err := assembleLibrary(opts, pkgs, prog, isNative, isNative && !withC && !freestanding, res)
+	if err != nil || res.Diags.Len() > 0 {
+		return res, err
+	}
+	var ask *stackAsk
+	if opts.asksStack() || opts.Flow != "" {
+		ask = &stackAsk{program: opts.profiled(pkgs, prog, res.Set, freestanding), opts: opts, names: map[string]string{}, files: lowerOpts.Files}
+	}
+	// What a build leaves names the files by their place in the module, and not
+	// as the diagnostics do, from where the compiler ran (SPEC §22.12).
+	positions := writtenNames(pkgs, res.Set)
+	var toCheck *handedOver
 	if opts.Checked {
-		if prog, positions, err = throughFile(opts, prog, res.Set); err != nil {
+		if prog.Origin, err = opts.origin(pkgs, prog, positions, isNative, withC); err != nil {
 			return res, err
 		}
-	}
-	if freestanding && isNative {
-		return res, buildFreestanding(opts, pkgs, prog, res)
-	}
-	if !withC {
-		if err := buildNative(opts, pkgs, prog, res); err != nil {
+		if toCheck, prog, positions, err = throughFile(opts, prog, positions); err != nil {
 			return res, err
 		}
-		if cached != nil && res.Diags.Len() == 0 {
+		defer toCheck.close()
+	}
+	// What the program is while it has no name yet.
+	written := obj.TagExeWriteFailed
+	if freestanding && (!isNative || opts.Entry == "") {
+		written = obj.TagObjectWriteFailed
+	}
+	if isNative && (freestanding || !withC) {
+		if freestanding {
+			err = buildFreestanding(opts, pkgs, prog, added, ask, res)
+		} else {
+			err = buildNative(opts, pkgs, prog, added, ask, res)
+		}
+		if err != nil || res.Diags.Len() > 0 || opts.Stack {
+			return res, err
+		}
+		if opts.Checked {
+			if shown, err := toCheck.validate(opts, "-native", opts.out.Temp, res); err != nil || !shown {
+				return res, err
+			}
+		}
+		if err := ask.writeFlow(res); err != nil {
+			return res, err
+		}
+		if err := opts.finish(written); err != nil {
+			return res, err
+		}
+		if cached != nil {
 			cached.store(opts.Output, opts.Loader.inputs)
 		}
 		return res, nil
 	}
-	cc, err := FindCC(opts.CC)
+	cc, err := opts.compiler(target)
 	if err != nil {
 		return res, err
+	}
+	if err := opts.made.tool(cc.Path, "--version"); err != nil {
+		return res, err
+	}
+	res.cc = filepath.Base(cc.Path)
+	cc.Args = append(cc.Args, system...)
+	if opts.Lib != "" {
+		// Every part of a library can be loaded at any address, also that of a
+		// static one, which may become a part of a shared one.
+		cc.Args = append(cc.Args, "-fPIC")
 	}
 	work, err := os.MkdirTemp("", "varemara-build-")
 	if err != nil {
 		return res, errors.NewErr(TagWorkDirFailed, err)
 	}
 	defer func() { _ = os.RemoveAll(work) }()
+	// TMPDIR may be a path from the current directory.
+	if work, err = filepath.Abs(work); err != nil {
+		return res, errors.NewErr(TagWorkDirFailed, err)
+	}
 
 	var unit *obj.Unit // the program, natively
 	if isNative {
 		opts.Timings.start(StageGenerate)
-		if unit, err = native.CompileUnitWith(prog, native.Options{CPU: opts.CPU, Checked: opts.Checked, Rules: opts.Rules, Debug: debugOf(opts, pkgs, res.Set)}); err != nil {
+		if unit, err = native.CompileUnitWith(prog, native.Options{ARM64: opts.arm64(), CPU: opts.CPU, Checked: opts.Checked, Rules: opts.Rules, Facts: ask.native(), Debug: debugOf(opts, pkgs, res.Set)}); err != nil {
 			return res, err
+		}
+		if ask.nativeDone(res) {
+			return res, nil
 		}
 		opts.Timings.start(StageWrite)
 	} else {
 		opts.Timings.start(StageWriteC)
 	}
 	mode := opts.mode()
-	apart := mode == ModeRelease && hasCrypto(prog)
-	written := cgen.Options{Set: positions, CPU: opts.CPU.All(), StrictC: opts.StrictC, Checked: opts.Checked, Rules: opts.Rules, Sanitizer: sanitizerOf[mode], SymbolPrefix: symbolPrefix(opts.Target, runtime.GOOS)}
-	srcs, err := writeParts(work, prog, unit, apart, written)
+	crypto := mode == ModeRelease && hasCrypto(prog)
+	apart := crypto && !opts.Checked // the validator reads one file
+	texts := cgen.Options{Set: positions, CPU: opts.CPU.All(), StrictC: opts.StrictC, Checked: opts.Checked, Rules: opts.Rules, Sanitizer: sanitizerOf[mode], SymbolPrefix: symbolPrefix(target), Library: opts.Lib != "", Names: ask.cNames()}
+	srcs, err := writeParts(work, prog, unit, apart, texts)
 	if err != nil {
 		return res, err
 	}
 	if opts.Keep != "" {
-		if _, err := writeParts(opts.Keep, prog, unit, apart, written); err != nil {
+		kept, err := writeParts(opts.Keep, prog, unit, apart, texts)
+		if err != nil {
 			return res, err
 		}
+		opts.made.keep(kept...)
 		if opts.StrictC {
 			if err := writeSymbols(opts.Keep, prog.Renamed); err != nil {
 				return res, err
 			}
+			opts.made.keep(filepath.Join(opts.Keep, symbolsFile))
+		}
+	}
+
+	if opts.Checked && !opts.Stack {
+		what := "-c"
+		if isNative {
+			what, res.linkedBy = "-native", cc.Path
+		}
+		if shown, err := toCheck.validate(opts, what, srcs[0], res); err != nil || !shown {
+			return res, err
 		}
 	}
 
 	opts.Timings.start(StageCompileC)
 	if freestanding {
-		assembled, err := writeAssembly(work, false, pkgs)
+		assembled, err := writeAssembly(work, false, pkgs, added.calls...)
 		if err != nil {
 			return res, err
 		}
-		return res, freestandingC(cc, mode, work, opts, srcs, assembled)
+		opts.Profile = rules // the one of vare.mod too
+		if err := freestandingC(cc, mode, work, opts, srcs, assembled, crypto && !apart, ask, res); err != nil || res.Diags.Len() > 0 || opts.Stack {
+			return res, err
+		}
+		if err := ask.writeFlow(res); err != nil {
+			return res, err
+		}
+		return res, opts.finish(written)
 	}
 	cfiles, err := cFiles(pkgs)
 	if err != nil {
 		return res, err
 	}
-	linkFlags, err := linkFlags(pkgs, res.Set, hasFrameworks(opts.Target, runtime.GOOS))
+	linkFlags, err := linkFlags(pkgs, res.Set, hasFrameworks(target))
 	if err != nil {
 		return res, err
 	}
 
 	// What the packages use of C (SPEC §14): the headers first, since a
-	// declaration that does not fit one is a mistake of the program. Their
-	// debug information has no directory of this machine either.
-	every := system
-	if opts.Debug {
-		every = append(slices.Clone(system), debugPaths(work)...)
-	}
-	objects, err := buildGlue(cc, mode, every, work, opts.Keep, pkgs, res.Diags)
+	// declaration that does not fit one is a mistake of the program.
+	objects, err := buildGlue(ctx, cc, mode, work, opts.Keep, pkgs, res.Diags, opts.made)
 	if err != nil || res.Diags.Len() > 0 {
 		return res, err
 	}
-	compiled, err := compileC(cc, append(cFileFlags(cc, mode, opts.Debug, profiles(prog)), every...), work, cfiles)
+	compiled, err := opts.compileC(cc, mode, profiles(prog), work, cfiles, pkgs)
 	if err != nil {
 		return res, err
 	}
-	var extra []*asm.Object
-	if isNative {
-		// The call by the address of a function, which the C backend
-		// writes in C.
-		if extra, err = reflectCallObjects(opts.Loader.Std, prog, res); err != nil || res.Diags.Len() > 0 {
-			return res, err
-		}
-	}
-	assembled, err := writeAssembly(work, isMac(opts.Target, runtime.GOOS), pkgs, extra...)
+	assembled, err := writeAssembly(work, isMac(target), pkgs, added.calls...)
 	if err != nil {
 		return res, err
 	}
@@ -358,47 +510,78 @@ func Build(opts Options) (*Result, error) {
 	// What the native backend wrote has its own debug information; the C of
 	// the program beside it is the glue that the compiler wrote, which has
 	// none, and the files of the packages, which are compiled one by one.
-	flags := append(opts.ccFlags(cc, mode, opts.Debug && !isNative), system...)
-	if opts.Debug && !isNative {
-		flags = append(flags, debugPaths(work)...)
-	}
+	flags := append(opts.ccFlags(cc, mode, opts.Debug && !isNative), prefixMap(work, "."))
 	if profiles(prog) {
 		// The handler of the profile walks the frames, each of which holds
 		// the address of the frame of its caller (SPEC §25.6).
 		flags = append(flags, framePointerFlag)
 	}
 	if opts.CPU != 0 {
-		object, err := compileCheck(cc, work, opts.Keep, flags, opts.CPU)
+		object, err := compileCheck(ctx, cc, work, opts.Keep, flags, opts.CPU)
 		if err != nil {
 			return res, err
 		}
-		srcs = append(srcs, object)
-		flags = append(flags, cpuFlags(opts.CPU, runtime.GOARCH, isMac(opts.Target, runtime.GOOS))...)
-	}
-	if srcs, err = compileCrypto(cc, work, flags, srcs); err != nil {
-		return res, err
-	}
-	if len(system) > 0 {
-		symbols := hasLines(flags)
-		if symbols {
-			// The error of a file of C has the route that it has elsewhere.
-			for i, src := range srcs {
-				if object, isC := namedObject(work, src); isC {
-					if err := RunCC(cc, append(slices.Clone(flags), "-c"), []string{src}, object); err != nil {
-						return res, err
-					}
-					srcs[i] = object
-				}
-			}
+		if opts.Keep != "" {
+			opts.made.keep(filepath.Join(opts.Keep, checkFile))
 		}
-		// Only the last command links: the others take no flag for the linker.
-		flags = append(append(flags, sameBytesFlags(work)...), stackFlags(mode)...)
-		if err := RunCC(cc, flags, srcs, opts.Output); err != nil || !symbols {
+		srcs = append(srcs, object)
+		flags = append(flags, cpuFlags(opts.CPU, target.Processor, isMac(target))...)
+	}
+	if rules != "" || opts.asksStack() {
+		flags = append(flags, stackFlags(cc, true)...)
+	}
+	if crypto && !apart {
+		flags = cryptoFlags(flags)
+	}
+	if !isNative {
+		var done bool
+		if srcs, done, err = ask.throughC(cc, work, flags, srcs, res); err != nil || done {
 			return res, err
 		}
-		return res, bundleSymbols(cc, work, opts.Output)
 	}
-	return res, RunCC(cc, flags, srcs, opts.Output)
+	if srcs, err = compileCrypto(ctx, cc, work, flags, srcs); err != nil {
+		return res, err
+	}
+	var header *Output
+	var symbols macSymbols
+	if opts.Lib != "" {
+		header, err = linkLibrary(opts, cc, target, work, flags, srcs, pkgs)
+		defer header.Discard()
+		if ask != nil && opts.Lib == LibStatic {
+			ask.object = libraryObject(opts, work)
+		}
+	} else if isMac(target) {
+		symbols, err = opts.linkMac(cc, mode, work, flags, srcs)
+		defer symbols.discard()
+	} else {
+		err = RunCC(ctx, work, cc, flags, srcs, opts.out.Temp, work)
+	}
+	if err != nil {
+		return res, err
+	}
+	if err := ask.writeFlow(res); err != nil {
+		return res, err
+	}
+	if err := opts.finish(written); err != nil {
+		return res, err
+	}
+	if header == nil {
+		return res, symbols.commit()
+	}
+	return res, header.Commit(TagHeaderWriteFailed)
+}
+
+// finish gives the program its name, which is the last thing that a build does.
+// It fails with Stopped, with OutputIsDirectory, and with the tag when it cannot.
+func (o *Options) finish(tag string) error {
+	o.stop.at(stopWritten)
+	if err := goOn(o.context()); err != nil {
+		return err
+	}
+	if info, err := os.Lstat(o.Output); err == nil && info.IsDir() {
+		return errors.New(TagOutputIsDirectory, "the output is a directory: a program is written as a file", "file", o.Output)
+	}
+	return o.out.Commit(tag)
 }
 
 // mode returns how the C of the program is built.
@@ -418,19 +601,16 @@ func (o *Options) mode() string {
 var sanitizerOf = map[string]cgen.Sanitizer{ModeSanitize: cgen.Address, ModeThreads: cgen.Thread}
 
 // symbolPrefix returns what the object files of the target have in front of the
-// names of C (cgen.Options.SymbolPrefix), on a machine whose system is host: a
-// program is for the machine of the compiler or for none (SPEC §13.1), and one
-// for none is an ELF file.
-func symbolPrefix(target, host string) string {
-	if isMac(target, host) {
+// names of C (cgen.Options.SymbolPrefix).
+func symbolPrefix(target Target) string {
+	if isMac(target) {
 		return "_"
 	}
 	return ""
 }
 
-// isMac reports whether a program for the target is one for macOS, on a machine
-// whose system is host.
-func isMac(target, host string) bool { return host == "darwin" && target != TargetFreestanding }
+// isMac reports whether the target is macOS.
+func isMac(target Target) bool { return target.System == "darwin" }
 
 // hasCrypto reports whether the program has a function of a package under
 // std/crypto.
@@ -448,7 +628,7 @@ func loadFor(opts Options, dir string, res *Result) ([]*Package, error) {
 
 // checkMain reports a package that cannot be a program (SPEC §4.1): the
 // package main has the function main, without parameters and results.
-func checkMain(p *Package, freestanding bool, diags *source.Diagnostics) {
+func checkMain(p *Package, noMain bool, diags *source.Diagnostics) {
 	if len(p.Files) == 0 || p.Result == nil {
 		return
 	}
@@ -456,8 +636,8 @@ func checkMain(p *Package, freestanding bool, diags *source.Diagnostics) {
 		diags.Add(p.Files[0].Name.Pos(), "package %s is not a program: a program is the package main", p.Name)
 		return
 	}
-	if freestanding {
-		return // it has no function main (freestandingProgram)
+	if noMain {
+		return // it has no function main (freestandingProgram, checkLibrary)
 	}
 	fn, _ := p.Result.Pkg.Scope().Lookup("main").(*types.Func)
 	if fn == nil {
@@ -556,18 +736,18 @@ func debugOf(opts Options, pkgs []*Package, set *source.Set) *native.Debug {
 const producer = "varemara"
 
 // debugNames returns the name that the debug information gives each file of
-// the program, by its name in the set: for a file of a module its place in the
-// module, `cmd/brake/filter.vare`, so that a debugger that is started in the
-// directory of the module finds it; for one of the standard library
-// `std/` and its path. The name does not depend on where the compiler ran or
-// on the name of the module (SPEC §22.12).
+// the program, by its name in the set: for a file of the module of the program
+// its place in the module, `cmd/brake/filter.vare`, so that a debugger that is
+// started in the directory of the module finds it; for one of another module
+// its place behind the path of that module, since two modules may have a file
+// `log.vare`; for one of the standard library `std/` and its path. The name does
+// not depend on where the compiler ran or on the name of the module (SPEC
+// §22.12).
 func debugNames(pkgs []*Package, set *source.Set) map[string]string {
 	names := map[string]string{}
+	own := ownModule(pkgs)
 	for _, p := range pkgs {
-		dir := p.Source
-		if p.Module != "" && !p.Std {
-			dir = strings.TrimPrefix(strings.TrimPrefix(p.Source, p.Module), "/")
-		}
+		dir := placeOf(p, own)
 		for _, f := range p.Files {
 			if name := set.Position(f.FileStart).File; name != "" {
 				names[name] = path.Join(dir, filepath.Base(name))
@@ -577,11 +757,57 @@ func debugNames(pkgs []*Package, set *source.Set) map[string]string {
 	return names
 }
 
+// ownModule returns the path of the module of the program, or of the package
+// under test of a test program; "" for one of the standard library.
+func ownModule(pkgs []*Package) string {
+	for _, p := range pkgs {
+		if p.Tested {
+			return p.Module
+		}
+	}
+	if len(pkgs) == 0 {
+		return ""
+	}
+	return pkgs[len(pkgs)-1].Module
+}
+
+// placeOf returns the directory of the package as debugNames has it, with own
+// the module of the program: "" for the package at the root of that module.
+func placeOf(p *Package, own string) string {
+	if rest, ok := strings.CutPrefix(p.Source, own); ok && own != "" && !p.Std && (rest == "" || rest[0] == '/') {
+		return strings.TrimPrefix(rest, "/")
+	}
+	return p.Source
+}
+
+// writtenNames returns the set with the names that a build writes for its files:
+// those of debugNames, for the assembly files of a package too, and for a file
+// that belongs to no package (vare.mod, vare.sum) its name without a directory.
+func writtenNames(pkgs []*Package, set *source.Set) *source.Set {
+	names := debugNames(pkgs, set)
+	places := map[string]string{} // the place of a package, by the directory of its files in the set
+	for name, written := range names {
+		places[filepath.Dir(name)] = path.Dir(written)
+	}
+	return set.Renamed(func(name string) string {
+		if written, ok := names[name]; ok {
+			return written
+		}
+		if place, ok := places[filepath.Dir(name)]; ok && filepath.Ext(name) == asmExt {
+			return path.Join(place, filepath.Base(name))
+		}
+		if strings.HasPrefix(name, StdModule+"/") {
+			return name
+		}
+		return filepath.Base(name)
+	})
+}
+
 // writeParts writes the files of the program for the C compiler into dir: the
 // object file unit, or the program as C when there is none.
 func writeParts(dir string, prog *lower.Program, unit *obj.Unit, apart bool, opts cgen.Options) ([]string, error) {
 	if unit != nil {
-		return writeObject(dir, unit, prog)
+		return writeObject(dir, unit, prog, opts.Library)
 	}
 	return writeC(dir, prog, apart, opts)
 }
@@ -628,8 +854,8 @@ func writeC(dir string, prog *lower.Program, apart bool, opts cgen.Options) ([]s
 		if opts.Sanitizer == cgen.Address && opts.SymbolPrefix != "" { // for macOS
 			text = cgen.WithThreadStack(text, sanitizeStack)
 		}
-		if err := os.WriteFile(threads, []byte(text), 0o644); err != nil {
-			return nil, errors.NewErr(TagThreadsWriteFailed, err).SetMetadata("file", threads)
+		if err := writeText(TagThreadsWriteFailed, threads, []byte(text)); err != nil {
+			return nil, err
 		}
 		srcs = append(srcs, threads)
 	}
@@ -647,27 +873,12 @@ func writeSymbols(dir string, renamed []lower.Renamed) error {
 	for _, r := range renamed {
 		text += r.Symbol + "\t" + r.Was + "\n"
 	}
-	name := filepath.Join(dir, symbolsFile)
-	if err := os.WriteFile(name, []byte(text), 0o644); err != nil {
-		return errors.NewErr(TagSymbolsWriteFailed, err).SetMetadata("file", name)
-	}
-	return nil
+	return writeText(TagSymbolsWriteFailed, filepath.Join(dir, symbolsFile), []byte(text))
 }
 
 // generate writes one file of C of the program.
 func generate(name string, prog *lower.Program, opts cgen.Options) error {
-	file, err := os.Create(name)
-	if err != nil {
-		return errors.NewErr(TagCWriteFailed, err).SetMetadata("file", name)
-	}
-	if err := cgen.Generate(file, prog, opts); err != nil {
-		_ = file.Close()
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return errors.NewErr(TagCWriteFailed, err).SetMetadata("file", name)
-	}
-	return nil
+	return WriteFile(TagCWriteFailed, name, 0o644, func(w io.Writer) error { return cgen.Generate(w, prog, opts) })
 }
 
 const (

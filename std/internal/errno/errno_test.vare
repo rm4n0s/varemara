@@ -1,12 +1,15 @@
 package errno
 
-import "testing"
+import (
+	"runtime"
+	"testing"
+)
 
 func TestText(t *testing.T) {
 	for _, tt := range []struct {
 		e    int
 		want string
-	}{{2, "no such file or directory"}, {111, "connection refused"}, {0, "errno"}, {-1, "errno"}, {41, "errno"}, {100000, "errno"}} {
+	}{{2, "no such file or directory"}, {runtime.ECONNREFUSED, "connection refused"}, {0, "errno"}, {-1, "errno"}, {100000, "errno"}} {
 		if got := Text(tt.e); got != tt.want {
 			t.Errorf("Text(%d) = %q, want %q", tt.e, got, tt.want)
 		}

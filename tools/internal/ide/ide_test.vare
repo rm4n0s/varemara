@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"vare/types"
 )
 
 // writeProgram writes the files of a program, by their names in a new temporary directory, with a
@@ -231,6 +232,125 @@ func TestCheckedAgain(t *testing.T) {
 	}
 	third.Free()
 	second.Free()
+}
+
+// TestPositionsDoNotRunOut: when the changes of a file have used up the positions of a session,
+// the next snapshot starts a new one, and the answers and the snapshot before are as they were.
+// covers: VR-3196
+func TestPositionsDoNotRunOut(t *testing.T) {
+	dir := writeProgram(t, "main.vare", "package main\n\nfunc main() {}\n")
+	defer removeProgram(t, dir)
+	before := maxPositions
+	defer func() { maxPositions = before }()
+	snap, err := Open(dir, "")
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer func() { snap.Free() }()
+	maxPositions = snap.Set().End()
+	for i := range 6 {
+		next, nerr := snap.With("main.vare", "package main\n\nfunc main() {\n\tn := 1\n\tprintln(n, m)\n}\n")
+		if nerr != nil {
+			t.Fatal(nerr.Route())
+		}
+		if got := snap.At("main.vare", 3, 6).String(context.temp); !strings.HasPrefix(got, `"main" `) {
+			t.Errorf("round %d: the snapshot before at 3:6: %s", i, got)
+		}
+		snap.Free()
+		snap = next
+		if end := snap.Set().End(); end > maxPositions+1000 {
+			t.Errorf("round %d: the positions reach to %d", i, end)
+		}
+		if got := snap.At("main.vare", 4, 2).String(context.temp); got != `"n" int, variable n at 4:2` {
+			t.Errorf("round %d: at 4:2: %s", i, got)
+		}
+		if diags := snap.Diagnostics("main.vare"); len(diags) != 1 || diags[0].Msg != "undefined: m" {
+			t.Errorf("round %d: the diagnostics are %v", i, diags)
+		}
+	}
+}
+
+// TestInstancesOfSharedPackages: the instances that a package makes of the generic functions and
+// types of others are its own (types.Config.IDE): the packages that the next snapshot shares have
+// none of them, so that nothing of a snapshot that was freed is found there; two packages that use
+// one instance have one type; and a mistake inside an instance is said by each check that makes it.
+// covers: VR-3199
+func TestInstancesOfSharedPackages(t *testing.T) {
+	const tail = "\n\nfunc main() {\n\tl := a.Make(3)\n\tvar m g.List[int] = l\n\tm.Push(4)\n\txs := []string{\"b\", \"a\"}\n\tslices.Sort(xs)\n\tprintln(m.Len(), xs[0], g.Add(true, false))\n}\n"
+	const head = "package main\n\nimport (\n\t\"m/a\"\n\t\"m/g\"\n\t\"slices\"\n)"
+	dir := writeProgram(t,
+		"main.vare", strings.Concat(context.temp, head, tail),
+		"a/a.vare", "package a\n\nimport \"m/g\"\n\nfunc Make(n int) g.List[int] {\n\tvar l g.List[int]\n\tl.Push(n)\n\treturn l\n}\n",
+		"g/g.vare", "package g\n\ntype List[T any] struct {\n\titems [4]T\n\tn int\n}\n\nfunc (l *List[T]) Push(x T) {\n\tl.items[l.n] = x\n\tl.n++\n}\n\nfunc (l *List[T]) Len() int { return l.n }\n\nfunc Add[T any](a, b T) T { return a + b }\n",
+	)
+	defer removeProgram(t, dir)
+	snap, err := Open(dir, "")
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer func() { snap.Free() }()
+	scopes := make(map[string]int, context.temp) // how many scopes lie in those of the files of each package
+	for i := range 4 {
+		foreign := 0
+		for _, e := range snap.pkgs {
+			if e.pkg == nil || e.pkg.Result == nil || e.pkg.Result.Info == nil {
+				continue
+			}
+			foreign += len(e.pkg.Result.Info.MadeFuncs) + len(e.pkg.Result.Info.MadeTypes)
+			scope := e.pkg.Result.Pkg.Scope()
+			inside := 0
+			for j := 0; j < scope.NumChildren(); j++ {
+				inside += scope.Child(j).NumChildren()
+			}
+			if before, known := scopes[e.key]; known && before != inside && e.key != "m" {
+				t.Errorf("round %d: the files of %s have %d scopes, and had %d", i, e.key, inside, before)
+			}
+			scopes[strings.Clone(e.key, context.temp)] = inside
+			if !strings.HasPrefix(e.key, "m/") {
+				continue // a package of the library has the instances that it made itself
+			}
+			for _, name := range scope.Names(context.temp) {
+				switch obj := scope.Lookup(name).(type) {
+				case *types.Func:
+					if n := len(obj.Instances()); n > 0 {
+						t.Errorf("round %d: %s in %s has %d instances", i, name, e.key, n)
+					}
+				case *types.TypeName:
+					if n := len(obj.Instances()); n > 0 {
+						t.Errorf("round %d: %s in %s has %d instances", i, name, e.key, n)
+					}
+				}
+			}
+		}
+		if foreign < 5 {
+			t.Errorf("round %d: the packages made %d instances of the declarations of others", i, foreign)
+		}
+		if diags := snap.Diagnostics("main.vare"); len(diags) != 0 {
+			t.Errorf("round %d: main.vare: %s", i, diags[0].Msg)
+		}
+		if diags := snap.Diagnostics("g/g.vare"); len(diags) != 1 || !strings.Contains(diags[0].Msg, "Add[bool]") {
+			t.Errorf("round %d: the diagnostics of g.vare are %v", i, diags)
+		}
+		next, nerr := snap.With("main.vare", strings.Concat(context.temp, head, "\n\n// Another line.", tail))
+		if nerr != nil {
+			t.Fatal(nerr.Route())
+		}
+		if next.Checked() != 1 {
+			t.Errorf("round %d: a change of main checked %d packages", i, next.Checked())
+		}
+		snap.Free()
+		snap = next
+	}
+	// The mistake is one of main, though it stands in g.vare: it goes with the use.
+	next, nerr := snap.With("main.vare", "package main\n\nimport \"m/g\"\n\nfunc main() { println(g.Add(1, 2)) }\n")
+	if nerr != nil {
+		t.Fatal(nerr.Route())
+	}
+	snap.Free()
+	snap = next
+	if diags := snap.Diagnostics("g/g.vare"); len(diags) != 0 || !snap.Clean() {
+		t.Errorf("the diagnostics of g.vare without the use are %v", diags)
+	}
 }
 
 // TestFreeLeavesNothing: snapshots freed in either order give back every block (the tracking

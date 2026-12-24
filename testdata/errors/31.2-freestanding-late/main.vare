@@ -1,0 +1,39 @@
+// SP-1 for a program without an operating system (SPEC §22.8): what stands behind the
+// call of runtime.SealStart in its entry function is no part of the start any more.
+//
+// covers: VR-3212 VR-3215
+package main
+
+import (
+	"mem"
+	"runtime"
+)
+
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	for {
+	}
+}
+
+var memory [4096]byte
+
+//vare:startup
+func setup() mem.Allocator {
+	fixed = mem.NewFixed(memory[:])
+	return fixed.Allocator()
+}
+
+var fixed mem.Fixed
+
+//vare:export kmain
+//vare:startup
+func kmain() {
+	context.allocator = setup()
+	runtime.SealStart()
+	setup() // ERROR "profile safety (SP-1): the start function setup is called outside the start of the program"
+	tick()
+}
+
+func tick() {
+	setup() // ERROR "the start function setup is called outside the start of the program"
+}

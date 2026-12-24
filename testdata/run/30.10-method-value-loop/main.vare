@@ -1,0 +1,37 @@
+// A method value that is made in a loop (SPEC §5.2, §21): the place in the
+// source that makes it has one hidden variable for the receiver, which every
+// pass writes again. A value of an earlier pass calls the method with the
+// receiver of the last one, as an interface that a loop fills sees the last
+// value (§5.1). A clone has the receiver of its own pass.
+// covers: VR-3184
+package main
+
+type Counter struct{ n int }
+
+func (c Counter) Get() int { return c.n }
+
+func (c *Counter) Inc() int {
+	c.n++
+	return c.n
+}
+
+func main() {
+	xs := [3]Counter{{10}, {20}, {30}}
+	var gets, incs, kept [3]func() int
+	for i := range 3 {
+		gets[i] = xs[i].Get        // a copy of xs[i], in the one variable of this place
+		incs[i] = xs[i].Inc        // the address of xs[i], in the one variable of this place
+		kept[i] = clone(xs[i].Get) // a copy of that copy, in a block of its own
+	}
+	println(gets[0](), gets[1](), gets[2]())
+	println(incs[0](), incs[1](), incs[2]())
+	println(xs[0].n, xs[1].n, xs[2].n)
+	println(kept[0](), kept[1](), kept[2]())
+	for _, f := range kept {
+		free(f)
+	}
+	// Two places have two variables.
+	a := xs[0].Get
+	b := xs[1].Get
+	println(a(), b())
+}

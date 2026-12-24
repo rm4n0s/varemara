@@ -1,0 +1,46 @@
+// An allocator that the program wrote cannot stand under one of the package mem that
+// works over another one, in a program with the safety profile (SPEC §22.8, SP-2).
+//
+// covers: VR-3254
+package main
+
+import (
+	"mem"
+	"runtime"
+	"unsafe"
+)
+
+// counting counts what it is asked for and has no memory.
+type counting struct{ asked int }
+
+func (c *counting) Alloc(size, align uintptr) unsafe.Pointer {
+	c.asked++
+	return nil
+}
+func (c *counting) Free(p unsafe.Pointer) {}
+func (c *counting) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	return nil
+}
+func (c *counting) FreeAll() {}
+
+var own counting
+
+//vare:startup
+func memory() mem.Allocator {
+	println("asked", own.asked)
+	return mem.NewLocked(&own)
+}
+
+func main() {
+	context.allocator = memory()
+	println("not reached")
+}
+
+var panicText [1024]byte
+
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	n := p.Text(panicText[:])
+	_, _ = runtime.FileWrite(2, panicText[:n])
+	runtime.Exit(2)
+}

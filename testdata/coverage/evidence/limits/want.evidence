@@ -1,0 +1,13 @@
+varemara-evidence 1
+build *
+source *
+package example.org/evidence/limits
+start 1 0 0 TestMiddle
+fail 1 example.org/evidence/limits:broken:Broken example.org/evidence/limits/limits_test.vare:6 main:main testing:Main testing:T.guarded testing:T.within testing:T.run example.org/evidence/limits:TestMiddle example.org/evidence/limits:all example.org/evidence/limits:outer example.org/evidence/limits:above example.org/evidence/limits:broken
+exit 1 example.org/evidence/limits:broken:Broken example.org/evidence/limits/limits_test.vare:6 example.org/evidence/limits:broken
+fail 1 example.org/evidence/limits:broken:Broken example.org/evidence/limits/limits_test.vare:6 main:main testing:Main testing:T.guarded testing:T.within testing:T.run example.org/evidence/limits:TestMiddle example.org/evidence/limits:all example.org/evidence/limits:outer example.org/evidence/limits:above example.org/evidence/limits:broken
+end 1 pass
+start 2 0 0 TestAfter
+end 2 pass
+dropped 8
+done

@@ -71,6 +71,7 @@ func (check *Checker) compositeLit(x *operand, e *ast.CompositeLit, hint Type) {
 		// An array whose length was not known has it now.
 		if utyp.len < 0 {
 			utyp.len = n
+			check.later(func() { check.checkSize(e.Pos(), utyp) })
 			if e.Type != nil {
 				check.recordTypeAndValue(e.Type, typexpr, utyp, nil)
 			}
@@ -81,14 +82,18 @@ func (check *Checker) compositeLit(x *operand, e *ast.CompositeLit, hint Type) {
 		// hidden array variable of the function that writes the literal,
 		// and the slice is a view of it.
 		n := check.indexedElts(e.Elts, utyp.elem, -1)
-		check.info.SliceLits[e] = &Array{len: n, elem: utyp.elem}
+		elems := &Array{len: n, elem: utyp.elem}
+		check.info.SliceLits[e] = elems
+		check.later(func() { check.checkSize(e.Pos(), elems) })
 
 	case *Dynamic:
 		// The elements are appended to an empty array: a literal with
 		// elements takes their memory from the allocator of the
 		// context (SPEC §11.3), and an empty one takes none.
 		n := check.indexedElts(e.Elts, utyp.elem, -1)
-		check.info.SliceLits[e] = &Array{len: n, elem: utyp.elem}
+		elems := &Array{len: n, elem: utyp.elem}
+		check.info.SliceLits[e] = elems
+		check.later(func() { check.checkSize(e.Pos(), elems) })
 
 	case *Map:
 		check.mapLit(e, utyp)

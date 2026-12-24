@@ -7,13 +7,6 @@ import "unsafe"
 // in assembly. The names start with vr_os_. A program that does not reach one
 // need not have it.
 
-// osPanic gets the text of a panic, of n bytes, and does not return.
-//
-// vet:borrow msg
-//
-//vare:extern vr_os_panic
-func osPanic(msg *byte, n uintptr)
-
 // osStart starts a thread that calls fn(arg), as a function of C, and returns
 // 0 when it cannot, also when it cannot yet. fn ends with a call of
 // vr_os_thread_exit.
@@ -55,29 +48,11 @@ func osSignal(c *uint32)
 //vare:extern vr_os_cond_broadcast
 func osBroadcast(c *uint32)
 
-// The text of a panic is collected here, since the program gets all of it at
-// once. What has no room is left out.
-var (
-	panicText [1024]byte
-	panicLen  int
-)
-
-// osWrite is called with the parts of the text of a panic alone: print and
-// println do not exist without an operating system.
-func osWrite(fd int32, p unsafe.Pointer, n int) {
-	for i := 0; i < n && panicLen < len(panicText); i++ {
-		panicText[panicLen] = *(*byte)(unsafe.Add(p, i))
-		panicLen++
-	}
-}
-
-// osExitNow ends a panic: the program gets its text.
-func osExitNow(code int32) {
-	osPanic(&panicText[0], uintptr(panicLen))
-	for {
-		// The program came back, which it must not.
-	}
-}
+// osWrite does nothing: print and println do not exist without an operating system,
+// and the text of a panic goes to the panic handler of the program (SPEC §22.10).
+//
+// vet:borrow p
+func osWrite(fd int32, p unsafe.Pointer, n int) {}
 
 // maxAlign is what the address of every block that the runtime asks for is
 // at most a multiple of.

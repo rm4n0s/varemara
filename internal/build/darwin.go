@@ -1,8 +1,9 @@
 package build
 
 import (
+	"context"
 	"fmt"
-	"os/exec"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -33,26 +34,21 @@ var machArch = map[string]string{"amd64": "x86_64", "arm64": "arm64"}
 
 // systemFlags returns the flags that every file of C and the linker get for the
 // system of the target: for macOS the processor, and the oldest version that the
-// program runs on, which is asked (-min-os), or oldestMacOS when that is "". A
-// target that names no system is for host, "<os>/<cpu>", the machine that the
-// compiler was built for. Without the processor clang builds for the one of the
+// program runs on, which is asked (-min-os), or oldestMacOS when that is "".
+// Without the processor clang builds for the one of the
 // Mac, and a compiler for x86-64 that runs on arm64 would get another program than
 // the one that it wrote the C for.
 //
 // It fails with the tag MinOSRefused for a version that is none or is too old,
 // and for a target that is not macOS.
-func systemFlags(target, host, asked string) ([]string, error) {
-	if target == "" {
-		target = host
-	}
-	system, processor, _ := strings.Cut(target, "/")
-	if system != "darwin" {
+func systemFlags(target Target, asked string) ([]string, error) {
+	if !isMac(target) {
 		if asked != "" {
-			return nil, errors.New(TagMinOSRefused, "-min-os is for a program for macOS", "min-os", asked, "system", system)
+			return nil, errors.New(TagMinOSRefused, "-min-os is for a program for macOS", "min-os", asked, "system", target.System)
 		}
 		return nil, nil
 	}
-	arch := []string{"-arch", machArch[processor]}
+	arch := []string{"-arch", machArch[target.Processor]}
 	if asked == "" {
 		return append(arch, minOSFlag+strconv.Itoa(oldestMacOS)+".0"), nil
 	}
@@ -74,9 +70,10 @@ func systemFlags(target, host, asked string) ([]string, error) {
 // program each time (SPEC §22.12). Without -reproducible the identifier of the
 // program depends on the name of the file and on the object files, and the
 // program has the times of those; -oso_prefix takes the directory work off their
-// names, which a program with debug information has.
-func sameBytesFlags(work string) []string {
-	return []string{"-Wl,-reproducible", "-Xlinker", "-oso_prefix", "-Xlinker", work + string(filepath.Separator)}
+// names, which a program with debug information has, and -final_output signs the
+// program with the name that it gets, not with that of the unfinished file.
+func sameBytesFlags(work, program string) []string {
+	return []string{"-Wl,-reproducible", "-Xlinker", "-oso_prefix", "-Xlinker", work + string(filepath.Separator), "-Xlinker", "-final_output", "-Xlinker", filepath.Base(program)}
 }
 
 // sanitizeStack is the stack of the main thread, and the least one of another
@@ -84,14 +81,14 @@ func sameBytesFlags(work string) []string {
 // 8 MB of any other program, and a whole number of pages of both processors.
 const sanitizeStack = 16 << 20
 
-// stackFlags returns the flags with which the linker of macOS gives the main
+// mainStackFlags returns the flags with which the linker of macOS gives the main
 // thread of a program its stack. The address sanitizer of Apple's clang puts so
 // much room around the variables of a function that code which calls itself for
 // each level of its data fills 8 MB where the same program on Linux does not:
 // encoding/json does for a struct with 9999 levels. The size stands in the
 // program, so "ulimit -s" has no say in it. The stack of the other threads is in
 // threads.c (writeC).
-func stackFlags(mode string) []string {
+func mainStackFlags(mode string) []string {
 	if mode != ModeSanitize {
 		return nil
 	}
@@ -113,20 +110,101 @@ func namedObject(work, src string) (string, bool) {
 	return filepath.Join(work, name+".o"), isC
 }
 
-// bundleSymbols writes the debug information of a program for macOS into the
-// directory <program>.dSYM, where lldb and the sanitizers look for it: the linker
-// leaves it in the object files, in work. clang runs dsymutil by itself only when
-// it compiles and links in one command. It fails with the tag SymbolsFailed.
-func bundleSymbols(cc, work, program string) error {
-	tool, err := exec.Command(cc, "-print-prog-name=dsymutil").Output()
-	if err != nil {
-		return errors.NewErr(TagSymbolsFailed, err).SetMetadata("cc", cc)
+// linkMac makes the program for macOS of the C files, the objects and the flags
+// for the linker in srcs, at the place where it is written, and its debug
+// information, which it returns and which gets its name after the program. It fails
+// with CCFailed, WorkDirFailed and SymbolsFailed.
+func (o *Options) linkMac(cc Compiler, mode, work string, flags, srcs []string) (macSymbols, error) {
+	symbols := hasLines(flags)
+	if symbols {
+		// The error of a file of C has the route that it has elsewhere.
+		srcs = slices.Clone(srcs)
+		for i, src := range srcs {
+			if object, isC := namedObject(work, src); isC {
+				if err := RunCC(o.context(), work, cc, append(slices.Clone(flags), "-c"), []string{src}, object, work); err != nil {
+					return macSymbols{}, err
+				}
+				srcs[i] = object
+			}
+		}
 	}
-	name := strings.TrimSpace(string(tool))
-	if output, err := exec.Command(name, "-oso-prepend-path", work, program).CombinedOutput(); err != nil {
-		return errors.NewErr(TagSymbolsFailed, err).SetMetadata("dsymutil", name, "output", string(output))
+	// The linker writes the names of the object files without the symbolic links in
+	// them, which the directory of temporary files of macOS has.
+	real, err := filepath.EvalSymlinks(work)
+	if err != nil {
+		return macSymbols{}, errors.NewErr(TagWorkDirFailed, err).SetMetadata("dir", work)
+	}
+	// Only the last command links: the others take no flag for the linker.
+	flags = slices.Concat(flags, sameBytesFlags(real, o.out.Name), mainStackFlags(mode))
+	if err := RunCC(o.context(), work, cc, flags, srcs, o.out.Temp, work); err != nil || !symbols || o.out.Temp == o.out.Name {
+		return macSymbols{}, err
+	}
+	return bundleSymbols(o.context(), cc, real, o.out)
+}
+
+// macSymbols is the debug information of a program for macOS while it is written: a
+// directory, which gets the name <program>.dSYM. The zero value is that of a
+// program without any.
+type macSymbols struct {
+	name string // the name that it gets
+	temp string // where it is until then
+}
+
+// commit gives the directory its name, in the place of the one of an earlier
+// build. It fails with the tag SymbolsFailed.
+func (s macSymbols) commit() error {
+	if s.temp == "" {
+		return nil
+	}
+	if err := os.RemoveAll(s.name); err != nil {
+		return errors.NewErr(TagSymbolsFailed, err).SetMetadata("directory", s.name)
+	}
+	if err := os.Rename(s.temp, s.name); err != nil {
+		return errors.NewErr(TagSymbolsFailed, err).SetMetadata("directory", s.name)
 	}
 	return nil
+}
+
+// discard takes away what did not get its name.
+func (s macSymbols) discard() {
+	if s.temp != "" {
+		_ = os.RemoveAll(s.temp)
+	}
+}
+
+// bundleSymbols writes the debug information of the program at out.Temp into a
+// directory beside it, for <program>.dSYM, where lldb and the sanitizers look for
+// it: the linker leaves it in the object files, in work. clang runs dsymutil by
+// itself only when it compiles and links in one command. dsymutil names the file in
+// the directory after the program that it is given, and lldb looks for it by the
+// name that the program has in the end, so it is given a link with that name. It
+// fails with the tag SymbolsFailed.
+func bundleSymbols(ctx context.Context, cc Compiler, work string, out *Output) (macSymbols, error) {
+	s := macSymbols{name: out.Name + ".dSYM", temp: out.Temp + ".dSYM"}
+	asked, err := cc.command("-print-prog-name=dsymutil").Output()
+	if err != nil {
+		return s, errors.NewErr(TagSymbolsFailed, err).SetMetadata("cc", cc.Path)
+	}
+	program, err := filepath.Abs(out.Temp)
+	if err != nil {
+		return s, errors.NewErr(TagSymbolsFailed, err).SetMetadata("file", out.Name)
+	}
+	links := filepath.Join(work, "named")
+	link := filepath.Join(links, filepath.Base(out.Name))
+	if err := os.Mkdir(links, 0o755); err != nil {
+		return s, errors.NewErr(TagSymbolsFailed, err).SetMetadata("directory", links)
+	}
+	if err := os.Symlink(program, link); err != nil {
+		return s, errors.NewErr(TagSymbolsFailed, err).SetMetadata("file", link)
+	}
+	name := strings.TrimSpace(string(asked))
+	if output, err := toolSaid(ctx, tool(ctx, name, "-oso-prepend-path", work, "-o", s.temp, link)); err != nil {
+		if stopped := goOn(ctx); stopped != nil {
+			return s, stopped
+		}
+		return s, errors.NewErr(TagSymbolsFailed, err).SetMetadata("dsymutil", name, "output", output)
+	}
+	return s, nil
 }
 
 // TagSymbolsFailed is the tag of the error of Build when the debug information of

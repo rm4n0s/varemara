@@ -965,8 +965,13 @@ func freeValue(v reflect.Value, a mem.Allocator) {
 		}
 	case reflect.Struct:
 		typ := v.Type()
-		mm := context.temp
 		for i := 0; i < typ.NumField(); i++ {
+			// The index and the tag of a field are for this pass of the loop. A value
+			// may have millions of fields, so context.temp gets only what is longer
+			// than usual.
+			var room [256]byte
+			scratch := mem.NewStackFallback(room[:], context.temp)
+			mm := scratch.Allocator()
 			f := typ.Field(i, mm)
 			if (!f.IsExported() && !f.Anonymous) || f.Tag.Get("xml", mm) == "-" {
 				continue

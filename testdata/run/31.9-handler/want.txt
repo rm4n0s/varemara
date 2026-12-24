@@ -1,0 +1,1 @@
+assignment to an entry of a nil map that is not a variable at 0 0

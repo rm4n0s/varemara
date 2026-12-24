@@ -1,0 +1,52 @@
+// The memory of a program with the safety profile while it starts and after: arenas over nothing, over too much and over an allocator that has nothing, and blocks of the heap and of the pages that change their size (SPEC §22.8, SP-1).
+//
+// covers: VR-3217 VR-3218 VR-3243
+package main
+
+import (
+	"mem"
+	"runtime"
+	"unsafe"
+)
+
+var (
+	none, much, dry runtime.Arena
+	refusing        = mem.NewFailing(0, mem.Heap())
+	heap, pages     mem.Allocator
+	block, run      unsafe.Pointer
+)
+
+//vare:startup
+func start() mem.Allocator {
+	none.Init(100, nil)
+	much.Init(^uintptr(0)>>1, mem.Heap())
+	dry.Init(100, &refusing)
+	println(none.Alloc(1, 1) == nil, much.Alloc(1, 1) == nil, dry.Alloc(1, 1) == nil)
+
+	heap, pages = mem.Heap(), mem.Pages()
+	// Before the start is over a block may become another one.
+	block = heap.Alloc(100000, 16)
+	block = heap.Resize(block, 100000, 50000, 16)
+	run = pages.Alloc(100, 16)
+	run = pages.Resize(run, 100, 200, 16)
+	run = pages.Resize(run, 200, 100, 16)
+	run = pages.Resize(run, 100, 100000, 16)
+	println(block != nil, run != nil)
+	return &refusing
+}
+
+func main() {
+	context.allocator = start()
+	println("started")
+	println(heap.Resize(block, 50000, 10, 16) == block, pages.Resize(run, 100000, 10, 16) == run)
+	println(heap.Resize(nil, 0, 0, 16) == nil)
+}
+
+var panicText [1024]byte
+
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	n := p.Text(panicText[:])
+	_, _ = runtime.FileWrite(2, panicText[:n])
+	runtime.Exit(2)
+}

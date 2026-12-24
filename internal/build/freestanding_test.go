@@ -31,6 +31,7 @@ import (
 	"fmt"
 	"math/rand"
 	"mem"
+	"runtime"
 	"sort"
 	"strings"
 )
@@ -49,10 +50,13 @@ func fixed() mem.Allocator {
 	return pool.Allocator()
 }
 
-//vare:export vr_os_panic
-func onPanic(msg *byte, n uintptr) { halt(msg, n) }
+var panicText [1024]byte
+
+//vare:panic
+func onPanic(p *runtime.Panic) { halt(&panicText[0], uintptr(p.Text(panicText[:]))) }
 
 //vare:extern halt
+//vare:noreturn
 func halt(msg *byte, n uintptr)
 
 //vare:extern put
@@ -259,6 +263,8 @@ func machObject(t *testing.T, object string) string {
 // have their values without a call.
 const freeInit = `package main
 
+import "runtime"
+
 var squares [8]int
 
 var calls = 0
@@ -272,10 +278,11 @@ func init() {
 
 func init() { calls = calls*10 + squares[1] }
 
-//vare:export vr_os_panic
-func onPanic(msg *byte, n uintptr) { halt() }
+//vare:panic
+func onPanic(p *runtime.Panic) { halt() }
 
 //vare:extern halt
+//vare:noreturn
 func halt()
 
 //vare:export
@@ -344,10 +351,13 @@ func (g *guarded) FreeAll() {}
 
 var shared guarded
 
-//vare:export vr_os_panic
-func onPanic(msg *byte, n uintptr) { halt(msg, n) }
+var panicText [1024]byte
+
+//vare:panic
+func onPanic(p *runtime.Panic) { halt(&panicText[0], uintptr(p.Text(panicText[:]))) }
 
 //vare:extern halt
+//vare:noreturn
 func halt(msg *byte, n uintptr)
 
 // The thread layer is in C.
@@ -516,9 +526,9 @@ func undefined(t *testing.T, object string) []string {
 
 const (
 	// freeHook is what every freestanding program has.
-	freeHook = "package main\n\n//vare:export vr_os_panic\nfunc onPanic(msg *byte, n uintptr) {\n\tfor {\n\t}\n}\n"
+	freeHook = "package main\n\nimport \"runtime\"\n\n//vare:panic\nfunc onPanic(p *runtime.Panic) {\n\tfor {\n\t}\n}\n"
 	// freeStart is the entry of one, which starts a thread.
-	freeStart = "\nimport \"thread\"\n\n//vare:export\nfunc kmain() {\n\t_, _ = thread.Start(func() cant {})\n}\n"
+	freeStart = "\n//vare:export\nfunc kmain() {\n\t_, _ = thread.Start(func() cant {})\n}\n"
 )
 
 // TestFreestandingOtherMachine has C compilers that write the object file for
@@ -578,6 +588,12 @@ func TestFreestandingOtherMachine(t *testing.T) {
 	}
 }
 
+// freeProgram returns a freestanding program with more imports, and what stands behind
+// the handler.
+func freeProgram(imports, decls string) string {
+	return strings.Replace(freeHook, "main\n", "main\n\nimport ("+imports+")\n", 1) + decls
+}
+
 // TestFreestandingMistakes has programs that cannot be freestanding ones.
 // covers: VR-1127 VR-1141 VR-1126 VR-1128 VR-1130 VR-0060
 func TestFreestandingMistakes(t *testing.T) {
@@ -596,30 +612,30 @@ func TestFreestandingMistakes(t *testing.T) {
 		files map[string]string
 		want  string
 	}{
-		{"no panic hook", map[string]string{"main.vare": "package main\n\n//vare:export\nfunc kmain() {}\n"},
-			"main.vare:1:9: freestanding: vr_os_panic is not supplied: the program says what happens with the text of a panic (SPEC §13.1)\n"},
-		{"a package that needs an operating system", map[string]string{"main.vare": strings.Replace(freeHook, "main\n", "main\n\nimport (\n\t\"log\"\n\t\"os\"\n\t\"time\"\n)\n\nvar _ = os.Exit\nvar _ = log.Println\nvar _ = time.Now\n", 1)},
+		{"no panic handler", map[string]string{"main.vare": "package main\n\n//vare:export\nfunc kmain() {}\n"},
+			"main.vare:1:9: a freestanding program needs a function with //vare:panic: it says what happens when the program cannot go on (SPEC §22.10)\n"},
+		{"a package that needs an operating system", map[string]string{"main.vare": freeProgram("\n\t\"log\"\n\t\"os\"\n\t\"time\"\n", "\nvar _ = os.Exit\nvar _ = log.Println\nvar _ = time.Now\n")},
 			"main.vare:4:2: package log is not available for freestanding: it needs an operating system (SPEC §13.1)\n" +
 				"main.vare:5:2: package os is not available for freestanding: it needs an operating system (SPEC §13.1)\n" +
 				"main.vare:6:2: package time is not available for freestanding: it needs an operating system (SPEC §13.1)\n"},
-		{"the heap of the system", map[string]string{"main.vare": strings.Replace(freeHook, "main\n", "main\n\nimport \"mem\"\n\nvar a = mem.Heap()\n", 1)},
-			"main.vare:5:13: undefined: mem.Heap\n"},
-		{"the terminal", map[string]string{"main.vare": strings.Replace(freeHook, "main\n", "main\n\nimport \"fmt\"\n\n//vare:export\nfunc kmain() { fmt.Println(1) }\n", 1)},
-			"main.vare:6:20: undefined: fmt.Println\n"},
+		{"the heap of the system", map[string]string{"main.vare": freeProgram("\"mem\"", "\nvar a = mem.Heap()\n")},
+			"main.vare:13:13: undefined: mem.Heap\n"},
+		{"the terminal", map[string]string{"main.vare": freeProgram("\"fmt\"", "\n//vare:export\nfunc kmain() { fmt.Println(1) }\n")},
+			"main.vare:14:20: undefined: fmt.Println\n"},
 		{"println", map[string]string{"main.vare": freeHook + "\n//vare:export\nfunc kmain() {\n\tprintln(1)\n\tprint(2)\n}\n"},
-			"main.vare:11:2: println is not available for freestanding: there is no standard error output (SPEC §13.1)\n" +
-				"main.vare:12:2: print is not available for freestanding: there is no standard error output (SPEC §13.1)\n"},
+			"main.vare:13:2: println is not available for freestanding: there is no standard error output (SPEC §13.1)\n" +
+				"main.vare:14:2: print is not available for freestanding: there is no standard error output (SPEC §13.1)\n"},
 		{"a function main", map[string]string{"main.vare": freeHook + "\nfunc main() {}\n"},
-			"main.vare:9:6: freestanding: a program without an operating system has no function main: it is entered through its functions with //vare:export (SPEC §13.1)\n"},
+			"main.vare:11:6: freestanding: a program without an operating system has no function main: it is entered through its functions with //vare:export (SPEC §13.1)\n"},
 		{"C beside it", map[string]string{"main.vare": freeHook, "twice.c": "int twice(int n) { return 2 * n; }\n"},
 			"main.vare:1:9: freestanding: the package main has the C file twice.c: build it with your C compiler and link it with the object file of this program (SPEC §13.1)\n"},
 		{"two functions with a name", map[string]string{"main.vare": freeHook + "\n//vare:export kmain\nfunc one() {}\n\n//vare:export kmain\nfunc two() {}\n"},
-			"main.vare:13:6: two functions have the name kmain in C: main.one and main.two\n"},
+			"main.vare:15:6: two functions have the name kmain in C: main.one and main.two\n"},
 		// The tree that thread.Start grows its leaf on has a mutex of sync,
 		// which waits with the condition variables of the layer.
-		{"a thread without its layer", map[string]string{"main.vare": strings.Replace(freeHook, "main\n", "main\n"+freeStart, 1)},
+		{"a thread without its layer", map[string]string{"main.vare": freeProgram("\"thread\"", freeStart)},
 			missing("vr_os_cond_broadcast", "vr_os_cond_signal", "vr_os_cond_wait", "vr_os_mutex_lock", "vr_os_mutex_unlock", "vr_os_thread_exit", "vr_os_thread_start")},
-		{"a thread with a part of its layer, in assembly", map[string]string{"main.vare": strings.Replace(freeHook, "main\n", "main\n"+freeStart, 1),
+		{"a thread with a part of its layer, in assembly", map[string]string{"main.vare": freeProgram("\"thread\"", freeStart),
 			"hooks_amd64.s": ".text\n.global vr_os_thread_start, vr_os_thread_exit, vr_os_mutex_lock, vr_os_mutex_unlock\nvr_os_thread_start:\nvr_os_thread_exit:\nvr_os_mutex_lock:\nvr_os_mutex_unlock:\n\tret\n"},
 			missing("vr_os_cond_broadcast", "vr_os_cond_signal", "vr_os_cond_wait")},
 	}
@@ -732,13 +748,13 @@ func kmain(a, b *simd.U64x2) { *a = simd.CLMul(*a, *b, 0) }
 // TestFreestandingTwice has an object file of two that define one name.
 // covers: VR-0022
 func TestFreestandingTwice(t *testing.T) {
-	dir := asmProgram(t, map[string]string{"main.vare": freeHook, "hook_amd64.s": ".text\n.global vr_os_panic\nvr_os_panic:\n\thlt\n"})
+	dir := asmProgram(t, map[string]string{"main.vare": freeHook + "\n//vare:export\nfunc kmain() {}\n", "hook_amd64.s": ".text\n.global kmain\nkmain:\n\thlt\n"})
 	_, err := Build(Options{Dir: dir, Output: filepath.Join(t.TempDir(), "kernel.o"), Backend: BackendNative, Target: TargetFreestanding})
 	appErr, ok := errors.FromError(err)
 	if !ok {
 		t.Fatalf("expected *errors.Error, got %T: %v", err, err)
 	}
-	if !appErr.HasRoute("Build->buildFreestanding->Join.SymbolDefinedTwice") || appErr.Metadata["symbol"] != "vr_os_panic" {
+	if !appErr.HasRoute("Build->buildFreestanding->Join.SymbolDefinedTwice") || appErr.Metadata["symbol"] != "kmain" {
 		t.Errorf("unexpected failure path: %s, %v", appErr.Route(), appErr.Metadata)
 	}
 }

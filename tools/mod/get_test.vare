@@ -418,6 +418,19 @@ func TestVendorErrors(t *testing.T) {
 		tt.undo()
 	}
 
+	// A list of the modules that cannot be written, since a module has its place: the directory vendor
+	// that was there stays.
+	w.write(w.app, "vendor/old.txt", "old")
+	h.compiler = w.fakeCompiler(strings.ReplaceAll(listed, "example.org/b", "modules.txt", context.temp))
+	verr := vendor(h, w.app, nil)
+	if !verr.HasRoute(vendor->writeFile.FileNotWritten) {
+		t.Errorf("no list of the modules: %v", verr)
+	}
+	free(verr)
+	if !exists(filepath.JoinIn(context.temp, w.app, "vendor", "old.txt")) {
+		t.Error("the old directory vendor is gone")
+	}
+
 	// get with no vare.mod, and with a vare.mod that cannot be written.
 	h.compiler = w.fakeCompiler(listed)
 	if err := os.Remove(filepath.JoinIn(context.temp, w.app, mod.FileName)); err != nil {

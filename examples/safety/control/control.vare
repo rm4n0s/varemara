@@ -1,0 +1,83 @@
+// Package control decides when the valve of a vessel is open. It knows nothing of the
+// machine: it takes lines of text and answers with a number and a bool, so that its tests
+// run on any system.
+package control
+
+import "mem"
+
+const (
+	// MaxPressure is the largest number that the sensor can send: it has 12 bits.
+	MaxPressure = 4095
+	// OpenAt is the pressure at which the valve opens.
+	OpenAt = 3000
+	// CloseAt is the pressure at which an open valve closes again. It is lower than
+	// OpenAt, so that the valve does not move with each small change.
+	CloseAt = 2500
+	// MaxMissed is how many readings in a row may be missing or wrong. With the next one
+	// the valve opens: the pressure is not known any more.
+	MaxMissed = 2
+)
+
+// A Valve is the state of the controller.
+type Valve struct {
+	filter Filter
+	open   bool
+	missed int
+}
+
+// NewValve returns an open valve whose filter looks at the last window readings.
+//
+// Allocates: the memory of the filter, for good.
+func NewValve(window int, a mem.Allocator = context.allocator) Valve {
+	return Valve{filter: NewFilter(window, a), open: true}
+}
+
+// Open says whether the valve is open.
+func (v *Valve) Open() bool { return v.open }
+
+// Reading takes one line of the sensor and returns the filtered pressure. A line that is
+// no pressure is an error, and counts as missed.
+func (v *Valve) Reading(line []byte) int32 cant {
+	p, err := parse(line)
+	if err != nil {
+		v.Missed()
+		fail err
+	}
+	v.missed = 0
+	p = v.filter.Add(p)
+	if p >= OpenAt {
+		v.open = true
+	} else if p <= CloseAt {
+		v.open = false
+	}
+	return p
+}
+
+// Missed says that a reading did not come. After more than MaxMissed in a row the valve
+// opens.
+func (v *Valve) Missed() {
+	if v.missed <= MaxMissed {
+		v.missed++
+	}
+	if v.missed > MaxMissed {
+		v.open = true
+	}
+}
+
+// parse reads a pressure: decimal digits alone.
+func parse(line []byte) int32 cant NoReading, NotANumber, OutOfRange {
+	if len(line) == 0 {
+		fail NoReading("the line is empty")
+	}
+	n := int32(0)
+	for i, c := range line {
+		if c < '0' || c > '9' {
+			fail NotANumber("a reading has digits alone", at: i)
+		}
+		n = n*10 + int32(c-'0')
+		if n > MaxPressure {
+			fail OutOfRange("the sensor cannot send this", max: MaxPressure)
+		}
+	}
+	return n
+}

@@ -82,6 +82,7 @@ There are logs with structure (`log/slog`) and databases (`database/sql`) too, a
 - [The guide](docs/GUIDE.md): the language for somebody who knows Go
 - [The examples](examples/README.md)
 - [The kernel](examples/kernel/README.md) that starts in an emulator, and the [times](docs/BENCHMARKS.md) of builds and programs
+- [A controller](examples/safety/README.md) that asks for the rules of the safety profile, with its tests
 - [The guide for AI coding assistants](docs/AI_GUIDE.md): the rules that are broken most easily
 - [The library](std/README.md): what is ported, and what is different from Go
 - [The specification](docs/SPEC.md), and the [releases](docs/RELEASES.md)

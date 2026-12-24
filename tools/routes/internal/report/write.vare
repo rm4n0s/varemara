@@ -8,6 +8,7 @@ import (
 	"mem"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"tools/routes/internal/model"
 )
@@ -185,6 +186,10 @@ func (r *Report) Write(w io.Writer, escape bool = false) cant {
 	_ = try io.WriteString(w, "\n}\n")
 }
 
+// maxBeside is how many files of other calls beside a report, one for each that writes it now or was
+// ended while it did, WriteFile goes around.
+const maxBeside = 1000
+
 // WriteFile writes the file name with write, through a file beside it that takes its place only when all
 // of it is written: a write that fails leaves the file as it was, and no other.
 func WriteFile(name string, write func(w io.Writer) cant) cant Write {
@@ -192,12 +197,31 @@ func WriteFile(name string, write func(w io.Writer) cant) cant Write {
 	if dir == "" {
 		dir = "."
 	}
-	f, err := os.CreateTemp(dir, strings.Concat(context.temp, ".", base, "-*"), context.temp)
-	if err != nil {
-		defer free(err)
-		fail Write("the report cannot be written", file: name, detail: err.Message)
+	// The file is one like any other that a command makes, which the others may read as far as the
+	// umask lets them, or has the mode of the one whose place it takes; os.CreateTemp makes a file
+	// that is private.
+	var f os.File
+	tmp := ""
+	for n := 0; ; n++ {
+		tmp = strings.Concat(context.temp, dir, "/.", base, "-", strconv.Itoa(n, context.temp))
+		file, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)
+		if err == nil {
+			f = file
+			break
+		}
+		if !os.IsExist(err) || n == maxBeside {
+			defer free(err)
+			fail Write("the report cannot be written", file: name, detail: err.Message)
+		}
+		free(err)
 	}
-	tmp := strings.Clone(f.Name(), context.temp)
+	if info, serr := os.Stat(name); serr == nil {
+		if merr := f.Chmod(info.Mode().Perm()); merr != nil {
+			free(merr) // the report is written all the same
+		}
+	} else {
+		free(serr)
+	}
 	out := bufio.NewWriterSize(&f, 64<<10, mem.Heap())
 	werr := write(&out)
 	if werr == nil {

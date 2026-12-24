@@ -1,0 +1,69 @@
+package runtime
+
+import "unsafe"
+
+// What the two layers for Linux share (SPEC §16.6), the one over the C
+// library and the one over system calls: how what the kernel says is read.
+
+// fillStat writes what statx said as a FileStat.
+//
+// vet:borrow st
+// vet:borrow x
+func fillStat(st *FileStat, x *statx) {
+	st.Mode = uint32(x.mode)
+	st.Size = int64(x.size)
+	st.Nlink = uint64(x.nlink)
+	st.Uid = x.uid
+	st.Gid = x.gid
+	st.Ino = x.ino
+	st.Dev = uint64(x.devMajor)<<32 | uint64(x.devMinor)
+	st.Rdev = uint64(x.rdevMajor)<<32 | uint64(x.rdevMinor)
+	st.Blocks = int64(x.blocks)
+	st.Blksize = int64(x.blksize)
+	st.AtimeSec, st.AtimeNsec = x.atime.sec, int64(x.atime.nsec)
+	st.MtimeSec, st.MtimeNsec = x.mtime.sec, int64(x.mtime.nsec)
+	st.CtimeSec, st.CtimeNsec = x.ctime.sec, int64(x.ctime.nsec)
+}
+
+// DirentAt reads the entry that starts at buf[at], which DirRead wrote,
+// and returns where the next one starts: len(buf) after the last. The
+// layout is struct linux_dirent64.
+func DirentAt(buf []byte, at int) (d Dirent, next int) {
+	p := unsafe.Pointer(&buf[at])
+	d.Ino = *(*uint64)(p)
+	d.Off = *(*int64)(unsafe.Add(p, 8))
+	reclen := int(*(*uint16)(unsafe.Add(p, 16)))
+	d.Type = *(*uint8)(unsafe.Add(p, 18))
+	name := (*byte)(unsafe.Add(p, 19))
+	n := 0
+	for at+19+n < at+reclen && *(*byte)(unsafe.Add(p, 19+n)) != 0 {
+		n++
+	}
+	d.Name = unsafe.String(name, n)
+	return d, at + reclen
+}
+
+// ucRegisters returns where the registers of the interrupted thread are counted
+// from (ucPC and the others), for the third argument of a handler of a signal.
+func ucRegisters(uc unsafe.Pointer) unsafe.Pointer { return uc }
+
+// osInterfaceIndex returns the number of the network interface with the name, which
+// has a zero behind it, and osInterfaceName writes the name of the one with the
+// number. fd is any socket.
+//
+// vet:borrow name
+func osInterfaceIndex(fd int32, name *[16]byte) (index, errno int) {
+	r := ifreq{name: *name}
+	e := osIoctl(fd, SIOCGIFINDEX, unsafe.Pointer(&r))
+	return int(r.index), e
+}
+
+// vet:borrow name
+func osInterfaceName(fd, index int32, name *[16]byte) int {
+	r := ifreq{index: index}
+	e := osIoctl(fd, SIOCGIFNAME, unsafe.Pointer(&r))
+	if e == 0 {
+		*name = r.name
+	}
+	return e
+}

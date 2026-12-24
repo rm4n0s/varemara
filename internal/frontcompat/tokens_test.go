@@ -33,6 +33,12 @@ const exitError = 2
 // runLimit is how long one command may take on one file.
 const runLimit = 2 * time.Minute
 
+// repoLimit is how long a command may take on the whole repository
+// (TestVetOfTheRepository, TestFmtOfTheRepository). It only guards against a
+// command that hangs: on a machine that is busy with other work, one check
+// of vet over the library alone took more than two minutes.
+const repoLimit = 10 * time.Minute
+
 // An outcome is what a command did: what it wrote and how it ended.
 type outcome struct {
 	stdout, stderr []byte
@@ -76,7 +82,12 @@ func sourceFiles(t *testing.T, root string) []string {
 // environment env, and returns what it did. A program that cannot be started or
 // that takes more than runLimit is an error.
 func run(env []string, dir, program string, args ...string) (outcome, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), runLimit)
+	return runWithin(runLimit, env, dir, program, args...)
+}
+
+// runWithin is run with the limit given.
+func runWithin(limit time.Duration, env []string, dir, program string, args ...string) (outcome, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	var stdout, stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, program, args...)
@@ -86,7 +97,7 @@ func run(env []string, dir, program string, args ...string) (outcome, error) {
 		return outcome{}, fmt.Errorf("%s %v: %w", program, args, err)
 	}
 	if ctx.Err() != nil {
-		return outcome{}, fmt.Errorf("%s %v took more than %v", program, args, runLimit)
+		return outcome{}, fmt.Errorf("%s %v took more than %v", program, args, limit)
 	}
 	return outcome{stdout.Bytes(), stderr.Bytes(), cmd.ProcessState.ExitCode()}, nil
 }

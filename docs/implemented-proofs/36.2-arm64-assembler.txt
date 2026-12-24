@@ -1,0 +1,184 @@
+Step 36.2: the assembler, and the executable for arm64
+======================================================
+
+1. The tools:
+
+   GNU assembler version 2.47.20260726
+   LLVM version 23.1.6
+   LLD 23.1.6 (compatible with GNU linkers)
+   GNU ld version 2.47.20260726
+   qemu-aarch64 version 11.1.3 (qemu-11.1.3-1.fc45)
+
+2. The assembler: every instruction of step 36.1 as text; the test files beside what the two
+   assemblers make of them; the mistakes; and two programs in assembly alone in the emulator, the
+   second out of the assembly files of the runtime:
+
+       101507 instructions
+   --- PASS: TestAllFormsARM64
+   --- PASS: TestAgainstGNUARM64
+       --- PASS: TestAgainstGNUARM64/aarch64-linux-gnu-as
+           --- PASS: TestAgainstGNUARM64/aarch64-linux-gnu-as/syscall.s
+           --- PASS: TestAgainstGNUARM64/aarch64-linux-gnu-as/start.s
+           --- PASS: TestAgainstGNUARM64/aarch64-linux-gnu-as/forms.s
+           --- PASS: TestAgainstGNUARM64/aarch64-linux-gnu-as/data.s
+       --- PASS: TestAgainstGNUARM64/llvm-mc
+           --- PASS: TestAgainstGNUARM64/llvm-mc/syscall.s
+           --- PASS: TestAgainstGNUARM64/llvm-mc/start.s
+           --- PASS: TestAgainstGNUARM64/llvm-mc/forms.s
+           --- PASS: TestAgainstGNUARM64/llvm-mc/data.s
+   --- PASS: TestRunARM64
+   --- PASS: TestRuntimeARM64
+   --- PASS: TestAssembleFor
+   --- PASS: TestObjects
+   --- PASS: TestMistakes
+   --- PASS: TestSpec
+   PASS
+   ok  	github.com/rm4n0s/varemara/internal/asm
+
+3. Executables and object files. Two linkers take the object files, and the programs run:
+
+   --- PASS: TestRunARM64
+   --- PASS: TestELFARM64
+   --- PASS: TestLayoutARM64
+   --- PASS: TestWriteObjectARM64
+   --- PASS: TestLinkObjectARM64
+   PASS
+   ok  	github.com/rm4n0s/varemara/internal/obj
+
+4. Some mistakes in an assembly file for arm64 (testdata/arm64/mistakes.golden):
+
+   arm64/mistakes.s:6:10: mov: the registers have different sizes
+   arm64/mistakes.s:14:11: fmov: the instruction has the floats of 16 to 31 sixteenths times a power of two from 1/8 to 16, and no others
+   arm64/mistakes.s:21:11: unexpected name in an address, expected a register
+   arm64/mistakes.s:29:15: the index of an address is an integer register, not d2
+   arm64/mistakes.s:36:10: ldr: the index is shifted by 0 or 3 bits
+   arm64/mistakes.s:43:22: the number behind lsl is from 0 to 63
+   arm64/mistakes.s:50:13: unexpected x2 after an operand
+   arm64/mistakes.s:57:4: b: the instruction takes no register of 64 bits here
+   arm64/mistakes.s:64:6: dmb: a barrier is expected: ish, ishld, ishst or sy
+   arm64/mistakes.s:71:1: x3 is a register and cannot be a label
+   arm64/mistakes.s:79:2: unknown directive .code32
+   arm64/mistakes.s:93:2: tbnz: the instruction does not reach the label: it is too far away, or stands at no multiple of 4
+
+5. The numbers of the system calls beside the headers of musl for arm64, and beside Go's lists:
+
+   --- PASS: TestOtherProcessor
+   --- PASS: TestKernelNumbers
+       --- PASS: TestKernelNumbers/amd64
+       --- PASS: TestKernelNumbers/arm64
+   --- PASS: TestNumbersOfGo
+   --- PASS: TestSysNames
+   PASS
+   ok  	github.com/rm4n0s/varemara/internal/build
+
+6. A program with a function in assembly for each processor, through C for arm64 (zig cc with
+   musl, in the emulator), and the compiler of step 36.1 with the same program:
+
+   ==> main.vare <==
+   package main
+   
+   //vare:extern
+   func high(x, y uint64) uint64
+   
+   func main() { println(high(1<<63, 10)) }
+   
+   ==> high_amd64.s <==
+   .global high
+   high:
+   	mov rax, rdi
+   	mul rsi
+   	mov rax, rdx
+   	ret
+   
+   ==> high_arm64.s <==
+   .global high
+   high:
+   	umulh x0, x0, x1
+   	ret
+
+   $ ./varemara run .
+   5
+   $ ./varemara run -target linux/arm64 -cc zigcc-musl .
+   5
+
+   the compiler of step 36.1:
+   $ ./varemara run -target linux/arm64 -cc zigcc-musl .
+   high_arm64.s:1:1: the assembler knows the processor amd64 alone, and high_arm64.s is for arm64
+
+7. Breakages: each change is made, the test that should see it runs, and the change is
+   taken back. Each one makes a test fail.
+
+    1. the distance behind an address is before it
+       noticed: --- FAIL: TestAgainstGNUARM64 (0.29s)
+    2. the same, seen by the golden files
+       noticed: --- FAIL: TestObjects (0.00s)
+    3. the number behind :lo12:name is lost
+       noticed: --- FAIL: TestAllFormsARM64 (4.24s)
+    4. an index of 32 bits needs no extension
+       noticed: --- FAIL: TestMistakes (0.00s)
+    5. a distance to a label of the section is quietly dropped
+       noticed: --- FAIL: TestMistakes (0.00s)
+    6. an instruction may stand anywhere
+       noticed: --- FAIL: TestMistakes (0.01s)
+    7. a section of code has no alignment
+       noticed: --- FAIL: TestAgainstGNUARM64 (0.37s)
+    8. a jump back that does not reach is not told
+       noticed: --- FAIL: TestMistakes (0.00s)
+    9. a jump forwards that does not reach is not told
+       noticed: --- FAIL: TestMistakes (0.00s)
+   10. the padding of code has a nop at a place that is no multiple of 4
+       noticed: --- FAIL: TestObjects (0.01s)
+   11. a condition can be a label
+       noticed: --- FAIL: TestMistakes (0.01s)
+   12. .code32 is known
+       noticed: --- FAIL: TestMistakes (0.00s)
+   13. every file is for x86-64
+       noticed: --- FAIL: TestAssembleFor (0.00s)
+   14. a call to a label of the section is left to the linker
+       noticed: --- FAIL: TestAgainstGNUARM64 (0.38s)
+   15. the segments lie on pages of 4 KB
+       noticed: --- FAIL: TestELFARM64 (0.00s)
+   16. the place in the file is not that in the page
+       noticed: --- FAIL: TestRunARM64 (0.05s)
+   17. a program for arm64 says that it is for x86-64
+       noticed: --- FAIL: TestRunARM64 (0.08s)
+   18. the relocations of a load of 4 and of 8 bytes are exchanged
+       noticed: --- FAIL: TestWriteObjectARM64 (0.05s)
+   19. a call has the relocation of a jump
+       noticed: --- FAIL: TestWriteObjectARM64 (0.07s)
+   20. an object file of assembly for arm64 is one for x86-64
+       noticed: --- FAIL: TestOtherProcessor (0.78s)
+   21. a build for arm64 assembles for x86-64
+       noticed: --- FAIL: TestOtherProcessor (0.42s)
+   22. the context at the start is one word short
+       noticed: --- FAIL: TestRuntimeARM64 (0.01s)
+   23. a system call has its last argument from the wrong register
+       noticed: --- FAIL: TestRuntimeARM64 (0.59s)
+   24. a jump back does not bring a register
+       noticed: --- FAIL: TestRuntimeARM64 (0.63s)
+   25. nor one for floats
+       noticed: --- FAIL: TestRuntimeARM64 (0.88s)
+   26. a copy backwards goes forwards
+       noticed: --- FAIL: TestRuntimeARM64 (0.39s)
+   27. the end of a copy is not read first
+       noticed: --- FAIL: TestRuntimeARM64 (0.11s)
+   28. zeroing 64 to 127 bytes leaves the end
+       noticed: --- FAIL: TestRuntimeARM64 (0.63s)
+   29. zeroing 16 bytes and more leaves the end
+       noticed: --- FAIL: TestRuntimeARM64 (0.41s)
+   30. two words are compared with their last byte first
+       noticed: --- FAIL: TestRuntimeARM64 (0.45s)
+   31. the end of two blocks is not compared
+       noticed: --- FAIL: TestRuntimeARM64 (0.65s)
+   32. a process that cannot close something ends
+       noticed: --- FAIL: TestRuntimeARM64 (0.62s)
+   33. a thread gets no argument
+       noticed: --- FAIL: TestRuntimeARM64 (60.02s)
+   34. the context of a thread is not zero
+       noticed: --- FAIL: TestRuntimeARM64 (0.58s)
+   35. a system call has the number of x86-64
+       noticed: --- FAIL: TestNumbersOfGo (10.65s)
+   36. a system call is there for one processor alone
+       noticed: --- FAIL: TestSysNames (3.60s)
+   37. a page is rounded wrongly
+       noticed: --- FAIL: TestRunARM64 (0.00s)

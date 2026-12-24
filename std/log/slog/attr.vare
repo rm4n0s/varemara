@@ -8,6 +8,7 @@ package slog
 
 import (
 	"mem"
+	"runtime"
 	"time"
 )
 
@@ -126,7 +127,7 @@ func (a Attr) String(al mem.Allocator = context.allocator) string {
 	var room [valueBytes]byte
 	scratch := mem.NewStackFallback(room[:], context.temp)
 	b := make([dynamic]byte, 0, valueBytes, &scratch)
-	defer free(b)
+	defer runtime.GiveBackArray(&b)
 	b = append(b, a.Key...)
 	b = append(b, '=')
 	b = a.Value.AppendString(b)

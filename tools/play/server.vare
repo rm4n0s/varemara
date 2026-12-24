@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"mem"
+	"net"
 	"net/http"
 	"os/exec"
 	"strings"
@@ -31,6 +32,7 @@ type config struct {
 	outputLimit int           // after it a program is stopped
 	memoryKB    int           // the limit of the memory of a program, for ulimit -v
 	cpuSeconds  int           // the limit of the processor time of a program, for ulimit -t
+	local       bool          // the server listens on a loopback address: only the machine itself reaches it
 
 	alloc   mem.Allocator // the memory of the config, of pids and of running
 	track   bool          // keep the processes in pids: what the tests set
@@ -130,6 +132,10 @@ func (c *config) serve(w http.ResponseWriter, r *http.Request, work string) {
 	context.allocator = arena.Allocator()
 	defer func() { context.allocator = saved }()
 	report(work)
+	if why := c.foreign(r); why != "" {
+		http.Error(w, why, http.StatusForbidden)
+		return
+	}
 
 	limited := io.LimitedReader{R: r.Body, N: int64(maxSource) + 1}
 	body, err := io.ReadAll(&limited)
@@ -158,6 +164,34 @@ func (c *config) serve(w http.ResponseWriter, r *http.Request, work string) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(data)
+}
+
+// foreign returns why the request does not come from the page of the playground, or "". A page of
+// any other server that a browser on this machine shows can send a source here, and what is sent is
+// run: the browser names the page's server in the header Origin, which must be the one that the
+// request is for. A name that somebody makes to mean the address of this machine is the same name in
+// both, so on a loopback address the request must be for "localhost" or for a loopback address. A
+// program that is no browser, such as curl, sends no Origin.
+//
+// vet:borrow r
+func (c *config) foreign(r *http.Request) string {
+	if c.local && r.Host != "" {
+		host, _, err := net.SplitHostPort(r.Host)
+		if err != nil { // no port
+			host = strings.Trim(r.Host, "[]")
+		}
+		if !strings.EqualFold(host, "localhost") {
+			if ip := net.ParseIP(host); !ip.IsLoopback() { // the zero IP is no loopback address
+				return "the request is for another host than this machine"
+			}
+		}
+	}
+	if origin := r.Header.Get("Origin"); origin != "" {
+		if _, from, _ := strings.Cut(origin, "://"); !strings.EqualFold(from, r.Host) {
+			return "the request comes from the page of another server"
+		}
+	}
+	return ""
 }
 
 // report records a request: what it asks for, and nothing of its source (SPEC §17.5, "Values").

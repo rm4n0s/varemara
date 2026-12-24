@@ -1,0 +1,66 @@
+// An error that a deferred call returns (SPEC §7, §9.6): the results of the
+// call are dropped, so nothing holds the error, and it is freed when the call
+// has returned, as the error of a call that is a statement is. It was never
+// freed: every such call that failed left a block behind.
+// covers: VR-3179
+package main
+
+import "mem"
+
+func full(n int) cant Full {
+	if n > 0 {
+		fail Full("the log is full", lines: n)
+	}
+}
+
+func report(n int) error {
+	err := full(n)
+	return err
+}
+
+func both(n int) (int, error) {
+	err := full(n)
+	return n, err
+}
+
+type Log struct{ closed int }
+
+func (l *Log) close() error {
+	l.closed++
+	return report(l.closed)
+}
+
+func work(l *Log) int {
+	defer report(1)
+	defer both(2)
+	defer l.close()
+	f := report
+	defer f(3)
+	defer func() error { return report(4) }()
+	for i := range 3 {
+		defer report(i) // no error in the first pass
+		if i == 1 {
+			continue
+		}
+		{
+			defer both(i)
+			if i == 2 {
+				break
+			}
+		}
+	}
+	if l.closed > 5 {
+		return 1 // the calls run on this way out too
+	}
+	return 0
+}
+
+func main() {
+	blocks := mem.NewTracking(mem.Heap(), false)
+	defer blocks.Destroy()
+	context.allocator = blocks.Allocator()
+	var l Log
+	println(work(&l), l.closed, blocks.Live())
+	l.closed = 9
+	println(work(&l), l.closed, blocks.Live())
+}

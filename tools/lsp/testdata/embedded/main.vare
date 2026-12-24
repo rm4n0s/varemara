@@ -1,0 +1,20 @@
+package main
+
+type Counter struct{ n int }
+
+func (c *Counter) Add() { c.n++ }
+
+type Meter struct {
+	*Counter
+	name string
+}
+
+func total(size int) int { return 2 }
+
+func main() {
+	c := Counter{n: 1}
+	m := Meter{Counter: &c, name: "m"}
+	m.Add()
+	m.Counter.Add()
+	println(m.n+total(3), m.name)
+}

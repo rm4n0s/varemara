@@ -1,10 +1,12 @@
 package build
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/rm4n0s/errors"
 
@@ -29,10 +31,29 @@ func FindCC(asked string) (string, error) {
 	}
 	for _, name := range candidates {
 		if path, err := exec.LookPath(name); err == nil {
-			return path, nil
+			// It runs in another directory than the compiler (RunCC).
+			if path, err = filepath.Abs(path); err == nil {
+				return path, nil
+			}
 		}
 	}
 	return "", errors.New(TagCCNotFound, "no C compiler found: the C backend needs gcc or clang, and so does a program that uses C (SPEC §14.2, §16.3)", "tried", candidates)
+}
+
+// A Compiler is a C compiler as a build calls it.
+type Compiler struct {
+	Path string
+	Args []string // what every call has first: the target and the sysroot of a build for another machine (Options.compiler)
+}
+
+// command returns the command that calls the compiler with the arguments.
+func (cc Compiler) command(args ...string) *exec.Cmd {
+	return exec.Command(cc.Path, slices.Concat(cc.Args, args)...)
+}
+
+// tool is command for runTool.
+func (cc Compiler) tool(ctx context.Context, args ...string) *exec.Cmd {
+	return tool(ctx, cc.Path, slices.Concat(cc.Args, args)...)
 }
 
 // The ways to build the C of a program (SPEC §16.1).
@@ -60,16 +81,19 @@ const (
 // with -sanitize: 84 seconds with -g1 and 347 with -g, on a busy machine;
 // the review of M43, finding 7).
 //
+// Every build with the optimizer has -fno-trapping-math where the compiler
+// knows the flag (noTrappingMath).
+//
 // A release is built without the pass of gcc that looks for loops which
 // work out a CRC, where the compiler has it: gcc 16.2 makes a function that
 // stops with an illegal instruction of the usual loop that fills the table
 // of one (testdata/run/11.24-crc-loop).
 func CCFlags(cc, mode string) []string {
-	return ccFlags(cc, mode, mode == ModePlain || mode == "", false)
+	return ccFlags(Compiler{Path: cc}, mode, mode == ModePlain || mode == "", false)
 }
 
 // ccFlags returns the flags for the C that the options ask for.
-func (o Options) ccFlags(cc, mode string, debug bool) []string {
+func (o Options) ccFlags(cc Compiler, mode string, debug bool) []string {
 	flags := ccFlags(cc, mode, debug, o.StrictC)
 	if o.Checked {
 		flags = append(flags, cgen.CheckedWarnings()...)
@@ -83,7 +107,7 @@ func (o Options) ccFlags(cc, mode string, debug bool) []string {
 // build with it has them whichever is asked, and never the whole -g, which
 // costs the C compiler several times as long. With strict they are the flags
 // for the C of -strict-c (SPEC §22.11).
-func ccFlags(cc, mode string, debug, strict bool) []string {
+func ccFlags(cc Compiler, mode string, debug, strict bool) []string {
 	flags := append(cgen.Flags(strict), "-pthread")
 	if strict {
 		if takesFlag(cc, noFiniteLoops) {
@@ -93,6 +117,12 @@ func ccFlags(cc, mode string, debug, strict bool) []string {
 		flags = append(flags, cgen.StrictWarnings(optimized)...)
 		if optimized && takesFlag(cc, noSingleCallers) {
 			flags = append(flags, noSingleCallers)
+		}
+	}
+	if mode == ModeRelease || mode == ModeThreads || mode == ModeSanitize {
+		// Every build with the optimizer of the C compiler.
+		if takesFlag(cc, noTrappingMath) {
+			flags = append(flags, noTrappingMath)
 		}
 	}
 	switch mode {
@@ -143,13 +173,13 @@ func cryptoFlags(flags []string) []string {
 // compileCrypto compiles the file crypto.c of srcs, when it is there, into an
 // object file in work with the flags of cryptoFlags, and returns srcs with
 // that object in its place.
-func compileCrypto(cc, work string, flags, srcs []string) ([]string, error) {
+func compileCrypto(ctx context.Context, cc Compiler, work string, flags, srcs []string) ([]string, error) {
 	i := slices.IndexFunc(srcs, func(s string) bool { return s == filepath.Join(work, cryptoFile) })
 	if i < 0 {
 		return srcs, nil
 	}
 	object := filepath.Join(work, "crypto.o")
-	if err := RunCC(cc, append(cryptoFlags(flags), "-c"), srcs[i:i+1], object); err != nil {
+	if err := RunCC(ctx, work, cc, append(cryptoFlags(flags), "-c"), srcs[i:i+1], object, work); err != nil {
 		return nil, err
 	}
 	out := slices.Clone(srcs)
@@ -194,19 +224,19 @@ const checkFile = "cpu.c"
 // compileCheck writes the file checkFile into work, and into keep when that is
 // a directory, and compiles it with the flags given, which are without those
 // of cpuFlags: what it checks is not used in it.
-func compileCheck(cc, work, keep string, flags []string, f cpu.Features) (string, error) {
+func compileCheck(ctx context.Context, cc Compiler, work, keep string, flags []string, f cpu.Features) (string, error) {
 	text := []byte(cgen.CPUCheck(f))
 	src := filepath.Join(work, checkFile)
 	for _, dir := range []string{keep, work} {
 		if dir == "" {
 			continue
 		}
-		if name := filepath.Join(dir, checkFile); os.WriteFile(name, text, 0o644) != nil {
-			return "", errors.New(TagCheckWriteFailed, "cannot write the check of the processor", "file", name)
+		if err := writeText(TagCheckWriteFailed, filepath.Join(dir, checkFile), text); err != nil {
+			return "", err
 		}
 	}
 	object := filepath.Join(work, "cpu.o")
-	return object, RunCC(cc, append(slices.Clone(flags), "-c"), []string{src}, object)
+	return object, RunCC(ctx, work, cc, append(slices.Clone(flags), "-c"), []string{src}, object, work)
 }
 
 // TagCheckWriteFailed is the tag of the error of Build when it cannot write
@@ -221,6 +251,15 @@ const noFiniteLoops = "-fno-finite-loops"
 // -O2 from gcc 15 on. clang and an older gcc do not know the flag.
 const noCRCLoops = "-fno-optimize-crc"
 
+// noTrappingMath says that an operation on floats raises nothing that the
+// program could see, which is so: the language has no such thing. It is what
+// clang takes for granted. gcc does not, and gcc 16.2 with its optimizer then
+// takes the answer of a comparison of floats from an earlier comparison of the
+// same two as if no NaN were there: after "if a < b" it has "!(a >= b)" false
+// for a NaN (testdata/run/30.10-nan-after-compare, QUESTIONS 1717). With the
+// flag it knows the comparisons that are true for a NaN, and works with them.
+const noTrappingMath = "-fno-trapping-math"
+
 // noSingleCallers keeps gcc from putting a function with one caller into it.
 // Every function of strict C is static, so gcc knows who calls it, and a
 // function that calls itself through others would have the frames of all of them
@@ -230,14 +269,14 @@ const noSingleCallers = "-fno-inline-functions-called-once"
 
 // takesFlag reports whether cc knows the flag, and says nothing about it. A
 // compiler that cannot be asked does not get it.
-func takesFlag(cc, flag string) bool {
-	return exec.Command(cc, "-Werror", flag, "-E", "-x", "c", os.DevNull).Run() == nil
+func takesFlag(cc Compiler, flag string) bool {
+	return cc.command("-Werror", flag, "-E", "-x", "c", os.DevNull).Run() == nil
 }
 
 // linksUBSan reports whether cc can link a program with
 // -fsanitize=undefined. A compiler that cannot be asked counts as one that
 // can: its own error is clearer than a guess.
-func linksUBSan(cc string) bool {
+func linksUBSan(cc Compiler) bool {
 	dir, err := os.MkdirTemp("", "varemara-probe-")
 	if err != nil {
 		return true
@@ -247,7 +286,7 @@ func linksUBSan(cc string) bool {
 	if err := os.WriteFile(src, []byte("int main(void) { return 0; }\n"), 0o600); err != nil {
 		return true
 	}
-	return exec.Command(cc, "-fsanitize=undefined", "-o", filepath.Join(dir, "probe"), src).Run() == nil
+	return cc.command("-fsanitize=undefined", "-o", filepath.Join(dir, "probe"), src).Run() == nil
 }
 
 // framePointerFlag is the flag with which the C compiler keeps the frame
@@ -267,7 +306,7 @@ func profiles(prog *lower.Program) bool {
 
 // sanitizers returns the flags of CCFlags that a file of C which a
 // package brings is compiled with too: the sanitizers of the mode.
-func sanitizers(cc, mode string) []string {
+func sanitizers(cc Compiler, mode string) []string {
 	switch mode {
 	case ModeThreads:
 		return []string{"-g1", "-fsanitize=thread", "-fno-omit-frame-pointer"}
@@ -282,21 +321,65 @@ func sanitizers(cc, mode string) []string {
 }
 
 // RunCC runs the C compiler cc with the flags on the files srcs, which
-// may have flags for the linker behind them, and
-// writes the program out. It fails with the tag CCFailed when the
-// compiler does, with what it printed in the metadata "output", cut to
-// 4 KB.
-func RunCC(cc string, flags []string, srcs []string, out string) error {
-	args := append(append(append([]string{}, flags...), "-o", out), srcs...)
-	output, err := exec.Command(cc, args...).CombinedOutput()
+// may have flags for the linker behind them, and writes the program out. The
+// compiler runs in the directory dir, the one of the sources, whose name it may
+// write into the program (prefixMap); a file there is named without it, since a
+// sanitizer writes the name of a source as it was given, and any other file from
+// the root of the disk.
+//
+// What the C compiler writes among the temporary files goes into the directory work.
+//
+// It fails with the tag CCFailed when the compiler does, with what it printed in
+// the metadata "output", cut to 4 KB, and with WorkDirFailed when the directory of
+// the process is not known.
+func RunCC(ctx context.Context, dir string, cc Compiler, flags []string, srcs []string, out, work string) error {
+	args := append([]string{}, flags...)
+	named := append([]string{"-o", out}, srcs...)
+	for i, file := range named {
+		lib, isLib := strings.CutPrefix(file, "-L")
+		// The word behind -framework is a name, and no file.
+		if !isLib && (strings.HasPrefix(file, "-") || i > 0 && named[i-1] == "-framework") {
+			args = append(args, file)
+			continue
+		}
+		abs, err := filepath.Abs(lib)
+		if err != nil {
+			return errors.NewErr(TagWorkDirFailed, err).SetMetadata("file", file)
+		}
+		switch {
+		case isLib:
+			abs = "-L" + abs
+		case filepath.Dir(abs) == dir:
+			abs = "./" + filepath.Base(abs)
+		}
+		args = append(args, abs)
+	}
+	cmd := cc.tool(ctx, args...)
+	cmd.Dir = dir
+	cmd.Env = ccEnv(cmd, work)
+	text, err := toolSaid(ctx, cmd)
+	if stopped := goOn(ctx); stopped != nil {
+		return stopped
+	}
 	if err != nil {
-		text := string(output)
 		if len(text) > maxCCOutput {
 			text = text[:maxCCOutput] + "\n[cut]"
 		}
-		return errors.NewErr(TagCCFailed, err).SetMetadata("cc", cc, "output", text)
+		return errors.NewErr(TagCCFailed, err).SetMetadata("cc", cc.Path, "output", text)
+	}
+	if info, err := os.Stat(out); err != nil || info.Mode().IsRegular() && info.Size() == 0 {
+		return errors.New(TagCCFailed, "the C compiler says that all is well and has written nothing", "cc", cc.Path)
 	}
 	return nil
+}
+
+// ccEnv is the environment of a C compiler that writes its temporary files into
+// the directory work, where they go with everything else that a build leaves
+// when a signal ends it (SPEC §16.1): a C compiler that a signal ends has no
+// time to remove its own, or does so when this process has ended.
+// cmd is the command that gets it, with its directory.
+func ccEnv(cmd *exec.Cmd, work string) []string {
+	return append(cmd.Environ(), "TMPDIR="+work)
 }
 
 const (
@@ -309,13 +392,7 @@ const (
 	TagObjectOfOtherMachine = "ObjectOfOtherMachine"
 )
 
-// debugPaths returns the flags that keep the directory of the build and the
-// work directory out of the debug information of the C compiler (SPEC §22.12):
-// the C file is named program.c wherever it was written.
-func debugPaths(work string) []string {
-	flags := []string{"-ffile-prefix-map=" + work + "=."}
-	if dir, err := os.Getwd(); err == nil && dir != "/" {
-		flags = append(flags, "-ffile-prefix-map="+dir+"=.")
-	}
-	return flags
-}
+// prefixMap returns the flag with which the C compiler writes the name to in the
+// place of the directory dir, in the debug information and in __FILE__ (SPEC
+// §22.12). The work directory of a build is "." there.
+func prefixMap(dir, to string) string { return "-ffile-prefix-map=" + dir + "=" + to }

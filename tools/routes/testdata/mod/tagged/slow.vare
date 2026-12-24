@@ -1,0 +1,10 @@
+//vare:build !quick
+
+package tagged
+
+func open(name string) int cant NotSlow {
+	if name == "" {
+		fail NotSlow("no name")
+	}
+	return 2
+}

@@ -1,0 +1,33 @@
+package flag
+
+import (
+	"mem"
+	"testing"
+)
+
+// The sorted list that a walk over the flags needs goes back.
+func TestVisitGivesItsListBack(t *testing.T) {
+	arena := mem.NewArena(64 * mem.KB) // as context.temp of a program
+	defer arena.Destroy()
+	f := NewFlagSet("test", ContinueOnError)
+	defer f.Free()
+	var a, b int
+	f.IntVar(&a, "a", 1, "first")
+	f.IntVar(&b, "b", 2, "second")
+	if err := f.Parse([]string{"-b", "3"}); err != nil {
+		t.Fatal(err)
+	}
+	context.temp = arena.Allocator()
+	for range 200 {
+		n := 0
+		count := &n
+		f.VisitAll(func(*Flag) { *count++ })
+		f.Visit(func(*Flag) { *count += 10 })
+		if n != 12 || b != 3 {
+			t.Fatalf("%d, b = %d", n, b)
+		}
+		if used := arena.Used(); used != 0 {
+			t.Fatalf("%d bytes of context.temp are in use", used)
+		}
+	}
+}

@@ -90,7 +90,7 @@ func p_must(ctx *Context, n int64) int64 {
 	if (n > 0) {
 		return n
 	}
-	call runtime_panicMessage(ctx, @str_4)
+	call runtime_panicCall(ctx, @str_4, 0)
 	panic Unreachable()
 }
 
@@ -110,4 +110,4 @@ func runtime_printNewline(ctx *Context)
 
 func runtime_printPointer(ctx *Context, a0 ptr)
 
-func runtime_panicMessage(ctx *Context, a0 String)
+func runtime_panicCall(ctx *Context, a0 String, a1 int64)

@@ -1,0 +1,220 @@
+Step 30.5: jumps, checks, floats and the rest
+============================================
+
+1. Every function of every test program and example. TestEveryProgram builds each one with -checked,
+   and scripts/validation.sh prints what the validator says (the functions without a body, which are
+   taken as written, on the third line; shortened here):
+
+   $ scripts/validation.sh -parallel 8
+   native: 610 programs, 52802261 instructions
+   native: 194238 of 194238 functions shown
+   native: taken as written: __errno_location, _exit, abort, abs, atof, breakpoint, c_inet4, ...
+
+2. The tests. TestWays changes every instruction of every function of check/native/testdata/ways,
+   and of the four functions of sync/atomic that it calls, in every way of check/faults. What the
+   validator does not report was run with numbers: it does the same as before.
+
+   --- PASS: TestImage
+   --- PASS: TestNotLinked
+   --- PASS: TestIntegers
+      5495 of another register,          316 not reported, and they make no difference
+       157 of operands swapped,           75 not reported, and they make no difference
+      1038 of another size,                4 not reported, and they make no difference
+         1 of the opposite condition,      0 not reported, and they make no difference
+       888 of another operation,          13 not reported, and they make no difference
+      1479 of a neighbouring place,        0 not reported, and they make no difference
+       549 of another number,              3 not reported, and they make no difference
+        31 of a jump to a neighbour,       0 not reported, and they make no difference
+      1145 of taken out,                 110 not reported, and they make no difference
+   --- PASS: TestStraight
+   --- PASS: TestStraightReasons
+       --- PASS: TestStraightReasons/integers_sub_rcx,_rax
+       --- PASS: TestStraightReasons/integers_taken_out
+       --- PASS: TestStraightReasons/integers_mov_qword_[rbp_-_16],_rdx
+       --- PASS: TestStraightReasons/narrow_movzx_eax,_byte_[rax]
+       --- PASS: TestStraightReasons/narrow_xor_rcx,_rax
+       --- PASS: TestStraightReasons/narrow_movzx_esp,_al
+       --- PASS: TestStraightReasons/compare_seta_al
+       --- PASS: TestStraightReasons/swap_mov_dword_[rax],_ecx
+       --- PASS: TestStraightReasons/global_mov_byte_[rax],_cl
+       --- PASS: TestStraightReasons/global_not_rax
+       --- PASS: TestStraightReasons/largeCopy_mov_ecx,_96
+       --- PASS: TestStraightReasons/largeCopy_mov_ecx,_80
+       --- PASS: TestStraightReasons/calls_taken_out
+       --- PASS: TestStraightReasons/calls_mov_rsi,_qword_[rbp_-_136]
+       --- PASS: TestStraightReasons/seven_mov_rax,_qword_[rbp_+_16]
+       --- PASS: TestStraightReasons/masked_taken_out
+       --- PASS: TestStraightReasons/integers_ret
+       --- PASS: TestStraightReasons/move_sub_r11,_rsp
+   --- PASS: TestFrame
+   --- PASS: TestShapes
+   --- PASS: TestWrongShapes
+       --- PASS: TestWrongShapes/ifElse_test_rdx,_rdx_je_.2_mov_qword_[rax],_rcx_.2:
+       --- PASS: TestWrongShapes/ifElse_test_rdx,_rdx_je_.2
+       --- PASS: TestWrongShapes/ifElse_
+       --- PASS: TestWrongShapes/loopAndBreak_jmp_.2
+       --- PASS: TestWrongShapes/loopAndBreak_jmp_.1
+       --- PASS: TestWrongShapes/atomicSwap_test_rdx,_rdx_je_.1_xchg_dword_[r8],_ecx_.1:
+       --- PASS: TestWrongShapes/atomicSwap_mov_eax,_dword_[r8]_mov_dword_[r8],_ecx_mov_rcx,_rax
+       --- PASS: TestWrongShapes/atomicSwap_xchg_dword_[r8],_ecx_xchg_dword_[r8],_ecx
+       --- PASS: TestWrongShapes/atomicAnd_mov_rdx,_rax_and_rdx,_rcx_.1:
+       --- PASS: TestWrongShapes/atomicAnd_
+       --- PASS: TestWrongShapes/atomicAnd_je_.1
+      9943 of another register,          362 not reported, and they make no difference
+       228 of operands swapped,           95 not reported, and they make no difference
+      1851 of another size,               10 not reported, and they make no difference
+        61 of the opposite condition,      0 not reported, and they make no difference
+      1598 of another operation,          19 not reported, and they make no difference
+      2721 of a neighbouring place,       24 not reported, and they make no difference
+       888 of another number,              3 not reported, and they make no difference
+       212 of a jump to a neighbour,      70 not reported, and they make no difference
+      2132 of taken out,                 144 not reported, and they make no difference
+   --- PASS: TestWays
+   --- PASS: TestWaysReasons
+       --- PASS: TestWaysReasons/sign_setge_al
+       --- PASS: TestWaysReasons/sign_the_opposite_condition
+       --- PASS: TestWaysReasons/sign_a_jump_to_a_neighbour
+       --- PASS: TestWaysReasons/sum_a_jump_to_a_neighbour
+       --- PASS: TestWaysReasons/either_taken_out
+       --- PASS: TestWaysReasons/divide_cmp_rcx,_0
+       --- PASS: TestWaysReasons/divide_taken_out
+       --- PASS: TestWaysReasons/divide_div_rcx
+       --- PASS: TestWaysReasons/divide_idiv_rax
+       --- PASS: TestWaysReasons/divide_the_opposite_condition
+       --- PASS: TestWaysReasons/unsigned_taken_out
+       --- PASS: TestWaysReasons/unsigned_idiv_rcx
+       --- PASS: TestWaysReasons/shifts_cmp_rdx,_rcx
+       --- PASS: TestWaysReasons/shifts_taken_out
+       --- PASS: TestWaysReasons/floats_setne_al
+       --- PASS: TestWaysReasons/floats_addsd_xmm0,_xmm1
+       --- PASS: TestWaysReasons/floats_setnp_cl
+       --- PASS: TestWaysReasons/convert_a_jump_to_a_neighbour
+       --- PASS: TestWaysReasons/convert_the_opposite_condition
+       --- PASS: TestWaysReasons/convert_a_jump_to_a_neighbour#01
+       --- PASS: TestWaysReasons/SwapUint32_taken_out
+       --- PASS: TestWaysReasons/SwapUint32_another_size
+       --- PASS: TestWaysReasons/CompareAndSwapUint32_setne_al
+       --- PASS: TestWaysReasons/AddInt64_taken_out
+       --- PASS: TestWaysReasons/AndUint32_the_opposite_condition
+       --- PASS: TestWaysReasons/AndUint32_a_jump_to_a_neighbour
+   --- PASS: TestDivisions
+   --- PASS: TestConversions
+   --- PASS: TestFloats
+   ok  	github.com/rm4n0s/varemara/check/native
+   --- PASS: TestRun
+       --- PASS: TestRun/the_version
+       --- PASS: TestRun/a_file
+       --- PASS: TestRun/a_damaged_file
+       --- PASS: TestRun/no_such_file
+       --- PASS: TestRun/a_program_that_is_none
+       --- PASS: TestRun/no_such_program
+       --- PASS: TestRun/nothing
+       --- PASS: TestRun/both
+       --- PASS: TestRun/a_file_without_its_flag
+       --- PASS: TestRun/an_unknown_flag
+   --- PASS: TestNative
+   ok  	github.com/rm4n0s/varemara/cmd/varecheck
+   --- PASS: TestReadBack
+   --- PASS: TestDocument
+   --- PASS: TestDamage
+       --- PASS: TestDamage/another_version
+       --- PASS: TestDamage/a_file_of_something_else
+       --- PASS: TestDamage/a_character_outside_ASCII
+       --- PASS: TestDamage/no_end_of_the_last_line
+       --- PASS: TestDamage/no_last_line
+       --- PASS: TestDamage/a_function_without_an_end
+       --- PASS: TestDamage/a_struct_without_an_end
+       --- PASS: TestDamage/a_type_too_few
+       --- PASS: TestDamage/a_function_too_few
+       --- PASS: TestDamage/an_unknown_line
+       --- PASS: TestDamage/an_empty_line
+       --- PASS: TestDamage/a_line_out_of_order
+       --- PASS: TestDamage/two_starts
+       --- PASS: TestDamage/files_out_of_order
+       --- PASS: TestDamage/a_variable_behind_a_statement
+       --- PASS: TestDamage/an_if_with_two_others
+       --- PASS: TestDamage/a_block_with_an_else
+       --- PASS: TestDamage/no_space
+       --- PASS: TestDamage/more_behind_the_line
+       --- PASS: TestDamage/no_name
+       --- PASS: TestDamage/a_text_without_its_end
+       --- PASS: TestDamage/a_number_that_is_none
+       --- PASS: TestDamage/a_number_with_zeros_in_front
+       --- PASS: TestDamage/a_function_without_its_file
+       --- PASS: TestDamage/no_operation
+       --- PASS: TestDamage/no_value
+       --- PASS: TestDamage/a_value_that_is_missing
+       --- PASS: TestDamage/a_statement_that_is_none
+       --- PASS: TestDamage/two_types_of_one_name
+       --- PASS: TestDamage/two_bytes_of_one_name
+       --- PASS: TestDamage/two_variables_of_one_name
+       --- PASS: TestDamage/two_functions_of_one_name
+       --- PASS: TestDamage/two_locals_of_one_name
+       --- PASS: TestDamage/an_unknown_type
+       --- PASS: TestDamage/an_unknown_function_at_the_start
+       --- PASS: TestDamage/an_unknown_function
+       --- PASS: TestDamage/unknown_bytes
+       --- PASS: TestDamage/an_unknown_variable
+       --- PASS: TestDamage/an_unknown_local
+       --- PASS: TestDamage/an_unknown_context
+       --- PASS: TestDamage/an_unknown_panic
+       --- PASS: TestDamage/an_unknown_atomic_operation
+       --- PASS: TestDamage/an_unknown_reason
+       --- PASS: TestDamage/a_field_at_a_wrong_offset
+       --- PASS: TestDamage/a_wrong_size
+       --- PASS: TestDamage/a_wrong_alignment
+       --- PASS: TestDamage/a_vector_without_its_alignment
+       --- PASS: TestDamage/no_such_field
+       --- PASS: TestDamage/a_field_by_a_wrong_index
+       --- PASS: TestDamage/a_field_of_a_number
+       --- PASS: TestDamage/an_element_of_a_number
+       --- PASS: TestDamage/what_a_number_points_to
+       --- PASS: TestDamage/the_address_of_a_value
+       --- PASS: TestDamage/a_number_too_large
+       --- PASS: TestDamage/a_number_below_zero
+       --- PASS: TestDamage/a_number_of_a_struct
+       --- PASS: TestDamage/bits_that_are_none
+       --- PASS: TestDamage/nil_of_a_number
+       --- PASS: TestDamage/a_call_of_a_number
+       --- PASS: TestDamage/a_list_that_is_too_long
+       --- PASS: TestDamage/a_list_that_is_too_short
+       --- PASS: TestDamage/a_start_value_of_another_type
+       --- PASS: TestDamage/a_start_value_that_is_no_constant
+       --- PASS: TestDamage/a_list_of_a_number
+   --- PASS: TestEveryLineCutOff
+   --- PASS: TestTypes
+   ok  	github.com/rm4n0s/varemara/check/lowered
+
+3. Breakages: each change is made, the tests run (the short form), and the change is taken
+   back. Each one makes a test fail; below each, the tests that failed.
+
+    1. the two sides of an if are taken for each other
+       TestShapes, TestWrongShapes/ifElse_test_rdx,_rdx_je_.2_mov_qword_[rax],_rcx_.2:, TestWrongShapes/ifElse_test_rdx,_rdx_je_.2 and 11 more
+    2. a jump on any condition is the one of the if
+       TestWaysReasons/sign_setge_al, TestWaysReasons/either_taken_out
+    3. the side behind a jump is not looked at
+       TestWrongShapes/ifElse_test_rdx,_rdx_je_.2_mov_qword_[rax],_rcx_.2:, TestWrongShapes/loopAndBreak_jmp_.2, TestWays and 8 more
+    4. the side that a jump leads to is not looked at
+       TestWrongShapes/ifElse_test_rdx,_rdx_je_.2, TestWrongShapes/ifElse_, TestWrongShapes/loopAndBreak_jmp_.1 and 2 more
+    5. two ways that meet hold what the first one holds
+       TestShapes, TestWays, TestWaysReasons/convert_a_jump_to_a_neighbour
+    6. ways meet in any order
+       TestWays
+    7. a way may write before the ways meet
+       TestWrongShapes/ifElse_test_rdx,_rdx_je_.2_mov_qword_[rax],_rcx_.2:, TestWrongShapes/ifElse_test_rdx,_rdx_je_.2
+    8. an atomic operation is tried again on any condition
+       TestWrongShapes/atomicAnd_je_.1, TestWaysReasons/AndUint32_the_opposite_condition
+    9. an atomic operation is tried again in any way
+       TestWrongShapes/atomicAnd_mov_rdx,_rax_and_rdx,_rcx_.1:
+   10. a division by -1 passes
+       TestWaysReasons/divide_cmp_rcx,_0, TestWaysReasons/divide_the_opposite_condition
+   11. a shift of 64 is one of 0
+       TestShapes, TestDivisions
+   12. a division by -1 is one like others
+       TestShapes
+   13. a NaN is equal to a NaN
+       TestShapes, TestFloats
+   14. a break goes to the end of the function
+       TestWays
+   15. a loop is walked once
+       TestShapes, TestWays

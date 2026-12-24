@@ -1,0 +1,154 @@
+widened:
+910003f1	mov x17, sp
+d2806010	mov x16, #0x300             // =768
+f2a00010	movk x16, #0x0, lsl #16
+cb100230	sub x16, x17, x16
+927bea10	and x16, x16, #0xffffffffffffffe0
+9100021f	mov sp, x16
+d280000f	mov x15, #0x0               // =0
+f2a0000f	movk x15, #0x0, lsl #16
+8b0f020f	add x15, x16, x15
+a90079fd	stp x29, x30, [x15]
+f90009f1	str x17, [x15, #0x10]
+aa0f03fd	mov x29, x15
+f9000fa0	str x0, [x29, #0x18]
+910083b1	add x17, x29, #0x20
+52801c0f	mov w15, #0xe0              // =224
+8b0f022f	add x15, x17, x15
+9e6703f0	fmov d16, xzr
+ac814230	stp q16, q16, [x17], #0x20
+eb0f023f	cmp x17, x15
+54ffffc1	b.ne .-8
+a9007e3f	stp xzr, xzr, [x17]
+3dc00ba0	ldr q0, [x29, #0x20]
+4f08a401	sshll2 v1.8h, v0.16b, #0x0
+0f08a400	sshll v0.8h, v0.8b, #0x0
+ad0907a0	stp q0, q1, [x29, #0x120]
+3dc00fa0	ldr q0, [x29, #0x30]
+4f08a401	sshll2 v1.8h, v0.16b, #0x0
+0f08a400	sshll v0.8h, v0.8b, #0x0
+ad0a07a0	stp q0, q1, [x29, #0x140]
+3dc013a0	ldr q0, [x29, #0x40]
+6f08a401	ushll2 v1.8h, v0.16b, #0x0
+2f08a400	ushll v0.8h, v0.8b, #0x0
+ad0b07a0	stp q0, q1, [x29, #0x160]
+3dc017a0	ldr q0, [x29, #0x50]
+6f08a401	ushll2 v1.8h, v0.16b, #0x0
+2f08a400	ushll v0.8h, v0.8b, #0x0
+ad0c07a0	stp q0, q1, [x29, #0x180]
+3dc01ba0	ldr q0, [x29, #0x60]
+4f10a401	sshll2 v1.4s, v0.8h, #0x0
+0f10a400	sshll v0.4s, v0.4h, #0x0
+ad0d07a0	stp q0, q1, [x29, #0x1a0]
+3dc01fa0	ldr q0, [x29, #0x70]
+4f10a401	sshll2 v1.4s, v0.8h, #0x0
+0f10a400	sshll v0.4s, v0.4h, #0x0
+ad0e07a0	stp q0, q1, [x29, #0x1c0]
+3dc023a0	ldr q0, [x29, #0x80]
+6f10a401	ushll2 v1.4s, v0.8h, #0x0
+2f10a400	ushll v0.4s, v0.4h, #0x0
+ad0f07a0	stp q0, q1, [x29, #0x1e0]
+3dc027a0	ldr q0, [x29, #0x90]
+6f10a401	ushll2 v1.4s, v0.8h, #0x0
+2f10a400	ushll v0.4s, v0.4h, #0x0
+910803b0	add x16, x29, #0x200
+ad000600	stp q0, q1, [x16]
+3dc02ba0	ldr q0, [x29, #0xa0]
+4f20a401	sshll2 v1.2d, v0.4s, #0x0
+0f20a400	sshll v0.2d, v0.2s, #0x0
+910883b0	add x16, x29, #0x220
+ad000600	stp q0, q1, [x16]
+3dc02fa0	ldr q0, [x29, #0xb0]
+4f20a401	sshll2 v1.2d, v0.4s, #0x0
+0f20a400	sshll v0.2d, v0.2s, #0x0
+910903b0	add x16, x29, #0x240
+ad000600	stp q0, q1, [x16]
+3dc033a0	ldr q0, [x29, #0xc0]
+4f20a401	sshll2 v1.2d, v0.4s, #0x0
+4e61d821	scvtf v1.2d, v1.2d
+0f20a400	sshll v0.2d, v0.2s, #0x0
+4e61d800	scvtf v0.2d, v0.2d
+910983b0	add x16, x29, #0x260
+ad000600	stp q0, q1, [x16]
+3dc037a0	ldr q0, [x29, #0xd0]
+6f20a401	ushll2 v1.2d, v0.4s, #0x0
+2f20a400	ushll v0.2d, v0.2s, #0x0
+910a03b0	add x16, x29, #0x280
+ad000600	stp q0, q1, [x16]
+3dc03ba0	ldr q0, [x29, #0xe0]
+6f20a401	ushll2 v1.2d, v0.4s, #0x0
+2f20a400	ushll v0.2d, v0.2s, #0x0
+910a83b0	add x16, x29, #0x2a0
+ad000600	stp q0, q1, [x16]
+3dc03fa0	ldr q0, [x29, #0xf0]
+6f20a401	ushll2 v1.2d, v0.4s, #0x0
+6e61d821	ucvtf v1.2d, v1.2d
+2f20a400	ushll v0.2d, v0.2s, #0x0
+6e61d800	ucvtf v0.2d, v0.2d
+910b03b0	add x16, x29, #0x2c0
+ad000600	stp q0, q1, [x16]
+3dc043a0	ldr q0, [x29, #0x100]
+4e617801	fcvtl2 v1.2d, v0.4s
+0e617800	fcvtl v0.2d, v0.2s
+910b83b0	add x16, x29, #0x2e0
+ad000600	stp q0, q1, [x16]
+f9400bb1	ldr x17, [x29, #0x10]
+a9407bbd	ldp x29, x30, [x29]
+9100023f	mov sp, x17
+d65f03c0	ret
+half:
+910003f1	mov x17, sp
+d2800e10	mov x16, #0x70              // =112
+f2a00010	movk x16, #0x0, lsl #16
+cb100230	sub x16, x17, x16
+927bea10	and x16, x16, #0xffffffffffffffe0
+9100021f	mov sp, x16
+d280000f	mov x15, #0x0               // =0
+f2a0000f	movk x15, #0x0, lsl #16
+8b0f020f	add x15, x16, x15
+a90079fd	stp x29, x30, [x15]
+f90009f1	str x17, [x15, #0x10]
+aa0f03fd	mov x29, x15
+f9000fa0	str x0, [x29, #0x18]
+a9027fbf	stp xzr, xzr, [x29, #0x20]
+a9037fbf	stp xzr, xzr, [x29, #0x30]
+ad4107a0	ldp q0, q1, [x29, #0x20]
+ad410fa2	ldp q2, q3, [x29, #0x20]
+4ea28400	add v0.4s, v0.4s, v2.4s
+4ea38421	add v1.4s, v1.4s, v3.4s
+6f20a401	ushll2 v1.2d, v0.4s, #0x0
+6e61d821	ucvtf v1.2d, v1.2d
+2f20a400	ushll v0.2d, v0.2s, #0x0
+6e61d800	ucvtf v0.2d, v0.2d
+ad0207a0	stp q0, q1, [x29, #0x40]
+ad4107a0	ldp q0, q1, [x29, #0x20]
+ad410fa2	ldp q2, q3, [x29, #0x20]
+4ea28400	add v0.4s, v0.4s, v2.4s
+4ea38421	add v1.4s, v1.4s, v3.4s
+2f20a400	ushll v0.2d, v0.2s, #0x0
+3d801ba0	str q0, [x29, #0x60]
+ad4107a0	ldp q0, q1, [x29, #0x20]
+ad410fa2	ldp q2, q3, [x29, #0x20]
+4ea28400	add v0.4s, v0.4s, v2.4s
+4ea38421	add v1.4s, v1.4s, v3.4s
+6f20a400	ushll2 v0.2d, v0.4s, #0x0
+3d801ba0	str q0, [x29, #0x60]
+f9400bb1	ldr x17, [x29, #0x10]
+a9407bbd	ldp x29, x30, [x29]
+9100023f	mov sp, x17
+d65f03c0	ret
+passing:
+d10103ff	sub sp, sp, #0x40
+a9007bfd	stp x29, x30, [sp]
+910003fd	mov x29, sp
+f9000ba0	str x0, [x29, #0x10]
+910063b1	add x17, x29, #0x18
+a9007e3f	stp xzr, xzr, [x17]
+f9000a3f	str xzr, [x17, #0x10]
+3dc00ba0	ldr q0, [x29, #0x20]
+4f10a401	sshll2 v1.4s, v0.8h, #0x0
+0f10a400	sshll v0.4s, v0.4h, #0x0
+3d800fa0	str q0, [x29, #0x30]
+a9407bbd	ldp x29, x30, [x29]
+910103ff	add sp, sp, #0x40
+d65f03c0	ret

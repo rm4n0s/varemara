@@ -1,0 +1,472 @@
+Step 31.7: the file for timing tools
+====================================
+
+1. The program, with every kind of call and of loop.
+
+$ cat testdata/build/flow/main.vare
+// Every kind of call and of loop, for the file of -flow (SPEC §22.9,
+// docs/qualification/FLOW.md). TestFlow of internal/build reads the file and compares it
+// with the machine code.
+package main
+
+import "sync/atomic"
+
+const rows = 4
+
+type table [rows][8]int32
+
+type source interface {
+	next() int32
+}
+
+type counter struct{ n int32 }
+
+func (c *counter) next() int32 { c.n++; return c.n }
+
+type fixed struct{}
+
+func (f fixed) next() int32 { return 7 }
+
+func add(a, b int32) int32 { return a + b }
+
+func sub(a, b int32) int32 { return a - b }
+
+// calls has a call by name, one of a function value, one of a method of an interface and
+// one behind a defer, and a check that calls the runtime.
+func calls(op func(a, b int32) int32, s source, list []int32, i int) int32 {
+	defer last()
+	return add(op(s.next(), 2), list[i])
+}
+
+func last() { println("last") }
+
+// ranges has the loops with a limit in their range, and those over what the program
+// makes, which have none.
+func ranges(t *table, list []int32, n int) int32 {
+	sum := int32(0)
+	for i := range 16 {
+		sum += int32(i)
+	}
+	for i := range rows {
+		for _, x := range t[i] {
+			sum += x
+		}
+	}
+	for i := range t {
+		sum += int32(i)
+	}
+	for _, x := range list {
+		sum += x
+	}
+	for range n {
+		sum++
+	}
+	for _, r := range "abc" {
+		sum += r
+	}
+	return sum
+}
+
+// counts has the loops with a count that is a constant, and some without.
+func counts(n int) int32 {
+	sum := int32(0)
+	for i := 0; i < 10; i++ {
+		sum += int32(i)
+	}
+	for i := 20; i >= 1; i -= 3 {
+		sum += int32(i)
+	}
+	for i := 0; i < n; i++ {
+		sum++
+	}
+	for i := 0; i < 10; i++ {
+		i += n
+		sum++
+	}
+	for sum > 100 {
+		sum -= 7
+	}
+	return sum
+}
+
+// down calls itself: the calls have a cycle.
+func down(n int32) int32 {
+	if n == 0 {
+		return 0
+	}
+	return add(1, down(n-1))
+}
+
+var word int32
+
+func main() {
+	var t table
+	t[1][2] = 5
+	list := []int32{1, 2, 3}
+	op := add
+	var s source = &counter{}
+	if len(list) > 5 {
+		op = sub
+		s = fixed{}
+	}
+	println(calls(op, s, list, 1), ranges(&t, list, 3), counts(3), down(4))
+	println(atomic.OrInt32(&word, 5), word)
+}
+
+2. The file, natively, of three of its functions; and the machine code at the addresses.
+
+$ varemara build -flow flow.json -o flow testdata/build/flow
+exit code 0
+
+$ python3 pick.py flow.json main.calls main.ranges main.counts sync/atomic.OrInt32
+{'flow': 1, 'backend': 'native', 'checked': False, 'addresses': 'executable', 'cycles': [['runtime_Arena_Alloc', 'runtime_Arena_more', 'runtime_Arena_Alloc_iface_1'], ['main_down']]} 112 functions
+sync/atomic.OrInt32 {'symbol': 'sync__atomic_OrInt32', 'address': '0x405890', 'size': 66, 'file': 'std/sync/atomic/doc.vare', 'line': 228}
+  loop {'start': '0x4058bc', 'back': ['0x4058c7']}
+main.calls {'symbol': 'main_calls', 'address': '0x405a60', 'size': 398, 'file': 'flow/main.vare', 'line': 30}
+  call {'kind': 'interface', 'address': '0x405b0c', 'line': 32, 'to': ['main_counter_next_iface_1', 'main_fixed_next_iface_1']}
+  call {'kind': 'value', 'address': '0x405b26', 'line': 32, 'to': ['main_add_value', 'main_sub_value']}
+  call {'kind': 'name', 'address': '0x405b62', 'line': 32, 'to': ['main_add']}
+  call {'kind': 'name', 'address': '0x405b6e', 'line': 31, 'to': ['main_last']}
+  call {'kind': 'check', 'address': '0x405b9d', 'line': 32, 'to': ['runtime_panicCheck']}
+  call {'kind': 'check', 'address': '0x405bbd', 'line': 32, 'to': ['runtime_panicCheck']}
+  call {'kind': 'check', 'address': '0x405be7', 'line': 32, 'to': ['runtime_panicCheck']}
+main.ranges {'symbol': 'main_ranges', 'address': '0x405c50', 'size': 952, 'file': 'flow/main.vare', 'line': 39}
+  call {'kind': 'name', 'address': '0x405fa9', 'line': 58, 'to': ['runtime_decodeRune']}
+  call {'kind': 'check', 'address': '0x406001', 'line': 45, 'to': ['runtime_panicCheck']}
+  loop {'start': '0x405cbb', 'back': ['0x405cf8'], 'line': 41, 'limit': 16}
+  loop {'start': '0x405d0a', 'back': ['0x405dbd'], 'line': 44, 'limit': 4}
+  loop {'start': '0x405d62', 'back': ['0x405daf'], 'line': 45, 'limit': 8}
+  loop {'start': '0x405dcd', 'back': ['0x405e1c'], 'line': 49, 'limit': 4}
+  loop {'start': '0x405e52', 'back': ['0x405ea5'], 'line': 52}
+  loop {'start': '0x405ebd', 'back': ['0x405ef5'], 'line': 55}
+  loop {'start': '0x405f2e', 'back': ['0x405fd3'], 'line': 58}
+main.counts {'symbol': 'main_counts', 'address': '0x406010', 'size': 364, 'file': 'flow/main.vare', 'line': 65}
+  loop {'start': '0x40605c', 'back': ['0x406091'], 'line': 67, 'limit': 10}
+  loop {'start': '0x40609b', 'back': ['0x4060d0'], 'line': 70, 'limit': 7}
+  loop {'start': '0x4060da', 'back': ['0x406106'], 'line': 73}
+  loop {'start': '0x406110', 'back': ['0x406148'], 'line': 76}
+  loop {'start': '0x40614a', 'back': ['0x406169'], 'line': 80}
+
+$ objdump -d flow | grep -A62 '<main_calls>:' | grep -E '>:|call'
+0000000000405a60 <main_calls>:
+  405a93:	lea    rdx,[rip+0x1ca6]        # 407740 <main_calls_step>
+  405ac7:	je     405b84 <main_calls+0x124>
+  405aeb:	je     405ba4 <main_calls+0x144>
+  405b0c:	call   rax
+  405b26:	call   rax
+  405b3d:	jae    405bc4 <main_calls+0x164>
+  405b62:	call   4059a0 <main_add>
+  405b6e:	call   405bf0 <main_last>
+  405b9d:	call   402d70 <runtime_panicCheck>
+  405bbd:	call   402d70 <runtime_panicCheck>
+  405be7:	call   402d70 <runtime_panicCheck>
+
+$ objdump -d flow   (main_counts, its jumps back)
+0000000000406010 <main_counts>:
+  40606a:	jmp    406093 <main_counts+0x83>
+  406091:	jmp    40605c <main_counts+0x4c>
+  4060a9:	jmp    4060d2 <main_counts+0xc2>
+  4060d0:	jmp    40609b <main_counts+0x8b>
+  4060e8:	jmp    406108 <main_counts+0xf8>
+  406106:	jmp    4060da <main_counts+0xca>
+  40611e:	jmp    40614a <main_counts+0x13a>
+  406148:	jmp    406110 <main_counts+0x100>
+  406157:	jmp    40616b <main_counts+0x15b>
+  406169:	jmp    40614a <main_counts+0x13a>
+
+3. Through C there are lines and no addresses.
+
+$ varemara build -cc gcc -flow c.json -o c testdata/build/flow
+exit code 0
+
+$ python3 pick.py c.json main.calls main.counts
+{'flow': 1, 'backend': 'c', 'checked': False, 'addresses': 'none', 'cycles': [['runtime_Arena_Alloc', 'runtime_Arena_more', 'runtime_Arena_Alloc_iface_1'], ['main_down']]} 119 functions
+main.calls {'symbol': 'main_calls', 'file': 'flow/main.vare', 'line': 30}
+  call {'kind': 'check', 'line': 32, 'to': ['runtime_panicCheck']}
+  call {'kind': 'check', 'line': 32, 'to': ['runtime_panicCheck']}
+  call {'kind': 'interface', 'line': 32, 'to': ['main_counter_next_iface_1', 'main_fixed_next_iface_1']}
+  call {'kind': 'value', 'line': 32, 'to': ['main_add_value', 'main_sub_value']}
+  call {'kind': 'check', 'line': 32, 'to': ['runtime_panicCheck']}
+  call {'kind': 'name', 'line': 32, 'to': ['main_add']}
+  call {'kind': 'name', 'line': 31, 'to': ['main_last']}
+main.counts {'symbol': 'main_counts', 'file': 'flow/main.vare', 'line': 65}
+  loop {'line': 67, 'limit': 10}
+  loop {'line': 70, 'limit': 7}
+  loop {'line': 73}
+  loop {'line': 76}
+  loop {'line': 80}
+
+4. Two builds write the same file, and the program is the same without the flag.
+
+$ cmp flow.json again.json; cmp flow without
+no difference
+
+5. The tests:
+
+$ go test -v ./internal/build -run TestFlow
+    flow_test.go:123: 112 functions, 255 calls, 32 loops
+    flow_test.go:123: 112 functions, 255 calls, 32 loops
+    flow_test.go:123: 119 functions, 244 calls, 29 loops
+    flow_test.go:123: 257 functions, 1076 calls, 42 loops
+    flow_test.go:123: 127 functions, 243 calls, 17 loops
+    flow_test.go:123: 35 functions, 28 calls, 12 loops
+--- PASS: TestFlow
+    --- PASS: TestFlow/native
+    --- PASS: TestFlow/checked
+    --- PASS: TestFlow/over_the_C_library
+    --- PASS: TestFlow/with_the_profile
+    --- PASS: TestFlow/with_functions_of_C
+    --- PASS: TestFlow/an_object_file
+--- PASS: TestFlowOfSource
+    --- PASS: TestFlowOfSource/native
+    --- PASS: TestFlowOfSource/checked
+    --- PASS: TestFlowOfSource/c
+    --- PASS: TestFlowOfSource/c-release
+    --- PASS: TestFlowOfSource/c-strict
+--- PASS: TestFlowDocument
+--- PASS: TestFlowErrors
+ok  	github.com/rm4n0s/varemara/internal/build
+
+$ go test -v ./internal/build -run 'TestFlow$'   (what was compared)
+    flow_test.go:123: 112 functions, 255 calls, 32 loops
+    flow_test.go:123: 112 functions, 255 calls, 32 loops
+    flow_test.go:123: 119 functions, 244 calls, 29 loops
+    flow_test.go:123: 257 functions, 1076 calls, 42 loops
+    flow_test.go:123: 127 functions, 243 calls, 17 loops
+    flow_test.go:123: 35 functions, 28 calls, 12 loops
+
+$ go test -v ./internal/lower -run TestLoopLimits
+--- PASS: TestLoopLimits
+ok  	github.com/rm4n0s/varemara/internal/lower
+
+$ go test -v ./cmd/varemara -run TestFlowFlag
+--- PASS: TestFlowFlag
+ok  	github.com/rm4n0s/varemara/cmd/varemara
+
+6.
+
+Breakages: each change is made, the tests run, and the change is taken back. Each one makes a test fail.
+
+== breakage: a jump back is noted one instruction late
+   internal/native/amd64/stmt.go: back() b.Jmp(top)  =>  b.Jmp(top) back()
+$ timeout -k 10 900 go test ./internal/build -run TestFlow$
+--- FAIL: TestFlow
+    --- FAIL: TestFlow/native
+        flow_test.go:116: runtime.Arena.Reset: at 0x4018af, for a jump back to 0x401819, stands "mov    rax,QWORD PTR [rbp-0x18]"
+        flow_test.go:116: runtime.classOf: at 0x401aaf, for a jump back to 0x401a83, stands "mov    rdx,QWORD PTR [rbp-0x10]"
+        flow_test.go:116: runtime.osWrite: at 0x4026e0, for a jump back to 0x40266a, stands "leave"
+        flow_test.go:116: runtime.osExitNow: at 0x402777, for a jump back to 0x402744, stands "leave"
+        flow_test.go:116: runtime.osGetenv: at 0x40289d, for a jump back to 0x4027a2, stands "mov    rdi,QWORD PTR [rbp-0x8]"
+        flow_test.go:116: runtime.osGetenv: at 0x40288c, for a jump back to 0x4027db, stands "mov    rax,QWORD PTR [rbp-0x18]"
+        flow_test.go:116: runtime.osMutexLock: at 0x402b7a, for a jump back to 0x402b41, stands "leave"
+        flow_test.go:116: runtime.newPanic: at 0x402c99, for a jump back to 0x402c8e, stands "mov    rdx,QWORD PTR [rbp-0x10]"
+        flow_test.go:116: runtime.raise: at 0x402d6b, for a jump back to 0x402d60, stands "leave"
+        flow_test.go:116: runtime.Panic.writeRoute: at 0x40375d, for a jump back to 0x4036a5, stands "mov    rdi,QWORD PTR [rbp-0x8]"
+        flow_test.go:116: runtime.panicWriter.text: at 0x403896, for a jump back to 0x4037bf, stands "leave"
+        flow_test.go:116: runtime.formatUint: at 0x403da7, for a jump back to 0x403d3f, stands "mov    rax,QWORD PTR [rbp-0x20]"
+   caught
+
+== breakage: the loops of the backend are left out
+   internal/native/amd64/enc.go: if b.track && info.at >= 0 && short != 0 {  =>  if false {
+$ timeout -k 10 900 go test ./internal/build -run TestFlow$
+--- FAIL: TestFlow
+    --- FAIL: TestFlow/native
+        flow_test.go:116: sync/atomic.OrInt32: the file does not have "jne    4058bc <sync__atomic_OrInt32+0x2c>" at 0x4058c7
+        flow_test.go:123: 112 functions, 255 calls, 31 loops
+    --- FAIL: TestFlow/checked
+        flow_test.go:116: sync/atomic.OrInt32: the file does not have "jne    40b24f <sync__atomic_OrInt32+0x3f>" at 0x40b25a
+        flow_test.go:123: 112 functions, 255 calls, 31 loops
+    --- FAIL: TestFlow/over_the_C_library
+        flow_test.go:116: sync/atomic.OrInt32: the file does not have "jne    40516c <sync__atomic_OrInt32+0x2c>" at 0x405177
+        flow_test.go:123: 119 functions, 244 calls, 28 loops
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/build
+FAIL
+   caught
+
+== breakage: a call through an address is not noted
+   internal/native/amd64/stmt.go: g.simpleTo(RAX, fn) g.flow.call(b, nil)  =>  g.simpleTo(RAX, fn)
+$ timeout -k 10 900 go test ./internal/build -run TestFlow$
+--- FAIL: TestFlow
+    --- FAIL: TestFlow/native
+        flow_test.go:116: runtime.Arena.more: the file does not have "call   rax" at 0x40145f
+        flow_test.go:116: runtime.Arena.Reset: the file does not have "call   rax" at 0x4018a0
+        flow_test.go:116: main.calls: the file does not have "call   rax" at 0x405b0c
+        flow_test.go:116: main.calls: the file does not have "call   rax" at 0x405b26
+        flow_test.go:123: 112 functions, 251 calls, 32 loops
+    --- FAIL: TestFlow/over_the_C_library
+        flow_test.go:116: runtime.Arena.more: the file does not have "call   rax" at 0x40168f
+        flow_test.go:116: runtime.Arena.Reset: the file does not have "call   rax" at 0x401af8
+        flow_test.go:116: main.calls: the file does not have "call   rax" at 0x4053bc
+        flow_test.go:116: main.calls: the file does not have "call   rax" at 0x4053d6
+        flow_test.go:123: 119 functions, 240 calls, 29 loops
+    --- FAIL: TestFlow/with_the_profile
+   caught
+
+== breakage: the checked mode does not note its calls
+   internal/native/amd64/checked.go: s.flow.call(b, named.Fn)  =>  (nothing)
+$ timeout -k 10 900 go test ./internal/build -run TestFlow$
+--- FAIL: TestFlow
+    --- FAIL: TestFlow/checked
+        flow_test.go:116: runtime.arenaChunk.hide: the file does not have "call   401290 <runtime_arenaChunk_base>" at 0x401042
+        flow_test.go:116: runtime.arenaChunk.hide: the file does not have "call   407320 <runtime_Poison>" at 0x4010a0
+        flow_test.go:116: runtime.arenaChunk.show: the file does not have "call   401290 <runtime_arenaChunk_base>" at 0x4010f6
+        flow_test.go:116: runtime.arenaChunk.show: the file does not have "call   407340 <runtime_Unpoison>" at 0x401149
+        flow_test.go:116: runtime.arenaChunk.take: the file does not have "call   401290 <runtime_arenaChunk_base>" at 0x40131a
+        flow_test.go:116: runtime.arenaChunk.take: the file does not have "call   4010b0 <runtime_arenaChunk_show>" at 0x4014af
+        flow_test.go:116: runtime.arenaChunk.take: the file does not have "call   407380 <runtime_SnapReuse>" at 0x4014ed
+        flow_test.go:116: runtime.Arena.Alloc: the file does not have "call   4012c0 <runtime_arenaChunk_take>" at 0x4015e2
+        flow_test.go:116: runtime.Arena.Alloc: the file does not have "call   4018a0 <runtime_Arena_more>" at 0x401791
+        flow_test.go:116: runtime.Arena.Alloc: the file does not have "call   401a20 <runtime_Arena_add>" at 0x401817
+        flow_test.go:116: runtime.Arena.Alloc: the file does not have "call   4012c0 <runtime_arenaChunk_take>" at 0x401858
+        flow_test.go:116: runtime.Arena.more: the file does not have "call   404fa0 <runtime_panicCheck>" at 0x401985
+   caught
+
+== breakage: the call of a check has the statement of another call
+   internal/native/amd64/gen.go: g.flow.statement(g.cold[i].from)  =>  (nothing)
+$ timeout -k 10 900 go test ./internal/build -run TestFlow
+--- FAIL: TestFlow
+    --- FAIL: TestFlow/native
+        flow_test.go:116: runtime.Arena.more: at 0x401484, for a call of , stands "call   402d70 <runtime_panicCheck>"
+        flow_test.go:116: runtime.Arena.Reset: at 0x401965, for a call of , stands "call   402d70 <runtime_panicCheck>"
+        flow_test.go:116: runtime.osAlloc: at 0x401d10, for a call of , stands "call   402d70 <runtime_panicCheck>"
+        flow_test.go:116: runtime.osFree: at 0x402045, for a call of , stands "call   402d70 <runtime_panicCheck>"
+        flow_test.go:116: runtime.Panic.writeRoute: at 0x40378b, for a call of , stands "call   402d70 <runtime_panicCheck>"
+        flow_test.go:116: runtime.panicWriter.text: at 0x4038bb, for a call of , stands "call   402d70 <runtime_panicCheck>"
+        flow_test.go:116: runtime.panicWriter.text: at 0x4038e5, for a call of , stands "call   402d70 <runtime_panicCheck>"
+        flow_test.go:116: runtime.panicWriter.flush: at 0x403997, for a call of , stands "call   402d70 <runtime_panicCheck>"
+        flow_test.go:116: runtime.panicWriter.unsigned: at 0x403abc, for a call of , stands "call   402d70 <runtime_panicCheck>"
+        flow_test.go:116: runtime.formatUint: at 0x403ded, for a call of , stands "call   402d70 <runtime_panicCheck>"
+        flow_test.go:116: runtime.formatUint: at 0x403e0c, for a call of , stands "call   402d70 <runtime_panicCheck>"
+        flow_test.go:116: runtime.writeInt: at 0x403f0e, for a call of , stands "call   402d70 <runtime_panicCheck>"
+   caught
+
+== breakage: the symbols of another section count
+   internal/build/flow.go: if object && out.Section  =>  if !object && out.Section
+$ timeout -k 10 900 go test ./internal/build -run TestFlow$
+--- FAIL: TestFlow
+    --- FAIL: TestFlow/over_the_C_library
+panic: runtime error: index out of range [65521] with length 33 [recovered, repanicked]
+	.git/m26-work/wt-31/internal/build/flow_test.go:27 +0x198
+	.git/m26-work/wt-31/internal/build/flow_test.go:106 +0xb5
+FAIL	github.com/rm4n0s/varemara/internal/build
+FAIL
+   caught
+
+== breakage: a call has every function
+   internal/build/flow.go: case strings.HasPrefix(s.Through, lower.LinkFunc):  =>  case s.Through != "" || strings.HasPrefix("", " "):
+$ timeout -k 10 900 go test ./internal/build -run TestFlowOfSource
+--- FAIL: TestFlowOfSource
+    --- FAIL: TestFlowOfSource/native
+        flow_test.go:256: main.calls: no call "interface 32 main_counter_next_iface_1 main_fixed_next_iface_1" in ["value 32 main_counter_next_iface_1 main_fixed_next_iface_1" "value 32 main_add_value main_sub_value" "name 32 main
+    --- FAIL: TestFlowOfSource/checked
+        flow_test.go:256: main.calls: no call "interface 32 main_counter_next_iface_1 main_fixed_next_iface_1" in ["check 32 runtime_panicCheck" "check 32 runtime_panicCheck" "value 32 main_counter_next_iface_1 main_fixed_next_ifa
+    --- FAIL: TestFlowOfSource/c
+        flow_test.go:256: main.calls: no call "interface 32 main_counter_next_iface_1 main_fixed_next_iface_1" in ["check 32 runtime_panicCheck" "check 32 runtime_panicCheck" "value 32 main_counter_next_iface_1 main_fixed_next_ifa
+    --- FAIL: TestFlowOfSource/c-release
+        flow_test.go:256: main.calls: no call "interface 32 main_counter_next_iface_1 main_fixed_next_iface_1" in ["check 32 runtime_panicCheck" "check 32 runtime_panicCheck" "value 32 main_counter_next_iface_1 main_fixed_next_ifa
+    --- FAIL: TestFlowOfSource/c-strict
+        flow_test.go:256: main.calls: no call "interface 32 main_counter_next_iface_1 main_fixed_next_iface_1" in ["check 32 runtime_panicCheck" "check 32 runtime_panicCheck" "value 32 main_counter_next_iface_1 main_fixed_next_ifa
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/build
+FAIL
+   caught
+
+== breakage: the time of the build is in the file
+   internal/build/flow.go: Backend: a.opts.Backend, Checked  =>  Backend: a.opts.Backend + a.opts.Output, Checked
+$ timeout -k 10 900 go test ./internal/build -run TestFlowOfSource
+--- FAIL: TestFlowOfSource
+    --- FAIL: TestFlowOfSource/native
+        flow_test.go:272: a second build writes another file
+    --- FAIL: TestFlowOfSource/checked
+        flow_test.go:272: a second build writes another file
+    --- FAIL: TestFlowOfSource/c
+        flow_test.go:272: a second build writes another file
+    --- FAIL: TestFlowOfSource/c-release
+        flow_test.go:272: a second build writes another file
+    --- FAIL: TestFlowOfSource/c-strict
+        flow_test.go:272: a second build writes another file
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/build
+FAIL
+   caught
+
+== breakage: a limit counts the test, not the body
+   internal/lower/looplimit.go: return int64(times) + 1, true  =>  return int64(times) + 2, true
+$ timeout -k 10 900 go test ./internal/lower -run TestLoopLimits
+--- FAIL: TestLoopLimits
+    looplimit_test.go:105: for i := 0; i < 10; i++ { use(i) }: the limit is 11, want 10
+    looplimit_test.go:105: for i := 0; i <= 10; i++ { use(i) }: the limit is 12, want 11
+    looplimit_test.go:105: for i := 0; i < 10; i += 3 { use(i) }: the limit is 5, want 4
+    looplimit_test.go:105: for i := 0; i < 9; i += 3 { use(i) }: the limit is 4, want 3
+    looplimit_test.go:105: for i := 0; i < count; i++ { use(i) }: the limit is 6, want 5
+    looplimit_test.go:105: for i := 9; i > 0; i-- { use(i) }: the limit is 10, want 9
+    looplimit_test.go:105: for i := 9; i >= 0; i -= 4 { use(i) }: the limit is 4, want 3
+    looplimit_test.go:105: for i := 9; i >= 0; i += -4 { use(i) }: the limit is 4, want 3
+    looplimit_test.go:105: for i := 0; i < 10; i++ { if i == n { break }; use(i) }: the limit is 11, want 10
+    looplimit_test.go:105: for i := 0; i < 10; i++ { func() { use(i) }() }: the limit is 11, want 10
+    looplimit_test.go:105: for i := uint8(0); i < 255; i++ { use(int(i)) }: the limit is 256, want 255
+    looplimit_test.go:105: for i := -9223372036854775807; i < 9223372036854775807; i += 9223372036854775807 { use(i) }: the limit is 3, want 2
+FAIL
+   caught
+
+== breakage: the variable may wrap around
+   internal/lower/looplimit.go: !fits(of, last, step)  =>  !fits(of, last, step) && false
+$ timeout -k 10 900 go test ./internal/lower -run TestLoopLimits
+--- FAIL: TestLoopLimits
+    looplimit_test.go:105: for i := uint8(0); i <= 255; i++ { use(int(i)) }: the limit is 256, want -1
+    looplimit_test.go:105: for i := uint8(0); i < 255; i += 2 { use(int(i)) }: the limit is 128, want -1
+    looplimit_test.go:105: for i := int8(0); i >= -128; i-- { use(int(i)) }: the limit is 129, want -1
+    looplimit_test.go:105: for i := uint(9); i >= 0; i-- { use(int(i)) }: the limit is 10, want -1
+    looplimit_test.go:105: for i := 1; i <= 9223372036854775807; i++ { use(i) }: the limit is 9223372036854775807, want -1
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/lower
+FAIL
+   caught
+
+== breakage: a range that assigns to the variable is not seen
+   internal/lower/looplimit.go: found = found || n.Key != nil && isName(n.Key, name) || n.Value != nil && isName(n.Value, name)  =>  _ = n
+$ timeout -k 10 900 go test ./internal/lower -run TestLoopLimits
+--- FAIL: TestLoopLimits
+    looplimit_test.go:105: for i := 0; i < 10; i++ { for i = range 3 {} }: the limit is 10, want -1
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/lower
+FAIL
+   caught
+
+== breakage: a body that assigns to the variable has a limit
+   internal/lower/looplimit.go: || changes(s.Body, name.Name)  =>  || false && changes(s.Body, name.Name)
+$ timeout -k 10 900 go test ./internal/lower -run TestLoopLimits
+--- FAIL: TestLoopLimits
+    looplimit_test.go:105: for i := 0; i < 10; i++ { i = 3 }: the limit is 10, want -1
+    looplimit_test.go:105: for i := 0; i < 10; i++ { i-- }: the limit is 10, want -1
+    looplimit_test.go:105: for i := 0; i < 10; i++ { if n > 0 { i += n } }: the limit is 10, want -1
+    looplimit_test.go:105: for i := 0; i < 10; i++ { p := &i; *p = 0 }: the limit is 10, want -1
+    looplimit_test.go:105: for i := 0; i < 10; i++ { for i = range 3 {} }: the limit is 10, want -1
+    looplimit_test.go:105: for i := 0; i < 10; i++ { func() { i = 0 }() }: the limit is 10, want -1
+    looplimit_test.go:105: for i := number(0); i < 10; i++ { i.set() }: the limit is 10, want -1
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/lower
+FAIL
+   caught
+
+== breakage: a program comes from the cache without its file
+   internal/build/cache.go: opts.Flow != "" ||  =>  (nothing)
+$ timeout -k 10 900 go test ./cmd/varemara -run TestFlowFlag
+--- FAIL: TestFlowFlag
+    stack_test.go:175: open second.json: no such file or directory
+FAIL
+FAIL	github.com/rm4n0s/varemara/cmd/varemara
+FAIL
+   caught
+
+== breakage: a field is not in the document
+   internal/build/flow.go: json:"external,omitempty"  =>  json:"outside,omitempty"
+$ timeout -k 10 900 go test ./internal/build -run TestFlowDocument
+--- FAIL: TestFlowDocument
+    flow_test.go:312: no line for the field outside of flowFunc
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/build
+FAIL
+   caught
+

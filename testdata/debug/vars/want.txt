@@ -11,8 +11,8 @@ n = 200
 #0  main.check (n=200) at main.vare:31
 #1  0xADDR in main.work (n=3, label="go", p=..., q=0xADDR) at main.vare:51
 #2  0xADDR in main.main () at main.vare:78
-#3  0xADDR in runtime.runMain () at std/runtime/start_hosted.vare:39
-#4  0xADDR in runtime.rt0 (c=1, v=0xADDR) at std/runtime/start_hosted.vare:31
+#3  0xADDR in runtime.runMain () at std/runtime/start_hosted.vare:LINE
+#4  0xADDR in runtime.rt0 (c=1, v=0xADDR) at std/runtime/start_hosted.vare:LINE
 #5  0xADDR in _start ()
 
 Breakpoint 2, main.work (n=3, label="go", p=..., q=0xADDR) at main.vare:63
@@ -115,8 +115,8 @@ $17 = 12
 #1  0xADDR in main.Rect.Area () at main.vare:19
 #2  0xADDR in main.work (n=3, label="go", p=..., q=0xADDR) at main.vare:73
 #3  0xADDR in main.main () at main.vare:78
-#4  0xADDR in runtime.runMain () at std/runtime/start_hosted.vare:39
-#5  0xADDR in runtime.rt0 (c=1, v=0xADDR) at std/runtime/start_hosted.vare:31
+#4  0xADDR in runtime.runMain () at std/runtime/start_hosted.vare:LINE
+#5  0xADDR in runtime.rt0 (c=1, v=0xADDR) at std/runtime/start_hosted.vare:LINE
 #6  0xADDR in _start ()
 37
 [Inferior 1 (process PID) exited normally]

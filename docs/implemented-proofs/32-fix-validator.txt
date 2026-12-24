@@ -1,0 +1,354 @@
+M32 fix: the validator in the manifest
+======================================
+
+1. The tests:
+
+   --- PASS: TestOrigin
+       --- PASS: TestOrigin/native
+       --- PASS: TestOrigin/C
+       --- PASS: TestOrigin/native,_with_threads
+       --- PASS: TestOrigin/native,_with_C
+       --- PASS: TestOrigin/C,_with_C
+       --- PASS: TestOrigin/a_kernel
+       --- PASS: TestOrigin/a_kernel_through_C
+   --- PASS: TestWrittenNames
+   --- PASS: TestManifestFiles
+       --- PASS: TestManifestFiles/native
+       --- PASS: TestManifestFiles/native_with_C
+       --- PASS: TestManifestFiles/native,_checked
+       --- PASS: TestManifestFiles/native,_a_call_by_the_address_of_a_function
+       --- PASS: TestManifestFiles/C
+       --- PASS: TestManifestFiles/C_with_a_header
+       --- PASS: TestManifestFiles/a_release_with_crypto
+       --- PASS: TestManifestFiles/strict_C
+       --- PASS: TestManifestFiles/a_freestanding_program
+   --- PASS: TestManifestToolPath
+   --- PASS: TestManifestRoutes
+       --- PASS: TestManifestRoutes/a_C_compiler_that_is_gone
+       --- PASS: TestManifestRoutes/no_list_of_headers
+       --- PASS: TestManifestRoutes/a_header_that_is_gone
+       --- PASS: TestManifestRoutes/a_C_compiler_that_writes_nothing
+       --- PASS: TestManifestRoutes/a_C_compiler_that_writes_no_list_of_headers
+   --- PASS: TestManifestChecked
+   ok  	github.com/rm4n0s/varemara/internal/build
+   --- PASS: TestCheckedBuild
+       --- PASS: TestCheckedBuild/native
+       --- PASS: TestCheckedBuild/native,_with_-v
+       --- PASS: TestCheckedBuild/C,_with_-v
+       --- PASS: TestCheckedBuild/native,_with_C_files
+       --- PASS: TestCheckedBuild/a_kernel
+       --- PASS: TestCheckedBuild/not_shown,_natively
+       --- PASS: TestCheckedBuild/not_shown,_through_C
+       --- PASS: TestCheckedBuild/a_program_with_a_mistake
+   --- PASS: TestFilesTaken
+   --- PASS: TestManifest
+       --- PASS: TestManifest/native
+       --- PASS: TestManifest/modules
+   --- PASS: TestManifestSame
+   --- PASS: TestManifestCheck
+       --- PASS: TestManifestCheck/nothing
+       --- PASS: TestManifestCheck/a_source_file
+       --- PASS: TestManifestCheck/a_file_that_says_the_same
+       --- PASS: TestManifestCheck/a_file_more
+       --- PASS: TestManifestCheck/a_file_less
+       --- PASS: TestManifestCheck/a_mistake
+       --- PASS: TestManifestCheck/the_compiler
+   --- PASS: TestManifestCheckTools
+   --- PASS: TestManifestValidator
+       --- PASS: TestManifestValidator/nothing
+       --- PASS: TestManifestValidator/another_file
+       --- PASS: TestManifestValidator/one_that_shows_less
+   --- PASS: TestManifestErrors
+       --- PASS: TestManifestErrors/no_command
+       --- PASS: TestManifestErrors/another_command
+       --- PASS: TestManifestErrors/two_files
+       --- PASS: TestManifestErrors/no_file
+       --- PASS: TestManifestErrors/no_JSON
+       --- PASS: TestManifestErrors/a_field_that_is_not_known
+       --- PASS: TestManifestErrors/more_behind_it
+       --- PASS: TestManifestErrors/another_command_in_it
+       --- PASS: TestManifestErrors/a_command_without_a_package
+       --- PASS: TestManifestErrors/a_flag_that_is_not_known
+       --- PASS: TestManifestErrors/a_program_that_is_gone
+       --- PASS: TestManifestErrors/a_place_that_is_not_there
+       --- PASS: TestManifestErrors/nobody_reads
+   --- PASS: TestManifestCommand
+       --- PASS: TestManifestCommand/the_features_of_this_processor
+       --- PASS: TestManifestCommand/nothing_said
+       --- PASS: TestManifestCommand/from_the_module
+       --- PASS: TestManifestCommand/flags_that_change_nothing
+       --- PASS: TestManifestCommand/an_output_elsewhere
+       --- PASS: TestManifestCommand/a_program_that_uses_C
+       --- PASS: TestManifestCommand/flags_in_another_order
+   ok  	github.com/rm4n0s/varemara/cmd/varemara
+
+2. A program with a file of assembly and one of C in the root of its module, natively,
+   with -checked, -v and -manifest:
+
+   $ varemara build -checked -v -manifest app.json -keep kept -o app
+   backend: native
+   checked: 73 functions, 61 tables of data, 1 entry: shown equal to the lowered form (varecheck 0.11.1)
+   taken as written: 1 assembly file of the root of the module, 1 C file of the root of the module, 1 C file of the compiler
+   linked by /usr/bin/gcc: not checked
+   exit code 0
+
+   $ ./app
+   1 8
+   exit code 0
+
+   $ grep '^written\|^file .*main' kept/app.low
+   written "one_amd64.s"
+   written "start.c"
+   written "compiler:start.c"
+   file 2 "main.vare"
+
+   $ varecheck -lowered kept/app.low -native kept/program.o | cut -c1-140
+   taken as written: __errno_location, _exit, abort, calloc, exit, free, getenv, getrandom, memcmp, memmove, memset, one, posix_memalign, reall
+   files taken as written: one_amd64.s, start.c, compiler:start.c
+   73 of 73 functions shown, 61 of 61 tables of data, 1 entry
+
+   $ cat app.json   (without the files of the library)
+   {
+     "checked": {
+       "by": "varecheck 0.11.1",
+       "entries": 1,
+       "functions": 73,
+       "not_shown": 0,
+       "tables": 61,
+       "taken": [
+         "one_amd64.s",
+         "start.c",
+         "compiler:start.c"
+       ]
+     },
+     "command": [
+       "build",
+       "-backend",
+       "native",
+       "-cc",
+       "gcc",
+       "-checked",
+       "-keep",
+       "kept",
+       "-o",
+       "app",
+       "."
+     ],
+     "inputs": [
+       {
+         "path": "main.vare",
+         "sha256": "21b9612a929c40a78b4cc94c9789e7d346ac35c0ff5cc192f72fbb04b8066162"
+       },
+       {
+         "path": "one_amd64.s",
+         "sha256": "754ab3440bc0ff417e80db47269c8d463ae7685751a303fc86fced3089ca4c2f"
+       },
+       {
+         "path": "start.c",
+         "sha256": "395a82b732cefbd5b1fde87163c6d006cc1a776e386f46b39ec72cdef6417667"
+       },
+       {
+         "path": "vare.mod",
+         "sha256": "6d2d82088d33fff5dc79f10b9d0096d1d2913491f8dcf8f1f3178b97acd8096a"
+       }
+     ],
+     "modules": [],
+     "outputs": [
+       {
+         "path": "app",
+         "sha256": "7aae3a2169a7c928eb03dff6de20d06c1372a4885c9ecefc245a95948bcfe74a"
+       },
+       {
+         "path": "kept/app.low",
+         "sha256": "f1d8b6c688215a312f364af811004b77999b93b128028b0accd9b54e8bd3ae80"
+       },
+       {
+         "path": "kept/program.o",
+         "sha256": "6f31c87f407413e430ab14a119fde8efdac8ded1057f0bd0d0b16d827973e3f4"
+       },
+       {
+         "path": "kept/start.c",
+         "sha256": "225f2b00029f4dd35c2c61facd20c483d24a6ff7a787825d4558b31058c44d64"
+       }
+     ],
+     "target": "linux/amd64",
+     "tools": [
+       {
+         "name": "varecheck",
+         "path": "<dir>/bin/varecheck",
+         "sha256": "226ecd3836e60c92f3a3dd42d3e7f853ab99ff48dfd8606b0579c21c804a37d8",
+         "version": "varecheck 0.11.1"
+       },
+       {
+         "name": "gcc",
+         "path": "/usr/bin/gcc",
+         "sha256": "6f1857076194b73a8a73606c8d13f6f2f4f104c063231bc57850ee5584aec519",
+         "version": "gcc (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3)"
+       }
+     ],
+     "varemara": {
+       "commit": "unknown (not built by scripts/build.sh)",
+       "go": "go1.27.3",
+       "library": "dde19df991bed5ff9085c042accc82eb82dd175656d8f17d5eac1215df4b77ee",
+       "sha256": "37403b784a36158458a0b185b2fdefa98aea843a704a6f76ddda4299f797d23f",
+       "version": "0.11.1"
+     }
+   }
+
+   $ varemara manifest check app.json
+   exit code 0
+
+3. A release of every target, with varecheck, from a clone with a tag of the test:
+
+   $ scripts/release.sh 0.11.1
+   release 0.11.1: 10 files, each built twice with the same bytes, in <dir>/clone/release/0.11.1
+   exit code 0
+
+   $ cat release/0.11.1/SHA256SUMS
+   ab7e96bad732919f35d3888b57fe7782a4b3290811772c1272a0eca3c50954c1  varecheck-0.11.1-darwin-amd64
+   62d49d62a23209a518948b9c593bcdf617c0e6d6fb57d2115eb4e59a4cfd77ad  varecheck-0.11.1-darwin-arm64
+   1a12784f8064f913fa0ee4f32babb65bf16cadcfcc60de3d89e494320733d8a6  varecheck-0.11.1-linux-amd64
+   51ab509ff1ec3c372945433e8dcb1437e8674d11e5716a21ec7e88ba85766065  varecheck-0.11.1-linux-arm64
+   9bca44e9006d8af50cfb904c6be5b273d50206c7e7dc7063872ba7bd8c0cc7c6  varecheck-0.11.1-windows-amd64.exe
+   1303ae7f28895cdd7391bea8aa5409ac2be6b5ae334c4b274e712eae61a3b537  varemara-0.11.1-darwin-amd64
+   06db2b19a9d1039239548fc61e250ab7c6ed194e729a162ac49aad1b1158e6c7  varemara-0.11.1-darwin-arm64
+   e73a0694c0e9b167044a6662308c9913497272450eadb386f6cc09d25e85ed67  varemara-0.11.1-linux-amd64
+   fb4347cb57658985b4908b9cc494ab6324cf81f74ec2b9c5c52cb4eb61e5c5a5  varemara-0.11.1-linux-arm64
+   2eb87e8f4601f3ae14008312bba88b0f3eeedee39cc028f9986ce01501352539  varemara-0.11.1-windows-amd64.exe
+   exit code 0
+
+   $ release/0.11.1/varecheck-0.11.1-linux-amd64 -version
+   varecheck 0.11.1
+   exit code 0
+
+   $ scripts/release-verify.sh release/0.11.1
+   varecheck-0.11.1-darwin-amd64: OK
+   varecheck-0.11.1-darwin-arm64: OK
+   varecheck-0.11.1-linux-amd64: OK
+   varecheck-0.11.1-linux-arm64: OK
+   varecheck-0.11.1-windows-amd64.exe: OK
+   varemara-0.11.1-darwin-amd64: OK
+   varemara-0.11.1-darwin-arm64: OK
+   varemara-0.11.1-linux-amd64: OK
+   varemara-0.11.1-linux-arm64: OK
+   varemara-0.11.1-windows-amd64.exe: OK
+   not checked: the release has no signature (SHA256SUMS.sig)
+   exit code 3
+
+   The two files of the release under their short names in one directory:
+
+   $ <dir>/unpacked/varemara build -checked -v -o app
+   backend: native
+   checked: 73 functions, 61 tables of data, 1 entry: shown equal to the lowered form (varecheck 0.11.1)
+   taken as written: 1 assembly file of the root of the module, 1 C file of the root of the module, 1 C file of the compiler
+   linked by /usr/bin/gcc: not checked
+   exit code 0
+
+4. Changes that a test must notice, each taken back afterwards:
+
+   a) the manifest has nothing of the validator
+   internal/build/manifest.go
+     - Checked: r.Validation.manifest(),
+     + Checked: nil,
+   $ go test ./cmd/varemara -count=1 -run TestManifestValidator|TestFilesTaken
+   the test fails (exit code 1)
+      --- FAIL: TestManifestValidator 
+          manifest_test.go:441: the validator showed <nil>
+
+   b) the validator is no tool
+   internal/build/checked.go
+     - return o.made.tool(file, "-version")
+     + return nil
+   $ go test ./cmd/varemara -count=1 -run TestManifestValidator|TestFilesTaken
+   the test fails (exit code 1)
+      --- FAIL: TestManifestValidator 
+          manifest_test.go:448: the tools are []
+          --- FAIL: TestManifestValidator/another_file 
+              manifest_test.go:468: exit code 0, stdout:
+          --- FAIL: TestManifestValidator/one_that_shows_less 
+              manifest_test.go:468: exit code 1, stdout:
+
+   c) the command names a validator that lies outside of the module
+   cmd/varemara/manifest.go
+     - delete(flags, "validator")
+     + _ = name
+   $ go test ./cmd/varemara -count=1 -run TestManifestValidator|TestFilesTaken
+   the test fails (exit code 1)
+      --- FAIL: TestManifestValidator 
+          manifest_test.go:433: the command is "build -backend native -checked -o brake -validator varecheck ./cmd/brake", want "build -backend native -checked -o brake ./cmd/brake"
+
+   d) the check takes a validator from the directory that it runs in, and not from the module
+   cmd/varemara/manifest.go
+     - again.Validator = filepath.Join(mod.Dir, filepath.FromSlash(named))
+     + again.Validator = filepath.Join("cmd", filepath.FromSlash(named))
+   $ go test ./cmd/varemara -count=1 -run TestManifestValidator|TestFilesTaken
+   the test fails (exit code 1)
+      --- FAIL: TestManifestValidator 
+          --- FAIL: TestManifestValidator/nothing 
+              manifest_test.go:468: exit code 2, stdout:
+          --- FAIL: TestManifestValidator/another_file 
+          --- FAIL: TestManifestValidator/one_that_shows_less 
+
+   e) the check says nothing of a program that is not shown
+   cmd/varemara/manifest.go
+     - notShown := res.Validation != nil && !res.Validation.Shown()
+     + notShown := false
+   $ go test ./cmd/varemara -count=1 -run TestManifestValidator|TestFilesTaken
+   the test fails (exit code 1)
+      --- FAIL: TestManifestValidator 
+          --- FAIL: TestManifestValidator/one_that_shows_less 
+              manifest_test.go:468: exit code 1, stdout:
+
+   f) the counts of what is not shown leave the tables out
+   internal/build/manifest.go
+     - v.Functions - v.FunctionsShown + v.Tables - v.TablesShown
+     + v.Functions - v.FunctionsShown
+   $ go test ./internal/build -count=1 -run TestManifest|TestOrigin|TestWrittenNames
+   the test fails (exit code 1)
+      --- FAIL: TestManifestChecked 
+          manifest_test.go:233: the manifest starts with
+
+   g) the compiler's own files have no mark
+   internal/build/checked.go
+     - const compilerPrefix = "compiler:"
+     + const compilerPrefix = ""
+   $ go test ./internal/build -count=1 -run TestManifest|TestOrigin|TestWrittenNames
+   the test fails (exit code 1)
+      --- FAIL: TestOrigin 
+          --- FAIL: TestOrigin/native,_with_C 
+              checked_test.go:247: the file says {Target:linux/amd64 Entry: Base:0 Files:[addr.c start.c threads.c]}, want {Target:linux/amd64 Entry: Base:0 Files:[addr.c compiler:start.c compiler:threads.c]}
+          --- FAIL: TestOrigin/C,_with_C 
+              checked_test.go:247: the file says {Target:linux/amd64 Entry: Base:0 Files:[addr.c threads.c]}, want {Target:linux/amd64 Entry: Base:0 Files:[addr.c compiler:threads.c]}
+
+   h) the files of a program are named by their package
+   internal/build/checked.go
+     - path.Join(placeOf(p, own), filepath.Base(name))
+     + path.Join(p.Source, filepath.Base(name), own[:0])
+   $ go test ./internal/build -count=1 -run TestOrigin
+   the test fails (exit code 1)
+      --- FAIL: TestOrigin 
+          --- FAIL: TestOrigin/native,_with_C 
+              checked_test.go:247: the file says {Target:linux/amd64 Entry: Base:0 Files:[20.2-layout/addr.c compiler:start.c compiler:threads.c]}, want {Target:linux/amd64 Entry: Base:0 Files:[addr.c compiler:start.c compiler
+          --- FAIL: TestOrigin/C,_with_C 
+              checked_test.go:247: the file says {Target:linux/amd64 Entry: Base:0 Files:[20.2-layout/addr.c compiler:threads.c]}, want {Target:linux/amd64 Entry: Base:0 Files:[addr.c compiler:threads.c]}
+
+   i) a file of the root counts as one of the compiler
+   cmd/varemara/build.go
+     - dir = "the root of the module"
+     + dir = "the compiler"
+   $ go test ./cmd/varemara -count=1 -run TestManifestValidator|TestFilesTaken
+   the test fails (exit code 1)
+      --- FAIL: TestFilesTaken 
+          checked_test.go:106: checked: 1 function, 2 tables of data, 0 entries: shown equal to the lowered form (varecheck 1.2.3)
+
+   j) a release takes a validator of another version
+   scripts/release.sh
+     - [ "$says" = "varecheck $version" ] ||
+     + true ||
+   $ go test ./internal/e2e -count=1 -run TestReleaseRefused
+   the test fails (exit code 1)
+      --- FAIL: TestReleaseRefused 
+          --- FAIL: TestReleaseRefused/a_validator_of_another_version 
+              release_test.go:246: exit code 0, want 1
+              release_test.go:249: a release was written: <nil>
+

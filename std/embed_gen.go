@@ -13,7 +13,7 @@ import "embed"
 //go:embed archive/zip/reader.vare archive/zip/register.vare archive/zip/simd.vare archive/zip/struct.vare archive/zip/writer.vare
 //go:embed bufio/bufio.vare bufio/scan.vare
 //go:embed bytes/buffer.vare bytes/bytes.vare bytes/reader.vare bytes/simd.vare
-//go:embed c/c.vare
+//go:embed c/c.vare c/errno_darwin.vare c/errno_linux.vare
 //go:embed cancel/cancel.vare
 //go:embed cmp/cmp.vare
 //go:embed compress/bzip2/bit_reader.vare compress/bzip2/bzip2.vare compress/bzip2/huffman.vare compress/bzip2/move_to_front.vare compress/bzip2/simd.vare
@@ -112,7 +112,7 @@ import "embed"
 //go:embed internal/bytescan/bytescan.vare internal/bytescan/bytescan_generic.vare
 //go:embed internal/dnsmessage/builder.vare internal/dnsmessage/message.vare
 //go:embed internal/errjson/errjson.vare
-//go:embed internal/errno/errno.vare
+//go:embed internal/errno/errno.vare internal/errno/errno_darwin.vare internal/errno/errno_linux.vare
 //go:embed internal/filepathlite/path.vare internal/filepathlite/path_nonwindows.vare internal/filepathlite/path_unix.vare
 //go:embed internal/fmtsort/sort.vare
 //go:embed internal/hpack/encode.vare internal/hpack/hpack.vare internal/hpack/huffman.vare internal/hpack/huffman_nodes.vare internal/hpack/static_table.vare internal/hpack/tables.vare
@@ -139,7 +139,7 @@ import "embed"
 //go:embed math/bits/bits.vare math/bits/bits_errors.vare math/bits/bits_tables.vare
 //go:embed math/cmplx/abs.vare math/cmplx/asin.vare math/cmplx/conj.vare math/cmplx/exp.vare math/cmplx/isinf.vare math/cmplx/isnan.vare math/cmplx/log.vare math/cmplx/phase.vare math/cmplx/polar.vare math/cmplx/pow.vare math/cmplx/rect.vare math/cmplx/sin.vare math/cmplx/sqrt.vare math/cmplx/tan.vare
 //go:embed math/rand/exp.vare math/rand/normal.vare math/rand/rand.vare math/rand/rng.vare math/rand/seed_freestanding.vare math/rand/seed_hosted.vare math/rand/zipf.vare
-//go:embed mem/allocator.vare mem/arena.vare mem/bytes.vare mem/failing.vare mem/fallback.vare mem/fixed.vare mem/heap_hosted.vare mem/history.vare mem/locked_hosted.vare mem/pages_hosted.vare mem/pool.vare mem/size.vare mem/tracking.vare
+//go:embed mem/allocator.vare mem/arena.vare mem/bytes.vare mem/failing.vare mem/fallback.vare mem/fixed.vare mem/heap_hosted.vare mem/history.vare mem/locked_hosted.vare mem/pages_hosted.vare mem/pool.vare mem/size.vare mem/tracking.vare mem/under.vare
 //go:embed mime/encodedword.vare mime/grammar.vare mime/mediatype.vare mime/type.vare mime/type_unix.vare
 //go:embed mime/multipart/formdata.vare mime/multipart/multipart.vare mime/multipart/writer.vare
 //go:embed mime/quotedprintable/reader.vare mime/quotedprintable/simd.vare mime/quotedprintable/writer.vare
@@ -158,7 +158,7 @@ import "embed"
 //go:embed net/netip/netip.vare net/netip/uint128.vare
 //go:embed net/textproto/header.vare net/textproto/pipeline.vare net/textproto/reader.vare net/textproto/simd.vare net/textproto/textproto.vare net/textproto/writer.vare
 //go:embed net/url/encoding_table.vare net/url/url.vare net/url/url_simd.vare
-//go:embed os/dir.vare os/dirfs.vare os/env.vare os/error.vare os/exec.vare os/file.vare os/getwd.vare os/path.vare os/pipe.vare os/proc.vare os/removeall_at.vare os/root.vare os/root_dir.vare os/root_openat.vare os/root_unix.vare os/stat.vare os/statat.vare os/sys.vare os/tempfile.vare os/types.vare os/zerrors.vare
+//go:embed os/dir.vare os/dirfs.vare os/env.vare os/error.vare os/exec.vare os/file.vare os/getwd.vare os/path.vare os/pipe.vare os/proc.vare os/removeall_at.vare os/root.vare os/root_dir.vare os/root_openat.vare os/root_unix.vare os/signals_darwin.vare os/signals_linux.vare os/stat.vare os/statat.vare os/sys.vare os/sys_darwin.vare os/sys_linux.vare os/tempfile.vare os/types.vare os/zerrors_darwin.vare os/zerrors_linux.vare
 //go:embed os/exec/exec.vare os/exec/lookpath.vare
 //go:embed os/signal/doc.vare os/signal/signal.vare os/signal/signal_unix.vare
 //go:embed path/match.vare path/path.vare
@@ -166,7 +166,7 @@ import "embed"
 //go:embed reflect/call.vare reflect/deepequal.vare reflect/map.vare reflect/swapper.vare reflect/type.vare reflect/value.vare reflect/visiblefields.vare
 //go:embed regexp/backtrack.vare regexp/exec.vare regexp/memory.vare regexp/onepass.vare regexp/regexp.vare regexp/simd.vare
 //go:embed regexp/syntax/compile.vare regexp/syntax/doc.vare regexp/syntax/memory.vare regexp/syntax/op_string.vare regexp/syntax/parse.vare regexp/syntax/perl_groups.vare regexp/syntax/prog.vare regexp/syntax/regexp.vare regexp/syntax/simplify.vare
-//go:embed runtime/alloc.vare runtime/arena.vare runtime/asanroute_libc.vare runtime/call.vare runtime/call_amd64.s runtime/closure.vare runtime/complex.vare runtime/context.vare runtime/cover.vare runtime/cover_hosted.vare runtime/dynamic.vare runtime/errjson.vare runtime/error.vare runtime/evidence.vare runtime/evidence_freestanding.vare runtime/evidence_hosted.vare runtime/file_hosted.vare runtime/hash.vare runtime/heap_linux.vare runtime/iface.vare runtime/jump.vare runtime/kernel_hosted.vare runtime/leaf.vare runtime/map.vare runtime/match.vare runtime/mem_freestanding.vare runtime/memory_hosted.vare runtime/net_hosted.vare runtime/net_libc.vare runtime/net_linux.vare runtime/os_freestanding.vare runtime/os_libc.vare runtime/os_linux.vare runtime/panic.vare runtime/place.vare runtime/poison_freestanding.vare runtime/poison_libc.vare runtime/poison_linux.vare runtime/print.vare runtime/process_hosted.vare runtime/process_libc.vare runtime/process_linux.vare runtime/profile_hosted.vare runtime/profile_libc.vare runtime/profile_linux.vare runtime/program_hosted.vare runtime/random_freestanding.vare runtime/random_hosted.vare runtime/random_libc.vare runtime/random_linux.vare runtime/reflect.vare runtime/route.vare runtime/runtime.vare runtime/shape.vare runtime/signal_hosted.vare runtime/signal_libc.vare runtime/signal_linux.vare runtime/signal_linux_amd64.s runtime/start_freestanding.vare runtime/start_hosted.vare runtime/start_linux_amd64.s runtime/string.vare runtime/sys_linux_amd64.s runtime/thread.vare runtime/thread_freestanding.vare runtime/thread_hosted.vare runtime/thread_linux_amd64.s runtime/thread_signals_linux_amd64.s runtime/time_hosted.vare
+//go:embed runtime/alloc.vare runtime/arena.vare runtime/asanroute_libc.vare runtime/call.vare runtime/call_amd64.s runtime/call_arm64.s runtime/closure.vare runtime/complex.vare runtime/consts_darwin.vare runtime/consts_linux.vare runtime/consts_linux_amd64.vare runtime/consts_linux_arm64.vare runtime/context.vare runtime/cover.vare runtime/cover_hosted.vare runtime/dynamic.vare runtime/errjson.vare runtime/error.vare runtime/evidence.vare runtime/evidence_freestanding.vare runtime/evidence_hosted.vare runtime/file_hosted.vare runtime/giveback.vare runtime/hash.vare runtime/heap_sys_linux.vare runtime/iface.vare runtime/jump.vare runtime/kernel_hosted_linux.vare runtime/leaf.vare runtime/map.vare runtime/match.vare runtime/mem_freestanding.vare runtime/memory_hosted.vare runtime/net_hosted.vare runtime/net_libc.vare runtime/net_libc_darwin.vare runtime/net_libc_linux.vare runtime/net_sys_linux.vare runtime/os_freestanding.vare runtime/os_libc.vare runtime/os_libc_darwin.vare runtime/os_libc_darwin_amd64.vare runtime/os_libc_darwin_arm64.vare runtime/os_libc_linux.vare runtime/os_sys_linux.vare runtime/page_sys_linux_amd64.vare runtime/page_sys_linux_arm64.vare runtime/panic.vare runtime/panic_freestanding.vare runtime/panic_freestanding_amd64.s runtime/panic_hosted.vare runtime/place.vare runtime/poison_freestanding.vare runtime/poison_libc.vare runtime/poison_sys_linux.vare runtime/print.vare runtime/process_hosted.vare runtime/process_libc.vare runtime/process_libc_darwin.vare runtime/process_libc_linux.vare runtime/process_sys_linux.vare runtime/profile_hosted.vare runtime/profile_hosted_amd64.vare runtime/profile_hosted_arm64.vare runtime/profile_libc.vare runtime/profile_libc_darwin.vare runtime/profile_libc_linux.vare runtime/profile_sys_linux.vare runtime/program_hosted.vare runtime/random_freestanding.vare runtime/random_hosted.vare runtime/random_libc_darwin.vare runtime/random_libc_linux.vare runtime/random_sys_linux.vare runtime/reflect.vare runtime/route.vare runtime/runtime.vare runtime/shape.vare runtime/signal_hosted.vare runtime/signal_libc.vare runtime/signal_libc_darwin.vare runtime/signal_libc_linux.vare runtime/signal_sys_linux.vare runtime/signal_sys_linux_amd64.s runtime/signal_sys_linux_arm64.s runtime/stack_hosted.vare runtime/start_freestanding.vare runtime/start_hosted.vare runtime/start_sys_linux_amd64.s runtime/start_sys_linux_arm64.s runtime/startup.vare runtime/string.vare runtime/sys_sys_linux_amd64.s runtime/sys_sys_linux_arm64.s runtime/sysnum_linux_amd64.vare runtime/sysnum_linux_arm64.vare runtime/thread.vare runtime/thread_freestanding.vare runtime/thread_hosted.vare runtime/thread_signals_sys_linux_amd64.s runtime/thread_signals_sys_linux_arm64.s runtime/thread_sys_linux_amd64.s runtime/thread_sys_linux_arm64.s runtime/time_hosted.vare runtime/types_darwin.vare runtime/types_darwin_amd64.vare runtime/types_darwin_arm64.vare runtime/types_linux.vare runtime/types_linux_amd64.vare runtime/types_linux_arm64.vare
 //go:embed runtime/pprof/build.vare runtime/pprof/heap.vare runtime/pprof/pprof.vare runtime/pprof/proto.vare
 //go:embed simd/crypto.vare simd/simd.vare
 //go:embed slices/simd.vare slices/slices.vare slices/sort.vare slices/vectors.vare slices/zsortanyfunc.vare slices/zsortordered.vare
@@ -192,7 +192,7 @@ import "embed"
 //go:embed unsafe/unsafe.vare
 //go:embed vare/ast/ast.vare vare/ast/clone.vare vare/ast/doc.vare vare/ast/dump.vare vare/ast/walk.vare
 //go:embed vare/doc/doc.vare vare/doc/memory.vare
-//go:embed vare/load/load.vare vare/load/memory.vare vare/load/patterns.vare vare/load/tests.vare
+//go:embed vare/load/constraint.vare vare/load/files.vare vare/load/host_amd64.vare vare/load/host_arm64.vare vare/load/load.vare vare/load/memory.vare vare/load/patterns.vare vare/load/target.vare vare/load/tests.vare
 //go:embed vare/mod/dir.vare vare/mod/hash.vare vare/mod/modfile.vare vare/mod/semver.vare
 //go:embed vare/parser/decl.vare vare/parser/doc.vare vare/parser/expr.vare vare/parser/memory.vare vare/parser/parser.vare vare/parser/stmt.vare vare/parser/type.vare
 //go:embed vare/printer/comments.vare vare/printer/imports.vare vare/printer/nodes.vare vare/printer/printer.vare vare/printer/simd.vare

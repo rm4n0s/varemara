@@ -1,0 +1,269 @@
+Step 36.3: the native backend for arm64: numbers, calls and control flow
+========================================================================
+
+1. A program, its code for arm64, and the run in the emulator:
+
+   package main
+   
+   func fib(n int) int {
+   	if n < 2 {
+   		return n
+   	}
+   	return fib(n-1) + fib(n-2)
+   }
+   
+   func main() {
+   	println("fib", fib(20))
+   	list := []int{1, 2, 3}
+   	println(list[fib(4)])
+   }
+
+   $ ./varemara build -backend native -target linux/arm64 -o hello-arm64 ./hello
+   $ file hello-arm64
+   hello-arm64: ELF 64-bit LSB executable, ARM aarch64, version 1 (SYSV), statically linked, not stripped
+   $ llvm-objdump -d --disassemble-symbols=main_fib hello-arm64
+   0000000000404350 <main_fib>:
+     404350:      	sub	sp, sp, #0x50
+     404354:      	stp	x29, x30, [sp]
+     404358:      	mov	x29, sp
+     40435c:      	str	x0, [x29, #0x10]
+     404360:      	str	x1, [x29, #0x18]
+     404364:      	stp	xzr, xzr, [x29, #0x20]
+     404368:      	ldr	x0, [x29, #0x10]
+     40436c:      	ldr	x0, [x0]
+     404370:      	str	x0, [x29, #0x20]
+     404374:      	adrp	x2, 0x414000 <vr_memcmp+0xf568>
+     404378:      	add	x2, x2, #0xfb8
+     40437c:      	str	x2, [x29, #0x28]
+     404380:      	ldr	x0, [x29, #0x10]
+     404384:      	add	x2, x29, #0x20
+     404388:      	str	x2, [x0]
+     40438c:      	ldr	x0, [x29, #0x18]
+     404390:      	cmp	x0, #0x2
+     404394:      	b.ge	0x4043b4 <main_fib+0x64>
+     404398:      	ldr	x0, [x29, #0x10]
+     40439c:      	ldr	x2, [x29, #0x20]
+     4043a0:      	str	x2, [x0]
+     4043a4:      	ldr	x0, [x29, #0x18]
+     4043a8:      	ldp	x29, x30, [x29]
+     4043ac:      	add	sp, sp, #0x50
+     4043b0:      	ret
+     4043b4:      	ldr	x0, [x29, #0x18]
+     4043b8:      	sub	x0, x0, #0x1
+     4043bc:      	str	x0, [x29, #0x40]
+     4043c0:      	ldr	x0, [x29, #0x10]
+     4043c4:      	ldr	x1, [x29, #0x40]
+     4043c8:      	bl	0x404350 <main_fib>
+     4043cc:      	str	x0, [x29, #0x30]
+     4043d0:      	ldr	x0, [x29, #0x18]
+     4043d4:      	sub	x0, x0, #0x2
+     4043d8:      	str	x0, [x29, #0x40]
+     4043dc:      	ldr	x0, [x29, #0x10]
+     4043e0:      	ldr	x1, [x29, #0x40]
+     4043e4:      	bl	0x404350 <main_fib>
+     4043e8:      	str	x0, [x29, #0x38]
+     4043ec:      	ldr	x0, [x29, #0x10]
+     4043f0:      	ldr	x2, [x29, #0x20]
+     4043f4:      	str	x2, [x0]
+     4043f8:      	ldr	x0, [x29, #0x30]
+     4043fc:      	ldr	x1, [x29, #0x38]
+     404400:      	add	x0, x0, x1
+     404404:      	ldp	x29, x30, [x29]
+     404408:      	add	sp, sp, #0x50
+     40440c:      	ret
+   $ ./varemara run -backend native -target linux/arm64 ./hello
+   fib 6765
+   panic: index out of range [3] with length 3
+   route: main
+
+2. Every operation on every type of integers and floats, for pairs of limits, beside what Go
+   works out; the programs of the tests of the x86-64 backend, whose results are the same on both
+   processors; the long frames and jumps:
+
+   --- PASS: TestARM64Frames
+       --- PASS: TestARM64Frames/a_frame_of_3_KB
+       --- PASS: TestARM64Frames/a_frame_of_40_KB
+       --- PASS: TestARM64Frames/100_arguments
+       --- PASS: TestARM64Frames/the_first_4_of_8_bytes_behind_an_index
+       --- PASS: TestARM64Frames/two_sides_that_both_need_work
+       --- PASS: TestARM64Frames/a_call_behind_one_of_a_large_frame
+       --- PASS: TestARM64Frames/a_jump_over_1_MB
+   --- PASS: TestARM64Zero
+   --- PASS: TestARM64Convention
+   --- PASS: TestARM64Bits
+   --- PASS: TestARM64Errors
+   --- PASS: TestCode
+       --- PASS: TestCode/recursion
+       --- PASS: TestCode/arguments
+       --- PASS: TestCode/loops
+       --- PASS: TestCode/struct_sizes
+       --- PASS: TestCode/large_parameters
+       --- PASS: TestCode/arrays
+       --- PASS: TestCode/pointers
+       --- PASS: TestCode/function_values
+       --- PASS: TestCode/conditions
+       --- PASS: TestCode/several_results
+       --- PASS: TestCode/zero
+       --- PASS: TestCode/a_large_frame
+       --- PASS: TestCode/large_on_the_stack
+       --- PASS: TestCode/interfaces
+       --- PASS: TestCode/closures
+       --- PASS: TestCode/packed
+   --- PASS: TestFloats
+       --- PASS: TestFloats/float32
+       --- PASS: TestFloats/float64
+   --- PASS: TestFloatCalls
+   --- PASS: TestIntegers
+       --- PASS: TestIntegers/int8
+       --- PASS: TestIntegers/int16
+       --- PASS: TestIntegers/int32
+       --- PASS: TestIntegers/int64
+       --- PASS: TestIntegers/uint8
+       --- PASS: TestIntegers/uint16
+       --- PASS: TestIntegers/uint32
+       --- PASS: TestIntegers/uint64
+   PASS
+   ok  	github.com/rm4n0s/varemara/internal/native
+
+3. The test programs of M3, and those with vectors, in the emulator:
+
+   --- PASS: TestRun/programs/24.2-constant-wrap/native-arm64
+   --- PASS: TestRun/programs/24.2-memory/native-arm64
+   --- PASS: TestRun/programs/24.2-operators/native-arm64
+   --- PASS: TestRun/programs/24.2-panic-assign/native-arm64
+   --- PASS: TestRun/programs/24.2-panic-index/native-arm64
+   --- PASS: TestRun/programs/24.2-panic-load/native-arm64
+   --- PASS: TestRun/programs/24.2-panic-shift/native-arm64
+   --- PASS: TestRun/programs/24.2-panic-store/native-arm64
+   --- PASS: TestRun/programs/24.2-values/native-arm64
+   --- PASS: TestRun/programs/3.4-divide/native-arm64
+   --- PASS: TestRun/programs/3.4-hello/native-arm64
+   --- PASS: TestRun/programs/3.4-index/native-arm64
+   --- PASS: TestRun/programs/3.4-panic/native-arm64
+   --- PASS: TestRun/programs/3.4-print-kinds/native-arm64
+   --- PASS: TestRun/programs/3.4-unsafe/native-arm64
+   --- PASS: TestRun/programs/3.5-address-nil/native-arm64
+   --- PASS: TestRun/programs/3.5-bounds/native-arm64
+   --- PASS: TestRun/programs/3.5-convert-floats/native-arm64
+   --- PASS: TestRun/programs/3.5-convert-ints/native-arm64
+   --- PASS: TestRun/programs/3.5-divide/native-arm64
+   --- PASS: TestRun/programs/3.5-divide-zero-constant/native-arm64
+   --- PASS: TestRun/programs/3.5-divide-zero-unsigned/native-arm64
+   --- PASS: TestRun/programs/3.5-floats/native-arm64
+   --- PASS: TestRun/programs/3.5-index-array/native-arm64
+   --- PASS: TestRun/programs/3.5-index-increment/native-arm64
+   --- PASS: TestRun/programs/3.5-index-negative/native-arm64
+   --- PASS: TestRun/programs/3.5-index-nested/native-arm64
+   --- PASS: TestRun/programs/3.5-index-slice/native-arm64
+   --- PASS: TestRun/programs/3.5-index-store/native-arm64
+   --- PASS: TestRun/programs/3.5-index-uint64/native-arm64
+   --- PASS: TestRun/programs/3.5-index-uint8/native-arm64
+   --- PASS: TestRun/programs/3.5-order/native-arm64
+   --- PASS: TestRun/programs/3.5-padding/native-arm64
+   --- PASS: TestRun/programs/3.5-remainder-zero/native-arm64
+   --- PASS: TestRun/programs/3.5-shift-negative/native-arm64
+   --- PASS: TestRun/programs/3.5-shift-negative-right/native-arm64
+   --- PASS: TestRun/programs/3.5-shifts/native-arm64
+   --- PASS: TestRun/programs/3.5-slice-array/native-arm64
+   --- PASS: TestRun/programs/3.5-slice-high/native-arm64
+   --- PASS: TestRun/programs/3.5-slice-low/native-arm64
+   --- PASS: TestRun/programs/3.5-slice-max/native-arm64
+   --- PASS: TestRun/programs/3.5-slice-negative/native-arm64
+   --- PASS: TestRun/programs/3.5-wrap/native-arm64
+   --- PASS: TestRun/programs/3.5-zero/native-arm64
+   --- SKIP: TestRun/programs/3.4-extern/native-arm64
+
+4. What is refused:
+
+   $ ./varemara build -backend native -target linux/arm64 -checked ./hello
+   varemara: the checked mode of the native backend knows amd64 only; build through C (-backend c), which is checked on every target
+     route: dispatch->cmdBuild->runBuild->Build->Options.checkARM64.NotImplemented
+   $ ./varemara build -backend native -target linux/arm64 -lib static -o x.a ./hello
+   varemara: the native backend makes no library for arm64 yet: build it through C (-backend c)
+     route: dispatch->cmdBuild->runBuild->Build->Options.checkARM64.NotImplemented
+   $ ./varemara build -backend native -target linux/arm64 -debug -o x ./hello
+   varemara: the native backend writes no debug information for arm64 yet: leave out -debug, or build through C (-backend c)
+     route: dispatch->cmdBuild->runBuild->Build->Options.checkARM64.NotImplemented
+
+5. No byte of a program for x86-64 changed: every program of testdata/run and examples built by the
+   compiler of step 36.2 and by the one with the shared parts taken out:
+
+   620 programs, 0 differ, 1 do not build natively
+
+6. Breakages: each change is made, the test that should see it runs, and the change is
+   taken back. Each one makes a test fail.
+
+    1. a sum of small integers is not extended again
+       noticed: --- FAIL: TestIntegers (2.93s)
+    2. a remainder is the quotient
+       noticed: --- FAIL: TestIntegers (2.62s)
+    3. a division without a sign has one
+       noticed: --- FAIL: TestIntegers (2.23s)
+    4. a shift by 64 and more is one by its low bits
+       noticed: --- FAIL: TestIntegers (3.36s)
+    5. a signed shift by 64 and more too
+       noticed: --- FAIL: TestIntegers (2.38s)
+    6. less is less or equal
+       noticed: --- FAIL: TestIntegers (3.32s)
+    7. numbers without a sign are compared as with one
+       noticed: --- FAIL: TestIntegers (2.36s)
+    8. two values that wait come back the wrong way around
+       noticed: --- FAIL: TestARM64Frames (2.68s)
+    9. BitLen of 0 is 64
+       noticed: --- FAIL: TestARM64Bits (0.07s)
+   10. an index with a distance forgets the distance
+       noticed: --- FAIL: TestCode (1.52s)
+   11. an index of 8 bytes is taken for one of any width
+       noticed: --- FAIL: TestARM64Frames (1.04s)
+   12. the loop of a copy leaves the rest
+       noticed: --- FAIL: TestCode (0.95s)
+   13. a small copy leaves the last byte
+       noticed: --- FAIL: TestCode (1.30s)
+   14. the loop that zeroes leaves the rest
+       noticed: --- FAIL: TestARM64Frames (1.96s)
+   15. variables do not start as zero
+       noticed: --- FAIL: TestARM64Zero (0.04s)
+   16. a changed large parameter is not copied
+       noticed: --- FAIL: TestCode (0.49s)
+   17. the ninth argument is lost
+       noticed: --- FAIL: TestCode (1.68s)
+   18. the address of a large result is taken for the third argument
+       noticed: --- FAIL: TestCode (2.15s)
+   19. a frame above 4 KB has the short start
+       noticed: --- FAIL: TestARM64Frames (62.63s)
+   20. many arguments on the stack have it too
+       noticed: --- FAIL: TestARM64Frames (2.28s)
+   21. the large frame gives the stack back in the wrong place
+       noticed: --- FAIL: TestARM64Frames (2.48s)
+   22. a jump that does not reach is not written again
+       noticed: --- FAIL: TestARM64Frames (1.49s)
+   23. a jump over a jump goes the wrong way
+       noticed: --- FAIL: TestARM64Frames (2.18s)
+   24. a float compared with a NaN is less
+       noticed: --- FAIL: TestFloats (1.02s)
+   25. a float that does not fit int8 wraps around
+       noticed: --- FAIL: TestFloats (1.03s)
+   26. uint64 becomes a float as a number with a sign
+       noticed: --- FAIL: TestFloats (1.37s)
+   27. the negation of a float is 0 minus it
+       noticed: --- FAIL: TestFloats (0.96s)
+   28. the ninth float goes into a register
+       noticed: --- FAIL: TestARM64Convention (0.03s)
+   29. a call through a pointer calls what is in the register from before
+       noticed: --- FAIL: TestCode (1.05s)
+   30. the result of a call is not stored
+       noticed: --- FAIL: TestCode (0.67s)
+   31. a value that is passed is changed by the call
+       noticed: --- FAIL: TestCode (0.56s)
+   32. the program for arm64 is written for x86-64
+       noticed: --- FAIL: TestARM64Frames (0.63s)
+   33. a call that does not reach is taken as it is
+       noticed: --- FAIL: TestARM64Errors (0.33s)
+   34. the cache has one place for all targets
+       noticed: --- FAIL: TestCacheOfTargets (0.26s)
+   35. -checked is not refused
+       noticed: --- FAIL: TestNativeARM64Refused (0.26s)
+   36. a program with C is not refused
+       noticed: --- FAIL: TestNativeARM64Refused (0.72s)
+   37. the vectors are left as they are
+       noticed: --- FAIL: TestRun (5.78s)

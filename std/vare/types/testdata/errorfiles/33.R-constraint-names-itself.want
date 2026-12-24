@@ -1,0 +1,152 @@
+package main 14 names
+Box	type Box	generic type Box
+Chain	type Chain	generic type Chain
+Gift	type Gift	generic type Gift
+Keep	type Keep	generic type Keep
+Linker	type Linker	main.Linker = interface{Link(next *main.Chain[*main.Node])}
+Marker	type Marker	main.Marker = interface{Mark(in *main.Set[*main.Pen])}
+Node	type Node	main.Node = struct{}
+Only	type Only	main.Only = struct{keep *main.Keep[int]}
+Outer	type Outer	main.Outer = interface{int; Put(b main.Box[string])}
+Part	type Part	main.Part = interface{Give(g main.Gift[bool])}
+Pen	type Pen	main.Pen = struct{}
+Set	type Set	generic type Set
+Whole	type Whole	main.Whole = interface{main.Part}
+main	function main	func()
+recorded: 32 defs, 24 uses, 52 types, 7 scopes, 0 initializers
+types
+00006:0013	interface{Link(next *Chain[*Node])}	type	interface{Link(next *main.Chain[*main.Node])}
+00007:0006	func(next *Chain[*Node])	type	func(next *main.Chain[*main.Node])
+00007:0012	*Chain[*Node]	type	*main.Chain[*main.Node]
+00007:0013	Chain	type	generic type Chain
+00007:0013	Chain[*Node]	type	main.Chain[*main.Node]
+00007:0019	*Node	type	*main.Node
+00007:0020	Node	type	main.Node
+00010:0014	Linker	type	main.Linker
+00010:0022	struct{first T}	type	struct{first *main.Node}
+00010:0036	T	type	*main.Node
+00012:0011	struct{}	type	struct{}
+00015:0013	interface{Mark(in *Set[*Pen])}	type	interface{Mark(in *main.Set[*main.Pen])}
+00016:0006	func(in *Set[*Pen])	type	func(in *main.Set[*main.Pen])
+00016:0010	*Set[*Pen]	type	*main.Set[*main.Pen]
+00016:0011	Set	type	generic type Set
+00016:0011	Set[*Pen]	type	main.Set[*main.Pen]
+00016:0015	*Pen	type	*main.Pen
+00016:0016	Pen	type	main.Pen
+00019:0012	Marker	type	main.Marker
+00019:0020	struct{of T}	type	struct{of *main.Pen}
+00019:0031	T	type	*main.Pen
+00021:0010	struct{}	type	struct{}
+00023:0009	*Pen	type	*main.Pen
+00023:0010	Pen	type	main.Pen
+00023:0022	int	type	int
+00026:0012	interface{Put(b Box[string]); int}	type	interface{int; Put(b main.Box[string])}
+00027:0005	func(b Box[string])	type	func(b main.Box[string])
+00027:0008	Box	type	generic type Box
+00027:0008	Box[string]	type	main.Box[string]
+00027:0012	string	type	string
+00028:0002	int	type	int
+00031:0012	Outer	type	main.Outer
+00031:0019	struct{v T}	type	struct{v string}
+00031:0029	T	type	string
+00034:0011	interface{Give(g Gift[bool])}	type	interface{Give(g main.Gift[bool])}
+00035:0006	func(g Gift[bool])	type	func(g main.Gift[bool])
+00035:0009	Gift	type	generic type Gift
+00035:0009	Gift[bool]	type	main.Gift[bool]
+00035:0014	bool	type	bool
+00038:0012	interface{Part}	type	interface{main.Part}
+00039:0002	Part	type	main.Part
+00042:0013	Whole	type	main.Whole
+00042:0020	struct{v T}	type	struct{v bool}
+00042:0030	T	type	bool
+00045:0011	struct{keep *Keep[int]}	type	struct{keep *main.Keep[int]}
+00045:0024	*Keep[int]	type	*main.Keep[int]
+00045:0025	Keep	type	generic type Keep
+00045:0025	Keep[int]	type	main.Keep[int]
+00045:0030	int	type	int
+00047:0013	Only	type	main.Only
+00047:0019	struct{v T}	type	struct{v int}
+00047:0029	T	type	int
+defs
+00004:0009	main	-
+00006:0006	Linker	type Linker	main.Linker
+00007:0002	Link	function Link	func(next *main.Chain[*main.Node])
+00007:0007	next	variable next	*main.Chain[*main.Node]
+00010:0006	Chain	type Chain	generic type Chain
+00010:0030	first	field first	*main.Node
+00012:0006	Node	type Node	main.Node
+00015:0006	Marker	type Marker	main.Marker
+00016:0002	Mark	function Mark	func(in *main.Set[*main.Pen])
+00016:0007	in	variable in	*main.Set[*main.Pen]
+00019:0006	Set	type Set	generic type Set
+00019:0028	of	field of	*main.Pen
+00021:0006	Pen	type Pen	main.Pen
+00023:0007	p	variable p	*main.Pen
+00023:0015	Mark	function Mark	func(n int)
+00023:0020	n	variable n	int
+00026:0006	Outer	type Outer	main.Outer
+00027:0002	Put	function Put	func(b main.Box[string])
+00027:0006	b	variable b	main.Box[string]
+00031:0006	Box	type Box	generic type Box
+00031:0027	v	field v	string
+00034:0006	Part	type Part	main.Part
+00035:0002	Give	function Give	func(g main.Gift[bool])
+00035:0007	g	variable g	main.Gift[bool]
+00038:0006	Whole	type Whole	main.Whole
+00042:0006	Gift	type Gift	generic type Gift
+00042:0028	v	field v	bool
+00045:0006	Only	type Only	main.Only
+00045:0019	keep	field keep	*main.Keep[int]
+00047:0006	Keep	type Keep	generic type Keep
+00047:0027	v	field v	int
+00049:0006	main	function main	func()
+uses
+00007:0013	Chain	type Chain	00010:0006
+00007:0020	Node	type Node	00012:0006
+00010:0014	Linker	type Linker	00006:0006
+00010:0036	T	type T	00010:0012
+00016:0011	Set	type Set	00019:0006
+00016:0016	Pen	type Pen	00021:0006
+00019:0012	Marker	type Marker	00015:0006
+00019:0031	T	type T	00019:0010
+00023:0010	Pen	type Pen	00021:0006
+00023:0022	int	type int	-
+00027:0008	Box	type Box	00031:0006
+00027:0012	string	type string	-
+00028:0002	int	type int	-
+00031:0012	Outer	type Outer	00026:0006
+00031:0029	T	type T	00031:0010
+00035:0009	Gift	type Gift	00042:0006
+00035:0014	bool	type bool	-
+00039:0002	Part	type Part	00034:0006
+00042:0013	Whole	type Whole	00038:0006
+00042:0030	T	type T	00042:0011
+00045:0025	Keep	type Keep	00047:0006
+00045:0030	int	type int	-
+00047:0013	Only	type Only	00045:0006
+00047:0029	T	type T	00047:0011
+selections
+routes
+slicelits
+implicits
+captures
+instances
+generics
+Box	type
+Box	instance	main.Box[string]	struct{v string}
+Chain	type
+Chain	instance	main.Chain[*main.Node]	struct{first *main.Node}
+Gift	type
+Gift	instance	main.Gift[bool]	struct{v bool}
+Keep	type
+Keep	instance	main.Keep[int]	struct{v int}
+Set	type
+Set	instance	main.Set[*main.Pen]	struct{of *main.Pen}
+initorder
+---
+../../../testdata/errors/33.R-constraint-names-itself.vare:7:13: *Node does not satisfy Linker (missing method Link)
+../../../testdata/errors/33.R-constraint-names-itself.vare:16:11: *Pen does not satisfy Marker (wrong type for method Mark: have func(n int), want func(in *main.Set[*main.Pen]))
+../../../testdata/errors/33.R-constraint-names-itself.vare:27:8: string does not satisfy Outer (string missing in int)
+../../../testdata/errors/33.R-constraint-names-itself.vare:35:9: bool does not satisfy Whole (missing method Give)
+../../../testdata/errors/33.R-constraint-names-itself.vare:45:25: int does not satisfy Only (int missing in Only)
+exit 1

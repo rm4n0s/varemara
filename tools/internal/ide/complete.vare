@@ -432,9 +432,20 @@ func (snap *Snapshot) RenameProblem(decl scanner.Pos, name string) string {
 	if obj.Name() == name {
 		return ""
 	}
+	if name == "_" {
+		return "\"_\" names nothing: what is called so cannot be used"
+	}
 	if parent := obj.Parent(); parent != nil {
 		if other := parent.Lookup(name); other != nil {
 			return strings.Concat(ta, name, " is declared already in the scope of ", obj.Name(), " at ", snap.place(other.Pos()))
+		}
+		// The imports of a file are in a scope of the file, below the one of the package.
+		if obj.Pkg() != nil && parent == obj.Pkg().Scope() {
+			for i := 0; i < parent.NumChildren(); i++ {
+				if other := parent.Child(i).Lookup(name); other != nil {
+					return strings.Concat(ta, name, " is the name of an import at ", snap.place(other.Pos()))
+				}
+			}
 		}
 	} else if snap.hasMember(obj, name) {
 		return strings.Concat(ta, "the type of ", obj.Name(), " has a field or method ", name, " already")
@@ -458,10 +469,21 @@ func (snap *Snapshot) RenameProblem(decl scanner.Pos, name string) string {
 			}
 			continue
 		}
+		if snap.fieldBeside(use, name) {
+			// The name of a type in a struct is the name of an embedded field too.
+			return strings.Concat(ta, "the struct at ", snap.place(use), " has a field ", name, " already")
+		}
 		if scope := innermost(tree, info, use); scope != nil {
 			if _, other := scope.LookupParent(name, use); other != nil {
 				return strings.Concat(ta, name, " is declared already in a scope of the use at ", snap.place(use))
 			}
+		}
+	}
+	// A name of a scope around the declaration may be used in its scope, also where the
+	// declaration is not: that use would be one of the declaration then.
+	if parent := obj.Parent(); parent != nil {
+		if _, other := parent.LookupParent(name, decl); other != nil {
+			return strings.Concat(ta, name, " is declared already in a scope around ", obj.Name())
 		}
 	}
 	return ""
@@ -476,6 +498,9 @@ func (snap *Snapshot) Renamable(obj types.Object) string {
 	}
 	if !obj.Pos().IsValid() || obj.Pkg() == nil {
 		return strings.Concat(ta, obj.Name(), " is declared by the language")
+	}
+	if v, isVar := obj.(*types.Var); isVar && v.IsField() && v.Embedded() {
+		return strings.Concat(ta, obj.Name(), " is an embedded field, which has the name of its type: rename the type")
 	}
 	if tree, _ := snap.fileAt(obj.Pos()); tree != nil {
 		if p := snap.packageOf(tree); p != nil && p.Std {
@@ -496,26 +521,36 @@ func (snap *Snapshot) hasMember(obj types.Object, name string) bool {
 		}
 		return false
 	}
-	tree, _ := snap.fileAt(obj.Pos())
+	return snap.fieldBeside(obj.Pos(), name)
+}
+
+// fieldBeside reports whether the position pos is the name of a field, an embedded one too, of a
+// struct that has another field called name.
+//
+// vet:borrow name
+func (snap *Snapshot) fieldBeside(pos scanner.Pos, name string) bool {
+	tree, _ := snap.fileAt(pos)
 	if tree == nil {
 		return false
 	}
 	found := false
 	ast.Inspect(tree, func(n ast.Node) bool {
-		if found || n == nil || obj.Pos() < n.Pos() || obj.Pos() > n.End() {
+		if found || n == nil || pos < n.Pos() || pos > n.End() {
 			return false
 		}
 		if st, ok := n.(*ast.StructType); ok && st.Fields != nil {
 			for _, f := range st.Fields.List {
+				declares := len(f.Names) == 0 && embeddedPos(f.Type) == pos
 				for _, id := range f.Names {
-					if id.Pos() == obj.Pos() {
-						for _, g := range st.Fields.List {
-							for _, other := range g.Names {
-								if other.Name == name {
-									found = true
-								}
-							}
-						}
+					declares = declares || id.Pos() == pos
+				}
+				if !declares {
+					continue
+				}
+				for _, g := range st.Fields.List {
+					found = found || len(g.Names) == 0 && recvName(g.Type) == name
+					for _, other := range g.Names {
+						found = found || other.Name == name
 					}
 				}
 			}

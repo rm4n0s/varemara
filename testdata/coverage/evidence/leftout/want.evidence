@@ -1,0 +1,11 @@
+varemara-evidence 1
+build *
+source *
+package example.org/evidence/leftout
+start 1 0 0 TestTwice
+fail 1 example.org/evidence/leftout:inner:Inner example.org/evidence/leftout/leftout_test.vare:9 main:main testing:Main testing:T.guarded testing:T.within testing:T.run example.org/evidence/leftout:TestTwice example.org/evidence/leftout:outer example.org/evidence/leftout:inner
+exit 1 example.org/evidence/leftout:inner:Inner example.org/evidence/leftout/leftout_test.vare:9 example.org/evidence/leftout:inner
+fail 1 example.org/evidence/leftout:broken:Broken example.org/evidence/leftout/leftout_test.vare:7 main:main testing:Main testing:T.guarded testing:T.within testing:T.run example.org/evidence/leftout:TestTwice example.org/evidence/leftout:outer example.org/evidence/leftout:outer.func1 example.org/evidence/leftout:broken
+end 1 pass
+dropped 6
+done

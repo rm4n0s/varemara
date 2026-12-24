@@ -17,7 +17,7 @@ import (
 // format and nothing else.
 
 // fileHead is the first line of a file, with the version of the format.
-const fileHead = "varemara lowered 1"
+const fileHead = "varemara lowered 2"
 
 // The words that stand for a type; a struct with such a name is quoted.
 var typeWords = map[string]Type{
@@ -130,6 +130,21 @@ func isWord(c byte) bool {
 
 func (f *fileWriter) program(p *Program) {
 	f.line(fileHead)
+	if p.Origin.Target != "" {
+		f.line("target ", strconv.QuoteToASCII(p.Origin.Target))
+	}
+	if p.Origin.Entry != "" {
+		f.line("entry ", strconv.QuoteToASCII(p.Origin.Entry))
+	}
+	if p.Origin.Base != 0 {
+		f.line("base ", strconv.FormatUint(p.Origin.Base, 10))
+	}
+	if p.Origin.Sanitizer != "" {
+		f.line("sanitize ", strconv.QuoteToASCII(p.Origin.Sanitizer))
+	}
+	for _, name := range p.Origin.Files {
+		f.line("written ", strconv.QuoteToASCII(name))
+	}
 	for _, file := range f.set.Files() {
 		// The set of a test has some files twice: the package, and the package
 		// with its tests.
@@ -342,6 +357,10 @@ func (f *fileWriter) stmt(s Stmt) {
 		f.dst(s.Dst)
 		f.put("atomic ", atomicWords[s.Op])
 		f.args(append([]Expr{s.Addr}, s.Args...))
+	case *NilCheck:
+		f.put("notnil ")
+		f.expr(s.Ptr)
+		f.placeNumber(s.Place)
 	case *If:
 		f.put("if ")
 		f.expr(s.Cond)
@@ -377,10 +396,18 @@ func (f *fileWriter) stmt(s Stmt) {
 	case *Panic:
 		f.put("panic ", s.Kind.String())
 		f.args(s.Args)
+		f.placeNumber(s.Place)
 	default:
 		f.lack("a statement of vectors")
 	}
 	f.end(s.Pos())
+}
+
+// placeNumber writes the number of the place of a panic, and nothing for 0.
+func (f *fileWriter) placeNumber(n int) {
+	if n != 0 {
+		f.put(" at ", strconv.Itoa(n))
+	}
 }
 
 // dst writes the place that a statement stores in, and nothing for nil.

@@ -1,0 +1,116 @@
+Step 32.6: the end of the milestone of the supply chain
+======================================================
+
+The commits of the milestones M30 to M36 were still being put behind each other when this
+was made: the commits that are named below are those of that day. M32 stands behind M30
+and M31 here.
+
+1. The compiler that scripts/build.sh made from this step, a program with its manifest, and
+   the check of that before and after a change of the source:
+
+   $ varemara version -v
+   varemara 0.12.2
+   commit: be7d2f27803d32e53f4105146009df32c6412e05 (no changes)
+   built with: go1.27.3 linux/amd64, -trimpath, CGO_ENABLED=0
+   this file: sha256 224bd9dc8d49c8d5b6e44840106cef4e6b01aa40742f46cb1086dd10fce16b0f
+   library: sha256 a34971913481a385bc6faf15ae8435c1d82edf9a91df12f196c95fadbeb4ff90 (std, inside the compiler)
+   backends and their targets:
+     native: linux/amd64, freestanding/amd64
+     c (through gcc or clang): linux/amd64, freestanding/amd64
+   $ varemara build -checked -v -manifest hello.json -o hello .
+   backend: native
+   checked: 89 functions, 80 tables of data, 1 entry: shown equal to the lowered form (varecheck 0.12.2)
+   taken as written: 2 assembly files of std/runtime
+   $ varemara manifest check hello.json; echo $?
+   0
+   $ sed -i 's/hello"/hallo"/' main.vare
+   $ varemara manifest check hello.json; echo $?
+   differs: input main.vare: 7a92ac90d00021672681aa284b6a20131cd4446c65b27ee2613e11d2b947bb4a in the manifest, b698feee445f6efcce082be474e9fc7dde8427ca5173bfbc38f849f04c6e14a8 now
+   differs: output hello: 269a4b81684383a2e7409e0a6c4827ff929b40eb2ab35ef11314afb8f07d4e56 in the manifest, bb9bc02bbb305a6e529dda5b4c74c13472b64ff9bd6118b4662644297bbf7d30 now
+   1
+
+   The manifest, without its list of inputs:
+   {
+    "checked": {
+     "by": "varecheck 0.12.2",
+     "entries": 1,
+     "functions": 89,
+     "not_shown": 0,
+     "tables": 80,
+     "taken": [
+      "std/runtime/start_linux_amd64.s",
+      "std/runtime/sys_linux_amd64.s"
+     ]
+    },
+    "command": [
+     "build",
+     "-backend",
+     "native",
+     "-checked",
+     "-o",
+     "hello",
+     "."
+    ],
+    "inputs": "197 files",
+    "modules": [],
+    "outputs": [
+     {
+      "path": "hello",
+      "sha256": "269a4b81684383a2e7409e0a6c4827ff929b40eb2ab35ef11314afb8f07d4e56"
+     }
+    ],
+    "target": "linux/amd64",
+    "tools": [
+     {
+      "name": "varecheck",
+      "path": "<work>/varecheck",
+      "sha256": "7a949dee72cb9f48e1c1b48331f8ca03bfe4987f9c22328c24cacab4bb8d2aad",
+      "version": "varecheck 0.12.2"
+     }
+    ],
+    "varemara": {
+     "commit": "be7d2f27803d32e53f4105146009df32c6412e05 (no changes)",
+     "go": "go1.27.3",
+     "library": "a34971913481a385bc6faf15ae8435c1d82edf9a91df12f196c95fadbeb4ff90",
+     "sha256": "224bd9dc8d49c8d5b6e44840106cef4e6b01aa40742f46cb1086dd10fce16b0f",
+     "version": "0.12.2"
+    }
+   }
+
+2. scripts/ddc.sh over every program of testdata/run and of examples, with go1.27.3 and
+   go1.27.4, before step 31.10 was in front of this one:
+
+   compiler A: go1.27.3, sha256 721d649780d5dc1116a5c236268c47571c18db24cb47cb47dbe184c6660fdb42
+   compiler B: go1.27.4, sha256 94146cc1805134f78b25673a5bf6058be4d67659ab0ec4b8c0cf58c3f5d9ea8f
+   compiler A without Go's optimizer: go1.27.3 -gcflags=all=-N -l, sha256 d7c60ad61904e587dba60a81b25d512729107283b73b47033e20785ed08586e6
+   programs: 649   files compared: 1562 (native executables, C files)   different: 0
+
+   examples/safety came with step 31.10 and is a program without an operating system, as
+   examples/kernel is. The script knew the kernel by its name; it takes every example with
+   a run.sh for such a program now. The two of them:
+
+   compiler A: go1.27.3, sha256 5b94b6faad111bbff4e30fcd569a9caf719e1bf5f711b3171cc55511cd5519bf
+   compiler B: go1.27.4, sha256 d31a3d10f6c470f6a48d7c673186ffaa3fc97344acde62c3911c6aaad5c4e50f
+   compiler A without Go's optimizer: go1.27.3 -gcflags=all=-N -l, sha256 3483092d3c31eed1db1bde3673d6b9746c14069dbcf6935814b43821237b94bb
+   programs: 2   files compared: 6 (native executables, C files)   different: 0
+
+3. The tests of the milestone in internal/e2e over the whole lists (go test -v -run
+   'TestRepro|TestBuildScript|TestRelease|TestTwoToolchainsDiffer'):
+
+   --- PASS: TestBuildScript (59.82s)
+   --- PASS: TestTwoToolchainsDiffer (161.58s)
+   --- PASS: TestRelease (376.40s)
+   --- PASS: TestReleaseVerify (0.85s)
+   --- PASS: TestReleaseRefused (11.19s)
+   --- PASS: TestReleaseSignRefuses (0.26s)
+   --- FAIL: TestReproNative (752.12s)
+   --- FAIL: TestReproC (1432.05s)
+
+   530 ways of building a program passed in the two places. All those that failed were
+   the ones of examples/safety, for the reason of 2: the test built it as a program for
+   Linux. With the test corrected, for that example, the kernel and nothing else (20 ways):
+
+   --- PASS: TestCheckedFile (63.85s)
+   --- PASS: TestReproNative (40.16s)
+   --- PASS: TestReproC (41.87s)
+   ok  	github.com/rm4n0s/varemara/internal/e2e	150.526s

@@ -1,0 +1,77 @@
+package runtime
+
+import "unsafe"
+
+// Sockets for the layer of the C library, what that of macOS has alone: a socket is
+// made or taken first and gets its flags after. A thread that starts a program in
+// between gives it the socket too.
+
+// vet:borrow n
+//
+//vare:extern accept
+//vare:stack 512
+func caccept(fd int32, addr unsafe.Pointer, n *uint32) int32
+
+// vet:borrow name
+//
+//vare:extern if_nametoindex
+//vare:stack 4096
+func cifNametoindex(name *byte) uint32
+
+// vet:borrow name
+//
+//vare:extern if_indextoname
+//vare:stack 4096
+func cifIndextoname(index uint32, name *byte) *byte
+
+// flagged gives the new socket fd its flags: it does not block, it is not for the
+// programs that this one starts, and a send to nobody makes no signal. It closes the
+// socket when it cannot.
+func flagged(fd int32) (int, int) {
+	if fd < 0 {
+		return 0, errno()
+	}
+	one := int32(1)
+	if cfcntl(fd, F_SETFD, FD_CLOEXEC) < 0 || cfcntl(fd, F_SETFL, O_NONBLOCK) < 0 ||
+		csetsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, unsafe.Pointer(&one), 4) < 0 {
+		e := errno()
+		cclose(fd)
+		return 0, e
+	}
+	return int(fd), 0
+}
+
+func osSocket(family, kind, proto int32) (int, int) { return flagged(csocket(family, kind, proto)) }
+
+// osAccept takes a connection. One that the other side has given up already refuses
+// SO_NOSIGPIPE with EINVAL: that is a connection that was aborted.
+//
+// vet:borrow n
+func osAccept(fd int32, addr unsafe.Pointer, n *uint32) (int, int) {
+	conn, e := flagged(caccept(fd, addr, n))
+	if e == EINVAL {
+		e = ECONNABORTED
+	}
+	return conn, e
+}
+
+// osInterfaceIndex returns the number of the network interface with the name, which
+// has a zero behind it, and osInterfaceName writes the name of the one with the
+// number. macOS asks for no socket.
+//
+// vet:borrow name
+func osInterfaceIndex(_ int32, name *[16]byte) (index, errno int) {
+	n := cifNametoindex(&name[0])
+	if n == 0 {
+		return 0, int(*errnoLocation())
+	}
+	return int(n), 0
+}
+
+// vet:borrow name
+func osInterfaceName(_, index int32, name *[16]byte) int {
+	if cifIndextoname(uint32(index), &name[0]) == nil {
+		return errno()
+	}
+	return 0
+}

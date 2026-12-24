@@ -136,23 +136,31 @@ func Call(ff any, t *testing.T, args []testing.FuzzValue) {
 }
 
 // corpusFiles returns the files of the directory dir, by their names: none for
-// a directory that is not there, and none for a file that cannot be read.
-func corpusFiles(dir string) []testing.FuzzFile {
+// a directory that is not there. A directory or a file that cannot be read is
+// an error, whose text it returns, as Go's internal/fuzz.ReadCorpus fails: an input
+// that was kept because it found a mistake must not be left out in silence.
+//
+// vet:borrow dir
+func corpusFiles(dir string) (files []testing.FuzzFile, wrong string) {
 	entries, err := os.ReadDir(dir, context.temp)
-	if err != nil {
-		return nil
+	if os.IsNotExist(err) {
+		return nil, "" // No corpus to read
 	}
-	files := make([dynamic]testing.FuzzFile, 0, len(entries), context.temp)
+	if err != nil {
+		return nil, strings.Concat(context.temp, "reading seed corpus from testdata: ", dir, ": ", err.Message)
+	}
+	list := make([dynamic]testing.FuzzFile, 0, len(entries), context.temp)
 	for _, e := range entries {
 		name := e.Name()
 		if e.IsDir() || strings.HasPrefix(name, ".") {
 			continue
 		}
-		data, err := os.ReadFile(filepath.JoinIn(context.temp, dir, name), context.temp)
+		file := filepath.JoinIn(context.temp, dir, name)
+		data, err := os.ReadFile(file, context.temp)
 		if err != nil {
-			continue
+			return nil, strings.Concat(context.temp, "failed to read corpus file: ", file, ": ", err.Message)
 		}
-		files = append(files, testing.FuzzFile{Name: strings.Clone(name, context.temp), Data: data})
+		list = append(list, testing.FuzzFile{Name: strings.Clone(name, context.temp), Data: data})
 	}
-	return files[:]
+	return list[:], ""
 }

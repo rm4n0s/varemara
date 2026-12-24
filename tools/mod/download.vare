@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"tools/internal/record"
+	"tools/internal/workdir"
 	"vare/mod"
 )
 
@@ -160,13 +161,13 @@ func fetch(h host, m module, sum *mod.Sum, a mem.Allocator) cant PlaceUnwritable
 		defer free(err)
 		fail PlaceUnwritable("the directory of modules cannot be written", dir: parent, text: err.Message)
 	}
-	tmp, err := os.MkdirTemp(parent, ".download-*", a)
+	work, err := workdir.Make(parent, ".download-*")
 	if err != nil {
 		defer free(err)
 		fail PlaceUnwritable("the directory of modules cannot be written", dir: parent, text: err.Message)
 	}
-	done := false
-	defer removeUnless(&done, tmp)
+	defer workdir.Remove(work)
+	tmp := work.Path
 	try clone(h, m.Path, m.Version, tmp, a)
 	if err := os.RemoveAll(filepath.JoinIn(a, tmp, ".git")); err != nil {
 		defer free(err)
@@ -181,18 +182,10 @@ func fetch(h host, m module, sum *mod.Sum, a mem.Allocator) cant PlaceUnwritable
 		defer free(err)
 		fail PlaceUnwritable("the module cannot be put in its place", dir: m.Dir, text: err.Message)
 	}
-	done = true
 	if !known {
 		sum.Add(m.Path, m.Version, got)
 	}
 	downloaded(!known)
-}
-
-// removeUnless removes the directory dir, with what is in it, unless *done is set.
-func removeUnless(done *bool, dir string) {
-	if !*done {
-		_ = os.RemoveAll(dir)
-	}
 }
 
 // downloaded records that a module was fetched, and whether its line was added to vare.sum.

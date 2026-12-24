@@ -258,12 +258,12 @@ func TestCorpusFiles(t *testing.T) {
 	if err := os.Mkdir(strings.Concat(context.allocator, dir, "/sub"), 0o755); err != nil {
 		t.Fatal(err.Route())
 	}
-	files := corpusFiles(dir)
-	if len(files) != 2 || files[0].Name != "a" || text(files[0].Data) != "one" || files[1].Name != "b" {
-		t.Errorf("corpusFiles: %v", files)
+	files, wrong := corpusFiles(dir)
+	if wrong != "" || len(files) != 2 || files[0].Name != "a" || text(files[0].Data) != "one" || files[1].Name != "b" {
+		t.Errorf("corpusFiles: %v %q", files, wrong)
 	}
-	if got := corpusFiles(strings.Concat(context.allocator, dir, "/none")); len(got) != 0 {
-		t.Errorf("a directory that is not there: %v", got)
+	if got, wrong := corpusFiles(strings.Concat(context.allocator, dir, "/none")); got != nil || wrong != "" {
+		t.Errorf("a directory that is not there: %v %q", got, wrong)
 	}
 }
 
@@ -363,8 +363,8 @@ func TestEveryKind(t *testing.T) {
 	}
 }
 
-// TestCorpusFilesOthers: a file that cannot be read is left out, and a directory
-// that is not there gives no list at all.
+// TestCorpusFilesOthers: a file that cannot be read, and what is no directory, are
+// errors with the text of Go's ReadCorpus.
 func TestCorpusFilesOthers(t *testing.T) {
 	a := mem.NewArena(64 * mem.KB)
 	defer a.Destroy()
@@ -374,19 +374,19 @@ func TestCorpusFilesOthers(t *testing.T) {
 		t.Fatal(err.Route())
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
-	for _, f := range []struct {
-		name string
-		mode os.FileMode
-	}{{"open", 0o644}, {"locked", 0o000}} {
-		if err := os.WriteFile(strings.Concat(context.allocator, dir, "/", f.name), bytesOf("x"), f.mode); err != nil {
-			t.Fatal(err.Route())
-		}
+	open := strings.Concat(context.allocator, dir, "/open")
+	if err := os.WriteFile(open, bytesOf("x"), 0o644); err != nil {
+		t.Fatal(err.Route())
 	}
-	files := corpusFiles(dir)
-	if len(files) != 1 || files[0].Name != "open" {
-		t.Errorf("a file that cannot be read: %v", files)
+	if files, wrong := corpusFiles(open); files != nil || !strings.HasPrefix(wrong, "reading seed corpus from testdata: ") {
+		t.Errorf("a file in the place of the directory: %v %q", files, wrong)
 	}
-	if got := corpusFiles(strings.Concat(context.allocator, dir, "/none")); got != nil {
-		t.Errorf("a directory that is not there: %v", got)
+	// A link to nothing: nobody can read it, the user root included.
+	if err := os.Symlink("nothing", strings.Concat(context.allocator, dir, "/gone")); err != nil {
+		t.Fatal(err.Route())
+	}
+	files, wrong := corpusFiles(dir)
+	if files != nil || !strings.HasPrefix(wrong, "failed to read corpus file: ") || !strings.Contains(wrong, "/gone: ") {
+		t.Errorf("a file that cannot be read: %v %q", files, wrong)
 	}
 }

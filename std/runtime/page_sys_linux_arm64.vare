@@ -1,0 +1,29 @@
+package runtime
+
+import "unsafe"
+
+// pageSize is the size of a page. A kernel for arm64 is built for pages of 4, 16 or
+// 64 KB, and a program runs on each: osInit asks for the size before the program has
+// anything from the heap.
+var pageSize uintptr
+
+// osInit asks the system what the program needs to know from the start.
+func osInit() { pageSize = PageSizeBehind(argv, int(argc)) }
+
+// PageSizeBehind returns the size of a page that the kernel gives a program. Behind
+// the n pointers to the arguments, which begin at table, stands nil; then the
+// environment, which ends with nil too; and then pairs of words, each a number and a
+// value, up to one with the number 0. It is exported for its test.
+func PageSizeBehind(table unsafe.Pointer, n int) uintptr {
+	at := n + 1
+	for *(*unsafe.Pointer)(unsafe.Add(table, at*8)) != nil {
+		at++
+	}
+	var size uintptr
+	for at++; *(*uintptr)(unsafe.Add(table, at*8)) != 0; at += 2 {
+		if *(*uintptr)(unsafe.Add(table, at*8)) == AT_PAGESZ {
+			size = *(*uintptr)(unsafe.Add(table, (at+1)*8))
+		}
+	}
+	return size
+}

@@ -17,7 +17,7 @@ func TestFmtOfTheRepository(t *testing.T) {
 	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	env := testutil.CompilerEnv(compiler)
-	out, err := run(env, repoRoot, compiler, "fmt", "-l", "std/...", "tools/...", "examples/...", "testdata/run/...", "testdata/vtest/...")
+	out, err := runWithin(repoLimit, env, repoRoot, compiler, "fmt", "-l", "std/...", "tools/...", "examples/...", "testdata/run/...", "testdata/vtest/...")
 	if err != nil {
 		t.Fatal(err)
 	}

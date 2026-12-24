@@ -1,0 +1,89 @@
+package main
+
+// The functions of io_amd64.s. The compiler does not see into them, so each says how
+// much stack it uses, its return address left out (rule SP-3).
+
+//vare:extern
+//vare:stack 0
+func inb(port uint16) uint8
+
+//vare:extern
+//vare:stack 0
+func outb(port uint16, value uint8)
+
+//vare:extern
+//vare:stack 0
+//vare:noreturn
+func halt()
+
+const (
+	// serial is the first of the eight ports of the serial line, on which the sensor
+	// sends its readings and the controller says what it does.
+	serial = 0x3f8
+	// output is the first of the three ports of the parallel port, its data. The lowest
+	// bit opens the valve, which takes the data over with a pulse of the strobe.
+	output = 0x378
+	// exit is the device isa-debug-exit of the emulator, which ends it. A real machine
+	// has nothing there, and the processor halts behind it.
+	exit = 0xf4
+)
+
+// initSerial sets the line to 115200 bits a second, bytes of 8 bits without parity. The
+// queue of the port stays off: a byte that came in before is kept.
+func initSerial() {
+	outb(serial+1, 0)    // no interrupts
+	outb(serial+3, 0x80) // the next two are the divisor of the speed
+	outb(serial, 1)
+	outb(serial+1, 0)
+	outb(serial+3, 3)
+}
+
+// get waits for a byte of the line.
+func get() byte {
+	for inb(serial+5)&1 == 0 {
+	}
+	return inb(serial)
+}
+
+// put waits until the line takes another byte, and sends c.
+func put(c byte) {
+	for inb(serial+5)&0x20 == 0 {
+	}
+	outb(serial, c)
+}
+
+// print sends a text.
+func print(text string) {
+	for i := range len(text) {
+		put(text[i])
+	}
+}
+
+// printNumber sends a number that is not negative. The package fmt breaks rules of the
+// profile, and a few digits do not need it.
+func printNumber(n int32) {
+	var digits [10]byte
+	i := len(digits)
+	for range len(digits) {
+		i--
+		digits[i] = byte('0' + n%10)
+		n /= 10
+		if n == 0 {
+			break
+		}
+	}
+	for _, c := range digits[i:] {
+		put(c)
+	}
+}
+
+// setValve opens or closes the valve.
+func setValve(open bool) {
+	data := uint8(0)
+	if open {
+		data = 1
+	}
+	outb(output, data)
+	outb(output+2, 0x0d) // the strobe
+	outb(output+2, 0x0c)
+}

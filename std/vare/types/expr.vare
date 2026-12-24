@@ -630,7 +630,15 @@ func (check *Checker) binary(x *operand, e ast.Expr, lhs, rhs ast.Expr, op token
 		if op == token.Quo && isInteger(x.typ) {
 			cop = token.QuoAssign // the division of integers, for the constants
 		}
-		x.val = constant.BinaryOp(x.val, cop, y.val)
+		if cop == token.QuoAssign && constant.Compare(y.val, token.Eql, constant.MakeInt64(-1)) {
+			// The constants divide two integers that fit 64 bits as a
+			// processor does, so the least of them divided by -1 is itself. A
+			// constant has no such width: the quotient by -1 is the negation,
+			// which is worked out exactly.
+			x.val = constant.UnaryOp(token.Sub, x.val, 0)
+		} else {
+			x.val = constant.BinaryOp(x.val, cop, y.val)
+		}
 		if e != nil {
 			x.expr = e
 		}

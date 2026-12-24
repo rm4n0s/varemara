@@ -1,0 +1,22 @@
+package os
+
+import (
+	"runtime"
+	"testing"
+)
+
+// O_PATH opens a link itself with O_NOFOLLOW, which only Linux has.
+func TestLayerPath(t *testing.T) {
+	top := tempDir(t)
+	defer removeAll(t, top)
+	d := dirFd(t, top)
+	defer func() { _ = runtime.FileClose(d) }()
+	if e := runtime.Symlinkat(cs("file"), d, cs("link")); e != 0 {
+		t.Fatalf("Symlinkat: %d", e)
+	}
+	if fd, e := runtime.Openat(d, cs("link"), runtime.O_PATH|runtime.O_NOFOLLOW, 0); e != 0 {
+		t.Errorf("Openat with O_PATH|O_NOFOLLOW of a link: %d", e)
+	} else {
+		_ = runtime.FileClose(fd)
+	}
+}

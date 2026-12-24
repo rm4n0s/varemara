@@ -309,3 +309,64 @@ func TestKernelCover(t *testing.T) {
 		}
 	}
 }
+
+// freestandingDir has the kernel that asks the runtime of a program without an
+// operating system for what examples/kernel never does (step 31.9). It is built with
+// the files of examples/kernel, but for the three that it has its own kernel.vare in
+// place of.
+const freestandingDir = "../../testdata/freestanding"
+
+// TestFreestandingRuntime runs it in QEMU, built natively and through gcc: copies
+// that overlap, comparisons, the functions that a C compiler calls, threads that wait
+// for a word, and threads that there is no room or no memory for.
+//
+// covers: VR-1125
+func TestFreestandingRuntime(t *testing.T) {
+	if _, err := exec.LookPath("qemu-system-x86_64"); err != nil {
+		t.Skip("qemu-system-x86_64 is not installed")
+	}
+	want, err := os.ReadFile(filepath.Join(freestandingDir, "want.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	compiler := testutil.BuildCompiler(t)
+	for _, tt := range []struct{ name, script string }{{"native", "run.sh"}, {"gcc", "run-c.sh"}} {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.name == "gcc" {
+				testutil.NeedCC(t, "gcc")
+				if _, err := exec.LookPath("ld"); err != nil {
+					t.Skip("ld is not installed")
+				}
+			}
+			dir, work := t.TempDir(), t.TempDir()
+			for _, from := range []string{filepath.Join(examplesDir, "kernel"), freestandingDir} {
+				entries, err := os.ReadDir(from)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, e := range entries {
+					if e.Name() == "shell.vare" || e.Name() == "vfs.vare" {
+						continue
+					}
+					data, err := os.ReadFile(filepath.Join(from, e.Name()))
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(filepath.Join(dir, e.Name()), data, 0o755); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			cmd := exec.Command(filepath.Join(dir, tt.script))
+			cmd.Env = append(os.Environ(), "VAREMARA="+compiler, "TMPDIR="+work, "XDG_CACHE_HOME="+work, "CC=gcc")
+			var out, said bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &out, &said
+			if err := cmd.Run(); err != nil {
+				t.Fatalf("%v\n%s%s", err, &out, &said)
+			}
+			if !bytes.Equal(out.Bytes(), want) {
+				t.Errorf("the kernel writes\n%swant\n%s", &out, want)
+			}
+		})
+	}
+}

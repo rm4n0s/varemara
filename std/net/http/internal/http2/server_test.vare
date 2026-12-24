@@ -652,7 +652,10 @@ func TestServer_MaxQueuedControlFrames(t *testing.T) {
 	}
 	// Wait for the server to give up (its serve loop is over), and read what is left.
 	// (Go unblocks the server first: it closes the connection after the limit.)
-	if !waitCondition(readTimeout, 5*time.Millisecond, func() bool {
+	// The limit of the wait is only against a server that hangs. Ten thousand
+	// pings took 33 seconds on a machine that had eight times more to do than it has
+	// processors.
+	if !waitCondition(300*time.Second, 5*time.Millisecond, func() bool {
 		return st.onServe(func(sc *serverConn) int64 { return 0 }) < 0
 	}) {
 		t.Fatal("the server did not hang up")

@@ -94,6 +94,28 @@ type Options struct {
 	// with it and without it.
 	Debug bool
 
+	// Links asks for what a call by an address can reach (links.go):
+	// CallStmt.Through, Program.Values and Func.Outer. The program is the same
+	// with it and without it.
+	Links bool
+
+	// Seal ends the start of the program behind the first statements of main
+	// (startup.go): the runtime gives no memory of the system from then on. It
+	// is set for a program with the safety profile.
+	Seal bool
+
+	// NilChecks puts a check in front of every place where the program follows a
+	// pointer (nilcheck.go, SPEC §22.8, SP-10). It is set for a program with the
+	// safety profile.
+	NilChecks bool
+
+	// Whole is the import path of a package of which the program has every
+	// function, also those that nothing calls (whole.go), or "": what a rule of
+	// the safety profile is asked for a package of the library, and not for a
+	// program (SPEC §22.8). WholeUses is the file of the package that names the
+	// instances of its generic functions, and is no part of it.
+	Whole, WholeUses string
+
 	// CPU is what the program may assume of the processor besides what all of
 	// its target have (SPEC §5.4, -cpu), with everything that comes with it.
 	CPU cpu.Features
@@ -106,6 +128,11 @@ type Options struct {
 	// Freestanding is for a program without an operating system (SPEC §13):
 	// it has no start, only the functions that it exports, and no print.
 	Freestanding bool
+
+	// Library is for a library that a program of C loads (SPEC §23.3): its Start
+	// is the function libraryStart of the runtime, which returns, and it has no
+	// function main.
+	Library bool
 
 	// TestTags is, in the program of "varemara test", every tag of a
 	// cant list of the package under test (SPEC §15): the program
@@ -190,6 +217,7 @@ func Lower(pkgs []Package, set *source.Set, diags *source.Diagnostics, opts Opti
 		if err := l.declareGlobals(pkg); err != nil {
 			return nil, err
 		}
+		l.findHandler(pkg)
 	}
 	// The functions init come behind every other name of the program, so
 	// that the number of a symbol <package>_init_<n> takes none of them.
@@ -209,6 +237,7 @@ func Lower(pkgs []Package, set *source.Set, diags *source.Diagnostics, opts Opti
 		}
 	}
 	l.roots()
+	l.reachWhole()
 	l.finishInterfaces()
 	l.start()
 	l.unused()
@@ -239,6 +268,8 @@ type lowerer struct {
 	named      map[*types.TypeName]Type // the lowered type of every named type seen
 	anon       []anonStruct             // the struct types without a name
 	stepNames  map[*Func]*StaticList    // the entries of the table of writeStepSymbols, with the name of the function as the first part (site.go)
+	open       int                      // how many types that are no struct typ is inside of
+	cuts       int                      // how many times a type that contains itself was cut (cut.go)
 	views      map[string][]*Struct     // the structs of slices and dynamic arrays by their names (Options.TypedSlices, slice.go)
 	vecStructs map[string]*Struct       // with Options.NoSIMD: the struct of each vector type (vector.go)
 	strings    map[string]*Global       // the header of every string constant
@@ -265,6 +296,12 @@ type lowerer struct {
 	writeJSON    *Func            // errjson.write, once the JSON of an error was asked for (errjson.go)
 	iface        ifaceState       // the descriptions of types and the Itabs
 	dbg          debugState       // the types that the debug information describes (debug.go)
+
+	// What a call by an address can reach (links.go).
+	linkTypes map[string][]linkedType // the types that have a key, by types.IdentityKey
+	linkCount int                     // how many there are
+	sealAfter ast.Stmt                // in main, with Options.Seal: the last statement of the start of the program (startup.go)
+	through   string                  // the key of the callee that interfaceCallee or valueCallee returned last
 
 	// The package being lowered.
 	path   string // its import path
@@ -305,10 +342,13 @@ type lowerer struct {
 	mapDescs []*mapDesc // the descriptions of the map types of the program
 
 	// defer (defer.go).
-	scopes      []*scope                   // the blocks of the source around the statement being lowered
-	keep        *ast.CallExpr              // the call of a defer statement: its operands are worked out and the call is kept
-	kept        *CallStmt                  // that call
-	preFrame    *Local                     // the frame of the function init of a package, known before it is pushed (lowerInits)
+	scopes   []*scope           // the blocks of the source around the statement being lowered
+	keep     *ast.CallExpr      // the call of a defer statement: its operands are worked out and the call is kept
+	kept     *CallStmt          // that call
+	preFrame *Local             // the frame of the function init of a package, known before it is pushed (lowerInits)
+	places   []panicPlace       // the table of the places of the panics (handler.go), the number n at n-1
+	placeIDs map[panicPlace]int // the number of each
+
 	keptSite    *Global                    // and its CallSite, when what it calls has //vare:caller
 	placeFrame  *Struct                    // the frame of a resume block (place.go)
 	branchFrame *Struct                    // the frame of a branch (place.go)
@@ -316,6 +356,7 @@ type lowerer struct {
 	replayAlloc map[*ast.CallExpr]Expr     // and the allocator of the context at its defer statement
 	replayPlace map[ast.Expr]Place         // and the place of a dynamic array that it frees
 	fresh       ast.Expr                   // the call whose result, an error, goes to a holder (errlife.go)
+	guards      *litGuards                 // what the literal that is being built gives back when a try leaves the function first (errlife.go)
 	pkgs        []Package                  // the packages of the program
 	stands      map[*types.TagName]*Global // for a tag of an interface method: the list of the tags it stands for, nil for none (ifacetag.go)
 
@@ -682,86 +723,9 @@ func (l *lowerer) lowerInits(pkg Package) {
 		l.frame = l.preFrame
 	}
 	for _, in := range pkg.Result.Info.InitOrder {
-		l.pos = in.Rhs.Pos()
-		if len(in.Lhs) == 1 {
-			g := l.globals[in.Lhs[0]]
-			if isInterface(in.Lhs[0].Type()) {
-				// The value goes into an interface while the program
-				// starts: its copy is a hidden variable of the package.
-				var x Expr
-				if g != nil {
-					x = l.moved(in.Rhs, in.Lhs[0].Type())
-				} else {
-					x = l.value(in.Rhs, in.Lhs[0].Type())
-				}
-				if g != nil && x != nil {
-					l.namedVars[g] = true
-					l.assign(&GlobalRef{Global: g}, x)
-				}
-				continue
-			}
-			if c, ok := l.constOf(in.Rhs); ok && g != nil {
-				if !isZeroConst(c) {
-					g.Init = c
-				}
-				continue
-			}
-			if tv := l.info.Types[unparen(in.Rhs)]; g != nil && tv.Value != nil && isComplex(g.Type) {
-				// A complex constant is the two floats of the variable.
-				if s := l.complexStatic(g.Type, tv.Value); s != nil {
-					g.Init = s
-				}
-				continue
-			}
-			if tv := l.info.Types[unparen(in.Rhs)]; g != nil && tv.Value != nil && tv.Value.Kind() == constant.String && g.Type == StringType {
-				// The header of the text is the start value: the bytes
-				// are in the program once, whoever else has the text.
-				g.Init = l.stringStatic(constant.StringVal(tv.Value))
-				continue
-			}
-			if g != nil {
-				// The address of a variable of a package is known
-				// before the program runs (static.go).
-				if s, ok := l.staticAddr(in.Rhs, in.Lhs[0].Type()); ok {
-					g.Init = s
-					continue
-				}
-			}
-			if lit, ok := unparen(in.Rhs).(*ast.CompositeLit); ok && g != nil && types.Identical(l.typeOf(lit), in.Lhs[0].Type()) {
-				// A table of constants is constant data (static.go).
-				if s, ok := l.staticLit(lit, in.Lhs[0].Type()); ok {
-					if s != nil {
-						g.Init = s
-					}
-					continue
-				}
-			}
-			var x Expr
-			if g != nil {
-				// An error that is read from a place is moved to the
-				// variable (errlife.go).
-				x = l.moved(in.Rhs, in.Lhs[0].Type())
-			} else {
-				x = l.expr(in.Rhs)
-			}
-			if g != nil && x != nil {
-				l.namedVars[g] = true
-				l.assign(&GlobalRef{Global: g}, x)
-			}
-			continue
-		}
-		// Several variables of one value, as in a declaration in a
-		// function: "var e, ok = m[k]" moves the error of the map.
-		places := make([]Place, len(in.Lhs))
-		kinds := make([]types.Type, len(in.Lhs))
-		for i, v := range in.Lhs {
-			kinds[i] = v.Type()
-			if g := l.globals[v]; g != nil {
-				l.namedVars[g] = true
-				places[i] = &GlobalRef{Global: g}
-			}
-		}
-		l.assignValues(places, kinds, []ast.Expr{in.Rhs})
+		// A block of its own: an error that the value only looks at is
+		// held until the variables have their value (errlife.go).
+		l.inScope(func() { l.lowerInit(in) })
 	}
 	if len(init.Body) > 0 {
 		// The function is a step, init: its frame is pushed in front
@@ -797,6 +761,90 @@ func (l *lowerer) lowerInits(pkg Package) {
 	}
 	l.fn, l.frame, l.preFrame = nil, nil, nil
 	l.run()
+}
+
+// lowerInit gives the variables of one declaration of the package their value.
+func (l *lowerer) lowerInit(in *types.Initializer) {
+	l.pos = in.Rhs.Pos()
+	if len(in.Lhs) == 1 {
+		g := l.globals[in.Lhs[0]]
+		if isInterface(in.Lhs[0].Type()) {
+			// The value goes into an interface while the program
+			// starts: its copy is a hidden variable of the package.
+			var x Expr
+			if g != nil {
+				x = l.moved(in.Rhs, in.Lhs[0].Type())
+			} else {
+				x = l.value(in.Rhs, in.Lhs[0].Type())
+			}
+			if g != nil && x != nil {
+				l.namedVars[g] = true
+				l.assign(&GlobalRef{Global: g}, x)
+			}
+			return
+		}
+		if c, ok := l.constOf(in.Rhs); ok && g != nil {
+			if !isZeroConst(c) {
+				g.Init = c
+			}
+			return
+		}
+		if tv := l.info.Types[unparen(in.Rhs)]; g != nil && tv.Value != nil && isComplex(g.Type) {
+			// A complex constant is the two floats of the variable.
+			if s := l.complexStatic(g.Type, tv.Value); s != nil {
+				g.Init = s
+			}
+			return
+		}
+		if tv := l.info.Types[unparen(in.Rhs)]; g != nil && tv.Value != nil && tv.Value.Kind() == constant.String && g.Type == StringType {
+			// The header of the text is the start value: the bytes
+			// are in the program once, whoever else has the text.
+			g.Init = l.stringStatic(constant.StringVal(tv.Value))
+			return
+		}
+		if g != nil {
+			// The address of a variable of a package is known
+			// before the program runs (static.go).
+			if s, ok := l.staticAddr(in.Rhs, in.Lhs[0].Type()); ok {
+				g.Init = s
+				return
+			}
+		}
+		if lit, ok := unparen(in.Rhs).(*ast.CompositeLit); ok && g != nil && types.Identical(l.typeOf(lit), in.Lhs[0].Type()) {
+			// A table of constants is constant data (static.go).
+			if s, ok := l.staticLit(lit, in.Lhs[0].Type()); ok {
+				if s != nil {
+					g.Init = s
+				}
+				return
+			}
+		}
+		var x Expr
+		if g != nil {
+			// An error that is read from a place is moved to the
+			// variable (errlife.go).
+			x = l.moved(in.Rhs, in.Lhs[0].Type())
+		} else {
+			x = l.expr(in.Rhs)
+		}
+		if g != nil && x != nil {
+			l.namedVars[g] = true
+			l.assign(&GlobalRef{Global: g}, x)
+		}
+		return
+	}
+	// Several variables of one value, as in a declaration in a
+	// function: "var e, ok = m[k]" moves the error of the map.
+	places := make([]Place, len(in.Lhs))
+	kinds := make([]types.Type, len(in.Lhs))
+	for i, v := range in.Lhs {
+		kinds[i] = v.Type()
+		if g := l.globals[v]; g != nil {
+			l.namedVars[g] = true
+			places[i] = &GlobalRef{Global: g}
+		}
+	}
+	l.assignValues(places, kinds, []ast.Expr{in.Rhs})
 }
 
 // firstStore returns the first statement of body if it stores the number of
@@ -879,6 +927,7 @@ func (l *lowerer) lowerBody(fn *Func, d *funcBody) {
 	l.pushFrame()
 	l.ownContext(d.decl.Body)
 	l.homeEnvs(d.decl)
+	l.sealMain(d)
 	l.scoped(d.decl.Body.List)
 	l.finishFunc(d.decl.Body)
 	l.fn = nil
@@ -924,7 +973,7 @@ func (l *lowerer) reached(fn *Func) bool {
 }
 
 // roots reaches what a program with a runtime starts with: the function
-// rt0 that the entry of the program calls, the function that a Panic
+// rt0 that the entry of the program calls (libraryStart for a library), the function that a Panic
 // calls, runtime.runMain, and the function main of the package main. The
 // functions that give the variables of the packages their values are
 // lowered before; what they name is reached from there.
@@ -934,7 +983,11 @@ func (l *lowerer) roots() {
 	}
 	l.prog.Check = l.runtimeFunc("panicCheck", nil, Int32Type, IntType, IntType, IntType)
 	if !l.opts.Freestanding {
-		l.prog.Start = l.runtimeFunc("rt0", nil, Int32Type, RawPtr)
+		start := "rt0"
+		if l.opts.Library {
+			start = "libraryStart"
+		}
+		l.prog.Start = l.runtimeFunc(start, nil, Int32Type, RawPtr)
 	}
 	l.runtimeFunc("runMain", nil)
 	if l.opts.Sites && l.opts.Correlate {
@@ -950,6 +1003,7 @@ func (l *lowerer) roots() {
 		// written then (cover.go, writeCover).
 		l.coverWrite = l.runtimeFunc("coverWrite", nil)
 	}
+	l.reachHandler()
 	if main := l.bySymbol["main_main"]; main != nil && !l.opts.Freestanding {
 		l.reach(main)
 	}
@@ -1194,6 +1248,9 @@ func (l *lowerer) assign(dst Place, src Expr) {
 	if l.opts.TypedSlices {
 		src = pointerTo(dst.Type(), src, WhyBlock)
 	}
+	if l.cuts > 0 {
+		src = l.as(src, dst.Type())
+	}
 	l.emit(&Assign{At: l.pos, Dst: dst, Src: src})
 }
 
@@ -1263,13 +1320,21 @@ func (l *lowerer) typ(t types.Type) Type {
 		st, isStruct := t.Underlying().(*types.Struct)
 		if !isStruct {
 			l.named[obj] = nil
+			cuts := l.cuts
+			l.open++
 			lowered := l.typ(t.Underlying())
+			l.open--
 			if own, ok := l.named[obj].(*Struct); ok {
 				// Its elements are made of it (ownElem).
 				st := lowered.(*Struct)
 				own.Fields, own.Elem = st.Fields, st.Elem
 			}
 			l.named[obj] = lowered
+			if l.cuts > cuts && l.open > 0 {
+				// Cut because of a type around it: when that is done, it
+				// is lowered again as if it came first.
+				delete(l.named, obj)
+			}
 			return lowered
 		}
 		lowered := &Struct{Packed: st.Packed()}
@@ -1294,6 +1359,9 @@ func (l *lowerer) typ(t types.Type) Type {
 	case *types.Mask:
 		return l.vecType(&Int{Bits: t.Bits()}, t.Len())
 	case *types.Pointer:
+		if l.cutAt(t.Elem()) {
+			return RawPtr
+		}
 		return &Ptr{Elem: l.typ(t.Elem())}
 	case *types.Array:
 		return &Array{Len: t.Len(), Elem: l.typ(t.Elem())}
@@ -1518,8 +1586,8 @@ func signatureString(result Type, params []Type) string {
 }
 
 // start writes the functions of the runtime that the compiler writes,
-// when every body of the program is lowered: runtime.callEqual and
-// runtime.callHash, and the body of runtime.runMain, which gives the
+// when every body of the program is lowered: runtime.callEqual,
+// runtime.callHash and those for the keys of a map, and the body of runtime.runMain, which gives the
 // variables of every package their values and runs its functions init (the
 // list Inits), in the order of the imports, and calls the function main of
 // the package main.
@@ -1530,6 +1598,7 @@ func (l *lowerer) start() {
 	// The table of functions lists them all, those that the writes below make too.
 	defer l.writeProfileFuncs()
 	l.writeCurrentContext()
+	l.writeHandler()
 	l.writeSites()
 	l.writeEvidence()
 	l.writeEvidenceSites()

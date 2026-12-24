@@ -1,0 +1,103 @@
+package runtime
+
+import "unsafe"
+
+// What the layer of the C library (os_libc.vare) has of Linux's C library
+// alone: where the error number is, the jump, and the calls statx and getdents64.
+
+// errnoLocation returns where the error number of the calling thread is.
+//
+//vare:extern __errno_location
+//vare:stack 512
+func errnoLocation() *int32
+
+// vet:borrow path
+// vet:borrow st
+//
+//vare:extern statx
+//vare:stack 512
+func cstatx(dir int32, path *byte, flags int32, mask uint32, st *statx) int32
+
+//vare:extern getdents64
+//vare:stack 512
+func cgetdents64(fd int32, buf unsafe.Pointer, n uintptr) int
+
+// osStat asks about the file at path: about the file that a symbolic link
+// names when follow is set, about the link itself otherwise.
+//
+// vet:borrow path
+// vet:borrow st
+func osStat(path *byte, follow bool, st *FileStat) int {
+	var flags int32
+	if !follow {
+		flags = atSymlinkNoFollow
+	}
+	var x statx
+	if cstatx(atFdCwd, path, flags, statxBasicStats, &x) < 0 {
+		return errno()
+	}
+	fillStat(st, &x)
+	return 0
+}
+
+// osFstat asks about the open file fd.
+//
+// vet:borrow st
+func osFstat(fd int32, st *FileStat) int {
+	var x statx
+	var empty byte
+	if cstatx(fd, &empty, atEmptyPath, statxBasicStats, &x) < 0 {
+		return errno()
+	}
+	fillStat(st, &x)
+	return 0
+}
+
+// osFstatat asks about the file at path: about the file that a symbolic link
+// names when follow is set, about the link itself otherwise.
+//
+// vet:borrow path
+// vet:borrow st
+func osFstatat(dirfd int32, path *byte, follow bool, st *FileStat) int {
+	var flags int32
+	if !follow {
+		flags = atSymlinkNoFollow
+	}
+	var x statx
+	if cstatx(dirfd, path, flags, statxBasicStats, &x) < 0 {
+		return errno()
+	}
+	fillStat(st, &x)
+	return 0
+}
+
+// osGetdents reads entries of the open directory fd into the n bytes at
+// buf and returns how many bytes it wrote: none at the end. An entry is
+// struct linux_dirent64, which DirentAt reads.
+func osGetdents(fd int32, buf unsafe.Pointer, n int) (int, int) {
+	done := cgetdents64(fd, buf, uintptr(n))
+	if done < 0 {
+		return 0, errno()
+	}
+	return done, 0
+}
+
+// JumpSave notes where its caller stands and returns 0; after a Jump
+// with buf it returns again, with the value that Jump was given
+// (jump.vare). It is setjmp of the C library, without the signals.
+//
+// vet:borrow buf
+//
+//vare:extern _setjmp
+//vare:stack 512
+func JumpSave(buf *JumpBuf) int32
+
+// Jump goes back to where JumpSave noted buf, in a function that has
+// not returned since; value, which is not 0, is what JumpSave returns
+// there. It does not return.
+//
+// vet:borrow buf
+//
+//vare:extern longjmp
+//vare:stack 512
+func Jump(buf *JumpBuf, value int32)

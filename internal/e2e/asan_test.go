@@ -72,13 +72,30 @@ func asanRun(t *testing.T, program, name string) (stdout, stderr string, exit in
 	return out.String(), errOut.String(), cmd.ProcessState.ExitCode()
 }
 
+// An asanWay is a way to build a program with the address sanitizer.
+type asanWay struct {
+	name, cc string
+	flags    []string
+}
+
+// asanWays are the ways through each C compiler, and one in the checked mode,
+// whose validator reads the C of such a build too (SPEC §22.4).
+func asanWays() []asanWay {
+	return []asanWay{
+		{"gcc", "gcc", []string{"-backend", "c", "-cc", "gcc", "-sanitize"}},
+		{"clang", "clang", []string{"-backend", "c", "-cc", "clang", "-sanitize"}},
+		{"gcc-checked", "gcc", []string{"-backend", "c", "-cc", "gcc", "-sanitize", "-checked"}},
+	}
+}
+
 // TestAsanHooks runs each case of the program built through C with the
-// address sanitizer, with gcc and with clang. A case that is legal must end
+// address sanitizer, with gcc and with clang, and in the checked mode. A case that is legal must end
 // with 0, print what it reads and have no report. A case that reads or writes
 // a poisoned range must end in the category use-after-poison of the sanitizer,
 // with the kind and size of the access and the function that made it: a crash
 // alone, a clean exit or the whole log are no evidence (the addresses are not
 // compared). A toolchain that is not there skips its test.
+// covers c: VR-3178
 func TestAsanHooks(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the program with the sanitizers")
@@ -95,10 +112,10 @@ func TestAsanHooks(t *testing.T) {
 		{"stale-write", "WRITE of size 1", "main_writeByte"},
 		{"inside", "READ of size 1", "main_readByte"},
 	}
-	for _, cc := range []string{"gcc", "clang"} {
-		t.Run(cc, func(t *testing.T) {
-			testutil.NeedCC(t, cc)
-			program := asanBuild(t, compiler, asanProgram, "-backend", "c", "-cc", cc, "-sanitize")
+	for _, w := range asanWays() {
+		t.Run(w.name, func(t *testing.T) {
+			testutil.NeedCC(t, w.cc)
+			program := asanBuild(t, compiler, asanProgram, w.flags...)
 			// The control of the check of TestAsanHooksOff: the symbols of the
 			// sanitizer are found where they are.
 			if len(asanSymbols(t, program)) == 0 {
@@ -137,8 +154,8 @@ func TestAsanHooks(t *testing.T) {
 }
 
 // TestAsanHooksOff builds the same program without the address sanitizer, in
-// every way that must not have it: plain C, optimized C, the thread sanitizer
-// and the native backend. The hooks do nothing there, so every case, also the
+// every way that must not have it: plain C, optimized C, the thread sanitizer,
+// the checked mode and the native backend. The hooks do nothing there, so every case, also the
 // ones that read what is marked in the sanitized build, ends with 0 and says
 // "sanitized false"; and the executable has no reference to the sanitizer.
 func TestAsanHooksOff(t *testing.T) {
@@ -157,6 +174,8 @@ func TestAsanHooksOff(t *testing.T) {
 		{"clang", "clang", []string{"-backend", "c", "-cc", "clang"}},
 		{"clang-release", "clang", []string{"-backend", "c", "-cc", "clang", "-release"}},
 		{"clang-threads", "clang", []string{"-backend", "c", "-cc", "clang", "-sanitize-threads"}},
+		{"gcc-checked", "gcc", []string{"-backend", "c", "-cc", "gcc", "-checked"}},
+		{"clang-checked-threads", "clang", []string{"-backend", "c", "-cc", "clang", "-sanitize-threads", "-checked"}},
 		{"native", "", []string{"-backend", "native"}},
 		// A native program that uses C stands on the C library: its start file
 		// has the hooks (internal/build).
@@ -654,8 +673,8 @@ func routesTest(t *testing.T, compiler, name string, env []string, flags ...stri
 }
 
 // TestAsanRoutes runs each test of the package of the routes with -sanitize and
-// -mem-history 4, with gcc and with clang, each test in a run of its own, side by
-// side since each run builds the package. A stale access must keep
+// -mem-history 4, with gcc and with clang, and in the checked mode, each test in a run
+// of its own, side by side since each run builds the package. A stale access must keep
 // the report of the sanitizer, its category and the failing exit code, and be
 // followed by the lines of SPEC §27.4: the allocation and the release of the
 // block from the history, with their routes and positions, where the history
@@ -710,10 +729,10 @@ func TestAsanRoutes(t *testing.T) {
 			"unavailable", "unavailable",
 			"TestUntracked  " + tests + ":134", nil},
 	}
-	for _, cc := range []string{"gcc", "clang"} {
-		t.Run(cc, func(t *testing.T) {
-			testutil.NeedCC(t, cc)
-			flags := []string{"-backend", "c", "-cc", cc, "-sanitize", "-mem-history", "4"}
+	for _, w := range asanWays() {
+		t.Run(w.name, func(t *testing.T) {
+			testutil.NeedCC(t, w.cc)
+			flags := append([]string{"-mem-history", "4"}, w.flags...)
 			t.Run("TestClean", func(t *testing.T) {
 				t.Parallel()
 				out, exit := routesTest(t, compiler, "TestClean", nil, flags...)
@@ -750,11 +769,50 @@ func TestAsanRoutes(t *testing.T) {
 			}
 			t.Run("NoHistory", func(t *testing.T) {
 				t.Parallel()
-				out, exit := routesTest(t, compiler, "TestStaleRead", nil, "-backend", "c", "-cc", cc, "-sanitize")
+				out, exit := routesTest(t, compiler, "TestStaleRead", nil, w.flags...)
 				if exit == 0 || !strings.Contains(out, "ERROR: AddressSanitizer: heap-use-after-free") || strings.Contains(out, "\nuse after ") {
 					t.Errorf("want the report of the sanitizer and nothing more\n%s", out)
 				}
 			})
+		})
+	}
+}
+
+// oddReports is the package that gives the explanation of a report texts that no
+// sanitizer here writes, through the function that the callback calls.
+const oddReports = "../../testdata/asan/31.9-reports"
+
+// TestAsanOddReports runs it with gcc and with clang: what it writes is in
+// want.stderr, without the warnings of the sanitizer for the requests that are too
+// large for it, and the program ends with 0, so the sanitizer finds no leak either:
+// not the one of the snapshot that a larger one took the place of.
+func TestAsanOddReports(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the tests with the sanitizers")
+	}
+	compiler := testutil.BuildCompiler(t)
+	want, err := os.ReadFile(filepath.Join(oddReports, "want.stderr"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ASAN_OPTIONS", "allocator_may_return_null=1")
+	for _, cc := range []string{"gcc", "clang"} {
+		t.Run(cc, func(t *testing.T) {
+			testutil.NeedCC(t, cc)
+			v := testutil.Variant{Name: cc + "-sanitize", Flags: []string{"-backend", "c", "-cc", cc, "-sanitize"}}
+			got := testutil.TestPackageWith(t, compiler, oddReports, v, "-mem-history", "4")
+			var lines strings.Builder
+			for line := range strings.Lines(string(got.Stderr)) {
+				if !strings.Contains(line, "WARNING: AddressSanitizer failed to allocate") {
+					lines.WriteString(line)
+				}
+			}
+			if got.Exit != 0 {
+				t.Errorf("exit code %d:\n%s", got.Exit, got.Output)
+			}
+			if lines.String() != string(want) {
+				t.Errorf("the program writes\n%s--- want\n%s", lines.String(), want)
+			}
 		})
 	}
 }

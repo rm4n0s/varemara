@@ -1,0 +1,37 @@
+package control
+
+import "mem"
+
+// A Filter gives the median of the last readings, so that one wrong reading among good
+// ones changes nothing.
+type Filter struct {
+	last   []int32 // the last readings, the oldest at the place next when it is full
+	sorted []int32 // the same in their order, worked out for each reading
+	count  int
+	next   int
+}
+
+// NewFilter returns a filter for the last size readings.
+//
+// Allocates: two slices of size numbers, for good.
+func NewFilter(size int, a mem.Allocator = context.allocator) Filter {
+	return Filter{last: make([]int32, size, a), sorted: make([]int32, size, a)}
+}
+
+// Add takes a reading and returns the median of the last ones. Of an even number, as at
+// the start, it is the higher of the two in the middle.
+func (f *Filter) Add(v int32) int32 {
+	f.last[f.next] = v
+	f.next = (f.next + 1) % len(f.last)
+	f.count = min(f.count+1, len(f.last))
+	for i := range f.count {
+		// The first i are sorted: make room for the next among them.
+		x := f.last[i]
+		j := i
+		for ; j > 0 && f.sorted[j-1] > x; j-- {
+			f.sorted[j] = f.sorted[j-1]
+		}
+		f.sorted[j] = x
+	}
+	return f.sorted[f.count/2]
+}

@@ -239,7 +239,7 @@ func TestLoadFiles(t *testing.T) {
 		"util/b.vare", "package util\n\nfunc G() {}\n",
 		"util/a.vare", "package util\n\nfunc F() { G() }\n",
 		"util/c_libc.vare", "package util\n\nfunc H() {}\n",
-		"util/d_linux.vare", "package util\n\nfunc H() {}\n",
+		"util/d_sys_linux.vare", "package util\n\nfunc H() {}\n",
 		"util/e_freestanding.vare", "package util\n\nfunc H() {}\n",
 		"util/notes.txt", "not a source\n",
 		"util/util_test.vare", "package util\n\nfunc broken( {\n",
@@ -273,9 +273,9 @@ func TestLoadFiles(t *testing.T) {
 		t.Errorf("main does not import the package that was loaded")
 	}
 
-	linux := tr.load("", "", LayerLinux)
-	if want := "a.vare b.vare d_linux.vare"; linux.files("example.org/m/util") != want {
-		t.Errorf("linux files = %q, want %q", linux.files("example.org/m/util"), want)
+	sys := tr.load("", "", LayerSys)
+	if want := "a.vare b.vare d_sys_linux.vare"; sys.files("example.org/m/util") != want {
+		t.Errorf("sys files = %q, want %q", sys.files("example.org/m/util"), want)
 	}
 	free := tr.load("", "", LayerFreestanding)
 	if want := "a.vare b.vare e_freestanding.vare"; free.files("example.org/m/util") != want {
@@ -346,7 +346,7 @@ func TestLoadFails(t *testing.T) {
 	for _, name := range []string{"empty", "onlytest"} {
 		if _, err := conf.Load(tr.in(name), set, diags); err == nil {
 			t.Errorf("%s: no failure", name)
-		} else if !err.HasRoute(Config.Load->loader.parse->needFiles.NoSourceFiles) {
+		} else if !err.HasRoute(Config.Load->loader.parse->loader.needFiles.NoSourceFiles) {
 			t.Errorf("%s: unexpected failure path: %s", name, err.Route())
 		}
 	}
@@ -533,7 +533,7 @@ func TestLoadPatterns(t *testing.T) {
 
 	// A directory that a pattern names itself, and that has no source file, is a failure.
 	tr.add("empty/readme.txt", "none\n")
-	if _, err := conf.LoadPatterns([]string{tr.in("empty")}, scanner.NewSet(), scanner.NewDiagnostics()); !err.HasRoute(Config.LoadPatterns->loader.loadRoot->needFiles.NoSourceFiles) {
+	if _, err := conf.LoadPatterns([]string{tr.in("empty")}, scanner.NewSet(), scanner.NewDiagnostics()); !err.HasRoute(Config.LoadPatterns->loader.loadRoot->loader.needFiles.NoSourceFiles) {
 		t.Errorf("a directory with no source: unexpected failure path: %s", err.Route())
 	}
 }

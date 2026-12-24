@@ -12,6 +12,7 @@ import (
 	"io"
 	"log"
 	"mem"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -131,7 +132,7 @@ func (h *defaultHandler) Handle(r Record) cant {
 	var room [lineBytes]byte
 	line := mem.NewStackFallback(room[:], context.temp)
 	buf := make([dynamic]byte, 0, lineBytes, &line)
-	defer free(buf)
+	defer runtime.GiveBackArray(&buf)
 	buf = r.Level.AppendString(buf)
 	buf = append(buf, ' ')
 	buf = append(buf, r.Message...)
@@ -345,7 +346,7 @@ func (h *commonHandler) withAttrs(h2 *commonHandler, as []Attr, a mem.Allocator)
 	// Pre-format the attributes as an optimization.
 	state := h2.newHandleState(make([dynamic]byte, 0, lineBytes, &line), "")
 	defer state.free()
-	defer free(state.buf)
+	defer runtime.GiveBackArray(&state.buf)
 	state.buf = append(state.buf, h2.preformattedAttrs...)
 	state.prefix = append(state.prefix, h.groupPrefix...)
 	if pfa := h2.preformattedAttrs; len(pfa) > 0 {
@@ -386,7 +387,7 @@ func (h *commonHandler) handle(r *Record) cant {
 	var room [lineBytes]byte
 	line := mem.NewStackFallback(room[:], context.temp)
 	buf := make([dynamic]byte, 0, lineBytes, &line)
-	defer free(buf)
+	defer runtime.GiveBackArray(&buf)
 	buf = h.appendRecord(buf, r, true)
 	buf = append(buf, '\n')
 
@@ -539,8 +540,8 @@ func (h *commonHandler) newHandleState(buf [dynamic]byte, sep string) handleStat
 // free gives back what the state has beside the buffer, which is the
 // caller's.
 func (s *handleState) free() {
-	free(s.groups)
-	free(s.prefix)
+	runtime.GiveBackArray(&s.groups)
+	runtime.GiveBackArray(&s.prefix)
 }
 
 func (s *handleState) openGroups() {

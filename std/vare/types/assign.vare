@@ -549,7 +549,11 @@ func (check *Checker) shortVarDecl(pos scanner.Pos, lhs, rhs []ast.Expr) {
 
 		// A name of this very block is assigned to, not declared again.
 		// Its scope has started when it is visible at the identifier.
-		if alt := scope.Lookup(name); alt != nil && alt.scopePos() <= ident.Pos() {
+		alt := scope.Lookup(name)
+		if alt == nil || alt.scopePos() > ident.Pos() {
+			alt = scope.typeParam(name) // a name of the block too
+		}
+		if alt != nil {
 			check.recordUse(ident, alt)
 			if obj, _ := alt.(*Var); obj != nil {
 				lhsVars[i] = obj

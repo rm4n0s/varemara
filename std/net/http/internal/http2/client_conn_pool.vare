@@ -96,6 +96,7 @@ func (p *clientConnPool) getClientConn(req *ClientRequest, addr string, dialOnMi
 						traceGetConn(req, addr)
 					}
 					cc.getConnCalled = false
+					cc.pin()
 					p.mu.Unlock()
 					return cc
 				}
@@ -115,9 +116,11 @@ func (p *clientConnPool) getClientConn(req *ClientRequest, addr string, dialOnMi
 		var cc *ClientConn
 		var err error
 		if !retry {
-			cc, err = call.res, nil
+			cc = call.res
 			if call.err != nil {
 				err = call.err.Clone()
+			} else {
+				cc.pin() // the call lets go of it
 			}
 		}
 		p.releaseCallLocked(call)
@@ -129,6 +132,7 @@ func (p *clientConnPool) getClientConn(req *ClientRequest, addr string, dialOnMi
 		if cc.ReserveNewRequest() {
 			return cc
 		}
+		cc.unpin()
 	}
 }
 
@@ -141,11 +145,12 @@ type dialCall struct {
 	p *clientConnPool
 	// the token associated with the request
 	// that created this dialCall
-	tok  *cancel.Token
-	key  string // owned: the key of p.dialing
-	done bool   // set when the dial is over; res and err are then valid (guarded by p.mu)
-	res  *ClientConn
-	err  error // owned
+	tok  *cancel.Token // the request that made the call waits for done, and may free it then
+	key  string        // owned: the key of p.dialing
+	done bool          // set when the dial is over; res, err and over are then valid (guarded by p.mu)
+	res  *ClientConn   // pinned
+	err  error         // owned
+	over bool          // tok was cancelled or expired when the dial failed
 	refs int
 }
 
@@ -153,6 +158,9 @@ type dialCall struct {
 func (p *clientConnPool) releaseCallLocked(call *dialCall) {
 	call.refs--
 	if call.refs == 0 {
+		if call.res != nil {
+			call.res.unpin()
+		}
 		free(call.err)
 		strings.Free(call.key, p.alloc())
 		free(call, p.alloc())
@@ -209,6 +217,7 @@ func (c *dialCall) dial() {
 		p.addConnLocked(c.key, res)
 	}
 	c.res = res
+	c.over = err != nil && c.tok.Done() // before done: the token is still there
 	c.err = err
 	c.done = true
 	p.broadcast()
@@ -304,6 +313,7 @@ func (c *addConnCall) run(t *Transport, nc net.Conn) {
 	} else {
 		cc.getConnCalled = true // already called by the net/http package
 		p.addConnLocked(c.key, cc)
+		cc.unpin() // the pool has it
 	}
 	delete(p.addConnCalls, c.key)
 	c.done = true
@@ -480,6 +490,7 @@ func shouldRetryDial(call *dialCall, req *ClientRequest) bool {
 		return false
 	}
 	// Only retry if the error is a token cancellation or deadline expiry
-	// and the token associated with the call was canceled or expired.
-	return call.tok.Done()
+	// and the token associated with the call was canceled or expired. (Go asks the
+	// context here. The request that it belongs to may be over, and the token freed.)
+	return call.over
 }

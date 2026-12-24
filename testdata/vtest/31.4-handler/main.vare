@@ -1,0 +1,15 @@
+// A program with a panic handler (SPEC §22.10), whose tests end with a panic: they have
+// the handler of the runtime, and this one is not in them.
+package main
+
+import "runtime"
+
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	println("the handler of the program")
+	runtime.Exit(9)
+}
+
+func at(list []int, i int) int { return list[i] }
+
+func main() { println(at([]int{1, 2, 3}, 1)) }

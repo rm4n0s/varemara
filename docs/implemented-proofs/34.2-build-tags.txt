@@ -1,0 +1,160 @@
+Step 34.2: tags of a build
+==========================
+
+1. A program whose files say in a line which builds they are for:
+
+   == fast.vare
+   //vare:build fast
+   
+   package main
+   
+   const speed = "fast"
+   == mac.vare
+   //vare:build darwin
+   
+   package main
+   
+   const system = "a Mac"
+   == main.vare
+   package main
+   
+   func main() { println(system, speed) }
+   == slow.vare
+   //vare:build !fast
+   
+   package main
+   
+   const speed = "slow"
+   == system.vare
+   //vare:build unix && !darwin
+   
+   package main
+   
+   const system = "a Unix that is no Mac"
+
+   $ bin/varemara run -backend native tagged
+   a Unix that is no Mac slow
+   exit code 0
+
+   $ bin/varemara run -backend native -tags fast tagged
+   a Unix that is no Mac fast
+   exit code 0
+
+   $ bin/varemara run -backend c -tags other,fast tagged
+   a Unix that is no Mac fast
+   exit code 0
+
+   $ bin/varemara run -tags fast,linux tagged
+   varemara: -tags names words of the program, and this one is the compiler's (SPEC §24.4)
+     route: dispatch->cmdRun->buildFlags->ParseTags.BadTags
+     word: linux
+   exit code 2
+
+   $ bin/varemara run -tags a b tagged
+   varemara: -tags takes words of letters, digits, _ and . with commas between them
+     route: dispatch->cmdRun->buildFlags->ParseTags.BadTags
+     word: a b
+   exit code 2
+
+   $ bin/varemara vet -target darwin/arm64 -tags fast tagged
+   exit code 0
+
+2. Lines that are wrong:
+
+   == never.vare
+   //vare:build linux && !linux
+   
+   package main
+   == syntax.vare
+   //vare:build linux &&
+   
+   package main
+   == two.vare
+   //vare:build linux
+   //vare:build amd64
+   
+   package main
+   == late.vare
+   package main
+   
+   //vare:build linux
+   const late = 1
+
+   $ bin/varemara build -o out tagged
+   tagged/late.vare:3:1: the line //vare:build is not before the package clause
+   tagged/never.vare:1:1: the line //vare:build is true for no build, whatever its words are
+   tagged/syntax.vare:1:22: the line //vare:build: unexpected end of expression
+   tagged/two.vare:2:1: a file has one line //vare:build: join the two expressions with && or || (SPEC §24.4)
+   exit code 1
+
+   $ bin/varemara vet tagged
+   tagged/late.vare:3:1: the line //vare:build is not before the package clause
+   tagged/never.vare:1:1: the line //vare:build is true for no build, whatever its words are
+   tagged/syntax.vare:1:22: the line //vare:build: unexpected end of expression
+   tagged/two.vare:2:1: a file has one line //vare:build: join the two expressions with && or || (SPEC §24.4)
+   exit code 2
+
+3. The same program with the compiler of step 34.1:
+
+   $ bin/before run -backend native tagged
+   tagged/fast.vare:1:1: directive is not directly above a declaration
+   tagged/mac.vare:1:1: directive is not directly above a declaration
+   tagged/slow.vare:1:1: directive is not directly above a declaration
+   tagged/system.vare:1:1: directive is not directly above a declaration
+   exit code 1
+
+   $ bin/before run -backend native -tags fast tagged
+   varemara: flag provided but not defined: -tags
+     route: dispatch->cmdRun->buildFlags.BuildUsage
+     command: run
+   exit code 2
+
+4. Breakages: each change is made, the test that should see it runs, and the change is
+   taken back. Each one makes a test fail.
+
+    1. a line behind a block comment is not found
+       noticed: --- FAIL: TestBelongs (0.06s)
+    2. a second line is not told
+       noticed: --- FAIL: TestBelongs (0.09s)
+    3. //vare:buildx counts as the line
+       noticed: --- FAIL: TestBelongs (0.04s)
+    4. the offset of a mistake in the expression is not added
+       noticed: --- FAIL: TestBelongs (0.06s)
+    5. a line that is never true is not told
+       noticed: --- FAIL: TestBelongs (0.00s)
+    6. every line is told that is not true
+       noticed: --- FAIL: TestBelongs (0.00s)
+    7. unix is not true for a Mac
+       noticed: --- FAIL: TestKnownWords (0.00s)
+    8. hosted is true of a freestanding build
+       noticed: --- FAIL: TestKnownWords (0.00s)
+    9. -tags may name a word of the compiler
+       noticed: --- FAIL: TestParseTags (0.00s)
+   10. a word of a later milestone is one for a tag
+       noticed: --- FAIL: TestParseTags (0.00s)
+   11. the lines of assembly files are not read
+       noticed: --- FAIL: TestLinesAndNames (0.01s)
+   12. the tags are not in the key of the cache
+       noticed: --- FAIL: TestTagsInTheCache (0.47s)
+   13. test is true in no build
+       noticed: --- FAIL: TestTagsFlag (6.90s)
+   14. the command does not hand the tags on
+       noticed: --- FAIL: TestTagsFlag (6.56s)
+   15. the parser takes a line below the package clause
+       noticed: --- FAIL: TestMalformedDecls (0.00s)
+   16. Varemara: the parser takes a line below the package clause
+       noticed: --- FAIL: TestMalformedDecls (0.00s)
+   17. Varemara: && binds as ||
+       noticed: --- FAIL: TestBelongs (0.00s)
+   18. Varemara: the words of -tags are not true
+       noticed: --- FAIL: TestBelongs (0.00s)
+   19. vet does not hand the tags on
+       noticed: --- FAIL: TestFlagsAndExitCodes (0.00s)
+   20. doc does not hand the tags on
+       noticed: --- FAIL: TestSmallModules (0.00s)
+   21. routes does not load with the tags
+       noticed: --- FAIL: TestReports (0.00s)
+   22. the two loaders differ: unix is not true for a Mac in Varemara
+       noticed: --- FAIL: TestFiles (4.67s)
+   23. a file of std has lost its line
+       noticed: --- FAIL: TestUnixFiles (0.01s)

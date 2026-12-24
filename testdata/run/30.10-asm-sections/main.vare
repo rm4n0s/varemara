@@ -1,0 +1,20 @@
+// The sections of an assembly file (SPEC §14.3): one whose name starts as .bss does keeps its bytes, and a part of .bss, .bss.stack, has zeros of its own.
+// covers: VR-1218
+package main
+
+//vare:extern secret
+func secret() int64
+
+//vare:extern fill
+func fill(with int64) int64
+
+//vare:extern behind
+func behind() int64
+
+var own int64 = 99
+
+func main() {
+	println("a section of its own:", secret())
+	println("zeros:", fill(7), fill(8), fill(9))
+	println("what is beside them:", behind(), secret(), own)
+}

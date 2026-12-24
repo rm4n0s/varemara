@@ -1,0 +1,216 @@
+package runtime
+
+import "unsafe"
+
+// Processes for the layer of Linux's system calls (os_sys_linux.vare). The new
+// process is started by vr_spawn of sys_sys_linux_amd64.s.
+
+// A SpawnCall is a system call of a new process: its number and four arguments.
+type SpawnCall struct {
+	N, A, B, C, D uintptr
+}
+
+// vet:borrow calls
+//
+//vare:extern vr_spawn
+//vare:stack 0
+func spawn0(calls *SpawnCall, n uintptr) int
+
+// osSpawn starts a process that does the operations and runs the program. The
+// calls that it makes are written down before: between its start and the other
+// program there is nothing but system calls.
+//
+// vet:borrow path
+// vet:borrow argv
+// vet:borrow envp
+// vet:borrow dir
+// vet:borrow ops
+func osSpawn(path *byte, argv, envp **byte, dir *byte, ops []SpawnOp) (int, int) {
+	calls := make([]SpawnCall, len(ops)+4)
+	defer free(calls)
+	n := 1 // the first row is room for vr_spawn
+	if dir != nil {
+		calls[n] = SpawnCall{N: SYS_chdir, A: address(dir)}
+		n++
+	}
+	for _, op := range ops {
+		switch {
+		case op.From < 0:
+			calls[n] = SpawnCall{N: SYS_close, A: uintptr(op.To)}
+		case op.From == op.To:
+			// Open in the other program too: F_SETFD without FD_CLOEXEC.
+			calls[n] = SpawnCall{N: SYS_fcntl, A: uintptr(op.To), B: F_SETFD}
+		default:
+			calls[n] = SpawnCall{N: SYS_dup3, A: uintptr(op.From), B: uintptr(op.To)}
+		}
+		n++
+	}
+	var mask uint64
+	calls[n] = SpawnMask(&mask)
+	n++
+	calls[n] = SpawnCall{N: SYS_execve, A: address(path), B: uintptr(unsafe.Pointer(argv)), C: uintptr(unsafe.Pointer(envp))}
+	n++
+	return SpawnCalls(calls[:n], &mask)
+}
+
+// SpawnMask is the call that gives the new process the signal mask at mask.
+//
+// vet:borrow mask
+func SpawnMask(mask *uint64) SpawnCall {
+	return SpawnCall{N: SYS_rt_sigprocmask, A: sigSetmask, B: uintptr(unsafe.Pointer(mask)), C: 0, D: 8}
+}
+
+// SignalMask makes *mask the signal mask of the thread, unless mask is nil, and
+// stores the one before in *old, unless old is nil.
+//
+// vet:borrow mask
+// vet:borrow old
+func SignalMask(mask, old *uint64) {
+	rawSyscall(SYS_rt_sigprocmask, sigSetmask, uintptr(unsafe.Pointer(mask)), uintptr(unsafe.Pointer(old)), 8, 0, 0)
+}
+
+// SpawnCalls starts a process that makes the calls, the first of which is only
+// room for vr_spawn, and returns its number or the error of the call that failed.
+//
+// Every signal is blocked for this thread while the process starts, as Go's
+// runtime does (syscall_runtime_BeforeFork): the new process begins with the
+// handlers of this one and shares its memory, so a signal to the group of both
+// would run a handler of this program there, and be lost for the other program.
+// The mask that this thread had is stored in *mask, for the SpawnMask among the
+// calls, which the process makes when its handlers are gone, and this thread has
+// it again on every way out. (It has a name of its own for the test, whose process
+// asks for its mask and its actions before it runs a program.)
+//
+// vet:borrow calls
+// vet:borrow mask
+func SpawnCalls(calls []SpawnCall, mask *uint64) (int, int) {
+	all := ^uint64(0)
+	SignalMask(&all, mask)
+	pid := spawn0(&calls[0], uintptr(len(calls)-1))
+	SignalMask(mask, nil)
+	if pid < 0 {
+		return 0, -pid
+	}
+	for i := 1; i < len(calls); i++ {
+		if e := errnoOf(int(calls[i].N)); e != 0 {
+			// The process has ended: nobody else will ask for it.
+			var status int32
+			for osWait4(int32(pid), &status, nil) == EINTR {
+			}
+			return 0, e
+		}
+	}
+	return pid, 0
+}
+
+// osAwait waits until the child pid has ended, and leaves it as it is.
+func osAwait(pid int32) int {
+	var info [16]uint64
+	return errnoOf(rawSyscall(SYS_waitid, waitPid, uintptr(pid), uintptr(unsafe.Pointer(&info)), waitExited|waitNowait, 0, 0))
+}
+
+// vet:borrow status
+// vet:borrow usage
+func osWait4(pid int32, status *int32, usage *Usage) int {
+	return errnoOf(rawSyscall(SYS_wait4, uintptr(pid), uintptr(unsafe.Pointer(status)), 0, uintptr(unsafe.Pointer(usage)), 0, 0))
+}
+
+func osKill(pid, signal int32) int {
+	return errnoOf(rawSyscall(SYS_kill, uintptr(pid), uintptr(signal), 0, 0, 0, 0))
+}
+
+func osGetppid() int { return rawSyscall(SYS_getppid, 0, 0, 0, 0, 0, 0) }
+
+// vet:borrow fds
+func osPipe(fds *[2]int32) int {
+	return errnoOf(rawSyscall(SYS_pipe2, uintptr(unsafe.Pointer(fds)), O_CLOEXEC, 0, 0, 0, 0))
+}
+
+// osPipeWrite writes with SIGPIPE blocked for this thread. The signal also comes
+// with a short count, when the last reader goes in the middle of a write.
+func osPipeWrite(fd int32, p unsafe.Pointer, n int) (int, int) {
+	mask, old := uint64(1)<<(SIGPIPE-1), uint64(0)
+	rawSyscall(SYS_rt_sigprocmask, sigBlock, uintptr(unsafe.Pointer(&mask)), uintptr(unsafe.Pointer(&old)), 8, 0, 0)
+	done, e := osWriteSome(fd, p, n)
+	if (e == EPIPE || done < n) && old&mask == 0 {
+		var now [2]int64 // do not wait
+		rawSyscall(SYS_rt_sigtimedwait, uintptr(unsafe.Pointer(&mask)), 0, uintptr(unsafe.Pointer(&now)), 8, 0, 0)
+	}
+	rawSyscall(SYS_rt_sigprocmask, sigSetmask, uintptr(unsafe.Pointer(&old)), 0, 8, 0, 0)
+	return done, e
+}
+
+// osExecutable asks for X_OK with the rights that the program has now
+// (AT_EACCESS).
+//
+// vet:borrow path
+func osExecutable(path *byte) int {
+	return errnoOf(rawSyscall(SYS_faccessat2, cwd(), address(path), accessExecute, atEaccess, 0, 0))
+}
+
+// osPoll waits for ms milliseconds, or without an end when ms is negative.
+//
+// vet:borrow fds
+func osPoll(fds *PollFD, n int, ms int32) (int, int) {
+	ts := timespec{sec: int64(ms / 1000), nsec: int64(ms%1000) * 1000000}
+	limit := uintptr(unsafe.Pointer(&ts))
+	if ms < 0 {
+		limit = 0
+	}
+	done := rawSyscall(SYS_ppoll, uintptr(unsafe.Pointer(fds)), uintptr(n), limit, 0, 0, 0)
+	if e := errnoOf(done); e != 0 {
+		return 0, e
+	}
+	return done, 0
+}
+
+func osUserID(which int) int {
+	switch which {
+	case 0:
+		return rawSyscall(SYS_getuid, 0, 0, 0, 0, 0, 0)
+	case 1:
+		return rawSyscall(SYS_geteuid, 0, 0, 0, 0, 0, 0)
+	case 2:
+		return rawSyscall(SYS_getgid, 0, 0, 0, 0, 0, 0)
+	}
+	return rawSyscall(SYS_getegid, 0, 0, 0, 0, 0, 0)
+}
+
+// vet:borrow list
+func osGetgroups(list *uint32, n int32) (int, int) {
+	done := rawSyscall(SYS_getgroups, uintptr(n), uintptr(unsafe.Pointer(list)), 0, 0, 0, 0)
+	if e := errnoOf(done); e != 0 {
+		return 0, e
+	}
+	return done, 0
+}
+
+// vet:borrow name
+func osUname(name *utsname) int {
+	return errnoOf(rawSyscall(SYS_uname, uintptr(unsafe.Pointer(name)), 0, 0, 0, 0, 0))
+}
+
+// vet:borrow from
+// vet:borrow to
+func osLink(from, to *byte) int {
+	return errnoOf(rawSyscall(SYS_linkat, cwd(), address(from), cwd(), address(to), 0, 0))
+}
+
+// vet:borrow path
+func osChown(path *byte, uid, gid int32, follow bool) int {
+	return osFchownat(atFdCwd, path, uid, gid, follow)
+}
+
+func osFchown(fd, uid, gid int32) int {
+	return errnoOf(rawSyscall(SYS_fchown, uintptr(fd), uintptr(uid), uintptr(gid), 0, 0, 0))
+}
+
+// vet:borrow path
+// vet:borrow times
+func osUtimes(path *byte, times *[4]int64) int {
+	return errnoOf(rawSyscall(SYS_utimensat, cwd(), address(path), uintptr(unsafe.Pointer(times)), 0, 0, 0))
+}
+
+func osFchdir(fd int32) int {
+	return errnoOf(rawSyscall(SYS_fchdir, uintptr(fd), 0, 0, 0, 0, 0))
+}

@@ -19,7 +19,7 @@ import (
 // or without it (measured on 2026-12-24 with a stand-in for the layer of step 50.2):
 // value and object of the decoder take 1.1 KB a level there, of which 224 and 448
 // bytes are blocks of the sanitizer that -fstack-usage does not count. A sanitized
-// program for macOS is linked with a stack of 16 MB for that (stackFlags in
+// program for macOS is linked with a stack of 16 MB for that (mainStackFlags in
 // internal/build), whatever ulimit says, so what is tested there is that stack.
 func TestDeepJSON(t *testing.T) {
 	testutil.NeedRuntime(t)

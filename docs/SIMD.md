@@ -2,7 +2,7 @@
 
 The functions of the library that have a SIMD version ([SPEC §17.4](SPEC.md)), each measured against the code that was ported from Go, with gcc, clang and the native backend. `scripts/bench-simd.sh` writes the table.
 
-**All numbers in this document are of x86-64.** Nothing of it has run on arm64: there the lengths where the versions begin, and whether a version stays, are measured again (step 36.7).
+**All numbers in this document are of x86-64.** On arm64 the versions run with NEON, natively and through C, from the same lengths, and the tests compare each with the ported code there too. Nothing was measured there: the machine of step 36.7 has no arm64 processor, and the times of an emulator say nothing. Whether a version begins at another length there, or stays at all, is open ([QUESTIONS](QUESTIONS.md), 1409).
 
 The versions have a cost that is not in the tables, in the time and the size of a build: a program that imports `fmt` and `strings` compiles in 0.31 s natively where it took 0.28 s before them, and in 3.72 s with gcc and `-release` where it took 2.76 s; its native executable has 369 KB where it had 288.
 
@@ -187,7 +187,7 @@ From 64 bytes on (`Index`: from 64 places on) a processor with AVX2 takes the ve
 
 ## The runtime
 
-A native program copies, clears and compares memory with the routines of `std/runtime/sys_linux_amd64.s`. `vr_memmove` and `vr_memzero` had the vectors of SSE2 already and did not change. `vr_memcmp`, which the comparison of strings is (`==`, `<`), compared 8 bytes at a time; from 16 bytes on it now compares 16 at once, 64 in a turn. Natively, ns for one comparison of two strings, the least of 7 runs:
+A native program copies, clears and compares memory with the routines of `std/runtime/sys_sys_linux_amd64.s`. `vr_memmove` and `vr_memzero` had the vectors of SSE2 already and did not change. `vr_memcmp`, which the comparison of strings is (`==`, `<`), compared 8 bytes at a time; from 16 bytes on it now compares 16 at once, 64 in a turn. Natively, ns for one comparison of two strings, the least of 7 runs:
 
 | bytes | `==` of equal strings, before | after | `<` of strings that differ in the last byte, before | after |
 |---|---|---|---|---|
@@ -2510,7 +2510,7 @@ What `PORT.md` of `vare/types` lists without one, and why: `genericDecl`, `insta
 
 ### Step 42.7, part C: without a version
 
-What `PORT.md` of `vare/load` lists without one, and why: `validImportPath` (the characters of an import path: a name has a few dozen bytes), `modulePath` (the lines of a `vare.mod` of a few lines), `ofLayer` and `wanted` (the end of a file name against three layers), `loader.sources` and `parseStd` (the entries of a directory, one system call at a time), `internalRule` (the elements of an import path), `Package.TypeLines` (the nodes of a tree, and a sort of positions with `sort.SliceStable`, the library's), `cycle` and `display` (one line of text each). The scanner and the parser that read the files have their versions ("`vare/scanner` (step 42.1)" above).
+What `PORT.md` of `vare/load` lists without one, and why: `validImportPath` (the characters of an import path: a name has a few dozen bytes), `modulePath` (the lines of a `vare.mod` of a few lines), `readEndings` and `Target.wants` (the last words of a file name against eleven endings), `Target.belongs` (it looks for the line `//vare:build` with `bytes.Contains`, which has a version), `buildLines` and `exprParser` (the comments at the head of a file and the characters of one line), `loader.sources` and `parseStd` (the entries of a directory, one system call at a time), `internalRule` (the elements of an import path), `Package.TypeLines` (the nodes of a tree, and a sort of positions with `sort.SliceStable`, the library's), `cycle` and `display` (one line of text each). The scanner and the parser that read the files have their versions ("`vare/scanner` (step 42.1)" above).
 
 ### Step 42.11: without a version
 
@@ -3115,7 +3115,7 @@ The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose wor
 
 ### `vare/load`
 
-- None (step 42.7, part C; "Step 42.7, part C: without a version" above; `listDir` of step 42.9 is one more of the loops over the entries of a directory): `validImportPath` (the characters of an import path: a name has a few dozen bytes), `modulePath` (the lines of a `vare.mod` of a few lines), `ofLayer` and `wanted` (the end of a file name against three layers), `loader.sources`, `parseStd` and `listDir` (the entries of a directory, one system call at a time), `internalRule` (the elements of an import path), `Package.TypeLines` (the nodes of a tree, and a sort of positions with `sort.SliceStable`, the library's), `cycle` and `display` (one line of text each).
+- None (step 42.7, part C; "Step 42.7, part C: without a version" above; `listDir` of step 42.9 is one more of the loops over the entries of a directory): `validImportPath` (the characters of an import path: a name has a few dozen bytes), `modulePath` (the lines of a `vare.mod` of a few lines), `readEndings` and `Target.wants` (the last words of a file name against eleven endings), `Target.belongs` (it looks for the line `//vare:build` with `bytes.Contains`, which has a version), `buildLines` and `exprParser` (the comments at the head of a file and the characters of one line), `loader.sources`, `parseStd` and `listDir` (the entries of a directory, one system call at a time), `internalRule` (the elements of an import path), `Package.TypeLines` (the nodes of a tree, and a sort of positions with `sort.SliceStable`, the library's), `cycle` and `display` (one line of text each).
 
 ### `vare/types`
 

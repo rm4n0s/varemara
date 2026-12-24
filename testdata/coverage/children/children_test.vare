@@ -79,3 +79,34 @@ func TestPipe(t *testing.T) {
 		t.Errorf("the child wrote %q into the pipe: %v", got, err)
 	}
 }
+
+// TestFile gives its child a file that something was written to as the file descriptor 3:
+// the child adds nothing to it.
+func TestFile(t *testing.T) {
+	check(t)
+	if os.Getenv(isChild) != "" {
+		return
+	}
+	f, err := os.CreateTemp("", "children", context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := f.Name()
+	defer func() { _ = os.Remove(name) }()
+	if _, err := f.WriteString("text"); err != nil {
+		t.Fatal(err)
+	}
+	cmd := command(t, "TestFile")
+	defer cmd.Free()
+	extra := [...]*os.File{&f}
+	cmd.ExtraFiles = extra[:]
+	err = cmd.Run()
+	if err != nil {
+		t.Errorf("the child: %v", err)
+	}
+	info, err := f.Stat()
+	if err != nil || info.Size() != 4 {
+		t.Errorf("the child wrote into the file: %v", err)
+	}
+	_ = f.Close()
+}

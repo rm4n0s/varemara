@@ -1,0 +1,146 @@
+unruled_places:
+d10183ff	sub sp, sp, #0x60
+a9007bfd	stp x29, x30, [sp]
+910003fd	mov x29, sp
+f9000ba0	str x0, [x29, #0x10]
+f9000fa1	str x1, [x29, #0x18]
+f90013a2	str x2, [x29, #0x20]
+f90017a3	str x3, [x29, #0x28]
+f9001ba4	str x4, [x29, #0x30]
+9100e3b1	add x17, x29, #0x38
+a9007e3f	stp xzr, xzr, [x17]
+9100e3a0	add x0, x29, #0x38
+f9400400	ldr x0, [x0, #0x8]
+f90013a0	str x0, [x29, #0x20]
+9100e3a0	add x0, x29, #0x38
+f94013a2	ldr x2, [x29, #0x20]
+f9000402	str x2, [x0, #0x8]
+f9400fa0	ldr x0, [x29, #0x18]
+f9400400	ldr x0, [x0, #0x8]
+f90013a0	str x0, [x29, #0x20]
+f9400fa0	ldr x0, [x29, #0x18]
+f94013a2	ldr x2, [x29, #0x20]
+f9000402	str x2, [x0, #0x8]
+9100e3a0	add x0, x29, #0x38
+f9400400	ldr x0, [x0, #0x8]
+f90013a0	str x0, [x29, #0x20]
+9100e3a0	add x0, x29, #0x38
+f94013a2	ldr x2, [x29, #0x20]
+f9000402	str x2, [x0, #0x8]
+f94017a0	ldr x0, [x29, #0x28]
+f90027a0	str x0, [x29, #0x48]
+f9401ba0	ldr x0, [x29, #0x30]
+f94013a1	ldr x1, [x29, #0x20]
+52800011	mov w17, #0x0               // =0
+9b117c21	mul x1, x1, x17
+8b010000	add x0, x0, x1
+f9002ba0	str x0, [x29, #0x50]
+a9407bbd	ldp x29, x30, [x29]
+910183ff	add sp, sp, #0x60
+d65f03c0	ret
+unruled_int16x8:
+d100c3ff	sub sp, sp, #0x30
+a9007bfd	stp x29, x30, [sp]
+910003fd	mov x29, sp
+f9000ba0	str x0, [x29, #0x10]
+910063b1	add x17, x29, #0x18
+a9007e3f	stp xzr, xzr, [x17]
+f9000a3f	str xzr, [x17, #0x10]
+3dc00ba0	ldr q0, [x29, #0x20]
+52800060	mov w0, #0x3                // =3
+52800801	mov w1, #0x40               // =64
+f101001f	cmp x0, #0x40
+9a813000	csel x0, x0, x1, lo
+4e020c06	dup v6.8h, w0
+6e664400	ushl v0.8h, v0.8h, v6.8h
+3d800ba0	str q0, [x29, #0x20]
+3dc00ba0	ldr q0, [x29, #0x20]
+52800500	mov w0, #0x28               // =40
+52800801	mov w1, #0x40               // =64
+f101001f	cmp x0, #0x40
+9a813000	csel x0, x0, x1, lo
+4e020c06	dup v6.8h, w0
+6e664400	ushl v0.8h, v0.8h, v6.8h
+3d800ba0	str q0, [x29, #0x20]
+3dc00ba0	ldr q0, [x29, #0x20]
+52800060	mov w0, #0x3                // =3
+52800801	mov w1, #0x40               // =64
+f101001f	cmp x0, #0x40
+9a813000	csel x0, x0, x1, lo
+cb0003e0	neg x0, x0
+4e020c06	dup v6.8h, w0
+4e664400	sshl v0.8h, v0.8h, v6.8h
+3d800ba0	str q0, [x29, #0x20]
+3dc00ba0	ldr q0, [x29, #0x20]
+52800500	mov w0, #0x28               // =40
+52800801	mov w1, #0x40               // =64
+f101001f	cmp x0, #0x40
+9a813000	csel x0, x0, x1, lo
+cb0003e0	neg x0, x0
+4e020c06	dup v6.8h, w0
+4e664400	sshl v0.8h, v0.8h, v6.8h
+3d800ba0	str q0, [x29, #0x20]
+3dc00ba0	ldr q0, [x29, #0x20]
+4f00e402	movi v2.16b, #0x0
+4e628400	add v0.8h, v0.8h, v2.8h
+3d800ba0	str q0, [x29, #0x20]
+3dc00ba0	ldr q0, [x29, #0x20]
+4f07e7e2	movi v2.16b, #0xff
+4e628400	add v0.8h, v0.8h, v2.8h
+3d800ba0	str q0, [x29, #0x20]
+a9407bbd	ldp x29, x30, [x29]
+9100c3ff	add sp, sp, #0x30
+d65f03c0	ret
+unruled_uint32x4:
+d100c3ff	sub sp, sp, #0x30
+a9007bfd	stp x29, x30, [sp]
+910003fd	mov x29, sp
+f9000ba0	str x0, [x29, #0x10]
+910063b1	add x17, x29, #0x18
+a9007e3f	stp xzr, xzr, [x17]
+f9000a3f	str xzr, [x17, #0x10]
+3dc00ba0	ldr q0, [x29, #0x20]
+52800060	mov w0, #0x3                // =3
+52800801	mov w1, #0x40               // =64
+f101001f	cmp x0, #0x40
+9a813000	csel x0, x0, x1, lo
+4e040c06	dup v6.4s, w0
+6ea64400	ushl v0.4s, v0.4s, v6.4s
+3d800ba0	str q0, [x29, #0x20]
+3dc00ba0	ldr q0, [x29, #0x20]
+52800500	mov w0, #0x28               // =40
+52800801	mov w1, #0x40               // =64
+f101001f	cmp x0, #0x40
+9a813000	csel x0, x0, x1, lo
+4e040c06	dup v6.4s, w0
+6ea64400	ushl v0.4s, v0.4s, v6.4s
+3d800ba0	str q0, [x29, #0x20]
+3dc00ba0	ldr q0, [x29, #0x20]
+52800060	mov w0, #0x3                // =3
+52800801	mov w1, #0x40               // =64
+f101001f	cmp x0, #0x40
+9a813000	csel x0, x0, x1, lo
+cb0003e0	neg x0, x0
+4e040c06	dup v6.4s, w0
+6ea64400	ushl v0.4s, v0.4s, v6.4s
+3d800ba0	str q0, [x29, #0x20]
+3dc00ba0	ldr q0, [x29, #0x20]
+52800500	mov w0, #0x28               // =40
+52800801	mov w1, #0x40               // =64
+f101001f	cmp x0, #0x40
+9a813000	csel x0, x0, x1, lo
+cb0003e0	neg x0, x0
+4e040c06	dup v6.4s, w0
+6ea64400	ushl v0.4s, v0.4s, v6.4s
+3d800ba0	str q0, [x29, #0x20]
+3dc00ba0	ldr q0, [x29, #0x20]
+4f00e402	movi v2.16b, #0x0
+4ea28400	add v0.4s, v0.4s, v2.4s
+3d800ba0	str q0, [x29, #0x20]
+3dc00ba0	ldr q0, [x29, #0x20]
+4f07e7e2	movi v2.16b, #0xff
+4ea28400	add v0.4s, v0.4s, v2.4s
+3d800ba0	str q0, [x29, #0x20]
+a9407bbd	ldp x29, x30, [x29]
+9100c3ff	add sp, sp, #0x30
+d65f03c0	ret

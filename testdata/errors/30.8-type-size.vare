@@ -1,0 +1,65 @@
+// A type has at most 1 << 50 bytes (SPEC §5): a larger one, also one whose size
+// has no place in 64 bits, is a mistake where the source writes it, once, and in
+// each instance of a generic that makes one.
+// covers: VR-3177
+package main
+
+type Fits [1 << 50]byte
+
+type Beyond [1<<50 + 1]byte // ERROR "type [1125899906842625]byte is larger than the address space"
+
+type Wraps [1 << 62]int // ERROR "type [4611686018427387904]int is larger than the address space"
+
+// The parts fit and the whole does not.
+type Pair struct { // ERROR "is larger than the address space"
+	a [1 << 49]byte
+	b [1 << 49]byte
+	c byte
+}
+
+// The field is the mistake, and the struct is not reported again.
+type Holds struct {
+	n    int
+	wide [1 << 61]int // ERROR "type [2305843009213693952]int is larger than the address space"
+	last int
+}
+
+// It has no bytes, however long it is.
+type Nothing [1 << 62]struct{}
+
+// A pointer and a slice have the size of a pointer and a slice.
+type Far struct {
+	p *Fits
+	s []Fits
+	d [dynamic]Fits
+}
+
+type Later [1 << 40]Small // ERROR "is larger than the address space"
+
+type Small [1 << 11]byte
+
+type Buffer[T any] struct {
+	items [1 << 48]T // ERROR "type [281474976710656]int is larger than the address space"
+}
+
+func room[T any]() bool {
+	p, ok := new([1 << 48]T) // ERROR "type [281474976710656]int is larger than the address space"
+	free(p)
+	return ok
+}
+
+func main() {
+	var small Buffer[byte]
+	var large Buffer[int]
+	_, _ = &small, &large
+	_, _ = room[byte](), room[int]()
+	p, ok := new([1 << 62]int) // ERROR "type [4611686018427387904]int is larger than the address space"
+	_, _ = p, ok
+	q, ok := new(struct { // ERROR "is larger than the address space"
+		a, b, c [1 << 49]byte
+	})
+	_ = q
+	_ = [...]int{1 << 48: 1} // ERROR "type [281474976710657]int is larger than the address space"
+	_ = []int{1 << 48: 1}    // ERROR "type [281474976710657]int is larger than the address space"
+	_ = [dynamic]int{1 << 48: 1} // ERROR "type [281474976710657]int is larger than the address space"
+}

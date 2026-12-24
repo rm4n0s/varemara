@@ -1,0 +1,130 @@
+// A controller with the safety profile (SPEC §22.8): it reads the pressure in a vessel
+// from a sensor, filters the readings and opens a valve while the pressure is high. It
+// runs on a machine without an operating system, takes all of its memory while it starts,
+// and has a handler that opens the valve when the program cannot go on. What it decides is
+// in the package control, whose tests run on the machine of the programmer. README.md says
+// how it is built, run and tested.
+package main
+
+import (
+	"mem"
+	"runtime"
+
+	"safety/control"
+)
+
+const (
+	// window is how many readings the filter looks at.
+	window = 5
+	// maxLine is the longest line that the sensor sends.
+	maxLine = 32
+	// cycleBytes is the memory for one reading: its line, and an error with its route.
+	cycleBytes = 2048
+)
+
+var (
+	// memory is all that the program has. Nothing is asked of the system: there is none.
+	memory [4096]byte
+	fixed  mem.Fixed
+	// cycle is the memory of one reading, which starts empty with the next.
+	cycle *mem.Arena
+	// valve decides whether the valve is open.
+	valve control.Valve
+	// panicText has the text of a panic: memory that is there before anything goes wrong.
+	panicText [512]byte
+)
+
+// kmain is called by boot_amd64.s. A program without an operating system has no main, so
+// it ends its start itself: with runtime.SealStart, behind which nothing gives memory but
+// the allocators that were made before.
+//
+//vare:export
+//vare:startup
+func kmain() {
+	setValve(true) // until the first reading says that it can be closed
+	initSerial()
+	makeMemory()
+	context.allocator = cycle
+	context.temp = cycle
+	runtime.SealStart()
+
+	print("controller started\n")
+	for step() {
+		cycle.Reset()
+	}
+	setValve(true)
+	print("controller stopped, valve open\n")
+	outb(exit, 0x10)
+	halt()
+}
+
+// makeMemory divides the memory: what stays for good, and what one reading needs.
+//
+//vare:startup
+func makeMemory() {
+	fixed = mem.NewFixed(memory[:])
+	valve = control.NewValve(window, &fixed)
+	cycle = mem.NewArena(cycleBytes, &fixed)
+}
+
+// step reads one line, sets the valve and says what it did. It returns false when the
+// line is a dot alone, with which the sensor signs off.
+func step() bool {
+	line, err := readLine()
+	if err == nil && len(line) == 1 && line[0] == '.' {
+		return false
+	}
+	pressure := int32(0)
+	if err == nil {
+		pressure, err = valve.Reading(line)
+	} else {
+		valve.Missed()
+	}
+	setValve(valve.Open())
+	if err != nil {
+		print("error ")
+		print(string(err.Route()))
+	} else {
+		print("pressure ")
+		printNumber(pressure)
+	}
+	if valve.Open() {
+		print(", valve open\n")
+	} else {
+		print(", valve closed\n")
+	}
+	return true
+}
+
+// readLine reads up to the end of a line. One that is too long is read to its end and is
+// an error.
+//
+// Allocates: the line is memory of the cycle.
+func readLine() []byte cant LineTooLong {
+	line := make([]byte, maxLine)
+	n := 0
+	for c := get(); c != '\n'; c = get() {
+		if n < len(line) {
+			line[n] = c
+		}
+		n++
+	}
+	if n > len(line) {
+		fail LineTooLong("the sensor sent a line that is too long", bytes: n)
+	}
+	return line[:n]
+}
+
+// onPanic is what the program does when it cannot go on: it opens the valve first, then it
+// says what happened, and stops the processor.
+//
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	setValve(true)
+	n := p.Text(panicText[:])
+	for _, c := range panicText[:n] {
+		put(c)
+	}
+	outb(exit, 1)
+	halt()
+}

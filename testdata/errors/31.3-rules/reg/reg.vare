@@ -1,0 +1,7 @@
+// Package reg imports unsafe, and no line of vare.mod says that it may.
+package reg
+
+import mem "unsafe" // ERROR "profile safety (SP-7): example.org/rules/reg imports unsafe, and no line "unsafe example.org/rules/reg" of the program's vare.mod allows it"
+
+// Size is the number of bytes of a register.
+func Size() int { return int(mem.Sizeof(uint32(0))) }

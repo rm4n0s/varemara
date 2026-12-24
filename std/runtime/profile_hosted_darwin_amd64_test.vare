@@ -1,0 +1,26 @@
+package runtime_test
+
+import "unsafe"
+
+// An interrupted is what macOS gives the handler of a signal of the registers of the
+// thread: a ucontext_t, whose byte 48 begins the address of a struct __darwin_mcontext64,
+// where they stand behind 16 bytes about the fault.
+type interrupted struct {
+	words   [7]uintptr
+	machine [16/8 + 21]uintptr
+}
+
+func (uc *interrupted) registers() []uintptr { return uc.machine[16/8:] }
+
+func (uc *interrupted) address() unsafe.Pointer {
+	uc.words[48/8] = uintptr(unsafe.Pointer(&uc.machine))
+	return unsafe.Pointer(&uc.words)
+}
+
+// The places of the registers that the walk reads.
+const (
+	inRBP = 6
+	inRSP = 7
+	inR11 = 11
+	inRIP = 16
+)

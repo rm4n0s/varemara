@@ -26,12 +26,14 @@ func useRootDirs() {
 // directory, as Go's newUnixDirent does when the parent was opened in a Root
 // ("we cannot use a lazy lstat to load the FileInfo. Use lstatat here"). The
 // information of the entries is in the block of the list, after the names.
-// It returns the list (nil when there is nothing) and the error number of a
-// failure of the system.
+// It returns the list (nil when there is nothing), the error number of a
+// failure of the system, and the path of the entry that the failure is about,
+// "" for the directory: see readDirOfRoot.
 //
 // vet:borrow f
 // vet:result 1 own
-func readDirInRoot(f *File, n int, a mem.Allocator) ([]DirEntry, int) {
+// vet:result 3 own
+func readDirInRoot(f *File, n int, a mem.Allocator) (list []DirEntry, errno int, entry string) {
 	var buf [8192]byte
 	recs := make([dynamic]dirRec, 0, 0, a)
 	defer free(recs)
@@ -46,7 +48,7 @@ func readDirInRoot(f *File, n int, a mem.Allocator) ([]DirEntry, int) {
 			continue
 		}
 		if e != 0 {
-			return nil, e
+			return nil, e, ""
 		}
 		if m == 0 {
 			break // the end of the directory
@@ -54,16 +56,17 @@ func readDirInRoot(f *File, n int, a mem.Allocator) ([]DirEntry, int) {
 		for at := 0; at < m; {
 			d, next := runtime.DirentAt(buf[:m], at)
 			at = next
-			// When removing a directory entry, some systems set
-			// the ino to zero: such an entry is skipped, and so are
-			// "." and "..".
-			if d.Ino == 0 || d.Name == "." || d.Name == ".." {
+			if !isEntry(d) {
 				continue
 			}
 			// One that is gone since the directory was read is skipped.
 			var st runtime.FileStat
-			if f.lstatat(d.Name, &st) != 0 {
+			se := f.lstatat(d.Name, &st)
+			if se == runtime.ENOENT {
 				continue
+			}
+			if se != 0 {
+				return nil, se, entryPath(f, d.Name)
 			}
 			stats = append(stats, st)
 			recs = append(recs, dirRec{len(names), len(d.Name), fileMode(st.Mode).Type()})
@@ -80,7 +83,7 @@ func readDirInRoot(f *File, n int, a mem.Allocator) ([]DirEntry, int) {
 		}
 	}
 	if len(recs) == 0 {
-		return nil, 0
+		return nil, 0, ""
 	}
 
 	// One block: the entries, the names behind them, the name of the
@@ -114,7 +117,7 @@ func readDirInRoot(f *File, n int, a mem.Allocator) ([]DirEntry, int) {
 		*info = fileInfo(name, &stats[i])
 		entries[i] = fs.NewDirEntry(name, r.typ, dir, info, entryInfoOfRoot)
 	}
-	return entries, 0
+	return entries, 0, ""
 }
 
 // entryInfoOfRoot is the Info of an entry of a directory that a Root opened:

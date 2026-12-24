@@ -1,0 +1,55 @@
+// A call whose error is only looked at, in the value of a variable of a
+// package (SPEC §9.6): no block of the source ends there, so the error is
+// held until the variable has its value, and freed then. Nothing held it and
+// nothing freed it: the leak sanitizer reported every such error when the
+// program ended.
+// covers: VR-3182
+package main
+
+func full(n int) cant Full {
+	if n > 0 {
+		fail Full("the log is full", lines: n, file: "app.log")
+	}
+}
+
+func give(n int) error {
+	err := full(n)
+	return err
+}
+
+func lines(err error) int {
+	if err == nil {
+		return 0
+	}
+	n, _ := err.Int("lines")
+	return int(n)
+}
+
+func name(err error) int {
+	s, _ := err.String("file")
+	return len(s) // of a view of the error, which is good while the value is worked out
+}
+
+var first = lines(give(1))
+
+var message = give(2).Message
+
+var third, fourth = lines(give(3)), give(4) != nil
+
+var file = name(give(5))
+
+var table = [...]int{lines(give(6)), lines(give(0)), lines(give(7))}
+
+type entry struct {
+	n    int
+	more func() int
+}
+
+var last = entry{n: lines(give(8)), more: func() int { return lines(give(9)) }}
+
+func main() {
+	println(first, message, third, fourth)
+	println(file)
+	println(table[0], table[1], table[2])
+	println(last.n, last.more())
+}

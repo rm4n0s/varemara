@@ -3,12 +3,20 @@
 # prints the tables of docs/BENCHMARKS.md to the standard output.
 #
 #   scripts/bench-compile.sh [-runs n] [-warmup seconds] [functions...]
+#   scripts/bench-compile.sh -targets [-runs n] [-warmup seconds] [functions...]
 #   scripts/bench-compile.sh -debug [-runs n] [-c-runs n] [-ways list] [-warmup seconds] [functions...]
 #
 # The sizes are 1000 10000 50000 functions. Each program is written by
 # "varemara dev gen-bench" and built -runs times in each way (3 by default; the
 # table has the median). Everything is done in a temporary directory, with a
 # cache of its own. Run it on a machine that does nothing else.
+#
+# With -targets it compares the processors that the native backend writes programs for:
+# each program is built for each of them in turn, without a cache and without debug
+# information, and the table has the median of the time of the processor (user and
+# system), which the load of the machine changes less than the time of the wall, the
+# smallest and the largest, and what the stage that writes the machine code takes. The
+# programs for another processor run in its emulator, to see that all print the same.
 #
 # With -debug it measures what debug information costs (SPEC §25.5, step 43.3)
 # and prints other tables: for each program and each way of building (native
@@ -22,8 +30,10 @@
 # verdict on whether the row is noisy. -runs is the number of builds of the
 # native ways (5 by default) and -c-runs of the ways through C (3, because one
 # build of 50,000 functions with -O2 takes minutes). -ways is a list, with
-# commas, of the ways to measure among native, o0 and o2 (all three by default:
-# the native build, gcc -O0 and gcc -O2; the stages are of the native one).
+# commas, of the ways to measure among native, arm64, o0 and o2 (native, o0 and o2 by
+# default: the native build, gcc -O0 and gcc -O2; the stages are of the native one).
+# arm64 is the native build for linux/arm64, whose programs run in
+# qemu-aarch64-static to see that they print the same.
 # -warmup is the seconds of
 # building before the first measurement (10): a processor that saves power is
 # slow for its first seconds of work.
@@ -36,16 +46,17 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/portable.sh
 
-debug=0 runs="" crun=3 warmup=10 ways=native,o0,o2
+debug=0 targets=0 runs="" crun=3 warmup=10 ways=native,o0,o2
 usage() {
-    echo "usage: scripts/bench-compile.sh [-debug] [-runs n] [-c-runs n] [-ways native,o0,o2] [-warmup seconds] [functions...]" >&2
+    echo "usage: scripts/bench-compile.sh [-targets | -debug] [-runs n] [-c-runs n] [-ways native,arm64,o0,o2] [-warmup seconds] [functions...]" >&2
     exit 2
 }
 while [ $# -gt 0 ]; do
     case $1 in
     -debug) debug=1; shift ;;
+    -targets) targets=1; shift ;;
     -ways)
-        [ $# -ge 2 ] && [[ $2 =~ ^(native|o0|o2)(,(native|o0|o2))*$ ]] || usage
+        [ $# -ge 2 ] && [[ $2 =~ ^(native|arm64|o0|o2)(,(native|arm64|o0|o2))*$ ]] || usage
         ways=$2
         shift 2 ;;
     -runs | -c-runs | -warmup)
@@ -56,7 +67,8 @@ while [ $# -gt 0 ]; do
     *) break ;;
     esac
 done
-[ -n "$runs" ] || { [ $debug = 1 ] && runs=5 || runs=3; }
+[ $((debug + targets)) -lt 2 ] || usage
+[ -n "$runs" ] || { [ $((debug + targets)) = 1 ] && runs=5 || runs=3; }
 [ "$runs" -ge 1 ] && [ "$crun" -ge 1 ] || usage
 
 need go timeout gcc
@@ -160,6 +172,47 @@ compile_tables() {
     done <"$work/stages${sizes[0]}"
 }
 
+# ---- the table of step 36.8: the processors
+
+# emulator <processor>: the command that runs a program for it; nothing for this machine.
+emulator() {
+    case $1 in
+    arm64) echo qemu-aarch64-static ;;
+    esac
+}
+
+target_tables() {
+    local processors=(amd64 arm64) p i size middle least most
+    for p in "${processors[@]}"; do
+        [ -z "$(emulator "$p")" ] || command -v "$(emulator "$p")" >/dev/null || { echo "bench-compile.sh: -targets needs $(emulator "$p")" >&2; exit 1; }
+    done
+    warm_up
+    echo "| functions | for | time of the processor, ms | from, to | machine code, ms | executable, KB | prints |"
+    echo "|---|---|---|---|---|---|---|"
+    for size in "${sizes[@]}"; do
+        "$work/varemara" dev gen-bench -funcs "$size" -o "$work/bench$size"
+        for ((i = 0; i < runs; i++)); do
+            for p in "${processors[@]}"; do
+                measure "$work/times.$size.$p" "$work/varemara" build -no-cache -no-debug -timings -backend native -target "linux/$p" -o "$work/program.$p" "$work/bench$size"
+                awk '$1 == "generate" { print $2 }' "$work/err" >>"$work/generate.$size.$p"
+            done
+        done
+        for p in "${processors[@]}"; do
+            read -r middle least most < <(column "$work/times.$size.$p" 2 | stats)
+            # shellcheck disable=SC2046 # without an emulator there is no word
+            sum=$(limited -k 10 600 $(emulator "$p") "$work/program.$p")
+            echo "$sum" >>"$work/sums$size"
+            echo "| $size | \`linux/$p\` | $middle | $least, $most | $(median1 <"$work/generate.$size.$p") | $(($(file_size "$work/program.$p") / 1024)) | \`$sum\` |"
+        done
+        if [ "$(sort -u "$work/sums$size" | count_lines)" != 1 ]; then
+            echo "the programs of $size functions do not print the same" >&2
+            exit 1
+        fi
+    done
+    echo
+    echo "Builds of each: $runs, in turn. The load of the machine: $(column "$work/times.${sizes[0]}.amd64" 4 | head -n 1) at the start, $(load) at the end."
+}
+
 # ---- the tables of step 43.3: what debug information costs
 
 # load: the load average of the last minute, as a number with two decimals.
@@ -218,6 +271,14 @@ verdict() {
     }'
 }
 
+# start <program>: runs it, in the emulator when it is one for arm64.
+start() {
+    case $(readelf -h "$1") in
+    *AArch64*) qemu-aarch64-static "$1" ;;
+    *) "$1" ;;
+    esac
+}
+
 # cost_row <size> <name> <runs> <build flags...>: builds the program of the size
 # <runs> times with -no-debug and with -debug, in turn, each from a cold cache,
 # and adds a row to the table of sizes and to the one of times.
@@ -239,7 +300,7 @@ cost_row() {
     done
     # The two programs print the same (the debug information is no code).
     local a b
-    a=$("$work/program.no") b=$("$work/program.yes")
+    a=$(start "$work/program.no") b=$(start "$work/program.yes")
     [ "$a" = "$b" ] || { echo "the programs of $size functions, $name, do not print the same with and without debug information" >&2; exit 1; }
     echo "$a" >>"$work/sums$size"
 
@@ -302,6 +363,7 @@ cost_tables() {
         "$work/varemara" dev gen-bench -funcs "$size" -o "$work/bench$size"
         : >"$work/sums$size"
         way native && cost_row "$size" "native, cold cache" "$runs" -backend native
+        way arm64 && cost_row "$size" "native for arm64, cold cache" "$runs" -backend native -target linux/arm64
         way o0 && cost_row "$size" "C, \`$cc -O0\`" "$crun" -backend c -cc $cc
         way o2 && cost_row "$size" "C, \`$cc -O2\`" "$crun" -backend c -cc $cc -release
         if [ "$(sort -u "$work/sums$size" | count_lines)" != 1 ]; then
@@ -319,5 +381,5 @@ cost_tables() {
     if way native; then stage_tables; fi
 }
 
-if [ $debug = 1 ]; then cost_tables; else compile_tables; fi
+if [ $debug = 1 ]; then cost_tables; elif [ $targets = 1 ]; then target_tables; else compile_tables; fi
 finish
