@@ -209,6 +209,12 @@ func runsThreadSanitizer(t testing.TB, cc string) bool {
 // script that starts the compiler with GOCOVERDIR set to it (coverWrapper).
 func BuildCompiler(t testing.TB) string {
 	t.Helper()
+	return buildCompiler(t)
+}
+
+// buildCompiler is BuildCompiler with more flags for "go build".
+func buildCompiler(t testing.TB, flags ...string) string {
+	t.Helper()
 	const command = "github.com/rm4n0s/varemara/cmd/varemara"
 	dir := t.TempDir()
 	path := filepath.Join(dir, "varemara")
@@ -218,7 +224,7 @@ func BuildCompiler(t testing.TB) string {
 	if cover && counters != "" {
 		binary = filepath.Join(dir, "bin", "varemara")
 	}
-	cmd := exec.Command("go", compilerBuildArgs(cover, binary, command)...)
+	cmd := exec.Command("go", compilerBuildArgs(cover, binary, command, flags...)...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("go build of the compiler: %v\n%s", err, out)
 	}
@@ -261,12 +267,13 @@ func coverWrapper(dir, binary string) string {
 
 // compilerBuildArgs are the arguments of go that build the compiler command
 // into path, with the counters of statements (in the mode set, which says
-// whether a statement ran) when cover is true.
-func compilerBuildArgs(cover bool, path, command string) []string {
+// whether a statement ran) when cover is true, and with the flags given.
+func compilerBuildArgs(cover bool, path, command string, flags ...string) []string {
+	args := []string{"build"}
 	if cover {
-		return []string{"build", "-cover", "-covermode=set", "-o", path, command}
+		args = append(args, "-cover", "-covermode=set")
 	}
-	return []string{"build", "-o", path, command}
+	return append(append(args, flags...), "-o", path, command)
 }
 
 // callsC reports whether a file of the program in dir declares a function of
@@ -521,6 +528,13 @@ func BuildProgram(t testing.TB, compiler, dir string, flags ...string) string {
 	t.Helper()
 	NeedRuntime(t)
 	needCPU(t, dir)
+	return buildOnly(t, compiler, dir, flags...)
+}
+
+// buildOnly is BuildProgram on any machine: whether the program can run is
+// no matter.
+func buildOnly(t testing.TB, compiler, dir string, flags ...string) string {
+	t.Helper()
 	program := filepath.Join(t.TempDir(), "program")
 	args := append([]string{"build", "-no-cache", "-o", program}, flags...)
 	args = append(args, programFlags(t, dir)...)

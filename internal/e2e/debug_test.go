@@ -43,13 +43,10 @@ func needDwarfdump(t *testing.T) string {
 	return needTool(t, "llvm-dwarfdump")
 }
 
-// TestDebugVerify builds every program of testdata/run and every example with
-// debug information, natively, and asks llvm-dwarfdump to check what was
-// written: it finds no error.
-func TestDebugVerify(t *testing.T) {
-	testutil.NeedNative(t)
-	dwarfdump := needDwarfdump(t)
-	compiler := testutil.BuildCompiler(t)
+// nativePrograms returns the directories of the programs of testdata/run and of
+// the examples that the native backend builds, by their names in a test.
+func nativePrograms(t *testing.T) map[string]string {
+	t.Helper()
 	dirs := map[string]string{}
 	for root, prefix := range map[string]string{runDir: "", examplesDir: "examples/"} {
 		entries, err := os.ReadDir(root)
@@ -69,11 +66,21 @@ func TestDebugVerify(t *testing.T) {
 	if len(dirs) == 0 {
 		t.Fatal("no program found")
 	}
+	return dirs
+}
+
+// TestDebugVerify builds every program of testdata/run and every example with
+// debug information, natively, and asks llvm-dwarfdump to check what was
+// written: it finds no error.
+func TestDebugVerify(t *testing.T) {
+	dwarfdump := needDwarfdump(t)
+	compiler := testutil.BuildLinuxCompiler(t)
+	dirs := nativePrograms(t)
 	t.Run("programs", func(t *testing.T) {
 		for _, name := range slices.Sorted(maps.Keys(dirs)) {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
-				program := testutil.BuildProgram(t, compiler, dirs[name], "-debug", "-backend", "native")
+				program := testutil.BuildLinuxProgram(t, compiler, dirs[name], "-debug")
 				verifyDebug(t, dwarfdump, program)
 			})
 		}
@@ -96,8 +103,7 @@ func verifyDebug(t *testing.T, dwarfdump, program string) {
 }
 
 // TestDebugKernel is TestDebugVerify and TestDebugFrames for the kernel, which
-// the native backend builds on any machine, also on one that it writes no other
-// programs for.
+// the compiler builds on any machine without being told that it is another.
 func TestDebugKernel(t *testing.T) {
 	dwarfdump := needDwarfdump(t)
 	kernel := buildKernel(t, testutil.BuildCompiler(t), "-debug")
@@ -127,10 +133,9 @@ func tail(out []byte) string {
 // debugger tests: every function has an entry of the table of frames that
 // covers it, and the entries are as the native backend writes its frames.
 func TestDebugFrames(t *testing.T) {
-	testutil.NeedNative(t)
 	dwarfdump := needDwarfdump(t)
-	compiler := testutil.BuildCompiler(t)
-	program := testutil.BuildProgram(t, compiler, filepath.Join(debugDir, "lines"), "-debug", "-backend", "native")
+	compiler := testutil.BuildLinuxCompiler(t)
+	program := testutil.BuildLinuxProgram(t, compiler, filepath.Join(debugDir, "lines"), "-debug")
 	checkFrames(t, dwarfdump, program)
 }
 
@@ -323,8 +328,6 @@ func readFile(t *testing.T, name string) []byte {
 // TestDebugSameBytes builds the same module in two directories: the program
 // is the same bytes (SPEC §22.12), natively and through each C compiler.
 func TestDebugSameBytes(t *testing.T) {
-	testutil.NeedRuntime(t)
-	compiler := testutil.BuildCompiler(t)
 	src, err := os.ReadFile(filepath.Join(debugDir, "methods", "main.vare"))
 	if err != nil {
 		t.Fatal(err)
@@ -353,8 +356,12 @@ func TestDebugSameBytes(t *testing.T) {
 	}
 	for _, way := range slices.Sorted(maps.Keys(ways)) {
 		t.Run(way, func(t *testing.T) {
+			var compiler string
 			if way == "native" {
-				testutil.NeedNative(t)
+				compiler = testutil.BuildLinuxCompiler(t) // no program is run
+			} else {
+				testutil.NeedRuntime(t)
+				compiler = testutil.BuildCompiler(t)
 			}
 			var built [][]byte
 			for _, dir := range dirs[:2] {

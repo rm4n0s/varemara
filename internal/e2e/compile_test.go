@@ -63,12 +63,10 @@ func needLinuxC(t *testing.T, dir string) {
 	}
 }
 
-// TestCompiles: where no program of Varemara can be linked yet, as on a Mac
-// before step 50.2, the C compiler of the machine still takes the C of every
-// test program and of every example, with the warnings of the build as errors.
-// Where a program can be linked, TestRun builds and runs them all.
-func TestCompiles(t *testing.T) {
-	cc := noLinkCC(t, "TestRun")
+// compiledPrograms returns the directories of the test programs and of the
+// examples that are programs for this machine, by their names in a test.
+func compiledPrograms(t *testing.T) map[string]string {
+	t.Helper()
 	dirs := map[string]string{}
 	for root, prefix := range map[string]string{runDir: "", examplesDir: "examples/"} {
 		mains, err := filepath.Glob(filepath.Join(root, "*", "*.vare"))
@@ -85,22 +83,92 @@ func TestCompiles(t *testing.T) {
 			}
 		}
 	}
+	return dirs
+}
+
+// compileProgram builds the program in dir with the flags given and cc, a C
+// compiler that noLink made.
+func compileProgram(t *testing.T, compiler, cc, dir string, flags ...string) {
+	t.Helper()
+	program := filepath.Join(t.TempDir(), "program")
+	args := append([]string{"-k", "5", "300", compiler, "build", "-no-cache", "-no-debug", "-o", program}, flags...)
+	args = append(append(args, "-backend", "c", "-cc", cc), testutil.ReadFlags(t, dir)...)
+	if out, err := exec.Command("timeout", append(args, dir)...).CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%.3000s", err, out)
+	}
+	if made, err := os.ReadFile(program); err != nil || !strings.Contains(string(made), compiledMark) {
+		t.Errorf("the C compiler was not asked for the program: %v", err)
+	}
+}
+
+// TestCompiles: where no program of Varemara can be linked yet, as on a Mac
+// before step 50.2, the C compiler of the machine still takes the C of every
+// test program and of every example, with the warnings of the build as errors.
+// Where a program can be linked, TestRun builds and runs them all.
+func TestCompiles(t *testing.T) {
+	cc := noLinkCC(t, "TestRun")
+	dirs := compiledPrograms(t)
 	compiler := testutil.BuildCompiler(t)
 	for _, name := range slices.Sorted(maps.Keys(dirs)) {
 		t.Run(name, func(t *testing.T) {
 			needLinuxC(t, dirs[name])
 			t.Parallel()
-			program := filepath.Join(t.TempDir(), "program")
-			args := []string{"-k", "5", "300", compiler, "build", "-no-cache", "-no-debug", "-backend", "c", "-cc", cc, "-o", program}
-			args = append(append(args, testutil.ReadFlags(t, dirs[name])...), dirs[name])
-			if out, err := exec.Command("timeout", args...).CombinedOutput(); err != nil {
-				t.Fatalf("build: %v\n%.3000s", err, out)
-			}
-			if made, err := os.ReadFile(program); err != nil || !strings.Contains(string(made), compiledMark) {
-				t.Errorf("the C compiler was not asked for the program: %v", err)
-			}
+			compileProgram(t, compiler, cc, dirs[name])
 		})
 	}
+}
+
+// TestCompilesVariants is TestCompiles for the C of the other variants of the
+// machine, which is not all the same: the one for a sanitizer marks memory, the
+// one of a release has two files when the program has functions of crypto, and
+// the one without vectors has loops. It takes the programs that differ the most:
+// the examples, and the test programs with vectors, with threads and with
+// functions of crypto.
+func TestCompilesVariants(t *testing.T) {
+	cc := noLinkCC(t, "TestRun")
+	variants := testutil.Variants(t)
+	dirs := compiledPrograms(t)
+	compiler := testutil.BuildCompiler(t)
+	for _, name := range slices.Sorted(maps.Keys(dirs)) {
+		dir := dirs[name]
+		if !strings.HasPrefix(name, "examples/") && !hasFile(t, dir, "simd") && !hasFile(t, dir, "tsan") && !importsCrypto(t, dir) {
+			continue
+		}
+		for _, v := range variants {
+			// The first variant of each C compiler is the one of TestCompiles.
+			if v.Name == "gcc" || v.Name == "clang" || v.Native || !v.For(dir) {
+				continue
+			}
+			t.Run(name+"/"+v.Name, func(t *testing.T) {
+				needLinuxC(t, dir)
+				t.Parallel()
+				compileProgram(t, compiler, cc, dir, v.Flags...)
+			})
+		}
+	}
+}
+
+// hasFile reports whether the directory has the file with the name.
+func hasFile(t *testing.T, dir, name string) bool {
+	t.Helper()
+	_, err := os.Stat(filepath.Join(dir, name))
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return err == nil
+}
+
+// importsCrypto reports whether a source of the program in dir imports a package
+// of crypto.
+func importsCrypto(t *testing.T, dir string) bool {
+	t.Helper()
+	sources, err := filepath.Glob(filepath.Join(dir, "*.vare"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return slices.ContainsFunc(sources, func(source string) bool {
+		return strings.Contains(string(readFile(t, source)), "\"crypto/")
+	})
 }
 
 // TestCompilesTests is TestCompiles for the packages that TestVaremaraTests
@@ -117,13 +185,82 @@ func TestCompilesTests(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			args := []string{"-k", "5", "600", compiler, "test", "-no-cache", "-no-lock", "-backend", "c", "-cc", cc}
-			args = append(append(args, testutil.ReadFlags(t, dir)...), dir)
-			out, err := exec.Command("timeout", args...).CombinedOutput()
-			if err != nil || !strings.Contains(string(out), compiledMark+"\n") {
-				t.Errorf("varemara test: %v\n%.3000s", err, out)
-			}
+			compileTests(t, compiler, cc, dir)
 		})
+	}
+}
+
+// compileTests has "varemara test" build the program of the tests of the
+// package in dir with the flags given and cc, a C compiler that noLink made, and
+// run what that made of it.
+func compileTests(t *testing.T, compiler, cc, dir string, flags ...string) {
+	t.Helper()
+	args := append([]string{"-k", "5", "600", compiler, "test", "-no-cache", "-no-lock"}, flags...)
+	args = append(append(args, "-backend", "c", "-cc", cc), testutil.ReadFlags(t, dir)...)
+	out, err := exec.Command("timeout", append(args, dir)...).CombinedOutput()
+	if err != nil || !strings.Contains(string(out), compiledMark+"\n") {
+		t.Errorf("varemara test: %v\n%.3000s", err, out)
+	}
+}
+
+// TestCompilesOthers is TestCompilesVariants for the programs and the packages
+// that other tests of this package build, and that are skipped where no program
+// can be linked: those of the address sanitizer, of the debuggers, of the heap
+// that says no, of the evidence and of the fuzzer. The programs are written as
+// strict C too, and the packages with evidence.
+func TestCompilesOthers(t *testing.T) {
+	cc := noLinkCC(t, "the test that each belongs to")
+	variants := append(testutil.Variants(t), testutil.StrictVariants(t)...)
+	compiler := testutil.BuildCompiler(t)
+	programs, packages := 0, 0
+	for _, root := range []string{"asan", "debug", "e2e", "coverage", "fuzzrun"} {
+		root = filepath.Join("../../testdata", root)
+		err := filepath.WalkDir(root, func(dir string, d os.DirEntry, err error) error {
+			if err != nil || !d.IsDir() {
+				return err
+			}
+			sources, err := filepath.Glob(filepath.Join(dir, "*.vare"))
+			if err != nil || len(sources) == 0 {
+				return err
+			}
+			name, err := filepath.Rel("../../testdata", dir)
+			if err != nil {
+				return err
+			}
+			if slices.ContainsFunc(sources, func(s string) bool { return strings.HasSuffix(s, "_test.vare") }) {
+				packages++
+				for way, flags := range map[string][]string{
+					"evidence": {"-evidence", filepath.Join(t.TempDir(), "tests.evidence")},
+					"sanitize": {"-sanitize"},
+				} {
+					t.Run(name+"/"+way, func(t *testing.T) {
+						t.Parallel()
+						compileTests(t, compiler, cc, dir, flags...)
+					})
+				}
+				return nil
+			}
+			if !slices.ContainsFunc(sources, func(s string) bool { return strings.Contains(string(readFile(t, s)), "\nfunc main()") }) {
+				return nil // a package that others import
+			}
+			programs++
+			for _, v := range variants {
+				if v.Native || !v.Threads && !v.For(dir) {
+					continue
+				}
+				t.Run(name+"/"+v.Name, func(t *testing.T) {
+					t.Parallel()
+					compileProgram(t, compiler, cc, dir, v.Flags...)
+				})
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if programs == 0 || packages == 0 {
+		t.Errorf("%d programs and %d packages were found", programs, packages)
 	}
 }
 

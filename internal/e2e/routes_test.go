@@ -452,17 +452,15 @@ func checkMatrix(t *testing.T, data []byte, limited bool) {
 // probes (the writing of a fail, of the end of an error, of a check, the table of the places of the
 // checks), natively and in the C that is written; with -evidence it has them.
 func TestEvidenceAbsent(t *testing.T) {
-	testutil.NeedNative(t) // the two backends are compared
-	compiler := testutil.BuildCompiler(t)
 	dir := filepath.Join(examplesDir, "routes-errors")
-	keep := func(args ...string) string {
+	keep := func(compiler string, args ...string) string {
 		out := filepath.Join(t.TempDir(), "kept")
 		cmd := exec.Command(compiler, append(append([]string{args[0], "-keep", out}, args[1:]...), dir)...)
 		cmd.Env = testutil.CompilerEnv(compiler)
 		if args[0] == "build" {
 			cmd.Args = append(cmd.Args[:len(cmd.Args)-1], "-o", filepath.Join(t.TempDir(), "program"), dir)
 		}
-		if msg, err := cmd.CombinedOutput(); err != nil {
+		if msg, err := cmd.CombinedOutput(); err != nil && (testutil.Native() || !notStarted(msg)) {
 			t.Fatalf("%v: %v\n%s", cmd.Args, err, msg)
 		}
 		var text []byte
@@ -485,18 +483,24 @@ func TestEvidenceAbsent(t *testing.T) {
 		return string(text)
 	}
 	probes := []string{"runtime_evidenceFail", "runtime_evidenceExit", "runtime_evidenceBelow", "runtime_evidenceCheckError", "runtime_evidence_sites", "testing_SetEvidence"}
-	if s := keep("build", "-backend", "native"); strings.Contains(strings.ToLower(s), "evidence") {
+	linux := testutil.BuildLinuxCompiler(t) // what it writes is read, and need not run
+	if s := keep(linux, "build", "-backend", "native"); strings.Contains(strings.ToLower(s), "evidence") {
 		t.Errorf("an ordinary program has a symbol of the evidence")
 	}
 	for _, backend := range []string{"native", "c"} {
+		compiler, flags := linux, []string{"-backend", backend}
 		if backend == "c" {
 			testutil.NeedCC(t)
+			compiler = testutil.BuildCompiler(t)
+			if !testutil.HasRuntime(t) {
+				flags = append(flags, "-cc", noLinkCC(t, "")) // the C is read, and the program is not linked
+			}
 		}
-		ordinary := keep("test", "-backend", backend)
+		ordinary := keep(compiler, append([]string{"test"}, flags...)...)
 		if !strings.Contains(ordinary, "runtime_EvidenceStart") {
 			t.Errorf("%s: the program of the tests has no bookkeeping of the runtime: the check reads the wrong file", backend)
 		}
-		evidence := keep("test", "-backend", backend, "-evidence", filepath.Join(t.TempDir(), "tests.evidence"))
+		evidence := keep(compiler, append([]string{"test", "-evidence", filepath.Join(t.TempDir(), "tests.evidence")}, flags...)...)
 		for _, p := range probes {
 			if strings.Contains(ordinary, p) {
 				t.Errorf("%s: an ordinary program of tests has %s", backend, p)
