@@ -525,6 +525,7 @@ func BuildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	t.Helper()
 	NeedRuntime(t)
 	needCPU(t, dir)
+	needAssembly(t, dir)
 	return buildAndRun(t, compiler, dir, v)
 }
 
@@ -600,11 +601,12 @@ func NativeFor(dir string) bool { return Variant{Name: "native", Native: true}.F
 // the flags of the program (its file "flags") and the flags given, and returns
 // the path of the program that it wrote. The cache is not used. A program that
 // cannot be built fails the test; one that needs a feature that the processor
-// lacks skips it.
+// lacks, or that has assembly for another one, skips it.
 func BuildProgram(t testing.TB, compiler, dir string, flags ...string) string {
 	t.Helper()
 	NeedRuntime(t)
 	needCPU(t, dir)
+	needAssembly(t, dir)
 	return buildOnly(t, compiler, dir, flags...)
 }
 

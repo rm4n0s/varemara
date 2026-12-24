@@ -63,6 +63,45 @@ func needLinuxC(t *testing.T, dir string) {
 	}
 }
 
+// linuxRun has the test programs that ask Linux for something while they run which
+// no other system has. Their C is compiled everywhere.
+var linuxRun = map[string]string{
+	"15.1-many": "it reads how much memory it uses from /proc/self/status",
+}
+
+// needLinuxRun skips the run of the program in dir on a system that is not Linux
+// when it asks for something of Linux.
+func needLinuxRun(t *testing.T, dir string) {
+	t.Helper()
+	if why := linuxRun[filepath.Base(dir)]; why != "" && runtime.GOOS != "linux" {
+		t.Skipf("this program runs on Linux alone, and this system is %s: %s", runtime.GOOS, why)
+	}
+}
+
+// TestLinuxRun: the test programs and the examples that name a file of /proc are
+// those of linuxRun, so that a new one is not a failure on another system only;
+// and what this package says of single programs is about programs that exist.
+func TestLinuxRun(t *testing.T) {
+	dirs := compiledPrograms(t)
+	for name, dir := range dirs {
+		sources, err := filepath.Glob(filepath.Join(dir, "*.vare"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		asks := slices.ContainsFunc(sources, func(s string) bool { return strings.Contains(string(readFile(t, s)), "\"/proc/") })
+		if _, listed := linuxRun[filepath.Base(dir)]; asks != listed {
+			t.Errorf("%s names a file of /proc: %t, and it is in linuxRun: %t", name, asks, listed)
+		}
+	}
+	for list, names := range map[string]map[string]string{"linuxC": linuxC, "linuxRun": linuxRun, "linuxHeaders": linuxHeaders} {
+		for name := range names {
+			if dirs[name] == "" {
+				t.Errorf("%s has %s, which is no test program", list, name)
+			}
+		}
+	}
+}
+
 // compiledPrograms returns the directories of the test programs and of the
 // examples that are programs for this machine, by their names in a test.
 func compiledPrograms(t *testing.T) map[string]string {

@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"io/fs"
+	"os"
 	"os/exec"
 	"runtime"
 	"slices"
@@ -100,6 +101,38 @@ func NeedNative(t testing.TB) {
 	if !Native() {
 		t.Skipf("the native backend writes programs for linux/amd64, and this machine is %s/%s", runtime.GOOS, runtime.GOARCH)
 	}
+}
+
+// needAssembly skips the test when the program in dir has assembly that is not for
+// the processor of this machine: no linker puts it into a program that runs here.
+func needAssembly(t testing.TB, dir string) {
+	t.Helper()
+	why, err := missingAssembly(os.DirFS(dir), runtime.GOARCH)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if why != "" {
+		t.Skipf("%s is not run: %s", dir, why)
+	}
+}
+
+// missingAssembly says why a program with the files given does not run on a
+// processor of the architecture arch, or returns "": it has an assembly file for
+// x86-64, NAME_amd64.s (SPEC §14.3), and none with that name for arch beside it.
+func missingAssembly(program fs.FS, arch string) (string, error) {
+	why := ""
+	err := fs.WalkDir(program, ".", func(path string, d fs.DirEntry, err error) error {
+		base, isAssembly := strings.CutSuffix(path, "_amd64.s")
+		if err != nil || d.IsDir() || !isAssembly || arch == "amd64" {
+			return err
+		}
+		if _, err := fs.Stat(program, base+"_"+arch+".s"); err == nil {
+			return nil
+		}
+		why = path + " is assembly for amd64, and the program has none for " + arch
+		return fs.SkipAll
+	})
+	return why, err
 }
 
 // AsanLeaks returns the variable of the environment that asks the address

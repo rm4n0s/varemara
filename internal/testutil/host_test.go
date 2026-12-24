@@ -279,3 +279,32 @@ func TestHasRuntime(t *testing.T) {
 		t.Error("a library without a runtime is no error")
 	}
 }
+
+// TestMissingAssembly: a program with assembly for x86-64 alone runs on no other
+// processor, wherever the file stands, and one with a file for each runs on both.
+func TestMissingAssembly(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		files []string
+		arch  string
+		want  string
+	}{
+		{"none", []string{"main.vare", "add.c"}, "arm64", ""},
+		{"x86-64 on x86-64", []string{"main.vare", "count_amd64.s"}, "amd64", ""},
+		{"x86-64 on arm64", []string{"main.vare", "count_amd64.s"}, "arm64", "count_amd64.s is assembly for amd64, and the program has none for arm64"},
+		{"a package below", []string{"main.vare", "wide/wide_amd64.s"}, "arm64", "wide/wide_amd64.s is assembly for amd64, and the program has none for arm64"},
+		{"one for each", []string{"count_amd64.s", "count_arm64.s"}, "arm64", ""},
+		{"one of two for each", []string{"count_amd64.s", "count_arm64.s", "wide_amd64.s"}, "arm64", "wide_amd64.s is assembly for amd64, and the program has none for arm64"},
+	} {
+		files := fstest.MapFS{}
+		for _, name := range tt.files {
+			files[name] = &fstest.MapFile{}
+		}
+		if got, err := missingAssembly(files, tt.arch); err != nil || got != tt.want {
+			t.Errorf("%s: %q and %v, want %q", tt.name, got, err, tt.want)
+		}
+	}
+	if _, err := missingAssembly(os.DirFS(filepath.Join(t.TempDir(), "none")), "arm64"); err == nil {
+		t.Error("a program that is not there is no error")
+	}
+}
