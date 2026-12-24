@@ -691,6 +691,9 @@ func TestLinuxEvidence(t *testing.T) {
 		{"floors of the library on Linux", "Linux", []string{"coverage-std.sh", "-write-floors", "-from", "runs"}, 0, "std/a ", floors},
 		{"floors in another file on a Mac", "Darwin", []string{"coverage-std.sh", "-write-floors", "-from", "runs", "-floor", "mine.tsv"}, 0, "std/a ", "mine.tsv"},
 		{"strict C", "Linux", []string{"strict-c.sh", "-from", "run.json"}, 0, "with -strict-c: 2 programs built and run, 1 differences\n", ""},
+		{"strict C of a file that is not there", "Linux", []string{"strict-c.sh", "-from", "none.json"}, 2, "strict-c.sh: cannot read none.json\n", ""},
+		{"strict C with a test that does not run", "Linux", []string{"strict-c.sh"}, 2, "strict-c.sh: the test of the programs did not run\n", ""},
+		{"coverage of a directory without counters", "Linux", []string{"coverage.sh", "-from", "runs"}, 2, "coverage.sh: no counters in ", ""},
 		{"strict C without a program", "Linux", []string{"strict-c.sh", "-from", "empty.json"}, 0, "with -strict-c: no program was built and run, so nothing was compared\n", ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1145,6 +1148,46 @@ func TestAuditOnly(t *testing.T) {
 	}
 	if _, err := os.Stat(none); err == nil {
 		t.Errorf("without a package: %s stays, and the next run would refuse it", none)
+	}
+}
+
+// TestAuditTableOwnership: an audit of the ownership that found something is
+// counted, and one that could not be made has "?" and not 0, and the table fails.
+// The table itself is tested by TestAuditTable of internal/e2e.
+func TestAuditTableOwnership(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, state, log, cell string
+		code                   int
+	}{
+		{"nothing found", "pass\t0", "", "| 0 |", 0},
+		{"a finding", "fail\t1", "a.vare:1:2: vet(missingownership): x\n", "| 1 |", 0},
+		{"vet did not build", "fail\t2", "varemara: exit status 1\n", "| ? |", 1},
+		{"it took too long", "timeout\t124", "", "| ? |", 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			for path, text := range map[string]string{
+				"packages.tsv":           "a\tno\tno\t\t1\t\n",
+				"index.tsv":              "a\tvet\tpass\t0\t1\t-\tc\na\tvet-ownership\t" + tt.state + "\t1\t-\tc\n",
+				"vet-ownership/a.log":    tt.log,
+				"routes-native/a.status": "a\troutes-native\tuntested\t-\t0\t-\tc\n",
+			} {
+				path = filepath.Join(dir, path)
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cmd := exec.Command("bash", "audit-table.sh", dir)
+			out, err := cmd.CombinedOutput()
+			if want := "| `a` | 1 | none | - | pass " + tt.cell; cmd.ProcessState.ExitCode() != tt.code || !strings.Contains(string(out), want) {
+				t.Errorf("exit code %d, want %d and %q: %v\n%s", cmd.ProcessState.ExitCode(), tt.code, want, err, out)
+			}
+		})
 	}
 }
 

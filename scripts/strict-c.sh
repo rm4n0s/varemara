@@ -10,7 +10,9 @@
 #   3. what clang-tidy found in the C of every program (TestStrictTidy), a few minutes of work.
 # The first line comes from "go test -json ./internal/e2e -run '^TestRun$' -args -strict-only",
 # which builds every test program in the strict variants only (gcc-strict, clang-strict,
-# gcc-strict-sanitize) and says so when none ran, as where the tests skip them; with -from FILE it is read from the output of such a run instead.
+# gcc-strict-sanitize) and says so when none ran, as where the tests skip them; with -from FILE it is
+# read from the output of such a run instead. The exit code is 2 when there is no such file, or when
+# the test itself did not run.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
@@ -21,11 +23,19 @@ docs=docs/qualification/strict-c
 if [ "${1:-}" = "-from" ]; then
 	[ $# -eq 2 ] || { echo "usage: scripts/strict-c.sh [-from FILE]" >&2; exit 2; }
 	json=$2
+	[ -f "$json" ] && [ -r "$json" ] || { echo "strict-c.sh: cannot read $json" >&2; exit 2; }
 else
 	[ $# -eq 0 ] || { echo "usage: scripts/strict-c.sh [-from FILE]" >&2; exit 2; }
 	json=$(mktemp)
 	at_exit 'rm -f "$json"'
 	go test -json -count=1 -timeout 600m ./internal/e2e -run '^TestRun$' -args -strict-only > "$json" || true
+	# A program that differs makes the test fail and is counted below; tests that do not build, or
+	# that stop before the first one, are nothing to count.
+	if ! grep '"Test":"TestRun' "$json" >/dev/null; then
+		tail -n 20 "$json" >&2
+		echo "strict-c.sh: the test of the programs did not run" >&2
+		exit 2
+	fi
 fi
 
 # 1. The runs of the strict variants: a leaf "TestRun/programs/<program>/<variant>".
