@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -49,30 +50,75 @@ func compilers(t *testing.T) []string {
 	return list
 }
 
-// linkAndRun links the objects with the C given and runs the program, as one
-// that the system loads anywhere and as one that it does not. It must end
-// with 42.
-func linkAndRun(t *testing.T, c string, objects ...string) {
+// linkAndRun links the unit with the C given and runs the program, as one that
+// the system loads anywhere and as one that it does not. It must end with 42. On a
+// Mac the unit is linked as an object file for macOS (linkOnMac).
+func linkAndRun(t *testing.T, c string, u *obj.Unit) {
+	t.Helper()
+	check := func(how, name string) {
+		t.Helper()
+		cmd := hosttest.Timed(t, 20, name)
+		out, _ := cmd.CombinedOutput() // the exit code is in the state
+		if code := cmd.ProcessState.ExitCode(); code != 42 {
+			t.Errorf("%s: the program ends with %d, want 42\n%s", how, code, out)
+		}
+	}
+	object := writeObject(t, u)
+	if runtime.GOOS == "darwin" {
+		check("clang -arch x86_64", linkOnMac(t, c, u))
+		return
+	}
+	src := writeMain(t, c)
+	for _, cc := range compilers(t) {
+		for _, mode := range []string{"-pie", "-no-pie"} {
+			name := filepath.Join(t.TempDir(), "program")
+			args := []string{"-Wall", "-Werror", "-fPIE", mode, "-Wl,--fatal-warnings", "-o", name, src, object, "-lm"}
+			if out, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
+				t.Errorf("%s %s: %v\n%s", cc, mode, err, out)
+				continue
+			}
+			check(cc+" "+mode, name)
+		}
+	}
+}
+
+// linkOnMac links the unit with the C given into a program for macOS on x86-64,
+// and returns its name. The code of the native backend is the same for every
+// system: only what calls the system is for Linux, and the units of these tests
+// have nothing of that. The test is skipped when the Mac runs no such program,
+// which is one with an Apple processor and without Rosetta.
+func linkOnMac(t *testing.T, c string, u *obj.Unit) string {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := obj.WriteMachO(&buf, u); err != nil {
+		t.Fatal(err)
+	}
+	src := writeMain(t, c)
+	object, name := filepath.Join(filepath.Dir(src), "unit.o"), filepath.Join(filepath.Dir(src), "program")
+	if err := os.WriteFile(object, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if why := hosttest.MissingCC("clang"); why != "" {
+		t.Skip(why)
+	}
+	args := []string{"-arch", "x86_64", "-mmacosx-version-min=12.0", "-Wall", "-Werror", "-Wl,-fatal_warnings", "-o", name, src, object}
+	if out, err := exec.Command("clang", args...).CombinedOutput(); err != nil {
+		t.Fatalf("clang %v: %v\n%s", args, err, out)
+	}
+	if why := hosttest.NoIntel(t); why != "" {
+		t.Skip("the program was linked and not run: " + why)
+	}
+	return name
+}
+
+// writeMain writes the C into a file in a directory of its own, and returns its name.
+func writeMain(t *testing.T, c string) string {
 	t.Helper()
 	src := filepath.Join(t.TempDir(), "main.c")
 	if err := os.WriteFile(src, []byte(c), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	for _, cc := range compilers(t) {
-		for _, mode := range []string{"-pie", "-no-pie"} {
-			name := filepath.Join(t.TempDir(), "program")
-			args := append([]string{"-Wall", "-Werror", "-fPIE", mode, "-Wl,--fatal-warnings", "-o", name, src}, objects...)
-			if out, err := exec.Command(cc, append(args, "-lm")...).CombinedOutput(); err != nil {
-				t.Errorf("%s %s: %v\n%s", cc, mode, err, out)
-				continue
-			}
-			cmd := hosttest.Timed(t, 20, name)
-			out, _ := cmd.CombinedOutput() // the exit code is in the state
-			if code := cmd.ProcessState.ExitCode(); code != 42 {
-				t.Errorf("%s %s: the program ends with %d, want 42\n%s", cc, mode, code, out)
-			}
-		}
-	}
+	return src
 }
 
 // TestCompileUnit links a program that calls C with that C: numbers of every
@@ -172,7 +218,7 @@ int main(void) {
 	}
 	return 42;
 }
-`, writeObject(t, u))
+`, u)
 }
 
 // TestUnitSymbols has the functions of a program as names of the file alone:
@@ -276,7 +322,7 @@ int sum(const char *kinds, ...) {
 }
 int run(const char *kinds);
 int main(void) { return run("ildulllldddddddd"); }
-`, writeObject(t, u))
+`, u)
 	}
 }
 
@@ -298,7 +344,7 @@ func other(x int32) int32
 //vare:export run
 func run(x int32) int32 { return twice(x) + again(1) + other(x) }
 `)
-	var objects []string
+	var units []*obj.Unit
 	for _, checked := range []bool{false, true} {
 		u, err := CompileUnitWith(prog, Options{Checked: checked})
 		if err != nil {
@@ -313,16 +359,16 @@ func run(x int32) int32 { return twice(x) + again(1) + other(x) }
 		if calls["twice$NEW"] != 2 || calls["twice_NEW"] != 1 {
 			t.Errorf("checked %v: the calls are %v, want 2 of twice$NEW and 1 of twice_NEW", checked, calls)
 		}
-		objects = append(objects, writeObject(t, u))
+		units = append(units, u)
 	}
-	for _, object := range objects {
+	for _, u := range units {
 		linkAndRun(t, `int twice$NEW(int x);
 int twice_NEW(int x);
 int run(int x);
 int twice$NEW(int x) { return x * 2; }
 int twice_NEW(int x) { return x * 10; }
 int main(void) { return run(3) == 38 ? 42 : 1; }
-`, object)
+`, u)
 	}
 }
 
