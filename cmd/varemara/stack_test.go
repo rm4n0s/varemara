@@ -81,7 +81,7 @@ func TestStack(t *testing.T) {
 // TestStackThroughC: the report of a program that is built through C says which C
 // compiler gave the numbers, and with which flags.
 //
-// covers: VR-2036 VR-2037
+// covers c: VR-2036 VR-2037
 func TestStackThroughC(t *testing.T) {
 	for _, tt := range []struct {
 		cc    string

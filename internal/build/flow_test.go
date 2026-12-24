@@ -95,7 +95,8 @@ func machineCodeBy(t *testing.T, output string, object bool, tool string, flags 
 // TestFlow: every address of the file of -flow is, in the machine code, the instruction
 // that the file says, and no call and no jump back of a function is missing.
 //
-// covers: VR-1403 VR-2042 VR-2043 VR-2044 VR-2045 VR-2046 VR-2048 VR-3250
+// covers: VR-1403 VR-2042 VR-2043 VR-2044 VR-2045 VR-2046 VR-2048
+// covers native: VR-3250
 func TestFlow(t *testing.T) {
 	nativeOnly(t)
 	for _, tt := range []struct {
@@ -203,7 +204,8 @@ func checkFlow(t *testing.T, f flowFunc, code []instruction, object bool) {
 // TestFlowOfSource: the lines, the functions that may be called, the limits of the loops
 // and the cycles, natively and through C, which has no addresses.
 //
-// covers: VR-2045 VR-2046 VR-2047 VR-2048 VR-2049 VR-3251
+// covers: VR-2045 VR-2046 VR-2047 VR-2048 VR-3251
+// covers c: VR-2049
 func TestFlowOfSource(t *testing.T) {
 	const none = -1
 	loops := map[string][][2]int64{ // the line and the limit of each loop

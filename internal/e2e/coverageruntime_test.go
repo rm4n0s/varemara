@@ -17,7 +17,7 @@ import (
 // line that the list lacks, for one that is covered, which "sometimes" allows, and for
 // a place that one of the two backends reached alone.
 //
-// covers: VR-2030 VR-2031 VR-2032
+// covers: VR-2030 VR-2031 VR-2032 VR-3259
 func TestCoverageRuntimeScript(t *testing.T) {
 	testutil.NeedCC(t, "gcc")
 	compiler := testutil.BuildCompiler(t)

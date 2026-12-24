@@ -1,7 +1,10 @@
 package build
 
 import (
+	"fmt"
 	"io/fs"
+	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -70,17 +73,20 @@ int main(void) {
 // TestHaltedForGood: a panic of the panic handler does not call it again in a program
 // without an operating system, and stops the processor in a loop.
 //
-// covers: VR-2059 VR-2060
+// covers native: VR-2059 VR-2060
+// covers c: VR-2059 VR-2060
 func TestHaltedForGood(t *testing.T) {
 	nativeOnly(t)
 	dir := asmProgram(t, map[string]string{"main.vare": freeAgain})
 	runFree(t, dir, haltHost, []string{"put"}, "25:panic: stop\nroute: kmain\n\nhalted three times\n", 7)
 }
 
-// TestInterruptsStay: no file of the runtime turns interrupts on or off, so a panic
-// handler finds them as they were.
+// TestInterruptsStay: nothing turns interrupts on or off, so a panic handler finds them as
+// they were: no file of the runtime, and no instruction of a program without an operating
+// system, natively and through C.
 //
-// covers: VR-2068
+// covers native: VR-2068
+// covers c: VR-2068
 func TestInterruptsStay(t *testing.T) {
 	turns := regexp.MustCompile(`(?m)^\s*(cli|sti|popf[qdw]?)\b`)
 	files := 0
@@ -104,4 +110,53 @@ func TestInterruptsStay(t *testing.T) {
 	if files < 5 {
 		t.Errorf("%d assembly files in the runtime, want at least 5", files)
 	}
+	nativeOnly(t)
+	dir := asmProgram(t, map[string]string{"main.vare": freeAgain})
+	for _, opts := range []Options{
+		{Backend: BackendNative}, {Backend: BackendNative, Checked: true},
+		{Backend: BackendC, CC: "gcc"}, {Backend: BackendC, CC: "gcc", Release: true}, {Backend: BackendC, CC: "clang"},
+	} {
+		t.Run(strings.TrimSpace(fmt.Sprintf("%s %s checked=%t release=%t", opts.Backend, opts.CC, opts.Checked, opts.Release)), func(t *testing.T) {
+			if opts.CC != "" {
+				if _, err := exec.LookPath(opts.CC); err != nil {
+					t.Skip(opts.CC + " is not installed")
+				}
+			}
+			opts.Dir, opts.Output, opts.Target = dir, filepath.Join(t.TempDir(), "kernel.o"), TargetFreestanding
+			opts.Validator, opts.Version = validatorOf(t, saysShown), testVersion
+			res, err := Build(opts)
+			if err != nil || res.Diags.Len() > 0 {
+				t.Fatalf("%v\n%s", err, diagnostics(t, res.Set, res.Diags))
+			}
+			halts := 0
+			for _, i := range allCode(t, opts.Output) {
+				if turns.MatchString(i) {
+					t.Errorf("the program has the instruction %s", i)
+				}
+				if strings.HasPrefix(i, "hlt") {
+					halts++
+				}
+			}
+			if halts == 0 {
+				t.Error("the program has no hlt: this is not all of its code")
+			}
+		})
+	}
+}
+
+// allCode returns the instructions of every section of the object file.
+func allCode(t *testing.T, object string) []string {
+	t.Helper()
+	if _, err := exec.LookPath("objdump"); err != nil {
+		t.Skip("objdump is not on this machine")
+	}
+	out, err := exec.Command("objdump", "-d", "--no-show-raw-insn", object).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list []string
+	for _, m := range regexp.MustCompile(`(?m)^\s*[0-9a-f]+:\s*\t(.*)$`).FindAllSubmatch(out, -1) {
+		list = append(list, string(m[1]))
+	}
+	return list
 }
