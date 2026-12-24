@@ -228,9 +228,9 @@ func TestForeignPrototypes(t *testing.T) {
 		{"no name for the linker", strings.Replace(linked, ` __asm__("report$NEW")`, "", 1), "vr_c1_report_NEW is called report$NEW in the lowered form, and other files know it by that name"},
 		{"a name for the linker without need", strings.Replace(own, ";", ` __asm__("other");`, 1), "other is called report in the lowered form, and other files know it by that name"},
 	} {
-		around, b, name := around, call, "report"
+		around, b := around, call
 		if strings.Contains(x.prototype, "vr_c1") {
-			name = "vr_c1_report_NEW"
+			const name = "vr_c1_report_NEW"
 			around = strings.Replace(around, `extern "report"`, `extern "report$NEW"`, 1)
 			b.c = strings.Replace(b.c, "report(", name+"(", 1)
 		}
