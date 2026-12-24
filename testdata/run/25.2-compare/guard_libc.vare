@@ -1,0 +1,7 @@
+package main
+
+import "unsafe"
+
+// protect sets what may be done with whole pages: mprotect of the C library.
+//vare:extern mprotect
+func protect(p unsafe.Pointer, n uintptr, prot int32) int32
