@@ -541,14 +541,7 @@ func buildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	args = append(args, programFlags(t, dir)...)
 	args = append(args, dir)
 	run := func() []byte {
-		cmd := exec.Command(compiler, args...)
-		cmd.Env = CompilerEnv(compiler)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			if bytes.Contains(out, []byte("."+build.TagCCNotFound+"\n")) {
-				t.Skip("no C compiler is installed, and this program uses C")
-			}
-			t.Fatalf("varemara %s: %v\n%s", strings.Join(args, " "), err, out)
-		}
+		runBuild(t, compiler, buildLimit(dir), args)
 		if !v.Native {
 			return nil
 		}
@@ -618,15 +611,33 @@ func buildOnly(t testing.TB, compiler, dir string, flags ...string) string {
 	args := append([]string{"build", "-no-cache", "-o", program}, flags...)
 	args = append(args, programFlags(t, dir)...)
 	args = append(args, dir)
-	cmd := exec.Command(compiler, args...)
+	runBuild(t, compiler, buildLimit(dir), args)
+	return program
+}
+
+// runBuild runs the compiler with the arguments given, which build a program, and
+// fails the test when it does not. A build that is still going after so many
+// seconds is ended with all that it started, and the test says which one it was: a
+// C compiler or a linker that hangs would hold the whole run otherwise. Without a C
+// compiler for a program that uses C the test is skipped.
+func runBuild(t testing.TB, compiler, seconds string, args []string) {
+	t.Helper()
+	limit, err := strconv.Atoi(seconds)
+	if err != nil {
+		t.Fatalf("the time limit of a build is no number: %v", err)
+	}
+	cmd := Timed(t, limit, compiler, args...)
 	cmd.Env = CompilerEnv(compiler)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		if bytes.Contains(out, []byte("."+build.TagCCNotFound+"\n")) {
-			t.Skip("no C compiler is installed, and this program uses C")
-		}
+	out, err := cmd.CombinedOutput()
+	switch {
+	case err == nil:
+	case bytes.Contains(out, []byte("."+build.TagCCNotFound+"\n")):
+		t.Skip("no C compiler is installed, and this program uses C")
+	case cmd.ProcessState != nil && TimedOut(cmd.ProcessState):
+		t.Fatalf("varemara %s: the build was ended after %d s\n%s", strings.Join(args, " "), limit, out)
+	default:
 		t.Fatalf("varemara %s: %v\n%s", strings.Join(args, " "), err, out)
 	}
-	return program
 }
 
 // RunProgram is the harness for one test program that runs: it builds

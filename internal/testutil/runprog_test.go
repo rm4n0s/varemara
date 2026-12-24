@@ -2,12 +2,15 @@ package testutil
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rm4n0s/varemara/internal/build"
 	"github.com/rm4n0s/varemara/internal/cpu"
@@ -269,6 +272,49 @@ func TestBuildAndRunWithoutCC(t *testing.T) {
 	})
 	if !skipped {
 		t.Error("the test of the program is not skipped")
+	}
+}
+
+// recorder is a test whose Fatalf keeps the message and ends its goroutine.
+type recorder struct {
+	testing.TB
+	said string
+}
+
+func (r *recorder) Fatalf(format string, args ...any) {
+	r.said = fmt.Sprintf(format, args...)
+	runtime.Goexit()
+}
+
+// TestRunBuild: a build that fails says what the compiler said, and one that takes
+// too long is ended with what it started and is said to be that.
+func TestRunBuild(t *testing.T) {
+	tests := []struct {
+		name, compiler, seconds, want string
+	}{
+		{"builds", `echo "$1"`, "60", ""},
+		{"fails", `echo "no such file"; exit 3`, "60", "varemara build x: exit status 3\nno such file\n"},
+		{"hangs", `echo linking; sleep 60 & wait`, "1", "varemara build x: the build was ended after 1 s\nlinking\n"},
+		{"no limit", `:`, "soon", `the time limit of a build is no number: strconv.Atoi: parsing "soon": invalid syntax`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			compiler := fakeCompiler(t, tt.compiler)
+			r := &recorder{TB: t}
+			start, done := time.Now(), make(chan struct{})
+			go func() {
+				defer close(done)
+				runBuild(r, compiler, tt.seconds, []string{"build", "x"})
+			}()
+			<-done
+			if r.said != tt.want {
+				t.Errorf("the test says %q, want %q", r.said, tt.want)
+			}
+			if took := time.Since(start); took > 40*time.Second {
+				t.Errorf("it took %v", took)
+			}
+		})
 	}
 }
 
