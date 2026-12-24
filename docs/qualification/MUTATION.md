@@ -10,6 +10,10 @@ A mutant that is alive says that no test looks at that place. It does not say th
 
 | Package | Floor | Commit | Date | Mutants | Killed | Alive | The same program |
 |---|---|---|---|---|---|---|---|
+| `internal/asm` | 90% | 914b3a72 | 2026-12-24 | 878 | 856 | 0 | 22 |
+| `internal/obj` | 90% | 914b3a72 | 2026-12-24 | 1219 | 1213 | 0 | 6 |
+| `internal/cgen` | 90% | 914b3a72 | 2026-12-24 | 3019 | 2897 | 0 | 122 |
+| `internal/native` | 90% | 914b3a72 | 2026-12-24 | 10854 | 10499 | 0 | 355 |
 
 ## Taken out of the count
 
@@ -368,10 +372,10 @@ A change that nothing a program does can show, with the reason, as a person has 
 | `internal/native/amd64/insts_simd.go#1177` | `0x10 to 17` | The last bit of 6f is set in 7f too |
 | `internal/native/amd64/insts_simd.go#1189` | `& to \|` | Every shift with a number in the instruction has all three forms |
 | `internal/native/amd64/insts_simd.go#1191` | `0 to 1` | Every shift with a number in the instruction has all three forms |
+| `internal/native/amd64/insts_simd.go#1296` | `9 to 10` | The index is a width, which is 8 at most, so nobody reads the place more |
+| `internal/native/amd64/insts_simd.go#1298` | `9 to 10` | The index is a width, which is 8 at most, so nobody reads the place more |
 | `internal/native/amd64/insts_simd.go#1409` | `<< to >>` | Every shift with a number in the instruction has all three forms |
 | `internal/native/amd64/operand.go#1` | `1 to 2` | A number for no symbol: everything compares with the name, or asks for less than 0 |
-| `internal/native/amd64/operand.go#4` | `1 to 2` | The scale is only read beside an index, which this address has not |
-| `internal/native/amd64/operand.go#5` | `1 to 0` | The scale is only read beside an index, which this address has not |
 | `internal/native/amd64/operand.go#8` | `1 to 2` | The scale is only read beside an index, which this address has not |
 | `internal/native/amd64/operand.go#9` | `1 to 0` | The scale is only read beside an index, which this address has not |
 | `internal/native/amd64/operand.go#71` | `returns zero values` | Encode refuses ah, ch, dh and bh before it takes the operands apart |
@@ -498,6 +502,7 @@ A change that nothing a program does can show, with the reason, as a person has 
 | `internal/native/amd64/vex.go#121` | `the condition is true` | A symbol has no registers beside it, or in 32-bit code ones below 8, whose fourth bit is 0 |
 | `internal/native/amd64/vex.go#124` | `< to <=` | A symbol has no registers beside it, or in 32-bit code ones below 8, whose fourth bit is 0 |
 | `internal/native/amd64/vex.go#125` | `0 to 1` | A symbol has no registers beside it, or in 32-bit code ones below 8, whose fourth bit is 0 |
+| `internal/native/native.go#6` | `0 to 1` | GOMAXPROCS(1) returns the same number; the compiler works on one processor from then on, and what it writes does not depend on that |
 | `internal/native/native.go#12` | `0 to 1` | The generator writes no function there, only its buffer is used |
 | `internal/native/native.go#130` | `returns zero values` | The values are the zero values already |
 | `internal/native/native.go#136` | `without the statement` | The sections in front are only for an image, whose .text and .rodata start on a page |

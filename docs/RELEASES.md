@@ -2,7 +2,7 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
-## 0.11.2 (2026-12-23)
+## 0.11.2 (2026-12-24)
 
 The backends checked, SPEC §22.4 to §22.7 (milestone M29): a build whose output a second program can compare with what the compiler worked from, and the ways to look for mistakes that no test was written for.
 
