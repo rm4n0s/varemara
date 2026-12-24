@@ -1,14 +1,18 @@
 package scripts
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/rm4n0s/varemara/internal/hosttest"
 )
 
 // fusedCode are the instructions of arm64 that multiply and add with one
@@ -78,5 +82,64 @@ func TestCompilerFusesNothing(t *testing.T) {
 	}
 	for _, function := range fused(t, "..", "./cmd/varemara", `^(main|github\.com/rm4n0s/varemara/.*)\.`) {
 		t.Errorf("%s rounds x*y+z once on arm64 and twice on x86-64: write float64(x*y) + z", function)
+	}
+}
+
+// TestTwoProcessors is what a Mac alone can say of step 50.1's comparison: the
+// compiler built for arm64 and the one built for x86-64, which the translator
+// runs, write the same bytes for the programs that repro-compare.sh compares.
+// Both are told that they run on Linux, since before step 34.1 the native
+// backend refuses another machine.
+func TestTwoProcessors(t *testing.T) {
+	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
+		t.Skipf("a Mac with Apple's processor runs programs for two, and this machine is %s on %s", runtime.GOOS, runtime.GOARCH)
+	}
+	if testing.Short() {
+		t.Skip("sixty builds take most of a minute")
+	}
+	if why := hosttest.NoIntel(t); why != "" {
+		t.Skip(why)
+	}
+	var compilers []string
+	for _, processor := range []string{"arm64", "amd64"} {
+		t.Setenv("GOARCH", processor)
+		compilers = append(compilers, hosttest.LinuxCompiler(t, ".."))
+	}
+	compared := 0
+	for _, name := range strings.Fields(read(t, "../cmd/mutants/programs.txt")) {
+		dir, out := filepath.Join("../testdata/run", name), filepath.Join(t.TempDir(), "program")
+		args := []string{"build", "-no-cache", "-backend", "native", "-o", out}
+		if flags, err := os.ReadFile(filepath.Join(dir, "flags")); err == nil {
+			args = append(args, strings.Fields(string(flags))...)
+		}
+		var programs [][]byte
+		for _, compiler := range compilers {
+			log, err := hosttest.Timed(t, 120, compiler, append(args, dir)...).CombinedOutput()
+			if err != nil {
+				if !strings.Contains(string(log), "CCFailed") {
+					t.Errorf("%s: %v\n%s", name, err, log)
+				}
+				continue // it has C in it, and no C compiler for Linux is here
+			}
+			program, err := os.ReadFile(out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			programs = append(programs, program)
+			if err := os.Remove(out); err != nil {
+				t.Fatal(err)
+			}
+		}
+		switch {
+		case len(programs) == 0:
+			t.Logf("%s was not compared: it needs a C compiler for Linux", name)
+		case len(programs) == 1 || !bytes.Equal(programs[0], programs[1]):
+			t.Errorf("%s: the compilers for arm64 and for x86-64 write two programs", name)
+		default:
+			compared++
+		}
+	}
+	if compared < 20 {
+		t.Errorf("%d programs were compared, want 20 or more", compared)
 	}
 }

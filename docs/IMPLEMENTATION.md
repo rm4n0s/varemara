@@ -4422,6 +4422,10 @@ M27 to M33 are done when these steps start. So a step here that changes the lang
 2. The scripts: no command that macOS lacks without a check (`timeout`, `sha256sum`, GNU's `sed`); each says what it needs.
 3. On a Mac `gcc` is clang: the variants of the tests are `clang` alone, and the tests say so.
 4. The programs for Linux are still built on the Mac, by the native backend and through a cross compiler when one is there, and their hashes compared with `testdata/repro/linux.sha256`, which the last step on Linux wrote for its commit (step 36.8). Compare before this step changes anything else, at that commit: a compiler on a Mac writes the same Linux program as one on Linux (§22.12).
+   What a Mac says (macOS 27.2 on arm64, go1.27.3, measured on 2026-12-24 with a compiler that is told that it runs on Linux, `hosttest.LinuxCompiler`): built for arm64 and built for x86-64, the compiler of the commit `a0f3430e` writes the same bytes for `linux/amd64` for the 27 programs of `cmd/mutants/programs.txt` that need no C compiler for Linux (`TestTwoProcessors` of `scripts` asks this of every commit). Nobody has compared them with Linux yet. This prints `cc921435e1fb3f081135794f4c0142d6226ba52d63804cba21fa3d597631e8ee` when they are the same there, in a clone of that commit with its compiler in `./varemara`:
+   ```
+   for p in $(cat cmd/mutants/programs.txt); do ./varemara build -backend native $(cat testdata/run/$p/flags 2>/dev/null) -o program testdata/run/$p && echo "$(sha256sum <program | cut -c1-64)  $p"; rm -f program; done | grep -vE ' (3.4-extern|17.2-callback|20.2-layout)$' | LC_ALL=C sort -k 2 | sha256sum
+   ```
 **Tests:** `go test ./...` on the Mac; the entry in `docs/IMPLEMENTED.md` has the list of what is skipped there and why.
 
 ### 50.2 The layer over the system's library
