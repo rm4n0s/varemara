@@ -579,18 +579,16 @@ func TestVaremaraDeepValues(t *testing.T) {
 	in := func(like any, data unsafe.Pointer) any {
 		return runtime.InterfaceOf(new(runtime.Itab, arena), runtime.TypeOf(like), data)
 	}
+	const levels = 9999
 	for _, tt := range [...]struct {
 		name, open, close string
-		levels            int
 	}{
-		{"slices", "[", "]", 9999},
-		// The address sanitizer makes the frames too large for 9999 maps
-		// or structs.
-		{"maps", "map[a:", "]", 3000},
-		{"structs", "{", "}", 3000},
+		{"slices", "[", "]"},
+		{"maps", "map[a:", "]"},
+		{"structs", "{", "}"},
 	} {
 		var v any = 1
-		for range tt.levels {
+		for range levels {
 			switch tt.name {
 			case "slices":
 				p := new([]any, arena)
@@ -607,7 +605,7 @@ func TestVaremaraDeepValues(t *testing.T) {
 				v = in(vtDeep{}, unsafe.Pointer(p))
 			}
 		}
-		want := strings.Concat(arena, strings.Repeat(tt.open, tt.levels, arena), "1", strings.Repeat(tt.close, tt.levels, arena))
+		want := strings.Concat(arena, strings.Repeat(tt.open, levels, arena), "1", strings.Repeat(tt.close, levels, arena))
 		if got := SprintIn(arena, v); got != want {
 			t.Errorf("%s: %d bytes, want %d", tt.name, len(got), len(want))
 		}
