@@ -30,7 +30,8 @@ var linuxOnly = []struct {
 	{"/proc", regexp.MustCompile(`/proc/`), "load_average, memory_gb"},
 	{"stat -c", regexp.MustCompile(`\bstat (-c|--)`), "file_size"},
 	{"time -f", regexp.MustCompile(`/usr/bin/time\s+-`), "measured"},
-	{"sha256sum", regexp.MustCompile(`\bsha256sum\b`), "sha256"},
+	{"sha256sum", regexp.MustCompile(`\bsha256sum\b`), "sha256, sha256_check"},
+	{"sha256 -c that fails for a list without a hash", regexp.MustCompile(`\bsha256\s+(-\w+\s+)*(-\w*c\b|--check)`), "sha256_check"},
 	{"wc -l without its blanks", regexp.MustCompile(`\bwc -[lc]\b`), "count_lines, file_size"},
 	{"xargs -d", regexp.MustCompile(`\bxargs\b.*\s(-d|--)`), "tr '\\n' '\\0' | xargs -0"},
 	{"xargs -I", regexp.MustCompile(`\bxargs\b.*\s-I`), "xargs -n 1 (a Mac's -I ends at 255 bytes)"},
@@ -120,7 +121,7 @@ var optional = strings.Fields(`golangci-lint gcc clang qemu-system-x86_64 qemu-a
 	x86_64-linux-gnu-gcc aarch64-linux-gnu-gcc riscv64-linux-gnu-gcc xcodebuild xcrun codesign lipo otool perf patchelf gpg openssl
 	go git timeout python3 node readelf objcopy objdump ldd shuf numfmt strace valgrind taskset
 	systemd-run gdb lldb clang-tidy llvm-objdump llvm-readelf llvm-readobj llvm-mc wine docker adb jq csmith creduce frama-c
-	x86_64-w64-mingw32-gcc wasmtime wasm-ld ld.lld llvm-dwarfdump emulator z3 wget gawk`)
+	x86_64-w64-mingw32-gcc wasmtime wasm-ld ld.lld llvm-dwarfdump emulator z3 wget gawk ssh-keygen`)
 
 // nanoseconds finds the %N that the date of an older macOS writes as a letter.
 var nanoseconds = regexp.MustCompile(`(?m)^[^#\n]*\bdate\s[^\n]*%N`)
@@ -570,6 +571,9 @@ func TestRules(t *testing.T) {
 		{`mktemp -d "$base/a-t.XXXXXX"`, false},
 		{`cat f | sha256sum`, true},
 		{`x=$(sha256sum)`, true},
+		{`(cd "$dir" && sha256 -c SHA256SUMS)`, true},
+		{`(cd "$dir" && sha256_check SHA256SUMS)`, false},
+		{`sha256 main.c; clang -c main.c`, false},
 		{`cat testdata/repro/linux.sha256`, false},
 		{`varemara build -o /dev/full .`, true},
 		{`work=/dev/shm/work`, true},
@@ -1193,6 +1197,13 @@ func TestFunctions(t *testing.T) {
 		{"file_size", `printf 12345 >"$T/f"; file_size "$T/f"`, 0, `5\n`},
 		{"count_lines", `printf '1\n2\n3\n' | count_lines`, 0, `3\n`},
 		{"sha256", `printf abc >"$T/f"; cd "$T"; sha256 f`, 0, `ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  f\n`},
+		{"sha256_check", `cd "$T"; echo a >a; echo b >'b c'; sha256 a 'b c' >l; sha256_check l`, 0, `a: OK\nb c: OK\n`},
+		{"sha256_check of another file", `cd "$T"; echo a >a; sha256 a >l; echo b >a; sha256_check l 2>/dev/null || echo "code $?"`, 0, `a: FAILED\ncode 1\n`},
+		{"sha256_check of a file that is not there", `cd "$T"; echo a >a; sha256 a >l; rm a; sha256_check l >o 2>&1 || echo no`, 0, `no\n`},
+		{"sha256_check of an empty list", `: >"$T/l"; sha256_check "$T/l"; echo on`, 1, `.*: not a list of SHA-256 hashes: .*/l\n`},
+		{"sha256_check of what is no list", `echo '<html>' >"$T/l"; sha256_check "$T/l"; echo on`, 1, `.*: not a list of SHA-256 hashes: .*/l\n`},
+		{"sha256_check of a list with a damaged line", `cd "$T"; echo a >a; sha256 a >l; echo "a  a" >>l; sha256_check l; echo on`, 1, `.*: not a list of SHA-256 hashes: l\n`},
+		{"sha256_check of no list", `sha256_check "$T/none" 2>/dev/null; echo on`, 1, ``},
 		{"need what is there", "need sh awk; echo on", 0, `on\n`},
 		{"need what is not", "need sh no-such-tool awk no-other; echo on", 2, `.*: not installed: no-such-tool no-other\n`},
 		{"need_clock", "need_clock; echo on", 0, `on\n`},

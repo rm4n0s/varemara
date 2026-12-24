@@ -91,6 +91,17 @@ sha256() {
 	fi
 }
 
+# sha256_check <file>: whether the files that a list of sha256 names have their hashes, a line for
+# each. Every line has to be one of a hash and a name, and there has to be one: the sha256sum of
+# macOS ends with 0 for a list that is empty or is no list, so nothing checked would pass there.
+sha256_check() {
+	if ! grep -q . "$1" || grep -qvE '^[0-9a-f]{64} [ *].' "$1"; then
+		echo "$(basename "$0"): not a list of SHA-256 hashes: $1" >&2
+		return 1
+	fi
+	sha256 -c "$1"
+}
+
 # measured <file> <command...>: runs the command, writes "<wall> <user> <system> <peak>" to the
 # file (seconds, and the peak of memory in KB), and gives the exit code of the command. The
 # caller sends the output of the command where it wants.
