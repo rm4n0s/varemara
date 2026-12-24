@@ -5,6 +5,7 @@
 package hosttest
 
 import (
+	"debug/macho"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -175,6 +176,59 @@ func ObjectCC(t testing.TB, cc string) string {
 		t.Fatal(err)
 	}
 	return script
+}
+
+// TwinCC returns the C compiler cc for a test that builds a freestanding program
+// through C and runs it, and the path of the object file to link and run: with a
+// path of "" that is the one of the build. A freestanding program has no system of
+// its own, so a Mac runs it too, on arm64 with Rosetta: there cc is clang as
+// ObjectCC gives it, which compiles each file a second time with the same flags,
+// for macOS on x86-64, into the object file at the path. The path is "" as well
+// where neither can run; LinuxAMD64 says so.
+func TwinCC(t testing.TB, cc string) (compiler, twin string) {
+	t.Helper()
+	compiler = ObjectCC(t, cc)
+	if runtime.GOOS != "darwin" {
+		return compiler, ""
+	}
+	if err := exec.Command("/usr/bin/arch", "-x86_64", "/usr/bin/true").Run(); err != nil {
+		t.Logf("this Mac runs no program for x86-64 (Rosetta is not installed?): %v", err)
+		return compiler, ""
+	}
+	dir := t.TempDir()
+	script, twin := filepath.Join(dir, cc), filepath.Join(dir, "twin.o")
+	text := "#!/bin/sh\n'" + compiler + "' \"$@\" || exit\nfor a; do [ \"$a\" = -c ] && exec " + cc + " -arch x86_64 \"$@\" -o '" + twin + "'; done\nexit 0\n"
+	if err := os.WriteFile(script, []byte(text), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return script, twin
+}
+
+// TwinFlags returns the flags of clang that link a C program with the object file
+// twin of TwinCC. The C of a freestanding program names what it exports and what
+// it needs by their names in an object file, and the C compiler of a Mac puts a _
+// in front of every name: the linker is told that the two are one function.
+func TwinFlags(t testing.TB, twin string) []string {
+	t.Helper()
+	file, err := macho.Open(twin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const external, kind, undefined = 0x01, 0x0e, 0 // N_EXT, N_TYPE, N_UNDF of the format
+	flags := []string{"-arch", "x86_64"}
+	for _, s := range file.Symtab.Syms {
+		switch {
+		case s.Type&external == 0 || strings.HasPrefix(s.Name, "_"):
+		case s.Type&kind == undefined:
+			flags = append(flags, "-Wl,-alias,_"+s.Name+","+s.Name)
+		default:
+			flags = append(flags, "-Wl,-alias,"+s.Name+",_"+s.Name)
+		}
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return flags
 }
 
 // objectLinker is a C compiler that compiles and links nothing: what it is asked

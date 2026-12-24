@@ -139,11 +139,12 @@ func runFree(t *testing.T, dir, host string, needs []string, want string, wantCo
 	}
 	for _, b := range builds {
 		t.Run(b.name, func(t *testing.T) {
+			twin := ""
 			if b.opts.CC != "" {
 				if _, err := exec.LookPath(b.opts.CC); err != nil {
 					t.Skip(b.opts.CC + " is not installed")
 				}
-				b.opts.CC = hosttest.ObjectCC(t, b.opts.CC)
+				b.opts.CC, twin = hosttest.TwinCC(t, b.opts.CC)
 			}
 			object := filepath.Join(t.TempDir(), "kernel.o")
 			b.opts.Dir, b.opts.Output, b.opts.Target = dir, object, TargetFreestanding
@@ -154,13 +155,18 @@ func runFree(t *testing.T, dir, host string, needs []string, want string, wantCo
 			if got := undefined(t, object); !slices.Equal(got, needs) {
 				t.Errorf("the object file needs %q, want %q alone", got, needs)
 			}
-			hosttest.LinuxAMD64(t, "the program that the object file is linked into")
+			flags := []string{"-no-pie"}
+			if twin != "" {
+				object, flags = twin, hosttest.TwinFlags(t, twin)
+			} else {
+				hosttest.LinuxAMD64(t, "the program that the object file is linked into")
+			}
 			cc, err := FindCC("")
 			if err != nil {
 				t.Skip("no C compiler is installed")
 			}
 			bin := filepath.Join(t.TempDir(), "kernel")
-			if out, err := exec.Command(cc, "-no-pie", "-fno-builtin", "-pthread", "-o", bin, source, object).CombinedOutput(); err != nil {
+			if out, err := exec.Command(cc, append(flags, "-fno-builtin", "-pthread", "-o", bin, source, object)...).CombinedOutput(); err != nil {
 				t.Fatalf("%v\n%s", err, out)
 			}
 			cmd := exec.Command("timeout", "-k", "5", "20", bin)
