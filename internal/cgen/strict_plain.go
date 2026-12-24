@@ -438,7 +438,7 @@ var variadic = map[string]int{
 // *", and any other one has the type that the first declaration gives it. The
 // calls through the others convert what they give and get (call). A function
 // that the program itself defines under the name (//vare:export) is declared as
-// it is defined.
+// it is defined. Which of them have a "..." is part of the declaration (opened).
 func (g *generator) foreign() {
 	defined := map[string]bool{}
 	for _, f := range g.prog.Funcs {
@@ -468,6 +468,7 @@ func (g *generator) foreign() {
 		g.symbols[&merged] = f.Extern
 		g.externs[f.Extern] = &merged
 	}
+	g.opened()
 }
 
 // commonPointer returns t, or a pointer without a type when t and u are

@@ -369,7 +369,6 @@ func (g *generator) collect() {
 	if g.strict {
 		g.links()
 		g.foreign()
-		g.opened()
 	}
 }
 
