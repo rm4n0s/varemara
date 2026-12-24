@@ -238,7 +238,7 @@ func g() int32 { return flags(1, 2, 3) }
 // 4, which stand for all, since the root of 4x is twice the one of x.
 // covers: VR-1548
 func TestStrictSqrt32(t *testing.T) {
-	needCCs(t)
+	ccs := needCCs(t)
 	dir := t.TempDir()
 	src := filepath.Join(dir, "sqrt.c")
 	text := "#include <stdbool.h>\n#include <stddef.h>\n#include <stdint.h>\nfloat sqrtf(float x);\n" + cgen.StrictHelpers("vr_sqrt") + `
@@ -256,7 +256,7 @@ int main(void) {
 		t.Fatal(err)
 	}
 	program := filepath.Join(dir, "sqrt")
-	if out, err := exec.Command("gcc", append(cgen.Flags(true), "-O2", "-o", program, src, "-lm")...).CombinedOutput(); err != nil {
+	if out, err := exec.Command(ccs[0], append(cgen.Flags(true), "-O2", "-o", program, src, "-lm")...).CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	if err := exec.Command("timeout", "-k", "5", "120", program).Run(); err != nil {

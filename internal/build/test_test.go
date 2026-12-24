@@ -9,6 +9,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/source"
 	"github.com/rm4n0s/varemara/std"
 )
@@ -223,6 +224,7 @@ func TestBuildTests(t *testing.T) {
 			t.Errorf("the C has no %q", want)
 		}
 	}
+	hosttest.NeedRuntime(t)
 	out, err := exec.Command("timeout", "-k", "5", "60", bin, "-run", "TestFatalNoFormat").Output()
 	exit, isExit := err.(*exec.ExitError)
 	if !isExit || exit.ExitCode() != 1 {

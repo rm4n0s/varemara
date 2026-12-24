@@ -52,11 +52,8 @@ func runCommand(args ...string) (int, string, string) {
 func TestCPUProfileFirstRow(t *testing.T) {
 	for _, b := range profileBackends {
 		t.Run(b.name, func(t *testing.T) {
-			if b.cc != "" {
-				if _, err := exec.LookPath(b.cc); err != nil {
-					t.Skipf("no %s on this machine", b.cc)
-				}
-			}
+			needCC(t, b.args)
+			needRun(t, b.args)
 			file := filepath.Join(t.TempDir(), "cpu.prof")
 			code, stdout, stderr := runCommand(append(append([]string{"test", "-cpuprofile", file}, b.args...), hotPackage)...)
 			if code != exitOK || !strings.HasSuffix(stdout, "PASS\nok  \t43.4-cpuprofile\n") || stderr != "" {
@@ -181,6 +178,7 @@ func TestCPUProfileErrors(t *testing.T) {
 		}
 	})
 	t.Run("a directory that is not there", func(t *testing.T) {
+		onlyNative(t)
 		file := filepath.Join(t.TempDir(), "no", "such", "dir", "cpu.prof")
 		code, stdout, _ := runCommand("test", "-backend", "native", "-cpuprofile", file, hotPackage)
 		if code != 1 || !strings.Contains(stdout, "testing: cannot start the CPU profile: ") || !strings.HasSuffix(stdout, "FAIL\nFAIL\t43.4-cpuprofile\n") {

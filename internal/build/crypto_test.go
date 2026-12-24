@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/rm4n0s/varemara/internal/hosttest"
 )
 
 // cryptoMain uses functions of std/crypto, with the packages of small
@@ -80,7 +82,7 @@ func TestCryptoFlags(t *testing.T) {
 			needCC(t, cc)
 			dir := t.TempDir()
 			write(t, dir, "main.vare", cryptoMain)
-			script, commands := loggingCC(t, cc)
+			script, commands := loggingCC(t, hosttest.OpenCC(t, cc))
 			bin, keep := filepath.Join(dir, "program"), filepath.Join(dir, "keep")
 
 			build := func(opts Options) []string {
@@ -93,9 +95,11 @@ func TestCryptoFlags(t *testing.T) {
 				if res.Diags.Len() != 0 {
 					t.Fatalf("diagnostics:\n%s", diagnostics(t, res.Set, res.Diags))
 				}
-				if code := run(t, bin); code != 0 {
-					t.Errorf("the program ends with %d", code)
-				}
+				t.Run("run", func(t *testing.T) {
+					if code := run(t, bin); code != 0 {
+						t.Errorf("the program ends with %d", code)
+					}
+				})
 				return commands()
 			}
 

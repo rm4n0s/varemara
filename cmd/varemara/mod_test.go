@@ -78,6 +78,8 @@ func (w *modWorld) writeSum(t *testing.T, modules ...string) {
 func TestModulesBuildAndRun(t *testing.T) {
 	for _, b := range profileBackends {
 		t.Run(b.name, func(t *testing.T) {
+			needCC(t, b.args)
+			needRun(t, b.args)
 			w := newModWorld(t)
 			args := append([]string{"run"}, b.args...)
 			code, stdout, stderr := runCommand(append(args, w.app)...)
@@ -91,6 +93,7 @@ func TestModulesBuildAndRun(t *testing.T) {
 // The same program built, then a file of a module changes: the program is not built again from the cache, and the error has both hashes.
 // covers: VR-2423
 func TestModulesChangedFile(t *testing.T) {
+	onlyNative(t)
 	w := newModWorld(t)
 	if code, stdout, _ := runCommand("run", "-backend", "native", w.app); code != exitOK || stdout != "b v1.2.0\n" {
 		t.Fatalf("exit %d, stdout %q", code, stdout)

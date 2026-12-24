@@ -11,6 +11,7 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/build"
+	"github.com/rm4n0s/varemara/internal/testutil"
 )
 
 // TestGenBench writes a small program of "dev gen-bench" and runs it with
@@ -30,6 +31,10 @@ func TestGenBench(t *testing.T) {
 		if runtime.GOOS == "linux" && runtime.GOARCH == "amd64" {
 			backends = append(backends, build.BackendNative)
 		}
+		if len(backends) == 0 {
+			t.Skip("no C compiler is installed, and the native backend writes programs for linux/amd64")
+		}
+		testutil.NeedRuntime(t)
 		want := ""
 		for _, backend := range backends {
 			stdout.Reset()
@@ -59,11 +64,14 @@ func TestTimings(t *testing.T) {
 		{"native, in the cache", []string{"-backend", "native"}, []string{"cache", "total"}},
 	}
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	if !testutil.Native() {
+		openCC(t)
+	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			needCC(t, tt.args)
-			if strings.HasPrefix(tt.name, "native") && (runtime.GOOS != "linux" || runtime.GOARCH != "amd64") {
-				t.Skip("the native backend writes programs for linux/amd64")
+			if strings.HasPrefix(tt.name, "native") {
+				onlyNative(t)
 			}
 			var stdout, stderr bytes.Buffer
 			args := append([]string{"build", "-timings", "-o", filepath.Join(t.TempDir(), "app")}, tt.args...)

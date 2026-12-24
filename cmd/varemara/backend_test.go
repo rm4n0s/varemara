@@ -10,6 +10,7 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/build"
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/testutil"
 )
 
@@ -17,8 +18,31 @@ import (
 // write programs for.
 func onlyNative(t *testing.T) {
 	t.Helper()
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("the native backend writes programs for linux/amd64")
+	if !testutil.Native() {
+		t.Skipf("the native backend writes programs for linux/amd64, and this machine is %s/%s", runtime.GOOS, runtime.GOARCH)
+	}
+}
+
+// needRun skips the test when the command with the arguments runs a program and
+// this machine cannot run one: the native backend does not write programs for
+// it, or std/runtime has no layer for its system.
+func needRun(t *testing.T, args []string) {
+	t.Helper()
+	for i, a := range args {
+		if a == build.BackendNative && i > 0 && args[i-1] == "-backend" {
+			onlyNative(t)
+		}
+	}
+	testutil.NeedRuntime(t)
+}
+
+// openCC makes the C compiler that the commands find the one of
+// hosttest.OpenCC, for a test that builds programs and need not run them.
+func openCC(t *testing.T) {
+	t.Helper()
+	cc := testutil.AnyCC(t)
+	if open := hosttest.OpenCC(t, cc); open != cc {
+		t.Setenv("CC", open)
 	}
 }
 

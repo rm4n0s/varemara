@@ -204,31 +204,33 @@ static void vr_asan_install(void) {
 `
 
 // strictAsanBodies has the definition of each function of asanBodies, without
-// the sanitizer and with it.
+// the sanitizer and with it. The number is a uint64_t, as in the declaration
+// that the program has of them: on macOS uintptr_t is another type of C with as
+// many bits.
 var strictAsanBodies = map[string][2]string{
-	lower.PoisonExtern: {`static void vr_asan_poison(void *p, uintptr_t n) {
+	lower.PoisonExtern: {`static void vr_asan_poison(void *p, uint64_t n) {
     (void)p;
     (void)n;
 }
 `, `void __asan_poison_memory_region(void const volatile *addr, size_t size);
-static void vr_asan_poison(void *p, uintptr_t n) {
+static void vr_asan_poison(void *p, uint64_t n) {
     uintptr_t a = (uintptr_t)p;
-    if (n <= UINTPTR_MAX - a - (uintptr_t)7) {
+    if ((uintptr_t)n <= UINTPTR_MAX - a - (uintptr_t)7) {
         uintptr_t lo = (a + (uintptr_t)7) & ~(uintptr_t)7;
-        uintptr_t hi = (a + n) & ~(uintptr_t)7;
+        uintptr_t hi = (a + (uintptr_t)n) & ~(uintptr_t)7;
         if (hi > lo) {
             __asan_poison_memory_region((void *)lo, (size_t)(hi - lo)); /* E-9 */
         }
     }
 }
 `},
-	lower.UnpoisonExtern: {`static void vr_asan_unpoison(void *p, uintptr_t n) {
+	lower.UnpoisonExtern: {`static void vr_asan_unpoison(void *p, uint64_t n) {
     (void)p;
     (void)n;
 }
 `, `void __asan_unpoison_memory_region(void const volatile *addr, size_t size);
-static void vr_asan_unpoison(void *p, uintptr_t n) {
-    if (n > (uintptr_t)0) {
+static void vr_asan_unpoison(void *p, uint64_t n) {
+    if (n > (uint64_t)0) {
         __asan_unpoison_memory_region(p, (size_t)n);
     }
 }

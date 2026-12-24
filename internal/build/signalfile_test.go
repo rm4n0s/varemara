@@ -45,6 +45,7 @@ func TestRuntimeObjectOfSignals(t *testing.T) {
 // one that does not, and asks the symbols (-keep) for the function that the
 // handler returns to: only the first has it.
 func TestSignalsInTheExecutable(t *testing.T) {
+	nativeOnly(t)
 	programs := map[string]struct {
 		source string
 		has    bool
