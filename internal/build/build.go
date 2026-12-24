@@ -197,6 +197,9 @@ func Build(opts Options) (*Result, error) {
 	for _, p := range pkgs {
 		checkAssembly(p, res)
 	}
+	if res.Diags.Len() == 0 {
+		checkVariadics(pkgs, res)
+	}
 	if res.Diags.Len() == 0 && !opts.Test {
 		checkMain(pkgs[len(pkgs)-1], freestanding, res.Diags)
 	}
