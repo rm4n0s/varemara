@@ -4,7 +4,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -43,7 +42,6 @@ func shapes(t *testing.T) [][]string {
 // the object file.
 func assemble(t *testing.T, text string) *elf.File {
 	t.Helper()
-	testbuild.NeedTools(t, "as")
 	dir := t.TempDir()
 	in, out := filepath.Join(dir, "in.s"), filepath.Join(dir, "out.o")
 	text = regexp.MustCompile(`\b(byte|word|dword|qword) \[`).ReplaceAllString(text, "$1 ptr [")
@@ -51,9 +49,7 @@ func assemble(t *testing.T, text string) *elf.File {
 	if err := os.WriteFile(in, []byte(".intel_syntax noprefix\n.text\n"+text), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if msg, err := exec.Command("as", "--64", "-o", out, in).CombinedOutput(); err != nil {
-		t.Fatalf("as: %v\n%s", err, msg)
-	}
+	testbuild.Assemble(t, out, in)
 	f, err := elf.ReadFile(out)
 	if err != nil {
 		t.Fatal(err)

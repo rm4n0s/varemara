@@ -3,7 +3,6 @@ package native
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -288,7 +287,6 @@ func TestWrongShapes(t *testing.T) {
 // instructions.
 func assembleBlocks(t *testing.T, around string, blocks [][2]string) (*lowered.Program, *Image) {
 	t.Helper()
-	testbuild.NeedTools(t, "as")
 	declared, check, _ := strings.Cut(around, "\ncheck ")
 	low := "varemara lowered 2\nfile 1 \"shapes\"\n" + "type Context size 8 align 8 builtin {\n\troute ptr at 0\n}\n" + declared + "\n"
 	asm := ".intel_syntax noprefix\n.text\n"
@@ -309,9 +307,7 @@ func assembleBlocks(t *testing.T, around string, blocks [][2]string) (*lowered.P
 	if err := os.WriteFile(in, []byte(asm), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if msg, err := exec.Command("as", "--64", "-o", out, in).CombinedOutput(); err != nil {
-		t.Fatalf("as: %v\n%s", err, msg)
-	}
+	testbuild.Assemble(t, out, in)
 	p, err := lowered.Read([]byte(low))
 	if err != nil {
 		appErr, _ := errors.FromError(err)

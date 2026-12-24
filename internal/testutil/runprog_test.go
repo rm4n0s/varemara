@@ -12,8 +12,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rm4n0s/errors"
+
 	"github.com/rm4n0s/varemara/internal/build"
 	"github.com/rm4n0s/varemara/internal/cpu"
+	"github.com/rm4n0s/varemara/internal/obj"
 )
 
 // TestCompare checks what the harness reports for a run that is not the
@@ -58,6 +61,8 @@ func TestCompare(t *testing.T) {
 		{"an output that nobody expects", Expectation{}, Outcome{Output: []byte("b\n")}, []string{"standard output:"}},
 		{"another exit code", Expectation{Exit: 2}, Outcome{Exit: 1}, []string{"exit code: got 1, want 2"}},
 		{"a program that should have ended with 0", Expectation{}, Outcome{Exit: 124}, []string{"exit code: got 124, want 0"}},
+		{"memory that is never freed", Expectation{}, Outcome{Leaks: "1 leak\n"}, []string{"memory that is never freed:\n1 leak\n---"}},
+		{"a program that was ended for its time", Expectation{}, Outcome{Exit: 124, Late: lateText(180, 2300*time.Millisecond, 0)}, []string{"exit code: got 124, want 0: the program was ended after 180 s, in which it had the processor for 2.3 s and the system for 0.0 s"}},
 		{"a standard error output that nobody expects", Expectation{}, Outcome{Stderr: []byte("warning\n")}, []string{"standard error output: got\nwarning\n--- want nothing"}},
 		{
 			"a line that is missing",
@@ -236,6 +241,7 @@ func TestBuildAndRun(t *testing.T) {
 		{"a profile that is not asked for", `echo "[$VAREMARA_COVER_FILE]"`, false, Outcome{Output: []byte("[]\n")}},
 		{"a profile that is not written", `:`, true, Outcome{}},
 		{"a signal", `kill -TERM $$`, false, Outcome{Exit: 143}},
+		{"the code of the time limit, by itself", `exit 124`, false, Outcome{Exit: 124}},
 		{"no input", `cat`, false, Outcome{}},
 	}
 	t.Setenv(coverFileVar, "")
@@ -255,7 +261,8 @@ func TestBuildAndRun(t *testing.T) {
 			compiler := fakeCompiler(t, `[ "$1 $2 $3 $5 $6 $7" = "build -no-debug -o -of-the-variant -of-the-program `+dir+`" ] || { echo "$@"; exit 1; }
 printf "%s\n" "#!/bin/sh" `+quote+tt.program+quote+` > "$4" && chmod +x "$4"`)
 			got := buildAndRun(t, compiler, dir, Variant{Name: "fake", Flags: []string{"-of-the-variant"}})
-			if !bytes.Equal(got.Output, tt.want.Output) || !bytes.Equal(got.Stderr, tt.want.Stderr) || !bytes.Equal(got.Cover, tt.want.Cover) || got.Exit != tt.want.Exit {
+			if !bytes.Equal(got.Output, tt.want.Output) || !bytes.Equal(got.Stderr, tt.want.Stderr) || !bytes.Equal(got.Cover, tt.want.Cover) || got.Exit != tt.want.Exit || got.Late != "" {
+				t.Errorf("late: %q", got.Late)
 				t.Errorf("got %q, %q, %q and the exit code %d, want %q, %q, %q and %d", got.Output, got.Stderr, got.Cover, got.Exit, tt.want.Output, tt.want.Stderr, tt.want.Cover, tt.want.Exit)
 			}
 		})
@@ -283,6 +290,55 @@ func TestBuildAndRunWithoutCC(t *testing.T) {
 	})
 	if !skipped {
 		t.Error("the test of the program is not skipped")
+	}
+}
+
+// TestNoMachO: only the error of the assembler for a processor whose object files for
+// macOS it does not write is one, and not what is wrong with a file.
+func TestNoMachO(t *testing.T) {
+	said := func(meta string) string {
+		return "varemara: no object file\n  route: dispatch->Build->WriteMachO." + obj.TagNotInMachO + "\n  " + meta + "\n"
+	}
+	for _, tt := range []struct {
+		name, said string
+		want       bool
+	}{
+		{"another processor", said("machine: 1"), true},
+		{"too many sections", said("sections: 256"), false},
+		{"a reference", said("symbol: machine: 1"), false},
+		{"another error", "varemara: no\n  route: dispatch->Build.AsmFailed\n  machine: 1\n", false},
+		{"nothing", "", false},
+	} {
+		if got := noMachO(tt.said); got != tt.want {
+			t.Errorf("%s: %t, want %t", tt.name, got, tt.want)
+		}
+	}
+	// The assembler itself says it in this way.
+	var out bytes.Buffer
+	err := obj.WriteMachO(&out, &obj.Unit{Machine: obj.ARM64})
+	appErr, ok := errors.FromError(err)
+	if err == nil {
+		return // it writes them: the case is for nothing any more
+	}
+	if !ok || appErr.Tag != obj.TagNotInMachO || appErr.Metadata["machine"] == nil {
+		t.Errorf("the assembler says %v for arm64", err)
+	}
+}
+
+// TestSecondName: a program that removes itself runs once more under its second name.
+func TestSecondName(t *testing.T) {
+	program := filepath.Join(t.TempDir(), "program")
+	if err := os.WriteFile(program, []byte("#!/bin/sh\nrm \"$0\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	again := secondName(t, program)
+	for _, name := range []string{program, again} {
+		if out, err := exec.Command(name).CombinedOutput(); err != nil {
+			t.Errorf("%v\n%s", err, out)
+		}
+		if _, err := os.Stat(name); err == nil {
+			t.Errorf("%s did not remove itself: the test shows nothing", name)
+		}
 	}
 }
 
@@ -506,9 +562,10 @@ func TestMissingCPU(t *testing.T) {
 		{"nothing", 0, "arm64", silent, ""},
 		{"there", cpu.AVX2, "amd64", has(cpu.AVX2.All()), ""},
 		{"an older processor", cpu.AVX2 | cpu.AES, "amd64", has(cpu.AES), "the processor of this machine has no avx2"},
-		{"another architecture", cpu.AVX2 | cpu.AES, "arm64", has(cpu.AES), "no processor for arm64 has avx2"},
-		{"another architecture, a Mac", cpu.AVX2, "arm64", silent, "no processor for arm64 has avx2"},
-		{"a Mac", cpu.AES, "arm64", silent, "the system does not say what its processor has (file does not exist)"},
+		{"a feature of another architecture too", cpu.AVX2 | cpu.AES, "arm64", has(cpu.AES), ""},
+		{"a feature of another architecture too, an older processor", cpu.AVX2 | cpu.AES, "arm64", has(cpu.PMULL), "the processor of this machine has no aes"},
+		{"another architecture alone", cpu.AVX2, "arm64", silent, ""},
+		{"a silent system", cpu.AES, "arm64", silent, "the system does not say what its processor has (file does not exist)"},
 	} {
 		if got := missingCPU(tt.need, tt.arch, tt.host); got != tt.want {
 			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)

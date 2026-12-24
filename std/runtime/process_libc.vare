@@ -93,10 +93,12 @@ func osSpawn(path *byte, argv, envp **byte, dir *byte, ops []SpawnOp) (int, int)
 		if e != 0 {
 			break
 		}
-		if op.From < 0 {
+		switch {
+		case op.From < 0:
 			e = cactionsClose(actions, op.To)
-		} else {
-			// With two equal numbers the descriptor stays open.
+		case op.From == op.To:
+			e = actionsKeep(actions, op.To)
+		default:
 			e = cactionsDup2(actions, op.From, op.To)
 		}
 	}
@@ -106,15 +108,6 @@ func osSpawn(path *byte, argv, envp **byte, dir *byte, ops []SpawnOp) (int, int)
 	}
 	cactionsDestroy(actions)
 	return int(pid), int(e)
-}
-
-// osAwait waits until the child pid has ended, and leaves it as it is.
-func osAwait(pid int32) int {
-	var info [32]uint64
-	if cwaitid(waitPid, pid, unsafe.Pointer(&info), waitExited|waitNowait) < 0 {
-		return errno()
-	}
-	return 0
 }
 
 // vet:borrow status

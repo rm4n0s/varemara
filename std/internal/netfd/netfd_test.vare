@@ -546,7 +546,7 @@ func TestConnectErrors(t *testing.T) {
 	}
 	l.Close()
 	c.Close()
-	if e := c.Open(runtime.AF_INET, 77, 0); e != runtime.EINVAL {
+	if e := c.Open(runtime.AF_INET, 77, 0); e != runtime.EINVAL && e != runtime.EPROTONOSUPPORT {
 		t.Errorf("Open of no kind = %d", e)
 	}
 }
@@ -589,13 +589,18 @@ func TestAddresses(t *testing.T) {
 		t.Errorf("an address of IPv6: %v %d %d, %d bytes", ip, port, scope, s.Len)
 	}
 	var buf [108]byte
-	long := strings.Repeat("x", 108, context.temp)
+	most := len(runtime.SockaddrUnix{}.Path)
+	long := strings.Repeat("x", most, context.temp)
+	named := uint32(8)
+	if runtime.UnixAbstract {
+		named = 7 // no zero behind a name that is in no directory
+	}
 	for _, tt := range []struct {
 		path string
 		ok   bool
 		size uint32
 	}{
-		{"", true, 2}, {"/tmp/s", true, 9}, {"@name", true, 7}, {long[:107], true, 110}, {long, false, 0},
+		{"", true, 2}, {"/tmp/s", true, 9}, {"@name", true, named}, {long[:most-1], true, uint32(most + 2)}, {long, false, 0},
 	} {
 		if got := s.SetUnix(tt.path); got != tt.ok {
 			t.Errorf("SetUnix(%q) = %v", tt.path, got)

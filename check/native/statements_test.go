@@ -360,7 +360,7 @@ func TestAtomics(t *testing.T) {
 			[2]string{"", "push rbp; mov rbp, rsp; mov r11d, 64; sub rsp, r11; mov qword [rbp - 8], rdi; mov qword [rbp - 16], rsi; mov qword [rbp - 24], rdx; lea rax, [rbp - 25]; mov byte [rax], 0; lea rax, [rbp - 16]; movzx eax, byte [rax]; mov rcx, rax; lea rdx, [rbp - 24]; movsx rdx, byte [rdx]; lea r8, [rbp - 8]; mov r8, qword [r8]; lock cmpxchg byte [r8], dl; movsx rax, al; cmp rax, rcx; sete al; lea rcx, [rbp - 25]; mov byte [rcx], al; lea rax, [rbp - 25]; movzx eax, byte [rax]; leave; ret;"}, "1: mov byte [rcx], al: writes (mem8[(rbp + -16)] == signed8(what the atomic operation found)), and the lowered form (mem8[(rbp + -16)] == what the atomic operation found): in `%t = atomic cas(%p, %old, %new)`"},
 		{"an and that compares itself, once with the sign and once without", "", [2]string{"", "func @f \"f\" (%p *int8, %x int8) void {\n\tatomic and(%p, %x)\n}\n"},
 			[2]string{"", "push rbp; mov rbp, rsp; mov r11d, 32; sub rsp, r11; mov qword [rbp - 8], rdi; mov qword [rbp - 16], rsi; lea rcx, [rbp - 16]; movsx rcx, byte [rcx]; lea r8, [rbp - 8]; mov r8, qword [r8]; movzx eax, byte [r8]; movsx r9, al; .1:; mov rdx, rax; and rdx, rcx; lock cmpxchg byte [r8], dl; movzx r10d, al; cmp r10, r9; jne .1; leave; ret;"}, "2: jne +44: tries an atomic operation again on another condition than that it failed: in `atomic and(%p, %x)`"},
-		{"an and that jumps behind the end", "atomicAnd", none, [2]string{"jne .1;", "jne .2;"}, "1: jne elsewhere: jumps to elsewhere, where no instruction of the function starts"},
+		{"an and that jumps behind the end", "atomicAnd", none, [2]string{"jne .1;", "jne .1 + 400;"}, "1: jne elsewhere: jumps to elsewhere, where no instruction of the function starts"},
 	})
 }
 

@@ -74,7 +74,8 @@ func needLinuxC(t *testing.T, dir string) {
 // linuxRun has the test programs that ask Linux for something while they run which
 // no other system has. Their C is compiled everywhere.
 var linuxRun = map[string]string{
-	"15.1-many": "it reads how much memory it uses from /proc/self/status",
+	"15.1-many":   "it reads how much memory it uses from /proc/self/status",
+	"36.9-stacks": "it reads the ranges of its memory from /proc/self/maps",
 }
 
 // notOnARM has the test programs that print something else on a processor for

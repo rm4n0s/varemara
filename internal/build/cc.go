@@ -334,9 +334,11 @@ func sanitizers(cc Compiler, mode string) []string {
 // the process is not known.
 func RunCC(ctx context.Context, dir string, cc Compiler, flags []string, srcs []string, out, work string) error {
 	args := append([]string{}, flags...)
-	for _, file := range append([]string{"-o", out}, srcs...) {
+	named := append([]string{"-o", out}, srcs...)
+	for i, file := range named {
 		lib, isLib := strings.CutPrefix(file, "-L")
-		if !isLib && strings.HasPrefix(file, "-") {
+		// The word behind -framework is a name, and no file.
+		if !isLib && (strings.HasPrefix(file, "-") || i > 0 && named[i-1] == "-framework") {
 			args = append(args, file)
 			continue
 		}

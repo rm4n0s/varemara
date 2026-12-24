@@ -1,0 +1,7 @@
+package c
+
+// errnoLocation returns where the error number of the calling thread is, by the name
+// that the C library of Linux has for it.
+//
+//vare:extern __errno_location
+func errnoLocation() *int32

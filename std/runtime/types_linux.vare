@@ -68,14 +68,17 @@ type utsname struct {
 	sysname, nodename, release, version, machine, domain [65]byte
 }
 
+// microseconds is suseconds_t, of a struct timeval.
+type microseconds = int64
+
 // An itimerval is struct itimerval of the C library on x86-64 and arm64: the
 // interval and the time until the first signal, each with seconds and
 // microseconds.
 type itimerval struct {
 	intervalSec  int64
-	intervalUsec int64
+	intervalUsec microseconds
 	valueSec     int64
-	valueUsec    int64
+	valueUsec    microseconds
 }
 
 // An iovec is struct iovec.
@@ -83,6 +86,9 @@ type iovec struct {
 	base uintptr
 	len  uintptr
 }
+
+// UnixAbstract says that a socket can have a name that is in no directory.
+const UnixAbstract = true
 
 // A SockaddrInet4 is struct sockaddr_in. The port has its higher byte first.
 type SockaddrInet4 struct {
@@ -113,14 +119,17 @@ type Iovec struct {
 	Len  uintptr
 }
 
+// messageLen is the type of the two lengths of a Msghdr.
+type messageLen = uintptr
+
 // A Msghdr is struct msghdr of the system.
 type Msghdr struct {
 	Name       unsafe.Pointer
 	Namelen    uint32
 	Iov        *Iovec
-	Iovlen     uintptr
+	Iovlen     messageLen
 	Control    unsafe.Pointer
-	Controllen uintptr
+	Controllen messageLen
 	Flags      int32
 }
 

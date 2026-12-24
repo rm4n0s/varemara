@@ -70,9 +70,10 @@ func systemFlags(target Target, asked string) ([]string, error) {
 // program each time (SPEC §22.12). Without -reproducible the identifier of the
 // program depends on the name of the file and on the object files, and the
 // program has the times of those; -oso_prefix takes the directory work off their
-// names, which a program with debug information has.
-func sameBytesFlags(work string) []string {
-	return []string{"-Wl,-reproducible", "-Xlinker", "-oso_prefix", "-Xlinker", work + string(filepath.Separator)}
+// names, which a program with debug information has, and -final_output signs the
+// program with the name that it gets, not with that of the unfinished file.
+func sameBytesFlags(work, program string) []string {
+	return []string{"-Wl,-reproducible", "-Xlinker", "-oso_prefix", "-Xlinker", work + string(filepath.Separator), "-Xlinker", "-final_output", "-Xlinker", filepath.Base(program)}
 }
 
 // sanitizeStack is the stack of the main thread, and the least one of another
@@ -112,7 +113,7 @@ func namedObject(work, src string) (string, bool) {
 // linkMac makes the program for macOS of the C files, the objects and the flags
 // for the linker in srcs, at the place where it is written, and its debug
 // information, which it returns and which gets its name after the program. It fails
-// with CCFailed and SymbolsFailed.
+// with CCFailed, WorkDirFailed and SymbolsFailed.
 func (o *Options) linkMac(cc Compiler, mode, work string, flags, srcs []string) (macSymbols, error) {
 	symbols := hasLines(flags)
 	if symbols {
@@ -127,12 +128,18 @@ func (o *Options) linkMac(cc Compiler, mode, work string, flags, srcs []string) 
 			}
 		}
 	}
+	// The linker writes the names of the object files without the symbolic links in
+	// them, which the directory of temporary files of macOS has.
+	real, err := filepath.EvalSymlinks(work)
+	if err != nil {
+		return macSymbols{}, errors.NewErr(TagWorkDirFailed, err).SetMetadata("dir", work)
+	}
 	// Only the last command links: the others take no flag for the linker.
-	flags = slices.Concat(flags, sameBytesFlags(work), mainStackFlags(mode))
+	flags = slices.Concat(flags, sameBytesFlags(real, o.out.Name), mainStackFlags(mode))
 	if err := RunCC(o.context(), work, cc, flags, srcs, o.out.Temp, work); err != nil || !symbols || o.out.Temp == o.out.Name {
 		return macSymbols{}, err
 	}
-	return bundleSymbols(o.context(), cc, work, o.out)
+	return bundleSymbols(o.context(), cc, real, o.out)
 }
 
 // macSymbols is the debug information of a program for macOS while it is written: a

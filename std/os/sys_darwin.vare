@@ -1,0 +1,25 @@
+package os
+
+import (
+	"runtime"
+	"strings"
+)
+
+// hostnameFile says that a file has the name of the machine too: none has here.
+const hostnameFile = false
+
+// executable is Executable in context.temp. The system gives the path as the program
+// was started with it, so one that does not start at the root is taken from the
+// current directory, as Go does.
+func executable() string cant Failed {
+	var buf [pathMax]byte
+	n, e := runtime.ExecutablePath(buf[:])
+	if e != 0 {
+		fail Failed("system error", op: "executable", errno: e, text: errnoText(e))
+	}
+	path := strings.FromBytes(buf[:n], context.temp)
+	if strings.HasPrefix(path, "/") {
+		return path
+	}
+	return strings.Concat(context.temp, try Getwd(context.temp), "/", path)
+}
