@@ -90,18 +90,19 @@ func toolSaid(ctx context.Context, cmd *exec.Cmd) (string, error) {
 	return out.String(), err
 }
 
-// The phases at which a build can be made to wait, for the tests of the compiler
+// The phases at which a build or run can be made to wait, for the tests of the compiler
 // (SPEC §16.1, VAREMARA_TEST_STOP).
 const (
 	stopListed  = "listed"  // the files of the package are known, and none is read
 	stopLowered = "lowered" // the program is in its lowered form
 	stopWritten = "written" // the program is whole and has its temporary name
+	stopRunning = "running" // the compiler has started the program
 )
 
 // waitingSuffix is the end of the name of the file that says that a build waits.
 const waitingSuffix = ".waiting"
 
-// A testStop makes a build wait at one phase, once, until the file go is there. A
+// A testStop makes a command wait at one phase, once, until the file go is there. A
 // file with waitingSuffix behind that name says that the build has come so far. A
 // nil one does nothing.
 type testStop struct {
@@ -118,6 +119,11 @@ func newTestStop(ctx context.Context) *testStop {
 		return nil
 	}
 	return &testStop{ctx: ctx, phase: phase, goFile: goFile}
+}
+
+// TestProgramStarted marks the running phase for tests of signals to the compiler.
+func TestProgramStarted(ctx context.Context) {
+	newTestStop(ctx).at(stopRunning)
 }
 
 // at waits when the build is to stop at the phase, or until its context ends.

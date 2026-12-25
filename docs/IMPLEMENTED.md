@@ -6930,6 +6930,7 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** Formatting, vet and lint passed. The selected quick evidence checks passed, including instruction encodings and 148 generated programs that matched on amd64 and RISC-V. The saved RISC-V mutation run detected 2,912 of 2,991 changes and reviewed the other 79 as equivalent. A fresh sample detected all six counted changes, with one reviewed equivalent. The saved samples for the assembler, object writer and shared native package met their floors at 25 of 25, 27 of 29, and 211 of 215 counted changes respectively.
 - **Proof:** none.
 - **Deviations and follow-ups:** RISC-V execution was tested in QEMU and C linkage with Zig and musl. The native checked mode remains limited to x86-64. The release requires a clean repo-wide race run.
+- **Milestone fix:** `TestSignalsOfARun` could see the child's readiness file while the compiler was still in its launch path. The full race run observed the resulting early SIGINT forwarding and exit code 130. The test now waits for the compiler's `running` marker as well as the child's readiness before sending a signal. All three post-start signals, the startup-interrupt test and 12 repetitions of the post-start SIGINT test passed with the race detector. Formatting, vet, lint and the requirement checks passed.
 
 ## 48.1 The target windows/amd64, and the first program
 
