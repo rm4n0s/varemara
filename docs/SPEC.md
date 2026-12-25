@@ -778,7 +778,7 @@ A program does the same whichever backend built it.<!--VR-0507--> Where C leaves
 - The bits of a NaN that an operation on floats gives are not fixed: which of the NaNs it is, its sign included, may differ between the backends, between C compilers, and between a value that the compiler worked out and one that the program did.<!--VR-0517--> That the result is a NaN is defined.<!--VR-0518--> This holds for `+ - * /`, a square root, a sum and a conversion between `float32` and `float64`, of single numbers and of vectors alike;<!--VR-0519--> `math.Float32bits` and `math.Float64bits` can show the difference. Copying a float keeps its bits.<!--VR-0520-->
 - Every variable, field and element starts as zero.<!--VR-0521-->
 - A map is read in the order its keys were added (P16).<!--VR-0522-->
-- The padding of a struct is zero after `new` and `make`, and is not compared by `==`.<!--VR-0523--> Neither is a field with the name `_`.<!--VR-0524-->
+- The padding of a struct is zero after `new` and `make`, is unspecified after copying a struct value, and is not compared by `==`.<!--VR-0523--> Neither is a field with the name `_`.<!--VR-0524-->
 - The fields of a struct and the elements of an array are compared in their order, and the first difference ends the comparison.<!--VR-0525--> It shows only when a later field holds an interface whose value cannot be compared (§5.1): that panic then does not happen.<!--VR-0526-->
 
 What is not defined: the result of using memory after it was freed, of an index out of range when the checks are off, of a nil pointer, and of two threads that change the same memory. A test program has none of these.
