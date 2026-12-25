@@ -90,6 +90,13 @@ void vr_thread_main(void *arg) {
 	THREAD(&ctx, arg);
 }`
 
+const profiledThreadText = `void vr_thread_main(void *arg);
+void vr_thread_main(void *arg) {
+	vr_ctx ctx = {0};
+	void (*volatile entry)(vr_ctx *, void *) = THREAD;
+	entry(&ctx, arg);
+}`
+
 const mainText = `int main(int argc, char **argv) {
 	vr_ctx ctx = {0};
 	START(&ctx, (int32_t)argc, (void *)argv);
@@ -178,7 +185,11 @@ func (p *program) parts(r *Report, bodies map[string]*function) {
 		next(poison)
 	}
 	if extern[threadName] {
-		next(strings.Replace(threadText, "THREAD", p.named(p.low.Thread), 1))
+		text := threadText
+		if slices.ContainsFunc(p.low.Functions, func(f *lowered.Function) bool { return meaning.Symbol(f) == "runtime_ProfileStart" }) {
+			text = profiledThreadText
+		}
+		next(strings.Replace(text, "THREAD", p.named(p.low.Thread), 1))
 	}
 	if p.low.Start != nil {
 		before := len(r.Problems)

@@ -738,15 +738,37 @@ func NeedMachO(t testing.TB, said string) {
 	}
 }
 
+// variantSystem is the system the variant builds for.
+func variantSystem(v Variant) string {
+	system, _, _ := strings.Cut(v.Target, "/")
+	if system == "" {
+		return runtime.GOOS
+	}
+	return system
+}
+
+// outputFileFor selects a platform-specific golden when one exists.
+func outputFileFor(t testing.TB, dir string, v Variant) string {
+	t.Helper()
+	name := "want." + variantSystem(v) + ".txt"
+	if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+		return name
+	} else if !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return wantOutputFile
+}
+
 // RunProgram is the harness for one test program that runs: it builds
 // the program in dir in every variant, runs each, and compares the
-// standard output with want.txt, the exit code with want.exit and the
+// standard output with want.txt (or want.<system>.txt when present),
+// the exit code with want.exit and the
 // standard error output with want.stderr. Each variant is a subtest. The
 // variant of the thread sanitizer is only for a program with a file
 // "tsan"; a report of that sanitizer is text on the standard error
 // output and the exit code 66, so it fails the comparison.
 //
-// With update set, want.txt and want.exit are first written from what
+// With update set, the output golden and want.exit are first written from what
 // the first variant does; the other variants are then compared with
 // that. The files must be read afterwards: the harness cannot know that
 // the output is right.
@@ -755,7 +777,7 @@ func RunProgram(t *testing.T, compiler, dir string, variants []Variant, update b
 	readAll(t, dir) // the compiler reads the program, not the test: see BuildCompiler
 	if update && len(variants) > 0 {
 		got := BuildAndRun(t, compiler, dir, variants[0])
-		writeExpectation(t, dir, got)
+		writeExpectation(t, dir, outputFileFor(t, dir, variants[0]), got)
 	}
 	want := ReadExpectation(t, dir)
 	for _, v := range variants {
@@ -774,24 +796,28 @@ func RunProgram(t *testing.T, compiler, dir string, variants []Variant, update b
 		}
 		t.Run(v.Name, func(t *testing.T) {
 			got := BuildAndRun(t, compiler, dir, v)
-			for _, diff := range Compare(want, got) {
+			expected := want
+			if name := outputFileFor(t, dir, v); name != wantOutputFile {
+				expected.Output = readOptional(t, filepath.Join(dir, name))
+			}
+			for _, diff := range Compare(expected, got) {
 				t.Error(diff)
 			}
 		})
 	}
 }
 
-// writeExpectation writes want.txt and want.exit of the test program in
+// writeExpectation writes the output golden and want.exit of the test program in
 // dir from the run got, and want.cover when the program has one. An exit code
 // of 0 has no file.
-func writeExpectation(t testing.TB, dir string, got Outcome) {
+func writeExpectation(t testing.TB, dir, output string, got Outcome) {
 	t.Helper()
 	if got.Cover != nil {
 		if err := os.WriteFile(filepath.Join(dir, wantCoverFile), got.Cover, 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(dir, wantOutputFile), got.Output, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, output), got.Output, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	exitFile := filepath.Join(dir, wantExitFile)

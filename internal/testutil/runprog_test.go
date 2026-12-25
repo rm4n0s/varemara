@@ -127,18 +127,18 @@ func TestReadExpectation(t *testing.T) {
 
 	// A run that ends with a code writes it; a run that ends with 0
 	// takes the file away.
-	writeExpectation(t, dir, Outcome{Output: []byte("x\n"), Exit: 3})
+	writeExpectation(t, dir, wantOutputFile, Outcome{Output: []byte("x\n"), Exit: 3})
 	if got := ReadExpectation(t, dir); string(got.Output) != "x\n" || got.Exit != 3 {
 		t.Errorf("after an update the expectation is %q with the exit code %d", got.Output, got.Exit)
 	}
-	writeExpectation(t, dir, Outcome{Output: []byte("y\n")})
+	writeExpectation(t, dir, wantOutputFile, Outcome{Output: []byte("y\n")})
 	if got := ReadExpectation(t, dir); string(got.Output) != "y\n" || got.Exit != 0 {
 		t.Errorf("after an update the expectation is %q with the exit code %d", got.Output, got.Exit)
 	}
 	if _, err := os.Stat(filepath.Join(dir, wantExitFile)); !os.IsNotExist(err) {
 		t.Errorf("want.exit is still there after a run that ended with 0 (err %v)", err)
 	}
-	writeExpectation(t, dir, Outcome{}) // no file to take away
+	writeExpectation(t, dir, wantOutputFile, Outcome{}) // no file to take away
 }
 
 // TestRunProgram runs the harness on a program of its own, from the

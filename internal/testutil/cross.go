@@ -218,6 +218,9 @@ func callsC(t testing.TB, dir string) bool {
 // on the target of the variant, or "" when it is.
 func LeftOut(t testing.TB, v Variant, dir string) string {
 	t.Helper()
+	if why := notFor(t, dir, variantSystem(v)+"+"+v.Name); why != "" {
+		return why
+	}
 	if v.Target == "" {
 		return ""
 	}

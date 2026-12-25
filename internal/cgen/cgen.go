@@ -830,6 +830,13 @@ func (g *generator) thread() {
 	g.printf("void vr_thread_main(void *arg);\n") // threads.c calls it
 	g.printf("void vr_thread_main(void *arg) {\n")
 	g.printf("    vr_ctx ctx = {0};\n")
+	if slices.ContainsFunc(g.prog.Funcs, func(f *lower.Func) bool { return f.Symbol == lower.RuntimePath+"_ProfileStart" }) {
+		// Keep the runtime entry frame visible to the sampler when clang
+		// would otherwise inline it into the C thread entry.
+		g.printf("    void (*volatile entry)(vr_ctx *, void *) = %s;\n", g.symbols[g.prog.Thread])
+		g.printf("    entry(&ctx, arg);\n}\n")
+		return
+	}
 	g.printf("    %s(&ctx, arg);\n}\n", g.symbols[g.prog.Thread])
 }
 

@@ -1,0 +1,12 @@
+a &lt; b &amp;&amp; c &gt; d
+1-s-e-l-f- -2-
+- 16
+Gopher likes maths, ? and 
+/home/gopher /home/gopher/Library/Caches
+/home/gopher/Library/Application Support
+/home/gopher/bin
+one file: true
+changed: 2001-02-03T04:05:06Z
+short/up is a.txt
+../short/. is ../real/deep
+the path of a removed program: true true true true

@@ -2679,6 +2679,18 @@ void vr_thread_main(void *arg) {
 }
 ```
 
+When the lowered program includes `runtime_ProfileStart`, the entry uses a
+volatile function pointer to preserve the runtime frame for CPU samples.
+It calls the same thread function named by the lowered program.
+
+```c-part
+void vr_thread_main(void *arg) {
+    vr_ctx ctx = {0};
+    void (*volatile entry)(vr_ctx *, void *) = runtime_threadStart;
+    entry(&ctx, arg);
+}
+```
+
 ## The head
 
 Every file starts with this text.
