@@ -12,6 +12,10 @@ import (
 // What the tests of this package expect of macOS, where the systems differ.
 
 const (
+	testUserDirsUseXDG   = false
+	testUserCacheSuffix  = "/Library/Caches"
+	testUserConfigSuffix = "/Library/Application Support"
+
 	modeOfLink  = 0             // Fchmodat of a symbolic link itself: it has a mode there
 	unlinkOfDir = runtime.EPERM // Unlinkat of a directory as a file
 

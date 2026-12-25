@@ -8,6 +8,9 @@ import (
 // hostnameFile says that a file has the name of the machine too: none has here.
 const hostnameFile = false
 
+// userDirsUseXDG reports whether the system uses XDG directory overrides.
+const userDirsUseXDG = false
+
 // executable is Executable in context.temp. A path that does not start at the root is one
 // that the system could not say better, and is taken from the current directory.
 func executable() string cant {

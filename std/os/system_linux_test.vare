@@ -5,6 +5,10 @@ import "runtime"
 // What the tests of this package expect of Linux, where the systems differ.
 
 const (
+	testUserDirsUseXDG   = true
+	testUserCacheSuffix  = "/.cache"
+	testUserConfigSuffix = "/.config"
+
 	modeOfLink  = runtime.EOPNOTSUPP // Fchmodat of a symbolic link itself
 	unlinkOfDir = runtime.EISDIR     // Unlinkat of a directory as a file
 

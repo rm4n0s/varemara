@@ -50,7 +50,7 @@ The files have Go's names (ending in `.vare`) where one file of Go became one fi
 | `func Hostname() (name string, err error)` | `func Hostname(a mem.Allocator = context.allocator) (name string) cant Failed` | new memory |
 | `func Executable() (string, error)` | `func Executable(a mem.Allocator = context.allocator) string cant` | new memory; the tags of `Readlink` |
 | `func UserHomeDir() (string, error)` | `func UserHomeDir() string cant NotDefined` | a view of the environment |
-| `func UserCacheDir() (string, error)`, `UserConfigDir` | `func UserCacheDir(a mem.Allocator = context.allocator) string cant NotDefined, Relative`, `UserConfigDir` | new memory |
+| `func UserCacheDir() (string, error)`, `UserConfigDir` | `func UserCacheDir(a mem.Allocator = context.allocator) string cant NotDefined, Relative`, `UserConfigDir` | new memory; on macOS, uses `~/Library/Caches` and `~/Library/Application Support` as Go does |
 | `func Expand(s string, mapping func(string) string) string`, `func ExpandEnv(s string) string` | the same with `a` | a new string, also when nothing was replaced |
 | `func Setenv(key, value string) error` | `func Setenv(key, value string) cant Invalid` | |
 | `func Unsetenv(key string) error` | `func Unsetenv(key string)` | it does not fail on Unix |

@@ -5,6 +5,9 @@ import "strings"
 // hostnameFile says that /proc/sys/kernel/hostname has the name of the machine too.
 const hostnameFile = true
 
+// userDirsUseXDG reports whether the system uses XDG directory overrides.
+const userDirsUseXDG = true
+
 // executable is Executable in context.temp.
 func executable() string cant {
 	path := try Readlink("/proc/self/exe", context.temp)
