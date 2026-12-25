@@ -494,8 +494,13 @@ func main() {
 				}
 			}
 			cmd := exec.Command(compiler, "run", "-backend", "native", "-cover", "-coverprofile", "cover.out", ".")
+			goFile := filepath.Join(root, "continue")
+			if err := os.WriteFile(goFile, nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
 			var stderr bytes.Buffer
-			cmd.Dir, cmd.Env, cmd.Stderr = module, append(testutil.CompilerEnv(compiler), "TMPDIR="+tmp), &stderr
+			cmd.Dir, cmd.Stderr = module, &stderr
+			cmd.Env = append(testutil.CompilerEnv(compiler), "TMPDIR="+tmp, "VAREMARA_TEST_STOP=running", "VAREMARA_TEST_GO="+goFile)
 			if err := cmd.Start(); err != nil {
 				t.Fatal(err)
 			}
@@ -504,6 +509,8 @@ func main() {
 				_ = cmd.Wait()
 				close(ended)
 			}()
+			// The child can write begun before the compiler has finished starting it.
+			wait(t, ended, goFile+".waiting", &stderr)
 			wait(t, ended, filepath.Join(module, "begun"), &stderr)
 			if err := cmd.Process.Signal(tt.sig); err != nil {
 				t.Fatal(err)

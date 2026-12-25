@@ -573,6 +573,7 @@ func runProgramWith(ctx context.Context, runner build.Runner, path, dir string, 
 	if err := start(ctx, cmd); err != nil {
 		return exitError, err
 	}
+	build.TestProgramStarted(ctx)
 	wait(ctx, cmd)
 	return programExit(cmd, 0), nil
 }
