@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rm4n0s/varemara/internal/build"
 	"github.com/rm4n0s/varemara/internal/testutil"
 )
 
@@ -226,13 +228,23 @@ func sweepPackageOutOfMemory(t *testing.T, dir, env, test string, least int) {
 func sweepPackageOutOfMemoryTolerating(t *testing.T, dir, env, test string, least, tolerated int, alternative string) {
 	compiler := testutil.BuildCompiler(t)
 	cache := t.TempDir()
+	host, err := build.NewToolHost(compiler, filepath.Join(cache, "varemara"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdDir, err := host.Std()
+	if err != nil {
+		t.Fatal(err)
+	}
+	testEnv := slices.Clip(append(host.Env(stdDir), "XDG_CACHE_HOME="+cache, "ASAN_OPTIONS=detect_leaks=0"))
+
 	type variant struct {
 		name  string
-		flags []string
+		build build.Options
 		jobs  int // so many requests at once
 		pick  func(requests int) []int
 	}
-	variants := []variant{{"native", []string{"-backend", "native"}, sweepJobs(), func(requests int) []int {
+	variants := []variant{{"native", build.Options{Backend: build.BackendNative}, sweepJobs(), func(requests int) []int {
 		var picked []int
 		for n := range requests {
 			picked = append(picked, n)
@@ -240,7 +252,7 @@ func sweepPackageOutOfMemoryTolerating(t *testing.T, dir, env, test string, leas
 		return picked
 	}}}
 	if _, err := exec.LookPath("gcc"); err == nil && !testing.Short() {
-		variants = append(variants, variant{"gcc-sanitize", []string{"-backend", "c", "-cc", "gcc", "-sanitize"}, 1, func(requests int) []int { // each one is a build
+		variants = append(variants, variant{"gcc-sanitize", build.Options{Backend: build.BackendC, CC: "gcc", Sanitize: true}, 1, func(requests int) []int {
 			return []int{0, 1, requests / 2, requests - 1 - tolerated}
 		}})
 	}
@@ -250,16 +262,38 @@ func sweepPackageOutOfMemoryTolerating(t *testing.T, dir, env, test string, leas
 			// makes in the temporary directory (tools/fuzz makes a directory and a program) is not
 			// removed by its defers: the directory is one of this test, which removes it.
 			tmp := t.TempDir()
+			// A sweep changes the environment of the test program. Build it once so
+			// the time spent compiling a large package does not count against a run.
+			buildCtx, cancelBuild := context.WithTimeout(context.Background(), 15*time.Minute)
+			defer cancelBuild()
+			opts := v.build
+			opts.Dir = dir
+			opts.Test = true
+			opts.Output = filepath.Join(tmp, build.ProgramOutput("oom", ""))
+			opts.Context = buildCtx
+			res, err := build.Build(opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Diags.Len() != 0 {
+				var diag bytes.Buffer
+				if err := res.Diags.Print(&diag, res.Set); err != nil {
+					t.Fatal(err)
+				}
+				t.Fatalf("building allocation sweep: %s", &diag)
+			}
 			run := func(oom string) (stdout, stderr string, exit int) {
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 				defer cancel()
-				args := append([]string{"test"}, v.flags...)
-				args = append(args, "-run", test, "-v", dir)
-				cmd := exec.CommandContext(ctx, compiler, args...)
-				cmd.Env = append(os.Environ(), env+"="+oom, "XDG_CACHE_HOME="+cache, "TMPDIR="+tmp, "ASAN_OPTIONS=detect_leaks=0")
+				cmd := exec.CommandContext(ctx, opts.Output, "-v", "-run", test)
+				cmd.Dir = dir
+				cmd.Env = append(testEnv, env+"="+oom, "TMPDIR="+tmp)
 				var out, errOut bytes.Buffer
 				cmd.Stdout, cmd.Stderr = &out, &errOut
 				err := cmd.Run()
+				if ctx.Err() != nil {
+					return out.String(), errOut.String() + ctx.Err().Error(), -1
+				}
 				if exited, ok := err.(*exec.ExitError); ok {
 					exit = exited.ExitCode()
 				} else if err != nil {
@@ -277,15 +311,14 @@ func sweepPackageOutOfMemoryTolerating(t *testing.T, dir, env, test string, leas
 			t.Logf("%d requests", requests)
 			sweep(t, v.pick(requests-tolerated), v.jobs, func(n int) string {
 				stdout, stderr, exit := run(strconv.Itoa(n))
-				head := "backend: " + backend(stderr) + "\npanic: "
-				refused := strings.HasPrefix(stderr, head+"out of memory\n") || strings.HasPrefix(stderr, head+alternative+"\n")
+				refused := strings.HasPrefix(stderr, "panic: out of memory\n") || strings.HasPrefix(stderr, "panic: "+alternative+"\n")
 				if exit != 2 || strings.Contains(stdout, "PASS") || !refused || strings.Count(stderr, "panic:") != 1 {
 					return fmt.Sprintf("request %d refused: exit code %d, stdout %q, stderr %q", n, exit, stdout, stderr)
 				}
 				return ""
 			})
 			stdout, stderr, exit := run(strconv.Itoa(requests))
-			if exit != 0 || !strings.Contains(stdout, env+"_DONE: no request was refused") || stderr != "backend: "+backend(stderr)+"\n" {
+			if exit != 0 || !strings.Contains(stdout, env+"_DONE: no request was refused") || stderr != "" {
 				t.Errorf("no request refused: exit code %d, stdout %q, stderr %q", exit, stdout, stderr)
 			}
 		})
@@ -300,13 +333,6 @@ func sweepPackageOutOfMemoryTolerating(t *testing.T, dir, env, test string, leas
 // package and the printer are requests of their own.
 func TestDocOutOfMemory(t *testing.T) {
 	sweepPackageOutOfMemory(t, filepath.Join("..", "..", "tools", "doc"), "DOC_OOM", "TestOutOfMemory", 1000)
-}
-
-// backend is the name that the first line of the standard error of
-// "varemara test" gives ("backend: native", "backend: c").
-func backend(stderr string) string {
-	first, _, _ := strings.Cut(stderr, "\n")
-	return strings.TrimPrefix(first, "backend: ")
 }
 
 // TestFuzzOutOfMemory is the same sweep over tools/fuzz (step 42.11): the test TestOutOfMemory
