@@ -8867,3 +8867,11 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 **What I chose.** Keep the test runner's tracker for the HTTP/2 harness. It already checks that the transport releases its thread allocations. A control that omitted the thread release in `Join` failed `TestTransportWindowUpdateBeyondLimit` with leaks from the reader, request and GOAWAY threads. The route count depended on which worker performed the join, so the harness now uses the leak check for this invariant.
 
 **Follow-up.** Repeat the diagnostic with the extra allocator passed to `NewTransport` and compare the allocations and frees recorded by the two trackers on native RISC-V and amd64.
+
+## 1507. Padding after copying a struct value (2026-12-25, step 47.5)
+
+**The question.** SPEC §7.1 requires zero padding after `new` and `make` and excludes padding from equality. It did not say what a value copy leaves in the padding. The copy-width fixture wrote patterns into the trailing padding of `mixed` and `words`. GCC with optimization and with sanitizers did not preserve the padding of `mixed` when it went through the C backend.
+
+**What I chose.** A copy preserves the fields. The padding after a copy is unspecified, as it is for a Go struct value. §7.1 now says so. The fixture uses explicit trailing fields so every byte is part of the value. The sizes, alignments, copy cases and golden output stay the same. `5.7-structs` still tests zero padding after `new` and that padding does not affect equality.
+
+**If you choose otherwise.** For Varemara values the C backend would need byte-preserving copies through assignment and calls, including the argument and result temporaries. Calls that use a platform C ABI would need a separate rule for padding that the ABI does not preserve.

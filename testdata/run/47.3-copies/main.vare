@@ -1,6 +1,6 @@
 // Values of many sizes and alignments are copied and made zero, at places that are
 // multiples of 8 and at places that are none: every byte arrives, and the ones around
-// the place stay what they were.
+// the place stay what they were. All bytes tested belong to fields or array elements.
 // covers: VR-0096
 // covers native: VR-3409
 package main
@@ -20,14 +20,16 @@ type box[T any] struct {
 }
 
 type mixed struct {
-	a uint16
-	b [5]uint16
-	c uint8
+	a    uint16
+	b    [5]uint16
+	c    uint8
+	tail uint8
 }
 
 type words struct {
-	a int64
-	b [37]int32
+	a    int64
+	b    [37]int32
+	tail uint32
 }
 
 // at is the byte i of the memory of a value.
