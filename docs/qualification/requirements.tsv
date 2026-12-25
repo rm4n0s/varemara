@@ -686,7 +686,7 @@ VR-0519	7.1	both	in force	This holds for `+ - * /`, a square root, a sum and a c
 VR-0520	7.1	both	in force	Copying a float keeps its bits.
 VR-0521	7.1	both	in force	Every variable, field and element starts as zero.
 VR-0522	7.1	both	in force	A map is read in the order its keys were added (P16).
-VR-0523	7.1	both	in force	The padding of a struct is zero after `new` and `make`, and is not compared by `==`.
+VR-0523	7.1	both	in force	The padding of a struct is zero after `new` and `make`, is unspecified after copying a struct value, and is not compared by `==`.
 VR-0524	7.1	both	in force	Neither is a field with the name `_`.
 VR-0525	7.1	both	in force	The fields of a struct and the elements of an array are compared in their order, and the first difference ends the comparison.
 VR-0526	7.1	both	in force	that panic then does not happen.
