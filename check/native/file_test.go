@@ -199,6 +199,11 @@ func TestFile(t *testing.T) {
 		demand(t, good.says(p, Options{Base: 0x100000}), "the file lies at 0x400000, and -base says 0x100000")
 	})
 	t.Run("no such entry", func(t *testing.T) { demand(t, good.says(p, Options{Entry: "start32"}), "the file has no code start32") })
+	t.Run("a word of 32 bits", func(t *testing.T) {
+		short := *p
+		short.Word = 4
+		demand(t, Check(&short, img, Options{}).Problems, "the lowered form is that of a processor whose word has 32 bits")
+	})
 	t.Run("a section with another name", func(t *testing.T) {
 		e := &edit{t, img.File, slices.Clone(raw)}
 		names := section(e.f, ".shstrtab")

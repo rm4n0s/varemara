@@ -3528,7 +3528,7 @@ VR-3361	14.6	front	in force	It takes the module and the name, which is a name of
 VR-3362	14.6	front	in force	For Windows the module is the name of the file of a library, in small letters and with `.dll`.
 VR-3363	14.6	front	in force	A function has one of the directives `//vare:extern`, `//vare:import` and `//vare:export`.
 VR-3364	21	both	in force	8 bytes, and 4 bytes for a target of WebAssembly (§23.1).
-VR-3365	21	both	in force	The sizes in bytes, for the two words:
+VR-3365	21	front	in force	The sizes in bytes, for the two words:
 VR-3366	5	front	in force	`var n int = 1 << 40` is a mistake where an `int` has 32 bits, and right elsewhere.
 VR-3367	11.5	both	in force	An index, a bound or a length of a type that holds more than an `int` does (an `int64`, where an `int` has 32 bits) is checked as it is, and not as what an `int` keeps of it; the message has the number.
 VR-3368	7.1	both	in force	A count of 64 bits counts whole, also where an `int` has 32.
@@ -3536,25 +3536,26 @@ VR-3369	9.4	both	in force	These are the numbers for a word of 64 bits; with one 
 VR-3370	22.10	both	in force	They are of the type `int`, and where a word has 32 bits of the type `int64`, since an index of 64 bits fits no `int` there.
 VR-3371	5	front	in force	Where a word has 32 bits it has at most 2^31-1, the largest `int`.
 VR-3372	23.1	c	in force	it runs the program and ends with its exit code.
-VR-3373	23.1	both	in force	There is no native backend, no sanitizer and no checked mode for the target.
+VR-3373	23.1	c	in force	There is no native backend and no sanitizer for the target.
 VR-3374	23.1	c	in force	the standard streams, the clocks, random bytes, the arguments and the environment, and files.
 VR-3375	23.1	c	in force	A path is looked up, without `.` and `..`, in the directory of the host with the longest name that it starts with, and is `NotExist` when there is none.
 VR-3376	23.1	c	in force	a directory shows 0700 and a file 0600, and `os.Chmod` changes nothing, as in Go.
 VR-3377	23.1	c	in force	The call of the runtime returns the error number `ENOSYS`, and the package fails with the tag that it has for a call that the system refuses, `Failed`; `exec.Cmd.Start` fails with `Unsupported`, and `thread.Start` with `StartFailed`.
 VR-3378	23.1	c	in force	A lock that is held already, and a wait that nobody can end, is a panic, since the one thread would sleep for ever.
-VR-3379	23.5	both	in force	the runner hands over the arguments and the environment, and opens the current directory, which is the only one that the module may use.
+VR-3379	23.5	c	in force	the runner hands over the arguments and the environment, and opens the current directory, which is the only one that the module may use.
 VR-3380	16.6	c	in force	The host of a module | the functions of WASI preview 1, declared with `//vare:import` (§14.6), in `os_sys_wasip1.vare`; what no host gives (threads, processes, sockets, signals) in the files `_sys_wasm32`. The heap makes the memory of the module longer with `memory.grow`, which the C backend writes as `__builtin_wasm_memory_grow`, as it writes `memory.copy` and `memory.fill` for the copying and clearing of memory (§16.5); a module gives no memory back, so what is freed stays in the heap | `-target wasip1/wasm32`
 VR-3381	23.1	c	in force	That stack is what `varemara stack` counts;
 VR-3382	15	front	in force	`-skip names` leaves out the tests whose name is one of the list, which has commas between the names; as with `-run`, the list of the tags without a test and the comparison with `cant.lock` are left out then, and `-evidence` does not go with it.
 VR-3383	16.1	front	in force	`-skip <names>` | `test` only: not the tests with these names, which have commas between them (§15)
 VR-3384	15	c	in force	it has the bytes of the report above, and the ledger holds what every run marked.
 VR-3385	15	c	in force	the test above it has failed, and does not go on.
-VR-3386	15	both	in force	A variable that one test set is not there for the next, and `-bench`, `-fuzz`, `-cover`, `-evidence` and the two profiles are refused with `NotAlone`.
+VR-3386	15	c	in force	A variable that one test set is not there for the next, and `-bench`, `-fuzz`, `-cover`, `-evidence` and the two profiles are refused with `NotAlone`.
 VR-3387	23.1	c	in force	The build writes `varemara.js`, a module of JavaScript, beside the module.
 VR-3388	23.1	c	in force	A file, like all that WASI gives and a page does not, is a call that the system refuses (`ENOSYS`), and the rest is as for WASI.
 VR-3389	23.1	c	in force	`run(module, options)` of `varemara.js` runs a program and returns its exit code; `load(module, options)` starts a library (§23.3). Both take the bytes of the module and return a promise. `options.write(fd, bytes)` gets what the module writes; without it the lines go to the console. A panic of a program is its exit code 2, one in a function of a library is thrown as an error with the field `code`, and a stack that overflows is the error of the browser.
-VR-3390	23.3	both	in force	**For WebAssembly** `-lib shared` builds a module, `tally.wasm` without `-o`, and no header; there is no static library.
+VR-3390	23.3	c	in force	**For WebAssembly** `-lib shared` builds a module, `tally.wasm` without `-o`, and no header; there is no static library.
 VR-3391	23.3	c	in force	`vr_alloc(n)` and `vr_free(p)`, which the module has for them, take and give back such memory.
 VR-3392	23.3	c	in force	A program for WebAssembly shows its functions with `//vare:export` too, beside `_start`.
 VR-3393	23.5	c	in force	A program for a web page runs with `varemara.js` under `node`.
 VR-3394	23.5	front	in force	it fails with `NoTestsInPage` for `js/wasm32`.
+VR-3395	23.1	c	in force	the layouts in the lowered form are those of a word of 32 bits, and the functions of the host stand in the C under the names that their directives give them.

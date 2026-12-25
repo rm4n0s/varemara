@@ -153,7 +153,7 @@ func (p *program) starts(v *variable, g *lowered.Global) string {
 	names := map[string]*x86.Term{}
 	symbol := func(name string) (*x86.Term, bool) {
 		if names[name] == nil {
-			names[name] = t.Start("&"+name, 64)
+			names[name] = t.Start("&"+name, 8*int(p.low.Word))
 		}
 		return names[name], true
 	}

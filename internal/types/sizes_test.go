@@ -266,7 +266,7 @@ func TestSizesOfMistakes(t *testing.T) {
 // that has no place in 64 bits is a large one, not a small or a negative one.
 // The largest one has a size that is an int of the target.
 //
-// covers c: VR-3177 VR-3371
+// covers: VR-3177 VR-3371
 func TestMaxSize(t *testing.T) {
 	bytes := func(n int64) Type { return NewArray(Typ[Uint8], n) }
 	holds := func(types ...Type) *Struct {

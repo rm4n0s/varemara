@@ -484,8 +484,8 @@ func copyDir(t *testing.T, from, to string) {
 }
 
 // TestTestLock runs "varemara test" on packages that have a cant.lock:
-// it is compared when every test has passed, and not with -run, not with -no-lock and not after a test that failed.
-// covers: VR-1395
+// it is compared when every test has passed, and not with -run or -skip, not with -no-lock and not after a test that failed.
+// covers: VR-1395 VR-3382
 func TestTestLock(t *testing.T) {
 	changed := "cant.lock: the tree of Pay changed\n" +
 		"- Pay\n- ├── Wallet.Spend\n- │   ├── [Broke]\n- │   ├── [Frozen]\n- │   └── [Negative]\n- └── Wallet.Earn\n-     └── [Negative]\n" +
@@ -514,6 +514,7 @@ func TestTestLock(t *testing.T) {
 		{"a lock that changed, and -v", []string{"test", "-v", "-run", "TestEarn", vtestData + "37.5-lock-changed"}, 0, "", []string{"=== RUN   TestEarn\n", "PASS\nok  \t37.5-lock-changed\n"}, []string{"cant.lock"}},
 		{"-no-lock", []string{"test", "-no-lock", vtestData + "37.5-lock-changed"}, 0, "PASS\nok  \t37.5-lock-changed\n", nil, nil},
 		{"-run", []string{"test", "-run", "TestPay", vtestData + "37.5-lock-changed"}, 0, "PASS\nok  \t37.5-lock-changed\n", nil, nil},
+		{"-skip", []string{"test", "-skip", "TestEarn", vtestData + "37.5-lock-changed"}, 0, "PASS\nok  \t37.5-lock-changed\n", nil, nil},
 		{"-v and a lock that changed", []string{"test", "-v", vtestData + "37.5-lock-changed"}, 1, "", []string{"--- PASS: TestSpend", changed + "FAIL\nFAIL\t37.5-lock-changed\n"}, []string{"PASS\nok"}},
 		{"a test that fails", []string{"test", failing}, 1, "", []string{"--- FAIL: TestPop", "FAIL\n"}, []string{"cant.lock", "no function"}},
 	}

@@ -79,6 +79,10 @@ func Check(low *lowered.Program, text string) (*Report, error) {
 
 // load parses the text of a C file.
 func load(low *lowered.Program, text string) (*program, error) {
+	head := head
+	if low.Word == 4 {
+		head += moduleHead
+	}
 	rest, ok := strings.CutPrefix(text, head)
 	if !ok {
 		line := 1
@@ -93,11 +97,11 @@ func load(low *lowered.Program, text string) (*program, error) {
 	if err != nil {
 		return nil, err
 	}
-	f, err := parse(tokens, low.Sanitizer)
+	f, err := parse(tokens, low.Sanitizer, low.Word)
 	if err != nil {
 		return nil, err
 	}
-	return &program{low: low, f: f, helpers: helpers(), ts: &types{f: f, pairs: map[string]*lowered.Type{}},
+	return &program{low: low, f: f, helpers: helpers(low.Word), ts: &types{f: f, pairs: map[string]*lowered.Type{}, address: lowered.Address(low.Word)},
 		prototypes: map[string]*prototype{}, variables: map[string]*variable{}, symbols: map[string]string{}}, nil
 }
 
@@ -186,7 +190,8 @@ func (p *program) nameFunctions(r *Report) {
 	}
 	for _, f := range p.low.Functions {
 		symbol := meaning.Symbol(f)
-		if seen[symbol] || !f.HasBody && exported[symbol] {
+		inModule := p.inModule(f)
+		if !inModule && (seen[symbol] || !f.HasBody && exported[symbol]) {
 			continue // its prototype stands where the other one is
 		}
 		seen[symbol] = true
@@ -199,6 +204,10 @@ func (p *program) nameFunctions(r *Report) {
 		switch {
 		case p.prototypes[c.name] != nil:
 			r.say("line %d: two functions have the name %s", c.line, c.name)
+		case inModule || c.hosted != nil:
+			if why := p.isHosted(c, f); why != "" {
+				r.say("line %d: %s %s", c.line, c.name, why)
+			}
 		case (!f.HasBody || f.Export != "") && c.name != symbol:
 			r.say("line %d: %s is called %s in the lowered form, and other files know it by that name", c.line, c.name, symbol)
 		case !f.HasBody:

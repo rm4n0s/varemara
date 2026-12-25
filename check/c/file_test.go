@@ -185,7 +185,7 @@ func parsed(text, sanitizer string) string {
 	list, err := lex(text, 1)
 	var f *file
 	if err == nil {
-		f, err = parse(list, sanitizer)
+		f, err = parse(list, sanitizer, 8)
 	}
 	if err == nil {
 		return dump(f)

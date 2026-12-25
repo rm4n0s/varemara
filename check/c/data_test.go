@@ -82,6 +82,7 @@ func TestStartValues(t *testing.T) {
 		{"no function by a pointer", "global @x func(*Context) void\n", "static vr_fn_1 x = (void *)NULL;\n", "x: line 0: has 0 as a void *, and the lowered form 0"},
 		{"no function", "global @x func(*Context) void\n", "static vr_fn_1 x = NULL;\n", ""},
 		{"the highest bit of an address", "global @x uint64\n", "static uint64_t x = vr_shr_u64((uint64_t)(uintptr_t)&x, UINT64_C(63));\n", "x: line 0: has (&x >> 63) as a uint64_t, and the lowered form 0"},
+		{"a cast that cuts an address", "global @x int64\nglobal @y *int64 = &@x\n", "static int64_t x = INT64_C(0);\nstatic int64_t *y = (int64_t *)(uintptr_t)(uint32_t)(uintptr_t)&x;\n", "y: line 1: has low32(&x) as a int64_t *, and the lowered form &x"},
 		{"a function for a number", "global @x uint64 = 5:uint64\n", "static uint64_t x = callee;\n", "x: line 0: has &callee as a function, and the lowered form 5"},
 		{"the address of another variable", "global @x int64\nglobal @y *int64 = &@x\n", "static int64_t x = INT64_C(0);\nstatic int64_t *y = &x;\n", ""},
 		{"the address of itself", "global @x *int64 = &@y\nglobal @y int64\n", "static int64_t y;\nstatic int64_t *x = &x;\nstatic int64_t y = INT64_C(0);\n", "x: line 1: has &x as a int64_t **, and the lowered form &y"},

@@ -38,5 +38,5 @@ func (g *generator) hostFunc(f *lower.Func) {
 	for i := range names {
 		names[i] = paramName(f, i)
 	}
-	g.printf("__attribute__((unused)) static inline %s {\n    %s%s\n}\n", g.signature(f), fmt.Sprintf(wasmBodies[f.Extern], names...), note)
+	g.printf("__attribute__((unused)) static inline %s {%s\n    %s%s\n}\n", g.signature(f), note, fmt.Sprintf(wasmBodies[f.Extern], names...), note)
 }

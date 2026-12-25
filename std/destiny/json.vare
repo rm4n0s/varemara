@@ -423,22 +423,27 @@ func (t *Tree) metaOf(m *runtime.Meta, texts *[dynamic]string, v any) bool {
 		n = int64(*(*uint16)(p))
 	case runtime.KindUint32:
 		n = int64(*(*uint32)(p))
-	case runtime.KindUint, runtime.KindUint64, runtime.KindUintptr:
-		var u uint64
-		if typ.Kind == runtime.KindUint64 {
-			u = *(*uint64)(p)
-		} else {
-			u = uint64(*(*uint)(p)) // a word, as a uintptr is
-		}
-		if u > 1<<63-1 {
-			return floatMeta(m, float64(u))
-		}
-		n = int64(u)
+	case runtime.KindUint, runtime.KindUintptr:
+		return uintMeta(m, uint64(*(*uint)(p)))
+	case runtime.KindUint64:
+		return uintMeta(m, *(*uint64)(p))
 	default:
 		return false
 	}
 	m.Kind = runtime.MetaInt
 	m.Bits = uint64(n)
+	return true
+}
+
+// uintMeta writes the number into the Meta, as a float when an int64 does not hold it.
+//
+// vet:borrow m
+func uintMeta(m *runtime.Meta, u uint64) bool {
+	if u > 1<<63-1 {
+		return floatMeta(m, float64(u))
+	}
+	m.Kind = runtime.MetaInt
+	m.Bits = u
 	return true
 }
 

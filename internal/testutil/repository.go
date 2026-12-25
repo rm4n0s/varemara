@@ -27,12 +27,12 @@ func Git(t testing.TB, dir string, args ...string) string {
 
 // Repository makes a git repository in a temporary directory of the test, with
 // one commit of what the commands of this repository are built from as it is now
-// in the working tree: the Go files, the library, the tools and the scripts,
+// in the working tree: the Go files, the library, the tools, misc and the scripts,
 // without the tests and their data. It returns the directory. root is the
 // directory of this repository.
 func Repository(t testing.TB, root string) string {
 	t.Helper()
-	list := exec.Command("git", "ls-files", "-co", "--exclude-standard", "-z", "--", "go.mod", "go.sum", ".gitignore", "cmd", "internal", "check", "std", "tools", "scripts", "docs/release")
+	list := exec.Command("git", "ls-files", "-co", "--exclude-standard", "-z", "--", "go.mod", "go.sum", ".gitignore", "cmd", "internal", "check", "std", "tools", "misc", "scripts", "docs/release")
 	list.Dir = root
 	names, err := list.Output()
 	if err != nil {

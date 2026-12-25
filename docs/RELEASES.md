@@ -2,6 +2,27 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
+## 0.16.0 (not released yet)
+
+WebAssembly, SPEC §23.1 (milestone M46): modules for a runtime with WASI and for a web page.
+
+**What is new**
+
+- **`-target wasip1/wasm32`** (steps 46.1 to 46.3) builds a module through C, with clang and `wasm-ld`. It has files, the arguments, the environment, the clocks and random bytes of WASI. `run` and `test` start it in `wasmtime`, or in `node` when the machine has no `wasmtime`.
+- **`-target js/wasm32`** (step 46.4) builds a module for a web page and writes `varemara.js` beside it, which starts a program (`run`) or a library (`load`). `examples/web` is a page with its library, and the playground has a button that runs a program in the page.
+- **`-lib shared`** builds a module for both targets that shows the exported functions.
+- **A word of 32 bits.** For these targets an `int` and a pointer have 4 bytes. The tags `wordsize32` and `wordsize64`, and the ending `_wasm32` of the name of a file, tell the two apart.
+- **`//vare:import <module> <name>`** declares a function that the host of a module gives it.
+- **`-checked` for a module** (step 46.5), through C: `varecheck` compares the C of a module with its lowered form.
+- **`varemara test -skip names`** leaves tests out by their names (step 46.3).
+- `std/README.md` has a column that says of each package whether it works in a module, and `docs/GUIDE.md` a section "WebAssembly".
+
+**What changes**
+
+- **`varemara version` prints `0.16.0`.**
+
+**What is not there:** threads, sockets, other programs, signals, the sanitizers, libraries of C and a native backend for WebAssembly. No module was run in `wasmtime` before this release, since the machine that it was made on has none.
+
 ## 0.15.0 (2026-12-25)
 
 Native programs for Linux on arm64, SPEC §23.5 (milestone M36): the native backend writes them itself, from any machine.

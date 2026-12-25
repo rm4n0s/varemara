@@ -13,6 +13,8 @@ import (
 type types struct {
 	f     *file
 	pairs map[string]*lowered.Type // by the name of the struct of C, or of the type of a function
+
+	address *lowered.Type // the type of an address of anything
 }
 
 // kinds are the kinds of C for the numbers of the lowered form.
@@ -31,16 +33,16 @@ var basics = func() map[kind]*lowered.Type {
 	return m
 }()
 
-// anyAddress is the type of an address of anything.
-var anyAddress = &lowered.Type{Kind: lowered.Ptr}
-
 // basic is the type of the lowered form that has the values of a type of C that
-// is no struct and no array.
-func (t *ctype) basic() *lowered.Type {
-	if l := basics[t.kind]; l != nil {
-		return l
+// is a number or a truth value.
+func (t *ctype) basic() *lowered.Type { return basics[t.kind] }
+
+// basic is the same for a type of C that may be an address too.
+func (ts *types) basic(t *ctype) *lowered.Type {
+	if t.address() {
+		return ts.address
 	}
-	return anyAddress
+	return t.basic()
 }
 
 // pair says why the type of C is not the one of the lowered form, or "".
@@ -184,6 +186,9 @@ func (ts *types) size(t *ctype) int64 {
 	case arrayKind:
 		return t.count * ts.size(t.elem)
 	default:
+		if t.address() {
+			return ts.address.Size()
+		}
 		return t.size()
 	}
 }

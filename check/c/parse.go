@@ -40,13 +40,21 @@ const (
 	partPhase
 )
 
-// baseTypes are the types that the head brings.
-func baseTypes() map[string]kind {
+// baseTypes are the types that the head brings, for a word of so many bytes.
+func baseTypes(word int64) map[string]kind {
 	return map[string]kind{
-		"void": voidKind, "bool": boolKind, "float": f32Kind, "double": f64Kind, "uintptr_t": u64Kind,
+		"void": voidKind, "bool": boolKind, "float": f32Kind, "double": f64Kind, "uintptr_t": wordKind(word),
 		"int8_t": s8Kind, "int16_t": s16Kind, "int32_t": s32Kind, "int64_t": s64Kind,
 		"uint8_t": u8Kind, "uint16_t": u16Kind, "uint32_t": u32Kind, "uint64_t": u64Kind,
 	}
+}
+
+// wordKind is the kind of `uintptr_t` for a word of so many bytes.
+func wordKind(word int64) kind {
+	if word == 4 {
+		return u32Kind
+	}
+	return u64Kind
 }
 
 type parser struct {
@@ -59,6 +67,7 @@ type parser struct {
 	phase  phase
 
 	sanitizer string // that of the build, or ""
+	word      int64  // how many bytes an address has
 }
 
 func (p *parser) set(err error) {
@@ -125,11 +134,11 @@ func (p *parser) name() string {
 }
 
 // parse reads the tokens behind the head, of a build with the sanitizer or with
-// none.
-func parse(list []token, sanitizer string) (*file, error) {
-	p := &parser{list: list, sanitizer: sanitizer, types: map[string]*ctype{}, f: &file{structs: map[string]*structure{}, functions: map[string]*signature{}}}
+// none, for a word of so many bytes.
+func parse(list []token, sanitizer string, word int64) (*file, error) {
+	p := &parser{list: list, sanitizer: sanitizer, word: word, types: map[string]*ctype{}, f: &file{structs: map[string]*structure{}, functions: map[string]*signature{}}}
 	p.f.types = p.types
-	for name, k := range baseTypes() {
+	for name, k := range baseTypes(word) {
 		p.types[name] = &ctype{kind: k}
 	}
 	for p.at().kind != endToken {
@@ -159,6 +168,11 @@ func (p *parser) declaration() {
 		p.come(structPhase)
 		p.structure()
 		return
+	case "__attribute__":
+		if p.word == 4 {
+			p.host()
+			return
+		}
 	}
 	if name, line, end := p.special(); name != "" {
 		p.come(partPhase)

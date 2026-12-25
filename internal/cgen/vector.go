@@ -195,7 +195,7 @@ func (g *generator) vector(e lower.VecExpr) string {
 			// gcc 16 fails on this one without AVX (prelude_simd.h).
 			return "VR_TO_F64x4(" + arg(g.value(e.X)) + ")"
 		}
-		if from := e.X.Type().(*lower.Vec); t == "vr_F32x4" && lower.Sizeof(from.Elem) == 8 {
+		if from := e.X.Type().(*lower.Vec); t == "vr_F32x4" && lower.Layout64.SizeOf(from.Elem) == 8 {
 			if _, float := from.Elem.(*lower.Float); !float {
 				// clang rounds twice for arm64 (prelude_simd.h).
 				return "VR_TO_F32x4(" + vecName(from) + ", " + arg(g.value(e.X)) + ")"

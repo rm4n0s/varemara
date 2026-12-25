@@ -412,7 +412,7 @@ func TestCutOff(t *testing.T) {
 	}
 	whole := 0
 	for n := range list[1:] {
-		f, err := parse(append(slices.Clone(list[:n]), list[len(list)-1]), "")
+		f, err := parse(append(slices.Clone(list[:n]), list[len(list)-1]), "", 8)
 		if err == nil {
 			whole++
 			continue

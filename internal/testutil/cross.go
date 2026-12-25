@@ -185,6 +185,29 @@ func WasmVariants(t testing.TB) []Variant {
 	return []Variant{{Name: "wasm", Flags: []string{"-target", build.TargetWasi}, Target: build.TargetWasi}}
 }
 
+// WasmStrictVariants returns the variant of WasmVariants with -strict-c (SPEC §22.11).
+func WasmStrictVariants(t testing.TB) []Variant {
+	t.Helper()
+	list := WasmVariants(t)
+	for i := range list {
+		list[i].Name, list[i].Strict = "wasm-strict", true
+		list[i].Flags = append(list[i].Flags, "-strict-c")
+	}
+	return list
+}
+
+// WasmCheckedVariants returns the variant of WasmVariants in the checked mode, which a
+// module has through C alone (SPEC §22.4).
+func WasmCheckedVariants(t testing.TB) []Variant {
+	t.Helper()
+	list := WasmVariants(t)
+	for i := range list {
+		list[i].Name, list[i].Checked = "wasm-checked", true
+		list[i].Flags = append(list[i].Flags, "-backend", "c", "-checked")
+	}
+	return list
+}
+
 // Runner returns what starts a program that was built for the target, "" for
 // this machine, and for a module of WebAssembly opens the directories that
 // build.HostDirs names besides the current one. It skips the test when there is no emulator for it.

@@ -17,6 +17,8 @@ const vtestData = "../../testdata/vtest/"
 // TestTestCommand runs "varemara test" on packages with tests: the
 // report goes to the standard output, and the exit code is that of the
 // program of the tests.
+//
+// covers: VR-3382 VR-3383
 func TestTestCommand(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -93,6 +95,8 @@ func TestTestCommand(t *testing.T) {
 
 // TestTestCommandErrors checks the errors of the compiler that test can
 // end with, by their routes.
+//
+// covers: VR-3382 VR-3394
 func TestTestCommandErrors(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "file")
 	if err := os.WriteFile(file, nil, 0o600); err != nil {

@@ -1,0 +1,23 @@
+// A panic handler gets the numbers of a check as they are, also where an int has 32
+// bits (SPEC §22.10): the index is an int64 that no int holds there, and p.A has it.
+//
+// covers: VR-3370
+package main
+
+import (
+	"os"
+	"runtime"
+	"unsafe"
+)
+
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	println("index", p.A, "of", p.B, "in", unsafe.Sizeof(p.A), "bytes")
+	os.Exit(7)
+}
+
+func main() {
+	list := []int{1, 2, 3, 4}
+	at := int64(len(list)) + 1<<40
+	println(list[at])
+}

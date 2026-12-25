@@ -88,7 +88,7 @@ func callAll(names []string, all map[string]helper) string {
 // TestHelpers compares what the functions of the head give, built by a C
 // compiler, with the terms that the validator has for them.
 func TestHelpers(t *testing.T) {
-	all := helpers()
+	all := helpers(8)
 	names := slices.Sorted(maps.Keys(all))
 	rnd := rand.New(rand.NewPCG(30, 7))
 	type call struct {

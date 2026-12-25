@@ -77,15 +77,20 @@ func mistakes() []mistake {
 }
 
 // TestWrongC changes one place after the other in the C of the functions of two
-// programs. The validator reports every change, but for those that this test has
+// programs, for a word of 64 bits and for one of 32. The validator reports every change, but for those that this test has
 // a reason for.
 func TestWrongC(t *testing.T) {
 	testbuild.NeedNative(t)
 	testbuild.NeedTools(t, "gcc")
 	compiler := testbuild.Compiler(t)
 	made, quiet := map[string]int{}, map[string]int{}
-	for _, name := range []string{"straight", "ways"} {
-		b := testbuild.Build(t, compiler, filepath.Join("..", "native", "testdata", name), "-backend", "c", "-cc", "gcc")
+	builds := [][]string{{"straight", "-cc", "gcc"}, {"ways", "-cc", "gcc"}}
+	if testbuild.HasWasm() {
+		builds = append(builds, []string{"straight", "-target", "wasip1/wasm32"}, []string{"ways", "-target", "wasip1/wasm32"})
+	}
+	for _, build := range builds {
+		name := build[0]
+		b := testbuild.Build(t, compiler, filepath.Join("..", "native", "testdata", name), append([]string{"-backend", "c"}, build[1:]...)...)
 		low, err := lowered.ReadFile(b.Lowered)
 		if err != nil {
 			t.Fatal(err)
@@ -122,7 +127,7 @@ func TestWrongC(t *testing.T) {
 							continue
 						}
 						quiet[m.name]++
-						if !harmless(m.name, found[0]) {
+						if !harmless(m.name, found[0], right[:at[0]]) {
 							t.Errorf("%s: %s: %q became %q, and the validator does not see it", f.Text, m.name, found[0], now)
 						}
 					}
@@ -271,9 +276,12 @@ func TestSanitizers(t *testing.T) {
 }
 
 // harmless says whether a change that the validator does not report does the
-// same as before: two values are equal, or not, from either side.
-func harmless(name, was string) bool {
-	return name == "operands swapped" && (strings.HasPrefix(was, "vr_eq_") || strings.HasPrefix(was, "vr_ne_"))
+// same as before: two values are equal, or not, from either side, and a small number
+// that is an index is the same place with any type (with a word of 32 bits an index is
+// a cast).
+func harmless(name, was, before string) bool {
+	return name == "operands swapped" && (strings.HasPrefix(was, "vr_eq_") || strings.HasPrefix(was, "vr_ne_")) ||
+		name == "another cast" && strings.HasSuffix(before, "[")
 }
 
 // functionText is the definition of a function in the text of a C file.

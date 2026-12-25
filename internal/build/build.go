@@ -180,9 +180,6 @@ func Build(opts Options) (*Result, error) {
 			return res, err
 		}
 	}
-	if opts.Checked && target.isWasm() {
-		return res, errors.New(TagNotImplemented, "the validator of the checked mode knows a word of 64 bits alone", "target", opts.Target)
-	}
 	if opts.Checked && !opts.CheckOnly && !opts.Stack { // which write no program
 		if err := opts.askValidator(); err != nil {
 			return res, err

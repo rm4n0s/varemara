@@ -24,7 +24,7 @@ func typesOf(t *testing.T, low, text string) (*lowered.Program, *file) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, err := parse(list, "")
+	f, err := parse(list, "", 8)
 	if err != nil {
 		appErr, _ := errors.FromError(err)
 		t.Fatalf("%v: %v\n%s", err, appErr.Metadata, text)
@@ -146,7 +146,7 @@ func TestSignatures(t *testing.T) {
 
 // TestSizes is the size of a type of C, and whether the type has none.
 func TestSizes(t *testing.T) {
-	ts := &types{f: &file{structs: map[string]*structure{"Pair": {layout: true, size: 16}, "None": {size: 5}}}}
+	ts := &types{f: &file{structs: map[string]*structure{"Pair": {layout: true, size: 16}, "None": {size: 5}}}, address: lowered.Address(8)}
 	pair, none, gone := &ctype{kind: structKind, name: "Pair"}, &ctype{kind: structKind, name: "None"}, &ctype{kind: structKind, name: "Gone"}
 	for _, c := range []struct {
 		typ   *ctype
@@ -174,10 +174,10 @@ func TestSizes(t *testing.T) {
 			t.Errorf("%v has %d bytes, is without a size: %t, is %q", c.typ, size, empty, is)
 		}
 	}
-	if basic := (&ctype{kind: pointerKind, elem: pair}).basic(); basic.Kind != lowered.Ptr {
+	if basic := ts.basic(&ctype{kind: pointerKind, elem: pair}); basic.Kind != lowered.Ptr {
 		t.Errorf("an address has the values of %s", basic)
 	}
-	if basic := (&ctype{kind: u16Kind}).basic(); basic.Kind != lowered.Uint16 {
+	if basic := ts.basic(&ctype{kind: u16Kind}); basic.Kind != lowered.Uint16 {
 		t.Errorf("an uint16_t has the values of %s", basic)
 	}
 }

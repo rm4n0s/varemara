@@ -313,8 +313,8 @@ func comparesVectors(t *testing.T, dir string) bool {
 // start threads also under the thread sanitizer. The packages of testdata/vtest and of
 // the library are tested as modules of WebAssembly too (SPEC §23.1), but for what
 // wasmSkipFile and the files skip-wasm name. With -strict-only there is only
-// -strict-c, with -checked-only only the checked mode, and with -arm64-only only the
-// native backend for Linux on arm64.
+// -strict-c, with -checked-only only the checked mode, with -arm64-only only the
+// native backend for Linux on arm64, and with -wasm-only only modules.
 // covers native-arm64: VR-3343
 func TestVaremaraTests(t *testing.T) {
 	entries, err := os.ReadDir(vtestDir)
@@ -345,15 +345,16 @@ func TestVaremaraTests(t *testing.T) {
 	if len(variants) == 0 {
 		t.Skip("no C compiler is installed: gcc or clang is needed to build the tests")
 	}
-	if *strictOnly || *checkedOnly || *arm64Only {
+	all := everyVariant()
+	if !all {
 		variants = nil
 	}
-	if !*checkedOnly && !*arm64Only {
+	if all || *strictOnly {
 		variants = append(variants, testutil.StrictVariants(t)...)
 	}
 	// And in the checked mode (SPEC §22.4), natively and through one C compiler:
 	// TestRun has the other one.
-	if !*strictOnly && !*arm64Only {
+	if all || *checkedOnly {
 		for _, v := range testutil.CheckedVariants(t) {
 			if v.Name != "clang-checked" {
 				variants = append(variants, v)
@@ -363,11 +364,11 @@ func TestVaremaraTests(t *testing.T) {
 	// And natively for Linux on arm64, run by the emulator (SPEC §23.5), and as modules of
 	// WebAssembly (SPEC §23.1).
 	var arm64, wasm []testutil.Variant
-	if !*strictOnly && !*checkedOnly {
+	if all || *arm64Only {
 		arm64 = testutil.NativeCrossVariants(t)
-		if !*arm64Only {
-			wasm = testutil.WasmVariants(t)
-		}
+	}
+	if all || *wasmOnly {
+		wasm = testutil.WasmVariants(t)
 	}
 	skips := wasmSkips(t)
 	compiler := testutil.BuildCompiler(t)

@@ -48,6 +48,7 @@ func use(p unsafe.Pointer) int32 {
 		}
 		for _, want := range []string{
 			"\n__attribute__((import_module(\"wasi_snapshot_preview1\"), import_name(\"fd_close\"))) int32_t ",
+			"\n__attribute__((unused)) static inline uint32_t ",
 			"return (uint32_t)__builtin_wasm_memory_grow(0, ",
 			"(void)__builtin_memset(",
 		} {
@@ -62,5 +63,73 @@ func use(p unsafe.Pointer) int32 {
 		if t.Failed() {
 			t.Log(code[strings.Index(code, "/* Functions. */"):])
 		}
+	}
+}
+
+// TestModuleShapes: what the checked mode writes for a module besides what it writes for
+// every program is what SHAPES-c.md says: the text behind the head, and a declaration for
+// each function of the host and for each instruction.
+//
+// covers c: VR-3395
+func TestModuleShapes(t *testing.T) {
+	const src = `package main
+
+import "unsafe"
+
+//vare:import varemara write
+func put(fd int32, p *byte, n int32)
+
+//vare:extern vr_wasm_memory_grow
+func longer(n uint32) uint32
+
+//vare:extern vr_wasm_memory_copy
+func move(dst, src unsafe.Pointer, n uint32)
+
+//vare:extern vr_wasm_memory_fill
+func fill(p unsafe.Pointer, c int32, n uint32)
+
+func use(p *byte) {
+	put(1, p, 1)
+	move(unsafe.Pointer(p), unsafe.Pointer(p), longer(1))
+	fill(unsafe.Pointer(p), 0, 1)
+}
+`
+	document, err := os.ReadFile(shapesDocument)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fenced := func(word string) (list []string) {
+		for _, part := range strings.Split(string(document), "```"+word+"\n")[1:] {
+			block, _, _ := strings.Cut(part, "```")
+			list = append(list, block)
+		}
+		return list
+	}
+	path := filepath.Join(t.TempDir(), "a.vare")
+	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code := generateFor(t, types.Config{Target: "wasip1/wasm32", Sizes: types.Sizes32}, path, false,
+		cgen.Options{StrictC: true, Checked: true, Module: true}, lower.Options{TypedSlices: true, Sizes: types.Sizes32})
+	if head := fenced("c-module"); len(head) != 1 || !strings.HasPrefix(code, cgen.CheckedHead()+head[0]) {
+		t.Errorf("the file does not start with the head and the block c-module of %s", shapesDocument)
+	}
+	have := strings.ReplaceAll(strings.ReplaceAll(code, "main_longer", "grow"), "main_", "") // grow is a word of the language
+	functions := 0
+	for _, block := range fenced("c-host") {
+		for _, part := range strings.Split("\n"+block, "\nfunc ")[1:] {
+			functions++
+			line, want, _ := strings.Cut(part, "\n")
+			want = strings.ReplaceAll(want, "main_", "")
+			if !strings.Contains(have, "\n"+strings.TrimSuffix(want, "\n")+"\n") {
+				t.Errorf("%s: the checked mode does not write\n%s", line, want)
+			}
+		}
+	}
+	if functions != 4 {
+		t.Errorf("the document has %d functions in the blocks c-host", functions)
+	}
+	if t.Failed() {
+		t.Log(strings.TrimPrefix(code, cgen.CheckedHead()))
 	}
 }

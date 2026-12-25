@@ -41,6 +41,7 @@ type Type struct {
 	Result *Type       // of a Func
 	Struct *StructType // of a Struct
 	text   string
+	short  bool // an address of 32 bits
 }
 
 // String is the type as the file writes it.
@@ -62,9 +63,15 @@ func (t *Type) Size() int64 {
 	case Struct:
 		return t.Struct.Size
 	default:
+		if t.short {
+			return 4
+		}
 		return 8
 	}
 }
+
+// Address is the type of an address of anything that has so many bytes, 8 or 4.
+func Address(size int64) *Type { return &Type{Kind: Ptr, text: "ptr", short: size == 4} }
 
 // Align is the alignment of the type in bytes.
 func (t *Type) Align() int64 {
@@ -328,6 +335,7 @@ const (
 
 // Program is a whole lowered program.
 type Program struct {
+	Word    int64    // how many bytes an address has: 8, or 4 for a processor whose word has 32 bits
 	Target  string   // what the program was built for
 	Entry   string   // the name of -entry, where an executable of a freestanding program starts, or ""
 	Base    uint64   // the address of -base, or 0

@@ -328,7 +328,7 @@ func TestReproNative(t *testing.T) {
 }
 
 // TestReproC: the C backend writes the same C, byte for byte, and gcc and clang
-// make the same executable of it. When the executables differ, the C compiler is
+// make the same executable of it, and clang the same module of WebAssembly. When the executables differ, the C compiler is
 // asked once more in the first place: one that writes something else there too
 // does not repeat itself, which is told and is no mistake.
 // covers c: VR-2097 VR-2098 VR-2100 VR-2101 VR-3261 VR-3263 VR-3264
@@ -345,6 +345,10 @@ func TestReproC(t *testing.T) {
 			reproWay{name: cc + "-strict", keep: true, flags: append(slices.Clone(c), "-strict-c"), only: short},
 			reproWay{name: cc + "-checked", keep: true, flags: append(slices.Clone(c), "-checked"), only: []string{"17.2-callback", "9.4-counter"}},
 		)
+	}
+	if len(testutil.WasmVariants(t)) > 0 {
+		wasm := []string{"-backend", "c", "-cc", "clang", "-target", "wasip1/wasm32"}
+		ways = append(ways, reproWay{name: "wasm", keep: true, flags: wasm, only: []string{"24.5-crypto", "4.3-type-switch", "5.4-maps", "5.7-packed"}})
 	}
 	repro(t, ways, func(t *testing.T, program string, way reproWay, places []place, compiler string, flags []string, got [2]map[string]string) {
 		names := differing(got)

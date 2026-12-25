@@ -82,13 +82,13 @@ func (p *program) compare(low *lowered.Function, f *function) Verdict {
 	names := map[string]*x86.Term{}
 	symbol := func(name string) (*x86.Term, bool) {
 		if names[name] == nil {
-			names[name] = t.Start("&"+name, 64)
+			names[name] = t.Start("&"+name, 8*int(p.low.Word))
 		}
 		return names[name], true
 	}
 	b.want = &meaning.Meaning{T: t, AnyCount: true, Unsized: true, Name: symbol, Local: func(v *lowered.Local) *x86.Term {
 		if places[v] == nil {
-			places[v] = t.Start("&"+v.Name, 64)
+			places[v] = t.Start("&"+v.Name, 8*int(p.low.Word))
 		}
 		return places[v]
 	}}

@@ -76,6 +76,16 @@ func (m *Meaning) Extend(t *lowered.Type, x *x86.Term) *x86.Term {
 	return m.T.Zero(int(t.Size()), x)
 }
 
+// Number is the number that a value of the type is: of an address of 32 bits its
+// lowest 4 bytes, and of everything else the value itself. An address is worked out
+// with 64 bits, and stays in its object, below 1 << 32.
+func (m *Meaning) Number(t *lowered.Type, x *x86.Term) *x86.Term {
+	if t.Address() && t.Size() == 4 {
+		return m.T.Zero(4, x)
+	}
+	return x
+}
+
 // At is the address of a name of the program.
 func (m *Meaning) At(name string) *x86.Term {
 	at, ok := m.Name(name)
@@ -89,6 +99,8 @@ func (m *Meaning) At(name string) *x86.Term {
 // Symbol is the name of a function in the file.
 func Symbol(f *lowered.Function) string {
 	switch {
+	case f.Module != "":
+		return f.Module + " " + f.Extern // two modules may have one name each
 	case f.Extern != "":
 		return f.Extern
 	case f.Export != "":
@@ -237,7 +249,7 @@ func (m *Meaning) Binary(e *lowered.Expr, x, y *x86.Term) *x86.Term {
 		if of.Float() {
 			return m.compareFloats(of, e.Word, x, y)
 		}
-		return t.Compare(ways(of, e.Word), x, y)
+		return t.Compare(ways(of, e.Word), m.Number(of, x), m.Number(of, y))
 	}
 	if of.Float() {
 		return m.onFloats(of, e.Word, x, y)
@@ -279,7 +291,10 @@ func (m *Meaning) Convert(to, from *lowered.Type, x *x86.Term) *x86.Term {
 	if to.Float() || from.Float() {
 		return m.convertFloat(to, from, x)
 	}
-	return m.Extend(to, x)
+	if to.Address() && from.Address() {
+		return x // the same one, as a number of 64 bits
+	}
+	return m.Extend(to, m.Number(from, x))
 }
 
 // Context is the variable that holds the pointer to the context, or nil.

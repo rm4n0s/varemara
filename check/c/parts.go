@@ -180,7 +180,7 @@ func (p *program) parts(r *Report, bodies map[string]*function) {
 	if extern[threadName] {
 		next(strings.Replace(threadText, "THREAD", p.named(p.low.Thread), 1))
 	}
-	if p.low.Start != nil {
+	if p.low.Start != nil && p.low.Word != 4 { // the start of a module is a function of the program
 		before := len(r.Problems)
 		if names := sanitizerNames()[p.low.Sanitizer]; len(names) > 0 {
 			next(strings.ReplaceAll(optionsText, "OPTIONS", names[0]))
@@ -212,7 +212,7 @@ func (p *program) isPanic(f *function) bool {
 		return false
 	}
 	q := &parser{list: tokens, types: map[string]*ctype{"vr_ctx": {kind: structKind, name: "vr_ctx"}}, f: &file{}}
-	for name, k := range baseTypes() {
+	for name, k := range baseTypes(p.low.Word) {
 		q.types[name] = &ctype{kind: k}
 	}
 	q.declaration()

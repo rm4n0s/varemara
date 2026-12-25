@@ -273,3 +273,21 @@ func TestStrictVariants(t *testing.T) {
 		t.Errorf("the variants: %v", names)
 	}
 }
+
+// TestWasmVariants: a module is built plain, with -strict-c and in the checked mode.
+func TestWasmVariants(t *testing.T) {
+	list := slices.Concat(WasmVariants(t), WasmStrictVariants(t), WasmCheckedVariants(t))
+	if len(list) == 0 {
+		t.Skip("clang, wasm-ld or something that runs a module is not installed")
+	}
+	var got []string
+	for _, v := range list {
+		if v.Target != "wasip1/wasm32" || v.Strict != slices.Contains(v.Flags, "-strict-c") || v.Checked != slices.Contains(v.Flags, "-checked") {
+			t.Errorf("%s: %+v", v.Name, v)
+		}
+		got = append(got, v.Name)
+	}
+	if !slices.Equal(got, []string{"wasm", "wasm-strict", "wasm-checked"}) {
+		t.Errorf("the variants: %v", got)
+	}
+}

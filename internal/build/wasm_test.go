@@ -50,7 +50,9 @@ func TestWasmCompiler(t *testing.T) {
 	for _, o := range []Options{{Sanitize: true}, {Threads: true}} {
 		wantError(t, build(o), TagNotImplemented, "Build->Options.compiler->Options.wasmCompiler.NotImplemented")
 	}
-	wantError(t, build(Options{Checked: true}), TagNotImplemented, "Build.NotImplemented")
+	for _, checked := range []bool{false, true} {
+		wantError(t, build(Options{Backend: BackendNative, Checked: checked, Validator: validatorOf(t, saysShown), Version: testVersion}), TagNotImplemented, "Build.NotImplemented")
+	}
 	t.Setenv("PATH", dir)
 	meta := wantError(t, build(Options{CC: alone}), TagNoWasmLinker, "Build->Options.compiler->Options.wasmCompiler.NoWasmLinker")
 	if meta["cc"] != alone {

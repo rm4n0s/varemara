@@ -17,16 +17,23 @@ var update = flag.Bool("update", false, "rewrite want.txt and want.exit of the t
 
 // strictOnly makes TestRun build the programs with -strict-c alone, the run of
 // scripts/strict-c.sh (SPEC §22.11), and TestVaremaraTests the packages.
-var strictOnly = flag.Bool("strict-only", false, "build the test programs and the packages with tests with -strict-c only (gcc-strict, clang-strict, gcc-strict-sanitize)")
+var strictOnly = flag.Bool("strict-only", false, "build the test programs and the packages with tests with -strict-c only (gcc-strict, clang-strict, gcc-strict-sanitize, and the programs as wasm-strict)")
 
 // checkedOnly makes TestRun build the programs in the checked mode alone (SPEC
 // §22.4), and TestVaremaraTests the packages.
-var checkedOnly = flag.Bool("checked-only", false, "build the test programs with -checked only (native-checked, gcc-checked, clang-checked), and the packages with tests (native-checked, gcc-checked)")
+var checkedOnly = flag.Bool("checked-only", false, "build the test programs with -checked only (native-checked, gcc-checked, clang-checked, wasm-checked), and the packages with tests (native-checked, gcc-checked)")
 
 // arm64Only makes TestRun and TestVaremaraTests build with the native backend for
 // Linux on arm64 alone, and every package of the library with it: without the flag
 // only those of arm64Packages are, since the emulator takes its time.
 var arm64Only = flag.Bool("arm64-only", false, "build the test programs, and every package with tests, natively for Linux on arm64 only (native-arm64)")
+
+// wasmOnly makes TestRun and TestVaremaraTests build modules of WebAssembly alone
+// (SPEC §23.1).
+var wasmOnly = flag.Bool("wasm-only", false, "build the test programs, and every package with tests, for WebAssembly only (wasm)")
+
+// everyVariant says that none of the flags above asks for a part of the variants.
+func everyVariant() bool { return !*strictOnly && !*checkedOnly && !*arm64Only && !*wasmOnly }
 
 // runDir holds the test programs that run, and examplesDir the examples
 // for people, one directory each.
@@ -41,7 +48,9 @@ const (
 // gcc-strict-sanitize), and with -checked (native-checked, gcc-checked and
 // clang-checked). Where the emulator is installed, every program is
 // built natively for Linux on arm64 too. Where a sysroot or a cross compiler for Linux on arm64 is named,
-// every program is built for it too, and run by the emulator.
+// every program is built for it too, and run by the emulator. Where clang, wasm-ld and
+// something that runs a module are installed, every program is built for WebAssembly
+// too, plain, with -strict-c and with -checked (wasm, wasm-strict and wasm-checked).
 // covers: VR-1379
 // covers native-arm64: VR-3335 VR-3341 VR-3343
 // covers c: VR-2090 VR-3144
@@ -71,27 +80,30 @@ func TestRun(t *testing.T) {
 	if len(variants) == 0 {
 		t.Skip("no C compiler is installed: gcc or clang is needed to build the test programs")
 	}
-	// Every program is built with -strict-c too, and does the same (SPEC §22.11).
-	if *strictOnly || *arm64Only {
+	all := everyVariant()
+	if !all {
 		variants = nil
 	}
-	if *checkedOnly {
-		variants = nil
-	} else if !*arm64Only {
+	// Every program is built with -strict-c too, and does the same (SPEC §22.11).
+	if all || *strictOnly {
 		variants = append(variants, testutil.StrictVariants(t)...)
+		variants = append(variants, testutil.WasmStrictVariants(t)...)
 	}
 	// And in the checked mode (SPEC §22.4).
-	if !*strictOnly && !*arm64Only {
+	if all || *checkedOnly {
 		variants = append(variants, testutil.CheckedVariants(t)...)
+		variants = append(variants, testutil.WasmCheckedVariants(t)...)
 	}
 	// And for another processor, run by its emulator (SPEC §23.5).
-	if !*strictOnly && !*checkedOnly {
+	if all || *arm64Only {
 		variants = append(variants, testutil.NativeCrossVariants(t)...)
-		if !*arm64Only {
-			variants = append(variants, testutil.CrossVariants(t)...)
-			// And as a module of WebAssembly (SPEC §23.1).
-			variants = append(variants, testutil.WasmVariants(t)...)
-		}
+	}
+	if all {
+		variants = append(variants, testutil.CrossVariants(t)...)
+	}
+	// And as a module of WebAssembly (SPEC §23.1).
+	if all || *wasmOnly {
+		variants = append(variants, testutil.WasmVariants(t)...)
 	}
 	compiler := testutil.BuildCompiler(t)
 	// The programs run side by side; the group ends when all have.

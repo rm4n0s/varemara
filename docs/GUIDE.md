@@ -24,7 +24,7 @@ This guide has every difference from Go that a program meets, in the order of th
 20. [Editors and the playground](#20-editors-and-the-playground)
 21. [Coverage](#21-coverage)
 22. [The safety profile](#22-the-safety-profile)
-23. [Not yet in 0.13](#23-not-yet-in-013)
+23. [Not yet in 0.16](#23-not-yet-in-016)
 
 ## 1. Source files
 
@@ -2171,6 +2171,8 @@ On Linux on x86-64 `build`, `run` and `test` write machine code themselves. A sm
 |---|---|---|---|
 | `linux/amd64` | yes | gcc, clang | programs, libraries |
 | `linux/arm64` | yes | clang with `-sysroot`, or a cross compiler | programs, libraries |
+| `wasip1/wasm32` | no | clang and `wasm-ld` | a module of [WebAssembly](#webassembly) for a runtime such as node |
+| `js/wasm32` | no | clang and `wasm-ld` | a module for a web page, with a script that loads it |
 | `freestanding/amd64` | yes | gcc, clang | object files, executables ([14](#14-programs-without-an-operating-system)) |
 
 `varemara version -targets` lists all of them, with what builds each on this machine or what it would need.
@@ -2230,6 +2232,60 @@ int main(void) {
 ```
 
 The section on [C](#11-c-and-assembly) says when the variables of a library get their values. Two static libraries of Varemara cannot be linked into one program; two shared ones can.
+
+### WebAssembly
+
+A module of WebAssembly is built through C with clang and `wasm-ld`, the linker of LLVM; nothing else is needed to build one. There are two targets, for the two kinds of host that a module has.
+
+**With WASI**, `-target wasip1/wasm32`, a program has files, the arguments, the environment, the clocks and random bytes. `run` and `test` start it in `wasmtime` when the machine has it, and otherwise in `node`, and open the current directory for it:
+
+```text
+$ varemara run -target wasip1/wasm32 ./hello
+$ varemara test -target wasip1/wasm32 ./hello
+$ varemara build -target wasip1/wasm32 -release -o hello.wasm ./hello
+$ wasmtime --dir=. hello.wasm
+```
+
+A module sees only the directories that its host opened for it, and any other path is `NotExist`.
+
+**For a web page**, `-target js/wasm32`, the build writes a second file beside the module, `varemara.js`, with two functions: `run` for a program, `load` for a library (`-lib shared`). Both take the bytes of the module.
+
+```js
+import { run, load } from './varemara.js';
+
+const module = async (name) => (await fetch(name)).arrayBuffer();
+
+const code = await run(await module('hello.wasm'));   // what it prints goes to the console
+
+const tally = await load(await module('tally.wasm')); // varemara build -lib shared -target js/wasm32 -o tally.wasm ./tally
+const { p, n } = tally.bytes('one two');              // the text as UTF-8 in the memory of the module
+console.log(tally.tally_words(p, BigInt(n)));         // an int64 is a BigInt in JavaScript
+tally.vr_free(p);
+```
+
+`write` in a second argument, `run(bytes, { write(fd, bytes) { ... } })`, gets the output in place of the console. A page has the clock and random bytes, but no files. [`examples/web`](../examples/web) is a whole page with its library.
+
+**A word has 32 bits there.** An `int`, a `uint` and a pointer have 4 bytes, so `1 << 40` does not fit in an `int`: use `int64` for a number that may be large. A file `limits_wasm32.vare`, or one with `//vare:build wordsize32` ([1](#1-source-files)), belongs to such a build alone:
+
+```vare
+package main
+
+import (
+	"fmt"
+	"unsafe"
+)
+
+func main() {
+	size := int64(3) << 32 // the same for every target; int(3) << 32 is not
+	fmt.Println(size, unsafe.Sizeof(size), unsafe.Sizeof(0) == unsafe.Sizeof(uintptr(0)))
+}
+```
+
+```output
+12884901888 8 true
+```
+
+**What a module cannot do:** start a thread (`thread.Start` fails with `StartFailed`), open a socket, start a program, or get a signal. It has no sanitizer and no library of C. Its stack has 8 MB, but the browser or the runtime keeps the calls on a stack of its own, which has often about 1 MB; so packages that call themselves for each level of a text, such as `encoding/json`, refuse a deep one earlier than elsewhere. It uses the instructions for vectors of 128 bits; with `-no-simd` it has none of them. [`std/README.md`](../std/README.md) says of each package whether it works in a module. `-strict-c` and `-checked` work too, below.
 
 ### Strict C
 
@@ -2308,11 +2364,11 @@ varemara build -checked -v -o hello .
 
 ```text
 backend: native
-checked: 79 functions, 59 tables of data, 1 entry: shown equal to the lowered form (varecheck 0.15.0)
+checked: 79 functions, 59 tables of data, 1 entry: shown equal to the lowered form (varecheck 0.16.0)
 taken as written: 2 assembly files of std/runtime
 ```
 
-`varecheck` lies beside the compiler (`go build -o bin/ ./cmd/varemara ./cmd/varecheck` puts both into `bin`), or `-validator <file>` names it, and it must be of the same version. When it cannot show something, the build prints the function and the reason, ends with 1, and leaves no program. It works natively and through C, with `run` and `test` too. `-cpu` and `-debug` are refused, vectors are loops, and the program is slower than an ordinary native one.
+`varecheck` lies beside the compiler (`go build -o bin/ ./cmd/varemara ./cmd/varecheck` puts both into `bin`), or `-validator <file>` names it, and it must be of the same version. When it cannot show something, the build prints the function and the reason, ends with 1, and leaves no program. It works natively and through C, with `run` and `test` too, and for WebAssembly through C. `-cpu` and `-debug` are refused, vectors are loops, and the program is slower than an ordinary native one.
 
 What the check does not show ([SPEC §22.5](SPEC.md)):
 
@@ -2471,7 +2527,7 @@ A panic ends the program, as it does in any test, so the report is the panic and
 
 ```text
 $ varemara version -v
-varemara 0.15.0
+varemara 0.16.0
 commit: 3f2c9a1e5b0c... (no changes)
 built with: go1.27.3 linux/amd64, -trimpath, CGO_ENABLED=0
 this file: sha256 ce9dedfa0c1c...
@@ -2836,6 +2892,6 @@ std:slices/zsortanyfunc.vare: profile safety (SP-2): recursion
 
 **What the rules do not show:** that a loop ends, that an arena is large enough, that the numbers of `//vare:stack` are right, that two threads do not use the same memory, and that the program does what it should. `varemara test` prints no diagnostic of the profile, since the program of the tests has a `main` of its own. [`examples/safety`](../examples/safety) is a whole program with the profile, for a machine without an operating system, with its tests.
 
-## 23. Not yet in 0.13
+## 23. Not yet in 0.16
 
 The specification describes more than the compiler has. Networking (`net`, `net/netip`, `net/url`), cryptography (the packages under `crypto`, among them `crypto/x509`, and `encoding/pem`), TLS (`crypto/tls`), HTTP/1.1 and HTTP/2 (`net/http`, with `net/http/cookiejar`), logs with structure (`log/slog`), databases (`database/sql`), reflection (`reflect`, `testing/quick`), templates (`text/template`, `html/template`), `encoding/xml`, images (`image`, `image/png`, `image/gif`, `image/jpeg`) and signals (`os/signal`) are already there. What the versions after this one bring is in [IMPLEMENTATION.md](IMPLEMENTATION.md); the compiler refuses a program that asks for one of those things. [std/README.md](../std/README.md) has the table of the packages.

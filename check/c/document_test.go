@@ -38,7 +38,7 @@ func TestWrongDocument(t *testing.T) {
 						continue
 					}
 					quiet[m.name]++
-					if !harmless(m.name, found[0]) {
+					if !harmless(m.name, found[0], b.c[:at[0]]) {
 						t.Errorf("%s: %s: %q became %q, and the validator does not see it", b.name, m.name, found[0], now)
 					}
 				}

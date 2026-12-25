@@ -2667,6 +2667,56 @@ void vr_thread_main(void *arg) {
 }
 ```
 
+## A module of WebAssembly
+
+A program for a word of 32 bits (the line `word 32`) is a module of WebAssembly (SPEC §23.1), and its C is for clang alone. The shapes are the same: `uintptr_t` has 32 bits there, and an address goes to an `uint64` as `(uint64_t)(uintptr_t)p`. What such a file has besides, each time with the reason E-22 of [EXCEPTIONS.md](strict-c/EXCEPTIONS.md):
+
+- **Behind the head** stands this text, and before the types nothing else.
+
+```c-module
+/*
+ * The product of two numbers of 128 bits, under the name that clang calls it by. For
+ * a processor without such a product it finds the four products of a multiplication
+ * of 64 bits by hand, makes one of 128 bits of them, and calls this function, which a
+ * library of the compiler has elsewhere. Without optnone it would find them here too.
+ */
+__attribute__((noinline, optnone)) void __multi3(uint64_t *result, uint64_t a, uint64_t a_high, uint64_t b, uint64_t b_high); /* E-22 */
+void __multi3(uint64_t *result, uint64_t a, uint64_t a_high, uint64_t b, uint64_t b_high) { /* E-22 */
+    const uint64_t low = UINT64_C(0xffffffff);
+    const uint64_t c = a & low, d = a >> 32, e = b & low, f = b >> 32;
+    const uint64_t m = d * e + ((c * e) >> 32);
+    const uint64_t n = c * f + (m & low);
+    result[0] = a * b;
+    result[1] = d * f + (m >> 32) + (n >> 32) + a * b_high + a_high * b;
+}
+```
+
+- **A function of the host** (a line `func` with `import`) has a prototype with the names of the module and of the function in it. Its own name in C is that of its symbol, as for a function of the program, and each has a prototype of its own, also when two of them are one function of the host.
+
+```c-host
+func @main_put "main.put" (%fd int32, %p *uint8, %n int32) void extern "write" import "varemara"
+__attribute__((import_module("varemara"), import_name("write"))) void main_put(int32_t fd, uint8_t *p, int32_t n); /* E-22 */
+```
+
+- **An instruction** that C11 has no operation for is a function of C with the name of its symbol, which stands where its prototype would. There are three.
+
+```c-host
+func @grow "grow" (%n uint32) uint32 extern "vr_wasm_memory_grow"
+__attribute__((unused)) static inline uint32_t grow(uint32_t n) { /* E-22 */
+    return (uint32_t)__builtin_wasm_memory_grow(0, n); /* E-22 */
+}
+func @move "move" (%dst ptr, %src ptr, %n uint32) void extern "vr_wasm_memory_copy"
+__attribute__((unused)) static inline void move(void *dst, void *src, uint32_t n) { /* E-22 */
+    (void)__builtin_memmove(dst, src, n); /* E-22 */
+}
+func @fill "fill" (%p ptr, %c int32, %n uint32) void extern "vr_wasm_memory_fill"
+__attribute__((unused)) static inline void fill(void *p, int32_t c, uint32_t n) { /* E-22 */
+    (void)__builtin_memset(p, c, n); /* E-22 */
+}
+```
+
+- **The start** is a function of the program with `export "_start"`, which calls the function of the line `start`. There is no `main`.
+
 ## The head
 
 Every file starts with this text.

@@ -89,6 +89,17 @@ func NeedTools(t testing.TB, names ...string) {
 	}
 }
 
+// HasWasm says whether the programs that build a module of WebAssembly are
+// installed.
+func HasWasm() bool {
+	for _, name := range []string{"clang", "wasm-ld"} {
+		if _, err := exec.LookPath(name); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
 // Programs returns the directories of the test programs of testdata/run and of
 // the examples. An example with an index.html is a library for a web page, which the
 // checked mode does not have.

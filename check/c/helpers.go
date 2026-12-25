@@ -17,11 +17,11 @@ type helper struct {
 }
 
 // helpers are the functions of the head that the shapes of SHAPES-c.md use, by
-// their names.
-func helpers() map[string]helper {
+// their names, for a word of so many bytes.
+func helpers(word int64) map[string]helper {
 	list := map[string]helper{}
 	of := map[string]kind{"s8": s8Kind, "s16": s16Kind, "s32": s32Kind, "s64": s64Kind, "u8": u8Kind, "u16": u16Kind, "u32": u32Kind, "u64": u64Kind,
-		"f32": f32Kind, "f64": f64Kind, "bool": boolKind, "ptr": u64Kind}
+		"f32": f32Kind, "f64": f64Kind, "bool": boolKind, "ptr": wordKind(word)}
 	one := func(name, word string, t kind) {
 		list["vr_"+name] = helper{[]kind{t}, t, func(m *meaning.Meaning, args []*x86.Term) *x86.Term {
 			return m.OnOne((&ctype{kind: t}).basic(), word, args[0])

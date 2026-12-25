@@ -44,7 +44,7 @@ func under(t *testing.T, compiler, dir, name string, args ...string) (stdout, st
 // TestPage runs a program for a web page under node, with the command run: what the page
 // gives it, and what it does not have.
 //
-// covers c: VR-3387 VR-3388 VR-3389
+// covers c: VR-3387 VR-3388 VR-3389 VR-3393
 func TestPage(t *testing.T) {
 	compiler := pageCompiler(t)
 	dir, err := filepath.Abs(pageDir)

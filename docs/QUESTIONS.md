@@ -8737,7 +8737,7 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 - **A test may open files below the root of its module, the directory for temporary files, the library and the time zones of the system.** `varemara run` opens the current directory alone, as the step says for the runner.
 - **`varemara test` has a new flag, `-skip names`,** for every target. The list of the tests of the library that need a thread names single tests, and there was no way to leave one out. Go has the flag too, with a pattern; here it is a list of whole names, as `-run` is a text here and no pattern.
 - **The packages of the library are tested with `-release`** as modules, and without the ledger. Some of their tests take minutes without the optimizer, and clang calls its own library in optimized code only (QUESTIONS 1312). A tag can be one that a word of 32 bits never makes (`checkPublicKey.ExponentTooLarge` of `crypto/internal/rsa`), so the ledger is asked where it can be complete.
-- **What calls itself for each level of a text has a lower limit in a module,** since the stack has 1 MB and not 8, and a stack that overflows ends the module, where the limit gives an error: JSON 1000 levels (10000 elsewhere), XML 60 when it is read and 125 when it is written (200 and 500), a template 150 parentheses, 250 control structures and 500 nodes in one another (1000, 1000, 3000), a regular expression 250 (1000), a pattern of `Glob` 1000 (10000), the parser in Varemara 250 and its printer 62 (2000 and 500). Each is a pair of files, `depth.vare` and `depth_wasm32.vare`. They were measured with the stack that node has without a flag, in a build without the optimizer.
+- **What calls itself for each level of a text has a lower limit in a module,** since the stack has 1 MB and not 8 (it had until QUESTIONS 1316; the engine still has no more), and a stack that overflows ends the module, where the limit gives an error: JSON 1000 levels (10000 elsewhere), XML 60 when it is read and 125 when it is written (200 and 500), a template 150 parentheses, 250 control structures and 500 nodes in one another (1000, 1000, 3000), a regular expression 250 (1000), a pattern of `Glob` 1000 (10000), the parser in Varemara 250 and its printer 62 (2000 and 500). Each is a pair of files, `depth.vare` and `depth_wasm32.vare`. They were measured with the stack that node has without a flag, in a build without the optimizer.
 - **The compiler of regular expressions was split into smaller functions** for every target: `x{0,1000}` is 2000 calls in one another, for which a module had no room.
 - **A GIF whose frame has more pixels than an `int` of 32 bits counts is a panic,** as in Go (`image.NewPaletted`). A program that reads pictures from outside in a module should ask `DecodeConfig` first. An error in place of the panic would be a difference from Go for every target.
 - **What the list leaves out** is, besides threads, programs and sockets: tests that need permissions or owners, links to an absolute path, a path longer than node takes, `/dev/null` and its like, or files that are not below the library; tests that count the bytes of an `int` or of a slice with 64 bits; and tests that go deeper than the stack. Each line has the reason.
@@ -8757,7 +8757,41 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 - **A panic in a function of a library is thrown as an error of JavaScript** with the field `code`, and the module must not be called again after it: what it was doing is half done. `varemara.js` does not enforce that.
 - **`load` returns the exported functions as they are.** Numbers go in and out as numbers, those of 64 bits as a `BigInt`, and a string is what `text` and `bytes` make of its bytes. A string that `bytes` made is freed with `vr_free`.
 - **`varemara test` refuses the target** with `NoTestsInPage`: a test program gets its orders as arguments. The tests of the library run for `wasip1/wasm32`, which differs from a page in the layer of the runtime alone.
-- **`varemara run` works for the target** when there is `node`, which runs `varemara.js`: that is how the tests of this step run a page without a browser. No browser was used.
+- **`varemara run` works for the target** when there is `node`, which runs `varemara.js`: that is how the tests of this step run a page without a browser. Step 46.5 opened both pages in a browser once, by hand; no test does.
 - **The button of the playground runs the module in a worker,** and ends it after 10 seconds, so that a program that never ends does not stop the page.
 
 **If you choose otherwise.** `std/runtime/os_sys_js.vare` and `misc/wasm/varemara.js` are the two sides, `internal/build/wasm.go` the build.
+
+## 1315. The checked mode for a module (2026-12-23, step 46.5)
+
+**The question.** The step asks for `-checked` through C for WebAssembly. The validator knew addresses of 64 bits only, and its document says nothing of the functions that the host of a module gives it.
+
+**What I chose.**
+- **An address stays a number of 64 bits inside the validator,** also where it has 32 in the program. Both sides, the lowered form and the C, work out an address with an offset the same way, and where a program asks for the number of an address, both take the lowest 32 bits. What this takes for granted is what `VALIDATION.md` says for every target already: an address with an offset stays in its object. The other way, to wrap every address around at 32 bits, would show the same programs and make each term longer.
+- **The declaration of a function of the host is compared with the lowered form**, its module and its name included, and the text of the three functions that are one instruction is demanded word for word. That clang makes of `import_module` and of `__builtin_wasm_memory_grow` what their names say is taken for granted, like the rest of the C compiler.
+- **`-backend native -checked` stays refused** for these targets, as every native build is, and the validator refuses the lowered form of a module when it is given native code.
+- **`-lib shared -checked` stays refused** too, as for every target.
+- **The two new variants, `wasm-strict` and `wasm-checked`, are for the test programs and the examples,** as the step says. The packages with tests run in the variant `wasm` alone.
+
+**If you choose otherwise.** `check/c/module.go` has what a module has besides other programs, `Number` in `check/meaning` what an address of 32 bits is.
+
+## 1316. The stack of a module has 8 MB, and not the 1 MB of the plan (2026-12-24, step 46.5)
+
+**The question.** The plan of step 46.2 gives a module a stack of 1 MB. The review of M30 gave `html/template` a limit of 500 nodes inside one another, measured for the 8 MB of a main thread. In a module about 300 nested `{{if}}` used the 1 MB up, so a template from outside could end the module where every other target gives an error, or, with a lower limit for modules, a template that works elsewhere would be refused there.
+
+**What I chose.**
+- **The linker gives a module 8 MB** (`-z stack-size`), as the main thread of a system has, and `html/template` has the limit of 500 for every target. How many nested `{{if}}` the escaper takes until the module ends:
+
+| Stack of the linker | Build | node without a flag, as a browser | node as `varemara run` starts it |
+|---|---|---|---|
+| 1 MB | plain | 300 | 300 |
+| 1 MB | `-release` | 620 | 620 |
+| 8 MB | plain | 880 | 2520 |
+| 8 MB | `-release` | 2620 | 3980 |
+
+- **`text/template` walks 1000 nodes inside one another in a module, and not 500,** so that what the escaper takes can be executed. A plain build ends at about 2300 nodes under node without a flag. Elsewhere the limit is 3000.
+- **What it costs:** 7 MB more of the 4 GB that a module can name, and a page sees a `memory` that starts larger by that much. The file has the same size, and a small program took the same memory of the machine under node (71 MB with both), since the pages are given when they are touched. An engine that does take all of the memory at the start would pay the 7 MB; none was found, and only node was asked.
+- **It is not the whole of the limit.** The engine keeps the calls, and some of the values, on a stack of its own, which the module cannot make larger: about 1 MB in V8. With 8 MB from the linker that one is used up first. This is why the margin of a plain build in a browser is smaller than elsewhere (880 against 500).
+- **The other lower limits stay** (JSON, XML, the parser of templates, regular expressions, `Glob`, the parser and the printer in Varemara; QUESTIONS 1313). They were measured with a stack of 1 MB, so they are safe, and some of them could be higher now. That needs a measurement for each, and is left for later.
+
+**If you choose otherwise.** `wasmStack` in `internal/build/wasm.go` is the number; with 1 MB again `html/template` needs a pair `depth.vare` and `depth_wasm32.vare` with about 150.

@@ -12,6 +12,9 @@ import (
 func Write(p *Program) []byte {
 	w := &writer{}
 	w.line(firstLine)
+	if p.Word == 4 {
+		w.line("word 32")
+	}
 	if p.Target != "" {
 		w.line("target ", text(p.Target))
 	}

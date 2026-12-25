@@ -3,7 +3,7 @@ package c
 import "strings"
 
 // kind says what a type of C is. The integers with a sign and those without
-// have the sizes that their names say; `uintptr_t` is the one of 64 bits.
+// have the sizes that their names say; `uintptr_t` is the one of a word.
 type kind uint8
 
 const (
@@ -72,7 +72,8 @@ func (t *ctype) signed() bool { return t.kind >= s8Kind && t.kind <= s64Kind }
 
 func (t *ctype) unsigned() bool { return t.kind >= u8Kind && t.kind <= u64Kind }
 
-// size is the size in bytes of a type that is no struct and no array.
+// size is the size in bytes of a type that is no struct, no array and no address
+// (types.size).
 func (t *ctype) size() int64 {
 	switch t.kind {
 	case boolKind, s8Kind, u8Kind:
@@ -140,6 +141,7 @@ type prototype struct {
 	line     int
 	static   bool
 	noReturn bool
+	hosted   *hosted // of a function of the host of a module, and of an instruction, or nil
 	signature
 }
 

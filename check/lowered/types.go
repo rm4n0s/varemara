@@ -134,6 +134,15 @@ func (c *typeCheck) atomic(s *Stmt) {
 	}
 }
 
+// word is the kind of the numbers that count places: those of an `int` of the
+// processor.
+func (c *typeCheck) word() Kind {
+	if c.f.Type.short {
+		return Int32
+	}
+	return Int64
+}
+
 func (t *Type) scalar() bool { return !t.Aggregate() && t.Kind != Void }
 
 func (c *typeCheck) same(what string, got, want *Type) {
@@ -157,7 +166,7 @@ func (c *typeCheck) value(e *Expr) {
 	c.value(e.Y)
 	switch e.Op {
 	case Element:
-		c.kind("an index", e.Y, e.Y.Type.Kind == Int64)
+		c.kind("an index", e.Y, e.Y.Type.Kind == c.word())
 	case Unary:
 		t := e.X.Type
 		good := false
@@ -200,11 +209,11 @@ func (c *typeCheck) binary(e *Expr) {
 	switch e.Word {
 	case "+ptr":
 		c.kind("what is no address", e.X, t.Kind == Ptr || t.Kind == Pointer)
-		c.kind("a distance", e.Y, e.Y.Type.Kind == Int64)
+		c.kind("a distance", e.Y, e.Y.Type.Kind == c.word())
 		return
 	case "<<", ">>", "<<?", ">>?":
 		c.kind("what is shifted", e.X, t.Integer())
-		c.kind("the count", e.Y, e.Y.Type.Kind == Uint64)
+		c.kind("the count", e.Y, e.Y.Type.Kind == Uint64 || c.word() == Int32 && e.Y.Type.Kind == Uint32)
 		return
 	}
 	c.same("the second value", e.Y.Type, t)

@@ -86,6 +86,8 @@ check-faults     1200  -                                 scripts/check-faults.sh
 	quick: scripts/check-faults.sh -sample 500
 strict-c          660  -                                 scripts/strict-c.sh
 	quick: go test -json -count=1 -timeout 0 ./internal/e2e -run "^TestRun\$/^programs\$/^($programs)\$" -args -strict-only > "$work/strict.json"; scripts/strict-c.sh -from "$work/strict.json"
+wasm              600  clang,wasm-ld,node                go test -v -count=1 -timeout 0 ./internal/e2e -run '^(TestRun$|TestVaremaraTests$|TestWasm|TestSkipWasm|TestPage|TestWebExample)' -args -wasm-only && go test -v -count=1 -timeout 0 ./internal/build ./internal/cgen ./internal/lower ./check/c ./check/lowered -run '^(TestWasm|TestWord|TestLayouts|TestHost|TestModule)'
+	quick: go test -v -count=1 -timeout 0 ./internal/e2e -run "^TestRun\$/^programs\$/^($programs)\$|^TestWasm" -args -wasm-only
 strict-rules      240  -                                 go test -v -count=1 -timeout 0 ./internal/e2e -run '^(TestStrictC|TestCheckedC)$'
 profile-std       120  -                                 scripts/profile-std.sh -check
 stack              60  -                                 go test -v -count=1 -timeout 0 ./internal/profile ./internal/build ./internal/e2e ./cmd/varemara -run 'Stack'

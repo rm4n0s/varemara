@@ -42,6 +42,9 @@ type Options struct {
 // by side.
 func Check(low *lowered.Program, img *Image, o Options) *Report {
 	file, entries, right := checkFile(low, img, o)
+	if low.Word != 8 {
+		file.problems = append(file.problems, "the lowered form is that of a processor whose word has 32 bits, and the code is for x86-64")
+	}
 	r := &Report{
 		Functions: make([]Verdict, len(low.Functions)), Tables: tables(low, img), Entries: entries, EntriesShown: right,
 		Problems: slices.Concat(wrongLayouts(low), file.problems, wrongFeatures(img)),
