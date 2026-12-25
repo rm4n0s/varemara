@@ -258,7 +258,7 @@ func packDarwinChain(raw [][]byte, leaf *Certificate, a mem.Allocator) [][]*Cert
 		spilled := packed.overflow.Used() != 0
 		packed.overflow.Destroy()
 		if !spilled {
-			return darwinSlice((*[]*Certificate)(block), 1)
+			return (*[1][]*Certificate)(block)[:]
 		}
 		a.Free(block)
 		capacity *= 2
