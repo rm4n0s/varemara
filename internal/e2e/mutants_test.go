@@ -50,11 +50,23 @@ func TestMutantsScript(t *testing.T) {
 	}
 	// Another command in place of the tests: it says how many it notices, and no
 	// floor is asked of it.
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Compare whichever file the mutator selected with its original. Only a
+	// difference (cmp exit 1) kills the mutant.
+	const detectsChange = `if [ -n "$MUTANT_FILE" ]; then
+	cmp -s "$MUTANT_FILE" "$VAREMARA_MUTANT_ROOT/$MUTANT_FILE"
+	[ "$?" -ne 1 ]
+fi`
 	for command, want := range map[string]string{
-		"true": "mutants: 1   killed: 0   alive: 1   the same program, by review: 0\nkilled: 0.0% of 1\n",
-		"grep -q 'dwTagArray *= 0x01$' internal/obj/dwarf/abbrev.go": "mutants: 1   killed: 1   alive: 0   the same program, by review: 0\nkilled: 100.0% of 1\n",
+		"true":        "mutants: 1   killed: 0   alive: 1   the same program, by review: 0\nkilled: 0.0% of 1\n",
+		detectsChange: "mutants: 1   killed: 1   alive: 0   the same program, by review: 0\nkilled: 100.0% of 1\n",
 	} {
-		out, err := exec.Command(script, "internal/obj", "-test", command, "-sample", "100000", "-jobs", "1", "-again", "-memory", "0").Output()
+		cmd := exec.Command(script, "internal/obj", "-test", command, "-sample", "100000", "-jobs", "1", "-again", "-memory", "0")
+		cmd.Env = append(os.Environ(), "VAREMARA_MUTANT_ROOT="+root)
+		out, err := cmd.Output()
 		if err != nil || string(out) != want {
 			t.Errorf("-test %q: %v\n%s", command, err, out)
 		}
