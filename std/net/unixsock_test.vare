@@ -603,12 +603,23 @@ func TestUnixRoutes(t *testing.T) {
 		err = c.SetDeadline(time.Time{})
 		check(t, "SetDeadline", err)
 
-		// The other side goes, with data that it has not read.
 		_, err = c.Write(b[:])
 		check(t, "Write", err)
-		s.Free()
-		if _, err := c.Read(b[:]); err == nil || !err.HasRoute(UnixConn.Read->conn.Read.Reset) {
-			t.Errorf("%s: Read from a connection that was reset: %v", network, err)
+		if windows {
+			// A Winsock close can finish gracefully. Ask for the send half to close
+			// while the peer is still open so the read has a definite EOF.
+			err = s.CloseWrite()
+			check(t, "CloseWrite", err)
+			if _, err := c.Read(b[:]); err == nil || !err.HasRoute(UnixConn.Read->conn.Read.EOF) {
+				t.Errorf("%s: Read after the peer closed its send half: %v", network, err)
+			}
+			s.Free()
+		} else {
+			// The other side goes, with data that it has not read.
+			s.Free()
+			if _, err := c.Read(b[:]); err == nil || !err.HasRoute(UnixConn.Read->conn.Read.Reset) {
+				t.Errorf("%s: Read from a connection that was reset: %v", network, err)
+			}
 		}
 		if _, err := c.Write(b[:]); err == nil || !err.HasRoute(UnixConn.Write->conn.Write.Reset) {
 			t.Errorf("%s: Write to nobody: %v", network, err)
