@@ -490,16 +490,32 @@ func TestUDPErrors(t *testing.T) {
 	d, err := DialUDP("udp4", nil, &at)
 	check(t, "DialUDP", err)
 	defer d.Free()
+	// macOS rate-limits the ICMP replies when no socket is bound to the port.
+	// Retry on a read timeout so that both methods still have to see a refusal.
 	var b [1]byte
-	_, err = d.Write(b[:])
-	check(t, "Write", err)
-	if _, _, err := d.ReadFromUDP(b[:]); !routes.Fails(err) || !err.HasRoute(UDPConn.ReadFromUDP->conn.ReadFrom.Failed) || !IsRefused(err) {
-		t.Errorf("ReadFromUDP: %v", err)
-	}
-	_, err = d.Write(b[:])
-	check(t, "Write", err)
-	if _, err := d.Read(b[:]); !(routes.Fails(err) && IsRefused(err)) {
-		t.Errorf("Read: %v", err)
+	for _, tt := range []struct {
+		name string
+		want route
+		read func() error
+	}{
+		{"ReadFromUDP", UDPConn.ReadFromUDP->conn.ReadFrom.Failed, func() error { _, _, err := d.ReadFromUDP(b[:]); return err }},
+		{"Read", UDPConn.Read->conn.Read.Failed, func() error { _, err := d.Read(b[:]); return err }},
+	} {
+		end := time.Now().Add(4 * time.Second)
+		for {
+			err := d.SetReadDeadline(time.Now().Add(250 * time.Millisecond))
+			check(t, "SetReadDeadline", err)
+			_, err = d.Write(b[:])
+			check(t, "Write", err)
+			err = tt.read()
+			if !IsTimeout(err) || time.Now().After(end) {
+				if !routes.Fails(err) || !err.HasRoute(tt.want) || !IsRefused(err) {
+					t.Errorf("%s: %v", tt.name, err)
+				}
+				break
+			}
+			free(err)
+		}
 	}
 	if _, err := DialUDP("udp", nil, nil); !routes.Fails(err) || !err.HasRoute(DialUDP.MissingAddress) {
 		t.Error(err)
@@ -614,7 +630,7 @@ func TestReadWriteMsgUDPAddrPortEmptyCmsg(t *testing.T) {
 // comes to a member.
 func TestListenMulticastUDP(t *testing.T) {
 	group := UDPAddr{IP: IPv4(224, 0, 0, 254)}
-	c, err := ListenMulticastUDP("udp4", "lo", &group)
+	c, err := ListenMulticastUDP("udp4", multicastLoopback, &group)
 	if err != nil {
 		// A system without the interface, or without multicast.
 		t.Logf("no multicast here: %v", err)
@@ -623,7 +639,7 @@ func TestListenMulticastUDP(t *testing.T) {
 			t.Errorf("the local address is %v", *a)
 		}
 		again := UDPAddr{IP: group.IP, Port: c.laddr.Port}
-		d, err := ListenMulticastUDP("udp4", "lo", &again)
+		d, err := ListenMulticastUDP("udp4", multicastLoopback, &again)
 		if err != nil {
 			t.Errorf("a second member: %v", err)
 		} else {

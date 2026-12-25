@@ -351,8 +351,9 @@ func (c *Certificate) isValid(certType int, currentChain []*Certificate, opts *V
 //   - NotParsed, for a Certificate that did not come from [ParseCertificate].
 //
 // Allocates: the chains are one block of a, which the caller frees with
-// free(chains, a). The certificates in them are c and the ones of the two pools, which
-// must live as long.
+// free(chains, a). Certificates from c or either pool remain borrowed. Other
+// certificates returned by the macOS verifier are in the same block as chains
+// and live until the caller frees it.
 //
 // vet:result 1 own
 func (c *Certificate) Verify(opts VerifyOptions, a mem.Allocator = context.allocator) [][]*Certificate cant NotParsed, NoSystemRoots, IncompatibleUsage, CANotAuthorizedForThisName, NoValidChains grows Verified {
@@ -377,6 +378,20 @@ func (c *Certificate) Verify(opts VerifyOptions, a mem.Allocator = context.alloc
 
 	if len(opts.DNSName) > 0 {
 		try c.VerifyHostname(opts.DNSName)
+	}
+
+	if opts.Roots.systemPool {
+		chains, err := verifySystemChain(c, &opts, a)
+		if err == nil {
+			grow Verified(subject: c.Subject.CommonName, chains: len(chains))
+			return chains
+		}
+		// A caller may have added its own roots to a system pool. Try only
+		// those explicit roots when the system's trust policy rejects a chain.
+		if opts.Roots.len() == 0 {
+			fail err
+		}
+		free(err)
 	}
 
 	// Everything that is only needed here is memory of an arena.

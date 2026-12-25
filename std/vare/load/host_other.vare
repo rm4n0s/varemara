@@ -1,0 +1,5 @@
+//vare:build !darwin && !ios
+
+package load
+
+const hostSystem = "linux"

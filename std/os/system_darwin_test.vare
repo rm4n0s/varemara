@@ -100,3 +100,14 @@ func TestExecutablePathRoom(t *testing.T) {
 		t.Errorf("the path has %d bytes, %q, want %q", got, strings.FromBytes(whole[:got], context.temp), want)
 	}
 }
+
+func checkRelativeXDG(t *testing.T) {
+	cacheDir, cacheErr := UserCacheDir(context.temp)
+	if cacheErr != nil || cacheDir != "/home/gopher"+testUserCacheSuffix {
+		t.Errorf("UserCacheDir with relative XDG: %q, %v", cacheDir, cacheErr)
+	}
+	configDir, configErr := UserConfigDir(context.temp)
+	if configErr != nil || configDir != "/home/gopher"+testUserConfigSuffix {
+		t.Errorf("UserConfigDir with relative XDG: %q, %v", configDir, configErr)
+	}
+}

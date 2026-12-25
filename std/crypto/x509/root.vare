@@ -44,7 +44,7 @@ func systemRootsPool() (pool *CertPool, reason string) {
 }
 
 func systemCertsAvail() bool {
-	return systemRoots != nil && systemRoots.len() > 0
+	return systemRoots != nil && (systemRoots.systemPool || systemRoots.len() > 0)
 }
 
 // SetFallbackRoots sets the roots to use during certificate verification, if no
@@ -100,8 +100,19 @@ const (
 // loadSystemRoots reads the roots into systemRoots, or sets it to nil and
 // systemRootsReason to why not.
 func loadSystemRoots() {
+	file, dir := os.Getenv(certFileEnv), os.Getenv(certDirEnv)
+	files, directories := certFiles[:], certDirectories[:]
+	if platformTrust {
+		if file == "" && dir == "" {
+			systemRootsMemory = NewCertPool(mem.Heap())
+			systemRootsMemory.systemPool = true
+			systemRoots, systemRootsReason = &systemRootsMemory, ""
+			return
+		}
+		files, directories = nil, nil
+	}
 	var reason string
-	systemRootsMemory, reason = loadOnDiskRoots(os.Getenv(certFileEnv), os.Getenv(certDirEnv), certFiles[:], certDirectories[:], mem.Heap())
+	systemRootsMemory, reason = loadOnDiskRoots(file, dir, files, directories, mem.Heap())
 	systemRoots, systemRootsReason = &systemRootsMemory, ""
 	if reason != "" {
 		systemRoots, systemRootsReason = nil, reason

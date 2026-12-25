@@ -218,6 +218,10 @@ func TestUnixConnLocalAndRemoteNames(t *testing.T) {
 	dir := testDir(t)
 	defer removeDir(dir)
 	for _, network := range []string{"unix", "unixpacket", "unixgram"} {
+		if network == "unixpacket" && !unixPacketTestSupported {
+			t.Log("unixpacket is unsupported on this system")
+			continue
+		}
 		for _, local := range []string{"", "local"} {
 			ta := UnixAddr{in(dir, "server"), network}
 			la := UnixAddr{"", network}
@@ -313,7 +317,11 @@ func TestUnixUnlink(t *testing.T) {
 		check(t, "Remove", err)
 	}
 	// Free alone closes and removes.
-	l, err := Listen("unixpacket", name)
+	kind := "unix"
+	if unixPacketTestSupported {
+		kind = "unixpacket"
+	}
+	l, err := Listen(kind, name)
 	check(t, "Listen", err)
 	l.Free()
 	if exists(name) {
@@ -326,6 +334,10 @@ func TestUnixConnReadEOF(t *testing.T) {
 	dir := testDir(t)
 	defer removeDir(dir)
 	for _, network := range []string{"unix", "unixpacket"} {
+		if network == "unixpacket" && !unixPacketTestSupported {
+			t.Log("unixpacket is unsupported on this system")
+			continue
+		}
 		addr := UnixAddr{in(dir, "sock"), network}
 		l, err := ListenUnix(network, &addr)
 		check(t, "ListenUnix", err)
@@ -396,6 +408,7 @@ func TestUnixRights(t *testing.T) {
 	} else if _, port := a.Inet4(); port != file.laddr.Port || fd == int(out[word+8]) {
 		t.Errorf("the descriptor %d has the port %d", fd, port)
 	}
+	checkReceivedDescriptor(t, fd)
 	runtime.FileClose(fd)
 
 	// Closing one direction.
@@ -405,7 +418,13 @@ func TestUnixRights(t *testing.T) {
 		t.Errorf("Read after CloseWrite: %v", err)
 	}
 	err = s.CloseRead()
-	check(t, "CloseRead", err)
+	if unixCloseReadAfterEOF {
+		check(t, "CloseRead", err)
+	} else if err == nil || !err.HasRoute(UnixConn.CloseRead->conn.option.Failed) {
+		t.Errorf("CloseRead after EOF: %v", err)
+	} else if e, _ := err.Int("errno"); e != runtime.ENOTCONN {
+		t.Errorf("CloseRead after EOF: errno %d, want ENOTCONN", e)
+	}
 }
 
 func TestUnixErrors(t *testing.T) {
@@ -466,6 +485,10 @@ func TestUnixErrors(t *testing.T) {
 }
 
 func TestUnixgramAutobind(t *testing.T) {
+	if !runtime.UnixAbstract {
+		t.Log("this system does not support abstract Unix socket addresses")
+		return
+	}
 	laddr := UnixAddr{Name: "", Net: "unixgram"}
 	c1, err := ListenUnixgram("unixgram", &laddr)
 	check(t, "ListenUnixgram", err)
@@ -490,6 +513,10 @@ func TestUnixgramAutobind(t *testing.T) {
 
 // Names in no directory that have the most bytes that there can be.
 func TestUnixAbstractLongName(t *testing.T) {
+	if !runtime.UnixAbstract {
+		t.Log("this system does not support abstract Unix socket addresses")
+		return
+	}
 	for _, first := range []byte{0, '@'} {
 		var name [108]byte
 		copy(name[:], temp("@abstract_test_of_varemara"))
@@ -510,7 +537,12 @@ func TestUnixAbstractLongName(t *testing.T) {
 }
 
 func TestUnixAllocs(t *testing.T) {
+	dir := testDir(t)
+	defer removeDir(dir)
 	addr := UnixAddr{"", "unixgram"}
+	if !runtime.UnixAbstract {
+		addr.Name = in(dir, "s")
+	}
 	c, err := ListenUnixgram("unixgram", &addr)
 	check(t, "ListenUnixgram", err)
 	defer c.Free()
@@ -540,6 +572,10 @@ func TestUnixRoutes(t *testing.T) {
 	large := make([]byte, 1<<20)
 	defer free(large)
 	for _, network := range []string{"unix", "unixpacket"} {
+		if network == "unixpacket" && !unixPacketTestSupported {
+			t.Log("unixpacket is unsupported on this system")
+			continue
+		}
 		at := UnixAddr{in(dir, network), network}
 		l, err := ListenUnix(network, &at)
 		check(t, "ListenUnix", err)
@@ -563,8 +599,8 @@ func TestUnixRoutes(t *testing.T) {
 		_, err = c.Write(b[:])
 		check(t, "Write", err)
 		s.Free()
-		if _, err := c.Read(b[:]); err == nil || !err.HasRoute(UnixConn.Read->conn.Read.Reset) {
-			t.Errorf("%s: Read from a connection that was reset: %v", network, err)
+		if _, err := c.Read(b[:]); err == nil || !err.HasRoute(unixReadAfterPeerClose) {
+			t.Errorf("%s: Read after the peer closed with unread data: %v", network, err)
 		}
 		if _, err := c.Write(b[:]); err == nil || !err.HasRoute(UnixConn.Write->conn.Write.Reset) {
 			t.Errorf("%s: Write to nobody: %v", network, err)

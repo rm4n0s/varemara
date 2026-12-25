@@ -9,6 +9,7 @@ package net
 
 import (
 	"cancel"
+	"internal/errno"
 	"internal/netfd"
 	"internal/testroutes"
 	"mem"
@@ -241,7 +242,7 @@ func TestListenErrors(t *testing.T) {
 		t.Error(err)
 	} else if op, _ := err.String("op"); op != "listen" {
 		t.Error(err)
-	} else if text, _ := err.String("text"); text != "cannot assign requested address" {
+	} else if text, _ := err.String("text"); text != errno.Text(runtime.EADDRNOTAVAIL) {
 		t.Error(err)
 	}
 	if _, err := Listen("foo", ":0"); err == nil || !err.HasRoute(Listen->ListenConfig.Listen->parseNetwork.UnknownNetwork) {
@@ -276,18 +277,22 @@ func TestOpenErrors(t *testing.T) {
 	if err := open(request{net: network{"unix", kindUnix, 0}, raddr: &none}); err == nil || !err.HasRoute(TestOpenErrors.func2->openSocket.NotExist) {
 		t.Error(err)
 	}
-	// A broadcast of a socket that may not: Control takes the right away.
-	all := endpoint{IP: IPv4(127, 255, 255, 255), Port: 9}
-	mute := func(network, address string, fd int) cant {
-		_ = runtime.SetsockoptInt(fd, runtime.SOL_SOCKET, runtime.SO_BROADCAST, 0)
+	// Linux rejects the broadcast on connect. macOS delays that check until send.
+	if broadcastCheckedOnConnect {
+		all := endpoint{IP: IPv4(127, 255, 255, 255), Port: 9}
+		mute := func(network, address string, fd int) cant {
+			_ = runtime.SetsockoptInt(fd, runtime.SOL_SOCKET, runtime.SO_BROADCAST, 0)
+		}
+		if err := open(request{net: network{"udp", kindUDP, 0}, raddr: &all, control: mute}); err == nil || !err.HasRoute(TestOpenErrors.func2->openSocket.Permission) {
+			t.Error(err)
+		}
 	}
-	if err := open(request{net: network{"udp", kindUDP, 0}, raddr: &all, control: mute}); err == nil || !err.HasRoute(TestOpenErrors.func2->openSocket.Permission) {
-		t.Error(err)
-	}
-	// Broadcasting is not for TCP: the system says that no way leads there.
+	// Broadcasting is not for TCP. The systems report different errors.
 	wide := endpoint{IP: IPv4(255, 255, 255, 255), Port: 9}
-	if err := open(request{net: network{"tcp4", kindTCP, '4'}, raddr: &wide}); err == nil || !err.HasRoute(openSocket.Unreachable) {
+	if err := open(request{net: network{"tcp4", kindTCP, '4'}, raddr: &wide}); err == nil || err.Tag != tcpBroadcastError {
 		t.Error(err)
+	} else if e, ok := err.Int("errno"); !ok || e != int64(tcpBroadcastErrno) {
+		t.Errorf("connect broadcast: errno %d, want %d", e, tcpBroadcastErrno)
 	}
 	gone := closedPort(t)
 	nobody := endpoint{IP: gone.IP, Port: gone.Port}
@@ -295,7 +300,7 @@ func TestOpenErrors(t *testing.T) {
 	if _, err := one.dialOne(network{"tcp4", kindTCP, '4'}, nil, &nobody, "", time.Time{}, context.allocator); err == nil || !err.HasRoute(Dialer.dialOne->Dialer.dialTCP->openSocket.Refused) {
 		t.Error(err)
 	}
-	if _, err := Dial("tcp4", "255.255.255.255:9"); err == nil || !err.HasRoute(Dial->Dialer.Dial->Dialer.dialOne->Dialer.dialTCP->openSocket.Unreachable) {
+	if _, err := Dial("tcp4", "255.255.255.255:9"); err == nil || err.Tag != tcpBroadcastError {
 		t.Error(err)
 	}
 }

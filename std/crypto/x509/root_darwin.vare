@@ -1,0 +1,313 @@
+// Copyright 2020 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+// Ported from Go 1.27.3, src/crypto/x509/root_darwin.go and
+// src/crypto/x509/internal/macos.
+
+//vare:link -framework Security -framework CoreFoundation
+package x509
+
+import (
+	"bytes"
+	"mem"
+	"slices"
+	"strings"
+	"unsafe"
+)
+
+const platformTrust = true
+
+type cfRef = unsafe.Pointer
+
+//vare:extern CFRelease
+func releaseCF(ref cfRef)
+
+//vare:extern CFArrayCreateMutable
+func newCFArray(allocator cfRef, capacity int, callbacks cfRef) cfRef
+
+//vare:extern CFArrayAppendValue
+func appendCFValue(array, item cfRef)
+
+//vare:extern CFArrayGetCount
+func cfCount(array cfRef) int
+
+//vare:extern CFArrayGetValueAtIndex
+func cfAt(array cfRef, i int) cfRef
+
+//vare:extern CFDataCreate
+func cfData(allocator cfRef, raw *byte, size int) cfRef
+
+//vare:extern CFDataGetLength
+func cfDataSize(data cfRef) int
+
+//vare:extern CFDataGetBytePtr
+func cfDataBytes(data cfRef) *byte
+
+//vare:extern CFStringCreateWithBytes
+func cfString(allocator cfRef, raw *byte, size int, encoding uint32, external uint8) cfRef
+
+//vare:extern CFDateCreate
+func cfDate(allocator cfRef, since2001 float64) cfRef
+
+//vare:extern CFErrorGetCode
+func cfErrorCode(err cfRef) int
+
+//vare:extern SecCertificateCreateWithData
+func secCertificate(allocator, data cfRef) cfRef
+
+//vare:extern SecCertificateCopyData
+func secCertificateData(cert cfRef) cfRef
+
+//vare:extern SecPolicyCreateSSL
+func secSSLPolicy(server uint8, host cfRef) cfRef
+
+//vare:extern SecTrustCreateWithCertificates
+func secTrust(certs, policy cfRef, trust *cfRef) int32
+
+//vare:extern SecTrustSetVerifyDate
+func secTrustDate(trust, date cfRef) int32
+
+//vare:extern SecTrustEvaluateWithError
+func secEvaluate(trust cfRef, failure *cfRef) uint8
+
+//vare:extern SecTrustCopyCertificateChain
+func secChain(trust cfRef) cfRef
+
+// newSecCertificate converts the parsed certificate into an owned Security object.
+//
+// vet:borrow raw
+func newSecCertificate(raw []byte) cfRef {
+	if len(raw) == 0 {
+		return nil
+	}
+	data := cfData(nil, &raw[0], len(raw))
+	if data == nil {
+		return nil
+	}
+	defer releaseCF(data)
+	return secCertificate(nil, data)
+}
+
+// darwinTrust creates a trust object whose anchors are selected by macOS.
+//
+// vet:borrow leaf
+// vet:borrow opts
+func darwinTrust(leaf *Certificate, opts *VerifyOptions) cfRef cant SystemVerify {
+	certs := newCFArray(nil, 0, nil)
+	if certs == nil {
+		fail SystemVerify("x509: could not create the system certificate list")
+	}
+	defer releaseCF(certs)
+	// The array has no callbacks. Keep the references until the trust object
+	// has taken its own references to the certificates.
+	refs := make([dynamic]cfRef, 0, 1+opts.Intermediates.len(), context.temp)
+	defer func() {
+		for _, ref := range refs {
+			releaseCF(ref)
+		}
+	}()
+	for i := 0; i <= opts.Intermediates.len(); i++ {
+		cert := leaf
+		if i > 0 {
+			cert = opts.Intermediates.certs[i-1].cert
+		}
+		ref := newSecCertificate(cert.Raw)
+		if ref == nil {
+			fail SystemVerify("x509: could not import a certificate into Security", index: i)
+		}
+		refs = append(refs, ref)
+		appendCFValue(certs, ref)
+	}
+	var name cfRef
+	if opts.DNSName != "" {
+		const utf8Encoding = 0x08000100
+		text := strings.Bytes(opts.DNSName, context.temp)
+		name = cfString(nil, &text[0], len(text), utf8Encoding, 0)
+		if name == nil {
+			fail SystemVerify("x509: could not encode the server name")
+		}
+		defer releaseCF(name)
+	}
+	policy := secSSLPolicy(1, name)
+	if policy == nil {
+		fail SystemVerify("x509: could not create the system TLS policy")
+	}
+	defer releaseCF(policy)
+	var trust cfRef
+	if status := secTrust(certs, policy, &trust); status != 0 || trust == nil {
+		if trust != nil {
+			releaseCF(trust)
+		}
+		fail SystemVerify("x509: could not create the system trust object", status: status)
+	}
+	if opts.CurrentTime.IsZero() {
+		return trust
+	}
+	const epoch2001 = 978307200
+	seconds := float64(opts.CurrentTime.Unix()) - epoch2001 + float64(opts.CurrentTime.Nanosecond())/1e9
+	date := cfDate(nil, seconds)
+	if date == nil {
+		releaseCF(trust)
+		fail SystemVerify("x509: could not create the system verification date")
+	}
+	defer releaseCF(date)
+	if status := secTrustDate(trust, date); status != 0 {
+		releaseCF(trust)
+		fail SystemVerify("x509: could not set the system verification date", status: status)
+	}
+	return trust
+}
+
+// darwinSlice views n contiguous values whose memory belongs to its caller.
+//
+// vet:borrow ptr
+// vet:result 1 borrow ptr
+func darwinSlice[T any](ptr *T, n int) []T {
+	header := struct {
+		data           *T
+		size, capacity int
+	}{ptr, n, n}
+	return *(*[]T)(unsafe.Pointer(&header))
+}
+
+// darwinChainData copies the verified chain out of Security. The first
+// certificate has to be the original leaf, even when macOS found other
+// intermediates that were not supplied by the caller.
+//
+// vet:borrow leaf
+func darwinChainData(trust cfRef, leaf *Certificate) [][]byte cant SystemVerify {
+	if trust == nil {
+		fail SystemVerify("x509: missing system trust object")
+	}
+	chain := secChain(trust)
+	if chain == nil {
+		fail SystemVerify("x509: Security returned no certificate chain")
+	}
+	defer releaseCF(chain)
+	n := cfCount(chain)
+	if n <= 0 {
+		fail SystemVerify("x509: Security returned an empty certificate chain")
+	}
+	result := make([][]byte, n, context.temp)
+	for i := range n {
+		data := secCertificateData(cfAt(chain, i))
+		if data == nil {
+			fail SystemVerify("x509: could not export a system certificate", index: i)
+		}
+		defer releaseCF(data) //vare:vet-ignore deferblock the certificate is copied in this iteration
+		size, raw := cfDataSize(data), cfDataBytes(data)
+		if size <= 0 || raw == nil {
+			fail SystemVerify("x509: Security returned an empty certificate", index: i)
+		}
+		result[i] = bytes.Clone(darwinSlice(raw, size), context.temp)
+	}
+	if !bytes.Equal(result[0], leaf.Raw) {
+		fail SystemVerify("x509: Security returned a different leaf certificate")
+	}
+	return result
+}
+
+// packedDarwinChain holds one chain and the allocator used to parse the
+// additional certificates. The outside slice, whose first entry is chain,
+// starts at the allocation returned to the caller.
+type packedDarwinChain struct {
+	chain    []*Certificate
+	storage  mem.StackFallback
+	overflow mem.Arena
+}
+
+// packDarwinChain retains the returned certificates within the single block
+// owned by Verify's caller. A temporary backing arena lets an unexpectedly
+// large parsed certificate request a bigger block without leaking allocations.
+//
+// vet:borrow raw
+// vet:borrow leaf
+// vet:result 1 own
+func packDarwinChain(raw [][]byte, leaf *Certificate, a mem.Allocator) [][]*Certificate cant SystemVerify {
+	capacity := 4096
+	for _, der := range raw[1:] {
+		capacity += 3072 + 3*len(der)
+	}
+	var ptr *Certificate
+	const head = int(unsafe.Sizeof(packedDarwinChain{}))
+	certsSize := len(raw) * int(unsafe.Sizeof(ptr))
+	for {
+		if capacity <= 0 || capacity > int(^uint(0)>>1)-head-certsSize {
+			fail SystemVerify("x509: system certificate chain is too large")
+		}
+		block := a.Alloc(uintptr(head+certsSize+capacity), unsafe.Alignof(packedDarwinChain{}))
+		if block == nil {
+			fail SystemVerify("x509: could not allocate the system certificate chain")
+		}
+		packed := (*packedDarwinChain)(block)
+		packed.chain = darwinSlice((**Certificate)(unsafe.Add(block, head)), len(raw))
+		packed.chain[0] = leaf
+		room := darwinSlice((*byte)(unsafe.Add(block, head+certsSize)), capacity)
+		packed.overflow.Init(4096, context.temp)
+		packed.storage = mem.NewStackFallback(room, &packed.overflow)
+		for i, der := range raw[1:] {
+			cert, err := parseCertificateInto(der, &packed.storage)
+			if err != nil {
+				packed.overflow.Destroy()
+				a.Free(block)
+				fail err
+			}
+			packed.chain[i+1] = cert
+		}
+		spilled := packed.overflow.Used() != 0
+		packed.overflow.Destroy()
+		if !spilled {
+			return darwinSlice((*[]*Certificate)(block), 1)
+		}
+		a.Free(block)
+		capacity *= 2
+	}
+}
+
+// verifySystemChain verifies the leaf against the current system trust settings.
+//
+// vet:borrow leaf
+// vet:borrow opts
+// vet:result 1 own
+func verifySystemChain(leaf *Certificate, opts *VerifyOptions, a mem.Allocator) [][]*Certificate cant {
+	trust := try darwinTrust(leaf, opts)
+	defer releaseCF(trust)
+	return try verifyDarwinTrust(trust, leaf, opts, a)
+}
+
+// vet:borrow leaf
+// vet:borrow opts
+// vet:result 1 own
+func verifyDarwinTrust(trust cfRef, leaf *Certificate, opts *VerifyOptions, a mem.Allocator) [][]*Certificate cant UnknownAuthority, NoValidChains, IncompatibleUsage {
+	var failure cfRef
+	if secEvaluate(trust, &failure) == 0 {
+		const errSecNotTrusted = -67843
+		const errSecCreateChainFailed = -25318
+		status := 0
+		if failure != nil {
+			status = cfErrorCode(failure)
+			releaseCF(failure)
+		}
+		if status == errSecNotTrusted || status == errSecCreateChainFailed {
+			fail UnknownAuthority("x509: certificate signed by unknown authority")
+		}
+		fail NoValidChains("x509: macOS rejected the certificate chain", status: status)
+	}
+	raw := try darwinChainData(trust, leaf)
+	chains := try packDarwinChain(raw, leaf, a)
+	chain := chains[0]
+	if containsDistrustedSPKIHash(chain) || !policiesValid(chain, opts, context.temp) {
+		free(chains, a)
+		fail NoValidChains("x509: no valid chains built")
+	}
+	uses := opts.KeyUsages
+	if len(uses) == 0 {
+		uses = serverAuthOnly[:]
+	}
+	if !slices.Contains(uses, ExtKeyUsageAny) && !checkChainForKeyUsage(chain, uses, context.temp) {
+		free(chains, a)
+		fail IncompatibleUsage("x509: certificate specifies an incompatible key usage")
+	}
+	return chains
+}

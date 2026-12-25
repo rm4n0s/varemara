@@ -20,6 +20,7 @@ import (
 // systemHeaders are the headers of macOS with the functions that the library
 // declares with //vare:extern.
 var systemHeaders = []string{
+	"CoreFoundation/CoreFoundation.h", "Security/Security.h", "netdb.h",
 	"errno.h", "fcntl.h", "libproc.h", "poll.h", "pthread.h", "sched.h", "setjmp.h", "signal.h", "spawn.h", "stdio.h", "stdlib.h", "string.h", "time.h", "unistd.h", "dirent.h", "mach/mach.h", "mach/mach_vm.h", "mach-o/dyld.h", "net/if.h",
 	"sys/event.h", "sys/ioctl.h", "sys/mman.h", "sys/random.h", "sys/resource.h", "sys/socket.h", "sys/stat.h", "sys/time.h", "sys/utsname.h", "sys/wait.h",
 }

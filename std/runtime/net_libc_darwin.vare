@@ -48,7 +48,11 @@ func osSocket(family, kind, proto int32) (int, int) { return flagged(csocket(fam
 //
 // vet:borrow n
 func osAccept(fd int32, addr unsafe.Pointer, n *uint32) (int, int) {
-	conn, e := flagged(caccept(fd, addr, n))
+	accepted := caccept(fd, addr, n)
+	if accepted < 0 {
+		return 0, errno()
+	}
+	conn, e := flagged(accepted)
 	if e == EINVAL {
 		e = ECONNABORTED
 	}

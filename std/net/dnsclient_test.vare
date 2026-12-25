@@ -13,6 +13,7 @@ import (
 	"internal/testroutes"
 	"mem"
 	"os"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -943,7 +944,7 @@ func TestDialName(t *testing.T) {
 	}
 	r := s.start(t, "nameserver 192.0.2.1")
 	defer s.stop()
-	d := Dialer{Resolver: &r, Timeout: time.Minute}
+	d := Dialer{Resolver: &r, Timeout: 4 * time.Second}
 	port := itoa(l.laddr.Port)
 	c, err := d.Dial("tcp", JoinHostPort("server.example", port, context.temp))
 	check(t, "Dial", err)
@@ -1948,12 +1949,24 @@ func TestRoutesOfEveryAddress(t *testing.T) {
 	defer late.Free()
 	none := context.cancel
 	long := strings.Repeat("x", 200, context.temp)
+	dir := testDir(t)
+	defer removeDir(dir)
+	stale := in(dir, "s")
+	listener, err := ListenUnix("unix", &UnixAddr{stale, "unix"})
+	check(t, "ListenUnix", err)
+	listener.SetUnlinkOnClose(false)
+	listener.Free()
+	closed := closedPort(t)
+	closedAddr := closed.String(context.temp)
 	for _, token := range []*cancel.Token{none, source.Token(), late.Token()} {
 		context.cancel = token
-		for _, at := range [][2]string{{"tcp", "127.0.0.1:0"}, {"udp", "127.0.0.1:0"}, {"tcp4", "[::1]:0"}, {"tcp6", "127.0.0.1:0"}, {"udp4", "[::1]:0"}, {"udp6", "127.0.0.1:0"}, {"tcp", "192.0.2.1:0"}, {"udp", "192.0.2.1:0"},
-			{"unix", "/none/socket"}, {"unix", long}, {"unix", ""}, {"unixgram", "/none/socket"}, {"unixgram", long}, {"unixgram", ""}, {"unixpacket", "/none/socket"}, {"unixpacket", long}, {"unix", "/tmp"}, {"unixgram", "/tmp"},
+		for _, at := range [][2]string{{"tcp", closedAddr}, {"udp", "127.0.0.1:0"}, {"tcp4", "[::1]:0"}, {"tcp6", "127.0.0.1:0"}, {"udp4", "[::1]:0"}, {"udp6", "127.0.0.1:0"}, {"tcp", "192.0.2.1:0"}, {"udp", "192.0.2.1:0"},
+			{"unix", "/none/socket"}, {"unix", long}, {"unix", ""}, {"unixgram", "/none/socket"}, {"unixgram", long}, {"unixgram", ""}, {"unixpacket", "/none/socket"}, {"unixpacket", long}, {"unix", stale}, {"unix", "/tmp"}, {"unixgram", "/tmp"},
 			{"none", "127.0.0.1:0"}, {"tcp", ""}, {"tcp", "127.0.0.1"}, {"udp", "127.0.0.1:x"}} {
 			network, address := at[0], at[1]
+			if network == "unixpacket" && !unixPacketTestSupported || (network == "unix" || network == "unixgram") && address == "" && !runtime.UnixAbstract {
+				continue
+			}
 			ln, err := Listen(network, address)
 			routes.Look(err)
 			if err == nil {
@@ -1975,8 +1988,8 @@ func TestRoutesOfEveryAddress(t *testing.T) {
 			if err == nil {
 				_ = pc.Close()
 			}
-			if address == "192.0.2.1:0" {
-				continue // Dial would leave this machine
+			if address == "192.0.2.1:0" || address == "/tmp" && !runtime.UnixAbstract {
+				continue // Dial would leave this machine, or connect to a directory.
 			}
 			for how := range 3 {
 				var c Conn

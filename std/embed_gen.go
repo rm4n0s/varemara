@@ -72,7 +72,7 @@ import "embed"
 //go:embed crypto/sha512/sha512.vare
 //go:embed crypto/subtle/constant_time.vare crypto/subtle/dit.vare crypto/subtle/xor.vare
 //go:embed crypto/tls/alert.vare crypto/tls/auth.vare crypto/tls/cipher_suites.vare crypto/tls/common.vare crypto/tls/conn.vare crypto/tls/defaults.vare crypto/tls/handshake_client.vare crypto/tls/handshake_client_tls13.vare crypto/tls/handshake_messages.vare crypto/tls/handshake_server.vare crypto/tls/handshake_server_tls13.vare crypto/tls/key_agreement.vare crypto/tls/key_schedule.vare crypto/tls/prf.vare crypto/tls/tls.vare
-//go:embed crypto/x509/box.vare crypto/x509/cert_pool.vare crypto/x509/constraints.vare crypto/x509/oid.vare crypto/x509/parser.vare crypto/x509/pkcs1.vare crypto/x509/pkcs8.vare crypto/x509/root.vare crypto/x509/root_files.vare crypto/x509/sec1.vare crypto/x509/verify.vare crypto/x509/x509.vare crypto/x509/x509_string.vare
+//go:embed crypto/x509/box.vare crypto/x509/cert_pool.vare crypto/x509/constraints.vare crypto/x509/oid.vare crypto/x509/parser.vare crypto/x509/pkcs1.vare crypto/x509/pkcs8.vare crypto/x509/root.vare crypto/x509/root_darwin.vare crypto/x509/root_files.vare crypto/x509/root_platform.vare crypto/x509/sec1.vare crypto/x509/verify.vare crypto/x509/x509.vare crypto/x509/x509_string.vare
 //go:embed crypto/x509/pkix/box.vare crypto/x509/pkix/pkix.vare
 //go:embed database/sql/closemu.vare database/sql/convert.vare database/sql/ctxutil.vare database/sql/sql.vare
 //go:embed database/sql/driver/driver.vare database/sql/driver/types.vare database/sql/driver/value.vare
@@ -143,7 +143,7 @@ import "embed"
 //go:embed mime/encodedword.vare mime/grammar.vare mime/mediatype.vare mime/type.vare mime/type_unix.vare
 //go:embed mime/multipart/formdata.vare mime/multipart/multipart.vare mime/multipart/writer.vare
 //go:embed mime/quotedprintable/reader.vare mime/quotedprintable/simd.vare mime/quotedprintable/writer.vare
-//go:embed net/addrselect.vare net/dial.vare net/dnsclient.vare net/dnsconfig.vare net/hosts.vare net/ip.vare net/iprawsock.vare net/ipsock.vare net/lookup.vare net/mac.vare net/net.vare net/parse.vare net/pipe.vare net/port.vare net/sock.vare net/tcpsock.vare net/udpsock.vare net/unixsock.vare
+//go:embed net/addrselect.vare net/dial.vare net/dnsclient.vare net/dnsconfig.vare net/hosts.vare net/ip.vare net/iprawsock.vare net/ipsock.vare net/lookup.vare net/lookup_darwin.vare net/lookup_system.vare net/mac.vare net/net.vare net/parse.vare net/pipe.vare net/port.vare net/sock.vare net/sockopt_darwin.vare net/sockopt_linux.vare net/tcpsock.vare net/udpsock.vare net/unixsock.vare net/unixsock_darwin.vare net/unixsock_linux.vare
 //go:embed net/http/client.vare net/http/clone.vare net/http/cookie.vare net/http/csrf.vare net/http/filetransport.vare net/http/fs.vare net/http/header.vare net/http/http.vare net/http/http2.vare net/http/jar.vare net/http/mapping.vare net/http/method.vare net/http/pattern.vare net/http/request.vare net/http/response.vare net/http/responsecontroller.vare net/http/routing_index.vare net/http/routing_tree.vare net/http/server.vare net/http/sniff.vare net/http/status.vare net/http/transfer.vare net/http/transport.vare
 //go:embed net/http/cookiejar/jar.vare net/http/cookiejar/memory.vare net/http/cookiejar/punycode.vare net/http/cookiejar/simd.vare
 //go:embed net/http/httptest/httptest.vare net/http/httptest/recorder.vare net/http/httptest/server.vare
@@ -192,7 +192,7 @@ import "embed"
 //go:embed unsafe/unsafe.vare
 //go:embed vare/ast/ast.vare vare/ast/clone.vare vare/ast/doc.vare vare/ast/dump.vare vare/ast/walk.vare
 //go:embed vare/doc/doc.vare vare/doc/memory.vare
-//go:embed vare/load/constraint.vare vare/load/files.vare vare/load/host_amd64.vare vare/load/host_arm64.vare vare/load/load.vare vare/load/memory.vare vare/load/patterns.vare vare/load/target.vare vare/load/tests.vare
+//go:embed vare/load/constraint.vare vare/load/files.vare vare/load/host_amd64.vare vare/load/host_arm64.vare vare/load/host_darwin.vare vare/load/host_other.vare vare/load/load.vare vare/load/memory.vare vare/load/patterns.vare vare/load/target.vare vare/load/tests.vare
 //go:embed vare/mod/dir.vare vare/mod/hash.vare vare/mod/modfile.vare vare/mod/semver.vare
 //go:embed vare/parser/decl.vare vare/parser/doc.vare vare/parser/expr.vare vare/parser/memory.vare vare/parser/parser.vare vare/parser/stmt.vare vare/parser/type.vare
 //go:embed vare/printer/comments.vare vare/printer/imports.vare vare/printer/nodes.vare vare/printer/printer.vare vare/printer/simd.vare

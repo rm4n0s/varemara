@@ -45,7 +45,7 @@ target="--target=x86_64-unknown-linux-gnu -D__MM_MALLOC_H -Wno-unused-command-li
 for source in $sources; do
 	object=$out
 	case $source in
-	*/varemara-build-*/threads.c | */varemara-build-*/cpu.c) continue ;;
+	./threads.c | ./cpu.c) continue ;;
 	*/program.c) ;;
 	*) [ -n "$compile" ] || object=$out.more ;;
 	esac

@@ -1,0 +1,6 @@
+package net
+
+import "runtime"
+
+// Darwin also needs SO_REUSEPORT for multiple listeners on a multicast port.
+const multicastReusePort = runtime.SO_REUSEPORT

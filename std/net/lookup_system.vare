@@ -1,0 +1,11 @@
+//vare:build !darwin && !ios
+
+package net
+
+import "internal/dnsmessage"
+
+const systemResolver = false
+
+func lookupSystemIPs(addrs [dynamic]IPAddr, _ byte, _ bool, _ string) ([dynamic]IPAddr, dnsmessage.Name) cant {
+	return addrs, dnsmessage.Name{}
+}

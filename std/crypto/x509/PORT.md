@@ -1,10 +1,10 @@
 # `crypto/x509`, ported
 
-Source: Go 1.27.3, `reference/go/src/crypto/x509` (`x509.go`, `parser.go`, `verify.go`, `constraints.go`, `cert_pool.go`, `root.go`, `root_unix.go`, `root_linux.go`, `pkcs1.go`, `pkcs8.go`, `sec1.go`, `oid.go`, `x509_string.go`, and the tests that the table at the end names), BSD 3-Clause, see `third_party/go/LICENSE`. The files `testdata/policy_*.pem` and the cases that use them are BoringSSL's, taken by Go: see `third_party/boringssl/LICENSE`.
+Source: Go 1.27.3, `reference/go/src/crypto/x509` (`x509.go`, `parser.go`, `verify.go`, `constraints.go`, `cert_pool.go`, `root.go`, `root_unix.go`, `root_linux.go`, `root_darwin.go`, `pkcs1.go`, `pkcs8.go`, `sec1.go`, `oid.go`, `x509_string.go`, and the tests that the table at the end names), BSD 3-Clause, see `third_party/go/LICENSE`. The files `testdata/policy_*.pem` and the cases that use them are BoringSSL's, taken by Go: see `third_party/boringssl/LICENSE`.
 
 Ported from audited code; this port itself has not been audited.
 
-What reads and verifies: certificates and revocation lists, chains with name constraints, policies, key usages and host names, pools of certificates and the roots of a Linux system, private and public keys, and signatures. A part of Go's package: what makes certificates, requests, lists and the encodings of keys is not here (SPEC §19).
+What reads and verifies: certificates and revocation lists, chains with name constraints, policies, key usages and host names, pools of certificates, Linux system roots and macOS trust settings, private and public keys, and signatures. A part of Go's package: what makes certificates, requests, lists and the encodings of keys is not here (SPEC §19).
 
 `go run ./cmd/portcheck crypto/x509` prints nothing for this package.
 
@@ -63,7 +63,11 @@ The texts of errors are constant in Varemara (SPEC §9.2). Where Go's text has a
 | `NotAuthorizedToSign`, `Expired`, `CANotAuthorizedForThisName`, `TooManyIntermediates`, `IncompatibleUsage`, `NameMismatch`, `NoValidChains`, `UnhandledCriticalExtension` | the reasons of `CertificateInvalidError`: tags of the same names |
 | `NameConstraintsWithoutSANs`, `UnconstrainedName`, `TooManyConstraints`, `CANotAuthorizedForExtKeyUsage` | reasons that Go 1.27.3 no longer returns |
 
-The roots of other systems (`root_bsd.go`, `root_darwin.go`, `root_windows.go` and the rest) and the verifier of a platform are not ported.
+## System trust on macOS
+
+`SystemCertPool` represents the system trust settings. `Verify` uses the Security and CoreFoundation frameworks to build and check a chain for that pool. With `SSL_CERT_FILE` or `SSL_CERT_DIR` set, it uses the configured certificate files. Explicit roots added to a system pool are tried if the system rejects the chain. Callers still set the verification time, server name and key usages through `VerifyOptions`.
+
+The Darwin tests exercise a locally trusted chain, an expired chain, an untrusted chain and allocation failures. Each test configures its own trust object and leaves the keychain untouched. The checked-in fixtures are public certificates with a fixed verification date.
 
 ## Errors and their tags
 
@@ -100,9 +104,9 @@ Name constraints have no tags: `checkChainConstraints` returns a text, "" for no
 
 - `ParseCertificate` and `ParseRevocationList` allocate one arena over `a`, which `Free` of the result destroys. Every slice, string and pointer in it is good until then.
 - `ParseCertificates` allocates an arena for each certificate and the list: `Free` each, then `free(list, a)`.
-- `Verify` allocates the chains, one block of `a`: `free(chains, a)`. The certificates in them are the one that was verified and the ones of the pools. What it needs while it runs is in an arena of its own.
+- `Verify` allocates the chains, one block of `a`: `free(chains, a)`. A chain from the portable verifier borrows the certificate that was verified and the certificates of the pools. For a chain from the macOS trust verifier, the returned block also owns the parsed certificates. What it needs while it runs is in an arena of its own.
 - A `CertPool` is freed with `Free`, with the certificates that it parsed. `Clone` and `SystemCertPool` share the certificates, and have lists of their own to free.
-- The roots of the system are read once, from the heap, and stay until the program ends.
+- The certificate roots loaded from files are read once, from the heap, and stay until the program ends. On macOS, the calls to the Security framework release the trust objects when verification ends.
 - A key of `ParsePKCS1PrivateKey` or `ParsePKCS1PublicKey` is freed with its `Free`; one of `ParsePKCS8PrivateKey` with `FreePrivateKey`, one of `ParsePKIXPublicKey` with `FreePublicKey`. No `Free` overwrites a key.
 - `ParseECPrivateKey` does not allocate. `CheckSignature`, `CheckSignatureFrom` and `VerifyHostname` keep nothing.
 - `CertPool.AppendCertsFromPEM` allocates from the allocator of the pool.

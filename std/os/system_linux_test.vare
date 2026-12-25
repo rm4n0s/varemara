@@ -28,3 +28,12 @@ var (
 	routeOfNewSlash  route = Create->OpenFile.Failed
 	routeOfFileSlash route = MkdirAll->Mkdir.Exist
 )
+
+func checkRelativeXDG(t *testing.T) {
+	if _, err := UserCacheDir(); err == nil || !err.HasRoute(UserCacheDir.Relative) || text(err, "path") != "some-dir" {
+		t.Errorf("UserCacheDir: %v", err)
+	}
+	if _, err := UserConfigDir(); err == nil || !err.HasRoute(UserConfigDir.Relative) || text(err, "path") != "some-dir" {
+		t.Errorf("UserConfigDir: %v", err)
+	}
+}

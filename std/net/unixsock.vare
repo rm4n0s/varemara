@@ -205,6 +205,7 @@ func (c *UnixConn) ReadMsgUnix(b, oob []byte) (n, oobn, flags int, addr *UnixAdd
 	d := datagram{message: true, oob: oob}
 	one := conn{of: &c.conn, call: &d}
 	n, _ = try one.ReadFrom(b)
+	setReadMsgCloseOnExec(oob[:d.oobn])
 	if c.state.keep(&d.from, c.conn.net) != nil {
 		addr = &c.state.unix
 	}
