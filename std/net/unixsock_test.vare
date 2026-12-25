@@ -39,6 +39,34 @@ func exists(name string) bool {
 	return err == nil
 }
 
+// A peer can send its data and close before the listener accepts it.
+func TestAcceptClosedUnixPeer(t *testing.T) {
+	dir := testDir(t)
+	defer removeDir(dir)
+	addr := UnixAddr{Name: in(dir, "s"), Net: "unix"}
+	l, err := ListenUnix("unix", &addr)
+	check(t, "ListenUnix", err)
+	defer l.Free()
+	client, err := DialUnix("unix", nil, &addr)
+	check(t, "DialUnix", err)
+	defer client.Free()
+	_, err = client.Write([]byte{'a'})
+	check(t, "Write", err)
+	err = client.Close()
+	check(t, "Close", err)
+	err = l.SetDeadline(time.Now().Add(2 * time.Second))
+	check(t, "SetDeadline", err)
+	server, err := l.AcceptUnix()
+	check(t, "AcceptUnix", err)
+	defer server.Free()
+	err = server.SetReadDeadline(time.Now().Add(2 * time.Second))
+	check(t, "SetReadDeadline", err)
+	var b [1]byte
+	if n, err := server.Read(b[:]); n != 1 || b[0] != 'a' || err != nil {
+		t.Errorf("Read after peer closed: %d bytes %q, %v", n, b[:], err)
+	}
+}
+
 // A thread that waits for another thread's read of the same socket looks at its
 // own token.
 func TestUnixCancelBehindAnother(t *testing.T) {

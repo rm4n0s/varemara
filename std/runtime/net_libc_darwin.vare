@@ -24,16 +24,16 @@ func cifNametoindex(name *byte) uint32
 //vare:stack 4096
 func cifIndextoname(index uint32, name *byte) *byte
 
-// flagged gives the new socket fd its flags: it does not block, it is not for the
-// programs that this one starts, and a send to nobody makes no signal. It closes the
-// socket when it cannot.
-func flagged(fd int32) (int, int) {
+// flagged makes a socket nonblocking and close-on-exec. New sockets also
+// suppress SIGPIPE. Accepted sockets inherit SO_NOSIGPIPE from the listener.
+// A failure closes the descriptor.
+func flagged(fd int32, setNoSigpipe bool) (int, int) {
 	if fd < 0 {
 		return 0, errno()
 	}
 	one := int32(1)
 	if cfcntl(fd, F_SETFD, FD_CLOEXEC) < 0 || cfcntl(fd, F_SETFL, O_NONBLOCK) < 0 ||
-		csetsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, unsafe.Pointer(&one), 4) < 0 {
+		setNoSigpipe && csetsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, unsafe.Pointer(&one), 4) < 0 {
 		e := errno()
 		cclose(fd)
 		return 0, e
@@ -41,22 +41,16 @@ func flagged(fd int32) (int, int) {
 	return int(fd), 0
 }
 
-func osSocket(family, kind, proto int32) (int, int) { return flagged(csocket(family, kind, proto)) }
+func osSocket(family, kind, proto int32) (int, int) {
+	return flagged(csocket(family, kind, proto), true)
+}
 
-// osAccept takes a connection. One that the other side has given up already refuses
-// SO_NOSIGPIPE with EINVAL: that is a connection that was aborted.
+// osAccept preserves data sent by a peer that closed before the accept.
+// Setting SO_NOSIGPIPE again on such a socket can fail with EINVAL.
 //
 // vet:borrow n
 func osAccept(fd int32, addr unsafe.Pointer, n *uint32) (int, int) {
-	accepted := caccept(fd, addr, n)
-	if accepted < 0 {
-		return 0, errno()
-	}
-	conn, e := flagged(accepted)
-	if e == EINVAL {
-		e = ECONNABORTED
-	}
-	return conn, e
+	return flagged(caccept(fd, addr, n), false)
 }
 
 // osInterfaceIndex returns the number of the network interface with the name, which
