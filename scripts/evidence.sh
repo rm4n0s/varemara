@@ -87,6 +87,10 @@ check-faults     1200  -                                 scripts/check-faults.sh
 strict-c          660  -                                 scripts/strict-c.sh
 	quick: go test -json -count=1 -timeout 0 ./internal/e2e -run "^TestRun\$/^programs\$/^($programs)\$" -args -strict-only > "$work/strict.json"; scripts/strict-c.sh -from "$work/strict.json"
 strict-rules      240  -                                 go test -v -count=1 -timeout 0 ./internal/e2e -run '^(TestStrictC|TestCheckedC)$'
+macos-c           180  macos,clang                       go test -v -count=1 -timeout 0 ./internal/cgen -run '^TestSystem(Functions|Names|Numbers|Structs)$' && go test -v -count=1 -timeout 0 ./internal/e2e -run '^(TestLibraries|TestTwoLibrariesOnMac|TestLibraryOfBothProcessors|TestStrictRelease|TestCheckedRelease)$' && "$work/bin/varemara" test -backend c std/...
+	quick: go test -v -count=1 -timeout 0 ./internal/cgen -run '^TestSystem(Functions|Names|Numbers|Structs)$' && "$work/bin/varemara" test -backend c std/net/http/httptest
+macos-intel        60  macos,clang                       go test -v -count=1 -timeout 0 ./internal/build -run '^TestBothProcessorsOfMac$' && go test -v -count=1 -timeout 0 ./internal/e2e -run '^TestLibrariesIntelMac$'
+	quick: go test -v -count=1 -timeout 0 ./internal/build -run '^TestBothProcessorsOfMac$'
 profile-std       120  -                                 scripts/profile-std.sh -check
 stack              60  -                                 go test -v -count=1 -timeout 0 ./internal/profile ./internal/build ./internal/e2e ./cmd/varemara -run 'Stack'
 flow               30  -                                 go test -v -count=1 -timeout 0 ./internal/build ./cmd/varemara -run '^TestFlow'
@@ -166,6 +170,7 @@ missing() {
 	for need in ${1//,/ }; do
 		case $need in
 		-) ;;
+		macos) [ "$(uname -s)" = Darwin ] || { echo "needs macOS and the Apple SDK" && return; } ;;
 		memory-limit)
 			# What mutants.sh holds a change to: a control group on Linux, ulimit on a Mac.
 			if on_linux; then
