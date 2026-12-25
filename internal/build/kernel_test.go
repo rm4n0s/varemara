@@ -98,7 +98,7 @@ var processorConsts = map[string]map[string]string{
 var layerConsts = []string{"mremapMayMove", "futexWaitPrivate", "futexWakePrivate"}
 
 // ownConsts are the constants of the files of numbers that C does not have.
-var ownConsts = []string{"SignalCount", "signalNotifiable"}
+var ownConsts = []string{"SignalCount", "signalNotifiable", "signalDropped", "signalStays", "profileStays"}
 
 // nameOfC is a name that a constant has in the headers too: O_RDONLY, SIGHUP,
 // SYS_openat.

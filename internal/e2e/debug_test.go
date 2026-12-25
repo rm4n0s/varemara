@@ -595,10 +595,12 @@ func TestDebugMac(t *testing.T) {
 						t.Fatalf("main.vare has no function %s", name)
 					}
 					want = heads[i]
-				} else if want.first, err = strconv.Atoi(place[1]); err != nil {
-					t.Fatal(err)
 				} else {
-					want.last = want.first
+					line, err := strconv.Atoi(place[1])
+					if err != nil {
+						t.Fatal(err)
+					}
+					want.first, want.last = line, line
 				}
 				args, wants = append(args, "-o", "breakpoint set "+ask), append(wants, want)
 			}
