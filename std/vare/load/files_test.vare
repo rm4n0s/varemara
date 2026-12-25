@@ -1,7 +1,6 @@
 package load
 
 import (
-	"cpu"
 	"strings"
 	"testing"
 	"vare/scanner"
@@ -9,15 +8,6 @@ import (
 
 // The tests of the choice of the files (files.vare, target.vare). The one of the compiler that asks both loaders for the
 // same directories is internal/frontcompat.TestFiles.
-
-// machine returns the processor that the tests run on, asked of the processor and not of the package: every one of
-// arm64 that Linux runs on has NEON, and no other has it.
-func machine() string {
-	if cpu.Has(cpu.NEON) {
-		return "arm64"
-	}
-	return "amd64"
-}
 
 // TestWants checks which files belong to a build for a target, by the endings of their names (SPEC §23.2).
 // covers: VR-3286 VR-3287 VR-3288 VR-3289 VR-3290
@@ -37,7 +27,7 @@ func TestWants(t *testing.T) {
 		{"ios/arm64", "", "a a_libc a_hosted b_darwin b_ios c_arm64 d_libc_darwin d_hosted_ios_arm64 g_unix linux g_linux_x g_windows"},
 		{"ios-simulator/arm64", "", "a a_libc a_hosted b_darwin b_ios c_arm64 d_libc_darwin d_hosted_ios_arm64 g_unix linux g_linux_x g_windows"},
 		{"freestanding/amd64", "", "a a_freestanding c_amd64 g_unix linux g_linux_x g_windows"},
-		{"", LayerFreestanding, cat("a a_freestanding c_", machine(), " g_unix linux g_linux_x g_windows")},
+		{"", LayerFreestanding, cat("a a_freestanding c_", hostProcessor, " g_unix linux g_linux_x g_windows")},
 	}
 	for _, tt := range tests {
 		target := targetOf(tt.target, tt.layer)
@@ -133,7 +123,7 @@ func TestParseTarget(t *testing.T) {
 			t.Errorf("%s: %s/%s with the layer %s", name, target.System, target.Processor, target.Layer)
 		}
 	}
-	if host, err := ParseTarget(""); err != nil || host.System != hostSystem || host.Processor != machine() {
+	if host, err := ParseTarget(""); err != nil || host.System != hostSystem || host.Processor != hostProcessor {
 		t.Errorf("no target: %s/%s", host.System, host.Processor)
 	}
 	for _, name := range [...]string{"plan9/mips", "linux", "Linux/amd64", "linux/arm64/x"} {
@@ -178,7 +168,7 @@ func TestLoadTarget(t *testing.T) {
 	if hostSystem == "darwin" {
 		own, library = "main.vare main_darwin.vare", "q_darwin.vare"
 	}
-	if machine() == "arm64" {
+	if hostProcessor == "arm64" {
 		library = cat("q_arm64.vare ", library)
 	}
 	for _, tt := range []struct{ target, own, library string }{

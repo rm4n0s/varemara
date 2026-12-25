@@ -95,23 +95,31 @@ func realDir(work string) (string, error) {
 	return real, nil
 }
 
-// sanitizeStack is the stack of the main thread, and the least one of another
-// thread, of a program for macOS with the address sanitizer, in bytes: twice the
-// 8 MB of any other program, and a whole number of pages of both processors.
-const sanitizeStack = 16 << 20
+// Darwin C builds reserve more stack when the generated frames are larger.
+// Strict C keeps more temporaries, and the address sanitizer adds red zones.
+// Both sizes are whole pages on each processor.
+const (
+	sanitizeStack = 16 << 20
+	strictStack   = 32 << 20
+)
 
-// mainStackFlags returns the flags with which the linker of macOS gives the main
-// thread of a program its stack. The address sanitizer of Apple's clang puts so
-// much room around the variables of a function that code which calls itself for
-// each level of its data fills 8 MB where the same program on Linux does not:
-// encoding/json does for a struct with 9999 levels. The size stands in the
-// program, so "ulimit -s" has no say in it. The stack of the other threads is in
-// threads.c (writeC).
-func mainStackFlags(mode string) []string {
-	if mode != ModeSanitize {
+func darwinStackSize(addressSanitizer, strict bool) int {
+	if strict {
+		return strictStack
+	}
+	if addressSanitizer {
+		return sanitizeStack
+	}
+	return 0
+}
+
+// mainStackFlags records the main thread’s stack size in the Mach-O executable.
+// Threads started by the runtime get the same minimum from threads.c.
+func mainStackFlags(size int) []string {
+	if size == 0 {
 		return nil
 	}
-	return []string{fmt.Sprintf("-Wl,-stack_size,%#x", sanitizeStack)}
+	return []string{fmt.Sprintf("-Wl,-stack_size,%#x", size)}
 }
 
 // hasLines reports whether the C compiler writes debug information with the

@@ -145,9 +145,8 @@ func TestMinOS(t *testing.T) {
 	}
 }
 
-// TestSanitizeStack: the threads of a program for macOS, the main one and the
-// others, have more stack than 8 MB when the program is built with the address
-// sanitizer, and only then.
+// TestSanitizeStack checks the main thread and runtime thread stacks of
+// macOS C programs with strict C and the address sanitizer.
 func TestSanitizeStack(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skipf("the test reads a program for macOS, and this machine is %s", runtime.GOOS)
@@ -162,13 +161,18 @@ func TestSanitizeStack(t *testing.T) {
 		{"release", Options{Release: true}, 0},
 		{"threads", Options{Threads: true}, 0},
 		{"sanitizers", Options{Sanitize: true}, sanitizeStack},
-		{"sanitizers, strict C", Options{Sanitize: true, StrictC: true}, sanitizeStack},
+		{"strict C", Options{StrictC: true}, strictStack},
+		{"checked C", Options{Checked: true}, strictStack},
+		{"sanitizers, strict C", Options{Sanitize: true, StrictC: true}, strictStack},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			opts := tt.opts
 			opts.Dir, opts.Output, opts.CC, opts.Backend = dir, filepath.Join(t.TempDir(), "program"), hosttest.OpenCC(t, "clang"), BackendC
 			opts.Keep = t.TempDir()
+			if opts.Checked {
+				opts.Validator, opts.Version = validatorOf(t, saysShown), testVersion
+			}
 			res, err := Build(opts)
 			if err != nil {
 				t.Fatal(err)

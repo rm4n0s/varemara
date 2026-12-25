@@ -557,7 +557,8 @@ func Build(opts Options) (*Result, error) {
 			ask.object = libraryObject(opts, work)
 		}
 	} else if isMac(target) {
-		symbols, err = opts.linkMac(cc, work, flags, mainStackFlags(mode), srcs)
+		size := darwinStackSize(mode == ModeSanitize, opts.StrictC || opts.Checked)
+		symbols, err = opts.linkMac(cc, work, flags, mainStackFlags(size), srcs)
 		defer symbols.discard()
 	} else {
 		err = RunCC(ctx, work, cc, flags, srcs, opts.out.Temp, work)
@@ -857,8 +858,8 @@ func writeC(dir string, prog *lower.Program, apart bool, opts cgen.Options) ([]s
 		if opts.StrictC {
 			text = cgen.StrictThreads(prog)
 		}
-		if opts.Sanitizer == cgen.Address && opts.SymbolPrefix != "" { // for macOS
-			text = cgen.WithThreadStack(text, sanitizeStack)
+		if size := darwinStackSize(opts.Sanitizer == cgen.Address, opts.StrictC || opts.Checked); opts.SymbolPrefix != "" && size != 0 {
+			text = cgen.WithThreadStack(text, size)
 		}
 		if err := writeText(TagThreadsWriteFailed, threads, []byte(text)); err != nil {
 			return nil, err

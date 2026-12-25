@@ -4462,6 +4462,7 @@ M27 to M33 are done when these steps start. So a step here that changes the lang
    - `JumpSave` is `setjmp` there, and `Jump` is `longjmp`. `longjmp` sets the signal mask of the thread from the buffer, where `_setjmp` stores none: after a `Fatalf` the mask is whatever lay there. `_longjmp`, which leaves the mask alone, crashes under the thread sanitizer after many jumps.
    - A `write` of 2 GB or more fails with `EINVAL` and writes nothing, so `osWrite` asks for less at a time, as `std/os` does (`maxRW`). `read`, `pwrite`, `send` and `recv` refuse such a number too: `std/internal/netfd` asks for 1 GB of a stream at most (`maxRW`), as Go does (`internal/poll/fd_unix.go`).
 4. Building: Apple's clang, `-min-os`, both processors (`-arch`); the sanitizers that it has.
+   Strict and checked C use a 32 MiB stack on macOS. This leaves room for the deep nesting tests of `vare/printer` and `vare/types`. Other address-sanitized C builds use 16 MiB.
 5. The waiting of `sync` over the table of mutexes of the C library layer (§16.6), since macOS has no public call for it on the versions of P52.
 **Tests:** the test programs of M3 to M12 through C on the Mac, plain, with the sanitizers and with the optimizer; the tests of `os`, `time`, `sync`, `thread`, `mem`.
 
