@@ -1,6 +1,9 @@
 package os
 
-import "runtime"
+import (
+	"runtime"
+	"testing"
+)
 
 // What the tests of this package expect of Linux, where the systems differ.
 

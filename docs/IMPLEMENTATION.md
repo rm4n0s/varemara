@@ -4480,6 +4480,7 @@ What a Mac says (macOS 27.2 on arm64, measured on 2026-12-25):
 - `std/net` uses `getaddrinfo` with the macOS resolver settings. An explicit DNS transport or a cancellation token selects the DNS client that can interrupt a pending lookup. On Darwin, receiving Unix descriptors sets `FD_CLOEXEC` on the received descriptors, and multicast listeners set `SO_REUSEPORT` so two sockets can share a multicast port.
 - `std/crypto/x509` evaluates system pools with Security and CoreFoundation. The tests use a fixed certificate chain and trust object, and the HTTP test server exercises TLS and HTTP/2 over loopback. `-strict-c -sanitize` and `-checked` pass the targeted trust tests.
 - The loader in Varemara selects the host's Darwin files by default. `TestTypesOfPrograms` and `TestTypesLoad` agree with the Go compiler on the programs they compare.
+- `varemara test -backend c std/...` passed all 182 packages that have tests. The `net`, `crypto/x509` and `net/http/httptest` packages also passed through Rosetta.
 
 ### 50.4 Libraries, the Intel processor, the end of the milestone
 **Goal:** macOS through C is complete.

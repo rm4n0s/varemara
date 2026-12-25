@@ -282,7 +282,8 @@ type reproWay struct {
 // them in the second, and calls same for each with what the two builds left.
 // The programs of the second place are so built minutes after those of the first.
 // arch is the processor that the module of writeReproModules is built for.
-func repro(t *testing.T, compiler, arch string, ways []reproWay, same func(t *testing.T, program string, way reproWay, places []place, compiler string, flags []string, got [2]map[string]string)) {
+// hostC uses the host C compiler and skips fixtures that need Linux headers.
+func repro(t *testing.T, compiler, arch string, ways []reproWay, hostC bool, same func(t *testing.T, program string, way reproWay, places []place, compiler string, flags []string, got [2]map[string]string)) {
 	places := reproPlaces(t)
 	programs := reproPrograms(t, arch, places)
 	first := make([]map[string]string, len(programs)*len(ways))
@@ -296,6 +297,9 @@ func repro(t *testing.T, compiler, arch string, ways []reproWay, same func(t *te
 					}
 					t.Run(name+"/"+way.name, func(t *testing.T) {
 						t.Parallel()
+						if hostC {
+							needLinuxC(t, name)
+						}
 						flags := append(slices.Clone(way.flags), programs[name]...)
 						files := p.build(t, compiler, name, way.keep, flags...)
 						if i == 0 {
@@ -344,7 +348,7 @@ func TestReproNative(t *testing.T) {
 		{name: "cover", flags: with("-covermode", "mcdc"), only: []string{"modules", "example-service"}},
 		{name: "arm64", flags: []string{"-backend", "native", "-target", "linux/arm64"}, only: []string{"3.5-wrap", "4.3-type-switch", "5.4-maps", "7.4-metadata", "16.3-asm"}},
 	}
-	repro(t, testutil.BuildLinuxCompiler(t), "amd64", ways, func(t *testing.T, program string, way reproWay, places []place, compiler string, flags []string, got [2]map[string]string) {
+	repro(t, testutil.BuildLinuxCompiler(t), "amd64", ways, false, func(t *testing.T, program string, way reproWay, places []place, compiler string, flags []string, got [2]map[string]string) {
 		if names := differing(got); len(names) > 0 {
 			t.Errorf("the two builds differ: %s", strings.Join(names, ", "))
 		}
@@ -377,7 +381,7 @@ func TestReproC(t *testing.T) {
 			reproWay{name: cc + "-checked", keep: true, flags: append(slices.Clone(c), "-checked"), only: []string{"17.2-callback", "9.4-counter"}},
 		)
 	}
-	repro(t, testutil.BuildCompiler(t), runtime.GOARCH, ways, func(t *testing.T, program string, way reproWay, places []place, compiler string, flags []string, got [2]map[string]string) {
+	repro(t, testutil.BuildCompiler(t), runtime.GOARCH, ways, true, func(t *testing.T, program string, way reproWay, places []place, compiler string, flags []string, got [2]map[string]string) {
 		names := differing(got)
 		if len(names) == 0 {
 			return

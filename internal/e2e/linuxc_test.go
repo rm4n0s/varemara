@@ -45,7 +45,14 @@ target="--target=x86_64-unknown-linux-gnu -D__MM_MALLOC_H -Wno-unused-command-li
 for source in $sources; do
 	object=$out
 	case $source in
-	./threads.c | ./cpu.c) continue ;;
+	./threads.c | ./cpu.c | */varemara-build-*/threads.c | */varemara-build-*/cpu.c)
+		# An individual compile still needs an object. The link simulation
+		# discards it and keeps only the generated program object.
+		if [ -n "$compile" ]; then
+			printf '%s\n' 'extern void unused_probe(void);' | clang $target "$@" -O0 -x c -c -o "$object" - || exit
+		fi
+		continue
+		;;
 	*/program.c) ;;
 	*) [ -n "$compile" ] || object=$out.more ;;
 	esac
