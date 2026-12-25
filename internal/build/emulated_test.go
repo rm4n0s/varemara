@@ -45,7 +45,7 @@ func probedLibrary(t *testing.T, tested ...string) string {
 			}
 		}
 	}
-	file := filepath.Join(dir, "runtime", "profile_sys_linux.vare")
+	file := filepath.Join(dir, "runtime", "profile_vm_sys_linux.vare")
 	data, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)
