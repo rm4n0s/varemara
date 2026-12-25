@@ -116,7 +116,7 @@ func TestCompilerOfABuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := (&Options{CC: small}).compiler(risc)
-	wantError(t, err, TagWrongCompiler, "Options.compiler.WrongCompiler")
+	wantError(t, err, TagWrongCompiler, "Options.compiler->Compiler.writesFor.WrongCompiler")
 	t.Setenv(SysrootVariableRISCV64, "")
 	if _, err := (&Options{}).compiler(risc); err == nil || !strings.Contains(err.Error(), SysrootVariableRISCV64) {
 		t.Errorf("a build for RISC-V without a sysroot: %v", err)
