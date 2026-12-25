@@ -8673,6 +8673,8 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 
 **What I chose.** The script is there and tested (`TestReproHashes` writes a file, compares it, and finds a program that is another one), and the file is not. The last step on Linux writes it as its last change. Its first line then names the commit before it, with "(with changes)": the hash of a commit cannot stand in it.
 
+**Update on 2026-12-25 (step 50.1).** `TestTwoProcessors` passed on the Mac. The pinned `testdata/repro/linux.sha256` from step 49.4 is still missing, so the Linux-to-Mac comparison and step 50.1 remain open. The local `codex/macos-integration` branch holds the macOS work in progress.
+
 **If you choose otherwise.** `scripts/repro-hashes.sh` and a commit of the file, at any time.
 
 ## 1292. How the changes of the generator for arm64 were run (2026-12-24, step 36.8)
