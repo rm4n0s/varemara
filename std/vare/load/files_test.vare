@@ -133,7 +133,7 @@ func TestParseTarget(t *testing.T) {
 			t.Errorf("%s: %s/%s with the layer %s", name, target.System, target.Processor, target.Layer)
 		}
 	}
-	if host, err := ParseTarget(""); err != nil || host.System != "linux" || host.Processor != machine() {
+	if host, err := ParseTarget(""); err != nil || host.System != hostSystem || host.Processor != machine() {
 		t.Errorf("no target: %s/%s", host.System, host.Processor)
 	}
 	for _, name := range [...]string{"plan9/mips", "linux", "Linux/amd64", "linux/arm64/x"} {
@@ -170,18 +170,22 @@ func TestLoadTarget(t *testing.T) {
 		"main_android.vare", "package main\n",
 		"main_darwin.vare", "package main\n",
 		"std/q/q_arm64.vare", "package q\n",
+		"std/q/q_darwin.vare", "package q\n",
 		"std/q/q_linux.vare", "package q\n",
 	)
 	defer tr.remove()
-	library := "q_linux.vare"
+	own, library := "main.vare", "q_linux.vare"
+	if hostSystem == "darwin" {
+		own, library = "main.vare main_darwin.vare", "q_darwin.vare"
+	}
 	if machine() == "arm64" {
-		library = "q_arm64.vare q_linux.vare"
+		library = cat("q_arm64.vare ", library)
 	}
 	for _, tt := range []struct{ target, own, library string }{
-		{"", "main.vare", library},
+		{"", own, library},
 		{"linux/amd64", "main.vare", "q_linux.vare"},
 		{"android/arm64", "main.vare main_android.vare", "q_arm64.vare q_linux.vare"},
-		{"darwin/arm64", "main.vare main_darwin.vare", "q_arm64.vare"},
+		{"darwin/arm64", "main.vare main_darwin.vare", "q_arm64.vare q_darwin.vare"},
 	} {
 		set := scanner.NewSet()
 		diags := scanner.NewDiagnostics()

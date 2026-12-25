@@ -4475,6 +4475,12 @@ M27 to M33 are done when these steps start. So a step here that changes the lang
 4. The column for macOS in `std/README.md`.
 **Tests:** `varemara test std/...` on the Mac through C; TLS to the test server on the loopback address with a certificate that the test trusts; the tests that Go skips on macOS are skipped with Go's reason.
 
+What a Mac says (macOS 27.2 on arm64, measured on 2026-12-25):
+
+- `std/net` uses `getaddrinfo` with the macOS resolver settings. An explicit DNS transport or a cancellation token selects the DNS client that can interrupt a pending lookup. On Darwin, receiving Unix descriptors sets `FD_CLOEXEC` on the received descriptors, and multicast listeners set `SO_REUSEPORT` so two sockets can share a multicast port.
+- `std/crypto/x509` evaluates system pools with Security and CoreFoundation. The tests use a fixed certificate chain and trust object, and the HTTP test server exercises TLS and HTTP/2 over loopback. `-strict-c -sanitize` and `-checked` pass the targeted trust tests.
+- The loader in Varemara selects the host's Darwin files by default. `TestTypesOfPrograms` and `TestTypesLoad` agree with the Go compiler on the programs they compare.
+
 ### 50.4 Libraries, the Intel processor, the end of the milestone
 **Goal:** macOS through C is complete.
 **Read:** SPEC §23.1, §23.3, §22.4, §22.11; step 34.5.
@@ -4498,6 +4504,8 @@ What a Mac says (macOS 27.2 on arm64, Apple's clang 21, measured on 2026-12-24 w
 - What the native backend writes for x86-64 runs through the translator too, when it calls no system: the tests of `internal/native`, and the freestanding programs of `internal/build` (`TestFreestanding`, `TestFreestandingInit`, `TestFreestandingThreads`), are written as object files for macOS by `obj.WriteMachO`, linked with a start in C, and give the results that they give on Linux.
 - One command of the documents for users is GNU's alone: `/usr/bin/time -f "..."` in `docs/GUIDE.md` ("What the history costs") ends on a Mac with `illegal option -- f`, and nothing is measured. `/usr/bin/time -l varemara test ...` is the one there: the time is in its first line, and `maximum resident set size` is the peak in bytes, not KB. `sha256sum -c` of SPEC §22.13 is in step 51.3.
 **Tests:** the library tests of step 34.5 on the Mac; every test program for both processors.
+
+`scripts/evidence.sh -quick -only "macos-c macos-intel"` passes on Apple silicon. The full `macos-c` row checks the SDK, libraries, strict and checked C, and `std/...`. The `macos-intel` row builds both CPU targets and checks the Intel libraries. The test binary runs through Rosetta where it is installed.
 
 ## M51: Native: macOS
 

@@ -2,8 +2,8 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-// Ported from Go 1.27.3, src/crypto/x509/root_darwin.go and
-// src/crypto/x509/internal/macos.
+// Ported to Varemara from Go 1.27.3, src/crypto/x509/root_darwin.go.
+// The framework APIs follow src/crypto/x509/internal/macos.
 
 //vare:link -framework Security -framework CoreFoundation
 package x509

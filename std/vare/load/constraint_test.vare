@@ -320,11 +320,11 @@ func TestLines(t *testing.T) {
 		tests bool
 		want  string
 	}{
-		{Config{Std: std}, false, "a.vare c_linux.vare"},
-		{Config{Std: std, Tags: []string{"fast"}}, false, "a.vare b.vare c_linux.vare"},
+		{Config{Std: std, Target: "linux/amd64"}, false, "a.vare c_linux.vare"},
+		{Config{Std: std, Target: "linux/amd64", Tags: []string{"fast"}}, false, "a.vare b.vare c_linux.vare"},
 		{Config{Std: std, Target: "android/arm64"}, false, "a.vare"},
 		{Config{Std: std, Target: "darwin/arm64", Test: true}, false, "a.vare d.vare"},
-		{Config{Std: std}, true, "a.vare c_linux.vare d.vare f_test.vare"},
+		{Config{Std: std, Target: "linux/amd64"}, true, "a.vare c_linux.vare d.vare f_test.vare"},
 	} {
 		got := load(&tt.conf, "p", tt.tests)
 		if got.files("m/p") != tt.want || got.text() != "" {

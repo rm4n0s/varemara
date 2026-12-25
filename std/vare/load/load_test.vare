@@ -78,11 +78,11 @@ type loaded struct {
 }
 
 // load loads the package at path inside the tree, with the standard library in the
-// directory std of the tree when std is not empty, and the layer given.
-func (tr *tree) load(path, std, layer string) loaded {
+// directory std of the tree when std is not empty, and the layer and target given.
+func (tr *tree) load(path, std, layer string, target string = "") loaded {
 	set := scanner.NewSet()
 	diags := scanner.NewDiagnostics()
-	conf := Config{Layer: layer}
+	conf := Config{Layer: layer, Target: target}
 	if std != "" {
 		conf.Std = tr.in(std)
 	} else {
@@ -273,7 +273,7 @@ func TestLoadFiles(t *testing.T) {
 		t.Errorf("main does not import the package that was loaded")
 	}
 
-	sys := tr.load("", "", LayerSys)
+	sys := tr.load("", "", LayerSys, "linux/amd64")
 	if want := "a.vare b.vare d_sys_linux.vare"; sys.files("example.org/m/util") != want {
 		t.Errorf("sys files = %q, want %q", sys.files("example.org/m/util"), want)
 	}
