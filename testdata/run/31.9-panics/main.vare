@@ -140,6 +140,9 @@ func main() {
 	for _, c := range cases {
 		cmd := exec.Command(os.Args[0], c.name)
 		var out strings.Builder
+		// The runtime writes long panics in pieces. Reserve room for the longest
+		// report so that pipe read boundaries do not change allocator coverage.
+		out.Grow(4096)
 		cmd.Stderr = &out
 		if err := cmd.Run(); err == nil {
 			fmt.Println("no panic")
