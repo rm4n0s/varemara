@@ -11,7 +11,6 @@ import (
 	"bytes"
 	"cancel"
 	"crypto/tls"
-	"destiny"
 	"fmt"
 	"internal/hpack"
 	"io"
@@ -277,9 +276,6 @@ type testClient struct {
 	closed     bool
 	skipClosed bool // the test closed the transport itself
 	pooled     bool // the requests go through Transport.RoundTripOpt (newTestClientPool)
-
-	// tree records what the client does. Each thread that it starts is joined when the transport is freed.
-	tree *destiny.Tree
 }
 
 // newTestClientConn creates a ClientConn and the test infrastructure around it, and
@@ -287,8 +283,6 @@ type testClient struct {
 func newTestClientConn(t *testing.T, cfg *testTransportConfig) *testClient {
 	tc := new(testClient)
 	tc.t = t
-	tc.tree = destiny.NewTree()
-	context.fate = tc.tree
 	if cfg == nil {
 		cfg = new(testTransportConfig)
 		tc.ownCfg = true
@@ -321,8 +315,6 @@ func newTestClientConn(t *testing.T, cfg *testTransportConfig) *testClient {
 func newTestClientPool(t *testing.T, cfg *testTransportConfig) *testClient {
 	tc := new(testClient)
 	tc.t = t
-	tc.tree = destiny.NewTree()
-	context.fate = tc.tree
 	if cfg == nil {
 		cfg = new(testTransportConfig)
 		tc.ownCfg = true
@@ -364,7 +356,6 @@ func (tc *testClient) Close() {
 		return
 	}
 	tc.closed = true
-	context.fate = tc.tree
 	tc.mu.Lock()
 	rts := tc.rts
 	tc.rts = nil
@@ -379,10 +370,9 @@ func (tc *testClient) Close() {
 	if tc.h.cc != nil {
 		tc.h.Free()
 	}
+	// The reader can join a finished request without recording an outcome.
+	// The test runner's leak check covers the thread allocations in either case.
 	tc.tr.Free() // the connection frees cli
-	tc.joinedAll()
-	context.fate = nil
-	tc.tree.Free()
 	for _, b := range tc.bodies {
 		b.Free()
 	}
@@ -817,7 +807,6 @@ type testRoundTrip struct {
 
 // run is the thread of the round trip.
 func (rt *testRoundTrip) run() {
-	context.fate = rt.tc.tree
 	var resp *ClientResponse
 	var err error
 	if rt.tc.pooled {
@@ -998,18 +987,7 @@ func (rt *testRoundTrip) cancel() {
 	rt.src.Cancel()
 }
 
-// joinedAll fails the test when a thread that the client started while the tree recorded was not joined. More may be
-// joined: a test that closes a body itself starts a thread that the tree does not hear of.
-func (tc *testClient) joinedAll() {
-	started, joined := tc.tree.Tagged("Started"), tc.tree.Tagged("Joined")
-	defer started.Free()
-	defer joined.Free()
-	if started.Len() == 0 || started.Len() > joined.Len() {
-		tc.t.Errorf("%d threads were started and %d joined:\n%s", started.Len(), joined.Len(), tc.tree.String(context.temp))
-	}
-}
-
-// joinOwn joins the thread of the test, which the tree of the client does not hear of.
+// joinOwn joins the test's own worker without adding an outcome to its recorded routes.
 func (rt *testRoundTrip) joinOwn() {
 	context.fate = nil
 	_ = rt.th.Join()

@@ -8859,3 +8859,11 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 - **`varemara version` says 0.16.1 from this step on**, as the last step of every milestone sets its version, on top of 0.16.0 (M46).
 
 **If you choose otherwise.** With a line for each processor the check in `cmd/reqtrace/report.go` gets simpler (`onProcessor`), and `open.tsv` grows by the lines of `native` for each of them.
+
+## 1506. A second tracking allocator in the HTTP/2 tests (2026-12-25, step 47.5)
+
+**The question.** A diagnostic run gave the HTTP/2 transport a tracking allocator backed by the test runner's tracker. Under QEMU on RISC-V, some cases reported unmatched frees and outstanding allocations, including `TestTransportReturnsUnusedFlowControlMultipleWrites` and `TestClientConnCloseAtBody`. The cause of the mismatch between the trackers remains open.
+
+**What I chose.** Keep the test runner's tracker for the HTTP/2 harness. It already checks that the transport releases its thread allocations. A control that omitted the thread release in `Join` failed `TestTransportWindowUpdateBeyondLimit` with leaks from the reader, request and GOAWAY threads. The route count depended on which worker performed the join, so the harness now uses the leak check for this invariant.
+
+**Follow-up.** Repeat the diagnostic with the extra allocator passed to `NewTransport` and compare the allocations and frees recorded by the two trackers on native RISC-V and amd64.
