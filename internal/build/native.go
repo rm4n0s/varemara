@@ -180,15 +180,15 @@ func usesC(pkgs []*Package) (bool, error) {
 // its threads: the file start.c, and for a program with threads threads.c. It
 // returns the files, for the C compiler. It fails with the tags of
 // native.CompileUnit, with obj.TagObjectWriteFailed and with CWriteFailed.
-func writeObject(dir string, unit *obj.Unit, prog *lower.Program, windows, library bool) ([]string, error) {
+func writeObject(dir string, unit *obj.Unit, prog *lower.Program, opts cgen.Options) ([]string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, errors.NewErr(obj.TagObjectWriteFailed, err).SetMetadata("dir", dir)
 	}
 	name := filepath.Join(dir, "program.o")
-	if err := writeObjectFile(name, unit, windows); err != nil {
+	if err := writeObjectFile(name, unit, opts.Windows); err != nil {
 		return nil, err
 	}
-	parts := map[string]string{"start.c": startC(prog, library)}
+	parts := map[string]string{"start.c": startC(prog, opts)}
 	if prog.Thread != nil {
 		parts["threads.c"] = cgen.Threads
 	}
@@ -211,14 +211,17 @@ func writeObject(dir string, unit *obj.Unit, prog *lower.Program, windows, libra
 // for a library the function that the system calls when it loads it,
 // and for a program with threads the function that threads.c calls on a new
 // thread. Both make a zero context, as the C backend does (cgen).
-func startC(prog *lower.Program, library bool) string {
+func startC(prog *lower.Program, opts cgen.Options) string {
 	context := fmt.Sprintf("    uint64_t ctx[%d] = {0};\n", (lower.Sizeof(lower.ContextType)+7)/8)
 	var b strings.Builder
 	b.WriteString("/* Written by the Varemara compiler. Do not edit. */\n#include <stdint.h>\n\n")
 	fmt.Fprintf(&b, "void %s(void *ctx, int32_t argc, void *argv);\n\n", prog.Start.Symbol)
-	if library {
-		b.WriteString(libraryStart(prog, context))
-	} else {
+	switch {
+	case opts.Shown != nil:
+		b.WriteString(dllStart(prog, context))
+	case opts.Library:
+		b.WriteString(libraryStart(prog, context, opts.Windows))
+	default:
 		fmt.Fprintf(&b, "int main(int argc, char **argv) {\n%s    %s(ctx, argc, argv);\n    return 0;\n}\n", context, prog.Start.Symbol)
 	}
 	if prog.Thread != nil {

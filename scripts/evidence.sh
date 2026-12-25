@@ -63,6 +63,9 @@ smith-arm64        60  qemu-aarch64-static               scripts/smith.sh -minut
 smith-riscv64      60  qemu-riscv64-static               scripts/smith.sh -minutes 15 -ways "native native-riscv64" -keep "$out/smith-riscv64"
 	quick: scripts/smith.sh -minutes 1 -ways "native native-riscv64" -keep "$out/smith-riscv64"
 	full: 300 scripts/smith.sh -minutes 240 -ways "native native-riscv64" -keep "$out/smith-riscv64"
+smith-windows      60  wine                              scripts/smith.sh -minutes 30 -ways "native native-windows" -keep "$out/smith-windows"
+	quick: scripts/smith.sh -minutes 1 -ways "native native-windows" -keep "$out/smith-windows"
+	full: 300 scripts/smith.sh -minutes 240 -ways "native native-windows" -keep "$out/smith-windows"
 mutants-arm64     600  systemd-run,qemu-aarch64-static   scripts/mutants.sh internal/native/arm64 -sample 50
 	quick: scripts/mutants.sh internal/native/arm64 -sample 500
 	full: 6000 scripts/mutants.sh internal/native/arm64

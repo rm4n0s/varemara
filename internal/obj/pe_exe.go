@@ -5,6 +5,8 @@ import (
 	"io"
 
 	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/obj/dwarf"
 )
 
 // Executables for Windows, in the format PE as Microsoft describes it (SPEC §16.4): the
@@ -130,8 +132,9 @@ type peSection struct {
 // §16.4). References between the sections were resolved by the caller, with the addresses
 // of LayoutOf for the same options, which have ExeOptions.Windows. The program is always at
 // the same address, since no table says what would change elsewhere; there is no time in
-// the file, and the names of the symbols are there for a debugger. Image.Debug is not
-// written.
+// the file, and the names of the symbols are there for a debugger. What else it reads
+// (Image.Debug) stands in sections behind the others, with addresses of their own, as the
+// linker of MinGW writes them: the system takes no section that has none.
 //
 // It fails with the tag ExeWriteFailed when w does.
 func WritePE(w io.Writer, img *Image, opts ExeOptions) error {
@@ -147,6 +150,7 @@ func WritePE(w io.Writer, img *Image, opts ExeOptions) error {
 	// The system refuses a section without a byte.
 	var sections []*peSection
 	var number [len(all)]int
+	end := pages(l.imports + uint64(len(table)))
 	for i := range all {
 		s := &all[i]
 		if i <= int(BSS) {
@@ -157,6 +161,13 @@ func WritePE(w io.Writer, img *Image, opts ExeOptions) error {
 			number[i] = len(sections)
 		}
 	}
+	if img.Debug != nil {
+		for _, s := range dwarf.Write(img.Debug) {
+			data := s.Resolve(l.Addr(Text, 0))
+			sections = append(sections, &peSection{name: s.Name, data: data, memory: uint64(len(data)), address: end, flags: imageScnData | imageScnRead | imageScnDiscardable})
+			end = pages(end + uint64(len(data)))
+		}
+	}
 	headers := roundUp(uint64(dosHeaderSize+4+coffHeaderSize+ntOptionalSize+coffSectionSize*len(sections)), fileAlign)
 	at := headers
 	for _, s := range sections {
@@ -165,7 +176,6 @@ func WritePE(w io.Writer, img *Image, opts ExeOptions) error {
 			at = roundUp(at+uint64(len(s.data)), fileAlign)
 		}
 	}
-	size := pages(l.imports + uint64(len(table)))
 
 	var f fileWriter
 	// What DOS reads: the letters, and at 60 where the header of Windows is.
@@ -195,7 +205,7 @@ func WritePE(w io.Writer, img *Image, opts ExeOptions) error {
 		f.u16(version)
 	}
 	f.u32(0)
-	f.u32(uint32(size))
+	f.u32(uint32(end))
 	f.u32(uint32(headers))
 	f.u32(0) // a sum over the file, which only drivers need
 	f.u16(ntSubsystemConsole)

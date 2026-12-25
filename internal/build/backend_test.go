@@ -27,6 +27,13 @@ func TestChooseBackend(t *testing.T) {
 		{"-strict-c", Options{StrictC: true}, BackendC},
 		{"-strict-c with -backend c", Options{StrictC: true, Backend: BackendC}, BackendC},
 		{"-backend native", Options{Backend: BackendNative}, BackendNative},
+		{"Windows", Options{Target: windowsTarget}, BackendNative},
+		{"Windows with -checked", Options{Target: windowsTarget, Checked: true}, BackendNative},
+		{"Windows with -release", Options{Target: windowsTarget, Release: true}, BackendC},
+		{"Windows with -cc", Options{Target: windowsTarget, CC: "clang"}, BackendC},
+		{"Windows with -backend c", Options{Target: windowsTarget, Backend: BackendC}, BackendC},
+		{"arm64", Options{Target: crossTarget}, BackendC},
+		{"freestanding", Options{Target: TargetFreestanding}, BackendNative},
 	}
 	for _, tt := range tests {
 		if got := tt.opts.ChooseBackend(); got != tt.want {

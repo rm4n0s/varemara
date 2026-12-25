@@ -44,7 +44,7 @@ built with: ` + regexp.QuoteMeta(runtime.Version()+" "+machine) + `(, \S+)*
 this file: sha256 ` + hex.EncodeToString(sum[:]) + `
 library: sha256 ` + library + ` \(std, inside the compiler\)
 backends and their targets:
-  native: linux/amd64, freestanding/amd64
+  native: linux/amd64, linux/arm64, windows/amd64, linux/riscv64, freestanding/amd64
   c \(through gcc or clang\): ` + machine + `, freestanding/amd64
 $`)
 	if !want.MatchString(stdout.String()) {

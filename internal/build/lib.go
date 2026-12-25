@@ -149,7 +149,13 @@ func linkLibrary(opts Options, cc Compiler, target Target, work string, flags, s
 	link := slices.DeleteFunc(slices.Clone(srcs), func(s string) bool { return !strings.HasPrefix(s, "-") })
 	if opts.Lib == LibShared && target.System == systemWindows {
 		link = nil // the library names its own libraries
-		if err := linkDLL(opts, cc, work, flags, srcs); err != nil {
+		var shown []string
+		if opts.Backend == BackendNative {
+			for _, fn := range funcs {
+				shown = append(shown, fn.Export())
+			}
+		}
+		if err := linkDLL(opts, cc, work, flags, srcs, shown); err != nil {
 			return header, err
 		}
 	} else if opts.Lib == LibShared {
@@ -245,10 +251,15 @@ func arFor(target Target, look func(string) (string, error)) string {
 // libraryStart is the C that starts a library: a function that the system calls
 // when it loads it. The runtime gets no arguments and the environment, which
 // stands behind them in a program: -1 for their number says that nothing stands
-// in front of it (std/runtime/start_hosted.vare).
-func libraryStart(prog *lower.Program, context string) string {
-	return "extern char **environ;\n\n__attribute__((constructor)) static void vr_library_start(void) {\n" + context +
-		"    " + prog.Start.Symbol + "(ctx, -1, (void *)environ);\n}\n"
+// in front of it (std/runtime/start_hosted.vare). On Windows the runtime asks the
+// system for the environment.
+func libraryStart(prog *lower.Program, context string, windows bool) string {
+	declared, environment := "extern char **environ;\n\n", "(void *)environ"
+	if windows {
+		declared, environment = "", "0"
+	}
+	return declared + "__attribute__((constructor)) static void vr_library_start(void) {\n" + context +
+		"    " + prog.Start.Symbol + "(ctx, -1, " + environment + ");\n}\n"
 }
 
 const (

@@ -2,6 +2,24 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
+## 0.17.0 (date)
+
+Windows without another tool, SPEC §16.4 (milestone M49): the native backend writes programs for Windows on x86-64.
+
+**What is new**
+
+- **`varemara build -target windows/amd64` writes the `.exe` itself** (steps 49.1 to 49.3), on any machine, with no C compiler, no linker and nothing to install. The program calls the libraries of Windows and no others. A program that uses C still needs MinGW-w64, whose gcc then links it.
+- **Debug information in it** (step 49.4), in the DWARF format, as MinGW's tools write it: `gdb` reads the lines, the functions, the variables and the types.
+- **Libraries** (`-lib`) are built natively too; the C compiler of MinGW links them.
+
+**What changes**
+
+- **`varemara version` prints `0.17.0`.**
+- **The native backend is the default for `windows/amd64`.** Before, such a build went through C. `-release`, `-cc` and `-backend c` choose C, as for Linux. `-checked` needs `-backend c` there now, and says so.
+- A program that the compiler writes for Windows lies at one address, 0x140000000: it has no table for moving it, which MinGW's linker writes (`docs/QUESTIONS.md`, 1803).
+
+**What was not done.** No program ran on Windows itself: the tests run under Wine 11.23. Wine forgives a function with a large frame that does not touch its stack page after page, so that this is right was seen in the code alone.
+
 ## 0.16.2 (not released yet)
 
 Windows on x86-64 through C, SPEC §23 (milestone M48).

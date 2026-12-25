@@ -38,15 +38,18 @@ func HasBackend(name string) bool {
 // the one that they name, or else the C backend when a flag is for a C
 // compiler, and the native one when it knows the target (SPEC §16.3).
 func (o *Options) ChooseBackend() string {
-	host := hostTarget()
+	target := o.Target
+	if target == "" {
+		target = hostTarget()
+	}
 	switch {
 	case o.Backend != "":
 		return o.Backend
 	case o.Release || o.Sanitize || o.Threads || o.StrictC || o.CC != "":
 		return BackendC
-	case o.Target == TargetFreestanding:
+	case target == TargetFreestanding || target == windowsTarget:
 		return BackendNative
-	case host == nativeTarget && (o.Target == "" || o.Target == host):
+	case target == nativeTarget && target == hostTarget():
 		return BackendNative
 	}
 	return BackendC
@@ -224,6 +227,9 @@ func Build(opts Options) (*Result, error) {
 	}
 	if isWindows && (opts.Sanitize || opts.Threads) {
 		return res, errors.New(TagNotImplemented, "a program for "+windowsTarget+" is built without the sanitizers: the gcc of MinGW-w64 has none", "target", opts.Target)
+	}
+	if isWindows && opts.Flow != "" {
+		return res, errors.New(TagNotImplemented, "the addresses that the file of -flow has are read from a program of Linux: build for another target", "target", opts.Target)
 	}
 	if freestanding {
 		opts.Loader.Layer = LayerFreestanding
@@ -467,12 +473,12 @@ func Build(opts Options) (*Result, error) {
 			}
 		}
 	}
-	srcs, err := writeParts(work, prog, unit, isWindows, apart, texts)
+	srcs, err := writeParts(work, prog, unit, apart, texts)
 	if err != nil {
 		return res, err
 	}
 	if opts.Keep != "" {
-		kept, err := writeParts(opts.Keep, prog, unit, isWindows, apart, texts)
+		kept, err := writeParts(opts.Keep, prog, unit, apart, texts)
 		if err != nil {
 			return res, err
 		}
@@ -855,9 +861,9 @@ func writtenNames(pkgs []*Package, set *source.Set) *source.Set {
 
 // writeParts writes the files of the program for the C compiler into dir: the
 // object file unit, or the program as C when there is none.
-func writeParts(dir string, prog *lower.Program, unit *obj.Unit, windows, apart bool, opts cgen.Options) ([]string, error) {
+func writeParts(dir string, prog *lower.Program, unit *obj.Unit, apart bool, opts cgen.Options) ([]string, error) {
 	if unit != nil {
-		return writeObject(dir, unit, prog, windows, opts.Library)
+		return writeObject(dir, unit, prog, opts)
 	}
 	return writeC(dir, prog, apart, opts)
 }

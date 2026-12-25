@@ -7,12 +7,14 @@
 #
 # It goes on until the time is over or -programs are done. The ways are those of
 # scripts/smith-ways.txt, or the ones that -ways names; the first one is the
-# reference. A program that a way refuses, that prints something else there or ends
+# reference. -ways can also name a way of scripts/smith-targets.txt, which has those
+# for another target: native-windows runs under Wine, in the prefix of
+# VAREMARA_WINEPREFIX or in one that the script makes and takes away again. A program that a way refuses, that prints something else there or ends
 # with another code, or that runs longer than -timeout seconds (20), is kept in a
 # directory of DIR with what the reference and that way did. The last line has the
 # counts; the exit code is 1 when a program was kept, 2 for a wrong flag, and 77 when
-# a way needs a C compiler that is not installed, or one that -ways names an emulator
-# that is not. Without -ways the ways whose emulator is missing are left out.
+# a way needs a C compiler that is not installed, or one that -ways names an emulator or
+# Wine that is not. Without -ways the ways whose emulator is missing are left out.
 #
 # VAREMARA names the compiler, with varecheck beside it; without it those of this
 # tree are built. A build takes up to a gigabyte: -jobs is half of the processors
@@ -62,8 +64,19 @@ done
 root=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
 workers=()
+prefix= # of Wine, when the script made it
+wine_dir=${VAREMARA_WINEPREFIX:-$work/wine}
+
+# wine_run <command...>: runs it with a prefix and a home of its own, so that Wine
+# leaves the ones of the user alone, and without a window, .NET and a browser.
+wine_run() {
+	env WINEPREFIX="$wine_dir/prefix" HOME="$wine_dir/home" WINEDEBUG=-all \
+		XDG_CONFIG_HOME="$wine_dir/home/.config" XDG_DATA_HOME="$wine_dir/home/.local/share" XDG_CACHE_HOME="$wine_dir/home/.cache" \
+		WINEDLLOVERRIDES='mscoree,mshtml,winemenubuilder.exe=' DISPLAY='' WAYLAND_DISPLAY='' "$@"
+}
 # shellcheck disable=SC2329 # the trap calls it
 finish() {
+	[ -z "$prefix" ] || wine_run wineserver -k 2>/dev/null || true
 	# A worker is held first, so that it starts nothing while what it runs ends.
 	for worker in "${workers[@]}"; do
 		kill -STOP "$worker" 2>/dev/null || true
@@ -107,7 +120,7 @@ while read -r name rest; do
 		names+=("$name")
 		flags+=("$rest")
 	fi
-done <"$root/scripts/smith-ways.txt"
+done < <(cat "$root/scripts/smith-ways.txt"; [ -z "$chosen" ] || cat "$root/scripts/smith-targets.txt")
 if [ ${#names[@]} -eq 0 ]; then usage; fi
 for cc in gcc clang; do
 	if [[ " ${flags[*]} " == *" -cc $cc "* ]] && ! command -v "$cc" >/dev/null; then
@@ -115,6 +128,15 @@ for cc in gcc clang; do
 		exit 77
 	fi
 done
+if [[ " ${flags[*]} " == *" windows/amd64 "* ]]; then
+	command -v wine >/dev/null || { echo "smith.sh: wine is not installed (-ways names the ways to take)" >&2; exit 77; }
+	mkdir -p "$wine_dir/prefix" "$wine_dir/home"
+	if [ -z "${VAREMARA_WINEPREFIX:-}" ]; then
+		prefix=made
+		wine_run wineserver -p >/dev/null 2>&1
+		wine_run timeout -k 5 600 wineboot -i >/dev/null 2>&1
+	fi
+fi
 
 # try <seed> <flags of varesmith...>: builds and runs one program in every way, and
 # prints what came of it.
@@ -135,7 +157,10 @@ try() {
 		fi
 		code=0
 		# shellcheck disable=SC2086 # without a runner there is no word
-		timeout -k 1 "$seconds" ${runners[way]} "$out" >"$out.stdout" 2>"$out.stderr" || code=$?
+		case "${flags[way]}" in
+		*windows/amd64*) wine_run timeout -k 1 "$seconds" wine "$out" ;;
+		*) timeout -k 1 "$seconds" ${runners[way]} "$out" ;;
+		esac >"$out.stdout" 2>"$out.stderr" || code=$?
 		echo "$code" >"$out.exit"
 		rm -f "$out" "$out.build"
 		if [ "$code" -eq 124 ] || [ "$code" -eq 137 ]; then

@@ -1,0 +1,138 @@
+Step 49.4: Native Windows executables and their debug information
+=================================================================
+
+   $ wineserver -p
+   exit code 0
+
+   $ wineboot -i
+   exit code 0
+
+   $ wine --version
+   wine-11.23 (Staging)
+   exit code 0
+
+   $ varemara version
+   varemara 0.17.0
+   backends and their targets:
+     native: linux/amd64, linux/arm64, windows/amd64, freestanding/amd64
+     c (through gcc or clang): linux/amd64, freestanding/amd64
+   exit code 0
+
+   $ varemara build -target windows/amd64 -v -o hello.exe testdata/run/3.4-hello
+   backend: native
+   exit code 0
+
+   $ wine hello.exe
+   hello
+   exit code 0
+
+   $ varemara build -target windows/amd64 -release -v -o release.exe testdata/run/3.4-hello
+   backend: c
+   exit code 0
+
+   $ varemara build -target windows/amd64 -checked -o checked.exe testdata/run/3.4-hello
+   varemara: the checked mode of the native backend knows programs for Linux on amd64 only; build through C (-backend c), which is checked on every target
+     route: dispatch->cmdBuild->runBuild->Build->Options.checkNativeWindows.NotImplemented
+   exit code 2
+
+   $ varemara build -target windows/amd64 -flow flow.json -o flow.exe testdata/run/3.4-hello
+   varemara: the addresses that the file of -flow has are read from a program of Linux: build for another target
+     route: dispatch->cmdBuild->runBuild->Build.NotImplemented
+     target: windows/amd64
+   exit code 2
+
+   $ varemara build -target windows/amd64 -debug -o rec.exe testdata/debug/recursion
+   exit code 0
+
+   $ varemara build -target windows/amd64 -no-debug -o plain.exe testdata/debug/recursion
+   exit code 0
+
+   $ x86_64-w64-mingw32-objdump -h rec.exe
+
+   rec.exe:     file format pei-x86-64
+
+   Sections:
+   Idx Name          Size      VMA               LMA               File off  Algn
+     0 .text         00006006  0000000140001000  0000000140001000  00000400  2**4
+                     CONTENTS, ALLOC, LOAD, READONLY, CODE
+     1 .rdata        00000618  0000000140008000  0000000140008000  00006600  2**4
+                     CONTENTS, ALLOC, LOAD, READONLY, DATA
+     2 .data         00000024  0000000140009000  0000000140009000  00006e00  2**4
+                     CONTENTS, ALLOC, LOAD, DATA
+     3 .bss          00000448  000000014000a000  000000014000a000  00000000  2**4
+                     ALLOC
+     4 .idata        000004a4  000000014000b000  000000014000b000  00007000  2**2
+                     CONTENTS, ALLOC, LOAD, DATA
+     5 .debug_abbrev 000000ab  000000014000c000  000000014000c000  00007600  2**0
+                     CONTENTS, READONLY, DEBUGGING
+     6 .debug_info   00002a4f  000000014000d000  000000014000d000  00007800  2**0
+                     CONTENTS, READONLY, DEBUGGING
+     7 .debug_line   00001750  0000000140010000  0000000140010000  0000a400  2**0
+                     CONTENTS, READONLY, DEBUGGING
+     8 .debug_frame  00001728  0000000140012000  0000000140012000  0000bc00  2**0
+                     CONTENTS, READONLY, DEBUGGING
+   exit code 0
+
+   $ x86_64-w64-mingw32-objdump -h plain.exe
+
+   plain.exe:     file format pei-x86-64
+
+   Sections:
+   Idx Name          Size      VMA               LMA               File off  Algn
+     0 .text         00006006  0000000140001000  0000000140001000  00000400  2**4
+                     CONTENTS, ALLOC, LOAD, READONLY, CODE
+     1 .rdata        00000618  0000000140008000  0000000140008000  00006600  2**4
+                     CONTENTS, ALLOC, LOAD, READONLY, DATA
+     2 .data         00000024  0000000140009000  0000000140009000  00006e00  2**4
+                     CONTENTS, ALLOC, LOAD, DATA
+     3 .bss          00000448  000000014000a000  000000014000a000  00000000  2**4
+                     ALLOC
+     4 .idata        000004a4  000000014000b000  000000014000b000  00007000  2**2
+                     CONTENTS, ALLOC, LOAD, DATA
+   exit code 0
+
+   $ llvm-dwarfdump --verify rec.exe
+   Verifying rec.exe:	file format COFF-x86-64
+   Verifying .debug_abbrev...
+   Verifying .debug_info Unit Header Chain...
+   Verifying .debug_types Unit Header Chain...
+   Verifying non-dwo Units...
+   Verifying unit: 1 / 1, "main.vare"
+   Verifying dwo Units...
+   Verifying .debug_line...
+   Verifying .debug_str_offsets...
+   No errors.
+   exit code 0
+
+   $ varemara build -target windows/amd64 -layer libc -o linked.exe testdata/debug/recursion
+   exit code 0
+
+   $ gdb -nx -batch -ex 'info line main.fib' -ex 'info scope main.fib' linked.exe
+   Line 7 of "main.vare" starts at address 0x140006f60 <main.fib> and ends at 0x140006f9b <main.fib+59>.
+   Scope for main.fib:
+   Symbol n is a complex DWARF expression:
+        0: DW_OP_fbreg -32
+   , length 8.
+   exit code 0
+
+Rebased Windows tests
+
+   PASS TestDebugVerifyWindows
+   PASS TestSmithWindows
+   PASS TestWindows
+   PASS TestWindowsConsole
+   PASS TestLibrariesWindows
+   PASS TestLoadLibraryWindows
+
+   Debug verification: 649 builds passed.
+   Random programs: 200 passed.
+
+Saved Windows test runs before integration
+
+   Native programs: 1250 passed, 0 failed, 68 skipped.
+   Native library tests: 6563 passed in 182 packages after reruns.
+   Object mutations: 1812 caught, 24 alive, 11 equivalent.
+
+Rebased requirement trace
+
+   Windows: 14 of 14

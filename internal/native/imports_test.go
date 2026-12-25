@@ -35,7 +35,7 @@ func importing(t *testing.T, src string) *lower.Program {
 // table under its library, two libraries may have one with the same name, a call goes to the
 // jump of its function, one that an assembly file has is not taken from the library, and an
 // assembly file means the first one with a name.
-// covers native: VR-3453
+// covers native-windows: VR-3453
 func TestImports(t *testing.T) {
 	prog := importing(t, `package main
 
@@ -103,7 +103,7 @@ func result(i int) int {
 }
 
 // TestWindowsExeErrors: what cannot be an executable for Windows.
-// covers native: VR-3452
+// covers native-windows: VR-3452
 func TestWindowsExeErrors(t *testing.T) {
 	for name, tt := range map[string]struct {
 		assembly, entry, route string
@@ -183,7 +183,7 @@ ExitProcess:
 
 // TestWindowsCPU runs the start of a program for Windows that needs something of the
 // processor (-cpu), with the functions of the system written for Linux.
-// covers native: VR-3454
+// covers native-windows: VR-3454
 func TestWindowsCPU(t *testing.T) {
 	have, err := cpu.Host()
 	if err != nil {

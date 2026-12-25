@@ -24,7 +24,7 @@ func TestNativeARM64Refused(t *testing.T) {
 		route string
 		want  string
 	}{
-		"-checked":                    {hello, Options{Checked: true}, "Build->Options.checkARM64.NotImplemented", "the checked mode of the native backend knows amd64 only"},
+		"-checked":                    {hello, Options{Checked: true}, "Build->Options.checkARM64.NotImplemented", "the checked mode of the native backend knows programs for Linux on amd64 only"},
 		"C without a compiler for it": {usesC, Options{}, "Build->Options.compiler.NoSysroot", "needs the headers and the libraries of that system"},
 	} {
 		opts := tt.opts

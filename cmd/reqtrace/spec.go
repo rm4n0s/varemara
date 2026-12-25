@@ -10,10 +10,11 @@ import (
 
 // The needs of a rule: which backends it needs a test with (SPEC §22.2).
 const (
-	needFront  = "front"
-	needNative = "native"
-	needC      = "c"
-	needBoth   = "both"
+	needFront   = "front"
+	needNative  = "native"
+	needC       = "c"
+	needBoth    = "both"
+	needWindows = "native-windows"
 )
 
 // processors are those beside x86-64 for which the native backend has a column of its own
@@ -33,7 +34,7 @@ func nativeOn(processor string) string {
 type Rule struct {
 	ID      string // VR-0412
 	Section string // 11.5, the number of the heading above the mark
-	Need    string // front, native, c, both, or native-arm64 and the like for a rule about one processor
+	Need    string // front, both, or a backend such as native, c, native-arm64, or native-windows
 	State   string // "in force", or "withdrawn <version>"
 	Text    string // the sentence, list item or table row that the mark ends
 	Line    int    // the line of the mark in the specification, 0 for a row read from the list
@@ -67,8 +68,8 @@ var markRe = regexp.MustCompile(`<!--\s*VR-[^>]*-->`)
 // markFullRe is a mark: the identifier and an optional word for its need.
 var markFullRe = regexp.MustCompile(`^<!--(VR-[0-9]{4})(?: (front|` + anyNative + `|c|both))?-->$`)
 
-// anyNative matches the native backend, and it for a processor, in a regular expression.
-var anyNative = needNative + "(?:-(?:" + strings.Join(processors, "|") + "))?"
+// anyNative matches the native backend, its processor variants and native Windows, in a regular expression.
+var anyNative = needNative + "(?:-(?:" + strings.Join(processors, "|") + "))?|" + needWindows
 
 // noRule is the mark of an item or a row that is no rule (a reason or an
 // example). Step 27.2 tests that every item and row has one of the two.
@@ -197,7 +198,7 @@ func marksOf(b block) ([]found, []int, error) {
 		}
 		m := markFullRe.FindStringSubmatch(b.text[loc[0]:loc[1]])
 		if m == nil {
-			return nil, nil, errors.New(tagBadMark, "a mark that is not <!--VR-nnnn--> or <!--VR-nnnn need--> with need front, native, "+strings.Join(onProcessors, ", ")+", c or both", "line", b.line, "mark", b.text[loc[0]:loc[1]])
+			return nil, nil, errors.New(tagBadMark, "a mark that is not <!--VR-nnnn--> or <!--VR-nnnn need--> with need front, native, "+strings.Join(onProcessors, ", ")+", "+needWindows+", c or both", "line", b.line, "mark", b.text[loc[0]:loc[1]])
 		}
 		need := m[2]
 		if need == "" {

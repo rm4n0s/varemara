@@ -98,6 +98,17 @@ func Targets() []string {
 	return names
 }
 
+// NativeTargets returns the targets supported by the native backend in SPEC §23.1 order.
+func NativeTargets() []string {
+	var names []string
+	for _, target := range knownTargets {
+		if target.native {
+			names = append(names, target.name)
+		}
+	}
+	return names
+}
+
 // hostTarget is the machine of the compiler, as -target names it.
 func hostTarget() string { return runtime.GOOS + "/" + runtime.GOARCH }
 

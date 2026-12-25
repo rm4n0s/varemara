@@ -5,6 +5,7 @@ import (
 	"debug/pe"
 	"encoding/binary"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -51,7 +52,7 @@ func peBytes(t *testing.T, img *Image, opts ExeOptions) []byte {
 // TestWritePE reads the executable back with Go's package: the headers, the sections in the
 // file and in memory, the symbols, and the functions of the libraries, each at the address
 // that the layout gives it.
-// covers native: VR-3452 VR-3453
+// covers native-windows: VR-3452 VR-3453
 func TestWritePE(t *testing.T) {
 	img := peImage()
 	data := peBytes(t, img, peOptions)
@@ -127,7 +128,7 @@ func TestWritePE(t *testing.T) {
 
 // TestWritePESections: what is empty is no section, which the system would refuse, and a base
 // that the options name is the one of the file.
-// covers native: VR-3452
+// covers native-windows: VR-3452
 func TestWritePESections(t *testing.T) {
 	img := &Image{Text: []byte{0xc3}, Data: []byte{1}, Symbols: []Symbol{{Name: "none", Section: ROData}, {Name: "one", Section: Data}}}
 	opts := ExeOptions{Windows: true, Base: 0x200000}
@@ -150,7 +151,7 @@ func TestWritePESections(t *testing.T) {
 }
 
 // TestReadPE has what llvm-readobj reads in the executable.
-// covers native: VR-3452 VR-3453
+// covers native-windows: VR-3452 VR-3453
 func TestReadPE(t *testing.T) {
 	tool, err := exec.LookPath("llvm-readobj")
 	if err != nil {
@@ -180,7 +181,7 @@ func TestReadPE(t *testing.T) {
 
 // TestPENumbers compares the numbers that the file says of the stack and of the heap with
 // those of a file that the linker of MinGW wrote.
-// covers native: VR-3452
+// covers native-windows: VR-3452
 func TestPENumbers(t *testing.T) {
 	linkCOFF(t, coffSample(), "long long twice(long long n) { return n; }\nint main(void) { return 0; }\n", func(t *testing.T, f *pe.File) {
 		h := f.OptionalHeader.(*pe.OptionalHeader64)
@@ -188,6 +189,64 @@ func TestPENumbers(t *testing.T) {
 			t.Errorf("the linker writes %+v", *h)
 		}
 	})
+}
+
+// TestWritePEDebug: what a debugger reads stands behind the other sections, each on a page
+// of its own, with the addresses of the program in it; the rest of the file in memory is
+// the one of a program without. llvm-dwarfdump finds nothing wrong with it.
+// covers native-windows: VR-3456
+func TestWritePEDebug(t *testing.T) {
+	img := peImage()
+	plain, err := pe.NewFile(bytes.NewReader(peBytes(t, img, peOptions)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	img.Debug = debugProgram()
+	data := peBytes(t, img, peOptions)
+	f, err := pe.NewFile(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Sections) != 9 || len(plain.Sections) != 5 {
+		t.Fatalf("%d sections, and %d without debug information", len(f.Sections), len(plain.Sections))
+	}
+	end := pages(uint64(plain.Sections[4].VirtualAddress + plain.Sections[4].VirtualSize))
+	for i, s := range f.Sections {
+		if i < 5 {
+			was := plain.Sections[i]
+			if s.Name != was.Name || s.VirtualAddress != was.VirtualAddress || s.VirtualSize != was.VirtualSize || s.Characteristics != was.Characteristics {
+				t.Errorf("%s is %+v, and %+v without debug information", s.Name, s.SectionHeader, was.SectionHeader)
+			}
+			continue
+		}
+		if want := []string{".debug_abbrev", ".debug_info", ".debug_line", ".debug_frame"}[i-5]; s.Name != want || s.Characteristics != 0x42000040 {
+			t.Errorf("%s with the flags %#x stands where %s does", s.Name, s.Characteristics, want)
+		}
+		if uint64(s.VirtualAddress) != end || s.VirtualSize == 0 || s.Size < s.VirtualSize {
+			t.Errorf("%s is %+v, and the section in front of it ends at %#x", s.Name, s.SectionHeader, end)
+		}
+		end = pages(end + uint64(s.VirtualSize))
+	}
+	if h := f.OptionalHeader.(*pe.OptionalHeader64); uint64(h.SizeOfImage) != end {
+		t.Errorf("the program has %#x bytes in memory, want %#x", h.SizeOfImage, end)
+	}
+	if want := map[string][3]uint64{"main.add": {WindowsBase + 0x1000, 5, 3}, "main.use": {WindowsBase + 0x1008, 55, 7}}; !maps.Equal(functionsOf(t, f), want) {
+		t.Errorf("the functions are %#x, want %#x", functionsOf(t, f), want)
+	}
+	if !bytes.Equal(data, peBytes(t, img, peOptions)) {
+		t.Error("two executables of the same image are not the same")
+	}
+	tool, err := exec.LookPath("llvm-dwarfdump")
+	if err != nil {
+		t.Skip(err)
+	}
+	name := filepath.Join(t.TempDir(), "program.exe")
+	if err := os.WriteFile(name, data, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command(tool, "--verify", name).CombinedOutput(); err != nil || bytes.Contains(out, []byte("warning")) {
+		t.Errorf("%v\n%s", err, out)
+	}
 }
 
 // TestWritePEError has a writer that fails.

@@ -147,10 +147,29 @@ func TestBenchCompile(t *testing.T) {
 	}
 }
 
+// TestBenchCompileTarget compares the native build for Windows with the one for this machine
+// (step 49.4), which needs no other tool: a row for each.
+func TestBenchCompileTarget(t *testing.T) {
+	out, err := benchScript(t, "-target", "windows/amd64", "-ways", "native", "-runs", "2", "-warmup", "0", "100")
+	if err != nil {
+		t.Fatalf("scripts/bench-compile.sh -target: %v\n%s", err, out)
+	}
+	rows := tableRows(out, "100")
+	if len(rows) != 2 {
+		t.Fatalf("%d rows for the program of 100 functions, want 2:\n%s", len(rows), out)
+	}
+	for i, name := range []string{"native, this machine", "native, `windows/amd64`"} {
+		kb, _ := strconv.Atoi(rows[i][6])
+		if row := strings.Join(rows[i], "|"); rows[i][1] != name || kb < 50 || !regexp.MustCompile(`^100\|[^|]*\|2\|\d+ \(\d+ to \d+\)\|\d+\|\d+\|\d+\|[\d.]+ to [\d.]+$`).MatchString(row) {
+			t.Errorf("the row %d is %q, want one of %q", i, row, name)
+		}
+	}
+}
+
 // TestBenchCompileUsage says that a flag that is not a flag of the script, and
 // a number that is not a number, are refused with the usage.
 func TestBenchCompileUsage(t *testing.T) {
-	for _, args := range [][]string{{"-nonsense"}, {"-targets", "-debug"}, {"-runs", "many"}, {"-runs"}, {"-runs", "0", "100"}, {"-debug", "-ways", "clang"}, {"-debug", "-ways", "native,"}, {"-ways"}} {
+	for _, args := range [][]string{{"-nonsense"}, {"-targets", "-debug"}, {"-targets", "-target", "windows/amd64"}, {"-runs", "many"}, {"-runs"}, {"-runs", "0", "100"}, {"-debug", "-ways", "clang"}, {"-debug", "-ways", "native,"}, {"-ways"}, {"-target"}, {"-target", "windows"}, {"-debug", "-target", "windows/amd64"}} {
 		out, err := benchScript(t, args...)
 		var exit *exec.ExitError
 		if err == nil || !stderrors.As(err, &exit) || exit.ExitCode() != 2 {

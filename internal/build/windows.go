@@ -182,17 +182,22 @@ func importLibraryOf(output string) string {
 	return filepath.Join(filepath.Dir(output), "lib"+base+dllExt+".a")
 }
 
-// definitionFile tells the linker the name of a shared library for Windows.
+// definitionFile tells the linker the name of a shared library for Windows, and the names that it shows.
 const definitionFile = "library.def"
 
 // linkDLL makes the shared library of the C files, the objects and the flags for the
 // linker in srcs, with the flags for the C compiler, which name the import library. It is
 // written under another name than its own, so the linker is told the one that a program
 // will ask for, and the address that it would otherwise make out of the name of the file.
-// It fails with CCFailed, CWriteFailed and OutputWriteFailed.
-func linkDLL(opts Options, cc Compiler, work string, flags, srcs []string) error {
+// shown are the functions that the library shows when no C says it of them: those of the
+// native backend. It fails with CCFailed, CWriteFailed and OutputWriteFailed.
+func linkDLL(opts Options, cc Compiler, work string, flags, srcs, shown []string) error {
 	definition := filepath.Join(work, definitionFile)
-	if err := writeText(TagCWriteFailed, definition, []byte("LIBRARY \""+filepath.Base(opts.Output)+"\"\n")); err != nil {
+	text := "LIBRARY \"" + filepath.Base(opts.Output) + "\"\n"
+	if len(shown) > 0 {
+		text += "EXPORTS\n    " + strings.Join(shown, "\n    ") + "\n"
+	}
+	if err := writeText(TagCWriteFailed, definition, []byte(text)); err != nil {
 		return err
 	}
 	return linkWindows(opts.context(), work, cc, append(slices.Clone(flags), "-shared", libraryAddress), append(slices.Clone(srcs), definition), opts.out.Temp)
@@ -238,13 +243,18 @@ func withoutTimes(name string) error {
 
 // checkNativeWindows looks at the flags of a native build for Windows.
 func (o *Options) checkNativeWindows() error {
-	switch {
-	case o.Checked:
-		return errors.New(TagNotImplemented, "the checked mode of the native backend knows programs for Linux on amd64 only; build through C (-backend c), which is checked on every target")
-	case o.Debug:
-		return errors.New(TagNotImplemented, "the native backend writes no debug information for Windows yet: leave out -debug, or build through C (-backend c)")
+	if o.Checked {
+		return errors.New(TagNotImplemented, checkedNativeTargetMessage)
 	}
 	return nil
+}
+
+// dllStart is the C that starts a shared library of the native backend for Windows: the
+// function DllMain, which the C backend writes too (internal/cgen/windows.go).
+func dllStart(prog *lower.Program, context string) string {
+	return "int DllMain(void *library, uint32_t reason, void *reserved);\nint DllMain(void *library, uint32_t reason, void *reserved) {\n" +
+		"    (void)library;\n    (void)reserved;\n    if (reason == 1) { /* DLL_PROCESS_ATTACH */\n    " + context +
+		"        " + prog.Start.Symbol + "(ctx, -1, 0);\n    }\n    return 1;\n}\n"
 }
 
 // TagOutputWriteFailed is the tag of the error of Build when the program that
@@ -255,10 +265,3 @@ const TagOutputWriteFailed = "OutputWriteFailed"
 // TagImportLibraryBroken is the tag of the error of Build when the linker wrote an import
 // library that cannot be read.
 const TagImportLibraryBroken = "ImportLibraryBroken"
-
-// NoDebugInfo reports whether the build cannot write what a debugger reads: a
-// program gets none then when the call does not ask for it.
-func (o *Options) NoDebugInfo() bool {
-	// TODO(step 49.4): Windows has it.
-	return o.ChooseBackend() == BackendNative && targetOf(o.Target, "").System == systemWindows
-}

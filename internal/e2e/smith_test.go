@@ -94,16 +94,41 @@ func TestOpenIssues(t *testing.T) {
 // first way.
 // covers: VR-2005 VR-2007
 func TestSmith(t *testing.T) {
+	ways := smithWays(t)
+	if len(ways) < 2 {
+		t.Skip("this machine has one way to build a program at most: gcc or clang is needed")
+	}
+	compareSmith(t, ways)
+}
+
+// TestSmithWindows compares each of the programs natively for Windows, under Wine, with
+// what it does natively on this machine (SPEC §23.5).
+// covers native-windows: VR-3457
+func TestSmithWindows(t *testing.T) {
+	if !testutil.Native() {
+		t.Skip("the native backend writes no programs for this machine")
+	}
+	data, err := os.ReadFile("../../scripts/smith-targets.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	way := testutil.NativeWindows(windowsVariant(t))[0]
+	if line := way.Name + " " + strings.Join(way.Flags[:4], " "); !strings.Contains(string(data), line+"\n") {
+		t.Errorf("smith-targets.txt has no line %q", line)
+	}
+	compareSmith(t, []testutil.Variant{{Name: "native", Flags: []string{"-backend", "native"}, Native: true}, way})
+}
+
+// compareSmith builds and runs the programs of testdata/smith in the ways, and compares
+// what each does with what it does in the first one.
+func compareSmith(t *testing.T, ways []testutil.Variant) {
+	t.Helper()
 	files, err := filepath.Glob(filepath.Join(smithDir, "*.vare"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(files) != 200 {
 		t.Fatalf("%d programs in %s, want 200", len(files), smithDir)
-	}
-	ways := smithWays(t)
-	if len(ways) < 2 {
-		t.Skip("this machine has one way to build a program at most: gcc or clang is needed")
 	}
 	issues, err := os.ReadFile(knownIssues)
 	if err != nil && !os.IsNotExist(err) {
@@ -255,6 +280,21 @@ func TestSmithScript(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Windows", func(t *testing.T) {
+		v := windowsVariant(t)
+		var prefix string
+		for _, e := range v.Env {
+			if dir, ok := strings.CutPrefix(e, "WINEPREFIX="); ok {
+				prefix = filepath.Dir(dir)
+			}
+		}
+		cmd := exec.Command(smithScript, "-programs", "2", "-from", "1", "-jobs", "2", "-timeout", "120", "-ways", "native native-windows", "--", "-size", "20")
+		cmd.Env = append(os.Environ(), "VAREMARA="+compiler, "VAREMARA_WINEPREFIX="+prefix)
+		out, err := cmd.CombinedOutput()
+		if want := "programs: 2   ways: 2   differences: 0   refused by the compiler: 0   too slow: 0\n"; err != nil || string(out) != want {
+			t.Errorf("%v\n%swant\n%s", err, out, want)
+		}
+	})
 	t.Run("a wrong flag", func(t *testing.T) {
 		for _, args := range [][]string{{}, {"-minutes"}, {"-minutes", "x"}, {"-programs", "1", "-ways", "none"}, {"-seed", "7"}} {
 			out, err := exec.Command(smithScript, args...).CombinedOutput()

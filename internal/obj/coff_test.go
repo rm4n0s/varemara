@@ -52,7 +52,7 @@ func openPE(t *testing.T, name string) *pe.File {
 
 // TestWriteCOFF reads the object file back with Go's package: every section, symbol and
 // place, and the addends, which stand in the sections.
-// covers native: VR-3448
+// covers native-windows: VR-3448
 func TestWriteCOFF(t *testing.T) {
 	u := coffSample()
 	before := slices.Clone(u.Sections[0].Data)
@@ -106,8 +106,43 @@ func TestWriteCOFF(t *testing.T) {
 	}
 }
 
+// TestCOFFNames: the table of the long names stands behind the symbols, starts with its own
+// size and ends the file, and a symbol has the place of its name there only when the name is
+// longer than 8 bytes.
+// covers native-windows: VR-3448
+func TestCOFFNames(t *testing.T) {
+	u := coffSample()
+	u.Symbols[0].Name = "exactly8"
+	data, err := os.ReadFile(coffFile(t, u))
+	if err != nil {
+		t.Fatal(err)
+	}
+	symbols := data[binary.LittleEndian.Uint32(data[8:]):]
+	table := symbols[coffSymbolSize*len(u.Symbols):]
+	if size := binary.LittleEndian.Uint32(table); int(size) != len(table) {
+		t.Errorf("the table says that it has %d bytes, and has %d", size, len(table))
+	}
+	// The names stand there without anything between them: the one of the section is the first.
+	if want := ".rdata_far\x00main_zeroed\x00"; string(table[4:]) != want {
+		t.Errorf("the table has %q, want %q", table[4:], want)
+	}
+	for i, s := range u.Symbols {
+		entry := symbols[coffSymbolSize*i:]
+		if len(s.Name) <= coffNameSize {
+			if got := string(bytes.TrimRight(entry[:coffNameSize], "\x00")); got != s.Name {
+				t.Errorf("the symbol %d is %q, want %q", i, got, s.Name)
+			}
+			continue
+		}
+		at := binary.LittleEndian.Uint32(entry[4:])
+		if binary.LittleEndian.Uint32(entry) != 0 || at < 4 || !bytes.HasPrefix(table[at:], append([]byte(s.Name), 0)) {
+			t.Errorf("the name of the symbol %d is at %d", i, at)
+		}
+	}
+}
+
 // TestReadCOFF compares what llvm-readobj reads in the object file.
-// covers native: VR-3448
+// covers native-windows: VR-3448
 func TestReadCOFF(t *testing.T) {
 	tool, err := exec.LookPath("llvm-readobj")
 	if err != nil {
@@ -165,7 +200,7 @@ func linkCOFF(t *testing.T, u *Unit, c string, check func(t *testing.T, f *pe.Fi
 
 // TestLinkCOFF links the object with a main of C and follows every place in the program:
 // it leads to its symbol. The programs of internal/e2e run such files.
-// covers native: VR-3448
+// covers native-windows: VR-3448
 func TestLinkCOFF(t *testing.T) {
 	u := coffSample()
 	linkCOFF(t, u, "long long twice(long long n) { return 2 * n; }\nlong long use(void);\nint main(void) { return use() != 0; }\n", func(t *testing.T, f *pe.File) {
@@ -214,7 +249,7 @@ func TestLinkCOFF(t *testing.T) {
 
 // TestCOFFManyRelocs has sections with as many places as the count in the header holds,
 // one fewer, and more: the count stands in the first entry then.
-// covers native: VR-3448
+// covers native-windows: VR-3448
 func TestCOFFManyRelocs(t *testing.T) {
 	for _, n := range []int{coffMostRelocs - 1, coffMostRelocs, 70000} {
 		t.Run(fmt.Sprint(n), func(t *testing.T) {
@@ -225,10 +260,20 @@ func TestCOFFManyRelocs(t *testing.T) {
 			for i := range n {
 				u.Relocs = append(u.Relocs, Reloc{Section: 1, Offset: uint64(8 * i), Kind: RelocAbs64, Symbol: 1, Addend: int64(i)})
 			}
+			name := coffFile(t, u)
+			data, err := os.ReadFile(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// An entry with nothing but the number of all of them comes first, when there are too many for the head of the section.
+			first := data[binary.LittleEndian.Uint32(data[20+40+24:]):][:10]
+			if want := append(binary.LittleEndian.AppendUint32(nil, uint32(n+1)), 0, 0, 0, 0, 0, 0); n >= coffMostRelocs && !bytes.Equal(first, want) {
+				t.Errorf("the first entry is % x, want % x", first, want)
+			}
 			if tool, err := exec.LookPath("llvm-readobj"); err != nil {
 				t.Log(err)
 			} else {
-				out, err := exec.Command(tool, "--relocs", coffFile(t, u)).CombinedOutput()
+				out, err := exec.Command(tool, "--relocs", name).CombinedOutput()
 				if got := bytes.Count(out, []byte("IMAGE_REL_AMD64_ADDR64 f (1)")); err != nil || got != n {
 					t.Errorf("llvm-readobj reads %d of %d places: %v", got, n, err)
 				}
@@ -267,7 +312,7 @@ func TestCOFFManyRelocs(t *testing.T) {
 
 // TestCOFFDebug: a number of 32 bits in what a debugger reads is a place in another such
 // section, and not an address; llvm-dwarfdump finds nothing wrong with the whole.
-// covers native: VR-3448
+// covers native-windows: VR-3448
 func TestCOFFDebug(t *testing.T) {
 	u := coffSample()
 	u.AddDebug(debugProgram(), 0)

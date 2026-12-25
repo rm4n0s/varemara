@@ -5,6 +5,7 @@
 #   scripts/bench-compile.sh [-runs n] [-warmup seconds] [functions...]
 #   scripts/bench-compile.sh -targets [-runs n] [-warmup seconds] [functions...]
 #   scripts/bench-compile.sh -debug [-runs n] [-c-runs n] [-ways list] [-warmup seconds] [functions...]
+#   scripts/bench-compile.sh -target t [-runs n] [-c-runs n] [-ways list] [-warmup seconds] [functions...]
 #
 # The sizes are 1000 10000 50000 functions. Each program is written by
 # "varemara dev gen-bench" and built -runs times in each way (3 by default; the
@@ -37,18 +38,27 @@
 # -warmup is the seconds of
 # building before the first measurement (10): a processor that saves power is
 # slow for its first seconds of work.
+#
+# With -target it compares a build for another target with one for this machine
+# (step 49.4): the native build for each, in turn, and the builds for the target
+# through its C compiler, with the same numbers of runs, -ways and columns. No
+# program is run.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-debug=0 targets=0 runs="" crun=3 warmup=10 ways=native,o0,o2
+debug=0 targets=0 target="" runs="" crun=3 warmup=10 ways=native,o0,o2
 usage() {
-    echo "usage: scripts/bench-compile.sh [-targets | -debug] [-runs n] [-c-runs n] [-ways native,arm64,riscv64,o0,o2] [-warmup seconds] [functions...]" >&2
+    echo "usage: scripts/bench-compile.sh [-targets | -target t | -debug] [-runs n] [-c-runs n] [-ways native,arm64,riscv64,o0,o2] [-warmup seconds] [functions...]" >&2
     exit 2
 }
 while [ $# -gt 0 ]; do
     case $1 in
     -debug) debug=1; shift ;;
     -targets) targets=1; shift ;;
+    -target)
+        [ $# -ge 2 ] && [[ $2 =~ ^[a-z0-9-]+/[a-z0-9]+$ ]] || usage
+        target=$2
+        shift 2 ;;
     -ways)
         [ $# -ge 2 ] && [[ $2 =~ ^(native|arm64|riscv64|o0|o2)(,(native|arm64|riscv64|o0|o2))*$ ]] || usage
         ways=$2
@@ -61,8 +71,10 @@ while [ $# -gt 0 ]; do
     *) break ;;
     esac
 done
-[ $((debug + targets)) -lt 2 ] || usage
-[ -n "$runs" ] || { [ $((debug + targets)) = 1 ] && runs=5 || runs=3; }
+others=$((debug + targets)) # which of the other tables are asked for: one at most
+[ -z "$target" ] || others=$((others + 1))
+[ $others -lt 2 ] || usage
+[ -n "$runs" ] || { [ $others = 1 ] && runs=5 || runs=3; }
 [ "$runs" -ge 1 ] && [ "$crun" -ge 1 ] || usage
 
 sizes=("$@")
@@ -192,7 +204,7 @@ target_tables() {
 
 # ---- the tables of step 43.3: what debug information costs
 
-command -v /usr/bin/time >/dev/null || { [ $((debug + targets)) = 0 ] || { echo "bench-compile.sh -debug and -targets need GNU time (/usr/bin/time)" >&2; exit 1; }; }
+command -v /usr/bin/time >/dev/null || { [ $others = 0 ] || { echo "bench-compile.sh needs GNU time (/usr/bin/time) for -debug, -targets and -target" >&2; exit 1; }; }
 
 # load: the load average of the last minute, as a number with two decimals.
 load() { cut -d' ' -f1 /proc/loadavg; }
@@ -362,4 +374,45 @@ cost_tables() {
     if way native; then stage_tables; fi
 }
 
-if [ $debug = 1 ]; then cost_tables; elif [ $targets = 1 ]; then target_tables; else compile_tables; fi
+# ---- the table of step 49.4: a build for another target
+
+# target_rows <size> <runs> <way> <flags> [<way> <flags>]...: builds the program of
+# the size <runs> times in each of the ways, in turn, without debug information and
+# from a cold cache, and prints a row for each.
+target_rows() {
+    local size=$1 n=$2 i k
+    shift 2
+    local ways=("$@") files="$work/target"
+    rm -rf "$files" && mkdir -p "$files"
+    for ((i = 0; i < n; i++)); do
+        for ((k = 0; k < ${#ways[@]}; k += 2)); do
+            rm -rf "$XDG_CACHE_HOME"
+            # shellcheck disable=SC2086 # the flags are words
+            measure "$files/$k" "$work/varemara" build -no-debug ${ways[k + 1]} -o "$work/program" "$work/bench$size"
+            stat -c %s "$work/program" >"$files/$k.size"
+        done
+    done
+    for ((k = 0; k < ${#ways[@]}; k += 2)); do
+        local w lo hi c m l
+        read -r w lo hi < <(column "$files/$k" 1 | stats)
+        read -r c _ _ < <(column "$files/$k" 2 | stats)
+        read -r m _ _ < <(column "$files/$k" 3 | stats)
+        l=$(column "$files/$k" 4 | sort -n | sed -n '1p;$p' | paste -sd' ' | sed 's/ / to /')
+        echo "| $size | ${ways[k]} | $n | $w ($lo to $hi) | $c | $((m / 1024)) | $(($(cat "$files/$k.size") / 1024)) | $l |"
+    done
+}
+
+target_table() {
+    warm_up
+    echo "| functions | build | runs | wall, ms: median (smallest to largest) | processor, ms | peak memory, MB | executable, KB | load average before the runs |"
+    echo "|---|---|---|---|---|---|---|---|"
+    local size
+    for size in "${sizes[@]}"; do
+        "$work/varemara" dev gen-bench -funcs "$size" -o "$work/bench$size"
+        if way native; then target_rows "$size" "$runs" "native, this machine" "-backend native" "native, \`$target\`" "-backend native -target $target"; fi
+        if way o0; then target_rows "$size" "$crun" "C for \`$target\`, \`-O0\`" "-backend c -target $target"; fi
+        if way o2; then target_rows "$size" "$crun" "C for \`$target\`, \`-O2\`" "-backend c -target $target -release"; fi
+    done
+}
+
+if [ -n "$target" ]; then target_table; elif [ $debug = 1 ]; then cost_tables; elif [ $targets = 1 ]; then target_tables; else compile_tables; fi

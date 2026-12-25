@@ -20,7 +20,7 @@ func TestNativeRISCV64Refused(t *testing.T) {
 		t.Fatal("a native build for RISC-V takes -checked")
 	}
 	wantError(t, err, TagNotImplemented, "Build->Options.checkRISCV64.NotImplemented")
-	const want = "the checked mode of the native backend knows amd64 only; build through C (-backend c), which is checked on every target"
+	const want = "the checked mode of the native backend knows programs for Linux on amd64 only; build through C (-backend c), which is checked on every target"
 	if !strings.Contains(err.Error(), want) {
 		t.Errorf("the message is %q, want %q in it", err, want)
 	}

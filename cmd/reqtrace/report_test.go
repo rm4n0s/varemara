@@ -44,10 +44,12 @@ func TestReport(t *testing.T) {
 				"native:    5 of 7\n" +
 				"  arm64: 3 of 8\n" +
 				"  riscv64: 4 of 8\n" +
+				"  Windows: 0 of 0\n" +
 				"C:         6 of 8\n" +
 				"open (OPEN): 1: 1 of the front end, 0 native, 0 C\n" +
 				"  and for arm64 alone: 2\n" +
 				"  and for riscv64 alone: 0\n" +
+				"  and for Windows alone: 0\n" +
 				"VL-0001 (§17.1) native-arm64: no test that passed, and not in the list of open ones\n" +
 				"VR-0001 (§4) native-riscv64: no test that passed, and not in the list of open ones\n" +
 				"VR-0002 (§4) native: no test that passed, and not in the list of open ones\n" +
@@ -71,10 +73,12 @@ func TestReport(t *testing.T) {
 				"native:    5 of 7\n" +
 				"  arm64: 3 of 8\n" +
 				"  riscv64: 4 of 8\n" +
+				"  Windows: 0 of 0\n" +
 				"C:         6 of 8\n" +
 				"open (OPEN): 5: 1 of the front end, 2 native, 2 C\n" +
 				"  and for arm64 alone: 3\n" +
-				"  and for riscv64 alone: 2\n",
+				"  and for riscv64 alone: 2\n" +
+				"  and for Windows alone: 0\n",
 		},
 	}
 	for _, tt := range tests {
@@ -98,27 +102,64 @@ func TestReport(t *testing.T) {
 				return
 			}
 			for _, row := range []string{
-				"| VL-0001 | 17.1 | both |  | `std/strings` | **none** | as native | `std/strings` |",
-				"| VR-0001 | 4 | both |  | `testdata/run/a` | `testdata/run/a`, open: needs a tool | **none** | `testdata/run/a` |",
-				"| VR-0002 | 4 | both |  | **none** | as native | as native | `testdata/run/b` |",
-				"| VR-0006 | 16.4 | native |  | `internal/native.TestX`, `internal/native/arm64.TestR` | **none** | **none** |  |",
-				"| VR-0007 | 16.5 | c |  |  |  |  | `internal/cgen.TestY` |",
-				"| VR-0009 | 5 | both | withdrawn 0.11.0 | | | | |",
-				"| VR-0010 | 25 | front | `tools/fmt.TestFmt` |  |  |  |  |",
-				"| VR-0011 | 9 | both |  | `testdata/vtest/v.TestV` | as native | as native | **none** |",
-				"| VR-0012 | 4 | both |  | `testdata/run/d` | open: needs a tool | as native | `testdata/run/d` |",
-				"| VR-0013 | 4 | front | `testdata/errors/m` |  |  |  |  |",
-				"| VR-0014 | 4 | front | `internal/e2e.TestW`, `testdata/errors/f.vare` |  |  |  |  |",
-				"| VR-0016 | 22.11 | c |  |  |  |  | `internal/e2e.TestW` |",
-				"| VR-0015 | 14.3 | front | `internal/asm.TestZ` |  |  |  |  |",
-				"| VR-0017 | 16.4 | native-arm64 |  |  | `internal/native/arm64.TestR` |  |  |",
-				"| VR-0018 | 16.4 | native-riscv64 |  |  |  | `internal/native/riscv64.TestR` |  |",
+				"| VL-0001 | 17.1 | both |  | `std/strings` | **none** | as native |  | `std/strings` |",
+				"| VR-0001 | 4 | both |  | `testdata/run/a` | `testdata/run/a`, open: needs a tool | **none** |  | `testdata/run/a` |",
+				"| VR-0002 | 4 | both |  | **none** | as native | as native |  | `testdata/run/b` |",
+				"| VR-0006 | 16.4 | native |  | `internal/native.TestX`, `internal/native/arm64.TestR` | **none** | **none** |  |  |",
+				"| VR-0007 | 16.5 | c |  |  |  |  |  | `internal/cgen.TestY` |",
+				"| VR-0009 | 5 | both | withdrawn 0.11.0 | | | | | |",
+				"| VR-0010 | 25 | front | `tools/fmt.TestFmt` |  |  |  |  |  |",
+				"| VR-0011 | 9 | both |  | `testdata/vtest/v.TestV` | as native | as native |  | **none** |",
+				"| VR-0012 | 4 | both |  | `testdata/run/d` | open: needs a tool | as native |  | `testdata/run/d` |",
+				"| VR-0013 | 4 | front | `testdata/errors/m` |  |  |  |  |  |",
+				"| VR-0014 | 4 | front | `internal/e2e.TestW`, `testdata/errors/f.vare` |  |  |  |  |  |",
+				"| VR-0016 | 22.11 | c |  |  |  |  |  | `internal/e2e.TestW` |",
+				"| VR-0015 | 14.3 | front | `internal/asm.TestZ` |  |  |  |  |  |",
+				"| VR-0017 | 16.4 | native-arm64 |  |  | `internal/native/arm64.TestR` |  |  |  |",
+				"| VR-0018 | 16.4 | native-riscv64 |  |  |  | `internal/native/riscv64.TestR` |  |  |",
 			} {
 				if !strings.Contains(string(md), "\n"+row) {
 					t.Errorf("TRACE.md has no row %q:\n%s", row, md)
 				}
 			}
 		})
+	}
+}
+
+// TestWindowsTrace checks the Windows column and its required evidence.
+// covers: VR-3460
+func TestWindowsTrace(t *testing.T) {
+	rules := []Rule{
+		{ID: "VR-0001", Section: "16.4", State: stateInForce, Need: needWindows},
+		{ID: "VR-0002", Section: "16.4", State: stateInForce, Need: needWindows},
+		{ID: "VR-0003", Section: "16.4", State: stateInForce, Need: needBoth},
+	}
+	units := []unit{
+		{name: "Windows program", pkg: "e2e", test: "TestRun/programs/w/", native: true, rules: []string{"VR-0001", "VR-0003"}},
+		{name: "Linux program", pkg: "e2e", test: "TestRun/programs/l/", native: true, rules: []string{"VR-0002"}},
+	}
+	res := results{"e2e": {
+		"TestRun/programs/w/native-windows": "pass",
+		"TestRun/programs/l/native":         "pass",
+	}}
+	tr := makeTrace(rules, units, res, nil)
+	var out bytes.Buffer
+	ok, err := tr.write(&out, "open.tsv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok || !strings.Contains(out.String(), "Windows: 1 of 2") ||
+		!strings.Contains(out.String(), "VR-0002 (§16.4) native-windows: no test") {
+		t.Fatalf("unexpected report: %s", out.String())
+	}
+	for _, row := range []string{
+		"| Rule | § | Need | Front end | Native | arm64 | riscv64 | Windows | C |",
+		"| VR-0001 | 16.4 | native-windows |  |  |  |  | `Windows program` |  |",
+		"| VR-0003 | 16.4 | both |  | **none** | as native | as native | `Windows program` | **none** |",
+	} {
+		if !strings.Contains(tr.markdown(), row) {
+			t.Errorf("missing trace row %q", row)
+		}
 	}
 }
 
@@ -136,6 +177,11 @@ func TestCoveredFor(t *testing.T) {
 		"TestRun/programs/r/native-arm64":              "pass",
 		"TestRun/programs/r/native-riscv64":            "fail",
 		"TestRun/programs/r/native-libc-riscv64":       "pass",
+		"TestRun/programs/w/native-windows":            "pass",
+		"TestRun/programs/w/native-mingw":              "skip",
+		"TestRun/programs/x/native-windows":            "pass",
+		"TestRun/programs/x/native-mingw":              "fail",
+		"TestRun/programs/x/native":                    "pass",
 		"TestVaremaraTests/packages/std/vare/x/native": "pass",
 		"TestVaremaraTests/packages/std/vare/x/gcc":    "pass",
 		"TestVaremaraTests/packages/std/vare/y/native": "pass",
@@ -149,6 +195,8 @@ func TestCoveredFor(t *testing.T) {
 		{"a native variant failed", unit{pkg: "internal/e2e", test: "TestRun/programs/p/", native: true}, "c"},
 		{"skip-native counts no native variant", unit{pkg: "internal/e2e", test: "TestRun/programs/q/"}, "c"},
 		{"both", unit{pkg: "internal/e2e", test: "TestRun/programs/q/", native: true}, "native c"},
+		{"a Windows variant passed", unit{pkg: "internal/e2e", test: "TestRun/programs/w/", native: true}, "native-windows"},
+		{"a Windows variant failed", unit{pkg: "internal/e2e", test: "TestRun/programs/x/", native: true}, "native"},
 		{"a variant for a processor", unit{pkg: "internal/e2e", test: "TestRun/programs/r/", native: true}, "native-arm64"},
 		{"a name that only starts like another", unit{pkg: "internal/e2e", test: "TestRun/programs/p", native: true}, ""},
 		{"a Go test that passed", unit{pkg: "internal/obj", test: "TestELF", backend: needNative}, "native"},

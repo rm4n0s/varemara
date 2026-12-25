@@ -37,10 +37,25 @@ func needTool(t *testing.T, tool string) string {
 // written: it finds no error. For arm64 and RISC-V it does so for the programs with vectors, whose
 // functions have both kinds of frame, the examples and the programs of the debugger tests.
 func TestDebugVerify(t *testing.T) {
-	dwarfdump := needTool(t, "llvm-dwarfdump")
 	if !testutil.Native() {
 		t.Skip("the native backend writes programs for linux/amd64, and this machine is another")
 	}
+	verifyDebug(t, func(string) string { return "" })
+}
+
+// TestDebugVerifyWindows does it with the programs for Windows. None of them runs, so
+// it needs no Wine; without the gcc of MinGW the ones with C are skipped.
+// covers native-windows: VR-3456
+func TestDebugVerifyWindows(t *testing.T) {
+	verifyDebug(t, func(dir string) string { return testutil.SkippedOn(t, windowsTarget, dir) }, "-target", windowsTarget)
+}
+
+// verifyDebug builds the programs natively with the flags for a target, but for those that
+// skip has a reason against, and has each checked by llvm-dwarfdump. Without flags they are
+// for this machine, and some of them for arm64 besides.
+func verifyDebug(t *testing.T, skip func(dir string) string, flags ...string) {
+	t.Helper()
+	dwarfdump := needTool(t, "llvm-dwarfdump")
 	compiler := testutil.BuildCompiler(t)
 	dirs := map[string]string{}
 	for root, prefix := range map[string]string{runDir: "", examplesDir: "examples/"} {
@@ -53,7 +68,7 @@ func TestDebugVerify(t *testing.T) {
 			// machine (kernel_test.go), and those with a file skip-native are
 			// not built natively yet.
 			dir := filepath.Join(root, entry.Name())
-			if _, err := os.Stat(filepath.Join(dir, "run.sh")); entry.IsDir() && err != nil && testutil.NativeFor(dir) {
+			if _, err := os.Stat(filepath.Join(dir, "run.sh")); entry.IsDir() && err != nil && testutil.NativeFor(dir) && skip(dir) == "" {
 				dirs[prefix+entry.Name()] = dir
 			}
 		}
@@ -67,9 +82,11 @@ func TestDebugVerify(t *testing.T) {
 	}
 	builds := map[string]build{}
 	var others []testutil.Variant
-	for _, target := range []string{arm64Target, riscv64Target} {
-		if list := testutil.NativeCrossVariants(t, target); len(list) > 0 {
-			others = append(others, list[0])
+	if len(flags) == 0 {
+		for _, target := range []string{arm64Target, riscv64Target} {
+			if list := testutil.NativeCrossVariants(t, target); len(list) > 0 {
+				others = append(others, list[0])
+			}
 		}
 	}
 	entries, err := os.ReadDir(debugDir)
@@ -80,7 +97,7 @@ func TestDebugVerify(t *testing.T) {
 		dirs["debug/"+entry.Name()] = filepath.Join(debugDir, entry.Name())
 	}
 	for name, dir := range dirs {
-		builds[name] = build{dir, []string{"-backend", "native"}}
+		builds[name] = build{dir, append([]string{"-backend", "native"}, flags...)}
 		_, err := os.Stat(filepath.Join(dir, "simd"))
 		for _, v := range others {
 			if (err == nil || strings.Contains(name, "/")) && testutil.LeftOut(t, v, dir) == "" {
@@ -94,7 +111,7 @@ func TestDebugVerify(t *testing.T) {
 				t.Parallel()
 				program := testutil.BuildProgram(t, compiler, builds[name].dir, append([]string{"-debug"}, builds[name].flags...)...)
 				out, err := exec.Command("timeout", "-k", "5", "600", dwarfdump, "--verify", program).CombinedOutput()
-				if err != nil {
+				if err != nil && !onlyOfMinGW(string(out)) {
 					t.Errorf("llvm-dwarfdump --verify: %v\n%s", err, tail(out))
 				}
 				// A warning is a finding too: an entry that says that it has
@@ -107,6 +124,58 @@ func TestDebugVerify(t *testing.T) {
 			})
 		}
 	})
+}
+
+// onlyOfMinGW says whether every error that llvm-dwarfdump reports stands under a unit that
+// the gcc of MinGW wrote and not this compiler: one of its start code or its library
+// ("../crt/pesect.c"), which its linker puts into a program that uses C, or one of a C file
+// of the program ("./other.c", where llvm-dwarfdump 23 cannot read DW_OP_const_type). The
+// one unit of this compiler has the name of a file in Varemara.
+func onlyOfMinGW(report string) bool {
+	units, _, _ := strings.Cut(report, "Verifying dwo Units...")
+	parts := strings.Split(units, "Verifying unit: ")
+	theirs := 0
+	for _, part := range parts {
+		n := strings.Count(part, "error:")
+		_, name, _ := strings.Cut(part, ", \"")
+		if name, _, _ = strings.Cut(name, "\""); n > 0 && !strings.HasSuffix(name, ".c") && !strings.HasSuffix(name, ".S") {
+			return false
+		}
+		theirs += n
+	}
+	// The end of the report counts the errors by their kinds, in lines that start with "error: ".
+	rest := report[len(units):]
+	for line := range strings.Lines(rest) {
+		if strings.HasPrefix(line, "error: ") && !strings.Contains(line, " occurred ") && !strings.HasPrefix(line, "error: Aggregated error counts") {
+			return false
+		}
+	}
+	return theirs > 0
+}
+
+// TestOnlyOfMinGW has reports with errors in different places.
+func TestOnlyOfMinGW(t *testing.T) {
+	const ours, theirs = "Verifying unit: 1 / 2, \"main.vare\"\n", "Verifying unit: 2 / 2, \"../math/copysign.c\"\n"
+	const wrong, end = "error: DIE contains invalid DWARF expression:\n", "Verifying dwo Units...\nVerifying .debug_line...\n"
+	const counts = "error: Aggregated error counts:\nerror: Invalid DWARF expressions occurred 1 time(s).\nErrors detected.\n"
+	for _, tt := range []struct {
+		report string
+		want   bool
+	}{
+		{ours + theirs + wrong + end + counts, true},
+		{ours + "Verifying unit: 2 / 2, \"./other.c\"\n" + wrong + end + counts, true},
+		{ours + wrong + theirs + end + counts, false},
+		{ours + wrong + theirs + wrong + end + counts, false},
+		{ours + theirs + end + "error: .debug_line[0x00000000].row[1] decreases in address\n" + counts, false},
+		{ours + theirs + wrong + end + "error: .debug_line[0x00000000].row[1] decreases in address\n" + counts, false},
+		{wrong + ours + theirs + end, false},
+		{ours + theirs + end, false},
+		{"the tool did not start", false},
+	} {
+		if got := onlyOfMinGW(tt.report); got != tt.want {
+			t.Errorf("%v, want %v, for\n%s", got, tt.want, tt.report)
+		}
+	}
 }
 
 // tail returns the end of what a tool said, so that a long report does not

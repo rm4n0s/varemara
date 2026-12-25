@@ -10,7 +10,8 @@ import (
 // system: the context, the address for a large result behind it, which is an m too, and
 // the parameters. A result that is a number is in rax or xmm0 in both, which the tests of
 // the package native that run code show.
-// covers native: VR-1477 VR-3444 VR-3445
+// covers native: VR-1477
+// covers native-windows: VR-3444 VR-3445
 func TestArguments(t *testing.T) {
 	tests := []struct {
 		signature      string // the classes: i for an integer or a pointer, f for a float, m for a struct, 0 for no bytes

@@ -73,7 +73,7 @@ func resultsOfWindows(t *testing.T, img *obj.Image, n int) []int64 {
 // TestWindowsFrames runs functions with the calling convention of Windows whose frames
 // are around a page, where they begin to be taken page after page, and larger ones: with
 // arguments on the stack, which are found behind such a frame, and one that calls itself.
-// covers native: VR-3445 VR-3446 VR-3447
+// covers native-windows: VR-3445 VR-3446 VR-3447
 func TestWindowsFrames(t *testing.T) {
 	tests := []struct {
 		name string
@@ -136,7 +136,7 @@ func withProduct(t *testing.T, src string, n int) *lower.Program {
 
 // TestWindowsVectors multiplies vectors of 16 and of 32 numbers of 8 bits, which takes xmm
 // registers that belong to the caller, with a frame for 256 bits and without.
-// covers native: VR-3446
+// covers native-windows: VR-3446
 func TestWindowsVectors(t *testing.T) {
 	const src = `package main
 
@@ -190,7 +190,8 @@ func result(i int) int {
 // runtime for the package reflect, in the convention of each system: from no word behind the
 // context to twelve, of both classes, with a result in each register, a call in a call, and
 // a stack that is a multiple of 16.
-// covers native: VR-1488 VR-1489 VR-3450
+// covers native: VR-1488 VR-1489
+// covers native-windows: VR-3450
 func TestCallByAddress(t *testing.T) {
 	const src = `package main
 
@@ -374,7 +375,8 @@ func result(i int) int {
 // TestCallingConventions compares the code of goldenFuncs in the convention of each system
 // with what llvm-objdump read in it when the golden file was written, by the bytes where
 // the machine has no llvm-objdump. The file of Linux says that nothing changes there.
-// covers native: VR-1477 VR-3445 VR-3446 VR-3447
+// covers native: VR-1477
+// covers native-windows: VR-3445 VR-3446 VR-3447
 func TestCallingConventions(t *testing.T) {
 	for _, windows := range []bool{false, true} {
 		name := "abi_linux"

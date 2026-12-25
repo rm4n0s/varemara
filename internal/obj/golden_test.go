@@ -28,8 +28,8 @@ func dump(b []byte) string {
 }
 
 // TestGolden compares every byte of files with golden ones. The other tests read
-// the files with Go's package and with readelf, which pass over the fields that
-// they do not use.
+// the files with Go's packages, with readelf and with llvm-readobj, which pass over
+// the fields that they do not use.
 func TestGolden(t *testing.T) {
 	debug := func(low, high uint64) *vdwarf.Program {
 		return &vdwarf.Program{
@@ -60,12 +60,24 @@ func TestGolden(t *testing.T) {
 	img.Debug = debug(8, 73)
 	noted := &Image{Text: append([]byte{0xcc}, exit42...), Entry: 1, ROData: append(bytes.Clone(note), 1, 2, 3), Notes: uint64(len(note)), Data: []byte{1}, BSS: 8192, Align: 4096}
 
+	// The same units and a program for Windows; a name of exactly 8 bytes stands where it is, and a file can have no
+	// data at all.
+	bare := &Unit{Sections: []UnitSection{{Name: ".bss", Zeros: 5, Align: 4, Writes: true}}, Symbols: []UnitSymbol{{Name: "eight_ch", Global: true}}}
+	windows := peImage()
+	windows.Text, windows.Debug = windows.Text[:73], debug(8, 73)
+	small := &Image{Text: exit42, BSS: 1}
+
 	files := map[string]func(*bytes.Buffer) error{
 		"object":     func(b *bytes.Buffer) error { return WriteObject(b, unit) },
 		"zeros":      func(b *bytes.Buffer) error { return WriteObject(b, zeros) },
 		"far":        func(b *bytes.Buffer) error { return WriteObject(b, far) },
 		"executable": func(b *bytes.Buffer) error { return WriteExecutable(b, img, ExeOptions{}) },
 		"notes":      func(b *bytes.Buffer) error { return WriteExecutable(b, noted, ExeOptions{Base: 0x100000}) },
+		"coff":       func(b *bytes.Buffer) error { return WriteCOFF(b, unit) },
+		"coff_zeros": func(b *bytes.Buffer) error { return WriteCOFF(b, zeros) },
+		"coff_bare":  func(b *bytes.Buffer) error { return WriteCOFF(b, bare) },
+		"pe":         func(b *bytes.Buffer) error { return WritePE(b, windows, peOptions) },
+		"pe_small":   func(b *bytes.Buffer) error { return WritePE(b, small, ExeOptions{Windows: true, Stack: 1 << 16}) },
 	}
 	for name, write := range files {
 		var b bytes.Buffer

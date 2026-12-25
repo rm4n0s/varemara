@@ -36,7 +36,7 @@ func windowsVariant(t *testing.T) testutil.Variant {
 // TestWindows builds programs for Windows and runs them under Wine (SPEC §23.5); the
 // programs of testdata/run are TestRun's.
 // covers c: VR-3422 VR-3423 VR-3424 VR-3425 VR-3426 VR-3428
-// covers native: VR-3445 VR-3446 VR-3449 VR-3455
+// covers native-windows: VR-3445 VR-3446 VR-3449 VR-3455
 func TestWindows(t *testing.T) {
 	v := windowsVariant(t)
 	all := append([]testutil.Variant{v}, testutil.NativeWindows(v)...)
@@ -53,17 +53,17 @@ func TestWindows(t *testing.T) {
 		name, want string
 		args       []string
 	}{
-		{"run", "hello\n", []string{"run", "-target", windowsTarget, filepath.Join(runDir, "3.4-hello")}},
-		{"layer", "texts, blocks and jumps\n", []string{"run", "-target", windowsTarget, windowsDir + "layer"}},
+		{"run", "hello\n", []string{"run", "-backend", "c", "-target", windowsTarget, filepath.Join(runDir, "3.4-hello")}},
+		{"layer", "texts, blocks and jumps\n", []string{"run", "-backend", "c", "-target", windowsTarget, windowsDir + "layer"}},
 		{"layer release", "texts, blocks and jumps\n", []string{"run", "-release", "-target", windowsTarget, windowsDir + "layer"}},
-		{"run natively", "hello\n", []string{"run", "-backend", "native", "-target", windowsTarget, filepath.Join(runDir, "3.4-hello")}},
+		{"run without a backend", "hello\n", []string{"run", "-target", windowsTarget, filepath.Join(runDir, "3.4-hello")}},
 		{"layer natively", "texts, blocks and jumps\n", []string{"run", "-backend", "native", "-target", windowsTarget, windowsDir + "layer"}},
 		{"assembly natively", assembly, []string{"run", "-backend", "native", "-target", windowsTarget, windowsDir + "asm"}},
 		{"assembly natively, linked by clang", assembly, []string{"run", "-backend", "native", "-layer", "libc", "-cc", "clang", "-target", windowsTarget, windowsDir + "asm"}},
 		{"layer strict", "texts, blocks and jumps\n", []string{"run", "-strict-c", "-target", windowsTarget, windowsDir + "layer"}},
-		{"arguments", arguments, []string{"run", "-target", windowsTarget, windowsDir + "console", "--", "a b", `c"d\`, "Größe", ""}},
+		{"arguments", arguments, []string{"run", "-backend", "c", "-target", windowsTarget, windowsDir + "console", "--", "a b", `c"d\`, "Größe", ""}},
 		{"arguments natively", arguments, []string{"run", "-backend", "native", "-target", windowsTarget, windowsDir + "console", "--", "a b", `c"d\`, "Größe", ""}},
-		{"assembly", assembly, []string{"run", "-target", windowsTarget, windowsDir + "asm"}},
+		{"assembly", assembly, []string{"run", "-backend", "c", "-target", windowsTarget, windowsDir + "asm"}},
 		{"assembly clang", assembly, []string{"run", "-cc", "clang", "-target", windowsTarget, windowsDir + "asm"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -80,9 +80,12 @@ func TestWindows(t *testing.T) {
 	}
 }
 
-// TestWindowsPackages runs the tests of every package of the library under Wine, but for
-// what windowsSkipFile names. The list of the tags that no test asks for is made on Linux:
-// some tags are not for Windows.
+// windowsBackends are the backends that build for Windows.
+var windowsBackends = []string{"c", "native"}
+
+// TestWindowsPackages runs the tests of every package of the library under Wine, built
+// through C and natively, but for what windowsSkipFile names. The list of the tags that no
+// test asks for is made on Linux: some tags are not for Windows.
 // covers c: VR-3429 VR-3430 VR-3431 VR-3432 VR-3433 VR-3435 VR-3436 VR-3437 VR-3438 VR-3442
 func TestWindowsPackages(t *testing.T) {
 	v := windowsVariant(t)
@@ -93,21 +96,23 @@ func TestWindowsPackages(t *testing.T) {
 	}
 	skips := readSkips(t, windowsSkipFile)
 	t.Run("packages", func(t *testing.T) {
-		for dir, name := range packages {
-			t.Run(name, func(t *testing.T) {
-				t.Parallel()
-				args := []string{"-k", "5", "3600", compiler, "test", "-no-ledger", "-target", windowsTarget}
-				if skip, listed := skips[name]; listed && len(skip.tests) == 0 {
-					t.Skip(skip.reasons[0])
-				} else if listed {
-					args = append(args, "-skip", strings.Join(skip.tests, ","))
-				}
-				cmd := exec.Command("timeout", append(args, dir)...)
-				cmd.Env = append(append(testutil.CompilerEnv(compiler), testutil.PrintFDVar), v.Env...)
-				if out, err := cmd.CombinedOutput(); err != nil {
-					t.Errorf("%v\n%s", err, out)
-				}
-			})
+		for _, backend := range windowsBackends {
+			for dir, name := range packages {
+				t.Run(backend+"/"+name, func(t *testing.T) {
+					t.Parallel()
+					args := []string{"-k", "5", "3600", compiler, "test", "-no-ledger", "-backend", backend, "-target", windowsTarget}
+					if skip, listed := skips[name]; listed && len(skip.tests) == 0 {
+						t.Skip(skip.reasons[0])
+					} else if listed {
+						args = append(args, "-skip", strings.Join(skip.tests, ","))
+					}
+					cmd := exec.Command("timeout", append(args, dir)...)
+					cmd.Env = append(append(testutil.CompilerEnv(compiler), testutil.PrintFDVar), v.Env...)
+					if out, err := cmd.CombinedOutput(); err != nil {
+						t.Errorf("%v\n%s", err, out)
+					}
+				})
+			}
 		}
 	})
 }
@@ -118,8 +123,16 @@ func TestWindowsPackages(t *testing.T) {
 func TestWindowsConsole(t *testing.T) {
 	v := windowsVariant(t)
 	compiler := testutil.BuildCompiler(t)
+	for _, backend := range windowsBackends {
+		t.Run(backend, func(t *testing.T) { runInConsole(t, compiler, backend, v) })
+	}
+}
+
+// runInConsole builds the program console with the backend, and runs it in a terminal with the variables of v.
+func runInConsole(t *testing.T, compiler, backend string, v testutil.Variant) {
+	t.Helper()
 	program := filepath.Join(t.TempDir(), "console.exe")
-	build := exec.Command(compiler, "build", "-target", windowsTarget, "-o", program, windowsDir+"console")
+	build := exec.Command(compiler, "build", "-backend", backend, "-target", windowsTarget, "-o", program, windowsDir+"console")
 	build.Env = testutil.CompilerEnv(compiler)
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)

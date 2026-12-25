@@ -127,7 +127,8 @@ func cmdVersion(args []string, stdout io.Writer) error {
 			"this file: sha256 " + file + "\n" +
 			"library: sha256 " + library + " (std, inside the compiler)\n"
 	}
-	text += fmt.Sprintf("backends and their targets:\n"+backends, runtime.GOOS+"/"+runtime.GOARCH)
+	text += fmt.Sprintf("backends and their targets:\n  native: %s\n  c (through gcc or clang): %s, freestanding/amd64\n",
+		strings.Join(build.NativeTargets(), ", "), runtime.GOOS+"/"+runtime.GOARCH)
 	if _, err := io.WriteString(stdout, text); err != nil {
 		return errors.NewErr(tagOutputWriteFailed, err)
 	}

@@ -4226,7 +4226,7 @@ Step 36.9 came with the owner's order of 2026-12-12; it stands before 36.8, whic
 1. `cmd/reqtrace` has a column for each native processor; the rules that need a native test need one for arm64, or are in `open.tsv`.
 2. The mutants of `internal/native/arm64` with the floor of the other backend packages (90%, SPEC P47); the random programs natively for arm64; the coverage floors of the new packages; the tests of steps 31.5 and 31.7 (`varemara stack`, `-flow`) for arm64.
 3. `scripts/repro-hashes.sh` writes `testdata/repro/linux.sha256`: the SHA-256 of the executables that the native backend writes for `linux/amd64` and `linux/arm64`, for the thirty programs of `cmd/mutants/programs.txt`, with the commit in its first line. The file is good for its commit only, since the library is an input of every program: the last step that is worked on Linux (49.4, or whichever it is when the order changes) runs the script again, and step 50.1 compares a compiler on a Mac with that file.
-4. `-checked` with the native backend for arm64 is refused: `the checked mode of the native backend knows amd64 only; build through C (-backend c), which is checked on every target`.
+4. `-checked` with the native backend for arm64 is refused: `the checked mode of the native backend knows programs for Linux on amd64 only; build through C (-backend c), which is checked on every target`.
 5. `docs/BENCHMARKS.md`: the times of compiling for arm64. Version `0.15.0`; tags; publish. The next step is 46.1.
 **Tests:** `scripts/evidence.sh -quick`; all tests.
 

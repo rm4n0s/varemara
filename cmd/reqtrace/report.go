@@ -12,7 +12,7 @@ import (
 )
 
 // The backends that a rule is covered for.
-var backends = append([]string{needFront, needNative, needC}, onProcessors...)
+var backends = append([]string{needFront, needNative, needC, needWindows}, onProcessors...)
 
 // onProcessors are the backends for the processors.
 var onProcessors = func() (list []string) {
@@ -122,6 +122,8 @@ func coveredFor(u unit, res results) []string {
 		variant := strings.SplitN(rest, "/", 2)[0]
 		b := ""
 		switch {
+		case variant == needWindows, variant == "native-mingw":
+			b = needWindows
 		case strings.HasPrefix(variant, "native"):
 			b = nativeOn(processorOf(variant))
 		case strings.HasPrefix(variant, "gcc"), strings.HasPrefix(variant, "clang"):
@@ -275,12 +277,14 @@ func (tr *trace) write(w io.Writer, openFile string) (bool, error) {
 	for i, p := range processors {
 		fmt.Fprintf(&b, "  %s: %d of %d\n", p, have[onProcessors[i]], need[onProcessors[i]])
 	}
+	fmt.Fprintf(&b, "  Windows: %d of %d\n", have[needWindows], need[needWindows])
 	fmt.Fprintf(&b, "C:         %d of %d\n", have[needC], need[needC])
 	total := openCount[needFront] + openCount[needNative] + openCount[needC]
 	fmt.Fprintf(&b, "open (%s): %d: %d of the front end, %d native, %d C\n", openFile, total, openCount[needFront], openCount[needNative], openCount[needC])
 	for i, p := range processors {
 		fmt.Fprintf(&b, "  and for %s alone: %d\n", p, alone[onProcessors[i]])
 	}
+	fmt.Fprintf(&b, "  and for Windows alone: %d\n", openCount[needWindows])
 	for _, p := range problems {
 		b.WriteString(p + "\n")
 	}
@@ -291,13 +295,13 @@ func (tr *trace) write(w io.Writer, openFile string) (bool, error) {
 }
 
 // markdown is TRACE.md: a row for each rule with its tests, in a column for each backend
-// and one for each of processors.
+// and one for each native target.
 func (tr *trace) markdown() string {
 	var b strings.Builder
 	b.WriteString("# The tests of each rule\n\n")
-	b.WriteString("Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirements.tsv`, `open.tsv`, the comments `// covers:` of the tests and what the tests did the last time they ran (SPEC §22.2). A test that failed, was skipped or did not run covers nothing. A cell names the tests that cover the rule with that backend, `open:` and the reason for a rule of `open.tsv`, and is empty where the rule does not need that backend. A column with the name of a processor is of the native backend for it, and says `as native` where the tests are those of the column Native, which is for x86-64.\n\n")
-	columns := append(append([]string{needFront, needNative}, onProcessors...), needC)
-	b.WriteString("| Rule | § | Need | Front end | Native | " + strings.Join(append(slices.Clone(processors), "C"), " | ") + " |\n")
+	b.WriteString("Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirements.tsv`, `open.tsv`, the comments `// covers:` of the tests and what the tests did the last time they ran (SPEC §22.2). A test that failed, was skipped or did not run covers nothing. A cell names the tests that cover the rule with that backend, `open:` and the reason for a rule of `open.tsv`, and is empty where the rule does not need that backend. A column with the name of a processor is of the native backend for it, and says `as native` where the tests are those of the column Native, which is for Linux on x86-64. The Windows column shows native Windows tests. Only rules marked `native-windows` require a test in that column.\n\n")
+	columns := append(append([]string{needFront, needNative}, onProcessors...), needWindows, needC)
+	b.WriteString("| Rule | § | Need | Front end | Native | " + strings.Join(append(slices.Clone(processors), "Windows", "C"), " | ") + " |\n")
 	b.WriteString(strings.Repeat("|---", 3+len(columns)) + "|\n")
 	for _, r := range tr.rules {
 		if r.State != stateInForce {
@@ -305,7 +309,11 @@ func (tr *trace) markdown() string {
 			continue
 		}
 		cells := map[string]string{}
-		for _, bk := range needsOf(r.Need) {
+		backends := needsOf(r.Need)
+		if r.Need != needWindows && len(tr.tests[r.ID][needWindows]) > 0 {
+			backends = append(backends, needWindows)
+		}
+		for _, bk := range backends {
 			var parts []string
 			for _, t := range tr.tests[r.ID][bk] {
 				parts = append(parts, "`"+t+"`")

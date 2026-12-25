@@ -2,6 +2,7 @@ package build
 
 import (
 	"bytes"
+	"debug/dwarf"
 	"debug/pe"
 	"fmt"
 	"os"
@@ -30,7 +31,7 @@ func mingw(t *testing.T) Compiler {
 
 // TestWindowsCompiler: which C compiler a build for Windows calls, and what is wrong with another one.
 // covers c: VR-3423
-// covers: VR-3451
+// covers: VR-3451 VR-3458
 func TestWindowsCompiler(t *testing.T) {
 	if hostTarget() == windowsTarget {
 		t.Skip("this machine is the target")
@@ -56,12 +57,16 @@ func TestWindowsCompiler(t *testing.T) {
 		wantError(t, build(Options{CC: "gcc"}), TagWrongCompiler, "Build->Options.compiler->Options.windowsCompiler->Compiler.writesFor.WrongCompiler")
 	}
 	wantError(t, build(Options{CC: "no-such-gcc"}), TagCCNotFound, "Build->Options.compiler->Options.windowsCompiler.CCNotFound")
-	for _, o := range []Options{{Sanitize: true}, {Threads: true}, {Stack: true}, {StackLimit: 1 << 16}, {Profile: "safety"}} {
+	for _, o := range []Options{{Sanitize: true}, {Threads: true}, {Stack: true}, {StackLimit: 1 << 16}, {Profile: "safety"}, {Flow: filepath.Join(t.TempDir(), "flow.json")}} {
 		wantError(t, build(o), TagNotImplemented, "Build.NotImplemented")
 	}
-	for _, o := range []Options{{Checked: true}, {Debug: true}} {
-		o.Backend = BackendNative
-		wantError(t, build(o), TagNotImplemented, "Build->Options.checkNativeWindows.NotImplemented")
+	// The validator reads files of Linux alone; the native backend is the one of the target without a flag too.
+	for _, backend := range []string{"", BackendNative} {
+		err := build(Options{Backend: backend, Checked: true})
+		wantError(t, err, TagNotImplemented, "Build->Options.checkNativeWindows.NotImplemented")
+		if want := "the checked mode of the native backend knows programs for Linux on amd64 only; build through C (-backend c), which is checked on every target"; !strings.Contains(err.Error(), want) {
+			t.Errorf("the message is %q", err)
+		}
 	}
 }
 
@@ -259,15 +264,26 @@ func TestWindowsAssembly(t *testing.T) {
 	wantError(t, err, obj.TagObjectWriteFailed, "writeAssembly->writeObjectFile->WriteFile->Output.create.ObjectWriteFailed")
 }
 
+// peSection returns the bytes of a section of the program.
+func peSection(t *testing.T, f *pe.File, name string) []byte {
+	t.Helper()
+	data, err := f.Section(name).Data()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
 // TestNativeWindows builds programs for Windows on a machine without any other tool: twice the same bytes, for the console, with
 // the functions of the system and with room for the stack. One with C, and one for which -layer libc asks, needs a C compiler.
-// covers native: VR-3449 VR-3452 VR-3453 VR-3455
+// covers native-windows: VR-3449 VR-3452 VR-3453 VR-3455 VR-3456
 func TestNativeWindows(t *testing.T) {
 	t.Setenv("PATH", "")
 	t.Setenv("CC", "")
+	debug := false
 	build := func(dir, layer string) ([]byte, error) {
 		output := filepath.Join(t.TempDir(), "app.exe")
-		opts := Options{Dir: "../../testdata/" + dir, Output: output, Target: windowsTarget, Backend: BackendNative, Keep: filepath.Join(t.TempDir(), "kept")}
+		opts := Options{Dir: "../../testdata/" + dir, Output: output, Target: windowsTarget, Debug: debug, Keep: filepath.Join(t.TempDir(), "kept")}
 		opts.Loader.Layer = layer
 		res, err := Build(opts)
 		if err != nil {
@@ -304,6 +320,28 @@ func TestNativeWindows(t *testing.T) {
 		names, err := f.ImportedSymbols()
 		if err != nil || !slices.Contains(names, "WriteFile:kernel32.dll") || !slices.Contains(names, "GetCommandLineW:kernel32.dll") {
 			t.Errorf("%s: the functions of the system are %v (%v)", dir, names, err)
+		}
+		// The same with what a debugger reads: the program names its files, and its code is the same.
+		debug = true
+		with, err := build(dir, "")
+		debug = false
+		if err != nil {
+			t.Fatal(err)
+		}
+		g, err := pe.NewFile(bytes.NewReader(with))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a, b := peSection(t, f, ".text"), peSection(t, g, ".text"); !bytes.Equal(a, b) {
+			t.Errorf("%s: the code is other code with debug information", dir)
+		}
+		if f.Section(".debug_info") != nil {
+			t.Errorf("%s: there is debug information that nobody asked for", dir)
+		}
+		if d, err := g.DWARF(); err != nil {
+			t.Errorf("%s: %v", dir, err)
+		} else if unit, err := d.Reader().Next(); err != nil || unit == nil || !strings.HasSuffix(fmt.Sprint(unit.Val(dwarf.AttrName)), "main.vare") {
+			t.Errorf("%s: the unit is %v (%v)", dir, unit, err)
 		}
 	}
 	for _, tt := range []struct{ dir, layer string }{{"run/49.2-c-parameters", ""}, {"run/3.4-hello", LayerLibc}} {

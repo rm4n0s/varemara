@@ -29,6 +29,7 @@ func windowsRunner(t *testing.T, v testutil.Variant) build.Runner {
 // TestLibrariesWindows is TestLibraries for Windows, under Wine: MinGW links the program of C
 // with the import library of a shared one, or with the archive and what its header names.
 // covers c: VR-3439 VR-3440 VR-3441
+// covers native-windows: VR-3459
 func TestLibrariesWindows(t *testing.T) {
 	runner := windowsRunner(t, windowsVariant(t))
 	compiler := testutil.BuildCompiler(t)
@@ -37,9 +38,10 @@ func TestLibrariesWindows(t *testing.T) {
 			name  string
 			flags []string
 		}{
-			{"gcc", nil},
+			{"gcc", []string{"-backend", "c"}},
+			{"native", []string{"-backend", "native"}},
 			{"gcc-release", []string{"-release"}},
-			{"gcc-strict", []string{"-strict-c"}},
+			{"gcc-strict", []string{"-backend", "c", "-strict-c"}},
 			{"clang", []string{"-cc", "clang"}},
 			{"clang-release", []string{"-cc", "clang", "-release"}},
 		} {
@@ -63,16 +65,26 @@ func TestLibrariesWindows(t *testing.T) {
 // gave it, which its import library has too. The library starts inside that call, once, and
 // its functions may be called from another thread. A second build writes the same files.
 // covers c: VR-3439 VR-3441
+// covers native-windows: VR-3459
 func TestLoadLibraryWindows(t *testing.T) {
 	v := windowsVariant(t)
-	runner, compiler, out := windowsRunner(t, v), testutil.BuildCompiler(t), t.TempDir()
+	compiler := testutil.BuildCompiler(t)
+	for _, backend := range windowsBackends {
+		t.Run(backend, func(t *testing.T) { loadLibrary(t, compiler, backend, v) })
+	}
+}
+
+// loadLibrary is TestLoadLibraryWindows for one backend, with the variables of v.
+func loadLibrary(t *testing.T, compiler, backend string, v testutil.Variant) {
+	t.Helper()
+	runner, out := windowsRunner(t, v), t.TempDir()
 	made := map[string][]byte{}
 	for _, dir := range []string{"one", "two"} {
 		library := filepath.Join(out, dir, "libkeep, it.dll")
 		if err := os.Mkdir(filepath.Dir(library), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		cmd := exec.Command(compiler, "build", "-lib", "shared", "-target", windowsTarget, "-keep", filepath.Join(out, "kept"), "-o", library, "./start")
+		cmd := exec.Command(compiler, "build", "-lib", "shared", "-backend", backend, "-target", windowsTarget, "-keep", filepath.Join(out, "kept"), "-o", library, "./start")
 		cmd.Dir, cmd.Env = filepath.Join(libDir, "34.5-start"), testutil.CompilerEnv(compiler)
 		if text, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("%v\n%s", err, text)

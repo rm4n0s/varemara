@@ -238,6 +238,8 @@ func (h *handedOver) validate(opts Options, what, file string, res *Result) (boo
 	return code == 0, nil
 }
 
+const checkedNativeTargetMessage = "the checked mode of the native backend knows programs for Linux on amd64 only; build through C (-backend c), which is checked on every target"
+
 const (
 	// TagLoweredFileFailed is the tag of the error of Build when the file with
 	// the lowered form of a build with -checked cannot be made or opened.
