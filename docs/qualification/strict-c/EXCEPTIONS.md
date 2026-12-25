@@ -6,12 +6,33 @@ The file has two parts. The first is the list of the functions of the C library 
 
 ## The functions of the C library
 
-The functions that the library of Varemara declares for a program that stands on a C library (`std/runtime/*_libc.vare`, `std/c`), and those of `threads.c`. A program has the prototypes of the ones that it calls. What a program itself declares with `//vare:extern` is its own and not on the list.
+The functions that the library of Varemara declares for a program that stands on a C library (`std/runtime/*_libc*.vare`, `std/c`), and those of `threads.c`. The list includes the Darwin resolver in `std/net` and the Security and CoreFoundation functions used by `std/crypto/x509`. A program has the prototypes of the ones that it calls. What a program itself declares with `//vare:extern` is its own and not on the list.
 
+- `CFArrayAppendValue`
+- `CFArrayCreateMutable`
+- `CFArrayGetCount`
+- `CFArrayGetValueAtIndex`
+- `CFDataCreate`
+- `CFDataGetBytePtr`
+- `CFDataGetLength`
+- `CFDateCreate`
+- `CFErrorGetCode`
+- `CFRelease`
+- `CFStringCreateWithBytes`
+- `SecCertificateCopyData`
+- `SecCertificateCreateWithData`
+- `SecPolicyCreateSSL`
+- `SecTrustCopyCertificateChain`
+- `SecTrustCreateWithCertificates`
+- `SecTrustEvaluateWithError`
+- `SecTrustSetVerifyDate`
+- `_NSGetExecutablePath`
 - `__errno_location`
+- `__error`
 - `_exit`
 - `_setjmp`
 - `abort`
+- `accept`
 - `accept4`
 - `bind`
 - `calloc`
@@ -31,11 +52,20 @@ The functions that the library of Varemara declares for a program that stands on
 - `fchownat`
 - `fcntl`
 - `free`
+- `freeaddrinfo`
+- `fstat`
+- `fstat$INODE64`
+- `fstatat`
+- `fstatat$INODE64`
 - `fsync`
 - `ftruncate`
+- `gai_strerror`
+- `getaddrinfo`
+- `getattrlistbulk`
 - `getcwd`
 - `getdents64`
 - `getegid`
+- `getentropy`
 - `getenv`
 - `geteuid`
 - `getgid`
@@ -47,14 +77,19 @@ The functions that the library of Varemara declares for a program that stands on
 - `getsockname`
 - `getsockopt`
 - `getuid`
+- `if_indextoname`
+- `if_nametoindex`
 - `ioctl`
+- `kevent`
 - `kill`
+- `kqueue`
 - `lchown`
 - `link`
 - `linkat`
 - `listen`
 - `longjmp`
 - `lseek`
+- `mach_vm_read_overwrite`
 - `malloc`
 - `memcmp`
 - `memmove`
@@ -66,6 +101,7 @@ The functions that the library of Varemara declares for a program that stands on
 - `nanosleep`
 - `open`
 - `openat`
+- `pipe`
 - `pipe2`
 - `poll`
 - `posix_memalign`
@@ -73,9 +109,12 @@ The functions that the library of Varemara declares for a program that stands on
 - `posix_spawn_file_actions_addchdir_np`
 - `posix_spawn_file_actions_addclose`
 - `posix_spawn_file_actions_adddup2`
+- `posix_spawn_file_actions_addinherit_np`
+- `posix_spawn_file_actions_addopen`
 - `posix_spawn_file_actions_destroy`
 - `posix_spawn_file_actions_init`
 - `pread`
+- `proc_pidpath`
 - `process_vm_readv`
 - `pthread_attr_destroy`
 - `pthread_attr_getstacksize`
@@ -109,6 +148,7 @@ The functions that the library of Varemara declares for a program that stands on
 - `sendmsg`
 - `sendto`
 - `setitimer`
+- `setjmp`
 - `setsockopt`
 - `shutdown`
 - `sigaction`
@@ -123,6 +163,7 @@ The functions that the library of Varemara declares for a program that stands on
 - `symlink`
 - `symlinkat`
 - `sysconf`
+- `task_self_trap`
 - `truncate`
 - `uname`
 - `unlink`

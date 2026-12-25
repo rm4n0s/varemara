@@ -432,8 +432,11 @@ func TestStrictLibrary(t *testing.T) {
 		t.Fatal(err)
 	}
 	names := map[string]bool{}
-	files := []string{"../../std/c/c.vare"}
-	for _, layer := range []string{"*_libc.vare", "*_libc_linux.vare"} {
+	files := []string{
+		"../../std/c/c.vare", "../../std/net/lookup_darwin.vare", "../../std/net/unixsock_darwin.vare",
+		"../../std/crypto/x509/root_darwin.vare",
+	}
+	for _, layer := range []string{"*_libc.vare", "*_libc_linux.vare", "*_libc_darwin*.vare"} {
 		found, err := filepath.Glob("../../std/runtime/" + layer)
 		if err != nil {
 			t.Fatal(err)
