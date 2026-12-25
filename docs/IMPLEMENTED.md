@@ -6931,6 +6931,7 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Proof:** none.
 - **Deviations and follow-ups:** RISC-V execution was tested in QEMU and C linkage with Zig and musl. The native checked mode remains limited to x86-64. The release requires a clean repo-wide race run.
 - **Milestone fix:** `TestSignalsOfARun` could see the child's readiness file while the compiler was still in its launch path. The full race run observed the resulting early SIGINT forwarding and exit code 130. The test now waits for the compiler's `running` marker as well as the child's readiness before sending a signal. All three post-start signals, the startup-interrupt test and 12 repetitions of the post-start SIGINT test passed with the race detector. Formatting, vet, lint and the requirement checks passed.
+- **Milestone fix:** The RISC-V library run found that the HTTP/2 harness counted only recorded joins. A connection reader can join a finished request without recording an outcome. The harness relies on the test runner's leak check for thread resources. The complete HTTP/2 package passed natively on amd64 and under QEMU on RISC-V. Clang with sanitizers passed `TestTransportWindowUpdateBeyondLimit`. A control that kept the thread allocations in `Join` failed the same test and reported all four thread allocation routes. Formatting, vet and lint passed. QUESTIONS 1506 records unmatched frees from a separate nested-allocator diagnostic.
 
 ## 48.1 The target windows/amd64, and the first program
 
