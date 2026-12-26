@@ -1481,7 +1481,7 @@ func readdirInPieces(t *testing.T, root FileSystem, count int) {
 }
 
 // A scrub is an allocator that overwrites a block when it is given back, so
-// that a read of it afterwards shows. It knows its first eight blocks.
+// that a read of it afterwards shows. It tracks up to eight live blocks.
 type scrub struct {
 	from  mem.Allocator
 	ptrs  [8]unsafe.Pointer
@@ -1491,7 +1491,7 @@ type scrub struct {
 
 func (s *scrub) Alloc(size, align uintptr) unsafe.Pointer {
 	p := s.from.Alloc(size, align)
-	if s.n < len(s.ptrs) {
+	if p != nil && s.n < len(s.ptrs) {
 		s.ptrs[s.n], s.sizes[s.n] = p, size
 		s.n++
 	}
@@ -1504,16 +1504,55 @@ func (s *scrub) Free(p unsafe.Pointer) {
 			for j := uintptr(0); j < s.sizes[i]; j++ {
 				*(*byte)(unsafe.Add(p, j)) = 'x'
 			}
+			s.n--
+			s.ptrs[i], s.sizes[i] = s.ptrs[s.n], s.sizes[s.n]
+			break
 		}
 	}
 	s.from.Free(p)
 }
 
 func (s *scrub) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
-	return s.from.Resize(p, oldSize, newSize, align)
+	if p == nil {
+		return s.Alloc(newSize, align)
+	}
+	i := 0
+	for i < s.n && s.ptrs[i] != p {
+		i++
+	}
+	q := s.from.Resize(p, oldSize, newSize, align)
+	if q != nil && i < s.n {
+		s.ptrs[i], s.sizes[i] = q, newSize
+	}
+	return q
 }
 
 func (s *scrub) FreeAll() {}
+
+// TestScrubReusedBlock checks that the scrubber stays within the current block.
+func TestScrubReusedBlock(t *testing.T) {
+	var buf [32]byte
+	backing := mem.NewFixed(buf[:])
+	a := scrub{from: &backing}
+	for _, resize := range []bool{false, true} {
+		p := a.Alloc(16, 1)
+		if resize {
+			if q := a.Resize(p, 16, 4, 1); q != p {
+				t.Fatal("resizing the last block should keep its address")
+			}
+		} else {
+			a.Free(p)
+			if q := a.Alloc(4, 1); q != p {
+				t.Fatal("the allocator should reuse the released address")
+			}
+		}
+		buf[4] = 'y'
+		a.Free(p)
+		if buf[0] != 'x' || buf[3] != 'x' || buf[4] != 'y' {
+			t.Errorf("resize %t: scrubbed bytes %q, want xxxxy", resize, strings.FromBytes(buf[:5], context.temp))
+		}
+	}
+}
 
 // The error of a Close that fails names the file, whose name is memory that
 // the Close gives back.
