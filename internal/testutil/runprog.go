@@ -248,10 +248,12 @@ func BuildCompiler(t testing.TB) string {
 	counters := os.Getenv(coverDirVariable)
 	binary := path
 	if cover && counters != "" {
-		binary = filepath.Join(dir, "bin", "varemara")
+		// Both callers of the wrapper and the compiler itself look for
+		// the validator beside the command they use.
+		binary = filepath.Join(dir, "varemara-coverage")
 	}
 	// The validator lies beside the compiler (SPEC §22.4).
-	for file, command := range map[string]string{binary: command, filepath.Join(filepath.Dir(binary), "varecheck"): validator} {
+	for file, command := range map[string]string{binary: command, filepath.Join(dir, "varecheck"): validator} {
 		cmd := exec.Command("go", compilerBuildArgs(cover, file, command)...)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("go build of %s: %v\n%s", command, err, out)
