@@ -30,6 +30,10 @@ func TestCoverageScript(t *testing.T) {
 	}
 	module := filepath.Join(repo, "scripts", "testdata", "coverage")
 	tmp := t.TempDir()
+	// Exercise the fixture inside a checkout, as when TMPDIR is on the workspace disk.
+	if out, err := exec.Command("git", "init", "--quiet", "--template=", tmp).CombinedOutput(); err != nil {
+		t.Fatalf("initialize the parent repository: %v\n%s", err, out)
+	}
 	write := func(name, text string) string {
 		path := filepath.Join(tmp, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -44,7 +48,8 @@ func TestCoverageScript(t *testing.T) {
 		t.Helper()
 		cmd := exec.Command("bash", append([]string{"scripts/coverage.sh"}, args...)...)
 		cmd.Dir = repo
-		cmd.Env = append(os.Environ(), "GOFLAGS=-count=1", "TMPDIR="+tmp)
+		// The copied module must use TMPDIR even inside a checkout.
+		cmd.Env = append(os.Environ(), "GOFLAGS=-count=1", "TMPDIR="+tmp, "GIT_CEILING_DIRECTORIES="+tmp)
 		out, err := cmd.CombinedOutput()
 		code := 0
 		if err != nil {
