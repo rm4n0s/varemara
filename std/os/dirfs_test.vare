@@ -519,7 +519,7 @@ func TestLinkTags(t *testing.T) {
 }
 
 // A scrub is an allocator that overwrites a block when it is given back, so
-// that a read of it afterwards shows. It knows its first eight blocks.
+// that a read of it afterwards shows. It tracks up to eight live blocks.
 type scrub struct {
 	from  mem.Allocator
 	ptrs  [8]unsafe.Pointer
@@ -529,7 +529,7 @@ type scrub struct {
 
 func (s *scrub) Alloc(size, align uintptr) unsafe.Pointer {
 	p := s.from.Alloc(size, align)
-	if s.n < len(s.ptrs) {
+	if p != nil && s.n < len(s.ptrs) {
 		s.ptrs[s.n], s.sizes[s.n] = p, size
 		s.n++
 	}
@@ -542,13 +542,27 @@ func (s *scrub) Free(p unsafe.Pointer) {
 			for j := uintptr(0); j < s.sizes[i]; j++ {
 				*(*byte)(unsafe.Add(p, j)) = 'x'
 			}
+			s.n--
+			s.ptrs[i], s.sizes[i] = s.ptrs[s.n], s.sizes[s.n]
+			break
 		}
 	}
 	s.from.Free(p)
 }
 
 func (s *scrub) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
-	return s.from.Resize(p, oldSize, newSize, align)
+	if p == nil {
+		return s.Alloc(newSize, align)
+	}
+	i := 0
+	for i < s.n && s.ptrs[i] != p {
+		i++
+	}
+	q := s.from.Resize(p, oldSize, newSize, align)
+	if q != nil && i < s.n {
+		s.ptrs[i], s.sizes[i] = q, newSize
+	}
+	return q
 }
 
 func (s *scrub) FreeAll() {}
