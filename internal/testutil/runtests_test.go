@@ -147,7 +147,11 @@ func TestHungRunIsReported(t *testing.T) {
 	if err != nil {
 		t.Skip("no sleep")
 	}
-	work := t.TempDir()
+	work, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	programDir := filepath.Join(work, "varemara-test-x")
 	// The program of tests: a copy of sleep as <varemara-test-*>/tests, as the
 	// compiler makes it, which the compiler waits for. The script takes the
 	// directory for the program from its last argument, the package.
@@ -201,15 +205,15 @@ func TestHungRunIsReported(t *testing.T) {
 			if strings.HasPrefix(tt.name, "hung test") && have("gdb") && !strings.Contains(string(got.Stderr), "thread(s) with this stack") {
 				t.Errorf("gdb is installed and the report has no stack:\n%s", got.Stderr)
 			}
-			// Nothing of the run is left.
+			// Check only processes from this fixture's directory.
 			for _, p := range processes() {
-				if strings.Contains(p.exe, "varemara-test-x") {
+				if filepath.Dir(p.exe) == programDir {
 					t.Errorf("process %d is still there: %s", p.pid, p.exe)
 				}
 			}
 			// Nor its directory, which the harness removes when it kills the run.
 			if tt.exit == 124 {
-				if _, err := os.Stat(filepath.Join(work, "varemara-test-x")); tt.name != "hung build" && err == nil {
+				if _, err := os.Stat(programDir); tt.name != "hung build" && err == nil {
 					t.Errorf("the directory of the program is still there")
 				}
 			}
