@@ -500,6 +500,29 @@ func TestCoverWrapper(t *testing.T) {
 	}
 }
 
+// TestCoverageCompilerValidator checks that the coverage wrapper and the
+// validator are both available in the directory returned by BuildCompiler.
+func TestCoverageCompilerValidator(t *testing.T) {
+	counters := t.TempDir()
+	t.Setenv(coverVariable, "1")
+	t.Setenv(coverDirVariable, counters)
+	t.Setenv("GOCOVERDIR", counters)
+	compiler := BuildCompiler(t)
+	for _, tool := range []struct {
+		path, arg, want string
+	}{
+		{compiler, "version", "varemara "},
+		{filepath.Join(filepath.Dir(compiler), "varecheck"), "-version", "varecheck "},
+	} {
+		t.Run(filepath.Base(tool.path), func(t *testing.T) {
+			out, err := exec.Command(tool.path, tool.arg).CombinedOutput()
+			if err != nil || !strings.HasPrefix(string(out), tool.want) {
+				t.Errorf("%s %s: %v, output %q, want prefix %q", tool.path, tool.arg, err, out, tool.want)
+			}
+		})
+	}
+}
+
 // TestSkippedOn: which test programs are not built for another processor, and why.
 func TestSkippedOn(t *testing.T) {
 	for _, tt := range []struct {
