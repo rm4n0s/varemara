@@ -1,4 +1,4 @@
-//vare:build unix
+//vare:build unix || wasm32
 
 package time
 
