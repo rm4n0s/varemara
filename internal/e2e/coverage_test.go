@@ -127,6 +127,40 @@ func TestCoverageScript(t *testing.T) {
 			}
 		})
 	}
+	t.Run("add up counters from separate processes", func(t *testing.T) {
+		from := filepath.Join(tmp, "separate")
+		first := filepath.Join(from, "varemara-coverage.first")
+		second := filepath.Join(from, "varemara-coverage.second")
+		for _, dir := range []string{first, second} {
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		files, err := os.ReadDir(counters)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, file := range files {
+			name := file.Name()
+			source := filepath.Join(counters, name)
+			switch {
+			case strings.HasPrefix(name, "covmeta."):
+				for _, dir := range []string{first, second} {
+					if err := os.Link(source, filepath.Join(dir, name)); err != nil {
+						t.Fatal(err)
+					}
+				}
+			case strings.HasPrefix(name, "covcounters."):
+				if err := os.Link(source, filepath.Join(second, name)); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		out, code := script(t, "-module", module, "-floor", write("separate.tsv", holds), "-from", from)
+		if code != 0 || !strings.Contains(out, table) {
+			t.Errorf("exit code %d, want the combined coverage table:\n%s", code, out)
+		}
+	})
 	if _, err := os.Stat(filepath.Join(counters, "test.txt")); err != nil {
 		t.Errorf("-counters kept no output of go test: %v", err)
 	}

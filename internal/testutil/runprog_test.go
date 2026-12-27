@@ -475,6 +475,9 @@ func TestCoverWrapper(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			tmp := t.TempDir()
 			dir := filepath.Join(tmp, tt.dir)
+			if err := os.Mkdir(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
 			binary := filepath.Join(tmp, "it's here", "varemara")
 			if err := os.MkdirAll(filepath.Dir(binary), 0o755); err != nil {
 				t.Fatal(err)
@@ -487,14 +490,25 @@ func TestCoverWrapper(t *testing.T) {
 			if err := os.WriteFile(script, []byte(coverWrapper(dir, binary)), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			cmd := exec.Command(script, "build", "a b")
-			cmd.Env = append(os.Environ(), "GOCOVERDIR=/elsewhere")
-			out, err := cmd.Output()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if want := dir + "|build|a b\n"; string(out) != want {
-				t.Errorf("got %q, want %q", out, want)
+			seen := map[string]bool{}
+			for range 2 {
+				cmd := exec.Command(script, "build", "a b")
+				cmd.Env = append(os.Environ(), "GOCOVERDIR=/elsewhere")
+				out, err := cmd.Output()
+				if err != nil {
+					t.Fatal(err)
+				}
+				counters, args, _ := strings.Cut(string(out), "|")
+				if filepath.Dir(counters) != dir || args != "build|a b\n" {
+					t.Errorf("got %q, want a counters directory under %q and arguments build and a b", out, dir)
+				}
+				if stat, err := os.Stat(counters); err != nil || !stat.IsDir() {
+					t.Errorf("no counters directory %q: %v", counters, err)
+				}
+				if seen[counters] {
+					t.Errorf("compiler invocations shared the counters directory %q", counters)
+				}
+				seen[counters] = true
 			}
 		})
 	}
