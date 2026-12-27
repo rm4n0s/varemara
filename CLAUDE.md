@@ -22,7 +22,7 @@ Before reporting a step as finished, pass rule 10 of `docs/IMPLEMENTATION.md` in
 
 - The C that the C backend writes builds without warnings with both `gcc` and `clang` (`-std=c11 -Wall -Wextra -Werror -Wno-overflow -Wno-type-limits -Wno-tautological-compare -fwrapv -fno-strict-aliasing -ffp-contract=off -fno-math-errno`)
 - The test programs built through C run clean under the address and undefined-behaviour sanitizers (`-fsanitize=address,undefined`)
-- From the first step of the native backend on (SPEC M11): every test program gives the same output and the same exit code with both backends
+- Every test program gives the same output and exit code with both backends
 - Every new exported identifier has a doc comment
 - Every changed golden file (generated C, program output) has been read, not just regenerated
 
@@ -54,7 +54,7 @@ When `rm4n0s/errors` or `rm4n0s/destiny` has a behaviour (how a route is written
 
 **Whatever is copied gets a notice** (the owner's rule, 2026-12-11, SPEC O29): code that is copied or ported from anywhere (Go, the two libraries, the reference code of a paper, another project) is named in `NOTICE` with its source and licence, and the licence text goes under `third_party/`, in the same step. Code written anew after a published method is named too, as such.
 
-**SIMD wherever a ported function can have it** (the owner's rule, 2026-12-11, SPEC O28 and §17.4): the `PORT.md` of every ported package has a section "SIMD" that lists each function whose work is a loop over bytes or numbers. Before the vectors exist (M24) that list is what M25 works from; from then on the SIMD version is written with the port. The ported body stays as `...Generic`, the two are compared by a test, and the SIMD version stays only when it is measured faster.
+**SIMD wherever a ported function can have it** (the owner's rule, 2026-12-11, SPEC O28 and §17.4): the `PORT.md` of every ported package has a section "SIMD" that lists each function whose work is a loop over bytes or numbers. Write the SIMD version with the port. The ported body stays as `...Generic`, the two are compared by a test, and the SIMD version stays only when it is measured faster.
 
 The same holds for the standard library: a package is ported from Go's source under `reference/go`, with Go's names, behaviour and tests, changed only by the conventions of SPEC §17.1 (the allocator as the last parameter, `cant` in place of an `error` result). Go's code never frees: review every ported function for what it allocates, and test it under the tracking allocator. What cannot be kept is left out and listed in the package's `PORT.md` with the reason. `go run ./cmd/portcheck <import path>` prints what a port lacks, and a step of the library is done only when it prints nothing; `std/README.md` has the conventions and the table of the packages, `std/PORT-TEMPLATE.md` the headings of a `PORT.md`.
 
@@ -101,8 +101,8 @@ A mistake in a Varemara program (a syntax error, a type error) is not an error o
 
 ## Git and GitHub
 - Never commit or push directly to `main`; work on a branch named `feat/...` or `fix/...`
-- Follow rules 10–14 of `docs/IMPLEMENTATION.md`. Commit one step per branch in sequence with its entry in `docs/IMPLEMENTED.md`. Require the milestone gate for ordinary milestones and the complete release gate for a release. M47 and M48 have focused checks on their tips. The combined M49 tip including M65 must pass full qualification before any of the three is published. Preserve the existing version sequence and fast-forward order.
-- **Tags:** after the merge of a finished milestone into the local `main`, tag the commit of each of its steps with an annotated tag `step-<id>` (e.g. `step-2.3`); a step counts as finished when the tag is on the local `main`. Never move or delete a tag. Every product milestone has a version (`v0.0.1` for M0 and so on, listed in rule 14 of `docs/IMPLEMENTATION.md`): make its annotated tag on the last commit of the milestone and publish it with the milestone, without asking
+- Follow rules 10–14 of `docs/IMPLEMENTATION.md`. Commit one step per branch in sequence with its entry in `docs/IMPLEMENTED.md`. Publish each milestone when its required checks pass. Keep one-time validation and publication instructions in the relevant implementation step.
+- After the fast-forward merge, create an annotated `step-<id>` tag on each step's commit. A step counts as finished when its tagged commit is on local `main`. Tag each product milestone's final validated commit with the version in the [milestone overview](docs/IMPLEMENTATION.md#milestone-overview) and publish it without asking. Never move or delete a tag.
 - Commit messages: imperative mood, e.g. "Add the lexer"
 - PRs: short description, link the issue (`Closes #123`), keep them small
 - No `.github/` directory and no GitHub Actions workflows: never add them. The checks run locally or on trusted validation workers

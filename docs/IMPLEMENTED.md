@@ -7109,7 +7109,7 @@ These are facts that the review must look at. They are copied here as facts and 
 
 - **Date:** 2026-12-27
 - **Branch:** feat/step-65.1-validation
-- **Summary:** Added a validation runner for quick, affected, milestone and full release checks, with resumable results, local worker limits and distributed shard verification. Rule 14 assigns focused RISC-V and Windows C gates to M47 and M48 and full qualification to the combined M49 tip.
+- **Summary:** Added a validation runner for quick, affected, milestone and full release checks, with resumable results, local worker limits and distributed shard verification. Step 65.1 assigns focused RISC-V and Windows C gates to M47 and M48 and full qualification to the combined M49 tip.
 - **Main files:** `scripts/validate.py`, `scripts/validate_cc.py`, `scripts/validate-coverage.sh`, `cmd/varemara/dev.go`, `internal/e2e`, `internal/testutil`, coverage and evidence scripts and `docs/VALIDATION.md`.
 - **Tests:** Scheduler tests cover imports, invalidation, damaged logs, interruptions, failed checks, failed runtime profiling, shards and real GCC and Clang cache entries. Go tests cover exact case selection, startup diagnostics and watchdog timeouts. No cases ported.
 - **Checks:** The first development run passed format, vet, lint, build and selected race tests. The hello fixture passed natively, through GCC and Clang and with GCC sanitizers. The time package passed natively and under WASI. The local two-shard run passed all 12 quick checks and the collector verified both reports. The unchanged resume reused all 12 results. The separate quick evidence checks for coverage, trace and runtime coverage passed.

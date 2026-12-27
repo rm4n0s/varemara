@@ -82,15 +82,8 @@ requires exactly the expected successful checks for each index and the same
 plan identity. Reports are unsigned local records.
 No network service, remote execution or GitHub Actions are involved.
 
-## M47 through M49
+## Publication
 
-Set `runner` to the absolute path of this checkout’s `scripts/validate.py`
-before changing to the earlier clean worktrees that predate the command. From the M47 tip run
-`python3 -I "$runner" -milestone -batch 47` and from M48 run
-`python3 -I "$runner" -milestone -batch 48`. These exercise the RISC-V
-backend and emulator, then Windows C programs, packages and libraries under Wine.
-Run `-release` once at the combined M49 tip including step 65.1. Confirm
-fast-forward ancestry and all three records before publishing in order.
-The two focused commits have narrower independent coverage than the combined tip.
-The final release owns the full evidence and coverage checks. Never relabel
-an interrupted run as a successful gate.
+Follow [rule 14](IMPLEMENTATION.md#rules) for milestone and release checks.
+The one-time commands for the earlier RISC-V and Windows commits are in
+[step 65.1](IMPLEMENTATION.md#651-incremental-development-and-resumable-qualification).
