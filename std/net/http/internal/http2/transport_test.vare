@@ -336,10 +336,14 @@ func testInvalidTrailer(t *testing.T, mode headerMode, wantCause string, trailer
 	tc.greet()
 
 	rt := tc.request("GET", "https://dummy.tld/", nil)
+	id := rt.streamID()
+	// The stream ID is assigned before the request is written. Read the
+	// request headers before sending the two response frames back to back.
+	tc.wantHeaders(clientWantHeader{streamID: id, endStream: true})
 
-	tc.writeResponse(rt.streamID(), false, ":status", "200", "trailer", "declared")
+	tc.writeResponse(id, false, ":status", "200", "trailer", "declared")
 	tc.writeHeadersMode(mode, HeadersFrameParam{
-		StreamID:      rt.streamID(),
+		StreamID:      id,
 		EndHeaders:    true,
 		EndStream:     true,
 		BlockFragment: tc.makeHeaderBlockFragment(trailers...),
