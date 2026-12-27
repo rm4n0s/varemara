@@ -236,7 +236,7 @@ func runsThreadSanitizer(t testing.TB, cc string) bool {
 // gives the program of a test a GOCOVERDIR of its own, in a directory that it
 // removes, and every command that the test starts inherits it; so when
 // VAREMARA_TEST_COVERDIR names a directory, the path returned is that of a
-// script that starts the compiler with GOCOVERDIR set to it (coverWrapper).
+// script that starts each compiler with a private GOCOVERDIR inside it (coverWrapper).
 func BuildCompiler(t testing.TB) string {
 	t.Helper()
 	const (
@@ -290,11 +290,12 @@ const (
 	coverDirVariable = "VAREMARA_TEST_COVERDIR"
 )
 
-// coverWrapper is the script that starts the compiler at binary, with its
-// arguments, and with the variable GOCOVERDIR set to dir.
+// coverWrapper starts the compiler at binary with its own counters directory
+// under dir. The Go runtime can reuse temporary metadata names across processes.
 func coverWrapper(dir, binary string) string {
 	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
-	return "#!/bin/sh\nGOCOVERDIR=" + quote(dir) + " exec " + quote(binary) + " \"$@\"\n"
+	template := quote(filepath.Join(dir, "varemara-coverage.XXXXXXXX"))
+	return "#!/bin/sh\ncounters=$(mktemp -d " + template + ") || exit 1\nGOCOVERDIR=\"$counters\" exec " + quote(binary) + " \"$@\"\n"
 }
 
 // compilerBuildArgs are the arguments of go that build the compiler command
