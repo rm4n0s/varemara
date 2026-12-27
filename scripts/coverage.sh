@@ -87,7 +87,7 @@ else
 	log=$dir/test.txt
 	[ -n "$counters" ] || log=$work/test.txt
 	[ -z "$json" ] || log=$json
-	flags=(-cover -covermode=set -timeout 0)
+	flags=(-count=1 -cover -covermode=set -timeout 0)
 	[ -z "$json" ] || flags+=(-json)
 	# The counters of every test program and of every compiler that a test builds.
 	if ! GOCOVERDIR=$dir VAREMARA_TEST_COVER=1 VAREMARA_TEST_COVERDIR=$dir go test "${flags[@]}" ./... -args -test.gocoverdir="$dir" > "$log" 2>&1; then

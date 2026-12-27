@@ -206,7 +206,7 @@ func TestHungRunIsReported(t *testing.T) {
 				t.Errorf("gdb is installed and the report has no stack:\n%s", got.Stderr)
 			}
 			// Check only processes from this fixture's directory.
-			for _, p := range processes() {
+			for _, p := range processes(0) {
 				if filepath.Dir(p.exe) == programDir {
 					t.Errorf("process %d is still there: %s", p.pid, p.exe)
 				}

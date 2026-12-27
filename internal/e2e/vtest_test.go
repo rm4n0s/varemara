@@ -342,6 +342,15 @@ func TestVaremaraTests(t *testing.T) {
 		dirs = append(dirs, dir)
 	}
 	sort.Strings(dirs)
+	var names []string
+	for _, dir := range dirs {
+		name, ok := passing[dir]
+		if !ok {
+			name = filepath.Base(dir)
+		}
+		names = append(names, name)
+	}
+	selected := readSelection(t, names)
 
 	variants := testutil.Variants(t)
 	if len(variants) == 0 {
@@ -382,6 +391,9 @@ func TestVaremaraTests(t *testing.T) {
 			if !mustPass {
 				name = filepath.Base(dir)
 			}
+			if !selected.includes(name) {
+				continue
+			}
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 				if mustPass {
@@ -394,10 +406,10 @@ func TestVaremaraTests(t *testing.T) {
 							}
 						}
 					}
-					testutil.PassTests(t, compiler, dir, append(list, wasmTests(name, skips, wasm)...))
+					testutil.PassTests(t, compiler, dir, selected.filter(name, append(list, wasmTests(name, skips, wasm)...)))
 					return
 				}
-				testutil.RunTests(t, compiler, dir, slices.Concat(variants, emulated, wasm), *update)
+				testutil.RunTests(t, compiler, dir, selected.filter(name, slices.Concat(variants, emulated, wasm)), *update)
 			})
 		}
 	})

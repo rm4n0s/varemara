@@ -40,3 +40,14 @@ The scripts of this repository, one line each.
 - `play-page.sh [-check]`: writes `tools/play/page.vare` from the files of the page of the playground, `tools/play/page/` (step 45.6), as three constant strings; it fails for a file with a backquote, which would end the string. With `-check` it writes nothing and fails when `page.vare` is not what it would write; `TestPage` of `tools/play` compares the two too.
 - `strict-c.sh [-from FILE]`: the three lines of SPEC §22.11 about strict C (M28): the C compilers and the test programs built with `-strict-c` and run, with the number of the runs that differed (from `go test -json ./internal/e2e -run '^TestRun$' -args -strict-only`, which builds every test program in the three strict variants only, or from the output of such a run that `-from` names); the rules that a test checks and that the C compilers check, counted under the kind of their first row of `docs/qualification/strict-c/RULES.tsv` once no row is open, with the number of exceptions of `EXCEPTIONS.md`; and what clang-tidy found (from `TestStrictTidy`, which the script runs). It ends with 1 when a run differed or clang-tidy found something, and with 77 when one of the three tools is not installed.
 - `validation.sh [-from FILE] [flags of go test...]`: what `varecheck` shows of the test programs and the examples (SPEC §22.5), natively and through C, the numbers of `docs/qualification/VALIDATION.md` (steps 30.5 and 30.7), from a run of `TestEveryProgram` and `TestEveryC` of `./check`, or from the output of such a run that `-from` names. `scripts/validation.sh -parallel 8` keeps the number of programs that are looked at side by side down. It ends with 77 when one of the two tests was skipped
+
+## Incremental validation
+
+`go run ./cmd/varemara dev validate -quick` uses `validate.py` (Python 3.11 or newer).
+See [Validating a change](../docs/VALIDATION.md) for all modes and shard collection.
+`validate_cc.py` caches development objects for host GCC and Clang.
+`validate-coverage.sh` preserves completed coverage and cross-target transcripts
+within a full qualification session. Run `python3 -B scripts/validate_test.py`
+for the scheduler and object cache tests. In `evidence.sh -quick`, coverage,
+trace and runtime coverage now use small test cases. The full measurements
+remain in the standard and full evidence tables.

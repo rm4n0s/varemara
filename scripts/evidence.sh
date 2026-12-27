@@ -24,7 +24,8 @@
 # full length, which takes days. -quick runs the checks over the thirty programs of
 # cmd/mutants/programs.txt and with short times, to see that everything runs: its
 # result is no evidence, and the names of its directory and of its summary say so.
-# coverage and trace have no short form. -only runs the checks that it names, and the
+# Coverage and trace exercise the tools on small examples in quick mode.
+# -only runs the checks that it names, and the
 # others count as not done. -list prints the table and what is missing for each line,
 # and runs nothing.
 #
@@ -44,13 +45,16 @@ table() {
 format             30  gofmt                             files=$(git ls-files -co --exclude-standard '*.go' | xargs -r gofmt -l) && echo "files that gofmt changes: ${files:-none}" && [ -z "$files" ]
 vet                30  -                                 go vet ./...
 lint               30  golangci-lint                     golangci-lint run
-tests             600  -                                 go test -race -v -count=1 -timeout 0 ./...
+tests            1920  -                                 go test -race -v -count=1 -timeout 0 ./...
 	quick: go test -race -v -count=1 -timeout 0 ./internal/source ./internal/token ./internal/lexer ./internal/parser
-coverage          600  -                                 scripts/coverage.sh -json "$work/go-test.json"
-trace             600  -                                 if [ -s "$work/go-test.json" ]; then for p in "arm64 aarch64" "riscv64 riscv64"; do if command -v "qemu-${p#* }-static" >/dev/null; then go test -json -timeout 0 ./internal/e2e -run '^TestVaremaraTests$' "-${p% *}-only"; fi >"$work/go-test-${p% *}.json"; done; scripts/trace.sh -o "$out/TRACE.md" -from "$work/go-test.json" -from "$work/go-test-arm64.json" -from "$work/go-test-riscv64.json"; else scripts/trace.sh -o "$out/TRACE.md"; fi
-coverage-std      120  -                                 scripts/coverage-std.sh
+coverage         1920  -                                 scripts/coverage.sh -json "$work/go-test.json"
+	quick: go test -count=1 -v ./internal/e2e -run '^TestCoverageScript$'
+trace            1920  -                                 if [ -s "$work/go-test.json" ]; then for p in "arm64 aarch64" "riscv64 riscv64"; do if command -v "qemu-${p#* }-static" >/dev/null; then go test -count=1 -json -timeout 0 ./internal/e2e -run '^TestVaremaraTests$' "-${p% *}-only"; fi >"$work/go-test-${p% *}.json"; done; scripts/trace.sh -o "$out/TRACE.md" -from "$work/go-test.json" -from "$work/go-test-arm64.json" -from "$work/go-test-riscv64.json"; else scripts/trace.sh -o "$out/TRACE.md"; fi
+	quick: go test -count=1 -v ./cmd/reqtrace -run '^Test(Report|TheList|EveryItemHasAMark)$'
+coverage-std      720  -                                 scripts/coverage-std.sh
 	quick: scripts/coverage-std.sh -root std/unicode
-coverage-runtime  120  gcc,qemu-system-x86_64            scripts/coverage-runtime.sh
+coverage-runtime 1440  gcc,qemu-system-x86_64            scripts/coverage-runtime.sh
+	quick: scripts/coverage-runtime.sh -only '^native run 3[.]4-hello$' native
 encodings          60  -                                 go test -v -count=1 -timeout 0 ./internal/native/amd64 -random 200 && go test -v -count=1 -timeout 0 ./internal/asm ./internal/native/arm64 ./internal/native/riscv64 ./check/x86
 	quick: go test -v -count=1 -timeout 0 ./internal/native/amd64 ./internal/asm ./internal/native/arm64 ./internal/native/riscv64 ./check/x86
 rewrites           30  -                                 go test -v -count=1 -timeout 0 ./internal/rewrite

@@ -100,6 +100,8 @@ func TestRun(t *testing.T) {
 			t.Fatalf("no program in %s", root)
 		}
 	}
+	names := slices.Sorted(maps.Keys(dirs))
+	selected := readSelection(t, names)
 	variants := testutil.Variants(t)
 	if len(variants) == 0 {
 		t.Skip("no C compiler is installed: gcc or clang is needed to build the test programs")
@@ -123,8 +125,12 @@ func TestRun(t *testing.T) {
 	if all || onlyCross {
 		variants = append(variants, testutil.NativeCrossVariants(t, cross...)...)
 	}
-	if all {
-		cross := testutil.CrossVariants(t, "linux/arm64", windowsTarget)
+	if all && len(selected.Variants) == 0 {
+		targets := []string{arm64Target}
+		if !slices.Contains(selected.Exclude, windowsTarget) {
+			targets = append(targets, windowsTarget)
+		}
+		cross := testutil.CrossVariants(t, targets...)
 		variants = append(variants, cross...)
 		// And natively for Windows.
 		if i := slices.IndexFunc(cross, func(v testutil.Variant) bool { return v.Target == windowsTarget }); i >= 0 {
@@ -138,10 +144,13 @@ func TestRun(t *testing.T) {
 	compiler := testutil.BuildCompiler(t)
 	// The programs run side by side; the group ends when all have.
 	t.Run("programs", func(t *testing.T) {
-		for _, name := range slices.Sorted(maps.Keys(dirs)) {
+		for _, name := range names {
+			if !selected.includes(name) {
+				continue
+			}
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
-				testutil.RunProgram(t, compiler, dirs[name], variants, *update)
+				testutil.RunProgram(t, compiler, dirs[name], selected.filter(name, variants), *update)
 			})
 		}
 	})

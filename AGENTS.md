@@ -11,12 +11,15 @@ The owner approved the design on 2026-12-11 and asked for the steps, which are i
 
 ## Commands
 - Build: `go build ./...`
-- Test: `go test -race ./...`
+- Run `go run ./cmd/varemara dev validate -quick` during development. Use `-affected -base <commit>` for dependency checks, `-milestone` on a milestone tip and `-release` for full qualification. See `docs/VALIDATION.md`.
+- Inspect `-plan` or `-status` and use `-failed` then `-resume` after a failure. Use `-fresh` after external changes. Keep one controller across linked worktrees. Use matching trusted machines for separate shards and verify the whole set with `-collect`.
+- The full race suite is `go test -race -count=1 -timeout 0 ./...` under a bounded outer timeout. The release runner partitions this suite and checks the results.
 - Format, vet, lint: `git ls-files -co --exclude-standard '*.go' | xargs -r gofmt -l` (never `gofmt -l .`: `reference/` holds Go files that are not ours), `go vet ./...`, `golangci-lint run`
 - The compiler's own commands (SPEC §16.1): `varemara build`, `run`, `test`, `cant <Func>`, `grows <Func>`, `version`, run during development as `go run ./cmd/varemara ...`
 
 ## Definition of done
-Before reporting a task as finished, run `gofmt`, `go vet ./...`, `golangci-lint run` and `go test -race ./...`, and fix anything they report. Say so explicitly if any step was skipped or failed. Also:
+Before reporting a step as finished, pass rule 10 of `docs/IMPLEMENTATION.md` including the quick checks, focused regression tests and the step's required checks and proofs. Use the affected suite for changes to language behaviour. Report the scope, skipped and failed checks explicitly. Rule 14 determines milestone and release checks. Keep these full-release requirements:
+
 - The C that the C backend writes builds without warnings with both `gcc` and `clang` (`-std=c11 -Wall -Wextra -Werror -Wno-overflow -Wno-type-limits -Wno-tautological-compare -fwrapv -fno-strict-aliasing -ffp-contract=off -fno-math-errno`)
 - The test programs built through C run clean under the address and undefined-behaviour sanitizers (`-fsanitize=address,undefined`)
 - From the first step of the native backend on (SPEC M11): every test program gives the same output and the same exit code with both backends
@@ -98,11 +101,11 @@ A mistake in a Varemara program (a syntax error, a type error) is not an error o
 
 ## Git and GitHub
 - Never commit or push directly to `main`; work on a branch named `feat/...` or `fix/...`
-- **Exception:** if `docs/IMPLEMENTATION.md` lists steps, follow its Rules section for them. Each step is done on its own branch, one at a time, with its entry in `docs/IMPLEMENTED.md`; the next step starts from that branch. **A milestone is merged and pushed only when its last step is committed and the standard checks and the whole `go test -race ./...` pass on that commit** (the owner's rule of 2026-12-19, which ends the reviews of the rules of 2026-12-12 and 2026-12-16): see "Working through the steps" below. Never commit work for a step directly on `main`
-- **Tags:** after the merge of a finished milestone into the local `main`, tag the commit of each of its steps with an annotated tag `step-<id>` (e.g. `step-2.3`); a step counts as finished when the tag is on the local `main`. Never move or delete a tag. Every milestone has a version (`v0.0.1` for M0 and so on, listed in rule 14 of `docs/IMPLEMENTATION.md`): make its annotated tag on the last commit of the milestone and publish it with the milestone, without asking
+- Follow rules 10–14 of `docs/IMPLEMENTATION.md`. Commit one step per branch in sequence with its entry in `docs/IMPLEMENTED.md`. Require the milestone gate for ordinary milestones and the complete release gate for a release. M47 and M48 have focused checks on their tips. The combined M49 tip including M65 must pass full qualification before any of the three is published. Preserve the existing version sequence and fast-forward order.
+- **Tags:** after the merge of a finished milestone into the local `main`, tag the commit of each of its steps with an annotated tag `step-<id>` (e.g. `step-2.3`); a step counts as finished when the tag is on the local `main`. Never move or delete a tag. Every product milestone has a version (`v0.0.1` for M0 and so on, listed in rule 14 of `docs/IMPLEMENTATION.md`): make its annotated tag on the last commit of the milestone and publish it with the milestone, without asking
 - Commit messages: imperative mood, e.g. "Add the lexer"
 - PRs: short description, link the issue (`Closes #123`), keep them small
-- No `.github/` directory and no GitHub Actions workflows: never add them. The checks are run locally
+- No `.github/` directory and no GitHub Actions workflows: never add them. The checks run locally or on trusted validation workers
 - This machine pushes over SSH (`git@github.com:rm4n0s/varemara.git`). The `gh` CLI may not be logged in; do not depend on it
 
 ## Working through the steps
@@ -111,9 +114,8 @@ A mistake in a Varemara program (a syntax error, a type error) is not an error o
 - Work on one implementation step at a time. When the spec leaves a design question open, record the question, your choice and its rationale in `docs/QUESTIONS.md` and continue under rule 9 of `docs/IMPLEMENTATION.md`. If the owner's answer changes the choice, implement it as a fix step.
 - Complete the step's checks, proof and `docs/IMPLEMENTED.md` entry before committing it. Report the step ID, check results, proof path and commit.
 - After reporting a finished step, start the next step in the same session without waiting for confirmation. Continue through the last step in `docs/IMPLEMENTATION.md` within the scope and priority the owner sets.
-- Run the standard checks and the whole `go test -race ./...` on the last commit of the milestone. Fix any failures in a separate commit named `M<id> fix: <imperative summary>` with a test that fails without the fix, then rerun the checks.
-- While a milestone's full test run is underway, work on the next step on a branch based on that milestone's last commit when the owner's order permits.
-- After the milestone checks pass, follow rule 14 of `docs/IMPLEMENTATION.md` for the fast-forward merge, step tags and version tag.
+- Fix failures in a separate `M<id> fix: <imperative summary>` commit with a failing regression test. Recompute the plan and repeat invalidated checks. Preserve the previous evidence. Never count a skip, cancelled job, stale record or partial shard as a passing case.
+- While checks run, work only in a separate worktree when the owner's order allows. After the applicable gates pass, follow rule 14 to fast-forward, tag, push and verify. An explicit stop or narrower owner instruction takes precedence over continuing or publishing.
 - When a request to publish to `main` is already satisfied, report it briefly and continue with the next step in scope.
 
 ## Don't

@@ -65,6 +65,7 @@ func testPackageWithin(t testing.TB, compiler, dir string, v Variant, buildLimit
 	args = append(args, programFlags(t, dir)...)
 	args = append(args, extra...)
 	args = append(args, dir)
+	validationCC(args, v)
 	var stdout, stderr bytes.Buffer
 	cmd := exec.Command(compiler, args...)
 	cmd.Env = CompilerEnv(compiler)

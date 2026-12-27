@@ -2098,6 +2098,7 @@ Version 0.1 is the whole language on the C backend with tier 1 of the library. V
 | M47 | RISC-V | the native backend for Linux on RISC-V of 64 bits |
 | M48 | Windows | programs and libraries for Windows through C, tested under Wine |
 | M49 | Native: Windows | the native backend for Windows, with executables that the compiler writes itself; release 0.17 |
+| M65 | Validation performance and infrastructure | internal milestone included in release 0.17 before M50 |
 | M50 | macOS | on a Mac: the compiler and its tests on macOS, the layer over the system's library, the whole library through C |
 | M51 | Native: macOS | the native backend on a Mac, with executables that the compiler writes and signs itself; release 0.18 |
 | M52 | iOS | libraries for an app and programs for the simulator, through C and natively; an app that calls a library; release 0.19 |
@@ -2918,6 +2919,9 @@ programs: 437   files compared: 874 (native executables, C files)   different: 0
 - **What it does not show:** anything about a fault that both toolchains have. The whole method of diverse double-compiling needs a compiler that builds itself, and Varemara's is built by Go. Both toolchains here are also releases of the same Go compiler, since no second Go compiler builds this code today; the script takes any two commands, and a third build with Go's optimizer off (`-gcflags=all=-N -l`) is compared too.<!--no rule-->
 
 ### 22.14 What stays with the user
+
+**Development and qualification.** In a source checkout, `varemara dev validate` selects development (`-quick`, `-affected`), milestone (`-milestone`) or full release (`-release`) checks. `-status`, `-failed` and `-resume` inspect, retry and continue the last selection. The release suite checks every available variant. Only matching results count and every omission stays visible in the logs. The runner may partition the tests and reuse identical evidence. The test harness may share generated C between readers and reuse host C objects during development. These caches are separate from the compiler cache of §16.2. The release rules and the M47–M49 batch are in IMPLEMENTATION rule 14 and `docs/VALIDATION.md`.
+
 `scripts/evidence.sh` runs every check of this section on the user's machine, for the version in front of it, and writes one directory with what each check printed, the versions of the tools, and a list of the checks that did not run.<!--VR-2108 front--> A check that cannot do its work, because a tool is missing or the version does not have it, is "not done", with the reason, and stands before the others in the summary; so does a case that a test skipped.<!--VR-3284 front--> The script ends with 0 only when no check failed.<!--VR-3285 front--> `docs/qualification/SAFETY-MANUAL.md` says how to use the compiler for such work: which flags the evidence is for, what the checks show and do not show, and the known issues.<!--VR-2109 front-->
 
 - **The compiler under bad conditions.** A file that cannot be read, a disk that is full, a place that cannot be written to, a C compiler that fails or is missing, a damaged cache, no memory, a build that is stopped half way: the compiler ends with a message and an exit code that is not 0, and leaves no output file.<!--VR-2110 front--> An output is written under another name and renamed when it is whole.<!--VR-2111 front--> Tests make each of these happen.

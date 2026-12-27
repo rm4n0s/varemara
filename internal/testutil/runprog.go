@@ -253,17 +253,35 @@ func BuildCompiler(t testing.TB) string {
 		// the validator beside the command they use.
 		binary = filepath.Join(dir, "varemara-coverage")
 	}
-	// The validator lies beside the compiler (SPEC §22.4).
-	for file, command := range map[string]string{binary: command, filepath.Join(dir, "varecheck"): validator} {
-		cmd := exec.Command("go", compilerBuildArgs(cover, file, command)...)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("go build of %s: %v\n%s", command, err, out)
+	// The runner builds both tools once per instrumentation mode. Every
+	// test gets its own directory, coverage wrapper and native cache.
+	prebuilt := os.Getenv("VAREMARA_TEST_TOOLS")
+	if cover {
+		prebuilt = ""
+		if counters != "" {
+			prebuilt = os.Getenv("VAREMARA_TEST_COVER_TOOLS")
+		}
+	}
+	if prebuilt != "" {
+		if err := os.CopyFS(dir, os.DirFS(prebuilt)); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		// The validator lies beside the compiler (SPEC §22.4).
+		for file, command := range map[string]string{binary: command, filepath.Join(dir, "varecheck"): validator} {
+			cmd := exec.Command("go", compilerBuildArgs(cover, file, command)...)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("go build of %s: %v\n%s", command, err, out)
+			}
 		}
 	}
 	if binary != path {
 		if err := os.WriteFile(path, []byte(coverWrapper(counters, binary)), 0o755); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if prebuilt != "" {
+		return path
 	}
 	// "go test" keeps the result of a test until something that the test
 	// looked at has changed. The test itself is not all of the compiler, even
@@ -487,6 +505,7 @@ func BuildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	args := append([]string{"build", "-no-debug", "-o", program}, v.Flags...)
 	args = append(args, programFlags(t, dir)...)
 	args = append(args, dir)
+	validationCC(args, v)
 	run := func() []byte {
 		cmd := exec.Command(compiler, args...)
 		cmd.Env = CompilerEnv(compiler)
@@ -643,5 +662,19 @@ func writeExpectation(t testing.TB, dir string, got Outcome) {
 	}
 	if err := os.WriteFile(exitFile, []byte(strconv.Itoa(got.Exit)+"\n"), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// validationCC substitutes the validation-only object cache for host C
+// variants. Checked mode and tests of the compiler driver use the real tool.
+func validationCC(args []string, v Variant) {
+	dir := os.Getenv("VAREMARA_TEST_CC")
+	if dir == "" || v.Native || v.Checked || v.Target != "" || slices.Contains(args, "-checked") || slices.Contains(args, "-target") {
+		return
+	}
+	for i, arg := range args {
+		if arg == "-cc" && i+1 < len(args) && (args[i+1] == "gcc" || args[i+1] == "clang") {
+			args[i+1] = filepath.Join(dir, args[i+1])
+		}
 	}
 }

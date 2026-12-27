@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"maps"
 	"os"
@@ -454,10 +455,27 @@ func writeStrict(t *testing.T, flags []string, read func(t *testing.T, b strictB
 			t.Run(b.name(), func(t *testing.T) {
 				t.Parallel()
 				keep := t.TempDir()
+				// Strict rules and clang-tidy read the same generated C. Only
+				// share a completed -keep directory within this invocation.
+				var saved string
+				if root := os.Getenv("VAREMARA_TEST_STRICT"); root != "" && slices.Equal(flags, strictFlags) {
+					saved = filepath.Join(root, fmt.Sprintf("%x", sha256.Sum256([]byte(b.dir+"\x00"+strings.Join(b.flags, "\x00")))))
+					if _, err := os.Stat(saved); err == nil {
+						read(t, b, saved)
+						return
+					} else if !os.IsNotExist(err) {
+						t.Fatal(err)
+					}
+				}
 				args := slices.Concat([]string{"-k", "5", "300", compiler, "build"}, flags, []string{"-no-cache", "-cc", compilers[b.module()], "-keep", keep, "-o", filepath.Join(t.TempDir(), "program")}, b.flags)
 				out, err := exec.Command("timeout", append(args, b.dir)...).CombinedOutput()
 				if err != nil {
 					t.Fatalf("build: %v\n%s", err, out)
+				}
+				if saved != "" {
+					if err := os.CopyFS(saved, os.DirFS(keep)); err != nil {
+						t.Fatal(err)
+					}
 				}
 				read(t, b, keep)
 			})

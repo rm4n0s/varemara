@@ -8980,3 +8980,9 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 - **The start gives the runtime no arguments.** The runtime takes them from the command line of the system in every program for Windows (step 48.3), so nothing more is needed.
 
 **If you choose otherwise.** The table for moving is a section `.reloc` with the places of all addresses in 64 bits, which the linker of the native backend knows (its fixups of the kind `Abs64`): some 40 lines in `internal/obj/pe_exe.go`, and two bits of the header.
+
+## 2026-12-27 · step 65.1 · How validation ships with the pending releases
+
+- **Question** How should the new validation milestone fit the existing version sequence and the approved M47–M49 batch?
+- **Chosen meanwhile** M65 is an internal milestone on the M49 branch history. Its step has its own commit and step tag. The combined tip retains v0.17.0, with no renumbering of the Mac releases. Earlier clean candidates run the focused checks from the new script by absolute path. A release runs the complete matrix on its exact tip and can resume only its own matching checkpoints. Ordinary milestones and development may also reuse successful matching results across commits. Conservative invalidation favors repeating work whenever dependencies are uncertain.
+- **If the owner chooses otherwise** Separate publication of M65 would require a version assignment, a new release boundary and a change to rule 14.
