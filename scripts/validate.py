@@ -228,7 +228,7 @@ def plan(mode, batch, files, changed, tools, rev):
         test("go/" + pkg, pkg, *flags, priority=1 if pkg in owners else 2)
 
     if mode == "quick" or (mode == "affected" and not broad):
-        test("harness", E2E, "-run", "^Test(MatrixSelection|ThreadPackages|ThreadsHaveTsan|PassingPackages|LibraryVariants)$")
+        test("harness", E2E, "-run", "^Test(CompilerCoverageFloors|MatrixSelection|ThreadPackages|ThreadsHaveTsan|PassingPackages|LibraryVariants)$")
     else:
         skip = ["TestRun", "TestVaremaraTests"]
         if mode == "milestone":

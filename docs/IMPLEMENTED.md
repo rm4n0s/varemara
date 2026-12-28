@@ -7115,3 +7115,12 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** The first development run passed format, vet, lint, build and selected race tests. The hello fixture passed natively, through GCC and Clang and with GCC sanitizers. The time package passed natively and under WASI. The local two-shard run passed all 12 quick checks and the collector verified both reports. The unchanged resume reused all 12 results. The separate quick evidence checks for coverage, trace and runtime coverage passed.
 - **Proof:** none.
 - **Deviations and follow-ups:** M47 and M48 passed their focused checks with recorded omissions. On 2026-12-28 the assistant misinterpreted branch publication and merged and tagged M47–M49 while full validation of `v0.17.0` (`b10a6e724`) was pending. The owner retained that history and clarified rule 14 for future milestones. Worker reports were tested locally. Elapsed time for complete qualification on multiple machines remains unmeasured.
+
+## M49 fix · Check coverage thresholds and exercise compiler commands
+
+- **Date** 2026-12-28
+- **Branch** `fix/m49-coverage`
+- **Failure** The full compiler coverage run on `b10a6e724` measured 92.6% for `cmd/varemara` (minimum 95%) and 98.1% for `internal/source` (minimum 99%). Fourteen packages lacked a statement threshold. The new `TestCompilerCoverageFloors` reproduced all fourteen omissions before the table update.
+- **Changes** Added tests for per-process profile replacement, merging and reporting condition coverage, raw decision counters, fuzz dispatch, runner status, CLI failures, diagnostic file names and positions. The quick suite checks the coverage table against the Go package list. The missing entries use the measured whole percentages from the full coverage report and a focused rerun with `scripts/coverage.sh -from <counters> -write-floors`, retaining the higher result when the full suite covered more. The root `check` package contains only tests and has no statements. All 217 previous rows retain their values.
+- **Checks** All 11 quick checks passed, including race tests of the changed functions. The coverage-script fixture passed with the race detector. The fourteen packages passed their focused run. Package tests with `-covermode=set` measured 95.3% for `cmd/varemara` and 100% for `internal/source`. These results cover the fix branch. Full qualification is separate from the focused checks.
+- **Proof** None required.

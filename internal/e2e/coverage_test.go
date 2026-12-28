@@ -8,6 +8,33 @@ import (
 	"testing"
 )
 
+// TestCompilerCoverageFloors catches a missing package before a full coverage run.
+func TestCompilerCoverageFloors(t *testing.T) {
+	data, err := os.ReadFile("../../docs/qualification/coverage-floor.tsv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	floors := make(map[string]string)
+	for line := range strings.Lines(string(data)) {
+		fields := strings.Split(strings.TrimSuffix(line, "\n"), "\t")
+		if len(fields) >= 2 {
+			floors[fields[0]] = fields[1]
+		}
+	}
+	cmd := exec.Command("go", "list", "-f", "{{.ImportPath}}", "./cmd/...", "./internal/...", "./check/...")
+	cmd.Dir = "../.."
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range strings.Fields(string(out)) {
+		name := strings.TrimPrefix(path, "github.com/rm4n0s/varemara/")
+		if floors[name] == "" {
+			t.Errorf("%s has no statement floor in docs/qualification/coverage-floor.tsv", name)
+		}
+	}
+}
+
 // TestCoverageScript runs scripts/coverage.sh (step 27.7) on the small module
 // of scripts/testdata/coverage: packages whose tests run half of them
 // (internal/half, internal/parser, and cmd/whole, whose main no test runs),
