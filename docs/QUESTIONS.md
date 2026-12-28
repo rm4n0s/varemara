@@ -9018,3 +9018,9 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 **The question.** Can a CPU profile sample the interrupted stack under Apple's thread sanitizer? A separate C program set ITIMER_PROF to a millisecond and spent half a second of CPU time in a loop. Apple clang 21 delivered 472 signals with a program counter and frame pointer. With `-fsanitize=thread` the same program received just one signal in each of four runs, sometimes with zero registers. The Varemara stack test also received samples with a zero program counter.
 
 **What I chose.** Report the full `runtime/pprof` thread-sanitizer variant as skipped on Darwin. `TestDarwinProfileWithoutSamples` runs the package under that sanitizer with only the seven tests that inspect live samples left out. Keep the sampling assertions in every other host variant. When a sanitizer delivers usable interrupted contexts, remove this exception and run the complete package there too.
+
+## 1298. Strict C with the address sanitizer on macOS (2026-12-28, step 50.1)
+
+**The question.** How much stack do the two options need together? With 32 MiB the address sanitizer reported stack overflow in both `fmt.pp.printValue` and `encoding/json.encodeState.value` at the nesting depths that the library tests require.
+
+**What I chose.** Reserve 64 MiB for the main thread and request at least as much for each runtime thread when both options are on. Both tests then pass at their original depths. Keep the existing sizes for either option alone. `TestSanitizeStack` reads the Mach-O load command and checks the minimum in the generated C.

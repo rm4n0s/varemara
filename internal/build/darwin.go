@@ -97,13 +97,18 @@ func realDir(work string) (string, error) {
 
 // Darwin C builds reserve more stack when the generated frames are larger.
 // Strict C keeps more temporaries, and the address sanitizer adds red zones.
-// Both sizes are whole pages on each processor.
+// In combination, the red zones around the extra temporaries take
+// more than 32 MiB for fmt and encoding/json at 10,000 levels.
+// All sizes are whole pages on each processor.
 const (
 	sanitizeStack = 16 << 20
 	strictStack   = 32 << 20
 )
 
 func darwinStackSize(addressSanitizer, strict bool) int {
+	if strict && addressSanitizer {
+		return 64 << 20
+	}
 	if strict {
 		return strictStack
 	}

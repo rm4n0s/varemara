@@ -163,7 +163,7 @@ func TestSanitizeStack(t *testing.T) {
 		{"sanitizers", Options{Sanitize: true}, sanitizeStack},
 		{"strict C", Options{StrictC: true}, strictStack},
 		{"checked C", Options{Checked: true}, strictStack},
-		{"sanitizers, strict C", Options{Sanitize: true, StrictC: true}, strictStack},
+		{"sanitizers, strict C", Options{Sanitize: true, StrictC: true}, 64 << 20},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
