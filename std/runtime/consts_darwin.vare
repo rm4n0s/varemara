@@ -261,7 +261,7 @@ const (
 const (
 	AF_UNSPEC = 0
 	AF_UNIX   = 1
-	IFNAMSIZ = 16 // room for an interface name, including the terminating zero
+	IFNAMSIZ  = 16 // room for an interface name, including the terminating zero
 	AF_INET   = 2
 	AF_INET6  = 30
 

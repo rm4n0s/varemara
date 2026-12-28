@@ -327,8 +327,8 @@ const UnixAbstract = false
 type messageLen = uintptr
 
 const (
-	FD_CLOEXEC = 1
+	FD_CLOEXEC           = 1
 	signalDropped uint64 = 0
-	signalStays uint64 = 0
-	profileStays = false
+	signalStays   uint64 = 0
+	profileStays         = false
 )

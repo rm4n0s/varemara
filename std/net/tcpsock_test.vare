@@ -620,7 +620,7 @@ func TestFailed(t *testing.T) {
 	if windows {
 		return // a listener goes on after Shutdown
 	}
-		var l TCPListener // its socket was never put in the listening state
+	var l TCPListener // its socket was never put in the listening state
 	if e := l.listener.fd.Open(runtime.AF_INET, runtime.SOCK_STREAM, 0); e != 0 {
 		t.Fatal(e)
 	}

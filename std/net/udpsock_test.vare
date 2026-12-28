@@ -516,7 +516,7 @@ func TestUDPErrors(t *testing.T) {
 					break
 				}
 				free(err)
-	}
+			}
 		}
 	}
 	if _, err := DialUDP("udp", nil, nil); !routes.Fails(err) || !err.HasRoute(DialUDP.MissingAddress) {
