@@ -1,0 +1,7 @@
+//vare:build !darwin && !ios
+
+package net
+
+// Linux uses MSG_CMSG_CLOEXEC. Windows and WebAssembly do not receive
+// Unix descriptors in control messages.
+func setReadMsgCloseOnExec(_ []byte) {}

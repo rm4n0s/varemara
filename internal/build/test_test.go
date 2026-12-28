@@ -457,3 +457,23 @@ func TestTestProgramsOfTheLibraryCheck(t *testing.T) {
 		})
 	}
 }
+
+// TestSystemPackagesOfTargets checks the platform files used by os and net
+// without requiring a linker or a runner for the other system.
+func TestSystemPackagesOfTargets(t *testing.T) {
+	for _, target := range []string{nativeTarget, crossTarget, riscvTarget, "darwin/arm64", "darwin/amd64", windowsTarget, TargetWasi, TargetPage} {
+		for _, pkg := range []string{"os", "net"} {
+			t.Run(target+"/"+pkg, func(t *testing.T) {
+				set := source.NewSet()
+				var diags source.Diagnostics
+				cfg := Config{Target: target}
+				if _, err := cfg.LoadTest("../../std/"+pkg, set, &diags); err != nil {
+					t.Fatal(err)
+				}
+				if diags.Len() != 0 {
+					t.Fatal(diagnostics(t, set, &diags))
+				}
+			})
+		}
+	}
+}

@@ -1,4 +1,0 @@
-package net
-
-// Linux sets close-on-exec atomically with MSG_CMSG_CLOEXEC.
-func setReadMsgCloseOnExec(_ []byte) {}
