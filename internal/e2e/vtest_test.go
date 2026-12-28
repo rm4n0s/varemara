@@ -304,8 +304,6 @@ var linuxTests = map[string]string{
 	"std/os/root_escape_test.vare":             "TestRootDescriptors does not count the open descriptors, and logs that it is skipped",
 	"std/thread/pool_test.vare":                "the test of the arena of a task does not measure how much memory the program takes",
 	"tools/internal/workdir/workdir_test.vare": "nothing is left out: no system lets a program make a directory below /proc/no",
-	"tools/fuzz/main_test.vare":                "ps refuses the flag --ppid, and no process that a worker left behind is found",
-	"tools/fuzz/worker_test.vare":              "the descriptors that a worker leaves open are not counted",
 	"tools/play/play_test.vare":                "a process that was left behind is taken for one that has ended",
 }
 
@@ -396,6 +394,7 @@ func TestLinuxAsks(t *testing.T) {
 		}},
 		// Its file for Linux has no test, and macOS has one of its own.
 		{"std/os/signal", "darwin", nil},
+		{"tools/fuzz", "darwin", nil},
 		{"std/thread", "darwin", []string{"std/thread/pool_test.vare" + starts}},
 	} {
 		got := uncheckedOn(t, tt.name, filepath.Join("../..", tt.name), tt.goos)
