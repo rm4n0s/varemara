@@ -16,7 +16,8 @@ The compiler installed for writing Varemara programs needs none of this machiner
 
 Use `-plan` to print the commands and selection without running tests.
 Development compares with HEAD by default. For committed changes use `-base <commit>`.
-A milestone defaults to the local main. Use the actual preceding milestone as the base.
+For `-milestone`, pass `-base <preceding milestone commit>`.
+The default `main` may lag behind the preceding milestone during validation.
 For a release, each shard must use the same commit, source modes, tools and
 environment. The runner checks matching keys and recorded log digests on reuse.
 It keeps the coverage test transcript and each emulator transcript after that
@@ -82,8 +83,18 @@ requires exactly the expected successful checks for each index and the same
 plan identity. Reports are unsigned local records.
 No network service, remote execution or GitHub Actions are involved.
 
-## Publication
+## Branch publication and integration
 
-Follow [rule 14](IMPLEMENTATION.md#rules) for milestone and release checks.
+Under [rule 14](IMPLEMENTATION.md#rules), publish the working branches before
+milestone validation. After step checks and commits, push each branch with
+`git push --no-follow-tags -u origin <branch>` and verify the remote tip.
+Other developers can now start from that commit while validation runs.
+
+Keep the tested checkout fixed. Use `-milestone -base <preceding milestone commit>`
+for ordinary milestones or `-release` for full qualification. A fix changes the
+tip, so push the fix branch and validate the new commit. Only after the
+applicable checks pass on the exact commit may `main` advance and the step
+and version tags be created and pushed.
+
 The one-time commands for the earlier RISC-V and Windows commits are in
 [step 65.1](IMPLEMENTATION.md#651-incremental-development-and-resumable-qualification).

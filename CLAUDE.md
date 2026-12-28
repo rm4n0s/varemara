@@ -11,7 +11,7 @@ The owner approved the design on 2026-12-11 and asked for the steps, which are i
 
 ## Commands
 - Build: `go build ./...`
-- Run `go run ./cmd/varemara dev validate -quick` during development. Use `-affected -base <commit>` for dependency checks, `-milestone` on a milestone tip and `-release` for full qualification. See `docs/VALIDATION.md`.
+- Run `go run ./cmd/varemara dev validate -quick` during development. Use `-affected -base <commit>` for dependency checks, `-milestone -base <preceding milestone commit>` on a published branch tip and `-release` for full qualification. See `docs/VALIDATION.md`.
 - Inspect `-plan` or `-status` and use `-failed` then `-resume` after a failure. Use `-fresh` after external changes. Keep one controller across linked worktrees. Use matching trusted machines for separate shards and verify the whole set with `-collect`.
 - The full race suite is `go test -race -count=1 -timeout 0 ./...` under a bounded outer timeout. The release runner partitions this suite and checks the results.
 - Format, vet, lint: `git ls-files -co --exclude-standard '*.go' | xargs -r gofmt -l` (never `gofmt -l .`: `reference/` holds Go files that are not ours), `go vet ./...`, `golangci-lint run`
@@ -101,8 +101,8 @@ A mistake in a Varemara program (a syntax error, a type error) is not an error o
 
 ## Git and GitHub
 - Never commit or push directly to `main`; work on a branch named `feat/...` or `fix/...`
-- Follow rules 10–14 of `docs/IMPLEMENTATION.md`. Commit one step per branch in sequence with its entry in `docs/IMPLEMENTED.md`. Publish each milestone when its required checks pass. Keep one-time validation and publication instructions in the relevant implementation step.
-- After the fast-forward merge, create an annotated `step-<id>` tag on each step's commit. A step counts as finished when its tagged commit is on local `main`. Tag each product milestone's final validated commit with the version in the [milestone overview](docs/IMPLEMENTATION.md#milestone-overview) and publish it without asking. Never move or delete a tag.
+- Follow rules 10–14 of `docs/IMPLEMENTATION.md`. Commit one step per branch in sequence with its entry in `docs/IMPLEMENTED.md`. After the last step, publish the milestone branches to `origin` before milestone validation. “Publish” means push the working branches only. Leave local and remote `main` and all tags unchanged until validation passes. Keep one-time validation and publication instructions in the relevant implementation step.
+- Only after the applicable milestone or release checks pass on the exact branch tip, fast-forward `main` to it and create an annotated `step-<id>` tag on each step's commit. A step counts as finished when its tagged commit is on local `main`. Tag each product milestone's final validated commit with the version in the [milestone overview](docs/IMPLEMENTATION.md#milestone-overview) and push `main` and the milestone tags without asking. Never move or delete a tag.
 - Commit messages: imperative mood, e.g. "Add the lexer"
 - PRs: short description, link the issue (`Closes #123`), keep them small
 - No `.github/` directory and no GitHub Actions workflows: never add them. The checks run locally or on trusted validation workers
@@ -115,7 +115,7 @@ A mistake in a Varemara program (a syntax error, a type error) is not an error o
 - Complete the step's checks, proof and `docs/IMPLEMENTED.md` entry before committing it. Report the step ID, check results, proof path and commit.
 - After reporting a finished step, start the next step in the same session without waiting for confirmation. Continue through the last step in `docs/IMPLEMENTATION.md` within the scope and priority the owner sets.
 - Fix failures in a separate `M<id> fix: <imperative summary>` commit with a failing regression test. Recompute the plan and repeat invalidated checks. Preserve the previous evidence. Never count a skip, cancelled job, stale record or partial shard as a passing case.
-- While checks run, work only in a separate worktree when the owner's order allows. After the applicable gates pass, follow rule 14 to fast-forward, tag, push and verify. An explicit stop or narrower owner instruction takes precedence over continuing or publishing.
+- While checks run, work only in a separate worktree when the owner's order allows. Start the next eligible step from the published branch tip. Follow rule 14 to verify the remote branches, validate the exact commit, then merge and tag only after success. An explicit stop or narrower owner instruction takes precedence over continuing or publishing.
 - When a request to publish to `main` is already satisfied, report it briefly and continue with the next step in scope.
 
 ## Don't

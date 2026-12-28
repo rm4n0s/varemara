@@ -46,7 +46,7 @@ This file breaks the milestones of `docs/SPEC.md` §18 into small steps. Each st
 
 ### Finishing a step
 
-10. **Validate the step.** Run `go run ./cmd/varemara dev validate -quick` from the repository root, plus the step's tests, regressions and proofs. This includes gofmt on repository Go files, vet, lint, build and selected race tests. For language behaviour changes also run `-affected -base <previous step>`. Record the actual scope. Run the full matrix at the gate specified by rule 14. See `docs/VALIDATION.md` for commands, invalidation and recovery.
+10. **Validate the step.** Run `go run ./cmd/varemara dev validate -quick` from the repository root, plus the step's tests, regressions and proofs. This includes gofmt on repository Go files, vet, lint, build and selected race tests. For language behaviour changes also run `-affected -base <previous step>`. Record the actual scope. Run milestone or release validation after pushing the working branches under rule 14. See `docs/VALIDATION.md` for commands, invalidation and recovery.
     From step 3.3 on, `go test` builds every program of `testdata/run` through the C backend with `gcc` and with `clang` (`-std=c11 -Wall -Wextra -Werror -fwrapv -fno-strict-aliasing`) and runs it plain and under `-fsanitize=address,undefined`, and from step 3.5 on also with the optimizer (`-release`). From step 13.6 on, it also builds each one with the native backend and compares the output and the exit code.
 11. **Proof transcripts.** Only when the step has a **Proof** item:
     - Produce exactly the files it lists, in `docs/implemented-proofs/`, named `<id>-<name>.txt` (e.g. `3.4-hello.txt`), with `scripts/proof.sh` (from step 3.3; a step before that says how).
@@ -59,15 +59,15 @@ This file breaks the milestones of `docs/SPEC.md` §18 into small steps. Each st
     ```sh
     git add -A && git commit -m "Step 1.3: Add the lexer"
     ```
-14. **Validate and publish each milestone as soon as it is ready.**
-    - Keep step branches local while the milestone is in progress. Start each step from the previous step's commit. Complete rules 10–13 for every step. Set `varemara version` in the last step of each product milestone to the version in the [milestone overview](#milestone-overview).
-    - On the clean, committed tip run `go run ./cmd/varemara dev validate -milestone -base <preceding milestone commit>`. For a minor or major release, or when a step requires full qualification, use `-release` instead. It covers the milestone checks and the full release suite. A patch version alone does not require full qualification. See [validation](VALIDATION.md) for coverage and commands.
-    - Publish each milestone independently once its checks pass. Only coordinate milestones when a step explicitly specifies the affected commits, required checks and publication order. Keep any one-time instructions in that step.
-    - Run one validation controller across linked worktrees. Require all shards for the same plan and report missing tools and skips. Never publish from a partial, failed or interrupted run. Prioritize failures. Add a regression test that fails first and commit the fix separately as `M<id> fix: <imperative summary>`. Use `-failed` then `-resume`. Recompute the plan after changes and reuse only matching successful results.
-    - Fast-forward `main` to the validated commit with `git merge --ff-only`. If the histories diverge, rebase the milestone branches onto `main`, repeat the required checks and retry. Never commit directly on `main`.
-    - Make an annotated `step-<id>` tag on each step's own commit and an annotated version tag on the final validated commit of each product milestone, including any fixes (SPEC O25). A step counts as finished when its tagged commit is on local `main`. Report any tag conflict and stop publication. Never move or delete a tag.
-    - Push each milestone branch with `git push -u origin <branch>`, then run `git push --follow-tags origin main`. Retry a failed push and report any persistent failure before proceeding. Verify `main` and every tag against the expected commits with `git ls-remote origin`. Keep the remote branches and delete the local milestone branches only after verification.
-15. **Report to the user.** Give the step id, a two-line summary, the check results, the proof file paths, and the commit hash. Say after a milestone what its checks found. Then start the next step (CLAUDE.md, "Working through the steps").
+14. **Publish branches first, validate the milestone, then merge and tag.**
+    - **Finish the steps.** Complete rules 10–13 for each step, including quick checks, focused tests, required proofs and the log entry. Set `varemara version` in the last step of a product milestone to the version in the [milestone overview](#milestone-overview). Keep one-time instructions in the relevant step.
+    - **Publish the branches.** After the last step is committed, record the preceding milestone commit and the new tip. “Publish” means push each local step or fix branch to its matching remote branch with `git push --no-follow-tags -u origin <branch>`. Verify each remote commit with `git ls-remote --heads origin` before starting milestone validation. Leave both copies of `main` and all tags unchanged. Report the branch and commit as available with validation pending.
+    - **Validate the published tip.** On a clean checkout of that exact commit run `go run ./cmd/varemara dev validate -milestone -base <preceding milestone commit>`. For a minor or major release, or when a step requires full qualification, use `-release` instead. A patch version alone does not require full qualification. See [validation](VALIDATION.md).
+    - **Keep work moving.** Keep the tested checkout fixed and use one validation controller across linked worktrees. Start the next eligible step from the published tip in a separate worktree. Require all shards for the same plan. Report skips and missing tools. A partial, interrupted or failed run never permits a merge or tags.
+    - **Recover failures.** Preserve evidence and prioritize failing tests. Use `-failed` then `-resume` for retries. For a defect, first add a failing regression test. Commit the fix separately as `M<id> fix: <imperative summary>` and publish the fix branch after its step checks. Recompute the plan for the new tip, reuse only matching successes and finish validation before integration.
+    - **Merge only after success.** Verify that the remote branch still points to the exact passing commit and that preceding milestones have been integrated. Fast-forward `main` with `git merge --ff-only <validated commit>`. If histories diverge, reconcile on a branch, publish the new tip and repeat the applicable checks. Never commit directly on `main`.
+    - **Tag and verify.** Create annotated `step-<id>` tags on each step's own commit and an annotated product version tag on the final validated commit, including fixes (SPEC O25). Stop on a tag conflict and report it. Never move or delete a tag. A step counts as finished when its tagged commit is on local `main`. Push `main` and only the milestone's tags with explicit refs. Verify their commits with `git ls-remote origin`. Keep the remote branches and remove local milestone branches after verification when no longer in use. Retry failed pushes and report any persistent failure.
+15. **Report to the user.** Give the step id, a two-line summary, the check results, the proof file paths, and the commit hash. Report branch publication, validation results and integration into `main` separately. Then start the next step (CLAUDE.md, "Working through the steps").
 
 **Default "Done when".** A step without a **Done when** line is done when its Tasks are complete, its **Tests** are written or ported and passing, its **Proof** files are verified, and the standard checks pass.
 
@@ -4394,7 +4394,7 @@ M27 to M33 are done when these steps start. So a step here that changes the lang
 **Read:** SPEC §22, §23.5, §25.5; step 36.8.
 **Files:** `internal/obj/dwarf`, `scripts/{mutants.sh,smith.sh,evidence.sh}`, `cmd/reqtrace`, `internal/build/checked.go`, `docs/SPEC.md` (§23.5), `docs/BENCHMARKS.md`, `docs/RELEASES.md`, `cmd/varemara/{run,run_test}.go`.
 **Tasks:** debug information as MinGW's tools write it: the DWARF sections of M43 in the file of Windows, with their long names in its table of strings; of step 36.8's tasks, the ones that fit a system: the column of `reqtrace`, the random programs natively under `wine`, the mutants of the new files of `internal/obj` and of `internal/native/amd64` with the floor, and `-checked` refused for a native build for Windows (the validator reads the files of Linux only), with the message `the checked mode of the native backend knows programs for Linux on amd64 only; build through C (-backend c), which is checked on every target`, which step 36.8's message becomes too, and SPEC §23.5 with it; the native backend is the default for `windows/amd64`; the times of compiling; version `0.17.0`; tags; publish. Run `scripts/repro-hashes.sh` (step 36.8) as the last change of this step, so that `testdata/repro/linux.sha256` is that of this commit. The validation step 65.1 follows on Linux. Step 50.1 needs a Mac (rule 6 of the part on other systems).
-**Tests:** `llvm-dwarfdump --verify` over the test programs built for Windows with `-debug`. Run all Linux and available target tests at the combined release gate after step 65.1.
+**Tests:** `llvm-dwarfdump --verify` over the test programs built for Windows with `-debug`. Step 65.1 covers the combined release run on Linux and all available targets.
 
 ## M65: Validation performance and infrastructure
 
@@ -4402,14 +4402,13 @@ M27 to M33 are done when these steps start. So a step here that changes the lang
 **Goal:** keep complete release coverage while shortening feedback between edits. This internal milestone ships with M49, before M50.
 **Read:** SPEC §16.2, §18, §22.2–§22.5, §22.11, §22.14 and rules 10 and 14.
 **Tasks:** add the validation commands of `docs/VALIDATION.md`, dependency selection, per-group checkpoints, prioritized scheduling, tool and artifact reuse, bounded workers, distributed collection and the M47–M49 batch. Keep the compiler's ordinary build semantics unchanged.
-**Tests:** selection, invalidation, retry, interruption, evidence scripts, C caching with both compilers, watchdog and shard completeness. Exercise a real quick run and a warm resume. Run full qualification after committing this step.
+**Tests:** selection, invalidation, retry, interruption, evidence scripts, C caching with both compilers, watchdog and shard completeness. Exercise a real quick run and a warm resume. The combined release run covers this step.
 
-#### One-time qualification and publication of M47–M49
+#### One-time qualification and integration of M47–M49
 
-1. Set `runner` to the absolute path of this step's `scripts/validate.py`. The two earlier commits predate the runner. Use their clean worktrees and retain each step's target proofs.
-2. On M47 run `python3 -I "$runner" -milestone -batch 47` for RISC-V and its emulator. On M48 run `python3 -I "$runner" -milestone -batch 48` for Windows C programs, packages and libraries under Wine.
-3. On the combined M49 commit including step 65.1 run `go run ./cmd/varemara dev validate -release` once for full integration and evidence. Follow rule 14 for recovery if needed.
-4. Before publishing any of these milestones, verify all three results and the fast-forward chain from M46 through M47 and M48 to the combined M49 commit. Publish M47 (`v0.16.1`), M48 (`v0.16.2`) and M49 (`v0.17.0`) separately in that order under rule 14. Tag step 65.1 with M49. M65 has no separate version.
+1. The clean M47 and M48 commits predate the runner. Their focused checks used the absolute path of this step's `scripts/validate.py` with `-milestone -batch 47` for RISC-V and `-milestone -batch 48` for Windows through C under Wine. Keep their results and target proofs.
+2. On 2026-12-28 the branches were pushed and `main` was advanced from M46 through M47 (`v0.16.1`), M48 (`v0.16.2`) and M49 (`v0.17.0`) before full validation finished. The owner chose to retain that history and its tags. M49 includes `step-65.1`. M65 has no separate version.
+3. Retain the `-release` run on the M49 commit for full integration and evidence. Report its result separately. Future milestones follow rule 14.
 
 ---
 
