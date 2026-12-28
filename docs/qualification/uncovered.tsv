@@ -26,23 +26,23 @@ std/runtime/iface.vare	147	2	1 statement never ran	never	The compiler writes the
 std/runtime/kernel_hosted_linux.vare	39	6	condition 1 of 2 was not shown to decide alone: at+19+n < at+reclen	never	The kernel ends each name in a directory with a byte 0 inside its entry (struct linux_dirent64 of getdents64); the condition is the protection against one that does not.
 std/runtime/leaf.vare	105	37	1 statement never ran	never	The compiler writes the body in a program that asks for the outcomes (internal/lower/grow.go), and in every other one nothing calls it.
 std/runtime/leaf.vare	107	27	1 statement never ran	never	The compiler writes the body in a program that asks for the outcomes (internal/lower/grow.go), and in every other one nothing calls it.
-std/runtime/net_hosted.vare	333	6	condition 1 of 2 was not shown to decide alone: n < len(buf)	never	The kernel ends the name of an interface with a byte 0 inside its 16 bytes (IFNAMSIZ); the condition is the protection against one that has none.
-std/runtime/os_libc.vare	252	5	decision was never true: n <= 0	never	sysconf(_SC_PAGESIZE) of the C library has no way to fail: the kernel gives the size to every program when it starts it (AT_PAGESZ).
-std/runtime/os_libc.vare	253	3	1 statement never ran	never	sysconf(_SC_PAGESIZE) of the C library has no way to fail: the kernel gives the size to every program when it starts it (AT_PAGESZ).
-std/runtime/os_libc.vare	363	5	decision was never true: pthreadMutexLock(m) != 0	never	A mutex of the default kind has no error for lock (pthread_mutex_lock(3): EDEADLK and EAGAIN are of other kinds, EINVAL and ENOTRECOVERABLE of robust ones and of priorities).
-std/runtime/os_libc.vare	364	3	1 statement never ran	never	A mutex of the default kind has no error for lock and unlock (pthread_mutex_lock(3): the errors are of other kinds).
-std/runtime/os_libc.vare	376	5	decision was never true: pthreadMutexUnlock(m) != 0	never	A mutex of the default kind has no error for unlock (pthread_mutex_lock(3): EPERM is of the kinds that check errors, and of robust ones).
-std/runtime/os_libc.vare	377	3	1 statement never ran	never	A mutex of the default kind has no error for lock and unlock (pthread_mutex_lock(3): the errors are of other kinds).
-std/runtime/os_libc.vare	402	5	decision was never true: pthreadCondWait(c, m) != 0	never	pthread_cond_wait has an error only for a mutex of a kind that checks (EPERM), and the runtime makes none.
-std/runtime/os_libc.vare	403	3	1 statement never ran	never	pthread_cond_wait has an error only for a mutex of a kind that checks (EPERM), and the runtime makes none.
-std/runtime/os_libc.vare	450	7	decision was never true: !atomicCompareAndSwapUint32(&waitMade, 0, 1)	sometimes	Two threads have to be the first to wait at the same moment: one makes the table, and the other comes before it is ready.
-std/runtime/os_libc.vare	451	5	1 statement never ran	sometimes	Two threads have to be the first to wait at the same moment: one makes the table, and the other comes before it is ready.
-std/runtime/os_libc.vare	461	8	condition 1 of 2 was not shown to decide alone: !osMutexInit(e)	never	Without attributes pthread_mutex_init and pthread_cond_init of glibc have no error.
-std/runtime/os_libc.vare	461	8	decision was never true: !osMutexInit(e) || !osCondInit(unsafe.Add(e, waitCond))	never	Without attributes pthread_mutex_init and pthread_cond_init of glibc have no error.
-std/runtime/os_libc.vare	461	27	condition 2 of 2 was not shown to decide alone: !osCondInit(unsafe.Add(e, waitCond))	never	Without attributes pthread_mutex_init and pthread_cond_init of glibc have no error.
-std/runtime/os_libc.vare	462	6	1 statement never ran	never	Without attributes pthread_mutex_init and pthread_cond_init of glibc have no error.
-std/runtime/os_libc.vare	468	3	case was never taken: default	sometimes	Two threads have to be the first to wait at the same moment: one makes the table, and the other comes before it is ready.
-std/runtime/os_libc.vare	469	4	1 statement never ran	sometimes	Two threads have to be the first to wait at the same moment: one makes the table, and the other comes before it is ready.
+std/runtime/net_hosted.vare	336	6	condition 1 of 2 was not shown to decide alone: n < len(buf)	never	The kernel ends the name of an interface with a byte 0 inside its 16 bytes (IFNAMSIZ); the condition is the protection against one that has none.
+std/runtime/os_libc.vare	236	5	decision was never true: n <= 0	never	sysconf(_SC_PAGESIZE) of the C library has no way to fail: the kernel gives the size to every program when it starts it (AT_PAGESZ).
+std/runtime/os_libc.vare	237	3	1 statement never ran	never	sysconf(_SC_PAGESIZE) of the C library has no way to fail: the kernel gives the size to every program when it starts it (AT_PAGESZ).
+std/runtime/os_libc.vare	347	5	decision was never true: pthreadMutexLock(m) != 0	never	A mutex of the default kind has no error for lock (pthread_mutex_lock(3): EDEADLK and EAGAIN are of other kinds, EINVAL and ENOTRECOVERABLE of robust ones and of priorities).
+std/runtime/os_libc.vare	348	3	1 statement never ran	never	A mutex of the default kind has no error for lock and unlock (pthread_mutex_lock(3): the errors are of other kinds).
+std/runtime/os_libc.vare	360	5	decision was never true: pthreadMutexUnlock(m) != 0	never	A mutex of the default kind has no error for unlock (pthread_mutex_lock(3): EPERM is of the kinds that check errors, and of robust ones).
+std/runtime/os_libc.vare	361	3	1 statement never ran	never	A mutex of the default kind has no error for lock and unlock (pthread_mutex_lock(3): the errors are of other kinds).
+std/runtime/os_libc.vare	386	5	decision was never true: pthreadCondWait(c, m) != 0	never	pthread_cond_wait has an error only for a mutex of a kind that checks (EPERM), and the runtime makes none.
+std/runtime/os_libc.vare	387	3	1 statement never ran	never	pthread_cond_wait has an error only for a mutex of a kind that checks (EPERM), and the runtime makes none.
+std/runtime/os_libc.vare	434	7	decision was never true: !atomicCompareAndSwapUint32(&waitMade, 0, 1)	sometimes	Two threads have to be the first to wait at the same moment: one makes the table, and the other comes before it is ready.
+std/runtime/os_libc.vare	435	5	1 statement never ran	sometimes	Two threads have to be the first to wait at the same moment: one makes the table, and the other comes before it is ready.
+std/runtime/os_libc.vare	445	8	condition 1 of 2 was not shown to decide alone: !osMutexInit(e)	never	Without attributes pthread_mutex_init and pthread_cond_init of glibc have no error.
+std/runtime/os_libc.vare	445	8	decision was never true: !osMutexInit(e) || !osCondInit(unsafe.Add(e, waitCond))	never	Without attributes pthread_mutex_init and pthread_cond_init of glibc have no error.
+std/runtime/os_libc.vare	445	27	condition 2 of 2 was not shown to decide alone: !osCondInit(unsafe.Add(e, waitCond))	never	Without attributes pthread_mutex_init and pthread_cond_init of glibc have no error.
+std/runtime/os_libc.vare	446	6	1 statement never ran	never	Without attributes pthread_mutex_init and pthread_cond_init of glibc have no error.
+std/runtime/os_libc.vare	452	3	case was never taken: default	sometimes	Two threads have to be the first to wait at the same moment: one makes the table, and the other comes before it is ready.
+std/runtime/os_libc.vare	453	4	1 statement never ran	sometimes	Two threads have to be the first to wait at the same moment: one makes the table, and the other comes before it is ready.
 std/runtime/os_sys_linux.vare	58	3	1 statement never ran	never	The statement ends the program, and its counter was written by coverEnd, one line above.
 std/runtime/panic.vare	95	3	1 statement never ran	never	The compiler refuses a panic handler that can return (SPEC §22.10, internal/profile/handler.go), and the one of the runtime ends the program.
 std/runtime/panic.vare	118	40	1 statement never ran	never	The compiler writes the body in a program with a panic handler (internal/lower/handler.go), and in every other one nothing calls it.
