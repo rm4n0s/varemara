@@ -2,6 +2,18 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
+## 0.17.1
+
+**macOS through C (M50)**
+
+- Build and run programs on Apple silicon and Intel Macs with Apple's clang. The default minimum is macOS 12. Use `-min-os` to raise it.
+- Use `-target darwin/arm64` or `-target darwin/amd64` to choose a processor. Rosetta lets an Apple silicon Mac run Intel binaries when installed.
+- Build a static archive with `-lib static` or a dynamic library with `-lib shared`. Both come with a C header. The [guide](GUIDE.md) describes how to link a library and combine the two architectures.
+- The standard library uses Darwin's resolver and system trust settings. The module cache still uses `$XDG_CACHE_HOME` or `$HOME/.cache` so the tools find the same modules as the compiler.
+- The compiler and validator both report `0.17.1`. The C backend supports `-strict-c` and `-checked` on macOS.
+
+Apple's thread sanitizer interferes with CPU sampling. Run CPU profiles without `-sanitize-threads` on macOS.
+
 ## 0.17.0 (date)
 
 Windows without another tool, SPEC §16.4 (milestone M49): the native backend writes programs for Windows on x86-64.

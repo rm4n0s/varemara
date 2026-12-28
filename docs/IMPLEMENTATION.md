@@ -219,7 +219,7 @@ On 2026-12-17 the owner added six memory tasks (SPEC §27). Start diagnostics af
 | M48 | Windows | 48.1–48.5 | |
 | M49 | Native: Windows | 49.1–49.4 | v0.17.0 |
 | M65 | Validation performance and infrastructure | 65.1 | included in M49 |
-| M50 | macOS (on a Mac) | 50.1–50.4 | |
+| M50 | macOS (on a Mac) | 50.1–50.4 | v0.17.1 |
 | M51 | Native: macOS (on a Mac) | 51.1–51.5 | v0.18.0 |
 | M52 | iOS (on a Mac) | 52.1–52.5 | v0.19.0 |
 
