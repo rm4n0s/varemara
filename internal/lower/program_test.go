@@ -586,3 +586,28 @@ func TestCoverGolden(t *testing.T) {
 		t.Errorf("a program without the option has %d counters", len(plain.Counters))
 	}
 }
+
+// TestModuleCacheTarget checks which cache lookup reaches the program even
+// when the host cannot execute it. On Darwin only the module cache follows
+// XDG. On Windows the OS lookup reads LocalAppData.
+func TestModuleCacheTarget(t *testing.T) {
+	for _, tt := range []struct {
+		target  string
+		osCache bool
+	}{
+		{"darwin/arm64", false},
+		{"darwin/amd64", false},
+		{"windows/amd64", true},
+		{"linux/amd64", true},
+	} {
+		t.Run(tt.target, func(t *testing.T) {
+			prog, _ := loadProgramIn(t, "../../testdata/lowercheck/module-cache", &build.Config{Target: tt.target}, lower.Options{})
+			if funcByName(prog, "vare__mod_CacheDir") == nil {
+				t.Fatal("module cache lookup is missing")
+			}
+			if got := funcByName(prog, "os_UserCacheDir") != nil; got != tt.osCache {
+				t.Errorf("reaches os.UserCacheDir = %t, want %t", got, tt.osCache)
+			}
+		})
+	}
+}

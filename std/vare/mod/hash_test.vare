@@ -264,8 +264,14 @@ func TestCacheDir(t *testing.T) {
 		t.Errorf("CacheDir = %q", dir)
 		free(err)
 	}
-	setenv(t, "XDG_CACHE_HOME", "")
 	setenv(t, "HOME", "/home/u")
+	setenv(t, "XDG_CACHE_HOME", "relative")
+	_, relativeErr := CacheDir(context.temp)
+	if !relativeErr.HasRoute(CacheDir.NoModuleDir) {
+		t.Errorf("relative XDG_CACHE_HOME: %v", relativeErr)
+	}
+	free(relativeErr)
+	setenv(t, "XDG_CACHE_HOME", "")
 	if dir, err := CacheDir(context.temp); err != nil || dir != "/home/u/.cache/varemara/mod" {
 		t.Errorf("CacheDir from HOME = %q", dir)
 		free(err)
