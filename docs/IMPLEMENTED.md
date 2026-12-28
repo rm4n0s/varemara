@@ -7130,3 +7130,14 @@ These are facts that the review must look at. They are copied here as facts and 
   - The system gcc is Apple clang. GNU gcc and binutils, the separate LLVM inspection tools, clang-tidy, Z3, wasm-ld, QEMU, MinGW and Wine were unavailable for their respective cases. WebAssembly, foreign native execution and Windows execution skipped where those tools were required.
   - `15.1-many` and `36.9-stacks` read Linux procfs. `20.2-layout` uses Linux socket constants. `30.10-asm-sections` needs x86-64 assembly. The CPU assumptions of `24.5-assumed`, `24.5-other-assumed`, `24.5-crypto`, `36.7-assumed` and `36.8-other-assumed` exclude particular processors, checked builds or Apple's translator without AVX2 or SHA.
   - Apple's thread sanitizer interferes with SIGPROF. The `43.4-thread-profile` and full `runtime/pprof` thread-sanitizer runs skipped. A separate test ran the package under that sanitizer without the seven live sampling tests. Harness self-tests also deliberately exercise unavailable tools, inapplicable cases and helper processes.
+
+## 50.2 The layer over the system's library
+
+- **Date:** 2026-12-28
+- **Branch:** feat/step-50.2-darwin-libc
+- **Summary:** Reviewed and verified the Darwin layer integrated before the host suite. The runtime calls libSystem for files, directories, sockets, processes, clocks, random bytes and threads. The C backend preserves variadic prototypes, selects the requested architecture and deployment target and sizes instrumented stacks. Wait and wake use the table of mutexes and condition variables.
+- **Main files:** `std/runtime/{consts_darwin,types_darwin*,*_libc_darwin*,os_libc,net_libc}.vare`, `std/c`, `internal/{types,cgen,build}`, `docs/SPEC.md` §§4.5, 14.1, 16.6 and 23.
+- **Tests:** Header and layout comparisons, variadic declarations and calls, architecture flags, minimum OS, stack sizes, symbols and repeatable output. No cases ported from errors or destiny.
+- **Checks:** 93 focused Go race tests and subtests passed without skips. The verified 50.1 race logs cover identical compiler, runtime and fixture sources. All 311 programs of M3–M12 passed through Apple clang plain, optimized, with ASan and UBSan, strict, strict with sanitizers, checked and under translation for Intel. The 22 thread variants passed. The seven clang variants of each of `os`, `time`, `sync`, `thread` and `mem` passed. Quick checks covered gofmt, vet, lint, build and the host smoke tests.
+- **Proof:** none.
+- **Deviations and follow-ups:** The earlier integration commits supplied this implementation. Only records and script documentation changed since the complete suite. GNU gcc is unavailable on this host. Native Darwin calls of variadic functions are part of 51.1.
