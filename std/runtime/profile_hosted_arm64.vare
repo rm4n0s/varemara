@@ -57,10 +57,29 @@ func profFramed(start, pc uintptr) bool {
 	if !set {
 		return false
 	}
-	// Behind the load of the two registers stand at most the move of the stack pointer
-	// and the return.
 	i := profInstr(pc)
-	return i != armRet && i != armMovX17 && i&armNoCount != armAddSP
+	if i == armRet || i == armMovX17 || i&armNoCount == armAddSP {
+		return false
+	}
+	// Apple clang can restore x29 and x30 before it reloads x19 to x28
+	// and d8 to d15. In that interval fp already points to the caller.
+	// Look back over just those stack loads, at most five pairs of
+	// integer registers and four of floats (including an odd last load).
+	for at := pc; at > start && pc-at <= 9*4; {
+		at -= 4
+		prev := profInstr(at)
+		if prev&0xffc07fff == 0xa9407bfd { // ldp x29, x30, [sp, n]
+			return false
+		}
+		// ldp x, x or d, d from sp, or ldr x or d from sp.
+		switch prev & 0xffc003e0 {
+		case 0xa94003e0, 0x6d4003e0, 0xf94003e0, 0xfd4003e0:
+			continue
+		default:
+			return true
+		}
+	}
+	return true
 }
 
 // profFirst returns the address that the function that was interrupted returns

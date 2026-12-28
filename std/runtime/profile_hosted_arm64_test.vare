@@ -29,6 +29,19 @@ var (
 	// sub sp, sp, 64; stp x29, x30, [sp, 48]; add x29, sp, 48; nop;
 	// ldp x29, x30, [sp, 48]; add sp, sp, 64; ret
 	aboveCode = [...]uint32{0xd10103ff, 0xa9037bfd, 0x9100c3fd, nop, 0xa9437bfd, 0x910103ff, ret}
+	// Apple clang restores x29 and x30 first, then the other saved registers.
+	// stp x28, x27, [sp, -96]!; stp x29, x30, [sp, 80]; add x29, sp, 80; nop;
+	// ldp x29, x30, [sp, 80]; four more pairs; ldp x28, x27, [sp], 96; ret
+	appleCode = [...]uint32{
+		0xa9ba6ffc, 0xa9057bfd, 0x910143fd, nop, 0xa9457bfd, 0xa9444ff4,
+		0xa94357f6, 0xa9425ff8, 0xa94167fa, 0xa8c66ffc, ret,
+	}
+	// As aboveCode, with ldr x19, ldr d8, ldp d10, d9 and ldp d12, d11
+	// between the restore of the frame pointer and the change to sp.
+	mixedCode = [...]uint32{
+		0xd10103ff, 0xa9037bfd, 0x9100c3fd, nop, 0xa9437bfd, 0xf94017f3,
+		0xfd4013e8, 0x6d4127ea, 0x6d402fec, 0x910103ff, ret,
+	}
 	// A function without a frame.
 	leafCode = [...]uint32{nop, nop, nop, ret}
 	// What the return addresses point into.
@@ -63,11 +76,13 @@ func (s state) walk(funcs []runtime.ProfileFunc) [maxDepth + 1]uintptr {
 
 // codeOf is the table of the functions, sorted by address.
 func codeOf() []runtime.ProfileFunc {
-	funcs := make([]runtime.ProfileFunc, 6)
-	for i, p := range [...]unsafe.Pointer{
+	code := [...]unsafe.Pointer{
 		unsafe.Pointer(&shortCode), unsafe.Pointer(&largeCode), unsafe.Pointer(&pushCode),
-		unsafe.Pointer(&aboveCode), unsafe.Pointer(&leafCode), unsafe.Pointer(&callerCode),
-	} {
+		unsafe.Pointer(&aboveCode), unsafe.Pointer(&appleCode), unsafe.Pointer(&mixedCode),
+		unsafe.Pointer(&leafCode), unsafe.Pointer(&callerCode),
+	}
+	funcs := make([]runtime.ProfileFunc, len(code))
+	for i, p := range code {
 		funcs[i] = runtime.ProfileFunc{Addr: p, Name: "f"}
 		for j := i; j > 0 && uintptr(funcs[j-1].Addr) > uintptr(funcs[j].Addr); j-- {
 			funcs[j-1], funcs[j] = funcs[j], funcs[j-1]
@@ -103,6 +118,8 @@ func TestProfileWalkStates(t *testing.T) {
 		{"large", unsafe.Pointer(&largeCode), len(largeCode), 12, 15},
 		{"push", unsafe.Pointer(&pushCode), len(pushCode), 2, 4},
 		{"above", unsafe.Pointer(&aboveCode), len(aboveCode), 3, 5},
+		{"Apple clang", unsafe.Pointer(&appleCode), len(appleCode), 3, 5},
+		{"mixed loads", unsafe.Pointer(&mixedCode), len(mixedCode), 3, 5},
 		{"leaf", unsafe.Pointer(&leafCode), len(leafCode), 0, 0},
 	} {
 		for i := range f.n {
