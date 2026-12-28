@@ -5,6 +5,8 @@ import (
 	"debug/dwarf"
 	"debug/macho"
 	"fmt"
+	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -349,6 +351,54 @@ func checkSymbols(t *testing.T, program string, debug bool) {
 		if !slices.Contains(units, want) {
 			t.Errorf("the debug information is of %v, and not of %s", units, want)
 		}
+	}
+}
+
+// TestMacSymbolBytes compares every file in the bundle, including the
+// identifier in the property list and the binary path in the relocation map.
+func TestMacSymbolBytes(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("requires dsymutil")
+	}
+	dir := writeTree(t, twiceProgram)
+	build := func() map[string]string {
+		opts := Options{Dir: dir, Backend: BackendC, Debug: true, CC: hosttest.OpenCC(t, "clang"), Output: filepath.Join(t.TempDir(), "program")}
+		res, err := Build(opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Diags.Len() != 0 {
+			t.Fatal(res.Diags.List())
+		}
+		root := os.DirFS(opts.Output + ".dSYM")
+		files := map[string]string{}
+		err = fs.WalkDir(root, ".", func(name string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() {
+				return err
+			}
+			data, err := fs.ReadFile(root, name)
+			if err != nil {
+				return err
+			}
+			files[name] = string(data)
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if files["Contents/Info.plist"] == "" || files["Contents/Resources/DWARF/program"] == "" {
+			t.Fatal("missing property list or debug information")
+		}
+		return files
+	}
+	a, b := build(), build()
+	if !maps.Equal(a, b) {
+		for name, data := range a {
+			if data != b[name] {
+				t.Errorf("different bytes in %s", name)
+			}
+		}
+		t.Fatal("debug bundles differ")
 	}
 }
 

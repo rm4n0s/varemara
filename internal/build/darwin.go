@@ -177,8 +177,9 @@ func (o *Options) linkMac(cc Compiler, work string, flags, link, srcs []string) 
 // directory, which gets the name <program>.dSYM. The zero value is that of a
 // program without any.
 type macSymbols struct {
-	name string // the name that it gets
-	temp string // where it is until then
+	name  string // the name that it gets
+	temp  string // where it is until then
+	stage string // a private directory on the output volume
 }
 
 // commit gives the directory its name, in the place of the one of an earlier
@@ -198,8 +199,8 @@ func (s macSymbols) commit() error {
 
 // discard takes away what did not get its name.
 func (s macSymbols) discard() {
-	if s.temp != "" {
-		_ = os.RemoveAll(s.temp)
+	if s.stage != "" {
+		_ = os.RemoveAll(s.stage)
 	}
 }
 
@@ -211,7 +212,7 @@ func (s macSymbols) discard() {
 // name that the program has in the end, so it is given a link with that name. It
 // fails with the tag SymbolsFailed.
 func bundleSymbols(ctx context.Context, cc Compiler, work string, out *Output) (macSymbols, error) {
-	s := macSymbols{name: out.Name + ".dSYM", temp: out.Temp + ".dSYM"}
+	s := macSymbols{name: out.Name + ".dSYM"}
 	asked, err := cc.command("-print-prog-name=dsymutil").Output()
 	if err != nil {
 		return s, errors.NewErr(TagSymbolsFailed, err).SetMetadata("cc", cc.Path)
@@ -229,7 +230,17 @@ func bundleSymbols(ctx context.Context, cc Compiler, work string, out *Output) (
 		return s, errors.NewErr(TagSymbolsFailed, err).SetMetadata("file", link)
 	}
 	name := strings.TrimSpace(string(asked))
-	if output, err := toolSaid(ctx, tool(ctx, name, "-oso-prepend-path", work, "-o", s.temp, link)); err != nil {
+	// dsymutil derives the bundle identifier from the output basename
+	// and records the input path verbatim. Give both stable names while
+	// keeping the final rename on the output volume.
+	s.stage, err = os.MkdirTemp(filepath.Dir(program), unfinishedPrefix+"*")
+	if err != nil {
+		return s, errors.NewErr(TagSymbolsFailed, err).SetMetadata("directory", filepath.Dir(program))
+	}
+	s.temp = filepath.Join(s.stage, filepath.Base(s.name))
+	cmd := tool(ctx, name, "-oso-prepend-path", work, "-o", s.temp, "./"+filepath.Base(link))
+	cmd.Dir = links
+	if output, err := toolSaid(ctx, cmd); err != nil {
 		if stopped := goOn(ctx); stopped != nil {
 			return s, stopped
 		}
