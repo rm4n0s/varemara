@@ -77,7 +77,7 @@ func TestLinuxOthers(t *testing.T) {
 	if testutil.Native() {
 		t.Skip("this machine runs the programs that the native backend writes: the test that each belongs to builds it")
 	}
-	programs, _ := otherPrograms(t)
+	programs, _, _ := otherPrograms(t)
 	compiler := testutil.BuildLinuxCompiler(t)
 	for _, name := range slices.Sorted(maps.Keys(programs)) {
 		t.Run(name, func(t *testing.T) {

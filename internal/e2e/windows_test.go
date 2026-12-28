@@ -1,8 +1,11 @@
 package e2e
 
 import (
+	"bytes"
+	"debug/pe"
 	stderrors "errors"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,6 +23,38 @@ const windowsTarget = "windows/amd64"
 
 // windowsDir holds the programs that are for Windows alone.
 const windowsDir = "../../testdata/e2e/windows/"
+
+// TestWindowsOthers builds the Windows-only programs twice, even on a
+// machine without MinGW or Wine. TestWindows runs them when it can.
+func TestWindowsOthers(t *testing.T) {
+	_, _, programs := otherPrograms(t)
+	for _, name := range []string{"asm", "console", "layer"} {
+		if programs["e2e/windows/"+name] == "" {
+			t.Errorf("missing Windows program %s", name)
+		}
+	}
+	compiler := testutil.BuildCompiler(t)
+	for _, name := range slices.Sorted(maps.Keys(programs)) {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			build := func() []byte {
+				return readFile(t, testutil.BuildProgram(t, compiler, programs[name], "-backend", "native", "-target", windowsTarget))
+			}
+			program := build()
+			if !bytes.Equal(program, build()) {
+				t.Error("two builds of the program give different files")
+			}
+			f, err := pe.NewFile(bytes.NewReader(program))
+			if err != nil {
+				t.Fatal(err)
+			}
+			header, ok := f.OptionalHeader.(*pe.OptionalHeader64)
+			if f.Machine != pe.IMAGE_FILE_MACHINE_AMD64 || !ok || header.AddressOfEntryPoint == 0 {
+				t.Error("expected a Windows x86-64 executable with an entry point")
+			}
+		})
+	}
+}
 
 // windowsVariant returns the way to build for Windows, and skips the test without
 // MinGW or without Wine.

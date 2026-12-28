@@ -293,12 +293,12 @@ func compileTests(t *testing.T, compiler, cc, dir string, flags ...string) {
 // tests, that other tests of this package and the scripts build, by their names
 // in a test: those of the address sanitizer, of the debuggers, of the heap that
 // says no, of the evidence, of the fuzzer, of the benchmarks and of the recording
-// of TLS.
-func otherPrograms(t *testing.T) (programs, packages map[string]string) {
+// of TLS. Programs that use the Windows API belong to TestWindowsOthers.
+func otherPrograms(t *testing.T) (programs, packages, windows map[string]string) {
 	t.Helper()
-	programs, packages = map[string]string{}, map[string]string{}
+	programs, packages, windows = map[string]string{}, map[string]string{}, map[string]string{}
 	for _, root := range []string{"../../testdata/asan", "../../testdata/debug", "../../testdata/e2e", "../../testdata/coverage", "../../testdata/fuzzrun", "../../testdata/bench", "testdata"} {
-		before := len(programs) + len(packages)
+		before := len(programs) + len(packages) + len(windows)
 		err := filepath.WalkDir(root, func(dir string, d os.DirEntry, err error) error {
 			if err != nil || !d.IsDir() {
 				return err
@@ -312,18 +312,22 @@ func otherPrograms(t *testing.T) (programs, packages map[string]string) {
 			case slices.ContainsFunc(sources, func(s string) bool { return strings.HasSuffix(s, "_test.vare") }):
 				packages[name] = dir
 			case slices.ContainsFunc(sources, func(s string) bool { return strings.Contains(string(readFile(t, s)), "\nfunc main()") }):
-				programs[name] = dir
+				if strings.HasPrefix(filepath.ToSlash(dir), windowsDir) {
+					windows[name] = dir
+				} else {
+					programs[name] = dir
+				}
 			}
 			return nil // what is neither is a package that others import
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(programs)+len(packages) == before {
+		if len(programs)+len(packages)+len(windows) == before {
 			t.Errorf("%s has no program and no package with tests", root)
 		}
 	}
-	return programs, packages
+	return programs, packages, windows
 }
 
 // TestCompilesOthers is TestCompilesVariants for otherPrograms, whose tests are
@@ -332,7 +336,7 @@ func otherPrograms(t *testing.T) (programs, packages map[string]string) {
 func TestCompilesOthers(t *testing.T) {
 	cc := noLinkCC(t, "the test that each belongs to")
 	variants := append(testutil.Variants(t), testutil.StrictVariants(t)...)
-	programs, packages := otherPrograms(t)
+	programs, packages, _ := otherPrograms(t)
 	compiler := testutil.BuildCompiler(t)
 	for _, name := range slices.Sorted(maps.Keys(packages)) {
 		for way, flags := range map[string][]string{
