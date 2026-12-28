@@ -1,5 +1,7 @@
-//vare:build !riscv64
+//vare:build !riscv64 && !arm64
 
 package load
 
-const onRISCV64 = false // for machine
+// Use the processor selected at build time. Strict C reports no CPU
+// features, even on arm64. WebAssembly tools default to linux/amd64.
+const testProcessor = "amd64"

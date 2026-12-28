@@ -1,3 +1,3 @@
 package load
 
-const onRISCV64 = true // for machine
+const testProcessor = "riscv64"
