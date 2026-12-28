@@ -465,7 +465,7 @@ One reason was wrong until 2026-12-24: `internal/native/amd64/gen.go#294` (a pla
 | `internal/native/walk/walk.go#2` | `returns zero values` | The value is the zero value already |
 | `internal/native/walk/walk.go#9` | `returns zero values` | The value is the zero value already |
 | `internal/native/amd64/abi.go#21` | `1 to 2` | The number is only asked for being below 0 |
-| `internal/native/amd64/abi.go#31` | `1 to 2` | The number is only asked for being below 0 |
+| `internal/native/amd64/abi.go#33` | `1 to 2` | The number is only asked for being below 0 |
 | `internal/native/amd64/gen.go#22` | `without the statement` | A generator of the checked mode never lets its buffer use them |
 | `internal/native/amd64/gen.go#34` | `without the statement` | Every label of the first writing has its place, and the second one makes its own |
 | `internal/native/amd64/gen.go#37` | `the condition is false` | Every label that the generator makes gets its place, so this does not fail |

@@ -307,6 +307,8 @@ func TestVariadicCall(t *testing.T) {
 		{"//vare:variadic 1\n", "x int", "7", 0},
 		{"//vare:variadic 1\n", "x int, y, z float64", "7, 1.5, 2.5", 2},
 		{"//vare:variadic 2\n", "y float64", "1.5", 1},
+		{"//vare:variadic 1\n", "a, b, c, d, e, f, g, h float64", "1, 2, 3, 4, 5, 6, 7, 8", 8},
+		{"//vare:variadic 1\n", "a, b, c, d, e, f, g, h, i float64, n int", "1, 2, 3, 4, 5, 6, 7, 8, 9, 10", 8},
 		{"//vare:variadic 1\n", "a, b, c, d, e, f, g, h, i, j float64", "1, 2, 3, 4, 5, 6, 7, 8, 9, 10", 8},
 		{"", "x int, y, z float64", "7, 1.5, 2.5", -1},
 	} {

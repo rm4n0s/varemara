@@ -53,11 +53,14 @@ func (w *argWalk) next(c class) argLoc {
 	if c == classFloat && !w.abi.together {
 		n = &w.floats
 	}
-	*n++
+	// Count only arguments placed in registers. A System V variadic call
+	// uses w.floats for al even when further floats go on the stack.
 	switch {
-	case c == classFloat && *n <= w.abi.floats:
+	case c == classFloat && *n < w.abi.floats:
+		*n++
 		return argLoc{reg: NoReg, xreg: XReg(*n - 1), stack: -1}
-	case c != classFloat && *n <= len(w.abi.ints):
+	case c != classFloat && *n < len(w.abi.ints):
+		*n++
 		return argLoc{reg: w.abi.ints[*n-1], stack: -1}
 	}
 	w.stack += 8
