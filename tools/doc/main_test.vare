@@ -159,8 +159,29 @@ func TestPages(t *testing.T) {
 	}
 }
 
-// TestPagesOfLikeNames: packages whose paths differ in a slash, an underscore or the case alone have
-// a page each, and no page takes the place of the index.
+// TestPageFileCase checks case-only collisions even when the file system
+// cannot store both input directories.
+func TestPageFileCase(t *testing.T) {
+	a := mem.NewArena(8 * mem.KB)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	var pages []*page
+	for _, tt := range []struct{ path, want string }{
+		{"index", "index_2.html"},
+		{"index/a/b", "index_a_b.html"},
+		{"index/a_b", "index_a_b_2.html"},
+		{"index/A/b", "index_A_b_3.html"},
+	} {
+		got := pageFile(tt.path, pages)
+		if got != tt.want {
+			t.Errorf("pageFile(%q) = %q, want %q", tt.path, got, tt.want)
+		}
+		pages = appendPage(pages, ptr(context.allocator, page{file: got}))
+	}
+}
+
+// TestPagesOfLikeNames uses distinct directories even on case-insensitive
+// volumes. Flattening the paths produces the same name up to case.
 // covers: VR-2310
 func TestPagesOfLikeNames(t *testing.T) {
 	a := mem.NewArena(256 * mem.KB)
@@ -173,9 +194,9 @@ func TestPagesOfLikeNames(t *testing.T) {
 	defer func() { _ = os.RemoveAll(dir) }()
 	put(t, dir, "vare.mod", "module index\n")
 	put(t, dir, "index.vare", "// Package index is the one at the top.\npackage index\n")
-	put(t, dir, "a/b/b.vare", "// Package b is the first.\npackage b\n")
-	put(t, dir, "a_b/b.vare", "// Package b is the second.\npackage b\n")
-	put(t, dir, "A/b/b.vare", "// Package b is the third.\npackage b\n")
+	put(t, dir, "a/b/c/b.vare", "// Package b is the first.\npackage b\n")
+	put(t, dir, "a_b/c/b.vare", "// Package b is the second.\npackage b\n")
+	put(t, dir, "a/B_c/b.vare", "// Package b is the third.\npackage b\n")
 	here, err := os.Getwd(context.allocator)
 	if err != nil {
 		t.Fatal(err.Route())
@@ -183,16 +204,19 @@ func TestPagesOfLikeNames(t *testing.T) {
 	if err := os.Chdir(dir); err != nil {
 		t.Fatal(err.Route())
 	}
-	defer back(here)
 	code, stdout, stderr := do("-html", "out")
+	if err := os.Chdir(here); err != nil {
+		t.Fatal(err.Route())
+	}
+	out := strings.Concat(context.allocator, dir, "/out")
 	if code != 0 || stderr != "" || stdout != "5 pages in out\n" {
 		t.Fatalf("exit code %d, standard output %q, standard error output %q", code, stdout, stderr)
 	}
-	index, err := os.ReadFile("out/index.html", context.allocator)
+	index, err := os.ReadFile(strings.Concat(context.allocator, out, "/index.html"), context.allocator)
 	if err != nil {
 		t.Fatal(err.Route())
 	}
-	entries, err := os.ReadDir("out", context.allocator)
+	entries, err := os.ReadDir(out, context.allocator)
 	if err != nil {
 		t.Fatal(err.Route())
 	}
@@ -201,7 +225,7 @@ func TestPagesOfLikeNames(t *testing.T) {
 	}
 	all := ""
 	for _, e := range entries {
-		data, err := os.ReadFile(strings.Concat(context.allocator, "out/", e.Name()), context.allocator)
+		data, err := os.ReadFile(strings.Concat(context.allocator, out, "/", e.Name()), context.allocator)
 		if err != nil {
 			t.Fatal(err.Route())
 		}
