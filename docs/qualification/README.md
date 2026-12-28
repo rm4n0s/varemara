@@ -95,6 +95,12 @@ A run of every test has the tests of a part of the library alone natively for ar
 
 `file`, `sentence`, `reason`, separated by a tab. `docs/claims_test.go` reads every Markdown file of the repository, every string of the Go files under `cmd/` and of the `.vare` files under `tools/`, and every file under `scripts/`, without `reference/`, `third_party/` and `testdata/`. A hit is a sentence (a string is one) that has one of the words of SPEC §22.1 or `compliance` or `conformant` as a whole word, in any case, together with `compiler`, `Varemara`, `build`, `program`, `executable` or `backend`. The test fails for a hit that the file does not list, and for a line of the file whose sentence is gone.
 
+## `coverage-floor-darwin-arm64.tsv`
+
+The standard library columns below measured on Apple silicon. Run
+`scripts/coverage-std.sh -runs 3 -floor docs/qualification/coverage-floor-darwin-arm64.tsv -write-floors`
+on darwin/arm64. Keep the existing file when updating so a floor can only go up.
+
 ## `coverage-floor.tsv`: `scripts/coverage.sh` and `scripts/coverage-std.sh`
 
 `package`, `statements`, `decisions`, `conditions`, separated by tabs, after a line with these names, sorted by package: a line for each package of `internal/`, `cmd/` and `check/`, with the floor in whole percents of its statements and the two other columns empty (Go counts statements, and nothing finer), and a line for each package of the library that has tests, named `std/` and its import path, with the floors of its three shares. `scripts/coverage.sh` reads the first two columns and keeps the lines of the library; `scripts/coverage-std.sh` reads and writes the lines of the library and keeps the others.

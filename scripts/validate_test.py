@@ -31,13 +31,25 @@ class Validation(unittest.TestCase):
         self.assertEqual(v.targets(["internal/native/riscv64/add.go"]), {"riscv64"})
         self.assertEqual(v.targets(["internal/lower/add.go"]), set(v.CROSS))
 
+    def test_library_floors(self):
+        groups = {("package", "std/time"): "std/time"}
+        files = {"std/time/time.vare": 1}
+        base = ["scripts/coverage-std.sh", "-root", "std/time"]
+        apple = ["-floor", "docs/qualification/coverage-floor-darwin-arm64.tsv"]
+        for target, extra in [("darwin\narm64", apple), ("darwin\namd64", []),
+                              ("linux\narm64", []), ("linux\namd64", [])]:
+            with self.subTest(target=target), patch.object(v, "graph", return_value={}), \
+                    patch.object(v, "inventory", return_value=groups):
+                jobs = v.plan("milestone", None, files, set(files), {"target": target + "\nother"}, "rev")
+                self.assertEqual([j.cmd for j in jobs if j.name == "coverage/std/time"], [base + extra])
+
     def test_scope(self):
         groups = {("package", n): n for n in ("std/time", "std/net/http")}
         files = {"std/time/time_test.vare": 1, "std/net/http/fs_test.vare": 1, "go.mod": 1}
 
         def keys(mode="milestone", tool="gcc", rev="r1"):
             with patch.object(v, "graph", return_value={}), patch.object(v, "inventory", return_value=groups), patch.object(v, "query", return_value=""):
-                return {j.name: j.key for j in v.plan(mode, None, files, set(files), tool, rev)}
+                return {j.name: j.key for j in v.plan(mode, None, files, set(files), {"target": tool}, rev)}
         before = keys()
         files["std/time/time_test.vare"] = 2
         after = keys()

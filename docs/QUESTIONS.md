@@ -9040,3 +9040,9 @@ For the Linux runs use a Linux worker. On Debian with the corresponding targets,
 **The question.** Do programs built with coverage counters need more stack on Darwin? MC/DC instrumentation caused the depth tests of `encoding/json`, `io/fs` and `vare/parser` to terminate with signal 11 at the system default.
 
 **What I chose.** Use the strict C stack sizes for programs with counters, 32 MiB by themselves and 64 MiB with the address sanitizer, on both the main thread and runtime threads. The three packages pass with the original input depths. Programs with no counters keep their previous sizes.
+
+## 1300. Standard library coverage on Apple silicon (2026-12-28, step 50.4)
+
+**The question.** Which floors should the milestone compare with when the library selects other files and CPU paths? The default Linux comparison on darwin/arm64 flags even successful tests. For example, the x86 vector paths of `encoding/base64` cannot run on arm64, and `crypto/x509` calls the Security framework on Darwin.
+
+**What I chose.** Keep the Linux measurements and direct script behavior. For the darwin/arm64 milestone, use a second table generated from three complete runs with the existing `-floor` and `-write-floors` options. Keep the same margins, upward-only rule and failure codes for both tables. This measures regressions against the same target. Linux qualification is still separate.

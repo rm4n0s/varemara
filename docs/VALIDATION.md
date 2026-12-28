@@ -14,6 +14,12 @@ The compiler installed for writing Varemara programs needs none of this machiner
 | `-failed` | Retry failed checks of the last plan first. Use `-resume` afterwards to finish pending work. |
 | `-resume` | Recalculate the previous selection and keys, reuse valid work and finish remaining checks. |
 
+On darwin/arm64 the milestone compares standard library coverage with
+`docs/qualification/coverage-floor-darwin-arm64.tsv`. The library selects
+different files, system calls and SIMD implementations by target. The
+default comparison in `scripts/coverage-std.sh` still uses the Linux
+measurements. Both comparisons fail on a missing or missed floor.
+
 Use `-plan` to print the commands and selection without running tests.
 Development compares with HEAD by default. For committed changes use `-base <commit>`.
 A milestone defaults to the local main. Use the actual preceding milestone as the base.
