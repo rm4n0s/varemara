@@ -298,10 +298,10 @@ var linuxAsks = []string{`"/proc/`, `"--ppid"`}
 // of their package, whose name is in front. A file that only a build for Linux has
 // (linuxFile) is none of them.
 var linuxTests = map[string]string{
-	"std/os/file_nonwindows_test.vare":         "openFds cannot count descriptors through /proc/self/fd",
+	"std/os/file_nonwindows_test.vare":         "openFds falls back to /dev/fd when /proc/self/fd is unavailable",
 	"std/os/left_test.vare":                    "TestHostname does not compare the name with the one that the kernel says",
 	"std/os/os_test.vare":                      "TestReadFileProc reads no file whose size is said to be 0, and logs that it is skipped",
-	"std/os/root_escape_test.vare":             "TestRootDescriptors does not count the open descriptors, and logs that it is skipped",
+	"std/os/root_escape_test.vare":             "the absolute /proc path must be rejected even when it does not exist",
 	"std/thread/pool_test.vare":                "the test of the arena of a task does not measure how much memory the program takes",
 	"tools/internal/workdir/workdir_test.vare": "nothing is left out: no system lets a program make a directory below /proc/no",
 	"tools/play/play_test.vare":                "a process that was left behind is taken for one that has ended",

@@ -396,7 +396,7 @@ func TestRootDescriptors(t *testing.T) {
 	defer removeAll(t, top)
 	before := openFds()
 	if before < 0 {
-		t.Log("no /proc to count the descriptors: the test is skipped")
+		t.Log("cannot count open descriptors: the test is skipped")
 		return
 	}
 	moved := false

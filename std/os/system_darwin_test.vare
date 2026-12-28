@@ -111,3 +111,19 @@ func checkRelativeXDG(t *testing.T) {
 		t.Errorf("UserConfigDir with relative XDG: %q, %v", configDir, configErr)
 	}
 }
+
+// TestDescriptorCount checks the counter used by the root and deep tree tests.
+func TestDescriptorCount(t *testing.T) {
+	before := openFds()
+	f, err := Open(".")
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	during := openFds()
+	if err := f.Close(); err != nil {
+		t.Fatal(err.Route())
+	}
+	if after := openFds(); before < 0 || during != before+1 || after != before {
+		t.Errorf("descriptor counts before, during and after Open: %d, %d, %d", before, during, after)
+	}
+}
