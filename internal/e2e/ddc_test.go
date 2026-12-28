@@ -1,14 +1,18 @@
 package e2e
 
 import (
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/rm4n0s/varemara/internal/build"
 	"github.com/rm4n0s/varemara/internal/testutil"
 )
 
@@ -149,6 +153,31 @@ exit 0
 		{"a program that it does not build", "refuses", "differs 9.4-counter/native/program PLAIN\nrefuses native/9.4-counter PLAIN\n", 1},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			if tt.how == "refuses" && runtime.GOOS == "darwin" && slices.Contains(build.NativeTargets(), "darwin/"+runtime.GOARCH) {
+				// Refusing a native build also omits its whole symbol
+				// bundle. The files in it depend on Apple's toolchain.
+				bin := testutil.BuildProgram(t, compiler, "../../testdata/run/9.4-counter", "-backend", "native")
+				bundle := filepath.Base(bin) + ".dSYM"
+				if _, err := os.Stat(bin + ".dSYM"); err == nil {
+					var extra strings.Builder
+					err := fs.WalkDir(os.DirFS(filepath.Dir(bin)), bundle, func(name string, entry fs.DirEntry, err error) error {
+						if err != nil {
+							return err
+						}
+						if !entry.IsDir() {
+							extra.WriteString("differs 9.4-counter/native/" + name + " PLAIN\n")
+							tt.different++
+						}
+						return nil
+					})
+					if err != nil {
+						t.Fatal(err)
+					}
+					tt.want = strings.Replace(tt.want, "refuses native/", extra.String()+"refuses native/", 1)
+				} else if !os.IsNotExist(err) {
+					t.Fatal(err)
+				}
+			}
 			cmd := exec.Command("timeout", "-k", "10", "600", ddcScript, "-programs", list, "-jobs", "2", "go")
 			cmd.Env = append(os.Environ(), "VAREMARA_DDC_A="+compiler, "VAREMARA_DDC_PLAIN="+wrong, "CASE="+tt.how)
 			text, err := cmd.CombinedOutput()

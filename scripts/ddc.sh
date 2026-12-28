@@ -92,7 +92,9 @@ cross=
 on_linux || has_native "$work/A" || cross=linux/arm64
 
 # The C files are what is compared, and not what a C compiler makes of them: this
-# one is started in its place and writes an empty line.
+# one is started in its place and writes an empty line. Do not ask for debug
+# symbols from that placeholder: on a Mac there is no linked C program for
+# dsymutil to read. The native executable and its debug files are compared.
 printf '#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" != -o ] || echo > "$2"; shift; done\n' > "$work/no-cc"
 chmod +x "$work/no-cc"
 
@@ -113,7 +115,12 @@ program() {
         for letter in $letters; do
             mkdir -p "$out/$letter/$way"
             local args=(-backend native)
-            [ "$way" = native ] || args=(-backend c -cc "$work/no-cc" -keep "$out/$letter/c")
+            if [ "$way" = c ]; then
+                args=(-backend c -cc "$work/no-cc" -keep "$out/$letter/c")
+                if [ -z "$cross" ] && [ "$(uname -s)" = Darwin ]; then
+                    args+=(-no-debug)
+                fi
+            fi
             [ -z "$cross" ] || [ -f "$dir/run.sh" ] || args+=(-target "$cross")
             state=built
             timeout -k 5 300 "$work/$letter" build -no-cache "${args[@]}" ${flags[@]+"${flags[@]}"} -o "$out/$letter/$way/program" "$dir" \
