@@ -58,7 +58,7 @@ func (p *playground) stop(t *testing.T) {
 		t.Errorf("a temporary directory is left: %s", e.Name())
 	}
 	for _, pid := range p.c.pids {
-		if _, err := os.Stat(strings.Concat(context.temp, "/proc/", strconv.Itoa(pid, context.temp))); err == nil {
+		if !gone(pid) {
 			t.Errorf("the process %d is left", pid)
 		}
 	}
@@ -260,20 +260,43 @@ console.log(JSON.stringify([out, code]));
 	}
 }
 
-// ends reports whether the process pid ends within the time given: it is no longer in /proc, or
+// TestProcessProbe checks the probe with a process known to be running.
+func TestProcessProbe(t *testing.T) {
+	if ends(os.Getpid(), 0) {
+		t.Error("the test process was reported as having ended")
+	}
+}
+
+// gone probes a process without sending it a signal. Only the system's
+// report that the process is gone establishes that it was reaped.
+func gone(pid int) bool {
+	p := os.FindProcess(pid)
+	defer p.Release()
+	if err := p.Signal(0); err != nil {
+		defer free(err)
+		return err.Tag == os.Process.Signal.Done
+	}
+	return false
+}
+
+// ends reports whether the process pid ends within the time given: it is gone, or
 // it is a zombie, which its parent has not yet waited for. A process that was sent SIGKILL takes a
 // moment to end, and the one that its parent left is waited for by the system's own process.
 func ends(pid int, within time.Duration) bool {
 	stat := strings.Concat(context.temp, "/proc/", strconv.Itoa(pid, context.temp), "/stat")
 	begin := time.Now()
 	for {
-		data, err := os.ReadFile(stat, context.temp)
-		if err != nil {
+		if gone(pid) {
 			return true
 		}
-		// The state is the field after the name, which ends with the last ")".
-		if i := strings.LastIndex(strings.FromBytes(data, context.temp), ")"); i >= 0 && i+2 < len(data) && data[i+2] == 'Z' {
-			return true
+		// Linux also reports a zombie in the field after the name. A missing
+		// /proc on other systems says nothing about whether pid is alive.
+		if data, err := os.ReadFile(stat, context.temp); err == nil {
+			if i := strings.LastIndex(strings.FromBytes(data, context.temp), ")"); i >= 0 && i+2 < len(data) && data[i+2] == 'Z' {
+				return true
+			}
+		} else {
+			free(err)
 		}
 		if time.Since(begin) > within {
 			return false

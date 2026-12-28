@@ -304,7 +304,7 @@ var linuxTests = map[string]string{
 	"std/os/root_escape_test.vare":             "the absolute /proc path must be rejected even when it does not exist",
 	"std/thread/pool_test.vare":                "the test of the arena of a task does not measure how much memory the program takes",
 	"tools/internal/workdir/workdir_test.vare": "nothing is left out: no system lets a program make a directory below /proc/no",
-	"tools/play/play_test.vare":                "a process that was left behind is taken for one that has ended",
+	"tools/play/play_test.vare":                "signal zero checks for a process, but /proc cannot identify a zombie",
 }
 
 // linuxFile finds the name of a test file that only a build for Linux has (SPEC §23.2).
