@@ -1,0 +1,24 @@
+// Profiling a comparison of boxed values needs a row for equal(main.pair),
+// even though it has no source declaration.
+package main
+
+import (
+	"runtime"
+	"unsafe"
+)
+
+//vare:export vr_profile_generated_handler
+func handler(sig int32, info, ucontext unsafe.Pointer) {
+	runtime.ProfileNote(ucontext)
+}
+
+type pair struct{ a, b int }
+
+func main() {
+	var x any = pair{1, 2}
+	if runtime.ProfileStart(100, unsafe.FuncAddr(handler), 8192) == 0 {
+		println(x == x)
+		runtime.ProfileStop()
+		runtime.ProfileFree()
+	}
+}

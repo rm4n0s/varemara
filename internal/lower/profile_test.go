@@ -14,6 +14,39 @@ import (
 // neither.
 func TestProfileTableWritten(t *testing.T) {
 	prog, _ := loadProgramWith(t, "../../testdata/lower/profile-table", lower.Options{})
+	rows := profileRows(t, prog)
+	for _, name := range []string{"main_work", "main_main", "runtime_ProfileNote", "main_handler"} {
+		if fn := funcByName(prog, name); fn == nil || rows[fn] == nil {
+			t.Errorf("%s is not a row of the table", name)
+		}
+	}
+
+	// Without a call of runtime.ProfileStart the functions are not reached and
+	// no table is written.
+	plain, _ := loadProgramWith(t, "../../testdata/lower/profile-plain", lower.Options{})
+	if funcByName(plain, "runtime_profileFuncCount") != nil || funcByName(plain, "runtime_profileFuncs") != nil || funcByName(plain, "runtime_ProfileStart") != nil {
+		t.Error("a program that does not profile has the functions of the table")
+	}
+	for _, g := range plain.Globals {
+		if g.Symbol == "runtime_profile_funcs" {
+			t.Error("a program that does not profile has the table")
+		}
+	}
+}
+
+func TestGeneratedProfileLocation(t *testing.T) {
+	prog, _ := loadProgramWith(t, "../../testdata/lowercheck/profile-generated", lower.Options{})
+	for fn := range profileRows(t, prog) {
+		if fn.Name == "equal(main.pair)" && !fn.Pos.IsValid() {
+			return
+		}
+	}
+	t.Fatal("no generated row for equal(main.pair)")
+}
+
+// profileRows checks each row against its function and returns the table.
+func profileRows(t *testing.T, prog *lower.Program) map[*lower.Func]*lower.StaticList {
+	t.Helper()
 	count, ok := constBody(funcByName(prog, "runtime_profileFuncCount"))
 	if !ok {
 		t.Fatalf("runtime.profileFuncCount has the body of the source: %v", funcByName(prog, "runtime_profileFuncCount"))
@@ -69,8 +102,9 @@ func TestProfileTableWritten(t *testing.T) {
 		}
 		if !fn.Pos.IsValid() && row.Elems[2] != nil {
 			data := row.Elems[2].(*lower.StaticList).Elems[0].(*lower.DataAddr).Data
-			if got := string(data.Bytes); got != "<generated>" {
-				t.Errorf("%s: generated file = %q", fn.Name, got)
+			line := row.Elems[3].(*lower.Const).Bits
+			if got := string(data.Bytes); got != "<generated>" || line != 0 {
+				t.Errorf("%s: generated location = %q:%d", fn.Name, got, line)
 			}
 		}
 		if line := row.Elems[3].(*lower.Const).Bits; line == 0 && fn.Name == "main.work" {
@@ -80,23 +114,7 @@ func TestProfileTableWritten(t *testing.T) {
 	if want != int(count) {
 		t.Errorf("the table has %d rows, the program %d functions with code", count, want)
 	}
-	for _, name := range []string{"main_work", "main_main", "runtime_ProfileNote", "main_handler"} {
-		if fn := funcByName(prog, name); fn == nil || rows[fn] == nil {
-			t.Errorf("%s is not a row of the table", name)
-		}
-	}
-
-	// Without a call of runtime.ProfileStart the functions are not reached and
-	// no table is written.
-	plain, _ := loadProgramWith(t, "../../testdata/lower/profile-plain", lower.Options{})
-	if funcByName(plain, "runtime_profileFuncCount") != nil || funcByName(plain, "runtime_profileFuncs") != nil || funcByName(plain, "runtime_ProfileStart") != nil {
-		t.Error("a program that does not profile has the functions of the table")
-	}
-	for _, g := range plain.Globals {
-		if g.Symbol == "runtime_profile_funcs" {
-			t.Error("a program that does not profile has the table")
-		}
-	}
+	return rows
 }
 
 // TestHeapProfileHasNoCPUProfile: a program that imports runtime/pprof for the
