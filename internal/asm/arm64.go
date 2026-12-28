@@ -58,7 +58,7 @@ func (p *parser) operandARM64() (operand, bool) {
 		m, ok := p.mod(kind)
 		return operand{off: t.off, arm: m}, ok
 	}
-	return p.nameARM64(t)
+	return p.nameSum(t)
 }
 
 // element reads the index of the element of a vector register behind its name:
@@ -109,8 +109,8 @@ func (p *parser) registerList() (operand, bool) {
 	return operand{off: start.off, arm: list}, true
 }
 
-// nameARM64 reads the rest of a name with a number added to it.
-func (p *parser) nameARM64(t token) (operand, bool) {
+// nameSum reads the rest of a name with a number added to it.
+func (p *parser) nameSum(t token) (operand, bool) {
 	name, ok := p.fullName(t)
 	if !ok {
 		return operand{}, false
@@ -174,7 +174,7 @@ func (p *parser) lowBits() (operand, bool) {
 	if t.kind != tokName || p.reserved(t.text) != "" {
 		return operand{}, p.fail(t.off, "unexpected %s after :lo12:, expected a name", t)
 	}
-	x, ok := p.nameARM64(t)
+	x, ok := p.nameSum(t)
 	x.off, x.kind = start.off, opRel
 	return x, ok
 }

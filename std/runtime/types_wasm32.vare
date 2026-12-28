@@ -1,0 +1,91 @@
+package runtime
+
+import "unsafe"
+
+// The structures that the files of the runtime for every operating system name,
+// for WebAssembly, which has no system that fills them in (SPEC §23.1). The ones
+// of the host are beside its functions (os_sys_wasip1.vare).
+
+// A Usage is what the system counted for a process that has ended.
+type Usage struct {
+	UserSec, UserUsec     int64
+	SystemSec, SystemUsec int64
+}
+
+// A PollFD is a descriptor that Poll waits for.
+type PollFD struct {
+	Fd              int32
+	Events, Revents int16
+}
+
+// utsname is what uname says of the system.
+type utsname struct {
+	nodename [65]byte
+}
+
+// A SockaddrInet4 is struct sockaddr_in. The port has its higher byte first.
+type SockaddrInet4 struct {
+	Family uint16
+	Port   [2]byte
+	Addr   [4]byte
+	Zero   [8]byte
+}
+
+// A SockaddrInet6 is struct sockaddr_in6.
+type SockaddrInet6 struct {
+	Family uint16
+	Port   [2]byte
+	Flow   uint32
+	Addr   [16]byte
+	Scope  uint32
+}
+
+// A SockaddrUnix is struct sockaddr_un.
+type SockaddrUnix struct {
+	Family uint16
+	Path   [108]byte
+}
+
+// An Iovec is a part of a message.
+type Iovec struct {
+	Base unsafe.Pointer
+	Len  uintptr
+}
+
+// A Msghdr is struct msghdr.
+type Msghdr struct {
+	Name       unsafe.Pointer
+	Namelen    uint32
+	Iov        *Iovec
+	Iovlen     uintptr
+	Control    unsafe.Pointer
+	Controllen uintptr
+	Flags      int32
+}
+
+// An ifreq is struct ifreq, with the one of its fields that is used here.
+type ifreq struct {
+	name  [IFNAMSIZ]byte
+	index int32
+	rest  [20]byte
+}
+
+// Where a register is in what the handler of a signal gets: there is no handler.
+const (
+	ucPC    = 0
+	ucFP    = 0
+	ucSP    = 0
+	ucAside = 0
+)
+
+// UnixAbstract reports support for abstract Unix socket names.
+const UnixAbstract = false
+
+type messageLen = uintptr
+
+const (
+	FD_CLOEXEC = 1
+	signalDropped uint64 = 0
+	signalStays uint64 = 0
+	profileStays = false
+)

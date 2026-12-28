@@ -112,7 +112,11 @@ func loadSystemRoots() {
 		files, directories = nil, nil
 	}
 	var reason string
-	systemRootsMemory, reason = loadOnDiskRoots(file, dir, files, directories, mem.Heap())
+	if windows && file == "" && dir == "" {
+		systemRootsMemory, reason = storeRoots(mem.Heap())
+	} else {
+		systemRootsMemory, reason = loadOnDiskRoots(file, dir, files, directories, mem.Heap())
+	}
 	systemRoots, systemRootsReason = &systemRootsMemory, ""
 	if reason != "" {
 		systemRoots, systemRootsReason = nil, reason

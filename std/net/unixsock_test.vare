@@ -10,6 +10,7 @@ package net
 import (
 	"cancel"
 	"internal/testroutes"
+	"internal/testsys"
 	"mem"
 	"os"
 	"path/filepath"
@@ -28,8 +29,16 @@ func testDir(t *testing.T) string {
 }
 
 func removeDir(dir string) {
-	_ = os.RemoveAll(dir)
+	if dir != "" {
+		_ = os.RemoveAll(dir)
+	}
 	strings.Free(dir)
+}
+
+// systemHas reports whether the system has a kind of Unix sockets: Windows has the
+// streams alone.
+func systemHas(network string) bool {
+	return (!windows || network != "unixgram") && (network != "unixpacket" || unixPacketTestSupported)
 }
 
 func in(dir, name string) string { return filepath.JoinIn(context.temp, dir, name) }
@@ -70,6 +79,9 @@ func TestAcceptClosedUnixPeer(t *testing.T) {
 // A thread that waits for another thread's read of the same socket looks at its
 // own token.
 func TestUnixCancelBehindAnother(t *testing.T) {
+	if !systemHas("unixgram") {
+		return
+	}
 	routes := testroutes.Of(t,
 		UnixConn.ReadFrom->conn.ReadFrom->Check.DeadlineExceeded,
 		UnixConn.ReadFromUnix->UnixConn.ReadFrom->conn.ReadFrom->Check.DeadlineExceeded,
@@ -130,6 +142,9 @@ func TestResolveUnixAddr(t *testing.T) {
 }
 
 func TestReadUnixgramWithUnnamedSocket(t *testing.T) {
+	if !systemHas("unixgram") {
+		return
+	}
 	dir := testDir(t)
 	defer removeDir(dir)
 	addr := UnixAddr{in(dir, "s"), "unixgram"}
@@ -171,6 +186,9 @@ func TestReadUnixgramWithUnnamedSocket(t *testing.T) {
 }
 
 func TestUnixgramWrite(t *testing.T) {
+	if !systemHas("unixgram") {
+		return
+	}
 	routes := testroutes.Of(t,
 		UnixConn.Write->conn.Write.Failed,
 		UnixConn.WriteMsgUnix->conn.WriteTo.WriteToConnected,
@@ -246,8 +264,7 @@ func TestUnixConnLocalAndRemoteNames(t *testing.T) {
 	dir := testDir(t)
 	defer removeDir(dir)
 	for _, network := range []string{"unix", "unixpacket", "unixgram"} {
-		if network == "unixpacket" && !unixPacketTestSupported {
-			t.Log("unixpacket is unsupported on this system")
+		if !systemHas(network) {
 			continue
 		}
 		for _, local := range []string{"", "local"} {
@@ -291,7 +308,7 @@ func TestUnixConnLocalAndRemoteNames(t *testing.T) {
 				if n, err := s.Read(b[:]); n != 35 || err != nil {
 					t.Errorf("Read = %d, %v", n, err)
 				}
-				if *s.LocalAddr().(*UnixAddr) != ta || *s.RemoteAddr().(*UnixAddr) != la {
+				if *s.LocalAddr().(*UnixAddr) != ta || *s.RemoteAddr().(*UnixAddr) != la && !testsys.Wine() { // which does not know the name
 					t.Errorf("the other side: the names are %v, %v", s.LocalAddr(), s.RemoteAddr())
 				}
 				s.Free()
@@ -345,11 +362,11 @@ func TestUnixUnlink(t *testing.T) {
 		check(t, "Remove", err)
 	}
 	// Free alone closes and removes.
-	kind := "unix"
-	if unixPacketTestSupported {
-		kind = "unixpacket"
+	network := "unix"
+	if systemHas("unixpacket") {
+		network = "unixpacket"
 	}
-	l, err := Listen(kind, name)
+	l, err := Listen(network, name)
 	check(t, "Listen", err)
 	l.Free()
 	if exists(name) {
@@ -362,8 +379,7 @@ func TestUnixConnReadEOF(t *testing.T) {
 	dir := testDir(t)
 	defer removeDir(dir)
 	for _, network := range []string{"unix", "unixpacket"} {
-		if network == "unixpacket" && !unixPacketTestSupported {
-			t.Log("unixpacket is unsupported on this system")
+		if !systemHas(network) {
 			continue
 		}
 		addr := UnixAddr{in(dir, "sock"), network}
@@ -394,6 +410,10 @@ func TestUnixConnReadEOF(t *testing.T) {
 // A descriptor goes with a message to the other side: the structure cmsghdr with
 // SCM_RIGHTS, which a program writes by itself.
 func TestUnixRights(t *testing.T) {
+	if windows {
+		t.Log("not on Windows: a socket gives no descriptor to another program")
+		return
+	}
 	dir := testDir(t)
 	defer removeDir(dir)
 	addr := UnixAddr{in(dir, "sock"), "unix"}
@@ -471,7 +491,11 @@ func TestUnixErrors(t *testing.T) {
 	defer removeDir(dir)
 	name := in(dir, "s")
 	addr := UnixAddr{name, "unix"}
-	if _, err := Dial("unix", name); !routes.Fails(err) || !err.HasRoute(Dial->Dialer.Dial->Dialer.dialUnix->openSocket.NotExist) {
+	if _, err := Dial("unix", name); windows {
+		if err == nil { // Windows has several numbers for it, none of which says that there is no file
+			t.Error("a connection with nobody")
+		}
+	} else if !routes.Fails(err) || !err.HasRoute(Dial->Dialer.Dial->Dialer.dialUnix->openSocket.NotExist) {
 		t.Error(err)
 	}
 	if _, err := DialUnix("unix", nil, nil); !routes.Fails(err) || !err.HasRoute(DialUnix->Dialer.dialUnix.MissingAddress) {
@@ -508,6 +532,9 @@ func TestUnixErrors(t *testing.T) {
 	d := Dialer{LocalAddr: &UnixAddr{name, "unixgram"}}
 	if _, err := d.Dial("unix", name); !routes.Fails(err) || err.Tag != Dialer.Dial.MismatchedLocalAddr {
 		t.Error(err)
+	}
+	if windows {
+		return // NotExist is missing
 	}
 	routes.Done()
 }
@@ -565,6 +592,9 @@ func TestUnixAbstractLongName(t *testing.T) {
 }
 
 func TestUnixAllocs(t *testing.T) {
+	if !systemHas("unixgram") {
+		return
+	}
 	dir := testDir(t)
 	defer removeDir(dir)
 	addr := UnixAddr{"", "unixgram"}
@@ -600,8 +630,7 @@ func TestUnixRoutes(t *testing.T) {
 	large := make([]byte, 1<<20)
 	defer free(large)
 	for _, network := range []string{"unix", "unixpacket"} {
-		if network == "unixpacket" && !unixPacketTestSupported {
-			t.Log("unixpacket is unsupported on this system")
+		if !systemHas(network) {
 			continue
 		}
 		at := UnixAddr{in(dir, network), network}
@@ -623,12 +652,23 @@ func TestUnixRoutes(t *testing.T) {
 		err = c.SetDeadline(time.Time{})
 		check(t, "SetDeadline", err)
 
-		// The other side goes, with data that it has not read.
 		_, err = c.Write(b[:])
 		check(t, "Write", err)
-		s.Free()
-		if _, err := c.Read(b[:]); err == nil || !err.HasRoute(unixReadAfterPeerClose) {
-			t.Errorf("%s: Read after the peer closed with unread data: %v", network, err)
+		if windows {
+			// A Winsock close can finish gracefully. Ask for the send half to close
+			// while the peer is still open so the read has a definite EOF.
+			err = s.CloseWrite()
+			check(t, "CloseWrite", err)
+			if _, err := c.Read(b[:]); err == nil || !err.HasRoute(UnixConn.Read->conn.Read.EOF) {
+				t.Errorf("%s: Read after the peer closed its send half: %v", network, err)
+			}
+			s.Free()
+		} else {
+			// The other side goes, with data that it has not read.
+			s.Free()
+			if _, err := c.Read(b[:]); err == nil || !err.HasRoute(unixReadAfterPeerClose) {
+				t.Errorf("%s: Read from a connection that was reset: %v", network, err)
+			}
 		}
 		if _, err := c.Write(b[:]); err == nil || !err.HasRoute(UnixConn.Write->conn.Write.Reset) {
 			t.Errorf("%s: Write to nobody: %v", network, err)

@@ -11,12 +11,7 @@ import (
 
 // version is the version of the last finished milestone
 // (docs/IMPLEMENTATION.md, rule 14).
-const version = "0.15.0"
-
-// backends are the backends that this compiler has (SPEC §16.3), each with its
-// targets. %s is the machine of the compiler: that is what gcc and clang
-// build for.
-const backends = "  native: linux/amd64, freestanding/amd64\n  c (through gcc or clang): %s, freestanding/amd64\n"
+const version = "0.17.0"
 
 // Exit codes of the command.
 const (

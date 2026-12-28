@@ -2,6 +2,7 @@ package routes_test
 
 import (
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -42,7 +43,7 @@ func TestNoFail(t *testing.T) {
 	var got strings.Builder
 	for _, f := range found {
 		at := set.Position(f.Pos)
-		got.WriteString(strings.Concat(context.temp, at.File, ":", strconv.Itoa(at.Line), ": ", f.Name, " has cant and cannot fail\n"))
+		got.WriteString(strings.Concat(context.temp, filepath.ToSlash(at.File, context.temp), ":", strconv.Itoa(at.Line), ": ", f.Name, " has cant and cannot fail\n"))
 	}
 	if got.String() != strings.FromBytes(want, context.temp) {
 		t.Errorf("the functions that cannot fail:\n%s\nwant:\n%s", got.String(), want)

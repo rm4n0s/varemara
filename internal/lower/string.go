@@ -50,15 +50,16 @@ func (l *lowerer) stringSlice(e *ast.SliceExpr) Expr {
 	data := Expr(&Load{X: &FieldOf{X: sp, Index: 0}})
 	length := Expr(&Load{X: &FieldOf{X: sp, Index: 1}})
 
-	low, high := Expr(intConst(0)), length
+	low, high := Expr(l.intConst(0)), length
+	var lowShown, highShown Expr
 	if e.Low != nil {
-		low = l.toInt(l.expr(e.Low))
+		low, lowShown = l.asBound(l.expr(e.Low))
 		if !stable(low) && l.mayCall(e.High) {
 			low = l.temp(low)
 		}
 	}
 	if e.High != nil {
-		high = l.toInt(l.expr(e.High))
+		high, highShown = l.asBound(l.expr(e.High))
 	}
 
 	// 0 <= low <= high <= len, each as one comparison without a sign. A
@@ -89,12 +90,12 @@ func (l *lowerer) stringSlice(e *ast.SliceExpr) Expr {
 		}
 		if cond != nil {
 			l.emit(&If{At: l.pos, Cond: cond, Then: []Stmt{
-				&Panic{At: l.pos, Kind: StringSliceOutOfRange, Args: []Expr{low, high, length}},
+				&Panic{At: l.pos, Kind: StringSliceOutOfRange, Args: []Expr{orShown(low, lowShown), orShown(high, highShown), length}},
 			}})
 		}
 	}
 
-	view := l.newLocal("t", StringType)
+	view := l.newLocal("t", l.StringType)
 	view.Temp = true
 	vp := &LocalRef{Local: view}
 	if !l.atStart(low) {
@@ -130,18 +131,18 @@ func (l *lowerer) rangeString(s *ast.RangeStmt, label string) {
 	data := l.temp(&Load{X: &FieldOf{X: sp, Index: 0}})
 	n := l.temp(&Load{X: &FieldOf{X: sp, Index: 1}})
 
-	index := l.newLocal("index", IntType)
-	next := l.newLocal("next", IntType)
+	index := l.newLocal("index", l.IntType)
+	next := l.newLocal("next", l.IntType)
 	r := l.newLocal("rune", Int32Type)
 	ip, np, rp := &LocalRef{Local: index}, &LocalRef{Local: next}, &LocalRef{Local: r}
-	l.assign(ip, intConst(0))
+	l.assign(ip, l.intConst(0))
 	t := &target{name: label, loop: true, breakTo: l.newLabel()}
 	t.breakTo.Used = true
 	body := l.block(func() {
 		l.emit(&If{At: pos, Cond: &Binary{Op: Ge, X: &Load{X: ip}, Y: n}, Then: []Stmt{&Break{At: pos, Label: t.breakTo}}})
 		b := l.temp(&Load{X: l.elemPlace(data, Uint8Type, &Load{X: ip})})
 		decode := l.block(func() {
-			fn := l.runtimeFunc("decodeRune", nil, StringType, IntType, &Ptr{Elem: Int32Type}, &Ptr{Elem: IntType})
+			fn := l.runtimeFunc("decodeRune", nil, l.StringType, l.IntType, &Ptr{Elem: Int32Type}, &Ptr{Elem: l.IntType})
 			l.callRuntime(fn, str, &Load{X: ip}, &AddrOf{X: rp}, &AddrOf{X: np})
 		})
 		l.emit(&If{
@@ -149,7 +150,7 @@ func (l *lowerer) rangeString(s *ast.RangeStmt, label string) {
 			Cond: &Binary{Op: Lt, X: b, Y: &Const{Typ: Uint8Type, Bits: 0x80}},
 			Then: []Stmt{
 				&Assign{At: pos, Dst: rp, Src: &Convert{To: Int32Type, X: b}},
-				&Assign{At: pos, Dst: np, Src: &Binary{Op: Add, X: &Load{X: ip}, Y: intConst(1)}},
+				&Assign{At: pos, Dst: np, Src: &Binary{Op: Add, X: &Load{X: ip}, Y: l.intConst(1)}},
 			},
 			Else: decode,
 		})
@@ -203,7 +204,7 @@ func (l *lowerer) rangeInt(s *ast.RangeStmt, label string) {
 // p.
 func (l *lowerer) unsafeString(e *ast.CallExpr) Expr {
 	ops := l.operands(e.Args, nil)
-	value := l.newLocal("t", StringType)
+	value := l.newLocal("t", l.StringType)
 	value.Temp = true
 	vp := &LocalRef{Local: value}
 	n := l.toInt(ops[1])

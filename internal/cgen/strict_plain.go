@@ -29,13 +29,16 @@ import (
 //     written for one, so the answer is that there is nothing.
 
 // plain returns the body of f as strict C writes it. f is not changed.
-func plain(f *lower.Func, rules rewrite.Table) []lower.Stmt {
-	return plainer{rules}.plainStmts(f.Body)
+func plain(f *lower.Func, rules rewrite.Table, words *lower.Layout) []lower.Stmt {
+	return plainer{rules, words}.plainStmts(f.Body)
 }
 
 // A plainer takes out what strict C does not have. Where that is one piece of
 // code for another it asks the table of the rules (SPEC §22.6).
-type plainer struct{ rules rewrite.Table }
+type plainer struct {
+	rules rewrite.Table
+	words *lower.Layout
+}
 
 // applies asks for a rule about any value, without a constant.
 func (r plainer) applies(rule *rewrite.Rule, v rewrite.Variant) bool {
@@ -44,7 +47,7 @@ func (r plainer) applies(rule *rewrite.Rule, v rewrite.Variant) bool {
 }
 
 // nothing reports whether a value of the type t has no size.
-func nothing(t lower.Type) bool { return t != nil && lower.Sizeof(t) == 0 }
+func nothing(t lower.Type) bool { return t != nil && lower.Empty(t) }
 
 func (r plainer) plainStmts(in []lower.Stmt) []lower.Stmt {
 	var out []lower.Stmt
@@ -195,7 +198,7 @@ func (r plainer) plainAddress(p lower.Place) lower.Expr {
 	case *lower.FieldOf:
 		whole = p.X
 		if st, ok := p.X.Type().(*lower.Struct); ok {
-			at = lower.Offsetof(st, p.Index)
+			at = r.words.OffsetOf(st, p.Index)
 		}
 	case *lower.IndexOf:
 		whole = p.X
@@ -343,7 +346,7 @@ func (g *generator) body(f *lower.Func) []lower.Stmt {
 	}
 	body, ok := g.bodies[f]
 	if !ok {
-		body = plain(f, g.rules)
+		body = plain(f, g.rules, g.words)
 		g.bodies[f] = body
 	}
 	return body
@@ -355,7 +358,7 @@ func (g *generator) body(f *lower.Func) []lower.Stmt {
 // none.
 func (g *generator) strictTypeDef(t lower.Type) {
 	name := g.typeName(t)
-	layout := fmt.Sprintf("sizeof(%s) == %d && _Alignof(%s) == %d", name, lower.Sizeof(t), name, lower.Alignof(t))
+	layout := fmt.Sprintf("sizeof(%s) == %d && _Alignof(%s) == %d", name, g.words.SizeOf(t), name, g.words.AlignOf(t))
 	var fields []string
 	comment, packed := "", ""
 	switch t := t.(type) {
@@ -366,7 +369,7 @@ func (g *generator) strictTypeDef(t lower.Type) {
 		}
 		asked, given := int64(1), int64(1) // the alignment that the fields left out had, and that the others have
 		for i, f := range t.Fields {
-			align := lower.Alignof(f.Type)
+			align := g.words.AlignOf(f.Type)
 			if nothing(f.Type) {
 				asked = max(asked, align)
 				continue
@@ -378,9 +381,9 @@ func (g *generator) strictTypeDef(t lower.Type) {
 			}
 			asked, given = 1, max(given, align)
 			fields = append(fields, decl)
-			layout += fmt.Sprintf(" && offsetof(%s, %s) == %d", name, g.fields[t][i], lower.Offsetof(t, i))
+			layout += fmt.Sprintf(" && offsetof(%s, %s) == %d", name, g.fields[t][i], g.words.OffsetOf(t, i))
 		}
-		if whole := lower.Alignof(t); whole > given && len(fields) > 0 && !t.Packed {
+		if whole := g.words.AlignOf(t); whole > given && len(fields) > 0 && !t.Packed {
 			// The elements of a vector, or a last field without a size.
 			fields[0] = fmt.Sprintf("_Alignas(%d) %s", whole, strings.TrimPrefix(fields[0], fmt.Sprintf("_Alignas(%d) ", whole)))
 		}
@@ -428,7 +431,7 @@ func (g *generator) foreign() {
 		}
 	}
 	for _, f := range g.prog.Funcs {
-		if f.Extern == "" || !g.named(f) || defined[f.Extern] {
+		if f.Extern == "" || !g.named(f) || defined[f.Extern] || g.fromHost(f) {
 			continue
 		}
 		first := g.externs[f.Extern]
@@ -527,8 +530,10 @@ const (
 	exceptionPacked = 12 // //vare:packed
 	exceptionJump   = 13 // setjmp
 	exceptionNames  = 21 // more names of a variable
+	exceptionHost   = 22 // a function of the host of a module
+	exceptionShown  = 23 // a function that a shared library of Windows shows
 	exceptionWord   = 17 // the address of a function as a pointer to an object
-	exceptionLink   = 22 // a function whose name for the linker is no name of C
+	exceptionLink   = 24 // a function whose name for the linker is no name of C
 )
 
 // functionWord writes x, whose lowered type is from, as a value of the type to
@@ -705,7 +710,7 @@ func (g *generator) byteList(b []byte) string {
 func (g *generator) foreignNames() {
 	spelled := map[string]string{} // the names in C of the ones with a "$"
 	for _, f := range g.prog.Funcs {
-		if name := f.Extern + f.Export; name != "" { // a function has one of the two
+		if name := f.Extern + f.Export; name != "" && !g.fromHost(f) { // a function has one of the two
 			if strings.Contains(name, "$") {
 				if spelled[name] == "" {
 					spelled[name] = "vr_c" + strconv.Itoa(len(spelled)+1) + "_" + strings.ReplaceAll(name, "$", "_")
@@ -733,7 +738,11 @@ func (g *generator) foreignFunc(f *lower.Func) {
 	switch {
 	case f.Export != "":
 		// Another file calls it, which the compiler does not see.
-		g.printf("%s; /* exported */\n", g.signature(f))
+		note, word := "exported", g.export(f)
+		if word != "" {
+			note += fmt.Sprintf(", E-%d", exceptionShown)
+		}
+		g.printf("%s%s; /* %s */\n", word, g.signature(f), note)
 		return
 	case f.Extern == lower.ReflectCallExtern || asanBodies[f.Extern] != "" || f.Extern == lower.InstallExtern:
 		g.printf("%s%s;\n", g.linkage(f), g.signature(f)) // defined below

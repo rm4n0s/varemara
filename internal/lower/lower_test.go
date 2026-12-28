@@ -1014,10 +1014,10 @@ var (
 			t.Fatalf("no global for %s", name)
 		}
 		checked++
-		if got, want := types.Sizeof(v.Type()), lower.Sizeof(g.Type); got != want {
+		if got, want := types.Sizes64.Sizeof(v.Type()), lower.Sizeof(g.Type); got != want {
 			t.Errorf("%s %s: the checker says the size %d, the lowered form %d", name, v.Type(), got, want)
 		}
-		if got, want := types.Alignof(v.Type()), lower.Alignof(g.Type); got != want {
+		if got, want := types.Sizes64.Alignof(v.Type()), lower.Alignof(g.Type); got != want {
 			t.Errorf("%s %s: the checker says the alignment %d, the lowered form %d", name, v.Type(), got, want)
 		}
 		st, isStruct := v.Type().Underlying().(*types.Struct)
@@ -1025,7 +1025,7 @@ var (
 		if !isStruct || !isLowered {
 			continue
 		}
-		for i, offset := range types.Offsetsof(st) {
+		for i, offset := range types.Sizes64.Offsetsof(st) {
 			if want := lower.Offsetof(ls, i); offset != want {
 				t.Errorf("%s: the field %s is at %d for the checker and at %d in the lowered form", name, st.Field(i).Name(), offset, want)
 			}
@@ -1511,28 +1511,35 @@ func TestGrow(t *testing.T) {
 // results are variables of their own, and that a function that is used as a
 // value is called.
 func TestInPlace(t *testing.T) {
-	const body = "func Mul64(x, y uint64) (hi, lo uint64) { return x / 3, y }\n\nfunc Len64(x uint64) int { return 7 }\n\n"
+	const body = "func Mul64(x, y uint64) (hi, lo uint64) { return x / 3, y }\n\nfunc Len64(x uint64) int { return 7 }\n\nfunc Mul(x, y uint) (hi, lo uint) { return x / 3, y }\n\nfunc LeadingZeros(x uint) int { return 7 }\n\n"
 	tests := []struct {
 		name, path, src string
 		want            []string // parts of the dump of f
 		calls           bool     // f calls a function
+		sizes           types.Sizes
 	}{
-		{"a product", "math/bits", "func f(a, b uint64) uint64 {\n\ta, b = Mul64(a, b)\n\treturn a - b\n}\n", []string{"a *high b", "a * b"}, false},
-		{"a length", "math/bits", "func f(a uint64) int { return Len64(a) }\n", []string{"bitlen a"}, false},
-		{"a function value", "math/bits", "func f(a, b uint64) uint64 {\n\tmul := Mul64\n\ta, b = mul(a, b)\n\treturn a - b\n}\n", nil, true},
-		{"the same names in another package", "bits", "func f(a uint64) int { return Len64(a) }\n", nil, true},
+		{"a product", "math/bits", "func f(a, b uint64) uint64 {\n\ta, b = Mul64(a, b)\n\treturn a - b\n}\n", []string{"a *high b", "a * b"}, false, types.Sizes64},
+		{"a length", "math/bits", "func f(a uint64) int { return Len64(a) }\n", []string{"bitlen a"}, false, types.Sizes64},
+		{"a function value", "math/bits", "func f(a, b uint64) uint64 {\n\tmul := Mul64\n\ta, b = mul(a, b)\n\treturn a - b\n}\n", nil, true, types.Sizes64},
+		// A uint of 32 bits: its product is the ported one, and its zeros are counted in 32 bits.
+		{"a product of a uint", "math/bits", "func f(a, b uint) uint {\n\ta, b = Mul(a, b)\n\treturn a - b\n}\n", []string{"a *high b"}, false, types.Sizes64},
+		{"a product of a uint of 32 bits", "math/bits", "func f(a, b uint) uint {\n\ta, b = Mul(a, b)\n\treturn a - b\n}\n", []string{"call math__bits_Mul("}, true, types.Sizes32},
+		{"a product of 64 bits with a word of 32", "math/bits", "func f(a, b uint64) uint64 {\n\ta, b = Mul64(a, b)\n\treturn a - b\n}\n", []string{"a *high b"}, false, types.Sizes32},
+		{"the zeros of a uint", "math/bits", "func f(a uint) int { return LeadingZeros(a) }\n", []string{"(64:uint64 - bitlen a)"}, false, types.Sizes64},
+		{"the zeros of a uint of 32 bits", "math/bits", "func f(a uint) int { return LeadingZeros(a) }\n", []string{"(32:uint64 - bitlen t)"}, false, types.Sizes32},
+		{"the same names in another package", "bits", "func f(a uint64) int { return Len64(a) }\n", nil, true, types.Sizes64},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			set := source.NewSet()
 			var diags source.Diagnostics
 			file := set.Add(&source.File{Name: "a.vare", Content: []byte("package bits\n\n" + body + tt.src)})
-			res := (&types.Config{Path: tt.path}).Check([]*ast.File{parser.ParseFile(file, &diags)}, set, &diags)
+			res := (&types.Config{Path: tt.path, Sizes: tt.sizes}).Check([]*ast.File{parser.ParseFile(file, &diags)}, set, &diags)
 			if diags.Len() != 0 {
 				t.Fatalf("%d diagnostics", diags.Len())
 			}
 			pkgs := []lower.Package{{Path: tt.path, Result: res}}
-			prog, err := lower.Lower(pkgs, set, &diags, lower.Options{})
+			prog, err := lower.Lower(pkgs, set, &diags, lower.Options{Sizes: tt.sizes})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1549,7 +1556,7 @@ func TestInPlace(t *testing.T) {
 						t.Errorf("the dump has no %q:\n%s", want, text.String())
 					}
 				}
-				if got := strings.Contains(text.String(), "Mul64") || strings.Contains(text.String(), "Len64") || strings.Contains(text.String(), "code("); got != tt.calls {
+				if got := strings.Contains(text.String(), "bits_Mul(") || strings.Contains(text.String(), "Mul64") || strings.Contains(text.String(), "Len64") || strings.Contains(text.String(), "code("); got != tt.calls {
 					t.Errorf("a call: %v, want %v:\n%s", got, tt.calls, text.String())
 				}
 				return

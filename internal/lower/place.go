@@ -30,9 +30,9 @@ func (l *lowerer) here(e *ast.CallExpr) []Expr {
 	}
 	_, pair := l.pairOf(e)
 	if !pair {
-		return []Expr{l.callRuntime(l.runtimeFunc("herePlace", RawPtr, InterfaceType), a)}
+		return []Expr{l.callRuntime(l.runtimeFunc("herePlace", RawPtr, l.InterfaceType), a)}
 	}
-	p := l.callRuntime(l.runtimeFunc("tryHerePlace", RawPtr, InterfaceType), a)
+	p := l.callRuntime(l.runtimeFunc("tryHerePlace", RawPtr, l.InterfaceType), a)
 	return []Expr{p, &Binary{Op: Ne, X: p, Y: zero(RawPtr)}}
 }
 
@@ -46,7 +46,7 @@ func (l *lowerer) freePlace(e *ast.CallExpr) {
 // resume block runs under (SPEC §21): a Frame, and the place.
 func (l *lowerer) placeFrameType() *Struct {
 	if l.placeFrame == nil {
-		l.placeFrame = &Struct{Name: l.unique(RuntimePath+"_placeFrame", "the frame of a resume block"), Fields: []Field{{"frame", FrameType}, {"place", RawPtr}}}
+		l.placeFrame = &Struct{Name: l.unique(RuntimePath+"_placeFrame", "the frame of a resume block"), Fields: []Field{{"frame", l.FrameType}, {"place", RawPtr}}}
 		l.prog.Types = append(l.prog.Types, l.placeFrame)
 	}
 	return l.placeFrame
@@ -57,7 +57,7 @@ func (l *lowerer) placeFrameType() *Struct {
 // name stands in place of the step of the function.
 func (l *lowerer) branchFrameType() *Struct {
 	if l.branchFrame == nil {
-		l.branchFrame = &Struct{Name: l.unique(RuntimePath+"_branchFrame", "the frame of a branch"), Fields: []Field{{"frame", FrameType}, {"name", StringType}, {"first", BoolType}}}
+		l.branchFrame = &Struct{Name: l.unique(RuntimePath+"_branchFrame", "the frame of a branch"), Fields: []Field{{"frame", l.FrameType}, {"name", l.StringType}, {"first", BoolType}}}
 		l.prog.Types = append(l.prog.Types, l.branchFrame)
 	}
 	return l.branchFrame
@@ -81,7 +81,7 @@ func (l *lowerer) branch(e *ast.CallExpr) {
 		own = &Convert{To: RawPtr, X: &AddrOf{X: l.framePlace()}}
 	}
 	l.pos = e.Pos()
-	l.callRuntime(l.runtimeFunc("pushBranch", nil, RawPtr, StringType, RawPtr), &Convert{To: RawPtr, X: &AddrOf{X: &LocalRef{Local: bf}}}, name, own)
+	l.callRuntime(l.runtimeFunc("pushBranch", nil, RawPtr, l.StringType, RawPtr), &Convert{To: RawPtr, X: &AddrOf{X: &LocalRef{Local: bf}}}, name, own)
 }
 
 // resumeStmt lowers "resume p { ... }". The block runs with a context of
@@ -100,13 +100,13 @@ func (l *lowerer) resumeStmt(s *ast.ResumeStmt) {
 	l.callRuntime(l.runtimeFunc("enterPlace", nil, RawPtr, RawPtr), &Convert{To: RawPtr, X: &AddrOf{X: &LocalRef{Local: pf}}}, p)
 
 	ctx := &LocalRef{Local: l.ctx}
-	own := l.newLocal("context", ContextType)
+	own := l.newLocal("context", l.ContextType)
 	cp := &LocalRef{Local: own}
 	l.assign(cp, &Load{X: &Deref{Ptr: &Load{X: ctx}}})
-	l.assign(&FieldOf{X: cp, Index: contextRoute}, &Convert{To: &Ptr{Elem: FrameType}, X: &AddrOf{X: &LocalRef{Local: pf}}, Why: WhyRuntime})
-	l.assign(&FieldOf{X: cp, Index: contextFateRoot}, zero(&Ptr{Elem: FrameType}))
+	l.assign(&FieldOf{X: cp, Index: contextRoute}, &Convert{To: &Ptr{Elem: l.FrameType}, X: &AddrOf{X: &LocalRef{Local: pf}}, Why: WhyRuntime})
+	l.assign(&FieldOf{X: cp, Index: contextFateRoot}, zero(&Ptr{Elem: l.FrameType}))
 
-	saved := l.newLocal("given", ContextPtr)
+	saved := l.newLocal("given", l.ContextPtr)
 	saved.Temp = true
 	l.assign(&LocalRef{Local: saved}, &Load{X: ctx})
 	l.assign(ctx, &AddrOf{X: cp})

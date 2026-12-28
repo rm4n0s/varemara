@@ -126,8 +126,20 @@ func Assemble(t testing.TB, out, in string) {
 	}
 }
 
+// HasWasm says whether the programs that build a module of WebAssembly are
+// installed.
+func HasWasm() bool {
+	for _, name := range []string{"clang", "wasm-ld"} {
+		if _, err := exec.LookPath(name); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
 // Programs returns the directories of the test programs of testdata/run and of
-// the examples.
+// the examples. An example with an index.html is a library for a web page, which the
+// checked mode does not have.
 func Programs(t testing.TB) []string {
 	t.Helper()
 	var dirs []string
@@ -137,7 +149,7 @@ func Programs(t testing.TB) []string {
 			t.Fatal(err)
 		}
 		for _, file := range files {
-			if dir := filepath.Dir(file); !slices.Contains(dirs, dir) {
+			if dir := filepath.Dir(file); !slices.Contains(dirs, dir) && !fileExists(filepath.Join(dir, "index.html")) {
 				dirs = append(dirs, dir)
 			}
 		}

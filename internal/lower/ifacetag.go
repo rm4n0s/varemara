@@ -35,7 +35,7 @@ func (l *lowerer) ifaceTag(e ast.Expr) *types.TagName {
 // interface method stands for.
 func (l *lowerer) tagIn(x Expr, t *types.TagName) Expr {
 	list, n := l.standsFor(t)
-	return l.callRuntime(l.runtimeFunc("tagIn", BoolType, RawPtr, RawPtr, IntType), x, list, intConst(int64(n)))
+	return l.callRuntime(l.runtimeFunc("tagIn", BoolType, RawPtr, RawPtr, l.IntType), x, list, l.intConst(int64(n)))
 }
 
 // standsFor returns the address of the list of the tags that the tag t

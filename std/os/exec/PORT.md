@@ -1,6 +1,6 @@
 # `os/exec`, ported
 
-Source: Go 1.27.3, `reference/go/src/os/exec` (`exec.go`, `exec_unix.go`, `lookpath.go`, `lp_unix.go`, and the tests `exec_test.go`, `exec_posix_test.go`, `internal_test.go`, `env_test.go`, `dot_test.go`, `lp_test.go`, `lp_unix_test.go`), BSD 3-Clause, see `third_party/go/LICENSE`.
+Source: Go 1.27.3, `reference/go/src/os/exec` (`exec.go`, `exec_unix.go`, `lookpath.go`, `lp_unix.go`, `exec_windows.go`, `lp_windows.go`, and the tests `exec_test.go`, `exec_posix_test.go`, `internal_test.go`, `env_test.go`, `dot_test.go`, `lp_test.go`, `lp_unix_test.go`, `lp_windows_test.go`, `exec_windows_test.go`), BSD 3-Clause, see `third_party/go/LICENSE`.
 
 The package runs other programs: `Command` finds the program in `$PATH`, and a `Cmd` runs it with its arguments, its environment, its directory and its three streams, which are files, or readers and writers that a thread copies. All of Go's package is here; what stops a command that takes too long is the token of `context.cancel` (SPEC §17.3).
 
@@ -29,8 +29,15 @@ Other differences:
 - *A pipe is an `os.File`, which is for one thread at a time.* `Wait` closes the pipes: a thread that writes to the one of `StdinPipe` is joined before `Wait`. (Go's files have a lock inside, so there it may still run.)
 - *`Cancel` and `WaitDelay` work without a `CommandContext`.* When `context.cancel` has a token at `Start`, a thread waits for it and calls `Cancel`, or kills the command when `Cancel` is nil. (In Go a nil `Cancel` does nothing: `CommandContext` sets one. A program that wants nothing to happen gives a function that does nothing.) `Cancel` is called on that thread, with `context.cancel` nil, as a function of Go that has no context: the token of `Start` is done by then. What it fails with comes from `Wait` as it is, where Go wraps it.
 - *`WaitDelay` stops the copying and not the reading.* Go closes the pipe below whoever reads it, which its poller allows. Here a thread that copies waits in `poll` for 50 ms at a time when there is a `WaitDelay`, and looks whether it shall stop. A program's own `Read` of the file of `StdoutPipe` is not stopped.
+- *`Cmd.Start` is in `start.vare`*, and in `start_wasm32.vare` for a module of WebAssembly, which can start no program: there it fails with `Unsupported` (SPEC §23.4), where Go fails with the `ENOSYS` of the system call.
 - *An entry of `Env` with a zero byte* fails with `InvalidEnv` at `Start`. In Go the same is an `errors.New`.
 - *The environment variable `GODEBUG=execerrdot`* is not read.
+
+## Windows
+
+`lp_windows.vare` is Go's `lp_windows.go`: `LookPath` looks in the current directory first (and then fails with `Dot`) unless `NoDefaultCurrentDirectoryInExePath` is set, and tries the endings of `%PATHEXT%`; `lookExtensions` completes the name of a `Cmd` when it starts. A program that gets no `SYSTEMROOT` gets the one of this program, and the names of variables are compared without regard to capital letters (`dedupEnv`). `ExtraFiles` cannot be handed over (`os.StartProcess`), as in Go. `Cmd.Path` stays the name that `Command` found, as in Go.
+
+The tests that run `/bin/sh` do nothing there. `lp_windows_test.vare` has Go's three tests, which run with `NoDefaultCurrentDirectoryInExePath` as in Go, and `TestLookPathErrors`, `TestPathExt` and `TestLookPathCurrentDirectory`, which asks for what a search does without that variable. `exec_windows_test.vare` has 13 tests that start the program of the tests again, for what those ask: the streams, the arguments with every kind of quoting, the order of the variables, the exit code, pipes, the directory, `Cancel`, `WaitDelay` and eight threads at once.
 
 ## Left out
 
@@ -94,9 +101,11 @@ Nothing: the work is done by the system and by the other program. The copying is
 |---|---|---|---|
 | `exec_test.go` | 32 and `TestMain` | 30, and 2 more as parts of others | `TestMain`. `TestContext`, `TestContextCancel`, `TestCancelErrors` and `TestWaitInterrupt` are in `cancel_test.vare`, the last one with commands that leave a child behind in place of ones that sleep, and without the cases that a signal handler needs (`os/signal`). `TestExtraFilesRace` has files where Go's has listeners; `TestStringPathNotResolved` is a part of `TestString`, and `TestNoStringPanic` a line of `TestNoPath` |
 | `exec_posix_test.go` | 5 | 3: `TestWaitid`, `TestImplicitPWD`, `TestExplicitPWD` (a part of the one before) | `TestCredentialNoSetGroups` (`SysProcAttr`), `TestSIGCHLD` (`os/signal`) |
-| `internal_test.go`, `env_test.go` | 2 | 2 | of `TestDedupEnv` the cases for Windows and Plan 9 |
+| `internal_test.go`, `env_test.go` | 2 | 2 | of `TestDedupEnv` the cases for Plan 9; those for Windows are `TestDedupEnvWindows` |
 | `dot_test.go`, `lp_test.go`, `lp_unix_test.go`, `lp_linux_test.go` | 4 | 3, all in `TestLookPath` | `TestFindExecutableVsNoexec` (it mounts a file system) |
-| the files for Windows, `bench_test.go`, `example_test.go` | | | another system; the benchmarks and the examples |
+| `lp_windows_test.go` | 3 | 3 | |
+| `exec_windows_test.go` | 3 | 1, `TestChildCriticalEnv` | `TestPipePassing` and `TestNoInheritHandles` hand handles over with `SysProcAttr` |
+| `bench_test.go`, `example_test.go` | | | the benchmarks and the examples |
 
 Added: `TestContextDone`, `TestContextUnused`, `TestContextLiteral`, `TestWaitDelayStdin`, `TestPipeEnd`, `TestTags` (the tags that no test of Go asks for), `TestFreeWaits`, `TestCancelContext` (what `Cmd.Cancel` sees in `context.cancel`), `TestFreeClosesPipes`, `TestFailedStartKeepsPipes`, `TestFailedStartKeepsErr`, `TestEnvironNULDir`, `TestArenaAndThreads` and `TestArenaAndCancel` (which the thread sanitizer looks at), `TestTwoWritersFail`, and a writer that fails beside a command that ends well in `TestClosePipeOnCopyError`. `TestRunOutcomes` and `TestOutputOutcomes` (`varemara_outcomes_test.vare`) ask a tree for what a command grows.
 

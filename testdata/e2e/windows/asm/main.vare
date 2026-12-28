@@ -1,0 +1,35 @@
+// A program for Windows with an assembly file: its functions have the convention of Windows, where the arguments come in rcx, rdx, r8 and r9
+// and a caller leaves room for them (SPEC §14.3). It has every kind of section, of label and of address.
+package main
+
+import "unsafe"
+
+//vare:extern
+func answer() int32
+
+//vare:extern
+func where() *[4]int32
+
+//vare:extern
+func count() int32
+
+//vare:extern
+func fifth(a, b, c, d, e int64) int64
+
+//vare:extern
+func outside(x int32) int32
+
+//vare:export from_vare
+func fromVare(x int32) int32 { return x * 3 }
+
+//vare:import kernel32.dll MulDiv
+func mulDiv(a, b, c int32) int32
+
+func main() {
+	table := where()
+	own := *(**int32)(unsafe.Add(unsafe.Pointer(table), 16))
+	println(answer(), table[0], table[1], table[2], uintptr(unsafe.Pointer(table))%16, *own)
+	_ = count()
+	println(count(), fifth(1, 2, 3, 4, 5), outside(7), mulDiv(100000, 100000, 1000))
+	println(uintptr(unsafe.FuncAddr(mulDiv)) != 0)
+}

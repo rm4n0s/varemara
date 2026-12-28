@@ -39,9 +39,9 @@ func run(vr_c1_a_b int32) int32 { return one(vr_c1_a_b) + again(2) + other(3) + 
 		t.Fatal(err)
 	}
 	strict := []string{
-		"\nint32_t vr_c1_a_b(int32_t x) __asm__(\"_a$b\"); /* E-22 */\n",
+		"\nint32_t vr_c1_a_b(int32_t x) __asm__(\"_a$b\"); /* E-24 */\n",
 		"\nint32_t a_b(int32_t x);\n",
-		"\nint32_t vr_c2_a_b_(int32_t x, ...) __asm__(\"_a_b$\"); /* E-22 */\n",
+		"\nint32_t vr_c2_a_b_(int32_t x, ...) __asm__(\"_a_b$\"); /* E-24 */\n",
 		"vr_c1_a_b(n_vr_c1_a_b)",
 		"vr_c1_a_b((int32_t)2)",
 	}

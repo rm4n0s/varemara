@@ -1,0 +1,21 @@
+package exec
+
+// Start starts the specified command but does not wait for it to complete: a module
+// of WebAssembly cannot (SPEC §23.4), and Start fails with Unsupported. The command
+// is as it was, so that a program that gives it up has nothing to undo. What is wrong
+// with the command itself is said first, as on the other systems: a program may ask for
+// the tags NoCommand and InvalidEnv everywhere.
+func (c *Cmd) Start() cant AlreadyStarted, NoCommand, InvalidEnv, Unsupported {
+	if c.started {
+		fail AlreadyStarted("exec: already started")
+	}
+	if c.Path == "" {
+		fail NoCommand("exec: no command")
+	}
+	env, ok := c.environ(context.allocator)
+	free(env)
+	if !ok {
+		fail InvalidEnv("exec: environment variable contains NUL")
+	}
+	fail Unsupported("exec: this system starts no other program", path: c.Path)
+}

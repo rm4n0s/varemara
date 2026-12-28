@@ -105,7 +105,7 @@ func (g *generator) checkedAddress(p lower.Place) string {
 		case *lower.Deref:
 			return g.checkedExpr(p.Ptr)
 		case *lower.FieldOf:
-			return part(p.X, lower.Offsetof(p.X.Type().(*lower.Struct), p.Index))
+			return part(p.X, g.words.OffsetOf(p.X.Type().(*lower.Struct), p.Index))
 		case *lower.IndexOf:
 			return part(p.X, 0)
 		}
@@ -176,6 +176,7 @@ func (g *generator) checkedBinary(e *lower.Binary) string {
 // checkedConvert writes a conversion. What it gives is said by the two kinds of
 // type alone.
 func (g *generator) checkedConvert(e *lower.Convert) string {
+	e = g.throughWord(e)
 	x := g.checkedExpr(e.X)
 	isAddress := func(t lower.Type) bool { return kindOf(t) == "ptr" }
 	_, fromFloat := e.X.Type().(*lower.Float)
@@ -319,6 +320,7 @@ func (g *generator) checkedFunction(f *lower.Func) {
 	g.lineDirective(true)
 	g.printf("%s%s {\n", g.linkage(f), g.signature(f))
 	g.depth, g.head = 1, true
+	g.takeParams(f)
 	for _, l := range f.Locals {
 		g.linef("%s = %s;", g.decl(l.Type, g.locals[l]), g.startValue(l.Type))
 	}

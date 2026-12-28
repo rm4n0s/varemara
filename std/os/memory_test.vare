@@ -141,7 +141,7 @@ func TestNoMemory(t *testing.T) {
 	_ = f.Close()
 	fi2, _ := Stat(name)
 	fi3, _ := Lstat(name)
-	same := SameFile(fi, fi2) && SameFile(fi2, fi3) && fi2.Name() == "file" && fi2.Size() == 8 && fi2.Mode() == 0600 && !fi2.IsDir()
+	same := SameFile(fi, fi2) && SameFile(fi2, fi3) && fi2.Name() == "file" && fi2.Size() == 8 && (fi2.Mode() == 0600 || windows && fi2.Mode() == 0666) && !fi2.IsDir()
 	_ = Chmod(name, 0644)
 	_ = Rename(name, other)
 	_ = Mkdir(sub, 0777)

@@ -4,6 +4,8 @@
 // syscall_runtime_AfterForkInChild); std/runtime/process_sys_linux_amd64_test.vare looks into
 // the child, and these at what comes out of it.
 
+//vare:build unix
+
 package signal
 
 import (

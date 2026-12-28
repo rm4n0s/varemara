@@ -1,0 +1,88 @@
+// The words of a text, counted for a web page: a library for WebAssembly (SPEC §23.1
+// and §23.3). index.html calls it through varemara.js, which the compiler writes beside
+// the module:
+//
+//	$ varemara build -lib shared -target js/wasm32 -o words.wasm .
+//	$ ls
+//	index.html  main.vare  README.md  run.sh  varemara.js  words.wasm
+//
+// run.sh does it, and serves the page on this machine.
+package main
+
+import (
+	"cmp"
+	"mem"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode"
+	"unsafe"
+)
+
+// A word and how often it is in the text.
+type word struct {
+	text  string
+	times int
+}
+
+// The report that was made last: the page reads it from here.
+var report strings.Builder
+
+// makeReport counts the words of the text of n bytes at p, which the page has put into
+// the memory of the module, and returns the address of a text about them. reportLen is
+// its length.
+//
+//vare:export words_report
+func makeReport(p *byte, n int32) *byte {
+	// The page passes no context: an exported function starts with an empty one.
+	context.allocator = mem.Heap()
+	arena := mem.NewArena(64*mem.KB, mem.Heap())
+	defer arena.Destroy()
+	context.temp = arena
+
+	write(count(unsafe.String(p, int(n))))
+	return unsafe.StringData(report.String())
+}
+
+//vare:export words_report_len
+func reportLen() int32 { return int32(report.Len()) }
+
+// count returns the words of the text without their capital letters, the most frequent
+// one first. They are memory of context.temp.
+func count(text string) []word {
+	lower := strings.ToLower(text, context.temp)
+	at := make(map[string]int, context.temp)
+	words := make([dynamic]word, 0, 0, context.temp)
+	for _, w := range strings.FieldsFunc(lower, notInWord, context.temp) {
+		i, ok := at[w]
+		if !ok {
+			i = len(words)
+			at[w] = i
+			words = append(words, word{text: w})
+		}
+		words[i].times++
+	}
+	slices.SortStableFunc(words[:], func(a, b word) int { return cmp.Compare(b.times, a.times) })
+	return words[:]
+}
+
+func notInWord(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '\'' }
+
+// write writes the report: how many words there are, and the ten most frequent ones.
+func write(words []word) {
+	all := 0
+	for _, w := range words {
+		all += w.times
+	}
+	report.Reset()
+	report.WriteString(strconv.Itoa(all, context.temp))
+	report.WriteString(" words, ")
+	report.WriteString(strconv.Itoa(len(words), context.temp))
+	report.WriteString(" different\n")
+	for _, w := range words[:min(len(words), 10)] {
+		report.WriteString(strconv.Itoa(w.times, context.temp))
+		report.WriteString("  ")
+		report.WriteString(w.text)
+		report.WriteString("\n")
+	}
+}

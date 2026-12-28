@@ -1,0 +1,147 @@
+// Copyright 2023 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/syscall/wtf8_windows.go, with
+// UTF16FromString and UTF16ToString of src/syscall/syscall_windows.go, for
+// strings that end in a zero and memory that the caller gives.
+
+package runtime
+
+import "unsafe"
+
+// The texts of Windows are numbers of 16 bits: UTF-16 that need not be right, for a
+// name of a file may have half of a pair. A half is written as WTF-8 has it, three
+// bytes that UTF-8 does not allow, and read back as the same half.
+
+const (
+	surr1 = 0xd800
+	surr2 = 0xdc00
+	surr3 = 0xe000
+)
+
+// UTF16Len returns the number of units of 16 bits before the zero at the end.
+//
+// vet:borrow p
+func UTF16Len(p *uint16) int {
+	n := 0
+	for *(*uint16)(unsafe.Add(unsafe.Pointer(p), 2*n)) != 0 {
+		n++
+	}
+	return n
+}
+
+// byteAt returns the byte i of the n at p, and 0 behind them.
+//
+// vet:borrow p
+func byteAt(p *byte, n, i int) uint32 {
+	if i >= n {
+		return 0
+	}
+	return uint32(*(*byte)(unsafe.Add(unsafe.Pointer(p), i)))
+}
+
+// unitAt returns the unit i of those at p, and putUnit sets it.
+//
+// vet:borrow p
+func unitAt(p *uint16, i int) uint32 {
+	return uint32(*(*uint16)(unsafe.Add(unsafe.Pointer(p), 2*i)))
+}
+
+// vet:borrow p
+func putUnit(p *uint16, i int, v uint32) {
+	*(*uint16)(unsafe.Add(unsafe.Pointer(p), 2*i)) = uint16(v)
+}
+
+// UTF16From writes the n bytes at p, UTF-8 or WTF-8, as UTF-16 with a zero behind it
+// to out, which has room for n+1 units: a byte gives at most one. It returns how
+// many units it wrote before the zero. A byte that is no part of a character gives
+// U+FFFD, as in Go.
+//
+// vet:borrow p
+// vet:borrow out
+func UTF16From(p *byte, n int, out *uint16) int {
+	count := 0
+	for i := 0; i < n; {
+		c, c1, c2, c3 := byteAt(p, n, i), byteAt(p, n, i+1), byteAt(p, n, i+2), byteAt(p, n, i+3)
+		r, size := uint32(0xfffd), 1
+		switch {
+		case c < 0x80:
+			r = c
+		case c >= 0xc2 && c <= 0xdf && c1&0xc0 == 0x80:
+			r, size = c&0x1f<<6|c1&0x3f, 2
+		case c&0xf0 == 0xe0 && c1&0xc0 == 0x80 && c2&0xc0 == 0x80 && !(c == 0xe0 && c1 < 0xa0):
+			// The halves of a pair, which are WTF-8, among them.
+			r, size = c&0x0f<<12|c1&0x3f<<6|c2&0x3f, 3
+		case c >= 0xf0 && c <= 0xf4 && c1&0xc0 == 0x80 && c2&0xc0 == 0x80 && c3&0xc0 == 0x80 && !(c == 0xf0 && c1 < 0x90) && !(c == 0xf4 && c1 > 0x8f):
+			r, size = c&0x07<<18|c1&0x3f<<12|c2&0x3f<<6|c3&0x3f, 4
+		}
+		i += size
+		if r >= 0x10000 {
+			r -= 0x10000
+			putUnit(out, count, surr1+r>>10)
+			putUnit(out, count+1, surr2+r&0x3ff)
+			count += 2
+			continue
+		}
+		putUnit(out, count, r)
+		count++
+	}
+	putUnit(out, count, 0)
+	return count
+}
+
+// UTF16To writes the n units at p as UTF-8, WTF-8 for the half of a pair, to out,
+// which has room for size bytes, and returns how many bytes the text has. With too
+// little room it writes what fits and returns the whole number: a caller that has
+// no memory yet asks with a size of 0. No zero is written behind it.
+//
+// vet:borrow p
+// vet:borrow out
+func UTF16To(p *uint16, n int, out *byte, size int) int {
+	count := 0
+	for i := 0; i < n; i++ {
+		r := unitAt(p, i)
+		if r >= surr1 && r < surr2 && i+1 < n {
+			if low := unitAt(p, i+1); low >= surr2 && low < surr3 {
+				r = (r-surr1)<<10 | (low - surr2) + 0x10000
+				i++
+			}
+		}
+		var b [4]byte
+		k := 0
+		switch {
+		case r < 0x80:
+			b[0], k = byte(r), 1
+		case r < 0x800:
+			b[0], b[1], k = byte(0xc0|r>>6), byte(0x80|r&0x3f), 2
+		case r < 0x10000:
+			b[0], b[1], b[2], k = byte(0xe0|r>>12), byte(0x80|r>>6&0x3f), byte(0x80|r&0x3f), 3
+		default:
+			b[0], b[1], b[2], b[3], k = byte(0xf0|r>>18), byte(0x80|r>>12&0x3f), byte(0x80|r>>6&0x3f), byte(0x80|r&0x3f), 4
+		}
+		for j := 0; j < k; j++ {
+			if count+j < size {
+				*(*byte)(unsafe.Add(unsafe.Pointer(out), count+j)) = b[j]
+			}
+		}
+		count += k
+	}
+	return count
+}
+
+// wide returns the string of C at p as UTF-16 with a zero behind it, a block of
+// osAlloc that the caller gives back with osFree, or nil when there is no memory.
+//
+// vet:borrow p
+func wide(p *byte) *uint16 {
+	n := 0
+	for *(*byte)(unsafe.Add(unsafe.Pointer(p), n)) != 0 {
+		n++
+	}
+	out := (*uint16)(osAlloc(uintptr(2*(n+1)), 2))
+	if out != nil {
+		UTF16From(p, n, out)
+	}
+	return out
+}

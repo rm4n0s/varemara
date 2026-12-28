@@ -11,18 +11,18 @@ import (
 // SliceType without Options.TypedSlices.
 func (l *lowerer) sliceOf(elem types.Type) Type {
 	if !l.opts.TypedSlices || l.cutAt(elem) {
-		return SliceType
+		return l.SliceType
 	}
-	return l.viewOf(SliceType, l.typ(elem), false)
+	return l.viewOf(l.SliceType, l.typ(elem), false)
 }
 
 // dynamicOf returns the type of a dynamic array with elements of the type
 // elem: DynamicType without Options.TypedSlices.
 func (l *lowerer) dynamicOf(elem types.Type) Type {
 	if !l.opts.TypedSlices || l.cutAt(elem) {
-		return DynamicType
+		return l.DynamicType
 	}
-	return l.viewOf(DynamicType, l.typ(elem), true)
+	return l.viewOf(l.DynamicType, l.typ(elem), true)
 }
 
 // viewOf returns the struct of the slices, or of the dynamic arrays, with
@@ -63,9 +63,9 @@ func (l *lowerer) ownElem(obj *types.TypeName, t *types.Named) Type {
 		l.cuts++
 		return RawPtr
 	}
-	base := SliceType
+	base := l.SliceType
 	if dynamic {
-		base = DynamicType
+		base = l.DynamicType
 	}
 	own := &Struct{Name: base.Name + "[" + l.unique(l.prefix+"_"+obj.Name(), "a type that is made of itself") + "]", Fields: base.Fields, Dynamic: dynamic}
 	l.prog.Types = append(l.prog.Types, own)
@@ -76,16 +76,16 @@ func (l *lowerer) ownElem(obj *types.TypeName, t *types.Named) Type {
 // sameField reports whether a field of a struct of the package runtime has the
 // type that the compiler writes: with Options.TypedSlices a slice of any
 // element stands for the one that SliceType asks for.
-func sameField(have, want Type) bool {
+func (l *lowerer) sameField(have, want Type) bool {
 	st, ok := have.(*Struct)
-	return Same(have, want) || want == Type(SliceType) && ok && st.Elem != nil && !st.Dynamic
+	return Same(have, want) || want == Type(l.SliceType) && ok && st.Elem != nil && !st.Dynamic
 }
 
 // pointerTo returns x as a value of the type t, when both are pointers and
 // their types differ, with Options.TypedSlices: a pointer without a type that
 // was one of the type t before is that one again, and the address of an array
 // is the one of its first element. For any other pointer why is the reason.
-func pointerTo(t Type, x Expr, why Why) Expr {
+func (l *lowerer) pointerTo(t Type, x Expr, why Why) Expr {
 	want, ok := t.(*Ptr)
 	have, isPtr := x.Type().(*Ptr)
 	if !ok || !isPtr || Same(want, have) {
@@ -102,7 +102,7 @@ func pointerTo(t Type, x Expr, why Why) Expr {
 	}
 	if arr, ok := from.Type().(*Ptr).Elem.(*Array); ok && Same(arr.Elem, want.Elem) {
 		if at, ok := from.(*AddrOf); ok && arr.Len > 0 {
-			return &AddrOf{X: &IndexOf{X: at.X, Index: intConst(0)}}
+			return &AddrOf{X: &IndexOf{X: at.X, Index: l.intConst(0)}}
 		}
 		why = WhyArray
 	}
@@ -118,7 +118,7 @@ func pointerTo(t Type, x Expr, why Why) Expr {
 // pointer returns the pointer x as one of the type t, for the reason why.
 func (l *lowerer) pointer(t *Ptr, x Expr, why Why) Expr {
 	if l.opts.TypedSlices {
-		return pointerTo(t, x, why)
+		return l.pointerTo(t, x, why)
 	}
 	return &Convert{To: t, X: x, Why: why}
 }

@@ -104,7 +104,7 @@ func (l *lowerer) as(x Expr, want Type) Expr {
 // asPlaceOf returns the place p as one of the type want.
 func (l *lowerer) asPlaceOf(p Place, want Type) Place {
 	have := p.Type()
-	if have == nil || want == nil || Same(have, want) || Sizeof(have) != Sizeof(want) {
+	if have == nil || want == nil || Same(have, want) || l.SizeOf(have) != l.SizeOf(want) {
 		return p
 	}
 	return &Deref{Ptr: &Convert{To: &Ptr{Elem: want}, X: &AddrOf{X: p}, Why: WhyBytes}}

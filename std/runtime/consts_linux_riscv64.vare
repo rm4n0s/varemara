@@ -1,0 +1,17 @@
+package runtime
+
+// The numbers of Linux on RISC-V that other processors have differently
+// (SPEC §16.6): consts_linux.vare has the rest.
+
+// More flags of FileOpen. O_DIRECTORY fails the open of anything that is no
+// directory, O_NOFOLLOW that of a symbolic link as the last element of the
+// path, and O_DIRECT reads and writes past the memory that the system keeps of
+// a file. O_LARGEFILE is in the flags of every open: the kernel asks for it, and
+// the C library gives it, on a system with 64 bits too. It is the number of the
+// kernel; the headers of the C library say 0.
+const (
+	O_DIRECTORY = 0x10000
+	O_NOFOLLOW  = 0x20000
+	O_DIRECT    = 0x4000
+	O_LARGEFILE = 0x8000
+)

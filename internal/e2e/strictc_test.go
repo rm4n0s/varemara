@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"maps"
 	"os"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/rm4n0s/errors"
 
+	"github.com/rm4n0s/varemara/internal/build"
 	"github.com/rm4n0s/varemara/internal/cgen"
 	"github.com/rm4n0s/varemara/internal/testutil"
 )
@@ -33,7 +35,10 @@ func TestStrictC(t *testing.T) {
 	// some program, or it leaves EXCEPTIONS.md.
 	t.Run("exceptions", func(t *testing.T) {
 		for _, e := range exceptions.List {
-			if !numbers[e.Number] && e.Number != checkedException {
+			if e.Number == checkedException || e.Number == shownException || e.Number == hostException && len(testutil.WasmVariants(t)) == 0 {
+				continue
+			}
+			if !numbers[e.Number] {
 				t.Errorf("the C of no program has E-%d (%s, %s)", e.Number, e.Rule, e.Where)
 			}
 		}
@@ -53,6 +58,14 @@ func TestCheckedC(t *testing.T) {
 // checkedException is the number of the exception that the C of the checked mode
 // alone has.
 const checkedException = 20
+
+// hostException is the number of the exception that the C of a module of WebAssembly
+// alone has.
+const hostException = 22
+
+// shownException is the number of the exception that only a shared library for Windows has:
+// TestShownFunctions of internal/cgen reads it.
+const shownException = 23
 
 // The flags that ask for the C that the tests read.
 var (
@@ -146,15 +159,30 @@ func (b strictBuild) name() string {
 // strictBuilds are the builds that writeStrict adds to the plain one of every
 // program: the C of a build with a sanitizer, and of a release with functions of
 // crypto, which is two files, is not all the same; and the kernel is a program
-// without a C library, whose counters have more names than one.
-func strictBuilds() []strictBuild {
-	return []strictBuild{
+// without a C library, whose counters have more names than one. Where clang builds
+// modules of WebAssembly, the C of a program and, but for the checked mode, which has
+// no library, of a library for a page is read too.
+func strictBuilds(t *testing.T, flags []string) []strictBuild {
+	t.Helper()
+	list := []strictBuild{
 		{filepath.Join(examplesDir, "kernel"), []string{"-target", "freestanding/amd64", "-backend", "c"}},
 		{filepath.Join(examplesDir, "kernel"), []string{"-target", "freestanding/amd64", "-backend", "c", "-cover"}},
 		{filepath.Join(examplesDir, "threads"), []string{"-sanitize"}},
 		{filepath.Join(examplesDir, "threads"), []string{"-sanitize-threads"}},
 		{filepath.Join(runDir, "21.10-rsa"), []string{"-release"}},
 	}
+	if len(testutil.WasmVariants(t)) > 0 {
+		list = append(list, strictBuild{filepath.Join(runDir, "46.1-word"), []string{"-target", build.TargetWasi}})
+		if !slices.Contains(flags, "-checked") {
+			list = append(list, strictBuild{webDir, []string{"-target", build.TargetPage, "-lib", "shared"}})
+		}
+	}
+	return list
+}
+
+// module reports whether the build makes a module of WebAssembly.
+func (b strictBuild) module() bool {
+	return slices.Contains(b.flags, build.TargetWasi) || slices.Contains(b.flags, build.TargetPage)
 }
 
 // ownExterns returns the functions of C and of assembly that the program in dir
@@ -189,6 +217,31 @@ func externsOf(src string) map[string]bool {
 	}
 	return names
 }
+
+// addHost adds what the C of a module of WebAssembly calls and does not define: the
+// functions that the runtime asks the host for (//vare:import, SPEC §14.6), under
+// their names in C, and the instructions of clang.
+func addHost(own map[string]bool) error {
+	files, err := filepath.Glob("../../std/runtime/*.vare")
+	if err != nil {
+		return err
+	}
+	for _, file := range files {
+		src, err := os.ReadFile(file)
+		if err != nil {
+			return err
+		}
+		for _, m := range importLine.FindAllStringSubmatch(string(src), -1) {
+			own["runtime_"+m[1]] = true
+		}
+	}
+	for _, name := range testutil.WasmInstructions() {
+		own[name] = true
+	}
+	return nil
+}
+
+var importLine = regexp.MustCompile(`(?m)^//vare:import +\S+ +\S+\n(?://.*\n)*func (\w+)`)
 
 var externLine = regexp.MustCompile(`(?m)^//vare:extern *([\w$]*)\n(?://.*\n)*func (\w+)`)
 
@@ -280,7 +333,11 @@ func TestStrictTidy(t *testing.T) {
 			if _, err := os.Stat(path); err != nil {
 				continue // the program has no such file
 			}
-			out, err := testutil.Timed(t, 900, tidy, append(slices.Clone(args), path, "--", "-std=c11", "-fno-builtin", "-w")...).Output()
+			as := append(slices.Clone(args), path, "--", "-std=c11", "-fno-builtin", "-w")
+			if b.module() {
+				as = append(as, "--target=wasm32")
+			}
+			out, err := testutil.Timed(t, 900, tidy, as...).Output()
 			if err != nil {
 				t.Errorf("clang-tidy: %v\n%.2000s", err, out)
 			}
@@ -333,13 +390,18 @@ func strictFindings(t *testing.T, flags []string, checks map[string]strictCheck,
 			t.Fatal(err)
 		}
 		if slices.Contains(flags, "-checked") {
-			startsWithHead(t, keep)
+			startsWithHead(t, keep, b.module())
 		}
 		p := &strictProgram{files: slices.DeleteFunc(files, func(f testutil.CFile) bool { return !writtenC[f.Name] })}
 		if p.library.Own, err = ownExterns(b.dir); err != nil {
 			t.Fatal(err)
 		}
-		if !slices.Contains(b.flags, "-target") {
+		switch {
+		case b.module():
+			if err := addHost(p.library.Own); err != nil {
+				t.Fatal(err)
+			}
+		case !slices.Contains(b.flags, "-target"):
 			p.library.Hosted = hosted
 		}
 		for i, f := range p.files {
@@ -365,9 +427,14 @@ func strictFindings(t *testing.T, flags []string, checks map[string]strictCheck,
 }
 
 // startsWithHead checks that the files that the checked mode wrote for a program
-// start with the text of cgen.CheckedHead.
-func startsWithHead(t *testing.T, keep string) {
+// start with the text of cgen.CheckedHead. Behind it stand the types, or in a module
+// what check/c asks for there.
+func startsWithHead(t *testing.T, keep string, module bool) {
 	t.Helper()
+	head := cgen.CheckedHead()
+	if !module {
+		head += "\n/* Types. */\n"
+	}
 	for _, name := range []string{"program.c", "crypto.c"} {
 		code, err := os.ReadFile(filepath.Join(keep, name))
 		if os.IsNotExist(err) && name == "crypto.c" {
@@ -376,7 +443,7 @@ func startsWithHead(t *testing.T, keep string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.HasPrefix(string(code), cgen.CheckedHead()+"\n/* Types. */\n") {
+		if !strings.HasPrefix(string(code), head) {
 			t.Errorf("%s does not start with the text that SHAPES-c.md has", name)
 		}
 	}
@@ -389,8 +456,12 @@ func startsWithHead(t *testing.T, keep string) {
 func writeStrict(t *testing.T, flags []string, read func(t *testing.T, b strictBuild, keep string)) int {
 	t.Helper()
 	cc := readerCC(t)
+	moduleCC := filepath.Join(t.TempDir(), "clang")
+	if err := os.WriteFile(moduleCC, []byte(noCompile("clang", false)), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	compiler := testutil.BuildCompiler(t)
-	builds := strictBuilds()
+	builds := strictBuilds(t, flags)
 	var dirs []string
 	for _, root := range []string{runDir, examplesDir} {
 		mains, err := filepath.Glob(filepath.Join(root, "*", "*.vare"))
@@ -411,10 +482,31 @@ func writeStrict(t *testing.T, flags []string, read func(t *testing.T, b strictB
 				needLinuxC(t, b.dir)
 				t.Parallel()
 				keep := t.TempDir()
-				args := slices.Concat([]string{"build"}, flags, []string{"-no-cache", "-cc", cc, "-keep", keep, "-o", filepath.Join(t.TempDir(), "program")}, b.flags)
+				// Strict rules and clang-tidy read the same generated C. Only
+				// share a completed -keep directory within this invocation.
+				var saved string
+				if root := os.Getenv("VAREMARA_TEST_STRICT"); root != "" && slices.Equal(flags, strictFlags) {
+					saved = filepath.Join(root, fmt.Sprintf("%x", sha256.Sum256([]byte(b.dir+"\x00"+strings.Join(b.flags, "\x00")))))
+					if _, err := os.Stat(saved); err == nil {
+						read(t, b, saved)
+						return
+					} else if !os.IsNotExist(err) {
+						t.Fatal(err)
+					}
+				}
+				reader := cc
+				if b.module() {
+					reader = moduleCC
+				}
+				args := slices.Concat([]string{"build"}, flags, []string{"-no-cache", "-cc", reader, "-keep", keep, "-o", filepath.Join(t.TempDir(), "program")}, b.flags)
 				out, err := testutil.CompilerCommand(t, compileLimit, compiler, append(args, b.dir)...).CombinedOutput()
 				if err != nil {
 					t.Fatalf("build: %v\n%s", err, out)
+				}
+				if saved != "" {
+					if err := os.CopyFS(saved, os.DirFS(keep)); err != nil {
+						t.Fatal(err)
+					}
 				}
 				read(t, b, keep)
 			})
@@ -433,7 +525,7 @@ func TestStrictLibrary(t *testing.T) {
 	}
 	names := map[string]bool{}
 	files := []string{
-		"../../std/c/c.vare", "../../std/net/lookup_darwin.vare", "../../std/net/unixsock_darwin.vare",
+		"../../std/c/c.vare", "../../std/c/errno_nonwindows.vare", "../../std/net/lookup_darwin.vare", "../../std/net/unixsock_darwin.vare",
 		"../../std/crypto/x509/root_darwin.vare",
 	}
 	for _, layer := range []string{"*_libc.vare", "*_libc_linux.vare", "*_libc_darwin*.vare"} {

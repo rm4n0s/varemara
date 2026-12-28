@@ -92,9 +92,9 @@ var (
 )
 
 var (
-	stdin  = File{fd: 0, state: fileOpen, name: "/dev/stdin"}
-	stdout = File{fd: 1, state: fileOpen, name: "/dev/stdout"}
-	stderr = File{fd: 2, state: fileOpen, name: "/dev/stderr"}
+	stdin  = File{fd: 0, state: fileOpen, name: stdinName}
+	stdout = File{fd: 1, state: fileOpen, name: stdoutName}
+	stderr = File{fd: 2, state: fileOpen, name: stderrName}
 )
 
 // Flags to OpenFile wrapping those of the underlying system. Not all
@@ -121,16 +121,9 @@ const (
 	SEEK_END int = 2 // seek relative to the end
 )
 
-// DevNull is the name of the operating system's “null device.”
-// On Unix-like systems, it is "/dev/null"; on Windows, "NUL".
-const DevNull = "/dev/null"
-
 // maxRW is the most that one read or write asks of the system, as in Go
 // (internal/poll): Linux takes no more than 2GB at a time.
 const maxRW = 1 << 30
-
-// pathMax is the longest path that Linux takes, with the zero behind it.
-const pathMax = 4096
 
 // A pathBuf has room for a path as the system wants it.
 type pathBuf [pathMax]byte
@@ -1042,22 +1035,6 @@ func Remove(name string) cant NotExist, Exist, Permission, Invalid, Failed grows
 	fail Failed("system error", op: "remove", path: name, errno: e, text: errnoText(e))
 }
 
-// TempDir returns the default directory to use for temporary files.
-//
-// On Unix systems, it returns $TMPDIR if non-empty, else /tmp.
-//
-// The directory is neither guaranteed to exist nor have accessible
-// permissions.
-//
-// The string is a view of the environment of the program, or a constant.
-func TempDir() string {
-	dir := Getenv("TMPDIR")
-	if dir == "" {
-		dir = "/tmp"
-	}
-	return dir
-}
-
 // ReadFile reads the named file and returns the contents.
 // A successful call does not fail with EOF.
 // Because ReadFile reads the whole file, it does not treat an EOF from Read
@@ -1136,17 +1113,4 @@ func WriteFile(name string, data []byte, perm FileMode) cant {
 	if err1 != nil {
 		fail err1
 	}
-}
-
-// UserHomeDir returns the current user's home directory.
-//
-// On Unix, including macOS, it returns the $HOME environment variable, as a
-// view of the environment. It fails with NotDefined when that is not set or
-// empty.
-func UserHomeDir() string cant NotDefined {
-	dir := Getenv("HOME")
-	if dir == "" {
-		fail NotDefined("$HOME is not defined")
-	}
-	return dir
 }

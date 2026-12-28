@@ -1,0 +1,214 @@
+Step 48.3: paths, the console and the environment of Windows
+============================================================
+
+The machine: Linux x86_64; x86_64-w64-mingw32-gcc (GCC) 16.2.1 20261029 (Fedora MinGW 16.2.1-3.fc45); wine-11.23 (Staging)
+
+1. A program that takes paths apart, on Linux and, under Wine, for Windows, where the
+   variable SOME is the one that was set as Some:
+
+   // Paths, with the same code on every system.
+   package main
+   
+   import (
+   	"fmt"
+   	"os"
+   	"path/filepath"
+   )
+   
+   func main() {
+   	for _, p := range []string{`C:\a\..\b/c.txt`, `\\host\share\x\..\..\y`, `C:x\y`, `/usr/../lib/x`, `..\a`, `nul.txt`} {
+   		fmt.Printf("%-24q volume %-14q clean %-20q dir %-16q abs %-5v local %v\n", p,
+   			filepath.VolumeName(p), filepath.Clean(p, context.temp), filepath.Dir(p, context.temp), filepath.IsAbs(p), filepath.IsLocal(p))
+   	}
+   	rel, err := filepath.Rel("a/b", "a/c/d", context.temp)
+   	fmt.Println(rel, err == nil, filepath.Join("a", "../b", "c"), filepath.SplitList(os.Getenv("LIST")))
+   	_ = os.Setenv("Some", "value")
+   	fmt.Printf("SOME=%q\n", os.Getenv("SOME"))
+   }
+
+   $ bin/varemara run paths
+   "C:\\a\\..\\b/c.txt"     volume ""             clean "C:\\a\\..\\b/c.txt" dir "C:\\a\\..\\b"   abs false local true
+   "\\\\host\\share\\x\\..\\..\\y" volume ""             clean "\\\\host\\share\\x\\..\\..\\y" dir "."              abs false local true
+   "C:x\\y"                 volume ""             clean "C:x\\y"             dir "."              abs false local true
+   "/usr/../lib/x"          volume ""             clean "/lib/x"             dir "/lib"           abs true  local false
+   "..\\a"                  volume ""             clean "..\\a"              dir "."              abs false local true
+   "nul.txt"                volume ""             clean "nul.txt"            dir "."              abs false local true
+   ../c/d true b/c []
+   SOME=""
+   exit code 0
+
+   $ bin/varemara run -target windows/amd64 paths
+   "C:\\a\\..\\b/c.txt"     volume "C:"           clean "C:\\b\\c.txt"       dir "C:\\b"          abs true  local false
+   "\\\\host\\share\\x\\..\\..\\y" volume "\\\\host\\share" clean "\\\\host\\share\\y" dir "\\\\host\\share\\" abs true  local false
+   "C:x\\y"                 volume "C:"           clean "C:x\\y"             dir "C:x"            abs false local false
+   "/usr/../lib/x"          volume ""             clean "\\lib\\x"           dir "\\lib"          abs false local false
+   "..\\a"                  volume ""             clean "..\\a"              dir ".."             abs false local false
+   "nul.txt"                volume ""             clean "nul.txt"            dir "."              abs false local false
+   ..\c\d true b\c [C:\a C:\b;c  D:\]
+   SOME="value"
+   exit code 0
+
+2. Arguments with every kind of quoting, a variable with letters outside ASCII:
+
+   // A program for Windows that writes its arguments and a variable, all of it with letters
+   // outside ASCII, and says which pages its console has (SPEC §23.2).
+   package main
+   
+   import (
+   	"fmt"
+   	"os"
+   )
+   
+   //vare:import kernel32.dll GetConsoleOutputCP
+   func outputPage() uint32
+   
+   //vare:import kernel32.dll GetConsoleCP
+   func inputPage() uint32
+   
+   func main() {
+   	for i, arg := range os.Args[1:] {
+   		fmt.Printf("%d %q\n", i, arg)
+   	}
+   	if err := os.Setenv("Größe", "ж 語"); err != nil {
+   		panic(err.Message)
+   	}
+   	fmt.Println(os.Getenv("GRÖßE"))
+   	// A program that a terminal runs has a console, whose pages are those of UTF-8.
+   	if out, in := outputPage(), inputPage(); out != 0 {
+   		fmt.Println("the pages of the console:", out, in)
+   	}
+   }
+
+   $ bin/varemara run -target windows/amd64 console -- 'a b' 'c"d\' 'x\\"y' Größe ''
+   0 "a b"
+   1 "c\"d\\"
+   2 "x\\\\\"y"
+   3 "Größe"
+   4 ""
+   ж 語
+   exit code 0
+
+3. Before: the compiler of step 48.2 builds no program for Windows that uses path/filepath.
+
+   $ bin/varemara-48.2 build -target windows/amd64 paths 2>&1 | head -5
+   std/path/filepath/path.vare:157:9: undefined: splitList
+   std/path/filepath/path.vare:188:9: undefined: join
+   std/path/filepath/path.vare:200:9: undefined: join
+   std/path/filepath/path.vare:240:13: undefined: abs
+   std/path/filepath/path.vare:279:5: undefined: sameWord
+   exit code 0
+
+4. Tests by the command, which starts them with Wine:
+
+   $ bin/varemara test -no-ledger -target windows/amd64 -v /repo/std/path/filepath 2>&1 | grep -- '^--- \|^ok\|^FAIL'
+   --- PASS: TestMatch (0.00s)
+   --- PASS: TestGlob (0.00s)
+   --- PASS: TestCVE202230632 (0.00s)
+   --- PASS: TestGlobError (0.00s)
+   --- PASS: TestGlobUNC (0.00s)
+   --- PASS: TestNonWindowsGlobEscape (0.00s)
+   --- PASS: TestMemory (0.00s)
+   --- PASS: TestNoMemory (0.00s)
+   --- PASS: TestClean (0.00s)
+   --- PASS: TestIsLocal (0.00s)
+   --- PASS: TestLocalize (0.00s)
+   --- PASS: TestFromAndToSlash (0.00s)
+   --- PASS: TestSplitList (0.00s)
+   --- PASS: TestSplit (0.00s)
+   --- PASS: TestJoin (0.00s)
+   --- PASS: TestExt (0.00s)
+   --- PASS: TestWalk (0.00s)
+   --- PASS: TestWalkDir (0.00s)
+   --- PASS: TestWalkUnreadable (0.00s)
+   --- PASS: TestWalkRootError (0.00s)
+   --- PASS: TestWalkSkipDirOnFile (0.00s)
+   --- PASS: TestWalkSkipAllOnFile (0.00s)
+   --- PASS: TestWalkFileError (0.00s)
+   --- PASS: TestBase (0.00s)
+   --- PASS: TestDir (0.00s)
+   --- PASS: TestIsAbs (0.00s)
+   --- PASS: TestAbs (0.00s)
+   --- PASS: TestAbsEmptyString (0.00s)
+   --- PASS: TestRel (0.00s)
+   --- PASS: TestVolumeName (0.00s)
+   --- PASS: TestBug3486 (0.00s)
+   --- PASS: TestIssue51617 (0.00s)
+   --- PASS: TestEscaping (0.00s)
+   --- PASS: TestWindowsEvalSymlinks (0.00s)
+   --- PASS: TestEvalSymlinksCanonicalNames (0.00s)
+   --- PASS: TestDriveLetterInEvalSymlinks (0.00s)
+   --- PASS: TestToNorm (0.00s)
+   --- PASS: TestIssue52476 (0.00s)
+   --- PASS: TestAbsWindows (0.00s)
+   --- PASS: TestReservedNameWithEnding (0.00s)
+   --- PASS: TestMatchWindows (0.00s)
+   --- PASS: TestWindowsErrors (0.00s)
+   --- PASS: TestWindowsGlob (0.00s)
+   --- PASS: TestEvalSymlinks (0.00s)
+   --- PASS: TestEvalSymlinksIsNotExist (0.00s)
+   --- PASS: TestIssue13582 (0.00s)
+   --- PASS: TestRelativeSymlinkToAbsolute (0.00s)
+   --- PASS: TestIssue29372 (0.00s)
+   --- PASS: TestEvalSymlinksAboveRoot (0.00s)
+   --- PASS: TestEvalSymlinksAboveRootChdir (0.00s)
+   --- PASS: TestEvalSymlinksTooManyLinks (0.00s)
+   --- PASS: TestWalkSymlinkRoot (0.00s)
+   --- PASS: TestWalkSymlink (0.00s)
+   --- PASS: TestWholeOfDirectories (0.00s)
+   ok  	path/filepath
+   exit code 0
+
+   $ bin/varemara test -no-ledger -target windows/amd64 -v -run CmdArgs /repo/std/os 2>&1 | grep -v '^=== '
+   backend: c
+   --- PASS: TestCmdArgs (0.00s)
+   PASS
+   ok  	os
+   exit code 0
+
+   $ bin/varemara test -no-ledger -target windows/amd64 -v -run VariablesWindows /repo/std/os 2>&1 | grep -v '^=== '
+   backend: c
+   --- PASS: TestVariablesWindows (0.00s)
+   PASS
+   ok  	os
+   exit code 0
+
+5. The tests of the repository; TestWindowsConsole starts the program console in a terminal:
+
+   $ go test ./internal/e2e -run "TestWindowsPackages|TestWindowsConsole|TestWindows/(arguments|programs)" -v
+   The programs of M3 to M12 that step 48.2 left out for want of path/filepath:
+           --- PASS: TestWindows/programs/11.27-config (23.42s)
+           --- PASS: TestWindows/programs/11.27-words (19.69s)
+       --- PASS: TestWindows/arguments (15.86s)
+   --- PASS: TestWindowsConsole (26.41s)
+   --- PASS: TestWindowsPackages (1866.64s)
+       --- PASS: TestWindowsPackages/path/filepath/ (65.48s)
+       --- PASS: TestWindowsPackages/os/Windows (63.62s)
+       --- PASS: TestWindowsPackages/os/Root (414.80s)
+       --- PASS: TestWindowsPackages/os/Symlink (157.87s)
+       --- PASS: TestWindowsPackages/os/Read (202.75s)
+       --- PASS: TestWindowsPackages/os/Remove (398.09s)
+       --- PASS: TestWindowsPackages/os/Positions (72.78s)
+       --- PASS: TestWindowsPackages/os/Chmod (143.32s)
+       --- PASS: TestWindowsPackages/os/Mkdir (220.64s)
+       --- PASS: TestWindowsPackages/os/Seek (52.91s)
+       --- PASS: TestWindowsPackages/os/CmdArgs (64.33s)
+
+6. The breakages: the code is broken in one place at a time, and the tests run:
+
+   - two quotes between two quotes: noticed by TestCmdArgs | args_windows_test.vare:77: " \"\"\"" is split into [""], want ["\""] (118 s)
+   - backslashes in front of a quote: noticed by TestCmdArgs | args_windows_test.vare:77: " \\\"123\\\"" is split into ["\\\"123\\\""], want ["\"123\""] (131 s)
+   - a program's arguments lose the zero behind them: noticed by TestWindows/arguments | windows_test.go:99: timeout -k 5 600 /scratch/tmp/TestWindows61471214/001/varemara run  (78 s)
+   - capital letters in the name of a variable: noticed by TestVariablesWindows | args_windows_test.vare:93: after Setenv("Varemara_Größe", "one") "VAREMARA_GRÖßE" is "" (120 s)
+   - other letters than ASCII in the name of a variable: noticed by TestVariablesWindows | args_windows_test.vare:93: after Setenv("Varemara_Größe", "one") "VAREMARA_GRÖßE" is "" (123 s)
+   - the console keeps its page: noticed by TestWindowsConsole | windows_test.go:167: the console shows "\x1b[?25l╨╢ Φ¬₧\r\r\n\x1b[?25h\x1b[?25lthe pages of the console: 437 437\r\r\n\x1b[?25h", which has no "ж 語" (77 s)
+   - the reserved names: noticed by TestReservedNameWithEnding | path_windows_test.vare:291: IsLocal("prn.") = true, and its whole path is "\\\\.\\prn" (56 s)
+   - a reserved name with an ending: noticed by TestReservedNameWithEnding | path_windows_test.vare:291: IsLocal("COM¹.txt") = false, and its whole path is "Z:\\home\\dev\\ai-projects\\github-projects\\varemara\\.git\\m26-work\ (56 s)
+   - a path that becomes one with a drive: noticed by TestClean | path_test.vare:139: Clean(".\\c:") = "c:", want ".\\c:" (93 s)
+   - a volume with .. in it: noticed by TestVolumeName | path_test.vare:1430: VolumeName("\\\\..\\..\\a")="\\\\..\\..", want "" (126 s)
+   - the drive of a path is no part of its volume: noticed by TestVolumeName | path_test.vare:1430: VolumeName("c:/foo/bar")="", want "c:" (81 s)
+   - C: is searched as C:: noticed by TestWindowsGlob | path_windows_test.vare:346: Glob("C:*") returns ["C:\\Program Files" "C:\\Program Files (x86)" "C:\\ProgramData" "C:\\users" "C:\\windows"], but ["C:a (111 s)
+   - a backslash escapes in a pattern: noticed by TestMatchWindows | path_windows_test.vare:315: Match("x[\\]", "x\\") = false, syntax error in pattern (52 s)
+   - a list with quotes: noticed by ../bw.sh path/filepath 'SplitList' (110 s)
+   - a path that starts with a separator is local: noticed by TestIsLocal | path_test.vare:232: IsLocal("/") = true, want false (105 s)
+   
+   All 15 are noticed.

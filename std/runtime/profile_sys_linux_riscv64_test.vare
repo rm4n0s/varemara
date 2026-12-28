@@ -1,0 +1,160 @@
+// The walk of the frames of a CPU profile on RISC-V (step 47.4, profile_hosted_riscv64.vare),
+// tried in every state that a function can be in when a signal comes, without a
+// signal, as profile_amd64_test.vare does for x86-64: the registers, the stack and
+// the code are made here. The file is for the layer of the system calls: the walk is
+// the same over a C library, but reads the memory with process_vm_readv there, which
+// the emulator that runs these tests does not have.
+
+package runtime_test
+
+import (
+	"runtime"
+	"testing"
+	"unsafe"
+)
+
+const profileReadsFramesInEmulator = true
+
+// The code of three functions: the instructions of their two ends as the backends
+// write them, and a nop for every other one.
+var (
+	// addi sp, sp, -16; sd ra, [sp + 8]; sd s0, [sp]; addi s0, sp, 16; addi sp, sp, -32; nop;
+	// ld ra, [s0 - 8]; mv t3, s0; ld s0, [s0 - 16]; mv sp, t3; ret
+	plainCode = [...]uint32{0xff010113, 0x00113423, 0x00813023, 0x01010413, 0xfe010113, 0x00000013,
+		0xff843083, 0x00040e13, 0xff043403, 0x000e0113, 0x00008067}
+	// mv t3, sp; andi sp, sp, -32; addi sp, sp, -32; sd ra, [sp + 24]; sd s0, [sp + 16]; sd t3, [sp + 8];
+	// addi s0, sp, 32; lui t2, 1; addi t2, t2, 0; sub sp, sp, t2; nop;
+	// ld ra, [s0 - 8]; ld t3, [s0 - 24]; ld s0, [s0 - 16]; mv sp, t3; ret
+	largeCode = [...]uint32{0x00010e13, 0xfe017113, 0xfe010113, 0x00113c23, 0x00813823, 0x01c13423,
+		0x02010413, 0x000013b7, 0x00038393, 0x40710133, 0x00000013,
+		0xff843083, 0xfe843e03, 0xff043403, 0x000e0113, 0x00008067}
+	// The first and the last instruction of a function of C, whose return has 2 bytes:
+	// addi sp, sp, -16; three nops; nop; ret and half of a nop
+	shortCode  = [...]uint32{0xff010113, 0x13, 0x13, 0x13, 0x13, 0x00018082}
+	callerCode [16]uint32
+)
+
+// Where the registers are in the ucontext_t that the system gives a handler of a
+// signal on Linux on RISC-V: 176 bytes, the place of the code, and x1 to x31.
+const (
+	ucPlace = 176
+	ucRA    = ucPlace + 8
+	ucStack = ucPlace + 2*8
+	ucS0    = ucPlace + 8*8
+
+	maxDepth = runtime.ProfileMaxDepth
+)
+
+// A state is what the system gives a handler of what the thread was doing.
+type state struct {
+	pc, s0, sp, ra uintptr
+}
+
+// walk runs the walk for the state with the functions, and returns the number of
+// the frames and their addresses.
+func (s state) walk(funcs []runtime.ProfileFunc) [maxDepth + 1]uintptr {
+	var uc [60]uintptr
+	uc[ucPlace/8], uc[ucRA/8], uc[ucStack/8], uc[ucS0/8] = s.pc, s.ra, s.sp, s.s0
+	var pcs [maxDepth]uintptr
+	n := runtime.ProfileWalk(funcs, unsafe.Pointer(&uc), pcs[:])
+	var out [maxDepth + 1]uintptr
+	out[0] = uintptr(n)
+	copy(out[1:], pcs[:n])
+	return out
+}
+
+// codeTable makes the table of the functions, sorted by address: the three codes, and
+// a function of no code that the return addresses point into.
+func codeTable() []runtime.ProfileFunc {
+	funcs := make([]runtime.ProfileFunc, 4)
+	for i, addr := range [...]unsafe.Pointer{unsafe.Pointer(&plainCode), unsafe.Pointer(&largeCode), unsafe.Pointer(&shortCode), unsafe.Pointer(&callerCode)} {
+		funcs[i] = runtime.ProfileFunc{Addr: addr, Name: "f"}
+	}
+	for i := 1; i < len(funcs); i++ {
+		for j := i; j > 0 && uintptr(funcs[j-1].Addr) > uintptr(funcs[j].Addr); j-- {
+			funcs[j-1], funcs[j] = funcs[j], funcs[j-1]
+		}
+	}
+	return funcs
+}
+
+// covers: VR-2383 VR-3417
+func TestProfileWalkStates(t *testing.T) {
+	funcs := codeTable()
+	defer free(funcs)
+	caller := uintptr(unsafe.Pointer(&callerCode))
+	// The stack above the function that was interrupted, from the lowest address up.
+	// A frame is found by the address behind it: the two words below that are the s0 of
+	// the caller and the address that the function returns to.
+	var stack [16]uintptr
+	behind := func(i int) uintptr { return uintptr(unsafe.Pointer(&stack[0])) + uintptr(i)*8 }
+	stack[2], stack[3] = behind(8), caller+8   // the frame of the function, behind word 4
+	stack[6], stack[7] = behind(12), caller+16 // the one of its caller, behind word 8
+	stack[10], stack[11] = 0, caller+24        // and the first one of the thread, behind word 12: the walk ends at its 0
+
+	// With the frame, s0 is that of the function, and ra may have anything: another call
+	// was there. Without it, both registers have what the caller gave.
+	with := state{s0: behind(4), sp: behind(0), ra: 1}
+	without := state{s0: behind(8), sp: behind(4), ra: caller + 8}
+	for _, tt := range []struct {
+		name  string
+		code  unsafe.Pointer
+		size  int
+		first int // the first instruction that has the frame
+		last  int // the last one that has it
+	}{
+		{"plain", unsafe.Pointer(&plainCode), len(plainCode), 4, 8},
+		{"large", unsafe.Pointer(&largeCode), len(largeCode), 7, 13},
+		{"short", unsafe.Pointer(&shortCode), len(shortCode), 4, 4},
+	} {
+		for i := range tt.size {
+			s := without
+			if i >= tt.first && i <= tt.last {
+				s = with
+			}
+			s.pc = uintptr(tt.code) + uintptr(i)*4
+			got := s.walk(funcs)
+			if got[0] != 3 || got[1] != s.pc || got[2] != caller+8 || got[3] != caller+16 {
+				t.Errorf("%s, instruction %d: %d frames %v", tt.name, i, got[0], got[1:1+got[0]])
+			}
+		}
+	}
+
+	// Code that is in no function of the table and has no frame, as that of the C library:
+	// ra is in the table. One that has called another function has a frame like the others.
+	s := without
+	s.pc = 1 << 40
+	if got := s.walk(funcs); got[0] != 3 || got[2] != caller+8 || got[3] != caller+16 {
+		t.Errorf("code without a frame: %d frames %v", got[0], got[1:1+got[0]])
+	}
+	s = with
+	s.pc = 1 << 40
+	if got := s.walk(funcs); got[0] != 3 || got[2] != caller+8 || got[3] != caller+16 {
+		t.Errorf("other code with a frame: %d frames %v", got[0], got[1:1+got[0]])
+	}
+}
+
+// A frame that cannot be read ends the walk, and so does one that is not above the
+// last, or that has no place in the program.
+func TestProfileWalkStops(t *testing.T) {
+	funcs := codeTable()
+	defer free(funcs)
+	body := uintptr(unsafe.Pointer(&plainCode)) + 5*4
+	if got := (state{pc: body, s0: 24}).walk(funcs); got[0] != 1 {
+		t.Errorf("a frame at no address: %d frames", got[0])
+	}
+	var loop [2]uintptr
+	loop[0] = uintptr(unsafe.Pointer(&loop)) + 16
+	loop[1] = uintptr(unsafe.Pointer(&callerCode)) + 4
+	if got := (state{pc: body, s0: loop[0]}).walk(funcs); got[0] > 3 {
+		t.Errorf("a chain that goes round: %d frames", got[0])
+	}
+	var deep [maxDepth * 4]uintptr
+	for i := 0; i+4 <= len(deep); i += 2 {
+		deep[i] = uintptr(unsafe.Pointer(&deep[i+2])) + 16
+		deep[i+1] = uintptr(unsafe.Pointer(&callerCode)) + 4
+	}
+	if got := (state{pc: body, s0: uintptr(unsafe.Pointer(&deep)) + 16}).walk(funcs); got[0] != maxDepth {
+		t.Errorf("a stack of 128 frames: %d frames", got[0])
+	}
+}

@@ -1,0 +1,45 @@
+/* A test loads this into every process of Wine that it starts (LD_PRELOAD). The server of
+   Wine and the programs of C:\windows, which Wine starts by itself, get a file of their own
+   for their standard error output, <VAREMARA_WINE_STDERR>/<pid>.<time>, with their command
+   line first. The program under test keeps the output that it was given: what stands there
+   is its own. */
+#define _GNU_SOURCE
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+__attribute__((constructor)) static void separate(void) {
+    const char *dir = getenv("VAREMARA_WINE_STDERR");
+    int from = dir != NULL ? open("/proc/self/cmdline", O_RDONLY) : -1;
+    if (from < 0) {
+        return;
+    }
+    char command[1024], name[4096];
+    ssize_t n = read(from, command, sizeof command - 2);
+    close(from);
+    if (n <= 0) {
+        return;
+    }
+    for (ssize_t i = 0; i < n; i++) {
+        command[i] = command[i] == 0 ? ' ' : command[i];
+    }
+    command[n] = '\n';
+    command[n + 1] = 0;
+    if (strstr(command, "wineserver") == NULL && (strstr(command, "/wine") == NULL || strstr(command, "C:\\windows\\") == NULL)) {
+        return;
+    }
+    struct timespec now;
+    clock_gettime(CLOCK_REALTIME, &now);
+    snprintf(name, sizeof name, "%s/%d.%ld", dir, (int)getpid(), now.tv_nsec);
+    int to = open(name, O_WRONLY | O_CREAT | O_APPEND, 0600);
+    if (to < 0) {
+        return;
+    }
+    if (write(to, command, (size_t)n + 1) == n + 1) {
+        dup2(to, 2);
+    }
+    close(to);
+}

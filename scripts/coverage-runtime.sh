@@ -78,7 +78,7 @@ one() {
 	sanitize) flags="-backend c -cc $keep/gcc-recover -sanitize" ;;
 	esac
 	# The path of a Unix socket has room for 108 bytes, so the directory has a short name.
-	work=$(mktemp -d "$short/r.XXXXXX") || return 0
+	work=$(mktemp -d "$short/r.XXXXXX") || { echo "FAILED $way $kind $name: cannot create work directory"; return 1; }
 	export TMPDIR=$work XDG_CACHE_HOME=$work/cache VAREMARA_TEST_DENY=$keep/deny
 	case $kind in
 	run)
@@ -157,13 +157,22 @@ one() {
 		fi
 		;;
 	esac
-	: > "$out/$key.done"
 	rm -rf "$work"
 }
 
 if [ "${1:-}" = -one ]; then
-	one "$2" "$3" "$4"
-	exit 0
+	# A failed or interrupted case must never create a reusable checkpoint.
+	key=$3-${4//\//__}
+	marker=$keep/$2/$key.done
+	[ ! -f "$marker" ] || exit 0
+	rm -f "$keep/$2/${key// /-}."*.prof
+	result=$(one "$2" "$3" "$4")
+	code=$?
+	[ -z "$result" ] || printf '%s\n' "$result"
+	if [ "$code" = 0 ] && [[ $result != *FAILED* && $result != *"no profile"* ]]; then
+		: > "$marker" || exit 1
+	fi
+	exit "$code"
 fi
 
 keep="" from=0 jobs=2 list=$repo/docs/qualification/uncovered.tsv write=0 only=""
@@ -247,6 +256,7 @@ plan() {
 	while read -r a b c; do printf '%s\0%s\0%s\0' "$a" "$b" "$c"; done < "$work/plan" |
 		xargs -0 -n 3 -P "$jobs" "$0" -one |
 		tee -a "$work/said"
+	[[ "${PIPESTATUS[*]}" = "0 0 0" ]] || exit 2
 done
 broken=0
 ! grep -q '^FAILED ' "$work/said" || broken=1

@@ -71,18 +71,29 @@ if [ "$(count_lines <"$work/found")" -ne "$(count_lines <"$work/packages")" ]; t
 	exit 2
 fi
 
-# The column is the fifth from the end: it, unsafe, the outcomes, the rule, and
-# what stands behind the last bar.
-awk -F'|' -v OFS='|' '
+# Find the column by its heading so target columns can be added independently.
+awk -F'|' -v OFS='|' -v before="$work/before" -v after="$work/after" '
 	NR == FNR { split($0, a, "\t"); said[a[1]] = a[2]; next }
+	/^\| Package \|/ {
+		for (i = 1; i <= NF; i++) {
+			if ($i == " Safety profile ") profile = i
+		}
+	}
 	/^\| `[^`]*` \| .*`VL-[0-9]*`: / {
+		if (!profile || profile >= NF) {
+			print "profile-std.sh: cannot find the Safety profile column" > "/dev/stderr"
+			exit 2
+		}
 		split($2, name, "`")
-		if (name[2] in said) $(NF-4) = " " said[name[2]] " "
+		if (name[2] in said) {
+			print "|" $2 "|" $profile "|" > before
+			$profile = " " said[name[2]] " "
+			print "|" $2 "|" $profile "|" > after
+		}
 	}
 	{ print }' "$work/found" "$readme" >"$work/readme"
 if [ $check = 1 ]; then
-	diff <(sed -n 's/^\(| `[^`]*`\) | .* | \([^|]*\) | [^|]* | [^|]* | `VL-.*/\1 | \2 |/p' "$readme") \
-		<(sed -n 's/^\(| `[^`]*`\) | .* | \([^|]*\) | [^|]* | [^|]* | `VL-.*/\1 | \2 |/p' "$work/readme") && exit 0
+	diff "$work/before" "$work/after" && exit 0
 	echo "profile-std.sh: the column \"Safety profile\" of $readme is another one: run scripts/profile-std.sh" >&2
 	exit 1
 fi

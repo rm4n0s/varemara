@@ -112,10 +112,10 @@ func TestREADME(t *testing.T) {
 	}
 }
 
-// outcomesCell is the cell "Outcomes" of a row of the table of the packages, the one
-// before the last, which is the rule of the package (SPEC §22.2): the number of
-// outcomes of the package, or "none".
-var outcomesCell = regexp.MustCompile("(?m)^\\| `([^`|]+)` \\|.* \\| (none|[0-9]+) \\| `VL-[0-9]{4}`: [^|]* \\|$")
+// outcomesCell is the cell "Outcomes" of a row of the table of the packages: the number of
+// outcomes of the package, or "none". Behind it stand the cells of the targets, and the last
+// one, which is the rule of the package (SPEC §22.2).
+var outcomesCell = regexp.MustCompile("(?m)^\\| `([^`|]+)` \\|.* \\| (none|[0-9]+) \\|(?: [^|]* \\|)* `VL-[0-9]{4}`: [^|]* \\|$")
 
 // libraryRows returns the packages of the table of std/README.md, with the cell of
 // outcomes of each row.

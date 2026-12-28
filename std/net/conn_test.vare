@@ -54,6 +54,9 @@ func makePair(t *testing.T, kind string) (Conn, Conn) {
 // connections are closed.
 func eachConn(t *testing.T, f func(t *testing.T, c1, c2 Conn, s *servers)) {
 	for _, kind := range connKinds {
+		if !systemHas(kind) {
+			continue
+		}
 		t.Run(kind, func(t *testing.T) {
 			if kind == "unixpacket" && !unixPacketTestSupported {
 				t.Log("unixpacket is unsupported on this system")
@@ -776,7 +779,11 @@ func TestBuffersWriteToFile(t *testing.T) {
 		t.Fatalf("WriteTo: %v", err)
 	}
 	n, ok := err.Int("written")
-	if pipeWriteCountsPartial {
+	if windows {
+		if !ok || n >= int64(len(data)) {
+			t.Fatalf("written: %d, want less than %d", n, len(data))
+		}
+	} else if pipeWriteCountsPartial {
 		if !ok || n < read-3 || n >= int64(len(data)) {
 			t.Fatalf("written: %d, want at least %d and less than %d", n, read-3, len(data))
 		}

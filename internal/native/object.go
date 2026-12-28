@@ -34,7 +34,7 @@ func CompileUnit(p *lower.Program, assumed cpu.Features, linking func()) (*obj.U
 	return CompileUnitWith(p, Options{CPU: assumed, Linking: linking})
 }
 
-// CompileUnitWith is CompileUnit with the options that a unit has: ARM64, CPU,
+// CompileUnitWith is CompileUnit with the options that a unit has: ARM64, Windows, CPU,
 // Debug, Checked, Rules and Linking.
 func CompileUnitWith(p *lower.Program, opts Options) (*obj.Unit, error) {
 	l := newLinker()
@@ -72,7 +72,7 @@ func (l *linker) asUnit() *obj.Unit {
 		obj.Data:   {Name: obj.Data.String(), Data: l.img.Data, Align: l.align(obj.Data), Writes: true},
 		obj.BSS:    {Name: obj.BSS.String(), Zeros: l.img.BSS, Align: l.align(obj.BSS), Writes: true},
 	}}
-	if len(l.fixups[obj.ROData]) > 0 {
+	if len(l.fixups[obj.ROData]) > 0 && !l.windows { // which writes to every section when it loads a program
 		u.Sections[obj.ROData].Name, u.Sections[obj.ROData].Writes = relRO, true
 	}
 
@@ -107,6 +107,7 @@ var relocKinds = [...]obj.RelocKind{
 	fix.Rel32: obj.RelocPC32, fix.Abs64: obj.RelocAbs64, fix.Abs32: obj.RelocAbs32,
 	fix.Call26: obj.RelocCall26, fix.Jump26: obj.RelocJump26, fix.Page21: obj.RelocPage21, fix.Add12: obj.RelocAdd12,
 	fix.Mem8: obj.RelocMem8, fix.Mem16: obj.RelocMem16, fix.Mem32: obj.RelocMem32, fix.Mem64: obj.RelocMem64, fix.Mem128: obj.RelocMem128,
+	fix.PairCall: obj.RelocPairCall, fix.PairI: obj.RelocPairLoad, fix.PairS: obj.RelocPairStore,
 }
 
 func relocKind(f fix.Fixup) obj.RelocKind {
@@ -164,8 +165,11 @@ func Join(units ...*obj.Unit) (*obj.Unit, error) {
 // links (SPEC §14.3).
 func AsmUnit(o *asm.Object) *obj.Unit {
 	u := &obj.Unit{}
-	if o.Processor == asm.ARM64 {
+	switch o.Processor {
+	case asm.ARM64:
 		u.Machine = obj.ARM64
+	case asm.RISCV64:
+		u.Machine = obj.RISCV64
 	}
 	for _, s := range o.Sections {
 		out := obj.UnitSection{Name: s.Name, Data: s.Data, Align: uint64(s.Align), Code: s.Code, Writes: !s.Code && s.Name != obj.ROData.String() && !obj.IsNote(s.Name)}

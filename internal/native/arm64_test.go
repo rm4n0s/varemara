@@ -1,14 +1,9 @@
 package native
 
 import (
-	"bytes"
 	"encoding/binary"
 	"fmt"
 	mathbits "math/bits"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -18,21 +13,9 @@ import (
 	"github.com/rm4n0s/varemara/internal/asm"
 	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/obj"
-	"github.com/rm4n0s/varemara/internal/source"
 )
 
-// emulator returns the command that runs a program for arm64, with nothing in it
-// on such a machine, and false when this machine runs none.
-func emulator() ([]string, bool) {
-	if runtime.GOOS == "linux" && runtime.GOARCH == "arm64" {
-		return nil, true
-	}
-	qemu, err := exec.LookPath("qemu-aarch64-static")
-	return []string{qemu}, err == nil
-}
-
-// startARM64 is what imageOf writes for x86-64: it makes a zero context, starts the
-// packages, and writes the results from 0 to n-1 to the standard output.
+// startARM64 is emulated.start for arm64.
 func startARM64(prog *lower.Program, n int) string {
 	var inits strings.Builder
 	for _, f := range prog.Inits {
@@ -72,82 +55,14 @@ start:
 `, room, inits.String(), n&0xffff, n>>16, room-16, room-16)
 }
 
-// assembleARM64 returns the object of a source for arm64.
-func assembleARM64(t *testing.T, src string) *asm.Object {
-	t.Helper()
-	set := source.NewSet()
-	var diags source.Diagnostics
-	o := asm.AssembleFor(asm.ARM64, set.Add(&source.File{Name: "start.s", Content: []byte(src)}), &diags)
-	if o == nil {
-		t.Fatal(diags.List()[0].Msg)
-	}
-	return o
-}
-
-// imageARM64 compiles the program for arm64, with the start given in assembly.
-func imageARM64(t *testing.T, prog *lower.Program, start string) *obj.Image {
-	t.Helper()
-	img, err := compile(prog, Objects{Runtime: []*asm.Object{assembleARM64(t, start)}}, Options{ARM64: true, Entry: "start"}, 2, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return img
-}
-
-// runARM64 runs the image and returns what it wrote and its exit code.
-func runARM64(t *testing.T, command []string, img *obj.Image) ([]byte, int) {
-	t.Helper()
-	out, _, code := startOnARM64(t, command, img)
-	return out, code
-}
-
-// startOnARM64 runs the image with the arguments given and returns what it wrote to
-// the standard output, and to the one for errors, and its exit code.
-func startOnARM64(t *testing.T, command []string, img *obj.Image, args ...string) (stdout []byte, stderr string, code int) {
-	t.Helper()
-	var buf bytes.Buffer
-	if err := obj.WriteExecutable(&buf, img, obj.ExeOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	name := filepath.Join(t.TempDir(), "program")
-	if err := os.WriteFile(name, buf.Bytes(), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	words := slices.Concat([]string{"-k", "5", "60"}, command, []string{name}, args)
-	cmd := exec.Command("timeout", words...)
-	var out, errs bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &errs
-	if err := cmd.Run(); cmd.ProcessState == nil {
-		t.Fatal(err)
-	}
-	return out.Bytes(), errs.String(), cmd.ProcessState.ExitCode()
-}
-
-// sameOnARM64 compiles the program of results for arm64 too, when this machine can
-// run one: the results are those of x86-64, which the test compares with what it
-// wants.
-func sameOnARM64(t *testing.T, src string, want []int64) {
-	t.Helper()
-	if _, ok := emulator(); !ok {
-		t.Log("there is no qemu-aarch64-static: the program does not run for arm64")
-		return
-	}
-	bad := 0
-	for i, got := range resultsARM64(t, lowered(t, src), len(want), "") {
-		if w := want[i]; got != w {
-			if bad++; bad <= 20 {
-				t.Errorf("arm64: the result %d is %d, and on x86-64 %d", i, got, w)
-			}
-		}
-	}
-}
-
 // TestARM64Frames runs functions whose frames and whose jumps need the longer forms
 // of the instructions: more than 4 KB of variables, more arguments on the stack than
 // a pair of registers reaches, an alignment of 32 bytes, and a loop that is longer
 // than a jump on a condition.
 // covers native-arm64: VR-3338
-func TestARM64Frames(t *testing.T) {
+func TestARM64Frames(t *testing.T) { testFrames(t, onARM64) }
+
+func testFrames(t *testing.T, on emulated) {
 	many := func(n int, format, between string) string {
 		list := make([]string, n)
 		for i := range list {
@@ -176,7 +91,7 @@ func TestARM64Frames(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := resultsARM64(t, lowered(t, "package main\n\n"+tt.src+"\n"), len(tt.want), ""); !slices.Equal(got, tt.want) {
+			if got := on.results(t, lowered(t, "package main\n\n"+tt.src+"\n"), len(tt.want), ""); !slices.Equal(got, tt.want) {
 				t.Errorf("got  %d\nwant %d", got, tt.want)
 			}
 		})
@@ -195,28 +110,11 @@ func funcOf(t *testing.T, prog *lower.Program, name string) *lower.Func {
 	return nil
 }
 
-// resultsARM64 returns the n results of the program, whose start may have more
-// assembly behind it.
-func resultsARM64(t *testing.T, prog *lower.Program, n int, more string) []int64 {
-	t.Helper()
-	command, ok := emulator()
-	if !ok {
-		t.Skip("qemu-aarch64-static is not installed")
-	}
-	out, code := runARM64(t, command, imageARM64(t, prog, startARM64(prog, n)+more))
-	if code != 0 || len(out) != 8*n {
-		t.Fatalf("the program ended with %d after %d of %d results", code, len(out)/8, n)
-	}
-	list := make([]int64, n)
-	for i := range list {
-		list[i] = int64(binary.LittleEndian.Uint64(out[8*i:]))
-	}
-	return list
-}
-
 // TestARM64Zero reads a variable that nothing was written to, on a stack that was
 // used before: every byte of it is zero.
-func TestARM64Zero(t *testing.T) {
+func TestARM64Zero(t *testing.T) { testZero(t, onARM64) }
+
+func testZero(t *testing.T, on emulated) {
 	const size = 203
 	prog := lowered(t, `package main
 
@@ -237,7 +135,7 @@ func result(i int) int { return dirty() + clean(i) }
 	f.Locals = []*lower.Local{a}
 	at := &lower.IndexOf{X: &lower.LocalRef{Local: a}, Index: &lower.Load{X: &lower.LocalRef{Local: f.Params[1]}}}
 	f.Body = []lower.Stmt{&lower.Return{Value: &lower.Convert{To: lower.IntType, X: &lower.Load{X: at}}}}
-	for i, got := range resultsARM64(t, prog, size, "") {
+	for i, got := range on.results(t, prog, size, "") {
 		if got != 255 {
 			t.Errorf("the byte %d is %d", i, got-255)
 		}
@@ -247,7 +145,9 @@ func result(i int) int { return dirty() + clean(i) }
 // TestARM64Calls has what the lowered form may ask of a call and the lowering does not
 // ask today: a large result that nobody takes, whose place is no variable, and a
 // function whose address needs work before the arguments do.
-func TestARM64Calls(t *testing.T) {
+func TestARM64Calls(t *testing.T) { testCalls(t, onARM64) }
+
+func testCalls(t *testing.T, on emulated) {
 	prog := lowered(t, `package main
 
 type large struct{ a [40]int }
@@ -291,7 +191,7 @@ func result(i int) int {
 		t.Fatalf("the function has %d calls, want 2 and more", calls)
 	}
 	f.Body = append([]lower.Stmt{&lower.Assign{Dst: &lower.LocalRef{Local: pointer}, Src: &lower.FuncAddr{Fn: add}}}, f.Body...)
-	if got, want := resultsARM64(t, prog, 3, ""), []int64{47, 65, 85}; !slices.Equal(got, want) {
+	if got, want := on.results(t, prog, 3, ""), []int64{47, 65, 85}; !slices.Equal(got, want) {
 		t.Errorf("got  %d\nwant %d", got, want)
 	}
 }
@@ -310,7 +210,7 @@ func result(i int) int {
 	return weigh(1+i, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1)
 }
 `)
-	got := resultsARM64(t, prog, 2, `
+	got := onARM64.results(t, prog, 2, `
 .global weigh
 weigh:
 	fcvtzs x9, d0
@@ -337,7 +237,9 @@ weigh:
 
 // TestARM64Bits runs the operations that stand for functions of math/bits, which no
 // program without the library has: they are put into the lowered form here.
-func TestARM64Bits(t *testing.T) {
+func TestARM64Bits(t *testing.T) { testBits(t, onARM64) }
+
+func testBits(t *testing.T, on emulated) {
 	values := []uint64{0, 1, 2, 3, 0x80, 0xffff, 1 << 31, 1<<32 + 6, 1 << 63, 1<<64 - 1, 0x123456789abcdef0}
 	var list []string
 	var want []int64
@@ -379,7 +281,7 @@ func result(i int) int64 {
 	put("length", func(p []lower.Expr) lower.Expr { return &lower.Unary{Op: lower.BitLen, X: p[0]} })
 	put("zeros", func(p []lower.Expr) lower.Expr { return &lower.Unary{Op: lower.TrailingZeros, X: p[0]} })
 	put("high", func(p []lower.Expr) lower.Expr { return &lower.Binary{Op: lower.MulHigh, X: p[0], Y: p[1]} })
-	got := resultsARM64(t, prog, len(want), "")
+	got := on.results(t, prog, len(want), "")
 	for i, w := range want {
 		if got[i] != w {
 			t.Errorf("operation %d of %#x is %d, want %d", i%3, values[i/3], got[i], w)
@@ -408,7 +310,7 @@ func TestARM64Errors(t *testing.T) {
 	} {
 		var objects Objects
 		if tt.start != "" {
-			objects.Runtime = []*asm.Object{assembleARM64(t, tt.start)}
+			objects.Runtime = []*asm.Object{onARM64.assemble(t, tt.start)}
 		}
 		_, err := Compile(tt.prog, objects, Options{ARM64: true, Entry: "start"})
 		appErr, ok := errors.FromError(err)
@@ -428,29 +330,43 @@ func TestARM64Errors(t *testing.T) {
 // test reads which instructions stand in the code.
 // covers native: VR-1575
 func TestARM64Atomics(t *testing.T) {
+	testAtomics(t, onARM64, orderedARM64, func(op lower.AtomicOp, _ string) string {
+		switch op {
+		case lower.AtomicLoad:
+			return "ldar"
+		case lower.AtomicStore:
+			return "stlr"
+		case lower.RegisterLoad, lower.RegisterStore:
+			return ""
+		}
+		return "ldaxr stlxr"
+	})
+}
+
+// testAtomics gets what reads the instructions of a function that keep an order, and
+// which ones they are for an operation on a type.
+func testAtomics(t *testing.T, on emulated, ordered func(t *testing.T, img *obj.Image, name string) string, order func(op lower.AtomicOp, typeName string) string) {
 	values := []int64{0, 1, -1, 7, 1<<31 - 1, -1 << 31, 1 << 31, 1<<32 - 1, 1 << 40, 1<<63 - 1, -1 << 63}
 	ops := []struct {
 		op   lower.AtomicOp
 		args int
 		// what the statement gives, and what is in memory after it
 		want func(cell, a, b int64) (int64, int64)
-		// the instructions that keep an order
-		order string
 	}{
-		{lower.AtomicLoad, 0, func(cell, _, _ int64) (int64, int64) { return cell, cell }, "ldar"},
-		{lower.RegisterLoad, 0, func(cell, _, _ int64) (int64, int64) { return cell, cell }, ""},
-		{lower.AtomicStore, 1, func(_, a, _ int64) (int64, int64) { return 0, a }, "stlr"},
-		{lower.RegisterStore, 1, func(_, a, _ int64) (int64, int64) { return 0, a }, ""},
-		{lower.AtomicSwap, 1, func(cell, a, _ int64) (int64, int64) { return cell, a }, "ldaxr stlxr"},
-		{lower.AtomicAdd, 1, func(cell, a, _ int64) (int64, int64) { return cell + a, cell + a }, "ldaxr stlxr"},
-		{lower.AtomicAnd, 1, func(cell, a, _ int64) (int64, int64) { return cell, cell & a }, "ldaxr stlxr"},
-		{lower.AtomicOr, 1, func(cell, a, _ int64) (int64, int64) { return cell, cell | a }, "ldaxr stlxr"},
+		{lower.AtomicLoad, 0, func(cell, _, _ int64) (int64, int64) { return cell, cell }},
+		{lower.RegisterLoad, 0, func(cell, _, _ int64) (int64, int64) { return cell, cell }},
+		{lower.AtomicStore, 1, func(_, a, _ int64) (int64, int64) { return 0, a }},
+		{lower.RegisterStore, 1, func(_, a, _ int64) (int64, int64) { return 0, a }},
+		{lower.AtomicSwap, 1, func(cell, a, _ int64) (int64, int64) { return cell, a }},
+		{lower.AtomicAdd, 1, func(cell, a, _ int64) (int64, int64) { return cell + a, cell + a }},
+		{lower.AtomicAnd, 1, func(cell, a, _ int64) (int64, int64) { return cell, cell & a }},
+		{lower.AtomicOr, 1, func(cell, a, _ int64) (int64, int64) { return cell, cell | a }},
 		{lower.AtomicCompareAndSwap, 2, func(cell, a, b int64) (int64, int64) {
 			if cell == a {
 				return 1, b
 			}
 			return 0, cell
-		}, "ldaxr stlxr"},
+		}},
 	}
 	types := map[string]func(int64) int64{
 		"int8": func(v int64) int64 { return int64(int8(v)) }, "uint16": func(v int64) int64 { return int64(uint16(v)) },
@@ -501,13 +417,13 @@ func TestARM64Atomics(t *testing.T) {
 				t.Fatalf("x86-64: the program ended with %d after %d of %d results", code, len(out)/8, total)
 			}
 			prog := program()
-			img := imageARM64(t, prog, startARM64(prog, 1))
+			img := on.image(t, prog, on.start(prog, 1))
 			for k, op := range ops {
-				if got := ordered(t, img, fmt.Sprintf("main_op%d", k)); got != op.order {
-					t.Errorf("%v: the instructions that keep an order are %q, want %q", op.op, got, op.order)
+				if got := ordered(t, img, fmt.Sprintf("main_op%d", k)); got != order(op.op, name) {
+					t.Errorf("%v: the instructions that keep an order are %q, want %q", op.op, got, order(op.op, name))
 				}
 			}
-			for i, got := range resultsARM64(t, program(), total, "") {
+			for i, got := range on.results(t, program(), total, "") {
 				k, c, a := i/(2*n*n), i/(2*n)%n, i/2%n
 				given, left := ops[k].want(cut(values[c]), cut(values[a]), cut(values[(a+c)%n]))
 				want := cut(given)
@@ -522,9 +438,9 @@ func TestARM64Atomics(t *testing.T) {
 	}
 }
 
-// ordered returns the names of the instructions of the function that watch a place or
+// orderedARM64 returns the names of the instructions of the function that watch a place or
 // keep an order (ldxr, ldaxr, stxr, stlxr, ldar and stlr of every width).
-func ordered(t *testing.T, img *obj.Image, name string) string {
+func orderedARM64(t *testing.T, img *obj.Image, name string) string {
 	t.Helper()
 	i := slices.IndexFunc(img.Symbols, func(s obj.Symbol) bool { return s.Name == name })
 	if i < 0 {

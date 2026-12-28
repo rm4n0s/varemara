@@ -538,7 +538,7 @@ func readFile(path *pathBuf) ([dynamic]byte, loadFail) {
 			break
 		}
 	}
-	if e == runtime.ENOENT {
+	if e == runtime.ENOENT || windows && e == runtime.ENOTDIR { // https://go.dev/issue/50248
 		return nil, loadFail{kind: loadNotExist}
 	}
 	if e != 0 {

@@ -1,0 +1,6 @@
+//vare:build !wasm32
+
+package syntax
+
+// heightLimit is maxHeight, which is Go's.
+const heightLimit = 1000

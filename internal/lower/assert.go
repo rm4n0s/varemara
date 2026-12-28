@@ -65,10 +65,10 @@ func (l *lowerer) typeAssert(e *ast.TypeAssertExpr, commaOk bool) []Expr {
 
 	if isInterface(T) {
 		l.addTarget(T)
-		result := l.newLocal("t", InterfaceType)
+		result := l.newLocal("t", l.InterfaceType)
 		rp := &LocalRef{Local: result}
 		if !commaOk {
-			found := l.callRuntime(l.runtimeFunc("assertItab", RawPtr, RawPtr, RawPtr, IntType), want, tab, l.placeArg())
+			found := l.callRuntime(l.runtimeFunc("assertItab", RawPtr, RawPtr, RawPtr, l.IntType), want, tab, l.placeArg())
 			l.assign(&FieldOf{X: rp, Index: 0}, found)
 			l.assign(&FieldOf{X: rp, Index: 1}, data)
 			result.Temp = true
@@ -87,7 +87,7 @@ func (l *lowerer) typeAssert(e *ast.TypeAssertExpr, commaOk bool) []Expr {
 	ok := &Binary{Op: Eq, X: typ, Y: want}
 	if !commaOk {
 		fail := l.block(func() {
-			l.callRuntime(l.runtimeFunc("panicAssert", nil, RawPtr, RawPtr, IntType), typ, want, l.placeArg())
+			l.callRuntime(l.runtimeFunc("panicAssert", nil, RawPtr, RawPtr, l.IntType), typ, want, l.placeArg())
 		})
 		l.emit(&If{At: pos, Cond: &Unary{Op: Not, X: ok}, Then: fail})
 		return []Expr{l.temp(l.heldValue(data, T))}
@@ -154,9 +154,9 @@ func (l *lowerer) typeSwitchStmt(s *ast.TypeSwitchStmt, label string) {
 		}
 	}
 
-	sel := l.newLocal("sel", IntType)
+	sel := l.newLocal("sel", l.IntType)
 	sp := &LocalRef{Local: sel}
-	l.assign(sp, intConst(fallback))
+	l.assign(sp, l.intConst(fallback))
 	found := l.newLabel()
 	itabs := make([]Expr, len(clauses)) // the Itab that the case of one interface type found
 	dispatch := l.block(func() {
@@ -177,7 +177,7 @@ func (l *lowerer) typeSwitchStmt(s *ast.TypeSwitchStmt, label string) {
 				}
 				found.Used = true
 				l.emit(&If{At: l.pos, Cond: cond, Then: []Stmt{
-					&Assign{At: l.pos, Dst: sp, Src: intConst(int64(i))},
+					&Assign{At: l.pos, Dst: sp, Src: l.intConst(int64(i))},
 					&Break{At: l.pos, Label: found},
 				}})
 			}
@@ -213,7 +213,7 @@ func (l *lowerer) typeSwitchStmt(s *ast.TypeSwitchStmt, label string) {
 					l.emit(&Break{At: at, Label: t.breakTo})
 				}
 			})
-			l.emit(&If{At: at, Cond: &Binary{Op: Eq, X: &Load{X: sp}, Y: intConst(int64(i))}, Then: body})
+			l.emit(&If{At: at, Cond: &Binary{Op: Eq, X: &Load{X: sp}, Y: l.intConst(int64(i))}, Then: body})
 		}
 	})
 	l.targets = l.targets[:len(l.targets)-1]
@@ -276,7 +276,7 @@ func (l *lowerer) equalFunc(d *typeDesc) {
 	}
 	a := &Local{Name: "a", Type: RawPtr}
 	b := &Local{Name: "b", Type: RawPtr}
-	fn.Params = []*Local{{Name: "ctx", Type: ContextPtr}, a, b}
+	fn.Params = []*Local{{Name: "ctx", Type: l.ContextPtr}, a, b}
 	l.startFunc(fn, nil)
 	l.names["a"], l.names["b"] = true, true
 	l.pos = source.NoPos
@@ -305,11 +305,11 @@ func (l *lowerer) hashFunc(d *typeDesc) {
 	fn := &Func{
 		Symbol:  d.global.Symbol + "_hash",
 		Name:    "hash(" + name + ")",
-		Result:  UintType,
+		Result:  Uint64Type,
 		HasBody: true,
 	}
 	p := &Local{Name: "p", Type: RawPtr}
-	fn.Params = []*Local{{Name: "ctx", Type: ContextPtr}, p}
+	fn.Params = []*Local{{Name: "ctx", Type: l.ContextPtr}, p}
 	l.startFunc(fn, nil)
 	l.names["p"] = true
 	l.pos = source.NoPos
@@ -335,13 +335,13 @@ func (l *lowerer) hashFunc(d *typeDesc) {
 // elements of an array are combined in their order. A value in an
 // interface is hashed by the function of its own type, in the runtime.
 func (l *lowerer) hash(p Place, t types.Type) Expr {
-	mix := func(x Expr) Expr { return l.callRuntime(l.runtimeFunc("hashInt", UintType, UintType), x) }
-	combine := l.runtimeFunc("hashCombine", UintType, UintType, UintType)
+	mix := func(x Expr) Expr { return l.callRuntime(l.runtimeFunc("hashInt", Uint64Type, Uint64Type), x) }
+	combine := l.runtimeFunc("hashCombine", Uint64Type, Uint64Type, Uint64Type)
 	switch u := t.Underlying().(type) {
 	case *types.Struct:
-		h := l.newLocal("h", UintType)
+		h := l.newLocal("h", Uint64Type)
 		hp := &LocalRef{Local: h}
-		l.assign(hp, &Const{Typ: UintType})
+		l.assign(hp, &Const{Typ: Uint64Type})
 		for i := 0; i < u.NumFields(); i++ {
 			if u.Field(i).Name() == "_" {
 				continue
@@ -352,31 +352,31 @@ func (l *lowerer) hash(p Place, t types.Type) Expr {
 		return l.temp(&Load{X: hp})
 
 	case *types.Array:
-		h := l.newLocal("h", UintType)
+		h := l.newLocal("h", Uint64Type)
 		hp := &LocalRef{Local: h}
-		i := l.newLocal("i", IntType)
+		i := l.newLocal("i", l.IntType)
 		ip := &LocalRef{Local: i}
-		l.assign(hp, &Const{Typ: UintType})
-		l.assign(ip, intConst(0))
+		l.assign(hp, &Const{Typ: Uint64Type})
+		l.assign(ip, l.intConst(0))
 		label := l.newLabel()
 		label.Used = true
 		pos := l.pos
 		body := l.block(func() {
-			l.emit(&If{At: pos, Cond: &Binary{Op: Ge, X: &Load{X: ip}, Y: intConst(u.Len())},
+			l.emit(&If{At: pos, Cond: &Binary{Op: Ge, X: &Load{X: ip}, Y: l.intConst(u.Len())},
 				Then: []Stmt{&Break{At: pos, Label: label}}})
 			x := l.hash(&IndexOf{X: p, Index: &Load{X: ip}}, u.Elem())
 			l.assign(hp, l.callRuntime(combine, &Load{X: hp}, x))
-			l.assign(ip, &Binary{Op: Add, X: &Load{X: ip}, Y: intConst(1)})
+			l.assign(ip, &Binary{Op: Add, X: &Load{X: ip}, Y: l.intConst(1)})
 		})
 		l.emit(&Loop{At: pos, Label: label, Body: body})
 		return l.temp(&Load{X: hp})
 
 	case *types.Interface:
-		return l.callRuntime(l.runtimeFunc("hashIface", UintType, RawPtr, RawPtr),
+		return l.callRuntime(l.runtimeFunc("hashIface", Uint64Type, RawPtr, RawPtr),
 			&Load{X: &FieldOf{X: p, Index: 0}}, &Load{X: &FieldOf{X: p, Index: 1}})
 	}
 	if isString(t) {
-		return l.callRuntime(l.runtimeFunc("hashString", UintType, StringType), &Load{X: p})
+		return l.callRuntime(l.runtimeFunc("hashString", Uint64Type, l.StringType), &Load{X: p})
 	}
 	if isComplex(p.Type()) {
 		// The real part, then the imaginary part, as the fields of a
@@ -386,9 +386,9 @@ func (l *lowerer) hash(p Place, t types.Type) Expr {
 			if part.Type() != Float64Type {
 				part = &Convert{To: Float64Type, X: part}
 			}
-			return l.callRuntime(l.runtimeFunc("hashFloat", UintType, Float64Type), part)
+			return l.callRuntime(l.runtimeFunc("hashFloat", Uint64Type, Float64Type), part)
 		}
-		h := l.callRuntime(combine, &Const{Typ: UintType}, float(complexRe))
+		h := l.callRuntime(combine, &Const{Typ: Uint64Type}, float(complexRe))
 		return l.callRuntime(combine, h, float(complexIm))
 	}
 	x := Expr(&Load{X: p})
@@ -397,21 +397,21 @@ func (l *lowerer) hash(p Place, t types.Type) Expr {
 		if lt.Bits != 64 {
 			x = &Convert{To: Float64Type, X: x}
 		}
-		return l.callRuntime(l.runtimeFunc("hashFloat", UintType, Float64Type), x)
+		return l.callRuntime(l.runtimeFunc("hashFloat", Uint64Type, Float64Type), x)
 	case *Int:
-		return mix(l.toUint(x))
+		return mix(l.toWord(Uint64Type, x))
 	case *Ptr:
-		return mix(&Convert{To: UintType, X: &Convert{To: RawPtr, X: x}})
+		return mix(&Convert{To: Uint64Type, X: &Convert{To: RawPtr, X: x}})
 	}
 	// A bool.
-	return mix(&Convert{To: UintType, X: x})
+	return mix(&Convert{To: Uint64Type, X: x})
 }
 
 // writeCallHash writes the bodies of runtime.callHash and of runtime.keyHash, which call
 // the function Hash of a description, as writeCallEqual does for Equal.
 func (l *lowerer) writeCallHash() {
-	l.writeCallOf("callHash", linkHash, UintType, 1)
-	l.writeCallOf("keyHash", linkKeyHash, UintType, 1)
+	l.writeCallOf("callHash", linkHash, Uint64Type, 1)
+	l.writeCallOf("keyHash", linkKeyHash, Uint64Type, 1)
 }
 
 // writeCallEqual writes the bodies of runtime.callEqual and of runtime.keyEqual, which
@@ -431,7 +431,7 @@ func (l *lowerer) writeCallOf(name, key string, result Type, n int) {
 		return // a runtime without it, in a test
 	}
 	params := []Type{RawPtr}
-	calls := &FuncPtr{Params: []Type{ContextPtr}, Result: result}
+	calls := &FuncPtr{Params: []Type{l.ContextPtr}, Result: result}
 	for i := 0; i < n; i++ {
 		params = append(params, RawPtr)
 		calls.Params = append(calls.Params, RawPtr)

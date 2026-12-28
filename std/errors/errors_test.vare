@@ -18,7 +18,7 @@ type Repo struct{}
 func (Repo) Save(text string) cant Exists {
 	fail Exists("it \"exists\"\n",
 		yes: true, no: false,
-		low: -9223372036854775808, high: 9223372036854775807, zero: 0,
+		low: int64(-9223372036854775808), high: int64(9223372036854775807), zero: 0,
 		whole: 2.0, part: -0.25, big: 1e300, small: 1e-7,
 		text: text, empty: "",
 		own: Repo.Save.Exists)

@@ -1,0 +1,43 @@
+//vare:build wordsize32
+
+package runtime
+
+// The structs that a block of the runtime starts with, or that follow one another
+// in it, for a processor whose word has 32 bits (SPEC §21). They are those
+// of words64.vare, and stand at a multiple of 8 like the Value that may follow them,
+// which has a number of 64 bits: the field align sees to that, and has no size.
+
+// A panicNumber is a number of a check in a Panic. The index of an int64 may be larger
+// than every int.
+type panicNumber = int64
+
+// An ErrorRecord is the memory of an error. In its block it is followed
+// by NSteps Step, the route that the error was made under from the
+// outermost step inwards, then the NMeta keys of the metadata, each a
+// string, then their NMeta values, each a Value, then the bytes of the
+// strings among the values. A value that is the tag of an error from
+// outside has its own copy of that tag behind the values too.
+type ErrorRecord struct {
+	Site   *Site
+	Alloc  Allocator
+	NSteps int
+	NMeta  int
+	align  [0]uint64
+}
+
+// A Step is one step of a route that is kept, in an error or in a place.
+type Step struct {
+	Fn    *FuncDesc // the function; for a step that branch made, the function that called branch
+	Name  string    // set for a step that branch made
+	align [0]uint64
+}
+
+// A Place is a route that was kept (SPEC §8.4). N steps follow it in its
+// block, from the outermost inwards.
+type Place struct {
+	Alloc     Allocator
+	RootIndex int // the step that set the fate, or -1 when none of them did
+	N         int
+	Test      *TestRun // the run of a test that the route was kept in (evidence.vare); nil outside the tests and without evidence
+	align     [0]uint64
+}

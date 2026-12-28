@@ -1875,6 +1875,9 @@ func TestRoutesOfEveryLookup(t *testing.T) {
 
 // Every function that opens a socket, with a token that is done and with addresses that cannot be used.
 func TestRoutesOfEveryAddress(t *testing.T) {
+	if windows {
+		return // the names of the sockets of unix here are the ones of Unix
+	}
 	context.allocator = context.temp
 	routes := testroutes.Of(t,
 		Dial->Dialer.Dial->Dialer.dialOne->Dialer.dialTCP->openSocket->Check.Cancelled,

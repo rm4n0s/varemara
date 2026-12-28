@@ -213,7 +213,7 @@ func (l *lowerer) run() {
 // pointer for each result when there are several (SPEC §21). The second
 // value is the result, or nil.
 func (l *lowerer) valueParams(sig *types.Signature) ([]*Local, Type) {
-	params := []*Local{{Name: "ctx", Type: ContextPtr}, {Name: "env", Type: RawPtr}}
+	params := []*Local{{Name: "ctx", Type: l.ContextPtr}, {Name: "env", Type: RawPtr}}
 	for i := 0; i < sig.Params().Len(); i++ {
 		params = append(params, &Local{Name: "a" + strconv.Itoa(i), Type: l.typ(sig.Params().At(i).Type())})
 	}
@@ -236,7 +236,7 @@ func (l *lowerer) valueType(sig *types.Signature) *FuncPtr {
 // is the type of the value.
 func (l *lowerer) funcValue(fn *Func, env Expr, sig *types.Signature) Expr {
 	l.link(l.funcLink(sig), fn)
-	value := l.newLocal("t", FuncValueType)
+	value := l.newLocal("t", l.FuncValueType)
 	vp := &LocalRef{Local: value}
 	l.assign(&FieldOf{X: vp, Index: 0}, &Convert{To: RawPtr, X: &FuncAddr{Fn: fn}})
 	if env == nil {
@@ -301,7 +301,7 @@ func (l *lowerer) adapter(key adapterKey, symbol, name string, pos source.Pos, s
 func (l *lowerer) namedFunc(obj *types.Func) Expr {
 	fn := l.funcOf(obj)
 	if fn == nil {
-		return zero(FuncValueType)
+		return zero(l.FuncValueType)
 	}
 	w := l.adapter(adapterKey{kind: adaptFunc, m: obj}, fn.Symbol+"_value", fn.Name, fn.Pos, obj.Signature(),
 		func(ctx, _ Expr, params []Expr) (Expr, []Expr) {
@@ -334,18 +334,18 @@ func (l *lowerer) envOf(env *Struct, desc *Global, places []Place) Expr {
 func (l *lowerer) envType(symbol, what string, vars []types.Type, carried int) (*Struct, *Global) {
 	st := &Struct{Name: l.symbol(symbol+"_env", "what "+what+" uses of the place that made it")}
 	st.Fields = []Field{{"vars", RawPtr}}
-	arr := &Array{Len: int64(2 + 2*len(vars)), Elem: UintType}
-	list := &StaticList{Typ: arr, Elems: []Static{&Const{Typ: UintType, Bits: uint64(len(vars))}}}
+	arr := &Array{Len: int64(2 + 2*len(vars)), Elem: l.UintType}
+	list := &StaticList{Typ: arr, Elems: []Static{&Const{Typ: l.UintType, Bits: uint64(len(vars))}}}
 	for i, t := range vars {
 		st.Fields = append(st.Fields, Field{"p" + strconv.Itoa(i), &Ptr{Elem: l.typ(t)}})
 		list.Elems = append(list.Elems,
-			&Const{Typ: UintType, Bits: uint64(types.Sizeof(t))},
-			&Const{Typ: UintType, Bits: uint64(types.Alignof(t))})
+			&Const{Typ: l.UintType, Bits: uint64(l.Sizeof(t))},
+			&Const{Typ: l.UintType, Bits: uint64(l.Alignof(t))})
 	}
 	for i := 0; i < carried; i++ {
 		st.Fields = append(st.Fields, Field{"e" + strconv.Itoa(i), RawPtr})
 	}
-	list.Elems = append(list.Elems, &Const{Typ: UintType, Bits: uint64(carried)})
+	list.Elems = append(list.Elems, &Const{Typ: l.UintType, Bits: uint64(carried)})
 	l.prog.Types = append(l.prog.Types, st)
 	desc := &Global{Symbol: l.symbol(symbol+"_vars", "the sizes of what "+what+" uses"), Type: arr, Init: list, ReadOnly: true}
 	l.prog.Globals = append(l.prog.Globals, desc)
@@ -372,7 +372,7 @@ func (l *lowerer) funcLit(e *ast.FuncLit) Expr {
 	sig, _ := l.typeOf(e).(*types.Signature)
 	if sig == nil {
 		l.bug(e.Pos(), e)
-		return zero(FuncValueType)
+		return zero(l.FuncValueType)
 	}
 	lf := l.lits[e]
 	if lf == nil {
@@ -445,7 +445,7 @@ func (l *lowerer) methodValue(sel *ast.SelectorExpr, s *types.Selection) Expr {
 	sig, _ := l.typeOf(sel).(*types.Signature)
 	if sig == nil {
 		l.bug(sel.Pos(), sel)
-		return zero(FuncValueType)
+		return zero(l.FuncValueType)
 	}
 
 	if it, ok := s.Holder().Underlying().(*types.Interface); ok {
@@ -455,7 +455,7 @@ func (l *lowerer) methodValue(sel *ast.SelectorExpr, s *types.Selection) Expr {
 			Cond: &Binary{Op: Eq, X: &Load{X: &FieldOf{X: x, Index: 0}}, Y: zero(RawPtr)},
 			Then: []Stmt{&Panic{At: l.pos, Kind: NilInterface}},
 		})
-		hidden := l.hiddenPlace(InterfaceType)
+		hidden := l.hiddenPlace(l.InterfaceType)
 		l.assign(hidden, &Load{X: x})
 		key := adapterKey{kind: adaptBoundIface, m: m, iface: l.typeDesc(s.Holder()).global}
 		symbol := l.ifaceSymbol(s.Holder(), m) + "_bound"
@@ -471,7 +471,7 @@ func (l *lowerer) methodValue(sel *ast.SelectorExpr, s *types.Selection) Expr {
 	fn := l.funcOf(m)
 	if fn == nil || len(fn.Params) < 2 {
 		l.bug(sel.Pos(), sel)
-		return zero(FuncValueType)
+		return zero(l.FuncValueType)
 	}
 	recv := l.receiver(sel, s)
 	hidden := l.hiddenPlace(fn.Params[1].Type)
@@ -514,7 +514,7 @@ func (l *lowerer) methodExpr(sel *ast.SelectorExpr, s *types.Selection) Expr {
 	sig, _ := l.typeOf(sel).(*types.Signature)
 	if sig == nil {
 		l.bug(sel.Pos(), sel)
-		return zero(FuncValueType)
+		return zero(l.FuncValueType)
 	}
 	typeName := types.TypeString(s.Recv(), packageName)
 
@@ -534,7 +534,7 @@ func (l *lowerer) methodExpr(sel *ast.SelectorExpr, s *types.Selection) Expr {
 	fn := l.funcOf(m)
 	if fn == nil {
 		l.bug(sel.Pos(), sel)
-		return zero(FuncValueType)
+		return zero(l.FuncValueType)
 	}
 	// "(*T).m" for a method with a value receiver gives the method what
 	// the pointer points to.
@@ -602,9 +602,9 @@ func (l *lowerer) cloneValue(e *ast.CallExpr) []Expr {
 	if pair {
 		name = "tryCloneEnv"
 	}
-	cloned := l.callRuntime(l.runtimeFunc(name, RawPtr, InterfaceType, RawPtr), a, env)
+	cloned := l.callRuntime(l.runtimeFunc(name, RawPtr, l.InterfaceType, RawPtr), a, env)
 
-	made := l.newLocal("t", FuncValueType)
+	made := l.newLocal("t", l.FuncValueType)
 	mp := &LocalRef{Local: made}
 	fill := l.block(func() {
 		l.assign(&FieldOf{X: mp, Index: 0}, code)
@@ -619,7 +619,7 @@ func (l *lowerer) cloneValue(e *ast.CallExpr) []Expr {
 	got := l.temp(&Binary{Op: Eq,
 		X: &Binary{Op: Eq, X: cloned, Y: zero(RawPtr)},
 		Y: &Binary{Op: Eq, X: env, Y: zero(RawPtr)}})
-	l.emit(&If{At: l.pos, Cond: got, Then: fill, Else: []Stmt{&Assign{At: l.pos, Dst: mp, Src: zero(FuncValueType)}}})
+	l.emit(&If{At: l.pos, Cond: got, Then: fill, Else: []Stmt{&Assign{At: l.pos, Dst: mp, Src: zero(l.FuncValueType)}}})
 	made.Temp = true
 	return []Expr{&Load{X: mp}, got}
 }

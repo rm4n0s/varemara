@@ -24,7 +24,7 @@ This guide has every difference from Go that a program meets, in the order of th
 20. [Editors and the playground](#20-editors-and-the-playground)
 21. [Coverage](#21-coverage)
 22. [The safety profile](#22-the-safety-profile)
-23. [Not yet in 0.13](#23-not-yet-in-013)
+23. [Not yet in 0.16](#23-not-yet-in-016)
 
 ## 1. Source files
 
@@ -46,7 +46,7 @@ package main
 func main() { println("fast") }
 ```
 
-The words are the systems (`linux`, `android`, `darwin`, `ios`, and `unix` for all four), the processors (`amd64`, `arm64`), `test` for the program of `varemara test`, `freestanding` and its opposite `hosted`, and any word that `-tags slow,other` names.
+The words are the systems (`linux`, `android`, `darwin`, `ios`, `unix` for these four, and `windows`), the processors (`amd64`, `arm64`, `riscv64`), `test` for the program of `varemara test`, `freestanding` and its opposite `hosted`, and any word that `-tags slow,other` names.
 
 There are seven more keywords: `cant`, `fail`, `try`, `grows`, `grow`, `resume` and `context`. The last one is no package here.
 
@@ -1056,7 +1056,7 @@ int32_t tally_add(int32_t a, int32_t b);
 
 Above the package clause, `//vare:link -lsqlite3` names a library and `//vare:include <sqlite3.h>` a header: the compiler then compares every declaration with the header. The `.c` files in the directory of a package are built with it.
 
-A package may have assembly files too. The compiler assembles them itself, in a syntax of its own that is close to Intel's for x86-64 and is Arm's own for arm64: the destination first, one instruction a line. The name of the file says for which processor it is, `name_amd64.s` or `name_arm64.s`, and a build takes the files for its own. A function in it has the calling convention of C (on x86-64 the arguments in `rdi`, `rsi`, `rdx`, `rcx`, `r8`, `r9`, the result in `rax`), a `.global`, and a declaration in Varemara like a function of C:
+A package may have assembly files too. The compiler assembles them itself, in a syntax of its own that is close to Intel's for x86-64, is Arm's own for arm64 and has the instructions of the manual for RISC-V: the destination first, one instruction a line. The name of the file says for which processor it is, `name_amd64.s`, `name_arm64.s` or `name_riscv64.s`, and a build takes the files for its own. A function in it has the calling convention of C (on x86-64 the arguments in `rdi`, `rsi`, `rdx`, `rcx`, `r8`, `r9`, the result in `rax`), a `.global`, and a declaration in Varemara like a function of C:
 
 ```asm
 // mulHigh(x, y uint64) uint64: the upper half of the product.
@@ -2174,11 +2174,14 @@ On Linux on x86-64 `build`, `run` and `test` write machine code themselves. A sm
 | `linux/amd64` | yes | gcc, clang | programs, libraries |
 | `linux/arm64` | yes | clang with `-sysroot`, or a cross compiler | programs, libraries |
 | `darwin/arm64`, `darwin/amd64` | no | Apple's clang, on a Mac | programs, libraries |
+| `linux/riscv64` | yes | clang with `-sysroot`, or a cross compiler | programs, libraries |
+| `wasip1/wasm32` | no | clang and `wasm-ld` | a module of [WebAssembly](#webassembly) for a runtime such as node |
+| `js/wasm32` | no | clang and `wasm-ld` | a module for a web page, with a script that loads it |
 | `freestanding/amd64` | yes | gcc, clang | object files, executables ([14](#14-programs-without-an-operating-system)) |
 
 `varemara version -targets` lists all of them, with what builds each on this machine or what it would need.
 
-**For Linux on arm64** `varemara build -target linux/arm64` needs the headers and the libraries of that system: `-sysroot <dir>`, or the variable `VAREMARA_SYSROOT_ARM64`, names their directory for clang, and `-cc aarch64-linux-gnu-gcc` names a cross compiler that knows them itself. `run` and `test` take `-target` too and start the program in the emulator `qemu-aarch64-static`, or through the command that `-exec "<command>"` names, which gets the path of the program and its arguments. With `-backend native` the compiler writes the program for arm64 by itself and needs none of this, but for a program that uses C and for `-lib`.
+**For Linux on arm64** `varemara build -target linux/arm64` needs the headers and the libraries of that system: `-sysroot <dir>`, or the variable `VAREMARA_SYSROOT_ARM64`, names their directory for clang, and `-cc aarch64-linux-gnu-gcc` names a cross compiler that knows them itself. `run` and `test` take `-target` too and start the program in the emulator `qemu-aarch64-static`, or through the command that `-exec "<command>"` names, which gets the path of the program and its arguments. With `-backend native` the compiler writes the program for arm64 by itself and needs none of this, but for a program that uses C and for `-lib`. It writes programs for Linux on RISC-V in the same way, `-target linux/riscv64 -backend native`, which run in `qemu-riscv64-static`, with signals, `reflect` and a CPU profile; for C and `-lib` it needs `-cc riscv64-linux-gnu-gcc`, or a sysroot in `VAREMARA_SYSROOT_RISCV64`. `gdb` reads the debug information of both processors, over the stub of the emulator (`qemu-riscv64-static -g <port> ./program`) or on the machine itself.
 
 **On a Mac** every build goes through Apple's `clang`, and the program runs on macOS 12 and later; `-min-os 14.0` names a later one. `-target darwin/amd64` builds for a Mac with an Intel processor, and a Mac with an Apple processor runs it when Rosetta is installed. The C backend on macOS supports `-strict-c` and `-checked`. A shared library is `libtally.dylib` there: the program that uses it says where it is, `clang main.c libtally.dylib -Wl,-rpath,<directory>`. `lipo -create -output libtally.a arm64/libtally.a amd64/libtally.a` makes one library for both processors, static or shared; the header is the same for the two.
 
@@ -2235,6 +2238,71 @@ int main(void) {
 ```
 
 The section on [C](#11-c-and-assembly) says when the variables of a library get their values. Two static libraries of Varemara cannot be linked into one program on Linux; two shared ones can, and on a Mac two static ones too.
+
+**For Windows.** `varemara build -target windows/amd64` builds a program for Windows on x86-64, `hello.exe`, on any machine and without another tool. A program that uses C, a library, and a build with `-release` need the C compiler of MinGW-w64: `x86_64-w64-mingw32-gcc`, or another one that `-cc` names; `-cc clang` uses clang with MinGW's headers and libraries. The program needs no library but those of Windows itself. On Linux `run` and `test` start it with `wine`, and on Windows as it is. The sanitizers are not there for this target. A file `x_windows.vare` is for Windows alone, and `//vare:build unix` keeps a file away from it.
+
+A library for Windows has the names that MinGW gives it. `varemara build -target windows/amd64 -lib shared -o tally.dll ./tally` writes `tally.dll`, `tally.h` and `libtally.dll.a`, with which a program in C is linked (`x86_64-w64-mingw32-gcc main.c -L. -ltally`) and which it does not need to run; `-lib static` writes `libtally.a`, and its header names the libraries of Windows that the program is linked with besides. Do not wait for a thread in a function `init` of a shared library: Windows starts no thread before the library is loaded.
+
+**Tested under Wine, and not on Windows.** Every test of Varemara for Windows ran on Linux under Wine 11.23, a program that gives a Windows program the functions of Windows, and none on Windows itself. What Wine does otherwise, or cannot show, is not tested:
+
+- `Close` of a connection that still has data to send, the name of the other end that `Accept` gives for a `unix` socket, and a datagram socket that is connected to a broadcast address.
+- That Windows calls the program for Ctrl-C and Ctrl-Break, which `os/signal` tells of.
+- What a thread does that a function `init` of a shared library starts, while Windows loads the library.
+- How much stack the functions of Windows take: so `-profile safety`, `-stack` and `-stack-limit` are refused for this target.
+
+### WebAssembly
+
+A module of WebAssembly is built through C with clang and `wasm-ld`, the linker of LLVM; nothing else is needed to build one. There are two targets, for the two kinds of host that a module has.
+
+**With WASI**, `-target wasip1/wasm32`, a program has files, the arguments, the environment, the clocks and random bytes. `run` and `test` start it in `wasmtime` when the machine has it, and otherwise in `node`, and open the current directory for it:
+
+```text
+$ varemara run -target wasip1/wasm32 ./hello
+$ varemara test -target wasip1/wasm32 ./hello
+$ varemara build -target wasip1/wasm32 -release -o hello.wasm ./hello
+$ wasmtime --dir=. hello.wasm
+```
+
+A module sees only the directories that its host opened for it, and any other path is `NotExist`.
+
+**For a web page**, `-target js/wasm32`, the build writes a second file beside the module, `varemara.js`, with two functions: `run` for a program, `load` for a library (`-lib shared`). Both take the bytes of the module.
+
+```js
+import { run, load } from './varemara.js';
+
+const module = async (name) => (await fetch(name)).arrayBuffer();
+
+const code = await run(await module('hello.wasm'));   // what it prints goes to the console
+
+const tally = await load(await module('tally.wasm')); // varemara build -lib shared -target js/wasm32 -o tally.wasm ./tally
+const { p, n } = tally.bytes('one two');              // the text as UTF-8 in the memory of the module
+console.log(tally.tally_words(p, BigInt(n)));         // an int64 is a BigInt in JavaScript
+tally.vr_free(p);
+```
+
+`write` in a second argument, `run(bytes, { write(fd, bytes) { ... } })`, gets the output in place of the console. A page has the clock and random bytes, but no files. [`examples/web`](../examples/web) is a whole page with its library.
+
+**A word has 32 bits there.** An `int`, a `uint` and a pointer have 4 bytes, so `1 << 40` does not fit in an `int`: use `int64` for a number that may be large. A file `limits_wasm32.vare`, or one with `//vare:build wordsize32` ([1](#1-source-files)), belongs to such a build alone:
+
+```vare
+package main
+
+import (
+	"fmt"
+	"unsafe"
+)
+
+func main() {
+	size := int64(3) << 32 // the same for every target; int(3) << 32 is not
+	fmt.Println(size, unsafe.Sizeof(size), unsafe.Sizeof(0) == unsafe.Sizeof(uintptr(0)))
+}
+```
+
+```output
+12884901888 8 true
+```
+
+**What a module cannot do:** start a thread (`thread.Start` fails with `StartFailed`), open a socket, start a program, or get a signal. It has no sanitizer and no library of C. Its stack has 8 MB, but the browser or the runtime keeps the calls on a stack of its own, which has often about 1 MB; so packages that call themselves for each level of a text, such as `encoding/json`, refuse a deep one earlier than elsewhere. It uses the instructions for vectors of 128 bits; with `-no-simd` it has none of them. [`std/README.md`](../std/README.md) says of each package whether it works in a module. `-strict-c` and `-checked` work too, below.
 
 ### Strict C
 
@@ -2313,11 +2381,11 @@ varemara build -checked -v -o hello .
 
 ```text
 backend: native
-checked: 79 functions, 59 tables of data, 1 entry: shown equal to the lowered form (varecheck 0.15.0)
+checked: 79 functions, 59 tables of data, 1 entry: shown equal to the lowered form (varecheck 0.16.2)
 taken as written: 2 assembly files of std/runtime
 ```
 
-`varecheck` lies beside the compiler (`go build -o bin/ ./cmd/varemara ./cmd/varecheck` puts both into `bin`), or `-validator <file>` names it, and it must be of the same version. When it cannot show something, the build prints the function and the reason, ends with 1, and leaves no program. It works natively and through C, with `run` and `test` too. `-cpu` and `-debug` are refused, vectors are loops, and the program is slower than an ordinary native one.
+`varecheck` lies beside the compiler (`go build -o bin/ ./cmd/varemara ./cmd/varecheck` puts both into `bin`), or `-validator <file>` names it, and it must be of the same version. When it cannot show something, the build prints the function and the reason, ends with 1, and leaves no program. It works natively and through C, with `run` and `test` too, and for WebAssembly through C. `-cpu` and `-debug` are refused, vectors are loops, and the program is slower than an ordinary native one.
 
 What the check does not show ([SPEC §22.5](SPEC.md)):
 
@@ -2476,7 +2544,7 @@ A panic ends the program, as it does in any test, so the report is the panic and
 
 ```text
 $ varemara version -v
-varemara 0.15.0
+varemara 0.16.2
 commit: 3f2c9a1e5b0c... (no changes)
 built with: go1.27.3 linux/amd64, -trimpath, CGO_ENABLED=0
 this file: sha256 ce9dedfa0c1c...
@@ -2841,6 +2909,6 @@ std:slices/zsortanyfunc.vare: profile safety (SP-2): recursion
 
 **What the rules do not show:** that a loop ends, that an arena is large enough, that the numbers of `//vare:stack` are right, that two threads do not use the same memory, and that the program does what it should. `varemara test` prints no diagnostic of the profile, since the program of the tests has a `main` of its own. [`examples/safety`](../examples/safety) is a whole program with the profile, for a machine without an operating system, with its tests.
 
-## 23. Not yet in 0.13
+## 23. Not yet in 0.16
 
 The specification describes more than the compiler has. Networking (`net`, `net/netip`, `net/url`), cryptography (the packages under `crypto`, among them `crypto/x509`, and `encoding/pem`), TLS (`crypto/tls`), HTTP/1.1 and HTTP/2 (`net/http`, with `net/http/cookiejar`), logs with structure (`log/slog`), databases (`database/sql`), reflection (`reflect`, `testing/quick`), templates (`text/template`, `html/template`), `encoding/xml`, images (`image`, `image/png`, `image/gif`, `image/jpeg`) and signals (`os/signal`) are already there. What the versions after this one bring is in [IMPLEMENTATION.md](IMPLEMENTATION.md); the compiler refuses a program that asks for one of those things. [std/README.md](../std/README.md) has the table of the packages.

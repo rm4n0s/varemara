@@ -52,7 +52,7 @@ type Type struct {
 	Kind    uint8          // KindBool and the others
 	Methods bool           // Itabs has one, or Shape has a Ptr: a value may have a method that a program asks for, by itself or through its address
 	Shape   *Shape         // what the type is made of (shape.vare); nil when the program never prints or encodes it, and for a type that is made of nothing
-	Hash    unsafe.Pointer // func(p unsafe.Pointer, seed uintptr) uintptr; nil when values are not compared
+	Hash    unsafe.Pointer // func(p unsafe.Pointer) uint64; nil when values are not compared
 	Equal   unsafe.Pointer // func(a, b unsafe.Pointer) bool
 	Itabs   []*Itab        // for the interfaces that a value is converted to while the program runs
 }

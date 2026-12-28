@@ -124,9 +124,9 @@ const (
 	parseArrayValue         // parsing array value
 )
 
-// This limits the max nesting depth to prevent stack overflow.
+// maxNestingDepth (depth.vare, depth_wasm32.vare) limits the max nesting depth to
+// prevent stack overflow.
 // This is permitted by https://tools.ietf.org/html/rfc7159#section-9
-const maxNestingDepth = 10000
 
 // reset prepares the scanner for use.
 // It must be called before calling s.step.

@@ -301,9 +301,7 @@ func SetNonblock(fd int, on bool) (errno int) {
 	if on {
 		want = flags | O_NONBLOCK
 	}
-	if want == flags {
-		return 0
-	}
+	// Also when it is that already: Windows does not say what it is.
 	_, e = osFcntl(int32(fd), F_SETFL, int32(want))
 	return e
 }
@@ -320,7 +318,7 @@ func Dup(fd int) (copied, errno int) {
 //
 // vet:borrow name
 func InterfaceIndex(fd int, name string) (index, errno int) {
-	var with [16]byte
+	var with [IFNAMSIZ]byte
 	if len(name) >= len(with) {
 		return 0, EINVAL
 	}
@@ -331,7 +329,7 @@ func InterfaceIndex(fd int, name string) (index, errno int) {
 }
 
 // vet:borrow buf
-func InterfaceName(fd, index int, buf *[16]byte) (n, errno int) {
+func InterfaceName(fd, index int, buf *[IFNAMSIZ]byte) (n, errno int) {
 	if e := osInterfaceName(int32(fd), int32(index), buf); e != 0 {
 		return 0, e
 	}

@@ -159,11 +159,12 @@ func StartProcess(name string, argv []string, attr *ProcAttr) Process cant NotEx
 	var nameBuf, dirBuf pathBuf
 	var env []string
 	var files []*File
+	from := ""
 	path, e := cpath(name, &nameBuf)
 	op, where := "fork/exec", name
 	var dir *byte
 	if attr != nil {
-		env, files = attr.Env, attr.Files
+		env, files, from = attr.Env, attr.Files, attr.Dir
 		if attr.Dir != "" && e == 0 {
 			if dir, e = cpath(attr.Dir, &dirBuf); e == 0 {
 				// Double-check existence of the directory we want
@@ -175,6 +176,17 @@ func StartProcess(name string, argv []string, attr *ProcAttr) Process cant NotEx
 				op, where = "chdir", attr.Dir
 			}
 		}
+	}
+
+	if windows && e == 0 {
+		full := ""
+		if full, e = programName(from, name); e == 0 {
+			path, e = cpath(full, &nameBuf)
+			strings.Free(full)
+		}
+	}
+	if len(files) > maxStreams {
+		e = tooManyStreams
 	}
 
 	pid := 0
@@ -286,6 +298,7 @@ func (p *Process) Release() {
 	p.mutex.Lock()
 	if p.now() == processOK {
 		p.state = processReleased
+		forgetProcess(p.Pid)
 	}
 	p.Pid = -1
 	p.mutex.Unlock()
@@ -373,7 +386,7 @@ func (p *Process) Signal(sig Signal) cant Done, Released, Permission, Failed gro
 		fail Released("os: process already released", op: "kill")
 	case state == processDone || e == runtime.ESRCH:
 		fail Done("os: process already finished", op: "kill")
-	case e == runtime.EPERM:
+	case e == runtime.EPERM || windows && e == runtime.EACCES:
 		fail Permission("permission denied", op: "kill", errno: e, text: errnoText(e))
 	case e != 0:
 		fail Failed("system error", op: "kill", errno: e, text: errnoText(e))
@@ -407,7 +420,7 @@ func (p ProcessState) SystemTime() time.Duration {
 // Exited reports whether the program has exited.
 // On Unix systems this reports true if the program exited due to calling exit,
 // but false if the program terminated due to a signal.
-func (p ProcessState) Exited() bool { return p.pid != 0 && p.status&0x7f == 0 }
+func (p ProcessState) Exited() bool { return p.pid != 0 && exited(p.status) }
 
 // Success reports whether the program exited successfully,
 // such as with exit status 0 on Unix.
@@ -420,7 +433,7 @@ func (p ProcessState) ExitCode() int {
 	if !p.Exited() {
 		return -1
 	}
-	return int(p.status>>8) & 0xff
+	return exitCode(p.status)
 }
 
 // Signal returns the signal that ended the process, and 0 for one that
@@ -447,6 +460,11 @@ func (p ProcessState) String(a mem.Allocator = context.allocator) string {
 		core = " (core dumped)"
 	}
 	if p.Exited() {
+		if p.ExitCode() >= longCode {
+			hex := strconv.FormatUint(uint64(p.ExitCode()), 16)
+			defer strings.Free(hex)
+			return strings.Concat(a, "exit status 0x", hex)
+		}
 		code := strconv.Itoa(p.ExitCode())
 		defer strings.Free(code)
 		return strings.Concat(a, "exit status ", code)

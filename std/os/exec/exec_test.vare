@@ -34,13 +34,13 @@ const (
 // noShell reports that the system has no shell for the tests.
 func noShell() bool {
 	_, err := os.Stat("/bin/sh")
-	return err != nil
+	return windows || err != nil // exec_windows_test.vare has the tests of Windows
 }
 
 // emulated reports that the program runs in the emulator of another processor (SPEC
-// §23.5), which does not say when it could not start a program, and has its own
-// numbers for the signals above 31.
-func emulated() bool { return os.Getenv("VAREMARA_EMULATOR") != "" }
+// §23.5), QEMU, which does not say when it could not start a program, and has its own
+// numbers for the signals above 31. Wine is none: it runs the processor's own code.
+func emulated() bool { return strings.HasPrefix(os.Getenv("VAREMARA_EMULATOR"), "qemu") }
 
 // helper returns the command that runs the script with the arguments.
 func helper(script string, args ...string) Cmd {
@@ -152,6 +152,10 @@ func TestCatGoodAndBadFile(t *testing.T) {
 
 func TestNoExistExecutable(t *testing.T) {
 	if emulated() {
+		return
+	}
+	if windows {
+		t.Log("not on Windows: lp_windows_test.vare and exec_windows_test.vare have the tests")
 		return
 	}
 	// Can't run a non-existent executable
@@ -728,6 +732,10 @@ func TestStart_twice(t *testing.T) {
 	if emulated() {
 		return
 	}
+	if windows {
+		t.Log("not on Windows: lp_windows_test.vare and exec_windows_test.vare have the tests")
+		return
+	}
 	cmd := Command("/bin/nonesuch")
 	defer cmd.Free()
 	if err := cmd.Start(); err == nil || !err.HasRoute(Cmd.Start->StartProcess.NotExist) {
@@ -843,6 +851,10 @@ func TestImplicitPWD(t *testing.T) {
 }
 
 func TestLookPath(t *testing.T) {
+	if windows {
+		t.Log("not on Windows: lp_windows_test.vare and exec_windows_test.vare have the tests")
+		return
+	}
 	tmp, err := os.MkdirTemp("", "varemara-exec-*", context.temp)
 	if err != nil {
 		t.Fatal(err)
@@ -941,10 +953,10 @@ func TestLookPath(t *testing.T) {
 			t.Fatalf("LookPath found %q in $PATH", name)
 		}
 		want := "name"
-		if strings.Contains(name, "/") {
+		if strings.Contains(name, "/") && !windows {
 			want = "path" // the error of os.Stat
 		}
-		if want == "path" && !err.HasRoute(LookPath->findExecutable->Stat.NotExist) {
+		if want == "path" && err.Tag != os.Stat.NotExist {
 			t.Errorf("LookPath(%q): %v", name, err)
 		}
 		if got, _ := err.String(want); got != name {
@@ -1163,6 +1175,10 @@ func TestFailedStartKeepsErr(t *testing.T) {
 // TestEnvironNULDir is not in Go: the PWD of a Dir with a zero byte is left
 // out, also of an empty environment, and takes no other variable with it.
 func TestEnvironNULDir(t *testing.T) {
+	if windows {
+		t.Log("not on Windows: lp_windows_test.vare and exec_windows_test.vare have the tests")
+		return
+	}
 	old := os.Environ(context.temp)
 	os.Clearenv()
 	defer func() {

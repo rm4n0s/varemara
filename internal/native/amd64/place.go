@@ -250,10 +250,15 @@ func (g *Gen) load(t lower.Type, r Reg, m Mem) {
 const inlineCopy = 128
 
 // copy copies n bytes from src to dst. It may change rsi, rdi, rcx, r11 and
-// xmm15, after it has used both addresses.
+// xmm15, or where a function keeps those the spare xmm register, after it has used
+// both addresses.
 func (g *Gen) copy(dst, src Mem, n int64) {
 	b := &g.Buf
 	if n > inlineCopy {
+		if g.abi.keepsMoves {
+			b.Push(RDI)
+			b.Push(RSI)
+		}
 		b.Lea(RDI, dst)
 		b.Lea(RSI, src)
 		b.MovRI(RCX, n/8)
@@ -261,11 +266,15 @@ func (g *Gen) copy(dst, src Mem, n int64) {
 		if rest := n % 8; rest > 0 {
 			g.copyWords(MemB(RDI, 0), MemB(RSI, 0), rest)
 		}
+		if g.abi.keepsMoves {
+			b.Pop(RSI)
+			b.Pop(RDI)
+		}
 		return
 	}
 	for ; n >= 16; n -= 16 {
-		b.MovupsXM(X15, src)
-		b.MovupsMX(dst, X15)
+		b.MovupsXM(g.abi.spare, src)
+		b.MovupsMX(dst, g.abi.spare)
 		dst, src = dst.at(16), src.at(16)
 	}
 	g.copyWords(dst, src, n)
@@ -299,11 +308,14 @@ func (w Width) bytes() int64 {
 	return 8
 }
 
-// zero makes n bytes zero. It may change rdi, rcx, rax and xmm15, after it
-// has used the address.
+// zero makes n bytes zero. It may change rdi, rcx, rax and xmm15 as copy does,
+// after it has used the address.
 func (g *Gen) zero(dst Mem, n int64) {
 	b := &g.Buf
 	if n > inlineCopy {
+		if g.abi.keepsMoves {
+			b.Push(RDI)
+		}
 		b.Lea(RDI, dst)
 		b.MovRI(RCX, n/8)
 		b.MovRI(RAX, 0)
@@ -314,13 +326,16 @@ func (g *Gen) zero(dst Mem, n int64) {
 				b.AluRI(ADD, W64, RDI, int32(w.bytes()))
 			}
 		}
+		if g.abi.keepsMoves {
+			b.Pop(RDI)
+		}
 		return
 	}
 	if n >= 16 {
-		b.XorX(X15, X15)
+		b.XorX(g.abi.spare, g.abi.spare)
 	}
 	for ; n >= 16; n -= 16 {
-		b.MovupsMX(dst, X15)
+		b.MovupsMX(dst, g.abi.spare)
 		dst = dst.at(16)
 	}
 	for _, w := range [...]Width{W64, W32, W16, W8} {

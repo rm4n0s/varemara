@@ -34,6 +34,8 @@ type linker struct {
 	aligns  [4]uint64        // the largest alignment that a part of each section needs
 	unit    bool             // it makes an object file (CompileUnit)
 	arm64   bool             // the program is for arm64 (Options.ARM64)
+	riscv64 bool             // and for RISC-V
+	windows bool             // it is for Windows (Options.Windows)
 	cpu     cpu.Features     // what every function may use (SPEC §5.4, -cpu)
 	front   map[sectionKey]place
 	checked bool // the code is that of the checked mode (Options.Checked)
@@ -45,6 +47,7 @@ type linker struct {
 	sources []string                         // the files of funcs
 	dtypes  map[*lower.DebugType]*dwarf.Type // the types of the variables of funcs, each once
 	aliases []alias                          // the more names of globals (lower.Global.Names, EndNames)
+	imports []imported                       // the functions of the libraries of Windows, for an executable
 }
 
 // An alias is another name of the address of a global, or of the address
@@ -121,6 +124,8 @@ func Compile(p *lower.Program, objects Objects, opts Options) (*obj.Image, error
 // Options are the choices of Compile.
 type Options struct {
 	ARM64   bool           // the program is for arm64, and not for x86-64
+	RISCV64 bool           // the program is for RISC-V
+	Windows bool           // the program is for Windows, on x86-64: its functions have the calling convention of that system
 	Entry   string         // the symbol that the program starts at
 	Exe     obj.ExeOptions // where the program will be in memory: WriteExecutable must get the same
 	CPU     cpu.Features   // what every function may use besides the instructions of all processors (SPEC §5.4, -cpu)
@@ -162,6 +167,7 @@ func compile(p *lower.Program, objects Objects, opts Options, workers int, start
 	if err := l.join(p, objects, workers, opts.Linking); err != nil {
 		return nil, err
 	}
+	l.importAll()
 	if err := l.resolve(entry, opts.Exe); err != nil {
 		return nil, err
 	}
@@ -172,8 +178,12 @@ func compile(p *lower.Program, objects Objects, opts Options, workers int, start
 // setOptions takes over what the options say of the code.
 func (l *linker) setOptions(opts Options) {
 	l.cpu, l.debug, l.checked, l.rules, l.facts, l.arm64 = opts.CPU, opts.Debug, opts.Checked, opts.Rules, opts.Facts, opts.ARM64
-	if l.arm64 {
+	l.riscv64, l.windows = opts.RISCV64, opts.Windows
+	switch {
+	case l.arm64:
 		l.img.Machine = obj.ARM64
+	case l.riscv64:
+		l.img.Machine = obj.RISCV64
 	}
 }
 
@@ -246,6 +256,10 @@ func (l *linker) number(p *lower.Program) {
 		if f.Extern == "" {
 			l.own[f.Symbol] = int32(len(l.symbols))
 			add(f, f.Symbol)
+			continue
+		}
+		if f.Module != "" && !l.unit {
+			l.ids[f] = l.imported(f.Module, f.Extern)
 			continue
 		}
 		// Two packages may declare the same function.
@@ -498,12 +512,24 @@ func (l *linker) resolve(entry string, exe obj.ExeOptions) error {
 			}
 			place := layout.Addr(obj.Section(section), f.at+uint64(f.Offset))
 			if !f.Apply(data[f.at:], place, layout.Addr(s.section, s.offset)) {
+				if f.Kind == fix.Abs32 && l.windows {
+					return errors.New(TagAddressTooLarge, "an address of a program for Windows has 64 bits, and the program wants one in 32", "symbol", s.name)
+				}
 				limit := "2 GB"
 				if f.Kind == fix.Call26 || f.Kind == fix.Jump26 {
 					limit = "128 MB for arm64"
 				}
 				return errors.New(TagImageTooLarge, "a program cannot be larger than "+limit, "symbol", s.name)
 			}
+		}
+	}
+	for _, i := range l.imports {
+		if i.at == 0 {
+			continue
+		}
+		word := fix.Fixup{Kind: fix.Rel32, Addend: -4}
+		if at := i.at + 2; !word.Apply(l.img.Text[at:], layout.Addr(obj.Text, at), layout.Import(l.img, i.library, i.number)) {
+			return errors.New(TagImageTooLarge, "a program cannot be larger than 2 GB", "symbol", i.name)
 		}
 	}
 	return nil
@@ -522,4 +548,7 @@ const (
 	// TagImageTooLarge is the tag of the error of a program whose parts lie
 	// too far from each other for a reference of 32 bits.
 	TagImageTooLarge = "ImageTooLarge"
+	// TagAddressTooLarge is the tag of the error of a program for Windows whose
+	// assembly has the address of something in 32 bits: it lies above them.
+	TagAddressTooLarge = "AddressTooLarge"
 )

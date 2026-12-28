@@ -188,7 +188,11 @@ func initMime() {
 		fn()
 	} else {
 		setMimeTypes(builtinTypesLower[:], builtinTypesLower[:])
-		initMimeUnix()
+		if windows {
+			initMimeWindows()
+		} else {
+			initMimeUnix()
+		}
 	}
 }
 

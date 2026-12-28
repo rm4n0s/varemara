@@ -146,6 +146,7 @@ func work(a, b float64, k int) int64 {
 
 // TestFloats works out every operation on every pair of the edges for both
 // types, and compares the bits with Go's.
+// covers native-riscv64: VR-3413
 func TestFloats(t *testing.T) {
 	tests := []struct {
 		name string
@@ -190,6 +191,7 @@ func scale(v V, by float32) V { v.x *= by; v.y *= by; v.z *= float64(by); return
 func pair(x float64) (float64, float32) { return x * 2, float32(x) / 2 }
 func pick(list []float64, i int) float64 { return list[i/2+i%2] }
 var table = [3]float32{0.5, 1.5, 2.5}
+var wide, small = 12.25, float32(0.75) // read and written at their own addresses
 func result(i int) int {
 	switch i {
 	case 0: return int(many(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1))
@@ -205,6 +207,10 @@ func result(i int) int {
 		list := []float64{1, 2, 4, 8}
 		list[i-1] += pick(list, 3) / pick(list, 1)
 		return int(list[3])
+	case 5:
+		wide += float64(small)
+		small = -small
+		return int(wide*100) + int(small*4)
 	}
 	sum := float32(0)
 	f := func(x float32) float32 { sum += x; return -sum }
@@ -212,7 +218,7 @@ func result(i int) int {
 	return int(sum*10) + int(table[2]*2)
 }
 `
-	want := []int64{1 + 2 + 3 + 4 + 5 + 6 + 7 + 8 + 9 + 10 + 11 + 12 + 39 + 14, (4 + 36 + 176 + 144 + 104 + 28), 3000 + 500 + 70 + 7, 250 + 10, 10, 45 - 9}
+	want := []int64{1 + 2 + 3 + 4 + 5 + 6 + 7 + 8 + 9 + 10 + 11 + 12 + 39 + 14, (4 + 36 + 176 + 144 + 104 + 28), 3000 + 500 + 70 + 7, 250 + 10, 10, 1300 - 3, 45 - 9}
 	if got := results(t, src, len(want)); !slices.Equal(got, want) {
 		t.Errorf("got  %d\nwant %d", got, want)
 	}

@@ -1,0 +1,9 @@
+package xml
+
+// marshalDepthLimit is maxMarshalDepth (marshal.vare): what Unmarshal reads can be written.
+const marshalDepthLimit = 125
+
+// maxUnmarshalDepth is how deep the elements are that Unmarshal follows (read.vare). The
+// engine of a module of WebAssembly has about 1 MB for calls (SPEC §23.1), which 200
+// levels that each go through an UnmarshalXML use up.
+const maxUnmarshalDepth = 60

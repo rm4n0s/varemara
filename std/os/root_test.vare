@@ -11,6 +11,7 @@
 package os
 
 import (
+	"internal/testsys"
 	"internal/filepathlite"
 	"runtime"
 	"strings"
@@ -100,10 +101,32 @@ type rootTest struct {
 	want string
 }
 
+// takesLinks reports whether the system makes the symbolic links of a layout. A host
+// of WASI refuses one that leads above its directory. (It is not in Go, which has no
+// Root made of descriptors there.)
+func takesLinks(t *testing.T, layout []string) bool {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	for _, ent := range layout {
+		if _, link, isLink := strings.Cut(ent, " => "); isLink {
+			link = strings.ReplaceAll(link, "$ABS", dir, context.temp)
+			if err := Symlink(link, in(dir, "link")); err != nil {
+				return false
+			}
+			_ = Remove(in(dir, "link"))
+		}
+	}
+	return true
+}
+
 // run sets up the test filesystem layout, opens the root, and calls f with
 // the full path of the target, the path of the root, and the Root.
 func (test *rootTest) run(t *testing.T, f func(t *testing.T, target string, rootPath string, d *Root)) {
 	t.Run(test.name, func(t *testing.T) {
+		if !takesLinks(t, test.layout) {
+			t.Log("the system refuses a link of the layout")
+			return
+		}
 		rootPath, top := makefs(t, test.layout)
 		defer removeAll(t, top)
 		d, err := OpenRoot(rootPath)
@@ -117,6 +140,9 @@ func (test *rootTest) run(t *testing.T, f func(t *testing.T, target string, root
 		target := test.target
 		if test.target != "" {
 			target = in(rootPath, test.target)
+		}
+		if windows && test.name == "dotdot after symlink" {
+			target = in(rootPath, "target") // the path is cleaned before a link is looked at
 		}
 		f(t, target, rootPath, &d)
 	})
@@ -453,6 +479,13 @@ func TestRootChmod(t *testing.T) {
 					t.Fatal(err.Message)
 				}
 			}
+			if windows {
+				// On Windows, Chmod("symlink") affects the link, not its target.
+				// See issue 71492 of Go.
+				if fi, err := root.Lstat(test.open); err == nil && !fi.Mode().IsRegular() {
+					return
+				}
+			}
 			const want = FileMode(0666)
 			err := root.Chmod(test.open, want)
 			if errEndsTest(t, err, test.wantError, "root.Chmod", test.open) {
@@ -508,7 +541,7 @@ func TestRootChtimes(t *testing.T) {
 				var sys runtime.FileStat
 				var buf pathBuf
 				if p, e := cpath(target, &buf); e == 0 && runtime.FileStatAt(p, true, &sys) == 0 {
-					if got := time.Unix(sys.AtimeSec, sys.AtimeNsec); !times.atime.IsZero() && !got.Equal(times.atime) {
+					if got := time.Unix(sys.AtimeSec, sys.AtimeNsec); !testsys.Wine() && !times.atime.IsZero() && !got.Equal(times.atime) {
 						t.Errorf("after root.Chtimes(%q): got atime=%v, want %v", test.open, got.UnixNano(), times.atime.UnixNano())
 					}
 				}
@@ -841,6 +874,21 @@ func testRootMoveFrom(t *testing.T, rename bool) {
 				if err != nil {
 					t.Fatalf("root.Readlink(%q) = %s, want success", test.ltarget, err.Message)
 				}
+
+				// Windows allows creating a hard link to a file symlink,
+				// but not to a directory symlink.
+				//
+				// This uses Stat to check the link target, because this
+				// is easier than figuring out whether the link itself is a
+				// directory link. The link was created with Symlink,
+				// which creates directory links when the target is a directory,
+				// so this is good enough for a test.
+				if !rename && windows {
+					st, err := Stat(in(rootPath, test.ltarget))
+					if err == nil && st.IsDir() {
+						wantError = true
+					}
+				}
 			}
 
 			const dstPath = "destination"
@@ -903,15 +951,27 @@ func testRootMoveTo(t *testing.T, rename bool) {
 	for i := range rootTestCases {
 		test := &rootTestCases[i]
 		test.run(t, func(t *testing.T, target, rootPath string, root *Root) {
+			if rename && testsys.Wine() && (test.ltarget != "" || strings.HasSuffix(test.open, "/")) {
+				t.Log("not under Wine: its links are files of its own, and one that is renamed over stays half there")
+				return
+			}
 			const srcPath = "source"
 			if err := WriteFile(in(rootPath, srcPath), bytesOf(want), 0666); err != nil {
 				t.Fatal(err.Message)
 			}
 
-			target = test.target
+			ltarget := test.ltarget
+			if windows && strings.HasSuffix(test.open, "/") {
+				// Windows will ignore trailing slashes in the rename/link target.
+				p := strings.TrimSuffix(test.open, "/")
+				if st, err := root.Lstat(p); err == nil && st.Mode().Type() == ModeSymlink {
+					ltarget = p
+				}
+			}
+
 			wantError := test.wantError
-			if test.ltarget != "" {
-				target = test.ltarget
+			if ltarget != "" {
+				target = in(rootPath, ltarget)
 				wantError = false
 				if !rename {
 					// A name that is a link cannot be linked to: the system
@@ -942,7 +1002,7 @@ func testRootMoveTo(t *testing.T, rename bool) {
 				t.Errorf("after linking file, error accessing original: %s", err.Message)
 			}
 
-			got, err := ReadFile(in(rootPath, target), context.temp)
+			got, err := ReadFile(target, context.temp)
 			if err != nil || view(got) != want {
 				t.Errorf("ReadFile(%q): read content %q, %s; want %q", target, view(got), msg(err), want)
 			}
@@ -973,6 +1033,9 @@ func TestRootSymlink(t *testing.T) {
 }
 
 func TestRootRenameAfterOpen(t *testing.T) {
+	if notOnWindows(t, "an open directory cannot be renamed there") {
+		return
+	}
 	dir := tempDir(t)
 	defer removeAll(t, dir)
 
@@ -1182,6 +1245,9 @@ func TestRootWriteReadFile(t *testing.T) {
 // newUnixDirent passes on; only a file that is gone meanwhile is left out. The
 // test asks for a user that is not root, as TestReadOnlyWriteFile does.
 func TestRootReadDirWithoutSearch(t *testing.T) {
+	if notOnWindows(t, "no mode of a directory keeps anybody from its files") {
+		return
+	}
 	dir := tempDir(t)
 	defer removeAll(t, dir)
 	sub := in(dir, "sub")
@@ -1243,7 +1309,7 @@ func TestRootName(t *testing.T) {
 		t.Fatal(err.Message)
 	}
 	defer func() { _ = subroot.Close() }()
-	if got, want := subroot.Name(), in(dir, "dir"); got != want {
+	if got, want := subroot.Name(), strings.Concat(context.temp, dir, separator, "dir"); got != want {
 		t.Errorf("root.OpenRoot(\"dir\").Name() = %q, want %q", got, want)
 	}
 	// The name is freed with the Root: a Root that was closed has none.

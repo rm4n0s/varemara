@@ -7,10 +7,11 @@
 package slog
 
 import (
-	"cancel"
 	"bytes"
+	"cancel"
 	"io"
 	"log"
+	"math/bits"
 	"mem"
 	"path"
 	"runtime"
@@ -419,7 +420,8 @@ func TestAlloc(t *testing.T) {
 		wantAllocs(t, 0, func() { dl.LogAttrs(LevelInfo, "hello", seventeen()...) })
 	})
 	t.Run("attrs18", func(t *testing.T) {
-		as := intAttrs(0, 18)
+		// In a word of 32 bits an Attr has fewer bytes, and more of them fit.
+		as := intAttrs(0, 18*64/bits.UintSize)
 		wantAllocs(t, 1, func() { dl.LogAttrs(LevelInfo, "hello", as...) })
 	})
 }

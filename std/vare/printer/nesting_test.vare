@@ -92,9 +92,13 @@ func TestDeepNesting(t *testing.T) {
 	a := mem.NewArena(32 * mem.MB)
 	defer a.Destroy()
 	context.allocator, context.temp = a, a
+	least := 100
+	if maxDepth < least { // a module of WebAssembly: a parser with a lower limit
+		least = 80
+	}
 	for _, c := range nestings {
 		deep := deepest(c)
-		if deep < 100 {
+		if deep < least {
 			t.Errorf("%s: the parser takes only %d repetitions", c.name, deep)
 		}
 		for _, reps := range []int{10, deep} {
@@ -125,7 +129,7 @@ func TestTooDeep(t *testing.T) {
 	for _, tt := range []struct {
 		reps int
 		deep bool
-	}{{maxDepth / 3, false}, {maxDepth - 10, false}, {maxDepth + 10, true}, {1500, true}} {
+	}{{maxDepth / 3, false}, {maxDepth - 10, false}, {maxDepth + 10, true}, {maxDepth * 3, true}} {
 		file, tree, ok := parses(cat("package p\nvar x = ", rep("(", tt.reps), "1", rep(")", tt.reps), "\n"))
 		if !ok {
 			t.Fatalf("%d parentheses: the parser does not take the source", tt.reps)

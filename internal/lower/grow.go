@@ -29,12 +29,12 @@ func (l *lowerer) destinyGrow() *Func {
 	if l.grow != nil {
 		return l.reach(l.grow)
 	}
-	params := []Type{RawPtr, &Ptr{Elem: l.siteType()}, &Ptr{Elem: l.metaType()}, IntType}
+	params := []Type{RawPtr, &Ptr{Elem: l.siteType()}, &Ptr{Elem: l.metaType()}, l.IntType}
 	symbol := symbolPrefix(DestinyPath) + "_growLeaf"
 	fn := l.bySymbol[symbol]
 	if fn == nil {
 		fn = &Func{Symbol: symbol, Name: DestinyPath + ".growLeaf"}
-		fn.Params = append(fn.Params, &Local{Name: "ctx", Type: ContextPtr})
+		fn.Params = append(fn.Params, &Local{Name: "ctx", Type: l.ContextPtr})
 		for i, name := range []string{"fate", "site", "metas", "n"} {
 			fn.Params = append(fn.Params, &Local{Name: name, Type: params[i]})
 		}
@@ -50,7 +50,7 @@ func (l *lowerer) destinyGrow() *Func {
 		}
 		if !same && l.err == nil {
 			l.err = errors.New(TagRuntimeMismatch, "a function of the package destiny does not have the signature that the compiler calls it with",
-				"function", fn.Name, "have", signatureString(fn.Result, paramTypes(fn.Params)), "want", signatureString(nil, append([]Type{ContextPtr}, params...)))
+				"function", fn.Name, "have", signatureString(fn.Result, paramTypes(fn.Params)), "want", signatureString(nil, append([]Type{l.ContextPtr}, params...)))
 		}
 	}
 	l.grow = fn
@@ -85,7 +85,7 @@ func (l *lowerer) growStmt(s *ast.GrowStmt) {
 		Type:     st,
 		ReadOnly: true,
 		Init: &StaticList{Typ: st, Elems: []Static{
-			&GlobalAddr{Global: l.tagGlobal(tag)}, l.stringStatic(""), l.stringStatic(at.File), intConst(int64(at.Line)),
+			&GlobalAddr{Global: l.tagGlobal(tag)}, l.stringStatic(""), l.stringStatic(at.File), l.intConst(int64(at.Line)),
 			&GlobalAddr{Global: l.step()},
 		}},
 	}
@@ -101,7 +101,7 @@ func (l *lowerer) growStmt(s *ast.GrowStmt) {
 			array := l.newLocal("meta", &Array{Len: int64(n), Elem: mt})
 			for i, pair := range call.Pairs {
 				kind, bits := l.metaValue(pair.Value)
-				elem := &IndexOf{X: &LocalRef{Local: array}, Index: intConst(int64(i))}
+				elem := &IndexOf{X: &LocalRef{Local: array}, Index: l.intConst(int64(i))}
 				l.assign(&FieldOf{X: elem, Index: 0}, &Load{X: &GlobalRef{Global: l.stringGlobal(pair.Key.Name)}})
 				l.assign(&FieldOf{X: elem, Index: 1}, &Const{Typ: Uint8Type, Bits: uint64(kind)})
 				l.assign(&FieldOf{X: elem, Index: 2}, bits)
@@ -110,7 +110,7 @@ func (l *lowerer) growStmt(s *ast.GrowStmt) {
 		}
 		l.pos = s.Pos()
 		siteAddr := l.pointer(&Ptr{Elem: st}, &Convert{To: RawPtr, X: &AddrOf{X: &GlobalRef{Global: site}}}, WhyRuntime)
-		l.callRuntime(grow, fate, siteAddr, metas, intConst(int64(len(call.Pairs))))
+		l.callRuntime(grow, fate, siteAddr, metas, l.intConst(int64(len(call.Pairs))))
 	})
 	l.emit(&If{At: s.Pos(), Cond: &Binary{Op: Ne, X: fate, Y: zero(RawPtr)}, Then: then})
 }
@@ -156,12 +156,12 @@ func (l *lowerer) writeOutcomes() {
 	}
 	wrong, want := list, Type(RawPtr)
 	if Same(list.Result, RawPtr) && len(list.Params) == 1 {
-		wrong, want = count, IntType
+		wrong, want = count, l.IntType
 	}
 	if !Same(wrong.Result, want) || len(wrong.Params) != 1 {
 		if l.err == nil {
 			l.err = errors.New(TagRuntimeMismatch, "a function of the package runtime does not have the signature that the compiler writes it with",
-				"function", wrong.Name, "have", signatureString(wrong.Result, paramTypes(wrong.Params)), "want", signatureString(want, []Type{ContextPtr}))
+				"function", wrong.Name, "have", signatureString(wrong.Result, paramTypes(wrong.Params)), "want", signatureString(want, []Type{l.ContextPtr}))
 		}
 		return
 	}
@@ -192,7 +192,7 @@ func (l *lowerer) writeOutcomes() {
 		}
 		return tags[i].Pos() < tags[j].Pos()
 	})
-	st := l.runtimeStruct("Outcome", []Field{{"Tag", &Ptr{Elem: l.tagType()}}, {"Route", StringType}})
+	st := l.runtimeStruct("Outcome", []Field{{"Tag", &Ptr{Elem: l.tagType()}}, {"Route", l.StringType}})
 	if l.err != nil {
 		return
 	}
@@ -214,5 +214,5 @@ func (l *lowerer) writeOutcomes() {
 	l.prog.Globals = append(l.prog.Globals, g)
 	list.Locals, count.Locals = nil, nil
 	list.Body = []Stmt{&Return{At: list.Pos, Value: &Convert{To: RawPtr, X: &AddrOf{X: &GlobalRef{Global: g}}}}}
-	count.Body = []Stmt{&Return{At: count.Pos, Value: intConst(int64(len(tags)))}}
+	count.Body = []Stmt{&Return{At: count.Pos, Value: l.intConst(int64(len(tags)))}}
 }

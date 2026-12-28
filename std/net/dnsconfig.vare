@@ -85,6 +85,9 @@ func dnsReadConfig(filename, hostname string) dnsConfig {
 			searches = conf.line(line) || searches
 		}
 	}
+	if windows && filename == configPath {
+		systemServers(&conf)
+	}
 	if len(conf.servers) == 0 {
 		// The name servers to use in the absence of DNS configuration.
 		conf.servers = append(conf.servers, "127.0.0.1:53", "[::1]:53")

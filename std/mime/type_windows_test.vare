@@ -1,0 +1,77 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/mime/type_windows.go: the function for the
+// tests.
+
+package mime
+
+import (
+	"runtime"
+	"strings"
+	"testing"
+	"unsafe"
+)
+
+// initMimeForTests: the tests read the real registry of the machine and assume that
+// ".png" exists there, which empirically it always has, for all versions of Windows.
+func initMimeForTests() map[string]string {
+	return map[string]string{
+		".PnG": "image/png",
+	}
+}
+
+// vet:borrow name
+// vet:borrow made
+//
+//vare:import advapi32.dll RegCreateKeyExW
+func winRegCreateKey(key uintptr, name *uint16, reserved uint32, class unsafe.Pointer, options, access uint32, security unsafe.Pointer, made *uintptr, did *uint32) int32
+
+// vet:borrow name
+//
+//vare:import advapi32.dll RegSetValueExW
+func winRegSetValue(key uintptr, name *uint16, reserved, kind uint32, value unsafe.Pointer, size uint32) int32
+
+// vet:borrow name
+//
+//vare:import advapi32.dll RegDeleteTreeW
+func winRegDeleteTree(key uintptr, name *uint16) int32
+
+// wide returns the text as the system wants it, with a zero behind it.
+func wide(s string) []uint16 {
+	units := make([]uint16, len(s)+1, context.temp)
+	n := runtime.UTF16From(unsafe.StringData(s), len(s), &units[0])
+	return units[:n+1]
+}
+
+// TestTypesOfTheRegistry is not in Go: the types come from the keys that begin with a dot. They
+// are read from a key of the test, below those of the user.
+func TestTypesOfTheRegistry(t *testing.T) {
+	const currentUser = 0xffffffff80000001 // HKEY_CURRENT_USER
+	const allAccess = 0xf003f              // KEY_ALL_ACCESS
+	name := wide("Software\\varemara-mime-test")
+	root := uintptr(0)
+	if e := winRegCreateKey(currentUser, &name[0], 0, nil, 0, allAccess, nil, &root, nil); e != 0 {
+		t.Fatalf("no key in the registry: error %d", e)
+	}
+	defer func() {
+		winRegCloseKey(root)
+		winRegDeleteTree(currentUser, &name[0])
+	}()
+	for _, tt := range [][2]string{{".varemara", "application/x-varemara"}, {"varemara.file", "application/x-other"}, {".js", "text/plain"}, {".empty", ""}} {
+		key, sub, value, typ := uintptr(0), wide(tt[0]), wide(contentType), wide(tt[1])
+		if winRegCreateKey(root, &sub[0], 0, nil, 0, allAccess, nil, &key, nil) != 0 ||
+			winRegSetValue(key, &value[0], 0, regString, unsafe.Pointer(&typ[0]), uint32(2*len(typ))) != 0 {
+			t.Fatalf("no key %s", tt[0])
+		}
+		winRegCloseKey(key)
+	}
+	before := strings.Clone(TypeByExtension(".js"), context.temp)
+	initMimeFrom(root)
+	for _, tt := range [][2]string{{".varemara", "application/x-varemara"}, {".VAREMARA", "application/x-varemara"}, {"varemara.file", ""}, {".js", before}, {".empty", ""}} {
+		if got := TypeByExtension(tt[0]); got != tt[1] {
+			t.Errorf("TypeByExtension(%q) = %q, want %q", tt[0], got, tt[1])
+		}
+	}
+}

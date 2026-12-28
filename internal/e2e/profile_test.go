@@ -59,7 +59,7 @@ func TestProfileOfTheRuntime(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range profileBase {
-		row := regexp.MustCompile("(?m)^\\| `" + name + "` \\| .* \\| yes \\| (yes|no) \\| [^|]* \\| `VL-[0-9]*`: .*$")
+		row := regexp.MustCompile("(?m)^\\| `" + regexp.QuoteMeta(name) + "` \\|(?:[^|\\n]*\\|){4} yes \\| (yes|no) \\|(?:[^|\\n]*\\|)* `VL-[0-9]{4}`: [^|\\n]* \\|$")
 		if !row.Match(readme) {
 			t.Errorf("std/README.md does not say yes for %s", name)
 		}

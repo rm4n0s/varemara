@@ -1,0 +1,722 @@
+package runtime
+
+import "unsafe"
+
+// Sockets of Windows, for the functions of net_hosted.vare: those of ws2_32.dll, whose
+// numbers and structures are nearly the ones of Unix. A socket does not block and is
+// not for the programs that this one starts. What a call returns when it would have to
+// wait, and for a message that did not fit, is what it returns on Unix, so that the
+// library asks one question on every system.
+
+// vet:borrow data
+//
+//vare:import ws2_32.dll WSAStartup
+func wsaStartup(version uint32, data *[408]byte) int32
+
+//vare:import ws2_32.dll WSAGetLastError
+func wsaGetLastError() int32
+
+//vare:import ws2_32.dll WSASocketW
+func wsaSocket(family, kind, proto int32, info unsafe.Pointer, group, flags uint32) uintptr
+
+//vare:import ws2_32.dll closesocket
+func wsaClose(s uintptr) int32
+
+// vet:borrow arg
+//
+//vare:import ws2_32.dll ioctlsocket
+func wsaIoctlSocket(s uintptr, what uint32, arg *uint32) int32
+
+// vet:borrow done
+//
+//vare:import ws2_32.dll WSAIoctl
+func wsaIoctl(s uintptr, what uint32, in unsafe.Pointer, inSize uint32, out unsafe.Pointer, outSize uint32, done *uint32, overlapped, completion unsafe.Pointer) int32
+
+//vare:import ws2_32.dll connect
+func wsaConnect(s uintptr, addr unsafe.Pointer, n int32) int32
+
+//vare:import ws2_32.dll bind
+func wsaBind(s uintptr, addr unsafe.Pointer, n int32) int32
+
+//vare:import ws2_32.dll listen
+func wsaListen(s uintptr, backlog int32) int32
+
+// vet:borrow n
+//
+//vare:import ws2_32.dll accept
+func wsaAccept(s uintptr, addr unsafe.Pointer, n *uint32) uintptr
+
+// vet:borrow n
+//
+//vare:import ws2_32.dll getsockname
+func wsaGetsockname(s uintptr, addr unsafe.Pointer, n *uint32) int32
+
+// vet:borrow n
+//
+//vare:import ws2_32.dll getpeername
+func wsaGetpeername(s uintptr, addr unsafe.Pointer, n *uint32) int32
+
+//vare:import ws2_32.dll setsockopt
+func wsaSetsockopt(s uintptr, level, name int32, value unsafe.Pointer, size int32) int32
+
+// vet:borrow size
+//
+//vare:import ws2_32.dll getsockopt
+func wsaGetsockopt(s uintptr, level, name int32, value unsafe.Pointer, size *uint32) int32
+
+//vare:import ws2_32.dll shutdown
+func wsaShutdown(s uintptr, how int32) int32
+
+//vare:import ws2_32.dll sendto
+func wsaSendto(s uintptr, p unsafe.Pointer, n, flags int32, to unsafe.Pointer, size int32) int32
+
+// vet:borrow size
+//
+//vare:import ws2_32.dll recvfrom
+func wsaRecvfrom(s uintptr, p unsafe.Pointer, n, flags int32, from unsafe.Pointer, size *uint32) int32
+
+// vet:borrow parts
+// vet:borrow done
+//
+//vare:import ws2_32.dll WSASendTo
+func wsaSendParts(s uintptr, parts *wsaBuf, n uint32, done *uint32, flags uint32, to unsafe.Pointer, size int32, overlapped, completion unsafe.Pointer) int32
+
+// vet:borrow parts
+// vet:borrow done
+// vet:borrow flags
+// vet:borrow size
+//
+//vare:import ws2_32.dll WSARecvFrom
+func wsaRecvParts(s uintptr, parts *wsaBuf, n uint32, done, flags *uint32, from unsafe.Pointer, size *uint32, overlapped, completion unsafe.Pointer) int32
+
+// vet:borrow m
+// vet:borrow done
+//
+//vare:import ws2_32.dll WSASendMsg
+func wsaSendMsg(s uintptr, m *wsaMsg, flags uint32, done *uint32, overlapped, completion unsafe.Pointer) int32
+
+// wsaRecvMsg calls WSARecvMsg, which is in no library: a socket is asked for its
+// address, fn (call_windows_amd64.s).
+//
+// vet:borrow m
+// vet:borrow done
+//
+//vare:extern vr_windows_call5
+func wsaRecvMsg(s uintptr, m *wsaMsg, done *uint32, overlapped, completion, fn unsafe.Pointer) int32
+
+// vet:borrow info
+//
+//vare:import ws2_32.dll WSADuplicateSocketW
+func wsaDuplicateSocket(s uintptr, pid uint32, info *[93]uint64) int32
+
+// vet:borrow fds
+//
+//vare:import ws2_32.dll WSAPoll
+func wsaPoll(fds *wsaPollFD, n uint32, ms int32) int32
+
+// vet:borrow failed
+// vet:borrow timeout
+//
+//vare:import ws2_32.dll select
+func wsaSelect(ignored int32, read, write unsafe.Pointer, failed *wsaSet, timeout *[2]int32) int32
+
+// vet:borrow size
+//
+//vare:import iphlpapi.dll GetAdaptersAddresses
+func winGetAdaptersAddresses(family, flags uint32, reserved, addresses unsafe.Pointer, size *uint32) uint32
+
+const (
+	invalidSocket = ^uintptr(0)
+
+	wsaVersion         = 0x202
+	wsaFlagOverlapped  = 0x1
+	wsaFlagNoInherit   = 0x80
+	wsaFromProtocol    = -1         // FROM_PROTOCOL_INFO
+	wsaNonblock        = 0x8004667e // FIONBIO
+	wsaMessageSize     = 10040      // WSAEMSGSIZE
+	controlHead        = 16         // the size of WSACMSGHDR
+	wsaShutDown        = 10058      // WSAESHUTDOWN
+	wsaExtension       = 0xc8000006 // SIO_GET_EXTENSION_FUNCTION_POINTER
+	wsaUDPConnReset    = 0x9800000c // SIO_UDP_CONNRESET
+	wsaUDPNetReset     = 0x9800000f // SIO_UDP_NETRESET
+	wsaTCPInitialRTO   = 0x98000011 // SIO_TCP_INITIAL_RTO
+	noSynRetransmit    = 0xfe       // TCP_INITIAL_RTO_NO_SYN_RETRANSMISSIONS
+	unspecifiedRoundup = 0xffff     // TCP_INITIAL_RTO_UNSPECIFIED_RTT
+)
+
+// onSocket is the bit of a file descriptor that says that the handle is a socket: the
+// system leaves the two lowest bits of a handle to the program (onDisk is the other
+// one). A socket is closed by a function of its own.
+const onSocket = 2
+
+// isSocket reports whether the descriptor is a socket.
+func isSocket(fd int32) bool { return fd > 2 && fd&onSocket != 0 }
+
+func socketOf(fd int32) uintptr { return uintptr(fd &^ (onSocket | onDisk)) }
+
+// winsock is 1 once WSAStartup has been called: a program that uses no socket does not
+// load the library's rest.
+var winsock uint32
+
+func startSockets() int {
+	if atomicLoadUint32(&winsock) != 0 {
+		return 0
+	}
+	var data [408]byte // WSADATA
+	// Two threads may both come here: the system counts the calls.
+	if e := wsaStartup(wsaVersion, &data); e != 0 {
+		return int(e)
+	}
+	atomicStoreUint32(&winsock, 1)
+	return 0
+}
+
+// netErr returns the error number of the call on a socket that just failed.
+func netErr() int { return int(wsaGetLastError()) }
+
+// netDone returns the error number of a call that returns nothing else.
+func netDone(done int32) int {
+	if done != 0 {
+		return netErr()
+	}
+	return 0
+}
+
+// takeSocket makes a descriptor of a new socket, which does not block then.
+func takeSocket(s uintptr) (int, int) {
+	on := uint32(1)
+	if wsaIoctlSocket(s, wsaNonblock, &on) != 0 {
+		e := netErr()
+		wsaClose(s)
+		return 0, e
+	}
+	return int(int32(s) | onSocket), 0
+}
+
+func osSocket(family, kind, proto int32) (int, int) {
+	if e := startSockets(); e != 0 {
+		return 0, e
+	}
+	s := wsaSocket(family, kind, proto, nil, 0, wsaFlagOverlapped|wsaFlagNoInherit)
+	if s == invalidSocket {
+		return 0, netErr()
+	}
+	if kind == SOCK_DGRAM && family != AF_UNIX {
+		// As in Go: a datagram that nobody takes, or that finds no way, is not an error
+		// of the next one that is read. See https://go.dev/issue/5834 and
+		// https://go.dev/issue/68614. (An older system does not know the second.)
+		off, done := uint32(0), uint32(0)
+		wsaIoctl(s, wsaUDPConnReset, unsafe.Pointer(&off), 4, nil, 0, &done, nil, nil)
+		wsaIoctl(s, wsaUDPNetReset, unsafe.Pointer(&off), 4, nil, 0, &done, nil, nil)
+	}
+	return takeSocket(s)
+}
+
+func osCloseSocket(fd int32) int { return netDone(wsaClose(socketOf(fd))) }
+
+// osConnect says EINPROGRESS for a connection that has only begun, where Windows has
+// the number of a call that would have to wait.
+func osConnect(fd int32, addr unsafe.Pointer, n uint32) int {
+	s := socketOf(fd)
+	family := *(*uint16)(addr)
+	if family == AF_INET && (*SockaddrInet4)(addr).Addr[0] == 127 ||
+		family == AF_INET6 && isLoopback6(&(*SockaddrInet6)(addr).Addr) {
+		// A port of this machine where nobody listens is refused at once then, and not
+		// after two seconds. As in Go it is no error when the system does not know it.
+		rto := [2]uint16{unspecifiedRoundup, noSynRetransmit} // TCP_INITIAL_RTO_PARAMETERS
+		done := uint32(0)
+		wsaIoctl(s, wsaTCPInitialRTO, unsafe.Pointer(&rto), 4, nil, 0, &done, nil, nil)
+	}
+	e := netDone(wsaConnect(s, addr, int32(n)))
+	if e == EAGAIN {
+		return EINPROGRESS
+	}
+	return e
+}
+
+// vet:borrow addr
+func isLoopback6(addr *[16]byte) bool {
+	for i, b := range addr {
+		if i < 15 && b != 0 || i == 15 && b != 1 {
+			return false
+		}
+	}
+	return true
+}
+
+func osBind(fd int32, addr unsafe.Pointer, n uint32) int {
+	return netDone(wsaBind(socketOf(fd), addr, int32(n)))
+}
+
+func osListen(fd, backlog int32) int { return netDone(wsaListen(socketOf(fd), backlog)) }
+
+// noName cuts the address of a Unix socket that has no name, whose path is all zeros
+// here: a path that starts with a zero is a name of its own on Linux alone.
+//
+// vet:borrow n
+func noName(addr unsafe.Pointer, n *uint32) {
+	const path = 2 // where it starts
+	if n != nil && *n > path && *(*uint16)(addr) == AF_UNIX && *(*byte)(unsafe.Add(addr, path)) == 0 {
+		*n = path
+	}
+}
+
+// vet:borrow n
+func osAccept(fd int32, addr unsafe.Pointer, n *uint32) (int, int) {
+	s := wsaAccept(socketOf(fd), addr, n)
+	if s == invalidSocket {
+		return 0, netErr()
+	}
+	winSetHandleInformation(s, handleFlagInherit, 0)
+	noName(addr, n)
+	return takeSocket(s)
+}
+
+// vet:borrow n
+func osGetsockname(fd int32, addr unsafe.Pointer, n *uint32) int {
+	e := netDone(wsaGetsockname(socketOf(fd), addr, n))
+	if e == 0 {
+		noName(addr, n)
+	}
+	return e
+}
+
+// vet:borrow n
+func osGetpeername(fd int32, addr unsafe.Pointer, n *uint32) int {
+	e := netDone(wsaGetpeername(socketOf(fd), addr, n))
+	if e == 0 {
+		noName(addr, n)
+	}
+	return e
+}
+
+func osSetsockopt(fd, level, name int32, value unsafe.Pointer, size uint32) int {
+	if level == SOL_SOCKET && name == SO_LINGER && size == 8 {
+		// struct linger has two numbers of 16 bits here, and of 32 on Unix.
+		v := (*[2]int32)(value)
+		short := [2]uint16{uint16(v[0]), uint16(min(max(v[1], 0), 0xffff))}
+		return netDone(wsaSetsockopt(socketOf(fd), level, name, unsafe.Pointer(&short), 4))
+	}
+	return netDone(wsaSetsockopt(socketOf(fd), level, name, value, int32(size)))
+}
+
+// vet:borrow size
+func osGetsockopt(fd, level, name int32, value unsafe.Pointer, size *uint32) int {
+	return netDone(wsaGetsockopt(socketOf(fd), level, name, value, size))
+}
+
+func osShutdown(fd, how int32) int { return netDone(wsaShutdown(socketOf(fd), how)) }
+
+// mostBytes is how many bytes one call that reads is given, and mostSent one that sends.
+// Windows takes all that a socket which does not block is given as long as it has some
+// room, however much that is: the memory would be the system's, and no deadline could
+// stop the writing. No datagram is as long.
+const (
+	mostBytes = 1 << 30
+	mostSent  = 1 << 17
+)
+
+// sentErr is netErr for a call that sends. The number for a connection whose writing
+// this program has ended is the one of a pipe that is gone, as on Unix.
+func sentErr() int {
+	e := netErr()
+	if e == wsaShutDown {
+		return EPIPE
+	}
+	return e
+}
+
+func osSendto(fd int32, p unsafe.Pointer, n int, flags int32, to unsafe.Pointer, size uint32) (int, int) {
+	done := wsaSendto(socketOf(fd), p, int32(min(n, mostSent)), flags, to, int32(size))
+	if done < 0 {
+		return 0, sentErr()
+	}
+	return int(done), 0
+}
+
+// vet:borrow size
+func osRecvfrom(fd int32, p unsafe.Pointer, n int, flags int32, from unsafe.Pointer, size *uint32) (int, int) {
+	n = min(n, mostBytes)
+	none := byte(0)
+	if p == nil {
+		p = unsafe.Pointer(&none) // the system wants an address, also for no bytes
+	}
+	done := wsaRecvfrom(socketOf(fd), p, int32(n), flags, from, size)
+	if done >= 0 {
+		return int(done), 0
+	}
+	switch e := netErr(); e {
+	case wsaMessageSize:
+		return n, 0 // the message was longer, and its rest is gone, as on Unix
+	case wsaShutDown:
+		return 0, 0 // the program has ended the reading: Unix says the end
+	default:
+		return 0, e
+	}
+}
+
+// partsOf writes the parts of a message in the way of Windows, and returns how many
+// they are. It leaves out what there is no room for: a stream takes the rest later.
+//
+// vet:borrow m
+// vet:borrow parts
+func partsOf(m *Msghdr, parts *[32]wsaBuf, most uintptr) uint32 {
+	n := 0
+	for ; n < int(m.Iovlen) && n < len(parts) && (most > 0 || n == 0); n++ {
+		part := (*Iovec)(unsafe.Add(unsafe.Pointer(m.Iov), uintptr(n)*unsafe.Sizeof(Iovec{})))
+		size := min(part.Len, most)
+		parts[n] = wsaBuf{uint32(size), part.Base}
+		most -= size
+	}
+	return uint32(n)
+}
+
+// vet:borrow m
+func osSendmsg(fd int32, m *Msghdr, flags int32) (int, int) {
+	var parts [32]wsaBuf
+	n, done, failed := partsOf(m, &parts, mostSent), uint32(0), int32(0)
+	if m.Controllen == 0 {
+		failed = wsaSendParts(socketOf(fd), &parts[0], n, &done, uint32(flags), m.Name, int32(m.Namelen), nil, nil)
+	} else {
+		msg := wsaMsg{name: m.Name, nameSize: int32(m.Namelen), parts: &parts[0], count: n, control: wsaBuf{uint32(m.Controllen), m.Control}}
+		failed = wsaSendMsg(socketOf(fd), &msg, uint32(flags), &done, nil, nil)
+	}
+	if failed != 0 {
+		return 0, sentErr()
+	}
+	return int(done), 0
+}
+
+// vet:borrow m
+func osRecvmsg(fd int32, m *Msghdr, flags int32) (int, int) {
+	s := socketOf(fd)
+	var parts [32]wsaBuf
+	n, done, failed := partsOf(m, &parts, mostBytes), uint32(0), int32(0)
+	m.Flags = 0
+	if m.Controllen < controlHead { // room for nothing, which Windows calls an error
+		m.Controllen = 0
+	}
+	if m.Controllen == 0 {
+		got, size := uint32(flags), m.Namelen
+		from := &size
+		if m.Name == nil {
+			from = nil
+		}
+		failed = wsaRecvParts(s, &parts[0], n, &done, &got, m.Name, from, nil, nil)
+		m.Namelen, m.Flags = size, int32(got)
+	} else {
+		fn, e := recvMsgOf(s)
+		if e != 0 {
+			return 0, e
+		}
+		msg := wsaMsg{name: m.Name, nameSize: int32(m.Namelen), parts: &parts[0], count: n, control: wsaBuf{uint32(m.Controllen), m.Control}, flags: uint32(flags)}
+		failed = wsaRecvMsg(s, &msg, &done, nil, nil, fn)
+		m.Namelen, m.Controllen, m.Flags = uint32(msg.nameSize), uintptr(msg.control.size), int32(msg.flags)
+	}
+	if failed == 0 {
+		return int(done), 0
+	}
+	switch e := netErr(); e {
+	case wsaMessageSize:
+		m.Flags |= MSG_TRUNC
+		size := 0
+		for i := 0; i < int(n); i++ {
+			size += int(parts[i].size)
+		}
+		return size, 0
+	case wsaShutDown:
+		return 0, 0
+	default:
+		return 0, e
+	}
+}
+
+// recvMsgOf returns the address of WSARecvMsg for the socket.
+func recvMsgOf(s uintptr) (unsafe.Pointer, int) {
+	id := [4]uint32{0xf689d7c8, 0x436b6f1f, 0xe54f538a, 0x222c0fc4} // WSAID_WSARECVMSG
+	fn := unsafe.Pointer(nil)
+	done := uint32(0)
+	e := netDone(wsaIoctl(s, wsaExtension, unsafe.Pointer(&id), 16, unsafe.Pointer(&fn), 8, &done, nil, nil))
+	return fn, e
+}
+
+// osFcntl does what the library asks fcntl for on Unix. The system does not say
+// whether a socket blocks: none that the library makes does.
+func osFcntl(fd, what, value int32) (int, int) {
+	switch what {
+	case F_SETFD: // value is FD_CLOEXEC or 0
+		if winSetHandleInformation(handleOf(fd), handleFlagInherit, uint32(1-value&1)) == 0 {
+			return 0, errno()
+		}
+		return 0, 0
+	case F_GETFL:
+		if isSocket(fd) {
+			return O_NONBLOCK, 0
+		}
+		return 0, 0
+	case F_SETFL:
+		if !isSocket(fd) {
+			return 0, EWINDOWS
+		}
+		on := uint32(0)
+		if value&O_NONBLOCK != 0 {
+			on = 1
+		}
+		return 0, netDone(wsaIoctlSocket(socketOf(fd), wsaNonblock, &on))
+	case F_DUPFD_CLOEXEC:
+		if isSocket(fd) {
+			var info [93]uint64 // WSAPROTOCOL_INFOW has 628 bytes
+			if wsaDuplicateSocket(socketOf(fd), winGetCurrentProcessId(), &info) != 0 {
+				return 0, netErr()
+			}
+			s := wsaSocket(wsaFromProtocol, wsaFromProtocol, wsaFromProtocol, unsafe.Pointer(&info), 0, wsaFlagOverlapped|wsaFlagNoInherit)
+			if s == invalidSocket {
+				return 0, netErr()
+			}
+			return takeSocket(s)
+		}
+		var h uintptr
+		if winDuplicateHandle(winGetCurrentProcess(), handleOf(fd), winGetCurrentProcess(), &h, 0, 0, duplicateSameAccess) == 0 {
+			return 0, errno()
+		}
+		return int(int32(h) | fdBits(fd)), 0
+	}
+	return 0, EWINDOWS
+}
+
+// fdBits returns the bits that the library has put into the descriptor.
+func fdBits(fd int32) int32 {
+	if fd > 2 {
+		return fd & (onDisk | onSocket)
+	}
+	return 0
+}
+
+// osIoctl finds a network interface by its name or by its number: Go takes the name
+// that the user sees, "Ethernet 2".
+func osIoctl(fd int32, what uintptr, arg unsafe.Pointer) int {
+	r := (*ifreq)(arg)
+	all, e := adapters()
+	if e != 0 {
+		return e
+	}
+	e = EWINDOWS
+	for a := (*adapterAddresses)(all); a != nil; a = a.next {
+		var name [IFNAMSIZ]byte
+		n := UTF16To(a.friendlyName, UTF16Len(a.friendlyName), nil, 0)
+		if n >= len(name) {
+			continue
+		}
+		UTF16To(a.friendlyName, UTF16Len(a.friendlyName), &name[0], n)
+		index := a.index
+		if index == 0 {
+			// ipv6IfIndex is a substitute for ifIndex.
+			index = a.index6
+		}
+		if what == SIOCGIFINDEX && memCompare(unsafe.Pointer(&name), unsafe.Pointer(&r.name), uintptr(n+1)) == 0 ||
+			what == SIOCGIFNAME && int32(index) == r.index {
+			r.name, r.index = name, int32(index)
+			e = 0
+			break
+		}
+	}
+	osFree(all)
+	return e
+}
+
+// adapters returns the list of the network interfaces, a block for osFree.
+func adapters() (unsafe.Pointer, int) {
+	const (
+		familyUnspec           = 0
+		includePrefix          = 0x10
+		includeGateways        = 0x80
+		bufferOverflow         = 111   // ERROR_BUFFER_OVERFLOW
+		firstSize       uint32 = 15000 // recommended initial size
+	)
+	for size := firstSize; ; {
+		had := size
+		block := osAlloc(uintptr(size), 16)
+		if block == nil {
+			return nil, 8 // ERROR_NOT_ENOUGH_MEMORY
+		}
+		e := winGetAdaptersAddresses(familyUnspec, includePrefix|includeGateways, nil, block, &size)
+		if e == 0 && size > 0 {
+			return block, 0
+		}
+		osFree(block)
+		if e == 0 {
+			return nil, ENOENT
+		}
+		if e != bufferOverflow || size <= had {
+			return nil, int(e)
+		}
+	}
+}
+
+// DNSServers writes the addresses of the servers for names into list and returns how
+// many they are: those of the network interfaces that work and that have a gateway. It
+// is what Go's net/dnsconfig_windows.go asks the system for; Unix has a file.
+//
+// vet:borrow list
+func DNSServers(list []SockAddr) (n, errno int) {
+	all, e := adapters()
+	if e != 0 {
+		return 0, e
+	}
+	for a := (*adapterAddresses)(all); a != nil; a = a.next {
+		// Only take interfaces whose OperStatus is IfOperStatusUp(0x01) into DNS configs.
+		// Only take interfaces which have at least one gateway
+		if a.status != 1 || a.firstGateway == nil {
+			continue
+		}
+		for s := a.firstServer; s != nil && n < len(list); s = s.next {
+			at := SockAddr{Len: uint32(s.size)}
+			if s.size < 2 || s.size > sockAddrSize {
+				continue
+			}
+			memMove(unsafe.Pointer(&at.data), s.addr, uintptr(s.size))
+			list[n] = at
+			n++
+		}
+	}
+	osFree(all)
+	return n, 0
+}
+
+// osPoll waits for sockets with the function of the system. The end of a pipe, which
+// os/exec waits for, is looked at again and again: Windows has nothing that waits for
+// it and could be left. A pipe can always be written to here, since the system does not
+// say how much room it has while somebody reads.
+//
+// vet:borrow fds
+func osPoll(fds *PollFD, n int, ms int32) (int, int) {
+	if n > maxPoll {
+		return 0, EINVAL
+	}
+	end := int64(-1)
+	if ms >= 0 {
+		end = osNanotime() + int64(ms)*1000000
+	}
+	at := func(i int) *PollFD {
+		return (*PollFD)(unsafe.Add(unsafe.Pointer(fds), uintptr(i)*unsafe.Sizeof(PollFD{})))
+	}
+	for wait := int32(1); ; wait = min(wait*2, 16) {
+		var set [maxPoll]wsaPollFD
+		sockets, ready := 0, 0
+		for i := 0; i < n; i++ {
+			p := at(i)
+			p.Revents = 0
+			if isSocket(p.Fd) {
+				set[sockets] = wsaPollFD{socketOf(p.Fd), p.Events, 0}
+				sockets++
+				continue
+			}
+			p.Revents = pipeEvents(p.Fd, p.Events)
+			if p.Revents != 0 {
+				ready++
+			}
+		}
+		left := ms
+		switch {
+		case ready > 0:
+			left = 0
+		case end >= 0:
+			left = milliseconds32(end - osNanotime())
+		}
+		if sockets < n && (left < 0 || left > wait) {
+			left = wait // the pipes are looked at again after that
+		}
+		connecting := false
+		if sockets > 0 {
+			for i := 0; i < sockets; i++ {
+				connecting = connecting || set[i].events&POLLOUT != 0
+			}
+			if connecting && (left < 0 || left > 100) {
+				left = 100 // see failedConnect
+			}
+			if wsaPoll(&set[0], uint32(sockets), left) < 0 {
+				return 0, netErr()
+			}
+			k := 0
+			for i := 0; i < n; i++ {
+				p := at(i)
+				if !isSocket(p.Fd) {
+					continue
+				}
+				got := set[k].revents
+				if got == 0 && p.Events&POLLOUT != 0 && failedConnect(set[k].s) {
+					got = POLLERR | POLLHUP
+				}
+				if got == 0 && p.Events&POLLIN != 0 && readEnded(set[k].s) {
+					got = POLLIN | POLLHUP
+				}
+				p.Revents = got
+				if got != 0 {
+					ready++
+				}
+				k++
+			}
+		} else if ready == 0 && left > 0 {
+			winSleep(uint32(left))
+		}
+		if ready > 0 || end >= 0 && osNanotime() >= end {
+			return ready, 0
+		}
+	}
+}
+
+// maxPoll is how many descriptors osPoll takes: the library waits for one at a time.
+const maxPoll = 64
+
+// failedConnect reports whether the connection that the socket began to make has
+// failed. WSAPoll says nothing of that before the Windows 10 of the year 2020.
+func failedConnect(s uintptr) bool {
+	set, now := wsaSet{count: 1}, [2]int32{}
+	set.sockets[0] = s
+	return wsaSelect(0, nil, nil, &set, &now) > 0
+}
+
+// readEnded reports whether the program has ended the reading of the socket itself, with
+// osShutdown of another thread. On Unix the one that waits is told of that, and WSAPoll
+// says nothing: it is asked here each time that nothing came.
+func readEnded(s uintptr) bool {
+	b := byte(0)
+	const peek = 2 // MSG_PEEK
+	return wsaRecvfrom(s, unsafe.Pointer(&b), 1, peek, nil, nil) < 0 && netErr() == wsaShutDown
+}
+
+// milliseconds32 is milliseconds for a function that takes a number with a sign.
+func milliseconds32(ns int64) int32 { return int32(min(int64(milliseconds(ns)), 1<<30)) }
+
+// pipeEvents says which of the events are there for a file that is no socket.
+func pipeEvents(fd int32, events int16) int16 {
+	h := handleOf(fd)
+	if events&POLLIN == 0 || winGetFileType(h) != fileTypePipe {
+		return events
+	}
+	there := uint32(0)
+	if winPeekNamedPipe(h, nil, 0, nil, &there, nil) == 0 {
+		return POLLHUP
+	}
+	if there > 0 {
+		return events & POLLIN
+	}
+	return events & POLLOUT
+}
+
+// vet:borrow there
+//
+//vare:import kernel32.dll PeekNamedPipe
+func winPeekNamedPipe(pipe uintptr, p unsafe.Pointer, n uint32, done, there, left *uint32) int32
+
+//vare:import kernel32.dll SetHandleInformation
+func winSetHandleInformation(h uintptr, mask, flags uint32) int32
+
+const handleFlagInherit = 1
+
+// vet:borrow to
+//
+//vare:import kernel32.dll DuplicateHandle
+func winDuplicateHandle(process, h, target uintptr, to *uintptr, access uint32, inherit int32, options uint32) int32
+
+const duplicateSameAccess = 2

@@ -1,0 +1,6 @@
+package fs
+
+// pathSeparatorsLimit is 10000 in Go. The engine of a module of WebAssembly has
+// about 1 MB for calls (SPEC §23.1), so a pattern of Glob is refused earlier there,
+// before that is used up.
+const pathSeparatorsLimit = 1000

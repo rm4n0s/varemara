@@ -1,0 +1,13 @@
+//vare:build !windows
+
+package os
+
+// openFds counts the descriptors that the process has open, -1 when /proc is
+// not there.
+func openFds() int {
+	entries, err := ReadDir("/proc/self/fd", context.temp)
+	if err != nil {
+		return -1
+	}
+	return len(entries)
+}

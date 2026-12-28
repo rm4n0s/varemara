@@ -202,6 +202,39 @@ The script itself marks a row noisy (the last column), and these are what it mar
 
 **The machine had a load of 89 on 16 processors** while this was measured, so compare the two rows of one size with each other and nothing with the tables above. The stage of the machine code is on the wall and says little here. By the time of the processor a build for arm64 costs what one for x86-64 does: the difference is smaller than that between two builds of the same program. Its executable is 2% to 3% larger. How fast the programs run was not measured: there was no arm64 processor, and the times of an emulator say nothing about one.
 
+## A native build for each processor (step 47.5)
+
+`scripts/bench-compile.sh -targets -runs 5 1000 10000`: the generated program that the other tables here build, with 1,000 and with 10,000 functions, natively for each processor, without debug information and with an empty cache each time. The times are what the compiler used of the processor, the median of five builds, which came in turn; "machine code" is the stage of that name in `-timings`, on the wall. The last column is what the program prints, in its emulator for arm64 and RISC-V: it is the same for each.
+
+| functions | for | time of the processor, ms | from, to | machine code, ms | executable, KB | prints |
+|---|---|---|---|---|---|---|
+| 1000 | `linux/amd64` | 710 | 700, 720 | 352.3 | 650 | `3676812541002171996` |
+| 1000 | `linux/arm64` | 720 | 679, 740 | 370.5 | 666 | `3676812541002171996` |
+| 1000 | `linux/riscv64` | 710 | 690, 730 | 200.5 | 714 | `3676812541002171996` |
+| 10000 | `linux/amd64` | 3790 | 3740, 3880 | 1520.3 | 6192 | `6939453045557162392` |
+| 10000 | `linux/arm64` | 3810 | 3720, 3830 | 994.6 | 6352 | `6939453045557162392` |
+| 10000 | `linux/riscv64` | 3900 | 3820, 3920 | 1866.0 | 6772 | `6939453045557162392` |
+
+**The machine had a load of 110 to 130 on 16 processors** while this was measured, so compare the rows of one size with each other and nothing with the tables above. The stage of the machine code is on the wall and says little here: it lies between 1.0 and 1.9 seconds for the same work. By the time of the processor the three are the same but for 3%: what a build takes is the front end and the library, and the generator for RISC-V is no slower than the first one. Its programs are the largest: 9% more than for x86-64, since a constant, an address and a comparison take more instructions.
+
+## How long a build for Windows takes (step 49.4)
+
+`scripts/bench-compile.sh -target windows/amd64 -runs 5 -c-runs 3 1000 10000` builds the programs of the first section for Windows natively, beside the native build for Linux, one after the other in each run, and through the gcc of MinGW-w64; every build is from a cold cache and without debug information.
+
+| functions | build | runs | wall, ms: median (smallest to largest) | processor, ms | peak memory, MB | executable, KB | load average before the runs |
+|---|---|---|---|---|---|---|---|
+| 1000 | native, this machine | 5 | 5877 (1730 to 8794) | 679 | 83 | 649 | 142.09 to 147.95 |
+| 1000 | native, `windows/amd64` | 5 | 7715 (5448 to 8755) | 700 | 84 | 618 | 142.74 to 147.46 |
+| 1000 | C for `windows/amd64`, `-O0` | 3 | 50435 (40290 to 53778) | 4880 | 132 | 903 | 142.27 to 144.78 |
+| 1000 | C for `windows/amd64`, `-O2` | 3 | 117457 (90260 to 139055) | 15890 | 197 | 706 | 119.21 to 156.25 |
+| 10000 | native, this machine | 5 | 29020 (22042 to 31382) | 3750 | 314 | 6183 | 144.43 to 156.93 |
+| 10000 | native, `windows/amd64` | 5 | 22690 (17485 to 34515) | 3730 | 298 | 5940 | 146.23 to 153.35 |
+| 10000 | C for `windows/amd64`, `-O0` | 3 | 242768 (241487 to 246685) | 43519 | 876 | 7509 | 127.46 to 146.72 |
+
+**What was measured.** 2026-12-23, the compiler of step 49.4 before it was joined with M29 to M46, on the machine of step 14.7, with gcc 16 of MinGW-w64, while many other programs ran: the load average was 120 to 157 on 16 processors. So the times of the wall say nothing but that the machine was busy; what can be compared is the time of the processor, and a shared machine makes that longer too. The build of 10,000 functions with `-O2` was not measured. No program was run.
+
+**What the numbers say.** A native build for Windows takes the time of one for Linux: 700 and 679 ms of the processor for 1,000 functions, 3,730 and 3,750 for 10,000. The executable is 4% to 5% smaller. MinGW's gcc takes 7 times as long at `-O0` for 1,000 functions and 12 times for 10,000, and 23 times at `-O2` for 1,000.
+
 ## What `varemara routes` costs (steps 63.4 and 63.9)
 
 `scripts/bench-routes.sh -runs 3` with the compiler of 0.8.12 after step 63.8, on the packages of `testdata/coverage/matrix`, on 16 processors (the load is that of each row). "test" is `varemara test` with a warm cache, where the program of the tests comes from the cache and the tests run; "-evidence" is the same with `-evidence FILE`, whose program is another one, cached in the same way; "program" is the size of the native program of the tests (`.text`, `.rodata`, `.data` from `-keep`) without and with evidence; "routes" is `varemara routes -json -html` with a warm cache. Each time is the median of three runs: wall, processor, peak of memory.

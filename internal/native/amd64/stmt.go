@@ -251,7 +251,7 @@ func (g *Gen) call(dst lower.Place, fn lower.Expr, exprs []lower.Expr) {
 	t := fn.Type().(*lower.FuncPtr)
 	resultClass := classOf(t.Result)
 
-	var w argWalk
+	w := g.abi.walk()
 	var buf [12]argument
 	args := buf[:0]
 	for i, e := range exprs {

@@ -6,7 +6,7 @@ This document says what the validator shows, what it does not, and what it takes
 
 ## How a build uses it
 
-A build with `-checked` asks `varecheck -version`, which has to be the version of the compiler (`varecheck 0.15.0`), and then starts `varecheck -json -lowered <file> -native <file>` or `... -c <file>`. The lowered form says the rest: the target, `-entry`, `-base`, and which files are a part of the program as they were written. The exit code is 0 when everything is shown, 1 when something is not, and anything else is a validator that failed; the build then fails in each case but the first and leaves no program.
+A build with `-checked` asks `varecheck -version`, which has to be the version of the compiler (`varecheck 0.16.2`), and then starts `varecheck -json -lowered <file> -native <file>` or `... -c <file>`. The lowered form says the rest: the target, `-entry`, `-base`, and which files are a part of the program as they were written. The exit code is 0 when everything is shown, 1 when something is not, and anything else is a validator that failed; the build then fails in each case but the first and leaves no program.
 
 With `-json` the lines are the messages, one for each part that is not shown, and the last line is one object: `version`, `functions`, `functionsShown`, `tables`, `tablesShown`, `entries`, and `taken`, the files that are taken as written. The compiler takes no result whose numbers do not fit the exit code. Without `-json` the lines are for people: the messages, the names of the functions without a body and the files that are taken as written, and the counts.
 
@@ -136,10 +136,15 @@ and a third line with the names of the functions that are taken as written. Thos
 
 **Lines.** The lines `#line` and the comments are left out, and nothing is said of them. A wrong number there changes which line of the source a debugger, a sanitizer or a message of the C compiler names, and nothing that the program does.
 
+**A program for Windows.** A function of a library of Windows (`//vare:import kernel32.dll GetLastError`) has its own name in C, and the linker finds the library by that name alone. So two functions of the same name from two libraries (`kernel32.dll GetLastError` and `kernelbase.dll GetLastError`) are one function in the program, the one of the library that the linker comes to first. A function that calls the second one is not shown ("calls &kernel32.dll GetLastError, and the lowered form &kernelbase.dll GetLastError"), and `-checked` refuses the program. Without `-checked` it is built, and calls one library for both. No package of the library of Varemara has two such functions.
+
+**A word of 32 bits.** The lowered form of a module of WebAssembly has the line `word 32`. An address has 4 bytes there, an index is an `int32`, and `uintptr_t` is the type of 32 bits. The terms stay numbers of 64 bits: an address with an offset is worked out with 64 bits on both sides, and where the program asks for its number, the lowest 4 bytes are taken on both. The file has the text of the block `c-module` behind the head, the functions of the host and the instructions have the declarations that the section "A module of WebAssembly" of `SHAPES-c.md` gives them, and there is no `main`. Whoever wrote this part had read the backend. The validator of native code refuses such a lowered form.
+
 **What is taken for granted of C,** besides the C compiler itself:
 
 - `-fno-strict-aliasing`: memory may be read as another type than the one that it was written as. The meaning of strict C needs this flag (SPEC §22.11).
 - That a loop which never ends does not end (VR-3153, SPEC §7.1). C11 (6.8.5) lets a compiler take a loop with such a condition for one that ends; `-fno-finite-loops` takes that away from the compilers that do it.
+- Of a module of WebAssembly: that clang's attributes `import_module` and `import_name` name the function of the host, that its three builtin functions for the memory are the instructions of those names, that `__multi3` is what it calls for a product of 128 bits, and that the linker makes `_start` the function that a host calls.
 - What C11 leaves to the compiler: the sizes and the representation of the types, that the number of an address is the address, that a number becomes the nearest float, a letter outside of ASCII in a name, and the arithmetic of IEEE 754.
 - That an address stays in its object where a number is added to it. The lowered form says so of `+ptr`; a program that works with `unsafe` has to see to it.
 - That a variable has the value that it had when a function comes back a second time by `longjmp`. C11 (7.13.2.1) says so only of one that did not change since. The result and the flags are `volatile` in a function that calls `setjmp`; the variables of the program are not.

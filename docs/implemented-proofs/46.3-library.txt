@@ -1,0 +1,423 @@
+Step 46.3: the runtime and the library with 32 bits
+===================================================
+
+1. A package whose tests end at once, on this machine and as a module, which cannot jump
+   out of a function. The report is the same but for one line: the last test looks at a
+   variable that a test before it set, and in a program of its own nothing did.
+
+   package parse
+
+   import "testing"
+
+   // What the tests leave behind for the ones after them.
+   var deferred, reached int
+
+   func TestFatal(t *testing.T) {
+       defer func() { deferred++ }()
+       n, err := Number("12")
+       if err != nil || n != 12 {
+           t.Fatalf("Number(12) = %d", n)
+       }
+       t.Fatalf("the test ends here: %d", n)
+       reached++
+       t.Error("not reached")
+   }
+
+   // mustNumber ends the test that called it, from two calls below it.
+   func mustNumber(t *testing.T, s string) int {
+       return must(t, s, 0)
+   }
+
+   func must(t *testing.T, s string, depth int) int {
+       n, err := Number(s)
+       failed := err != nil
+       // Fatalf frees nothing: an error that a variable holds is freed
+       // before it.
+       free(err)
+       if failed {
+           t.Fatalf("Number(%q) failed, %d calls deep", s, depth+2)
+       }
+       reached++
+       return n
+   }
+
+   func TestFatalInHelper(t *testing.T) {
+       defer func() { deferred++ }()
+       if mustNumber(t, "7") != 7 {
+           t.Error("7 is not 7")
+       }
+       mustNumber(t, "7x")
+       reached++
+       t.Error("not reached")
+   }
+
+   func TestFatalNoFormat(t *testing.T) {
+       t.Fatal("Fatal ends the test too:", 3, true)
+       reached++
+   }
+
+   func TestFailNow(t *testing.T) {
+       t.Log("FailNow says nothing itself")
+       t.FailNow()
+       reached++
+   }
+
+   // TestAfter runs after four tests that ended at once: no deferred call
+   // of them ran, nothing after their Fatalf was reached, and an error has the route from this test on, as the test reads it.
+   // covers: VR-1294 VR-1295 VR-1296
+   func TestAfter(t *testing.T) {
+       if deferred != 0 {
+           t.Errorf("%d deferred calls ran after a Fatalf", deferred)
+       }
+       if reached != 1 {
+           t.Errorf("reached = %d, want 1", reached)
+       }
+       _, err := Number("4a")
+       if !err.HasRoute(Number->Digit.NotADigit) {
+           t.Errorf("unexpected path: %s", err.Route())
+       }
+       t.Logf("route: %s", err.Route())
+       t.Logf("trace:\n%s", err.Trace())
+       t.Error("failed, to show the lines above")
+   }
+
+   $ varemara test testdata/vtest/8.1-fatal
+   --- FAIL: TestFatal (0.00s)
+       parse_test.vare:14: the test ends here: 12
+   --- FAIL: TestFatalInHelper (0.00s)
+       parse_test.vare:31: Number("7x") failed, 2 calls deep
+   --- FAIL: TestFatalNoFormat (0.00s)
+       parse_test.vare:48: Fatal ends the test too: 3 true
+   --- FAIL: TestFailNow (0.00s)
+       parse_test.vare:53: FailNow says nothing itself
+   --- FAIL: TestAfter (0.00s)
+       parse_test.vare:72: route: Number->Digit.NotADigit
+       parse_test.vare:73: trace:
+           Number->Digit.NotADigit
+               Number at 8.1-fatal/parse.vare:13
+               Digit at 8.1-fatal/parse.vare:6, fail at 8.1-fatal/parse.vare:8
+       parse_test.vare:74: failed, to show the lines above
+   FAIL
+   FAIL    8.1-fatal
+   exit code 1
+
+   $ varemara test -target wasip1/wasm32 testdata/vtest/8.1-fatal     (the same, and one line more)
+       parse_test.vare:66: reached = 0, want 1
+   exit code 1
+
+   With the compiler of step 46.2:
+
+   panic: a module of WebAssembly cannot jump out of a function
+   route: main->Main->T.guarded->T.within->T.run->TestFatal->T.Fatalf->T.FailNow
+   exit code 2
+
+2. What needs all the tests in one program is refused, and -skip leaves tests out by their names:
+
+   $ varemara test -target wasip1/wasm32 -cover testdata/vtest/8.1-pass
+   varemara: -cover needs all the tests in one program, and a module of WebAssembly runs one test (SPEC §23.1)
+     route: dispatch->cmdTest->checkAlone.NotAlone
+     command: test
+     flag: -cover
+     target: wasip1/wasm32
+   exit code 2
+
+   $ varemara test -v -skip TestAgain,TestPop testdata/vtest/8.1-pass
+   === RUN   TestAdd
+   --- PASS: TestAdd (0.00s)
+       calc_test.vare:10: a passing test says nothing without -v: 1
+   === RUN   TestDiv
+   --- PASS: TestDiv (0.00s)
+   === RUN   TestHalf
+   --- PASS: TestHalf (0.00s)
+   PASS
+   ok      8.1-pass
+   backend: native
+   exit code 0
+
+3. A text that is too deep is an error with 1 MB of stack too:
+
+   // What calls itself for each level of a text gives an error for a text that is too deep,
+   // also with the stack of 1 MB of a module of WebAssembly (SPEC §23.1). Between the two
+   // depths the targets differ: the PORT.md of each package says where.
+   //
+   // covers c: VR-3372
+   package main
+
+   import (
+       "encoding/json"
+       "encoding/xml"
+       "fmt"
+       "mem"
+       "regexp"
+       "strings"
+       "text/template"
+   )
+
+   type node struct {
+       N *node `xml:"n"`
+   }
+
+   func nested(open, middle, end string, n int) string {
+       return strings.Concat(context.temp, strings.Repeat(open, n, context.temp), middle, strings.Repeat(end, n, context.temp))
+   }
+
+   func say(what string, n int, err error) {
+       if err == nil {
+           fmt.Println(what, n, "ok")
+           return
+       }
+       fmt.Println(what, n, err.Tag.Name)
+   }
+
+   func main() {
+       // What is read here is read for its error alone, and given back at the end.
+       arena := mem.NewArena(64*mem.KB, mem.Heap())
+       defer arena.Destroy()
+       context.allocator = arena
+       for _, n := range []int{50, 20000} {
+           var v any
+           err := json.Unmarshal(strings.Bytes(nested("[", "", "]", n), context.temp), &v)
+           say("json", n, err)
+           var x node
+           err = xml.Unmarshal(strings.Bytes(nested("<n>", "", "</n>", n), context.temp), &x)
+           say("xml", n, err)
+           _, err = regexp.Compile(nested("(", "a", ")", n))
+           say("regexp", n, err)
+           _, err = template.New("t").Parse(nested("{{if 1}}", "x", "{{end}}", n))
+           say("template", n, err)
+       }
+       re, err := regexp.Compile("^x{0,1000}$")
+       say("x{0,1000}", 1000, err)
+       fmt.Println(re.MatchString("xxx"))
+   }
+
+   $ varemara run -target wasip1/wasm32 testdata/run/46.3-depth
+   json 50 ok
+   xml 50 ok
+   regexp 50 ok
+   template 50 ok
+   json 20000 Syntax
+   xml 20000 Depth
+   regexp 20000 NestingDepth
+   template 20000 Syntax
+   x{0,1000} 1000 ok
+   true
+   exit code 0
+
+   With the library of step 46.2:
+
+   json 50 ok
+   xml 50 ok
+   regexp 50 ok
+   template 50 ok
+   json 20000 Syntax
+   wasm://wasm/program-009e7dce:1
+   RuntimeError: memory access out of bounds
+   exit code 1
+
+4. The library as modules. The variant wasm of TestVaremaraTests passed for 170 packages of
+   std and 47 of testdata/vtest:
+
+   archive/tar archive/zip bufio bytes cancel cmp
+   compress/bzip2 compress/flate compress/gzip compress/lzw compress/zlib container/heap
+   container/list container/ring cpu crypto crypto/aes crypto/chacha20
+   crypto/chacha20poly1305 crypto/cipher crypto/cryptobyte crypto/cryptobyte/asn1 crypto/ecdh crypto/ecdsa
+   crypto/ed25519 crypto/elliptic crypto/hkdf crypto/hmac crypto/internal/aes crypto/internal/aes/gcm
+   crypto/internal/alias crypto/internal/bigmod crypto/internal/constanttime crypto/internal/cryptotest crypto/internal/drbg crypto/internal/ecdh
+   crypto/internal/ecdsa crypto/internal/edwards25519 crypto/internal/edwards25519/field crypto/internal/hkdf crypto/internal/nistec crypto/internal/nistec/fiat
+   crypto/internal/poly1305 crypto/internal/rand crypto/internal/rsa crypto/internal/sha3 crypto/internal/subtle crypto/internal/sysrand
+   crypto/internal/tls12 crypto/internal/tls13 crypto/md5 crypto/pbkdf2 crypto/rand crypto/rsa
+   crypto/sha1 crypto/sha256 crypto/sha3 crypto/sha512 crypto/subtle crypto/x509
+   crypto/x509/pkix database/sql/driver database/sql/internal destiny/cmd/destiny encoding encoding/asn1
+   encoding/base32 encoding/base64 encoding/binary encoding/csv encoding/hex encoding/json
+   encoding/pem encoding/xml errors flag fmt hash
+   hash/adler32 hash/crc32 hash/crc64 hash/fnv html html/template
+   image image/color image/color/palette image/draw image/gif image/internal/imageutil
+   image/jpeg image/png internal/bytealg internal/byteorder internal/bytescan internal/dnsmessage
+   internal/errno internal/fmtsort internal/hpack internal/httpguts internal/httpproxy internal/idna
+   internal/jsonwire internal/multimap internal/strconv internal/stringslite internal/testfaults internal/testoutcomes
+   internal/testroutes io io/fs log log/slog maps
+   math math/big math/bits math/cmplx math/rand mem
+   mime mime/multipart mime/quotedprintable net/http/cookiejar net/http/httptrace net/http/httputil
+   net/http/internal net/http/internal/ascii net/http/internal/httpcommon net/http/internal/httpsfv net/http/internal/testcert net/netip
+   net/textproto net/url os path path/filepath reflect
+   regexp regexp/syntax runtime slices sort strconv
+   strings sync sync/atomic testing testing/fstest testing/fuzzhost
+   testing/quick testing/slogtest text/tabwriter text/template text/template/parse time
+   unicode unicode/utf16 unicode/utf8 vare/ast vare/doc vare/load
+   vare/mod vare/parser vare/printer vare/routes vare/scanner vare/token
+   vare/types vare/types/internal/constant
+
+   The variant wasm of TestRun: 510 programs passed and 113 are left out, each with its reason.
+
+5. 13 breakages, each in its copy of the source:
+
+   1. The error of a function that reflect calls takes 8 bytes.
+   std/runtime/call.vare
+     - *(*uintptr)(unsafe.Pointer(&err)) = uintptr(fr.Ret)
+     + *(*uint64)(unsafe.Pointer(&err)) = fr.Ret
+   $ go test -count=1 -p 2 -parallel 2 ./internal/e2e -run TestVaremaraTests/packages/std/reflect/wasm
+   the test fails (exit code 1)
+      --- FAIL: TestVaremaraTests 
+          --- FAIL: TestVaremaraTests/packages 
+              --- FAIL: TestVaremaraTests/packages/std/reflect 
+                  --- FAIL: TestVaremaraTests/packages/std/reflect/wasm 
+                          --- FAIL: TestCallFailureLeaksNothing 
+                          --- FAIL: TestCallResultIsAMap 
+      ... 1 more lines
+
+
+   2. A uint is read as 8 bytes for the metadata of an event.
+   std/destiny/json.vare
+     - if typ.Kind == runtime.KindUint64 {
+     + if typ.Kind != runtime.KindUint8 {
+   $ go test -count=1 -p 2 -parallel 2 ./internal/e2e -run TestRun$/programs/46.3-words/wasm
+   the test fails (exit code 1)
+      --- FAIL: TestRun 
+          run_test.go:82: neither VAREMARA_SYSROOT_ARM64 nor VAREMARA_CC_ARM64 is set: the test programs are not built for linux/arm64
+          --- FAIL: TestRun/programs 
+              --- FAIL: TestRun/programs/46.3-words 
+                  --- FAIL: TestRun/programs/46.3-words/wasm 
+                      runprog.go:615: standard output:
+
+
+   3. A test that ended the program is taken for one that passed.
+   cmd/varemara/testalone.go
+     - return code, nil
+     + _ = code
+			continue
+   $ go test -count=1 -p 2 -parallel 2 ./cmd/varemara -run TestRunAlone
+   the test fails (exit code 1)
+      --- FAIL: TestRunAlone 
+          --- FAIL: TestRunAlone/8.1-panic_-v 
+              testalone_test.go:61: exit code 1, <nil>, want 2
+              testalone_test.go:64: a run for each test says
+                  --- FAIL: TestGivenUp 
+                  --- FAIL: TestNeverRuns 
+      ... 10 more lines
+
+
+   4. The ledger asks for the tags that the last run did not mark.
+   cmd/varemara/testalone.go
+     - return !slices.Contains(end[1:], tag)
+     + return slices.Contains(end[1:], tag)
+   $ go test -count=1 -p 2 -parallel 2 ./cmd/varemara -run TestRunAlone
+   the test fails (exit code 1)
+      --- FAIL: TestRunAlone 
+          --- FAIL: TestRunAlone/8.2-no-leak-check_-no-leak-check 
+              testalone_test.go:61: exit code 1, <nil>, want 0
+              testalone_test.go:64: a run for each test says
+                  --- FAIL: TestAgain 
+          --- FAIL: TestRunAlone/8.3-untested 
+      ... 6 more lines
+
+
+   5. The coverage of one test is taken for that of all.
+   cmd/varemara/testalone.go
+     - "memprofile", "cover",
+     + "memprofile",
+   $ go test -count=1 -p 2 -parallel 2 ./cmd/varemara -run TestNotAlone
+   the test fails (exit code 1)
+      --- FAIL: TestNotAlone 
+          testalone_test.go:167: [-cover]: expected *errors.Error, got <nil>
+
+
+   6. The flag -skip leaves out the first name alone.
+   std/testing/testing.vare
+     - from = i + 1
+		}
+	}
+	return false
+     + return false
+		}
+	}
+	return false
+   $ go test -count=1 -p 2 -parallel 2 ./cmd/varemara -run TestTest
+   the test fails (exit code 1)
+      --- FAIL: TestTestCommand 
+          --- FAIL: TestTestCommand/-skip_of_the_only_test 
+              test_test.go:66: stdout:
+
+
+   7. A test that ends at once has not failed.
+   std/testing/one.vare
+     - t.report(&out)
+	out.text("\x00failed\n")
+     + t.report(&out)
+	out.text("\x00passed\n")
+   $ go test -count=1 -p 2 -parallel 2 ./cmd/varemara -run TestRunAloneFatal
+   the test fails (exit code 1)
+      --- FAIL: TestRunAloneFatal 
+          testalone_test.go:99: exit code 0, <nil>, the report is
+              --- FAIL: TestRect 
+                  --- FAIL: TestRect/three_by_four 
+                  --- FAIL: TestRect/fatal
+
+
+   8. JSON is read as deep as on a system.
+   std/encoding/json/depth_wasm32.vare
+     - maxNestingDepth = 1000
+     + maxNestingDepth = 10000
+   $ go test -count=1 -p 2 -parallel 2 ./internal/e2e -run TestVaremaraTests/packages/std/encoding/json/wasm
+   the test fails (exit code 1)
+      --- FAIL: TestVaremaraTests 
+          --- FAIL: TestVaremaraTests/packages 
+              --- FAIL: TestVaremaraTests/packages/std/encoding/json 
+                  --- FAIL: TestVaremaraTests/packages/std/encoding/json/wasm
+
+
+   9. A directory is opened as a file by a Root.
+   std/runtime/os_sys_wasip1.vare
+     - if !follow {
+     + if false {
+   $ go test -count=1 -p 2 -parallel 2 ./internal/e2e -run TestVaremaraTests/packages/std/os/wasm
+   the test fails (exit code 1)
+      --- FAIL: TestVaremaraTests 
+          --- FAIL: TestVaremaraTests/packages 
+              --- FAIL: TestVaremaraTests/packages/std/os 
+                  --- FAIL: TestVaremaraTests/packages/std/os/wasm 
+                          --- FAIL: TestRootLimits 
+                          --- FAIL: TestRootOpen_File 
+      ... 29 more lines
+
+
+   10. A test may not read the time zones.
+   internal/build/wasm.go
+     - zoneDir = "/usr/share/zoneinfo"
+     + zoneDir = "/usr/share/zones"
+   $ go test -count=1 -p 2 -parallel 2 ./internal/e2e -run TestVaremaraTests/packages/std/time/wasm
+   the test fails (exit code 1)
+      --- FAIL: TestVaremaraTests 
+          --- FAIL: TestVaremaraTests/packages 
+              --- FAIL: TestVaremaraTests/packages/std/time 
+                  --- FAIL: TestVaremaraTests/packages/std/time/wasm
+
+
+   11. The list names a test that is none.
+   internal/e2e/testdata/wasm-skip.txt
+     - fmt TestScanInts:
+     + fmt TestScanAnInt:
+   $ go test -count=1 -p 2 -parallel 2 ./internal/e2e -run TestWasmSkips
+   the test fails (exit code 1)
+      --- FAIL: TestWasmSkips 
+          wasmlib_test.go:112: testdata/wasm-skip.txt names TestScanAnInt of fmt, which is no test
+
+
+   12. A file skip-wasm has no reason.
+   testdata/run/19.11-exec/skip-wasm
+     - it starts other programs
+     + (nothing)
+   $ go test -count=1 -p 2 -parallel 2 ./internal/e2e -run TestSkipWasmFiles
+   the test fails (exit code 1)
+      --- FAIL: TestSkipWasmFiles 
+          wasmlib_test.go:130: ../../testdata/run/19.11-exec/skip-wasm is no line with a reason: "\n"
+
+
+   13. The table of the packages is not that of the list.
+   std/README.md
+     - yes, but one test: it starts a thread
+     + yes
+   $ go test -count=1 -p 2 -parallel 2 ./internal/e2e -run TestWasmColumn
+   the test fails (exit code 1)
+      --- FAIL: TestWasmColumn 
+          wasmlib_test.go:207: ../../std/README.md:41: the column WebAssembly has " yes ", want " yes, but one test: it starts a thread " (go test ./internal/e2e -run TestWasmColumn -update)

@@ -2,6 +2,84 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
+## 0.17.0 (date)
+
+Windows without another tool, SPEC §16.4 (milestone M49): the native backend writes programs for Windows on x86-64.
+
+**What is new**
+
+- **`varemara build -target windows/amd64` writes the `.exe` itself** (steps 49.1 to 49.3), on any machine, with no C compiler, no linker and nothing to install. The program calls the libraries of Windows and no others. A program that uses C still needs MinGW-w64, whose gcc then links it.
+- **Debug information in it** (step 49.4), in the DWARF format, as MinGW's tools write it: `gdb` reads the lines, the functions, the variables and the types.
+- **Libraries** (`-lib`) are built natively too; the C compiler of MinGW links them.
+
+**What changes**
+
+- **`varemara version` prints `0.17.0`.**
+- **The native backend is the default for `windows/amd64`.** Before, such a build went through C. `-release`, `-cc` and `-backend c` choose C, as for Linux. `-checked` needs `-backend c` there now, and says so.
+- A program that the compiler writes for Windows lies at one address, 0x140000000: it has no table for moving it, which MinGW's linker writes (`docs/QUESTIONS.md`, 1803).
+
+**What was not done.** No program ran on Windows itself: the tests run under Wine 11.23. Wine forgives a function with a large frame that does not touch its stack page after page, so that this is right was seen in the code alone.
+
+## 0.16.2 (not released yet)
+
+Windows on x86-64 through C, SPEC §23 (milestone M48).
+
+**What is new**
+
+- **`-target windows/amd64`** builds programs for Windows 10 and later with the gcc of MinGW-w64, or with clang and MinGW's files (`-cc clang`). The program is one file, `hello.exe`, and needs no library but those of Windows. `run` and `test` start it with `wine` on Linux.
+- **The library is there for Windows:** files with the paths and the links of Windows, the console in UTF-8, the clocks and the local time zone, processes (`os/exec` with `PATHEXT`), the network with IPv4, IPv6 and `unix` sockets, TLS with the certificates that Windows trusts, and `os/signal` for the keys of the console. `std/README.md` has a column with what each package does not do there.
+- **Libraries** (step 48.5): `-lib shared` writes `tally.dll` with its import library `libtally.dll.a`, and `-lib static` writes `libtally.a`.
+- **Files for one system:** `x_windows.vare`, and `windows` and `unix` in `//vare:build`. `//vare:import kernel32.dll GetTickCount64` declares a function of a library of Windows.
+- **`-strict-c` and `-checked`** (through C) work for Windows.
+
+**What changes**
+
+- **`varemara version` prints `0.16.2`.**
+
+**What is not there:** the native backend for Windows, which is the next milestone; the sanitizers, which MinGW's gcc does not have; `-profile safety`, `-stack` and `-stack-limit`, since nobody has measured the stack that the functions of Windows take. The tests ran under Wine and not on Windows.
+
+## 0.16.1 (not released yet)
+
+Linux on RISC-V, SPEC §23 (milestone M47).
+
+**What is new**
+
+- **`-target linux/riscv64`** builds programs for Linux on RISC-V with 64 bits (`rv64gc` boards, and every other processor with the extensions M, A, F and D). `-backend native` writes the machine code and the executable by itself, from any machine and without other tools (steps 47.1 to 47.4); through C the target needs a cross compiler, which `-cc` names, or clang with a sysroot (`-sysroot`, `VAREMARA_SYSROOT_RISCV64`). `run` and `test` start the program in `qemu-riscv64-static`, or through the command of `-exec`.
+- **Everything of the language and the library is there:** threads, C in both directions, libraries (`-lib`), `reflect.Value.Call`, `os/signal`, the CPU and the memory profile. A vector of `simd` is worked out in a loop: the extension for vectors is not on every board, and is not used.
+- **Files of assembly for RISC-V** (step 47.2) have the names and the instructions of its manual, the destination first and an address in brackets, as SPEC §14.3 has it for the other processors.
+- **Debug information, `varemara stack` and `-flow`** (step 47.5) for native programs for RISC-V. `gdb` reads the first over the stub of the emulator or on the machine.
+
+**What changes**
+
+- **`varemara version` prints `0.16.1`.**
+
+**What was tried, and where.** The native program suite, debugger fixtures and runtime tests ran under `qemu-riscv64-static` on x86-64. C calls and libraries were tested with Zig and musl under the same emulator. RISC-V hardware testing is pending.
+
+**What stays out**
+
+- **`-checked` with the native backend** knows x86-64 only. Through C (`-backend c`) the checked mode is there for every target.
+
+## 0.16.0 (not released yet)
+
+WebAssembly, SPEC §23.1 (milestone M46): modules for a runtime with WASI and for a web page.
+
+**What is new**
+
+- **`-target wasip1/wasm32`** (steps 46.1 to 46.3) builds a module through C, with clang and `wasm-ld`. It has files, the arguments, the environment, the clocks and random bytes of WASI. `run` and `test` start it in `wasmtime`, or in `node` when the machine has no `wasmtime`.
+- **`-target js/wasm32`** (step 46.4) builds a module for a web page and writes `varemara.js` beside it, which starts a program (`run`) or a library (`load`). `examples/web` is a page with its library, and the playground has a button that runs a program in the page.
+- **`-lib shared`** builds a module for both targets that shows the exported functions.
+- **A word of 32 bits.** For these targets an `int` and a pointer have 4 bytes. The tags `wordsize32` and `wordsize64`, and the ending `_wasm32` of the name of a file, tell the two apart.
+- **`//vare:import <module> <name>`** declares a function that the host of a module gives it.
+- **`-checked` for a module** (step 46.5), through C: `varecheck` compares the C of a module with its lowered form.
+- **`varemara test -skip names`** leaves tests out by their names (step 46.3).
+- `std/README.md` has a column that says of each package whether it works in a module, and `docs/GUIDE.md` a section "WebAssembly".
+
+**What changes**
+
+- **`varemara version` prints `0.16.0`.**
+
+**What is not there:** threads, sockets, other programs, signals, the sanitizers, libraries of C and a native backend for WebAssembly. No module was run in `wasmtime` before this release, since the machine that it was made on has none.
+
 ## 0.15.0 (2026-12-25)
 
 Native programs for Linux on arm64, SPEC §23.5 (milestone M36): the native backend writes them itself, from any machine.

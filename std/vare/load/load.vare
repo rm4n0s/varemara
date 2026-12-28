@@ -988,7 +988,7 @@ func (ld *loader) check(p, runtime *Package) {
 	if pa, own := ld.memory[p]; own {
 		a = pa
 	}
-	conf := ptr(a, types.Config{Path: p.Path, Imports: make(map[string]*types.Package, a), Std: p.Std, IDE: ld.ide})
+	conf := ptr(a, types.Config{Path: p.Path, Imports: make(map[string]*types.Package, a), Std: p.Std, Sizes: ld.target.Sizes(), IDE: ld.ide, Target: strings.Concat(a, ld.target.System, "/", ld.target.Processor)})
 	for importPath, q := range p.Imports {
 		conf.Imports[importPath] = nil
 		if q != nil && q.Result != nil {

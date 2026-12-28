@@ -1,0 +1,391 @@
+// Copyright 2017 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/exec/exec_windows_test.go and, with the
+// commands that they need, tests of src/os/exec/exec_test.go. As in Go the program of
+// the tests is started again: exec_test.vare has the same tests with /bin/sh.
+
+package exec
+
+import (
+	"bufio"
+	"cancel"
+	"io"
+	"mem"
+	"os"
+	"strings"
+	"testing"
+	"thread"
+	"time"
+)
+
+// helperVar is the variable that tells the program of the tests what it does instead of
+// testing, and argVar one with a word for it.
+const (
+	helperVar = "VAREMARA_EXEC_HELPER"
+	argVar    = "VAREMARA_EXEC_ARG"
+)
+
+// self returns the path of the program of the tests.
+func self() string {
+	exe, err := os.Executable(context.temp)
+	if err != nil {
+		panic("no path of the program")
+	}
+	return exe
+}
+
+// TestHelper is no test: it is what the commands of the tests do.
+func TestHelper(t *testing.T) {
+	mode := os.Getenv(helperVar)
+	if mode == "" {
+		return
+	}
+	arg := os.Getenv(argVar)
+	say := func(w *os.File, s string) {
+		if _, err := w.WriteString(s); err != nil {
+			os.Exit(1)
+		}
+	}
+	code := 0
+	switch mode {
+	case "printpath":
+		say(os.Stdout, self())
+	case "echo":
+		say(os.Stdout, arg)
+		say(os.Stdout, "\n")
+	case "args":
+		for _, a := range os.Args[4:] {
+			say(os.Stdout, a)
+			say(os.Stdout, "\n")
+		}
+	case "env":
+		say(os.Stdout, os.Getenv(arg))
+	case "order":
+		for _, kv := range os.Environ() {
+			if strings.HasPrefix(kv, arg) {
+				say(os.Stdout, kv)
+				say(os.Stdout, "\n")
+			}
+		}
+	case "pwd":
+		dir, _ := os.Getwd()
+		say(os.Stdout, dir)
+	case "cat":
+		_, _ = io.Copy(os.Stdout, os.Stdin)
+	case "pipetest":
+		in := bufio.NewReader(os.Stdin)
+		for {
+			line, err := in.ReadString('\n')
+			if err != nil {
+				break
+			}
+			if strings.HasPrefix(line, "O:") {
+				say(os.Stdout, line)
+			} else {
+				say(os.Stderr, line)
+			}
+		}
+	case "both":
+		say(os.Stdout, "out\n")
+		say(os.Stderr, "err\n")
+		code = 3
+	case "exit":
+		code = -1073741819 // 0xc0000005
+	case "wait":
+		_, _ = io.ReadAll(os.Stdin)
+		code = 3
+	}
+	os.Exit(code)
+}
+
+// helped returns the command that does what TestHelper has for the mode.
+func helped(mode, arg string, args ...string) Cmd {
+	all := make([dynamic]string, context.temp)
+	all = append(all, "-run", "TestHelper", "--")
+	all = append(all, args...)
+	cmd := Command(self(), all[:]...)
+	env := make([dynamic]string, context.temp)
+	env = append(env, os.Environ(context.temp)...)
+	env = append(env, strings.Concat(context.temp, helperVar, "=", mode), strings.Concat(context.temp, argVar, "=", arg))
+	cmd.Env = env[:]
+	return cmd
+}
+
+func TestEchoWindows(t *testing.T) {
+	cmd := helped("echo", "foo bar baz")
+	defer cmd.Free()
+	bs, err := cmd.Output(context.temp)
+	if err != nil || view(bs) != "foo bar baz\n" {
+		t.Errorf("echo: %q, %v", view(bs), err)
+	}
+}
+
+// TestArguments: what a program gets is what it was given, whatever the bytes are.
+func TestArguments(t *testing.T) {
+	args := []string{"", "a b", `c\`, `d e\`, `"`, `\"`, `\\"x y"\\`, "a\tb", "ж ふ", `\`, `\\host\share\`, "'x'", "%PATH%", "^&|<>"}
+	cmd := helped("args", "", args...)
+	defer cmd.Free()
+	out, err := cmd.Output(context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Concat(context.temp, strings.Join(args, "\n", context.temp), "\n")
+	if view(out) != want {
+		t.Errorf("the arguments are\n%q, want\n%q", view(out), want)
+	}
+}
+
+func TestCatStdinWindows(t *testing.T) {
+	input := strings.Repeat("Input string\nLine 2", 10000, context.temp)
+	cmd := helped("cat", "")
+	defer cmd.Free()
+	in := strings.NewReader(input)
+	cmd.Stdin = &in
+	bs, err := cmd.Output(context.temp)
+	if err != nil || view(bs) != input {
+		t.Errorf("cat: %d bytes, want %d: %v", len(bs), len(input), err)
+	}
+}
+
+func TestExitCodeWindows(t *testing.T) {
+	cmd := helped("exit", "")
+	defer cmd.Free()
+	err := cmd.Run()
+	if err == nil || !err.HasRoute(Cmd.Run->Cmd.Wait.Exit) {
+		t.Fatalf("Run: %v", err)
+	}
+	if status, _ := err.String("status"); status != "exit status 0xc0000005" || cmd.ProcessState.ExitCode() != 0xc0000005 || !cmd.ProcessState.Exited() {
+		t.Errorf("the status is %q, the code %d", status, cmd.ProcessState.ExitCode())
+	}
+
+	both := helped("both", "")
+	defer both.Free()
+	_, err = both.Output()
+	if err == nil || !err.HasRoute(Cmd.Output.Exit) {
+		t.Fatalf("Output: %v", err)
+	}
+	said, _ := err.String("stderr")
+	status, _ := err.String("status")
+	if said != "err\n" || status != "exit status 3" {
+		t.Errorf("stderr %q, %q", said, status)
+	}
+}
+
+func TestPipesWindows(t *testing.T) {
+	cmd := helped("pipetest", "")
+	defer cmd.Free()
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	out, errs := bufio.NewReader(stdout), bufio.NewReader(stderr)
+	defer out.Free()
+	defer errs.Free()
+	for _, tt := range []struct {
+		say string
+		out bool
+	}{{"O:I am output\n", true}, {"E:I am error\n", false}, {"O:I am output2\n", true}} {
+		if _, err := io.WriteString(stdin, tt.say); err != nil {
+			t.Fatal(err)
+		}
+		from := &errs
+		if tt.out {
+			from = &out
+		}
+		line, err := from.ReadString('\n', context.temp)
+		if err != nil || line != tt.say {
+			t.Errorf("read %q, %v, want %q", line, err, tt.say)
+		}
+	}
+	_ = stdin.Close()
+	if err := cmd.Wait(); err != nil {
+		t.Error(err)
+	}
+}
+
+// The directory of a command, and a program that is named relative to it.
+func TestDirWindows(t *testing.T) {
+	root, old := enter(t)
+	defer leave(t, root, old)
+	if err := os.Mkdir("sub", 0777); err != nil {
+		t.Fatal(err)
+	}
+	cmd := helped("pwd", "")
+	defer cmd.Free()
+	cmd.Dir = "sub"
+	out, err := cmd.Output(context.temp)
+	info, err1 := os.Stat(view(out))
+	want, err2 := os.Stat("sub")
+	if err != nil || err1 != nil || err2 != nil || !os.SameFile(info, want) {
+		t.Errorf("the directory is %q, %v", view(out), err)
+	}
+	cmd.Dir = "none"
+	missing := helped("pwd", "")
+	defer missing.Free()
+	missing.Dir = "none"
+	if err := missing.Run(); err == nil || !err.HasRoute(Cmd.Run->Cmd.Start->StartProcess.NotExist) {
+		t.Errorf("a directory that is not there: %v", err)
+	}
+}
+
+func TestExtraFilesWindows(t *testing.T) {
+	cmd := helped("echo", "")
+	defer cmd.Free()
+	cmd.ExtraFiles = []*os.File{os.Stdin}
+	err := cmd.Run()
+	if err == nil || !err.HasRoute(Cmd.Run->Cmd.Start->StartProcess.Failed) {
+		t.Errorf("a fourth file: %v", err)
+	}
+}
+
+// start a child process without the user code explicitly starting
+// with a copy of the parent's SYSTEMROOT.
+// (See issue 25210.)
+func TestChildCriticalEnv(t *testing.T) {
+	cmd := helped("env", "SYSTEMROOT")
+	defer cmd.Free()
+
+	// Explicitly remove SYSTEMROOT from the command's environment.
+	env := make([dynamic]string, context.temp)
+	for _, kv := range cmd.Env {
+		k, _, ok := strings.Cut(kv, "=")
+		if !ok || !strings.EqualFold(k, "SYSTEMROOT") {
+			env = append(env, kv)
+		}
+	}
+	cmd.Env = env[:]
+
+	out, err := cmd.CombinedOutput(context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(view(out)) == "" {
+		t.Error("no SYSTEMROOT found")
+	}
+}
+
+// TestEnvironmentOrder: Windows wants the variables of a new process sorted by their names,
+// without regard to capital letters.
+func TestEnvironmentOrder(t *testing.T) {
+	cmd := helped("order", "VAREMARA_ORDER")
+	defer cmd.Free()
+	env := make([dynamic]string, context.temp)
+	env = append(env, cmd.Env...)
+	env = append(env, "VAREMARA_ORDERc=1", "VAREMARA_ORDERB=2", "VAREMARA_ORDERa=3", "VAREMARA_ORDER=4", "VAREMARA_ORDER_=5")
+	cmd.Env = env[:]
+	out, err := cmd.Output(context.temp)
+	const want = "VAREMARA_ORDER=4\nVAREMARA_ORDERa=3\nVAREMARA_ORDERB=2\nVAREMARA_ORDERc=1\nVAREMARA_ORDER_=5\n"
+	if err != nil || view(out) != want {
+		t.Errorf("the variables are %q, %v, want %q", view(out), err, want)
+	}
+}
+
+// The case of the names of variables does not matter: Go's TestDedupEnv has the rows.
+func TestDedupEnvWindows(t *testing.T) {
+	cmd := Command(self())
+	defer cmd.Free()
+	cmd.Env = []string{"k1=v1", "k2=v2", "K1=v3", "=C:=C:\\golang", "=D:=D:\\tmp", "=C:=C:\\golang2", "SystemRoot=x", "dodgy", "entries"}
+	env := cmd.Environ(context.temp)
+	want := []string{"k2=v2", "K1=v3", "=D:=D:\\tmp", "=C:=C:\\golang2", "SystemRoot=x", "dodgy", "entries"}
+	if strings.Join(env, "|", context.temp) != strings.Join(want, "|", context.temp) {
+		t.Errorf("Environ = %q, want %q", env, want)
+	}
+}
+
+// A command that is stopped by its token, and one that its caller kills.
+func TestCancelWindows(t *testing.T) {
+	src := cancel.New()
+	defer src.Free()
+	context.cancel = src.Token()
+	c := helped("wait", "")
+	defer c.Free()
+	stdin, err := c.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stdin.WriteString("x"); err != nil {
+		t.Error(err)
+	}
+	src.Cancel()
+	if err := c.Wait(); err == nil || !err.HasRoute(Cmd.Wait.Exit) {
+		t.Errorf("Wait: %v", err)
+	} else if s, _ := err.String("status"); s != "exit status 1" {
+		t.Errorf("the status is %q", s) // as in Go: there is no signal
+	}
+}
+
+// With a WaitDelay the pipes are waited for in another way (os.exec's pipeEnd).
+func TestWaitDelayWindows(t *testing.T) {
+	src := cancel.New()
+	defer src.Free()
+	context.cancel = src.Token()
+	c := helped("both", "")
+	defer c.Free()
+	c.WaitDelay = time.Minute
+	in := strings.NewReader("nobody reads this")
+	c.Stdin = &in
+	out := strings.NewBuilder(context.allocator)
+	defer out.Free()
+	c.Stdout = &out
+	start := time.Now()
+	err := c.Run()
+	if err == nil || !err.HasRoute(Cmd.Run->Cmd.Wait.Exit) || out.String() != "out\n" {
+		t.Errorf("Run: %v, %q", err, out.String())
+	}
+	if d := time.Since(start); d > 50*time.Second {
+		t.Errorf("Run ended after %v, with the delay and not with the end of the pipes", d)
+	}
+}
+
+// TestConcurrentExec of exec_test.vare: none of the commands may keep the pipe of
+// another one open.
+func TestConcurrentExecWindows(t *testing.T) {
+	const n = 4
+	context.allocator = mem.Heap()
+	var threads [2 * n]*thread.Thread
+	for i := range threads {
+		f := func() cant {
+			if i%2 == 0 {
+				cmd := helped("echo", "x")
+				defer cmd.Free()
+				try cmd.Run()
+				return
+			}
+			cmd := helped("wait", "")
+			defer cmd.Free()
+			stdin := try cmd.StdinPipe()
+			try cmd.Start()
+			try stdin.Close()
+			err := cmd.Wait()
+			if cmd.ProcessState.ExitCode() != 3 {
+				fail err
+			}
+		}
+		th, err := thread.Start(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		threads[i] = th
+	}
+	for i, th := range threads {
+		if err := th.Join(); err != nil {
+			t.Errorf("thread %d: %v", i, err)
+		}
+	}
+}

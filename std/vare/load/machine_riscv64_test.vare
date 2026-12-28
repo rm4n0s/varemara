@@ -1,0 +1,3 @@
+package load
+
+const onRISCV64 = true // for machine

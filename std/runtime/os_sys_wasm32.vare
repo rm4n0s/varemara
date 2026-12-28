@@ -1,0 +1,160 @@
+package runtime
+
+import "unsafe"
+
+// The part of the layer to the system (SPEC §16.6) that WASI and a web page have
+// alike (SPEC §23.1): a module has one thread, no second program and no signals.
+// What the host gives is in os_sys_wasip1.vare and os_sys_js.vare.
+
+// osInit asks the system what the program needs to know from the start.
+//
+//vare:startup
+func osInit() { hostInit() }
+
+// osExit ends the program with the exit code given. It does not return.
+func osExit(code int32) { osExitNow(code) }
+
+// osExitNow is osExit: nothing is kept for the end of a program here but the
+// profile of the counters of statements (cover_hosted.vare).
+func osExitNow(code int32) {
+	coverEnd()
+	hostExit(code)
+	for {
+	}
+}
+
+// osWrite writes the n bytes at p to the file descriptor fd. What cannot
+// be written is dropped: there is nobody to tell.
+func osWrite(fd int32, p unsafe.Pointer, n int) {
+	for n > 0 {
+		done, err := osWriteSome(fd, p, n)
+		if err != 0 || done <= 0 {
+			return
+		}
+		p = unsafe.Add(p, done)
+		n -= done
+	}
+}
+
+// JumpSave returns 0, and never a second time: a module cannot jump out of a
+// function without a C library. Whoever would jump ends the program in place of it
+// (std/testing, SPEC §23.1).
+//
+// vet:borrow buf
+func JumpSave(buf *JumpBuf) int32 { return 0 }
+
+// Jump ends the program: there is no way back to JumpSave.
+//
+// vet:borrow buf
+func Jump(buf *JumpBuf, value int32) {
+	panicMessage("a module of WebAssembly cannot jump out of a function")
+}
+
+// osGetenv returns the value of the variable of the environment whose
+// name is at name, with a zero byte at its end, as a pointer to bytes
+// that end with a zero byte; nil when there is no such variable. The
+// environment stands behind the arguments of the program, after a nil.
+//
+// vet:borrow name
+func osGetenv(name *byte) *byte {
+	if argv == nil {
+		return nil
+	}
+	for i := 0; ; i++ {
+		entry := envAt(i)
+		if entry == nil {
+			return nil
+		}
+		at := 0
+		for {
+			want := *(*byte)(unsafe.Add(unsafe.Pointer(name), at))
+			have := *(*byte)(unsafe.Add(unsafe.Pointer(entry), at))
+			at++
+			if want == 0 && have == '=' {
+				return (*byte)(unsafe.Add(unsafe.Pointer(entry), at))
+			}
+			if want != have || want == 0 {
+				break
+			}
+		}
+	}
+}
+
+// Waiting on a word: nobody is there to change it, so whoever waits for ever has
+// stopped the program.
+
+const stuck = "all threads are asleep: a module of WebAssembly has one"
+
+// osWaitReady has nothing to do: there is no second thread that waits.
+func osWaitReady() {}
+
+func osWait(addr *uint32, expect uint32) {
+	if *addr == expect {
+		panicMessage(stuck)
+	}
+}
+
+func osWaitFor(addr *uint32, expect uint32, ns int64) {
+	if *addr == expect {
+		osSleep(ns)
+	}
+}
+
+func osWake(addr *uint32) {}
+
+// A mutex is a word that says whether it is held. A condition variable has nothing
+// to remember.
+
+func osMutexSize() uintptr { return unsafe.Sizeof(uint32(0)) }
+
+func osMutexInit(m unsafe.Pointer) bool {
+	*(*uint32)(m) = 0
+	return true
+}
+
+func osMutexLock(m unsafe.Pointer) {
+	if !osMutexTryLock(m) {
+		panicMessage(stuck)
+	}
+}
+
+func osMutexTryLock(m unsafe.Pointer) bool {
+	if *(*uint32)(m) != 0 {
+		return false
+	}
+	*(*uint32)(m) = 1
+	return true
+}
+
+func osMutexUnlock(m unsafe.Pointer) { *(*uint32)(m) = 0 }
+
+func osMutexDestroy(m unsafe.Pointer) {}
+
+func osCondSize() uintptr { return unsafe.Sizeof(uint32(0)) }
+
+func osCondInit(c unsafe.Pointer) bool {
+	*(*uint32)(c) = 0
+	return true
+}
+
+func osCondWait(c, m unsafe.Pointer) { panicMessage(stuck) }
+
+func osCondSignal(c unsafe.Pointer) {}
+
+func osCondBroadcast(c unsafe.Pointer) {}
+
+func osCondDestroy(c unsafe.Pointer) {}
+
+// osThreadStart starts no thread.
+func osThreadStart(arg unsafe.Pointer) bool { return false }
+
+// osYield has no thread to give way to.
+func osYield() {}
+
+// osThreadTime is the time of the clock: a module does not know what its host does
+// beside it.
+func osThreadTime() int64 { return osNanotime() }
+
+// osGetpid returns the number of the process, which is 1 as in Go: a module has
+// none.
+func osGetpid() int { return 1 }

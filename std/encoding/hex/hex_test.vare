@@ -23,7 +23,7 @@ func text(b []byte) string {
 func num(err error, key string) int {
 	v, ok := err.Int(key)
 	if !ok {
-		return -1 << 62
+		return -1 << 31
 	}
 	return int(v)
 }

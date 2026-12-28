@@ -1,0 +1,6 @@
+//vare:build !wasm32
+
+package json
+
+// maxNestingDepth is Go's.
+const maxNestingDepth = 10000

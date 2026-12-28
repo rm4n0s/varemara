@@ -51,7 +51,7 @@ func classOfCall(t lower.Type) callClass {
 	case *lower.Float:
 		return callFloat
 	}
-	if lower.Sizeof(t) == 0 {
+	if lower.Empty(t) {
 		return callNone
 	}
 	return callMem

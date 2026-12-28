@@ -1,0 +1,168 @@
+// What the layer for Windows is asked for alone (step 48.1): texts of 16 bits, blocks of
+// the heap at any alignment, and the jump back, which has to leave the registers that a
+// function of Windows keeps. The program prints what is wrong, and at its end what it did.
+package main
+
+import (
+	"runtime"
+	"unsafe"
+)
+
+// wide has texts and their units of 16 bits, both ways: the cases of Go's
+// syscall/wtf8_windows_test.go.
+func wide() {
+	tests := []struct {
+		text  string
+		units []uint16
+		back  string // what the units give, where that is another text
+	}{
+		{"", []uint16{}, ""},
+		{"hello, world", []uint16{'h', 'e', 'l', 'l', 'o', ',', ' ', 'w', 'o', 'r', 'l', 'd'}, ""},
+		{"\u00e9\u07ff", []uint16{0xe9, 0x7ff}, ""},
+		{"\u0800\uffff", []uint16{0x800, 0xffff}, ""},
+		{"\U00010000", []uint16{0xd800, 0xdc00}, ""},
+		{"\U00012345\U0010ffff", []uint16{0xd808, 0xdf45, 0xdbff, 0xdfff}, ""},
+		{"\u65e5a\u8a9e", []uint16{0x65e5, 'a', 0x8a9e}, ""},
+		{"\xed\xa0\x80", []uint16{0xd800}, ""},
+		{"\xed\xaf\xbf", []uint16{0xdbff}, ""},
+		{"\xed\xb0\x80", []uint16{0xdc00}, ""},
+		{"a\xed\xbf\xbfb", []uint16{'a', 0xdfff, 'b'}, ""},
+		{"\xff", []uint16{0xfffd}, "\ufffd"},
+		{"a\xffb", []uint16{'a', 0xfffd, 'b'}, "a\ufffdb"},
+		{"\xc0\x80", []uint16{0xfffd, 0xfffd}, "\ufffd\ufffd"},
+		{"\xe0\x9f\xbf", []uint16{0xfffd, 0xfffd, 0xfffd}, "\ufffd\ufffd\ufffd"},
+		{"\xf0\x8f\xbf\xbf", []uint16{0xfffd, 0xfffd, 0xfffd, 0xfffd}, "\ufffd\ufffd\ufffd\ufffd"},
+		{"\xf4\x90\x80\x80", []uint16{0xfffd, 0xfffd, 0xfffd, 0xfffd}, "\ufffd\ufffd\ufffd\ufffd"},
+		{"\xe6\x97", []uint16{0xfffd, 0xfffd}, "\ufffd\ufffd"},
+		{"\xf0\x9f\x98", []uint16{0xfffd, 0xfffd, 0xfffd}, "\ufffd\ufffd\ufffd"},
+	}
+	for _, tt := range tests {
+		var units [32]uint16
+		for i := range units {
+			units[i] = 0xaaaa
+		}
+		n := runtime.UTF16From(unsafe.StringData(tt.text), len(tt.text), &units[0])
+		if n != len(tt.units) || units[n] != 0 || units[n+1] != 0xaaaa || runtime.UTF16Len(&units[0]) != n {
+			println("wrong: the text", tt.text)
+			continue
+		}
+		for i, u := range tt.units {
+			if units[i] != u {
+				println("wrong: the text", tt.text)
+			}
+		}
+		back := tt.back
+		if back == "" {
+			back = tt.text
+		}
+		var out [64]byte
+		k := runtime.UTF16To(&units[0], n, &out[0], len(out))
+		if k != len(back) || unsafe.String(&out[0], k) != back || out[k] != 0 {
+			println("wrong: the text", tt.text)
+		}
+		if k = runtime.UTF16To(&units[0], n, nil, 0); k != len(back) {
+			println("wrong: the text", tt.text)
+		}
+	}
+}
+
+// blocks: a block of the heap has the alignment that it was asked for,
+// keeps its bytes when it grows and shrinks, and what is new in it is zero.
+func blocks() {
+	heap := runtime.Heap()
+	for _, align := range []uintptr{1, 8, 16, 32, 64, 4096, 65536} {
+		p := heap.Alloc(100, align)
+		if p == nil || uintptr(p)%max(align, 16) != 0 {
+			println("wrong:", align)
+			return
+		}
+		b := (*[300]byte)(p)
+		for i := 0; i < 100; i++ {
+			if b[i] != 0 {
+				println("wrong: alignment", align, "byte", i, "is", b[i])
+			}
+			b[i] = byte(i + 1)
+		}
+		// Shorter, and then longer: the bytes from 40 on are new ones.
+		p = heap.Resize(p, 100, 40, align)
+		p = heap.Resize(p, 40, 300, align)
+		if p == nil || uintptr(p)%max(align, 16) != 0 {
+			println("wrong:", align)
+			return
+		}
+		b = (*[300]byte)(p)
+		for i := 0; i < 300; i++ {
+			want := byte(0)
+			if i < 40 {
+				want = byte(i + 1)
+			}
+			if b[i] != want {
+				println("wrong: alignment", align, "byte", i, "is", b[i])
+				break
+			}
+		}
+		heap.Free(p)
+	}
+	heap.Free(nil)
+}
+
+// jumps: a jump back leaves the registers of Windows as they were: the
+// function has more values alive over the call than there are registers that a
+// function may change.
+func jumps() {
+	var buf runtime.JumpBuf
+	a, b, c, d := uint64(1), uint64(2), uint64(3), uint64(4)
+	x, y, z, w := 1.5, 2.5, 3.5, 4.5
+	for i := 0; i < argcOf(3); i++ {
+		a, b, c, d = a+1, b+a, c+b, d+c
+		x, y, z, w = x+0.5, y+x, z+y, w+z
+	}
+	count := 0
+	if v := runtime.JumpSave(&buf); v != 0 {
+		count += int(v)
+	}
+	if count < 3 {
+		clobber(&buf, 5.5)
+	}
+	if count != 3 || a != 4 || b != 8 || c != 13 || d != 20 || x != 3 || y != 8.5 || z != 16 || w != 24 {
+		println("wrong: after the jump", count, a, b, c, d, x, y, z, w)
+	}
+	if n := kept(&buf); n != 0 {
+		println("wrong:", n, "registers after the jump")
+	}
+}
+
+// kept is in kept_windows_amd64.s: what a C compiler puts into the registers is its own
+// matter.
+//
+// vet:borrow buf
+//
+//vare:extern kept
+func kept(buf *runtime.JumpBuf) int32
+
+// argcOf returns n, which the C compiler does not know.
+func argcOf(n int) int { return min(n, runtime.NumArgs()+n) }
+
+// clobber uses registers of every kind, and jumps back.
+//
+// vet:borrow buf
+func clobber(buf *runtime.JumpBuf, x float64) {
+	var f [12]float64
+	for i := range f {
+		f[i] = x * float64(i)
+	}
+	s := 0.0
+	for i := range f {
+		s += f[i] * f[len(f)-1-i]
+	}
+	if s != 0 {
+		runtime.Jump(buf, 3)
+	}
+}
+
+func main() {
+	wide()
+	blocks()
+	jumps()
+	println("texts, blocks and jumps")
+}

@@ -91,6 +91,13 @@ var processorConsts = map[string]map[string]string{
 		"ucSP":    "offsetof(ucontext_t, uc_mcontext.sp)",
 		"ucAside": "offsetof(ucontext_t, uc_mcontext.regs) + 30 * sizeof(uint64_t)",
 	},
+	"riscv64": {
+		"ucPC":         "offsetof(ucontext_t, uc_mcontext.__gregs)",
+		"ucFP":         "offsetof(ucontext_t, uc_mcontext.__gregs) + 8 * sizeof(uint64_t)",
+		"ucSP":         "offsetof(ucontext_t, uc_mcontext.__gregs) + 2 * sizeof(uint64_t)",
+		"ucAside":      "offsetof(ucontext_t, uc_mcontext.__gregs) + 1 * sizeof(uint64_t)",
+		"SYS_renameat": "SYS_renameat2", // Linux has no other one there
+	},
 }
 
 // layerConsts are the ones of kernelConsts that only the layer of system calls
@@ -123,9 +130,8 @@ const (
 // consts_linux_amd64.vare, types_linux_amd64.vare and sysnum_linux_amd64.vare,
 // the ones of the layer of system calls, and the size of each struct with the
 // place of each field. For arm64 it needs a cross compiler or a sysroot, as the
-// test programs do (testutil.CrossVariants), and the emulator. A machine that is not
-// Linux on x86-64 has no such headers: there the first part ends when it has found
-// every name in the runtime.
+// test programs do (testutil.CrossVariants), and the emulator, and for RISC-V a cross
+// compiler and its emulator.
 func TestKernelNumbers(t *testing.T) {
 	t.Run("amd64", func(t *testing.T) {
 		cc, err := FindCC("")
@@ -146,6 +152,22 @@ func TestKernelNumbers(t *testing.T) {
 			t.Skip(err)
 		}
 		kernelNumbers(t, cc, target, runner)
+	})
+	t.Run("riscv64", func(t *testing.T) {
+		opts := Options{Target: riscvTarget}
+		name := os.Getenv("VAREMARA_CC_RISCV64")
+		if name == "" {
+			t.Skip("VAREMARA_CC_RISCV64 names no cross compiler, whose headers this test reads")
+		}
+		cc, err := FindCC(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		runner, err := opts.FindRunner("", exec.LookPath)
+		if err != nil {
+			t.Skip(err)
+		}
+		kernelNumbers(t, Compiler{Path: cc}, targetOf(riscvTarget, LayerSys), runner)
 	})
 }
 
@@ -255,6 +277,9 @@ func main() {
 		t.Fatal(err)
 	}
 	for _, s := range kernelStructs {
+		if s.name == "iovec" && target.Processor == "riscv64" && target.Layer == LayerSys {
+			continue // of the CPU profile, which reads memory without it there (profile_vm_sys_linux_riscv64.vare)
+		}
 		var layout *lower.Struct
 		for _, st := range prog.Types {
 			if st.Name == lower.RuntimePath+"_"+s.name {
@@ -324,7 +349,7 @@ func main() {
 }
 
 // TestNumbersOfGo compares the numbers of the runtime with those of Go's package
-// syscall for both processors: the ones that differ from x86-64 to arm64 are in
+// syscall for each processor: the ones that differ from one to another are in
 // the files for the processor, and nothing else is.
 func TestNumbersOfGo(t *testing.T) {
 	dir := filepath.Join("..", "..", "reference", "go", "src", "syscall")
@@ -352,15 +377,13 @@ func TestNumbersOfGo(t *testing.T) {
 	}
 	both := ours("consts_linux")
 	differ := 0
-	for name, value := range both {
-		for _, arch := range []string{"amd64", "arm64"} {
-			if gos := numbersOf(filepath.Join(dir, "zerrors_linux_"+arch+".go"))[name]; gos != "" && gos != value && name != "SOMAXCONN" {
-				t.Errorf("%s is %s in consts_linux.vare, and %s in Go for %s", name, value, gos, arch)
+	for _, arch := range []string{"amd64", "arm64", "riscv64"} {
+		gos := numbersOf(filepath.Join(dir, "zerrors_linux_"+arch+".go"))
+		for name, value := range both {
+			if got := gos[name]; got != "" && got != value && name != "SOMAXCONN" {
+				t.Errorf("%s is %s in consts_linux.vare, and %s in Go for %s", name, value, got, arch)
 			}
 		}
-	}
-	for _, arch := range []string{"amd64", "arm64"} {
-		gos := numbersOf(filepath.Join(dir, "zerrors_linux_"+arch+".go"))
 		for name, value := range ours("consts_linux_" + arch) {
 			// The headers of the C library, which Go's numbers are from, say 0.
 			if name == "O_LARGEFILE" {
@@ -380,7 +403,11 @@ func TestNumbersOfGo(t *testing.T) {
 		}
 		found := 0
 		for _, m := range systemCall.FindAllStringSubmatch(string(text), -1) {
-			switch gos := calls[strings.ToUpper(m[1])]; gos {
+			name := m[1]
+			if arch == "riscv64" && name == "SYS_renameat" {
+				name = "SYS_renameat2"
+			}
+			switch gos := calls[strings.ToUpper(name)]; gos {
 			case "":
 			case m[2]:
 				found++
@@ -392,7 +419,7 @@ func TestNumbersOfGo(t *testing.T) {
 			t.Errorf("%d numbers of system calls for %s are in Go's list: the test does not find them", found, arch)
 		}
 	}
-	if len(both) < 150 || differ != 6 {
-		t.Errorf("%d numbers for both processors and %d for one: the test does not find them", len(both), differ)
+	if len(both) < 150 || differ != 9 {
+		t.Errorf("%d numbers for every processor and %d for one: the test does not find them", len(both), differ)
 	}
 }

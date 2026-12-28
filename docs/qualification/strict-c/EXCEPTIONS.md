@@ -261,6 +261,14 @@ The C of the checked mode (SPEC §22.4) has everything that the lowered form has
 
 The counters of a freestanding program that is built with `-cover`, the table of their places and the mode have names that a debugger or an emulator finds in the object file: `vr_cover_start`, `vr_cover_end`, `vr_cover_table`, `vr_cover_mode` (SPEC §22.3). Two of them are names of one variable, for its first byte and for the place behind its last one. In C11 an address behind an object has no name, and a variable has one. So the C has a line of assembly for each, `.set`, which makes a name and no instruction. No other program has such a line.
 
-### E-22: SC-1, foreignFunc
+### E-22: SC-1, exceptionHost
+
+A module of WebAssembly gets the functions of its host under the name of a module and a name of their own (SPEC §14.6), and C11 has one name for a function. clang has the attributes `import_module` and `import_name` for the two. The memory of a module is made longer, copied and cleared by instructions that C11 has no operation for: the runtime has a function for each, whose body is `__builtin_wasm_memory_grow`, `__builtin_memmove` or `__builtin_memset`, with the attribute `unused`, since a program may call none of them. The functions of the C library that a compiler calls by itself are written over the last two. One more function that clang calls by itself, the product of two numbers of 128 bits, has the name `__multi3`, which C11 keeps for the compiler, and the attribute `optnone`: clang would make a call of it out of its body.
+
+### E-23: SC-1, exceptionShown
+
+A shared library of Windows has a list of the names that it shows, and a file of C says which of its functions belong to it (SPEC §23.3). C11 has no word for that; every C compiler for Windows has `__declspec(dllexport)`, which stands in the prototype of a function that the library shows. Without it in any file the linker would show every function. No other program has the word.
+
+### E-24: SC-1, foreignFunc
 
 A system may have a function under a name for the linker that is no name of C: the headers of macOS give `readdir` the name `readdir$INODE64` on an Intel processor, since the function called `readdir` there is one for old programs (SPEC §14.1). C11 has no `$` in a name and no way to say another one for the linker. gcc and clang have `__asm__` behind a prototype, which makes a name and no instruction. No function without a `$` has it.

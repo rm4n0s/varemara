@@ -23,24 +23,40 @@ import (
 // the functions init, is a function of C with the attribute constructor, whose
 // address the C compiler puts into the section .init_array. The system calls
 // what stands there when it loads a shared library, and when it starts a program
-// that a static one is a part of.
+// that a static one is a part of. The start code of MinGW does the same for a program,
+// and a shared library of Windows has a function DllMain in its place (windows.go).
 
 // The kinds of a library, as -lib names them.
 const (
 	LibStatic = "static" // an archive, .a
-	LibShared = "shared" // a shared object, .so, or .dylib for macOS
+	LibShared = "shared" // a shared object, .so, .dylib, or .dll with an import library
 )
 
 // LibraryKinds returns the values of -lib.
 func LibraryKinds() []string { return []string{LibStatic, LibShared} }
 
-// LibraryOutput returns the name of the file of a library called name for the
-// target, which -target names.
+// ProgramOutput returns the name of the file of a program called name, for the target.
+func ProgramOutput(name, target string) string {
+	switch t := targetOf(target, ""); {
+	case t.isWasm():
+		return name + ".wasm"
+	case t.System == systemWindows:
+		return name + ExeExt
+	}
+	return name
+}
+
+// LibraryOutput returns the name of the file of a library called name, for the target.
 func LibraryOutput(kind, name, target string) string {
+	t := targetOf(target, "")
 	switch {
+	case t.isWasm():
+		return name + ".wasm"
 	case kind == LibStatic:
 		return "lib" + name + ".a"
-	case isMac(targetOf(target, "")):
+	case t.System == systemWindows:
+		return name + dllExt
+	case isMac(t):
 		return "lib" + name + ".dylib"
 	}
 	return "lib" + name + ".so"
@@ -139,7 +155,18 @@ func linkLibrary(opts Options, cc Compiler, target Target, work string, flags, s
 	if err != nil {
 		return header, symbols, err
 	}
-	if opts.Lib == LibShared {
+	if opts.Lib == LibShared && target.System == systemWindows {
+		link = nil // the library names its own libraries
+		var shown []string
+		if opts.Backend == BackendNative {
+			for _, fn := range funcs {
+				shown = append(shown, fn.Export())
+			}
+		}
+		if err := linkDLL(opts, cc, work, flags, srcs, shown); err != nil {
+			return header, symbols, err
+		}
+	} else if opts.Lib == LibShared {
 		link = nil // the library names its own libraries
 		shared := sharedFlags(target, exports, opts.Output)
 		if isMac(target) {
@@ -279,7 +306,10 @@ func libraryObject(opts Options, work string) string {
 func arFor(target Target, look func(string) (string, error)) string {
 	names := []string{"ar", "llvm-ar"}
 	if target.String() != hostTarget() {
-		names = []string{crossTriple + "-ar", "llvm-ar", "ar"}
+		names = []string{crossBuilds[target.String()].triple + "-ar", "llvm-ar", "ar"}
+	}
+	if target.System == systemWindows {
+		names[0] = mingwTriple + "-ar"
 	}
 	for _, name := range names {
 		if path, err := look(name); err == nil {
@@ -292,10 +322,15 @@ func arFor(target Target, look func(string) (string, error)) string {
 // libraryStart is the C that starts a library: a function that the system calls
 // when it loads it. The runtime gets no arguments and the environment, which
 // stands behind them in a program: -1 for their number says that nothing stands
-// in front of it (std/runtime/start_hosted.vare).
-func libraryStart(prog *lower.Program, context string) string {
-	return "extern char **environ;\n\n__attribute__((constructor)) static void vr_library_start(void) {\n" + context +
-		"    " + prog.Start.Symbol + "(ctx, -1, (void *)environ);\n}\n"
+// in front of it (std/runtime/start_hosted.vare). On Windows the runtime asks the
+// system for the environment.
+func libraryStart(prog *lower.Program, context string, windows bool) string {
+	declared, environment := "extern char **environ;\n\n", "(void *)environ"
+	if windows {
+		declared, environment = "", "0"
+	}
+	return declared + "__attribute__((constructor)) static void vr_library_start(void) {\n" + context +
+		"    " + prog.Start.Symbol + "(ctx, -1, " + environment + ");\n}\n"
 }
 
 const (

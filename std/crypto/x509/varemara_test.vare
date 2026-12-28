@@ -1103,15 +1103,16 @@ func TestRoutesOfCheckSignature(t *testing.T) {
 	good := certificateFromPEM(t, rsaPSSSelfSignedPEM).PublicKey.(*rsa.PublicKey)
 	keys := make([dynamic]crypto.PublicKey)
 	keys = append(keys, &edwards, &curve.PublicKey, good, nil)
+	wide := int64(1)<<31 + 1 // more than an int of 32 bits holds, where it is below 0
 	for _, n := range []int64{0, 1, 35, 36} {
-		for _, e := range []int{1, 4, 5, 1<<31 + 1} {
+		for _, e := range []int{1, 4, 5, int(wide)} {
 			k := new(rsa.PublicKey)
 			k.N, k.E = big.NewInt(n), e
 			keys = append(keys, k)
 		}
 	}
 	// Large enough for a signature, with an exponent that is none, or an even modulus.
-	for _, e := range []int{1, 4, 1<<31 + 1} {
+	for _, e := range []int{1, 4, int(wide)} {
 		k := new(rsa.PublicKey)
 		k.N.Set(&good.N)
 		k.E = e

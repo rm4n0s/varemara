@@ -1,0 +1,6 @@
+package json
+
+// maxNestingDepth is 10000 in Go. The engine of a module of WebAssembly has about 1 MB
+// for calls (SPEC §23.1), and about 2600 levels use that up without the optimizer: a
+// text from outside would then end the module in place of giving an error.
+const maxNestingDepth = 1000

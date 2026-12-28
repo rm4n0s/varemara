@@ -1,0 +1,367 @@
+0000000000000000 <main_mixed>:
+       0: 55                           	push	rbp
+       1: 48 89 e5                     	mov	rbp, rsp
+       4: 48 81 ec 20 00 00 00         	sub	rsp, 0x20
+       b: 48 89 4d f8                  	mov	qword ptr [rbp - 0x8], rcx
+       f: 48 89 55 f0                  	mov	qword ptr [rbp - 0x10], rdx
+      13: f2 0f 11 55 e8               	movsd	qword ptr [rbp - 0x18], xmm2
+      18: 44 89 4d e4                  	mov	dword ptr [rbp - 0x1c], r9d
+      1c: 0f b6 45 38                  	movzx	eax, byte ptr [rbp + 0x38]
+      20: f2 48 0f 2a c0               	cvtsi2sd	xmm0, rax
+      25: 66 48 0f 7e c0               	movq	rax, xmm0
+      2a: 50                           	push	rax
+      2b: f3 0f 10 45 30               	movss	xmm0, dword ptr [rbp + 0x30]
+      30: f3 0f 5a c0                  	cvtss2sd	xmm0, xmm0
+      34: 66 48 0f 7e c0               	movq	rax, xmm0
+      39: 50                           	push	rax
+      3a: 48 63 45 e4                  	movsxd	rax, dword ptr [rbp - 0x1c]
+      3e: f2 48 0f 2a c0               	cvtsi2sd	xmm0, rax
+      43: 66 48 0f 7e c0               	movq	rax, xmm0
+      48: 50                           	push	rax
+      49: 48 8b 45 f0                  	mov	rax, qword ptr [rbp - 0x10]
+      4d: f2 48 0f 2a c0               	cvtsi2sd	xmm0, rax
+      52: f2 0f 10 4d e8               	movsd	xmm1, qword ptr [rbp - 0x18]
+      57: f2 0f 58 c1                  	addsd	xmm0, xmm1
+      5b: 58                           	pop	rax
+      5c: 66 48 0f 6e c8               	movq	xmm1, rax
+      61: f2 0f 58 c1                  	addsd	xmm0, xmm1
+      65: 58                           	pop	rax
+      66: 66 48 0f 6e c8               	movq	xmm1, rax
+      6b: f2 0f 58 c1                  	addsd	xmm0, xmm1
+      6f: 58                           	pop	rax
+      70: 66 48 0f 6e c8               	movq	xmm1, rax
+      75: f2 0f 58 c1                  	addsd	xmm0, xmm1
+      79: f2 0f 10 4d 40               	movsd	xmm1, qword ptr [rbp + 0x40]
+      7e: f2 0f 58 c1                  	addsd	xmm0, xmm1
+      82: c9                           	leave
+      83: c3                           	ret
+      84: cc                           	int3
+      85: cc                           	int3
+      86: cc                           	int3
+      87: cc                           	int3
+      88: cc                           	int3
+      89: cc                           	int3
+      8a: cc                           	int3
+      8b: cc                           	int3
+      8c: cc                           	int3
+      8d: cc                           	int3
+      8e: cc                           	int3
+      8f: cc                           	int3
+
+0000000000000090 <main_calls>:
+      90: 55                           	push	rbp
+      91: 48 89 e5                     	mov	rbp, rsp
+      94: 48 81 ec 60 00 00 00         	sub	rsp, 0x60
+      9b: 48 89 4d f8                  	mov	qword ptr [rbp - 0x8], rcx
+      9f: 48 89 55 f0                  	mov	qword ptr [rbp - 0x10], rdx
+      a3: 48 8b 45 f0                  	mov	rax, qword ptr [rbp - 0x10]
+      a7: 48 8b 00                     	mov	rax, qword ptr [rax]
+      aa: 48 89 45 e0                  	mov	qword ptr [rbp - 0x20], rax
+      ae: b8 00 00 c0 3f               	mov	eax, 0x3fc00000
+      b3: 66 0f 6e c0                  	movd	xmm0, eax
+      b7: 66 48 0f 7e c0               	movq	rax, xmm0
+      bc: 48 89 44 24 20               	mov	qword ptr [rsp + 0x20], rax
+      c1: b8 03 00 00 00               	mov	eax, 0x3
+      c6: 48 89 44 24 28               	mov	qword ptr [rsp + 0x28], rax
+      cb: 48 b8 00 00 00 00 00 00 04 40	movabs	rax, 0x4004000000000000
+      d5: 66 48 0f 6e c0               	movq	xmm0, rax
+      da: 66 48 0f 7e c0               	movq	rax, xmm0
+      df: 48 89 44 24 30               	mov	qword ptr [rsp + 0x30], rax
+      e4: 48 8b 4d f8                  	mov	rcx, qword ptr [rbp - 0x8]
+      e8: 48 8b 55 e0                  	mov	rdx, qword ptr [rbp - 0x20]
+      ec: 48 b8 00 00 00 00 00 00 e0 3f	movabs	rax, 0x3fe0000000000000
+      f6: 66 48 0f 6e d0               	movq	xmm2, rax
+      fb: 41 b9 02 00 00 00            	mov	r9d, 0x2
+     101: e8 00 00 00 00               	call	0x106 <main_calls+0x76>
+		0000000000000102:  R_X86_64_PLT32	main_mixed-0x4
+     106: f2 0f 11 45 e8               	movsd	qword ptr [rbp - 0x18], xmm0
+     10b: f2 0f 10 45 e8               	movsd	xmm0, qword ptr [rbp - 0x18]
+     110: b8 00 00 00 00               	mov	eax, 0x0
+     115: 66 0f 2e c0                  	ucomisd	xmm0, xmm0
+     119: 0f 8a 4b 00 00 00            	jp	0x16a <main_calls+0xda>
+     11f: 48 b9 00 00 00 00 00 00 e0 c3	movabs	rcx, -0x3c20000000000000
+     129: 66 48 0f 6e c9               	movq	xmm1, rcx
+     12e: 48 b8 00 00 00 00 00 00 00 80	movabs	rax, -0x8000000000000000
+     138: 66 0f 2e c8                  	ucomisd	xmm1, xmm0
+     13c: 0f 83 28 00 00 00            	jae	0x16a <main_calls+0xda>
+     142: 48 b9 00 00 00 00 00 00 e0 43	movabs	rcx, 0x43e0000000000000
+     14c: 66 48 0f 6e c9               	movq	xmm1, rcx
+     151: 48 b8 ff ff ff ff ff ff ff 7f	movabs	rax, 0x7fffffffffffffff
+     15b: 66 0f 2e c1                  	ucomisd	xmm0, xmm1
+     15f: 0f 83 05 00 00 00            	jae	0x16a <main_calls+0xda>
+     165: f2 48 0f 2c c0               	cvttsd2si	rax, xmm0
+     16a: c9                           	leave
+     16b: c3                           	ret
+     16c: cc                           	int3
+     16d: cc                           	int3
+     16e: cc                           	int3
+     16f: cc                           	int3
+
+0000000000000170 <main_change>:
+     170: 55                           	push	rbp
+     171: 48 89 e5                     	mov	rbp, rsp
+     174: 48 81 ec c0 00 00 00         	sub	rsp, 0xc0
+     17b: 48 89 4d f8                  	mov	qword ptr [rbp - 0x8], rcx
+     17f: 48 89 55 f0                  	mov	qword ptr [rbp - 0x10], rdx
+     183: 4c 89 45 e8                  	mov	qword ptr [rbp - 0x18], r8
+     187: 48 8b 45 e8                  	mov	rax, qword ptr [rbp - 0x18]
+     18b: 57                           	push	rdi
+     18c: 56                           	push	rsi
+     18d: 48 8d bd 48 ff ff ff         	lea	rdi, [rbp - 0xb8]
+     194: 48 8d 30                     	lea	rsi, [rax]
+     197: b9 14 00 00 00               	mov	ecx, 0x14
+     19c: f3 48 a5                     	rep		movsq	qword ptr es:[rdi], qword ptr [rsi]
+     19f: 5e                           	pop	rsi
+     1a0: 5f                           	pop	rdi
+     1a1: 48 c7 85 50 ff ff ff 07 00 00 00     	mov	qword ptr [rbp - 0xb0], 0x7
+     1ac: 48 8b 55 f0                  	mov	rdx, qword ptr [rbp - 0x10]
+     1b0: 57                           	push	rdi
+     1b1: 56                           	push	rsi
+     1b2: 48 8d 3a                     	lea	rdi, [rdx]
+     1b5: 48 8d b5 48 ff ff ff         	lea	rsi, [rbp - 0xb8]
+     1bc: b9 14 00 00 00               	mov	ecx, 0x14
+     1c1: f3 48 a5                     	rep		movsq	qword ptr es:[rdi], qword ptr [rsi]
+     1c4: 5e                           	pop	rsi
+     1c5: 5f                           	pop	rdi
+     1c6: c9                           	leave
+     1c7: c3                           	ret
+     1c8: cc                           	int3
+     1c9: cc                           	int3
+     1ca: cc                           	int3
+     1cb: cc                           	int3
+     1cc: cc                           	int3
+     1cd: cc                           	int3
+     1ce: cc                           	int3
+     1cf: cc                           	int3
+
+00000000000001d0 <main_deep>:
+     1d0: 55                           	push	rbp
+     1d1: 48 89 e5                     	mov	rbp, rsp
+     1d4: b8 20 00 01 00               	mov	eax, 0x10020
+     1d9: 48 81 ec 00 10 00 00         	sub	rsp, 0x1000
+     1e0: 48 3b 04 24                  	cmp	rax, qword ptr [rsp]
+     1e4: 48 2d 00 10 00 00            	sub	rax, 0x1000
+     1ea: 48 3d 00 10 00 00            	cmp	rax, 0x1000
+     1f0: 73 e7                        	jae	0x1d9 <main_deep+0x9>
+     1f2: 48 29 c4                     	sub	rsp, rax
+     1f5: 48 89 4d f8                  	mov	qword ptr [rbp - 0x8], rcx
+     1f9: 48 89 55 f0                  	mov	qword ptr [rbp - 0x10], rdx
+     1fd: 57                           	push	rdi
+     1fe: 48 8d bd f0 ff fe ff         	lea	rdi, [rbp - 0x10010]
+     205: b9 00 20 00 00               	mov	ecx, 0x2000
+     20a: b8 00 00 00 00               	mov	eax, 0x0
+     20f: f3 48 ab                     	rep		stosq	qword ptr es:[rdi], rax
+     212: 5f                           	pop	rdi
+     213: 48 8b 45 f0                  	mov	rax, qword ptr [rbp - 0x10]
+     217: 48 3d 00 20 00 00            	cmp	rax, 0x2000
+     21d: 0f 83 43 00 00 00            	jae	0x266 <main_deep+0x96>
+     223: 48 8b 4d f0                  	mov	rcx, qword ptr [rbp - 0x10]
+     227: 48 8b 55 f0                  	mov	rdx, qword ptr [rbp - 0x10]
+     22b: 48 89 94 cd f0 ff fe ff      	mov	qword ptr [rbp + 8*rcx - 0x10010], rdx
+     233: 48 8b 45 f0                  	mov	rax, qword ptr [rbp - 0x10]
+     237: 48 83 c0 01                  	add	rax, 0x1
+     23b: 48 89 85 e8 ff fe ff         	mov	qword ptr [rbp - 0x10018], rax
+     242: 48 8b 85 e8 ff fe ff         	mov	rax, qword ptr [rbp - 0x10018]
+     249: 48 3d 00 20 00 00            	cmp	rax, 0x2000
+     24f: 0f 83 13 00 00 00            	jae	0x268 <main_deep+0x98>
+     255: 48 8b 8d e8 ff fe ff         	mov	rcx, qword ptr [rbp - 0x10018]
+     25c: 48 8b 84 cd f0 ff fe ff      	mov	rax, qword ptr [rbp + 8*rcx - 0x10010]
+     264: c9                           	leave
+     265: c3                           	ret
+     266: 0f 0b                        	ud2
+     268: 0f 0b                        	ud2
+     26a: cc                           	int3
+     26b: cc                           	int3
+     26c: cc                           	int3
+     26d: cc                           	int3
+     26e: cc                           	int3
+     26f: cc                           	int3
+
+0000000000000270 <main_almost>:
+     270: 55                           	push	rbp
+     271: 48 89 e5                     	mov	rbp, rsp
+     274: 48 81 ec f0 0f 00 00         	sub	rsp, 0xff0
+     27b: 48 89 4d f8                  	mov	qword ptr [rbp - 0x8], rcx
+     27f: 48 89 55 f0                  	mov	qword ptr [rbp - 0x10], rdx
+     283: 57                           	push	rdi
+     284: 48 8d bd 18 f0 ff ff         	lea	rdi, [rbp - 0xfe8]
+     28b: b9 fb 01 00 00               	mov	ecx, 0x1fb
+     290: b8 00 00 00 00               	mov	eax, 0x0
+     295: f3 48 ab                     	rep		stosq	qword ptr es:[rdi], rax
+     298: 5f                           	pop	rdi
+     299: 48 8b 85 18 f0 ff ff         	mov	rax, qword ptr [rbp - 0xfe8]
+     2a0: c9                           	leave
+     2a1: c3                           	ret
+     2a2: cc                           	int3
+     2a3: cc                           	int3
+     2a4: cc                           	int3
+     2a5: cc                           	int3
+     2a6: cc                           	int3
+     2a7: cc                           	int3
+     2a8: cc                           	int3
+     2a9: cc                           	int3
+     2aa: cc                           	int3
+     2ab: cc                           	int3
+     2ac: cc                           	int3
+     2ad: cc                           	int3
+     2ae: cc                           	int3
+     2af: cc                           	int3
+
+00000000000002b0 <main_page>:
+     2b0: 55                           	push	rbp
+     2b1: 48 89 e5                     	mov	rbp, rsp
+     2b4: b8 00 10 00 00               	mov	eax, 0x1000
+     2b9: 48 81 ec 00 10 00 00         	sub	rsp, 0x1000
+     2c0: 48 3b 04 24                  	cmp	rax, qword ptr [rsp]
+     2c4: 48 2d 00 10 00 00            	sub	rax, 0x1000
+     2ca: 48 3d 00 10 00 00            	cmp	rax, 0x1000
+     2d0: 73 e7                        	jae	0x2b9 <main_page+0x9>
+     2d2: 48 29 c4                     	sub	rsp, rax
+     2d5: 48 89 4d f8                  	mov	qword ptr [rbp - 0x8], rcx
+     2d9: 48 89 55 f0                  	mov	qword ptr [rbp - 0x10], rdx
+     2dd: 57                           	push	rdi
+     2de: 48 8d bd 08 f0 ff ff         	lea	rdi, [rbp - 0xff8]
+     2e5: b9 fd 01 00 00               	mov	ecx, 0x1fd
+     2ea: b8 00 00 00 00               	mov	eax, 0x0
+     2ef: f3 48 ab                     	rep		stosq	qword ptr es:[rdi], rax
+     2f2: 5f                           	pop	rdi
+     2f3: 48 8b 85 08 f0 ff ff         	mov	rax, qword ptr [rbp - 0xff8]
+     2fa: c9                           	leave
+     2fb: c3                           	ret
+     2fc: cc                           	int3
+     2fd: cc                           	int3
+     2fe: cc                           	int3
+     2ff: cc                           	int3
+
+0000000000000300 <main_copied>:
+     300: 55                           	push	rbp
+     301: 48 89 e5                     	mov	rbp, rsp
+     304: 48 81 ec 20 00 00 00         	sub	rsp, 0x20
+     30b: 48 89 4d f8                  	mov	qword ptr [rbp - 0x8], rcx
+     30f: 48 89 55 f0                  	mov	qword ptr [rbp - 0x10], rdx
+     313: 4c 89 45 e8                  	mov	qword ptr [rbp - 0x18], r8
+     317: 48 8b 45 e8                  	mov	rax, qword ptr [rbp - 0x18]
+     31b: 48 8b 55 f0                  	mov	rdx, qword ptr [rbp - 0x10]
+     31f: 0f 10 28                     	movups	xmm5, xmmword ptr [rax]
+     322: 0f 11 2a                     	movups	xmmword ptr [rdx], xmm5
+     325: 4c 8b 58 10                  	mov	r11, qword ptr [rax + 0x10]
+     329: 4c 89 5a 10                  	mov	qword ptr [rdx + 0x10], r11
+     32d: c9                           	leave
+     32e: c3                           	ret
+     32f: cc                           	int3
+
+0000000000000330 <main_product>:
+     330: 55                           	push	rbp
+     331: 48 89 e5                     	mov	rbp, rsp
+     334: 48 81 ec 50 00 00 00         	sub	rsp, 0x50
+     33b: 0f 11 75 f0                  	movups	xmmword ptr [rbp - 0x10], xmm6
+     33f: 0f 11 7d e0                  	movups	xmmword ptr [rbp - 0x20], xmm7
+     343: 48 89 4d d8                  	mov	qword ptr [rbp - 0x28], rcx
+     347: 48 89 55 d0                  	mov	qword ptr [rbp - 0x30], rdx
+     34b: 4c 89 45 c8                  	mov	qword ptr [rbp - 0x38], r8
+     34f: 48 8b 45 d0                  	mov	rax, qword ptr [rbp - 0x30]
+     353: 0f 10 00                     	movups	xmm0, xmmword ptr [rax]
+     356: 0f 11 45 b0                  	movups	xmmword ptr [rbp - 0x50], xmm0
+     35a: 48 8b 45 c8                  	mov	rax, qword ptr [rbp - 0x38]
+     35e: 0f 10 00                     	movups	xmm0, xmmword ptr [rax]
+     361: 0f 28 d0                     	movaps	xmm2, xmm0
+     364: 0f 10 45 b0                  	movups	xmm0, xmmword ptr [rbp - 0x50]
+     368: 0f 28 f0                     	movaps	xmm6, xmm0
+     36b: 0f 28 fa                     	movaps	xmm7, xmm2
+     36e: 66 0f 71 d6 08               	psrlw	xmm6, 0x8
+     373: 66 0f 71 d7 08               	psrlw	xmm7, 0x8
+     378: 66 0f d5 f7                  	pmullw	xmm6, xmm7
+     37c: 66 0f 71 f6 08               	psllw	xmm6, 0x8
+     381: 66 0f d5 c2                  	pmullw	xmm0, xmm2
+     385: 66 0f 71 f0 08               	psllw	xmm0, 0x8
+     38a: 66 0f 71 d0 08               	psrlw	xmm0, 0x8
+     38f: 66 0f eb c6                  	por	xmm0, xmm6
+     393: 48 8b 45 c8                  	mov	rax, qword ptr [rbp - 0x38]
+     397: 0f 11 00                     	movups	xmmword ptr [rax], xmm0
+     39a: 0f 10 75 f0                  	movups	xmm6, xmmword ptr [rbp - 0x10]
+     39e: 0f 10 7d e0                  	movups	xmm7, xmmword ptr [rbp - 0x20]
+     3a2: c9                           	leave
+     3a3: c3                           	ret
+     3a4: cc                           	int3
+     3a5: cc                           	int3
+     3a6: cc                           	int3
+     3a7: cc                           	int3
+     3a8: cc                           	int3
+     3a9: cc                           	int3
+     3aa: cc                           	int3
+     3ab: cc                           	int3
+     3ac: cc                           	int3
+     3ad: cc                           	int3
+     3ae: cc                           	int3
+     3af: cc                           	int3
+
+00000000000003b0 <main_result>:
+     3b0: 55                           	push	rbp
+     3b1: 48 89 e5                     	mov	rbp, rsp
+     3b4: 48 81 ec d0 01 00 00         	sub	rsp, 0x1d0
+     3bb: 48 89 4d f8                  	mov	qword ptr [rbp - 0x8], rcx
+     3bf: 48 89 55 f0                  	mov	qword ptr [rbp - 0x10], rdx
+     3c3: 48 8b 4d f8                  	mov	rcx, qword ptr [rbp - 0x8]
+     3c7: 48 8d 55 f0                  	lea	rdx, [rbp - 0x10]
+     3cb: e8 00 00 00 00               	call	0x3d0 <main_result+0x20>
+		00000000000003cc:  R_X86_64_PLT32	main_calls-0x4
+     3d0: 48 89 45 e8                  	mov	qword ptr [rbp - 0x18], rax
+     3d4: 57                           	push	rdi
+     3d5: 48 8d bd 48 ff ff ff         	lea	rdi, [rbp - 0xb8]
+     3dc: b9 14 00 00 00               	mov	ecx, 0x14
+     3e1: b8 00 00 00 00               	mov	eax, 0x0
+     3e6: f3 48 ab                     	rep		stosq	qword ptr es:[rdi], rax
+     3e9: 5f                           	pop	rdi
+     3ea: 48 8b 4d f8                  	mov	rcx, qword ptr [rbp - 0x8]
+     3ee: 48 8d 95 a8 fe ff ff         	lea	rdx, [rbp - 0x158]
+     3f5: 4c 8d 85 48 ff ff ff         	lea	r8, [rbp - 0xb8]
+     3fc: e8 00 00 00 00               	call	0x401 <main_result+0x51>
+		00000000000003fd:  R_X86_64_PLT32	main_change-0x4
+     401: 48 8b 45 f0                  	mov	rax, qword ptr [rbp - 0x10]
+     405: 48 83 f8 14                  	cmp	rax, 0x14
+     409: 0f 83 c2 00 00 00            	jae	0x4d1 <main_result+0x121>
+     40f: 48 8b 4d f0                  	mov	rcx, qword ptr [rbp - 0x10]
+     413: 48 8b 84 cd a8 fe ff ff      	mov	rax, qword ptr [rbp + 8*rcx - 0x158]
+     41b: 48 89 c1                     	mov	rcx, rax
+     41e: 48 8b 45 e8                  	mov	rax, qword ptr [rbp - 0x18]
+     422: 48 01 c8                     	add	rax, rcx
+     425: 48 89 85 a0 fe ff ff         	mov	qword ptr [rbp - 0x160], rax
+     42c: 48 8b 4d f8                  	mov	rcx, qword ptr [rbp - 0x8]
+     430: 48 8b 55 f0                  	mov	rdx, qword ptr [rbp - 0x10]
+     434: e8 00 00 00 00               	call	0x439 <main_result+0x89>
+		0000000000000435:  R_X86_64_PLT32	main_deep-0x4
+     439: 48 89 85 98 fe ff ff         	mov	qword ptr [rbp - 0x168], rax
+     440: 48 8b 4d f8                  	mov	rcx, qword ptr [rbp - 0x8]
+     444: 48 8b 55 f0                  	mov	rdx, qword ptr [rbp - 0x10]
+     448: e8 00 00 00 00               	call	0x44d <main_result+0x9d>
+		0000000000000449:  R_X86_64_PLT32	main_almost-0x4
+     44d: 48 89 85 90 fe ff ff         	mov	qword ptr [rbp - 0x170], rax
+     454: 48 8b 4d f8                  	mov	rcx, qword ptr [rbp - 0x8]
+     458: 48 8b 55 f0                  	mov	rdx, qword ptr [rbp - 0x10]
+     45c: e8 00 00 00 00               	call	0x461 <main_result+0xb1>
+		000000000000045d:  R_X86_64_PLT32	main_page-0x4
+     461: 48 89 85 88 fe ff ff         	mov	qword ptr [rbp - 0x178], rax
+     468: 0f 57 ed                     	xorps	xmm5, xmm5
+     46b: 0f 11 ad 70 fe ff ff         	movups	xmmword ptr [rbp - 0x190], xmm5
+     472: 48 c7 85 80 fe ff ff 00 00 00 00     	mov	qword ptr [rbp - 0x180], 0x0
+     47d: 48 8b 4d f8                  	mov	rcx, qword ptr [rbp - 0x8]
+     481: 48 8d 95 58 fe ff ff         	lea	rdx, [rbp - 0x1a8]
+     488: 4c 8d 85 70 fe ff ff         	lea	r8, [rbp - 0x190]
+     48f: e8 00 00 00 00               	call	0x494 <main_result+0xe4>
+		0000000000000490:  R_X86_64_PLT32	main_copied-0x4
+     494: 48 8b 45 f0                  	mov	rax, qword ptr [rbp - 0x10]
+     498: 48 83 f8 03                  	cmp	rax, 0x3
+     49c: 0f 83 31 00 00 00            	jae	0x4d3 <main_result+0x123>
+     4a2: 48 8b 4d f0                  	mov	rcx, qword ptr [rbp - 0x10]
+     4a6: 48 8b 84 cd 58 fe ff ff      	mov	rax, qword ptr [rbp + 8*rcx - 0x1a8]
+     4ae: 50                           	push	rax
+     4af: 48 8b 85 a0 fe ff ff         	mov	rax, qword ptr [rbp - 0x160]
+     4b6: 48 03 85 98 fe ff ff         	add	rax, qword ptr [rbp - 0x168]
+     4bd: 48 03 85 90 fe ff ff         	add	rax, qword ptr [rbp - 0x170]
+     4c4: 48 03 85 88 fe ff ff         	add	rax, qword ptr [rbp - 0x178]
+     4cb: 59                           	pop	rcx
+     4cc: 48 01 c8                     	add	rax, rcx
+     4cf: c9                           	leave
+     4d0: c3                           	ret
+     4d1: 0f 0b                        	ud2
+     4d3: 0f 0b                        	ud2

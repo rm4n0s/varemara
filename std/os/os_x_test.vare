@@ -10,6 +10,7 @@
 package os_test
 
 import (
+	"internal/testsys"
 	"internal/testroutes"
 	"io/fs"
 	"os"
@@ -75,7 +76,7 @@ func verifyCopyFS(t *testing.T, originFS, copiedFS fs.FS) {
 		fInfo := try fs.Stat(originFS, name)
 		copiedInfo := try fs.Stat(copiedFS, name)
 		// Verify the file mode: the copy has the execute permissions.
-		if fInfo.Mode()&0111 != copiedInfo.Mode()&0111 {
+		if !testsys.Windows && fInfo.Mode()&0111 != copiedInfo.Mode()&0111 {
 			t.Errorf("%s has the mode %v, and its copy %v", name, fInfo.Mode(), copiedInfo.Mode())
 		}
 		data := try fs.ReadFile(originFS, name, context.temp)
@@ -221,6 +222,10 @@ func viewOf(b []byte) string {
 // with a zero, one that is too long, one that is missing, a file in the place of a directory, a directory that
 // nobody may enter, a loop of links, and one outside of the root.
 func TestRoutesOfEveryPath(t *testing.T) {
+	if testsys.Windows {
+		t.Log("not on Windows: the test closes directories with their modes")
+		return
+	}
 	context.allocator = context.temp
 	list := testroutes.Of(t,
 		CopyFS->WalkDir->walkDir->CopyFS.func2->copyEntry->MkdirAll->Mkdir.Permission,

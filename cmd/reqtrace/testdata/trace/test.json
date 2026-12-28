@@ -87,3 +87,7 @@
 {"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/v/native-arm64", "Elapsed": 0.1}
 {"Action": "skip", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/std/strings/native-arm64", "Elapsed": 0.1}
 {"Action": "pass", "Package": "example.org/m/internal/native/arm64", "Test": "TestR", "Elapsed": 0.1}
+{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/d/native-riscv64", "Elapsed": 0.1}
+{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/v/native-riscv64", "Elapsed": 0.1}
+{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/std/strings/native-riscv64", "Elapsed": 0.1}
+{"Action": "pass", "Package": "example.org/m/internal/native/riscv64", "Test": "TestR", "Elapsed": 0.1}

@@ -1,0 +1,15 @@
+package runtime
+
+// Signals for a module of WebAssembly, which gets none (SPEC §23.1).
+
+func osSigAction(s int32, h uintptr, old *uintptr) int { return ENOSYS }
+
+func osSigGet(s int32) (uintptr, int) { return sigDfl, 0 }
+
+func osSigUnblock(s int32) {}
+
+func osEventfd() (int32, int) { return -1, ENOSYS }
+
+func osEventWake(fd int32) {}
+
+func osEventWait(fd int32) {}

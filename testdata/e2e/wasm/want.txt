@@ -1,0 +1,29 @@
+[x -y] 4
+set 1
+true true
+"first\nsecond\n"
+a.txt 13 -rw------- false true
+41 deep true f39
+g
+3 1000000000
+true
+"fir"
+removed NotExist no such file or directory
+files ok
+the entries of a file: Failed, not a directory
+the bytes of a directory: Failed, is a directory
+without the directory a dot: Failed, invalid argument
+without the one above: Exist, directory not empty
+a new file with the name of a link: Exist, file exists
+a root, through a link in it: ok
+a root, below a file: Failed, not a directory
+wrong paths ok
+true true
+true
+ffffffffffffffff fffffffffffffff7 true
+thread StartFailed the system has no thread to give
+exec Unsupported exec: this system starts no other program
+net Failed system error
+pipe Failed system error
+stdin ok
+"hi\n"

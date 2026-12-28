@@ -1,0 +1,31 @@
+Breakpoint 1 at 0xADDR: file main.vare, line 9.
+0xADDR in _start ()
+
+Breakpoint 1, main.fib (n=2) at main.vare:9
+9		if n < 2 {
+#0  main.fib (n=2) at main.vare:9
+#1  0xADDR in main.fib (n=4) at main.vare:12
+#2  0xADDR in main.fib (n=5) at main.vare:12
+#3  0xADDR in main.fib (n=6) at main.vare:12
+#4  0xADDR in main.main () at main.vare:16
+#5  0xADDR in runtime.runMain () at std/runtime/start_hosted.vare:LINE
+#6  0xADDR in runtime.rt0 (c=1, v=0xADDR) at std/runtime/start_hosted.vare:LINE
+#7  0xADDR in _start ()
+#0  main.fib (n=2) at main.vare:9
+#1  0xADDR in main.fib (n=4) at main.vare:12
+#2  0xADDR in main.fib (n=5) at main.vare:12
+#6  0xADDR in runtime.rt0 (c=1, v=0xADDR) at std/runtime/start_hosted.vare:LINE
+#7  0xADDR in _start ()
+#2  0xADDR in main.fib (n=5) at main.vare:12
+12		return fib(n-1) + fib(n-2)
+Stack level 2, frame at 0xADDR:
+ pc = 0xADDR in main.fib (main.vare:12); saved pc = 0xADDR
+ called by frame at 0xADDR, caller of frame at 0xADDR
+ source language c.
+ Arglist at 0xADDR, args: n=5
+ Locals at 0xADDR, Previous frame's sp is 0xADDR
+ Saved registers:
+  ra at 0xADDR, fp at 0xADDR, pc at 0xADDR
+
+Breakpoint 1, main.fib (n=1) at main.vare:9
+9		if n < 2 {

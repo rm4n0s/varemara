@@ -1,0 +1,286 @@
+package runtime
+
+import "unsafe"
+
+// The heap of a module of WebAssembly (SPEC §11.4, §23.1), over the memory of the
+// module, which can be made longer and never shorter. It has the size classes of
+// the heap over the system calls of Linux (heap_sys_linux.vare), and below them
+// the free runs of whole units of 4 KB, which larger blocks, the chunks of the
+// classes and the pages of mem.Pages are cut from. A module has one thread, so
+// nothing is locked.
+
+// A memRun is memory that nobody uses, a number of units. The runs stand in a list
+// in the order of their addresses, and two that touch are one.
+type memRun struct {
+	next *memRun
+	size uintptr
+}
+
+var freeRuns *memRun
+
+const (
+	unitSize   = 4 << 10
+	pageSize   = 64 << 10 // of the instruction memory.grow
+	growAtOnce = 4 * pageSize
+	maxAlign   = 16 // what the address of every block of osAlloc is a multiple of
+)
+
+// runAlloc returns size bytes, a multiple of unitSize, whose address is a multiple
+// of align, all zero; or nil when the host gives no more memory.
+func runAlloc(size, align uintptr) unsafe.Pointer {
+	if p := cutRun(size, align); p != nil {
+		return p
+	}
+	need := size
+	if align > pageSize {
+		need += align
+	}
+	need = (need + pageSize - 1) &^ (pageSize - 1)
+	most := need
+	if most < growAtOnce {
+		most = growAtOnce
+	}
+	was := memoryGrow(most / pageSize)
+	if was == ^uintptr(0) && most > need {
+		most = need
+		was = memoryGrow(most / pageSize)
+	}
+	if was == ^uintptr(0) {
+		return nil
+	}
+	runFree(unsafe.Pointer(was*pageSize), most)
+	return cutRun(size, align)
+}
+
+// cutRun is runAlloc out of the runs that are there: the first one with the room
+// gives it, from its end.
+func cutRun(size, align uintptr) unsafe.Pointer {
+	for at := &freeRuns; *at != nil; at = &(*at).next {
+		run := *at
+		if run.size < size {
+			continue
+		}
+		start, end := uintptr(unsafe.Pointer(run)), uintptr(unsafe.Pointer(run))+run.size
+		p := (end - size) &^ (align - 1)
+		if p < start {
+			continue
+		}
+		if behind := end - (p + size); behind > 0 {
+			rest := (*memRun)(unsafe.Pointer(p + size))
+			rest.next, rest.size = run.next, behind
+			run.next = rest
+		}
+		if p == start {
+			*at = run.next
+		} else {
+			run.size = p - start
+		}
+		memZero(unsafe.Pointer(p), size)
+		return unsafe.Pointer(p)
+	}
+	return nil
+}
+
+// runFree takes back the size bytes at p, a multiple of unitSize.
+func runFree(p unsafe.Pointer, size uintptr) {
+	var before *memRun
+	next := freeRuns
+	for next != nil && uintptr(unsafe.Pointer(next)) < uintptr(p) {
+		before, next = next, next.next
+	}
+	run := (*memRun)(p)
+	run.next, run.size = next, size
+	if next != nil && uintptr(p)+size == uintptr(unsafe.Pointer(next)) {
+		run.next, run.size = next.next, size+next.size
+	}
+	switch {
+	case before == nil:
+		freeRuns = run
+	case uintptr(unsafe.Pointer(before))+before.size == uintptr(p):
+		before.next, before.size = run.next, before.size+run.size
+	default:
+		before.next = run
+	}
+}
+
+// osPageSize returns the size of a page.
+func osPageSize() uintptr { return pageSize }
+
+// osPageAlloc returns the address of n bytes of whole pages, all zero, or nil when
+// the host gives no more memory.
+func osPageAlloc(n uintptr) unsafe.Pointer {
+	return runAlloc((n+pageSize-1)&^(pageSize-1), pageSize)
+}
+
+// osPageFree takes the n bytes of pages at p back.
+func osPageFree(p unsafe.Pointer, n uintptr) { runFree(p, (n+pageSize-1)&^(pageSize-1)) }
+
+// A blockHead stands in front of every block.
+type blockHead struct {
+	// info is the class of a small block, and for a block with units of its own
+	// how many bytes those have: a class is below 64, and a unit is not.
+	info uintptr
+	base unsafe.Pointer // the first of those units
+}
+
+const headSize = 16
+
+func headOf(p unsafe.Pointer) *blockHead {
+	return (*blockHead)(unsafe.Add(p, -headSize))
+}
+
+const (
+	numClasses = 16
+	maxSmall   = 4 << 10 // the largest block of a class
+	minChunk   = 8 << 10
+	maxChunk   = 64 << 10
+)
+
+// A sizeClass has the blocks of one size.
+type sizeClass struct {
+	free  unsafe.Pointer // the block that was freed last; its first word is the address of the next
+	fresh unsafe.Pointer // the part of the last chunk that no block was cut from yet
+	room  uintptr        // how many bytes that part has
+	chunk uintptr        // the size of the last chunk
+}
+
+var classes [numClasses]sizeClass
+
+// classSize returns the size of the blocks of a class: 16, 32, 48, 64, and then two
+// classes for every power of two, 96, 128, 192, 256.
+func classSize(class uintptr) uintptr {
+	if class < 4 {
+		return (class + 1) * 16
+	}
+	shift := class / 2
+	if class%2 == 0 {
+		return 24 << shift
+	}
+	return 32 << shift
+}
+
+// classOf returns the smallest class whose blocks have size bytes; size is
+// not above maxSmall.
+func classOf(size uintptr) uintptr {
+	if size <= 64 {
+		if size == 0 {
+			return 0
+		}
+		return (size - 1) / 16
+	}
+	class := uintptr(4)
+	for limit := uintptr(128); size > limit; limit *= 2 {
+		class += 2
+	}
+	// The class and the one behind it have the sizes 3/4 of limit and limit.
+	if size > classSize(class) {
+		class++
+	}
+	return class
+}
+
+// osAlloc returns size bytes whose address is a multiple of align, all
+// zero, or nil when the host has no memory. A block of no bytes is a
+// block of the smallest class.
+func osAlloc(size, align uintptr) unsafe.Pointer {
+	if size > maxSmall || align > maxAlign {
+		return allocUnits(size, align)
+	}
+	class := classOf(size)
+	c := &classes[class]
+	if p := c.free; p != nil {
+		c.free = *(*unsafe.Pointer)(p)
+		memZero(p, size)
+		return p
+	}
+	stride := classSize(class) + headSize
+	if c.room < stride && !c.extend() {
+		return nil
+	}
+	p := unsafe.Add(c.fresh, headSize)
+	c.fresh = unsafe.Add(c.fresh, stride)
+	c.room -= stride
+	headOf(p).info = class
+	return p // the memory of a run is zero
+}
+
+// extend gives the class a new chunk, of twice the size of the one before. What
+// was left of the old chunk is less than a block, and is lost.
+func (c *sizeClass) extend() bool {
+	size := min(max(c.chunk*2, minChunk), maxChunk)
+	p := runAlloc(size, unitSize)
+	if p == nil {
+		return false
+	}
+	c.fresh, c.room, c.chunk = p, size, size
+	return true
+}
+
+// allocUnits is osAlloc for a block with units of its own.
+func allocUnits(size, align uintptr) unsafe.Pointer {
+	align = max(align, maxAlign)
+	if size > maxAlloc || align > maxAlloc/4 || size > maxAlloc-2*align-unitSize {
+		return nil
+	}
+	// The head needs the room of one alignment; a run starts at a multiple of
+	// unitSize and no more.
+	room := size + align
+	if align > unitSize {
+		room += align
+	}
+	room = (room + unitSize - 1) &^ (unitSize - 1)
+	base := runAlloc(room, unitSize)
+	if base == nil {
+		return nil
+	}
+	p := unsafe.Pointer((uintptr(base) + headSize + align - 1) &^ (align - 1))
+	*headOf(p) = blockHead{room, base}
+	return p
+}
+
+// osFree gives back a block of osAlloc or osRealloc.
+func osFree(p unsafe.Pointer) {
+	if p == nil {
+		return
+	}
+	h := headOf(p)
+	if h.info >= numClasses {
+		runFree(h.base, h.info)
+		return
+	}
+	c := &classes[h.info]
+	*(*unsafe.Pointer)(p) = c.free
+	c.free = p
+}
+
+// osRealloc makes the block at p, of oldSize bytes, newSize bytes long:
+// the bytes that both sizes have stay, the new ones are zero. It returns
+// the new address, or nil when the host has no memory; the block at p
+// is then as before.
+func osRealloc(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	if p == nil {
+		return osAlloc(newSize, align)
+	}
+	h := headOf(p)
+	var stays bool
+	if h.info < numClasses {
+		stays = newSize <= maxSmall && classOf(newSize) == h.info
+	} else {
+		// The units of the block, from it to their end.
+		room := uintptr(h.base) + h.info - uintptr(p)
+		stays = newSize <= room && newSize > room/2
+	}
+	if stays && uintptr(p)%align == 0 {
+		if newSize > oldSize {
+			memZero(unsafe.Add(p, oldSize), newSize-oldSize)
+		}
+		return p
+	}
+	q := osAlloc(newSize, align)
+	if q == nil {
+		return nil
+	}
+	memMove(q, p, min(oldSize, newSize))
+	osFree(p)
+	return q
+}

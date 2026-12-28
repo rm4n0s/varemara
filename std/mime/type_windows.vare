@@ -1,0 +1,102 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/mime/type_windows.go. What Go's
+// internal/syscall/windows/registry does for it is here.
+
+package mime
+
+import (
+	"runtime"
+	"unsafe"
+)
+
+// windows says whether the program is one for Windows.
+const windows = true
+
+// initMimeUnix is not called.
+func initMimeUnix() {}
+
+const (
+	classesRoot = 0xffffffff80000000 // HKEY_CLASSES_ROOT
+	keyRead     = 0x20019            // KEY_READ
+	regString   = 1                  // REG_SZ
+)
+
+// vet:borrow name
+// vet:borrow size
+//
+//vare:import advapi32.dll RegEnumKeyExW
+func winRegEnumKey(key uintptr, index uint32, name *uint16, size *uint32, reserved, class, classSize, written unsafe.Pointer) int32
+
+// vet:borrow name
+// vet:borrow found
+//
+//vare:import advapi32.dll RegOpenKeyExW
+func winRegOpenKey(key uintptr, name *uint16, options, access uint32, found *uintptr) int32
+
+// vet:borrow name
+// vet:borrow kind
+// vet:borrow size
+//
+//vare:import advapi32.dll RegQueryValueExW
+func winRegQueryValue(key uintptr, name *uint16, reserved unsafe.Pointer, kind *uint32, value unsafe.Pointer, size *uint32) int32
+
+//vare:import advapi32.dll RegCloseKey
+func winRegCloseKey(key uintptr) int32
+
+// contentType is the name of the value with the type, with a zero behind it.
+const contentType = "Content Type"
+
+func initMimeWindows() { initMimeFrom(classesRoot) }
+
+// initMimeFrom takes the types from the keys below root, one for each extension.
+func initMimeFrom(root uintptr) {
+	var valueName [len(contentType) + 1]uint16
+	runtime.UTF16From(unsafe.StringData(contentType), len(contentType), &valueName[0])
+	for i := uint32(0); ; i++ {
+		var wideName [256]uint16 // the longest name of a key, and a zero
+		size := uint32(len(wideName))
+		if winRegEnumKey(root, i, &wideName[0], &size, nil, nil, nil, nil) != 0 {
+			return
+		}
+		if size < 2 || wideName[0] != '.' { // looking for extensions only
+			continue
+		}
+		var key uintptr
+		if winRegOpenKey(root, &wideName[0], 0, keyRead, &key) != 0 {
+			continue
+		}
+		var wideType [256]uint16
+		kind, bytes := uint32(0), uint32(2*len(wideType))
+		e := winRegQueryValue(key, &valueName[0], nil, &kind, unsafe.Pointer(&wideType), &bytes)
+		winRegCloseKey(key)
+		if e != 0 || kind != regString {
+			continue // a type of more than 255 letters is none
+		}
+		units := int(bytes) / 2
+		for units > 0 && wideType[units-1] == 0 {
+			units--
+		}
+		var name, typ [3 * 256]byte
+		n := runtime.UTF16To(&wideName[0], int(size), &name[0], len(name))
+		m := runtime.UTF16To(&wideType[0], units, &typ[0], len(typ))
+		if m == 0 {
+			continue
+		}
+		ext, v := unsafe.String(&name[0], n), unsafe.String(&typ[0], m)
+
+		// There is a long-standing problem on Windows: the
+		// registry sometimes records that the ".js" extension
+		// should be "text/plain". See issue #32350. While
+		// normally local configuration should override
+		// defaults, this problem is common enough that we
+		// handle it here by ignoring that registry setting.
+		if ext == ".js" && (v == "text/plain" || v == "text/plain; charset=utf-8") {
+			continue
+		}
+
+		_ = setExtensionType(ext, v)
+	}
+}

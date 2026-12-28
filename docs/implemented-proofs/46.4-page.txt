@@ -1,0 +1,431 @@
+Step 46.4: a module in a web page
+=================================
+
+1. What a page gives a program, and what it does not have. varemara run starts the module
+   in node, with the same varemara.js that a page loads; no browser was used.
+
+   // What a program for a web page gets from the page (SPEC §23.1), and what it does not
+   // have.
+   package main
+
+   import (
+       "crypto/rand"
+       "fmt"
+       "net"
+       "os"
+       "os/exec"
+       "thread"
+       "time"
+       "unsafe"
+   )
+
+   // check prints what came of a call. It keeps nothing of the error, which is the
+   // caller's.
+   func check(what string, err error) {
+       if err == nil {
+           fmt.Println(what, "ok")
+           return
+       }
+       fmt.Println(what, err.Tag.Name, err)
+   }
+
+   // at is an index that is too large for the list in main.
+   func at(list []int) int { return list[len(os.Args)+2] }
+
+   func main() {
+       fmt.Println(os.Args, unsafe.Sizeof(0), len(os.Environ()), os.Getenv("PATH") == "")
+       _, _ = fmt.Fprintln(os.Stderr, "to the standard error output")
+
+       start := time.Now()
+       time.Sleep(20 * time.Millisecond)
+       fmt.Println(time.Since(start) >= 20*time.Millisecond, start.Year() >= 2026, start.Location())
+       var bytes [100000]byte
+       rand.Read(bytes[:])
+       zeros := 0
+       for _, b := range bytes {
+           if b == 0 {
+               zeros++
+           }
+       }
+       fmt.Println(zeros > 200 && zeros < 600)
+
+       _, err := os.ReadFile("a.txt")
+       check("file", err)
+       free(err)
+       err = os.WriteFile("a.txt", nil, 0o644)
+       check("write", err)
+       free(err)
+       _, err = os.Getwd()
+       check("directory", err)
+       free(err)
+       var line [8]byte
+       n, err := os.Stdin.Read(line[:])
+       fmt.Print(n, " ")
+       check("stdin", err)
+       free(err)
+       _, err = thread.Start(func() cant {})
+       check("thread", err)
+       free(err)
+       cmd := exec.Command("/bin/true")
+       err = cmd.Start()
+       check("exec", err)
+       free(err)
+       cmd.Free()
+       _, err = net.Dial("tcp", "127.0.0.1:1")
+       check("net", err)
+       free(err)
+       fmt.Println("the end")
+       fmt.Println(at([]int{1, 2, 3}))
+   }
+
+   $ varemara run -target js/wasm32 testdata/e2e/page
+   [js] 4 0 true
+   true true Local
+   true
+   file Failed system error
+   write Failed system error
+   directory Failed system error
+   0 stdin EOF EOF
+   thread StartFailed the system has no thread to give
+   exec Unsupported exec: this system starts no other program
+   net Failed system error
+   the end
+   to the standard error output
+   panic: index out of range [3] with length 3
+   route: main->at
+   exit code 2
+
+   With the compiler of step 46.3:
+
+   varemara: there is no such target
+     route: dispatch->cmdRun->Options.FindRunner->ParseTarget.UnknownTarget
+     target: js/wasm32
+     targets: linux/amd64, linux/arm64, android/arm64, android/amd64, darwin/arm64, darwin/amd64, ios/arm64, ios-simulator/arm64, wasip1/wasm32, freestanding/amd64
+   exit code 2
+
+2. The example: a page that calls a library.
+
+   // The words of a text, counted for a web page: a library for WebAssembly (SPEC §23.1
+   // and §23.3). index.html calls it through varemara.js, which the compiler writes beside
+   // the module:
+   //
+   //    $ varemara build -lib shared -target js/wasm32 -o words.wasm .
+   //    $ ls
+   //    index.html  main.vare  README.md  run.sh  varemara.js  words.wasm
+   //
+   // run.sh does it, and serves the page on this machine.
+   package main
+
+   import (
+       "cmp"
+       "mem"
+       "slices"
+       "strconv"
+       "strings"
+       "unicode"
+       "unsafe"
+   )
+
+   // A word and how often it is in the text.
+   type word struct {
+       text  string
+       times int
+   }
+
+   // The report that was made last: the page reads it from here.
+   var report strings.Builder
+
+   // makeReport counts the words of the text of n bytes at p, which the page has put into
+   // the memory of the module, and returns the address of a text about them. reportLen is
+   // its length.
+   //
+   //vare:export words_report
+   func makeReport(p *byte, n int32) *byte {
+       // The page passes no context: an exported function starts with an empty one.
+       context.allocator = mem.Heap()
+       arena := mem.NewArena(64*mem.KB, mem.Heap())
+       defer arena.Destroy()
+       context.temp = arena
+
+       write(count(unsafe.String(p, int(n))))
+       return unsafe.StringData(report.String())
+   }
+
+   //vare:export words_report_len
+   func reportLen() int32 { return int32(report.Len()) }
+
+   // count returns the words of the text without their capital letters, the most frequent
+   // one first. They are memory of context.temp.
+   func count(text string) []word {
+       lower := strings.ToLower(text, context.temp)
+       at := make(map[string]int, context.temp)
+       words := make([dynamic]word, 0, 0, context.temp)
+       for _, w := range strings.FieldsFunc(lower, notInWord, context.temp) {
+           i, ok := at[w]
+           if !ok {
+               i = len(words)
+               at[w] = i
+               words = append(words, word{text: w})
+           }
+           words[i].times++
+       }
+       slices.SortStableFunc(words[:], func(a, b word) int { return cmp.Compare(b.times, a.times) })
+       return words[:]
+   }
+
+   func notInWord(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '\'' }
+
+   // write writes the report: how many words there are, and the ten most frequent ones.
+   func write(words []word) {
+       all := 0
+       for _, w := range words {
+           all += w.times
+       }
+       report.Reset()
+       report.WriteString(strconv.Itoa(all, context.temp))
+       report.WriteString(" words, ")
+       report.WriteString(strconv.Itoa(len(words), context.temp))
+       report.WriteString(" different\n")
+       for _, w := range words[:min(len(words), 10)] {
+           report.WriteString(strconv.Itoa(w.times, context.temp))
+           report.WriteString("  ")
+           report.WriteString(w.text)
+           report.WriteString("\n")
+       }
+   }
+
+   index.html:
+
+   <!DOCTYPE html>
+   <html lang="en">
+   <head>
+   <meta charset="utf-8">
+   <title>Words</title>
+   <style>
+   body { font-family: sans-serif; max-width: 40em; margin: 2em auto; }
+   textarea { width: 100%; height: 12em; }
+   </style>
+   </head>
+   <body>
+   <h1>Words</h1>
+   <textarea id="text" aria-label="The text">The compiler writes a module, and the page calls the module.</textarea>
+   <pre id="report"></pre>
+   <script type="module">
+   import { load } from './varemara.js';
+
+   const response = await fetch('words.wasm');
+   const words = await load(await response.arrayBuffer());
+
+   function show() {
+     const { p, n } = words.bytes(document.getElementById('text').value);
+     const report = words.words_report(p, n);
+     document.getElementById('report').textContent = words.text(report, words.words_report_len());
+     words.vr_free(p);
+   }
+
+   document.getElementById('text').addEventListener('input', show);
+   show();
+   </script>
+   </body>
+   </html>
+
+   $ examples/web/run.sh -build <dir>
+   index.html  891 bytes
+   varemara.js  4663 bytes
+   words.wasm  320979 bytes
+
+   What a page does with it, in a script for node:
+
+   import { load } from './varemara.mjs';
+   import { readFile } from 'node:fs/promises';
+   const lib = await load(await readFile('words.wasm'));
+   console.log(Object.keys(lib).join(' '));
+   const { p, n } = lib.bytes('Größe, größe: a word, a WORD, and größe.');
+   const at = lib.words_report(p, n);
+   console.log(n, lib.text(at, lib.words_report_len()));
+   lib.vr_free(p);
+
+   $ node t.mjs
+   text bytes memory vr_alloc vr_free words_report words_report_len
+   46 8 words, 4 different
+   3  größe
+   2  a
+   2  word
+   1  and
+   exit code 0
+
+3. What is refused:
+
+   $ varemara build -target js/wasm32 -lib static examples/web
+   varemara: a library for WebAssembly is a module: -lib shared builds one
+     route: dispatch->cmdBuild->runBuild->Build.NotImplemented
+     lib: static
+     target: js/wasm32
+   exit code 2
+
+   $ varemara test -target js/wasm32 testdata/vtest/8.1-pass
+   varemara: a page hands no arguments to a program, and the program of the tests needs some: test it with -target wasip1/wasm32
+     route: dispatch->cmdTest.NoTestsInPage
+     command: test
+     target: js/wasm32
+   exit code 2
+
+   $ varemara build -target js/wasm32 -sanitize testdata/run/3.4-hello
+   varemara: the sanitizers are not there for WebAssembly
+     route: dispatch->cmdBuild->runBuild->Build->Options.compiler->Options.wasmCompiler.NotImplemented
+     target: js/wasm32
+   exit code 2
+
+4. The playground: the module of POST /wasm, run under node.
+
+   $ varemara test -v -run TestWasm tools/play
+   === RUN   TestWasm
+   --- PASS: TestWasm (...)
+   PASS
+   ok      tools/play
+   backend: native
+
+5. 14 breakages, each in its copy of the source:
+
+   1. The page gets one byte too few.
+   std/runtime/os_sys_js.vare
+     - jsWrite(fd, (*byte)(p), int32(n))
+     + jsWrite(fd, (*byte)(p), int32(n)-1)
+   $ go test -count=1 -p 2 -parallel 2 ./internal/e2e -run TestPage$
+   the test fails (exit code 1)
+      --- FAIL: TestPage 
+          --- FAIL: TestPage/run 
+              page_test.go:62: exit code 2, the output is
+              page_test.go:65: the standard error output is "to the standard error outputpanic:index out of range ] with lengthroute:mai-a"
+          --- FAIL: TestPage/run_-release 
+          --- FAIL: TestPage/run_-strict-c 
+
+   2. Random bytes are asked for all at once, which a browser refuses.
+   misc/wasm/varemara.js
+     - Math.min(n - i, 65536)
+     + n - i
+   $ go test -count=1 -p 2 -parallel 2 ./internal/e2e -run TestPage$
+   the test fails (exit code 1)
+      --- FAIL: TestPage 
+          --- FAIL: TestPage/run 
+              page_test.go:62: exit code 1, the output is
+              page_test.go:65: the standard error output is "to the standard error output\nnode:internal/crypto/random:339\n    throw lazyDOMException(\n          ^\n\nDOMException [QuotaExceededError]: The requested length ex
+          --- FAIL: TestPage/run_-release 
+          --- FAIL: TestPage/run_-strict-c 
+
+   3. The exit code of a program is lost.
+   misc/wasm/varemara.js
+     - if (e instanceof Exit) return e.code;
+     + if (e instanceof Exit) return 0;
+   $ go test -count=1 -p 2 -parallel 2 ./internal/e2e -run TestPage$
+   the test fails (exit code 1)
+      --- FAIL: TestPage 
+          --- FAIL: TestPage/run 
+              page_test.go:62: exit code 0, the output is
+          --- FAIL: TestPage/run_-release 
+          --- FAIL: TestPage/run_-strict-c 
+
+   4. The clock of the page is one of seconds.
+   std/runtime/os_sys_js.vare
+     - sec = int64(ms / 1000)
+     + sec = int64(ms)
+   $ go test -count=1 -p 2 -parallel 2 ./internal/e2e -run TestPage$
+   the test fails (exit code 1)
+      --- FAIL: TestPage 
+          --- FAIL: TestPage/run 
+              page_test.go:62: exit code 2, the output is
+          --- FAIL: TestPage/run_-release 
+          --- FAIL: TestPage/run_-strict-c 
+
+   5. The length of a string is the one that JavaScript counts.
+   misc/wasm/varemara.js
+     - return { p, n: data.length };
+     + return { p, n: string.length };
+   $ go test -count=1 -p 2 -parallel 2 ./internal/e2e -run TestWebExample
+   the test fails (exit code 1)
+      --- FAIL: TestWebExample 
+          page_test.go:141: exit code 0, , the script says
+
+   6. A library is not started.
+   misc/wasm/varemara.js
+     - shown._initialize();
+     + (nothing)
+   $ go test -count=1 -p 2 -parallel 2 ./internal/e2e -run TestPageFaults
+   the test fails (exit code 1)
+      --- FAIL: TestPageFaults 
+          page_test.go:194: exit code 0, , the script says
+
+   7. What the page allocates is not given back.
+   std/runtime/os_sys_js.vare
+     - osFree(unsafe.Pointer(p))
+     + _ = p
+   $ go test -count=1 -p 2 -parallel 2 ./internal/e2e -run TestWebExample
+   the test fails (exit code 1)
+      --- FAIL: TestWebExample 
+          page_test.go:141: exit code 0, , the script says
+
+   8. A module shows no function of the program.
+   internal/build/wasm.go
+     - show = append(show, fn.Export())
+     + _ = fn
+   $ go test -count=1 -p 2 -parallel 2 ./internal/build -run TestWasmExports
+   the test fails (exit code 1)
+      --- FAIL: TestWasmExports 
+          wasm_test.go:140: wasip1/wasm32: the module shows memory _start (<nil>), want memory _start twice
+          wasm_test.go:140: js/wasm32: the module shows memory _start vr_alloc vr_free (<nil>), want memory _start vr_alloc vr_free twice
+
+   9. varemara.js is written for every module.
+   internal/build/wasm.go
+     - err != nil || !page {
+     + err != nil {
+   $ go test -count=1 -p 2 -parallel 2 ./internal/build -run TestWasmExports
+   the test fails (exit code 1)
+      --- FAIL: TestWasmExports 
+          wasm_test.go:151: wasip1/wasm32: the build leaves varemara.js x.wasm, want x.wasm
+
+   10. A static library of WebAssembly is built.
+   internal/build/build.go
+     - if target.isWasm() && opts.Lib == LibStatic {
+     + if false {
+   $ go test -count=1 -p 2 -parallel 2 ./internal/build -run TestWasmExports
+   the test fails (exit code 1)
+      --- FAIL: TestWasmExports 
+          wasm_test.go:167: expected *errors.Error, got <nil>: <nil>
+
+   11. The tests of a package are built for a page.
+   cmd/varemara/test.go
+     - opts.Target == build.TargetPage
+     + opts.Target == "page"
+   $ go test -count=1 -p 2 -parallel 2 ./cmd/varemara -run TestTest
+   the test fails (exit code 1)
+      --- FAIL: TestTestCommandErrors 
+          --- FAIL: TestTestCommandErrors/for_a_web_page 
+              test_test.go:136: exit code = 0, want 2
+              test_test.go:140: expected *errors.Error, got <nil>: <nil>
+
+   12. Strict C takes the exit of a page for the one of C.
+   internal/cgen/strict_never.go
+     - f.Module == "" &&
+     + (nothing)
+   $ go test -count=1 -p 2 -parallel 2 ./internal/e2e -run TestPage$
+   the test fails (exit code 1)
+      --- FAIL: TestPage 
+          --- FAIL: TestPage/run_-strict-c 
+              page_test.go:62: exit code 2, the output is
+              page_test.go:65: the standard error output is "varemara: exit status 1\n  route: dispatch->cmdRun->runBuild->Build->linkModule->RunCC.CCFailed\n  cc: /usr/bin/clang\n  output: std/runtime/os_sys_js.vare:72:1: err
+
+   13. The playground hands out the module with a type that a browser refuses.
+   tools/play/server.vare
+     - "application/wasm"
+     + "application/octet-stream"
+   $ go run ./cmd/varemara test -run TestWasm tools/play
+   the test fails (exit code 1)
+      --- FAIL: TestWasm 
+
+   14. The playground hands out a program for WASI.
+   tools/play/run.vare
+     - "js/wasm32"
+     + "wasip1/wasm32"
+   $ go run ./cmd/varemara test -run TestWasm tools/play
+   the test fails (exit code 1)
+      --- FAIL: TestWasm

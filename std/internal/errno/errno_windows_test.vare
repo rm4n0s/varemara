@@ -1,0 +1,37 @@
+package errno
+
+import (
+	"runtime"
+	"strings"
+	"testing"
+)
+
+// The texts of Windows are in the language of the machine, and those of Wine are others:
+// only the ones that Go invented are known here.
+func TestTextWindows(t *testing.T) {
+	for _, tt := range []struct {
+		e    int
+		want string
+	}{
+		{runtime.EINVAL, "invalid argument"}, {runtime.ECHILD, "no child processes"}, {runtime.ELOOP, "too many levels of symbolic links"},
+		{runtime.EWINDOWS, "not supported by windows"}, {0, "errno"}, {-1, "errno"}, {1<<29 + 1000, "errno"}, {-1 << 40, "errno"},
+	} {
+		if got := Text(tt.e); got != tt.want {
+			t.Errorf("Text(%d) = %q, want %q", tt.e, got, tt.want)
+		}
+	}
+	first := Text(runtime.ENOENT)
+	for _, e := range []int{runtime.ENOENT, runtime.EACCES, runtime.ECONNREFUSED} {
+		text := Text(e)
+		if text == "" || text == "errno" || strings.IndexAny(text, "\r\n") >= 0 {
+			t.Errorf("Text(%d) = %q", e, text)
+		}
+	}
+	// A text is made once, and stays.
+	if again := Text(runtime.ENOENT); again != first {
+		t.Errorf("Text is %q and then %q", first, again)
+	}
+	if text := Text(123456); text != "errno" { // a number that the system does not know
+		t.Errorf("Text(123456) = %q", text)
+	}
+}

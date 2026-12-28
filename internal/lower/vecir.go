@@ -31,7 +31,7 @@ func (t *Vec) String() string { return t.Elem.String() + "x" + strconv.Itoa(t.N)
 
 // maskOf returns the type of the mask of the vector type t.
 func maskOf(t *Vec) *Vec {
-	return &Vec{Elem: &Int{Bits: int(Sizeof(t.Elem)) * 8}, N: t.N}
+	return &Vec{Elem: &Int{Bits: int(Layout64.SizeOf(t.Elem)) * 8}, N: t.N}
 }
 
 // A VecExpr is an operation on vectors. Operands returns the values that it

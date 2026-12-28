@@ -1,0 +1,197 @@
+Step 48.2: files, time, memory and threads of Windows
+=====================================================
+
+The machine: Linux x86_64; x86_64-w64-mingw32-gcc (GCC) 16.2.1 20261029 (Fedora MinGW 16.2.1-3.fc45); wine-11.23 (Staging)
+
+1. A program that works with files, a directory that it does not leave, times and threads:
+
+   // Files, directories, links and times, with the same code on every system.
+   package main
+   
+   import (
+   	"fmt"
+   	"os"
+   	"strings"
+   	"sync"
+   	"thread"
+   	"time"
+   )
+   
+   func main() {
+   	dir, err := os.MkdirTemp("", "proof-*")
+   	if err != nil {
+   		panic(err.Message)
+   	}
+   	defer func() {
+   		_ = os.RemoveAll(dir)
+   		_, err := os.Stat(dir)
+   		fmt.Println("all removed:", os.IsNotExist(err))
+   	}()
+   	root, err1 := os.OpenRoot(dir)
+   	if err1 != nil {
+   		panic(err1.Message)
+   	}
+   	defer func() { _ = root.Close() }()
+   	err2 := root.MkdirAll("a/b", 0777)
+   	err3 := root.WriteFile("a/b/ж.txt", strings.Bytes("some text\n", context.temp), 0444)
+   	err4 := root.Symlink("b/ж.txt", "a/link")
+   	fmt.Println("made:", err2 == nil, err3 == nil, err4 == nil)
+   	text, err5 := root.ReadFile("a/link")
+   	fmt.Printf("through the link: %q %v\n", strings.FromBytes(text, context.temp), err5 == nil)
+   	target, _ := root.Readlink("a/link")
+   	fi, _ := root.Stat("a/b/ж.txt")
+   	fmt.Println("the link:", target, "the file:", fi.Name(), fi.Size(), fi.Mode())
+   	when := time.Date(2001, 2, 3, 4, 5, 6, 700, time.UTC)
+   	err6 := root.Chtimes("a/b", when, when)
+   	fi, _ = root.Stat("a/b")
+   	fmt.Println("the time:", err6 == nil, fi.ModTime().UTC(), fi.Mode())
+   	_, err7 := root.Open("../outside")
+   	fmt.Println("outside:", err7 != nil)
+   	_, err8 := root.Open("a/none")
+   	fmt.Println("not there:", os.IsNotExist(err8))
+   	entries, _ := os.ReadDir(dir)
+   	fmt.Println("entries:", len(entries), entries[0].Name(), entries[0].IsDir())
+   	mu := new(sync.Mutex)
+   	defer free(mu)
+   	n := new(int)
+   	defer free(n)
+   	work := func() cant {
+   		for range 1000 {
+   			mu.Lock()
+   			*n++
+   			mu.Unlock()
+   		}
+   	}
+   	one, err9 := thread.Start(work)
+   	two, err10 := thread.Start(work)
+   	if err9 != nil || err10 != nil {
+   		panic("no thread")
+   	}
+   	_, _ = one.Join(), two.Join()
+   	fmt.Println("threads:", *n)
+   }
+
+   On Linux, and for Windows, under Wine: the link has a backslash, and a file of
+   Windows has no permissions but the one to write.
+
+   $ bin/varemara run files
+   made: true true true
+   through the link: "some text\n" true
+   the link: b/ж.txt the file: ж.txt 10 -r--r--r--
+   the time: true 2001-02-03 04:05:06.0000007 +0000 UTC drwxr-xr-x
+   outside: true
+   not there: true
+   entries: 1 a true
+   threads: 2000
+   all removed: true
+   exit code 0
+
+   $ bin/varemara run -target windows/amd64 files
+   made: true true true
+   through the link: "some text\n" true
+   the link: b\ж.txt the file: ж.txt 10 -r--r--r--
+   the time: true 2001-02-03 04:05:06.0000007 +0000 UTC drwxrwxrwx
+   outside: true
+   not there: true
+   entries: 1 a true
+   threads: 2000
+   all removed: true
+   exit code 0
+
+   $ bin/varemara run -release -target windows/amd64 files
+   made: true true true
+   through the link: "some text\n" true
+   the link: b\ж.txt the file: ж.txt 10 -r--r--r--
+   the time: true 2001-02-03 04:05:06.0000007 +0000 UTC drwxrwxrwx
+   outside: true
+   not there: true
+   entries: 1 a true
+   threads: 2000
+   all removed: true
+   exit code 0
+
+2. Before: the compiler of step 48.1 builds no program for Windows that uses os.
+
+   $ bin/varemara-48.1 build -target windows/amd64 files 2>&1 | head -5
+   std/internal/errno/errno.vare:10:23: undefined: errnoTexts
+   std/internal/errno/errno.vare:11:8: undefined: errnoTexts
+   std/internal/filepathlite/path.vare:102:12: undefined: volumeNameLen
+   std/internal/filepathlite/path.vare:105:20: undefined: IsPathSeparator
+   std/internal/filepathlite/path.vare:105:56: undefined: IsPathSeparator
+   exit code 0
+
+3. Tests of os and time by the command, which starts them with Wine:
+
+   $ bin/varemara test -no-ledger -target windows/amd64 -v -run Windows /repo/std/os 2>&1 | grep -v '^=== '
+   backend: c
+   --- PASS: TestChownWindows (0.00s)
+   --- PASS: TestSplitPathWindows (0.00s)
+   PASS
+   ok  	os
+   exit code 0
+
+   $ bin/varemara test -no-ledger -target windows/amd64 /repo/std/internal/errno
+   PASS
+   ok  	internal/errno
+   exit code 0
+
+   $ bin/varemara test -no-ledger -target windows/amd64 /repo/std/time
+   PASS
+   ok  	time
+   exit code 0
+
+   $ bin/varemara test -no-ledger -target windows/amd64 /repo/std/sync
+   PASS
+   ok  	sync
+   exit code 0
+
+   $ bin/varemara test -no-ledger -target windows/amd64 /repo/std/thread
+   PASS
+   ok  	thread
+   exit code 0
+
+4. The tests of the repository, with a prefix of Wine that the test makes:
+
+   $ go test ./internal/e2e -run "TestWindows|TestWindowsPackages" -v
+   TestWindows: 305 of the programs of M3 to M12 passed, each built for Windows and run under Wine.
+   Not for Windows (skip-targets):
+     11.15-os: windows: it prints permissions, and the texts of errors, of Unix
+     11.16-path: windows: it prints paths with the separators of Unix
+     11.17-time: windows: Windows has no files of time zones
+     12.1-include: windows: the constants LONG_MIN and RAND_MAX of C have other values there
+   Not yet, since path/filepath is of step 48.3: 11.27-config, 11.27-words
+   --- PASS: TestWindowsPackages (1292.78s)
+       --- PASS: TestWindowsPackages/internal/errno/ (33.68s)
+       --- PASS: TestWindowsPackages/time/ (184.98s)
+       --- PASS: TestWindowsPackages/sync/ (132.37s)
+       --- PASS: TestWindowsPackages/thread/ (25.82s)
+       --- PASS: TestWindowsPackages/os/Windows (72.65s)
+       --- PASS: TestWindowsPackages/os/Root (213.46s)
+       --- PASS: TestWindowsPackages/os/Symlink (75.71s)
+       --- PASS: TestWindowsPackages/os/Read (64.65s)
+       --- PASS: TestWindowsPackages/os/Remove (128.31s)
+       --- PASS: TestWindowsPackages/os/Positions (63.93s)
+       --- PASS: TestWindowsPackages/os/Chmod (93.64s)
+       --- PASS: TestWindowsPackages/os/Mkdir (93.31s)
+       --- PASS: TestWindowsPackages/os/Seek (100.87s)
+
+5. The breakages: the code is broken in one place at a time, and the tests run:
+
+   - a read at an offset moves the position: noticed by TestPositions | file_windows_test.vare:158: Read after them: "78", EOF (79 s)
+   - a directory goes on after a Seek to its start: noticed by TestReadDirParts | file_windows_test.vare:108: ReadDir(2) after 0 entries: EOF (96 s)
+   - a read of a directory takes more entries than are wanted: noticed by TestReadDirParts | file_windows_test.vare:127: ReadDir(1) has the file 0 60 times (87 s)
+   - a slash stays in a link: noticed by TestCopyFSWithSymlinks | os_x_test.vare:185: TestFS found errors: (105 s)
+   - a link to a directory is one to a file: noticed by TestSymlinkStats | dirfs_test.vare:343: Lstat(C:\users\user\AppData\Local\Temp\varemara-os-1576919152/link/): ----------, system error (97 s)
+   - a file that may only be read is not removed: noticed by TestRemoveReadOnly | file_windows_test.vare:216: Remove: permission denied (73 s)
+   - the mode of a file that may only be read: noticed by TestChmod | os_test.vare:366: Stat "C:\\users\\user\\AppData\\Local\\Temp\\varemara-os-454228162\\_Go_test240215486": mode -r--rw-rw- want -r--r--r-- (81 s)
+   - a time has steps of a microsecond: noticed by TestRootChtimes/symlink_ends_in_dot | left_test.vare:163: ModTime didn't go backwards; was=2026-12-23 12:27:05.3905612 +0200 EET, after=2026-12-23 12:27:04.0390561 +0200 EET (74 s)
+   - the name of a link is the kernel's: noticed by TestSymlink | dirfs_test.vare:194: Readlink("C:\\users\\user\\AppData\\Local\\Temp\\varemara-os-2437379881/symlinktestfrom") = "\\??\\C:\\users\\user\\AppData\\Local\ (88 s)
+   - a directory in a path that is not there is no NotExist: noticed by TestStatNotExist | error_test.vare:75: Open: not the error of a file that is not there (74 s)
+   - the separator behind a drive is no part of the parent: noticed by TestSplitPathWindows | file_windows_test.vare:71: splitPath("c:\\") = "c:", ".", want "c:\\", "." (82 s)
+   - a path of a Root with a question mark: noticed by TestRootQuestionMark | file_windows_test.vare:238: Stat("..\\?\\file") finds "file" (248 s)
+   - a clean path that leaves the Root: noticed by TestRootRoutes/absolute_symlink | root_escape_test.vare:128: Open("C:\\users\\user\\AppData\\Local\\Temp\\varemara-os-1722068736/secret") opened a file with "outside"; the route escapes (276 s)
+   - the numbers of the system for a cleaned path: noticed by TestRootLinkFrom/slash_after_symlink_to_dir | root_consistency_test.vare:81: with root:    res="438 6", failed=false (errno 0) (231 s)
+   - a text of an error keeps its end of the line: noticed by TestTextWindows | errno_windows_test.vare:27: Text(2) = "File not found.\r\n" (46 s)
+   - the C backend is not told of the names of MinGW: noticed by TestWindowsHeaderNames | windows_test.go:396: err exit status 1, diagnostics: (27 s)
+   
+   All 16 are noticed.

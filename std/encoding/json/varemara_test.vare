@@ -257,11 +257,11 @@ func TestDeepValues(t *testing.T) {
 		count       int
 		marshal     bool
 	}{
-		{`[`, `]`, 9999, true},
-		{`{"a":`, `}`, 9999, false},
+		{`[`, `]`, maxNestingDepth - 1, true},
+		{`{"a":`, `}`, maxNestingDepth - 1, false},
 		// The address sanitizer makes the stack of Marshal too large
-		// for 9999 maps or structs.
-		{`{"a":`, `}`, 3000, true},
+		// for that many maps or structs.
+		{`{"a":`, `}`, min(3000, maxNestingDepth-1), true},
 	} {
 		data := nested(tt.open, `null`, tt.close, tt.count)
 		defer free(data)
@@ -560,7 +560,8 @@ type tree struct {
 // while, so that the time grows with the input and not with its depth too: a
 // message of a megabyte with 4900 levels took minutes.
 func TestCountingIsBounded(t *testing.T) {
-	const levels, leaves = 3000, 2000
+	// A level is an object and an array.
+	const levels, leaves = min(3000, (maxNestingDepth-2)/2), 2000
 	b := strings.NewBuilder()
 	defer b.Free()
 	for range levels {
@@ -613,7 +614,7 @@ func uncounted[T any](t *testing.T, in string) {
 	for range 2 {
 		d.init(bytesOf(in), count)
 		e.init(bytesOf(in), count)
-		e.counted = 1 << 60
+		e.counted = 1 << 30
 		ok, same := d.unmarshal(&v), e.unmarshal(&w)
 		if ok != same {
 			t.Errorf("%s: %v with the arrays counted, %v without", in, ok, same)

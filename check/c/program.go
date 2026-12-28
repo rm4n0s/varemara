@@ -79,6 +79,10 @@ func Check(low *lowered.Program, text string) (*Report, error) {
 
 // load parses the text of a C file.
 func load(low *lowered.Program, text string) (*program, error) {
+	head := head
+	if low.Word == 4 {
+		head += moduleHead
+	}
 	rest, ok := strings.CutPrefix(text, head)
 	if !ok {
 		line := 1
@@ -93,11 +97,11 @@ func load(low *lowered.Program, text string) (*program, error) {
 	if err != nil {
 		return nil, err
 	}
-	f, err := parse(tokens, low.Sanitizer)
+	f, err := parse(tokens, low.Sanitizer, low.Word)
 	if err != nil {
 		return nil, err
 	}
-	return &program{low: low, f: f, helpers: helpers(), ts: &types{f: f, pairs: map[string]*lowered.Type{}},
+	return &program{low: low, f: f, helpers: helpers(low.Word), ts: &types{f: f, pairs: map[string]*lowered.Type{}, address: lowered.Address(low.Word)},
 		prototypes: map[string]*prototype{}, variables: map[string]*variable{}, symbols: map[string]string{}}, nil
 }
 
@@ -189,13 +193,19 @@ func (p *program) nameFunctions(r *Report) {
 		}
 	}
 	for _, f := range p.low.Functions {
-		symbol := meaning.Symbol(f)
-		if seen[symbol] || !f.HasBody && exported[symbol] {
+		symbol, inModule := meaning.Symbol(f), p.inModule(f)
+		linked := symbol // what the linker knows it by
+		if f.Module != "" && !inModule {
+			// A function of a library of Windows has its own name in C. The linker cannot
+			// tell two of one name apart, so a call of the second one is not shown.
+			linked = f.Extern
+		}
+		if !inModule && (seen[linked] || !f.HasBody && exported[linked]) {
 			continue // its prototype stands where the other one is
 		}
-		seen[symbol] = true
+		seen[linked] = true
 		if len(list) == 0 {
-			r.say("the file has no prototype for %s", symbol)
+			r.say("the file has no prototype for %s", linked)
 			return
 		}
 		c := list[0]
@@ -203,10 +213,14 @@ func (p *program) nameFunctions(r *Report) {
 		switch {
 		case p.prototypes[c.name] != nil:
 			r.say("line %d: two functions have the name %s", c.line, c.name)
-		case c.link != "" && !linked(c, symbol):
-			r.say("line %d: %s is called %s in the lowered form, and other files know it by that name", c.line, c.link, symbol)
-		case (!f.HasBody || f.Export != "") && c.link == "" && c.name != symbol:
-			r.say("line %d: %s is called %s in the lowered form, and other files know it by that name", c.line, c.name, symbol)
+		case inModule || c.hosted != nil:
+			if why := p.isHosted(c, f); why != "" {
+				r.say("line %d: %s %s", c.line, c.name, why)
+			}
+		case c.link != "" && !linkMatches(c, linked):
+			r.say("line %d: %s is called %s in the lowered form, and other files know it by that name", c.line, c.link, linked)
+		case (!f.HasBody || f.Export != "") && c.link == "" && c.name != linked:
+			r.say("line %d: %s is called %s in the lowered form, and other files know it by that name", c.line, c.name, linked)
 		case fixed[f.Extern] > 0 && f.Extern != "" && (!c.variadic || len(c.params) != fixed[f.Extern]):
 			r.say("line %d: the ... of %s begins behind %d parameters in the lowered form", c.line, c.name, fixed[f.Extern])
 		case !f.HasBody:
@@ -226,7 +240,7 @@ func (p *program) nameFunctions(r *Report) {
 // linked says whether the name for the linker of a prototype is the one of a
 // function of C whose name C cannot write, as it has a "$" (SPEC §14.1). macOS
 // has a "_" in front of every name of C, which this name has to say itself.
-func linked(c *prototype, symbol string) bool {
+func linkMatches(c *prototype, symbol string) bool {
 	return strings.Contains(symbol, "$") && (c.link == symbol || c.link == "_"+symbol) && !c.static
 }
 

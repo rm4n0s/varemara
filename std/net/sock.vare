@@ -160,7 +160,7 @@ func zoneName(index uint32) string {
 	if name, ok := zones.names[index]; ok {
 		return name
 	}
-	var buf [16]byte
+	var buf [runtime.IFNAMSIZ]byte
 	n := 0
 	anySocket(func(fd int) { n, _ = runtime.InterfaceName(fd, int(index), &buf) })
 	name := ""
@@ -396,7 +396,7 @@ func openSocket(fd *netfd.FD, r request) cant Timeout, Refused, Unreachable, Add
 			why, e = fd.SetOption(runtime.SOL_SOCKET, runtime.SO_BROADCAST, 1)
 		}
 		multicast := listen && kind == runtime.SOCK_DGRAM && !unix && r.laddr.IP.IsMulticast()
-		if why == netfd.OK && listen && (kind != runtime.SOCK_DGRAM || multicast) {
+		if why == netfd.OK && listen && (reuseListener && kind != runtime.SOCK_DGRAM || multicast) {
 			// Allow reuse of recently-used addresses.
 			why, e = fd.SetOption(runtime.SOL_SOCKET, runtime.SO_REUSEADDR, 1)
 		}
@@ -449,9 +449,9 @@ func openSocket(fd *netfd.FD, r request) cant Timeout, Refused, Unreachable, Add
 		fail Unreachable("no route to the address", op: op, net: r.net.name, addr: r.address, call: call, errno: e, text: errno.Text(e))
 	case e == runtime.EADDRINUSE:
 		fail AddrInUse("address already in use", op: op, net: r.net.name, addr: r.address, call: call, errno: e, text: errno.Text(e))
-	case e == runtime.EACCES, e == runtime.EPERM:
+	case isDenied(e):
 		fail Permission("permission denied", op: op, net: r.net.name, addr: r.address, call: call, errno: e, text: errno.Text(e))
-	case e == runtime.ENOENT:
+	case isAbsent(e):
 		fail NotExist("no such file or directory", op: op, net: r.net.name, addr: r.address, call: call, errno: e, text: errno.Text(e))
 	}
 	fail Failed("system error", op: op, net: r.net.name, addr: r.address, call: call, errno: e, text: errno.Text(e))
@@ -599,7 +599,7 @@ func (c *conn) Read(b []byte) (n int) cant EOF, Timeout, Closed, Reset, Failed {
 		fail Timeout("i/o timeout", op: "read", net: c.net, addr: at)
 	case why == netfd.Closed:
 		fail Closed("use of closed network connection", op: "read", net: c.net, addr: at)
-	case e == runtime.ECONNRESET:
+	case e == runtime.ECONNRESET, windows && e == runtime.ECONNABORTED:
 		fail Reset("connection reset by peer", op: "read", net: c.net, addr: at, errno: e, text: errno.Text(e))
 	}
 	fail Failed("system error", op: "read", net: c.net, addr: at, errno: e, text: errno.Text(e))
@@ -621,7 +621,7 @@ func (c *conn) Write(b []byte) (n int) cant Timeout, Closed, Reset, Failed {
 		fail Timeout("i/o timeout", op: "write", net: c.net, addr: at, written: n)
 	case why == netfd.Closed:
 		fail Closed("use of closed network connection", op: "write", net: c.net, addr: at, written: n)
-	case e == runtime.ECONNRESET, e == runtime.EPIPE:
+	case isGone(e):
 		fail Reset("connection reset by peer", op: "write", net: c.net, addr: at, written: n, errno: e, text: errno.Text(e))
 	}
 	fail Failed("system error", op: "write", net: c.net, addr: at, written: n, errno: e, text: errno.Text(e))
@@ -651,7 +651,7 @@ func (c *conn) writeBuffers(v *Buffers) int64 cant Timeout, Closed, Reset, Faile
 		fail Timeout("i/o timeout", op: "write", net: c.net, addr: at, written: n)
 	case why == netfd.Closed:
 		fail Closed("use of closed network connection", op: "write", net: c.net, addr: at, written: n)
-	case e == runtime.ECONNRESET, e == runtime.EPIPE:
+	case isGone(e):
 		fail Reset("connection reset by peer", op: "write", net: c.net, addr: at, written: n, errno: e, text: errno.Text(e))
 	}
 	fail Failed("system error", op: "write", net: c.net, addr: at, written: n, errno: e, text: errno.Text(e))

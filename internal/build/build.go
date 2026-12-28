@@ -38,15 +38,18 @@ func HasBackend(name string) bool {
 // the one that they name, or else the C backend when a flag is for a C
 // compiler, and the native one when it knows the target (SPEC §16.3).
 func (o *Options) ChooseBackend() string {
-	host := hostTarget()
+	target := o.Target
+	if target == "" {
+		target = hostTarget()
+	}
 	switch {
 	case o.Backend != "":
 		return o.Backend
 	case o.Release || o.Sanitize || o.Threads || o.StrictC || o.CC != "":
 		return BackendC
-	case o.Target == TargetFreestanding:
+	case target == TargetFreestanding || target == windowsTarget:
 		return BackendNative
-	case host == nativeTarget && (o.Target == "" || o.Target == host):
+	case target == nativeTarget && target == hostTarget():
 		return BackendNative
 	}
 	return BackendC
@@ -181,6 +184,17 @@ func Build(opts Options) (*Result, error) {
 			return res, err
 		}
 	}
+	if isNative && opts.riscv64() {
+		if err := opts.checkRISCV64(); err != nil {
+			return res, err
+		}
+	}
+	isWindows := target.System == systemWindows
+	if isNative && isWindows {
+		if err := opts.checkNativeWindows(); err != nil {
+			return res, err
+		}
+	}
 	if opts.Checked && !opts.CheckOnly && !opts.Stack { // which write no program
 		if err := opts.askValidator(); err != nil {
 			return res, err
@@ -189,7 +203,7 @@ func Build(opts Options) (*Result, error) {
 	opts.Loader.Target = opts.Target
 	if isNative && opts.Target != TargetFreestanding {
 		if !hasNative(target.String()) {
-			return res, errors.New(TagNotImplemented, "the native backend writes programs for "+nativeTarget+", "+crossTarget+" and "+TargetFreestanding+" alone", "target", target.String())
+			return res, errors.New(TagNotImplemented, "the native backend writes programs for "+nativeTarget+", "+crossTarget+", "+riscvTarget+", "+windowsTarget+" and "+TargetFreestanding+" alone", "target", target.String())
 		}
 		if opts.Loader.Layer == "" {
 			opts.Loader.Layer = LayerSys
@@ -198,9 +212,25 @@ func Build(opts Options) (*Result, error) {
 			opts.Loader.Layer = LayerLibc // the C compiler makes it, for a program that has a C library
 		}
 	}
+	if target.isWasm() && opts.Lib == LibStatic {
+		return res, errors.New(TagNotImplemented, "a library for WebAssembly is a module: -lib shared builds one", "target", opts.Target, "lib", opts.Lib)
+	}
+	// Whether the C compiler links the program whatever is in it. Windows has the layer
+	// of the C library alone, which only says so when it is asked for.
+	overC := opts.Loader.Layer == LayerLibc
+	if isWindows {
+		opts.Loader.Layer = LayerLibc
+	}
 	freestanding := opts.Target == TargetFreestanding
-	if host := hostTarget(); !target.ofHost() && !freestanding && target.String() != crossTarget {
-		return res, errors.New(TagNotImplemented, "this version builds programs for the machine of the compiler, "+crossTarget+" and "+TargetFreestanding+" alone", "target", opts.Target, "host", host)
+	_, cross := crossBuilds[target.String()]
+	if host := hostTarget(); !target.ofHost() && !freestanding && !target.isWasm() && !cross && !isWindows {
+		return res, errors.New(TagNotImplemented, "this version builds programs for the machine of the compiler, "+crossTarget+", "+riscvTarget+", "+windowsTarget+", "+TargetWasi+", "+TargetPage+" and "+TargetFreestanding+" alone", "target", opts.Target, "host", host)
+	}
+	if isWindows && (opts.Sanitize || opts.Threads) {
+		return res, errors.New(TagNotImplemented, "a program for "+windowsTarget+" is built without the sanitizers: the gcc of MinGW-w64 has none", "target", opts.Target)
+	}
+	if isWindows && opts.Flow != "" {
+		return res, errors.New(TagNotImplemented, "the addresses that the file of -flow has are read from a program of Linux: build for another target", "target", opts.Target)
 	}
 	system, err := systemFlags(target, opts.MinOS)
 	if err != nil {
@@ -234,7 +264,7 @@ func Build(opts Options) (*Result, error) {
 	}
 	// A native program that uses C stands on the C library (SPEC §14.2). Only
 	// its packages say whether it does, so they are loaded again then.
-	withC := !isNative || opts.Loader.Layer == LayerLibc
+	withC := !isNative || overC
 	if freestanding {
 		withC = !isNative
 		if err := freestandingProgram(pkgs, res); err != nil {
@@ -245,7 +275,7 @@ func Build(opts Options) (*Result, error) {
 		if withC, err = usesC(pkgs); err != nil {
 			return res, err
 		}
-		if withC {
+		if withC && !isWindows {
 			opts.Loader.Layer = LayerLibc
 			res.Set, res.Diags = source.NewSet(), &source.Diagnostics{}
 			if opts.made != nil {
@@ -281,16 +311,21 @@ func Build(opts Options) (*Result, error) {
 		return res, errors.New(tagChecksRemoved, "the profile keeps the checks of the program (SP-5): -no-bounds-check is refused", "profile", rules, "package", pkgs[len(pkgs)-1].Source)
 	}
 
+	if isWindows && (rules != "" || opts.asksStack()) {
+		return res, errors.New(TagNotImplemented, "how much stack the functions of Windows take is not known, and the safety profile (SP-3) and -stack need it: build for another target", "target", opts.Target)
+	}
+
 	opts.Timings.start(StageLower)
 	lowered := make([]lower.Package, len(pkgs))
 	for i, p := range pkgs {
 		lowered[i] = lower.Package{Path: p.Path, Result: p.Result, Assembled: p.Assembled()}
 	}
 	lowerOpts := lower.Options{Rules: opts.Rules, NoBoundsCheck: opts.NoBoundsCheck, NoFate: opts.NoFate, Freestanding: freestanding, Library: opts.Lib != "", Files: fileNames(pkgs, res.Set)}
+	lowerOpts.Sizes = opts.Loader.target(opts.Test).Sizes()
 	// What the C compilers do with a sum of two vectors of signed numbers
 	// depends on -fwrapv, which strict C is built without: there an operation
 	// on a vector is a loop too (SPEC §22.11).
-	lowerOpts.NoSIMD, lowerOpts.CPU, lowerOpts.Arch = opts.NoSIMD || opts.StrictC, opts.CPU.All(), target.Processor
+	lowerOpts.NoSIMD, lowerOpts.CPU, lowerOpts.Arch = opts.NoSIMD || opts.StrictC || isNative && opts.riscv64(), opts.CPU.All(), target.Processor
 	lowerOpts.TypedSlices, lowerOpts.ShortNames = opts.StrictC, opts.StrictC
 	lowerOpts.Debug = opts.Debug && isNative // the names and types of the variables (SPEC §25.5)
 	handled := !opts.Test && (freestanding || pkgs[len(pkgs)-1].Result.Pkg.PanicHandler() != nil)
@@ -407,7 +442,7 @@ func Build(opts Options) (*Result, error) {
 	}
 	res.cc = filepath.Base(cc.Path)
 	cc.Args = append(cc.Args, system...)
-	if opts.Lib != "" {
+	if opts.Lib != "" && !target.isWasm() {
 		// Every part of a library can be loaded at any address, also that of a
 		// static one, which may become a part of a shared one.
 		cc.Args = append(cc.Args, "-fPIC")
@@ -430,7 +465,7 @@ func Build(opts Options) (*Result, error) {
 	var unit *obj.Unit // the program, natively
 	if isNative {
 		opts.Timings.start(StageGenerate)
-		if unit, err = native.CompileUnitWith(prog, native.Options{ARM64: opts.arm64(), CPU: opts.CPU, Checked: opts.Checked, Rules: opts.Rules, Facts: ask.native(), Debug: debugOf(opts, pkgs, res.Set)}); err != nil {
+		if unit, err = native.CompileUnitWith(prog, native.Options{ARM64: opts.arm64(), RISCV64: opts.riscv64(), Windows: isWindows, CPU: opts.CPU, Checked: opts.Checked, Rules: opts.Rules, Facts: ask.native(), Debug: debugOf(opts, pkgs, res.Set)}); err != nil {
 			return res, err
 		}
 		if ask.nativeDone(res) {
@@ -443,7 +478,15 @@ func Build(opts Options) (*Result, error) {
 	mode := opts.mode()
 	crypto := mode == ModeRelease && hasCrypto(prog)
 	apart := crypto && !opts.Checked // the validator reads one file
-	texts := cgen.Options{Set: positions, CPU: opts.CPU.All(), StrictC: opts.StrictC, Checked: opts.Checked, Rules: opts.Rules, Sanitizer: sanitizerOf[mode], SymbolPrefix: symbolPrefix(target), Library: opts.Lib != "", Names: ask.cNames()}
+	texts := cgen.Options{Set: positions, CPU: opts.CPU.All(), StrictC: opts.StrictC, Checked: opts.Checked, Rules: opts.Rules, Sanitizer: sanitizerOf[mode], SymbolPrefix: symbolPrefix(target), Library: opts.Lib != "", Module: target.isWasm(), Names: ask.cNames()}
+	if isWindows {
+		texts.Taken, texts.Windows = windowsNames, true
+		if opts.Lib == LibShared {
+			for _, fn := range exportedFuncs(pkgs) {
+				texts.Shown = append(texts.Shown, fn.Export())
+			}
+		}
+	}
 	srcs, err := writeParts(work, prog, unit, apart, texts)
 	if err != nil {
 		return res, err
@@ -474,7 +517,7 @@ func Build(opts Options) (*Result, error) {
 
 	opts.Timings.start(StageCompileC)
 	if freestanding {
-		assembled, err := writeAssembly(work, false, pkgs, added.calls...)
+		assembled, err := writeAssembly(work, append(assembly(pkgs), added.calls...), target)
 		if err != nil {
 			return res, err
 		}
@@ -506,7 +549,7 @@ func Build(opts Options) (*Result, error) {
 	if err != nil {
 		return res, err
 	}
-	assembled, err := writeAssembly(work, isMac(target), pkgs, added.calls...)
+	assembled, err := writeAssembly(work, append(assembly(pkgs), added.calls...), target)
 	if err != nil {
 		return res, err
 	}
@@ -521,7 +564,11 @@ func Build(opts Options) (*Result, error) {
 		// the address of the frame of its caller (SPEC §25.6).
 		flags = append(flags, framePointerFlag)
 	}
-	if opts.CPU != 0 {
+	if isWindows {
+		flags = windowsFlags(cc, flags)
+		srcs = append(srcs, importFlags(prog)...)
+	}
+	if opts.CPU != 0 && !target.isWasm() {
 		object, err := compileCheck(ctx, cc, work, opts.Keep, flags, opts.CPU)
 		if err != nil {
 			return res, err
@@ -547,15 +594,39 @@ func Build(opts Options) (*Result, error) {
 	if srcs, err = compileCrypto(ctx, cc, work, flags, srcs); err != nil {
 		return res, err
 	}
-	var header *Output
 	var symbols macSymbols
-	if opts.Lib != "" {
+	var beside []besideFile
+	defer func() {
+		for _, b := range beside {
+			b.Discard()
+		}
+	}()
+	if target.isWasm() {
+		var script *Output
+		script, err = linkModule(opts, cc, work, flags, srcs, pkgs)
+		beside = []besideFile{{script, TagHostWriteFailed}}
+	} else if opts.Lib != "" {
+		if isWindows && opts.Lib == LibShared {
+			imports := NewOutput(importLibraryOf(opts.Output))
+			beside = append(beside, besideFile{imports, TagOutputWriteFailed})
+			if info, err := os.Lstat(imports.Name); err == nil && info.IsDir() {
+				return res, errors.New(TagOutputWriteFailed, "the import library has the name of a directory", "file", imports.Name)
+			}
+			flags = append(flags, "-Xlinker", "--out-implib", "-Xlinker", imports.Temp)
+			opts.made.keep(imports.Name)
+		}
+		var header *Output
 		header, symbols, err = linkLibrary(opts, cc, target, work, flags, srcs, pkgs)
-		defer header.Discard()
 		defer symbols.discard()
+		beside = append(beside, besideFile{header, TagHeaderWriteFailed})
+		if err == nil && isWindows && opts.Lib == LibShared {
+			err = withoutTimes(beside[0].Temp)
+		}
 		if ask != nil && opts.Lib == LibStatic {
 			ask.object = libraryObject(opts, work)
 		}
+	} else if isWindows {
+		err = linkWindows(ctx, work, cc, flags, srcs, opts.out.Temp)
 	} else if isMac(target) {
 		size := darwinStackSize(mode == ModeSanitize, opts.StrictC || opts.Checked)
 		symbols, err = opts.linkMac(cc, work, flags, mainStackFlags(size), srcs)
@@ -572,10 +643,23 @@ func Build(opts Options) (*Result, error) {
 	if err := opts.finish(written); err != nil {
 		return res, err
 	}
-	if err := symbols.commit(); err != nil || header == nil {
+	if err := symbols.commit(); err != nil {
 		return res, err
 	}
-	return res, header.Commit(TagHeaderWriteFailed)
+	for _, b := range beside {
+		if err := b.Commit(b.tag); err != nil {
+			return res, err
+		}
+	}
+	return res, nil
+}
+
+// A besideFile is a file that a build leaves beside its output (the header of a library, its
+// import library, the script of a page; nil for none), with the tag of the error when it
+// cannot get its name.
+type besideFile struct {
+	*Output
+	tag string
 }
 
 // finish gives the program its name, which is the last thing that a build does.
@@ -814,7 +898,7 @@ func writtenNames(pkgs []*Package, set *source.Set) *source.Set {
 // object file unit, or the program as C when there is none.
 func writeParts(dir string, prog *lower.Program, unit *obj.Unit, apart bool, opts cgen.Options) ([]string, error) {
 	if unit != nil {
-		return writeObject(dir, unit, prog, opts.Library)
+		return writeObject(dir, unit, prog, opts)
 	}
 	return writeC(dir, prog, apart, opts)
 }

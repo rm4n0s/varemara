@@ -164,6 +164,7 @@ VL-0162	25	both	in force	`vare/routes`: does what SPEC §25 says
 VL-0163	25.3	both	in force	`vare/doc`: does what SPEC §25.3 says
 VL-0164	25	both	in force	`vare/types`: does what SPEC §25 says
 VL-0165	25.7	both	in force	`vare/mod`: does what SPEC §25.7 says
+VL-0166	23.5	both	in force	`internal/testsys`: does what SPEC §23.5 says
 VR-0001	4.1	front	in force	A source file ends in `.vare` and is UTF-8; a file whose name starts with a dot is none, whatever its ending (macOS writes a `._main.vare` beside `main.vare` on some disks).
 VR-0002	4.1	front	in force	it is read only by `varemara test`, and belongs to the package of its directory or, with `package x_test`, to the outer test package of the directory (§15).
 VR-0003	4.1	front	in force	A directory is a package, as in Go.
@@ -220,7 +221,7 @@ VR-0053	4.4	both	in force	It is for the tests of the compiler, which compare one
 VR-0054	4.5	both	in force	`//vare:export [name]` | a function | it has the C name `name`, the C calling convention, and receives no context (§13.2)
 VR-0055	4.5	both	in force	`//vare:extern [name]` | a function without a body | it is a function of C or of an assembly file, with that name (§14)
 VR-0056	4.5	both	in force	`//vare:variadic <n>` | a function with `//vare:extern` | the C function takes a variable number of arguments behind its first n parameters (§14.1)
-VR-0057	4.5	both	in force	`//vare:import <module> <name>` | a function without a body, for a target of WebAssembly (from M46 on) or of Windows (from M48 on) | it is a function that the host of the module gives it, under that module and name; on Windows a function of a library of the system, `kernel32.dll` (§23.1)
+VR-0057	4.5	both	in force	`//vare:import <module> <name>` | a function without a body, for a target of WebAssembly (from M46 on) or of Windows (from M48 on) | it is a function that the host of the module gives it, under that module and name; on Windows a function of a library of the system, `kernel32.dll` (§14.6)
 VR-0058	4.5	both	in force	`//vare:link <flags>` | a package clause | flags for the linker, e.g. `-lsqlite3`
 VR-0059	4.5	front	in force	`//vare:include <header>` | a package clause | the C header that declares the package's `//vare:extern` functions and variables (§14.5)
 VR-0060	4.5	front	in force	`//vare:hosted` | a package clause | the package needs an operating system: importing it is a mistake for `-target freestanding/...` (§13.1)
@@ -239,7 +240,7 @@ VR-0072	4.5	both	in force	A call through a function value, a method value or an 
 VR-0073	4.5	both	in force	A function with the directive asks before it calls another one that has it.
 VR-0074	4.5	both	in force	`runtime.CallerFunc(skip int) *FuncDesc` gives the function that asks for 0, the one that called it for 1, and so on, and nil when the route has no such function or goes on in a place (§8.4), as the route of a thread and of a `resume` block does;
 VR-0075	4.5	both	in force	`log/slog` writes its name.
-VR-0076	5	both	in force	**Numbers.** `int` and `uint` have the size of a pointer.
+VR-0076	5	both	in force	64 bits, and 32 bits for WebAssembly (§21).
 VR-0077	5	both	in force	Integer arithmetic wraps around.
 VR-0078	5	both	in force	two floats of 32 or 64 bits.
 VR-0079	5	both	in force	an unchangeable view of UTF-8 bytes.
@@ -686,7 +687,7 @@ VR-0519	7.1	both	in force	This holds for `+ - * /`, a square root, a sum and a c
 VR-0520	7.1	both	in force	Copying a float keeps its bits.
 VR-0521	7.1	both	in force	Every variable, field and element starts as zero.
 VR-0522	7.1	both	in force	A map is read in the order its keys were added (P16).
-VR-0523	7.1	both	in force	The padding of a struct is zero after `new` and `make`, and is not compared by `==`.
+VR-0523	7.1	both	in force	The padding of a struct is zero after `new` and `make`, is unspecified after copying a struct value, and is not compared by `==`.
 VR-0524	7.1	both	in force	Neither is a field with the name `_`.
 VR-0525	7.1	both	in force	The fields of a struct and the elements of an array are compared in their order, and the first difference ends the comparison.
 VR-0526	7.1	both	in force	that panic then does not happen.
@@ -886,8 +887,8 @@ VR-0719	9.3	both	in force	A copy is one block, of the size that `fail` asked for
 VR-0720	9.4	both	in force	`fail` asks `context.allocator` for one block that holds the steps of the route and the metadata;
 VR-0721	9.4	both	in force	string values are copied into it, so the error depends on nothing else.
 VR-0722	9.4	both	in force	The block remembers its allocator.
-VR-0723	9.4	both	in force	one `Alloc`, of 40 bytes, 24 for each step of the route, 32 for each pair, the bytes of the names that `branch` gave the steps, and the bytes of the strings among the values (on a machine with 64 bits;
-VR-0724	9.4	both	in force	the alignment is that of a pointer).
+VR-0723	9.4	both	in force	one `Alloc`, of 40 bytes, 24 for each step of the route, 32 for each pair, the bytes of the names that `branch` gave the steps, and the bytes of the strings among the values;
+VR-0724	9.4	both	in force	the alignment is that of a pointer.
 VR-0725	9.4	both	in force	it has the tag, the message, the file and line and the function, its route is that one function, and it has no metadata.
 VR-0726	9.4	both	in force	`fail` therefore always works and never calls the heap by itself.
 VR-0727	9.5	front	in force	`err == nil`, `err != nil`.
@@ -1438,7 +1439,7 @@ VR-1271	15	both	in force	The report, the leak check and the ledger are those of 
 VR-1272	15	front	in force	A file that is no test file with `package x_test` is a diagnostic, `package x_test; expected package x`;
 VR-1273	15	front	in force	a test file with a third name is one too, `package y_test; expected package x or x_test`;
 VR-1274	15	front	in force	`package <path>_test is the outer test package of <path> in this program`.
-VR-1275	15	front	in force	`varemara test [flags] [-run text] [-v] [-mem-history N] [-no-leak-check] [-no-ledger] [dir]` builds a program of the package in `dir` with its test files and runs it.
+VR-1275	15	front	in force	`varemara test [flags] [-run text] [-skip names] [-v] [-mem-history N] [-no-leak-check] [-no-ledger] [dir]` builds a program of the package in `dir` with its test files and runs it.
 VR-1276	15	front	in force	its function `main` gives the tests to `testing.Main`, in the order of the source, by the name of the file and then by the place in it.
 VR-1277	15	front	in force	A package `main` is tested like any other;
 VR-1278	15	front	in force	its own function `main` is then a function that nothing calls.
@@ -1492,7 +1493,7 @@ VR-1325	15	both	in force	When every test has passed, `varemara test` lists the t
 VR-1326	15	both	in force	of its functions, its methods, its generic functions and its function literals (`Each.func1.Zero`).
 VR-1327	15	both	in force	The tag of a method of an interface is not one of them;
 VR-1328	15	both	in force	the tags of the methods behind the interface are.
-VR-1329	15	both	in force	not with `-run`, and not while a test fails, which is repaired first.
+VR-1329	15	both	in force	not with `-run` or `-skip`, and not while a test fails, which is repaired first.
 VR-1330	15	front	in force	`-no-ledger` turns it off.
 VR-1331	15	front	in force	when every test has passed, not with `-run`, and not while a test fails.
 VR-1332	15	front	in force	The file holds the tree of `varemara cant` (§16.1) of each function that was locked;
@@ -1520,7 +1521,7 @@ VR-1353	15	both	in force	`ReportAllocs` counts what it takes from the heap, `B/o
 VR-1354	15	both	in force	what comes from an arena, `context.temp` included, is not counted.
 VR-1355	16.1	front	in force	`varemara build [-o file] [dir]` | builds a program
 VR-1356	16.1	front	in force	`varemara run [dir] [-- args]` | builds and runs; what follows `--` are the arguments of the program, and its exit code is the exit code of the command
-VR-1357	16.1	front	in force	`varemara test [-run text] [-v] [-mem-history N] [-no-leak-check] [-no-ledger] [-no-lock] [dir \| dir/...]` | builds the program of the tests of a package and runs it (§15); its exit code is the exit code of the command. `dir/...` tests every package in the directory and below it. A package with a `cant.lock` has it compared when every test has passed (§15, §26.10)
+VR-1357	16.1	front	in force	`varemara test [-run text] [-skip names] [-v] [-mem-history N] [-no-leak-check] [-no-ledger] [-no-lock] [dir \| dir/...]` | builds the program of the tests of a package and runs it (§15); its exit code is the exit code of the command. `dir/...` tests every package in the directory and below it. A package with a `cant.lock` has it compared when every test has passed (§15, §26.10)
 VR-1358	16.1	front	in force	`varemara routes [flags] [dir \| dir/...]` | run tests and compare possible, executed and asserted error and outcome tags and routes (§28). Text, JSON and interactive HTML, with optional thresholds and comparison against a saved report
 VR-1359	16.1	front	in force	`varemara cant [-routes [-limit n]] [-backend native\|c] [dir] <Func>` | draws what a function can't do: its tags, and the functions that it passes an error on from with theirs, as a tree in destiny's drawing; with `-routes`, every route from the function to a tag, one a line
 VR-1360	16.1	front	in force	`varemara cant -lock [dir] <Func>`, `-lock -all [dir]`, `-check [dir]` | `-lock` writes the tree of a function into the file `cant.lock` of `dir` (the part of that function is added or written again; the other parts stay byte for byte), and `-lock -all` every part of the file again; `-check` compares the file with the program and ends with 1 when a line was printed (§26.10). The tree is the one that `cant` draws, each function once, so the file is as long as the call graph and has no `-limit`; `-lock` with `-check`, `-lock` or `-check` with `-routes`, and `-all` without `-lock` are usage errors
@@ -1917,7 +1918,7 @@ VR-1750	17.5	front	in force	`go run ./cmd/portcheck -outcomes <import path>` pri
 VR-1751	17.5	front	in force	a package is in order when it prints nothing.
 VR-1752	17.5	front	in force	It asks what the body of a function calls and no further, and for the packages that never grow it prints a `grow` statement only.
 VR-1753	21	both	in force	Both backends and the runtime use these layouts.
-VR-1754	21	both	in force	A word is the size of a pointer.
+VR-1754	21	both	in force	A word is the size of a pointer:
 VR-1755	21	both	in force	`string` | `data *byte`, `len int`
 VR-1756	21	both	in force	`[]T` | `data *T`, `len int`, `cap int`
 VR-1757	21	both	in force	`[dynamic]T` | `data *T`, `len int`, `cap int`, `alloc mem.Allocator`
@@ -2295,7 +2296,7 @@ VR-2128	24.3	front	in force	the embedded field has that name.
 VR-2129	24.3	both	in force	a method that the port had of its own, which forwarded to the field (the 20 of `bufio.ReadWriter`, the 17 of `textproto.Conn`, `zip.ReadCloser.Open`, the 3 of `FlushAfterChunkWriter`, `rsa.PrivateKey.Size`), is the method of the field now, so the step `ReadWriter.ReadByte` of a route is `Reader.ReadByte` and a route literal that names the old one is a diagnostic (RELEASES.md 0.6.4, question 308).
 VR-2130	24.4	front	in force	The line stands before the package clause, with empty lines and comments around it or none.
 VR-2131	24.4	front	in force	`!` before `&&` before `||`, and a word is letters, digits, `_` and `.`.
-VR-2132	24.4	front	in force	the systems and processors of §23.1 (`linux` holds for Android too and `darwin` for iOS, as with the endings of names; the word of a system or a processor whose milestone is not there yet is false), `unix` (Linux, Android, macOS and iOS), the layers (`libc`, `sys`, `hosted`, `freestanding`), `test` (the program of `varemara test`, in every package of it), and `wordsize32` and `wordsize64`.
+VR-2132	24.4	front	in force	the systems and processors of §23.1 (`linux` holds for Android too and `darwin` for iOS, as with the endings of names; the word of a system or a processor whose milestone is not there yet is false), `unix` (Linux, Android, macOS and iOS), the layers (`libc`, `sys`, `hosted`, `freestanding`), `test` (the program of `varemara test`, in every package of it), and `wordsize32` and `wordsize64`, of which the one that is the word of the target is true (§21).
 VR-2133	24.4	front	in force	Any other word is a tag of the user, true when `-tags a,b` names it.
 VR-2134	24.4	front	in force	A file belongs to a build when its line is true and the endings of its name fit (§23.2).
 VR-2135	24.4	front	in force	The tags are part of the key of the cache and of the manifest of a build (§22.12).
@@ -2518,7 +2519,7 @@ VR-2351	25.5	native	in force	The table of lines has a row where each statement o
 VR-2352	25.5	native	in force	The code that the compiler wrote between two statements belongs to the one before it.
 VR-2353	25.5	native	in force	A check that fails has its code behind the function, with the line of the statement that it checks.
 VR-2354	25.5	native	in force	Each parameter, receiver, named result and variable that the source declares has an entry in its function, `DW_TAG_formal_parameter` or `DW_TAG_variable`, with its name as the source writes it, its type and its place.
-VR-2355	25.5	native	in force	from the address of the frame (`DW_OP_fbreg`, which the table of frames below gives for every instruction, the prologue and the epilogue too), or from `rbp` (`x29` on arm64) for a function whose frame is aligned to 32 bytes; a parameter that is a struct, a string or the like, which is passed by its address (§16.4), has its place followed by a dereference.
+VR-2355	25.5	native	in force	from the address of the frame (`DW_OP_fbreg`, which the table of frames below gives for every instruction, the prologue and the epilogue too), or from `rbp` (`x29` on arm64, `s0` on RISC-V) for a function whose frame is aligned to 32 bytes; a parameter that is a struct, a string or the like, which is passed by its address (§16.4), has its place followed by a dereference.
 VR-2356	25.5	native	in force	A parameter is visible in the whole function.
 VR-2357	25.5	native	in force	it stands in a `DW_TAG_lexical_block` whose range is the code of the statements of that part of the source, from the first statement at or behind the declaration to the first one behind the block, and the blocks hold each other as the blocks of the source do (`info locals` of a debugger lists the names of the block that the stop is in and of those around it, and none of one that has not begun or has ended).
 VR-2358	25.5	native	in force	A name with no statement in its scope has no entry.
@@ -2536,7 +2537,7 @@ VR-2369	25.5	native	in force	`cmd/brake/filter.vare`, `main.vare` for a file at 
 VR-2370	25.5	native	in force	a debugger that is started in the directory of the module finds the sources by these names, and does not find those of `std/`, and says so.
 VR-2371	25.5	native	in force	No directory of the build and no time are written, and the name of the module is not either, so two builds of the same inputs give the same bytes, also when the module is in another directory, and the sections that a debugger reads are the same for a module that has another name; this holds in an object file that a C compiler links too.
 VR-2372	25.5	c	in force	Through C the lines are those of the `#line` directives (§16.5), which have the same names, and so has the file with the lowered form of the checked mode (§22.4); the C compiler is told to name the C file `program.c` and the work directory `.`.
-VR-2373	25.5	native	in force	The native backend writes these sections for Linux on x86-64 and on arm64; a program that uses C (§14.2) has them in the object file of its Varemara part.
+VR-2373	25.5	native	in force	The native backend writes these sections for Linux on x86-64, arm64 and RISC-V, and for Windows on x86-64 (§16.4 says where they stand in a file of Windows); a program that uses C (§14.2) has them in the object file of its Varemara part.
 VR-2374	25.5	both	in force	The C files of its packages are compiled with `-g` whenever `-debug` is in effect (which `build` does by default), in a native build too, so that a debugger shows their lines; only the glue that the compiler writes for the packages that use C (§14.2) has no debug information in a native build, which the C compiler does not need to write for it.
 VR-2375	25.5	c	in force	A program built through C (the C backend) has `-g` on all of its C, and `-debug` for it is the C compiler's `-g`.
 VR-2376	25.5	c	in force	84 seconds with `-g1`, 347 with `-g`), and a report of a sanitizer needs the lines only.
@@ -2635,7 +2636,7 @@ VR-2468	25.8	front	in force	Writing | completion, the parameters of the function
 VR-2469	25.8	front	in force	`editors/` has the colours for a source file as a grammar in the TextMate format, which GitHub and several editors read, a syntax file for Vim, and a page on how to set up Neovim, Helix and Emacs.
 VR-2470	25.9	front	in force	A page with an editor and the buttons Run, Format and Vet.
 VR-2471	25.9	front	in force	The server is this machine, it listens only on the machine's own address (`-addr` takes another, after a warning that whoever reaches it can run programs), and a program runs with a limit of time and of output:
-VR-2472	25.9	front	in force	From M46 on the page can run a program in the browser itself, as WebAssembly, and the server only builds it.
+VR-2472	25.9	front	in force	The button "Run in the page" runs the program in the browser itself, as WebAssembly, and the server only builds it (`POST /wasm`).
 VR-2473	25.10	front	in force	The command is `varemara routes`, its tool `tools/routes`, its page `docs/ROUTES.md` (O54).
 VR-2474	25.10	front	in force	`varemara test -cover` and `varemara cover` (§22.3).
 VR-2475	25.10	front	in force	The tool of §28 joins the compiler's route inventory to evidence from tests.
@@ -3327,7 +3328,7 @@ VR-3160	22.7	front	in force	A program has integers, arrays, structs, control flo
 VR-3161	22.7	front	in force	With `-pure` it has only what means the same in Go, and a test compares such programs with what Go makes of them.
 VR-3162	22.7	front	in force	a test runs programs under the tracking allocator.
 VR-3163	22.4	native	in force	the code of an operation depends on the operation and on the types of its operands and on nothing else, every value is worked out in `rax`, and every parameter and variable lives in the frame, which starts as zeros.
-VR-3164	22.7	front	in force	The twelve ways are `scripts/smith-ways.txt`; the first one, the native backend, is the one that the others are compared with, in all that a program prints and in its exit code.
+VR-3164	22.7	front	in force	The thirteen ways are `scripts/smith-ways.txt`; the first one, the native backend, is the one that the others are compared with, in all that a program prints and in its exit code.
 VR-3165	22.7	front	in force	The script keeps a program with a difference, one that a way refuses and one that does not end in time, with what each of the ways did, and ends with 1.
 VR-3166	22.7	front	in force	It takes out declarations, statements and parts of expressions, half of a list first and then less, and keeps each change after which the program is valid and a command still ends with 0:
 VR-3167	22.7	front	in force	One that does not build is not counted, and one whose tests do not end counts as killed.
@@ -3363,7 +3364,7 @@ VR-3196	25.8	front	in force	before they run out, a snapshot loads the whole prog
 VR-3197	25.1	front	in force	the text is printed again until it stays as it is, and a file whose text could not be read again is left as it is, with a line on the standard error output and the exit code 2 (QUESTIONS 2302).
 VR-3198	25.1	front	in force	For a symbolic link the file that it names is written, and the link stays; a file that the user may not write is refused, as `gofmt` refuses it.
 VR-3199	25.8	front	in force	The instances that a package makes of the generic declarations of another one, and the mistakes that are found in them, belong to the package that makes them and go with it; two instances of one declaration with identical type arguments are one type, whichever package made each (QUESTIONS 2301).
-VR-3200	25.9	front	in force	A request to run, format or vet that the page of another server sent, as its header `Origin` says, is refused, and so is one for a host that is not this machine while the server listens on its own address (QUESTIONS 2303).
+VR-3200	25.9	front	in force	A request to run, build, format or vet that the page of another server sent, as its header `Origin` says, is refused, and so is one for a host that is not this machine while the server listens on its own address (QUESTIONS 2303).
 VR-3201	16.1	front	in force	The tools (§25) remove theirs at such a signal too, `routes` the one for the evidence, and `mod` and `get` the ones in which they make a module or `vendor` whole; the tool then ends with 128 and the number of the signal as its exit code.
 VR-3202	22.8	front	in force	There is one profile, `safety`, and another name is a mistake of the line (`unknown profile speed`, with the one that there is) and an error of the flag (`UnknownProfile`).
 VR-3203	22.8	front	in force	The line counts in the `vare.mod` of the program alone, and a module that the program needs is held to the rules that the program asks for, whatever its own line says.
@@ -3445,17 +3446,17 @@ VR-3278	22.14	front	in force	**Every file goes this way:** the program or the ob
 VR-3279	22.14	front	in force	**The file of an earlier build stays as it was** when the build does not come to its end.
 VR-3280	22.14	front	in force	the C compiler or the validator that it waits for is ended with everything that it has started, the temporary files are taken away, and the exit code is 128 plus the number of the signal, also when the C compiler got the signal too and has ended first.
 VR-3281	22.14	front	in force	When the program of `run`, `test` or a tool runs, `SIGTERM` and `SIGHUP` are sent on to it, and `SIGINT`, which a terminal gives to both, is left to it, unless it came while the program was being started, when the compiler sends it on; the compiler waits for the program, takes its temporary files away, and has its exit code; `test` with the packages of a tree has the exit code 128 plus the number of the signal then, unless every package passed.
-VR-3282	16.1	front	in force	`VAREMARA_TEST_STOP`, `VAREMARA_TEST_GO` | the compiler | for the tests of the compiler: a build waits at a phase (`listed`: the files of the package are known and none is read; `lowered`; `written`: the program has its temporary name) until the file that the second one names is there; a file with `.waiting` behind that name says that it waits (§22.14)
+VR-3282	16.1	front	in force	`VAREMARA_TEST_STOP`, `VAREMARA_TEST_GO` | the compiler | for compiler tests, the build can wait during `listed` (after it lists the package files and before it reads them), `lowered` or `written` (when the program has its temporary name). A `run` reaches `running` after the compiler has started the program. The phase waits until the file that the second variable names is there. A file with `.waiting` behind that name marks that the phase was reached (§22.14)
 VR-3283	22.14	front	in force	**What cannot be cleaned up:** when the system ends the compiler itself (`SIGKILL`) or gives it no memory, a file with a temporary name may stay behind. The final name has nothing new then either.
 VR-3284	22.14	front	in force	A check that cannot do its work, because a tool is missing or the version does not have it, is "not done", with the reason, and stands before the others in the summary; so does a case that a test skipped.
 VR-3285	22.14	front	in force	The script ends with 0 only when no check failed.
 VR-3286	4.1	front	in force	it can end in a layer to the system, a system and a processor, each with `_` in front and in this order, and the file (`os_libc_linux.vare`, `cpu_arm64.vare`) belongs only to a build that has all of them.
-VR-3287	23.2	front	in force	System | `_linux`, `_android`, `_darwin`, `_ios`. As in Go, a build for Android also has the files of `_linux`, and a build for iOS those of `_darwin`; `ios-simulator` counts as `ios`. With their milestones: `_wasip1` and `_js` (M46), `_windows` (M48)
-VR-3288	23.2	front	in force	Processor | `_amd64`, `_arm64`. With their milestones: `_wasm32` (M46), `_riscv64` (M47)
+VR-3287	23.2	front	in force	System | `_linux`, `_android`, `_darwin`, `_ios`, `_windows`. As in Go, a build for Android also has the files of `_linux`, and a build for iOS those of `_darwin`; `ios-simulator` counts as `ios`. `_wasip1` and `_js` are for a module of WebAssembly with WASI and for one of a web page.
+VR-3288	23.2	front	in force	Processor | `_amd64`, `_arm64`, `_riscv64`, `_wasm32`
 VR-3289	23.2	front	in force	Only these words choose, and only at the end of a name (`linux.vare`, `path_unix.vare` and `a_linux_x.vare` belong to every build).
 VR-3290	23.2	front	in force	In the name of a test file they stand before `_test` (`os_linux_test.vare`).
 VR-3291	23.2	front	in force	A name whose endings stand in another order, or that has two of a kind, is a mistake in a build for every target, told at the start of the file.
-VR-3292	23.1	front	in force	A `-target` that is not in the list is an error that names the list, `UnknownTarget`; so is one whose milestone is not there yet (M46 to M49).
+VR-3292	23.1	front	in force	A `-target` that is not in the list is an error that names the list, `UnknownTarget`.
 VR-3293	16.1	front	in force	`varemara version -targets` | a line for each target of §23.1: what builds it on this machine, or what is missing for it
 VR-3294	14.3	front	in force	a build assembles the files for its own processor, and those for another one are no part of it.
 VR-3295	23.2	front	in force	The endings are read of files in Varemara and of assembly files. A file of C (§14.2) belongs to every build, whatever its name, since C has a preprocessor for this.
@@ -3467,7 +3468,7 @@ VR-3300	4.5	front	in force	`//vare:build <expression>` | a file, before the pack
 VR-3301	23.2	front	in force	A package that needs a number of the system takes it from the runtime by its name and never writes the number.
 VR-3302	16.1	front	in force	`-sysroot <dir>` | the directory with the headers and the libraries of the target, for a build through C for another machine (§23.1)
 VR-3303	16.1	front	in force	`-exec "<command>"` | `run` and `test`: start the program through this command, which gets the path of the program and its arguments behind its words (§23.1)
-VR-3304	23.1	c	in force	`-cc <command>`, `-sysroot <dir>` | for `linux/arm64` through C from another machine: the cross compiler, and where its files of the system are. With `-sysroot`, or with the variable `VAREMARA_SYSROOT_ARM64` of the environment, it is clang, which gets `--target=aarch64-linux-gnu` and `--sysroot=<dir>`; the command of `-cc` is another compiler, which knows its target itself (`aarch64-linux-gnu-gcc`), and gets `--sysroot` when `-sysroot` is given. Without the three the build fails with `NoSysroot`, which names them, and with a compiler that writes programs for another processor with `WrongCompiler`
+VR-3304	23.1	c	in force	`-cc <command>`, `-sysroot <dir>` | for `linux/arm64` and `linux/riscv64` from another machine, through C or for a program that uses C: the cross compiler, and where its files of the system are. With `-sysroot`, or with the variable `VAREMARA_SYSROOT_ARM64` of the environment, it is clang, which gets `--target=aarch64-linux-gnu` and `--sysroot=<dir>` (`VAREMARA_SYSROOT_RISCV64` and `riscv64-linux-gnu` for RISC-V); the command of `-cc` is another compiler, which knows its target itself (`aarch64-linux-gnu-gcc`), and gets `--sysroot` when `-sysroot` is given. Without the three the build fails with `NoSysroot`, which names them, and with a compiler that writes programs for another processor with `WrongCompiler`
 VR-3305	23.1	front	in force	`-exec "<command>"` | `run` and `test`: start the program through this command, which gets the path of the program and its arguments. Without it a program for another system is started through the runner that the machine has for the target (§23.5), and it is a mistake when there is none: `cannot run a program for linux/arm64 on this machine: give -exec`
 VR-3306	23.5	c	in force	A program that is linked to shared libraries finds them in the sysroot of its build, which the runner names in the variable `QEMU_LD_PREFIX`.
 VR-3307	23.3	both	in force	`-lib static` and `-lib shared` build a library and not a program, with a header of C beside it.
@@ -3496,7 +3497,7 @@ VR-3329	14.3	front	in force	what every processor for arm64 has (§22.6 lists eve
 VR-3330	14.3	front	in force	data in a section of code has an `.align 4` behind it.
 VR-3331	14.3	front	in force	In a section of code `.align` puts zeros up to a multiple of 4 and `nop` from there on.
 VR-3332	14.3	front	in force	There is no `.code32`.
-VR-3333	23.2	front	in force	both have the same names, and where Linux has an older and a newer form of a call the layer uses the newer one, which is there on every processor (`openat` and no `open`, `ppoll` and no `poll`).
+VR-3333	23.2	front	in force	`SYS_renameat` is the number of `renameat2` there, which does the same when its fifth argument is 0, as the layer gives it.
 VR-3334	16.4	native-arm64	in force	The segments of an executable for arm64 lie on pages of 64 KB in memory, since a kernel for that processor may have pages of 4, 16 or 64 KB; in the file they follow each other without the gaps.
 VR-3335	16.4	native-arm64	in force	`-target linux/arm64 -backend native`, on any machine.
 VR-3336	16.4	native-arm64	in force	**On arm64** the code is made in the same way with the registers of that processor: a value is worked out in `x0`, or in `d0` for a float, with `x1`, `x2` and `d1` beside it, and the variables lie above `x29`.
@@ -3507,7 +3508,7 @@ VR-3340	16.4	native-arm64	in force	A call reaches 128 MB, so a program has no mo
 VR-3341	16.4	native-arm64	in force	An operation on a vector (§5.4) uses the instructions of NEON, which every processor for arm64 has: a value is worked out in `v0`, and the upper half of one of 256 bits in `v1`, with the registers up to `v7` and from `v16` on beside them. What NEON has no instruction for is put together from others: the product of integers of 64 bits, the bits of a mask, a number of 64 bits as a `float32`.
 VR-3342	16.4	front	in force	`-checked` is refused there: a build through C is checked on every target.
 VR-3343	23.5	native-arm64	in force	A program that uses C needs one of the two after all, and with it every program is also built over the C library (`native-libc-arm64`).
-VR-3344	16.6	native	in force	The size of a page there | on x86-64 4 KB, a constant; on arm64 what the kernel says when it starts the program, in the pairs of words that it puts behind the environment: a kernel for arm64 has pages of 4, 16 or 64 KB | a native build without C
+VR-3344	16.6	native	in force	The size of a page there | on x86-64 4 KB, a constant; on arm64 what the kernel says when it starts the program, in the pairs of words that it puts behind the environment: a kernel for arm64 has pages of 4, 16 or 64 KB; on RISC-V 4 KB, a constant, since the processor has no other | a native build without C
 VR-3345	23.5	front	in force	The program finds the name of the emulator in the variable `VAREMARA_EMULATOR`, and a test of the library leaves out by it what only a real system does.
 VR-3346	16.4	native-arm64	in force	A program that uses C and a library (`-lib`) are an object file that a C compiler for that processor links, as on x86-64: the one of `-cc` or of the sysroot (§23.1). The code finds a place by its distance (`adrp` and `add`), so it lies at any address.
 VR-3347	16.4	native-arm64	in force	A round of AES in an instruction of arm64 begins with the key, and one of `simd` ends with it: the instruction gets a key of zeros, and the real one comes behind it. `CLMul` is `pmull`. The functions for SHA are code of the package, since the instructions of arm64 do other steps.
@@ -3517,9 +3518,110 @@ VR-3350	14.3	front	in force	Those for AES, SHA-1, SHA-256 and the product withou
 VR-3351	25.5	native-arm64	in force	a function moves `sp` down by the size of its frame, stores `x29` and `x30` and lets `x29` point to them, so the distance from `x29` is another one in each function, and a function with the longer start (§16.4) keeps the address itself behind the two.
 VR-3352	25.5	native-arm64	in force	The code where the stack of the program or of a thread begins has an entry too that says that it has no caller, since a debugger for arm64 would look for one in `x30`.
 VR-3353	16.4	native-arm64	in force	On arm64 the first seven words of the integers go to `x1` to `x7` and the first eight of the floats to `d0` to `d7`, the result is `x0` and `d0`, and `x29` is the frame pointer.
-VR-3354	22.2	front	in force	a rule that needs a test with the native backend needs one there too, or a line of `open.tsv` for that processor (`native-arm64`).
-VR-3355	22.2	front	in force	A rule about one processor has `native-arm64` in its mark, and needs a test there alone.
+VR-3354	22.2	front	in force	a rule that needs a test with the native backend needs one there too, or a line of `open.tsv` for that processor (`native-arm64`, `native-riscv64`).
+VR-3355	22.2	front	in force	A rule about one processor has `native-arm64` or `native-riscv64` in its mark, and needs a test there alone.
 VR-3356	22.2	front	in force	whether a program that uses C runs for it depends on the compilers of the machine.
-VR-3357	22.7	front	in force	They build it natively for arm64 too and run it in the emulator, when that is installed.
-VR-3358	22.7	front	in force	The generator for arm64 is one too (`internal/native/arm64`), whose programs run in the emulator.
+VR-3357	22.7	front	in force	They build it natively for arm64 and for RISC-V too and run it in the emulator, when that is installed.
+VR-3358	22.7	front	in force	The generators for arm64 and for RISC-V are two more (`internal/native/arm64`, `internal/native/riscv64`), whose programs run in the emulator.
 VR-3359	22.9	native-arm64	in force	the frame of a function has the place for the address that it returns to, and a frame with the longer start (§16.4) counts what it may lose when it is aligned to 32 bytes.
+VR-3360	14.6	front	in force	The directive is a mistake for every other target;
+VR-3361	14.6	front	in force	It takes the module and the name, which is a name of C.
+VR-3362	14.6	front	in force	For Windows the module is the name of the file of a library, in small letters and with `.dll`.
+VR-3363	14.6	front	in force	A function has one of the directives `//vare:extern`, `//vare:import` and `//vare:export`.
+VR-3364	21	both	in force	8 bytes, and 4 bytes for a target of WebAssembly (§23.1).
+VR-3365	21	front	in force	The sizes in bytes, for the two words:
+VR-3366	5	front	in force	`var n int = 1 << 40` is a mistake where an `int` has 32 bits, and right elsewhere.
+VR-3367	11.5	both	in force	An index, a bound or a length of a type that holds more than an `int` does (an `int64`, where an `int` has 32 bits) is checked as it is, and not as what an `int` keeps of it; the message has the number.
+VR-3368	7.1	both	in force	A count of 64 bits counts whole, also where an `int` has 32.
+VR-3369	9.4	both	in force	These are the numbers for a word of 64 bits; with one of 32 bits they are 24, 16 and 24, and the alignment is 8.
+VR-3370	22.10	both	in force	They are of the type `int`, and where a word has 32 bits of the type `int64`, since an index of 64 bits fits no `int` there.
+VR-3371	5	front	in force	Where a word has 32 bits it has at most 2^31-1, the largest `int`.
+VR-3372	23.1	c	in force	it runs the program and ends with its exit code.
+VR-3373	23.1	c	in force	There is no native backend and no sanitizer for the target.
+VR-3374	23.1	c	in force	the standard streams, the clocks, random bytes, the arguments and the environment, and files.
+VR-3375	23.1	c	in force	A path is looked up, without `.` and `..`, in the directory of the host with the longest name that it starts with, and is `NotExist` when there is none.
+VR-3376	23.1	c	in force	a directory shows 0700 and a file 0600, and `os.Chmod` changes nothing, as in Go.
+VR-3377	23.1	c	in force	The call of the runtime returns the error number `ENOSYS`, and the package fails with the tag that it has for a call that the system refuses, `Failed`; `exec.Cmd.Start` fails with `Unsupported`, and `thread.Start` with `StartFailed`.
+VR-3378	23.1	c	in force	A lock that is held already, and a wait that nobody can end, is a panic, since the one thread would sleep for ever.
+VR-3379	23.5	c	in force	the runner hands over the arguments and the environment, and opens the current directory, which is the only one that the module may use.
+VR-3380	16.6	c	in force	The host of a module | the functions of WASI preview 1, declared with `//vare:import` (§14.6), in `os_sys_wasip1.vare`; what no host gives (threads, processes, sockets, signals) in the files `_sys_wasm32`. The heap makes the memory of the module longer with `memory.grow`, which the C backend writes as `__builtin_wasm_memory_grow`, as it writes `memory.copy` and `memory.fill` for the copying and clearing of memory (§16.5); a module gives no memory back, so what is freed stays in the heap | `-target wasip1/wasm32`
+VR-3381	23.1	c	in force	That stack is what `varemara stack` counts;
+VR-3382	15	front	in force	`-skip names` leaves out the tests whose name is one of the list, which has commas between the names; as with `-run`, the list of the tags without a test and the comparison with `cant.lock` are left out then, and `-evidence` does not go with it.
+VR-3383	16.1	front	in force	`-skip <names>` | `test` only: not the tests with these names, which have commas between them (§15)
+VR-3384	15	c	in force	it has the bytes of the report above, and the ledger holds what every run marked.
+VR-3385	15	c	in force	the test above it has failed, and does not go on.
+VR-3386	15	c	in force	A variable that one test set is not there for the next, and `-bench`, `-fuzz`, `-cover`, `-evidence` and the two profiles are refused with `NotAlone`.
+VR-3387	23.1	c	in force	The build writes `varemara.js`, a module of JavaScript, beside the module.
+VR-3388	23.1	c	in force	A file, like all that WASI gives and a page does not, is a call that the system refuses (`ENOSYS`), and the rest is as for WASI.
+VR-3389	23.1	c	in force	`run(module, options)` of `varemara.js` runs a program and returns its exit code; `load(module, options)` starts a library (§23.3). Both take the bytes of the module and return a promise. `options.write(fd, bytes)` gets what the module writes; without it the lines go to the console. A panic of a program is its exit code 2, one in a function of a library is thrown as an error with the field `code`, and a stack that overflows is the error of the browser.
+VR-3390	23.3	c	in force	**For WebAssembly** `-lib shared` builds a module, `tally.wasm` without `-o`, and no header; there is no static library.
+VR-3391	23.3	c	in force	`vr_alloc(n)` and `vr_free(p)`, which the module has for them, take and give back such memory.
+VR-3392	23.3	c	in force	A program for WebAssembly shows its functions with `//vare:export` too, beside `_start`.
+VR-3393	23.5	c	in force	A program for a web page runs with `varemara.js` under `node`.
+VR-3394	23.5	front	in force	it fails with `NoTestsInPage` for `js/wasm32`.
+VR-3395	23.1	c	in force	the layouts in the lowered form are those of a word of 32 bits, and the functions of the host stand in the C under the names that their directives give them.
+VR-3396	22.6	front	in force	For the instructions of RISC-V (`internal/native/riscv64`) the two sources are the tools of LLVM, which agree with every form, and the table of Go's assembler, which was made from the files of the RISC-V foundation and agrees with the bits of every instruction that it has.
+VR-3397	22.6	front	in force	An address that would go through the register `zero`, or through the register that is stored there, is refused.
+VR-3398	14.3	front	in force	`.word` is 16 bits and `.align n` counts bytes, where the tools of RISC-V take 32 bits and a power of two.
+VR-3399	14.3	front	in force	What `llvm-mc` reads with the address in its own form, `8(a1)`, has the same bytes there.
+VR-3400	14.3	front	in force	The names of the registers and `rel` cannot be labels.
+VR-3401	14.3	front	in force	**Memory** is `[a1]` or `[a1 + 8]`, with a distance from -2048 to 2047; no address has a second register. `[rel name + 8]` is the memory at a name, anywhere in the program: it is two instructions, the first of which puts a part of the address into a register. A load into an integer register uses that register; a store and a load of a float name one behind the address, `sd a0, [rel name], t0`.
+VR-3402	14.3	front	in force	`mv`, `not`, `neg`, `seqz`, `sext.w`, `beqz`, `bgt`, `j`, `jr`, `ret`, `fmv.d` and the others of the manual are one instruction each, and `call name` and `tail name` are two and reach every name of the program.
+VR-3403	14.3	front	in force	**Jumps.** The conditional ones reach 4 KB, and `j` and `jal` 1 MB; they go to a label of the same section. One that does not reach it is a mistake, and nothing longer is written in its place.
+VR-3404	14.3	front	in force	the general registers, multiplication and division, the atomic ones, the floats of 32 and 64 bits, `fence`, `ecall` and `ebreak` (§22.6 lists every form with its bytes).
+VR-3405	14.3	native-riscv64	in force	**Object files** say that the program has no instructions of 2 bytes and passes floats in the registers for them (`rv64g`, `lp64d`). Their relocations are those of an address in two parts, without `R_RISCV_RELAX`: no linker makes the code shorter, so the distances that the assembler wrote stay true.
+VR-3406	16.4	native-riscv64	in force	The frame is the one of the calling convention: `s0` is what `sp` was, `ra` and the `s0` of the caller lie right below it, and the variables below those. An instruction reaches 2 KB. A function with a larger frame, or with a variable at a multiple of 32, is written once more with a longer start; one in which a jump does not reach its place is written once more with jumps over a jump (1 MB), and again with jumps in two instructions, which reach everything.
+VR-3407	16.4	native-riscv64	in force	The calling convention is the one of the system (`lp64d`): `a0` to `a7` and `fa0` to `fa7`. A float that finds none of these left takes one of the others, and then 8 bytes on the stack. A number of 32 bits is passed and returned with its sign extended, also a `uint32`, as C expects it.
+VR-3408	16.4	native-riscv64	in force	The atomic operations (§12.2) are the instructions that C compilers write for `memory_order_seq_cst`: loads and stores between fences, `amoswap`, `amoadd`, `amoand` and `amoor` with `.aqrl`, and `lr` and `sc` for the comparing swap and for everything on 8 and 16 bits, where the word around the value is watched.
+VR-3409	16.4	native-riscv64	in force	A struct or an array is read and written with no width above its alignment, since a processor may leave another address to the system, which takes hundreds of times as long. A long one is looked at first, and goes by words of 8 bytes when both places allow it.
+VR-3410	16.4	front	in force	a build through C is checked on every target.
+VR-3411	23.5	native-riscv64	in force	The same holds for `linux/riscv64` under `qemu-riscv64-static` (the variant `native-riscv64`), and through C with `VAREMARA_SYSROOT_RISCV64` or `VAREMARA_CC_RISCV64` (`clang-riscv64`, `cc-riscv64`); a program that uses C needs one of the two for both.
+VR-3412	16.4	native-riscv64	in force	**On RISC-V** it is the same way with that processor's registers: a value is worked out in `a0`, or in `fa0` for a float, with `a1`, `a2` and `fa1` beside it. The code runs on every processor with the extensions M, A, F and D (`rv64g`), and uses no instruction of another one: counting bits is worked out with shifts.
+VR-3413	16.4	native-riscv64	in force	Where the processor gives something else than §7.1 says, instructions stand behind: a NaN becomes 0 as an integer (the processor gives the largest number), and a `uint32` is extended with zeros. The smallest number divided by -1 is itself on the processor too.
+VR-3414	16.4	native-riscv64	in force	An operation on a vector is a loop over its elements, as with `-no-simd`. The extension for vectors is not used.
+VR-3415	16.4	native-riscv64	in force	On RISC-V the registers are `a0` to `a7` and `fa0` to `fa7`, a float that finds none of its own left takes one of the others, and it keeps `s1` with `s0` as the frame pointer.
+VR-3416	16.4	native-riscv64	in force	the code does not depend on where it will be.
+VR-3417	25.6	both	in force	It knows those of RISC-V too, where `s0` is the frame pointer and the two words lie below it.
+VR-3418	22.9	native-riscv64	in force	the frame of a function has the place for the address that it returns to, and one with the large frame (§16.4) counts the 16 bytes that it may lose when it aligns it.
+VR-3419	22.9	native-riscv64	in force	the address is that of the first.
+VR-3420	25.5	native-riscv64	in force	On RISC-V the address of the frame is what `sp` was in the caller, and what `s0` has in the body of a function; `s0` and `ra` of the caller lie right below it, and a function with the large frame, whose `s0` is another address, keeps it in the word below the two.
+VR-3421	25.5	native-riscv64	in force	The code where a stack begins has its entry there too, for `ra`.
+VR-3422	23.2	c	in force	The layer calls the functions of the system's own libraries, declared with `//vare:import` (§14.6), and none of a C library, though MinGW's start code calls `main`.
+VR-3423	23.2	c	in force	The file has exactly the name of `-o`, and without `-o` the name of the directory with `.exe`.
+VR-3424	23.2	c	in force	Memory is the heap of the process (`HeapAlloc`). Windows gives a block an address that is a multiple of 16, and does not say the alignment back when the block is freed; so each block has 16 bytes in front of it with the address of the system's.
+VR-3425	23.2	c	in force	Texts go to the system as UTF-16 and come back as UTF-8, and only the functions whose names end in `W` are called. The half of a pair, which the name of a file may have, is written as WTF-8 has it, so that no name is lost: Go's rule. `runtime.UTF16From`, `UTF16To` and `UTF16Len` do it for the library.
+VR-3426	23.2	c	in force	An assembly file has the calling convention of Windows, which is another one than on Unix: the arguments are in `rcx`, `rdx`, `r8`, `r9`, and `rdi`, `rsi` and `xmm6` to `xmm15` are kept too. A file that is for both systems does not exist, so it says so in its name: `stubs_windows_amd64.s`.
+VR-3427	23.2	c	in force	An error number is the one of Windows where the system has it: `runtime.EACCES` is 5 (`ERROR_ACCESS_DENIED`) and `runtime.ECONNREFUSED` 10061. For what only Unix knows (`EISDIR`) it is Go's invented number, above 2^29.
+VR-3428	23.2	c	in force	A file descriptor is a handle of Windows, which has 32 bits; 0, 1 and 2 are the three streams of the program.
+VR-3429	23.2	c	in force	A read or a write at an offset leaves the position of a file as it was, also while another thread reads or writes at the position, though Windows moves it.
+VR-3430	23.2	c	in force	`os` finds files as Go does there: a path may be longer than 260 letters, a file with the attribute "read only" has the mode 0444, `Chown` and the numbers of users fail, a link is one that Windows makes, and a file that is open can be renamed and removed.
+VR-3431	23.2	c	in force	The local time zone is made of what Windows says of it, with Go's abbreviations. Windows has no database of time zones: `time.LoadLocation` finds a zone by its name where `ZONEINFO` says, and fails otherwise.
+VR-3432	23.2	c	in force	The command line is one text, which the start of the program splits into `os.Args` by Go's rules for quotes and backslashes.
+VR-3433	23.2	c	in force	In the names of variables capital letters and small ones are the same, for `os.Getenv` and for `os.Setenv`.
+VR-3434	23.2	c	in force	A program that has a console sets both of its pages to UTF-8 (65001) when it starts, and leaves them so.
+VR-3435	23.2	c	in force	The events of the console are signals: Ctrl-C and Ctrl-Break are `os.Interrupt`, the end of the console, of the session or of the machine is `os.SIGTERM`. A program that asked for the second with `signal.Notify` runs on until it ends by itself or Windows ends it. No other signal ever comes.
+VR-3436	23.2	c	in force	Sockets are those of Windows; of the ones with a path there are streams alone (`unix`). Names of hosts are looked up by the client of `net`, as on every system: with the name servers of the adapters and the file `hosts` of Windows.
+VR-3437	23.2	c	in force	`os.StartProcess` writes the arguments as one line that a program splits into the same ones again (Go's rules). A process inherits its three streams and nothing else, its exit code has 32 bits, and it can be killed but gets no other signal.
+VR-3438	23.2	c	in force	The roots of `crypto/x509` are the certificates of the store `ROOT` of the system; the package verifies the chain itself.
+VR-3439	23.3	c	in force	**For Windows** `-lib shared` writes `tally.dll` and beside it `libtally.dll.a`, the import library that a program is linked with (`-ltally`); `-lib static` writes `libtally.a`.
+VR-3440	23.3	c	in force	In the C of a shared one each function of the header has the word `__declspec(dllexport)`, and the library shows no other name;
+VR-3441	23.3	c	in force	The start of a shared library is its function `DllMain`, which Windows calls when a process loads the library, and that of a static one a function that the start code of MinGW calls before `main`.
+VR-3442	23.5	c	in force	The tests of every package of the library run too.
+VR-3443	23.2	c	in force	A parameter whose type has an alignment above 16 is copied into a variable by the function that gets it, since that gcc passes it at a multiple of 16.
+VR-3444	16.4	native-windows	in force	The others are on the stack, 8 bytes each.
+VR-3445	16.4	native-windows	in force	In front of them the caller leaves 32 bytes free, in every call, for the function that it calls.
+VR-3446	16.4	native-windows	in force	A function gives `rsi`, `rdi` and `xmm6` to `xmm15` back as they were, besides `rbx`, `rbp` and `r12` to `r15` as on Linux. The backend uses `rsi` and `rdi` only for an instruction that copies or clears more than 128 bytes, and keeps them on the stack around it; the `xmm` registers from 6 on only for vectors, and a function that does stores them in its frame. The backend finds out which while it writes the function, and starts it once more then.
+VR-3447	16.4	native-windows	in force	Windows makes the stack larger one page at a time, when the page below the last one is touched, and ends a program that touches one further down. A function with a frame of 4096 bytes or more takes it page after page and reads a word of each.
+VR-3448	16.4	native-windows	in force	The file has the sections `.text`, `.rdata`, `.data` and `.bss`, the names of all functions, and no time; an assembly file reaches the linker as such a file too, with either backend.
+VR-3449	16.4	native-windows	in force	A program that uses C, and one for which `-layer libc` asks, is an object file in the format of the system, COFF, which the C compiler of a build through C links with the start code of MinGW and with what MinGW has for the libraries of the system (§23.2).
+VR-3450	16.4	native-windows	in force	For a call by the address of a function the file is `std/runtime/reflect_windows_amd64.s`: the first three words behind the context go to the registers of their numbers, those for integers and those for floats alike, and the others to the stack.
+VR-3451	16.4	front	in force	`the checked mode of the native backend knows programs for Linux on amd64 only; build through C (-backend c), which is checked on every target`.
+VR-3452	16.4	native-windows	in force	It writes the executable itself, with no other tool, for a program without C.
+VR-3453	16.4	native-windows	in force	The system writes the address of each function into it when it starts the program; a call goes to a jump behind the code that reads the address there.
+VR-3454	16.4	native-windows	in force	A program built with `-cpu` starts in the check of the processor as on Linux; it writes its message with the functions of the system.
+VR-3455	16.4	native-windows	in force	The entry is `vr_windows_start` (`std/runtime/start_windows_amd64.s`), in place of the start code of MinGW. It gives the runtime no arguments; the runtime takes them from the system in every program (§23.2).
+VR-3456	16.4	native-windows	in force	Debug information (§25.5) is in sections of the same names as on Linux. In an executable each stands on pages of its own behind `.idata`, since Windows starts no program with a section that has no address, and it is marked as one that nobody has to read; in an object file the linker of MinGW puts them together with those of the C.
+VR-3457	23.5	native-windows	in force	the 200 of `testdata/smith` in the tests, and new ones by `scripts/smith.sh -ways "native native-windows"`, a way that `scripts/smith-targets.txt` has beside the eleven.
+VR-3458	16.4	front	in force	it reads its addresses from a program of Linux.
+VR-3459	23.3	native-windows	in force	for one of the native backend the linker gets a list of the names.
+VR-3460	22.2	front	in force	A rule marked `native-windows` needs evidence in that column or a reason in `open.tsv`.

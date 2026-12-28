@@ -83,20 +83,37 @@ func TestLibraries(t *testing.T) {
 // takes the place of the one of the system (testdata/e2e/arm64-library/load.c).
 // covers native-arm64: VR-3346 VR-3307 VR-3309 VR-3310 VR-3311 VR-3312 VR-3313 VR-3315 VR-2114
 func TestLibrariesARM64(t *testing.T) {
-	cc, shared := testutil.CrossC(t)
-	runner := testutil.Runner(t, "linux/arm64")
-	flags := testutil.NativeCrossVariants(t)[0].Flags
+	native := testutil.NativeCrossVariants(t, "linux/arm64")
+	testLibrariesFor(t, "linux/arm64", native[:min(1, len(native))])
+}
+
+// TestLibrariesRISCV64 is the same for Linux on RISC-V, where nothing else builds
+// them through C.
+// covers native-riscv64: VR-2114 VR-3307 VR-3309 VR-3310 VR-3311 VR-3312 VR-3313 VR-3315 VR-3416
+func TestLibrariesRISCV64(t *testing.T) {
+	native, c := testutil.NativeCrossVariants(t, "linux/riscv64"), testutil.CrossVariants(t, "linux/riscv64")
+	testLibrariesFor(t, "linux/riscv64", slices.Concat(native[:min(1, len(native))], c[:min(1, len(c))]))
+}
+
+// testLibrariesFor builds the libraries for the target in the ways of the variants, and
+// runs the program of C with each in the emulator.
+func testLibrariesFor(t *testing.T, target string, ways []testutil.Variant) {
+	t.Helper()
+	cc, shared := testutil.CrossC(t, target)
+	runner := testutil.Runner(t, target)
 	compiler := testutil.BuildCompiler(t)
 	for _, dir := range []string{"34.5-tally", "34.5-start"} {
 		for _, kind := range build.LibraryKinds() {
-			t.Run(dir+"/"+kind, func(t *testing.T) {
-				t.Parallel()
-				var link func(library string) []string
-				if kind == build.LibShared && !shared {
-					link = func(library string) []string { return []string{writeTables(t, library), arm64Loader} }
-				}
-				tryLibrary(t, compiler, filepath.Join(libDir, dir), strings.TrimPrefix(dir, "34.5-"), kind, cc, flags, nil, &other{target: "linux/arm64", runner: runner, link: link})
-			})
+			for _, way := range ways {
+				t.Run(dir+"/"+way.Name+"/"+kind, func(t *testing.T) {
+					t.Parallel()
+					var link func(library string) []string
+					if kind == build.LibShared && !shared {
+						link = func(library string) []string { return []string{writeTables(t, library), crossLoader} }
+					}
+					tryLibrary(t, compiler, filepath.Join(libDir, dir), strings.TrimPrefix(dir, "34.5-"), kind, cc, way.Flags, nil, &other{target: target, runner: runner, link: link})
+				})
+			}
 		}
 	}
 }
@@ -136,8 +153,8 @@ func TestLibrariesIntelMac(t *testing.T) {
 	})
 }
 
-// arm64Loader is the loader of a shared library in a program without one.
-const arm64Loader = "../../testdata/e2e/arm64-library/load.c"
+// crossLoader is the loader of a shared library in a program without one.
+const crossLoader = "../../testdata/e2e/arm64-library/load.c"
 
 // other is what a library for another machine needs besides.
 type other struct {
@@ -163,6 +180,10 @@ func writeTables(t *testing.T, library string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	jump := "\tadrp x16, to_%[1]s\n\tldr x16, [x16, :lo12:to_%[1]s]\n\tbr x16\n"
+	if f.Machine == elf.EM_RISCV {
+		jump = "\tlla t1, to_%[1]s\n\tld t1, 0(t1)\n\tjr t1\n"
+	}
 	var have, want, text strings.Builder
 	for _, s := range symbols {
 		if s.Section == elf.SHN_UNDEF {
@@ -170,7 +191,7 @@ func writeTables(t *testing.T, library string) string {
 			continue
 		}
 		fmt.Fprintf(&want, "\t.quad %#x\nto_%s:\t.quad 0\n", s.Value, s.Name)
-		fmt.Fprintf(&text, "\t.global %s\n%[1]s:\n\tadrp x16, to_%[1]s\n\tldr x16, [x16, :lo12:to_%[1]s]\n\tbr x16\n", s.Name)
+		fmt.Fprintf(&text, "\t.global %s\n%[1]s:\n"+jump, s.Name)
 	}
 	name := filepath.Join(filepath.Dir(library), "tables.c")
 	all := "\t.text\n" + text.String() + "\t.data\n\t.balign 8\n\t.global vr_have, vr_want\nvr_have:\n" + have.String() + "\t.quad 0, 0\nvr_want:\n" + want.String() + "\t.quad 0, 0\n"
@@ -203,21 +224,34 @@ func tryLibrary(t *testing.T, compiler, dir, name, kind string, cc, flags, cflag
 		return string(text)
 	}
 	header, want := read(filepath.Join(out, name+".h")), read(filepath.Join(dir, "want.h"))
+	var needs []string // what the header of a static library for Windows says that a program is linked with
+	if before, after, ok := strings.Cut(header, "/* Link with: "); ok && target == windowsTarget && kind == build.LibStatic {
+		flags, rest, _ := strings.Cut(after, " */\n")
+		header, needs = before+rest, strings.Fields(flags)
+	}
 	if header != want {
 		t.Errorf("the header is\n%swant\n%s", header, want)
 	}
 	if kind == build.LibShared {
-		checkSymbols(t, library, want)
+		checkSymbols(t, shownNames(t, library), want)
 	}
 
 	program := filepath.Join(out, "program")
 	args := append([]string{"-std=c11", "-Wall", "-Wextra", "-Werror", "-D_GNU_SOURCE", "-pthread", "-I", out, "-o", program, filepath.Join(dir, "main.c")}, cflags...)
-	if away != nil && away.link != nil {
+	if target == windowsTarget {
+		// Nothing of MinGW is asked for when the program runs: only the library is shared.
+		if kind == build.LibShared {
+			library = filepath.Join(out, "lib"+name+".dll.a")
+		}
+		args = append(append(args, library), append(needs, "-static")...)
+	} else if away != nil && away.link != nil {
 		args = append(args, away.link(library)...)
 	} else {
 		args = append(args, "-L"+out, "-l"+name)
 	}
-	if kind == build.LibShared {
+	if target == windowsTarget {
+		program += build.ExeExt // which gcc has put there
+	} else if kind == build.LibShared {
 		args = append(args, "-Wl,-rpath,"+out)
 	} else {
 		args = append(args, "-lm")
@@ -240,6 +274,9 @@ func tryLibrary(t *testing.T, compiler, dir, name, kind string, cc, flags, cflag
 	got, err := run.CombinedOutput()
 	if err != nil {
 		t.Errorf("the program of C: %v", err)
+	}
+	if target == windowsTarget {
+		got = bytes.ReplaceAll(got, []byte("\r\n"), []byte("\n")) // of printf
 	}
 	if want := read(filepath.Join(dir, "want.txt")); string(got) != want {
 		t.Errorf("the program prints\n%swant\n%s", got, want)
@@ -266,6 +303,9 @@ func shownNames(t *testing.T, library string) []string {
 		}
 		return names
 	}
+	if strings.HasSuffix(library, ".dll") {
+		return namesOfDLL(t, library)
+	}
 	f, err := elf.Open(library)
 	if err != nil {
 		t.Fatal(err)
@@ -283,11 +323,10 @@ func shownNames(t *testing.T, library string) []string {
 	return names
 }
 
-// checkSymbols demands that a shared library shows the names of its header and
-// no others.
-func checkSymbols(t *testing.T, library, header string) {
+// checkSymbols demands that the names that a shared library shows are those of its header.
+func checkSymbols(t *testing.T, got []string, header string) {
 	t.Helper()
-	got, want := shownNames(t, library), []string(nil)
+	var want []string
 	for line := range strings.Lines(header) {
 		if head, _, ok := strings.Cut(line, "("); ok && !strings.HasPrefix(line, "/*") {
 			want = append(want, strings.TrimLeft(head[strings.LastIndexByte(head, ' ')+1:], "*"))

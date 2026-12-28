@@ -142,7 +142,7 @@ func (l *lowerer) counterStmt(at source.Pos, id int, op AtomicOp, v Expr) Stmt {
 	g := l.counterGlobal()
 	// The number is the place of the counter in the order of the lowering,
 	// until writeCover sorts the table and gives it its place there.
-	index := intConst(int64(id))
+	index := l.intConst(int64(id))
 	l.coverRefs[id] = append(l.coverRefs[id], index)
 	addr := &AddrOf{X: &IndexOf{X: &GlobalRef{Global: g}, Index: index}}
 	return &Atomic{At: at, Op: op, Addr: addr, Args: []Expr{v}}
@@ -205,12 +205,12 @@ func (l *lowerer) countCases(sw ast.Node, header source.Pos, clauses []*ast.Case
 		pos, _ := l.coverPlace(cc.Pos(), end)
 		pos.Kind, pos.SwitchLine, pos.SwitchCol = CoverCase, of.Line, of.Col
 		id := l.addCounter(pos)
-		l.emit(&If{At: cc.Pos(), Cond: &Binary{Op: Eq, X: &Load{X: sel}, Y: intConst(int64(i))}, Then: []Stmt{l.countStmt(cc.Pos(), id)}})
+		l.emit(&If{At: cc.Pos(), Cond: &Binary{Op: Eq, X: &Load{X: sel}, Y: l.intConst(int64(i))}, Then: []Stmt{l.countStmt(cc.Pos(), id)}})
 	}
 	if fallback < 0 {
 		of.Kind, of.SwitchLine, of.SwitchCol = CoverNoCase, of.Line, of.Col
 		id := l.addCounter(of)
-		l.emit(&If{At: sw.Pos(), Cond: &Binary{Op: Eq, X: &Load{X: sel}, Y: intConst(-1)}, Then: []Stmt{l.countStmt(sw.Pos(), id)}})
+		l.emit(&If{At: sw.Pos(), Cond: &Binary{Op: Eq, X: &Load{X: sel}, Y: l.intConst(-1)}, Then: []Stmt{l.countStmt(sw.Pos(), id)}})
 	}
 }
 
@@ -359,7 +359,7 @@ func (l *lowerer) counterGlobal() *Global {
 // start and of the end, the number of statements, the kind, and the line and
 // the column of the switch of a case.
 func (l *lowerer) coverPosType() *Struct {
-	st := &Struct{Name: l.unique(RuntimePath+"_coverPos", "the place of the statements of a counter"), Fields: []Field{{"File", StringType}, {"Line", IntType}, {"Col", IntType}, {"EndLine", IntType}, {"EndCol", IntType}, {"Stmts", IntType}, {"Kind", IntType}, {"SwitchLine", IntType}, {"SwitchCol", IntType}, {"Text", StringType}}}
+	st := &Struct{Name: l.unique(RuntimePath+"_coverPos", "the place of the statements of a counter"), Fields: []Field{{"File", l.StringType}, {"Line", l.IntType}, {"Col", l.IntType}, {"EndLine", l.IntType}, {"EndCol", l.IntType}, {"Stmts", l.IntType}, {"Kind", l.IntType}, {"SwitchLine", l.IntType}, {"SwitchCol", l.IntType}, {"Text", l.StringType}}}
 	l.prog.Types = append(l.prog.Types, st)
 	return st
 }
@@ -391,7 +391,7 @@ func (l *lowerer) writeCoverEnd() {
 		if end.Result != nil || len(end.Params) != 1 {
 			if l.err == nil {
 				l.err = errors.New(TagRuntimeMismatch, "a function of the package runtime does not have the signature that the compiler writes it with",
-					"function", end.Name, "have", signatureString(end.Result, paramTypes(end.Params)), "want", signatureString(nil, []Type{ContextPtr}))
+					"function", end.Name, "have", signatureString(end.Result, paramTypes(end.Params)), "want", signatureString(nil, []Type{l.ContextPtr}))
 			}
 			return
 		}
@@ -402,10 +402,10 @@ func (l *lowerer) writeCoverEnd() {
 	// The mode that the profile says: 2 for MC/DC, 1 for decisions, 0 for
 	// statements.
 	if mode := l.bySymbol[RuntimePath+"_coverMode"]; mode != nil && l.opts.CoverDecisions && l.reached(mode) {
-		if !Same(mode.Result, IntType) || len(mode.Params) != 1 {
+		if !Same(mode.Result, l.IntType) || len(mode.Params) != 1 {
 			if l.err == nil {
 				l.err = errors.New(TagRuntimeMismatch, "a function of the package runtime does not have the signature that the compiler writes it with",
-					"function", mode.Name, "have", signatureString(mode.Result, paramTypes(mode.Params)), "want", signatureString(IntType, []Type{ContextPtr}))
+					"function", mode.Name, "have", signatureString(mode.Result, paramTypes(mode.Params)), "want", signatureString(l.IntType, []Type{l.ContextPtr}))
 			}
 			return
 		}
@@ -414,7 +414,7 @@ func (l *lowerer) writeCoverEnd() {
 		if l.opts.CoverMCDC {
 			value = 2
 		}
-		mode.Body = []Stmt{&Return{At: mode.Pos, Value: intConst(value)}}
+		mode.Body = []Stmt{&Return{At: mode.Pos, Value: l.intConst(value)}}
 	}
 }
 
@@ -446,11 +446,11 @@ func (l *lowerer) writeCover() {
 	for _, f := range []struct {
 		fn   *Func
 		want Type
-	}{{count, IntType}, {words, RawPtr}, {table, RawPtr}} {
+	}{{count, l.IntType}, {words, RawPtr}, {table, RawPtr}} {
 		if !Same(f.fn.Result, f.want) || len(f.fn.Params) != 1 {
 			if l.err == nil {
 				l.err = errors.New(TagRuntimeMismatch, "a function of the package runtime does not have the signature that the compiler writes it with",
-					"function", f.fn.Name, "have", signatureString(f.fn.Result, paramTypes(f.fn.Params)), "want", signatureString(f.want, []Type{ContextPtr}))
+					"function", f.fn.Name, "have", signatureString(f.fn.Result, paramTypes(f.fn.Params)), "want", signatureString(f.want, []Type{l.ContextPtr}))
 			}
 			return
 		}
@@ -459,7 +459,7 @@ func (l *lowerer) writeCover() {
 	arr := &Array{Len: int64(len(l.prog.Counters)), Elem: st}
 	elems := make([]Static, len(l.prog.Counters))
 	for i, p := range l.prog.Counters {
-		elems[i] = &StaticList{Typ: st, Elems: []Static{l.stringStatic(p.File), intConst(int64(p.Line)), intConst(int64(p.Col)), intConst(int64(p.EndLine)), intConst(int64(p.EndCol)), intConst(int64(p.Stmts)), intConst(int64(p.Kind)), intConst(int64(p.SwitchLine)), intConst(int64(p.SwitchCol)), l.stringStatic(p.Text)}}
+		elems[i] = &StaticList{Typ: st, Elems: []Static{l.stringStatic(p.File), l.intConst(int64(p.Line)), l.intConst(int64(p.Col)), l.intConst(int64(p.EndLine)), l.intConst(int64(p.EndCol)), l.intConst(int64(p.Stmts)), l.intConst(int64(p.Kind)), l.intConst(int64(p.SwitchLine)), l.intConst(int64(p.SwitchCol)), l.stringStatic(p.Text)}}
 	}
 	g := &Global{
 		Symbol:   l.symbol(RuntimePath+"_cover_positions", "the places of the counters"),
@@ -481,9 +481,9 @@ func (l *lowerer) writeCover() {
 		}
 		l.prog.Globals = append(l.prog.Globals, &Global{
 			Symbol:   l.symbol(RuntimePath+"_cover_mode", "what the counters count"),
-			Type:     IntType,
+			Type:     l.IntType,
 			ReadOnly: true,
-			Init:     intConst(mode),
+			Init:     l.intConst(mode),
 			Names:    []string{CoverMode},
 		})
 	}
@@ -491,7 +491,7 @@ func (l *lowerer) writeCover() {
 		fn    *Func
 		value Expr
 	}{
-		{count, intConst(int64(len(l.prog.Counters)))},
+		{count, l.intConst(int64(len(l.prog.Counters)))},
 		{words, &Convert{To: RawPtr, X: &AddrOf{X: &GlobalRef{Global: l.counters}}}},
 		{table, &Convert{To: RawPtr, X: &AddrOf{X: &GlobalRef{Global: g}}}},
 	}

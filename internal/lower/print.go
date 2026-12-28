@@ -21,17 +21,17 @@ func (l *lowerer) floatPrinter() *Func {
 	if l.printFloat != nil {
 		return l.reach(l.printFloat)
 	}
-	params := []Type{Float64Type, IntType}
+	params := []Type{Float64Type, l.IntType}
 	name := StrconvPath + ".printFloat"
 	symbol := symbolPrefix(StrconvPath) + "_printFloat"
 	fn := l.bySymbol[symbol]
 	if fn == nil {
 		if l.hasRuntime && l.err == nil {
 			l.err = errors.New(TagRuntimeMismatch, "the program prints a float and has no function of the package internal/strconv that writes it",
-				"function", name, "want", signatureString(nil, append([]Type{ContextPtr}, params...)))
+				"function", name, "want", signatureString(nil, append([]Type{l.ContextPtr}, params...)))
 		}
 		fn = &Func{Symbol: symbol, Name: name}
-		fn.Params = append(fn.Params, &Local{Name: "ctx", Type: ContextPtr})
+		fn.Params = append(fn.Params, &Local{Name: "ctx", Type: l.ContextPtr})
 		for i, param := range []string{"v", "bitSize"} {
 			fn.Params = append(fn.Params, &Local{Name: param, Type: params[i]})
 		}
@@ -45,7 +45,7 @@ func (l *lowerer) floatPrinter() *Func {
 		}
 		if !same && l.err == nil {
 			l.err = errors.New(TagRuntimeMismatch, "a function of the package internal/strconv does not have the signature that the compiler calls it with",
-				"function", fn.Name, "have", signatureString(fn.Result, paramTypes(fn.Params)), "want", signatureString(nil, append([]Type{ContextPtr}, params...)))
+				"function", fn.Name, "have", signatureString(fn.Result, paramTypes(fn.Params)), "want", signatureString(nil, append([]Type{l.ContextPtr}, params...)))
 		}
 	}
 	l.printFloat = fn

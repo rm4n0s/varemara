@@ -1,0 +1,11 @@
+[js] 4 0 true
+true true Local
+true
+file Failed system error
+write Failed system error
+directory Failed system error
+0 stdin EOF EOF
+thread StartFailed the system has no thread to give
+exec Unsupported exec: this system starts no other program
+net Failed system error
+the end

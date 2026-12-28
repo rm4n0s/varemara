@@ -99,11 +99,24 @@ func f(low, c string) (l, cc [2]string) {
 	return l, cc
 }
 
+// sumLow gives the second of two parameters, and sumC is the C for it, with the second parameter,
+// the first variable, and what is returned.
+const sumLow = "func @f \"f\" (%x int64, %y int64) int64 {\n\treturn %y\n}\n"
+
+func sumC(parameter, variable, value string) string {
+	return "static int64_t f(int64_t x, " + parameter + ") {\n    " + variable + ";\n    int64_t result = INT64_C(0);\n    bool done = false;\n    result = " + value + ";\n    done = true;\n    return result;\n}\n"
+}
+
 // TestVariables changes the variables of a function, the result and the flags.
 // covers c: VR-1996
 func TestVariables(t *testing.T) {
 	none := [2]string{}
 	verdicts(t, []codeCase{
+		{"a parameter that is copied", "", [2]string{"", sumLow}, [2]string{"", sumC("int64_t vr_p1", "int64_t y = vr_p1", "y")}, "shown"},
+		{"a parameter that is copied, and used where it was passed", "", [2]string{"", sumLow}, [2]string{"", sumC("int64_t vr_p1", "int64_t y = vr_p1", "vr_p1")}, "4: the C has no variable vr_p1"},
+		{"a copy of another parameter", "", [2]string{"", sumLow}, [2]string{"", sumC("int64_t vr_p1", "int64_t y = x", "y")}, "1: the variable y does not start as zero"},
+		{"a copy of a parameter with the number of another one", "", [2]string{"", sumLow}, [2]string{"", sumC("int64_t vr_p0", "int64_t y = vr_p0", "y")}, "1: the variable y does not start as zero"},
+		{"a copy of another type", "", [2]string{"", sumLow}, [2]string{"", sumC("int64_t vr_p1", "uint64_t y = vr_p1", "y")}, "1: the variable y is a copy of a parameter of another type"},
 		{"a variable that is not zero", "variables", none, [2]string{"b = INT64_C(0)", "b = INT64_C(1)"}, "2: the variable b does not start as zero"},
 		{"a variable of another type", "variables", none, [2]string{"int64_t b = INT64_C(0)", "uint64_t b = UINT64_C(0)"}, "2: the variable b: the C has the type uint64_t, and the lowered form int64"},
 		{"a variable with a zero of another type", "variables", none, [2]string{"b = INT64_C(0)", "b = UINT64_C(0)"}, "2: the variable b does not start as zero"},
@@ -165,6 +178,8 @@ func TestValues(t *testing.T) {
 		{"a cast of a float to a bool", "floatToInt", [2]string{"return convert(int64, %x)", "@number = 0\n\treturn 0"}, [2]string{"result = vr_float_to_s64((double)x)", "number = (int64_t)(bool)x"}, "3: line 3: C has no cast of a double to a bool"},
 		{"a cast of a pointer to a number with a sign", "pointerToSigned", none, [2]string{"vr_s64((uint64_t)(uintptr_t)p)", "(int64_t)p"}, "3: line 3: C has no cast of a Pair * to a int64_t"},
 		{"a cast of a pointer to a smaller number", "pointerToWord", none, [2]string{"(uint64_t)(uintptr_t)p", "(uint64_t)(uint32_t)p"}, "3: line 3: C has no cast of a Pair * to a uint32_t"},
+		{"a cast that cuts the address of a local variable", "addressOfVariable", none, [2]string{"&x", "(int64_t *)(uintptr_t)(uint32_t)(uintptr_t)&x"}, "3: returns low32(&x), and the lowered form &x"},
+		{"a cast that cuts the address of a global variable", "addressOfGlobal", none, [2]string{"&number", "(int64_t *)(uintptr_t)(uint32_t)(uintptr_t)&number"}, "3: returns low32(&number), and the lowered form &number"},
 		{"a cast of a number with a sign to a pointer", "wordToPointer", none, [2]string{"(uintptr_t)x", "(int64_t)x"}, "3: line 3: a uint64_t may not fit into a int64_t, and C11 leaves open what the cast gives"},
 		{"a cast of a function to a pointer", "functionToRaw", none, [2]string{"(void *)(uintptr_t)f", "(void *)f"}, "3: line 3: C has no cast of a vr_fn_1 to a void *"},
 		{"a cast of a pointer to a function", "rawToFunction", none, [2]string{"(vr_fn_1)(uintptr_t)p", "(vr_fn_1)p"}, "3: line 3: C has no cast of a void * to a vr_fn_1"},

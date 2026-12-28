@@ -62,6 +62,7 @@ func stackPrograms(t *testing.T) map[string][]string {
 // covers native: VR-2035 VR-2062 VR-3246
 // covers c: VR-2036 VR-2038 VR-2062 VR-3246
 // covers native-arm64: VR-2035 VR-2062 VR-3246
+// covers native-riscv64: VR-2035 VR-2062 VR-3240 VR-3246
 func TestStackUsed(t *testing.T) {
 	compiler := testutil.BuildCompiler(t)
 	for _, v := range []struct {
@@ -71,7 +72,8 @@ func TestStackUsed(t *testing.T) {
 	}{
 		{"native", "", []string{"-backend", "native"}},
 		{"native-checked", "", []string{"-backend", "native", "-checked"}},
-		{"native-arm64", "", []string{"-backend", "native", "-target", "linux/arm64"}},
+		{"native-arm64", "", []string{"-backend", "native", "-target", arm64Target}},
+		{"native-riscv64", "", []string{"-backend", "native", "-target", riscv64Target}},
 		{"native-libc", "gcc", []string{"-backend", "native", "-layer", "libc"}},
 		{"gcc", "gcc", []string{"-cc", "gcc"}},
 		{"gcc-release", "gcc", []string{"-cc", "gcc", "-release"}},
@@ -90,12 +92,12 @@ func TestStackUsed(t *testing.T) {
 			}
 			var other testutil.Variant // for another processor
 			var runner []string
-			if slices.Contains(v.flags, "linux/arm64") {
-				list := testutil.NativeCrossVariants(t)
+			if i := slices.Index(v.flags, "-target"); i >= 0 {
+				list := testutil.NativeCrossVariants(t, v.flags[i+1])
 				if len(list) == 0 {
-					t.Skip("there is no emulator for arm64")
+					t.Skip("there is no emulator for " + v.flags[i+1])
 				}
-				other, runner = list[0], testutil.Runner(t, "linux/arm64").Command
+				other, runner = list[0], testutil.Runner(t, list[0].Target).Command
 				v.flags = other.Flags // with the C compiler for the programs that use C
 			}
 			for dir, args := range stackPrograms(t) {

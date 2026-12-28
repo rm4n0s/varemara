@@ -49,7 +49,7 @@ type Package struct {
 // that it is the program of the tests of a package.
 func (c *Config) target(tests bool) Target {
 	t := targetOf(c.Target, c.Layer)
-	t.Tags, t.Test = c.Tags, tests
+	t.Tags, t.Test, t.word32 = c.Tags, tests, c.word32
 	return t
 }
 
@@ -76,6 +76,7 @@ type Config struct {
 	Evidence   *Evidence // the program of LoadTest writes the evidence of its tests (-evidence, SPEC §28.3); nil for none
 	ModDir     string    // the directory of modules (SPEC §25.7); the one of the user (modpkg.CacheDir) when empty
 
+	word32  bool      // for a test: Target.word32
 	library bool      // the program is a package of the library, named by its import path (Options.Library)
 	inputs  *inputs   // collects what is read, for the cache; or nil
 	timings *Timings  // measures the stages, or nil
@@ -350,7 +351,7 @@ func (ld *loader) check(p, runtime *Package) {
 		return
 	}
 	ld.timings.start(StageCheck)
-	conf := &types.Config{Path: p.Path, Imports: map[string]*types.Package{}, Std: p.Std}
+	conf := &types.Config{Path: p.Path, Imports: map[string]*types.Package{}, Std: p.Std, Target: ld.target.String(), Sizes: ld.target.Sizes()}
 	if p.Tested {
 		// The package under test may have no file of its own, only
 		// outer test files.

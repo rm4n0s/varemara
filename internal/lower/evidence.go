@@ -51,7 +51,7 @@ func (l *lowerer) writeEvidence() {
 	if !Same(fn.Result, BoolType) || len(fn.Params) != 1 {
 		if l.err == nil {
 			l.err = errors.New(TagRuntimeMismatch, "a function of the package runtime does not have the signature that the compiler writes it with",
-				"function", fn.Name, "have", signatureString(fn.Result, paramTypes(fn.Params)), "want", signatureString(BoolType, []Type{ContextPtr}))
+				"function", fn.Name, "have", signatureString(fn.Result, paramTypes(fn.Params)), "want", signatureString(BoolType, []Type{l.ContextPtr}))
 		}
 		return
 	}
@@ -157,12 +157,12 @@ func (l *lowerer) checkSite(pos source.Pos) Expr {
 		l.checkIDs[p] = id
 	}
 	if l.checkTable == nil {
-		st := &Struct{Name: l.unique(RuntimePath+"_evidenceSite", "the place of a check"), Fields: []Field{{"File", StringType}, {"Line", IntType}, {"Col", IntType}}}
+		st := &Struct{Name: l.unique(RuntimePath+"_evidenceSite", "the place of a check"), Fields: []Field{{"File", l.StringType}, {"Line", l.IntType}, {"Col", l.IntType}}}
 		l.prog.Types = append(l.prog.Types, st)
 		l.checkTable = &Global{Symbol: l.symbol(RuntimePath+"_evidence_sites", "the places of the checks"), Type: &Array{Elem: st}, ReadOnly: true}
 		l.prog.Globals = append(l.prog.Globals, l.checkTable)
 	}
-	return &Convert{To: RawPtr, X: &AddrOf{X: &IndexOf{X: &GlobalRef{Global: l.checkTable}, Index: intConst(int64(id))}}}
+	return &Convert{To: RawPtr, X: &AddrOf{X: &IndexOf{X: &GlobalRef{Global: l.checkTable}, Index: l.intConst(int64(id))}}}
 }
 
 // evidenceCheck writes, after a check of the error err for the route r whose
@@ -174,7 +174,7 @@ func (l *lowerer) evidenceCheck(pos source.Pos, err, r, found Expr) {
 		return
 	}
 	then := l.block(func() {
-		l.callRuntime(l.runtimeFunc("evidenceCheckError", nil, ErrorType, StringType, RawPtr), err, r, site)
+		l.callRuntime(l.runtimeFunc("evidenceCheckError", nil, ErrorType, l.StringType, RawPtr), err, r, site)
 	})
 	l.emit(&If{At: l.pos, Cond: found, Then: then})
 }
@@ -203,7 +203,7 @@ func (l *lowerer) writeEvidenceSites() {
 	st := arr.Elem.(*Struct)
 	elems := make([]Static, len(l.checkPlaces))
 	for i, p := range l.checkPlaces {
-		elems[i] = &StaticList{Typ: st, Elems: []Static{l.stringStatic(p.File), intConst(int64(p.Line)), intConst(int64(p.Col))}}
+		elems[i] = &StaticList{Typ: st, Elems: []Static{l.stringStatic(p.File), l.intConst(int64(p.Line)), l.intConst(int64(p.Col))}}
 	}
 	l.checkTable.Init = &StaticList{Typ: arr, Elems: elems}
 	sites := l.bySymbol[RuntimePath+"_evidenceSites"]
@@ -214,16 +214,16 @@ func (l *lowerer) writeEvidenceSites() {
 	for _, f := range []struct {
 		fn   *Func
 		want Type
-	}{{count, IntType}, {sites, RawPtr}} {
+	}{{count, l.IntType}, {sites, RawPtr}} {
 		if !Same(f.fn.Result, f.want) || len(f.fn.Params) != 1 {
 			if l.err == nil {
 				l.err = errors.New(TagRuntimeMismatch, "a function of the package runtime does not have the signature that the compiler writes it with",
-					"function", f.fn.Name, "have", signatureString(f.fn.Result, paramTypes(f.fn.Params)), "want", signatureString(f.want, []Type{ContextPtr}))
+					"function", f.fn.Name, "have", signatureString(f.fn.Result, paramTypes(f.fn.Params)), "want", signatureString(f.want, []Type{l.ContextPtr}))
 			}
 			return
 		}
 	}
 	sites.Locals, count.Locals = nil, nil
-	count.Body = []Stmt{&Return{At: count.Pos, Value: intConst(int64(len(l.checkPlaces)))}}
+	count.Body = []Stmt{&Return{At: count.Pos, Value: l.intConst(int64(len(l.checkPlaces)))}}
 	sites.Body = []Stmt{&Return{At: sites.Pos, Value: &Convert{To: RawPtr, X: &AddrOf{X: &GlobalRef{Global: l.checkTable}}}}}
 }

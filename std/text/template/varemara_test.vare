@@ -439,7 +439,8 @@ func TestFlowInElseOfRange(t *testing.T) {
 	}
 }
 
-// Templates nest 1000 deep in a parse and 3000 nodes deep in an execution, and
+// Templates nest 1000 deep in a parse and 3000 nodes deep in an execution (250 and
+// 500 in a module of WebAssembly, whose stack is smaller), and
 // a template that calls itself ends with an error, on every backend.
 func TestLimits(t *testing.T) {
 	text := strings.Concat(context.temp, strings.Repeat("{{if 1}}", 5000, context.temp), "x", strings.Repeat("{{end}}", 5000, context.temp))
@@ -453,7 +454,11 @@ func TestLimits(t *testing.T) {
 	if !strings.Contains(msg, "template nests too deeply") {
 		t.Errorf("text %q", msg)
 	}
-	ok := strings.Concat(context.temp, strings.Repeat("{{if 1}}", 900, context.temp), "x", strings.Repeat("{{end}}", 900, context.temp))
+	levels := 900
+	if walkDepthLimit < 3000 { // a module of WebAssembly, where the parser takes 250
+		levels = 225
+	}
+	ok := strings.Concat(context.temp, strings.Repeat("{{if 1}}", levels, context.temp), "x", strings.Repeat("{{end}}", levels, context.temp))
 	tmpl, err := New("deep").Parse(ok)
 	if err != nil {
 		t.Fatal(execText(err))
@@ -462,7 +467,7 @@ func TestLimits(t *testing.T) {
 	var b strings.Builder
 	defer b.Free()
 	if err := tmpl.Execute(&b, nil); err != nil || b.String() != "x" {
-		t.Errorf("900 levels: %q", b.String())
+		t.Errorf("%d levels: %q", levels, b.String())
 	}
 	// Invoked 2000 times inside one another: the limit.
 	decs := FuncMap{"dec": func(n int) int { return n - 1 }}

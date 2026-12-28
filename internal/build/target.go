@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/types"
 )
 
 // The layers to the system (SPEC §16.6).
@@ -25,11 +27,22 @@ const systemFree = "freestanding"
 // and the layer to the system that the build has.
 type Target struct {
 	System    string // "linux", "android", "ios-simulator", or "freestanding" for none
-	Processor string // "amd64" or "arm64"
+	Processor string // "amd64", "arm64" or "riscv64"
 	Layer     string // LayerLibc, LayerSys or LayerFreestanding
 
 	Tags []string // the words of -tags, which are true in the lines //vare:build (SPEC §24.4)
 	Test bool     // the program is the one of "varemara test"
+
+	word32 bool // for a test: a word of 32 bits on a processor that has one of 64
+}
+
+// Sizes returns the sizes that the types have on the processor of the target
+// (SPEC §21).
+func (t Target) Sizes() types.Sizes {
+	if t.isWasm() || t.word32 {
+		return types.Sizes32
+	}
+	return types.Sizes64
 }
 
 // String returns the target as -target names it: "linux/arm64".
@@ -50,8 +63,7 @@ func (t Target) systems() []string {
 	return []string{t.System}
 }
 
-// knownTargets is the list of SPEC §23.1 without the targets whose milestones
-// (M46 to M49) are not there yet, with what builds each.
+// knownTargets lists the targets of SPEC §23.1 and what builds each.
 var knownTargets = []struct {
 	name   string
 	native bool     // the native backend writes programs for it
@@ -66,8 +78,15 @@ var knownTargets = []struct {
 	{"darwin/amd64", false, nil, "a Mac with Apple's clang"},
 	{"ios/arm64", false, nil, "a Mac with Xcode"},
 	{"ios-simulator/arm64", false, nil, "a Mac with Xcode"},
+	{windowsTarget, true, []string{mingwCC}, "the gcc of MinGW-w64 (" + mingwCC + ") for a build through C"},
+	{TargetWasi, false, []string{"clang with wasm-ld"}, "clang and wasm-ld"},
+	{TargetPage, false, []string{"clang with wasm-ld"}, "clang and wasm-ld"},
+	{riscvTarget, true, []string{"riscv64-linux-gnu-gcc with -cc", "clang with -sysroot"}, "clang, or a cross compiler (riscv64-linux-gnu-gcc) for a build through C"},
 	{TargetFreestanding, true, []string{"gcc", "clang"}, "a C compiler (gcc or clang) for a build through C"},
 }
+
+// riscvTarget is Linux on RISC-V.
+const riscvTarget = "linux/riscv64"
 
 // Targets returns the names of the targets that this version knows, in the
 // order of SPEC §23.1.
@@ -75,6 +94,17 @@ func Targets() []string {
 	names := make([]string, len(knownTargets))
 	for i, t := range knownTargets {
 		names[i] = t.name
+	}
+	return names
+}
+
+// NativeTargets returns the targets supported by the native backend in SPEC §23.1 order.
+func NativeTargets() []string {
+	var names []string
+	for _, target := range knownTargets {
+		if target.native {
+			names = append(names, target.name)
+		}
 	}
 	return names
 }
@@ -115,6 +145,8 @@ func targetOf(name, layer string) Target {
 	switch {
 	case t.System == systemFree || layer == LayerFreestanding:
 		t.System, t.Layer = systemFree, LayerFreestanding
+	case layer == "" && t.isWasm():
+		t.Layer = LayerSys // the functions of the host: there is no C library
 	case layer == "":
 		t.Layer = LayerLibc
 	}
@@ -135,8 +167,12 @@ func TargetLines(look func(string) (string, error)) []string {
 			ways = append(ways, "native")
 		}
 		for _, cc := range t.cc {
-			program, _, _ := strings.Cut(cc, " ")
-			if _, err := look(program); err == nil {
+			program, with, _ := strings.Cut(cc, " with ")
+			_, err := look(program)
+			if err == nil && with == wasmLinker {
+				_, err = look(with)
+			}
+			if err == nil {
 				found = append(found, cc)
 			}
 		}

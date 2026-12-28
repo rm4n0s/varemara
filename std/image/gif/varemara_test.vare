@@ -12,6 +12,7 @@ import (
 	"internal/testfaults"
 	"internal/testroutes"
 	"io"
+	"math/bits"
 	"mem"
 	"os"
 	"strings"
@@ -764,7 +765,13 @@ func gifOfSize(w, h int, pixels []byte) []byte {
 // A frame that the header makes 4 GB large and that has little data costs no
 // memory but for the data: the pixels of a frame of more than 65536 of them
 // come into a buffer that doubles as the data has them.
+//
+// An int of 32 bits cannot count the pixels, and NewPaletted panics then, as in Go.
 func TestHugeFrameWithoutDataCostsNothing(t *testing.T) {
+	if bits.UintSize == 32 {
+		t.Log("the frame has more pixels than an int counts")
+		return
+	}
 	for _, n := range []int{0, 1, 100, 3000, 4096, 65536, 70000} {
 		data := gifOfSize(65535, 65535, make([]byte, n, context.temp))
 		w := newWatch()

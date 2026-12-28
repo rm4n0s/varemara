@@ -66,6 +66,7 @@ func testPackageWithin(t testing.TB, compiler, dir string, v Variant, buildLimit
 	args = append(args, programFlags(t, dir)...)
 	args = append(args, extra...)
 	args = append(args, dir)
+	validationCC(args, v)
 	var stdout, stderr bytes.Buffer
 	cmd := exec.Command(compiler, args...)
 	cmd.Env = CompilerEnv(compiler)
@@ -219,6 +220,14 @@ func RunTests(t *testing.T, compiler, dir string, variants []Variant, update boo
 			continue
 		}
 		t.Run(v.Name, func(t *testing.T) {
+			if v.Target != "" {
+				if why := SkippedOn(t, v.Target, dir); why != "" {
+					t.Skip(why)
+				}
+				if names, _ := skipWasm(t, dir); names != nil && v.Target == build.TargetWasi {
+					v.Flags = append(slices.Clone(v.Flags), "-skip", strings.Join(names, ","))
+				}
+			}
 			got := TestPackage(t, compiler, dir, v)
 			if v.Native && !v.Checked { // which has no cache
 				// Again, with the program that the cache has: the report

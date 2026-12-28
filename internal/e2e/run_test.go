@@ -17,21 +17,51 @@ var update = flag.Bool("update", false, "rewrite want.txt and want.exit of the t
 
 // strictOnly makes TestRun build the programs with -strict-c alone, the run of
 // scripts/strict-c.sh (SPEC §22.11), and TestVaremaraTests the packages.
-var strictOnly = flag.Bool("strict-only", false, "build the test programs and the packages with tests with -strict-c only (gcc-strict, clang-strict, gcc-strict-sanitize)")
+var strictOnly = flag.Bool("strict-only", false, "build the test programs and the packages with tests with -strict-c only (gcc-strict, clang-strict, gcc-strict-sanitize, and the programs as wasm-strict)")
 
 // checkedOnly makes TestRun build the programs in the checked mode alone (SPEC
 // §22.4), and TestVaremaraTests the packages.
-var checkedOnly = flag.Bool("checked-only", false, "build the test programs with -checked only (native-checked, gcc-checked, clang-checked), and the packages with tests (native-checked, gcc-checked)")
+var checkedOnly = flag.Bool("checked-only", false, "build the test programs with -checked only (native-checked, gcc-checked, clang-checked, wasm-checked), and the packages with tests (native-checked, gcc-checked)")
 
 // arm64Only makes TestRun and TestVaremaraTests build with the native backend for
 // Linux on arm64 alone, and every package of the library with it: without the flag
-// only those of arm64Packages are, since the emulator takes its time.
+// only those of emulatedPackages are, since the emulator takes its time.
 var arm64Only = flag.Bool("arm64-only", false, "build the test programs, and every package with tests, natively for Linux on arm64 only (native-arm64)")
 
 // intelOnly makes TestRun and TestVaremaraTests build for an Intel Mac alone, on a Mac
 // with Apple's processor, whose translator runs the programs. Without the flag TestRun
 // builds every program for it too, and TestVaremaraTests no package.
 var intelOnly = flag.Bool("intel-only", false, "on a Mac with Apple's processor: build the test programs, and every package with tests, for an Intel Mac only (clang-amd64)")
+
+// riscv64Only is arm64Only for Linux on RISC-V (native-riscv64).
+var riscv64Only = flag.Bool("riscv64-only", false, "build the test programs, and every package with tests, natively for Linux on RISC-V only (native-riscv64)")
+
+// The targets of native-arm64 and native-riscv64.
+const (
+	arm64Target   = "linux/arm64"
+	riscv64Target = "linux/riscv64"
+)
+
+// crossOnly reports whether the tests build natively for another processor alone,
+// and returns the targets that NativeCrossVariants gets then.
+func crossOnly() (targets []string, only bool) {
+	if *arm64Only {
+		targets = append(targets, arm64Target)
+	}
+	if *riscv64Only {
+		targets = append(targets, riscv64Target)
+	}
+	return targets, len(targets) > 0
+}
+
+// wasmOnly makes TestRun and TestVaremaraTests build modules of WebAssembly alone
+// (SPEC §23.1).
+var wasmOnly = flag.Bool("wasm-only", false, "build the test programs, and every package with tests, for WebAssembly only (wasm)")
+
+// everyVariant says that none of the flags above asks for a part of the variants.
+func everyVariant() bool {
+	return !*strictOnly && !*checkedOnly && !*arm64Only && !*riscv64Only && !*wasmOnly && !*intelOnly
+}
 
 // runDir holds the test programs that run, and examplesDir the examples
 // for people, one directory each.
@@ -45,12 +75,15 @@ const (
 // the optimizer, with -strict-c (gcc-strict, clang-strict and
 // gcc-strict-sanitize), and with -checked (native-checked, gcc-checked and
 // clang-checked). Where the emulator is installed, every program is
-// built natively for Linux on arm64 too. Where a sysroot or a cross compiler for Linux on arm64 is named,
-// every program is built for it too, and run by the emulator.
+// built natively for Linux on arm64 and on RISC-V too. Where a sysroot or a cross compiler for Linux on arm64 is named,
+// every program is built for it too, and run by the emulator. Where clang, wasm-ld and
+// something that runs a module are installed, every program is built for WebAssembly
+// too, plain, with -strict-c and with -checked (wasm, wasm-strict and wasm-checked).
 // On a Mac with Apple's processor every program is built for an Intel Mac too
 // (clang-amd64), and run by Apple's translator.
 // covers: VR-1379
 // covers native-arm64: VR-3335 VR-3341 VR-3343
+// covers native-riscv64: VR-3411 VR-3414
 // covers c: VR-2090 VR-3144
 func TestRun(t *testing.T) {
 	// The directory of each program, under its name in the test.
@@ -75,42 +108,62 @@ func TestRun(t *testing.T) {
 		}
 	}
 	testutil.NeedRuntime(t)
+	names := slices.Sorted(maps.Keys(dirs))
+	selected := readSelection(t, names)
 	variants := testutil.Variants(t)
 	if len(variants) == 0 {
 		t.Skip("no C compiler is installed: gcc or clang is needed to build the test programs")
 	}
-	// Every program is built with -strict-c too, and does the same (SPEC §22.11).
-	if *strictOnly || *arm64Only || *intelOnly {
+	all := everyVariant()
+	cross, onlyCross := crossOnly()
+	if !all {
 		variants = nil
 	}
-	if *checkedOnly {
-		variants = nil
-	} else if !*arm64Only && !*intelOnly {
+	// Every program is built with -strict-c too, and does the same (SPEC §22.11).
+	if all || *strictOnly {
 		variants = append(variants, testutil.StrictVariants(t)...)
+		variants = append(variants, testutil.WasmStrictVariants(t)...)
 	}
 	// And in the checked mode (SPEC §22.4).
-	if !*strictOnly && !*arm64Only && !*intelOnly {
+	if all || *checkedOnly {
 		variants = append(variants, testutil.CheckedVariants(t)...)
+		variants = append(variants, testutil.WasmCheckedVariants(t)...)
 	}
-	// And for another processor, run by its emulator (SPEC §23.5).
-	if !*strictOnly && !*checkedOnly && !*arm64Only {
+	if all || *intelOnly {
 		variants = append(variants, testutil.IntelVariants(t)...)
 	}
-	if !*strictOnly && !*checkedOnly && !*intelOnly {
-		variants = append(variants, testutil.NativeCrossVariants(t)...)
-		if !*arm64Only {
-			variants = append(variants, testutil.CrossVariants(t)...)
+	// And for another processor, run by its emulator, and for Windows, run by Wine with -strict-c and -checked too (SPEC §23.5).
+	if all || onlyCross {
+		variants = append(variants, testutil.NativeCrossVariants(t, cross...)...)
+	}
+	if all && len(selected.Variants) == 0 {
+		targets := []string{arm64Target}
+		if !slices.Contains(selected.Exclude, windowsTarget) {
+			targets = append(targets, windowsTarget)
 		}
+		cross := testutil.CrossVariants(t, targets...)
+		variants = append(variants, cross...)
+		// And natively for Windows.
+		if i := slices.IndexFunc(cross, func(v testutil.Variant) bool { return v.Target == windowsTarget }); i >= 0 {
+			variants = append(variants, testutil.NativeWindows(cross[i])...)
+		}
+	}
+	// And as a module of WebAssembly (SPEC §23.1).
+	if all || *wasmOnly {
+		variants = append(variants, testutil.WasmVariants(t)...)
 	}
 	compiler := testutil.BuildCompiler(t)
 	// The programs run side by side; the group ends when all have.
 	t.Run("programs", func(t *testing.T) {
-		for _, name := range slices.Sorted(maps.Keys(dirs)) {
+		for _, name := range names {
+			if !selected.includes(name) {
+				continue
+			}
 			t.Run(name, func(t *testing.T) {
 				needLinuxC(t, dirs[name])
 				needMachine(t, dirs[name])
 				t.Parallel()
-				testutil.RunProgram(t, compiler, dirs[name], variants, *update)
+				testutil.RunProgram(t, compiler, dirs[name], selected.filter(name, variants), *update)
 			})
 		}
 	})

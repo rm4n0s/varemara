@@ -28,9 +28,9 @@ func endingKind(word string) (int, bool) {
 	switch word {
 	case LayerLibc, LayerSys, LayerFreestanding, layerHosted:
 		return endingLayer, true
-	case "linux", "android", "darwin", "ios":
+	case "linux", "android", "darwin", "ios", "windows", "wasip1", "js":
 		return endingSystem, true
-	case "amd64", "arm64":
+	case "amd64", "arm64", "riscv64", "wasm32":
 		return endingProcessor, true
 	}
 	return 0, false

@@ -110,6 +110,7 @@ func (r *lostReader) Read(p []byte) int cant Lost {
 func TestSameAsGo(t *testing.T) {
 	heap := context.allocator
 	context.allocator = context.temp
+	wide := int64(1) << 40 // an owner that an int of 32 bits does not hold
 	tests := []struct {
 		h    Header
 		size int
@@ -119,7 +120,7 @@ func TestSameAsGo(t *testing.T) {
 		{Header{Name: cat(strings.Repeat("dir/", 40), "f"), Size: 3, Uid: 1000, Gid: 1000, Uname: "ann", Gname: "users", ModTime: time.Unix(1700000000, 123456789)}, 2048, 0x0140ad42},
 		{Header{Name: "größe.txt", Mode: 0600, ModTime: time.Unix(1700000000, 0)}, 2560, 0x7148aeed},
 		{Header{Name: "n", Size: 7, ModTime: time.Unix(1700000000, 5e8), AccessTime: time.Unix(-5, -25e7), ChangeTime: time.Unix(1, 0), Format: FormatPAX}, 3072, 0x805eef84},
-		{Header{Name: strings.Repeat("x", 300), Linkname: strings.Repeat("y", 200), Typeflag: TypeSymlink, Uid: 1 << 40, ModTime: time.Unix(-1, 0), AccessTime: time.Unix(3, 0), Format: FormatGNU}, 3584, 0x35595b3a},
+		{Header{Name: strings.Repeat("x", 300), Linkname: strings.Repeat("y", 200), Typeflag: TypeSymlink, Uid: int(wide), ModTime: time.Unix(-1, 0), AccessTime: time.Unix(3, 0), Format: FormatGNU}, 3584, 0x35595b3a},
 		{Header{Name: "dir/", Mode: 0755}, 1536, 0x43cf4681},
 		{Header{Name: "dev", Typeflag: TypeChar, Devmajor: 1, Devminor: 3}, 1536, 0x6de44843},
 		{Header{Name: "dev2", Typeflag: TypeBlock, Devmajor: 1 << 30, Devminor: -3}, 1536, 0xf581df40},
@@ -131,6 +132,9 @@ func TestSameAsGo(t *testing.T) {
 
 	for i := range tests {
 		tt := &tests[i]
+		if tt.h.Uid == int(wide) && int64(tt.h.Uid) != wide && tt.h.Format == FormatGNU {
+			continue
+		}
 		var b bytes.Buffer
 		defer b.Free()
 		tw := NewWriter(&b)

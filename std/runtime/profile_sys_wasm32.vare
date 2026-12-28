@@ -1,0 +1,26 @@
+package runtime
+
+import "unsafe"
+
+// The CPU profile (SPEC §25.6) needs a signal and the frames of the processor,
+// and a module of WebAssembly has neither: it cannot be started.
+
+const profKnowsFrames = false
+
+// The two steps of the walk (profile_hosted.vare), which nothing takes here.
+//
+// vet:borrow b
+func profFirst(b *profBlock, pc, fp, sp, aside uintptr) (ra, cfp uintptr, ok bool) {
+	return 0, 0, false
+}
+
+// vet:borrow b
+func profCaller(b *profBlock, pc, fp uintptr) (ra, cfp uintptr, ok bool) {
+	return 0, 0, false
+}
+
+func osProfTimer(hz int) int { return ENOSYS }
+
+func osProfTimerOff() {}
+
+func osProfRead(pid int, addr uintptr, dst unsafe.Pointer, n uintptr) bool { return false }

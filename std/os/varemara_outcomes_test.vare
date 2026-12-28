@@ -367,6 +367,9 @@ func TestChanged(t *testing.T) {
 	if l := leafAt(t, tree, File.Chmod.Changed); str(t, l, "name") != path || num(t, l, "mode") != 0640 {
 		t.Errorf("File.Chmod: %s", tree.String())
 	}
+	if windows {
+		return // a file has no owner by a number
+	}
 	if err := Chown(path, -1, gid); err != nil {
 		t.Fatal(err.Message)
 	}
@@ -557,7 +560,7 @@ func TestFailedCallsGrowNothing(t *testing.T) {
 	_, e21 := closed.ReadDir(-1)
 	_, e22 := ReadDir(under)
 	e23 := RemoveAll(strings.Concat(context.temp, dir, "/."))
-	if e22 == nil || !e22.HasRoute(ReadDir->Open->OpenFile.Failed) {
+	if e22 == nil || !e22.HasRoute(ReadDir->Open->OpenFile.Failed) && !(windows && e22.HasRoute(ReadDir->Open->OpenFile.NotExist)) {
 		t.Errorf("ReadDir below a file: %v", e22)
 	}
 	errs := [...]error{e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13, e14, e15, e16, e17, e18, e19, e20, e21, e22, e23}
@@ -821,6 +824,12 @@ func TestRootOutcomes(t *testing.T) {
 	chm := leafAt(t, tree, Root.Chmod.Changed)
 	if str(t, chm, "name") != "chmod" || num(t, chm, "mode") != 0640 {
 		t.Errorf("Root.Chmod: %s", tree.String())
+	}
+	if windows { // a file has no owner by a number
+		if err := r.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return
 	}
 	if err := r.Chown("chmod", -1, -1); err != nil {
 		t.Fatal(err.Message)

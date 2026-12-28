@@ -21,6 +21,7 @@ internal/mathcompat	0
 internal/mod	96		
 internal/native	90		
 internal/native/amd64	90		
+internal/native/riscv64	90		
 internal/native/arm64	90		
 internal/native/fix	90		
 internal/native/walk	90		

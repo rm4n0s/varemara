@@ -35,6 +35,16 @@ type Options struct {
 	// the library.
 	Library bool
 
+	// Windows says that the file is for Windows. Shown has, for a shared library there, the
+	// names of its functions with //vare:export, which say so to the linker (those of the
+	// runtime do not); the start of the library is DllMain then.
+	Windows bool
+	Shown   []string
+
+	// Module says that the file is a module of WebAssembly: the function that the
+	// host starts is one of the runtime, and there is no C function main.
+	Module bool
+
 	// Part says which functions the file defines.
 	Part Part
 
@@ -71,6 +81,10 @@ type Options struct {
 	// another one: the C compilers say by these names how much stack a function takes
 	// (SPEC §22.9).
 	Names map[string]string
+
+	// Taken has the names that the headers of the prelude define for this target
+	// besides those of C11: no function, variable or type of the program gets one.
+	Taken []string
 }
 
 // A Sanitizer is one of those of the C compilers that a program tells
@@ -163,6 +177,7 @@ func Flags(strict bool) []string {
 // more after a jump back to them (runtime.JumpSave is one).
 var returnsTwice = map[string]bool{
 	"setjmp": true, "_setjmp": true, "sigsetjmp": true, "__sigsetjmp": true, "vfork": true,
+	"vr_jump_save": true, // the runtime's own, for Windows
 }
 
 // Generate writes the program as one C11 file: the prelude, the types,
@@ -187,9 +202,13 @@ func Generate(w io.Writer, p *lower.Program, opts Options) error {
 	g := &generator{
 		w:         bufio.NewWriter(w),
 		prog:      p,
+		words:     p.Words(),
 		set:       opts.Set,
-		main:      opts.Main && opts.Part != Crypto,
+		main:      opts.Main && opts.Part != Crypto && !opts.Module,
+		module:    opts.Module,
 		library:   opts.Library,
+		windows:   opts.Windows,
+		shown:     opts.Shown,
 		part:      opts.Part,
 		cpu:       opts.CPU,
 		strict:    opts.StrictC || opts.Checked,
@@ -213,6 +232,9 @@ func Generate(w io.Writer, p *lower.Program, opts Options) error {
 		addressed: map[*lower.Global]bool{},
 		global:    newNames(),
 	}
+	for _, name := range opts.Taken {
+		g.global.used[name] = true
+	}
 	g.collect()
 	g.file()
 	g.namesOf(opts.Names)
@@ -228,9 +250,13 @@ func Generate(w io.Writer, p *lower.Program, opts Options) error {
 type generator struct {
 	w       *bufio.Writer
 	prog    *lower.Program
+	words   *lower.Layout // the types that depend on the size of a word
 	set     *source.Set
 	main    bool
-	library bool // with main: the start is the one of a library
+	module  bool     // Options.Module
+	library bool     // with main: the start is the one of a library
+	windows bool     // Options.Windows
+	shown   []string // Options.Shown
 	part    Part
 	cpu     cpu.Features // what every function may use
 
@@ -336,7 +362,7 @@ func (g *generator) collect() {
 	if g.strict {
 		g.foreignNames()
 	}
-	types := lower.BuiltinStructs()
+	types := g.words.BuiltinStructs()
 	for _, s := range types {
 		g.structs[s] = g.global.add0(builtinNames[s.Name])
 	}
@@ -628,6 +654,13 @@ func (g *generator) program() {
 		g.printf("%s", preludeCPU)
 	}
 
+	if !g.strict && g.words.Word() != 8 {
+		g.printf("%s", prelude32)
+	}
+	if g.module && g.part != Crypto {
+		g.printf("%s", preludeWasm)
+	}
+
 	// The names of all struct types, so that any of them can be pointed
 	// to before it is defined.
 	g.printf("\n/* Types. */\n")
@@ -669,6 +702,10 @@ func (g *generator) program() {
 		if !g.named(f) {
 			continue
 		}
+		if g.fromHost(f) {
+			g.hostFunc(f)
+			continue
+		}
 		if g.strict && (f.Extern != "" || f.Export != "") {
 			g.foreignFunc(f)
 			continue
@@ -689,7 +726,7 @@ func (g *generator) program() {
 		if f.Export != "" {
 			// C knows it by another name. The declaration says so, and the
 			// definition below is that of the same function.
-			g.printf("%s __asm__(%s);\n", g.signature(f), g.linkName(f.Export))
+			g.printf("%s%s __asm__(%s);\n", g.export(f), g.signature(f), g.linkName(f.Export))
 			continue
 		}
 		g.printf("%s%s;\n", g.storage(f), g.signature(f))
@@ -850,14 +887,25 @@ func (g *generator) start() {
 	} else {
 		g.printf("%s", asanOptions)
 	}
+	if g.shown != nil {
+		g.dllMain()
+		return
+	}
 	if g.library {
 		// No arguments, and what stands behind them in a program: the
-		// environment (std/runtime/start_hosted.vare).
+		// environment (std/runtime/start_hosted.vare). That of Windows is asked
+		// for by the runtime.
+		environment := "environ"
+		if g.windows {
+			environment = "0"
+		}
 		g.printf("\n/* The start of the library: the system calls it when it loads it. */\n")
-		g.printf("extern char **environ;\n")
+		if !g.windows {
+			g.printf("extern char **environ;\n")
+		}
 		g.printf("__attribute__((constructor)) static void vr_library_start(void) {\n")
 		g.printf("    vr_ctx ctx = {0};\n")
-		g.printf("    %s(&ctx, -1, (void *)environ);\n}\n", g.symbols[g.prog.Start])
+		g.printf("    %s(&ctx, -1, (void *)%s);\n}\n", g.symbols[g.prog.Start], environment)
 		return
 	}
 	g.printf("\n/* The start of the program. */\n")
@@ -914,7 +962,7 @@ func (g *generator) typeDef(t lower.Type) {
 		return
 	}
 	name := g.typeName(t)
-	layout := fmt.Sprintf("sizeof(%s) == %d && _Alignof(%s) == %d", name, lower.Sizeof(t), name, lower.Alignof(t))
+	layout := fmt.Sprintf("sizeof(%s) == %d && _Alignof(%s) == %d", name, g.words.SizeOf(t), name, g.words.AlignOf(t))
 	switch t := t.(type) {
 	case *lower.Struct:
 		packed := ""
@@ -923,12 +971,12 @@ func (g *generator) typeDef(t lower.Type) {
 		}
 		if t.Vec != nil {
 			// The elements of a vector, in a program without vectors.
-			packed = fmt.Sprintf(" __attribute__((aligned(%d)))", lower.Alignof(t))
+			packed = fmt.Sprintf(" __attribute__((aligned(%d)))", g.words.AlignOf(t))
 		}
 		g.printf("\nstruct%s %s {\n", packed, name)
 		for i, f := range t.Fields {
 			g.printf("    %s;\n", g.decl(f.Type, g.fields[t][i]))
-			layout += fmt.Sprintf(" && offsetof(%s, %s) == %d", name, g.fields[t][i], lower.Offsetof(t, i))
+			layout += fmt.Sprintf(" && offsetof(%s, %s) == %d", name, g.fields[t][i], g.words.OffsetOf(t, i))
 		}
 		g.printf("};\n")
 	case *lower.Array:
@@ -963,7 +1011,7 @@ func (g *generator) global0(v *lower.Global) {
 	case v.Init != nil:
 		value := g.static(v.Init)
 		g.printf("%s = %s;%s%s\n", decl, value, g.excuses(), exported)
-	case lower.Sizeof(v.Type) == 0 && !g.strict:
+	case lower.Empty(v.Type) && !g.strict:
 		g.printf("%s;\n", decl)
 	case isStruct || isArray || isVec:
 		g.printf("%s = %s;%s\n", decl, g.zeroValue(v.Type), exported)
@@ -977,7 +1025,7 @@ func (g *generator) global0(v *lower.Global) {
 			name = g.prefix + name
 			at := g.prefix + g.symbols[v]
 			if i == 1 {
-				at += " + " + strconv.FormatInt(lower.Sizeof(v.Type), 10)
+				at += " + " + strconv.FormatInt(g.words.SizeOf(v.Type), 10)
 			}
 			comment := ""
 			if g.strict {
@@ -1102,7 +1150,7 @@ func (g *generator) zeroValue(t lower.Type) string {
 		if g.strict {
 			return "{0}" // the first part has a size (strictTypeDef)
 		}
-		if lower.Sizeof(t) == 0 {
+		if lower.Empty(t) {
 			return "{}"
 		}
 		switch u := t.(type) {

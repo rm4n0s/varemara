@@ -18,6 +18,8 @@ const vtestData = "../../testdata/vtest/"
 // TestTestCommand runs "varemara test" on packages with tests: the
 // report goes to the standard output, and the exit code is that of the
 // program of the tests.
+//
+// covers: VR-3382 VR-3383
 func TestTestCommand(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -46,6 +48,11 @@ func TestTestCommand(t *testing.T) {
 		{"a tag without a test", []string{"test", vtestData + "8.3-untested"}, 1, "untested tags:\n    Account.Withdraw.Closed\nFAIL\nFAIL\t8.3-untested\n", nil, nil},
 		{"-no-ledger", []string{"test", "-no-ledger", vtestData + "8.3-untested"}, 0, "PASS\nok  \t8.3-untested\n", nil, nil},
 		{"-run asks for no ledger", []string{"test", "-run", "TestClosed", vtestData + "8.3-untested"}, 0, "PASS\nok  \t8.3-untested\n", nil, nil},
+		{"-skip asks for no ledger", []string{"test", "-skip", "TestNone,TestClosed", vtestData + "8.3-untested"}, 0, "PASS\nok  \t8.3-untested\n", nil, nil},
+		{"-skip and -v", []string{"test", "-v", "-skip", "TestHal,TestDouble", "-run", "Half", vtestData + "8.1-pass"}, 0,
+			"=== RUN   TestHalf\n--- PASS: TestHalf (0.00s)\nPASS\nok  \t8.1-pass\n", nil, []string{"backend: "}},
+		{"-skip of the only test", []string{"test", "-skip", "TestDouble,TestHalf", "-run", "Half", vtestData + "8.1-pass"}, 0,
+			"testing: warning: no tests to run\nPASS\nok  \t8.1-pass\n", nil, nil},
 		{"a package without tests", []string{"test", vtestData + "8.1-notests"}, 0, "testing: warning: no tests to run\nPASS\nok  \t8.1-notests\n", nil, nil},
 		{"a mistake in the package", []string{"test", buildData + "tests-signature"}, exitDiagnostics, "", nil,
 			[]string{"sign_test.vare:7:6: wrong signature for TestResult, must be: func TestResult(t *testing.T)\n"}},
@@ -93,6 +100,8 @@ func TestTestCommand(t *testing.T) {
 
 // TestTestCommandErrors checks the errors of the compiler that test can
 // end with, by their routes.
+//
+// covers: VR-3382 VR-3394
 func TestTestCommandErrors(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "file")
 	if err := os.WriteFile(file, nil, 0o600); err != nil {
@@ -108,6 +117,7 @@ func TestTestCommandErrors(t *testing.T) {
 		{"-o is a flag of build", []string{"test", "-o", "x"}, tagBuildUsage, "dispatch->cmdTest->buildFlags.BuildUsage"},
 		{"-run without its text", []string{"test", "-run"}, tagBuildUsage, "dispatch->cmdTest->buildFlags.BuildUsage"},
 		{"two directories", []string{"test", "a", "b"}, tagBuildUsage, "dispatch->cmdTest.BuildUsage"},
+		{"-skip with -evidence", []string{"test", "-skip", "TestX", "-evidence", "x"}, tagBuildUsage, "dispatch->cmdTest.BuildUsage"},
 		{"-benchtime without -bench", []string{"test", "-benchtime", "1s"}, tagBuildUsage, "dispatch->cmdTest->benchArgs.BuildUsage"},
 		{"-benchtime that is no time", []string{"test", "-bench", ".", "-benchtime", "soon"}, tagBuildUsage, "dispatch->cmdTest->benchArgs.BuildUsage"},
 		{"-benchtime 0x", []string{"test", "-bench", ".", "-benchtime", "0x"}, tagBuildUsage, "dispatch->cmdTest->benchArgs.BuildUsage"},
@@ -124,6 +134,7 @@ func TestTestCommandErrors(t *testing.T) {
 		{"no such C compiler", []string{"test", "-cc", "no-such-c-compiler", vtestData + "8.1-pass"}, build.TagCCNotFound, "dispatch->cmdTest->testPackage->runBuild->Build->Options.compiler->FindCC.CCNotFound"},
 		{"no such backend", []string{"test", "-backend", "llvm", vtestData + "8.1-pass"}, build.TagNotImplemented, "dispatch->cmdTest->testPackage->runBuild->Build.NotImplemented"},
 		{"a flag of the C compiler", []string{"test", "-backend", "native", "-sanitize", vtestData + "8.1-pass"}, tagBackendClash, "dispatch->cmdTest->buildFlags.BackendClash"},
+		{"for a web page", []string{"test", "-target", "js/wasm32", vtestData + "8.1-pass"}, tagNoTestsInPage, "dispatch->cmdTest.NoTestsInPage"},
 		{"strict C natively", []string{"test", "-backend", "native", "-strict-c", vtestData + "8.1-pass"}, tagBackendClash, "dispatch->cmdTest->buildFlags.BackendClash"},
 	}
 	for _, tt := range tests {

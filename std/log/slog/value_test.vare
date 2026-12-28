@@ -34,7 +34,7 @@ func TestKindString(t *testing.T) {
 			t.Errorf("kinds[%d] is %s", i, k)
 		}
 	}
-	if n := unsafe.Sizeof(Value{}); n != 24 {
+	if n := unsafe.Sizeof(Value{}); n != unsafe.Sizeof("")+8 {
 		t.Errorf("a Value has %d bytes", n)
 	}
 }

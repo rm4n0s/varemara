@@ -1,0 +1,73 @@
+package runtime
+
+import "unsafe"
+
+// profKnowsFrames says that the walk of the CPU profile (profile_hosted.vare)
+// knows the first and the last instructions of a function on this processor.
+const profKnowsFrames = true
+
+// What the walk knows of the frames of RISC-V. The register s0 has the address behind
+// the frame of a function: the address that the function returns to lies 8 bytes below
+// it and the s0 of its caller 16 bytes below it, in the code of the native backend
+// and in that of a C compiler. Until the function has stored them, and again when it
+// has read them back at its end, both are in their registers, ra and s0.
+
+// The instructions that the walk looks for. A C compiler may write the short form
+// of the return.
+const (
+	profKeepSP     = 0x00010e13 // mv t3, sp: the first one of a function with the large frame
+	profGiveSP     = 0x000e0113 // mv sp, t3: the last one but the return
+	profReturn     = 0x00008067 // ret
+	profShortRet   = 0x8082     // the same in 2 bytes
+	profPrologue   = 16         // addi sp, sp, -16; sd ra, [sp + 8]; sd s0, [sp]; addi s0, sp, 16
+	profPrologueSP = 28         // the seven of the large frame
+)
+
+// profHalf returns the 2 bytes of code at addr, and profWord the 4: an instruction
+// stands at a multiple of 2.
+func profHalf(addr uintptr) uint32 { return uint32(*(*uint16)(unsafe.Pointer(addr))) }
+
+func profWord(addr uintptr) uint32 { return profHalf(addr) | profHalf(addr+2)<<16 }
+
+// profCaller returns the address that a function returns to and the frame pointer
+// of its caller, for a function that has its frame, with the frame pointer fp.
+//
+// vet:borrow b
+func profCaller(b *profBlock, _, fp uintptr) (ra, cfp uintptr, ok bool) {
+	var rec [2]uintptr
+	if !profRead2(b, fp-16, &rec) {
+		return 0, 0, false
+	}
+	return rec[1], rec[0], true
+}
+
+// profFirst returns the address that the function that was interrupted returns
+// to and the frame pointer of its caller. The function may be anywhere in its
+// code, also where its frame is not made yet or not there any more. ra is what the
+// register of that name has.
+//
+// vet:borrow b
+func profFirst(b *profBlock, pc, fp, _, ra uintptr) (back, cfp uintptr, ok bool) {
+	i := profFind(b.funcs, pc)
+	if i < 0 || pc-uintptr(b.funcs[i].Addr) >= profMaxFunc {
+		// Code that is not in the table: the C library, or a stub of the linker.
+		// Most of it has no frame and calls nothing, and the register has the address
+		// then, which is in one of the functions of the table.
+		if profInTable(b.funcs, ra) {
+			return ra, fp, true
+		}
+		return profCaller(b, pc, fp)
+	}
+	start := uintptr(b.funcs[i].Addr)
+	prologue := uintptr(profPrologue)
+	if profWord(start) == profKeepSP {
+		prologue = profPrologueSP
+	}
+	if pc-start < prologue {
+		return ra, fp, true
+	}
+	if word := profWord(pc); word == profGiveSP || word == profReturn || word&0xffff == profShortRet {
+		return ra, fp, true
+	}
+	return profCaller(b, pc, fp)
+}

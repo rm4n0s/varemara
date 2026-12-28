@@ -83,6 +83,7 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	case "test":
 		// What the program of the tests is told (test.go).
 		fs.String("run", "", "")
+		fs.String("skip", "", "")
 		fs.Bool("v", false, "")
 		fs.Bool("no-leak-check", false, "")
 		fs.String("mem-history", "", "")
@@ -309,6 +310,8 @@ func cmdBuild(ctx context.Context, args []string, stderr io.Writer) (int, error)
 		}
 		if opts.Lib != "" {
 			opts.Output = build.LibraryOutput(opts.Lib, opts.Output, opts.Target)
+		} else {
+			opts.Output = build.ProgramOutput(opts.Output, opts.Target)
 		}
 	}
 	if err := sayBackend(fs, opts, stderr); err != nil {
@@ -506,7 +509,7 @@ func cmdRun(ctx context.Context, args []string, stdout, stderr io.Writer) (int, 
 		return exitError, errors.NewErr(build.TagWorkDirFailed, err)
 	}
 	defer func() { _ = os.RemoveAll(work) }()
-	opts.Output, opts.Context = filepath.Join(work, "program"), ctx
+	opts.Output, opts.Context = filepath.Join(work, build.ProgramOutput("program", opts.Target)), ctx
 	if _, code, err := runBuild(opts, verbose(fs), stderr); err != nil || code != exitOK {
 		return code, err
 	}
@@ -571,6 +574,7 @@ func runProgramWith(ctx context.Context, runner build.Runner, path, dir string, 
 	if err := start(ctx, cmd); err != nil {
 		return exitError, err
 	}
+	build.TestProgramStarted(ctx)
 	wait(ctx, cmd)
 	return programExit(cmd, 0), nil
 }

@@ -23,7 +23,7 @@ func Pipe() (r, w File) cant Failed grows Opened {
 		from, to, e = runtime.Pipe()
 	}
 	if e != 0 {
-		fail Failed("system error", op: "pipe2", errno: e, text: errnoText(e))
+		fail Failed("system error", op: pipeName, errno: e, text: errnoText(e))
 	}
 	r = File{fd: from, state: fileOpen, name: "|0", pipe: true}
 	w = File{fd: to, state: fileOpen, name: "|1", pipe: true}

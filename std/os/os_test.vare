@@ -10,6 +10,7 @@
 package os
 
 import (
+	"internal/filepathlite"
 	"io"
 	"mem"
 	"runtime"
@@ -81,7 +82,7 @@ func TestStatError(t *testing.T) {
 		t.Errorf("got %q, want the zero FileInfo", fi.Name())
 	}
 	// In Go the error is a *PathError; here it has that as its metadata.
-	if !err.HasRoute(Stat.NotExist) || text(err, "op") != "stat" || text(err, "path") != path || errnoOf(err) != runtime.ENOENT || text(err, "text") != "no such file or directory" {
+	if !err.HasRoute(Stat.NotExist) || text(err, "op") != "stat" || text(err, "path") != path || errnoOf(err) != runtime.ENOENT || !says(err, "no such file or directory") {
 		t.Errorf("got %s, op %q, path %q, errno %d", err.Route(), text(err, "op"), text(err, "path"), errnoOf(err))
 	}
 }
@@ -374,12 +375,18 @@ func TestChmod(t *testing.T) {
 	// Creation mode is read write
 
 	fm := FileMode(0456)
+	if windows {
+		fm = FileMode(0444) // read-only file
+	}
 	if err := Chmod(f.Name(), fm); err != nil {
 		t.Fatalf("chmod %s %d: %s", f.Name(), fm, err.Message)
 	}
 	checkMode(t, f.Name(), fm)
 
 	fm = FileMode(0123)
+	if windows {
+		fm = FileMode(0666) // read-write file
+	}
 	if err := f.Chmod(fm); err != nil {
 		t.Fatalf("chmod %s %d: %s", f.Name(), fm, err.Message)
 	}
@@ -468,9 +475,9 @@ func TestChdirAndGetwd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Getwd: %s", err.Message)
 	}
-	defer func() { _ = Chdir(old) }() // Ensure wd is restored after the test.
 	one := tempDir(t)
 	defer removeAll(t, one)
+	defer func() { _ = Chdir(old) }() // Ensure wd is restored after the test.
 	two := in(one, "two")
 	if err := Mkdir(two, 0777); err != nil {
 		t.Fatal(err.Message)
@@ -488,7 +495,7 @@ func TestChdirAndGetwd(t *testing.T) {
 		// the two names are the same directory.
 		want, err2 := Stat(d)
 		got, err3 := Stat(pwd)
-		if err2 != nil || err3 != nil || !SameFile(want, got) || len(pwd) == 0 || pwd[0] != '/' {
+		if err2 != nil || err3 != nil || !SameFile(want, got) || !filepathlite.IsAbs(pwd) {
 			t.Fatalf("Getwd returned %q want %q", pwd, d)
 		}
 	}
@@ -545,7 +552,11 @@ func TestSeekError(t *testing.T) {
 	if err == nil {
 		t.Fatal("Seek before the start should fail")
 	}
-	if !err.HasRoute(File.Seek.Failed) || errnoOf(err) != runtime.EINVAL || text(err, "text") != "invalid argument" || text(err, "op") != "seek" {
+	want := runtime.EINVAL
+	if windows {
+		want = 131 // ERROR_NEGATIVE_SEEK
+	}
+	if !err.HasRoute(File.Seek.Failed) || errnoOf(err) != want || !says(err, "invalid argument") || text(err, "op") != "seek" {
 		t.Errorf("Seek returned error %s, errno %d, want EINVAL", err.Route(), errnoOf(err))
 	}
 }
@@ -570,15 +581,15 @@ func TestOpenError(t *testing.T) {
 	}{{
 		"no-such-file",
 		O_RDONLY,
-		2, "no such file or directory", // ENOENT
+		runtime.ENOENT, "no such file or directory",
 	}, {
 		"is-a-dir",
 		O_WRONLY,
-		21, "is a directory", // EISDIR
+		runtime.EISDIR, "is a directory",
 	}, {
 		"is-a-file/no-such-file",
 		O_WRONLY,
-		20, "not a directory", // ENOTDIR
+		runtime.ENOTDIR, "not a directory",
 	}} {
 		path := in(dir, tt.path)
 		f, err := OpenFile(path, tt.mode, 0)
@@ -587,10 +598,13 @@ func TestOpenError(t *testing.T) {
 			_ = f.Close()
 			continue
 		}
-		if errnoOf(err) != tt.errno || text(err, "text") != tt.text || text(err, "op") != "open" || text(err, "path") != path {
+		if errnoOf(err) != tt.errno || !says(err, tt.text) || text(err, "op") != "open" || text(err, "path") != path {
 			t.Errorf("OpenFile(%q, %d) = _, %q; want %q", path, tt.mode, text(err, "text"), tt.text)
 		}
-		if (tt.errno == 2) != err.HasRoute(OpenFile.NotExist) || (tt.errno != 2) != err.HasRoute(OpenFile.Failed) {
+		// Windows says ERROR_PATH_NOT_FOUND for a file in the place of a directory,
+		// which is NotExist too.
+		missing := tt.errno == runtime.ENOENT || windows && tt.errno == runtime.ENOTDIR
+		if missing != err.HasRoute(OpenFile.NotExist) || missing == err.HasRoute(OpenFile.Failed) {
 			t.Errorf("OpenFile(%q, %d): route %s", path, tt.mode, err.Route())
 		}
 	}
@@ -721,6 +735,9 @@ func TestWriteAtNegativeOffset(t *testing.T) {
 // TestWriteWritten is not in Go: a write that fails after a part of its bytes
 // went out says in the metadata "written" how many they were (SPEC §17.1).
 func TestWriteWritten(t *testing.T) {
+	if notOnWindows(t, "a write to a pipe of Windows that fails says nothing of the bytes before it") {
+		return
+	}
 	const read = 65536
 	r, w, err := Pipe()
 	if err != nil {
@@ -1247,6 +1264,26 @@ func msg(err error) string {
 		return "<nil>"
 	}
 	return err.Message
+}
+
+// notOnWindows reports whether a test of what Windows does not have ends here, and
+// writes why.
+func notOnWindows(t *testing.T, why string) bool {
+	if windows {
+		t.Logf("not on Windows: %s", why)
+	}
+	return windows
+}
+
+// says reports whether the text of the system in err is the one that Unix has for
+// the error. Windows has texts of its own, in more than one language: there it is
+// the text of the number.
+func says(err error, unix string) bool {
+	got := text(err, "text")
+	if windows {
+		return got != "" && got == errnoText(errnoOf(err))
+	}
+	return got == unix
 }
 
 // text returns the string that err has as the metadata key, "" for none.

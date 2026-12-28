@@ -532,7 +532,7 @@ func TestNeedCPU(t *testing.T) {
 			}
 		}
 		if text := map[string]string{
-			"not for this processor": "other: names it\n" + runtime.GOARCH + ": has another one\n",
+			"not for this processor": "js: names it\n" + runtime.GOARCH + ": has another one\n",
 			"not for this system":    runtime.GOOS + ": has no such file\n",
 			"not for an emulator":    emulatorWord + ": has no such call\n",
 		}[tt.name]; text != "" {
@@ -683,6 +683,9 @@ func TestCoverWrapper(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			tmp := t.TempDir()
 			dir := filepath.Join(tmp, tt.dir)
+			if err := os.Mkdir(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
 			binary := filepath.Join(tmp, "it's here", "varemara")
 			if err := os.MkdirAll(filepath.Dir(binary), 0o755); err != nil {
 				t.Fatal(err)
@@ -695,14 +698,48 @@ func TestCoverWrapper(t *testing.T) {
 			if err := os.WriteFile(script, []byte(coverWrapper(dir, binary)), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			cmd := exec.Command(script, "build", "a b")
-			cmd.Env = append(os.Environ(), "GOCOVERDIR=/elsewhere")
-			out, err := cmd.Output()
-			if err != nil {
-				t.Fatal(err)
+			seen := map[string]bool{}
+			for range 2 {
+				cmd := exec.Command(script, "build", "a b")
+				cmd.Env = append(os.Environ(), "GOCOVERDIR=/elsewhere")
+				out, err := cmd.Output()
+				if err != nil {
+					t.Fatal(err)
+				}
+				counters, args, _ := strings.Cut(string(out), "|")
+				if filepath.Dir(counters) != dir || args != "build|a b\n" {
+					t.Errorf("got %q, want a counters directory under %q and arguments build and a b", out, dir)
+				}
+				if stat, err := os.Stat(counters); err != nil || !stat.IsDir() {
+					t.Errorf("no counters directory %q: %v", counters, err)
+				}
+				if seen[counters] {
+					t.Errorf("compiler invocations shared the counters directory %q", counters)
+				}
+				seen[counters] = true
 			}
-			if want := dir + "|build|a b\n"; string(out) != want {
-				t.Errorf("got %q, want %q", out, want)
+		})
+	}
+}
+
+// TestCoverageCompilerValidator checks that the coverage wrapper and the
+// validator are both available in the directory returned by BuildCompiler.
+func TestCoverageCompilerValidator(t *testing.T) {
+	counters := t.TempDir()
+	t.Setenv(coverVariable, "1")
+	t.Setenv(coverDirVariable, counters)
+	t.Setenv("GOCOVERDIR", counters)
+	compiler := BuildCompiler(t)
+	for _, tool := range []struct {
+		path, arg, want string
+	}{
+		{compiler, "version", "varemara "},
+		{filepath.Join(filepath.Dir(compiler), "varecheck"), "-version", "varecheck "},
+	} {
+		t.Run(filepath.Base(tool.path), func(t *testing.T) {
+			out, err := exec.Command(tool.path, tool.arg).CombinedOutput()
+			if err != nil || !strings.HasPrefix(string(out), tool.want) {
+				t.Errorf("%s %s: %v, output %q, want prefix %q", tool.path, tool.arg, err, out, tool.want)
 			}
 		})
 	}
@@ -724,9 +761,14 @@ func TestSkippedOn(t *testing.T) {
 		{"one file more for x86-64", map[string]string{"add_amd64.s": "", "add_arm64.s": "", "signal_amd64.s": ""}, ""},
 		{"assembly for both", map[string]string{"add_amd64.s": "", "add_arm64.s": ""}, ""},
 		{"a feature of x86-64, which does nothing there", map[string]string{cpuFile: "aes, pclmul\n"}, ""},
+		{"assembly for RISC-V", map[string]string{"add_riscv64.s": ""}, "assembly for riscv64 alone"},
+		{"the safety profile", map[string]string{"vare.mod": "module m\nprofile safety\n"}, ""},
 	} {
 		dir := filesIn(t, tt.files)
-		if got := skippedOn(t, arm64Target, dir); (got == "") != (tt.want == "") || !strings.Contains(got, tt.want) {
+		if got := SkippedOn(t, windowsTarget, dir); strings.Contains(got, "profile safety") != (tt.files["vare.mod"] != "") {
+			t.Errorf("%s: left out for %q on Windows", tt.name, got)
+		}
+		if got := SkippedOn(t, arm64Target, dir); (got == "") != (tt.want == "") || !strings.Contains(got, tt.want) {
 			t.Errorf("%s: left out for %q, want %q", tt.name, got, tt.want)
 		}
 	}
@@ -759,7 +801,7 @@ func TestSkippedOnIntel(t *testing.T) {
 		{"assembly for x86-64", map[string]string{"add_amd64.s": ""}, ""},
 		{"assembly for arm64", map[string]string{"add_arm64.s": ""}, "assembly for arm64 alone"},
 	} {
-		if got := skippedOn(t, intelMac, filesIn(t, tt.files)); (got == "") != (tt.want == "") || !strings.Contains(got, tt.want) {
+		if got := SkippedOn(t, intelMac, filesIn(t, tt.files)); (got == "") != (tt.want == "") || !strings.Contains(got, tt.want) {
 			t.Errorf("%s: left out for %q, want %q", tt.name, got, tt.want)
 		}
 	}
@@ -804,42 +846,127 @@ func TestIntelVariants(t *testing.T) {
 	}
 }
 
-// TestCrossVariants: the test programs are built for arm64 when a sysroot or a cross compiler is named.
-func TestCrossVariants(t *testing.T) {
-	if targetWords("") == arm64Target {
-		t.Skip("this machine is the target")
-	}
-	if _, err := (&build.Options{Target: arm64Target}).FindRunner("", exec.LookPath); err != nil {
-		t.Skip(err)
-	}
-	both := func(name, flags string) string {
-		return name + " " + flags + "\n" + name + "-nosimd " + flags + " -no-simd"
-	}
-	const flags = "-backend native -target linux/arm64"
-	native := both("native-arm64", flags)
-	for _, tt := range []struct{ sysroot, cc, want, native string }{
-		{"", "", "", native},
-		{"", "arm-cc", both("cc-arm64", "-backend c -target linux/arm64 -cc arm-cc"), both("native-arm64", flags+" -cc arm-cc") + "\nnative-libc-arm64 -backend native -target linux/arm64 -cc arm-cc -layer libc"},
-		{"/arm", "arm-cc", both("clang-arm64", "-backend c -target linux/arm64"), native + "\nnative-libc-arm64 -backend native -target linux/arm64 -layer libc"},
+// TestLeftOut: a program with the CPU profile is run for another processor over the
+// system calls alone, since the emulator lacks what the profile asks the C library.
+func TestLeftOut(t *testing.T) {
+	const cpu, heap = "func main() { _ = pprof.StartCPUProfile(w) }\n", "func main() { _ = pprof.WriteHeapProfile(w) }\n"
+	for _, tt := range []struct {
+		v    Variant
+		text string
+		want string // a part of the reason, "" for none
+	}{
+		{Variant{Name: "native-riscv64", Native: true, Target: riscv64Target}, cpu, ""},
+		{Variant{Name: "native-libc-riscv64", Target: riscv64Target}, cpu, "process_vm_readv"},
+		{Variant{Name: "cc-riscv64", Target: riscv64Target}, cpu, "process_vm_readv"},
+		{Variant{Name: "cc-riscv64", Target: riscv64Target}, heap, ""},
+		{Variant{Name: "gcc"}, cpu, ""},
 	} {
-		t.Setenv(build.SysrootVariable, tt.sysroot)
-		t.Setenv(crossCompilerVar, tt.cc)
-		words := func(list []Variant) string {
-			var lines []string
-			for _, v := range list {
-				lines = append(lines, v.Name+" "+strings.Join(v.Flags, " "))
-			}
-			return strings.Join(lines, "\n")
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "main.vare"), []byte(tt.text), 0o600); err != nil {
+			t.Fatal(err)
 		}
-		got, native := words(CrossVariants(t)), words(NativeCrossVariants(t))
-		if _, err := exec.LookPath("clang"); err != nil && tt.sysroot != "" {
+		if parent := filepath.Dir(dir); LeftOut(t, tt.v, parent) != "" {
+			t.Errorf("%s: the directory above is left out too", tt.v.Name)
+		}
+		if got := LeftOut(t, tt.v, dir); (got == "") != (tt.want == "") || !strings.Contains(got, tt.want) {
+			t.Errorf("%s: left out for %q, want %q", tt.v.Name, got, tt.want)
+		}
+	}
+}
+
+// TestReadSkipTargets: what a file skip-targets has, and what is wrong with a line.
+func TestReadSkipTargets(t *testing.T) {
+	for _, tt := range []struct{ text, windows, riscv64, wrong string }{
+		{"", "", "", ""},
+		{"windows: names /tmp\n\nriscv64:its start is assembly: for x86-64\n", "names /tmp", "its start is assembly: for x86-64", ""},
+		{"window: names /tmp\n", "", "", "\"window\" is no system and no processor"},
+		{"linux/arm64: names /tmp\n", "", "", "\"linux/arm64\" is no system and no processor"},
+		{"windows\n", "", "", "the line for windows has no reason"},
+		{"windows: a\nwindows: b\n", "", "", "two lines for windows"},
+	} {
+		reasons, wrong := readSkipTargets([]byte(tt.text))
+		if reasons["windows"] != tt.windows || reasons["riscv64"] != tt.riscv64 || (wrong == "") != (tt.wrong == "") || !strings.Contains(wrong, tt.wrong) {
+			t.Errorf("%q gives %v and %q", tt.text, reasons, wrong)
+		}
+	}
+}
+
+// TestSkipTargetsFiles reads the file skip-targets of every test program and of
+// every package with tests: a word that is no target would keep the program from
+// nothing.
+func TestSkipTargetsFiles(t *testing.T) {
+	files, err := filepath.Glob("../../testdata/*/*/" + skipTargetsFile)
+	if err != nil || len(files) < 3 {
+		t.Fatalf("%d files (%v)", len(files), err)
+	}
+	for _, file := range files {
+		text, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if reasons, wrong := readSkipTargets(text); wrong != "" || len(reasons) == 0 {
+			t.Errorf("%s: %d lines, %s", file, len(reasons), wrong)
+		}
+	}
+}
+
+// TestCrossVariants: the test programs are built for arm64 and for RISC-V when a
+// sysroot or a cross compiler for the processor is named, and the native backend has
+// the C library under its programs too then.
+func TestCrossVariants(t *testing.T) {
+	for _, target := range []string{arm64Target, riscv64Target} {
+		if targetWords("") == target {
+			t.Skip("this machine is a target")
+		}
+		if _, err := (&build.Options{Target: target}).FindRunner("", exec.LookPath); err != nil {
+			t.Skip(err)
+		}
+	}
+	const arm64, riscv64, layer = "-backend native -target linux/arm64", "-backend native -target linux/riscv64", " -layer libc"
+	both := func(name, flags string) string {
+		return name + " " + flags + "; " + name + "-nosimd " + flags + " -no-simd"
+	}
+	nativeOf := func(cc, rv string) string { return both("native-arm64", arm64+cc) + "; native-riscv64 " + riscv64 + rv }
+	variables := []string{build.SysrootVariable, crossCompilerVar, build.SysrootVariableRISCV64, crossCompilerVarRISCV64}
+	for _, tt := range []struct {
+		values       [4]string // of the variables
+		want, native string
+	}{
+		{[4]string{}, "", nativeOf("", "")},
+		{[4]string{"", "arm-cc"}, both("cc-arm64", "-backend c -target linux/arm64 -cc arm-cc"),
+			both("native-arm64", arm64+" -cc arm-cc") + "; native-libc-arm64 " + arm64 + " -cc arm-cc" + layer + "; native-riscv64 " + riscv64},
+		{[4]string{"/arm", "arm-cc"}, both("clang-arm64", "-backend c -target linux/arm64"),
+			both("native-arm64", arm64) + "; native-libc-arm64 " + arm64 + layer + "; native-riscv64 " + riscv64},
+		{[4]string{"", "", "", "rv-cc"}, both("cc-riscv64", "-backend c -target linux/riscv64 -cc rv-cc"),
+			nativeOf("", " -cc rv-cc") + "; native-libc-riscv64 " + riscv64 + " -cc rv-cc" + layer},
+		{[4]string{"", "", "/rv", "rv-cc"}, both("clang-riscv64", "-backend c -target linux/riscv64"),
+			nativeOf("", "") + "; native-libc-riscv64 " + riscv64 + layer},
+		{[4]string{"", "arm-cc", "", "rv-cc"}, both("cc-arm64", "-backend c -target linux/arm64 -cc arm-cc") + "; " + both("cc-riscv64", "-backend c -target linux/riscv64 -cc rv-cc"),
+			both("native-arm64", arm64+" -cc arm-cc") + "; native-libc-arm64 " + arm64 + " -cc arm-cc" + layer + "; native-riscv64 " + riscv64 + " -cc rv-cc; native-libc-riscv64 " + riscv64 + " -cc rv-cc" + layer},
+	} {
+		for i, variable := range variables {
+			t.Setenv(variable, tt.values[i])
+		}
+		if got := written(NativeCrossVariants(t)); got != tt.native {
+			t.Errorf("with %q: natively %q, want %q", tt.values, got, tt.native)
+		}
+		if _, err := exec.LookPath("clang"); err != nil && tt.values[0]+tt.values[2] != "" {
 			continue
 		}
-		if got != tt.want {
-			t.Errorf("with the sysroot %q and the compiler %q: %q, want %q", tt.sysroot, tt.cc, got, tt.want)
+		if other := CrossVariants(t, "linux/other"); len(other) != 0 {
+			t.Errorf("for another target there are %v", other)
 		}
-		if native != tt.native {
-			t.Errorf("with the sysroot %q and the compiler %q natively: %q, want %q", tt.sysroot, tt.cc, native, tt.native)
+		if got := written(CrossVariants(t, arm64Target, riscv64Target)); got != tt.want {
+			t.Errorf("with %q: %q, want %q", tt.values, got, tt.want)
 		}
 	}
+}
+
+// written returns the names and the flags of the variants in one line.
+func written(list []Variant) string {
+	var all []string
+	for _, v := range list {
+		all = append(all, v.Name+" "+strings.Join(v.Flags, " "))
+	}
+	return strings.Join(all, "; ")
 }

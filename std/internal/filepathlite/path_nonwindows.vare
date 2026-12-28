@@ -4,6 +4,8 @@
 //
 // Ported to Varemara from Go 1.27.3, src/internal/filepathlite/path_nonwindows.go.
 
+//vare:build !windows
+
 package filepathlite
 
 // vet:borrow out

@@ -1,12 +1,12 @@
-// The calls of the system that the packages os, net, os/exec, os/signal and
-// runtime/pprof are written over, with what those packages never give them (SPEC §22.8,
-// step 31.9): nothing to read or write, descriptors that are not open, names that are
-// too long, and signals that nobody asked for.
+// The calls of the system that the packages os, net and os/exec are written over, with
+// what those packages never give them (SPEC §22.8, step 31.9): nothing to read or write,
+// descriptors that are not open, and names that are too long. Those of os/signal and
+// runtime/pprof are in signals_test.vare.
 
 package runtime_test
 
 import (
-	"os"
+	"internal/testsys"
 	"runtime"
 	"testing"
 	"unsafe"
@@ -38,7 +38,9 @@ func TestNothingToRead(t *testing.T) {
 		t.Errorf("Poll of nothing: %d", e)
 	}
 	var few [2]byte
-	if n, e := runtime.Hostname(few[:]); n == 0 || e != 0 {
+	if n, e := runtime.Hostname(few[:]); testsys.Windows && e == runtime.ENOSYS {
+		// The package os asks another function there.
+	} else if n == 0 || e != 0 {
 		t.Errorf("Hostname into two bytes: %d, %d", n, e)
 	}
 	if n, e := runtime.PipeWrite(closed, few[:]); n != 0 || e != runtime.EBADF {
@@ -48,6 +50,7 @@ func TestNothingToRead(t *testing.T) {
 	runtime.Sleep(-5)
 	var word uint32
 	runtime.WaitFor(&word, 0, 0)
+	runtime.WaitFor(&word, 0, -5000000) // the end has passed, and more than a unit of any clock ago
 	// The word has changed already, and the end of the wait is in another second.
 	word = 1
 	runtime.WaitFor(&word, 0, 999999999)
@@ -117,13 +120,16 @@ func TestMessages(t *testing.T) {
 	if n, oobn, _, e := runtime.Recvmsg(fd, nil, nil, nil, 0); n != 0 || oobn != 0 || e != 0 {
 		t.Errorf("the message of nothing: %d, %d, %d", n, oobn, e)
 	}
-	if _, _, _, e := runtime.Recvmsg(-1, nil, nil, nil, 0); e != runtime.EBADF {
+	// Windows has other numbers for what is no socket, and more room for the name of an interface.
+	wrong := func(e, want int) bool { return e != want && !(testsys.Windows && e != 0) }
+	if _, _, _, e := runtime.Recvmsg(-1, nil, nil, nil, 0); wrong(e, runtime.EBADF) {
 		t.Errorf("a message of no descriptor: %d", e)
 	}
-	if e := runtime.SetNonblock(-1, true); e != runtime.EBADF {
+	if e := runtime.SetNonblock(-1, true); wrong(e, runtime.EBADF) {
 		t.Errorf("no descriptor that does not block: %d", e)
 	}
-	// Without the flag a receipt would wait for ever; setting it twice changes nothing.
+	// Without the flag a receipt would wait for ever; setting it twice changes nothing,
+	// and on Windows, which does not say whether a socket blocks, it is set again after that.
 	for _, on := range []bool{true, true, false, false, true} {
 		if e := runtime.SetNonblock(fd, on); e != 0 {
 			t.Errorf("SetNonblock %t: %d", on, e)
@@ -134,145 +140,24 @@ func TestMessages(t *testing.T) {
 	if _, _, _, e := runtime.Recvmsg(fd, room[:], nil, nil, 0); e != runtime.EAGAIN {
 		t.Errorf("a receipt that does not wait: %d", e)
 	}
-	// The interface with the number 1 is the one of the machine itself.
-	var name [16]byte
-	n, e := runtime.InterfaceName(fd, 1, &name)
-	if e != 0 || n == 0 {
-		t.Fatalf("the name of an interface: %d, %d", n, e)
-	}
-	if index, e := runtime.InterfaceIndex(fd, unsafe.String(&name[0], n)); index != 1 || e != 0 {
-		t.Errorf("the number of an interface: %d, %d", index, e)
-	}
-	if _, e := runtime.InterfaceIndex(fd, "a name that is longer"); e != runtime.EINVAL {
+	var name [runtime.IFNAMSIZ]byte
+	t.Run("interface name and index", func(t *testing.T) {
+		n, e := runtime.InterfaceName(fd, 1, &name)
+		if e == runtime.ENOENT && testsys.Wine() {
+			t.Log("skipping the interface lookup because Wine could not enumerate the adapters")
+			return
+		}
+		if e != 0 || n == 0 {
+			t.Fatalf("the name of an interface: %d, %d", n, e)
+		}
+		if index, e := runtime.InterfaceIndex(fd, unsafe.String(&name[0], n)); index != 1 || e != 0 {
+			t.Errorf("the number of an interface: %d, %d", index, e)
+		}
+	})
+	if _, e := runtime.InterfaceIndex(fd, "a name that is longer"); wrong(e, runtime.EINVAL) {
 		t.Errorf("a name that no interface has: %d", e)
 	}
 	if _, e := runtime.InterfaceName(fd, 1<<30, &name); e == 0 {
 		t.Error("the name of no interface")
 	}
-}
-
-// emulated reports whether the program runs in an emulator (SPEC §23.5), where the tests of
-// a CPU profile that runs are left out: QEMU has no system call process_vm_readv, with which
-// the walk reads a frame that may not be there. TestProfileARM64 of the compiler runs them
-// there with another read.
-func emulated() bool { return os.Getenv("VAREMARA_EMULATOR") != "" }
-
-// startProfile starts a profile and reports whether it runs. In an emulator it does not,
-// and says why.
-func startProfile(t *testing.T) bool {
-	want := 0
-	if emulated() {
-		want = runtime.ProfileNoSyscall
-	}
-	e := runtime.ProfileStart(1, unsafe.FuncAddr(handler), 4096)
-	if e != want {
-		t.Errorf("ProfileStart: %d, want %d", e, want)
-	}
-	return e == 0
-}
-
-func TestProfileMisuse(t *testing.T) {
-	if runtime.ProfileStop() || runtime.ProfileSamples() != nil || runtime.ProfileLost() != 0 || runtime.ProfileHz() != 0 || runtime.ProfileFuncs() != nil {
-		t.Error("a profile that was not started has something")
-	}
-	runtime.ProfileFree()
-	h := unsafe.FuncAddr(handler)
-	for _, tt := range []struct {
-		hz, words int
-		handler   unsafe.Pointer
-	}{{0, 4096, h}, {1001, 4096, h}, {100, 4095, h}, {100, 4096, nil}} {
-		if e := runtime.ProfileStart(tt.hz, tt.handler, tt.words); e != runtime.ProfileBadArg {
-			t.Errorf("a profile of %d Hz and %d words: %d", tt.hz, tt.words, e)
-		}
-	}
-	// A signal that comes when no profile runs.
-	var uc [32]uintptr
-	runtime.ProfileNote(unsafe.Pointer(&uc))
-	if started := startProfile(t); runtime.ProfileStop() != started || runtime.ProfileStop() {
-		t.Error("a profile is stopped once")
-	}
-	runtime.ProfileFree()
-}
-
-//vare:export vr_test_signal_handler
-func noteSignal(sig int32, info, ucontext unsafe.Pointer) { runtime.SignalNote(int(sig)) }
-
-// The signals that the test uses do nothing to a program that has no handler for them:
-// SIGWINCH and SIGURG.
-const (
-	sigWinch = 28
-	sigUrg   = 23
-	sigProf  = 27
-)
-
-func TestSignalMisuse(t *testing.T) {
-	const most = runtime.SignalCount
-	for _, s := range []int{-1, 0, most, 9} {
-		if runtime.SignalNotifiable(s) || runtime.SignalIgnored(s) || runtime.SignalDisable(s) || runtime.SignalEnable(s, nil) != 0 {
-			t.Errorf("the signal %d is for no program", s)
-		}
-		runtime.SignalIgnore(s)
-	}
-	// No thread waits for signals: nothing is received, and there is nothing to close.
-	if s := runtime.SignalRecv(); s != -1 {
-		t.Errorf("a signal without a descriptor: %d", s)
-	}
-	runtime.SignalQuit()
-	runtime.SignalClose()
-	runtime.SignalWaitUntilIdle()
-	runtime.SignalNote(-1)
-	runtime.SignalNote(most)
-	if runtime.SignalDisable(sigUrg) {
-		t.Error("an action that was never changed")
-	}
-	// A signal that nobody wants goes to what the program did with it before: nothing.
-	runtime.SignalNote(sigWinch)
-	h := unsafe.FuncAddr(noteSignal)
-	if e := runtime.SignalEnable(sigWinch, h); e != 0 {
-		t.Fatalf("SignalEnable: %d", e)
-	}
-	// It is wanted, and nobody waits; the second one finds the first.
-	runtime.SignalNote(sigWinch)
-	runtime.SignalNote(sigWinch)
-	if e := runtime.SignalOpen(); e != 0 {
-		t.Fatalf("SignalOpen: %d", e)
-	}
-	runtime.SignalNote(sigWinch)
-	if s := runtime.SignalRecv(); s != sigWinch {
-		t.Errorf("the signal received is %d", s)
-	}
-	if !runtime.SignalDisable(sigWinch) {
-		t.Error("the action of the signal is given back")
-	}
-	runtime.SignalNote(sigWinch)
-	runtime.SignalQuit()
-	if s := runtime.SignalRecv(); s != -1 {
-		t.Errorf("a signal after the end: %d", s)
-	}
-	runtime.SignalClose()
-	// What the program did with the signal before is a handler: the signal is not sent again.
-	if startProfile(t) {
-		runtime.SignalIgnore(sigProf)
-		if !runtime.SignalIgnored(sigProf) {
-			t.Error("a signal that the program ignores")
-		}
-		runtime.SignalNote(sigProf)
-		runtime.SignalDisable(sigProf)
-		runtime.ProfileFree()
-	}
-	// A signal that was ignored when the program started, as nohup does it, is gone.
-	runtime.SignalIgnore(runtime.SIGHUP)
-	runtime.SignalInit()
-	runtime.SignalNote(runtime.SIGHUP)
-	if !runtime.SignalIgnored(runtime.SIGHUP) {
-		t.Error("SIGHUP is not ignored")
-	}
-}
-
-// A handler of the program: the one of runtime/pprof is in a package that this
-// one cannot import.
-//
-//vare:export vr_test_profile_handler
-func handler(sig int32, info, ucontext unsafe.Pointer) {
-	runtime.ProfileNote(ucontext)
 }

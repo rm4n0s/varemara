@@ -58,7 +58,7 @@ func (d *dumper) program(p *Program) {
 			packed = "packed "
 		}
 		if t.Vec != nil {
-			packed = "align " + strconv.FormatInt(Alignof(t), 10) + " "
+			packed = "align " + strconv.FormatInt(p.Words().AlignOf(t), 10) + " "
 		}
 		d.printf("type %s %sstruct {", t.Name, packed)
 		d.depth++
@@ -131,6 +131,9 @@ func (d *dumper) function(f *Func) {
 		if f.Variadic > 0 {
 			head += " variadic " + strconv.Itoa(f.Variadic)
 		}
+	}
+	if f.Module != "" {
+		head += " import " + strconv.Quote(f.Module)
 	}
 	if f.Export != "" {
 		head += " export " + strconv.Quote(f.Export)

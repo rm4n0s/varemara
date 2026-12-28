@@ -7,10 +7,10 @@
 # Runs go test -cover over every package of the module (the repository
 # without -module), with the counters of each test program in one directory,
 # and with VAREMARA_TEST_COVER=1 and VAREMARA_TEST_COVERDIR set, so that the
-# compiler that internal/testutil builds for the end-to-end tests is built with
-# go build -cover and writes its counters there too: it is started with
-# GOCOVERDIR set to that directory, since go test gives each test a GOCOVERDIR
-# of its own, which it removes. It adds them up with go tool
+# compiler that internal/testutil builds for the end-to-end tests uses go build
+# -cover. The wrapper gives each compiler process a private counters directory
+# to avoid collisions on temporary metadata names. go test gives each test a
+# GOCOVERDIR of its own, which it removes. The script adds the preserved counters up with go tool
 # covdata and prints, for each package of internal/, cmd/ and check/, the
 # share of its statements that ran and its floor in FILE
 # (docs/qualification/coverage-floor.tsv of the repository without -floor).
@@ -99,7 +99,7 @@ else
 	log=$dir/test.txt
 	[ -n "$counters" ] || log=$work/test.txt
 	[ -z "$json" ] || log=$json
-	flags=(-cover -covermode=set -timeout 0)
+	flags=(-count=1 -cover -covermode=set -timeout 0)
 	[ -z "$json" ] || flags+=(-json)
 	# The counters of every test program and of every compiler that a test builds.
 	if ! GOCOVERDIR=$dir VAREMARA_TEST_COVER=1 VAREMARA_TEST_COVERDIR=$dir go test "${flags[@]}" ./... -args -test.gocoverdir="$dir" > "$log" 2>&1; then
@@ -118,6 +118,20 @@ else
 	fi
 fi
 
+# Present the test counters and the isolated compiler counters to covdata in
+# one directory. A metadata file with the same name describes the same counters.
+inputs=$work/inputs
+mkdir "$inputs" || exit 2
+shopt -s nullglob
+for input in "$dir" "$dir"/varemara-coverage.*; do
+	for file in "$input"/covmeta.* "$input"/covcounters.*; do
+		[ -f "$file" ] || continue
+		link=$inputs/${file##*/}
+		[ -e "$link" ] || ln -s "$file" "$link" || exit 2
+	done
+done
+shopt -u nullglob
+
 path=$(go list -m) || exit 2
 go list ./... > "$work/list.txt" || exit 2
 sed "s|^$path/||" "$work/list.txt" | grep -E '^(internal|cmd|check)(/|$)' | sort > "$work/packages.txt"
@@ -127,7 +141,7 @@ pkgs=$(sed "s|^|$path/|" "$work/packages.txt" | paste -sd, -)
 # statements: "<package>/<file>:<line>.<col>,<line>.<col> <statements> <0 or 1>".
 # (go tool covdata percent writes no line end behind a package without
 # statements, and its next package then stands on the same line.)
-if ! go tool covdata textfmt -i="$dir" -pkg="$pkgs" -o "$work/profile.txt" 2> "$work/covdata.txt"; then
+if ! go tool covdata textfmt -i="$inputs" -pkg="$pkgs" -o "$work/profile.txt" 2> "$work/covdata.txt"; then
 	cat "$work/covdata.txt" >&2
 	exit 2
 fi

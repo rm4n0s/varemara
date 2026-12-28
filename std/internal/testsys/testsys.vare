@@ -1,0 +1,3 @@
+// Package testsys says to the tests of the library what they run on. Go's
+// internal/testenv does the same, for other questions; nothing of it is copied.
+package testsys

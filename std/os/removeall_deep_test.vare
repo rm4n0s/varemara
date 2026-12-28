@@ -50,13 +50,16 @@ func makeDeep(t *testing.T, name string, depth int) int {
 }
 
 func TestRemoveAllLongPath(t *testing.T) {
+	if notOnWindows(t, "the path of the current directory has 260 units at most on Windows") {
+		return
+	}
 	old, err := Getwd(context.temp)
 	if err != nil {
 		t.Fatal(err.Message)
 	}
-	defer func() { _ = Chdir(old) }()
 	startPath := tempDir(t)
 	defer removeAll(t, startPath)
+	defer func() { _ = Chdir(old) }() // before: Windows does not remove the current directory
 	if err := Chdir(startPath); err != nil {
 		t.Fatal(err.Message)
 	}
@@ -83,13 +86,16 @@ func TestRemoveAllLongPath(t *testing.T) {
 // system is longer than a name. The descriptors are all given back. Getwd of
 // the deepest directory is the path of it, which the system will not say.
 func TestRemoveAllDeepTree(t *testing.T) {
+	if notOnWindows(t, "the path of the current directory has 260 units at most on Windows") {
+		return
+	}
 	old, err := Getwd(context.temp)
 	if err != nil {
 		t.Fatal(err.Message)
 	}
-	defer func() { _ = Chdir(old) }()
 	startPath := tempDir(t)
 	defer removeAll(t, startPath)
+	defer func() { _ = Chdir(old) }() // before: Windows does not remove the current directory
 	if err := Chdir(startPath); err != nil {
 		t.Fatal(err.Message)
 	}
@@ -117,9 +123,9 @@ func TestRemoveAllDeepCount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err.Message)
 	}
-	defer func() { _ = Chdir(old) }()
 	startPath := tempDir(t)
 	defer removeAll(t, startPath)
+	defer func() { _ = Chdir(old) }() // before: Windows does not remove the current directory
 	if err := Chdir(startPath); err != nil {
 		t.Fatal(err.Message)
 	}
@@ -138,6 +144,9 @@ func TestRemoveAllDeepCount(t *testing.T) {
 // middle of a deep tree, leaves the tree above it as far as it goes, and the
 // error says where.
 func TestRemoveAllDeepErrorPath(t *testing.T) {
+	if notOnWindows(t, "a directory of Windows that may only be read says nothing about its files") {
+		return
+	}
 	dir := tempDir(t)
 	defer removeAll(t, dir)
 	if err := MkdirAll(in(dir, "a/b/c/d"), 0777); err != nil {
@@ -164,6 +173,9 @@ func TestRemoveAllDeepErrorPath(t *testing.T) {
 }
 
 func TestRemoveAllButReadOnlyAndPathError(t *testing.T) {
+	if notOnWindows(t, "a directory of Windows that may only be read says nothing about its files") {
+		return
+	}
 	tempDir := tempDir(t)
 	defer removeAll(t, tempDir)
 	dirs := []string{
@@ -230,6 +242,9 @@ func TestRemoveAllButReadOnlyAndPathError(t *testing.T) {
 }
 
 func TestRemoveAllWithMoreErrorThanReqSize(t *testing.T) {
+	if notOnWindows(t, "a directory of Windows that may only be read says nothing about its files") {
+		return
+	}
 	tmpDir := tempDir(t)
 	defer removeAll(t, tmpDir)
 	path := in(tmpDir, "_TestRemoveAllWithMoreErrorThanReqSize_")
@@ -322,15 +337,20 @@ func TestReadNames(t *testing.T) {
 }
 
 // TestRemoveAllManyEntries removes a directory of 3000 files: the names are read
-// in parts of 1024 or some more.
+// in parts of 1024. On Windows there are 1100: Wine looks at every name of a directory for
+// each file that it opens there.
 func TestRemoveAllManyEntries(t *testing.T) {
+	files := 3000
+	if windows {
+		files = 1100
+	}
 	dir := tempDir(t)
 	defer removeAll(t, dir)
 	many := in(dir, "many")
 	if err := Mkdir(many, 0777); err != nil {
 		t.Fatal(err.Message)
 	}
-	for i := 0; i < 3000; i++ {
+	for i := 0; i < files; i++ {
 		fpath := in(many, strconv.Itoa(i, context.temp))
 		fd, err := Create(fpath)
 		if err != nil {
@@ -342,8 +362,8 @@ func TestRemoveAllManyEntries(t *testing.T) {
 	if res := removeAllPath(many, &removed); res.failed() {
 		t.Fatalf("removeAllPath: %s %d", res.op, res.errno)
 	}
-	if removed != 3001 {
-		t.Errorf("removed %d, want 3001", removed)
+	if removed != files+1 {
+		t.Errorf("removed %d, want %d", removed, files+1)
 	}
 	if _, err := Lstat(many); err == nil {
 		t.Errorf("the directory is still there")
@@ -359,7 +379,12 @@ func TestRemoveAllFailedAndLink(t *testing.T) {
 		t.Fatal(err.Message)
 	}
 	err := RemoveAll(in(dir, "file/x"))
-	if err == nil || !err.HasRoute(RemoveAll.Failed) || errnoOf(err) != runtime.ENOTDIR || text(err, "op") != "unlinkat" {
+	if windows {
+		// Its number for a file in the place of a directory says that nothing is there.
+		if err != nil {
+			t.Errorf("RemoveAll below a file: %s", msg(err))
+		}
+	} else if err == nil || !err.HasRoute(RemoveAll.Failed) || errnoOf(err) != runtime.ENOTDIR || text(err, "op") != "unlinkat" {
 		t.Errorf("RemoveAll below a file: %s", msg(err))
 	}
 	if err := Mkdir(in(dir, "target"), 0777); err != nil {
@@ -452,10 +477,16 @@ func testGetwdDeep(t *testing.T, setPWD bool) {
 }
 
 func TestGetwdDeep(t *testing.T) {
+	if notOnWindows(t, "the path of the current directory has 260 units at most on Windows") {
+		return
+	}
 	testGetwdDeep(t, false)
 }
 
 func TestGetwdDeepWithPWDSet(t *testing.T) {
+	if notOnWindows(t, "the path of the current directory has 260 units at most on Windows") {
+		return
+	}
 	testGetwdDeep(t, true)
 }
 
@@ -464,6 +495,9 @@ func TestGetwdDeepWithPWDSet(t *testing.T) {
 // error number ENAMETOOLONG): a tree of 2100 levels is deeper than that and
 // longer than a path of the system.
 func TestGetwdLongPath(t *testing.T) {
+	if notOnWindows(t, "the path of the current directory has 260 units at most on Windows") {
+		return
+	}
 	old, err := Getwd(context.temp)
 	if err != nil {
 		t.Fatal(err.Message)

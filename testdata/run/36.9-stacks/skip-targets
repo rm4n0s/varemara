@@ -1,0 +1,1 @@
+windows: it waits for a signal of Unix, and reads /proc/self/maps

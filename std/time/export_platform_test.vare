@@ -1,0 +1,8 @@
+//vare:build unix || wasm32
+
+package time
+
+var systemZones = platformZoneSources
+
+// testZones returns the directories with the time zones for the tests.
+func testZones() []string { return systemZones }

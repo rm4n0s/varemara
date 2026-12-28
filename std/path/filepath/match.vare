@@ -7,6 +7,7 @@
 package filepath
 
 import (
+	"internal/filepathlite"
 	"mem"
 	"os"
 	"strings"
@@ -29,11 +30,11 @@ import (
 //		'[' [ '^' ] { character-range } ']'
 //		            character class (must be non-empty)
 //		c           matches character c (c != '*', '?', '\\', '[')
-//		'\\' c      matches character c
+//		'\\' c      matches character c (except on Windows)
 //
 //	character-range:
 //		c           matches character c (c != '\\', '-', ']')
-//		'\\' c      matches character c
+//		'\\' c      matches character c (except on Windows)
 //		lo '-' hi   matches character c for lo <= c <= hi
 //
 // Path segments in the pattern must be separated by [Separator].
@@ -106,7 +107,7 @@ func scanChunk(pattern string) (star bool, chunk, rest string) {
 		switch pattern[i] {
 		case '\\':
 			// error check handled in matchChunk: bad pattern.
-			if i+1 < len(pattern) {
+			if !windows && i+1 < len(pattern) {
 				i++
 			}
 		case '[':
@@ -187,9 +188,11 @@ func matchChunk(chunk, s string) (rest string, ok bool, bad bool) {
 			chunk = chunk[1:]
 
 		case '\\':
-			chunk = chunk[1:]
-			if len(chunk) == 0 {
-				return "", false, true
+			if !windows {
+				chunk = chunk[1:]
+				if len(chunk) == 0 {
+					return "", false, true
+				}
 			}
 			fallthrough
 
@@ -216,7 +219,7 @@ func getEsc(chunk string) (r rune, nchunk string, bad bool) {
 		bad = true
 		return
 	}
-	if chunk[0] == '\\' {
+	if chunk[0] == '\\' && !windows {
 		chunk = chunk[1:]
 		if len(chunk) == 0 {
 			bad = true
@@ -326,7 +329,6 @@ func (l *matchList) pack(a mem.Allocator) []string {
 // vet:borrow matches
 func globWithLimit(pattern string, depth int, matches *matchList) bool {
 	// This limit is used prevent stack exhaustion issues. See CVE-2022-30632.
-	const pathSeparatorsLimit = 10000
 	if depth == pathSeparatorsLimit {
 		return false
 	}
@@ -344,8 +346,13 @@ func globWithLimit(pattern string, depth int, matches *matchList) bool {
 	}
 
 	dir, file := Split(pattern)
-	volumeLen := 0
-	dir = cleanGlobPath(dir)
+	volumeLen, made := 0, ""
+	defer func() { strings.Free(made) }()
+	if windows {
+		volumeLen, dir, made = cleanGlobPathWindows(dir)
+	} else {
+		dir = cleanGlobPath(dir)
+	}
 
 	if !hasMeta(dir[volumeLen:]) {
 		return glob(dir, file, matches)
@@ -374,7 +381,7 @@ func cleanGlobPath(path string) string {
 	switch path {
 	case "":
 		return "."
-	case "/": // Go's string(Separator)
+	case separator:
 		// do nothing to the path
 		return path
 	default:
@@ -382,7 +389,27 @@ func cleanGlobPath(path string) string {
 	}
 }
 
-// Go has cleanGlobPathWindows here.
+// cleanGlobPathWindows is windows version of cleanGlobPath. C: becomes C:., which is
+// new memory of context.allocator, made, which the caller frees; every other path is a
+// part of path.
+func cleanGlobPathWindows(path string) (prefixLen int, cleaned, made string) {
+	vollen := filepathlite.VolumeNameLen(path)
+	switch {
+	case path == "":
+		return 0, ".", ""
+	case vollen+1 == len(path) && os.IsPathSeparator(path[len(path)-1]): // /, \, C:\ and C:/
+		// do nothing to the path
+		return vollen + 1, path, ""
+	case vollen == len(path) && len(path) == 2: // C:
+		made = strings.Concat(context.allocator, path, ".") // convert C: into C:.
+		return vollen, made, made                           //vare:vet-ignore ownership both are the one block, which the third is there to free
+	default:
+		if vollen >= len(path) {
+			vollen = len(path) - 1
+		}
+		return vollen, path[0 : len(path)-1], "" // chop off trailing separator
+	}
+}
 
 // glob searches for files matching pattern in the directory dir
 // and appends them to matches. If the directory cannot be
@@ -426,6 +453,9 @@ func glob(dir, pattern string, matches *matchList) bool {
 //
 // vet:borrow path
 func hasMeta(path string) bool {
-	magicChars := `*?[\`
+	magicChars := `*?[`
+	if !windows {
+		magicChars = `*?[\`
+	}
 	return strings.ContainsAny(path, magicChars)
 }

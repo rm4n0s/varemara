@@ -1,0 +1,261 @@
+package os
+
+import (
+	"internal/testsys"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+// The tests of what only Windows has, or has in its own way; written for Varemara.
+
+// TestChownWindows: a file of Windows has no owner by a number, and the functions say
+// so, as in Go.
+func TestChownWindows(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	f := newFile(t, dir)
+	defer func() { _ = f.Close() }()
+	check := func(what string, err error) {
+		if err == nil || errnoOf(err) != runtime.EWINDOWS || text(err, "text") != "not supported by windows" || text(err, "path") != f.Name() {
+			t.Errorf("%s: %s %d", what, msg(err), errnoOf(err))
+		}
+	}
+	err := Chown(f.Name(), 1, 1)
+	check("Chown", err)
+	if err == nil || !err.HasRoute(Chown.Failed) {
+		t.Error("Chown is no Failed")
+	}
+	err = Lchown(f.Name(), 1, 1)
+	check("Lchown", err)
+	if err == nil || !err.HasRoute(Lchown.Failed) {
+		t.Error("Lchown is no Failed")
+	}
+	err = f.Chown(1, 1)
+	check("File.Chown", err)
+	if err == nil || !err.HasRoute(File.Chown.Failed) {
+		t.Error("File.Chown is no Failed")
+	}
+}
+
+// TestSplitPathWindows has the cases of Go's TestSplitPath (path_windows_test.go).
+func TestSplitPathWindows(t *testing.T) {
+	for _, tt := range []struct{ path, wantDir, wantBase string }{
+		{`a`, `.`, `a`},
+		{`a\`, `.`, `a`},
+		{`a\\`, `.`, `a`},
+		{`a\b`, `a`, `b`},
+		{`a\\b`, `a`, `b`},
+		{`a\b\`, `a`, `b`},
+		{`a\b\c`, `a\b`, `c`},
+		{`\a`, `\`, `a`},
+		{`\a\`, `\`, `a`},
+		{`\a\b`, `\a`, `b`},
+		{`\a\b\`, `\a`, `b`},
+		{`\a\b\c`, `\a\b`, `c`},
+		{`\\a`, `\\a`, `.`},
+		{`\\a\`, `\\a\`, `.`},
+		{`\\\a`, `\\\a`, `.`},
+		{`\\\a\`, `\\\a`, `.`},
+		{`\\a\b\c`, `\\a\b`, `c`},
+		{`c:`, `c:`, `.`},
+		{`c:\`, `c:\`, `.`},
+		{`c:\a`, `c:\`, `a`},
+		{`c:a`, `c:`, `a`},
+		{`c:a\b\`, `c:a`, `b`},
+		{`c:base`, `c:`, `base`},
+		{`a/b/c`, `a/b`, `c`},
+		{`a/b/c/`, `a/b`, `c`},
+	} {
+		if dir, base := splitPath(tt.path); dir != tt.wantDir || base != tt.wantBase {
+			t.Errorf("splitPath(%q) = %q, %q, want %q, %q", tt.path, dir, base, tt.wantDir, tt.wantBase)
+		}
+	}
+}
+
+// TestReadDirParts reads a directory in parts of every small size, back to its start in
+// between: Windows gives the entries of an open directory once, and the layer to the
+// system asks for no more than are wanted.
+func TestReadDirParts(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	const files = 60
+	long := strings.Repeat("\u65e5", 200, context.temp) // 600 bytes, and 200 units
+	step := 3
+	if testsys.Wine() {
+		step = 1 // a name of Linux has 255 bytes at most
+	}
+	var names [files]string
+	for i := range names {
+		names[i] = strings.Concat(context.temp, long[:3*(i*step+1)], "x")
+		if err := WriteFile(in(dir, names[i]), nil, 0666); err != nil {
+			t.Fatal(err.Message)
+		}
+	}
+	d, err := Open(dir)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = d.Close() }()
+	for _, n := range []int{1, 2, 8, 9, 10, 30, 59, 60, 61, 1000, -1} {
+		if _, err := d.Seek(0, 0); err != nil {
+			t.Fatal(err.Message)
+		}
+		seen := [files]int{}
+		for total := 0; total < files; {
+			list, err := d.ReadDir(n, context.temp)
+			if err != nil {
+				t.Fatalf("ReadDir(%d) after %d entries: %s", n, total, err.Message)
+			}
+			if n > 0 && len(list) != min(n, files-total) {
+				t.Errorf("ReadDir(%d) after %d entries has %d", n, total, len(list))
+			}
+			if len(list) == 0 {
+				t.Fatalf("ReadDir(%d) ends after %d entries", n, total)
+			}
+			for _, e := range list {
+				for i := range names {
+					if e.Name() == names[i] {
+						seen[i]++
+					}
+				}
+			}
+			total += len(list)
+		}
+		for i := range seen {
+			if seen[i] != 1 {
+				t.Errorf("ReadDir(%d) has the file %d %d times", n, i, seen[i])
+			}
+		}
+	}
+}
+
+// TestPositions: a read at an offset does not move the position of the file, also
+// when another thread reads at the position meanwhile.
+func TestPositions(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	name := in(dir, "f")
+	if err := WriteFile(name, bytesOf("0123456789"), 0666); err != nil {
+		t.Fatal(err.Message)
+	}
+	f, err := OpenFile(name, O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = f.Close() }()
+	var b [2]byte
+	if _, err := f.Read(b[:]); err != nil || view(b[:]) != "01" {
+		t.Errorf("Read: %q, %s", view(b[:]), msg(err))
+	}
+	if _, err := f.ReadAt(b[:], 7); err != nil || view(b[:]) != "78" {
+		t.Errorf("ReadAt: %q, %s", view(b[:]), msg(err))
+	}
+	if _, err := f.WriteAt(bytesOf("ab"), 8); err != nil {
+		t.Errorf("WriteAt: %s", msg(err))
+	}
+	if _, err := f.Read(b[:]); err != nil || view(b[:]) != "23" {
+		t.Errorf("Read after them: %q, %s", view(b[:]), msg(err))
+	}
+	if at, err := f.Seek(0, 1); err != nil || at != 4 {
+		t.Errorf("the position is %d, %s", at, msg(err))
+	}
+	if got, err := ReadFile(name, context.temp); err != nil || view(got) != "01234567ab" {
+		t.Errorf("the file has %q, %s", view(got), msg(err))
+	}
+}
+
+// TestVolumeRelativeSymlink: a link whose target starts with a separator is on the
+// volume of the link, and says whether it is one to a directory (Go's
+// TestStatRelativeSymlink has the case).
+func TestVolumeRelativeSymlink(t *testing.T) {
+	old, err := Getwd(context.temp)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	defer func() { _ = Chdir(old) }()
+	// Wine takes the volume of the current directory, where Windows takes the link's.
+	if err := Chdir(dir); err != nil {
+		t.Fatal(err.Message)
+	}
+	target, link := in(dir, "target"), in(dir, "link")
+	if err := Mkdir(target, 0777); err != nil {
+		t.Fatal(err.Message)
+	}
+	if err := Symlink(target[2:], link); err != nil { // without C:
+		t.Fatal(err.Message)
+	}
+	fi, err := Stat(link)
+	if err != nil || !fi.IsDir() {
+		t.Errorf("Stat of the link: %v, %s", fi.IsDir(), msg(err))
+	}
+	if err := RemoveAll(link); err != nil {
+		t.Error(err.Message)
+	}
+	if _, err := Stat(target); err != nil {
+		t.Errorf("the target went with the link: %s", msg(err))
+	}
+}
+
+// TestRemoveReadOnly: a file that may only be read is removed, as Go does it; the
+// system refuses it until the file may be written.
+func TestRemoveReadOnly(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	name := in(dir, "read-only")
+	if err := WriteFile(name, strings.Bytes("a", context.temp), 0444); err != nil {
+		t.Fatal(err.Message)
+	}
+	fi, err := Stat(name)
+	if err != nil || fi.Mode() != 0444 {
+		t.Errorf("the mode is %v, %s", fi.Mode(), msg(err))
+	}
+	if err := Remove(name); err != nil {
+		t.Errorf("Remove: %s", err.Message)
+	}
+	if _, err := Stat(name); !IsNotExist(err) {
+		t.Errorf("the file is still there: %s", msg(err))
+	}
+}
+
+// TestRootQuestionMark: the system cleans a path below a Root behind the prefix \\?\?, so a
+// path with a question mark could leave the directory and come back unseen. (Go refuses it, and has no test of it.)
+func TestRootQuestionMark(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	if err := WriteFile(in(dir, "file"), strings.Bytes("a", context.temp), 0666); err != nil {
+		t.Fatal(err.Message)
+	}
+	root, err := OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = root.Close() }()
+	for _, name := range []string{`..\?\file`, `a\..\..\?\file`, "?"} {
+		if fi, err := root.Stat(name); err == nil {
+			t.Errorf("Stat(%q) finds %q", name, fi.Name())
+		}
+	}
+}
+
+//vare:import kernel32.dll GetProcessHandleCount
+func winHandleCount(process uintptr, count *uint32) int32
+
+// openFds counts the handles that the process has open. Wine says 0 for that, and its
+// /proc/self/fd has the files of its server, which other programs open too: under it the
+// next handle is asked for, which has the lowest number that is free.
+func openFds() int {
+	count := uint32(0)
+	if winHandleCount(^uintptr(0), &count) != 0 && count > 0 { // -1 is this process
+		return int(count)
+	}
+	f, err := Open(".")
+	if err != nil {
+		return -1
+	}
+	n := int(f.Fd()) >> 2
+	_ = f.Close()
+	return n
+}

@@ -94,7 +94,8 @@ func sysNames(t *testing.T, files map[string]string) (numbers map[string][]strin
 	for _, name := range paths {
 		inRuntime := path.Dir(name) == "std/runtime"
 		base := strings.TrimSuffix(strings.TrimSuffix(path.Base(name), ".vare"), "_test")
-		if endings, _ := readEndings(base); inRuntime && endings[endingSystem] != "" {
+		// The two systems of WebAssembly share the files of its processor.
+		if endings, _ := readEndings(base); inRuntime && (endings[endingSystem] != "" || endings[endingProcessor] == wasmProcessor) {
 			continue
 		}
 		for _, d := range declaredIn(trees[name]) {
@@ -143,17 +144,23 @@ func TestSysNames(t *testing.T) {
 
 	// What a file for one processor has, those for the others have too: the
 	// rest of the runtime uses the names on all of them.
+	pairs := 0
 	for file, names := range numbers {
 		for other, others := range numbers {
-			if strings.TrimSuffix(other, "arm64.vare") != strings.TrimSuffix(file, "amd64.vare") {
+			of, isAMD64 := strings.CutSuffix(file, "_amd64.vare")
+			if !isAMD64 || other != of+"_arm64.vare" && other != of+"_riscv64.vare" {
 				continue
 			}
+			pairs++
 			// The numbers of the system calls are in the order of the numbers.
 			names, others := slices.Sorted(slices.Values(names)), slices.Sorted(slices.Values(others))
 			if !slices.Equal(names, others) {
 				t.Errorf("%s declares %q, and %s %q", file, names, other, others)
 			}
 		}
+	}
+	if pairs != 7 {
+		t.Errorf("%d files of numbers were compared with those for x86-64, want consts, types and sysnum for Linux on two processors and types for Darwin on arm64", pairs)
 	}
 }
 
@@ -187,6 +194,7 @@ func TestSysNamesFinds(t *testing.T) {
 		{"a file of a layer", "std/runtime/os_libc.vare", "package runtime\n\ntype timespec struct{ sec int }\n",
 			"std/runtime/os_libc.vare:3:6: timespec is declared in std/runtime/types_linux.vare"},
 		{"a file of the runtime for the system", "std/runtime/os_sys_linux.vare", "package runtime\n\nconst EPERM = 1\n", ""},
+		{"a file of the runtime for every module", "std/runtime/consts_wasm32.vare", "package runtime\n\nconst EPERM = 63\n", ""},
 		{"the value of the runtime", "std/os/signals_linux.vare", "package os\n\nimport \"runtime\"\n\nconst SIGHUP int = runtime.SIGHUP\n", ""},
 		{"another value of the runtime", "std/os/signals_linux.vare", "package os\n\nimport \"runtime\"\n\nconst SIGHUP int = runtime.EPERM\n",
 			"std/os/signals_linux.vare:5:7: SIGHUP is declared in std/runtime/consts_linux.vare"},

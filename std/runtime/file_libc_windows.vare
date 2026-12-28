@@ -1,0 +1,1433 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// What the calls do, and with which flags, is ported to Varemara from Go 1.27.3:
+// Open, Read, Seek, Mkdir, Ftruncate and UtimesNano of
+// src/syscall/syscall_windows.go, stat and statHandle of src/os/stat_windows.go,
+// Symlink, Remove and readReparseLinkHandle of src/os/file_windows.go,
+// addExtendedPrefix of src/os/path_windows.go, Pread, Pwrite and Fchmod of
+// src/internal/poll/fd_windows.go and readdir of src/os/dir_windows.go.
+
+package runtime
+
+import "unsafe"
+
+// Files and directories of Windows (SPEC §16.6, §23.2). A path comes with slashes
+// or backslashes, and a long one gets the prefix that Windows wants for it.
+
+// vet:borrow name
+//
+//vare:import kernel32.dll CreateFileW
+func winCreateFile(name *uint16, access, share uint32, security unsafe.Pointer, create, attributes uint32, template uintptr) uintptr
+
+// vet:borrow done
+//
+//vare:import kernel32.dll ReadFile
+func winReadFile(h uintptr, p unsafe.Pointer, n uint32, done *uint32, at unsafe.Pointer) int32
+
+// vet:borrow position
+//
+//vare:import kernel32.dll SetFilePointerEx
+func winSetFilePointer(h uintptr, distance int64, position *int64, from uint32) int32
+
+//vare:import kernel32.dll GetFileType
+func winGetFileType(h uintptr) uint32
+
+// vet:borrow info
+//
+//vare:import kernel32.dll GetFileInformationByHandle
+func winGetFileInformation(h uintptr, info *fileInformation) int32
+
+//vare:import kernel32.dll GetFileInformationByHandleEx
+func winGetFileInformationEx(h uintptr, class uint32, info unsafe.Pointer, n uint32) int32
+
+//vare:import kernel32.dll SetFileInformationByHandle
+func winSetFileInformation(h uintptr, class uint32, info unsafe.Pointer, n uint32) int32
+
+// vet:borrow name
+//
+//vare:import kernel32.dll GetFileAttributesW
+func winGetFileAttributes(name *uint16) uint32
+
+// vet:borrow name
+//
+//vare:import kernel32.dll SetFileAttributesW
+func winSetFileAttributes(name *uint16, attributes uint32) int32
+
+// vet:borrow name
+// vet:borrow data
+//
+//vare:import kernel32.dll FindFirstFileW
+func winFindFirstFile(name *uint16, data *findData) uintptr
+
+//vare:import kernel32.dll FindClose
+func winFindClose(h uintptr) int32
+
+// vet:borrow name
+//
+//vare:import kernel32.dll CreateDirectoryW
+func winCreateDirectory(name *uint16, security unsafe.Pointer) int32
+
+// vet:borrow name
+//
+//vare:import kernel32.dll RemoveDirectoryW
+func winRemoveDirectory(name *uint16) int32
+
+// vet:borrow name
+//
+//vare:import kernel32.dll DeleteFileW
+func winDeleteFile(name *uint16) int32
+
+// vet:borrow from
+// vet:borrow to
+//
+//vare:import kernel32.dll MoveFileExW
+func winMoveFile(from, to *uint16, flags uint32) int32
+
+// vet:borrow link
+// vet:borrow target
+//
+//vare:import kernel32.dll CreateSymbolicLinkW
+func winCreateSymbolicLink(link, target *uint16, flags uint32) byte
+
+// vet:borrow name
+// vet:borrow existing
+//
+//vare:import kernel32.dll CreateHardLinkW
+func winCreateHardLink(name, existing *uint16, security unsafe.Pointer) int32
+
+// vet:borrow buf
+//
+//vare:import kernel32.dll GetCurrentDirectoryW
+func winGetCurrentDirectory(n uint32, buf *uint16) uint32
+
+// vet:borrow name
+//
+//vare:import kernel32.dll SetCurrentDirectoryW
+func winSetCurrentDirectory(name *uint16) int32
+
+// vet:borrow name
+// vet:borrow buf
+//
+//vare:import kernel32.dll GetFullPathNameW
+func winGetFullPathName(name *uint16, n uint32, buf *uint16, last unsafe.Pointer) uint32
+
+// vet:borrow buf
+//
+//vare:import kernel32.dll GetFinalPathNameByHandleW
+func winGetFinalPathName(h uintptr, buf *uint16, n uint32, flags uint32) uint32
+
+//vare:import kernel32.dll FlushFileBuffers
+func winFlushFileBuffers(h uintptr) int32
+
+// vet:borrow created
+// vet:borrow accessed
+// vet:borrow written
+//
+//vare:import kernel32.dll SetFileTime
+func winSetFileTime(h uintptr, created, accessed, written *filetime) int32
+
+// vet:borrow done
+//
+//vare:import kernel32.dll DeviceIoControl
+func winDeviceIoControl(h uintptr, code uint32, in unsafe.Pointer, inSize uint32, out unsafe.Pointer, outSize uint32, done *uint32, at unsafe.Pointer) int32
+
+//vare:import kernel32.dll GetCurrentProcessId
+func winGetCurrentProcessId() uint32
+
+//vare:import kernel32.dll AcquireSRWLockShared
+func winAcquireShared(m unsafe.Pointer)
+
+//vare:import kernel32.dll ReleaseSRWLockShared
+func winReleaseShared(m unsafe.Pointer)
+
+// The numbers of the calls above, with the names of the headers of Windows in
+// small letters (internal/build/windows_test.go compares them).
+const (
+	invalidHandle = ^uintptr(0)
+
+	genericRead         = 0x80000000
+	genericWrite        = 0x40000000
+	deleteAccess        = 0x00010000
+	standardRightsWrite = 0x00020000
+	synchronize         = 0x00100000
+	fileReadAttributes  = 0x0080
+	fileWriteAttributes = 0x0100
+	fileWriteEa         = 0x0010
+	fileAppendData      = 0x0004
+	fileWriteData       = 0x0002
+
+	fileShareRead   = 1
+	fileShareWrite  = 2
+	fileShareDelete = 4
+
+	createNew    = 1
+	openExisting = 3
+	openAlways   = 4
+
+	fileAttributeReadonly     = 0x001
+	fileAttributeDirectory    = 0x010
+	fileAttributeNormal       = 0x080
+	fileAttributeReparsePoint = 0x400
+	invalidFileAttributes     = 0xffffffff
+
+	fileFlagWriteThrough     = 0x80000000
+	fileFlagBackupSemantics  = 0x02000000
+	fileFlagOpenReparsePoint = 0x00200000
+
+	fileTypeDisk = 1
+	fileTypeChar = 2
+	fileTypePipe = 3
+
+	fileBasicInfo        = 0
+	fileEndOfFileInfo    = 6
+	fileAttributeTagInfo = 9
+
+	ioReparseTagSymlink    = 0xa000000c
+	ioReparseTagMountPoint = 0xa0000003
+	ioReparseTagAfUnix     = 0x80000023
+	ioReparseTagDedup      = 0x80000013
+
+	fsctlGetReparsePoint = 0x900a8
+	symlinkFlagRelative  = 1
+
+	symbolicLinkFlagDirectory               = 1
+	symbolicLinkFlagAllowUnprivilegedCreate = 2
+	movefileReplaceExisting                 = 1
+
+	errorSharingViolation = 32
+	errorHandleEof        = 38
+	errorInvalidParameter = 87
+	errorNoData           = 232
+	errorDirectory        = 267
+)
+
+// pathLimit is the length of a path, with that of the current directory in front of
+// a relative one, from which on it needs the prefix \\?\ (Go's addExtendedPrefix
+// says why it is 248).
+const pathLimit = 248
+
+func isSeparator(c uint32) bool { return c == '\\' || c == '/' }
+
+// widePath returns the path as Windows takes it: UTF-16, and with \\?\ in front of a
+// path that is too long for the calls without it. It is a block of osAlloc, which
+// the caller gives back with osFree. An empty path is ENOENT.
+//
+// vet:borrow path
+func widePath(path *byte) (name *uint16, err int) {
+	if *path == 0 {
+		return nil, ENOENT
+	}
+	name = wide(path)
+	if name == nil {
+		return nil, errno()
+	}
+	return longPath(name)
+}
+
+// longPath returns the path name with the prefix when it needs it, and gives the
+// block back that another one replaces.
+func longPath(name *uint16) (long *uint16, err int) {
+	n := UTF16Len(name)
+	c0, c1, c2, c3 := uint32(0), uint32(0), uint32(0), uint32(0)
+	if n >= 4 {
+		c0, c1, c2, c3 = unitAt(name, 0), unitAt(name, 1), unitAt(name, 2), unitAt(name, 3)
+	}
+	if isSeparator(c0) && (isSeparator(c1) || c1 == '?') && c2 == '?' && isSeparator(c3) {
+		return name, 0 // it has the prefix, or the one of the kernel, \??\
+	}
+	network := n >= 2 && isSeparator(unitAt(name, 0)) && isSeparator(unitAt(name, 1))
+	whole := n
+	if !network && !(n >= 3 && unitAt(name, 1) == ':' && isSeparator(unitAt(name, 2))) {
+		whole += int(winGetCurrentDirectory(0, nil)) // with its zero, where the separator is
+	}
+	if whole < pathLimit || c2 == '.' && network && isSeparator(c3) {
+		return name, 0
+	}
+	// The whole path: \\?\ switches off that . and .. and slashes are looked at.
+	const room = 8 // \\?\UNC\ is the longest prefix, in place of \\.
+	size := uint32(whole + 1)
+	for {
+		full := (*uint16)(osAlloc(uintptr(2*(size+room)), 2))
+		if full == nil {
+			osFree(unsafe.Pointer(name))
+			return nil, errno()
+		}
+		got := winGetFullPathName(name, size, (*uint16)(unsafe.Add(unsafe.Pointer(full), 2*room)), nil)
+		if got >= size { // it is the size with the zero
+			osFree(unsafe.Pointer(full))
+			size = got + 1
+			continue
+		}
+		if got == 0 {
+			osFree(unsafe.Pointer(full))
+			return name, 0
+		}
+		osFree(unsafe.Pointer(name))
+		// The prefix goes right in front of the path, whose start moves down.
+		prefix, over := `\\?\`, uint32(0)
+		if network {
+			prefix, over = `\\?\UNC\`, 2
+		}
+		for i := 0; i < len(prefix); i++ {
+			putUnit(full, i, uint32(prefix[i]))
+		}
+		for i := over; i <= got; i++ {
+			putUnit(full, len(prefix)+int(i-over), unitAt(full, room+int(i)))
+		}
+		return full, 0
+	}
+}
+
+// FullPath writes the whole path of the file at path into the n bytes at buf, with a
+// zero behind it, and returns its length without the zero: from the root of its
+// disk, and cleaned. It does not look whether the file is there. The error number
+// is ERANGE when buf is too small.
+//
+// vet:borrow path
+// vet:borrow buf
+func FullPath(path, buf *byte, n int) (length, errno int) {
+	name := wide(path)
+	if name == nil {
+		return 0, lastError()
+	}
+	size := winGetFullPathName(name, 0, nil, nil)
+	for {
+		full := (*uint16)(osAlloc(uintptr(2*(size+1)), 2))
+		if full == nil {
+			osFree(unsafe.Pointer(name))
+			return 0, lastError()
+		}
+		got := winGetFullPathName(name, size, full, nil)
+		if got >= size && got != 0 { // the current directory is another one now
+			osFree(unsafe.Pointer(full))
+			size = got
+			continue
+		}
+		if got == 0 {
+			errno = lastError()
+		} else if length = UTF16To(full, int(got), buf, n); length >= n {
+			length, errno = 0, ERANGE
+		} else {
+			*(*byte)(unsafe.Add(unsafe.Pointer(buf), length)) = 0
+		}
+		osFree(unsafe.Pointer(full))
+		osFree(unsafe.Pointer(name))
+		return length, errno
+	}
+}
+
+// EntryName writes the name that the last element of the path has in its directory into
+// the n bytes at buf, and returns its length: a name in another case and the short
+// one of a file (PROGRA~1) give the one that the file was made with.
+//
+// vet:borrow path
+// vet:borrow buf
+func EntryName(path, buf *byte, n int) (length, errno int) {
+	name, e := widePath(path)
+	if e != 0 {
+		return 0, e
+	}
+	var data findData
+	h := winFindFirstFile(name, &data)
+	if h == invalidHandle {
+		errno = lastError()
+	} else {
+		winFindClose(h)
+		if length = UTF16To(&data.name[0], UTF16Len(&data.name[0]), buf, n); length > n {
+			length, errno = 0, ERANGE
+		}
+	}
+	osFree(unsafe.Pointer(name))
+	return length, errno
+}
+
+// lastError is errno where that is the name of a result.
+func lastError() int { return errno() }
+
+// Windows moves the position of a file at every read and write, also at one that
+// says where it starts. So a call that says it puts the position back, and until it
+// has, no other thread may read or write at the position, or see it. A lock of the
+// 64 below stands for each file, and a file descriptor says by its lowest bit that
+// it is for one on a disk: Windows does not look at the two lowest bits of a handle.
+// Nothing else has a position, and a read of it may wait for ever.
+
+const onDisk = 1
+
+var positionLocks [64]uintptr
+
+func positionLock(fd int32) unsafe.Pointer {
+	return unsafe.Pointer(&positionLocks[uint32(fd)>>2%64])
+}
+
+func sharePosition(fd int32) {
+	if fd > 2 && fd&onDisk != 0 {
+		winAcquireShared(positionLock(fd))
+	}
+}
+
+func unsharePosition(fd int32) {
+	if fd > 2 && fd&onDisk != 0 {
+		winReleaseShared(positionLock(fd))
+	}
+}
+
+// descriptor returns the file descriptor of a file that was opened.
+func descriptor(h uintptr) int32 {
+	if winGetFileType(h) == fileTypeDisk {
+		h |= onDisk
+	}
+	return int32(h)
+}
+
+// osOpen opens the file at path and returns its descriptor.
+//
+// vet:borrow path
+func osOpen(path *byte, flags int32, perm uint32) (fd int32, err int) {
+	name, e := widePath(path)
+	if e != 0 {
+		return -1, e
+	}
+	fd, err = openName(name, flags, perm)
+	osFree(unsafe.Pointer(name))
+	return fd, err
+}
+
+// vet:borrow name
+func openName(name *uint16, flags int32, perm uint32) (fd int32, err int) {
+	access := uint32(genericRead)
+	switch {
+	case flags&O_PATH != 0 || flags&(O_WRONLY|O_RDWR) == O_WRONLY|O_RDWR:
+		access = fileReadAttributes
+	case flags&(O_WRONLY|O_RDWR) == O_WRONLY:
+		access = genericWrite
+	case flags&(O_WRONLY|O_RDWR) == O_RDWR:
+		access = genericRead | genericWrite
+	}
+	if flags&O_CREAT != 0 {
+		access |= genericWrite
+	}
+	if flags&O_APPEND != 0 {
+		// The right to write at the end alone; the one to write anywhere stays
+		// when the file is to be truncated.
+		if flags&O_TRUNC == 0 {
+			access &^= genericWrite
+		}
+		access |= fileAppendData | fileWriteAttributes | fileWriteEa | standardRightsWrite | synchronize
+	}
+	security := securityAttributes{length: uint32(unsafe.Sizeof(securityAttributes{})), inherit: 1}
+	var inherited unsafe.Pointer
+	if flags&O_CLOEXEC == 0 {
+		inherited = unsafe.Pointer(&security)
+	}
+	attributes := uint32(fileAttributeNormal)
+	if perm&0200 == 0 {
+		attributes = fileAttributeReadonly
+	}
+	writes := flags&(O_WRONLY|O_RDWR) != 0
+	if !writes {
+		// Windows opens a directory with this flag alone. Without it the open of
+		// one for writing fails.
+		attributes |= fileFlagBackupSemantics
+	}
+	if flags&O_SYNC != 0 {
+		attributes |= fileFlagWriteThrough
+	}
+	// CREATE_ALWAYS would replace a file that is there by a new one, so the file is
+	// truncated after it is open.
+	create := uint32(openExisting)
+	switch {
+	case flags&(O_CREAT|O_EXCL) == O_CREAT|O_EXCL:
+		create = createNew
+		attributes |= fileFlagOpenReparsePoint // no link is followed
+	case flags&O_CREAT != 0:
+		create = openAlways
+	}
+	if flags&O_NOFOLLOW != 0 {
+		attributes |= fileFlagOpenReparsePoint
+	}
+	h := winCreateFile(name, access, fileShareRead|fileShareWrite, inherited, create, attributes, 0)
+	if h == invalidHandle {
+		e := errno()
+		if e == EACCES && writes {
+			if a := winGetFileAttributes(name); a != invalidFileAttributes && a&fileAttributeDirectory != 0 {
+				e = EISDIR
+			}
+		}
+		return -1, e
+	}
+	if e := opened(h, flags); e != 0 {
+		winCloseHandle(h)
+		return -1, e
+	}
+	return descriptor(h), 0
+}
+
+// opened does the rest of an open: it looks whether the file is what the flags ask
+// for, and truncates it.
+func opened(h uintptr, flags int32) int {
+	if flags&(O_DIRECTORY|O_NOFOLLOW) != 0 {
+		var info fileInformation
+		if winGetFileInformation(h, &info) == 0 {
+			return errno()
+		}
+		if flags&(O_NOFOLLOW|O_PATH) == O_NOFOLLOW && info.attributes&fileAttributeReparsePoint != 0 && isSurrogate(reparseTag(h)) {
+			return ELOOP
+		}
+		if flags&O_DIRECTORY != 0 && info.attributes&fileAttributeDirectory == 0 {
+			return ENOTDIR
+		}
+	}
+	if flags&O_TRUNC != 0 {
+		// A console and a pipe have no end that could be set, and Unix says to open
+		// them all the same.
+		if e := truncate(h, 0); e != 0 && winGetFileType(h) == fileTypeDisk {
+			return e
+		}
+	}
+	return 0
+}
+
+func osClose(fd int32) int {
+	if isSocket(fd) {
+		return osCloseSocket(fd)
+	}
+	forgetRestart(fd)
+	if winCloseHandle(handleOf(fd)) == 0 {
+		return errno()
+	}
+	return 0
+}
+
+// osRead reads up to n bytes and returns how many: 0 at the end of the file, and
+// when nobody writes to the pipe any more.
+func osRead(fd int32, p unsafe.Pointer, n int) (int, int) {
+	var done uint32
+	e := 0
+	sharePosition(fd)
+	if winReadFile(handleOf(fd), p, uint32(min(n, 1<<30)), &done, nil) == 0 {
+		e = errno()
+	}
+	unsharePosition(fd)
+	if e != 0 {
+		return 0, endOfFile(e)
+	}
+	return int(done), 0
+}
+
+// endOfFile returns 0 for the errors of a read that mean that nothing is left.
+func endOfFile(e int) int {
+	if e == EPIPE || e == errorHandleEof {
+		return 0
+	}
+	return e
+}
+
+// osWriteSome writes up to n bytes and returns how many.
+func osWriteSome(fd int32, p unsafe.Pointer, n int) (int, int) {
+	var done uint32
+	e := 0
+	sharePosition(fd)
+	if winWriteFile(handleOf(fd), p, uint32(min(n, 1<<30)), &done, nil) == 0 {
+		e = errno()
+	}
+	unsharePosition(fd)
+	if e == errorNoData { // a pipe that nobody reads has two numbers
+		e = EPIPE
+	}
+	return int(done), e
+}
+
+// osPread is osRead at the offset off.
+func osPread(fd int32, p unsafe.Pointer, n int, off int64) (int, int) {
+	done, e := transfer(fd, p, n, off, false)
+	return done, endOfFile(e)
+}
+
+// osPwrite is osWriteSome at the offset off.
+func osPwrite(fd int32, p unsafe.Pointer, n int, off int64) (int, int) {
+	return transfer(fd, p, n, off, true)
+}
+
+func transfer(fd int32, p unsafe.Pointer, n int, off int64, write bool) (int, int) {
+	h, lock := handleOf(fd), positionLock(fd)
+	at := overlapped{offset: uint32(off), offsetHigh: uint32(uint64(off) >> 32)}
+	var done uint32
+	var position int64
+	winAcquireLock(lock)
+	e := 0
+	if winSetFilePointer(h, 0, &position, 1) == 0 {
+		e = errno() // it has no position: a pipe
+	} else {
+		ok := int32(0)
+		if write {
+			ok = winWriteFile(h, p, uint32(min(n, 1<<30)), &done, unsafe.Pointer(&at))
+		} else {
+			ok = winReadFile(h, p, uint32(min(n, 1<<30)), &done, unsafe.Pointer(&at))
+		}
+		if ok == 0 {
+			e = errno()
+		}
+		winSetFilePointer(h, position, nil, 0)
+	}
+	winReleaseLock(lock)
+	return int(done), e
+}
+
+// vet:borrow from
+// vet:borrow to
+//
+//vare:import kernel32.dll CreatePipe
+func winCreatePipe(from, to *uintptr, security unsafe.Pointer, size uint32) int32
+
+// osPipe makes a pipe, whose ends a program that this one starts does not get.
+//
+// vet:borrow fds
+func osPipe(fds *[2]int32) int {
+	var from, to uintptr
+	if winCreatePipe(&from, &to, nil, 0) == 0 {
+		return errno()
+	}
+	fds[0], fds[1] = int32(from), int32(to)
+	return 0
+}
+
+// osPipeWrite is osWriteSome: Windows has no signal for a pipe that nobody reads.
+func osPipeWrite(fd int32, p unsafe.Pointer, n int) (int, int) { return osWriteSome(fd, p, n) }
+
+// osSeek moves the position. A directory can go back to its start alone.
+func osSeek(fd int32, off int64, whence int32) (int64, int) {
+	if off == 0 && whence == 0 && fd > 2 && fd&onDisk != 0 {
+		var info fileInformation
+		if winGetFileInformation(handleOf(fd), &info) != 0 && info.attributes&fileAttributeDirectory != 0 {
+			return 0, askRestart(fd)
+		}
+	}
+	var at int64
+	e := 0
+	sharePosition(fd)
+	if winSetFilePointer(handleOf(fd), off, &at, uint32(whence)) == 0 {
+		e = errno()
+	}
+	unsharePosition(fd)
+	return at, e
+}
+
+// vet:borrow path
+func osMkdir(path *byte, perm uint32) int {
+	name, e := widePath(path)
+	if e != 0 {
+		return e
+	}
+	if winCreateDirectory(name, nil) == 0 {
+		e = errno()
+	}
+	osFree(unsafe.Pointer(name))
+	return e
+}
+
+// osRmdir removes an empty directory. What is no directory is ENOTDIR, as on Unix.
+//
+// vet:borrow path
+func osRmdir(path *byte) int {
+	name, e := widePath(path)
+	if e != 0 {
+		return e
+	}
+	if winRemoveDirectory(name) == 0 {
+		if e = errno(); e == errorDirectory {
+			e = ENOTDIR
+		}
+	}
+	osFree(unsafe.Pointer(name))
+	return e
+}
+
+// osUnlink removes a file, also one that may only be read.
+//
+// vet:borrow path
+func osUnlink(path *byte) int {
+	name, e := widePath(path)
+	if e != 0 {
+		return e
+	}
+	if winDeleteFile(name) == 0 {
+		e = errno()
+		if e == EACCES {
+			a := winGetFileAttributes(name)
+			if a != invalidFileAttributes && a&fileAttributeReadonly != 0 && a&fileAttributeDirectory == 0 && winSetFileAttributes(name, a&^fileAttributeReadonly) != 0 {
+				if winDeleteFile(name) != 0 {
+					e = 0
+				}
+			}
+		}
+	}
+	osFree(unsafe.Pointer(name))
+	return e
+}
+
+// widePaths is widePath for the two paths of a call.
+//
+// vet:borrow a
+// vet:borrow b
+func widePaths(a, b *byte) (first, second *uint16, err int) {
+	first, err = widePath(a)
+	if err != 0 {
+		return nil, nil, err
+	}
+	second, err = widePath(b)
+	if err != 0 {
+		osFree(unsafe.Pointer(first))
+		return nil, nil, err
+	}
+	return first, second, 0
+}
+
+// vet:borrow from
+// vet:borrow to
+func osRename(from, to *byte) int {
+	old, name, e := widePaths(from, to)
+	if e != 0 {
+		return e
+	}
+	if winMoveFile(old, name, movefileReplaceExisting) == 0 {
+		e = errno()
+	}
+	osFree(unsafe.Pointer(old))
+	osFree(unsafe.Pointer(name))
+	return e
+}
+
+// vet:borrow from
+// vet:borrow to
+func osLink(from, to *byte) int {
+	old, name, e := widePaths(from, to)
+	if e != 0 {
+		return e
+	}
+	if winCreateHardLink(name, old, nil) == 0 {
+		e = errno()
+	}
+	osFree(unsafe.Pointer(old))
+	osFree(unsafe.Pointer(name))
+	return e
+}
+
+// volumeUnits returns how many units of the path at p are its volume: C: or
+// \\host\share.
+//
+// vet:borrow p
+func volumeUnits(p *uint16, n int) int {
+	if n >= 2 && unitAt(p, 1) == ':' {
+		return 2
+	}
+	if n < 2 || !isSeparator(unitAt(p, 0)) || !isSeparator(unitAt(p, 1)) {
+		return 0
+	}
+	parts := 0
+	for i := 2; i < n; i++ {
+		if isSeparator(unitAt(p, i)) {
+			if parts++; parts == 2 {
+				return i
+			}
+		}
+	}
+	return n
+}
+
+// osSymlink makes a link. A link of Windows says whether it is one to a directory,
+// so the file that it names is looked at; one that is not there is no directory.
+// Slashes have no meaning in a link and become backslashes.
+//
+// vet:borrow target
+// vet:borrow link
+func osSymlink(target, link *byte) int {
+	name, e := widePath(link)
+	if e != 0 {
+		return e
+	}
+	// The directory of the link, with its separator: the target is looked for there.
+	text := wide(link)
+	if text == nil {
+		osFree(unsafe.Pointer(name))
+		return ENOENT
+	}
+	n := UTF16Len(text)
+	base := n
+	for base > 0 && !isSeparator(unitAt(text, base-1)) && !(base == 2 && unitAt(text, 1) == ':') {
+		base--
+	}
+	e = makeSymlink(target, name, text, base, volumeUnits(text, n))
+	osFree(unsafe.Pointer(text))
+	osFree(unsafe.Pointer(name))
+	return e
+}
+
+// makeSymlink makes the link name. The first units of dir are the directory that a
+// relative target starts at, and the volume of one that starts with a separator.
+//
+// vet:borrow target
+// vet:borrow name
+// vet:borrow dir
+func makeSymlink(target *byte, name, dir *uint16, base, volume int) int {
+	to := wide(target)
+	if to == nil {
+		return errno()
+	}
+	n := UTF16Len(to)
+	for i := 0; i < n; i++ {
+		if unitAt(to, i) == '/' {
+			putUnit(to, i, '\\')
+		}
+	}
+	flags := uint32(symbolicLinkFlagAllowUnprivilegedCreate)
+	if isDirectoryFrom(to, n, dir, base, volume) {
+		flags |= symbolicLinkFlagDirectory
+	}
+	e := 0
+	if winCreateSymbolicLink(name, to, flags) == 0 {
+		// Windows before the version 1703 does not know the first flag.
+		if winCreateSymbolicLink(name, to, flags&^symbolicLinkFlagAllowUnprivilegedCreate) == 0 {
+			e = errno()
+		}
+	}
+	osFree(unsafe.Pointer(to))
+	return e
+}
+
+// isDirectoryFrom reports whether the n units at to are the path of a directory, for
+// a link in the directory dir.
+//
+// vet:borrow to
+// vet:borrow dir
+func isDirectoryFrom(to *uint16, n int, dir *uint16, base, volume int) bool {
+	front := base
+	if volumeUnits(to, n) > 0 {
+		front = 0
+	} else if n > 0 && isSeparator(unitAt(to, 0)) {
+		front = volume
+	}
+	path := (*uint16)(osAlloc(uintptr(2*(front+n+1)), 2))
+	if path == nil {
+		return false
+	}
+	memMove(unsafe.Pointer(path), unsafe.Pointer(dir), uintptr(2*front))
+	memMove(unsafe.Add(unsafe.Pointer(path), 2*front), unsafe.Pointer(to), uintptr(2*n))
+	path, e := longPath(path)
+	if e != 0 {
+		return false
+	}
+	a := winGetFileAttributes(path)
+	osFree(unsafe.Pointer(path))
+	return a != invalidFileAttributes && a&fileAttributeDirectory != 0
+}
+
+// openToAsk opens the file at name to ask about it: with follow the one that a
+// link names, and the link itself otherwise.
+//
+// vet:borrow name
+func openToAsk(name *uint16, access uint32, follow bool) uintptr {
+	flags := uint32(fileFlagBackupSemantics)
+	if !follow {
+		flags |= fileFlagOpenReparsePoint
+	}
+	return winCreateFile(name, access, fileShareRead|fileShareWrite|fileShareDelete, nil, openExisting, flags, 0)
+}
+
+// osReadlink writes what the link at path says into the n bytes at buf, and returns
+// how many bytes it wrote: n when there may be more.
+//
+// vet:borrow path
+// vet:borrow buf
+func osReadlink(path, buf *byte, n int) (int, int) {
+	name, e := widePath(path)
+	if e != 0 {
+		return 0, e
+	}
+	h := openToAsk(name, 0, false)
+	if h == invalidHandle {
+		e = errno()
+	}
+	osFree(unsafe.Pointer(name))
+	if e != 0 {
+		return 0, e
+	}
+	got, e := readLink(h, buf, n)
+	winCloseHandle(h)
+	return got, e
+}
+
+// readLink is osReadlink for the open link h. A mount point is a link too.
+//
+// vet:borrow buf
+func readLink(h uintptr, buf *byte, n int) (int, int) {
+	var data [2048]uint64 // MAXIMUM_REPARSE_DATA_BUFFER_SIZE bytes
+	var done uint32
+	if winDeviceIoControl(h, fsctlGetReparsePoint, nil, 0, unsafe.Pointer(&data), uint32(unsafe.Sizeof(data)), &done, nil) == 0 {
+		return 0, errno()
+	}
+	head := (*linkData)(unsafe.Pointer(&data))
+	names := unsafe.Sizeof(linkData{})
+	relative := head.flags&symlinkFlagRelative != 0
+	switch head.tag {
+	case ioReparseTagSymlink:
+	case ioReparseTagMountPoint:
+		names -= unsafe.Sizeof(head.flags)
+		relative = false
+	default:
+		return 0, ENOENT // it is a reparse point of another kind, and no link
+	}
+	p := (*uint16)(unsafe.Add(unsafe.Pointer(&data), names+uintptr(head.substituteOffset)))
+	size := int(head.substituteLength) / 2
+	if !relative && size >= 4 && unitAt(p, 0) == '\\' && unitAt(p, 1) == '?' && unitAt(p, 2) == '?' && unitAt(p, 3) == '\\' {
+		// The kernel's name of a path, \??\, which no other call takes.
+		skip := 0
+		switch {
+		case size >= 6 && unitAt(p, 5) == ':': // \??\C:\dir
+			skip = 4
+		case size >= 8 && unitAt(p, 4) == 'U' && unitAt(p, 5) == 'N' && unitAt(p, 6) == 'C' && unitAt(p, 7) == '\\': // \??\UNC\host\share
+			skip = 6
+			putUnit(p, skip, '\\')
+		default: // \??\Volume{...}\
+			putUnit(p, 1, '\\')
+		}
+		p, size = (*uint16)(unsafe.Add(unsafe.Pointer(p), 2*skip)), size-skip
+	}
+	return min(UTF16To(p, size, buf, n), n), 0
+}
+
+// osGetcwd writes the path of the current directory into the n bytes at buf, with a
+// zero behind it, and returns its length.
+//
+// vet:borrow buf
+func osGetcwd(buf *byte, n int) (int, int) {
+	size := winGetCurrentDirectory(0, nil)
+	for {
+		name := (*uint16)(osAlloc(uintptr(2*(size+1)), 2))
+		if name == nil {
+			return 0, errno()
+		}
+		got := winGetCurrentDirectory(size, name)
+		if got >= size && got != 0 { // another thread has changed it to a longer one
+			osFree(unsafe.Pointer(name))
+			size = got
+			continue
+		}
+		length, e := 0, 0
+		if got == 0 {
+			e = errno()
+		} else if length = UTF16To(name, int(got), buf, n); length >= n {
+			length, e = 0, ERANGE
+		} else {
+			*(*byte)(unsafe.Add(unsafe.Pointer(buf), length)) = 0
+		}
+		osFree(unsafe.Pointer(name))
+		return length, e
+	}
+}
+
+// vet:borrow path
+func osChdir(path *byte) int {
+	if *path == 0 {
+		return ENOENT
+	}
+	name := wide(path)
+	if name == nil {
+		return errno()
+	}
+	e := 0
+	if winSetCurrentDirectory(name) == 0 {
+		if e = errno(); e == errorDirectory {
+			e = ENOTDIR
+		}
+	}
+	osFree(unsafe.Pointer(name))
+	return e
+}
+
+func osFchdir(fd int32) int {
+	name, e := finalPath(handleOf(fd))
+	if e != 0 {
+		return e
+	}
+	// Windows gives the path with \\?\, which would stay in the name of the current
+	// directory.
+	from := name
+	if unitAt(name, 5) == ':' {
+		from = (*uint16)(unsafe.Add(unsafe.Pointer(name), 2*4))
+	} else if unitAt(name, 7) == '\\' { // \\?\UNC\host\share
+		from = (*uint16)(unsafe.Add(unsafe.Pointer(name), 2*6))
+		putUnit(from, 0, '\\')
+	}
+	if winSetCurrentDirectory(from) == 0 {
+		if e = errno(); e == errorDirectory {
+			e = ENOTDIR
+		}
+	}
+	osFree(unsafe.Pointer(name))
+	return e
+}
+
+// finalPath returns the path of the open file h, a block of osAlloc, which starts
+// with \\?\.
+func finalPath(h uintptr) (name *uint16, err int) {
+	size := winGetFinalPathName(h, nil, 0, 0)
+	for {
+		if size == 0 {
+			return nil, errno()
+		}
+		name = (*uint16)(osAlloc(uintptr(2*(size+8)), 2))
+		if name == nil {
+			return nil, errno()
+		}
+		got := winGetFinalPathName(h, name, size+1, 0)
+		if got != 0 && got <= size {
+			return name, 0
+		}
+		e := errno()
+		osFree(unsafe.Pointer(name))
+		if got == 0 {
+			return nil, e
+		}
+		size = got
+	}
+}
+
+func truncate(h uintptr, size int64) int {
+	if winSetFileInformation(h, fileEndOfFileInfo, unsafe.Pointer(&size), 8) == 0 {
+		return errno()
+	}
+	return 0
+}
+
+func osFtruncate(fd int32, size int64) int { return truncate(handleOf(fd), size) }
+
+// vet:borrow path
+func osTruncate(path *byte, size int64) int {
+	fd, e := osOpen(path, O_WRONLY|O_CLOEXEC, 0666)
+	if e != 0 {
+		return e
+	}
+	e = osFtruncate(fd, size)
+	osClose(fd)
+	return e
+}
+
+func osFsync(fd int32) int {
+	if winFlushFileBuffers(handleOf(fd)) == 0 {
+		return errno()
+	}
+	return 0
+}
+
+// withMode returns the attributes of a file that gets the permissions mode: Windows
+// knows of them only whether the file may be written.
+func withMode(attributes, mode uint32) uint32 {
+	if mode&0200 != 0 {
+		return attributes &^ fileAttributeReadonly
+	}
+	return attributes | fileAttributeReadonly
+}
+
+// vet:borrow path
+func osChmod(path *byte, mode uint32) int {
+	name, e := widePath(path)
+	if e != 0 {
+		return e
+	}
+	a := winGetFileAttributes(name)
+	if a == invalidFileAttributes || winSetFileAttributes(name, withMode(a, mode)) == 0 {
+		e = errno()
+	}
+	osFree(unsafe.Pointer(name))
+	return e
+}
+
+func osFchmod(fd int32, mode uint32) int { return chmodHandle(handleOf(fd), mode) }
+
+func chmodHandle(h uintptr, mode uint32) int {
+	var info fileInformation
+	if winGetFileInformation(h, &info) == 0 {
+		return errno()
+	}
+	a := withMode(info.attributes, mode)
+	if a == info.attributes {
+		return 0
+	}
+	basic := basicInformation{attributes: a}
+	if winSetFileInformation(h, fileBasicInfo, unsafe.Pointer(&basic), uint32(unsafe.Sizeof(basic))) == 0 {
+		return errno()
+	}
+	return 0
+}
+
+// A file of Windows has no owner by a number.
+
+// vet:borrow path
+func osChown(path *byte, uid, gid int32, follow bool) int { return EWINDOWS }
+
+func osFchown(fd, uid, gid int32) int { return EWINDOWS }
+
+// vet:borrow path
+// vet:borrow times
+func osUtimes(path *byte, times *[4]int64) int {
+	name, e := widePath(path)
+	if e != 0 {
+		return e
+	}
+	h := winCreateFile(name, fileWriteAttributes, fileShareWrite, nil, openExisting, fileFlagBackupSemantics, 0)
+	if h == invalidHandle {
+		e = errno()
+	}
+	osFree(unsafe.Pointer(name))
+	if e != 0 {
+		return e
+	}
+	e = setTimes(h, times)
+	winCloseHandle(h)
+	return e
+}
+
+// vet:borrow times
+func setTimes(h uintptr, times *[4]int64) int {
+	var a, w filetime
+	var accessed, written *filetime
+	if times[1] != UTIME_OMIT {
+		a = filetimeOf(times[0], times[1])
+		accessed = &a
+	}
+	if times[3] != UTIME_OMIT {
+		w = filetimeOf(times[2], times[3])
+		written = &w
+	}
+	if winSetFileTime(h, nil, accessed, written) == 0 {
+		return errno()
+	}
+	return 0
+}
+
+// filetimeOf returns the time that is sec seconds and nsec nanoseconds after the
+// start of 1970.
+func filetimeOf(sec, nsec int64) filetime {
+	steps := uint64(sec*10000000 + nsec/100 + unixStart)
+	return filetime{low: uint32(steps), high: uint32(steps >> 32)}
+}
+
+func osGetpid() int { return int(winGetCurrentProcessId()) }
+
+// isSurrogate reports whether a reparse point with the tag stands for another name:
+// a symbolic link and a mount point do.
+func isSurrogate(tag uint32) bool { return tag&0x20000000 != 0 }
+
+// reparseTag returns the kind of the reparse point that is open as h, 0 where the
+// file system does not say it.
+func reparseTag(h uintptr) uint32 {
+	var tag attributeTag
+	if winGetFileInformationEx(h, fileAttributeTagInfo, unsafe.Pointer(&tag), uint32(unsafe.Sizeof(tag))) == 0 {
+		return 0
+	}
+	return tag.tag
+}
+
+// modeOf returns the mode of a file on a disk, as Go makes it of the attributes: a
+// file is for everybody, and written by everybody or nobody. The type is 0 for a
+// reparse point of a kind that has no name on Unix.
+func modeOf(attributes, tag uint32) uint32 {
+	mode := uint32(0666)
+	if attributes&fileAttributeReadonly != 0 {
+		mode = 0444
+	}
+	if attributes&fileAttributeReparsePoint != 0 {
+		switch tag {
+		case ioReparseTagSymlink:
+			return mode | S_IFLNK
+		case ioReparseTagAfUnix:
+			return mode | S_IFSOCK
+		case ioReparseTagDedup: // a file whose blocks the server keeps once for many
+		default:
+			if attributes&fileAttributeDirectory != 0 && !isSurrogate(tag) {
+				return mode | 0111 | S_IFDIR
+			}
+			return mode
+		}
+	}
+	if attributes&fileAttributeDirectory != 0 {
+		return mode | 0111 | S_IFDIR
+	}
+	return mode | S_IFREG
+}
+
+// fillStat writes what the system said of a file into st.
+//
+// vet:borrow st
+// vet:borrow info
+func fillStat(st *FileStat, info *fileInformation, tag uint32) {
+	*st = FileStat{Mode: modeOf(info.attributes, tag), Blksize: 4096}
+	st.Size = int64(info.sizeHigh)<<32 | int64(info.sizeLow)
+	if info.attributes&fileAttributeDirectory != 0 && st.Mode&S_IFMT == S_IFLNK {
+		st.Rdev = 1 // the link says that it is one to a directory
+	}
+	st.Blocks = (st.Size + 511) / 512
+	st.Nlink = uint64(info.links)
+	st.Dev = uint64(info.volume)
+	st.Ino = uint64(info.indexHigh)<<32 | uint64(info.indexLow)
+	var nsec int32
+	st.AtimeSec, nsec = unixTime(&info.accessed)
+	st.AtimeNsec = int64(nsec)
+	st.MtimeSec, nsec = unixTime(&info.written)
+	st.MtimeNsec = int64(nsec)
+	st.CtimeSec, st.CtimeNsec = st.MtimeSec, st.MtimeNsec
+}
+
+// statHandle asks about the open file h.
+//
+// vet:borrow st
+func statHandle(h uintptr, st *FileStat) int {
+	switch winGetFileType(h) {
+	case fileTypePipe:
+		*st = FileStat{Mode: S_IFIFO | 0666}
+		return 0
+	case fileTypeChar:
+		*st = FileStat{Mode: S_IFCHR | 0666}
+		return 0
+	}
+	var info fileInformation
+	if winGetFileInformation(h, &info) == 0 {
+		return errno()
+	}
+	tag := uint32(0)
+	if info.attributes&fileAttributeReparsePoint != 0 {
+		tag = reparseTag(h)
+	}
+	fillStat(st, &info, tag)
+	return 0
+}
+
+// osStat asks about the file at path: about the one that a link names with follow,
+// and with a separator at the end of the path.
+//
+// vet:borrow path
+// vet:borrow st
+func osStat(path *byte, follow bool, st *FileStat) int {
+	name, e := widePath(path)
+	if e != 0 {
+		return e
+	}
+	e = statName(name, follow || isSeparator(unitAt(name, UTF16Len(name)-1)), st)
+	osFree(unsafe.Pointer(name))
+	return e
+}
+
+// vet:borrow name
+// vet:borrow st
+func statName(name *uint16, follow bool, st *FileStat) int {
+	h := openToAsk(name, 0, false)
+	if h == invalidHandle && errno() == errorInvalidParameter {
+		h = openToAsk(name, genericRead, false) // a console
+	}
+	if h == invalidHandle {
+		// The system keeps some files for itself, C:\pagefile.sys, whose
+		// directory still has what it says of them.
+		e := errno()
+		var data findData
+		if e != errorSharingViolation {
+			return e
+		}
+		search := winFindFirstFile(name, &data)
+		if search == invalidHandle {
+			return errno()
+		}
+		winFindClose(search)
+		if data.attributes&fileAttributeReparsePoint != 0 {
+			return e
+		}
+		info := fileInformation{attributes: data.attributes, created: data.created, accessed: data.accessed, written: data.written, sizeHigh: data.sizeHigh, sizeLow: data.sizeLow, links: 1}
+		fillStat(st, &info, 0)
+		return 0
+	}
+	e := statHandle(h, st)
+	// Only a name for another file is followed: a link, or a mount point.
+	again := follow && e == 0 && (st.Mode&S_IFMT == S_IFLNK || st.Mode&S_IFMT == 0 && isSurrogate(reparseTag(h)))
+	winCloseHandle(h)
+	if !again {
+		return e
+	}
+	if h = openToAsk(name, 0, true); h == invalidHandle {
+		return errno()
+	}
+	e = statHandle(h, st)
+	winCloseHandle(h)
+	return e
+}
+
+// vet:borrow st
+func osFstat(fd int32, st *FileStat) int { return statHandle(handleOf(fd), st) }
+
+// Directories. Windows gives the entries of a directory in its own form with names
+// of UTF-16; osGetdents writes them into the buffer of the caller in the form of a
+// direntHead with the name behind it. The system remembers where the reading of the
+// open directory stands, and can only be told to start again: so a caller that wants
+// n entries gets no more than n when its buffer has DirRoom(n) bytes.
+
+// A direntHead is what osGetdents writes in front of the name of an entry.
+type direntHead struct {
+	size uint16 // to the next entry, a multiple of 4
+	name uint16 // the length of the name in bytes
+	kind uint8  // DT_...
+}
+
+const (
+	direntHeadSize = 8
+	// The least and the most that an entry takes: a name has 1 to 255 units, and
+	// each of them is at most 3 bytes.
+	leastEntry = 72 // of Windows
+	mostEntry  = 68 + 2*255 + 6
+	mostDirent = direntHeadSize + 3*255 + 3
+	dirBuffer  = 8192 // the bytes that a caller without a number gives, at most
+	fewEntries = mostEntry/leastEntry + 1
+)
+
+// DirRoom returns with how many bytes DirRead reads n entries at most, for a program
+// that has read enough then; it is never more than 8192.
+func DirRoom(n int) int {
+	switch {
+	case n < fewEntries: // one at a time
+		return mostDirent
+	case n >= dirBuffer/(leastEntry*3/2):
+		return dirBuffer
+	}
+	return n * leastEntry * 3 / 2
+}
+
+// vet:borrow status
+//
+//vare:import ntdll.dll NtQueryDirectoryFile
+func ntQueryDirectoryFile(h, event uintptr, routine, argument unsafe.Pointer, status *ioStatus, p unsafe.Pointer, n uint32, class uint32, single byte, pattern unsafe.Pointer, restart byte) uint32
+
+const (
+	fileFullDirectoryInformation = 2
+	statusNoMoreFiles            = 0x80000006
+	statusNoSuchFile             = 0xc000000f
+)
+
+// osGetdents reads entries of the open directory fd into the n bytes at buf, which
+// are mostDirent at least, and returns how many bytes it wrote: 0 at the end.
+func osGetdents(fd int32, buf unsafe.Pointer, n int) (int, int) {
+	if n < mostDirent {
+		return 0, EINVAL
+	}
+	// An entry takes at most 3/2 times as much in the form of osGetdents.
+	var data [dirBuffer / 3 * 2 / 8]uint64
+	room, single := min(n/3*2, int(unsafe.Sizeof(data)))&^7, byte(0)
+	if room < fewEntries*leastEntry {
+		room, single = mostEntry&^7+8, 1
+	}
+	restart := byte(0)
+	if forgetRestart(fd) {
+		restart = 1
+	}
+	var status ioStatus
+	s := ntQueryDirectoryFile(handleOf(fd), 0, nil, nil, &status, unsafe.Pointer(&data), uint32(room), fileFullDirectoryInformation, single, nil, restart)
+	switch {
+	case s == statusNoMoreFiles || s == statusNoSuchFile:
+		return 0, 0 // an empty root of a disk says the second
+	case s >= 0x80000000:
+		var info fileInformation
+		if winGetFileInformation(handleOf(fd), &info) != 0 && info.attributes&fileAttributeDirectory == 0 {
+			return 0, ENOTDIR
+		}
+		return 0, statusErrno(s)
+	}
+	done := 0
+	for at := unsafe.Pointer(&data); ; {
+		entry := (*directoryEntry)(at)
+		name := (*uint16)(unsafe.Add(at, unsafe.Offsetof(entry.tag)+4))
+		out := (*direntHead)(unsafe.Add(buf, done))
+		length := UTF16To(name, int(entry.nameLength/2), (*byte)(unsafe.Add(buf, done+direntHeadSize)), n-done-direntHeadSize)
+		size := (direntHeadSize + length + 3) &^ 3
+		*out = direntHead{size: uint16(size), name: uint16(length), kind: direntKind(entry.attributes, entry.tag)}
+		done += size
+		if entry.next == 0 {
+			return done, 0
+		}
+		at = unsafe.Add(at, entry.next)
+	}
+}
+
+// direntKind returns the type of an entry.
+func direntKind(attributes, tag uint32) uint8 {
+	switch modeOf(attributes, tag) & S_IFMT {
+	case S_IFDIR:
+		return DT_DIR
+	case S_IFREG:
+		return DT_REG
+	case S_IFLNK:
+		return DT_LNK
+	case S_IFSOCK:
+		return DT_SOCK
+	}
+	return DT_UNKNOWN
+}
+
+// DirentAt reads the entry that starts at buf[at], which DirRead wrote,
+// and returns where the next one starts: len(buf) after the last. Windows does not
+// say the number of the file, so Ino is 1.
+func DirentAt(buf []byte, at int) (d Dirent, next int) {
+	head := (*direntHead)(unsafe.Pointer(&buf[at]))
+	d = Dirent{Ino: 1, Type: head.kind}
+	if head.name > 0 {
+		d.Name = unsafe.String(&buf[at+direntHeadSize], int(head.name))
+	}
+	return d, min(at+int(head.size), len(buf))
+}
+
+// A restart is a directory whose next read starts at its first entry again. There is
+// one between the call of osSeek and the read, or the close.
+type restart struct {
+	fd   int32
+	next *restart
+}
+
+var (
+	restartLock  uintptr
+	restarts     *restart
+	restartCount uint32 // how many restarts has, to be read without the lock
+)
+
+// askRestart lets the next read of the directory fd start again.
+func askRestart(fd int32) int {
+	forgetRestart(fd)
+	r := (*restart)(osAlloc(unsafe.Sizeof(restart{}), unsafe.Alignof(restart{})))
+	if r == nil {
+		return errno()
+	}
+	r.fd = fd
+	winAcquireLock(unsafe.Pointer(&restartLock))
+	r.next = restarts
+	restarts = r
+	atomicStoreUint32(&restartCount, restartCount+1)
+	winReleaseLock(unsafe.Pointer(&restartLock))
+	return 0
+}
+
+// forgetRestart reports whether the next read of fd was to start again, and forgets
+// it.
+func forgetRestart(fd int32) bool {
+	if fd&onDisk == 0 || atomicLoadUint32(&restartCount) == 0 {
+		return false
+	}
+	var found *restart
+	winAcquireLock(unsafe.Pointer(&restartLock))
+	for at := &restarts; *at != nil; at = &(*at).next {
+		if (*at).fd == fd {
+			found = *at
+			*at = found.next
+			atomicStoreUint32(&restartCount, restartCount-1)
+			break
+		}
+	}
+	winReleaseLock(unsafe.Pointer(&restartLock))
+	osFree(unsafe.Pointer(found))
+	return found != nil
+}

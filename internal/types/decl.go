@@ -60,7 +60,7 @@ func (check *Checker) collectInit(obj *Func, info *declInfo) {
 	}
 	// The program calls it at its start and from nowhere else: no directive
 	// that says who else calls it.
-	for _, name := range []string{"export", "extern", "variadic", "caller", "startup", "panic", "noreturn", "stack"} {
+	for _, name := range []string{"export", "extern", "variadic", "import", "caller", "startup", "panic", "noreturn", "stack"} {
 		if dir := directive(info.directives, name); dir != nil {
 			check.errorf(d.Name.Pos(), "func init cannot have //vare:%s", name)
 			return
@@ -671,9 +671,14 @@ func (check *Checker) funcDecl(obj *Func, d *declInfo) {
 			check.unusedTags(sig)
 		})
 	}
-	switch dir := directive(d.directives, "extern"); {
+	dir, imported := directive(d.directives, "extern"), directive(d.directives, "import")
+	switch {
+	case dir != nil && imported != nil:
+		check.errorf(fdecl.Name.Pos(), "the function %s has //vare:extern and //vare:import: it comes from one place", obj.name)
 	case dir != nil:
 		check.externDecl(obj, fdecl, sig, dir)
+	case imported != nil:
+		check.importedDecl(obj, fdecl, sig, imported)
 	case fdecl.Body == nil:
 		check.errorf(fdecl.Name.Pos(), "missing function body (a function without a body needs //vare:extern)")
 	}
@@ -682,7 +687,11 @@ func (check *Checker) funcDecl(obj *Func, d *declInfo) {
 	}
 	if dir := directive(d.directives, "export"); dir != nil {
 		if obj.extern != "" {
-			check.errorf(fdecl.Name.Pos(), "the function %s has //vare:extern and //vare:export: it is written in one place", obj.name)
+			name := "extern"
+			if imported != nil {
+				name = "import"
+			}
+			check.errorf(fdecl.Name.Pos(), "the function %s has //vare:%s and //vare:export: it is written in one place", obj.name, name)
 		} else {
 			check.exportDecl(obj, fdecl, sig, dir)
 		}

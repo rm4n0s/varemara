@@ -579,7 +579,10 @@ func TestVaremaraDeepValues(t *testing.T) {
 	in := func(like any, data unsafe.Pointer) any {
 		return runtime.InterfaceOf(new(runtime.Itab, arena), runtime.TypeOf(like), data)
 	}
-	const levels = 9999
+	levels := 9999
+	if unsafe.Sizeof(0) == 4 {
+		levels = 999 // the deepest JSON in a module of WebAssembly
+	}
 	for _, tt := range [...]struct {
 		name, open, close string
 	}{

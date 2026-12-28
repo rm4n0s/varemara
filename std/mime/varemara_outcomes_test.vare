@@ -1,5 +1,7 @@
 // Who opened, read and closed what files, over whole routes (SPEC §17.5). Written for Varemara.
 
+//vare:build unix
+
 package mime
 
 import (

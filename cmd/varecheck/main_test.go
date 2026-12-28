@@ -31,8 +31,8 @@ func TestRun(t *testing.T) {
 		err  string
 	}{
 		{"the version", []string{"-version"}, 0, "varecheck " + Version + "\n", ""},
-		{"a file", []string{"-lowered", good}, 0, "5 functions, 10 tables of data, 1 entry\n", ""},
-		{"a damaged file", []string{"-lowered", bad}, 2, "", bad + ": line 94: the function has no variable with the name: name j"},
+		{"a file", []string{"-lowered", good}, 0, "6 functions, 10 tables of data, 1 entry\n", ""},
+		{"a damaged file", []string{"-lowered", bad}, 2, "", bad + ": line 95: the function has no variable with the name: name j"},
 		{"no such file", []string{"-lowered", bad + "x"}, 2, "", "no such file or directory"},
 		{"a program that is none", []string{"-lowered", good, "-native", good}, 2, "", good + ": bad magic number"},
 		{"no such program", []string{"-lowered", good, "-native", bad + "x"}, 2, "", "no such file or directory"},

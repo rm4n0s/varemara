@@ -37,6 +37,7 @@ type T struct {
 	heap     mem.Allocator    // where the tracker of the test takes its memory; nil for the heap (leak.vare)
 	out      buffer           // the lines of Errorf and Logf, and the reports of the tests that Run started
 	jump     runtime.JumpBuf  // where FailNow goes back to
+	parent   *T               // the test that started this one with Run; nil for a test of the package
 	evidence *runtime.TestRun // the run in the stream of evidence (evidence.vare); nil without it
 	cases    [dynamic][]byte  // the full names of the cases that Run started, with evidence: the memory of each is the heap's
 }
@@ -62,6 +63,9 @@ func (t *T) Fail() { t.failed = true }
 func (t *T) FailNow() {
 	t.failed = true
 	t.gaveUp = true
+	if alone {
+		t.endAlone()
+	}
 	runtime.Jump(&t.jump, 1)
 }
 
@@ -137,7 +141,7 @@ func (t *T) Fatal(args ...any) {
 // vet:borrow name
 func (t *T) Run(name string, f func(t *T)) bool {
 	full := subName(t.name, name)
-	sub := T{name: unsafe.String(&full[0], len(full)), depth: t.depth + 1, verbose: t.verbose}
+	sub := T{name: unsafe.String(&full[0], len(full)), depth: t.depth + 1, verbose: t.verbose, parent: t}
 	sub.out.init()
 	sub.evidence = t.startCase(sub.name)
 	if sub.verbose {
@@ -397,7 +401,8 @@ func (t *T) endLine(at int) {
 // when one failed. The function main that the compiler writes for
 // "varemara test" calls it. The arguments of the program choose: "-v"
 // reports every test, "-run text" runs the tests that have the text in
-// their name, "-no-leak-check" runs the tests with the memory of the
+// their name, "-skip names" leaves out those whose name stands in the list, with commas
+// between the names, "-no-leak-check" runs the tests with the memory of the
 // program, without looking for leaks, "-mem-history n" keeps the last n
 // releases of each test and explains a free of an address that is no block
 // (leak.vare), and "-no-ledger" does not ask
@@ -410,7 +415,9 @@ func (t *T) endLine(at int) {
 // pprof (SPEC §25.6): a program that was not built for it fails. "-memprofile
 // file" writes the memory that the tests left behind, with the routes that
 // allocated it, in the same format when the tests have ended; it needs the leak
-// check.
+// check. "-list-tests", "-one n" and "-untested tags" are for a target whose
+// programs cannot jump out of a function, where every test runs in a program of its
+// own (one.vare).
 //
 // vet:borrow pkg
 // vet:borrow tests
@@ -421,12 +428,15 @@ func Main(pkg string, tests []Test) {
 	history := 0
 	badHistory := ""
 	only := ""
+	skip := ""
 	pattern := ""
 	host := ""
 	profile := ""
 	memProfile := ""
 	withBench := false
 	listFuzz := false
+	listTests := false
+	one := -1
 	bench := benchState{procs: 1, time: 1e9}
 	for i := 1; i < runtime.NumArgs(); i++ {
 		switch runtime.Arg(i) {
@@ -446,6 +456,9 @@ func Main(pkg string, tests []Test) {
 		case "-run":
 			i++
 			only = runtime.Arg(i)
+		case "-skip":
+			i++
+			skip = runtime.Arg(i)
 		case "-bench":
 			i++
 			withBench = true
@@ -459,6 +472,15 @@ func Main(pkg string, tests []Test) {
 		case "-bench-host":
 			i++
 			host = runtime.Arg(i)
+		case "-list-tests":
+			listTests = true
+		case "-one":
+			i++
+			one = int(number(runtime.Arg(i)))
+			alone = true
+		case "-untested":
+			i++
+			listUntested(runtime.Arg(i))
 		case "-fuzz-list":
 			listFuzz = true
 		case "-cpuprofile":
@@ -494,7 +516,7 @@ func Main(pkg string, tests []Test) {
 	// The ledger asks about every tag of the package: it is kept only
 	// when all the tests run.
 	var tags ledger
-	if only != "" {
+	if only != "" || skip != "" {
 		withLedger = false
 	}
 	if withLedger {
@@ -526,6 +548,11 @@ func Main(pkg string, tests []Test) {
 		out.flush()
 		out.free()
 		runtime.Exit(1)
+	}
+	// "varemara test" for WebAssembly starts the program once for each test (one.vare).
+	if listTests {
+		listNames(pkg, tests, only, skip)
+		endOne(&tags, withLedger, false)
 	}
 	profiling := false
 	if profile != "" {
@@ -565,7 +592,7 @@ func Main(pkg string, tests []Test) {
 	}
 	for i := range tests {
 		test := &tests[i]
-		if !contains(test.Name, only) {
+		if !contains(test.Name, only) || listed(test.Name, skip) || one >= 0 && i != one {
 			continue
 		}
 		ran++
@@ -595,6 +622,9 @@ func Main(pkg string, tests []Test) {
 			out.flush()
 		}
 		t.out.free()
+	}
+	if one >= 0 {
+		endOne(&tags, withLedger, failed)
 	}
 	if ran == 0 && !withBench {
 		out.text("testing: warning: no tests to run\n")
@@ -647,6 +677,23 @@ func Main(pkg string, tests []Test) {
 		runtime.Exit(1)
 	}
 	runtime.Exit(0)
+}
+
+// listed reports whether name is one of the names, which have commas between them.
+//
+// vet:borrow name
+// vet:borrow names
+func listed(name, names string) bool {
+	from := 0
+	for i := 0; i <= len(names); i++ {
+		if i == len(names) || names[i] == ',' {
+			if names[from:i] == name && name != "" {
+				return true
+			}
+			from = i + 1
+		}
+	}
+	return false
 }
 
 // contains reports whether part stands in s.

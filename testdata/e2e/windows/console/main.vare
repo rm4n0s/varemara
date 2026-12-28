@@ -1,0 +1,28 @@
+// A program for Windows that writes its arguments and a variable, all of it with letters
+// outside ASCII, and says which pages its console has (SPEC §23.2).
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+//vare:import kernel32.dll GetConsoleOutputCP
+func outputPage() uint32
+
+//vare:import kernel32.dll GetConsoleCP
+func inputPage() uint32
+
+func main() {
+	for i, arg := range os.Args[1:] {
+		fmt.Printf("%d %q\n", i, arg)
+	}
+	if err := os.Setenv("Größe", "ж 語"); err != nil {
+		panic(err.Message)
+	}
+	fmt.Println(os.Getenv("GRÖßE"))
+	// A program that a terminal runs has a console, whose pages are those of UTF-8.
+	if out, in := outputPage(), inputPage(); out != 0 {
+		fmt.Println("the pages of the console:", out, in)
+	}
+}

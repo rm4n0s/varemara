@@ -1,0 +1,435 @@
+// Copyright 2013 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/path/filepath/path_windows_test.go
+// and TestWindowsGlob of src/path/filepath/match_test.go.
+
+package filepath
+
+import (
+	"os"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestWindowsEvalSymlinks(t *testing.T) {
+	tmp := tempDir(t)
+	defer removeAll(t, tmp)
+	tmpDir := eval(t, tmp)
+
+	if len(tmpDir) < 3 {
+		t.Fatalf("tmpDir path %q is too short", tmpDir)
+	}
+	if tmpDir[1] != ':' {
+		t.Fatalf("tmpDir path %q must have drive letter in it", tmpDir)
+	}
+	test := evalSymlinksTest{"test/linkabswin", tmpDir[:3]}
+
+	// Create the symlink farm using relative paths.
+	for _, d := range evalSymlinksTestDirs {
+		path := simpleJoin(tmpDir, d.path)
+		if d.dest == "" {
+			mkdir(t, path)
+		} else {
+			symlink(t, d.dest, path)
+		}
+	}
+	path := simpleJoin(tmpDir, test.path)
+	symlink(t, test.dest, path)
+
+	testEvalSymlinks(t, path, test.dest)
+
+	testEvalSymlinksAfterChdir(t, path, ".", test.dest)
+
+	testEvalSymlinksAfterChdir(t,
+		path,
+		strings.Concat(context.temp, VolumeName(tmpDir), "."),
+		test.dest)
+
+	testEvalSymlinksAfterChdir(t,
+		simpleJoin(tmpDir, "test"),
+		simpleJoin("..", test.path),
+		test.dest)
+
+	testEvalSymlinksAfterChdir(t, tmpDir, test.path, test.dest)
+}
+
+// TestEvalSymlinksCanonicalNames verify that EvalSymlinks
+// returns "canonical" path names on windows.
+func TestEvalSymlinksCanonicalNames(t *testing.T) {
+	tmp := tempDir(t)
+	defer removeAll(t, tmp)
+	ctmp := eval(t, tmp)
+
+	for _, d := range []string{"test", "test/dir", "testing_long_dir", "TEST2"} {
+		dir := JoinIn(context.temp, ctmp, d)
+		mkdir(t, dir)
+		cname := eval(t, dir)
+		if dir != cname {
+			t.Errorf("EvalSymlinks(%q) returns %q, but should return %q", dir, cname, dir)
+			continue
+		}
+		// test non-canonical names
+		test := strings.ToUpper(dir, context.temp)
+		if p := eval(t, test); p != cname {
+			t.Errorf("EvalSymlinks(%q) returns %q, but should return %q", test, p, cname)
+			continue
+		}
+		// another test
+		test = strings.ToLower(dir, context.temp)
+		if p := eval(t, test); p != cname {
+			t.Errorf("EvalSymlinks(%q) returns %q, but should return %q", test, p, cname)
+			continue
+		}
+	}
+}
+
+func TestDriveLetterInEvalSymlinks(t *testing.T) {
+	wd, err := os.Getwd(context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(wd) < 3 {
+		t.Errorf("Current directory path %q is too short", wd)
+	}
+	flp := eval(t, strings.ToLower(wd, context.temp))
+	fup := eval(t, strings.ToUpper(wd, context.temp))
+	if flp != fup {
+		t.Errorf("Results of EvalSymlinks do not match: %q and %q", flp, fup)
+	}
+}
+
+func TestToNorm(t *testing.T) {
+	stubBase := func(path string) string cant {
+		vol := VolumeName(path)
+		path = path[len(vol):]
+
+		if strings.Contains(path, "/") {
+			t.Fatalf("invalid path is given to base: %s", path)
+		}
+
+		if path == "" || path == "." || path == `\` {
+			t.Fatalf("invalid path is given to base: %s", path)
+		}
+
+		i := strings.LastIndexByte(path, Separator)
+		if i == len(path)-1 { // trailing '\' is invalid
+			t.Fatalf("invalid path is given to base: %s", path)
+		}
+		return strings.ToUpper(path[i+1:])
+	}
+
+	// On this test, toNorm should be same as string.ToUpper(filepath.Clean(path)) except empty string.
+	tests := []struct {
+		arg  string
+		want string
+	}{
+		{"", ""},
+		{".", "."},
+		{"./foo/bar", `FOO\BAR`},
+		{"/", `\`},
+		{"/foo/bar", `\FOO\BAR`},
+		{"/foo/bar/baz/qux", `\FOO\BAR\BAZ\QUX`},
+		{"foo/bar", `FOO\BAR`},
+		{"C:/foo/bar", `C:\FOO\BAR`},
+		{"C:foo/bar", `C:FOO\BAR`},
+		{"c:/foo/bar", `C:\FOO\BAR`},
+		{"C:/foo/bar", `C:\FOO\BAR`},
+		{"C:/foo/bar/", `C:\FOO\BAR`},
+		{`C:\foo\bar`, `C:\FOO\BAR`},
+		{`C:\foo/bar\`, `C:\FOO\BAR`},
+		{"C:/ふー/バー", `C:\ふー\バー`},
+		// Not in Go's table.
+		{`..\..\foo`, `..\..\FOO`},
+		{`//host/share/foo`, `\\host\share\FOO`},
+	}
+
+	for _, test := range tests {
+		path := ""
+		if test.arg != "" {
+			path = Clean(test.arg, context.temp)
+		}
+		got, err := toNorm(path, stubBase, context.temp)
+		if err != nil {
+			t.Errorf("toNorm(%s) failed: %v\n", test.arg, err)
+		} else if got != test.want {
+			t.Errorf("toNorm(%s) returns %s, but %s expected\n", test.arg, got, test.want)
+		}
+	}
+
+	testsDir := []struct {
+		wd   string
+		arg  string
+		want string
+	}{
+		// test absolute paths
+		{".", `{{tmp}}\test\foo\bar`, `{{tmp}}\test\foo\bar`},
+		{".", `{{tmp}}\.\test/foo\bar`, `{{tmp}}\test\foo\bar`},
+		{".", `{{tmp}}\test\..\test\foo\bar`, `{{tmp}}\test\foo\bar`},
+		{".", `{{tmp}}\TEST\FOO\BAR`, `{{tmp}}\test\foo\bar`},
+
+		// test relative paths begin with drive letter
+		{`{{tmp}}\test`, `{{tmpvol}}.`, `{{tmpvol}}.`},
+		{`{{tmp}}\test`, `{{tmpvol}}..`, `{{tmpvol}}..`},
+		{`{{tmp}}\test`, `{{tmpvol}}foo\bar`, `{{tmpvol}}foo\bar`},
+		{`{{tmp}}\test`, `{{tmpvol}}.\foo\bar`, `{{tmpvol}}foo\bar`},
+		{`{{tmp}}\test`, `{{tmpvol}}foo\..\foo\bar`, `{{tmpvol}}foo\bar`},
+		{`{{tmp}}\test`, `{{tmpvol}}FOO\BAR`, `{{tmpvol}}foo\bar`},
+
+		// test relative paths begin with '\'
+		{"{{tmp}}", `{{tmpnovol}}\test\foo\bar`, `{{tmpnovol}}\test\foo\bar`},
+		{"{{tmp}}", `{{tmpnovol}}\.\test\foo\bar`, `{{tmpnovol}}\test\foo\bar`},
+		{"{{tmp}}", `{{tmpnovol}}\test\..\test\foo\bar`, `{{tmpnovol}}\test\foo\bar`},
+		{"{{tmp}}", `{{tmpnovol}}\TEST\FOO\BAR`, `{{tmpnovol}}\test\foo\bar`},
+
+		// test relative paths begin without '\'
+		{`{{tmp}}\test`, ".", `.`},
+		{`{{tmp}}\test`, "..", `..`},
+		{`{{tmp}}\test`, `foo\bar`, `foo\bar`},
+		{`{{tmp}}\test`, `.\foo\bar`, `foo\bar`},
+		{`{{tmp}}\test`, `foo\..\foo\bar`, `foo\bar`},
+		{`{{tmp}}\test`, `FOO\BAR`, `foo\bar`},
+
+		// test UNC paths
+		{".", `\\localhost\c$`, `\\localhost\c$`},
+	}
+
+	tmp := tempDir(t)
+	defer removeAll(t, tmp)
+	ctmp := eval(t, tmp)
+	mkdir(t, JoinIn(context.temp, ctmp, "test", "foo", "bar"))
+
+	old := chdir(t, ".")
+	defer chdir(t, old)
+
+	tmpVol := VolumeName(ctmp)
+	if len(tmpVol) != 2 {
+		t.Fatalf("unexpected temp volume name %q", tmpVol)
+	}
+	filled := func(s string) string {
+		s = strings.ReplaceAll(s, "{{tmp}}", ctmp, context.temp)
+		s = strings.ReplaceAll(s, "{{tmpvol}}", tmpVol, context.temp)
+		return strings.ReplaceAll(s, "{{tmpnovol}}", ctmp[len(tmpVol):], context.temp)
+	}
+	for _, test := range testsDir {
+		wd := old
+		if test.wd != "." {
+			wd = filled(test.wd)
+		}
+		chdir(t, wd)
+		arg := Clean(filled(test.arg), context.temp)
+		want := filled(test.want)
+		got, err := toNorm(arg, func(p string) string cant { return try normBase(p) }, context.temp)
+		if err != nil {
+			t.Errorf("toNorm(%s) failed: %v (wd=%s)\n", arg, err, wd)
+		} else if got != want {
+			t.Errorf("toNorm(%s) returns %s, but %s expected (wd=%s)\n", arg, got, want, wd)
+		}
+	}
+}
+
+// Go's TestUNC, that Glob does not run without an end, is TestGlobUNC of match_test.vare.
+
+func TestIssue52476(t *testing.T) {
+	tests := []struct {
+		lhs, rhs string
+		want     string
+	}{
+		{`..\.`, `C:`, `..\C:`},
+		{`..`, `C:`, `..\C:`},
+		{`.`, `:`, `.\:`},
+		{`.`, `C:`, `.\C:`},
+		{`.`, `C:/a/b/../c`, `.\C:\a\c`},
+		{`.`, `\C:`, `.\C:`},
+		{`C:\`, `.`, `C:\`},
+		{`C:\`, `C:\`, `C:\C:`},
+		{`C`, `:`, `C\:`},
+		{`\.`, `C:`, `\C:`},
+		{`\`, `C:`, `\C:`},
+	}
+
+	for _, test := range tests {
+		got := JoinIn(context.temp, test.lhs, test.rhs)
+		if got != test.want {
+			t.Errorf(`Join(%q, %q): got %q, want %q`, test.lhs, test.rhs, got, test.want)
+		}
+	}
+}
+
+func TestAbsWindows(t *testing.T) {
+	for _, test := range []struct {
+		path string
+		want string
+	}{
+		{`C:\foo`, `C:\foo`},
+		{`\\host\share\foo`, `\\host\share\foo`},
+		{`\\host`, `\\host`},
+		{`\\.\NUL`, `\\.\NUL`},
+		{`NUL`, `\\.\NUL`},
+		{`COM1`, `\\.\COM1`},
+		{`a/NUL`, `\\.\NUL`},
+	} {
+		got, err := Abs(test.path, context.temp)
+		if err != nil || got != test.want {
+			t.Errorf("Abs(%q) = %q, %v; want %q, nil", test.path, got, err, test.want)
+		}
+	}
+}
+
+// TestReservedNameWithEnding is not in Go: whether a file may be called "con.txt" is of the
+// system, which says the same when it makes the name a whole path.
+func TestReservedNameWithEnding(t *testing.T) {
+	for _, name := range []string{"con.txt", "NUL.tar.gz", "nul .txt", "prn.", "lpt9.a", "CONIN$.txt", "COM¹.txt", "conx.txt"} {
+		abs, err := Abs(name, context.temp)
+		if err != nil {
+			t.Errorf("Abs(%q): %v", name, err)
+			continue
+		}
+		if device := strings.HasPrefix(abs, `\\.\`); IsLocal(name) == device {
+			t.Errorf("IsLocal(%q) = %v, and its whole path is %q", name, device, abs)
+		}
+	}
+}
+
+// TestMatchWindows is not in Go, whose TestMatch leaves out the patterns with a backslash on
+// Windows: it stands for itself, in brackets too.
+func TestMatchWindows(t *testing.T) {
+	for _, tt := range []struct {
+		pattern, name string
+		match, bad    bool
+	}{
+		{`a\b`, `a\b`, true, false},
+		{`a\b`, `ab`, false, false},
+		{`a\*`, `a\xyz`, true, false},
+		{`a\`, `a\`, true, false},
+		{`x[\]`, `x\`, true, false},
+		{`[\a]`, `a`, true, false},
+		{`[\-a]`, `^`, true, false},
+		{`[\-a]`, `-`, false, false},
+		{`[\`, `a`, false, true},
+	} {
+		match, err := Match(tt.pattern, tt.name)
+		if match != tt.match || (err != nil) != tt.bad {
+			t.Errorf("Match(%q, %q) = %v, %v", tt.pattern, tt.name, match, err)
+		}
+	}
+}
+
+// TestWindowsErrors is not in Go: the errors that only this system has.
+func TestWindowsErrors(t *testing.T) {
+	if _, err := Abs("a\x00b", context.temp); err == nil || !err.HasRoute(Abs->abs->fullPath.Failed) || text(err, "op") != "abs" {
+		t.Errorf("Abs of a path with a zero byte: %v", err)
+	}
+	if _, err := normBase("a\x00b"); err == nil || !err.HasRoute(normBase.Failed) {
+		t.Errorf("normBase of a path with a zero byte: %v", err)
+	}
+	if _, err := normBase(`C:\no such name\at all`); err == nil || !err.HasRoute(normBase.NotExist) {
+		t.Errorf("normBase of a path that is not there: %v", err)
+	}
+}
+
+type globTest struct {
+	pattern string
+	matches []string
+}
+
+func (test *globTest) buildWant(root string) []string {
+	want := make([dynamic]string, context.temp)
+	for _, m := range test.matches {
+		want = append(want, strings.Concat(context.temp, root, FromSlash(m, context.temp)))
+	}
+	slices.Sort(want[:])
+	return want[:]
+}
+
+func (test *globTest) globAbs(t *testing.T, root, rootPattern string) {
+	p := FromSlash(strings.Concat(context.temp, rootPattern, `\`, test.pattern), context.temp)
+	have, err := Glob(p, context.temp)
+	if err != nil {
+		t.Errorf("Glob(%q): %v", p, err)
+		return
+	}
+	slices.Sort(have)
+	if want := test.buildWant(strings.Concat(context.temp, root, `\`)); !slices.Equal(want, have) {
+		t.Errorf("Glob(%q) returns %q, but %q expected", p, have, want)
+	}
+}
+
+func (test *globTest) globRel(t *testing.T, root string) {
+	p := strings.Concat(context.temp, root, FromSlash(test.pattern, context.temp))
+	have, err := Glob(p, context.temp)
+	if err != nil {
+		t.Errorf("Glob(%q): %v", p, err)
+		return
+	}
+	slices.Sort(have)
+	// try also matching version without root prefix
+	if want := test.buildWant(root); !slices.Equal(want, have) && !slices.Equal(test.buildWant(""), have) {
+		t.Errorf("Glob(%q) returns %q, but %q expected", p, have, want)
+	}
+}
+
+func TestWindowsGlob(t *testing.T) {
+	tmp := tempDir(t)
+	defer removeAll(t, tmp)
+	tmpDir := eval(t, tmp)
+	if len(tmpDir) < 3 {
+		t.Fatalf("tmpDir path %q is too short", tmpDir)
+	}
+	if tmpDir[1] != ':' {
+		t.Fatalf("tmpDir path %q must have drive letter in it", tmpDir)
+	}
+
+	for _, dir := range []string{"a", "b", "dir/d/bin"} {
+		if err := os.MkdirAll(JoinIn(context.temp, tmpDir, dir), 0777); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(JoinIn(context.temp, tmpDir, "dir/d/bin/git.exe"), nil, 0666); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []globTest{
+		{"a", []string{"a"}},
+		{"b", []string{"b"}},
+		{"c", nil},
+		{"*", []string{"a", "b", "dir"}},
+		{"d*", []string{"dir"}},
+		{"*i*", []string{"dir"}},
+		{"*r", []string{"dir"}},
+		{"?ir", []string{"dir"}},
+		{"?r", nil},
+		{"d*/*/bin/git.exe", []string{"dir/d/bin/git.exe"}},
+	}
+
+	// test absolute paths
+	for i := range tests {
+		test := &tests[i]
+		test.globAbs(t, tmpDir, tmpDir)
+		// test C:\*Documents and Settings\...
+		p := strings.Replace(tmpDir, `:\`, `:\*`, 1, context.temp)
+		test.globAbs(t, tmpDir, p)
+		// test C:\Documents and Settings*\...
+		p = strings.Replace(tmpDir, `:\`, `:`, 1, context.temp)
+		p = strings.Replace(p, `\`, `*\`, 1, context.temp)
+		p = strings.Replace(p, `:`, `:\`, 1, context.temp)
+		test.globAbs(t, tmpDir, p)
+	}
+
+	// test relative paths
+	old, err := os.Getwd(context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Chdir(tmpDir); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chdir(old) }() // before: Windows does not remove the current directory
+	for i := range tests {
+		tests[i].globRel(t, "")
+		tests[i].globRel(t, `.\`)
+		tests[i].globRel(t, tmpDir[:2]) // C:
+	}
+}

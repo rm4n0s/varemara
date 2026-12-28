@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -30,9 +31,7 @@ func readList(text string) ([]Rule, error) {
 		if len(f) != 5 || !idRe.MatchString(f[0]) {
 			return nil, errors.New(tagBadListLine, "a line of the list is not identifier, section, need, state and text", "line", i+1)
 		}
-		switch f[2] {
-		case needFront, needNative, nativeOn("arm64"), needC, needBoth:
-		default:
+		if f[2] != needBoth && !slices.Contains(backends, f[2]) {
 			return nil, errors.New(tagBadListLine, "a line of the list has an unknown need", "line", i+1, "need", f[2])
 		}
 		if f[3] != stateInForce && !strings.HasPrefix(f[3], statePrefixWithdrawn) {

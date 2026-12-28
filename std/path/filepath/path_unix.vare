@@ -4,7 +4,7 @@
 //
 // Ported to Varemara from Go 1.27.3, src/path/filepath/path_unix.go.
 
-//vare:build unix
+//vare:build unix || wasip1 || js
 
 package filepath
 
@@ -12,6 +12,13 @@ import (
 	"mem"
 	"strings"
 )
+
+// windows says whether the program is one for Windows, for the few places where Go
+// looks at runtime.GOOS.
+const windows = false
+
+// separator is Go's string(Separator).
+const separator = "/"
 
 // Go has HasPrefix here, which is deprecated: it is strings.HasPrefix.
 
@@ -33,7 +40,7 @@ func join(elem []string, a mem.Allocator) string {
 	// If there's a bug here, fix the logic in ./path_plan9.go too.
 	for i, e := range elem {
 		if e != "" {
-			joined := strings.Join(elem[i:], "/", a) // Go's string(Separator)
+			joined := strings.Join(elem[i:], separator, a)
 			defer strings.Free(joined, a)
 			return Clean(joined, a)
 		}
@@ -46,3 +53,8 @@ func join(elem []string, a mem.Allocator) string {
 func sameWord(a, b string) bool {
 	return a == b
 }
+
+// normalized returns the path of EvalSymlinks as the system has it: as it is here.
+//
+// vet:result 1 own
+func normalized(path string, a mem.Allocator) string cant { return Clean(path, a) }

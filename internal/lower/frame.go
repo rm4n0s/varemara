@@ -38,7 +38,7 @@ func (l *lowerer) funcDescType() *Struct {
 	if l.descType != nil {
 		return l.descType
 	}
-	want := []Field{{"Name", StringType}, {"Pkg", StringType}, {"File", StringType}, {"Line", IntType}}
+	want := []Field{{"Name", l.StringType}, {"Pkg", l.StringType}, {"File", l.StringType}, {"Line", l.IntType}}
 	if l.runtimePkg != nil {
 		if obj, ok := l.runtimePkg.Scope().Lookup("FuncDesc").(*types.TypeName); ok {
 			if st, ok := l.typ(obj.Type()).(*Struct); ok {
@@ -86,7 +86,7 @@ func (l *lowerer) stepDesc(fn *Func) *Global {
 		Type:     st,
 		ReadOnly: true,
 		Init: &StaticList{Typ: st, Elems: []Static{
-			l.stringStatic(name), l.stringStatic(l.path), l.stringStatic(at.File), intConst(int64(at.Line)),
+			l.stringStatic(name), l.stringStatic(l.path), l.stringStatic(at.File), l.intConst(int64(at.Line)),
 		}},
 	}
 	l.prog.Globals = append(l.prog.Globals, g)
@@ -114,7 +114,7 @@ func (l *lowerer) pushFrame() {
 	} else if l.opts.Sites {
 		frame = l.newLocal("frame", l.siteFrameType())
 	} else {
-		frame = l.newLocal("frame", FrameType)
+		frame = l.newLocal("frame", l.FrameType)
 	}
 	l.frame = frame
 	route := &FieldOf{X: &Deref{Ptr: &Load{X: &LocalRef{Local: l.ctx}}}, Index: contextRoute}
@@ -122,7 +122,7 @@ func (l *lowerer) pushFrame() {
 	l.assign(&FieldOf{X: l.framePlace(), Index: frameFn}, &Convert{To: RawPtr, X: &AddrOf{X: &GlobalRef{Global: desc}}})
 	l.assign(route, &AddrOf{X: l.framePlace()})
 	if l.opts.Sites {
-		l.noSite = &Assign{At: l.pos, Dst: l.siteWord(), Src: intConst(int64(NoSite))}
+		l.noSite = &Assign{At: l.pos, Dst: l.siteWord(), Src: l.intConst(int64(NoSite))}
 		l.emit(l.noSite)
 	}
 }

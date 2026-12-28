@@ -284,6 +284,12 @@ func TestEnd(t *testing.T) {
 	threads := between(endC, "void vr_thread_main(void *arg);", "int main(")
 	shapes := between(endLow, "shape func(*Context, ptr, Pair", "shape func(*Context) float32") + "shape func(*Context) float32\n"
 	install := strings.Replace(installAddressText, "REPORT", "report", 1)
+	// The start calls a second function puts, which is one of the library.
+	callsPuts := []string{"static void rt0(vr_ctx *ctx, int32_t n, void *p) {\n    bool done = false;\n", "static void rt0(vr_ctx *ctx, int32_t n, void *p) {\n    bool done = false;\n    (void)puts(p);\n"}
+	putsOf := func(library string) []string {
+		return []string{"%p ptr) int32 extern \"puts\"\n", "%p ptr) int32 extern \"puts\" import \"a.dll\"\nfunc @second \"second\" (%p ptr) int32 extern \"puts\" import \"" + library + "\"\n",
+			"%n int32, %p ptr) void {\n", "%n int32, %p ptr) void {\n\tcall fn(@second)(%p)\n"}
+	}
 	options := func(name string) string { return strings.ReplaceAll(optionsText, "OPTIONS", name) }
 	for _, c := range []struct {
 		name   string
@@ -291,6 +297,10 @@ func TestEnd(t *testing.T) {
 		want   string
 	}{
 		{"nothing changed", nil, nil, "true 4/4 functions, 2/2 tables, 1/1 entries, taken check elsewhere puts vr_thread_start"},
+		{"a function of a library of Windows", []string{`extern "puts"`, `extern "puts" import "msvcrt.dll"`}, nil, "true 4/4 functions, 2/2 tables, 1/1 entries, taken check elsewhere puts vr_thread_start"},
+		{"a function of a library of Windows with another name", []string{`extern "puts"`, `extern "puts" import "msvcrt.dll"`}, []string{"int32_t puts(void *p);", "int32_t fputs(void *p);"}, "false 0/4 functions, 0/0 tables, 0/1 entries, taken check elsewhere puts vr_thread_start; report, rt0, given, thread: not shown: the names of the C file are not those of the lowered form; line 27: fputs is called puts in the lowered form, and other files know it by that name"},
+		{"two functions of libraries of Windows with one name", putsOf("a.dll"), callsPuts, "true 4/4 functions, 2/2 tables, 1/1 entries, taken check elsewhere puts vr_thread_start"},
+		{"two functions of two libraries of Windows with one name", putsOf("b.dll"), callsPuts, "false 3/4 functions, 2/2 tables, 1/1 entries, taken check elsewhere puts vr_thread_start; rt0: not shown: line 48: calls &a.dll puts, and the lowered form &b.dll puts"},
 
 		{"no start", []string{"start @rt0\n", ""}, []string{starts, ""}, "true 4/4 functions, 2/2 tables, 0/0 entries, taken check elsewhere puts vr_thread_start"},
 		{"a main that nothing asks for", []string{"start @rt0\n", ""}, nil, "false 4/4 functions, 2/2 tables, 0/0 entries, taken check elsewhere puts vr_thread_start; line 139: nothing asks for main"},
@@ -412,7 +422,7 @@ func TestCutOff(t *testing.T) {
 	}
 	whole := 0
 	for n := range list[1:] {
-		f, err := parse(append(slices.Clone(list[:n]), list[len(list)-1]), "")
+		f, err := parse(append(slices.Clone(list[:n]), list[len(list)-1]), "", 8)
 		if err == nil {
 			whole++
 			continue

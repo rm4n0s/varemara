@@ -1,0 +1,6 @@
+//vare:build !wasm32
+
+package printer
+
+// depthLimit is maxDepth.
+const depthLimit = 500

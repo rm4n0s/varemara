@@ -35,8 +35,8 @@ func debugProgram() *vdwarf.Program {
 }
 
 // functionsOf returns the functions that the debug information of the file
-// has, by name, with their lines.
-func functionsOf(t *testing.T, f *elf.File) map[string][3]uint64 {
+// has, by name, with their lines. The file is one of Linux or one of Windows.
+func functionsOf(t *testing.T, f interface{ DWARF() (*dwarf.Data, error) }) map[string][3]uint64 {
 	t.Helper()
 	d, err := f.DWARF()
 	if err != nil {

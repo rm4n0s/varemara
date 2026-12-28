@@ -10,6 +10,8 @@
 package os
 
 import (
+	"internal/filepathlite"
+	"internal/testsys"
 	"mem"
 	"runtime"
 	"strings"
@@ -41,6 +43,9 @@ func checkUidGid(t *testing.T, path string, uid, gid int) {
 // TestChown gives the file every group that this program has, with each of
 // the functions: in Go these are TestChown, TestFileChown and TestLchown.
 func TestChown(t *testing.T) {
+	if notOnWindows(t, "Windows has no owner of a file by its number") {
+		return
+	}
 	dir := tempDir(t)
 	defer removeAll(t, dir)
 	f := newFile(t, dir)
@@ -66,7 +71,7 @@ func TestChown(t *testing.T) {
 			g = groups[i]
 		}
 		if err := Chown(f.Name(), -1, g); err != nil {
-			if text(err, "text") == "invalid argument" {
+			if says(err, "invalid argument") {
 				continue // a group that this namespace does not have
 			}
 			t.Fatalf("chown %s -1 %d: %v", f.Name(), g, err)
@@ -86,6 +91,9 @@ func TestChown(t *testing.T) {
 }
 
 func TestIDs(t *testing.T) {
+	if notOnWindows(t, "Windows has no users with numbers") {
+		return
+	}
 	dir := tempDir(t)
 	defer removeAll(t, dir)
 	if st := stat(t, dir); int(st.Uid) != Geteuid() {
@@ -148,7 +156,7 @@ func TestChtimes(t *testing.T) {
 			t.Fatalf("Chtimes %s: %v", name, err)
 		}
 		is := stat(t, name)
-		if !atime(is).Equal(at) {
+		if !testsys.Wine() && !atime(is).Equal(at) { // Wine says when the description changed last, if that is later
 			t.Errorf("AccessTime didn't go backwards; was=%v, after=%v", atime(was), atime(is))
 		}
 		if !mtime(is).Equal(mt) {
@@ -162,7 +170,7 @@ func TestChtimesOmit(t *testing.T) {
 	defer removeAll(t, dir)
 	f := newFile(t, dir)
 	_ = f.Close()
-	first, second := time.Unix(1000, 5), time.Unix(2000, 7)
+	first, second := time.Unix(1000, 500), time.Unix(2000, 700) // Windows counts in steps of 100
 	for _, omit := range []struct{ a, m bool }{{true, false}, {false, true}, {true, true}} {
 		if err := Chtimes(f.Name(), first, first); err != nil {
 			t.Fatal(err)
@@ -179,7 +187,7 @@ func TestChtimesOmit(t *testing.T) {
 			t.Fatal(err)
 		}
 		is := stat(t, f.Name())
-		if !atime(is).Equal(wantA) || !mtime(is).Equal(wantM) {
+		if !testsys.Wine() && !atime(is).Equal(wantA) || !mtime(is).Equal(wantM) {
 			t.Errorf("omit %v, %v: the times are %v and %v, want %v and %v", omit.a, omit.m, atime(is), mtime(is), wantA, wantM)
 		}
 	}
@@ -275,24 +283,34 @@ func reset(key, old string, had bool) {
 // which look at the directories of whoever runs the tests, and the two tests
 // with the variables of XDG.
 func TestUserDirs(t *testing.T) {
-	home, hadHome := set(t, "HOME", "/home/gopher")
-	defer reset("HOME", home, hadHome)
-	if dir, err := UserHomeDir(); err != nil || dir != "/home/gopher" {
+	// On Windows the variables are other ones, and hold the whole path.
+	homeKey, cacheKey, configKey := "HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME"
+	gopher, where, cacheDir, configDir := "/home/gopher", "/some/where", "/home/gopher"+testUserCacheSuffix, "/home/gopher"+testUserConfigSuffix
+	if windows {
+		homeKey, cacheKey, configKey = "USERPROFILE", "LocalAppData", "AppData"
+		gopher, where = `C:\Users\gopher`, `D:\some\where`
+	}
+	home, hadHome := set(t, homeKey, gopher)
+	defer reset(homeKey, home, hadHome)
+	if dir, err := UserHomeDir(); err != nil || dir != gopher {
 		t.Errorf("UserHomeDir = %q, %v", dir, err)
 	}
 	for _, tt := range []struct {
 		name, variable, want string
 		f                    func(mem.Allocator) string cant
 	}{
-		{"UserCacheDir", "XDG_CACHE_HOME", "/home/gopher" + testUserCacheSuffix, func(a mem.Allocator) string cant { return try UserCacheDir(a) }},
-		{"UserConfigDir", "XDG_CONFIG_HOME", "/home/gopher" + testUserConfigSuffix, func(a mem.Allocator) string cant { return try UserConfigDir(a) }},
+		{"UserCacheDir", cacheKey, cacheDir, func(a mem.Allocator) string cant { return try UserCacheDir(a) }},
+		{"UserConfigDir", configKey, configDir, func(a mem.Allocator) string cant { return try UserConfigDir(a) }},
 	} {
 		old, had := set(t, tt.variable, "")
-		override := tt.want
-		if testUserDirsUseXDG {
-			override = "/some/where"
+		override := where
+		if !testUserDirsUseXDG && !windows {
+			override = tt.want
 		}
-		for _, c := range [][2]string{{"", tt.want}, {"/some/where", override}} {
+		for _, c := range [][2]string{{"", tt.want}, {where, override}} {
+			if windows && c[0] == "" {
+				continue // there is no default
+			}
 			if err := Setenv(tt.variable, c[0]); err != nil {
 				t.Fatal(err)
 			}
@@ -305,14 +323,14 @@ func TestUserDirs(t *testing.T) {
 		reset(tt.variable, old, had)
 	}
 
-	cache, hadCache := set(t, "XDG_CACHE_HOME", "some-dir")
-	defer reset("XDG_CACHE_HOME", cache, hadCache)
-	config, hadConfig := set(t, "XDG_CONFIG_HOME", "some-dir")
-	defer reset("XDG_CONFIG_HOME", config, hadConfig)
+	cache, hadCache := set(t, cacheKey, "some-dir")
+	defer reset(cacheKey, cache, hadCache)
+	config, hadConfig := set(t, configKey, "some-dir")
+	defer reset(configKey, config, hadConfig)
 	checkRelativeXDG(t)
-	Unsetenv("XDG_CACHE_HOME")
-	Unsetenv("XDG_CONFIG_HOME")
-	Unsetenv("HOME")
+	Unsetenv(cacheKey)
+	Unsetenv(configKey)
+	Unsetenv(homeKey)
 	if _, err := UserCacheDir(); err == nil || !err.HasRoute(UserCacheDir.NotDefined) {
 		t.Errorf("UserCacheDir: %v", err)
 	}
@@ -333,7 +351,7 @@ func TestExecutable(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer strings.Free(path)
-	if !strings.HasPrefix(path, "/") {
+	if !filepathlite.IsAbs(path) {
 		t.Fatalf("Executable = %q, want an absolute path", path)
 	}
 	f, err := Open(path)
@@ -343,13 +361,16 @@ func TestExecutable(t *testing.T) {
 	var magic [4]byte
 	_, _ = f.Read(magic[:])
 	_ = f.Close()
-	if magic != magicOfProgram {
+	if magic != magicOfProgram && !(windows && magic[0] == 'M' && magic[1] == 'Z') {
 		t.Errorf("%s is no executable file: %x", path, magic)
 	}
 }
 
 // TestLeftTags is not in Go: every tag of the functions above.
 func TestLeftTags(t *testing.T) {
+	if notOnWindows(t, "file_windows_test.vare has it for Windows, whose Chown always fails") {
+		return
+	}
 	dir := tempDir(t)
 	defer removeAll(t, dir)
 	missing, file, other := in(dir, "missing"), in(dir, "file"), in(dir, "other")

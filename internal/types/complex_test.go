@@ -394,10 +394,10 @@ func TestComplexTypeStrings(t *testing.T) {
 		Complex128:     {16, 8},
 		UntypedComplex: {16, 8},
 	} {
-		if got := Sizeof(Typ[kind]); got != want.size {
+		if got := Sizes64.Sizeof(Typ[kind]); got != want.size {
 			t.Errorf("Sizeof(%s) = %d, want %d", Typ[kind], got, want.size)
 		}
-		if got := Alignof(Typ[kind]); got != want.align {
+		if got := Sizes64.Alignof(Typ[kind]); got != want.align {
 			t.Errorf("Alignof(%s) = %d, want %d", Typ[kind], got, want.align)
 		}
 	}

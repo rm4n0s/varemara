@@ -18,16 +18,15 @@ func (g *generator) signature(f *lower.Func) string {
 		return g.decl(t, name)
 	}
 	for i, p := range f.Params {
-		name := "p" + strconv.Itoa(i)
+		name := paramName(f, i)
 		if g.locals != nil {
+			name = "p" + strconv.Itoa(i)
 			if n, ok := g.locals[p]; ok {
 				name = n
-				if wide(p.Type) {
-					name = "vr_p" + strconv.Itoa(i) // the function takes it apart
+				if wide(p.Type) || g.copiesParam(p.Type) {
+					name = "vr_p" + strconv.Itoa(i) // the function takes it apart, or copies it
 				}
 			}
-		} else if !isReserved(p.Name) {
-			name = p.Name
 		}
 		params = append(params, passed(p.Type, name))
 	}
@@ -38,6 +37,14 @@ func (g *generator) signature(f *lower.Func) string {
 		params = append(params[:f.Variadic], "...") // SPEC §14.1
 	}
 	return passed(f.Result, g.symbols[f]) + "(" + strings.Join(params, ", ") + ")"
+}
+
+// paramName returns the name of a parameter of a function that is only declared.
+func paramName(f *lower.Func, i int) string {
+	if name := f.Params[i].Name; !isReserved(name) {
+		return name
+	}
+	return "p" + strconv.Itoa(i)
 }
 
 // function writes the definition of a function: its locals, declared at
@@ -83,11 +90,7 @@ func (g *generator) function(f *lower.Func) {
 	g.printf("%s%s {\n", g.storage(whole), g.signature(whole))
 	g.depth = 1
 	g.head = true
-	for i, p := range f.Params {
-		if wide(p.Type) {
-			g.linef("%s = VR_TAKE(%s, vr_p%d);", g.decl(p.Type, g.locals[p]), g.typeName(p.Type), i)
-		}
-	}
+	g.takeParams(f)
 	for i, l := range f.Locals {
 		name := g.locals[l]
 		if i >= volatileFrom {
@@ -112,14 +115,14 @@ func (g *generator) function(f *lower.Func) {
 	// A C compiler warns about what is never read; the program may well
 	// have a parameter it does not use and a result it drops.
 	for _, p := range f.Params {
-		if !read[p] || lower.Sizeof(p.Type) == 0 || pointsToNothing(p.Type) {
+		if !read[p] || lower.Empty(p.Type) || pointsToNothing(p.Type) {
 			g.linef("(void)%s;", g.locals[p])
 		}
 	}
 	for _, l := range f.Locals {
 		// Nothing is stored in a local without a size, so C sees no
 		// use of it at all.
-		if !read[l] || lower.Sizeof(l.Type) == 0 {
+		if !read[l] || lower.Empty(l.Type) {
 			g.linef("(void)%s;", g.locals[l])
 		}
 	}
@@ -128,6 +131,19 @@ func (g *generator) function(f *lower.Func) {
 	g.depth = 0
 	g.printf("}\n")
 	g.locals = nil
+}
+
+// takeParams writes the variables for the parameters that the function does not use where
+// they were passed.
+func (g *generator) takeParams(f *lower.Func) {
+	for i, p := range f.Params {
+		switch {
+		case wide(p.Type):
+			g.linef("%s = VR_TAKE(%s, vr_p%d);", g.decl(p.Type, g.locals[p]), g.typeName(p.Type), i)
+		case g.copiesParam(p.Type):
+			g.linef("%s = vr_p%d;", g.decl(p.Type, g.locals[p]), i)
+		}
+	}
 }
 
 // pointsToNothing reports whether t is a pointer to a struct or an array
@@ -141,7 +157,7 @@ func pointsToNothing(t lower.Type) bool {
 	}
 	switch p.Elem.(type) {
 	case *lower.Struct, *lower.Array:
-		return lower.Sizeof(p.Elem) == 0
+		return lower.Empty(p.Elem)
 	}
 	return false
 }
@@ -197,13 +213,13 @@ func readLocals(f *lower.Func) map[*lower.Local]bool {
 				// What has no size is not stored (stmt), so C sees
 				// neither side: m[k] = struct{}{} leaves a pointer
 				// into the map that nothing reads.
-				if lower.Sizeof(s.Dst.Type()) == 0 {
+				if lower.Empty(s.Dst.Type()) {
 					continue
 				}
 				place(s.Dst, false)
 				expr(s.Src)
 			case *lower.CallStmt:
-				if s.Dst != nil && lower.Sizeof(s.Dst.Type()) != 0 {
+				if s.Dst != nil && !lower.Empty(s.Dst.Type()) {
 					place(s.Dst, false)
 				}
 				expr(s.Fn)
@@ -247,7 +263,7 @@ func readLocals(f *lower.Func) map[*lower.Local]bool {
 				expr(s.until)
 				stmts(s.Body)
 			case *lower.Return:
-				if s.Value != nil && lower.Sizeof(s.Value.Type()) != 0 {
+				if s.Value != nil && !lower.Empty(s.Value.Type()) {
 					expr(s.Value)
 				}
 			case *lower.Panic:
@@ -301,7 +317,7 @@ func (g *generator) stmt(s lower.Stmt) {
 	g.pos = s.Pos()
 	switch s := s.(type) {
 	case *lower.Assign:
-		if lower.Sizeof(s.Dst.Type()) == 0 {
+		if lower.Empty(s.Dst.Type()) {
 			return // nothing to store
 		}
 		g.linef("%s = %s;", unwrap(g.place(s.Dst)), g.value(s.Src))
@@ -337,7 +353,7 @@ func (g *generator) stmt(s lower.Stmt) {
 		if s.Dst != nil && result != nil && !lower.Same(result, s.Dst.Type()) {
 			call = g.returned(s.Dst.Type(), result, call)
 		}
-		if s.Dst != nil && lower.Sizeof(s.Dst.Type()) != 0 {
+		if s.Dst != nil && !lower.Empty(s.Dst.Type()) {
 			call = unwrap(g.place(s.Dst)) + " = " + call
 		} else if g.strict && resultOf(s.Fn) != nil {
 			call = "(void)" + call // SC-10
@@ -396,7 +412,7 @@ func (g *generator) stmt(s lower.Stmt) {
 		g.linef("goto %s;", s.Label.Name)
 
 	case *lower.Return:
-		if s.Value != nil && lower.Sizeof(s.Value.Type()) != 0 {
+		if s.Value != nil && !lower.Empty(s.Value.Type()) {
 			g.linef("return %s;", g.passed(s.Value))
 		} else if s.Value != nil {
 			g.linef("return (%s)%s;", g.typeName(s.Value.Type()), g.zeroValue(s.Value.Type()))

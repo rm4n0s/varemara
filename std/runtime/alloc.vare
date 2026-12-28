@@ -100,6 +100,6 @@ func panicMemory(msg string) { raise(newPanic(PanicNoMemory, msg), 0) }
 // vet:borrow msg
 func panicMake(msg string, n int) {
 	p := newPanic(PanicMake, msg)
-	p.A = n
+	p.A = panicNumber(n)
 	raise(p, 0)
 }

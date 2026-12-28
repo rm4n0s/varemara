@@ -8,6 +8,7 @@
 package filepath
 
 import (
+	"internal/testsys"
 	"io/fs"
 	"os"
 	"slices"
@@ -121,10 +122,13 @@ func TestEvalSymlinks(t *testing.T) {
 
 	// Evaluate the symlink farm.
 	for _, test := range evalSymlinksTests {
+		if test.path == "test/linkabs" && testsys.Wine() {
+			continue // Wine makes the target / the root of the disk with the current directory
+		}
 		path := simpleJoin(tmpDir, test.path)
 
 		dest := simpleJoin(tmpDir, test.dest)
-		if IsAbs(test.dest) {
+		if IsAbs(test.dest) || os.IsPathSeparator(test.dest[0]) {
 			dest = test.dest
 		}
 		testEvalSymlinks(t, path, dest)
@@ -132,9 +136,15 @@ func TestEvalSymlinks(t *testing.T) {
 		// test EvalSymlinks(".")
 		testEvalSymlinksAfterChdir(t, path, ".", ".")
 
+		// test EvalSymlinks("C:.") on Windows
+		if windows {
+			volDot := strings.Concat(context.temp, VolumeName(tmpDir), ".")
+			testEvalSymlinksAfterChdir(t, path, volDot, volDot)
+		}
+
 		// test EvalSymlinks(".."+path)
 		dotdotPath := simpleJoin("..", test.dest)
-		if IsAbs(test.dest) {
+		if IsAbs(test.dest) || os.IsPathSeparator(test.dest[0]) {
 			dotdotPath = test.dest
 		}
 		testEvalSymlinksAfterChdir(t,
@@ -214,7 +224,7 @@ func TestIssue29372(t *testing.T) {
 	touch(t, path)
 	for _, tail := range []string{"/", "//", "/.", "//.", "/..", "//.."} {
 		_, err := EvalSymlinks(strings.Concat(context.temp, path, tail))
-		if err == nil || !err.HasRoute(EvalSymlinks.NotDirectory) || !strings.HasSuffix(text(err, "path"), "/file.txt") {
+		if err == nil || !err.HasRoute(EvalSymlinks.NotDirectory) || Base(text(err, "path")) != "file.txt" {
 			t.Fatalf("%q: want NotDirectory, got %v", tail, err)
 		}
 	}
@@ -231,12 +241,13 @@ func TestEvalSymlinksAboveRoot(t *testing.T) {
 	touch(t, simpleJoin(evalTmpDir, "a/file"))
 
 	// Count the number of ".." elements to get to the root directory.
-	c := strings.Count(evalTmpDir, "/")
+	vol := VolumeName(evalTmpDir)
+	c := strings.Count(evalTmpDir[len(vol):], separator)
 
 	// Try different numbers of "..".
 	for _, i := range []int{c, c + 1, c + 2} {
-		check := strings.Concat(context.temp, evalTmpDir, strings.Repeat("/..", i, context.temp), evalTmpDir, "/b/file")
-		if resolved := eval(t, check); !strings.HasSuffix(resolved, "a/file") {
+		check := strings.Concat(context.temp, evalTmpDir, strings.Repeat("/..", i, context.temp), evalTmpDir[len(vol):], "/b/file")
+		if resolved := eval(t, check); !strings.HasSuffix(resolved, FromSlash("a/file", context.temp)) {
 			t.Errorf("EvalSymlinks(%q) = %q does not end with %q", check, resolved, "a/file")
 		}
 	}
@@ -256,7 +267,7 @@ func TestEvalSymlinksAboveRootChdir(t *testing.T) {
 	chdir(t, "d/e/f")
 
 	check := "../../../c/file"
-	if resolved := eval(t, check); !strings.HasSuffix(resolved, "a/b/file") {
+	if resolved := eval(t, check); !strings.HasSuffix(resolved, FromSlash("a/b/file", context.temp)) {
 		t.Errorf("EvalSymlinks(%q) = %q does not end with %q", check, resolved, "a/b/file")
 	}
 }
@@ -301,7 +312,7 @@ func TestWalkSymlinkRoot(t *testing.T) {
 				if err != nil {
 					fail err.Clone()
 				}
-				walked = append(walked, Clean(path, context.temp))
+				walked = append(walked, ToSlash(Clean(path, context.temp), context.temp))
 				return true
 			}
 			from := root
@@ -311,7 +322,8 @@ func TestWalkSymlinkRoot(t *testing.T) {
 			if err := Walk(from, visit); err != nil {
 				t.Fatal(err)
 			}
-			want := []string{root, simpleJoin(root, "foo")}
+			slashed := ToSlash(root, context.temp)
+			want := []string{slashed, simpleJoin(slashed, "foo")}
 			if !slash {
 				want = want[:1]
 			}

@@ -1,0 +1,1110 @@
+// Copyright 2023 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// The functions of the host, the rights and the search for the directory of a path
+// (cleanPath, prepare, osOpenat) are ported to Varemara from Go 1.27.3,
+// src/syscall/fs_wasip1.go.
+
+package runtime
+
+import "unsafe"
+
+// The layer to the system (SPEC §16.6) of the target wasip1/wasm32: the functions
+// that a host gives a module, as WASI preview 1 names them. Each returns an error
+// number, 0 when it worked, which is one of consts_wasm32.vare. What the host does
+// not have fails with ENOSYS.
+
+//vare:import wasi_snapshot_preview1 proc_exit
+//vare:stack 0
+func wasiProcExit(code int32)
+
+//vare:import wasi_snapshot_preview1 args_sizes_get
+//vare:stack 0
+func wasiArgsSizesGet(count, size *uint32) int32
+
+//vare:import wasi_snapshot_preview1 args_get
+//vare:stack 0
+func wasiArgsGet(list, text unsafe.Pointer) int32
+
+//vare:import wasi_snapshot_preview1 environ_sizes_get
+//vare:stack 0
+func wasiEnvironSizesGet(count, size *uint32) int32
+
+//vare:import wasi_snapshot_preview1 environ_get
+//vare:stack 0
+func wasiEnvironGet(list, text unsafe.Pointer) int32
+
+//vare:import wasi_snapshot_preview1 clock_time_get
+//vare:stack 0
+func wasiClockTimeGet(clock int32, precision uint64, time *uint64) int32
+
+//vare:import wasi_snapshot_preview1 poll_oneoff
+//vare:stack 0
+func wasiPollOneoff(in *wasiSubscription, out *wasiEvent, n uint32, happened *uint32) int32
+
+//vare:import wasi_snapshot_preview1 random_get
+//vare:stack 0
+func wasiRandomGet(p unsafe.Pointer, n uint32) int32
+
+//vare:import wasi_snapshot_preview1 fd_close
+//vare:stack 0
+func wasiFdClose(fd int32) int32
+
+//vare:import wasi_snapshot_preview1 fd_read
+//vare:stack 0
+func wasiFdRead(fd int32, parts *wasiIovec, n uint32, done *uint32) int32
+
+//vare:import wasi_snapshot_preview1 fd_write
+//vare:stack 0
+func wasiFdWrite(fd int32, parts *wasiIovec, n uint32, done *uint32) int32
+
+//vare:import wasi_snapshot_preview1 fd_pread
+//vare:stack 0
+func wasiFdPread(fd int32, parts *wasiIovec, n uint32, off uint64, done *uint32) int32
+
+//vare:import wasi_snapshot_preview1 fd_pwrite
+//vare:stack 0
+func wasiFdPwrite(fd int32, parts *wasiIovec, n uint32, off uint64, done *uint32) int32
+
+//vare:import wasi_snapshot_preview1 fd_seek
+//vare:stack 0
+func wasiFdSeek(fd int32, off int64, whence int32, at *uint64) int32
+
+//vare:import wasi_snapshot_preview1 fd_sync
+//vare:stack 0
+func wasiFdSync(fd int32) int32
+
+//vare:import wasi_snapshot_preview1 fd_readdir
+//vare:stack 0
+func wasiFdReaddir(fd int32, buf unsafe.Pointer, n uint32, cookie uint64, done *uint32) int32
+
+//vare:import wasi_snapshot_preview1 fd_filestat_get
+//vare:stack 0
+func wasiFdFilestatGet(fd int32, st *wasiFilestat) int32
+
+//vare:import wasi_snapshot_preview1 fd_filestat_set_size
+//vare:stack 0
+func wasiFdFilestatSetSize(fd int32, size uint64) int32
+
+//vare:import wasi_snapshot_preview1 fd_prestat_get
+//vare:stack 0
+func wasiFdPrestatGet(fd int32, st *wasiPrestat) int32
+
+//vare:import wasi_snapshot_preview1 fd_prestat_dir_name
+//vare:stack 0
+func wasiFdPrestatDirName(fd int32, path *byte, n uint32) int32
+
+//vare:import wasi_snapshot_preview1 path_open
+//vare:stack 0
+func wasiPathOpen(dirfd, lookup int32, path *byte, n uint32, oflags int32, rights, inherited uint64, fdflags int32, fd *int32) int32
+
+//vare:import wasi_snapshot_preview1 path_create_directory
+//vare:stack 0
+func wasiPathCreateDirectory(dirfd int32, path *byte, n uint32) int32
+
+//vare:import wasi_snapshot_preview1 path_remove_directory
+//vare:stack 0
+func wasiPathRemoveDirectory(dirfd int32, path *byte, n uint32) int32
+
+//vare:import wasi_snapshot_preview1 path_unlink_file
+//vare:stack 0
+func wasiPathUnlinkFile(dirfd int32, path *byte, n uint32) int32
+
+//vare:import wasi_snapshot_preview1 path_rename
+//vare:stack 0
+func wasiPathRename(dirfd int32, from *byte, fromLen uint32, newdirfd int32, to *byte, toLen uint32) int32
+
+//vare:import wasi_snapshot_preview1 path_symlink
+//vare:stack 0
+func wasiPathSymlink(target *byte, targetLen uint32, dirfd int32, link *byte, linkLen uint32) int32
+
+//vare:import wasi_snapshot_preview1 path_link
+//vare:stack 0
+func wasiPathLink(dirfd, lookup int32, from *byte, fromLen uint32, newdirfd int32, to *byte, toLen uint32) int32
+
+//vare:import wasi_snapshot_preview1 path_readlink
+//vare:stack 0
+func wasiPathReadlink(dirfd int32, path *byte, n uint32, buf *byte, room uint32, done *uint32) int32
+
+//vare:import wasi_snapshot_preview1 path_filestat_get
+//vare:stack 0
+func wasiPathFilestatGet(dirfd, lookup int32, path *byte, n uint32, st *wasiFilestat) int32
+
+//vare:import wasi_snapshot_preview1 path_filestat_set_times
+//vare:stack 0
+func wasiPathFilestatSetTimes(dirfd, lookup int32, path *byte, n uint32, atime, mtime uint64, which int32) int32
+
+// The structures of WASI.
+
+type wasiIovec struct {
+	p unsafe.Pointer
+	n uint32
+}
+
+type wasiFilestat struct {
+	dev      uint64
+	ino      uint64
+	filetype uint8
+	nlink    uint64
+	size     uint64
+	atime    uint64 // nanoseconds since 1970
+	mtime    uint64
+	ctime    uint64
+}
+
+type wasiPrestat struct {
+	kind uint8 // 0 for a directory
+	size uint32
+}
+
+// wasiSubscription is a subscription for the clock.
+type wasiSubscription struct {
+	data      uint64
+	kind      uint8 // 0: the clock
+	clock     int64 // 32 bits of it, at a multiple of 8
+	time      uint64
+	precision uint64
+	flags     uint16 // 0: time is from now on
+}
+
+type wasiEvent struct {
+	data   uint64
+	errno  uint16
+	kind   uint8
+	nbytes uint64
+	flags  uint16
+}
+
+// wasiDirent stands in front of the name of an entry of a directory.
+type wasiDirent struct {
+	next     uint64 // the cookie of the entry behind it
+	ino      uint64
+	nameLen  uint32
+	filetype uint8
+}
+
+const (
+	wasiNotCapable = 76 // the error number for rights that a descriptor does not have
+
+	wasiFolder = 3 // the filetype of a directory
+	wasiLink   = 7 // the filetype of a symbolic link
+	wasiFollow = 1 // a symbolic link at the end of a path is followed
+
+	wasiCreate    = 1 // the flags of path_open
+	wasiDirectory = 2
+	wasiExclusive = 4
+	wasiTruncate  = 8
+
+	wasiAppend = 1 // the flags of a descriptor
+	wasiSync   = 16
+
+	wasiSetAtime = 1 // what path_filestat_set_times sets
+	wasiSetMtime = 4
+)
+
+// The rights that a descriptor is opened with. Some hosts refuse a file or a
+// directory that is opened with rights that are not for one, so these are Go's:
+// every bit up to poll_fd_readwrite for a file. One is different: what Go
+// takes from a file that is only read is the right to cut a file by its path,
+// which is a right of a directory; without it nothing below a descriptor of a
+// directory can be opened with O_TRUNC, as a Root does.
+const (
+	rightDatasync = 1 << 0
+	rightRead     = 1 << 1
+	rightWrite    = 1 << 6
+	rightAdvise   = 1 << 7
+	rightAllocate = 1 << 8
+	rightReaddir  = 1 << 14
+	rightFdSize   = 1 << 22
+	rightPoll     = 1 << 27
+	rightTell     = 1 << 5
+
+	fileRights  = 1<<28 - 1
+	dirRights   = fileRights &^ (rightDatasync | rightRead | rightTell | rightWrite | rightAdvise | rightAllocate | rightFdSize | rightPoll)
+	readRights  = rightRead | rightReaddir
+	writeRights = rightDatasync | rightWrite | rightAllocate | rightFdSize
+)
+
+// The start of the program.
+
+// wasiStart is what the host calls for a program.
+//
+//vare:export _start
+//vare:startup
+func wasiStart() { rt0(wasiLists()) }
+
+// wasiInitialize is what the host calls first for a library (SPEC §23.3): it has the
+// environment, and no arguments.
+//
+//vare:export _initialize
+//vare:startup
+func wasiInitialize() {
+	count, block := wasiLists()
+	libraryStart(-1, unsafe.Add(block, uintptr(count+1)*unsafe.Sizeof(uintptr(0))))
+}
+
+// wasiLists asks the host for the arguments and the environment, and puts them into one
+// block, the way that the kernel of Linux hands them over (envAt). It returns the number
+// of the arguments and the block, which starts with the pointers to them.
+func wasiLists() (int32, unsafe.Pointer) {
+	var argCount, argSize, envCount, envSize uint32
+	wasiArgsSizesGet(&argCount, &argSize)
+	wasiEnvironSizesGet(&envCount, &envSize)
+	const word = unsafe.Sizeof(uintptr(0))
+	lists := uintptr(argCount+envCount+2) * word
+	block := osAlloc(lists+uintptr(argSize)+uintptr(envSize), word)
+	if block == nil {
+		wasiProcExit(2)
+	}
+	env := unsafe.Add(block, uintptr(argCount+1)*word)
+	text := unsafe.Add(block, lists)
+	wasiArgsGet(block, text)
+	wasiEnvironGet(env, unsafe.Add(text, argSize))
+	return int32(argCount), block
+}
+
+func hostExit(code int32) { wasiProcExit(code) }
+
+// Files.
+
+// A preopened is a directory that the host opened for the program before it
+// started.
+type preopened struct {
+	fd   int32
+	name string
+}
+
+// The directories of the host, and the current directory as an absolute path. WASI
+// has none, so the layer keeps it, and a path that is relative starts there.
+var (
+	preopens  [dynamic]preopened
+	workDir   string
+	workIsOwn bool // workDir is a block of the heap
+)
+
+// hostInit asks the host for the directories that it opened. The one with the name
+// "." is the current directory, whose path is in the variable PWD.
+//
+//vare:startup
+func hostInit() {
+	preopens = make([dynamic]preopened, 0, 4, Heap())
+	home := osGetenv(unsafe.StringData("PWD\x00"))
+	workDir = "/"
+	if home != nil && *home == '/' {
+		workDir = cleanPath("/", textOf(home))
+		workIsOwn = true
+	}
+	for fd := int32(3); ; fd++ {
+		var st wasiPrestat
+		if e := wasiFdPrestatGet(fd, &st); e == ENOTDIR || e == 0 && st.kind != 0 {
+			continue
+		} else if e != 0 {
+			return
+		}
+		p := (*byte)(osAlloc(uintptr(st.size)+1, 1))
+		if p == nil || wasiFdPrestatDirName(fd, p, st.size) != 0 {
+			return
+		}
+		name := unsafe.String(p, int(st.size))
+		if name == "" || name[0] != '/' {
+			name = cleanPath(workDir, name)
+			osFree(unsafe.Pointer(p))
+		}
+		preopens = append(preopens, preopened{fd, name})
+	}
+}
+
+// textOf returns the string of C at p.
+func textOf(p *byte) string {
+	n := 0
+	for *(*byte)(unsafe.Add(unsafe.Pointer(p), n)) != 0 {
+		n++
+	}
+	return unsafe.String(p, n)
+}
+
+// lastOf returns the last element of path, without the slashes behind it.
+//
+// vet:result 1 borrow path
+// vet:borrow path
+func lastOf(path string) string {
+	n := len(path)
+	for n > 0 && path[n-1] == '/' {
+		n--
+	}
+	at := n
+	for at > 0 && path[at-1] != '/' {
+		at--
+	}
+	return path[at:n]
+}
+
+// cleanPath joins the absolute path dir and the path file, without "." and "..",
+// in a block of the heap with a zero behind it. A slash at the end of file stays,
+// so that a program can say that it means the directory that a link names.
+//
+// vet:borrow dir
+// vet:borrow file
+func cleanPath(dir, file string) string {
+	buf := (*byte)(osAlloc(uintptr(len(dir)+len(file)+3), 1))
+	if buf == nil {
+		panicNoMemory(false)
+	}
+	at := func(i int) *byte { return (*byte)(unsafe.Add(unsafe.Pointer(buf), i)) }
+	n := 0
+	for part := 0; part < 2; part++ {
+		path := dir
+		if part == 1 {
+			path = file
+		}
+		for i := 0; i < len(path); {
+			for i < len(path) && path[i] == '/' {
+				i++
+			}
+			from := i
+			for i < len(path) && path[i] != '/' {
+				i++
+			}
+			switch name := path[from:i]; name {
+			case "", ".":
+			case "..":
+				for n > 0 && *at(n - 1) != '/' {
+					n--
+				}
+				if n > 0 {
+					n--
+				}
+			default:
+				*at(n) = '/'
+				n++
+				for k := 0; k < len(name); k++ {
+					*at(n) = name[k]
+					n++
+				}
+			}
+		}
+	}
+	if n == 0 || len(file) > 0 && file[len(file)-1] == '/' {
+		*at(n) = '/'
+		n++
+	}
+	*at(n) = 0
+	return unsafe.String(buf, n)
+}
+
+// A place of a file: a directory of the host and a path below it. whole is the
+// block that the path is in.
+type wasiPath struct {
+	dirfd int32
+	path  *byte
+	n     uint32
+	whole string
+}
+
+// free gives the block of the path back.
+func (w *wasiPath) free() {
+	if w.whole != "" {
+		osFree(unsafe.Pointer(unsafe.StringData(w.whole)))
+	}
+}
+
+// prepare finds the directory of the host that the path is below, the one with the
+// longest name; the error number is ENOENT for a path without a name, and
+// ENOTCAPABLE is the host's to say when there is no directory.
+//
+// vet:borrow path
+func prepare(path *byte) (w wasiPath, errno int) {
+	text := textOf(path)
+	if text == "" {
+		return w, ENOENT
+	}
+	dir := workDir
+	if text[0] == '/' {
+		dir = "/"
+	}
+	w.whole = cleanPath(dir, text)
+	w.dirfd = -1
+	best := -1
+	for i := range len(preopens) {
+		p := preopens[i]
+		if len(p.name) > best && below(p.name, w.whole) {
+			best, w.dirfd = len(p.name), p.fd
+		}
+	}
+	if best < 0 {
+		return w, ENOENT
+	}
+	rest := w.whole[best:]
+	for len(rest) > 0 && rest[0] == '/' {
+		rest = rest[1:]
+	}
+	if rest == "" {
+		rest = "."
+	}
+	w.path, w.n = unsafe.StringData(rest), uint32(len(rest))
+	return w, 0
+}
+
+// below reports whether path is dir or a path below it.
+//
+// vet:borrow dir
+// vet:borrow path
+func below(dir, path string) bool {
+	if len(path) < len(dir) || path[:len(dir)] != dir {
+		return false
+	}
+	return len(path) == len(dir) || dir[len(dir)-1] == '/' || path[len(dir)] == '/'
+}
+
+// at returns the place of a path for a call with a directory: relative to the open
+// directory dirfd, unless the path is absolute or dirfd is the current directory.
+//
+// vet:borrow path
+func placeAt(dirfd int32, path *byte) (w wasiPath, errno int) {
+	if dirfd == atFdCwd || *path == '/' {
+		return prepare(path)
+	}
+	text := textOf(path)
+	if text == "" {
+		return w, ENOENT
+	}
+	return wasiPath{dirfd: dirfd, path: path, n: uint32(len(text))}, 0
+}
+
+// fileInstead returns the error number e that the host gave for a call below the
+// directory fd: a host says that the rights for the call are missing when fd is no
+// directory, which is ENOTDIR on a system.
+func fileInstead(fd int32, e int32) int {
+	if e == wasiNotCapable {
+		var x wasiFilestat
+		if wasiFdFilestatGet(fd, &x) == 0 && x.filetype != wasiFolder {
+			return ENOTDIR
+		}
+	}
+	return int(e)
+}
+
+// folderInstead is fileInstead for a call that reads: a directory does not have the
+// right to it, which is EISDIR on a system.
+func folderInstead(fd int32, e int32) int {
+	if e == wasiNotCapable {
+		var x wasiFilestat
+		if wasiFdFilestatGet(fd, &x) == 0 && x.filetype == wasiFolder {
+			return EISDIR
+		}
+	}
+	return int(e)
+}
+
+func lookup(follow bool) int32 {
+	if follow {
+		return wasiFollow
+	}
+	return 0
+}
+
+// osOpen opens the file at path.
+//
+// vet:borrow path
+func osOpen(path *byte, flags int32, perm uint32) (fd int32, err int) {
+	return osOpenat(atFdCwd, path, flags, perm)
+}
+
+// osOpenat opens the file at path, relative to the directory dirfd. WASI has no
+// permissions, so perm is not used.
+//
+// vet:borrow path
+func osOpenat(dirfd int32, path *byte, flags int32, perm uint32) (fd int32, err int) {
+	w, e := placeAt(dirfd, path)
+	defer w.free()
+	if e != 0 {
+		return -1, e
+	}
+	var oflags, fdflags int32
+	if flags&O_CREAT != 0 {
+		oflags |= wasiCreate
+	}
+	if flags&O_TRUNC != 0 {
+		oflags |= wasiTruncate
+	}
+	if flags&O_EXCL != 0 {
+		oflags |= wasiExclusive
+	}
+	if flags&O_APPEND != 0 {
+		fdflags |= wasiAppend
+	}
+	if flags&O_SYNC != 0 {
+		fdflags |= wasiSync
+	}
+	var rights uint64
+	switch flags & (O_WRONLY | O_RDWR) {
+	case O_RDONLY:
+		rights = fileRights &^ writeRights
+	case O_WRONLY:
+		rights = fileRights &^ readRights
+	default:
+		rights = fileRights
+	}
+	if flags&O_DIRECTORY != 0 {
+		if flags&(O_WRONLY|O_RDWR) != 0 {
+			return -1, EISDIR
+		}
+		oflags |= wasiDirectory
+		rights &= dirRights
+	}
+	// O_CREAT with O_EXCL is for a name that is not there, and a link is one.
+	follow := flags&O_NOFOLLOW == 0 && flags&(O_CREAT|O_EXCL) != O_CREAT|O_EXCL
+	how := lookup(follow)
+	if !follow {
+		// A host may follow a link all the same (that of node does), and a Root
+		// is made of not following one: the kind is asked first.
+		var x wasiFilestat
+		if wasiPathFilestatGet(w.dirfd, how, w.path, w.n, &x) == 0 && x.filetype == wasiLink {
+			if flags&(O_CREAT|O_EXCL) == O_CREAT|O_EXCL {
+				return -1, EEXIST
+			}
+			return -1, ELOOP
+		}
+	}
+	e = int(wasiPathOpen(w.dirfd, how, w.path, w.n, oflags, rights, fileRights, fdflags, &fd))
+	if e == EISDIR && oflags == 0 && fdflags == 0 && rights&writeRights == 0 {
+		// A host may refuse a directory for the rights of a file, and nothing says
+		// before it is opened what it is.
+		e = int(wasiPathOpen(w.dirfd, how, w.path, w.n, wasiDirectory, rights&dirRights, fileRights, 0, &fd))
+	}
+	if e != 0 {
+		return -1, fileInstead(w.dirfd, int32(e))
+	}
+	forgetDir(fd)
+	return fd, 0
+}
+
+// osClose closes the file descriptor.
+func osClose(fd int32) int {
+	forgetDir(fd)
+	return int(wasiFdClose(fd))
+}
+
+// osRead reads up to n bytes into the memory at p and returns how many:
+// none at the end of the file.
+func osRead(fd int32, p unsafe.Pointer, n int) (int, int) {
+	var done uint32
+	part := wasiIovec{p, uint32(n)}
+	e := wasiFdRead(fd, &part, 1, &done)
+	return int(done), folderInstead(fd, e)
+}
+
+// osWriteSome writes up to n bytes of the memory at p and returns how
+// many it wrote. (osWrite, above, writes them all and tells nobody.)
+func osWriteSome(fd int32, p unsafe.Pointer, n int) (int, int) {
+	var done uint32
+	part := wasiIovec{p, uint32(n)}
+	e := wasiFdWrite(fd, &part, 1, &done)
+	return int(done), int(e)
+}
+
+// osPread is osRead at the offset off of the file, without moving its
+// position.
+func osPread(fd int32, p unsafe.Pointer, n int, off int64) (int, int) {
+	if off < 0 {
+		return 0, EINVAL
+	}
+	var done uint32
+	part := wasiIovec{p, uint32(n)}
+	e := wasiFdPread(fd, &part, 1, uint64(off), &done)
+	return int(done), folderInstead(fd, e)
+}
+
+// osPwrite is osWriteSome at the offset off of the file, without moving
+// its position.
+func osPwrite(fd int32, p unsafe.Pointer, n int, off int64) (int, int) {
+	if off < 0 {
+		return 0, EINVAL
+	}
+	var done uint32
+	part := wasiIovec{p, uint32(n)}
+	e := wasiFdPwrite(fd, &part, 1, uint64(off), &done)
+	return int(done), int(e)
+}
+
+// osSeek moves the position of the file and returns the new one. For a directory
+// that is being read the only place to go to is its start.
+func osSeek(fd int32, off int64, whence int32) (int64, int) {
+	if d := openDir(fd); d != nil && whence == 0 {
+		d.cookie = uint64(off)
+		return off, 0
+	}
+	var at uint64
+	e := wasiFdSeek(fd, off, whence, &at)
+	return int64(at), int(e)
+}
+
+// fillFrom fills st from what the host says. It has no permissions, no owner and
+// no blocks: as in Go, a directory is 0700 and everything else 0600.
+//
+// vet:borrow st
+// vet:borrow x
+func fillFrom(st *FileStat, x *wasiFilestat) {
+	*st = FileStat{Size: int64(x.size), Nlink: x.nlink, Ino: x.ino, Dev: x.dev, Blksize: 4096}
+	st.Mode = 0o600
+	switch x.filetype {
+	case 1:
+		st.Mode |= S_IFBLK
+	case 2:
+		st.Mode |= S_IFCHR
+	case 3:
+		st.Mode = S_IFDIR | 0o700
+	case 4:
+		st.Mode |= S_IFREG
+	case 5, 6:
+		st.Mode |= S_IFSOCK
+	case wasiLink:
+		st.Mode |= S_IFLNK
+	}
+	st.Blocks = (st.Size + 511) / 512
+	st.AtimeSec, st.AtimeNsec = int64(x.atime/1000000000), int64(x.atime%1000000000)
+	st.MtimeSec, st.MtimeNsec = int64(x.mtime/1000000000), int64(x.mtime%1000000000)
+	st.CtimeSec, st.CtimeNsec = int64(x.ctime/1000000000), int64(x.ctime%1000000000)
+}
+
+// osStat asks about the file at path: about the file that a symbolic link
+// names when follow is set, about the link itself otherwise.
+//
+// vet:borrow path
+// vet:borrow st
+func osStat(path *byte, follow bool, st *FileStat) int {
+	return osFstatat(atFdCwd, path, follow, st)
+}
+
+// osFstatat is osStat for a path relative to the directory dirfd.
+//
+// vet:borrow path
+// vet:borrow st
+func osFstatat(dirfd int32, path *byte, follow bool, st *FileStat) int {
+	w, e := placeAt(dirfd, path)
+	defer w.free()
+	if e != 0 {
+		return e
+	}
+	var x wasiFilestat
+	if e := wasiPathFilestatGet(w.dirfd, lookup(follow), w.path, w.n, &x); e != 0 {
+		return fileInstead(w.dirfd, e)
+	}
+	fillFrom(st, &x)
+	return 0
+}
+
+// osFstat asks about the open file fd.
+//
+// vet:borrow st
+func osFstat(fd int32, st *FileStat) int {
+	var x wasiFilestat
+	if e := wasiFdFilestatGet(fd, &x); e != 0 {
+		return int(e)
+	}
+	fillFrom(st, &x)
+	return 0
+}
+
+// osMkdir makes a directory, osRmdir removes one that is empty, and osUnlink a file
+// that is no directory.
+//
+// vet:borrow path
+func osMkdir(path *byte, perm uint32) int { return osMkdirat(atFdCwd, path, perm) }
+
+// vet:borrow path
+func osRmdir(path *byte) int { return osUnlinkat(atFdCwd, path, true) }
+
+// vet:borrow path
+func osUnlink(path *byte) int { return osUnlinkat(atFdCwd, path, false) }
+
+// vet:borrow path
+func osMkdirat(dirfd int32, path *byte, perm uint32) int {
+	w, e := placeAt(dirfd, path)
+	defer w.free()
+	if e != 0 {
+		return e
+	}
+	return fileInstead(w.dirfd, wasiPathCreateDirectory(w.dirfd, w.path, w.n))
+}
+
+// vet:borrow path
+func osUnlinkat(dirfd int32, path *byte, dir bool) int {
+	// The host makes a path short by its text, and would remove the directory
+	// that "." or "x/.." leads to; a system does not remove those names.
+	if last := lastOf(textOf(path)); last == "." || last == ".." {
+		switch {
+		case !dir:
+			return EISDIR
+		case last == ".":
+			return EINVAL
+		}
+		return ENOTEMPTY
+	}
+	w, e := placeAt(dirfd, path)
+	defer w.free()
+	if e != 0 {
+		return e
+	}
+	if dir {
+		return fileInstead(w.dirfd, wasiPathRemoveDirectory(w.dirfd, w.path, w.n))
+	}
+	return fileInstead(w.dirfd, wasiPathUnlinkFile(w.dirfd, w.path, w.n))
+}
+
+// osRename gives the file at from the name to.
+//
+// vet:borrow from
+// vet:borrow to
+func osRename(from, to *byte) int { return osRenameat(atFdCwd, from, atFdCwd, to) }
+
+// vet:borrow from
+// vet:borrow to
+func osRenameat(olddirfd int32, from *byte, newdirfd int32, to *byte) int {
+	a, e := placeAt(olddirfd, from)
+	defer a.free()
+	if e != 0 {
+		return e
+	}
+	b, e := placeAt(newdirfd, to)
+	defer b.free()
+	if e != 0 {
+		return e
+	}
+	return fileInstead(a.dirfd, wasiPathRename(a.dirfd, a.path, a.n, b.dirfd, b.path, b.n))
+}
+
+// osSymlink makes a symbolic link at the path link that says target.
+//
+// vet:borrow target
+// vet:borrow link
+func osSymlink(target, link *byte) int { return osSymlinkat(target, atFdCwd, link) }
+
+// vet:borrow target
+// vet:borrow link
+func osSymlinkat(target *byte, dirfd int32, link *byte) int {
+	w, e := placeAt(dirfd, link)
+	defer w.free()
+	if e != 0 {
+		return e
+	}
+	return fileInstead(w.dirfd, wasiPathSymlink(target, uint32(len(textOf(target))), w.dirfd, w.path, w.n))
+}
+
+// osLink gives the file at from a second name, a hard link; a symbolic link is not
+// followed.
+//
+// vet:borrow from
+// vet:borrow to
+func osLink(from, to *byte) int { return osLinkat(atFdCwd, from, atFdCwd, to) }
+
+// vet:borrow from
+// vet:borrow to
+func osLinkat(olddirfd int32, from *byte, newdirfd int32, to *byte) int {
+	a, e := placeAt(olddirfd, from)
+	defer a.free()
+	if e != 0 {
+		return e
+	}
+	b, e := placeAt(newdirfd, to)
+	defer b.free()
+	if e != 0 {
+		return e
+	}
+	return fileInstead(a.dirfd, wasiPathLink(a.dirfd, 0, a.path, a.n, b.dirfd, b.path, b.n))
+}
+
+// osReadlink writes what the symbolic link at path says into the n bytes at
+// buf and returns how many bytes it wrote.
+//
+// vet:borrow path
+// vet:borrow buf
+func osReadlink(path, buf *byte, n int) (int, int) { return osReadlinkat(atFdCwd, path, buf, n) }
+
+// vet:borrow path
+// vet:borrow buf
+func osReadlinkat(dirfd int32, path, buf *byte, n int) (int, int) {
+	w, e := placeAt(dirfd, path)
+	defer w.free()
+	if e != 0 {
+		return 0, e
+	}
+	var done uint32
+	r := int(wasiPathReadlink(w.dirfd, w.path, w.n, buf, uint32(n), &done))
+	if r == ERANGE {
+		// A host says so of a buffer that is too short, where a kernel fills it.
+		return n, 0
+	}
+	return int(done), r
+}
+
+// A directory is read from a cookie, which WASI asks for with each call and a
+// kernel keeps with the descriptor: openDirs has it.
+type dirReader struct {
+	fd     int32
+	cookie uint64
+}
+
+var openDirs [dynamic]dirReader
+
+// openDir returns the reader of the directory, or nil when it was not read yet.
+func openDir(fd int32) *dirReader {
+	for i := range len(openDirs) {
+		if openDirs[i].fd == fd {
+			return &openDirs[i]
+		}
+	}
+	return nil
+}
+
+// forgetDir takes the reader of fd out of the list.
+func forgetDir(fd int32) {
+	if d := openDir(fd); d != nil {
+		*d = openDirs[len(openDirs)-1]
+		openDirs = openDirs[:len(openDirs)-1]
+	}
+}
+
+// osGetdents reads entries of the open directory fd into the n bytes at
+// buf and returns how many bytes it wrote: none at the end. DirentAt reads them.
+// The host cuts the last entry when there is no room for it, and does not say so:
+// it is left out here and read with the next call.
+func osGetdents(fd int32, buf unsafe.Pointer, n int) (int, int) {
+	d := openDir(fd)
+	if d == nil {
+		if cap(openDirs) == 0 {
+			openDirs = make([dynamic]dirReader, 0, 4, Heap())
+		}
+		openDirs = append(openDirs, dirReader{fd, 0})
+		d = &openDirs[len(openDirs)-1]
+	}
+	const head = int(unsafe.Sizeof(wasiDirent{}))
+	for {
+		var got uint32
+		if e := wasiFdReaddir(fd, buf, uint32(n), d.cookie, &got); e != 0 {
+			return 0, fileInstead(fd, e)
+		}
+		at, kept := 0, 0
+		for at+head <= int(got) {
+			next := *(*uint64)(alignedCopy(unsafe.Add(buf, at), 8))
+			size := head + int(*(*uint32)(alignedCopy(unsafe.Add(buf, at+16), 4)))
+			if at+size > int(got) {
+				break
+			}
+			at += size
+			kept = at
+			d.cookie = next
+		}
+		if kept == 0 && int(got) == n {
+			return 0, EINVAL // the buffer has no room for one entry
+		}
+		return kept, 0
+	}
+}
+
+// alignedCopy returns the address of a copy of the n bytes at p, at most 8, that a
+// number can be read from: an entry of a directory starts anywhere.
+func alignedCopy(p unsafe.Pointer, n uintptr) unsafe.Pointer {
+	memMove(unsafe.Pointer(&direntWord), p, n)
+	return unsafe.Pointer(&direntWord)
+}
+
+var direntWord uint64
+
+// DirentAt reads the entry that starts at the index at of what DirRead wrote
+// into buf, and returns it with the index of the next one.
+//
+// vet:borrow buf
+func DirentAt(buf []byte, at int) (d Dirent, next int) {
+	p := unsafe.Pointer(&buf[at])
+	d.Off = int64(*(*uint64)(alignedCopy(p, 8)))
+	d.Ino = *(*uint64)(alignedCopy(unsafe.Add(p, 8), 8))
+	if d.Ino == 0 {
+		// The host does not know it (node does not say). 0 is what a kernel has for
+		// an entry that was deleted.
+		d.Ino = 1
+	}
+	n := int(*(*uint32)(alignedCopy(unsafe.Add(p, 16), 4)))
+	switch *(*uint8)(unsafe.Add(p, 20)) {
+	case 1:
+		d.Type = DT_BLK
+	case 2:
+		d.Type = DT_CHR
+	case 3:
+		d.Type = DT_DIR
+	case 4:
+		d.Type = DT_REG
+	case 5, 6:
+		d.Type = DT_SOCK
+	case wasiLink:
+		d.Type = DT_LNK
+	}
+	const head = int(unsafe.Sizeof(wasiDirent{}))
+	d.Name = unsafe.String((*byte)(unsafe.Add(p, head)), n)
+	return d, at + head + n
+}
+
+// osGetcwd writes the path of the current directory, with its zero, into
+// the n bytes at buf, and returns its length without the zero.
+//
+// vet:borrow buf
+func osGetcwd(buf *byte, n int) (int, int) {
+	if len(workDir)+1 > n {
+		return 0, ERANGE
+	}
+	memMove(unsafe.Pointer(buf), unsafe.Pointer(unsafe.StringData(workDir)), uintptr(len(workDir)))
+	*(*byte)(unsafe.Add(unsafe.Pointer(buf), len(workDir))) = 0
+	return len(workDir), 0
+}
+
+// osChdir makes the directory at path the current one.
+//
+// vet:borrow path
+func osChdir(path *byte) int {
+	var st FileStat
+	if e := osStat(path, true, &st); e != 0 {
+		return e
+	}
+	if st.Mode&S_IFMT != S_IFDIR {
+		return ENOTDIR
+	}
+	text := textOf(path)
+	dir := workDir
+	if text[0] == '/' {
+		dir = "/"
+	}
+	for len(text) > 1 && text[len(text)-1] == '/' {
+		text = text[:len(text)-1]
+	}
+	was := workDir
+	workDir = cleanPath(dir, text)
+	if workIsOwn {
+		osFree(unsafe.Pointer(unsafe.StringData(was)))
+	}
+	workIsOwn = true
+	return 0
+}
+
+// osFchdir cannot say what the path of an open directory is.
+func osFchdir(fd int32) int { return ENOSYS }
+
+// osFtruncate gives the open file the size given.
+func osFtruncate(fd int32, size int64) int {
+	if size < 0 {
+		return EINVAL
+	}
+	return int(wasiFdFilestatSetSize(fd, uint64(size)))
+}
+
+// osTruncate gives the file at path the size given.
+//
+// vet:borrow path
+func osTruncate(path *byte, size int64) int {
+	fd, e := osOpen(path, O_WRONLY, 0)
+	if e != 0 {
+		return e
+	}
+	e = osFtruncate(fd, size)
+	osClose(fd)
+	return e
+}
+
+// osFsync has the system write what it holds of the file to its disk.
+func osFsync(fd int32) int { return int(wasiFdSync(fd)) }
+
+// The permissions of a file: there are none, so changing them says, as in Go,
+// whether the file is there.
+//
+// vet:borrow path
+func osChmod(path *byte, mode uint32) int { return osFchmodat(atFdCwd, path, mode, true) }
+
+func osFchmod(fd int32, mode uint32) int {
+	var st FileStat
+	return osFstat(fd, &st)
+}
+
+// vet:borrow path
+func osFchmodat(dirfd int32, path *byte, mode uint32, follow bool) int {
+	var st FileStat
+	return osFstatat(dirfd, path, follow, &st)
+}
+
+// A file has no owner that could be changed.
+//
+// vet:borrow path
+func osChown(path *byte, uid, gid int32, follow bool) int { return ENOSYS }
+
+func osFchown(fd, uid, gid int32) int { return ENOSYS }
+
+// vet:borrow path
+func osFchownat(dirfd int32, path *byte, uid, gid int32, follow bool) int { return ENOSYS }
+
+// osExecutable says that no file can be started.
+//
+// vet:borrow path
+func osExecutable(path *byte) int { return EACCES }
+
+// osUtimes sets the time of the last access and the one of the last change of the
+// file at path.
+//
+// vet:borrow path
+// vet:borrow times
+func osUtimes(path *byte, times *[4]int64) int { return osUtimensat(atFdCwd, path, times, true) }
+
+// vet:borrow path
+// vet:borrow times
+func osUtimensat(dirfd int32, path *byte, times *[4]int64, follow bool) int {
+	w, e := placeAt(dirfd, path)
+	defer w.free()
+	if e != 0 {
+		return e
+	}
+	var which int32
+	var ns [2]uint64
+	for i := range 2 {
+		if times[2*i+1] == UTIME_OMIT {
+			continue
+		}
+		ns[i] = uint64(times[2*i]*1000000000 + times[2*i+1])
+		which |= wasiSetAtime << uint(2*i)
+	}
+	return fileInstead(w.dirfd, wasiPathFilestatSetTimes(w.dirfd, lookup(follow), w.path, w.n, ns[0], ns[1], which))
+}
+
+// The clocks and random bytes.
+
+func wasiClock(which int32) uint64 {
+	var t uint64
+	wasiClockTimeGet(which, 1, &t)
+	return t
+}
+
+// osNow returns the time since 1970.
+func osNow() (sec int64, nsec int32) {
+	t := wasiClock(0)
+	return int64(t / 1000000000), int32(t % 1000000000)
+}
+
+// osNanotime returns the time of a clock that never goes back.
+func osNanotime() int64 { return int64(wasiClock(1)) }
+
+// osSleep lets the time pass. A host counts in milliseconds and ends the wait up to one
+// too early (node 22), so it is asked again for the rest.
+func osSleep(ns int64) {
+	start := osNanotime()
+	for left := ns; left > 0; left = ns - (osNanotime() - start) {
+		in := wasiSubscription{clock: 1, time: uint64(left), precision: 1}
+		var out wasiEvent
+		var n uint32
+		wasiPollOneoff(&in, &out, 1, &n)
+	}
+}
+
+// osGetrandom fills the n bytes at p with random bytes of the host.
+func osGetrandom(p unsafe.Pointer, n int, flags uint32) (int, int) {
+	if e := wasiRandomGet(p, uint32(n)); e != 0 {
+		return 0, int(e)
+	}
+	return n, 0
+}

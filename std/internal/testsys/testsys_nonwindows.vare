@@ -1,0 +1,10 @@
+//vare:build !windows
+
+package testsys
+
+// Windows says whether the program is one for Windows.
+const Windows = false
+
+// Wine reports whether a program for Windows runs under Wine, whose differences to
+// Windows some tests leave out.
+func Wine() bool { return false }

@@ -37,9 +37,9 @@ func NewOutput(name string) *Output {
 }
 
 // Commit gives the file its name. It fails with the tag given when there is no
-// file, or when it cannot get its name.
+// file, or when it cannot get its name. There is nothing to do for a nil o.
 func (o *Output) Commit(tag string) error {
-	if o.Temp == o.Name {
+	if o == nil || o.Temp == o.Name {
 		return nil
 	}
 	if err := os.Rename(o.Temp, o.Name); err != nil {
@@ -48,9 +48,10 @@ func (o *Output) Commit(tag string) error {
 	return nil
 }
 
-// Discard takes away what was written, when the file did not get its name.
+// Discard takes away what was written, when the file did not get its name. There is
+// nothing to do for a nil o.
 func (o *Output) Discard() {
-	if o.Temp != o.Name {
+	if o != nil && o.Temp != o.Name {
 		_ = os.Remove(o.Temp)
 	}
 }

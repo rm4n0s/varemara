@@ -9,6 +9,8 @@ import (
 	"unicode"
 
 	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/types"
 )
 
 // The line //vare:build of a file (SPEC §24.4), which says for which builds the
@@ -120,9 +122,9 @@ func (t Target) known(word string) (holds, known bool) {
 	case "test":
 		return t.Test, true
 	case "wordsize64":
-		return true, true // TODO(step 46.1): the size of the target's word
+		return t.Sizes() == types.Sizes64, true
 	case "wordsize32":
-		return false, true
+		return t.Sizes() == types.Sizes32, true
 	}
 	return false, false
 }

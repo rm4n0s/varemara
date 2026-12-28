@@ -5,6 +5,7 @@ package os_test
 
 import (
 	"destiny"
+	"internal/testsys"
 	"internal/testoutcomes"
 	"io"
 	"io/fs"
@@ -193,6 +194,10 @@ func TestWholeOfFiles(t *testing.T) {
 
 // Kill sends one signal, and is one of the ends that Wait sees.
 func TestWholeOfKill(t *testing.T) {
+	if testsys.Windows {
+		t.Log("not on Windows: there is no /bin/sleep")
+		return
+	}
 	tree := destiny.NewTree()
 	defer tree.Free()
 	context.fate = tree

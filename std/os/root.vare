@@ -156,7 +156,7 @@ func joinPath(dir, name string, a mem.Allocator) string {
 	if len(dir) > 0 && IsPathSeparator(dir[len(dir)-1]) {
 		return strings.Concat(a, dir, name)
 	}
-	return strings.Concat(a, dir, "/", name)
+	return strings.Concat(a, dir, separator, name)
 }
 
 // newRoot makes a Root over the open directory fd and the name, which is
@@ -278,9 +278,16 @@ func (r *Root) OpenFile(name string, flag int, perm FileMode) File cant NotExist
 	if perm&0o777 != perm {
 		code = rootErrMode
 	} else {
-		code = r.doInRoot(&w, name, 0, nil, func(parent int, n string, endsInSlash bool) int {
+		flags := 0
+		if windows {
+			flags = doInRootNoHandleTerminalSlash
+		}
+		code = r.doInRoot(&w, name, flags, nil, func(parent int, n string, endsInSlash bool) int {
 			var c int
 			openFlag := runtime.O_NOFOLLOW | runtime.O_CLOEXEC | flag
+			if windows && endsInSlash {
+				openFlag |= runtime.O_DIRECTORY
+			}
 			fd, c = rootOpen(parent, n, openFlag, uint32(perm))
 			if c != 0 {
 				// Never follow symlinks when O_CREATE|O_EXCL, no matter
@@ -567,7 +574,7 @@ func (r *Root) MkdirAll(fullname string, perm FileMode) cant NotExist, Exist, Pe
 				if c == 0 || c == rootErrSymlink {
 					return fd, c
 				}
-				if attempt > 0 || c != runtime.ENOENT {
+				if attempt > 0 || errnoKind(c) != kindNotExist {
 					w.errOp = "openat"
 					return -1, c
 				}
@@ -606,7 +613,7 @@ func (r *Root) MkdirAll(fullname string, perm FileMode) cant NotExist, Exist, Pe
 							c = 0
 						} else if e == 0 {
 							c = runtime.ENOTDIR
-						} else if e != runtime.ENOENT {
+						} else if errnoKind(e) != kindNotExist {
 							// EPERM, ELOOP, etc.,
 							// probably more useful than EEXIST.
 							c = e
@@ -653,7 +660,13 @@ func (r *Root) MkdirAll(fullname string, perm FileMode) cant NotExist, Exist, Pe
 func (r *Root) statCode(name string, follow bool, st *runtime.FileStat) int {
 	var w rootWalk
 	defer w.free()
-	return r.doInRoot(&w, name, 0, nil, func(parent int, n string, endsInSlash bool) int {
+	flags := 0
+	if !follow {
+		// This is not the usual behavior for Windows path resolution, but
+		// empirically os.Lstat behaves this way.
+		flags = doInRootAlwaysResolveTerminalSlash
+	}
+	return r.doInRoot(&w, name, flags, nil, func(parent int, n string, endsInSlash bool) int {
 		if code := lstatat(parent, n, st); code != 0 {
 			return code
 		}
@@ -725,7 +738,7 @@ func (r *Root) RemoveAll(name string) cant Permission, Invalid, PathEscapes, Clo
 		res.free()
 		return code
 	})
-	if code == runtime.ENOENT {
+	if errnoKind(code) == kindNotExist {
 		code = 0
 	}
 	if code != 0 {
@@ -849,8 +862,11 @@ func (r *Root) Rename(oldname, newname string) cant NotExist, Exist, Permission,
 	defer w2.free()
 	code := r.doInRoot(&w, oldname, 0, nil, func(oldparent int, oldn string, oldEndsInSlash bool) int {
 		flags := doInRootCreatingDirectory
+		if windows {
+			flags |= doInRootNoHandleTerminalSlash
+		}
 		return r.doInRoot(&w2, newname, flags, nil, func(newparent int, newn string, newEndsInSlash bool) int {
-			if newEndsInSlash {
+			if !windows && newEndsInSlash {
 				oldMode, c := modeAt(oldparent, oldn)
 				if c != 0 {
 					return c
@@ -906,7 +922,12 @@ func (r *Root) Link(oldname, newname string) cant NotExist, Exist, Permission, I
 	defer w.free()
 	defer w2.free()
 	code := r.doInRoot(&w, oldname, 0, nil, func(oldparent int, oldn string, oldEndsInSlash bool) int {
-		return r.doInRoot(&w2, newname, 0, nil, func(newparent int, newn string, newEndsInSlash bool) int {
+		flags := 0
+		if windows {
+			// Windows doesn't pay attention to trailing slashes in the link target.
+			flags |= doInRootNoHandleTerminalSlash
+		}
+		return r.doInRoot(&w2, newname, flags, nil, func(newparent int, newn string, newEndsInSlash bool) int {
 			return linkat(oldparent, oldn, newparent, newn)
 		})
 	})
@@ -1140,5 +1161,12 @@ func (rfs RootTree) Lstat(name string) FileInfo cant Invalid {
 //
 // vet:borrow name
 func isValidRootFSPath(name string) bool {
+	if windows && strings.IndexByte(name, '\\') >= 0 {
+		// fs.FS paths are /-separated.
+		// On Windows, reject the path if it contains any \ separators.
+		// Other forms of invalid path (for example, "NUL") are handled by
+		// Root's usual file lookup mechanisms.
+		return false
+	}
 	return fs.ValidPath(name)
 }

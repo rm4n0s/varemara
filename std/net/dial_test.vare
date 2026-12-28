@@ -12,6 +12,7 @@ import (
 	"internal/errno"
 	"internal/netfd"
 	"internal/testroutes"
+	"internal/testsys"
 	"mem"
 	"runtime"
 	"strings"
@@ -199,7 +200,7 @@ func TestDialErrors(t *testing.T) {
 	call, _ := err.String("call")
 	e, _ := err.Int("errno")
 	text, _ := err.String("text")
-	if op != "dial" || net != "tcp" || addr != s || call != "connect" || e != runtime.ECONNREFUSED || text != "connection refused" {
+	if op != "dial" || net != "tcp" || addr != s || call != "connect" || e != runtime.ECONNREFUSED || !windows && text != "connection refused" {
 		t.Errorf("the metadata is %q, %q, %q, %q, %d, %q", op, net, addr, call, e, text)
 	}
 	if _, err := DialTCP("tcp4", nil, &at); !routes.Fails(err) || !err.HasRoute(DialTCP->Dialer.dialTCP->openSocket.Refused) {
@@ -242,7 +243,7 @@ func TestListenErrors(t *testing.T) {
 		t.Error(err)
 	} else if op, _ := err.String("op"); op != "listen" {
 		t.Error(err)
-	} else if text, _ := err.String("text"); text != errno.Text(runtime.EADDRNOTAVAIL) {
+	} else if text, _ := err.String("text"); !windows && text != errno.Text(runtime.EADDRNOTAVAIL) {
 		t.Error(err)
 	}
 	if _, err := Listen("foo", ":0"); err == nil || !err.HasRoute(Listen->ListenConfig.Listen->parseNetwork.UnknownNetwork) {
@@ -283,7 +284,9 @@ func TestOpenErrors(t *testing.T) {
 		mute := func(network, address string, fd int) cant {
 			_ = runtime.SetsockoptInt(fd, runtime.SOL_SOCKET, runtime.SO_BROADCAST, 0)
 		}
-		if err := open(request{net: network{"udp", kindUDP, 0}, raddr: &all, control: mute}); err == nil || !err.HasRoute(TestOpenErrors.func2->openSocket.Permission) {
+		if err := open(request{net: network{"udp", kindUDP, 0}, raddr: &all, control: mute}); err == nil && testsys.Wine() {
+			// Wine permits this connection.
+		} else if err == nil || !err.HasRoute(TestOpenErrors.func2->openSocket.Permission) {
 			t.Error(err)
 		}
 	}

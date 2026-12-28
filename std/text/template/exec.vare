@@ -26,7 +26,7 @@ import (
 var maxExecDepth = initMaxExecDepth()
 
 func initMaxExecDepth() int {
-	return 100000
+	return execDepthLimit // depth.vare, depth_wasm32.vare
 }
 
 // maxWalkDepth is how many nodes may be walked inside one another (a template
@@ -35,8 +35,8 @@ func initMaxExecDepth() int {
 // reached first. A thread here has a stack of 8 MB, and the walk of a node
 // uses 2 KB of it at most, so the same error is returned at 3000 nodes
 // (measured: a template that invokes itself has used up the stack at about
-// 16000 on every backend).
-const maxWalkDepth = 3000
+// 16000 on every backend). A module of WebAssembly has less.
+const maxWalkDepth = walkDepthLimit
 
 // state represents the state of an execution. It's not part of the
 // template so that multiple executions of the same template

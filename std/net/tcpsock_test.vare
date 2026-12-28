@@ -536,7 +536,7 @@ func TestReset(t *testing.T) {
 	op, _ := err.String("op")
 	addr, _ := err.String("addr")
 	text, _ := err.String("text")
-	if op != "read" || addr != c.RemoteAddr().String(context.temp) || text != "connection reset by peer" {
+	if op != "read" || addr != c.RemoteAddr().String(context.temp) || !windows && text != "connection reset by peer" || text == "" {
 		t.Errorf("the metadata is %q, %q, %q", op, addr, text)
 	}
 }
@@ -617,7 +617,10 @@ func TestFailed(t *testing.T) {
 		t.Errorf("Write: %v", err)
 	}
 	d.conn.Free()
-	var l TCPListener // its socket was never put in the listening state
+	if windows {
+		return // a listener goes on after Shutdown
+	}
+		var l TCPListener // its socket was never put in the listening state
 	if e := l.listener.fd.Open(runtime.AF_INET, runtime.SOCK_STREAM, 0); e != 0 {
 		t.Fatal(e)
 	}

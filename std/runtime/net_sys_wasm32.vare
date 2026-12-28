@@ -1,0 +1,42 @@
+package runtime
+
+import "unsafe"
+
+// Sockets for a module of WebAssembly, which has none (SPEC §23.1): every call
+// fails with ENOSYS.
+
+func osSocket(family, kind, proto int32) (int, int) { return -1, ENOSYS }
+
+func osConnect(fd int32, addr unsafe.Pointer, n uint32) int { return ENOSYS }
+
+func osBind(fd int32, addr unsafe.Pointer, n uint32) int { return ENOSYS }
+
+func osListen(fd, backlog int32) int { return ENOSYS }
+
+func osAccept(fd int32, addr unsafe.Pointer, n *uint32) (int, int) { return -1, ENOSYS }
+
+func osGetsockname(fd int32, addr unsafe.Pointer, n *uint32) int { return ENOSYS }
+
+func osGetpeername(fd int32, addr unsafe.Pointer, n *uint32) int { return ENOSYS }
+
+func osSetsockopt(fd, level, name int32, value unsafe.Pointer, size uint32) int { return ENOSYS }
+
+func osGetsockopt(fd, level, name int32, value unsafe.Pointer, size *uint32) int { return ENOSYS }
+
+func osShutdown(fd, how int32) int { return ENOSYS }
+
+func osSendto(fd int32, p unsafe.Pointer, n int, flags int32, to unsafe.Pointer, size uint32) (int, int) {
+	return 0, ENOSYS
+}
+
+func osRecvfrom(fd int32, p unsafe.Pointer, n int, flags int32, from unsafe.Pointer, size *uint32) (int, int) {
+	return 0, ENOSYS
+}
+
+func osSendmsg(fd int32, m *Msghdr, flags int32) (int, int) { return 0, ENOSYS }
+
+func osRecvmsg(fd int32, m *Msghdr, flags int32) (int, int) { return 0, ENOSYS }
+
+func osFcntl(fd, what, value int32) (int, int) { return 0, ENOSYS }
+
+func osIoctl(fd int32, what uintptr, arg unsafe.Pointer) int { return ENOSYS }

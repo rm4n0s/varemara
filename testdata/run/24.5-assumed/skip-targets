@@ -1,1 +1,2 @@
 arm64: cpu.Has says no for avx2, which its flag names (36.8-other-assumed)
+riscv64: cpu.Has says no for avx2, which its flag names: no feature of -cpu is one of RISC-V

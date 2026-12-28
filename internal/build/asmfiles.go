@@ -1,7 +1,6 @@
 package build
 
 import (
-	"io"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -9,13 +8,12 @@ import (
 	"github.com/rm4n0s/varemara/internal/asm"
 	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/native"
-	"github.com/rm4n0s/varemara/internal/obj"
 	"github.com/rm4n0s/varemara/internal/types"
 )
 
 // The assembly files of a package (SPEC §14.3): the files of its directory
-// that end in _amd64.s or _arm64.s and belong to the build. They are assembled when the package is loaded. A
-// native program without C has their bytes in it; any other build gives them
+// that end in _amd64.s, _arm64.s or _riscv64.s and belong to the build. They are
+// assembled when the package is loaded. A native program without C has their bytes in it; any other build gives them
 // to the C compiler as object files.
 
 // asmExt is the ending of an assembly file. The one before it says for which
@@ -99,24 +97,13 @@ func checkCalled(pkgs []*Package, prog *lower.Program, res *Result) {
 	}
 }
 
-// writeAssembly writes the assembly files of the packages, and the objects
-// that the runtime adds, as object files into the directory work, and returns
-// them. They are for macOS when mac is set, and otherwise ELF files. It fails with
-// obj.TagObjectWriteFailed, and with obj.TagNotInMachO.
-func writeAssembly(work string, mac bool, pkgs []*Package, extra ...*asm.Object) ([]string, error) {
-	write := obj.WriteObject
-	if mac {
-		write = obj.WriteMachO
-	}
+// writeAssembly writes what the assembler made as object files into the directory work, and returns
+// them. It fails with obj.TagObjectWriteFailed or obj.TagNotInMachO.
+func writeAssembly(work string, objects []*asm.Object, target Target) ([]string, error) {
 	var names []string
-	var all []*asm.Object
-	for _, p := range pkgs {
-		all = append(all, p.Assembly...)
-	}
-	all = append(all, extra...)
-	for _, o := range all {
+	for _, o := range objects {
 		name := filepath.Join(work, "asm"+strconv.Itoa(len(names))+".o")
-		if err := WriteFile(obj.TagObjectWriteFailed, name, 0o644, func(w io.Writer) error { return write(w, native.AsmUnit(o)) }); err != nil {
+		if err := writeObjectFile(name, native.AsmUnit(o), target.System); err != nil {
 			return nil, err
 		}
 		names = append(names, name)

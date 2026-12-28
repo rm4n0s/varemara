@@ -153,7 +153,7 @@ func (s *shapes) allocFor(t lower.Type) int32 {
 // float then lives; then a copy of each struct and array.
 func (s *shapes) params() {
 	b := s.buf
-	var walk argWalk
+	walk := sysV.walk()
 	home := func(c class) int32 {
 		loc := walk.next(c)
 		at := s.alloc(8, 8)
@@ -427,7 +427,7 @@ func (s *shapes) call(dst lower.Place, fn lower.Expr, args []lower.Expr) {
 	t := fn.Type().(*lower.FuncPtr)
 	resultClass := classOf(t.Result)
 
-	var walk argWalk
+	walk := sysV.walk()
 	var list []word
 	keep := func(c class) {
 		list = append(list, word{s.keep(), walk.next(c)})

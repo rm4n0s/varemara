@@ -487,70 +487,79 @@ func TestSizes(t *testing.T) {
 		name        string
 		t           Type
 		size, align int64
+		// for a word of 32 bits
+		size32, align32 int64
 	}{
-		{"bool", Typ[Bool], 1, 1},
-		{"int8", Typ[Int8], 1, 1},
-		{"uint16", Typ[Uint16], 2, 2},
-		{"int32", Typ[Int32], 4, 4},
-		{"rune", runeType, 4, 4},
-		{"int", Typ[Int], 8, 8},
-		{"uintptr", Typ[Uintptr], 8, 8},
-		{"float32", Typ[Float32], 4, 4},
-		{"float64", Typ[Float64], 8, 8},
-		{"complex64", Typ[Complex64], 8, 4},
-		{"complex128", Typ[Complex128], 16, 8},
-		{"string", Typ[String], 16, 8},
-		{"route", Typ[Route], 16, 8},
-		{"error", Typ[Error], 8, 8},
-		{"unsafe.Pointer", Typ[UnsafePointer], 8, 8},
-		{"a pointer", NewPointer(pair), 8, 8},
-		{"a map", NewMap(Typ[String], Typ[Int]), 8, 8},
-		{"a slice", NewSlice(pair), 24, 8},
-		{"a dynamic array", NewDynamic(Typ[Int]), 40, 8},
-		{"an interface", anyType, 16, 8},
-		{"a function", NewSignature(nil, nil, nil, false), 16, 8},
-		{"an array", NewArray(Typ[Int16], 3), 6, 2},
-		{"an array of nothing", NewArray(Typ[Int], 0), 0, 8},
-		{"an array of unknown length", NewArray(Typ[Int], -1), 0, 8},
-		{"a name", named, 2, 2},
-		{"a struct", pair, 24, 8},
-		{"a packed struct", tight, 11, 1},
-		{"an empty struct", empty, 0, 1},
-		{"the largest", NewArray(Typ[Uint8], MaxSize), MaxSize, 1},
-		{"one byte more", NewArray(Typ[Uint8], MaxSize+1), MaxSize + 1, 1},
-		{"ints of 1 << 64 bytes", NewArray(Typ[Int], 1<<61), MaxSize + 1, 8},
-		{"elements of nothing", NewArray(empty, 1<<62), 0, 1},
-		{"a struct that holds structs", outer, 48, 8},
-		{"an array of packed structs", NewArray(tight, 2), 22, 1},
-		{"a vector", ptr(context.allocator, Vector{n: 4, name: "F32x4", mask: ptr(context.allocator, Mask{bits: 32, n: 4, name: "Mask32x4"})}), 16, 16},
-		{"a mask", ptr(context.allocator, Mask{bits: 32, n: 4, name: "Mask32x4"}), 16, 16},
+		{"bool", Typ[Bool], 1, 1, 1, 1},
+		{"int8", Typ[Int8], 1, 1, 1, 1},
+		{"uint16", Typ[Uint16], 2, 2, 2, 2},
+		{"int32", Typ[Int32], 4, 4, 4, 4},
+		{"rune", runeType, 4, 4, 4, 4},
+		{"int", Typ[Int], 8, 8, 4, 4},
+		{"uintptr", Typ[Uintptr], 8, 8, 4, 4},
+		{"float32", Typ[Float32], 4, 4, 4, 4},
+		{"float64", Typ[Float64], 8, 8, 8, 8},
+		{"complex64", Typ[Complex64], 8, 4, 8, 4},
+		{"complex128", Typ[Complex128], 16, 8, 16, 8},
+		{"string", Typ[String], 16, 8, 8, 4},
+		{"route", Typ[Route], 16, 8, 8, 4},
+		{"error", Typ[Error], 8, 8, 4, 4},
+		{"unsafe.Pointer", Typ[UnsafePointer], 8, 8, 4, 4},
+		{"a pointer", NewPointer(pair), 8, 8, 4, 4},
+		{"a map", NewMap(Typ[String], Typ[Int]), 8, 8, 4, 4},
+		{"a slice", NewSlice(pair), 24, 8, 12, 4},
+		{"a dynamic array", NewDynamic(Typ[Int]), 40, 8, 20, 4},
+		{"an interface", anyType, 16, 8, 8, 4},
+		{"a function", NewSignature(nil, nil, nil, false), 16, 8, 8, 4},
+		{"an array", NewArray(Typ[Int16], 3), 6, 2, 6, 2},
+		{"an array of nothing", NewArray(Typ[Int], 0), 0, 8, 0, 4},
+		{"an array of unknown length", NewArray(Typ[Int], -1), 0, 8, 0, 4},
+		{"a name", named, 2, 2, 2, 2},
+		{"a struct", pair, 24, 8, 24, 8},
+		{"a packed struct", tight, 11, 1, 11, 1},
+		{"an empty struct", empty, 0, 1, 0, 1},
+		{"the largest", NewArray(Typ[Uint8], 1<<50), 1 << 50, 1, 1 << 31, 1},
+		{"one byte more", NewArray(Typ[Uint8], 1<<50+1), 1<<50 + 1, 1, 1 << 31, 1},
+		{"the largest with a word of 32 bits", NewArray(Typ[Uint8], 1<<31-1), 1<<31 - 1, 1, 1<<31 - 1, 1},
+		{"ints of 1 << 64 bytes", NewArray(Typ[Int], 1<<61), 1<<50 + 1, 8, 1 << 31, 4},
+		{"elements of nothing", NewArray(empty, 1<<62), 0, 1, 0, 1},
+		{"a struct that holds structs", outer, 48, 8, 48, 8},
+		{"an array of packed structs", NewArray(tight, 2), 22, 1, 22, 1},
+		{"a vector", ptr(context.allocator, Vector{n: 4, name: "F32x4", mask: ptr(context.allocator, Mask{bits: 32, n: 4, name: "Mask32x4"})}), 16, 16, 16, 16},
+		{"a mask", ptr(context.allocator, Mask{bits: 32, n: 4, name: "Mask32x4"}), 16, 16, 16, 16},
 	}
 	for _, tt := range tests {
-		if got := Sizeof(tt.t); got != tt.size {
+		if got := Sizes64.Sizeof(tt.t); got != tt.size {
 			t.Errorf("%s: Sizeof = %d, want %d", tt.name, got, tt.size)
 		}
-		if got := Alignof(tt.t); got != tt.align {
+		if got := Sizes64.Alignof(tt.t); got != tt.align {
 			t.Errorf("%s: Alignof = %d, want %d", tt.name, got, tt.align)
 		}
+		if size, align := Sizes32.Sizeof(tt.t), Sizes32.Alignof(tt.t); size != tt.size32 || align != tt.align32 {
+			t.Errorf("%s with a word of 32 bits: %d bytes at a multiple of %d, want %d and %d", tt.name, size, align, tt.size32, tt.align32)
+		}
 	}
-	offs := Offsetsof(outer, context.temp)
+	offs := Sizes64.Offsetsof(outer, context.temp)
 	if len(offs) != 4 || offs[0] != 0 || offs[1] != 8 || offs[2] != 32 || offs[3] != 43 {
 		t.Errorf("Offsetsof = %v, want [0 8 32 43]", offs)
 	}
-	if offs := Offsetsof(tight, context.temp); offs[1] != 1 || offs[2] != 9 {
+	if offs := Sizes64.Offsetsof(tight, context.temp); offs[1] != 1 || offs[2] != 9 {
 		t.Errorf("a packed struct: %v", offs)
 	}
-	if got := Offsetsof(empty, context.temp); len(got) != 0 {
+	if got := Sizes64.Offsetsof(empty, context.temp); len(got) != 0 {
 		t.Errorf("an empty struct has the offsets %v", got)
 	}
 	// A type that holds itself by value is a mistake that the checker has reported: it ends.
 	loop := newNamed(p, "Loop", nil)
 	loop.SetUnderlying(NewStruct(vars(field(p, "next", loop), field(p, "n", Typ[Int])), nil))
-	if got := Sizeof(loop); got != 8 {
+	if got := Sizes64.Sizeof(loop); got != 8 {
 		t.Errorf("Sizeof a type that holds itself = %d, want 8", got)
 	}
-	if got := Alignof(loop); got != 8 {
+	if got := Sizes64.Alignof(loop); got != 8 {
 		t.Errorf("Alignof a type that holds itself = %d", got)
+	}
+	if (Sizes{}).Word() != 8 || Sizes32.Word() != 4 || Sizes64.MaxSize() != 1<<50 || Sizes32.MaxSize() != 1<<31-1 {
+		t.Errorf("the words are %d and %d, the largest sizes %d and %d", (Sizes{}).Word(), Sizes32.Word(), Sizes64.MaxSize(), Sizes32.MaxSize())
 	}
 }
 
@@ -805,7 +814,7 @@ func work(t *testing.T) int {
 		t.Errorf("a text is empty")
 	}
 	n++
-	if !Identical(sig, sig) || Sizeof(point) != 16 || len(Offsetsof(point.Underlying().(*Struct))) != 2 || len(iface.allMethods()) != 1 || len(scope.Names()) != 3 {
+	if !Identical(sig, sig) || Sizes64.Sizeof(point) != 16 || len(Sizes64.Offsetsof(point.Underlying().(*Struct))) != 2 || len(iface.allMethods()) != 1 || len(scope.Names()) != 3 {
 		t.Errorf("a result is wrong")
 	}
 	n++

@@ -24,7 +24,7 @@ func TestNativeARM64Refused(t *testing.T) {
 		route string
 		want  string
 	}{
-		"-checked":                    {hello, Options{Checked: true}, "Build->Options.checkARM64.NotImplemented", "the checked mode of the native backend knows amd64 only"},
+		"-checked":                    {hello, Options{Checked: true}, "Build->Options.checkARM64.NotImplemented", "the checked mode of the native backend knows programs for Linux on amd64 only"},
 		"C without a compiler for it": {usesC, Options{}, "Build->Options.compiler.NoSysroot", "needs the headers and the libraries of that system"},
 	} {
 		opts := tt.opts
@@ -63,15 +63,17 @@ func TestVectorsARM64(t *testing.T) {
 	}
 }
 
-// TestCacheOfTargets builds one program for two targets with one cache: each has a
-// place of its own there, and the second build of each comes from it. The program for
-// arm64 has the names of its functions.
+// TestCacheOfTargets builds one program for three targets with one cache: each has a
+// place of its own there, and the second build of each comes from it. The programs for
+// arm64 and RISC-V have the names of their functions.
 // covers native-arm64: VR-1484 VR-3335
+// covers native-riscv64: VR-1484
 func TestCacheOfTargets(t *testing.T) {
 	nativeOnly(t)
+	const riscv64 = "linux/riscv64"
 	dir, cache := asmProgram(t, map[string]string{"main.vare": "package main\n\nfunc main() { println(7) }\n"}), t.TempDir()
 	programs := map[string][]byte{}
-	for _, target := range []string{"", crossTarget, "linux/amd64", crossTarget} {
+	for _, target := range []string{"", crossTarget, riscv64, "linux/amd64", crossTarget, riscv64} {
 		program, cached := cachedBuild(t, Options{Dir: dir, Backend: BackendNative, Target: target, Cache: cache})
 		key := targetOf(target, "").String()
 		before, again := programs[key]
@@ -80,20 +82,22 @@ func TestCacheOfTargets(t *testing.T) {
 		}
 		programs[key] = program
 	}
-	if bytes.Equal(programs[nativeTarget], programs[crossTarget]) {
-		t.Error("the program for arm64 is that for x86-64")
-	}
-	file, err := elf.NewFile(bytes.NewReader(programs[crossTarget]))
-	if err != nil {
-		t.Fatal(err)
-	}
-	names, err := file.Symbols()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.ContainsFunc(names, func(s elf.Symbol) bool {
-		return s.Name == "main_main" && elf.ST_TYPE(s.Info) == elf.STT_FUNC && s.Size > 0
-	}) {
-		t.Errorf("the program for arm64 has no function main_main among its %d names", len(names))
+	for target, machine := range map[string]elf.Machine{nativeTarget: elf.EM_X86_64, crossTarget: elf.EM_AARCH64, riscv64: elf.EM_RISCV} {
+		file, err := elf.NewFile(bytes.NewReader(programs[target]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if file.Machine != machine {
+			t.Errorf("the program for %s is one for %v", target, file.Machine)
+		}
+		names, err := file.Symbols()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.ContainsFunc(names, func(s elf.Symbol) bool {
+			return s.Name == "main_main" && elf.ST_TYPE(s.Info) == elf.STT_FUNC && s.Size > 0
+		}) {
+			t.Errorf("the program for %s has no function main_main among its %d names", target, len(names))
+		}
 	}
 }

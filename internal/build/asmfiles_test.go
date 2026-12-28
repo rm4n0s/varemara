@@ -194,7 +194,7 @@ func TestAssemblyMac(t *testing.T) {
 				t.Fatalf("%v\n%s", err, diagnostics(t, set, diags))
 			}
 			work := t.TempDir()
-			objects, err := writeAssembly(work, true, pkgs)
+			objects, err := writeAssembly(work, assembly(pkgs), Target{System: "darwin"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -231,7 +231,7 @@ func TestAssemblyNotForMac(t *testing.T) {
 	needCC(t)
 	dir := asmProgram(t, map[string]string{"main.vare": asmMain, "seven_amd64.s": asmSeven + "\n.data\n\t.long seven\n"})
 	_, err := Build(Options{Dir: dir, Output: filepath.Join(t.TempDir(), "app"), Backend: BackendC, Target: "darwin/amd64"})
-	if meta := wantError(t, err, obj.TagNotInMachO, "Build->writeAssembly->WriteFile->Output.create->writeAssembly.func1->WriteMachO->writeMachOWithin.NotInMachO"); meta["symbol"] != "seven" {
+	if meta := wantError(t, err, obj.TagNotInMachO, "Build->writeAssembly->writeObjectFile->WriteFile->Output.create->writeObjectFile.func1->WriteMachO->writeMachOWithin.NotInMachO"); meta["symbol"] != "seven" {
 		t.Errorf("metadata %v, want the symbol seven", meta)
 	}
 }

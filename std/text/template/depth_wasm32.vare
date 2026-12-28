@@ -1,0 +1,9 @@
+package template
+
+// The values of maxExecDepth, which is Go's for WebAssembly, and of maxWalkDepth. The
+// engine of a module has about 1 MB for calls (SPEC §23.1); a build without the
+// optimizer has used that up after about 2300 nodes.
+const (
+	execDepthLimit = 1000
+	walkDepthLimit = 1000
+)

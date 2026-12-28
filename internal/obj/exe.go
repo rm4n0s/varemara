@@ -51,6 +51,8 @@ type Image struct {
 	Entry   uint64 // where the program starts: an offset into Text
 	Symbols []Symbol
 	Debug   *dwarf.Program // what a debugger is told of the code (SPEC §25.5); or nil for none
+
+	Imports []Import // what the program takes from the libraries of Windows
 }
 
 // DefaultBase is the address of the first byte of an executable when the
@@ -59,7 +61,10 @@ const DefaultBase = 0x400000
 
 // ExeOptions are the choices that WriteExecutable leaves to its caller.
 type ExeOptions struct {
-	Base uint64 // the address of the first byte of the file, a multiple of PageSize; 0 is DefaultBase
+	Base uint64 // the address of the first byte of the file, a multiple of PageSize; 0 is DefaultBase, and WindowsBase for Windows
+
+	Windows bool   // the executable is one for Windows (WritePE)
+	Stack   uint64 // for Windows: how much of the address space the stack of each thread gets
 }
 
 // PageSize is the size of a page of memory: a segment starts on one. It is that
@@ -77,6 +82,8 @@ type Layout struct {
 	start [4]uint64
 	file  [4]uint64
 	size  [4]uint64
+	// For Windows, the start of the table of the imports, from the base (pe_exe.go).
+	imports uint64
 }
 
 // LayoutOf returns the layout of the image. It depends on the sizes of the
@@ -84,10 +91,14 @@ type Layout struct {
 // addresses into the bytes before it writes the executable.
 func LayoutOf(img *Image, opts ExeOptions) Layout {
 	l := Layout{base: opts.Base}
+	l.size = [4]uint64{uint64(len(img.Text)), uint64(len(img.ROData)), uint64(len(img.Data)), img.BSS}
+	if opts.Windows {
+		l.forWindows()
+		return l
+	}
 	if l.base == 0 {
 		l.base = DefaultBase
 	}
-	l.size = [4]uint64{uint64(len(img.Text)), uint64(len(img.ROData)), uint64(len(img.Data)), img.BSS}
 	if img.Machine == ARM64 {
 		l.forARM64()
 	} else {

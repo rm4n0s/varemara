@@ -71,47 +71,77 @@ func results(t *testing.T, src string, n int) []int64 {
 	for i := range list {
 		list[i] = int64(binary.LittleEndian.Uint64(out[8*i:]))
 	}
-	sameOnARM64(t, src, list)
+	onARM64.same(t, src, list)
+	onRISCV64.same(t, src, list)
+	sameForWindows(t, src, list)
 	return list
 }
 
-// imageOf compiles the program for results, with an entry of its own.
+// imageOf compiles the program for results, with an entry of its own. With
+// Options.Windows the entry calls in the way of Windows, and the program ends with
+// changedRegister when a function did not give back a register that it keeps there.
 func imageOf(t *testing.T, prog *lower.Program, n int, opts Options) *obj.Image {
 	t.Helper()
+	return imageWith(t, prog, Objects{}, n, opts)
+}
+
+// imageWith is imageOf for a program with assembly.
+func imageWith(t *testing.T, prog *lower.Program, objects Objects, n int, opts Options) *obj.Image {
+	t.Helper()
 	opts.Entry = "start"
-	var fn *lower.Func
-	for _, f := range prog.Funcs {
-		if f.Symbol == "main_result" {
-			fn = f
-		}
+	fn := funcOf(t, prog, "result")
+	first, second, home := amd64.RDI, amd64.RSI, int32(0)
+	if opts.Windows {
+		first, second, home = amd64.RCX, amd64.RDX, 32
 	}
-	if fn == nil {
-		t.Fatal("the program has no function result")
-	}
-	img, err := compile(prog, Objects{}, opts, 2, func(b *amd64.Buf, l *linker) {
+	img, err := compile(prog, objects, opts, 2, func(b *amd64.Buf, l *linker) {
 		context := int32(lower.Sizeof(lower.ContextType)+15) &^ 15
-		room := context + 16
+		room := home + context + 16
 		b.AluRI(amd64.SUB, amd64.W64, amd64.RSP, room)
 		b.MovRR(amd64.W64, amd64.RDI, amd64.RSP)
 		b.MovRI(amd64.RCX, int64(room))
 		b.MovRI(amd64.RAX, 0)
 		b.RepStosb()
 		for _, f := range prog.Inits {
-			b.MovRR(amd64.W64, amd64.RDI, amd64.RSP)
+			b.Lea(first, amd64.MemB(amd64.RSP, home))
 			b.CallSym(l.Symbol(f))
 		}
 		b.MovRI(amd64.RBX, 0)
-		next, done := b.NewLabel(), b.NewLabel()
+		next, done, changed := b.NewLabel(), b.NewLabel(), b.NewLabel()
 		b.Bind(next)
 		b.AluRI(amd64.CMP, amd64.W64, amd64.RBX, int32(n))
 		b.Jcc(amd64.CondE, done)
-		b.MovRR(amd64.W64, amd64.RDI, amd64.RSP)
-		b.MovRR(amd64.W64, amd64.RSI, amd64.RBX)
+		if opts.Windows {
+			for i, r := range keptByWindows {
+				b.MovRI(r, int64(1000+i))
+			}
+			for x := amd64.X6; x <= amd64.X15; x++ {
+				b.MovdXR(amd64.W64, x, amd64.RDI)
+				b.VecXX(amd64.PUNPCKLQDQ, x, x)
+			}
+		}
+		b.Lea(first, amd64.MemB(amd64.RSP, home))
+		b.MovRR(amd64.W64, second, amd64.RBX)
 		b.CallSym(l.Symbol(fn))
-		b.MovMR(amd64.W64, amd64.MemB(amd64.RSP, context), amd64.RAX)
+		b.MovMR(amd64.W64, amd64.MemB(amd64.RSP, home+context), amd64.RAX)
+		if opts.Windows {
+			for i, r := range keptByWindows {
+				b.AluRI(amd64.CMP, amd64.W64, r, int32(1000+i))
+				b.Jcc(amd64.CondNE, changed)
+			}
+			for x := amd64.X6; x <= amd64.X15; x++ {
+				b.MovdRX(amd64.W64, amd64.RAX, x)
+				b.AluRR(amd64.CMP, amd64.W64, amd64.RAX, amd64.RDI)
+				b.Jcc(amd64.CondNE, changed)
+				b.VecShiftI(amd64.PSRLDQ, x, 8)
+				b.MovdRX(amd64.W64, amd64.RAX, x)
+				b.AluRR(amd64.CMP, amd64.W64, amd64.RAX, amd64.RDI)
+				b.Jcc(amd64.CondNE, changed)
+			}
+		}
 		b.MovRI(amd64.RAX, 1) // write
 		b.MovRI(amd64.RDI, 1)
-		b.Lea(amd64.RSI, amd64.MemB(amd64.RSP, context))
+		b.Lea(amd64.RSI, amd64.MemB(amd64.RSP, home+context))
 		b.MovRI(amd64.RDX, 8)
 		b.Syscall()
 		b.Inc(amd64.W64, amd64.RBX)
@@ -119,6 +149,10 @@ func imageOf(t *testing.T, prog *lower.Program, n int, opts Options) *obj.Image 
 		b.Bind(done)
 		b.MovRI(amd64.RAX, 60) // exit
 		b.MovRI(amd64.RDI, 0)
+		b.Syscall()
+		b.Bind(changed)
+		b.MovRI(amd64.RAX, 60)
+		b.MovRI(amd64.RDI, changedRegister)
 		b.Syscall()
 	})
 	if err != nil {

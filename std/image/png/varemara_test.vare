@@ -791,7 +791,11 @@ func TestEncodeFailures(t *testing.T) {
 		len  int
 		cap  int
 	}
-	huge := sliceHeader{data: unsafe.Pointer(&one), len: 1 << 32, cap: 1 << 32}
+	large := int64(1) << 32
+	if int64(int(large)) != large {
+		return // no slice of 32 bits is that long
+	}
+	huge := sliceHeader{data: unsafe.Pointer(&one), len: int(large), cap: int(large)}
 	err = e.writeChunk(*(*[]byte)(unsafe.Pointer(&huge)), "IDAT")
 	if err == nil || !err.HasRoute(encoder.writeChunk.Unsupported) {
 		t.Errorf("a chunk of 4 GB: %v", err)

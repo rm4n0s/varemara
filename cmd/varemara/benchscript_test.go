@@ -35,7 +35,8 @@ func benchScript(t *testing.T, args ...string) (string, error) {
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("bash is not installed: scripts/bench-compile.sh cannot run")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	// It takes about a minute, and many times that on a machine that has much else to do.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "bash", append([]string{"../../scripts/bench-compile.sh"}, args...)...)
 	out, err := cmd.Output()
@@ -157,10 +158,30 @@ func TestBenchCompile(t *testing.T) {
 	}
 }
 
+// TestBenchCompileTarget compares the native build for Windows with the one for this machine
+// (step 49.4), which needs no other tool: a row for each.
+func TestBenchCompileTarget(t *testing.T) {
+	needsNative(t)
+	out, err := benchScript(t, "-target", "windows/amd64", "-ways", "native", "-runs", "2", "-warmup", "0", "100")
+	if err != nil {
+		t.Fatalf("scripts/bench-compile.sh -target: %v\n%s", err, out)
+	}
+	rows := tableRows(out, "100")
+	if len(rows) != 2 {
+		t.Fatalf("%d rows for the program of 100 functions, want 2:\n%s", len(rows), out)
+	}
+	for i, name := range []string{"native, this machine", "native, `windows/amd64`"} {
+		kb, _ := strconv.Atoi(rows[i][6])
+		if row := strings.Join(rows[i], "|"); rows[i][1] != name || kb < 50 || !regexp.MustCompile(`^100\|[^|]*\|2\|\d+ \(\d+ to \d+\)\|\d+\|\d+\|\d+\|[\d.]+ to [\d.]+$`).MatchString(row) {
+			t.Errorf("the row %d is %q, want one of %q", i, row, name)
+		}
+	}
+}
+
 // TestBenchCompileUsage says that a flag that is not a flag of the script, and
 // a number that is not a number, are refused with the usage.
 func TestBenchCompileUsage(t *testing.T) {
-	for _, args := range [][]string{{"-nonsense"}, {"-targets", "-debug"}, {"-runs", "many"}, {"-runs"}, {"-runs", "0", "100"}, {"-debug", "-ways", "clang"}, {"-debug", "-ways", "native,"}, {"-ways"}} {
+	for _, args := range [][]string{{"-nonsense"}, {"-targets", "-debug"}, {"-targets", "-target", "windows/amd64"}, {"-runs", "many"}, {"-runs"}, {"-runs", "0", "100"}, {"-debug", "-ways", "clang"}, {"-debug", "-ways", "native,"}, {"-ways"}, {"-target"}, {"-target", "windows"}, {"-debug", "-target", "windows/amd64"}} {
 		out, err := benchScript(t, args...)
 		var exit *exec.ExitError
 		if err == nil || !stderrors.As(err, &exit) || exit.ExitCode() != 2 {
@@ -212,7 +233,7 @@ func TestBenchRunNoDebug(t *testing.T) {
 // TestBenchCompileTargets runs the script with -targets: a row for each processor that the
 // native backend writes programs for, whose programs print the same.
 func TestBenchCompileTargets(t *testing.T) {
-	for _, tool := range []string{"qemu-aarch64-static"} {
+	for _, tool := range []string{"qemu-aarch64-static", "qemu-riscv64-static"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Skipf("%s is not installed", tool)
 		}
@@ -222,11 +243,11 @@ func TestBenchCompileTargets(t *testing.T) {
 		t.Fatalf("scripts/bench-compile.sh -targets: %v\n%s", err, out)
 	}
 	rows := tableRows(out, "100")
-	if len(rows) != 2 {
-		t.Fatalf("%d rows for the program of 100 functions, want 2:\n%s", len(rows), out)
+	if len(rows) != 3 {
+		t.Fatalf("%d rows for the program of 100 functions, want 3:\n%s", len(rows), out)
 	}
 	number := regexp.MustCompile(`^[1-9][0-9.]*$`)
-	for i, target := range []string{"linux/amd64", "linux/arm64"} {
+	for i, target := range []string{"linux/amd64", "linux/arm64", "linux/riscv64"} {
 		row := rows[i]
 		if row[1] != "`"+target+"`" || !number.MatchString(row[2]) || !number.MatchString(row[5]) || row[6] == "``" || row[6] != rows[0][6] {
 			t.Errorf("row %d is %q, want %s, a time, a size and the same number printed by each", i, row, target)

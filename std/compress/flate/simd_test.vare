@@ -210,7 +210,8 @@ func TestSumsSIMD(t *testing.T) {
 		codes[i] = newhcode(0, 255)
 	}
 	h := huffmanEncoder{codes: codes}
-	want := 65535 * 255 * literalCount
+	largest := int64(65535 * 255)
+	want := int(largest * literalCount) // it wraps round where an int has 32 bits, as the counts do
 	if got := bitLengthVector(freq, words(codes)); got != want {
 		t.Errorf("bitLengthVector of the largest numbers = %d, want %d", got, want)
 	}

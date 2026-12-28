@@ -102,6 +102,28 @@ func TestTimeLimit(t *testing.T) {
 	}
 }
 
+// TestEmulatedProgram: the program of tests is found behind an emulator, so a slow run
+// in one is not taken for a slow build.
+func TestEmulatedProgram(t *testing.T) {
+	const tests = "/tmp/varemara-test-12/tests"
+	list := []struct {
+		name, exe string
+		args      []string
+		want      string
+	}{
+		{"an emulator", "/usr/bin/qemu-riscv64-static", []string{"/usr/bin/qemu-riscv64-static", tests, "-no-ledger"}, tests},
+		{"with an option", "/usr/bin/qemu-aarch64", []string{"qemu-aarch64", "-L", "/sysroot", tests}, tests},
+		{"another program in it", "/usr/bin/qemu-riscv64-static", []string{"qemu-riscv64-static", "/tmp/hello"}, "/usr/bin/qemu-riscv64-static"},
+		{"no emulator", tests, []string{tests, "-v"}, tests},
+		{"a program that names it", "/usr/bin/cat", []string{"cat", tests}, "/usr/bin/cat"},
+	}
+	for _, tt := range list {
+		if got := emulatedProgram(tt.exe, tt.args); got != tt.want {
+			t.Errorf("%s: %s, want %s", tt.name, got, tt.want)
+		}
+	}
+}
+
 // fakeCompiler writes a script that stands in for "varemara test": it runs the
 // shell command body.
 func fakeCompiler(t *testing.T, body string) string {
@@ -176,7 +198,11 @@ func TestHungRunIsReported(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			work := t.TempDir()
+			work, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			programDir := filepath.Join(work, "varemara-test-x")
 			start := time.Now()
 			got := testPackageWithin(t, tt.compiler, work, Variant{Name: "fake"}, tt.build, tt.run)
 			if got.Exit != tt.exit {
@@ -205,17 +231,15 @@ func TestHungRunIsReported(t *testing.T) {
 			if strings.HasPrefix(tt.name, "hung test") && (have("gdb") || onMac && have("sample")) && !strings.Contains(string(got.Stderr), stack) {
 				t.Errorf("gdb, or sample on a Mac, is installed and the report has no %q:\n%s", stack, got.Stderr)
 			}
-			// Nothing of the run is left. The same test in another working copy has
-			// processes too, so only those below the directory of this one count.
-			mine := filepath.Join(filepath.Base(filepath.Dir(work)), filepath.Base(work), "varemara-test-x")
-			for _, p := range processes() {
-				if strings.Contains(p.exe, mine) {
+			// Check only processes from this fixture's directory.
+			for _, p := range processes(0) {
+				if filepath.Dir(p.exe) == programDir {
 					t.Errorf("process %d is still there: %s", p.pid, p.exe)
 				}
 			}
 			// Nor its directory, which the harness removes when it kills the run.
 			if tt.exit == 124 {
-				if _, err := os.Stat(filepath.Join(work, "varemara-test-x")); tt.name != "hung build" && err == nil {
+				if _, err := os.Stat(programDir); tt.name != "hung build" && err == nil {
 					t.Errorf("the directory of the program is still there")
 				}
 			}

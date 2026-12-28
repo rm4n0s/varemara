@@ -62,10 +62,11 @@ type Machine uint8
 const (
 	AMD64 Machine = iota // x86-64
 	ARM64
+	RISCV64
 )
 
 // machineTypes has the number of each processor in the format.
-var machineTypes = [...]uint16{AMD64: emX86_64, ARM64: emAArch64}
+var machineTypes = [...]uint16{AMD64: emX86_64, ARM64: emAArch64, RISCV64: emRISCV}
 
 // A header is what the ELF header says of one file.
 type header struct {
@@ -94,7 +95,7 @@ func (f *fileWriter) ehdr(h header) {
 		f.u64(0)
 	}
 	f.u64(h.shoff)
-	f.u32(0) // flags
+	f.u32(h.machine.flags())
 	f.u16(ehdrSize)
 	f.u16(phdrSize)
 	f.u16(h.phnum)

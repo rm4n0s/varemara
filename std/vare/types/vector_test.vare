@@ -68,7 +68,7 @@ func TestVectorTypes(t *testing.T) {
 		if v.Name() != test.name || v.String(context.temp) != cat("simd.", test.name) || v.Elem().Name() != test.elem || v.Len() != test.n || v.Mask().Name() != test.mask {
 			t.Errorf("the type %d is %s, %d elements of %s with the mask %s; want %s", i, typeText(v), v.Len(), typeText(v.Elem()), typeText(v.Mask()), test.name)
 		}
-		if size, align := Sizeof(v), Alignof(v); size != int64(test.size) || align != size {
+		if size, align := Sizes64.Sizeof(v), Sizes64.Alignof(v); size != int64(test.size) || align != size {
 			t.Errorf("%s: size %d and alignment %d, want %d", typeText(v), size, align, test.size)
 		}
 		if Comparable(v) || !Identical(v, v) {
@@ -94,8 +94,8 @@ func TestVectorTypes(t *testing.T) {
 	}
 	for i, test := range maskTests {
 		m := masks[i]
-		if m.String(context.temp) != cat("simd.", test.name) || m.Bits() != test.bits || m.Len() != test.n || Sizeof(m) != int64(test.size) || Alignof(m) != int64(test.size) || Comparable(m) {
-			t.Errorf("the mask %d is %s, %d elements of %d bits, %d bytes at a multiple of %d; want %s", i, typeText(m), m.Len(), m.Bits(), Sizeof(m), Alignof(m), test.name)
+		if m.String(context.temp) != cat("simd.", test.name) || m.Bits() != test.bits || m.Len() != test.n || Sizes64.Sizeof(m) != int64(test.size) || Sizes64.Alignof(m) != int64(test.size) || Comparable(m) {
+			t.Errorf("the mask %d is %s, %d elements of %d bits, %d bytes at a multiple of %d; want %s", i, typeText(m), m.Len(), m.Bits(), Sizes64.Sizeof(m), Sizes64.Alignof(m), test.name)
 		}
 		checkMethods(t, m, strings.Fields("Bits Any All Count And Or Not Select", context.temp))
 		if f, _ := vectorMethod(m, "Bits"); typeText(f.result) != test.of {

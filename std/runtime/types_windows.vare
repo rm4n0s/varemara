@@ -1,0 +1,334 @@
+package runtime
+
+import "unsafe"
+
+// The structures of Windows that the layer hands to the system or gets from it
+// (SPEC §16.6), and those that the rest of the library knows by the names of Unix.
+// No other file of the library declares one of these names
+// (internal/build/sysnames_test.go).
+
+// A filetime is FILETIME: steps of 100 nanoseconds since the start of 1601, the
+// lower half first.
+type filetime struct {
+	low  uint32
+	high uint32
+}
+
+// steps returns the time as one number.
+func (t *filetime) steps() int64 { return int64(uint64(t.high)<<32 | uint64(t.low)) }
+
+// A systemInfo is SYSTEM_INFO.
+type systemInfo struct {
+	oemID                     uint32
+	pageSize                  uint32
+	minimumApplicationAddress uintptr
+	maximumApplicationAddress uintptr
+	activeProcessorMask       uintptr
+	numberOfProcessors        uint32
+	processorType             uint32
+	allocationGranularity     uint32
+	processorLevel            uint16
+	processorRevision         uint16
+}
+
+// A securityAttributes is SECURITY_ATTRIBUTES: whether a program that this one
+// starts gets the handle too.
+type securityAttributes struct {
+	length     uint32
+	descriptor unsafe.Pointer
+	inherit    int32
+}
+
+// An overlapped is OVERLAPPED: where a read or a write of a file starts.
+type overlapped struct {
+	internal     uintptr
+	internalHigh uintptr
+	offset       uint32
+	offsetHigh   uint32
+	event        uintptr
+}
+
+// A fileInformation is BY_HANDLE_FILE_INFORMATION: what the system says of an open
+// file.
+type fileInformation struct {
+	attributes uint32
+	created    filetime
+	accessed   filetime
+	written    filetime
+	volume     uint32
+	sizeHigh   uint32
+	sizeLow    uint32
+	links      uint32
+	indexHigh  uint32
+	indexLow   uint32
+}
+
+// A findData is WIN32_FIND_DATAW: what the system says of a name in a directory.
+type findData struct {
+	attributes uint32
+	created    filetime
+	accessed   filetime
+	written    filetime
+	sizeHigh   uint32
+	sizeLow    uint32
+	tag        uint32 // of a reparse point
+	reserved   uint32
+	name       [260]uint16
+	alternate  [14]uint16
+}
+
+// An attributeTag is FILE_ATTRIBUTE_TAG_INFO.
+type attributeTag struct {
+	attributes uint32
+	tag        uint32
+}
+
+// A basicInformation is FILE_BASIC_INFO. A time of 0 is left as it is, and so are
+// attributes of 0.
+type basicInformation struct {
+	created    int64
+	accessed   int64
+	written    int64
+	changed    int64
+	attributes uint32
+}
+
+// A linkData is the head of REPARSE_DATA_BUFFER for a symbolic link: the two names
+// follow it. That of a mount point has the names 4 bytes earlier, without the flags.
+type linkData struct {
+	tag              uint32
+	length           uint16
+	reserved         uint16
+	substituteOffset uint16
+	substituteLength uint16
+	printOffset      uint16
+	printLength      uint16
+	flags            uint32
+}
+
+// A unicodeString is UNICODE_STRING. The lengths are in bytes.
+type unicodeString struct {
+	length  uint16
+	maximum uint16
+	buffer  *uint16
+}
+
+// An objectAttributes is OBJECT_ATTRIBUTES: a file below an open directory.
+type objectAttributes struct {
+	length     uint32
+	root       uintptr
+	name       *unicodeString
+	attributes uint32
+	descriptor unsafe.Pointer
+	quality    unsafe.Pointer
+}
+
+// An ioStatus is IO_STATUS_BLOCK.
+type ioStatus struct {
+	status      uintptr
+	information uintptr
+}
+
+// A renameInformation is FILE_RENAME_INFORMATION, and FILE_LINK_INFORMATION, with
+// room for a name as long as Go has it: the name of a file is no longer than 255.
+type renameInformation struct {
+	flags  uint32 // for a link, and before Windows 10, one byte: whether a file that is there is replaced
+	root   uintptr
+	length uint32 // of the name, in bytes
+	name   [260]uint16
+}
+
+// A directoryEntry is the head of FILE_FULL_DIR_INFO: the name follows it.
+type directoryEntry struct {
+	next       uint32 // how far away the next entry is, 0 for the last one
+	index      uint32
+	created    filetime
+	accessed   filetime
+	written    filetime
+	changed    filetime
+	size       int64
+	allocated  int64
+	attributes uint32
+	nameLength uint32 // in bytes
+	tag        uint32 // of a reparse point; for another file the size of its extended attributes
+}
+
+// A tokenPrivilege is TOKEN_PRIVILEGES with one privilege.
+type tokenPrivilege struct {
+	count      uint32
+	low        uint32
+	high       int32
+	attributes uint32
+}
+
+// A startupInfo is STARTUPINFOEXW.
+type startupInfo struct {
+	size        uint32
+	reserved    *uint16
+	desktop     *uint16
+	title       *uint16
+	x           uint32
+	y           uint32
+	width       uint32
+	height      uint32
+	columns     uint32
+	rows        uint32
+	fill        uint32
+	flags       uint32
+	show        uint16
+	reservedLen uint16
+	reserved2   unsafe.Pointer
+	streams     [3]uintptr
+	attributes  unsafe.Pointer
+}
+
+// A processInformation is PROCESS_INFORMATION.
+type processInformation struct {
+	process uintptr
+	thread  uintptr
+	pid     uint32
+	tid     uint32
+}
+
+// A Usage is what the system counted for a process that has ended.
+type Usage struct {
+	UserSec, UserUsec     int64
+	SystemSec, SystemUsec int64
+}
+
+// A PollFD is a socket that Poll waits for. Events is what it waits for, and
+// Revents what is there, POLLERR and POLLHUP also without being asked for.
+type PollFD struct {
+	Fd              int32
+	Events, Revents int16
+}
+
+// utsname has the name of the machine, where uname of Unix has it.
+type utsname struct {
+	nodename [256]byte
+}
+
+// A SockaddrInet4 is struct sockaddr_in. The port has its higher byte first.
+type SockaddrInet4 struct {
+	Family uint16
+	Port   [2]byte
+	Addr   [4]byte
+	Zero   [8]byte
+}
+
+// A SockaddrInet6 is struct sockaddr_in6.
+type SockaddrInet6 struct {
+	Family uint16
+	Port   [2]byte
+	Flow   uint32
+	Addr   [16]byte
+	Scope  uint32
+}
+
+// A SockaddrUnix is struct sockaddr_un.
+type SockaddrUnix struct {
+	Family uint16
+	Path   [108]byte
+}
+
+// An Iovec is a part of a message.
+type Iovec struct {
+	Base unsafe.Pointer
+	Len  uintptr
+}
+
+// A Msghdr is a message of several parts, with the fields of struct msghdr.
+type Msghdr struct {
+	Name       unsafe.Pointer
+	Namelen    uint32
+	Iov        *Iovec
+	Iovlen     uintptr
+	Control    unsafe.Pointer
+	Controllen uintptr
+	Flags      int32
+}
+
+// An ifreq is a network interface by its name or by its number.
+type ifreq struct {
+	name  [IFNAMSIZ]byte
+	index int32
+}
+
+// A wsaBuf is WSABUF.
+type wsaBuf struct {
+	size uint32
+	data unsafe.Pointer
+}
+
+// A wsaMsg is WSAMSG.
+type wsaMsg struct {
+	name     unsafe.Pointer
+	nameSize int32
+	parts    *wsaBuf
+	count    uint32
+	control  wsaBuf
+	flags    uint32
+}
+
+// A wsaPollFD is WSAPOLLFD.
+type wsaPollFD struct {
+	s       uintptr
+	events  int16
+	revents int16
+}
+
+// A wsaSet is fd_set.
+type wsaSet struct {
+	count   uint32
+	sockets [64]uintptr
+}
+
+// An adapterAddresses is the head of IP_ADAPTER_ADDRESSES: what is known of a network
+// interface, up to the last field that is read here.
+type adapterAddresses struct {
+	size            uint32
+	index           uint32
+	next            *adapterAddresses
+	name            *byte
+	firstUnicast    unsafe.Pointer
+	firstAnycast    unsafe.Pointer
+	firstMulticast  unsafe.Pointer
+	firstServer     *adapterServer
+	suffix          *uint16
+	description     *uint16
+	friendlyName    *uint16
+	physical        [8]byte
+	physicalSize    uint32
+	flags           uint32
+	mtu             uint32
+	kind            uint32
+	status          uint32
+	index6          uint32
+	zones           [16]uint32
+	firstPrefix     unsafe.Pointer
+	transmitSpeed   uint64
+	receiveSpeed    uint64
+	firstWinsServer unsafe.Pointer
+	firstGateway    unsafe.Pointer
+}
+
+// An adapterServer is IP_ADAPTER_DNS_SERVER_ADDRESS.
+type adapterServer struct {
+	length   uint32
+	reserved uint32
+	next     *adapterServer
+	addr     unsafe.Pointer
+	size     int32
+}
+
+// UnixAbstract reports support for abstract Unix socket names.
+const UnixAbstract = false
+
+type messageLen = uintptr
+
+const (
+	FD_CLOEXEC = 1
+	signalDropped uint64 = 0
+	signalStays uint64 = 0
+	profileStays = false
+)

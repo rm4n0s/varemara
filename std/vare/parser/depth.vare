@@ -1,0 +1,6 @@
+//vare:build !wasm32
+
+package parser
+
+// nestLimit is maxNestLev.
+const nestLimit = 2000

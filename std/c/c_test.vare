@@ -54,15 +54,17 @@ func TestMalloc(t *testing.T) {
 	Free(nil)
 }
 
-//vare:extern strtol
-func strtol(s *byte, end **byte, base int32) int64
+// strtoll has a result of 64 bits on every system; a long of Windows has 32.
+//
+//vare:extern strtoll
+func strtoll(s *byte, end **byte, base int32) int64
 
 func TestErrno(t *testing.T) {
 	*errnoLocation() = 0
-	if n := strtol(String("42"), nil, 10); n != 42 || Errno() != 0 {
-		t.Errorf("strtol = %d, errno %d", n, Errno())
+	if n := strtoll(String("42"), nil, 10); n != 42 || Errno() != 0 {
+		t.Errorf("strtoll = %d, errno %d", n, Errno())
 	}
-	if n := strtol(String("99999999999999999999"), nil, 10); n != 1<<63-1 || Errno() != 34 { // ERANGE
-		t.Errorf("strtol = %d, errno %d", n, Errno())
+	if n := strtoll(String("99999999999999999999"), nil, 10); n != 1<<63-1 || Errno() != 34 { // ERANGE
+		t.Errorf("strtoll = %d, errno %d", n, Errno())
 	}
 }

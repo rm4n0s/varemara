@@ -167,8 +167,8 @@ func debugStruct(name string, members ...DebugField) *DebugType {
 	return t
 }
 
-func debugPointer(elem *DebugType) *DebugType {
-	return &DebugType{Kind: DebugPointer, Size: WordSize, Align: WordSize, Elem: elem}
+func (l *lowerer) debugPointer(elem *DebugType) *DebugType {
+	return &DebugType{Kind: DebugPointer, Size: l.Word(), Align: l.Word(), Elem: elem}
 }
 
 // debugRuntime returns the description of a struct of the runtime that the
@@ -190,12 +190,12 @@ func (l *lowerer) debugRuntime(name string) *DebugType {
 		t = debugStruct(name, DebugField{Name: "Name", Type: str}, DebugField{Name: "Func", Type: str}, DebugField{Name: "Pkg", Type: str})
 	case "runtime.Site":
 		t = debugStruct(name,
-			DebugField{Name: "Tag", Type: debugPointer(l.debugRuntime("runtime.Tag"))},
+			DebugField{Name: "Tag", Type: l.debugPointer(l.debugRuntime("runtime.Tag"))},
 			DebugField{Name: "Message", Type: str}, DebugField{Name: "File", Type: str},
-			DebugField{Name: "Line", Type: word}, DebugField{Name: "Fn", Type: debugPointer(nil)})
+			DebugField{Name: "Line", Type: word}, DebugField{Name: "Fn", Type: l.debugPointer(nil)})
 	case "runtime.ErrorRecord":
 		t = debugStruct(name,
-			DebugField{Name: "Site", Type: debugPointer(l.debugRuntime("runtime.Site"))},
+			DebugField{Name: "Site", Type: l.debugPointer(l.debugRuntime("runtime.Site"))},
 			DebugField{Name: "Alloc", Type: l.debugInterface("mem.Allocator")},
 			DebugField{Name: "NSteps", Type: word}, DebugField{Name: "NMeta", Type: word})
 	case "runtime.Type":
@@ -203,7 +203,7 @@ func (l *lowerer) debugRuntime(name string) *DebugType {
 		// the printers read: its name.
 		t = debugStruct(name, DebugField{Name: "Name", Type: str}, DebugField{Name: "Size", Type: uword}, DebugField{Name: "Align", Type: uword})
 	case "runtime.Itab":
-		typ := debugPointer(l.debugRuntime("runtime.Type"))
+		typ := l.debugPointer(l.debugRuntime("runtime.Type"))
 		t = debugStruct(name, DebugField{Name: "Iface", Type: typ}, DebugField{Name: "Typ", Type: typ})
 	}
 	if t == nil {
@@ -217,8 +217,8 @@ func (l *lowerer) debugRuntime(name string) *DebugType {
 // methods and the data (SPEC §21).
 func (l *lowerer) debugInterface(name string) *DebugType {
 	return debugStruct(name,
-		DebugField{Name: "tab", Type: debugPointer(l.debugRuntime("runtime.Itab"))},
-		DebugField{Name: "data", Type: debugPointer(nil)})
+		DebugField{Name: "tab", Type: l.debugPointer(l.debugRuntime("runtime.Itab"))},
+		DebugField{Name: "data", Type: l.debugPointer(nil)})
 }
 
 // debugType returns the description of the type t of the source.
@@ -250,12 +250,12 @@ func (l *lowerer) debugNamed(t *types.Named, name string) *DebugType {
 	if st, ok := t.Underlying().(*types.Struct); ok {
 		// The struct is registered before its fields are made, since they may
 		// point back to it.
-		d := &DebugType{Kind: DebugStruct, Name: name, Size: Sizeof(lowered), Align: Alignof(lowered)}
+		d := &DebugType{Kind: DebugStruct, Name: name, Size: l.SizeOf(lowered), Align: l.AlignOf(lowered)}
 		l.dbg.named[t] = d
 		l.debugFields(d, st, lowered)
 		return d
 	}
-	d := &DebugType{Kind: DebugTypedef, Name: name, Size: Sizeof(lowered), Align: Alignof(lowered)}
+	d := &DebugType{Kind: DebugTypedef, Name: name, Size: l.SizeOf(lowered), Align: l.AlignOf(lowered)}
 	l.dbg.named[t] = d
 	d.Elem = l.debugType(t.Underlying())
 	return d
@@ -270,7 +270,7 @@ func (l *lowerer) debugFields(d *DebugType, st *types.Struct, lowered Type) {
 	}
 	for i := 0; i < st.NumFields(); i++ {
 		f := st.Field(i)
-		d.Fields = append(d.Fields, DebugField{Name: ls.Fields[i].Name, Type: l.debugType(f.Type()), Off: Offsetof(ls, i)})
+		d.Fields = append(d.Fields, DebugField{Name: ls.Fields[i].Name, Type: l.debugType(f.Type()), Off: l.OffsetOf(ls, i)})
 	}
 }
 
@@ -281,7 +281,7 @@ func (l *lowerer) debugMake(t types.Type, name string) *DebugType {
 	case *types.Basic:
 		return l.debugBasicType(t)
 	case *types.Pointer:
-		d := &DebugType{Kind: DebugPointer, Name: name, Size: WordSize, Align: WordSize}
+		d := &DebugType{Kind: DebugPointer, Name: name, Size: l.Word(), Align: l.Word()}
 		l.dbg.byName[name] = d // a pointer to a type that holds the pointer
 		d.Elem = l.debugType(t.Elem())
 		return d
@@ -290,11 +290,11 @@ func (l *lowerer) debugMake(t types.Type, name string) *DebugType {
 		return &DebugType{Kind: DebugArray, Name: name, Size: elem.Size * t.Len(), Align: elem.Align, Elem: elem, Len: t.Len()}
 	case *types.Slice:
 		return debugStruct(name,
-			DebugField{Name: "data", Type: debugPointer(l.debugType(t.Elem()))},
+			DebugField{Name: "data", Type: l.debugPointer(l.debugType(t.Elem()))},
 			DebugField{Name: "len", Type: word}, DebugField{Name: "cap", Type: word})
 	case *types.Dynamic:
 		return debugStruct(name,
-			DebugField{Name: "data", Type: debugPointer(l.debugType(t.Elem()))},
+			DebugField{Name: "data", Type: l.debugPointer(l.debugType(t.Elem()))},
 			DebugField{Name: "len", Type: word}, DebugField{Name: "cap", Type: word},
 			DebugField{Name: "alloc", Type: l.debugInterface("mem.Allocator")})
 	case *types.Map:
@@ -302,10 +302,10 @@ func (l *lowerer) debugMake(t types.Type, name string) *DebugType {
 	case *types.Interface:
 		return l.debugInterface(name)
 	case *types.Signature:
-		return debugStruct(name, DebugField{Name: "code", Type: debugPointer(nil)}, DebugField{Name: "env", Type: debugPointer(nil)})
+		return debugStruct(name, DebugField{Name: "code", Type: l.debugPointer(nil)}, DebugField{Name: "env", Type: l.debugPointer(nil)})
 	case *types.Struct:
 		lowered := l.typ(t)
-		d := &DebugType{Kind: DebugStruct, Name: name, Size: Sizeof(lowered), Align: Alignof(lowered)}
+		d := &DebugType{Kind: DebugStruct, Name: name, Size: l.SizeOf(lowered), Align: l.AlignOf(lowered)}
 		l.dbg.byName[name] = d
 		l.debugFields(d, t, lowered)
 		return d
@@ -316,7 +316,7 @@ func (l *lowerer) debugMake(t types.Type, name string) *DebugType {
 		elem := l.debugBasic(DebugUint, "uint"+strconv.Itoa(t.Bits()), int64(t.Bits()/8))
 		return &DebugType{Kind: DebugArray, Name: name, Size: elem.Size * int64(t.Len()), Align: elem.Size * int64(t.Len()), Elem: elem, Len: int64(t.Len())}
 	}
-	return debugPointer(nil)
+	return l.debugPointer(nil)
 }
 
 // debugMap describes a map: one pointer to the header of the map, which has
@@ -326,7 +326,7 @@ func (l *lowerer) debugMake(t types.Type, name string) *DebugType {
 func (l *lowerer) debugMap(t *types.Map, name string) *DebugType {
 	word := l.debugBasic(DebugInt, "int", 8)
 	key, elem := l.debugType(t.Key()), l.debugType(t.Elem())
-	keyOff, elemOff, size, align := MapEntry(l.typ(t.Key()), l.typ(t.Elem()))
+	keyOff, elemOff, size, align := l.MapEntry(l.typ(t.Key()), l.typ(t.Elem()))
 	entry := &DebugType{Kind: DebugStruct, Name: name + ".entry", Size: size, Align: align, Fields: []DebugField{
 		{Name: "seq", Type: l.debugBasic(DebugUint, "uint64", 8), Off: 0},
 		{Name: "key", Type: key, Off: keyOff},
@@ -334,13 +334,13 @@ func (l *lowerer) debugMap(t *types.Map, name string) *DebugType {
 	}}
 	header := debugStruct(name+".header",
 		DebugField{Name: "alloc", Type: l.debugInterface("mem.Allocator")},
-		DebugField{Name: "index", Type: debugPointer(nil)},
-		DebugField{Name: "entries", Type: debugPointer(entry)},
+		DebugField{Name: "index", Type: l.debugPointer(nil)},
+		DebugField{Name: "entries", Type: l.debugPointer(entry)},
 		DebugField{Name: "slots", Type: word}, DebugField{Name: "cap", Type: word},
 		DebugField{Name: "used", Type: word}, DebugField{Name: "live", Type: word},
 		DebugField{Name: "seq", Type: l.debugBasic(DebugUint, "uint64", 8)},
 		DebugField{Name: "rebuilds", Type: word})
-	return debugStruct(name, DebugField{Name: "m", Type: debugPointer(header)})
+	return debugStruct(name, DebugField{Name: "m", Type: l.debugPointer(header)})
 }
 
 // debugBasicType describes a predeclared type.
@@ -382,7 +382,7 @@ func (l *lowerer) debugBasicType(t *types.Basic) *DebugType {
 		return debugStruct("complex128", DebugField{Name: "re", Type: f}, DebugField{Name: "im", Type: f})
 	case types.String, types.UntypedString:
 		return debugStruct("string",
-			DebugField{Name: "data", Type: debugPointer(l.debugBasic(DebugUint, "uint8", 1))},
+			DebugField{Name: "data", Type: l.debugPointer(l.debugBasic(DebugUint, "uint8", 1))},
 			DebugField{Name: "len", Type: l.debugBasic(DebugInt, "int", 8)})
 	case types.Route:
 		str := l.debugBasicType(types.Typ[types.String])
@@ -390,11 +390,11 @@ func (l *lowerer) debugBasicType(t *types.Basic) *DebugType {
 	case types.Error:
 		// One pointer, to an ErrorRecord, or to a Site with its lowest bit set
 		// (SPEC §21).
-		return debugStruct("error", DebugField{Name: "rec", Type: debugPointer(l.debugRuntime("runtime.ErrorRecord"))})
+		return debugStruct("error", DebugField{Name: "rec", Type: l.debugPointer(l.debugRuntime("runtime.ErrorRecord"))})
 	case types.Tag:
-		return &DebugType{Kind: DebugTypedef, Name: "tag", Size: WordSize, Align: WordSize, Elem: debugPointer(l.debugRuntime("runtime.Tag"))}
+		return &DebugType{Kind: DebugTypedef, Name: "tag", Size: l.Word(), Align: l.Word(), Elem: l.debugPointer(l.debugRuntime("runtime.Tag"))}
 	case types.Place, types.UnsafePointer:
-		return &DebugType{Kind: DebugTypedef, Name: t.Name(), Size: WordSize, Align: WordSize, Elem: debugPointer(nil)}
+		return &DebugType{Kind: DebugTypedef, Name: t.Name(), Size: l.Word(), Align: l.Word(), Elem: l.debugPointer(nil)}
 	}
-	return debugPointer(nil)
+	return l.debugPointer(nil)
 }

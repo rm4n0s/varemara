@@ -1,0 +1,111 @@
+// Written after Go 1.27.3, src/os/signal/signal_windows_test.go, which sends Ctrl-Break
+// to a program of its own in a new group of processes. A program of Varemara starts no
+// such group, so the tests call what the system calls for an event of the console.
+
+package signal
+
+import (
+	"mem"
+	"os"
+	"os/exec"
+	"strings"
+	"sync"
+	"testing"
+	"thread"
+	"time"
+)
+
+// The events of a console.
+const (
+	ctrlC     = 0
+	ctrlBreak = 1
+	ctrlClose = 2
+)
+
+// event is the handler that the package runtime gives the system. It returns 0 when the
+// system goes on to its own, which ends the program.
+//
+//vare:extern vr_console_event
+func event(kind uint32) int32
+
+// next returns the signal that arrives in the channel, 0 when none does.
+func next(c *sync.Chan[os.Signal], wait time.Duration) os.Signal {
+	for end := time.Now().Add(wait); time.Now().Before(end); time.Sleep(time.Millisecond) {
+		var s os.Signal
+		if sync.TrySelect(c.RecvCase(&s)) >= 0 {
+			return s
+		}
+	}
+	return 0
+}
+
+func TestConsoleEvents(t *testing.T) {
+	c := sync.NewChan[os.Signal](4)
+	defer c.Free()
+	if event(ctrlC) != 0 || event(9) != 0 {
+		t.Error("an event that nobody asked for is handled")
+	}
+	Notify(c, os.Interrupt)
+	for _, kind := range []uint32{ctrlC, ctrlBreak} {
+		if event(kind) != 1 {
+			t.Errorf("the event %d is not handled", kind)
+		}
+		if s := next(c, 30*time.Second); s != os.Interrupt {
+			t.Errorf("the event %d gave %v, want Interrupt", kind, s)
+		}
+	}
+	if event(ctrlClose) != 0 || event(9) != 0 {
+		t.Error("an event that nobody asked for is handled")
+	}
+	Stop(c)
+	if event(ctrlC) != 0 {
+		t.Error("the event is handled after Stop")
+	}
+
+	Ignore(os.Interrupt)
+	if !Ignored(os.Interrupt) || event(ctrlC) != 1 {
+		t.Error("the event is not ignored")
+	}
+	Reset(os.Interrupt)
+	if Ignored(os.Interrupt) || event(ctrlC) != 0 {
+		t.Error("the event is ignored after Reset")
+	}
+	if s := next(c, 50*time.Millisecond); s != 0 {
+		t.Errorf("%v arrived", s)
+	}
+}
+
+const terminateVar = "VAREMARA_SIGNAL_TERMINATE"
+
+// The system ends a program when the handler returns from the end of its console: the
+// handler does not, and the program ends by itself.
+func TestTerminate(t *testing.T) {
+	if os.Getenv(terminateVar) != "" {
+		context.allocator = mem.Heap()
+		c := sync.NewChan[os.Signal](1)
+		Notify(c, os.Terminate)
+		_, err := thread.Start(func() cant {
+			event(ctrlClose)
+			os.Exit(1)
+		})
+		if err != nil || next(c, 30*time.Second) != os.Terminate {
+			os.Exit(2)
+		}
+		time.Sleep(50 * time.Millisecond)
+		os.Exit(7)
+	}
+	exe, err := os.Executable(context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(exe, "-run", "TestTerminate")
+	defer cmd.Free()
+	env := make([dynamic]string, context.temp)
+	env = append(env, os.Environ(context.temp)...)
+	env = append(env, strings.Concat(context.temp, terminateVar, "=1"))
+	cmd.Env = env[:]
+	err = cmd.Run()
+	if cmd.ProcessState.ExitCode() != 7 {
+		t.Errorf("%s: %v", cmd.ProcessState.String(context.temp), err)
+	}
+}

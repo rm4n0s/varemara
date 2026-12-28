@@ -5,8 +5,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -18,13 +20,37 @@ import (
 // The test programs built for another machine and run by its emulator (SPEC
 // §23.5).
 
-// arm64Target is the target of CrossVariants.
-const arm64Target = "linux/arm64"
+// The targets of crossMachines.
+const (
+	arm64Target   = "linux/arm64"
+	riscv64Target = "linux/riscv64"
+)
 
 // crossCompilerVar is the variable of the environment with the command of a C
 // compiler for arm64Target that knows its sysroot itself, for a machine without
-// the directory that build.SysrootVariable names.
-const crossCompilerVar = "VAREMARA_CC_ARM64"
+// the directory that build.SysrootVariable names, and crossCompilerVarRISCV64 the one
+// for riscv64Target.
+const (
+	crossCompilerVar        = "VAREMARA_CC_ARM64"
+	crossCompilerVarRISCV64 = "VAREMARA_CC_RISCV64"
+)
+
+// A crossMachine is another machine that the test programs are built for.
+type crossMachine struct {
+	target  string // as -target names it
+	short   string // what the names of its variants end in: "clang-arm64"
+	sysroot string // the variable of the environment with a sysroot for clang; "" when the target has none
+	cc      string // the variable with the command of a cross compiler
+	triple  string // the target as clang names it
+	own     string // the cross compiler that is used without either, for a target that has one of its own
+}
+
+// crossMachines are the machines of CrossVariants.
+var crossMachines = []crossMachine{
+	{arm64Target, "arm64", build.SysrootVariable, crossCompilerVar, "aarch64-linux-gnu", ""},
+	{riscv64Target, "riscv64", build.SysrootVariableRISCV64, crossCompilerVarRISCV64, "riscv64-linux-gnu", ""},
+	{windowsTarget, "windows", "", "VAREMARA_CC_WINDOWS", "x86_64-w64-windows-gnu", mingwCC},
+}
 
 // skipTargetsFile says of a test program which systems and processors it is not
 // for: a line for each, with the reason behind it ("darwin: it reads /proc"). What
@@ -32,63 +58,106 @@ const crossCompilerVar = "VAREMARA_CC_ARM64"
 // machine with that processor runs the program.
 const skipTargetsFile = "skip-targets"
 
-// emulatorWord is the word of skipTargetsFile for every program that an emulator runs.
 const emulatorWord = "emulator"
 
-// crossCompiler returns the flags with which "varemara build" finds a C compiler for
-// arm64Target, and a word for it, "clang" for the one of a sysroot or "cc" for
-// the one that VAREMARA_CC_ARM64 names; "" and a reason when there is none.
-func crossCompiler() (word string, flags []string, why string) {
-	if os.Getenv(build.SysrootVariable) != "" {
+// targetWordsKnown are the systems and the processors that a line of
+// skipTargetsFile can name, those of the milestones to come too.
+var targetWordsKnown = []string{"linux", "android", "darwin", "ios", "windows", "wasip1", "js", "amd64", "arm64", "riscv64", "wasm32", emulatorWord}
+
+// assembledFor are the processors that a test program can have assembly for.
+var assembledFor = []string{"amd64", "arm64", "riscv64"}
+
+// crossMachineOf returns the row of the target in crossMachines.
+func crossMachineOf(t testing.TB, target string) crossMachine {
+	t.Helper()
+	i := slices.IndexFunc(crossMachines, func(m crossMachine) bool { return m.target == target })
+	if i < 0 {
+		t.Fatalf("%s is no target of crossMachines", target)
+	}
+	return crossMachines[i]
+}
+
+// compiler returns the flags with which "varemara build" finds a C compiler for
+// the machine, and a word for it, "clang" for the one of a sysroot or "cc" for
+// the one that the variable names or that the target has of its own; "" and a reason
+// when there is none.
+func (m crossMachine) compiler() (word string, flags []string, why string) {
+	if m.sysroot != "" && os.Getenv(m.sysroot) != "" {
 		if _, err := exec.LookPath("clang"); err != nil {
 			return "", nil, "the C compiler clang is not installed"
 		}
 		return "clang", nil, ""
 	}
-	if cc := os.Getenv(crossCompilerVar); cc != "" {
+	if cc := os.Getenv(m.cc); cc != "" {
 		return "cc", []string{"-cc", cc}, ""
 	}
-	return "", nil, "neither " + build.SysrootVariable + " nor " + crossCompilerVar + " is set"
+	if m.own != "" {
+		if _, err := exec.LookPath(m.own); err != nil {
+			return "", nil, "the C compiler " + m.own + " is not installed"
+		}
+		return "cc", []string{"-cc", m.own}, ""
+	}
+	return "", nil, "neither " + m.sysroot + " nor " + m.cc + " is set"
 }
 
-// CrossC returns the command of the C compiler for Linux on arm64 with the arguments
+// CrossC returns the command of the C compiler for the target with the arguments
 // that it needs, and whether the emulator finds the shared libraries of what it
 // builds, which only a sysroot has. It skips the test where there is none.
-func CrossC(t testing.TB) (command []string, shared bool) {
+func CrossC(t testing.TB, target string) (command []string, shared bool) {
 	t.Helper()
-	word, flags, why := crossCompiler()
+	m := crossMachineOf(t, target)
+	word, flags, why := m.compiler()
 	switch word {
 	case "":
-		t.Skip("there is no C compiler for " + arm64Target + ": " + why)
+		t.Skip("there is no C compiler for " + m.target + ": " + why)
 	case "cc":
 		return flags[1:], false
 	}
-	return []string{"clang", "--target=aarch64-linux-gnu", "--sysroot=" + os.Getenv(build.SysrootVariable), "-fuse-ld=lld"}, true
+	return []string{"clang", "--target=" + m.triple, "--sysroot=" + os.Getenv(m.sysroot), "-fuse-ld=lld"}, true
 }
 
 // CrossVariants returns the ways in which every test program is also built for
-// Linux on arm64, to be run by the emulator: "clang-arm64", when the variable
-// VAREMARA_SYSROOT_ARM64 names a sysroot, or "cc-arm64", when VAREMARA_CC_ARM64
-// names a cross compiler, and one with "-nosimd" behind it for the programs with
-// vectors (Variants). Without either, and without the emulator, there is
-// none, with a note in the log of the test. A machine that is linux/arm64
-// itself has none: Variants builds for it.
-func CrossVariants(t testing.TB) []Variant {
+// another machine through C, to be run by its emulator: for each of crossMachines
+// "clang-<machine>" uses the sysroot set by VAREMARA_SYSROOT_ARM64 or
+// VAREMARA_SYSROOT_RISCV64. "cc-<machine>" uses a named cross compiler or
+// the MinGW-w64 compiler for Windows when installed. Builds with vectors also
+// have a variant with "-nosimd" (Variants). Without a compiler and
+// without the emulator, there is none, with a note in the log of the test. The
+// machine itself has none: Variants builds for it. For Windows there are two more, with
+// "-strict" and with "-checked" behind the name (SPEC §22.11, §22.4). With targets, only the variants
+// for those are returned.
+func CrossVariants(t testing.TB, targets ...string) []Variant {
 	t.Helper()
-	if targetWords(arm64Target) == targetWords("") {
-		return nil
+	var list []Variant
+	for _, m := range crossMachines {
+		if len(targets) > 0 && !slices.Contains(targets, m.target) || targetWords(m.target) == targetWords("") {
+			continue
+		}
+		word, flags, why := m.compiler()
+		if word == "" {
+			t.Logf("%s: the test programs are not built through C for %s", why, m.target)
+			continue
+		}
+		if _, err := (&build.Options{Target: m.target}).FindRunner("", exec.LookPath); err != nil {
+			t.Logf("the test programs are not built for %s: %v", m.target, err)
+			continue
+		}
+		v := Variant{Name: word + "-" + m.short, Flags: append([]string{"-backend", "c", "-target", m.target}, flags...), Target: m.target}
+		if m.target == windowsTarget {
+			if v.Env, why = wineEnv(t); why != "" {
+				t.Logf("the test programs are not built for %s: %s", m.target, why)
+				continue
+			}
+		}
+		list = append(list, v, withoutVectors(v))
+		if m.target == windowsTarget {
+			strict, checked := v, v
+			strict.Name, strict.Strict, strict.Flags = v.Name+"-strict", true, append(slices.Clone(v.Flags), "-strict-c")
+			checked.Name, checked.Checked, checked.Flags = v.Name+"-checked", true, append(slices.Clone(v.Flags), "-checked")
+			list = append(list, strict, checked)
+		}
 	}
-	word, flags, why := crossCompiler()
-	if word == "" {
-		t.Logf("%s: the test programs are not built through C for %s", why, arm64Target)
-		return nil
-	}
-	v := Variant{Name: word + "-arm64", Flags: append([]string{"-backend", "c", "-target", arm64Target}, flags...), Target: arm64Target}
-	if _, err := (&build.Options{Target: arm64Target}).FindRunner("", exec.LookPath); err != nil {
-		t.Logf("the test programs are not built for %s: %v", arm64Target, err)
-		return nil
-	}
-	return []Variant{v, withoutVectors(v)}
+	return list
 }
 
 // intelMac is the target of IntelVariants.
@@ -158,35 +227,46 @@ func withoutVectors(v Variant) Variant {
 	return v
 }
 
-// NativeCrossVariants returns the variant "native-arm64": the native backend for
-// Linux on arm64, which needs nothing but the emulator, and a C compiler for a
-// program that uses C, and "native-arm64-nosimd" with -no-simd, for the programs with
-// vectors. Where there is such a compiler (CrossVariants), there is
-// "native-libc-arm64" too, with the C library under the runtime. Without the
-// emulator there is none, with a note in the log of the test.
-func NativeCrossVariants(t testing.TB) []Variant {
+// NativeCrossVariants returns the variants of the native backend for Linux on another
+// processor, which needs nothing but the emulator, and a C compiler for a program that
+// uses C: "native-arm64" and "native-riscv64", and "native-arm64-nosimd" with -no-simd,
+// for the programs with vectors, which RISC-V has none of. Where there is a C compiler
+// for the processor (CrossVariants), there are "native-libc-arm64" and
+// "native-libc-riscv64" too, with the C library under the runtime. Without the emulator
+// there is none, with a note in the log of the test. With targets, only the variants for
+// those are returned.
+func NativeCrossVariants(t testing.TB, targets ...string) []Variant {
 	t.Helper()
-	if _, err := (&build.Options{Target: arm64Target}).FindRunner("", exec.LookPath); err != nil {
-		t.Logf("the test programs are not built natively for %s: %v", arm64Target, err)
-		return nil
-	}
-	word, cc, _ := crossCompiler()
-	flags := append([]string{"-backend", "native", "-target", arm64Target}, cc...)
-	v := Variant{Name: "native-arm64", Flags: flags, Native: true, Target: arm64Target}
-	list := []Variant{v, withoutVectors(v)}
-	if word != "" {
-		list = append(list, Variant{Name: nativeLibc + "-arm64", Flags: append(slices.Clone(flags), "-layer", "libc"), Target: arm64Target})
+	var list []Variant
+	for _, target := range []string{arm64Target, riscv64Target} {
+		if len(targets) > 0 && !slices.Contains(targets, target) {
+			continue
+		}
+		if _, err := (&build.Options{Target: target}).FindRunner("", exec.LookPath); err != nil {
+			t.Logf("the test programs are not built natively for %s: %v", target, err)
+			continue
+		}
+		name := "native-" + strings.TrimPrefix(target, "linux/")
+		v := Variant{Name: name, Flags: []string{"-backend", "native", "-target", target}, Native: true, Target: target}
+		word, cc, _ := crossMachineOf(t, target).compiler()
+		v.Flags = append(v.Flags, cc...)
+		if list = append(list, v); target == arm64Target {
+			list = append(list, withoutVectors(v))
+		}
+		if word != "" {
+			list = append(list, Variant{Name: nativeLibc + strings.TrimPrefix(name, "native"), Flags: append(slices.Clone(v.Flags), "-layer", "libc"), Target: target})
+		}
 	}
 	return list
 }
 
 // notNativeOn returns why the native backend does not build the test program in dir
 // for another processor than x86-64 yet, or "" when it does.
-func notNativeOn(t testing.TB, dir string) string {
+func notNativeOn(t testing.TB, target, dir string) string {
 	t.Helper()
 	if assembly, _ := filepath.Glob(filepath.Join(dir, "*.s")); callsC(t, dir) && len(assembly) == 0 {
-		if word, _, why := crossCompiler(); word == "" {
-			return "the program uses C, and there is no C compiler for arm64: " + why
+		if word, _, why := crossMachineOf(t, target).compiler(); word == "" {
+			return "the program uses C, and there is no C compiler for " + target + ": " + why
 		}
 	}
 	return ""
@@ -224,27 +304,99 @@ func LeftOut(t testing.TB, v Variant, dir string) string {
 	if v.Target == "" {
 		return ""
 	}
-	if why := skippedOn(t, v.Target, dir); why != "" {
+	if why := SkippedOn(t, v.Target, dir); why != "" {
 		return why
 	}
 	if v.Target == intelMac {
 		return needTranslated(t, dir)
 	}
+	if v.Target == windowsTarget {
+		return "" // a program that uses C is linked by the compiler of cc-windows, which is there
+	}
+	if strings.HasPrefix(v.Target, "linux/") && !v.Native && profiles(t, dir) { // the other variants have the C library under the runtime
+		return "the CPU profile over the C library calls process_vm_readv, which QEMU does not have"
+	}
 	if !v.ofNative() {
 		return ""
 	}
-	return notNativeOn(t, dir)
+	return notNativeOn(t, v.Target, dir)
+}
+
+// skipWasmFile says of a test program that it is not built for WebAssembly, with the
+// reason in its one line: it starts a thread, or it has a constant that no int of 32
+// bits holds. Of a package with tests it may name some, "TestA TestB: they start
+// threads": the others run.
+const skipWasmFile = "skip-wasm"
+
+// WasmVariants returns the way in which every test program is also built for WASI
+// (SPEC §23.1), "wasm", to be run by wasmtime or by node; none, with a note in the
+// log of the test, on a machine without clang, wasm-ld or something that runs a
+// module.
+func WasmVariants(t testing.TB) []Variant {
+	t.Helper()
+	for _, name := range []string{"clang", "wasm-ld"} {
+		if _, err := exec.LookPath(name); err != nil {
+			t.Logf("%s is not installed: the test programs are not built for %s", name, build.TargetWasi)
+			return nil
+		}
+	}
+	if _, err := (&build.Options{Target: build.TargetWasi}).FindRunner("", exec.LookPath); err != nil {
+		t.Logf("the test programs are not built for %s: %v", build.TargetWasi, err)
+		return nil
+	}
+	return []Variant{{Name: "wasm", Flags: []string{"-target", build.TargetWasi}, Target: build.TargetWasi}}
+}
+
+// WasmStrictVariants returns the variant of WasmVariants with -strict-c (SPEC §22.11).
+func WasmStrictVariants(t testing.TB) []Variant {
+	t.Helper()
+	list := WasmVariants(t)
+	for i := range list {
+		list[i].Name, list[i].Strict = "wasm-strict", true
+		list[i].Flags = append(list[i].Flags, "-strict-c")
+	}
+	return list
+}
+
+// WasmCheckedVariants returns the variant of WasmVariants in the checked mode, which a
+// module has through C alone (SPEC §22.4).
+func WasmCheckedVariants(t testing.TB) []Variant {
+	t.Helper()
+	list := WasmVariants(t)
+	for i := range list {
+		list[i].Name, list[i].Checked = "wasm-checked", true
+		list[i].Flags = append(list[i].Flags, "-backend", "c", "-checked")
+	}
+	return list
+}
+
+// profiles reports whether a file in dir itself, and not in a directory below it,
+// starts a CPU profile.
+func profiles(t testing.TB, dir string) bool {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(dir, "*.vare"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return slices.ContainsFunc(files, func(file string) bool {
+		text, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return bytes.Contains(text, []byte("StartCPUProfile("))
+	})
 }
 
 // Runner returns what starts a program that was built for the target, "" for
-// this machine. It skips the test when there is no emulator for it.
+// this machine, and for a module of WebAssembly opens the directories that
+// build.HostDirs names besides the current one. It skips the test when there is no emulator for it.
 func Runner(t testing.TB, target string) build.Runner {
 	t.Helper()
 	r, err := (&build.Options{Target: target}).FindRunner("", exec.LookPath)
 	if err != nil {
 		t.Skip(err)
 	}
-	return r
+	return r.Opens(build.HostDirs()...)
 }
 
 // targetWords is the target with "" for this machine as its words.
@@ -256,25 +408,53 @@ func targetWords(target string) string {
 	return of.String()
 }
 
+// skipWasm returns what skipWasmFile of the directory says: the tests that are left out,
+// none when it is for the whole program, and the reason, "" without the file.
+func skipWasm(t testing.TB, dir string) (names []string, why string) {
+	t.Helper()
+	why = strings.TrimSpace(string(readOptional(t, filepath.Join(dir, skipWasmFile))))
+	if list, reason, ok := strings.Cut(why, ": "); ok && testNames.MatchString(list) {
+		return strings.Fields(list), reason
+	}
+	return nil, why
+}
+
+// testNames matches the names of tests, with a space between them.
+var testNames = regexp.MustCompile(`^Test\w+( Test\w+)*$`)
+
 // notFor returns what the file skip-targets of the test program in dir says of the first
-// of the words that it has, or "" when it has none of them.
+// of the words that it has, or "" when it has none of them. A line that names neither a
+// system nor a processor, or that has no reason, fails the test.
 func notFor(t testing.TB, dir string, words ...string) string {
 	t.Helper()
-	for _, line := range nonEmptyLines(readOptional(t, filepath.Join(dir, skipTargetsFile))) {
-		if word, why, _ := strings.Cut(line, ":"); slices.Contains(words, word) {
-			return "the program is not for " + word + " (" + skipTargetsFile + "): " + strings.TrimSpace(why)
+	reasons, wrong := readSkipTargets(readOptional(t, filepath.Join(dir, skipTargetsFile)))
+	if wrong != "" {
+		t.Fatalf("%s: %s", filepath.Join(dir, skipTargetsFile), wrong)
+	}
+	for _, word := range words {
+		if why := reasons[word]; why != "" {
+			return "the program is not for " + word + " (" + skipTargetsFile + "): " + why
 		}
 	}
 	return ""
 }
 
-// skippedOn returns why the test program in dir is not built for the target, or
-// "" when it is: its file skip-targets has the system, the processor or the emulator that
-// runs programs of another machine, or it has a file of assembly for another processor alone. A feature of another kind of processor
-// in its file cpu is no reason: it does nothing there (SPEC §5.4).
-func skippedOn(t testing.TB, target, dir string) string {
+// safetyProfile is the line of a vare.mod with the profile that is refused for Windows (SPEC §23.5).
+var safetyProfile = regexp.MustCompile(`(?m)^profile safety\b`)
+
+// SkippedOn returns why the test program or the package in dir is not built for
+// the target, or "" when it is: its file skip-targets has the system or the
+// processor, or it has a file of assembly for another processor alone. A feature
+// of another kind of processor in its file cpu is no reason: it does nothing there
+// (SPEC §5.4). For Windows it also gives back a module with the safety profile.
+func SkippedOn(t testing.TB, target, dir string) string {
 	t.Helper()
 	system, processor, _ := strings.Cut(target, "/")
+	if processor == "wasm32" {
+		if names, why := skipWasm(t, dir); why != "" && len(names) == 0 {
+			return "the program is not for WebAssembly (" + skipWasmFile + "): " + why
+		}
+	}
 	words := []string{system, processor}
 	if emulated(target) {
 		words = append(words, emulatorWord)
@@ -282,7 +462,10 @@ func skippedOn(t testing.TB, target, dir string) string {
 	if why := notFor(t, dir, words...); why != "" {
 		return why
 	}
-	for _, other := range []string{"amd64", "arm64"} {
+	if system == "windows" && safetyProfile.Match(readOptional(t, filepath.Join(dir, "vare.mod"))) {
+		return "the module has the profile safety, which needs to know how much stack the functions of Windows take"
+	}
+	for _, other := range assembledFor {
 		theirs, _ := filepath.Glob(filepath.Join(dir, "*_"+other+".s"))
 		ours, _ := filepath.Glob(filepath.Join(dir, "*_"+processor+".s"))
 		if len(theirs) > 0 && len(ours) == 0 {
@@ -290,4 +473,24 @@ func skippedOn(t testing.TB, target, dir string) string {
 		}
 	}
 	return ""
+}
+
+// readSkipTargets reads the text of a file skip-targets: the reason for each
+// system or processor, or what is wrong with a line.
+func readSkipTargets(text []byte) (reasons map[string]string, wrong string) {
+	reasons = map[string]string{}
+	for _, line := range nonEmptyLines(text) {
+		word, why, _ := strings.Cut(line, ":")
+		why = strings.TrimSpace(why)
+		switch {
+		case !slices.Contains(targetWordsKnown, word) && word != "darwin+clang-threads":
+			return nil, strconv.Quote(word) + " is no system and no processor of " + strings.Join(targetWordsKnown, ", ")
+		case why == "":
+			return nil, "the line for " + word + " has no reason"
+		case reasons[word] != "":
+			return nil, "two lines for " + word
+		}
+		reasons[word] = why
+	}
+	return reasons, ""
 }

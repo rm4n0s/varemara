@@ -36,7 +36,7 @@ const (
 	PCLMUL                     // pclmul: simd.CLMul
 	SHA                        // sha: simd.SHA1Rounds4, simd.SHA256Rounds2 and the others
 
-	// For arm64. All processors have NEON.
+	// For arm64. All processors have NEON. For RISC-V there is none: Has is false.
 	NEON
 	PMULL // pmull: simd.CLMul
 	SHA2  // sha2

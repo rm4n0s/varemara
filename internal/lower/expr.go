@@ -356,7 +356,7 @@ func (l *lowerer) expr(e ast.Expr) Expr {
 	if tv.Type != nil {
 		return zero(l.typ(tv.Type))
 	}
-	return zero(IntType)
+	return zero(l.IntType)
 }
 
 // qualified returns the identifier Name of an expression "pkg.Name" that
@@ -470,7 +470,7 @@ func (l *lowerer) indexPlace(e *ast.IndexExpr) Place {
 		if later {
 			base = l.settlePlace(base)
 		}
-		return &IndexOf{X: base, Index: l.index(index, intConst(t.Len()), t.Len())}
+		return &IndexOf{X: base, Index: l.index(index, l.intConst(t.Len()), t.Len())}
 
 	case *types.Vector:
 		base := l.place(e.X)
@@ -478,7 +478,7 @@ func (l *lowerer) indexPlace(e *ast.IndexExpr) Place {
 			base = l.settlePlace(base)
 		}
 		n := int64(t.Len())
-		return l.vecElem(base, l.index(index, intConst(n), n))
+		return l.vecElem(base, l.index(index, l.intConst(n), n))
 
 	case *types.Pointer:
 		arr, _ := t.Elem().Underlying().(*types.Array)
@@ -489,7 +489,7 @@ func (l *lowerer) indexPlace(e *ast.IndexExpr) Place {
 		if later {
 			ptr = l.settle(ptr)
 		}
-		return &IndexOf{X: &Deref{Ptr: ptr}, Index: l.index(index, intConst(arr.Len()), arr.Len())}
+		return &IndexOf{X: &Deref{Ptr: ptr}, Index: l.index(index, l.intConst(arr.Len()), arr.Len())}
 
 	case *types.Slice, *types.Dynamic:
 		// A dynamic array has its data and its length where a slice
@@ -528,12 +528,12 @@ func (l *lowerer) elemPlace(data Expr, elem Type, i Expr) Place {
 func (l *lowerer) index(e ast.Expr, n Expr, length int64) Expr {
 	given := l.expr(e)
 	kind := IndexOutOfRange
-	if Same(given.Type(), UintType) {
+	if Same(given.Type(), Uint64Type) {
 		kind = UintOutOfRange
 	}
-	x := l.toInt(given)
+	x, shown := l.asBound(given)
 	if c, ok := x.(*Const); ok && length >= 0 {
-		if outside, ok := l.folds(Ge, UintType, c.Bits, uint64(length)); ok && !outside {
+		if outside, ok := l.folds(Ge, l.UintType, c.Bits, uint64(length)); ok && !outside {
 			return x
 		}
 	}
@@ -546,7 +546,7 @@ func (l *lowerer) index(e ast.Expr, n Expr, length int64) Expr {
 	l.emit(&If{
 		At:   l.pos,
 		Cond: &Binary{Op: Ge, X: l.toUint(x), Y: l.toUint(n)},
-		Then: []Stmt{&Panic{At: l.pos, Kind: kind, Args: []Expr{x, n}}},
+		Then: []Stmt{&Panic{At: l.pos, Kind: kind, Args: []Expr{orShown(x, shown), n}}},
 	})
 	return x
 }
@@ -570,7 +570,7 @@ func (l *lowerer) sliceExpr(e *ast.SliceExpr) Expr {
 				ptr = l.settle(ptr)
 			}
 			data = &Convert{To: RawPtr, X: ptr}
-			length, capacity, elem = intConst(arr.Len()), intConst(arr.Len()), arr.Elem()
+			length, capacity, elem = l.intConst(arr.Len()), l.intConst(arr.Len()), arr.Elem()
 		}
 	}
 	switch t := xt.(type) {
@@ -580,7 +580,7 @@ func (l *lowerer) sliceExpr(e *ast.SliceExpr) Expr {
 			base = l.settlePlace(base)
 		}
 		data = &Convert{To: RawPtr, X: &AddrOf{X: base}}
-		length, capacity, elem = intConst(t.Len()), intConst(t.Len()), t.Elem()
+		length, capacity, elem = l.intConst(t.Len()), l.intConst(t.Len()), t.Elem()
 	case *types.Slice, *types.Dynamic:
 		s := l.expr(e.X)
 		if later {
@@ -598,19 +598,19 @@ func (l *lowerer) sliceExpr(e *ast.SliceExpr) Expr {
 	}
 
 	// The bounds, from left to right.
-	bound := func(b ast.Expr, missing Expr, rest ...ast.Expr) Expr {
+	bound := func(b ast.Expr, missing Expr, rest ...ast.Expr) (n, shown Expr) {
 		if b == nil {
-			return missing
+			return missing, nil
 		}
-		x := l.toInt(l.expr(b))
+		x, shown := l.asBound(l.expr(b))
 		if !stable(x) && l.anyMayCall(rest) {
 			x = l.temp(x)
 		}
-		return x
+		return x, shown
 	}
-	low := bound(e.Low, intConst(0), e.High, e.Max)
-	high := bound(e.High, length, e.Max)
-	max := bound(e.Max, capacity)
+	low, lowShown := bound(e.Low, l.intConst(0), e.High, e.Max)
+	high, highShown := bound(e.High, length, e.Max)
+	max, maxShown := bound(e.Max, capacity)
 
 	// 0 <= low <= high <= max <= cap, each as one comparison without a
 	// sign. A bound that is left out needs none.
@@ -621,7 +621,7 @@ func (l *lowerer) sliceExpr(e *ast.SliceExpr) Expr {
 			cx, okx := x.(*Const)
 			cl, okl := limit.(*Const)
 			if okx && okl {
-				if over, ok := l.folds(Gt, UintType, cx.Bits, cl.Bits); ok && !over {
+				if over, ok := l.folds(Gt, l.UintType, cx.Bits, cl.Bits); ok && !over {
 					return
 				}
 			}
@@ -648,14 +648,14 @@ func (l *lowerer) sliceExpr(e *ast.SliceExpr) Expr {
 			if e.High != nil {
 				above(high, max)
 			}
-			check(MaxOutOfRange, high, max)
+			check(MaxOutOfRange, orShown(high, highShown), orShown(max, maxShown))
 		} else if e.High != nil {
 			above(high, max)
 		}
 		if e.Low != nil {
 			above(low, high)
 		}
-		check(SliceOutOfRange, low, high)
+		check(SliceOutOfRange, orShown(low, lowShown), orShown(high, highShown))
 	}
 
 	// The view.
@@ -771,10 +771,10 @@ func (l *lowerer) arith(op Op, x, y Expr) Expr {
 			l.emit(&If{
 				At:   l.pos,
 				Cond: &Binary{Op: Lt, X: y, Y: &Const{Typ: y.Type()}},
-				Then: []Stmt{&Panic{At: l.pos, Kind: NegativeShift, Args: []Expr{l.toInt(y)}}},
+				Then: []Stmt{&Panic{At: l.pos, Kind: NegativeShift, Args: []Expr{l.toWord(Int64Type, y)}}},
 			})
 		}
-		y = l.toUint(y)
+		y = l.toWord(l.countType(y.Type()), y)
 		return &Binary{Op: op, X: x, Y: y, Wide: true}
 	}
 	return &Binary{Op: op, X: x, Y: y}
@@ -882,7 +882,7 @@ func (l *lowerer) compare(op Op, x, y Expr, t types.Type) Expr {
 	}
 	if b, ok := t.Underlying().(*types.Basic); ok && (b.Info()&types.IsString != 0 || b.Kind() == types.Route) {
 		if op == Eq || op == Ne {
-			eq := l.callRuntime(l.runtimeFunc("stringEqual", BoolType, StringType, StringType), x, y)
+			eq := l.callRuntime(l.runtimeFunc("stringEqual", BoolType, l.StringType, l.StringType), x, y)
 			if op == Ne {
 				return &Unary{Op: Not, X: eq}
 			}
@@ -890,8 +890,8 @@ func (l *lowerer) compare(op Op, x, y Expr, t types.Type) Expr {
 		}
 		// The order of two strings: the runtime gives a number below,
 		// equal to or above zero.
-		order := l.callRuntime(l.runtimeFunc("stringCompare", IntType, StringType, StringType), x, y)
-		return &Binary{Op: op, X: order, Y: intConst(0)}
+		order := l.callRuntime(l.runtimeFunc("stringCompare", l.IntType, l.StringType, l.StringType), x, y)
+		return &Binary{Op: op, X: order, Y: l.intConst(0)}
 	}
 	eq := l.equal(l.asPlace(x), l.asPlace(y), t)
 	if op == Ne {
@@ -958,22 +958,22 @@ func (l *lowerer) equal(a, b Place, t types.Type) Expr {
 		// A loop over the elements that stops at the first difference.
 		result := l.newLocal("eq", BoolType)
 		rp := &LocalRef{Local: result}
-		i := l.newLocal("i", IntType)
+		i := l.newLocal("i", l.IntType)
 		ip := &LocalRef{Local: i}
 		l.assign(rp, &Const{Typ: BoolType, Bits: 1})
-		l.assign(ip, intConst(0))
+		l.assign(ip, l.intConst(0))
 		label := l.newLabel()
 		label.Used = true
 		pos := l.pos
 		body := l.block(func() {
-			l.emit(&If{At: pos, Cond: &Binary{Op: Ge, X: &Load{X: ip}, Y: intConst(u.Len())},
+			l.emit(&If{At: pos, Cond: &Binary{Op: Ge, X: &Load{X: ip}, Y: l.intConst(u.Len())},
 				Then: []Stmt{&Break{At: pos, Label: label}}})
 			eq := l.equal(&IndexOf{X: a, Index: &Load{X: ip}}, &IndexOf{X: b, Index: &Load{X: ip}}, u.Elem())
 			l.emit(&If{At: pos, Cond: &Unary{Op: Not, X: eq}, Then: []Stmt{
 				&Assign{At: pos, Dst: rp, Src: &Const{Typ: BoolType}},
 				&Break{At: pos, Label: label},
 			}})
-			l.assign(ip, &Binary{Op: Add, X: &Load{X: ip}, Y: intConst(1)})
+			l.assign(ip, &Binary{Op: Add, X: &Load{X: ip}, Y: l.intConst(1)})
 		})
 		l.emit(&Loop{At: pos, Label: label, Body: body})
 		result.Temp = true // not assigned again
@@ -1046,7 +1046,7 @@ func (l *lowerer) conversion(e *ast.CallExpr) Expr {
 	case *Struct, *Array:
 		// Two types with the same fields in the same places: the bytes
 		// are read as the other type.
-		if Sizeof(from) == Sizeof(to) {
+		if l.SizeOf(from) == l.SizeOf(to) {
 			return &Load{X: &Deref{Ptr: &Convert{To: &Ptr{Elem: to}, X: &AddrOf{X: l.asPlace(x)}, Why: WhyBytes}}}
 		}
 	}
@@ -1075,9 +1075,9 @@ func (l *lowerer) builtin(e *ast.CallExpr, name string) []Expr {
 			if l.mayCall(arg) {
 				l.expr(arg)
 			}
-			return []Expr{intConst(t.Len())}
+			return []Expr{l.intConst(t.Len())}
 		case *types.Map:
-			return []Expr{l.callRuntime(l.runtimeFunc("mapLen", IntType, RawPtr), l.expr(arg))}
+			return []Expr{l.callRuntime(l.runtimeFunc("mapLen", l.IntType, RawPtr), l.expr(arg))}
 		case *types.Slice, *types.Dynamic:
 			field := 1
 			if name == "cap" {
@@ -1124,7 +1124,7 @@ func (l *lowerer) builtin(e *ast.CallExpr, name string) []Expr {
 		ops := l.operands(e.Args, nil)
 		dst, src := l.asPlace(ops[0]), l.asPlace(ops[1])
 		// The number of elements: the smaller length.
-		n := l.newLocal("n", IntType)
+		n := l.newLocal("n", l.IntType)
 		np := &LocalRef{Local: n}
 		l.assign(np, &Load{X: &FieldOf{X: dst, Index: 1}})
 		srcLen := &Load{X: &FieldOf{X: src, Index: 1}}
@@ -1132,10 +1132,10 @@ func (l *lowerer) builtin(e *ast.CallExpr, name string) []Expr {
 			Then: []Stmt{&Assign{At: l.pos, Dst: np, Src: srcLen}}})
 		n.Temp = true // not assigned again
 		count := Expr(&Load{X: np})
-		size := &Const{Typ: UintType, Bits: uint64(Sizeof(l.typ(elem)))}
+		size := &Const{Typ: l.UintType, Bits: uint64(l.SizeOf(l.typ(elem)))}
 		// The two may lie over each other: the runtime copies in the
 		// direction that keeps the bytes.
-		move := l.runtimeFunc("memmove", nil, RawPtr, RawPtr, UintType)
+		move := l.runtimeFunc("memmove", nil, RawPtr, RawPtr, l.UintType)
 		l.callRuntime(move,
 			&Load{X: &FieldOf{X: dst, Index: 0}},
 			&Load{X: &FieldOf{X: src, Index: 0}},
@@ -1156,7 +1156,7 @@ func (l *lowerer) builtin(e *ast.CallExpr, name string) []Expr {
 		// The runtime writes the message and ends the program. The
 		// lowered form says that nothing comes after it.
 		msg := l.expr(e.Args[0])
-		l.callRuntime(l.runtimeFunc("panicCall", nil, StringType, IntType), msg, l.placeArg())
+		l.callRuntime(l.runtimeFunc("panicCall", nil, l.StringType, l.IntType), msg, l.placeArg())
 		l.emit(&Panic{At: l.pos, Kind: Unreachable})
 		return nil
 
@@ -1245,7 +1245,7 @@ func (l *lowerer) print(e *ast.CallExpr, line bool) {
 	}
 	str := func(s string) {
 		text := &Load{X: &GlobalRef{Global: l.stringGlobal(s)}}
-		l.callRuntime(l.runtimeFunc("printString", nil, StringType), text)
+		l.callRuntime(l.runtimeFunc("printString", nil, l.StringType), text)
 	}
 	for i, x := range values {
 		if i > 0 && line {
@@ -1261,9 +1261,9 @@ func (l *lowerer) print(e *ast.CallExpr, line bool) {
 				continue
 			case *Int:
 				if lt.Signed {
-					l.callRuntime(l.runtimeFunc("printInt", nil, IntType), l.toInt(x))
+					l.callRuntime(l.runtimeFunc("printInt", nil, Int64Type), l.toWord(Int64Type, x))
 				} else {
-					l.callRuntime(l.runtimeFunc("printUint", nil, UintType), l.toUint(x))
+					l.callRuntime(l.runtimeFunc("printUint", nil, Uint64Type), l.toWord(Uint64Type, x))
 				}
 				continue
 			case *Float:
@@ -1273,7 +1273,7 @@ func (l *lowerer) print(e *ast.CallExpr, line bool) {
 				if bits != 64 {
 					x = &Convert{To: Float64Type, X: x}
 				}
-				l.callRuntime(l.floatPrinter(), x, intConst(int64(bits)))
+				l.callRuntime(l.floatPrinter(), x, l.intConst(int64(bits)))
 				continue
 			case *Struct:
 				if isComplex(lt) {
@@ -1283,7 +1283,7 @@ func (l *lowerer) print(e *ast.CallExpr, line bool) {
 			}
 			switch u.Kind() {
 			case types.String, types.UntypedString, types.Route:
-				l.callRuntime(l.runtimeFunc("printString", nil, StringType), x)
+				l.callRuntime(l.runtimeFunc("printString", nil, l.StringType), x)
 				continue
 			case types.UnsafePointer:
 				l.callRuntime(l.runtimeFunc("printPointer", nil, RawPtr), x)
@@ -1322,9 +1322,9 @@ func (l *lowerer) print(e *ast.CallExpr, line bool) {
 			// program: the slice is read where it is.
 			s := l.asPlace(x)
 			str("[")
-			l.callRuntime(l.runtimeFunc("printInt", nil, IntType), &Load{X: &FieldOf{X: s, Index: 1}})
+			l.callRuntime(l.runtimeFunc("printInt", nil, Int64Type), l.toWord(Int64Type, &Load{X: &FieldOf{X: s, Index: 1}}))
 			str("/")
-			l.callRuntime(l.runtimeFunc("printInt", nil, IntType), &Load{X: &FieldOf{X: s, Index: 2}})
+			l.callRuntime(l.runtimeFunc("printInt", nil, Int64Type), l.toWord(Int64Type, &Load{X: &FieldOf{X: s, Index: 2}}))
 			str("]")
 			l.callRuntime(l.runtimeFunc("printPointer", nil, RawPtr), &Load{X: &FieldOf{X: s, Index: 0}})
 			continue
@@ -1445,8 +1445,8 @@ func (l *lowerer) sliceLit(e *ast.CompositeLit) Expr {
 	view.Temp = true
 	vp := &LocalRef{Local: view}
 	l.assign(&FieldOf{X: vp, Index: 0}, &Convert{To: RawPtr, X: &AddrOf{X: hidden}})
-	l.assign(&FieldOf{X: vp, Index: 1}, intConst(arr.Len()))
-	l.assign(&FieldOf{X: vp, Index: 2}, intConst(arr.Len()))
+	l.assign(&FieldOf{X: vp, Index: 1}, l.intConst(arr.Len()))
+	l.assign(&FieldOf{X: vp, Index: 2}, l.intConst(arr.Len()))
 	return &Load{X: vp}
 }
 
@@ -1491,7 +1491,7 @@ func (l *lowerer) fillParts(dst Place, e *ast.CompositeLit, t types.Type) {
 					index = int64(c.Bits)
 				}
 			}
-			l.element(&IndexOf{X: dst, Index: intConst(index)}, elt, u.Elem())
+			l.element(&IndexOf{X: dst, Index: l.intConst(index)}, elt, u.Elem())
 			index++
 		}
 

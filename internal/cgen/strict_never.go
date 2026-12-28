@@ -8,7 +8,8 @@ import (
 // C11's own word, _Noreturn, so that whoever reads the C, a person or a tool,
 // does not look for what comes after a call.
 
-// endsProgram has the functions of the C library that do not come back.
+// endsProgram has the functions of the C library, and of Windows, that do not come
+// back.
 var endsProgram = map[string]bool{"abort": true, "exit": true, "_exit": true}
 
 // comesBack returns the word for a function that never returns, and nothing for
@@ -32,7 +33,8 @@ func (g *generator) comesBack(f *lower.Func) string {
 func neverReturn(funcs []*lower.Func, body func(*lower.Func) []lower.Stmt) map[*lower.Func]bool {
 	never := map[*lower.Func]bool{}
 	for _, f := range funcs {
-		if endsProgram[f.Extern] && !f.HasBody {
+		// The exit of a page is no function of C, and that of Windows one of a library.
+		if !f.HasBody && (f.Module == "" && endsProgram[f.Extern] || f.Module == "kernel32.dll" && f.Extern == "ExitProcess") {
 			never[f] = true
 		}
 	}

@@ -42,7 +42,7 @@ type unit struct {
 // belongs to no backend, such as internal/e2e, can say so (// covers c: VR-2076).
 var (
 	coversRe    = regexp.MustCompile(`^\s*//\s*covers:(.*)$`)
-	coversForRe = regexp.MustCompile(`^\s*//\s*covers (front|native|native-arm64|c):(.*)$`)
+	coversForRe = regexp.MustCompile(`^\s*//\s*covers (front|` + anyNative + `|c):(.*)$`)
 )
 
 // coveredIDRe is one identifier in a comment covers:.

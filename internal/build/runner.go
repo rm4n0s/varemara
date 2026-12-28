@@ -2,6 +2,8 @@ package build
 
 import (
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/rm4n0s/errors"
@@ -12,12 +14,32 @@ import (
 type Runner struct {
 	Command []string // what stands in front of the program and its arguments; nil when the program starts itself
 	Env     []string // the variables that the command needs besides those of the compiler
+
+	// opens adds directories to what the command opens for a module of WebAssembly;
+	// nil for a program that opens files itself.
+	opens func(r *Runner, dirs []string)
 }
 
-// emulators has the programs that run those of another processor, for each
-// target: the first one that the machine has.
+// Opens returns the runner that lets the program open files below the directories too,
+// given by their absolute paths: a module of WebAssembly can open none but those below
+// the directories that its host names, and only the current one is among them always
+// (SPEC §23.5). Of a program that opens files itself it is the runner as it was.
+func (r Runner) Opens(dirs ...string) Runner {
+	if r.opens == nil {
+		return r
+	}
+	dirs = slices.DeleteFunc(slices.Clone(dirs), func(dir string) bool { return !filepath.IsAbs(dir) })
+	r.Command, r.Env = slices.Clip(r.Command), slices.Clip(r.Env)
+	r.opens(&r, dirs)
+	return r
+}
+
+// emulators has the programs that run those of another processor or system, for
+// each target: the first one that the machine has.
 var emulators = map[string][]string{
-	crossTarget: {"qemu-aarch64-static", "qemu-aarch64"},
+	crossTarget:   {"qemu-aarch64-static", "qemu-aarch64"},
+	riscvTarget:   {"qemu-riscv64-static", "qemu-riscv64"},
+	windowsTarget: {"wine", "wine64"},
 }
 
 // emulatorPrefix is the variable in which QEMU gets the directory that has the
@@ -30,8 +52,9 @@ const emulatorVariable = "VAREMARA_EMULATOR"
 
 // FindRunner returns what starts the program of the build: command, the one of
 // -exec, whose words have spaces between them; else nothing for the machine of
-// the compiler; else an emulator, which look finds as exec.LookPath does. It
-// fails with the tag NoRunner when there is none, and with UnknownTarget.
+// the compiler; else an emulator, or what runs a module of WebAssembly, which
+// look finds as exec.LookPath does. It fails with the tag NoRunner when there is
+// none, and with UnknownTarget.
 func (o *Options) FindRunner(command string, look func(string) (string, error)) (Runner, error) {
 	target, err := ParseTarget(o.Target)
 	if err != nil {
@@ -44,6 +67,16 @@ func (o *Options) FindRunner(command string, look func(string) (string, error)) 
 	if target.ofHost() && (name == hostTarget() || target.Processor == "amd64") {
 		// A Mac with an arm64 processor starts a program for x86-64 with Rosetta by itself.
 		return Runner{}, nil
+	}
+	if name == TargetWasi {
+		if r, ok := wasiRunner(look); ok {
+			return r, nil
+		}
+	}
+	if name == TargetPage {
+		if r, ok := pageRunner(look); ok {
+			return r, nil
+		}
 	}
 	for _, emulator := range emulators[name] {
 		path, err := look(emulator)

@@ -64,8 +64,8 @@ func reproPlaces(t *testing.T) []place {
 func reproCache(p place) string { return filepath.Join(p.root, "home of "+p.name, "cache") }
 
 // reproPrograms copies the programs into the places and returns the flags of
-// each, by its name: every example, the thirty programs that the mutants are
-// tested with, and "modules" (writeReproModules). The files of the second place
+// each, by its name: every example but the library for a page, the thirty programs
+// that the mutants are tested with, and "modules" (writeReproModules). The files of the second place
 // are years older than those of the first.
 func reproPrograms(t *testing.T, arch string, places []place) map[string][]string {
 	t.Helper()
@@ -85,8 +85,8 @@ func reproPrograms(t *testing.T, arch string, places []place) map[string][]strin
 		t.Fatal(err)
 	}
 	for _, e := range examples {
-		if e.IsDir() {
-			dirs["example-"+e.Name()] = filepath.Join(examplesDir, e.Name())
+		if dir := filepath.Join(examplesDir, e.Name()); e.IsDir() && !testutil.IsPage(dir) {
+			dirs["example-"+e.Name()] = dir
 		}
 	}
 	freestanding := []string{"-target", "freestanding/amd64"}
@@ -338,6 +338,7 @@ func differing(got [2]map[string]string) []string {
 // machine that is not linux/amd64 writes them too (testutil.BuildLinuxCompiler).
 // covers native: VR-2097 VR-2098 VR-2099 VR-3261 VR-3263
 // covers native-arm64: VR-2097 VR-2098 VR-2099 VR-3261 VR-3263
+// covers native-riscv64: VR-2097 VR-2098 VR-2099 VR-3261 VR-3263
 func TestReproNative(t *testing.T) {
 	native := testutil.LinuxFlags(t)
 	with := func(flags ...string) []string { return append(slices.Clone(native), flags...) }
@@ -347,6 +348,7 @@ func TestReproNative(t *testing.T) {
 		{name: "checked", keep: true, flags: with("-checked")},
 		{name: "cover", flags: with("-covermode", "mcdc"), only: []string{"modules", "example-service"}},
 		{name: "arm64", flags: []string{"-backend", "native", "-target", "linux/arm64"}, only: []string{"3.5-wrap", "4.3-type-switch", "5.4-maps", "7.4-metadata", "16.3-asm"}},
+		{name: "riscv64", flags: []string{"-backend", "native", "-target", "linux/riscv64"}, only: []string{"3.5-wrap", "4.3-type-switch", "5.4-maps", "7.4-metadata", "16.3-asm"}},
 	}
 	repro(t, testutil.BuildLinuxCompiler(t), "amd64", ways, false, func(t *testing.T, program string, way reproWay, places []place, compiler string, flags []string, got [2]map[string]string) {
 		if names := differing(got); len(names) > 0 {
@@ -362,8 +364,8 @@ func TestReproNative(t *testing.T) {
 	})
 }
 
-// TestReproC: the C backend writes the same C, byte for byte, and gcc and clang,
-// each where it is installed, make the same executable of it. When the executables differ, the C compiler is
+// TestReproC: the C backend writes the same C, byte for byte, and gcc and clang
+// make the same executable of it, and clang the same module of WebAssembly. When the executables differ, the C compiler is
 // asked once more in the first place: one that writes something else there too
 // does not repeat itself, which is told and is no mistake.
 // covers c: VR-2097 VR-2098 VR-2100 VR-2101 VR-3261 VR-3263 VR-3264
@@ -380,6 +382,10 @@ func TestReproC(t *testing.T) {
 			reproWay{name: cc + "-strict", keep: true, flags: append(slices.Clone(c), "-strict-c"), only: short},
 			reproWay{name: cc + "-checked", keep: true, flags: append(slices.Clone(c), "-checked"), only: []string{"17.2-callback", "9.4-counter"}},
 		)
+	}
+	if len(testutil.WasmVariants(t)) > 0 {
+		wasm := []string{"-backend", "c", "-cc", "clang", "-target", "wasip1/wasm32"}
+		ways = append(ways, reproWay{name: "wasm", keep: true, flags: wasm, only: []string{"24.5-crypto", "4.3-type-switch", "5.4-maps", "5.7-packed"}})
 	}
 	repro(t, testutil.BuildCompiler(t), runtime.GOARCH, ways, true, func(t *testing.T, program string, way reproWay, places []place, compiler string, flags []string, got [2]map[string]string) {
 		names := differing(got)

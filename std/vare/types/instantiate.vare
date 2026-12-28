@@ -247,15 +247,14 @@ func (check *Checker) genericBody(decl *declInfo, sig *Signature, body *ast.Bloc
 func (check *Checker) sub(pkg *Package) *Checker {
 	a := context.allocator
 	return ptr(a, Checker{
-		conf:     check.conf,
-		set:      check.set,
-		diags:    check.diags,
-		pkg:      pkg,
-		info:     newInfo(),
-		wordSize: check.wordSize,
-		objMap:   make(map[Object]*declInfo, a),
-		untyped:  make(map[ast.Expr]exprInfo, a),
-		isPanic:  make(map[*ast.CallExpr]bool, a),
+		conf:    check.conf,
+		set:     check.set,
+		diags:   check.diags,
+		pkg:     pkg,
+		info:    newInfo(),
+		objMap:  make(map[Object]*declInfo, a),
+		untyped: make(map[ast.Expr]exprInfo, a),
+		isPanic: make(map[*ast.CallExpr]bool, a),
 
 		defaultCalls:    make(map[*Func][]*Func, a),
 		lits:            make(map[*Scope]*ast.FuncLit, a),

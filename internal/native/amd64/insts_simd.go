@@ -450,6 +450,7 @@ func (op VecOp) source(dst XReg) uint8 {
 // VecXX does dst = dst op src, or dst = op src for an instruction with one
 // source.
 func (b *Buf) VecXX(op VecOp, dst, src XReg) {
+	b.written |= 1 << dst
 	if b.avx {
 		b.vecAVX(op, dst, src)
 		return
@@ -459,6 +460,7 @@ func (b *Buf) VecXX(op VecOp, dst, src XReg) {
 
 // vecAVX is VecXX with a VEX prefix.
 func (b *Buf) vecAVX(op VecOp, dst, src XReg) {
+	b.written |= 1 << dst
 	form := vec128 << b.vecLen
 	if op&(vecTwo|vecMov) == vecTwo|vecMov {
 		// Between registers MOVSS and MOVSD have three operands.
@@ -472,6 +474,7 @@ func (b *Buf) vecAVX(op VecOp, dst, src XReg) {
 // VecXM is VecXX with the source in memory. Where it has 16 bytes its address
 // must be a multiple of 16, but for MOVUPS, MOVUPD and MOVDQU.
 func (b *Buf) VecXM(op VecOp, dst XReg, m Mem) {
+	b.written |= 1 << dst
 	if b.avx {
 		form := vec128 << b.vecLen
 		code := op.has(form|vecImm|vecReg|vecOwn, form)
@@ -483,6 +486,7 @@ func (b *Buf) VecXM(op VecOp, dst XReg, m Mem) {
 
 // VecXXI is VecXX for an instruction with a number.
 func (b *Buf) VecXXI(op VecOp, dst, src XReg, n uint8) {
+	b.written |= 1 << dst
 	if b.avx {
 		form := vec128 << b.vecLen
 		code := op.has(form|vecImm|vecMem|vecOwn, form|vecImm)
@@ -496,6 +500,7 @@ func (b *Buf) VecXXI(op VecOp, dst, src XReg, n uint8) {
 
 // VecXMI is VecXM for an instruction with a number.
 func (b *Buf) VecXMI(op VecOp, dst XReg, m Mem, n uint8) {
+	b.written |= 1 << dst
 	if b.avx {
 		form := vec128 << b.vecLen
 		code := op.has(form|vecImm|vecReg|vecOwn, form|vecImm)
@@ -520,6 +525,7 @@ func (b *Buf) VecMX(op VecOp, m Mem, src XReg) {
 // VecShiftI shifts every element of x by n bits, or with PSLLDQ and PSRLDQ the
 // whole of it by n bytes.
 func (b *Buf) VecShiftI(op VecOp, x XReg, n uint8) {
+	b.written |= 1 << x
 	if b.avx {
 		b.VexShiftI(op, b.vecLen, x, x, n)
 		return
@@ -579,12 +585,14 @@ func (b *Buf) PextrM(w Width, m Mem, src XReg, n uint8) {
 // Pinsr gives the element n of dst, which has the width w, the low part of
 // src. All but W16 is of SSE4.1.
 func (b *Buf) Pinsr(w Width, dst XReg, src Reg, n uint8) {
+	b.written |= 1 << dst
 	b.opRR(pinsr[w].has(vecOwn, vecOwn), uint8(dst), uint8(src))
 	b.Code = append(b.Code, n)
 }
 
 // PinsrM is Pinsr with the element in memory.
 func (b *Buf) PinsrM(w Width, dst XReg, m Mem, n uint8) {
+	b.written |= 1 << dst
 	b.opM(pinsr[w].has(vecOwn, vecOwn), uint8(dst), m, 1)
 	b.Code = append(b.Code, n)
 }
@@ -593,6 +601,7 @@ func (b *Buf) PinsrM(w Width, dst XReg, m Mem, n uint8) {
 
 // VexXXX does dst = x op y.
 func (b *Buf) VexXXX(op VecOp, l VecLen, dst, x, y XReg) {
+	b.written |= 1 << dst
 	form := vec128 << l
 	b.vexRR(op.has(form|vecTwo|vecImm|vecMem|vecOwn, form), l, uint8(dst), uint8(x), uint8(y))
 }
@@ -601,12 +610,14 @@ func (b *Buf) VexXXX(op VecOp, l VecLen, dst, x, y XReg) {
 // of every operand of an instruction with the prefix but MOVAPS, MOVAPD and
 // MOVDQA.
 func (b *Buf) VexXXM(op VecOp, l VecLen, dst, x XReg, m Mem) {
+	b.written |= 1 << dst
 	form := vec128 << l
 	b.vexM(op.has(form|vecTwo|vecImm|vecReg|vecOwn, form), l, uint8(dst), uint8(x), m, 0)
 }
 
 // VexXXXI is VexXXX for an instruction with a number.
 func (b *Buf) VexXXXI(op VecOp, l VecLen, dst, x, y XReg, n uint8) {
+	b.written |= 1 << dst
 	form := vec128 << l
 	b.vexRR(op.has(form|vecTwo|vecImm|vecMem|vecOwn, form|vecImm), l, uint8(dst), uint8(x), uint8(y))
 	b.Code = append(b.Code, n)
@@ -614,6 +625,7 @@ func (b *Buf) VexXXXI(op VecOp, l VecLen, dst, x, y XReg, n uint8) {
 
 // VexXXMI is VexXXM for an instruction with a number.
 func (b *Buf) VexXXMI(op VecOp, l VecLen, dst, x XReg, m Mem, n uint8) {
+	b.written |= 1 << dst
 	form := vec128 << l
 	b.vexM(op.has(form|vecTwo|vecImm|vecReg|vecOwn, form|vecImm), l, uint8(dst), uint8(x), m, 1)
 	b.Code = append(b.Code, n)
@@ -623,6 +635,7 @@ func (b *Buf) VexXXMI(op VecOp, l VecLen, dst, x XReg, m Mem, n uint8) {
 // have different lengths, l is that of the longer one. The moves between
 // registers are for VexMov.
 func (b *Buf) VexXX(op VecOp, l VecLen, dst, src XReg) {
+	b.written |= 1 << dst
 	form := vec128 << l
 	b.vexRR(op.has(form|vecTwo|vecImm|vecMem|vecMov|vecOwn, form|vecTwo), l, uint8(dst), 0, uint8(src))
 }
@@ -630,12 +643,14 @@ func (b *Buf) VexXX(op VecOp, l VecLen, dst, src XReg) {
 // VexXM is VexXX with the source in memory, and loads with the moves MOVAPS
 // to MOVSD.
 func (b *Buf) VexXM(op VecOp, l VecLen, dst XReg, m Mem) {
+	b.written |= 1 << dst
 	form := vec128 << l
 	b.vexM(op.has(form|vecTwo|vecImm|vecReg|vecOwn, form|vecTwo), l, uint8(dst), 0, m, 0)
 }
 
 // VexXXI is VexXX for an instruction with a number.
 func (b *Buf) VexXXI(op VecOp, l VecLen, dst, src XReg, n uint8) {
+	b.written |= 1 << dst
 	form := vec128 << l
 	b.vexRR(op.has(form|vecTwo|vecImm|vecMem|vecOwn, form|vecTwo|vecImm), l, uint8(dst), 0, uint8(src))
 	b.Code = append(b.Code, n)
@@ -643,6 +658,7 @@ func (b *Buf) VexXXI(op VecOp, l VecLen, dst, src XReg, n uint8) {
 
 // VexXMI is VexXM for an instruction with a number.
 func (b *Buf) VexXMI(op VecOp, l VecLen, dst XReg, m Mem, n uint8) {
+	b.written |= 1 << dst
 	form := vec128 << l
 	b.vexM(op.has(form|vecTwo|vecImm|vecReg|vecOwn, form|vecTwo|vecImm), l, uint8(dst), 0, m, 1)
 	b.Code = append(b.Code, n)
@@ -657,7 +673,10 @@ func (b *Buf) VexMX(op VecOp, l VecLen, m Mem, src XReg) {
 
 // VexMov copies src to dst (vmovaps). With L128 the upper half of the ymm
 // register becomes zero.
-func (b *Buf) VexMov(l VecLen, dst, src XReg) { b.vexMove(MOVAPS, l, uint8(dst), 0, uint8(src)) }
+func (b *Buf) VexMov(l VecLen, dst, src XReg) {
+	b.written |= 1 << dst
+	b.vexMove(MOVAPS, l, uint8(dst), 0, uint8(src))
+}
 
 // vexMove writes a move between registers. A store to a register does the
 // same, and is shorter when only src is above 7.
@@ -672,6 +691,7 @@ func (b *Buf) vexMove(op VecOp, l VecLen, dst, v, src uint8) {
 // VexShiftI gives dst the elements of src shifted by n bits, or with PSLLDQ
 // and PSRLDQ each 128 bits of it shifted by n bytes.
 func (b *Buf) VexShiftI(op VecOp, l VecLen, dst, src XReg, n uint8) {
+	b.written |= 1 << dst
 	code, digit := op.byNumber(vec128 << l)
 	b.vexRR(code, l, digit, uint8(dst), uint8(src))
 	b.Code = append(b.Code, n)
@@ -689,12 +709,14 @@ func blend(op VecOp) opcode {
 // mask is set, and those of x elsewhere. The op is VPBLENDVB (of AVX2 with
 // L256), VBLENDVPS or VBLENDVPD.
 func (b *Buf) VexBlendv(op VecOp, l VecLen, dst, x, y, mask XReg) {
+	b.written |= 1 << dst
 	b.vexRR(blend(op), l, uint8(dst), uint8(x), uint8(y))
 	b.Code = append(b.Code, byte(mask)<<4)
 }
 
 // VexBlendvM is VexBlendv with y in memory.
 func (b *Buf) VexBlendvM(op VecOp, l VecLen, dst, x XReg, m Mem, mask XReg) {
+	b.written |= 1 << dst
 	b.vexM(blend(op), l, uint8(dst), uint8(x), m, 1)
 	b.Code = append(b.Code, byte(mask)<<4)
 }
@@ -710,6 +732,7 @@ func extract128(op VecOp) opcode {
 // VexExtract128 gives dst the lower (n = 0) or upper (n = 1) half of the 256
 // bits of src. The op is VEXTRACTI128, of AVX2, or VEXTRACTF128, of AVX.
 func (b *Buf) VexExtract128(op VecOp, dst, src XReg, n uint8) {
+	b.written |= 1 << dst
 	b.vexRR(extract128(op), L256, uint8(src), 0, uint8(dst))
 	b.Code = append(b.Code, n)
 }
@@ -757,12 +780,14 @@ func (b *Buf) VexPextrM(w Width, m Mem, src XReg, n uint8) {
 // VexPinsr gives dst the elements of x, with the low part of src as the
 // element n.
 func (b *Buf) VexPinsr(w Width, dst, x XReg, src Reg, n uint8) {
+	b.written |= 1 << dst
 	b.vexRR(pinsr[w].has(vecOwn, vecOwn), L128, uint8(dst), uint8(x), uint8(src))
 	b.Code = append(b.Code, n)
 }
 
 // VexPinsrM is VexPinsr with the element in memory.
 func (b *Buf) VexPinsrM(w Width, dst, x XReg, m Mem, n uint8) {
+	b.written |= 1 << dst
 	b.vexM(pinsr[w].has(vecOwn, vecOwn), L128, uint8(dst), uint8(x), m, 1)
 	b.Code = append(b.Code, n)
 }
@@ -770,6 +795,7 @@ func (b *Buf) VexPinsrM(w Width, dst, x XReg, m Mem, n uint8) {
 // VexMovdXR is MovdXR with the prefix: the rest of the 256 bits of dst
 // becomes zero.
 func (b *Buf) VexMovdXR(w Width, dst XReg, src Reg) {
+	b.written |= 1 << dst
 	b.vexRR(opMovd.code()|wide[w], L128, uint8(dst), 0, uint8(src))
 }
 
@@ -781,6 +807,7 @@ func (b *Buf) VexMovdRX(w Width, dst Reg, src XReg) {
 // VexCvtIntFloat is CvtIntFloat with the prefix: the elements of dst behind
 // the first are those of x.
 func (b *Buf) VexCvtIntFloat(w Width, dst, x XReg, iw Width, src Reg) {
+	b.written |= 1 << dst
 	b.vexRR(0x2a|scalar[w]|wide[iw], L128, uint8(dst), uint8(x), uint8(src))
 }
 

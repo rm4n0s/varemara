@@ -96,6 +96,16 @@ type Program struct {
 	// Values has, with Options.Links and by the keys of CallStmt.Through, the
 	// functions that such a call can reach (links.go).
 	Values map[string][]*Func
+
+	words *Layout
+}
+
+// Words returns the types of the program that depend on the size of a word.
+func (p *Program) Words() *Layout {
+	if p.words == nil {
+		return Layout64
+	}
+	return p.words
 }
 
 // The values of CallStmt.Site (SPEC §27.2). A number above SiteUnavailable
@@ -150,12 +160,13 @@ type Func struct {
 	Pos      source.Pos   // the position of its name
 	Stub     bool         // the lowering wrote it around another function, whose name it has: for an Itab, or for a function as a value
 	Outer    *Func        // with Options.Links, for the function of a function literal: the function that it is written in
+	Module   string       // for a function with //vare:import (SPEC §14.6): the module or the library that has it under the name Extern
 }
 
 // Context returns the variable that holds the pointer to the context of the
 // function, or nil for a function without one.
 func (f *Func) Context() *Local {
-	if f.OwnCtx != nil || len(f.Params) == 0 || f.Params[0].Type != ContextPtr {
+	if f.OwnCtx != nil || len(f.Params) == 0 || f.Params[0].Type != Layout64.ContextPtr && f.Params[0].Type != Layout32.ContextPtr {
 		return f.OwnCtx
 	}
 	return f.Params[0]

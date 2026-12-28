@@ -77,15 +77,33 @@ func nativePrograms(t *testing.T) map[string]string {
 // written: it finds no error. For arm64 it does so for the programs with vectors, whose
 // functions have both kinds of frame, the examples and the programs of the debugger tests.
 func TestDebugVerify(t *testing.T) {
+	verifyPrograms(t, testutil.BuildLinuxCompiler(t))
+}
+
+// TestDebugVerifyWindows does it with the programs for Windows. None of them runs, so
+// it needs no Wine; without the gcc of MinGW the ones with C are skipped.
+// covers native-windows: VR-3456
+func TestDebugVerifyWindows(t *testing.T) {
+	verifyPrograms(t, testutil.BuildCompiler(t), "-target", windowsTarget)
+}
+
+func verifyPrograms(t *testing.T, compiler string, flags ...string) {
+	t.Helper()
 	dwarfdump := needDwarfdump(t)
-	compiler := testutil.BuildLinuxCompiler(t)
 	dirs := nativePrograms(t)
 	type build struct {
 		dir   string
 		flags []string // of another target than linux/amd64
 	}
 	builds := map[string]build{}
-	arm64 := testutil.NativeCrossVariants(t)
+	var others []testutil.Variant
+	if len(flags) == 0 {
+		for _, target := range []string{arm64Target, riscv64Target} {
+			if list := testutil.NativeCrossVariants(t, target); len(list) > 0 {
+				others = append(others, list[0])
+			}
+		}
+	}
 	entries, err := os.ReadDir(debugDir)
 	if err != nil {
 		t.Fatal(err)
@@ -94,10 +112,18 @@ func TestDebugVerify(t *testing.T) {
 		dirs["debug/"+entry.Name()] = filepath.Join(debugDir, entry.Name())
 	}
 	for name, dir := range dirs {
+		if len(flags) > 0 && testutil.SkippedOn(t, windowsTarget, dir) != "" {
+			continue
+		}
 		builds[name] = build{dir: dir}
+		if len(flags) > 0 {
+			builds[name] = build{dir, append([]string{"-backend", "native"}, flags...)}
+		}
 		_, err := os.Stat(filepath.Join(dir, "simd"))
-		if len(arm64) > 0 && (err == nil || strings.Contains(name, "/")) && testutil.LeftOut(t, arm64[0], dir) == "" {
-			builds[name+"-arm64"] = build{dir, arm64[0].Flags}
+		for _, v := range others {
+			if (err == nil || strings.Contains(name, "/")) && testutil.LeftOut(t, v, dir) == "" {
+				builds[name+strings.TrimPrefix(v.Name, "native")] = build{dir, v.Flags}
+			}
 		}
 	}
 	t.Run("programs", func(t *testing.T) {
@@ -119,7 +145,7 @@ func TestDebugVerify(t *testing.T) {
 func verifyDebug(t *testing.T, dwarfdump, program string) {
 	t.Helper()
 	out, err := testutil.Timed(t, 600, dwarfdump, "--verify", program).CombinedOutput()
-	if err != nil {
+	if err != nil && !onlyOfMinGW(string(out)) {
 		t.Errorf("dwarfdump --verify: %v\n%s", err, tail(out))
 	}
 	// A warning is a finding too: an entry that says that it has children and
@@ -145,6 +171,58 @@ func TestDebugKernel(t *testing.T) {
 	}
 	verifyDebug(t, dwarfdump, kernel)
 	checkFrames(t, dwarfdump, kernel)
+}
+
+// onlyOfMinGW says whether every error that llvm-dwarfdump reports stands under a unit that
+// the gcc of MinGW wrote and not this compiler: one of its start code or its library
+// ("../crt/pesect.c"), which its linker puts into a program that uses C, or one of a C file
+// of the program ("./other.c", where llvm-dwarfdump 23 cannot read DW_OP_const_type). The
+// one unit of this compiler has the name of a file in Varemara.
+func onlyOfMinGW(report string) bool {
+	units, _, _ := strings.Cut(report, "Verifying dwo Units...")
+	parts := strings.Split(units, "Verifying unit: ")
+	theirs := 0
+	for _, part := range parts {
+		n := strings.Count(part, "error:")
+		_, name, _ := strings.Cut(part, ", \"")
+		if name, _, _ = strings.Cut(name, "\""); n > 0 && !strings.HasSuffix(name, ".c") && !strings.HasSuffix(name, ".S") {
+			return false
+		}
+		theirs += n
+	}
+	// The end of the report counts the errors by their kinds, in lines that start with "error: ".
+	rest := report[len(units):]
+	for line := range strings.Lines(rest) {
+		if strings.HasPrefix(line, "error: ") && !strings.Contains(line, " occurred ") && !strings.HasPrefix(line, "error: Aggregated error counts") {
+			return false
+		}
+	}
+	return theirs > 0
+}
+
+// TestOnlyOfMinGW has reports with errors in different places.
+func TestOnlyOfMinGW(t *testing.T) {
+	const ours, theirs = "Verifying unit: 1 / 2, \"main.vare\"\n", "Verifying unit: 2 / 2, \"../math/copysign.c\"\n"
+	const wrong, end = "error: DIE contains invalid DWARF expression:\n", "Verifying dwo Units...\nVerifying .debug_line...\n"
+	const counts = "error: Aggregated error counts:\nerror: Invalid DWARF expressions occurred 1 time(s).\nErrors detected.\n"
+	for _, tt := range []struct {
+		report string
+		want   bool
+	}{
+		{ours + theirs + wrong + end + counts, true},
+		{ours + "Verifying unit: 2 / 2, \"./other.c\"\n" + wrong + end + counts, true},
+		{ours + wrong + theirs + end + counts, false},
+		{ours + wrong + theirs + wrong + end + counts, false},
+		{ours + theirs + end + "error: .debug_line[0x00000000].row[1] decreases in address\n" + counts, false},
+		{ours + theirs + wrong + end + "error: .debug_line[0x00000000].row[1] decreases in address\n" + counts, false},
+		{wrong + ours + theirs + end, false},
+		{ours + theirs + end, false},
+		{"the tool did not start", false},
+	} {
+		if got := onlyOfMinGW(tt.report); got != tt.want {
+			t.Errorf("%v, want %v, for\n%s", got, tt.want, tt.report)
+		}
+	}
 }
 
 // tail returns the end of what a tool said, so that a long report does not
@@ -215,10 +293,17 @@ func TestDebugGDB(t *testing.T) {
 // gdb asks for (its flag -g), so gdb joins a program that has started in the place of
 // starting it. The golden files are want-arm64.txt.
 // covers native-arm64: VR-2354 VR-2357 VR-2360 VR-3351
-func TestDebugGDBARM64(t *testing.T) {
-	flags := testutil.NativeCrossVariants(t)
+func TestDebugGDBARM64(t *testing.T) { debugInEmulator(t, arm64Target, "want-arm64.txt") }
+
+// TestDebugGDBRISCV64 is TestDebugGDBARM64 for RISC-V, with want-riscv64.txt.
+// covers native-riscv64: VR-2355 VR-2357 VR-2360 VR-2368 VR-3420
+func TestDebugGDBRISCV64(t *testing.T) { debugInEmulator(t, riscv64Target, "want-riscv64.txt") }
+
+func debugInEmulator(t *testing.T, target, golden string) {
+	t.Helper()
+	flags := testutil.NativeCrossVariants(t, target)
 	if len(flags) == 0 {
-		t.Skip("there is no emulator for arm64")
+		t.Skip("there is no emulator for " + target)
 	}
 	runner := testutil.Runner(t, flags[0].Target)
 	eachDebugged(t, func(t *testing.T, compiler, dir string) {
@@ -251,7 +336,7 @@ func TestDebugGDBARM64(t *testing.T) {
 		// What the program printed stands behind it. It ends by itself, or with gdb.
 		_ = cmd.Wait()
 		got = append(got, out.Bytes()...)
-		compareGolden(t, filepath.Join(dir, "want-arm64.txt"), bytes.ReplaceAll(got, []byte(socket), []byte("SOCKET")))
+		compareGolden(t, filepath.Join(dir, golden), bytes.ReplaceAll(got, []byte(socket), []byte("SOCKET")))
 	})
 }
 

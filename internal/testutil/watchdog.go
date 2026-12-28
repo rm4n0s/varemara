@@ -99,22 +99,65 @@ type process struct {
 	exe       string
 }
 
-// processes returns every process of the machine that this user can look at.
-func processes() []process {
+// childIDs reads the children of each thread, since any thread may
+// have started a child. Older kernels need the full scan below.
+func childIDs(root int) ([]int, bool) {
+	queue := []int{root}
+	seen := map[int]bool{root: true}
+	for i := 0; i < len(queue); i++ {
+		base := "/proc/" + strconv.Itoa(queue[i]) + "/task/"
+		threads, err := os.ReadDir(base)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return nil, false
+		}
+		for _, thread := range threads {
+			children, err := os.ReadFile(base + thread.Name() + "/children")
+			if err != nil {
+				return nil, false
+			}
+			for _, child := range strings.Fields(string(children)) {
+				id, err := strconv.Atoi(child)
+				if err != nil {
+					return nil, false
+				}
+				if !seen[id] {
+					queue = append(queue, id)
+					seen[id] = true
+				}
+			}
+		}
+	}
+	return queue[1:], true
+}
+
+// processes reads process details only for potential descendants of root.
+func processes(root int) []process {
 	if onMac {
 		return macProcesses()
 	}
-	entries, err := os.ReadDir("/proc")
-	if err != nil {
-		return nil
+	var ids []int
+	var ok bool
+	if root > 0 {
+		ids, ok = childIDs(root)
+	}
+	if !ok {
+		entries, err := os.ReadDir("/proc")
+		if err != nil {
+			return nil
+		}
+		for _, e := range entries {
+			if pid, err := strconv.Atoi(e.Name()); err == nil {
+				ids = append(ids, pid)
+			}
+		}
 	}
 	var list []process
-	for _, e := range entries {
-		pid, err := strconv.Atoi(e.Name())
-		if err != nil {
-			continue
-		}
-		stat, err := os.ReadFile("/proc/" + e.Name() + "/stat")
+	for _, pid := range ids {
+		name := strconv.Itoa(pid)
+		stat, err := os.ReadFile("/proc/" + name + "/stat")
 		if err != nil {
 			continue
 		}
@@ -132,7 +175,11 @@ func processes() []process {
 			continue
 		}
 		p := process{pid: pid, ppid: ppid, state: fields[0]}
-		p.exe, _ = os.Readlink("/proc/" + e.Name() + "/exe")
+		p.exe, _ = os.Readlink("/proc/" + name + "/exe")
+		if cmdline, err := os.ReadFile("/proc/" + name + "/cmdline"); err == nil {
+			args := strings.Split(strings.TrimRight(string(cmdline), "\x00"), "\x00")
+			p.exe = emulatedProgram(p.exe, args)
+		}
 		list = append(list, p)
 	}
 	return list
@@ -164,9 +211,24 @@ func machineLoad() string {
 	return string(load)
 }
 
+// emulatedProgram returns the program of tests that the process with the executable
+// exe and the arguments args runs when exe is an emulator (SPEC §23.5), and exe for
+// every other process: the time of the run counts from there too, not as the build.
+func emulatedProgram(exe string, args []string) string {
+	if !strings.HasPrefix(filepath.Base(exe), "qemu-") {
+		return exe
+	}
+	for _, arg := range args[1:] {
+		if isTestProgram(process{exe: arg}) {
+			return arg
+		}
+	}
+	return exe
+}
+
 // below returns the processes that have root as an ancestor, root excluded.
 func below(root int) []process {
-	all := processes()
+	all := processes(root)
 	parent := make(map[int]int, len(all))
 	for _, p := range all {
 		parent[p.pid] = p.ppid

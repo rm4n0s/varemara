@@ -456,3 +456,16 @@ func TestDevProfile(t *testing.T) {
 		t.Errorf("a program: exit code %d and\n%s%s", code, &stdout, &stderr)
 	}
 }
+
+func TestValidationStart(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	var out bytes.Buffer
+	_, err := cmdDev([]string{"validate", "-status"}, &out, &out)
+	e, ok := errors.FromError(err)
+	if !ok {
+		t.Fatalf("expected tagged error, got %v", err)
+	}
+	if !e.HasRoute("cmdDev.ValidationStart") {
+		t.Error(e.Route())
+	}
+}

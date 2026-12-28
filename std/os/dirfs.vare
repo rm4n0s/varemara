@@ -177,13 +177,13 @@ func (dir DirTree) ReadLink(name string, a mem.Allocator = context.allocator) st
 // vet:borrow name
 // vet:result 1 own
 func (dir DirTree) join(name string, a mem.Allocator) string {
-	if dir.dir == "" || !fs.ValidPath(name) || strings.IndexByte(name, 0) >= 0 {
+	if dir.dir == "" || !filepathlite.IsLocalizable(name) {
 		return ""
 	}
 	if IsPathSeparator(dir.dir[len(dir.dir)-1]) {
 		return strings.Concat(a, dir.dir, name)
 	}
-	return strings.Concat(a, dir.dir, "/", name)
+	return strings.Concat(a, dir.dir, separator, name)
 }
 
 // CopyFS copies the file system fsys into the directory dir,
@@ -255,7 +255,7 @@ func copyEntry(dir string, fsys fs.FS, path string, d fs.DirEntry) copyRefusal c
 		return copyBadPath
 	}
 	defer strings.Free(local)
-	slash := "/"
+	slash := separator
 	if dir != "" && IsPathSeparator(dir[len(dir)-1]) {
 		slash = ""
 	}

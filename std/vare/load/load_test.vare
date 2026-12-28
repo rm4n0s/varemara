@@ -3,6 +3,7 @@ package load
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"internal/testsys"
 	"mem"
 	"os"
 	"path/filepath"
@@ -62,6 +63,16 @@ func (tr *tree) in(name string) string {
 	return filepath.Join(tr.dir, name)
 }
 
+// short returns the text with the directory of the tree as $DIR, and on Windows with the
+// separators of Unix in the paths, in memory of a.
+func (tr *tree) short(text string, a mem.Allocator) string {
+	text = strings.ReplaceAll(text, tr.dir, "$DIR", a)
+	if testsys.Windows {
+		return strings.ReplaceAll(text, `\`, "/", a)
+	}
+	return text
+}
+
 // remove removes the tree.
 func (tr *tree) remove() {
 	if err := os.RemoveAll(tr.dir); err != nil {
@@ -94,7 +105,7 @@ func (tr *tree) load(path, std, layer string, target string = "") loaded {
 	out.pkgs = pkgs
 	out.err = err
 	for _, d := range diags.List() {
-		out.msgs = appendTo(out.msgs, context.temp, strings.ReplaceAll(d.Msg, tr.dir, "$DIR", context.temp))
+		out.msgs = appendTo(out.msgs, context.temp, tr.short(d.Msg, context.temp))
 	}
 	return out
 }
@@ -356,7 +367,7 @@ func TestLoadFails(t *testing.T) {
 // loader read makes the package unreadable (the tag PackageReadFailed), not a diagnostic of
 // the program. A user that can read everything (root) cannot make one.
 func TestLoadUnreadable(t *testing.T) {
-	if os.Getuid() == 0 {
+	if os.Getuid() == 0 || testsys.Windows {
 		t.Log("skipped: the user can read every file")
 		return
 	}
@@ -461,7 +472,7 @@ func TestListPackages(t *testing.T) {
 	}
 	var got []string
 	for _, dir := range list {
-		got = appendTo(got, context.temp, strings.TrimPrefix(strings.TrimPrefix(dir, tr.dir), "/"))
+		got = appendTo(got, context.temp, strings.TrimPrefix(filepath.ToSlash(strings.TrimPrefix(dir, tr.dir), context.temp), "/"))
 	}
 	if want, have := ",a,a/deep,b,empty/in,sub", strings.Join(got, ",", context.temp); have != want {
 		t.Errorf("directories = %q, want %q", have, want)
@@ -907,7 +918,7 @@ func programText(t *testing.T, path string) string {
 			t.Fatalf("%s: Print: %s", path, perr.Message)
 		}
 		out.WriteString("---\nexit 1\n")
-		return strings.Clone(out.String(), context.temp)
+		return slashed(out.String(), path)
 	}
 	out.WriteString("---\nexit 0\n")
 	for _, p := range pkgs {
@@ -923,7 +934,21 @@ func programText(t *testing.T, path string) string {
 			writeRecorded(&out, set, p.Result.Pkg, p.Result.Info)
 		}
 	}
-	return strings.Clone(out.String(), context.temp)
+	return slashed(out.String(), path)
+}
+
+// slashed returns the text with the separators of Unix in the names of the files below the
+// directory path, which has them, too.
+func slashed(text, path string) string {
+	own := filepath.FromSlash(path, context.temp)
+	parts := strings.Split(text, own, context.temp)
+	if own != path {
+		for i := 1; i < len(parts); i++ {
+			name, rest, _ := strings.Cut(parts[i], ":")
+			parts[i] = cat(filepath.ToSlash(name, context.temp), ":", rest)
+		}
+	}
+	return strings.Join(parts, path, context.temp)
 }
 
 // TestPrograms checks the programs of the repository that testdata/programs.txt lists (one in

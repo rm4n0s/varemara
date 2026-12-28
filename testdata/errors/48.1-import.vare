@@ -1,0 +1,12 @@
+// A function of a module of WebAssembly or of a library of Windows (//vare:import, SPEC §14.6) in a program for another system.
+// covers: VR-3360
+package p
+
+//vare:import kernel32.dll GetTickCount64
+func ticks() uint64 // ERROR "the function ticks has //vare:import, which is for a target of WebAssembly or of Windows: a function of C has //vare:extern (SPEC §14.6)"
+
+//vare:import wasi_snapshot_preview1 fd_write
+func write(fd int32) int32 // ERROR "the function write has //vare:import, which is for a target of WebAssembly or of Windows"
+
+// The use of one is no second mistake.
+func use() uint64 { return ticks() }

@@ -30,6 +30,8 @@ The package has the interfaces of a file system (`FS`, `File`, `ReadDirFile`, an
 - **The `Sub` of a `SubFS` returns an `FS` that belongs to the file system**, which the caller does not free. A `Subtree` has no `Sub` of its own: `fs.Sub(sub, "x")` makes a `Subtree` of it.
 - **`Stat` of a file system that has only `Open`** gives the `FileInfo` the base name of the `name` that it was given, because the name of the file is gone when it is closed.
 
+The limit of the directories in a pattern of `Glob`, 10000 as in Go, is 1000 in a module of WebAssembly, whose engine has about 1 MB for calls (`depth_wasm32.vare`).
+
 ## Left out
 
 | What | Why |

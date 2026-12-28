@@ -43,15 +43,31 @@ const (
 	Mem64
 	// Mem128 is the same for 128 bits.
 	Mem128
+
+	// PairCall is the distance of an auipc and a jalr of RISC-V behind it, which
+	// call a function or jump to it. The first instruction adds the upper 20 bits
+	// of the distance, from its own address, and the second the lower 12, which
+	// have a sign. The two reach 2 GB.
+	PairCall
+	// PairI is the same of an auipc and an instruction with its number where a
+	// load and an addi have it.
+	PairI
+	// PairS is the same with the number where a store has it.
+	PairS
 )
 
 // Size returns the number of bytes that a fixup of this kind changes.
 func (k Kind) Size() int {
-	if k == Abs64 {
+	switch k {
+	case Abs64, PairCall, PairI, PairS:
 		return 8
 	}
 	return 4
 }
+
+// Relative reports whether the kind is a distance that is known without the address
+// of the section, when the symbol is in the same one.
+func (k Kind) Relative() bool { return k == Rel32 || k == PairCall || k == PairI || k == PairS }
 
 // Fixup is a place in the code that holds zeros until the address of a
 // symbol is known. Its meaning is that of a relocation of ELF, whose addend
@@ -88,6 +104,19 @@ func (f Fixup) Apply(code []byte, place, target uint64) bool {
 		}
 		binary.LittleEndian.PutUint32(at, uint32(v))
 		return true
+	case PairCall, PairI, PairS:
+		d := int64(v - place)
+		upper, lower := Split(d)
+		if !Fits(d+1<<11, 32) {
+			return false
+		}
+		second := lower << 20
+		if f.Kind == PairS {
+			second = lower>>5<<25 | lower&31<<7
+		}
+		binary.LittleEndian.PutUint32(at, binary.LittleEndian.Uint32(at)|upper)
+		binary.LittleEndian.PutUint32(at[4:], binary.LittleEndian.Uint32(at[4:])|second)
+		return true
 	}
 	bits, ok := f.bits(v, place)
 	if ok {
@@ -119,3 +148,8 @@ func Fits(v int64, bits uint) bool { return v >= -1<<(bits-1) && v < 1<<(bits-1)
 // AdrBits returns the 21 bits of the distance of an adr or an adrp of arm64 in
 // their places.
 func AdrBits(d int64) uint32 { return uint32(d)&3<<29 | uint32(d>>2)&(1<<19-1)<<5 }
+
+// Split returns the distance d as a pair of instructions of RISC-V has it: the bits
+// of the auipc in their places, and the 12 bits of the instruction behind it. Those
+// have a sign, so the first number is one more when they are negative.
+func Split(d int64) (upper, lower uint32) { return uint32(d+1<<11) &^ 0xfff, uint32(d) & 0xfff }

@@ -1,0 +1,368 @@
+Step 46.5: the checked mode and strict C for WebAssembly, the guide, a browser
+=============================================================================
+
+1. A module in the checked mode. The compiler of step 46.4 refuses it; this one builds it
+   through C, and varecheck compares the C with the lowered form.
+
+   $ varemara build -checked -v -target wasip1/wasm32 -o word.wasm testdata/run/46.1-word      (step 46.4)
+   backend: c
+   varemara: the validator of the checked mode knows a word of 64 bits alone
+     route: dispatch->cmdBuild->runBuild->Build.NotImplemented
+     target: wasip1/wasm32
+   exit code 2
+
+   $ varemara build -checked -v -target wasip1/wasm32 -o word.wasm testdata/run/46.1-word
+   backend: c
+   checked: 565 functions, 1230 tables of data, 0 entries: shown equal to the lowered form (varecheck 0.16.0)
+   exit code 0
+
+   $ varemara run -checked -target wasip1/wasm32 testdata/run/46.1-word
+   true true true true true true true
+   true true true true
+   true
+   11 12 13 [11 12] 101 e
+   1099511627776 0 0 -1 -4
+   2 4
+   1099511627776 3298534883328 1152921504606846976 1.099511627776e+12
+   true true true 5
+   true 1 0 1 1 1 1 1 true true
+   3 a b c 0
+   1000 999
+   1 2 3 4 0
+   a number that is wide
+   {"Tag":"Lost","Message":"a number that is wide","Metadata":{"id":1099511627783,"name":"it","at":-1},"StackFrames":[{"FuncName":"lose","PackageName":"main"},{"FuncName":"main","PackageName":"main"}]}
+   1099511627776 9223372036854775808 4 200
+   panic: index out of range [8589934593] with length 3
+   route: main
+   exit code 2
+
+   The lowered form says what a word is, and what the host gives:
+
+   varemara lowered 2
+   word 32
+   target "wasip1/wasm32"
+   ...
+   func @runtime_wasiProcExit "runtime.wasiProcExit" (%code int32) void extern "proc_exit" import "wasi_snapshot_preview1" !80:20:6
+   func @runtime_wasiArgsSizesGet "runtime.wasiArgsSizesGet" (%count *uint32, %size *uint32) int32 extern "args_sizes_get" import "wasi_snapshot_preview1" !80:24:6
+   func @runtime_wasiArgsGet "runtime.wasiArgsGet" (%list ptr, %text ptr) int32 extern "args_get" import "wasi_snapshot_preview1" !80:28:6
+
+   The C of those functions:
+
+   __attribute__((import_module("wasi_snapshot_preview1"), import_name("proc_exit"))) void runtime_wasiProcExit(int32_t code); /* E-22 */
+   __attribute__((import_module("wasi_snapshot_preview1"), import_name("args_sizes_get"))) int32_t runtime_wasiArgsSizesGet(uint32_t *count, uint32_t *size); /* E-22 */
+   __attribute__((import_module("wasi_snapshot_preview1"), import_name("args_get"))) int32_t runtime_wasiArgsGet(void *list, void *text); /* E-22 */
+
+2. The C of the same module with one place changed, and what varecheck says:
+
+   - import_name("fd_write")
+   + import_name("fd_read")
+     runtime.alloc: not shown: the names of the C file are not those of the lowered form
+     runtime.tryAlloc: not shown: the names of the C file are not those of the lowered form
+     runtime.makeSlice: not shown: the names of the C file are not those of the lowered form
+   exit code 1
+
+   - a * b_high + a_high * b;
+   + a * b_high;
+     varecheck: changed.c: line 840: the file does not start with the text of SHAPES-c.md
+   exit code 2
+
+   - return (uint32_t)__builtin_wasm_memory_grow(0,
+   + return (uint32_t)__builtin_wasm_memory_grow(1,
+     runtime.alloc: not shown: the names of the C file are not those of the lowered form
+     runtime.tryAlloc: not shown: the names of the C file are not those of the lowered form
+     runtime.makeSlice: not shown: the names of the C file are not those of the lowered form
+   exit code 1
+
+   - void _start(void) {
+   + void _start(void) {
+       return;
+     varecheck: changed.c: line 12365: expected a name: found ;
+   exit code 2
+
+3. What stays refused:
+
+   $ varemara build -target wasip1/wasm32 -checked -backend native testdata/run/46.1-word
+   varemara: the native backend writes programs for linux/amd64, linux/arm64 and freestanding/amd64 alone
+     route: dispatch->cmdBuild->runBuild->Build.NotImplemented
+     target: wasip1/wasm32
+   exit code 2
+
+   $ varemara build -target wasip1/wasm32 -checked -lib shared examples/web
+   varemara: -checked shows a program equal to its lowered form, and knows no library: leave one of the two out
+     route: dispatch->cmdBuild->buildFlags->libraryFlags.Library
+     lib: shared
+   exit code 2
+
+   $ varemara build -target wasip1/wasm32 -checked -sanitize testdata/run/46.1-word
+   varemara: the sanitizers are not there for WebAssembly
+     route: dispatch->cmdBuild->runBuild->Build->Options.compiler->Options.wasmCompiler.NotImplemented
+     target: wasip1/wasm32
+   exit code 2
+
+4. The test programs and the examples as modules, plain, built with -strict-c and in the
+   checked mode, and run in node:
+
+   wasm          550 passed, 125 skipped, 0 failed
+   wasm-strict   549 passed, 125 skipped, 0 failed
+   wasm-checked  549 passed, 126 skipped, 0 failed
+
+5. The two pages in a browser, once and by hand, on 2026-12-23, before the milestone moved
+   onto main: Google Chrome 156 without a window, with a
+   profile of its own that was thrown away, in a network namespace that has the machine's own
+   address and no other. A script for node drove it through its debugging port, with clicks
+   and typed text: examples/web, and the playground with the button "Run in the page". (A line
+   of the output that stands more than once is shown once.)
+
+   Chrome/156.0.8078.79
+   web: ready true
+   11 words, 8 different
+   3  the
+   2  module
+   1  compiler
+   1  writes
+   1  a
+   1  and
+   1  page
+   1  calls
+
+   web, after typing:
+   6 words, 3 different
+   3  one
+   2  ünï
+   1  two
+
+   play: ready true
+   the program of the page: the buttons are off while it works true
+   the program of the page: answered true class ""
+   Hello, Varemara
+
+   a panic: the buttons are off while it works true
+   a panic: answered true class "failed"
+   panic: index out of range [5] with length 2
+   route: main
+
+   exit code 2
+   no end: the buttons are off while it works true
+   no end: answered true class "failed"
+   before
+
+   The program was stopped: it ran for longer than the limit of time.
+
+   exit code -1
+   too much output: the buttons are off while it works true
+   too much output: answered true class "failed"
+   aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+   aaaaaaaaaaaaaaaaaaaaaaa
+   a mistake: the buttons are off while it works true
+   a mistake: answered true class "failed"
+   main.vare:4:10: undefined: x
+   said by the console: nothing
+
+6. 19 breakages, each in its copy of the source:
+
+   1. The reader does not keep that a word has 32 bits.
+   check/lowered/read.go
+     - r.p.Word = 4
+     + _ = r
+   $ go test -count=1 -p 2 -parallel 2 ./check/lowered -run TestWord
+   the test fails (exit code 1)
+      --- FAIL: TestWord
+          word_test.go:33: a field is not where the ones before it end: map[expected:8 field:next offset:4 type:Pair]
+      --- FAIL: TestWordTypes
+          word_test.go:83: %v = (%v +ptr %i): a field is not where the ones before it end: map[expected:8 field:next offset:4 type:Pair]
+
+   2. The writer leaves the word out.
+   check/lowered/write.go
+     - if p.Word == 4 {
+     + if false {
+   $ go test -count=1 -p 2 -parallel 2 ./check/lowered -run TestWord
+   the test fails (exit code 1)
+      --- FAIL: TestWord
+          word_test.go:36: written again, the file is
+
+   3. An index is an int64 for every word.
+   check/lowered/types.go
+     - if c.f.Type.short {
+     + if false {
+   $ go test -count=1 -p 2 -parallel 2 ./check/lowered -run TestWord
+   the test fails (exit code 1)
+      --- FAIL: TestWordTypes
+          word_test.go:90: %v = (%v +ptr %i): "a distance is of the type int32", want ""
+          word_test.go:90: %v = (%v +ptr %w): "", want "a distance is of the type int64"
+          word_test.go:90: %v = convert(ptr, %a[%i]): "an index is of the type int32", want ""
+          word_test.go:90: %v = convert(ptr, %a[%w]): "", want "an index is of the type int64"
+          word_test.go:90: %i = (%i << %u): "the count is of the type uint32", want ""
+
+   4. The number of an address has 64 bits for every word.
+   check/meaning/meaning.go
+     - t.Address() && t.Size() == 4
+     + false
+   $ go test -count=1 -p 2 -parallel 2 ./check/meaning
+   the test fails (exit code 1)
+      --- FAIL: TestShortAddresses
+          word_test.go:39: an address of 4 bytes, ==: 0x0, want 0x1
+          word_test.go:39: an address of 4 bytes, a uint64: 0x500001000, want 0x1000
+
+   5. Two modules share the functions of one name.
+   check/meaning/meaning.go
+     - return f.Module + " " + f.Extern
+     + return f.Extern
+   $ go test -count=1 -p 2 -parallel 2 ./check/meaning
+   the test fails (exit code 1)
+      --- FAIL: TestSymbol
+          word_test.go:54: main_put: "write", want "env write"
+
+   6. The module of a function of the host is not compared.
+   check/c/module.go
+     - h.module != f.Module ||
+     + (nothing)
+   $ go test -count=1 -p 2 -parallel 2 ./check/c -run TestHosts
+   the test fails (exit code 1)
+      --- FAIL: TestHosts
+          module_test.go:82: func @main_put "main.put" (%fd int32, %p *uint8, %n int32) void extern "write" import "varemara": "import_module(\"varemara\")" became "import_module(\"env\")", and the validator does not see it
+
+   7. The body of an instruction is not compared.
+   check/c/module.go
+     - || !slices.EqualFunc
+     + && !slices.EqualFunc
+   $ go test -count=1 -p 2 -parallel 2 ./check/c -run TestHosts
+   the test fails (exit code 1)
+      --- FAIL: TestHosts
+          module_test.go:82: func @grow "grow" (%n uint32) uint32 extern "vr_wasm_memory_grow": "(uint32_t)__" became "(uint8_t)__", and the validator does not see it
+          module_test.go:82: func @grow "grow" (%n uint32) uint32 extern "vr_wasm_memory_grow": "_grow(0, n)" became "_grow(1, n)", and the validator does not see it
+          module_test.go:82: func @grow "grow" (%n uint32) uint32 extern "vr_wasm_memory_grow": "_grow(0, n)" became "_grow(0, 1)", and the validator does not see it
+          module_test.go:82: func @move "move" (%dst ptr, %src ptr, %n uint32) void extern "vr_wasm_memory_copy": "dst, src, n)" became "src, dst, n)", and the validator does not see it
+          module_test.go:82: func @move "move" (%dst ptr, %src ptr, %n uint32) void extern "vr_wasm_memory_copy": "move(dst, src, n);" became "move(dst, src, n); (void)0;", and the validator does not see it
+      ... 2 more lines
+
+   8. The attribute of a function of the host may be missing.
+   check/c/program.go
+     - case inModule || c.hosted != nil:
+     + case c.hosted != nil:
+   $ go test -count=1 -p 2 -parallel 2 ./check/c -run TestHosts
+   the test fails (exit code 1)
+      --- FAIL: TestHosts
+          module_test.go:99: func @grow "grow" (%n uint32) uint32 extern "vr_wasm_memory_grow": "", and not "is not said to be of the host of the module, or an instruction"
+
+   9. The head of a module is that of every program.
+   check/c/program.go
+     - if low.Word == 4 {
+     + if false {
+   $ go test -count=1 -p 2 -parallel 2 ./check/c -run TestHosts|TestModuleHead
+   the test fails (exit code 1)
+      --- FAIL: TestHosts
+          module_test.go:73: func @main_put "main.put" (%fd int32, %p *uint8, %n int32) void extern "write" import "varemara": expected "import_module"
+          module_test.go:73: func @grow "grow" (%n uint32) uint32 extern "vr_wasm_memory_grow": expected "import_module"
+          module_test.go:73: func @move "move" (%dst ptr, %src ptr, %n uint32) void extern "vr_wasm_memory_copy": expected "import_module"
+          module_test.go:73: func @fill "fill" (%p ptr, %c int32, %n uint32) void extern "vr_wasm_memory_fill": expected "import_module"
+          module_test.go:99: func @main_put "main.put" (%fd int32, %p *uint8, %n int32) void extern "write": "expected \"import_module\"", and not "is not the instruction write"
+      ... 2 more lines
+
+   10. uintptr_t has 64 bits for every word.
+   check/c/parse.go
+     - if word == 4 {
+     + if false {
+   $ go test -count=1 -p 2 -parallel 2 ./check/c -run TestWordKinds
+   the test fails (exit code 1)
+      --- FAIL: TestWordKinds
+          module_test.go:165: a word of 4 bytes: uintptr_t is of the kind 9, want 8
+          module_test.go:172: a word of 4 bytes: vr_lt_ptr takes the kind 9, want 8
+          module_test.go:172: a word of 4 bytes: vr_le_ptr takes the kind 9, want 8
+          module_test.go:172: a word of 4 bytes: vr_gt_ptr takes the kind 9, want 8
+          module_test.go:172: a word of 4 bytes: vr_ge_ptr takes the kind 9, want 8
+      ... 2 more lines
+
+   11. Behind a module a main is looked for.
+   check/c/parts.go
+     - p.low.Start != nil && p.low.Word != 4
+     + p.low.Start != nil
+   $ go test -count=1 -p 2 -parallel 2 ./check/c -run TestModule$
+   the test fails (exit code 1)
+      --- FAIL: TestModule
+          --- FAIL: TestModule/as_it_is
+              module_test.go:154: no message has "": "the file ends before the function with the text int main ( int argc , char *"
+
+   12. The validator of native code takes a module.
+   check/native/report.go
+     - if low.Word != 8 {
+     + if false {
+   $ go test -count=1 -p 2 -parallel 2 ./check/native -run TestFile$
+   the test fails (exit code 1)
+      --- FAIL: TestFile
+          --- FAIL: TestFile/a_word_of_32_bits
+              file_test.go:205: no message has "the lowered form is that of a processor whose word has 32 bits":
+
+   13. The backend writes another product of 128 bits.
+   internal/cgen/prelude_wasm.h
+     - a * b_high + a_high * b
+     + a_high * b + a * b_high
+   $ go test -count=1 -p 2 -parallel 2 ./internal/cgen -run TestModuleShapes
+   the test fails (exit code 1)
+      --- FAIL: TestModuleShapes
+          wasm_test.go:115: the file does not start with the head and the block c-module of ../../docs/qualification/SHAPES-c.md
+          wasm_test.go:133: /*
+
+   14. The backend casts what an instruction gives to an int.
+   internal/cgen/wasm.go
+     - return (uint32_t)__builtin_wasm_memory_grow
+     + return (int32_t)__builtin_wasm_memory_grow
+   $ go test -count=1 -p 2 -parallel 2 ./internal/cgen -run TestModuleShapes
+   the test fails (exit code 1)
+      --- FAIL: TestModuleShapes
+          wasm_test.go:125: @grow "grow" (%n uint32) uint32 extern "vr_wasm_memory_grow": the checked mode does not write
+          wasm_test.go:133: /*
+
+   15. A module is not built in the checked mode.
+   internal/build/build.go
+     - if opts.Checked && !opts.CheckOnly && !opts.Stack {
+     + if opts.Checked && target.isWasm() {
+		return res, errors.New(TagNotImplemented, "no")
+	}
+	if opts.Checked && !opts.CheckOnly && !opts.Stack {
+   $ go test -count=1 -p 2 -parallel 2 ./check/c -run TestModule$
+   the test fails (exit code 1)
+      --- FAIL: TestModule
+          module_test.go:108: build: exit status 2
+
+   16. A program sleeps for less than it asked for.
+   std/runtime/os_sys_wasip1.vare
+     - left = ns - (osNanotime() - start)
+     + left = 0 * (ns - (osNanotime() - start))
+   $ go test -count=1 -p 2 -parallel 2 ./internal/e2e -run TestWasm$
+   the test fails (exit code 1)
+      --- FAIL: TestWasm
+          --- FAIL: TestWasm/run
+              wasm_test.go:57: the output is
+          --- FAIL: TestWasm/run_-release
+
+   17. The variant wasm-checked is not checked.
+   internal/testutil/cross.go
+     - , "-backend", "c", "-checked")
+     + , "-backend", "c")
+   $ go test -count=1 -p 2 -parallel 2 ./internal/testutil -run TestWasmVariants
+   the test fails (exit code 1)
+      --- FAIL: TestWasmVariants
+          strictc_test.go:286: wasm-checked: {Name:wasm-checked Flags:[-target wasip1/wasm32 -backend c] Threads:false Native:false Vectors:false Strict:false Checked:true Target:wasip1/wasm32}
+
+   18. The row of the evidence names a test that is not there.
+   scripts/evidence.sh
+     - TestWebExample)
+     + TestWebPage)
+   $ go test -count=1 -p 2 -parallel 2 ./internal/e2e -run TestEvidenceTable
+   the test fails (exit code 1)
+      --- FAIL: TestEvidenceTable
+          evidencescript_test.go:281: wasm: there is no test TestWebPage
+
+   19. The types of a function of the host are not compared.
+   check/c/module.go
+     - why := p.ts.signature(&c.signature, of); why != ""
+     + why := p.ts.signature(&c.signature, of); why == "never"
+   $ go test -count=1 -p 2 -parallel 2 ./check/c -run TestHosts
+   the test fails (exit code 1)
+      --- FAIL: TestHosts
+          module_test.go:82: func @main_put "main.put" (%fd int32, %p *uint8, %n int32) void extern "write" import "varemara": "int32_t fd" became "int64_t fd", and the validator does not see it
+          module_test.go:82: func @main_put "main.put" (%fd int32, %p *uint8, %n int32) void extern "write" import "varemara": "uint8_t *p" became "int8_t *p", and the validator does not see it
+          module_test.go:82: func @main_put "main.put" (%fd int32, %p *uint8, %n int32) void extern "write" import "varemara": "void main_put" became "int32_t main_put", and the validator does not see it
+          module_test.go:82: func @grow "grow" (%n uint32) uint32 extern "vr_wasm_memory_grow": "uint32_t n)" became "int32_t n)", and the validator does not see it
+          module_test.go:82: func @move "move" (%dst ptr, %src ptr, %n uint32) void extern "vr_wasm_memory_copy": "uint32_t n)" became "int32_t n)", and the validator does not see it
+      ... 1 more lines

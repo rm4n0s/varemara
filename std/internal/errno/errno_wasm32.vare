@@ -1,0 +1,91 @@
+// Copyright 2023 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3: the numbers are those of
+// src/syscall/tables_wasip1.go, and the texts those of
+// src/syscall/zerrors_linux_amd64.go for the same names, so that a program says
+// the same of a failure on every system. Go has other words for WASI.
+
+package errno
+
+// errnoTexts has the text of each error number of WASI.
+var errnoTexts = [...]string{
+	1:  "argument list too long",                            // E2BIG
+	2:  "permission denied",                                 // EACCES
+	3:  "address already in use",                            // EADDRINUSE
+	4:  "cannot assign requested address",                   // EADDRNOTAVAIL
+	5:  "address family not supported by protocol",          // EAFNOSUPPORT
+	6:  "resource temporarily unavailable",                  // EAGAIN
+	7:  "operation already in progress",                     // EALREADY
+	8:  "bad file descriptor",                               // EBADF
+	9:  "bad message",                                       // EBADMSG
+	10: "device or resource busy",                           // EBUSY
+	11: "operation canceled",                                // ECANCELED
+	12: "no child processes",                                // ECHILD
+	13: "software caused connection abort",                  // ECONNABORTED
+	14: "connection refused",                                // ECONNREFUSED
+	15: "connection reset by peer",                          // ECONNRESET
+	16: "resource deadlock avoided",                         // EDEADLK
+	17: "destination address required",                      // EDESTADDRREQ
+	18: "numerical argument out of domain",                  // EDOM
+	19: "disk quota exceeded",                               // EDQUOT
+	20: "file exists",                                       // EEXIST
+	21: "bad address",                                       // EFAULT
+	22: "file too large",                                    // EFBIG
+	23: "no route to host",                                  // EHOSTUNREACH
+	24: "identifier removed",                                // EIDRM
+	25: "invalid or incomplete multibyte or wide character", // EILSEQ
+	26: "operation now in progress",                         // EINPROGRESS
+	27: "interrupted system call",                           // EINTR
+	28: "invalid argument",                                  // EINVAL
+	29: "input/output error",                                // EIO
+	30: "transport endpoint is already connected",           // EISCONN
+	31: "is a directory",                                    // EISDIR
+	32: "too many levels of symbolic links",                 // ELOOP
+	33: "too many open files",                               // EMFILE
+	34: "too many links",                                    // EMLINK
+	35: "message too long",                                  // EMSGSIZE
+	36: "multihop attempted",                                // EMULTIHOP
+	37: "file name too long",                                // ENAMETOOLONG
+	38: "network is down",                                   // ENETDOWN
+	39: "network dropped connection on reset",               // ENETRESET
+	40: "network is unreachable",                            // ENETUNREACH
+	41: "too many open files in system",                     // ENFILE
+	42: "no buffer space available",                         // ENOBUFS
+	43: "no such device",                                    // ENODEV
+	44: "no such file or directory",                         // ENOENT
+	45: "exec format error",                                 // ENOEXEC
+	46: "no locks available",                                // ENOLCK
+	47: "link has been severed",                             // ENOLINK
+	48: "cannot allocate memory",                            // ENOMEM
+	49: "no message of desired type",                        // ENOMSG
+	50: "protocol not available",                            // ENOPROTOOPT
+	51: "no space left on device",                           // ENOSPC
+	52: "function not implemented",                          // ENOSYS
+	53: "transport endpoint is not connected",               // ENOTCONN
+	54: "not a directory",                                   // ENOTDIR
+	55: "directory not empty",                               // ENOTEMPTY
+	56: "state not recoverable",                             // ENOTRECOVERABLE
+	57: "socket operation on non-socket",                    // ENOTSOCK
+	58: "operation not supported",                           // ENOTSUP
+	59: "inappropriate ioctl for device",                    // ENOTTY
+	60: "no such device or address",                         // ENXIO
+	61: "value too large for defined data type",             // EOVERFLOW
+	62: "owner died",                                        // EOWNERDEAD
+	63: "operation not permitted",                           // EPERM
+	64: "broken pipe",                                       // EPIPE
+	65: "protocol error",                                    // EPROTO
+	66: "protocol not supported",                            // EPROTONOSUPPORT
+	67: "protocol wrong type for socket",                    // EPROTOTYPE
+	68: "numerical result out of range",                     // ERANGE
+	69: "read-only file system",                             // EROFS
+	70: "illegal seek",                                      // ESPIPE
+	71: "no such process",                                   // ESRCH
+	72: "stale file handle",                                 // ESTALE
+	73: "connection timed out",                              // ETIMEDOUT
+	74: "text file busy",                                    // ETXTBSY
+	75: "invalid cross-device link",                         // EXDEV
+	76: "capabilities insufficient",                         // ENOTCAPABLE
+	77: "file descriptor in bad state",                      // EBADFD
+}

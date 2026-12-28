@@ -207,7 +207,7 @@ func TestLoadSystemCertsLoadColonSeparatedDirs(t *testing.T) {
 		certDirs = append(certDirs, certDir)
 	}
 
-	gotPool, reason := loadOnDiskRoots("", strings.Join(certDirs[:], ":", context.temp), nil, nil, context.allocator)
+	gotPool, reason := loadOnDiskRoots("", strings.Join(certDirs[:], string(filepath.ListSeparator), context.temp), nil, nil, context.allocator)
 	defer gotPool.Free()
 	if reason != "" {
 		t.Fatalf("failed to load system roots: %s", reason)

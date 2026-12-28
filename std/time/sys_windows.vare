@@ -1,0 +1,5 @@
+package time
+
+// windows says whether the program is one for Windows, for the few places where Go looks
+// at runtime.GOOS or has a file for each system.
+const windows = true

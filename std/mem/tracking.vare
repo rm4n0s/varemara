@@ -34,7 +34,7 @@ type Tracking struct {
 	ring      []released // the last releases, a block of histCap records
 	ringFirst int        // the place of the oldest
 	ringN     int        // how many are kept
-	evicted   int        // two counts of the releases that left the ring, 32 bits each: to make room (low), and because their memory was given out again (high); see history.vare
+	evicted   twoCounts  // two counts of the releases that left the ring, 32 bits each: to make room (low), and because their memory was given out again (high); see history.vare
 	incidents []incident // the invalid operations with details, len of them in a block of cap
 	omitted   int        // the invalid operations without details
 }

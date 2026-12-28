@@ -4,6 +4,8 @@
 //
 // Ported to Varemara from Go 1.27.3, src/os/getwd.go.
 
+//vare:build !windows
+
 package os
 
 import (

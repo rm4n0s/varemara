@@ -98,8 +98,8 @@ var hostiles = []hostile{
 	{"notexist", "missing/secret", nil},
 	{"notexist", "a/b/c", []string{"a/"}},
 	{"notexist", "dangling", []string{"dangling => nowhere"}},
-	{"failed", "file/x", []string{"file"}},
-	{"failed", "file/", []string{"file"}},
+	{"notdir", "file/x", []string{"file"}},
+	{"notdir", "file/", []string{"file"}},
 	{"failed", "loop", []string{"loop => loop"}},
 	{"failed", "a", []string{"a => b", "b => a"}},
 	{"failed", "a/x", []string{"a => b", "b => a"}},
@@ -134,6 +134,13 @@ func openedBy(t *testing.T, r *Root, h *hostile, top string) bool {
 		ok = err.HasRoute(Root.Open->Root.OpenFile.PathEscapes)
 	case "notexist":
 		ok = err.HasRoute(Root.Open->Root.OpenFile.NotExist)
+	case "notdir":
+		// Windows says that nothing is there.
+		if windows {
+			ok = err.HasRoute(Root.Open->Root.OpenFile.NotExist)
+		} else {
+			ok = err.HasRoute(Root.Open->Root.OpenFile.Failed)
+		}
 	case "failed":
 		ok = err.HasRoute(Root.Open->Root.OpenFile.Failed)
 	case "invalid":
@@ -267,7 +274,8 @@ func TestRootLimits(t *testing.T) {
 
 	// "a/../" many times over: each ".." restarts the walk from the root.
 	long := strings.Repeat("a/../", 300, context.temp)
-	if _, err := r.Open(strings.Concat(context.temp, long, "secret")); err == nil || !err.HasRoute(Root.Open->Root.OpenFile.Failed) || errnoOf(err) != runtime.ENAMETOOLONG {
+	// Windows cleans the path before, and nothing starts again.
+	if _, err := r.Open(strings.Concat(context.temp, long, "secret")); err == nil || !windows && (!err.HasRoute(Root.Open->Root.OpenFile.Failed) || errnoOf(err) != runtime.ENAMETOOLONG) {
 		t.Errorf("Open of 300 restarts: %s", msg(err))
 	}
 	// A few restarts are fine, and so are many steps without restarts.
@@ -281,7 +289,7 @@ func TestRootLimits(t *testing.T) {
 	}
 	// A name that is too long for the system.
 	name := strings.Repeat("n", 300, context.temp)
-	if _, err := r.Open(name); err == nil || !err.HasRoute(Root.Open->Root.OpenFile.Failed) || errnoOf(err) != runtime.ENAMETOOLONG {
+	if _, err := r.Open(name); err == nil || !windows && (!err.HasRoute(Root.Open->Root.OpenFile.Failed) || errnoOf(err) != runtime.ENAMETOOLONG) {
 		t.Errorf("Open of a name of 300 bytes: %s", msg(err))
 	}
 	// A path of 10000 elements that all stay inside.
@@ -318,6 +326,9 @@ func itoa(i int) string {
 // TestRootGoneDirectory: a Root whose directory was renamed works where the
 // directory is now, and one whose directory was removed finds nothing in it.
 func TestRootGoneDirectory(t *testing.T) {
+	if notOnWindows(t, "an open directory cannot be renamed there") {
+		return
+	}
 	root, top := outsideLayout(t, []string{"f", "sub/g"})
 	defer removeAll(t, top)
 	r, err := OpenRoot(root)
@@ -377,16 +388,6 @@ func TestRootGoneDirectory(t *testing.T) {
 	}
 }
 
-// openFds counts the descriptors that the process has open, -1 when /proc is
-// not there.
-func openFds() int {
-	entries, err := ReadDir("/proc/self/fd", context.temp)
-	if err != nil {
-		return -1
-	}
-	return len(entries)
-}
-
 // TestRootDescriptors: every method of a Root gives back the descriptors that it
 // opened on the way, when it succeeds and when it fails, and Close ends the
 // one of the Root.
@@ -398,6 +399,7 @@ func TestRootDescriptors(t *testing.T) {
 		t.Log("no /proc to count the descriptors: the test is skipped")
 		return
 	}
+	moved := false
 	for round := 0; round < 3; round++ {
 		r, err := OpenRoot(root)
 		if err != nil {
@@ -429,7 +431,13 @@ func TestRootDescriptors(t *testing.T) {
 		if err := r.Close(); err != nil {
 			t.Fatal(err.Message)
 		}
-		if got := openFds(); got != before {
+		got := openFds()
+		if windows && got != before && !moved {
+			// A library of the system may open or close handles of its own meanwhile, once;
+			// what a method forgets is there in every round.
+			before, moved = got, true
+		}
+		if got != before {
 			t.Fatalf("round %d: %d descriptors open, there were %d before", round, got, before)
 		}
 		// The layout is made again for the next round.
@@ -576,7 +584,8 @@ func TestRootConcurrentClose(t *testing.T) {
 	if race.last.Load() != 1 {
 		t.Errorf("the worker ended with %d, want Closed (1)", race.last.Load())
 	}
-	if before >= 0 && openFds() != before {
-		t.Errorf("%d descriptors open, there were %d before", openFds(), before)
+	// The handles of Windows are also those of threads, which the system closes later.
+	if n := openFds(); before >= 0 && n != before && !(windows && n < before) {
+		t.Errorf("%d descriptors open, there were %d before", n, before)
 	}
 }

@@ -405,12 +405,8 @@ var attrType = reflect.TypeFor[Attr]()
 // limit, pass with in the weakest build of the compiler (C without
 // optimization: 400 levels pass, 500 do not), and leaves room for the frames of
 // the methods of a program.
-const (
-	maxUnmarshalDepth = 200
-)
-
-// (Go's maxUnmarshalDepthWasm has no counterpart: this limit is the one of
-// every target, see PORT.md.)
+// It stands in depth.vare, and Go's maxUnmarshalDepthWasm, which is lower here too,
+// in depth_wasm32.vare.
 //
 // Go's errUnmarshalDepth is the tag Depth of unmarshal.
 

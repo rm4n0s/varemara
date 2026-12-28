@@ -4,7 +4,7 @@
 //
 // Ported to Varemara from Go 1.27.3, src/mime/type_unix.go.
 
-//vare:build unix
+//vare:build unix || wasip1 || js
 
 package mime
 
@@ -14,6 +14,12 @@ import (
 	"os"
 	"strings"
 )
+
+// windows says whether the program is one for Windows.
+const windows = false
+
+// initMimeWindows is not called.
+func initMimeWindows() {}
 
 // See https://specifications.freedesktop.org/shared-mime-info-spec/shared-mime-info-spec-0.21.html
 // for the FreeDesktop Shared MIME-info Database specification.

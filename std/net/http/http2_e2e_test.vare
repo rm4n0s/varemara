@@ -10,6 +10,7 @@ import (
 	"cancel"
 	"crypto/tls"
 	"fmt"
+	"internal/testsys"
 	"io"
 	"mem"
 	"net"
@@ -550,7 +551,11 @@ func TestH2SequentialRequestsDoNotGrow(t *testing.T) {
 	serverBefore, clientBefore := least()
 	do(1100)
 	serverAfter, clientAfter := least()
-	if serverAfter > serverBefore+16384 || clientAfter > clientBefore+16384 {
+	most := uintptr(16384)
+	if testsys.Wine() {
+		most = 65536 // the threads are slower, and have more in hand
+	}
+	if serverAfter > serverBefore+most || clientAfter > clientBefore+most {
 		t.Errorf("after 800 requests the server holds %d bytes and the client %d; after 2000, %d and %d", serverBefore, clientBefore, serverAfter, clientAfter)
 	}
 	cs.Free()

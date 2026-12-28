@@ -72,7 +72,7 @@ func CreateTemp(dir, pattern string, a mem.Allocator = context.allocator) File c
 	if !ok {
 		fail PatternHasSeparator("pattern contains path separator", op: "createtemp", path: pattern)
 	}
-	sep := "/"
+	sep := separator
 	if len(dir) > 0 && IsPathSeparator(dir[len(dir)-1]) {
 		sep = ""
 	}
@@ -145,7 +145,7 @@ func MkdirTemp(dir, pattern string, a mem.Allocator = context.allocator) string 
 	if !ok {
 		fail PatternHasSeparator("pattern contains path separator", op: "mkdirtemp", path: pattern)
 	}
-	sep := "/"
+	sep := separator
 	if len(dir) > 0 && IsPathSeparator(dir[len(dir)-1]) {
 		sep = ""
 	}

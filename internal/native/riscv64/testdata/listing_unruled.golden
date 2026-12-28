@@ -1,0 +1,39 @@
+unruled_places:
+ff010113	addi sp, sp, -0x10
+00113423	sd ra, 0x8(sp)
+00813023	sd s0, 0x0(sp)
+01010413	addi s0, sp, 0x10
+fb010113	addi sp, sp, -0x50
+fea43423	sd a0, -0x18(s0)
+feb43023	sd a1, -0x20(s0)
+fcc43c23	sd a2, -0x28(s0)
+fcd43823	sd a3, -0x30(s0)
+fce43423	sd a4, -0x38(s0)
+fa043c23	sd zero, -0x48(s0)
+fc043023	sd zero, -0x40(s0)
+fc043603	ld a2, -0x40(s0)
+fcc43c23	sd a2, -0x28(s0)
+fd843603	ld a2, -0x28(s0)
+fcc43023	sd a2, -0x40(s0)
+fe043503	ld a0, -0x20(s0)
+00853503	ld a0, 0x8(a0)
+fca43c23	sd a0, -0x28(s0)
+fe043503	ld a0, -0x20(s0)
+fd843603	ld a2, -0x28(s0)
+00c53423	sd a2, 0x8(a0)
+fc043603	ld a2, -0x40(s0)
+fcc43c23	sd a2, -0x28(s0)
+fd843603	ld a2, -0x28(s0)
+fcc43023	sd a2, -0x40(s0)
+fd043503	ld a0, -0x30(s0)
+faa43823	sd a0, -0x50(s0)
+fc843503	ld a0, -0x38(s0)
+fd843583	ld a1, -0x28(s0)
+faa43423	sd a0, -0x58(s0)
+ff843083	ld ra, -0x8(s0)
+00040e13	mv t3, s0
+ff043403	ld s0, -0x10(s0)
+000e0113	mv sp, t3
+00008067	ret
+@rule offset-of-nothing
+@rule place-of-address

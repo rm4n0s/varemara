@@ -1,0 +1,55 @@
+// What calls itself for each level of a text gives an error for a text that is too deep,
+// also with the stack that a module of WebAssembly has (SPEC §23.1). Between the two
+// depths the targets differ: the PORT.md of each package says where.
+//
+// covers: VR-1670
+// covers c: VR-3372
+package main
+
+import (
+	"encoding/json"
+	"encoding/xml"
+	"fmt"
+	"mem"
+	"regexp"
+	"strings"
+	"text/template"
+)
+
+type node struct {
+	N *node `xml:"n"`
+}
+
+func nested(open, middle, end string, n int) string {
+	return strings.Concat(context.temp, strings.Repeat(open, n, context.temp), middle, strings.Repeat(end, n, context.temp))
+}
+
+func say(what string, n int, err error) {
+	if err == nil {
+		fmt.Println(what, n, "ok")
+		return
+	}
+	fmt.Println(what, n, err.Tag.Name)
+}
+
+func main() {
+	// What is read here is read for its error alone, and given back at the end.
+	arena := mem.NewArena(64*mem.KB, mem.Heap())
+	defer arena.Destroy()
+	context.allocator = arena
+	for _, n := range []int{50, 20000} {
+		var v any
+		err := json.Unmarshal(strings.Bytes(nested("[", "", "]", n), context.temp), &v)
+		say("json", n, err)
+		var x node
+		err = xml.Unmarshal(strings.Bytes(nested("<n>", "", "</n>", n), context.temp), &x)
+		say("xml", n, err)
+		_, err = regexp.Compile(nested("(", "a", ")", n))
+		say("regexp", n, err)
+		_, err = template.New("t").Parse(nested("{{if 1}}", "x", "{{end}}", n))
+		say("template", n, err)
+	}
+	re, err := regexp.Compile("^x{0,1000}$")
+	say("x{0,1000}", 1000, err)
+	fmt.Println(re.MatchString("xxx"))
+}

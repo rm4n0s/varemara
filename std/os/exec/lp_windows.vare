@@ -1,0 +1,266 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/exec/lp_windows.go.
+
+package exec
+
+import (
+	"mem"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// windows says whether the program is one for Windows, for the few places where Go looks
+// at runtime.GOOS.
+const windows = true
+
+// vet:borrow file
+func hasExt(file string) bool {
+	i := strings.LastIndex(file, ".")
+	if i < 0 {
+		return false
+	}
+	return strings.LastIndexAny(file, `:\/`) < i
+}
+
+// What chkStat says of a file.
+type finding uint8
+
+const (
+	canRun finding = iota
+	isDirectory
+	noSuchFile
+)
+
+// vet:borrow file
+func chkStat(file string) finding {
+	info, err := os.Stat(file)
+	switch {
+	case err != nil:
+		return noSuchFile
+	case info.IsDir():
+		return isDirectory
+	}
+	return canRun
+}
+
+// findExecutable returns the name of the program file, with the first of the endings
+// that makes one if it has none itself, as memory of a; "" when there is none.
+//
+// vet:borrow file
+// vet:borrow exts
+// vet:result 1 own
+func findExecutable(file string, exts []string, a mem.Allocator) string {
+	if len(exts) == 0 || hasExt(file) {
+		if chkStat(file) == canRun {
+			return strings.Clone(file, a)
+		}
+		// Keep checking exts below, so that programs with weird names
+		// like "foo.bat.exe" will resolve instead of failing.
+	}
+	for _, e := range exts {
+		f := strings.Concat(a, file, e)
+		if chkStat(f) == canRun {
+			return f
+		}
+		strings.Free(f, a)
+	}
+	return ""
+}
+
+// extensions has the endings of the names of programs: the variable PATHEXT.
+type extensions struct {
+	text string // the memory of the endings
+	list [dynamic]string
+}
+
+func (e *extensions) free() {
+	strings.Free(e.text)
+	free(e.list)
+}
+
+func pathExt() extensions {
+	exts := extensions{list: make([dynamic]string)}
+	x := os.Getenv(`PATHEXT`)
+	if x == "" {
+		x = ".com;.exe;.bat;.cmd"
+	}
+	// Each ending gets a dot in front, if it has none.
+	b := strings.NewBuilder(context.allocator)
+	for start := 0; start <= len(x); {
+		end := strings.IndexByte(x[start:], ';')
+		if end < 0 {
+			end = len(x) - start
+		}
+		if e := x[start : start+end]; e != "" {
+			if e[0] != '.' {
+				b.WriteByte('.')
+			}
+			b.WriteString(e)
+			b.WriteByte(';')
+		}
+		start += end + 1
+	}
+	exts.text = strings.ToLower(b.String())
+	b.Free()
+	for rest := exts.text; rest != ""; {
+		end := strings.IndexByte(rest, ';')
+		exts.list = append(exts.list, rest[:end])
+		rest = rest[end+1:]
+	}
+	return exts
+}
+
+// LookPath searches for an executable named file in the directories
+// named by the PATH environment variable. If file contains a slash, a backslash or a
+// colon, it is tried directly and the PATH is not consulted. LookPath also uses the
+// PATHEXT environment variable to match a suitable candidate: "prog" finds "prog.exe".
+//
+// LookPath fails with NotFound when no directory has the file. If file is a path it
+// fails with Directory, or, for a name that has an ending, with Permission or the error of
+// os.Stat.
+// The metadata "name" is file.
+//
+// In older versions of Go, LookPath could return a path relative to the current directory.
+// As of Go 1.19, LookPath fails with Dot then, whose metadata "path" is that
+// path. See the package documentation for more details.
+//
+// Allocates: the path is new memory of a, which the caller frees with
+// strings.Free(path, a).
+//
+// vet:borrow file
+// vet:result 1 own
+func LookPath(file string, a mem.Allocator = context.allocator) string cant NotFound, Dot, Directory, Permission {
+	if file == "" || file == "." || file == ".." {
+		// Go's validateLookPath.
+		fail NotFound("executable file not found in %PATH%", name: file)
+	}
+	exts := pathExt()
+	defer exts.free()
+	if strings.IndexAny(file, `:\/`) >= 0 {
+		path := findExecutable(file, exts.list[:], a)
+		if path == "" {
+			if hasExt(file) {
+				if _, err := os.Stat(file); err != nil {
+					if err.Tag == os.Stat.Permission {
+						free(err)
+						fail Permission("permission denied", name: file)
+					}
+					fail err
+				}
+			}
+			if chkStat(file) == isDirectory {
+				fail Directory("is a directory", name: file)
+			}
+			fail NotFound("executable file not found in %PATH%", name: file)
+		}
+		return path
+	}
+
+	// On Windows, creating the NoDefaultCurrentDirectoryInExePath
+	// environment variable (with any value or no value!) signals that
+	// path lookups should skip the current directory.
+	// In theory we are supposed to call NeedCurrentDirectoryForExePathW
+	// "as the registry location of this environment variable can change"
+	// but that seems exceedingly unlikely: it would break all users who
+	// have configured their environment this way!
+	// https://docs.microsoft.com/en-us/windows/win32/api/processenv/nf-processenv-needcurrentdirectoryforexepathw
+	// See also go.dev/issue/43947.
+	dotf := "" // a program that is found by a path relative to the current directory
+	defer func() { strings.Free(dotf, a) }()
+	if _, found := os.LookupEnv("NoDefaultCurrentDirectoryInExePath"); !found {
+		dotf = findExecutable(file, exts.list[:], a)
+	}
+
+	dirs := filepath.SplitList(os.Getenv("path"))
+	defer free(dirs)
+	for _, dir := range dirs {
+		if dir == "" {
+			// Skip empty entries, consistent with what PowerShell does.
+			// (See https://go.dev/issue/61493#issuecomment-1649724826.)
+			continue
+		}
+		joined := filepath.Join(dir, file)
+		f := findExecutable(joined, exts.list[:], a)
+		strings.Free(joined)
+		if f == "" {
+			continue
+		}
+		if dotf != "" {
+			// https://go.dev/issue/53536: if we resolved a relative path implicitly,
+			// and it is the same executable that would be resolved from the explicit %PATH%,
+			// prefer the explicit name for the executable (and, likely, no error) instead
+			// of the equivalent implicit name with Dot.
+			//
+			// Otherwise, fail with Dot for the implicit path as soon as we find
+			// out that the explicit one doesn't match.
+			dotfi, err1 := os.Lstat(dotf)
+			fi, err2 := os.Lstat(f)
+			if err1 != nil || err2 != nil || !os.SameFile(dotfi, fi) {
+				strings.Free(f, a)
+				break
+			}
+		}
+		if filepath.IsAbs(f) {
+			return f
+		}
+		// If this is the same relative path that we already found, it is noted
+		// already. Otherwise, record this path as the one to which we must resolve.
+		if dotf == "" {
+			dotf = f
+		} else {
+			strings.Free(f, a)
+		}
+	}
+	if dotf != "" {
+		fail Dot("cannot run executable found relative to current directory", name: file, path: dotf)
+	}
+	fail NotFound("executable file not found in %PATH%", name: file)
+}
+
+// lookExtensions finds windows executable by its dir and path.
+// It uses LookPath to try appropriate extensions.
+// lookExtensions does not search PATH, instead it converts `prog` into `.\prog`.
+//
+// If the path already has an extension found in PATHEXT,
+// lookExtensions returns it directly without searching
+// for additional extensions. For example,
+// "C:\foo\example.com" would be returned as-is even if the
+// program is actually "C:\foo\example.com.exe".
+//
+// vet:borrow path
+// vet:borrow dir
+// vet:result 1 own
+func lookExtensions(path, dir string, a mem.Allocator) string cant {
+	if path == "" || path == "." || path == ".." {
+		return try LookPath(path, a) // which fails
+	}
+	own := ""
+	defer func() { strings.Free(own) }()
+	if filepath.Base(path) == path {
+		own = strings.Concat(context.allocator, `.\`, path)
+		path = own
+	}
+	if ext := filepath.Ext(path); ext != "" {
+		exts := pathExt()
+		defer exts.free()
+		for _, e := range exts.list {
+			if strings.EqualFold(ext, e) {
+				// Assume that path has already been resolved.
+				return strings.Clone(path, a)
+			}
+		}
+	}
+	if dir == "" || filepath.VolumeName(path) != "" || len(path) > 1 && os.IsPathSeparator(path[0]) {
+		return try LookPath(path, a)
+	}
+	dirandpath := filepath.Join(dir, path)
+	defer strings.Free(dirandpath)
+	// We assume that LookPath will only add file extension.
+	lp := try LookPath(dirandpath)
+	defer strings.Free(lp)
+	return strings.Concat(a, path, lp[len(dirandpath):])
+}

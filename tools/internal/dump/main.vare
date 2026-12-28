@@ -289,7 +289,7 @@ func universe(stdout, stderr io.Writer) int {
 	}
 	for kind := types.Invalid; kind <= types.UnsafePointer; kind++ {
 		t := types.Typ[kind]
-		out.WriteString(fmt.Sprintf("%d\t%s\t%d\t%d\t%d\n", int(t.Kind()), t.Name(), int(t.Info()), types.Sizeof(t), types.Alignof(t)))
+		out.WriteString(fmt.Sprintf("%d\t%s\t%d\t%d\t%d\n", int(t.Kind()), t.Name(), int(t.Info()), types.Sizes64.Sizeof(t), types.Sizes64.Alignof(t)))
 	}
 	if _, err := io.WriteString(stdout, out.String()); err != nil {
 		return stop(stderr, "the text cannot be written")

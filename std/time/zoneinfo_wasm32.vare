@@ -1,0 +1,21 @@
+// Copyright 2023 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/time/zoneinfo_wasip1.go.
+
+package time
+
+// platformZoneSources is empty in Go. Here they are the directories of the other
+// systems: a host may open one of them for the module, and LoadLocation finds its
+// zones then.
+var platformZoneSources = []string{
+	"/usr/share/zoneinfo/",
+	"/usr/share/lib/zoneinfo/",
+	"/usr/lib/locale/TZ/",
+}
+
+// initLocal leaves the local time at UTC: a host does not say which zone it is in.
+func initLocal() {
+	localLoc.name = "Local"
+}

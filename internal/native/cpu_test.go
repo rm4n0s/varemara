@@ -55,6 +55,7 @@ func TestCPUFeatures(t *testing.T) {
 		{"needs what is not there", Options{CPU: have | missing, NeedCPU: true}, 2, "this program needs a processor with pmull, sha2\n"},
 		{"needs one that is not there", Options{CPU: cpu.SHA2, NeedCPU: true}, 2, "this program needs a processor with sha2\n"},
 		{"is not checked", Options{CPU: have | missing}, 0, ""},
+		{"asks in the way of Windows", Options{Windows: true}, 0, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -122,7 +123,7 @@ func TestCPUShape(t *testing.T) {
 		}
 		want = append(want, b...)
 	}
-	o, err := cpuObject(0, "")
+	o, err := cpuObject(0, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +142,7 @@ const hasARM64 = cpu.NEON | cpu.AES | cpu.PMULL | cpu.SHA2
 // covers native: VR-0395 VR-0401
 // covers native-arm64: VR-1503 VR-3348
 func TestCPUFeaturesARM64(t *testing.T) {
-	command, ok := emulator()
+	command, ok := onARM64.command()
 	if !ok {
 		t.Skip("qemu-aarch64-static is not installed")
 	}
@@ -161,7 +162,7 @@ func TestCPUFeaturesARM64(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			prog := asking(t)
 			tt.opts.ARM64, tt.opts.Entry = true, "start"
-			img, err := compile(prog, Objects{Runtime: []*asm.Object{assembleARM64(t, startARM64(prog, 1))}}, tt.opts, 1, nil)
+			img, err := compile(prog, Objects{Runtime: []*asm.Object{onARM64.assemble(t, startARM64(prog, 1))}}, tt.opts, 1, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -170,7 +171,7 @@ func TestCPUFeaturesARM64(t *testing.T) {
 				if i > 0 {
 					machine = append(slices.Clone(command), "-cpu", "cortex-a57")
 				}
-				out, stderr, code := startOnARM64(t, machine, img, args...)
+				out, stderr, code := onARM64.startWith(t, machine, img, args...)
 				if code != tt.code || stderr != tt.stderr {
 					t.Fatalf("with %q the program ended with %d and %q, want %d and %q", args, code, stderr, tt.code, tt.stderr)
 				}
@@ -185,7 +186,7 @@ func TestCPUFeaturesARM64(t *testing.T) {
 // TestCPUObjectError checks the error for code of the compiler itself that
 // cannot be assembled.
 func TestCPUObjectError(t *testing.T) {
-	_, err := cpuObject(cpu.AVX2, "no name")
+	_, err := cpuObject(cpu.AVX2, "no name", false)
 	appErr, ok := errors.FromError(err)
 	if !ok {
 		t.Fatalf("expected *errors.Error, got %T", err)
@@ -193,7 +194,7 @@ func TestCPUObjectError(t *testing.T) {
 	if !appErr.HasRoute("cpuObject->assembleCPU.CPUCheckFailed") {
 		t.Errorf("unexpected failure path: %s", appErr.Route())
 	}
-	for _, arm64 := range []bool{false, true} {
+	for _, arm64 := range []bool{false, true} { // for RISC-V a program asks nothing
 		if _, err := Compile(asking(t), Objects{}, Options{ARM64: arm64, Entry: "no name", CPU: cpu.AES, NeedCPU: true}); err == nil {
 			t.Errorf("Compile takes the entry (arm64: %v)", arm64)
 		}

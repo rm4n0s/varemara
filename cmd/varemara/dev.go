@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os/exec"
 	"sort"
 
 	"github.com/rm4n0s/errors"
@@ -47,6 +48,17 @@ import (
 // The diagnostics of the file go to stderr, and the exit code is then
 // exitDiagnostics.
 func cmdDev(args []string, stdout, stderr io.Writer) (int, error) {
+	if len(args) > 0 && args[0] == "validate" {
+		cmd := exec.Command("python3", append([]string{"-I", "scripts/validate.py"}, args[1:]...)...)
+		cmd.Stdout, cmd.Stderr = stdout, stderr
+		if err := cmd.Run(); err != nil {
+			if stopped, ok := err.(*exec.ExitError); ok && stopped.ExitCode() > 0 {
+				return stopped.ExitCode(), nil
+			}
+			return exitError, errors.NewErr(tagValidationStart, err)
+		}
+		return exitOK, nil
+	}
 	if len(args) > 0 && args[0] == "gen-bench" {
 		return devGenBench(args[1:])
 	}
@@ -326,6 +338,8 @@ func devNoFail(path string, stdout, stderr io.Writer) (int, error) {
 	return exitOK, nil
 }
 
-const devUsage = "usage: varemara dev tokens|ast <file>, or varemara dev check|lower <file or directory>, varemara dev check -types <file or directory>, varemara dev nofail <directory>, varemara dev tool <name>, varemara dev profile [-all] [-target freestanding/amd64] <import path>..., varemara dev cache clean, varemara dev modgraph [<directory>], or varemara dev gen-bench -funcs N -o <directory>"
+const tagValidationStart = "ValidationStart"
+
+const devUsage = "usage: varemara dev validate [options], varemara dev tokens|ast <file>, or varemara dev check|lower <file or directory>, varemara dev check -types <file or directory>, varemara dev nofail <directory>, varemara dev tool <name>, varemara dev profile [-all] [-target freestanding/amd64] <import path>..., varemara dev cache clean, varemara dev modgraph [<directory>], or varemara dev gen-bench -funcs N -o <directory>"
 
 const tagDevUsage = "DevUsage"

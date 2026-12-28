@@ -244,7 +244,7 @@ func TestExitCodes(t *testing.T) {
 		{"-tags without tags", []string{"-tags"}, 2, strings.Concat(context.allocator, "doc: flag needs an argument: -tags\n", usage)},
 		{"-tags with no word", []string{"-tags", "a,", "os"}, 2, "doc: -tags takes words of letters, digits, _ and . with commas between them: \"\"\n"},
 		{"-target without a target", []string{"-target"}, 2, strings.Concat(context.allocator, "doc: flag needs an argument: -target\n", usage)},
-		{"-target with a name that is no target", []string{"-target", "plan9/mips", "os"}, 2, "doc: there is no such target: plan9/mips (the targets are linux/amd64, linux/arm64, android/arm64, android/amd64, darwin/arm64, darwin/amd64, ios/arm64, ios-simulator/arm64, freestanding/amd64)\n"},
+		{"-target with a name that is no target", []string{"-target", "plan9/mips", "os"}, 2, "doc: there is no such target: plan9/mips (the targets are linux/amd64, linux/arm64, android/arm64, android/amd64, darwin/arm64, darwin/amd64, ios/arm64, ios-simulator/arm64, windows/amd64, wasip1/wasm32, js/wasm32, linux/riscv64, freestanding/amd64)\n"},
 		{"-html with a name", []string{"-html", "x", "os"}, 2, strings.Concat(context.allocator, "doc: -html takes no name and no -all\n", usage)},
 	}
 	for _, tt := range tests {
@@ -396,7 +396,7 @@ func TestSmallModules(t *testing.T) {
 	put(t, mini, "funcs/funcs.vare", "package funcs\n\n// Run runs.\nfunc Run() {}\n")
 	put(t, mini, "fails/fails.vare", tags)
 	put(t, mini, "sizes/sizes_amd64.vare", "package sizes\n\nconst Word = 1\n")
-	put(t, mini, "sizes/other.vare", "//vare:build arm64 && !android\n\npackage sizes\n\nconst Word = 1\n")
+	put(t, mini, "sizes/other.vare", "//vare:build (arm64 || riscv64) && !android\n\npackage sizes\n\nconst Word = 1\n")
 	put(t, mini, "sizes/fast.vare", "//vare:build fast && android\n\npackage sizes\n\nconst Fast = 1\n")
 	put(t, mini, "sizes/sizes_libc_android_arm64.vare", "package sizes\n\nconst Word = 2\n")
 	put(t, mini, "empty/README", "no source\n")

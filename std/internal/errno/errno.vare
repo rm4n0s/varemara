@@ -1,3 +1,5 @@
+//vare:build !windows
+
 // Package errno has the texts of the error numbers of the system, for the
 // packages that report them: os and net. In Go it is a part of syscall.
 // The table of a system is in a file of its own (errno_linux.vare).

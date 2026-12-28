@@ -77,12 +77,61 @@ var nonwincleantests = []PathTest{
 	{"//abc//", "/abc"},
 }
 
+var wincleantests = []PathTest{
+	{`c:`, `c:.`},
+	{`c:\`, `c:\`},
+	{`c:\abc`, `c:\abc`},
+	{`c:abc\..\..\.\.\..\def`, `c:..\..\def`},
+	{`c:\abc\def\..\..`, `c:\`},
+	{`c:\..\abc`, `c:\abc`},
+	{`c:..\abc`, `c:..\abc`},
+	{`c:\b:\..\..\..\d`, `c:\d`},
+	{`\`, `\`},
+	{`/`, `\`},
+	{`\\i\..\c$`, `\c$`},
+	{`\\i\..\i\c$`, `\i\c$`},
+	{`\\i\..\I\c$`, `\I\c$`},
+	{`\\..\..\a`, `\a`},
+	{`//../../a`, `\a`},
+	{`\\host\share\foo\..\bar`, `\\host\share\bar`},
+	{`//host/share/foo/../baz`, `\\host\share\baz`},
+	{`\\host\share\foo\..\..\..\..\bar`, `\\host\share\bar`},
+	{`\\?\UNC\host\share\foo\..\..\..\..\bar`, `\\?\UNC\host\share\bar`},
+	{`\??\UNC\host\share\foo\..\..\..\..\bar`, `\??\UNC\host\share\bar`},
+	{`\\.\C:\a\..\..\..\..\bar`, `\\.\C:\bar`},
+	{`\\.\C:\\\\a`, `\\.\C:\a`},
+	{`\\a\b\..\c`, `\\a\b\c`},
+	{`\\a\b`, `\\a\b`},
+	{`.\c:`, `.\c:`},
+	{`.\c:\foo`, `.\c:\foo`},
+	{`.\c:foo`, `.\c:foo`},
+	{`//abc`, `\\abc`},
+	{`///abc`, `\\\abc`},
+	{`//abc//`, `\\abc\\`},
+	{`\\?\C:\`, `\\?\C:\`},
+	{`\\?\C:\a`, `\\?\C:\a`},
+
+	// Don't allow cleaning to move an element with a colon to the start of the path.
+	{`a/../c:`, `.\c:`},
+	{`a\..\c:`, `.\c:`},
+	{`a/../c:/a`, `.\c:\a`},
+	{`a/../../c:`, `..\c:`},
+	{`foo:bar`, `foo:bar`},
+
+	// Don't allow cleaning to create a Root Local Device path like \??\a.
+	{`/a/../??/a`, `\.\??\a`},
+}
+
 func TestClean(t *testing.T) {
-	tests := make([dynamic]PathTest, 0, len(cleantests)+len(nonwincleantests), context.temp)
+	tests := make([dynamic]PathTest, 0, len(cleantests)+len(wincleantests), context.temp)
 	for _, test := range cleantests {
-		tests = append(tests, test)
+		tests = append(tests, PathTest{test.path, FromSlash(test.result, context.temp)})
 	}
-	for _, test := range nonwincleantests {
+	more := nonwincleantests
+	if windows {
+		more = wincleantests
+	}
+	for _, test := range more {
 		tests = append(tests, test)
 	}
 	for _, test := range tests {
@@ -103,6 +152,9 @@ func TestClean(t *testing.T) {
 	for _, test := range tests {
 		s := Clean(test.result, a)
 		calls++
+		if strings.HasPrefix(test.result, `.\c:`) || strings.HasPrefix(test.result, `\.`) {
+			calls++ // what Windows puts in front makes the block a longer one
+		}
 		if count.Allocations() != calls {
 			t.Fatalf("Clean(%q): %d allocations after %d calls", test.result, count.Allocations(), calls)
 		}
@@ -131,11 +183,54 @@ var islocaltests = []IsLocalTest{
 	{`a/../b:/../../c`, false},
 }
 
+var winislocaltests = []IsLocalTest{
+	{"NUL", false},
+	{"nul", false},
+	{"nul ", false},
+	{"nul.", false},
+	{"a/nul:", false},
+	{"a/nul : a", false},
+	{"com0", true},
+	{"com1", false},
+	{"com2", false},
+	{"com3", false},
+	{"com4", false},
+	{"com5", false},
+	{"com6", false},
+	{"com7", false},
+	{"com8", false},
+	{"com9", false},
+	{"com¹", false},
+	{"com²", false},
+	{"com³", false},
+	{"com¹ : a", false},
+	{"cOm1", false},
+	{"lpt1", false},
+	{"LPT1", false},
+	{"lpt³", false},
+	{"./nul", false},
+	{`\`, false},
+	{`\a`, false},
+	{`C:`, false},
+	{`C:\a`, false},
+	{`..\a`, false},
+	{`a/../c:`, false},
+	{`CONIN$`, false},
+	{`conin$`, false},
+	{`CONOUT$`, false},
+	{`conout$`, false},
+	{`dollar$`, true}, // not a special file name
+}
+
 func TestIsLocal(t *testing.T) {
-	tests := islocaltests
-	for _, test := range tests {
-		if got := IsLocal(test.path); got != test.isLocal {
-			t.Errorf("IsLocal(%q) = %v, want %v", test.path, got, test.isLocal)
+	for i, tests := range [][]IsLocalTest{islocaltests, winislocaltests} {
+		if i == 1 && !windows {
+			continue
+		}
+		for _, test := range tests {
+			if got := IsLocal(test.path); got != test.isLocal {
+				t.Errorf("IsLocal(%q) = %v, want %v", test.path, got, test.isLocal)
+			}
 		}
 	}
 }
@@ -165,9 +260,26 @@ var unixlocalizetests = []LocalizeTest{
 	{`a\b:c`, `a\b:c`},
 }
 
+var winlocalizetests = []LocalizeTest{
+	{"#a", "#a"},
+	{"c:", ""},
+	{`a\b`, ""},
+	{`a:b`, ""},
+	{`a/b:c`, ""},
+	{`NUL`, ""},
+	{`a/NUL`, ""},
+	{`./com1`, ""},
+	{`a/nul/b`, ""},
+}
+
 func TestLocalize(t *testing.T) {
-	for _, tests := range [][]LocalizeTest{localizetests, unixlocalizetests} {
+	more := unixlocalizetests
+	if windows {
+		more = winlocalizetests
+	}
+	for _, tests := range [][]LocalizeTest{localizetests, more} {
 		for _, test := range tests {
+			test.want = FromSlash(test.want, context.temp)
 			got, err := Localize(test.path, context.temp)
 			wantErr := "<nil>"
 			if test.want == "" {
@@ -185,7 +297,7 @@ func TestLocalize(t *testing.T) {
 	}
 }
 
-// Go writes the results with Separator; it is the slash here.
+// Go writes the results with Separator; here the test puts it in.
 var slashtests = []PathTest{
 	{"", ""},
 	{"/", "/"},
@@ -195,6 +307,7 @@ var slashtests = []PathTest{
 
 func TestFromAndToSlash(t *testing.T) {
 	for _, test := range slashtests {
+		test.result = strings.ReplaceAll(test.result, "/", separator, context.temp)
 		if s := FromSlash(test.path, context.temp); s != test.result {
 			t.Errorf("FromSlash(%q) = %q, want %q", test.path, s, test.result)
 		}
@@ -209,18 +322,47 @@ type SplitListTest struct {
 	result []string
 }
 
-// Go writes the lists with ListSeparator; it is the colon here.
+// Go writes the lists with ListSeparator; here the test puts it in.
 var splitlisttests = []SplitListTest{
 	{"", nil},
 	{"a:b", []string{"a", "b"}},
 	{":a:b", []string{"", "a", "b"}},
 }
 
+var winsplitlisttests = []SplitListTest{
+	// quoted
+	{`"a"`, []string{`a`}},
+
+	// semicolon
+	{`";"`, []string{`;`}},
+	{`"a;b"`, []string{`a;b`}},
+	{`";";`, []string{`;`, ``}},
+	{`;";"`, []string{``, `;`}},
+
+	// partially quoted
+	{`a";"b`, []string{`a;b`}},
+	{`a; ""b`, []string{`a`, ` b`}},
+	{`"a;b`, []string{`a;b`}},
+	{`""a;b`, []string{`a`, `b`}},
+	{`"""a;b`, []string{`a;b`}},
+	{`""""a;b`, []string{`a`, `b`}},
+	{`a";b`, []string{`a;b`}},
+	{`a;b";c`, []string{`a`, `b;c`}},
+	{`"a";b";c`, []string{`a`, `b;c`}},
+}
+
 func TestSplitList(t *testing.T) {
-	tests := splitlisttests
-	for _, test := range tests {
-		if l := SplitList(test.list, context.temp); !slices.Equal(l, test.result) {
-			t.Errorf("SplitList(%q) = %s, want %s", test.list, list(l), list(test.result))
+	for i, tests := range [][]SplitListTest{splitlisttests, winsplitlisttests} {
+		if i == 1 && !windows {
+			continue
+		}
+		for _, test := range tests {
+			if i == 0 {
+				test.list = strings.ReplaceAll(test.list, ":", string(ListSeparator), context.temp)
+			}
+			if l := SplitList(test.list, context.temp); !slices.Equal(l, test.result) {
+				t.Errorf("SplitList(%q) = %s, want %s", test.list, list(l), list(test.result))
+			}
 		}
 	}
 }
@@ -237,12 +379,28 @@ var unixsplittests = []SplitTest{
 	{"/", "/", ""},
 }
 
+var winsplittests = []SplitTest{
+	{`c:`, `c:`, ``},
+	{`c:/`, `c:/`, ``},
+	{`c:/foo`, `c:/`, `foo`},
+	{`c:/foo/bar`, `c:/foo/`, `bar`},
+	{`//host/share`, `//host/share`, ``},
+	{`//host/share/`, `//host/share/`, ``},
+	{`//host/share/foo`, `//host/share/`, `foo`},
+	{`\\host\share`, `\\host\share`, ``},
+	{`\\host\share\`, `\\host\share\`, ``},
+	{`\\host\share\foo`, `\\host\share\`, `foo`},
+}
+
 func TestSplit(t *testing.T) {
-	var splittests []SplitTest
-	splittests = unixsplittests
-	for _, test := range splittests {
-		if d, f := Split(test.path); d != test.dir || f != test.file {
-			t.Errorf("Split(%q) = %q, %q, want %q, %q", test.path, d, f, test.dir, test.file)
+	for i, splittests := range [][]SplitTest{unixsplittests, winsplittests} {
+		if i == 1 && !windows {
+			continue
+		}
+		for _, test := range splittests {
+			if d, f := Split(test.path); d != test.dir || f != test.file {
+				t.Errorf("Split(%q) = %q, %q, want %q, %q", test.path, d, f, test.dir, test.file)
+			}
 		}
 	}
 }
@@ -283,10 +441,48 @@ var nonwinjointests = []JoinTest{
 	{[]string{"//", "a"}, "/a"},
 }
 
+var winjointests = []JoinTest{
+	{[]string{`directory`, `file`}, `directory\file`},
+	{[]string{`C:\Windows\`, `System32`}, `C:\Windows\System32`},
+	{[]string{`C:\Windows\`, ``}, `C:\Windows`},
+	{[]string{`C:\`, `Windows`}, `C:\Windows`},
+	{[]string{`C:`, `a`}, `C:a`},
+	{[]string{`C:`, `a\b`}, `C:a\b`},
+	{[]string{`C:`, `a`, `b`}, `C:a\b`},
+	{[]string{`C:`, ``, `b`}, `C:b`},
+	{[]string{`C:`, ``, ``, `b`}, `C:b`},
+	{[]string{`C:`, ``}, `C:.`},
+	{[]string{`C:`, ``, ``}, `C:.`},
+	{[]string{`C:`, `\a`}, `C:\a`},
+	{[]string{`C:`, ``, `\a`}, `C:\a`},
+	{[]string{`C:.`, `a`}, `C:a`},
+	{[]string{`C:a`, `b`}, `C:a\b`},
+	{[]string{`C:a`, `b`, `d`}, `C:a\b\d`},
+	{[]string{`\\host\share`, `foo`}, `\\host\share\foo`},
+	{[]string{`\\host\share\foo`}, `\\host\share\foo`},
+	{[]string{`//host/share`, `foo/bar`}, `\\host\share\foo\bar`},
+	{[]string{`\`}, `\`},
+	{[]string{`\`, ``}, `\`},
+	{[]string{`\`, `a`}, `\a`},
+	{[]string{`\\`, `a`}, `\\a`},
+	{[]string{`\`, `a`, `b`}, `\a\b`},
+	{[]string{`\\`, `a`, `b`}, `\\a\b`},
+	{[]string{`\`, `\\a\b`, `c`}, `\a\b\c`},
+	{[]string{`\\a`, `b`, `c`}, `\\a\b\c`},
+	{[]string{`\\a\`, `b`, `c`}, `\\a\b\c`},
+	{[]string{`//`, `a`}, `\\a`},
+	{[]string{`a:\b\c`, `x\..\y:\..\..\z`}, `a:\b\z`},
+	{[]string{`\`, `??\a`}, `\.\??\a`},
+}
+
 func TestJoin(t *testing.T) {
-	for _, tests := range [][]JoinTest{jointests, nonwinjointests} {
+	more := nonwinjointests
+	if windows {
+		more = winjointests
+	}
+	for _, tests := range [][]JoinTest{jointests, more} {
 		for _, test := range tests {
-			expected := test.path
+			expected := FromSlash(test.path, context.temp)
 			if p := JoinIn(context.temp, test.elem...); p != expected {
 				t.Errorf("join(%s) = %q, want %q", list(test.elem), p, expected)
 			}
@@ -449,6 +645,10 @@ func testWalk(t *testing.T, walk func(string, fs.WalkDirFunc) cant, errVisit int
 	checkMarks(t, true)
 
 	t.Run("PermErr", func(t *testing.T) {
+		if windows {
+			t.Log("not on windows: a directory that may only be read says nothing about its files there")
+			return
+		}
 		// Test permission errors. Only possible if we're not root.
 		if os.Getuid() == 0 {
 			t.Log("skipping as root")
@@ -457,6 +657,10 @@ func testWalk(t *testing.T, walk func(string, fs.WalkDirFunc) cant, errVisit int
 		first := JoinIn(context.temp, root, tree.entries[1].name)
 		second := JoinIn(context.temp, root, tree.entries[3].name)
 
+		if !refuses(root) {
+			t.Log("skipping where a file has no permissions")
+			return
+		}
 		// introduce 2 errors: chmod top-level directories to 0
 		_ = os.Chmod(first, 0)
 		_ = os.Chmod(second, 0)
@@ -512,15 +716,35 @@ func testWalk(t *testing.T, walk func(string, fs.WalkDirFunc) cant, errVisit int
 	})
 }
 
+// refuses reports whether the system keeps a directory without permissions closed. WASI
+// has none.
+func refuses(dir string) bool {
+	closed := JoinIn(context.temp, dir, "closed")
+	if err := os.Mkdir(closed, 0); err != nil {
+		return false
+	}
+	_, err := os.ReadDir(closed, context.temp)
+	_ = os.Remove(closed)
+	return err != nil
+}
+
 // TestWalkUnreadable is not in Go: a walk gets past a directory that it may
 // not read, and visits every other file.
 func TestWalkUnreadable(t *testing.T) {
+	if windows {
+		t.Log("not on windows: a directory that may only be read says nothing about its files there")
+		return
+	}
 	if os.Getuid() == 0 {
 		t.Log("skipping as root")
 		return
 	}
 	dir := tempDir(t)
 	defer removeAll(t, dir)
+	if !refuses(dir) {
+		t.Log("skipping where a file has no permissions")
+		return
+	}
 	for _, sub := range []string{"a", "b", "c"} {
 		if err := os.Mkdir(JoinIn(context.temp, dir, sub), 0755); err != nil {
 			t.Fatal(err.Message)
@@ -742,12 +966,20 @@ func TestWalkSkipAllOnFile(t *testing.T) {
 // may be read and not searched. WalkDir does not ask about the files, and
 // visits them all.
 func TestWalkFileError(t *testing.T) {
+	if windows {
+		t.Log("not on windows: a directory that may only be read says nothing about its files there")
+		return
+	}
 	if os.Getuid() == 0 {
 		t.Log("skipping as root")
 		return
 	}
 	td := tempDir(t)
 	defer removeAll(t, td)
+	if !refuses(td) {
+		t.Log("skipping where a file has no permissions")
+		return
+	}
 
 	touch(t, JoinIn(context.temp, td, "foo"))
 	touch(t, JoinIn(context.temp, td, "bar"))
@@ -794,7 +1026,7 @@ func TestWalkFileError(t *testing.T) {
 	if err != nil {
 		t.Errorf("WalkDir error: %s", err.Message)
 	}
-	if want := []string{".", "bar", "dir", "dir/baz", "dir/stat-error", "foo"}; !slices.Equal(got[:], want) {
+	if want := []string{".", "bar", "dir", FromSlash("dir/baz", context.temp), FromSlash("dir/stat-error", context.temp), "foo"}; !slices.Equal(got[:], want) {
 		t.Errorf("Walked %s; want %s", list(got[:]), list(want))
 	}
 }
@@ -813,11 +1045,27 @@ var basetests = []PathTest{
 	{"a/b/c.x", "c.x"},
 }
 
+var winbasetests = []PathTest{
+	{`c:\`, `\`},
+	{`c:.`, `.`},
+	{`c:\a\b`, `b`},
+	{`c:a\b`, `b`},
+	{`c:a\b\c`, `c`},
+	{`\\host\share\`, `\`},
+	{`\\host\share\a`, `a`},
+	{`\\host\share\a\b`, `b`},
+}
+
 func TestBase(t *testing.T) {
-	tests := basetests
-	for _, test := range tests {
-		if s := Base(test.path); s != test.result {
-			t.Errorf("Base(%q) = %q, want %q", test.path, s, test.result)
+	for i, tests := range [][]PathTest{basetests, winbasetests} {
+		if i == 1 && !windows {
+			continue
+		}
+		for _, test := range tests {
+			want := FromSlash(test.result, context.temp)
+			if s := Base(test.path); s != want {
+				t.Errorf("Base(%q) = %q, want %q", test.path, s, want)
+			}
 		}
 	}
 }
@@ -840,9 +1088,27 @@ var nonwindirtests = []PathTest{
 	{"////", "/"},
 }
 
+var windirtests = []PathTest{
+	{`c:\`, `c:\`},
+	{`c:.`, `c:.`},
+	{`c:\a\b`, `c:\a`},
+	{`c:a\b`, `c:a`},
+	{`c:a\b\c`, `c:a\b`},
+	{`\\host\share`, `\\host\share`},
+	{`\\host\share\`, `\\host\share\`},
+	{`\\host\share\a`, `\\host\share\`},
+	{`\\host\share\a\b`, `\\host\share\a`},
+	{`\\\\`, `\\\\`},
+}
+
 func TestDir(t *testing.T) {
-	for _, tests := range [][]PathTest{dirtests, nonwindirtests} {
+	more := nonwindirtests
+	if windows {
+		more = windirtests
+	}
+	for _, tests := range [][]PathTest{dirtests, more} {
 		for _, test := range tests {
+			test.result = FromSlash(test.result, context.temp)
 			if s := Dir(test.path, context.temp); s != test.result {
 				t.Errorf("Dir(%q) = %q, want %q", test.path, s, test.result)
 			}
@@ -866,9 +1132,49 @@ var isabstests = []IsAbsTest{
 	{"lala", false},
 }
 
+var winisabstests = []IsAbsTest{
+	{`C:\`, true},
+	{`c\`, false},
+	{`c::`, false},
+	{`c:`, false},
+	{`/`, false},
+	{`\`, false},
+	{`\Windows`, false},
+	{`c:a\b`, false},
+	{`c:\a\b`, true},
+	{`c:/a/b`, true},
+	{`\\host\share`, true},
+	{`\\host\share\`, true},
+	{`\\host\share\foo`, true},
+	{`//host/share/foo/bar`, true},
+	{`\\..\..\a`, false},
+	{`//../../a`, false},
+	{`\\i\..\c$`, false},
+	{`//?/../x`, false},
+	{`//./../x`, false},
+	{`\\?\a\b\c`, true},
+	{`\??\a\b\c`, true},
+}
+
 func TestIsAbs(t *testing.T) {
-	tests := isabstests
-	for _, test := range tests {
+	for _, test := range isabstests {
+		// On Windows all of these fail, because they have no volume letter, and all
+		// should work as intended if prefixed with one.
+		if r := IsAbs(test.path); r != (test.isAbs && !windows) {
+			t.Errorf("IsAbs(%q) = %v, want %v", test.path, r, !r)
+		}
+		if !windows {
+			continue
+		}
+		path := strings.Concat(context.temp, "c:", test.path)
+		if r := IsAbs(path); r != test.isAbs {
+			t.Errorf("IsAbs(%q) = %v, want %v", path, r, test.isAbs)
+		}
+	}
+	if !windows {
+		return
+	}
+	for _, test := range winisabstests {
 		if r := IsAbs(test.path); r != test.isAbs {
 			t.Errorf("IsAbs(%q) = %v, want %v", test.path, r, test.isAbs)
 		}
@@ -912,7 +1218,18 @@ func TestAbs(t *testing.T) {
 		}
 	}
 
-	tests := absTests
+	tests := make([dynamic]string, 0, 2*len(absTests), context.temp)
+	for _, path := range absTests {
+		tests = append(tests, path)
+	}
+	if windows {
+		vol := VolumeName(root)
+		for _, path := range absTests {
+			if !strings.Contains(path, "$") {
+				tests = append(tests, strings.Concat(context.temp, vol, path))
+			}
+		}
+	}
 
 	err := os.Chdir(absTestDirs[0])
 	if err != nil {
@@ -1024,9 +1341,28 @@ var reltests = []RelTests{
 	{"/a", "a", "err"},
 }
 
+var winreltests = []RelTests{
+	{`C:a\b\c`, `C:a/b/d`, `..\d`},
+	{`C:\`, `D:\`, `err`},
+	{`C:`, `D:`, `err`},
+	{`C:\Projects`, `c:\projects\src`, `src`},
+	{`C:\Projects`, `c:\projects`, `.`},
+	{`C:\Projects\a\..`, `c:\projects`, `.`},
+	{`\\host\share`, `\\host\share\file.txt`, `file.txt`},
+}
+
 func TestRel(t *testing.T) {
-	tests := reltests
+	for i, tests := range [][]RelTests{reltests, winreltests} {
+		if i == 1 && !windows {
+			continue
+		}
+		testRel(t, tests)
+	}
+}
+
+func testRel(t *testing.T, tests []RelTests) {
 	for _, test := range tests {
+		test.want = FromSlash(test.want, context.temp)
 		got, err := Rel(test.root, test.path, context.temp)
 		if test.want == "err" {
 			if err == nil {
@@ -1047,9 +1383,79 @@ func TestRel(t *testing.T) {
 	}
 }
 
-// Go's table of this test is of paths of Windows, and the test returns
-// at once on another system. A path has no volume here.
+type VolumeNameTest struct {
+	path string
+	vol  string
+}
+
+var volumenametests = []VolumeNameTest{
+	{`c:/foo/bar`, `c:`},
+	{`c:`, `c:`},
+	{`c:\`, `c:`},
+	{`2:`, `2:`},
+	{``, ``},
+	{`\\\host`, `\\\host`},
+	{`\\\host\`, `\\\host`},
+	{`\\\host\share`, `\\\host`},
+	{`\\\host\\share`, `\\\host`},
+	{`\\host`, `\\host`},
+	{`//host`, `\\host`},
+	{`\\host\`, `\\host\`},
+	{`//host/`, `\\host\`},
+	{`\\host\share`, `\\host\share`},
+	{`//host/share`, `\\host\share`},
+	{`\\host\share\`, `\\host\share`},
+	{`//host/share/`, `\\host\share`},
+	{`\\host\share\foo`, `\\host\share`},
+	{`//host/share/foo`, `\\host\share`},
+	{`\\host\share\\foo\\\bar\\\\baz`, `\\host\share`},
+	{`//host/share//foo///bar////baz`, `\\host\share`},
+	{`\\host\share\foo\..\bar`, `\\host\share`},
+	{`//host/share/foo/../bar`, `\\host\share`},
+	{`\\..\..\a`, ``},
+	{`//../../a`, ``},
+	{`\\i\..\c$`, ``},
+	{`//./UNC/../share`, ``},
+	{`//?/../x`, ``},
+	{`//./../x`, ``},
+	{`//.../share`, `\\...\share`},
+	{`//host/...`, `\\host\...`},
+	{`//?/..x`, `\\?\..x`},
+	{`//.`, `\\.`},
+	{`//./`, `\\.\`},
+	{`//./NUL`, `\\.\NUL`},
+	{`//?`, `\\?`},
+	{`//?/`, `\\?\`},
+	{`//?/NUL`, `\\?\NUL`},
+	{`/??`, `\??`},
+	{`/??/`, `\??\`},
+	{`/??/NUL`, `\??\NUL`},
+	{`//./a/b`, `\\.\a`},
+	{`//./C:`, `\\.\C:`},
+	{`//./C:/`, `\\.\C:`},
+	{`//./C:/a/b/c`, `\\.\C:`},
+	{`//./UNC/host/share/a/b/c`, `\\.\UNC\host\share`},
+	{`//?/UNC/host/share/a/b/c`, `\\?\UNC\host\share`},
+	{`/??/UNC/host/share/a/b/c`, `\??\UNC\host\share`},
+	{`//./UNC/host`, `\\.\UNC\host`},
+	{`//./UNC/host\`, `\\.\UNC\host\`},
+	{`//./UNC`, `\\.\UNC`},
+	{`//./UNC/`, `\\.\UNC\`},
+	{`\\?\x`, `\\?\x`},
+	{`\??\x`, `\??\x`},
+}
+
+// Go's test returns at once on a system that is not Windows. A path has no
+// volume there.
 func TestVolumeName(t *testing.T) {
+	if windows {
+		for _, v := range volumenametests {
+			if vol := VolumeName(v.path); FromSlash(vol, context.temp) != v.vol {
+				t.Errorf("VolumeName(%q)=%q, want %q", v.path, vol, v.vol)
+			}
+		}
+		return
+	}
 	for _, path := range []string{"", "/", "/foo/bar", `c:\foo`, "//host/share"} {
 		if vol := VolumeName(path); vol != "" {
 			t.Errorf("VolumeName(%q)=%q, want %q", path, vol, "")
@@ -1139,7 +1545,7 @@ func TestIssue51617(t *testing.T) {
 	if err != nil {
 		t.Fatal(err.Message)
 	}
-	want := []string{".", "a", "a/bad", "a/next"}
+	want := []string{".", "a", FromSlash("a/bad", context.temp), FromSlash("a/next", context.temp)}
 	if !slices.Equal(saw[:], want) {
 		t.Errorf("got directories %s, want %s", list(saw[:]), list(want))
 	}

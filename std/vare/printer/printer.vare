@@ -68,8 +68,8 @@ type position struct {
 // parentheses natively, at 1,070 under gcc with the sanitizers, and at 373 nested interface types
 // there (review of M42, finding 3; PORT.md, "Depth"). The limit is measured, with a margin
 // of two below the smallest of all of the constructs, backends and sanitizers; no file of the repository is
-// anywhere near it.
-const maxDepth = 500
+// anywhere near it. (A module of WebAssembly has less: depth.vare.)
+const maxDepth = depthLimit
 
 // enter goes one level deeper and reports whether it may: after maxDepth it makes the printer
 // print nothing and leaves tooDeep set; the caller returns at once and does not leave.

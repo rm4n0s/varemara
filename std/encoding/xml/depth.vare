@@ -1,0 +1,9 @@
+//vare:build !wasm32
+
+package xml
+
+// marshalDepthLimit is maxMarshalDepth (marshal.vare).
+const marshalDepthLimit = 500
+
+// maxUnmarshalDepth is how deep the elements are that Unmarshal follows (read.vare).
+const maxUnmarshalDepth = 200

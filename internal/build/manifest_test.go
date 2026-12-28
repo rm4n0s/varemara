@@ -71,7 +71,9 @@ func TestManifestFiles(t *testing.T) {
 			}
 
 			want := map[string]bool{}
+			hasOS := false
 			for _, f := range res.Set.Files() {
+				hasOS = hasOS || strings.HasPrefix(f.Name, "std/os/")
 				name, ok := strings.CutPrefix(f.Name, "std/")
 				if ok {
 					name = "std:" + name
@@ -89,7 +91,16 @@ func TestManifestFiles(t *testing.T) {
 			}
 			// A file that a line //vare:build leaves out was read for that line, and a
 			// change of it can change the program.
-			if name := "std:time/zoneinfo_unix.vare"; tt.opts.Target == TargetFreestanding {
+			leftOut := []string{"std:mem/words32.vare", "std:runtime/words32.vare"} // for words of 32 bits
+			if tt.opts.Target == TargetFreestanding {
+				leftOut = append(leftOut, "std:time/zoneinfo_unix.vare", "std:runtime/kernel_hosted_nondarwin.vare")
+			} else if targetOf(opts.Target, "").System == "darwin" {
+				leftOut = append(leftOut, "std:runtime/kernel_hosted_nondarwin.vare")
+				if hasOS {
+					leftOut = append(leftOut, "std:os/sys_nonmac.vare", "std:os/dirrest_nondarwin.vare")
+				}
+			}
+			for _, name := range leftOut {
 				before := len(got)
 				maps.DeleteFunc(got, func(file string, _ bool) bool { return strings.HasPrefix(file, name+" ") })
 				if len(got) != before-1 {

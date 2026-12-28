@@ -118,12 +118,12 @@ func (b *body) given(c, cast *ctype, made *expr, want *lowered.Type) {
 		}
 		return
 	}
-	if c.kind == structKind || isVoid(c) || c.float() != want.Float() || c.size() != want.Size() {
+	if c.kind == structKind || isVoid(c) || c.float() != want.Float() || b.p.ts.size(c) != want.Size() {
 		b.fail("the result of the call is a %s, and in the lowered form a %s", c, want)
 		return
 	}
 	raw := b.want.T.Start("what the call gives", 8*int(want.Size()))
-	have := b.eval.m.Extend(c.basic(), raw)
+	have := b.eval.m.Extend(b.p.ts.basic(c), raw)
 	switch {
 	case made != nil:
 		h := b.eval.helpers[calledName(made)]

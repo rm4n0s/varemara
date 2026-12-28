@@ -1,0 +1,34 @@
+package runtime
+
+import "unsafe"
+
+// Processes, pipes and users for a module of WebAssembly, which has none (SPEC
+// §23.1): every call fails with ENOSYS.
+
+func osSpawn(path *byte, argv, envp **byte, dir *byte, ops []SpawnOp) (int, int) { return 0, ENOSYS }
+
+func osAwait(pid int32) int { return ENOSYS }
+
+func osWait4(pid int32, status *int32, usage *Usage) int { return ENOSYS }
+
+func osKill(pid, signal int32) int { return ENOSYS }
+
+func osGetppid() int { return 0 }
+
+func osPipe(fds *[2]int32) int { return ENOSYS }
+
+func osPipeWrite(fd int32, p unsafe.Pointer, n int) (int, int) { return osWriteSome(fd, p, n) }
+
+func osPoll(fds *PollFD, n int, ms int32) (int, int) { return 0, ENOSYS }
+
+// osUserID says as Go does for WASI that the number of the user is 1.
+func osUserID(which int) int { return 1 }
+
+func osGetgroups(list *uint32, n int32) (int, int) {
+	if n > 0 {
+		*list = 1
+	}
+	return 1, 0
+}
+
+func osUname(name *utsname) int { return ENOSYS }

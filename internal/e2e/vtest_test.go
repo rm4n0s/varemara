@@ -154,11 +154,11 @@ func TestThreadPackages(t *testing.T) {
 	}
 }
 
-// arm64Packages are the packages of the library whose tests run natively for arm64
-// too without -arm64-only: those whose results depend the most on what the
+// emulatedPackages are the packages of the library whose tests run natively for arm64
+// and for RISC-V too without -arm64-only and -riscv64-only: those whose results depend the most on what the
 // processor, the generator and the layer to the system do, and those where a version
 // with vectors does the work of others.
-var arm64Packages = map[string]bool{
+var emulatedPackages = map[string]bool{
 	"std/c":                 true,
 	"std/cpu":               true,
 	"std/crypto/chacha20":   true,
@@ -298,6 +298,7 @@ var linuxAsks = []string{`"/proc/`, `"--ppid"`}
 // of their package, whose name is in front. A file that only a build for Linux has
 // (linuxFile) is none of them.
 var linuxTests = map[string]string{
+	"std/os/file_nonwindows_test.vare":         "openFds cannot count descriptors through /proc/self/fd",
 	"std/os/left_test.vare":                    "TestHostname does not compare the name with the one that the kernel says",
 	"std/os/os_test.vare":                      "TestReadFileProc reads no file whose size is said to be 0, and logs that it is skipped",
 	"std/os/root_escape_test.vare":             "TestRootDescriptors does not count the open descriptors, and logs that it is skipped",
@@ -389,6 +390,7 @@ func TestLinuxAsks(t *testing.T) {
 	}{
 		{"std/os", "linux", nil},
 		{"std/os", "darwin", []string{
+			"std/os/file_nonwindows_test.vare" + starts,
 			"std/os/layer_linux_test.vare is built for Linux alone, and this system is darwin: not run: Test",
 			"std/os/left_test.vare" + starts, "std/os/os_test.vare" + starts, "std/os/root_escape_test.vare" + starts,
 		}},
@@ -462,25 +464,38 @@ func testedPackages(t *testing.T) (dirs []string, passing map[string]string) {
 // -strict-c, with -checked-only only the checked mode, and with -arm64-only only the
 // native backend for Linux on arm64, and with -intel-only only an Intel Mac.
 // covers native-arm64: VR-3343
+// covers native-riscv64: VR-3411
 func TestVaremaraTests(t *testing.T) {
 	dirs, passing := testedPackages(t)
+	var names []string
+	for _, dir := range dirs {
+		name, ok := passing[dir]
+		if !ok {
+			name = filepath.Base(dir)
+		}
+		names = append(names, name)
+	}
+	selected := readSelection(t, names)
+
 	testutil.NeedRuntime(t)
 	variants := testutil.Variants(t)
 	if len(variants) == 0 {
 		t.Skip("no C compiler is installed: gcc or clang is needed to build the tests")
 	}
-	if *strictOnly || *checkedOnly || *arm64Only || *intelOnly {
+	all := everyVariant()
+	cross, onlyCross := crossOnly()
+	if !all {
 		variants = nil
 	}
 	if *intelOnly {
 		variants = testutil.IntelVariants(t)
 	}
-	if !*checkedOnly && !*arm64Only && !*intelOnly {
+	if all || *strictOnly {
 		variants = append(variants, testutil.StrictVariants(t)...)
 	}
 	// And in the checked mode (SPEC §22.4), natively and through one C compiler:
-	// TestRun has the other one. It is clang where gcc is not here, as on a Mac.
-	if !*strictOnly && !*arm64Only && !*intelOnly {
+	// TestRun has the other one.
+	if all || *checkedOnly {
 		for _, v := range testutil.CheckedVariants(t) {
 			variants = append(variants, v)
 			if !v.Native {
@@ -488,11 +503,16 @@ func TestVaremaraTests(t *testing.T) {
 			}
 		}
 	}
-	// And natively for Linux on arm64, run by the emulator (SPEC §23.5).
-	var arm64 []testutil.Variant
-	if !*strictOnly && !*checkedOnly && !*intelOnly {
-		arm64 = testutil.NativeCrossVariants(t)
+	// And natively for Linux on arm64 and on RISC-V, run by the emulator (SPEC §23.5), and as modules of
+	// WebAssembly (SPEC §23.1).
+	var emulated, wasm []testutil.Variant
+	if all || onlyCross {
+		emulated = testutil.NativeCrossVariants(t, cross...)
 	}
+	if all || *wasmOnly {
+		wasm = testutil.WasmVariants(t)
+	}
+	skips := wasmSkips(t)
 	compiler := testutil.BuildCompiler(t)
 	// The packages run side by side; the group ends when all have.
 	t.Run("packages", func(t *testing.T) {
@@ -501,6 +521,9 @@ func TestVaremaraTests(t *testing.T) {
 			if !mustPass {
 				name = filepath.Base(dir)
 			}
+			if !selected.includes(name) {
+				continue
+			}
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 				if mustPass {
@@ -508,18 +531,18 @@ func TestVaremaraTests(t *testing.T) {
 						t.Log(line)
 					}
 					list := libraryVariants(t, name, dir, variants)
-					if len(arm64) > 0 && (*arm64Only || arm64Packages[name]) {
+					if onlyCross || emulatedPackages[name] {
 						// Over the system calls: the C library is what the other processor tests.
-						for _, v := range libraryVariants(t, name, dir, arm64) {
+						for _, v := range libraryVariants(t, name, dir, emulated) {
 							if v.Native {
 								list = append(list, v)
 							}
 						}
 					}
-					testutil.PassTests(t, compiler, dir, list)
+					testutil.PassTests(t, compiler, dir, selected.filter(name, append(list, wasmTests(name, skips, wasm)...)))
 					return
 				}
-				testutil.RunTests(t, compiler, dir, append(slices.Clone(variants), arm64...), *update)
+				testutil.RunTests(t, compiler, dir, selected.filter(name, slices.Concat(variants, emulated, wasm)), *update)
 			})
 		}
 	})

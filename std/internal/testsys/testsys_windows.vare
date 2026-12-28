@@ -1,0 +1,23 @@
+package testsys
+
+import "unsafe"
+
+// Windows says whether the program is one for Windows.
+const Windows = true
+
+// vet:borrow name
+//
+//vare:import kernel32.dll GetModuleHandleA
+func winGetModuleHandle(name *byte) uintptr
+
+// vet:borrow name
+//
+//vare:import kernel32.dll GetProcAddress
+func winGetProcAddress(module uintptr, name *byte) uintptr
+
+// Wine reports whether a program for Windows runs under Wine, whose differences to
+// Windows some tests leave out: its ntdll.dll has a function that says so.
+func Wine() bool {
+	const library, function = "ntdll.dll\x00", "wine_get_version\x00"
+	return winGetProcAddress(winGetModuleHandle(unsafe.StringData(library)), unsafe.StringData(function)) != 0
+}

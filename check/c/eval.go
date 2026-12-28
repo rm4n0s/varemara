@@ -133,7 +133,7 @@ func (v *evaluator) value(e *expr) value {
 		if !x.typ.address() {
 			v.fail("line %d: asks a %s for NULL", e.line, x.typ)
 		}
-		return value{typ: &ctype{kind: boolKind}, term: t.Compare(x86.Same, x.term, t.Num(0))}
+		return value{typ: &ctype{kind: boolKind}, term: t.Compare(x86.Same, v.m.Number(v.ts.address, x.term), t.Num(0))}
 	case callExpr:
 		return v.help(e)
 	case nameExpr:
@@ -158,7 +158,7 @@ func (v *evaluator) load(o object) value {
 	case typ.kind == structKind:
 		return value{typ: &typ, all: meaning.Whole{Addr: o.addr, Size: v.ts.size(&typ)}}
 	}
-	return value{typ: &typ, term: v.m.Load(typ.basic(), o.addr)}
+	return value{typ: &typ, term: v.m.Load(v.ts.basic(&typ), o.addr)}
 }
 
 // sum is an address and a number of elements. C11 (6.5.6) wants the address to
@@ -213,13 +213,17 @@ func (v *evaluator) cast(e *expr) value {
 func (v *evaluator) converted(x value, to *ctype, line int) value {
 	from := x.typ
 	out := value{typ: to, term: x.term}
+	word := wordKind(v.ts.address.Size())
 	number := func(t *ctype) bool { return t.kind == boolKind || t.signed() || t.unsigned() }
 	switch {
 	case from.kind == structKind || to.kind == structKind || isVoid(to) || to.volatile || to.atomic:
 	case sameType(from, to), from.kind == nullKind && to.address(), from.address() && to.address() && (from.kind == functionKind) == (to.kind == functionKind):
 		return out
-	case from.address() && to.kind == u64Kind, from.kind == u64Kind && to.address():
-		return out // E-4: the number of an address is the address
+	case from.address() && to.kind == word:
+		out.term = v.m.Number(v.ts.address, x.term) // E-4: the number of an address is the address
+		return out
+	case from.kind == word && to.address():
+		return out // E-4
 	case to.kind == boolKind && number(from):
 		out.term = v.m.T.Compare(x86.Same, x.term, v.m.T.Num(0))
 		out.term = v.m.T.Xor(out.term, v.m.T.Num(1))

@@ -71,7 +71,7 @@ const (
 
 func (l *lowerer) reflType() *Struct {
 	return l.runtimeStruct("Refl", []Field{
-		{"Pkg", StringType}, {"Ident", StringType}, {"Flags", Uint8Type}, {"Methods", SliceType}, {"Fields", SliceType}, {"Func", RawPtr}, {"PtrTo", RawPtr}, {"Any", l.itabPairType()}, {"Slice", RawPtr},
+		{"Pkg", l.StringType}, {"Ident", l.StringType}, {"Flags", Uint8Type}, {"Methods", l.SliceType}, {"Fields", l.SliceType}, {"Func", RawPtr}, {"PtrTo", RawPtr}, {"Any", l.itabPairType()}, {"Slice", RawPtr},
 	})
 }
 
@@ -82,15 +82,15 @@ func (l *lowerer) itabPairType() *Struct {
 }
 
 func (l *lowerer) reflMethodType() *Struct {
-	return l.runtimeStruct("ReflMethod", []Field{{"Name", StringType}, {"Pkg", StringType}, {"Typ", RawPtr}, {"Func", RawPtr}, {"Full", RawPtr}, {"Shape", UintType}})
+	return l.runtimeStruct("ReflMethod", []Field{{"Name", l.StringType}, {"Pkg", l.StringType}, {"Typ", RawPtr}, {"Func", RawPtr}, {"Full", RawPtr}, {"Shape", l.UintType}})
 }
 
 func (l *lowerer) reflFieldType() *Struct {
-	return l.runtimeStruct("ReflField", []Field{{"Tag", StringType}, {"Pkg", StringType}})
+	return l.runtimeStruct("ReflField", []Field{{"Tag", l.StringType}, {"Pkg", l.StringType}})
 }
 
 func (l *lowerer) reflFuncType() *Struct {
-	return l.runtimeStruct("ReflFunc", []Field{{"In", SliceType}, {"Out", SliceType}, {"Flags", Uint8Type}, {"Shape", UintType}})
+	return l.runtimeStruct("ReflFunc", []Field{{"In", l.SliceType}, {"Out", l.SliceType}, {"Flags", Uint8Type}, {"Shape", l.UintType}})
 }
 
 // A reflMethod is a method in the table of a description: the element of
@@ -402,8 +402,8 @@ func (l *lowerer) refTable(d *typeDesc, suffix string, arr *Array, list *StaticL
 	table := &Global{Symbol: d.global.Symbol + suffix, Type: arr, Init: list, ReadOnly: true}
 	l.symbols[table.Symbol] = "what reflect reads of a type"
 	l.prog.Globals = append(l.prog.Globals, table)
-	count := intConst(int64(n))
-	return &StaticList{Typ: SliceType, Elems: []Static{&GlobalAddr{Global: table}, count, count}}
+	count := l.intConst(int64(n))
+	return &StaticList{Typ: l.SliceType, Elems: []Static{&GlobalAddr{Global: table}, count, count}}
 }
 
 // writeInterfaceMethods writes the table of the methods of the interface

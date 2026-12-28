@@ -1274,8 +1274,7 @@ func (n *recursiveNode) Free(a mem.Allocator = context.allocator) {
 
 func TestDecodeElementRecursion(t *testing.T) {
 	// Go skips the test with -short and on a builder that has little memory,
-	// and lowers the limit on wasm (maxUnmarshalDepthWasm has no counterpart
-	// here, see PORT.md).
+	// and lowers the limit on wasm, as here (PORT.md).
 	maxDepth := maxUnmarshalDepth
 	tests := []struct {
 		name  string

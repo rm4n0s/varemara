@@ -239,6 +239,7 @@ func TestOIDMarshal(t *testing.T) {
 }
 
 func TestOIDEqualASN1OID(t *testing.T) {
+	maxInt32PlusOne := int64(math.MaxInt32) + 1 // as in Go, where an int may have 32 bits
 	var cases = []struct {
 		oid  OID
 		oid2 asn1.ObjectIdentifier
@@ -265,7 +266,7 @@ func TestOIDEqualASN1OID(t *testing.T) {
 		{oid: oidOf(1, 33, math.MaxInt32), oid2: asn1.ObjectIdentifier{1, 33, math.MaxInt32}, eq: true},
 		{
 			oid:  oidOf(1, 33, math.MaxInt32+1),
-			oid2: asn1.ObjectIdentifier{1, 33, math.MaxInt32 + 1},
+			oid2: asn1.ObjectIdentifier{1, 33, int(maxInt32PlusOne)},
 			eq:   false,
 		},
 

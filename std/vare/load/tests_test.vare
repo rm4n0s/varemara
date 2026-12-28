@@ -87,7 +87,7 @@ func (tr *tree) loadTest(dir, std string) string {
 		}
 	}
 	for _, d := range diags.List() {
-		b.WriteString(cat("\n", strings.ReplaceAll(d.Msg, tr.dir, "$DIR", context.temp)))
+		b.WriteString(cat("\n", tr.short(d.Msg, context.temp)))
 	}
 	if diags.Len() == 0 {
 		for _, p := range program.Packages {

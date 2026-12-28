@@ -10,7 +10,7 @@ The package does not import `os`, which imports it (`os.FileInfo.ModTime`): it r
 
 `go run ./cmd/portcheck time` prints nothing for this package.
 
-The files have Go's names (ending in `.vare`), Go's declarations in Go's order and Go's comments. `sys_unix.go` (the calls of the system that read a file) has no file: `zoneinfo_read.vare` calls the runtime.
+The files have Go's names (ending in `.vare`), Go's declarations in Go's order and Go's comments. `sys_unix.go` (the calls of the system that read a file) has no file: `zoneinfo_read.vare` calls the runtime. `zoneinfo_wasm32.vare` is Go's `zoneinfo_wasip1.go`, for a web page too: the local time of a module of WebAssembly is UTC (Go asks a browser for its zone), and `LoadLocation` looks into the directories of the other systems, which a host may have opened (Go looks nowhere under WASI).
 
 ## Changed
 
@@ -89,7 +89,15 @@ Inside the package the helpers of `Parse` return a bool where Go's return the pl
 | `ParseError`, `ParseError.Error` | the four tags of `Parse` and of `ParseInLocation`; the fields are the metadata `layout`, `value`, `layoutElem`, `valueElem` (and `field`) |
 | `Time.GobEncode`, `Time.GobDecode` | for the package `encoding/gob`, which no step of the plan has; they are `MarshalBinary` and `UnmarshalBinary` |
 
-Go's files for other systems (`sys_windows.go`, `sys_plan9.go`, `zoneinfo_windows.go`, `zoneinfo_plan9.go`, `zoneinfo_js.go`, `zoneinfo_wasip1.go`, `zoneinfo_android.go`, `zoneinfo_ios.go`, `zoneinfo_goroot.go`, `zoneinfo_abbrs_windows.go`, `tzdata/`) are not ported.
+Go's files for other systems (`sys_plan9.go`, `zoneinfo_plan9.go`, `zoneinfo_js.go`, `zoneinfo_android.go`, `zoneinfo_ios.go`, `zoneinfo_goroot.go`, `tzdata/`) are not ported.
+
+## Windows
+
+`zoneinfo_windows.vare` and `zoneinfo_abbrs_windows.vare` are Go's files: the local time zone is what Windows says of this year's rules, for every year, with the abbreviation of Go's table, and `sys_windows.vare` has the numbers of the errors. What differs: Go finds the English name of a zone in the registry, by comparing the names in the language of the system; here `GetDynamicTimeZoneInformation` gives the name of the key, which is that English name.
+
+A zone by its name (`LoadLocation`) comes from the directory of `ZONEINFO` alone, for Windows has no database of zones; Go has the one of its own installation besides. Without the variable every name but `UTC` and `Local` is `UnknownZone`.
+
+The tests that ask for zones by name write the four zones that Go's `testdata` has into a directory first. `TestZonesOfWindows` compares the local time made from the data of Windows with the database.
 
 ## Errors and their tags
 
@@ -160,12 +168,13 @@ Nothing in this package is a loop over many bytes or numbers: a layout and a val
 | `format_test.go` | 30, and 2 fuzz tests | 29 | `TestLoadLocationZipFile` (the zip file). The seeds and the bodies of the two fuzz tests are the tests `TestFormatRFC3339Seeds` and `TestParseRFC3339Seeds`, with 10,000 generated inputs each |
 | `zoneinfo_test.go` | 14 | 14 | |
 | `zoneinfo_unix_test.go` | 1 | 1 | |
+| `zoneinfo_windows_test.go` | 3 | 2 | `TestToEnglishName` (the registry is not asked, above) |
 | `mono_test.go` | 5 | 5 | |
 | `sleep_test.go` | 24 | 21 | `TestZeroTimerResetPanics` and `TestZeroTimerStopPanics` recover a panic: they are the programs `testdata/run/11.17-zero-timer-reset` and `11.17-zero-timer-stop`. `TestIssue5745` calls `Stop` on a nil `*Timer`: a nil pointer is not defined here (SPEC §7.1). The 10 benchmarks |
 | `tick_test.go` | 12 | 8 | `TestNewTickerLtZeroDuration` and `TestTickerResetLtZeroDuration` recover a panic: the programs `11.17-ticker-zero` and `11.17-ticker-reset-zero`. `TestLongAdjustTimers` (the timer heaps of Go's scheduler) and `TestTimerGC` (the collector). The 3 benchmarks |
 | `export_test.go`, `internal_test.go` | | | what is left of them is `export_test.vare`: the functions that change the state of the package for a test |
 | `example_test.go` | 46 examples | | example tests are not ported; the program `testdata/run/11.17-time` uses the same functions |
-| `tzdata_test.go`, `linkname_test.go`, the files for Android and Windows | | | the embedded database, linknames, other systems |
+| `tzdata_test.go`, `linkname_test.go`, the files for Android | | | the embedded database, linknames, other systems |
 
 Added, 20 tests (two of them in `varemara_outcomes_test.vare`: that a sleep, a timer and a ticker grow nothing, and that a function of `AfterFunc` grows on the tree of the function that called it):
 

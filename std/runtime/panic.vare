@@ -36,7 +36,7 @@ type Panic struct {
 	Message string // what panic was called with, or a text of the runtime; bytes of the program, no copy
 	File    string // the source file, as a trace names it
 	Line    int
-	A, B, C int // the numbers of a check: Kind says what they are
+	A, B, C panicNumber // the numbers of a check: Kind says what they are
 
 	have, want string // the names of the types in the message of PanicAssert and of PanicUncomparable
 	route      *Frame // the innermost step of the route of the moment
@@ -148,9 +148,9 @@ func panicCall(msg string, place int) { raise(newPanic(PanicCall, msg), place) }
 // panicCheck ends the program for a mistake that a check found (SPEC §7.1, §11.5).
 // check is the kind of the panic, and the number of the statement above its lowest 8
 // bits. a, b and c are what the message shows.
-func panicCheck(check int32, a, b, c int) {
+func panicCheck(check int32, a, b, c int64) {
 	p := newPanic(PanicKind(check&0xff), "")
-	p.A, p.B, p.C = a, b, c
+	p.A, p.B, p.C = panicNumber(a), panicNumber(b), panicNumber(c)
 	p.Message = checkMessage(p.Kind)
 	raise(p, int(uint32(check)>>8))
 }
@@ -236,34 +236,34 @@ func (p *Panic) writeText(w *panicWriter) {
 	switch p.Kind {
 	case PanicIndex:
 		w.text(" [")
-		w.number(p.A)
+		w.number(int64(p.A))
 		w.text("] with length ")
-		w.number(p.B)
+		w.number(int64(p.B))
 	case PanicUintIndex:
 		w.text(" [")
-		w.unsigned(uint(p.A))
+		w.unsigned(uint64(p.A))
 		w.text("] with length ")
-		w.number(p.B)
+		w.number(int64(p.B))
 	case PanicSlice, PanicStringSlice, PanicSliceMax:
 		w.text(" [")
 		if p.Kind == PanicSliceMax {
 			w.text(":")
 		}
-		w.number(p.A)
+		w.number(int64(p.A))
 		w.text(":")
-		w.number(p.B)
+		w.number(int64(p.B))
 		if p.Kind == PanicStringSlice {
 			w.text("] with length ")
 		} else {
 			w.text("] with capacity ")
 		}
-		w.number(p.C)
+		w.number(int64(p.C))
 	case PanicShift:
 		w.text(" ")
-		w.number(p.A)
+		w.number(int64(p.A))
 	case PanicMake:
 		w.text(" ")
-		w.number(p.A)
+		w.number(int64(p.A))
 		w.text(" out of range")
 	case PanicAssert:
 		w.text(": ")
@@ -334,18 +334,18 @@ func (w *panicWriter) flush() {
 }
 
 // number writes v in base 10.
-func (w *panicWriter) number(v int) {
+func (w *panicWriter) number(v int64) {
 	if v < 0 {
 		w.text("-")
-		w.unsigned(-uint(v))
+		w.unsigned(-uint64(v))
 		return
 	}
-	w.unsigned(uint(v))
+	w.unsigned(uint64(v))
 }
 
 // unsigned writes v in base 10.
-func (w *panicWriter) unsigned(v uint) {
+func (w *panicWriter) unsigned(v uint64) {
 	var buf [21]byte
-	i := formatUint(&buf, uint64(v))
+	i := formatUint(&buf, v)
 	w.text(unsafe.String(&buf[i], 21-i))
 }

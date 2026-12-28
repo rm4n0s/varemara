@@ -130,6 +130,58 @@ func smallNumber(s string) (int, bool) {
 	return n, true
 }
 
+// importedDecl checks the declaration of obj, a function with the directive
+// dir, "//vare:import <module> <name>": a function that the host gives a module
+// of WebAssembly, or one of a library of Windows (SPEC §14.6). It has the rules
+// of a function of C, and is for those targets alone.
+func (check *Checker) importedDecl(obj *Func, fdecl *ast.FuncDecl, sig *Signature, dir *ast.Directive) {
+	at := fdecl.Name.Pos()
+	obj.extern = obj.name // it is declared somewhere else, whatever is wrong with the line
+	library := strings.HasPrefix(check.conf.Target, "windows/")
+	if !library && !strings.HasPrefix(check.conf.Target, "wasip1/") && !strings.HasPrefix(check.conf.Target, "js/") {
+		check.errorf(at, "the function %s has //vare:import, which is for a target of WebAssembly or of Windows: a function of C has //vare:extern (SPEC §14.6)", obj.name)
+		return
+	}
+	switch words := strings.Fields(dir.Args); {
+	case len(words) != 2:
+		check.errorf(at, "//vare:import takes a module and the name of the function in it; found %d words", len(words))
+	case library && !isLibraryName(words[0]):
+		check.errorf(at, "//vare:import %s: a library of Windows has the name of its file, in small letters and with .dll, as in kernel32.dll", words[0])
+	case !isCName(words[1]):
+		check.errorf(at, "//vare:import %s %s: %s is not a name of C", words[0], words[1], words[1])
+	default:
+		obj.module, obj.extern = words[0], words[1]
+	}
+	if fdecl.Recv != nil {
+		check.errorf(at, "the method %s cannot have //vare:import: a function of a module is no method", obj.name)
+	}
+	if fdecl.Body != nil {
+		check.errorf(at, "the function %s has //vare:import and a body: a function of a module is written there, not here", obj.name)
+	}
+	if sig.cant {
+		check.errorf(at, "the //vare:import function %s cannot fail: the function that calls it turns what the system reports into fail (SPEC §14.6)", obj.name)
+	}
+	if sig.variadic {
+		check.errorf(at, "the //vare:import function %s has a ... parameter: a function of a module has a fixed number of them (SPEC §14.6)", obj.name)
+	}
+	check.cSignature(obj, fdecl, sig, "import")
+}
+
+// isLibraryName reports whether s is the name of the file of a library of
+// Windows as //vare:import takes it: small letters, so that one library has one
+// name.
+func isLibraryName(s string) bool {
+	base, ok := strings.CutSuffix(s, ".dll")
+	for _, r := range base {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '_', r == '-', r == '.':
+		default:
+			return false
+		}
+	}
+	return ok && base != ""
+}
+
 // exportDecl checks the declaration of obj, a function with the directive
 // dir, "//vare:export [name]": one that C, assembly or the start of a machine
 // calls by that name (SPEC §13.2).

@@ -20,7 +20,8 @@ func lookIn(there ...string) func(string) (string, error) {
 	}
 }
 
-// TestCrossArgs has what each C compiler gets in every call of a build for linux/arm64.
+// TestCrossArgs has what each C compiler gets in every call of a build for linux/arm64,
+// and for RISC-V.
 // covers c: VR-3304
 func TestCrossArgs(t *testing.T) {
 	for _, tt := range []struct {
@@ -38,9 +39,13 @@ func TestCrossArgs(t *testing.T) {
 		{"a cross compiler and the variable", "aarch64-linux-gnu-gcc", "/arm", "", nil, ""},
 		{"a cross compiler and -sysroot", "aarch64-linux-gnu-gcc", "/arm", "/arm", nil, "--sysroot=/arm"},
 	} {
-		if got := strings.Join(crossArgs(tt.cc, tt.sysroot, tt.asked, lookIn(tt.there...)), " "); got != tt.want {
+		if got := strings.Join(crossArgs("aarch64-linux-gnu", tt.cc, tt.sysroot, tt.asked, lookIn(tt.there...)), " "); got != tt.want {
 			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)
 		}
+	}
+	got := strings.Join(crossArgs("riscv64-linux-gnu", "clang", "/risc", "", lookIn("riscv64-linux-gnu-ld")), " ")
+	if want := "--target=riscv64-linux-gnu --sysroot=/risc"; got != want {
+		t.Errorf("clang with a linker for RISC-V: %q, want %q", got, want)
 	}
 }
 
@@ -77,7 +82,7 @@ func TestCompilerOfABuild(t *testing.T) {
 			t.Errorf("%v does not name %s", err, name)
 		}
 	}
-	meta = wantError(t, build(Options{CC: other}), TagWrongCompiler, "Build->Options.compiler.WrongCompiler")
+	meta = wantError(t, build(Options{CC: other}), TagWrongCompiler, "Build->Options.compiler->Compiler.writesFor.WrongCompiler")
 	if meta["cc"] != other || !strings.Contains(meta["output"].(string), "another processor") {
 		t.Errorf("the metadata is %v", meta)
 	}
@@ -98,6 +103,23 @@ func TestCompilerOfABuild(t *testing.T) {
 		if err != nil || filepath.Base(cc.Path) != "clang" || !slices.Contains(cc.Args, "--sysroot="+tt.want) || cc.Args[0] != "--target=aarch64-linux-gnu" {
 			t.Errorf("the compiler with -sysroot %q is %v, %v", tt.flag, cc, err)
 		}
+	}
+	// For RISC-V there is another variable, another name of the target, and another
+	// question to a compiler, which one for 32 bits answers with no.
+	t.Setenv(SysrootVariableRISCV64, "/risc")
+	risc := targetOf(riscvTarget, "")
+	if cc, err := (&Options{}).compiler(risc); err != nil || cc.Args[0] != "--target=riscv64-linux-gnu" || cc.Args[1] != "--sysroot=/risc" {
+		t.Errorf("the compiler for RISC-V is %v, %v", cc, err)
+	}
+	small := filepath.Join(dir, "clang-32")
+	if err := os.WriteFile(small, []byte("#!/bin/sh\nshift\nexec clang --target=riscv32-linux-gnu \"$@\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_, err := (&Options{CC: small}).compiler(risc)
+	wantError(t, err, TagWrongCompiler, "Options.compiler->Compiler.writesFor.WrongCompiler")
+	t.Setenv(SysrootVariableRISCV64, "")
+	if _, err := (&Options{}).compiler(risc); err == nil || !strings.Contains(err.Error(), SysrootVariableRISCV64) {
+		t.Errorf("a build for RISC-V without a sysroot: %v", err)
 	}
 	// The variable is for that target alone, and a build for this machine does not ask it.
 	if dir := (&Options{}).sysroot(targetOf("android/arm64", "")); dir != "" {
@@ -132,9 +154,15 @@ func TestFindRunner(t *testing.T) {
 			command: "/usr/bin/qemu-aarch64-static", env: "VAREMARA_EMULATOR=qemu-aarch64-static QEMU_LD_PREFIX=/arm"},
 		{name: "with the variable", target: crossTarget, variable: "/arm", there: []string{"qemu-aarch64-static"},
 			command: "/usr/bin/qemu-aarch64-static", env: "VAREMARA_EMULATOR=qemu-aarch64-static QEMU_LD_PREFIX=/arm"},
+		{name: "the emulator for RISC-V", target: riscvTarget, variable: "/arm", there: []string{"qemu-aarch64-static", "qemu-riscv64-static"},
+			command: "/usr/bin/qemu-riscv64-static", env: "VAREMARA_EMULATOR=qemu-riscv64-static"},
 		{name: "a command for another machine", target: crossTarget, exec: "ssh board", there: []string{"qemu-aarch64-static"}, command: "ssh board"},
 		{name: "no emulator", target: crossTarget, wantTag: TagNoRunner, wantMessage: "cannot run a program for linux/arm64 on this machine: give -exec"},
 		{name: "a system without one", target: "android/arm64", there: []string{"qemu-aarch64-static"}, wantTag: TagNoRunner, wantMessage: "cannot run a program for android/arm64 on this machine: give -exec"},
+		{name: "a module", target: TargetWasi, there: []string{"node", "wasmtime"}, command: "/usr/bin/wasmtime run --dir=. -S inherit-env=y"},
+		{name: "a module in node", target: TargetWasi, there: []string{"node"}, command: "/usr/bin/node --no-warnings --stack-size=4000 --input-type=module --eval " + wasiScript + " --"},
+		{name: "a module and a command", target: TargetWasi, exec: "wasmer run", there: []string{"node"}, command: "wasmer run"},
+		{name: "nothing for a module", target: TargetWasi, wantTag: TagNoRunner, wantMessage: "cannot run a program for wasip1/wasm32 on this machine: give -exec"},
 		{name: "no target", target: "plan9/mips", wantTag: TagUnknownTarget, wantMessage: "there is no such target"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -157,10 +185,35 @@ func TestFindRunner(t *testing.T) {
 			if strings.Join(r.Command, " ") != tt.command || strings.Join(r.Env, " ") != tt.env {
 				t.Errorf("the runner is %q with %q, want %q with %q", r.Command, r.Env, tt.command, tt.env)
 			}
-			want := append(strings.Fields(tt.command), "/tmp/app", "a", "b c")
+			want := append(slices.Clone(r.Command), "/tmp/app", "a", "b c")
 			if got := r.Start("/tmp/app", "a", "b c").Args; !slices.Equal(got, want) {
 				t.Errorf("the program is started with %q, want %q", got, want)
 			}
 		})
+	}
+}
+
+// TestRunnerOpens: what runs a module is told which directories the module may open files
+// in; a program that opens its files itself needs nothing.
+//
+// covers c: VR-3379
+func TestRunnerOpens(t *testing.T) {
+	for _, tt := range []struct {
+		target, there string
+		command, env  []string // what comes in addition
+	}{
+		{"", "", nil, nil},
+		{crossTarget, "qemu-aarch64-static", nil, nil},
+		{TargetWasi, "wasmtime", []string{"--dir=/a", "--dir=/b c"}, nil},
+		{TargetWasi, "node", nil, []string{"VAREMARA_WASI_DIRS=/a:/b c"}},
+	} {
+		r, err := (&Options{Target: tt.target}).FindRunner("", lookIn(tt.there))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := r.Opens("/a", "", "relative", "/b c")
+		if !slices.Equal(got.Command, append(slices.Clone(r.Command), tt.command...)) || !slices.Equal(got.Env, append(slices.Clone(r.Env), tt.env...)) {
+			t.Errorf("%s with %s: %q and %q", tt.target, tt.there, got.Command, got.Env)
+		}
 	}
 }

@@ -1,0 +1,5 @@
+section .text: 36 bytes, align 16, code
+  0000  93 08 05 00 13 85 05 00 93 05 06 00 13 86 06 00
+  0010  93 06 07 00 13 87 07 00 93 07 08 00 73 00 00 00
+  0020  67 80 00 00
+symbol raw_syscall6: .text+0x0, size 36, global

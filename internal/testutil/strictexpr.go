@@ -141,6 +141,17 @@ var cNames = map[string]*cType{
 	"pthread_attr_setstacksize":   {kind: cFunction, elem: int32Type, params: []*cType{pointerType, uint64Type}},
 	"pthread_attr_destroy":        {kind: cFunction, elem: int32Type, params: []*cType{pointerType}},
 	"pthread_create":              {kind: cFunction, elem: int32Type, params: []*cType{pointerType, pointerType, pointerType, pointerType}},
+
+	// The instructions for the memory of a module of WebAssembly, where a size has 32 bits.
+	"__builtin_wasm_memory_grow": {kind: cFunction, elem: uint32Type, params: []*cType{int32Type, uint32Type}},
+	"__builtin_memmove":          {kind: cFunction, elem: pointerType, params: []*cType{pointerType, pointerType, uint32Type}},
+	"__builtin_memset":           {kind: cFunction, elem: pointerType, params: []*cType{pointerType, int32Type, uint32Type}},
+}
+
+// WasmInstructions are the functions of clang that the C of a module of WebAssembly
+// calls (E-22): each is an instruction, and none is a function of a library (SC-11).
+func WasmInstructions() []string {
+	return []string{"__builtin_wasm_memory_grow", "__builtin_memmove", "__builtin_memset"}
 }
 
 // cConstants are the macros of <stdint.h> that give a number its type.

@@ -1,0 +1,17 @@
+//vare:build !riscv64
+
+package runtime
+
+import "unsafe"
+
+// osProfRead copies n bytes from the address addr of the process pid into dst,
+// and reports whether it could: an address that is not there gives false and
+// nothing else (the system call process_vm_readv answers with an error number,
+// where a plain read would be a signal). It is made of one system call and
+// nothing else, so the handler of a signal may call it.
+func osProfRead(pid int, addr uintptr, dst unsafe.Pointer, n uintptr) bool {
+	local := iovec{base: uintptr(dst), len: n}
+	remote := iovec{base: addr, len: n}
+	r := rawSyscall(SYS_process_vm_readv, uintptr(pid), uintptr(unsafe.Pointer(&local)), 1, uintptr(unsafe.Pointer(&remote)), 1, 0)
+	return r == int(n)
+}

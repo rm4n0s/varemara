@@ -172,6 +172,7 @@ func TestChainsAndBlocksTooDeep(t *testing.T) {
 		b.WriteString(strings.Repeat("{{end}}", n))
 		return b.String()
 	}
+	below := maxControlDepth * 9 / 10
 	for _, tt := range []struct {
 		name string
 		text func(n int, word string) string
@@ -182,9 +183,9 @@ func TestChainsAndBlocksTooDeep(t *testing.T) {
 		{"block", blocks, ""},
 		{"block with a text", blocks, "text"},
 	} {
-		if _, err := New("deep").Parse(tt.text(900, tt.word), "", "", make(map[string]*Tree)); err != nil {
+		if _, err := New("deep").Parse(tt.text(below, tt.word), "", "", make(map[string]*Tree)); err != nil {
 			msg, _ := err.String("text")
-			t.Errorf("%s: 900 levels: %q", tt.name, msg)
+			t.Errorf("%s: %d levels: %q", tt.name, below, msg)
 		}
 		_, err := New("deep").Parse(tt.text(20000, tt.word), "", "", make(map[string]*Tree))
 		if err == nil || !err.HasRoute(Tree.Parse.Syntax) {

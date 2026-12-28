@@ -47,13 +47,13 @@ func (l *lowerer) makeDynamic(e *ast.CallExpr, dyn *types.Dynamic, pair bool) []
 		kinds[len(kinds)-1] = l.allocatorType()
 	}
 	ops := l.operands(e.Args[1:], kinds)
-	n := Expr(intConst(0))
+	n := Expr(l.intConst(0))
 	if len(rest) > 0 {
-		n = l.reuse(l.toInt(ops[0]))
+		n = l.length(ops[0])
 	}
 	c := n
 	if len(rest) == 2 {
-		c = l.reuse(l.toInt(ops[1]))
+		c = l.length(ops[1])
 	}
 	var a Expr
 	if arg != nil {
@@ -67,8 +67,8 @@ func (l *lowerer) makeDynamic(e *ast.CallExpr, dyn *types.Dynamic, pair bool) []
 	if pair {
 		name = "tryMakeSlice"
 	}
-	fn := l.runtimeFunc(name, RawPtr, InterfaceType, UintType, UintType, IntType, IntType)
-	p := l.callRuntime(fn, a, uintConst(Sizeof(elem)), uintConst(Alignof(elem)), n, c)
+	fn := l.runtimeFunc(name, RawPtr, l.InterfaceType, l.UintType, l.UintType, l.IntType, l.IntType)
+	p := l.callRuntime(fn, a, l.uintConst(l.SizeOf(elem)), l.uintConst(l.AlignOf(elem)), n, c)
 
 	made := l.newLocal("t", l.dynamicOf(dyn.Elem()))
 	mp := &LocalRef{Local: made}
@@ -115,7 +115,7 @@ func (l *lowerer) appendStmt(lhs ast.Expr, call *ast.CallExpr) {
 		return
 	}
 	elem := l.typ(dyn.Elem())
-	size, align := uintConst(Sizeof(elem)), uintConst(Alignof(elem))
+	size, align := l.uintConst(l.SizeOf(elem)), l.uintConst(l.AlignOf(elem))
 	rest := call.Args[1:]
 	// The array: a variable, or the element of a map, which is looked up
 	// when the values are worked out, since they may change the map.
@@ -143,7 +143,7 @@ func (l *lowerer) appendStmt(lhs ast.Expr, call *ast.CallExpr) {
 		if isString(l.typeOf(rest[0])) {
 			data = &Convert{To: RawPtr, X: data}
 		}
-		fn := l.runtimeFunc("appendSlice", nil, RawPtr, RawPtr, IntType, UintType, UintType)
+		fn := l.runtimeFunc("appendSlice", nil, RawPtr, RawPtr, l.IntType, l.UintType, l.UintType)
 		l.callRuntime(fn, addr, data, &Load{X: &FieldOf{X: src, Index: 1}}, size, align)
 		return
 	}
@@ -160,17 +160,17 @@ func (l *lowerer) appendStmt(lhs ast.Expr, call *ast.CallExpr) {
 		values[i] = l.settle(values[i])
 	}
 	place, addr := array()
-	k := intConst(int64(len(values)))
+	k := l.intConst(int64(len(values)))
 	length := &FieldOf{X: place, Index: dynLen}
 	grow := l.block(func() {
-		l.callRuntime(l.runtimeFunc("growDynamic", nil, RawPtr, IntType, UintType, UintType), addr, k, size, align)
+		l.callRuntime(l.runtimeFunc("growDynamic", nil, RawPtr, l.IntType, l.UintType, l.UintType), addr, k, size, align)
 	})
 	full := &Binary{Op: Gt, X: &Binary{Op: Add, X: &Load{X: length}, Y: k}, Y: &Load{X: &FieldOf{X: place, Index: dynCap}}}
 	l.emit(&If{At: l.pos, Cond: full, Then: grow})
 	for i, v := range values {
 		at := Expr(&Load{X: length})
 		if i > 0 {
-			at = &Binary{Op: Add, X: at, Y: intConst(int64(i))}
+			at = &Binary{Op: Add, X: at, Y: l.intConst(int64(i))}
 		}
 		l.assign(l.elemPlace(&Load{X: &FieldOf{X: place, Index: dynData}}, elem, at), v)
 	}
@@ -199,14 +199,15 @@ func (l *lowerer) lengthStmt(lhs, rhs ast.Expr) bool {
 			place = l.settlePlace(place)
 		}
 	}
-	n := l.reuse(l.toInt(l.expr(s.High)))
+	n, shown := l.asBound(l.expr(s.High))
+	n = l.reuse(n)
 	if slot != nil {
 		place = &Deref{Ptr: l.temp(&AddrOf{X: slot.place()})}
 	}
 	if !l.opts.NoBoundsCheck && !l.neverAbove(n) {
 		capacity := l.reuse(&Load{X: &FieldOf{X: place, Index: dynCap}})
 		l.emit(&If{At: l.pos, Cond: &Binary{Op: Gt, X: l.toUint(n), Y: l.toUint(capacity)}, Then: []Stmt{
-			&Panic{At: l.pos, Kind: SliceOutOfRange, Args: []Expr{intConst(0), n, capacity}},
+			&Panic{At: l.pos, Kind: SliceOutOfRange, Args: []Expr{l.intConst(0), orShown(n, shown), capacity}},
 		}})
 	}
 	l.assign(&FieldOf{X: place, Index: dynLen}, n)

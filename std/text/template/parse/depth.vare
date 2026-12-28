@@ -1,0 +1,9 @@
+//vare:build !wasm32
+
+package parse
+
+// The values of maxStackDepth and maxControlDepth.
+const (
+	stackDepthLimit   = 1000
+	controlDepthLimit = 1000
+)

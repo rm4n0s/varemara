@@ -8675,6 +8675,8 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 
 **Update on 2026-12-25 (step 50.1).** `TestTwoProcessors` passed on the Mac. The pinned `testdata/repro/linux.sha256` from step 49.4 is still missing, so the Linux-to-Mac comparison and step 50.1 remain open. The local `codex/macos-integration` branch holds the macOS work in progress.
 
+**Update on 2026-12-28 (step 50.1).** The manifest from M49.4 names `fbee6bdb`. Before merging M46–M49 and M65, I built that commit on darwin/arm64. The 27 arm64 and 27 RISC-V Linux programs matched directly. The pinned compiler refused linux/amd64 as a cross target. With a temporary Go overlay setting only `hostTarget()` to `linux/amd64`, the other 27 programs also matched. The comparison used the pinned hash script with its empty flags array quoted for Bash 3.2 and omitted the three C-dependent cases per target listed in the manifest.
+
 **If you choose otherwise.** `scripts/repro-hashes.sh` and a commit of the file, at any time.
 
 ## 1292. How the changes of the generator for arm64 were run (2026-12-24, step 36.8)
@@ -8690,3 +8692,307 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 **The question.** The macOS run of `TestVaremaraTests/packages/tools/play/clang` reaches `TestRun`. The shell refuses `ulimit -v`, which adds a diagnostic before ordinary program output. The program that allocates 1 GB succeeds, so this run cannot certify the playground's memory limit.
 
 **What I chose.** Keep this failure open. Step 51.4 already records the Darwin limit behavior and covers the playground port. The C backend, socket fix and standard library of M50 have their own results, and the host suite still requires a clean run before release.
+
+## 1311. A word of 32 bits: what the numbers are, and where the runtime differs (2026-12-23, step 46.1)
+
+**The question.** The step says that the sizes come from the target. It leaves open how large a type may be, what an index does that no `int` holds, and what happens where the runtime has words and numbers of 64 bits in one block.
+
+**What I chose.**
+- **An `int64` and a `float64` stand at a multiple of 8 for both words,** as C has them for WebAssembly (the 4 of C on 32-bit x86 is that system's own). The structs of the tests that have no word in them are the same for both.
+- **The largest type of a word of 32 bits has 2^31-1 bytes** (`types.Sizes.MaxSize`), and that of 64 bits the 2^50 that Go has. A size, and the distance of two places in a value, are numbers of the type `int` in the lowered form and in `len`; C knows no larger object there either, since a difference of two pointers is an `int32_t`. The check that refuses a larger type (QUESTIONS 954) asks for the number of the target.
+- **The numbers of a check in a `runtime.Panic`** (`A`, `B` and `C`, for a panic handler) are of the type `int64` there and stay an `int` for 64 bits: an index of 64 bits fits no `int` of 32. A handler that has to build for both words converts them.
+- **An index, a bound or a length that an `int` does not hold is checked as it is.** Go does so too. The lowering makes the smallest `int` of such a number, which every check refuses, and the message gets the number itself: `index out of range [8589934593] with length 3`, the same for both words. The count of a shift that has 64 bits stays one of 64 bits.
+- **The numbers of a panic and those of `print` go to the runtime as 64 bits,** and so does every hash, whatever the word is.
+- **`ErrorRecord`, `Step` and `Place` are in `words64.vare` and `words32.vare`.** The values of an error, which have a number of 64 bits, stand behind them in one block, and 3 or 5 words of 4 bytes are no multiple of 8. A field without a size makes each a multiple of 8 for 32 bits. One text for both words would have put that field into the C of every program for 64 bits.
+- **The two counts of `mem.Tracking` stay in one field** (QUESTIONS 496), which has 64 bits for both words; its type is `int` for 64 bits and `int64` for 32, since its name stands in the descriptions of the type. `Evicted()` and `Reused()` stop at the largest `int`.
+- **A map has at most 2^28 places for a word of 32 bits,** in place of 2^32: the numbers of those places alone are 2 GB. A recording may name the tick 2^30 there, in place of 2^62 (`destiny`).
+- **The file of the lowered form gets the line `word 32`** for such a program, and nothing for one of 64 bits.
+
+**If you choose otherwise.** `internal/types/sizes.go` and `internal/lower/layout.go` have the numbers, `asBound` in `internal/lower/rules.go` the indexes.
+
+## 1312. The first target of WebAssembly: what the layer does where WASI has no word for it (2026-12-23, step 46.2)
+
+**The question.** The step names the functions of the host and the runner. It leaves open what a program sees where WASI preview 1 has no such thing: a current directory, permissions, an owner, a second thread.
+
+**What I chose.**
+- **The current directory is the one of the variable `PWD`,** which the runner sets, and the directory that the host opened with the name `.` stands for it. The runtime makes an absolute path of every path and looks for the directory of the host with the longest name that it starts with. A path that no directory has is `NotExist` and not `Permission`: for the program it is not there.
+- **The numbers of the errors are those of WASI,** which the package `syscall` of Go has for the target too; their texts are those of Linux, so that a program prints the same.
+- **`exec.Cmd.Start` fails with `Unsupported`,** as the step says. A socket, a pipe, a signal and a process are refused with `ENOSYS`, which their packages turn into the tag that they have.
+- **A lock that is held, a wait without another thread, and the end of all timers are a panic.** The one thread would sleep for ever, and a module in a web page would stop the page.
+- **The heap is the runtime's own over `memory.grow`,** in steps of 64 KB, the page of a module. A module gives no memory back to its host, so what is freed stays in the heap. The last page of the 4 GB is never asked for: no block ends at the address 0.
+- **The script for `node` goes in with `--eval`** and not as a file in the cache: nothing has to be written to run a program, and two compilers cannot fight for the file.
+- **`-checked` is refused** (`NotImplemented`): the validator reads the lowered form of a program with words of 64 bits. To know those of 32 it would need its own table of the layouts for them (`check/`).
+- **A program is built by a clang and by nothing else.** `-cc` may name another clang; the variable `CC` is not asked, since it names the compiler of this machine.
+- **A module has the instructions for vectors of 128 bits** (`-msimd128`), so that the vectors of a program and of the library are vectors there too (O28). Browsers and runtimes have had them since 2023. With `-no-simd` the module has none, for a host that is older.
+- **The function `__multi3` stands in the C of a module.** With `-release` clang sees the product of two numbers of 64 bits in the steps of `bits.Mul64`, and calls a function of its library for it, which a module is not linked with. EXCEPTIONS E-22 names it.
+- **node gets `--stack-size=4000`.** Without it node stops a program that calls itself often before the 1 MB of the module is used.
+- **The local time is UTC.** `time.LoadLocation` looks into the directories that other systems have for the zones, which a host may have opened (Go looks nowhere under WASI).
+- **What a system says of a wrong path is made of what the host says.** A host answers a call below a file, and the reading of a directory, with "the rights are missing"; the runtime asks what the descriptor is and returns `ENOTDIR` or `EISDIR`. It refuses to remove `.` and `..`, which a host makes short by their text, and would then remove the directory itself.
+- **`O_NOFOLLOW` and `O_EXCL` ask for the kind of the file first.** node follows a link in spite of the flags, and an `os.Root` is made of not following one. Between the question and the opening another program could put a link there; a host that heeds the flags has no such gap.
+- **A file of the runtime for memory that a sanitizer watches is called `poison_sys.vare` now** (it was `poison_sys_linux.vare`): it has nothing of Linux in it, and the new target needs the same.
+- **A directory entry whose number is 0 gets the number 1.** node gives 0 for every entry, and a reader of directories takes 0 for an entry that was removed.
+
+**Found on the way.** Nothing in commit c9dd95d6 (the directive `//vare:import`) had to change.
+
+**If you choose otherwise.** `std/runtime/os_sys_wasip1.vare` has the host, the files `std/runtime/*_sys_wasm32.vare` what no module has, `internal/build/wasm.go` the build and the runner.
+
+## 1313. The tests of a module, each in a program of its own (2026-12-23, step 46.3)
+
+**The question.** The step says that `varemara test` starts the module once for each test and puts the report together. It leaves open how the two talk, what a test with cases does, and how the tests of the library that need a thread are left out.
+
+**What I chose.**
+- **The program has two more arguments,** which every target knows: `-list-tests` writes the names, and `-one n` runs the test with the number n. The output of a run ends with a line that starts with a byte 0 and says `passed` or `failed`, and which tags of the ledger have no mark yet; the command takes the line away. A test that ends its program itself, or with a panic, leaves no such line, and nothing runs after it, as elsewhere. The numbers and not the names choose a test, since a package and its outer test package can have a test of the same name. A run whose test ended at once has the exit code 3.
+- **A case that ends at once ends its whole test.** The function that called `t.Run` cannot go on, since the way back to it is the jump that a module does not have. The report has what the test and its cases said until then, and the test has failed, which is what counts; cases that would have come after are not there. To go on, the command would have to start the test again and leave the case out, and what the cases before it did would be done twice.
+- **What needs all the tests in one program is refused** for these targets with the tag `NotAlone`: `-bench`, `-cpuprofile`, `-memprofile`, `-cover`, `-coverprofile`, `-evidence` and `-fuzz`.
+- **A test may open files below the root of its module, the directory for temporary files, the library and the time zones of the system.** `varemara run` opens the current directory alone, as the step says for the runner.
+- **`varemara test` has a new flag, `-skip names`,** for every target. The list of the tests of the library that need a thread names single tests, and there was no way to leave one out. Go has the flag too, with a pattern; here it is a list of whole names, as `-run` is a text here and no pattern.
+- **The packages of the library are tested with `-release`** as modules, and without the ledger. Some of their tests take minutes without the optimizer, and clang calls its own library in optimized code only (QUESTIONS 1312). A tag can be one that a word of 32 bits never makes (`checkPublicKey.ExponentTooLarge` of `crypto/internal/rsa`), so the ledger is asked where it can be complete.
+- **What calls itself for each level of a text has a lower limit in a module,** since the stack has 1 MB and not 8 (it had until QUESTIONS 1316; the engine still has no more), and a stack that overflows ends the module, where the limit gives an error: JSON 1000 levels (10000 elsewhere), XML 60 when it is read and 125 when it is written (200 and 500), a template 150 parentheses, 250 control structures and 500 nodes in one another (1000, 1000, 3000), a regular expression 250 (1000), a pattern of `Glob` 1000 (10000), the parser in Varemara 250 and its printer 62 (2000 and 500). Each is a pair of files, `depth.vare` and `depth_wasm32.vare`. They were measured with the stack that node has without a flag, in a build without the optimizer.
+- **The compiler of regular expressions was split into smaller functions** for every target: `x{0,1000}` is 2000 calls in one another, for which a module had no room.
+- **A GIF whose frame has more pixels than an `int` of 32 bits counts is a panic,** as in Go (`image.NewPaletted`). A program that reads pictures from outside in a module should ask `DecodeConfig` first. An error in place of the panic would be a difference from Go for every target.
+- **What the list leaves out** is, besides threads, programs and sockets: tests that need permissions or owners, links to an absolute path, a path longer than node takes, `/dev/null` and its like, or files that are not below the library; tests that count the bytes of an `int` or of a slice with 64 bits; and tests that go deeper than the stack. Each line has the reason.
+- **Tests with a constant that an `int` of 32 bits does not hold were changed, not left out.** Where the number is the point of the test (a length of 2^32), the test does nothing with 32 bits, as Go's tests do; elsewhere the number is smaller, or has the type `int64`.
+
+**If you choose otherwise.** `std/testing/one.vare` and `cmd/varemara/testalone.go` are the two sides, `internal/e2e/testdata/wasm-skip.txt` is the list.
+
+## 1314. A module in a web page (2026-12-23, step 46.4)
+
+**The question.** The step gives the page four functions and says that everything else of the layer fails with `Unsupported`. It leaves open what a program sees of that, what `time.Sleep` does, which form a library has, and how the page hands a string over.
+
+**What I chose.**
+- **What a page does not have is refused with the error number `ENOSYS`,** as a socket is under WASI, and the packages make of it the tag that they have for a call that the system refuses: `os.Open` fails with `OpenFile.Failed`. A tag `Unsupported` of its own in every function of `os` would be one more word in each list `cant`, for every target, and only this one could make it. `exec.Cmd.Start` has the tag, as under WASI.
+- **`time.Sleep` works until the time has passed.** The page has one thread, and a function of a module cannot be left and entered again. A program that sleeps long belongs into a worker, as in the playground.
+- **`os.Args` is the name `js` alone,** and the environment is empty: the page has neither.
+- **A library is a module without `_start`,** built with `-lib shared`; `-lib static` is refused with `NotImplemented`, since no other tool links an archive of Varemara into a module. There is no header, because no C reads it. The same holds for `wasip1/wasm32`, whose hosts call `_initialize` too.
+- **A panic in a function of a library is thrown as an error of JavaScript** with the field `code`, and the module must not be called again after it: what it was doing is half done. `varemara.js` does not enforce that.
+- **`load` returns the exported functions as they are.** Numbers go in and out as numbers, those of 64 bits as a `BigInt`, and a string is what `text` and `bytes` make of its bytes. A string that `bytes` made is freed with `vr_free`.
+- **`varemara test` refuses the target** with `NoTestsInPage`: a test program gets its orders as arguments. The tests of the library run for `wasip1/wasm32`, which differs from a page in the layer of the runtime alone.
+- **`varemara run` works for the target** when there is `node`, which runs `varemara.js`: that is how the tests of this step run a page without a browser. Step 46.5 opened both pages in a browser once, by hand; no test does.
+- **The button of the playground runs the module in a worker,** and ends it after 10 seconds, so that a program that never ends does not stop the page.
+
+**If you choose otherwise.** `std/runtime/os_sys_js.vare` and `misc/wasm/varemara.js` are the two sides, `internal/build/wasm.go` the build.
+
+## 1315. The checked mode for a module (2026-12-23, step 46.5)
+
+**The question.** The step asks for `-checked` through C for WebAssembly. The validator knew addresses of 64 bits only, and its document says nothing of the functions that the host of a module gives it.
+
+**What I chose.**
+- **An address stays a number of 64 bits inside the validator,** also where it has 32 in the program. Both sides, the lowered form and the C, work out an address with an offset the same way, and where a program asks for the number of an address, both take the lowest 32 bits. What this takes for granted is what `VALIDATION.md` says for every target already: an address with an offset stays in its object. The other way, to wrap every address around at 32 bits, would show the same programs and make each term longer.
+- **The declaration of a function of the host is compared with the lowered form**, its module and its name included, and the text of the three functions that are one instruction is demanded word for word. That clang makes of `import_module` and of `__builtin_wasm_memory_grow` what their names say is taken for granted, like the rest of the C compiler.
+- **`-backend native -checked` stays refused** for these targets, as every native build is, and the validator refuses the lowered form of a module when it is given native code.
+- **`-lib shared -checked` stays refused** too, as for every target.
+- **The two new variants, `wasm-strict` and `wasm-checked`, are for the test programs and the examples,** as the step says. The packages with tests run in the variant `wasm` alone.
+
+**If you choose otherwise.** `check/c/module.go` has what a module has besides other programs, `Number` in `check/meaning` what an address of 32 bits is.
+
+## 1316. The stack of a module has 8 MB, and not the 1 MB of the plan (2026-12-24, step 46.5)
+
+**The question.** The plan of step 46.2 gives a module a stack of 1 MB. The review of M30 gave `html/template` a limit of 500 nodes inside one another, measured for the 8 MB of a main thread. In a module about 300 nested `{{if}}` used the 1 MB up, so a template from outside could end the module where every other target gives an error, or, with a lower limit for modules, a template that works elsewhere would be refused there.
+
+**What I chose.**
+- **The linker gives a module 8 MB** (`-z stack-size`), as the main thread of a system has, and `html/template` has the limit of 500 for every target. How many nested `{{if}}` the escaper takes until the module ends:
+
+| Stack of the linker | Build | node without a flag, as a browser | node as `varemara run` starts it |
+|---|---|---|---|
+| 1 MB | plain | 300 | 300 |
+| 1 MB | `-release` | 620 | 620 |
+| 8 MB | plain | 880 | 2520 |
+| 8 MB | `-release` | 2620 | 3980 |
+
+- **`text/template` walks 1000 nodes inside one another in a module, and not 500,** so that what the escaper takes can be executed. A plain build ends at about 2300 nodes under node without a flag. Elsewhere the limit is 3000.
+- **What it costs:** 7 MB more of the 4 GB that a module can name, and a page sees a `memory` that starts larger by that much. The file has the same size, and a small program took the same memory of the machine under node (71 MB with both), since the pages are given when they are touched. An engine that does take all of the memory at the start would pay the 7 MB; none was found, and only node was asked.
+- **It is not the whole of the limit.** The engine keeps the calls, and some of the values, on a stack of its own, which the module cannot make larger: about 1 MB in V8. With 8 MB from the linker that one is used up first. This is why the margin of a plain build in a browser is smaller than elsewhere (880 against 500).
+- **The other lower limits stay** (JSON, XML, the parser of templates, regular expressions, `Glob`, the parser and the printer in Varemara; QUESTIONS 1313). They were measured with a stack of 1 MB, so they are safe, and some of them could be higher now. That needs a measurement for each, and is left for later.
+
+**If you choose otherwise.** `wasmStack` in `internal/build/wasm.go` is the number; with 1 MB again `html/template` needs a pair `depth.vare` and `depth_wasm32.vare` with about 150.
+
+## 1501. The instructions of RISC-V: what they are compared with, and which are there (2026-12-23, step 47.1)
+
+**The question.** Step 47.1 says to read the manual of the instruction set, which is not in the project folder. SPEC §22.6 asks for two tools that share nothing with Varemara, and of the tools of GNU there is none for RISC-V on this machine.
+
+**What I chose.**
+- **The encodings were written from what is known of the instruction set.** `llvm-mc` agrees with every form (24,824 instructions) and `llvm-objdump` reads each one back. The second source is the table of Go's assembler under `reference/go` (`cmd/internal/obj/riscv/inst.go`), which was made from the files of the RISC-V foundation (`riscv-opcodes`): a test reads it and compares the bits of the 210 instructions that both have. Nothing is copied from it.
+- **All of the base set and of the extensions M, A, F and D is there**, since a line of the table is all that an instruction costs: also what neither the backend nor the runtime needs (`fmadd.d`, `amomaxu.w`). **Not there:** the instructions of 16 bits, which the step leaves out, the registers of the system (`csrr`, `frflags`), and the later extensions (`clz` and `rev8` of Zbb), which not every processor has. `lr.w.rl` and `sc.w.aq` are not there either, although assemblers write them: the instruction set says that a program does not use them.
+- **An address of a name is always two instructions side by side**, an `auipc` and the one that adds the rest: `la a0, name`, `ld a0, [rel name]`, `sd a0, [rel name], t0`, `call name`. The two are one place for the linker. `%pcrel_hi` and `%pcrel_lo`, with which a person can take them apart, are not there.
+- **A conditional jump that does not reach is a mistake** in a file of assembly, as on arm64; `llvm-mc` would write two instructions in its place. The generator writes the longer form itself (step 47.3).
+
+**If you choose otherwise.** A form is one line of the table in `internal/native/riscv64/encode.go`; the tests find it by themselves. `sudo dnf install binutils-riscv64-linux-gnu` gives the tools of GNU, and `commandAs` of the tests for arm64 shows how they are asked.
+
+## 1502. A file of assembly for RISC-V (2026-12-23, step 47.2)
+
+**The question.** Step 47.2 asks for the names of the calling convention for the registers, for the addresses "as for the other processors", and for the short forms `li`, `la`, `mv`, `call` and `ret`. It does not say how the memory at a name is written, and Linux on RISC-V lacks one of the system calls that the runtime uses.
+
+**What I chose.**
+- **An address has brackets**, `ld a0, [a1 + 8]`, where the manual writes `ld a0, 8(a1)`. That is what the step says, and one reader of numbers and sums serves the three processors. The price: a line that is copied from a book has to be changed at its addresses. `ld a0, 8(a1)` is told at the parenthesis.
+- **The memory at a name is `[rel name]`**, as for x86-64, and is two instructions. A store and a load of a float have no register that they may change, so they name one: `sd a0, [rel name], t0`. GNU `as` writes `sd a0, name, t0`, with the same meaning and the same bytes.
+- **`x10` and `f10` are no registers.** Each register has one name (and `s0` a second, `fp`), so that two files read alike.
+- **`SYS_renameat` is 276 on RISC-V**, the number of `renameat2`: the kernel has no `renameat` for the processors that came after 2014. The layer already gives the fifth argument, which holds the flags there, as 0. With `renameat2` on every system the programs for x86-64 and arm64 would change by a byte each, for nothing.
+- **The pages of RISC-V are 4 KB, a constant**, as on x86-64: the processor knows no other size for the smallest page.
+- **There is no `std/cpu/cpu_riscv64.vare`**, which the step names. The package `cpu` has no file for a processor: what it knows comes from the compiler (`lower.CPUFeatures`), and the backend answers 0 for RISC-V, as the C of a program does on a processor that it does not know.
+
+**If you choose otherwise.** The operands are read in `internal/asm/riscv64.go` alone. A second way to write an address, `8(a1)`, would be some ten lines there and in the reader of tokens, which has no parenthesis today.
+
+## 1503. The code for RISC-V: what it may count on (2026-12-23, step 47.3)
+
+**The question.** Step 47.3 asks for the whole language by the list of step 36.4. It does not say for which processors with RISC-V the code is, and two of its answers are not in the SPEC: how a value is copied that may lie at any address, and which of the two forms a `uint32` has in a register.
+
+**What I chose.**
+- **The code runs on every processor with the extensions M, A, F and D** (`rv64g`), as step 47.1 has the instructions. Those of Zbb (`clz`, `ctz`, `rev8`) and the vectors would make some functions faster, but not every board that is sold has them; counting bits is some thirty instructions here, and a vector is a loop.
+- **A value is copied with no width above its alignment.** Linux lets a program read 8 bytes at any address, but on many boards it does so by catching the mistake, which takes hundreds of times as long as the read. So an array of bytes up to 16 bytes long is copied byte by byte, and a longer one asks first whether both places are multiples of 8, which most are, and goes by words then. GCC does the same unless it is told which processor it builds for.
+- **A `uint32` is passed and returned with its sign extended**, as the calling convention of C has it, by functions of Varemara too. It costs one instruction for each such argument, and in return a function of C, one in assembly and one of Varemara are called in the same way. Nothing in Varemara counts on it: a function stores its parameters first.
+- **`-cpu` with a feature of x86-64 or arm64 does nothing** in a build for RISC-V, as SPEC §5.4 says of one that the target's processors do not have.
+
+**If you choose otherwise.** `copy` and `zero` are in `internal/native/riscv64/place.go`; `atOnce` there says which width an alignment allows. With 8 for all of them the code is shorter, and right as before.
+
+## 1504. The CPU profile and signals on RISC-V (2026-12-23, step 47.4)
+
+**The question.** The walk of the CPU profile reads the stack of a thread that a signal interrupted, where an address may be wrong, and asks the system for the memory (`process_vm_readv`). The emulator `qemu-riscv64-static` does not have that call, so nothing of the profile could be tested here. It also hands on no signal above 60, and it crashes when one thread takes a handler away while another sends the signal.
+
+**What I chose.**
+- **On RISC-V the walk asks with `rt_sigprocmask`** and a way of changing the mask that does not exist: the system reads the 8 bytes at the address first and refuses the way afterwards, so the error says whether the memory is there (`EINVAL`) or not (`EFAULT`). The walk reads it by itself then. This works in the emulator and on Linux, needs no right that a container may take away, and costs one call for each word in place of one for two. x86-64 and arm64 keep their call, so that none of their programs changes.
+- **Over a C library the profile calls that library's `process_vm_readv`, on RISC-V too**, since no function of a C library reads memory and says that it was not there. Linux has the call and the emulator has not (no board was here to try it), so `43.4-thread-profile` and the tests of `runtime/pprof` are left out of the variants with a C library for another processor (`leftOut` in `internal/testutil/cross.go`), and the test of the walk is for the layer of the system calls.
+- **The kernel of RISC-V has another `struct sigaction`**, without the function that a handler returns to: it brings its own. So this processor has no `vr_sigreturn`, and `osSigAction` stands in a file for it.
+- **Two things of the tests of `os/signal` are left out in an emulator** (`VAREMARA_EMULATOR`, QUESTIONS 1408): the signals 61 to 64, and `TestManyStoppersAndChannelsFromThreads`. For the second, a program with the same loop was built for x86-64: it ends well on the machine, and crashes under `qemu-x86_64-static` in the same way, at the address 0.
+
+**If you choose otherwise.** `process_vm_readv` in `std/runtime/profile_vm_sys_linux.vare` would serve RISC-V with its line `//vare:build` taken away; the profile could then only be tried on a board.
+
+## 1505. The evidence for a second and a third processor (2026-12-23, step 47.5)
+
+**The question.** Step 47.5 asks for "a column for each native processor" in `reqtrace`, for the changes of the generator for RISC-V with the floor of 90%, for the random programs and for `varemara stack` and `-flow`. It does not say what a line of `open.tsv` means for a processor, nor how long the changes may take on a machine that has other work.
+
+**What I chose.**
+- **A line that is open for `native` is open for every processor**, so the nine hundred lines there are not written a second time. A line for `native-riscv64` is one that x86-64 does not have. Such a line may have a test that passed: whether a program that uses C runs for RISC-V depends on whether the machine has a C compiler for it, and the list should not have to change with the machine.
+- **A rule about RISC-V alone has `native-riscv64` in its mark** in the SPEC, and needs no test on x86-64. It is the way of `native-arm64` (step 36.8): one word more in `processors` of `cmd/reqtrace/spec.go`.
+- **`scripts/smith.sh` takes RISC-V with the other ways when its emulator is installed**, and says so when it is not. Named with `-ways` and missing, it ends with 77.
+- **All changes of the generator were tried, and not a sample**, with the changes of a file side by side in one build, as for the validator (`docs/qualification/MUTATION.md` says how). `scripts/mutants.sh`, which builds the tests for each change, then tried again a hundred of the killed ones, chosen by a number that was fixed before.
+- **The end of a function leaves the old stack pointer in `t3`**, where it was in `t2`: the start of a function with the large frame has it there too, and one register in the rules for a debugger serves both.
+- **`varemara version` says 0.16.1 from this step on**, as the last step of every milestone sets its version, on top of 0.16.0 (M46).
+
+**If you choose otherwise.** With a line for each processor the check in `cmd/reqtrace/report.go` gets simpler (`onProcessor`), and `open.tsv` grows by the lines of `native` for each of them.
+
+## 1506. A second tracking allocator in the HTTP/2 tests (2026-12-25, step 47.5)
+
+**The question.** A diagnostic run gave the HTTP/2 transport a tracking allocator backed by the test runner's tracker. Under QEMU on RISC-V, some cases reported unmatched frees and outstanding allocations, including `TestTransportReturnsUnusedFlowControlMultipleWrites` and `TestClientConnCloseAtBody`. The cause of the mismatch between the trackers remains open.
+
+**What I chose.** Keep the test runner's tracker for the HTTP/2 harness. It already checks that the transport releases its thread allocations. A control that omitted the thread release in `Join` failed `TestTransportWindowUpdateBeyondLimit` with leaks from the reader, request and GOAWAY threads. The route count depended on which worker performed the join, so the harness now uses the leak check for this invariant.
+
+**Follow-up.** Repeat the diagnostic with the extra allocator passed to `NewTransport` and compare the allocations and frees recorded by the two trackers on native RISC-V and amd64.
+
+## 1507. Padding after copying a struct value (2026-12-25, step 47.5)
+
+**The question.** SPEC §7.1 requires zero padding after `new` and `make` and excludes padding from equality. It did not say what a value copy leaves in the padding. The copy-width fixture wrote patterns into the trailing padding of `mixed` and `words`. GCC with optimization and with sanitizers did not preserve the padding of `mixed` when it went through the C backend.
+
+**What I chose.** A copy preserves the fields. The padding after a copy is unspecified, as it is for a Go struct value. §7.1 now says so. The fixture uses explicit trailing fields so every byte is part of the value. The sizes, alignments, copy cases and golden output stay the same. `5.7-structs` still tests zero padding after `new` and that padding does not affect equality.
+
+**If you choose otherwise.** For Varemara values the C backend would need byte-preserving copies through assignment and calls, including the argument and result temporaries. Calls that use a platform C ABI would need a separate rule for padding that the ABI does not preserve.
+
+## 1601. Windows through C: what the step left open (2026-12-23, step 48.1)
+
+**The question.** Step 48.1 says that the layer calls the functions of the system's own libraries, that memory is the heap of the process, and that the jump is an assembly file. It leaves open what a file descriptor is on a system that has none, which numbers an error has, how an assembly file reaches the C compiler of MinGW, and what of the flags of a build works.
+
+**What I chose.**
+- **A file descriptor is the handle of Windows,** cut to 32 bits, which Windows allows; 0, 1 and 2 are the three streams. Go has the same with `syscall.Handle`, except for the three.
+- **An error number is the one of Windows** where Windows has it, and Go's invented one (above 2^29) where only Unix has it. `runtime.ENOENT` is 2 on both systems by chance; `EACCES` is 5 here. The other way, translating every number of Windows into one of Linux, would lose what the system said: `errno` of a failure is what `GetLastError` gave.
+- **A block of the heap has 16 bytes in front of it,** with the address of the system's block, since an alignment above 16 (vectors, `Alloc` with an alignment) needs one that `HeapAlloc` does not promise.
+- **An assembly file is assembled by Varemara's assembler and given to MinGW as text,** a list of bytes with the names and the addresses in it, because Varemara writes no object file of Windows before step 49.2. It keeps the one syntax of an assembly file for all systems.
+- **The stack of the first thread has 8 MB,** as on Linux; Windows would give it 1.
+- **The program is linked as `<name>.exe` and gets the name of `-o` afterwards,** because gcc adds `.exe` to a name without an ending by itself. Without `-o` a program for Windows is `<directory>.exe`.
+- **`-sanitize` and `-sanitize-threads` are refused** (`NotImplemented`): MinGW's gcc has no library for them.
+- **`-profile safety`, `-stack` and `-stack-limit` are refused too:** SP-3 wants the stack that each function without a body takes, and nobody has measured those of Windows.
+- **Neither the date nor a random number stands in the file** (`--no-insert-timestamp`): two builds give the same bytes.
+- **The clocks, the threads, the waiting on a word and the random bytes are in this step already,** and not in 48.2 and 48.4, since the first line of every program needs some of them (the seed of a map, the first thread). Files, signals, sockets and processes fail with `ENOSYS` until their steps.
+
+**If you choose otherwise.** `internal/build/windows.go` has the build, `std/runtime/*_windows.vare` the layer; the numbers are in `consts_windows.vare` alone.
+
+## 1602. Files of Windows: what the step left open (2026-12-23, step 48.2)
+
+**The question.** Step 48.2 says that files are opened, read and listed with the functions of the system, and that `os` keeps Go's behaviour. `os` here is written over file descriptors, over reads that say nothing of where they are, and over directories that can go back to an entry; Windows has none of the three.
+
+**What I chose.**
+- **The two lowest bits of a file descriptor say what it is:** the lowest one a file on a disk, the next one a socket. The system ignores the two bits of a handle and leaves them to programs. Without them each read would ask the system what the handle is (`GetFileType`) before it knows whether the position must be kept, or which function closes it. Go has a structure in `internal/poll` for that, which a `File` here has not.
+- **`File.ReadDir(n)` asks for as many entries as are wanted** (`runtime.DirRoom`), and not for a full buffer: an entry that was read cannot be given back.
+- **A read at an offset puts the position back** under a lock (`SRWLOCK`), which reads and writes at the position take as well. Go does the same under the lock of its `FD`; here the locks are a table by the number of the descriptor, since a `File` has none, so two files may share one: a read at the position of the one waits then for a read at an offset of the other.
+- **`os.TempDir` reads the variables** in the order in which `GetTempPath` does, so that the string is a view of the environment as on Unix, and needs no allocator.
+- **`UserCacheDir` and `UserConfigDir` fail with `Relative`** for a relative path, as on Unix: their list of tags is the same on every system.
+- **The English name of the time zone** is what `GetDynamicTimeZoneInformation` calls the name of its key; Go looks for the same name in the registry.
+- **The local time zone is in this step** and not in 48.4, where the plan has it: half of the tests of `time` ask for it.
+- **The tests that a system cannot run say so and return** (`internal/testsys` tells them what they run on, and whether that is Wine), since `testing` has no `Skip`.
+- **What Wine does differently is left out under Wine alone,** with the reason beside it. On Windows these cases run, and nobody has seen them run there: this machine has no Windows.
+
+**If you choose otherwise.** `std/runtime/file_libc_windows.vare` and `fileat_libc_windows.vare` are the layer, `std/os/file_windows.vare` what `os` has of its own.
+
+## 1603. The console, paths and arguments of Windows (2026-12-23, step 48.3)
+
+**The question.** Step 48.3 wants a console in UTF-8, the arguments split by Go's rules, and the environment. It does not say who gives the console its old page back.
+
+**What I chose.**
+- **The page of the console is 65001 from the start of the program on and stays so** when it ends: a program can end in ways that no code of it sees, and two programs of one console that each put a page back would undo each other. What is typed is read by `ReadFile`, which in some versions of Windows gives a zero byte for a letter outside ASCII although the page is 65001; Go reads UTF-16 with `ReadConsoleW` there. Only a terminal with a person before it shows the difference, and this machine has none.
+- **The name of a volume keeps its slashes** (`VolumeName("//host/share/x")` is `//host/share`), as in Go.
+- **`filepath.Abs` and `EvalSymlinks` have one tag more on Windows** (`Failed`), for what the system refuses.
+
+**If you choose otherwise.** `osInit` in `std/runtime/memory_libc_windows.vare` sets the page.
+
+## 1604. Network, processes, certificates and signals of Windows (2026-12-23, step 48.4)
+
+**The question.** Step 48.4 names the functions of Go to read. In four places Go uses something that this library does not have (a completion port, the system's own resolver and verifier), and Wine lacks some of them.
+
+**What I chose.**
+- **A thread that waits for a socket waits in `WSAPoll`,** as on Unix it does in `poll`; a completion port wants a buffer that lives after the call. For a connection that is refused `select` is asked too, since `WSAPoll` did not report that before Windows 10 2004. A pipe cannot be waited for at all: whether something is in it is asked every few milliseconds (`PeekNamedPipe`), and there is always room for a write, which then blocks.
+- **Names are looked up by the client of this package,** with the servers of the adapters, and not by `GetAddrInfoW`: the same code, tags and time limits as on every system. What only Windows itself finds (NetBIOS, LLMNR, a name server of a VPN with rules of its own) is not found.
+- **The roots are the store `ROOT`, and this package verifies the chain.** Windows fetches a root only when a program lets Windows verify a chain that needs it, so on a fresh machine a root can be missing that a browser would find. The other way, Go's, would give another verifier with other errors on one system. `SSL_CERT_FILE` and `SSL_CERT_DIR` are honoured, which Go does not do on Windows.
+- **A message that is longer than the buffer** gives what fits, without an error, as on Unix; Go gives `WSAEMSGSIZE` beside the bytes, and here a read returns bytes or an error.
+- **A send of more than 128 KB is made in parts.** Under Wine a socket that does not block takes a send of any length, and a deadline would never pass.
+- **`os/signal` is there for the events of the console,** Go's way: Ctrl-C and Ctrl-Break are `os.Interrupt`, the end of the console `os.SIGTERM`. The tests call the function that Windows would call, for a program of Varemara starts no process in a group of its own, to which Ctrl-Break could be sent.
+- **`Process.Signal`** knows `Kill` and the question 0; the others fail with `EWINDOWS`, as in Go.
+
+**If you choose otherwise.** `std/runtime/{net,process}_libc_windows.vare` are the layer, and `signal_libc_windows.vare` has the events; `std/net/sys_windows.vare` and `std/crypto/x509/root_windows.vare` the parts of the packages.
+
+## 1605. Libraries for Windows (2026-12-23, step 48.5)
+
+**The question.** Step 48.5 gives the names of the files, the word `__declspec(dllexport)` and `DllMain`. It leaves open what strict C says of the word, what a function `init` may do while Windows holds the lock of its loader, and what a library does to the console of the program that loads it.
+
+**What I chose.**
+- **The word is an exception of strict C,** E-23, and stands only in a shared library. A list of the names in a file for the linker would have kept the C free of it, but the plan asks for the word, and somebody who compiles the C of `-keep` gets the same library.
+- **`init` runs inside `DllMain`,** as the plan says. A thread that it starts runs after the library is loaded; one that it waits for never does, and the program stands still. The guide says so. The compiler does not look for it. Go has the same problem and starts its runtime on a thread of its own, on which every exported function then waits.
+- **A library leaves the pages of the console alone.** A program sets them to UTF-8 (step 48.3), but a library is a guest. What it prints is still UTF-8.
+- **The import library has the name of the file that `-o` names,** whatever it is, because the linker is told that name. A shared library without the ending `.dll` can be linked with, too.
+
+**If you choose otherwise.** `DllMain` is in `internal/cgen/windows.go`, the names in `internal/build/lib.go` and `windows.go`.
+
+## 1801. The calling convention of Windows: no tables for finding the caller (2026-12-23, step 49.1)
+
+**The question.** Windows finds the caller of a function in a table of the program (the sections `.pdata` and `.xdata`), which Microsoft's description of the calling convention asks of every function that changes `rsp`. The system reads it when something fails (an access to memory that is not there), for `longjmp` of its C library, and for its own debuggers. Step 49.1 speaks of registers, of the room for them and of the pages of the stack, and no step of M49 names the tables.
+
+**What I chose.** No tables. The runtime jumps back with a function of its own that needs none (`std/runtime/jump_windows_amd64.s`), Varemara has no exceptions, and `gdb` reads `.debug_frame`, which step 49.4 brings. A program that reads memory that is not there ends in any case: the system looks for a handler first, finds no table for the function, and takes it for one without a frame.
+
+**If you choose otherwise.** The tables follow from what the backend already notes for a debugger (`walk.Notes.Frame`): the push of `rbp`, `rbp` as the frame, the size, and the `xmm` registers that are stored. It would be a file beside `internal/obj/dwarf` and two more sections in the files of steps 49.2 and 49.3. The debuggers of Windows and what counts crashes there would then show the callers.
+
+## 1802. Native programs for Windows while MinGW links them (2026-12-23, step 49.2)
+
+**The question.** Step 49.2 builds "every test program natively for Windows under `wine`", while the library for Windows is not there yet (M48 is worked on beside it: `std/os` does not build for Windows before step 48.2), and debug information comes with step 49.4.
+
+**What I chose.**
+- **`-backend native` has to be asked for**, as with every target before its last step; without it `-target windows/amd64` is built through C.
+- **`-debug` and `-checked` are refused** with a message each, and `varemara build` without `-debug` or `-no-debug` writes none, as on arm64. The writer of object files knows the sections of a debugger already, with its places as Windows has them (`IMAGE_REL_AMD64_SECREL`), and `llvm-dwarfdump --verify` finds nothing wrong with such a file; what is left for step 49.4 is to allow it and to look at a linked program.
+- **`TestWindows` runs a program natively wherever it runs it through C**: `testutil.NativeWindows` turns the variant of the C backend into the native one, with the same prefix of Wine. When M48 lets it run more programs, those run natively too.
+- **An assembly file is an object file for the C backend too**, in place of the text that step 48.1 wrote for MinGW's assembler.
+
+**If you choose otherwise.** Each of the four is a few lines in `internal/build/{arm64,windows}.go` and `internal/e2e/windows_test.go`.
+
+## 1803. An executable for Windows that cannot be moved, and what else the step left open (2026-12-23, step 49.3)
+
+**The question.** Step 49.3 asks for a fixed address and no table for moving the image, and to write that down, since the system likes an image that can move: Windows chooses another address for a program at each start when it may, so that an attacker does not know where its code is. MinGW's linker writes such a table, so a program that it links (one with C, or with `-layer libc`) is moved; one that the compiler writes is not. The step also left open where the image lies and how it calls the functions of the system.
+
+**What I chose.**
+- **The fixed address is 0x140000000**, where the linkers of Windows and of MinGW put a program of 64 bits. An address of the program has more than 32 bits there, so an assembly file with `.long name` is refused (`AddressTooLarge`), as MinGW's linker refuses it.
+- **A call goes through a jump** behind the code of the program, and not through the word of the table itself. The code of a call is then the same with a linker and without one, and the address of such a function (`unsafe.FuncAddr`) is one of the program. It costs one jump a call.
+- **8 MB for the stack**, the number that step 48.1 gives MinGW's linker, and not the 2 MB that the linker takes by itself. The other sizes are read from a file that it linked (`TestPENumbers`).
+- **The start gives the runtime no arguments.** The runtime takes them from the command line of the system in every program for Windows (step 48.3), so nothing more is needed.
+
+**If you choose otherwise.** The table for moving is a section `.reloc` with the places of all addresses in 64 bits, which the linker of the native backend knows (its fixups of the kind `Abs64`): some 40 lines in `internal/obj/pe_exe.go`, and two bits of the header.
+
+## 2026-12-27 · step 65.1 · How validation ships with the pending releases
+
+- **Question** How should the new validation milestone fit the existing version sequence and the approved M47–M49 batch?
+- **Chosen meanwhile** M65 is an internal milestone on the M49 branch history. Its step has its own commit and step tag. The combined tip retains v0.17.0, with no renumbering of the Mac releases. Earlier clean candidates run the focused checks from the new script by absolute path. A release runs the complete matrix on its exact tip and can resume only its own matching checkpoints. Ordinary milestones and development may also reuse successful matching results across commits. Conservative invalidation favors repeating work whenever dependencies are uncertain.
+- **If the owner chooses otherwise** Separate publication of M65 would require a version assignment, a new release boundary and a change to rule 14.

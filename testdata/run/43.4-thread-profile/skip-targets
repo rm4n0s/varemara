@@ -1,2 +1,3 @@
 emulator: QEMU has no system call process_vm_readv, so there is no CPU profile in it; TestProfileARM64 of internal/build runs the program with another read
 darwin+clang-threads: Apple’s thread sanitizer suppresses SIGPROF from ITIMER_PROF even in a standalone C program. The other macOS C variants check the CPU profile.
+windows: the CPU profile needs the signals of Unix

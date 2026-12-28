@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -82,7 +83,7 @@ func TestStack(t *testing.T) {
 // TestStackThroughC: the report of a program that is built through C says which C
 // compiler gave the numbers, and with which flags.
 //
-// covers c: VR-2036 VR-2037
+// covers c: VR-2036 VR-2037 VR-3381
 func TestStackThroughC(t *testing.T) {
 	for _, tt := range []struct {
 		cc    string
@@ -94,9 +95,15 @@ func TestStackThroughC(t *testing.T) {
 		{"gcc", "gcc", []string{"-release"}, []string{"-O2", "-fno-ipa-icf"}},
 		{"gcc", "gcc", []string{"-release", "-strict-c"}, []string{"-O2", "-pedantic-errors"}}, // every function is static: some are gone
 		{"clang", "clang version ", []string{"-release"}, []string{"-O2", "-Wl,-z,now"}},
+		{"clang", "clang version ", []string{"-target", "wasip1/wasm32"}, []string{"-O0"}},
 	} {
 		t.Run(tt.cc+strings.Join(tt.flags, " "), func(t *testing.T) {
 			testutil.NeedCC(t, tt.cc)
+			if slices.Contains(tt.flags, "wasip1/wasm32") {
+				if _, err := exec.LookPath("wasm-ld"); err != nil {
+					t.Skip("the stack report for wasip1/wasm32 needs wasm-ld")
+				}
+			}
 			if at := slices.Index(tt.want, "-Wl,-z,now"); at >= 0 && runtime.GOOS == "darwin" {
 				tt.want[at] = "-Wl,-fixup_chains" // the flag of Apple's linker for the same
 			}

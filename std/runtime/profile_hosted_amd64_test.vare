@@ -4,6 +4,8 @@
 // states are tried on every backend and the test does not wait for a sample to
 // land in a prologue.
 
+//vare:build !windows
+
 package runtime_test
 
 import (

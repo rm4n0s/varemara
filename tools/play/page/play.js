@@ -1,5 +1,6 @@
-// The playground's page: the numbers of the lines beside the editor, and the three buttons, which
-// send the source to the server of this machine and show its answer.
+// The playground's page: the numbers of the lines beside the editor, and the buttons, which send
+// the source to the server of this machine and show its answer. "Run in the page" gets a module of
+// WebAssembly and runs it here (worker.js).
 (function () {
   "use strict";
   var source = document.getElementById("source");
@@ -40,11 +41,14 @@
 
   function ask(work) {
     buttons.forEach(function (b) { b.disabled = true; });
-    status.textContent = work === "run" ? "Building and running..." : "Waiting...";
+    status.textContent = work === "run" || work === "wasm" ? "Building and running..." : "Waiting...";
     fetch("/" + work, { method: "POST", headers: { "Content-Type": "text/plain; charset=utf-8" }, body: source.value })
       .then(function (r) {
         if (!r.ok) {
           return r.text().then(function (t) { throw new Error(t); });
+        }
+        if (r.headers.get("Content-Type") === "application/wasm") {
+          return r.arrayBuffer().then(runHere);
         }
         return r.json();
       })
@@ -61,7 +65,7 @@
       show(a.diagnostics.join("\n"), true);
       return;
     }
-    if (work === "run") {
+    if (work === "run" || work === "wasm") {
       show(a.output + (a.exit === 0 ? "" : "\nexit code " + a.exit), a.exit !== 0);
     } else if (work === "fmt") {
       source.value = a.source;
@@ -72,6 +76,36 @@
     }
   }
 
+  // The limits of a program that runs in the page, which are those of one that the server runs.
+  var maxTime = 10000;
+  var maxOutput = 1 << 20;
+
+  // runHere runs the module and answers as /run does.
+  function runHere(module) {
+    return new Promise(function (resolve) {
+      var output = "";
+      var worker = new Worker("/worker.js", { type: "module" });
+      function end(code, why) {
+        clearTimeout(timer);
+        worker.terminate();
+        resolve({ output: output + (why ? "\nThe program was stopped: " + why + ".\n" : ""), exit: code });
+      }
+      var timer = setTimeout(function () { end(-1, "it ran for longer than the limit of time"); }, maxTime);
+      worker.onmessage = function (e) {
+        output += e.data.output || "";
+        if (output.length > maxOutput) {
+          output = output.slice(0, maxOutput);
+          end(-1, "it wrote more than the limit of output");
+        } else if (e.data.exit !== undefined) {
+          end(e.data.exit);
+        }
+      };
+      worker.onerror = function (e) { end(-1, e.message || "the page cannot run it"); };
+      worker.postMessage(module, [module]);
+    });
+  }
+
+  document.getElementById("wasm").addEventListener("click", function () { ask("wasm"); });
   document.getElementById("run").addEventListener("click", function () { ask("run"); });
   document.getElementById("fmt").addEventListener("click", function () { ask("fmt"); });
   document.getElementById("vet").addEventListener("click", function () { ask("vet"); });

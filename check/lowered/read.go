@@ -86,6 +86,7 @@ func Read(text []byte) (*Program, error) {
 		return nil, errors.New(TagCutOff, "the file does not end with a line end", "line", len(lines))
 	}
 	r := &reader{lines: lines, p: &Program{
+		Word:      8,
 		types:     map[string]*Type{},
 		structs:   map[string]*StructType{},
 		data:      map[string]*Data{},
@@ -289,7 +290,7 @@ func (r *reader) names() error {
 
 // sections are the words that a line starts with, in the order of the file.
 func sections() []string {
-	return []string{"target", "entry", "base", "sanitize", "written", "file", "type", "data", "global", "func", "init", "start", "check", "thread", "asanreport",
+	return []string{"word", "target", "entry", "base", "sanitize", "written", "file", "type", "data", "global", "func", "init", "start", "check", "thread", "asanreport",
 		"shape", "site", "counter", "renamed", "end"}
 }
 
@@ -318,6 +319,9 @@ func (r *reader) heads() error {
 		section, last = at, word
 		r.want(" ")
 		switch word {
+		case "word":
+			r.want("32")
+			r.p.Word = 4
 		case "target":
 			r.p.Target = r.text()
 		case "entry":
@@ -666,6 +670,9 @@ func (r *reader) function(n int) int {
 			f.Variadic = n
 		}
 	}
+	if r.has(" import ") {
+		f.Module = r.text()
+	}
 	if r.has(" export ") {
 		f.Export = r.text()
 	}
@@ -1012,6 +1019,7 @@ func (r *reader) intern(t *Type) *Type {
 	if have := r.p.types[t.text]; have != nil {
 		return have
 	}
+	t.short = r.p.Word == 4 && t.Address()
 	r.p.types[t.text] = t
 	return t
 }

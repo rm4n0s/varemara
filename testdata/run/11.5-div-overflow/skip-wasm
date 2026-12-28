@@ -1,0 +1,1 @@
+its panic is in Div64, and Div of a uint of 32 bits calls Div32

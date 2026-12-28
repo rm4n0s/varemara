@@ -5,6 +5,8 @@
 // Ported to Varemara from Go 1.27.3, src/os/sys.go, src/os/sys_linux.go,
 // src/os/executable.go and src/os/executable_procfs.go.
 
+//vare:build !windows
+
 package os
 
 import (

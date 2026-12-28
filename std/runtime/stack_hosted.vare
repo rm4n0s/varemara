@@ -52,6 +52,6 @@ func sayStack() {
 		at++
 	}
 	writeString(stderr, "stack: ")
-	writeUint(stderr, uint(stackTop-at))
+	writeUint(stderr, uint64(stackTop-at))
 	writeString(stderr, " bytes\n")
 }

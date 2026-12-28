@@ -341,6 +341,7 @@ func TestArena(t *testing.T) {
 		"runtime/panic_test.vare":                       "package runtime_test\n", // step 31.4
 		"runtime/edges_test.vare":                       "package runtime_test\n", // step 31.9
 		"runtime/system_test.vare":                      "package runtime_test\n", // step 31.9
+		"runtime/signals_test.vare":                     "package runtime_test\n", // step 48.5: what is for Unix of the tests of the system
 		// ... and what a signal does in a process that starts.
 		"runtime/process_sys_linux_amd64_test.vare": "package runtime_test\n",
 		"runtime/page_sys_linux_arm64_test.vare":    "package runtime_test\n",

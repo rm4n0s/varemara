@@ -12,12 +12,13 @@ var words = [...]uint64{0, 1, 2, 3, 7, 8, 0xff, 0x100, 0xffff, 0x10000, 1<<31 - 
 
 func TestInPlacePairs(t *testing.T) {
 	mul, mulUint, add, addUint, sub, subUint := Mul64, Mul, Add64, Add, Sub64, Sub
+	wide := UintSize == 64 // else Mul, Add and Sub are for the lower halves
 	check := func(x, y uint64) {
 		h1, l1 := Mul64(x, y)
 		h2, l2 := mul(x, y)
 		h3, l3 := Mul(uint(x), uint(y))
 		h4, l4 := mulUint(uint(x), uint(y))
-		if h1 != h2 || l1 != l2 || uint64(h3) != h1 || uint64(l3) != l1 || h4 != h3 || l4 != l3 {
+		if h1 != h2 || l1 != l2 || wide && (uint64(h3) != h1 || uint64(l3) != l1) || h4 != h3 || l4 != l3 {
 			t.Errorf("%#x * %#x = %#x %#x, the body: %#x %#x", x, y, h1, l1, h2, l2)
 		}
 		for c := uint64(0); c < 2; c++ {
@@ -25,14 +26,14 @@ func TestInPlacePairs(t *testing.T) {
 			s2, c2 := add(x, y, c)
 			s3, c3 := Add(uint(x), uint(y), uint(c))
 			s4, c4 := addUint(uint(x), uint(y), uint(c))
-			if s1 != s2 || c1 != c2 || uint64(s3) != s1 || uint64(c3) != c1 || s4 != s3 || c4 != c3 {
+			if s1 != s2 || c1 != c2 || wide && (uint64(s3) != s1 || uint64(c3) != c1) || s4 != s3 || c4 != c3 {
 				t.Errorf("%#x + %#x + %d = %#x %d, the body: %#x %d", x, y, c, s1, c1, s2, c2)
 			}
 			s1, c1 = Sub64(x, y, c)
 			s2, c2 = sub(x, y, c)
 			s3, c3 = Sub(uint(x), uint(y), uint(c))
 			s4, c4 = subUint(uint(x), uint(y), uint(c))
-			if s1 != s2 || c1 != c2 || uint64(s3) != s1 || uint64(c3) != c1 || s4 != s3 || c4 != c3 {
+			if s1 != s2 || c1 != c2 || wide && (uint64(s3) != s1 || uint64(c3) != c1) || s4 != s3 || c4 != c3 {
 				t.Errorf("%#x - %#x - %d = %#x %d, the body: %#x %d", x, y, c, s1, c1, s2, c2)
 			}
 		}

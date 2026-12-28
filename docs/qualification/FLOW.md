@@ -90,7 +90,7 @@ A call:
 | Field | What it is |
 |---|---|
 | `kind` | `name`: a call of one function by its name, a deferred one too; `value`: one of a function value; `interface`: one of a method of an interface; `check`: one of the function of the runtime that ends the program, for a check that failed or a pointer that is nil; `backend`: one that the native backend writes for an operation |
-| `address` | where the call instruction starts. A call of a function of a shared library goes to the entry of that function in the table of the linker |
+| `address` | where the call instruction starts. On RISC-V a call of a function by its name is two instructions, `auipc` and `jalr`, and this is the first. A call of a function of a shared library goes to the entry of that function in the table of the linker |
 | `line` | the line of the statement, in the file of the function; not there for the kind `backend` |
 | `to` | the symbols of the functions that it can call, always there: one for the kinds `name`, `check` and `backend`; for the other two every function that the program has as a value of that type, or puts into that interface with the method (as rule SP-2 counts them, SPEC §22.8). An empty list is a call that the program never comes to |
 
@@ -99,7 +99,7 @@ A loop:
 | Field | What it is |
 |---|---|
 | `start` | where the instruction starts that the loop goes back to |
-| `back` | where each jump starts that goes back to it |
+| `back` | where each jump starts that goes back to it. On RISC-V one of more than 1 MB is two instructions as well |
 | `line` | the line of the statement, in the file of the function. A loop without it is one that the native backend writes for an operation: an atomic operation that is tried again until no other thread comes between, or one on a vector |
 | `limit` | the most times that the body runs each time that the program comes to the loop, where the source has one (below). The test in front of the body may run once more |
 
@@ -115,7 +115,7 @@ A `break` or a `return` in the body makes a loop shorter, never longer. For ever
 
 ## What the file does not say
 
-- **An instruction that repeats itself.** To copy or to clear a large value the native backend writes one instruction, `rep movs` or `rep stos`, which is no loop of the file.
+- **An instruction that repeats itself.** To copy or to clear a large value the native backend writes one instruction for x86-64, `rep movs` or `rep stos`, which is no loop of the file. For RISC-V it writes a loop, which is one.
 - **What an external function does**: the assembly of the runtime, a function of C. The kernel and the C library are not in it at all.
 - **A thread.** The function that a thread runs is not called by the one that starts it: it is a `value` that `runtime.threadMain` leads to.
 - **Which way the program takes.** A path that cannot happen is not marked.

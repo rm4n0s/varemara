@@ -468,7 +468,7 @@ func (l *lowerer) rangeStmt(s *ast.RangeStmt, label string) {
 	}
 	if p, ok := xt.(*types.Pointer); ok {
 		if arr, ok := p.Elem().Underlying().(*types.Array); ok {
-			n, et = intConst(arr.Len()), arr.Elem()
+			n, et = l.intConst(arr.Len()), arr.Elem()
 			if wantValue {
 				ptr := l.expr(s.X)
 				if arr.Len() > 0 {
@@ -483,7 +483,7 @@ func (l *lowerer) rangeStmt(s *ast.RangeStmt, label string) {
 	}
 	switch t := xt.(type) {
 	case *types.Array:
-		n, et = intConst(t.Len()), t.Elem()
+		n, et = l.intConst(t.Len()), t.Elem()
 		if wantValue {
 			copied := l.newLocal("range", l.typ(t))
 			l.assign(&LocalRef{Local: copied}, l.expr(s.X))
@@ -506,9 +506,9 @@ func (l *lowerer) rangeStmt(s *ast.RangeStmt, label string) {
 		return
 	}
 
-	index := l.newLocal("index", IntType)
+	index := l.newLocal("index", l.IntType)
 	ip := &LocalRef{Local: index}
-	l.assign(ip, intConst(0))
+	l.assign(ip, l.intConst(0))
 	t := &target{name: label, loop: true, breakTo: l.newLabel()}
 	t.breakTo.Used = true
 	body := l.block(func() {
@@ -523,7 +523,7 @@ func (l *lowerer) rangeStmt(s *ast.RangeStmt, label string) {
 		l.rangeAssign(s, [2]types.Type{types.Typ[types.Int], et}, values)
 		*l.cur = append(*l.cur, l.loopBody(t, s.Body)...)
 		l.pos = pos
-		l.assign(ip, &Binary{Op: Add, X: &Load{X: ip}, Y: intConst(1)})
+		l.assign(ip, &Binary{Op: Add, X: &Load{X: ip}, Y: l.intConst(1)})
 	})
 	loop := &Loop{At: pos, Label: t.breakTo, Body: body}
 	if n, ok := n.(*Const); ok { // an array has as many elements as its type says
@@ -642,9 +642,9 @@ func (l *lowerer) switchStmt(s *ast.SwitchStmt, label string) {
 		}
 	}
 
-	sel := l.newLocal("sel", IntType)
+	sel := l.newLocal("sel", l.IntType)
 	sp := &LocalRef{Local: sel}
-	l.assign(sp, intConst(fallback))
+	l.assign(sp, l.intConst(fallback))
 	found := l.newLabel()
 	dispatch := l.block(func() {
 		for i, cc := range clauses {
@@ -675,7 +675,7 @@ func (l *lowerer) switchStmt(s *ast.SwitchStmt, label string) {
 				}
 				found.Used = true
 				l.emit(&If{At: l.pos, Cond: cond, Then: []Stmt{
-					&Assign{At: l.pos, Dst: sp, Src: intConst(int64(i))},
+					&Assign{At: l.pos, Dst: sp, Src: l.intConst(int64(i))},
 					&Break{At: l.pos, Label: found},
 				}})
 			}
@@ -708,13 +708,13 @@ func (l *lowerer) switchStmt(s *ast.SwitchStmt, label string) {
 				l.scoped(list)
 				switch {
 				case falls:
-					l.assign(sp, intConst(int64(i+1)))
+					l.assign(sp, l.intConst(int64(i+1)))
 				case i < len(clauses)-1 && !ends(*l.cur):
 					t.breakTo.Used = true
 					l.emit(&Break{At: at, Label: t.breakTo})
 				}
 			})
-			l.emit(&If{At: at, Cond: &Binary{Op: Eq, X: &Load{X: sp}, Y: intConst(int64(i))}, Then: body})
+			l.emit(&If{At: at, Cond: &Binary{Op: Eq, X: &Load{X: sp}, Y: l.intConst(int64(i))}, Then: body})
 		}
 	})
 	l.targets = l.targets[:len(l.targets)-1]

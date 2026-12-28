@@ -1,0 +1,6 @@
+package syntax
+
+// heightLimit is maxHeight, which is 1000 in Go. The engine of a module of WebAssembly
+// has about 1 MB for calls (SPEC §23.1), which the compiler of a regexp of that height
+// uses up.
+const heightLimit = 250

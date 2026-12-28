@@ -1,0 +1,227 @@
+package runtime
+
+// The numbers of WebAssembly (SPEC §16.6, §23.1), for WASI and for a web page. A
+// module has no kernel: most of these are numbers that the library and the layer
+// have for each other. The flags of FileOpen and the error numbers are those of
+// Go for WASI (src/syscall/syscall_wasip1.go and tables_wasip1.go), and the error
+// numbers are WASI's own, so that the layer hands over what the host says. The
+// rest has the numbers of Linux (consts_linux.vare).
+
+// The flags of FileOpen.
+const (
+	O_RDONLY    = 0x0
+	O_WRONLY    = 0x1
+	O_RDWR      = 0x2
+	O_CREAT     = 0x40
+	O_EXCL      = 0x80
+	O_TRUNC     = 0x200
+	O_APPEND    = 0x400
+	O_NONBLOCK  = 0x800
+	O_SYNC      = 0x1000
+	O_DIRECTORY = 0x2000
+	O_NOFOLLOW  = 0x4000
+	O_PATH      = 0x8000 // for the library: WASI knows no such thing
+	O_CLOEXEC   = 0      // there is no other program that could get a descriptor
+)
+
+// The error numbers that the library looks at.
+const (
+	EACCES          = 2
+	EADDRINUSE      = 3
+	EADDRNOTAVAIL   = 4
+	EAFNOSUPPORT    = 5
+	EAGAIN          = 6
+	EALREADY        = 7
+	EBADF           = 8
+	ECHILD          = 12
+	ECONNABORTED    = 13
+	ECONNREFUSED    = 14
+	ECONNRESET      = 15
+	EEXIST          = 20
+	EHOSTUNREACH    = 23
+	EINPROGRESS     = 26
+	EINTR           = 27
+	EINVAL          = 28
+	EISCONN         = 30
+	EISDIR          = 31
+	ELOOP           = 32
+	EMLINK          = 34
+	ENAMETOOLONG    = 37
+	ENETUNREACH     = 40
+	ENOENT          = 44
+	ENOSYS          = 52
+	ENOTCONN        = 53
+	ENOTDIR         = 54
+	ENOTEMPTY       = 55
+	EOPNOTSUPP      = 58
+	EPERM           = 63
+	EPIPE           = 64
+	EPROTONOSUPPORT = 66
+	ERANGE          = 68
+	ESRCH           = 71
+	ETIMEDOUT       = 73
+)
+
+// The type of a file in FileStat.Mode (S_IFMT and its values), and the
+// three bits above the permissions.
+const (
+	S_IFMT   = 0xf000
+	S_IFSOCK = 0xc000
+	S_IFLNK  = 0xa000
+	S_IFREG  = 0x8000
+	S_IFBLK  = 0x6000
+	S_IFDIR  = 0x4000
+	S_IFCHR  = 0x2000
+	S_IFIFO  = 0x1000
+	S_ISUID  = 0x800
+	S_ISGID  = 0x400
+	S_ISVTX  = 0x200
+)
+
+// The type of a file in an entry of a directory (Dirent.Type).
+const (
+	DT_UNKNOWN = 0
+	DT_FIFO    = 1
+	DT_CHR     = 2
+	DT_DIR     = 4
+	DT_BLK     = 6
+	DT_REG     = 8
+	DT_LNK     = 10
+	DT_SOCK    = 12
+)
+
+// UTIME_OMIT, as the nanoseconds of a time of Utimes, leaves that time as it is.
+const UTIME_OMIT = 1<<30 - 2
+
+// atFdCwd stands for the current directory in the place of a directory.
+const atFdCwd = -100
+
+// The operations of fcntl, and of ioctl on a network interface.
+const (
+	F_SETFD         = 2
+	F_GETFL         = 3
+	F_SETFL         = 4
+	F_DUPFD_CLOEXEC = 1030
+	SIOCGIFNAME     = 0x8910
+	SIOCGIFINDEX    = 0x8933
+	IFNAMSIZ        = 16 // the room for the name of a network interface
+)
+
+// The flags with which the runtime asks for its first random bytes.
+const (
+	grndNonblock = 1
+	grndInsecure = 4
+)
+
+// The signals. No system sends one: the package os has their names and texts.
+const (
+	SIGHUP    = 1
+	SIGINT    = 2
+	SIGQUIT   = 3
+	SIGILL    = 4
+	SIGTRAP   = 5
+	SIGABRT   = 6
+	SIGIOT    = 6
+	SIGBUS    = 7
+	SIGFPE    = 8
+	SIGKILL   = 9
+	SIGUSR1   = 10
+	SIGSEGV   = 11
+	SIGUSR2   = 12
+	SIGPIPE   = 13
+	SIGALRM   = 14
+	SIGTERM   = 15
+	SIGSTKFLT = 16
+	SIGCHLD   = 17
+	SIGCLD    = 17
+	SIGCONT   = 18
+	SIGSTOP   = 19
+	SIGTSTP   = 20
+	SIGTTIN   = 21
+	SIGTTOU   = 22
+	SIGURG    = 23
+	SIGXCPU   = 24
+	SIGXFSZ   = 25
+	SIGVTALRM = 26
+	SIGPROF   = 27
+	SIGWINCH  = 28
+	SIGIO     = 29
+	SIGPOLL   = 29
+	SIGPWR    = 30
+	SIGSYS    = 31
+	SIGUNUSED = 31
+)
+
+// SignalCount is the number of signals that the library knows: the numbers 0
+// to 64 (Go's numSig is 65, the most of any system).
+const SignalCount = 65
+
+// signalNotifiable has the bit s-1 for every signal s that a program may ask for:
+// it can ask, and none comes.
+const signalNotifiable uint64 = 1<<64 - 1 - 1<<(9-1) - 1<<(19-1)
+
+// What a PollFD waits for.
+const (
+	POLLIN    = 1
+	POLLOUT   = 4
+	POLLERR   = 8
+	POLLHUP   = 16
+	POLLNVAL  = 32
+	POLLRDHUP = 0x2000
+)
+
+// Sockets: there are none, and every call fails with ENOSYS.
+const (
+	AF_UNSPEC = 0
+	AF_UNIX   = 1
+	AF_INET   = 2
+	AF_INET6  = 10
+
+	SOCK_STREAM    = 1
+	SOCK_DGRAM     = 2
+	SOCK_RAW       = 3
+	SOCK_SEQPACKET = 5
+
+	IPPROTO_IP   = 0
+	IPPROTO_TCP  = 6
+	IPPROTO_UDP  = 17
+	IPPROTO_IPV6 = 41
+
+	SOL_SOCKET   = 1
+	SO_REUSEADDR = 2
+	SO_TYPE      = 3
+	SO_ERROR     = 4
+	SO_BROADCAST = 6
+	SO_SNDBUF    = 7
+	SO_RCVBUF    = 8
+	SO_KEEPALIVE = 9
+	SO_LINGER    = 13
+
+	TCP_NODELAY   = 1
+	TCP_KEEPIDLE  = 4
+	TCP_KEEPINTVL = 5
+	TCP_KEEPCNT   = 6
+
+	IPV6_V6ONLY = 26
+
+	IP_MULTICAST_IF     = 32
+	IP_MULTICAST_TTL    = 33
+	IP_MULTICAST_LOOP   = 34
+	IP_ADD_MEMBERSHIP   = 35
+	IPV6_MULTICAST_IF   = 17
+	IPV6_MULTICAST_HOPS = 18
+	IPV6_MULTICAST_LOOP = 19
+	IPV6_JOIN_GROUP     = 20
+
+	SHUT_RD   = 0
+	SHUT_WR   = 1
+	SHUT_RDWR = 2
+
+	SOMAXCONN = 4096
+
+	MSG_CMSG_CLOEXEC = 0x40000000
+	MSG_TRUNC        = 0x20
+	MSG_CTRUNC       = 0x8
+
+	msgNosignal = 0x4000
+)

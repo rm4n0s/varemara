@@ -89,7 +89,9 @@ const (
 // Using depth 1000 should be plenty of margin.
 // As an optimization, we don't even bother calculating heights
 // until we've allocated at least maxHeight Regexp structures.
-const maxHeight = 1000
+//
+// (It is 1000, and lower for a module of WebAssembly: depth.vare.)
+const maxHeight = heightLimit
 
 // maxSize is the maximum size of a compiled regexp in Insts.
 // It too is somewhat arbitrarily chosen, but the idea is to be large enough

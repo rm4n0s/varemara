@@ -5,14 +5,15 @@
 #   scripts/mutants.sh <package> [-only PATTERN] [-sample N] [-record] [-again] [-jobs N] [-memory GB] [-test COMMAND]
 #
 # The package is internal/native (with the packages below it, but for the generators of
-# other processors than x86-64), internal/native/arm64 (one of those), internal/asm,
+# other processors than x86-64), internal/native/arm64
+# and internal/native/riscv64 (each of those by itself), internal/asm,
 # internal/obj (with those below it), internal/cgen or check (the validator, with
 # all of its packages, whose tests alone run). cmd/mutants changes one place
 # at a time, and the tests of a change are those of the package and then the thirty
 # test programs that cmd/mutants/programs.txt lists, natively, or through gcc for the
-# C backend, also as strict C and in the checked mode; for internal/native/arm64 those
-# of internal/native too, and the programs natively for arm64, in the emulator. A mutant
-# is killed when one of them fails.
+# C backend, also as strict C and in the checked mode; for the generator of
+# another processor those of internal/native too, and the programs natively for that
+# processor, in the emulator. A mutant is killed when one of them fails.
 #
 # -only takes the files with such a name (-only 'macho*.go') and -sample N every N-th
 # change, with the floor of the package. Neither goes with -record, which writes the
@@ -110,6 +111,13 @@ internal/native/arm64)
 	quick=1 also=./internal/native variants='native-arm64|native-arm64-nosimd'
 	if ! command -v qemu-aarch64-static >/dev/null; then
 		echo "mutants.sh: qemu-aarch64-static is not installed" >&2
+		exit 77
+	fi
+	;;
+internal/native/riscv64)
+	quick=1 also=./internal/native variants=native-riscv64
+	if ! command -v qemu-riscv64-static >/dev/null; then
+		echo "mutants.sh: qemu-riscv64-static is not installed" >&2
 		exit 77
 	fi
 	;;

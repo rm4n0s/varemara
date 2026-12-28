@@ -15,6 +15,7 @@ import (
 	"cancel"
 	"fmt"
 	"internal/testroutes"
+	"internal/testsys"
 	"io"
 	"log"
 	"mem"
@@ -215,9 +216,15 @@ func TestServerUnreadRequestBodyLarge(t *testing.T) {
 }
 
 // shortDelay makes the server wait less before it closes a connection whose client
-// may still send.
-func shortDelay(t *testing.T) { rstAvoidanceDelay = time.Millisecond }
-func longDelay()              { rstAvoidanceDelay = 500 * time.Millisecond }
+// may still send. Under Wine a client needs longer to read the answer before that.
+func shortDelay(t *testing.T) {
+	rstAvoidanceDelay = time.Millisecond
+	if testsys.Windows {
+		rstAvoidanceDelay = 50 * time.Millisecond
+	}
+}
+
+func longDelay() { rstAvoidanceDelay = 500 * time.Millisecond }
 
 func TestHandlerBodyClose(t *testing.T) {
 	shortDelay(t)
@@ -2341,8 +2348,12 @@ func TestParseFormCleanup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	old := strings.Clone(os.Getenv("TMPDIR"), context.temp)
-	if err := os.Setenv("TMPDIR", dir); err != nil {
+	variable := "TMPDIR"
+	if testsys.Windows {
+		variable = "TMP"
+	}
+	old := strings.Clone(os.Getenv(variable), context.temp)
+	if err := os.Setenv(variable, dir); err != nil {
 		t.Fatal(err)
 	}
 	files := func(want int) {
@@ -2374,7 +2385,7 @@ func TestParseFormCleanup(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 	files(0)
-	_ = os.Setenv("TMPDIR", old)
+	_ = os.Setenv(variable, old)
 	if err := os.Remove(dir); err != nil {
 		t.Error(err)
 	}
@@ -3090,8 +3101,8 @@ func TestHalfClosedClientGetsAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitUntil(t, "the handler writes", func() bool { return atomic.LoadUint32(started) != 0 })
-	time.Sleep(20 * time.Millisecond) // so that a write of the server has to wait
-	if n := len(readAll(t, conn)); n < size {
+	time.Sleep(20 * time.Millisecond)                            // so that a write of the server has to wait
+	if n := len(readAll(t, conn)); n < size && !testsys.Wine() { // where Close drops what the system still has to send
 		t.Errorf("got %d bytes of %d", n, size)
 	}
 }

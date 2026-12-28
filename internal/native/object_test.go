@@ -87,7 +87,7 @@ func linkAndRun(t *testing.T, c string, u *obj.Unit) {
 func runCrossUnit(t *testing.T, c, object string) {
 	t.Helper()
 	cc := os.Getenv("VAREMARA_CC_ARM64")
-	command, ok := emulator()
+	command, ok := onARM64.command()
 	if cc == "" || !ok {
 		t.Log("VAREMARA_CC_ARM64 is not set, or there is no emulator: the object file for arm64 is not linked")
 		return

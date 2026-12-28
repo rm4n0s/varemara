@@ -57,6 +57,7 @@ The file is text in ASCII. Every line ends with a line feed, and says one thing;
 
 | A line starts with | and says |
 |---|---|
+| `word 32` | only as the second line, and only in the file of a program for a processor whose word has 32 bits (SPEC §21): `int` is an `int32` there, a pointer has 4 bytes, and so the seven types of the runtime and every size, alignment and place are other ones. A file without it is for a word of 64 bits |
 | `target <text>` | the system and the processor that the program is built for, as `-target` names them; a program for the machine of the compiler has the name of that machine |
 | `entry <text>`, `base <n>` | what `-entry` and `-base` said (SPEC §13.1): the function that a freestanding program starts in and its address in memory. There is no line without the flag |
 | `sanitize <text>` | the sanitizer that the C compiler builds the program with: `"address"` for `-sanitize`, `"thread"` for `-sanitize-threads`. There is no line without the flag |
@@ -104,7 +105,7 @@ Behind the alignment there may be: `builtin`, for the structs of the runtime (SP
 func @main_clamp "main.clamp" (%ctx *Context, %xs *[4]int64, %i int64) int64 { !1:10:6
 ```
 
-The symbol, the name for people, the parameters, the result. Behind it, when there is one: `extern <text>`, a function of C or of assembly by its name there, and `variadic <n>` behind it when the function takes a variable number of arguments in C behind its first n parameters (`//vare:variadic`, SPEC §14.1): n is at least 1 and no more than the function has here, and the caller says how many arguments there are in the way that the target wants; `export <text>`, a function that C calls, by its name there; `cpu <text>`, the instructions that it may use besides those of every processor; `context %x`, the variable of an exported function that holds the pointer to its context. A line without `{` is of a function whose code is somewhere else.
+The symbol, the name for people, the parameters, the result. Behind it, when there is one: `extern <text>`, a function of C or of assembly by its name there; `import <text>` names the WebAssembly module or Windows library that provides the function; `variadic <n>` behind it when the function takes a variable number of arguments in C behind its first n parameters (`//vare:variadic`, SPEC §14.1): n is at least 1 and no more than the function has here, and the caller says how many arguments there are in the way that the target wants; `export <text>`, a function that C calls, by its name there; `cpu <text>`, the instructions that it may use besides those of every processor; `context %x`, the variable of an exported function that holds the pointer to its context. A line without `{` is of a function whose code is somewhere else.
 
 The variables come first, `var %x <type>`: each starts with every byte 0. `temp` behind a type is for a variable that the compiler made for one value, which does not change once it is set. Then come the statements.
 
@@ -162,9 +163,9 @@ The operations on two values, as SPEC §7.1 says what each gives:
 |---|---|
 | `+`, `-`, `*`, `/`, `%` | on integers, wrapping around, and all but `%` on floats. The second of an integer `/` or `%` is never 0 |
 | `&`, `\|`, `^`, `&^` | on the bits of integers |
-| `<<`, `>>` | the second is a `uint64` that is below the width of the first; with `?` behind the sign (`<<?`) it may be the width or more. `>>` of a number with a sign fills in the sign |
+| `<<`, `>>` | the second is a `uint64`, or with `word 32` also a `uint32`, that is below the width of the first; with `?` behind the sign (`<<?`) it may be the width or more. `>>` of a number with a sign fills in the sign |
 | `==`, `!=`, `<`, `<=`, `>`, `>=` | a `bool` |
-| `+ptr` | the address of the element that is the second value, an `int64`, behind the first |
+| `+ptr` | the address of the element that is the second value, an `int64`, or with `word 32` an `int32`, behind the first |
 | `*high` | the upper 64 bits of the product of two `uint64` |
 
 The start value of a variable (`global`) is a constant, `fn(@x)`, `data(@x)`, the address of another variable as `&@x`, or `list(<type>, ...)` with a value for each field or element of a struct or an array, `_` for one whose bytes are 0. In strict C the list of a slice with a type of its own (`slice T`) is of the type `Slice`, whose parts lie in the same places.
@@ -173,7 +174,7 @@ The start value of a variable (`global`) is a constant, `fn(@x)`, `data(@x)`, th
 
 The validator (`varecheck`, SPEC §22.5) works out every value of a statement as a term, a number of 64 bits, and compares it with what the code works out. Here a term is written with the operations of 64 bits that wrap around: `x + y`, `x * y`, `x & y`, `x << n` and the like. `x / y` and `x % y` cut towards zero, `x /s y` and `x %s y` are those of numbers with a sign, `x >>s n` fills in the sign, and `x < y`, `x <s y` are 1 or 0. `c ? x : y` is x when c is 1, and y when it is 0. `mem[a, n]` is what the memory has at the address a, n bytes with zeros above them, before the statement changes anything.
 
-**A value of a type** is all 64 bits: `extend(T, x)` is the lowest bytes of x, as many as T has, with their sign above them when T has one and with zeros when not. A `bool` is 0 or 1, an address its number, a `float64` its bits, a `float32` its bits with zeros above.
+**A value of a type** is all 64 bits: `extend(T, x)` is the lowest bytes of x, as many as T has, with their sign above them when T has one and with zeros when not. A `bool` is 0 or 1, an address its number (with `word 32` it lies below 2^32, and what a comparison, a `convert` to a number and the memory have of it is its lowest 4 bytes), a `float64` its bits, a `float32` its bits with zeros above.
 
 | | |
 |---|---|
@@ -201,7 +202,7 @@ The validator (`varecheck`, SPEC §22.5) works out every value of a statement as
 | the same of floats | as IEEE 754 has them: with a NaN `!=` is 1 and all others are 0 |
 | `x + y`, `x - y`, `x * y`, `x / y` of floats | the operation of IEEE 754 of the type, rounded by itself. The bits of a NaN are open |
 | `x *high y` | the upper half of the product of 128 bits, without a sign |
-| `p +ptr i` | `p + i * size of what p points to`; for a `ptr` the size is 1 |
+| `p +ptr i` | `p + i * size of what p points to`; for a `ptr` the size is 1. The element is one of the same object |
 | `convert(T, x)` between integers, truth values and addresses | `extend(T, x)`. A reason (`convert.source`) changes nothing |
 | `convert(T, x)` between floats | the same number, rounded to T |
 | `convert(T, x)` of an integer to a float | the nearest float. Of a `uint64` with its highest bit set it is `h + h`, where h is the float of `(x >> 1) \| (x & 1)`, a number with a sign: the bit that is lost takes part in the rounding, so that the sum is the nearest float of x |

@@ -37,6 +37,12 @@ func generate(t *testing.T, path string, lines, strict bool) string {
 // generateAs is generate with the options of the lowering and of the backend.
 func generateAs(t *testing.T, path string, lines bool, opts cgen.Options, how lower.Options) string {
 	t.Helper()
+	return generateFor(t, types.Config{}, path, lines, opts, how)
+}
+
+// generateFor is generateAs with the configuration of the checker.
+func generateFor(t *testing.T, conf types.Config, path string, lines bool, opts cgen.Options, how lower.Options) string {
+	t.Helper()
 	set := source.NewSet()
 	var diags source.Diagnostics
 	files, err := build.ParsePackage(path, set, &diags)
@@ -50,7 +56,8 @@ func generateAs(t *testing.T, path string, lines bool, opts cgen.Options, how lo
 		// golden file.
 		empty := set.Add(&source.File{Name: "simd.vare", Content: []byte("package simd\n")})
 		simd := (&types.Config{Path: types.SimdPath, Std: true}).Check([]*ast.File{parser.ParseFile(empty, &diags)}, set, &diags)
-		res := (&types.Config{Imports: map[string]*types.Package{types.SimdPath: simd.Pkg}}).Check(files, set, &diags)
+		conf.Imports = map[string]*types.Package{types.SimdPath: simd.Pkg}
+		res := conf.Check(files, set, &diags)
 		if diags.Len() == 0 {
 			prog, err = lower.Lower([]lower.Package{{Path: types.SimdPath, Result: simd}, {Path: res.Pkg.Name(), Result: res}}, set, &diags, how)
 			if err != nil {
@@ -450,6 +457,20 @@ func TestStart(t *testing.T) {
 	}
 	if appErr.Tag != cgen.TagNoStart || !appErr.HasRoute("Generate.NoStart") {
 		t.Errorf("tag %q, unexpected failure path: %s", appErr.Tag, appErr.Route())
+	}
+}
+
+// TestTaken: a type and a variable whose names the headers of a target define get other
+// ones, at every place of the C.
+// covers c: VR-3423
+func TestTaken(t *testing.T) {
+	const path = "../../testdata/cgen/data.vare"
+	plain := generate(t, path, false, false)
+	taken := generateAs(t, path, false, cgen.Options{Taken: []string{"main_Point", "main_primes"}}, lower.Options{})
+	for _, text := range []string{"struct main_Point {", " main_primes = "} {
+		if !strings.Contains(plain, text) || strings.Contains(taken, text) {
+			t.Errorf("%q is in the C without a header that has the name: %t, and with one: %t", text, strings.Contains(plain, text), strings.Contains(taken, text))
+		}
 	}
 }
 

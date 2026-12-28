@@ -1,0 +1,53 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/sockopt_linux.go and src/net/hook_unix.go.
+
+//vare:build !windows
+
+package net
+
+import (
+	"runtime"
+	"unsafe"
+)
+
+// windows says whether the program is one for Windows, for the few places where Go looks
+// at runtime.GOOS.
+const windows = false
+
+// The files of the system.
+func hostsPath() string    { return "/etc/hosts" }
+func servicesPath() string { return "/etc/services" }
+
+const configPath = "/etc/resolv.conf"
+
+// reuseListener says that a socket that listens may have an address that was just used.
+const reuseListener = true
+
+// systemServers is not called: configPath names the servers.
+func systemServers(conf *dnsConfig) {}
+
+// isDenied reports whether the error number says that the program may not.
+func isDenied(e int) bool { return e == runtime.EACCES || e == runtime.EPERM }
+
+// isAbsent reports whether the error number says that there is no file of the name of a
+// Unix socket.
+func isAbsent(e int) bool { return e == runtime.ENOENT }
+
+// isGone reports whether the error number of a write says that nobody reads any more.
+func isGone(e int) bool { return e == runtime.ECONNRESET || e == runtime.EPIPE }
+
+// memberOf is what IP_ADD_MEMBERSHIP takes: struct ip_mreqn, the group, an address of
+// the interface and its number.
+//
+// vet:borrow member
+func memberOf(member *ipMreqn) (unsafe.Pointer, int) {
+	return unsafe.Pointer(member), int(unsafe.Sizeof(*member))
+}
+
+// throughOf is what IP_MULTICAST_IF takes: the same here.
+//
+// vet:borrow member
+func throughOf(member *ipMreqn) (unsafe.Pointer, int) { return memberOf(member) }

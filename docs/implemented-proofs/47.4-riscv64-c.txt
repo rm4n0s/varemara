@@ -1,0 +1,204 @@
+Step 47.4: threads, C, calls through reflect, signals and the CPU profile on RISC-V
+==================================================================================
+
+Everything ran in qemu-riscv64-static version 11.1.3 on x86-64, and nothing on a board. The C compiler is
+"zig cc -target riscv64-linux-musl" (0.16.0), in VAREMARA_CC_RISCV64: there is no cross gcc and no sysroot here.
+
+1. A program that uses C, and one with a signal, a thread and a call through reflect:
+
+   package main
+
+   //vare:extern
+   func abs(n int32) int32
+
+   func main() { println("abs of C:", abs(-7)) }
+
+   $ varemara run -backend native -target linux/riscv64 -cc "$VAREMARA_CC_RISCV64" ./call
+   abs of C: 7
+   $ varemara run -backend native -target linux/riscv64 ./call
+   varemara: a program for linux/riscv64 needs the headers and the libraries of that system: name their directory with -sysroot or in the variable VAREMARA_SYSROOT_RISCV64, or a cross compiler with -cc
+     route: dispatch->cmdRun->runBuild->Build->Options.compiler.NoSysroot
+     target: linux/riscv64
+
+   package main
+
+   import (
+   	"os"
+   	"os/signal"
+   	"reflect"
+   	"sync"
+   )
+
+   func add(a int, x float64) float64 { return float64(a) + x }
+
+   func main() {
+   	c := sync.NewChan[os.Signal](1)
+   	signal.Notify(c, os.SIGUSR1)
+   	var wg sync.WaitGroup
+   	wg.Go(func() {
+   		p := os.FindProcess(os.Getpid())
+   		_ = p.Signal(os.SIGUSR1)
+   	})
+   	s, _ := c.Recv()
+   	wg.Wait()
+   	signal.Stop(c)
+   	c.Free()
+   	out, _ := reflect.ValueOf(add).Call([]reflect.Value{reflect.ValueOf(40), reflect.ValueOf(2.5)})
+   	println("signal", int(s), "call", out[0].Float())
+   	reflect.FreeResults(out)
+   }
+
+   $ varemara run -backend native -target linux/riscv64 ./sig
+   signal 10 call 42.5
+   The struct that it gives the kernel, as the header of Linux for this processor has it (a program in C):
+   struct sigaction of asm/signal.h: 24 bytes, sa_handler at 0, sa_flags at 8, sa_mask at 16; SA_SIGINFO 0x4, SA_ONSTACK 0x8000000, SA_RESTART 0x10000000
+   and as std/runtime/signal_rt_sys_linux_riscv64.vare has it:
+   type kernelAction struct {
+   	handler uintptr
+   	flags   uint64
+   	mask    uint64
+   }
+
+2. The compiler: the object file with C in both directions, the C compiler of a build, and what is refused:
+
+   --- PASS: TestRISCV64Unit
+   ok  	github.com/rm4n0s/varemara/internal/native
+
+   --- PASS: TestCrossArgs
+   --- PASS: TestCompilerOfABuild
+   --- PASS: TestReflectCallFileFails
+   --- PASS: TestNativeRISCV64Refused
+   --- PASS: TestSignalsForRISCV64
+   --- PASS: TestTargetLines
+       --- PASS: TestTargetLines/every_compiler
+       --- PASS: TestTargetLines/clang_alone
+       --- PASS: TestTargetLines/none
+   ok  	github.com/rm4n0s/varemara/internal/build
+
+3. The library: calls through reflect, signals, the CPU profile, threads:
+
+   std/reflect: ok  	reflect
+   std/os/signal: ok  	os/signal
+   std/runtime: ok  	runtime
+   std/runtime/pprof: ok  	runtime/pprof
+   std/sync: ok  	sync
+   std/sync/atomic: ok  	sync/atomic
+   std/thread: ok  	thread
+   std/c: ok  	c
+
+4. Every program of testdata/run and every example, natively over the system calls (native-riscv64),
+   natively over the C library (native-libc-riscv64) and through C (cc-riscv64):
+
+   native-riscv64: 618 pass, 0 fail, 4 are left out
+        1 the program is not for riscv64 (skip-targets): the memory that it reads in /proc/self/status is the one of the emulator
+        1 the program needs a processor with aes, pclmul, sha
+        1 the program needs a processor with avx2
+        1 the program needs a processor with pclmul
+   native-libc-riscv64: 617 pass, 0 fail, 5 are left out
+        1 the CPU profile over the C library calls process_vm_readv, which QEMU does not have
+        1 the program is not for riscv64 (skip-targets): the memory that it reads in /proc/self/status is the one of the emulator
+        1 the program needs a processor with aes, pclmul, sha
+        1 the program needs a processor with avx2
+        1 the program needs a processor with pclmul
+   cc-riscv64: 617 pass, 0 fail, 5 are left out
+        1 the CPU profile over the C library calls process_vm_readv, which QEMU does not have
+        1 the program is not for riscv64 (skip-targets): the memory that it reads in /proc/self/status is the one of the emulator
+        1 the program needs a processor with aes, pclmul, sha
+        1 the program needs a processor with avx2
+        1 the program needs a processor with pclmul
+
+5. The libraries of testdata/lib:
+
+   --- PASS: TestLibraries
+       --- PASS: TestLibraries/libraries
+           --- SKIP: TestLibraries/libraries/34.5-tally/cc-riscv64-native-shared
+           --- SKIP: TestLibraries/libraries/34.5-start/cc-riscv64-native-shared
+           --- PASS: TestLibraries/libraries/34.5-tally/cc-riscv64-native-static
+           --- SKIP: TestLibraries/libraries/34.5-tally/cc-riscv64-c-shared
+           --- SKIP: TestLibraries/libraries/34.5-start/cc-riscv64-c-shared
+           --- PASS: TestLibraries/libraries/34.5-start/cc-riscv64-native-static
+           --- PASS: TestLibraries/libraries/34.5-tally/cc-riscv64-c-static
+           --- PASS: TestLibraries/libraries/34.5-start/cc-riscv64-c-static
+   ok  	github.com/rm4n0s/varemara/internal/e2e
+
+6. The packages of testdata/vtest, and std/{c,cpu,mem,os/signal,reflect,runtime,runtime/pprof,sync,sync/atomic,thread}:
+
+   native-riscv64: 73 pass, 0 fail, 0 are left out
+   native-libc-riscv64: 72 pass, 0 fail, 1 are left out
+        1 the CPU profile over the C library calls process_vm_readv, which QEMU does not have
+
+7. The crash of QEMU: a loop in which six threads ask for a signal, send it and stop asking
+   (QUESTIONS 1504), for x86-64 on the machine and in its emulator, and for RISC-V:
+
+   on the machine: ok
+   qemu-x86_64-static: qemu: uncaught target signal 11 (Segmentation fault) - core dumped
+   qemu-riscv64-static: qemu: uncaught target signal 11 (Segmentation fault) - core dumped
+
+8. The programs for x86-64 and arm64, built by the compiler of step 47.3 and by this one, compared by
+   their SHA-256:
+
+   linux/amd64 testdata/run/43.4-thread-profile
+   linux/amd64 testdata/run/43.5-thread-heap
+   linux/arm64 testdata/run/43.5-thread-heap
+   linux/amd64: 2 programs: DIFFERENT
+   linux/amd64: 1 programs: refused by both
+   linux/amd64: 620 programs: the same bytes
+   linux/arm64: 1 programs: DIFFERENT
+   linux/arm64: 41 programs: refused by both
+   linux/arm64: 581 programs: the same bytes
+
+   The ones that differ have the CPU profile or its package, whose functions stand in other files now, and
+   so in another order. Their symbols (kind, length and name, without the numbers in the names):
+
+   linux/amd64 testdata/run/43.4-thread-profile: 4654 symbols; the lines that are only in one of the two:
+     > OBJECT 31 str_N_data
+     > OBJECT 36 str_N_data
+     > OBJECT 37 str_N_data
+   linux/amd64 testdata/run/43.5-thread-heap: 3892 symbols; the lines that are only in one of the two:
+   linux/arm64 testdata/run/43.5-thread-heap: 3793 symbols; the lines that are only in one of the two:
+
+9. Breakages: each change is made, the test that should see it runs, and the change is
+   taken back. Each one makes a test fail.
+
+      1. a float that finds no register for floats goes on the stack
+          noticed: qemu: uncaught target signal 11 (Segmentation fault) - core dumped
+   exit status 139
+      2. a word for the stack lies 8 bytes too high
+          noticed: qemu: uncaught target signal 11 (Segmentation fault) - core dumped
+   exit status 139
+      3. the frame does not get a float that the function gives
+          noticed: --- FAIL: TestReflectCallABI, TestReflectCallABI/func(float32)_float32, TestReflectCallABI/func(float64)_float64
+      4. the call does not give s1 back
+          noticed: --- FAIL: TestCallCallsCall
+      5. the stack is no multiple of 16 when the function is called
+          noticed: --- FAIL: TestRuntimeRISCV64
+      6. the last argument in a register is lost
+          noticed: qemu: uncaught target signal 11 (Segmentation fault) - core dumped
+   exit status 139
+      7. the memory of a frame is read without a question
+          noticed: qemu: uncaught target signal 11 (Segmentation fault) - core dumped
+      8. a frame is found where x86-64 has it
+          noticed: --- FAIL: TestProfileWalkStates
+      9. the first instructions of a function are taken for its body
+          noticed: --- FAIL: TestProfileWalkStates
+     10. the large frame is there after four instructions
+          noticed: --- FAIL: TestProfileWalkStates
+     11. the return has no frame any more, which the walk does not see
+          noticed: --- FAIL: TestProfileWalkStates
+     12. the instruction before it neither
+          noticed: --- FAIL: TestProfileWalkStates
+     13. the short return of C neither
+          noticed: --- FAIL: TestProfileWalkStates
+     14. code without a frame loses who called it
+          noticed: --- FAIL: TestProfileWalkStates
+     15. a program with signals has the file of the threads without them
+          noticed: --- FAIL: TestSignalsForRISCV64
+     16. the object file of a program that uses C is one for x86-64
+          noticed: --- FAIL: TestRun, TestRun/programs, TestRun/programs/12.1-clib
+     17. clang builds for arm64
+          noticed: --- FAIL: TestCompilerOfABuild
+     18. a compiler for 32 bits will do
+          noticed: --- FAIL: TestCompilerOfABuild
+     19. the sysroot of arm64 is the one of RISC-V
+          noticed: --- FAIL: TestCompilerOfABuild
+   done

@@ -1,0 +1,84 @@
+package runtime
+
+// The clocks of Windows.
+
+// vet:borrow t
+//
+//vare:import kernel32.dll GetSystemTimePreciseAsFileTime
+func winGetSystemTime(t *filetime)
+
+// vet:borrow count
+//
+//vare:import kernel32.dll QueryPerformanceCounter
+func winQueryCounter(count *int64) int32
+
+// vet:borrow perSecond
+//
+//vare:import kernel32.dll QueryPerformanceFrequency
+func winQueryFrequency(perSecond *int64) int32
+
+//vare:import kernel32.dll GetCurrentThread
+func winGetCurrentThread() uintptr
+
+// vet:borrow created
+// vet:borrow ended
+// vet:borrow kernel
+// vet:borrow user
+//
+//vare:import kernel32.dll GetThreadTimes
+func winGetThreadTimes(h uintptr, created, ended, kernel, user *filetime) int32
+
+//vare:import kernel32.dll Sleep
+func winSleep(ms uint32)
+
+// unixStart is the start of 1970 as a filetime: Windows counts from 1601.
+const unixStart = 116444736000000000
+
+// osNow returns the time of the wall clock: the seconds since the start
+// of 1970 in UTC, and the nanoseconds of that second.
+func osNow() (sec int64, nsec int32) {
+	var t filetime
+	winGetSystemTime(&t)
+	return unixTime(&t)
+}
+
+// unixTime returns a time of Windows as seconds since the start of 1970 and
+// nanoseconds, which are never below 0.
+//
+// vet:borrow t
+func unixTime(t *filetime) (sec int64, nsec int32) {
+	steps := t.steps() - unixStart
+	sec, rest := steps/10000000, steps%10000000
+	if rest < 0 {
+		sec--
+		rest += 10000000
+	}
+	return sec, int32(rest * 100)
+}
+
+// osNanotime returns the nanoseconds of the clock that only goes forward,
+// counted from a moment that is the same for the whole run of the program.
+func osNanotime() int64 {
+	var count, perSecond int64
+	winQueryCounter(&count)
+	winQueryFrequency(&perSecond) // the same number each time, and no call of the kernel
+	return count/perSecond*1000000000 + count%perSecond*1000000000/perSecond
+}
+
+// osThreadTime returns the nanoseconds of processor time that the thread that
+// asks has used since it started.
+func osThreadTime() int64 {
+	var created, ended, kernel, user filetime
+	winGetThreadTimes(winGetCurrentThread(), &created, &ended, &kernel, &user)
+	return (kernel.steps() + user.steps()) * 100
+}
+
+// osSleep puts the thread to sleep for ns nanoseconds at least. The system counts
+// in ticks and may come back up to one too early, so the clock says when it is
+// over.
+func osSleep(ns int64) {
+	end := osNanotime() + ns
+	for left := ns; left > 0; left = end - osNanotime() {
+		winSleep(milliseconds(left))
+	}
+}

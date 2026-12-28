@@ -1,0 +1,37 @@
+package runtime
+
+import "unsafe"
+
+// The CPU profile (profile_hosted.vare): Windows has no signal for it, so a program
+// has none (ProfileNoFrames), and nothing here is called.
+
+func osProfTimer(hz int) int { return ENOSYS }
+
+func osProfTimerOff() {}
+
+func osProfRead(pid int, addr uintptr, dst unsafe.Pointer, n uintptr) bool { return false }
+
+// profKnowsFrames says that ProfileStart starts no profile, and the others are
+// where a handler of Unix finds the registers.
+const (
+	profKnowsFrames = false
+
+	ucPC    = 0
+	ucFP    = 0
+	ucSP    = 0
+	ucAside = 0
+)
+
+// The two steps of the walk (profile_hosted.vare), which nothing takes here.
+//
+// vet:borrow b
+// The two steps of the walk (profile_hosted.vare), which nothing takes here.
+//
+// vet:borrow b
+func profCaller(b *profBlock, pc, fp uintptr) (ra, cfp uintptr, ok bool) { return 0, 0, false }
+
+// vet:borrow b
+// vet:borrow b
+func profFirst(b *profBlock, pc, fp, sp, aside uintptr) (ra, cfp uintptr, ok bool) {
+	return 0, 0, false
+}

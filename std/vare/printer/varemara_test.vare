@@ -258,10 +258,10 @@ func TestFormatMemory(t *testing.T) {
 	}
 	strings.Free(text, track.Allocator())
 	freed(t, track, "Format")
-	deep := strings.Concat(source.Allocator(), "package p\nvar x = ", strings.Repeat("(", 1500, source.Allocator()), "1", strings.Repeat(")", 1500, source.Allocator()), "\n")
+	deep := strings.Concat(source.Allocator(), "package p\nvar x = ", strings.Repeat("(", 3*maxDepth, source.Allocator()), "1", strings.Repeat(")", 3*maxDepth, source.Allocator()), "\n")
 	file, tree = load(t, deep, source.Allocator())
 	if _, err := Format(file, tree, track.Allocator()); err == nil || !err.HasRoute(Format.TooDeep) {
-		t.Errorf("a tree of 1500 levels was printed")
+		t.Errorf("a tree of %d levels was printed", 3*maxDepth)
 	}
 	freed(t, track, "Format of a tree that is too deep")
 }
@@ -278,7 +278,7 @@ func TestWhatOutlivesFprint(t *testing.T) {
 	defer source.Destroy()
 	sa := source.Allocator()
 	file, tree := load(t, "package p\nvar  x=1\n", sa)
-	deepFile, deepTree := load(t, strings.Concat(sa, "package p\nvar x = ", strings.Repeat("(", 1500, sa), "1", strings.Repeat(")", 1500, sa), "\n"), sa)
+	deepFile, deepTree := load(t, strings.Concat(sa, "package p\nvar x = ", strings.Repeat("(", 3*maxDepth, sa), "1", strings.Repeat(")", 3*maxDepth, sa), "\n"), sa)
 	track := mem.NewTracking(mem.Heap())
 	defer track.Destroy()
 	context.allocator = track

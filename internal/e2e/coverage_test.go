@@ -32,6 +32,10 @@ func TestCoverageScript(t *testing.T) {
 	}
 	module := filepath.Join(repo, "scripts", "testdata", "coverage")
 	tmp := t.TempDir()
+	// Exercise the fixture inside a checkout, as when TMPDIR is on the workspace disk.
+	if out, err := exec.Command("git", "init", "--quiet", "--template=", tmp).CombinedOutput(); err != nil {
+		t.Fatalf("initialize the parent repository: %v\n%s", err, out)
+	}
 	write := func(name, text string) string {
 		path := filepath.Join(tmp, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -46,7 +50,8 @@ func TestCoverageScript(t *testing.T) {
 		t.Helper()
 		cmd := testutil.Timed(t, scriptLimit, "bash", append([]string{"scripts/coverage.sh"}, args...)...)
 		cmd.Dir = repo
-		cmd.Env = append(os.Environ(), "GOFLAGS=-count=1", "TMPDIR="+tmp)
+		// The copied module must use TMPDIR even inside a checkout.
+		cmd.Env = append(os.Environ(), "GOFLAGS=-count=1", "TMPDIR="+tmp, "GIT_CEILING_DIRECTORIES="+tmp)
 		out, err := cmd.CombinedOutput()
 		code := 0
 		if err != nil {
@@ -124,6 +129,40 @@ func TestCoverageScript(t *testing.T) {
 			}
 		})
 	}
+	t.Run("add up counters from separate processes", func(t *testing.T) {
+		from := filepath.Join(tmp, "separate")
+		first := filepath.Join(from, "varemara-coverage.first")
+		second := filepath.Join(from, "varemara-coverage.second")
+		for _, dir := range []string{first, second} {
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		files, err := os.ReadDir(counters)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, file := range files {
+			name := file.Name()
+			source := filepath.Join(counters, name)
+			switch {
+			case strings.HasPrefix(name, "covmeta."):
+				for _, dir := range []string{first, second} {
+					if err := os.Link(source, filepath.Join(dir, name)); err != nil {
+						t.Fatal(err)
+					}
+				}
+			case strings.HasPrefix(name, "covcounters."):
+				if err := os.Link(source, filepath.Join(second, name)); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		out, code := script(t, "-module", module, "-floor", write("separate.tsv", holds), "-from", from)
+		if code != 0 || !strings.Contains(out, table) {
+			t.Errorf("exit code %d, want the combined coverage table:\n%s", code, out)
+		}
+	})
 	if _, err := os.Stat(filepath.Join(counters, "test.txt")); err != nil {
 		t.Errorf("-counters kept no output of go test: %v", err)
 	}

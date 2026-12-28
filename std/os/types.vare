@@ -65,38 +65,6 @@ func fileInfo(name string, sys *runtime.FileStat) FileInfo {
 	return fs.NewFileInfo(name, sys.Size, fileMode(sys.Mode), time.Unix(sys.MtimeSec, sys.MtimeNsec), nil).WithFileID(sys.Dev, sys.Ino)
 }
 
-// fileMode is the FileMode of the mode bits of the system
-// (fillFileStatFromSys in Go).
-func fileMode(sys uint32) FileMode {
-	mode := FileMode(sys & 0777)
-	switch sys & runtime.S_IFMT {
-	case runtime.S_IFBLK:
-		mode |= ModeDevice
-	case runtime.S_IFCHR:
-		mode |= ModeDevice | ModeCharDevice
-	case runtime.S_IFDIR:
-		mode |= ModeDir
-	case runtime.S_IFIFO:
-		mode |= ModeNamedPipe
-	case runtime.S_IFLNK:
-		mode |= ModeSymlink
-	case runtime.S_IFREG:
-		// nothing to do
-	case runtime.S_IFSOCK:
-		mode |= ModeSocket
-	}
-	if sys&runtime.S_ISGID != 0 {
-		mode |= ModeSetgid
-	}
-	if sys&runtime.S_ISUID != 0 {
-		mode |= ModeSetuid
-	}
-	if sys&runtime.S_ISVTX != 0 {
-		mode |= ModeSticky
-	}
-	return mode
-}
-
 // syscallMode returns the syscall-specific mode bits from Go's portable mode bits.
 func syscallMode(i FileMode) (o uint32) {
 	o |= uint32(i.Perm())

@@ -1,0 +1,111 @@
+// Copyright 2016 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/dnsconfig_windows.go,
+// src/net/hook_windows.go, src/net/sockopt_windows.go and
+// src/net/sockoptip_windows.go.
+
+package net
+
+import (
+	"mem"
+	"os"
+	"runtime"
+	"strings"
+	"sync"
+	"unsafe"
+)
+
+// windows says whether the program is one for Windows, for the few places where Go looks
+// at runtime.GOOS.
+const windows = true
+
+// systemFiles has the names of the files of the system, for as long as the program runs.
+var systemFiles struct {
+	once            sync.Once
+	hosts, services string
+}
+
+func findSystemFiles() {
+	// Go asks for the system directory, which is this one.
+	root := os.Getenv("SystemRoot")
+	if root == "" {
+		root = `C:\Windows`
+	}
+	systemFiles.hosts = strings.Concat(mem.Heap(), root, `\System32\drivers\etc\hosts`)
+	systemFiles.services = strings.Concat(mem.Heap(), root, `\System32\drivers\etc\services`)
+}
+
+func hostsPath() string    { systemFiles.once.Do(findSystemFiles); return systemFiles.hosts }
+func servicesPath() string { systemFiles.once.Do(findSystemFiles); return systemFiles.services }
+
+// configPath is a name that no file has: systemServers asks the system.
+const configPath = ""
+
+// reuseListener is false: Windows will reuse recently-used addresses by default.
+// SO_REUSEADDR should not be used here, as it allows
+// a socket to forcibly bind to a port in use by another socket.
+// This could lead to a non-deterministic behavior, where
+// connection requests over the port cannot be guaranteed
+// to be handled by the correct socket.
+const reuseListener = false
+
+// systemServers appends the servers for names that the system knows.
+func systemServers(conf *dnsConfig) {
+	a := conf.arena.Allocator()
+	var list [16]runtime.SockAddr
+	n, e := runtime.DNSServers(list[:])
+	if e != 0 {
+		return
+	}
+	for i := 0; i < n; i++ {
+		at := endpointOf(&list[i])
+		if ip := at.IP; ip.n == 0 || ip.To4().n == 0 && ip.b[0] == 0xfe && ip.b[1] == 0xc0 {
+			// fec0/10 IPv6 addresses are site local anycast DNS
+			// addresses Microsoft sets by default if no other
+			// IPv6 DNS address is set. Site local anycast is
+			// deprecated since 2004, see
+			// https://datatracker.ietf.org/doc/html/rfc3879
+			continue
+		}
+		host := at.IP.String()
+		conf.servers = append(conf.servers, JoinHostPort(host, "53", a))
+		strings.Free(host)
+	}
+}
+
+// wsaeacces is WSAEACCES, what a socket says when it may not: another number than the
+// one of a file (runtime.EACCES, ERROR_ACCESS_DENIED).
+const wsaeacces = 10013
+
+// isDenied reports whether the error number says that the program may not.
+func isDenied(e int) bool { return e == wsaeacces || e == runtime.EACCES || e == runtime.EPERM }
+
+// isAbsent reports whether the error number says that there is no file of the name of a
+// Unix socket: ENOTDIR is ERROR_PATH_NOT_FOUND.
+func isAbsent(e int) bool { return e == runtime.ENOENT || e == runtime.ENOTDIR }
+
+// isGone reports whether the error number of a write says that nobody reads any more:
+// Windows has one more number for that.
+func isGone(e int) bool {
+	return e == runtime.ECONNRESET || e == runtime.EPIPE || e == runtime.ECONNABORTED
+}
+
+// memberOf is what IP_ADD_MEMBERSHIP takes: struct ip_mreq, the group and an address of
+// the interface, which with a zero in front is its number.
+//
+// vet:borrow member
+func memberOf(member *ipMreqn) (unsafe.Pointer, int) {
+	throughOf(member)
+	return unsafe.Pointer(member), 8
+}
+
+// throughOf is what IP_MULTICAST_IF takes: the address of the interface alone.
+//
+// vet:borrow member
+func throughOf(member *ipMreqn) (unsafe.Pointer, int) {
+	i := uint32(member.index)
+	member.addr = [4]byte{byte(i >> 24), byte(i >> 16), byte(i >> 8), byte(i)}
+	return unsafe.Pointer(&member.addr), 4
+}

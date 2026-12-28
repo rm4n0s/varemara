@@ -2043,11 +2043,11 @@ func TestUnmarshalMaxDepth(t *testing.T) {
 		count       int
 		errMaxDepth bool
 	}{
-		{"ArrayUnderMaxNestingDepth", `[`, ``, `]`, 10000 - 1, false},
-		{"ArrayOverMaxNestingDepth", `[`, ``, `]`, 10000, true},
+		{"ArrayUnderMaxNestingDepth", `[`, ``, `]`, maxNestingDepth - 1, false},
+		{"ArrayOverMaxNestingDepth", `[`, ``, `]`, maxNestingDepth, true},
 		{"ArrayOverStackDepth", `[`, ``, `]`, 3000000, true},
-		{"ObjectUnderMaxNestingDepth", `{"a":`, `0`, `}`, 10000 - 1, false},
-		{"ObjectOverMaxNestingDepth", `{"a":`, `0`, `}`, 10000, true},
+		{"ObjectUnderMaxNestingDepth", `{"a":`, `0`, `}`, maxNestingDepth - 1, false},
+		{"ObjectOverMaxNestingDepth", `{"a":`, `0`, `}`, maxNestingDepth, true},
 		{"ObjectOverStackDepth", `{"a":`, `0`, `}`, 3000000, true},
 	}
 	for _, tt := range tests {

@@ -9,6 +9,7 @@ import (
 	"github.com/rm4n0s/varemara/internal/native/amd64"
 	"github.com/rm4n0s/varemara/internal/native/arm64"
 	"github.com/rm4n0s/varemara/internal/native/fix"
+	"github.com/rm4n0s/varemara/internal/native/riscv64"
 	"github.com/rm4n0s/varemara/internal/native/walk"
 	"github.com/rm4n0s/varemara/internal/obj"
 )
@@ -62,6 +63,20 @@ func (g genARM64) made() ([]byte, []fix.Fixup) { return g.Buf.Code, g.Buf.Fixups
 
 func (g genARM64) facts() (walk.Frame, walk.Flow) { return g.Stack, g.Flow }
 
+type genRISCV64 struct{ *riscv64.Gen }
+
+func (g genRISCV64) begin(notes *walk.Notes) { g.Buf, g.Notes = riscv64.Buf{}, notes }
+
+func (g genRISCV64) next() {
+	for g.Buf.Len()%codeAlign != 0 {
+		g.Buf.Unimp()
+	}
+}
+
+func (g genRISCV64) made() ([]byte, []fix.Fixup) { return g.Buf.Code, g.Buf.Fixups }
+
+func (g genRISCV64) facts() (walk.Frame, walk.Flow) { return g.Stack, g.Flow }
+
 // generator returns a generator for the processor of the program.
 func (l *linker) generator(p *lower.Program) generator {
 	if l.arm64 {
@@ -72,8 +87,16 @@ func (l *linker) generator(p *lower.Program) generator {
 		}
 		return genARM64{g}
 	}
+	if l.riscv64 {
+		g := riscv64.NewGen(l, p.Check)
+		g.Rules, g.Track = l.rules, l.facts != nil
+		return genRISCV64{g}
+	}
 	g := amd64.NewGen(l, p.Check, l.cpu)
 	g.Checked, g.Rules, g.Track = l.checked, l.rules, l.facts != nil
+	if l.windows {
+		g.ForWindows()
+	}
 	return genAMD64{g}
 }
 
@@ -193,9 +216,10 @@ func (l *linker) code(p *lower.Program, workers int) error {
 }
 
 // filler is the byte between two units: on x86-64 the instruction int3, and on
-// arm64 a part of udf. Both stop the program.
+// arm64 a part of udf. RISC-V has no instruction of zeros either. All of them stop
+// the program.
 func (l *linker) filler() byte {
-	if l.arm64 {
+	if l.arm64 || l.riscv64 {
 		return 0
 	}
 	return 0xcc

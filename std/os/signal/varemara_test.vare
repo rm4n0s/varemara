@@ -6,6 +6,8 @@
 // descriptor, memory), that a burst of signals is not lost whole, and that the
 // handler of the system does nothing but note the signal.
 
+//vare:build unix
+
 package signal
 
 import (
@@ -21,10 +23,15 @@ import (
 	cancelpkg "cancel"
 )
 
-// notifiable is every signal that a program may ask for.
+// notifiable is every signal that a program may ask for. An emulator (SPEC §23.5)
+// needs some of the last ones for itself and does not hand them on.
 func notifiable() []os.Signal {
 	all := make([dynamic]os.Signal, context.temp)
-	for n := 1; n < numSig; n++ {
+	last := numSig
+	if emulated() {
+		last = 61
+	}
+	for n := 1; n < last; n++ {
 		if runtime.SignalNotifiable(n) {
 			all = append(all, os.Signal(n))
 		}
@@ -80,8 +87,12 @@ func TestEverySignalArrives(t *testing.T) {
 			t.Errorf("%v: another signal %v after Stop", sig, s)
 		}
 	}
-	if len(list) != signalsToAsk {
-		t.Errorf("%d signals may be asked for, want %d", len(list), int(signalsToAsk))
+	want := int(signalsToAsk)
+	if emulated() {
+		want -= 4
+	}
+	if len(list) != want {
+		t.Errorf("%d signals may be asked for, want %d", len(list), want)
 	}
 }
 
@@ -592,7 +603,7 @@ func TestManyStoppersAndChannelsFromThreads(t *testing.T) {
 	// Threads that start and stop the watching of the same signals while one
 	// sends them: nothing is lost for good, nothing is left, nothing hangs.
 	if emulated() {
-		return
+		return // QEMU calls the address 0 for a signal whose handler another thread takes away meanwhile, for x86-64 too
 	}
 	var wg sync.WaitGroup
 	var rounds int32

@@ -1,0 +1,44 @@
+package runtime
+
+import "unsafe"
+
+// The action of a signal for the layer of Linux's system calls (signal_sys_linux.vare)
+// on RISC-V. The kernel has no place there for the address that a handler returns to:
+// it gives the handler one of its own, so there is no vr_sigreturn.
+
+// A kernelAction is struct sigaction as the system call rt_sigaction takes it,
+// which is not the one of the C library.
+type kernelAction struct {
+	handler uintptr
+	flags   uint64
+	mask    uint64
+}
+
+// osSigAction makes h the action of the system for the signal: 0 is the
+// default one, 1 ignoring the signal, and any other value is the address of a
+// handler, a function of C with the arguments (int, siginfo_t *, void *) that
+// runs with every signal blocked. It stores the action from before in *old when
+// that is not nil, and returns the error number of the system.
+//
+// vet:borrow old
+func osSigAction(s int32, h uintptr, old *uintptr) int {
+	var act, prev kernelAction
+	act.handler = h
+	if h > sigIgn {
+		act.flags = saSiginfo | saRestart
+		act.mask = ^uint64(0)
+	}
+	e := errnoOf(rawSyscall(SYS_rt_sigaction, uintptr(s), uintptr(unsafe.Pointer(&act)), uintptr(unsafe.Pointer(&prev)), 8, 0, 0))
+	if e == 0 && old != nil {
+		*old = prev.handler
+	}
+	return e
+}
+
+// osSigGet returns the action of the system for the signal, as osSigAction
+// takes it.
+func osSigGet(s int32) (uintptr, int) {
+	var prev kernelAction
+	e := errnoOf(rawSyscall(SYS_rt_sigaction, uintptr(s), 0, uintptr(unsafe.Pointer(&prev)), 8, 0, 0))
+	return prev.handler, e
+}

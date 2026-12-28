@@ -364,9 +364,9 @@ func (t Target) known(word string) (holds, isKnown bool) {
 	case "test":
 		return t.Test, true
 	case "wordsize64":
-		return true, true // TODO(step 46.1): the size of the target's word
+		return t.Sizes().Word() == 8, true
 	case "wordsize32":
-		return false, true
+		return t.Sizes().Word() == 4, true
 	}
 	return false, false
 }

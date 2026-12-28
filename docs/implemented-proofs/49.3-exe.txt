@@ -1,0 +1,314 @@
+Step 49.3: executables for Windows, written by the compiler
+===========================================================
+
+1. The tools that read them: LLVM version 23.1.6; GNU objdump version 2.46.0.20260210; wine-11.23 (Staging)
+
+2. A program without C, built with nothing in PATH, twice, and run under Wine:
+
+   // The first program: println writes a line.
+   // covers: VR-0047
+   package main
+   
+   func main() {
+   	println("hello")
+   }
+
+   $ PATH= varemara build -backend native -target windows/amd64 -no-cache -o hello.exe 3.4-hello
+   $ PATH= varemara build -backend native -target windows/amd64 -no-cache -o again.exe 3.4-hello
+   $ cmp hello.exe again.exe && echo the same bytes
+   the same bytes
+   $ wine hello.exe
+   hello
+   $ file hello.exe
+   hello.exe: PE32+ executable for MS Windows 6.00 (console), x86-64, 5 sections
+
+3. What llvm-readobj and the objdump of MinGW read in it:
+
+   $ llvm-readobj --file-headers hello.exe
+   
+   File: hello.exe
+   Format: COFF-x86-64
+   Arch: x86_64
+   AddressSize: 64bit
+   ImageFileHeader {
+     Machine: IMAGE_FILE_MACHINE_AMD64 (0x8664)
+     SectionCount: 5
+     TimeDateStamp: 1970-01-01 00:00:00 (0x0)
+     PointerToSymbolTable: 0x5200
+     SymbolCount: 172
+     StringTableSize: 2486
+     OptionalHeaderSize: 240
+     Characteristics [ (0x23)
+       IMAGE_FILE_EXECUTABLE_IMAGE (0x2)
+       IMAGE_FILE_LARGE_ADDRESS_AWARE (0x20)
+       IMAGE_FILE_RELOCS_STRIPPED (0x1)
+     ]
+   }
+   ImageOptionalHeader {
+     Magic: 0x20B
+     MajorLinkerVersion: 0
+     MinorLinkerVersion: 0
+     SizeOfCode: 16896
+     SizeOfInitializedData: 3072
+     SizeOfUninitializedData: 512
+     AddressOfEntryPoint: 0x4FE0
+     BaseOfCode: 0x1000
+     ImageBase: 0x140000000
+     SectionAlignment: 4096
+     FileAlignment: 512
+     MajorOperatingSystemVersion: 6
+     MinorOperatingSystemVersion: 0
+     MajorImageVersion: 0
+     MinorImageVersion: 0
+     MajorSubsystemVersion: 6
+     MinorSubsystemVersion: 0
+     SizeOfImage: 40960
+     SizeOfHeaders: 1024
+     CheckSum: 0x0
+     Subsystem: IMAGE_SUBSYSTEM_WINDOWS_CUI (0x3)
+     Characteristics [ (0x8100)
+       IMAGE_DLL_CHARACTERISTICS_NX_COMPAT (0x100)
+       IMAGE_DLL_CHARACTERISTICS_TERMINAL_SERVER_AWARE (0x8000)
+     ]
+     SizeOfStackReserve: 8388608
+     SizeOfStackCommit: 4096
+     SizeOfHeapReserve: 1048576
+     SizeOfHeapCommit: 4096
+     NumberOfRvaAndSize: 16
+     DataDirectory {
+       ExportTableRVA: 0x0
+       ExportTableSize: 0x0
+       ImportTableRVA: 0x90A0
+       ImportTableSize: 0x50
+       ResourceTableRVA: 0x0
+       ResourceTableSize: 0x0
+       ExceptionTableRVA: 0x0
+       ExceptionTableSize: 0x0
+       CertificateTableRVA: 0x0
+       CertificateTableSize: 0x0
+       BaseRelocationTableRVA: 0x0
+       BaseRelocationTableSize: 0x0
+       DebugRVA: 0x0
+       DebugSize: 0x0
+       ArchitectureRVA: 0x0
+       ArchitectureSize: 0x0
+       GlobalPtrRVA: 0x0
+       GlobalPtrSize: 0x0
+       TLSTableRVA: 0x0
+       TLSTableSize: 0x0
+       LoadConfigTableRVA: 0x0
+       LoadConfigTableSize: 0x0
+       BoundImportRVA: 0x0
+       BoundImportSize: 0x0
+       IATRVA: 0x9000
+       IATSize: 0xA0
+       DelayImportDescriptorRVA: 0x0
+       DelayImportDescriptorSize: 0x0
+       CLRRuntimeHeaderRVA: 0x0
+       CLRRuntimeHeaderSize: 0x0
+       ReservedRVA: 0x0
+       ReservedSize: 0x0
+     }
+   }
+   DOSHeader {
+     Magic: MZ
+     UsedBytesInTheLastPage: 0
+     FileSizeInPages: 0
+     NumberOfRelocationItems: 0
+     HeaderSizeInParagraphs: 0
+     MinimumExtraParagraphs: 0
+     MaximumExtraParagraphs: 0
+     InitialRelativeSS: 0
+     InitialSP: 0
+     Checksum: 0
+     InitialIP: 0
+     InitialRelativeCS: 0
+     AddressOfRelocationTable: 0
+     OverlayNumber: 0
+     OEMid: 0
+     OEMinfo: 0
+     AddressOfNewExeHeader: 64
+   }
+   $ x86_64-w64-mingw32-objdump -h hello.exe
+   
+   hello.exe:     file format pei-x86-64
+   
+   Sections:
+   Idx Name          Size      VMA               LMA               File off  Algn
+     0 .text         0000408e  0000000140001000  0000000140001000  00000400  2**4
+                     CONTENTS, ALLOC, LOAD, READONLY, CODE
+     1 .rdata        000004b8  0000000140006000  0000000140006000  00004600  2**4
+                     CONTENTS, ALLOC, LOAD, READONLY, DATA
+     2 .data         00000024  0000000140007000  0000000140007000  00004c00  2**4
+                     CONTENTS, ALLOC, LOAD, DATA
+     3 .bss          000000f8  0000000140008000  0000000140008000  00000000  2**4
+                     ALLOC
+     4 .idata        000002da  0000000140009000  0000000140009000  00004e00  2**2
+                     CONTENTS, ALLOC, LOAD, DATA
+   $ llvm-readobj --coff-imports hello.exe
+   
+   File: hello.exe
+   Format: COFF-x86-64
+   Arch: x86_64
+   AddressSize: 64bit
+   Import {
+     Name: bcryptprimitives.dll
+     ImportLookupTableRVA: 0x90F0
+     ImportAddressTableRVA: 0x9000
+     Symbol: ProcessPrng (0)
+   }
+   Import {
+     Name: kernel32.dll
+     ImportLookupTableRVA: 0x9100
+     ImportAddressTableRVA: 0x9010
+     Symbol: ExitProcess (0)
+     Symbol: FreeEnvironmentStringsW (0)
+     Symbol: GetCommandLineW (0)
+     Symbol: GetEnvironmentStringsW (0)
+     Symbol: GetLastError (0)
+     Symbol: GetProcessHeap (0)
+     Symbol: GetStdHandle (0)
+     Symbol: GetSystemInfo (0)
+     Symbol: HeapAlloc (0)
+     Symbol: HeapFree (0)
+     Symbol: HeapReAlloc (0)
+     Symbol: SwitchToThread (0)
+     Symbol: WriteFile (0)
+   }
+   Import {
+     Name: ntdll.dll
+     ImportLookupTableRVA: 0x9170
+     ImportAddressTableRVA: 0x9080
+     Symbol: RtlCompareMemory (0)
+     Symbol: RtlMoveMemory (0)
+     Symbol: RtlZeroMemory (0)
+   }
+   $ x86_64-w64-mingw32-objdump -d -M intel --disassemble=vr_windows_start hello.exe
+   
+   hello.exe:     file format pei-x86-64
+   
+   
+   Disassembly of section .text:
+   
+   0000000140004fe0 <vr_windows_start>:
+      140004fe0:	31 ed                	xor    ebp,ebp
+      140004fe2:	48 83 e4 f0          	and    rsp,0xfffffffffffffff0
+      140004fe6:	b9 0a 00 00 00       	mov    ecx,0xa
+      140004feb:	6a 00                	push   0x0
+      140004fed:	ff c9                	dec    ecx
+      140004fef:	75 fa                	jne    140004feb <vr_windows_start+0xb>
+      140004ff1:	48 89 e1             	mov    rcx,rsp
+      140004ff4:	31 d2                	xor    edx,edx
+      140004ff6:	45 31 c0             	xor    r8d,r8d
+      140004ff9:	48 83 ec 20          	sub    rsp,0x20
+      140004ffd:	e8 9e f3 ff ff       	call   1400043a0 <runtime_rt0>
+      140005002:	0f 0b                	ud2
+   $ x86_64-w64-mingw32-objdump -d -M intel --disassemble=runtime_osYield hello.exe
+   
+   hello.exe:     file format pei-x86-64
+   
+   
+   Disassembly of section .text:
+   
+   00000001400048e0 <runtime_osYield>:
+      1400048e0:	55                   	push   rbp
+      1400048e1:	48 89 e5             	mov    rbp,rsp
+      1400048e4:	48 81 ec 30 00 00 00 	sub    rsp,0x30
+      1400048eb:	48 89 4d f8          	mov    QWORD PTR [rbp-0x8],rcx
+      1400048ef:	e8 74 07 00 00       	call   140005068 <SwitchToThread>
+      1400048f4:	89 45 f4             	mov    DWORD PTR [rbp-0xc],eax
+      1400048f7:	c9                   	leave
+      1400048f8:	c3                   	ret
+      1400048f9:	cc                   	int3
+      1400048fa:	cc                   	int3
+      1400048fb:	cc                   	int3
+      1400048fc:	cc                   	int3
+      1400048fd:	cc                   	int3
+      1400048fe:	cc                   	int3
+      1400048ff:	cc                   	int3
+   $ x86_64-w64-mingw32-objdump -d -M intel --disassemble=SwitchToThread hello.exe
+   
+   hello.exe:     file format pei-x86-64
+   
+   
+   Disassembly of section .text:
+   
+   0000000140005068 <SwitchToThread>:
+      140005068:	ff 25 fa 3f 00 00    	jmp    QWORD PTR [rip+0x3ffa]        # 140009068 <runtime_argv+0xf78>
+      14000506e:	cc                   	int3
+      14000506f:	cc                   	int3
+
+4. The command line: Go's 43 lines, each split by the runtime and by the system, and then the arguments:
+
+   $ varemara build -backend native -target windows/amd64 -o args.exe args
+   $ wine args.exe a 'b c' '' 'd"e' 'f\' 'üñ 世界'
+   43 of 43 command lines
+   [a]
+   [b c]
+   []
+   [d"e]
+   [f\]
+   [üñ 世界]
+
+5. Threads, frames of many sizes with vectors, assembly, and what only the layer for Windows has:
+
+   $ varemara build -backend native -target windows/amd64 -o p.exe 9.2-threads
+   $ wine p.exe
+   a mutex has bytes: true a condition variable: true
+   try: true false
+   total: 2002000
+   thread 1 route: main->note heap: true temp: 11 false
+   thread 2 route: main->note heap: true temp: 22 false
+   thread 3 route: main->note heap: true temp: 33 false
+   thread 4 route: main->note heap: true temp: 44 false
+   thread 9 route: work->note
+   done
+   $ varemara build -backend native -target windows/amd64 -o p.exe 24.7-frames
+   $ wine p.exe
+   465.75 true 1 40
+   36
+   118
+   253 332 212 4616
+   208.41031869128346 true
+   $ varemara build -backend native -target windows/amd64 -o p.exe 49.3-large-frames
+   $ wine p.exe
+   9000521
+   9100537 9200554 9300572
+   $ varemara build -backend native -target windows/amd64 -o p.exe asm
+   $ wine p.exe
+   14 1 2 3 0 77
+   2 21 21 10000000
+   true
+   $ varemara build -backend native -target windows/amd64 -o p.exe layer
+   $ wine p.exe
+   texts, blocks and jumps
+
+6. A program with C still needs a C compiler:
+
+   $ PATH= varemara build -backend native -target windows/amd64 -o p.exe 49.2-c-parameters
+   varemara: no C compiler for windows/amd64 found: it is the gcc of MinGW-w64, or a clang with -cc (SPEC §23.1)
+     route: dispatch->cmdBuild->runBuild->Build->Options.compiler->Options.windowsCompiler.CCNotFound
+     tried: [x86_64-w64-mingw32-gcc]
+   $ varemara build -backend native -target windows/amd64 -o p.exe 49.2-c-parameters
+   $ wine p.exe
+   29 functions, each called from both sides, 0 wrong
+
+7. The tests:
+
+   --- PASS: TestWritePE
+   --- PASS: TestWritePESections
+   --- PASS: TestReadPE
+   --- PASS: TestPENumbers
+       --- PASS: TestPENumbers/x86_64-w64-mingw32-gcc
+       --- PASS: TestPENumbers/x86_64-w64-mingw32-gcc_-Wl,--image-base,0x180000000
+       --- PASS: TestPENumbers/clang_--target=x86_64-w64-mingw32_-fuse-ld=lld
+   --- PASS: TestWritePEError
+   ok  	github.com/rm4n0s/varemara/internal/obj
+   --- PASS: TestImports
+   --- PASS: TestWindowsExeErrors
+   --- PASS: TestWindowsCPU
+       --- PASS: TestWindowsCPU/needs_what_is_there
+       --- PASS: TestWindowsCPU/needs_what_is_not_there
+   ok  	github.com/rm4n0s/varemara/internal/native
+   --- PASS: TestNativeWindows
+   ok  	github.com/rm4n0s/varemara/internal/build

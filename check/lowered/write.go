@@ -12,6 +12,9 @@ import (
 func Write(p *Program) []byte {
 	w := &writer{}
 	w.line(firstLine)
+	if p.Word == 4 {
+		w.line("word 32")
+	}
 	if p.Target != "" {
 		w.line("target ", text(p.Target))
 	}
@@ -181,6 +184,9 @@ func (w *writer) function(f *Function) {
 	}
 	if f.Variadic > 0 {
 		b.WriteString(" variadic " + strconv.Itoa(f.Variadic))
+	}
+	if f.Module != "" {
+		b.WriteString(" import " + text(f.Module))
 	}
 	if f.Export != "" {
 		b.WriteString(" export " + text(f.Export))

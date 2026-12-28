@@ -19,6 +19,8 @@ func TestLibraryNames(t *testing.T) {
 		{LibShared, "linux/amd64", "tally", "libtally.so", "tally.h"},
 		{LibStatic, "darwin/arm64", "tally", "libtally.a", "tally.h"},
 		{LibShared, "darwin/arm64", "tally", "libtally.dylib", "tally.h"},
+		{LibStatic, windowsTarget, "tally", "libtally.a", "tally.h"},
+		{LibShared, windowsTarget, "tally", "tally.dll", "tally.h"},
 		{"", "", "", "out/libtally.so.1.2", "out/tally.h"},
 		{"", "", "", "out/tally.so", "out/tally.h"},
 		{"", "", "", "out/lib.so", "out/lib.h"},
@@ -137,6 +139,8 @@ func TestArFor(t *testing.T) {
 		{"", nil, "ar"},
 		{crossTarget, []string{"ar", "llvm-ar", "aarch64-linux-gnu-ar"}, "/usr/bin/aarch64-linux-gnu-ar"},
 		{crossTarget, []string{"ar", "llvm-ar"}, "/usr/bin/llvm-ar"},
+		{windowsTarget, []string{"ar", "llvm-ar", "aarch64-linux-gnu-ar", "x86_64-w64-mingw32-ar"}, "/usr/bin/x86_64-w64-mingw32-ar"},
+		{windowsTarget, []string{"ar", "llvm-ar"}, "/usr/bin/llvm-ar"},
 	} {
 		if got := arFor(targetOf(tt.target, ""), lookIn(tt.there...)); got != tt.want {
 			t.Errorf("the ar for %q with %q is %s, want %s", tt.target, tt.there, got, tt.want)

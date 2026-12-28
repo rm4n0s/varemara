@@ -52,6 +52,7 @@ type Variant struct {
 	Checked bool     // built with -checked (CheckedVariants, SPEC §22.4)
 	Leaks   bool     // a program that ends with 0 is run once more under the command leaks of macOS (macLeaks)
 	Target  string   // built for this target, and run by its emulator (CrossVariants); "" for this machine
+	Env     []string // with Target: the variables that the emulator needs
 }
 
 // CheckedVariants returns the three ways in which every test program is also
@@ -85,7 +86,7 @@ func uncheckedFor(v Variant, dir string) string {
 	return ""
 }
 
-// nativeLibc is the name of the variant of the native backend with the C
+// nativeLibc is the name, or the start of it, of the variant of the native backend with the C
 // library under the runtime.
 const nativeLibc = "native-libc"
 
@@ -276,7 +277,7 @@ func failure(err error, said []byte) string {
 // gives the program of a test a GOCOVERDIR of its own, in a directory that it
 // removes, and every command that the test starts inherits it; so when
 // VAREMARA_TEST_COVERDIR names a directory, the path returned is that of a
-// script that starts the compiler with GOCOVERDIR set to it (coverWrapper).
+// script that starts each compiler with a private GOCOVERDIR inside it (coverWrapper).
 func BuildCompiler(t testing.TB) string {
 	t.Helper()
 	return buildCompiler(t)
@@ -295,19 +296,42 @@ func buildCompiler(t testing.TB, flags ...string) string {
 	counters := os.Getenv(coverDirVariable)
 	binary := path
 	if cover && counters != "" {
-		binary = filepath.Join(dir, "bin", "varemara")
+		// Both callers of the wrapper and the compiler itself look for
+		// the validator beside the command they use.
+		binary = filepath.Join(dir, "varemara-coverage")
 	}
-	// The validator lies beside the compiler (SPEC §22.4).
-	for file, command := range map[string]string{binary: command, filepath.Join(filepath.Dir(binary), "varecheck"): validator} {
-		cmd := exec.Command("go", compilerBuildArgs(cover, file, command, flags...)...)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("go build of %s: %v\n%s", command, err, out)
+	// The runner builds both tools once per instrumentation mode. Every
+	// test gets its own directory, coverage wrapper and native cache.
+	prebuilt := os.Getenv("VAREMARA_TEST_TOOLS")
+	if cover {
+		prebuilt = ""
+		if counters != "" {
+			prebuilt = os.Getenv("VAREMARA_TEST_COVER_TOOLS")
+		}
+	}
+	if len(flags) > 0 {
+		prebuilt = ""
+	}
+	if prebuilt != "" {
+		if err := os.CopyFS(dir, os.DirFS(prebuilt)); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		// The validator lies beside the compiler (SPEC §22.4).
+		for file, command := range map[string]string{binary: command, filepath.Join(dir, "varecheck"): validator} {
+			cmd := exec.Command("go", compilerBuildArgs(cover, file, command, flags...)...)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("go build of %s: %v\n%s", command, err, out)
+			}
 		}
 	}
 	if binary != path {
 		if err := os.WriteFile(path, []byte(coverWrapper(counters, binary)), 0o755); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if prebuilt != "" {
+		return path
 	}
 	// "go test" keeps the result of a test until something that the test
 	// looked at has changed. The test itself is not all of the compiler, even
@@ -339,11 +363,12 @@ const (
 	coverDirVariable = "VAREMARA_TEST_COVERDIR"
 )
 
-// coverWrapper is the script that starts the compiler at binary, with its
-// arguments, and with the variable GOCOVERDIR set to dir.
+// coverWrapper starts the compiler at binary with its own counters directory
+// under dir. The Go runtime can reuse temporary metadata names across processes.
 func coverWrapper(dir, binary string) string {
 	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
-	return "#!/bin/sh\nGOCOVERDIR=" + quote(dir) + " exec " + quote(binary) + " \"$@\"\n"
+	template := quote(filepath.Join(dir, "varemara-coverage.XXXXXXXX"))
+	return "#!/bin/sh\ncounters=$(mktemp -d " + template + ") || exit 1\nGOCOVERDIR=\"$counters\" exec " + quote(binary) + " \"$@\"\n"
 }
 
 // compilerBuildArgs are the arguments of go that build the compiler command
@@ -582,12 +607,16 @@ func buildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 		limit = emulatorTime
 	}
 	program := filepath.Join(t.TempDir(), "program")
+	if strings.HasPrefix(v.Target, "windows/") {
+		program += ".exe" // without which it cannot start itself by its name
+	}
 	// Without debug information, which build writes unless told not to
 	// (SPEC §25.5): what these variants look at is what the program does, and
 	// a sanitizer with the whole of -g takes minutes on a long function.
 	args := append([]string{"build", "-no-debug", "-o", program}, v.Flags...)
 	args = append(args, programFlags(t, dir)...)
 	args = append(args, dir)
+	validationCC(args, v)
 	run := func() []byte {
 		runBuild(t, compiler, buildLimit(dir), args)
 		if !v.Native {
@@ -609,7 +638,7 @@ func buildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	var stdout, stderr bytes.Buffer
 	ran := runner.Start(program)
 	cmd := Timed(t, limit, ran.Args[0], ran.Args[1:]...)
-	cmd.Env = append(append(append(os.Environ(), sanitizerEnv()...), PrintFDVar), runner.Env...)
+	cmd.Env = append(append(append(os.Environ(), sanitizerEnv()...), PrintFDVar), slices.Concat(runner.Env, v.Env)...)
 	// A program with a profile to compare writes it next to itself.
 	profile := ""
 	if _, err := os.Stat(filepath.Join(dir, wantCoverFile)); err == nil {
@@ -632,6 +661,9 @@ func buildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	got := Outcome{Output: stdout.Bytes(), Exit: ExitCode(cmd.ProcessState), Stderr: stderr.Bytes()}
 	if TimedOut(cmd.ProcessState) && time.Since(start) >= time.Duration(limit)*time.Second { // and it did not end so by itself
 		got.Late = lateText(limit, cmd.ProcessState.UserTime(), cmd.ProcessState.SystemTime())
+	}
+	if v.Target == windowsTarget {
+		got.Stderr = withoutWine(got.Stderr, v.Env)
 	}
 	if profile != "" {
 		got.Cover = readOptional(t, profile)
@@ -667,6 +699,13 @@ func Native() bool { return runtime.GOOS == "linux" && runtime.GOARCH == "amd64"
 // NativeFor reports whether the native backend builds the program in dir: it
 // has no file "skip-native".
 func NativeFor(dir string) bool { return Variant{Name: "native", Native: true}.For(dir) }
+
+// IsPage reports whether the example in dir is a library for a web page (SPEC §23.3):
+// it has an index.html. It has no main, and its script run.sh alone builds it.
+func IsPage(dir string) bool {
+	_, err := os.Stat(filepath.Join(dir, "index.html"))
+	return err == nil
+}
 
 // BuildProgram builds the program in dir with the compiler at the path given,
 // the flags of the program (its file "flags") and the flags given, and returns
@@ -829,5 +868,19 @@ func writeExpectation(t testing.TB, dir, output string, got Outcome) {
 	}
 	if err := os.WriteFile(exitFile, []byte(strconv.Itoa(got.Exit)+"\n"), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// validationCC substitutes the validation-only object cache for host C
+// variants. Checked mode and tests of the compiler driver use the real tool.
+func validationCC(args []string, v Variant) {
+	dir := os.Getenv("VAREMARA_TEST_CC")
+	if dir == "" || v.Native || v.Checked || v.Target != "" || slices.Contains(args, "-checked") || slices.Contains(args, "-target") {
+		return
+	}
+	for i, arg := range args {
+		if arg == "-cc" && i+1 < len(args) && (args[i+1] == "gcc" || args[i+1] == "clang") {
+			args[i+1] = filepath.Join(dir, args[i+1])
+		}
 	}
 }

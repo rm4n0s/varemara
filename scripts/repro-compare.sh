@@ -42,7 +42,7 @@ while [ $# -gt 0 ]; do
 	-script) script=$2 ;;
 	-keep) keep=$2 ;;
 	-target)
-		case $2 in linux/amd64 | linux/arm64) target=$2 ;; *) usage ;; esac
+		case $2 in linux/amd64 | linux/arm64 | linux/riscv64) target=$2 ;; *) usage ;; esac
 		;;
 	*) usage ;;
 	esac

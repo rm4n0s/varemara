@@ -1,0 +1,261 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/exec_test.go, src/os/exec_windows_test.go,
+// src/syscall/exec_windows_test.go and the tests of processes of src/os/os_test.go. As
+// in Go the program of the tests is started again; exec_test.vare has the same tests
+// with /bin/sh.
+
+package os
+
+import (
+	"runtime"
+	"strings"
+	"testing"
+	"unsafe"
+)
+
+// helperVar is the variable that tells the program of the tests what it does instead of
+// testing.
+const helperVar = "VAREMARA_OS_HELPER"
+
+// TestHelper is no test: it is what the processes of the tests do.
+func TestHelper(t *testing.T) {
+	switch Getenv(helperVar) {
+	case "say":
+		_, _ = Stdout.WriteString("out")
+		_, _ = Stderr.WriteString("err")
+		Exit(4)
+	case "parent":
+		if Getppid() == int(number64(Getenv("VAREMARA_OS_PARENT"))) {
+			Exit(5)
+		}
+		Exit(1)
+	case "env":
+		_, _ = Stdout.WriteString(Getenv("Größe"))
+		Exit(0)
+	case "wait":
+		var b [1]byte
+		_, _ = Stdin.Read(b[:])
+		Exit(6)
+	}
+}
+
+func number64(s string) (n int64) {
+	for i := 0; i < len(s); i++ {
+		n = 10*n + int64(s[i]-'0')
+	}
+	return n
+}
+
+// again starts the program of the tests as a helper, with the variables of env besides
+// its own.
+func again(t *testing.T, mode string, attr ProcAttr, env ...string) Process {
+	exe, err := Executable(context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := make([dynamic]string, context.temp)
+	all = append(all, Environ(context.temp)...)
+	all = append(all, strings.Concat(context.temp, helperVar, "=", mode))
+	all = append(all, env...)
+	attr.Env = all[:]
+	p, err := StartProcess(exe, []string{exe, "-run", "TestHelper"}, &attr)
+	if err != nil {
+		t.Fatalf("StartProcess: %v", err)
+	}
+	return p
+}
+
+// output starts a helper and returns what it wrote to its two streams.
+func output(t *testing.T, mode string, env ...string) (string, ProcessState) {
+	r, w, err := Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close() }()
+	p := again(t, mode, ProcAttr{Files: []*File{nil, &w, &w}}, env...)
+	_ = w.Close()
+	out := strings.NewBuilder(context.temp)
+	var buf [512]byte
+	for {
+		n, err := r.Read(buf[:])
+		if err != nil {
+			break
+		}
+		out.Write(buf[:n])
+	}
+	state, err := p.Wait()
+	if err != nil {
+		t.Fatalf("Wait: %v", err)
+	}
+	return out.String(), state
+}
+
+func TestStartProcessWindows(t *testing.T) {
+	out, state := output(t, "say")
+	if out != "outerr" || state.ExitCode() != 4 || !state.Exited() || state.Success() || state.Signal() != 0 {
+		t.Errorf("the process wrote %q, %s", out, state.String(context.temp))
+	}
+	if out, _ := output(t, "env", "GRÖSSE=other", "gRÖßE=ж"); out != "ж" {
+		t.Errorf("the variable is %q", out)
+	}
+	if _, state := output(t, "parent", strings.Concat(context.temp, "VAREMARA_OS_PARENT=", number(Getpid()))); state.ExitCode() != 5 {
+		t.Errorf("Getppid of a child: %s", state.String(context.temp))
+	}
+}
+
+// startWaiting starts a process that runs until its input ends.
+func startWaiting(t *testing.T) (p Process, in File) {
+	r, w, err := Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p = again(t, "wait", ProcAttr{Files: []*File{&r}})
+	_ = r.Close()
+	return p, w
+}
+
+func TestKillWindows(t *testing.T) {
+	p, in := startWaiting(t)
+	defer func() { _ = in.Close() }()
+	if err := p.Signal(0); err != nil {
+		t.Errorf("Signal(0) of a process that runs: %v", err)
+	}
+	if err := p.Signal(Interrupt); err == nil || !err.HasRoute(Process.Signal.Failed) || errnum(err) != runtime.EWINDOWS {
+		t.Errorf("Signal(Interrupt): %v", err)
+	}
+	// Another Process for the same process: a program may wait for any.
+	other := FindProcess(p.Pid)
+	if err := other.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	state, err := p.Wait()
+	if err != nil || state.ExitCode() != 1 || state.String(context.temp) != "exit status 1" {
+		t.Errorf("Wait after Kill: %s, %v", state.String(context.temp), err)
+	}
+	if err := p.Kill(); err == nil || err.Tag != Process.Signal.Done {
+		t.Errorf("Kill after Wait: %v", err)
+	}
+}
+
+// TestExitCodeWindows: the status is the exit code, whose 32 bits Windows also uses for
+// what ended the process.
+func TestExitCodeWindows(t *testing.T) {
+	for _, tt := range []struct {
+		status uint32
+		want   string
+	}{
+		{0, "exit status 0"}, {255, "exit status 255"}, {65535, "exit status 65535"}, {65536, "exit status 0x10000"},
+		{0xc0000005, "exit status 0xc0000005"},
+	} {
+		ps := ProcessState{pid: 1, status: int32(tt.status)}
+		if got := ps.String(context.temp); got != tt.want || ps.ExitCode() != int(tt.status) || !ps.Exited() {
+			t.Errorf("the status %#x is %q, %d", tt.status, got, ps.ExitCode())
+		}
+	}
+}
+
+func TestReleaseWindows(t *testing.T) {
+	p, in := startWaiting(t)
+	pid := p.Pid
+	p.Release()
+	// The handle is given back, and the process is one of those that others started.
+	other := FindProcess(pid)
+	_ = in.Close()
+	state, err := other.Wait()
+	if err != nil || state.ExitCode() != 6 {
+		t.Errorf("Wait for a process of FindProcess: %s, %v", state.String(context.temp), err)
+	}
+	if err := other.Kill(); err == nil || err.Tag != Process.Signal.Done {
+		t.Errorf("Kill of a process that has ended: %v", err)
+	}
+}
+
+func TestStartProcessFails(t *testing.T) {
+	exe, _ := Executable(context.temp)
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	text := in(dir, "text.exe")
+	if err := WriteFile(text, []byte{'x'}, 0777); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := StartProcess(in(dir, "none.exe"), nil, nil); err == nil || !err.HasRoute(StartProcess.NotExist) {
+		t.Errorf("a program that is not there: %v", err)
+	}
+	if _, err := StartProcess(text, nil, nil); err == nil || !err.HasRoute(StartProcess.Failed) {
+		t.Errorf("a file that is no program: %v", err)
+	}
+	if _, err := StartProcess(exe, nil, &ProcAttr{Files: []*File{Stdin, Stdout, Stderr, Stdin}}); err == nil || errnum(err) != runtime.EWINDOWS {
+		t.Errorf("four files: %v", err)
+	}
+	if _, err := StartProcess("", nil, nil); err == nil {
+		t.Errorf("a program without a name started")
+	}
+}
+
+// TestProgramName: a program is named relative to the directory that it is started in.
+func TestProgramName(t *testing.T) {
+	for _, tt := range []struct{ dir, name, want string }{
+		{"", `a\b.exe`, `a\b.exe`},
+		{`C:\dir`, `b.exe`, `C:\dir\b.exe`},
+		{`C:\dir`, `..\b.exe`, `C:\b.exe`},
+		{`C:\dir`, `\b.exe`, `C:\b.exe`},
+		{`C:\dir`, `c:b.exe`, `C:\dir\b.exe`},
+		{`C:\dir`, `C:\x\b.exe`, `C:\x\b.exe`},
+		{`C:\dir`, `\\host\share\b.exe`, `\\host\share\b.exe`},
+	} {
+		got, e := programName(tt.dir, tt.name)
+		if got != tt.want || e != 0 {
+			t.Errorf("programName(%q, %q) = %q, %d, want %q", tt.dir, tt.name, got, e, tt.want)
+		}
+		strings.Free(got)
+	}
+	for _, tt := range []struct{ dir, name string }{{`C:\`, ""}, {`C:\`, "C:"}, {`\\host\share`, "b.exe"}} {
+		if got, e := programName(tt.dir, tt.name); e != runtime.EINVAL {
+			t.Errorf("programName(%q, %q) = %q, %d, want EINVAL", tt.dir, tt.name, got, e)
+		}
+	}
+}
+
+func escaped(s string) string {
+	buf := make([]byte, 2*len(s)+2, context.temp)
+	n := runtime.EscapeArg(unsafe.StringData(s), len(s), &buf[0])
+	return unsafe.String(&buf[0], n)
+}
+
+func TestEscapeArg(t *testing.T) {
+	for _, test := range []struct{ input, output string }{
+		{``, `""`},
+		{`a`, `a`},
+		{` `, `" "`},
+		{`\`, `\`},
+		{`"`, `\"`},
+		{`\"`, `\\\"`},
+		{`\\"`, `\\\\\"`},
+		{`\\ `, `"\\ "`},
+		{` \\`, `" \\\\"`},
+		{`a `, `"a "`},
+		{`C:\`, `C:\`},
+		{`C:\Program Files (x32)\Common\`, `"C:\Program Files (x32)\Common\\"`},
+		{`C:\Users\Игорь\`, `C:\Users\Игорь\`},
+		{`Андрей\file`, `Андрей\file`},
+		{`C:\Windows\temp`, `C:\Windows\temp`},
+		{`c:\temp\newfile`, `c:\temp\newfile`},
+		{`\\?\C:\Windows`, `\\?\C:\Windows`},
+		{`\\?\`, `\\?\`},
+		{`\\.\C:\Windows\`, `\\.\C:\Windows\`},
+		{`\\server\share\file`, `\\server\share\file`},
+		{`\\newserver\tempshare\really.txt`, `\\newserver\tempshare\really.txt`},
+	} {
+		if got := escaped(test.input); got != test.output {
+			t.Errorf("EscapeArg(%q) = %q, want %q", test.input, got, test.output)
+		}
+	}
+}
+
+func errnum(err error) int64 {
+	n, _ := err.Int("errno")
+	return n
+}

@@ -413,33 +413,35 @@ func TestHuge(t *testing.T) {
 }
 
 func TestDepth(t *testing.T) {
-	// The limit is 200 elements nested (PORT.md): 150 fit, 250 are refused with
-	// Depth, and the failure leaves nothing.
+	// The limit is 200 elements nested, and 60 in a module of WebAssembly (PORT.md):
+	// three quarters of it fit, one quarter more is refused with Depth, and the failure
+	// leaves nothing.
+	const fits, over = maxUnmarshalDepth * 3 / 4, maxUnmarshalDepth * 5 / 4
 	type node struct {
 		Child *node `xml:"n"`
 	}
 	var b bytes.Buffer
 	defer b.Free()
-	for i := 0; i < 150; i++ {
+	for i := 0; i < fits; i++ {
 		b.WriteString("<n>")
 	}
-	for i := 0; i < 150; i++ {
+	for i := 0; i < fits; i++ {
 		b.WriteString("</n>")
 	}
 	var v node
 	if err := Unmarshal(b.Bytes(), &v); err != nil {
-		t.Errorf("depth 150: %s", err.Route())
+		t.Errorf("depth %d: %s", fits, err.Route())
 	}
 	Free(&v)
 	b.Reset()
-	for i := 0; i < 250; i++ {
+	for i := 0; i < over; i++ {
 		b.WriteString("<n>")
 	}
 	var w node
 	err := Unmarshal(b.Bytes(), &w)
 	Free(&w)
 	if err == nil || !err.HasRoute(Decoder.unmarshalPath->Decoder.unmarshal.Depth) {
-		t.Errorf("depth 250: %v", err != nil)
+		t.Errorf("depth %d: %v", over, err != nil)
 	}
 }
 
@@ -1340,11 +1342,11 @@ func TestUnmarshalFailureDepth(t *testing.T) {
 		fails bool
 		depth bool // the failure is Depth
 	}{
-		{"a tree, 201 levels", nest(201, ""), true, true},
+		{"a tree, a level more than the limit", nest(maxUnmarshalDepth+1, ""), true, true},
 		{"a tree, 300 levels, open", strings.Repeat(`<a name="level">`, 300, context.temp), true, true},
-		{"a tree, 150 levels, bad entity at the bottom", nest(150, "&bad;"), true, false},
-		{"a tree, 200 levels", nest(200, ""), false, false},
-		{"a tree, 100 levels, wrong end tag", nest(100, "</q>"), true, false},
+		{"a tree, three quarters of the limit, bad entity at the bottom", nest(maxUnmarshalDepth*3/4, "&bad;"), true, false},
+		{"a tree, as deep as the limit", nest(maxUnmarshalDepth, ""), false, false},
+		{"a tree, half of the limit, wrong end tag", nest(maxUnmarshalDepth/2, "</q>"), true, false},
 	}
 	for _, tt := range tests {
 		tr := mem.NewTracking(context.allocator, true)

@@ -1,0 +1,128 @@
+// The word of the target has 32 or 64 bits: the program prints the same for
+// both (SPEC §21).
+//
+// covers: VR-3364 VR-3367 VR-3368 VR-3369
+package main
+
+import (
+	"fmt"
+	"math/bits"
+	"unsafe"
+)
+
+type words struct {
+	small uint8
+	p     *int
+	wide  int64
+	last  int
+}
+
+type key struct {
+	p  *int
+	n  int
+	at uint64
+}
+
+func words32() bool { return unsafe.Sizeof(uintptr(0)) == 4 }
+
+// sizes compares what unsafe says with the table of the specification.
+func sizes() {
+	w := unsafe.Sizeof(uintptr(0))
+	var (
+		s  string
+		l  []int64
+		d  [dynamic]int64
+		m  map[string]int
+		a  any
+		f  func()
+		e  error
+		st words
+	)
+	fmt.Println(unsafe.Sizeof(s) == 2*w, unsafe.Sizeof(l) == 3*w, unsafe.Sizeof(d) == 5*w, unsafe.Sizeof(m) == w,
+		unsafe.Sizeof(a) == 2*w, unsafe.Sizeof(f) == 2*w, unsafe.Sizeof(e) == w)
+	want := uintptr(32)
+	if words32() {
+		want = 24
+	}
+	fmt.Println(unsafe.Sizeof(st) == want, unsafe.Alignof(st) == 8, unsafe.Offsetof(st.p) == w, unsafe.Offsetof(st.wide)%8 == 0)
+	fmt.Println(bitsOfInt() == int(w)*8)
+}
+
+func bitsOfInt() int {
+	n := 0
+	for x := ^uint(0); x != 0; x >>= 1 {
+		n++
+	}
+	return n
+}
+
+// wide indexes, cuts and shifts with numbers that an int of 32 bits has not.
+func wide(xs []int, i int64, u uint64, small uint8) {
+	fmt.Println(xs[i], xs[u], xs[small], xs[i:u+1], "hello"[i], "hello"[i:u])
+	x := uint64(1)
+	fmt.Println(x<<(u+38), x<<(u<<32), uint32(1)<<(u<<32), int32(-8)>>(u<<40), int64(-8)>>uint(1))
+	made := make([]int, i+1, u+2)
+	defer free(made)
+	fmt.Println(len(made), cap(made))
+	n := int64(1) << 40
+	println(n, uint64(1)<<63, len(xs), uint8(200))
+	fmt.Println(n, n*3, uint64(n)<<20, float64(n))
+}
+
+// counts asks for the bits of a uint, which the compiler writes in place.
+func counts(all, one uint) {
+	const size = bits.UintSize
+	fmt.Println(bits.Len(all) == size, bits.LeadingZeros(one) == size-1, bits.TrailingZeros(0*one) == size, bits.TrailingZeros(one<<5))
+	hi, lo := bits.Mul(all, all)
+	sum, carry := bits.Add(all, one, 0)
+	diff, borrow := bits.Sub(one, all, 1)
+	quo, rem := bits.Div(one, 0, all)
+	fmt.Println(hi == all-1, lo, sum, carry, diff, borrow, quo, rem, bits.OnesCount(all) == size, bits.RotateLeft(one, -1) == one<<(size-1))
+}
+
+func maps() {
+	var a, b int
+	m := make(map[key]string)
+	defer free(m)
+	m[key{&a, 1, 1 << 40}] = "a"
+	m[key{&b, 1, 1 << 40}] = "b"
+	m[key{&a, -1, 1 << 40}] = "c"
+	fmt.Println(len(m), m[key{&a, 1, 1 << 40}], m[key{&b, 1, 1 << 40}], m[key{&a, -1, 1 << 40}], len(m[key{&a, 1, 1}]))
+	many := make(map[int]int)
+	defer free(many)
+	for i := range 1000 {
+		many[i*i] = i
+	}
+	fmt.Println(len(many), many[998001])
+	kept := make(map[any]int)
+	defer free(kept)
+	kept[&a] = 1
+	kept[uint64(1)<<40] = 2
+	kept["x"] = 3
+	kept[1.5] = 4
+	fmt.Println(kept[&a], kept[uint64(1)<<40], kept["x"], kept[1.5], kept[&b])
+}
+
+// lose fails with a number of 64 bits behind an odd number of words.
+func lose(n uint64) int cant Lost {
+	if n > 0 {
+		fail Lost("a number that is wide", id: n, name: "it", at: -1)
+	}
+	return 1
+}
+
+func main() {
+	sizes()
+	wide([]int{10, 11, 12, 13}, 1, 2, 3)
+	counts(^uint(0), 1)
+	maps()
+	_, err := lose(1<<40 + 7)
+	fmt.Println(err)
+	data := err.Json()
+	fmt.Printf("%s\n", data)
+	free(data)
+	free(err)
+	xs := []int{1, 2, 3}
+	at := int64(1)<<33 + 1 // what an int of 32 bits keeps of it is 1
+	fmt.Println(xs[at])
+}

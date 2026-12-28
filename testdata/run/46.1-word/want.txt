@@ -1,0 +1,15 @@
+true true true true true true true
+true true true true
+true
+11 12 13 [11 12] 101 e
+1099511627776 0 0 -1 -4
+2 4
+1099511627776 9223372036854775808 4 200
+1099511627776 3298534883328 1152921504606846976 1.099511627776e+12
+true true true 5
+true 1 0 1 1 1 1 1 true true
+3 a b c 0
+1000 999
+1 2 3 4 0
+a number that is wide
+{"Tag":"Lost","Message":"a number that is wide","Metadata":{"id":1099511627783,"name":"it","at":-1},"StackFrames":[{"FuncName":"lose","PackageName":"main"},{"FuncName":"main","PackageName":"main"}]}

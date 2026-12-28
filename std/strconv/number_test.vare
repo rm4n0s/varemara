@@ -1086,7 +1086,7 @@ func TestTags(t *testing.T) {
 		{"70000", 16, 1<<16 - 1},
 		{"4294967296", 32, 1<<32 - 1},
 		{"18446744073709551616", 64, 1<<64 - 1},
-		{"18446744073709551616", 0, 1<<64 - 1},
+		{"18446744073709551616", 0, math.MaxUint},
 	} {
 		u, err := ParseUint(test.in, 10, test.bitSize)
 		if !err.HasRoute(ParseUint.Range) || u != 0 {
@@ -1130,7 +1130,7 @@ func TestTags(t *testing.T) {
 		{"32768", 16, 1<<15 - 1},
 		{"-2147483649", 32, -1 << 31},
 		{"9223372036854775808", 64, 1<<63 - 1},
-		{"-9223372036854775809", 0, -1 << 63},
+		{"-9223372036854775809", 0, math.MinInt},
 	} {
 		i, err := ParseInt(test.in, 10, test.bitSize)
 		if !err.HasRoute(ParseInt.Range) || i != 0 {
@@ -1169,7 +1169,7 @@ func TestTags(t *testing.T) {
 		t.Errorf("Atoi(\"-9223372036854775809\") = %v, %v; want 0, Atoi.Range", n, err)
 	}
 	numErr(t, err, "Atoi", "-9223372036854775809")
-	if v, ok := err.Int("value"); !ok || v != -1<<63 {
+	if v, ok := err.Int("value"); !ok || v != math.MinInt {
 		t.Errorf("Atoi(\"-9223372036854775809\"): value = %v, %t; want the smallest int", v, ok)
 	}
 

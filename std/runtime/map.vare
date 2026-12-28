@@ -42,7 +42,7 @@ type Map struct {
 const (
 	mapDeleted  = 1 << 63
 	mapMinSlots = 8
-	mapMaxSlots = 1 << 32
+	mapMaxSlots = 1 << (28 + ^uint(0)>>63*4) // 1 << 32, and 1 << 28 where a word has 32 bits: the numbers of the slots alone are more than a block there
 )
 
 // A mapIter is where a range loop is in a map: the position of the next
