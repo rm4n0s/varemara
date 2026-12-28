@@ -52,7 +52,8 @@ var checkFunc = &lower.Func{Symbol: "check", Params: []*lower.Local{{Type: lower
 // rewrite rules that it was written with and the places where an address is filled in.
 // -update asks llvm-objdump for the text. One generator writes the functions of a group, one
 // after the other, so that what it keeps of one shows in the next.
-// covers: VR-1474 VR-3336 VR-3337 VR-3339 VR-3341 VR-3353
+// The moves listing checks that the context arrives in x0 before the two pointers.
+// covers: VR-1474 VR-1477 VR-3336 VR-3337 VR-3339 VR-3341 VR-3353
 func TestListing(t *testing.T) {
 	without := func(funcs []*lower.Func, symbols ...string) []*lower.Func {
 		return slices.DeleteFunc(funcs, func(f *lower.Func) bool { return !slices.Contains(symbols, f.Symbol) })

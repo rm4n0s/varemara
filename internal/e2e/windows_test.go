@@ -108,6 +108,7 @@ func TestWindowsPackages(t *testing.T) {
 					}
 					cmd := exec.Command("timeout", append(args, dir)...)
 					cmd.Env = append(append(testutil.CompilerEnv(compiler), testutil.PrintFDVar), v.Env...)
+					cmd.Env = append(cmd.Env, "VAREMARA_TEST_UNDER_WINE=1")
 					if out, err := cmd.CombinedOutput(); err != nil {
 						t.Errorf("%v\n%s", err, out)
 					}

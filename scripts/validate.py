@@ -207,7 +207,7 @@ def plan(mode, batch, files, changed, tools, rev):
         return jobs
 
     if mode == "quick":
-        chosen = owners | {"internal/source", "internal/token"}
+        chosen = owners | {"internal/source", "internal/token", "cmd/reqtrace"}
     elif mode == "affected" and not broad_go:
         chosen = affected | {"internal/source"}
         if any(x.endswith(".md") for x in changed):
@@ -218,9 +218,11 @@ def plan(mode, batch, files, changed, tools, rev):
         chosen = set(deps)
     for pkg in sorted(chosen & deps.keys() - {E2E}):
         flags = []
-        if mode == "quick" and pkg in owners:
+        if mode == "quick":
             names = {name for p in changed if str(Path(p).parent) == pkg and p.endswith("_test.go")
                      and Path(p).is_file() for name in re.findall(r"^func (Test\w+)\(", Path(p).read_text(), re.M)}
+            if pkg == "cmd/reqtrace" and (names or pkg not in owners):
+                names.add("TestTraceDeclarations")
             if names:
                 flags = ["-run", "^(" + "|".join(sorted(names)) + ")$"]
         if mode == "milestone" and pkg in affected:

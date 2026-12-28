@@ -161,6 +161,7 @@ std/internal/stringslite	79	62	52
 std/internal/testfaults	94	87	89
 std/internal/testoutcomes	99	79	65
 std/internal/testroutes	99	75	64
+std/internal/testsys	99	99	99
 std/io	98	87	82
 std/io/fs	93	78	75
 std/log	96	80	70

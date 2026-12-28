@@ -7124,3 +7124,12 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Changes** Added tests for per-process profile replacement, merging and reporting condition coverage, raw decision counters, fuzz dispatch, runner status, CLI failures, diagnostic file names and positions. The quick suite checks the coverage table against the Go package list. The missing entries use the measured whole percentages from the full coverage report and a focused rerun with `scripts/coverage.sh -from <counters> -write-floors`, retaining the higher result when the full suite covered more. The root `check` package contains only tests and has no statements. All 217 previous rows retain their values.
 - **Checks** All 11 quick checks passed, including race tests of the changed functions. The coverage-script fixture passed with the race detector. The fourteen packages passed their focused run. Package tests with `-covermode=set` measured 95.3% for `cmd/varemara` and 100% for `internal/source`. These results cover the fix branch. Full qualification is separate from the focused checks.
 - **Proof** None required.
+
+## M49 fix · Check test declarations before release validation
+
+- **Date** 2026-12-28
+- **Branch** `fix/m49-trace`
+- **Failure** The compiler coverage thresholds passed on `c091744dd`. The subsequent requirements report found no passing test of `internal/testsys` (VL-0166) on four backends and two stale entries for the native calling convention (VR-1477 and VR-1481). The new `TestTraceDeclarations` reproduced all six discrepancies before the corrections.
+- **Changes** The quick checks compare test declarations with the open requirements list. The release report still requires real passing results. Added one original Varemara test of the Windows target and Wine detection, recorded its measured coverage floors and removed two stale entries. The ARM64 and RISC-V listing tests now name the rule they check when they compare the context and argument registers with the golden code.
+- **Checks** All 14 quick checks passed. The three changed Go packages in the trace and listing tests passed under the race detector. The new library test passed on the host matrix including GCC and Clang sanitizers, WebAssembly, emulated ARM64 and RISC-V, and both Windows backends under Wine. Three package coverage runs measured 100% for all three metrics. The requirements report passed with saved results and the focused runs. Full validation of the new commit remains pending.
+- **Proof** None required.
