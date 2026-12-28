@@ -9006,3 +9006,15 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 - **Question** How should the new validation milestone fit the existing version sequence and the approved M47–M49 batch?
 - **Chosen meanwhile** M65 is an internal milestone on the M49 branch history. Its step has its own commit and step tag. The combined tip retains v0.17.0, with no renumbering of the Mac releases. Earlier clean candidates run the focused checks from the new script by absolute path. A release runs the complete matrix on its exact tip and can resume only its own matching checkpoints. Ordinary milestones and development may also reuse successful matching results across commits. Conservative invalidation favors repeating work whenever dependencies are uncertain.
 - **If the owner chooses otherwise** Separate publication of M65 would require a version assignment, a new release boundary and a change to rule 14.
+
+## 1296. Source locations of generated profile functions (2026-12-28, step 50.1)
+
+**The question.** A CPU profile must identify each function and its file (§25.6). What should a sample of a generated equality helper report? The strict C sanitizer run on macOS recorded `equal(mem.Locked)` with an empty file name.
+
+**What I chose.** Keep the function name and report `<generated>` with line zero in the profile table. A helper can serve many uses of the same type. Assigning it to a particular call or to a type declaration would attribute the time to source code that never appeared there. An explicit source mapping for a generated helper could replace the label later.
+
+## 1297. Sampling under Apple's thread sanitizer (2026-12-28, step 50.1)
+
+**The question.** Can a CPU profile sample the interrupted stack under Apple's thread sanitizer? A separate C program set ITIMER_PROF to a millisecond and spent half a second of CPU time in a loop. Apple clang 21 delivered 472 signals with a program counter and frame pointer. With `-fsanitize=thread` the same program received just one signal in each of four runs, sometimes with zero registers. The Varemara stack test also received samples with a zero program counter.
+
+**What I chose.** Report the full `runtime/pprof` thread-sanitizer variant as skipped on Darwin. `TestDarwinProfileWithoutSamples` runs the package under that sanitizer with only the seven tests that inspect live samples left out. Keep the sampling assertions in every other host variant. When a sanitizer delivers usable interrupted contexts, remove this exception and run the complete package there too.

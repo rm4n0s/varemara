@@ -64,8 +64,14 @@ func TestProfileTableWritten(t *testing.T) {
 			t.Errorf("%s is not in the table", fn.Name)
 			continue
 		}
-		if row.Elems[1] == nil || row.Elems[2] == nil && fn.Name == "main.work" {
+		if row.Elems[1] == nil || row.Elems[2] == nil {
 			t.Errorf("%s: name %v, file %v", fn.Name, row.Elems[1], row.Elems[2])
+		}
+		if !fn.Pos.IsValid() && row.Elems[2] != nil {
+			data := row.Elems[2].(*lower.StaticList).Elems[0].(*lower.DataAddr).Data
+			if got := string(data.Bytes); got != "<generated>" {
+				t.Errorf("%s: generated file = %q", fn.Name, got)
+			}
 		}
 		if line := row.Elems[3].(*lower.Const).Bits; line == 0 && fn.Name == "main.work" {
 			t.Errorf("%s has no line", fn.Name)

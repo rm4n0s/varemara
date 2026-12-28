@@ -1,0 +1,1 @@
+darwin+clang-threads: Apple’s thread sanitizer defers SIGPROF and loses the interrupted registers. TestDarwinProfileWithoutSamples runs the other tests with the sanitizer.

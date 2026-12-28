@@ -22,7 +22,13 @@ func work(n int) int {
 	return work(n-1) + work(n-2)
 }
 
+// Comparing boxed values makes the compiler generate an equality helper
+// without a source declaration. Its samples still need a file label.
+type pair struct{ a, b int }
+
 func main() {
+	var x any = pair{1, 2}
+	println(x == x)
 	if runtime.ProfileStart(100, unsafe.FuncAddr(handler), 8192) == 0 {
 		println(work(10))
 		runtime.ProfileStop()

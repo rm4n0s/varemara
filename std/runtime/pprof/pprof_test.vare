@@ -303,7 +303,9 @@ func TestStartStopWrites(t *testing.T) {
 	if err := StartCPUProfile(&out); err != nil {
 		t.Fatal(err)
 	}
-	burn(300*time.Millisecond, func() int { return down(10) })
+	// This profile samples at 100 Hz, a tenth of the rate of the stack
+	// tests. Spend longer in the recursive work between clock reads.
+	burn(time.Second, func() int { return down(16) })
 	if err := StopCPUProfile(); err != nil {
 		t.Fatal(err)
 	}
@@ -521,9 +523,16 @@ func wide(n int) int {
 	return int(v[0] + v[7])
 }
 
-func wideCaller() int { return wide(1) + wide(2) + wide(3) }
+// Keep enough work in the caller to retain its frame when clang
+// optimizes the instrumented C. The test checks both callers of wide.
+func wideCaller() int {
+	return wide(1) + wide(2) + wide(3) + wide(4) + wide(5) + wide(6) + wide(7) + wide(8)
+}
 
-func wideOuter() int { return wideCaller() + 1 }
+func wideOuter() int {
+	return wideCaller() + wideCaller() + wideCaller() + wideCaller() +
+		wideCaller() + wideCaller() + wideCaller() + wideCaller()
+}
 
 // frame32 reports whether the function that the row is of starts as a function
 // with a frame of 32 bytes alignment does: push rbp, mov r11, rsp.
