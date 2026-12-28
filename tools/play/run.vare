@@ -61,7 +61,18 @@ func (c *config) run(source string) runAnswer {
 	if answer.Diagnostics = c.build(dir, "-o", program); len(answer.Diagnostics) > 0 {
 		return answer
 	}
-	limit := strings.Concat(context.allocator, "ulimit -v ", strconv.Itoa(c.memoryKB), "; ulimit -t ", strconv.Itoa(c.cpuSeconds), "; exec \"$0\"")
+	// Darwin maps the shared cache before the program starts. Its address
+	// space alone exceeds the allowance. Count from the shell's size in
+	// KiB as scripts/portable.sh does. Start the program only when the
+	// shell has set both limits.
+	memory := strconv.Itoa(c.memoryKB)
+	host, _ := load.ParseTarget("")
+	if host.System == "darwin" {
+		memory = strings.Concat(context.allocator, "base=$(/bin/ps -o vsz= -p $$) && ulimit -v \"$((base + ", memory, "))\"")
+	} else {
+		memory = strings.Concat(context.allocator, "ulimit -v ", memory)
+	}
+	limit := strings.Concat(context.allocator, memory, " && ulimit -t ", strconv.Itoa(c.cpuSeconds), " && exec \"$0\"")
 	cmd := c.command([]string{"sh", "-c", limit, program})
 	cmd.Dir = dir
 	out, code, stopped := c.limited(&cmd, c.timeLimit, c.outputLimit)

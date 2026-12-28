@@ -109,6 +109,27 @@ func program(imports, body string) string {
 	return strings.Concat(context.temp, "package main\n\n", imports, "func main() {\n", body, "}\n")
 }
 
+// TestMemoryAllowance runs the same allocation below and above the limit.
+// covers: VR-3131
+func TestMemoryAllowance(t *testing.T) {
+	p := start(t)
+	defer p.stop(t)
+	source := program("", "\tdata := make([]byte, 128*1024*1024)\n\tdata[len(data)-1] = 7\n\tprintln(\"allocated\", data[len(data)-1])\n")
+	a := p.runOf(t, source)
+	if a.Exit != 0 || a.Output != "allocated 7\n" || len(a.Diagnostics) != 0 {
+		t.Fatalf("128 MB with the default allowance: %q %d %v", a.Output, a.Exit, a.Diagnostics)
+	}
+	p.c.memoryKB = 64 * 1024
+	a = p.runOf(t, program("", "\tprintln(7)\n"))
+	if a.Exit != 0 || a.Output != "7\n" || len(a.Diagnostics) != 0 {
+		t.Fatalf("small program with a 64 MB allowance: %q %d %v", a.Output, a.Exit, a.Diagnostics)
+	}
+	a = p.runOf(t, source)
+	if a.Exit == 0 || strings.Contains(a.Output, "allocated 7") || len(a.Diagnostics) != 0 {
+		t.Errorf("128 MB with a 64 MB allowance: %q %d %v", a.Output, a.Exit, a.Diagnostics)
+	}
+}
+
 // TestRun: a program runs and its output and exit code come back; a program with a mistake gives
 // its diagnostics, named after its file and not after the temporary directory; a program that
 // never ends is stopped after the limit of time, one that writes without end after the limit of output, one that takes more memory than ulimit gives fails; and nothing is left.

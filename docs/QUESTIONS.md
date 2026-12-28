@@ -8693,6 +8693,8 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 
 **What I chose.** Keep this failure open. Step 51.4 already records the Darwin limit behavior and covers the playground port. The C backend, socket fix and standard library of M50 have their own results, and the host suite still requires a clean run before release.
 
+**Update on 2026-12-28 (step 50.1).** The merged host suite reproduced the failure. The playground now uses the calculation of `scripts/portable.sh` on Darwin. The shell reads its virtual size in KiB before `exec` and adds the configured allowance. A failed measurement or limit stops the command. On Apple silicon a 128 MiB allocation succeeds with the default allowance and fails with 64 MiB, a small program still runs with 64 MiB, and `TestRun` rejects 1 GiB. This checks native arm64 programs. It does not establish a memory bound for a program under Rosetta (step 51.4).
+
 ## 1294. Building for Linux on x86-64 from macOS (2026-12-28, step 50.1)
 
 **The question.** Step 50.1 asks a Mac to build the Linux programs. The native backend already writes Linux executables for x86-64, but the driver accepted that target only on a Linux host with that processor. How should it select a compiler when a program also needs C?
