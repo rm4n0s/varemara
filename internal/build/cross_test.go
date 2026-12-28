@@ -217,3 +217,26 @@ func TestRunnerOpens(t *testing.T) {
 		}
 	}
 }
+
+// TestLinuxAMD64Cross checks that a Mac can build for Linux without handing
+// a Linux link to the host C compiler by mistake.
+// covers c: VR-3304
+func TestLinuxAMD64Cross(t *testing.T) {
+	if hostTarget() == nativeTarget {
+		t.Skip("linux/amd64 is the host")
+	}
+	opts := Options{Target: nativeTarget, Backend: BackendC, Dir: "../../testdata/run/3.4-hello", Output: filepath.Join(t.TempDir(), "hello")}
+	_, err := Build(opts)
+	meta := wantError(t, err, TagNoSysroot, "Build->Options.compiler.NoSysroot")
+	if meta["target"] != nativeTarget || !strings.Contains(err.Error(), "-sysroot") || !strings.Contains(err.Error(), "-cc") {
+		t.Errorf("missing cross compiler: %v, %v", err, meta)
+	}
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skip("clang is not installed")
+	}
+	opts.CC, opts.Sysroot = "clang", "/amd64"
+	cc, err := opts.compiler(targetOf(nativeTarget, ""))
+	if err != nil || !slices.Contains(cc.Args, "--target=x86_64-linux-gnu") || !slices.Contains(cc.Args, "--sysroot=/amd64") {
+		t.Errorf("clang for linux/amd64: %v, %v", cc, err)
+	}
+}

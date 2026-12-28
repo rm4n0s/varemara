@@ -89,8 +89,7 @@ func TestCompilerFusesNothing(t *testing.T) {
 // TestTwoProcessors is what a Mac alone can say of step 50.1's comparison: the
 // compiler built for arm64 and the one built for x86-64, which the translator
 // runs, write the same bytes for the programs that repro-compare.sh compares.
-// Both are told that they run on Linux, since before step 34.1 the native
-// backend refuses another machine.
+// Each compiler runs on macOS and targets Linux explicitly.
 func TestTwoProcessors(t *testing.T) {
 	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
 		t.Skipf("a Mac with Apple's processor runs programs for two, and this machine is %s on %s", runtime.GOOS, runtime.GOARCH)
@@ -103,8 +102,13 @@ func TestTwoProcessors(t *testing.T) {
 	}
 	var compilers []string
 	for _, processor := range []string{"arm64", "amd64"} {
-		t.Setenv("GOARCH", processor)
-		compilers = append(compilers, hosttest.LinuxCompiler(t, ".."))
+		path := filepath.Join(t.TempDir(), "varemara")
+		cmd := hosttest.Timed(t, 120, "go", "build", "-o", path, "../cmd/varemara")
+		cmd.Env = append(os.Environ(), "GOARCH="+processor)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("build the compiler for %s: %v\n%s", processor, err, out)
+		}
+		compilers = append(compilers, path)
 	}
 	// A few programs at a time: each build is a process of its own.
 	var compared atomic.Int32
@@ -121,8 +125,8 @@ func TestTwoProcessors(t *testing.T) {
 			})
 		}
 	})
-	if n := compared.Load(); n < 20 {
-		t.Errorf("%d programs were compared, want 20 or more", n)
+	if n := compared.Load(); n < 27 {
+		t.Errorf("%d programs were compared, want 27 or more", n)
 	}
 }
 
@@ -132,7 +136,7 @@ func TestTwoProcessors(t *testing.T) {
 func sameProgram(t *testing.T, compilers []string, name string) bool {
 	t.Helper()
 	dir, out := filepath.Join("../testdata/run", name), filepath.Join(t.TempDir(), "program")
-	args := []string{"build", "-no-cache", "-backend", "native", "-o", out}
+	args := []string{"build", "-no-cache", "-backend", "native", "-target", "linux/amd64", "-o", out}
 	if flags, err := os.ReadFile(filepath.Join(dir, "flags")); err == nil {
 		args = append(args, strings.Fields(string(flags))...)
 	}
@@ -140,7 +144,7 @@ func sameProgram(t *testing.T, compilers []string, name string) bool {
 	for _, compiler := range compilers {
 		log, err := hosttest.Timed(t, 120, compiler, append(args, dir)...).CombinedOutput()
 		if err != nil {
-			if !strings.Contains(string(log), "CCFailed") {
+			if !strings.Contains(string(log), "NoSysroot") {
 				t.Errorf("%s: %v\n%s", name, err, log)
 			}
 			continue // it has C in it, and no C compiler for Linux is here

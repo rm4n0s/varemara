@@ -32,14 +32,15 @@ type crossBuild struct {
 
 // crossBuilds has the Linux targets that accept a sysroot for a cross build.
 var crossBuilds = map[string]crossBuild{
-	crossTarget: {"aarch64-linux-gnu", "defined(__aarch64__)", SysrootVariable},
-	riscvTarget: {"riscv64-linux-gnu", "defined(__riscv) && __riscv_xlen == 64", SysrootVariableRISCV64},
+	nativeTarget: {"x86_64-linux-gnu", "defined(__x86_64__) && defined(__linux__)", ""},
+	crossTarget:  {"aarch64-linux-gnu", "defined(__aarch64__)", SysrootVariable},
+	riscvTarget:  {"riscv64-linux-gnu", "defined(__riscv) && __riscv_xlen == 64", SysrootVariableRISCV64},
 }
 
 // sysroot returns the directory of -sysroot for a target of another machine, or
 // else, for one of crossBuilds, the one of its variable; "" for none.
 func (o *Options) sysroot(target Target) string {
-	if cross, ok := crossBuilds[target.String()]; ok && o.Sysroot == "" {
+	if cross, ok := crossBuilds[target.String()]; ok && cross.variable != "" && o.Sysroot == "" {
 		return os.Getenv(cross.variable)
 	}
 	return o.Sysroot
@@ -78,8 +79,11 @@ func (o *Options) compiler(target Target) (Compiler, error) {
 	name := o.CC
 	if name == "" {
 		if sysroot == "" {
-			return Compiler{}, errors.New(TagNoSysroot, "a program for "+target.String()+" needs the headers and the libraries of that system: name their directory with -sysroot or in the variable "+
-				cross.variable+", or a cross compiler with -cc", "target", target.String())
+			where := "-sysroot"
+			if cross.variable != "" {
+				where += " or in the variable " + cross.variable
+			}
+			return Compiler{}, errors.New(TagNoSysroot, "a program for "+target.String()+" needs the headers and the libraries of that system: name their directory with "+where+", or a cross compiler with -cc", "target", target.String())
 		}
 		name = "clang" // and not the compiler of CC, which is one for this machine
 	}

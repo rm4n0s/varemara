@@ -69,11 +69,13 @@ func TestVectorsARM64(t *testing.T) {
 // covers native-arm64: VR-1484 VR-3335
 // covers native-riscv64: VR-1484
 func TestCacheOfTargets(t *testing.T) {
-	nativeOnly(t)
-	const riscv64 = "linux/riscv64"
+	first := nativeTarget
+	if hostTarget() == nativeTarget {
+		first = "" // the default target must share the entry of linux/amd64
+	}
 	dir, cache := asmProgram(t, map[string]string{"main.vare": "package main\n\nfunc main() { println(7) }\n"}), t.TempDir()
 	programs := map[string][]byte{}
-	for _, target := range []string{"", crossTarget, riscv64, "linux/amd64", crossTarget, riscv64} {
+	for _, target := range []string{first, crossTarget, riscvTarget, nativeTarget, crossTarget, riscvTarget} {
 		program, cached := cachedBuild(t, Options{Dir: dir, Backend: BackendNative, Target: target, Cache: cache})
 		key := targetOf(target, "").String()
 		before, again := programs[key]
@@ -82,7 +84,7 @@ func TestCacheOfTargets(t *testing.T) {
 		}
 		programs[key] = program
 	}
-	for target, machine := range map[string]elf.Machine{nativeTarget: elf.EM_X86_64, crossTarget: elf.EM_AARCH64, riscv64: elf.EM_RISCV} {
+	for target, machine := range map[string]elf.Machine{nativeTarget: elf.EM_X86_64, crossTarget: elf.EM_AARCH64, riscvTarget: elf.EM_RISCV} {
 		file, err := elf.NewFile(bytes.NewReader(programs[target]))
 		if err != nil {
 			t.Fatal(err)

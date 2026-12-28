@@ -70,7 +70,7 @@ var knownTargets = []struct {
 	cc     []string // the C compilers of this machine that build for it, each with the flag that it needs behind it
 	needs  string   // what is missing for a build when none of them is there
 }{
-	{"linux/amd64", true, []string{"gcc", "clang"}, "a C compiler (gcc or clang) for a build through C"},
+	{nativeTarget, true, []string{"x86_64-linux-gnu-gcc with -cc", "clang with -sysroot"}, "clang, or a cross compiler (x86_64-linux-gnu-gcc) for a build through C"},
 	{"linux/arm64", true, []string{"aarch64-linux-gnu-gcc with -cc", "clang with -sysroot"}, "clang, or a cross compiler (aarch64-linux-gnu-gcc) for a build through C"},
 	{"android/arm64", false, nil, "the NDK (ANDROID_NDK_HOME)"},
 	{"android/amd64", false, nil, "the NDK (ANDROID_NDK_HOME)"},
@@ -161,6 +161,9 @@ func TargetLines(look func(string) (string, error)) []string {
 	for _, t := range knownTargets {
 		if targetOf(t.name, "").ofHost() {
 			t.cc = []string{"gcc", "clang"} // the machine's own compilers, without a flag
+			if t.name == nativeTarget {
+				t.needs = "a C compiler (gcc or clang) for a build through C"
+			}
 		}
 		var ways, found []string
 		if t.native {

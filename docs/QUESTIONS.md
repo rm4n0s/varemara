@@ -8693,6 +8693,14 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 
 **What I chose.** Keep this failure open. Step 51.4 already records the Darwin limit behavior and covers the playground port. The C backend, socket fix and standard library of M50 have their own results, and the host suite still requires a clean run before release.
 
+## 1294. Building for Linux on x86-64 from macOS (2026-12-28, step 50.1)
+
+**The question.** Step 50.1 asks a Mac to build the Linux programs. The native backend already writes Linux executables for x86-64, but the driver accepted that target only on a Linux host with that processor. How should it select a compiler when a program also needs C?
+
+**What I chose.** Accept an explicit `-target linux/amd64` on other hosts. The native backend can build programs without C on its own. For C use `-cc` with a cross compiler or `-sysroot` with clang, as for the other Linux processors. No new environment variable is needed. A Mac's own C compiler defaults to Mach-O, so the target list must say which flags the Linux build needs. The default target and backend for the host stay the same.
+
+**Check on darwin/arm64.** With the driver fix and the standard library from `fbee6bdb`, `scripts/repro-hashes.sh -check testdata/repro/linux.sha256` matched all 81 entries directly, 27 per Linux processor. The same compiler sources with the merged standard library gave different hashes for `28.3-limits` and `29.5-rules` on each processor. The manifest belongs to the pinned inputs and remains unchanged. The arm64 and x86-64 Mac compilers also agreed on all 27 Linux x86-64 programs without C in `TestTwoProcessors`. The three C programs need a Linux cross toolchain.
+
 ## 1311. A word of 32 bits: what the numbers are, and where the runtime differs (2026-12-23, step 46.1)
 
 **The question.** The step says that the sizes come from the target. It leaves open how large a type may be, what an index does that no `int` holds, and what happens where the runtime has words and numbers of 64 bits in one block.

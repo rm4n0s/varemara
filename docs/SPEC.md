@@ -2942,7 +2942,7 @@ Varemara builds programs for Linux, Android, macOS and iOS, on x86-64 and on arm
 
 | `-target` | Native backend | Through C, with | The layer (§16.6) | What is built |
 |---|---|---|---|---|
-| `linux/amd64` | yes | gcc, clang | system calls, or the C library | programs, libraries |
+| `linux/amd64` | yes | gcc or clang on the target, a cross compiler elsewhere | system calls, or the C library | programs, libraries |
 | `linux/arm64` | yes (M36) | a cross compiler with its files of the system | system calls, or the C library | programs, libraries |
 | `android/arm64`, `android/amd64` | programs, and object files for libraries (M36) | the clang of Android's NDK | system calls for a program of the native backend; Android's C library otherwise | programs for `adb shell`, libraries for an app |
 | `darwin/arm64` | yes (M51) | Apple's clang | the system's library, always | programs, libraries |
@@ -2982,7 +2982,7 @@ Flags:
 | `-ndk <dir>` | Android's NDK; when left out, the variable `ANDROID_NDK_HOME` of the environment, and then the newest NDK in the directory `ndk` of `ANDROID_HOME` |
 | `-android-api <level>` | the oldest Android that the program runs on; 28 (Android 9) when left out |
 | `-min-os <version>` | the oldest macOS or iOS that the program runs on; macOS 12 and iOS 15 when left out, and an older one is refused, as the flag is for another system (`MinOSRefused`). With `//vare:include` a declaration of a function that the header says is newer than that is a mistake (§14.5) |
-| `-cc <command>`, `-sysroot <dir>` | for `linux/arm64` and `linux/riscv64` from another machine, through C or for a program that uses C: the cross compiler, and where its files of the system are. With `-sysroot`, or with the variable `VAREMARA_SYSROOT_ARM64` of the environment, it is clang, which gets `--target=aarch64-linux-gnu` and `--sysroot=<dir>` (`VAREMARA_SYSROOT_RISCV64` and `riscv64-linux-gnu` for RISC-V); the command of `-cc` is another compiler, which knows its target itself (`aarch64-linux-gnu-gcc`), and gets `--sysroot` when `-sysroot` is given. Without the three the build fails with `NoSysroot`, which names them, and with a compiler that writes programs for another processor with `WrongCompiler` <!--VR-3304 c--> |
+| `-cc <command>`, `-sysroot <dir>` | For `linux/amd64`, `linux/arm64` and `linux/riscv64` from another machine, a build through C or one that uses C needs a cross compiler. With `-sysroot` alone, clang gets `--sysroot=<dir>` and `--target=` with `x86_64-linux-gnu`, `aarch64-linux-gnu` or `riscv64-linux-gnu` respectively. For arm64 and RISC-V the variable `VAREMARA_SYSROOT_ARM64` or `VAREMARA_SYSROOT_RISCV64` supplies the directory when the flag is absent. A compiler named with `-cc` that knows its own target, such as `aarch64-linux-gnu-gcc`, gets `--sysroot` only when `-sysroot` is given. Without a compiler or a directory the build fails with `NoSysroot`, which names the available choices. A compiler for another processor fails with `WrongCompiler`. <!--VR-3304 c--> |
 | `-exec "<command>"` | `run` and `test`: start the program through this command, which gets the path of the program and its arguments. Without it a program for another system is started through the runner that the machine has for the target (§23.5), and it is a mistake when there is none: `cannot run a program for linux/arm64 on this machine: give -exec` <!--VR-3305 front--> |
 
 ### 23.2 Files for one system or one processor

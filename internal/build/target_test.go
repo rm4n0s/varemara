@@ -70,7 +70,7 @@ ios-simulator/arm64: needs a Mac with Xcode
 		there []string
 		want  string
 	}{
-		{"every compiler", []string{"gcc", "clang", "aarch64-linux-gnu-gcc", "wasm-ld", "x86_64-w64-mingw32-gcc"},
+		{"every compiler", []string{"gcc", "clang", "aarch64-linux-gnu-gcc", "x86_64-linux-gnu-gcc", "wasm-ld", "x86_64-w64-mingw32-gcc"},
 			"linux/amd64: native, through C (gcc, clang)\nlinux/arm64: native, through C (aarch64-linux-gnu-gcc with -cc, clang with -sysroot)\n" + others + "windows/amd64: native, through C (x86_64-w64-mingw32-gcc)\nwasip1/wasm32: through C (clang with wasm-ld)\njs/wasm32: through C (clang with wasm-ld)\nlinux/riscv64: native, through C (clang with -sysroot)\nfreestanding/amd64: native, through C (gcc, clang)\n"},
 		{"clang alone", []string{"clang"},
 			"linux/amd64: native, through C (clang)\nlinux/arm64: native, through C (clang with -sysroot)\n" + others + noWindows + "wasip1/wasm32: needs clang and wasm-ld\njs/wasm32: needs clang and wasm-ld\nlinux/riscv64: native, through C (clang with -sysroot)\nfreestanding/amd64: native, through C (clang)\n"},
@@ -85,6 +85,16 @@ ios-simulator/arm64: needs a Mac with Xcode
 					found = "gcc, clang"
 				}
 				tt.want = strings.ReplaceAll(tt.want, mac, "darwin/arm64: through C ("+found+")\ndarwin/amd64: through C ("+found+")\n")
+			}
+			if hostTarget() != nativeTarget {
+				amd := "needs clang, or a cross compiler (x86_64-linux-gnu-gcc) for a build through C"
+				if slices.Contains(tt.there, "x86_64-linux-gnu-gcc") {
+					amd = "through C (x86_64-linux-gnu-gcc with -cc, clang with -sysroot)"
+				} else if slices.Contains(tt.there, "clang") {
+					amd = "through C (clang with -sysroot)"
+				}
+				_, others, _ := strings.Cut(tt.want, "\n")
+				tt.want = "linux/amd64: native, " + amd + "\n" + others
 			}
 			lines := TargetLines(lookIn(tt.there...))
 			if got := strings.Join(lines, "\n") + "\n"; got != tt.want {
