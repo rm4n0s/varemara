@@ -81,6 +81,11 @@ func TestMemory(t *testing.T) {
 		t.Errorf("Glob = %s, %s", list(matches), msg(err3))
 	}
 	free(matches)
+	matches, err3 = Glob(JoinIn(context.temp, root, "*", "*.txt"))
+	if err3 != nil || len(matches) != 1 || matches[0] != JoinIn(context.temp, root, "sub", "three.txt") {
+		t.Errorf("Glob of subdirectories = %s, %s", list(matches), msg(err3))
+	}
+	free(matches)
 	matches, err3 = Glob(JoinIn(context.temp, root, "one.txt"))
 	if err3 != nil || len(matches) != 1 {
 		t.Errorf("Glob = %s, %s", list(matches), msg(err3))
@@ -147,5 +152,20 @@ func TestNoMemory(t *testing.T) {
 	}
 	if n := count.Allocations(); n != 0 {
 		t.Errorf("%d allocations, want none", n)
+	}
+}
+
+// TestGlobDepth checks both sides of the limit with a directory pattern
+// that matches nothing. The depth alone must not exhaust the thread stack.
+func TestGlobDepth(t *testing.T) {
+	root := tempDir(t)
+	defer removeAll(t, root)
+	for _, n := range []int{pathSeparatorsLimit - 1, pathSeparatorsLimit} {
+		pattern := strings.Concat(context.temp, JoinIn(context.temp, root, "missing*"), strings.Repeat("/", n, context.temp))
+		matches, err := Glob(pattern)
+		if len(matches) != 0 || (n < pathSeparatorsLimit && err != nil) || (n == pathSeparatorsLimit && (err == nil || !err.HasRoute(Glob.BadPattern))) {
+			t.Errorf("%d separators: %d matches, %s", n, len(matches), msg(err))
+		}
+		free(matches)
 	}
 }
