@@ -9009,6 +9009,14 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 - **Chosen meanwhile** M65 is an internal milestone on the M49 branch history. Its step has its own commit and step tag. The combined tip retains v0.17.0, with no renumbering of the Mac releases. Earlier clean candidates run the focused checks from the new script by absolute path. A release runs the complete matrix on its exact tip and can resume only its own matching checkpoints. Ordinary milestones and development may also reuse successful matching results across commits. Conservative invalidation favors repeating work whenever dependencies are uncertain.
 - **If the owner chooses otherwise** Separate publication of M65 would require a version assignment, a new release boundary and a change to rule 14.
 
+## 1295. Optional tools for checks on Apple silicon (2026-12-28, step 50.1)
+
+**The question.** Which missing tools can extend the host checks, and which runs need another system?
+
+**What I chose.** Use Apple clang for macOS C builds. The installed `gcc` runs the same compiler. Keep the missing tools visible in the test report. No system packages were installed. To add the optional LLVM comparisons, the WebAssembly linker, the solver and the Windows cross compiler with Homebrew, run `brew install llvm lld z3 mingw-w64` and put `$(brew --prefix llvm)/bin` and `$(brew --prefix lld)/bin` on `PATH`. Windows execution also needs a working Wine installation. The compiler can build and inspect the native Windows programs without Wine.
+
+For the Linux runs use a Linux worker. On Debian with the corresponding targets, `sudo apt-get install gcc clang binutils gcc-aarch64-linux-gnu gcc-riscv64-linux-gnu qemu-user-static mingw-w64 wine64` supplies the GNU and cross tools, Linux user-mode emulators and Windows tools. A Mac with a Linux cross compiler can supply `-cc` or use clang with `-sysroot` for C builds. The Linux executables still need a Linux runner.
+
 ## 1296. Source locations of generated profile functions (2026-12-28, step 50.1)
 
 **The question.** A CPU profile must identify each function and its file (§25.6). What should a sample of a generated equality helper report? The strict C sanitizer run on macOS recorded `equal(mem.Locked)` with an empty file name.
