@@ -13,6 +13,21 @@ import (
 	"github.com/rm4n0s/varemara/internal/testutil"
 )
 
+const linuxBuild = "build-linux-amd64"
+
+// compareLinuxBuild checks the explicit -target path against the default
+// path on Linux. For a program with C files we compare the object files,
+// since a Linux linker and headers need not be installed on a Mac.
+func compareLinuxBuild(t *testing.T, compiler, linux, dir string) {
+	t.Helper()
+	got := readFile(t, testutil.BuildLinuxProgram(t, compiler, dir, "-target", "linux/amd64"))
+	checkLinuxProgram(t, got)
+	want := readFile(t, testutil.BuildLinuxProgram(t, linux, dir))
+	if !bytes.Equal(got, want) {
+		t.Error("-target linux/amd64 and the default target on Linux give different bytes")
+	}
+}
+
 // TestLinuxPrograms: a machine that is not linux/amd64 writes the programs for
 // it with the native backend (docs/IMPLEMENTATION.md, step 50.1): every test
 // program and every example, twice, with the same bytes (SPEC §22.12). Each is a

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -153,6 +154,10 @@ func TestRun(t *testing.T) {
 		variants = append(variants, testutil.WasmVariants(t)...)
 	}
 	compiler := testutil.BuildCompiler(t)
+	var linux string
+	if all && runtime.GOOS == "darwin" && len(selected.Variants) == 0 {
+		linux = testutil.BuildLinuxCompiler(t)
+	}
 	// The programs run side by side; the group ends when all have.
 	t.Run("programs", func(t *testing.T) {
 		for _, name := range names {
@@ -160,10 +165,22 @@ func TestRun(t *testing.T) {
 				continue
 			}
 			t.Run(name, func(t *testing.T) {
-				needLinuxC(t, dirs[name])
-				needMachine(t, dirs[name])
 				t.Parallel()
-				testutil.RunProgram(t, compiler, dirs[name], selected.filter(name, variants), *update)
+				dir := dirs[name]
+				// Compare the real cross driver with the same compiler told
+				// it runs on Linux. This does not execute the Linux file.
+				if linux != "" && testutil.NativeFor(dir) && !slices.Contains(selected.Groups[name], linuxBuild) {
+					t.Run(linuxBuild, func(t *testing.T) {
+						compareLinuxBuild(t, compiler, linux, dir)
+					})
+				}
+				if why := linuxOnly(dir); runtime.GOOS != "linux" && why != "" {
+					t.Run("host", func(t *testing.T) {
+						t.Skipf("this program requires Linux, and this system is %s: %s", runtime.GOOS, why)
+					})
+					return
+				}
+				testutil.RunProgram(t, compiler, dir, selected.filter(name, variants), *update)
 			})
 		}
 	})

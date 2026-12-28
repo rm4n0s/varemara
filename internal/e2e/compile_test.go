@@ -86,23 +86,14 @@ var linuxRun = map[string]string{
 	"36.9-stacks": "it reads the ranges of its memory from /proc/self/maps",
 }
 
-// notOnARM has the test programs that print something else on a processor for
-// arm64, by what they are about.
-var notOnARM = map[string]string{
-	"24.5-other-assumed": "it assumes pmull and sha2 with -cpu, as features of another kind of processor, and arm64 has them",
-}
-
-// needMachine skips the run of the program in dir on a system that is not Linux
-// when it asks for something of Linux, and on arm64 when it is about the features
-// of arm64 on another processor.
-func needMachine(t *testing.T, dir string) {
-	t.Helper()
-	if why := linuxRun[filepath.Base(dir)]; why != "" && runtime.GOOS != "linux" {
-		t.Skipf("this program runs on Linux alone, and this system is %s: %s", runtime.GOOS, why)
+// linuxOnly reports which programs need Linux to build their own C or
+// to read /proc. Processor restrictions belong to each variant's target.
+func linuxOnly(dir string) string {
+	name := filepath.Base(dir)
+	if why := linuxC[name]; why != "" {
+		return why
 	}
-	if why := notOnARM[filepath.Base(dir)]; why != "" && runtime.GOARCH == "arm64" {
-		t.Skipf("this program is not for arm64: %s", why)
-	}
+	return linuxRun[name]
 }
 
 // TestLinuxRun: the test programs and the examples that name a file of /proc are
@@ -120,7 +111,20 @@ func TestLinuxRun(t *testing.T) {
 			t.Errorf("%s names a file of /proc: %t, and it is in linuxRun: %t", name, asks, listed)
 		}
 	}
-	for list, names := range map[string]map[string]string{"linuxC": linuxC, "linuxRun": linuxRun, "notOnARM": notOnARM, "linuxHeaders": linuxHeaders} {
+	// The host and the target need not be the same processor.
+	dir := dirs["24.5-other-assumed"]
+	for _, tt := range []struct {
+		target string
+		skip   bool
+	}{
+		{"darwin/arm64", true},
+		{"darwin/amd64", false},
+	} {
+		if why := testutil.SkippedOn(t, tt.target, dir); (why != "") != tt.skip {
+			t.Errorf("%s on %s: skip reason %q, want skip %t", dir, tt.target, why, tt.skip)
+		}
+	}
+	for list, names := range map[string]map[string]string{"linuxC": linuxC, "linuxRun": linuxRun, "linuxHeaders": linuxHeaders} {
 		for name := range names {
 			if dirs[name] == "" {
 				t.Errorf("%s has %s, which is no test program", list, name)

@@ -41,7 +41,10 @@ Each matrix group additionally depends on its own fixtures. Changes to ordinary
 sources conservatively invalidate all groups. Editing only a package's tests
 leaves unrelated packages reusable. The runner never treats an old hand-written
 log, a failed check or an availability skip as evidence of executing a variant.
-Review skips and missing tools before tagging. A pass has the scope of its mode.
+On macOS, `build-linux-amd64` compares the bytes produced by the explicit
+Linux target and a compiler told it runs on Linux. For a program with C files
+it compares object files. A separate skip for `host` or a run variant means
+that program did not execute there. Review skips and missing tools before tagging. A pass has the scope of its mode.
 Qualification still requires the step-specific proofs and checks in the implementation guide.
 
 Each Go invocation uses `-race -count=1` and an outer timeout. A test has its
