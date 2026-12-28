@@ -7141,3 +7141,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** 93 focused Go race tests and subtests passed without skips. The verified 50.1 race logs cover identical compiler, runtime and fixture sources. All 311 programs of M3–M12 passed through Apple clang plain, optimized, with ASan and UBSan, strict, strict with sanitizers, checked and under translation for Intel. The 22 thread variants passed. The seven clang variants of each of `os`, `time`, `sync`, `thread` and `mem` passed. Quick checks covered gofmt, vet, lint, build and the host smoke tests.
 - **Proof:** none.
 - **Deviations and follow-ups:** The earlier integration commits supplied this implementation. Only records and script documentation changed since the complete suite. GNU gcc is unavailable on this host. Native Darwin calls of variadic functions are part of 51.1.
+
+## 50.3 The library on macOS
+
+- **Date:** 2026-12-28
+- **Branch:** feat/step-50.3-darwin-library
+- **Summary:** Verified the Darwin system resolver, socket layouts and flags, framework linking and certificate verification, processes and user directories, time zones and MIME lookup. The module cache follows the compiler's XDG convention on the Mac. Fixed the merged override so other systems retain their own cache lookup, including LocalAppData on Windows.
+- **Main files:** `std/{net,os,crypto/x509,vare/mod}`, `std/README.md`, `std/embed_gen.go`, `internal/build`, `internal/lower/program_test.go`, `testdata/lowercheck/module-cache`.
+- **Tests:** Darwin trust, invalid and expired certificates, chain failures, the server's own root for HTTP/2 over TLS on loopback, framework flags and builds, module directory selection across Linux, Windows and both Mac processors, and a relative XDG path. No cases ported from errors or destiny.
+- **Checks:** Quick checks include formatting, vet, lint and build. The full `macos-c` evidence row passed after the cache fix, including all 182 packages of `varemara test -backend c std/...` and 37 Go cases. Twelve framework cases passed with the race detector. The module tools and all six host variants of the module tests passed. Portcheck printed nothing for net, os, os/exec, time, crypto/x509, mime, path/filepath and net/http/httptest.
+- **Proof:** none.
+- **Deviations and follow-ups:** The macOS C row skipped eight Linux native cases and sixteen GNU gcc cases. The other evidence rows were outside this check. No Windows executor was available. The compiler tests check which calls reach a Windows program. The module package is ported from this compiler, so its compatibility tests replace portcheck against Go's standard library. The x509 port records why Go's systemRoots error scenario does not apply to the Mac verifier and where the explicit file override is tested.

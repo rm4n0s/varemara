@@ -67,6 +67,8 @@ The texts of errors are constant in Varemara (SPEC §9.2). Where Go's text has a
 
 `SystemCertPool` represents the system trust settings. `Verify` uses the Security and CoreFoundation frameworks to build and check a chain for that pool. With `SSL_CERT_FILE` or `SSL_CERT_DIR` set, it uses the configured certificate files. Explicit roots added to a system pool are tried if the system rejects the chain. Callers still set the verification time, server name and key usages through `VerifyOptions`.
 
+Go skips `TestSystemRootsError` on macOS because its platform verifier does not use a file-based system pool. Here the test sets both certificate environment variables and exercises the explicit file override. `TestDarwinSystemPool` checks the default system verifier separately.
+
 The Darwin tests exercise a locally trusted chain, an expired chain, an untrusted chain and allocation failures. Each test configures its own trust object and leaves the keychain untouched. The checked-in fixtures are public certificates with a fixed verification date.
 
 **On Windows** the roots are the certificates of the store `ROOT` (`root_windows.vare`), and the chain is verified by this package; Go hands the chain to `CertGetCertificateChain`. So the same rules hold on every system, and a chain that needs a root which Windows would fetch from the network at that moment fails with `UnknownAuthority`: Windows has a list of roots, and puts one into the store when a program asks it to verify a chain with it. `SSL_CERT_FILE` and `SSL_CERT_DIR` (its names separated by `;`) take the place of the store when they are set, as elsewhere. `TestStoreRoots` (`root_windows_test.vare`) asks whether the store is read.
