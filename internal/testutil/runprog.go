@@ -710,13 +710,20 @@ func IsPage(dir string) bool {
 // BuildProgram builds the program in dir with the compiler at the path given,
 // the flags of the program (its file "flags") and the flags given, and returns
 // the path of the program that it wrote. The cache is not used. A program that
-// cannot be built fails the test; one that needs a feature that the processor
-// lacks, or that has assembly for another one, skips it.
+// cannot be built fails the test. For a build with -target, the target
+// determines whether to skip the program. Only a host build needs the
+// runtime and processor features of this machine.
 func BuildProgram(t testing.TB, compiler, dir string, flags ...string) string {
 	t.Helper()
-	NeedRuntime(t)
-	needCPU(t, dir)
-	needAssembly(t, dir)
+	if i := slices.Index(flags, "-target"); i >= 0 && i+1 < len(flags) {
+		if why := SkippedOn(t, flags[i+1], dir); why != "" {
+			t.Skip(why)
+		}
+	} else {
+		NeedRuntime(t)
+		needCPU(t, dir)
+		needAssembly(t, dir)
+	}
 	return buildOnly(t, compiler, dir, flags...)
 }
 

@@ -222,6 +222,31 @@ func TestRunProgram(t *testing.T) {
 	}
 }
 
+// TestBuildProgramForTarget checks that a build for another processor does
+// not skip a program just because it cannot run on the host.
+func TestBuildProgramForTarget(t *testing.T) {
+	for _, target := range []string{"windows/amd64", "linux/arm64"} {
+		t.Run(target, func(t *testing.T) {
+			dir := t.TempDir()
+			other := "arm64"
+			if strings.HasSuffix(target, "/arm64") {
+				other = "amd64"
+			}
+			if err := os.WriteFile(filepath.Join(dir, skipTargetsFile), []byte(other+": for another processor\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			built := false
+			t.Run("build", func(t *testing.T) {
+				BuildProgram(t, fakeCompiler(t, ":"), dir, "-debug", "-target", target)
+				built = true
+			})
+			if !built {
+				t.Errorf("skipped a build for %s on %s", target, runtime.GOARCH)
+			}
+		})
+	}
+}
+
 // TestBuildAndRun checks what the harness does with a program, on every system,
 // also where no program of Varemara runs: a script takes the place of the
 // compiler, and the program that it writes is another. The program gets the
