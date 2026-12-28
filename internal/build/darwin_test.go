@@ -146,7 +146,7 @@ func TestMinOS(t *testing.T) {
 }
 
 // TestSanitizeStack checks the main thread and runtime thread stacks of
-// macOS C programs with strict C and the address sanitizer.
+// macOS C programs with strict C, coverage and the address sanitizer.
 func TestSanitizeStack(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skipf("the test reads a program for macOS, and this machine is %s", runtime.GOOS)
@@ -161,6 +161,9 @@ func TestSanitizeStack(t *testing.T) {
 		{"release", Options{Release: true}, 0},
 		{"threads", Options{Threads: true}, 0},
 		{"sanitizers", Options{Sanitize: true}, sanitizeStack},
+		{"coverage", Options{Counters: true}, strictStack},
+		{"MC/DC", Options{Counters: true, CoverMode: CoverMCDC}, strictStack},
+		{"sanitizers, coverage", Options{Sanitize: true, Counters: true}, 64 << 20},
 		{"strict C", Options{StrictC: true}, strictStack},
 		{"checked C", Options{Checked: true}, strictStack},
 		{"sanitizers, strict C", Options{Sanitize: true, StrictC: true}, 64 << 20},

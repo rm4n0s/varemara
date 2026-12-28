@@ -9034,3 +9034,9 @@ For the Linux runs use a Linux worker. On Debian with the corresponding targets,
 **The question.** How much stack do the two options need together? With 32 MiB the address sanitizer reported stack overflow in both `fmt.pp.printValue` and `encoding/json.encodeState.value` at the nesting depths that the library tests require.
 
 **What I chose.** Reserve 64 MiB for the main thread and request at least as much for each runtime thread when both options are on. Both tests then pass at their original depths. Keep the existing sizes for either option alone. `TestSanitizeStack` reads the Mach-O load command and checks the minimum in the generated C.
+
+## 1299. Stack space for coverage on macOS (2026-12-28, step 50.4)
+
+**The question.** Do programs built with coverage counters need more stack on Darwin? MC/DC instrumentation caused the depth tests of `encoding/json`, `io/fs` and `vare/parser` to terminate with signal 11 at the system default.
+
+**What I chose.** Use the strict C stack sizes for programs with counters, 32 MiB by themselves and 64 MiB with the address sanitizer, on both the main thread and runtime threads. The three packages pass with the original input depths. Programs with no counters keep their previous sizes.
