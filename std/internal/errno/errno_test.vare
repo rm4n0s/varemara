@@ -11,13 +11,9 @@ func TestText(t *testing.T) {
 	for _, tt := range []struct {
 		e    int
 		want string
-	}{{runtime.ENOENT, "no such file or directory"}, {runtime.ECONNREFUSED, "connection refused"}, {0, "errno"}, {-1, "errno"}, {100000, "errno"}} {
+	}{{runtime.ENOENT, "no such file or directory"}, {runtime.ECONNREFUSED, "connection refused"}, {41, want41}, {0, "errno"}, {-1, "errno"}, {100000, "errno"}} {
 		if got := Text(tt.e); got != tt.want {
 			t.Errorf("Text(%d) = %q, want %q", tt.e, got, tt.want)
 		}
-	}
-	// The numbers of Linux have a gap; those of WASI have none.
-	if got := Text(41); runtime.ENOENT == 2 && got != "errno" {
-		t.Errorf("Text(41) = %q", got)
 	}
 }
