@@ -9,7 +9,6 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/build"
-	"github.com/rm4n0s/varemara/internal/hosttest"
 )
 
 // TestMain gives the commands that the tests run a cache of their own: no
@@ -76,7 +75,7 @@ func TestCacheFlags(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			needCC(t, tt.args)
-			if tt.args[0] == "run" && !hosttest.RunsLinuxAMD64() {
+			if tt.args[0] == "run" && toldLinux() {
 				// The program is built the same way, and not run.
 				if tt.args[2] == build.BackendC {
 					openCC(t)

@@ -2161,9 +2161,9 @@ func outb(port uint16, value uint8)
 
 ## 15. The two backends
 
-On Linux on x86-64 `build`, `run` and `test` write machine code themselves. A small program is built in about a tenth of a second, the next time in a hundredth, and no C compiler is needed unless the program uses C. The program that comes out is simple code, about as fast as C without an optimizer.
+On Linux x86-64 and macOS on Apple silicon, `build`, `run` and `test` write machine code themselves. A small program is built in about a tenth of a second, the next time in a hundredth, and no C compiler is needed unless the program uses C. The program that comes out is simple code, about as fast as C without an optimizer.
 
-`-release` builds through C with the optimizer of gcc or clang: the program is several times as fast, and the build takes seconds. `-sanitize`, `-sanitize-threads`, `-cc` and `-backend c` go through C too, and so does every build on another machine. `-v` says which backend it was. A program does the same with both: the specification says what it does, and leaves to a C compiler nothing that it might do in its own way. [BENCHMARKS.md](BENCHMARKS.md) has the times.
+`-release` builds through C with the optimizer of gcc or clang: the program is several times as fast, and the build takes seconds. `-sanitize`, `-sanitize-threads`, `-cc`, `-strict-c` and `-backend c` go through C too. `-v` says which backend it was. A program does the same with both: the specification says what it does, and leaves to a C compiler nothing that it might do in its own way. [BENCHMARKS.md](BENCHMARKS.md) has the times.
 
 A repeat build can reuse a native executable. On macOS the program cache is in `~/Library/Caches/varemara`, and elsewhere in `~/.cache/varemara`. Set `XDG_CACHE_HOME` to put it in `$XDG_CACHE_HOME/varemara`. Run `varemara dev cache clean` to clear it.
 
@@ -2175,7 +2175,8 @@ A repeat build can reuse a native executable. On macOS the program cache is in `
 |---|---|---|---|
 | `linux/amd64` | yes | gcc, clang | programs, libraries |
 | `linux/arm64` | yes | clang with `-sysroot`, or a cross compiler | programs, libraries |
-| `darwin/arm64`, `darwin/amd64` | no | Apple's clang, on a Mac | programs, libraries |
+| `darwin/arm64` | yes | Apple's clang, on a Mac | programs, libraries |
+| `darwin/amd64` | no | Apple's clang, on a Mac | programs, libraries |
 | `linux/riscv64` | yes | clang with `-sysroot`, or a cross compiler | programs, libraries |
 | `wasip1/wasm32` | no | clang and `wasm-ld` | a module of [WebAssembly](#webassembly) for a runtime such as node |
 | `js/wasm32` | no | clang and `wasm-ld` | a module for a web page, with a script that loads it |
@@ -2185,7 +2186,7 @@ A repeat build can reuse a native executable. On macOS the program cache is in `
 
 **For Linux on arm64** `varemara build -target linux/arm64` needs the headers and the libraries of that system: `-sysroot <dir>`, or the variable `VAREMARA_SYSROOT_ARM64`, names their directory for clang, and `-cc aarch64-linux-gnu-gcc` names a cross compiler that knows them itself. `run` and `test` take `-target` too and start the program in the emulator `qemu-aarch64-static`, or through the command that `-exec "<command>"` names, which gets the path of the program and its arguments. With `-backend native` the compiler writes the program for arm64 by itself and needs none of this, but for a program that uses C and for `-lib`. It writes programs for Linux on RISC-V in the same way, `-target linux/riscv64 -backend native`, which run in `qemu-riscv64-static`, with signals, `reflect` and a CPU profile; for C and `-lib` it needs `-cc riscv64-linux-gnu-gcc`, or a sysroot in `VAREMARA_SYSROOT_RISCV64`. `gdb` reads the debug information of both processors, over the stub of the emulator (`qemu-riscv64-static -g <port> ./program`) or on the machine itself.
 
-**For macOS** use `-backend native -target darwin/arm64` to build an Apple silicon executable on any host. The compiler writes and ad hoc signs it itself. Programs with C or frameworks, libraries and builds with `-layer libc` use Apple's clang on a Mac. Programs target macOS 12 and later by default. Use `-min-os 14.0` to require macOS 14 or later. `-target darwin/amd64` builds for a Mac with an Intel processor, and a Mac with an Apple processor runs it when Rosetta is installed. The C backend on macOS supports `-strict-c` and `-checked`. A shared library is `libtally.dylib` there: the program that uses it says where it is, `clang main.c libtally.dylib -Wl,-rpath,<directory>`. `lipo -create -output libtally.a arm64/libtally.a amd64/libtally.a` makes one library for both processors, static or shared; the header is the same for the two.
+**For macOS** use `-target darwin/arm64` to build an Apple silicon executable on any host. On Apple silicon this is the default. The compiler writes and ad hoc signs it itself. Programs with C or frameworks, libraries and builds with `-layer libc` use Apple's clang on a Mac. Programs target macOS 12 and later by default. Use `-min-os 14.0` to require macOS 14 or later. `-target darwin/amd64` builds for a Mac with an Intel processor, and a Mac with an Apple processor runs it when Rosetta is installed. For a checked build on Apple silicon use `-backend c -checked`. The native validator reads Linux x86-64 executables only. A shared library is `libtally.dylib` there: the program that uses it says where it is, `clang main.c libtally.dylib -Wl,-rpath,<directory>`. `lipo -create -output libtally.a arm64/libtally.a amd64/libtally.a` makes one library for both processors, static or shared; the header is the same for the two.
 
 **A file for one system** says so at the end of its name or in a line `//vare:build` ([1](#1-source-files)). `clock_linux.vare` belongs to every build for Linux, `clock_darwin.vare` to every one for macOS, and `clock_android.vare` will be the one of another system. A name can also end in the layer below the library, which stands first: `clock_sys_linux.vare` is for a program that calls the kernel itself, `clock_libc_linux.vare` for one over the C library.
 

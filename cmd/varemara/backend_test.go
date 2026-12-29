@@ -16,7 +16,13 @@ import (
 
 // nativeHost reports whether the compiler of this package writes programs for its
 // machine natively. TestToldLinux makes it so on every machine.
-func nativeHost() bool { return runtime.GOOS == "linux" && runtime.GOARCH == "amd64" }
+func nativeHost() bool {
+	return runtime.GOOS == "linux" && runtime.GOARCH == "amd64" ||
+		runtime.GOOS == "darwin" && runtime.GOARCH == "arm64"
+}
+
+// toldLinux distinguishes TestToldLinux's overlay from an actual native build.
+func toldLinux() bool { return runtime.GOOS == "linux" && nativeHost() && !testutil.Native() }
 
 // hostBackend returns the backend that builds for the machine of this package:
 // the native one where there is one, and otherwise the C backend. A test that needs
@@ -43,7 +49,7 @@ func needHost(t *testing.T, args ...string) {
 func builtNative(t *testing.T) {
 	t.Helper()
 	if !nativeHost() {
-		t.Skipf("the native backend writes programs for linux/amd64, and this machine is %s/%s: TestToldLinux runs this part of the test", runtime.GOOS, runtime.GOARCH)
+		t.Skipf("this test needs a native host backend, and this machine is %s/%s: TestToldLinux runs this part of the test", runtime.GOOS, runtime.GOARCH)
 	}
 }
 
@@ -66,7 +72,7 @@ func needRun(t *testing.T, args []string) {
 	if opts.Backend == build.BackendNative && !testutil.NativeHost() {
 		builtNative(t)
 	}
-	told := nativeHost() && !testutil.Native()
+	told := toldLinux()
 	if told && opts.Backend != build.BackendNative {
 		t.Skip("the program is built through C: the test itself does that on this machine")
 	}
@@ -232,6 +238,7 @@ func TestDefaultBackend(t *testing.T) {
 // no C compiler, and no other program either: the native backend needs none.
 func TestWithoutCCompiler(t *testing.T) {
 	builtNative(t)
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("PATH", "")
 	t.Setenv("CC", "")
 	tests := []struct {
@@ -245,7 +252,7 @@ func TestWithoutCCompiler(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if tt.name != "build" {
+			if tt.name != "build" && toldLinux() {
 				hosttest.LinuxAMD64(t, "the program that the command runs")
 			}
 			var stdout, stderr bytes.Buffer

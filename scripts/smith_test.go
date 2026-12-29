@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -54,8 +53,14 @@ func searchTree(t *testing.T, gcc, native string, env ...string) (string, []stri
 		t.Fatal(err)
 	}
 	repo := t.TempDir()
+	const hostGo = `#!/bin/sh
+case "$1 $2" in
+"env GOHOSTOS") echo "${TEST_HOST%/*}"; exit ;;
+"env GOHOSTARCH") echo "${TEST_HOST#*/}"; exit ;;
+esac
+` + stubGo
 	files := map[string]string{
-		"bin/go": stubGo, "bin/gcc": stubGCC, "bin/clang": stubGCC, "bin/qemu-aarch64-static": "#!/bin/sh\nexec \"$@\"\n", "stub": stubWays,
+		"bin/go": hostGo, "bin/gcc": stubGCC, "bin/clang": stubGCC, "bin/qemu-aarch64-static": "#!/bin/sh\nexec \"$@\"\n", "stub": stubWays,
 		"cmd/mutants/programs.txt": "3.1-hello\n4.2-more\n", "program.vare": "program\n",
 	}
 	for _, name := range []string{"portable.sh", "smith.sh", "smith-differs.sh", "smith-ways.txt", "mutants.sh"} {
@@ -76,14 +81,14 @@ func searchTree(t *testing.T, gcc, native string, env ...string) (string, []stri
 	return repo, append(append(os.Environ(),
 		"PATH="+filepath.Join(repo, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"STUB="+filepath.Join(repo, "stub"), "REAL_GO="+realGo, "TMPDIR="+filepath.Join(repo, "tmp"),
-		"GCC_IS="+gcc, "NATIVE="+native, "WRONG=", "REFUSES=", "PID=", "VAREMARA="), env...)
+		"TEST_HOST="+forHost, "GCC_IS="+gcc, "NATIVE="+native, "WRONG=", "REFUSES=", "PID=", "VAREMARA="), env...)
 }
 
 // What gcc is, and what the native backend writes programs for.
 const (
 	isGCC     = "__GNUC__"
 	isClang   = "__clang__"
-	forHost   = runtime.GOOS + "/" + runtime.GOARCH
+	forHost   = "linux/amd64"
 	forOthers = "none/none"
 )
 
@@ -130,6 +135,8 @@ func TestSmithWays(t *testing.T) {
 		kept              []string // of the program 7
 	}{
 		{"every way", isGCC, forHost, nil, nil, 0, []string{"programs: 2   ways: 12   differences: 0   refused by the compiler: 0   too slow: 0\n"}, nil},
+		{"native on Apple silicon", isClang, "darwin/arm64", []string{"TEST_HOST=darwin/arm64"}, nil, 0, []string{"without the way native-checked, which needs the native validator for linux/amd64", "ways: 8   differences: 0"}, nil},
+		{"checked native on Apple silicon", isClang, "darwin/arm64", []string{"TEST_HOST=darwin/arm64"}, []string{"-ways", "native native-checked"}, 77, []string{"the way native-checked needs what is not here: the native validator for linux/amd64"}, nil},
 		{"on a Mac", isClang, forOthers, nil, nil, 0, []string{noNative, "without the way native-checked, which", "without the way gcc: gcc is clang here\n",
 			"without the way gcc-release: gcc", "smith.sh: the way gcc-strict: gcc is clang here\n", "programs: 2   ways: 7   differences: 0"}, nil},
 		{"a difference on a Mac", isClang, forOthers, []string{"WRONG=-strict-c"}, nil, 1, []string{"seed 7: different: gcc-strict", "ways: 7   differences: 2   refused by the compiler: 0"},
@@ -286,6 +293,8 @@ func TestMutantsWays(t *testing.T) {
 		{"the C backend with gcc", "Linux", isGCC, forHost, []string{"internal/cgen", "-memory", "0"}, 0, []string{variants + `gcc|gcc-strict|gcc-checked)$'`, ".alive internal/cgen\n"}},
 		{"the C backend on a Mac", "Darwin", isClang, forOthers, []string{"internal/cgen", "-memory", "0"}, 0, []string{variants + `clang|clang-strict|clang-checked)$'`}},
 		{"the native backend", "Linux", isGCC, forHost, []string{"internal/native", "-memory", "0", "-again"}, 0, []string{variants + `native|native-checked)$'`, "-again internal/native internal/native/amd64 internal/native/fix internal/native/walk\n"}},
+		{"the arm64 backend on Apple silicon", "Darwin", isClang, "darwin/arm64", []string{"internal/native/arm64", "-memory", "0"}, 0, []string{variants + `native|native-nosimd)$'`}},
+		{"the object writer on Apple silicon", "Darwin", isClang, "darwin/arm64", []string{"internal/obj", "-memory", "0"}, 0, []string{variants + `native)$'`}},
 		{"the native backend on a Mac", "Darwin", isClang, forOthers, []string{"internal/asm", "-memory", "0"}, 0, []string{"mutants.sh: no native backend for this machine: the test programs do not run"}},
 		{"a limit on a Mac", "Darwin", isClang, forOthers, []string{"internal/native", "-memory", "2"}, 0, []string{"ulimit -v $(($(ps -o vsz= -p $$) + 2048 * 1024)) || exit 1\ngo test -vet=off -count=1 -run '^TestListing$' ./internal/native/amd64 &&\n"}},
 		{"no limit for the address sanitizer on a Mac", "Darwin", isClang, forOthers, []string{"internal/cgen"}, 2, []string{"mutants.sh: the address sanitizer in the tests of internal/cgen cannot run with a limit"}},
@@ -296,6 +305,9 @@ func TestMutantsWays(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			repo, env := searchTree(t, tt.gcc, tt.native)
+			if tt.system == "Darwin" {
+				env = append(env, "TEST_HOST=darwin/arm64")
+			}
 			if err := os.WriteFile(filepath.Join(repo, "bin", "uname"), []byte("#!/bin/sh\necho "+tt.system+"\n"), 0o755); err != nil {
 				t.Fatal(err)
 			}

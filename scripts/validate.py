@@ -257,8 +257,11 @@ def plan(mode, batch, files, changed, tools, rev):
             continue
         variants = ()
         if mode == "quick":
-            if sys.platform == "darwin":
+            host = tools["target"].splitlines()[:2]
+            if host[:1] == ["darwin"]:
                 variants = ("wasm", "clang") if name == "std/time" else ("clang", "clang-sanitize")
+                if host == ["darwin", "arm64"]:
+                    variants = ("native",) + variants
             else:
                 variants = ("wasm", "native") if name == "std/time" else ("native", "gcc", "clang", "gcc-sanitize")
         priority = 0 if smoke or direct or name == "std/net/http/internal/http2" else 3

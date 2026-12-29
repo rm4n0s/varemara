@@ -11,7 +11,8 @@ import (
 // -strict-c with the native one).
 // covers: VR-1377 VR-1400
 func TestChooseBackend(t *testing.T) {
-	native := runtime.GOOS+"/"+runtime.GOARCH == nativeTarget
+	machine := runtime.GOOS + "/" + runtime.GOARCH
+	native := machine == nativeTarget || machine == macTarget
 	host := BackendC
 	if native {
 		host = BackendNative
@@ -27,6 +28,15 @@ func TestChooseBackend(t *testing.T) {
 		{"-strict-c", Options{StrictC: true}, BackendC},
 		{"-strict-c with -backend c", Options{StrictC: true, Backend: BackendC}, BackendC},
 		{"-backend native", Options{Backend: BackendNative}, BackendNative},
+		{"Apple silicon", Options{Target: macTarget}, BackendNative},
+		{"Apple silicon with -checked", Options{Target: macTarget, Checked: true}, BackendNative},
+		{"Apple silicon release", Options{Target: macTarget, Release: true}, BackendC},
+		{"Apple silicon clang", Options{Target: macTarget, CC: "clang"}, BackendC},
+		{"Apple silicon strict", Options{Target: macTarget, StrictC: true}, BackendC},
+		{"Apple silicon address sanitizer", Options{Target: macTarget, Sanitize: true}, BackendC},
+		{"Apple silicon thread sanitizer", Options{Target: macTarget, Threads: true}, BackendC},
+		{"Apple silicon C", Options{Target: macTarget, Backend: BackendC}, BackendC},
+		{"Intel Mac", Options{Target: "darwin/amd64"}, BackendC},
 		{"Windows", Options{Target: windowsTarget}, BackendNative},
 		{"Windows with -checked", Options{Target: windowsTarget, Checked: true}, BackendNative},
 		{"Windows with -release", Options{Target: windowsTarget, Release: true}, BackendC},

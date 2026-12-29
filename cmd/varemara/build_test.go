@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"debug/elf"
+	"debug/macho"
 	stdErrors "errors"
 	"os"
 	"os/exec"
@@ -434,6 +435,19 @@ func TestBuildDebugSections(t *testing.T) {
 				if code := run(args, &stdout, &stderr); code != exitOK {
 					t.Fatalf("%v: exit code %d: %s", args, code, stderr.String())
 				}
+				if p.name == "hosted" && runtime.GOOS == "darwin" {
+					f, err := macho.Open(out)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if got := f.Section("__debug_line") != nil; got != tt.want {
+						t.Errorf("%q: has __debug_line: %v, want %v", tt.flag, got, tt.want)
+					}
+					if err := f.Close(); err != nil {
+						t.Fatal(err)
+					}
+					continue
+				}
 				f, err := elf.Open(out)
 				if err != nil {
 					t.Fatal(err)
@@ -486,7 +500,8 @@ func TestBuildCommandErrors(t *testing.T) {
 		{"build: strict C for another processor", []string{"build", "-strict-c", "-cpu", "pmull,sha2", buildData + "app"}, tagStrictCPUClash, "dispatch->cmdBuild->buildFlags.StrictCPUClash"},
 		{"build: the checked mode for a debugger", []string{"build", "-checked", "-debug", buildData + "app"}, tagCheckedClash, "dispatch->cmdBuild->buildFlags.CheckedClash"},
 		{"build: a validator without the checked mode", []string{"build", "-validator", "varecheck", buildData + "app"}, tagCheckedClash, "dispatch->cmdBuild->buildFlags.CheckedClash"},
-		{"build: the checked mode without a validator", []string{"build", "-checked", "-validator", buildData + "none", buildData + "app"}, build.TagValidatorMissing, "dispatch->cmdBuild->runBuild->Build->Options.askValidator.ValidatorMissing"},
+		{"build: the checked mode on Apple silicon", []string{"build", "-target", "darwin/arm64", "-checked", buildData + "app"}, build.TagNotImplemented, "dispatch->cmdBuild->runBuild->Build->Options.checkARM64.NotImplemented"},
+		{"build: the checked mode without a validator", []string{"build", "-backend", "c", "-checked", "-validator", buildData + "none", buildData + "app"}, build.TagValidatorMissing, "dispatch->cmdBuild->runBuild->Build->Options.askValidator.ValidatorMissing"},
 		{"build: a profile that does not exist", []string{"build", "-profile", "speed", buildData + "app"}, tagUnknownProfile, "dispatch->cmdBuild->buildFlags.UnknownProfile"},
 		{"run: a feature that does not exist", []string{"run", "-cpu", "avx2,mmx3", buildData + "app"}, tagUnknownFeature, "dispatch->cmdRun->buildFlags->cpuFeatures.UnknownFeature"},
 		{"run: another target", []string{"run", "-target", "plan9/mips", buildData + "app"}, build.TagUnknownTarget, "dispatch->cmdRun->Options.FindRunner->ParseTarget.UnknownTarget"},

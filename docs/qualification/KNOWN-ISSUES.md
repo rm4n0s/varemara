@@ -238,3 +238,12 @@ Test: testdata/run/29.6-warnings
 Versions: 0.1.0 to 0.11.0 (run)
 
 A calculation that wraps around and that gcc works out itself, and a comparison with the turned bits of a number without a sign, are warnings of gcc, and so were errors. The warnings are off now.
+
+## Fixed in the macOS playground
+
+### KI-32: A playground program on macOS could exceed its memory allowance
+State: fixed in 0.18.0
+Test: tools/play
+Versions: 0.17.1 (read)
+
+The playground added the allowance to the size of the shell that started the program. Mappings that disappeared on exec could leave enough room for a 128 MiB allocation with a 64 MiB allowance. `TestLargeShell` reproduces the difference and `TestMemoryAllowance` checks both sides of the limit. The program now sets the limit from its own initial mappings.

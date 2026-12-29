@@ -197,10 +197,13 @@ on_linux() { [ "$(uname -s)" = Linux ]; }
 # is_clang <compiler>: whether it is clang by whatever name: on a Mac, gcc is.
 is_clang() { "$1" -dM -E -x c /dev/null 2>/dev/null | grep '__clang__' >/dev/null; }
 
+# host_target: the operating system and processor of the Go toolchain's host.
+host_target() { echo "$(go env GOHOSTOS)/$(go env GOHOSTARCH)"; }
+
 # has_native <varemara>: whether its native backend writes programs for this machine.
 has_native() {
 	"$1" version | sed -n 's/^ *native: *//p' | tr -d ' ' | tr ',' '\n' |
-		grep -x "$(go env GOHOSTOS)/$(go env GOHOSTARCH)" >/dev/null
+		grep -x "$(host_target)" >/dev/null
 }
 
 # way_runner <flags of a build...>: prints the command that starts the program of such a build, an
@@ -222,7 +225,13 @@ way_lacks() {
 	[ -z "$way_emulator" ] || command -v "$way_emulator" >/dev/null 2>&1 || echo "$way_emulator"
 	for way_flag in "$@"; do
 		case "$way_previous $way_flag" in
-		"-backend native") [ -n "$way_emulator" ] || has_native "$way_compiler" || echo "a native backend for this machine" ;;
+		"-backend native")
+			if [ -z "$way_emulator" ] && ! has_native "$way_compiler"; then
+				echo "a native backend for this machine"
+			elif [ "$(host_target)" != linux/amd64 ]; then
+				case " $* " in *" -checked "*) echo "the native validator for linux/amd64" ;; esac
+			fi
+			;;
 		"-cc "*) command -v "$way_flag" >/dev/null 2>&1 || echo "$way_flag" ;;
 		esac
 		way_previous=$way_flag

@@ -9076,3 +9076,19 @@ For the Linux runs use a Linux worker. On Debian with the corresponding targets,
 **The question.** Can a program that returned the expected result count as having passed the leak check when `leaks --quiet --atExit` never prints its report?
 
 **What I chose.** Keep the check failed. The same tool completed in step 51.3. After the interactive LLDB attempt it timed out in 23 Clang cases in the focused selection and on `program/3.4-hello` in quick, `-failed` and `-resume`. A standalone hello outside the runner printed its output and stalled under the tool too. No leak count was returned. After authorization, hello returned a zero-leak report, all 23 cases passed under the same tool and the failed-only and resumed quick checks passed. A successful sanitizer run on this system supplies no leak report.
+
+## 1306. Program launches during macOS qualification (2026-12-29, step 51.5)
+
+**The question.** Can a mutation count as detected if unrelated programs also time out before they start?
+
+**What I chose.** Keep those results pending. During the Mach-O run, the Go test executable, a fresh build of `varemara version`, an empty C program built by Apple clang and `codesign --verify` all timed out. The same compiler and machine had already run the quick tests, benchmarks and random comparisons. The cause is unknown. The affected run was interrupted and the mutation log preserved. Retry the slow and surviving cases with `-again`, finish the remaining mutations and resume validation after ordinary programs start normally. A timeout alone supplies no evidence that the object writer was tested.
+
+**Update.** The object race tests finished on the next bounded attempt. The same C binary, compiler and signature check then ran normally without a settings change. After two retries with additional object tests, 959 of 977 buildable changes failed a test, 17 survived and one timed out. The timeout was reproducible for the mutation that removes the loop increment in `machImports`. The 959 direct detections alone exceed the 90% requirement.
+
+## 1307. Applying the playground memory allowance to Apple silicon (2026-12-29, step 51.5)
+
+**The question.** How can the playground keep its memory limit when the shell and the program start with different amounts of mapped address space?
+
+**What I chose.** For the playground's local run on Apple silicon, request `-layer libc`. This still generates native instructions and uses Apple clang to link. On macOS 27.2 the standalone sample started at 463,547,568 KiB of virtual memory, about 24 GiB below the shell. The same source linked by clang started at 488,781,200 KiB, close to the shell. With a 64 MiB allowance the standalone build allocated 128 MiB successfully. Both the native object linked by clang and the C build refused it. The playground checks a small program and both sides of the limit. WebAssembly builds and ordinary local builds are unchanged. Removing the linker requirement would need a way to set the limit from the actual address space of the program at startup.
+
+**Update.** The checked clang playground test subsequently allowed the same allocation. In 1,200 launches of the linked program, three shells mapped about 200 MiB more than usual. The program inherited this extra space on all three launches. A regression with an unexported shell variable reproduced it. The playground now links a small C constructor on macOS, with either backend. It measures the process itself with `proc_pidinfo` and applies `RLIMIT_AS`, the limit of `ulimit -v`, before main. A tighter inherited limit stays in force. Failure to measure or set the limit stops the program. The regression passed and all 1,200 launches then refused the oversized allocation. This replaces the shell estimate in §25.9.

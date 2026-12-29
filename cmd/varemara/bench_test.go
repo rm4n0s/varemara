@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -29,7 +28,7 @@ func TestGenBench(t *testing.T) {
 		if _, err := build.FindCC(""); err == nil {
 			backends = append(backends, build.BackendC)
 		}
-		if runtime.GOOS == "linux" && runtime.GOARCH == "amd64" {
+		if testutil.NativeHost() {
 			backends = append(backends, build.BackendNative)
 		}
 		if len(backends) == 0 {
@@ -73,7 +72,7 @@ func TestTimings(t *testing.T) {
 		{"native, in the cache", []string{"-backend", "native"}, []string{"cache", "total"}},
 	}
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	if !testutil.Native() {
+	if !testutil.NativeHost() || toldLinux() {
 		openCC(t)
 	}
 	for _, tt := range tests {

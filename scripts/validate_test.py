@@ -31,6 +31,17 @@ class Validation(unittest.TestCase):
         self.assertEqual(v.targets(["internal/native/riscv64/add.go"]), {"riscv64"})
         self.assertEqual(v.targets(["internal/lower/add.go"]), set(v.CROSS))
 
+    def test_mac_smoke(self):
+        groups = {("program", "3.4-hello"): "testdata/run/3.4-hello", ("package", "std/time"): "std/time"}
+        files = {path + "/main.vare": 1 for path in groups.values()}
+        for host, native in [("arm64", ("native",)), ("amd64", ())]:
+            with self.subTest(host=host), patch.object(v, "graph", return_value={}), \
+                    patch.object(v, "inventory", return_value=groups), patch.object(v, "query", return_value=""):
+                jobs = v.plan("quick", None, files, set(files), {"target": "darwin\n" + host}, "rev")
+                selected = {j.name: j.variants for j in jobs if j.group}
+                self.assertEqual(selected, {"program/3.4-hello": native + ("clang", "clang-sanitize"),
+                                            "package/std/time": native + ("wasm", "clang")})
+
     def test_library_floors(self):
         groups = {("package", "std/time"): "std/time"}
         files = {"std/time/time.vare": 1}

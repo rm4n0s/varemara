@@ -13,7 +13,7 @@
 # test programs that cmd/mutants/programs.txt lists, natively, or through gcc for the
 # C backend, also as strict C and in the checked mode; for the generator of
 # another processor those of internal/native too, and the programs natively for that
-# processor, in the emulator. A mutant is killed when one of them fails.
+# processor, directly on Apple silicon for arm64 or in the emulator. A mutant is killed when one of them fails.
 #
 # -only takes the files with such a name (-only 'macho*.go') and -sample N every N-th
 # change, with the floor of the package. Neither goes with -record, which writes the
@@ -105,11 +105,14 @@ packages=() # what is changed, when that is not the package and what is below it
 also= # a package whose tests are for this one too
 quick=
 variants='native|native-checked'
+if [ "$(host_target)" = darwin/arm64 ]; then variants=native; fi
 case $package in
 internal/native) below=/... quick=1 packages=(internal/native internal/native/{amd64,fix,walk}) ;;
 internal/native/arm64)
 	quick=1 also=./internal/native variants='native-arm64|native-arm64-nosimd'
-	if ! command -v qemu-aarch64-static >/dev/null; then
+	if [ "$(host_target)" = darwin/arm64 ]; then
+		variants='native|native-nosimd'
+	elif ! command -v qemu-aarch64-static >/dev/null; then
 		echo "mutants.sh: qemu-aarch64-static is not installed" >&2
 		exit 77
 	fi
@@ -182,7 +185,7 @@ else
 	# Most changes fail a test that takes a second, so the tests run with -short first. A
 	# comparison of the encoder with the tools of others is left out: the golden files have
 	# the bytes of every form, which were compared with them.
-	skip="-skip '^(TestAllGNU|TestAllLLVM|TestAllReadBack|TestAgainstGNU.*)\$'"
+	skip="-skip '^(TestAllGNU|TestAllLLVM|TestAllApple|TestAllReadBack|TestAgainstGNU.*)\$'"
 	if [ -n "$quick" ]; then
 		# Most changes of the code generator show in the listings, which one package has.
 		case $package in

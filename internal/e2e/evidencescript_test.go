@@ -241,6 +241,8 @@ func TestEvidenceTable(t *testing.T) {
 			t.Fatalf("%v\n%s", err, out)
 		}
 		var missing []string
+		mac := runtime.GOOS == "darwin" && runtime.GOARCH == "arm64"
+		seen := make(map[string]bool)
 		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
 		if len(lines) < 25 {
 			t.Errorf("%q: the table has %d checks", args, len(lines))
@@ -251,6 +253,17 @@ func TestEvidenceTable(t *testing.T) {
 				t.Fatalf("a line of -list: %q", line)
 			}
 			name, why, command := field[0], field[2], field[3]
+			seen[name] = true
+			switch name {
+			case "coverage-std":
+				if strings.Contains(command, "-floor docs/qualification/coverage-floor-darwin-arm64.tsv") != mac {
+					t.Errorf("%s: wrong coverage floors for this host: %s", way, command)
+				}
+			case "macos-native":
+				if !strings.Contains(command, "test -backend native std/") || !mac && why == "ready" {
+					t.Errorf("%s: unexpected native Mac check: %s", way, line)
+				}
+			}
 			if strings.HasSuffix(why, " is not in this version") {
 				missing = append(missing, name)
 				continue
@@ -281,6 +294,11 @@ func TestEvidenceTable(t *testing.T) {
 				if !strings.Contains(tests.String(), "\nfunc "+test) {
 					t.Errorf("%s: there is no test %s", name, test)
 				}
+			}
+		}
+		for _, required := range []string{"macos-native", "macos-c", "macos-intel", "coverage-std"} {
+			if !seen[required] {
+				t.Errorf("%q: missing %s", args, required)
 			}
 		}
 		if len(missing) > 0 {
@@ -375,7 +393,18 @@ func TestScriptsWithoutTheirTools(t *testing.T) {
 				}
 			}
 			cmd := exec.Command(filepath.Join("../../scripts", tt.script), tt.args...)
-			cmd.Env = append(os.Environ(), "PATH="+pathWithout(t, tt.hidden))
+			path := pathWithout(t, tt.hidden)
+			if tt.script == "mutants.sh" && tt.hidden == "qemu-aarch64-static" {
+				// Apple silicon runs these mutants directly. Simulate the
+				// Linux host that needs the missing emulator on every machine.
+				bin := t.TempDir()
+				const goEnv = "#!/bin/sh\ncase \"$1 $2\" in\n'env GOHOSTOS') echo linux ;;\n'env GOHOSTARCH') echo amd64 ;;\n*) exit 2 ;;\nesac\n"
+				if err := os.WriteFile(filepath.Join(bin, "go"), []byte(goEnv), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				path = bin + string(os.PathListSeparator) + path
+			}
+			cmd.Env = append(os.Environ(), "PATH="+path)
 			out, err := cmd.CombinedOutput()
 			if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != tt.exit || !strings.HasSuffix(string(out), tt.want) {
 				t.Errorf("%v, want the exit code %d and at the end %q\n%s", err, tt.exit, tt.want, out)

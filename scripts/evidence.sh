@@ -70,7 +70,7 @@ smith-riscv64      60  qemu-riscv64-static               scripts/smith.sh -minut
 smith-windows      60  wine                              scripts/smith.sh -minutes 30 -ways "native native-windows" -keep "$out/smith-windows"
 	quick: scripts/smith.sh -minutes 1 -ways "native native-windows" -keep "$out/smith-windows"
 	full: 300 scripts/smith.sh -minutes 240 -ways "native native-windows" -keep "$out/smith-windows"
-mutants-arm64     600  memory-limit,qemu-aarch64-static   scripts/mutants.sh internal/native/arm64 -sample 50
+mutants-arm64     600  memory-limit,arm64-runner          scripts/mutants.sh internal/native/arm64 -sample 50
 	quick: scripts/mutants.sh internal/native/arm64 -sample 500
 	full: 6000 scripts/mutants.sh internal/native/arm64
 mutants-riscv64   600  memory-limit,qemu-riscv64-static   scripts/mutants.sh internal/native/riscv64 -sample 50
@@ -102,6 +102,8 @@ strict-c          660  -                                 scripts/strict-c.sh
 wasm              600  clang,wasm-ld,node                go test -v -count=1 -timeout 0 ./internal/e2e -run '^(TestRun$|TestVaremaraTests$|TestWasm|TestSkipWasm|TestPage|TestWebExample)' -args -wasm-only && go test -v -count=1 -timeout 0 ./internal/build ./internal/cgen ./internal/lower ./check/c ./check/lowered -run '^(TestWasm|TestWord|TestLayouts|TestHost|TestModule)'
 	quick: go test -v -count=1 -timeout 0 ./internal/e2e -run "^TestRun\$/^programs\$/^($programs)\$|^TestWasm" -args -wasm-only
 strict-rules      240  -                                 go test -v -count=1 -timeout 0 ./internal/e2e -run '^(TestStrictC|TestCheckedC)$'
+macos-native      180  apple-silicon,xcrun               go test -v -count=1 -timeout 0 ./cmd/varemara ./internal/obj -run '^Test(WithoutCCompiler|DefaultBackend|MacExecutable|LinkMachOARM64)$' && "$work/bin/varemara" test -backend native std/...
+	quick: go test -v -count=1 -timeout 0 ./cmd/varemara ./internal/obj -run '^Test(WithoutCCompiler|MacExecutable)$' && "$work/bin/varemara" test -backend native std/net/http/httptest
 macos-c           180  macos,clang                       go test -v -count=1 -timeout 0 ./internal/cgen -run '^TestSystem(Functions|Names|Numbers|Structs)$' && go test -v -count=1 -timeout 0 ./internal/e2e -run '^(TestLibraries|TestTwoLibrariesOnMac|TestLibraryOfBothProcessors|TestStrictRelease|TestCheckedRelease)$' && "$work/bin/varemara" test -backend c std/...
 	quick: go test -v -count=1 -timeout 0 ./internal/cgen -run '^TestSystem(Functions|Names|Numbers|Structs)$' && "$work/bin/varemara" test -backend c std/net/http/httptest
 macos-intel        60  macos,clang                       go test -v -count=1 -timeout 0 ./internal/build -run '^TestBothProcessorsOfMac$' && go test -v -count=1 -timeout 0 ./internal/e2e -run '^TestLibrariesIntelMac$'
@@ -178,6 +180,14 @@ while IFS= read -r line; do
 		;;
 	esac
 done < <(if [ -n "${EVIDENCE_TEST_TABLE:-}" ]; then cat "$EVIDENCE_TEST_TABLE"; else table; fi)
+# Compare the same standard library sources and CPU paths as the milestone.
+if [ "$(host_target)" = darwin/arm64 ]; then
+	for i in "${!names[@]}"; do
+		if [ "${names[i]}" = coverage-std ]; then
+			commands[i]="${commands[i]} -floor docs/qualification/coverage-floor-darwin-arm64.tsv"
+		fi
+	done
+fi
 for name in $only ${EVIDENCE_TEST_FAIL:-}; do
 	[[ " ${names[*]} " == *" $name "* ]] || die "there is no check $name (evidence.sh -list has them)"
 done
@@ -189,6 +199,8 @@ missing() {
 		case $need in
 		-) ;;
 		macos) [ "$(uname -s)" = Darwin ] || { echo "needs macOS and the Apple SDK" && return; } ;;
+		apple-silicon) [ "$(host_target)" = darwin/arm64 ] || { echo "needs macOS on Apple silicon" && return; } ;;
+		arm64-runner) [ "$(host_target)" = darwin/arm64 ] || command -v qemu-aarch64-static >/dev/null || { echo "qemu-aarch64-static is not installed" && return; } ;;
 		memory-limit)
 			# What mutants.sh holds a change to: a control group on Linux, ulimit on a Mac.
 			if on_linux; then

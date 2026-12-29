@@ -47,7 +47,7 @@ func (o *Options) ChooseBackend() string {
 		return o.Backend
 	case o.Release || o.Sanitize || o.Threads || o.StrictC || o.CC != "":
 		return BackendC
-	case target == TargetFreestanding || target == windowsTarget:
+	case target == TargetFreestanding || target == windowsTarget || target == macTarget:
 		return BackendNative
 	case target == nativeTarget && target == hostTarget():
 		return BackendNative

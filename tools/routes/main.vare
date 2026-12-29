@@ -567,9 +567,8 @@ func loadedWell(set *scanner.Set, diags *scanner.Diagnostics, err error, stderr 
 }
 
 // layerOf returns the layer to the system of the program that "varemara test"
-// builds with the flags test: it has the files whose names end with "_sys" with
-// the native backend, and those with "_libc" with the C backend. The default
-// of "varemara test" is native on Linux/amd64 and through C elsewhere.
+// builds with the flags test. Native Linux uses "_sys". Both Mac
+// backends use "_libc", including the default on Apple silicon.
 func layerOf(test []string) string {
 	host, _ := load.ParseTarget("")
 	layer := load.LayerLibc

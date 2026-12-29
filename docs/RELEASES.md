@@ -2,6 +2,15 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
+## 0.18.0
+
+**Native macOS on Apple silicon (M51)**
+
+- `build`, `run` and `test` now default to native code on Apple silicon. The compiler writes and ad hoc signs Mach-O executables. You can also build them from another host with `-target darwin/arm64`.
+- Use Apple clang on a Mac for C and framework linking, libraries, Intel builds and `-release`. For checked builds use `-backend c -checked`.
+- Native builds include debug information for LLDB and support CPU profiles, signals, reflection and vector instructions. Run CPU profiles without the thread sanitizer.
+- The program cache defaults to `~/Library/Caches/varemara` on macOS. Set `XDG_CACHE_HOME` to override it.
+
 ## 0.17.1
 
 **macOS through C (M50)**

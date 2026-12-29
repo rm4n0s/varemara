@@ -28,10 +28,11 @@ var update = flag.Bool("update", false, "write testdata/all.golden again")
 // gnu is what stands in front of the names of the tools of GNU for arm64.
 const gnu = "aarch64-linux-gnu-"
 
-// The commands of the two assemblers.
+// Ask Apple's assembler for ELF so all three read the same relocation syntax.
 var (
-	commandAs = []string{gnu + "as", "-march=armv8-a+crypto"}
-	commandMC = []string{"llvm-mc", "--triple=aarch64", "-mattr=+aes,+sha2", "-filetype=obj"}
+	commandApple = []string{"xcrun", "as", "-target", "aarch64-linux-gnu", "-march=armv8-a+crypto"}
+	commandAs    = []string{gnu + "as", "-march=armv8-a+crypto"}
+	commandMC    = []string{"llvm-mc", "--triple=aarch64", "-mattr=+aes,+sha2", "-filetype=obj"}
 )
 
 // ins is one instruction as Encode takes it.
@@ -188,6 +189,10 @@ func TestAllGNU(t *testing.T) { against(t, commandAs...) }
 // covers front: VR-3317
 func TestAllLLVM(t *testing.T) { against(t, commandMC...) }
 
+// TestAllApple compares every instruction and fixup with Apple's assembler.
+// covers front: VR-3317
+func TestAllApple(t *testing.T) { against(t, commandApple...) }
+
 // allGolden is the golden file with every form.
 const allGolden = "testdata/all.golden"
 
@@ -310,9 +315,13 @@ func TestAllJumps(t *testing.T) {
 	if err := b.FinishLabels(); err != nil {
 		t.Fatal(err)
 	}
-	for _, command := range [][]string{commandAs, commandMC} {
+	for _, command := range [][]string{commandAs, commandMC, commandApple} {
 		t.Run(command[0], func(t *testing.T) {
-			for n, want := range assemble(t, lines, command...) {
+			words := assemble(t, lines, command...)
+			if len(words)*4 != len(b.Code) {
+				t.Fatalf("%d instructions, want %d", len(words), len(b.Code)/4)
+			}
+			for n, want := range words {
 				if got := binary.LittleEndian.Uint32(b.Code[4*n:]); got != want.code || want.fixups != nil {
 					t.Errorf("%s: got %08x, want %08x %v", lines[n+1], got, want.code, want.fixups)
 				}

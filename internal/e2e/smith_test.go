@@ -37,7 +37,7 @@ func smithWays(t *testing.T) []testutil.Variant {
 	for _, v := range testutil.NativeCrossVariants(t) {
 		available[v.Target] = true
 	}
-	ways, notes := waysOn(lines, testutil.Native(), available, testutil.CCs(t))
+	ways, notes := waysOn(lines, testutil.NativeHost(), testutil.Native(), available, testutil.CCs(t))
 	for _, note := range notes {
 		t.Log(note)
 	}
@@ -50,7 +50,7 @@ func smithWays(t *testing.T) []testutil.Variant {
 // way of a compiler that is not here goes to the other one, unless that one has
 // the same way in a line of its own: on a Mac, where gcc is clang, gcc-strict is
 // clang-strict, and gcc-release is left out beside clang-release.
-func waysOn(lines []string, native bool, emulated map[string]bool, ccs []string) (ways []testutil.Variant, notes []string) {
+func waysOn(lines []string, native, checkedNative bool, emulated map[string]bool, ccs []string) (ways []testutil.Variant, notes []string) {
 	for _, line := range lines {
 		name, rest, _ := strings.Cut(line, " ")
 		flags := strings.Fields(rest)
@@ -63,6 +63,9 @@ func waysOn(lines []string, native bool, emulated map[string]bool, ccs []string)
 			way.Target = flags[i+1]
 		} else if way.Native && !native {
 			notes = append(notes, name+" is left out: the native backend writes no programs for this machine")
+			continue
+		} else if way.Native && slices.Contains(flags, "-checked") && !checkedNative {
+			notes = append(notes, name+" is left out: the native validator needs linux/amd64")
 			continue
 		}
 		if i := slices.Index(flags, "-cc") + 1; i > 0 && !slices.Contains(ccs, flags[i]) {
@@ -94,21 +97,21 @@ func TestWaysOn(t *testing.T) {
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
 	const clangs = "clang clang-release clang-sanitize clang-no-simd clang-strict"
 	for _, tt := range []struct {
-		name     string
-		native   bool
-		emulated bool
-		ccs      []string
-		want     string
-		notes    int
+		name                  string
+		native, checkedNative bool
+		emulated              bool
+		ccs                   []string
+		want                  string
+		notes                 int
 	}{
-		{"both C compilers", true, true, []string{"gcc", "clang"}, "native gcc gcc-release gcc-sanitize clang clang-release clang-sanitize gcc-no-simd gcc-strict native-checked gcc-checked native-arm64 native-riscv64", 0},
-		{"a Mac", false, false, []string{"clang"}, clangs + " clang-checked", 10},
-		{"a Mac with the native backend", true, false, []string{"clang"}, "native " + clangs + " native-checked clang-checked", 8},
-		{"gcc alone", true, true, []string{"gcc"}, "native gcc gcc-release gcc-sanitize gcc-no-simd gcc-strict native-checked gcc-checked native-arm64 native-riscv64", 3},
-		{"no C compiler", true, false, nil, "native native-checked", 11},
-		{"nothing", false, false, nil, "", 13},
+		{"both C compilers", true, true, true, []string{"gcc", "clang"}, "native gcc gcc-release gcc-sanitize clang clang-release clang-sanitize gcc-no-simd gcc-strict native-checked gcc-checked native-arm64 native-riscv64", 0},
+		{"a Mac", false, false, false, []string{"clang"}, clangs + " clang-checked", 10},
+		{"a Mac with the native backend", true, false, false, []string{"clang"}, "native " + clangs + " clang-checked", 9},
+		{"gcc alone", true, true, true, []string{"gcc"}, "native gcc gcc-release gcc-sanitize gcc-no-simd gcc-strict native-checked gcc-checked native-arm64 native-riscv64", 3},
+		{"no C compiler", true, true, false, nil, "native native-checked", 11},
+		{"nothing", false, false, false, nil, "", 13},
 	} {
-		ways, notes := waysOn(lines, tt.native, map[string]bool{arm64Target: tt.emulated, riscv64Target: tt.emulated}, tt.ccs)
+		ways, notes := waysOn(lines, tt.native, tt.checkedNative, map[string]bool{arm64Target: tt.emulated, riscv64Target: tt.emulated}, tt.ccs)
 		var names []string
 		for _, way := range ways {
 			names = append(names, way.Name)

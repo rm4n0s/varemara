@@ -290,3 +290,35 @@ On 2026-12-29 on an Apple M6 with macOS 27.2 and Apple clang 21.0.0, I timed a p
 | `-backend c -cc clang` | 92.55 ms | 91.07–95.11 ms |
 
 The first two rows use the same code generator. The first writes the executable and its signature directly. The second runs Apple's linker through clang and creates a debug bundle.
+
+## Compile times on Apple silicon (step 51.5)
+
+On 2026-12-29, `scripts/bench-compile.sh -runs 3 -c-runs 3 -warmup 10` ran on an Apple M6 with 24 GiB of memory, macOS 27.2 and Apple clang 21.0.0. The script warmed the processor for ten seconds, built each generated program with `-no-debug` and timed three builds and three executions per row. The table gives median wall times. Each size printed the same result in all four configurations.
+
+| functions | build | build time, ms | executable, KB | run time, ms | prints |
+|---|---|---|---|---|---|
+| 1000 | native, cold cache | 62.1 | 717 | 10.5 | `3676812541002171996` |
+| 1000 | native, warm cache | 17.0 | 717 | 5.1 | `3676812541002171996` |
+| 1000 | C, `clang -O0` | 264.6 | 764 | 11.1 | `3676812541002171996` |
+| 1000 | C, `clang -O2` | 1403.6 | 888 | 11.2 | `3676812541002171996` |
+| 10000 | native, cold cache | 329.3 | 6489 | 13.3 | `6939453045557162392` |
+| 10000 | native, warm cache | 19.6 | 6489 | 7.6 | `6939453045557162392` |
+| 10000 | C, `clang -O0` | 2051.8 | 7067 | 13.3 | `6939453045557162392` |
+| 10000 | C, `clang -O2` | 12687.9 | 8316 | 11.7 | `6939453045557162392` |
+| 50000 | native, cold cache | 1788.5 | 32376 | 15.9 | `2198833417820287608` |
+| 50000 | native, warm cache | 33.2 | 32376 | 16.2 | `2198833417820287608` |
+| 50000 | C, `clang -O0` | 10503.2 | 35302 | 14.8 | `2198833417820287608` |
+| 50000 | C, `clang -O2` | 68696.5 | 41797 | 10.5 | `2198833417820287608` |
+
+| stage of the native build, ms | 1000 functions | 10000 functions | 50000 functions |
+|---|---|---|---|
+| parse | 12.3 | 30.0 | 101.2 |
+| check | 16.1 | 96.1 | 439.7 |
+| routes | 5.5 | 34.3 | 194.6 |
+| lower | 11.7 | 123.9 | 808.5 |
+| generate | 2.2 | 10.6 | 58.9 |
+| link | 1.0 | 18.9 | 95.5 |
+| write | 1.7 | 7.9 | 30.0 |
+| total | 50.4 | 321.8 | 1728.5 |
+
+The stage timings are from one additional uncached native build per size. They exclude process startup.

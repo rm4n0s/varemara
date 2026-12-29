@@ -73,7 +73,10 @@ func TestReports(t *testing.T) {
 			t.Errorf("%s: exit code %d, want %d\n%s", tt.name, code, tt.code, errOut)
 		}
 		name := tt.name
-		if name == "layers" && hostBuildBackend() == "c" {
+		// Both Mac backends use libSystem. Only the Linux x86-64
+		// default selects the direct system call layer.
+		host, _ := load.ParseTarget("")
+		if name == "layers" && (host.System != "linux" || host.Processor != "amd64") {
 			name = "layers-c"
 		}
 		if w := want(t, name); out != w {
@@ -318,7 +321,7 @@ func TestFuncRefused(t *testing.T) {
 // hostBuildBackend is the expected default backend for the test host.
 func hostBuildBackend() string {
 	host, _ := load.ParseTarget("")
-	if host.System == "linux" && host.Processor == "amd64" {
+	if host.System == "linux" && host.Processor == "amd64" || host.System == "darwin" && host.Processor == "arm64" {
 		return "native"
 	}
 	return "c"

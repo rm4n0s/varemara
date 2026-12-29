@@ -37,7 +37,7 @@ func destinyBuilt(t *testing.T, cached int) {
 		}
 		hosttest.NeedRuntime(t)
 	}
-	if hosttest.RunsLinuxAMD64() {
+	if !toldLinux() {
 		return
 	}
 	code, err := dispatch([]string{"destiny", "-h"}, &bytes.Buffer{}, &bytes.Buffer{})

@@ -37,6 +37,8 @@ The script runs the checks of the table at its head, one after the other, each w
 - `TOOLS.txt`: the system, `varemara version -v`, the hash of the validator, and the version of each tool, or that it is not installed.
 - `<check>.txt`: the command, what it printed, its exit code and its time; `TRACE.md` as the run made it.
 
+On Apple silicon, run `scripts/evidence.sh -quick -only "macos-native macos-c macos-intel encodings smith mutants-obj"` for a sample. The full Mac rows run the standard library through both backends and check Intel builds. The encodings check asks Xcode's assembler for ELF output so that GNU as, llvm-mc and Apple as all read the same relocation syntax. Separate object and execution tests exercise Mach-O on macOS. The random comparisons use the native backend and Apple clang, including checked C. Native validation requires Linux x86-64.
+
 The names of the user's directories are taken out of all of them (`~`, `.`, `<work>`).
 
 **What "not done" is.** The command ended with the exit code 77, which a script of this repository has when a tool that it needs is not installed; or a tool, a script or a test of the row is not there; or a Go test skipped all of its cases. When it skipped some, the check passes with the others, and the ones that it skipped stand in the first part. "Not done" does not make the script fail. **`trace` is the exception that follows from its rules:** a test that is skipped covers nothing, so a rule whose only test needs a missing tool is a rule without a test, and `trace` fails and names it.
