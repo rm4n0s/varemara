@@ -9046,3 +9046,9 @@ For the Linux runs use a Linux worker. On Debian with the corresponding targets,
 **The question.** Which floors should the milestone compare with when the library selects other files and CPU paths? The default Linux comparison on darwin/arm64 flags even successful tests. For example, the x86 vector paths of `encoding/base64` cannot run on arm64, and `crypto/x509` calls the Security framework on Darwin.
 
 **What I chose.** Keep the Linux measurements and direct script behavior. For the darwin/arm64 milestone, use a second table generated from three complete runs with the existing `-floor` and `-write-floors` options. Keep the same margins, upward-only rule and failure codes for both tables. This measures regressions against the same target. Linux qualification is still separate.
+
+## 1301. Direct and reflected calls on Apple arm64 (2026-12-28, step 51.1)
+
+**The question.** How should the call frame describe stack arguments on Apple arm64? The former eight-byte rule of §16.4 works on Linux. With Apple's packing, the 96-argument reflection test faulted because the caller and callee disagreed on the locations of small arguments.
+
+**What I chose.** Keep the register class in bit zero. For Apple arm64 only, store the width of a one-, two- or four-byte scalar in bits one through three. Zero means a full word. This keeps the size and offsets of the frame and leaves the other systems' assembly unchanged. Bring the reflected call of 51.4 forward so 51.1 can run every program. In Mach-O debug information use `.` for the compilation directory. Without it Apple's linker produced a debug map with no functions even when the object contained valid DWARF.

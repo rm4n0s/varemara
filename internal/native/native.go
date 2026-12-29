@@ -35,6 +35,7 @@ type linker struct {
 	unit    bool             // it makes an object file (CompileUnit)
 	arm64   bool             // the program is for arm64 (Options.ARM64)
 	riscv64 bool             // and for RISC-V
+	darwin  bool             // the Apple arm64 calling convention
 	windows bool             // it is for Windows (Options.Windows)
 	cpu     cpu.Features     // what every function may use (SPEC §5.4, -cpu)
 	front   map[sectionKey]place
@@ -123,6 +124,7 @@ func Compile(p *lower.Program, objects Objects, opts Options) (*obj.Image, error
 
 // Options are the choices of Compile.
 type Options struct {
+	Darwin  bool           // use the Apple arm64 calling convention
 	ARM64   bool           // the program is for arm64, and not for x86-64
 	RISCV64 bool           // the program is for RISC-V
 	Windows bool           // the program is for Windows, on x86-64: its functions have the calling convention of that system
@@ -178,7 +180,7 @@ func compile(p *lower.Program, objects Objects, opts Options, workers int, start
 // setOptions takes over what the options say of the code.
 func (l *linker) setOptions(opts Options) {
 	l.cpu, l.debug, l.checked, l.rules, l.facts, l.arm64 = opts.CPU, opts.Debug, opts.Checked, opts.Rules, opts.Facts, opts.ARM64
-	l.riscv64, l.windows = opts.RISCV64, opts.Windows
+	l.riscv64, l.windows, l.darwin = opts.RISCV64, opts.Windows, opts.Darwin
 	switch {
 	case l.arm64:
 		l.img.Machine = obj.ARM64

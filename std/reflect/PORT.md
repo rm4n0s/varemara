@@ -8,6 +8,11 @@ This is the package as far as step 40.5 of milestone M40 (SPEC §24.6): the type
 
 ## Changed
 
+On Apple arm64 the call frame records the byte width of narrow scalar arguments.
+The assembly in `runtime/reflect_darwin_arm64.s` uses that width once the
+corresponding register bank is full. The 96-argument case in
+`testdata/run/40.5-call-many` exercises both banks and mixed alignments.
+
 | Go | Here | Why |
 |---|---|---|
 | `Type` is implemented by `*rtype`, which is the description of the type (`abi.Type`) | `*rtype` is the `runtime.Type` that the compiler writes (`std/runtime/iface.vare`); `TypeOf` converts the pointer of the description, as Go does, so two `Type`s are equal when they are the same description (a type has one in the whole program, SPEC §21) | the descriptions are the compiler's own |

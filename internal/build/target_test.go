@@ -96,6 +96,9 @@ ios-simulator/arm64: needs a Mac with Xcode
 				_, others, _ := strings.Cut(tt.want, "\n")
 				tt.want = "linux/amd64: native, " + amd + "\n" + others
 			}
+			if runtime.GOOS == "darwin" {
+				tt.want = strings.Replace(tt.want, "darwin/arm64: ", "darwin/arm64: native, ", 1)
+			}
 			lines := TargetLines(lookIn(tt.there...))
 			if got := strings.Join(lines, "\n") + "\n"; got != tt.want {
 				t.Errorf("the lines are\n%swant\n%s", got, tt.want)

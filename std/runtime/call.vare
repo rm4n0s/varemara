@@ -27,7 +27,7 @@ type CallFrame struct {
 	Shape   uintptr        // through C: the number of the signature, which the compiler gave to the description (ReflFunc.Shape, ReflMethod.Shape); natively not read
 	N       uintptr        // the number of words
 	Words   unsafe.Pointer // N words of 8 bytes: the arguments
-	Classes unsafe.Pointer // N bytes: CallInt or CallFloat for each word
+	Classes unsafe.Pointer // N bytes: CallInt or CallFloat, plus the narrow stack width shifted left by one on Apple arm64
 	Ret     uint64         // what the function returned in the register of an integer result: a number, a pointer, or the error of a function that can fail; only the bytes of its type count
 	RetF    uint64         // what it returned as a float: the bits of a float64, or in the lowest 32 bits those of a float32
 }

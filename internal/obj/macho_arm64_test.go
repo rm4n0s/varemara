@@ -257,3 +257,50 @@ func TestMachOOtherMachine(t *testing.T) {
 		t.Errorf("unexpected failure path: %s, metadata %v", appErr.Route(), appErr.Metadata)
 	}
 }
+
+// TestMachOARM64Import takes the address of a function in libSystem. A
+// plain ADRP and ADD cannot name a function in a different image.
+func TestMachOARM64Import(t *testing.T) {
+	var code []byte
+	for _, ins := range []uint32{0x90000009, 0x91000120, 0xd65f03c0} { // adrp x9; add x0, x9; ret
+		code = binary.LittleEndian.AppendUint32(code, ins)
+	}
+	u := &Unit{
+		Machine:  ARM64,
+		Sections: []UnitSection{{Name: ".text", Data: code, Align: 4, Code: true}},
+		Symbols:  []UnitSymbol{{Name: "address", Section: 0, Size: 12, Global: true}, {Name: "getpid", Section: UndefinedSection}},
+		Relocs:   []Reloc{{Kind: RelocPage21, Symbol: 1}, {Kind: RelocAdd12, Symbol: 1, Offset: 4}},
+	}
+	object := writeMachO(t, u)
+	f, err := macho.Open(object)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := f.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	text := f.Section("__text")
+	data, err := text.Data()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(text.Relocs) != 2 || text.Relocs[0].Type != 5 || text.Relocs[1].Type != 6 || binary.LittleEndian.Uint32(data[4:]) != 0xf9400120 {
+		t.Errorf("want ADRP and LDR through the GOT, got %x with %+v", data, text.Relocs)
+	}
+	if binary.LittleEndian.Uint32(code[4:]) != 0x91000120 || u.Relocs[1].Kind != RelocAdd12 {
+		t.Fatal("writing the object changed the input")
+	}
+	if runtime.GOOS == "darwin" && runtime.GOARCH == "arm64" {
+		bin := filepath.Join(t.TempDir(), "program")
+		cmd := hosttest.Timed(t, 30, hosttest.OpenCC(t, "clang"), object, "-x", "c", "-", "-o", bin)
+		cmd.Stdin = strings.NewReader("#include <unistd.h>\nextern pid_t (*address(void))(void);\nint main(void) { return address() != getpid; }\n")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("link: %v\n%s", err, out)
+		}
+		if err := hosttest.Timed(t, 30, bin).Run(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

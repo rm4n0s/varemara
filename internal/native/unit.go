@@ -81,6 +81,7 @@ func (g genRISCV64) facts() (walk.Frame, walk.Flow) { return g.Stack, g.Flow }
 func (l *linker) generator(p *lower.Program) generator {
 	if l.arm64 {
 		g := arm64.NewGen(l, p.Check)
+		g.Darwin = l.darwin
 		g.Rules, g.Track = l.rules, l.facts != nil
 		if l.unit {
 			g.FeaturesStack = featuresStackC

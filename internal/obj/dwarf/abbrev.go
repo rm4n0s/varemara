@@ -22,6 +22,7 @@ const (
 
 	dwAtLocation  = 0x02
 	dwAtName      = 0x03
+	dwAtCompDir   = 0x1b
 	dwAtByteSize  = 0x0b
 	dwAtStmtList  = 0x10
 	dwAtLowPC     = 0x11
@@ -179,12 +180,15 @@ const (
 )
 
 // writeAbbrev returns the section .debug_abbrev.
-func writeAbbrev() []byte {
+func writeAbbrev(darwin bool) []byte {
 	var b []byte
 	for i, a := range abbrevs {
 		b = appendULEB(b, uint64(i+1))
 		b = appendULEB(b, a.tag)
 		b = append(b, a.children)
+		if darwin && i+1 == abbrevUnit {
+			b = append(b, dwAtCompDir, dwFormString)
+		}
 		for _, s := range a.attrs {
 			b = appendULEB(b, s.attr)
 			b = appendULEB(b, s.form)

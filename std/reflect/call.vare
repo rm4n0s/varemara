@@ -531,6 +531,11 @@ func (v Value) prepare(st *callState, op string, in []Value, a mem.Allocator) {
 		case classNone:
 		case classInt, classFloat:
 			w[at], cl[at] = wordOf(x, targ)
+			if packedStack && targ.Size < 8 {
+				// Bit zero selects the register bank. When it fills up,
+				// Apple's arm64 ABI needs the width to place this word.
+				cl[at] |= uint8(targ.Size) << 1
+			}
 			at++
 		default:
 			// The address of what the function reads: the packed slice and

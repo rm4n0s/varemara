@@ -1,0 +1,5 @@
+//vare:build !darwin || !arm64
+
+package reflect
+
+const packedStack = false

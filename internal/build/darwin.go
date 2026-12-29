@@ -149,7 +149,7 @@ func namedObject(work, src string) (string, bool) {
 // with the flags link of the command that links alone, and its debug information, which it returns and which gets its name after the program. It fails
 // with CCFailed, WorkDirFailed and SymbolsFailed.
 func (o *Options) linkMac(cc Compiler, work string, flags, link, srcs []string) (macSymbols, error) {
-	symbols := hasLines(flags)
+	symbols := hasLines(flags) || o.Backend == BackendNative && o.Debug
 	if symbols || o.Lib != "" {
 		// The error of a file of C has the route that it has elsewhere.
 		srcs = slices.Clone(srcs)

@@ -15,38 +15,41 @@ import (
 // mach-o/loader.h, mach-o/nlist.h, mach-o/x86_64/reloc.h and mach-o/arm64/reloc.h
 // of Apple's SDK give them. The kinds of relocations of arm64 have arm in front.
 const (
-	mhMagic64       = 0xfeedfacf
-	cpuTypeX86_64   = 0x01000007
-	cpuTypeARM64    = 0x0100000c
-	cpuSubtypeAll   = 3 // of x86-64; the one of arm64 is 0
-	mhObject        = 1
-	lcSegment64     = 0x19
-	lcSymtab        = 2
-	lcDysymtab      = 0xb
-	lcBuildVersion  = 0x32
-	platformMacOS   = 1
-	vmProtAll       = 7
-	sZeroFill       = 1
-	sModInitFuncs   = 9
-	sAttrCode       = 0x80000000 | 0x400 // S_ATTR_PURE_INSTRUCTIONS, S_ATTR_SOME_INSTRUCTIONS
-	nExt            = 1
-	nSect           = 0xe
-	relocUnsigned   = 0
-	relocSigned     = 1
-	relocBranch     = 2
-	armBranch26     = 2
-	armPage21       = 3
-	armPageOff12    = 4
-	armAddend       = 10
-	machHeaderSize  = 32
-	segmentSize     = 72
-	machSectionSize = 80
-	buildSize       = 24
-	symtabSize      = 24
-	dysymtabSize    = 80
-	nlistSize       = 16
-	machNameSize    = 16 // the bytes that the format has for the name of a section
-	maxMachSections = 255
+	mhMagic64           = 0xfeedfacf
+	cpuTypeX86_64       = 0x01000007
+	cpuTypeARM64        = 0x0100000c
+	cpuSubtypeAll       = 3 // of x86-64; the one of arm64 is 0
+	mhObject            = 1
+	lcSegment64         = 0x19
+	lcSymtab            = 2
+	lcDysymtab          = 0xb
+	lcBuildVersion      = 0x32
+	platformMacOS       = 1
+	vmProtAll           = 7
+	sZeroFill           = 1
+	sModInitFuncs       = 9
+	sAttrDebug          = 0x02000000         // S_ATTR_DEBUG
+	sAttrCode           = 0x80000000 | 0x400 // S_ATTR_PURE_INSTRUCTIONS, S_ATTR_SOME_INSTRUCTIONS
+	nExt                = 1
+	nSect               = 0xe
+	relocUnsigned       = 0
+	relocSigned         = 1
+	relocBranch         = 2
+	armBranch26         = 2
+	armPage21           = 3
+	armPageOff12        = 4
+	armGOTLoadPage21    = 5
+	armGOTLoadPageOff12 = 6
+	armAddend           = 10
+	machHeaderSize      = 32
+	segmentSize         = 72
+	machSectionSize     = 80
+	buildSize           = 24
+	symtabSize          = 24
+	dysymtabSize        = 80
+	nlistSize           = 16
+	machNameSize        = 16 // the bytes that the format has for the name of a section
+	maxMachSections     = 255
 )
 
 // machMinOS is the oldest macOS that an object file is for, 12.0 (SPEC P52), as
@@ -73,6 +76,8 @@ type machSection struct {
 func machPlace(s UnitSection, zeros, relocated bool) (segment, name string, flags uint32) {
 	name = "__" + strings.TrimPrefix(s.Name, ".")
 	switch {
+	case s.Debug && strings.HasPrefix(s.Name, ".debug_"):
+		return "__DWARF", name, sAttrDebug
 	case s.Code:
 		return "__TEXT", name, sAttrCode
 	case zeros:
@@ -134,6 +139,10 @@ func machInfo(m Machine, kind RelocKind, symbol uint32) uint32 {
 		return info | distance | word | relocSigned<<28
 	case kind == RelocCall26 || kind == RelocJump26:
 		return info | distance | word | armBranch26<<28
+	case kind == machGOTPage:
+		return info | distance | word | armGOTLoadPage21<<28
+	case kind == machGOTOffset:
+		return info | word | armGOTLoadPageOff12<<28
 	case kind == RelocPage21:
 		return info | distance | word | armPage21<<28
 	}
@@ -143,13 +152,13 @@ func machInfo(m Machine, kind RelocKind, symbol uint32) uint32 {
 }
 
 // WriteMachO writes the unit as an object file for macOS, which Apple's linker
-// reads: the assembly of a program that is built through C there (SPEC
+// reads: the native backend and the assembly of a program built through C (SPEC
 // §14.3, §23.1). The names get the _ that C has in front of its names on macOS.
 //
 // It fails with the tag NotInMachO for what the format or the linker does not
 // have: an address of 32 bits, since a program for macOS is loaded above the first
 // 4 GB; a place more than 8 MB from the symbol that an instruction of arm64 names; a
-// distance in the data of arm64; a section for a debugger, which has such addresses; a name of a section
+// distance in the data of arm64; an unknown debug section; a name of a section
 // that is longer than 16 bytes; and more than 255 sections. It fails with the tag
 // ObjectWriteFailed when w does.
 func WriteMachO(w io.Writer, u *Unit) error {
@@ -173,18 +182,26 @@ func writeMachOWithin(w io.Writer, u *Unit, limit uint64) error {
 	}
 	sections := make([]machSection, len(u.Sections))
 	for _, r := range u.Relocs {
+		// Offsets in DWARF refer to this object's own debug sections.
+		// AddDebug has already written them. Only code addresses move.
+		if u.Sections[r.Section].Debug && r.Kind == RelocAbs32 && u.Symbols[r.Symbol].OfSection && u.Sections[u.Symbols[r.Symbol].Section].Debug {
+			continue
+		}
 		sections[r.Section].relocs = append(sections[r.Section].relocs, r)
 	}
 	for i, s := range u.Sections {
 		out := &sections[i]
 		zeros := s.Data == nil && s.Zeros > 0 || IsBSS(s.Name)
 		out.segment, out.name, out.flags = machPlace(s, zeros, len(out.relocs) > 0)
-		if s.Debug || len(out.name) > machNameSize {
+		if s.Debug && out.flags != sAttrDebug || len(out.name) > machNameSize {
 			return errors.New(TagNotInMachO, "an object file for macOS cannot have this section", "section", s.Name)
 		}
 		out.data, out.size = append([]byte(nil), s.Data...), uint64(len(s.Data))
 		if zeros {
 			out.data, out.size = nil, s.Zeros
+		}
+		if u.Machine == ARM64 && s.Code {
+			machImports(out, u.Symbols)
 		}
 		for _, r := range out.relocs {
 			if !machFill(u.Machine, r, out.data) {
@@ -212,6 +229,18 @@ func writeMachOWithin(w io.Writer, u *Unit, limit uint64) error {
 			size = s.addr + s.size
 			if !zeros {
 				s.offset, fileSize = start+s.addr, size
+			}
+		}
+	}
+	// Local relocations carry the address in this object, relative to
+	// the beginning of its segment, including the code section's offset.
+	for _, s := range sections {
+		if s.flags != sAttrDebug {
+			continue
+		}
+		for _, r := range s.relocs {
+			if sym := u.Symbols[r.Symbol]; sym.OfSection && r.Kind == RelocAbs64 {
+				binary.LittleEndian.PutUint64(s.data[r.Offset:], sections[sym.Section].addr+uint64(r.Addend))
 			}
 		}
 	}
@@ -311,7 +340,12 @@ func writeMachOWithin(w io.Writer, u *Unit, limit uint64) error {
 				f.u32(uint32(n)&(1<<24-1) | 2<<25 | armAddend<<28)
 			}
 			f.u32(uint32(r.Offset))
-			f.u32(machInfo(u.Machine, r.Kind, number[r.Symbol]))
+			if sym := u.Symbols[r.Symbol]; s.flags == sAttrDebug && sym.OfSection && r.Kind == RelocAbs64 {
+				// A section-relative relocation, as emitted by Apple clang.
+				f.u32(uint32(sym.Section+1) | 3<<25)
+			} else {
+				f.u32(machInfo(u.Machine, r.Kind, number[r.Symbol]))
+			}
 		}
 	}
 	f.bytes(symbols.buf)

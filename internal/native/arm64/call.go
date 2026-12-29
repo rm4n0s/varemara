@@ -24,25 +24,31 @@ func (g *Gen) call(dst lower.Place, fn lower.Expr, exprs []lower.Expr) {
 	t := fn.Type().(*lower.FuncPtr)
 	resultClass := walk.ClassOf(t.Result)
 
-	var w argWalk
+	name, named := fn.(*lower.FuncAddr)
+	w := argWalk{darwin: g.Darwin}
 	var buf [12]argument
 	args := buf[:0]
 	for i, e := range exprs {
 		if i == 1 && resultClass == walk.ClassMem {
-			args = append(args, argument{class: walk.ClassMem, loc: w.next(walk.ClassMem)})
+			args = append(args, argument{class: walk.ClassMem, loc: w.next(walk.ClassMem, nil)})
 		}
 		if c := walk.ClassOf(e.Type()); c != walk.ClassNone {
-			args = append(args, argument{class: c, loc: w.next(c), expr: e})
+			var loc argLoc
+			if g.Darwin && named && name.Fn.Variadic > 0 && i >= name.Fn.Variadic {
+				loc = w.onStack(8)
+			} else {
+				loc = w.next(c, e.Type())
+			}
+			args = append(args, argument{class: c, loc: loc, expr: e})
 		}
 	}
 	if len(exprs) <= 1 && resultClass == walk.ClassMem {
-		args = append(args, argument{class: walk.ClassMem, loc: w.next(walk.ClassMem)})
+		args = append(args, argument{class: walk.ClassMem, loc: w.next(walk.ClassMem, nil)})
 	}
 	g.out = max(g.out, (w.stack+15)&^15)
 
 	// The function, when it is no name and lies behind a pointer.
 	var target Mem
-	name, named := fn.(*lower.FuncAddr)
 	simple := named || g.simple(fn)
 	if !simple {
 		g.value(fn)
@@ -78,7 +84,11 @@ func (g *Gen) call(dst lower.Place, fn lower.Expr, exprs []lower.Expr) {
 	for i := range args {
 		if a := &args[i]; a.loc.stack >= 0 {
 			g.argTo(X0, a)
-			g.store(lower.Uint64Type, MemB(SP, int64(a.loc.stack)), X0)
+			typ := lower.Uint64Type
+			if g.Darwin && a.class != walk.ClassMem {
+				typ = a.expr.Type()
+			}
+			g.store(typ, MemB(SP, int64(a.loc.stack)), X0)
 		}
 	}
 	for i := range args {

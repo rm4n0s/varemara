@@ -39,7 +39,9 @@ import (
 
 // A Gen writes functions into Buf, one after the other.
 type Gen struct {
-	Buf Buf
+	// Darwin selects the Apple arm64 calling convention.
+	Darwin bool
+	Buf    Buf
 	// Rules is the table of the rewrite rules (SPEC §22.6).
 	Rules rewrite.Table
 	// Notes, when it is not nil, gets what a debugger needs of each function

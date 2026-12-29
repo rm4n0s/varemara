@@ -8,6 +8,9 @@ import (
 
 // A Program is everything that a debugger is told of a native program.
 type Program struct {
+	// Darwin asks for a compilation directory in the unit. Apple's linker
+	// needs one to record the mapping from the object to the executable.
+	Darwin bool
 	// Producer is what wrote the program, as the unit says it.
 	Producer string
 	// Name is the name of the unit: the file of the package main that starts
@@ -175,7 +178,7 @@ func Write(p *Program) []Section {
 	line := writeLines(funcs, files)
 	frame := writeFrames(p, funcs)
 	return []Section{
-		{Name: AbbrevSection, Data: writeAbbrev()},
+		{Name: AbbrevSection, Data: writeAbbrev(p.Darwin)},
 		info,
 		line,
 		frame,

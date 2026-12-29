@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -31,9 +32,12 @@ const nativeEntry = "_start"
 // programs for (SPEC P25), and the one that it is the default backend for.
 const nativeTarget = "linux/amd64"
 
+// macTarget uses Apple's linker for arm64 object files.
+const macTarget = "darwin/arm64"
+
 // hasNative reports whether the native backend writes programs for the target.
 func hasNative(target string) bool {
-	return target == nativeTarget || target == crossTarget || target == riscvTarget || target == windowsTarget
+	return target == macTarget && runtime.GOOS == "darwin" || target == nativeTarget || target == crossTarget || target == riscvTarget || target == windowsTarget
 }
 
 // The files of the layer of system calls in assembly that not every program has, by
@@ -188,6 +192,8 @@ func writeObject(dir string, unit *obj.Unit, prog *lower.Program, opts cgen.Opti
 	system := "linux"
 	if opts.Windows {
 		system = systemWindows
+	} else if opts.SymbolPrefix == "_" {
+		system = "darwin"
 	}
 	if err := writeObjectFile(name, unit, system); err != nil {
 		return nil, err

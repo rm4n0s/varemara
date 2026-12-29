@@ -120,7 +120,7 @@ const nativeLibc = "native-libc"
 // The tests of a package have the leak check of std/testing on every system.
 func Variants(t testing.TB) []Variant {
 	t.Helper()
-	host := hostParts{native: Native(), ccs: CCs(t)}
+	host := hostParts{native: Native() || runtime.GOOS == "darwin" && runtime.GOARCH == "arm64", ccs: CCs(t)}
 	if why := missingCPU(cpu.AVX2, runtime.GOARCH, cpu.Host); why != "" {
 		t.Logf("%s: the test programs with vectors are not built with -cpu avx2", why)
 	} else {

@@ -197,6 +197,10 @@ func (l *linker) addFeatures(p *lower.Program, objects Objects, need cpu.Feature
 	var o *asm.Object
 	var err error
 	switch {
+	case l.arm64 && l.darwin:
+		// The same features as the Apple arm64 path of prelude_cpu.h.
+		const features = cpu.NEON | cpu.AES | cpu.PMULL | cpu.SHA2
+		o, err = assembleCPU(asm.ARM64, fmt.Sprintf(".text\n.global %[1]s\n%[1]s:\n mov w0, %d\n ret\n", walk.FeaturesFunc, uint32(features)))
 	case l.arm64 && l.unit:
 		o, err = assembleCPU(asm.ARM64, cpuSourceC())
 	case l.arm64:

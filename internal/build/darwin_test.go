@@ -302,7 +302,7 @@ func TestSameBytesC(t *testing.T) {
 				}
 				programs = append(programs, data)
 				if runtime.GOOS == "darwin" {
-					checkSymbols(t, opts.Output, opts.Debug)
+					checkSymbols(t, opts.Output, opts.Debug, "program.c", "twice.c")
 				}
 			}
 			if !bytes.Equal(programs[0], programs[1]) {
@@ -313,8 +313,8 @@ func TestSameBytesC(t *testing.T) {
 }
 
 // checkSymbols looks at the debug information beside a program for macOS: with
-// debug it has the program and its file of C, and otherwise there is none.
-func checkSymbols(t *testing.T, program string, debug bool) {
+// debug it has the named compilation units, and otherwise there is none.
+func checkSymbols(t *testing.T, program string, debug bool, names ...string) {
 	t.Helper()
 	file := filepath.Join(program+".dSYM", "Contents", "Resources", "DWARF", filepath.Base(program))
 	if !debug {
@@ -347,7 +347,7 @@ func checkSymbols(t *testing.T, program string, debug bool) {
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"program.c", "twice.c"} {
+	for _, want := range names {
 		if !slices.Contains(units, want) {
 			t.Errorf("the debug information is of %v, and not of %s", units, want)
 		}
@@ -448,4 +448,69 @@ func minimumOS(t *testing.T, program string) string {
 		t.Fatal(err)
 	}
 	return version
+}
+
+// TestDarwinARM64Calls checks the fixed arguments packed on the stack and
+// the whole eight-byte slots used after the ellipsis against Apple clang.
+func TestDarwinARM64Calls(t *testing.T) {
+	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
+		t.Skip("executes Apple arm64 code")
+	}
+	dir := writeTree(t, map[string]string{
+		"vare.mod": "module example.com/args\n",
+		"main.vare": `package main
+
+//vare:extern
+//vare:variadic 1
+func mixed(first int32, next int32, d float64, last int64) int32
+
+//vare:extern
+//vare:variadic 12
+func packed(a, b, c, d, e, f, g, h int32, i int8, j uint8, k int16, tag int32, last int64) int32
+
+func main() {
+	println(mixed(3, -7, 0.125, 12345678900))
+	println(packed(1, 2, 3, 4, 5, 6, 7, 8, -9, 250, -300, 41, -12345678900))
+}
+`,
+		"args.c": `#include <stdarg.h>
+#include <stdint.h>
+int32_t mixed(int32_t first, ...) {
+    va_list ap;
+    va_start(ap, first);
+    int32_t n = va_arg(ap, int32_t);
+    double d = va_arg(ap, double);
+    int64_t last = va_arg(ap, int64_t);
+    va_end(ap);
+    return first == 3 && n == -7 && d == 0.125 && last == 12345678900LL;
+}
+int32_t packed(int32_t a, int32_t b, int32_t c, int32_t d, int32_t e, int32_t f,
+               int32_t g, int32_t h, int8_t i, uint8_t j, int16_t k, int32_t tag, ...) {
+    va_list ap;
+    va_start(ap, tag);
+    int64_t last = va_arg(ap, int64_t);
+    va_end(ap);
+    return a+b+c+d+e+f+g+h == 36 && i == -9 && j == 250 && k == -300 && tag == 41 && last == -12345678900LL;
+}
+`,
+	})
+	for _, backend := range []string{BackendC, BackendNative} {
+		t.Run(backend, func(t *testing.T) {
+			opts := Options{Dir: dir, Backend: backend, Debug: true, CC: hosttest.OpenCC(t, "clang"), Output: filepath.Join(t.TempDir(), "program"), Keep: t.TempDir()}
+			res, err := Build(opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Diags.Len() > 0 {
+				t.Fatal(res.Diags.List())
+			}
+			if backend == BackendNative {
+				checkSymbols(t, opts.Output, true, "main.vare")
+			}
+			out, err := hosttest.Timed(t, 30, opts.Output).CombinedOutput()
+			if err != nil || string(out) != "1\n1\n" {
+				t.Fatalf("Apple arm64 calls gave %q, %v", out, err)
+			}
+		})
+	}
 }

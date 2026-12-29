@@ -21,6 +21,9 @@ func writeInfo(p *Program, funcs []Func, files *fileTable) Section {
 	b = appendU32(b, 0)
 
 	b = appendULEB(b, abbrevUnit)
+	if p.Darwin {
+		b = appendString(b, ".") // module-relative names, independent of the build directory
+	}
 	b = appendString(b, p.Producer)
 	b = append(b, languageC11)
 	b = appendString(b, files.names[0])

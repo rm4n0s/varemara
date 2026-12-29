@@ -203,12 +203,12 @@ func Build(opts Options) (*Result, error) {
 	opts.Loader.Target = opts.Target
 	if isNative && opts.Target != TargetFreestanding {
 		if !hasNative(target.String()) {
-			return res, errors.New(TagNotImplemented, "the native backend writes programs for "+nativeTarget+", "+crossTarget+", "+riscvTarget+", "+windowsTarget+" and "+TargetFreestanding+" alone", "target", target.String())
+			return res, errors.New(TagNotImplemented, "the native backend writes programs for "+nativeTarget+", "+crossTarget+", "+macTarget+", "+riscvTarget+", "+windowsTarget+" and "+TargetFreestanding+" alone", "target", target.String())
 		}
 		if opts.Loader.Layer == "" {
 			opts.Loader.Layer = LayerSys
 		}
-		if opts.Lib != "" {
+		if opts.Lib != "" || isMac(target) {
 			opts.Loader.Layer = LayerLibc // the C compiler makes it, for a program that has a C library
 		}
 	}
@@ -465,7 +465,7 @@ func Build(opts Options) (*Result, error) {
 	var unit *obj.Unit // the program, natively
 	if isNative {
 		opts.Timings.start(StageGenerate)
-		if unit, err = native.CompileUnitWith(prog, native.Options{ARM64: opts.arm64(), RISCV64: opts.riscv64(), Windows: isWindows, CPU: opts.CPU, Checked: opts.Checked, Rules: opts.Rules, Facts: ask.native(), Debug: debugOf(opts, pkgs, res.Set)}); err != nil {
+		if unit, err = native.CompileUnitWith(prog, native.Options{ARM64: opts.arm64(), RISCV64: opts.riscv64(), Windows: isWindows, Darwin: isMac(target), CPU: opts.CPU, Checked: opts.Checked, Rules: opts.Rules, Facts: ask.native(), Debug: debugOf(opts, pkgs, res.Set)}); err != nil {
 			return res, err
 		}
 		if ask.nativeDone(res) {

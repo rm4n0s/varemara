@@ -1,0 +1,4 @@
+package reflect
+
+// Apple packs scalar arguments at their natural alignment on the stack.
+const packedStack = true

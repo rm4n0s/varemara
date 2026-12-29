@@ -196,11 +196,12 @@ type argLoc struct {
 
 // An argWalk gives out the places of arguments, in their order.
 type argWalk struct {
+	darwin       bool
 	ints, floats int
 	stack        int32
 }
 
-func (w *argWalk) next(c walk.Class) argLoc {
+func (w *argWalk) next(c walk.Class, t lower.Type) argLoc {
 	switch {
 	case c == walk.ClassFloat && w.floats < floatArgs:
 		w.floats++
@@ -209,27 +210,29 @@ func (w *argWalk) next(c walk.Class) argLoc {
 		w.ints++
 		return argLoc{reg: X0 + Reg(w.ints-1), stack: -1}
 	}
-	w.stack += 8
-	return argLoc{reg: NoReg, stack: w.stack - 8}
+	if w.darwin && c != walk.ClassMem {
+		return w.onStack(int32(lower.Sizeof(t)))
+	}
+	return w.onStack(8)
 }
 
 // eachParam calls f for every argument that the function gets, in their order:
 // with nil for the address of a large result.
 func (g *Gen) eachParam(f func(p *lower.Local, loc argLoc)) {
-	var w argWalk
+	w := argWalk{darwin: g.Darwin}
 	result := walk.ClassOf(g.fn.Result) == walk.ClassMem
 	for i, p := range g.fn.Params {
 		if i == 1 && result {
-			f(nil, w.next(walk.ClassMem))
+			f(nil, w.next(walk.ClassMem, nil))
 		}
 		if c := walk.ClassOf(p.Type); c == walk.ClassNone {
 			f(p, argLoc{reg: NoReg, stack: -1})
 		} else {
-			f(p, w.next(c))
+			f(p, w.next(c, p.Type))
 		}
 	}
 	if len(g.fn.Params) <= 1 && result {
-		f(nil, w.next(walk.ClassMem))
+		f(nil, w.next(walk.ClassMem, nil))
 	}
 }
 
@@ -258,6 +261,10 @@ func (g *Gen) params() {
 		case c == walk.ClassMem:
 			s.Off = g.saveParam(loc)
 			s.ByAddr = true
+		case loc.stack >= 0 && g.Darwin:
+			s.Off = g.allocFor(p.Type)
+			g.load(p.Type, X15, MemB(X17, int64(loc.stack)))
+			g.store(p.Type, inFrame(s.Off), X15)
 		case loc.stack >= 0:
 			s.Off = g.saveParam(loc) // the low bytes are the value
 		case c == walk.ClassFloat:

@@ -16,7 +16,7 @@ import (
 // callFile is the file of the runtime that only a program which calls through
 // reflect has in it (SPEC §16.4, §24.6): the call of a function by its
 // address, for the native backend. It has no system call in it, so it is the
-// same for every layer of the runtime, and its name says the processor alone:
+// same for every layer of the runtime. Outside Windows and Apple arm64 it is
 // call_amd64.s, call_arm64.s, call_riscv64.s. A build through C writes the call in C
 // (internal/cgen).
 const callFile = "call_"
@@ -59,7 +59,11 @@ func askedObjects(c *Config, target Target, prog *lower.Program, isNative bool, 
 		if !isNative && !asked.c || asked.system != target.System && (asked.system != "" || target.System == systemWindows) || !slices.ContainsFunc(prog.Funcs, func(f *lower.Func) bool { return f.Extern == asked.extern }) {
 			continue
 		}
-		full := path.Join(lower.RuntimePath, asked.file+target.Processor+asmExt)
+		filePrefix := asked.file
+		if filePrefix == callFile && target.String() == macTarget {
+			filePrefix = "reflect_darwin_"
+		}
+		full := path.Join(lower.RuntimePath, filePrefix+target.Processor+asmExt)
 		content, err := fs.ReadFile(library, full)
 		if err != nil {
 			return nil, errors.NewErr(TagPackageReadFailed, err).SetMetadata("path", "std/"+full)
