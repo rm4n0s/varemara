@@ -339,18 +339,34 @@ func TestSplitMix(t *testing.T) {
 	checkFirst(t, "runtimeSource.Uint64", want[:], fs.Uint64)
 }
 
-// Before Seed every start of the program has numbers of its own.
+// Before Seed the first call chooses a start and the next call keeps it.
+// A reset in this process reuses the process ID and addresses. Both clocks
+// can also read the same tick, so two resets can have identical inputs.
 func TestDefaultStart(t *testing.T) {
 	defer resetDefault()
-	seen := make(map[uint64]bool, context.temp)
 	for i := 0; i < 1000; i++ {
 		resetDefault()
 		x := Uint64()
+		start := globalRuntime.start.Load()
+		if start == 0 || x != splitmix(start+splitmixGamma) {
+			t.Fatalf("first number %d does not follow start %d", x, start)
+		}
+		if y := Uint64(); y == x || y != splitmix(start+splitmixGamma+splitmixGamma) {
+			t.Fatalf("numbers %d, %d do not follow start %d", x, y, start)
+		}
+	}
+
+	// Keep the sources alive together so that each has a different
+	// address, even when the clocks stand still.
+	sources := make([]runtimeSource, 1000, context.temp)
+	seen := make(map[uint64]bool, context.temp)
+	for i := range sources {
+		x := sources[i].Uint64()
 		if seen[x] {
 			t.Fatalf("two starts have the first number %d", x)
 		}
 		seen[x] = true
-		if Uint64() == x {
+		if sources[i].Uint64() == x {
 			t.Fatalf("the number %d came twice", x)
 		}
 	}
