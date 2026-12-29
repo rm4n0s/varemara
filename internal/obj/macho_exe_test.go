@@ -41,6 +41,18 @@ func TestMacExecutable(t *testing.T) {
 			if f.Type != macho.TypeExec || f.Cpu != macho.CpuArm64 || f.Flags&0x200000 == 0 {
 				t.Fatalf("header %+v", f.FileHeader)
 			}
+			for _, part := range []struct {
+				name         string
+				align, flags uint32
+			}{
+				{"__text", 4, 0x80000400}, {"__const", 4, 0}, {"__got", 3, 6},
+				{"__data", 4, 0}, {"__bss", 6, 1},
+			} {
+				section := f.Section(part.name)
+				if section == nil || section.Align != part.align || section.Flags != part.flags || section.Addr%(1<<part.align) != 0 {
+					t.Errorf("section %+v, want %+v", section, part)
+				}
+			}
 			for i, s := range img.Symbols {
 				sym := f.Symtab.Syms[i]
 				section := f.Sections[sym.Sect-1]
@@ -61,7 +73,7 @@ func TestMacExecutable(t *testing.T) {
 				}
 			}
 			var uuid []byte
-			var end uint32
+			var end, stringsEnd uint32
 			le := binary.LittleEndian
 			seen := map[uint32]bool{}
 			for _, load := range f.Loads {
@@ -82,6 +94,8 @@ func TestMacExecutable(t *testing.T) {
 					if !bytes.HasPrefix(data[off:], tt.want) {
 						t.Errorf("rebase bytes %x, want %x", data[off:off+le.Uint32(raw[12:])], tt.want)
 					}
+				case lcSymtab:
+					stringsEnd = le.Uint32(raw[16:]) + le.Uint32(raw[20:])
 				case lcUUID:
 					uuid = raw[8:24]
 				case lcCodeSignature:
@@ -95,6 +109,9 @@ func TestMacExecutable(t *testing.T) {
 				if !seen[cmd] {
 					t.Fatalf("missing load command %#x", cmd)
 				}
+			}
+			if end%16 != 0 || end != stringsEnd {
+				t.Errorf("signature starts at %#x, want a 16-byte boundary after the string table ending at %#x", end, stringsEnd)
 			}
 			blank := bytes.Replace(data[:end], uuid, make([]byte, 16), 1)
 			id := sha256.Sum256(blank)
@@ -150,5 +167,50 @@ func TestMacWriteFailed(t *testing.T) {
 		if !appErr.HasRoute(tt.route) {
 			t.Errorf("route %s, want %s", appErr.Route(), tt.route)
 		}
+	}
+}
+
+func TestMacDebugSegment(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		empty bool
+	}{{"empty", true}, {"functions", false}} {
+		t.Run(tt.name, func(t *testing.T) {
+			debug := debugProgram()
+			debug.Darwin, debug.ARM64 = true, true
+			if tt.empty {
+				debug.Funcs = nil
+			}
+			img := &Image{Machine: ARM64, Text: make([]byte, 64), Debug: debug}
+			var b bytes.Buffer
+			if err := WriteExecutable(&b, img, ExeOptions{Darwin: true}); err != nil {
+				t.Fatal(err)
+			}
+			f, err := macho.NewFile(bytes.NewReader(b.Bytes()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			seg := f.Segment("__DWARF")
+			if tt.empty {
+				if seg != nil {
+					t.Errorf("empty program has debug segment %+v", seg)
+				}
+				return
+			}
+			if seg == nil || seg.Prot != 1 || seg.Filesz == 0 || seg.Offset+seg.Filesz != f.Segment("__LINKEDIT").Offset {
+				t.Fatalf("debug segment %+v", seg)
+			}
+			for _, name := range []string{"__debug_abbrev", "__debug_info", "__debug_line", "__debug_frame"} {
+				s := f.Section(name)
+				if s == nil || s.Seg != "__DWARF" || s.Flags != 0x02000000 || s.Align != 3 || s.Offset%8 != 0 {
+					t.Errorf("debug section %s: %+v", name, s)
+				}
+			}
+			got := functionsOf(t, f)
+			start := f.Section("__text").Addr
+			if got["main.add"] != [3]uint64{start, 5, 3} || got["main.use"] != [3]uint64{start + 8, 55, 7} {
+				t.Errorf("functions at text base %#x: %+v", start, got)
+			}
+		})
 	}
 }

@@ -304,3 +304,45 @@ func TestMachOARM64Import(t *testing.T) {
 		}
 	}
 }
+
+// Debug addresses refer to sections by their one-based number. Offsets
+// between debug sections stay local to the object and need no relocation.
+func TestMachODebugRelocations(t *testing.T) {
+	u := &Unit{
+		Machine: ARM64,
+		Sections: []UnitSection{
+			{Name: ".rodata", Data: make([]byte, 12), Align: 8},
+			{Name: ".text", Data: make([]byte, 16), Code: true, Align: 16},
+			{Name: ".debug_abbrev", Data: make([]byte, 8), Debug: true},
+			{Name: ".debug_info", Data: make([]byte, 16), Debug: true},
+		},
+		Symbols: []UnitSymbol{{Section: 1, OfSection: true}, {Section: 2, OfSection: true}},
+		Relocs: []Reloc{
+			{Section: 3, Kind: RelocAbs32, Symbol: 1, Addend: 3},
+			{Section: 3, Offset: 8, Kind: RelocAbs64, Symbol: 0, Addend: 4},
+		},
+	}
+	binary.LittleEndian.PutUint32(u.Sections[3].Data, 3)
+	var b bytes.Buffer
+	if err := WriteMachO(&b, u); err != nil {
+		t.Fatal(err)
+	}
+	f, err := macho.NewFile(bytes.NewReader(b.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := f.Section("__debug_info")
+	if info == nil || info.Seg != "__DWARF" || info.Flags != 0x02000000 {
+		t.Fatalf("debug info section: %+v", info)
+	}
+	if want := []macho.Reloc{{Addr: 8, Value: 2, Len: 3}}; !slices.Equal(info.Relocs, want) {
+		t.Errorf("debug relocations %+v, want %+v", info.Relocs, want)
+	}
+	data, err := info.Data()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if binary.LittleEndian.Uint32(data) != 3 || binary.LittleEndian.Uint64(data[8:]) != 16+4 {
+		t.Errorf("debug offsets %x, want local offset 3 and code address 20", data)
+	}
+}
