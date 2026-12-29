@@ -108,6 +108,9 @@ func TestStartWhileSignalsCome(t *testing.T) {
 	if err != nil {
 		t.Errorf("the sender: %s", err.Message)
 	}
+	// Joining the sender stops new calls to kill. A SIGUSR1 already
+	// sent can still be pending when Stop restores the default action.
+	quiesce()
 	if sent.Load() == 0 {
 		t.Error("no signal was sent")
 	}
