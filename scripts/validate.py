@@ -184,6 +184,12 @@ def plan(mode, batch, files, changed, tools, rev):
         jobs.append(Job(name, cmd, key, **kw))
 
     add("format", ["bash", "-ec", "set -o pipefail; files=$(git ls-files -z -co --exclude-standard '*.go' | xargs -0 -r gofmt -l); echo \"$files\"; test -z \"$files\""])
+    if mode == "quick" and not batch:
+        # Match TestFmtOfTheRepository's roots. Diagnostic fixtures can be invalid.
+        roots = ("std/", "tools/", "examples/", "testdata/run/", "testdata/vtest/")
+        sources = sorted(p for p in changed if p in files and p.startswith(roots) and p.endswith(".vare"))
+        if sources:
+            add("format-vare", ["go", "run", "./cmd/varemara", "fmt", "-l", *sources], priority=0)
     add("vet", ["go", "vet", "./..."])
     add("lint", ["golangci-lint", "run"])
     add("build", ["go", "build", "./..."])

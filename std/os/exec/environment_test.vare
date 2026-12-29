@@ -6,7 +6,7 @@ import "testing"
 // on hosts that preserve the case of environment keys.
 func TestEnvironmentKeys(t *testing.T) {
 	for _, tc := range []struct {
-		env []string
+		env   []string
 		found bool
 	}{
 		{nil, false},

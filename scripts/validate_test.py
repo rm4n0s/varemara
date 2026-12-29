@@ -48,6 +48,21 @@ class Validation(unittest.TestCase):
         files["go.mod"] = 2
         self.assertNotEqual(after["package/std/net/http"], keys()["package/std/net/http"])
 
+    def test_quick_vare_format(self):
+        names = ["std/os/filemode_test.vare", "tools/fmt/main.vare", "examples/a/main.vare",
+                 "testdata/run/a/main.vare", "testdata/vtest/b/test.vare"]
+        files = dict.fromkeys(names + ["testdata/errors/bad.vare", "std/time/time.vare", "go.mod"], 1)
+
+        def checks(changed):
+            with patch.object(v, "graph", return_value={}), patch.object(v, "inventory", return_value={}):
+                return [j.cmd for j in v.plan("quick", None, files, changed, {}, "r1")
+                        if j.name == "format-vare"]
+
+        excluded = {"std/time/deleted.vare", "testdata/errors/bad.vare", "go.mod"}
+        self.assertEqual(checks(excluded), [])
+        self.assertEqual(checks(set(names) | excluded),
+                         [["go", "run", "./cmd/varemara", "fmt", "-l", *sorted(names)]])
+
     def test_live_matrix(self):
         log = self.root / "job"
         names = ["package/std/net", "package/std/net/http", "program/a"]

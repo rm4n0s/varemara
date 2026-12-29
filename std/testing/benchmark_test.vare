@@ -207,8 +207,8 @@ func TestCounter(t *T) {
 // TestBenchmarkClock checks accounting across pauses without assuming an elapsed duration.
 func TestBenchmarkClock(t *T) {
 	for _, tc := range []struct {
-		arg string
-		count int
+		arg      string
+		count    int
 		duration int64
 	}{
 		{"23x", 23, 0},
@@ -263,8 +263,8 @@ func TestBenchmarkStatus(t *T) {
 
 func TestBenchmarkMetrics(t *T) {
 	for _, tc := range []struct {
-		result benchResult
-		speed float64
+		result        benchResult
+		speed         float64
 		allocs, bytes int64
 	}{
 		{benchResult{}, 0, 0, 0},

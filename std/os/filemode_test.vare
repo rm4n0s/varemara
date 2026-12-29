@@ -11,8 +11,8 @@ import (
 func TestDirectoryKinds(t *testing.T) {
 	for _, tc := range []struct {
 		entry uint8
-		mode uint32
-		want FileMode
+		mode  uint32
+		want  FileMode
 		known bool
 	}{
 		{runtime.DT_UNKNOWN, 0, 0, false},
@@ -27,7 +27,7 @@ func TestDirectoryKinds(t *testing.T) {
 		if got, known := direntType(tc.entry); got != tc.want || known != tc.known {
 			t.Errorf("direntType(%d) = %v, %v", tc.entry, got, known)
 		}
-		if got := fileMode(tc.mode | 0640); got != tc.want | 0640 {
+		if got := fileMode(tc.mode | 0640); got != tc.want|0640 {
 			t.Errorf("fileMode(%d) = %v", tc.mode, got)
 		}
 	}

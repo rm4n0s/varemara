@@ -6,13 +6,18 @@ The compiler installed for writing Varemara programs needs none of this machiner
 
 | Mode | Work |
 | --- | --- |
-| `-quick` | Format, vet, lint, build, scheduler tests, changed Go packages or tests, harness checks, a check that each Go package under `cmd`, `internal` and `check` has a statement coverage floor, a comparison of declared tests with the open requirements list, changed fixtures and two smoke tests. The hello program uses native, GCC, Clang and GCC sanitizers. The time package also exercises WASI when available. |
+| `-quick` | Go formatting, `varemara fmt -l` for changed Varemara files, vet, lint, build, scheduler tests, changed Go packages or tests, harness checks, a check that each Go package under `cmd`, `internal` and `check` has a statement coverage floor, a comparison of declared tests with the open requirements list, changed fixtures and two smoke tests. The hello program uses native, GCC, Clang and GCC sanitizers. The time package also exercises WASI when available. |
 | `-affected` | Follow Go imports including tests in reverse, run changed fixtures through their complete matrix and broaden to all fixtures when a shared input changes. Use this after changes to compiler semantics. |
 | `-milestone` | All Go packages with the race detector, the host program and package matrix including both C compilers, optimized builds and sanitizers, changed targets, changed Go and standard library coverage and sampled mutations. Shared changes select all targets. |
 | `-release` | Fresh complete race suite split into packages and matrix groups, all available targets, coverage and trace, full mutations and the other full evidence checks. Only explicit continuation can reuse a result on this exact commit. |
 | `-status` | Print the last plan, completion counts, failed checks and the current log. |
 | `-failed` | Retry failed checks of the last plan first. Use `-resume` afterwards to finish pending work. |
 | `-resume` | Recalculate the previous selection and keys, reuse valid work and finish remaining checks. |
+
+The quick formatting check uses the same directories as `TestFmtOfTheRepository`.
+It checks changed `.vare` files in `std`, `tools`, `examples`, `testdata/run` and
+`testdata/vtest`. Diagnostic fixtures under `testdata/errors` can intentionally
+contain invalid syntax.
 
 Use `-plan` to print the commands and selection without running tests.
 Development compares with HEAD by default. For committed changes use `-base <commit>`.

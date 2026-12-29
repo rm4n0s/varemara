@@ -7163,3 +7163,12 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Changes** The fixture now links the library sources and takes the tests of each overlaid package only from the fixture. Removed the list of empty replacements for individual test files. The expected report and the real library tests are unchanged.
 - **Checks** All 12 quick groups passed, including gofmt, vet, lint, build and the focused race tests. A separate race run passed `TestOuterOfTheLibrary` and `TestAssemblyOfTheTree`, the two callers of the fixture. The existing transcript check reproduced the failure before the fix. No tests ported.
 - **Proof** None required.
+
+## M49 fix · Check changed Varemara source formatting during quick validation
+
+- **Date** 2026-12-29
+- **Branch** `fix/m49-library-format`
+- **Failure** The build fixture passed in release validation on `cf2606f08`. `TestFmtOfTheRepository` then found three unformatted test files in `os`, `os/exec` and `testing`. The new scheduler regression test first reproduced the missing quick check.
+- **Changes** Formatted the three files. Quick validation now runs `varemara fmt -l` on changed Varemara files in the same roots as the repository formatting test. Deleted files and intentionally invalid diagnostic fixtures are excluded. The full formatting test remains unchanged.
+- **Checks** All 15 quick groups passed. The new formatting command ran first on the three changed files. All 14 scheduler tests passed and the repository-wide `TestFmtOfTheRepository` passed separately under the race detector. No tests ported.
+- **Proof** None required.
