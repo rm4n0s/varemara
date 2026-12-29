@@ -65,7 +65,9 @@ func (c *config) run(source string) runAnswer {
 		// The size of the shell includes mappings lost on exec. Have
 		// the submitted program set its own limit before main instead.
 		path := filepath.JoinIn(context.allocator, dir, "limit.c")
+		defer strings.Free(path)
 		src := strings.Concat(context.allocator, "#define ALLOWANCE_KB ", memory, "\n", darwinLimit)
+		defer strings.Free(src)
 		if err := os.WriteFile(path, strings.Bytes(src), 0o644); err != nil {
 			answer.Diagnostics = one(context.allocator, "the playground cannot write the memory limit")
 			return answer
