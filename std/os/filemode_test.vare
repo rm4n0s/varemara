@@ -1,0 +1,41 @@
+//vare:build !windows
+
+package os
+
+import (
+	"runtime"
+	"testing"
+)
+
+// TestDirectoryKinds checks types that a temporary directory rarely contains.
+func TestDirectoryKinds(t *testing.T) {
+	for _, tc := range []struct {
+		entry uint8
+		mode uint32
+		want FileMode
+		known bool
+	}{
+		{runtime.DT_UNKNOWN, 0, 0, false},
+		{runtime.DT_REG, runtime.S_IFREG, 0, true},
+		{runtime.DT_DIR, runtime.S_IFDIR, ModeDir, true},
+		{runtime.DT_BLK, runtime.S_IFBLK, ModeDevice, true},
+		{runtime.DT_CHR, runtime.S_IFCHR, ModeDevice | ModeCharDevice, true},
+		{runtime.DT_LNK, runtime.S_IFLNK, ModeSymlink, true},
+		{runtime.DT_FIFO, runtime.S_IFIFO, ModeNamedPipe, true},
+		{runtime.DT_SOCK, runtime.S_IFSOCK, ModeSocket, true},
+	} {
+		if got, known := direntType(tc.entry); got != tc.want || known != tc.known {
+			t.Errorf("direntType(%d) = %v, %v", tc.entry, got, known)
+		}
+		if got := fileMode(tc.mode | 0640); got != tc.want | 0640 {
+			t.Errorf("fileMode(%d) = %v", tc.mode, got)
+		}
+	}
+}
+
+func TestMkdirAllEmpty(t *testing.T) {
+	err := MkdirAll("", 0700)
+	if err == nil || !err.HasRoute(MkdirAll->Mkdir.NotExist) || text(err, "path") != "" {
+		t.Errorf("MkdirAll with an empty name returned %v", err)
+	}
+}

@@ -7144,3 +7144,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks** All 12 quick groups passed, including gofmt, vet, lint, build and focused race tests. A warm resume reused all 12. The intentional wrong-processor case in `TestNeedCPU` skipped. All 13 Python tests passed. A race run of 76 groups passed all 152 native and GCC cases. All 23 HTTP/2 configurations passed, including Clang and sanitizer variants. This package took 503 seconds with eight slots, compared with 3,391 seconds in the earlier release run. The test process and its descendants peaked at 7.24 GiB of proportional resident memory in samples about three seconds apart.
 - **Proof** None required.
 - **Deviations and follow-ups** These timings describe one package under different machine loads. Full release validation of the scheduler change remains separate from the M49 run on `382e77fb7`.
+
+## M49 fix · Exercise standard-library paths on Unix and Windows
+
+- **Date** 2026-12-29
+- **Branch** `fix/m49-library-coverage`
+- **Failure** The release run on `382e77fb7` and its retry reported the same seven packages below at least one standard-library coverage threshold on Linux. Compiler statement coverage and the requirements trace had passed.
+- **Changes** Added tests for wrapped driver values, allocator fallback and thread quotas, directory types, empty process arguments, environment keys and output streams, benchmark accounting and glob patterns. Moved the existing glob directory helpers into the corresponding platform files. Symlink resolution now uses the same root calculation for the original path and each link target. No public API or coverage threshold changed.
+- **Tests** Twelve original test functions and additional table cases. No tests ported.
+- **Checks** All 20 quick checks passed, including format, vet, lint, build and focused race tests. The seven packages passed all 109 selected configurations, including the applicable sanitizer, WebAssembly, emulated ARM64 and RISC-V runs. All 18 Windows cases passed under Wine across the two backends, including the parent packages `path` and `database/sql`. The standard-library coverage check passed all 183 packages, with 181 measured and two containing no statements. Full release qualification is separate.
+- **Proof** None required.

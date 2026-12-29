@@ -225,6 +225,7 @@ func TestClearenv(t *testing.T) {
 		t.Errorf("Setenv(%q, %q) didn't set $%s", testKey, testValue, testKey)
 	}
 	Clearenv()
+	Unsetenv("GO_TEST_ABSENT_KEY")
 	if val, ok := LookupEnv(testKey); ok {
 		t.Errorf("Clearenv() didn't clear $%s, remained with value %q", testKey, val)
 	}

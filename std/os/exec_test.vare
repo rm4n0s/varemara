@@ -16,6 +16,7 @@ import (
 	"testing"
 	"thread"
 	"time"
+	"unsafe"
 )
 
 const shell = "/bin/sh"
@@ -515,5 +516,16 @@ func TestKeyWithEquals(t *testing.T) {
 	Unsetenv(key)
 	if v := Getenv(name); v != "B=c" {
 		t.Errorf("after Unsetenv(%q) the variable is %q", key, v)
+	}
+}
+
+func TestEmptyProcessVector(t *testing.T) {
+	block := cstrings(nil)
+	if block == nil {
+		t.Fatal("empty vector has no terminator")
+	}
+	defer context.allocator.Free(unsafe.Pointer(block))
+	if *block != nil {
+		t.Fatal("empty vector must start with a nil pointer")
 	}
 }

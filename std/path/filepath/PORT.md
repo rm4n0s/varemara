@@ -6,7 +6,7 @@ The package works on the paths of the operating system: `Clean`, `Join`, `Split`
 
 `go run ./cmd/portcheck path/filepath` prints nothing for this package.
 
-The files have Go's names (ending in `.vare`), Go's declarations in Go's order and Go's comments.
+The port follows Go's file names and declarations. The two versions of `cleanGlobPath` from `match.go` live in `path_unix.vare` and `path_windows.vare`. Symbolic link resolution uses the same root-length calculation for the original path and each link target.
 
 ## Changed
 
@@ -134,7 +134,7 @@ What became of each is in `docs/SIMD.md`, "Every function of the PORT.md files".
 
 ## Tests
 
-54 tests on Windows and 43 on the other systems. The 43 are 33 of the 34 of `path_test.go`, 6 of the 8 of `match_test.go`, 2 for memory, and `TestWalkUnreadable` and `TestWalkRootError`. Go's tests take a directory from `t.TempDir` and go into it with `t.Chdir`; here a test makes its directory with `os.MkdirTemp`, removes it with `os.RemoveAll`, and goes back to the directory where it started. The tests of permissions need a user that is not root.
+55 tests on Windows and 45 on Unix, including `TestGlobRoot` and `TestWholeOfDirectories`. The other 43 on Unix are 33 of the 34 of `path_test.go`, 6 of the 8 of `match_test.go`, 2 for memory, and `TestWalkUnreadable` and `TestWalkRootError`. Go's tests take a directory from `t.TempDir` and go into it with `t.Chdir`; here a test makes its directory with `os.MkdirTemp`, removes it with `os.RemoveAll`, and goes back to the directory where it started. The tests of permissions need a user that is not root.
 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|

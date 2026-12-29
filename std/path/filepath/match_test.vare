@@ -23,6 +23,10 @@ type MatchTest struct {
 
 var matchTests = []MatchTest{
 	{"abc", "abc", true, false},
+	{"[*]", "*", true, false},
+	{"[\xff]", "x", false, true},
+	{"[�]", "�", true, false},
+	{"[\\", "x", false, true},
 	{"*", "abc", true, false},
 	{"*c", "abc", true, false},
 	{"a*", "a", true, false},
@@ -144,7 +148,7 @@ func TestGlob(t *testing.T) {
 			t.Errorf("Glob(%q) = %s want %s", pattern, list(matches), result)
 		}
 	}
-	for _, pattern := range []string{"no_match", "../*/no_match"} {
+	for _, pattern := range []string{"no_match", "../*/no_match", "missing*/*.go", "match.go/*"} {
 		matches, err := Glob(pattern, context.temp)
 		if err != nil {
 			t.Errorf("Glob error for %q: %s", pattern, err.Message)
@@ -212,5 +216,13 @@ func TestNonWindowsGlobEscape(t *testing.T) {
 	}
 	if !slices.Equal(matches, want) {
 		t.Fatalf("Glob(%q) = %s want %s", pattern, list(matches), list(want))
+	}
+}
+
+func TestGlobRoot(t *testing.T) {
+	n, dir, made := cleanGlobPath(separator)
+	defer strings.Free(made)
+	if dir != separator || made != "" || (windows && n != 1) || (!windows && n != 0) {
+		t.Errorf("glob root %q gave prefix length %d and directory %q", separator, n, dir)
 	}
 }

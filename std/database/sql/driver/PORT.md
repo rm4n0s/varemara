@@ -68,7 +68,7 @@ Nothing: there is no loop over bytes. Go has no assembly for the package.
 
 ## Tests
 
-5 tests.
+6 tests. The additional test covers wrapped integers and the upper bound of a signed 64-bit value.
 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|

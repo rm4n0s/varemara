@@ -1,0 +1,21 @@
+package exec
+
+import "testing"
+
+// TestEnvironmentKeys checks exact key boundaries and case folding even
+// on hosts that preserve the case of environment keys.
+func TestEnvironmentKeys(t *testing.T) {
+	for _, tc := range []struct {
+		env []string
+		found bool
+	}{
+		{nil, false},
+		{[]string{"", "SYSTEMROOT", "SYSTEMROOTED=x", "OTHER=SYSTEMROOT"}, false},
+		{[]string{"systemRoot="}, true},
+		{[]string{"A=b", "SYSTEMROOT=dir"}, true},
+	} {
+		if hasSystemRoot(tc.env) != tc.found {
+			t.Errorf("SYSTEMROOT in %v, want %v", tc.env, tc.found)
+		}
+	}
+}

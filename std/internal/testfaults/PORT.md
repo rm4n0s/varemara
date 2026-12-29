@@ -22,4 +22,4 @@ Nothing: the package is for tests.
 
 ## Tests
 
-`testfaults_test.vare`: 4.
+`testfaults_test.vare` has six tests, including a check that a byte buffer the size of a thread block does not consume the thread quota.
