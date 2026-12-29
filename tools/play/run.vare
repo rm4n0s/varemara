@@ -45,7 +45,7 @@ type vetAnswer struct {
 const sourceName = "main.vare"
 
 // run builds the source in a new temporary directory with the compiler and runs the program in
-// it, with the limits of c: the time, the output, the memory that "ulimit -v" gives it and the
+// it, with the limits of c: the time, the output, the address space and the
 // processor time of "ulimit -t". The directory is removed before run returns.
 //
 // vet:borrow source
@@ -59,29 +59,26 @@ func (c *config) run(source string) runAnswer {
 	defer removeDir(dir)
 	program := filepath.JoinIn(context.allocator, dir, "program")
 	host, _ := load.ParseTarget("")
-	if host.System == "darwin" && host.Processor == "arm64" {
-		// Use a program whose initial address space matches the shell's.
-		// A standalone executable can start with much less mapped,
-		// leaving the difference available above the allowance.
-		answer.Diagnostics = c.build(dir, "-backend", "native", "-layer", "libc", "-o", program)
+	memory := strconv.Itoa(c.memoryKB)
+	limit := ""
+	if host.System == "darwin" {
+		// The size of the shell includes mappings lost on exec. Have
+		// the submitted program set its own limit before main instead.
+		path := filepath.JoinIn(context.allocator, dir, "limit.c")
+		src := strings.Concat(context.allocator, "#define ALLOWANCE_KB ", memory, "\n", darwinLimit)
+		if err := os.WriteFile(path, strings.Bytes(src), 0o644); err != nil {
+			answer.Diagnostics = one(context.allocator, "the playground cannot write the memory limit")
+			return answer
+		}
 	} else {
-		answer.Diagnostics = c.build(dir, "-o", program)
+		limit = strings.Concat(context.allocator, "ulimit -v ", memory, " && ")
 	}
+	answer.Diagnostics = c.build(dir, "-o", program)
 	if len(answer.Diagnostics) > 0 {
 		return answer
 	}
-	// Darwin maps the shared cache before the program starts. Its address
-	// space alone exceeds the allowance. Count from the shell's size in
-	// KiB as scripts/portable.sh does. Start the program only when the
-	// shell has set both limits.
-	memory := strconv.Itoa(c.memoryKB)
-	if host.System == "darwin" {
-		memory = strings.Concat(context.allocator, "base=$(/bin/ps -o vsz= -p $$) && ulimit -v \"$((base + ", memory, "))\"")
-	} else {
-		memory = strings.Concat(context.allocator, "ulimit -v ", memory)
-	}
-	limit := strings.Concat(context.allocator, memory, " && ulimit -t ", strconv.Itoa(c.cpuSeconds), " && exec \"$0\"")
-	cmd := c.command([]string{"sh", "-c", limit, program})
+	limit = strings.Concat(context.allocator, limit, "ulimit -t ", strconv.Itoa(c.cpuSeconds), " && exec \"$0\"")
+	cmd := c.command([]string{c.shell, "-c", limit, program})
 	cmd.Dir = dir
 	out, code, stopped := c.limited(&cmd, c.timeLimit, c.outputLimit)
 	cmd.Free()
@@ -92,6 +89,29 @@ func (c *config) run(source string) runAnswer {
 	}
 	return answer
 }
+
+// darwinLimit applies the same address-space limit as ulimit -v, measured
+// from this executable's mappings, including the Darwin shared cache.
+// Never raise an inherited limit or enter main without the limit in force.
+const darwinLimit = `
+#include <libproc.h>
+#include <sys/resource.h>
+#include <unistd.h>
+
+__attribute__((constructor)) static void play_limit(void) {
+    struct proc_taskinfo task;
+    struct rlimit limit;
+    if (proc_pidinfo(getpid(), PROC_PIDTASKINFO, 0, &task, sizeof(task)) != sizeof(task) ||
+        getrlimit(RLIMIT_AS, &limit) != 0)
+        _exit(125);
+    rlim_t cap = task.pti_virtual_size + ALLOWANCE_KB * 1024ULL;
+    if (limit.rlim_cur > cap)
+        limit.rlim_cur = cap;
+    limit.rlim_max = limit.rlim_cur;
+    if (setrlimit(RLIMIT_AS, &limit) != 0)
+        _exit(125);
+}
+`
 
 // wasm builds the source for the target js/wasm32 in a new temporary directory, and returns the
 // bytes of the module, or what is wrong with the program.

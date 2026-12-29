@@ -2687,7 +2687,7 @@ $ varemara play
 playground: http://127.0.0.1:8080
 ```
 
-On Apple silicon the playground links submitted programs through Apple clang with `-layer libc` to enforce its memory limit.
+On macOS the playground uses Apple clang to link a small function into the submitted program. Before the program starts, this function sets the address-space limit from the program's own mappings, including the shared cache. It keeps any tighter inherited limit.
 
 The server listens only on the machine's own address. It builds what the page sends with the compiler that started it, and runs it with three limits: 10 seconds, 1 MB of output, and 512 MB of memory (`ulimit -v`); a program that passes one is stopped, with the processes that it started, and the page says which. A Ctrl-C stops the programs that run with the server. `-addr` takes another address, after a warning, since whoever reaches the address can run programs on this machine:
 

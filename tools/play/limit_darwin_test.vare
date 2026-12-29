@@ -1,0 +1,35 @@
+package main
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+// TestLargeShell reproduces a launch in which the shell maps more than
+// the submitted program. Memory released on exec cannot add to its budget.
+// covers: VR-3131
+func TestLargeShell(t *testing.T) {
+	p := start(t)
+	defer p.stop(t)
+	// Give sh a large, unexported variable before the limit commands.
+	const wrapper = `#!/bin/sh
+exec sh -c 'padding=$(printf "%83886080s" "") || exit 1
+'"$2" "$3"
+`
+	path := strings.Concat(context.temp, p.tmp, "/launch")
+	if err := os.WriteFile(path, strings.Bytes(wrapper, context.temp), 0o755); err != nil {
+		t.Fatal(err.Route())
+	}
+	defer func() {
+		if err := os.Remove(path); err != nil {
+			t.Error(err.Route())
+		}
+	}()
+	p.c.shell = path
+	p.c.memoryKB = 64 * 1024
+	a := p.runOf(t, program("", "\tprintln(1)\n\tdata := make([]byte, 128*1024*1024)\n\tprintln(len(data))\n"))
+	if !strings.HasPrefix(a.Output, "1\n") || a.Exit <= 0 || len(a.Diagnostics) != 0 {
+		t.Errorf("128 MB with a 64 MB allowance after a large shell: %q %d %v", a.Output, a.Exit, a.Diagnostics)
+	}
+}

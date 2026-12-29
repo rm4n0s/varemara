@@ -6,7 +6,7 @@
 // The server listens on 127.0.0.1:8080, the machine's own address, or on the address of -addr,
 // before which it warns that anybody who reaches the address can run programs on the machine.
 // POST /run builds the source of its body with the compiler (VAREMARA) and runs the program with
-// a limit of time (10 seconds), of output (1 MB) and of memory (512 MB, through ulimit -v), and
+// a limit of time (10 seconds), of output (1 MB) and of memory (512 MB, additional address space), and
 // answers with JSON: output, diagnostics and exit. POST /fmt answers with the source formatted
 // (source, diagnostics), POST /vet with the findings of vet (findings, diagnostics). The page is
 // part of the tool (page.vare, which scripts/play-page.sh writes from page/) and loads nothing from

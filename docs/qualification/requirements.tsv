@@ -3295,7 +3295,7 @@ VR-3127	25.8	front	in force	A name inside the body of a generic declaration has 
 VR-3128	25.8	front	in force	completion offers, after a dot, the fields and methods of the type in front of it (its embedded structs' too) or the exported names of a package, and elsewhere the names of the scopes from the innermost outward and the keywords, each with its kind and type;
 VR-3129	25.8	front	in force	signature help gives the function of the innermost call around the place and the parameter at it.
 VR-3130	25.8	front	in force	A rename changes the declaration and every use in the module, the names of routes and tags included, and is refused with a message for a name that is no identifier, one that a scope of the declaration or of a use has, a member that the type has, and a declaration of the library, a package name or a name of the language (QUESTIONS 933, 934).
-VR-3131	25.9	front	in force	10 seconds, 1 MB, and 512 MB of memory through `ulimit -v`.
+VR-3131	25.9	front	in force	10 seconds, 1 MB, and 512 MB of memory through `ulimit -v` (on macOS, the same address-space limit set from the program’s own initial mappings).
 VR-3132	25.9	front	in force	Where the machine has `setsid`, a program and the processes that it starts are stopped together, also when the command is stopped, and the kernel holds a program to a limit of processor time of 11 seconds (QUESTIONS 936).
 VR-3133	25.9	front	in force	The page loads nothing from another server.
 VR-3134	5	front	in force	As in Go, with these differences.

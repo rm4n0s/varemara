@@ -18,7 +18,7 @@ const (
 	maxOutput   = 1 * mem.MB // what the server reads of the output of a program, or of a build
 	timeLimit   = 10 * time.Second
 	buildLimit  = 60 * time.Second // against a compiler that does not end
-	memoryLimit = 524288           // in kB, for "ulimit -v": 512 MB
+	memoryLimit = 524288           // additional address space in KiB: 512 MB
 )
 
 // A config is what the handlers of the server share: the compiler, the limits, and where the
@@ -26,11 +26,12 @@ const (
 // time; what changes is behind mu.
 type config struct {
 	compiler    string        // the compiler that builds a program: VAREMARA
+	shell       string        // the shell that sets the limits and starts the program
 	setsid      string        // the command setsid, which starts a process group, or "" without it
 	tmp         string        // where the temporary directories go; "" for the directory of the system
 	timeLimit   time.Duration // after it a program is stopped
 	outputLimit int           // after it a program is stopped
-	memoryKB    int           // the limit of the memory of a program, for ulimit -v
+	memoryKB    int           // the limit of the memory of a program in KiB
 	cpuSeconds  int           // the limit of the processor time of a program, for ulimit -t
 	local       bool          // the server listens on a loopback address: only the machine itself reaches it
 
@@ -51,7 +52,7 @@ func newConfig(compiler string, a mem.Allocator = context.allocator) *config {
 	if err != nil {
 		setsid = ""
 	}
-	return ptr(a, config{alloc: a, compiler: strings.Clone(compiler, a), setsid: setsid, timeLimit: timeLimit, outputLimit: maxOutput, memoryKB: memoryLimit, cpuSeconds: cpuSeconds(timeLimit)})
+	return ptr(a, config{alloc: a, compiler: strings.Clone(compiler, a), setsid: setsid, shell: "sh", timeLimit: timeLimit, outputLimit: maxOutput, memoryKB: memoryLimit, cpuSeconds: cpuSeconds(timeLimit)})
 }
 
 // cpuSeconds is the limit of the processor time of a program that runs for the time given: a
