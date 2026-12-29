@@ -583,3 +583,41 @@ func TestCoverPackages(t *testing.T) {
 		})
 	}
 }
+
+// TestMacProgramCache also runs as a cross build. A change to LC_BUILD_VERSION
+// changes the signed bytes and must never reuse the previous executable.
+func TestMacProgramCache(t *testing.T) {
+	opts := Options{Target: macTarget, Dir: "../../testdata/run/3.4-hello", Cache: t.TempDir(), Backend: BackendNative}
+	var last []byte
+	for _, tt := range []struct {
+		version string
+		hit     bool
+	}{
+		{"", false}, {"", true}, {"13.1", false}, {"13.1", true}, {"13.1.1", false}, {"13.1.1", true},
+	} {
+		opts.MinOS = tt.version
+		got, hit := cachedBuild(t, opts)
+		if hit != tt.hit || bytes.Equal(got, last) != tt.hit {
+			t.Errorf("min-os %q: cache hit %v, same %v, want %v", tt.version, hit, bytes.Equal(got, last), tt.hit)
+		}
+		last = got
+	}
+}
+
+// TestMacUserCache keeps an explicit XDG override for isolated builds.
+func TestMacUserCache(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS user directories")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	for _, tt := range []struct{ xdg, want string }{
+		{"", filepath.Join(home, "Library", "Caches", "varemara")},
+		{home, filepath.Join(home, "varemara")},
+	} {
+		t.Setenv("XDG_CACHE_HOME", tt.xdg)
+		if got := UserCache(); got != tt.want {
+			t.Errorf("cache %q, want %q", got, tt.want)
+		}
+	}
+}

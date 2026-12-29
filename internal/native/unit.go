@@ -83,7 +83,9 @@ func (l *linker) generator(p *lower.Program) generator {
 		g := arm64.NewGen(l, p.Check)
 		g.Darwin = l.darwin
 		g.Rules, g.Track = l.rules, l.facts != nil
-		if l.unit {
+		if l.darwin {
+			g.FeaturesStack = featuresStackDarwin
+		} else if l.unit {
 			g.FeaturesStack = featuresStackC
 		}
 		return genARM64{g}

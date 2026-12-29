@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -56,9 +57,16 @@ const (
 )
 
 // UserCache returns the directory of the cache of the user:
-// $XDG_CACHE_HOME/varemara, or ~/.cache/varemara; "" when there is no such
-// place, which is a build without a cache.
+// $XDG_CACHE_HOME/varemara when set, otherwise under Library/Caches
+// on macOS and .cache on Linux. An empty path disables caching.
 func UserCache() string {
+	if runtime.GOOS == "darwin" && os.Getenv("XDG_CACHE_HOME") == "" {
+		dir, err := os.UserCacheDir()
+		if err != nil {
+			return ""
+		}
+		return filepath.Join(dir, "varemara")
+	}
 	dir := modpkg.UserCacheDir()
 	if dir == "" {
 		return ""
@@ -261,6 +269,9 @@ func entryName(opts Options, path, id string) string {
 		abs = StdModule + ":" + path // no directory has this path
 	}
 	parts := []any{cacheFormat, id, abs, opts.Test, opts.Loader.Bench, opts.NoBoundsCheck, opts.NoFate, opts.NoSIMD, opts.CPU}
+	if opts.MinOS != "" {
+		parts = append(parts, "min-os", opts.MinOS)
+	}
 	if opts.Test && opts.MemSites {
 		// The program of a test that keeps a history has the positions of
 		// its memory operations (SPEC §27.2): it is another program. The key

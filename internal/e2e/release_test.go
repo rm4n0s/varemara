@@ -3,6 +3,7 @@ package e2e
 import (
 	"bytes"
 	"crypto/sha256"
+	"debug/macho"
 	"fmt"
 	"os"
 	"os/exec"
@@ -44,7 +45,7 @@ func releaseVersion(t *testing.T) string {
 }
 
 // TestRelease: scripts/release.sh builds a release from a tag of a clone that the
-// test makes, for this machine and for Windows, and writes checksums that
+// test makes, for this machine, Apple silicon and Windows, and writes checksums that
 // sha256sum accepts, and scripts/release-verify.sh too.
 // covers: VR-2105 VR-3273
 func TestRelease(t *testing.T) {
@@ -57,7 +58,11 @@ func TestRelease(t *testing.T) {
 	repository, clone := testutil.Repository(t, "../.."), filepath.Join(t.TempDir(), "clone")
 	testutil.Git(t, repository, "tag", "v"+version)
 	testutil.Git(t, repository, "clone", "-q", ".", clone)
-	code, said := script(t, clone, "release.sh", "-targets", here+" windows/amd64", version)
+	targets := here + " windows/amd64"
+	if here != "darwin/arm64" {
+		targets += " darwin/arm64"
+	}
+	code, said := script(t, clone, "release.sh", "-targets", targets, version)
 	if code != 0 {
 		t.Fatalf("release.sh: exit code %d\n%s", code, said)
 	}
@@ -73,6 +78,20 @@ func TestRelease(t *testing.T) {
 	want = append(want, "SHA256SUMS")
 	for _, command := range []string{"varemara", "varecheck"} {
 		want = append(want, command+"-"+version+named, command+"-"+version+"-windows-amd64.exe")
+		mac := command + "-" + version + "-darwin-arm64"
+		if here != "darwin/arm64" {
+			want = append(want, mac)
+		}
+		file, err := macho.Open(filepath.Join(dir, mac))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if file.Type != macho.TypeExec || file.Cpu != macho.CpuArm64 {
+			t.Errorf("%s: wrong Mach-O header %+v", mac, file.FileHeader)
+		}
+		if err := file.Close(); err != nil {
+			t.Fatal(err)
+		}
 	}
 	slices.Sort(want)
 	if !slices.Equal(names, want) {

@@ -219,7 +219,7 @@ func Build(opts Options) (*Result, error) {
 	// On Windows and macOS the runtime always uses the system library.
 	// Only an explicit -layer libc or a library build forces external linking.
 	overC := opts.Loader.Layer == LayerLibc
-	if isWindows || isMac(target) {
+	if isWindows {
 		opts.Loader.Layer = LayerLibc
 	}
 	freestanding := opts.Target == TargetFreestanding
@@ -259,6 +259,11 @@ func Build(opts Options) (*Result, error) {
 		opts.Loader.inputs = &inputs{}
 	}
 
+	// A standalone Mac executable is cacheable. Select the libSystem
+	// sources after openEntry has distinguished an explicit -layer libc.
+	if isMac(target) {
+		opts.Loader.Layer = LayerLibc
+	}
 	pkgs, err := loadFor(opts, dir, res)
 	if err != nil {
 		return res, err

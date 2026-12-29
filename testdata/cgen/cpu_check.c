@@ -50,15 +50,22 @@ VR_HELPER uint32_t vr_cpu_features(void) {
     have |= (uint32_t)(has >> 6 & 1UL) << 11; /* sha2 */
     return have;
 }
-#elif defined(__aarch64__)
-/* Every arm64 processor of Apple has them all. */
-VR_HELPER uint32_t vr_cpu_features(void) {
-    uint32_t have = UINT32_C(1) << 9;
-#if defined(__APPLE__)
-    have = UINT32_C(1) << 6 | UINT32_C(7) << 9;
-#endif
-    return have;
+#elif defined(__aarch64__) && defined(__APPLE__) && __STDC_HOSTED__
+int vr_sysctlbyname(const char *, void *, size_t *, void *, size_t) __asm__("_sysctlbyname");
+VR_HELPER uint32_t vr_arm_feature(const char *name) {
+    uint32_t value = 0;
+    size_t size = sizeof value;
+    return (uint32_t)(vr_sysctlbyname(name, &value, &size, NULL, 0) == 0 &&
+                      size == sizeof value && value != 0);
 }
+VR_HELPER uint32_t vr_cpu_features(void) {
+    return vr_arm_feature("hw.optional.arm.FEAT_AES") << 6 |
+           vr_arm_feature("hw.optional.arm.AdvSIMD") << 9 |
+           vr_arm_feature("hw.optional.arm.FEAT_PMULL") << 10 |
+           vr_arm_feature("hw.optional.arm.FEAT_SHA256") << 11;
+}
+#elif defined(__aarch64__)
+VR_HELPER uint32_t vr_cpu_features(void) { return UINT32_C(1) << 9; }
 #else
 VR_HELPER uint32_t vr_cpu_features(void) { return (uint32_t)0; }
 #endif

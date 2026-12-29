@@ -140,3 +140,85 @@ func TestCPUKey(t *testing.T) {
 		t.Error("the entry of a program built with -cpu is the one without")
 	}
 }
+
+// TestDarwinCPUQuery provides a libSystem function with a missing name,
+// an unexpected length and a disabled feature. No feature can be inferred
+// from the architecture or the capabilities of the machine doing the build.
+func TestDarwinCPUQuery(t *testing.T) {
+	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
+		t.Skip("executes Apple arm64 code")
+	}
+	needCC(t, "clang")
+	dir := writeTree(t, map[string]string{
+		"main.vare": `package main
+import "cpu"
+func main() {
+	println(cpu.Has(cpu.NEON), cpu.Has(cpu.AES), cpu.Has(cpu.PMULL), cpu.Has(cpu.SHA2))
+}
+`,
+		"query.c": `#include <string.h>
+int sysctlbyname(const char *key, void *val, size_t *len, void *in, size_t n) {
+    if (*len != sizeof(int) || in || n) return -1;
+    *(int *)val = 1;
+    if (!strcmp(key, "hw.optional.arm.AdvSIMD")) return 0;
+    if (!strcmp(key, "hw.optional.arm.FEAT_AES")) return -1;
+    if (!strcmp(key, "hw.optional.arm.FEAT_PMULL")) { *len = 1; return 0; }
+    *(int *)val = 0;
+    return strcmp(key, "hw.optional.arm.FEAT_SHA256");
+}
+`})
+	for _, backend := range []string{BackendNative, BackendC} {
+		t.Run(backend, func(t *testing.T) {
+			opts := Options{Dir: dir, Backend: backend, Output: filepath.Join(t.TempDir(), "probe"), CC: "clang"}
+			res, err := Build(opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Diags.Len() > 0 {
+				t.Fatal(res.Diags.List())
+			}
+			out, err := hosttest.Timed(t, 20, opts.Output).CombinedOutput()
+			if err != nil || string(out) != "true false false false\n" {
+				t.Fatalf("cpu.Has: %q, %v", out, err)
+			}
+		})
+	}
+}
+
+// TestDarwinCPUStart checks LC_MAIN with no C compiler, including the
+// missing-feature path before the program enters the runtime.
+func TestDarwinCPUStart(t *testing.T) {
+	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
+		t.Skip("executes Apple arm64 code")
+	}
+	have, err := cpu.Host()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name string
+		need cpu.Features
+		code int
+		want string
+	}{
+		{"present", have, 0, "hello\n"},
+		{"one missing", cpu.AVX2, 2, "this program needs a processor with avx2\n"},
+		{"missing among present", have | cpu.AVX2 | cpu.SHA, 2, "this program needs a processor with avx2, sha\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			opts := Options{Dir: "../../testdata/run/3.4-hello", Backend: BackendNative, CPU: tt.need, Output: filepath.Join(t.TempDir(), "program")}
+			res, err := Build(opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Diags.Len() > 0 {
+				t.Fatal(res.Diags.List())
+			}
+			cmd := hosttest.Timed(t, 20, opts.Output)
+			out, err := cmd.CombinedOutput()
+			if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != tt.code || string(out) != tt.want || (err != nil && tt.code == 0) {
+				t.Fatalf("output %q, %v, want %q and exit %d", out, err, tt.want, tt.code)
+			}
+		})
+	}
+}

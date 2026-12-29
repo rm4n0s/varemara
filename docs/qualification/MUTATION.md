@@ -651,10 +651,10 @@ One reason was wrong until 2026-12-24: `internal/native/amd64/gen.go#294` (a pla
 | `internal/native/object.go#101` | `the condition is true` | A symbol of no section has the number -1 in both, no offset and no size |
 | `internal/native/unit.go#1` | `64 to 65` | How the functions are divided into units changes no byte of the program |
 | `internal/native/unit.go#2` | `64 to 63` | How the functions are divided into units changes no byte of the program |
-| `internal/native/unit.go#50` | `the condition is true` | The notes are only read with debug information |
-| `internal/native/unit.go#80` | `== to !=` | How the functions are divided into units changes no byte of the program |
-| `internal/native/unit.go#86` | `without the statement` | A generator that no unit waits for does nothing |
-| `internal/native/unit.go#102` | `+ to -` | The size is only the room that the code starts with: it grows when it needs more |
+| `internal/native/unit.go#53` | `the condition is true` | The notes are only read with debug information |
+| `internal/native/unit.go#83` | `== to !=` | How the functions are divided into units changes no byte of the program |
+| `internal/native/unit.go#89` | `without the statement` | A generator that no unit waits for does nothing |
+| `internal/native/unit.go#105` | `+ to -` | The size is only the room that the code starts with: it grows when it needs more |
 | `internal/obj/coff.go#160` | `the condition is true` | A copy of the bytes is written in place of the bytes |
 | `internal/obj/coff.go#163` | `> to >=` | A copy of the bytes is written in place of the bytes |
 | `internal/obj/elf.go#54` | `the condition is true` | The places in a file only grow, so there are 0 or more bytes to add, and 0 bytes change nothing |

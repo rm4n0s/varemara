@@ -321,9 +321,8 @@ var vectorCPUs = []cpu.Features{cpu.SSSE3, cpu.SSE41, cpu.SSE42, cpu.AVX2}
 // TestVectorOps compares every operation on vectors, each by itself, with the
 // C backend: natively with the instructions of every processor, and with those
 // that this one has, and for arm64 in the emulator. One program does all of them, on edge values and on
-// 1000 random ones. On a machine that the native backend writes no programs for,
-// as a Mac, it compares the C backend with itself: with the vectors of the C
-// compiler, and with a loop in the place of each operation, also as a release.
+// 1000 random ones. On Apple silicon this includes the two native paths
+// and clang with and without SIMD, in plain and release builds.
 func TestVectorOps(t *testing.T) {
 	testutil.NeedRuntime(t)
 	cc := testutil.AnyCC(t)
@@ -361,12 +360,18 @@ func TestVectorOps(t *testing.T) {
 func vectorVariants(t *testing.T, cc string) []testutil.Variant {
 	t.Helper()
 	if !testutil.Native() {
-		t.Log("the native backend writes no programs for this machine: the C backend is compared with itself")
-		return []testutil.Variant{
+		ways := []testutil.Variant{
 			{Name: cc + "-nosimd", Flags: []string{"-backend", "c", "-cc", cc, "-no-simd"}},
 			{Name: cc + "-release", Flags: []string{"-backend", "c", "-cc", cc, "-release"}},
 			{Name: cc + "-release-nosimd", Flags: []string{"-backend", "c", "-cc", cc, "-release", "-no-simd"}},
 		}
+		if !testutil.NativeHost() {
+			t.Log("the native backend writes no programs for this machine: the C backend is compared with itself")
+			return ways
+		}
+		return append(ways,
+			testutil.Variant{Name: "native", Flags: []string{"-backend", "native"}, Native: true},
+			testutil.Variant{Name: "native-nosimd", Flags: []string{"-backend", "native", "-no-simd"}, Native: true})
 	}
 	list := []testutil.Variant{
 		{Name: "native", Flags: []string{"-backend", "native"}},

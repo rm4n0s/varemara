@@ -56,7 +56,6 @@ func cpuSourceC() string {
 // function startChecked, where it starts: it keeps what the processor has, ends the
 // program when that lacks one of the features need, and goes on at entry otherwise.
 func cpuSourceARM64(need cpu.Features, entry string) string {
-	texts := []string{"this program needs a processor with ", ", ", "\n"}
 	var src strings.Builder
 	fmt.Fprintf(&src, `
 .bss
@@ -95,21 +94,38 @@ vr_cpu_has: .zero 4
 .missing:
 	mov w20, 0 // whether a name is written
 `, uint32(need), entry)
+	missingARM64(&src, need, false)
+	return src.String()
+}
+
+// missingARM64 reports the names in w19, using w20 to separate them.
+func missingARM64(src *strings.Builder, need cpu.Features, darwin bool) {
+	texts := []string{"this program needs a processor with ", ", ", "\n"}
 	write := func(n int) {
-		fmt.Fprintf(&src, "\tadrp x1, vr_cpu_text%[1]d\n\tadd x1, x1, :lo12:vr_cpu_text%[1]d\n\tmov x2, %[2]d\n\tbl vr_cpu_write\n", n, len(texts[n]))
+		fmt.Fprintf(src, "\tadrp x1, vr_cpu_text%[1]d\n\tadd x1, x1, :lo12:vr_cpu_text%[1]d\n\tmov x2, %[2]d\n\tbl vr_cpu_write\n", n, len(texts[n]))
 	}
 	write(0)
 	for i, name := range need.Names() {
 		bit, _ := cpu.Parse(name)
-		fmt.Fprintf(&src, "\ttst w19, %d\n\tb.eq .has%d\n\tcbz w20, .first%d\n", uint32(bit), i, i)
+		fmt.Fprintf(src, "\ttst w19, %d\n\tb.eq .has%d\n\tcbz w20, .first%d\n", uint32(bit), i, i)
 		write(1)
-		fmt.Fprintf(&src, ".first%d:\n\tmov w20, 1\n", i)
+		fmt.Fprintf(src, ".first%d:\n\tmov w20, 1\n", i)
 		texts = append(texts, name)
 		write(len(texts) - 1)
-		fmt.Fprintf(&src, ".has%d:\n", i)
+		fmt.Fprintf(src, ".has%d:\n", i)
 	}
 	write(2)
-	src.WriteString(`	mov x0, 2
+	if darwin {
+		src.WriteString(`	mov x0, 2
+	bl _exit
+	udf 0
+vr_cpu_write:
+	mov x0, 2
+	b write
+.rodata
+`)
+	} else {
+		src.WriteString(`	mov x0, 2
 	mov x8, 94 // exit_group
 	svc 0
 	udf 0
@@ -120,8 +136,84 @@ vr_cpu_write: // x2 bytes at x1, to the standard error output
 	ret
 .rodata
 `)
+	}
 	for i, text := range texts {
-		fmt.Fprintf(&src, "vr_cpu_text%d: .ascii %q\n", i, text)
+		fmt.Fprintf(src, "vr_cpu_text%d: .ascii %q\n", i, text)
+	}
+
+}
+
+const libSystem = "libSystem.B.dylib"
+
+// The query saves two register pairs and reserves 16 bytes for the result
+// and length. Include the system call in the stack report.
+const featuresStackDarwin = 48 + 2048
+
+// cpuSourceDarwin asks libSystem by name. A missing key, failed call or a
+// value of a different width does not enable an instruction. Before rt0,
+// preserve dyld's argc and argv while checking the program's assumptions.
+func cpuSourceDarwin(need cpu.Features, entry string) string {
+	var src strings.Builder
+	keys := []struct {
+		name    string
+		feature cpu.Features
+	}{
+		{"AdvSIMD", cpu.NEON}, {"FEAT_AES", cpu.AES}, {"FEAT_PMULL", cpu.PMULL}, {"FEAT_SHA256", cpu.SHA2},
+	}
+	src.WriteString(".rodata\n")
+	for i, k := range keys {
+		fmt.Fprintf(&src, "vr_arm_key%d: .ascii %q\n.byte 0\n", i, "hw.optional.arm."+k.name)
+	}
+	fmt.Fprintf(&src, `
+.text
+.global %[1]s
+%[1]s:
+	stp x29, x30, [sp, -16]!
+	mov x29, sp
+	stp x19, x20, [sp, -16]!
+	sub sp, sp, 16
+	mov w19, 0
+`, walk.FeaturesFunc)
+	for i, k := range keys {
+		fmt.Fprintf(&src, `	adrp x0, vr_arm_key%[1]d
+	add x0, x0, :lo12:vr_arm_key%[1]d
+	mov x1, sp
+	str wzr, [x1]
+	add x2, sp, 8
+	mov x3, 4
+	str x3, [x2]
+	mov x3, 0
+	mov x4, 0
+	bl sysctlbyname
+	cbnz w0, .next%[1]d
+	ldr x1, [sp, 8]
+	cmp x1, 4
+	b.ne .next%[1]d
+	ldr w1, [sp]
+	cbz w1, .next%[1]d
+	orr w19, w19, %[2]d
+.next%[1]d:
+`, i, uint32(k.feature))
+	}
+	src.WriteString(`	mov w0, w19
+	add sp, sp, 16
+	ldp x19, x20, [sp], 16
+	ldp x29, x30, [sp], 16
+	ret
+`)
+	if need != 0 {
+		fmt.Fprintf(&src, `%s:
+	stp x0, x1, [sp, -16]!
+	bl %s
+	mov w19, %d
+	bics w19, w19, w0
+	b.ne .missing
+	ldp x0, x1, [sp], 16
+	b %s
+.missing:
+	mov w20, 0
+`, startChecked, walk.FeaturesFunc, uint32(need), entry)
+		missingARM64(&src, need, true)
 	}
 	return src.String()
 }

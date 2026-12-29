@@ -9058,3 +9058,9 @@ For the Linux runs use a Linux worker. On Debian with the corresponding targets,
 **The question.** How does the compiler choose a stable UUID and signature identifier without hashing a field into itself, and when should the runtime supply the thread entry?
 
 **What I chose.** Hash the whole file before the signature with a zero UUID. Use the first 16 bytes for the UUID and the hexadecimal digest for the identifier. Then hash the signed pages including that UUID. Bind libSystem functions eagerly and put the slots and relocated constants in the segment that dyld makes read-only. Keep the existing C helper for Clang links, including its larger stacks for instrumented builds. When the compiler links, select the Varemara implementations of the three helpers at lowering and let the exported pthread entry start with an empty context.
+
+## 1303. Which cache moves on a Mac and where to query the CPU (2026-12-29, step 51.3)
+
+**The question.** Does moving the cache in §16.2 also move downloaded modules, and does each target need its own copy of the interface to the CPU?
+
+**What I chose.** Use the system cache directory on a Mac for native executables and the compiler's tools. Keep an explicit `XDG_CACHE_HOME` and the module location of §25.7 so existing builds still find their dependencies offline. Moving the modules too would need a migration for both module readers. Keep the one `std/cpu` interface and implement the named queries in both backends at the intrinsic, which is also available before package initialization for the startup check.

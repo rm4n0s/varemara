@@ -120,7 +120,7 @@ const nativeLibc = "native-libc"
 // The tests of a package have the leak check of std/testing on every system.
 func Variants(t testing.TB) []Variant {
 	t.Helper()
-	host := hostParts{native: Native() || runtime.GOOS == "darwin" && runtime.GOARCH == "arm64", ccs: CCs(t)}
+	host := hostParts{native: NativeHost(), ccs: CCs(t)}
 	if why := missingCPU(cpu.AVX2, runtime.GOARCH, cpu.Host); why != "" {
 		t.Logf("%s: the test programs with vectors are not built with -cpu avx2", why)
 	} else {
@@ -692,8 +692,14 @@ func lateText(seconds int, user, system time.Duration) string {
 	return fmt.Sprintf("the program was ended after %d s, in which it had the processor for %.1f s and the system for %.1f s", seconds, user.Seconds(), system.Seconds())
 }
 
-// Native reports whether this machine is one that the native backend writes
-// programs for.
+// NativeHost reports whether the program matrix can execute native
+// builds on this host.
+func NativeHost() bool {
+	return Native() || runtime.GOOS == "darwin" && runtime.GOARCH == "arm64"
+}
+
+// Native reports whether this is the original Linux/amd64 host. Tests
+// that require its ELF layout, system calls or validator use this check.
 func Native() bool { return runtime.GOOS == "linux" && runtime.GOARCH == "amd64" }
 
 // NativeFor reports whether the native backend builds the program in dir: it

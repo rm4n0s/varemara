@@ -266,7 +266,7 @@ func (l *linker) number(p *lower.Program) {
 			continue
 		}
 		if l.darwin && !l.unit {
-			l.ids[f] = l.imported("libSystem.B.dylib", f.Extern)
+			l.ids[f] = l.imported(libSystem, f.Extern)
 			continue
 		}
 		// Two packages may declare the same function.
