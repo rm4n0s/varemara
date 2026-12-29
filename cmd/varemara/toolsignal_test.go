@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -19,8 +18,8 @@ import (
 // "routes" while the tests run, "mod download" while git fetches a module.
 // covers: VR-3201
 func TestToolsLeaveNothingAtASignal(t *testing.T) {
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("the native backend writes programs for linux/amd64 alone")
+	if !testutil.NativeHost() {
+		t.Skip("the test needs a native backend for this host")
 	}
 	compiler := testutil.BuildCompiler(t)
 	root := t.TempDir()

@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -26,8 +25,8 @@ import (
 // 128 plus the number of the signal (QUESTIONS 1707 and 1713, SPEC §22.14).
 // covers: VR-3183 VR-3190 VR-3281
 func TestRunLeavesNothingAtASignal(t *testing.T) {
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("the native backend writes programs for linux/amd64 alone")
+	if !testutil.NativeHost() {
+		t.Skip("the test needs a native backend for this host")
 	}
 	compiler := testutil.BuildCompiler(t)
 	dir := t.TempDir()
@@ -163,8 +162,8 @@ func waitForEntries(dir, prefix string, count int, limit time.Duration) bool {
 // TestBuildWorkDirectory: a build through C fails when there is no place for its
 // directory among the temporary files; a native build makes none and needs none.
 func TestBuildWorkDirectory(t *testing.T) {
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("the native backend writes programs for linux/amd64 alone")
+	if !testutil.NativeHost() {
+		t.Skip("the test needs a native backend for this host")
 	}
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "main.vare"), []byte("package main\n\nfunc main() {}\n"), 0o644); err != nil {

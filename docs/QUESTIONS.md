@@ -9064,3 +9064,15 @@ For the Linux runs use a Linux worker. On Debian with the corresponding targets,
 **The question.** Does moving the cache in §16.2 also move downloaded modules, and does each target need its own copy of the interface to the CPU?
 
 **What I chose.** Use the system cache directory on a Mac for native executables and the compiler's tools. Keep an explicit `XDG_CACHE_HOME` and the module location of §25.7 so existing builds still find their dependencies offline. Moving the modules too would need a migration for both module readers. Keep the one `std/cpu` interface and implement the named queries in both backends at the intrinsic, which is also available before package initialization for the startup check.
+
+## 1304. Running LLDB without a person at the keyboard (2026-12-29, step 51.4)
+
+**The question.** What can the debugger tests check on a Mac where launching a process under LLDB requires interactive developer authorization?
+
+**What I chose.** Keep the live test for a Mac authorized for debugging. Use `/usr/sbin/DevToolsSecurity -status` as Go's runtime tests do, and report a skip when developer mode is disabled. A trial here resolved all three breakpoints, then waited for authorization at `run` and was stopped. No system settings were changed. After one-time authorization the live test passed on the same Mac with developer mode still disabled. Use `VAREMARA_TEST_LLDB=1 go test -race -count=1 -run '^TestDebugLLDB$' ./internal/e2e` to check the stops, frames and values against the existing transcript. Always verify the Mach-O debug information and check the breakpoints, types and scope with LLDB without starting a process. These checks do not establish the values of live variables.
+
+## 1305. The Mac leak checker waits at exit (2026-12-29, step 51.4)
+
+**The question.** Can a program that returned the expected result count as having passed the leak check when `leaks --quiet --atExit` never prints its report?
+
+**What I chose.** Keep the check failed. The same tool completed in step 51.3. After the interactive LLDB attempt it timed out in 23 Clang cases in the focused selection and on `program/3.4-hello` in quick, `-failed` and `-resume`. A standalone hello outside the runner printed its output and stalled under the tool too. No leak count was returned. After authorization, hello returned a zero-leak report, all 23 cases passed under the same tool and the failed-only and resumed quick checks passed. A successful sanitizer run on this system supplies no leak report.

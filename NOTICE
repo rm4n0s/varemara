@@ -159,3 +159,5 @@ Windows, network and processes (step 48.4): std/net/sys_windows.vare is from src
 The Apple arm64 argument layout in internal/native/arm64 and std/runtime/reflect_darwin_arm64.s was written here following Apple's “Writing ARM64 code for Apple platforms” (https://developer.apple.com/documentation/xcode/writing-arm64-code-for-apple-platforms). The Mach-O load commands and arm64 relocations in internal/obj follow Apple's mach-o/loader.h and mach-o/arm64/reloc.h. No code from those sources was copied.
 
 The Mach-O executable writer and ad hoc page signatures in internal/obj/macho_exe.go and macho_sign.go are written here after the methods in Go 1.27.3, src/cmd/link/internal/ld/macho.go and src/cmd/internal/codesign/codesign.go (The Go Authors, BSD 3-Clause, third_party/go/LICENSE), and the formats defined by Apple's mach-o/loader.h and XNU osfmk/kern/cs_blobs.h. No code from Apple's headers was copied.
+
+The check of macOS debugger authorization in internal/e2e/debug_test.go (step 51.4) follows the method of Go 1.27.3, src/runtime/runtime-lldb_test.go (Copyright 2016 The Go Authors, BSD 3-Clause, third_party/go/LICENSE).

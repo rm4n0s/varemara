@@ -93,7 +93,7 @@ func TestInterruptWhileAProgramStarts(t *testing.T) {
 // signal for the C compiler alone is one. The C compiler is a script that ends itself.
 // covers: VR-3280
 func TestSignalSeenByTheToolFirst(t *testing.T) {
-	testutil.NeedCC(t, "gcc")
+	driver := testutil.AnyCC(t)
 	compiler := testutil.BuildCompiler(t)
 	for _, tt := range []struct {
 		name, script string
@@ -105,8 +105,8 @@ func TestSignalSeenByTheToolFirst(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			tools, temporary := t.TempDir(), t.TempDir()
-			cc := filepath.Join(tools, "gcc")
-			script := "#!/bin/sh\ncase \" $* \" in\n*\" -o \"*)\n\t" + tt.script + "\n\t;;\nesac\nexec gcc \"$@\"\n"
+			cc := filepath.Join(tools, driver)
+			script := "#!/bin/sh\ncase \" $* \" in\n*\" -o \"*)\n\t" + tt.script + "\n\t;;\nesac\nexec " + driver + " \"$@\"\n"
 			if err := os.WriteFile(cc, []byte(script), 0o755); err != nil {
 				t.Fatal(err)
 			}

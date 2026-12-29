@@ -77,17 +77,26 @@ func nativePrograms(t *testing.T) map[string]string {
 // written: it finds no error. For arm64 it does so for the programs with vectors, whose
 // functions have both kinds of frame, the examples and the programs of the debugger tests.
 func TestDebugVerify(t *testing.T) {
-	verifyPrograms(t, testutil.BuildLinuxCompiler(t))
+	verifyPrograms(t, testutil.BuildLinuxCompiler(t), "")
 }
 
 // TestDebugVerifyWindows does it with the programs for Windows. None of them runs, so
 // it needs no Wine; without the gcc of MinGW the ones with C are skipped.
 // covers native-windows: VR-3456
 func TestDebugVerifyWindows(t *testing.T) {
-	verifyPrograms(t, testutil.BuildCompiler(t), "-target", windowsTarget)
+	verifyPrograms(t, testutil.BuildCompiler(t), windowsTarget)
 }
 
-func verifyPrograms(t *testing.T, compiler string, flags ...string) {
+// TestDebugVerifyMac asks Apple's dwarfdump to check the native executable
+// or the symbols that dsymutil collected for an external link.
+func TestDebugVerifyMac(t *testing.T) {
+	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
+		t.Skip("checking Apple silicon debug information needs a Mac with arm64")
+	}
+	verifyPrograms(t, testutil.BuildCompiler(t), "darwin/arm64")
+}
+
+func verifyPrograms(t *testing.T, compiler, target string) {
 	t.Helper()
 	dwarfdump := needDwarfdump(t)
 	dirs := nativePrograms(t)
@@ -97,7 +106,7 @@ func verifyPrograms(t *testing.T, compiler string, flags ...string) {
 	}
 	builds := map[string]build{}
 	var others []testutil.Variant
-	if len(flags) == 0 {
+	if target == "" {
 		for _, target := range []string{arm64Target, riscv64Target} {
 			if list := testutil.NativeCrossVariants(t, target); len(list) > 0 {
 				others = append(others, list[0])
@@ -112,12 +121,17 @@ func verifyPrograms(t *testing.T, compiler string, flags ...string) {
 		dirs["debug/"+entry.Name()] = filepath.Join(debugDir, entry.Name())
 	}
 	for name, dir := range dirs {
-		if len(flags) > 0 && testutil.SkippedOn(t, windowsTarget, dir) != "" {
+		if target == windowsTarget && testutil.SkippedOn(t, target, dir) != "" {
 			continue
 		}
 		builds[name] = build{dir: dir}
-		if len(flags) > 0 {
-			builds[name] = build{dir, append([]string{"-backend", "native"}, flags...)}
+		switch target {
+		case "darwin/arm64":
+			// A host build uses the host CPU and assembly checks. An
+			// explicit cross target would also apply emulator exclusions.
+			builds[name] = build{dir, []string{"-backend", "native"}}
+		case windowsTarget:
+			builds[name] = build{dir, []string{"-backend", "native", "-target", target}}
 		}
 		_, err := os.Stat(filepath.Join(dir, "simd"))
 		for _, v := range others {
@@ -135,7 +149,14 @@ func verifyPrograms(t *testing.T, compiler string, flags ...string) {
 					verifyDebug(t, dwarfdump, testutil.BuildLinuxProgram(t, compiler, b.dir, "-debug"))
 					return
 				}
-				verifyDebug(t, dwarfdump, testutil.BuildProgram(t, compiler, b.dir, append([]string{"-debug"}, b.flags...)...))
+				if target == "darwin/arm64" {
+					needLinuxC(t, b.dir)
+				}
+				program := testutil.BuildProgram(t, compiler, b.dir, append([]string{"-debug"}, b.flags...)...)
+				if target == "darwin/arm64" && hasFile(t, program+".dSYM", "Contents/Info.plist") {
+					program += ".dSYM"
+				}
+				verifyDebug(t, dwarfdump, program)
 			})
 		}
 	})
@@ -147,6 +168,10 @@ func verifyDebug(t *testing.T, dwarfdump, program string) {
 	out, err := testutil.Timed(t, 600, dwarfdump, "--verify", program).CombinedOutput()
 	if err != nil && !onlyOfMinGW(string(out)) {
 		t.Errorf("dwarfdump --verify: %v\n%s", err, tail(out))
+	}
+	// Apple's dwarfdump accepts an executable without any debug information.
+	if bytes.Contains(out, []byte("file format Mach-O arm64")) && !bytes.Contains(out, []byte(".vare")) {
+		t.Errorf("no Varemara compilation unit in %s:\n%s", program, tail(out))
 	}
 	// A warning is a finding too: an entry that says that it has children and
 	// has none, and the like. In a program that has the unit of the compiler
@@ -425,8 +450,22 @@ var (
 // want-lldb.txt, after the addresses and the number of the process are taken
 // out.
 func TestDebugLLDB(t *testing.T) {
-	testutil.NeedNative(t) // no lldb helps a machine that cannot run the program
+	if !testutil.NativeHost() {
+		t.Skip("lldb needs a native program for this machine")
+	}
 	lldb := needTool(t, "lldb")
+	if runtime.GOOS == "darwin" && os.Getenv("VAREMARA_TEST_LLDB") != "1" {
+		// With developer mode off, debugserver waits for an interactive
+		// authorization dialog while the child is suspended. The symbol
+		// and breakpoint tests below need no debugging privileges.
+		mode, err := testutil.Timed(t, 10, "/usr/sbin/DevToolsSecurity", "-status").CombinedOutput()
+		if err != nil {
+			t.Skipf("cannot check LLDB authorization: %v: %s", err, mode)
+		}
+		if !bytes.Contains(mode, []byte("enabled")) {
+			t.Skipf("live LLDB needs macOS debugger authorization: %s", mode)
+		}
+	}
 	entries, err := os.ReadDir(debugDir)
 	if err != nil {
 		t.Fatal(err)
@@ -458,11 +497,72 @@ func TestDebugLLDB(t *testing.T) {
 				t.Fatalf("lldb: %v\n%s", err, out.String())
 			}
 			got := bytes.ReplaceAll(out.Bytes(), []byte(filepath.Join(dir, "lldb.txt")), []byte("lldb.txt"))
-			compareGolden(t, filepath.Join(dir, "want-lldb.txt"), withoutPlaces(got, program))
+			want := filepath.Join(dir, "want-lldb.txt")
+			got = withoutPlaces(got, program)
+			if runtime.GOOS == "darwin" {
+				// Apple's LLDB names a different processor and formats
+				// its startup messages differently. Check every stop,
+				// stack frame and variable against the same transcript.
+				expected := lldbSession(t, readFile(t, want))
+				if actual := lldbSession(t, got); actual != expected {
+					t.Errorf("LLDB session:\n%s\nwant:\n%s", actual, expected)
+				}
+				return
+			}
+			compareGolden(t, want, got)
 		})
 	}
 	if !found {
 		t.Fatal("no program of testdata/debug has a file lldb.txt")
+	}
+}
+
+// lldbSession keeps the breakpoint hits, frames, printed values and exit
+// status. The command echo and process launch notices vary between LLDBs.
+func lldbSession(t *testing.T, transcript []byte) string {
+	t.Helper()
+	var session []string
+	var printing bool
+	for line := range strings.Lines(string(transcript)) {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "(lldb)") {
+			printing = strings.HasPrefix(line, "(lldb) frame variable")
+			continue
+		}
+		switch {
+		case strings.HasPrefix(line, "Process PID exited with status"):
+			session = append(session, line)
+		case strings.HasPrefix(line, "Process "):
+			continue
+		case printing && line != "", strings.Contains(line, "stop reason = breakpoint"), strings.HasPrefix(strings.TrimPrefix(line, "* "), "frame #"):
+			session = append(session, line)
+		}
+	}
+	if len(session) == 0 || !strings.HasPrefix(session[len(session)-1], "Process PID exited with status = 0 ") {
+		t.Fatalf("no successful exit in LLDB transcript:\n%s", transcript)
+	}
+	return strings.Join(session, "\n")
+}
+
+// TestLLDBSession checks that startup text can change but the live values,
+// breakpoint reasons and caller lines cannot.
+func TestLLDBSession(t *testing.T) {
+	transcript := readFile(t, filepath.Join(debugDir, "vars", "want-lldb.txt"))
+	want := lldbSession(t, transcript)
+	for _, tt := range []struct {
+		from, to string
+		same     bool
+	}{
+		{"(x86_64)", "(arm64)", true},
+		{"breakpoint 3.1", "breakpoint 3.2", false},
+		{"inner = 6", "inner = 7", false},
+		{"main.main at main.vare:78", "main.main at main.vare:79", false},
+		{"cap = 4", "cap = 2", false},
+	} {
+		got := bytes.ReplaceAll(transcript, []byte(tt.from), []byte(tt.to))
+		if bytes.Equal(got, transcript) || (lldbSession(t, got) == want) != tt.same {
+			t.Errorf("unexpected comparison after changing %q to %q", tt.from, tt.to)
+		}
 	}
 }
 
@@ -630,81 +730,148 @@ func TestDebugSameBytes(t *testing.T) {
 // main.vare, or the function of the package main, by its name in Varemara or in C.
 var debugPlace = regexp.MustCompile(`(?m)^(?:t?break |breakpoint set )(?:main\.vare:|--file main\.vare --line )(\d+)$|^(?:t?break |breakpoint set --name )(?:\*main_|main\.)(\w+(?:\.\w+)?)$`)
 
-// TestDebugMac: a program that is built through C for macOS has its debug
-// information in the directory PROGRAM.dSYM, where the debugger of that system looks
-// for it (SPEC §25.5). dwarfdump finds nothing wrong in it, and lldb, which starts no
-// program here, finds the places of gdb.txt and lldb.txt at the lines of the Varemara
+// TestMacDebugScopes checks what LLDB can read even without permission to
+// launch a process. Line 63 is inside the block of inner, line 73 outside.
+func TestMacDebugScopes(t *testing.T) {
+	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
+		t.Skip("this checks the native Apple silicon debugger")
+	}
+	dir := filepath.Join(debugDir, "vars")
+	program := testutil.BuildProgram(t, testutil.BuildCompiler(t), dir, "-debug", "-backend", "native")
+	lldb := needTool(t, "lldb")
+	for _, tt := range []struct {
+		line  string
+		inner bool
+	}{{"63", true}, {"73", false}} {
+		t.Run(tt.line, func(t *testing.T) {
+			query := "image lookup -v -f main.vare -l " + tt.line
+			out, err := testutil.Timed(t, 120, lldb, "--batch", "--no-lldbinit", "-o", query, program).CombinedOutput()
+			if err != nil {
+				t.Fatalf("lldb: %v\n%s", err, out)
+			}
+			seen := func(name, typ string) bool {
+				return bytes.Contains(out, fmt.Appendf(nil, "name = %q, type = %q", name, typ))
+			}
+			for _, v := range [][2]string{
+				{"total", "int"}, {"n", "int"}, {"label", "string"}, {"p", "main.Point"},
+				{"shape", "main.Shape"}, {"list", "[]int"}, {"dyn", "[dynamic]int"},
+				{"ages", "map[string]int"}, {"failed", "error"}, {"z", "complex128"},
+			} {
+				if !seen(v[0], v[1]) {
+					t.Errorf("missing %s of type %s in %s", v[0], v[1], out)
+				}
+			}
+			if seen("inner", "int") != tt.inner {
+				t.Errorf("wrong scope for inner at line %s:\n%s", tt.line, out)
+			}
+		})
+	}
+}
+
+// TestDebugMac checks embedded debug information and the PROGRAM.dSYM
+// bundle of an external link (SPEC §25.5). dwarfdump finds nothing wrong
+// in it, and lldb, without starting the program, finds the places of gdb.txt and lldb.txt at the lines of the Varemara
 // source: a line at itself, and a function between its head and its last line.
 func TestDebugMac(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skipf("the debug information of a program for macOS is read on a Mac, and this machine is %s", runtime.GOOS)
 	}
 	testutil.NeedRuntime(t)
-	testutil.NeedCC(t, "clang")
 	lldb, dwarfdump := needTool(t, "lldb"), needDwarfdump(t)
 	sources, err := filepath.Glob(filepath.Join(debugDir, "*", "main.vare"))
 	if err != nil || len(sources) == 0 {
 		t.Fatalf("no program in %s: %v", debugDir, err)
 	}
 	compiler := testutil.BuildCompiler(t)
-	for _, source := range sources {
-		dir := filepath.Dir(source)
-		t.Run(filepath.Base(dir), func(t *testing.T) {
-			t.Parallel()
-			program := testutil.BuildProgram(t, compiler, dir, "-debug", "-backend", "c", "-cc", "clang")
-			if out, err := testutil.Timed(t, 120, dwarfdump, "--verify", "--quiet", program+".dSYM").CombinedOutput(); err != nil {
-				t.Errorf("dwarfdump: %v\n%s", err, out)
+	for _, variant := range []struct {
+		name               string
+		flags              []string
+		throughC, external bool
+	}{
+		{"clang", []string{"-backend", "c", "-cc", "clang"}, true, true},
+		{"native", []string{"-backend", "native"}, false, false},
+		{"native-libc", []string{"-backend", "native", "-layer", "libc"}, false, true},
+	} {
+		t.Run(variant.name, func(t *testing.T) {
+			if !variant.throughC && !testutil.NativeHost() {
+				t.Skip("the native backend for macOS needs arm64")
 			}
-			heads := functionLines(readFile(t, source))
-			var commands string
-			for _, list := range []string{"gdb.txt", "lldb.txt"} {
-				if hasFile(t, dir, list) {
-					commands += string(readFile(t, filepath.Join(dir, list)))
-				}
+			if variant.external {
+				testutil.NeedCC(t, "clang")
 			}
-			places := debugPlace.FindAllStringSubmatch(commands, -1)
-			if len(places) == 0 {
-				t.Fatal("gdb.txt and lldb.txt name no line and no function")
-			}
-			args, wants := []string{"--batch", "--no-lldbinit"}, []functionLine(nil)
-			for _, place := range places {
-				ask, want := "--file main.vare --line "+place[1], functionLine{name: "line " + place[1]}
-				if name := place[2]; name != "" {
-					ask = "--name main_" + strings.ReplaceAll(name, ".", "_")
-					i := slices.IndexFunc(heads, func(h functionLine) bool { return h.name == name })
-					if i < 0 { // the function literal f.func1 is in f
-						outer, _, _ := strings.Cut(name, ".")
-						i = slices.IndexFunc(heads, func(h functionLine) bool { return h.name == outer })
+			for _, source := range sources {
+				dir := filepath.Dir(source)
+				t.Run(filepath.Base(dir), func(t *testing.T) {
+					t.Parallel()
+					program := testutil.BuildProgram(t, compiler, dir, append([]string{"-debug"}, variant.flags...)...)
+					symbols := program
+					if variant.external {
+						symbols += ".dSYM"
 					}
-					if i < 0 {
-						t.Fatalf("main.vare has no function %s", name)
-					}
-					want = heads[i]
-				} else {
-					line, err := strconv.Atoi(place[1])
-					if err != nil {
-						t.Fatal(err)
-					}
-					want.first, want.last = line, line
-				}
-				args, wants = append(args, "-o", "breakpoint set "+ask), append(wants, want)
-			}
-			out, err := testutil.Timed(t, 120, lldb, append(args, "-o", "breakpoint list", program)...).CombinedOutput()
-			if err != nil {
-				t.Fatalf("lldb: %v\n%s", err, out)
-			}
-			for i, want := range wants {
-				found := regexp.MustCompile(fmt.Sprintf("(?m)^  %d\\.\\d+: where = .*`.* at main\\.vare:(\\d+)", i+1)).FindAllSubmatch(out, -1)
-				if len(found) == 0 {
-					t.Errorf("breakpoint %d, %s: no place in main.vare\n%s", i+1, want.name, out)
-				}
-				for _, at := range found {
-					if line, err := strconv.Atoi(string(at[1])); err != nil || line < want.first || line > want.last {
-						t.Errorf("breakpoint %d, %s: at the line %s, want %d to %d\n%s", i+1, want.name, at[1], want.first, want.last, out)
-					}
-				}
+					debugMacBreakpoints(t, lldb, dwarfdump, source, program, symbols, variant.throughC)
+				})
 			}
 		})
+	}
+}
+
+func debugMacBreakpoints(t *testing.T, lldb, dwarfdump, source, program, symbols string, throughC bool) {
+	t.Helper()
+	dir := filepath.Dir(source)
+	if out, err := testutil.Timed(t, 120, dwarfdump, "--verify", "--quiet", symbols).CombinedOutput(); err != nil {
+		t.Errorf("dwarfdump: %v\n%s", err, out)
+	}
+	heads := functionLines(readFile(t, source))
+	var commands string
+	for _, list := range []string{"gdb.txt", "lldb.txt"} {
+		if hasFile(t, dir, list) {
+			commands += string(readFile(t, filepath.Join(dir, list)))
+		}
+	}
+	places := debugPlace.FindAllStringSubmatch(commands, -1)
+	if len(places) == 0 {
+		t.Fatal("gdb.txt and lldb.txt name no line and no function")
+	}
+	args, wants := []string{"--batch", "--no-lldbinit"}, []functionLine(nil)
+	for _, place := range places {
+		ask, want := "--file main.vare --line "+place[1], functionLine{name: "line " + place[1]}
+		if name := place[2]; name != "" {
+			ask = "--name main." + name
+			if throughC {
+				ask = "--name main_" + strings.ReplaceAll(name, ".", "_")
+			}
+			i := slices.IndexFunc(heads, func(h functionLine) bool { return h.name == name })
+			if i < 0 { // the function literal f.func1 is in f
+				outer, _, _ := strings.Cut(name, ".")
+				i = slices.IndexFunc(heads, func(h functionLine) bool { return h.name == outer })
+			}
+			if i < 0 {
+				t.Fatalf("main.vare has no function %s", name)
+			}
+			want = heads[i]
+		} else {
+			line, err := strconv.Atoi(place[1])
+			if err != nil {
+				t.Fatal(err)
+			}
+			want.first, want.last = line, line
+		}
+		args, wants = append(args, "-o", "breakpoint set "+ask), append(wants, want)
+	}
+	out, err := testutil.Timed(t, 120, lldb, append(args, "-o", "breakpoint list", program)...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("lldb: %v\n%s", err, out)
+	}
+	for i, want := range wants {
+		found := regexp.MustCompile(fmt.Sprintf("(?m)^  %d\\.\\d+: where = .*`.* at main\\.vare:(\\d+)", i+1)).FindAllSubmatch(out, -1)
+		if len(found) == 0 {
+			t.Errorf("breakpoint %d, %s: no place in main.vare\n%s", i+1, want.name, out)
+		}
+		for _, at := range found {
+			if line, err := strconv.Atoi(string(at[1])); err != nil || line < want.first || line > want.last {
+				t.Errorf("breakpoint %d, %s: at the line %s, want %d to %d\n%s", i+1, want.name, at[1], want.first, want.last, out)
+			}
+		}
 	}
 }
 

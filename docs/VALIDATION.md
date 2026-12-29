@@ -32,6 +32,13 @@ runs again. The runner checks the source tree again before recording overall suc
 An ordinary development step requires quick checks and focused regressions.
 A larger change can take hours even in affected mode. There is no time guarantee.
 
+On Apple silicon the symbol, variable scope and breakpoint tests run without
+launching a program in LLDB. With developer mode off, unattended runs skip
+the live debugger test. For a session with interactive authorization use
+`VAREMARA_TEST_LLDB=1 go test -race -count=1 -run '^TestDebugLLDB$' ./internal/e2e`.
+This lets LLDB ask macOS for permission to launch the program. Finish the
+authorization dialog before starting other checks that use `leaks`.
+
 ## How to read the results
 
 The private directory `$(git rev-parse --absolute-git-dir)/validation` contains

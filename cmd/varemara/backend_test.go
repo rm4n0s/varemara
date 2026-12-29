@@ -63,7 +63,7 @@ func needRun(t *testing.T, args []string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if opts.Backend == build.BackendNative {
+	if opts.Backend == build.BackendNative && !testutil.NativeHost() {
 		builtNative(t)
 	}
 	told := nativeHost() && !testutil.Native()
