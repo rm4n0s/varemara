@@ -9,6 +9,7 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/build"
+	"github.com/rm4n0s/varemara/internal/hosttest"
 )
 
 // TestChecksRemoved: SP-5, a build without the checks of the bounds is refused for a
@@ -108,6 +109,10 @@ func TestHandlerNeeded(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			opts := tt.opts
+			// The native validator accepts only Linux x86-64 programs.
+			if opts.Checked && !hosttest.RunsLinuxAMD64() {
+				opts.Backend = build.BackendC
+			}
 			opts.Dir = dir
 			if got := check(t, opts); got != tt.want {
 				t.Errorf("got %q, want %q", got, tt.want)
