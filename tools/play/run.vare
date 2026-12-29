@@ -58,7 +58,16 @@ func (c *config) run(source string) runAnswer {
 	}
 	defer removeDir(dir)
 	program := filepath.JoinIn(context.allocator, dir, "program")
-	if answer.Diagnostics = c.build(dir, "-o", program); len(answer.Diagnostics) > 0 {
+	host, _ := load.ParseTarget("")
+	if host.System == "darwin" && host.Processor == "arm64" {
+		// Use a program whose initial address space matches the shell's.
+		// A standalone executable can start with much less mapped,
+		// leaving the difference available above the allowance.
+		answer.Diagnostics = c.build(dir, "-backend", "native", "-layer", "libc", "-o", program)
+	} else {
+		answer.Diagnostics = c.build(dir, "-o", program)
+	}
+	if len(answer.Diagnostics) > 0 {
 		return answer
 	}
 	// Darwin maps the shared cache before the program starts. Its address
@@ -66,7 +75,6 @@ func (c *config) run(source string) runAnswer {
 	// KiB as scripts/portable.sh does. Start the program only when the
 	// shell has set both limits.
 	memory := strconv.Itoa(c.memoryKB)
-	host, _ := load.ParseTarget("")
 	if host.System == "darwin" {
 		memory = strings.Concat(context.allocator, "base=$(/bin/ps -o vsz= -p $$) && ulimit -v \"$((base + ", memory, "))\"")
 	} else {
