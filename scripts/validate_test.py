@@ -43,6 +43,17 @@ class Validation(unittest.TestCase):
                 jobs = v.plan("milestone", None, files, set(files), {"target": target + "\nother"}, "rev")
                 self.assertEqual([j.cmd for j in jobs if j.name == "coverage/std/time"], [base + extra])
 
+    def test_batch_selection(self):
+        # The matrix file has one list of variants and exclusions for a batch.
+        same = ("native", "clang", "clang-sanitize")
+        jobs = [v.Job(name, ["go", "test"], name, "package", variants, exclude)
+                for name, variants, exclude in [
+                    ("time", ("native", "wasm", "clang"), ()),
+                    ("play", same, ()), ("routes", same, ()),
+                    ("other", same, ("linux/arm64",))]]
+        batches = [[j.name for j in batch] for batch in v.chunks(jobs, 80)]
+        self.assertEqual(batches, [["time"], ["play", "routes"], ["other"]])
+
     def test_scope(self):
         groups = {("package", n): n for n in ("std/time", "std/net/http")}
         files = {"std/time/time_test.vare": 1, "std/net/http/fs_test.vare": 1, "go.mod": 1}

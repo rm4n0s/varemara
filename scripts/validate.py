@@ -301,7 +301,8 @@ def chunks(jobs, size):
         first = jobs.pop(0)
         batch = [first]
         if first.group:
-            while jobs and len(batch) < size and jobs[0].group == first.group:
+            while (jobs and len(batch) < size and jobs[0].group == first.group
+                   and jobs[0].variants == first.variants and jobs[0].exclude == first.exclude):
                 batch.append(jobs.pop(0))
         yield batch
 
