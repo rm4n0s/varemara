@@ -1,6 +1,7 @@
 package native
 
 import (
+	"encoding/binary"
 	"math"
 	"runtime"
 	"strings"
@@ -264,6 +265,10 @@ func (l *linker) number(p *lower.Program) {
 			l.ids[f] = l.imported(f.Module, f.Extern)
 			continue
 		}
+		if l.darwin && !l.unit {
+			l.ids[f] = l.imported("libSystem.B.dylib", f.Extern)
+			continue
+		}
 		// Two packages may declare the same function.
 		if id, known := l.names[f.Extern]; known {
 			l.ids[f] = id
@@ -512,6 +517,9 @@ func (l *linker) resolve(entry string, exe obj.ExeOptions) error {
 			if !s.defined {
 				return errors.New(TagUndefinedSymbol, "nothing defines a symbol that the program needs", "symbol", s.name)
 			}
+			if exe.Darwin && f.Kind == fix.Abs64 {
+				l.img.Rebases = append(l.img.Rebases, obj.Address{Section: obj.Section(section), Offset: f.at + uint64(f.Offset)})
+			}
 			place := layout.Addr(obj.Section(section), f.at+uint64(f.Offset))
 			if !f.Apply(data[f.at:], place, layout.Addr(s.section, s.offset)) {
 				if f.Kind == fix.Abs32 && l.windows {
@@ -527,6 +535,16 @@ func (l *linker) resolve(entry string, exe obj.ExeOptions) error {
 	}
 	for _, i := range l.imports {
 		if i.at == 0 {
+			continue
+		}
+		if exe.Darwin {
+			// adrp x16, page; ldr x16, [x16, offset]; br x16.
+			slot := layout.MacImport(i.number)
+			page := fix.Fixup{Kind: fix.Page21}
+			if !page.Apply(l.img.Text[i.at:], layout.Addr(obj.Text, i.at), slot) {
+				return errors.New(TagImageTooLarge, "an import address is out of reach of arm64", "symbol", i.name)
+			}
+			binary.LittleEndian.PutUint32(l.img.Text[i.at+4:], 0xf9400210|uint32((slot&4095)/8)<<10)
 			continue
 		}
 		word := fix.Fixup{Kind: fix.Rel32, Addend: -4}

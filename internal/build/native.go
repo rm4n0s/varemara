@@ -7,7 +7,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -32,12 +31,12 @@ const nativeEntry = "_start"
 // programs for (SPEC P25), and the one that it is the default backend for.
 const nativeTarget = "linux/amd64"
 
-// macTarget uses Apple's linker for arm64 object files.
+// macTarget is the native Apple silicon target.
 const macTarget = "darwin/arm64"
 
 // hasNative reports whether the native backend writes programs for the target.
 func hasNative(target string) bool {
-	return target == macTarget && runtime.GOOS == "darwin" || target == nativeTarget || target == crossTarget || target == riscvTarget || target == windowsTarget
+	return target == macTarget || target == nativeTarget || target == crossTarget || target == riscvTarget || target == windowsTarget
 }
 
 // The files of the layer of system calls in assembly that not every program has, by
@@ -72,10 +71,13 @@ const signalSymbol = "runtime_osSigAction"
 func buildNative(opts Options, pkgs []*Package, prog *lower.Program, added libraryObjects, ask *stackAsk, res *Result) error {
 	opts.Timings.start(StageGenerate)
 	entry, exe := nativeEntry, obj.ExeOptions{}
+	if targetOf(opts.Target, "").String() == macTarget {
+		entry, exe = "vr_mac_start", obj.ExeOptions{Darwin: true, MinOS: macVersion(opts.MinOS)}
+	}
 	if targetOf(opts.Target, "").System == systemWindows {
 		entry, exe = windowsEntry, obj.ExeOptions{Windows: true, Stack: windowsStack}
 	}
-	img, err := native.Compile(prog, native.Objects{Runtime: append(added.runtime, added.calls...), Program: assembly(pkgs)}, native.Options{ARM64: opts.arm64(), RISCV64: opts.riscv64(), Windows: exe.Windows, Entry: entry, Exe: exe, CPU: opts.CPU, NeedCPU: true, Checked: opts.Checked, Rules: opts.Rules, Facts: ask.native(), Debug: debugOf(opts, pkgs, res.Set), Linking: func() { opts.Timings.start(StageLink) }})
+	img, err := native.Compile(prog, native.Objects{Runtime: append(added.runtime, added.calls...), Program: assembly(pkgs)}, native.Options{ARM64: opts.arm64(), RISCV64: opts.riscv64(), Windows: exe.Windows, Darwin: exe.Darwin, Entry: entry, Exe: exe, CPU: opts.CPU, NeedCPU: true, Checked: opts.Checked, Rules: opts.Rules, Facts: ask.native(), Debug: debugOf(opts, pkgs, res.Set), Linking: func() { opts.Timings.start(StageLink) }})
 	if err != nil || ask.nativeDone(res) {
 		return err
 	}
@@ -292,6 +294,9 @@ func runtimeObjects(c *Config, target Target, threads, signals bool, res *Result
 	}
 	if target.System == systemWindows {
 		names = []string{startFileWindows}
+	}
+	if target.String() == macTarget {
+		names = []string{"start_libc_darwin_arm64.s"}
 	}
 	var objects []*asm.Object
 	for _, name := range names {

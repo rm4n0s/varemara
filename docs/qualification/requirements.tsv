@@ -3498,7 +3498,7 @@ VR-3330	14.3	front	in force	data in a section of code has an `.align 4` behind i
 VR-3331	14.3	front	in force	In a section of code `.align` puts zeros up to a multiple of 4 and `nop` from there on.
 VR-3332	14.3	front	in force	There is no `.code32`.
 VR-3333	23.2	front	in force	`SYS_renameat` is the number of `renameat2` there, which does the same when its fifth argument is 0, as the layer gives it.
-VR-3334	16.4	native-arm64	in force	The segments of an executable for arm64 lie on pages of 64 KB in memory, since a kernel for that processor may have pages of 4, 16 or 64 KB; in the file they follow each other without the gaps.
+VR-3334	16.4	native-arm64	in force	The segments of a Linux executable for arm64 lie on pages of 64 KB in memory, since a kernel for that processor may have pages of 4, 16 or 64 KB; in the file they follow each other without the gaps.
 VR-3335	16.4	native-arm64	in force	`-target linux/arm64 -backend native`, on any machine.
 VR-3336	16.4	native-arm64	in force	**On arm64** the code is made in the same way with the registers of that processor: a value is worked out in `x0`, or in `d0` for a float, with `x1`, `x2` and `d1` beside it, and the variables lie above `x29`.
 VR-3337	16.4	native-arm64	in force	The calling convention is Arm's (AAPCS64): `x0` to `x7` and `d0` to `d7`, and 8 bytes on the stack for each argument behind them on Linux. On Apple arm64 a fixed stack argument takes its own size at its natural alignment. Arguments after the `...` of a C function start at the next multiple of eight on the stack, one eight-byte slot each (§14.1). The caller extends integers narrower than 32 bits in registers and leaves `x18` to the system. The address for a large result is the second argument here too, and not `x8`: no function of Varemara returns a struct as C does.
@@ -3625,3 +3625,6 @@ VR-3457	23.5	native-windows	in force	the 200 of `testdata/smith` in the tests, a
 VR-3458	16.4	front	in force	it reads its addresses from a program of Linux.
 VR-3459	23.3	native-windows	in force	for one of the native backend the linker gets a list of the names.
 VR-3460	22.2	front	in force	A rule marked `native-windows` needs evidence in that column or a reason in `open.tsv`.
+VR-3461	16.4	native-arm64	in force	**On Apple silicon** (`darwin/arm64`) a native build without C writes the Mach-O executable and its ad hoc signature without an external tool.
+VR-3462	16.4	native-arm64	in force	The loader starts it at `LC_MAIN` and resolves libSystem functions and absolute pointers from the bind and rebase streams of `LC_DYLD_INFO_ONLY`.
+VR-3463	16.4	native-arm64	in force	The identifier and `LC_UUID` come from the SHA-256 of the unsigned file with a zero UUID, and the signature covers each 4096-byte page of the file before the signature, including the final UUID.

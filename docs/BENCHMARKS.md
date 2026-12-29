@@ -278,3 +278,15 @@ Before step 63.5, `archive/zip` had more than 400,000 routes, with the search of
 | `net/http` | 181, 103, 1682 | 5, 25, 11817 | 135,386 | 13,813 | 88 | 148 MB | 25253 lines | 162 s | 3.5 GB |
 
 `net/http` keeps more than the 2,546 routes that 63.9 foresaw. Thirteen of its searches had stopped at the limit among the routes that are gone; all of them come to their end now, and find routes to outcomes that the source names, half of them through 28 functions or more. Its 43 calls that nothing is known to stand behind make the count of the outcomes partial still. What its tests ran behind a call of what is passed in is in the report for 23 such calls, and in no count.
+
+## Building hello on Apple silicon (step 51.2)
+
+On 2026-12-29 on an Apple M6 with macOS 27.2 and Apple clang 21.0.0, I timed a prebuilt compiler building `testdata/run/3.4-hello` with `-no-cache` and default debug information. Each row gives wall time from process start to exit. The three commands ran in rotation, once to warm up and then eleven times each. All 36 programs printed `hello`. Each command produced the same bytes across all twelve builds.
+
+| Additional flags | Median | Range |
+|---|---:|---:|
+| `-backend native` | 27.15 ms | 26.62–28.14 ms |
+| `-backend native -layer libc -cc clang` | 77.46 ms | 76.19–79.34 ms |
+| `-backend c -cc clang` | 92.55 ms | 91.07–95.11 ms |
+
+The first two rows use the same code generator. The first writes the executable and its signature directly. The second runs Apple's linker through clang and creates a debug bundle.

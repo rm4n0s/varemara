@@ -52,7 +52,8 @@ type Image struct {
 	Symbols []Symbol
 	Debug   *dwarf.Program // what a debugger is told of the code (SPEC §25.5); or nil for none
 
-	Imports []Import // what the program takes from the libraries of Windows
+	Imports []Import  // libraries of Windows or libSystem on macOS
+	Rebases []Address // pointers for the macOS loader to adjust when the image moves
 }
 
 // DefaultBase is the address of the first byte of an executable when the
@@ -63,6 +64,8 @@ const DefaultBase = 0x400000
 type ExeOptions struct {
 	Base uint64 // the address of the first byte of the file, a multiple of PageSize; 0 is DefaultBase, and WindowsBase for Windows
 
+	Darwin  bool   // Mach-O executable for Apple arm64
+	MinOS   uint32 // deployment version in Mach-O format, zero for the oldest supported
 	Windows bool   // the executable is one for Windows (WritePE)
 	Stack   uint64 // for Windows: how much of the address space the stack of each thread gets
 }
@@ -82,7 +85,7 @@ type Layout struct {
 	start [4]uint64
 	file  [4]uint64
 	size  [4]uint64
-	// For Windows, the start of the table of the imports, from the base (pe_exe.go).
+	// Start of the import address table on Windows or macOS, from the base.
 	imports uint64
 }
 
@@ -92,6 +95,10 @@ type Layout struct {
 func LayoutOf(img *Image, opts ExeOptions) Layout {
 	l := Layout{base: opts.Base}
 	l.size = [4]uint64{uint64(len(img.Text)), uint64(len(img.ROData)), uint64(len(img.Data)), img.BSS}
+	if opts.Darwin {
+		l.forMac(img)
+		return l
+	}
 	if opts.Windows {
 		l.forWindows()
 		return l
@@ -123,7 +130,7 @@ func pages(n uint64) uint64 { return roundUp(n, PageSize) }
 
 func roundUp(n, to uint64) uint64 { return (n + to - 1) / to * to }
 
-// WriteExecutable writes the image as a static executable of Linux on
+// WriteExecutable writes a Mach-O executable on macOS or a static executable of Linux on
 // its processor (SPEC §16.4): an ELF file with a segment for the code, one for the
 // data that nothing writes and one for the rest, one more that points at the
 // notes when there are some, the names of the symbols for a debugger, and what
@@ -132,6 +139,9 @@ func roundUp(n, to uint64) uint64 { return (n + to - 1) / to * to }
 //
 // It fails with the tag ExeWriteFailed when w does.
 func WriteExecutable(w io.Writer, img *Image, opts ExeOptions) error {
+	if opts.Darwin {
+		return writeMac(w, img, opts)
+	}
 	l := LayoutOf(img, opts)
 	var f fileWriter
 	var debug []dwarf.Section

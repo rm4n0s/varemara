@@ -10,3 +10,11 @@ const (
 	ucSP    = 16 + 7*8
 	ucAside = 16 + 11*8
 )
+
+// The sizes and detach state from pthread.h, checked through C.
+const (
+	pthreadMutexSize      = 64
+	pthreadCondSize       = 48
+	pthreadAttrSize       = 64
+	pthreadCreateDetached = 2
+)

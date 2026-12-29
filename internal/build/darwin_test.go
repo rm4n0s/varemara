@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -510,6 +511,113 @@ int32_t packed(int32_t a, int32_t b, int32_t c, int32_t d, int32_t e, int32_t f,
 			out, err := hosttest.Timed(t, 30, opts.Output).CombinedOutput()
 			if err != nil || string(out) != "1\n1\n" {
 				t.Fatalf("Apple arm64 calls gave %q, %v", out, err)
+			}
+		})
+	}
+}
+
+// TestDarwinStandalone exercises the cross build without a compiler or
+// linker, then asks macOS to validate and run the same bytes when possible.
+// covers native-arm64: VR-3461 VR-3462
+func TestDarwinStandalone(t *testing.T) {
+	for _, tt := range []struct {
+		name, dir, minOS, wantVersion string
+		debug                         bool
+	}{
+		{"plain", "3.4-hello", "", "12.0", false},
+		{"thread entry", "9.4-counter", "12.1.2", "12.1", true},
+		{"indirect calls", "40.5-call-many", "", "12.0", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := filepath.Join("../../testdata/run", tt.dir)
+			opts := Options{Dir: dir, Backend: BackendNative, Target: macTarget, CC: filepath.Join(t.TempDir(), "missing-cc"), Debug: tt.debug, MinOS: tt.minOS}
+			var first []byte
+			for i := range 2 {
+				opts.Output = filepath.Join(t.TempDir(), fmt.Sprintf("exe-%d", i))
+				opts.Keep = t.TempDir()
+				res, err := Build(opts)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if res.Diags.Len() > 0 {
+					t.Fatal(res.Diags.List())
+				}
+				data, err := os.ReadFile(opts.Output)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if i != 0 && !bytes.Equal(first, data) {
+					t.Fatal("different bytes in two directories")
+				}
+				first = data
+				for _, file := range []string{"program.o", "start.c", "threads.c"} {
+					if _, err := os.Stat(filepath.Join(opts.Keep, file)); !os.IsNotExist(err) {
+						t.Errorf("unexpected %s (%v)", file, err)
+					}
+				}
+			}
+			if got := minimumOS(t, opts.Output); got != tt.wantVersion {
+				t.Errorf("minimum macOS %s, want %s", got, tt.wantVersion)
+			}
+			f, err := macho.NewFile(bytes.NewReader(first))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := f.Section("__debug_info") != nil; got != tt.debug {
+				t.Errorf("debug info present %v, want %v", got, tt.debug)
+			}
+			libs, err := f.ImportedLibraries()
+			if err != nil || !slices.Equal(libs, []string{"/usr/lib/libSystem.B.dylib"}) {
+				t.Fatalf("libraries %v, %v", libs, err)
+			}
+			if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
+				return
+			}
+			if out, err := hosttest.Timed(t, 30, "codesign", "-v", opts.Output).CombinedOutput(); err != nil {
+				t.Fatalf("codesign: %v, %s", err, out)
+			}
+			want, err := os.ReadFile(filepath.Join(dir, "want.txt"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if out, err := hosttest.Timed(t, 60, opts.Output).CombinedOutput(); err != nil || !bytes.Equal(out, want) {
+				t.Fatalf("program: %v, %q, want %q", err, out, want)
+			}
+		})
+	}
+}
+
+// TestMacPthreadSizes checks both SDK architectures without having to
+// execute an Intel binary on Apple silicon or the reverse.
+func TestMacPthreadSizes(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("requires the macOS SDK")
+	}
+	needCC(t, "clang")
+	for _, arch := range []string{"arm64", "amd64"} {
+		t.Run(arch, func(t *testing.T) {
+			data, err := os.ReadFile("../../std/runtime/types_darwin_" + arch + ".vare")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var source strings.Builder
+			source.WriteString("#include <pthread.h>\n")
+			for _, tt := range []struct{ constant, expr string }{
+				{"pthreadMutexSize", "sizeof(pthread_mutex_t)"},
+				{"pthreadCondSize", "sizeof(pthread_cond_t)"},
+				{"pthreadAttrSize", "sizeof(pthread_attr_t)"},
+				{"pthreadCreateDetached", "PTHREAD_CREATE_DETACHED"},
+			} {
+				value := regexp.MustCompile("(?m)^\\s*" + tt.constant + "\\s*=\\s*([0-9]+)$").FindSubmatch(data)
+				if value == nil {
+					t.Fatalf("missing constant %s", tt.constant)
+				}
+				fmt.Fprintf(&source, "_Static_assert(%s == %s, %q);\n", tt.expr, value[1], tt.constant)
+			}
+			cmd := hosttest.Timed(t, 30, "clang", "-arch", machArch[arch], "-std=c11", "-x", "c", "-fsyntax-only", "-")
+			cmd.Stdin = strings.NewReader(source.String())
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("sizes: %v, %s", err, out)
 			}
 		})
 	}

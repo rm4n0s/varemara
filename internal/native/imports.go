@@ -7,8 +7,8 @@ import (
 	"github.com/rm4n0s/varemara/internal/obj"
 )
 
-// The functions that a program for Windows takes from the libraries of the system
-// (//vare:import, SPEC §14.6), in an executable that the compiler writes itself. The system
+// The functions of Windows DLLs (//vare:import, SPEC §14.6) or libSystem
+// on macOS, in an executable that the compiler writes itself. The system
 // writes the address of each into a word of the program. A call goes to an instruction
 // that jumps where the word says, as in a program that a linker made, so the code of a
 // call is the same as for any other function, and so is the address of the function.
@@ -52,6 +52,12 @@ func (l *linker) importAll() {
 		}
 		return strings.Compare(a.name, b.name)
 	})
+	jump := jumpIndirect
+	if l.darwin {
+		// adrp x16; ldr x16; br x16. resolve fills in the page
+		// and the load once it knows the address of the table.
+		jump = []byte{0x10, 0, 0, 0x90, 0, 0, 0, 0, 0, 2, 0x1f, 0xd6}
+	}
 	for n := range l.imports {
 		i := &l.imports[n]
 		if l.symbols[i.id].defined {
@@ -68,8 +74,8 @@ func (l *linker) importAll() {
 			l.img.Text = append(l.img.Text, l.filler())
 		}
 		i.at = uint64(len(l.img.Text))
-		l.img.Text = append(l.img.Text, jumpIndirect...)
+		l.img.Text = append(l.img.Text, jump...)
 		s := &l.symbols[i.id]
-		s.section, s.offset, s.size, s.defined = obj.Text, i.at, uint64(len(jumpIndirect)), true
+		s.section, s.offset, s.size, s.defined = obj.Text, i.at, uint64(len(jump)), true
 	}
 }

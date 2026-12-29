@@ -641,11 +641,11 @@ One reason was wrong until 2026-12-24: `internal/native/amd64/gen.go#294` (a pla
 | `internal/native/amd64/vex.go#125` | `0 to 1` | A symbol has no registers beside it, or in 32-bit code ones below 8, whose fourth bit is 0 |
 | `internal/native/native.go#6` | `0 to 1` | GOMAXPROCS(1) returns the same number; the compiler works on one processor from then on, and what it writes does not depend on that |
 | `internal/native/native.go#12` | `0 to 1` | The generator writes no function there, only its buffer is used |
-| `internal/native/native.go#135` | `returns zero values` | The values are the zero values already |
-| `internal/native/native.go#141` | `without the statement` | The sections in front are only for an image, whose .text and .rodata start on a page |
-| `internal/native/native.go#223` | `1 to 0` | Every type has an alignment of 1 or more |
-| `internal/native/native.go#264` | `the condition is false` | A start value that is nil has nothing to write |
-| `internal/native/native.go#266` | `without the statement` | A start value that is nil has nothing to write |
+| `internal/native/native.go#140` | `returns zero values` | The values are the zero values already |
+| `internal/native/native.go#146` | `without the statement` | The sections in front are only for an image, whose .text and .rodata start on a page |
+| `internal/native/native.go#228` | `1 to 0` | Every type has an alignment of 1 or more |
+| `internal/native/native.go#269` | `the condition is false` | A start value that is nil has nothing to write |
+| `internal/native/native.go#271` | `without the statement` | A start value that is nil has nothing to write |
 | `internal/native/object.go#7` | `the condition is false` | Without an entry the code that asks the processor is always the same, and it has no mistake |
 | `internal/native/object.go#9` | `returns zero values` | Without an entry the code that asks the processor is always the same, and it has no mistake |
 | `internal/native/object.go#101` | `the condition is true` | A symbol of no section has the number -1 in both, no offset and no size |
@@ -660,8 +660,8 @@ One reason was wrong until 2026-12-24: `internal/native/amd64/gen.go#294` (a pla
 | `internal/obj/elf.go#54` | `the condition is true` | The places in a file only grow, so there are 0 or more bytes to add, and 0 bytes change nothing |
 | `internal/obj/elf.go#57` | `> to >=` | When nothing is missing, 0 bytes are added |
 | `internal/obj/elf.go#91` | `0 to 1` | The number of segments is 0 in an object file and 4 or 5 in an executable, never 1 |
-| `internal/obj/exe.go#61` | `0 to 1` | A note of ELF has a head of 12 bytes: the notes of a program are never one byte long |
-| `internal/obj/exe.go#89` | `0 to 1` | A note of ELF has a head of 12 bytes: the notes of a program are never one byte long |
+| `internal/obj/exe.go#68` | `0 to 1` | A note of ELF has a head of 12 bytes: the notes of a program are never one byte long |
+| `internal/obj/exe.go#96` | `0 to 1` | A note of ELF has a head of 12 bytes: the notes of a program are never one byte long |
 | `internal/obj/pe_exe.go#15` | `0x0002 to 3` | The bit that it adds is set beside it, by `imageFileRelocsStripped` |
 | `internal/obj/pe_exe.go#17` | `0x0020 to 33` | The bit that it adds is set beside it, by `imageFileRelocsStripped` |
 | `internal/obj/pe_exe.go#72` | `0 to 1` | The size of the lists is only read when there is an import |

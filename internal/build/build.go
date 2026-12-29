@@ -190,6 +190,7 @@ func Build(opts Options) (*Result, error) {
 		}
 	}
 	isWindows := target.System == systemWindows
+	macNative := isNative && target.String() == macTarget
 	if isNative && isWindows {
 		if err := opts.checkNativeWindows(); err != nil {
 			return res, err
@@ -208,22 +209,22 @@ func Build(opts Options) (*Result, error) {
 		if opts.Loader.Layer == "" {
 			opts.Loader.Layer = LayerSys
 		}
-		if opts.Lib != "" || isMac(target) {
+		if opts.Lib != "" {
 			opts.Loader.Layer = LayerLibc // the C compiler makes it, for a program that has a C library
 		}
 	}
 	if target.isWasm() && opts.Lib == LibStatic {
 		return res, errors.New(TagNotImplemented, "a library for WebAssembly is a module: -lib shared builds one", "target", opts.Target, "lib", opts.Lib)
 	}
-	// Whether the C compiler links the program whatever is in it. Windows has the layer
-	// of the C library alone, which only says so when it is asked for.
+	// On Windows and macOS the runtime always uses the system library.
+	// Only an explicit -layer libc or a library build forces external linking.
 	overC := opts.Loader.Layer == LayerLibc
-	if isWindows {
+	if isWindows || isMac(target) {
 		opts.Loader.Layer = LayerLibc
 	}
 	freestanding := opts.Target == TargetFreestanding
 	_, cross := crossBuilds[target.String()]
-	if host := hostTarget(); !target.ofHost() && !freestanding && !target.isWasm() && !cross && !isWindows {
+	if host := hostTarget(); !target.ofHost() && !freestanding && !target.isWasm() && !cross && !isWindows && !macNative {
 		return res, errors.New(TagNotImplemented, "this version builds programs for the machine of the compiler, "+nativeTarget+", "+crossTarget+", "+riscvTarget+", "+windowsTarget+", "+TargetWasi+", "+TargetPage+" and "+TargetFreestanding+" alone", "target", opts.Target, "host", host)
 	}
 	if isWindows && (opts.Sanitize || opts.Threads) {
@@ -275,7 +276,7 @@ func Build(opts Options) (*Result, error) {
 		if withC, err = usesC(pkgs); err != nil {
 			return res, err
 		}
-		if withC && !isWindows {
+		if withC && !isWindows && !isMac(target) {
 			opts.Loader.Layer = LayerLibc
 			res.Set, res.Diags = source.NewSet(), &source.Diagnostics{}
 			if opts.made != nil {
@@ -321,6 +322,7 @@ func Build(opts Options) (*Result, error) {
 		lowered[i] = lower.Package{Path: p.Path, Result: p.Result, Assembled: p.Assembled()}
 	}
 	lowerOpts := lower.Options{Rules: opts.Rules, NoBoundsCheck: opts.NoBoundsCheck, NoFate: opts.NoFate, Freestanding: freestanding, Library: opts.Lib != "", Files: fileNames(pkgs, res.Set)}
+	lowerOpts.DarwinThreads = macNative && !withC
 	lowerOpts.Sizes = opts.Loader.target(opts.Test).Sizes()
 	// What the C compilers do with a sum of two vectors of signed numbers
 	// depends on -fwrapv, which strict C is built without: there an operation

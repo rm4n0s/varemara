@@ -256,3 +256,20 @@ const TagSymbolsFailed = "SymbolsFailed"
 // TagMinOSRefused is the tag of the error of Build for a -min-os that is no
 // version of macOS from 12 on, or that stands with another target.
 const TagMinOSRefused = "MinOSRefused"
+
+// macVersion packs the components already validated by systemFlags into
+// the major, minor and patch fields of LC_BUILD_VERSION.
+func macVersion(version string) uint32 {
+	if version == "" {
+		return oldestMacOS << 16
+	}
+	var value uint32
+	for i, part := range strings.Split(version, ".") {
+		var n uint32
+		for _, digit := range part {
+			n = n*10 + uint32(digit-'0')
+		}
+		value |= n << (16 - 8*i)
+	}
+	return value
+}

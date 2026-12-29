@@ -74,7 +74,7 @@ var knownTargets = []struct {
 	{"linux/arm64", true, []string{"aarch64-linux-gnu-gcc with -cc", "clang with -sysroot"}, "clang, or a cross compiler (aarch64-linux-gnu-gcc) for a build through C"},
 	{"android/arm64", false, nil, "the NDK (ANDROID_NDK_HOME)"},
 	{"android/amd64", false, nil, "the NDK (ANDROID_NDK_HOME)"},
-	{macTarget, runtime.GOOS == "darwin", nil, "a Mac with Apple's clang"},
+	{macTarget, true, nil, "a Mac with Apple's clang"},
 	{"darwin/amd64", false, nil, "a Mac with Apple's clang"},
 	{"ios/arm64", false, nil, "a Mac with Xcode"},
 	{"ios-simulator/arm64", false, nil, "a Mac with Xcode"},

@@ -99,9 +99,5 @@ func TestStamp(t *testing.T) {
 }
 
 func wantNativeTargets() string {
-	mac := ""
-	if runtime.GOOS == "darwin" {
-		mac = "darwin/arm64, "
-	}
-	return "linux/amd64, linux/arm64, " + mac + "windows/amd64, linux/riscv64, freestanding/amd64"
+	return "linux/amd64, linux/arm64, darwin/arm64, windows/amd64, linux/riscv64, freestanding/amd64"
 }

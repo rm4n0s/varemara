@@ -29,6 +29,10 @@ type Package struct {
 
 // Options change what the lowering writes.
 type Options struct {
+	// DarwinThreads uses the Apple pthread entry in the runtime instead
+	// of threads.c when the compiler writes the executable.
+	DarwinThreads bool
+
 	NoBoundsCheck bool // leave out the checks of indexes and of slice bounds (SPEC §11.5)
 
 	// Sizes says how large a word of the target is: 64 bits when it is left out.
@@ -950,6 +954,18 @@ func (l *lowerer) lowerBody(fn *Func, d *funcBody) {
 // start: it is made because something uses it.
 func (l *lowerer) reach(fn *Func) *Func {
 	d := l.decls[fn]
+	if l.opts.DarwinThreads && d != nil && d.pkg.Path == RuntimePath {
+		// Select the three functions otherwise supplied through threads.c.
+		// runtimeFunc checks the replacement signatures before the call.
+		switch fn.Symbol {
+		case "runtime_osThreadStart":
+			return l.runtimeFunc("macThreadStart", BoolType, RawPtr)
+		case "runtime_osMutexSize":
+			return l.runtimeFunc("macMutexSize", l.UintType)
+		case "runtime_osCondSize":
+			return l.runtimeFunc("macCondSize", l.UintType)
+		}
+	}
 	if d == nil || d.reached {
 		return fn
 	}
@@ -1640,8 +1656,8 @@ func (l *lowerer) start() {
 	run.Body = append(run.Body, &Return{At: run.Pos})
 }
 
-// threadEntry is the name in C of the function that a thread of a freestanding
-// program starts in (std/runtime/thread_freestanding.vare). It is a part of
+// threadEntry is the name in C of the thread entry in a freestanding
+// program or a Mac executable linked by the compiler. It is a part of
 // the program when the program starts threads, and then the start names it.
 const threadEntry = "vr_thread_entry"
 

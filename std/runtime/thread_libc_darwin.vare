@@ -1,0 +1,53 @@
+package runtime
+
+import "unsafe"
+
+// pthread_attr_t is opaque and aligned like a word.
+type threadAttr [pthreadAttrSize / 8]uint64
+
+//vare:extern pthread_attr_init
+//vare:stack 512
+func pthreadAttrInit(attr *threadAttr) int32
+
+//vare:extern pthread_attr_setstacksize
+//vare:stack 512
+func pthreadAttrStack(attr *threadAttr, size uintptr) int32
+
+//vare:extern pthread_attr_setdetachstate
+//vare:stack 512
+func pthreadAttrDetach(attr *threadAttr, state int32) int32
+
+//vare:extern pthread_attr_destroy
+//vare:stack 512
+func pthreadAttrDestroy(attr *threadAttr) int32
+
+//vare:extern pthread_create
+//vare:stack 2048
+func pthreadCreate(thread *uintptr, attr *threadAttr, start, arg unsafe.Pointer) int32
+
+// The exported function starts with an empty context, as pthread_create
+// passes only the argument. threadMain initializes the thread's context.
+//
+//vare:export vr_thread_entry
+func threadEntry(arg unsafe.Pointer) unsafe.Pointer {
+	threadMain(arg)
+	return nil
+}
+
+// macThreadStart requests the same eight MiB as threads.c. The macOS
+// default for a worker is only 512 KiB.
+func macThreadStart(arg unsafe.Pointer) bool {
+	var attr threadAttr
+	if pthreadAttrInit(&attr) != 0 {
+		return false
+	}
+	var thread uintptr
+	ok := pthreadAttrStack(&attr, 8<<20) == 0 &&
+		pthreadAttrDetach(&attr, pthreadCreateDetached) == 0 &&
+		pthreadCreate(&thread, &attr, unsafe.FuncAddr(threadEntry), arg) == 0
+	pthreadAttrDestroy(&attr)
+	return ok
+}
+
+func macMutexSize() uintptr { return pthreadMutexSize }
+func macCondSize() uintptr  { return pthreadCondSize }
