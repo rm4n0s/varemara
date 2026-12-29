@@ -7172,3 +7172,12 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Changes** Formatted the three files. Quick validation now runs `varemara fmt -l` on changed Varemara files in the same roots as the repository formatting test. Deleted files and intentionally invalid diagnostic fixtures are excluded. The full formatting test remains unchanged.
 - **Checks** All 15 quick groups passed. The new formatting command ran first on the three changed files. All 14 scheduler tests passed and the repository-wide `TestFmtOfTheRepository` passed separately under the race detector. No tests ported.
 - **Proof** None required.
+
+## M49 fix · Exercise unlimited polling and unsupported CPU profiles
+
+- **Date** 2026-12-29
+- **Branch** `fix/m49-runtime-coverage`
+- **Failure** The release run on `8ea2f3f20` passed the race suite, compiler coverage, requirements trace and standard-library coverage. Runtime coverage reported a stale line for the exit syscall, no test of an unlimited poll on Linux and no record for the unsupported CPU profiler branch.
+- **Changes** A new Linux test puts a byte into a pipe before polling it with zero and negative timeouts. A Windows test checks that a valid profiling request returns `ProfileNoFrames`. Updated the exit syscall location and the reason the hosted Linux profiles cannot see the Windows return. Two original tests, none ported.
+- **Checks** All 13 quick checks passed. The focused runtime suite passed 15 configurations and skipped WebAssembly because the fixture uses AMD64 assembly. The Windows runtime and pprof package cases passed on both backends under Wine. For the focused coverage check, new native, libc, GCC and sanitizer profiles for `std/runtime` replaced the corresponding profiles in a copy of the previous evidence. The list and backend comparison passed with 99.1% statement, 96.8% decision and 96.7% condition coverage. The original profiles are unchanged. This check is separate from fresh release validation.
+- **Proof** None required.

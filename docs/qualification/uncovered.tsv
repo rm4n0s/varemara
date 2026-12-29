@@ -43,7 +43,7 @@ std/runtime/os_libc.vare	461	27	condition 2 of 2 was not shown to decide alone: 
 std/runtime/os_libc.vare	462	6	1 statement never ran	never	Without attributes pthread_mutex_init and pthread_cond_init of glibc have no error.
 std/runtime/os_libc.vare	468	3	case was never taken: default	sometimes	Two threads have to be the first to wait at the same moment: one makes the table, and the other comes before it is ready.
 std/runtime/os_libc.vare	469	4	1 statement never ran	sometimes	Two threads have to be the first to wait at the same moment: one makes the table, and the other comes before it is ready.
-std/runtime/os_sys_linux.vare	58	3	1 statement never ran	never	The statement ends the program, and its counter was written by coverEnd, one line above.
+std/runtime/os_sys_linux.vare	60	3	1 statement never ran	never	The exit syscall runs after coverEnd has written the counters and terminates the program.
 std/runtime/panic.vare	95	3	1 statement never ran	never	The compiler refuses a panic handler that can return (SPEC §22.10, internal/profile/handler.go), and the one of the runtime ends the program.
 std/runtime/panic.vare	118	40	1 statement never ran	never	The compiler writes the body in a program with a panic handler (internal/lower/handler.go), and in every other one nothing calls it.
 std/runtime/panic.vare	127	64	1 statement never ran	never	The compiler refuses a panic handler that can ask an allocator for memory (noMemory in internal/profile/handler.go).
@@ -61,6 +61,7 @@ std/runtime/process_libc.vare	94	2	decision was never false: for _, op := range 
 std/runtime/process_sys_linux.vare	36	2	decision was never false: for _, op := range ops	never	The one caller, ProcessStart, gives an operation for each of the three standard descriptors at least.
 std/runtime/profile_hosted.vare	108	31	1 statement never ran	never	The compiler writes the body in a program that reaches it (internal/lower/profile.go): the one of the source is in no program.
 std/runtime/profile_hosted.vare	111	38	1 statement never ran	never	The compiler writes the body in a program that reaches it (internal/lower/profile.go): the one of the source is in no program.
+std/runtime/profile_hosted.vare	147	3	1 statement never ran	never	The hosted Linux targets measured here all set profKnowsFrames to true. TestProfileWithoutFrames checks the unsupported case on Windows.
 std/runtime/profile_hosted.vare	153	5	decision was never true: n == 0	never	A program that has this function has the table (internal/lower/profile.go), and the table has a row for each function: main is one.
 std/runtime/profile_hosted.vare	154	3	2 statements never ran	never	A program that has this function has the table (internal/lower/profile.go), and the table has a row for each function: main is one.
 std/runtime/profile_hosted.vare	223	14	decision was never true: atomicLoadUint32(&prof.running) != 0	sometimes	A handler has to run on another thread at the moment at which the profile ends.
