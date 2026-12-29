@@ -7154,3 +7154,12 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Tests** Twelve original test functions and additional table cases. No tests ported.
 - **Checks** All 20 quick checks passed, including format, vet, lint, build and focused race tests. The seven packages passed all 109 selected configurations, including the applicable sanitizer, WebAssembly, emulated ARM64 and RISC-V runs. All 18 Windows cases passed under Wine across the two backends, including the parent packages `path` and `database/sql`. The standard-library coverage check passed all 183 packages, with 181 measured and two containing no statements. Full release qualification is separate.
 - **Proof** None required.
+
+## M49 fix · Isolate the test packages in the build fixture
+
+- **Date** 2026-12-29
+- **Branch** `fix/m49-library-fixtures`
+- **Failure** During release validation on `e14020f9a`, `TestOuterOfTheLibrary` ran the new `TestFallbackGrowth` alongside its own `TestArena`. Both passed, so the exact transcript differed from the one requested by the fixture.
+- **Changes** The fixture now links the library sources and takes the tests of each overlaid package only from the fixture. Removed the list of empty replacements for individual test files. The expected report and the real library tests are unchanged.
+- **Checks** All 12 quick groups passed, including gofmt, vet, lint, build and the focused race tests. A separate race run passed `TestOuterOfTheLibrary` and `TestAssemblyOfTheTree`, the two callers of the fixture. The existing transcript check reproduced the failure before the fix. No tests ported.
+- **Proof** None required.
