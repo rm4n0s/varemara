@@ -144,10 +144,7 @@ func TestRun(t *testing.T) {
 	compiler := testutil.BuildCompiler(t)
 	// The programs run side by side; the group ends when all have.
 	t.Run("programs", func(t *testing.T) {
-		for _, name := range names {
-			if !selected.includes(name) {
-				continue
-			}
+		for _, name := range selected.ordered(names) {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 				testutil.RunProgram(t, compiler, dirs[name], selected.filter(name, variants), *update)

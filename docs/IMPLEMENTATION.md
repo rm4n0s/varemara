@@ -4401,8 +4401,8 @@ M27 to M33 are done when these steps start. So a step here that changes the lang
 ### 65.1 Incremental development and resumable qualification
 **Goal:** keep complete release coverage while shortening feedback between edits. This internal milestone ships with M49, before M50.
 **Read:** SPEC §16.2, §18, §22.2–§22.5, §22.11, §22.14 and rules 10 and 14.
-**Tasks:** add the validation commands of `docs/VALIDATION.md`, dependency selection, per-group checkpoints, prioritized scheduling, tool and artifact reuse, bounded workers, distributed collection and the M47–M49 batch. Keep the compiler's ordinary build semantics unchanged.
-**Tests:** selection, invalidation, retry, interruption, evidence scripts, C caching with both compilers, watchdog and shard completeness. Exercise a real quick run and a warm resume. The combined release run covers this step.
+**Tasks:** add the validation commands of `docs/VALIDATION.md`, dependency selection, per-group checkpoints, prioritized scheduling, tool and artifact reuse, a bounded queue shared by independent program and package configurations, distributed collection and the M47–M49 batch. Keep the compiler's ordinary build semantics unchanged.
+**Tests:** selection, worker and memory budgets, overlapping independent configurations, serial fixtures, invalidation, retry, interruption, evidence scripts, C caching with both compilers, watchdog and shard completeness. Exercise a real quick run and a warm resume. The combined release run covers this step.
 
 #### One-time qualification and integration of M47–M49
 

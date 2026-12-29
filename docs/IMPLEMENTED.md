@@ -7133,3 +7133,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Changes** The quick checks compare test declarations with the open requirements list. The release report still requires real passing results. Added one original Varemara test of the Windows target and Wine detection, recorded its measured coverage floors and removed two stale entries. The ARM64 and RISC-V listing tests now name the rule they check when they compare the context and argument registers with the golden code.
 - **Checks** All 14 quick checks passed. The three changed Go packages in the trace and listing tests passed under the race detector. The new library test passed on the host matrix including GCC and Clang sanitizers, WebAssembly, emulated ARM64 and RISC-V, and both Windows backends under Wine. Three package coverage runs measured 100% for all three metrics. The requirements report passed with saved results and the focused runs. Full validation of the new commit remains pending.
 - **Proof** None required.
+
+## 65.1 follow-up · Run independent validation configurations in parallel
+
+- **Date** 2026-12-29
+- **Branch** `feat/validation-queue`
+- **Summary** Independent configurations of packages and programs now share Go's parallel test slots across each priority queue. The scheduler budgets 24 GiB by default at 3 GiB per slot and uses up to eight workers by default. The status command reads live matrix progress. The test harness preserves ordering for fixtures that share state, Wine configurations of one program and cache replay.
+- **Main files** `scripts/validate.py`, `scripts/validate_test.py`, `internal/e2e`, `internal/testutil`, `AGENTS.md`, `docs/VALIDATION.md`, `docs/IMPLEMENTATION.md` and SPEC §22.14.
+- **Tests** Added checks for worker budgets, queues longer than 64 groups, independent and serial configurations, group ordering, live progress, different per-group filters and interrupted mixed suites with duplicate paths. No cases ported.
+- **Checks** All 12 quick groups passed, including gofmt, vet, lint, build and focused race tests. A warm resume reused all 12. The intentional wrong-processor case in `TestNeedCPU` skipped. All 13 Python tests passed. A race run of 76 groups passed all 152 native and GCC cases. All 23 HTTP/2 configurations passed, including Clang and sanitizer variants. This package took 503 seconds with eight slots, compared with 3,391 seconds in the earlier release run. The test process and its descendants peaked at 7.24 GiB of proportional resident memory in samples about three seconds apart.
+- **Proof** None required.
+- **Deviations and follow-ups** These timings describe one package under different machine loads. Full release validation of the scheduler change remains separate from the M49 run on `382e77fb7`.

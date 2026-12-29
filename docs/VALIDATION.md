@@ -35,7 +35,11 @@ The logs retain each Go case name, outcome, duration, skips and diagnostics.
 Rerun the same plan with `-fresh` after changing an external input such as a sysroot,
 system library, emulator configuration, CPU or reference checkout.
 Keep the source tree fixed while a job runs. Stop it before editing.
-Use Ctrl-C for an orderly stop. The last active chunk can require repeating after a crash.
+Use Ctrl-C for an orderly stop. The runner saves passing variants and their log
+checksums before it exits. A crash can require repeating the active queue.
+During a matrix run, `-status` shows finished groups, finished variants and active
+configurations from the live log. The completed count advances when the runner
+has checked the results and saved their records.
 
 Each result key includes a source digest, command, target selection, toolchain and environment.
 Each matrix group additionally depends on its own fixtures. Changes to ordinary
@@ -63,11 +67,27 @@ qualification directory.
 
 ## Scheduling
 
-Use one controller per Git repository. The default uses half the available
-processors up to eight parallel test cases. `-jobs 4 -memory-gb 12` budgets
-three GiB per slot. This estimate does not enforce a memory limit.
-The controller runs one chunk at a time, prioritizing previous failures,
-smoke cases, changed work and longer tests. Go runs independent cases inside a chunk.
+Use one controller per Git repository. The default worker count is half the
+available processors, rounded down, with a minimum of one and a maximum of
+eight. The default memory budget is 24 GiB. Each slot counts as 3 GiB when
+planning concurrency. Actual memory depends on the tests and compiler flags.
+The scheduler does not enforce a RAM limit. Use `-jobs 4 -memory-gb 12` to
+limit a run to four workers. To run twelve, specify both `-jobs 12` and
+`-memory-gb 36` on a machine with sufficient headroom.
+
+Within a priority level the program and package matrices share one Go test
+worker pool. A worker can take another configuration of the same package as
+soon as it is free. Failed groups, smoke cases and changed fixtures have
+priority. The queue also uses the previous run's durations. The controller
+runs other commands and evidence stages separately.
+
+Keep fixtures that share files, socket names or process state in the
+serial list in `internal/e2e/matrix_test.go`. Wine configurations of one
+program share a prefix and run in sequence. Cache replay stays inside the
+same test as its initial build. Updating golden files keeps the original
+ordering. The worker limit applies to the matrix, and compilers and
+individual tests can start their own processes or threads.
+
 For two trusted machines with matching checkouts, tools, environment and worker budgets,
 run the following commands on separate machines and bring their reports together
 in the same ignored exchange directory on the collecting machine.

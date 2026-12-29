@@ -126,6 +126,7 @@ A mistake in a Varemara program (a syntax error, a type error) is not an error o
 - Never look for, list, open or read files outside this project folder. If something outside it is needed, ask the user to provide it. Exceptions: dependency source in the Go module cache, system C headers (`/usr/include`), and `reference/`
 
 ## Testing notes
+- **Run independent tests and build configurations in parallel.** Use the shared validation worker pool and respect the worker and memory budgets in [docs/VALIDATION.md](docs/VALIDATION.md#scheduling). Keep tests in sequence when one depends on another or when they share mutable files, fixed ports or cache state. Document the reason for any new serial exception.
 - Every error Tag of the compiler has a route test
 - The compiler is tested from end to end with programs under `testdata/`: each one is built with every backend that exists, run, and its output and exit code are compared with a golden file. A test program has no behaviour that the spec leaves undefined (SPEC §7.1) and nothing that depends on the timing of threads
 - A package with tests in Varemara under `testdata/vtest` has `want.txt` (the report, byte for byte), or `want-fail` when its tests must fail (lines of the report, in their order); `want.exit` and `want.stderr` are as for a program that runs

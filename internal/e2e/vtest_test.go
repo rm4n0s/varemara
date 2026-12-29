@@ -342,6 +342,7 @@ func TestVaremaraTests(t *testing.T) {
 		dirs = append(dirs, dir)
 	}
 	sort.Strings(dirs)
+	byName := make(map[string]string, len(dirs))
 	var names []string
 	for _, dir := range dirs {
 		name, ok := passing[dir]
@@ -349,6 +350,7 @@ func TestVaremaraTests(t *testing.T) {
 			name = filepath.Base(dir)
 		}
 		names = append(names, name)
+		byName[name] = dir
 	}
 	selected := readSelection(t, names)
 
@@ -386,14 +388,9 @@ func TestVaremaraTests(t *testing.T) {
 	compiler := testutil.BuildCompiler(t)
 	// The packages run side by side; the group ends when all have.
 	t.Run("packages", func(t *testing.T) {
-		for _, dir := range dirs {
-			name, mustPass := passing[dir]
-			if !mustPass {
-				name = filepath.Base(dir)
-			}
-			if !selected.includes(name) {
-				continue
-			}
+		for _, name := range selected.ordered(names) {
+			dir := byName[name]
+			_, mustPass := passing[dir]
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 				if mustPass {
