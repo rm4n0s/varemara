@@ -346,3 +346,44 @@ func TestMachODebugRelocations(t *testing.T) {
 		t.Errorf("debug offsets %x, want local offset 3 and code address 20", data)
 	}
 }
+
+// An address pair must use the same imported symbol and base register.
+// The destination register can differ from the base.
+func TestMachImportPairs(t *testing.T) {
+	symbols := []UnitSymbol{{Section: UndefinedSection}, {Section: UndefinedSection}, {Section: 0}}
+	page := Reloc{Kind: RelocPage21}
+	low := Reloc{Kind: RelocAdd12, Offset: 4}
+	const add = 0x91000123 // add x3, x9, #0
+	for _, tt := range []struct {
+		name        string
+		high, low   Reloc
+		instruction uint32
+		convert     bool
+	}{
+		{"import", page, low, add, true},
+		{"different register", page, low, 0x91000143, false},
+		{"different symbol", page, Reloc{Kind: RelocAdd12, Offset: 4, Symbol: 1}, add, false},
+		{"local", Reloc{Kind: RelocPage21, Symbol: 2}, Reloc{Kind: RelocAdd12, Offset: 4, Symbol: 2}, add, false},
+		{"another high relocation", Reloc{Kind: RelocCall26}, low, add, false},
+		{"another low relocation", page, Reloc{Kind: RelocCall26, Offset: 4}, add, false},
+		{"nonadjacent", page, Reloc{Kind: RelocAdd12, Offset: 8}, add, false},
+		{"page addend", Reloc{Kind: RelocPage21, Addend: 1}, low, add, false},
+		{"low addend", page, Reloc{Kind: RelocAdd12, Offset: 4, Addend: 1}, add, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := machSection{data: make([]byte, 12), relocs: []Reloc{tt.high, tt.low}}
+			binary.LittleEndian.PutUint32(s.data, 0x90000009) // adrp x9
+			binary.LittleEndian.PutUint32(s.data[tt.low.Offset:], tt.instruction)
+			want := slices.Clone(s.data)
+			relocs := slices.Clone(s.relocs)
+			if tt.convert {
+				binary.LittleEndian.PutUint32(want[4:], 0xf9400123) // ldr x3, [x9]
+				relocs[0].Kind, relocs[1].Kind = machGOTPage, machGOTOffset
+			}
+			machImports(&s, symbols)
+			if !bytes.Equal(s.data, want) || !slices.Equal(s.relocs, relocs) {
+				t.Errorf("got %x %+v, want %x %+v", s.data, s.relocs, want, relocs)
+			}
+		})
+	}
+}
