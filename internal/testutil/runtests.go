@@ -220,6 +220,9 @@ func RunTests(t *testing.T, compiler, dir string, variants []Variant, update boo
 			continue
 		}
 		t.Run(v.Name, func(t *testing.T) {
+			if v.Parallel {
+				t.Parallel()
+			}
 			if v.Target != "" {
 				if why := SkippedOn(t, v.Target, dir); why != "" {
 					t.Skip(why)
@@ -279,6 +282,9 @@ func PassTests(t *testing.T, compiler, dir string, variants []Variant) {
 			extra = []string{"-no-ledger"}
 		}
 		t.Run(v.Name, func(t *testing.T) {
+			if v.Parallel {
+				t.Parallel()
+			}
 			got := TestPackageWith(t, compiler, dir, v, extra...)
 			if got.Exit != 0 {
 				t.Errorf("exit code: got %d, want 0", got.Exit)

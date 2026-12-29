@@ -50,6 +50,9 @@ func TestPosition(t *testing.T) {
 
 func TestSetFileAndOffset(t *testing.T) {
 	set := NewSet()
+	if set.File(1) != nil || set.Offset(1) != -1 {
+		t.Fatal("an empty set resolved a position")
+	}
 	a := set.Add(&File{Name: "a.vare", Content: []byte("abc")})
 	b := set.Add(&File{Name: "b.vare", Content: []byte("de")})
 
@@ -180,6 +183,30 @@ func TestDiagnosticsSortAndPrint(t *testing.T) {
 	}
 	if diags.Len() != 6 || len(diags.List()) != 6 {
 		t.Errorf("Len = %d, want 6", diags.Len())
+	}
+}
+
+func TestDiagnosticsAppendWithDisplayName(t *testing.T) {
+	set := NewSet()
+	file := set.Add(&File{Name: "source.vare", Content: []byte("a\nb")})
+	for _, tt := range []struct{ file, want string }{
+		{"", "source.vare"},
+		{"std:sort/sort.vare", "std:sort/sort.vare"},
+	} {
+		t.Run(tt.want, func(t *testing.T) {
+			var all, other Diagnostics
+			all.Add(file.Pos(0), "first")
+			other.AddIn(tt.file, file.Pos(2), "missing %s", "value")
+			all.Append(&other)
+			var out bytes.Buffer
+			if err := all.Print(&out, set); err != nil {
+				t.Fatal(err)
+			}
+			want := "source.vare:1:1: first\n" + tt.want + ":2:1: missing value\n"
+			if out.String() != want {
+				t.Errorf("Print = %q, want %q", out.String(), want)
+			}
+		})
 	}
 }
 

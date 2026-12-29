@@ -146,16 +146,7 @@ func reportCommand(args []string, stdin io.Reader, stdout io.Writer) (int, error
 	if err != nil {
 		return exitError, err
 	}
-	byID := map[string]Rule{}
-	known := map[string]bool{}
-	library := map[string]string{}
-	for _, r := range rules {
-		byID[r.ID] = r
-		known[r.ID] = r.State == stateInForce
-		if strings.HasPrefix(r.ID, "VL-") {
-			library[strings.Trim(strings.SplitN(r.Text, ":", 2)[0], "`")] = r.ID
-		}
-	}
+	byID, known, library := indexRules(rules)
 	openText, err := os.ReadFile(*openFile)
 	if err != nil && !os.IsNotExist(err) {
 		return exitError, errors.NewErr(tagOpenReadFailed, err).SetMetadata("file", *openFile)
@@ -201,6 +192,22 @@ func reportCommand(args []string, stdin io.Reader, stdout io.Writer) (int, error
 		return exitMissing, nil
 	}
 	return exitOK, nil
+}
+
+// indexRules maps identifiers to rules and their status, and library packages
+// to the identifiers that their own tests cover.
+func indexRules(rules []Rule) (map[string]Rule, map[string]bool, map[string]string) {
+	byID := map[string]Rule{}
+	known := map[string]bool{}
+	library := map[string]string{}
+	for _, r := range rules {
+		byID[r.ID] = r
+		known[r.ID] = r.State == stateInForce
+		if strings.HasPrefix(r.ID, "VL-") {
+			library[strings.Trim(strings.SplitN(r.Text, ":", 2)[0], "`")] = r.ID
+		}
+	}
+	return byID, known, library
 }
 
 // moduleRe is the line module of a go.mod.

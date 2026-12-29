@@ -5,6 +5,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -93,5 +94,72 @@ func TestReportReadsTheTree(t *testing.T) {
 	}
 	if code != exitMissing {
 		t.Errorf("exit code %d, want %d: no rule has a test that ran", code, exitMissing)
+	}
+}
+
+// TestTraceDeclarations catches missing test declarations and stale open
+// entries before the full run. Only the report counts actual passing tests.
+func TestTraceDeclarations(t *testing.T) {
+	root := filepath.Join("..", "..")
+	text, err := os.ReadFile(listFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules, err := readList(string(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID, known, library := indexRules(rules)
+	text, err = os.ReadFile(filepath.Join(root, "docs", "qualification", "open.tsv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	open, err := readOpen(string(text), byID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	units, err := findTests(root, known, library)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type key struct{ id, backend string }
+	declared := map[key]string{}
+	for _, u := range units {
+		for _, id := range u.rules {
+			if u.backend != "" {
+				declared[key{id, u.backend}] = u.name
+			} else {
+				declared[key{id, needC}] = u.name
+				if u.native {
+					for _, b := range needsOf(needNative) {
+						declared[key{id, b}] = u.name
+					}
+					declared[key{id, needWindows}] = u.name
+				}
+			}
+			if u.front {
+				declared[key{id, needFront}] = u.name
+			}
+		}
+	}
+	for _, r := range rules {
+		if !known[r.ID] {
+			continue
+		}
+		for _, b := range needsOf(r.Need) {
+			test := declared[key{r.ID, b}]
+			reason := open[r.ID][b]
+			if slices.Contains(onProcessors, b) {
+				// Cross-compilers are optional, even when a test exists.
+				if test != "" || open[r.ID][needNative] != "" {
+					continue
+				}
+			}
+			if test == "" && reason == "" {
+				t.Errorf("%s %s has neither a test nor an open entry", r.ID, b)
+			} else if test != "" && reason != "" {
+				t.Errorf("%s %s is open but named by %s", r.ID, b, test)
+			}
+		}
 	}
 }

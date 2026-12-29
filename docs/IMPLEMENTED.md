@@ -7109,12 +7109,12 @@ These are facts that the review must look at. They are copied here as facts and 
 
 - **Date:** 2026-12-27
 - **Branch:** feat/step-65.1-validation
-- **Summary:** Added a validation runner for quick, affected, milestone and full release checks, with resumable results, local worker limits and distributed shard verification. Rule 14 assigns focused RISC-V and Windows C gates to M47 and M48 and full qualification to the combined M49 tip.
+- **Summary:** Added a validation runner for quick, affected, milestone and full release checks, with resumable results, local worker limits and distributed shard verification. Step 65.1 assigns focused RISC-V and Windows C gates to M47 and M48 and full qualification to the combined M49 tip.
 - **Main files:** `scripts/validate.py`, `scripts/validate_cc.py`, `scripts/validate-coverage.sh`, `cmd/varemara/dev.go`, `internal/e2e`, `internal/testutil`, coverage and evidence scripts and `docs/VALIDATION.md`.
 - **Tests:** Scheduler tests cover imports, invalidation, damaged logs, interruptions, failed checks, failed runtime profiling, shards and real GCC and Clang cache entries. Go tests cover exact case selection, startup diagnostics and watchdog timeouts. No cases ported.
 - **Checks:** The first development run passed format, vet, lint, build and selected race tests. The hello fixture passed natively, through GCC and Clang and with GCC sanitizers. The time package passed natively and under WASI. The local two-shard run passed all 12 quick checks and the collector verified both reports. The unchanged resume reused all 12 results. The separate quick evidence checks for coverage, trace and runtime coverage passed.
 - **Proof:** none.
-- **Deviations and follow-ups:** The release gates are pending. Historical plans were inspected without restarting the interrupted runs. Worker reports were tested locally. Elapsed time for complete qualification on multiple machines remains unmeasured.
+- **Deviations and follow-ups:** M47 and M48 passed their focused checks with recorded omissions. On 2026-12-28 the assistant misinterpreted branch publication and merged and tagged M47–M49 while full validation of `v0.17.0` (`b10a6e724`) was pending. The owner retained that history and clarified rule 14 for future milestones. Worker reports were tested locally. Elapsed time for complete qualification on multiple machines remains unmeasured.
 
 ## 50.1 The compiler and its tests on a Mac
 
@@ -7163,3 +7163,43 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 12 quick checks completed. Both full macOS evidence rows passed with 37 and 22 Go cases and all 182 standard library packages. The 681 program groups gave 675 arm64 and 674 Intel passes plus 33 Intel runs without SIMD. Ten additional builds passed the architecture check with `lipo`. Three full MC/DC runs passed all 182 packages. The generator measured 180, with no statements in encoding or image/color/palette. The sampled native, assembler, object and validator checks passed. The separate C generator sample with one worker and `-memory 0` caught all seven changes.
 - **Proof:** none.
 - **Deviations and follow-ups:** Two quick validator cases and eight library cases require Linux native support. Sixteen library cases require GNU gcc. The matrix skipped three Linux host groups (15.1-many, 20.2-layout and 36.9-stacks) and eleven variants for assembly or CPU requirements. The ten build-only results do not count as executions. Rosetta lacks some x86 features. Mutation checks lacked the two QEMU executables, native program execution and systemd-run. Questions 1299 and 1300 record the stack sizes and target floors. Publication requires the milestone gate on the committed tip.
+
+## M49 fix · Check coverage thresholds and exercise compiler commands
+
+- **Date** 2026-12-28
+- **Branch** `fix/m49-coverage`
+- **Failure** The full compiler coverage run on `b10a6e724` measured 92.6% for `cmd/varemara` (minimum 95%) and 98.1% for `internal/source` (minimum 99%). Fourteen packages lacked a statement threshold. The new `TestCompilerCoverageFloors` reproduced all fourteen omissions before the table update.
+- **Changes** Added tests for per-process profile replacement, merging and reporting condition coverage, raw decision counters, fuzz dispatch, runner status, CLI failures, diagnostic file names and positions. The quick suite checks the coverage table against the Go package list. The missing entries use the measured whole percentages from the full coverage report and a focused rerun with `scripts/coverage.sh -from <counters> -write-floors`, retaining the higher result when the full suite covered more. The root `check` package contains only tests and has no statements. All 217 previous rows retain their values.
+- **Checks** All 11 quick checks passed, including race tests of the changed functions. The coverage-script fixture passed with the race detector. The fourteen packages passed their focused run. Package tests with `-covermode=set` measured 95.3% for `cmd/varemara` and 100% for `internal/source`. These results cover the fix branch. Full qualification is separate from the focused checks.
+- **Proof** None required.
+
+## M49 fix · Check test declarations before release validation
+
+- **Date** 2026-12-28
+- **Branch** `fix/m49-trace`
+- **Failure** The compiler coverage thresholds passed on `c091744dd`. The subsequent requirements report found no passing test of `internal/testsys` (VL-0166) on four backends and two stale entries for the native calling convention (VR-1477 and VR-1481). The new `TestTraceDeclarations` reproduced all six discrepancies before the corrections.
+- **Changes** The quick checks compare test declarations with the open requirements list. The release report still requires real passing results. Added one original Varemara test of the Windows target and Wine detection, recorded its measured coverage floors and removed two stale entries. The ARM64 and RISC-V listing tests now name the rule they check when they compare the context and argument registers with the golden code.
+- **Checks** All 14 quick checks passed. The three changed Go packages in the trace and listing tests passed under the race detector. The new library test passed on the host matrix including GCC and Clang sanitizers, WebAssembly, emulated ARM64 and RISC-V, and both Windows backends under Wine. Three package coverage runs measured 100% for all three metrics. The requirements report passed with saved results and the focused runs. Full validation of the new commit remains pending.
+- **Proof** None required.
+
+## 65.1 follow-up · Run independent validation configurations in parallel
+
+- **Date** 2026-12-29
+- **Branch** `feat/validation-queue`
+- **Summary** Independent configurations of packages and programs now share Go's parallel test slots across each priority queue. The scheduler budgets 24 GiB by default at 3 GiB per slot and uses up to eight workers by default. The status command reads live matrix progress. The test harness preserves ordering for fixtures that share state, Wine configurations of one program and cache replay.
+- **Main files** `scripts/validate.py`, `scripts/validate_test.py`, `internal/e2e`, `internal/testutil`, `AGENTS.md`, `docs/VALIDATION.md`, `docs/IMPLEMENTATION.md` and SPEC §22.14.
+- **Tests** Added checks for worker budgets, queues longer than 64 groups, independent and serial configurations, group ordering, live progress, different per-group filters and interrupted mixed suites with duplicate paths. No cases ported.
+- **Checks** All 12 quick groups passed, including gofmt, vet, lint, build and focused race tests. A warm resume reused all 12. The intentional wrong-processor case in `TestNeedCPU` skipped. All 13 Python tests passed. A race run of 76 groups passed all 152 native and GCC cases. All 23 HTTP/2 configurations passed, including Clang and sanitizer variants. This package took 503 seconds with eight slots, compared with 3,391 seconds in the earlier release run. The test process and its descendants peaked at 7.24 GiB of proportional resident memory in samples about three seconds apart.
+- **Proof** None required.
+- **Deviations and follow-ups** These timings describe one package under different machine loads. Full release validation of the scheduler change remains separate from the M49 run on `382e77fb7`.
+
+## 65.1 follow-up · Integrate the validation queue with M50
+
+- **Date** 2026-12-29
+- **Branch** `feat/validation-queue-m50`
+- **Summary** Combined the queue and the branch publication rule with the published M50 tree. Kept Apple Clang selection and per-target coverage comparisons. Removed three stale open entries after the named tests passed and added the measured statement floor for `internal/hosttest`. Renamed the Mach-O fixture file because the `_arm64_test.go` suffix excluded the helper that the golden test calls on Linux amd64.
+- **Main files** `scripts/validate.py`, `internal/e2e/vtest_test.go`, `internal/obj/macho_arm64_object_test.go`, `docs/qualification`, `AGENTS.md` and the validation documentation.
+- **Tests** Added a scheduling check for both host selections. No cases ported. Reproduced the missing Mach-O helper in `TestGolden` and the stale records and missing floor with the early checks.
+- **Checks** All 17 Linux quick groups passed, including gofmt, vet, lint, build and focused race tests. A repeat reused all 17. The quick logs record 18 skips in the test helpers and one Darwin linker skip. All 15 scheduler tests passed. The full object package passed with two Darwin linker skips. Native, GCC, Clang and GCC sanitizers passed the smoke cases. The requirement tests for VR-1165, VR-1241 and VR-1568 passed under the race detector. The Go coverage script measured 22.1% for the host helpers on Linux.
+- **Proof** None required.
+- **Deviations and follow-ups** Apple silicon was unavailable here. The common non-Windows test helper reached 100% in three runs on emulated Linux arm64. Its 99% floors still require verification on Darwin, as recorded in `docs/QUESTIONS.md`. Full release qualification remains separate.

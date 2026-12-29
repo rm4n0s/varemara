@@ -6,7 +6,7 @@ The compiler installed for writing Varemara programs needs none of this machiner
 
 | Mode | Work |
 | --- | --- |
-| `-quick` | Format, vet, lint, build, scheduler tests, changed Go packages or tests, harness checks, changed fixtures and two smoke tests. The hello program uses native, GCC, Clang and GCC sanitizers. On macOS, the host smoke tests use Apple clang and the hello program also runs with sanitizers. The time package also exercises WASI when available. |
+| `-quick` | Format, vet, lint, build, scheduler tests, changed Go packages or tests, harness checks, a check that each Go package under `cmd`, `internal` and `check` has a statement coverage floor, a comparison of declared tests with the open requirements list, changed fixtures and two smoke tests. The hello program uses native, GCC, Clang and GCC sanitizers. On macOS, the host smoke tests use Apple clang and the hello program also runs with sanitizers. The time package also exercises WASI when available. |
 | `-affected` | Follow Go imports including tests in reverse, run changed fixtures through their complete matrix and broaden to all fixtures when a shared input changes. Use this after changes to compiler semantics. |
 | `-milestone` | All Go packages with the race detector, the host program and package matrix including both C compilers, optimized builds and sanitizers, changed targets, changed Go and standard library coverage and sampled mutations. Shared changes select all targets. |
 | `-release` | Fresh complete race suite split into packages and matrix groups, all available targets, coverage and trace, full mutations and the other full evidence checks. Only explicit continuation can reuse a result on this exact commit. |
@@ -22,7 +22,8 @@ measurements. Both comparisons fail on a missing or missed floor.
 
 Use `-plan` to print the commands and selection without running tests.
 Development compares with HEAD by default. For committed changes use `-base <commit>`.
-A milestone defaults to the local main. Use the actual preceding milestone as the base.
+For `-milestone`, pass `-base <preceding milestone commit>`.
+The default `main` may lag behind the preceding milestone during validation.
 For a release, each shard must use the same commit, source modes, tools and
 environment. The runner checks matching keys and recorded log digests on reuse.
 It keeps the coverage test transcript and each emulator transcript after that
@@ -40,7 +41,11 @@ The logs retain each Go case name, outcome, duration, skips and diagnostics.
 Rerun the same plan with `-fresh` after changing an external input such as a sysroot,
 system library, emulator configuration, CPU or reference checkout.
 Keep the source tree fixed while a job runs. Stop it before editing.
-Use Ctrl-C for an orderly stop. The last active chunk can require repeating after a crash.
+Use Ctrl-C for an orderly stop. The runner saves passing variants and their log
+checksums before it exits. A crash can require repeating the active queue.
+During a matrix run, `-status` shows finished groups, finished variants and active
+configurations from the live log. The completed count advances when the runner
+has checked the results and saved their records.
 
 Each result key includes a source digest, command, target selection, toolchain and environment.
 Each matrix group additionally depends on its own fixtures. Changes to ordinary
@@ -71,11 +76,27 @@ qualification directory.
 
 ## Scheduling
 
-Use one controller per Git repository. The default uses half the available
-processors up to eight parallel test cases. `-jobs 4 -memory-gb 12` budgets
-three GiB per slot. This estimate does not enforce a memory limit.
-The controller runs one chunk at a time, prioritizing previous failures,
-smoke cases, changed work and longer tests. Go runs independent cases inside a chunk.
+Use one controller per Git repository. The default worker count is half the
+available processors, rounded down, with a minimum of one and a maximum of
+eight. The default memory budget is 24 GiB. Each slot counts as 3 GiB when
+planning concurrency. Actual memory depends on the tests and compiler flags.
+The scheduler does not enforce a RAM limit. Use `-jobs 4 -memory-gb 12` to
+limit a run to four workers. To run twelve, specify both `-jobs 12` and
+`-memory-gb 36` on a machine with sufficient headroom.
+
+Within a priority level the program and package matrices share one Go test
+worker pool. A worker can take another configuration of the same package as
+soon as it is free. Failed groups, smoke cases and changed fixtures have
+priority. The queue also uses the previous run's durations. The controller
+runs other commands and evidence stages separately.
+
+Keep fixtures that share files, socket names or process state in the
+serial list in `internal/e2e/matrix_test.go`. Wine configurations of one
+program share a prefix and run in sequence. Cache replay stays inside the
+same test as its initial build. Updating golden files keeps the original
+ordering. The worker limit applies to the matrix, and compilers and
+individual tests can start their own processes or threads.
+
 For two trusted machines with matching checkouts, tools, environment and worker budgets,
 run the following commands on separate machines and bring their reports together
 in the same ignored exchange directory on the collecting machine.
@@ -91,15 +112,18 @@ requires exactly the expected successful checks for each index and the same
 plan identity. Reports are unsigned local records.
 No network service, remote execution or GitHub Actions are involved.
 
-## M47 through M49
+## Branch publication and integration
 
-Set `runner` to the absolute path of this checkout’s `scripts/validate.py`
-before changing to the earlier clean worktrees that predate the command. From the M47 tip run
-`python3 -I "$runner" -milestone -batch 47` and from M48 run
-`python3 -I "$runner" -milestone -batch 48`. These exercise the RISC-V
-backend and emulator, then Windows C programs, packages and libraries under Wine.
-Run `-release` once at the combined M49 tip including step 65.1. Confirm
-fast-forward ancestry and all three records before publishing in order.
-The two focused commits have narrower independent coverage than the combined tip.
-The final release owns the full evidence and coverage checks. Never relabel
-an interrupted run as a successful gate.
+Under [rule 14](IMPLEMENTATION.md#rules), publish the working branches before
+milestone validation. After step checks and commits, push each branch with
+`git push --no-follow-tags -u origin <branch>` and verify the remote tip.
+Other developers can now start from that commit while validation runs.
+
+Keep the tested checkout fixed. Use `-milestone -base <preceding milestone commit>`
+for ordinary milestones or `-release` for full qualification. A fix changes the
+tip, so push the fix branch and validate the new commit. Only after the
+applicable checks pass on the exact commit may `main` advance and the step
+and version tags be created and pushed.
+
+The one-time commands for the earlier RISC-V and Windows commits are in
+[step 65.1](IMPLEMENTATION.md#651-incremental-development-and-resumable-qualification).

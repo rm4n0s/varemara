@@ -160,10 +160,7 @@ func TestRun(t *testing.T) {
 	}
 	// The programs run side by side; the group ends when all have.
 	t.Run("programs", func(t *testing.T) {
-		for _, name := range names {
-			if !selected.includes(name) {
-				continue
-			}
+		for _, name := range selected.ordered(names) {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 				dir := dirs[name]

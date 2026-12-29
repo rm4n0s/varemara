@@ -43,6 +43,9 @@ const PrintFDVar = "VAREMARA_PRINT_FD=1"
 
 // A Variant is one way to build a test program: a C compiler and a mode.
 type Variant struct {
+	// Parallel lets an independent variant use the shared Go test worker pool.
+	Parallel bool
+
 	Name    string   // "gcc", "clang-sanitize"
 	Flags   []string // the flags of "varemara build" that make it
 	Threads bool     // only for the test programs that start threads: the ones with a file "tsan"
@@ -841,6 +844,9 @@ func RunProgram(t *testing.T, compiler, dir string, variants []Variant, update b
 			continue
 		}
 		t.Run(v.Name, func(t *testing.T) {
+			if v.Parallel {
+				t.Parallel()
+			}
 			got := BuildAndRun(t, compiler, dir, v)
 			expected := want
 			if name := outputFileFor(t, dir, v); name != wantOutputFile {

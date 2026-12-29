@@ -12,7 +12,7 @@ This file breaks the milestones of `docs/SPEC.md` §18 into small steps. Each st
 
 ### Before you start a step
 
-1. **Find your step.** It's the first step in this file that has no entry in `docs/IMPLEMENTED.md`. Do only that step. Never work on two steps at once, and never skip ahead. "First" is by the place in this file: step 37.1 stands before step 27.1, and step 41.10 before step 41.9.
+1. **Find your step.** Implement and review it in this session without parallel agents. Keep `docs/IMPLEMENTED.md` in step order. It's the first step in this file that has no entry in `docs/IMPLEMENTED.md`. Do only that step. Never work on two steps at once, and never skip ahead. "First" is by the place in this file: step 37.1 stands before step 27.1, and step 41.10 before step 41.9.
 2. **Read, in this order:**
    1. `CLAUDE.md`, all of it.
    2. The whole step in this file, and "Conventions of this guide" below.
@@ -46,7 +46,7 @@ This file breaks the milestones of `docs/SPEC.md` §18 into small steps. Each st
 
 ### Finishing a step
 
-10. **Validate the step.** Run `go run ./cmd/varemara dev validate -quick` from the repository root, plus the step's tests, regressions and proofs. This includes gofmt on repository Go files, vet, lint, build and selected race tests. For language behaviour changes also run `-affected -base <previous step>`. Record the actual scope. Run the full matrix at the gate specified by rule 14. See `docs/VALIDATION.md` for commands, invalidation and recovery.
+10. **Validate the step.** Run `go run ./cmd/varemara dev validate -quick` from the repository root, plus the step's tests, regressions and proofs. This includes gofmt on repository Go files, vet, lint, build and selected race tests. For language behaviour changes also run `-affected -base <previous step>`. Record the actual scope. Run milestone or release validation after pushing the working branches under rule 14. See `docs/VALIDATION.md` for commands, invalidation and recovery.
     From step 3.3 on, `go test` builds every program of `testdata/run` through the C backend with `gcc` and with `clang` (`-std=c11 -Wall -Wextra -Werror -fwrapv -fno-strict-aliasing`) and runs it plain and under `-fsanitize=address,undefined`, and from step 3.5 on also with the optimizer (`-release`). From step 13.6 on, it also builds each one with the native backend and compares the output and the exit code.
 11. **Proof transcripts.** Only when the step has a **Proof** item:
     - Produce exactly the files it lists, in `docs/implemented-proofs/`, named `<id>-<name>.txt` (e.g. `3.4-hello.txt`), with `scripts/proof.sh` (from step 3.3; a step before that says how).
@@ -59,29 +59,15 @@ This file breaks the milestones of `docs/SPEC.md` §18 into small steps. Each st
     ```sh
     git add -A && git commit -m "Step 1.3: Add the lexer"
     ```
-14. **A step stays on this machine until its milestone is finished** (the owner's rule of 2026-12-12, without the review since the owner's rule of 2026-12-19; it replaces the rule of 2026-12-11, by which every step was pushed and merged at once).
-    - A step is committed on its branch with rules 10–13 complete: checks green, proof verified, `IMPLEMENTED.md` entry committed. The branch of the next step starts from it. Nothing is pushed and `main` does not move.
-    - **Choose the gate on the committed tip.** This rule replaces the 2026-12-19 requirement to repeat every check at each step and milestone. Use `go run ./cmd/varemara dev validate -milestone -base <preceding milestone>` for ordinary milestones. This includes the host race suite and backend matrix, changed targets, affected library coverage and sampled mutations. Use `-release` for a minor or major release and every milestone explicitly requiring full qualification. It includes the complete race suite, all available targets, sanitizers, coverage, trace, full mutations and remaining qualification checks. A full gate includes the milestone scope. Version tags alone do not turn every patch into a full release gate.
-    - **M47–M49 form one batch** under the owner's 2026-12-27 decision. On the clean historical tips use the new runner with `-milestone -batch 47` for RISC-V and `-milestone -batch 48` for Windows through C. Retain the steps' required target proofs. M65 is the internal validation milestone included in M49's release commit. Run `-release` once there. Verify the three results and ancestry M46 → M47 → M48 → combined M49 before publishing any of them. Publish each milestone separately in that order. Tag step 65.1 with the M49 release. Keep v0.16.1, v0.16.2 and v0.17.0 on their respective tips. The first two receive focused verification, with full integration tested on the last.
-    - **Recover safely.** Prioritize failing cases. Fix a failure in a separate `M<id> fix: <imperative summary>` commit with a regression test that fails first. Use `-failed` for feedback, then `-resume` to complete the gate. Recompute inputs after changes. Reuse matching successful results only. Require all shards for the same plan and record missing tools and skipped cases. Never publish from a partial, failed or interrupted run. Run a single validation controller per checkout and linked worktrees. See `docs/VALIDATION.md`.
-    - **Then merge, tag and push:**
-    ```sh
-    git switch main
-    git merge --ff-only <the last commit of the milestone>
-    git tag -a step-1.3 -m "Step 1.3: Add the lexer" <its commit>   # one for each step of the milestone
-    git push -u origin <each branch of the milestone>
-    git push --follow-tags origin main
-    ```
-    - A step counts as finished when its commit is on the local `main` with its tag. If a tag already exists, stop and tell the user; never move or delete a tag. The branches stay on `origin`; the local ones are deleted.
-    - **Publish the milestone:** make its version tag (below) on the last commit of the milestone, which is a commit of a fix when there is one, and push it with `main`. Then check with `git ls-remote --tags origin` that every tag of the milestone is there.
-    - **Every product milestone gets a version tag** (SPEC O25), made on its last step's commit without asking and pushed with it: M0 to M11 are `v0.0.1` to `v0.0.12`; M12 is `v0.1.0`; M13 to M17 are `v0.1.1` to `v0.1.5`; M18 is `v0.2.0`; M19 is `v0.3.0`; M20 and M21 are `v0.3.1` and `v0.3.2`; M22 is `v0.4.0`; M23 is `v0.5.0`; M24 is `v0.5.1`; M25 is `v0.6.0`. Those are published, and stay. Behind them the versions go up in the order of the work (the owner's order of 2026-12-12, SPEC O41), so a milestone that moved has another version than it was planned with: M53 is `v0.6.1`; M26 is `v0.6.2`; M37 to M39 are `v0.6.3` to `v0.6.5`; M40 is `v0.7.0`; M41 is `v0.8.0`; M54, M55, M42, M56, M57, M58, M59 and M43 are `v0.8.1` through `v0.8.8` in that order; M60 to M64 are `v0.8.9` through `v0.8.13`; M44 is `v0.9.0`; M45 is `v0.10.0`; M27 is `v0.11.0`; M28 and M29 are `v0.11.1` and `v0.11.2`; M30 is `v0.12.0`; M31 and M32 are `v0.12.1` and `v0.12.2`; M33 is `v0.13.0`; M34 is `v0.13.1`; M35 is `v0.14.0`; M36 is `v0.15.0`; M46 is `v0.16.0`; M47 and M48 are `v0.16.1` and `v0.16.2`; M49 is `v0.17.0`; M50 is `v0.17.1`; M51 is `v0.18.0`; M52 is `v0.19.0`. The last step of a milestone sets the constant that `varemara version` prints to the milestone's version.
-
-    If `--ff-only` fails, rebase the branches of the milestone onto `main`, run the standard checks again, and retry. If the push of a milestone is rejected or fails (authentication, network), retry; if it still fails, stop and tell the user.
-
-    The very first commit of the repository (the documents and the licence, before step 0.1) is made directly on `main`.
-
-    **One at a time.** The current session implements and reviews each step without parallel agents. It works on the branch of the step. The log in `docs/IMPLEMENTED.md` stays in the order in which the steps are finished, which is the order of this file.
-15. **Report to the user.** Give the step id, a two-line summary, the check results, the proof file paths, and the commit hash. Say after a milestone what its checks found. Then start the next step (CLAUDE.md, "Working through the steps").
+14. **Publish branches first, validate the milestone, then merge and tag.**
+    - **Finish the steps.** Complete rules 10–13 for each step, including quick checks, focused tests, required proofs and the log entry. Set `varemara version` in the last step of a product milestone to the version in the [milestone overview](#milestone-overview). Keep one-time instructions in the relevant step.
+    - **Publish the branches.** After the last step is committed, record the preceding milestone commit and the new tip. “Publish” means push each local step or fix branch to its matching remote branch with `git push --no-follow-tags -u origin <branch>`. Verify each remote commit with `git ls-remote --heads origin` before starting milestone validation. Leave both copies of `main` and all tags unchanged. Report the branch and commit as available with validation pending.
+    - **Validate the published tip.** On a clean checkout of that exact commit run `go run ./cmd/varemara dev validate -milestone -base <preceding milestone commit>`. For a minor or major release, or when a step requires full qualification, use `-release` instead. A patch version alone does not require full qualification. See [validation](VALIDATION.md).
+    - **Keep work moving.** Keep the tested checkout fixed and use one validation controller across linked worktrees. Start the next eligible step from the published tip in a separate worktree. Require all shards for the same plan. Report skips and missing tools. A partial, interrupted or failed run never permits a merge or tags.
+    - **Recover failures.** Preserve evidence and prioritize failing tests. Use `-failed` then `-resume` for retries. For a defect, first add a failing regression test. Commit the fix separately as `M<id> fix: <imperative summary>` and publish the fix branch after its step checks. Recompute the plan for the new tip, reuse only matching successes and finish validation before integration.
+    - **Merge only after success.** Verify that the remote branch still points to the exact passing commit and that preceding milestones have been integrated. Fast-forward `main` with `git merge --ff-only <validated commit>`. If histories diverge, reconcile on a branch, publish the new tip and repeat the applicable checks. Never commit directly on `main`.
+    - **Tag and verify.** Create annotated `step-<id>` tags on each step's own commit and an annotated product version tag on the final validated commit, including fixes (SPEC O25). Stop on a tag conflict and report it. Never move or delete a tag. A step counts as finished when its tagged commit is on local `main`. Push `main` and only the milestone's tags with explicit refs. Verify their commits with `git ls-remote origin`. Keep the remote branches and remove local milestone branches after verification when no longer in use. Retry failed pushes and report any persistent failure.
+15. **Report to the user.** Give the step id, a two-line summary, the check results, the proof file paths, and the commit hash. Report branch publication, validation results and integration into `main` separately. Then start the next step (CLAUDE.md, "Working through the steps").
 
 **Default "Done when".** A step without a **Done when** line is done when its Tasks are complete, its **Tests** are written or ported and passing, its **Proof** files are verified, and the standard checks pass.
 
@@ -154,39 +140,41 @@ The rows are in the order of the work. M0 to M25 are in the order of their numbe
 
 On 2026-12-17 the owner added six memory tasks (SPEC §27). Start diagnostics after M41. M42 builds the checker and `vet` in Varemara. Extend that tool after M42, then continue with M43. Existing step numbers and published versions stay fixed. After M43 build route coverage and use it together with the memory tools to audit the library (M60 to M64, SPEC §28). On 2026-12-20 the owner changed the name, the roots and the reports of route coverage (O54, SPEC §28.9): steps 63.5 to 63.9 stand after 63.4, and M60 to M63 are published together after 63.9. Resume at 44.1.
 
+The **Release** column assigns versions in implementation order (SPEC O25 and O41). A version here does not imply publication.
+
 | | Milestone | Steps | Release |
 |---|---|---|---|
-| M0 | Skeleton | 0.1–0.3 | |
-| M1 | Front end | 1.1–1.8 | |
-| M2 | Checker | 2.1–2.5 | |
-| M3 | First programs | 3.1–3.5 | |
-| M4 | Types of a program | 4.1–4.6 | |
-| M5 | Memory | 5.1–5.7 | |
-| M6 | Generics | 6.1–6.4 | |
-| M7 | Routes and errors | 7.1–7.10 | |
-| M8 | Tests | 8.1–8.4 | |
-| M9 | Threads | 9.1–9.6 | |
-| M10 | Outcomes | 10.1–10.9 | |
-| M11 | Library, tier 1 | 11.1–11.27 | |
+| M0 | Skeleton | 0.1–0.3 | v0.0.1 |
+| M1 | Front end | 1.1–1.8 | v0.0.2 |
+| M2 | Checker | 2.1–2.5 | v0.0.3 |
+| M3 | First programs | 3.1–3.5 | v0.0.4 |
+| M4 | Types of a program | 4.1–4.6 | v0.0.5 |
+| M5 | Memory | 5.1–5.7 | v0.0.6 |
+| M6 | Generics | 6.1–6.4 | v0.0.7 |
+| M7 | Routes and errors | 7.1–7.10 | v0.0.8 |
+| M8 | Tests | 8.1–8.4 | v0.0.9 |
+| M9 | Threads | 9.1–9.6 | v0.0.10 |
+| M10 | Outcomes | 10.1–10.9 | v0.0.11 |
+| M11 | Library, tier 1 | 11.1–11.27 | v0.0.12 |
 | M12 | 0.1 | 12.1–12.4 | v0.1.0 |
-| M13 | Native: first programs | 13.1–13.6 | |
-| M14 | Native: the language | 14.1–14.8 | |
-| M15 | Native: threads and the heap | 15.1–15.4 | |
-| M16 | Object files and C | 16.1–16.4 | |
-| M17 | Freestanding | 17.1–17.5 | |
+| M13 | Native: first programs | 13.1–13.6 | v0.1.1 |
+| M14 | Native: the language | 14.1–14.8 | v0.1.2 |
+| M15 | Native: threads and the heap | 15.1–15.4 | v0.1.3 |
+| M16 | Object files and C | 16.1–16.4 | v0.1.4 |
+| M17 | Freestanding | 17.1–17.5 | v0.1.5 |
 | M18 | 0.2 | 18.1–18.3 | v0.2.0 |
 | M19 | Library, tier 2 | 19.1–19.16 | v0.3.0 |
-| M20 | Networking | 20.1–20.9 | |
-| M21 | Cryptography | 21.1–21.13 | |
+| M20 | Networking | 20.1–20.9 | v0.3.1 |
+| M21 | Cryptography | 21.1–21.13 | v0.3.2 |
 | M22 | TLS and HTTP | 22.1–22.10 | v0.4.0 |
 | M23 | The rest of tier 3 | 23.1–23.4 | v0.5.0 |
-| M24 | SIMD | 24.1–24.8 | |
+| M24 | SIMD | 24.1–24.8 | v0.5.1 |
 | M25 | SIMD in the library | 25.1–25.10 | v0.6.0 |
 | M53 | What the owner's answers change | 53.1–53.11 | v0.6.1 |
 | M26 | Outcomes of the library, and JSON | 26.1–26.9 | v0.6.2 |
-| M37 | Small things of the language and of its tests | 37.1–37.5 | |
-| M38 | Embedding | 38.1–38.4 | |
-| M39 | Complex numbers | 39.1–39.3 | |
+| M37 | Small things of the language and of its tests | 37.1–37.5 | v0.6.3 |
+| M38 | Embedding | 38.1–38.4 | v0.6.4 |
+| M39 | Complex numbers | 39.1–39.3 | v0.6.5 |
 | M40 | Reflection | 40.1–40.6 | v0.7.0 |
 | M41 | More of the library | 41.1–41.11 | v0.8.0 |
 | M54 | Memory diagnostics | 54.1–54.3 | v0.8.1 |
@@ -205,18 +193,18 @@ On 2026-12-17 the owner added six memory tasks (SPEC §27). Start diagnostics af
 | M44 | Dependencies | 44.1–44.4 | v0.9.0 |
 | M45 | Editors and the playground | 45.1–45.6 | v0.10.0 |
 | M27 | Requirements and coverage | 27.1–27.11 | v0.11.0 |
-| M28 | Strict C | 28.1–28.6 | |
-| M29 | The checked mode | 29.1–29.11 | |
+| M28 | Strict C | 28.1–28.6 | v0.11.1 |
+| M29 | The checked mode | 29.1–29.11 | v0.11.2 |
 | M30 | Translation validation | 30.1–30.9 | v0.12.0 |
-| M31 | The safety profile | 31.1–31.10 | |
-| M32 | The supply chain | 32.1–32.6 | |
+| M31 | The safety profile | 31.1–31.10 | v0.12.1 |
+| M32 | The supply chain | 32.1–32.6 | v0.12.2 |
 | M33 | The evidence together | 33.1–33.4 | v0.13.0 |
-| M34 | Targets | 34.1–34.6 | |
+| M34 | Targets | 34.1–34.6 | v0.13.1 |
 | M35 | Android | 35.1–35.6 | v0.14.0 |
 | M36 | Native: arm64 | 36.1–36.9 | v0.15.0 |
 | M46 | WebAssembly | 46.1–46.5 | v0.16.0 |
-| M47 | RISC-V | 47.1–47.5 | |
-| M48 | Windows | 48.1–48.5 | |
+| M47 | RISC-V | 47.1–47.5 | v0.16.1 |
+| M48 | Windows | 48.1–48.5 | v0.16.2 |
 | M49 | Native: Windows | 49.1–49.4 | v0.17.0 |
 | M65 | Validation performance and infrastructure | 65.1 | included in M49 |
 | M50 | macOS (on a Mac) | 50.1–50.4 | v0.17.1 |
@@ -4337,8 +4325,8 @@ M27 to M33 are done when these steps start. So a step here that changes the lang
 **Goal:** the milestone is closed.
 **Read:** SPEC §22, §23.5, §25.5; steps 34.4, 36.8, 36.9 and 43.1 to 43.3.
 **Files:** `internal/build/cross.go`, `internal/obj/dwarf`, `internal/native/riscv64`, `scripts/{mutants.sh,smith.sh,evidence.sh}`, `cmd/reqtrace`, `docs/BENCHMARKS.md`, `docs/RELEASES.md`, `cmd/varemara/{run,run_test}.go`.
-**Tasks:** `-target linux/riscv64` through C with a cross compiler (`-cc`, `-sysroot`, `VAREMARA_SYSROOT_RISCV64`, as step 34.4 for arm64); every task of step 36.8 for RISC-V (`linux/riscv64` in `scripts/repro-hashes.sh`, the column of `reqtrace`, the mutants, the random programs, the coverage floors, `varemara stack` and `-flow`, `-checked` refused natively, the times of compiling); debug information (M43) for the processor; version `0.16.1`; tags; publish.
-**Tests:** every test program natively under `qemu-riscv64-static` and the focused M47 checks. Rule 14 assigns complete evidence and integration to the combined release.
+**Tasks:** `-target linux/riscv64` through C with a cross compiler (`-cc`, `-sysroot`, `VAREMARA_SYSROOT_RISCV64`, as step 34.4 for arm64); every task of step 36.8 for RISC-V (`linux/riscv64` in `scripts/repro-hashes.sh`, the column of `reqtrace`, the mutants, the random programs, the coverage floors, `varemara stack` and `-flow`, `-checked` refused natively, the times of compiling); debug information (M43) for the processor; version `0.16.1`. Follow step 65.1 for publication.
+**Tests:** every test program natively under `qemu-riscv64-static` and the focused M47 checks. Step 65.1 covers full integration and publication.
 
 ## M48: Windows
 
@@ -4376,7 +4364,7 @@ M27 to M33 are done when these steps start. So a step here that changes the lang
 **Goal:** libraries for Windows, and every package of the library.
 **Read:** SPEC §23.3, §22.4, §22.11; step 34.5.
 **Files:** `internal/build/{lib.go,windows.go}`, `docs/SPEC.md` (§23.1), `std/README.md`, `docs/GUIDE.md`, `docs/RELEASES.md`, `cmd/varemara/{run,run_test}.go`.
-**Tasks:** `-lib` for Windows with MinGW's names: `-lib shared` writes `<name>.dll` and its import library `lib<name>.dll.a`, with `__declspec(dllexport)` at the exported functions of the C; `-lib static` writes `lib<name>.a`. The table of SPEC §23.1 says `.lib` today: change it to these names. The start of step 34.5 in Windows's way: the function `DllMain` of a shared library when a process loads it, and for a static library a function that MinGW's start code calls before `main`; the column of `std/README.md`; strict C and the checked mode through C; version `0.16.2`; tags; publish.
+**Tasks:** `-lib` for Windows with MinGW's names: `-lib shared` writes `<name>.dll` and its import library `lib<name>.dll.a`, with `__declspec(dllexport)` at the exported functions of the C; `-lib static` writes `lib<name>.a`. The table of SPEC §23.1 says `.lib` today: change it to these names. The start of step 34.5 in Windows's way: the function `DllMain` of a shared library when a process loads it, and for a static library a function that MinGW's start code calls before `main`; the column of `std/README.md`; strict C and the checked mode through C; version `0.16.2`. Follow step 65.1 for publication.
 **Tests:** `varemara test -target windows/amd64 std/...` under `wine`; the tests of `testdata/lib` (step 34.5) for Windows under `wine`.
 
 ## M49: Native: Windows
@@ -4407,15 +4395,21 @@ M27 to M33 are done when these steps start. So a step here that changes the lang
 **Read:** SPEC §22, §23.5, §25.5; step 36.8.
 **Files:** `internal/obj/dwarf`, `scripts/{mutants.sh,smith.sh,evidence.sh}`, `cmd/reqtrace`, `internal/build/checked.go`, `docs/SPEC.md` (§23.5), `docs/BENCHMARKS.md`, `docs/RELEASES.md`, `cmd/varemara/{run,run_test}.go`.
 **Tasks:** debug information as MinGW's tools write it: the DWARF sections of M43 in the file of Windows, with their long names in its table of strings; of step 36.8's tasks, the ones that fit a system: the column of `reqtrace`, the random programs natively under `wine`, the mutants of the new files of `internal/obj` and of `internal/native/amd64` with the floor, and `-checked` refused for a native build for Windows (the validator reads the files of Linux only), with the message `the checked mode of the native backend knows programs for Linux on amd64 only; build through C (-backend c), which is checked on every target`, which step 36.8's message becomes too, and SPEC §23.5 with it; the native backend is the default for `windows/amd64`; the times of compiling; version `0.17.0`; tags; publish. Run `scripts/repro-hashes.sh` (step 36.8) as the last change of this step, so that `testdata/repro/linux.sha256` is that of this commit. The validation step 65.1 follows on Linux. Step 50.1 needs a Mac (rule 6 of the part on other systems).
-**Tests:** `llvm-dwarfdump --verify` over the test programs built for Windows with `-debug`. Run all Linux and available target tests at the combined release gate after step 65.1.
+**Tests:** `llvm-dwarfdump --verify` over the test programs built for Windows with `-debug`. Step 65.1 covers the combined release run on Linux and all available targets.
 
 ## M65: Validation performance and infrastructure
 
 ### 65.1 Incremental development and resumable qualification
 **Goal:** keep complete release coverage while shortening feedback between edits. This internal milestone ships with M49, before M50.
 **Read:** SPEC §16.2, §18, §22.2–§22.5, §22.11, §22.14 and rules 10 and 14.
-**Tasks:** add the validation commands of `docs/VALIDATION.md`, dependency selection, per-group checkpoints, prioritized scheduling, tool and artifact reuse, bounded workers, distributed collection and the M47–M49 batch. Keep the compiler's ordinary build semantics unchanged.
-**Tests:** selection, invalidation, retry, interruption, evidence scripts, C caching with both compilers, watchdog and shard completeness. Exercise a real quick run and a warm resume. The full qualification belongs to the release gate after committing this step.
+**Tasks:** add the validation commands of `docs/VALIDATION.md`, dependency selection, per-group checkpoints, prioritized scheduling, tool and artifact reuse, a bounded queue shared by independent program and package configurations, distributed collection and the M47–M49 batch. Keep the compiler's ordinary build semantics unchanged.
+**Tests:** selection, worker and memory budgets, overlapping independent configurations, serial fixtures, invalidation, retry, interruption, evidence scripts, C caching with both compilers, watchdog and shard completeness. Exercise a real quick run and a warm resume. The combined release run covers this step.
+
+#### One-time qualification and integration of M47–M49
+
+1. The clean M47 and M48 commits predate the runner. Their focused checks used the absolute path of this step's `scripts/validate.py` with `-milestone -batch 47` for RISC-V and `-milestone -batch 48` for Windows through C under Wine. Keep their results and target proofs.
+2. On 2026-12-28 the branches were pushed and `main` was advanced from M46 through M47 (`v0.16.1`), M48 (`v0.16.2`) and M49 (`v0.17.0`) before full validation finished. The owner chose to retain that history and its tags. M49 includes `step-65.1`. M65 has no separate version.
+3. Retain the `-release` run on the M49 commit for full integration and evidence. Report its result separately. Future milestones follow rule 14.
 
 ---
 

@@ -791,7 +791,6 @@ VR-1160	native-riscv64	needs a C compiler for RISC-V: the test program runs with
 VR-1161	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1163	native-riscv64	needs a C compiler for RISC-V: the test program runs with VAREMARA_CC_RISCV64 or VAREMARA_SYSROOT_RISCV64
 VR-1164	native-riscv64	needs a C compiler for RISC-V: the test program runs with VAREMARA_CC_RISCV64 or VAREMARA_SYSROOT_RISCV64
-VR-1165	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1166	native-riscv64	needs a C compiler for RISC-V: the test program runs with VAREMARA_CC_RISCV64 or VAREMARA_SYSROOT_RISCV64
 VR-1167	native-riscv64	needs a C compiler for RISC-V: the test program runs with VAREMARA_CC_RISCV64 or VAREMARA_SYSROOT_RISCV64
 VR-1169	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
@@ -812,7 +811,6 @@ VR-1233	c	no test names it yet: step 27.6 named the tests whose comments say wha
 VR-1234	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1236	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1240	native-riscv64	needs a C compiler for RISC-V: the test program runs with VAREMARA_CC_RISCV64 or VAREMARA_SYSROOT_RISCV64
-VR-1241	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1243	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1245	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1246	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
@@ -927,11 +925,9 @@ VR-1473	native-arm64	the rule is about the code for x86-64
 VR-1475	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1476	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1476	native-arm64	the rule is about the code for x86-64
-VR-1477	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1478	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1479	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1480	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
-VR-1481	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1482	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1483	native-riscv64	needs a C compiler for RISC-V: TestRISCV64Unit runs with VAREMARA_CC_RISCV64
 VR-1486	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
@@ -1020,7 +1016,6 @@ VR-1564	c	no test names it yet: step 27.6 named the tests whose comments say wha
 VR-1565	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1566	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1567	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
-VR-1568	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1569	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1570	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1571	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)

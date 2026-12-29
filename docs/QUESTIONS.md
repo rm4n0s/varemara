@@ -9005,9 +9005,9 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 
 ## 2026-12-27 · step 65.1 · How validation ships with the pending releases
 
-- **Question** How should the new validation milestone fit the existing version sequence and the approved M47–M49 batch?
+- **Question** How should the new validation milestone fit the existing version sequence and the pending M47–M49 releases?
 - **Chosen meanwhile** M65 is an internal milestone on the M49 branch history. Its step has its own commit and step tag. The combined tip retains v0.17.0, with no renumbering of the Mac releases. Earlier clean candidates run the focused checks from the new script by absolute path. A release runs the complete matrix on its exact tip and can resume only its own matching checkpoints. Ordinary milestones and development may also reuse successful matching results across commits. Conservative invalidation favors repeating work whenever dependencies are uncertain.
-- **If the owner chooses otherwise** Separate publication of M65 would require a version assignment, a new release boundary and a change to rule 14.
+- **If the owner chooses otherwise** Separate publication of M65 would require a version in the milestone overview, a new release boundary and a change to step 65.1.
 
 ## 1295. Optional tools for checks on Apple silicon (2026-12-28, step 50.1)
 
@@ -9046,3 +9046,8 @@ For the Linux runs use a Linux worker. On Debian with the corresponding targets,
 **The question.** Which floors should the milestone compare with when the library selects other files and CPU paths? The default Linux comparison on darwin/arm64 flags even successful tests. For example, the x86 vector paths of `encoding/base64` cannot run on arm64, and `crypto/x509` calls the Security framework on Darwin.
 
 **What I chose.** Keep the Linux measurements and direct script behavior. For the darwin/arm64 milestone, use a second table generated from three complete runs with the existing `-floor` and `-write-floors` options. Keep the same margins, upward-only rule and failure codes for both tables. This measures regressions against the same target. Linux qualification is still separate.
+
+## 2026-12-29 · step 65.1 follow-up · Coverage of internal/testsys
+
+- **Question** Which requirement should apply to the new test of `std/internal/testsys` on Apple silicon?
+- **Choice** Require 99% for all three metrics in both tables. On every non-Windows target the package has one executable statement, `return false`, and the test always calls it. Three runs each on Linux amd64 and emulated Linux arm64 measured 100% on the common implementation. The coverage script generated the same floors both times. This defines the requirement for Darwin. Its measurement still needs an Apple silicon run.
