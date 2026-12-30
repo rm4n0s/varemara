@@ -1,0 +1,6 @@
+package step
+
+// Next advances a deterministic sequence using wrapping integer arithmetic.
+func Next(x uint64) uint64 {
+	return (x ^ (x >> 13)) * 37 + 19
+}

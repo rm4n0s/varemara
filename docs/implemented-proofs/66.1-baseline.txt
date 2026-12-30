@@ -1,0 +1,67 @@
+== testdata/cperf/calls/main.vare
+// Each result feeds the next call across the package boundary.
+package main
+
+import "example.org/calls/step"
+
+func main() {
+	x := uint64(17)
+	for i := 0; i < 40000000; i++ {
+		x = step.Next(x)
+	}
+	println(x)
+}
+
+== testdata/cperf/calls/step/step.vare
+package step
+
+// Next advances a deterministic sequence using wrapping integer arithmetic.
+func Next(x uint64) uint64 {
+	return (x ^ (x >> 13)) * 37 + 19
+}
+
+== testdata/cperf/tiny/main.vare
+package main
+
+func main() {
+	println(42)
+}
+
+== testdata/cperf/baseline.sh
+#!/bin/sh
+# Replay the seven measured rounds saved by scripts/bench_c.py --reference.
+set -eu
+exec python3 -B scripts/bench_c.py docs/c-baseline-66.1.json
+
+$ testdata/cperf/baseline.sh
+reference 9bf4b37f6671d3b10e4c3c75e8c31ad0aa7af55c
+host macOS-27.2-arm64-arm-64bit-Mach-O (12 CPUs)
+clang Apple clang version 21.0.0 (clang-2100.5.3.3)
+flags build -backend c -cc clang -no-debug -timings
+sources 78e3c4c7d07edf34c482a0568b3b8741a30abcd65be33f7bf7136ff8b4297a6d
+reference
+varemara 0.19.0-alpha.1
+commit: 9bf4b37f6671d3b10e4c3c75e8c31ad0aa7af55c (no changes)
+built with: go1.27.3 darwin/arm64, -trimpath, CGO_ENABLED=0
+this file: sha256 eade3f332226bf974c44c0b4284fd6de4b918e6eed95659be63eff50196373b9
+library: sha256 396bee7691ecbddb489c9a3480b39bf503c7d615906e9f3b506b8711f7b1c9e0 (std, inside the compiler)
+7 samples after warm-up, medians in ms, MAD of wall time
+case              wall     MAD   write  compile    link   objs  peak MiB   bytes
+tiny/cold         74.52    0.91     1.1     16.9    33.3      1      97.2    75424
+tiny/warm         74.68    0.60     1.1     17.3    36.8      1      93.3    75424
+tiny/release     162.26    1.24     1.1     81.3    37.3      1     123.3    77040
+service/cold     345.87    5.08    10.8    162.1    34.9      2     217.2   420368
+service/warm     345.54    3.56    10.4    160.9    36.4      2     220.7   420368
+service/body     342.84    1.60    10.8    160.0    38.4      2     221.1   420368
+service/type     346.08    2.58    10.3    164.3    38.6      2     219.9   420368
+service/release  888.30   11.93    10.6    675.9    36.9      2     267.8   312160
+http/cold       2746.30    9.38   223.7   1891.9    78.1      2     840.2  6641776
+http/warm       2728.95   23.16   221.5   1891.4    77.3      2     834.8  6641776
+http/body       2737.60   13.00   218.6   1879.4    77.1      2     846.9  6641728
+http/type       2729.08    9.75   225.9   1871.8    76.4      2     836.3  6641776
+http/release    10808.93   61.81   260.8   9829.9    80.3      3    1158.7  5204960
+run/ints          67.92    2.15
+run/maps          85.30    1.21
+run/values       205.00    1.25
+run/calls         57.92    0.25
+exit code 0

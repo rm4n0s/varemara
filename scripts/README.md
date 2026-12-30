@@ -114,3 +114,7 @@ remain in the standard and full evidence tables.
 ### iOS
 
 On an Apple silicon Mac with Xcode, run `scripts/xcframework.sh ./examples/applib applib` in a directory with no existing `applib.xcframework`. It builds the native static libraries for iOS and the simulator and packages their matching headers and Swift module maps. Set `VAREMARA` to an existing compiler or let the script build one. No signing identity is needed.
+
+### C backend benchmarks
+
+Use `python3 -B scripts/bench_c.py --reference <compiler> [--candidate <compiler>] results.json` on a quiet machine with Clang and Python 3.11 or newer. The reference build and workloads are in [C performance](../docs/C-PERFORMANCE.md). Print an existing report with `python3 -B scripts/bench_c.py results.json`. Run the driver tests with `python3 -B scripts/bench_c_test.py`.

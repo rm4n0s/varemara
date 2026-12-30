@@ -7499,3 +7499,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** 14 of 14 quick checks passed with two Linux-only skips in varecheck and 18 skips in testutil including simulated missing tools and unsupported hosts. Focused race tests in six packages passed, including TestIOSLibraries, TestIOSApp, the evidence script and version tests. Seven smoke executions were skipped. Of 128 documentation examples 126 passed, with a Linux library and x86-64 assembly skipped. Apple clang 21.0.0 was available, GNU gcc was absent. The 13 target rows of `scripts/evidence.sh -quick -only` on macOS 27.2 arm64 with Go 1.27.3 and Xcode 27.3 had three passes (darwin/arm64, darwin/amd64 under Rosetta, ios-simulator/arm64 on iOS 27.2), zero failures and ten not done. Built only were linux/amd64, linux/arm64, linux/riscv64 and windows/amd64 (no runner), android/arm64 (no adb), ios/arm64 (no signed phone run) and freestanding/amd64 (no qemu-system-x86_64). No build for android/amd64 (no NDK), wasip1/wasm32 or js/wasm32 (no wasm-ld).
 - **Proof:** none.
 - **Deviations and follow-ups:** The affected plan expanded to 1,035 checks. Full Mac and simulator suites, race, coverage, randomized campaigns, full evidence and stable qualification remain deferred under rule 14 and the owner's stop before beta. No phone run. This is the last planned step.
+
+## 66.1 Measure the existing C backend
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-66.1-c-baseline
+- **Summary:** Pin the clean pre-migration compiler at `9bf4b37f`. Measure clean, warm, edited and optimized C builds with the actual Clang job times. Record runtime separately for four fixed programs with checked output.
+- **Main files:** `scripts/bench_c.py`, `scripts/bench_c_test.py`, `testdata/cperf/`, `docs/C-PERFORMANCE.md` and `docs/c-baseline-66.1.json`.
+- **Tests:** Six driver tests cover timing and memory parsing, private cache resets, independent edits, output and exit checks and partial reports. No library cases ported.
+- **Checks:** All 11 quick checks and six driver tests passed. Both new programs passed natively, with Apple Clang 21 under ASan/UBSan and with optimized C. All seven measured rounds passed on macOS arm64. GNU GCC unavailable. Full validation deferred under rule 14.
+- **Proof:** `docs/implemented-proofs/66.1-baseline.txt`. Verified the pinned version, fixture digest, thirteen build rows, four runtime rows and exit status against the measurement report.
+- **Deviations and follow-ups:** Used the existing `-timings` stages plus Clang job statistics to separate compilation and linking without changing the reference compiler. Peak RSS is sampled. This baseline predates the candidate. Interleave candidate and reference measurements when comparing, and add standalone measurements in M68.

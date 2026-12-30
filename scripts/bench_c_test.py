@@ -1,0 +1,76 @@
+"""Contract tests for the C performance measurements."""
+import contextlib
+import io
+import subprocess
+from pathlib import Path
+import tempfile
+import unittest
+
+import bench_c as bench
+
+
+class BenchmarkTests(unittest.TestCase):
+    def test_stats(self):
+        timing = "write C     20.0 ms\ncompile C  123.0 ms\ntotal      155.0 ms\n"
+        records = ['"clang","-",400,230,1200', '"clang","some, output",101000,80,1000',
+                   '"clang","app",12000,40,1200', '"ld","app",5000,1350,700']
+        self.assertEqual(bench.read_stats(timing, records), dict(
+            write_ms=20, driver_ms=123, compile_ms=113, link_ms=5, objects=2))
+        for text, jobs in [(timing, []), (timing, records[:-1]), (timing, records * 2),
+                           (timing, ["clang,x,-1,2,3"]), ("", records)]:
+            with self.subTest(text=text, jobs=jobs), self.assertRaises(ValueError):
+                bench.read_stats(text, jobs)
+
+    def test_family(self):
+        rows = [b"6 1 800", b"4 2 80", b"7 4 120", b"2 1 10", b"8 2 20"]
+        for pid, total in [(2, 230), (4, 200), (7, 120), (99, 0)]:
+            with self.subTest(pid=pid):
+                self.assertEqual(bench.family_rss(pid, rows), total)
+
+    def test_reset(self):
+        with tempfile.TemporaryDirectory(dir=".") as name:
+            work = Path(name)
+            other = work / "untouched"
+            other.touch()
+            bench.reset_cache(work)
+            (work / "cache" / "entry").touch()
+            bench.reset_cache(work)
+            self.assertEqual(list((work / "cache").iterdir()), [])
+            self.assertTrue(other.exists())
+
+    def test_edits(self):
+        before = bench.source_digest()
+        with tempfile.TemporaryDirectory(dir=".") as name:
+            for fixture in bench.APPS[1:]:
+                app = Path(fixture)
+                dest = Path(name) / app.name
+                initial = bench.prepare(app, dest, "cold")
+                with self.subTest(app=app):
+                    self.assertNotEqual(initial, bench.prepare(app, dest, "body"))
+                    self.assertEqual(initial, bench.prepare(app, dest, "type"))
+                    sources = list(dest.glob("*.vare"))
+                    changed = [p for p in sources if p.read_bytes() != (app / p.name).read_bytes()]
+                    self.assertEqual(len(changed), 1)
+                    self.assertIn("Revision uint64", changed[0].read_text())
+                    self.assertEqual(bench.source_digest(), before)
+                    with self.assertRaises(ValueError):
+                        bench.replace_once(changed[0], "no such fixture text", "")
+
+    def test_execution(self):
+        self.assertGreater(bench.run("true", b"", b""), 0)
+        for args, error in [(("true", b"bad", b""), ValueError),
+                            (("true", b"", b"bad"), ValueError),
+                            (("false", b"", b""), subprocess.CalledProcessError)]:
+            with self.subTest(args=args), self.assertRaises(error):
+                bench.run(*args)
+
+    def test_partial(self):
+        for samples in ([], [{}] * 7):
+            with self.subTest(samples=samples), contextlib.redirect_stdout(io.StringIO()), self.assertRaises(ValueError):
+                bench.summary(dict(host="host", clang="clang", flags="", sources=bench.source_digest(),
+                                   compilers={"reference": ["", f"commit: {bench.REFERENCE} (no changes)"]},
+                                   samples={"reference": samples}))
+
+
+if __name__ == "__main__":
+    unittest.main()

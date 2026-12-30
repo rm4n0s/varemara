@@ -1,0 +1,1027 @@
+{
+  "host": "macOS-27.2-arm64-arm-64bit-Mach-O (12 CPUs)",
+  "clang": "Apple clang version 21.0.0 (clang-2100.5.3.3)",
+  "flags": "build -backend c -cc clang -no-debug -timings",
+  "sources": "78e3c4c7d07edf34c482a0568b3b8741a30abcd65be33f7bf7136ff8b4297a6d",
+  "compilers": {
+    "reference": [
+      "varemara 0.19.0-alpha.1",
+      "commit: 9bf4b37f6671d3b10e4c3c75e8c31ad0aa7af55c (no changes)",
+      "built with: go1.27.3 darwin/arm64, -trimpath, CGO_ENABLED=0",
+      "this file: sha256 eade3f332226bf974c44c0b4284fd6de4b918e6eed95659be63eff50196373b9",
+      "library: sha256 396bee7691ecbddb489c9a3480b39bf503c7d615906e9f3b506b8711f7b1c9e0 (std, inside the compiler)"
+    ]
+  },
+  "samples": {
+    "reference": [
+      {
+        "tiny/cold": {
+          "wall_ms": 73.611,
+          "peak_kib": 94016,
+          "size": 75424,
+          "write_ms": 1.1,
+          "driver_ms": 41.5,
+          "compile_ms": 16.997,
+          "link_ms": 32.348,
+          "objects": 1
+        },
+        "tiny/warm": {
+          "wall_ms": 74.08,
+          "peak_kib": 100768,
+          "size": 75424,
+          "write_ms": 1.0,
+          "driver_ms": 42.2,
+          "compile_ms": 18.791,
+          "link_ms": 33.96,
+          "objects": 1
+        },
+        "tiny/release": {
+          "wall_ms": 162.156,
+          "peak_kib": 126240,
+          "size": 77040,
+          "write_ms": 1.0,
+          "driver_ms": 129.0,
+          "compile_ms": 81.133,
+          "link_ms": 36.95,
+          "objects": 1
+        },
+        "service/cold": {
+          "wall_ms": 345.865,
+          "peak_kib": 224736,
+          "size": 420368,
+          "write_ms": 11.0,
+          "driver_ms": 189.5,
+          "compile_ms": 162.136,
+          "link_ms": 40.371,
+          "objects": 2
+        },
+        "service/warm": {
+          "wall_ms": 341.976,
+          "peak_kib": 232288,
+          "size": 420368,
+          "write_ms": 10.5,
+          "driver_ms": 185.6,
+          "compile_ms": 158.013,
+          "link_ms": 32.597,
+          "objects": 2
+        },
+        "service/body": {
+          "wall_ms": 337.123,
+          "peak_kib": 225632,
+          "size": 420368,
+          "write_ms": 10.5,
+          "driver_ms": 185.1,
+          "compile_ms": 157.076,
+          "link_ms": 37.83,
+          "objects": 2
+        },
+        "service/type": {
+          "wall_ms": 332.737,
+          "peak_kib": 227808,
+          "size": 420368,
+          "write_ms": 10.3,
+          "driver_ms": 182.0,
+          "compile_ms": 154.423,
+          "link_ms": 39.06,
+          "objects": 2
+        },
+        "service/release": {
+          "wall_ms": 852.275,
+          "peak_kib": 271712,
+          "size": 312160,
+          "write_ms": 10.2,
+          "driver_ms": 702.1,
+          "compile_ms": 649.654,
+          "link_ms": 35.33,
+          "objects": 2
+        },
+        "http/cold": {
+          "wall_ms": 2685.814,
+          "peak_kib": 847264,
+          "size": 6641776,
+          "write_ms": 222.1,
+          "driver_ms": 1906.2,
+          "compile_ms": 1851.541,
+          "link_ms": 76.076,
+          "objects": 2
+        },
+        "http/warm": {
+          "wall_ms": 2664.611,
+          "peak_kib": 843760,
+          "size": 6641776,
+          "write_ms": 221.5,
+          "driver_ms": 1878.6,
+          "compile_ms": 1827.045,
+          "link_ms": 75.609,
+          "objects": 2
+        },
+        "http/body": {
+          "wall_ms": 2698.197,
+          "peak_kib": 877968,
+          "size": 6641728,
+          "write_ms": 212.8,
+          "driver_ms": 1901.5,
+          "compile_ms": 1847.378,
+          "link_ms": 77.123,
+          "objects": 2
+        },
+        "http/type": {
+          "wall_ms": 2714.337,
+          "peak_kib": 859184,
+          "size": 6641776,
+          "write_ms": 226.6,
+          "driver_ms": 1914.7,
+          "compile_ms": 1856.975,
+          "link_ms": 74.352,
+          "objects": 2
+        },
+        "http/release": {
+          "wall_ms": 10641.972,
+          "peak_kib": 1189872,
+          "size": 5204960,
+          "write_ms": 262.3,
+          "driver_ms": 9811.2,
+          "compile_ms": 9673.658,
+          "link_ms": 79.188,
+          "objects": 3
+        },
+        "run/ints": {
+          "wall_ms": 67.924
+        },
+        "run/maps": {
+          "wall_ms": 84.731
+        },
+        "run/values": {
+          "wall_ms": 199.453
+        },
+        "run/calls": {
+          "wall_ms": 57.313
+        }
+      },
+      {
+        "tiny/cold": {
+          "wall_ms": 71.843,
+          "peak_kib": 101344,
+          "size": 75424,
+          "write_ms": 1.1,
+          "driver_ms": 40.2,
+          "compile_ms": 16.303,
+          "link_ms": 36.439,
+          "objects": 1
+        },
+        "tiny/warm": {
+          "wall_ms": 74.371,
+          "peak_kib": 105184,
+          "size": 75424,
+          "write_ms": 1.1,
+          "driver_ms": 41.8,
+          "compile_ms": 17.744,
+          "link_ms": 32.907,
+          "objects": 1
+        },
+        "tiny/release": {
+          "wall_ms": 155.54,
+          "peak_kib": 126112,
+          "size": 77040,
+          "write_ms": 1.1,
+          "driver_ms": 124.7,
+          "compile_ms": 79.319,
+          "link_ms": 33.378,
+          "objects": 1
+        },
+        "service/cold": {
+          "wall_ms": 338.361,
+          "peak_kib": 221344,
+          "size": 420368,
+          "write_ms": 9.8,
+          "driver_ms": 187.6,
+          "compile_ms": 159.462,
+          "link_ms": 32.589,
+          "objects": 2
+        },
+        "service/warm": {
+          "wall_ms": 347.885,
+          "peak_kib": 223456,
+          "size": 420368,
+          "write_ms": 10.2,
+          "driver_ms": 191.9,
+          "compile_ms": 160.913,
+          "link_ms": 40.178,
+          "objects": 2
+        },
+        "service/body": {
+          "wall_ms": 358.161,
+          "peak_kib": 224512,
+          "size": 420368,
+          "write_ms": 10.8,
+          "driver_ms": 200.5,
+          "compile_ms": 169.815,
+          "link_ms": 38.225,
+          "objects": 2
+        },
+        "service/type": {
+          "wall_ms": 346.079,
+          "peak_kib": 225152,
+          "size": 420368,
+          "write_ms": 10.0,
+          "driver_ms": 194.6,
+          "compile_ms": 164.349,
+          "link_ms": 32.975,
+          "objects": 2
+        },
+        "service/release": {
+          "wall_ms": 852.696,
+          "peak_kib": 272720,
+          "size": 312160,
+          "write_ms": 10.2,
+          "driver_ms": 700.2,
+          "compile_ms": 648.051,
+          "link_ms": 36.48,
+          "objects": 2
+        },
+        "http/cold": {
+          "wall_ms": 2778.376,
+          "peak_kib": 836896,
+          "size": 6641776,
+          "write_ms": 223.0,
+          "driver_ms": 1955.9,
+          "compile_ms": 1893.761,
+          "link_ms": 78.925,
+          "objects": 2
+        },
+        "http/warm": {
+          "wall_ms": 2692.655,
+          "peak_kib": 838064,
+          "size": 6641776,
+          "write_ms": 220.8,
+          "driver_ms": 1906.9,
+          "compile_ms": 1853.87,
+          "link_ms": 77.33,
+          "objects": 2
+        },
+        "http/body": {
+          "wall_ms": 2710.917,
+          "peak_kib": 866320,
+          "size": 6641728,
+          "write_ms": 214.3,
+          "driver_ms": 1929.4,
+          "compile_ms": 1871.941,
+          "link_ms": 73.291,
+          "objects": 2
+        },
+        "http/type": {
+          "wall_ms": 2716.995,
+          "peak_kib": 870672,
+          "size": 6641776,
+          "write_ms": 224.6,
+          "driver_ms": 1926.9,
+          "compile_ms": 1871.825,
+          "link_ms": 78.814,
+          "objects": 2
+        },
+        "http/release": {
+          "wall_ms": 10739.071,
+          "peak_kib": 1171376,
+          "size": 5204960,
+          "write_ms": 260.8,
+          "driver_ms": 9905.9,
+          "compile_ms": 9772.457,
+          "link_ms": 80.322,
+          "objects": 3
+        },
+        "run/ints": {
+          "wall_ms": 73.544
+        },
+        "run/maps": {
+          "wall_ms": 86.508
+        },
+        "run/values": {
+          "wall_ms": 205.58
+        },
+        "run/calls": {
+          "wall_ms": 57.823
+        }
+      },
+      {
+        "tiny/cold": {
+          "wall_ms": 75.765,
+          "peak_kib": 99488,
+          "size": 75424,
+          "write_ms": 1.1,
+          "driver_ms": 41.9,
+          "compile_ms": 16.615,
+          "link_ms": 34.716,
+          "objects": 1
+        },
+        "tiny/warm": {
+          "wall_ms": 78.405,
+          "peak_kib": 58352,
+          "size": 75424,
+          "write_ms": 1.1,
+          "driver_ms": 42.8,
+          "compile_ms": 17.273,
+          "link_ms": 37.507,
+          "objects": 1
+        },
+        "tiny/release": {
+          "wall_ms": 163.5,
+          "peak_kib": 124736,
+          "size": 77040,
+          "write_ms": 1.1,
+          "driver_ms": 130.7,
+          "compile_ms": 81.764,
+          "link_ms": 38.861,
+          "objects": 1
+        },
+        "service/cold": {
+          "wall_ms": 339.833,
+          "peak_kib": 221616,
+          "size": 420368,
+          "write_ms": 10.8,
+          "driver_ms": 187.6,
+          "compile_ms": 159.643,
+          "link_ms": 34.897,
+          "objects": 2
+        },
+        "service/warm": {
+          "wall_ms": 339.305,
+          "peak_kib": 232672,
+          "size": 420368,
+          "write_ms": 10.4,
+          "driver_ms": 185.7,
+          "compile_ms": 158.087,
+          "link_ms": 36.405,
+          "objects": 2
+        },
+        "service/body": {
+          "wall_ms": 342.355,
+          "peak_kib": 228416,
+          "size": 420368,
+          "write_ms": 10.5,
+          "driver_ms": 186.5,
+          "compile_ms": 159.979,
+          "link_ms": 39.184,
+          "objects": 2
+        },
+        "service/type": {
+          "wall_ms": 343.749,
+          "peak_kib": 233632,
+          "size": 420368,
+          "write_ms": 10.5,
+          "driver_ms": 188.6,
+          "compile_ms": 160.675,
+          "link_ms": 33.867,
+          "objects": 2
+        },
+        "service/release": {
+          "wall_ms": 900.229,
+          "peak_kib": 274192,
+          "size": 312160,
+          "write_ms": 10.6,
+          "driver_ms": 742.1,
+          "compile_ms": 683.045,
+          "link_ms": 34.565,
+          "objects": 2
+        },
+        "http/cold": {
+          "wall_ms": 2718.583,
+          "peak_kib": 860752,
+          "size": 6641776,
+          "write_ms": 222.3,
+          "driver_ms": 1929.0,
+          "compile_ms": 1864.921,
+          "link_ms": 80.34,
+          "objects": 2
+        },
+        "http/warm": {
+          "wall_ms": 2796.711,
+          "peak_kib": 872896,
+          "size": 6641776,
+          "write_ms": 230.4,
+          "driver_ms": 1954.4,
+          "compile_ms": 1898.612,
+          "link_ms": 76.765,
+          "objects": 2
+        },
+        "http/body": {
+          "wall_ms": 2727.252,
+          "peak_kib": 875792,
+          "size": 6641728,
+          "write_ms": 213.9,
+          "driver_ms": 1931.7,
+          "compile_ms": 1878.658,
+          "link_ms": 78.711,
+          "objects": 2
+        },
+        "http/type": {
+          "wall_ms": 2729.078,
+          "peak_kib": 868544,
+          "size": 6641776,
+          "write_ms": 228.3,
+          "driver_ms": 1923.8,
+          "compile_ms": 1869.057,
+          "link_ms": 77.127,
+          "objects": 2
+        },
+        "http/release": {
+          "wall_ms": 10726.295,
+          "peak_kib": 1186880,
+          "size": 5204960,
+          "write_ms": 261.1,
+          "driver_ms": 9884.3,
+          "compile_ms": 9747.984,
+          "link_ms": 80.023,
+          "objects": 3
+        },
+        "run/ints": {
+          "wall_ms": 75.28
+        },
+        "run/maps": {
+          "wall_ms": 83.131
+        },
+        "run/values": {
+          "wall_ms": 203.747
+        },
+        "run/calls": {
+          "wall_ms": 57.606
+        }
+      },
+      {
+        "tiny/cold": {
+          "wall_ms": 74.628,
+          "peak_kib": 88384,
+          "size": 75424,
+          "write_ms": 1.1,
+          "driver_ms": 42.1,
+          "compile_ms": 17.52,
+          "link_ms": 33.293,
+          "objects": 1
+        },
+        "tiny/warm": {
+          "wall_ms": 75.869,
+          "peak_kib": 95536,
+          "size": 75424,
+          "write_ms": 1.1,
+          "driver_ms": 42.5,
+          "compile_ms": 16.911,
+          "link_ms": 36.765,
+          "objects": 1
+        },
+        "tiny/release": {
+          "wall_ms": 164.465,
+          "peak_kib": 126896,
+          "size": 77040,
+          "write_ms": 1.5,
+          "driver_ms": 131.1,
+          "compile_ms": 82.453,
+          "link_ms": 37.316,
+          "objects": 1
+        },
+        "service/cold": {
+          "wall_ms": 348.654,
+          "peak_kib": 222400,
+          "size": 420368,
+          "write_ms": 10.8,
+          "driver_ms": 192.4,
+          "compile_ms": 164.012,
+          "link_ms": 33.782,
+          "objects": 2
+        },
+        "service/warm": {
+          "wall_ms": 346.946,
+          "peak_kib": 226032,
+          "size": 420368,
+          "write_ms": 11.3,
+          "driver_ms": 188.7,
+          "compile_ms": 160.959,
+          "link_ms": 36.974,
+          "objects": 2
+        },
+        "service/body": {
+          "wall_ms": 342.841,
+          "peak_kib": 223856,
+          "size": 420368,
+          "write_ms": 11.4,
+          "driver_ms": 187.5,
+          "compile_ms": 159.966,
+          "link_ms": 38.381,
+          "objects": 2
+        },
+        "service/type": {
+          "wall_ms": 348.66,
+          "peak_kib": 220560,
+          "size": 420368,
+          "write_ms": 10.1,
+          "driver_ms": 195.0,
+          "compile_ms": 166.544,
+          "link_ms": 39.86,
+          "objects": 2
+        },
+        "service/release": {
+          "wall_ms": 882.879,
+          "peak_kib": 273920,
+          "size": 312160,
+          "write_ms": 10.0,
+          "driver_ms": 730.1,
+          "compile_ms": 675.883,
+          "link_ms": 38.309,
+          "objects": 2
+        },
+        "http/cold": {
+          "wall_ms": 2746.303,
+          "peak_kib": 842368,
+          "size": 6641776,
+          "write_ms": 223.7,
+          "driver_ms": 1944.9,
+          "compile_ms": 1888.632,
+          "link_ms": 77.264,
+          "objects": 2
+        },
+        "http/warm": {
+          "wall_ms": 2717.634,
+          "peak_kib": 879184,
+          "size": 6641776,
+          "write_ms": 214.2,
+          "driver_ms": 1923.7,
+          "compile_ms": 1870.927,
+          "link_ms": 77.597,
+          "objects": 2
+        },
+        "http/body": {
+          "wall_ms": 2737.597,
+          "peak_kib": 862688,
+          "size": 6641728,
+          "write_ms": 226.0,
+          "driver_ms": 1934.5,
+          "compile_ms": 1879.351,
+          "link_ms": 76.174,
+          "objects": 2
+        },
+        "http/type": {
+          "wall_ms": 2719.324,
+          "peak_kib": 856368,
+          "size": 6641776,
+          "write_ms": 222.4,
+          "driver_ms": 1925.7,
+          "compile_ms": 1868.264,
+          "link_ms": 76.42,
+          "objects": 2
+        },
+        "http/release": {
+          "wall_ms": 10823.374,
+          "peak_kib": 1168752,
+          "size": 5204960,
+          "write_ms": 255.3,
+          "driver_ms": 9986.3,
+          "compile_ms": 9842.562,
+          "link_ms": 78.892,
+          "objects": 3
+        },
+        "run/ints": {
+          "wall_ms": 67.481
+        },
+        "run/maps": {
+          "wall_ms": 85.297
+        },
+        "run/values": {
+          "wall_ms": 203.845
+        },
+        "run/calls": {
+          "wall_ms": 58.27
+        }
+      },
+      {
+        "tiny/cold": {
+          "wall_ms": 74.06,
+          "peak_kib": 75056,
+          "size": 75424,
+          "write_ms": 1.4,
+          "driver_ms": 42.5,
+          "compile_ms": 17.789,
+          "link_ms": 38.038,
+          "objects": 1
+        },
+        "tiny/warm": {
+          "wall_ms": 74.273,
+          "peak_kib": 75888,
+          "size": 75424,
+          "write_ms": 1.1,
+          "driver_ms": 42.2,
+          "compile_ms": 16.964,
+          "link_ms": 34.69,
+          "objects": 1
+        },
+        "tiny/release": {
+          "wall_ms": 162.26,
+          "peak_kib": 125792,
+          "size": 77040,
+          "write_ms": 1.1,
+          "driver_ms": 128.6,
+          "compile_ms": 81.335,
+          "link_ms": 30.664,
+          "objects": 1
+        },
+        "service/cold": {
+          "wall_ms": 351.225,
+          "peak_kib": 234944,
+          "size": 420368,
+          "write_ms": 10.9,
+          "driver_ms": 190.5,
+          "compile_ms": 162.321,
+          "link_ms": 33.393,
+          "objects": 2
+        },
+        "service/warm": {
+          "wall_ms": 350.509,
+          "peak_kib": 229600,
+          "size": 420368,
+          "write_ms": 9.9,
+          "driver_ms": 191.1,
+          "compile_ms": 162.684,
+          "link_ms": 33.705,
+          "objects": 2
+        },
+        "service/body": {
+          "wall_ms": 343.922,
+          "peak_kib": 226384,
+          "size": 420368,
+          "write_ms": 11.1,
+          "driver_ms": 189.1,
+          "compile_ms": 161.221,
+          "link_ms": 35.469,
+          "objects": 2
+        },
+        "service/type": {
+          "wall_ms": 346.642,
+          "peak_kib": 224272,
+          "size": 420368,
+          "write_ms": 10.3,
+          "driver_ms": 194.7,
+          "compile_ms": 166.692,
+          "link_ms": 38.588,
+          "objects": 2
+        },
+        "service/release": {
+          "wall_ms": 890.319,
+          "peak_kib": 280928,
+          "size": 312160,
+          "write_ms": 12.3,
+          "driver_ms": 732.2,
+          "compile_ms": 676.111,
+          "link_ms": 37.913,
+          "objects": 2
+        },
+        "http/cold": {
+          "wall_ms": 2750.853,
+          "peak_kib": 872224,
+          "size": 6641776,
+          "write_ms": 228.5,
+          "driver_ms": 1951.2,
+          "compile_ms": 1891.864,
+          "link_ms": 78.119,
+          "objects": 2
+        },
+        "http/warm": {
+          "wall_ms": 2752.113,
+          "peak_kib": 841488,
+          "size": 6641776,
+          "write_ms": 225.2,
+          "driver_ms": 1949.2,
+          "compile_ms": 1895.496,
+          "link_ms": 72.451,
+          "objects": 2
+        },
+        "http/body": {
+          "wall_ms": 2750.596,
+          "peak_kib": 842656,
+          "size": 6641728,
+          "write_ms": 226.6,
+          "driver_ms": 1948.1,
+          "compile_ms": 1894.694,
+          "link_ms": 77.522,
+          "objects": 2
+        },
+        "http/type": {
+          "wall_ms": 2729.234,
+          "peak_kib": 838784,
+          "size": 6641776,
+          "write_ms": 226.6,
+          "driver_ms": 1929.6,
+          "compile_ms": 1873.783,
+          "link_ms": 74.55,
+          "objects": 2
+        },
+        "http/release": {
+          "wall_ms": 10808.928,
+          "peak_kib": 1179120,
+          "size": 5204960,
+          "write_ms": 264.6,
+          "driver_ms": 9968.1,
+          "compile_ms": 9829.882,
+          "link_ms": 83.625,
+          "objects": 3
+        },
+        "run/ints": {
+          "wall_ms": 75.215
+        },
+        "run/maps": {
+          "wall_ms": 84.845
+        },
+        "run/values": {
+          "wall_ms": 209.273
+        },
+        "run/calls": {
+          "wall_ms": 58.168
+        }
+      },
+      {
+        "tiny/cold": {
+          "wall_ms": 74.519,
+          "peak_kib": 102192,
+          "size": 75424,
+          "write_ms": 1.1,
+          "driver_ms": 41.4,
+          "compile_ms": 16.929,
+          "link_ms": 29.205,
+          "objects": 1
+        },
+        "tiny/warm": {
+          "wall_ms": 77.065,
+          "peak_kib": 76272,
+          "size": 75424,
+          "write_ms": 1.1,
+          "driver_ms": 44.0,
+          "compile_ms": 17.872,
+          "link_ms": 36.843,
+          "objects": 1
+        },
+        "tiny/release": {
+          "wall_ms": 170.58,
+          "peak_kib": 128592,
+          "size": 77040,
+          "write_ms": 1.2,
+          "driver_ms": 137.4,
+          "compile_ms": 85.131,
+          "link_ms": 40.375,
+          "objects": 1
+        },
+        "service/cold": {
+          "wall_ms": 350.942,
+          "peak_kib": 222304,
+          "size": 420368,
+          "write_ms": 11.0,
+          "driver_ms": 191.4,
+          "compile_ms": 163.875,
+          "link_ms": 36.523,
+          "objects": 2
+        },
+        "service/warm": {
+          "wall_ms": 345.541,
+          "peak_kib": 222528,
+          "size": 420368,
+          "write_ms": 10.6,
+          "driver_ms": 188.8,
+          "compile_ms": 161.161,
+          "link_ms": 34.431,
+          "objects": 2
+        },
+        "service/body": {
+          "wall_ms": 341.246,
+          "peak_kib": 228640,
+          "size": 420368,
+          "write_ms": 10.2,
+          "driver_ms": 187.3,
+          "compile_ms": 159.516,
+          "link_ms": 38.606,
+          "objects": 2
+        },
+        "service/type": {
+          "wall_ms": 339.894,
+          "peak_kib": 224848,
+          "size": 420368,
+          "write_ms": 10.5,
+          "driver_ms": 186.1,
+          "compile_ms": 157.347,
+          "link_ms": 35.303,
+          "objects": 2
+        },
+        "service/release": {
+          "wall_ms": 904.186,
+          "peak_kib": 274768,
+          "size": 312160,
+          "write_ms": 11.0,
+          "driver_ms": 743.7,
+          "compile_ms": 685.772,
+          "link_ms": 37.862,
+          "objects": 2
+        },
+        "http/cold": {
+          "wall_ms": 2755.683,
+          "peak_kib": 860336,
+          "size": 6641776,
+          "write_ms": 228.0,
+          "driver_ms": 1955.4,
+          "compile_ms": 1899.107,
+          "link_ms": 80.948,
+          "objects": 2
+        },
+        "http/warm": {
+          "wall_ms": 2728.953,
+          "peak_kib": 854864,
+          "size": 6641776,
+          "write_ms": 220.9,
+          "driver_ms": 1947.4,
+          "compile_ms": 1891.441,
+          "link_ms": 79.955,
+          "objects": 2
+        },
+        "http/body": {
+          "wall_ms": 2764.526,
+          "peak_kib": 867184,
+          "size": 6641728,
+          "write_ms": 218.6,
+          "driver_ms": 1963.9,
+          "compile_ms": 1908.231,
+          "link_ms": 77.029,
+          "objects": 2
+        },
+        "http/type": {
+          "wall_ms": 2781.663,
+          "peak_kib": 854160,
+          "size": 6641776,
+          "write_ms": 225.9,
+          "driver_ms": 1971.3,
+          "compile_ms": 1910.915,
+          "link_ms": 82.092,
+          "objects": 2
+        },
+        "http/release": {
+          "wall_ms": 10870.74,
+          "peak_kib": 1222320,
+          "size": 5204960,
+          "write_ms": 253.1,
+          "driver_ms": 10009.7,
+          "compile_ms": 9872.149,
+          "link_ms": 80.794,
+          "objects": 3
+        },
+        "run/ints": {
+          "wall_ms": 66.216
+        },
+        "run/maps": {
+          "wall_ms": 88.961
+        },
+        "run/values": {
+          "wall_ms": 204.997
+        },
+        "run/calls": {
+          "wall_ms": 57.939
+        }
+      },
+      {
+        "tiny/cold": {
+          "wall_ms": 75.919,
+          "peak_kib": 113088,
+          "size": 75424,
+          "write_ms": 1.6,
+          "driver_ms": 41.7,
+          "compile_ms": 16.584,
+          "link_ms": 29.826,
+          "objects": 1
+        },
+        "tiny/warm": {
+          "wall_ms": 74.682,
+          "peak_kib": 111920,
+          "size": 75424,
+          "write_ms": 1.1,
+          "driver_ms": 41.8,
+          "compile_ms": 16.912,
+          "link_ms": 37.585,
+          "objects": 1
+        },
+        "tiny/release": {
+          "wall_ms": 161.173,
+          "peak_kib": 126768,
+          "size": 77040,
+          "write_ms": 1.1,
+          "driver_ms": 128.5,
+          "compile_ms": 81.058,
+          "link_ms": 37.454,
+          "objects": 1
+        },
+        "service/cold": {
+          "wall_ms": 342.063,
+          "peak_kib": 226048,
+          "size": 420368,
+          "write_ms": 10.6,
+          "driver_ms": 187.8,
+          "compile_ms": 159.361,
+          "link_ms": 39.561,
+          "objects": 2
+        },
+        "service/warm": {
+          "wall_ms": 341.148,
+          "peak_kib": 222608,
+          "size": 420368,
+          "write_ms": 10.2,
+          "driver_ms": 189.1,
+          "compile_ms": 160.535,
+          "link_ms": 39.0,
+          "objects": 2
+        },
+        "service/body": {
+          "wall_ms": 344.866,
+          "peak_kib": 231184,
+          "size": 420368,
+          "write_ms": 13.5,
+          "driver_ms": 185.9,
+          "compile_ms": 158.022,
+          "link_ms": 38.427,
+          "objects": 2
+        },
+        "service/type": {
+          "wall_ms": 357.527,
+          "peak_kib": 233312,
+          "size": 420368,
+          "write_ms": 10.6,
+          "driver_ms": 197.7,
+          "compile_ms": 167.609,
+          "link_ms": 40.306,
+          "objects": 2
+        },
+        "service/release": {
+          "wall_ms": 888.302,
+          "peak_kib": 287328,
+          "size": 312160,
+          "write_ms": 10.6,
+          "driver_ms": 720.6,
+          "compile_ms": 664.086,
+          "link_ms": 36.871,
+          "objects": 2
+        },
+        "http/cold": {
+          "wall_ms": 2742.45,
+          "peak_kib": 862160,
+          "size": 6641776,
+          "write_ms": 223.8,
+          "driver_ms": 1951.3,
+          "compile_ms": 1895.917,
+          "link_ms": 74.888,
+          "objects": 2
+        },
+        "http/warm": {
+          "wall_ms": 2747.266,
+          "peak_kib": 856912,
+          "size": 6641776,
+          "write_ms": 226.1,
+          "driver_ms": 1949.5,
+          "compile_ms": 1897.637,
+          "link_ms": 77.557,
+          "objects": 2
+        },
+        "http/body": {
+          "wall_ms": 2742.358,
+          "peak_kib": 876128,
+          "size": 6641728,
+          "write_ms": 219.5,
+          "driver_ms": 1947.0,
+          "compile_ms": 1891.69,
+          "link_ms": 78.507,
+          "objects": 2
+        },
+        "http/type": {
+          "wall_ms": 2737.79,
+          "peak_kib": 831440,
+          "size": 6641776,
+          "write_ms": 222.4,
+          "driver_ms": 1942.9,
+          "compile_ms": 1888.835,
+          "link_ms": 76.347,
+          "objects": 2
+        },
+        "http/release": {
+          "wall_ms": 10851.945,
+          "peak_kib": 1186512,
+          "size": 5204960,
+          "write_ms": 255.2,
+          "driver_ms": 10026.5,
+          "compile_ms": 9883.065,
+          "link_ms": 84.801,
+          "objects": 3
+        },
+        "run/ints": {
+          "wall_ms": 65.772
+        },
+        "run/maps": {
+          "wall_ms": 92.64
+        },
+        "run/values": {
+          "wall_ms": 207.254
+        },
+        "run/calls": {
+          "wall_ms": 57.916
+        }
+      }
+    ]
+  }
+}
