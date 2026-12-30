@@ -2006,12 +2006,19 @@ func TestBenchmarks(t *testing.T) {
 	// bench-run.sh builds every program of the repository above it: a small one,
 	// where the program with flags of its own and the kernel are not built.
 	small := t.TempDir()
-	for _, name := range []string{"testdata/bench/values/main.vare", "testdata/run/a/main.vare", "testdata/run/b/main.vare", "testdata/run/c/flags", "examples/e/main.vare", "examples/kernel/run.sh"} {
+	for _, name := range []string{"testdata/bench/values/main.vare", "testdata/run/a/main.vare", "testdata/run/b/main.vare", "testdata/run/c/flags", "examples/e/main.vare", "examples/applib/lib.vare", "examples/kernel/run.sh"} {
 		path := filepath.Join(small, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(path, nil, 0o644); err != nil {
+		var contents []byte
+		switch name {
+		case "examples/e/main.vare":
+			contents = []byte("package main\n\nfunc main() {}\n")
+		case "examples/applib/lib.vare":
+			contents = []byte("package applib\n")
+		}
+		if err := os.WriteFile(path, contents, 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}

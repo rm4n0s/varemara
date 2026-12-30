@@ -7,13 +7,18 @@
 # on the standard error output when there is none.
 # shellcheck shell=bash disable=SC2034 # the scripts that read this file use both
 androidDevice() {
-	local adb serial abi
+	local adb serial abi id state rest
 	adb=$(command -v adb) || adb=${ANDROID_HOME:+$ANDROID_HOME/platform-tools/adb}
 	if [ ! -x "$adb" ]; then
 		echo "$1: adb is not installed: it starts a program on a device of Android" >&2
 		return 1
 	fi
-	serial=${ANDROID_SERIAL:-$("$adb" devices | awk '$2 == "device" { print $1; exit }')}
+	serial=${ANDROID_SERIAL:-$("$adb" devices | while read -r id state rest; do
+		if [ "$state" = device ]; then
+			printf '%s\n' "$id"
+			break
+		fi
+	done)}
 	abi=$([ -z "$serial" ] || "$adb" -s "$serial" shell getprop ro.product.cpu.abi </dev/null)
 	case $abi in
 	arm64-v8a) androidProcessor=arm64 ;;
