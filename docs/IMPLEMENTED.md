@@ -7620,3 +7620,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** 13 quick checks with eight inapplicable void-return cases skipped. Focused race tests passed. GNU GCC unavailable. Full validation deferred under rule 14.
 - **Proof:** None.
 - **Deviations and follow-ups:** Recheck the complete assembly fixture in 68.1.
+
+## 68.1 Collect the complete source tree
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-68.1-c-inputs
+- **Summary:** Collect generated units and headers, foreign C and literal nested includes, C adapters, constant data and licences. Retain assembly inputs and translate instructions and labels to toolchain assembly.
+- **Main files:** `licenses.go`, `internal/asm/{asm,source}.go`, `internal/build/{build,ctree}.go` and their tests.
+- **Tests:** Rebuild and compare two applications including the assembly of two packages, local replacement, nested headers, embedded data and notices. Test dialect spellings and collision, include and read error routes. No library cases ported.
+- **Checks:** 13 quick checks and focused race tests passed. A standalone test binary outside its source directory exercised collection. Apple Clang built and ran the arm64 output. GNU GCC and other target runtime checks unavailable. Full validation deferred under rule 14.
+- **Proof:** None.
+- **Deviations and follow-ups:** After the initial assembly run, e016e3ca fixed unused private helpers. Computed includes, package escapes and custom Mach-O sections are diagnosed. The installed CLI test follows the command in 68.3.

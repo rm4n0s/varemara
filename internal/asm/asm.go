@@ -14,6 +14,8 @@ import (
 // Object is what the assembler makes of one .s file. The numbers of sections
 // and symbols are their positions in the slices.
 type Object struct {
+	// Source is the input of an assembled file, retained for source export.
+	Source *source.File
 	// Processor is the one that the file is for: AMD64, ARM64 or RISCV64.
 	Processor string
 	// Sections has the sections that hold something or have a label: .text,
@@ -205,7 +207,9 @@ func assembleWithin(processor string, file *source.File, diags *source.Diagnosti
 	if diags.Len() > before {
 		return nil
 	}
-	return a.object()
+	obj := a.object()
+	obj.Source = file
+	return obj
 }
 
 // fail adds a diagnostic at an offset of the file.

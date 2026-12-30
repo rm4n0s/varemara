@@ -57,6 +57,7 @@ func (o *Options) ChooseBackend() string {
 
 // Options say what to build and how (SPEC §16.1).
 type Options struct {
+	project       *cTree
 	Dir           string        // the directory of the package main, or one source file; "." when empty
 	Output        string        // where the program is written; required
 	CC            string        // the C compiler; see FindCC
@@ -159,6 +160,10 @@ func Build(opts Options) (*Result, error) {
 		return res, errors.New(TagNotImplemented, "there is no such backend (native or c)", "backend", opts.Backend)
 	}
 	opts.Backend = opts.ChooseBackend()
+	if opts.project != nil {
+		opts.Backend = BackendC
+		opts.Cache = ""
+	}
 	if opts.Manifest {
 		// What made a program is known to the build that made it, and not to the
 		// cache.
@@ -346,7 +351,10 @@ func Build(opts Options) (*Result, error) {
 	// on a vector is a loop too (SPEC §22.11).
 	lowerOpts.NoSIMD, lowerOpts.CPU, lowerOpts.Arch = opts.NoSIMD || opts.StrictC || isNative && opts.riscv64(), opts.CPU.All(), target.Processor
 	lowerOpts.TypedSlices, lowerOpts.ShortNames = opts.StrictC, opts.StrictC
-	lowerOpts.Debug = opts.Debug && isNative // the names and types of the variables (SPEC §25.5)
+	if opts.project != nil {
+		lowerOpts.GlobalPositions = map[*lower.Global]source.Pos{}
+	}
+	lowerOpts.Debug = opts.project != nil || opts.Debug && isNative // the names and types of the variables (SPEC §25.5)
 	handled := !opts.Test && (freestanding || pkgs[len(pkgs)-1].Result.Pkg.PanicHandler() != nil)
 	lowerOpts.Links, lowerOpts.Seal = rules != "" || handled || opts.asksStack() || opts.Flow != "", rules != "" && !opts.Test
 	lowerOpts.NilChecks = rules != ""
@@ -404,6 +412,9 @@ func Build(opts Options) (*Result, error) {
 	added, err := assembleLibrary(opts, pkgs, prog, isNative, isNative && !withC && !freestanding, res)
 	if err != nil || res.Diags.Len() > 0 {
 		return res, err
+	}
+	if opts.project != nil {
+		return res, opts.project.collect(opts, pkgs, prog, lowerOpts.GlobalPositions, added, res, target)
 	}
 	var ask *stackAsk
 	if opts.asksStack() || opts.Flow != "" {
