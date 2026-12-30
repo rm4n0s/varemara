@@ -184,11 +184,25 @@ limited() {
 # thread sanitizer cannot start, since it takes terabytes of addresses.
 memory_limit() { echo "ulimit -v \$((\$(ps -o vsz= -p \$\$) + $1 * 1024)) || exit 1"; }
 
-# has_memory_limit: whether the system holds a program to it.
-has_memory_limit() {
-	sh -c "$(memory_limit 64)" 2>/dev/null &&
-		! sh -c "$(memory_limit 64); exec dd if=/dev/zero of=/dev/null bs=200000000 count=1" 2>/dev/null
-}
+# has_memory_limit: a small read must work and the large allocation
+# must fail normally. A signal can also end dd on a Mac. Retry that
+# launch, keeping the diagnostic of the waiting shell inside the probe.
+has_memory_limit() (
+	for attempt in 1 2 3; do
+		code=0
+		sh -c "$(memory_limit 64)"'
+			status=0
+			dd if=/dev/zero of=/dev/null bs=1 count=1 || status=$?
+			[ "$status" -le 128 ] || exit 125
+			[ "$status" -eq 0 ] || exit 1
+			dd if=/dev/zero of=/dev/null bs=400000000 count=1 || status=$?
+			[ "$status" -le 128 ] || exit 125
+			[ "$status" -eq 1 ]
+		' || code=$?
+		[ "$code" -eq 125 ] || exit "$code"
+	done
+	exit 1
+) 2>/dev/null
 
 # on_linux: whether this is Linux, whose tests are the ones that the committed evidence in
 # docs/qualification is of. On another system some are skipped, and what is measured is less.
