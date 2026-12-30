@@ -38,6 +38,7 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	fs.StringVar(&opts.CC, "cc", "", "")
 	if command == "build" || command == "run" || command == "test" {
 		fs.String("j", "", "")
+		fs.BoolVar(&opts.LTO, "lto", false, "")
 	}
 	fs.StringVar(&opts.Sysroot, "sysroot", "", "")
 	fs.StringVar(&opts.NDK, "ndk", "", "")

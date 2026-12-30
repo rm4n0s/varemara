@@ -83,6 +83,18 @@ func (t *cTree) cmake(i sourceIndex) string {
 		line("find_library(LIB_%d NAMES %s REQUIRED)", j, cmQuote(name))
 		libs = append(libs, fmt.Sprintf(`"${LIB_%d}"`, j))
 	}
+	if i.LTO {
+		flag := ltoFlag(t.target)
+		line(`set(probe_dir "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/varemara-lto")`)
+		line(`file(MAKE_DIRECTORY "${probe_dir}")`)
+		line(`file(WRITE "${probe_dir}/probe.c" "%s")`, ltoDefinition)
+		line(`file(WRITE "${probe_dir}/caller.c" "%s")`, ltoCaller)
+		line("set(CMAKE_TRY_COMPILE_TARGET_TYPE EXECUTABLE)")
+		line(`try_compile(HAS_C_LTO_LINK "${probe_dir}/build" SOURCES "${probe_dir}/probe.c" "${probe_dir}/caller.c" COMPILE_DEFINITIONS -O2 -Werror %s LINK_OPTIONS %s)`, flag, flag)
+		line("if(NOT HAS_C_LTO_LINK)")
+		line("  message(FATAL_ERROR \"This project requires a C compiler and linker supporting -flto\")")
+		line("endif()")
+	}
 	line("add_library(parts OBJECT")
 	for _, u := range i.Units {
 		line("  %s", cmQuote(u.Path))
@@ -143,6 +155,9 @@ func (t *cTree) cmake(i sourceIndex) string {
 		}
 	default:
 		line("add_executable(program $<TARGET_OBJECTS:parts>)")
+	}
+	if i.LTO {
+		line("target_link_options(program PRIVATE %s)", ltoFlag(t.target))
 	}
 	line("target_link_libraries(program PUBLIC %s)", strings.Join(libs, " "))
 	if i.Library != "" {

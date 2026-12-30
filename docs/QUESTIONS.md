@@ -9289,3 +9289,9 @@ Use an unsigned simulator build of a temporary project with its own bundle ident
 **Evidence** The service case spends much of a clean build launching Clang for separate files. Reusing the verified list of inputs and objects improves unchanged builds but leaves this cold cost. Step 69.5 reports paired measurements against every original target.
 
 **Owner answer (2026-12-30)** Make one C file per source the alpha default. Keep the original targets as outstanding performance work. Recorded as O59. Correctness checks and the separate measurements remain required.
+
+## 2509. Which release links can use LTO? (2026-12-30, step 70.2)
+
+**Chosen meanwhile** Probe two files and a call through an external table. Apple Clang linked a trivial full LTO probe but lost symbols in the runtime table on the calls fixture. ThinLTO produced the expected result there. Use ThinLTO on Apple targets and the compiler's regular LTO elsewhere. Require a final executable or shared link. An archive cannot establish compatibility with a later linker's plugin. Exclude builds that need final stack usage and never cache plugin-dependent compiler IR. Reserve twice the ordinary memory per compilation job.
+
+**If changed** Establish the final linker and plugin identities before reusing IR or shipping it in an archive. Require a checked way to collect final stack evidence before admitting profiles.

@@ -13,6 +13,7 @@ import (
 )
 
 type sourceIndex struct {
+	LTO        bool     `json:"lto,omitempty"`
 	Target     string   `json:"target"`
 	Library    string   `json:"library,omitempty"`
 	Release    bool     `json:"release"`
@@ -44,6 +45,8 @@ func (t *cTree) policy(o Options, u cUnit) (flags, optional []string) {
 			optional = []string{noTrappingMath, noCRCLoops}
 			if u.Restricted || strings.HasPrefix(u.Source, "std/crypto/") {
 				flags = append(cryptoFlags(flags), "-fno-lto")
+			} else if o.LTO && u.Kind == "generated" {
+				flags = append(flags, ltoFlag(t.target))
 			}
 		} else {
 			flags = append(flags, "-O0")
@@ -102,7 +105,7 @@ func (t *cTree) recipe(o Options) error {
 	if !slices.Contains(t.link, "-lm") && t.target.System != systemWindows {
 		t.link = append(t.link, "-lm")
 	}
-	index := sourceIndex{Target: t.target.String(), Library: o.Lib, Release: o.Release, Lines: t.lines, CPU: o.CPU.Names(), NoSIMD: o.NoSIMD, MinOS: o.MinOS, Headers: slices.Sorted(maps.Keys(t.headers)), Link: t.link, Units: t.units}
+	index := sourceIndex{Target: t.target.String(), Library: o.Lib, Release: o.Release, LTO: o.LTO, Lines: t.lines, CPU: o.CPU.Names(), NoSIMD: o.NoSIMD, MinOS: o.MinOS, Headers: slices.Sorted(maps.Keys(t.headers)), Link: t.link, Units: t.units}
 	if t.target.System == "android" {
 		index.AndroidAPI = o.androidAPI()
 	}
@@ -131,6 +134,9 @@ func (i sourceIndex) readme() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# C project for %s\n\n", i.Target)
 	b.WriteString("Use CMake 3.20 or later, a C11 compiler (Clang or GCC), an assembler, the target SDK and its system libraries. Configure on the target or pass a matching CMake toolchain file. All project sources are local.\n\n")
+	if i.LTO {
+		b.WriteString("This release requires link-time optimization. Configure with a matching C compiler, linker and LTO plugin. The configure step checks support.\n\n")
+	}
 	if len(i.Headers) > 0 {
 		fmt.Fprintf(&b, "Required headers include %s.\n\n", strings.Join(i.Headers, ", "))
 	}

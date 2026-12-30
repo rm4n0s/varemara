@@ -45,7 +45,7 @@ func (o *Options) ChooseBackend() string {
 	switch {
 	case o.Backend != "":
 		return o.Backend
-	case o.Release || o.Sanitize || o.Threads || o.StrictC || o.CC != "":
+	case o.LTO || o.Release || o.Sanitize || o.Threads || o.StrictC || o.CC != "":
 		return BackendC
 	case target == TargetFreestanding || target == windowsTarget || target == macTarget:
 		return BackendNative
@@ -66,6 +66,7 @@ type Options struct {
 	Sysroot       string        // -sysroot: the directory with the headers and the libraries of the target, for a build for another machine
 	NDK           string        // -ndk: the directory of Android's NDK; see findNDK
 	AndroidAPI    int           // -android-api: the oldest version of Android that the program runs on, as an API level; 0 for DefaultAndroidAPI
+	LTO           bool          // link-time optimization of eligible C release units
 	Release       bool          // -release: the optimizer of the C compiler
 	Sanitize      bool          // -sanitize: the address and undefined-behaviour sanitizers
 	Threads       bool          // -sanitize-threads: the thread sanitizer, in place of the other two
@@ -188,7 +189,10 @@ func Build(opts Options) (*Result, error) {
 	if err != nil {
 		return res, err
 	}
-	if !isNative && opts.units == nil && opts.project == nil && !opts.Checked && !opts.StrictC && !opts.Release && !target.isWasm() && opts.Target != TargetFreestanding {
+	if err := opts.checkLTO(target); err != nil {
+		return res, err
+	}
+	if !isNative && opts.units == nil && opts.project == nil && !opts.Checked && !opts.StrictC && (!opts.Release || opts.LTO) && !target.isWasm() && opts.Target != TargetFreestanding {
 		opts.units = &cDriver{}
 	}
 	if target.ios() && opts.Lib == LibShared {
@@ -344,6 +348,9 @@ func Build(opts Options) (*Result, error) {
 	}
 
 	rules := opts.profileOf(pkgs)
+	if opts.LTO && rules != "" {
+		return res, errors.New(tagLTOStack, "-lto cannot supply stack evidence for the module safety profile", "profile", rules)
+	}
 	if rules != "" && opts.NoBoundsCheck {
 		return res, errors.New(tagChecksRemoved, "the profile keeps the checks of the program (SP-5): -no-bounds-check is refused", "profile", rules, "package", pkgs[len(pkgs)-1].Source)
 	}
@@ -510,6 +517,11 @@ func Build(opts Options) (*Result, error) {
 	// physical spelling also used by -oso_prefix and dsymutil.
 	if opts.units != nil && hasFrameworks(target) {
 		if work, err = realDir(work); err != nil {
+			return res, err
+		}
+	}
+	if opts.LTO {
+		if err := opts.probeLTO(cc, target, work); err != nil {
 			return res, err
 		}
 	}

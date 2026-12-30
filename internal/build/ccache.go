@@ -56,7 +56,7 @@ func (d *cDriver) cache() *cCache {
 		return false
 	})
 	slices.Sort(env)
-	key := cacheDigest(cObjectsDir, d.cc.Path, hashOf(compiler), cacheDigest(d.cc.Args...), cacheDigest(env...), d.tree.target.String(), d.tree.target.Layer, o.mode(), o.Lib, o.MinOS, strconv.Itoa(o.AndroidAPI), o.Sysroot, o.NDK)
+	key := cacheDigest(cObjectsDir, d.cc.Path, hashOf(compiler), cacheDigest(d.cc.Args...), cacheDigest(env...), d.tree.target.String(), d.tree.target.Layer, o.mode(), strconv.FormatBool(o.LTO), o.Lib, o.MinOS, strconv.Itoa(o.AndroidAPI), o.Sysroot, o.NDK)
 	dir := filepath.Join(o.Cache, cObjectsDir)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil
@@ -162,7 +162,9 @@ func (c *cCache) prepare(j *cJob) {
 }
 
 func (c *cCache) identify(j cJob) string {
-	if c == nil || j.unit.Kind == "assembly" {
+	// An LTO object can require a particular linker plugin. We have
+	// no portable identity for that plugin, so never reuse its IR.
+	if c == nil || j.unit.Kind == "assembly" || slices.Contains(j.flags, ltoFlag(c.driver.tree.target)) {
 		return ""
 	}
 	source, body, policy := c.identity(j)
@@ -290,7 +292,7 @@ func (c *cCache) preprocess(jobs []cJob, changed bool) error {
 	}
 	var requests []request
 	for _, j := range jobs {
-		if j.unit.Kind == "assembly" || changed && (j.hit || j.cacheFile == "") {
+		if j.unit.Kind == "assembly" || slices.Contains(j.flags, ltoFlag(c.driver.tree.target)) || changed && (j.hit || j.cacheFile == "") {
 			continue
 		}
 		source, _, policy := c.identity(j)

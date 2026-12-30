@@ -7752,3 +7752,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** The new policy test first detected a missing optional math flag. Focused race tests passed for helpers, compilation policy, release results, reproducibility, stack reports and CMake recipes. All 13 quick checks passed with no omissions. Apple Clang on arm64.
 - **Proof:** None.
 - **Deviations and follow-ups:** The per-file release path is internal until step 70.4. GNU GCC, other targets and full validation deferred.
+
+## 70.2 Add optional link-time optimization
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-70.2-lto
+- **Summary:** Probe the selected compiler and linker with two files and a function table. Use ThinLTO on Apple and regular LTO elsewhere. Reserve additional memory, exclude restricted code and bypass reuse of plugin IR. Check incompatible options before compilation.
+- **Main files:** `internal/build/{lto,cjobs,ccache,cdriver,recipe,cmake}.go`, `cmd/varemara/`, SPEC §16.8 and trace records.
+- **Tests:** TestLTOFlags, Rejections, Units, Program and Shared cover CLI and export, option and tool failures, cache separation, mixed boundaries, calls and a C caller of the shared library in both builds. No ported tests.
+- **Checks:** 13 quick checks and focused race tests of LTO, object reuse and requirements passed without skips on Darwin arm64, Apple Clang and CMake. GNU GCC and other targets deferred. Full validation deferred under rule 14.
+- **Proof:** None.
+- **Deviations and follow-ups:** Question 2509 records why static archives and stack evidence remain incompatible. A full LTO trial failed to link the Apple runtime. ThinLTO linked it and the checksums matched.

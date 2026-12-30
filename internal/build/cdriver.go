@@ -76,6 +76,12 @@ func (d *cDriver) jobs(profile bool) ([]cJob, []string, error) {
 	o, cc := d.opts, d.cc
 	mode := o.mode()
 	link := o.ccFlags(cc, mode, o.Debug)
+	if o.LTO {
+		link = append(link, ltoFlag(d.tree.target))
+		if hasFrameworks(d.tree.target) && o.Debug {
+			link = append(link, forLinker("-object_path_lto", filepath.Join(d.work, "lto.o"))...)
+		}
+	}
 	if d.tree.target.System == systemWindows {
 		link = windowsFlags(cc, link)
 	}

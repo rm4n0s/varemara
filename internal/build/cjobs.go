@@ -19,12 +19,16 @@ func (o Options) CWorkers() int {
 	if limit := debug.SetMemoryLimit(-1); limit > 0 {
 		ram = min(ram, limit>>20)
 	}
-	return workerLimit(runtime.GOMAXPROCS(0), ram, o.Jobs, os.Getenv("VAREMARA_C_JOBS"), os.Getenv("VAREMARA_C_MEMORY_MB"))
+	return memoryWorkers(runtime.GOMAXPROCS(0), ram, o.Jobs, os.Getenv("VAREMARA_C_JOBS"), os.Getenv("VAREMARA_C_MEMORY_MB"), o.LTO)
 }
 
 func workerLimit(cpus int, ram int64, jobs int, shared, memory string) int {
 	// Leave a quarter of host memory to the system and front end. The
 	// surrounding worker's allowance, when present, is a further ceiling.
+	return memoryWorkers(cpus, ram, jobs, shared, memory, false)
+}
+
+func memoryWorkers(cpus int, ram int64, jobs int, shared, memory string, lto bool) int {
 	budget := ram * 3 / 4
 	if memory != "" {
 		n, err := strconv.ParseInt(memory, 10, 64)
@@ -33,7 +37,11 @@ func workerLimit(cpus int, ram int64, jobs int, shared, memory string) int {
 		}
 		budget = min(budget, n)
 	}
-	count := min(cpus, int(budget/512))
+	perJob := int64(512)
+	if lto {
+		perJob *= 2
+	}
+	count := min(cpus, int(budget/perJob))
 	if shared != "" {
 		n, err := strconv.Atoi(shared)
 		if err != nil {

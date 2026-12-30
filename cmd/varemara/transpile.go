@@ -23,6 +23,7 @@ Use build -keep for the compiler's own intermediate files.
   -lib kind          static or shared library instead of an executable
   -line              add #line directives referring to the original source
   -release           optimize the generated project
+  -lto               optimize across eligible release files at the final link
   -cpu list          require the specified processor features
   -no-simd           disable vector implementations
 
@@ -38,6 +39,7 @@ func cmdTranspile(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	fs.StringVar(&o.MinOS, "min-os", "", "")
 	fs.StringVar(&o.Lib, "lib", "", "")
 	fs.BoolVar(&o.Release, "release", false, "")
+	fs.BoolVar(&o.LTO, "lto", false, "")
 	fs.BoolVar(&o.NoSIMD, "no-simd", false, "")
 	lines := fs.Bool("line", false, "")
 	tags := fs.String("tags", "", "")
