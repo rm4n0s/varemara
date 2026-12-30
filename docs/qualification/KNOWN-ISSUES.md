@@ -274,3 +274,10 @@ Test: internal/cgen
 Versions: 0.21.0-alpha.1 to 0.23.0-alpha.1 (run with Clang 23)
 
 An ordinary C build of even `testdata/run/3.4-hello` could fail when the program initialized the runtime page size but never used it. Clang diagnosed the file-local variable as set but unused. `TestProjectWriteOnlyGlobals` checks how the writer distinguishes stores from reads and address uses. `testdata/run/71-write-only` checks that the expressions supplying the values still run.
+
+### KI-36: C builds of tests with CPU profiling could fail
+State: fixed in 0.23.0
+Test: internal/cgen
+Versions: 0.23.0-alpha.1 (read)
+
+A generated test driver could use a shared callback before its declaration. GCC and Clang rejected the calls that set up CPU profiling. `TestSupportPrototype` checks the declaration in ordinary and strict C. The command tests build and run the profiled tests in `testdata/vtest/43.4-cpuprofile`.

@@ -1626,6 +1626,7 @@ Flags of `build`, `run` and `test`. Section 16.8 defines the subset used to expo
 | `XDG_CACHE_HOME`, `HOME` | the compiler | the cache directory of the user, with the programs of earlier builds (§16.2), the tools and the modules (§25.7) <!--no rule--> |
 | `TMPDIR` | the compiler | where it makes its work directory, `/tmp` without it <!--no rule--> |
 | `GOMAXPROCS`, `GOGC`, `GOMEMLIMIT`, `GODEBUG`, `GOTRACEBACK` | the compiler | the runtime of Go, which the compiler is written in: how many processors and how much memory it uses <!--no rule--> |
+| `VAREMARA_C_JOBS`, `VAREMARA_C_MEMORY_MB` | the compiler | upper bounds on concurrent C jobs and their planning budget in MiB (§16.8). Allow 512 MiB per job, or 1,024 with LTO. At least one job runs. <!--no rule--> |
 | `VAREMARA_SYSROOT_ARM64`, `VAREMARA_SYSROOT_RISCV64` | the compiler | the directory with the headers and the libraries of `linux/arm64` and of `linux/riscv64`, for a build without `-sysroot` (§23.1) <!--no rule--> |
 | `ANDROID_NDK_HOME`, `ANDROID_HOME` | the compiler | where Android's NDK is, for a build without `-ndk`, and Android's SDK, which has the NDKs and `adb` (§23.1) <!--no rule--> |
 | `ANDROID_SERIAL` | the compiler | the device of `adb` that `run` and `test` start a program for Android on, when it is not the first one that fits (§23.5) <!--no rule--> |

@@ -163,7 +163,8 @@ func (p *Project) Render(file string, lines bool) (string, []Span) {
 		}
 		first := true
 		for _, f := range unit.Funcs {
-			if !p.external[f] || w.strict && strings.HasPrefix(file, "support/") {
+			// Support files have no package header for shared functions.
+			if !p.external[f] || strings.HasPrefix(file, "support/") {
 				if first {
 					w.printf("\n")
 					first = false

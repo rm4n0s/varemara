@@ -1,6 +1,7 @@
 package cgen
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/rm4n0s/errors"
@@ -100,6 +101,29 @@ func TestProjectWriteOnlyGlobals(t *testing.T) {
 			if got := project.g.unread(v); got != want || project.external[v] {
 				t.Errorf("strict=%v, %s: unread=%v, want %v, external=%v", strict, v.Symbol, got, want, project.external[v])
 			}
+		}
+	}
+}
+
+// A callback defined by the test driver can also be used from another
+// unit. Its own file has no package header to declare it before use.
+func TestSupportPrototype(t *testing.T) {
+	set := source.NewSet()
+	driver := set.Add(&source.File{Name: "test.vare"})
+	src := set.Add(&source.File{Name: "other.vare"})
+	callback := &lower.Func{Symbol: "callback", HasBody: true, Pos: driver.Pos(0)}
+	caller := &lower.Func{Symbol: "caller", Export: "caller", HasBody: true, Pos: src.Pos(0),
+		Body: []lower.Stmt{&lower.CallStmt{Fn: &lower.FuncAddr{Fn: callback}}}}
+	prog := &lower.Program{Funcs: []*lower.Func{caller, callback}}
+	const file = "support/test.c"
+	for _, strict := range []bool{false, true} {
+		project, err := Plan(prog, []Unit{{File: driver, Path: file}, {File: src, Path: "main/other.c"}}, nil, Options{Set: set, StrictC: strict})
+		if err != nil {
+			t.Fatal(err)
+		}
+		text, _ := project.Render(file, false)
+		if !strings.Contains(text, "void callback(void);") {
+			t.Errorf("missing callback prototype, strict=%v:\n%s", strict, text)
 		}
 	}
 }

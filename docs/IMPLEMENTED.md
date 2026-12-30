@@ -7884,3 +7884,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 13 quick checks and all ten focused native, GCC and Clang variants of 71-write-only passed without skips on Linux amd64.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Qualify the exact published commit under rule 14. The candidate has no stable tag.
+
+## M71 fix: Declare shared test callbacks and check C project diagnostics
+
+- **Date:** 2026-12-30
+- **Branch:** fix/m71-project-checks
+- **Summary:** Declare shared functions in their own support unit before use. Check the first failing C unit and its full error route. Give the deliberately different lowered program its own inventory to reach the validator's operation comparison. List both existing C worker limits in §16.1 (question 2513).
+- **Main files:** `internal/cgen/project_source.go`, `internal/cgen/project_test.go`, `cmd/varemara/{build,checked}_test.go`, `docs/SPEC.md` and KI-36.
+- **Tests:** TestSupportPrototype failed in ordinary mode. TestCPUProfileFirstRow failed with both GCC and Clang. TestEnvironment, TestErrorOutput and the changed-program case of TestCheckedBuild also failed on the first candidate. Zero ported cases.
+- **Checks:** All 13 quick checks passed. Focused race tests passed for those cases, combined CPU and memory profiling, checked inputs and the known issues index. Corrected the package reference in the index after its first run. The affected plan selected 1,002 checks.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Preserve the first candidate's incomplete evidence. Further C header and stack report failures must be fixed before repeating release qualification.

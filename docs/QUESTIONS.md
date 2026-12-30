@@ -9313,3 +9313,9 @@ Use an unsigned simulator build of a temporary project with its own bundle ident
 **Chosen meanwhile** Editing `check/every_test.go` would schedule every example and run fixture through both validators during development. Rule 14 defers that campaign. Select hello, a multi-package build and threads in quick mode. Test the plan separately and keep the release selection exhaustive.
 
 **If changed** Adjust the quick sample in the scheduler, keeping the full validator corpus in qualification.
+
+## 2513. Which worker limits belong in the environment table? (2026-12-30, M71 fix)
+
+**Chosen meanwhile** List both C worker limits in §16.1. The compiler already reads them to implement the shared budget in §16.8 and the validation guide documents both. TestEnvironment caught the omission. Neither changes the generated program.
+
+**If changed** Update the compiler and the validation runner together with the table.

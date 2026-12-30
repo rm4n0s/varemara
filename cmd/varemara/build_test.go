@@ -617,13 +617,10 @@ func TestErrorOutput(t *testing.T) {
 	}
 	var stdout, stderr bytes.Buffer
 	code := run([]string{"build", "-cc", fake, "-o", filepath.Join(t.TempDir(), "x"), buildData + "app"}, &stdout, &stderr)
-	link := "" // for macOS the function that links stands between
-	if runtime.GOOS == "darwin" {
-		link = "->Options.linkMac"
-	}
 	want := "varemara: exit status 1\n" +
-		"  route: dispatch->cmdBuild->runBuild->Build" + link + "->RunCC.CCFailed\n" +
+		"  route: dispatch->cmdBuild->runBuild->Build->cDriver.compile->runCJobs->runCJobs.func1->cDriver.compile.func1->cDriver.run.CCFailed\n" +
 		"  cc: " + fake + "\n" +
+		"  file: main/geometry/shapes.c\n" +
 		"  output: program.c:1:1: error: the first line\n" +
 		"    the second line\n"
 	if code != exitError || stderr.String() != want {

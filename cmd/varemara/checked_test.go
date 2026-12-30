@@ -46,7 +46,17 @@ func TestCheckedBuild(t *testing.T) {
 	}
 	// The validator itself, with the operation of a program changed in the file
 	// that it reads.
-	wrong := says("wrong", `sed 's/ % 7:/ % 8:/; s/ % 7)/ % 8)/' "$3" > "$3.x" && mv "$3.x" "$3" && exec '`+validator+`' "$@"`)
+	// Give the changed program its own inventory so the C validator
+	// compares the operations. A stale inventory fails before comparison.
+	wrong := says("wrong", `set -eu
+sed 's/ % 7:/ % 8:/; s/ % 7)/ % 8)/' "$3" > "$3.x"
+mv "$3.x" "$3"
+if [ "$4" = -c ]; then
+	sum=$(sha256sum "$3")
+	sed 's/"Lowered":"[0-9a-f]*"/"Lowered":"'"${sum%% *}"'"/' "$5" > "$5.x"
+	set -- "$1" "$2" "$3" "$4" "$5.x"
+fi
+exec '`+validator+`' "$@"`)
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "main.vare"), []byte("package main\n\nfunc rest(n int) int { return n % 7 }\n\nfunc main() { println(rest(40)) }\n"), 0o644); err != nil {
 		t.Fatal(err)
