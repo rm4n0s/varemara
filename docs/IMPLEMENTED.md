@@ -7873,3 +7873,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 14 quick checks passed without skips. Focused race tests passed for C generation and known issues. Both fixtures passed native builds, GCC and Clang ordinary, release, strict and checked builds, and Clang sanitizers. Quick checks also covered GCC sanitizers. The affected plan selected 1,003 checks, so only focused tests ran here.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Full release validation belongs to the clean 0.23.0 candidate under rule 14.
+
+## M71 Prepare the 0.23.0 release candidate
+
+- **Date:** 2026-12-30
+- **Branch:** feat/qualify-0.23.0
+- **Summary:** Set the compiler and validator to 0.23.0 on the candidate branch after the Clang fix. Keep the candidate experimental pending full qualification.
+- **Main files:** `cmd/varemara/{run,run_test}.go`, `cmd/varecheck/version.go`, `README.md` and `docs/RELEASES.md`.
+- **Tests:** Updated the CLI version expectation. Zero ported cases.
+- **Checks:** All 13 quick checks and all ten focused native, GCC and Clang variants of 71-write-only passed without skips on Linux amd64.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Qualify the exact published commit under rule 14. The candidate has no stable tag.

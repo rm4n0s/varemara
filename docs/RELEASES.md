@@ -2,6 +2,12 @@
 
 New product milestones use `vX.Y.Z-alpha.N` tags after quick checks and focused regressions. Alphas are experimental and await full validation. Plain version tags issued under [rule 14](IMPLEMENTATION.md#rules) require full validation on the tagged commit. Earlier tags retain their original status.
 
+## 0.23.0
+
+This candidate includes the checked C projects described below and fixes [KI-35](qualification/KNOWN-ISSUES.md#ki-35-clang-rejected-a-private-global-that-was-only-written). Clang 23 can now compile programs that write a file-local global without ever reading it. The compiler preserves these stores even when optimization is enabled.
+
+Use the matching 0.23.0 compiler and validator. Only an annotated `v0.23.0` tag identifies the qualified release.
+
 ## 0.23.0-alpha.1
 
 **Checked C projects (M71) · experimental**
