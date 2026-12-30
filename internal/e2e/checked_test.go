@@ -31,7 +31,9 @@ func TestCheckedFile(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, main := range mains {
-			if dir := filepath.Dir(main); !slices.Contains(dirs, dir) && testutil.NativeFor(dir) && !testutil.IsPage(dir) {
+			dir := filepath.Dir(main)
+			_, err := os.Stat(filepath.Join(dir, "run.sh"))
+			if !slices.Contains(dirs, dir) && testutil.NativeFor(dir) && !testutil.IsPage(dir) && (err == nil || testutil.IsProgram(t, dir)) {
 				dirs = append(dirs, dir)
 			}
 		}

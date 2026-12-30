@@ -9051,3 +9051,23 @@ For the Linux runs use a Linux worker. On Debian with the corresponding targets,
 
 - **Question** Which requirement should apply to the new test of `std/internal/testsys` on Apple silicon?
 - **Choice** Require 99% for all three metrics in both tables. On every non-Windows target the package has one executable statement, `return false`, and the test always calls it. Three runs each on Linux amd64 and emulated Linux arm64 measured 100% on the common implementation. The coverage script generated the same floors both times. This defines the requirement for Darwin. Its measurement still needs an Apple silicon run.
+
+## 2400. Android through C: what was tried, and on what (2026-12-24, steps 35.1 to 35.3)
+
+**The question.** No phone was attached when M35 was written (T4). The steps say "on the device"; what may stand in for it?
+
+**What I chose.**
+- **The emulator of Android's SDK, with the system image of API 37 for x86-64** that lies in the SDK (`system-images/android-37.0/google_apis/x86_64`). Android itself runs there, with its C library, its rules about system calls and its directories. It runs `android/amd64` on the processor of this machine, and `android/arm64` through its own translator of machine code (`ro.product.cpu.abilist` names both). A program that runs through the translator gets `VAREMARA_EMULATOR=android-translator`, and the entries say "translated" and never "on arm64".
+- **`android-static` under QEMU** for the code for arm64 itself (SPEC §23.5).
+- **What stays open is a phone**: `adb devices` with one attached, then `go test ./internal/e2e -run '^(TestRun|TestVaremaraTests)$' -args -android-only`, and `VAREMARA_SYSTEM_TESTS=1` for the packages that touch the system. The tests take the first device that fits, or the one that `ANDROID_SERIAL` names.
+- The emulator ended with a signal on this machine (Fedora 45, SELinux enforcing): its renderer in software makes code in memory of the heap, which SELinux forbids (`execheap`). `TCMALLOC_SKIP_SBRK=true` in front of the command makes its allocator use other memory, and no setting of the machine has to change. The command that worked: `TCMALLOC_SKIP_SBRK=true emulator -avd <name> -no-window -no-audio -no-snapshot -gpu swiftshader -memory 1536 -cores 4`.
+
+**If you choose otherwise.** Nothing in the code changes: a device is a device for the runner.
+
+## 2401. Android: a new process with fork, and not with posix_spawn (2026-12-24, step 35.1)
+
+**The question.** The layer of the C library starts a process with `posix_spawn` (step 41.4). In Android's library, `posix_spawn_file_actions_addchdir_np` came with Android 14 (API 34), and the default is API 28; and its `posix_spawn` does not say why the other program could not be started: the new process ends with 127.
+
+**What I chose.** On Android `osSpawn` is `fork`, the few calls of the new process and `execve`, with a pipe that carries the error number back, as Go's `syscall.forkExec` does. Go uses the raw system call `clone` with `CLONE_VFORK`; `fork` of the C library is the one that Android's documentation has, and it copies the tables of the memory of the process, which is slower for a program with much memory.
+
+**If you choose otherwise.** `vfork` would be a function of assembly, as natively, since the stack of the new process is the one of the old.

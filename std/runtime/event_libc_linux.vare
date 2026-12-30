@@ -1,0 +1,39 @@
+package runtime
+
+import "unsafe"
+
+// What wakes the thread that waits for signals (signal_hosted.vare), for the
+// layer of the C library on Linux and on Android: eventfd.
+
+//vare:extern eventfd
+//vare:stack 512
+func ceventfd(initial uint32, flags int32) int32
+
+// osEventfd makes an eventfd: a descriptor with a counter that a write adds
+// to and a read takes away and waits for. It returns the error number of the
+// system, 0 when the call worked.
+func osEventfd() (int32, int) {
+	fd := ceventfd(0, O_CLOEXEC)
+	if fd < 0 {
+		return 0, errno()
+	}
+	return fd, 0
+}
+
+// osEventWake adds 1 to the counter of the eventfd, and wakes the thread that
+// waits on it. It makes one call of write, which may be made in a handler of a
+// signal, and puts back the error number that the call changed: the thread that
+// the handler interrupted may be between a call and the look at its error.
+func osEventWake(fd int32) {
+	where := errnoLocation()
+	saved := *where
+	one := uint64(1)
+	write(fd, unsafe.Pointer(&one), 8)
+	*where = saved
+}
+
+// osEventWait waits until the counter of the eventfd is not 0 and sets it to 0.
+func osEventWait(fd int32) {
+	var n uint64
+	cread(fd, unsafe.Pointer(&n), 8)
+}

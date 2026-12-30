@@ -61,7 +61,7 @@ func nativePrograms(t *testing.T) map[string]string {
 			// machine (kernel_test.go), and those with a file skip-native are
 			// not built natively yet.
 			dir := filepath.Join(root, entry.Name())
-			if _, err := os.Stat(filepath.Join(dir, "run.sh")); entry.IsDir() && err != nil && testutil.NativeFor(dir) {
+			if _, err := os.Stat(filepath.Join(dir, "run.sh")); entry.IsDir() && err != nil && testutil.NativeFor(dir) && testutil.IsProgram(t, dir) {
 				dirs[prefix+entry.Name()] = dir
 			}
 		}

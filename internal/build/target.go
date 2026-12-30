@@ -155,10 +155,15 @@ func targetOf(name, layer string) Target {
 
 // TargetLines returns a line for each target that says what builds it on this
 // machine, or what is missing for it ("varemara version -targets"). look
-// looks for a program, as exec.LookPath does.
+// looks for a program, as exec.LookPath does; the NDK is looked for as a build
+// does it.
 func TargetLines(look func(string) (string, error)) []string {
 	var lines []string
 	for _, t := range knownTargets {
+		if strings.HasPrefix(t.name, systemAndroid+"/") && ndkTools((&Options{}).findNDK()) != "" {
+			lines = append(lines, t.name+": through C (clang of the NDK)")
+			continue
+		}
 		if targetOf(t.name, "").ofHost() {
 			t.cc = []string{"gcc", "clang"} // the machine's own compilers, without a flag
 			if t.name == nativeTarget {

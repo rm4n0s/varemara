@@ -1,6 +1,6 @@
 // A thread that goes deep: its stack has room for 8 MB, as that of the main
 // thread. 4,000 calls with 512 bytes each are 2 MB and more, also when several threads do it at once.
-// covers: VL-0013
+// covers: VL-0013 VR-3468
 package main
 
 import "thread"

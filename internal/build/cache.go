@@ -271,6 +271,10 @@ func entryName(opts Options, path, id string) string {
 		// The key of a program for this machine is what it was.
 		parts = append(parts, "target", target)
 	}
+	if targetOf(opts.Target, "").System == systemAndroid {
+		// The version of Android that the program is for (SPEC §23.1).
+		parts = append(parts, "android-api", opts.androidAPI())
+	}
 	if opts.StrictC {
 		// The C of -strict-c is another program (SPEC §22.11): the key of
 		// every other build is what it was.

@@ -1,9 +1,15 @@
+//vare:build !android
+
 package runtime
 
 import "unsafe"
 
 // What the layer of the C library (os_libc.vare) has of Linux's C library
-// alone: where the error number is, the jump, and the calls statx and getdents64.
+// alone: where the error number is, and the calls statx and getdents64. The one
+// of Android has its own (os_libc_android.vare).
+
+// scPageSize is the number by which sysconf is asked for the size of a page.
+const scPageSize = 30
 
 // errnoLocation returns where the error number of the calling thread is.
 //
@@ -81,23 +87,3 @@ func osGetdents(fd int32, buf unsafe.Pointer, n int) (int, int) {
 	}
 	return done, 0
 }
-
-// JumpSave notes where its caller stands and returns 0; after a Jump
-// with buf it returns again, with the value that Jump was given
-// (jump.vare). It is setjmp of the C library, without the signals.
-//
-// vet:borrow buf
-//
-//vare:extern _setjmp
-//vare:stack 512
-func JumpSave(buf *JumpBuf) int32
-
-// Jump goes back to where JumpSave noted buf, in a function that has
-// not returned since; value, which is not 0, is what JumpSave returns
-// there. It does not return.
-//
-// vet:borrow buf
-//
-//vare:extern longjmp
-//vare:stack 512
-func Jump(buf *JumpBuf, value int32)

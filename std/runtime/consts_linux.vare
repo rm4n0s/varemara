@@ -125,10 +125,9 @@ const (
 	IFNAMSIZ = 16 // the room for the name of a network interface
 )
 
-// The size of a page, for sysconf; memory that can be read and written, and
-// private memory that is no file, for mmap.
+// Memory that can be read and written, and private memory that is no file, for
+// mmap.
 const (
-	scPageSize  = 30
 	protRW      = 1 | 2
 	mapPrivAnon = 0x02 | 0x20
 )

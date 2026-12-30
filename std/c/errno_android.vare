@@ -1,0 +1,7 @@
+package c
+
+// errnoLocation returns where Android's C library has the number of the error of this
+// thread.
+//
+//vare:extern __errno
+func errnoLocation() *int32

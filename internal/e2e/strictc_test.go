@@ -470,7 +470,7 @@ func writeStrict(t *testing.T, flags []string, read func(t *testing.T, b strictB
 		}
 		for _, main := range mains {
 			dir := filepath.Dir(main)
-			if _, err := os.Stat(filepath.Join(dir, "run.sh")); err != nil && !slices.Contains(dirs, dir) {
+			if _, err := os.Stat(filepath.Join(dir, "run.sh")); err != nil && !slices.Contains(dirs, dir) && testutil.IsProgram(t, dir) {
 				dirs = append(dirs, dir)
 				builds = append(builds, strictBuild{dir: dir})
 			}

@@ -44,7 +44,7 @@ func TestParseTarget(t *testing.T) {
 // covers: VR-3292
 func TestTargetsThatAreNotBuilt(t *testing.T) {
 	for _, tt := range []struct{ target, backend string }{
-		{"android/arm64", ""}, {"android/arm64", BackendNative}, {"ios/arm64", BackendC}, {TargetWasi, BackendNative}, {TargetPage, BackendNative},
+		{"android/arm64", BackendNative}, {"ios/arm64", BackendC}, {TargetWasi, BackendNative}, {TargetPage, BackendNative},
 	} {
 		_, err := Build(Options{Dir: "../../testdata/run/3.4-hello", Output: filepath.Join(t.TempDir(), "app"), Target: tt.target, Backend: tt.backend})
 		if meta := wantError(t, err, TagNotImplemented, "Build.NotImplemented"); meta["target"] != tt.target {
@@ -59,6 +59,7 @@ func TestTargetLines(t *testing.T) {
 	const mac = `darwin/arm64: needs a Mac with Apple's clang
 darwin/amd64: needs a Mac with Apple's clang
 `
+	noAndroid(t)
 	const others = `android/arm64: needs the NDK (ANDROID_NDK_HOME)
 android/amd64: needs the NDK (ANDROID_NDK_HOME)
 ` + mac + `ios/arm64: needs a Mac with Xcode
@@ -101,5 +102,9 @@ ios-simulator/arm64: needs a Mac with Xcode
 				t.Errorf("the lines are\n%swant\n%s", got, tt.want)
 			}
 		})
+	}
+	t.Setenv(NDKVariable, fakeNDK(t, t.TempDir(), "28"))
+	if lines := TargetLines(lookIn()); lines[2] != "android/arm64: through C (clang of the NDK)" || lines[3] != "android/amd64: through C (clang of the NDK)" {
+		t.Errorf("with the NDK the lines are %q", lines[2:4])
 	}
 }

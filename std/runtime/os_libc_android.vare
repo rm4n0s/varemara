@@ -1,0 +1,116 @@
+package runtime
+
+import "unsafe"
+
+// What the layer of the C library (os_libc.vare) has of Android's C library alone:
+// where the error number is, and the calls about a file and a directory. statx is
+// there from Android 11 on, and an app of an older one that makes the system call is
+// ended by the system, so a file is asked about with fstatat, as Go does it
+// (syscall/syscall_linux_amd64.go, internal/syscall/unix/at_sysnum_newfstatat_linux.go).
+// getdents64 has no function there: it is called by its number.
+
+// scPageSize is the number by which sysconf is asked for the size of a page.
+const scPageSize = 0x27
+
+// errnoLocation returns where the error number of the calling thread is.
+//
+//vare:extern __errno
+//vare:stack 512
+func errnoLocation() *int32
+
+// vet:borrow path
+// vet:borrow st
+//
+//vare:extern fstatat
+//vare:stack 512
+func cfstatat(dir int32, path *byte, st *stat_t, flags int32) int32
+
+// vet:borrow st
+//
+//vare:extern fstat
+//vare:stack 512
+func cfstat(fd int32, st *stat_t) int32
+
+// syscall has a "..." in C, where a number and a pointer are passed as here.
+//
+//vare:extern syscall
+//vare:stack 512
+func csyscall3(number int, fd uintptr, buf unsafe.Pointer, n uintptr) int
+
+// osStat asks about the file at path: about the file that a symbolic link
+// names when follow is set, about the link itself otherwise.
+//
+// vet:borrow path
+// vet:borrow st
+func osStat(path *byte, follow bool, st *FileStat) int {
+	return osFstatat(atFdCwd, path, follow, st)
+}
+
+// osFstat asks about the open file fd.
+//
+// vet:borrow st
+func osFstat(fd int32, st *FileStat) int {
+	var x stat_t
+	if cfstat(fd, &x) < 0 {
+		return errno()
+	}
+	statOf(st, &x)
+	return 0
+}
+
+// osFstatat asks about the file at path: about the file that a symbolic link
+// names when follow is set, about the link itself otherwise.
+//
+// vet:borrow path
+// vet:borrow st
+func osFstatat(dirfd int32, path *byte, follow bool, st *FileStat) int {
+	var flags int32
+	if !follow {
+		flags = atSymlinkNoFollow
+	}
+	var x stat_t
+	if cfstatat(dirfd, path, &x, flags) < 0 {
+		return errno()
+	}
+	statOf(st, &x)
+	return 0
+}
+
+// statOf writes what the system said of a file as a FileStat.
+//
+// vet:borrow st
+// vet:borrow x
+func statOf(st *FileStat, x *stat_t) {
+	st.Mode = x.mode
+	st.Size = x.size
+	st.Nlink = uint64(x.nlink)
+	st.Uid = x.uid
+	st.Gid = x.gid
+	st.Ino = x.ino
+	st.Dev = deviceOf(x.dev)
+	st.Rdev = deviceOf(x.rdev)
+	st.Blocks = x.blocks
+	st.Blksize = int64(x.blksize)
+	st.AtimeSec, st.AtimeNsec = x.atime.sec, x.atime.nsec
+	st.MtimeSec, st.MtimeNsec = x.mtime.sec, x.mtime.nsec
+	st.CtimeSec, st.CtimeNsec = x.ctime.sec, x.ctime.nsec
+}
+
+// deviceOf returns the number of a device as FileStat has it, the major number in
+// the upper half, from the one of the kernel, where the bits of the two are mixed.
+func deviceOf(dev uint64) uint64 {
+	major := dev>>8&0xfff | dev>>32&^0xfff
+	minor := dev&0xff | dev>>12&^0xff
+	return major<<32 | minor&0xffffffff
+}
+
+// osGetdents reads entries of the open directory fd into the n bytes at
+// buf and returns how many bytes it wrote: none at the end. An entry is
+// struct linux_dirent64, which DirentAt reads.
+func osGetdents(fd int32, buf unsafe.Pointer, n int) (int, int) {
+	done := csyscall3(SYS_getdents64, uintptr(fd), buf, uintptr(n))
+	if done < 0 {
+		return 0, errno()
+	}
+	return done, 0
+}

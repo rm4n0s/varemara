@@ -55,9 +55,6 @@ std/runtime/panic_hosted.vare	20	21	condition 2 of 2 was not shown to decide alo
 std/runtime/process_hosted.vare	73	5	decision was never true: argv == nil	never	Only a library that a program in C loads has no argv, and the counters of a program are written by its own start and end, which such a library does not have.
 std/runtime/process_hosted.vare	74	3	1 statement never ran	never	Only a library that a program in C loads has no argv, and the counters of a program are written by its own start and end, which such a library does not have.
 std/runtime/process_hosted.vare	163	22	condition 2 of 3 was not shown to decide alone: n < len(name.nodename)	never	The name of a machine has at most 64 bytes and a byte 0 behind it (__NEW_UTS_LEN of the kernel), in an array of 65; the condition is the protection against one that has not.
-std/runtime/process_libc.vare	87	33	decision was never true: e != 0	never	posix_spawn_file_actions_init of glibc has no error: it fills a structure.
-std/runtime/process_libc.vare	88	3	1 statement never ran	never	posix_spawn_file_actions_init of glibc has no error: it fills a structure.
-std/runtime/process_libc.vare	94	2	decision was never false: for _, op := range ops	never	The one caller, ProcessStart, gives an operation for each of the three standard descriptors at least.
 std/runtime/process_sys_linux.vare	36	2	decision was never false: for _, op := range ops	never	The one caller, ProcessStart, gives an operation for each of the three standard descriptors at least.
 std/runtime/profile_hosted.vare	108	31	1 statement never ran	never	The compiler writes the body in a program that reaches it (internal/lower/profile.go): the one of the source is in no program.
 std/runtime/profile_hosted.vare	111	38	1 statement never ran	never	The compiler writes the body in a program that reaches it (internal/lower/profile.go): the one of the source is in no program.
@@ -95,3 +92,6 @@ std/runtime/signal_hosted.vare	326	6	decision was never false: n > 1000	sometime
 std/runtime/signal_hosted.vare	326	6	decision was never true: n > 1000	sometimes	A handler, or the thread of the library, has to be at work for a thousand turns of the loop.
 std/runtime/signal_hosted.vare	327	4	1 statement never ran	sometimes	A handler, or the thread of the library, has to be at work for a thousand turns of the loop.
 std/runtime/signal_hosted.vare	337	2	decision was never false: for i := range sig.pending	never	An array of a fixed length: a loop over it always runs.
+std/runtime/spawn_libc.vare	43	33	decision was never true: e != 0	never	posix_spawn_file_actions_init of glibc has no error: it fills a structure.
+std/runtime/spawn_libc.vare	44	3	1 statement never ran	never	posix_spawn_file_actions_init of glibc has no error: it fills a structure.
+std/runtime/spawn_libc.vare	50	2	decision was never false: for _, op := range ops	never	The one caller, ProcessStart, gives an operation for each of the three standard descriptors at least.

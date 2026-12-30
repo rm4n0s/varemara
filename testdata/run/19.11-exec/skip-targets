@@ -1,1 +1,2 @@
 windows: it starts programs of Unix
+android: the shell of Android ends with the code 143 when it is sent SIGTERM, and not by the signal; the tests of os/exec run there

@@ -7283,3 +7283,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 24 Linux quick groups passed, including formatting, vet, lint, build and focused race tests. Full validation deferred under rule 14.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Checks run on Linux. No Apple hardware tested.
+
+## 35.1 Build for Android through the NDK and select devices
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-35.1-android-alpha
+- **Summary:** Integrated ad6fc6081 with current cross compilers, runner, manifests and test queue. Select the NDK and API level, run through adb and separate the Android runtime from Linux and Darwin. Linux and Android share the jump declarations.
+- **Main files:** internal/build/{android,adb,cross,runner}.go, cmd/varemara, internal/testutil, internal/e2e, std/runtime, std/c and SPEC §§16 and 23.
+- **Tests:** NDK discovery, compiler errors and routes, API cache keys, device choice, argument and file handling, build variants and requirements declarations. Recovered the original tests including TestAndroidLayer. No additional ported tests.
+- **Checks:** The first test found a duplicate osExecutable. Focused tests passed after separating the implementations. All 23 Linux quick groups passed, including format, vet, lint, build and selected race tests. TestManifestAndroid skipped without an NDK and three test-helper subcases exercised expected skips. TestAndroidLayer also requires the NDK.
+- **Proof:** None required.
+- **Deviations and follow-ups:** The earlier emulator transcript predates integration. Current NDK, device and complete qualification results are outstanding. Requirements VR-3461 through VR-3468 replace the old numbers now used by other systems.

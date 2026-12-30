@@ -1,7 +1,9 @@
+//vare:build !android
+
 package c
 
-// errnoLocation returns where the error number of the calling thread is, by the name
-// that the C library of Linux has for it.
+// errnoLocation returns where the C library has the number of the error of this
+// thread. Android's has another name for it (errno_android.vare).
 //
 //vare:extern __errno_location
 func errnoLocation() *int32
