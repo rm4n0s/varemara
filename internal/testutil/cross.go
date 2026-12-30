@@ -457,9 +457,6 @@ func SkippedOn(t testing.TB, target, dir string) string {
 	}
 	words := []string{system, processor}
 	if target == build.TargetIOS || target == build.TargetSimulator {
-		if importsExec(t, dir) {
-			return "iOS does not start programs with os/exec"
-		}
 		words = append(words, "ios", "darwin")
 	}
 	if emulated(target) {

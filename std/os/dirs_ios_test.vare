@@ -1,0 +1,47 @@
+package os
+
+import (
+	"strings"
+	"testing"
+)
+
+// The two deep removal cases keep one descriptor per directory. The
+// simulator inherits a soft limit of 256 from launchd. As in Go's
+// syscall/rlimit.go, raise only the soft limit in this test process.
+func init() {
+	var limit [2]uint64
+	if iosGetLimit(8, &limit) == 0 && limit[0] < 4096 && limit[1] >= 4096 {
+		limit[0] = 4096
+		if iosSetLimit(8, &limit) != 0 {
+			panic("cannot raise the iOS test descriptor limit")
+		}
+	}
+}
+
+// vet:borrow limit
+//
+//vare:extern getrlimit
+//vare:stack 1024
+func iosGetLimit(resource int32, limit *[2]uint64) int32
+
+// vet:borrow limit
+//
+//vare:extern setrlimit
+//vare:stack 1024
+func iosSetLimit(resource int32, limit *[2]uint64) int32
+
+func TestIOSContainer(t *testing.T) {
+	const home = "/private/container/app"
+	old, had := set(t, "HOME", home)
+	defer reset("HOME", old, had)
+	tmp, setTmp := set(t, "TMPDIR", home+"/tmp/")
+	defer reset("TMPDIR", tmp, setTmp)
+	if h, err := UserHomeDir(); err != nil || h != home || TempDir() != home+"/tmp/" {
+		t.Errorf("home %s, temp %s: %v", h, TempDir(), err)
+	}
+	cache, err := UserCacheDir()
+	defer strings.Free(cache)
+	if err != nil || cache != home+"/Library/Caches" {
+		t.Errorf("cache %s: %v", cache, err)
+	}
+}

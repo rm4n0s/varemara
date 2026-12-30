@@ -29,7 +29,7 @@ Other differences:
 - *A pipe is an `os.File`, which is for one thread at a time.* `Wait` closes the pipes: a thread that writes to the one of `StdinPipe` is joined before `Wait`. (Go's files have a lock inside, so there it may still run.)
 - *`Cancel` and `WaitDelay` work without a `CommandContext`.* When `context.cancel` has a token at `Start`, a thread waits for it and calls `Cancel`, or kills the command when `Cancel` is nil. (In Go a nil `Cancel` does nothing: `CommandContext` sets one. A program that wants nothing to happen gives a function that does nothing.) `Cancel` is called on that thread, with `context.cancel` nil, as a function of Go that has no context: the token of `Start` is done by then. What it fails with comes from `Wait` as it is, where Go wraps it.
 - *`WaitDelay` stops the copying and not the reading.* Go closes the pipe below whoever reads it, which its poller allows. Here a thread that copies waits in `poll` for 50 ms at a time when there is a `WaitDelay`, and looks whether it shall stop. A program's own `Read` of the file of `StdoutPipe` is not stopped.
-- *`Cmd.Start` is in `start.vare`*, and in `start_wasm32.vare` for a module of WebAssembly, which can start no program: there it fails with `Unsupported` (SPEC §23.4), where Go fails with the `ENOSYS` of the system call.
+- *`Cmd.Start` is in `start.vare`*, and in `start_unsupported.vare` for iOS or a module of WebAssembly, which can start no program: there it fails with `Unsupported` (SPEC §23.4), where Go fails with the `ENOSYS` of the system call.
 - *An entry of `Env` with a zero byte* fails with `InvalidEnv` at `Start`. In Go the same is an `errors.New`.
 - *The environment variable `GODEBUG=execerrdot`* is not read.
 
@@ -110,3 +110,7 @@ Nothing: the work is done by the system and by the other program. The copying is
 Added: `TestContextDone`, `TestContextUnused`, `TestContextLiteral`, `TestWaitDelayStdin`, `TestPipeEnd`, `TestTags` (the tags that no test of Go asks for), `TestFreeWaits`, `TestCancelContext` (what `Cmd.Cancel` sees in `context.cancel`), `TestFreeClosesPipes`, `TestFailedStartKeepsPipes`, `TestFailedStartKeepsErr`, `TestEnvironNULDir`, `TestArenaAndThreads` and `TestArenaAndCancel` (which the thread sanitizer looks at), `TestTwoWritersFail`, and a writer that fails beside a command that ends well in `TestClosePipeOnCopyError`. `TestRunOutcomes` and `TestOutputOutcomes` (`varemara_outcomes_test.vare`) ask a tree for what a command grows.
 
 The program `testdata/run/19.11-exec` prints what the same program prints in Go.
+
+### iOS
+
+iOS shares the WebAssembly Start implementation. No child is started and a valid command fails with Unsupported. The iOS tests check the route, retry, and invalid input. Go's internal/testenv checks whether a process can start another program. Here SPEC §23.4 forbids that on iOS. The tests of child commands, cancellation and their outcome trees are excluded on this target. The environment and prefix/suffix tests still run.

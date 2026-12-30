@@ -877,6 +877,10 @@ func RunProgram(t *testing.T, compiler, dir string, variants []Variant, update b
 				continue
 			}
 		}
+		if (v.Target == build.TargetIOS || v.Target == build.TargetSimulator) && importsExec(t, dir) {
+			t.Run(v.Name, func(t *testing.T) { t.Skip("iOS does not start programs with os/exec") })
+			continue
+		}
 		if why := LeftOut(t, v, dir); why != "" {
 			t.Run(v.Name, func(t *testing.T) { t.Skip(why) })
 			continue

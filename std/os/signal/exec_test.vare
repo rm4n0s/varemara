@@ -9,6 +9,7 @@
 package signal
 
 import (
+	"internal/testsys"
 	"os"
 	"os/exec"
 	"strings"
@@ -25,6 +26,10 @@ type signalState struct {
 
 // covers: VR-3195
 func TestSignalsOfAStartedProgram(t *testing.T) {
+	if testsys.IOS {
+		t.Log("skipped: iOS cannot start a second program")
+		return
+	}
 	c := newChan(4)
 	defer c.Free()
 	Notify(c, os.SIGUSR1, os.SIGTERM)
@@ -80,6 +85,10 @@ func TestSignalsOfAStartedProgram(t *testing.T) {
 
 // covers: VR-3195
 func TestStartWhileSignalsCome(t *testing.T) {
+	if testsys.IOS {
+		t.Log("skipped: iOS cannot start a second program")
+		return
+	}
 	c := newChan(1)
 	defer c.Free()
 	Notify(c, os.SIGUSR1)

@@ -1,4 +1,4 @@
-//vare:build !windows && !android
+//vare:build !windows && !android && !ios
 
 package os
 

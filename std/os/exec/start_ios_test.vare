@@ -1,0 +1,22 @@
+package exec
+
+import "testing"
+
+func TestIOSStart(t *testing.T) {
+	for _, path := range []string{"/bin/sh", "absent"} {
+		c := Cmd{Path: path}
+		for i := 0; i < 2; i++ {
+			if err := c.Start(); err == nil || !err.HasRoute(Cmd.Start.Unsupported) || c.started {
+				t.Errorf("Start %s: %v", path, err)
+			}
+		}
+	}
+	var empty Cmd
+	if err := empty.Start(); err == nil || !err.HasRoute(Cmd.Start.NoCommand) {
+		t.Errorf("empty: %v", err)
+	}
+	bad := Cmd{Path: "p", Env: []string{"a=\x00"}}
+	if err := bad.Start(); err == nil || !err.HasRoute(Cmd.Start.InvalidEnv) {
+		t.Errorf("bad environment: %v", err)
+	}
+}

@@ -518,6 +518,17 @@ func TestVaremaraTests(t *testing.T) {
 	if !all {
 		variants = nil
 	}
+	var ios []testutil.Variant
+	if *iosOnly || all && (len(selected.Variants) == 0 || slices.Contains(selected.Variants, "ios-simulator")) {
+		for _, v := range testutil.IOSVariants(t) {
+			if v.Target == build.TargetSimulator && !v.BuildOnly {
+				ios = append(ios, v)
+			}
+		}
+		if *iosOnly && len(ios) == 0 {
+			t.Skip("no iOS simulator: install Xcode and run xcrun simctl boot <iPhone-UDID>")
+		}
+	}
 	if *intelOnly {
 		variants = testutil.IntelVariants(t)
 	}
@@ -585,6 +596,9 @@ func TestVaremaraTests(t *testing.T) {
 							v.Flags = append(slices.Clone(v.Flags), androidFlags[name]...)
 							list = append(list, v)
 						}
+					}
+					if strings.HasPrefix(name, "std/") {
+						list = append(list, ios...)
 					}
 					testutil.PassTests(t, compiler, dir, selected.filter(name, append(list, wasmTests(name, skips, wasm)...)))
 					return

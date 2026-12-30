@@ -6,6 +6,7 @@
 package http_test
 
 import (
+	"internal/testsys"
 	"bytes"
 	"crypto/tls"
 	"fmt"
@@ -22,6 +23,10 @@ import (
 
 // curlPath returns the path of a curl that speaks HTTP/2, or "" (and says so).
 func curlPath(t *testing.T) string {
+	if testsys.IOS {
+		t.Log("skipped: iOS cannot start curl")
+		return ""
+	}
 	path, err := exec.LookPath("curl", context.temp)
 	if err != nil {
 		t.Logf("there is no curl: the test is skipped")

@@ -7444,3 +7444,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** Quick passed 18/18 with 35 CLI and 18 testutil skips. The first run rejected broad environment forwarding. The new negative regression failed before narrowing it and passed afterwards. Seven simulator fixtures passed including exit 3, threads and panic output. Checked the seven corresponding device builds with otool, without execution. Both variants skipped the os/exec fixture. Also checked device 16.2 and automatic boot. The affected plan selected 1,035 checks. Full matrices deferred under rule 14.
 - **Proof:** none.
 - **Deviations and follow-ups:** Question 1310 records simulator selection and the time dependency brought forward from 52.2. No phone run.
+
+## 52.2 Support iOS app directories, command restrictions and bundled time zones
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-52.2-ios-library
+- **Summary:** Use app HOME and TMPDIR and the Darwin resolver and trust service. Cmd.Start reports Unsupported after argument checks. Read stored Go zone archives from the initial app directory and keep test paths available in simctl.
+- **Main files:** std/os, std/os/exec, std/time, std/runtime, std/net, std/crypto, std/vare/load, internal/build and internal/e2e.
+- **Tests:** Container directories, command failure routes, ZIP bounds, simulator fixture paths and both iOS loader targets. No cases ported from errors or destiny.
+- **Checks:** Quick passed 26/26 with 18 skips in testutil. TestUncovered initially rejected shifted shared lines. Isolated simulator startup and repeated the checks. The 12 simulator package runs passed with the harness’s -no-ledger (os, os/exec, os/signal, runtime, internal/testsys, net, net/http, time, crypto, crypto/x509, crypto/tls and vare/load). Verified all five requested portcheck comparisons. Full std/... and 1,035 affected checks deferred under rule 14.
+- **Proof:** none.
+- **Deviations and follow-ups:** Question 1311 records test setup. Skip child processes including curl, OpenSSL and compiler launches, and the UDP case skipped under Go issue 29225. No phone run.

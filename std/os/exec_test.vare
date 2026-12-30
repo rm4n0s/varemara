@@ -11,6 +11,7 @@
 package os
 
 import (
+	"internal/testsys"
 	"runtime"
 	"strings"
 	"testing"
@@ -24,7 +25,7 @@ const shell = "/bin/sh"
 // noShell reports that the system has no shell for the tests.
 func noShell() bool {
 	_, err := Stat(shell)
-	return windows || err != nil // exec_windows_test.vare has the tests of Windows
+	return testsys.IOS || windows || err != nil // exec_windows_test.vare has the tests of Windows
 }
 
 // emulated reports that the program runs in the emulator of another processor (SPEC
@@ -397,6 +398,10 @@ func TestEnvOfProcess(t *testing.T) {
 
 // TestStartProcessTags is not in Go.
 func TestStartProcessTags(t *testing.T) {
+	if testsys.IOS {
+		t.Log("skipped: iOS cannot start a second program")
+		return
+	}
 	if emulated() {
 		return
 	}

@@ -4,12 +4,12 @@
 //
 // Ported to Varemara from Go 1.27.3, src/os/exec/exec.go.
 
-//vare:build !wasm32
+//vare:build !wasm32 && !ios
 
 package exec
 
-// Start for the systems that can start a program (SPEC §23.4): start_wasm32.vare has
-// the one for WebAssembly.
+// Start for the systems that can start a program (SPEC §23.4): start_unsupported.vare has
+// the one for iOS and WebAssembly.
 
 import (
 	"cancel"

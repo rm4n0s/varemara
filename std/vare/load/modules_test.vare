@@ -1,6 +1,7 @@
 package load
 
 import (
+	"internal/testsys"
 	"os"
 	"strings"
 	"testing"
@@ -34,6 +35,10 @@ func restoreCache(t *testing.T, old string) {
 // is a directory of another (the longest path has the import), and of a module of a line replace are read and checked; a module that is not on the machine is the compiler's diagnostic.
 // covers: VR-2461
 func TestLoadModules(t *testing.T) {
+	if testsys.IOS {
+		t.Log("skipped: iOS cannot start the compiler to resolve modules")
+		return
+	}
 	a := arena(t)
 	defer a.Destroy()
 	context.allocator = a.Allocator()

@@ -194,6 +194,10 @@ func TestWholeOfFiles(t *testing.T) {
 
 // Kill sends one signal, and is one of the ends that Wait sees.
 func TestWholeOfKill(t *testing.T) {
+	if testsys.IOS {
+		t.Log("skipped: iOS cannot start a second program")
+		return
+	}
 	if testsys.Windows {
 		t.Log("not on Windows: there is no /bin/sleep")
 		return

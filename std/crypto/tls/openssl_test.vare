@@ -10,6 +10,7 @@ package tls
 // under timeout, and the test stops it and waits for it.
 
 import (
+	"internal/testsys"
 	"bufio"
 	"bytes"
 	"cancel"
@@ -37,6 +38,10 @@ type openSSL struct {
 // false is returned, and the test says why, when a program is not there. All is
 // memory of a; the caller removes the directory.
 func newOpenSSL(t *testing.T, a mem.Allocator) (openSSL, bool) {
+	if testsys.IOS {
+		t.Log("skipped: iOS cannot start a second program")
+		return openSSL{}, false
+	}
 	var tools openSSL
 	for _, name := range []string{"openssl", "timeout"} {
 		path, err := exec.LookPath(name, a)

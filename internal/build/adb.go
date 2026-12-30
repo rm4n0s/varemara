@@ -108,6 +108,12 @@ func deviceSerials(text, only string) []string {
 // and gives back the files. evidence says that the program writes into its file
 // descriptor 3.
 func (r Runner) With(dir string, evidence bool, files ...string) Runner {
+	if r.simulator && dir != "" {
+		if abs, err := filepath.Abs(dir); err == nil {
+			r.Env = append(slices.Clone(r.Env), "SIMCTL_CHILD_VAREMARA_SIMULATOR_DIR="+abs, "SIMCTL_CHILD_TMPDIR="+os.TempDir())
+		}
+		return r
+	}
 	if !r.device {
 		return r
 	}

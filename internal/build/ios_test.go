@@ -1,6 +1,7 @@
 package build
 
 import (
+	"os"
 	"os/exec"
 	"slices"
 	"strings"
@@ -48,5 +49,24 @@ func TestIOSSimulator(t *testing.T) {
 	env := []string{"HOME=host", "VAREMARA_UNRELATED=host", "VAREMARA_PRINT_FD=1", "VAREMARA_TEST_STACK=1024"}
 	if got := (Runner{simulator: true}).ChildEnv(env); !slices.Equal(got, append(env, "SIMCTL_CHILD_VAREMARA_PRINT_FD=1", "SIMCTL_CHILD_VAREMARA_TEST_STACK=1024")) {
 		t.Fatal(got)
+	}
+}
+
+// TestIOSPackageDirectory guards the fixture paths used by crypto/x509.
+// A test can set a short temporary directory without changing app runs.
+func TestIOSPackageDirectory(t *testing.T) {
+	dir := t.TempDir()
+	for _, tc := range []struct {
+		sim  bool
+		dir  string
+		want []string
+	}{
+		{true, dir, []string{"SIMCTL_CHILD_VAREMARA_SIMULATOR_DIR=" + dir, "SIMCTL_CHILD_TMPDIR=" + os.TempDir()}},
+		{true, "", nil}, {false, dir, nil},
+	} {
+		r := Runner{simulator: tc.sim}
+		if got := r.With(tc.dir, false).Env; !slices.Equal(got, tc.want) || r.Env != nil {
+			t.Errorf("%+v: %v", tc, got)
+		}
 	}
 }

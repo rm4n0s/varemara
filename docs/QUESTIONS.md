@@ -9185,3 +9185,7 @@ For the Linux runs use a Linux worker. On Debian with the corresponding targets,
 Use the booted iPhone when one exists. If several devices are running, name the iPhone by UDID so another simulator cannot receive the program. Otherwise boot the first available iPhone and wait for it. A machine without an available iPhone can check a build but records the execution as skipped. Only the runtime and test variables cross into the simulator, preserving its own home and temporary directories.
 
 The first programs importing time failed to build because the Unix zone loader excludes iOS. Bring the iOS initialization forward from 52.2. Follow Go for UTC local time and SPEC §23.4 for the Darwin named zone directory. The app bundle is the other source described by Go for iOS.
+
+## 1311. What a simulator test inherits (2026-12-30, step 52.2)
+
+simctl spawn did not preserve the package directory. The x509 tests lost their relative fixtures, and the simulator's default temporary path was longer than a Unix socket address. Pass the absolute package directory and the Mac test temporary directory only for test runs. Leave the app sandbox alone. A simulator can see a shell but the runtime cannot launch it. Use the same restriction as a phone for process tests. The test process for os needs over 2,100 descriptors for the deep tree cases. Raise only its soft limit, within the hard limit, following Go's syscall package.

@@ -17,6 +17,7 @@
 package signal
 
 import (
+	"internal/testsys"
 	"os"
 	"os/exec"
 	"runtime"
@@ -326,6 +327,10 @@ func runChild(run string, env ...string) []byte cant {
 
 // Test that Ignored(SIGHUP) correctly detects whether it is being run under nohup.
 func TestDetectNohup(t *testing.T) {
+	if testsys.IOS {
+		t.Log("skipped: iOS cannot start a second program")
+		return
+	}
 	if os.Getenv(checkSighupIgnored) != "" {
 		if !Ignored(os.SIGHUP) {
 			t.Fatal("SIGHUP is not ignored.")
@@ -442,6 +447,10 @@ func TestStop(t *testing.T) {
 
 // Test that when run under nohup, an uncaught SIGHUP does not kill the program.
 func TestNohup(t *testing.T) {
+	if testsys.IOS {
+		t.Log("skipped: iOS cannot start a second program")
+		return
+	}
 	// When run without nohup, the test should crash on an uncaught SIGHUP.
 	// When run under nohup, the test should ignore uncaught SIGHUPs,
 	// because the runtime is not supposed to be listening for them.
@@ -518,6 +527,10 @@ func TestSIGCONT(t *testing.T) {
 
 // Test race between stopping and receiving a signal (issue 14571).
 func TestAtomicStop(t *testing.T) {
+	if testsys.IOS {
+		t.Log("skipped: iOS cannot start a second program")
+		return
+	}
 	if os.Getenv(atomicStopChild) != "" {
 		atomicStopTestProgram(t)
 		t.Fatal("atomicStopTestProgram returned")
@@ -688,6 +701,10 @@ func TestTime(t *testing.T) {
 // token that a signal cancels, no String and no Cause, and its Stop frees it.
 
 func TestNotifyCancelNotifications(t *testing.T) {
+	if testsys.IOS {
+		t.Log("skipped: iOS cannot start a second program")
+		return
+	}
 	if os.Getenv(checkNotifyCancel) != "" {
 		stop := NotifyCancel(os.SIGINT)
 		// We want to make sure not to be calling Stop() internally on NotifyCancel() when processing a received signal.

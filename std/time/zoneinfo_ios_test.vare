@@ -1,0 +1,40 @@
+package time
+
+import "testing"
+
+func TestIOSZoneArchive(t *testing.T) {
+	// One stored byte for the name A. Include the local and central
+	// headers so malformed offsets cannot leak bytes from either one.
+	var z [101]byte
+	for _, off := range []int{0, 32, 79} {
+		z[off] = 'P'
+		z[off+1] = 'K'
+	}
+	z[2], z[3], z[26], z[30], z[31] = 3, 4, 1, 'A', 42
+	z[34], z[35], z[52], z[56], z[60], z[78] = 1, 2, 1, 1, 1, 'A'
+	z[81], z[82], z[89], z[91], z[95] = 5, 6, 1, 47, 32
+	for _, tc := range []struct {
+		index int
+		name  string
+		want  int
+	}{
+		{-1, "A", loadOK},
+		{-1, "B", loadNotExist},
+		{0, "A", loadBadData},
+		{28, "A", loadBadData},
+		{42, "A", loadBadData},
+		{60, "A", loadBadData},
+		{74, "A", loadBadData},
+		{95, "A", loadBadData},
+	} {
+		input := z
+		if tc.index >= 0 {
+			input[tc.index] = 255
+		}
+		data, why := zipZone(input[:], tc.name)
+		if why.kind != tc.want || tc.want == loadOK && (len(data) != 1 || data[0] != 42) {
+			t.Errorf("offset %d: %v, %v", tc.index, data, why)
+		}
+		free(data)
+	}
+}

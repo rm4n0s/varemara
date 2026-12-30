@@ -1,0 +1,6 @@
+//vare:build !ios
+
+package testsys
+
+// IOS reports whether the target forbids starting a second program on iOS.
+const IOS = false

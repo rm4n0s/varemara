@@ -1,0 +1,8 @@
+package os
+
+// The app receives HOME and TMPDIR for its container. These are Go's
+// defaults for a process launched without those variables.
+const (
+	defaultTempDir = "/tmp"
+	defaultHomeDir = "/"
+)

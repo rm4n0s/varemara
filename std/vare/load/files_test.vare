@@ -164,13 +164,16 @@ func TestLoadTarget(t *testing.T) {
 		"main.vare", "package main\n\nimport _ \"q\"\n\nfunc main() {}\n",
 		"main_android.vare", "package main\n",
 		"main_darwin.vare", "package main\n",
+		"main_ios.vare", "package main\n",
 		"std/q/q_arm64.vare", "package q\n",
 		"std/q/q_darwin.vare", "package q\n",
 		"std/q/q_linux.vare", "package q\n",
 	)
 	defer tr.remove()
 	own, library := "main.vare", "q_linux.vare"
-	if hostSystem == "darwin" {
+	if hostSystem == "ios" {
+		own, library = "main.vare main_darwin.vare main_ios.vare", "q_darwin.vare"
+	} else if hostSystem == "darwin" {
 		own, library = "main.vare main_darwin.vare", "q_darwin.vare"
 	}
 	if testProcessor == "arm64" {
@@ -181,6 +184,8 @@ func TestLoadTarget(t *testing.T) {
 		{"linux/amd64", "main.vare", "q_linux.vare"},
 		{"android/arm64", "main.vare main_android.vare", "q_arm64.vare q_linux.vare"},
 		{"darwin/arm64", "main.vare main_darwin.vare", "q_arm64.vare q_darwin.vare"},
+		{"ios/arm64", "main.vare main_darwin.vare main_ios.vare", "q_arm64.vare q_darwin.vare"},
+		{"ios-simulator/arm64", "main.vare main_darwin.vare main_ios.vare", "q_arm64.vare q_darwin.vare"},
 	} {
 		set := scanner.NewSet()
 		diags := scanner.NewDiagnostics()

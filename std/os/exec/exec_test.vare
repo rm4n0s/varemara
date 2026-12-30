@@ -10,6 +10,8 @@
 // test needs. Here /bin/sh does, in a line or two; where there is none the
 // tests do nothing.
 
+//vare:build !ios
+
 package exec
 
 import (

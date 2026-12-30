@@ -2,15 +2,110 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 //
-// Ported from Go 1.27.3, src/time/zoneinfo_ios.go.
+// Ported to Varemara from Go 1.27.3, src/time/zoneinfo_ios.go.
 
 package time
 
+import "runtime"
+
 // SPEC §23.4 keeps the Darwin directory for named zones. The app can
 // supply a directory of its own with ZONEINFO.
-var platformZoneSources = []string{"/usr/share/zoneinfo/"}
+var platformZoneSources = []string{bundleZoneSource(), "/usr/share/zoneinfo/"}
 
 // As in Go, local time starts in UTC on iOS.
 func initLocal() {
 	localLoc.name = "UTC"
+}
+
+// Go uses the initial working directory of the app for zoneinfo.zip.
+// Keep it absolute so a later Chdir does not change the source.
+var zonePath pathBuf
+
+func bundleZoneSource() string {
+	const tail = "/zoneinfo.zip"
+	n, e := runtime.Getcwd(zonePath[:])
+	if e != 0 || n+len(tail) >= len(zonePath) {
+		return "zoneinfo.zip"
+	}
+	for i := 0; i < len(tail); i++ {
+		zonePath[n+i] = tail[i]
+	}
+	return byteString(zonePath[:n+len(tail)])
+}
+
+// vet:borrow name
+// vet:borrow source
+func loadTzinfoFromTzdata(name, source string) (data [dynamic]byte, why loadFail, packed bool) {
+	if len(source) < 4 || source[len(source)-4:] != ".zip" {
+		return nil, loadFail{}, false
+	}
+	var path pathBuf
+	if len(source) >= len(path) {
+		return nil, loadFail{kind: loadFailed, errno: runtime.ENAMETOOLONG}, true
+	}
+	for i := 0; i < len(source); i++ {
+		if source[i] == 0 {
+			return nil, loadFail{kind: loadFailed, errno: runtime.EINVAL}, true
+		}
+		path[i] = source[i]
+	}
+	archive, failure := readFile(&path)
+	if failure.kind != loadOK {
+		return nil, failure, true
+	}
+	defer free(archive)
+	data, why = zipZone(archive[:], name)
+	return data, why, true
+}
+
+// From Go's time/zoneinfo_read.go. A Go zoneinfo.zip has stored entries
+// and no archive comment. Check each range before indexing the archive.
+func zip2(p []byte) int { return int(p[0]) | int(p[1])<<8 }
+func zip4(p []byte) int { return zip2(p) | zip2(p[2:])<<16 }
+
+// vet:borrow archive
+// vet:borrow name
+func zipZone(archive []byte, name string) ([dynamic]byte, loadFail) {
+	bad := loadFail{kind: loadBadData}
+	end := len(archive) - 22
+	if end < 0 || zip4(archive[end:]) != 0x06054b50 {
+		return nil, bad
+	}
+	tail := archive[end:]
+	start := zip4(tail[16:])
+	if start+zip4(tail[12:]) != end {
+		return nil, bad
+	}
+	dir := archive[start:end]
+	for i := 0; i < zip2(tail[10:]); i++ {
+		if len(dir) < 46 || zip4(dir) != 0x02014b50 {
+			return nil, bad
+		}
+		n := zip2(dir[28:])
+		next := 46 + n + zip2(dir[30:]) + zip2(dir[32:])
+		if next > len(dir) {
+			return nil, bad
+		}
+		if n != len(name) || byteString(dir[46:46+n]) != name {
+			dir = dir[next:]
+			continue
+		}
+		size := zip4(dir[24:])
+		off := zip4(dir[42:])
+		if zip2(dir[10:]) != 0 || size != zip4(dir[20:]) || off+30+n > start {
+			return nil, bad
+		}
+		header := archive[off:start]
+		if zip4(header) != 0x04034b50 || zip2(header[8:]) != 0 || zip2(header[26:]) != n || byteString(header[30:30+n]) != name {
+			return nil, bad
+		}
+		at := 30 + n + zip2(header[28:])
+		if at+size > len(header) {
+			return nil, bad
+		}
+		data := make([dynamic]byte, size)
+		copy(data[:], header[at:at+size])
+		return data, loadFail{}
+	}
+	return nil, loadFail{kind: loadNotExist}
 }

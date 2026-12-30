@@ -5,6 +5,7 @@
 package runtime_test
 
 import (
+	"internal/testsys"
 	"fmt"
 	"mem"
 	"os"
@@ -657,6 +658,10 @@ func init() {
 }
 
 func TestMistakes(t *testing.T) {
+	if testsys.IOS {
+		t.Log("skipped: iOS cannot start a second program")
+		return
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

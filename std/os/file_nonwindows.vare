@@ -177,7 +177,7 @@ func TempDir() string {
 //
 // On Unix, including macOS, it returns the $HOME environment variable, as a
 // view of the environment. It fails with NotDefined when that is not set or
-// empty, except on Android where it falls back to /sdcard.
+// empty, except on Android (/sdcard) and iOS (/).
 func UserHomeDir() string cant NotDefined {
 	dir := Getenv("HOME")
 	if dir == "" {

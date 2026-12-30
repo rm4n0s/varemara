@@ -5,7 +5,7 @@
 // Ported to Varemara from Go 1.27.3, src/os/exec/exec_test.go: the tests that
 // stop a command.
 
-//vare:build unix
+//vare:build unix && !ios
 
 package exec
 

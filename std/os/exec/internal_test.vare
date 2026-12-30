@@ -5,98 +5,18 @@
 // Ported to Varemara from Go 1.27.3, src/os/exec/internal_test.go and
 // src/os/exec/env_test.go.
 
-//vare:build unix
+//vare:build unix && !ios
 
 package exec
 
 import (
 	"cancel"
 	"internal/testroutes"
-	"io"
 	"os"
 	"strings"
 	"testing"
 	"time"
 )
-
-func TestPrefixSuffixSaver(t *testing.T) {
-	tests := []struct {
-		N      int
-		writes []string
-		want   string
-	}{
-		{2, nil, ""},
-		{2, []string{"a"}, "a"},
-		{2, []string{"abc", "d"}, "abcd"},
-		{2, []string{"abcd", "ef"}, "ab\n... omitting 2 bytes ...\nef"},
-		{2, []string{"abc", "d", "e"}, "ab\n... omitting 1 bytes ...\nde"},
-		{2, []string{"ab______________________yz"}, "ab\n... omitting 22 bytes ...\nyz"},
-		{2, []string{"ab_______________________y", "z"}, "ab\n... omitting 23 bytes ...\nyz"},
-	}
-	for i, tt := range tests {
-		w := prefixSuffixSaver{N: tt.N}
-		for _, s := range tt.writes {
-			n, err := io.WriteString(&w, s)
-			if err != nil || n != len(s) {
-				t.Errorf("%d. WriteString(%q) = %v, %v; want %v, %v", i, s, n, err, len(s), nil)
-			}
-		}
-		got := w.String()
-		if got != tt.want {
-			t.Errorf("%d. Bytes = %q; want %q", i, got, tt.want)
-		}
-		strings.Free(got)
-		w.free()
-	}
-}
-
-func TestDedupEnv(t *testing.T) {
-	// Go's cases without a difference between large and small letters, and the
-	// one that keeps a zero byte, are for Windows and Plan 9.
-	tests := []struct {
-		in      []string
-		want    []string
-		wantErr bool
-	}{
-		{
-			in:   []string{"", "A=b", ""},
-			want: []string{"A=b"},
-		},
-		{
-			in:   []string{"k1=v1", "K1=V2", "k1=v3"},
-			want: []string{"K1=V2", "k1=v3"},
-		},
-		{
-			in:   []string{"=a", "=b", "foo", "bar"},
-			want: []string{"=b", "foo", "bar"},
-		},
-		{
-			// #52436: preserve invalid key-value entries (for now).
-			// (Maybe filter them out or error out on them at some point.)
-			in:   []string{"dodgy", "entries"},
-			want: []string{"dodgy", "entries"},
-		},
-		{
-			// Filter out entries containing NULs.
-			in:      []string{"A=a\x00b", "B=b", "C\x00C=c"},
-			want:    []string{"B=b"},
-			wantErr: true,
-		},
-	}
-	for _, tt := range tests {
-		got := make([]string, len(tt.in), context.temp)
-		copy(got, tt.in)
-		n, ok := dedupEnv(got)
-		got = got[:n]
-		same := n == len(tt.want)
-		for i := 0; same && i < n; i++ {
-			same = got[i] == tt.want[i]
-		}
-		if !same || ok == tt.wantErr {
-			t.Errorf("Dedup(%q) = %q, %v; want %q, %v", tt.in, got, ok, tt.want, !tt.wantErr)
-		}
-	}
-}
 
 // Each thing that keeps a command from starting, or makes it end badly, through each function that starts one.
 func TestRoutesOfEveryCommand(t *testing.T) {

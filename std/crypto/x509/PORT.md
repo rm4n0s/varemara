@@ -166,3 +166,7 @@ What became of each is in `docs/SIMD.md`, "Every function of the PORT.md files".
 | `example_test.go` | 3 examples | | `varemara test` has no example tests |
 
 Added: `varemara_test.vare` has the route of every tag, the memory, and what differs here (the wrappers of RSA-PSS parameters and of EC keys, with the certificates of `testdata/varemara_pss_wrapper.pem`, which were made for Varemara with Go); `testdata_test.vare` reads the files of `internal/x509testgen`. The tests run under the tracking allocator: no leak.
+
+### iOS
+
+The Darwin implementation and tests are shared with iOS, following Go's crypto/x509/root_darwin.go. Security checks the chain. Simulator tests exercise local certificates and explicit anchors without installing a root.

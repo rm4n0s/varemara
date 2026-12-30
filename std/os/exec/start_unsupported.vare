@@ -1,7 +1,9 @@
+//vare:build ios || wasm32
+
 package exec
 
-// Start starts the specified command but does not wait for it to complete: a module
-// of WebAssembly cannot (SPEC §23.4), and Start fails with Unsupported. The command
+// Start starts the specified command but does not wait for it to complete: iOS and
+// WebAssembly cannot (SPEC §23.4), and Start fails with Unsupported. The command
 // is as it was, so that a program that gives it up has nothing to undo. What is wrong
 // with the command itself is said first, as on the other systems: a program may ask for
 // the tags NoCommand and InvalidEnv everywhere.

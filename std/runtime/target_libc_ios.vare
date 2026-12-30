@@ -1,0 +1,15 @@
+package runtime
+
+import "unsafe"
+
+// simctl spawn does not inherit the directory of the command. Restore
+// the package directory before initializing imports of the test program.
+// The app's own process keeps its working directory.
+func init() {
+	if argc >= 0 {
+		name := "VAREMARA_SIMULATOR_DIR\x00"
+		if dir := osGetenv((*stringHeader)(unsafe.Pointer(&name)).data); dir != nil && osChdir(dir) != 0 {
+			osExit(1)
+		}
+	}
+}

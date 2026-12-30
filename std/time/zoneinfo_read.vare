@@ -432,10 +432,8 @@ func findZone(zones []zone, name string, offset int, isDST bool) int {
 	return -1
 }
 
-// Go has loadTzinfoFromDirOrZip, loadTzinfoFromZip, get4 and get2 here:
-// the database may be an uncompressed zip file there (the one of Go's own
-// tree, or one that ZONEINFO names). Here a source is a directory, or on Android
-// the file tzdata of the system (loadTzinfoFromTzdata).
+// A source is a directory, the Android tzdata file or a stored zip
+// archive in an iOS app bundle (zoneinfo_ios.vare).
 
 // loadFail says why a Location was not loaded, where Go's functions
 // return an error: kind is loadOK when it was.
