@@ -2295,7 +2295,6 @@ VR-3265	native-arm64	the test is for this machine (internal/build/debug_test.go)
 VR-3416	native-riscv64	needs a C compiler for RISC-V: TestRISCV64Unit and TestLibrariesRISCV64 run with VAREMARA_CC_RISCV64
 VR-3479	front	planned in step 68.3 of the C project migration, implementation and tests pending
 VR-3481	front	planned in step 70.2 of the C project migration, implementation and tests pending
-VR-3496	c	planned in step 69.3 of the C project migration, implementation and tests pending
 VR-3497	c	planned in step 69.4 of the C project migration, implementation and tests pending
 VR-3499	c	planned in step 70.2 of the C project migration, implementation and tests pending
 VR-3500	front	planned in step 70.4 of the C project migration, implementation and tests pending

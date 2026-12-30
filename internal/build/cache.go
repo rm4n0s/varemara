@@ -93,7 +93,7 @@ func LocalCache(path string) (string, error) {
 // the tools keep there (their files, the library and their programs, ToolHost).
 // It fails with the tag CacheCleanFailed.
 func CleanCache(dir string) error {
-	for _, name := range []string{programsDir, toolsDir} {
+	for _, name := range []string{programsDir, toolsDir, cObjectsDir} {
 		if err := os.RemoveAll(filepath.Join(dir, name)); err != nil {
 			return errors.NewErr(TagCacheCleanFailed, err).SetMetadata("dir", dir)
 		}

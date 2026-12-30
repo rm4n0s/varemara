@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/rm4n0s/errors"
 
@@ -35,9 +34,11 @@ type cAdapter struct {
 }
 
 type cJob struct {
-	unit   cUnit
-	flags  []string
-	object string
+	unit           cUnit
+	flags          []string
+	object         string
+	key, cacheFile string
+	hit            bool
 }
 
 func (d *cDriver) stage() error {
@@ -144,12 +145,21 @@ func (d *cDriver) compile(res *Result, profile bool) ([]string, []string, bool, 
 		return nil, nil, false, err
 	}
 	ctx := d.opts.context()
+	cache := d.cache()
+	for i := range jobs {
+		if err := goOn(ctx); err != nil {
+			return nil, nil, false, err
+		}
+		cache.prepare(&jobs[i])
+	}
 	// Diagnose a bad header at its original directive before building the
 	// program. Both the line map and the adapter came from the same emission.
 	for _, j := range jobs {
 		if j.unit.Kind == "adapter" {
-			if err := d.run(ctx, j, res.Diags); err != nil {
-				return nil, nil, false, err
+			if !j.hit {
+				if err := d.run(ctx, j, res.Diags); err != nil {
+					return nil, nil, false, err
+				}
 			}
 			if res.Diags.Len() > 0 {
 				continue
@@ -172,14 +182,14 @@ func (d *cDriver) compile(res *Result, profile bool) ([]string, []string, bool, 
 		return nil, nil, true, nil
 	}
 	if err := runCJobs(ctx, len(jobs), d.opts.CWorkers(), func(jobCtx context.Context, i int) error {
-		if jobs[i].unit.Kind == "adapter" {
+		if jobs[i].unit.Kind == "adapter" || jobs[i].hit {
 			return nil
 		}
 		return d.run(jobCtx, jobs[i], nil)
 	}); err != nil {
 		return nil, nil, false, err
 	}
-	return d.objects(jobs, flags, res)
+	return d.objects(jobs, flags, res, cache)
 }
 
 func (d *cDriver) run(ctx context.Context, j cJob, diags *source.Diagnostics) error {
@@ -217,7 +227,7 @@ func (d *cDriver) run(ctx context.Context, j cJob, diags *source.Diagnostics) er
 	return nil
 }
 
-func (d *cDriver) objects(jobs []cJob, flags []string, res *Result) ([]string, []string, bool, error) {
+func (d *cDriver) objects(jobs []cJob, flags []string, res *Result, cache *cCache) ([]string, []string, bool, error) {
 	var objects []string
 	stack := d.opts.asksStack()
 	clang := stack && isClang(d.cc)
@@ -231,7 +241,7 @@ func (d *cDriver) objects(jobs []cJob, flags []string, res *Result) ([]string, [
 			return nil, nil, false, err
 		}
 		if stack {
-			text, err := os.ReadFile(strings.TrimSuffix(j.object, ".o") + ".su")
+			text, err := os.ReadFile(j.stackFile())
 			if os.IsNotExist(err) && clang && noMachineCode(j.object) {
 				continue
 			}
@@ -241,6 +251,22 @@ func (d *cDriver) objects(jobs []cJob, flags []string, res *Result) ([]string, [
 			if err := readStackUsage(text, clang, used); err != nil {
 				return nil, nil, false, err
 			}
+		}
+	}
+	// Do not publish under the old identity if an external header changed
+	// while the compiler was running. Generated inputs are private and fixed.
+	if cache != nil {
+		clear(cache.probes)
+	}
+	for _, j := range jobs {
+		if j.hit || j.cacheFile == "" {
+			continue
+		}
+		if err := goOn(d.opts.context()); err != nil {
+			return nil, nil, false, err
+		}
+		if cache.identify(j) == j.key {
+			j.store(stack)
 		}
 	}
 	if stack && d.ask.reportC(d.cc, used, flags, res) {

@@ -7708,3 +7708,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** 14 quick checks and focused race tests passed without reported omissions. Cross-compiled the builder for linux/amd64. Full validation deferred under rule 14.
 - **Proof:** None.
 - **Deviations and follow-ups:** QUESTIONS 2506 records the planning allowance. Observed 12 CPUs and 24 GiB on darwin/arm64. The scheduler applies to the internal driver until the measured switch.
+
+## 69.3 Reuse unchanged C objects across builds
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-69.3-c-cache
+- **Summary:** Cache verified C objects and stack reports in a versioned directory. Include compiler bytes, mode, environment, flags, target, resolved includes and SDK dependencies. Recheck external inputs before atomic publication.
+- **Main files:** `internal/build/{ccache,ccache_test,cache,cdriver}.go`.
+- **Tests:** Cold, warm and nested-header builds compiled 72, zero and two objects. Tested local cleanup, compiler and environment changes, earlier include candidates, SDK, flags, sanitizers, libraries, stack reports, concurrent writers, corruption, interruption, expiry and unavailable cache. No ported tests.
+- **Checks:** 12 quick checks plus focused race tests passed without reported omissions. Apple Clang on arm64. Full validation deferred under rule 14.
+- **Proof:** None.
+- **Deviations and follow-ups:** Checked builds, manifests and assembly bypass this cache. Unverified inputs recompile. Cross-toolchain testing remains pending.
