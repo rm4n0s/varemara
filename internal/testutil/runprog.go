@@ -280,11 +280,11 @@ func failure(err error, said []byte) string {
 // script that starts each compiler with a private GOCOVERDIR inside it (coverWrapper).
 func BuildCompiler(t testing.TB) string {
 	t.Helper()
-	return buildCompiler(t)
+	return buildCompiler(t, "")
 }
 
-// buildCompiler is BuildCompiler with more flags for "go build".
-func buildCompiler(t testing.TB, flags ...string) string {
+// buildCompiler is BuildCompiler with a working directory and flags for "go build".
+func buildCompiler(t testing.TB, workDir string, flags ...string) string {
 	t.Helper()
 	const (
 		command   = "github.com/rm4n0s/varemara/cmd/varemara"
@@ -309,7 +309,7 @@ func buildCompiler(t testing.TB, flags ...string) string {
 			prebuilt = os.Getenv("VAREMARA_TEST_COVER_TOOLS")
 		}
 	}
-	if len(flags) > 0 {
+	if workDir != "" || len(flags) > 0 {
 		prebuilt = ""
 	}
 	if prebuilt != "" {
@@ -320,6 +320,7 @@ func buildCompiler(t testing.TB, flags ...string) string {
 		// The validator lies beside the compiler (SPEC §22.4).
 		for file, command := range map[string]string{binary: command, filepath.Join(dir, "varecheck"): validator} {
 			cmd := exec.Command("go", compilerBuildArgs(cover, file, command, flags...)...)
+			cmd.Dir = workDir
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("go build of %s: %v\n%s", command, err, out)
 			}

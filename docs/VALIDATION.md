@@ -56,7 +56,10 @@ leaves unrelated packages reusable. The runner never treats an old hand-written
 log, a failed check or an availability skip as evidence of executing a variant.
 On macOS, `build-linux-amd64` compares the bytes produced by the explicit
 Linux target and a compiler told it runs on Linux. For a program with C files
-it compares object files. A separate skip for `host` or a run variant means
+it compares object files. Under Go coverage the Linux comparison compiler
+uses private copies of the two packages that select the target. Go 1.27.3
+instrumented their original files when given the ordinary source overlay
+(QUESTIONS 1308). A separate skip for `host` or a run variant means
 that program did not execute there. Review skips and missing tools before tagging. A pass has the scope of its mode.
 Qualification still requires the step-specific proofs and checks in the implementation guide.
 

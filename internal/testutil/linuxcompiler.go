@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -22,10 +23,12 @@ var hostName = regexp.MustCompile(`\bruntime\.(GOOS|GOARCH)\b`)
 // whether it asks for them at all. The import stays in use.
 func onLinux(source string) (string, bool) {
 	changed := hostName.ReplaceAllStringFunc(source, func(name string) string {
+		// Keep following statements at their original coverage positions.
+		value := strconv.Quote("amd64")
 		if name == "runtime.GOOS" {
-			return strconv.Quote("linux")
+			value = strconv.Quote("linux")
 		}
-		return strconv.Quote("amd64")
+		return value + strings.Repeat(" ", len(name)-len(value))
 	})
 	if changed == source {
 		return source, false
@@ -37,11 +40,9 @@ func onLinux(source string) (string, bool) {
 // to choose the target of a program, below the root of the module.
 var linuxHost = []string{"cmd/varemara", "internal/build"}
 
-// linuxOverlay writes the sources of the compiler in the module at root that
-// onLinux changes into the directory dir, and beside them the file that
-// "go build -overlay" reads, whose path it returns.
-func linuxOverlay(root, dir string) (string, error) {
-	replace := map[string]string{}
+// linuxSources visits the source files with a host substitution. The
+// overlay and the instrumented build must compile the same replacements.
+func linuxSources(root string, write func(string, []byte) error) error {
 	for _, pkg := range linuxHost {
 		err := filepath.WalkDir(filepath.Join(root, pkg), func(path string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() || filepath.Ext(path) != ".go" || strings.HasSuffix(path, "_test.go") {
@@ -59,13 +60,27 @@ func linuxOverlay(root, dir string) (string, error) {
 			if _, err := parser.ParseFile(token.NewFileSet(), path, text, 0); err != nil {
 				return err
 			}
-			copied := filepath.Join(dir, strconv.Itoa(len(replace))+".go")
-			replace[path] = copied
-			return os.WriteFile(copied, []byte(text), 0o644)
+			return write(path, []byte(text))
 		})
 		if err != nil {
-			return "", err
+			return err
 		}
+	}
+	return nil
+}
+
+// linuxOverlay writes the sources of the compiler in the module at root that
+// onLinux changes into the directory dir, and beside them the file that
+// "go build -overlay" reads, whose path it returns.
+func linuxOverlay(root, dir string) (string, error) {
+	replace := map[string]string{}
+	err := linuxSources(root, func(path string, text []byte) error {
+		copied := filepath.Join(dir, strconv.Itoa(len(replace))+".go")
+		replace[path] = copied
+		return os.WriteFile(copied, text, 0o644)
+	})
+	if err != nil {
+		return "", err
 	}
 	list, err := json.Marshal(map[string]any{"Replace": replace})
 	if err != nil {
@@ -73,6 +88,49 @@ func linuxOverlay(root, dir string) (string, error) {
 	}
 	overlay := filepath.Join(dir, "overlay.json")
 	return overlay, os.WriteFile(overlay, list, 0o644)
+}
+
+// linuxCoverageModule gives the cover tool real files for the two packages
+// that choose the target. With Go 1.27.3, go build -cover -overlay covers
+// the original sources instead of the replacements. Keep the module path
+// and package names so covdata combines the counters with the host build.
+func linuxCoverageModule(t testing.TB, root string) string {
+	t.Helper()
+	dir := t.TempDir()
+	link := func(name string) {
+		if err := os.Symlink(filepath.Join(root, name), filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"go.mod", "go.sum", "check", "misc", "std", "tools"} {
+		link(name)
+	}
+	for _, parent := range []string{"cmd", "internal"} {
+		if err := os.MkdirAll(filepath.Join(dir, parent), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		entries, err := os.ReadDir(filepath.Join(root, parent))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range entries {
+			name := filepath.Join(parent, entry.Name())
+			if entry.IsDir() && !slices.Contains(linuxHost, filepath.ToSlash(name)) {
+				link(name)
+			}
+		}
+	}
+	for _, pkg := range linuxHost {
+		if err := os.CopyFS(filepath.Join(dir, pkg), os.DirFS(filepath.Join(root, pkg))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := linuxSources(dir, func(path string, text []byte) error {
+		return os.WriteFile(path, text, 0o644)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return dir
 }
 
 // BuildLinuxCompiler is BuildCompiler for a compiler that writes programs for
@@ -91,11 +149,15 @@ func BuildLinuxCompiler(t testing.TB) string {
 	if err != nil {
 		t.Fatalf("go list of the module: %v", err)
 	}
-	overlay, err := linuxOverlay(strings.TrimSpace(string(module)), t.TempDir())
+	root := strings.TrimSpace(string(module))
+	if os.Getenv(coverVariable) == "1" {
+		return buildCompiler(t, linuxCoverageModule(t, root))
+	}
+	overlay, err := linuxOverlay(root, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	return buildCompiler(t, "-overlay", overlay)
+	return buildCompiler(t, "", "-overlay", overlay)
 }
 
 // objectCC is a C compiler that compiles and links nothing: what it is asked to

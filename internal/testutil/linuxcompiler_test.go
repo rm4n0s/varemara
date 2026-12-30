@@ -1,6 +1,7 @@
 package testutil
 
 import (
+	"debug/elf"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -19,8 +20,8 @@ func TestOnLinux(t *testing.T) {
 		name, source, want string
 		asks               bool
 	}{
-		{"both", "host := runtime.GOOS + \"/\" + runtime.GOARCH\n", "host := \"linux\" + \"/\" + \"amd64\"\n" + used, true},
-		{"one", "if runtime.GOARCH != x {", "if \"amd64\" != x {" + used, true},
+		{"both", "host := runtime.GOOS + \"/\" + runtime.GOARCH\n", "host := \"linux\"      + \"/\" + \"amd64\"       \n" + used, true},
+		{"one", "if runtime.GOARCH != x {", "if \"amd64\"        != x {" + used, true},
 		{"another function of the package", "n := runtime.NumCPU()\n", "n := runtime.NumCPU()\n", false},
 		{"other names", "myruntime.GOOS, runtime.GOOSX, runtime.GOROOT()", "myruntime.GOOS, runtime.GOOSX, runtime.GOROOT()", false},
 	} {
@@ -132,5 +133,34 @@ func TestObjectCC(t *testing.T) {
 	}
 	if out, err := exec.Command(cc, "--version").CombinedOutput(); err != nil || len(out) > 0 {
 		t.Errorf("without a result: %v\n%s", err, out)
+	}
+}
+
+// TestLinuxCoverageCompiler checks the executable as well as the command's
+// target. Coverage must use the same Linux sources as an ordinary build.
+// covers: VR-1944
+func TestLinuxCoverageCompiler(t *testing.T) {
+	counters := t.TempDir()
+	t.Setenv(coverVariable, "1")
+	t.Setenv(coverDirVariable, counters)
+	compiler := BuildLinuxCompiler(t)
+	out, err := CompilerCommand(t, 30, compiler, "version").CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "c (through gcc or clang): linux/amd64,") {
+		t.Errorf("version: %v, output %q, want Linux on amd64", err, out)
+	}
+	program := BuildLinuxProgram(t, compiler, "../../testdata/run/3.4-hello")
+	exe, err := elf.Open(program)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if exe.Machine != elf.EM_X86_64 || exe.Type != elf.ET_EXEC {
+		t.Errorf("want an amd64 executable, got %v %v", exe.Machine, exe.Type)
+	}
+	if err := exe.Close(); err != nil {
+		t.Fatal(err)
+	}
+	files, err := filepath.Glob(filepath.Join(counters, "*", "covcounters.*"))
+	if err != nil || len(files) == 0 {
+		t.Errorf("coverage counters: %v, files %q", err, files)
 	}
 }
