@@ -7939,3 +7939,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All seven selected Android package variants passed, as did 15 on Apple silicon. All 16 quick checks passed on both remote hosts, with the Linux open-file limit raised to 8,192 after TestGetwdLongPath failed at 1,024. The Mac passed the 13 affected checks with iPhone execution omitted. Local Firejail could not exercise Process.Signal.Permission. The first run also failed the two separate sequential consistency tests under Android ARM64 translation. An independent C program reproduced the ordering failure. Keep native ARM64 device verification open as requested.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Preserve the first candidate's logs and repeat full validation on the corrected candidate.
+
+## M71 fix: Test C compilation and link failures separately
+
+- **Date:** 2026-12-30
+- **Branch:** fix/m71-c-anomalies
+- **Summary:** Exercise four compiler failures at each stage. Check the staging error for a full disk with the per-source layout. Keep the checks on the old executable and temporary files.
+- **Main files:** `internal/e2e/anomaly_test.go`.
+- **Tests:** Five cases of TestAnomalies failed on the old single-file path or error routes. The four link cases now compile the sources before injecting the failure. Zero ported cases.
+- **Checks:** All 59 cases of TestAnomalies passed under the race detector on Linux. All 11 quick checks passed on Apple silicon. The affected plan selected 982 checks.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.

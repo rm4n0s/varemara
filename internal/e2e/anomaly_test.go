@@ -118,23 +118,13 @@ func anomalies(t *testing.T) []anomaly {
 		{name: "no room for the program", shell: "ulimit -f 8", backends: native,
 			code: 2, says: `bin/app: file too large`, route: "WriteExecutable.ExeWriteFailed"},
 		{name: "no room for the C", shell: "ulimit -f 8", backends: throughC,
-			code: 2, says: `program\.c: file too large`, route: "Generate.CWriteFailed"},
+			code: 2, says: `/varemara-build-[0-9]+/[^:\n]+\.(c|h): file too large`, route: "Build->cDriver.compile->cDriver.stage.CWriteFailed"},
 		{name: "no room for the lowered form", shell: "ulimit -f 8", flags: []string{"-checked"},
 			code: 2, says: `app\.low: file too large`, route: "WriteFile.LoweredWriteFailed"},
 		{name: "too little memory", shell: littleMemory(runtime.GOOS), code: 2, says: `(?i)memory`, weak: true},
 
 		{name: "no C compiler", flags: []string{"-cc", "tools/none"}, backends: throughC,
 			code: 2, says: `no C compiler found`, route: "FindCC.CCNotFound"},
-		{name: "a C compiler that fails", flags: cc, files: tools("cc", ccThat("echo oh no >&2; exit 3")), backends: throughC,
-			code: 2, says: `exit status 3(.*\n)*.*output: oh no`, route: "RunCC.CCFailed"},
-		{name: "a C compiler that is killed", flags: cc, files: tools("cc", ccThat("kill -9 $$")), backends: throughC,
-			code: 2, says: `signal: killed`, route: "RunCC.CCFailed"},
-		{name: "a C compiler that writes half of the program and is killed", flags: cc, backends: throughC,
-			files: tools("cc", ccThat(`while [ "$1" != -o ]; do shift; done; echo half > "$2"; kill -9 $$`)),
-			code:  2, says: `signal: killed`, route: "RunCC.CCFailed"},
-		{name: "a C compiler that writes nothing", flags: cc, files: tools("cc", ccThat("exit 0")), backends: throughC,
-			code: 2, says: `the C compiler says that all is well and has written nothing`, route: "RunCC.CCFailed"},
-
 		{name: "no validator", flags: []string{"-checked", "-validator", "tools/none"}, gone: true,
 			code: 2, says: `-checked needs the validator`, route: "askValidator.ValidatorMissing"},
 		{name: "a validator that is killed", flags: validator, files: tools("varecheck", validatorThat("kill -9 $$")), gone: true,
@@ -149,6 +139,28 @@ func anomalies(t *testing.T) []anomaly {
 			code: 2, says: `more\.vare: not a directory`, route: "WriteFailed"},
 
 		{name: "a cache that cannot be written", backends: native, env: []string{"XDG_CACHE_HOME=/dev/null"}, built: true},
+	}
+	// Fail once while compiling a source and once while linking. For the
+	// latter, let cc write the objects so that the build reaches the link.
+	const compile = "cDriver.run.CCFailed"
+	const link = "RunCC.CCFailed"
+	const compileObjects = `case " $* " in *' -c '*) exec cc "$@";; esac
+`
+	for _, test := range []struct{ name, script, says, linkSays string }{
+		{"fails", "echo oh no >&2; exit 3", `exit status 3(.*\n)*.*output: oh no`, ""},
+		{"is killed", "kill -9 $$", `signal: killed`, ""},
+		{"writes half the output and is killed", `while [ "$1" != -o ]; do shift; done; echo half > "$2"; kill -9 $$`, `signal: killed`, ""},
+		{"writes nothing", "exit 0", `the C compiler produced no object`, "the C compiler says that all is well and has written nothing"},
+	} {
+		a := anomaly{name: "a C compiler that " + test.name, flags: cc, backends: throughC, code: 2,
+			files: tools("cc", ccThat(test.script)), says: test.says, route: compile}
+		list = append(list, a)
+		a.name += " at link time"
+		a.files, a.route = tools("cc", ccThat(compileObjects+test.script)), link
+		if test.linkSays != "" {
+			a.says = test.linkSays
+		}
+		list = append(list, a)
 	}
 	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
 		stopped := func(a anomaly) anomaly {
