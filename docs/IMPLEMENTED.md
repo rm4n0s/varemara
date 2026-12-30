@@ -8181,3 +8181,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 13 quick checks passed on Apple silicon. The log shows TestTheList, TestProgramsNameTheirRules and TestTraceDeclarations passed. The affected plan expanded to 1,041 checks. Full validation remains pending.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.
+
+## M71 fix. Read evidence probes in the kept C translation units
+
+- **Date** 2026-12-30
+- **Branch** fix/m71-evidence-subdirectories
+- **Summary** Walk the directory of kept outputs to read the nested C sources and the native symbol list. Check the same probes in both ordinary and instrumented test builds.
+- **Main file** internal/e2e/routes_test.go
+- **Tests** TestEvidenceAbsent failed on Linux before the fix and passed under the race detector on both Linux and macOS afterward.
+- **Checks** All 11 quick checks passed on Apple silicon. The affected plan expanded to 983 checks and was used for planning.
+- **Proof** None required.
+- **Follow-up** Preserve the previous release evidence and requalify the corrected candidate.

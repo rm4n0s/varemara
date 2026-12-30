@@ -486,18 +486,22 @@ func TestEvidenceAbsent(t *testing.T) {
 			t.Fatalf("%v: %v\n%s", cmd.Args, err, msg)
 		}
 		var text []byte
-		entries, err := os.ReadDir(out)
+		err := filepath.WalkDir(out, func(path string, entry os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if entry.IsDir() || (!strings.HasSuffix(entry.Name(), ".c") && entry.Name() != "symbols.txt") {
+				return nil
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			text = append(text, data...)
+			return nil
+		})
 		if err != nil {
 			t.Fatal(err)
-		}
-		for _, e := range entries {
-			if strings.HasSuffix(e.Name(), ".c") || e.Name() == "symbols.txt" {
-				data, err := os.ReadFile(filepath.Join(out, e.Name()))
-				if err != nil {
-					t.Fatal(err)
-				}
-				text = append(text, data...)
-			}
 		}
 		if len(text) == 0 {
 			t.Fatalf("%v kept no symbols and no C", cmd.Args)
