@@ -51,7 +51,7 @@ func (p *program) nameVariables(r *Report) {
 			r.say("line %d: two things have the name %s", v.line, v.name)
 		case v.extern != want.extern || v.extern && v.name != want.symbol:
 			r.say("line %d: %s stands where the lowered form has %s", v.line, v.name, want.symbol)
-		case !v.extern && !v.static && len(more) == 0:
+		case !v.extern && !v.static && len(more) == 0 && !p.shared[v.name]:
 			r.say("line %d: other files can use %s", v.line, v.name)
 		case v.static && len(more) > 0:
 			r.say("line %d: a C compiler may leave out %s, which others find by another name", v.line, v.name)

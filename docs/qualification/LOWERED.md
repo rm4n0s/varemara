@@ -226,3 +226,19 @@ The validator (`varecheck`, SPEC §22.5) works out every value of a statement as
 Vectors: the checked mode has loops in their place (SPEC §22.4), and `WriteFile` refuses a program with one. The names and the types that a debugger shows (`-debug`). The text of the source files.
 
 What the reader checks is what it needs to make a program of the file: that every name is known, that a place has the parts that are named, and the layouts. That the statements fit their types is shown by the validator, not here.
+
+## C source layout, version 1
+
+A checked C project accompanies the unmodified version 2 lowered file with `<file>.units`. Both the backend and the independent reader use that pair. The layout records source selection, including empty units and the positions of global declarations, which executable operations alone cannot recover. The frontend and source selector remain trusted under §22.5.
+
+The layout is compact JSON using Go `encoding/json` string escaping, in the field order below, with no trailing newline. Absent lists have the value `null`. Re-encoding must produce the same bytes. This rejects unknown and repeated fields. File numbers start at one in the lowered `file` table.
+
+| Field | Meaning |
+| --- | --- |
+| `Version` | Integer 1 |
+| `Release` | Whether the build requested the release policy |
+| `Sources` | Selected units sorted strictly by `Path`. Each has `Path` (project relative, §16.8) and `File` (unique positive file number). This includes the test driver's `support/test.c` when selected. |
+| `Globals` | One file number per lowered global, in order. Zero means no source declaration. |
+| `Other` | Strictly sorted paths of external C, foreign adapters, platform glue and assembly, in the existing evidence boundary of `written`. These inputs are accounted for separately. |
+
+Every function with a body uses its own lowered position, including closures and generic instances. File zero places a generated function in `support/helpers.c`. Every block of bytes and every defined global with file zero belongs to `support/metadata.c`. The program has `support/entry.c` and, when there is a `thread` line, `support/threads.c`. An initializer is a function like any other. Its position determines its owner. Its calls and their order are still those of the lowered operations.

@@ -7796,3 +7796,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** 14 quick checks passed, two GNU GCC skips. Focused race checks on build, cgen, e2e, testutil and reqtrace passed. Clang runs included threads, SIMD fallback, foreign names, CRC, crypto, JSON, generics and callbacks. The affected plan expanded to 1,039 checks. Full matrix and clang-tidy deferred under rule 14.
 - **Proof:** None.
 - **Deviations and follow-ups:** Question 2510 records literal project includes and verified guards for SC-8. Checked mode remains on the existing protocol for now.
+
+## 71.2 Validate C project inventories and linkage
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-71.2-check-projects
+- **Summary:** Define the versioned source and input inventories and derive owners, declarations and visibility from the lowered program. Check each file independently and resolve definitions and uses across the project.
+- **Main files:** `check/c/{project,project_parse,placement}.go`, `check/lowered/project.go`, `cmd/varecheck/`, `docs/qualification/{LOWERED,SHAPES-c}.md`.
+- **Tests:** Independent layout, multi-file program, refreshed-hash faults, headers, flags, calls, data and import boundary. Zero ported cases.
+- **Checks:** Focused race tests passed for check, check/c, check/lowered and cmd/varecheck. All 14 quick checks passed with two Linux/amd64 native tests skipped on macOS. Full validation deferred under rule 14.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Retain the single-file reader during the compiler transition.

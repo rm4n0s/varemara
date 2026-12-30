@@ -147,6 +147,14 @@ func (p *program) parts(r *Report, bodies map[string]*function) {
 	}
 	rest := p.f.parts
 	next := func(text string) {
+		if p.shared != nil {
+			for _, name := range fixedNames() {
+				for _, typ := range []string{"void", "int32_t"} {
+					start := typ + " " + name + "("
+					text = strings.ReplaceAll(text, "static "+start, start)
+				}
+			}
+		}
 		want, err := lex(text, 1)
 		if err != nil {
 			r.say("the text of a part is no C: %v", err)
@@ -218,7 +226,11 @@ func first(list []token) string {
 
 // isPanic compares vr_panic with its text.
 func (p *program) isPanic(f *function) bool {
-	tokens, err := lex(strings.Replace(panicText, "CHECK", p.named(p.low.Check), 1), 1)
+	text := panicText
+	if p.shared != nil {
+		text = strings.TrimPrefix(text, "static ")
+	}
+	tokens, err := lex(strings.Replace(text, "CHECK", p.named(p.low.Check), 1), 1)
 	if err != nil {
 		return false
 	}

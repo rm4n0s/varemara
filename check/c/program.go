@@ -28,6 +28,7 @@ const panicName = "vr_panic"
 
 // A program is a C file with the lowered form that it was written from.
 type program struct {
+	shared     map[string]bool // linkage independently derived for a checked project
 	low        *lowered.Program
 	f          *file
 	ts         *types
@@ -46,6 +47,7 @@ type Table struct {
 
 // Report is what the validator says of a C file.
 type Report struct {
+	Project   string    // digest of the complete checked inventory, if any
 	Functions []Verdict // in the order of the lowered form
 	Tables    []Table
 
@@ -101,8 +103,12 @@ func load(low *lowered.Program, text string) (*program, error) {
 	if err != nil {
 		return nil, err
 	}
+	return newProgram(low, f), nil
+}
+
+func newProgram(low *lowered.Program, f *file) *program {
 	return &program{low: low, f: f, helpers: helpers(low.Word), ts: &types{f: f, pairs: map[string]*lowered.Type{}, address: lowered.Address(low.Word)},
-		prototypes: map[string]*prototype{}, variables: map[string]*variable{}, symbols: map[string]string{}}, nil
+		prototypes: map[string]*prototype{}, variables: map[string]*variable{}, symbols: map[string]string{}}
 }
 
 // say adds something that is wrong with the file.
@@ -226,7 +232,7 @@ func (p *program) nameFunctions(r *Report) {
 		case !f.HasBody:
 			// The first use says the types of a function of C. They are compared
 			// at every call.
-		case c.static != (f.Export == ""):
+		case c.static != (f.Export == "" && !p.shared[c.name]):
 			r.say("line %d: %s can be called from outside, or cannot, and the lowered form says otherwise", c.line, c.name)
 		}
 		p.prototypes[c.name] = c

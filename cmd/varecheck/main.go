@@ -41,7 +41,7 @@ func run(args []string, out, errOut io.Writer) int {
 	flags.SetOutput(errOut)
 	low := flags.String("lowered", "", "the `file` with the lowered form of the program")
 	program := flags.String("native", "", "the executable or the object `file` that the native backend wrote")
-	source := flags.String("c", "", "the C `file` that the C backend wrote")
+	source := flags.String("c", "", "the checked C `file` or project.json inventory")
 	inJSON := flags.Bool("json", false, "print the counts as one object of JSON")
 	version := flags.Bool("version", false, "print the version")
 	if err := flags.Parse(args); err != nil {
@@ -62,7 +62,7 @@ func run(args []string, out, errOut io.Writer) int {
 	case *program != "":
 		r, err = compareNative(p, *program)
 	case *source != "":
-		r, err = compareC(p, *source)
+		r, err = compareC(p, *low, *source)
 	default:
 		return say(out, exitGood, counts(p))
 	}

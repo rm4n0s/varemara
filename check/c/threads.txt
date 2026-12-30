@@ -1,0 +1,57 @@
+/*
+ * Written by the Varemara compiler. Do not edit.
+ *
+ * What the runtime of a program that starts threads asks of pthreads and
+ * cannot say itself: the sizes of the types of <pthread.h>, and the start
+ * of a thread, whose function has the form that pthread_create wants. It
+ * is a file of its own, so that the names of the header and the names of
+ * the program never meet.
+ */
+#include <pthread.h> /* E-18 */
+#include <stddef.h>
+#include <stdint.h>
+
+/* In the file of the program: the runtime, on the new thread. */
+void vr_thread_main(void *arg);
+
+int32_t vr_thread_start(void *arg);
+uintptr_t vr_sizeof_mutex(void);
+uintptr_t vr_sizeof_cond(void);
+
+static void *vr_thread_entry(void *arg) {
+    vr_thread_main(arg);
+    return NULL;
+}
+
+/*
+ * Starts a thread that nobody joins and that calls vr_thread_main(arg).
+ * Returns 1, or 0 when the system has no thread to give. Its stack has room
+ * for 8 MB at least, as that of the main thread and of a thread in a build
+ * without C: the C library of macOS gives 512 KB when nothing is said, and
+ * that of Linux what "ulimit -s" says.
+ */
+int32_t vr_thread_start(void *arg) {
+    pthread_attr_t attr = {0};
+    pthread_t thread = {0};
+    const size_t least = (size_t)8388608;
+    size_t size = (size_t)0;
+    int32_t ok = 0;
+    if (pthread_attr_init(&attr) == 0) {
+        if (pthread_attr_getstacksize(&attr, &size) == 0 && size < least) {
+            (void)pthread_attr_setstacksize(&attr, least);
+        }
+        if (pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED) == 0) {
+            ok = pthread_create(&thread, &attr, vr_thread_entry, arg) == 0 ? 1 : 0;
+        }
+        (void)pthread_attr_destroy(&attr);
+    }
+    return ok;
+}
+
+uintptr_t vr_sizeof_mutex(void) {
+    return sizeof(pthread_mutex_t);
+}
+
+uintptr_t vr_sizeof_cond(void) {
+    return sizeof(pthread_cond_t);
+}

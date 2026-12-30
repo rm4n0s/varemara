@@ -22,6 +22,7 @@ type finding struct {
 // A result is what a comparison found: the parts that are not shown, the names
 // that are taken as written, and the counts.
 type result struct {
+	project                   string
 	shown                     bool
 	findings                  []finding
 	taken                     []string
@@ -62,12 +63,18 @@ func compareNative(p *lowered.Program, name string) (*result, error) {
 }
 
 // compareC compares the lowered form with the file of the C backend.
-func compareC(p *lowered.Program, name string) (*result, error) {
-	r, err := c.ReadFile(p, name)
+func compareC(p *lowered.Program, low, name string) (*result, error) {
+	var r *c.Report
+	var err error
+	if strings.HasSuffix(name, ".json") {
+		r, err = c.ReadProject(p, low, name)
+	} else {
+		r, err = c.ReadFile(p, name)
+	}
 	if err != nil {
 		return nil, err
 	}
-	x := &result{shown: r.Shown(), entries: r.Entries, entriesShown: r.EntriesShown}
+	x := &result{project: r.Project, shown: r.Shown(), entries: r.Entries, entriesShown: r.EntriesShown}
 	for i := range r.Functions {
 		if v := &r.Functions[i]; !v.Shown && !v.Taken {
 			x.findings = append(x.findings, finding{v.Function.Text, v.String(), v.Pos})
@@ -104,13 +111,14 @@ func (x *result) messages(p *lowered.Program) []string {
 func (x *result) json(p *lowered.Program) string {
 	text, _ := json.Marshal(struct { // numbers and texts, which are always written
 		Version        string   `json:"version"`
+		Project        string   `json:"project,omitempty"`
 		Functions      int      `json:"functions"`
 		FunctionsShown int      `json:"functionsShown"`
 		Tables         int      `json:"tables"`
 		TablesShown    int      `json:"tablesShown"`
 		Entries        int      `json:"entries"`
 		Taken          []string `json:"taken"`
-	}{Version, x.functions, x.functionsShown, x.tables, x.tablesShown, x.entries, append([]string{}, p.Written...)})
+	}{Version, x.project, x.functions, x.functionsShown, x.tables, x.tablesShown, x.entries, append([]string{}, p.Written...)})
 	return string(text)
 }
 
