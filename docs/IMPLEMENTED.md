@@ -7532,3 +7532,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** 16 quick checks passed including native, Clang and sanitized Clang on the new fixture. Optimized Apple Clang output matched. Focused race tests in build, cgen, lower and reqtrace passed. The affected plan expanded to 1,037 checks. GNU GCC unavailable, full validation deferred under rule 14.
 - **Proof:** None.
 - **Deviations and follow-ups:** The planner remains internal until the project writer is exercised in 67.4. Checked-mode serialization is scheduled for M71.
+
+## 66.4 Derive the headers from actual uses
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-66.4-c-headers
+- **Summary:** Generate guarded package and private unit headers. Group layouts by their consumers, forward declare pointer targets and share the existing C calling convention and layout checks.
+- **Main files:** `internal/cgen/project_headers.go`, `internal/cgen/{cgen,strict_names,project}.go` and header tests in `internal/{build,cgen}/`.
+- **Tests:** Compile a set of headers alone, repeated and in both orders, with recursive pointers, arrays, callbacks, vectors, result pointers and a foreign declaration. Compare after a private change and test real service and ownership fixtures. No library cases ported.
+- **Checks:** 13 quick checks and focused race tests in build, cgen and reqtrace passed. Apple Clang compiled headers with warnings as errors. GNU GCC unavailable. Full validation deferred under rule 14.
+- **Proof:** None.
+- **Deviations and follow-ups:** This internal milestone is included in M68. Existing generator defaults are unchanged.

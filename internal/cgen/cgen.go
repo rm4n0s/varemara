@@ -570,6 +570,9 @@ func (g *generator) visitStmts(list []lower.Stmt) {
 }
 
 func (g *generator) visitPlace(p lower.Place) {
+	if g.project != nil {
+		g.project.bodyType(g.user, p.Type())
+	}
 	switch p := p.(type) {
 	case *lower.GlobalRef:
 		g.note(p.Global)
@@ -588,6 +591,12 @@ func (g *generator) visitPlace(p lower.Place) {
 }
 
 func (g *generator) visitExpr(e lower.Expr) {
+	if g.project != nil {
+		switch e.(type) {
+		case *lower.Const, *lower.Zero, *lower.Convert:
+			g.project.bodyType(g.user, e.Type())
+		}
+	}
 	switch e := e.(type) {
 	case *lower.Const:
 		g.visitType(e.Typ)
@@ -675,14 +684,7 @@ func (g *generator) program() {
 		g.printf("typedef struct %s %s;\n", name, name)
 	}
 	for _, t := range g.fnOrder {
-		var params []string
-		for _, p := range t.Params {
-			params = append(params, g.passedType(p))
-		}
-		if len(params) == 0 {
-			params = []string{"void"}
-		}
-		g.printf("typedef %s (*%s)(%s);\n", g.passedType(t.Result), g.funcPtrs[t.String()], strings.Join(params, ", "))
+		g.functionType(t)
 	}
 	for _, t := range g.order {
 		g.typeDef(t)
@@ -708,34 +710,7 @@ func (g *generator) program() {
 		if !g.named(f) {
 			continue
 		}
-		if g.fromHost(f) {
-			g.hostFunc(f)
-			continue
-		}
-		if g.strict && (f.Extern != "" || f.Export != "") {
-			g.foreignFunc(f)
-			continue
-		}
-		if f.Extern != "" {
-			// A function of C or of assembly, by the name the linker
-			// knows.
-			// One that returns a second time, after a jump back to
-			// it, is said to: the C compiler knows it only by a
-			// name that is not written here.
-			twice := ""
-			if returnsTwice[f.Extern] {
-				twice = " __attribute__((returns_twice))"
-			}
-			g.printf("%s __asm__(%s)%s;\n", g.signature(f), g.linkName(f.Extern), twice)
-			continue
-		}
-		if f.Export != "" {
-			// C knows it by another name. The declaration says so, and the
-			// definition below is that of the same function.
-			g.printf("%s%s __asm__(%s);\n", g.export(f), g.signature(f), g.linkName(f.Export))
-			continue
-		}
-		g.printf("%s%s;\n", g.storage(f), g.signature(f))
+		g.prototype(f)
 	}
 	if g.prog.Check != nil && g.panics() {
 		end := "__builtin_trap();"
@@ -773,6 +748,48 @@ func (g *generator) program() {
 		g.thread()
 		g.start()
 	}
+}
+
+func (g *generator) functionType(t *lower.FuncPtr) {
+	var params []string
+	for _, p := range t.Params {
+		params = append(params, g.passedType(p))
+	}
+	if len(params) == 0 {
+		params = []string{"void"}
+	}
+	g.printf("typedef %s (*%s)(%s);\n", g.passedType(t.Result), g.funcPtrs[t.String()], strings.Join(params, ", "))
+}
+
+func (g *generator) prototype(f *lower.Func) {
+	if g.fromHost(f) {
+		g.hostFunc(f)
+		return
+	}
+	if g.strict && (f.Extern != "" || f.Export != "") {
+		g.foreignFunc(f)
+		return
+	}
+	if f.Extern != "" {
+		// A function of C or of assembly, by the name the linker
+		// knows.
+		// One that returns a second time, after a jump back to
+		// it, is said to: the C compiler knows it only by a
+		// name that is not written here.
+		twice := ""
+		if returnsTwice[f.Extern] {
+			twice = " __attribute__((returns_twice))"
+		}
+		g.printf("%s __asm__(%s)%s;\n", g.signature(f), g.linkName(f.Extern), twice)
+		return
+	}
+	if f.Export != "" {
+		// C knows it by another name. The declaration says so, and the
+		// definition below is that of the same function.
+		g.printf("%s%s __asm__(%s);\n", g.export(f), g.signature(f), g.linkName(f.Export))
+		return
+	}
+	g.printf("%s%s;\n", g.storage(f), g.signature(f))
 }
 
 // namesOf puts the names of the functions of the file into names (Options.Names), and

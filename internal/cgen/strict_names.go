@@ -27,6 +27,10 @@ type readGlobal struct{ v *lower.Global }
 // visitStore visits the place that a statement stores into. A variable of the
 // program is named by that and not read.
 func (g *generator) visitStore(p lower.Place) {
+	if g.project != nil {
+		g.visitPlace(p)
+		return
+	}
 	for whole := p; ; {
 		switch q := whole.(type) {
 		case *lower.FieldOf:
