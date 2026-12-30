@@ -209,3 +209,26 @@ func TestProjectTemplates(t *testing.T) {
 		t.Error("the common head must remain the last block of SHAPES-c.md")
 	}
 }
+
+func TestProjectSanitizerInlining(t *testing.T) {
+	x := placementIndex{}
+	for _, tt := range []struct {
+		name, sanitizer, flags string
+		want                   bool
+	}{
+		{"address", lowered.SanitizeAddress, "-O1 -fsanitize=address,undefined", true},
+		{"thread", lowered.SanitizeThread, "-O1 -fsanitize=thread", false},
+		{"plain", "", "-O0", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			in := input{Path: "main/main.c", Flags: strings.Fields(requiredFlags + " -I. -Wno-unused -Wno-unused-parameter -Wno-self-assign " + tt.flags)}
+			if x.flags(in, false, tt.sanitizer) == tt.want {
+				t.Error("unexpected decision without -fno-inline")
+			}
+			in.Flags = append(in.Flags, "-fno-inline")
+			if x.flags(in, false, tt.sanitizer) != tt.want {
+				t.Error("unexpected decision with -fno-inline")
+			}
+		})
+	}
+}

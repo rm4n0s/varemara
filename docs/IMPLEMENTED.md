@@ -8027,3 +8027,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** TestCoverageRuntimeScript passed three consecutive runs under the race detector on Linux. All 11 quick checks passed on Apple silicon. The affected plan selected 982 checks.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.
+
+## M71 fix: Validate generated C inlining flags for sanitized builds
+
+- **Date:** 2026-12-30
+- **Branch:** fix/m71-checked-sanitizer-flags
+- **Summary:** Require -fno-inline on generated units for address sanitizer builds and reject it for other modes. Document the flag in the independent C validator specification.
+- **Main files:** `check/c/project.go`, `check/c/project_test.go` and `docs/qualification/SHAPES-c.md`.
+- **Tests:** TestSanitizers and the checked cases of TestAsanRoutes failed with unexpected unit or flags. TestProjectSanitizerInlining exercises the presence and absence of the flag for three modes. Zero ported cases.
+- **Checks:** All 12 quick checks passed on Apple silicon. The flag test, TestSanitizers and all 30 cases of TestAsanRoutes passed under the race detector on Linux. The affected plan selected 986 checks.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.

@@ -144,7 +144,7 @@ func (x *placementIndex) flags(in input, release bool, sanitizer string) bool {
 		case "-fno-ipa-icf", "-Wno-stringop-overflow", "-Wno-stringop-overread", "-Wno-array-bounds", "-Wno-nonnull", "-Wno-return-local-addr", "-Wno-return-stack-address",
 			"-Wno-unused", "-Wno-unused-parameter", "-Wno-self-assign", "-fno-finite-loops", "-fno-inline-functions-called-once", "-fno-trapping-math", "-fno-optimize-crc",
 			"-fno-lto", "-fno-tree-vectorize", "-fno-tree-slp-vectorize", "-fPIC", "-fno-common", "-pthread", "-fno-omit-frame-pointer", "-I.",
-			"-O0", "-O1", "-O2", "-g1", "-fsanitize=address,undefined", "-fsanitize=thread", "-fno-sanitize-recover=all", "-fsanitize-trap=undefined", "-fstack-usage":
+			"-O0", "-O1", "-O2", "-g1", "-fno-inline", "-fsanitize=address,undefined", "-fsanitize=thread", "-fno-sanitize-recover=all", "-fsanitize-trap=undefined", "-fstack-usage":
 		default:
 			return false
 		}
@@ -158,6 +158,7 @@ func (x *placementIndex) flags(in input, release bool, sanitizer string) bool {
 		return false
 	}
 	return have["-I."] && have["-Wno-unused"] && have["-Wno-unused-parameter"] && have["-Wno-self-assign"] &&
+		have["-fno-inline"] == (sanitizer == lowered.SanitizeAddress) &&
 		have["-fsanitize=address,undefined"] == (sanitizer == lowered.SanitizeAddress) && have["-fsanitize=thread"] == (sanitizer == lowered.SanitizeThread) &&
 		have["-O0"] == (!release && sanitizer == "") && have["-O1"] == (release && crypto || sanitizer != "") && have["-O2"] == (release && !crypto && sanitizer == "")
 }
