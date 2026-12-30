@@ -7305,3 +7305,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 14 quick groups passed on Linux including formatting, vet, lint, build and focused race tests. For android/arm64 and android/amd64, os, time, sync and thread reached C compiler selection without Varemara diagnostics.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Android linking and execution require the NDK and a device. Full validation remains deferred.
+
+## M50 fix · Check the complete TCP broadcast routes
+
+- **Date:** 2026-12-30
+- **Branch:** fix/m50-broadcast-routes
+- **Summary:** The macOS port selected an error tag per platform, losing both route assertions. Check the direct open and Dial call paths against the platform's expected failure and retain the errno assertion.
+- **Main files:** std/net/dial_test.vare and the two system test files.
+- **Tests:** TestOpenErrors. The unchanged native package on 8895eec2d failed with untested openSocket.Unreachable. The same test suite passed after restoring both routes. No tests ported.
+- **Checks:** All 13 quick groups passed on Linux including std/net natively, through GCC, through Clang and under sanitizers. Formatting, vet, lint, build and focused race tests passed.
+- **Proof:** None required.
+- **Deviations and follow-ups:** No Apple hardware tested. Full validation deferred under rule 14.

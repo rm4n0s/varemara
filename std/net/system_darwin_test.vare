@@ -17,7 +17,8 @@ const (
 )
 
 var unixReadAfterPeerClose = UnixConn.Read->conn.Read.EOF
-var tcpBroadcastError = openSocket.Failed
+var tcpBroadcastOpen = TestOpenErrors.func2->openSocket.Failed
+var tcpBroadcastDial = Dial->Dialer.Dial->Dialer.dialOne->Dialer.dialTCP->openSocket.Failed
 
 func checkReceivedDescriptor(t *testing.T, fd int) {
 	const fGetfd = 1

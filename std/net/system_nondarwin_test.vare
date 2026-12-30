@@ -18,7 +18,8 @@ const (
 )
 
 var unixReadAfterPeerClose = UnixConn.Read->conn.Read.Reset
-var tcpBroadcastError = openSocket.Unreachable
+var tcpBroadcastOpen = TestOpenErrors.func2->openSocket.Unreachable
+var tcpBroadcastDial = Dial->Dialer.Dial->Dialer.dialOne->Dialer.dialTCP->openSocket.Unreachable
 
 // Linux sets FD_CLOEXEC atomically in Recvmsg.
 func checkReceivedDescriptor(_ *testing.T, _ int) {}
