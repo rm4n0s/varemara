@@ -281,3 +281,10 @@ Test: internal/cgen
 Versions: 0.23.0-alpha.1 (read)
 
 A generated test driver could use a shared callback before its declaration. GCC and Clang rejected the calls that set up CPU profiling. `TestSupportPrototype` checks the declaration in ordinary and strict C. The command tests build and run the profiled tests in `testdata/vtest/43.4-cpuprofile`.
+
+### KI-37: C builds could fail on pointer offsets and empty values
+State: fixed in 0.23.0
+Test: internal/cgen
+Versions: 0.23.0-alpha.1 (read)
+
+A generic slice operation could advance a pointer with only a forward declaration of the element type. A store of an empty value could also leave a private global unused when the writer omitted the store. `TestPointerArithmeticHeader` and `TestEmptyGlobalStore` check both cases. The run fixtures include `11.7-repeat-overflow`, `11.7-concat-large` and `28.4-types`.

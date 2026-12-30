@@ -7895,3 +7895,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 13 quick checks passed. Focused race tests passed for those cases, combined CPU and memory profiling, checked inputs and the known issues index. Corrected the package reference in the index after its first run. The affected plan selected 1,002 checks.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Preserve the first candidate's incomplete evidence. Further C header and stack report failures must be fixed before repeating release qualification.
+
+## M71 fix: Include element layouts for pointer arithmetic in C
+
+- **Date:** 2026-12-30
+- **Branch:** fix/m71-c-element-layouts
+- **Summary:** Make the complete element type available to C units that perform pointer arithmetic. Retain forward declarations for pointer-only uses. Mark private empty globals whose stores disappear as potentially unused.
+- **Main files:** `internal/cgen/{cgen,strict_names,project_headers_test,project_test}.go` and KI-37.
+- **Tests:** TestPointerArithmeticHeader and TestEmptyGlobalStore failed before the fix. Generic slices failed to compile on Linux, Android and macOS. Android Clang also rejected the empty global in 28.4-types. Zero ported cases.
+- **Checks:** All 12 quick checks passed. Focused header, global and issue index race tests passed. All 30 Linux variants passed for 11.7-repeat-overflow, 11.7-concat-large and 28.4-types with native, GCC and Clang ordinary, release, strict and checked builds, plus Clang sanitizers. The affected plan selected 1,002 checks.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Repeat platform checks and full qualification on the corrected candidate.

@@ -581,6 +581,12 @@ func (g *generator) visitExpr(e lower.Expr) {
 	case *lower.Unary:
 		g.visitExpr(e.X)
 	case *lower.Binary:
+		if g.project != nil && e.Op == lower.PtrAdd {
+			// C scales the offset by the size of the element.
+			if ptr, ok := e.X.Type().(*lower.Ptr); ok {
+				g.project.bodyType(g.user, ptr.Elem)
+			}
+		}
 		g.visitExpr(e.X)
 		g.visitExpr(e.Y)
 	case *lower.Convert:

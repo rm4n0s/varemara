@@ -127,3 +127,20 @@ func TestSupportPrototype(t *testing.T) {
 		}
 	}
 }
+
+func TestEmptyGlobalStore(t *testing.T) {
+	set := source.NewSet()
+	file := set.Add(&source.File{Name: "empty.vare"})
+	empty := &lower.Struct{Name: "Empty"}
+	v := &lower.Global{Symbol: "nobody", Type: empty}
+	store := &lower.Assign{Dst: &lower.GlobalRef{Global: v}, Src: &lower.Zero{Typ: empty}}
+	fn := &lower.Func{Symbol: "store", HasBody: true, Pos: file.Pos(0), Body: []lower.Stmt{store}}
+	prog := &lower.Program{Types: []*lower.Struct{empty}, Globals: []*lower.Global{v}, Funcs: []*lower.Func{fn}}
+	project, err := Plan(prog, []Unit{{File: file, Path: "main/empty.c"}}, map[*lower.Global]source.Pos{v: file.Pos(0)}, Options{Set: set})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(project.g.linkage(v), "unused") {
+		t.Error("the store disappears, leaving an unused private definition")
+	}
+}

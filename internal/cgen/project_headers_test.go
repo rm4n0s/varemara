@@ -104,3 +104,32 @@ func TestProjectHeaders(t *testing.T) {
 		})
 	}
 }
+
+// A pointer can use a forward declaration until the code advances it
+// by an element. Only the unit doing arithmetic needs the full layout.
+// covers c: VR-3486
+func TestPointerArithmeticHeader(t *testing.T) {
+	set := source.NewSet()
+	file := set.Add(&source.File{Name: "advance.vare"})
+	elem := &lower.Struct{Name: "Item", Fields: []lower.Field{{Name: "id", Type: lower.Int64Type}}}
+	ptr := &lower.Ptr{Elem: elem}
+	arg := &lower.Local{Name: "p", Type: ptr}
+	for _, advance := range []bool{false, true} {
+		var result lower.Expr = &lower.Load{X: &lower.LocalRef{Local: arg}}
+		if advance {
+			result = &lower.Binary{Op: lower.PtrAdd, X: result, Y: &lower.Const{Typ: lower.Int64Type, Bits: 1}}
+		}
+		fn := &lower.Func{Symbol: "advance", HasBody: true, Pos: file.Pos(0), Params: []*lower.Local{arg}, Result: ptr,
+			Body: []lower.Stmt{&lower.Return{Value: result}}}
+		prog := &lower.Program{Types: []*lower.Struct{elem}, Funcs: []*lower.Func{fn}}
+		const unit = "main/advance.c"
+		project, err := Plan(prog, []Unit{{File: file, Path: unit}}, nil, Options{Set: set})
+		if err != nil {
+			t.Fatal(err)
+		}
+		header := project.Headers()[privateHeader(unit)]
+		if strings.Contains(header, "struct Item {") != advance {
+			t.Errorf("advance=%v, unexpected layout in header:\n%s", advance, header)
+		}
+	}
+}

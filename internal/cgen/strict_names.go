@@ -226,7 +226,9 @@ func (g *generator) linkage(s any) string {
 	if g.project != nil && !g.project.external[s] {
 		// Lowering may have replaced every call with an intrinsic.
 		// Keep the source definition private even when no C use remains.
-		if g.readable() && len(g.project.consumers[s]) == 0 {
+		// Stores to an empty global also disappear in the writer.
+		v, global := s.(*lower.Global)
+		if g.readable() && (len(g.project.consumers[s]) == 0 || global && lower.Empty(v.Type)) {
 			return "__attribute__((unused)) static "
 		}
 		return "static "
