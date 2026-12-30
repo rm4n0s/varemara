@@ -1,0 +1,35 @@
+// Package main is a library as an app of Android loads it (SPEC §23.3): functions
+// with the names that JNI looks for, and one that prints.
+package main
+
+import "unsafe"
+
+// The names that Java and Kotlin have for the methods add, add_two and
+// add(int, int) of the class org.example.Tally: a "_" of a name is written "_1",
+// and "__" stands in front of the types of the parameters. The first two parameters
+// are those of JNI, its environment and the class.
+
+//vare:export Java_org_example_Tally_add
+func add(env, class unsafe.Pointer, a, b int32) int32 { return a + b }
+
+//vare:export Java_org_example_Tally_add_1two
+func addTwo(env, class unsafe.Pointer, a int32) int32 { return a + 2 }
+
+//vare:export Java_org_example_Tally_add__II
+func addTyped(env, class unsafe.Pointer, a, b int32) int32 { return a + b + 100 }
+
+// started is worked out when the library is loaded.
+var started = start(3, 4)
+
+func start(a, b int32) int32 { return a + b }
+
+// say prints two lines, the second in several parts, to the standard error output,
+// and in a shared library on Android to the log of the system.
+//
+//vare:export jni_say
+func say(n int32) {
+	println("said", n, started)
+	print("one ", "line of ")
+	print(n)
+	println()
+}

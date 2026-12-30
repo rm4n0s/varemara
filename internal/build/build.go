@@ -507,6 +507,14 @@ func Build(opts Options) (*Result, error) {
 		}
 	}
 
+	if target.System == systemAndroid {
+		files, err := opts.writeAndroidLog(work)
+		if err != nil {
+			return res, err
+		}
+		srcs = append(srcs, files...)
+	}
+
 	if opts.Checked && !opts.Stack {
 		what := "-c"
 		if isNative {

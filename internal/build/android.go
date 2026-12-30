@@ -168,6 +168,50 @@ func ndkLevels(dir string) []int {
 	return levels
 }
 
+// logFile is the file of C with what the runtime asks of the log of Android
+// (std/runtime/print_libc_android.vare).
+const logFile = "log.c"
+
+// androidLog returns the text of logFile: the functions of a shared library, whose
+// print goes to the log of the system under the name given (SPEC §23.3), and with ""
+// those of a program or of a static library, which have a standard error output;
+// they are weak, since a program may have two static libraries.
+func androidLog(name string) string {
+	text := "/* Written by the Varemara compiler. Do not edit. */\nconst char *vr_log_name(void);\nvoid vr_log_line(const char *text);\n\n"
+	if name == "" {
+		return text + "__attribute__((weak)) const char *vr_log_name(void) {\n    return (const char *)0;\n}\n\n__attribute__((weak)) void vr_log_line(const char *text) {\n    (void)text;\n}\n"
+	}
+	return "#include <android/log.h>\n" + text + "const char *vr_log_name(void) {\n    return " + strconv.QuoteToASCII(name) + ";\n}\n\n" +
+		"void vr_log_line(const char *text) {\n    (void)__android_log_write(ANDROID_LOG_ERROR, vr_log_name(), text);\n}\n"
+}
+
+// writeAndroidLog writes logFile for the build into work, and into the directory
+// of -keep, and returns what the C compiler gets: the file and, for a shared
+// library, the library of the log.
+func (o *Options) writeAndroidLog(work string) ([]string, error) {
+	name := ""
+	if o.Lib == LibShared {
+		name = strings.TrimSuffix(filepath.Base(headerOf(o.Output)), ".h")
+	}
+	text := []byte(androidLog(name))
+	src := filepath.Join(work, logFile)
+	for _, dir := range []string{o.Keep, work} {
+		if dir == "" {
+			continue
+		}
+		if err := writeText(TagCWriteFailed, filepath.Join(dir, logFile), text); err != nil {
+			return nil, err
+		}
+	}
+	if o.Keep != "" {
+		o.made.keep(filepath.Join(o.Keep, logFile))
+	}
+	if name == "" {
+		return []string{src}, nil
+	}
+	return []string{src, "-llog"}, nil
+}
+
 const (
 	// TagNoNDK is the tag of the error of Build for Android without its NDK.
 	TagNoNDK = "NoNDK"

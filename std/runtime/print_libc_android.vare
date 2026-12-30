@@ -1,0 +1,78 @@
+package runtime
+
+import "unsafe"
+
+// Where print and a panic write on Android. A program of adb shell has a standard
+// error output, and an app has none: in a shared library the text goes to the log
+// of the system, under the name of the library (SPEC §23.3), as Go does it
+// (runtime/write_err_android.go).
+
+// logName returns the name of the shared library, and nil in anything else. The
+// builder writes this function, and logLine, in C (internal/build/android.go).
+//
+//vare:extern vr_log_name
+//vare:stack 64
+func logName() *byte
+
+// logLine writes a text that ends with a zero byte to the log of the system.
+//
+// vet:borrow text
+//
+//vare:extern vr_log_line
+//vare:stack 8192
+func logLine(text *byte)
+
+// Each entry of the log is one call and is shown as a line of its own, so the text
+// is gathered here until its line ends.
+var (
+	logLock uint32 // 1 while a thread writes into logText
+	logText [1024]byte
+	logSize int
+)
+
+// osWrite writes the n bytes at p to the file descriptor fd, or into the log. What
+// cannot be written is dropped: there is nobody to tell.
+func osWrite(fd int32, p unsafe.Pointer, n int) {
+	if (fd == stdout || fd == stderr) && logName() != nil {
+		osLog(p, n)
+		return
+	}
+	for n > 0 {
+		done := write(fd, p, uintptr(min(n, maxWrite)))
+		if done <= 0 {
+			return
+		}
+		p = unsafe.Add(p, done)
+		n -= done
+	}
+}
+
+// osLog adds the n bytes at p to the text for the log, and writes every line that is
+// whole, or that has no more room. A panic in a handler of a signal may find that
+// its own thread has the lock: it does not wait for ever.
+func osLog(p unsafe.Pointer, n int) {
+	for i := 0; !atomicCompareAndSwapUint32(&logLock, 0, 1); i++ {
+		if i == 1000 {
+			return
+		}
+		osYield()
+	}
+	for i := range n {
+		c := *(*byte)(unsafe.Add(p, i))
+		if c == 0 {
+			c = '0' // which would end the entry
+		}
+		full := logSize == len(logText)-1
+		if full || c == '\n' {
+			logText[logSize] = 0
+			logLine(&logText[0])
+			logSize = 0
+			if c == '\n' {
+				continue
+			}
+		}
+		logText[logSize] = c
+		logSize++
+	}
+	atomicStoreUint32(&logLock, 0)
+}

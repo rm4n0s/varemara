@@ -9087,3 +9087,11 @@ For the Linux runs use a Linux worker. On Debian with the corresponding targets,
 **What I chose.** As Go: UTC. An app knows its zone in Kotlin, and gives its name to the library, which calls `time.LoadLocation`.
 
 **If you choose otherwise.** `initLocal` in `std/time/zoneinfo_android.vare` asks `__system_property_get` for the name and loads it from the file `tzdata`: about ten lines, and a difference from Go that `PORT.md` names.
+
+## 2404. Android: what a line of print is in the log (2026-12-24, step 35.4)
+
+**The question.** SPEC §23.3 sends `print`, `println` and the text of a panic of a shared library to the log of the system. The log has lines with a priority, and `print` has neither.
+
+**What I chose.** The runtime collects bytes until a line ends, and writes the line with the priority `ERROR`, as Go does for its package `log` in a shared library for Android; a line longer than 1023 bytes is cut into several. The text behind the last `\n` of a program that ends is not written. Threads share the memory for the line under a lock, so the parts of two `print` can stand in one line, as on a terminal.
+
+**If you choose otherwise.** The priority is one word in `internal/build/android.go` (`ANDROID_LOG_INFO`).

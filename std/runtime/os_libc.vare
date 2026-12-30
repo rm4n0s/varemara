@@ -44,19 +44,6 @@ func cmemcmp(a, b unsafe.Pointer, n uintptr) int32
 // macOS refuses one of 2 GB and writes nothing.
 const maxWrite = 1 << 30
 
-// osWrite writes the n bytes at p to the file descriptor fd. What cannot
-// be written is dropped: there is nobody to tell.
-func osWrite(fd int32, p unsafe.Pointer, n int) {
-	for n > 0 {
-		done := write(fd, p, uintptr(min(n, maxWrite)))
-		if done <= 0 {
-			return
-		}
-		p = unsafe.Add(p, done)
-		n -= done
-	}
-}
-
 // osExit ends the program with the exit code given, after the profile of the
 // counters of statements (cover_hosted.vare). It does not return.
 func osExit(code int32) {

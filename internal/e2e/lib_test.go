@@ -165,6 +165,9 @@ type other struct {
 	link func(library string) []string
 	// notRun says why the program is built and not run; "" when it is run.
 	notRun string
+	// beside says that the program runs in a copy of the directory with the library,
+	// and looks for it there.
+	beside bool
 }
 
 // writeTables writes the assembly, in a file of C, that load.c needs for the library: the names that
@@ -248,6 +251,11 @@ func tryLibrary(t *testing.T, compiler, dir, name, kind string, cc, flags, cflag
 		args = append(args, away.link(library)...)
 	} else {
 		args = append(args, "-L"+out, "-l"+name)
+	}
+	if away != nil && away.beside {
+		// The directory of a device has another name.
+		args = append(args, "-Wl,-rpath,.")
+		away.runner = away.runner.With(out, false)
 	}
 	if target == windowsTarget {
 		program += build.ExeExt // which gcc has put there

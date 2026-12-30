@@ -7327,3 +7327,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** The initial run identified the missing TCP error route in the preceding tree. With 62ada39f7, all 22 quick groups passed on Linux including formatting, vet, lint, build and focused race tests. Both Android header comparisons skipped without the NDK. The eight affected packages reached C compiler selection without Varemara diagnostics on android/arm64 and android/amd64.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Device execution and full qualification pending. Android cancellation is documented in question 2402.
+
+## 35.4 Build shared libraries for Android apps
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-35.4-android-alpha
+- **Summary:** Give Android shared libraries a soname and 16 KB page alignment, preserve JNI exports and send complete lines to the Android log. Keep the existing write size limit on Unix and drop a log write if a signal handler cannot acquire the buffer lock.
+- **Main files:** `internal/build/{android,build,lib}.go`, `std/runtime/print_libc*.vare`, `internal/e2e/android_test.go`, `testdata/lib/35.4-jni`, SPEC §23.3 and question 2404.
+- **Tests:** The linker regression failed before the change and passed afterwards for both Android targets and the Linux control. GCC and Clang built the Linux shared library and ran its two-thread C caller. Both headers and outputs matched the reviewed golden files.
+- **Checks:** All 15 quick groups passed. Focused library and requirement race tests passed where available. Both Android builds reached NDK selection. Six Android library cases skipped without the NDK.
+- **Proof:** No separate proof required.
+- **Deviations and follow-ups:** Android linking, ELF inspection, device loading and logcat need the NDK and a device. Full validation remains deferred under rule 14.
