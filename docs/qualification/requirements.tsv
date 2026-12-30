@@ -1730,7 +1730,7 @@ VR-1562	16.5	both	in force	each is a struct with an array of its elements and th
 VR-1563	16.5	c	in force	**The features of a processor (§5.4).** A function with `//vare:cpu` has the attribute `target` of gcc and clang, and the operations on vectors in it are written with the instructions that it names.
 VR-1564	16.5	c	in force	a function that runs before `main` and ends the program on a processor without them.
 VR-1565	16.5	c	in force	`cpuid` and `xgetbv` stand in the prelude of a program that has the package `cpu`;
-VR-1566	16.5	c	in force	on arm64 the answer comes from `getauxval`.
+VR-1566	16.5	c	in force	on Apple arm64 the C backend queries named features with `sysctlbyname`, and on Linux and Android arm64 it calls `getauxval`.
 VR-1567	16.5	c	in force	A program that starts threads (§12) is built from two C files.
 VR-1568	16.5	c	in force	it includes `<pthread.h>`, starts a thread, whose stack has room for 8 MB at least, as in a build without C, and tells the runtime the sizes of a mutex and of a condition variable.
 VR-1569	16.5	c	in force	The file of the program has the function that a new thread starts in, `vr_thread_main`, which calls `runtime.threadMain` with a zero context as `main` calls `runtime.rt0`.
@@ -3512,7 +3512,7 @@ VR-3344	16.6	native	in force	The size of a page there | on x86-64 4 KB, a consta
 VR-3345	23.5	front	in force	The program finds the name of the emulator in the variable `VAREMARA_EMULATOR`, and a test of the library leaves out by it what only a real system does.
 VR-3346	16.4	native-arm64	in force	A program that uses C and a library (`-lib`) are an object file that a C compiler for that processor links, as on x86-64: the one of `-cc` or of the sysroot (§23.1). The code finds a place by its distance (`adrp` and `add`), so it lies at any address.
 VR-3347	16.4	native-arm64	in force	A round of AES in an instruction of arm64 begins with the key, and one of `simd` ends with it: the instruction gets a key of zeros, and the real one comes behind it. `CLMul` is `pmull`. The functions for SHA are code of the package, since the instructions of arm64 do other steps.
-VR-3348	16.4	native-arm64	in force	a program without C reads it where it starts, and one that uses C asks `getauxval`.
+VR-3348	16.4	native-arm64	in force	The native backend queries named features with `sysctlbyname` on Apple arm64, while on Linux arm64 it reads `AT_HWCAP` at startup or calls `getauxval` when linked with C.
 VR-3349	14.3	front	in force	`v0.4s` is one with its arrangement (`16b`, `8h`, `4s`, `2d`, and `8b`, `4h`, `2s`, `1d` for the lower half), `v0.s[2]` one element, and `{v0.16b, v1.16b}` the table of a `tbl`, of one or two registers.
 VR-3350	14.3	front	in force	Those for AES, SHA-1, SHA-256 and the product without carries (`aese`, `sha256h`, `pmull` on `1d`) are for a processor that has them, which the program asks (§5.4).
 VR-3351	25.5	native-arm64	in force	a function moves `sp` down by the size of its frame, stores `x29` and `x30` and lets `x29` point to them, so the distance from `x29` is another one in each function, and a function with the longer start (§16.4) keeps the address itself behind the two.

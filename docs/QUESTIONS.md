@@ -9138,11 +9138,15 @@ For the Linux runs use a Linux worker. On Debian with the corresponding targets,
 
 **What I chose.** Keep the register class in bit zero. For Apple arm64 only, store the width of a one-, two- or four-byte scalar in bits one through three. Zero means a full word. This keeps the size and offsets of the frame and leaves the other systems' assembly unchanged. Bring the reflected call of 51.4 forward so 51.1 can run every program. In Mach-O debug information use `.` for the compilation directory. Without it Apple's linker produced a debug map with no functions even when the object contained valid DWARF.
 
+**Owner's answer (2026-12-30).** Follow Apple's argument sizes and alignment for both direct calls and calls through reflection. Keep the existing Linux calling convention.
+
 ## 1302. How the standalone Mac executable starts and identifies itself (2026-12-29, step 51.2)
 
 **The question.** How does the compiler choose a stable UUID and signature identifier without hashing a field into itself, and when should the runtime supply the thread entry?
 
 **What I chose.** Hash the whole file before the signature with a zero UUID. Use the first 16 bytes for the UUID and the hexadecimal digest for the identifier. Then hash the signed pages including that UUID. Bind libSystem functions eagerly and put the slots and relocated constants in the segment that dyld makes read-only. Keep the existing C helper for Clang links, including its larger stacks for instrumented builds. When the compiler links, select the Varemara implementations of the three helpers at lowering and let the exported pthread entry start with an empty context.
+
+**Owner's answer (2026-12-30).** Keep deterministic executable identifiers and automatic ad hoc signing. The native backend links ordinary Apple silicon programs without clang. Programs that use C or frameworks still use Apple clang.
 
 ## 1303. Which cache moves on a Mac and where to query the CPU (2026-12-29, step 51.3)
 
@@ -9150,7 +9154,9 @@ For the Linux runs use a Linux worker. On Debian with the corresponding targets,
 
 **What I chose.** Use the system cache directory on a Mac for native executables and the compiler's tools. Keep an explicit `XDG_CACHE_HOME` and the module location of §25.7 so existing builds still find their dependencies offline. Moving the modules too would need a migration for both module readers. Keep the one `std/cpu` interface and implement the named queries in both backends at the intrinsic, which is also available before package initialization for the startup check.
 
-**Owner's answer on caching (2026-12-30).** Keep downloaded modules in their existing location so offline builds still work. The CPU interface is a separate choice.
+**Owner's answer on caching (2026-12-30).** Keep downloaded modules in their existing location so offline builds still work.
+
+**Owner's answer on CPU detection (2026-12-30).** Keep one `std/cpu` interface across platforms. Both backends implement the platform-specific queries internally.
 
 ## 1304. Running LLDB without a person at the keyboard (2026-12-29, step 51.4)
 
