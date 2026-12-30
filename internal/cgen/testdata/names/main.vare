@@ -1,0 +1,21 @@
+package main
+
+import (
+	left "example.org/names/left/item"
+	right "example.org/names/right/item"
+)
+
+var answer int
+
+func total(auto int) int {
+	t := left.Identity(auto)
+	if t > 0 {
+		t := right.Double(t)
+		return t
+	}
+	return auto
+}
+
+func main() {
+	answer = total(21)
+}

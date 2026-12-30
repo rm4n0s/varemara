@@ -239,6 +239,9 @@ func isNamed(v *lower.Global) bool { return len(v.Names)+len(v.EndNames) > 0 }
 
 // linkage returns "static " for what only this file uses.
 func (g *generator) linkage(s any) string {
+	if g.project != nil && !g.project.external[s] {
+		return "static "
+	}
 	if g.usage == nil || g.usage.external[s] {
 		return ""
 	}

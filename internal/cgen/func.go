@@ -11,6 +11,10 @@ import (
 // parameters.
 func (g *generator) signature(f *lower.Func) string {
 	var params []string
+	locals := g.locals
+	if locals == nil && g.readable() {
+		locals = g.localNames(f)
+	}
 	passed := func(t lower.Type, name string) string {
 		if wide(t) {
 			return g.passedType(t) + " " + name
@@ -19,9 +23,9 @@ func (g *generator) signature(f *lower.Func) string {
 	}
 	for i, p := range f.Params {
 		name := paramName(f, i)
-		if g.locals != nil {
+		if locals != nil {
 			name = "p" + strconv.Itoa(i)
-			if n, ok := g.locals[p]; ok {
+			if n, ok := locals[p]; ok {
 				name = n
 				if wide(p.Type) || g.copiesParam(p.Type) {
 					name = "vr_p" + strconv.Itoa(i) // the function takes it apart, or copies it
@@ -64,18 +68,8 @@ func (g *generator) function(f *lower.Func) {
 			volatileFrom = len(f.Locals)
 		}
 	}
-	g.locals = map[*lower.Local]string{}
 	g.may = g.cpu | f.CPU
-	scope := newNames()
-	if g.strict {
-		scope.outer = g.externs // a function of C is called by its own name
-	}
-	for _, p := range f.Params {
-		g.locals[p] = scope.add(p.Name)
-	}
-	for _, l := range f.Locals {
-		g.locals[l] = scope.add(l.Name)
-	}
+	g.locals = g.localNames(f)
 	g.ctx = "NULL"
 	if ctx := f.Context(); ctx != nil {
 		g.ctx = g.locals[ctx]

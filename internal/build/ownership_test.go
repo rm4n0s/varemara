@@ -28,7 +28,7 @@ func projectInputs(t *testing.T, dir string) (*lower.Program, []cgen.Unit, map[*
 		list = append(list, lower.Package{Path: pkg.Path, Result: pkg.Result, Assembled: pkg.Assembled()})
 	}
 	positions := map[*lower.Global]source.Pos{}
-	prog, err := lower.Lower(list, set, &diags, lower.Options{GlobalPositions: positions, Arch: "arm64", Files: fileNames(pkgs, set)})
+	prog, err := lower.Lower(list, set, &diags, lower.Options{Debug: true, GlobalPositions: positions, Arch: "arm64", Files: fileNames(pkgs, set)})
 	if err != nil || diags.Len() != 0 {
 		t.Fatalf("%v %s", err, diagnostics(t, set, &diags))
 	}

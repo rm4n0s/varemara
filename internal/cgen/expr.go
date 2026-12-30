@@ -22,6 +22,9 @@ func (g *generator) place(p lower.Place) string {
 		return "(*" + g.expr(p.Ptr) + ")"
 	case *lower.FieldOf:
 		s := p.X.Type().(*lower.Struct)
+		if d, ok := p.X.(*lower.Deref); ok && g.readable() {
+			return g.expr(d.Ptr) + "->" + g.fields[s][p.Index]
+		}
 		return g.place(p.X) + "." + g.fields[s][p.Index]
 	case *lower.IndexOf:
 		if c, ok := p.Index.(*lower.Const); ok {

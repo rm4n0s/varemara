@@ -1,0 +1,10 @@
+#include <support/private/main/left/item/item.h>
+
+int64_t example_org__names__left__item_Identity__int(vr_ctx *ctx, int64_t value) {
+    vr_frame frame = {0};
+    frame.parent = ctx->route;
+    frame.fn = (void *)(&example_org__names__left__item_Identity__int_step);
+    ctx->route = &frame;
+    ctx->route = frame.parent;
+    return value;
+}

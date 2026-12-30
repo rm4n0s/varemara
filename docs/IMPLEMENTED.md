@@ -7554,3 +7554,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** 14 quick checks passed. Both regressions and Android native build, object, link and shared flag tests passed under the race detector. No Android device run or GNU GCC. Full validation deferred under rule 14.
 - **Proof:** None.
 - **Deviations and follow-ups:** Found during M67.1. No observed misexecution on Android.
+
+## 67.1 Keep source names and format the generated C
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-67.1-c-names
+- **Summary:** Bind user declarations before generated values in each C function. Keep linkage names, local prototypes and stable data and function groups.
+- **Main files:** `internal/cgen/{project_source,expr,func,strict_names}.go`, `internal/cgen/testdata/names/` and `internal/build/project_source_test.go`.
+- **Tests:** Read three source/C pairs covering shadowing, keywords, unnamed results, two packages with the same basename and a generic. Compile with Apple Clang and compare a second project after an unrelated edit. No library cases ported.
+- **Checks:** 13 quick checks passed with eight inapplicable void-return cases skipped in TestStrictSharedEnd. Focused build and reqtrace race tests passed. GNU GCC unavailable. Full validation deferred under rule 14.
+- **Proof:** None.
+- **Deviations and follow-ups:** The first quick run found the two pre-existing M35 regressions fixed at ba018e54. This internal writer is separate from the default driver.

@@ -1,0 +1,10 @@
+#include <support/private/main/right/item/item.h>
+
+int64_t example_org__names__right__item_Double(vr_ctx *ctx, int64_t value) {
+    vr_frame frame = {0};
+    frame.parent = ctx->route;
+    frame.fn = (void *)(&example_org__names__right__item_Double_step);
+    ctx->route = &frame;
+    ctx->route = frame.parent;
+    return value + value;
+}
