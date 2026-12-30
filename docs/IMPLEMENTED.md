@@ -8071,3 +8071,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 12 quick jobs completed on Apple silicon with eight MinGW cases skipped there. Linux ran those eight cases. The affected plan selected 1,002 checks.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.
+
+## M71 fix: Match reviewed mutations to the current source
+
+- **Date:** 2026-12-30
+- **Branch:** fix/m71-reviewed-mutants
+- **Summary:** Renumber reviews of the same changes with the repository tool. Retire seven exclusions whose code changed or disappeared. Leave the recorded runs and floors intact.
+- **Main files:** `docs/qualification/MUTATION.md`.
+- **Tests:** `TestReviewedMutants` failed on 74 stale numbers. It and `TestStaleReviews` passed on Linux with the race detector. All 894 remaining references are unique and the history check requests zero changes. Zero ported cases.
+- **Checks:** All 11 quick checks passed on Apple silicon. The affected plan selected 10 checks.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.

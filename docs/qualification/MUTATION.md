@@ -86,18 +86,18 @@ One reason was wrong until 2026-12-24: `internal/native/amd64/gen.go#294` (a pla
 |---|---|---|
 | `internal/asm/asm.go#1` | `1 to 2` | a name for a number that no section has: everything compares with the name |
 | `internal/asm/asm.go#7` | `30 to 29` | `Assemble` alone uses it, and a test would need a section of half a gigabyte; the limit itself is tested through `assembleWithin` |
-| `internal/asm/asm.go#78` | `1 to 2` | the number is only asked for being below 0, until the symbol has one |
-| `internal/asm/asm.go#100` | `0 to 1` | the value stands beside a false, and no caller reads it then |
-| `internal/asm/asm.go#106` | `0 to 1` | the value stands beside a false, and no caller reads it then |
-| `internal/asm/asm.go#110` | `1 to 2` | the number is only asked for being below 0, until the symbol has one |
-| `internal/asm/asm.go#235` | `without the statement` | there is a diagnostic already, so the bytes that follow are thrown away |
-| `internal/asm/asm.go#258` | `1 to 2` | the number of bytes is above the limit in both, so `room` refuses it |
-| `internal/asm/asm.go#300` | `0 to 1` | the value stands beside a false, and no caller reads it then |
-| `internal/asm/asm.go#307` | `0 to 1` | the value stands beside a false, and no caller reads it then |
-| `internal/asm/asm.go#335` | `without the statement` | there is a diagnostic already, so the bytes that follow are thrown away |
-| `internal/asm/asm.go#341` | `without the statement` | there is a diagnostic already, so the bytes that follow are thrown away |
-| `internal/asm/asm.go#344` | `without the statement` | there is a diagnostic already, so the bytes that follow are thrown away |
-| `internal/asm/asm.go#353` | `without the statement` | there is a diagnostic already, so the bytes that follow are thrown away |
+| `internal/asm/asm.go#79` | `1 to 2` | the number is only asked for being below 0, until the symbol has one |
+| `internal/asm/asm.go#101` | `0 to 1` | the value stands beside a false, and no caller reads it then |
+| `internal/asm/asm.go#107` | `0 to 1` | the value stands beside a false, and no caller reads it then |
+| `internal/asm/asm.go#111` | `1 to 2` | the number is only asked for being below 0, until the symbol has one |
+| `internal/asm/asm.go#236` | `without the statement` | there is a diagnostic already, so the bytes that follow are thrown away |
+| `internal/asm/asm.go#259` | `1 to 2` | the number of bytes is above the limit in both, so `room` refuses it |
+| `internal/asm/asm.go#301` | `0 to 1` | the value stands beside a false, and no caller reads it then |
+| `internal/asm/asm.go#308` | `0 to 1` | the value stands beside a false, and no caller reads it then |
+| `internal/asm/asm.go#336` | `without the statement` | there is a diagnostic already, so the bytes that follow are thrown away |
+| `internal/asm/asm.go#342` | `without the statement` | there is a diagnostic already, so the bytes that follow are thrown away |
+| `internal/asm/asm.go#345` | `without the statement` | there is a diagnostic already, so the bytes that follow are thrown away |
+| `internal/asm/asm.go#354` | `without the statement` | there is a diagnostic already, so the bytes that follow are thrown away |
 | `internal/asm/parse.go#16` | `the condition is true` | after the end of a line the parser reads no other token of it |
 | `internal/asm/parse.go#208` | `0 to 1` | the value stands beside a false, and no caller reads it then |
 | `internal/asm/parse.go#213` | `0 to 1` | the value stands beside a false, and no caller reads it then |
@@ -105,25 +105,24 @@ One reason was wrong until 2026-12-24: `internal/native/amd64/gen.go#294` (a pla
 | `internal/asm/parse.go#313` | `returns zero values` | the values are the zero values already |
 | `internal/asm/parse.go#379` | `returns zero values` | the values are the zero values already |
 | `internal/asm/parse.go#382` | `returns zero values` | the values are the zero values already |
-| `internal/cgen/asan.go#66` | `2 to 3` | Each entry of the table has two texts and nobody asks for a third one |
-| `internal/cgen/cgen.go#46` | `the condition is true` | Every line that linef writes stands in the body of a function, where g.locals is set |
-| `internal/cgen/cgen.go#60` | `the condition is true` | A line that only opens or closes a block has no expression, so no excuse waits for it and excuses returns nothing |
-| `internal/cgen/cgen.go#116` | `the condition is true` | visitPointee passes over a type that is nil |
-| `internal/cgen/cgen.go#130` | `the condition is true` | A struct does not hold itself by value, so the visit of its fields never puts it into the order |
-| `internal/cgen/cgen.go#152` | `the condition is true` | visitType does nothing for a type that is nil: no case of the switch is it |
-| `internal/cgen/cgen.go#162` | `the condition is true` | visitStore does nothing for a place that is nil: no case of the switch is it |
-| `internal/cgen/cgen.go#168` | `the condition is true` | visitStore does nothing for a place that is nil: no case of the switch is it |
-| `internal/cgen/cgen.go#176` | `the condition is true` | visitExpr does nothing for an expression that is nil: no case of the switch is it |
-| `internal/cgen/cgen.go#187` | `the condition is true` | visitExpr does nothing for an expression that is nil: no case of the switch is it |
-| `internal/cgen/cgen.go#560` | `the condition is false` | Strict C has no variable without a size, and a part without one is passed over before its value is written |
-| `internal/cgen/cgen.go#562` | `returns zero values` | Strict C has no variable without a size, and a part without one is passed over before its value is written |
-| `internal/cgen/cgen.go#581` | `the condition is true` | The start value of a part that is an address belongs to a pointer: the lowering gives no other type one |
-| `internal/cgen/cgen.go#596` | `returns zero values` | Each kind of start value has a case of the switch, which returns |
-| `internal/cgen/cgen.go#597` | `the condition is true` | A list has no more values than the struct has fields |
-| `internal/cgen/cgen.go#600` | `< to <=` | A list has no more values than the struct has fields |
-| `internal/cgen/cgen.go#615` | `the condition is false` | In strict C a part without a size is passed over before anybody asks for its zero value |
-| `internal/cgen/cgen.go#617` | `returns zero values` | In strict C a part without a size is passed over before anybody asks for its zero value |
-| `internal/cgen/cgen.go#621` | `returns zero values` | A part of a start value always has a type |
+| `internal/cgen/asan.go#85` | `2 to 3` | Each entry of the table has two texts and nobody asks for a third one |
+| `internal/cgen/cgen.go#33` | `the condition is true` | Every line that linef writes stands in the body of a function, where g.locals is set |
+| `internal/cgen/cgen.go#47` | `the condition is true` | A line that only opens or closes a block has no expression, so no excuse waits for it and excuses returns nothing |
+| `internal/cgen/cgen.go#106` | `the condition is true` | visitPointee passes over a type that is nil |
+| `internal/cgen/cgen.go#141` | `the condition is true` | visitType does nothing for a type that is nil: no case of the switch is it |
+| `internal/cgen/cgen.go#147` | `the condition is true` | visitStore does nothing for a place that is nil: no case of the switch is it |
+| `internal/cgen/cgen.go#153` | `the condition is true` | visitStore does nothing for a place that is nil: no case of the switch is it |
+| `internal/cgen/cgen.go#161` | `the condition is true` | visitExpr does nothing for an expression that is nil: no case of the switch is it |
+| `internal/cgen/cgen.go#172` | `the condition is true` | visitExpr does nothing for an expression that is nil: no case of the switch is it |
+| `internal/cgen/cgen.go#477` | `the condition is false` | Strict C has no variable without a size, and a part without one is passed over before its value is written |
+| `internal/cgen/cgen.go#479` | `returns zero values` | Strict C has no variable without a size, and a part without one is passed over before its value is written |
+| `internal/cgen/cgen.go#498` | `the condition is true` | The start value of a part that is an address belongs to a pointer: the lowering gives no other type one |
+| `internal/cgen/cgen.go#513` | `returns zero values` | Each kind of start value has a case of the switch, which returns |
+| `internal/cgen/cgen.go#514` | `the condition is true` | A list has no more values than the struct has fields |
+| `internal/cgen/cgen.go#517` | `< to <=` | A list has no more values than the struct has fields |
+| `internal/cgen/cgen.go#532` | `the condition is false` | In strict C a part without a size is passed over before anybody asks for its zero value |
+| `internal/cgen/cgen.go#534` | `returns zero values` | In strict C a part without a size is passed over before anybody asks for its zero value |
+| `internal/cgen/cgen.go#538` | `returns zero values` | A part of a start value always has a type |
 | `internal/cgen/checked.go#15` | `returns zero values` | What is written for a construct without a shape is thrown away: Generate fails |
 | `internal/cgen/checked.go#224` | `the condition is true` | The name comes after those of the parameters and the variables, and a function without a result writes it nowhere |
 | `internal/cgen/checked.go#231` | `0 to 1` | The name of the file is empty then, so the directive is written whatever the line was |
@@ -135,29 +134,28 @@ One reason was wrong until 2026-12-24: `internal/native/amd64/gen.go#294` (a pla
 | `internal/cgen/checked_head.go#60` | `1 to 2` | The text has "& ~y" once |
 | `internal/cgen/expr.go#2` | `the condition is false` | The checked mode calls checkedPlace itself: no test comes here in that mode (tried with a panic in this branch) |
 | `internal/cgen/expr.go#3` | `returns zero values` | The checked mode calls checkedPlace itself: no test comes here in that mode (tried with a panic in this branch) |
-| `internal/cgen/expr.go#28` | `returns zero values` | Each kind of place has a case of the switch, which returns |
-| `internal/cgen/expr.go#35` | `2 to 1` | For a text of one byte closes is false: the parenthesis has no other end |
-| `internal/cgen/expr.go#164` | `0 to 1` | The case before it has taken the number 0 |
-| `internal/cgen/expr.go#174` | `< to <=` | The case before it has taken the number 0 |
+| `internal/cgen/expr.go#39` | `returns zero values` | Each kind of place has a case of the switch, which returns |
+| `internal/cgen/expr.go#46` | `2 to 1` | For a text of one byte closes is false: the parenthesis has no other end |
 | `internal/cgen/expr.go#175` | `0 to 1` | The case before it has taken the number 0 |
-| `internal/cgen/expr.go#198` | `returns zero values` | Each type that a constant can have has a case of the switch, which returns |
-| `internal/cgen/expr.go#199` | `1 to 2` | Every negative precision asks for the shortest text |
-| `internal/cgen/expr.go#220` | `32 to 31` | The widths are 8, 16, 32 and 64 |
-| `internal/cgen/expr.go#239` | `32 to 31` | The widths are 8, 16, 32 and 64 |
-| `internal/cgen/expr.go#242` | `the condition is true` | use notes the helper function for strict C, which writes those that it needs; the other C has all of them and does not look at the notes |
-| `internal/cgen/expr.go#276` | `returns zero values` | Each operation on one value has a case of the switch, which returns |
-| `internal/cgen/expr.go#360` | `returns zero values` | Each operation on two values that has no case of its own is in the table cOps |
-| `internal/cgen/func.go#54` | `the condition is true` | Only strict C and the checked mode fill g.externs: outside of them it is empty |
-| `internal/cgen/func.go#66` | `0 to 1` | The name of the file is empty then, so the directive is written whatever the line was |
-| `internal/cgen/func.go#100` | `without the statement` | Nothing asks for the depth between two functions, and each one sets it to 1 |
-| `internal/cgen/func.go#101` | `0 to 1` | Nothing asks for the depth between two functions, and each one sets it to 1 |
-| `internal/cgen/func.go#141` | `the condition is true` | Without a place there is nothing to look at: the function for places does nothing with nil |
-| `internal/cgen/func.go#149` | `the condition is true` | Without a number there is nothing to look at: the function for values does nothing with nil |
-| `internal/cgen/func.go#201` | `without the statement` | A line of C is written between two directives, so the number is above 0 at the next one in any case |
-| `internal/cgen/func.go#202` | `0 to 1` | A line of C is written between two directives, so the number is above 0 at the next one in any case |
-| `internal/cgen/func.go#327` | `the condition is false` | No panic has more than the three values that the runtime takes |
-| `internal/cgen/func.go#329` | `>= to >` | No panic has more than the three values that the runtime takes |
-| `internal/cgen/func.go#330` | `without the statement` | No panic has more than the three values that the runtime takes |
+| `internal/cgen/expr.go#185` | `< to <=` | The case before it has taken the number 0 |
+| `internal/cgen/expr.go#186` | `0 to 1` | The case before it has taken the number 0 |
+| `internal/cgen/expr.go#209` | `returns zero values` | Each type that a constant can have has a case of the switch, which returns |
+| `internal/cgen/expr.go#210` | `1 to 2` | Every negative precision asks for the shortest text |
+| `internal/cgen/expr.go#231` | `32 to 31` | The widths are 8, 16, 32 and 64 |
+| `internal/cgen/expr.go#250` | `32 to 31` | The widths are 8, 16, 32 and 64 |
+| `internal/cgen/expr.go#253` | `the condition is true` | use notes the helper function for strict C, which writes those that it needs; the other C has all of them and does not look at the notes |
+| `internal/cgen/expr.go#287` | `returns zero values` | Each operation on one value has a case of the switch, which returns |
+| `internal/cgen/expr.go#371` | `returns zero values` | Each operation on two values that has no case of its own is in the table cOps |
+| `internal/cgen/func.go#71` | `0 to 1` | The name of the file is empty then, so the directive is written whatever the line was |
+| `internal/cgen/func.go#119` | `without the statement` | Nothing asks for the depth between two functions, and each one sets it to 1 |
+| `internal/cgen/func.go#120` | `0 to 1` | Nothing asks for the depth between two functions, and each one sets it to 1 |
+| `internal/cgen/func.go#160` | `the condition is true` | Without a place there is nothing to look at: the function for places does nothing with nil |
+| `internal/cgen/func.go#168` | `the condition is true` | Without a number there is nothing to look at: the function for values does nothing with nil |
+| `internal/cgen/func.go#262` | `without the statement` | A line of C is written between two directives, so the number is above 0 at the next one in any case |
+| `internal/cgen/func.go#263` | `0 to 1` | A line of C is written between two directives, so the number is above 0 at the next one in any case |
+| `internal/cgen/func.go#400` | `the condition is false` | No panic has more than the three values that the runtime takes |
+| `internal/cgen/func.go#402` | `>= to >` | No panic has more than the three values that the runtime takes |
+| `internal/cgen/func.go#403` | `without the statement` | No panic has more than the three values that the runtime takes |
 | `internal/cgen/reflectcall.go#2` | `returns zero values` | The value is the zero value already |
 | `internal/cgen/reflectcall.go#7` | `returns zero values` | The value is the zero value already |
 | `internal/cgen/reflectcall.go#25` | `the condition is false` | The C for gcc and clang has no usage, and the linkage is empty without one |
@@ -189,13 +187,12 @@ One reason was wrong until 2026-12-24: `internal/native/amd64/gen.go#294` (a pla
 | `internal/cgen/strict_flow.go#306` | `the condition is false` | What stands behind a nil is no value, and the first question of the function answers for that |
 | `internal/cgen/strict_flow.go#307` | `\|\| to &&` | What stands behind a nil is no value, and the first question of the function answers for that |
 | `internal/cgen/strict_flow.go#310` | `the condition is true` | Every field of the lowered form is exported, so its value can always be asked for |
-| `internal/cgen/strict_names.go#1` | `the condition is true` | Only strict C and the checked mode look at the names |
-| `internal/cgen/strict_names.go#31` | `returns zero values` | The value is the zero value already |
-| `internal/cgen/strict_names.go#46` | `without the statement` | The comment that is left stands without a function, and the next condition takes it out |
-| `internal/cgen/strict_names.go#101` | `++ to --` | The number is only compared with 0 |
-| `internal/cgen/strict_names.go#129` | `without the statement` | The start of a thread is no function of the program and has no names of its own |
-| `internal/cgen/strict_names.go#133` | `without the statement` | The mark for a read is no name that anybody asks for |
-| `internal/cgen/strict_names.go#142` | `without the statement` | The mark for a check was noted for the file already, and has no names of its own |
+| `internal/cgen/strict_names.go#34` | `returns zero values` | The value is the zero value already |
+| `internal/cgen/strict_names.go#49` | `without the statement` | The comment that is left stands without a function, and the next condition takes it out |
+| `internal/cgen/strict_names.go#104` | `++ to --` | The number is only compared with 0 |
+| `internal/cgen/strict_names.go#132` | `without the statement` | The start of a thread is no function of the program and has no names of its own |
+| `internal/cgen/strict_names.go#136` | `without the statement` | The mark for a read is no name that anybody asks for |
+| `internal/cgen/strict_names.go#145` | `without the statement` | The mark for a check was noted for the file already, and has no names of its own |
 | `internal/cgen/strict_never.go#3` | `the condition is true` | The list is worked out once more, with the same result |
 | `internal/cgen/strict_never.go#46` | `without the statement` | Nobody asks about a label outside of its own statement |
 | `internal/cgen/strict_never.go#49` | `without the statement` | A label belongs to one statement, so nobody asks for it behind that one |
@@ -693,7 +690,7 @@ One reason was wrong until 2026-12-24: `internal/native/amd64/gen.go#294` (a pla
 | `check/c/compare.go#480` | `2 to 1` | a mistake was found before: the verdict stands, and nobody asks for the value |
 | `check/c/compare.go#493` | `returns zero values` | a mistake was found before: the verdict stands, and nobody asks for the value |
 | `check/c/compare.go#498` | `returns zero values` | a mistake was found before: the verdict stands, and nobody asks for the value |
-| `check/c/data.go#129` | `8 to 7` | the rules of the terms ask only whether a value fits into 1, 2, 4 or 8 bytes: 56 bits need the 8 as 64 do, and 28 the 4 as 32 do |
+| `check/c/data.go#130` | `8 to 7` | the rules of the terms ask only whether a value fits into 1, 2, 4 or 8 bytes: 56 bits need the 8 as 64 do, and 28 the 4 as 32 do |
 | `check/c/eval.go#8` | `0 to 1` | a mistake was found before: the verdict stands, and nobody asks for the value |
 | `check/c/eval.go#142` | `\|\| to &&` | a struct is in none of the other cases, and what stands behind them says the same of it |
 | `check/c/eval.go#144` | `\|\| to &&` | a struct is in none of the other cases, and what stands behind them says the same of it |
@@ -717,26 +714,22 @@ One reason was wrong until 2026-12-24: `internal/native/amd64/gen.go#294` (a pla
 | `check/c/parse.go#208` | `0 to 1` | the values stand beside an empty name, and no caller reads them then |
 | `check/c/parse.go#209` | `0 to 1` | the values stand beside an empty name, and no caller reads them then |
 | `check/c/parse.go#343` | `returns zero values` | the values are the zero values already |
-| `check/c/parse.go#570` | `64 to 65` | strconv takes every size but 32 for 64 |
-| `check/c/parse.go#571` | `64 to 63` | strconv takes every size but 32 for 64 |
-| `check/c/parts.go#23` | `1 to 2` | the text is compared without its lines |
-| `check/c/parts.go#24` | `1 to 0` | the text is compared without its lines |
-| `check/c/parts.go#26` | `the condition is false` | the texts are constants of this file, and lex takes all of them |
-| `check/c/parts.go#28` | `without the statement` | the texts are constants of this file, and lex takes all of them |
-| `check/c/parts.go#37` | `0 to 1` | a part of a text has more than one token |
-| `check/c/parts.go#66` | `1 to 2` | the word stands once in the text |
-| `check/c/parts.go#82` | `1 to 2` | the word stands once in the text |
-| `check/c/parts.go#99` | `1 to 2` | the word stands once in the text |
-| `check/c/parts.go#115` | `1 to 2` | the word stands once in the text |
-| `check/c/parts.go#117` | `1 to 2` | the word stands once in the text |
-| `check/c/parts.go#118` | `1 to 0` | the function is compared without its lines |
-| `check/c/parts.go#125` | `the condition is false` | the text is a constant of this file, which the parser takes; without a function to call it stops in the body, which is then another one than that of any file |
-| `check/c/parts.go#127` | `\|\| to &&` | the text is a constant of this file, which the parser takes; without a function to call it stops in the body, which is then another one than that of any file |
-| `check/c/parts.go#162` | `\|\| to &&` | two expressions with one operation have the same parts |
-| `check/c/program.go#29` | `< to <=` | a text that has all of the head has it in front, and is not asked here |
-| `check/c/program.go#103` | `< to <=` | with another number of parameters the two are not the same already |
-| `check/c/program.go#197` | `0 to 1` | the number tells reads apart that stand between writes, and each side of a start value has none |
-| `check/c/program.go#202` | `returns zero values` | the values are the zero values already |
+| `check/c/parse.go#571` | `64 to 65` | strconv takes every size but 32 for 64 |
+| `check/c/parse.go#572` | `64 to 63` | strconv takes every size but 32 for 64 |
+| `check/c/parts.go#31` | `1 to 2` | the text is compared without its lines |
+| `check/c/parts.go#32` | `1 to 0` | the text is compared without its lines |
+| `check/c/parts.go#34` | `the condition is false` | the texts are constants of this file, and lex takes all of them |
+| `check/c/parts.go#36` | `without the statement` | the texts are constants of this file, and lex takes all of them |
+| `check/c/parts.go#45` | `0 to 1` | a part of a text has more than one token |
+| `check/c/parts.go#74` | `1 to 2` | the word stands once in the text |
+| `check/c/parts.go#90` | `1 to 2` | the word stands once in the text |
+| `check/c/parts.go#107` | `1 to 2` | the word stands once in the text |
+| `check/c/parts.go#137` | `the condition is false` | the text is a constant of this file, which the parser takes; without a function to call it stops in the body, which is then another one than that of any file |
+| `check/c/parts.go#139` | `\|\| to &&` | the text is a constant of this file, which the parser takes; without a function to call it stops in the body, which is then another one than that of any file |
+| `check/c/parts.go#174` | `\|\| to &&` | two expressions with one operation have the same parts |
+| `check/c/program.go#53` | `< to <=` | with another number of parameters the two are not the same already |
+| `check/c/program.go#148` | `0 to 1` | the number tells reads apart that stand between writes, and each side of a start value has none |
+| `check/c/program.go#153` | `returns zero values` | the values are the zero values already |
 | `check/c/syntax.go#13` | `< to <=` | the kind with the number of the length is that of an address, which has the first case |
 | `check/c/types.go#102` | `returns zero values` | the value stands beside a false, and no caller reads it then |
 | `check/faults/faults.go#9` | `the condition is false` | add asks the same before it hands out a fault |
