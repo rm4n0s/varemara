@@ -177,19 +177,18 @@ func TestRun(t *testing.T) {
 		t.Logf("the machine has no setsid: a process that a program leaves behind is not stopped")
 	} else {
 		begin = time.Now()
-		a = p.runOf(t, program("import (\n\t\"os\"\n\t\"os/exec\"\n)\n\n", "\tcmd := exec.Command(\"sh\", \"-c\", \"echo $$; exec sleep 60\")\n\tcmd.Stdout = os.Stdout\n\t_ = cmd.Start()\n\tprintln(\"started\")\n"))
+		// The parent and child share one output pipe. Have the child write
+		// both lines so its PID cannot split a println from the parent.
+		a = p.runOf(t, program("import (\n\t\"os\"\n\t\"os/exec\"\n)\n\n", "\tcmd := exec.Command(\"sh\", \"-c\", \"echo started; echo $$; exec sleep 60\")\n\tcmd.Stdout = os.Stdout\n\tif err := cmd.Start(); err != nil {\n\t\tpanic(err.Message)\n\t}\n"))
 		took := time.Since(begin)
-		if a.Exit != -1 || !strings.Contains(a.Output, "started\n") || !strings.Contains(a.Output, "longer than the limit of time") || took > 30*time.Second {
+		if a.Exit != -1 || !strings.Contains(a.Output, "longer than the limit of time") || took > 30*time.Second {
 			t.Errorf("a program that leaves a process behind: %q %d %v, after %v", a.Output, a.Exit, a.Diagnostics, took)
 		}
-		pid := 0 // the number that the process behind wrote, before or after the line of the program
-		for _, field := range strings.Fields(a.Output, context.temp) {
-			if n, err := strconv.Atoi(field); err == nil && pid == 0 {
-				pid = n
-			}
-		}
-		if pid == 0 {
-			t.Fatalf("the process behind wrote no number: %q", a.Output)
+		marker, rest, _ := strings.Cut(a.Output, "\n")
+		line, _, complete := strings.Cut(rest, "\n")
+		pid, err := strconv.Atoi(line)
+		if marker != "started" || !complete || err != nil || pid <= 0 {
+			t.Fatalf("expected the child's start marker and PID on separate lines: %q", a.Output)
 		}
 		if !ends(pid, 5*time.Second) {
 			t.Errorf("the process %d that the program left behind runs on", pid)

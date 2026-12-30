@@ -16,6 +16,7 @@ import (
 	"github.com/rm4n0s/varemara/internal/build"
 	"github.com/rm4n0s/varemara/internal/cpu"
 	"github.com/rm4n0s/varemara/internal/obj"
+	"github.com/rm4n0s/varemara/internal/variant"
 )
 
 // The files of a test program that runs (docs/IMPLEMENTATION.md,
@@ -43,6 +44,13 @@ const PrintFDVar = "VAREMARA_PRINT_FD=1"
 
 // A Variant is one way to build a test program: a C compiler and a mode.
 type Variant struct {
+	Static    bool          // only for the programs that need nothing of the system but its C library (AndroidVariants)
+	NotStatic bool          // only for the others
+	BuildOnly bool          // built and not run: no device is there
+	runner    *build.Runner // what starts the programs, when the caller has asked for it already; nil for the one of Target
+	// Parallel lets an independent variant use the shared Go test worker pool.
+	Parallel bool
+
 	Name    string   // "gcc", "clang-sanitize"
 	Flags   []string // the flags of "varemara build" that make it
 	Threads bool     // only for the test programs that start threads: the ones with a file "tsan"
@@ -210,6 +218,9 @@ func NeedCC(t testing.TB, names ...string) {
 // have a file "simd", and the native ones for those that have no file
 // "skip-native".
 func (v Variant) For(dir string) bool {
+	if v.Static && needsSystem(dir) || v.NotStatic && !needsSystem(dir) {
+		return false
+	}
 	has := func(name string) bool {
 		_, err := os.Stat(filepath.Join(dir, name))
 		return err == nil
@@ -603,7 +614,14 @@ const emulatorTime = 600
 // machine runs programs of Varemara is no matter.
 func buildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	t.Helper()
-	runner, limit := Runner(t, v.Target), programTime
+	var runner build.Runner
+	limit := programTime
+	switch {
+	case v.runner != nil:
+		runner = *v.runner
+	case !v.BuildOnly:
+		runner = Runner(t, v.Target)
+	}
 	if runner.Command != nil {
 		limit = emulatorTime
 	}
@@ -637,13 +655,18 @@ func buildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	}
 
 	var stdout, stderr bytes.Buffer
-	ran := runner.Start(program)
-	cmd := Timed(t, limit, ran.Args[0], ran.Args[1:]...)
-	cmd.Env = append(append(append(os.Environ(), sanitizerEnv()...), PrintFDVar), slices.Concat(runner.Env, v.Env)...)
-	// A program with a profile to compare writes it next to itself.
+	if v.BuildOnly {
+		t.Skip("no device in adb devices: built for " + v.Target + " without running")
+	}
 	profile := ""
 	if _, err := os.Stat(filepath.Join(dir, wantCoverFile)); err == nil {
 		profile = filepath.Join(filepath.Dir(program), "cover.out")
+		runner = runner.With("", false, profile)
+	}
+	ran := runner.Start(program)
+	cmd := Timed(t, limit, ran.Args[0], ran.Args[1:]...)
+	cmd.Env = append(append(append(os.Environ(), sanitizerEnv()...), PrintFDVar), slices.Concat(runner.Env, v.Env)...)
+	if profile != "" {
 		cmd.Env = append(cmd.Env, coverFileVar+"="+profile)
 	}
 	cmd.Stdout = &stdout
@@ -665,6 +688,9 @@ func buildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	}
 	if v.Target == windowsTarget {
 		got.Stderr = withoutWine(got.Stderr, v.Env)
+	}
+	if why := deviceLacks(v, got); why != "" && len(readOptional(t, filepath.Join(dir, cpuFile))) > 0 {
+		t.Skip(why)
 	}
 	if profile != "" {
 		got.Cover = readOptional(t, profile)
@@ -827,6 +853,7 @@ func outputFileFor(t testing.TB, dir string, v Variant) string {
 // the output is right.
 func RunProgram(t *testing.T, compiler, dir string, variants []Variant, update bool) {
 	t.Helper()
+	inTable(t, variants)
 	readAll(t, dir) // the compiler reads the program, not the test: see BuildCompiler
 	if update && len(variants) > 0 {
 		got := BuildAndRun(t, compiler, dir, variants[0])
@@ -848,6 +875,9 @@ func RunProgram(t *testing.T, compiler, dir string, variants []Variant, update b
 			continue
 		}
 		t.Run(v.Name, func(t *testing.T) {
+			if v.Parallel {
+				t.Parallel()
+			}
 			got := BuildAndRun(t, compiler, dir, v)
 			expected := want
 			if name := outputFileFor(t, dir, v); name != wantOutputFile {
@@ -897,4 +927,63 @@ func validationCC(args []string, v Variant) {
 			args[i+1] = filepath.Join(dir, args[i+1])
 		}
 	}
+}
+
+// deviceLacks returns what the processor of a device of Android has not, when the
+// program ended for that (SPEC §5.4): the program asks its processor itself, and what
+// needCPU asks this machine for says nothing about a device.
+func deviceLacks(v Variant, got Outcome) string {
+	line, _, _ := strings.Cut(string(got.Stderr), "\n")
+	if !v.OnDevice() || got.Exit != 2 || !strings.HasPrefix(line, "this program needs a processor with ") {
+		return ""
+	}
+	return "on the device: " + line
+}
+
+// inTable fails the test for a variant that is not in the table of the variants,
+// from which cmd/reqtrace takes what a test covers.
+func inTable(t testing.TB, variants []Variant) {
+	t.Helper()
+	// The harness is used by tests of packages at several depths.
+	dir := "."
+	for range 6 {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			break
+		}
+		dir = filepath.Join(dir, "..")
+	}
+	table, err := variant.Read(filepath.Join(dir, filepath.FromSlash(variant.File)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range variants {
+		row, ok := variant.Find(table, v.Name)
+		if !ok {
+			t.Fatalf("the variant %s is not in %s, by which scripts/trace.sh knows what a test covers", v.Name, variant.File)
+		}
+		target := v.Target
+		if target == "" {
+			target = runtime.GOOS + "/" + runtime.GOARCH
+		}
+		if (row.Backend == variant.Native) != v.ofNative() || row.Target != target {
+			t.Fatalf("%s says that the variant %s is of the backend %s for %s", variant.File, v.Name, row.Backend, row.Target)
+		}
+	}
+}
+
+// IsProgram reports whether the package in dir is a program that this machine can
+// start: it has a function main. A library that a program of C loads has none, nor
+// has one for a machine without an operating system.
+func IsProgram(t testing.TB, dir string) bool {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(dir, "*.vare"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		if data := readOptional(t, file); !strings.HasSuffix(file, build.TestSuffix) && bytes.Contains(data, []byte("\nfunc main()")) {
+			return true
+		}
+	}
+	return false
 }

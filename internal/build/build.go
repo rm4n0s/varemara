@@ -61,6 +61,8 @@ type Options struct {
 	Output        string        // where the program is written; required
 	CC            string        // the C compiler; see FindCC
 	Sysroot       string        // -sysroot: the directory with the headers and the libraries of the target, for a build for another machine
+	NDK           string        // -ndk: the directory of Android's NDK; see findNDK
+	AndroidAPI    int           // -android-api: the oldest version of Android that the program runs on, as an API level; 0 for DefaultAndroidAPI
 	Release       bool          // -release: the optimizer of the C compiler
 	Sanitize      bool          // -sanitize: the address and undefined-behaviour sanitizers
 	Threads       bool          // -sanitize-threads: the thread sanitizer, in place of the other two
@@ -147,7 +149,7 @@ type Result struct {
 // only for what the compiler itself could not do: the tags of Load and
 // of LoadTest,
 // UnknownTarget, MinOSRefused, and NotImplemented for a backend or a target that does not exist yet,
-// WorkDirFailed, CWriteFailed, CCNotFound, NoSysroot, WrongCompiler, CCFailed, ObjectOfOtherMachine, NotInMachO, SymbolsFailed, Stopped,
+// WorkDirFailed, CWriteFailed, CCNotFound, NoSysroot, WrongCompiler, NoNDK, WrongNDK, UnknownAndroidAPI, CCFailed, ObjectOfOtherMachine, NotInMachO, SymbolsFailed, Stopped,
 // and the tags of lower.Lower. The program gets its name when it is whole: after an error, and
 // after a mistake, the file of an earlier build is as it was, but for what
 // SPEC §22.4 says about -checked.
@@ -204,7 +206,7 @@ func Build(opts Options) (*Result, error) {
 	opts.Loader.Target = opts.Target
 	if isNative && opts.Target != TargetFreestanding {
 		if !hasNative(target.String()) {
-			return res, errors.New(TagNotImplemented, "the native backend writes programs for "+nativeTarget+", "+crossTarget+", "+macTarget+", "+riscvTarget+", "+windowsTarget+" and "+TargetFreestanding+" alone", "target", target.String())
+			return res, errors.New(TagNotImplemented, "the native backend writes programs for "+strings.Join(NativeTargets(), ", ")+" alone", "target", target.String())
 		}
 		if opts.Loader.Layer == "" {
 			opts.Loader.Layer = LayerSys
@@ -224,8 +226,8 @@ func Build(opts Options) (*Result, error) {
 	}
 	freestanding := opts.Target == TargetFreestanding
 	_, cross := crossBuilds[target.String()]
-	if host := hostTarget(); !target.ofHost() && !freestanding && !target.isWasm() && !cross && !isWindows && !macNative {
-		return res, errors.New(TagNotImplemented, "this version builds programs for the machine of the compiler, "+nativeTarget+", "+crossTarget+", "+riscvTarget+", "+windowsTarget+", "+TargetWasi+", "+TargetPage+" and "+TargetFreestanding+" alone", "target", opts.Target, "host", host)
+	if host := hostTarget(); !target.ofHost() && !freestanding && !target.isWasm() && !cross && !isWindows && !macNative && target.System != systemAndroid {
+		return res, errors.New(TagNotImplemented, "this version builds programs for the machine of the compiler, "+nativeTarget+", "+crossTarget+", "+riscvTarget+", android/arm64, android/amd64, "+macTarget+", "+windowsTarget+", "+TargetWasi+", "+TargetPage+" and "+TargetFreestanding+" alone", "target", opts.Target, "host", host)
 	}
 	if isWindows && (opts.Sanitize || opts.Threads) {
 		return res, errors.New(TagNotImplemented, "a program for "+windowsTarget+" is built without the sanitizers: the gcc of MinGW-w64 has none", "target", opts.Target)
@@ -510,6 +512,14 @@ func Build(opts Options) (*Result, error) {
 			}
 			opts.made.keep(filepath.Join(opts.Keep, symbolsFile))
 		}
+	}
+
+	if target.System == systemAndroid {
+		files, err := opts.writeAndroidLog(work)
+		if err != nil {
+			return res, err
+		}
+		srcs = append(srcs, files...)
 	}
 
 	if opts.Checked && !opts.Stack {

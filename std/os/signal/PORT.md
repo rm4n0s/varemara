@@ -2,11 +2,12 @@
 
 Source: Go 1.27.3, `reference/go/src/os/signal` (`doc.go`, `signal.go`, `signal_unix.go`, and the tests `signal_test.go`, `signal_linux_test.go`, `example_test.go` and `example_unix_test.go`), BSD 3-Clause, see `third_party/go/LICENSE`. Go's `runtime/signal_unix.go`, `runtime/sigqueue.go` and `runtime/sigtab_linux_generic.go` are read for the method (how a handler hands a signal to a thread, which signals a program may ask for, what `Stop` waits for) and are **not ported**: the method is written anew for the layer of this library, and `NOTICE` says so.
 
-The package relays incoming signals to channels, as Go's does: `Notify`, `Stop`, `Reset`, `Ignore` and `Ignored`, with Go's documentation. It is there for Linux (the layer of system calls and the layer of the C library; on x86-64 and on arm64; step 35.3 gives Android its calls). `NotifyContext` is `NotifyCancel` (SPEC P33, QUESTIONS 428). The numbers of the signals are constants of `os` (`os.SIGHUP`, `os.SIGUSR1`, ... the names and values of the signals of Go's `syscall` for Linux, and `os.Signal` for their type), which `std/os/PORT.md` and `std/README.md` say too.
+The package relays incoming signals to channels, as Go's does: `Notify`, `Stop`, `Reset`, `Ignore` and `Ignored`, with Go's documentation. It is there for Linux (the layer of system calls and the layer of the C library; on x86-64 and on arm64) and for Android, over its C library (step 35.3). `NotifyContext` is `NotifyCancel` (SPEC P33, QUESTIONS 428). The numbers of the signals are constants of `os` (`os.SIGHUP`, `os.SIGUSR1`, ... the names and values of the signals of Go's `syscall` for Linux, and `os.Signal` for their type), which `std/os/PORT.md` and `std/README.md` say too.
 
 `go run ./cmd/portcheck os/signal` and `go run ./cmd/portcheck -outcomes os/signal` print nothing for this package.
 
 The files have Go's names (ending in `.vare`): `doc.vare` for `doc.go`, `signal.vare`, `signal_unix.vare`, which is for Windows too (Go's `signal_unix.go` is as well). `signal_plan9.go` is Plan 9's. The layer is in `std/runtime`: `signal_hosted.vare` (what both layers share), `signal_sys_linux.vare` (the system calls `rt_sigprocmask` and `eventfd2`), `signal_rt_sys_linux.vare` (`rt_sigaction`, with the function that a handler returns to in `signal_sys_linux_amd64.s`) and `signal_rt_sys_linux_riscv64.vare` (the same for RISC-V, whose kernel has that function itself), `signal_libc.vare` (`pthread_sigmask`) and `signal_libc_linux.vare` (`sigaction`, whose structure each C library has its own way, and `eventfd`); the numbers are in `consts_linux.vare`.
+Android uses the signal layout in `std/runtime/signal_libc_android.vare`.
 
 ## The handler
 
@@ -89,6 +90,8 @@ The functions that reach the system are unexported (Go's `enableSignal`, `disabl
 Nothing: the package has no loop over bytes or numbers whose work a vector would do. The signals of a burst are bits of three words, taken with three exchanges, and the loops over the 65 numbers of signals (for Notify and Reset without signals, and the scan for the next bit) are tests of single bits. Go has no assembly for the package (`sig.s` is an empty file that lets the package declare functions without bodies).
 
 ## Tests
+
+The tests do not run where the emulator of Android translates a program for arm64 (`VAREMARA_EMULATOR` is `android-translator`): SIGABRT ends the program there, also when it has a handler, the signal 36 does not arrive, and with both left out a run stood still.
 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|

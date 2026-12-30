@@ -14,6 +14,7 @@ import (
 type Runner struct {
 	Command []string // what stands in front of the program and its arguments; nil when the program starts itself
 	Env     []string // the variables that the command needs besides those of the compiler
+	device  bool     // the program runs on a device of Android, which has other files (With)
 
 	// opens adds directories to what the command opens for a module of WebAssembly;
 	// nil for a program that opens files itself.
@@ -52,7 +53,7 @@ const emulatorVariable = "VAREMARA_EMULATOR"
 
 // FindRunner returns what starts the program of the build: command, the one of
 // -exec, whose words have spaces between them; else nothing for the machine of
-// the compiler; else an emulator, or what runs a module of WebAssembly, which
+// the compiler; else a device for Android (NoDevice or AdbFailed), an emulator, or what runs a module of WebAssembly, which
 // look finds as exec.LookPath does. It fails with the tag NoRunner when there is
 // none, and with UnknownTarget.
 func (o *Options) FindRunner(command string, look func(string) (string, error)) (Runner, error) {
@@ -67,6 +68,9 @@ func (o *Options) FindRunner(command string, look func(string) (string, error)) 
 	if target.ofHost() && (name == hostTarget() || target.Processor == "amd64") {
 		// A Mac with an arm64 processor starts a program for x86-64 with Rosetta by itself.
 		return Runner{}, nil
+	}
+	if target.System == systemAndroid {
+		return o.deviceRunner(target, look)
 	}
 	if name == TargetWasi {
 		if r, ok := wasiRunner(look); ok {

@@ -7,7 +7,6 @@
 package filepath
 
 import (
-	"internal/filepathlite"
 	"mem"
 	"os"
 	"strings"
@@ -349,14 +348,10 @@ func globWithLimit(pattern string, matches *matchList) bool {
 		}
 
 		dir, file := Split(pattern)
+		// Only a bare Windows drive allocates a string. It has no
+		// pattern after its volume name.
 		volumeLen := 0
-		if windows {
-			// Only a bare drive produces a new string, and it has no
-			// pattern after its volume name.
-			volumeLen, dir, made = cleanGlobPathWindows(dir)
-		} else {
-			dir = cleanGlobPath(dir)
-		}
+		volumeLen, dir, made = cleanGlobPath(dir)
 		if !hasMeta(dir[volumeLen:]) {
 			if !glob(dir, file, matches) {
 				return false
@@ -384,41 +379,6 @@ func globWithLimit(pattern string, matches *matchList) bool {
 		*matches = next
 	}
 	return true
-}
-
-// cleanGlobPath prepares path for glob matching.
-func cleanGlobPath(path string) string {
-	switch path {
-	case "":
-		return "."
-	case separator:
-		// do nothing to the path
-		return path
-	default:
-		return path[0 : len(path)-1] // chop off trailing separator
-	}
-}
-
-// cleanGlobPathWindows is windows version of cleanGlobPath. C: becomes C:., which is
-// new memory of context.allocator, made, which the caller frees; every other path is a
-// part of path.
-func cleanGlobPathWindows(path string) (prefixLen int, cleaned, made string) {
-	vollen := filepathlite.VolumeNameLen(path)
-	switch {
-	case path == "":
-		return 0, ".", ""
-	case vollen+1 == len(path) && os.IsPathSeparator(path[len(path)-1]): // /, \, C:\ and C:/
-		// do nothing to the path
-		return vollen + 1, path, ""
-	case vollen == len(path) && len(path) == 2: // C:
-		made = strings.Concat(context.allocator, path, ".") // convert C: into C:.
-		return vollen, made, made                           //vare:vet-ignore ownership both are the one block, which the third is there to free
-	default:
-		if vollen >= len(path) {
-			vollen = len(path) - 1
-		}
-		return vollen, path[0 : len(path)-1], "" // chop off trailing separator
-	}
 }
 
 // glob searches for files matching pattern in the directory dir

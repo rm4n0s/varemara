@@ -99,5 +99,5 @@ func TestStamp(t *testing.T) {
 }
 
 func wantNativeTargets() string {
-	return "linux/amd64, linux/arm64, darwin/arm64, windows/amd64, linux/riscv64, freestanding/amd64"
+	return "linux/amd64, linux/arm64, android/arm64, darwin/arm64, windows/amd64, linux/riscv64, freestanding/amd64"
 }

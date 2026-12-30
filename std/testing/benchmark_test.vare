@@ -203,3 +203,78 @@ func TestCounter(t *T) {
 	}
 	free(d)
 }
+
+// TestBenchmarkClock checks accounting across pauses without assuming an elapsed duration.
+func TestBenchmarkClock(t *T) {
+	for _, tc := range []struct {
+		arg      string
+		count    int
+		duration int64
+	}{
+		{"23x", 23, 0},
+		{"450", 0, 450},
+		{"", 0, 0},
+	} {
+		var state benchState
+		state.setTime(tc.arg)
+		if state.count != tc.count || state.time != tc.duration {
+			t.Errorf("setTime(%q) gave %d iterations and %d ns", tc.arg, state.count, state.time)
+		}
+	}
+	var state benchState
+	b := B{state: &state}
+	b.SetBytes(32)
+	b.ReportAllocs()
+	b.StartTimer()
+	state.counts.blocks = 1
+	state.counts.total = 32
+	b.StartTimer()
+	b.StopTimer()
+	state.counts.blocks = 3
+	b.StopTimer()
+	if b.netAllocs != 1 || b.netBytes != 32 || b.bytes != 32 || !b.showAllocResult {
+		t.Fatal("paused work changed benchmark accounting")
+	}
+	b.ResetTimer()
+	if b.timerOn || b.netAllocs != 0 || b.netBytes != 0 || b.duration != 0 {
+		t.Fatal("reset failed while paused")
+	}
+	b.StartTimer()
+	state.counts.blocks = 4
+	b.ResetTimer()
+	state.counts.blocks = 6
+	b.StopTimer()
+	if b.netAllocs != 2 || b.netBytes != 0 {
+		t.Fatal("reset did not move the allocation baseline")
+	}
+}
+
+func TestBenchmarkStatus(t *T) {
+	var b B
+	b.t.name = "BenchmarkExample"
+	if b.Failed() || b.Name() != "BenchmarkExample" {
+		t.Fatal("wrong initial benchmark status")
+	}
+	b.Fail()
+	if !b.Failed() {
+		t.Fatal("Fail did not mark the benchmark as failed")
+	}
+}
+
+func TestBenchmarkMetrics(t *T) {
+	for _, tc := range []struct {
+		result        benchResult
+		speed         float64
+		allocs, bytes int64
+	}{
+		{benchResult{}, 0, 0, 0},
+		{benchResult{0, 1e9, 1000000, 5, 65}, 0, 0, 0},
+		{benchResult{2, 0, 1000000, 5, 65}, 0, 2, 32},
+		{benchResult{2, 1e9, 1000000, 5, 65}, 2, 2, 32},
+	} {
+		r := tc.result
+		if r.mbPerSec() != tc.speed || r.allocsPerOp() != tc.allocs || r.allocedBytesPerOp() != tc.bytes {
+			t.Errorf("incorrect per-operation metrics for %v", r)
+		}
+	}
+}

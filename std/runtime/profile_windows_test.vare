@@ -1,0 +1,18 @@
+package runtime_test
+
+import (
+	"runtime"
+	"testing"
+	"unsafe"
+)
+
+//vare:export vr_test_profile_handler
+func handler(sig int32, info, ucontext unsafe.Pointer) {
+	runtime.ProfileNote(ucontext)
+}
+
+func TestProfileWithoutFrames(t *testing.T) {
+	if e := runtime.ProfileStart(100, unsafe.FuncAddr(handler), 4096); e != runtime.ProfileNoFrames {
+		t.Errorf("ProfileStart = %d, want ProfileNoFrames", e)
+	}
+}

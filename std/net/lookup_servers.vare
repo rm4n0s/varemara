@@ -1,0 +1,16 @@
+//vare:build !android
+
+package net
+
+import "internal/dnsmessage"
+
+// asksSystem reports whether the names of hosts are asked of the system, as on
+// Android (lookup_android.vare): here the servers of /etc/resolv.conf are asked.
+func (r *Resolver) asksSystem() bool { return false }
+
+// systemIPs is not called here: asksSystem says no.
+//
+// vet:borrow name
+func systemIPs(only byte, name string) (addrs [dynamic]IPAddr, cname dnsmessage.Name) cant {
+	return nil, dnsmessage.Name{}
+}

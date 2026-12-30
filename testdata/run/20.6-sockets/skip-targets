@@ -1,1 +1,2 @@
 windows: Windows has no datagrams between names of files
+android: the system refuses a socket with the name of a file to a program of adb shell; the tests of net run there, with sockets that have no file

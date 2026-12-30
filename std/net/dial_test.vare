@@ -292,7 +292,7 @@ func TestOpenErrors(t *testing.T) {
 	}
 	// Broadcasting is not for TCP. The systems report different errors.
 	wide := endpoint{IP: IPv4(255, 255, 255, 255), Port: 9}
-	if err := open(request{net: network{"tcp4", kindTCP, '4'}, raddr: &wide}); err == nil || err.Tag != tcpBroadcastError {
+	if err := open(request{net: network{"tcp4", kindTCP, '4'}, raddr: &wide}); err == nil || !err.HasRoute(tcpBroadcastOpen) {
 		t.Error(err)
 	} else if e, ok := err.Int("errno"); !ok || e != int64(tcpBroadcastErrno) {
 		t.Errorf("connect broadcast: errno %d, want %d", e, tcpBroadcastErrno)
@@ -303,7 +303,7 @@ func TestOpenErrors(t *testing.T) {
 	if _, err := one.dialOne(network{"tcp4", kindTCP, '4'}, nil, &nobody, "", time.Time{}, context.allocator); err == nil || !err.HasRoute(Dialer.dialOne->Dialer.dialTCP->openSocket.Refused) {
 		t.Error(err)
 	}
-	if _, err := Dial("tcp4", "255.255.255.255:9"); err == nil || err.Tag != tcpBroadcastError {
+	if _, err := Dial("tcp4", "255.255.255.255:9"); err == nil || !err.HasRoute(tcpBroadcastDial) {
 		t.Error(err)
 	}
 }

@@ -85,7 +85,8 @@ func reproPrograms(t *testing.T, arch string, places []place) map[string][]strin
 		t.Fatal(err)
 	}
 	for _, e := range examples {
-		if dir := filepath.Join(examplesDir, e.Name()); e.IsDir() && !testutil.IsPage(dir) {
+		dir := filepath.Join(examplesDir, e.Name())
+		if _, err := os.Stat(filepath.Join(dir, "run.sh")); e.IsDir() && !testutil.IsPage(dir) && (err == nil || testutil.IsProgram(t, dir)) {
 			dirs["example-"+e.Name()] = dir
 		}
 	}

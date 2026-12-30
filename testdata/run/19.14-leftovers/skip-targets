@@ -1,1 +1,2 @@
 windows: it prints paths and links of Unix
+android: the system refuses a hard link to a program of adb shell; the tests of os run there

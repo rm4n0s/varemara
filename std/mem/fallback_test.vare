@@ -1,0 +1,36 @@
+package mem_test
+
+import (
+	"mem"
+	"testing"
+)
+
+func TestFallbackGrowth(t *testing.T) {
+	for _, backing := range []mem.Allocator{nil, context.allocator} {
+		var buf [32]byte
+		f := mem.NewStackFallback(buf[:], backing)
+		a := f.Allocator()
+		p := a.Alloc(16, 1)
+		if p == nil {
+			t.Fatal("buffer allocation failed")
+		}
+		*(*byte)(p) = 42
+		q := a.Resize(p, 16, 64, 1)
+		if (q == nil) != (backing == nil) {
+			t.Fatal("unexpected fallback result")
+		}
+		if q != nil {
+			p = q
+		}
+		if *(*byte)(p) != 42 {
+			t.Errorf("resize lost the existing byte")
+		}
+		a.Free(p)
+		a.FreeAll()
+		p = a.Alloc(32, 1)
+		if p == nil {
+			t.Fatal("FreeAll did not restore the buffer")
+		}
+		a.Free(p)
+	}
+}

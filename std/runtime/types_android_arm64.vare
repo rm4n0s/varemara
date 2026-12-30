@@ -1,0 +1,24 @@
+package runtime
+
+// The structures that Android's C library fills in differently on each processor
+// (SPEC §16.6). types_linux.vare and types_linux_arm64.vare have the others.
+
+// stat_t is struct stat, as the kernel fills it in on arm64.
+type stat_t struct {
+	dev     uint64
+	ino     uint64
+	mode    uint32
+	nlink   uint32
+	uid     uint32
+	gid     uint32
+	rdev    uint64
+	_       uint64
+	size    int64
+	blksize int32
+	_       int32
+	blocks  int64
+	atime   timespec
+	mtime   timespec
+	ctime   timespec
+	_       [2]uint32
+}

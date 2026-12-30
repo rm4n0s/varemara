@@ -63,6 +63,10 @@ The texts of errors are constant in Varemara (SPEC §9.2). Where Go's text has a
 | `NotAuthorizedToSign`, `Expired`, `CANotAuthorizedForThisName`, `TooManyIntermediates`, `IncompatibleUsage`, `NameMismatch`, `NoValidChains`, `UnhandledCriticalExtension` | the reasons of `CertificateInvalidError`: tags of the same names |
 | `NameConstraintsWithoutSANs`, `UnconstrainedName`, `TooManyConstraints`, `CANotAuthorizedForExtKeyUsage` | reasons that Go 1.27.3 no longer returns |
 
+On Android (step 35.3) the roots come from the directories that `root_linux.go` adds there, `/system/etc/security/cacerts` and `/data/misc/keychain/certs-added`; the lists for it are in `root_android.vare`, where Go has an `init` that appends them. The certificates that Android 14 and later keep in `/apex/com.android.conscrypt/cacerts` are not read, as in Go: the directory of the system is there too.
+
+The roots of other systems (`root_bsd.go`, `root_darwin.go`, `root_windows.go` and the rest) and the verifier of a platform are not ported.
+
 ## System trust on macOS
 
 `SystemCertPool` represents the system trust settings. `Verify` uses the Security and CoreFoundation frameworks to build and check a chain for that pool. With `SSL_CERT_FILE` or `SSL_CERT_DIR` set, it uses the configured certificate files. Explicit roots added to a system pool are tried if the system rejects the chain. Callers still set the verification time, server name and key usages through `VerifyOptions`.

@@ -1,0 +1,13 @@
+//vare:build !android
+
+package time
+
+// zoneDatabase is where the tests find the time zones of the system.
+const zoneDatabase = "/usr/share/zoneinfo"
+
+// The bounds of TestZoneBounds behind the last change of the clocks that
+// the database names, 2037: the rule for the time after it starts anew with a year.
+const (
+	winterOf2037 = 2145916800
+	winterOf2038 = 2177452800
+)

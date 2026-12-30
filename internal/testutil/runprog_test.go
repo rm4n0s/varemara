@@ -995,3 +995,132 @@ func written(list []Variant) string {
 	}
 	return strings.Join(all, "; ")
 }
+
+// TestAndroidVariants: which ways there are to build a test program for Android, with
+// an NDK and with a device that a program in the place of adb has.
+// covers: VR-3465
+func TestAndroidVariants(t *testing.T) {
+	names := func() string {
+		var list []string
+		for _, v := range AndroidVariants(t) {
+			name := v.Name
+			if v.BuildOnly {
+				name += " (build)"
+			}
+			list = append(list, name)
+		}
+		return strings.Join(list, ", ")
+	}
+	dir := t.TempDir()
+	tool := func(name, text string) {
+		if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(name, []byte("#!/bin/sh\n"+text+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", dir+"/tools:/bin:/usr/bin")
+	t.Setenv("ANDROID_SERIAL", "")
+	t.Setenv(build.SDKVariable, "")
+	t.Setenv(build.NDKVariable, "")
+	// Not the server that somebody uses: nothing listens there.
+	t.Setenv("ANDROID_ADB_SERVER_PORT", "1")
+	if got := names(); got != "" {
+		t.Errorf("without an NDK: %s", got)
+	}
+	ndk := filepath.Join(dir, "ndk")
+	tool(filepath.Join(ndk, "toolchains/llvm/prebuilt/x/bin/clang"), "exit 0")
+	for _, triple := range []string{"aarch64-linux-android", "x86_64-linux-android"} {
+		if err := os.MkdirAll(filepath.Join(ndk, "toolchains/llvm/prebuilt/x/sysroot/usr/lib", triple, "28"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv(build.NDKVariable, ndk)
+	tool(filepath.Join(dir, "tools/qemu-aarch64-static"), "exit 0")
+	adb := func(devices, answer string) {
+		tool(filepath.Join(dir, "tools/adb"), "case $1 in\ndevices) echo 'List of devices attached'; printf '"+devices+"' ;;\nkill-server) touch "+dir+"/killed ;;\n*) printf '"+answer+"' ;;\nesac")
+	}
+	adb("", "")
+	if got := names(); got != "android-static, android-arm64 (build)" {
+		t.Errorf("without a device: %s", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "killed")); err != nil {
+		t.Errorf("the server of adb that the search started runs on: %v", err)
+	}
+	adb("phone\\tdevice\\n", "arm64-v8a\\n35\\n")
+	if got := names(); got != "android-static, android-arm64, native-android-arm64" {
+		t.Errorf("with a phone: %s", got)
+	}
+	adb("emulator\\tdevice\\n", "x86_64,arm64-v8a\\n37\\n")
+	if got := names(); got != "android-static, android-arm64, android-amd64" {
+		t.Errorf("with the emulator: %s", got)
+	}
+
+	// A program that asks for a feature that the processor of the device has not.
+	list := AndroidVariants(t)
+	const lacks = "this program needs a processor with avx2"
+	for _, tt := range []struct {
+		v      Variant
+		exit   int
+		stderr string
+		want   string
+	}{
+		{list[2], 2, lacks + "\n", "on the device: " + lacks},
+		{list[2], 0, lacks + "\n", ""},
+		{list[2], 2, "panic: no\n", ""},
+		{list[0], 2, lacks + "\n", ""},
+		{Variant{}, 2, lacks + "\n", ""},
+	} {
+		if got := deviceLacks(tt.v, Outcome{Exit: tt.exit, Stderr: []byte(tt.stderr)}); got != tt.want {
+			t.Errorf("%s, exit code %d, %q: %q, want %q", tt.v.Name, tt.exit, tt.stderr, got, tt.want)
+		}
+	}
+
+	if list[0].Translated() || !list[1].Translated() || list[2].Translated() {
+		t.Errorf("the emulator translates the programs of %s: %t, %s: %t, %s: %t", list[0].Name, list[0].Translated(), list[1].Name, list[1].Translated(), list[2].Name, list[2].Translated())
+	}
+
+	// Each program is for one of the two when there is no device.
+	for _, tt := range []struct {
+		source, file string
+		static       bool
+	}{
+		{"package main\n\nimport \"fmt\"\n\nfunc main() { fmt.Println(\"os\") }\n", "", true},
+		{"package main\n\nimport \"os\"\n\nfunc main() { os.Exit(0) }\n", "", false},
+		{"package main\n\nimport (\n\t\"fmt\"\n\tclock \"time\"\n)\n\nfunc main() { fmt.Println(clock.Now()) }\n", "", false},
+		{"package main\n\nfunc main() {}\n", tsanFile, false},
+	} {
+		program := t.TempDir()
+		tool(filepath.Join(program, "main.vare"), "")
+		if err := os.WriteFile(filepath.Join(program, "main.vare"), []byte(tt.source), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if tt.file != "" {
+			tool(filepath.Join(program, tt.file), "")
+		}
+		if static, other := (Variant{Static: true}).For(program), (Variant{NotStatic: true}).For(program); static != tt.static || other == tt.static {
+			t.Errorf("%q: linked statically %v, on the device alone %v", tt.source, static, other)
+		}
+	}
+}
+
+// TestVariantTable checks host and cross builds even on machines without their tools.
+// covers: VR-3472
+func TestVariantTable(t *testing.T) {
+	for _, cc := range []string{"gcc", "clang"} {
+		host := hostParts{native: true, ccs: []string{cc}, avx2: true, threads: cc}
+		inTable(t, host.variants())
+	}
+	inTable(t, NativeWindows(Variant{Target: windowsTarget, Flags: []string{"-backend", "c"}}))
+	inTable(t, []Variant{
+		androidVariant("android/arm64", nil),
+		androidVariant("android/amd64", nil),
+		{Name: "native-android-arm64", Native: true, Target: "android/arm64"},
+		{Name: staticName, Target: "android/arm64", Static: true},
+		{Name: "wasm", Target: build.TargetWasi},
+		{Name: "clang-amd64", Target: intelMac},
+		{Name: "native-libc-arm64", Target: arm64Target},
+		{Name: "native-riscv64", Target: riscv64Target, Native: true},
+	})
+}

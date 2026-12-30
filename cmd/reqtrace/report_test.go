@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/rm4n0s/varemara/internal/variant"
 )
 
 const traceData = "testdata/trace"
@@ -50,6 +52,10 @@ func TestReport(t *testing.T) {
 				"  and for arm64 alone: 2\n" +
 				"  and for riscv64 alone: 0\n" +
 				"  and for Windows alone: 0\n" +
+				"on linux/amd64: 5 have a test that passed there\n" +
+				"on linux/arm64: 2 have a test that passed there\n" +
+				"on android/arm64: 2 have a test that passed there\n" +
+				"on linux/riscv64: 3 have a test that passed there\n" +
 				"VL-0001 (§17.1) native-arm64: no test that passed, and not in the list of open ones\n" +
 				"VR-0001 (§4) native-riscv64: no test that passed, and not in the list of open ones\n" +
 				"VR-0002 (§4) native: no test that passed, and not in the list of open ones\n" +
@@ -78,7 +84,11 @@ func TestReport(t *testing.T) {
 				"open (OPEN): 5: 1 of the front end, 2 native, 2 C\n" +
 				"  and for arm64 alone: 3\n" +
 				"  and for riscv64 alone: 2\n" +
-				"  and for Windows alone: 0\n",
+				"  and for Windows alone: 0\n" +
+				"on linux/amd64: 5 have a test that passed there\n" +
+				"on linux/arm64: 2 have a test that passed there\n" +
+				"on android/arm64: 2 have a test that passed there\n" +
+				"on linux/riscv64: 3 have a test that passed there\n",
 		},
 	}
 	for _, tt := range tests {
@@ -102,15 +112,16 @@ func TestReport(t *testing.T) {
 				return
 			}
 			for _, row := range []string{
+				"| Rule | § | Need | Front end | Native | arm64 | riscv64 | Windows | C | linux/amd64 | linux/arm64 | android/arm64 | linux/riscv64 |\n",
 				"| VL-0001 | 17.1 | both |  | `std/strings` | **none** | as native |  | `std/strings` |",
-				"| VR-0001 | 4 | both |  | `testdata/run/a` | `testdata/run/a`, open: needs a tool | **none** |  | `testdata/run/a` |",
+				"| VR-0001 | 4 | both |  | `testdata/run/a` | `testdata/run/a`, open: needs a tool | **none** |  | `testdata/run/a` | 1 | 1 | 1 |  |\n",
 				"| VR-0002 | 4 | both |  | **none** | as native | as native |  | `testdata/run/b` |",
 				"| VR-0006 | 16.4 | native |  | `internal/native.TestX`, `internal/native/arm64.TestR` | **none** | **none** |  |  |",
 				"| VR-0007 | 16.5 | c |  |  |  |  |  | `internal/cgen.TestY` |",
 				"| VR-0009 | 5 | both | withdrawn 0.11.0 | | | | | |",
 				"| VR-0010 | 25 | front | `tools/fmt.TestFmt` |  |  |  |  |  |",
 				"| VR-0011 | 9 | both |  | `testdata/vtest/v.TestV` | as native | as native |  | **none** |",
-				"| VR-0012 | 4 | both |  | `testdata/run/d` | open: needs a tool | as native |  | `testdata/run/d` |",
+				"| VR-0012 | 4 | both |  | `testdata/run/d` | open: needs a tool | as native |  | `testdata/run/d` | 1 |  |  | 1 |\n",
 				"| VR-0013 | 4 | front | `testdata/errors/m` |  |  |  |  |  |",
 				"| VR-0014 | 4 | front | `internal/e2e.TestW`, `testdata/errors/f.vare` |  |  |  |  |  |",
 				"| VR-0016 | 22.11 | c |  |  |  |  |  | `internal/e2e.TestW` |",
@@ -142,7 +153,11 @@ func TestWindowsTrace(t *testing.T) {
 		"TestRun/programs/w/native-windows": "pass",
 		"TestRun/programs/l/native":         "pass",
 	}}
-	tr := makeTrace(rules, units, res, nil)
+	variants, err := variant.Read(filepath.Join(traceData, "root", filepath.FromSlash(variant.File)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := makeTrace(rules, units, res, nil, variants)
 	var out bytes.Buffer
 	ok, err := tr.write(&out, "open.tsv")
 	if err != nil {
@@ -208,12 +223,54 @@ func TestCoveredFor(t *testing.T) {
 		{"a test of the assembler counts for the front end too", unit{pkg: "internal/obj", test: "TestELF", backend: needNative, front: true}, "front native"},
 		{"not when it was skipped", unit{pkg: "internal/obj", test: "TestMachO", backend: needNative, front: true}, ""},
 	}
+	variants, err := variant.Read(filepath.Join(traceData, "root", filepath.FromSlash(variant.File)))
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := strings.Join(coveredFor(tt.u, res), " "); got != tt.want {
+			if got := strings.Join(coveredFor(tt.u, res, variants), " "); got != tt.want {
 				t.Errorf("coveredFor = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+// TestRanOn: on which targets a test passed, by its variants.
+// covers: VR-3472
+func TestRanOn(t *testing.T) {
+	variants, err := variant.Read(filepath.Join(traceData, "root", filepath.FromSlash(variant.File)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := results{"internal/e2e": {
+		"TestRun/programs/p/native":           "pass",
+		"TestRun/programs/p/gcc":              "fail",
+		"TestRun/programs/p/native-arm64":     "pass",
+		"TestRun/programs/p/android-static":   "skip",
+		"TestRun/programs/q/android-static":   "pass",
+		"TestRun/programs/q/unknown":          "pass",
+		"TestRun/programs/r/android-static/a": "pass",
+		"TestRun/programs/r/android-static/b": "fail",
+		"TestRun/programs/s/android-static/a": "pass",
+		"TestRun/programs/s/android-static/b": "skip",
+		"TestX":                               "pass",
+	}}
+	for _, tt := range []struct {
+		name string
+		u    unit
+		want string
+	}{
+		{"one that passed, one that failed, one that was skipped", unit{pkg: "internal/e2e", test: "TestRun/programs/p/", native: true}, "linux/arm64"},
+		{"without the native backend", unit{pkg: "internal/e2e", test: "TestRun/programs/p/"}, ""},
+		{"a failing subtest disqualifies its variant", unit{pkg: "internal/e2e", test: "TestRun/programs/r/"}, ""},
+		{"a skipped subtest leaves a pass intact", unit{pkg: "internal/e2e", test: "TestRun/programs/s/"}, "android/arm64"},
+		{"a variant that is not in the table", unit{pkg: "internal/e2e", test: "TestRun/programs/q/"}, "android/arm64"},
+		{"a Go test", unit{pkg: "internal/e2e", test: "TestX", backend: needC}, ""},
+	} {
+		if got := strings.Join(ranOn(tt.u, res, variants), " "); got != tt.want {
+			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)
+		}
 	}
 }
 

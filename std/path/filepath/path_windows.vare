@@ -2,13 +2,15 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 //
-// Ported to Varemara from Go 1.27.3, src/path/filepath/path_windows.go and
+// Ported to Varemara from Go 1.27.3, src/path/filepath/path_windows.go,
+// src/path/filepath/match.go and
 // src/path/filepath/symlink_windows.go.
 
 package filepath
 
 import (
 	"internal/errno"
+	"internal/filepathlite"
 	"mem"
 	"os"
 	"runtime"
@@ -301,4 +303,25 @@ func normalized(path string, a mem.Allocator) string cant {
 	clean := Clean(path)
 	defer strings.Free(clean)
 	return try toNorm(clean, func(p string) string cant { return try normBase(p) }, a)
+}
+
+// cleanGlobPath returns the volume prefix length and the directory for glob.
+// For a bare drive like C: it allocates C:. and returns that block as made.
+func cleanGlobPath(path string) (prefixLen int, cleaned, made string) {
+	vollen := filepathlite.VolumeNameLen(path)
+	switch {
+	case path == "":
+		return 0, ".", ""
+	case vollen+1 == len(path) && os.IsPathSeparator(path[len(path)-1]): // /, \, C:\ and C:/
+		// do nothing to the path
+		return vollen + 1, path, ""
+	case vollen == len(path) && len(path) == 2: // C:
+		made = strings.Concat(context.allocator, path, ".") // convert C: into C:.
+		return vollen, made, made                           //vare:vet-ignore ownership both are the one block, which the third is there to free
+	default:
+		if vollen >= len(path) {
+			vollen = len(path) - 1
+		}
+		return vollen, path[0 : len(path)-1], "" // chop off trailing separator
+	}
 }

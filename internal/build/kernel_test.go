@@ -39,6 +39,20 @@ var kernelStructs = []struct {
 	{"Iovec", "struct iovec", "Base=iov_base Len=iov_len"},
 	{"Msghdr", "struct msghdr", "Name=msg_name Namelen=msg_namelen Iov=msg_iov Iovlen=msg_iovlen Control=msg_control Controllen=msg_controllen Flags=msg_flags"},
 	{"ifreq", "struct ifreq", "name=ifr_name index=ifr_ifindex"},
+	{"libcAction", "struct sigaction", "handler=sa_handler mask=sa_mask flags=sa_flags restorer=sa_restorer"},
+	{"stat_t", "struct stat", "dev=st_dev ino=st_ino nlink=st_nlink mode=st_mode uid=st_uid gid=st_gid rdev=st_rdev size=st_size blksize=st_blksize blocks=st_blocks " +
+		"atime=st_atim mtime=st_mtim ctime=st_ctim"},
+	{"addrinfo", "struct addrinfo", "flags=ai_flags family=ai_family socktype=ai_socktype protocol=ai_protocol addrlen=ai_addrlen canonname=ai_canonname addr=ai_addr next=ai_next"},
+}
+
+// structsOf are the structs of kernelStructs that not every target has: those of a
+// layer, and of a system.
+var structsOf = map[string]func(Target) bool{
+	"libcAction": func(t Target) bool { return t.Layer == LayerLibc },
+	"stat_t":     func(t Target) bool { return t.System == systemAndroid },
+	"addrinfo":   func(t Target) bool { return t.System == systemAndroid },
+	"statxTime":  func(t Target) bool { return t.System != systemAndroid },
+	"statx":      func(t Target) bool { return t.System != systemAndroid },
 }
 
 // kernelConsts are the numbers of the runtime for Linux whose names in C do not
@@ -100,9 +114,8 @@ var processorConsts = map[string]map[string]string{
 	},
 }
 
-// layerConsts are the ones of kernelConsts that only the layer of system calls
-// has.
-var layerConsts = []string{"mremapMayMove", "futexWaitPrivate", "futexWakePrivate"}
+// layerConsts are the ones of kernelConsts that only one layer has.
+var layerConsts = map[string]string{"mremapMayMove": LayerSys, "futexWaitPrivate": LayerSys, "futexWakePrivate": LayerSys, "scPageSize": LayerLibc}
 
 // ownConsts are the constants of the files of numbers that C does not have.
 var ownConsts = []string{"SignalCount", "signalNotifiable", "signalDropped", "signalStays", "profileStays"}
@@ -117,7 +130,7 @@ var systemCall = regexp.MustCompile(`(?m)^\t(SYS_\w+) += (\d+)$`)
 // The headers of the C library, and those of the kernel: some of their names are
 // the same and cannot be in one program, and O_LARGEFILE is 0 in the first.
 const (
-	headersOfC = "#define _GNU_SOURCE\n#include <dirent.h>\n#include <errno.h>\n#include <fcntl.h>\n#include <linux/futex.h>\n#include <net/if.h>\n#include <netinet/in.h>\n" +
+	headersOfC = "#define _GNU_SOURCE\n#include <dirent.h>\n#include <errno.h>\n#include <fcntl.h>\n#include <linux/futex.h>\n#include <net/if.h>\n#include <netdb.h>\n#include <netinet/in.h>\n" +
 		"#include <netinet/tcp.h>\n#include <poll.h>\n#include <signal.h>\n#include <stddef.h>\n#include <stdint.h>\n#include <stdio.h>\n#include <sys/auxv.h>\n#include <sys/ioctl.h>\n#include <sys/mman.h>\n" +
 		"#include <sys/random.h>\n#include <sys/resource.h>\n#include <sys/socket.h>\n#include <sys/stat.h>\n#include <sys/syscall.h>\n#include <sys/time.h>\n" +
 		"#include <sys/uio.h>\n#include <sys/un.h>\n#include <sys/utsname.h>\n#include <sys/wait.h>\n#include <time.h>\n#include <ucontext.h>\n#include <unistd.h>\n" +
@@ -131,15 +144,33 @@ const (
 // the ones of the layer of system calls, and the size of each struct with the
 // place of each field. For arm64 it needs a cross compiler or a sysroot, as the
 // test programs do (testutil.CrossVariants), and the emulator, and for RISC-V a cross
-// compiler and its emulator.
+// compiler and its emulator. The Android cases need the NDK.
 func TestKernelNumbers(t *testing.T) {
 	t.Run("amd64", func(t *testing.T) {
 		cc, err := FindCC("")
 		if err != nil {
 			t.Skip("no C compiler is installed: gcc or clang is needed to read the headers")
 		}
-		kernelNumbers(t, Compiler{Path: cc}, targetOf("linux/amd64", LayerSys), Runner{})
+		for _, layer := range []string{LayerSys, LayerLibc} {
+			t.Run(layer, func(t *testing.T) { kernelNumbers(t, Compiler{Path: cc}, targetOf("linux/amd64", layer), Runner{}) })
+		}
 	})
+	// Android's C library, inside a program that this machine starts.
+	for _, name := range []string{"android/amd64", "android/arm64"} {
+		t.Run(name, func(t *testing.T) {
+			target := targetOf(name, "")
+			cc, err := (&Options{Target: name}).compiler(target)
+			if err != nil {
+				t.Skip(err)
+			}
+			cc.Args = append(cc.Args, "-static")
+			runner, err := (&Options{Target: "linux/" + target.Processor}).FindRunner("", exec.LookPath)
+			if err != nil {
+				t.Skip(err)
+			}
+			kernelNumbers(t, cc, target, runner)
+		})
+	}
 	t.Run("arm64", func(t *testing.T) {
 		opts := Options{Target: crossTarget, CC: os.Getenv("VAREMARA_CC_ARM64")}
 		target := targetOf(crossTarget, "")
@@ -243,7 +274,11 @@ func main() {
 		add(name, c.Val().ExactString(), inC)
 	}
 	numbers := 0
-	for _, file := range []string{"consts_linux", "consts_linux_" + target.Processor, "types_linux_" + target.Processor, "sysnum_linux_" + target.Processor} {
+	files := []string{"consts_linux", "consts_linux_" + target.Processor, "types_linux_" + target.Processor, "sysnum_linux_" + target.Processor}
+	if target.System == systemAndroid {
+		files = append(files, "consts_android")
+	}
+	for _, file := range files {
 		text, err := os.ReadFile(filepath.Join("..", "..", "std", "runtime", file+".vare"))
 		if err != nil {
 			t.Fatal(err)
@@ -268,8 +303,8 @@ func main() {
 		t.Errorf("%d numbers: the test does not find them", numbers)
 	}
 	for name := range kernelConsts {
-		if want[name] == "" && (target.Layer == LayerSys || !slices.Contains(layerConsts, name)) {
-			number(name) // of the layer of system calls
+		if layer := layerConsts[name]; want[name] == "" && (layer == "" || layer == target.Layer) {
+			number(name)
 		}
 	}
 	prog, err := lower.Lower(list, set, &diags, lower.Options{Arch: target.Processor})
@@ -279,6 +314,9 @@ func main() {
 	for _, s := range kernelStructs {
 		if s.name == "iovec" && target.Processor == "riscv64" && target.Layer == LayerSys {
 			continue // of the CPU profile, which reads memory without it there (profile_vm_sys_linux_riscv64.vare)
+		}
+		if has := structsOf[s.name]; has != nil && !has(target) {
+			continue
 		}
 		var layout *lower.Struct
 		for _, st := range prog.Types {

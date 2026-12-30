@@ -89,9 +89,9 @@ func TestMemory(t *testing.T) {
 	}
 
 	// A Location of its own, which is freed.
-	data, f := loadTzinfo("America/Los_Angeles", "/usr/share/zoneinfo")
+	data, f := loadTzinfo("America/Los_Angeles", zoneDatabase)
 	if f.kind != loadOK {
-		t.Fatalf("the test needs /usr/share/zoneinfo/America/Los_Angeles")
+		t.Fatalf("the test needs America/Los_Angeles in %s", zoneDatabase)
 	}
 	defer free(data)
 	la, err3 := LoadLocationFromTZData("Pacific", data[:])

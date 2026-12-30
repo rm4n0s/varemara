@@ -9005,9 +9005,9 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 
 ## 2026-12-27 · step 65.1 · How validation ships with the pending releases
 
-- **Question** How should the new validation milestone fit the existing version sequence and the approved M47–M49 batch?
+- **Question** How should the new validation milestone fit the existing version sequence and the pending M47–M49 releases?
 - **Chosen meanwhile** M65 is an internal milestone on the M49 branch history. Its step has its own commit and step tag. The combined tip retains v0.17.0, with no renumbering of the Mac releases. Earlier clean candidates run the focused checks from the new script by absolute path. A release runs the complete matrix on its exact tip and can resume only its own matching checkpoints. Ordinary milestones and development may also reuse successful matching results across commits. Conservative invalidation favors repeating work whenever dependencies are uncertain.
-- **If the owner chooses otherwise** Separate publication of M65 would require a version assignment, a new release boundary and a change to rule 14.
+- **If the owner chooses otherwise** Separate publication of M65 would require a version in the milestone overview, a new release boundary and a change to step 65.1.
 
 ## 1295. Optional tools for checks on Apple silicon (2026-12-28, step 50.1)
 
@@ -9046,6 +9046,81 @@ For the Linux runs use a Linux worker. On Debian with the corresponding targets,
 **The question.** Which floors should the milestone compare with when the library selects other files and CPU paths? The default Linux comparison on darwin/arm64 flags even successful tests. For example, the x86 vector paths of `encoding/base64` cannot run on arm64, and `crypto/x509` calls the Security framework on Darwin.
 
 **What I chose.** Keep the Linux measurements and direct script behavior. For the darwin/arm64 milestone, use a second table generated from three complete runs with the existing `-floor` and `-write-floors` options. Keep the same margins, upward-only rule and failure codes for both tables. This measures regressions against the same target. Linux qualification is still separate.
+
+## 2026-12-29 · step 65.1 follow-up · Coverage of internal/testsys
+
+- **Question** Which requirement should apply to the new test of `std/internal/testsys` on Apple silicon?
+- **Choice** Require 99% for all three metrics in both tables. On every non-Windows target the package has one executable statement, `return false`, and the test always calls it. Three runs each on Linux amd64 and emulated Linux arm64 measured 100% on the common implementation. The coverage script generated the same floors both times. This defines the requirement for Darwin. Its measurement still needs an Apple silicon run.
+
+## 2400. Android through C: what was tried, and on what (2026-12-24, steps 35.1 to 35.3)
+
+**The question.** No phone was attached when M35 was written (T4). The steps say "on the device"; what may stand in for it?
+
+**What I chose.**
+- **The emulator of Android's SDK, with the system image of API 37 for x86-64** that lies in the SDK (`system-images/android-37.0/google_apis/x86_64`). Android itself runs there, with its C library, its rules about system calls and its directories. It runs `android/amd64` on the processor of this machine, and `android/arm64` through its own translator of machine code (`ro.product.cpu.abilist` names both). A program that runs through the translator gets `VAREMARA_EMULATOR=android-translator`, and the entries say "translated" and never "on arm64".
+- **`android-static` under QEMU** for the code for arm64 itself (SPEC §23.5).
+- **What stays open is a phone**: `adb devices` with one attached, then `go test ./internal/e2e -run '^(TestRun|TestVaremaraTests)$' -args -android-only`, and `VAREMARA_SYSTEM_TESTS=1` for the packages that touch the system. The tests take the first device that fits, or the one that `ANDROID_SERIAL` names.
+- The emulator ended with a signal on this machine (Fedora 45, SELinux enforcing): its renderer in software makes code in memory of the heap, which SELinux forbids (`execheap`). `TCMALLOC_SKIP_SBRK=true` in front of the command makes its allocator use other memory, and no setting of the machine has to change. The command that worked: `TCMALLOC_SKIP_SBRK=true emulator -avd <name> -no-window -no-audio -no-snapshot -gpu swiftshader -memory 1536 -cores 4`.
+
+**If you choose otherwise.** Nothing in the code changes: a device is a device for the runner.
+
+## 2401. Android: a new process with fork, and not with posix_spawn (2026-12-24, step 35.1)
+
+**The question.** The layer of the C library starts a process with `posix_spawn` (step 41.4). In Android's library, `posix_spawn_file_actions_addchdir_np` came with Android 14 (API 34), and the default is API 28; and its `posix_spawn` does not say why the other program could not be started: the new process ends with 127.
+
+**What I chose.** On Android `osSpawn` is `fork`, the few calls of the new process and `execve`, with a pipe that carries the error number back, as Go's `syscall.forkExec` does. Go uses the raw system call `clone` with `CLONE_VFORK`; `fork` of the C library is the one that Android's documentation has, and it copies the tables of the memory of the process, which is slower for a program with much memory.
+
+**If you choose otherwise.** `vfork` would be a function of assembly, as natively, since the stack of the new process is the one of the old.
+
+## 2402. Android: asking for the address of a host cannot be broken off (2026-12-24, step 35.3)
+
+**The question.** `net.LookupHost` and the others stop when the token of `context.cancel` is cancelled (SPEC §17.3). On Android the names are asked of `getaddrinfo`, which waits for its answer and cannot be stopped. Go starts a goroutine for the call, leaves it when the context is cancelled, and lets it end by itself.
+
+**What I chose.** The call waits, and a cancelled token is seen when it returns: the lookup then fails with `Cancelled`. A thread that is left alone would keep memory that nobody owns, and the tests of the library count threads and memory. The service of the system gives up by itself after some seconds for each server.
+
+**If you choose otherwise.** `systemIPs` would start a thread with memory of the heap of the program, as `AfterFunc` of `time` does, and that memory would stay until the system answers.
+
+## 2403. Android: the local time zone is UTC (2026-12-24, step 35.2)
+
+**The question.** The zone that a phone is set to is a property of the system, `persist.sys.timezone`. Go does not read it: `time.Local` is UTC in a program for Android, with a note in the source that this could be better.
+
+**What I chose.** As Go: UTC. An app knows its zone in Kotlin, and gives its name to the library, which calls `time.LoadLocation`.
+
+**If you choose otherwise.** `initLocal` in `std/time/zoneinfo_android.vare` asks `__system_property_get` for the name and loads it from the file `tzdata`: about ten lines, and a difference from Go that `PORT.md` names.
+
+## 2404. Android: what a line of print is in the log (2026-12-24, step 35.4)
+
+**The question.** SPEC §23.3 sends `print`, `println` and the text of a panic of a shared library to the log of the system. The log has lines with a priority, and `print` has neither.
+
+**What I chose.** The runtime collects bytes until a line ends, and writes the line with the priority `ERROR`, as Go does for its package `log` in a shared library for Android; a line longer than 1023 bytes is cut into several. The text behind the last `\n` of a program that ends is not written. Threads share the memory for the line under a lock, so the parts of two `print` can stand in one line, as on a terminal.
+
+**If you choose otherwise.** The priority is one word in `internal/build/android.go` (`ANDROID_LOG_INFO`).
+
+## 2405. Building the Android example separately from the library (2026-12-30, step 35.5)
+
+**The question.** How much of the example should build on a machine that has the NDK but lacks Gradle or the Android SDK?
+
+**What I chose.** Build both ABIs and their JNI bridges first. Build the debug APK only when the app tools are available. The project targets API 36. See [the example](../examples/android/README.md) for the build and installation instructions. The earlier prototype ran its Java caller on an emulator. This is separate from checking the integrated app, which still needs an APK build and a device run.
+
+**If you choose otherwise.** An app-only check could require the SDK and Gradle explicitly and fail if either is missing.
+
+## 2406. Choosing the Android alpha version (2026-12-30, step 35.6)
+
+**The question.** Android was originally scheduled for 0.14.0. Which version follows macOS 0.17.1 when Android lands later?
+
+**What I chose.** Use 0.17.2-alpha.1 under rule 14. It follows 0.17.1, leaves the planned 0.18.0 series available and identifies the build as experimental. Full validation remains pending. Earlier tags keep their original commits.
+
+**If you choose otherwise.** Assign the next alpha a new version and update the overview, both tools, tests and release notes together.
+
+## 2407. Native Android programs and the system resolver (2026-12-30, step 36.6)
+
+**The question.** A standalone native Android program can make Linux system calls. Android's system resolver is available through bionic. Which layer should the compiler select for a program that imports `net`?
+
+**What I chose.** Keep the default Android backend through C. For `-backend native`, use the existing automatic selection of the C library layer when an imported package requires C. Declare the dependency in the Android resolver with `//vare:link -lc`. This keeps Android name resolution consistent and avoids an undefined `runtime.HostLookup` on the system call layer. A program with no C dependency builds without an NDK.
+
+**If you choose otherwise.** Splitting the resolver into its own package could allow more programs to avoid the NDK. That would require a separate API decision.
+
+**Version.** The original 36.6 tag covers Linux only. The Android follow-up uses a distinct step tag and the next alpha on the Android version, preserving every earlier tag.
 
 ## 1301. Direct and reflected calls on Apple arm64 (2026-12-28, step 51.1)
 

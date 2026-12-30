@@ -106,3 +106,12 @@ func TestThreads(t *testing.T) {
 		}
 	}
 }
+
+func TestThreadBlockAlignment(t *testing.T) {
+	few := Threads{Backing: context.allocator}
+	p := few.Alloc(threadBlock(), 1)
+	if p == nil || few.Refused != 0 || few.Left != 0 {
+		t.Errorf("a byte buffer consumed the thread quota")
+	}
+	few.Free(p)
+}

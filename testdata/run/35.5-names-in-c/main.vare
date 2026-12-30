@@ -1,0 +1,36 @@
+// A function and a variable whose symbols are the names that other functions have in
+// C: count of the package main is main_count in the C that the compiler writes, and so
+// is Count for a program of C.
+// covers: VR-1156
+package main
+
+import "unsafe"
+
+//vare:export main_count
+func Count(n int32) int32 { return count(n) }
+
+func count(n int32) int32 {
+	total += n
+	return total
+}
+
+//vare:export main_total
+func Total() int32 { return total }
+
+var total int32
+
+type tally struct{ n int32 }
+
+//vare:export main_tally_add
+func TallyAdd(n int32) int32 { return n }
+
+func (t *tally) add(n int32) { t.n += n }
+
+func main() {
+	count(2)
+	println(count(40), total)
+	t := tally{1}
+	t.add(5)
+	println(t.n)
+	println(unsafe.FuncAddr(Count) != nil, unsafe.FuncAddr(Total) != nil, unsafe.FuncAddr(TallyAdd) != nil)
+}

@@ -1,0 +1,13 @@
+package os
+
+// What a program of adb shell may not do on Android, where a test does it on Linux.
+const (
+	// hasLink: hard links, which the system refuses (Go: testenv.HasLink).
+	hasLink = false
+	// readsParents: the walk of Getwd through ".." as far as the root. /data/local
+	// is closed for it.
+	readsParents = false
+	// highNumber: a descriptor above 9 that the shell writes to. Android's shell keeps
+	// those for itself: the test has the same file at 3.
+	highNumber = "3"
+)

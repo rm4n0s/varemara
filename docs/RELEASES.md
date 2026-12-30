@@ -1,15 +1,34 @@
 # Releases
 
-Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
+New product milestones use `vX.Y.Z-alpha.N` tags after quick checks and focused regressions. Alphas are experimental and await full validation. Plain version tags issued under [rule 14](IMPLEMENTATION.md#rules) require full validation on the tagged commit. Earlier tags retain their original status.
 
-## 0.18.0
+## 0.18.0-alpha.1
 
-**Native macOS on Apple silicon (M51)**
+**Native macOS on Apple silicon (M51) · experimental**
+
+The alpha uses quick checks and focused macOS backend, linker, debugger and library tests. The full race suite, coverage, randomized comparisons, mutation runs and release evidence remain pending.
 
 - `build`, `run` and `test` now default to native code on Apple silicon. The compiler writes and ad hoc signs Mach-O executables. You can also build them from another host with `-target darwin/arm64`.
 - Use Apple clang on a Mac for C and framework linking, libraries, Intel builds and `-release`. For checked builds use `-backend c -checked`.
 - Native builds include debug information for LLDB and support CPU profiles, signals, reflection and vector instructions. Run CPU profiles without the thread sanitizer.
 - The program cache defaults to `~/Library/Caches/varemara` on macOS. Set `XDG_CACHE_HOME` to override it.
+
+## 0.17.2-alpha.2
+
+**Native Android ARM64 (step 36.6) · experimental**
+
+- Use `-target android/arm64 -backend native` to build standalone programs with no C dependencies without installing the NDK. The default Android backend remains C. Android x86-64 uses C only.
+- The native backend also emits ARM64 objects for app libraries. NDK Clang links them and builds the JNI bridge. Programs using C or the Android system resolver in `net` need the NDK.
+- [The app example](../examples/android/README.md) accepts `VAREMARA_ANDROID_ARM64=native`. Standalone programs ran under QEMU. Android linking, the APK, execution on a device and full validation remain pending.
+
+## 0.17.2-alpha.1
+
+**Android through C (M35) · experimental**
+
+- Cross-compile for `android/arm64` or `android/amd64` with the Android NDK. The default is API 28. Use `-ndk` or `ANDROID_NDK_HOME` to select the NDK and `ANDROID_SERIAL` to select an adb device.
+- Build shared libraries for Kotlin or Java with `-lib shared`. See [the example app](../examples/android/README.md) for a JNI bridge, callbacks and error routes. Shared libraries send printed lines to the Android log.
+- Android uses the system resolver and certificate directories. Local time defaults to UTC. Native Android code generation is a separate step.
+- This source alpha has quick checks and focused Linux tests. The integrated build still needs NDK linking, an APK build, Android device testing and full validation. See [the validation policy](VALIDATION.md) for release assets.
 
 ## 0.17.1
 

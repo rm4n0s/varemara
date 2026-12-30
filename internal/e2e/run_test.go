@@ -29,6 +29,10 @@ var checkedOnly = flag.Bool("checked-only", false, "build the test programs with
 // only those of emulatedPackages are, since the emulator takes its time.
 var arm64Only = flag.Bool("arm64-only", false, "build the test programs, and every package with tests, natively for Linux on arm64 only (native-arm64)")
 
+// androidOnly makes TestRun build the programs for Android alone, and
+// TestVaremaraTests every package with tests.
+var androidOnly = flag.Bool("android-only", false, "build the test programs, and every package with tests, for Android only (android-static, android-arm64, native-android-arm64, android-amd64)")
+
 // intelOnly makes TestRun and TestVaremaraTests build for an Intel Mac alone, on a Mac
 // with Apple's processor, whose translator runs the programs. Without the flag TestRun
 // builds every program for it too, and TestVaremaraTests no package.
@@ -61,7 +65,7 @@ var wasmOnly = flag.Bool("wasm-only", false, "build the test programs, and every
 
 // everyVariant says that none of the flags above asks for a part of the variants.
 func everyVariant() bool {
-	return !*strictOnly && !*checkedOnly && !*arm64Only && !*riscv64Only && !*wasmOnly && !*intelOnly
+	return !*strictOnly && !*checkedOnly && !*arm64Only && !*riscv64Only && !*wasmOnly && !*intelOnly && !*androidOnly
 }
 
 // runDir holds the test programs that run, and examplesDir the examples
@@ -99,7 +103,7 @@ func TestRun(t *testing.T) {
 			// A program with a script of its own is no program for this
 			// machine: the kernel (kernel_test.go).
 			_, err := os.Stat(filepath.Join(root, entry.Name(), "run.sh"))
-			if entry.IsDir() && err != nil {
+			if entry.IsDir() && err != nil && (root != examplesDir || testutil.IsProgram(t, filepath.Join(root, entry.Name()))) {
 				dirs[prefix+entry.Name()] = filepath.Join(root, entry.Name())
 				found = true
 			}
@@ -112,7 +116,7 @@ func TestRun(t *testing.T) {
 	names := slices.Sorted(maps.Keys(dirs))
 	selected := readSelection(t, names)
 	variants := testutil.Variants(t)
-	if len(variants) == 0 {
+	if len(variants) == 0 && !*androidOnly {
 		t.Skip("no C compiler is installed: gcc or clang is needed to build the test programs")
 	}
 	all := everyVariant()
@@ -129,6 +133,9 @@ func TestRun(t *testing.T) {
 	if all || *checkedOnly {
 		variants = append(variants, testutil.CheckedVariants(t)...)
 		variants = append(variants, testutil.WasmCheckedVariants(t)...)
+	}
+	if *androidOnly || (all && len(selected.Variants) == 0) {
+		variants = append(variants, testutil.AndroidVariants(t)...)
 	}
 	if all || *intelOnly {
 		variants = append(variants, testutil.IntelVariants(t)...)
@@ -160,10 +167,7 @@ func TestRun(t *testing.T) {
 	}
 	// The programs run side by side; the group ends when all have.
 	t.Run("programs", func(t *testing.T) {
-		for _, name := range names {
-			if !selected.includes(name) {
-				continue
-			}
+		for _, name := range selected.ordered(names) {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 				dir := dirs[name]

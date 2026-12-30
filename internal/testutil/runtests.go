@@ -202,6 +202,7 @@ func largePackage(dir string) bool {
 // afterwards.
 func RunTests(t *testing.T, compiler, dir string, variants []Variant, update bool) {
 	t.Helper()
+	inTable(t, variants)
 	readAll(t, dir) // the compiler reads the package, not the test: see BuildCompiler
 	wantFail := nonEmptyLines(readOptional(t, filepath.Join(dir, wantFailFile)))
 	if update && len(variants) > 0 && wantFail == nil {
@@ -220,6 +221,9 @@ func RunTests(t *testing.T, compiler, dir string, variants []Variant, update boo
 			continue
 		}
 		t.Run(v.Name, func(t *testing.T) {
+			if v.Parallel {
+				t.Parallel()
+			}
 			if v.Target != "" {
 				if why := SkippedOn(t, v.Target, dir); why != "" {
 					t.Skip(why)
@@ -266,6 +270,7 @@ func RunTests(t *testing.T, compiler, dir string, variants []Variant, update boo
 // sanitizer is for the packages that start threads.
 func PassTests(t *testing.T, compiler, dir string, variants []Variant) {
 	t.Helper()
+	inTable(t, variants)
 	readAll(t, dir)
 	for _, v := range variants {
 		if why := LeftOut(t, v, dir); why != "" {
@@ -279,6 +284,9 @@ func PassTests(t *testing.T, compiler, dir string, variants []Variant) {
 			extra = []string{"-no-ledger"}
 		}
 		t.Run(v.Name, func(t *testing.T) {
+			if v.Parallel {
+				t.Parallel()
+			}
 			got := TestPackageWith(t, compiler, dir, v, extra...)
 			if got.Exit != 0 {
 				t.Errorf("exit code: got %d, want 0", got.Exit)

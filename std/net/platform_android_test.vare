@@ -1,0 +1,121 @@
+package net
+
+import (
+	"destiny"
+	"os"
+	"strings"
+	"testing"
+)
+
+// noUnixSockets reports whether a program can make no Unix socket with a name in the
+// file system, as Go's supportsUnixSocket says of Android: the system refuses it to a
+// program of adb shell.
+func noUnixSockets(t *testing.T) bool {
+	t.Log("not on Android: a Unix socket with a name in the file system")
+	return true
+}
+
+// TestUnixAbstract is not in Go, whose tests leave every Unix socket out on Android: a
+// name that is not in the file system, with an "@" in front, may be used there, and
+// that is how programs of Android talk to each other.
+func TestUnixAbstract(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	dir := testDir(t)
+	defer removeDir(dir)
+	name := strings.Concat(context.temp, "@", in(dir, "s"))
+	context.fate = tree
+
+	at := UnixAddr{name, "unix"}
+	ln, err := ListenUnix("unix", &at)
+	check(t, "ListenUnix", err)
+	defer ln.Free()
+	wantText(t, onlyLeaf(t, tree, ListenUnix.Listening), "address", name)
+	client, err := DialUnix("unix", nil, &at)
+	check(t, "DialUnix", err)
+	defer client.Free()
+	wantText(t, onlyLeaf(t, tree, DialUnix.Dialed), "address", name)
+	server, err := ln.AcceptUnix()
+	check(t, "AcceptUnix", err)
+	defer server.Free()
+	wantText(t, onlyLeaf(t, tree, UnixListener.AcceptUnix.Accepted), "local", name)
+
+	var buf [16]byte
+	_, err = client.Write(temp("hello"))
+	check(t, "Write", err)
+	n, err := server.Read(buf[:])
+	check(t, "Read", err)
+	if strings.FromBytes(buf[:n], context.temp) != "hello" {
+		t.Errorf("the other end reads %q", strings.FromBytes(buf[:n], context.temp))
+	}
+	wantText(t, onlyLeaf(t, tree, UnixConn.Write.Written), "remote", name)
+	wantNumber(t, onlyLeaf(t, tree, UnixConn.Read.Read), "bytes", 5)
+	done(t, "Close", func() cant { try client.Close() })
+	wantText(t, onlyLeaf(t, tree, UnixConn.Close.Shut), "remote", name)
+	if _, _, err := server.ReadFrom(buf[:]); err == nil || !err.HasRoute(UnixConn.ReadFrom->conn.ReadFrom.EOF) {
+		t.Errorf("ReadFrom at the end: %v", err)
+	}
+
+	second, err := Dial("unix", name)
+	check(t, "Dial", err)
+	defer second.Free()
+	taken, err := ln.Accept()
+	check(t, "Accept", err)
+	defer taken.Free()
+	wantText(t, onlyLeaf(t, tree, UnixListener.Accept.Accepted), "local", name)
+	done(t, "Close", func() cant { try ln.Close() })
+	wantText(t, onlyLeaf(t, tree, UnixListener.Close.Shut), "address", name)
+
+	// Packets.
+	at = UnixAddr{strings.Concat(context.temp, "@", in(dir, "r")), "unixgram"}
+	from := UnixAddr{strings.Concat(context.temp, "@", in(dir, "w")), "unixgram"}
+	receiver, err := ListenUnixgram("unixgram", &at)
+	check(t, "ListenUnixgram", err)
+	defer receiver.Free()
+	wantText(t, onlyLeaf(t, tree, ListenUnixgram.Listening), "address", at.Name)
+	sender, err := DialUnix("unixgram", &from, nil)
+	check(t, "DialUnix", err)
+	defer sender.Free()
+	wantText(t, onlyLeaf(t, tree, DialUnix.Listening), "address", from.Name)
+	_, err = sender.WriteToUnix(temp("xy"), &at)
+	check(t, "WriteToUnix", err)
+	n, addr, err := receiver.ReadFromUnix(buf[:])
+	check(t, "ReadFromUnix", err)
+	if n != 2 || addr == nil || addr.Name != from.Name {
+		t.Errorf("%d bytes from another sender", n)
+	}
+
+	// What no call can be made with.
+	if _, err := DialUnix("unix", nil, nil); err == nil || !err.HasRoute(DialUnix->Dialer.dialUnix.MissingAddress) {
+		t.Errorf("DialUnix without an address: %v", err)
+	}
+	if _, err := ListenUnix("unix", nil); err == nil || !err.HasRoute(ListenUnix.MissingAddress) {
+		t.Errorf("ListenUnix without an address: %v", err)
+	}
+	if _, err := ListenUnixgram("unixgram", nil); err == nil || !err.HasRoute(ListenUnixgram.MissingAddress) {
+		t.Errorf("ListenUnixgram without an address: %v", err)
+	}
+}
+
+// The file of a socket is removed with its listener. An ordinary file stands for it
+// here, since the system makes none.
+func TestUnlinkAndroid(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	dir := testDir(t)
+	defer removeDir(dir)
+	path := in(dir, "s")
+	err := os.WriteFile(path, nil, 0o600)
+	check(t, "WriteFile", err)
+	context.fate = tree
+	l := UnixListener{laddr: UnixAddr{path, "unix"}}
+	for i := range len(path) {
+		l.name[i] = path[i]
+	}
+	l.unlink()
+	l.unlink()
+	wantText(t, onlyLeaf(t, tree, UnixListener.unlink.Removed), "name", path)
+	if exists(path) {
+		t.Error("the file is there")
+	}
+}

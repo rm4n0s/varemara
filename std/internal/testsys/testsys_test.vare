@@ -1,0 +1,23 @@
+package testsys_test
+
+import (
+	"internal/testsys"
+	"os"
+	"testing"
+)
+
+// TestSystem compares the target with the file system and the Wine runner
+// with its own declaration. A Windows test can also run on Windows itself.
+func TestSystem(t *testing.T) {
+	windows := os.PathSeparator == '\\'
+	if testsys.Windows != windows {
+		t.Errorf("Windows = %v, want %v", testsys.Windows, windows)
+	}
+	wine := testsys.Wine()
+	if !windows && wine {
+		t.Errorf("Wine reported on a non-Windows target")
+	}
+	if os.Getenv("VAREMARA_TEST_UNDER_WINE") == "1" && !wine {
+		t.Errorf("Wine not detected under the Windows test runner")
+	}
+}

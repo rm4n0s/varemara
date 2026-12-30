@@ -188,9 +188,10 @@ func (l *lowerer) envAddr(lit *ast.FuncLit) Expr {
 }
 
 // symbol returns the symbol base for something that the lowering writes,
-// when nothing of the program has it, and base with a number otherwise.
+// when nothing of the program has it, in C neither (namesInC), and base with a number
+// otherwise.
 func (l *lowerer) symbol(base, what string) string {
-	if _, taken := l.symbols[base]; !taken {
+	if _, taken := l.symbols[base]; !taken && !l.namesInC[base] {
 		l.symbols[base] = what
 		return base
 	}

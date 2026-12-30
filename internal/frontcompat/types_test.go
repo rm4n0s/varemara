@@ -21,9 +21,19 @@ func programDirs(t *testing.T, dir string) []string {
 	}
 	var dirs []string
 	for _, e := range entries {
-		if e.IsDir() {
-			dirs = append(dirs, dir+"/"+e.Name())
+		if !e.IsDir() {
+			continue
 		}
+		if dir == "examples" {
+			sources, err := filepath.Glob(filepath.Join(repoRoot, dir, e.Name(), "*.vare"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(sources) == 0 { // e.g. the Kotlin app
+				continue
+			}
+		}
+		dirs = append(dirs, dir+"/"+e.Name())
 	}
 	sort.Strings(dirs)
 	return dirs

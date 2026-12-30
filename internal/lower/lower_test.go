@@ -263,6 +263,34 @@ func checkPackage(t *testing.T, set *source.Set, name, src string) *types.Result
 	return res
 }
 
+// TestNamesInC: a function or a variable whose symbol is the name in C of another
+// function of the program gets a number behind it.
+func TestNamesInC(t *testing.T) {
+	set := source.NewSet()
+	pkgs := []lower.Package{{Path: "a", Result: checkPackage(t, set, "a.vare", "package a\n\n//vare:export a_get\nfunc Get() int32 { return get() }\n\n"+
+		"func get() int32 { return total + size() }\n\n//vare:export a_total\nfunc Total() int32 { return 1 }\n\nvar total int32\n\n"+
+		"//vare:extern a_size\nfunc sizeInC() int32\n\nfunc size() int32 { return sizeInC() }\n\n//vare:export a_own\nfunc own() {}\n")}}
+	var diags source.Diagnostics
+	prog, err := lower.Lower(pkgs, set, &diags, lower.Options{})
+	if err != nil || diags.Len() != 0 {
+		t.Fatalf("%v, %d diagnostics", err, diags.Len())
+	}
+	symbols := map[string]string{}
+	for _, fn := range prog.Funcs {
+		symbols[fn.Name] = fn.Symbol
+	}
+	for _, g := range prog.Globals {
+		if strings.HasPrefix(g.Symbol, "a_total") {
+			symbols["a.total"] = g.Symbol
+		}
+	}
+	for name, want := range map[string]string{"a.Get": "a_Get", "a.get": "a_get_1", "a.total": "a_total_1", "a.size": "a_size_1", "a.own": "a_own_1"} {
+		if symbols[name] != want {
+			t.Errorf("the symbol of %s is %q, want %q", name, symbols[name], want)
+		}
+	}
+}
+
 // TestSymbolClash checks the error of two things with one symbol: the
 // path a/b gives the prefix a__b, and so does the package a for a name
 // that starts with _b.

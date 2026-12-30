@@ -79,7 +79,7 @@ func TestAcceptClosedUnixPeer(t *testing.T) {
 // A thread that waits for another thread's read of the same socket looks at its
 // own token.
 func TestUnixCancelBehindAnother(t *testing.T) {
-	if !systemHas("unixgram") {
+	if !systemHas("unixgram") || noUnixSockets(t) {
 		return
 	}
 	routes := testroutes.Of(t,
@@ -142,7 +142,7 @@ func TestResolveUnixAddr(t *testing.T) {
 }
 
 func TestReadUnixgramWithUnnamedSocket(t *testing.T) {
-	if !systemHas("unixgram") {
+	if !systemHas("unixgram") || noUnixSockets(t) {
 		return
 	}
 	dir := testDir(t)
@@ -186,7 +186,7 @@ func TestReadUnixgramWithUnnamedSocket(t *testing.T) {
 }
 
 func TestUnixgramWrite(t *testing.T) {
-	if !systemHas("unixgram") {
+	if !systemHas("unixgram") || noUnixSockets(t) {
 		return
 	}
 	routes := testroutes.Of(t,
@@ -261,6 +261,9 @@ func TestUnixgramWrite(t *testing.T) {
 }
 
 func TestUnixConnLocalAndRemoteNames(t *testing.T) {
+	if noUnixSockets(t) {
+		return
+	}
 	dir := testDir(t)
 	defer removeDir(dir)
 	for _, network := range []string{"unix", "unixpacket", "unixgram"} {
@@ -324,6 +327,9 @@ func TestUnixConnLocalAndRemoteNames(t *testing.T) {
 }
 
 func TestUnixUnlink(t *testing.T) {
+	if noUnixSockets(t) {
+		return
+	}
 	dir := testDir(t)
 	defer removeDir(dir)
 	name := in(dir, "s")
@@ -376,6 +382,9 @@ func TestUnixUnlink(t *testing.T) {
 
 // The end of what the other side sends is the tag EOF of each method.
 func TestUnixConnReadEOF(t *testing.T) {
+	if noUnixSockets(t) {
+		return
+	}
 	dir := testDir(t)
 	defer removeDir(dir)
 	for _, network := range []string{"unix", "unixpacket"} {
@@ -410,6 +419,9 @@ func TestUnixConnReadEOF(t *testing.T) {
 // A descriptor goes with a message to the other side: the structure cmsghdr with
 // SCM_RIGHTS, which a program writes by itself.
 func TestUnixRights(t *testing.T) {
+	if noUnixSockets(t) {
+		return
+	}
 	if windows {
 		t.Log("not on Windows: a socket gives no descriptor to another program")
 		return
@@ -476,6 +488,9 @@ func TestUnixRights(t *testing.T) {
 }
 
 func TestUnixErrors(t *testing.T) {
+	if noUnixSockets(t) {
+		return
+	}
 	routes := testroutes.Of(t,
 		Dial->Dialer.Dial->Dialer.dialUnix->openSocket.NotExist,
 		Dial->Dialer.Dial->Dialer.dialUnix->openSocket.Refused,
@@ -624,6 +639,9 @@ func TestUnixAllocs(t *testing.T) {
 // TestUnixRoutes asks for every way in which a connection of a Unix socket ends, one after the other. The tests with
 // several threads meet them too, as it happens.
 func TestUnixRoutes(t *testing.T) {
+	if noUnixSockets(t) {
+		return
+	}
 	dir := testDir(t)
 	defer removeDir(dir)
 	var b [8]byte

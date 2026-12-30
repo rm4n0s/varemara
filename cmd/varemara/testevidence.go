@@ -92,6 +92,7 @@ func evidenceFile(dir, importPath string) string {
 // program that ends in the middle of its tests leaves the stream that it wrote
 // until then, without its line "done".
 func runTests(ctx context.Context, runner build.Runner, path, dir string, args, env []string, evidence string, stdout, stderr io.Writer) (int, error) {
+	runner = runner.With(dir, evidence != "", writtenFiles(args, env)...)
 	if evidence == "" {
 		return runProgramWith(ctx, runner, path, dir, args, env, nil, stdout, stderr)
 	}
@@ -109,6 +110,24 @@ func runTests(ctx context.Context, runner build.Runner, path, dir string, args, 
 		return code, err
 	}
 	return code, out.Commit(tagEvidenceFile)
+}
+
+// writtenFiles returns the files that the program of the tests writes: those of
+// its arguments -cpuprofile and -memprofile, and the one with the profile of its
+// counters.
+func writtenFiles(args, env []string) []string {
+	var files []string
+	for i, arg := range args {
+		if (arg == "-cpuprofile" || arg == "-memprofile") && i+1 < len(args) {
+			files = append(files, args[i+1])
+		}
+	}
+	for _, v := range env {
+		if file, ok := strings.CutPrefix(v, coverFileVariable+"="); ok {
+			files = append(files, file)
+		}
+	}
+	return files
 }
 
 const (

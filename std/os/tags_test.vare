@@ -514,7 +514,11 @@ func TestGetwdErrors(t *testing.T) {
 	if depth == 25 {
 		// The system gives no such path, and the walk through ".." finds it.
 		wd, err := Getwd(context.temp)
-		if err != nil {
+		if err != nil && !readsParents {
+			if !err.HasRoute(Getwd.Failed) || errnoOf(err) != 13 {
+				t.Errorf("Getwd: %s", msg(err))
+			}
+		} else if err != nil {
 			t.Errorf("Getwd below %d directories: %s", depth, msg(err))
 		} else if len(wd) <= 4096 || !strings.HasPrefix(wd, "/") || !strings.HasSuffix(wd, strings.Concat(context.temp, "/", name)) || strings.Count(wd, name) != 25 {
 			t.Errorf("Getwd below %d directories = a path of %d bytes, %q", depth, len(wd), wd[len(wd)-210:])

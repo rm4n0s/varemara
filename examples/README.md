@@ -1,6 +1,6 @@
 # Examples
 
-The tour of the specification ([SPEC](../docs/SPEC.md), section 3) as programs to run, two programs whose tests are measured by `varemara routes`, one program that uses the library, three programs with vectors, and a controller with the safety profile. Each one starts with a comment that says what it shows and how to run it. The commands are for the root of the repository; `go run ./cmd/varemara` does what `varemara` does.
+The tour of the specification ([SPEC](../docs/SPEC.md), section 3) as programs to run, two programs whose tests are measured by `varemara routes`, one program that uses the library, three programs with vectors, a controller with the safety profile, and a library with an app that loads it. Each one starts with a comment that says what it shows and how to run it. The commands are for the root of the repository; `go run ./cmd/varemara` does what `varemara` does.
 
 | Example | What it shows | SPEC |
 |---|---|---|
@@ -20,6 +20,8 @@ The tour of the specification ([SPEC](../docs/SPEC.md), section 3) as programs t
 | [`simd-sum`](simd-sum) | The sum of many numbers with vectors | 5.4 |
 | [`simd-find`](simd-find) | A byte in a file with vectors | 5.4 |
 | [`simd-gray`](simd-gray) | A picture to grey with vectors | 5.4 |
+| [`applib`](applib) | A library with a header of C: a text and a number, the route of an error, and a call back into C | 23.3 |
+| [`android`](android) | An app for Android in Kotlin that loads `applib` | 23.3 |
 | [`safety`](safety) | A controller without an operating system that asks for the safety profile, which an emulator starts | 22.8 |
 
 `go test` starts the kernel and the controller too when QEMU is installed. The tests of the compiler build and run every example (`internal/e2e`) and compare what it prints with its `want.txt`.

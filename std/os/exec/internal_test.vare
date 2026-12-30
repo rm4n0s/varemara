@@ -28,6 +28,7 @@ func TestPrefixSuffixSaver(t *testing.T) {
 		{2, nil, ""},
 		{2, []string{"a"}, "a"},
 		{2, []string{"abc", "d"}, "abcd"},
+		{2, []string{"abcd", "ef"}, "ab\n... omitting 2 bytes ...\nef"},
 		{2, []string{"abc", "d", "e"}, "ab\n... omitting 1 bytes ...\nde"},
 		{2, []string{"ab______________________yz"}, "ab\n... omitting 22 bytes ...\nyz"},
 		{2, []string{"ab_______________________y", "z"}, "ab\n... omitting 23 bytes ...\nyz"},
@@ -57,6 +58,10 @@ func TestDedupEnv(t *testing.T) {
 		want    []string
 		wantErr bool
 	}{
+		{
+			in:   []string{"", "A=b", ""},
+			want: []string{"A=b"},
+		},
 		{
 			in:   []string{"k1=v1", "K1=V2", "k1=v3"},
 			want: []string{"K1=V2", "k1=v3"},
@@ -237,4 +242,26 @@ func TestRoutesOfEveryCommand(t *testing.T) {
 		list.Look(err)
 	}
 	list.Done()
+}
+
+func TestOutputKeepsStderr(t *testing.T) {
+	if noShell() || emulated() {
+		return
+	}
+	c := Command("/bin/sh", "-c", "printf out; printf err >&2")
+	defer c.Free()
+	var stderr prefixSuffixSaver
+	stderr.N = 8
+	defer stderr.free()
+	c.Stderr = &stderr
+	out, err := c.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer free(out)
+	text := stderr.String()
+	defer strings.Free(text)
+	if c.Stderr != &stderr || text != "err" || strings.FromBytes(out, context.temp) != "out" {
+		t.Errorf("separate output streams: %s, %s", out, text)
+	}
 }

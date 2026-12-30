@@ -37,6 +37,8 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	fs.BoolVar(&opts.Release, "release", false, "")
 	fs.StringVar(&opts.CC, "cc", "", "")
 	fs.StringVar(&opts.Sysroot, "sysroot", "", "")
+	fs.StringVar(&opts.NDK, "ndk", "", "")
+	api := fs.String("android-api", "", "")
 	fs.BoolVar(&opts.Sanitize, "sanitize", false, "")
 	fs.BoolVar(&opts.Threads, "sanitize-threads", false, "")
 	fs.StringVar(&opts.Keep, "keep", "", "")
@@ -110,6 +112,9 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	}
 	if (command == "stack" || *limit != "") && (opts.Sanitize || opts.Threads) {
 		return opts, nil, errors.New(tagStackSanitized, "how much stack a program with a sanitizer uses is not known: the functions of the sanitizer are no part of the program", "command", command)
+	}
+	if err := androidFlags(command, *api, &opts); err != nil {
+		return opts, nil, err
 	}
 	if *features != "" {
 		if opts.CPU, err = cpuFeatures(*features, opts.Target); err != nil {
@@ -241,6 +246,26 @@ func cpuFeatures(list, target string) (cpu.Features, error) {
 		return 0, errors.New(tagUnknownFeature, "-cpu has a list of features with commas between them, or native", "unknown", unknown[0], "known", cpu.Known())
 	}
 	return f.On(of.Processor), nil
+}
+
+// androidFlags reads -android-api, and checks it and -ndk against the target
+// (SPEC §23.1).
+func androidFlags(command, api string, opts *build.Options) error {
+	if api == "" && opts.NDK == "" {
+		return nil
+	}
+	if !strings.HasPrefix(opts.Target, "android/") {
+		return errors.New(tagAndroidFlags, "-ndk and -android-api are for -target android/arm64 and android/amd64", "command", command)
+	}
+	if api == "" {
+		return nil
+	}
+	level, err := strconv.Atoi(api)
+	if err != nil || level <= 0 {
+		return errors.New(tagAndroidLevel, "-android-api takes the API level of a version of Android, as 28 for Android 9", "command", command, "android-api", api)
+	}
+	opts.AndroidAPI = level
+	return nil
 }
 
 // freestandingFlags checks the flags of a program without an operating system
@@ -523,7 +548,8 @@ func cmdRun(ctx context.Context, args []string, stdout, stderr io.Writer) (int, 
 		return exitError, err
 	}
 	defer profile.discard()
-	code, err := runProgramWith(ctx, opts.Runner, opts.Output, "", programArgs, coverEnv(nil, profile.file()), nil, stdout, stderr)
+	runner := opts.Runner.With("", false, profile.file())
+	code, err := runProgramWith(ctx, runner, opts.Output, "", programArgs, coverEnv(nil, profile.file()), nil, stdout, stderr)
 	if err != nil {
 		return code, err
 	}
@@ -622,4 +648,6 @@ const (
 	tagUnknownProfile     = "UnknownProfile"
 	tagNativeCPU          = "NativeCPU"
 	tagLibrary            = "Library"
+	tagAndroidFlags       = "AndroidFlags"
+	tagAndroidLevel       = "AndroidLevel"
 )

@@ -1,0 +1,14 @@
+package runtime
+
+// The numbers of Android's C library that Linux's has differently or not at all
+// (SPEC §16.6): consts_linux.vare has the rest, which is the kernel's.
+
+// What getaddrinfo is asked for, and why it finds nothing.
+const (
+	AI_CANONNAME = 0x2
+
+	EAI_AGAIN  = 2
+	EAI_NODATA = 7
+	EAI_NONAME = 8
+	EAI_SYSTEM = 11
+)

@@ -434,8 +434,8 @@ func findZone(zones []zone, name string, offset int, isDST bool) int {
 
 // Go has loadTzinfoFromDirOrZip, loadTzinfoFromZip, get4 and get2 here:
 // the database may be an uncompressed zip file there (the one of Go's own
-// tree, or one that ZONEINFO names), and Android's tzdata file
-// (loadTzinfoFromTzdata). Here a source is a directory.
+// tree, or one that ZONEINFO names). Here a source is a directory, or on Android
+// the file tzdata of the system (loadTzinfoFromTzdata).
 
 // loadFail says why a Location was not loaded, where Go's functions
 // return an error: kind is loadOK when it was.
@@ -455,13 +455,16 @@ const (
 
 // loadTzinfo returns the time zone information of the time zone
 // with the given name, from a given source. A source is a
-// timezone database directory.
+// timezone database directory, or Android's file of all zones.
 //
 // The data is memory of context.allocator, which the caller frees.
 //
 // vet:borrow name
 // vet:borrow source
 func loadTzinfo(name string, source string) ([dynamic]byte, loadFail) {
+	if data, why, packed := loadTzinfoFromTzdata(name, source); packed {
+		return data, why
+	}
 	var path pathBuf
 	n := 0
 	if source != "" {

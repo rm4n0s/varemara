@@ -73,6 +73,12 @@ smith-windows      60  wine                              scripts/smith.sh -minut
 mutants-arm64     600  memory-limit,arm64-runner          scripts/mutants.sh internal/native/arm64 -sample 50
 	quick: scripts/mutants.sh internal/native/arm64 -sample 500
 	full: 6000 scripts/mutants.sh internal/native/arm64
+android           600  adb                               go test -v -count=1 -timeout 0 ./internal/e2e -run '^(TestRun|TestVaremaraTests|TestLibraryAndroid|TestLibrariesAndroid|TestAndroidLayer|TestExampleAndroid)$' -args -android-only
+	quick: go test -v -count=1 -timeout 0 ./internal/e2e -run "^TestRun\$/^programs\$/^($programs)\$" -args -android-only
+smith-android      60  adb                               scripts/smith.sh -minutes 30 -android -ways "native android android-release android-strict android-checked" -keep "$out/smith-android"
+	quick: scripts/smith.sh -minutes 1 -android -ways "native android" -keep "$out/smith-android"
+linux-arm64       600  qemu-aarch64-static               go test -v -count=1 -timeout 0 ./internal/e2e -run '^(TestRun|TestVaremaraTests)$' -args -arm64-only
+	quick: go test -v -count=1 -timeout 0 ./internal/e2e -run "^TestRun\$/^programs\$/^($programs)\$" -args -arm64-only
 mutants-riscv64   600  memory-limit,qemu-riscv64-static   scripts/mutants.sh internal/native/riscv64 -sample 50
 	quick: scripts/mutants.sh internal/native/riscv64 -sample 500
 	full: 6000 scripts/mutants.sh internal/native/riscv64

@@ -217,6 +217,11 @@ func archive(opts Options, cc Compiler, target Target, work, exports string, fla
 		return err
 	}
 	ar := arFor(target, exec.LookPath)
+	if own := filepath.Join(filepath.Dir(cc.Path), "llvm-ar"); target.System == systemAndroid {
+		if _, err := exec.LookPath(own); err == nil {
+			ar = own // the one of the NDK
+		}
+	}
 	// One that is not there is told by the call below.
 	if path, err := exec.LookPath(ar); err == nil {
 		if err := opts.made.tool(path, "--version"); err != nil {
@@ -266,7 +271,12 @@ func sharedFlags(target Target, exports, output string) []string {
 	if isMac(target) {
 		return append([]string{"-dynamiclib"}, forLinker("-exported_symbols_list", exports, "-install_name", "@rpath/"+filepath.Base(output))...)
 	}
-	return append([]string{"-shared"}, forLinker("--version-script="+exports)...)
+	words := []string{"--version-script=" + exports}
+	if target.System == systemAndroid {
+		// Android loads the library by its soname, including on 16 KB pages.
+		words = append(words, "-soname", filepath.Base(output), "-z", "max-page-size=16384", "--as-needed")
+	}
+	return append([]string{"-shared"}, forLinker(words...)...)
 }
 
 // joinFlags returns the flags with which the C compiler joins the object files of a

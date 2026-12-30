@@ -518,7 +518,7 @@ int32_t packed(int32_t a, int32_t b, int32_t c, int32_t d, int32_t e, int32_t f,
 
 // TestDarwinStandalone exercises the cross build without a compiler or
 // linker, then asks macOS to validate and run the same bytes when possible.
-// covers native-arm64: VR-3461 VR-3462
+// covers native-arm64: VR-3476 VR-3477
 func TestDarwinStandalone(t *testing.T) {
 	for _, tt := range []struct {
 		name, dir, minOS, wantVersion string

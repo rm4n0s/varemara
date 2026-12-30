@@ -12,7 +12,7 @@ import (
 	"github.com/rm4n0s/errors"
 )
 
-// covers native-arm64: VR-3461 VR-3462 VR-3463
+// covers native-arm64: VR-3476 VR-3477 VR-3478
 func TestMacExecutable(t *testing.T) {
 	for _, tt := range []struct {
 		name       string

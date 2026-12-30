@@ -1,0 +1,17 @@
+package driver
+
+import "testing"
+
+// TestWrappedValue checks conversion and range checks through KindAny.
+func TestWrappedValue(t *testing.T) {
+	for _, value := range []Value{Int64Value(17), AnyValue(int64(17)), AnyValue(Int64Value(17))} {
+		got, ok := ValueOf(value)
+		if !ok || got.Kind() != KindInt64 || got.Int64() != 17 || highBit(value) {
+			t.Errorf("cannot unwrap 17 from %v", value.Kind())
+		}
+	}
+	large := AnyValue(^uint64(0))
+	if _, ok := ValueOf(large); ok || !highBit(large) {
+		t.Errorf("an unsigned integer with the high bit set fits in int64")
+	}
+}

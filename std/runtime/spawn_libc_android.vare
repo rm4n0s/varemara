@@ -1,0 +1,150 @@
+package runtime
+
+import "unsafe"
+
+// The start of a process for the layer of the C library on Android (os_libc.vare).
+// posix_spawn of its library knows no directory for the new process before Android
+// 14, and does not say why the other program could not be started. So this is what
+// Go does (syscall/exec_linux.go): the new process makes the calls itself, and
+// writes the error number of the one that failed into a pipe that the other
+// program does not get.
+
+//vare:extern fork
+//vare:stack 2048
+func cfork() int32
+
+// vet:borrow path
+// vet:borrow argv
+// vet:borrow envp
+//
+//vare:extern execve
+//vare:stack 1024
+func cexecve(path *byte, argv, envp **byte) int32
+
+//vare:extern dup2
+//vare:stack 512
+func cdup2(from, to int32) int32
+
+// csyscallMask is the system call that changes the mask of the signals of the thread.
+// pthread_sigmask of Android's library never leaves the signal 32 open, which it uses
+// for its timers, so that a thread would not get back the mask that it had.
+//
+//vare:extern syscall
+//vare:stack 512
+func csyscallMask(number int, how int, set, old unsafe.Pointer, size uintptr) int
+
+// setMask gives the thread the mask, and writes the one that it had to old, unless it
+// is nil.
+func setMask(mask, old unsafe.Pointer) {
+	csyscallMask(SYS_rt_sigprocmask, sigSetmask, mask, old, 8)
+}
+
+// osSpawn starts a process that does the operations and runs the program.
+//
+// vet:borrow path
+// vet:borrow argv
+// vet:borrow envp
+// vet:borrow dir
+// vet:borrow ops
+func osSpawn(path *byte, argv, envp **byte, dir *byte, ops []SpawnOp) (int, int) {
+	var says [2]int32
+	if e := osPipe(&says); e != 0 {
+		return 0, e
+	}
+	// No handler of this program runs in the new process.
+	all, old := ^uint64(0), uint64(0)
+	setMask(unsafe.Pointer(&all), unsafe.Pointer(&old))
+	pid := cfork()
+	if pid == 0 {
+		spawned(path, argv, envp, dir, ops, says[1], unsafe.Pointer(&old))
+	}
+	e := 0
+	if pid < 0 {
+		e = errno()
+	}
+	setMask(unsafe.Pointer(&old), nil)
+	osClose(says[1])
+	if pid > 0 {
+		var said int32
+		n, re := osRead(says[0], unsafe.Pointer(&said), 4)
+		for re == EINTR {
+			n, re = osRead(says[0], unsafe.Pointer(&said), 4)
+		}
+		if n == 4 {
+			// The process has ended: nobody else will ask for it.
+			var status int32
+			for osWait4(pid, &status, nil) == EINTR {
+			}
+			e = int(said)
+		}
+	}
+	osClose(says[0])
+	if e != 0 {
+		return 0, e
+	}
+	return int(pid), 0
+}
+
+// spawned is the new process. The other threads of the program are not in it, and
+// one of them may have held a lock of the C library: it makes nothing but system
+// calls. When one fails, it writes the error number to the descriptor say and
+// ends.
+//
+// vet:borrow path
+// vet:borrow argv
+// vet:borrow envp
+// vet:borrow dir
+// vet:borrow ops
+func spawned(path *byte, argv, envp **byte, dir *byte, ops []SpawnOp, say int32, mask unsafe.Pointer) {
+	// say is moved behind the descriptors that the other program gets.
+	top := int32(0)
+	for _, op := range ops {
+		top = max(top, op.From, op.To)
+	}
+	at := cfcntl(say, F_DUPFD_CLOEXEC, top+1)
+	bad := at < 0
+	if !bad {
+		say = at
+	}
+	if !bad && dir != nil {
+		bad = cchdir(dir) < 0
+	}
+	for i := 0; i < len(ops) && !bad; i++ {
+		op := ops[i]
+		switch {
+		case op.From < 0:
+			cclose(op.To) // it may be closed already
+		case op.From == op.To:
+			// Open in the other program too: F_SETFD without FD_CLOEXEC.
+			bad = cfcntl(op.To, F_SETFD, 0) < 0
+		default:
+			bad = cdup2(op.From, op.To) < 0
+		}
+	}
+	if !bad {
+		// The other program starts with the signals as this one had them, and a
+		// handler of this one becomes the action of the system there.
+		for s := int32(1); s < SignalCount; s++ {
+			if h, e := osSigGet(s); e == 0 && h > sigIgn {
+				osSigAction(s, 0, nil)
+			}
+		}
+		setMask(mask, nil)
+		cexecve(path, argv, envp)
+	}
+	e := int32(errno())
+	write(say, unsafe.Pointer(&e), 4)
+	exitNow(127)
+}
+
+// osExecutable asks for X_OK. Android's library refuses AT_EACCESS, which asks with
+// the rights that the program has now: there is no program there that has others
+// than the user who starts it (Go: internal/syscall/unix/eaccess.go).
+//
+// vet:borrow path
+func osExecutable(path *byte) int {
+	if cfaccessat(atFdCwd, path, accessExecute, 0) < 0 {
+		return errno()
+	}
+	return 0
+}

@@ -1,0 +1,53 @@
+package net
+
+import (
+	"runtime"
+	"strings"
+	"testing"
+)
+
+// Not in Go: what the numbers of getaddrinfo become.
+func TestSystemSaid(t *testing.T) {
+	if err := systemSaid("host", 0, 0); err != nil {
+		t.Errorf("a host that was found: %v", err)
+	}
+	for _, code := range []int{runtime.EAI_NONAME, runtime.EAI_NODATA} {
+		err := systemSaid("host", code, 0)
+		if err == nil || !err.HasRoute(systemSaid.NoSuchHost) || !IsNotFound(err) {
+			t.Fatalf("%d: %v", code, err)
+		}
+		if name, _ := err.String("name"); name != "host" {
+			t.Errorf("%d: the name is %q", code, name)
+		}
+	}
+	err := systemSaid("host", runtime.EAI_AGAIN, 0)
+	if err == nil || !err.HasRoute(systemSaid.LookupFailed) || IsNotFound(err) {
+		t.Fatalf("EAI_AGAIN: %v", err)
+	}
+	if code, _ := err.Int("code"); code != runtime.EAI_AGAIN {
+		t.Errorf("EAI_AGAIN: %v", err)
+	}
+	err = systemSaid("host", runtime.EAI_SYSTEM, runtime.EACCES)
+	if err == nil || !err.HasRoute(systemSaid.LookupFailed) {
+		t.Fatalf("EAI_SYSTEM: %v", err)
+	}
+	if errno, _ := err.Int("errno"); errno != runtime.EACCES {
+		t.Errorf("EAI_SYSTEM: %v", err)
+	}
+}
+
+// Not in Go: the system knows localhost, by both kinds of addresses or by one, and
+// says so for a name that nobody has.
+func TestSystemIPs(t *testing.T) {
+	addrs, name, err := systemIPs('4', "localhost")
+	if err != nil || len(addrs) != 1 || addrs[0].IP.String(context.temp) != "127.0.0.1" || name.Length == 0 || name.Data[name.Length-1] != '.' {
+		t.Errorf("localhost: %v, %v, %v", addrs[:], name.Length, err)
+	}
+	free(addrs)
+	if _, _, err := systemIPs('4', strings.Repeat("long.", 60, context.temp)); err == nil || !err.HasRoute(systemIPs.NoSuchHost) {
+		t.Errorf("a name that no host can have: %v", err)
+	}
+	if _, err := LookupHost("no-such-host.invalid"); err == nil || !err.HasRoute(systemIPs->systemSaid.NoSuchHost) || !IsNotFound(err) {
+		t.Errorf("no-such-host.invalid: %v", err)
+	}
+}

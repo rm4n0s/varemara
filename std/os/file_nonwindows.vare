@@ -159,7 +159,7 @@ func dirRoom(n int, limited bool) int { return 8192 }
 
 // TempDir returns the default directory to use for temporary files.
 //
-// On Unix systems, it returns $TMPDIR if non-empty, else /tmp.
+// Use $TMPDIR when set, otherwise /data/local/tmp on Android and /tmp elsewhere.
 //
 // The directory is neither guaranteed to exist nor have accessible
 // permissions.
@@ -168,7 +168,7 @@ func dirRoom(n int, limited bool) int { return 8192 }
 func TempDir() string {
 	dir := Getenv("TMPDIR")
 	if dir == "" {
-		dir = "/tmp"
+		dir = defaultTempDir
 	}
 	return dir
 }
@@ -177,9 +177,12 @@ func TempDir() string {
 //
 // On Unix, including macOS, it returns the $HOME environment variable, as a
 // view of the environment. It fails with NotDefined when that is not set or
-// empty.
+// empty, except on Android where it falls back to /sdcard.
 func UserHomeDir() string cant NotDefined {
 	dir := Getenv("HOME")
+	if dir == "" {
+		dir = defaultHomeDir
+	}
 	if dir == "" {
 		fail NotDefined("$HOME is not defined")
 	}

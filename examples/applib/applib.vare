@@ -1,0 +1,128 @@
+// Package main is the part of an app that is written in Varemara (SPEC §23.3): a
+// library with three functions for a program of C, which the example for Android
+// calls from Kotlin (examples/android).
+//
+//	varemara build -lib shared -target android/arm64 -o libapplib.so ./examples/applib
+//
+// writes the library, and applib.h with the prototypes of its functions. It has no
+// function main: the app that loads it has one.
+//
+// A function that C calls starts with an empty context, so each one says first which
+// allocator it has.
+package main
+
+import (
+	"mem"
+	"strings"
+	"unsafe"
+)
+
+// textOf is a view of the string of C at p.
+func textOf(p *byte) string {
+	n := 0
+	for *(*byte)(unsafe.Add(unsafe.Pointer(p), n)) != 0 {
+		n++
+	}
+	return unsafe.String(p, n)
+}
+
+// put copies s into the size bytes at to, as much of it as has room, with a zero
+// behind it.
+func put(to *byte, size int32, s string) {
+	n := min(len(s), int(size)-1)
+	if n < 0 {
+		return
+	}
+	for i := range n {
+		*(*byte)(unsafe.Add(unsafe.Pointer(to), i)) = s[i]
+	}
+	*(*byte)(unsafe.Add(unsafe.Pointer(to), n)) = 0
+}
+
+// Count returns how many words the text has.
+//
+//vare:export applib_count
+func Count(text *byte) int32 {
+	context.allocator = mem.Heap()
+	return count(text)
+}
+
+// count is what Count does. The program itself does not call a function that is there
+// for C, and neither do its tests.
+func count(text *byte) int32 {
+	words := strings.Fields(textOf(text))
+	defer free(words)
+	return int32(len(words))
+}
+
+// Check reads the text as a setting, "width = 80", and returns its value. When the
+// text is none it returns -1, and writes the route of the error into the size bytes
+// at route: how the program came to the place that failed.
+//
+//vare:export applib_check
+func Check(text, route *byte, size int32) int32 {
+	context.allocator = mem.Heap()
+	return check(text, route, size)
+}
+
+func check(text, route *byte, size int32) int32 {
+	value, err := parseSetting(textOf(text))
+	if err != nil {
+		where := string(err.Route(context.allocator))
+		defer strings.Free(where)
+		put(route, size, where)
+		return -1
+	}
+	return int32(value)
+}
+
+// parseSetting returns the value of a setting.
+func parseSetting(line string) int cant NoEquals {
+	name, value, found := strings.Cut(line, "=")
+	if !found {
+		fail NoEquals("a setting is a name, = and a number", line: line)
+	}
+	return try parseValue(strings.TrimSpace(name), strings.TrimSpace(value))
+}
+
+// parseValue reads a number from 0 to 999999.
+func parseValue(name, text string) int cant EmptyValue, NotANumber {
+	if text == "" {
+		fail EmptyValue("the setting has no value", name: name)
+	}
+	n := 0
+	for i := range len(text) {
+		if text[i] < '0' || text[i] > '9' || i == 6 {
+			fail NotANumber("the value is no number from 0 to 999999", name: name, value: text)
+		}
+		n = n*10 + int(text[i]-'0')
+	}
+	return n
+}
+
+// call calls the function of C at f with a word. A pointer to a function of C is an
+// address to this language, which cannot call it: the few lines of C in call.c can.
+//
+//vare:extern applib_call
+func call(f, with unsafe.Pointer, word *byte, index int32)
+
+// Each calls the function of C at f for every word of the text, with the pointer
+// with, the word and its number from 0. It returns how many words there were. The
+// word is there until the function returns.
+//
+//vare:export applib_each
+func Each(text *byte, f, with unsafe.Pointer) int32 {
+	context.allocator = mem.Heap()
+	return each(text, f, with)
+}
+
+func each(text *byte, f, with unsafe.Pointer) int32 {
+	words := strings.Fields(textOf(text))
+	defer free(words)
+	for i, word := range words {
+		copied := strings.Concat(context.allocator, word, "\x00")
+		call(f, with, unsafe.StringData(copied), int32(i))
+		strings.Free(copied)
+	}
+	return int32(len(words))
+}

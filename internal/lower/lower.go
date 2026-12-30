@@ -174,6 +174,7 @@ func Lower(pkgs []Package, set *source.Set, diags *source.Diagnostics, opts Opti
 		symbols:    map[string]string{},
 		numbers:    map[string]int{},
 		exports:    map[string]*Func{},
+		namesInC:   namesInC(pkgs),
 		funcs:      map[*types.Func]*Func{},
 		globals:    map[*types.Var]*Global{},
 		named:      map[*types.TypeName]Type{},
@@ -272,6 +273,7 @@ type lowerer struct {
 
 	symbols    map[string]string // every symbol, with a description of what has it
 	exports    map[string]*Func  // the functions with //vare:export, by their names in C
+	namesInC   map[string]bool   // the names that functions of the program have in C, with //vare:export and //vare:extern
 	numbers    map[string]int    // the last number that unique gave out for each base
 	funcs      map[*types.Func]*Func
 	globals    map[*types.Var]*Global
@@ -466,6 +468,30 @@ func (l *lowerer) declare(symbol, what string) error {
 	return nil
 }
 
+// namesInC returns the names of the functions of the packages in C: the ones that
+// //vare:export and //vare:extern give them. A symbol that is one of them would be two
+// functions of the C that is written (in the package tally: count, whose symbol is
+// tally_count, beside a function with //vare:export tally_count), so the function or the
+// variable gets a number behind it, as a made-up name does (symbol).
+func namesInC(pkgs []Package) map[string]bool {
+	names := map[string]bool{}
+	for _, pkg := range pkgs {
+		for _, file := range pkg.Result.Files() {
+			for _, decl := range file.Decls {
+				d, ok := decl.(*ast.FuncDecl)
+				if !ok {
+					continue
+				}
+				if obj, _ := pkg.Result.Info.Defs[d.Name].(*types.Func); obj != nil {
+					names[obj.Export()], names[obj.Extern()] = true, true
+				}
+			}
+		}
+	}
+	delete(names, "") // of the functions without one
+	return names
+}
+
 // isOuterTest reports whether pkg is an outer test package (SPEC §15): its
 // path ends in "_test". Its names yield to the ones of the package that it
 // tests: the symbol of its Helper is x_test_Helper, and so is the symbol of
@@ -483,7 +509,7 @@ func (l *lowerer) unique(base, what string) string {
 	// program has tens of thousands of texts, each a symbol of the same base.
 	for n := l.numbers[base] + 1; ; n++ {
 		symbol := base + "_" + strconv.Itoa(n)
-		if _, taken := l.symbols[symbol]; !taken {
+		if _, taken := l.symbols[symbol]; !taken && !l.namesInC[symbol] {
 			l.symbols[symbol] = what
 			l.numbers[base] = n
 			return symbol
@@ -530,7 +556,7 @@ func (l *lowerer) declareFuncs(pkg Package) error {
 			if sig.Recv() != nil {
 				fn.Name = l.path + "." + methodBase(sig.Recv().Type()).Obj().Name() + "." + obj.Name()
 			}
-			if isOuterTest(pkg) {
+			if isOuterTest(pkg) || d.Body != nil && l.namesInC[fn.Symbol] {
 				fn.Symbol = l.symbol(fn.Symbol, what+fn.Name)
 			} else if err := l.declare(fn.Symbol, what+fn.Name); err != nil {
 				return err
@@ -676,7 +702,7 @@ func (l *lowerer) declareGlobals(pkg Package) error {
 						continue
 					}
 					g := &Global{Symbol: l.prefix + "_" + obj.Name(), Type: l.typ(obj.Type())}
-					if isOuterTest(pkg) {
+					if isOuterTest(pkg) || obj.Extern() == "" && l.namesInC[g.Symbol] {
 						g.Symbol = l.symbol(g.Symbol, "the variable "+l.path+"."+obj.Name())
 					} else if err := l.declare(g.Symbol, "the variable "+l.path+"."+obj.Name()); err != nil {
 						return err

@@ -108,6 +108,9 @@ func TestIDs(t *testing.T) {
 }
 
 func TestHardLink(t *testing.T) {
+	if !hasLink {
+		return
+	}
 	dir := tempDir(t)
 	defer removeAll(t, dir)
 	from, to := in(dir, "hardlinktestfrom"), in(dir, "hardlinktestto")
@@ -337,8 +340,10 @@ func TestUserDirs(t *testing.T) {
 	if _, err := UserConfigDir(); err == nil || !err.HasRoute(UserConfigDir.NotDefined) {
 		t.Errorf("UserConfigDir: %v", err)
 	}
-	if _, err := UserHomeDir(); err == nil || !err.HasRoute(UserHomeDir.NotDefined) {
-		t.Errorf("UserHomeDir: %v", err)
+	// Android has a directory for it all the same.
+	home, err := UserHomeDir()
+	if home != defaultHomeDir || (home == "") != (err != nil && err.HasRoute(UserHomeDir.NotDefined)) {
+		t.Errorf("UserHomeDir = %q, %v", home, err)
 	}
 }
 

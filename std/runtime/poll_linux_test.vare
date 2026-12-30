@@ -1,0 +1,27 @@
+package runtime_test
+
+import (
+	"runtime"
+	"testing"
+)
+
+// TestPollReady gives Poll a ready descriptor before asking for an unlimited
+// wait. No other thread or timing assumption is needed.
+func TestPollReady(t *testing.T) {
+	r, w, e := runtime.Pipe()
+	if e != 0 {
+		t.Fatalf("Pipe: %d", e)
+	}
+	defer runtime.FileClose(r)
+	defer runtime.FileClose(w)
+	if n, err := runtime.PipeWrite(w, []byte{1}); n != 1 || err != 0 {
+		t.Fatalf("PipeWrite = %d, %d", n, err)
+	}
+	for _, ms := range []int{0, -1} {
+		fds := []runtime.PollFD{{Fd: int32(r), Events: runtime.POLLIN}}
+		n, err := runtime.Poll(fds, ms)
+		if err != 0 || n != 1 || fds[0].Revents&runtime.POLLIN == 0 {
+			t.Errorf("Poll with timeout %d = %d, %d, events %d", ms, n, err, fds[0].Revents)
+		}
+	}
+}

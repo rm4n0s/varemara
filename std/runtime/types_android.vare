@@ -1,0 +1,18 @@
+package runtime
+
+import "unsafe"
+
+// The structures of Android's C library that are the same on every processor and
+// that Linux's has differently (SPEC §16.6).
+
+// addrinfo is struct addrinfo: an address of a host, and the next one.
+type addrinfo struct {
+	flags     int32
+	family    int32
+	socktype  int32
+	protocol  int32
+	addrlen   uint32
+	canonname *byte
+	addr      unsafe.Pointer
+	next      *addrinfo
+}

@@ -1,6 +1,6 @@
 # Implemented steps
 
-This is the log of finished steps from `docs/IMPLEMENTATION.md`, newest at the bottom. An agent adds an entry on the step's branch, as part of the step's commit (`docs/IMPLEMENTATION.md`, rules 12–14). The next step to do is the first step in `docs/IMPLEMENTATION.md` that has no entry here.
+This is the log of developed steps from `docs/IMPLEMENTATION.md`, newest at the bottom. An agent adds an entry on the step's branch, as part of the step's commit (`docs/IMPLEMENTATION.md`, rules 12–14). Record deferred checks and proofs here until final qualification under rule 14. The next step to do is the first step in `docs/IMPLEMENTATION.md` that has no entry here.
 
 ## Entry format
 
@@ -14,7 +14,7 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Summary:** 2–4 sentences on what now exists and works.
 - **Main files:** the packages or files created or changed.
 - **Tests:** what was added; the number of test cases ported from `rm4n0s/errors` or `rm4n0s/destiny` (and from which files).
-- **Checks:** gofmt ✅ · go vet ✅ · golangci-lint ✅ · go test -race ✅ · C backend with gcc and clang ✅/none · sanitizers ✅/none · native backend gives the same ✅/none
+- **Checks:** quick results, focused tests and configurations, failures, skips and any checks or proofs deferred under rule 14.
 - **Proof:** `docs/implemented-proofs/<id>-<name>.txt`, with one sentence describing what it shows, as you verified it by reading it. Or "none".
 - **Deviations and follow-ups:** differences from SPEC or from the two libraries (also recorded in the spec), and TODOs left for later steps.
 ```
@@ -7109,12 +7109,12 @@ These are facts that the review must look at. They are copied here as facts and 
 
 - **Date:** 2026-12-27
 - **Branch:** feat/step-65.1-validation
-- **Summary:** Added a validation runner for quick, affected, milestone and full release checks, with resumable results, local worker limits and distributed shard verification. Rule 14 assigns focused RISC-V and Windows C gates to M47 and M48 and full qualification to the combined M49 tip.
+- **Summary:** Added a validation runner for quick, affected, milestone and full release checks, with resumable results, local worker limits and distributed shard verification. Step 65.1 assigns focused RISC-V and Windows C gates to M47 and M48 and full qualification to the combined M49 tip.
 - **Main files:** `scripts/validate.py`, `scripts/validate_cc.py`, `scripts/validate-coverage.sh`, `cmd/varemara/dev.go`, `internal/e2e`, `internal/testutil`, coverage and evidence scripts and `docs/VALIDATION.md`.
 - **Tests:** Scheduler tests cover imports, invalidation, damaged logs, interruptions, failed checks, failed runtime profiling, shards and real GCC and Clang cache entries. Go tests cover exact case selection, startup diagnostics and watchdog timeouts. No cases ported.
 - **Checks:** The first development run passed format, vet, lint, build and selected race tests. The hello fixture passed natively, through GCC and Clang and with GCC sanitizers. The time package passed natively and under WASI. The local two-shard run passed all 12 quick checks and the collector verified both reports. The unchanged resume reused all 12 results. The separate quick evidence checks for coverage, trace and runtime coverage passed.
 - **Proof:** none.
-- **Deviations and follow-ups:** The release gates are pending. Historical plans were inspected without restarting the interrupted runs. Worker reports were tested locally. Elapsed time for complete qualification on multiple machines remains unmeasured.
+- **Deviations and follow-ups:** M47 and M48 passed their focused checks with recorded omissions. On 2026-12-28 the assistant misinterpreted branch publication and merged and tagged M47–M49 while full validation of `v0.17.0` (`b10a6e724`) was pending. The owner retained that history and clarified rule 14 for future milestones. Worker reports were tested locally. Elapsed time for complete qualification on multiple machines remains unmeasured.
 
 ## 50.1 The compiler and its tests on a Mac
 
@@ -7163,6 +7163,214 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 12 quick checks completed. Both full macOS evidence rows passed with 37 and 22 Go cases and all 182 standard library packages. The 681 program groups gave 675 arm64 and 674 Intel passes plus 33 Intel runs without SIMD. Ten additional builds passed the architecture check with `lipo`. Three full MC/DC runs passed all 182 packages. The generator measured 180, with no statements in encoding or image/color/palette. The sampled native, assembler, object and validator checks passed. The separate C generator sample with one worker and `-memory 0` caught all seven changes.
 - **Proof:** none.
 - **Deviations and follow-ups:** Two quick validator cases and eight library cases require Linux native support. Sixteen library cases require GNU gcc. The matrix skipped three Linux host groups (15.1-many, 20.2-layout and 36.9-stacks) and eleven variants for assembly or CPU requirements. The ten build-only results do not count as executions. Rosetta lacks some x86 features. Mutation checks lacked the two QEMU executables, native program execution and systemd-run. Questions 1299 and 1300 record the stack sizes and target floors. Publication requires the milestone gate on the committed tip.
+
+## M49 fix · Check coverage thresholds and exercise compiler commands
+
+- **Date** 2026-12-28
+- **Branch** `fix/m49-coverage`
+- **Failure** The full compiler coverage run on `b10a6e724` measured 92.6% for `cmd/varemara` (minimum 95%) and 98.1% for `internal/source` (minimum 99%). Fourteen packages lacked a statement threshold. The new `TestCompilerCoverageFloors` reproduced all fourteen omissions before the table update.
+- **Changes** Added tests for per-process profile replacement, merging and reporting condition coverage, raw decision counters, fuzz dispatch, runner status, CLI failures, diagnostic file names and positions. The quick suite checks the coverage table against the Go package list. The missing entries use the measured whole percentages from the full coverage report and a focused rerun with `scripts/coverage.sh -from <counters> -write-floors`, retaining the higher result when the full suite covered more. The root `check` package contains only tests and has no statements. All 217 previous rows retain their values.
+- **Checks** All 11 quick checks passed, including race tests of the changed functions. The coverage-script fixture passed with the race detector. The fourteen packages passed their focused run. Package tests with `-covermode=set` measured 95.3% for `cmd/varemara` and 100% for `internal/source`. These results cover the fix branch. Full qualification is separate from the focused checks.
+- **Proof** None required.
+
+## M49 fix · Check test declarations before release validation
+
+- **Date** 2026-12-28
+- **Branch** `fix/m49-trace`
+- **Failure** The compiler coverage thresholds passed on `c091744dd`. The subsequent requirements report found no passing test of `internal/testsys` (VL-0166) on four backends and two stale entries for the native calling convention (VR-1477 and VR-1481). The new `TestTraceDeclarations` reproduced all six discrepancies before the corrections.
+- **Changes** The quick checks compare test declarations with the open requirements list. The release report still requires real passing results. Added one original Varemara test of the Windows target and Wine detection, recorded its measured coverage floors and removed two stale entries. The ARM64 and RISC-V listing tests now name the rule they check when they compare the context and argument registers with the golden code.
+- **Checks** All 14 quick checks passed. The three changed Go packages in the trace and listing tests passed under the race detector. The new library test passed on the host matrix including GCC and Clang sanitizers, WebAssembly, emulated ARM64 and RISC-V, and both Windows backends under Wine. Three package coverage runs measured 100% for all three metrics. The requirements report passed with saved results and the focused runs. Full validation of the new commit remains pending.
+- **Proof** None required.
+
+## 65.1 follow-up · Run independent validation configurations in parallel
+
+- **Date** 2026-12-29
+- **Branch** `feat/validation-queue`
+- **Summary** Independent configurations of packages and programs now share Go's parallel test slots across each priority queue. The scheduler budgets 24 GiB by default at 3 GiB per slot and uses up to eight workers by default. The status command reads live matrix progress. The test harness preserves ordering for fixtures that share state, Wine configurations of one program and cache replay.
+- **Main files** `scripts/validate.py`, `scripts/validate_test.py`, `internal/e2e`, `internal/testutil`, `AGENTS.md`, `docs/VALIDATION.md`, `docs/IMPLEMENTATION.md` and SPEC §22.14.
+- **Tests** Added checks for worker budgets, queues longer than 64 groups, independent and serial configurations, group ordering, live progress, different per-group filters and interrupted mixed suites with duplicate paths. No cases ported.
+- **Checks** All 12 quick groups passed, including gofmt, vet, lint, build and focused race tests. A warm resume reused all 12. The intentional wrong-processor case in `TestNeedCPU` skipped. All 13 Python tests passed. A race run of 76 groups passed all 152 native and GCC cases. All 23 HTTP/2 configurations passed, including Clang and sanitizer variants. This package took 503 seconds with eight slots, compared with 3,391 seconds in the earlier release run. The test process and its descendants peaked at 7.24 GiB of proportional resident memory in samples about three seconds apart.
+- **Proof** None required.
+- **Deviations and follow-ups** These timings describe one package under different machine loads. Full release validation of the scheduler change remains separate from the M49 run on `382e77fb7`.
+
+## 65.1 follow-up · Integrate the validation queue with M50
+
+- **Date** 2026-12-29
+- **Branch** `feat/validation-queue-m50`
+- **Summary** Combined the queue and the branch publication rule with the published M50 tree. Kept Apple Clang selection and per-target coverage comparisons. Removed three stale open entries after the named tests passed and added the measured statement floor for `internal/hosttest`. Renamed the Mach-O fixture file because the `_arm64_test.go` suffix excluded the helper that the golden test calls on Linux amd64.
+- **Main files** `scripts/validate.py`, `internal/e2e/vtest_test.go`, `internal/obj/macho_arm64_object_test.go`, `docs/qualification`, `AGENTS.md` and the validation documentation.
+- **Tests** Added a scheduling check for both host selections. No cases ported. Reproduced the missing Mach-O helper in `TestGolden` and the stale records and missing floor with the early checks.
+- **Checks** All 17 Linux quick groups passed, including gofmt, vet, lint, build and focused race tests. A repeat reused all 17. The quick logs record 18 skips in the test helpers and one Darwin linker skip. All 15 scheduler tests passed. The full object package passed with two Darwin linker skips. Native, GCC, Clang and GCC sanitizers passed the smoke cases. The requirement tests for VR-1165, VR-1241 and VR-1568 passed under the race detector. The Go coverage script measured 22.1% for the host helpers on Linux.
+- **Proof** None required.
+- **Deviations and follow-ups** Apple silicon was unavailable here. The common non-Windows test helper reached 100% in three runs on emulated Linux arm64. Its 99% floors still require verification on Darwin, as recorded in `docs/QUESTIONS.md`. Full release qualification remains separate.
+
+## M49 fix · Exercise standard-library paths on Unix and Windows
+
+- **Date** 2026-12-29
+- **Branch** `fix/m49-library-coverage`
+- **Failure** The release run on `382e77fb7` and its retry reported the same seven packages below at least one standard-library coverage threshold on Linux. Compiler statement coverage and the requirements trace had passed.
+- **Changes** Added tests for wrapped driver values, allocator fallback and thread quotas, directory types, empty process arguments, environment keys and output streams, benchmark accounting and glob patterns. Moved the existing glob directory helpers into the corresponding platform files. Symlink resolution now uses the same root calculation for the original path and each link target. No public API or coverage threshold changed.
+- **Tests** Twelve original test functions and additional table cases. No tests ported.
+- **Checks** All 20 quick checks passed, including format, vet, lint, build and focused race tests. The seven packages passed all 109 selected configurations, including the applicable sanitizer, WebAssembly, emulated ARM64 and RISC-V runs. All 18 Windows cases passed under Wine across the two backends, including the parent packages `path` and `database/sql`. The standard-library coverage check passed all 183 packages, with 181 measured and two containing no statements. Full release qualification is separate.
+- **Proof** None required.
+
+## M49 fix · Isolate the test packages in the build fixture
+
+- **Date** 2026-12-29
+- **Branch** `fix/m49-library-fixtures`
+- **Failure** During release validation on `e14020f9a`, `TestOuterOfTheLibrary` ran the new `TestFallbackGrowth` alongside its own `TestArena`. Both passed, so the exact transcript differed from the one requested by the fixture.
+- **Changes** The fixture now links the library sources and takes the tests of each overlaid package only from the fixture. Removed the list of empty replacements for individual test files. The expected report and the real library tests are unchanged.
+- **Checks** All 12 quick groups passed, including gofmt, vet, lint, build and the focused race tests. A separate race run passed `TestOuterOfTheLibrary` and `TestAssemblyOfTheTree`, the two callers of the fixture. The existing transcript check reproduced the failure before the fix. No tests ported.
+- **Proof** None required.
+
+## M49 fix · Check changed Varemara source formatting during quick validation
+
+- **Date** 2026-12-29
+- **Branch** `fix/m49-library-format`
+- **Failure** The build fixture passed in release validation on `cf2606f08`. `TestFmtOfTheRepository` then found three unformatted test files in `os`, `os/exec` and `testing`. The new scheduler regression test first reproduced the missing quick check.
+- **Changes** Formatted the three files. Quick validation now runs `varemara fmt -l` on changed Varemara files in the same roots as the repository formatting test. Deleted files and intentionally invalid diagnostic fixtures are excluded. The full formatting test remains unchanged.
+- **Checks** All 15 quick groups passed. The new formatting command ran first on the three changed files. All 14 scheduler tests passed and the repository-wide `TestFmtOfTheRepository` passed separately under the race detector. No tests ported.
+- **Proof** None required.
+
+## M49 fix · Exercise unlimited polling and unsupported CPU profiles
+
+- **Date** 2026-12-29
+- **Branch** `fix/m49-runtime-coverage`
+- **Failure** The release run on `8ea2f3f20` passed the race suite, compiler coverage, requirements trace and standard-library coverage. Runtime coverage reported a stale line for the exit syscall, no test of an unlimited poll on Linux and no record for the unsupported CPU profiler branch.
+- **Changes** A new Linux test puts a byte into a pipe before polling it with zero and negative timeouts. A Windows test checks that a valid profiling request returns `ProfileNoFrames`. Updated the exit syscall location and the reason the hosted Linux profiles cannot see the Windows return. Two original tests, none ported.
+- **Checks** All 13 quick checks passed. The focused runtime suite passed 15 configurations and skipped WebAssembly because the fixture uses AMD64 assembly. The Windows runtime and pprof package cases passed on both backends under Wine. For the focused coverage check, new native, libc, GCC and sanitizer profiles for `std/runtime` replaced the corresponding profiles in a copy of the previous evidence. The list and backend comparison passed with 99.1% statement, 96.8% decision and 96.7% condition coverage. The original profiles are unchanged. This check is separate from fresh release validation.
+- **Proof** None required.
+
+## M49 fix · Keep the playground child process report in order
+
+- **Date** 2026-12-30
+- **Branch** `fix/m49-playground-output`
+- **Failure** During compiler coverage on `afd526411`, the checked GCC playground run printed `started226080` on one line. The parent and its child shared an output pipe. The child could write its process ID between the text and the newline of the parent's `println`.
+- **Changes** The child writes the start marker and its own process ID in order before running the long command. The fixture checks the marker, a complete line with a positive ID, the time limit and termination of that process. The playground itself is unchanged.
+- **Tests** The existing `TestRun` produced the failure. No tests ported.
+- **Checks** All 13 quick groups passed. The eight playground tests passed under checked GCC. The failing checked GCC configuration also passed under Go coverage. The owner stopped full validation at 1,029 of 1,046 groups and deferred it until all milestones are developed.
+- **Proof** None required.
+
+## Validation policy · Defer full validation until all milestones are developed
+
+- **Date** 2026-12-30
+- **Branch** `fix/defer-full-validation`
+- **Summary** Aligned both assistant guides, rules 10 and 14, step 65.1, SPEC O25 and §22.14 and the validation guide with the owner's decision. Run quick and focused checks during development. Publish working branches and continue from their tips. Record deferred tests and proofs for one final qualification on the combined tip before integration.
+- **Main files** `AGENTS.md`, `CLAUDE.md`, `docs/IMPLEMENTATION.md`, `docs/SPEC.md` and `docs/VALIDATION.md`.
+- **Tests** Checked the five documents for consistency. No runner changes or test cases ported.
+- **Checks** All 11 Linux quick groups passed, including formatting, vet, lint, build and focused race tests.
+- **Proof** None required.
+- **Deviations and follow-ups** Full validation is deferred until all milestones are developed.
+
+## Milestone alphas and public release assets
+
+- **Date:** 2026-12-30
+- **Branch:** fix/alpha-milestone-rules
+- **Summary:** Develop and check each milestone before integrating an experimental alpha into main. Hold full validation for a stable candidate after development. Attach executables and checksums to new GitHub Releases only once the repository is public.
+- **Main files:** Both assistant guides, README, SPEC O25 and §22.14, implementation rules 14–15, step 35.6, validation guide and release notes.
+- **Tests:** Compare the publication and stop instructions across documents. No tests ported.
+- **Checks:** All 11 Linux quick groups passed, including formatting, vet, lint, build and focused race tests. Full validation deferred under rule 14.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Android follows the published v0.17.1 and uses v0.17.2-alpha.1. The owner requested a stop after Android with no further validation.
+
+## Integrate the alpha rules and remaining M49 fixes with M50
+
+- **Date:** 2026-12-30
+- **Branch:** fix/alpha-rules-m50
+- **Summary:** Keep the iterative glob traversal from M50 and the platform-specific cleanGlobPath helpers. Use the isolated library fixture, include the macOS validation instructions and retain the runtime coverage records for both sets of changes.
+- **Main files:** std/path/filepath/match.vare, internal/build/outer_test.go, docs/VALIDATION.md, docs/qualification/uncovered.tsv.
+- **Tests:** Existing regression cases for glob, library overlays, playground process output and the validation queue. No cases ported.
+- **Checks:** All 24 Linux quick groups passed, including formatting, vet, lint, build and focused race tests. Full validation deferred under rule 14.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Checks run on Linux. No Apple hardware tested.
+
+## 35.1 Build for Android through the NDK and select devices
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-35.1-android-alpha
+- **Summary:** Integrated ad6fc6081 with current cross compilers, runner, manifests and test queue. Select the NDK and API level, run through adb and separate the Android runtime from Linux and Darwin. Linux and Android share the jump declarations.
+- **Main files:** internal/build/{android,adb,cross,runner}.go, cmd/varemara, internal/testutil, internal/e2e, std/runtime, std/c and SPEC §§16 and 23.
+- **Tests:** NDK discovery, compiler errors and routes, API cache keys, device choice, argument and file handling, build variants and requirements declarations. Recovered the original tests including TestAndroidLayer. No additional ported tests.
+- **Checks:** The first test found a duplicate osExecutable. Focused tests passed after separating the implementations. All 23 Linux quick groups passed, including format, vet, lint, build and selected race tests. TestManifestAndroid skipped without an NDK and three test-helper subcases exercised expected skips. TestAndroidLayer also requires the NDK.
+- **Proof:** None required.
+- **Deviations and follow-ups:** The earlier emulator transcript predates integration. Current NDK, device and complete qualification results are outstanding. Requirements VR-3461 through VR-3468 replace the old numbers now used by other systems.
+
+## 35.2 Read Android time zones and select its file conventions
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-35.2-android-alpha
+- **Summary:** Integrated 49b163ab9. Use Android defaults for temporary and home directories, read the packed system time zone database and include Android in the package harness. Keep the Windows test sources for zones and the Unix directory reader.
+- **Main files:** std/os, std/time, internal/e2e/vtest_test.go, NOTICE.
+- **Tests:** Go's TestAndroidTzdata and the original TestAndroidTzdataNames, permission cases for os and tests around the transitions in 2037 and 2038.
+- **Checks:** All 14 quick groups passed on Linux including formatting, vet, lint, build and focused race tests. For android/arm64 and android/amd64, os, time, sync and thread reached C compiler selection without Varemara diagnostics.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Android linking and execution require the NDK and a device. Full validation remains deferred.
+
+## M50 fix · Check the complete TCP broadcast routes
+
+- **Date:** 2026-12-30
+- **Branch:** fix/m50-broadcast-routes
+- **Summary:** The macOS port selected an error tag per platform, losing both route assertions. Check the direct open and Dial call paths against the platform's expected failure and retain the errno assertion.
+- **Main files:** std/net/dial_test.vare and the two system test files.
+- **Tests:** TestOpenErrors. The unchanged native package on 8895eec2d failed with untested openSocket.Unreachable. The same test suite passed after restoring both routes. No tests ported.
+- **Checks:** All 13 quick groups passed on Linux including std/net natively, through GCC, through Clang and under sanitizers. Formatting, vet, lint, build and focused race tests passed.
+- **Proof:** None required.
+- **Deviations and follow-ups:** No Apple hardware tested. Full validation deferred under rule 14.
+
+## 35.3 Use the Android resolver and trust directories
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-35.3-android-alpha
+- **Summary:** Integrated a9a019781 with platform-specific lookup, trust and profile tests. Use Android's system resolver, system certificate directories and abstract Unix sockets for tests that cannot name files in adb shell.
+- **Main files:** std/net, std/runtime, std/crypto/x509, std/os, internal/build/kernel_test.go and NOTICE.
+- **Tests:** Android resolver error routes and metadata, abstract sockets, system call constants and layouts. No additional tests ported.
+- **Checks:** The initial run identified the missing TCP error route in the preceding tree. With 62ada39f7, all 22 quick groups passed on Linux including formatting, vet, lint, build and focused race tests. Both Android header comparisons skipped without the NDK. The eight affected packages reached C compiler selection without Varemara diagnostics on android/arm64 and android/amd64.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Device execution and full qualification pending. Android cancellation is documented in question 2402.
+
+## 35.4 Build shared libraries for Android apps
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-35.4-android-alpha
+- **Summary:** Give Android shared libraries a soname and 16 KB page alignment, preserve JNI exports and send complete lines to the Android log. Keep the existing write size limit on Unix and drop a log write if a signal handler cannot acquire the buffer lock.
+- **Main files:** `internal/build/{android,build,lib}.go`, `std/runtime/print_libc*.vare`, `internal/e2e/android_test.go`, `testdata/lib/35.4-jni`, SPEC §23.3 and question 2404.
+- **Tests:** The linker regression failed before the change and passed afterwards for both Android targets and the Linux control. GCC and Clang built the Linux shared library and ran its two-thread C caller. Both headers and outputs matched the reviewed golden files.
+- **Checks:** All 15 quick groups passed. Focused library and requirement race tests passed where available. Both Android builds reached NDK selection. Six Android library cases skipped without the NDK.
+- **Proof:** No separate proof required.
+- **Deviations and follow-ups:** Android linking, ELF inspection, device loading and logcat need the NDK and a device. Full validation remains deferred under rule 14.
+
+## 35.5 Show Android calls into a Varemara library
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-35.5-android-alpha
+- **Summary:** Add the Kotlin example, JNI bridge and shared app library with error routes and callbacks. Avoid collisions between generated symbols and C imports or exports. Keep libraries and Android projects out of the runnable examples while retaining package tests.
+- **Main files:** `examples/{android,applib}`, `internal/lower`, `internal/e2e/android_test.go`, `internal/frontcompat/types_test.go`, `scripts/{bench-run.sh,validate.py,validate_test.py}`, question 2405.
+- **Tests:** Reproduced the four symbol collisions and the example selection error before fixing them. The library tests passed on Linux. GCC and Clang callers matched the reviewed Java fixture output including both errors, a callback and a second thread. Reviewed the symbol fixture output too.
+- **Checks:** All 16 quick groups passed, including the front-end comparison. Both Android package checks reached NDK selection. Checked shell syntax and the missing-NDK message. The affected plan expanded to 1,035 jobs and was left unrun.
+- **Proof:** No separate proof required.
+- **Deviations and follow-ups:** TestExampleAndroid skipped without the NDK. The Android libraries and APK were not built in this integration, and the app was not started on a device. Full validation remains deferred.
+
+## 35.6 Report Android targets and prepare the source alpha
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-35.6-android-alpha
+- **Summary:** Share a variant table between the test harness and requirement reporting. Preserve the Windows and RISC-V columns, count passing rules by target and make Android device comparisons available to the evidence scripts. Document the app and earlier emulator results. Set both tools to 0.17.2-alpha.1.
+- **Main files:** `internal/{variant,testutil}`, `cmd/{reqtrace,varemara,varecheck}`, `docs/qualification/variants.tsv`, `scripts/{android-device,evidence,smith,smith-differs}.sh`, `std/README.md`, the guides, SPEC §§22.2 and 22.7, question 2406 and release notes.
+- **Tests:** The requirement fixtures exercise target counts, failed and skipped subtests and Windows evidence. Checked the host, Android, WebAssembly, macOS, Windows, Linux arm64 and RISC-V variant declarations, the example table, script syntax, evidence listing and the missing-device path. The new table reader reached 100% statement coverage in its focused test. Checked the new floor row separately because its two empty TSV fields are significant.
+- **Checks:** All 15 quick groups passed. The test helpers intentionally skipped one missing-compiler case and two CPU/system mismatch cases. Both tools printed 0.17.2-alpha.1. No full validation ran.
+- **Proof:** No separate proof required.
+- **Deviations and follow-ups:** The integrated build still needs NDK linking, an APK and a device. Full device matrix, full race suite, trace, coverage, campaigns and release qualification are deferred. The owner's subsequent request to implement remaining steps continues with native Android in 36.6. A separate Mac session owns M51 and M52.
+
+## 36.6 Android follow-up · Build native ARM64 programs and app libraries
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-36.6-native-android
+- **Summary:** Enable explicit native Android ARM64 builds with the existing ELF and object writers. Keep C as the default Android backend. Select bionic for libraries and C dependencies including the system resolver. Add native Android device variants and a native option for the sample app.
+- **Main files:** `internal/build/{native,build,target,android_native_test}.go`, `internal/testutil/adb.go`, `internal/e2e/android_test.go`, `std/net/lookup_android.vare`, `examples/android`, SPEC §§16.4 and 23, question 2407, the guides and release notes.
+- **Tests:** Reproduced the native target refusal and missing `runtime.HostLookup` before fixing them. Nine programs ran under QEMU with matching stdout, stderr and exit status, including two expected timer panics. Focused runtime, os, sync and Unix timestamp checks passed. The M16 ARM64 object and library regressions passed on Linux. Checked native JNI symbols, driver arguments with an NDK test double, and 16 KB alignment in an independent LLD link of the two relocatable objects. Verified app backend selection with recording tools.
+- **Checks:** All 17 quick groups passed. The test helpers intentionally skipped one missing-compiler case and two CPU/system mismatch cases. Focused race tests passed. `portcheck net` reported no gaps. Both tools report 0.17.2-alpha.2. The affected plan selected 1,036 jobs and was left unrun.
+- **Proof:** No separate transcript specified for the Android follow-up.
+- **Deviations and follow-ups:** Ten NDK-dependent cases skipped, including the example. Android net reached the expected NoNDK path after the resolver fix. The Android time package could not initialize America/Los_Angeles under Linux QEMU without Android tzdata. NDK linking, APK build, Android device checks and full validation remain pending. The original step-36.6 tag is unchanged.
 
 ## 51.1 Object files of macOS, and the first native programs
 
@@ -7215,6 +7423,6 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Summary:** Make native builds the default for darwin/arm64. Add the Apple assembler comparison and a native macOS evidence row, include native code in the random comparisons and quick checks, and record compile times on Apple silicon. Update the compiler and validator to 0.18.0.
 - **Main files:** `internal/build/build.go`, `internal/native/arm64/all_test.go`, `internal/obj`, `cmd/{varemara,varecheck}`, `tools/{play,routes}`, `scripts/{evidence.sh,portable.sh,validate.py}`, `docs/{BENCHMARKS,GUIDE,RELEASES,SPEC}.md`.
 - **Tests:** Default selection, builds without a C compiler, checked builds, debug sections, object layout and imports, playground limits, pending signals and validation variants. Apple's assembler agreed on all 122,053 instructions. The five selected quick evidence rows ran, including 69 random programs in seven modes with no differences, refusals or slow cases. Of 1,025 Mach-O mutations, 48 did not build. Tests detected 959 of 977 buildable changes directly (98.2%), 17 survived and one timed out. No cases ported from errors or destiny.
-- **Checks:** All 16 quick checks and 1,031 affected checks from step 51.4 passed, including gofmt, vet, lint, build, race tests, native and Apple clang comparisons and sanitizers. Quick reported eight skips. The affected run reported 532 Go skips and 41 omitted variants across 42 groups. GNU gcc and the GNU and LLVM assembler comparisons were unavailable here. The checked clang playground failure and repository ownership findings passed their failed-only reruns. All nine playground variants passed on the integrated tree. The full release gate runs on the committed tip.
+- **Checks:** All 16 quick checks and 1,031 affected checks from step 51.4 passed, including gofmt, vet, lint, build, race tests, native and Apple clang comparisons and sanitizers. Quick reported eight skips. The affected run reported 532 Go skips and 41 omitted variants across 42 groups. GNU gcc and the GNU and LLVM assembler comparisons were unavailable here. The checked clang playground failure and repository ownership findings passed their failed-only reruns. All nine playground variants passed on the integrated tree. The earlier release run stopped at coverage. Under the updated rule 14, full validation is deferred until all milestones are developed. The integrated version is 0.18.0-alpha.1.
 - **Proof:** none required.
 - **Deviations and follow-ups:** Questions 1306 and 1307 cover interrupted launches and setting the playground limit in the executable. KI-32 records the issue in 0.17.1. The timeout from removing the loop increment in machImports is excluded from the direct detections. Quick evidence is a preflight only.

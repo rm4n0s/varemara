@@ -812,9 +812,9 @@ func TestImplicitPWD(t *testing.T) {
 		return
 	}
 	for _, tt := range []struct{ dir, want string }{
-		{"/usr", "/usr"},
-		{"/usr/", "/usr"},
-		{"/usr/..", "/"},
+		{"/dev", "/dev"},
+		{"/dev/", "/dev"},
+		{"/dev/..", "/"},
 	} {
 		cmd := helper("echo $PWD")
 		cmd.Dir = tt.dir

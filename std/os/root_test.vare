@@ -852,6 +852,9 @@ func TestRootRenameFrom(t *testing.T) {
 
 // TestRootLinkFrom tests linking the test case target to a known-good path.
 func TestRootLinkFrom(t *testing.T) {
+	if !hasLink {
+		return
+	}
 	testRootMoveFrom(t, false)
 }
 
@@ -943,6 +946,9 @@ func TestRootRenameTo(t *testing.T) {
 }
 
 func TestRootLinkTo(t *testing.T) {
+	if !hasLink {
+		return
+	}
 	testRootMoveTo(t, false)
 }
 

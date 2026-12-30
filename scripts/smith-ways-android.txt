@@ -1,0 +1,4 @@
+android -backend c -target android/PROCESSOR
+android-release -backend c -target android/PROCESSOR -release
+android-strict -backend c -target android/PROCESSOR -strict-c
+android-checked -backend c -target android/PROCESSOR -checked

@@ -1,0 +1,43 @@
+// Copyright 2016 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/time/zoneinfo_android_test.go.
+
+package time
+
+import "testing"
+
+// zoneDatabase is where the tests find the time zones of the system.
+const zoneDatabase = "/system/usr/share/zoneinfo/tzdata"
+
+// The bounds of TestZoneBounds for the winters that begin in 2037 and in 2038, whose
+// changes of the clocks are in this database: they are the bounds.
+const (
+	winterOf2037 = 2140678800
+	winterOf2038 = 2183623200
+)
+
+// Go's test turns off the sources of its own tree first; there are none here.
+func TestAndroidTzdata(t *testing.T) {
+	if _, err := LoadLocation("America/Los_Angeles"); err != nil {
+		t.Error(err)
+	}
+}
+
+// Not in Go: names that the file does not have, a name that only starts like one of
+// it, one that is too long for the file, and files that are none of the system.
+func TestAndroidTzdataNames(t *testing.T) {
+	for _, name := range []string{"America/Los_Angele", "America/Argentina/Bue", "Nowhere", "A/name/that/is/longer/than/the/forty/bytes/of/the/file"} {
+		if _, err := LoadLocation(name); err == nil || !err.HasRoute(LoadLocation.UnknownZone) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for _, source := range []string{"/system/bin/sh", "/nowhere/tzdata", "tzdat", ""} {
+		data, why, packed := loadTzinfoFromTzdata("UTC", source)
+		if len(data) != 0 || packed != (source == "/nowhere/tzdata") || packed && why.kind != loadNotExist {
+			t.Errorf("%s: %d bytes, %v", source, len(data), packed)
+		}
+		free(data)
+	}
+}

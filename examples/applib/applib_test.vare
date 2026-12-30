@@ -1,0 +1,84 @@
+package main
+
+import (
+	"strings"
+	"testing"
+	"unsafe"
+)
+
+// ofC returns the string with a zero behind it, as C has it.
+func ofC(s string) *byte {
+	return unsafe.StringData(strings.Concat(context.temp, s, "\x00"))
+}
+
+func TestCount(t *testing.T) {
+	for _, tt := range []struct {
+		text string
+		want int32
+	}{{"", 0}, {"  ", 0}, {"one", 1}, {" two\twords\n", 2}} {
+		if got := count(ofC(tt.text)); got != tt.want {
+			t.Errorf("%q has %d words, want %d", tt.text, got, tt.want)
+		}
+	}
+}
+
+func TestCheck(t *testing.T) {
+	var room [100]byte
+	for _, tt := range []struct {
+		text  string
+		want  int32
+		route string
+	}{
+		{"width = 80", 80, ""},
+		{"width=999999", 999999, ""},
+		{"width", -1, "parseSetting.NoEquals"},
+		{"width = ", -1, "parseSetting->parseValue.EmptyValue"},
+		{"width = 1234567", -1, "parseSetting->parseValue.NotANumber"},
+	} {
+		room[0] = 0
+		got := check(ofC(tt.text), &room[0], int32(len(room)))
+		if route := textOf(&room[0]); got != tt.want || route != tt.route {
+			t.Errorf("%q: %d with the route %q, want %d with %q", tt.text, got, route, tt.want, tt.route)
+		}
+	}
+	// A route that has no room is cut.
+	if check(ofC("width"), &room[0], 6); len(textOf(&room[0])) != 5 {
+		t.Errorf("in 6 bytes the route is %q", textOf(&room[0]))
+	}
+}
+
+func TestErrors(t *testing.T) {
+	if _, err := parseSetting("width"); !err.HasRoute(parseSetting.NoEquals) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	if _, err := parseSetting("width = "); !err.HasRoute(parseSetting->parseValue.EmptyValue) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	if _, err := parseSetting("width = 8O"); !err.HasRoute(parseSetting->parseValue.NotANumber) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}
+
+// The function that applib_each calls in these tests is one of Varemara that C can
+// call: it adds the words to the text that with points to.
+//
+//vare:export applib_test_word
+func addWord(with unsafe.Pointer, word *byte, index int32) {
+	all := (*[100]byte)(with)
+	n := 0
+	for all[n] != 0 {
+		n++
+	}
+	s := textOf(word)
+	all[n] = byte('0' + index)
+	for i := range len(s) {
+		all[n+1+i] = s[i]
+	}
+}
+
+func TestEach(t *testing.T) {
+	var all [100]byte
+	if n := each(ofC("some words here"), unsafe.FuncAddr(addWord), unsafe.Pointer(&all)); n != 3 || textOf(&all[0]) != "0some1words2here" {
+		t.Errorf("%d words: %q", n, textOf(&all[0]))
+	}
+}

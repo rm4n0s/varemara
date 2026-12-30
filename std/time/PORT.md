@@ -1,6 +1,6 @@
 # `time`, ported
 
-Source: Go 1.27.3, `reference/go/src/time` (`time.go`, `format.go`, `format_rfc3339.go`, `zoneinfo.go`, `zoneinfo_read.go`, `zoneinfo_unix.go`, `sleep.go`, `tick.go`, and the tests `time_test.go`, `format_test.go`, `zoneinfo_test.go`, `zoneinfo_unix_test.go`, `mono_test.go`, `sleep_test.go`, `tick_test.go`, `export_test.go`, `internal_test.go`); BSD 3-Clause, see `third_party/go/LICENSE`.
+Source: Go 1.27.3, `reference/go/src/time` (`time.go`, `format.go`, `format_rfc3339.go`, `zoneinfo.go`, `zoneinfo_read.go`, `zoneinfo_unix.go`, `zoneinfo_android.go`, `sleep.go`, `tick.go`, and the tests `time_test.go`, `format_test.go`, `zoneinfo_test.go`, `zoneinfo_unix_test.go`, `zoneinfo_android_test.go`, `mono_test.go`, `sleep_test.go`, `tick_test.go`, `export_test.go`, `internal_test.go`); BSD 3-Clause, see `third_party/go/LICENSE`.
 
 The package measures and displays time: a `Time` (an instant with nanoseconds, a wall clock reading and a monotonic one, in a `Location`), a `Duration`, the calendar (`Date`, `AddDate`, `ISOWeek`, `Truncate`, `Round`), formatting and parsing with layouts, time zones from the IANA database of the system, the forms for other programs (binary, text, JSON), `Sleep`, and the timers (`Timer`, `Ticker`, `After`, `AfterFunc`, `Tick`). All of Go's package for Unix is here but the two methods for `encoding/gob`.
 
@@ -54,7 +54,8 @@ Inside the package the helpers of `Parse` return a bool where Go's return the pl
 - *The zones of texts are limited.* `Parse`, `ParseInLocation` and the methods that read a `Time` make a Location for a name or an offset that they do not know. A text can come from a network (the `Expires` of a cookie), so at most 1000 Locations are made in this way; from then on a `Time` with an unknown zone is in UTC. The instant is the same.
 - *`LoadLocationFromTZData(name, data, a)` allocates*, since it makes a new Location at every call: two blocks of `a`, which `l.Free()` gives back when no `Time` is in that Location any more. `Free` is not in Go; for every other Location it does nothing.
 - *A Location is one block*: its zones, its transitions, and behind them the names of the zones, the rule for the time after the last transition and the name of the Location. Go makes each by itself. Where Go makes a new `zone` for the cache of "now" (a zone of the rule that is in no transition), the Location has a field for it.
-- *The sources of the database are directories*: the one that `ZONEINFO` names, then `/usr/share/zoneinfo/`, `/usr/share/lib/zoneinfo/`, `/usr/lib/locale/TZ/`, `/etc/zoneinfo`. Go also reads an uncompressed zip file (the one of its own tree, `$GOROOT/lib/time/zoneinfo.zip`, or one that `ZONEINFO` names), Android's `tzdata` file and the package `time/tzdata`, which puts the database into the program: none of the three is here (`loadTzinfoFromZip`, `get4`, `get2`, `loadTzinfoFromTzdata`, `registerLoadFromEmbeddedTZData`, `gorootZoneSource`).
+- *The sources of the database are directories*: the one that `ZONEINFO` names, then `/usr/share/zoneinfo/`, `/usr/share/lib/zoneinfo/`, `/usr/lib/locale/TZ/`, `/etc/zoneinfo`. Go also reads an uncompressed zip file (the one of its own tree, `$GOROOT/lib/time/zoneinfo.zip`, or one that `ZONEINFO` names), and the package `time/tzdata`, which puts the database into the program: neither is here (`loadTzinfoFromZip`, `get4`, `get2`, `registerLoadFromEmbeddedTZData`, `gorootZoneSource`).
+- *On Android* (step 35.2, `zoneinfo_android.vare`) the sources are the one that `ZONEINFO` names and the two files `tzdata` of the system, each of which holds the whole database, as Go's `zoneinfo_android.go` has them; a program finds that file by the end of its name, as in Go. `Local` is UTC there, as in Go: the zone of the device is a property of the system (`persist.sys.timezone`), which Go does not read either. A name that only starts with the one asked for is not taken for it (Go compares the first bytes alone, and finds `America/Argentina/Buenos_Aires` for `America/Argentina/Bue`).
 - *`Local` is loaded once*, at its first use, from `$TZ` or `/etc/localtime`, into memory of the heap of the program, as in Go.
 - *The environment is read with `getenv`* of this package, over the runtime: `os.LookupEnv` cannot be called from here.
 
@@ -89,7 +90,7 @@ Inside the package the helpers of `Parse` return a bool where Go's return the pl
 | `ParseError`, `ParseError.Error` | the four tags of `Parse` and of `ParseInLocation`; the fields are the metadata `layout`, `value`, `layoutElem`, `valueElem` (and `field`) |
 | `Time.GobEncode`, `Time.GobDecode` | for the package `encoding/gob`, which no step of the plan has; they are `MarshalBinary` and `UnmarshalBinary` |
 
-Go's files for other systems (`sys_plan9.go`, `zoneinfo_plan9.go`, `zoneinfo_js.go`, `zoneinfo_android.go`, `zoneinfo_ios.go`, `zoneinfo_goroot.go`, `tzdata/`) are not ported.
+Go's files for other systems (`sys_plan9.go`, `zoneinfo_plan9.go`, `zoneinfo_js.go`, `zoneinfo_ios.go`, `zoneinfo_goroot.go`, `tzdata/`) are not ported.
 
 ## Windows
 
@@ -169,12 +170,13 @@ Nothing in this package is a loop over many bytes or numbers: a layout and a val
 | `zoneinfo_test.go` | 14 | 14 | |
 | `zoneinfo_unix_test.go` | 1 | 1 | |
 | `zoneinfo_windows_test.go` | 3 | 2 | `TestToEnglishName` (the registry is not asked, above) |
+| `zoneinfo_android_test.go` | 1 | 1 | for Android; and `TestAndroidTzdataNames`, which is not in Go |
 | `mono_test.go` | 5 | 5 | |
 | `sleep_test.go` | 24 | 21 | `TestZeroTimerResetPanics` and `TestZeroTimerStopPanics` recover a panic: they are the programs `testdata/run/11.17-zero-timer-reset` and `11.17-zero-timer-stop`. `TestIssue5745` calls `Stop` on a nil `*Timer`: a nil pointer is not defined here (SPEC §7.1). The 10 benchmarks |
 | `tick_test.go` | 12 | 8 | `TestNewTickerLtZeroDuration` and `TestTickerResetLtZeroDuration` recover a panic: the programs `11.17-ticker-zero` and `11.17-ticker-reset-zero`. `TestLongAdjustTimers` (the timer heaps of Go's scheduler) and `TestTimerGC` (the collector). The 3 benchmarks |
 | `export_test.go`, `internal_test.go` | | | what is left of them is `export_test.vare`: the functions that change the state of the package for a test |
 | `example_test.go` | 46 examples | | example tests are not ported; the program `testdata/run/11.17-time` uses the same functions |
-| `tzdata_test.go`, `linkname_test.go`, the files for Android | | | the embedded database, linknames, other systems |
+| `tzdata_test.go`, `linkname_test.go` | | | the embedded database, linknames |
 
 Added, 20 tests (two of them in `varemara_outcomes_test.vare`: that a sleep, a timer and a ticker grow nothing, and that a function of `AfterFunc` grows on the tree of the function that called it):
 

@@ -2,7 +2,8 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 //
-// Ported to Varemara from Go 1.27.3, src/path/filepath/path_unix.go.
+// Ported to Varemara from Go 1.27.3, src/path/filepath/path_unix.go and
+// src/path/filepath/match.go.
 
 //vare:build unix || wasip1 || js
 
@@ -58,3 +59,16 @@ func sameWord(a, b string) bool {
 //
 // vet:result 1 own
 func normalized(path string, a mem.Allocator) string cant { return Clean(path, a) }
+
+// cleanGlobPath returns the directory for glob. Unix paths have no volume
+// prefix and need no allocation.
+func cleanGlobPath(path string) (prefixLen int, cleaned, made string) {
+	switch path {
+	case "":
+		return 0, ".", ""
+	case separator:
+		return 0, path, ""
+	default:
+		return 0, path[:len(path)-1], ""
+	}
+}

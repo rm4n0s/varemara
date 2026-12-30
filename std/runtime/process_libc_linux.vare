@@ -3,13 +3,7 @@ package runtime
 import "unsafe"
 
 // Processes and pipes for the layer of the C library, what Linux's has alone:
-// the directory of a new process, pipe2 and sigtimedwait.
-
-// vet:borrow dir
-//
-//vare:extern posix_spawn_file_actions_addchdir_np
-//vare:stack 1024
-func cactionsChdir(actions unsafe.Pointer, dir *byte) int32
+// pipe2 and sigtimedwait.
 
 //vare:extern pipe2
 //vare:stack 512
@@ -18,14 +12,6 @@ func cpipe2(fds unsafe.Pointer, flags int32) int32
 //vare:extern sigtimedwait
 //vare:stack 512
 func csigtimedwait(set, info, timeout unsafe.Pointer) int32
-
-// actionsKeep has the new process keep the descriptor fd: a dup2 with two equal
-// numbers does that there.
-func actionsKeep(actions unsafe.Pointer, fd int32) int32 { return cactionsDup2(actions, fd, fd) }
-
-// actionsClose has the new process not have the descriptor fd. One that is not open
-// is no error there.
-func actionsClose(actions unsafe.Pointer, fd int32) int32 { return cactionsClose(actions, fd) }
 
 // vet:borrow fds
 func osPipe(fds *[2]int32) int {

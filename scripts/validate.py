@@ -94,8 +94,15 @@ def inventory():
     for root, prefix, kind in [("testdata/run", "", "program"), ("examples", "examples/", "program"),
                                ("testdata/vtest", "", "package")]:
         for d in Path(root).iterdir():
-            if d.is_dir() and not (kind == "program" and (d / "run.sh").exists()):
-                groups[kind, prefix + d.name] = str(d)
+            if not d.is_dir() or (kind == "program" and (d / "run.sh").exists()):
+                continue
+            # Match TestRun and testutil.IsProgram. Libraries can have package
+            # tests below even when the example has no standalone program.
+            if root == "examples" and not any(
+                    b"\nfunc main()" in p.read_bytes() for p in d.glob("*.vare")
+                    if not p.name.endswith("_test.vare")):
+                continue
+            groups[kind, prefix + d.name] = str(d)
     for root in ("std", "tools", "examples"):
         for p in Path(root).rglob("*_test.vare"):
             if "testdata" not in p.parts:
@@ -184,6 +191,12 @@ def plan(mode, batch, files, changed, tools, rev):
         jobs.append(Job(name, cmd, key, **kw))
 
     add("format", ["bash", "-ec", "set -o pipefail; files=$(git ls-files -z -co --exclude-standard '*.go' | xargs -0 -r gofmt -l); echo \"$files\"; test -z \"$files\""])
+    if mode == "quick" and not batch:
+        # Match TestFmtOfTheRepository's roots. Diagnostic fixtures can be invalid.
+        roots = ("std/", "tools/", "examples/", "testdata/run/", "testdata/vtest/")
+        sources = sorted(p for p in changed if p in files and p.startswith(roots) and p.endswith(".vare"))
+        if sources:
+            add("format-vare", ["go", "run", "./cmd/varemara", "fmt", "-l", *sources], priority=0)
     add("vet", ["go", "vet", "./..."])
     add("lint", ["golangci-lint", "run"])
     add("build", ["go", "build", "./..."])
@@ -207,7 +220,7 @@ def plan(mode, batch, files, changed, tools, rev):
         return jobs
 
     if mode == "quick":
-        chosen = owners | {"internal/source", "internal/token"}
+        chosen = owners | {"internal/source", "internal/token", "cmd/reqtrace"}
     elif mode == "affected" and not broad_go:
         chosen = affected | {"internal/source"}
         if any(x.endswith(".md") for x in changed):
@@ -218,9 +231,11 @@ def plan(mode, batch, files, changed, tools, rev):
         chosen = set(deps)
     for pkg in sorted(chosen & deps.keys() - {E2E}):
         flags = []
-        if mode == "quick" and pkg in owners:
+        if mode == "quick":
             names = {name for p in changed if str(Path(p).parent) == pkg and p.endswith("_test.go")
                      and Path(p).is_file() for name in re.findall(r"^func (Test\w+)\(", Path(p).read_text(), re.M)}
+            if pkg == "cmd/reqtrace" and (names or pkg not in owners):
+                names.add("TestTraceDeclarations")
             if names:
                 flags = ["-run", "^(" + "|".join(sorted(names)) + ")$"]
         if mode == "milestone" and pkg in affected:
@@ -228,7 +243,7 @@ def plan(mode, batch, files, changed, tools, rev):
         test("go/" + pkg, pkg, *flags, priority=1 if pkg in owners else 2)
 
     if mode == "quick" or (mode == "affected" and not broad):
-        test("harness", E2E, "-run", "^Test(MatrixSelection|ThreadPackages|ThreadsHaveTsan|PassingPackages|LibraryVariants)$")
+        test("harness", E2E, "-run", "^Test(CompilerCoverageFloors|MatrixSelection|MatrixQueue|ThreadPackages|ThreadsHaveTsan|PassingPackages|LibraryVariants)$")
     else:
         skip = ["TestRun", "TestVaremaraTests"]
         if mode == "milestone":
@@ -264,7 +279,7 @@ def plan(mode, batch, files, changed, tools, rev):
                     variants = ("native",) + variants
             else:
                 variants = ("wasm", "native") if name == "std/time" else ("native", "gcc", "clang", "gcc-sanitize")
-        priority = 0 if smoke or direct or name == "std/net/http/internal/http2" else 3
+        priority = 0 if smoke or direct else 3
         test(kind + "/" + name, E2E, "-run", "^" + MATRIX[kind].split("/")[0] + "$",
              scope=digest([common, private[directory]]), group=kind, priority=priority,
              variants=variants, exclude=exclude)
@@ -299,15 +314,42 @@ def plan(mode, batch, files, changed, tools, rev):
     return jobs
 
 
-def chunks(jobs, size):
-    while jobs:
-        first = jobs.pop(0)
-        batch = [first]
+def worker_count(cpus, jobs, memory_gb):
+    # This is a planning allowance. The OS does not enforce it.
+    budget = 24 if memory_gb is None else memory_gb
+    requested = min(8, max(1, cpus // 2)) if jobs is None else jobs
+    return min(requested, budget // 3)
+
+
+def queues(jobs):
+    """One bounded Go worker pool per matrix priority, independent of its length."""
+    start = 0
+    while start < len(jobs):
+        first = jobs[start]
+        end = start + 1
         if first.group:
-            while (jobs and len(batch) < size and jobs[0].group == first.group
-                   and jobs[0].variants == first.variants and jobs[0].exclude == first.exclude):
-                batch.append(jobs.pop(0))
-        yield batch
+            while end < len(jobs) and jobs[end].group and jobs[end].priority == first.priority:
+                end += 1
+        yield jobs[start:end]
+        start = end
+
+
+def selections(batch, prior, history):
+    # Keep package and program names separate, including identical example paths.
+    suites = {}
+    for j in batch:
+        suite = MATRIX[j.group].split("/")[0]
+        s = suites.setdefault(suite, dict(Groups={}, Retry={}, Order=[], Only={},
+                                          Variants=j.variants, Exclude=j.exclude))
+        if j.exclude != s["Exclude"]:
+            raise RuntimeError("incompatible variants in " + suite)
+        name = j.name.split("/", 1)[1]
+        if j.variants != s["Variants"]:
+            s["Only"][name] = j.variants
+        s["Order"].append(name)
+        s["Groups"][name] = list(prior.get(j.name, {}).get("partial", {}))
+        s["Retry"][name] = history.get(j.name, {}).get("retry", [])
+    return suites
 
 
 def command(cmd, log, env, limit):
@@ -333,15 +375,40 @@ def events(log):
                     continue  # An interruption may leave a partial last line.
 
 
-def parse(log, prefix=""):
-    outcomes = defaultdict(dict)
+def matrix_results(log, groups):
+    """Match exact group names, even when a package also has subpackages."""
+    groups = set(groups)
+    parents, variants, active = {}, defaultdict(dict), set()
     for event in events(log):
-        action = event.get("Action")
         name = event.get("Test", "")
-        if action in ("pass", "fail", "skip") and name.startswith(prefix):
-            group, _, variant = name[len(prefix):].rpartition("/")
-            outcomes[group][variant] = (action, event.get("Elapsed", 0))
-    return outcomes
+        action = event.get("Action")
+        # test2json can emit a completion frame well before its final
+        # action. Stop displaying that worker, but give no credit yet.
+        if (action == "output" and event.get("OutputType") == "frame"
+                and event.get("Output", "").lstrip().startswith(("--- PASS:", "--- FAIL:", "--- SKIP:"))):
+            action = "pause"
+        if action not in ("run", "pause", "cont", "pass", "fail", "skip"):
+            continue
+        for kind, prefix in MATRIX.items():
+            if name.startswith(prefix):
+                break
+        else:
+            continue
+        case = kind + "/" + name[len(prefix):]
+        if case in groups:
+            if action in ("pass", "fail", "skip"):
+                parents[case] = action
+            continue
+        group, _, variant = case.rpartition("/")
+        if group not in groups:
+            continue
+        if action in ("run", "cont"):
+            active.add(case)
+        else:
+            active.discard(case)
+            if action != "pause":
+                variants[group][variant] = (action, event.get("Elapsed", 0))
+    return parents, variants, sorted(active)
 
 
 def prepare(work, env, db, tools, objects):
@@ -471,7 +538,7 @@ def run_jobs(db, jobs, config, tools, index, count, opts, original):
     try:
         with tempfile.TemporaryDirectory(dir=db) as tmp:
             work = Path(tmp)
-            for batch in chunks(pending, max(16, 8 * workers)):
+            for batch in queues(pending):
                 first = batch[0]
                 cmd = first.cmd.copy()
                 state["running"] = [j.name for j in batch]
@@ -488,12 +555,12 @@ def run_jobs(db, jobs, config, tools, index, count, opts, original):
                         if (continuing and rec.get("session") == session and not opts.fresh
                                 and rec.get("partial") and intact(rec)):
                             prior[j.name] = rec
-                    matrix = {j.name.split("/", 1)[1]: list(prior.get(j.name, {}).get("partial", {}))
-                              for j in batch}
-                    retry = {j.name.split("/", 1)[1]: history.get(j.name, {}).get("retry", [])
-                             for j in batch}
-                    save(work/"matrix", dict(Groups=matrix, Variants=first.variants,
-                                              Exclude=first.exclude, Retry=retry))
+                    suites = selections(batch, prior, history)
+                    if len(suites) > 1:
+                        cmd[cmd.index("-run")+1] = "^(" + "|".join(sorted(suites)) + ")$"
+                        save(work/"matrix", dict(Suites=suites))
+                    else:
+                        save(work/"matrix", next(iter(suites.values())))
                     cmd.extend(["-args", "-matrix-file", str(work/"matrix")])
                 evidence = cmd[0] == "scripts/evidence.sh"
                 if evidence:
@@ -518,9 +585,8 @@ def run_jobs(db, jobs, config, tools, index, count, opts, original):
                 checksum = file_hash(db/log)
                 missing = omissions(cmd, db/log) if not first.group else []
                 if first.group:
-                    outcomes = parse(db/log, MATRIX[first.group])
-                    failed_variant = any(a == "fail" for r in outcomes.values() for a, _ in r.values())
-                    group_names = set(matrix)
+                    parents, outcomes, _ = matrix_results(db/log, state["running"])
+                    failed_variant = any(a == "fail" for row in outcomes.values() for a, _ in row.values())
                 elif config["batch"] and first.name in ("riscv-programs", "riscv-packages",
                                                          "windows-programs", "windows-examples", "windows-packages"):
                     suffix = "native-riscv64" if config["batch"] == "47" else "cc-windows"
@@ -536,15 +602,12 @@ def run_jobs(db, jobs, config, tools, index, count, opts, original):
                     partial = old.get("partial", {})
                     retry = []
                     if j.group:
-                        name = j.name.split("/", 1)[1]
-                        row = {v: result for v, result in outcomes.get(name, {}).items()
-                               if name + "/" + v not in group_names}
+                        row = outcomes[j.name]
                         retry = [v for v, (a, _) in row.items() if a == "fail"]
                         missing = [v for v, (a, _) in row.items() if a == "skip"]
                         seconds = sum(t for _, t in row.values())
                         partial.update({v: t for v, (a, t) in row.items() if a == "pass"})
-                        parent, _, leaf = name.rpartition("/")
-                        group_pass = outcomes.get(parent, {}).get(leaf, ("",))[0] == "pass"
+                        group_pass = parents.get(j.name) == "pass"
                         if group_pass and partial and (not code or interrupted or failed_variant):
                             status = "passed"
                         if not group_pass or not partial or any(a == "fail" for a, _ in row.values()):
@@ -607,7 +670,7 @@ def main():
         modes.add_argument("-" + name, dest="mode", action="store_const", const=name)
     parser.add_argument("-base", help="compare against this Git revision")
     parser.add_argument("-jobs", type=int, help="maximum parallel test cases")
-    parser.add_argument("-memory-gb", type=int, help="budget at 3 GiB per test slot")
+    parser.add_argument("-memory-gb", type=int, help="budget in GiB (default 24, 3 per test slot)")
     parser.add_argument("-batch", choices=["47", "48"], help="focused historical milestone")
     parser.add_argument("-plan", action="store_true", help="print selection without starting tests")
     parser.add_argument("-fresh", action="store_true", help="ignore saved results")
@@ -627,6 +690,12 @@ def main():
                     last["status"] = "interrupted"
                 except BlockingIOError:
                     pass
+        running = last.get("running", [])
+        if running and running[0].partition("/")[0] in MATRIX and (db / last["log"]).is_file():
+            parents, outcomes, active = matrix_results(db / last["log"], running)
+            last["matrix"] = dict(groups=len(running), finished=len(parents),
+                                  variants_finished=sum(map(len, outcomes.values())), active=active)
+            last.pop("running")
         print(json.dumps(last or {"status": "no validation yet"}, indent=2))
         return 0
     if opts.mode in ("resume", "failed"):
@@ -645,9 +714,7 @@ def main():
         if not 1 <= index <= count:
             parser.error("expected 1 <= I <= N")
         cpus = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
-        workers = opts.jobs if opts.jobs is not None else min(8, max(1, cpus // 2))
-        if opts.memory_gb is not None:
-            workers = min(workers, opts.memory_gb // 3)
+        workers = worker_count(cpus, opts.jobs, opts.memory_gb)
         if workers < 1:
             parser.error("need at least one worker and 3 GiB")
         base = opts.base or ("main" if opts.mode == "milestone" else "HEAD")

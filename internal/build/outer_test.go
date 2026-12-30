@@ -260,10 +260,9 @@ func TestOuterCycle(t *testing.T) {
 	}
 }
 
-// libraryTree writes a tree of the standard library, the module std, with the
-// packages of the real one and the files given: a package that has one of
-// them is a directory with the files of the real package, if there is one,
-// and the files given beside them.
+// libraryTree overlays the supplied files on the standard library.
+// In each overlaid package only the fixture supplies test files, so the
+// report stays independent of the tests in the real library.
 func libraryTree(t *testing.T, files map[string]string) string {
 	t.Helper()
 	std, err := filepath.Abs("../../std")
@@ -280,6 +279,9 @@ func libraryTree(t *testing.T, files map[string]string) string {
 			t.Fatal(err)
 		}
 		for _, e := range entries {
+			if !e.IsDir() && strings.HasSuffix(e.Name(), TestSuffix) {
+				continue
+			}
 			to := filepath.Join(dir, e.Name())
 			switch info, err := os.Lstat(to); {
 			case err != nil:
@@ -318,34 +320,8 @@ func TestArena(t *testing.T) {
 	_ = a
 }
 `,
-		// The same for the tests of the real mem (steps 54.1 and 54.2), whose report
-		// is not the one that this test is about either.
-		"mem/tracking_test.vare":  "package mem_test\n",
-		"mem/history_test.vare":   "package mem_test\n",
-		"mem/reuse_test.vare":     "package mem_test\n", // step 54.2
-		"mem/sites_test.vare":     "package mem_test\n", // step 55.2
 		"runtime/outer_test.vare": "package runtime_test\n\nimport \"testing\"\n\nfunc TestRuntime(t *testing.T) {}\n",
-		// The tree has the files of the real library for what it does not
-		// have: this one takes the place of the real tests of the runtime
-		// (std/runtime/reflect_test.vare), whose report is not the one
-		// that this test is about.
-		"runtime/reflect_test.vare":                     "package runtime_test\n",
-		"runtime/profile_hosted_amd64_test.vare":        "package runtime_test\n", // step 43.4: the walk of the frames of a CPU profile
-		"runtime/profile_hosted_arm64_test.vare":        "package runtime_test\n", // step 36.9: the same on arm64
-		"runtime/clock_darwin_test.vare":                "package runtime_test\n", // step 50.2: sub-microsecond clock ticks
-		"runtime/profile_hosted_darwin_amd64_test.vare": "package runtime_test\n",
-		"runtime/profile_hosted_darwin_arm64_test.vare": "package runtime_test\n",
-		"runtime/time_test.vare":                        "package runtime_test\n", // the clock of a thread
-		"runtime/error_test.vare":                       "package runtime_test\n", // the largest block of an error
-		"runtime/giveback_test.vare":                    "package runtime_test\n", // the memory that goes back to an arena
-		"runtime/panic_test.vare":                       "package runtime_test\n", // step 31.4
-		"runtime/edges_test.vare":                       "package runtime_test\n", // step 31.9
-		"runtime/system_test.vare":                      "package runtime_test\n", // step 31.9
-		"runtime/signals_test.vare":                     "package runtime_test\n", // step 48.5: what is for Unix of the tests of the system
-		// ... and what a signal does in a process that starts.
-		"runtime/process_sys_linux_amd64_test.vare": "package runtime_test\n",
-		"runtime/page_sys_linux_arm64_test.vare":    "package runtime_test\n",
-		"relay/relay.vare":                          string(relay),
+		"relay/relay.vare":        string(relay),
 		"relay/relay_test.vare": `package relay_test
 
 import (

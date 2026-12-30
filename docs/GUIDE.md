@@ -2180,6 +2180,8 @@ A repeat build can reuse a native executable. On macOS the program cache is in `
 | `linux/riscv64` | yes | clang with `-sysroot`, or a cross compiler | programs, libraries |
 | `wasip1/wasm32` | no | clang and `wasm-ld` | a module of [WebAssembly](#webassembly) for a runtime such as node |
 | `js/wasm32` | no | clang and `wasm-ld` | a module for a web page, with a script that loads it |
+| `android/arm64` | yes, with `-backend native` | NDK Clang | programs for `adb shell`, libraries for an app |
+| `android/amd64` | no | NDK Clang | programs for `adb shell`, libraries for an app |
 | `freestanding/amd64` | yes | gcc, clang | object files, executables ([14](#14-programs-without-an-operating-system)) |
 
 `varemara version -targets` lists all of them, with what builds each on this machine or what it would need.
@@ -2188,7 +2190,22 @@ A repeat build can reuse a native executable. On macOS the program cache is in `
 
 **For macOS** use `-target darwin/arm64` to build an Apple silicon executable on any host. On Apple silicon this is the default. The compiler writes and ad hoc signs it itself. Programs with C or frameworks, libraries and builds with `-layer libc` use Apple's clang on a Mac. Programs target macOS 12 and later by default. Use `-min-os 14.0` to require macOS 14 or later. `-target darwin/amd64` builds for a Mac with an Intel processor, and a Mac with an Apple processor runs it when Rosetta is installed. For a checked build on Apple silicon use `-backend c -checked`. The native validator reads Linux x86-64 executables only. A shared library is `libtally.dylib` there: the program that uses it says where it is, `clang main.c libtally.dylib -Wl,-rpath,<directory>`. `lipo -create -output libtally.a arm64/libtally.a amd64/libtally.a` makes one library for both processors, static or shared; the header is the same for the two.
 
-**A file for one system** says so at the end of its name or in a line `//vare:build` ([1](#1-source-files)). `clock_linux.vare` belongs to every build for Linux, `clock_darwin.vare` to every one for macOS, and `clock_android.vare` will be the one of another system. A name can also end in the layer below the library, which stands first: `clock_sys_linux.vare` is for a program that calls the kernel itself, `clock_libc_linux.vare` for one over the C library.
+**For Android** the default backend uses Clang from the Android NDK. It looks first at `-ndk <dir>`, then `ANDROID_NDK_HOME`, then the newest NDK under `ANDROID_HOME/ndk`. The default minimum is Android 9 (API 28). Use `-android-api <level>` to change it. With an emulator running or a phone connected over USB debugging, `run` and `test` use adb to copy and run the program and return its output and exit code. Set `ANDROID_SERIAL` to select a device.
+
+```
+varemara build -target android/arm64 -backend native -o hello ./cmd/hello
+varemara run -target android/arm64 ./cmd/hello
+varemara test -target android/arm64 ./tally
+varemara build -target android/arm64 -lib shared -o libtally.so ./tally
+```
+
+On ARM64, the first command builds a standalone program without the NDK if all its dependencies use system calls. A library, a program that calls C, or a program that imports `net` needs the NDK even with `-backend native`. Android's system name resolver is part of its C library. To try the app with native code, run `VAREMARA_ANDROID_ARM64=native sh examples/android/build.sh`.
+
+Android supplies time zone data, host name resolution and certificate directories. Local time defaults to UTC. In a shared library, `print`, `println` and panic messages go to the Android log under the library name. For the library above, use `adb logcat -s tally`. See [the Kotlin example](../examples/android) and [its Varemara library](../examples/applib).
+
+The Android alpha still needs a device run. The earlier prototype was tried on the x86-64 SDK emulator. Its arm64 translation had limitations with signals and certificate tests.
+
+**A file for one system** uses a file suffix or a `//vare:build` line ([source files](#1-source-files)). Both Linux and Android use `clock_linux.vare`. Only Android uses `clock_android.vare`. To supply a separate implementation on Android, add `//vare:build !android` to the Linux file. Only macOS uses `clock_darwin.vare`. The runtime layer comes first in a combined suffix. For instance, `clock_sys_linux.vare` uses direct system calls and `clock_libc_linux.vare` uses the C library.
 
 **A library for an app** is a package `main` without a function `main`. Its functions with `//vare:export` are what the app sees:
 

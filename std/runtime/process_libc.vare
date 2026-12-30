@@ -8,31 +8,6 @@ import "unsafe"
 // started by posix_spawn, whose structures have no layout that is the same in
 // every library: the room for them is larger than any has.
 
-// vet:borrow pid
-// vet:borrow path
-// vet:borrow argv
-// vet:borrow envp
-//
-//vare:extern posix_spawn
-//vare:stack 2048
-func cposixSpawn(pid *int32, path *byte, actions, attr unsafe.Pointer, argv, envp **byte) int32
-
-//vare:extern posix_spawn_file_actions_init
-//vare:stack 512
-func cactionsInit(actions unsafe.Pointer) int32
-
-//vare:extern posix_spawn_file_actions_destroy
-//vare:stack 1024
-func cactionsDestroy(actions unsafe.Pointer) int32
-
-//vare:extern posix_spawn_file_actions_addclose
-//vare:stack 1024
-func cactionsClose(actions unsafe.Pointer, fd int32) int32
-
-//vare:extern posix_spawn_file_actions_adddup2
-//vare:stack 1024
-func cactionsDup2(actions unsafe.Pointer, from, to int32) int32
-
 //vare:extern waitid
 //vare:stack 512
 func cwaitid(kind, id int32, info unsafe.Pointer, options int32) int32
@@ -73,45 +48,6 @@ func csigismember(set unsafe.Pointer, signal int32) int32
 //vare:stack 512
 func csigmask(how int32, set, old unsafe.Pointer) int32
 
-// osSpawn starts a process that does the operations and runs the program.
-// posix_spawn returns the error of the new process too.
-//
-// vet:borrow path
-// vet:borrow argv
-// vet:borrow envp
-// vet:borrow dir
-// vet:borrow ops
-func osSpawn(path *byte, argv, envp **byte, dir *byte, ops []SpawnOp) (int, int) {
-	var room [32]uint64
-	actions := unsafe.Pointer(&room)
-	if e := cactionsInit(actions); e != 0 {
-		return 0, int(e)
-	}
-	e := int32(0)
-	if dir != nil {
-		e = cactionsChdir(actions, dir)
-	}
-	for _, op := range ops {
-		if e != 0 {
-			break
-		}
-		switch {
-		case op.From < 0:
-			e = actionsClose(actions, op.To)
-		case op.From == op.To:
-			e = actionsKeep(actions, op.To)
-		default:
-			e = cactionsDup2(actions, op.From, op.To)
-		}
-	}
-	var pid int32
-	if e == 0 {
-		e = cposixSpawn(&pid, path, actions, nil, argv, envp)
-	}
-	cactionsDestroy(actions)
-	return int(pid), int(e)
-}
-
 // vet:borrow status
 // vet:borrow usage
 func osWait4(pid int32, status *int32, usage *Usage) int {
@@ -129,17 +65,6 @@ func osKill(pid, signal int32) int {
 }
 
 func osGetppid() int { return int(cgetppid()) }
-
-// osExecutable asks for X_OK with the rights that the program has now
-// (AT_EACCESS).
-//
-// vet:borrow path
-func osExecutable(path *byte) int {
-	if cfaccessat(atFdCwd, path, accessExecute, atEaccess) < 0 {
-		return errno()
-	}
-	return 0
-}
 
 // vet:borrow fds
 //

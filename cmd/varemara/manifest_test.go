@@ -306,6 +306,48 @@ func TestManifestFlow(t *testing.T) {
 	}
 }
 
+// TestManifestAndroid: the manifest of a program for Android names the API level that
+// a build without -android-api has, and an NDK only when it lies in the module.
+// covers: VR-3462 VR-3461
+func TestManifestAndroid(t *testing.T) {
+	cc, err := (&build.Options{Target: "android/arm64"}).CompilerPath()
+	if err != nil {
+		t.Skip(err)
+	}
+	ndk := filepath.Clean(filepath.Join(filepath.Dir(cc), "..", "..", "..", "..", ".."))
+	dir := t.TempDir()
+	t.Chdir(dir)
+	brakeModule(t, dir)
+	if err := os.Symlink(ndk, "ndk"); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"nothing said", nil, "-android-api 28 -backend c -cc clang -o brake -target android/arm64"},
+		{"a level, and an NDK somewhere else", []string{"-android-api", "30", "-ndk", ndk}, "-android-api 30 -backend c -cc clang -o brake -target android/arm64"},
+		{"an NDK in the module", []string{"-ndk", "ndk"}, "-android-api 28 -backend c -cc clang -ndk ndk -o brake -target android/arm64"},
+	} {
+		args := slices.Concat([]string{"build", "-target", "android/arm64", "-o", "brake", "-manifest", "brake.json"}, tt.args, []string{"./cmd/other"})
+		putFiles(t, dir, map[string]string{"cmd/other/main.vare": "package main\n\nfunc main() { println(1) }\n"})
+		if code, _, stderr := runCommand(args...); code != exitOK {
+			t.Fatalf("%s: exit code %d: %s", tt.name, code, stderr)
+		}
+		m, err := build.ReadManifest("brake.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(m.Command, " "); got != "build "+tt.want+" ./cmd/other" {
+			t.Errorf("%s: the command is\n%s\nwant\nbuild %s ./cmd/other", tt.name, got, tt.want)
+		}
+		if code, stdout, stderr := runCommand("manifest", "check", "brake.json"); code != exitOK || stdout+stderr != "" {
+			t.Errorf("%s: manifest check: exit code %d\n%s%s", tt.name, code, stdout, stderr)
+		}
+	}
+}
+
 // TestManifestLibrary: the header of a library is an output beside the library, and
 // the check builds both again.
 // covers: VR-3269

@@ -1,0 +1,7 @@
+//vare:build !android
+
+package pprof
+
+// burnTimes is how much longer than here a test uses the processor for its samples:
+// burn_android_test.vare has the system that needs it.
+const burnTimes = 1

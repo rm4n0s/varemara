@@ -65,6 +65,9 @@ func (o *Options) compiler(target Target) (Compiler, error) {
 		path, err := FindCC(o.CC)
 		return Compiler{Path: path, Args: sysrootArgs(asked)}, err
 	}
+	if target.System == systemAndroid {
+		return o.androidCompiler(target)
+	}
 	if target.System == systemWindows {
 		return o.windowsCompiler(asked)
 	}
@@ -158,3 +161,16 @@ const (
 	// writes programs for another processor than the target's.
 	TagWrongCompiler = "WrongCompiler"
 )
+
+// probe asks the compiler whether it writes programs for the processor of the
+// target, and for Android when that is its system: it returns what the compiler
+// printed, and an error when it does not.
+func (cc Compiler) probe(target Target) ([]byte, error) {
+	cmd := cc.command("-E", "-x", "c", "-")
+	text := "#if !defined(" + processorMacros[target.Processor] + ")\n#error another processor\n#endif\n"
+	if target.System == systemAndroid {
+		text += "#if !defined(__ANDROID__)\n#error another system\n#endif\n"
+	}
+	cmd.Stdin = strings.NewReader(text)
+	return cmd.CombinedOutput()
+}

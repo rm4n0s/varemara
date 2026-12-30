@@ -320,6 +320,9 @@ func TestLinked(t *testing.T) {
 	if str(t, s, "from") != path || str(t, s, "to") != soft {
 		t.Errorf("Symlink: %s", tree.String())
 	}
+	if !hasLink {
+		return
+	}
 	if err := Link(path, hard); err != nil {
 		t.Fatal(err.Message)
 	}
@@ -863,12 +866,22 @@ func TestRootOutcomes(t *testing.T) {
 	if str(t, ren, "from") != "old" || str(t, ren, "to") != "older" {
 		t.Errorf("Root.Rename: %s", tree.String())
 	}
-	if err := r.Link("older", "hard"); err != nil {
-		t.Fatal(err.Message)
-	}
-	lnk := leafAt(t, tree, Root.Link.Linked)
-	if str(t, lnk, "from") != "older" || str(t, lnk, "to") != "hard" {
-		t.Errorf("Root.Link: %s", tree.String())
+	if hasLink {
+		if err := r.Link("older", "hard"); err != nil {
+			t.Fatal(err.Message)
+		}
+		lnk := leafAt(t, tree, Root.Link.Linked)
+		if str(t, lnk, "from") != "older" || str(t, lnk, "to") != "hard" {
+			t.Errorf("Root.Link: %s", tree.String())
+		}
+	} else {
+		// A file in its place, for what follows.
+		context.fate = nil
+		err := WriteFile(in(dir, "hard"), nil, 0600)
+		context.fate = tree
+		if err != nil {
+			t.Fatal(err.Message)
+		}
 	}
 	if err := r.Symlink("older", "soft"); err != nil {
 		t.Fatal(err.Message)

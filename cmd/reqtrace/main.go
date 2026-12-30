@@ -27,8 +27,9 @@
 // mark -next prints the next free identifier, so that two steps never give
 // the same one.
 //
-// report reads the list, open.tsv, the comments // covers: of the tests
-// under -root (tests.go) and the output of go test -json (-json, a file or
+// report reads the list, open.tsv, the table of the variants
+// (docs/qualification/variants.tsv under -root), the comments // covers: of the
+// tests under -root (tests.go) and the output of go test -json (-json, a file or
 // - for the standard input), prints the report of SPEC §22.2 and writes
 // TRACE.md (report.go). Its exit code is 1 when a rule in force lacks a
 // test that passed for a backend that it needs and is not in open.tsv, or
@@ -50,6 +51,8 @@ import (
 	"strings"
 
 	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/variant"
 )
 
 const (
@@ -146,16 +149,7 @@ func reportCommand(args []string, stdin io.Reader, stdout io.Writer) (int, error
 	if err != nil {
 		return exitError, err
 	}
-	byID := map[string]Rule{}
-	known := map[string]bool{}
-	library := map[string]string{}
-	for _, r := range rules {
-		byID[r.ID] = r
-		known[r.ID] = r.State == stateInForce
-		if strings.HasPrefix(r.ID, "VL-") {
-			library[strings.Trim(strings.SplitN(r.Text, ":", 2)[0], "`")] = r.ID
-		}
-	}
+	byID, known, library := indexRules(rules)
 	openText, err := os.ReadFile(*openFile)
 	if err != nil && !os.IsNotExist(err) {
 		return exitError, errors.NewErr(tagOpenReadFailed, err).SetMetadata("file", *openFile)
@@ -187,7 +181,11 @@ func reportCommand(args []string, stdin io.Reader, stdout io.Writer) (int, error
 	if err != nil {
 		return exitError, err
 	}
-	tr := makeTrace(rules, units, res, open)
+	variants, err := variant.Read(filepath.Join(*root, filepath.FromSlash(variant.File)))
+	if err != nil {
+		return exitError, err
+	}
+	tr := makeTrace(rules, units, res, open, variants)
 	ok, err := tr.write(stdout, *openFile)
 	if err != nil {
 		return exitError, err
@@ -201,6 +199,22 @@ func reportCommand(args []string, stdin io.Reader, stdout io.Writer) (int, error
 		return exitMissing, nil
 	}
 	return exitOK, nil
+}
+
+// indexRules maps identifiers to rules and their status, and library packages
+// to the identifiers that their own tests cover.
+func indexRules(rules []Rule) (map[string]Rule, map[string]bool, map[string]string) {
+	byID := map[string]Rule{}
+	known := map[string]bool{}
+	library := map[string]string{}
+	for _, r := range rules {
+		byID[r.ID] = r
+		known[r.ID] = r.State == stateInForce
+		if strings.HasPrefix(r.ID, "VL-") {
+			library[strings.Trim(strings.SplitN(r.Text, ":", 2)[0], "`")] = r.ID
+		}
+	}
+	return byID, known, library
 }
 
 // moduleRe is the line module of a go.mod.

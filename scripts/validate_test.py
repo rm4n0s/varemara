@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Small, offline checks of the validation scheduler."""
+from contextlib import chdir
 import json
 import os
 from pathlib import Path
@@ -18,6 +19,22 @@ class Validation(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
+
+    def test_example_inventory(self):
+        with chdir(self.root):
+            for d in ("testdata/run", "testdata/vtest", "examples/app",
+                      "examples/lib", "examples/android", "examples/page"):
+                Path(d).mkdir(parents=True)
+            main = "package main\nfunc main() {}\n"
+            Path("examples/app/start.vare").write_text(main)
+            Path("examples/lib/lib.vare").write_text("package main\n")
+            Path("examples/lib/lib_test.vare").write_text(main)
+            Path("examples/page/main.vare").write_text(main)
+            Path("examples/page/run.sh").touch()
+            self.assertEqual(v.inventory(), {
+                ("program", "examples/app"): "examples/app",
+                ("package", "examples/lib"): "examples/lib",
+            })
 
     def test_visible_skips(self):
         log = self.root / "job"
@@ -55,15 +72,15 @@ class Validation(unittest.TestCase):
                 self.assertEqual([j.cmd for j in jobs if j.name == "coverage/std/time"], [base + extra])
 
     def test_batch_selection(self):
-        # The matrix file has one list of variants and exclusions for a batch.
         same = ("native", "clang", "clang-sanitize")
-        jobs = [v.Job(name, ["go", "test"], name, "package", variants, exclude)
-                for name, variants, exclude in [
-                    ("time", ("native", "wasm", "clang"), ()),
-                    ("play", same, ()), ("routes", same, ()),
-                    ("other", same, ("linux/arm64",))]]
-        batches = [[j.name for j in batch] for batch in v.chunks(jobs, 80)]
-        self.assertEqual(batches, [["time"], ["play", "routes"], ["other"]])
+        jobs = [v.Job("package/"+name, ["go", "test"], name, group="package", variants=variants)
+                for name, variants in [("time", ("native", "wasm", "clang")),
+                                       ("play", same), ("routes", same)]]
+        suite = v.selections(jobs, {}, {})["TestVaremaraTests"]
+        self.assertEqual(suite["Only"], {"play": same, "routes": same})
+        jobs.append(v.Job("package/other", [], "other", group="package", exclude=("linux/arm64",)))
+        with self.assertRaisesRegex(RuntimeError, "incompatible variants"):
+            v.selections(jobs, {}, {})
 
     def test_scope(self):
         groups = {("package", n): n for n in ("std/time", "std/net/http")}
@@ -81,6 +98,102 @@ class Validation(unittest.TestCase):
         self.assertNotEqual(keys("release"), keys("release", rev="r2"))
         files["go.mod"] = 2
         self.assertNotEqual(after["package/std/net/http"], keys()["package/std/net/http"])
+
+    def test_quick_vare_format(self):
+        names = ["std/os/filemode_test.vare", "tools/fmt/main.vare", "examples/a/main.vare",
+                 "testdata/run/a/main.vare", "testdata/vtest/b/test.vare"]
+        files = dict.fromkeys(names + ["testdata/errors/bad.vare", "std/time/time.vare", "go.mod"], 1)
+
+        def checks(changed):
+            with patch.object(v, "graph", return_value={}), patch.object(v, "inventory", return_value={}):
+                return [j.cmd for j in v.plan("quick", None, files, changed, {}, "r1")
+                        if j.name == "format-vare"]
+
+        excluded = {"std/time/deleted.vare", "testdata/errors/bad.vare", "go.mod"}
+        self.assertEqual(checks(excluded), [])
+        self.assertEqual(checks(set(names) | excluded),
+                         [["go", "run", "./cmd/varemara", "fmt", "-l", *sorted(names)]])
+
+    def test_live_matrix(self):
+        log = self.root / "job"
+        names = ["package/std/net", "package/std/net/http", "program/a"]
+        events = [("run", "std/net/gcc"), ("pause", "std/net/gcc"),
+                  ("pass", "std/net/http/native"), ("pass", "std/net/http"),
+                  ("cont", "std/net/clang"), ("cont", "std/net/native")]
+        frame = dict(Action="output", Test=v.MATRIX["package"]+"std/net/native",
+                     OutputType="frame", Output="--- PASS: TestVaremaraTests/packages/std/net/native (3.0s)")
+        log.write_text("".join(json.dumps(dict(Action=a, Test=v.MATRIX["package"] + n)) + "\n"
+                               for a, n in events) + json.dumps(frame) + '\n{"Action":')
+        parents, results, active = v.matrix_results(log, names)
+        self.assertEqual(parents, {names[1]: "pass"})
+        self.assertEqual(results, {names[1]: {"native": ("pass", 0)}})
+        self.assertEqual(active, ["package/std/net/clang"])
+
+    def test_host_smoke_queue(self):
+        groups = {("program", "3.4-hello"): "testdata/run/3.4-hello",
+                  ("package", "std/time"): "std/time", ("package", "std/a"): "std/a"}
+        for host, compiler, timer in [("darwin", ("clang", "clang-sanitize"), ("wasm", "clang")),
+                                      ("linux", ("native", "gcc", "clang", "gcc-sanitize"), ("wasm", "native"))]:
+            with self.subTest(host=host), patch.object(v, "graph", return_value={}), \
+                    patch.object(v, "inventory", return_value=groups), patch.object(v.sys, "platform", host):
+                jobs = v.plan("quick", None, {}, {"std/a/a_test.vare"}, {"target": host + "\namd64"}, "rev")
+                suites = v.selections([j for j in jobs if j.group], {}, {})
+                self.assertEqual(suites["TestRun"]["Variants"], compiler)
+                pkg = suites["TestVaremaraTests"]
+                for name, expected in [("std/time", timer), ("std/a", compiler)]:
+                    self.assertEqual(pkg["Only"].get(name, pkg["Variants"]), expected)
+
+    def test_worker_budget(self):
+        for cpus, jobs, budget, expected in ((16, None, None, 8), (64, 16, None, 8),
+                                             (6, None, 24, 3), (16, 8, 11, 3),
+                                             (16, 8, 2, 0), (32, 12, 36, 12)):
+            self.assertEqual(v.worker_count(cpus, jobs, budget), expected)
+
+    def test_no_fixed_batch_barrier(self):
+        jobs = [v.Job("package/"+str(i), [], str(i), group="package") for i in range(129)]
+        jobs.append(v.Job("program/hello", [], "hello", group="program"))
+        jobs.append(v.Job("build", [], "build"))
+        self.assertEqual([len(q) for q in v.queues(jobs)], [130, 1])
+        jobs[0].priority = 0
+        self.assertEqual([len(q) for q in v.queues(jobs)], [1, 129, 1])
+
+    def test_mixed_queue(self):
+        jobs = [v.Job(kind+"/"+name, ["fake", "-run", "old"], key, group=kind, variants=(variant,))
+                for kind, name, key, variant in [
+                    ("package", "std/time", "a", "wasm"),
+                    ("package", "examples/a", "b", "clang"),
+                    ("program", "examples/a", "c", "native")]]
+        opts = SimpleNamespace(exchange=None, collect=False, plan=False, mode="quick", fresh=False)
+        config = dict(mode="quick", jobs=4, batch=None)
+        calls = []
+
+        def stub(cmd, log, env, limit):
+            calls.append(v.read(Path(cmd[-1])))
+            log.parent.mkdir(exist_ok=True)
+            with log.open("w") as out:
+                for j in jobs:
+                    if len(calls) == 1 and j.group == "program":
+                        continue
+                    test = v.MATRIX[j.group] + j.name.split("/", 1)[1]
+                    for name in (test+"/"+j.variants[0], test):
+                        print(json.dumps(dict(Action="pass", Test=name)), file=out)
+            if len(calls) == 1:
+                self.assertIn("^(TestRun|TestVaremaraTests)$", cmd)
+                self.assertIn("-parallel=4", env["GOFLAGS"])
+                raise KeyboardInterrupt
+            return 0
+
+        with patch.object(v, "inputs", return_value={}), patch.object(v, "git", return_value="abc"), patch.object(v, "command", side_effect=stub):
+            with self.assertRaises(KeyboardInterrupt):
+                v.run_jobs(self.root, jobs, config, {}, 1, 1, opts, {})
+            opts.mode = "resume"
+            self.assertEqual(v.run_jobs(self.root, jobs, config, {}, 1, 1, opts, {}), 0)
+        suites = calls[0]["Suites"]
+        self.assertEqual(suites["TestVaremaraTests"]["Only"], {"examples/a": ["clang"]})
+        self.assertEqual(suites["TestRun"]["Variants"], ["native"])
+        self.assertEqual(calls[1]["Groups"], {"examples/a": []})
+        self.assertEqual(calls[1]["Variants"], ["native"])
+        self.assertEqual(len(calls), 2)
 
     def test_shards(self):
         jobs = [v.Job(str(i), [], str(i)) for i in range(7)]

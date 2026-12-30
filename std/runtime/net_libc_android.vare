@@ -1,0 +1,92 @@
+package runtime
+
+import "unsafe"
+
+// The addresses of a host, asked of the system: Android has no file that names the
+// servers to ask, and does not answer a program that asks them itself (Go:
+// net/conf.go).
+
+// vet:borrow name
+// vet:borrow hints
+// vet:borrow list
+//
+//vare:extern getaddrinfo
+//vare:stack 65536
+func cgetaddrinfo(name, service *byte, hints *addrinfo, list **addrinfo) int32
+
+//vare:extern freeaddrinfo
+//vare:stack 512
+func cfreeaddrinfo(list *addrinfo)
+
+// A HostList is a list of addresses that HostLookup made: the first of them that was
+// not read yet.
+type HostList struct {
+	all, at *addrinfo
+}
+
+// HostLookup asks the system for the addresses of a host, of the family AF_INET or
+// AF_INET6, or of both for AF_UNSPEC. The name ends with a zero byte. It returns
+// the list, which Free gives back, and 0; or the number EAI_... of what went wrong,
+// and for EAI_SYSTEM the error number of the system. It waits for the answer.
+//
+// vet:borrow name
+func HostLookup(name *byte, family int) (list HostList, code, errnum int) {
+	hints := addrinfo{flags: AI_CANONNAME, family: int32(family), socktype: SOCK_STREAM}
+	code = int(cgetaddrinfo(name, nil, &hints, &list.all))
+	if code != 0 {
+		return HostList{}, code, errno()
+	}
+	list.at = list.all
+	return list, 0, 0
+}
+
+// Next reads the next address into addr: 4 bytes of it for an IPv4 address, with v6
+// false, and 16 with the number of the zone. It reports whether there was one.
+//
+// vet:borrow addr
+func (l *HostList) Next(addr *[16]byte) (v6 bool, scope uint32, ok bool) {
+	for l.at != nil {
+		entry := l.at
+		l.at = entry.next
+		switch entry.family {
+		case AF_INET:
+			copy(addr[:4], (*SockaddrInet4)(entry.addr).Addr[:])
+			return false, 0, true
+		case AF_INET6:
+			a := (*SockaddrInet6)(entry.addr)
+			*addr = a.Addr
+			return true, a.Scope, true
+		}
+	}
+	return false, 0, false
+}
+
+// Canonical copies the name that the host is known by into buf and returns its
+// length: 0 when the system does not say, or when it is longer.
+//
+// vet:borrow buf
+func (l *HostList) Canonical(buf []byte) int {
+	if l.all == nil || l.all.canonname == nil {
+		return 0
+	}
+	n := 0
+	for {
+		c := *(*byte)(unsafe.Add(unsafe.Pointer(l.all.canonname), n))
+		if c == 0 {
+			return n
+		}
+		if n == len(buf) {
+			return 0
+		}
+		buf[n] = c
+		n++
+	}
+}
+
+// Free gives the list back to the system.
+func (l *HostList) Free() {
+	if l.all != nil {
+		cfreeaddrinfo(l.all)
+	}
+	l.all, l.at = nil, nil
+}

@@ -6,9 +6,12 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/variant"
 )
 
 // The backends that a rule is covered for.
@@ -102,7 +105,10 @@ func readResults(r io.Reader, module string) (results, error) {
 // use as their front end, count for the front end too when a variant passed
 // and none failed, and so does a Go test of internal/asm, the assembler that
 // both backends use (SPEC §14.3), when it passed.
-func coveredFor(u unit, res results) []string {
+//
+// The table variants has the backend of each variant, and its target. A variant that
+// is not in it covers nothing; the harness of the tests refuses it (internal/testutil).
+func coveredFor(u unit, res results, variants []variant.Variant) []string {
 	tests := res[u.pkg]
 	if !strings.HasSuffix(u.test, "/") {
 		switch {
@@ -114,22 +120,12 @@ func coveredFor(u unit, res results) []string {
 		return []string{u.backend}
 	}
 	passed, failed := map[string]bool{}, map[string]bool{}
-	for name, action := range tests {
-		rest, ok := strings.CutPrefix(name, u.test)
-		if !ok || rest == "" {
-			continue
-		}
-		variant := strings.SplitN(rest, "/", 2)[0]
-		b := ""
-		switch {
-		case variant == needWindows, variant == "native-mingw":
+	for v, action := range variantsOf(u, tests, variants) {
+		b := v.Backend // needNative and needC have the names of the table
+		if system, p, _ := strings.Cut(v.Target, "/"); b == needNative && system == "windows" {
 			b = needWindows
-		case strings.HasPrefix(variant, "native"):
-			b = nativeOn(processorOf(variant))
-		case strings.HasPrefix(variant, "gcc"), strings.HasPrefix(variant, "clang"):
-			b = needC
-		default:
-			continue
+		} else if b == needNative && p != "amd64" {
+			b = nativeOn(p)
 		}
 		if u.backend == needFront {
 			b = needFront
@@ -156,15 +152,51 @@ func coveredFor(u unit, res results) []string {
 	return out
 }
 
-// processorOf returns the processor that the name of a variant of the native backend has
-// in it (native-libc-arm64), or "" for x86-64.
-func processorOf(variant string) string {
-	for _, p := range processors {
-		if slices.Contains(strings.Split(variant, "-"), p) {
-			return p
+// variantsOf returns what each variant of the unit did.
+func variantsOf(u unit, tests map[string]string, variants []variant.Variant) map[variant.Variant]string {
+	did := map[variant.Variant]string{}
+	for name, action := range tests {
+		rest, ok := strings.CutPrefix(name, u.test)
+		if !ok || rest == "" {
+			continue
+		}
+		if v, ok := variant.Find(variants, strings.SplitN(rest, "/", 2)[0]); ok {
+			// Multiple subtests may belong to one variant. Failure takes
+			// precedence over pass, and pass over a skipped subtest.
+			if did[v] == "" || action == "fail" || did[v] == "skip" {
+				did[v] = action
+			}
 		}
 	}
-	return ""
+	return did
+}
+
+// ranOn says on which targets the unit passed: those that a variant of it passed for
+// and none failed for. A test without variants ran on the machine of the tests, and
+// is no test of a target.
+func ranOn(u unit, res results, variants []variant.Variant) []string {
+	if !strings.HasSuffix(u.test, "/") {
+		return nil
+	}
+	passed, failed := map[string]bool{}, map[string]bool{}
+	for v, action := range variantsOf(u, res[u.pkg], variants) {
+		if v.Backend == variant.Native && u.backend == "" && !u.native {
+			continue
+		}
+		switch action {
+		case "pass":
+			passed[v.Target] = true
+		case "fail":
+			failed[v.Target] = true
+		}
+	}
+	var list []string
+	for target := range passed {
+		if !failed[target] {
+			list = append(list, target)
+		}
+	}
+	return list
 }
 
 // openHeader is the first line of open.tsv.
@@ -206,13 +238,26 @@ type trace struct {
 	rules []Rule
 	tests map[string]map[string][]string // rule, backend, the names of the tests that passed
 	open  map[string]map[string]string
+
+	targets []string                  // the ones that a test passed for, in the order of the table of the variants
+	on      map[string]map[string]int // rule, target, how many of its tests passed there
 }
 
 // makeTrace works out which test covers which rule.
-func makeTrace(rules []Rule, units []unit, res results, open map[string]map[string]string) *trace {
-	tr := &trace{rules: rules, tests: map[string]map[string][]string{}, open: open}
+func makeTrace(rules []Rule, units []unit, res results, open map[string]map[string]string, variants []variant.Variant) *trace {
+	tr := &trace{rules: rules, tests: map[string]map[string][]string{}, open: open, on: map[string]map[string]int{}}
+	ran := map[string]bool{}
 	for _, u := range units {
-		for _, b := range coveredFor(u, res) {
+		for _, target := range ranOn(u, res, variants) {
+			ran[target] = true
+			for _, id := range u.rules {
+				if tr.on[id] == nil {
+					tr.on[id] = map[string]int{}
+				}
+				tr.on[id][target]++
+			}
+		}
+		for _, b := range coveredFor(u, res, variants) {
 			for _, id := range u.rules {
 				if tr.tests[id] == nil {
 					tr.tests[id] = map[string][]string{}
@@ -221,6 +266,11 @@ func makeTrace(rules []Rule, units []unit, res results, open map[string]map[stri
 					tr.tests[id][b] = append(tr.tests[id][b], u.name)
 				}
 			}
+		}
+	}
+	for _, v := range variants {
+		if ran[v.Target] && !slices.Contains(tr.targets, v.Target) {
+			tr.targets = append(tr.targets, v.Target)
 		}
 	}
 	for _, byBackend := range tr.tests {
@@ -285,6 +335,15 @@ func (tr *trace) write(w io.Writer, openFile string) (bool, error) {
 		fmt.Fprintf(&b, "  and for %s alone: %d\n", p, alone[onProcessors[i]])
 	}
 	fmt.Fprintf(&b, "  and for Windows alone: %d\n", openCount[needWindows])
+	for _, target := range tr.targets {
+		rules := 0
+		for _, r := range tr.rules {
+			if r.State == stateInForce && tr.on[r.ID][target] > 0 {
+				rules++
+			}
+		}
+		fmt.Fprintf(&b, "on %s: %d have a test that passed there\n", target, rules)
+	}
 	for _, p := range problems {
 		b.WriteString(p + "\n")
 	}
@@ -295,17 +354,20 @@ func (tr *trace) write(w io.Writer, openFile string) (bool, error) {
 }
 
 // markdown is TRACE.md: a row for each rule with its tests, in a column for each backend
-// and one for each native target.
+// and a count for each target with passing variants.
 func (tr *trace) markdown() string {
 	var b strings.Builder
 	b.WriteString("# The tests of each rule\n\n")
-	b.WriteString("Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirements.tsv`, `open.tsv`, the comments `// covers:` of the tests and what the tests did the last time they ran (SPEC §22.2). A test that failed, was skipped or did not run covers nothing. A cell names the tests that cover the rule with that backend, `open:` and the reason for a rule of `open.tsv`, and is empty where the rule does not need that backend. A column with the name of a processor is of the native backend for it, and says `as native` where the tests are those of the column Native, which is for Linux on x86-64. The Windows column shows native Windows tests. Only rules marked `native-windows` require a test in that column.\n\n")
+	b.WriteString("Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirements.tsv`, `open.tsv`, the comments `// covers:` of the tests and what the tests did the last time they ran (SPEC §22.2). A test that failed, was skipped or did not run covers nothing. A cell names the tests that cover the rule with that backend, `open:` and the reason for a rule of `open.tsv`, and is empty where the rule does not need that backend. A column with the name of a processor is of the native backend for it, and says `as native` where the tests are those of the column Native, which is for Linux on x86-64. The Windows column shows native Windows tests. Only rules marked `native-windows` require a test in that column. The target columns count passing tests on each system and processor.\n\n")
 	columns := append(append([]string{needFront, needNative}, onProcessors...), needWindows, needC)
-	b.WriteString("| Rule | § | Need | Front end | Native | " + strings.Join(append(slices.Clone(processors), "Windows", "C"), " | ") + " |\n")
-	b.WriteString(strings.Repeat("|---", 3+len(columns)) + "|\n")
+	b.WriteString("| Rule | § | Need | Front end | Native | " + strings.Join(append(slices.Clone(processors), "Windows", "C"), " | ") + " |")
+	for _, target := range tr.targets {
+		b.WriteString(" " + target + " |")
+	}
+	b.WriteString("\n" + strings.Repeat("|---", 3+len(columns)+len(tr.targets)) + "|\n")
 	for _, r := range tr.rules {
 		if r.State != stateInForce {
-			fmt.Fprintf(&b, "| %s | %s | %s | %s |%s\n", r.ID, r.Section, r.Need, r.State, strings.Repeat(" |", len(columns)-1))
+			fmt.Fprintf(&b, "| %s | %s | %s | %s |%s\n", r.ID, r.Section, r.Need, r.State, strings.Repeat(" |", len(columns)-1+len(tr.targets)))
 			continue
 		}
 		cells := map[string]string{}
@@ -332,6 +394,13 @@ func (tr *trace) markdown() string {
 		fmt.Fprintf(&b, "| %s | %s | %s |", r.ID, r.Section, r.Need)
 		for _, bk := range columns {
 			fmt.Fprintf(&b, " %s |", cells[bk])
+		}
+		for _, target := range tr.targets {
+			cell := ""
+			if n := tr.on[r.ID][target]; n > 0 {
+				cell = strconv.Itoa(n)
+			}
+			b.WriteString(" " + cell + " |")
 		}
 		b.WriteString("\n")
 	}

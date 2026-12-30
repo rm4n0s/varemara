@@ -1,0 +1,146 @@
+// Copyright 2016 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/time/zoneinfo_android.go.
+
+// Parse the "tzdata" packed timezone file used on Android.
+// The format is lifted from ZoneInfoDB.java and ZoneInfo.java in
+// java/libcore/util in the AOSP.
+
+package time
+
+import "runtime"
+
+var platformZoneSources = []string{
+	"/system/usr/share/zoneinfo/tzdata",
+	"/data/misc/zoneinfo/current/tzdata",
+}
+
+func initLocal() {
+	// (As in Go: the zone of the device is a property of the system,
+	// persist.sys.timezone, which is not asked for.)
+	localLoc.name = "UTC"
+}
+
+// loadTzinfoFromTzdata returns the time zone information of the time zone with the
+// given name from a source that is the one file of the system, and reports whether
+// the source is one: its name ends in "tzdata".
+//
+// The data is memory of context.allocator, which the caller frees.
+//
+// vet:borrow name
+// vet:borrow source
+func loadTzinfoFromTzdata(name, source string) (data [dynamic]byte, why loadFail, packed bool) {
+	const file = "tzdata"
+	if len(source) < len(file) || source[len(source)-len(file):] != file {
+		return nil, loadFail{}, false
+	}
+	data, why = androidLoadTzinfoFromTzdata(source, name)
+	return data, why, true
+}
+
+// vet:borrow file
+// vet:borrow name
+func androidLoadTzinfoFromTzdata(file, name string) ([dynamic]byte, loadFail) {
+	const (
+		headersize = 12 + 3*4
+		namesize   = 40
+		entrysize  = namesize + 3*4
+	)
+	if len(name) > namesize {
+		return nil, loadFail{kind: loadUnknown} // Go: longer than the maximum zone name length
+	}
+	var path pathBuf
+	if len(file) >= len(path) {
+		return nil, loadFail{kind: loadFailed, errno: runtime.ENAMETOOLONG}
+	}
+	for i := range len(file) {
+		path[i] = file[i]
+	}
+	fd, e := runtime.FileOpen(&path[0], runtime.O_RDONLY|runtime.O_CLOEXEC, 0)
+	if e == runtime.ENOENT {
+		return nil, loadFail{kind: loadNotExist}
+	}
+	if e != 0 {
+		return nil, loadFail{kind: loadFailed, errno: e}
+	}
+	defer runtime.FileClose(fd)
+
+	var head [headersize]byte
+	if !preadn(fd, head[:], 0) {
+		return nil, loadFail{kind: loadBadData}
+	}
+	d := dataIO{head[:], false}
+	if !startsWith(d.read(6), "tzdata") {
+		return nil, loadFail{kind: loadBadData}
+	}
+	d = dataIO{head[12:], false}
+	indexOff, _ := d.big4()
+	dataOff, _ := d.big4()
+	if dataOff < indexOff || dataOff-indexOff > maxFileSize {
+		return nil, loadFail{kind: loadBadData}
+	}
+	index := make([]byte, int(dataOff-indexOff))
+	defer free(index)
+	if !preadn(fd, index, int64(indexOff)) {
+		return nil, loadFail{kind: loadBadData}
+	}
+	for i := 0; i+entrysize <= len(index); i += entrysize {
+		entry := index[i : i+entrysize]
+		// len(name) <= namesize is checked at function entry. (Go compares the
+		// first len(name) bytes alone, and takes a name that starts with the one
+		// that is looked for.)
+		if !startsWith(entry, name) || len(name) < namesize && entry[len(name)] != 0 {
+			continue
+		}
+		d := dataIO{entry[namesize:], false}
+		off, _ := d.big4()
+		size, _ := d.big4()
+		if size > maxFileSize {
+			return nil, loadFail{kind: loadTooLarge}
+		}
+		buf := make([dynamic]byte, int(size))
+		if !preadn(fd, buf[:], int64(off)+int64(dataOff)) {
+			free(buf)
+			return nil, loadFail{kind: loadBadData}
+		}
+		return buf, loadFail{}
+	}
+	return nil, loadFail{kind: loadNotExist}
+}
+
+// startsWith reports whether the bytes of s are the first ones of p.
+//
+// vet:borrow p
+// vet:borrow s
+func startsWith(p []byte, s string) bool {
+	if len(p) < len(s) {
+		return false
+	}
+	for i := range len(s) {
+		if p[i] != s[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// preadn fills buf from the offset off of the file, and reports whether the file
+// has as much.
+//
+// vet:borrow buf
+func preadn(fd int, buf []byte, off int64) bool {
+	for len(buf) > 0 {
+		n, e := runtime.FileReadAt(fd, buf, off)
+		if e == runtime.EINTR {
+			continue
+		}
+		if n <= 0 || e != 0 {
+			return false
+		}
+		buf = buf[n:]
+		off += int64(n)
+	}
+	return true
+}

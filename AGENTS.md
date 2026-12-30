@@ -11,19 +11,19 @@ The owner approved the design on 2026-12-11 and asked for the steps, which are i
 
 ## Commands
 - Build: `go build ./...`
-- Run `go run ./cmd/varemara dev validate -quick` during development. Use `-affected -base <commit>` for dependency checks, `-milestone` on a milestone tip and `-release` for full qualification. See `docs/VALIDATION.md`.
-- Inspect `-plan` or `-status` and use `-failed` then `-resume` after a failure. Use `-fresh` after external changes. Keep one controller across linked worktrees. Use matching trusted machines for separate shards and verify the whole set with `-collect`.
-- The full race suite is `go test -race -count=1 -timeout 0 ./...` under a bounded outer timeout. The release runner partitions this suite and checks the results.
+- During development run `go run ./cmd/varemara dev validate -quick` and focused regressions. Preview dependency checks with `-affected -base <commit> -plan`. If the selection expands to the full suite, run only the relevant tests directly. See [validation](docs/VALIDATION.md).
+- Defer all full validation until every planned milestone is developed. This includes `-milestone`, `-release`, the full race suite, coverage, evidence and randomized campaigns. Check `-status` before retrying or resuming a plan. Never resume a deferred run during development.
+- Only after all planned milestones are developed, qualify the exact stable candidate with a fresh `dev validate -release` under rule 14, subject to owner instructions. Keep one controller across linked worktrees and verify all shards when using trusted workers.
 - Format, vet, lint: `git ls-files -co --exclude-standard '*.go' | xargs -r gofmt -l` (never `gofmt -l .`: `reference/` holds Go files that are not ours), `go vet ./...`, `golangci-lint run`
 - The compiler's own commands (SPEC §16.1): `varemara build`, `run`, `test`, `cant <Func>`, `grows <Func>`, `version`, run during development as `go run ./cmd/varemara ...`
 - On macOS, use Apple clang for C builds, `pgrep -fl` for process checks and the portable tools in `scripts/README.md`. Use `scripts/repro-compare.sh` to compare Linux program hashes at the pinned commit.
 
 ## Definition of done
-Before reporting a step as finished, pass rule 10 of `docs/IMPLEMENTATION.md` including the quick checks, focused regression tests and the step's required checks and proofs. Use the affected suite for changes to language behaviour. Report the scope, skipped and failed checks explicitly. Rule 14 determines milestone and release checks. Keep these full-release requirements:
+Before reporting a step as developed, pass the quick checks, focused tests and step-specific proofs under rule 10 of `docs/IMPLEMENTATION.md`. Record deferred checks, skips and failures explicitly. Review doc comments and golden files at each step. The following requirements apply to final qualification.
 
 - The C that the C backend writes builds without warnings with both `gcc` and `clang` (`-std=c11 -Wall -Wextra -Werror -Wno-overflow -Wno-type-limits -Wno-tautological-compare -fwrapv -fno-strict-aliasing -ffp-contract=off -fno-math-errno`)
 - The test programs built through C run clean under the address and undefined-behaviour sanitizers (`-fsanitize=address,undefined`)
-- From the first step of the native backend on (SPEC M11): every test program gives the same output and the same exit code with both backends
+- Every test program gives the same output and exit code with both backends
 - Every new exported identifier has a doc comment
 - Every changed golden file (generated C, program output) has been read, not just regenerated
 
@@ -55,7 +55,7 @@ When `rm4n0s/errors` or `rm4n0s/destiny` has a behaviour (how a route is written
 
 **Whatever is copied gets a notice** (the owner's rule, 2026-12-11, SPEC O29): code that is copied or ported from anywhere (Go, the two libraries, the reference code of a paper, another project) is named in `NOTICE` with its source and licence, and the licence text goes under `third_party/`, in the same step. Code written anew after a published method is named too, as such.
 
-**SIMD wherever a ported function can have it** (the owner's rule, 2026-12-11, SPEC O28 and §17.4): the `PORT.md` of every ported package has a section "SIMD" that lists each function whose work is a loop over bytes or numbers. Before the vectors exist (M24) that list is what M25 works from; from then on the SIMD version is written with the port. The ported body stays as `...Generic`, the two are compared by a test, and the SIMD version stays only when it is measured faster.
+**SIMD wherever a ported function can have it** (the owner's rule, 2026-12-11, SPEC O28 and §17.4): the `PORT.md` of every ported package has a section "SIMD" that lists each function whose work is a loop over bytes or numbers. Write the SIMD version with the port. The ported body stays as `...Generic`, the two are compared by a test, and the SIMD version stays only when it is measured faster.
 
 The same holds for the standard library: a package is ported from Go's source under `reference/go`, with Go's names, behaviour and tests, changed only by the conventions of SPEC §17.1 (the allocator as the last parameter, `cant` in place of an `error` result). Go's code never frees: review every ported function for what it allocates, and test it under the tracking allocator. What cannot be kept is left out and listed in the package's `PORT.md` with the reason. `go run ./cmd/portcheck <import path>` prints what a port lacks, and a step of the library is done only when it prints nothing; `std/README.md` has the conventions and the table of the packages, `std/PORT-TEMPLATE.md` the headings of a `PORT.md`.
 
@@ -101,9 +101,10 @@ The compiler itself uses `github.com/rm4n0s/errors` (v0.3.2) for all of its erro
 A mistake in a Varemara program (a syntax error, a type error) is not an error of the compiler: it is a diagnostic with a file, a line and a column, which the spec defines. A compiler error is something the compiler itself cannot do (read a file, run the C compiler).
 
 ## Git and GitHub
-- Never commit or push directly to `main`; work on a branch named `feat/...` or `fix/...`
-- Follow rules 10–14 of `docs/IMPLEMENTATION.md`. Commit one step per branch in sequence with its entry in `docs/IMPLEMENTED.md`. Require the milestone gate for ordinary milestones and the complete release gate for a release. M47 and M48 have focused checks on their tips. The combined M49 tip including M65 must pass full qualification before any of the three is published. Preserve the existing version sequence and fast-forward order.
-- **Tags:** after the merge of a finished milestone into the local `main`, tag the commit of each of its steps with an annotated tag `step-<id>` (e.g. `step-2.3`); a step counts as finished when the tag is on the local `main`. Never move or delete a tag. Every product milestone has a version (`v0.0.1` for M0 and so on, listed in rule 14 of `docs/IMPLEMENTATION.md`): make its annotated tag on the last commit of the milestone and publish it with the milestone, without asking
+- Never commit directly on `main`. Work on `feat/...` or `fix/...` branches. Advance `main` only by the verified fast-forward in rule 14.
+- Follow rules 10–14 of `docs/IMPLEMENTATION.md`. Commit one step per branch in sequence with its entry in `docs/IMPLEMENTED.md`. Publish and verify the working branches before full validation. “Publish” means push the working branches only. Keep one-time instructions in the relevant implementation step.
+- After quick checks, focused regressions and required step proofs pass, fast-forward `main` to the verified milestone tip. Push annotated `step-<id>` tags on the step commits and a product tag `vX.Y.Z-alpha.N` on the milestone tip. Match the compiler and validator versions to the tag without the leading `v`. Mark alphas experimental with full validation pending. Reserve plain version tags for commits that pass full validation. Never move or delete a tag.
+- While the repository is private, publish source tags only. Once public, attach compiler executables and checksums to [GitHub Releases](docs/VALIDATION.md#github-release-assets) for new version tags. Mark alpha releases as pre-releases. Never commit binaries or change repository visibility.
 - Commit messages: imperative mood, e.g. "Add the lexer"
 - PRs: short description, link the issue (`Closes #123`), keep them small
 - No `.github/` directory and no GitHub Actions workflows: never add them. The checks run locally or on trusted validation workers
@@ -114,9 +115,9 @@ A mistake in a Varemara program (a syntax error, a type error) is not an error o
 - Follow the milestone order in `docs/IMPLEMENTATION.md` unless the owner gives a different order. Check the dependencies of a step before starting it. When resuming, read the step, its existing commits and its verification records.
 - Work on one implementation step at a time. When the spec leaves a design question open, record the question, your choice and its rationale in `docs/QUESTIONS.md` and continue under rule 9 of `docs/IMPLEMENTATION.md`. If the owner's answer changes the choice, implement it as a fix step.
 - Complete the step's checks, proof and `docs/IMPLEMENTED.md` entry before committing it. Report the step ID, check results, proof path and commit.
-- After reporting a finished step, start the next step in the same session without waiting for confirmation. Continue through the last step in `docs/IMPLEMENTATION.md` within the scope and priority the owner sets.
+- After reporting a developed step, start the next step in the same session without waiting for confirmation. Continue through the last step in `docs/IMPLEMENTATION.md` within the scope and priority the owner sets.
 - Fix failures in a separate `M<id> fix: <imperative summary>` commit with a failing regression test. Recompute the plan and repeat invalidated checks. Preserve the previous evidence. Never count a skip, cancelled job, stale record or partial shard as a passing case.
-- While checks run, work only in a separate worktree when the owner's order allows. After the applicable gates pass, follow rule 14 to fast-forward, tag, push and verify. An explicit stop or narrower owner instruction takes precedence over continuing or publishing.
+- Continue from the preceding step branch within a milestone and the integrated `main` between milestones. Do not wait for full validation. While checks run, work only in a separate worktree when the owner’s order allows. An explicit stop or narrower owner instruction takes precedence over continuing or publishing.
 - When a request to publish to `main` is already satisfied, report it briefly and continue with the next step in scope.
 
 ## Don't
@@ -127,6 +128,7 @@ A mistake in a Varemara program (a syntax error, a type error) is not an error o
 - Never look for, list, open or read files outside this project folder. If something outside it is needed, ask the user to provide it. Exceptions: dependency source in the Go module cache, system C headers (`/usr/include`), and `reference/`
 
 ## Testing notes
+- **Run independent tests and build configurations in parallel.** Use the shared validation worker pool and respect the worker and memory budgets in [docs/VALIDATION.md](docs/VALIDATION.md#scheduling). Keep tests in sequence when one depends on another or when they share mutable files, fixed ports or cache state. Document the reason for any new serial exception.
 - Every error Tag of the compiler has a route test
 - The compiler is tested from end to end with programs under `testdata/`: each one is built with every backend that exists, run, and its output and exit code are compared with a golden file. A test program has no behaviour that the spec leaves undefined (SPEC §7.1) and nothing that depends on the timing of threads
 - A package with tests in Varemara under `testdata/vtest` has `want.txt` (the report, byte for byte), or `want-fail` when its tests must fail (lines of the report, in their order); `want.exit` and `want.stderr` are as for a program that runs
