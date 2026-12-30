@@ -14,6 +14,8 @@ func TestToolSource(t *testing.T) {
 		input    string
 		expected []string
 	}{
+		{AMD64, false, ".section .note.pvh\n.long 10\n.section .boot\n.global boot, next\n.code32\nboot:\njmp 8:next\n.code64\nnext:\nret\n", []string{`.section .note.pvh,"a",@note`, `.section .boot,"ax",@progbits`, ".globl boot, next", "ljmpl $8, $next"}},
+		{AMD64, true, ".global sum, another\nsum:\nret\nanother:\nret\n", []string{".globl _sum, _another"}},
 		{AMD64, false, ".global sum\nsum:\n.loop:\nmov rax, qword [rel size]\njnz .loop\nret\n.data\nsize: .quad 10\n", []string{".globl sum", "sum.loop:", "qword ptr [rip + size]", "jnz sum.loop"}},
 		{ARM64, true, ".global read\nread:\nadrp x0, data\nldr x0, [x0, :lo12:data]\nret\n.data\n.align 8\ndata: .quad 2\n", []string{"_read:", "_data@PAGE", "_data@PAGEOFF", ".balign 8"}},
 		{RISCV64, false, ".global load\nload:\nld a0, [a1 + 8]\nsd a0, [rel size], t0\nret\n.data\nsize: .quad 3\n", []string{"ld a0, 8(a1)", "sd a0, size, t0"}},

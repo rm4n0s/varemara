@@ -61,7 +61,11 @@ func (o *Object) ToolSource(apple bool, diags *source.Diagnostics) string {
 		switch name {
 		case ".global":
 			name = ".globl"
-			args = symbol(s.args[0].text)
+			names := make([]string, len(s.args))
+			for i, a := range s.args {
+				names[i] = symbol(a.text)
+			}
+			args = strings.Join(names, ", ")
 		case ".align":
 			name = ".balign"
 		case ".word":
@@ -73,6 +77,25 @@ func (o *Object) ToolSource(apple bool, diags *source.Diagnostics) string {
 				args = "__TEXT,__const"
 			}
 		case ".section":
+			args = sectionOf(s)
+			for _, section := range o.Sections {
+				if section.Name != args {
+					continue
+				}
+				switch {
+				case section.Code:
+					args += `,"ax",@progbits`
+				case strings.HasPrefix(args, ".note."):
+					args += `,"a",@note`
+				case strings.HasPrefix(args, ".bss."):
+					args += `,"aw",@nobits`
+				case strings.HasPrefix(args, ".rodata."):
+					args += `,"a",@progbits`
+				default:
+					args += `,"aw",@progbits`
+				}
+				break
+			}
 			if apple {
 				diags.Add(file.Pos(s.off), "cannot export a custom assembly section for Mach-O")
 				return ""
@@ -93,6 +116,12 @@ func (o *Object) ToolSource(apple bool, diags *source.Diagnostics) string {
 		if s.kind == stmtInstruction {
 			switch o.Processor {
 			case AMD64:
+				if name == "jmp" && len(s.args) == 1 && s.args[0].kind == opFar {
+					// LLVM and GNU as agree on the AT&T form of a far jump.
+					a := s.args[0]
+					fmt.Fprintf(&out, ".att_syntax\n\tljmpl $%d, $%s\n.intel_syntax noprefix\n", a.num, symbol(a.name))
+					continue
+				}
 				args = asmSize.ReplaceAllString(args, "$1 ptr [")
 				args = asmRelative.ReplaceAllString(args, "[rip + ")
 				if (name == "movabs" || name == "mov") && len(s.args) == 2 && s.args[1].kind == opName {

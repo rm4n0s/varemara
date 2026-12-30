@@ -7840,3 +7840,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** Focused race tests passed for internal/build, internal/cgen, check, check/c, check/testbuild, internal/profile and cmd/reqtrace. After fixing the test validator response and a lint finding, all 15 quick checks passed. Skips were 25 Linux-only build cases and one GNU objdump case. Full validation deferred under rule 14.
 - **Proof:** `docs/implemented-proofs/71.3-checked.txt`, read and repeated byte for byte. The changed unit failed with CheckedInputChanged and no executable remained.
 - **Deviations and follow-ups:** The remaining WebAssembly and freestanding paths and their evidence consumers migrate in 71.4. The CLI continues to refuse checked libraries.
+
+## M68 fix: Preserve assembly globals, custom sections and far jumps
+
+- **Date:** 2026-12-30
+- **Branch:** fix/m68-assembly-symbols
+- **Summary:** Keep every name on a global directive, restore named ELF sections and translate the 32-bit far jump in the common assembler syntax.
+- **Main files:** `internal/asm/source.go`, `internal/asm/source_test.go` and KI-34.
+- **Tests:** TestToolSource failed first for two labels, the missing section names and the far jump. Apple Clang assembled all three translated kernel sources into ELF x86-64 objects. Zero ported cases.
+- **Checks:** Focused race tests passed for the assembler and known issues. All 12 quick checks passed without skips. Full validation deferred under rule 14.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Found while exercising the freestanding path in M71.4.

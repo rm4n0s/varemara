@@ -256,3 +256,12 @@ Test: std/net/http/internal/http2
 Versions: 0.8.0 to 0.17.1 (read)
 
 When the server finished a response and stopped an upload with `RST_STREAM(NO_ERROR)`, closing the upload could use the last thread before the client started the request writer. The client returned a stream error and discarded the response. `TestResponseBeforeRequestThread` forces this order and checks that the caller receives the response without reading the upload.
+
+## Fixed in assembly source translation
+
+### KI-34: Exported assembly lost all but the first global on a line
+State: fixed in 0.23.0
+Test: internal/asm
+Versions: 0.20.0-alpha.1 to 0.22.0-alpha.1 (read)
+
+An assembly file with several labels on one `.global` line could leave references to the later labels unresolved when building the exported project. `TestToolSource` checks all names on that line, including their Mach-O prefixes. It also checks the section names and far jumps needed for freestanding objects in the new driver.
