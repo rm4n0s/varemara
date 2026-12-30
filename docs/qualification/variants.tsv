@@ -43,6 +43,8 @@ clang-riscv64	c	linux/riscv64
 clang-riscv64-nosimd	c	linux/riscv64
 clang-amd64	c	darwin/amd64
 clang-amd64-nosimd	c	darwin/amd64
+ios-simulator	c	ios-simulator/arm64
+ios-device	c	ios/arm64
 cc-windows	c	windows/amd64
 cc-windows-nosimd	c	windows/amd64
 cc-windows-strict	c	windows/amd64

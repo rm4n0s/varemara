@@ -79,7 +79,7 @@ func bindFlag(target Target) string {
 	if target.isWasm() {
 		return ""
 	}
-	if isMac(target) {
+	if hasFrameworks(target) {
 		return bindNowMac
 	}
 	return bindNow

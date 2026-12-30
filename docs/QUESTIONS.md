@@ -9179,3 +9179,9 @@ For the Linux runs use a Linux worker. On Debian with the corresponding targets,
 **The question.** What should happen if the server replies before the client starts its request thread, and the last thread available closes the upload?
 
 **What I chose.** Keep the completed response. Go gives received headers priority when a reset is ready too. Here the client sends the headers on the calling thread, and the request thread can fail to start. When the client already has the headers, END_STREAM and the peer's NO_ERROR reset, it can perform the writer's cleanup on the caller. The stream stays held while the response is used. A thread failure without that complete exchange still fails. The original sanitizer failure occurred in three of four stress runs. A test holding the caller at WroteHeaders reproduced the lost response without relying on scheduling. The original test passed 600 times after the change.
+
+## 1310. Which iPhone runs a test, and how to find local time (2026-12-30, step 52.1)
+
+Use the booted iPhone when one exists. If several devices are running, name the iPhone by UDID so another simulator cannot receive the program. Otherwise boot the first available iPhone and wait for it. A machine without an available iPhone can check a build but records the execution as skipped. Only the runtime and test variables cross into the simulator, preserving its own home and temporary directories.
+
+The first programs importing time failed to build because the Unix zone loader excludes iOS. Bring the iOS initialization forward from 52.2. Follow Go for UTC local time and SPEC §23.4 for the Darwin named zone directory. The app bundle is the other source described by Go for iOS.

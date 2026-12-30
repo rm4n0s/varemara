@@ -1,6 +1,7 @@
 package build
 
 import (
+	"context"
 	"runtime"
 	"strings"
 
@@ -76,8 +77,8 @@ var knownTargets = []struct {
 	{"android/amd64", false, nil, "the NDK (ANDROID_NDK_HOME)"},
 	{macTarget, true, nil, "a Mac with Apple's clang"},
 	{"darwin/amd64", false, nil, "a Mac with Apple's clang"},
-	{"ios/arm64", false, nil, "a Mac with Xcode"},
-	{"ios-simulator/arm64", false, nil, "a Mac with Xcode"},
+	{TargetIOS, false, nil, "a Mac with Xcode"},
+	{TargetSimulator, false, nil, "a Mac with Xcode"},
 	{windowsTarget, true, []string{mingwCC}, "the gcc of MinGW-w64 (" + mingwCC + ") for a build through C"},
 	{TargetWasi, false, []string{"clang with wasm-ld"}, "clang and wasm-ld"},
 	{TargetPage, false, []string{"clang with wasm-ld"}, "clang and wasm-ld"},
@@ -172,6 +173,11 @@ func TargetLines(look func(string) (string, error)) []string {
 		}
 		if strings.HasPrefix(t.name, systemAndroid+"/") && ndkTools((&Options{}).findNDK()) != "" {
 			found = append(found, "clang of the NDK")
+		}
+		if target := targetOf(t.name, ""); target.ios() {
+			if _, err := iosCompiler(context.Background(), target, look); err == nil {
+				found = append(found, "Xcode "+target.sdk())
+			}
 		}
 		for _, cc := range t.cc {
 			program, with, _ := strings.Cut(cc, " with ")

@@ -1,0 +1,16 @@
+// Copyright 2015 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported from Go 1.27.3, src/time/zoneinfo_ios.go.
+
+package time
+
+// SPEC §23.4 keeps the Darwin directory for named zones. The app can
+// supply a directory of its own with ZONEINFO.
+var platformZoneSources = []string{"/usr/share/zoneinfo/"}
+
+// As in Go, local time starts in UTC on iOS.
+func initLocal() {
+	localLoc.name = "UTC"
+}

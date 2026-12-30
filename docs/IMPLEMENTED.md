@@ -7433,3 +7433,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Summary:** Reconcile the Android and Apple targets and use 0.18.0-alpha.1 for the experimental release. Preserve the Android requirement numbers and assign VR-3476 through VR-3478 to the standalone Apple executable. Fix Windows directory test selection, script fixtures, the memory probe and the HTTP/2 response race in KI-33.
 - **Checks:** The merged tree passed 33 quick groups with 106 skips across four groups, plus focused target, assembler, executable and requirements tests. The probe checks passed under sh, Bash and Dash, including signals and a broken control. The original HTTP/2 regression failed under strict sanitized clang, then passed 600 times after the fix. The deterministic test also failed before the fix and passed afterward. The earlier broad run was interrupted. Full validation and all campaigns remain deferred under rule 14.
 - **Proof:** none required.
+
+## 52.1 Build for iOS and run programs in the simulator
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-52.1-ios-targets
+- **Summary:** Discover both SDKs with xcrun, minimum iOS 15, and wait for an available iPhone. Pass the documented child variables to simctl. Disable process spawning and supply the time initialization needed by programs importing os.
+- **Main files:** internal/build, cmd/varemara/build.go, internal/testutil/simulator.go, internal/e2e/run_test.go, std/runtime, std/time and std/vare/load.
+- **Tests:** Target triples, minimums, missing Xcode and simulator routes, device choice, child environment and both iOS program variants. No cases ported from errors or destiny.
+- **Checks:** Quick passed 18/18 with 35 CLI and 18 testutil skips. The first run rejected broad environment forwarding. The new negative regression failed before narrowing it and passed afterwards. Seven simulator fixtures passed including exit 3, threads and panic output. Checked the seven corresponding device builds with otool, without execution. Both variants skipped the os/exec fixture. Also checked device 16.2 and automatic boot. The affected plan selected 1,035 checks. Full matrices deferred under rule 14.
+- **Proof:** none.
+- **Deviations and follow-ups:** Question 1310 records simulator selection and the time dependency brought forward from 52.2. No phone run.

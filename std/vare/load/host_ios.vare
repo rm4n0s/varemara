@@ -1,0 +1,3 @@
+package load
+
+const hostSystem = "ios"

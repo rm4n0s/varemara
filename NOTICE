@@ -163,3 +163,5 @@ The Apple arm64 argument layout in internal/native/arm64 and std/runtime/reflect
 The Mach-O executable writer and ad hoc page signatures in internal/obj/macho_exe.go and macho_sign.go are written here after the methods in Go 1.27.3, src/cmd/link/internal/ld/macho.go and src/cmd/internal/codesign/codesign.go (The Go Authors, BSD 3-Clause, third_party/go/LICENSE), and the formats defined by Apple's mach-o/loader.h and XNU osfmk/kern/cs_blobs.h. No code from Apple's headers was copied.
 
 The check of macOS debugger authorization in internal/e2e/debug_test.go (step 51.4) follows the method of Go 1.27.3, src/runtime/runtime-lldb_test.go (Copyright 2016 The Go Authors, BSD 3-Clause, third_party/go/LICENSE).
+
+iOS (step 52.1): std/time/zoneinfo_ios.vare ports local time from Go 1.27.3 src/time/zoneinfo_ios.go. Copyright (c) 2015 The Go Authors, BSD 3-Clause, see third_party/go/LICENSE.

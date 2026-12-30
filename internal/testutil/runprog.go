@@ -655,6 +655,15 @@ func buildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	}
 
 	var stdout, stderr bytes.Buffer
+	if v.Target == build.TargetIOS || v.Target == build.TargetSimulator {
+		checkIOS(t, program, v.Target)
+		if v.Target == build.TargetIOS {
+			t.Skip("verified iOS device build only, a phone requires the owner’s signing identity")
+		}
+		if v.BuildOnly {
+			t.Skip("built without a running iPhone simulator: xcrun simctl boot <iPhone-UDID>")
+		}
+	}
 	if v.BuildOnly {
 		t.Skip("no device in adb devices: built for " + v.Target + " without running")
 	}
@@ -669,6 +678,7 @@ func buildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	if profile != "" {
 		cmd.Env = append(cmd.Env, coverFileVar+"="+profile)
 	}
+	cmd.Env = runner.ChildEnv(cmd.Env)
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	again := ""

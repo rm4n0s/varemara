@@ -1,3 +1,5 @@
+//vare:build !ios
+
 package load
 
 const hostSystem = "darwin"

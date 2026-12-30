@@ -12,9 +12,10 @@ import (
 // A Runner is how a program is started that was built for a target (SPEC
 // §23.5).
 type Runner struct {
-	Command []string // what stands in front of the program and its arguments; nil when the program starts itself
-	Env     []string // the variables that the command needs besides those of the compiler
-	device  bool     // the program runs on a device of Android, which has other files (With)
+	Command   []string // what stands in front of the program and its arguments; nil when the program starts itself
+	Env       []string // the variables that the command needs besides those of the compiler
+	simulator bool     // simctl passes only prefixed variables
+	device    bool     // the program runs on a device of Android, which has other files (With)
 
 	// opens adds directories to what the command opens for a module of WebAssembly;
 	// nil for a program that opens files itself.
@@ -68,6 +69,9 @@ func (o *Options) FindRunner(command string, look func(string) (string, error)) 
 	if target.ofHost() && (name == hostTarget() || target.Processor == "amd64") {
 		// A Mac with an arm64 processor starts a program for x86-64 with Rosetta by itself.
 		return Runner{}, nil
+	}
+	if name == TargetSimulator {
+		return o.simulator(look)
 	}
 	if target.System == systemAndroid {
 		return o.deviceRunner(target, look)

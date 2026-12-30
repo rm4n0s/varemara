@@ -1,4 +1,4 @@
-//vare:build unix && !android
+//vare:build unix && !android && !ios
 
 package runtime
 

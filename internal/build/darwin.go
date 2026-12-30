@@ -40,30 +40,40 @@ var machArch = map[string]string{"amd64": "x86_64", "arm64": "arm64"}
 // the one that it wrote the C for.
 //
 // It fails with the tag MinOSRefused for a version that is none or is too old,
-// and for a target that is not macOS.
+// and for a target other than macOS or iOS.
 func systemFlags(target Target, asked string) ([]string, error) {
-	if !isMac(target) {
+	if !hasFrameworks(target) {
 		if asked != "" {
-			return nil, errors.New(TagMinOSRefused, "-min-os is for a program for macOS", "min-os", asked, "system", target.System)
+			return nil, errors.New(TagMinOSRefused, "-min-os is for macOS or iOS", "min-os", asked, "system", target.System)
 		}
 		return nil, nil
 	}
-	arch := []string{"-arch", machArch[target.Processor]}
+	name, oldest := "macOS", oldestMacOS
+	if target.ios() {
+		name, oldest = "iOS", oldestIOS
+	}
 	if asked == "" {
-		return append(arch, minOSFlag+strconv.Itoa(oldestMacOS)+".0"), nil
+		asked = strconv.Itoa(oldest) + ".0"
 	}
 	if !versionOfOS.MatchString(asked) {
-		return nil, errors.New(TagMinOSRefused, "-min-os needs a version of macOS, such as 12.0 or 14", "min-os", asked)
+		return nil, errors.New(TagMinOSRefused, "-min-os needs a version of "+name+", such as "+strconv.Itoa(oldest)+".0", "min-os", asked)
 	}
 	first, _, _ := strings.Cut(asked, ".")
 	major, err := strconv.Atoi(first)
 	if err != nil {
 		return nil, errors.NewErr(TagMinOSRefused, err).SetMetadata("min-os", asked)
 	}
-	if major < oldestMacOS {
-		return nil, errors.New(TagMinOSRefused, "the oldest macOS that a program can run on is "+strconv.Itoa(oldestMacOS), "min-os", asked)
+	if major < oldest {
+		return nil, errors.New(TagMinOSRefused, "the oldest "+name+" that a program can run on is "+strconv.Itoa(oldest), "min-os", asked)
 	}
-	return append(arch, minOSFlag+asked), nil
+	if target.ios() {
+		triple := "arm64-apple-ios" + asked
+		if target.String() == TargetSimulator {
+			triple += "-simulator"
+		}
+		return []string{"-target", triple}, nil
+	}
+	return []string{"-arch", machArch[target.Processor], minOSFlag + asked}, nil
 }
 
 // sameBytesFlags returns the flags with which the linker of macOS writes the same
@@ -254,7 +264,7 @@ func bundleSymbols(ctx context.Context, cc Compiler, work string, out *Output) (
 const TagSymbolsFailed = "SymbolsFailed"
 
 // TagMinOSRefused is the tag of the error of Build for a -min-os that is no
-// version of macOS from 12 on, or that stands with another target.
+// supported version of macOS or iOS, or that stands with another target.
 const TagMinOSRefused = "MinOSRefused"
 
 // macVersion packs the components already validated by systemFlags into

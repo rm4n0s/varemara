@@ -44,7 +44,7 @@ func TestParseTarget(t *testing.T) {
 // covers: VR-3292
 func TestTargetsThatAreNotBuilt(t *testing.T) {
 	for _, tt := range []struct{ target, backend string }{
-		{"android/amd64", BackendNative}, {"ios/arm64", BackendC}, {TargetWasi, BackendNative}, {TargetPage, BackendNative},
+		{"android/amd64", BackendNative}, {TargetIOS, BackendNative}, {TargetWasi, BackendNative}, {TargetPage, BackendNative},
 	} {
 		_, err := Build(Options{Dir: "../../testdata/run/3.4-hello", Output: filepath.Join(t.TempDir(), "app"), Target: tt.target, Backend: tt.backend})
 		if meta := wantError(t, err, TagNotImplemented, "Build.NotImplemented"); meta["target"] != tt.target {

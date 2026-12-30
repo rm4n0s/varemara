@@ -1,0 +1,14 @@
+package runtime
+
+// An iOS app cannot start another program, even in the simulator.
+// vet:borrow path
+// vet:borrow argv
+// vet:borrow envp
+// vet:borrow dir
+// vet:borrow ops
+func osSpawn(path *byte, argv, envp **byte, dir *byte, ops []SpawnOp) (int, int) {
+	return 0, ENOSYS
+}
+
+// vet:borrow path
+func osExecutable(path *byte) int { return ENOSYS }

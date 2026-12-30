@@ -69,7 +69,7 @@ type Options struct {
 	Keep          string        // -keep: a directory that gets the C that was written, or the sections and the symbols of a native program
 	Backend       string        // -backend: BackendC, BackendNative, or "" for the one of ChooseBackend
 	Target        string        // -target: "<os>/<cpu>", or "" for the machine of the compiler
-	MinOS         string        // -min-os: the oldest macOS that the program runs on, or "" for macOS 12 (SPEC §23.1)
+	MinOS         string        // -min-os: minimum macOS or iOS version (SPEC §23.1)
 	Entry         string        // -entry: the symbol that a freestanding program starts at; it is then an executable
 	Base          uint64        // -base: its address in memory, with Entry; 0 is obj.DefaultBase
 	NoBoundsCheck bool          // -no-bounds-check
@@ -218,7 +218,7 @@ func Build(opts Options) (*Result, error) {
 	if target.isWasm() && opts.Lib == LibStatic {
 		return res, errors.New(TagNotImplemented, "a library for WebAssembly is a module: -lib shared builds one", "target", opts.Target, "lib", opts.Lib)
 	}
-	// On Windows and macOS the runtime always uses the system library.
+	// On Windows and Apple systems the runtime always uses the system library.
 	// Only an explicit -layer libc or a library build forces external linking.
 	overC := opts.Loader.Layer == LayerLibc
 	if isWindows {
@@ -226,7 +226,7 @@ func Build(opts Options) (*Result, error) {
 	}
 	freestanding := opts.Target == TargetFreestanding
 	_, cross := crossBuilds[target.String()]
-	if host := hostTarget(); !target.ofHost() && !freestanding && !target.isWasm() && !cross && !isWindows && !macNative && target.System != systemAndroid {
+	if host := hostTarget(); !target.ofHost() && !freestanding && !target.isWasm() && !cross && !target.ios() && !isWindows && !macNative && target.System != systemAndroid {
 		return res, errors.New(TagNotImplemented, "this version builds programs for the machine of the compiler, "+nativeTarget+", "+crossTarget+", "+riscvTarget+", android/arm64, android/amd64, "+macTarget+", "+windowsTarget+", "+TargetWasi+", "+TargetPage+" and "+TargetFreestanding+" alone", "target", opts.Target, "host", host)
 	}
 	if isWindows && (opts.Sanitize || opts.Threads) {
@@ -263,7 +263,7 @@ func Build(opts Options) (*Result, error) {
 
 	// A standalone Mac executable is cacheable. Select the libSystem
 	// sources after openEntry has distinguished an explicit -layer libc.
-	if isMac(target) {
+	if hasFrameworks(target) {
 		opts.Loader.Layer = LayerLibc
 	}
 	pkgs, err := loadFor(opts, dir, res)
@@ -283,7 +283,7 @@ func Build(opts Options) (*Result, error) {
 		if withC, err = usesC(pkgs); err != nil {
 			return res, err
 		}
-		if withC && !isWindows && !isMac(target) {
+		if withC && !isWindows && !hasFrameworks(target) {
 			opts.Loader.Layer = LayerLibc
 			res.Set, res.Diags = source.NewSet(), &source.Diagnostics{}
 			if opts.made != nil {
@@ -455,7 +455,7 @@ func Build(opts Options) (*Result, error) {
 		// Every part of a library can be loaded at any address, also that of a
 		// static one, which may become a part of a shared one.
 		cc.Args = append(cc.Args, "-fPIC")
-		if isMac(target) {
+		if hasFrameworks(target) {
 			// The clang of Apple makes a variable without a value a common one, which the
 			// linker does not hide in the object of a static library (joinFlags).
 			cc.Args = append(cc.Args, "-fno-common")
@@ -474,7 +474,7 @@ func Build(opts Options) (*Result, error) {
 	var unit *obj.Unit // the program, natively
 	if isNative {
 		opts.Timings.start(StageGenerate)
-		if unit, err = native.CompileUnitWith(prog, native.Options{ARM64: opts.arm64(), RISCV64: opts.riscv64(), Windows: isWindows, Darwin: isMac(target), CPU: opts.CPU, Checked: opts.Checked, Rules: opts.Rules, Facts: ask.native(), Debug: debugOf(opts, pkgs, res.Set)}); err != nil {
+		if unit, err = native.CompileUnitWith(prog, native.Options{ARM64: opts.arm64(), RISCV64: opts.riscv64(), Windows: isWindows, Darwin: hasFrameworks(target), CPU: opts.CPU, Checked: opts.Checked, Rules: opts.Rules, Facts: ask.native(), Debug: debugOf(opts, pkgs, res.Set)}); err != nil {
 			return res, err
 		}
 		if ask.nativeDone(res) {
@@ -594,7 +594,7 @@ func Build(opts Options) (*Result, error) {
 			opts.made.keep(filepath.Join(opts.Keep, checkFile))
 		}
 		srcs = append(srcs, object)
-		flags = append(flags, cpuFlags(opts.CPU, target.Processor, isMac(target))...)
+		flags = append(flags, cpuFlags(opts.CPU, target.Processor, hasFrameworks(target))...)
 	}
 	if rules != "" || opts.asksStack() {
 		flags = append(flags, stackFlags(cc, bindFlag(target))...)
@@ -644,7 +644,7 @@ func Build(opts Options) (*Result, error) {
 		}
 	} else if isWindows {
 		err = linkWindows(ctx, work, cc, flags, srcs, opts.out.Temp)
-	} else if isMac(target) {
+	} else if hasFrameworks(target) {
 		size := darwinStackSize(mode == ModeSanitize, opts.StrictC || opts.Checked || len(prog.Counters) != 0)
 		symbols, err = opts.linkMac(cc, work, flags, mainStackFlags(size), srcs)
 		defer symbols.discard()
@@ -711,7 +711,7 @@ var sanitizerOf = map[string]cgen.Sanitizer{ModeSanitize: cgen.Address, ModeThre
 // symbolPrefix returns what the object files of the target have in front of the
 // names of C (cgen.Options.SymbolPrefix).
 func symbolPrefix(target Target) string {
-	if isMac(target) {
+	if hasFrameworks(target) {
 		return "_"
 	}
 	return ""

@@ -33,6 +33,8 @@ var arm64Only = flag.Bool("arm64-only", false, "build the test programs, and eve
 // TestVaremaraTests every package with tests.
 var androidOnly = flag.Bool("android-only", false, "build the test programs, and every package with tests, for Android only (android-static, android-arm64, native-android-arm64, android-amd64)")
 
+var iosOnly = flag.Bool("ios-only", false, "build iOS executables and run the simulator variant only")
+
 // intelOnly makes TestRun and TestVaremaraTests build for an Intel Mac alone, on a Mac
 // with Apple's processor, whose translator runs the programs. Without the flag TestRun
 // builds every program for it too, and TestVaremaraTests no package.
@@ -65,7 +67,7 @@ var wasmOnly = flag.Bool("wasm-only", false, "build the test programs, and every
 
 // everyVariant says that none of the flags above asks for a part of the variants.
 func everyVariant() bool {
-	return !*strictOnly && !*checkedOnly && !*arm64Only && !*riscv64Only && !*wasmOnly && !*intelOnly && !*androidOnly
+	return !*strictOnly && !*checkedOnly && !*arm64Only && !*riscv64Only && !*wasmOnly && !*iosOnly && !*intelOnly && !*androidOnly
 }
 
 // runDir holds the test programs that run, and examplesDir the examples
@@ -133,6 +135,13 @@ func TestRun(t *testing.T) {
 	if all || *checkedOnly {
 		variants = append(variants, testutil.CheckedVariants(t)...)
 		variants = append(variants, testutil.WasmCheckedVariants(t)...)
+	}
+	if *iosOnly || all && (len(selected.Variants) == 0 || slices.Contains(selected.Variants, "ios-simulator") || slices.Contains(selected.Variants, "ios-device")) {
+		ios := testutil.IOSVariants(t)
+		if *iosOnly && len(ios) == 0 {
+			t.Skip("iOS tests need Xcode on an Apple silicon Mac")
+		}
+		variants = append(variants, ios...)
 	}
 	if *androidOnly || (all && len(selected.Variants) == 0) {
 		variants = append(variants, testutil.AndroidVariants(t)...)

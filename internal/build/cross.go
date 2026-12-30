@@ -61,6 +61,9 @@ func (o *Options) compiler(target Target) (Compiler, error) {
 	if err != nil {
 		return Compiler{}, err
 	}
+	if target.ios() {
+		return iosCompiler(o.context(), target, exec.LookPath)
+	}
 	if target.ofHost() || target.System == systemFree {
 		path, err := FindCC(o.CC)
 		return Compiler{Path: path, Args: sysrootArgs(asked)}, err

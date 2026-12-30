@@ -204,3 +204,5 @@ What changed in the ported tests:
 The tests run under the tracking allocator: no leak. They also run under the thread sanitizer, with clang.
 
 Programs: `testdata/run/11.17-time` prints the 88 lines that the same program prints in Go (formats, the calendar, durations, parsing, zones, the forms for other programs, the timers); the four panic programs above end with Go's panic message and the exit code 2.
+
+On iOS, local time starts in UTC as in Go 1.27.3, src/time/zoneinfo_ios.go. Named zones use ZONEINFO and the Darwin directory under SPEC §23.4.

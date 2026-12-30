@@ -615,7 +615,7 @@ func programCommand(runner build.Runner, path, dir string, args, env []string, s
 		}
 		env = append(slices.Clip(env), runner.Env...)
 	}
-	cmd.Env = env
+	cmd.Env = runner.ChildEnv(env)
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
