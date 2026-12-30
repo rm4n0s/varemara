@@ -89,11 +89,13 @@ const t = await target().catch((e) => {
   done(2);
 });
 const ws = new WebSocket(t.webSocketDebuggerUrl);
-// Without the browser no answer comes, and the script would wait for one without an end.
-ws.addEventListener("close", () => {
+// Node can report a failed WebSocket handshake with only an error event.
+function disconnected() {
   console.log("no browser: it closed the connection, and not every check was made");
   done(2);
-});
+}
+ws.addEventListener("error", disconnected);
+ws.addEventListener("close", disconnected);
 await new Promise((r) => ws.addEventListener("open", r, { once: true }));
 let next = 0;
 const waiting = new Map();

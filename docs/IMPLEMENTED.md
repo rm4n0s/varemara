@@ -8082,3 +8082,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 11 quick checks passed on Apple silicon. The affected plan selected 10 checks.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.
+
+## M71 fix: Clean up the routes browser on a WebSocket error
+
+- **Date:** 2026-12-30
+- **Branch:** fix/m71-browser-disconnect
+- **Summary:** Handle an error during the WebSocket handshake through the existing disconnect handler. Node 22 can send this event alone when the browser drops the connection.
+- **Main files:** `scripts/routes-html.mjs`.
+- **Tests:** `TestBrowserStopped` previously timed out with a running browser and a temporary profile. All three scenarios under the race detector passed three times on Linux and once on macOS. Zero ported cases.
+- **Checks:** All 11 quick checks passed on Apple silicon. The affected plan selected 1,040 checks.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.
