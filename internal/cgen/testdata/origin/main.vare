@@ -1,0 +1,13 @@
+// Test the C writer with "quotes", */ and café.
+package main
+
+// Identity returns its argument. \
+func Identity[T any](value T) T {
+	// #line 999 "wrong.vare" /*/ ??/
+	return value
+}
+
+func main() {
+	Identity(2)
+	Identity(true)
+}

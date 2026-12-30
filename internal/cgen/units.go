@@ -13,6 +13,7 @@ import (
 // even when no function or variable in the file survives lowering. Foreign C
 // units have a disk input instead. Neither host path belongs in project text.
 type Unit struct {
+	Origins *Origins
 	Package string
 	File    *source.File
 	Foreign string

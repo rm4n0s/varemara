@@ -21,6 +21,7 @@ const (
 // All lookups use lowered identities. C spelling alone cannot distinguish
 // aliases, generic instances or two declarations of the same external name.
 type Project struct {
+	positions   map[*lower.Global]source.Pos
 	occurrences map[*lower.Local]int
 	Units       []Unit
 	g           *generator
@@ -39,6 +40,7 @@ func (p *Project) Owner(symbol any) string { return p.owners[symbol] }
 // sequence in runtime.runMain intact. positions comes from lower.Options.GlobalPositions.
 func Plan(prog *lower.Program, units []Unit, positions map[*lower.Global]source.Pos, opts Options) (*Project, error) {
 	p := &Project{
+		positions:   positions,
 		occurrences: map[*lower.Local]int{},
 		Units:       slices.Clone(units),
 		g:           newGenerator(io.Discard, prog, opts),
@@ -49,10 +51,15 @@ func Plan(prog *lower.Program, units []Unit, positions map[*lower.Global]source.
 		consumers:   make(map[any][]string),
 	}
 	byFile := map[int]string{}
+	names := map[string]string{}
 	for _, unit := range units {
 		if unit.File != nil {
 			byFile[unit.File.Base()] = unit.Path
+			names[unit.File.Name] = unit.Source
 		}
+	}
+	if opts.Set != nil {
+		p.g.set = opts.Set.Renamed(func(name string) string { return names[name] })
 	}
 	home := func(pos source.Pos, fallback string) string {
 		if !pos.IsValid() {

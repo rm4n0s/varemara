@@ -84,6 +84,9 @@ func (g *generator) function(f *lower.Func) {
 	// The head and the locals belong to the line of the function's name.
 	g.line, g.lineFile = 0, ""
 	g.pos = f.Pos
+	if g.mapping != nil {
+		g.mapping.seen = map[int]bool{}
+	}
 	g.lineDirective(true)
 	g.printf("%s%s {\n", g.storage(whole), g.signature(whole))
 	g.depth = 1
@@ -310,10 +313,21 @@ func (g *generator) stmts(list []lower.Stmt) {
 // index) would have the number of the next line of the source, and a report
 // of a sanitizer or a debugger would point there (SPEC §27.4).
 func (g *generator) lineDirective(exact bool) {
+	if g.mapping != nil && !g.head && exact {
+		m := g.mapping
+		n := len(m.spans)
+		m.note(g)
+		if len(m.spans) > n {
+			defer func() { m.spans[n].Output = g.row + 1 }()
+		}
+	}
 	if g.set == nil || !g.pos.IsValid() {
 		return
 	}
 	p := g.set.Position(g.pos)
+	if g.mapping != nil && p.File == g.lineFile && p.Line == g.line+g.drift {
+		return
+	}
 	if !p.IsValid() || p.Line == g.line && p.File == g.lineFile && (g.drift == 0 || !exact) {
 		return
 	}

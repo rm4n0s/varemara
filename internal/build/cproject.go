@@ -49,7 +49,7 @@ func CProjectSources(pkgs []*Package, set *source.Set) ([]cgen.Unit, error) {
 				return nil, errors.New(tagMissingUnitSource, "selected source is absent from the source set", "package", p.Source)
 			}
 			base := filepath.Base(file.Name)
-			units = append(units, cgen.Unit{Package: p.Path, File: file, Source: p.Source + "/" + base,
+			units = append(units, cgen.Unit{Package: p.Path, File: file, Origins: cgen.SourceOrigins(f, file), Source: p.Source + "/" + base,
 				Path: prefix + "/" + strings.TrimSuffix(base, ".vare") + ".c"})
 		}
 		if p.outerOf != nil {

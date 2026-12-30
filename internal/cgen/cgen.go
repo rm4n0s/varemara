@@ -253,6 +253,8 @@ func newGenerator(w io.Writer, p *lower.Program, opts Options) *generator {
 }
 
 type generator struct {
+	mapping *sourceMap
+	row     int
 	project *Project // non-nil for source-by-source generation
 	w       *bufio.Writer
 	prog    *lower.Program
@@ -326,7 +328,9 @@ type arrayType struct {
 // bufio.Writer, which Flush reports at the end of Generate.
 func (g *generator) printf(format string, args ...any) {
 	text := fmt.Sprintf(format, args...)
-	g.drift += strings.Count(text, "\n")
+	lines := strings.Count(text, "\n")
+	g.drift += lines
+	g.row += lines
 	_, _ = g.w.WriteString(text)
 }
 
@@ -348,6 +352,7 @@ func (g *generator) linef(format string, args ...any) {
 	}
 	_ = g.w.WriteByte('\n')
 	g.drift++
+	g.row++
 }
 
 // braceOnly reports whether the line of C closes a block, opens one, or both
@@ -842,6 +847,10 @@ func (g *generator) declareData() {
 			continue
 		}
 		if v.Extern != "" {
+			if g.mapping != nil {
+				g.pos = g.project.positions[v]
+				g.lineDirective(true)
+			}
 			g.global0(v)
 			continue
 		}
@@ -876,6 +885,10 @@ func (g *generator) defineData() {
 	for _, v := range g.prog.Globals {
 		if !g.written(v) {
 			continue
+		}
+		if g.mapping != nil {
+			g.pos = g.project.positions[v]
+			g.lineDirective(true)
 		}
 		g.global0(v)
 	}

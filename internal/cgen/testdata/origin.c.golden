@@ -1,0 +1,42 @@
+/* Test the C writer with "quotes", * / and café. */
+#include <support/private/main/main.h>
+
+static int64_t main_Identity__int(vr_ctx *ctx, int64_t value);
+static bool main_Identity__bool(vr_ctx *ctx, bool value);
+
+/* Identity returns its argument. \ */
+static int64_t main_Identity__int(vr_ctx *ctx, int64_t value) {
+    vr_frame frame = {0};
+    frame.parent = ctx->route;
+    frame.fn = (void *)(&main_Identity__int_step);
+    ctx->route = &frame;
+    /* #line 999 "wrong.vare" / * / ? ?/ */
+    ctx->route = frame.parent;
+    return value;
+}
+
+/* Identity returns its argument. \ */
+static bool main_Identity__bool(vr_ctx *ctx, bool value) {
+    vr_frame frame = {0};
+    frame.parent = ctx->route;
+    frame.fn = (void *)(&main_Identity__bool_step);
+    ctx->route = &frame;
+    /* #line 999 "wrong.vare" / * / ? ?/ */
+    ctx->route = frame.parent;
+    return value;
+}
+
+void main_main(vr_ctx *ctx) {
+    vr_frame frame = {0};
+    int64_t callResult = 0;
+    bool callResult_2 = false;
+    (void)callResult;
+    (void)callResult_2;
+    frame.parent = ctx->route;
+    frame.fn = (void *)(&main_main_step);
+    ctx->route = &frame;
+    callResult = main_Identity__int(ctx, 2);
+    callResult_2 = main_Identity__bool(ctx, true);
+    ctx->route = frame.parent;
+    return;
+}

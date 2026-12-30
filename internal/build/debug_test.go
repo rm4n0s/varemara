@@ -509,3 +509,62 @@ func TestWrittenNames(t *testing.T) {
 		}
 	}
 }
+
+// TestCProjectDebug checks the locations consumed by three independent
+// tools. Faults are injected into the generated return, after mapping.
+func TestCProjectDebug(t *testing.T) {
+	p := sourceProject(t, "../cgen/testdata/origin")
+	dir := t.TempDir()
+	put(t, dir, p.Headers())
+	src, _ := p.Render("main/main.c", true)
+	cc, err := FindCC("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	build := func(code string, flags ...string) (string, error) {
+		t.Helper()
+		write(t, dir, "example.c", code)
+		cmd := hosttest.Timed(t, 40, cc, append([]string{"-std=c11", "-I.", "example.c"}, flags...)...)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	const location = "example.org/location/main.vare:7"
+	if out, err := build(strings.Replace(src, "return value;", "return missing_name;", 1), "-fsyntax-only"); err == nil || !strings.Contains(out, location) {
+		t.Fatalf("diagnostic: %v\n%s", err, out)
+	}
+	if out, err := build(src, "-c", "-g", "-o", "example.o"); err != nil {
+		t.Fatalf("debug build: %v\n%s", err, out)
+	}
+	t.Run("debugger", func(t *testing.T) {
+		lldb, err := exec.LookPath("lldb")
+		if err != nil {
+			t.Skip("lldb unavailable")
+		}
+		cmd := hosttest.Timed(t, 40, lldb, "--no-lldbinit", "--batch", "-o", "target create example.o", "-o", "image lookup -v -f main.vare -l 7")
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if err != nil || !bytes.Contains(out, []byte(location)) {
+			t.Fatalf("debugger: %v\n%s", err, out)
+		}
+	})
+	// Supply only the route records used by this unit. The compiler
+	// normally links those from the runtime metadata.
+	fault := "static volatile int divisor;\n" + strings.Replace(src, "return value;", "return value / divisor;", 1) + `
+const runtime_FuncDesc main_main_step = {0};
+const runtime_FuncDesc main_Identity__int_step = {0};
+const runtime_FuncDesc main_Identity__bool_step = {0};
+int main(void) {
+    vr_ctx ctx = {0};
+    main_main(&ctx);
+    return 0;
+}
+`
+	exe := filepath.Join(dir, "check")
+	if out, err := build(fault, "-fsanitize=undefined", "-fno-sanitize-recover=all", "-o", exe); err != nil {
+		t.Fatalf("sanitizer build: %v\n%s", err, out)
+	}
+	if out, err := hosttest.Timed(t, 15, exe).CombinedOutput(); err == nil || !bytes.Contains(out, []byte(location)) || !bytes.Contains(out, []byte("division by zero")) {
+		t.Fatalf("sanitizer: %v\n%s", err, out)
+	}
+}

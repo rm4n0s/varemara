@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -78,4 +79,55 @@ func TestCProjectFlow(t *testing.T) {
 		}
 	}
 	checkSource(t, dir, "flow.c", src)
+}
+
+// covers c: VR-3489
+func TestCProjectOrigins(t *testing.T) {
+	const input = "../cgen/testdata/origin"
+	p := sourceProject(t, input)
+	dir := t.TempDir()
+	put(t, dir, p.Headers())
+	relocated := t.TempDir()
+	for _, name := range []string{"vare.mod", "main.vare"} {
+		b, err := os.ReadFile(filepath.Join(input, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(t, relocated, name, string(b))
+	}
+	q := sourceProject(t, relocated)
+	for _, lines := range []bool{false, true} {
+		src, spans := p.Render("main/main.c", lines)
+		name := "origin.c"
+		if lines {
+			name = "origin-line.c"
+		}
+		if strings.Index(src, "return value;") > strings.Index(src, "void main_main") {
+			t.Error("generic instances must precede main")
+		}
+		checkSource(t, dir, name, src)
+		if other, more := q.Render("main/main.c", lines); other != src || !slices.Equal(spans, more) {
+			t.Error("source mapping changed on relocation")
+		}
+		if strings.Count(src, "Identity returns") != 2 || strings.Count(src, "wrong.vare") != 2 ||
+			!strings.Contains(src, "café") || strings.Contains(src, "\n#line ") != lines {
+			t.Errorf("comment or line directives missing: %s", src)
+		}
+		body := strings.Split(src, "\n")
+		returns := 0
+		for _, span := range spans {
+			if span.Source != "example.org/location/main.vare" || span.Output < 1 || span.Output > len(body) || span.EndLine < span.Line {
+				t.Fatalf("bad location %+v", span)
+			}
+			if strings.Contains(body[span.Output-1], "return value;") {
+				returns++
+				if span.Line != 7 || span.Column != 2 || span.EndColumn != 14 {
+					t.Errorf("wrong range %+v", span)
+				}
+			}
+		}
+		if returns != 2 {
+			t.Errorf("return locations %d, want 2", returns)
+		}
+	}
 }

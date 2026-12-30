@@ -1,6 +1,8 @@
 package cgen
 
 import (
+	"cmp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -108,8 +110,32 @@ func (g *generator) isTypeName(name string) bool {
 // Source writes the declarations, data and bodies belonging to file, in
 // program order within each group. The shared lowered program is immutable.
 func (p *Project) Source(file string) string {
-	return p.g.render(func(w *generator) {
-		w.set = nil
+	text, _ := p.Render(file, false)
+	return text
+}
+
+// Render writes a source unit and its line map. With lines the compiler
+// and debugger see module-relative file names through C line directives.
+func (p *Project) Render(file string, lines bool) (string, []Span) {
+	m := &sourceMap{seen: map[int]bool{}, printed: map[int]bool{}}
+	for _, u := range p.Units {
+		if u.Path == file {
+			m.unit = u
+			break
+		}
+	}
+	text := p.g.render(func(w *generator) {
+		if !lines {
+			w.set = nil
+		}
+		if w.readable() {
+			w.mapping = m
+			if o := m.unit.Origins; o != nil {
+				for _, s := range o.preface {
+					w.comment(s)
+				}
+			}
+		}
 		unit := *w.prog
 		unit.Data, unit.Globals, unit.Funcs = nil, nil, nil
 		for _, d := range w.prog.Data {
@@ -127,6 +153,10 @@ func (p *Project) Source(file string) string {
 				unit.Funcs = append(unit.Funcs, f)
 			}
 		}
+		// Instances can be discovered after their callers. Retain the
+		// order of discovery for bodies with the same declaration.
+		slices.SortStableFunc(unit.Funcs, func(a, b *lower.Func) int { return cmp.Compare(a.Pos, b.Pos) })
+		slices.SortStableFunc(unit.Globals, func(a, b *lower.Global) int { return cmp.Compare(p.positions[a], p.positions[b]) })
 		w.prog = &unit
 		w.printf("#include <%s>\n", privateHeader(file))
 		first := true
@@ -146,5 +176,17 @@ func (p *Project) Source(file string) string {
 		for _, f := range unit.Funcs {
 			w.function(f)
 		}
+		// Types, imports and optimized-out declarations may have no
+		// executable line in the file. Keep their notes in source order.
+		if o := m.unit.Origins; w.mapping != nil && o != nil {
+			for i, node := range o.nodes {
+				if !m.printed[i] {
+					for _, c := range node.comments {
+						w.comment(c)
+					}
+				}
+			}
+		}
 	})
+	return text, m.spans
 }

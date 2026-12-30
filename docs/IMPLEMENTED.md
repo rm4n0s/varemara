@@ -7587,3 +7587,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** 13 quick checks and focused race tests passed. All nine Apple Clang trace runs passed at -O0, -O2 and with ASan/UBSan. GNU GCC unavailable. Affected plan covered 1,037 checks so full validation is deferred under rule 14.
 - **Proof:** None.
 - **Deviations and follow-ups:** No arithmetic or value-tree rewrite was added. The first trace build exposed the member access issue fixed at 4b41fc60. Separate compilation follows in 67.4.
+
+## 67.3 Preserve comments and source positions
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-67.3-c-source-map
+- **Summary:** Associate parsed comments and half-open spans with the positions retained by lowering. Emit safe block comments, a physical C line map and optional relative line directives. Sort instances by declaration.
+- **Main files:** `internal/cgen/{origin,project_source,func}.go`, `internal/build/{cproject,debug_test,project_source_test}.go` and `internal/cgen/testdata/origin`.
+- **Tests:** Read clean and mapped goldens with repeated instantiations and adversarial comment text. Check relocation and injected faults with Apple Clang, LLDB and UBSan. No library cases ported.
+- **Checks:** 13 quick checks passed, with four Linux-hosted debug cases and eight inapplicable void-return cases skipped. Focused race tests passed including the debugger. GNU GCC unavailable. Full validation deferred under rule 14.
+- **Proof:** None.
+- **Deviations and follow-ups:** Reuse the source positions already carried through lowering, keeping the native path unchanged. M68.2 will serialize the span map.
