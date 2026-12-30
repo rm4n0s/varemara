@@ -7983,3 +7983,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** The x86-64, ARM64 and RISC-V frame checks passed under the race detector on Linux. All 12 quick checks passed on Apple silicon. The affected plan selected 1,002 checks.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.
+
+## M71 fix: Trace the loop and write-only regression programs to their rules
+
+- **Date:** 2026-12-30
+- **Branch:** fix/m71-regression-trace
+- **Summary:** Identify the rules for labeled continue and the order of assignment evaluation in the first comments of the two test programs. Their code and expected outputs stay unchanged.
+- **Main files:** `testdata/run/{67.2-outer-continue,71-write-only}/main.vare`.
+- **Tests:** TestProgramsNameTheirRules reported both missing comments in the Linux release shard. Zero ported cases.
+- **Checks:** All 14 quick checks and the reqtrace package passed on Apple silicon. The two trace tests and all six native, GCC and Clang program cases passed on Linux. The affected plan selected 12 checks. Used focused checks for the comment changes and deferred the full validator package to qualification.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.

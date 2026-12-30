@@ -1,4 +1,5 @@
 // The stores are the only uses of these globals. Their arguments still run.
+// covers: VR-0507 VR-0508
 package main
 
 var saved int

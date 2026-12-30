@@ -1,5 +1,6 @@
 // A continue from the inner loop must reach the next outer iteration.
 // The second loop must also execute the outer post statement.
+// covers: VR-0500 VR-3135
 package main
 
 func main() {
