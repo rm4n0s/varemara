@@ -8093,3 +8093,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 11 quick checks passed on Apple silicon. The affected plan selected 1,040 checks.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.
+
+## M71 fix: Keep validation scripts portable across Linux and macOS
+
+- **Date:** 2026-12-30
+- **Branch:** fix/m71-script-portability
+- **Summary:** Make both Python entry points executable and count files with awk inside the offline build where the repository is unavailable. Use the C locale only for the two assertions on English checksum messages and recognize both forms of a filename with a space.
+- **Main files:** `scripts/bench_c.py`, `scripts/check_c_exports.py`, `scripts/standalone.sh` and `scripts/scripts_test.go`.
+- **Tests:** `TestExecutable`, `TestPortable` and `TestFunctions` failed on Linux. All six focused tests passed there with the race detector. Both hosts verified the checksum output with sh and bash. Zero ported cases.
+- **Checks:** All 12 quick jobs passed on Apple silicon. The affected plan selected 1,040 checks. The complete standalone build was not run in this step because CMake was unavailable on the Mac.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.

@@ -1568,8 +1568,9 @@ func TestFunctions(t *testing.T) {
 		{"file_size", `printf 12345 >"$T/f"; file_size "$T/f"`, 0, `5\n`},
 		{"count_lines", `printf '1\n2\n3\n' | count_lines`, 0, `3\n`},
 		{"sha256", `printf abc >"$T/f"; cd "$T"; sha256 f`, 0, `ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  f\n`},
-		{"sha256_check", `cd "$T"; echo a >a; echo b >'b c'; sha256 a 'b c' >l; sha256_check l`, 0, `a: OK\nb c: OK\n`},
-		{"sha256_check of another file", `cd "$T"; echo a >a; sha256 a >l; echo b >a; sha256_check l 2>/dev/null || echo "code $?"`, 0, `a: FAILED\ncode 1\n`},
+		// Check the English messages only here. GNU coreutils can quote a name with spaces.
+		{"sha256_check", `cd "$T"; echo a >a; echo b >'b c'; sha256 a 'b c' >l; LC_ALL=C sha256_check l`, 0, `a: OK\n(b c|'b c'): OK\n`},
+		{"sha256_check of another file", `cd "$T"; echo a >a; sha256 a >l; echo b >a; LC_ALL=C sha256_check l 2>/dev/null || echo "code $?"`, 0, `a: FAILED\ncode 1\n`},
 		{"sha256_check of a file that is not there", `cd "$T"; echo a >a; sha256 a >l; rm a; sha256_check l >o 2>&1 || echo no`, 0, `no\n`},
 		{"sha256_check of an empty list", `: >"$T/l"; sha256_check "$T/l"; echo on`, 1, `.*: not a list of SHA-256 hashes: .*/l\n`},
 		{"sha256_check of what is no list", `echo '<html>' >"$T/l"; sha256_check "$T/l"; echo on`, 1, `.*: not a list of SHA-256 hashes: .*/l\n`},

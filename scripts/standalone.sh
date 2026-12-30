@@ -68,8 +68,8 @@ uname -sm
 clang --version | head -1
 make --version | head -1
 ls -1
-echo "C sources: $(find . -name '*.c' | wc -l | tr -d ' ')"
-echo "Headers: $(find . -name '*.h' | wc -l | tr -d ' ')"
+echo "C sources: $(find . -name '*.c' | awk 'END { print NR }')"
+echo "Headers: $(find . -name '*.h' | awk 'END { print NR }')"
 if [ "$fixture" = small ]; then
     find main -type f | LC_ALL=C sort
     cat main/value.c
