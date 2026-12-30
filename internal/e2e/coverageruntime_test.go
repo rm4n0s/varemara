@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -42,8 +43,14 @@ func TestCoverageRuntimeScript(t *testing.T) {
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("%v\n%s", err, out)
 		}
+		// Compare the panic cases. The parent joins its stderr reader and
+		// only calls CondWait if that thread has not already finished.
+		parent := filepath.Join(keep, way, strconv.Itoa(cmd.Process.Pid)+".prof")
+		if err := os.Remove(parent); err != nil {
+			t.Fatal(err)
+		}
 		files, err := filepath.Glob(filepath.Join(keep, way, "*.prof"))
-		if err != nil || len(files) < 30 {
+		if err != nil || len(files) != 30 {
 			t.Fatalf("%d profiles, %v", len(files), err)
 		}
 		for _, f := range files {
@@ -117,7 +124,7 @@ func TestCoverageRuntimeScript(t *testing.T) {
 	if got := string(text); !strings.Contains(got, reason) || !strings.Contains(got, covered+"sometimes\ttwo threads\n") || len(got) != len(kept) {
 		t.Errorf("-write has changed the reasons:\n%s", got)
 	}
-	// The first process of one backend is not there: what it alone reached is named.
+	// Keep just one GCC child. The script must name the difference.
 	files, err := filepath.Glob(filepath.Join(keep, "gcc", "*.prof"))
 	if err != nil {
 		t.Fatal(err)

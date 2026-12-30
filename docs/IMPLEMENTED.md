@@ -8016,3 +8016,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** Linux and Apple silicon passed TestNoLink, all five TestKernelC modes and the kernel and safety examples of TestReproC with Clang in both locations under the race detector. All 11 Mac quick checks passed. The affected plan selected 982 checks.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.
+
+## M71 fix: Compare deterministic child profiles in the runtime coverage test
+
+- **Date:** 2026-12-30
+- **Branch:** fix/m71-coverage-profiles
+- **Summary:** Compare all 30 panic cases in each build. Remove the parent profile from this fixture because joining the stderr reader depends on scheduling. Keep the deliberate mismatch test and the full coverage campaign unchanged.
+- **Main files:** `internal/e2e/coverageruntime_test.go`.
+- **Tests:** TestCoverageRuntimeScript saw different CondWait coverage in the two parent processes. The fixture now checks the exact number of child profiles. Zero ported cases.
+- **Checks:** TestCoverageRuntimeScript passed three consecutive runs under the race detector on Linux. All 11 quick checks passed on Apple silicon. The affected plan selected 982 checks.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.
