@@ -58,7 +58,7 @@ func searchTree(t *testing.T, gcc, native string, env ...string) (string, []stri
 		"bin/go": stubGo, "bin/gcc": stubGCC, "bin/clang": stubGCC, "bin/qemu-aarch64-static": "#!/bin/sh\nexec \"$@\"\n", "stub": stubWays,
 		"cmd/mutants/programs.txt": "3.1-hello\n4.2-more\n", "program.vare": "program\n",
 	}
-	for _, name := range []string{"portable.sh", "smith.sh", "smith-differs.sh", "smith-ways.txt", "mutants.sh"} {
+	for _, name := range []string{"portable.sh", "smith.sh", "smith-differs.sh", "smith-ways.txt", "smith-ways-android.txt", "mutants.sh"} {
 		files["scripts/"+name] = read(t, name)
 	}
 	for name, text := range files {
