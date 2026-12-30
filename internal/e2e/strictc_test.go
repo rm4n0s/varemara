@@ -263,7 +263,7 @@ func noCompile(cc string, check bool) string {
 ` + noSymbols + `out= last= ours=
 for a in "$@"; do
 	case $last in -o) out=$a ;; esac
-	case $a in *program.c|*threads.c|*crypto.c|*program.o|*threads.o|*crypto.o) ours=1 ;; esac
+	case $a in */objects/*.c.o|*program.c|*threads.c|*crypto.c|*program.o|*threads.o|*crypto.o) ours=1 ;; esac
 	last=$a
 done
 [ -n "$ours" ] || exec ` + cc + ` "$@"
@@ -328,12 +328,20 @@ func TestStrictTidy(t *testing.T) {
 	var mu sync.Mutex
 	programs := writeStrict(t, strictFlags, func(t *testing.T, b strictBuild, keep string) {
 		meant, isMeant := tidyOnPurpose[b.name()]
-		for _, file := range slices.Sorted(maps.Keys(writtenC)) {
+		files, err := testutil.ReadC(keep)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, unit := range files {
+			file := unit.Name
+			if !strings.HasSuffix(file, ".c") || !writtenC[file] && !strings.Contains(file, "/") {
+				continue
+			}
 			path := filepath.Join(keep, file)
 			if _, err := os.Stat(path); err != nil {
 				continue // the program has no such file
 			}
-			as := append(slices.Clone(args), path, "--", "-std=c11", "-fno-builtin", "-w")
+			as := append(slices.Clone(args), path, "--", "-I", keep, "-std=c11", "-fno-builtin", "-w")
 			if b.module() {
 				as = append(as, "--target=wasm32")
 			}
@@ -392,7 +400,7 @@ func strictFindings(t *testing.T, flags []string, checks map[string]strictCheck,
 		if slices.Contains(flags, "-checked") {
 			startsWithHead(t, keep, b.module())
 		}
-		p := &strictProgram{files: slices.DeleteFunc(files, func(f testutil.CFile) bool { return !writtenC[f.Name] })}
+		p := &strictProgram{files: slices.DeleteFunc(files, func(f testutil.CFile) bool { return !writtenC[f.Name] && !strings.Contains(f.Name, "/") })}
 		if p.library.Own, err = ownExterns(b.dir); err != nil {
 			t.Fatal(err)
 		}
@@ -574,7 +582,7 @@ func TestReadStrictC(t *testing.T) {
 			}
 			found := false
 			for _, f := range files {
-				for i, tok := range f.Tokens[:len(f.Tokens)-1] {
+				for i, tok := range f.Tokens[:max(0, len(f.Tokens)-1)] {
 					found = found || tok.Kind == testutil.CIdent && tok.Text == "main_main" && f.Tokens[i+1].Text == "("
 				}
 			}
@@ -604,7 +612,7 @@ func TestStrictGuide(t *testing.T) {
 	if out, err := testutil.CompilerCommand(t, compileLimit, testutil.BuildCompiler(t), "build", "-strict-c", "-cc", cc, "-keep", keep, "-o", filepath.Join(t.TempDir(), "program"), dir).CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
-	code, err := os.ReadFile(filepath.Join(keep, "program.c"))
+	code, err := os.ReadFile(filepath.Join(keep, "main/main.c"))
 	if err != nil {
 		t.Fatal(err)
 	}

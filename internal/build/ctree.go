@@ -94,7 +94,7 @@ func (t *cTree) collect(opts Options, pkgs []*Package, prog *lower.Program, posi
 	if err != nil {
 		return err
 	}
-	cfg := cgen.Options{Main: prog.Start != nil, Set: res.Set, CPU: opts.CPU.All(), Rules: opts.Rules, SymbolPrefix: symbolPrefix(target), Library: opts.Lib != "", Module: target.isWasm(), Sanitizer: sanitizerOf[opts.mode()]}
+	cfg := cgen.Options{StrictC: opts.StrictC, Main: prog.Start != nil, Set: res.Set, CPU: opts.CPU.All(), Rules: opts.Rules, SymbolPrefix: symbolPrefix(target), Library: opts.Lib != "", Module: target.isWasm(), Sanitizer: sanitizerOf[opts.mode()]}
 	if opts.units != nil {
 		cfg.Names = opts.units.ask.cNames()
 	}
@@ -131,6 +131,19 @@ func (t *cTree) collect(opts Options, pkgs []*Package, prog *lower.Program, posi
 		return nil
 	}); err != nil {
 		return err
+	}
+	if opts.StrictC && opts.Keep != "" {
+		// The rule reader only examines compiler-generated inputs.
+		paths := slices.Sorted(maps.Keys(h))
+		for _, u := range p.Units {
+			if u.Foreign == "" {
+				paths = append(paths, u.Path)
+			}
+		}
+		slices.Sort(paths)
+		if err := t.add("support/strict.list", strings.Join(paths, "\n")+"\n"); err != nil {
+			return err
+		}
 	}
 	dirs := map[string]string{}
 	for i, u := range p.Units {

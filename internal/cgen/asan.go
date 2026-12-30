@@ -166,6 +166,10 @@ func (g *generator) strictAsanHooks(names []string) {
 				body = fmt.Sprintf(strictAsanReport, g.symbols[f])
 			}
 		}
+		if g.project != nil && name != "" {
+			body = strings.Replace(body, "static void "+name+"(", "void "+name+"(", 1)
+			body = strings.Replace(body, "static int32_t "+name+"(", "int32_t "+name+"(", 1)
+		}
 		if body == "" || !g.calls(name) {
 			continue
 		}

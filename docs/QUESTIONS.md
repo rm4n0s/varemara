@@ -9295,3 +9295,9 @@ Use an unsigned simulator build of a temporary project with its own bundle ident
 **Chosen meanwhile** Probe two files and a call through an external table. Apple Clang linked a trivial full LTO probe but lost symbols in the runtime table on the calls fixture. ThinLTO produced the expected result there. Use ThinLTO on Apple targets and the compiler's regular LTO elsewhere. Require a final executable or shared link. An archive cannot establish compatibility with a later linker's plugin. Exclude builds that need final stack usage and never cache plugin-dependent compiler IR. Reserve twice the ordinary memory per compilation job.
 
 **If changed** Establish the final linker and plugin identities before reusing IR or shipping it in an archive. Require a checked way to collect final stack evidence before admitting profiles.
+
+## 2510. How does SC-8 cover per-source builds? (2026-12-30, step 71.1)
+
+**Chosen meanwhile** Permit literal includes of generated headers and an empty guard macro derived from the relative path. The rule reader verifies each guard and follows only includes from the generated inventory once per unit. It checks the resulting tokens under the original rules, preserving the boundary around user C. Arithmetic helpers remain private to each translation unit that needs them.
+
+**If changed** Revisit the header contract of §16.8 and the token checks together. Repeating type and prototype text separately in each source would lose the shared declaration checked by both compilers.

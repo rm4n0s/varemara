@@ -39,14 +39,20 @@ func CheckDeclarations(files []CFile, index int) []Finding {
 	}
 	// The names that another file declares and does not define.
 	wanted := map[string]bool{}
-	for i, f := range files {
-		if i == index {
-			continue
+	if table := files[index].project; table != nil {
+		for _, d := range readTypes(codeOf(files[index].Tokens)).declared {
+			wanted[d.name] = table.imported[d.name]
 		}
-		declared, defined := declarations(f)
-		for _, d := range declared {
-			if !defined[d.name] {
-				wanted[d.name] = true
+	} else {
+		for i, f := range files {
+			if i == index {
+				continue
+			}
+			declared, defined := declarations(f)
+			for _, d := range declared {
+				if !defined[d.name] {
+					wanted[d.name] = true
+				}
 			}
 		}
 	}
@@ -101,10 +107,14 @@ const significantC = 31
 func CheckNames(files []CFile, index int) []Finding {
 	of := map[string]string{} // the name with these first characters
 	start := func(name string) string { return name[:min(len(name), significantC)] }
-	for _, f := range files {
-		for _, d := range readTypes(codeOf(f.Tokens)).declared {
-			if first := of[start(d.name)]; first == "" || d.name < first {
-				of[start(d.name)] = d.name
+	if table := files[index].project; table != nil {
+		of = table.leading
+	} else {
+		for _, f := range files {
+			for _, d := range readTypes(codeOf(f.Tokens)).declared {
+				if first := of[start(d.name)]; first == "" || d.name < first {
+					of[start(d.name)] = d.name
+				}
 			}
 		}
 	}

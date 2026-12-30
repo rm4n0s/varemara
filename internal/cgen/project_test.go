@@ -41,12 +41,19 @@ func TestPlanReferences(t *testing.T) {
 	other := &lower.Func{Symbol: "private", HasBody: true, Pos: a.Pos(0)}
 	exported.Body = []lower.Stmt{&lower.CallStmt{Fn: &lower.FuncAddr{Fn: callee}}, &lower.CallStmt{Fn: &lower.FuncAddr{Fn: other}}}
 	prog := &lower.Program{Funcs: []*lower.Func{callee, exported, other}}
-	plan, err := Plan(prog, []Unit{{File: a, Path: "main/a.c"}, {File: b, Path: "main/b.c"}}, nil, Options{Set: set})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !plan.uses["main/a.c"][callee] || !plan.external[callee] || !plan.external[exported] || plan.external[other] {
-		t.Error("cross-file and exported symbols must be visible, file-local symbols private")
+	unused := &lower.Func{Symbol: "unused", HasBody: true, Pos: b.Pos(0)}
+	prog.Funcs = append(prog.Funcs, unused)
+	for _, strict := range []bool{false, true} {
+		plan, err := Plan(prog, []Unit{{File: a, Path: "main/a.c"}, {File: b, Path: "main/b.c"}}, nil, Options{Set: set, StrictC: strict})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !plan.uses["main/a.c"][callee] || !plan.external[callee] || !plan.external[exported] || plan.external[other] {
+			t.Error("cross-file and exported symbols must be visible, file-local symbols private")
+		}
+		if plan.g.written(unused) == strict || !plan.g.written(callee) || plan.g.linkage(callee) != "" || plan.g.linkage(other) != "static " {
+			t.Errorf("wrong reachability or linkage, strict=%v", strict)
+		}
 	}
 }
 

@@ -319,8 +319,9 @@ type CToken struct {
 
 // A CFile is a file of C with its tokens.
 type CFile struct {
-	Name   string // the name of the file in its directory: "program.c"
-	Tokens []CToken
+	project *strictIndex
+	Name    string // the name of the file in its directory: "program.c"
+	Tokens  []CToken
 }
 
 // ReadC returns the files of C (".c" and ".h") that -keep left in dir, in the
@@ -328,6 +329,11 @@ type CFile struct {
 // directory or a file cannot be read, with NoCFile when there is no file of C
 // in it, and with the tags of TokenizeC.
 func ReadC(dir string) ([]CFile, error) {
+	if list, err := os.ReadFile(filepath.Join(dir, "support/strict.list")); err == nil {
+		return readStrictUnits(dir, string(list))
+	} else if !os.IsNotExist(err) {
+		return nil, errors.NewErr(TagCReadFailed, err).SetMetadata("dir", dir)
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, errors.NewErr(TagCReadFailed, err).SetMetadata("dir", dir)

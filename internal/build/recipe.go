@@ -39,10 +39,18 @@ func (t *cTree) policy(o Options, u cUnit) (flags, optional []string) {
 	case "foreign":
 		flags = []string{"-std=c11", "-O2"}
 	default:
-		flags = cgen.Flags(false)
+		flags = cgen.Flags(o.StrictC)
+		if o.StrictC {
+			optimized := o.mode() != ModePlain
+			flags = append(flags, cgen.StrictWarnings(optimized)...)
+			optional = append(optional, noFiniteLoops)
+			if optimized {
+				optional = append(optional, noSingleCallers)
+			}
+		}
 		if o.Release {
 			flags = append(flags, "-O2")
-			optional = []string{noTrappingMath, noCRCLoops}
+			optional = append(optional, noTrappingMath, noCRCLoops)
 			if u.Restricted || strings.HasPrefix(u.Source, "std/crypto/") {
 				flags = append(cryptoFlags(flags), "-fno-lto")
 			} else if o.LTO && u.Kind == "generated" {

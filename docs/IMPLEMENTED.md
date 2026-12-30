@@ -7785,3 +7785,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** 14 quick checks passed, two GNU GCC and three Linux-only skips. Focused race checks passed after correcting the test to distinguish the macOS dsymutil lookup from the program link. All paired outputs and 14 moved CMake projects passed. Full validation deferred under rule 14.
 - **Proof:** `docs/implemented-proofs/70.4-release.txt` generated and read.
 - **Deviations and follow-ups:** Both large release build times met target. Default JSON and both geometric means missed. Six development targets remain open on the rerun. See `docs/C-PERFORMANCE.md`. Strict and checked builds and non-hosted layouts follow in M71.
+
+## 71.1 Apply strict C rules across source files
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-71.1-strict-units
+- **Summary:** Switch hosted strict C to separate compilation. Determine reachability and returning functions before rendering, isolate per-file arithmetic helpers and declarations, retain symbols and check each unit with its own transitive headers.
+- **Main files:** `internal/cgen/project*.go`, `internal/build/{build,recipe,ctree}.go`, `internal/testutil/strictproject.go`, `internal/e2e/strictc_test.go` and SPEC §22.11.
+- **Tests:** TestStrictUnits, TestStrictUnitFaults, TestStrictProjectRules, TestStrictInventory and TestPlanReferences cover declarations, all twelve rules, recursion, shared data, sanitizer and optimized runs and broken projects. No ported tests.
+- **Checks:** 14 quick checks passed, two GNU GCC skips. Focused race checks on build, cgen, e2e, testutil and reqtrace passed. Clang runs included threads, SIMD fallback, foreign names, CRC, crypto, JSON, generics and callbacks. The affected plan expanded to 1,039 checks. Full matrix and clang-tidy deferred under rule 14.
+- **Proof:** None.
+- **Deviations and follow-ups:** Question 2510 records literal project includes and verified guards for SC-8. Checked mode remains on the existing protocol for now.

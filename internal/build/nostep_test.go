@@ -332,10 +332,7 @@ func TestStrictSymbols(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	code, err := os.ReadFile(filepath.Join(keep, "program.c"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	code := keptC(t, keep)
 	lines := strings.Split(strings.TrimSuffix(string(list), "\n"), "\n")
 	if lines[0] != "name\tsymbol" || len(lines) < 10 {
 		t.Fatalf("symbols.tsv has %d lines and starts with %q", len(lines), lines[0])

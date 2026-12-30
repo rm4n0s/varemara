@@ -1,6 +1,8 @@
 package cgen
 
 import (
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -116,6 +118,9 @@ func (p *Project) Source(file string) string {
 // and debugger see module-relative file names through C line directives.
 func (p *Project) Render(file string, lines bool) (string, []Span) {
 	if file == threadUnit {
+		if p.g.strict {
+			return StrictThreads(p.g.prog), nil
+		}
 		return strings.Replace(Threads, "Written by the Varemara compiler. Do not edit.", "Thread support for this project.", 1), nil
 	}
 	m := &sourceMap{seen: map[int]bool{}, printed: map[int]bool{}}
@@ -125,7 +130,9 @@ func (p *Project) Render(file string, lines bool) (string, []Span) {
 			break
 		}
 	}
+	var helpers, atomics map[string]bool
 	text := p.g.render(func(w *generator) {
+		helpers, atomics = w.helpers, w.atomics
 		if !lines {
 			w.set = nil
 		}
@@ -156,7 +163,7 @@ func (p *Project) Render(file string, lines bool) (string, []Span) {
 		}
 		first := true
 		for _, f := range unit.Funcs {
-			if !p.external[f] {
+			if !p.external[f] || w.strict && strings.HasPrefix(file, "support/") {
 				if first {
 					w.printf("\n")
 					first = false
@@ -183,6 +190,15 @@ func (p *Project) Render(file string, lines bool) (string, []Span) {
 			}
 		}
 	})
+	if p.g.strict {
+		// These helpers have internal linkage. Only the unit's own uses
+		// and their transitive arithmetic dependencies belong in its head.
+		head := strictHead(atomics)
+		if len(helpers) > 0 {
+			head += StrictHelpers(slices.Collect(maps.Keys(helpers))...)
+		}
+		text = head + text
+	}
 	return text, m.spans
 }
 
@@ -192,10 +208,15 @@ const panicPrototype = "_Noreturn void vr_panic(vr_ctx *ctx, int32_t kind, int64
 // adapter used by a Varemara function lives with the other imports of that file.
 func (g *generator) projectEntry() {
 	if g.prog.Check != nil && len(g.project.checks) > 0 {
-		g.printf("\n%s {\n    %s(ctx, kind, a, b, c);\n    __builtin_trap();\n}\n", panicPrototype, g.symbols[g.prog.Check])
+		end := "__builtin_trap();"
+		if g.strict {
+			g.printf("%s;\n", panicPrototype)
+			end = "while (true) {\n    }"
+		}
+		g.printf("\n%s {\n    %s(ctx, kind, a, b, c);\n    %s\n}\n", panicPrototype, g.symbols[g.prog.Check], end)
 	}
 	for _, f := range g.prog.Funcs {
-		if f.Extern == lower.ReflectCallExtern {
+		if f.Extern == lower.ReflectCallExtern && g.written(f) {
 			g.reflectCall(f)
 		}
 	}

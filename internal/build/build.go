@@ -192,7 +192,7 @@ func Build(opts Options) (*Result, error) {
 	if err := opts.checkLTO(target); err != nil {
 		return res, err
 	}
-	if !isNative && opts.units == nil && opts.project == nil && !opts.Checked && !opts.StrictC && !target.isWasm() && opts.Target != TargetFreestanding {
+	if !isNative && opts.units == nil && opts.project == nil && !opts.Checked && !target.isWasm() && opts.Target != TargetFreestanding {
 		opts.units = &cDriver{}
 	}
 	if target.ios() && opts.Lib == LibShared {
@@ -552,6 +552,12 @@ func Build(opts Options) (*Result, error) {
 		srcs, flags, done, err = driver.compile(res, rules != "")
 		if err != nil || done {
 			return res, err
+		}
+		if opts.StrictC && opts.Keep != "" {
+			if err := writeSymbols(opts.Keep, prog.Renamed); err != nil {
+				return res, err
+			}
+			opts.made.keep(filepath.Join(opts.Keep, symbolsFile))
 		}
 	} else {
 		crypto := mode == ModeRelease && hasCrypto(prog)

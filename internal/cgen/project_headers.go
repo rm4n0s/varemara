@@ -142,6 +142,9 @@ func (p *Project) Headers() map[string]string {
 	// Process symbols in program order. Shared compiler tables and foreign
 	// names have no package interface. Declare just the ones each file uses.
 	declare := func(sym any) {
+		if !g.written(sym) && len(p.consumers[sym]) == 0 {
+			return
+		}
 		file := p.owners[sym]
 		if file != "" {
 			local := get(privateHeader(file))
@@ -268,6 +271,9 @@ func guarded(name, body string) string {
 }
 
 func (g *generator) projectPrelude() string {
+	if g.strict {
+		return strictHead(nil)
+	}
 	text := strings.Replace(prelude, "Written by the Varemara compiler. Do not edit.", "C support for this project.", 1) + preludeInt
 	if g.vectors || slices.ContainsFunc(g.prog.Types, func(s *lower.Struct) bool { return s.Vec != nil }) {
 		text += psabi
@@ -295,6 +301,12 @@ func (g *generator) projectPrelude() string {
 func (g *generator) render(body func(*generator)) string {
 	var out strings.Builder
 	w := *g
+	if w.strict {
+		w.declared = map[string]bool{}
+		w.excused = map[int]bool{}
+		w.atomics = map[string]bool{}
+		w.helpers = map[string]bool{}
+	}
 	w.w = bufio.NewWriter(&out)
 	body(&w)
 	if err := w.w.Flush(); err != nil {

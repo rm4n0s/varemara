@@ -132,11 +132,18 @@ func Plan(prog *lower.Program, units []Unit, positions map[*lower.Global]source.
 	g := p.g
 	g.project = p
 	g.collect()
+	if g.strict && !g.checked {
+		// Compute this across the full call graph before projecting bodies.
+		g.never = neverReturn(prog.Funcs, g.body)
+	}
 	if g.readable() {
 		p.placeLiterals()
 	}
 	g.namesOf(opts.Names)
 	for _, d := range defs {
+		if !g.written(d.symbol) {
+			continue
+		}
 		d.file = p.owners[d.symbol]
 		if !d.foreign {
 			unit := p.parts[d.file]
@@ -182,7 +189,7 @@ func Plan(prog *lower.Program, units []Unit, positions map[*lower.Global]source.
 		}
 	}
 	for _, f := range []*lower.Func{prog.Start, prog.Thread, prog.AsanReport} {
-		if f == nil {
+		if f == nil || !g.written(f) {
 			continue
 		}
 		if p.owners[f] == "" {
@@ -191,7 +198,7 @@ func Plan(prog *lower.Program, units []Unit, positions map[*lower.Global]source.
 		p.use(entryUnit, f)
 	}
 	for _, f := range prog.Funcs {
-		if f.Extern == lower.ReflectCallExtern {
+		if g.written(f) && (f.Extern == lower.ReflectCallExtern || g.strict && (asanBodies[f.Extern] != "" || f.Extern == lower.InstallExtern)) {
 			p.use(entryUnit, f)
 		}
 	}
@@ -240,6 +247,20 @@ func (p *Project) Empty(file string) bool {
 }
 
 func (p *Project) use(file string, symbol any) {
+	if p.g.strict {
+		switch v := symbol.(type) {
+		case *lower.Func:
+			if v.Extern != "" {
+				if f := p.g.externs[v.Extern]; f != nil && f.Export != "" {
+					symbol = f
+				}
+			}
+		case *lower.Global:
+			if v.Extern != "" {
+				symbol = p.g.externVars[v.Extern]
+			}
+		}
+	}
 	if p.uses[file] == nil {
 		p.uses[file] = map[any]bool{}
 	}

@@ -84,10 +84,14 @@ type Library struct {
 // sanitizer that the program is built with.
 func CheckLibrary(files []CFile, index int, lib Library) []Finding {
 	defined := map[string]bool{}
-	for _, f := range files {
-		_, names := declarations(f)
-		for name, here := range names {
-			defined[name] = defined[name] || here
+	if table := files[index].project; table != nil {
+		defined = table.defined
+	} else {
+		for _, f := range files {
+			_, names := declarations(f)
+			for name, here := range names {
+				defined[name] = defined[name] || here
+			}
 		}
 	}
 	var found []Finding
