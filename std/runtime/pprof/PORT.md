@@ -9,6 +9,7 @@ The package writes the CPU profile of the program, the way Go's does: `StartCPUP
 ## How the profile is made
 
 The functions that make it are in `std/runtime`: `profile_hosted.vare` (what both layers share), `profile_hosted_amd64.vare`, `profile_hosted_arm64.vare` and `profile_hosted_riscv64.vare` (the frames of each processor), `profile_sys_linux.vare` (the system call `setitimer`), `profile_vm_sys_linux.vare` (`process_vm_readv`) and `profile_vm_sys_linux_riscv64.vare` (`rt_sigprocmask` in its place), `profile_libc.vare` and `profile_libc_linux.vare` (the same through the C library), and `types_linux_amd64.vare` and its relatives (where the registers of a thread are for a handler).
+Android uses the Linux profiling calls through its C library.
 
 1. `StartCPUProfile` asks the runtime (`runtime.ProfileStart(100, handler, 1<<20)`) for a timer of the kind that counts the processor time of all threads (`ITIMER_PROF`), which sends `SIGPROF` to the process every 1/100 of a second of it, and makes the exported function `onProfile` the action for the signal. The buffer of the samples (a million words, 8 MB) and a copy of the table of the functions of the program, sorted by address, are made here from the allocator of the context; both are given back by `StopCPUProfile`.
 2. The system calls `onProfile` on whichever thread it chooses, in the middle of whatever that thread was doing. It has no context and calls `runtime.ProfileNote(ucontext)` and nothing else. `ProfileNote` allocates nothing, takes no lock and waits for nothing: it counts itself in a word, looks whether a profile is running (two atomic loads), walks the frames of the thread and stores the sample with a reservation in the buffer made by an atomic compare-and-swap. A sample that does not fit is counted in a word and shows in the profile as `runtime/pprof.lostProfileEvent`. The rules are those of the handler of `os/signal` (`std/os/signal/PORT.md`).
@@ -86,6 +87,8 @@ On macOS, Apple's thread sanitizer does not reliably deliver the interrupted reg
 
 
 The tests are written for the port: Go's tests are about the profiles that Go's runtime keeps (see "Left out"). They run under the tracking allocator, so that a block that `StopCPUProfile` forgets is a failure.
+
+On Android they use the processor twenty times as long (`burnTimes`): the timer sends no more signals than the kernel has ticks, 100 to 300 in a second.
 
 | Test | What it asks |
 |---|---|

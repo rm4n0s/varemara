@@ -5,19 +5,9 @@
 // Ported to Varemara from Go 1.27.3, src/crypto/x509/root_linux.go. (A name that ends in
 // _linux is for the layer to the system here, and these files are there with every layer.)
 
-//vare:build !windows
+//vare:build !windows && !android
 
 package x509
-
-import "mem"
-
-// windows says whether the program is one for Windows.
-const windows = false
-
-// storeRoots is not called: the roots are in files.
-//
-// vet:result 2 own
-func storeRoots(a mem.Allocator) (roots CertPool, reason string) { return NewCertPool(a), "" }
 
 // Possible certificate files; stop after finding one.
 var certFiles = [...]string{

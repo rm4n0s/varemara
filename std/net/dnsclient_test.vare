@@ -1485,6 +1485,9 @@ func network0(name string) network {
 
 // What a server may do wrong, met by each function that asks one.
 func TestRoutesOfEveryLookup(t *testing.T) {
+	if noUnixSockets(t) {
+		return
+	}
 	context.allocator = context.temp
 	routes := testroutes.Of(t,
 		Dial->Dialer.Dial->Dialer.dialUnix->openSocket->endpoint.sockaddr.PathTooLong,

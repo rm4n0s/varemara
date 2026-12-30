@@ -9072,6 +9072,14 @@ For the Linux runs use a Linux worker. On Debian with the corresponding targets,
 
 **If you choose otherwise.** `vfork` would be a function of assembly, as natively, since the stack of the new process is the one of the old.
 
+## 2402. Android: asking for the address of a host cannot be broken off (2026-12-24, step 35.3)
+
+**The question.** `net.LookupHost` and the others stop when the token of `context.cancel` is cancelled (SPEC §17.3). On Android the names are asked of `getaddrinfo`, which waits for its answer and cannot be stopped. Go starts a goroutine for the call, leaves it when the context is cancelled, and lets it end by itself.
+
+**What I chose.** The call waits, and a cancelled token is seen when it returns: the lookup then fails with `Cancelled`. A thread that is left alone would keep memory that nobody owns, and the tests of the library count threads and memory. The service of the system gives up by itself after some seconds for each server.
+
+**If you choose otherwise.** `systemIPs` would start a thread with memory of the heap of the program, as `AfterFunc` of `time` does, and that memory would stay until the system answers.
+
 ## 2403. Android: the local time zone is UTC (2026-12-24, step 35.2)
 
 **The question.** The zone that a phone is set to is a property of the system, `persist.sys.timezone`. Go does not read it: `time.Local` is UTC in a program for Android, with a note in the source that this could be better.

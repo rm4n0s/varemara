@@ -1,0 +1,95 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/cgo_unix.go, which Go uses on Android
+// (src/net/conf.go: DNS requests don't work there).
+
+package net
+
+import (
+	"cancel"
+	"internal/dnsmessage"
+	"runtime"
+)
+
+// asksSystem reports whether the names of hosts are asked of the system and not of
+// the servers of a file: always, but for a Resolver that has its own way to reach
+// them.
+func (r *Resolver) asksSystem() bool {
+	return r == nil || r.Dial == nil && r.config == ""
+}
+
+// systemIPs returns the addresses that the system knows for the name, which is a
+// domain name, and the name that it calls canonical. The call of the system waits
+// for its answer: a cancelled context is seen behind it.
+//
+// vet:borrow name
+func systemIPs(only byte, name string) (addrs [dynamic]IPAddr, cname dnsmessage.Name) cant NoSuchHost {
+	var text [256]byte
+	if len(name) >= len(text) {
+		fail NoSuchHost("no such host", name: name)
+	}
+	for i := range len(name) {
+		text[i] = name[i]
+	}
+	family := runtime.AF_UNSPEC
+	switch only {
+	case '4':
+		family = runtime.AF_INET
+	case '6':
+		family = runtime.AF_INET6
+	}
+	list, code, errno := runtime.HostLookup(&text[0], family)
+	defer list.Free()
+	if context.cancel.Done() {
+		try cancel.Check()
+	}
+	try systemSaid(name, code, errno)
+	addrs = make([dynamic]IPAddr)
+	for {
+		var a [16]byte
+		v6, scope, ok := list.Next(&a)
+		if !ok {
+			break
+		}
+		if v6 {
+			addrs = append(addrs, IPAddr{IP{16, a}, zoneName(scope)})
+		} else {
+			addrs = append(addrs, IPAddr{IP{4, a}, ""})
+		}
+	}
+	size := list.Canonical(cname.Data[:len(cname.Data)-1])
+	if size == 0 {
+		for size < len(name) && size < len(cname.Data)-1 {
+			cname.Data[size] = name[size]
+			size++
+		}
+	}
+	if cname.Data[size-1] != '.' {
+		cname.Data[size] = '.'
+		size++
+	}
+	cname.Length = uint8(size)
+	if len(addrs) == 0 {
+		free(addrs)
+		fail NoSuchHost("no such host", name: name)
+	}
+	return addrs, cname
+}
+
+// systemSaid fails with what the number of getaddrinfo stands for; 0 is that it found
+// the host.
+//
+// vet:borrow name
+func systemSaid(name string, code, errno int) cant NoSuchHost, LookupFailed {
+	switch code {
+	case 0:
+	case runtime.EAI_NONAME, runtime.EAI_NODATA:
+		fail NoSuchHost("no such host", name: name)
+	case runtime.EAI_SYSTEM:
+		fail LookupFailed("the system cannot look up the host", name: name, errno: errno)
+	default:
+		fail LookupFailed("the system cannot look up the host", name: name, code: code)
+	}
+}

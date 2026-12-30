@@ -7316,3 +7316,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 13 quick groups passed on Linux including std/net natively, through GCC, through Clang and under sanitizers. Formatting, vet, lint, build and focused race tests passed.
 - **Proof:** None required.
 - **Deviations and follow-ups:** No Apple hardware tested. Full validation deferred under rule 14.
+
+## 35.3 Use the Android resolver and trust directories
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-35.3-android-alpha
+- **Summary:** Integrated a9a019781 with platform-specific lookup, trust and profile tests. Use Android's system resolver, system certificate directories and abstract Unix sockets for tests that cannot name files in adb shell.
+- **Main files:** std/net, std/runtime, std/crypto/x509, std/os, internal/build/kernel_test.go and NOTICE.
+- **Tests:** Android resolver error routes and metadata, abstract sockets, system call constants and layouts. No additional tests ported.
+- **Checks:** The initial run identified the missing TCP error route in the preceding tree. With 62ada39f7, all 22 quick groups passed on Linux including formatting, vet, lint, build and focused race tests. Both Android header comparisons skipped without the NDK. The eight affected packages reached C compiler selection without Varemara diagnostics on android/arm64 and android/amd64.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Device execution and full qualification pending. Android cancellation is documented in question 2402.

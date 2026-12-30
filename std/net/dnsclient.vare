@@ -428,6 +428,13 @@ func (r *Resolver) lookupIPs(only byte, wantCNAME bool, name string) (addrs [dyn
 		// See comment in func lookup above about use of NoSuchHost.
 		fail NoSuchHost("no such host", name: name)
 	}
+	if r.asksSystem() {
+		got, full := try systemIPs(only, name)
+		free(addrs)
+		addrs, found = got, true
+		sortByRFC6724(addrs[:])
+		return addrs, full
+	}
 	// Keep explicit DNS transports and cancellation on the DNS path, which
 	// can interrupt a pending lookup. getaddrinfo does not take a token.
 	if systemResolver && !avoidDNS(name) && context.cancel == nil && (r == nil || r.Dial == nil && r.config == "" && r.hosts == "" && !r.StrictErrors) {

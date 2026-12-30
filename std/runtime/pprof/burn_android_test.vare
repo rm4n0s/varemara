@@ -1,0 +1,6 @@
+package pprof
+
+// burnTimes is how much longer than on Linux a test uses the processor for its samples.
+// The timer of the profile sends no more signals than the kernel has ticks: 100 to 300
+// in a second on a phone, and fewer in an emulator that has to share its processor.
+const burnTimes = 20

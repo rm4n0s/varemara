@@ -36,14 +36,14 @@ func fib(n int) int {
 // to give it that, and returns what it worked out. The clock of the thread is a
 // call to the system, whose code is in no function of the table: it is read once
 // in a millisecond of the wall clock, which the C library reads without one, so
-// that the samples are of the work.
+// that the samples are of the work. On Android it takes longer (burnTimes).
 func burn(d time.Duration, work func() int) int {
 	sum := 0
 	start, next := runtime.ThreadTime(), runtime.Nanotime()
 	for {
 		sum += work()
 		if now := runtime.Nanotime(); now >= next {
-			if time.Duration(runtime.ThreadTime()-start) >= d {
+			if time.Duration(runtime.ThreadTime()-start) >= d*burnTimes {
 				return sum
 			}
 			next = now + int64(time.Millisecond)

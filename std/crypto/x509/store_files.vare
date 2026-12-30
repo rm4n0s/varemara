@@ -1,0 +1,13 @@
+//vare:build !windows
+
+package x509
+
+import "mem"
+
+// windows says whether the program is one for Windows.
+const windows = false
+
+// storeRoots is not called: the roots are in files.
+//
+// vet:result 2 own
+func storeRoots(a mem.Allocator) (roots CertPool, reason string) { return NewCertPool(a), "" }

@@ -239,6 +239,9 @@ func TestOutcomesUDP(t *testing.T) {
 
 // Streams over Unix sockets.
 func TestOutcomesUnix(t *testing.T) {
+	if noUnixSockets(t) {
+		return
+	}
 	tree := destiny.NewTree()
 	defer tree.Free() // first, so that it runs last
 	dir := testDir(t)
@@ -306,7 +309,7 @@ func TestOutcomesUnix(t *testing.T) {
 
 // Packets over Unix sockets: a socket with a path and no other side listens.
 func TestOutcomesUnixgram(t *testing.T) {
-	if !systemHas("unixgram") {
+	if !systemHas("unixgram") || noUnixSockets(t) {
 		return
 	}
 	tree := destiny.NewTree()
@@ -965,6 +968,9 @@ func TestWholeOfSocketsByName(t *testing.T) {
 
 // Each way to send and to receive a packet is one leaf of the socket.
 func TestWholeOfPackets(t *testing.T) {
+	if noUnixSockets(t) {
+		return
+	}
 	context.allocator = context.temp
 	tree := destiny.NewTree()
 	defer tree.Free()
