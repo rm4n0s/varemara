@@ -426,6 +426,8 @@ var ownWindowsConsts = []string{
 	"fileDispositionInformationEx", "fileDispositionPosixSemantics", "fileRenameInformationEx",
 	"fileRenamePosixSemantics", "fileRenameReplaceIfExists", "grndInsecure", "grndNonblock", "invalidHandle", "leastEntry", "maxAlign", "mostDirent", "mostEntry", "msgNosignal", "maxPoll", "mostBytes", "mostSent",
 	"consoleNote", "invalidSocket", "wsaVersion",
+	// Varemara decides which signals to drop and when handlers stay installed.
+	"profileStays", "signalDropped", "signalStays",
 	"onDisk", "onSocket", "pathLimit", "profKnowsFrames", "shareAll", "signalNotifiable", "surr1", "surr2", "surr3", "ucAside", "ucFP", "ucPC", "ucSP", "unixStart",
 }
 

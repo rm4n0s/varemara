@@ -8060,3 +8060,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 11 quick checks passed on macOS. The affected plan selected 1,040 checks.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.
+
+## M71 fix: Distinguish runtime signal settings from Windows constants
+
+- **Date:** 2026-12-30
+- **Branch:** fix/m71-windows-runtime-constants
+- **Summary:** Classify the two signal masks and the profiling handler setting as runtime policy. Keep the comparison with MinGW for Windows API values.
+- **Main files:** `internal/build/windows_test.go`.
+- **Tests:** `TestWindowsNumbers` previously generated three undefined names. It and seven other Windows checks passed under the race detector with MinGW on Linux. Zero ported cases.
+- **Checks:** All 12 quick jobs completed on Apple silicon with eight MinGW cases skipped there. Linux ran those eight cases. The affected plan selected 1,002 checks.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.
