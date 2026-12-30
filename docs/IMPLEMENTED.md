@@ -8126,3 +8126,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** Four Android builder checks and reqtrace passed under the race detector on Linux. All 12 Mac quick checks passed. The affected plan selected 1,040 checks. Physical ARM64 Android verification remains open.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.
+
+## M71 fix: Check the requested configuration in missing-tool diagnostics
+
+- **Date:** 2026-12-30
+- **Branch:** fix/m71-smith-missing-tools
+- **Summary:** Match the three end-to-end expectations to the diagnostic that names both the requested configuration and its missing tool. Keep the required exit status of 77.
+- **Main files:** `internal/e2e/evidencescript_test.go`.
+- **Tests:** `TestScriptsWithoutTheirTools` failed for GCC, ARM64 and RISC-V. All its cases and `TestSmithWays` passed under the race detector on Linux. Zero ported cases.
+- **Checks:** All 11 quick checks passed on Apple silicon. The affected plan selected 982 checks.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.
