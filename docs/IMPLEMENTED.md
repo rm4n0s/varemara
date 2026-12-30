@@ -7510,3 +7510,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 11 quick checks and six driver tests passed. Both new programs passed natively, with Apple Clang 21 under ASan/UBSan and with optimized C. All seven measured rounds passed on macOS arm64. GNU GCC unavailable. Full validation deferred under rule 14.
 - **Proof:** `docs/implemented-proofs/66.1-baseline.txt`. Verified the pinned version, fixture digest, thirteen build rows, four runtime rows and exit status against the measurement report.
 - **Deviations and follow-ups:** Used the existing `-timings` stages plus Clang job statistics to separate compilation and linking without changing the reference compiler. Peak RSS is sampled. This baseline predates the candidate. Interleave candidate and reference measurements when comparing, and add standalone measurements in M68.
+
+## 66.2 Give every selected source a stable output path
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-66.2-c-source-paths
+- **Summary:** Plan C units from the selected source files, including type-only files, with the original position ranges. Separate application, standard library, dependency and foreign C paths. Reserve the generated test driver for support code.
+- **Main files:** `internal/build/{cproject,load,deps,test}.go` and `internal/cgen/units.go`.
+- **Tests:** Test actual program and test loads, platform and tag selection, duplicate basenames, version selection and replacements, shuffled discovery, case and Unicode names, invalid paths and tagged failures. No library cases ported.
+- **Checks:** 13 quick checks passed after correcting a lint finding. Focused race tests for the loader, dependencies, foreign C, project paths and requirement trace passed after replacing an iterator that added an error route frame. No full validation under rule 14.
+- **Proof:** None.
+- **Deviations and follow-ups:** This is the internal plan. Step 67.4 exercises the files it produces. No default build path changes.

@@ -173,7 +173,7 @@ func (c *Config) LoadTest(dir string, set *source.Set, diags *source.Diagnostics
 
 	// The package main of the test program. What it imports is loaded
 	// in its name: the runtime first, as for any program.
-	root := &Package{Path: "main", Name: "main", Dir: dir, Source: shown, Mod: mod, Imports: map[string]*Package{}}
+	root := &Package{Path: "main", Name: "main", testMain: true, Dir: dir, Source: shown, Mod: mod, Imports: map[string]*Package{}}
 	if _, err := fs.Stat(ld.std, lower.RuntimePath); err != nil {
 		return nil, errors.NewErr(TagRuntimeNotFound, err).SetMetadata("package", lower.RuntimePath)
 	}

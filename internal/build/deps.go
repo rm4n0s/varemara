@@ -21,8 +21,9 @@ type deps struct {
 }
 
 type checkResult struct {
-	hash string
-	err  error
+	version string // selected module version, or local for a replacement
+	hash    string
+	err     error
 }
 
 // loadDeps returns the modules that the vare.mod of mod needs, or nil when it asks
@@ -96,6 +97,10 @@ func (d *deps) owner(importPath string) (dir, module string, ok bool, err error)
 	res, done := d.checked[m.Path]
 	if !done {
 		res.hash, res.err = modpkg.Check(m, d.sum)
+		res.version = m.Version
+		if m.Replaced {
+			res.version = "local"
+		}
 		d.checked[m.Path] = res
 	}
 	if res.err != nil {

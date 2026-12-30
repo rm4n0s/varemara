@@ -40,9 +40,11 @@ type Package struct {
 	Imports  map[string]*Package // what its files import, by import path; nil for a package that was not found
 	Result   *types.Result       // what the checker made of it; nil when a syntax error kept the checker from running
 
-	loading bool     // its imports are being loaded: importing it now closes a cycle
-	outerOf *Package // for the outer test package of a test program, the package under test (SPEC §15)
-	stdDir  string   // for a package under test that is one of the library: the directory of the tree that the program is built from, its library too
+	testMain bool     // synthesized driver of LoadTest
+	version  string   // selected dependency version, independent of the module cache path
+	loading  bool     // its imports are being loaded: importing it now closes a cycle
+	outerOf  *Package // for the outer test package of a test program, the package under test (SPEC §15)
+	stdDir   string   // for a package under test that is one of the library: the directory of the tree that the program is built from, its library too
 }
 
 // target returns what the program of the configuration is built for; tests says
@@ -613,6 +615,7 @@ func (ld *loader) load(importPath string, pos source.Pos, from *Package) (*Packa
 			return nil, depErr
 		}
 		dir, modPath, inModule = d, m, true
+		q.version = ld.deps.checked[m].version
 	}
 	if inModule {
 		q.Dir, q.Module = dir, modPath
