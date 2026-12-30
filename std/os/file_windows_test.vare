@@ -9,6 +9,10 @@ import (
 
 // The tests of what only Windows has, or has in its own way; written for Varemara.
 
+// Windows has no fallback home directory when USERPROFILE is unset.
+// TestUserDirs shares this expectation with the other systems.
+const defaultHomeDir = ""
+
 // TestChownWindows: a file of Windows has no owner by a number, and the functions say
 // so, as in Go.
 func TestChownWindows(t *testing.T) {
