@@ -199,3 +199,13 @@ func TestProjectEntry(t *testing.T) {
 		})
 	}
 }
+
+func TestProjectTemplates(t *testing.T) {
+	doc := document(t)
+	if templates := fenced(doc, "c-threads"); len(templates) != 1 || templates[0] != threadTemplate {
+		t.Error("the thread template differs from SHAPES-c.md")
+	}
+	if strings.LastIndex(doc, "## The head") < strings.LastIndex(doc, "## Checked C project") {
+		t.Error("the common head must remain the last block of SHAPES-c.md")
+	}
+}

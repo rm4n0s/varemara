@@ -7818,3 +7818,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** Focused check/c race tests and all 12 quick checks passed with no skips. The validator accepted the retained address-sanitized project. Full validation deferred under rule 14.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Found during the M71.3 compiler handoff.
+
+## M71 fix: Keep the checked C head last in its shape document
+
+- **Date:** 2026-12-30
+- **Branch:** fix/m71-shape-order
+- **Summary:** Restore the position of the final literal head block and compare the new thread template with its independent copy.
+- **Main files:** `docs/qualification/SHAPES-c.md` and `check/c/project_test.go`.
+- **Tests:** TestCheckedHead and the new TestProjectTemplates failed before the section move and passed afterwards. Zero ported cases.
+- **Checks:** Focused shape and template race tests passed for check/c and internal/cgen. All 12 quick checks passed with no skips. Full validation deferred under rule 14.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Found by the M71.3 focused run.

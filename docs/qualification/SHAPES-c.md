@@ -2743,6 +2743,86 @@ __attribute__((unused)) static inline void fill(void *p, int32_t c, uint32_t n) 
 
 - **The start** is a function of the program with `export "_start"`, which calls the function of the line `start`. There is no `main`.
 
+## Checked project thread template
+
+The unit uses the following template. Omit unused prototypes and their bodies. Both `vr_thread_main` and `vr_thread_entry` follow `vr_thread_start`. Apple builds set the minimum stack to 33554432 bytes or 67108864 with the address sanitizer.
+
+```c-threads
+/*
+ * Written by the Varemara compiler. Do not edit.
+ *
+ * What the runtime of a program that starts threads asks of pthreads and
+ * cannot say itself: the sizes of the types of <pthread.h>, and the start
+ * of a thread, whose function has the form that pthread_create wants. It
+ * is a file of its own, so that the names of the header and the names of
+ * the program never meet.
+ */
+#include <pthread.h> /* E-18 */
+#include <stddef.h>
+#include <stdint.h>
+
+/* In the file of the program: the runtime, on the new thread. */
+void vr_thread_main(void *arg);
+
+int32_t vr_thread_start(void *arg);
+uintptr_t vr_sizeof_mutex(void);
+uintptr_t vr_sizeof_cond(void);
+
+static void *vr_thread_entry(void *arg) {
+    vr_thread_main(arg);
+    return NULL;
+}
+
+/*
+ * Starts a thread that nobody joins and that calls vr_thread_main(arg).
+ * Returns 1, or 0 when the system has no thread to give. Its stack has room
+ * for 8 MB at least, as that of the main thread and of a thread in a build
+ * without C: the C library of macOS gives 512 KB when nothing is said, and
+ * that of Linux what "ulimit -s" says.
+ */
+int32_t vr_thread_start(void *arg) {
+    pthread_attr_t attr = {0};
+    pthread_t thread = {0};
+    const size_t least = (size_t)8388608;
+    size_t size = (size_t)0;
+    int32_t ok = 0;
+    if (pthread_attr_init(&attr) == 0) {
+        if (pthread_attr_getstacksize(&attr, &size) == 0 && size < least) {
+            (void)pthread_attr_setstacksize(&attr, least);
+        }
+        if (pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED) == 0) {
+            ok = pthread_create(&thread, &attr, vr_thread_entry, arg) == 0 ? 1 : 0;
+        }
+        (void)pthread_attr_destroy(&attr);
+    }
+    return ok;
+}
+
+uintptr_t vr_sizeof_mutex(void) {
+    return sizeof(pthread_mutex_t);
+}
+
+uintptr_t vr_sizeof_cond(void) {
+    return sizeof(pthread_cond_t);
+}
+```
+
+## Checked C project, version 1
+
+The `-c project.json` protocol compares the lowered file and [its source layout](LOWERED.md#c-source-layout-version-1) against a directory. The inventory is canonical JSON with the same encoding rules as that layout. It has `Version` (1), `Lowered` and `Layout` (SHA-256 of the respective inputs in lowercase hexadecimal), `Names` (the C spellings of the lowered data, globals and functions in that order) and `Files`. Names supply spellings only. Definitions, their owners, external names and inter-unit references follow from the lowered representation. Every file record has `Path`, `Sum` (SHA-256 of its exact bytes) and `Flags`. The paths are in strictly increasing byte order. The reader rejects missing, additional and repeated C inputs and links in the tree. The final JSON result has `project`, the SHA-256 of the inventory bytes.
+
+Generated compilation flags start with the strict C11 and warning flags of §22.11, followed by the exceptions of E-19 and E-20, target flags and the optimization and sanitizer flags of this build. The only project include directory is `-I.`. No injected definition, forced include or LTO is allowed. Headers and the files under `Other` have no generated compilation flags. `Other` is bound by path and contents, outside the semantic comparison.
+
+Every header has the exact guard `VR_HEADER_` followed by the uppercase hexadecimal first eight bytes of SHA-256 of its path. The wrapper is `#ifndef <guard>\n#define <guard>\n<body>\n#endif\n`. Each include below is a literal `#include <path>` followed by LF. The checked protocol has one shared type vocabulary, including unused lowered declarations, so the reader can compare every type and address in a single namespace.
+
+1. `support/base.h` contains the fixed head below, plus the module head for a 32-bit module.
+2. `support/types.h` includes the base header first, followed by the type names, function pointer types and layouts of the grammar above.
+3. `support/shared.h` includes the types header first. It declares `vr_panic`, the foreign and shared functions and the `extern` declarations of shared objects. No definition is permitted here.
+4. Each generated source except the pthread adapter includes only the shared header, then its private prototypes, object declarations and definitions and functions. Even an empty source has the include. A file-local declaration and its definition are static. A name exported to C, referenced by another source or given an additional linker name has external linkage. The shapes of `vr_panic`, the sanitizer hooks exported to other units and `vr_reflect_call` consequently lose the initial `static`. Their bodies, the call adapters, thread entry and program start occur only in `support/entry.c`.
+5. The pthread adapter has the separate template above. Its functions are selected by the lowered foreign names. User C and assembly remain separate.
+
+The reader parses each unit with the common type environment and its own declaration order. It resolves the resulting declarations against the lowering, checks types, linkage and counts, then compares each body, initializer, byte string, call and entry point under the same rules as above. It never joins source texts. The compiler must check the returned inventory digest and preserve the validated bytes and flags through compilation. An edited project requires a new comparison.
+
 ## The head
 
 Every file starts with this text.
@@ -3575,83 +3655,3 @@ static inline bool vr_ge_u64(uint64_t x, uint64_t y) {
     return x >= y;
 }
 ```
-
-## Checked project thread template
-
-The unit uses the following template. Omit unused prototypes and their bodies. Both `vr_thread_main` and `vr_thread_entry` follow `vr_thread_start`. Apple builds set the minimum stack to 33554432 bytes or 67108864 with the address sanitizer.
-
-```c-threads
-/*
- * Written by the Varemara compiler. Do not edit.
- *
- * What the runtime of a program that starts threads asks of pthreads and
- * cannot say itself: the sizes of the types of <pthread.h>, and the start
- * of a thread, whose function has the form that pthread_create wants. It
- * is a file of its own, so that the names of the header and the names of
- * the program never meet.
- */
-#include <pthread.h> /* E-18 */
-#include <stddef.h>
-#include <stdint.h>
-
-/* In the file of the program: the runtime, on the new thread. */
-void vr_thread_main(void *arg);
-
-int32_t vr_thread_start(void *arg);
-uintptr_t vr_sizeof_mutex(void);
-uintptr_t vr_sizeof_cond(void);
-
-static void *vr_thread_entry(void *arg) {
-    vr_thread_main(arg);
-    return NULL;
-}
-
-/*
- * Starts a thread that nobody joins and that calls vr_thread_main(arg).
- * Returns 1, or 0 when the system has no thread to give. Its stack has room
- * for 8 MB at least, as that of the main thread and of a thread in a build
- * without C: the C library of macOS gives 512 KB when nothing is said, and
- * that of Linux what "ulimit -s" says.
- */
-int32_t vr_thread_start(void *arg) {
-    pthread_attr_t attr = {0};
-    pthread_t thread = {0};
-    const size_t least = (size_t)8388608;
-    size_t size = (size_t)0;
-    int32_t ok = 0;
-    if (pthread_attr_init(&attr) == 0) {
-        if (pthread_attr_getstacksize(&attr, &size) == 0 && size < least) {
-            (void)pthread_attr_setstacksize(&attr, least);
-        }
-        if (pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED) == 0) {
-            ok = pthread_create(&thread, &attr, vr_thread_entry, arg) == 0 ? 1 : 0;
-        }
-        (void)pthread_attr_destroy(&attr);
-    }
-    return ok;
-}
-
-uintptr_t vr_sizeof_mutex(void) {
-    return sizeof(pthread_mutex_t);
-}
-
-uintptr_t vr_sizeof_cond(void) {
-    return sizeof(pthread_cond_t);
-}
-```
-
-## Checked C project, version 1
-
-The `-c project.json` protocol compares the lowered file and [its source layout](LOWERED.md#c-source-layout-version-1) against a directory. The inventory is canonical JSON with the same encoding rules as that layout. It has `Version` (1), `Lowered` and `Layout` (SHA-256 of the respective inputs in lowercase hexadecimal), `Names` (the C spellings of the lowered data, globals and functions in that order) and `Files`. Names supply spellings only. Definitions, their owners, external names and inter-unit references follow from the lowered representation. Every file record has `Path`, `Sum` (SHA-256 of its exact bytes) and `Flags`. The paths are in strictly increasing byte order. The reader rejects missing, additional and repeated C inputs and links in the tree. The final JSON result has `project`, the SHA-256 of the inventory bytes.
-
-Generated compilation flags start with the strict C11 and warning flags of §22.11, followed by the exceptions of E-19 and E-20, target flags and the optimization and sanitizer flags of this build. The only project include directory is `-I.`. No injected definition, forced include or LTO is allowed. Headers and the files under `Other` have no generated compilation flags. `Other` is bound by path and contents, outside the semantic comparison.
-
-Every header has the exact guard `VR_HEADER_` followed by the uppercase hexadecimal first eight bytes of SHA-256 of its path. The wrapper is `#ifndef <guard>\n#define <guard>\n<body>\n#endif\n`. Each include below is a literal `#include <path>` followed by LF. The checked protocol has one shared type vocabulary, including unused lowered declarations, so the reader can compare every type and address in a single namespace.
-
-1. `support/base.h` contains the fixed head above, plus the module head for a 32-bit module.
-2. `support/types.h` includes the base header first, followed by the type names, function pointer types and layouts of the grammar above.
-3. `support/shared.h` includes the types header first. It declares `vr_panic`, the foreign and shared functions and the `extern` declarations of shared objects. No definition is permitted here.
-4. Each generated source except the pthread adapter includes only the shared header, then its private prototypes, object declarations and definitions and functions. Even an empty source has the include. A file-local declaration and its definition are static. A name exported to C, referenced by another source or given an additional linker name has external linkage. The shapes of `vr_panic`, the sanitizer hooks exported to other units and `vr_reflect_call` consequently lose the initial `static`. Their bodies, the call adapters, thread entry and program start occur only in `support/entry.c`.
-5. The pthread adapter has the separate template above. Its functions are selected by the lowered foreign names. User C and assembly remain separate.
-
-The reader parses each unit with the common type environment and its own declaration order. It resolves the resulting declarations against the lowering, checks types, linkage and counts, then compares each body, initializer, byte string, call and entry point under the same rules as above. It never joins source texts. The compiler must check the returned inventory digest and preserve the validated bytes and flags through compilation. An edited project requires a new comparison.
