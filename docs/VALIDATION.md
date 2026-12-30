@@ -133,8 +133,9 @@ Keep fixtures that share files, socket names or process state in the
 serial list in `internal/e2e/matrix_test.go`. Wine configurations of one
 program share a prefix and run in sequence. Cache replay stays inside the
 same test as its initial build. Updating golden files keeps the original
-ordering. The worker limit applies to the matrix, and compilers and
-individual tests can start their own processes or threads.
+ordering. The controller assigns `VAREMARA_C_JOBS=1` to each worker so nested C builds share the outer budget. Individual tests and programs can still start their own processes or threads.
+
+For a separate C build, `-j N` and `VAREMARA_C_JOBS` cap concurrent C compilers. `VAREMARA_C_MEMORY_MB` limits the planning allowance in MiB. The planner uses at most three quarters of detected RAM, takes account of the Go memory limit and allows 512 MiB per job. At least one job runs. The operating system still manages actual allocations.
 
 After development, for two trusted machines with matching checkouts, tools, environment and worker budgets,
 run the following commands on separate machines and bring their reports together

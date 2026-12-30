@@ -461,7 +461,8 @@ def run_jobs(db, jobs, config, tools, index, count, opts, original):
     mode = config["mode"]
     env = os.environ.copy()
     workers = config["jobs"]
-    env.update(GOMAXPROCS=str(workers), GOFLAGS=f"-p={min(workers, 3)} -parallel={workers}")
+    # Each outer worker already owns a slot. Do not start a second pool per compiler.
+    env.update(VAREMARA_C_JOBS="1", GOMAXPROCS=str(workers), GOFLAGS=f"-p={min(workers, 3)} -parallel={workers}")
     all_keys = {j.name: j.key for j in jobs}
     identity = digest([git("rev-parse", "HEAD"), all_keys, config, count])
     reports = Path(opts.exchange) if opts.exchange else db / "reports"

@@ -171,12 +171,13 @@ func (d *cDriver) compile(res *Result, profile bool) ([]string, []string, bool, 
 	if res.Diags.Len() > 0 {
 		return nil, nil, true, nil
 	}
-	for _, j := range jobs {
-		if j.unit.Kind != "adapter" {
-			if err := d.run(ctx, j, nil); err != nil {
-				return nil, nil, false, err
-			}
+	if err := runCJobs(ctx, len(jobs), d.opts.CWorkers(), func(jobCtx context.Context, i int) error {
+		if jobs[i].unit.Kind == "adapter" {
+			return nil
 		}
+		return d.run(jobCtx, jobs[i], nil)
+	}); err != nil {
+		return nil, nil, false, err
 	}
 	return d.objects(jobs, flags, res)
 }
@@ -188,7 +189,16 @@ func (d *cDriver) run(ctx context.Context, j cJob, diags *source.Diagnostics) er
 	cmd := d.cc.tool(ctx, append(slices.Clone(j.flags), "-c", "-o", j.object, "./"+j.unit.Path)...)
 	cmd.Dir = d.work
 	cmd.Env = append(ccEnv(cmd, d.work), "LC_ALL=C")
-	output, err := toolSaid(ctx, cmd)
+	var output string
+	var err error
+	if diags != nil {
+		output, err = toolSaid(ctx, cmd)
+	} else {
+		var log cOutput
+		cmd.Stdout, cmd.Stderr = &log, &log
+		err = runTool(ctx, cmd)
+		output = log.String()
+	}
 	if stopped := goOn(ctx); stopped != nil {
 		return stopped
 	}

@@ -61,6 +61,7 @@ type Options struct {
 	units         *cDriver
 	Dir           string        // the directory of the package main, or one source file; "." when empty
 	Output        string        // where the program is written; required
+	Jobs          int           // maximum simultaneous C compilations, zero for the available budget
 	CC            string        // the C compiler; see FindCC
 	Sysroot       string        // -sysroot: the directory with the headers and the libraries of the target, for a build for another machine
 	NDK           string        // -ndk: the directory of Android's NDK; see findNDK

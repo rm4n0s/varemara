@@ -7697,3 +7697,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** 13 quick checks including the C generator package passed with eight inapplicable void-return cases skipped. Focused builder and requirement race tests passed. GNU GCC unavailable. Full validation deferred under rule 14.
 - **Proof:** None.
 - **Deviations and follow-ups:** The driver remains internal until 69.5. Apple Clang omits stack usage for data-only objects. Accept a missing report only after checking that the object contains no instructions. Cache checks follow in 69.3.
+
+## 69.2 Bound concurrent C compilations
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-69.2-c-jobs
+- **Summary:** Limit submissions by CPU, RAM, parent worker allowances and -j. Isolate nested validation jobs, cap compiler output, cancel later jobs when one fails and collect the first diagnostic in source order.
+- **Main files:** `internal/build/{cjobs,cdriver,memory_*}.go`, `cmd/varemara/{build,test}.go`, `internal/testutil/runprog.go` and `scripts/validate.py`.
+- **Tests:** Measure peak concurrent jobs and compare one and four workers. Check invalid flags, low memory and parent budgets, multiple failures, bounded output, cancellation, child cleanup and identical executable bytes. No tests ported.
+- **Checks:** 14 quick checks and focused race tests passed without reported omissions. Cross-compiled the builder for linux/amd64. Full validation deferred under rule 14.
+- **Proof:** None.
+- **Deviations and follow-ups:** QUESTIONS 2506 records the planning allowance. Observed 12 CPUs and 24 GiB on darwin/arm64. The scheduler applies to the internal driver until the measured switch.

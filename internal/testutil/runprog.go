@@ -397,7 +397,11 @@ func compilerBuildArgs(cover bool, path, command string, flags ...string) []stri
 // CompilerEnv returns the environment for a run of the compiler that
 // BuildCompiler made: its cache is beside it, and not that of the user.
 func CompilerEnv(compiler string) []string {
-	return append(append(os.Environ(), sanitizerEnv()...), "XDG_CACHE_HOME="+filepath.Join(filepath.Dir(compiler), "cache"))
+	env := append(os.Environ(), sanitizerEnv()...)
+	if os.Getenv("VAREMARA_C_JOBS") == "" {
+		env = append(env, "VAREMARA_C_JOBS=1")
+	}
+	return append(env, "XDG_CACHE_HOME="+filepath.Join(filepath.Dir(compiler), "cache"))
 }
 
 // CompilerCommand returns the command that runs the compiler at the path given

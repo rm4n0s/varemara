@@ -9271,3 +9271,9 @@ Use an unsigned simulator build of a temporary project with its own bundle ident
 **Chosen meanwhile** Export hosted C programs and libraries, limited to static libraries for iOS. Refuse WebAssembly and freestanding targets before writing anything. Their entry points, host imports and linker scripts require separate recipes. Pass the deployment version or Android API to the recipe and leave SDK locations to the receiving toolchain.
 
 **If changed** Add target-specific recipes and offline fixtures for those environments, then widen the command and its help.
+
+## 2506. How should a C build share the machine with test workers? (2026-12-30, step 69.2)
+
+**Chosen meanwhile** Plan one compiler per 512 MiB after reserving a quarter of host memory for other work. Cap the count by `GOMAXPROCS`, `-j` and any parent `VAREMARA_C_JOBS` and `VAREMARA_C_MEMORY_MB` allowances. Fall back to a single compiler on hosts without a memory probe. Give each validation worker one nested C job. Divide a command's budget among its concurrently tested packages. This is a scheduling estimate. It imposes no hard allocation limit.
+
+**If changed** Adjust the measured allowance and repeat the peak-memory and timing comparisons of M69 and M70.

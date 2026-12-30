@@ -395,6 +395,11 @@ func testPackages(root string, opts build.Options, programArgs []string, atOnce 
 			return exitError, errors.NewErr(tagEvidenceDir, err).SetMetadata("dir", evidence)
 		}
 	}
+	if opts.ChooseBackend() == build.BackendC {
+		budget := opts.CWorkers()
+		atOnce = min(atOnce, budget, len(list))
+		opts.Jobs = budget / atOnce
+	}
 	runs := make([]packageRun, len(list))
 	slots := make(chan struct{}, atOnce)
 	var stopped atomic.Bool

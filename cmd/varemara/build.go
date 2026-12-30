@@ -36,6 +36,9 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	fs.StringVar(&opts.MinOS, "min-os", "", "")
 	fs.BoolVar(&opts.Release, "release", false, "")
 	fs.StringVar(&opts.CC, "cc", "", "")
+	if command == "build" || command == "run" || command == "test" {
+		fs.String("j", "", "")
+	}
 	fs.StringVar(&opts.Sysroot, "sysroot", "", "")
 	fs.StringVar(&opts.NDK, "ndk", "", "")
 	api := fs.String("android-api", "", "")
@@ -104,6 +107,21 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	err := fs.Parse(args)
 	if err != nil {
 		return opts, nil, errors.NewErr(tagBuildUsage, err).SetMetadata("command", command)
+	}
+	if jobs := fs.Lookup("j"); jobs != nil {
+		var supplied bool
+		fs.Visit(func(f *flag.Flag) {
+			if f == jobs {
+				supplied = true
+			}
+		})
+		if supplied {
+			n, e := strconv.Atoi(jobs.Value.String())
+			if e != nil || n <= 0 {
+				return opts, nil, errors.New(tagCJobs, "-j takes a positive number of C compiler jobs", "command", command)
+			}
+			opts.Jobs = n
+		}
 	}
 	if *limit != "" {
 		if opts.StackLimit, err = stackLimit(*limit); err != nil {
@@ -638,6 +656,7 @@ func programExit(cmd *exec.Cmd, got syscall.Signal) int {
 
 const (
 	tagBuildUsage         = "BuildUsage"
+	tagCJobs              = "BadCJobCount"
 	tagProgramStartFailed = "ProgramStartFailed"
 	tagSanitizersClash    = "SanitizersClash"
 	tagNoFateInTest       = "NoFateInTest"
