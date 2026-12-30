@@ -9103,3 +9103,11 @@ For the Linux runs use a Linux worker. On Debian with the corresponding targets,
 **What I chose.** Build both ABIs and their JNI bridges first. Build the debug APK only when the app tools are available. The project targets API 36. See [the example](../examples/android/README.md) for the build and installation instructions. The earlier prototype ran its Java caller on an emulator. This is separate from checking the integrated app, which still needs an APK build and a device run.
 
 **If you choose otherwise.** An app-only check could require the SDK and Gradle explicitly and fail if either is missing.
+
+## 2406. Choosing the Android alpha version (2026-12-30, step 35.6)
+
+**The question.** Android was originally scheduled for 0.14.0. Which version follows macOS 0.17.1 when Android lands later?
+
+**What I chose.** Use 0.17.2-alpha.1 under rule 14. It follows 0.17.1, leaves the planned 0.18.0 series available and identifies the build as experimental. Full validation remains pending. Earlier tags keep their original commits.
+
+**If you choose otherwise.** Assign the next alpha a new version and update the overview, both tools, tests and release notes together.

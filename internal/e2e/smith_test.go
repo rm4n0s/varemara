@@ -317,7 +317,7 @@ func needScriptWays(t *testing.T, ways ...string) {
 // TestSmithScript runs scripts/smith.sh for two programs in three ways, and with a
 // compiler that is wrong in one of them: a program that does something else there,
 // one that it refuses and one that does not end are each counted and kept.
-// covers: VR-2005 VR-3164 VR-3165 VR-3357
+// covers: VR-2005 VR-3164 VR-3165 VR-3357 VR-3473
 func TestSmithScript(t *testing.T) {
 	compiler := testutil.BuildCompiler(t)
 	plain, checked := scriptWays(t)
@@ -431,6 +431,18 @@ func TestSmithScript(t *testing.T) {
 		out, err := cmd.CombinedOutput()
 		if want := "programs: 2   ways: 2   differences: 0   refused by the compiler: 0   too slow: 0\n"; err != nil || string(out) != want {
 			t.Errorf("%v\n%swant\n%s", err, out, want)
+		}
+	})
+	t.Run("no device of Android", func(t *testing.T) {
+		tools := t.TempDir()
+		if err := os.WriteFile(filepath.Join(tools, "adb"), []byte("#!/bin/sh\necho 'List of devices attached'\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(smithScript, "-programs", "1", "-android")
+		cmd.Env = append(os.Environ(), "VAREMARA="+compiler, "ANDROID_SERIAL=", "PATH="+tools+string(os.PathListSeparator)+os.Getenv("PATH"))
+		out, err := cmd.CombinedOutput()
+		if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 77 || string(out) != "smith.sh: there is no device in adb devices that runs programs for android/arm64 or android/amd64\n" {
+			t.Errorf("%v\n%s", err, out)
 		}
 	})
 	t.Run("a wrong flag", func(t *testing.T) {

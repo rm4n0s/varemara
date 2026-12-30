@@ -2346,6 +2346,7 @@ A test reads the documents and the messages of the compiler for the words above 
 
 | | |
 |---|---|
+| `variants.tsv` | the ways in which the tests build a program, with the backend and the target of each (§22.2) <!--no rule--> |
 | `requirements.tsv`, `open.tsv`, `TRACE.md` | the rules of this specification with their identifiers, the ones without a test, and the tests of each (§22.2) <!--VR-1918 front--> |
 | `coverage-floor.tsv` | the least coverage of each package of the compiler and of the library (§22.3) <!--VR-1919 front--> |
 | `LOWERED.md`, `SHAPES-native.md`, `SHAPES-c.md` | the file format of the lowered form, and every shape of code that a backend writes in the checked mode (§22.4) <!--VR-1920 front--> |
@@ -2372,7 +2373,7 @@ A test reads the documents and the messages of the compiler for the words above 
 package main
 ```
 
-**The report.** `cmd/reqtrace` reads the list, the tests, and what the tests did the last time they ran (`go test -json`): a test that failed or was skipped covers nothing.<!--VR-1938 front--> For each rule it writes the tests that cover it with the front end, with the native backend and with the C backend.<!--VR-1939 front--> The native backend has a column more for each processor beside x86-64: a rule that needs a test with the native backend needs one there too, or a line of `open.tsv` for that processor (`native-arm64`, `native-riscv64`).<!--VR-3354 front--> A line for `native` holds for every processor. A rule about one processor has `native-arm64` or `native-riscv64` in its mark, and needs a test there alone.<!--VR-3355 front--> The native Windows column records passing native Windows variants and tests marked for that target. A rule marked `native-windows` needs evidence in that column or a reason in `open.tsv`.<!--VR-3460 front--> A test program counts for a backend when the tests ran it with that backend.<!--VR-1940 front-->
+**The report.** `cmd/reqtrace` reads the list, the tests, and what the tests did the last time they ran (`go test -json`): a test that failed or was skipped covers nothing.<!--VR-1938 front--> For each rule it writes the tests that cover it with the front end, with the native backend and with the C backend.<!--VR-1939 front--> The native backend has a column more for each processor beside x86-64: a rule that needs a test with the native backend needs one there too, or a line of `open.tsv` for that processor (`native-arm64`, `native-riscv64`).<!--VR-3354 front--> A line for `native` holds for every processor. A rule about one processor has `native-arm64` or `native-riscv64` in its mark, and needs a test there alone.<!--VR-3355 front--> The native Windows column records passing native Windows variants and tests marked for that target. A rule marked `native-windows` needs evidence in that column or a reason in `open.tsv`.<!--VR-3460 front--> A test program counts for a backend when the tests ran it with that backend.<!--VR-1940 front--> `docs/qualification/variants.tsv` is the table of the ways in which the tests build a program: the name of each, its backend and its target. The target `host` resolves to the system and processor running the tests and report. Tests reject variants missing from the table and the report counts rules with a passing test for each target.<!--VR-3472 front-->
 
 ```
 $ scripts/trace.sh
@@ -2387,6 +2388,8 @@ open (docs/qualification/open.tsv): 81: 0 of the front end, 81 native, 0 C
   and for arm64 alone: 22
   and for riscv64 alone: 22
   and for Windows alone: 0
+on linux/amd64: 1183 have a test that passed there
+on android/arm64: 1101 have a test that passed there
 VR-0733 (§11.5) native: no test that passed, and not in the list of open ones
 exit status 1
 ```
@@ -2520,7 +2523,7 @@ $ scripts/smith.sh -minutes 60
 programs: 860   ways: 12   differences: 0   refused by the compiler: 0   too slow: 0
 ```
 
-The thirteen ways are `scripts/smith-ways.txt`; the first one, the native backend, is the one that the others are compared with, in all that a program prints and in its exit code.<!--VR-3164 front--> The script keeps a program with a difference, one that a way refuses and one that does not end in time, with what each of the ways did, and ends with 1.<!--VR-3165 front-->
+The thirteen ways are `scripts/smith-ways.txt`; the first one, the native backend, is the one that the others are compared with, in all that a program prints and in its exit code.<!--VR-3164 front--> The script keeps a program with a difference, one that a way refuses and one that does not end in time, with what each of the ways did, and ends with 1.<!--VR-3165 front--> With `-android` the selected adb device runs four C backend variants (default, optimized, strict and checked).<!--VR-3473 front-->
 
 - A difference is a mistake of a backend or of this specification. `cmd/varereduce` makes the program small while the difference stays, and the small program becomes a test program with the fix.<!--VR-2006 front--> It takes out declarations, statements and parts of expressions, half of a list first and then less, and keeps each change after which the program is valid and a command still ends with 0:<!--VR-3166 front--> `go run ./cmd/varereduce -keep 'scripts/smith-differs.sh native gcc-release' main.vare`.
 - `testdata/smith/` has 200 such programs as files, which the tests run every time.<!--VR-2007 front--> The script is for long runs with new numbers.

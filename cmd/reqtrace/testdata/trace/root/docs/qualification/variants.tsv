@@ -1,0 +1,16 @@
+variant	backend	target
+native	native	linux/amd64
+native-nosimd	native	linux/amd64
+gcc	c	linux/amd64
+gcc-sanitize	c	linux/amd64
+gcc-strict	c	linux/amd64
+clang	c	linux/amd64
+clang-release	c	linux/amd64
+clang-sanitize	c	linux/amd64
+native-arm64	native	linux/arm64
+native-libc-arm64	native	linux/arm64
+android-static	c	android/arm64
+native-riscv64	native	linux/riscv64
+native-libc-riscv64	native	linux/riscv64
+native-windows	native	windows/amd64
+native-mingw	native	windows/amd64

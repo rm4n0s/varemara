@@ -16,6 +16,7 @@ import (
 	"github.com/rm4n0s/varemara/internal/build"
 	"github.com/rm4n0s/varemara/internal/cpu"
 	"github.com/rm4n0s/varemara/internal/obj"
+	"github.com/rm4n0s/varemara/internal/variant"
 )
 
 // The files of a test program that runs (docs/IMPLEMENTATION.md,
@@ -845,6 +846,7 @@ func outputFileFor(t testing.TB, dir string, v Variant) string {
 // the output is right.
 func RunProgram(t *testing.T, compiler, dir string, variants []Variant, update bool) {
 	t.Helper()
+	inTable(t, variants)
 	readAll(t, dir) // the compiler reads the program, not the test: see BuildCompiler
 	if update && len(variants) > 0 {
 		got := BuildAndRun(t, compiler, dir, variants[0])
@@ -929,6 +931,37 @@ func deviceLacks(v Variant, got Outcome) string {
 		return ""
 	}
 	return "on the device: " + line
+}
+
+// inTable fails the test for a variant that is not in the table of the variants,
+// from which cmd/reqtrace takes what a test covers.
+func inTable(t testing.TB, variants []Variant) {
+	t.Helper()
+	// The harness is used by tests of packages at several depths.
+	dir := "."
+	for range 6 {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			break
+		}
+		dir = filepath.Join(dir, "..")
+	}
+	table, err := variant.Read(filepath.Join(dir, filepath.FromSlash(variant.File)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range variants {
+		row, ok := variant.Find(table, v.Name)
+		if !ok {
+			t.Fatalf("the variant %s is not in %s, by which scripts/trace.sh knows what a test covers", v.Name, variant.File)
+		}
+		target := v.Target
+		if target == "" {
+			target = runtime.GOOS + "/" + runtime.GOARCH
+		}
+		if (row.Backend == variant.Native) != v.ofNative() || row.Target != target {
+			t.Fatalf("%s says that the variant %s is of the backend %s for %s", variant.File, v.Name, row.Backend, row.Target)
+		}
+	}
 }
 
 // IsProgram reports whether the package in dir is a program that this machine can

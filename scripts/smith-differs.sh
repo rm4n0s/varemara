@@ -4,7 +4,8 @@
 #
 #   scripts/smith-differs.sh <way A> <way B> <file.vare>
 #
-# The ways are those of scripts/smith-ways.txt. The program is built and run in both;
+# The ways are those of scripts/smith-ways.txt and of scripts/smith-ways-android.txt,
+# whose programs run on the first device of "adb devices". The program is built and run in both;
 # the exit code is 0 when it prints something else in the way B than in the way A,
 # ends with another code, does not end within 10 seconds, or is refused there; 1 when
 # it does the same, or when the way A refuses it or does not end; and 2 for a wrong
@@ -40,10 +41,16 @@ fi
 # flags_of <way>: its flags, or the end of the script when this machine cannot build
 # with them: that is neither the same nor something else.
 flags_of() {
-	flags=$(sed -n "s/^$1 //p" "$root/scripts/smith-ways.txt")
+	flags=$(sed -n "s/^$1 //p" "$root/scripts/smith-ways.txt" "$root/scripts/smith-ways-android.txt")
 	if [ -z "$flags" ]; then
 		echo "smith-differs.sh: no way $1 in scripts/smith-ways.txt" >&2
 		exit 2
+	fi
+	if [[ $flags == *" android/"* ]]; then
+		# shellcheck source=scripts/android-device.sh
+		. "$root/scripts/android-device.sh"
+		androidDevice smith-differs.sh "$root" || exit 2
+		flags=${flags/PROCESSOR/$androidProcessor}
 	fi
 	# shellcheck disable=SC2086 # the flags are words
 	lacks=$(way_lacks "$compiler" $flags)
@@ -68,8 +75,12 @@ run() {
 	local code=0
 	# shellcheck disable=SC2086 # the flags are words
 	limited -k 5 300 "$compiler" build -no-cache $1 -o "$work/$2" "$work/program/main.vare" >"$work/$2.build" 2>&1 || return 1
-	# shellcheck disable=SC2046,SC2086 # without an emulator there is no word
-	limited -k 1 10 $(way_runner $1) "$work/$2" >"$work/$2.stdout" 2>"$work/$2.stderr" || code=$?
+	if [[ $1 == *" android/"* ]]; then
+		limited -k 10 60 "${androidRunner[@]}" "$work/$2" </dev/null
+	else
+		# shellcheck disable=SC2046,SC2086 # without an emulator there is no word
+		limited -k 1 10 $(way_runner $1) "$work/$2"
+	fi >"$work/$2.stdout" 2>"$work/$2.stderr" || code=$?
 	echo "$code" >"$work/$2.exit"
 	[ "$code" -ne 124 ] && [ "$code" -ne 137 ]
 }

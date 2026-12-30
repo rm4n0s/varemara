@@ -2,6 +2,15 @@
 
 New product milestones use `vX.Y.Z-alpha.N` tags after quick checks and focused regressions. Alphas are experimental and await full validation. Plain version tags issued under [rule 14](IMPLEMENTATION.md#rules) require full validation on the tagged commit. Earlier tags retain their original status.
 
+## 0.17.2-alpha.1
+
+**Android through C (M35) · experimental**
+
+- Cross-compile for `android/arm64` or `android/amd64` with the Android NDK. The default is API 28. Use `-ndk` or `ANDROID_NDK_HOME` to select the NDK and `ANDROID_SERIAL` to select an adb device.
+- Build shared libraries for Kotlin or Java with `-lib shared`. See [the example app](../examples/android/README.md) for a JNI bridge, callbacks and error routes. Shared libraries send printed lines to the Android log.
+- Android uses the system resolver and certificate directories. Local time defaults to UTC. Native Android code generation is a separate step.
+- This source alpha has quick checks and focused Linux tests. The integrated build still needs NDK linking, an APK build, Android device testing and full validation. See [the validation policy](VALIDATION.md) for release assets.
+
 ## 0.17.1
 
 **macOS through C (M50)**

@@ -1104,3 +1104,22 @@ func TestAndroidVariants(t *testing.T) {
 		}
 	}
 }
+
+// TestVariantTable checks host and cross builds even on machines without their tools.
+// covers: VR-3472
+func TestVariantTable(t *testing.T) {
+	for _, cc := range []string{"gcc", "clang"} {
+		host := hostParts{native: true, ccs: []string{cc}, avx2: true, threads: cc}
+		inTable(t, host.variants())
+	}
+	inTable(t, NativeWindows(Variant{Target: windowsTarget, Flags: []string{"-backend", "c"}}))
+	inTable(t, []Variant{
+		androidVariant("android/arm64", nil),
+		androidVariant("android/amd64", nil),
+		{Name: staticName, Target: "android/arm64", Static: true},
+		{Name: "wasm", Target: build.TargetWasi},
+		{Name: "clang-amd64", Target: intelMac},
+		{Name: "native-libc-arm64", Target: arm64Target},
+		{Name: "native-riscv64", Target: riscv64Target, Native: true},
+	})
+}

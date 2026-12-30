@@ -7349,3 +7349,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 16 quick groups passed, including the front-end comparison. Both Android package checks reached NDK selection. Checked shell syntax and the missing-NDK message. The affected plan expanded to 1,035 jobs and was left unrun.
 - **Proof:** No separate proof required.
 - **Deviations and follow-ups:** TestExampleAndroid skipped without the NDK. The Android libraries and APK were not built in this integration, and the app was not started on a device. Full validation remains deferred.
+
+## 35.6 Report Android targets and prepare the source alpha
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-35.6-android-alpha
+- **Summary:** Share a variant table between the test harness and requirement reporting. Preserve the Windows and RISC-V columns, count passing rules by target and make Android device comparisons available to the evidence scripts. Document the app and earlier emulator results. Set both tools to 0.17.2-alpha.1.
+- **Main files:** `internal/{variant,testutil}`, `cmd/{reqtrace,varemara,varecheck}`, `docs/qualification/variants.tsv`, `scripts/{android-device,evidence,smith,smith-differs}.sh`, `std/README.md`, the guides, SPEC §§22.2 and 22.7, question 2406 and release notes.
+- **Tests:** The requirement fixtures exercise target counts, failed and skipped subtests and Windows evidence. Checked the host, Android, WebAssembly, macOS, Windows, Linux arm64 and RISC-V variant declarations, the example table, script syntax, evidence listing and the missing-device path. The new table reader reached 100% statement coverage in its focused test. Checked the new floor row separately because its two empty TSV fields are significant.
+- **Checks:** All 15 quick groups passed. The test helpers intentionally skipped one missing-compiler case and two CPU/system mismatch cases. Both tools printed 0.17.2-alpha.1. No full validation ran.
+- **Proof:** No separate proof required.
+- **Deviations and follow-ups:** The integrated build still needs NDK linking, an APK and a device. Full device matrix, full race suite, trace, coverage, campaigns and release qualification are deferred. The owner's subsequent request to implement remaining steps continues with native Android in 36.6. A separate Mac session owns M51 and M52.

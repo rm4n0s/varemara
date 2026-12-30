@@ -3636,3 +3636,5 @@ VR-3468	16.6	c	in force	On Android a thread starts with at least 8 MB of stack, 
 VR-3469	23.3	c	in force	The library has its name in the file (`DT_SONAME`), asks for no library of the system that it does not use, and is aligned for pages of 16 KB.
 VR-3470	23.3	c	in force	in a shared library on Android, where an app has none, to the log of the system, under the name of the library.
 VR-3471	23.3	c	in force	On Android the functions that Java or Kotlin calls have the names that JNI asks for (`//vare:export Java_org_example_Tally_add`); their first two parameters are pointers of JNI, which the function passes on to C or ignores.
+VR-3472	22.2	front	in force	Tests reject variants missing from the table and the report counts rules with a passing test for each target.
+VR-3473	22.7	front	in force	With `-android` the selected adb device runs four C backend variants (default, optimized, strict and checked).

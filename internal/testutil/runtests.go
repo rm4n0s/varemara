@@ -202,6 +202,7 @@ func largePackage(dir string) bool {
 // afterwards.
 func RunTests(t *testing.T, compiler, dir string, variants []Variant, update bool) {
 	t.Helper()
+	inTable(t, variants)
 	readAll(t, dir) // the compiler reads the package, not the test: see BuildCompiler
 	wantFail := nonEmptyLines(readOptional(t, filepath.Join(dir, wantFailFile)))
 	if update && len(variants) > 0 && wantFail == nil {
@@ -269,6 +270,7 @@ func RunTests(t *testing.T, compiler, dir string, variants []Variant, update boo
 // sanitizer is for the packages that start threads.
 func PassTests(t *testing.T, compiler, dir string, variants []Variant) {
 	t.Helper()
+	inTable(t, variants)
 	readAll(t, dir)
 	for _, v := range variants {
 		if why := LeftOut(t, v, dir); why != "" {

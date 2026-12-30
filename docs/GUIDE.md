@@ -2177,6 +2177,7 @@ On Linux on x86-64 `build`, `run` and `test` write machine code themselves. A sm
 | `linux/riscv64` | yes | clang with `-sysroot`, or a cross compiler | programs, libraries |
 | `wasip1/wasm32` | no | clang and `wasm-ld` | a module of [WebAssembly](#webassembly) for a runtime such as node |
 | `js/wasm32` | no | clang and `wasm-ld` | a module for a web page, with a script that loads it |
+| `android/arm64`, `android/amd64` | no | the clang of Android's NDK | programs for `adb shell`, libraries for an app |
 | `freestanding/amd64` | yes | gcc, clang | object files, executables ([14](#14-programs-without-an-operating-system)) |
 
 `varemara version -targets` lists all of them, with what builds each on this machine or what it would need.
@@ -2185,7 +2186,19 @@ On Linux on x86-64 `build`, `run` and `test` write machine code themselves. A sm
 
 **For macOS** the compiler uses Apple's `clang` on a Mac. Programs target macOS 12 and later by default. Use `-min-os 14.0` to require macOS 14 or later. `-target darwin/amd64` builds for a Mac with an Intel processor, and a Mac with an Apple processor runs it when Rosetta is installed. The C backend on macOS supports `-strict-c` and `-checked`. A shared library is `libtally.dylib` there: the program that uses it says where it is, `clang main.c libtally.dylib -Wl,-rpath,<directory>`. `lipo -create -output libtally.a arm64/libtally.a amd64/libtally.a` makes one library for both processors, static or shared; the header is the same for the two.
 
-**A file for one system** says so at the end of its name or in a line `//vare:build` ([1](#1-source-files)). `clock_linux.vare` belongs to every build for Linux, `clock_darwin.vare` to every one for macOS, and `clock_android.vare` will be the one of another system. A name can also end in the layer below the library, which stands first: `clock_sys_linux.vare` is for a program that calls the kernel itself, `clock_libc_linux.vare` for one over the C library.
+**For Android** the compiler uses Clang from the Android NDK. It looks first at `-ndk <dir>`, then `ANDROID_NDK_HOME`, then the newest NDK under `ANDROID_HOME/ndk`. The default minimum is Android 9 (API 28). Use `-android-api <level>` to change it. With an emulator running or a phone connected over USB debugging, `run` and `test` use adb to copy and run the program and return its output and exit code. Set `ANDROID_SERIAL` to select a device.
+
+```
+varemara run -target android/arm64 ./cmd/hello
+varemara test -target android/arm64 ./tally
+varemara build -target android/arm64 -lib shared -o libtally.so ./tally
+```
+
+Android supplies time zone data, host name resolution and certificate directories. Local time defaults to UTC. In a shared library, `print`, `println` and panic messages go to the Android log under the library name. For the library above, use `adb logcat -s tally`. See [the Kotlin example](../examples/android) and [its Varemara library](../examples/applib).
+
+This alpha still needs a device run. The earlier prototype was tried on the x86-64 SDK emulator. Its arm64 translation had limitations with signals and certificate tests.
+
+**A file for one system** uses a file suffix or a `//vare:build` line ([source files](#1-source-files)). Both Linux and Android use `clock_linux.vare`. Only Android uses `clock_android.vare`. To supply a separate implementation on Android, add `//vare:build !android` to the Linux file. Only macOS uses `clock_darwin.vare`. The runtime layer comes first in a combined suffix. For instance, `clock_sys_linux.vare` uses direct system calls and `clock_libc_linux.vare` uses the C library.
 
 **A library for an app** is a package `main` without a function `main`. Its functions with `//vare:export` are what the app sees:
 

@@ -27,8 +27,9 @@
 // mark -next prints the next free identifier, so that two steps never give
 // the same one.
 //
-// report reads the list, open.tsv, the comments // covers: of the tests
-// under -root (tests.go) and the output of go test -json (-json, a file or
+// report reads the list, open.tsv, the table of the variants
+// (docs/qualification/variants.tsv under -root), the comments // covers: of the
+// tests under -root (tests.go) and the output of go test -json (-json, a file or
 // - for the standard input), prints the report of SPEC §22.2 and writes
 // TRACE.md (report.go). Its exit code is 1 when a rule in force lacks a
 // test that passed for a backend that it needs and is not in open.tsv, or
@@ -50,6 +51,8 @@ import (
 	"strings"
 
 	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/variant"
 )
 
 const (
@@ -178,7 +181,11 @@ func reportCommand(args []string, stdin io.Reader, stdout io.Writer) (int, error
 	if err != nil {
 		return exitError, err
 	}
-	tr := makeTrace(rules, units, res, open)
+	variants, err := variant.Read(filepath.Join(*root, filepath.FromSlash(variant.File)))
+	if err != nil {
+		return exitError, err
+	}
+	tr := makeTrace(rules, units, res, open, variants)
 	ok, err := tr.write(stdout, *openFile)
 	if err != nil {
 		return exitError, err

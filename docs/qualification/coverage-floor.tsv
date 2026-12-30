@@ -50,6 +50,7 @@ internal/testutil	74
 internal/testutil/listed	98		
 internal/token	100		
 internal/types	90		
+internal/variant	100		
 internal/x509testgen	24		
 std/archive/tar	95	84	75
 std/archive/zip	96	83	77

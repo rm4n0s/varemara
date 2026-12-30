@@ -3,11 +3,12 @@
 # §22.7).
 #
 #   scripts/smith.sh -minutes N [-from SEED] [-programs N] [-jobs N] [-timeout S]
-#                    [-ways "native gcc"] [-keep DIR] [-- flags of varesmith...]
+#                    [-ways "native gcc"] [-android] [-keep DIR] [-- flags of varesmith...]
 #
 # It goes on until the time is over or -programs are done. The ways are those of
 # scripts/smith-ways.txt, or the ones that -ways names; the first one is the
-# reference. -ways can also name a way of scripts/smith-targets.txt, which has those
+# reference. -android adds the NDK ways on a connected adb device.
+# -ways can also name a way of scripts/smith-targets.txt, which has those
 # for another target: native-windows runs under Wine, in the prefix of
 # VAREMARA_WINEPREFIX or in one that the script makes and takes away again. A program that a way refuses, that prints something else there or ends
 # with another code, or that runs longer than -timeout seconds (20), is kept in a
@@ -41,6 +42,7 @@ jobs=$(($(processors) / 2))
 keep=
 seconds=20
 chosen=
+android=
 while [ $# -gt 0 ]; do
 	case $1 in
 	-minutes | -from | -programs | -jobs | -timeout | -ways | -keep)
@@ -55,6 +57,10 @@ while [ $# -gt 0 ]; do
 		-keep) keep=$2 ;;
 		esac
 		shift 2
+		;;
+	-android)
+		android=1
+		shift
 		;;
 	--)
 		shift
@@ -110,6 +116,11 @@ names=()
 flags=()
 runners=() # what starts the program of each way: an emulator, or nothing
 left= # the ways that are left out
+if [ -n "$android" ]; then
+	# shellcheck source=scripts/android-device.sh
+	. "$root/scripts/android-device.sh"
+	androidDevice smith.sh "$root" || exit 77
+fi
 while read -r name rest; do
 	if [ -n "$chosen" ] && [[ " $chosen " != *" $name "* ]]; then continue; fi
 	# shellcheck disable=SC2086 # the flags are words
@@ -131,10 +142,14 @@ while read -r name rest; do
 		echo "smith.sh: the way $name: gcc is clang here" >&2
 	fi
 	names+=("$name")
-	flags+=("$rest")
+	flags+=("${rest/PROCESSOR/${androidProcessor:-}}")
 	# shellcheck disable=SC2086 # the flags are words
 	runners+=("$(way_runner $rest)")
-done < <(cat "$root/scripts/smith-ways.txt"; [ -z "$chosen" ] || cat "$root/scripts/smith-targets.txt")
+done < <(
+	cat "$ways"
+	[ -z "$chosen" ] || cat "$root/scripts/smith-targets.txt"
+	[ -z "$android" ] || cat "$root/scripts/smith-ways-android.txt"
+)
 if [ ${#names[@]} -eq 0 ] && [ -z "$left" ]; then usage; fi
 if [ -n "$left" ] && [ ${#names[@]} -lt 2 ]; then
 	echo "smith.sh: nothing to compare: this machine has ${#names[@]} of the ways" >&2
@@ -172,6 +187,7 @@ try() {
 		code=0
 		# shellcheck disable=SC2086 # without a runner there is no word
 		case "${flags[way]}" in
+		*android/*) timeout -k 10 "$seconds" "${androidRunner[@]}" "$out" </dev/null ;;
 		*windows/amd64*) wine_run timeout -k 1 "$seconds" wine "$out" ;;
 		*) timeout -k 1 "$seconds" ${runners[way]} "$out" ;;
 		esac >"$out.stdout" 2>"$out.stderr" || code=$?
