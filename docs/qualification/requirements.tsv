@@ -2083,7 +2083,7 @@ VR-1915	22.1	front	in force	A test reads the documents and the messages of the c
 VR-1916	22.1	front	in force	**The documents** are under `docs/qualification/`.
 VR-1917	22.1	front	in force	Each is written by a step of M27 to M33, and `README.md` there lists them with the command that makes each one again:
 VR-1918	22.1	front	in force	`requirements.tsv`, `open.tsv`, `TRACE.md` | the rules of this specification with their identifiers, the ones without a test, and the tests of each (§22.2)
-VR-1919	22.1	front	in force	`coverage-floor.tsv` | the least coverage of each package of the compiler and of the library (§22.3)
+VR-1919	22.1	front	in force	`coverage-floor.tsv`, `coverage-floor-darwin-arm64.tsv` | The first file gives the compiler floors and the Linux standard library floors. The second gives the standard library floors for Apple silicon. Both library comparisons use the same margins and upward-only rule (§22.3).
 VR-1920	22.1	front	in force	`LOWERED.md`, `SHAPES-native.md`, `SHAPES-c.md` | the file format of the lowered form, and every shape of code that a backend writes in the checked mode (§22.4)
 VR-1921	22.1	front	in force	`VALIDATION.md` | what the validator shows of a build and what it does not (§22.5)
 VR-1922	22.1	front	in force	`REWRITES.md`, `MUTATION.md` | every rule that replaces one piece of code by another, with its proof and the places that use it; the mutants of the backends that the tests catch (§22.6, §22.7)

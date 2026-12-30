@@ -8707,6 +8707,8 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 
 **Check on darwin/arm64.** With the driver fix and the standard library from `fbee6bdb`, `scripts/repro-hashes.sh -check testdata/repro/linux.sha256` matched all 81 entries directly, 27 per Linux processor. The same compiler sources with the merged standard library gave different hashes for `28.3-limits` and `29.5-rules` on each processor. The manifest belongs to the pinned inputs and remains unchanged. The arm64 and x86-64 Mac compilers also agreed on all 27 Linux x86-64 programs without C in `TestTwoProcessors`. The three C programs need a Linux cross toolchain.
 
+**Owner's answer (2026-12-30).** Build standalone `linux/amd64` programs with the native backend on a Mac. For builds that use C, supply a cross compiler with `-cc` or a Linux sysroot for clang with `-sysroot`.
+
 ## 1311. A word of 32 bits: what the numbers are, and where the runtime differs (2026-12-23, step 46.1)
 
 **The question.** The step says that the sizes come from the target. It leaves open how large a type may be, what an index does that no `int` holds, and what happens where the runtime has words and numbers of 64 bits in one block.
@@ -9019,6 +9021,8 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 
 For the Linux runs use a Linux worker. On Debian with the corresponding targets, `sudo apt-get install gcc clang binutils gcc-aarch64-linux-gnu gcc-riscv64-linux-gnu qemu-user-static mingw-w64 wine64` supplies the GNU and cross tools, Linux user-mode emulators and Windows tools. A Mac with a Linux cross compiler can supply `-cc` or use clang with `-sysroot` for C builds. The Linux executables still need a Linux runner.
 
+**Owner's answer (2026-12-30).** Use Apple clang for macOS C builds and trusted Linux workers for Linux-specific tests. Report missing tools and skipped checks explicitly.
+
 ## 1296. Source locations of generated profile functions (2026-12-28, step 50.1)
 
 **The question.** A CPU profile must identify each function and its file (§25.6). What should a sample of a generated equality helper report? The strict C sanitizer run on macOS recorded `equal(mem.Locked)` with an empty file name.
@@ -9056,6 +9060,8 @@ For the Linux runs use a Linux worker. On Debian with the corresponding targets,
 **The question.** Which floors should the milestone compare with when the library selects other files and CPU paths? The default Linux comparison on darwin/arm64 flags even successful tests. For example, the x86 vector paths of `encoding/base64` cannot run on arm64, and `crypto/x509` calls the Security framework on Darwin.
 
 **What I chose.** Keep the Linux measurements and direct script behavior. For the darwin/arm64 milestone, use a second table generated from three complete runs with the existing `-floor` and `-write-floors` options. Keep the same margins, upward-only rule and failure codes for both tables. This measures regressions against the same target. Linux qualification is still separate.
+
+**Owner's answer (2026-12-30).** Compare Linux and Apple silicon against their own baselines. Apply the same margins to both, raise floors only, and fail if a floor is missing or coverage falls below it.
 
 ## 2026-12-29 · step 65.1 follow-up · Coverage of internal/testsys
 
