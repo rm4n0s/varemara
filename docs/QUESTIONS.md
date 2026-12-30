@@ -8697,6 +8697,8 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 
 **Update on 2026-12-28 (step 50.1).** The merged host suite reproduced the failure. The playground now uses the calculation of `scripts/portable.sh` on Darwin. The shell reads its virtual size in KiB before `exec` and adds the configured allowance. A failed measurement or limit stops the command. On Apple silicon a 128 MiB allocation succeeds with the default allowance and fails with 64 MiB, a small program still runs with 64 MiB, and `TestRun` rejects 1 GiB. This checks native arm64 programs. It does not establish a memory bound for a program under Rosetta (step 51.4).
 
+**Owner's answer (2026-12-30).** Keep the process-based limit in [1307](#1307-applying-the-playground-memory-allowance-to-apple-silicon-2026-12-29-step-515). It supersedes the shell estimate.
+
 ## 1294. Building for Linux on x86-64 from macOS (2026-12-28, step 50.1)
 
 **The question.** Step 50.1 asks a Mac to build the Linux programs. The native backend already writes Linux executables for x86-64, but the driver accepted that target only on a Linux host with that processor. How should it select a compiler when a program also needs C?
@@ -9140,6 +9142,8 @@ For the Linux runs use a Linux worker. On Debian with the corresponding targets,
 
 **What I chose.** Use the system cache directory on a Mac for native executables and the compiler's tools. Keep an explicit `XDG_CACHE_HOME` and the module location of §25.7 so existing builds still find their dependencies offline. Moving the modules too would need a migration for both module readers. Keep the one `std/cpu` interface and implement the named queries in both backends at the intrinsic, which is also available before package initialization for the startup check.
 
+**Owner's answer on caching (2026-12-30).** Keep downloaded modules in their existing location so offline builds still work. The CPU interface is a separate choice.
+
 ## 1304. Running LLDB without a person at the keyboard (2026-12-29, step 51.4)
 
 **The question.** What can the debugger tests check on a Mac where launching a process under LLDB requires interactive developer authorization?
@@ -9168,6 +9172,8 @@ For the Linux runs use a Linux worker. On Debian with the corresponding targets,
 
 **Update.** The checked clang playground test subsequently allowed the same allocation. In 1,200 launches of the linked program, three shells mapped about 200 MiB more than usual. The program inherited this extra space on all three launches. A regression with an unexported shell variable reproduced it. The playground now links a small C constructor on macOS, with either backend. It measures the process itself with `proc_pidinfo` and applies `RLIMIT_AS`, the limit of `ulimit -v`, before main. A tighter inherited limit stays in force. Failure to measure or set the limit stops the program. The regression passed and all 1,200 launches then refused the oversized allocation. This replaces the shell estimate in §25.9.
 
+**Owner's answer (2026-12-30).** Keep the final fix. Measure the program's own address space before `main`, preserve any tighter inherited limit and stop if measurement or enforcement fails.
+
 ## 1308. Instrumenting the compiler used for Linux comparisons (2026-12-30, step 51.5)
 
 **The question.** Why did the same Linux comparisons pass the Mac race suite and read a Mach-O header during the coverage run?
@@ -9185,6 +9191,8 @@ For the Linux runs use a Linux worker. On Debian with the corresponding targets,
 Use the booted iPhone when one exists. If several devices are running, name the iPhone by UDID so another simulator cannot receive the program. Otherwise boot the first available iPhone and wait for it. A machine without an available iPhone can check a build but records the execution as skipped. Only the runtime and test variables cross into the simulator, preserving its own home and temporary directories.
 
 The first programs importing time failed to build because the Unix zone loader excludes iOS. Bring the iOS initialization forward from 52.2. Follow Go for UTC local time and SPEC §23.4 for the Darwin named zone directory. The app bundle is the other source described by Go for iOS.
+
+**Owner's answer on time zones (2026-12-30).** Keep UTC as the default on iOS and let apps load named zones explicitly. Simulator selection is a separate choice.
 
 ## 1311. What a simulator test inherits (2026-12-30, step 52.2)
 

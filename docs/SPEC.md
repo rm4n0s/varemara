@@ -3074,7 +3074,7 @@ The library does what Go's does on that system, by Go's files for it (`_android.
 |---|---|---|---|
 | Names of hosts (`net`) | asked of the system's library | asked of the system's library | the same |
 | The certificates that are trusted (`crypto/x509`) | the directories of the system | the system checks the chain | the same |
-| Time zones (`time`) | the one file of the system | the directory of the system | the same |
+| Time zones (`time`) | the one file of the system | the directory of the system | `time.Local` starts in UTC. For named zones, `time.LoadLocation` tries `ZONEINFO`, the app's `zoneinfo.zip` and the system directory in that order. |
 | Starting a program (`os/exec`) | works in `adb shell`; an app may not | works | fails with the tag `Unsupported`: the system allows no second program (as in a module of WebAssembly, §23.1) |
 | Directories (`os.TempDir`, `os.UserHomeDir`, `os.UserCacheDir`) | as Go: an app is told its own directories by Java, and passes them in | as Go | the directories of the app's own box |
 | What the processor has (`cpu.Has`) | from the words that the kernel gives a program | asked of the system by name | the same |

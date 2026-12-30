@@ -2,7 +2,7 @@
 
 `docs/QUESTIONS.md` has every question that the work met, each with the choice that was made meanwhile. This file is the other half: what the owner answered, and what still waits for an answer. A number here is the number of the entry there.
 
-It covers the entries 1 to 163, which is the file on `main` on 2026-12-12 (commit `11f56d6`). The entries of M22 to M25 are on branches that are not reviewed and merged yet; they are added here with their milestone.
+Parts 1 and 2 cover entries 1 to 163 as they stood on 2026-12-12 (commit `11f56d6`). [Apple decisions](#apple-decisions) records later answers for macOS and iOS.
 
 ## How to read it, and how to answer
 
@@ -414,3 +414,13 @@ An answer that changes a choice is a fix step, with the spec changed on the same
 | 161 | `crypto/x509` | requests are not read; a DSA key is nil | `ParseCertificateRequest`; `crypto/dsa` | stands | |
 | 162 | Keys behind `any`; a certificate | a `Certificate` is one arena; `FreePrivateKey`, `FreePublicKey` | an arena of the caller | stands | |
 | 163 | Test vectors without a stated licence | `NOTICE` names each source and says so | | T5: answered, and done on a branch (F5) | |
+
+# Apple decisions
+
+The owner approved these choices on 2026-12-30. An answer covers only the topic named in its row.
+
+| Entries | Topic | Owner's decision |
+|---|---|---|
+| [1293 (step 50.1)](QUESTIONS.md#1293-the-playground-memory-limit-on-macos-2026-12-25-step-501), [1307 (step 51.5)](QUESTIONS.md#1307-applying-the-playground-memory-allowance-to-apple-silicon-2026-12-29-step-515) | macOS playground memory | Keep the process-based limit in [§25.9](SPEC.md#259-the-playground). Measure the program's own initial mappings before `main`, respect any tighter inherited limit and stop if the limit cannot be applied. |
+| [1303 (step 51.3)](QUESTIONS.md#1303-which-cache-moves-on-a-mac-and-where-to-query-the-cpu-2026-12-29-step-513) | Downloaded modules on macOS | Keep `$XDG_CACHE_HOME/varemara/mod` or, by default, `~/.cache/varemara/mod` so offline builds can reuse existing downloads. Build outputs and tools keep their separate macOS default. |
+| [1310 (step 52.1)](QUESTIONS.md#1310-which-iphone-runs-a-test-and-how-to-find-local-time-2026-12-30-step-521) | iOS time zones | Start `time.Local` in UTC. Apps can load named zones explicitly with `time.LoadLocation`. |
