@@ -3,7 +3,6 @@ package e2e
 import (
 	"bytes"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -117,7 +116,7 @@ func TestStackUsed(t *testing.T) {
 // with each of the arguments. The runner starts a program for another processor.
 func compareStack(t *testing.T, compiler, dir string, args, flags, runner []string) {
 	t.Helper()
-	report, err := exec.Command(compiler, append(append([]string{"stack"}, flags...), dir)...).Output()
+	report, err := testutil.CompilerCommand(t, compileLimit, compiler, append(append([]string{"stack"}, flags...), dir)...).Output()
 	if err != nil {
 		t.Fatalf("varemara stack: %v", err)
 	}
@@ -133,7 +132,7 @@ func compareStack(t *testing.T, compiler, dir string, args, flags, runner []stri
 		t.Fatalf("main can need %d bytes, more than the %d that the test looks at", most, testedStack)
 	}
 	bin := filepath.Join(t.TempDir(), "program")
-	if out, err := exec.Command(compiler, append(append([]string{"build", "-no-debug", "-no-cache", "-o", bin}, flags...), dir)...).CombinedOutput(); err != nil {
+	if out, err := testutil.CompilerCommand(t, compileLimit, compiler, append(append([]string{"build", "-no-debug", "-no-cache", "-o", bin}, flags...), dir)...).CombinedOutput(); err != nil {
 		t.Fatalf("varemara build: %v\n%s", err, out)
 	}
 	for _, arg := range args {

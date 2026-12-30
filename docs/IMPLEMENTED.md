@@ -7950,3 +7950,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 59 cases of TestAnomalies passed under the race detector on Linux. All 11 quick checks passed on Apple silicon. The affected plan selected 982 checks.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.
+
+## M71 fix: Isolate compiler caches in stack measurements
+
+- **Date:** 2026-12-30
+- **Branch:** fix/m71-stack-cache
+- **Summary:** Run both compiler invocations with the test compiler environment and its time limit. Keep the measured program and the stack bound unchanged.
+- **Main files:** `internal/e2e/stack_test.go`.
+- **Tests:** TestStackUsed left c-objects-v1 in the cache guarded by TestMain on Apple silicon. TestWithoutCache checks the guard. Zero ported cases.
+- **Checks:** All 11 quick checks passed on Linux. On Apple silicon 54 Clang stack cases and four cache checks passed under the race detector. Native and GCC variants were unavailable there. The affected plan selected 982 checks.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.
