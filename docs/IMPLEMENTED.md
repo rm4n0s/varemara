@@ -7653,3 +7653,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** 13 quick checks and focused race tests of the CLI, builder, CMake recipes and requirements passed without reported omissions. Full checks deferred under rule 14.
 - **Proof:** None.
 - **Deviations and follow-ups:** QUESTIONS 2505 records hosted targets and the iOS static library limit. Cross-target execution is pending.
+
+## M67 fix: Keep the outer continue target inside the loop
+
+- **Date:** 2026-12-30
+- **Branch:** fix/m67-regexp-control
+- **Summary:** Place the target of an outer continue before the closing brace. A jump from a nested loop reaches the post and condition.
+- **Main files:** `internal/cgen/project_flow.go`, `internal/build/units_test.go` and `testdata/run/67.2-outer-continue/`.
+- **Tests:** Saw 1 and 1 instead of 3 and 4 before the fix. The original CMake export of 19.4-regexp diverged on line five and panicked. Its 335 C files now build and reproduce the full golden output. No library cases ported.
+- **Checks:** 15 quick checks with eight inapplicable void-return cases skipped. Focused race tests and the Apple Clang export comparison passed. The affected plan selected 1,002 checks. Full validation deferred under rule 14.
+- **Proof:** None.
+- **Deviations and follow-ups:** Found during 68.4 before first release of the writer. Recheck the offline fixture with the sandbox.

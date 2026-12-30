@@ -21,7 +21,7 @@ import (
 
 // covers c: VR-3485
 func TestCProjectUnits(t *testing.T) {
-	for _, name := range []string{"67.4-units", "66.3-owners"} {
+	for _, name := range []string{"67.4-units", "66.3-owners", "67.2-outer-continue"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			dir := "../../testdata/run/" + name

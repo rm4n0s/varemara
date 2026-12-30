@@ -1,0 +1,24 @@
+// A continue from the inner loop must reach the next outer iteration.
+// The second loop must also execute the outer post statement.
+package main
+
+func main() {
+	n := 0
+outer:
+	for n < 3 {
+		n++
+		for {
+			continue outer
+		}
+	}
+	println(n)
+	n = 0
+post:
+	for i := 0; i < 4; i++ {
+		for {
+			n++
+			continue post
+		}
+	}
+	println(n)
+}

@@ -113,9 +113,11 @@ func (g *generator) sourceLoop(loop *lower.Loop) {
 	}
 	g.depth++
 	g.stmts(body)
+	// A continue from a nested loop needs an explicit jump. Its target
+	// stays inside this body so C still executes the post and condition.
+	g.label(g.flow.next)
 	g.depth--
 	g.linef("}")
-	g.label(g.flow.next)
 	g.label(loop.Label)
 	g.flow.stop, g.flow.next = stop, next
 }
