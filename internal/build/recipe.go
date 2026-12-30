@@ -53,7 +53,7 @@ func (t *cTree) policy(o Options, u cUnit) (flags, optional []string) {
 		}
 		if o.Release {
 			flags = append(flags, "-O2")
-			optional = append(optional, noTrappingMath, noCRCLoops)
+			optional = append(optional, noTrappingMath, noCRCLoops, noAggressiveLoops)
 			if u.Restricted || strings.HasPrefix(u.Source, "std/crypto/") {
 				flags = append(cryptoFlags(flags), "-fno-lto")
 			} else if o.LTO && u.Kind == "generated" {

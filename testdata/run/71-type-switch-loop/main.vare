@@ -1,0 +1,23 @@
+// The interface holds a vector. When the type table is in another
+// translation unit, GCC can mistake its bytes for a string in a dead case.
+package main
+
+import "simd"
+
+func sum(s string) uint64 {
+	h := uint64(len(s))
+	for i := range len(s) {
+		h = h*31 + uint64(s[i])
+	}
+	return h
+}
+
+func main() {
+	var a any = simd.I16x8{16, -51, 8, -91, 3, 23, 0, 32767}
+	switch x := a.(type) {
+	case string:
+		println(sum(x))
+	case simd.I16x8:
+		println(x[7])
+	}
+}

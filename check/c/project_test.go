@@ -232,3 +232,21 @@ func TestProjectSanitizerInlining(t *testing.T) {
 		})
 	}
 }
+
+func TestProjectLoopBounds(t *testing.T) {
+	x := placementIndex{}
+	for _, tt := range []struct {
+		flags         string
+		release, want bool
+	}{
+		{"-O2", true, true},
+		{"-O2 -fno-aggressive-loop-optimizations", true, true},
+		{"-O0 -fno-aggressive-loop-optimizations", false, false},
+		{"-O2 -Wno-aggressive-loop-optimizations", true, false},
+	} {
+		in := input{Path: "main/main.c", Flags: strings.Fields(requiredFlags + " -I. -Wno-unused -Wno-unused-parameter -Wno-self-assign " + tt.flags)}
+		if got := x.flags(in, tt.release, ""); got != tt.want {
+			t.Errorf("flags(%q) = %t, want %t", tt.flags, got, tt.want)
+		}
+	}
+}

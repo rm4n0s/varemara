@@ -9331,3 +9331,9 @@ Use an unsigned simulator build of a temporary project with its own bundle ident
 **Chosen meanwhile** Reserve descriptor 3 before Android starts a translated package test. The evidence stream already occupies it when requested. Otherwise open `/dev/null` for reading on that descriptor. A standalone C probe on the API 37 x86-64 emulator reproduced a mapping failure in the ARM64 translator after a child replaced descriptor 3. Reserving it made the probe and all five failing tests of `os/exec` pass. Keep the runtime, ordinary program launches and direct device tests unchanged.
 
 **If changed** Recheck both Android processors with and without evidence, including the concurrent extra-file test and the cancellation tests.
+
+## 2516. How should a release handle a loop in a type case that cannot run? (2026-12-30, M71 fix)
+
+**Chosen meanwhile** Probe for `-fno-aggressive-loop-optimizations` in release builds and exported CMake projects. Keep all warnings enabled. In Smith program 0185 the type table for a boxed SIMD vector lives in another translation unit. GCC 16.2 considered the string case reachable, interpreted the vector bits as a string header and diagnosed pointer overflow in an inlined loop. The small regression in `testdata/run/71-type-switch-loop` reproduces this. Disabling bounds inferred from undefined behaviour lets both compile.
+
+**If changed** Recheck both programs with GCC optimization, separate translation units and the usual warnings as errors. Compare output to the native backend and verify the exported C build.

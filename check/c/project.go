@@ -133,6 +133,10 @@ func (x *placementIndex) flags(in input, release bool, sanitizer string) bool {
 	have := map[string]bool{}
 	for _, flag := range in.Flags[len(prefix):] {
 		switch flag {
+		case "-fno-aggressive-loop-optimizations":
+			if !release {
+				return false
+			}
 		case "-D_CRT_ERRNO_DEFINED":
 			if !strings.HasPrefix(x.target, "windows/") {
 				return false

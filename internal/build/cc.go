@@ -133,8 +133,10 @@ func ccFlags(cc Compiler, mode string, debug, strict bool) []string {
 	switch mode {
 	case ModeRelease:
 		flags = append(flags, "-O2")
-		if takesFlag(cc, noCRCLoops) {
-			flags = append(flags, noCRCLoops)
+		for _, flag := range []string{noCRCLoops, noAggressiveLoops} {
+			if takesFlag(cc, flag) {
+				flags = append(flags, flag)
+			}
 		}
 		return append(flags, cDebug(debug)...)
 	case ModeThreads:
@@ -240,6 +242,12 @@ const noFiniteLoops = "-fno-finite-loops"
 // noCRCLoops turns off the pass -foptimize-crc of gcc, which is a part of
 // -O2 from gcc 15 on. clang and an older gcc do not know the flag.
 const noCRCLoops = "-fno-optimize-crc"
+
+// noAggressiveLoops keeps gcc from deriving loop bounds from assumed
+// undefined behaviour. With the Itab defined in another translation unit,
+// gcc 16.2 reads a vector as a string in an unreachable type-switch case
+// and rejects the loop over its supposed length (testdata/smith/0185).
+const noAggressiveLoops = "-fno-aggressive-loop-optimizations"
 
 // noTrappingMath says that an operation on floats raises nothing that the
 // program could see, which is so: the language has no such thing. It is what

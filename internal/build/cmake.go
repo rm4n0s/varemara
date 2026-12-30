@@ -105,6 +105,7 @@ func (t *cTree) cmake(i sourceIndex) string {
 		line("include(CheckCCompilerFlag)")
 		line("check_c_compiler_flag(%s HAS_TRAPPING)", cmQuote(noTrappingMath))
 		line("check_c_compiler_flag(%s HAS_CRC)", cmQuote(noCRCLoops))
+		line("check_c_compiler_flag(%s HAS_LOOP_BOUNDS)", cmQuote(noAggressiveLoops))
 	}
 	groups := map[string][]string{}
 	for _, u := range i.Units {
@@ -114,8 +115,11 @@ func (t *cTree) cmake(i sourceIndex) string {
 		}
 		for _, f := range u.Optional {
 			test := "HAS_TRAPPING"
-			if f == noCRCLoops {
+			switch f {
+			case noCRCLoops:
 				test = "HAS_CRC"
+			case noAggressiveLoops:
+				test = "HAS_LOOP_BOUNDS"
 			}
 			options = append(options, fmt.Sprintf(`"$<$<BOOL:${%s}>:%s>"`, test, f))
 		}

@@ -42,7 +42,7 @@ func TestReleaseUnits(t *testing.T) {
 		recipes[u.Path] = u
 	}
 	optional := map[string]bool{}
-	for _, f := range []string{noCRCLoops, noTrappingMath} {
+	for _, f := range []string{noCRCLoops, noTrappingMath, noAggressiveLoops} {
 		optional[f] = takesFlag(cc, f)
 	}
 	count := map[string]int{}

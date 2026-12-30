@@ -1060,11 +1060,16 @@ func TestCCFlags(t *testing.T) {
 	if got := strings.Join(ccFlags(Compiler{Path: "gcc"}, ModeSanitize, false, true), " "); takesFlag(Compiler{Path: "gcc"}, noSingleCallers) && !strings.HasPrefix(got, strict+" -fno-inline-functions-called-once"+quiet("gcc")+" -O1 ") {
 		t.Errorf("the flags of the sanitizers with -strict-c = %q", got)
 	}
-	// A release: without the CRC loops of gcc, where the compiler has them.
+	// A release probes each loop optimization independently.
 	for _, cc := range []string{"gcc", "clang"} {
 		got := strings.Join(CCFlags(cc, ModeRelease), " ")
 		want := base + quiet(cc) + " -O2"
-		if got != want && (cc != "gcc" || got != want+" -fno-optimize-crc") {
+		for _, flag := range []string{"-fno-optimize-crc", "-fno-aggressive-loop-optimizations"} {
+			if takesFlag(Compiler{Path: cc}, flag) {
+				want += " " + flag
+			}
+		}
+		if got != want {
 			t.Errorf("CCFlags(%s, release) = %q", cc, got)
 		}
 	}

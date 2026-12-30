@@ -8148,3 +8148,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 13 quick checks passed on Apple silicon. The affected plan selected 1,040 checks. The slices port inventory reported no omissions.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.
+
+## M71 fix: Keep GCC from deriving loop bounds in unreachable type cases
+
+- **Date:** 2026-12-30
+- **Branch:** fix/m71-gcc-loop
+- **Summary:** In Smith 0185 the type table and the vector it describes are in separate C units. GCC 16.2 assumed a string loop could read the vector as a header and diagnosed pointer overflow. Probe for -fno-aggressive-loop-optimizations for releases and their CMake exports. The validator accepts it only on a release. Keep all diagnostics enabled. See question 2516.
+- **Main files:** internal/build/cc.go, recipe.go and cmake.go, check/c/project.go, docs/SPEC.md and testdata/run/71-type-switch-loop.
+- **Tests:** The reduced program and Smith 0185 both failed on GCC before the fix. All 25 reduced-program variants and Smith 0185 passed on Linux, along with TestCCFlags, TestCRecipePolicy, TestReleaseUnits and TestProjectLoopBounds. The exported release built with CMake and GCC and printed 32767. Zero ported cases.
+- **Checks:** All 15 quick checks passed on Apple silicon with 13 internal/build skips. The affected plan expanded to 1,006 checks. Full validation remains pending.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.

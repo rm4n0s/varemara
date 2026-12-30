@@ -121,8 +121,10 @@ func TestCRecipePolicy(t *testing.T) {
 				t.Errorf("%s unexpected %s in %v", tc.from, f, flags)
 			}
 		}
-		if !slices.Contains(optional, noCRCLoops) {
-			t.Error("missing optional CRC protection")
+		for _, flag := range []string{noCRCLoops, noAggressiveLoops} {
+			if !slices.Contains(optional, flag) {
+				t.Errorf("missing optional loop flag %s", flag)
+			}
 		}
 	}
 	wantError(t, tree.index(make(chan int)), tagProjectIndex, "cTree.index."+tagProjectIndex)
