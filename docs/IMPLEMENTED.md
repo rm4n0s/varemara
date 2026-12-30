@@ -8104,3 +8104,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 12 quick jobs passed on Apple silicon. The affected plan selected 1,040 checks. The complete standalone build was not run in this step because CMake was unavailable on the Mac.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.
+
+## M71 fix: Model both emulators in the randomized script tests
+
+- **Date:** 2026-12-30
+- **Branch:** fix/m71-smith-emulators
+- **Summary:** Run the shell programs from the stub compiler through stub runners for both ARM64 and RISC-V. Count the RISC-V configuration on all simulated hosts. The actual randomized campaigns still run real emulators.
+- **Main files:** `scripts/smith_test.go`.
+- **Tests:** Five cases of `TestSmithWays` failed when QEMU ran the stub script. The entire scripts package passed on Linux with 284 passes and two Mac-only skips. Both skipped tests passed on the Mac. Zero ported cases.
+- **Checks:** All 12 quick jobs passed on Apple silicon. The affected plan selected 983 checks. A follow-up to 9317f6f1 located the project copy of CMake 4.5.2 outside PATH on the Mac. All three offline fixtures passed `TestStandaloneExport` there.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.

@@ -59,8 +59,11 @@ case "$1 $2" in
 "env GOHOSTARCH") echo "${TEST_HOST#*/}"; exit ;;
 esac
 ` + stubGo
+	// The stub compiler emits shell scripts for both emulated targets.
+	const emulator = "#!/bin/sh\nexec \"$@\"\n"
 	files := map[string]string{
-		"bin/go": hostGo, "bin/gcc": stubGCC, "bin/clang": stubGCC, "bin/qemu-aarch64-static": "#!/bin/sh\nexec \"$@\"\n", "stub": stubWays,
+		"bin/go": hostGo, "bin/gcc": stubGCC, "bin/clang": stubGCC, "stub": stubWays,
+		"bin/qemu-aarch64-static": emulator, "bin/qemu-riscv64-static": emulator,
 		"cmd/mutants/programs.txt": "3.1-hello\n4.2-more\n", "program.vare": "program\n",
 	}
 	for _, name := range []string{"portable.sh", "smith.sh", "smith-differs.sh", "smith-ways.txt", "smith-ways-android.txt", "mutants.sh"} {
@@ -134,12 +137,12 @@ func TestSmithWays(t *testing.T) {
 		want              []string
 		kept              []string // of the program 7
 	}{
-		{"every way", isGCC, forHost, nil, nil, 0, []string{"programs: 2   ways: 12   differences: 0   refused by the compiler: 0   too slow: 0\n"}, nil},
-		{"native on Apple silicon", isClang, "darwin/arm64", []string{"TEST_HOST=darwin/arm64"}, nil, 0, []string{"without the way native-checked, which needs the native validator for linux/amd64", "ways: 8   differences: 0"}, nil},
+		{"every way", isGCC, forHost, nil, nil, 0, []string{"programs: 2   ways: 13   differences: 0   refused by the compiler: 0   too slow: 0\n"}, nil},
+		{"native on Apple silicon", isClang, "darwin/arm64", []string{"TEST_HOST=darwin/arm64"}, nil, 0, []string{"without the way native-checked, which needs the native validator for linux/amd64", "ways: 9   differences: 0"}, nil},
 		{"checked native on Apple silicon", isClang, "darwin/arm64", []string{"TEST_HOST=darwin/arm64"}, []string{"-ways", "native native-checked"}, 77, []string{"the way native-checked needs what is not here: the native validator for linux/amd64"}, nil},
 		{"on a Mac", isClang, forOthers, nil, nil, 0, []string{noNative, "without the way native-checked, which", "without the way gcc: gcc is clang here\n",
-			"without the way gcc-release: gcc", "smith.sh: the way gcc-strict: gcc is clang here\n", "programs: 2   ways: 7   differences: 0"}, nil},
-		{"a difference on a Mac", isClang, forOthers, []string{"WRONG=-strict-c"}, nil, 1, []string{"seed 7: different: gcc-strict", "ways: 7   differences: 2   refused by the compiler: 0"},
+			"without the way gcc-release: gcc", "smith.sh: the way gcc-strict: gcc is clang here\n", "programs: 2   ways: 8   differences: 0"}, nil},
+		{"a difference on a Mac", isClang, forOthers, []string{"WRONG=-strict-c"}, nil, 1, []string{"seed 7: different: gcc-strict", "ways: 8   differences: 2   refused by the compiler: 0"},
 			[]string{"clang.exit", "clang.stderr", "clang.stdout", "gcc-strict.exit", "gcc-strict.stderr", "gcc-strict.stdout", "main.vare"}},
 		{"a program that is refused", isGCC, forHost, []string{"REFUSES=-release"}, nil, 1, []string{"seed 8: refused: gcc-release clang-release", "refused by the compiler: 2"},
 			[]string{"clang-release.build", "gcc-release.build", "main.vare", "native.exit", "native.stderr", "native.stdout"}},
