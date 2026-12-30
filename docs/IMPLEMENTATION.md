@@ -2,7 +2,7 @@
 
 This file breaks the milestones of `docs/SPEC.md` §18 into small steps. Each step is one unit of work for one coding agent session. Work goes strictly top to bottom. Every finished step is recorded in `docs/IMPLEMENTED.md`.
 
-**The order is the order of this file, not of the numbers.** After M25 work through M53, M26, M37 to M41, M54 and M55, M42, M56 to M59, M43, M60 to M64, M44 and M45, M27 to M36, M46 to M49, M65 and M50 to M52 (SPEC O41, O51, O52, O53, O54, P72, P73, P74). A step and a milestone kept the number that it had. The Milestone overview has the order and why.
+**The order is the order of this file, not of the numbers.** After M25 work through M53, M26, M37 to M41, M54 and M55, M42, M56 to M59, M43, M60 to M64, M44 and M45, M27 to M36, M46 to M49, M65, M50 to M52 and M66 to M71 (SPEC O41, O51, O52, O53, O54, O56–O58, P72–P77). A step and a milestone kept the number that it had. The Milestone overview has the order and why.
 
 **Who this is for**: coding agents (and humans) implementing Varemara. You don't need to read the whole file; you need the Rules below and the one step you're doing.
 
@@ -138,7 +138,7 @@ A port of one of them means: the same file names (ending in `.vare`), the same n
 
 ## Milestone overview
 
-The rows are in the order of the work. M0 to M25 are in the order of their numbers. Behind them the owner chose the order on 2026-12-12 (`docs/ANSWERS.md` D1, SPEC O41): the fixes that the answers start (M53), the outcomes of the library (M26), the language, the library and the tools (M37 to M45), the evidence (M27 to M33), the other systems (M34 to M36), three more targets (M46 to M49), and the Mac last (M50 to M52). Why the language and the tools come first: a formatter, a language server and dependencies are what somebody misses on the first day; and the evidence is built on the lowered form, so the validator and the checked mode are built once, on the language as it will be. The numbers of the milestones and of the steps did not change, so that an entry of `docs/IMPLEMENTED.md`, a tag and a note in another document still name the same thing. Three steps were added inside a milestone and stand before its last one: 36.9, 41.10 and 41.11.
+The rows are in the order of the work. M0 to M25 are in the order of their numbers. Behind them the owner chose the order on 2026-12-12 (`docs/ANSWERS.md` D1, SPEC O41): the fixes that the answers start (M53), the outcomes of the library (M26), the language, the library and the tools (M37 to M45), the evidence (M27 to M33), the other systems (M34 to M36), three more targets (M46 to M49), and finally the Mac (M50 to M52). M66 to M71 follow those targets and address the three C backend goals approved on 2026-12-30. Why the language and the tools come first: a formatter, a language server and dependencies are what somebody misses on the first day; and the evidence is built on the lowered form, so the validator and the checked mode are built once, on the language as it will be. The numbers of the milestones and of the steps did not change, so that an entry of `docs/IMPLEMENTED.md`, a tag and a note in another document still name the same thing. Three steps were added inside a milestone and stand before its last one: 36.9, 41.10 and 41.11.
 
 On 2026-12-17 the owner added six memory tasks (SPEC §27). Start diagnostics after M41. M42 builds the checker and `vet` in Varemara. Extend that tool after M42, then continue with M43. Existing step numbers and published versions stay fixed. After M43 build route coverage and use it together with the memory tools to audit the library (M60 to M64, SPEC §28). On 2026-12-20 the owner changed the name, the roots and the reports of route coverage (O54, SPEC §28.9): steps 63.5 to 63.9 stand after 63.4, and M60 to M63 are published together after 63.9. Resume at 44.1.
 
@@ -212,6 +212,12 @@ The **Release** column records historical versions and planned bases (SPEC O25 a
 | M50 | macOS (on a Mac) | 50.1–50.4 | v0.17.1 |
 | M51 | Native: macOS (on a Mac) | 51.1–51.5 | v0.18.0 |
 | M52 | iOS (on a Mac) | 52.1–52.5 | v0.19.0 |
+| M66 | Sources and C translation units | 66.1–66.4 | included in M68 |
+| M67 | Readable C11 | 67.1–67.4 | included in M68 |
+| M68 | Independent C projects | 68.1–68.4 | v0.20.0 |
+| M69 | Fast C builds | 69.1–69.5 | v0.21.0 |
+| M70 | Fast release programs | 70.1–70.4 | v0.22.0 |
+| M71 | Checked C projects | 71.1–71.4 | v0.23.0 |
 
 ---
 
@@ -3988,7 +3994,7 @@ The owner asked for these milestones on 2026-12-12 (SPEC O33): Android, macOS an
 3. **A test that cannot run here is skipped with a message** that names what is missing (the NDK, a device in `adb devices`, a Mac, Xcode, a simulator), the step writes the install command to `docs/QUESTIONS.md`, and its entry in `docs/IMPLEMENTED.md` lists what was built and not run. A tool is installed by the agent only under the rule of M27 to M33 (no `sudo`, no licence, under the home directory). Never accept a licence or change a setting of a phone yourself.
 4. **Nothing is signed by an assistant** (SPEC §23, O31): no signing identity, no provisioning profile, no keystore of Android. Where an app has to be signed to run on a phone, the step ends with the app built for the emulator or the simulator, and `docs/QUESTIONS.md` says what the owner does.
 5. **Every existing test stays as it is.** A change of the layer for a new system changes no golden file of Linux.
-6. **The Mac steps (M50 to M52) are worked on a Mac** with Apple's processor and Xcode. A session on another system stops before step 50.1, says so in its report, and does not start a later step.
+6. **The Mac steps (M50 to M52) are worked on a Mac** with Apple's processor and Xcode. While these steps are pending, a session on another system stops before step 50.1 and reports the missing host. Later milestones can start after M52 is integrated.
 7. **The tools and the front end in Varemara are there.** M42 to M45 stand before these milestones since 2026-12-12 (SPEC O41). A step that changes which files belong to a build changes `std/vare/load` with the loader, and a new directive is known to `std/vare/types` too (Conventions). What M40 to M43 built for x86-64 and for Linux alone gets its part for a new processor or system in the steps here that say so (35.3, 36.9).
 
 ## M34: Targets
@@ -4613,5 +4619,347 @@ What a Mac says (macOS 27.2 on arm64, measured on 2026-12-24) of the limits that
 **Goal:** every target of SPEC §23.1 is built and tested as far as a machine can.
 **Read:** SPEC §23, §22.1.
 **Files:** `docs/GUIDE.md`, `docs/AI_GUIDE.md`, `std/README.md`, `docs/SPEC.md` (§19), `docs/RELEASES.md`, `docs/qualification/README.md`, `cmd/varemara/{run,run_test}.go`.
-**Tasks:** the table of §23.1 in the guide with what was tested where (a device, the emulator, the simulator, a Mac), and what was only built; `scripts/evidence.sh` on the Mac with a row for every target; SPEC §19 with what is still open; version `0.19.0`; tags; publish. Then stop: there is no next step, and the report says so.
+**Tasks:** the table of §23.1 in the guide with what was tested where (a device, the emulator, the simulator, a Mac), and what was only built; `scripts/evidence.sh` on the Mac with a row for every target; SPEC §19 with what is still open; version `0.19.0`; tags; publish. This ends the original target plan. The C project work below follows the integrated M52 alpha.
 **Tests:** all tests on the Mac. What a Mac cannot run (Android without a device, Windows, RISC-V, a Linux program) is a row "not done" of `scripts/evidence.sh`, with its reason, and the entry of the step lists those rows.
+
+---
+
+## M66: Sources and C translation units
+
+Start after step 52.5. M66 and M67 are internal milestones included in M68. Work in the order below. Use the same typed and lowered program for both backends. Preserve native output and keep the existing C path available for comparison until step 71.4.
+
+**Checks throughout M66–M71.** Follow rules 9–14. For each changed rule in SPEC §§16 and 22 add focused tests with `// covers:`, regenerate the list with `go run ./cmd/reqtrace list` and remove an `open.tsv` entry only with passing evidence for its backend. Review changed goldens and capture listed proofs under rule 11. Compare observable results with golden output and the native and existing C builds where supported. Exercise warnings as errors, sanitizers and optimized code on the affected fixtures. Record unavailable tools and targets. Keep broad qualification deferred under rule 14.
+
+### 66.1 Measure the existing C backend
+
+**Goal** Establish reproducible comparisons for compilation and execution before changing the writer.
+
+**Read** SPEC §§7.1, 16.1–5, 16.8, 21 and 22.12, plus `docs/VALIDATION.md`.
+
+**Files** `internal/build/timings.go`, `scripts/`, `scripts/README.md`, `testdata/` and a new `docs/C-PERFORMANCE.md`.
+
+**Tasks** Pin the pre-migration compiler commit and fixed inputs. Include a tiny program, `examples/service`, `examples/http` and deterministic CPU, allocation, parsing and cross-package call workloads from `testdata/bench/` or new fixtures. Freeze the runtime workload list and inputs before timing. Use a prebuilt compiler. Measure a cold build with an empty private object cache, an unchanged warm build, one private body edit, one shared header change and a clean release. Drive the header change by editing a shared Varemara type. Time generated binaries separately on fixed inputs with verified outputs. Record wall time, generation, compilation, link, object counts, peak memory for the process tree, binary size and runtime. Include standalone CMake builds from M68.
+
+**Tests** Check the measurement parser, cache resets, edit isolation, bad outputs and failed runs. Hold hardware, compiler versions, target, flags, job budget and inputs fixed. Interleave at least seven measured pairs after warm-up, report medians and dispersion, and rerun inconclusive comparisons on an idle host. Time competing runs serially to avoid contention. Keep raw samples and benchmark versions with the report. Steps 69.5 and 70.4 set provisional budgets before measurement. Record any proposed change and its reason under rule 9.
+
+**Proof** `66.1-baseline.txt` records the pinned reference and a complete baseline table including build and runtime measurements.
+
+### 66.2 Give every selected source a stable output path
+
+**Goal** Derive a deterministic file list from the package loader, including a file with no reachable code.
+
+**Read** SPEC §§6, 15, 16.2, 16.8, 21, 25.5 and 25.7.
+
+**Files** `internal/build/`, `internal/source/`, `internal/lower/`, `internal/cgen/`.
+
+**Tasks** Carry the selected source list and original identities separately from reachable functions. Implement the paths of §16.8, reserve support names, and define escaping and collision handling. Keep build roots, temporary names and traversal order out of identities. Map user-supplied C files separately from generated ones.
+
+**Tests** Compare complete path lists for ordinary and test builds, build constraints, platform suffixes, same basenames, local replacements, case collisions, non-ASCII names and type-only files. Reject traversal and conflicting destinations. Repeat from a different root with shuffled inputs.
+
+### 66.3 Assign each definition to one file
+
+**Goal** Give every reachable definition a unique owner while preserving the program's order of effects.
+
+**Read** SPEC §§5.3, 6, 9, 14, 16.5–6, 16.8, 21 and 24.6.
+
+**Files** `internal/lower/`, `internal/cgen/`, `testdata/run/`.
+
+**Tasks** Map declarations, generic instances, methods, function literals, constant data and compiler-created helpers back to an owning unit. Plan the startup sequence, runtime tables, type identities, exported symbols and cross-unit references. Check the plan for missing and duplicate definitions before writing files.
+
+**Tests** Exercise a generic called from two packages, shared globals and their addresses, closures, reflection, initialization with side effects, `init` across files, dead code and duplicate symbols. Compare initialization traces and symbol ownership under reordered discovery.
+
+### 66.4 Derive the headers from actual uses
+
+**Goal** Share declarations without copying the entire program's type table into each unit.
+
+**Read** SPEC §§5, 14, 16.5, 16.8, 21 and 22.11.
+
+**Files** `internal/cgen/` and its `testdata/`.
+
+**Tasks** Compute which declarations need complete types. Emit forward declarations and guarded public and private headers in dependency order. Separate file-local declarations, cross-unit symbols and the existing external library ABI. Keep runtime layouts and the declarations for foreign functions consistent.
+
+**Tests** Compile each header alone, twice and in varying include orders. Cover mutually recursive pointers, by-value dependencies, arrays, function pointers, vectors, multi-result signatures and opaque foreign types. A private implementation edit must leave unrelated headers byte-identical.
+
+---
+
+## M67: Readable C11
+
+### 67.1 Keep source names and format the generated C
+
+**Goal** Make functions and data easy to locate and review in a diff.
+
+**Read** SPEC §§5, 6, 14, 16.5, 16.8 and 21.
+
+**Files** `internal/cgen/`, `internal/cgen/testdata/`.
+
+**Tasks** Add a scoped C writer for declarations, expressions and blocks. Preserve source identifiers where valid and existing linker names everywhere. Give generated values names based on their role, with function-local disambiguation. Group prototypes, data and functions predictably.
+
+**Tests** Read small paired source and C goldens for shadowing, keywords, unnamed results, imports with the same basename and generic names. Check an unrelated edit does not rename locals or reformat other files. Compile the examples with warnings as errors.
+
+### 67.2 Express control flow and values directly
+
+**Goal** Remove avoidable temporaries, casts and jumps while preserving evaluation order.
+
+**Read** SPEC §§7–11, 16.5, 16.8, 21 and 22.6.
+
+**Files** `internal/cgen/func.go`, `internal/cgen/`, `internal/rewrite/`, `docs/qualification/REWRITES.md` and `testdata/run/`.
+
+**Tasks** Recover structured branches and loops from known lowered shapes. Use explicit sequencing when C could evaluate operands in a different order. Preserve checks, lifetimes, context copies, cleanup and nonlocal exits. Keep a direct rendering of unrecognized flow. Register and prove any new semantic rewrite under §22.6.
+
+**Tests** Review goldens for loops with `continue`, nested switches, jumps, short circuits, arithmetic conversions and value returns. Compare traces for side-effecting arguments, aliasing, panics, `defer`, `cant`, `grows` and routes under plain, sanitized and optimized C.
+
+### 67.3 Preserve comments and source positions
+
+**Goal** Support both maintainers reading C and users debugging Varemara.
+
+**Read** SPEC §§4, 16.5, 16.8, 21 and 25.5.
+
+**Files** `internal/source/`, `internal/parser/`, `internal/lower/`, `internal/cgen/` and `internal/build/debug_test.go`.
+
+**Tasks** Carry comment associations and origin spans through lowering without changing native semantics. Emit safe comments, a relative file and span map and optional line directives. Coalesce redundant directives only when the line and filename stay correct.
+
+**Tests** Read both forms of the same golden. Include comments with `*/`, trailing backslashes, directives, quotes, Unicode and repeated generic instantiations. Exercise a compiler diagnostic, a debugger location and a sanitizer report, then compare output from relocated roots.
+
+### 67.4 Compile and link the per-source files together
+
+**Goal** Demonstrate separate compilation end to end before exposing a command.
+
+**Read** SPEC §§6, 12, 14, 16.5–6, 16.8 and 21.
+
+**Files** `internal/cgen/`, `internal/build/`, `internal/testutil/` and `testdata/run/`.
+
+**Tasks** Emit one translation unit per selected source. Emit named support units for synthesized work only. Build units independently using an internal test path. Link in stable order. Keep the legacy writer available for differential testing.
+
+**Tests** Assert a bijection between selected sources and translated units. Inspect the files for misplaced bodies, duplicate definitions, textual inclusion and accidental global headers. Build and run a multi-package fixture with generics, threads, C interop and initialization. Exercise a type-only unit and reordered link inputs.
+
+**Proof** `67.4-units.txt` shows a small multi-file input, its complete generated files, separate compilation commands and matching output.
+
+---
+
+## M68: Independent C projects
+
+### 68.1 Collect the complete source tree
+
+**Goal** Make all program-specific inputs available after the export leaves the checkout.
+
+**Read** SPEC §§13–14, 16.5–8, 17.1, 21, 23 and 25.7, plus `NOTICE`.
+
+**Files** `internal/build/`, `internal/asm/`, `internal/cgen/`, `std/`, `NOTICE`, `third_party/` and `testdata/`.
+
+**Tasks** Collect the selected runtime, standard library, dependencies, foreign adapters, local C and headers, embedded data and notices. Handle nested local includes. Provide editable target-assembler source or a tested source fallback for required assembly. Keep project files separate from documented system and external library prerequisites. Make required support and notice text available to an installed compiler. Report unsupported inputs at their origins.
+
+**Tests** Export from an installed compiler with a local dependency, a nested include, a foreign call, assembly and embedded data. Compare results with the original build. Check notices, missing inputs and collisions. Inspect the tree for absolute checkout references, precompiled objects and missing sources.
+
+### 68.2 Write a relocatable build recipe
+
+**Goal** Build the project with ordinary C tools and no Varemara-specific build step.
+
+**Read** SPEC §§13–14, 16.1, 16.5, 16.8, 21, 22.12 and 23.1.
+
+**Files** `internal/build/` and project goldens under `internal/build/testdata/`.
+
+**Tasks** Write `sources.json`, `CMakeLists.txt` and a short build README. Derive a single per-unit flag and link policy usable by CMake and the compiler driver. Cover executable and library outputs, public headers, target features, baseline CPU checks, thread flags, protected optimization settings and system dependencies. Use relative inputs and quote paths for each output format. Select target SDK and library locations at configure time. Require no dependency downloads or separate generator at build time.
+
+**Tests** Read a minimal complete project golden. Configure and build in paths with spaces, move the source tree and configure again. Check flags per unit against §16.5 and test missing SDKs, libraries and headers. Link an external C caller to an exported library and compare the ABI and results.
+
+### 68.3 Add the transpile command
+
+**Goal** Let a user export an editable project safely with `varemara transpile -o out .`.
+
+**Read** SPEC §§16.1–3, 16.8, 21, 23.1 and 25.7.
+
+**Files** `cmd/varemara/`, `internal/build/` and CLI tests.
+
+**Tasks** Add help, target and module selection, `-lib`, `-line` and applicable C build options. Document the accepted combinations and reject execution, native-only options and unsupported modes. Generate into a temporary sibling and publish only a complete tree. Protect source directories, existing edits and symlink destinations. Make `-keep` and `transpile` distinct in help.
+
+**Tests** Cover help, default directory, explicit target, library and line mapping. Exercise missing output, invalid flags, nonempty destinations, path escapes, a destination created during export, write failures and interruption. Verify cleanup and that a second export cannot replace edits.
+
+### 68.4 Prove independence and publish the export feature
+
+**Goal** Show a maintainer can keep working on the exported project after removing the Varemara toolchain.
+
+**Read** SPEC §§7.1, 16.8, 18, 21 and 23, and rule 14.
+
+**Files** `internal/e2e/`, `testdata/`, `scripts/`, `README.md`, `docs/{GUIDE,AI_GUIDE,RELEASES}.md`, `cmd/varemara/` and `cmd/varecheck/`.
+
+**Tasks** Add an isolated build fixture that receives only the exported directory, documented build tools, SDK and external libraries. Keep the checkout, Go, Varemara, caches and network unavailable to that build. Document export, build, edit and rebuild. State platform limits and the current migration stage. Prepare the 0.20.0 alpha including M66 and M67.
+
+**Tests** Move the project, configure and build offline, then compare stdout, stderr, status and library calls with the original. Edit a C function, rebuild and verify the new result without re-export. Exercise a small app, a standard-library-heavy app and a library. Record the tools and targets actually run.
+
+**Proof** `68.4-standalone.txt` shows the small fixture's inventory, isolated tool list, clean build, original result, C edit and changed result.
+
+---
+
+## M69: Fast C builds
+
+### 69.1 Use one generation pass for compiler builds
+
+**Goal** Compile the same units that the driver retains for inspection.
+
+**Read** SPEC §§14, 16.1–3, 16.5, 16.8, 21, 22.9, 22.12 and 25.5.
+
+**Files** `internal/build/{build,cc,cfiles,glue,manifest,stackusage,timings}.go`, `internal/cgen/` and `internal/testutil/`.
+
+**Tasks** Consume the plan of M66 and the policy of M68 directly, without invoking CMake. Assign stable paths to generated, foreign and support sources and their objects. Use one emission for compilation and `-keep`. Carry per-file identity into debug information, manifests and stack reports. For stack reports collect the frame sizes for every unit, rebuilding any cached object whose frame sizes are missing. Keep the new path internal until 69.5.
+
+**Tests** Count generator invocations. Compare every kept source and header with the bytes consumed by the C compiler. Verify filenames, diagnostic positions, link order, library exports, same-basename objects, cross-unit stack limits and clean failure with several units.
+
+### 69.2 Bound concurrent C compilations
+
+**Goal** Reduce wall time on multicore machines without exceeding the caller's resource budget.
+
+**Read** SPEC §§16.1–2, 16.8, 21 and 22.12, plus the scheduling section of `docs/VALIDATION.md`.
+
+**Files** `cmd/varemara/`, `internal/build/`, `internal/testutil/` and the validation worker integration in `scripts/`.
+
+**Tasks** Add `-j N` for C builds. Use a bounded queue with a CPU and memory budget shared with surrounding test jobs when present. Limit queued work, respect cancellation and reap subprocesses. Retain deterministic reporting and link ordering without holding all output in memory.
+
+**Tests** Instrument concurrent workers and peak memory. Compare one job, several jobs, a low memory budget and nested validation jobs. Test invalid bounds, multiple failures, a stalled compiler and cancellation. Check deterministic diagnostics and artifacts and absence of surviving jobs.
+
+### 69.3 Reuse unchanged C objects across builds
+
+**Goal** Avoid recompiling unchanged application, runtime and library files, including across programs when their inputs match.
+
+**Read** SPEC §§16.1–2, 16.5, 16.8, 21, 22.4 and 22.12.
+
+**Files** `internal/build/{cache,cc,cfiles}.go`, `internal/build/` and `cmd/varemara/`.
+
+**Tasks** Introduce a versioned object cache. Include the actual toolchain, ABI, target, flags, relevant environment, sysroot and transitive headers in reuse decisions. Track include search order, missing earlier candidates and generated headers. Bypass reuse for untracked dependencies or nondeterministic inputs. Verify integrity, publish atomically and honor cache modes, cleanup and expiry. Keep this independent of the development validation cache.
+
+**Tests** Check true hits and misses across cold and warm invocations, changed compilers, SDKs, include order, newly shadowed headers, environment, CPU options, sanitizers and build modes. Exercise concurrent writers, corruption, interruption, a read-only cache, local cleanup and checked and uncached builds.
+
+### 69.4 Limit invalidation and expose build costs
+
+**Goal** Reuse unrelated objects after an edit to one private function.
+
+**Read** SPEC §§16.2, 16.8, 21 and 22.12 and step 66.1.
+
+**Files** `internal/build/`, `internal/cgen/`, `cmd/varemara/` and `docs/C-PERFORMANCE.md`.
+
+**Tasks** Remove incidental global numbering and unstable header content from cache inputs. Key the link on actual objects, libraries and ordered flags. Report generation, lookup, compilation and linking wall times and unit counts under `-timings`. Track cold, warm and edit costs in the benchmark driver.
+
+**Tests** A warm build invokes no C compilation for reusable inputs. A private body edit with unchanged interface and dependencies rebuilds only its unit. A type layout change rebuilds its transitive consumers. Check added and deleted sources, link-only changes and a second application sharing `std`. Compare each incremental result with a clean build.
+
+### 69.5 Switch ordinary C builds after measurement
+
+**Goal** Make the per-source layout the default for ordinary C builds, runs, tests and sanitizers.
+
+**Read** SPEC §§7.1, 15, 16.8, 18, 21, 23 and 25.5, steps 66.1 and 69.4 and rule 14.
+
+**Files** `internal/build/`, `internal/e2e/`, `cmd/varemara/`, `cmd/varecheck/`, `docs/{GUIDE,AI_GUIDE,C-PERFORMANCE,RELEASES}.md`.
+
+**Tasks** Compare the ordinary C path against the pinned baseline. Proposed limits for the median end-to-end development builds of each of `examples/service` and `examples/http` are 90% of baseline cold time, 25% of baseline unchanged time and 50% of baseline private-edit time. Keep tiny-program cold cost within 100 ms of baseline and stay within the worker memory budget. Investigate missed limits and repeat comparisons before switching. Publish the measurements, document flags and prepare the 0.21.0 alpha. Keep release, strict and checked modes on their existing paths.
+
+**Tests** Run the focused comparison on fixed inputs with caching enabled and disabled. Exercise `build`, `run`, `test`, `-lib`, `-keep` and both sanitizer modes on applicable fixtures. Verify the native default and remaining legacy modes are unchanged.
+
+**Proof** `69.5-builds.txt` records tool versions, budgets, medians, variability, peak memory, unit counts and clean versus incremental output comparisons.
+
+---
+
+## M70: Fast release programs
+
+### 70.1 Build optimized units with the right flags
+
+**Goal** Give release builds the multi-file layout while retaining each unit's compilation constraints.
+
+**Read** SPEC §§5.4, 7.1, 16.5, 16.8, 21, 22.9 and 23.
+
+**Files** `internal/build/`, `internal/cgen/` and `internal/e2e/`.
+
+**Tasks** Use the policy from 68.2 on the internal release path and in exported projects. Classify generated helpers by the restrictions of their callers. Keep ordinary release code at `-O2` and the §16.5 exceptions intact. Preserve the baseline CPU probe, supported compiler workarounds, ABI, SIMD dispatch and stack reporting across objects.
+
+**Tests** Capture the actual compile and link arguments for mixed workloads. Compare scalar and vector results, CPU selection, checked arithmetic, floating-point edge cases, CRC and representative library outputs. Ensure the driver and CMake agree on the flags that affect semantics.
+
+### 70.2 Add optional link-time optimization
+
+**Goal** Offer cross-file optimization where the target compiler and linker support it.
+
+**Read** SPEC §§13–14, 16.1, 16.5, 16.8, 21, 22.4 and 22.9.
+
+**Files** `cmd/varemara/`, `internal/build/`, CMake writer and cache tests.
+
+**Tasks** Add `-release -lto` to the C path and export. Probe compilation and final linking for the target. Exclude restricted objects, including `std/crypto` and baseline feature detection, from optimization across units. Account for linker, plugin, flags and memory in caching and scheduling. Reject unsupported modes before building the program.
+
+**Tests** Compare on and off for a hot cross-file call, an exported library and a mixed eligible and excluded build. Check failure diagnostics for missing support, incompatible requested options, checked mode and unavailable stack information. Verify cache separation and preserved exported symbols.
+
+### 70.3 Tune measured runtime costs
+
+**Goal** Recover cross-unit performance without making the source tree harder to maintain.
+
+**Read** SPEC §§7.1, 16.5, 16.8, 21 and 22.6 and the baseline from 66.1.
+
+**Files** `internal/cgen/`, `internal/build/`, `internal/rewrite/`, `docs/qualification/REWRITES.md` and `docs/C-PERFORMANCE.md`.
+
+**Tasks** Profile the fixed workloads first. Investigate call overhead, aggregate copies, aliasing barriers and missed optimizations. Restrict changes to demonstrated costs. Keep source function bodies in their owning units and one address for each function value. Record effects on clean and incremental build time, peak memory, runtime and size for each candidate. Prove any new rewrite before retaining it.
+
+**Tests** Add a focused correctness case for each change. Compare results with the unmodified path, both C compilers where available and native builds. Include function pointers, indirect calls, module boundaries and the readability goldens. Remove changes without reproducible benefit.
+
+### 70.4 Switch release builds after measurement
+
+**Goal** Demonstrate faster execution and preserve development build gains independently.
+
+**Read** SPEC §§7.1, 16.8, 18, 21 and 23, steps 66.1 and 69.5 and rule 14.
+
+**Files** `internal/build/`, `internal/e2e/`, `cmd/varemara/`, `cmd/varecheck/`, `docs/{GUIDE,AI_GUIDE,C-PERFORMANCE,RELEASES}.md`.
+
+**Tasks** Compare default releases against the pinned optimized baseline. Proposed budgets are a geometric mean of median runtime ratios at most 0.95 across the fixed runtime workloads, no workload above 1.05 and a clean release build time at most 1.10 times baseline for each large fixture. Report optional LTO separately. Rerun the development budgets, record size and memory and resolve missed budgets before switching. Prepare the 0.22.0 alpha. Keep strict and checked modes on the existing path.
+
+**Tests** Validate outputs before timing, check the comparison tool on synthetic passes, regressions and missing samples, and repeat the focused matrix in compiler builds and exported C projects. Compare within each target and toolchain separately. An optional optimization cannot stand in for the default.
+
+**Proof** `70.4-release.txt` records the paired measurements, correctness results, ratios and resource costs with default options and with LTO where supported.
+
+---
+
+## M71: Checked C projects
+
+### 71.1 Enforce strict C across unit boundaries
+
+**Goal** Preserve the strict C subset and its documented exceptions in a multi-file program.
+
+**Read** SPEC §§14, 16.5, 16.8, 21, 22.4 and 22.11, and `docs/qualification/SHAPES-c.md`.
+
+**Files** `internal/cgen/`, `internal/build/`, `docs/qualification/` and strict C fixtures.
+
+**Tasks** Apply every rule of §22.11 to all generated sources and headers. Check declarations, initialization, visibility, prototypes and representations across the link. Retain the agreed handling of foreign names and approved exceptions. Enable strict builds on the new path only after comparison.
+
+**Tests** Compile focused fixtures with the complete strict flags on applicable toolchains. Include a shared global, a static helper, a foreign declaration seen by two packages, recursive types and data-only units. Test a conflicting prototype, a duplicate definition and missing declarations.
+
+### 71.2 Teach the independent validator about C projects
+
+**Goal** Let `varecheck` establish that the generated units together implement the lowered program.
+
+**Read** SPEC §§16.8, 21, 22.2, 22.4–5 and 22.11, plus `docs/qualification/{LOWERED,SHAPES-c}.md`.
+
+**Files** `docs/qualification/{LOWERED,SHAPES-c}.md`, `check/{lowered,c,faults,testbuild}/` and `cmd/varecheck/`.
+
+**Tasks** Specify a versioned inventory, ownership and include rules, allowed headers, helper texts, source shapes and linkage. Derive expected definitions from the lowered input. Implement separate readers in `check/` without importing compiler code. Resolve cross-unit references, count each definition once and check initialization, data, entry points and calls. Retain the previous protocol until both sides change together.
+
+**Tests** Use independent fixtures and deliberate faults in headers, helper text, data, include order, inventories, flags, symbols and calls between files. Reject missing, repeated and unexpected units even when the remaining files compile. Keep the validator import boundary test passing.
+
+### 71.3 Validate the exact inputs of checked builds
+
+**Goal** Tie the validation result to the C inputs actually compiled.
+
+**Read** SPEC §§16.8, 21, 22.4–5, 22.9, 22.11–12 and step 71.2.
+
+**Files** `internal/lower/`, `internal/cgen/checked*.go`, `internal/build/`, `cmd/{varemara,varecheck}/` and `check/testbuild/`.
+
+**Tasks** Write and reread the agreed lowered representation and ordered project inventory. Generate only documented checked shapes. Bind validation and compilation to the same immutable input set. Verify version and contents, disable reuse and LTO, retain the checked mode's diagnostics and delete stale outputs after failure. List user C and assembly separately at the existing evidence boundary. Switch checked builds only when the new protocol succeeds.
+
+**Tests** Compare bytes and ordered paths at the validator and compiler. Change a header or unit between stages, inject a stale result and use a wrong validator version. Each must fail closed. Exercise checked releases, sanitizers, `-keep`, threads and supported targets. Verify no object hit, fallback or stale executable.
+
+**Proof** `71.3-checked.txt` shows an accepted multi-file build, a rejected changed input and the absence of an output after failure.
+
+### 71.4 Complete the migration and retire the legacy writer
+
+**Goal** Use one project layout for every C build and document the remaining evidence limits.
+
+**Read** SPEC §§16, 18, 21, 22.1–5, 22.9, 22.11–14, 23 and 25.5, plus rule 14.
+
+**Files** `internal/{build,cgen,e2e,testutil}/`, `check/`, `cmd/`, `scripts/`, `docs/qualification/`, `README.md` and `docs/{SPEC,GUIDE,AI_GUIDE,VALIDATION,C-PERFORMANCE,RELEASES}.md`.
+
+**Tasks** Verify per-file manifests, debug paths, stack accounting and target packaging. Migrate remaining scripts, fixtures and evidence consumers that assume `program.c`, `crypto.c` or one stack report. Retire the old writer and transition protocol only after all modes use the inventory. Preserve historical proofs and requirement identifiers. Update help, examples, migration notes and platform status. Prepare the 0.23.0 alpha under rule 14.
+
+**Tests** Compare two roots, job counts, cache states and file discovery orders. Check identical generated project bytes and manifests, correct stack reports, unchanged native builds and output parity on a focused set of host and cross-target programs and libraries. Recheck the offline edit and rebuild and both performance reports. List pending targets and deferred full checks explicitly.
+
+**Proof** `71.4-project.txt` records matching inventories and per-file hashes for the relocated builds and the actual target and mode coverage. Follow rule 14 and the owner's stopping point before any further qualification or release.

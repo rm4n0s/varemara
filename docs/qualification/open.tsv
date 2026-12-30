@@ -2293,3 +2293,27 @@ VR-3163	native-arm64	the rule is about the checked mode, which the native backen
 VR-3247	native-arm64	the numbers of the functions of C are for glibc on x86-64 (SPEC §22.9)
 VR-3265	native-arm64	the test is for this machine (internal/build/debug_test.go); the names of the files are made before the backend
 VR-3416	native-riscv64	needs a C compiler for RISC-V: TestRISCV64Unit and TestLibrariesRISCV64 run with VAREMARA_CC_RISCV64
+VR-3479	front	planned in step 68.3 of the C project migration, implementation and tests pending
+VR-3480	front	planned in step 69.2 of the C project migration, implementation and tests pending
+VR-3481	front	planned in step 70.2 of the C project migration, implementation and tests pending
+VR-3482	c	planned in step 66.2 of the C project migration, implementation and tests pending
+VR-3483	c	planned in step 66.2 of the C project migration, implementation and tests pending
+VR-3484	c	planned in step 66.3 of the C project migration, implementation and tests pending
+VR-3485	c	planned in step 67.4 of the C project migration, implementation and tests pending
+VR-3486	c	planned in step 66.4 of the C project migration, implementation and tests pending
+VR-3487	c	planned in step 67.1 of the C project migration, implementation and tests pending
+VR-3488	c	planned in step 67.2 of the C project migration, implementation and tests pending
+VR-3489	c	planned in step 67.3 of the C project migration, implementation and tests pending
+VR-3490	front	planned in step 68.3 of the C project migration, implementation and tests pending
+VR-3491	c	planned in step 68.1 of the C project migration, implementation and tests pending
+VR-3492	c	planned in step 68.2 of the C project migration, implementation and tests pending
+VR-3493	c	planned in step 68.4 of the C project migration, implementation and tests pending
+VR-3494	c	planned in step 69.1 of the C project migration, implementation and tests pending
+VR-3495	front	planned in step 69.2 of the C project migration, implementation and tests pending
+VR-3496	c	planned in step 69.3 of the C project migration, implementation and tests pending
+VR-3497	c	planned in step 69.4 of the C project migration, implementation and tests pending
+VR-3498	c	planned in step 68.2 of the C project migration, implementation and tests pending
+VR-3499	c	planned in step 70.2 of the C project migration, implementation and tests pending
+VR-3500	front	planned in step 70.4 of the C project migration, implementation and tests pending
+VR-3501	c	planned in step 71.3 of the C project migration, implementation and tests pending
+VR-3502	c	planned in step 71.4 of the C project migration, implementation and tests pending

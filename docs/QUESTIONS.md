@@ -9237,3 +9237,25 @@ simctl spawn did not preserve the package directory. The x509 tests lost their r
 Use an unsigned simulator build of a temporary project with its own bundle identifier. Only a launch with the screen test argument changes the input automatically and exits. An ordinary launch lets the user edit the setting. On a physical phone the owner chooses a team and unique identifier in Xcode and runs the app there. The repository and simulator script need no signing identity.
 
 **Owner's answer (2026-12-30).** Keep automated simulator builds unsigned. The owner signs the app in Xcode only when running it on a physical device.
+
+## 2501. How should the C project be exported? (2026-12-30, steps 66.2 and 68.1–68.4)
+
+**Owner's decision** One readable C file for every selected `.vare` file and a complete project that can be maintained without Varemara (SPEC O56–O57).
+
+**Chosen meanwhile** Use `varemara transpile -o out .` with `main/`, `std/`, `deps/` and `support/`, explicit CMake inputs, a source map and a README. Keep Varemara line directives optional for export and preserve them for ordinary compiler builds. Refuse a nonempty destination to protect a maintainer's changes. CMake can describe per-file flags, libraries and target SDKs without a Varemara build step.
+
+**If changed** Adjust the paths, command or build recipe in §16.8 and M66–M68. Keep the offline edit and rebuild test for any choice of build system.
+
+## 2502. What improvement is enough to switch the C backend? (2026-12-30, steps 66.1, 69.5 and 70.4)
+
+**Owner's decision** Optimize compilation and execution (SPEC O58). The numerical budgets below are proposals.
+
+**Chosen meanwhile** Compare each toolchain with the pinned pre-migration backend on the same host. For both large apps aim to cut cold development time by 10%, unchanged builds by 75% and private edits by 50%. Limit additional cold time on the tiny case to 100 ms. Aim to cut the geometric mean of runtime ratios by 5% with at most a 5% slowdown on any workload and 10% extra clean release build time. Keep LTO optional. This separates throughput from edit latency and makes a slower individual workload visible.
+
+**If changed** Update steps 66.1, 69.5 and 70.4 together. Preserve the reference samples, disclose the changed criteria and repeat comparisons on the same workloads before switching defaults.
+
+## 2503. When should the new C layout become the default? (2026-12-30, steps 67.4–71.4)
+
+**Chosen meanwhile** Prepare the writer internally in M66 and M67, then expose standalone export in M68. Switch ordinary builds in M69, releases in M70 and strict and checked builds in M71. Use the planned bases 0.20 through 0.23 under rule 14. The existing checked path can continue validating the actual compiler input while the independent validator gains multi-file support.
+
+**If changed** Update the order and version tables in §18 and the implementation guide. Each mode still needs its own parity checks before it switches, and the checked mode needs a matching validator.
