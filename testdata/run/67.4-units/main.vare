@@ -1,0 +1,17 @@
+// covers: VR-0474 VR-0476
+package main
+
+import (
+	"sync"
+
+	"example.org/separate/mathx"
+)
+
+//vare:extern increase
+func increase(value int) int
+
+func main() {
+	var group sync.WaitGroup
+	group.Go(func() { println(increase(mathx.Twice(start))) })
+	group.Wait()
+}

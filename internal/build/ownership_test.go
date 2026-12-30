@@ -12,9 +12,14 @@ import (
 
 func projectInputs(t *testing.T, dir string) (*lower.Program, []cgen.Unit, map[*lower.Global]source.Pos, cgen.Options) {
 	t.Helper()
+	return projectInputsFor(t, dir, "darwin/arm64")
+}
+
+func projectInputsFor(t *testing.T, dir, target string) (*lower.Program, []cgen.Unit, map[*lower.Global]source.Pos, cgen.Options) {
+	t.Helper()
 	set := source.NewSet()
 	var diags source.Diagnostics
-	config := Config{Target: "darwin/arm64"}
+	config := Config{Target: target}
 	pkgs, err := config.LoadProgram(dir, set, &diags)
 	if err != nil || diags.Len() != 0 {
 		t.Fatalf("%v %s", err, diagnostics(t, set, &diags))
@@ -28,11 +33,11 @@ func projectInputs(t *testing.T, dir string) (*lower.Program, []cgen.Unit, map[*
 		list = append(list, lower.Package{Path: pkg.Path, Result: pkg.Result, Assembled: pkg.Assembled()})
 	}
 	positions := map[*lower.Global]source.Pos{}
-	prog, err := lower.Lower(list, set, &diags, lower.Options{Debug: true, GlobalPositions: positions, Arch: "arm64", Files: fileNames(pkgs, set)})
+	prog, err := lower.Lower(list, set, &diags, lower.Options{Debug: true, GlobalPositions: positions, Arch: config.target(false).Processor, Files: fileNames(pkgs, set)})
 	if err != nil || diags.Len() != 0 {
 		t.Fatalf("%v %s", err, diagnostics(t, set, &diags))
 	}
-	return prog, units, positions, cgen.Options{Main: true, Set: set, SymbolPrefix: "_"}
+	return prog, units, positions, cgen.Options{Main: true, Set: set, SymbolPrefix: symbolPrefix(config.target(false))}
 }
 
 // covers c: VR-3484

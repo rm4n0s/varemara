@@ -106,7 +106,7 @@ func (p *Project) Headers() map[string]string {
 		return headers[name]
 	}
 	for _, u := range p.Units {
-		if u.Foreign != "" {
+		if u.Foreign != "" || u.Path == threadUnit {
 			continue
 		}
 		get(packageHeader(u.Path))
@@ -114,10 +114,22 @@ func (p *Project) Headers() map[string]string {
 		for t := range p.bodyTypes[u.Path] {
 			h.need(g, t, true)
 		}
+		if p.checks[u.Path] {
+			h.need(g, g.words.ContextType, false)
+		}
 		if u.Path == entryUnit {
+			for _, f := range g.prog.Funcs {
+				if f.Extern == lower.ReflectCallExtern {
+					h.need(g, g.frameStruct(f), true)
+				}
+			}
 			h.need(g, g.words.ContextType, true)
 			for _, shape := range g.prog.CallShapes {
 				h.need(g, shape, true)
+				h.need(g, shape.Result, true)
+				for _, param := range shape.Params {
+					h.need(g, param, true)
+				}
 			}
 		}
 		for ref := range p.uses[u.Path] {

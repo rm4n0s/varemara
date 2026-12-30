@@ -1,0 +1,4 @@
+package pair
+
+// Double adds a number to itself.
+func Double(x int64) int64 { return x + x }

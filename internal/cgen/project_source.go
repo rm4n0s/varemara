@@ -117,6 +117,9 @@ func (p *Project) Source(file string) string {
 // Render writes a source unit and its line map. With lines the compiler
 // and debugger see module-relative file names through C line directives.
 func (p *Project) Render(file string, lines bool) (string, []Span) {
+	if file == threadUnit {
+		return strings.Replace(Threads, "Written by the Varemara compiler. Do not edit.", "Thread support for this project.", 1), nil
+	}
 	m := &sourceMap{seen: map[int]bool{}, printed: map[int]bool{}}
 	for _, u := range p.Units {
 		if u.Path == file {
@@ -159,6 +162,14 @@ func (p *Project) Render(file string, lines bool) (string, []Span) {
 		slices.SortStableFunc(unit.Globals, func(a, b *lower.Global) int { return cmp.Compare(p.positions[a], p.positions[b]) })
 		w.prog = &unit
 		w.printf("#include <%s>\n", privateHeader(file))
+		if file == entryUnit {
+			w.prog = p.g.prog
+			w.projectEntry()
+			return
+		}
+		if p.checks[file] {
+			w.printf("\n%s;\n", panicPrototype)
+		}
 		first := true
 		for _, f := range unit.Funcs {
 			if !p.external[f] {
@@ -189,4 +200,24 @@ func (p *Project) Render(file string, lines bool) (string, []Span) {
 		}
 	})
 	return text, m.spans
+}
+
+const panicPrototype = "_Noreturn void vr_panic(vr_ctx *ctx, int32_t kind, int64_t a, int64_t b, int64_t c)"
+
+// projectEntry defines each runtime adapter once. The declaration of an
+// adapter used by a Varemara function lives with the other imports of that file.
+func (g *generator) projectEntry() {
+	if g.prog.Check != nil && len(g.project.checks) > 0 {
+		g.printf("\n%s {\n    %s(ctx, kind, a, b, c);\n    __builtin_trap();\n}\n", panicPrototype, g.symbols[g.prog.Check])
+	}
+	for _, f := range g.prog.Funcs {
+		if f.Extern == lower.ReflectCallExtern {
+			g.reflectCall(f)
+		}
+	}
+	g.asanHooks()
+	if g.main {
+		g.thread()
+		g.start()
+	}
 }

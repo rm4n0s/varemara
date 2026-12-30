@@ -7598,3 +7598,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** 13 quick checks passed, with four Linux-hosted debug cases and eight inapplicable void-return cases skipped. Focused race tests passed including the debugger. GNU GCC unavailable. Full validation deferred under rule 14.
 - **Proof:** None.
 - **Deviations and follow-ups:** Reuse the source positions already carried through lowering, keeping the native path unchanged. M68.2 will serialize the span map.
+
+## 67.4 Compile and link the per-source files together
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-67.4-c-units
+- **Summary:** Complete the internal per-source writer with the runtime entry, reflection, checks, thread and sanitizer support. Compile separate objects and link them in both orders.
+- **Main files:** `internal/cgen/project*.go`, `internal/build/units_test.go`, `internal/cgen/testdata/pair/` and `testdata/run/67.4-units/`.
+- **Tests:** Check one C unit per selected source, initialization, generics, reflection, threads, C interop and an empty type unit. Compare the library fragment with the previous writer. No library cases ported.
+- **Checks:** 15 quick checks passed including native, Clang and Clang sanitizers. Eight inapplicable void-return cases skipped. Focused race tests and the driver TSan fixture passed on Apple silicon. GNU GCC unavailable. Affected plan covered 1,038 checks. Full validation deferred under rule 14.
+- **Proof:** `docs/implemented-proofs/67.4-units.txt`, read. Apple Clang compiled both files and the caller separately. Both link orders and the legacy writer produced 42.
+- **Deviations and follow-ups:** M67 ships with M66 in M68. No default driver change.

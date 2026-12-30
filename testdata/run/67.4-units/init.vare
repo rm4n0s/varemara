@@ -1,0 +1,10 @@
+package main
+
+import "example.org/separate/mathx"
+
+var start int
+
+func init() {
+	start = mathx.Twice(10)
+	println("start", start)
+}

@@ -12,6 +12,7 @@ import (
 )
 
 const (
+	threadUnit   = "support/threads.c"
 	entryUnit    = "support/entry.c"
 	metadataUnit = "support/metadata.c"
 	helpersUnit  = "support/helpers.c"
@@ -21,6 +22,7 @@ const (
 // All lookups use lowered identities. C spelling alone cannot distinguish
 // aliases, generic instances or two declarations of the same external name.
 type Project struct {
+	checks      map[string]bool
 	positions   map[*lower.Global]source.Pos
 	occurrences map[*lower.Local]int
 	Units       []Unit
@@ -40,6 +42,7 @@ func (p *Project) Owner(symbol any) string { return p.owners[symbol] }
 // sequence in runtime.runMain intact. positions comes from lower.Options.GlobalPositions.
 func Plan(prog *lower.Program, units []Unit, positions map[*lower.Global]source.Pos, opts Options) (*Project, error) {
 	p := &Project{
+		checks:      map[string]bool{},
 		positions:   positions,
 		occurrences: map[*lower.Local]int{},
 		Units:       slices.Clone(units),
@@ -122,10 +125,8 @@ func Plan(prog *lower.Program, units []Unit, positions map[*lower.Global]source.
 			case readGlobal:
 				continue
 			case panics:
-				if prog.Check == nil {
-					continue
-				}
-				ref = prog.Check
+				p.checks[d.file] = true
+				continue
 			}
 			if _, ok := g.symbols[ref]; !ok {
 				return nil, errors.New(tagMissingReference, "C unit refers to an absent symbol", "from", d.name)
@@ -147,8 +148,16 @@ func Plan(prog *lower.Program, units []Unit, positions map[*lower.Global]source.
 		}
 		p.use(entryUnit, f)
 	}
-	support := map[string]string{entryUnit: "entry points", metadataUnit: "shared constants and runtime tables", helpersUnit: "generated functions"}
-	used := map[string]bool{entryUnit: opts.Main || len(prog.CallShapes) > 0}
+	for _, f := range prog.Funcs {
+		if f.Extern == lower.ReflectCallExtern {
+			p.use(entryUnit, f)
+		}
+	}
+	if prog.Check != nil && len(p.checks) > 0 {
+		p.use(entryUnit, prog.Check)
+	}
+	support := map[string]string{threadUnit: "pthread adapter", entryUnit: "entry points and runtime adapters", metadataUnit: "shared constants and runtime tables", helpersUnit: "generated functions"}
+	used := map[string]bool{threadUnit: prog.Thread != nil, entryUnit: opts.Main || len(p.uses[entryUnit]) > 0}
 	for _, file := range p.owners {
 		used[file] = true
 	}

@@ -1,0 +1,10 @@
+package mathx
+
+var Factor int
+
+func init() {
+	Factor = 2
+	println("factor", Factor)
+}
+
+func Twice[T ~int](x T) T { return x * T(Factor) }
