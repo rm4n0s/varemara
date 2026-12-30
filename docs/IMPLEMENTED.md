@@ -7807,3 +7807,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** Focused race tests passed for check, check/c, check/lowered and cmd/varecheck. All 14 quick checks passed with two Linux/amd64 native tests skipped on macOS. Full validation deferred under rule 14.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Retain the single-file reader during the compiler transition.
+
+## M71 fix: Recognize sanitizer declarations after the checked entry
+
+- **Date:** 2026-12-30
+- **Branch:** fix/m71-checked-entry
+- **Summary:** The project entry has a shared panic handler. Preserve the function phase for the sanitizer prototypes immediately following its definition. Only the old static declaration permits variables there.
+- **Main files:** `check/c/parse.go` and `check/c/project_test.go`.
+- **Tests:** Two new TestProjectEntry cases failed on address and thread declarations before the fix and pass now. Zero ported cases.
+- **Checks:** Focused check/c race tests and all 12 quick checks passed with no skips. The validator accepted the retained address-sanitized project. Full validation deferred under rule 14.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Found during the M71.3 compiler handoff.

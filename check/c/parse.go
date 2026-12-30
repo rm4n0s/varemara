@@ -457,8 +457,8 @@ func (p *parser) initial() *initial {
 
 func (p *parser) definition(proto prototype) {
 	p.come(functionPhase)
-	if proto.name == panicName {
-		p.phase = prototypePhase // the variables come behind it
+	if proto.name == panicName && proto.static {
+		p.phase = prototypePhase // only the single-file grammar places variables here
 	}
 	f := &function{prototype: proto}
 	p.hidden = map[string]bool{}

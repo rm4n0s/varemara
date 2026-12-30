@@ -171,3 +171,31 @@ extern int64_t number;
 		t.Fatal("adapter differs from specification")
 	}
 }
+
+// A project entry can have no ordinary function between vr_panic and
+// the declarations of the sanitizer. They belong to the fixed text.
+func TestProjectEntry(t *testing.T) {
+	for _, tc := range []struct {
+		name, sanitizer, text string
+		parts                 int
+	}{
+		{"address", lowered.SanitizeAddress, poisonAddressText, 5},
+		{"thread", lowered.SanitizeThread, strings.ReplaceAll(optionsText, "OPTIONS", "__tsan_default_options"), 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			low := &lowered.Program{Word: 8, Sanitizer: tc.sanitizer}
+			types, err := parse([]token{{kind: endToken}}, tc.sanitizer, low.Word)
+			if err != nil {
+				t.Fatal(err)
+			}
+			types.types["vr_ctx"] = &ctype{kind: structKind, name: "vr_ctx"}
+			unit, err := parseUnit(types, low, strings.TrimPrefix(panicText, "static ")+"\n"+tc.text)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(unit.parts) != tc.parts {
+				t.Fatalf("got %d parts, want %d", len(unit.parts), tc.parts)
+			}
+		})
+	}
+}
