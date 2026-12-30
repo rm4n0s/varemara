@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -13,7 +14,8 @@ import (
 
 // IOSVariants builds device executables without installing them. A missing
 // simulator leaves both builds available, with an explicit execution skip.
-func IOSVariants(t testing.TB) []Variant {
+// Pass a target to check just its SDK and avoid booting an unused simulator.
+func IOSVariants(t testing.TB, targets ...string) []Variant {
 	t.Helper()
 	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
 		t.Log("iOS requires Xcode on an Apple silicon Mac")
@@ -24,6 +26,9 @@ func IOSVariants(t testing.TB) []Variant {
 		{"ios-device", build.TargetIOS, "iphoneos"},
 		{"ios-simulator", build.TargetSimulator, "iphonesimulator"},
 	} {
+		if len(targets) > 0 && !slices.Contains(targets, item.target) {
+			continue
+		}
 		if out, err := Timed(t, 30, "xcrun", "--sdk", item.sdk, "--show-sdk-path").CombinedOutput(); err != nil {
 			t.Logf("Xcode needs the %s SDK: %v %s", item.sdk, err, out)
 			continue

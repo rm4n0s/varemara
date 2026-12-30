@@ -2,6 +2,16 @@
 
 New product milestones use `vX.Y.Z-alpha.N` tags after quick checks and focused regressions. Alphas are experimental and await full validation. Plain version tags issued under [rule 14](IMPLEMENTATION.md#rules) require full validation on the tagged commit. Earlier tags retain their original status.
 
+## 0.19.0-alpha.1
+
+**iOS on Apple silicon (M52) · experimental**
+
+- Run programs with `-target ios-simulator/arm64`. Xcode supplies the SDK and the simulator. The minimum iOS version defaults to 15.0.
+- Build static libraries through C or the native backend for the simulator and `ios/arm64`. Use `scripts/xcframework.sh` to bundle both with their headers. The [SwiftUI example](../examples/ios/README.md) calls the library and displays the route of an error.
+- The [Apple library notes](../std/README.md#apple-systems) cover app directories, time zones, network services and the restriction on starting subprocesses.
+
+`TestIOSLibraries` and `TestIOSApp` exercised the simulator with Xcode 27.3 and iOS 27.2. The [target table](GUIDE.md#other-systems) records the other focused checks. **Not shown** are a signed app on a phone, execution for the targets marked build only, or full validation under [rule 14](IMPLEMENTATION.md#rules).
+
 ## 0.18.0-alpha.1
 
 **Native macOS on Apple silicon (M51) · experimental**

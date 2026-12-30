@@ -12,6 +12,8 @@ The standard library, in Varemara. See SPEC §17.
 | `net/http/httptest` | Supports HTTP and TLS on the loopback interface. | Loopback is available. Tests that launch curl cannot run. |
 | `vare/mod` | The module cache uses the compiler's location, `$XDG_CACHE_HOME` or `~/.cache`. | Can read the cache. An app cannot start a second compiler. |
 
+For one package use `varemara test -target ios-simulator/arm64 std/time`. The library test harness selects the simulator with `go test -v -count=1 -timeout 0 ./internal/e2e -run '^TestVaremaraTests$' -args -ios-only`. Read the skip reasons for tests that need a subprocess or an unavailable service. The [target table](../docs/GUIDE.md#other-systems) records the scope of the alpha checks.
+
 ## The conventions of a port (SPEC §17.1)
 
 A package of the library has the import path, the names and the behaviour of Go's package of that name, and is ported from Go's source (`reference/go`, Go 1.27.3; BSD 3-Clause, `third_party/go/LICENSE`, `NOTICE`). What differs, always in the same way:

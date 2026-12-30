@@ -2169,26 +2169,33 @@ A repeat build can reuse a native executable. On macOS the program cache is in `
 
 ### Other systems
 
-`-target` names the system and the processor that a program is for; without it that is the machine that the compiler runs on. This version builds for these, and [SPEC §23.1](SPEC.md) has the ones that come:
+Use `-target` to choose a system and processor. The default is the host. This table covers [SPEC §23.1](SPEC.md#231-targets). The last column records the focused checks for 0.19.0-alpha.1 on an Apple silicon Mac with Go 1.27.3, Xcode 27.3 and Apple clang 21.0.0.
 
-| `-target` | Natively | Through C, with | What is built |
-|---|---|---|---|
-| `linux/amd64` | yes | gcc, clang | programs, libraries |
-| `linux/arm64` | yes | clang with `-sysroot`, or a cross compiler | programs, libraries |
-| `darwin/arm64` | yes | Apple's clang, on a Mac | programs, libraries |
-| `darwin/amd64` | no | Apple's clang, on a Mac | programs, libraries |
-| `linux/riscv64` | yes | clang with `-sysroot`, or a cross compiler | programs, libraries |
-| `wasip1/wasm32` | no | clang and `wasm-ld` | a module of [WebAssembly](#webassembly) for a runtime such as node |
-| `js/wasm32` | no | clang and `wasm-ld` | a module for a web page, with a script that loads it |
-| `android/arm64` | yes, with `-backend native` | NDK Clang | programs for `adb shell`, libraries for an app |
-| `android/amd64` | no | NDK Clang | programs for `adb shell`, libraries for an app |
-| `freestanding/amd64` | yes | gcc, clang | object files, executables ([14](#14-programs-without-an-operating-system)) |
+| `-target` | Native backend | Through C, with | What is built | Mac check |
+|---|---|---|---|---|
+| `linux/amd64` | yes | gcc or clang with target headers and libraries | programs, libraries | built a native executable only |
+| `linux/arm64` | yes | clang with `-sysroot` or a cross compiler | programs, libraries | built a native executable only |
+| `android/arm64` | yes, with `-backend native` | NDK Clang | programs for `adb shell`, app libraries | built a native executable only |
+| `android/amd64` | no | NDK Clang | programs for `adb shell`, app libraries | no NDK |
+| `darwin/arm64` | yes | Apple clang | programs, libraries | ran on the Mac |
+| `darwin/amd64` | no | Apple clang | programs, libraries | ran under Rosetta |
+| `ios/arm64` | static library objects | Xcode, iPhoneOS SDK | static libraries, device builds | inspected Mach-O headers with `otool` |
+| `ios-simulator/arm64` | static library objects | Xcode, iPhoneSimulator SDK | static libraries, programs | ran in the iOS 27.2 simulator |
+| `linux/riscv64` | yes | clang with `-sysroot` or a cross compiler | programs, libraries | built a native executable only |
+| `windows/amd64` | yes | MinGW-w64 or clang | programs, libraries | built a native executable only |
+| `wasip1/wasm32` | no | clang and `wasm-ld` | [WebAssembly](#webassembly) module for a runtime such as Node.js | no `wasm-ld` |
+| `js/wasm32` | no | clang and `wasm-ld` | module and loader for a web page | no `wasm-ld` |
+| `freestanding/amd64` | yes | gcc or clang | [object files and executables](#14-programs-without-an-operating-system) | built the kernel only |
+
+The `target-*` rows in `scripts/evidence.sh` use `TestTargetSmoke` for the hello program, `TestKernelBuild` and `TestKernel` for the kernel, and `TestWasm` and `TestPage` for the two modules. **Not shown** are runs on a physical phone, an Android emulator or any target without a runner here. A build alone leaves the execution check marked “not done”. Full validation is pending.
 
 `varemara version -targets` lists all of them, with what builds each on this machine or what it would need.
 
 **For Linux on arm64** `varemara build -target linux/arm64` needs the headers and the libraries of that system: `-sysroot <dir>`, or the variable `VAREMARA_SYSROOT_ARM64`, names their directory for clang, and `-cc aarch64-linux-gnu-gcc` names a cross compiler that knows them itself. `run` and `test` take `-target` too and start the program in the emulator `qemu-aarch64-static`, or through the command that `-exec "<command>"` names, which gets the path of the program and its arguments. With `-backend native` the compiler writes the program for arm64 by itself and needs none of this, but for a program that uses C and for `-lib`. It writes programs for Linux on RISC-V in the same way, `-target linux/riscv64 -backend native`, which run in `qemu-riscv64-static`, with signals, `reflect` and a CPU profile; for C and `-lib` it needs `-cc riscv64-linux-gnu-gcc`, or a sysroot in `VAREMARA_SYSROOT_RISCV64`. `gdb` reads the debug information of both processors, over the stub of the emulator (`qemu-riscv64-static -g <port> ./program`) or on the machine itself.
 
 **For macOS** use `-target darwin/arm64` to build an Apple silicon executable on any host. On Apple silicon this is the default. The compiler writes and ad hoc signs it itself. Programs with C or frameworks, libraries and builds with `-layer libc` use Apple's clang on a Mac. Programs target macOS 12 and later by default. Use `-min-os 14.0` to require macOS 14 or later. `-target darwin/amd64` builds for a Mac with an Intel processor, and a Mac with an Apple processor runs it when Rosetta is installed. For a checked build on Apple silicon use `-backend c -checked`. The native validator reads Linux x86-64 executables only. A shared library is `libtally.dylib` there: the program that uses it says where it is, `clang main.c libtally.dylib -Wl,-rpath,<directory>`. `lipo -create -output libtally.a arm64/libtally.a amd64/libtally.a` makes one library for both processors, static or shared; the header is the same for the two.
+
+**For iOS** install Xcode and an iPhone simulator on an Apple silicon Mac. Run `varemara run -target ios-simulator/arm64 ./cmd/hello` to start the first available iPhone and run a program there. The default minimum iOS version is 15.0. Use `-min-os` to change it. Both iOS targets support `-lib static`. To package the device and simulator libraries together, run `scripts/xcframework.sh examples/applib applib` from the repository root. See the [SwiftUI example](../examples/ios/README.md) for running the app and signing your own device build.
 
 **For Android** the default backend uses Clang from the Android NDK. It looks first at `-ndk <dir>`, then `ANDROID_NDK_HOME`, then the newest NDK under `ANDROID_HOME/ndk`. The default minimum is Android 9 (API 28). Use `-android-api <level>` to change it. With an emulator running or a phone connected over USB debugging, `run` and `test` use adb to copy and run the program and return its output and exit code. Set `ANDROID_SERIAL` to select a device.
 

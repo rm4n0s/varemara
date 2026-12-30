@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/rm4n0s/varemara/internal/build"
 )
 
 const evidenceScript = "../../scripts/evidence.sh"
@@ -253,6 +255,9 @@ func TestEvidenceTable(t *testing.T) {
 				t.Fatalf("a line of -list: %q", line)
 			}
 			name, why, command := field[0], field[2], field[3]
+			if seen[name] {
+				t.Errorf("%q: duplicate evidence row %s", args, name)
+			}
 			seen[name] = true
 			switch name {
 			case "coverage-std":
@@ -294,6 +299,11 @@ func TestEvidenceTable(t *testing.T) {
 				if !strings.Contains(tests.String(), "\nfunc "+test) {
 					t.Errorf("%s: there is no test %s", name, test)
 				}
+			}
+		}
+		for _, target := range build.Targets() {
+			if !seen["target-"+strings.ReplaceAll(target, "/", "-")] {
+				t.Errorf("%q: no evidence row for %s", args, target)
 			}
 		}
 		for _, required := range []string{"macos-native", "macos-c", "macos-intel", "coverage-std"} {

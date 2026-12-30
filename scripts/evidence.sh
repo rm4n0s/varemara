@@ -108,6 +108,20 @@ strict-c          660  -                                 scripts/strict-c.sh
 wasm              600  clang,wasm-ld,node                go test -v -count=1 -timeout 0 ./internal/e2e -run '^(TestRun$|TestVaremaraTests$|TestWasm|TestSkipWasm|TestPage|TestWebExample)' -args -wasm-only && go test -v -count=1 -timeout 0 ./internal/build ./internal/cgen ./internal/lower ./check/c ./check/lowered -run '^(TestWasm|TestWord|TestLayouts|TestHost|TestModule)'
 	quick: go test -v -count=1 -timeout 0 ./internal/e2e -run "^TestRun\$/^programs\$/^($programs)\$|^TestWasm" -args -wasm-only
 strict-rules      240  -                                 go test -v -count=1 -timeout 0 ./internal/e2e -run '^(TestStrictC|TestCheckedC)$'
+target-linux-amd64            10  -      go test -v -count=1 -timeout 0 ./internal/e2e -run '^TestTargetSmoke$/^linux-amd64$'
+target-linux-arm64            10  -      go test -v -count=1 -timeout 0 ./internal/e2e -run '^TestTargetSmoke$/^linux-arm64$'
+target-android-arm64          10  -      go test -v -count=1 -timeout 0 ./internal/e2e -run '^TestTargetSmoke$/^android-arm64$'
+target-android-amd64          10  -      go test -v -count=1 -timeout 0 ./internal/e2e -run '^TestTargetSmoke$/^android-amd64$'
+target-darwin-arm64           10  -      go test -v -count=1 -timeout 0 ./internal/e2e -run '^TestTargetSmoke$/^darwin-arm64$'
+target-darwin-amd64           10  -      go test -v -count=1 -timeout 0 ./internal/e2e -run '^TestTargetSmoke$/^darwin-amd64$'
+target-ios-arm64              10  -      go test -v -count=1 -timeout 0 ./internal/e2e -run '^TestTargetSmoke$/^ios-arm64$'
+target-ios-simulator-arm64    10  -      go test -v -count=1 -timeout 0 ./internal/e2e -run '^TestTargetSmoke$/^ios-simulator-arm64$'
+target-linux-riscv64          10  -      go test -v -count=1 -timeout 0 ./internal/e2e -run '^TestTargetSmoke$/^linux-riscv64$'
+target-windows-amd64          10  -      go test -v -count=1 -timeout 0 ./internal/e2e -run '^TestTargetSmoke$/^windows-amd64$'
+target-wasip1-wasm32          10  -      go test -v -count=1 -timeout 0 ./internal/e2e -run '^TestWasm$'
+target-js-wasm32              10  -      go test -v -count=1 -timeout 0 ./internal/e2e -run '^TestPage$'
+target-freestanding-amd64     10  -      go test -count=1 -timeout 0 ./internal/e2e -run '^TestKernelBuild$' && go test -v -count=1 -timeout 0 ./internal/e2e -run '^TestKernel$/^native$'
+
 macos-native      180  apple-silicon,xcrun               go test -v -count=1 -timeout 0 ./cmd/varemara ./internal/obj -run '^Test(WithoutCCompiler|DefaultBackend|MacExecutable|LinkMachOARM64)$' && "$work/bin/varemara" test -backend native std/...
 	quick: go test -v -count=1 -timeout 0 ./cmd/varemara ./internal/obj -run '^Test(WithoutCCompiler|MacExecutable)$' && "$work/bin/varemara" test -backend native std/net/http/httptest
 macos-c           180  macos,clang                       go test -v -count=1 -timeout 0 ./internal/cgen -run '^TestSystem(Functions|Names|Numbers|Structs)$' && go test -v -count=1 -timeout 0 ./internal/e2e -run '^(TestLibraries|TestTwoLibrariesOnMac|TestLibraryOfBothProcessors|TestStrictRelease|TestCheckedRelease)$' && "$work/bin/varemara" test -backend c std/...

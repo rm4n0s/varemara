@@ -7488,3 +7488,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** Quick 12/12 without skips. The app and portability race tests passed on Xcode 27.3 and iOS 27.2. Xcode logged an empty supported-platform list when resolving the scheme but built, installed and launched successfully. Confirmed simulator shutdown. Full qualification deferred under rule 14.
 - **Proof:** none.
 - **Deviations and follow-ups:** The app was not run on a phone. Question 1312 and examples/ios/README.md describe signing by the owner.
+
+## 52.5 Publish the experimental iOS alpha
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-52.5-ios-alpha
+- **Summary:** Set the compiler and validator to 0.19.0-alpha.1. Document the iOS toolchain, the library and the results for each of the 13 targets. Give each target an evidence row that reports a missing run even when the build succeeds.
+- **Main files:** `cmd/{varemara,varecheck}`, `internal/e2e/{targetsmoke,evidencescript}_test.go`, `internal/testutil/simulator.go`, `scripts/evidence.sh`, `README.md`, `std/README.md`, `docs/{AI_GUIDE,GUIDE,RELEASES,SPEC}.md`, `docs/qualification/README.md`.
+- **Tests:** Added TestTargetSmoke and checked for missing and duplicate rows in TestEvidenceTable. The kernel and WebAssembly rows use the existing tests. The device row checks the platform and deployment version without booting a simulator. No cases ported from errors or destiny.
+- **Checks:** 14 of 14 quick checks passed with two Linux-only skips in varecheck and 18 skips in testutil including simulated missing tools and unsupported hosts. Focused race tests in six packages passed, including TestIOSLibraries, TestIOSApp, the evidence script and version tests. Seven smoke executions were skipped. Of 128 documentation examples 126 passed, with a Linux library and x86-64 assembly skipped. Apple clang 21.0.0 was available, GNU gcc was absent. The 13 target rows of `scripts/evidence.sh -quick -only` on macOS 27.2 arm64 with Go 1.27.3 and Xcode 27.3 had three passes (darwin/arm64, darwin/amd64 under Rosetta, ios-simulator/arm64 on iOS 27.2), zero failures and ten not done. Built only were linux/amd64, linux/arm64, linux/riscv64 and windows/amd64 (no runner), android/arm64 (no adb), ios/arm64 (no signed phone run) and freestanding/amd64 (no qemu-system-x86_64). No build for android/amd64 (no NDK), wasip1/wasm32 or js/wasm32 (no wasm-ld).
+- **Proof:** none.
+- **Deviations and follow-ups:** The affected plan expanded to 1,035 checks. Full Mac and simulator suites, race, coverage, randomized campaigns, full evidence and stable qualification remain deferred under rule 14 and the owner's stop before beta. No phone run. This is the last planned step.
