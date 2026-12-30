@@ -7426,3 +7426,10 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 16 quick checks and 1,031 affected checks from step 51.4 passed, including gofmt, vet, lint, build, race tests, native and Apple clang comparisons and sanitizers. Quick reported eight skips. The affected run reported 532 Go skips and 41 omitted variants across 42 groups. GNU gcc and the GNU and LLVM assembler comparisons were unavailable here. The checked clang playground failure and repository ownership findings passed their failed-only reruns. All nine playground variants passed on the integrated tree. The earlier release run stopped at coverage. Under the updated rule 14, full validation is deferred until all milestones are developed. The integrated version is 0.18.0-alpha.1.
 - **Proof:** none required.
 - **Deviations and follow-ups:** Questions 1306 and 1307 cover interrupted launches and setting the playground limit in the executable. KI-32 records the issue in 0.17.1. The timeout from removing the loop increment in machImports is excluded from the direct detections. Quick evidence is a preflight only.
+
+### 51.5 Integration with the Android alphas
+
+- **Branch:** fix/m51-integrate-android and subsequent fixes on the M51 branch.
+- **Summary:** Reconcile the Android and Apple targets and use 0.18.0-alpha.1 for the experimental release. Preserve the Android requirement numbers and assign VR-3476 through VR-3478 to the standalone Apple executable. Fix Windows directory test selection, script fixtures, the memory probe and the HTTP/2 response race in KI-33.
+- **Checks:** The merged tree passed 33 quick groups with 106 skips across four groups, plus focused target, assembler, executable and requirements tests. The probe checks passed under sh, Bash and Dash, including signals and a broken control. The original HTTP/2 regression failed under strict sanitized clang, then passed 600 times after the fix. The deterministic test also failed before the fix and passed afterward. The earlier broad run was interrupted. Full validation and all campaigns remain deferred under rule 14.
+- **Proof:** none required.

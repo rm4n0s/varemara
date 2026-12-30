@@ -247,3 +247,12 @@ Test: tools/play
 Versions: 0.17.1 (read)
 
 The playground added the allowance to the size of the shell that started the program. Mappings that disappeared on exec could leave enough room for a 128 MiB allocation with a 64 MiB allowance. `TestLargeShell` reproduces the difference and `TestMemoryAllowance` checks both sides of the limit. The program now sets the limit from its own initial mappings.
+
+## Fixed in the HTTP/2 client
+
+### KI-33: A complete response could be discarded when the HTTP/2 client ran out of threads
+State: fixed in 0.18.0
+Test: std/net/http/internal/http2
+Versions: 0.8.0 to 0.17.1 (read)
+
+When the server finished a response and stopped an upload with `RST_STREAM(NO_ERROR)`, closing the upload could use the last thread before the client started the request writer. The client returned a stream error and discarded the response. `TestResponseBeforeRequestThread` forces this order and checks that the caller receives the response without reading the upload.

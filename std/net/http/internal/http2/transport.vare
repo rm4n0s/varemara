@@ -1825,6 +1825,21 @@ func (cc *ClientConn) startRequest(cs *clientStream, req *ClientRequest) cant {
 	}, cc.alloc)
 	if err != nil {
 		free(rec, cc.alloc)
+		// A complete response followed by RST_STREAM(NO_ERROR)
+		// stops the upload. The thread closing the body may have
+		// taken the last slot before we could start the writer.
+		cc.mu.Lock()
+		_, code, cause, reset := IsStreamError(cs.abortErr)
+		finished := cs.reqBody != nil && cs.respHeaderRecv && cs.peerClosed && reset && code == ErrCodeNo && cause == errFromPeer
+		cc.mu.Unlock()
+		if finished {
+			// The first abort is immutable while we hold the stream.
+			// Finish the writer's cleanup here. RoundTrip takes the
+			// response as usual, without sending a reset back.
+			cs.cleanupWriteRequest(cs.abortErr)
+			cs.unhold()
+			return
+		}
 		cs.unhold()
 		fail err
 	}

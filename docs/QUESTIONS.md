@@ -9173,3 +9173,9 @@ For the Linux runs use a Linux worker. On Debian with the corresponding targets,
 **The question.** Why did the same Linux comparisons pass the Mac race suite and read a Mach-O header during the coverage run?
 
 **What I chose.** A standalone build with Go 1.27.3, `-cover` and `-overlay` reported darwin/arm64 and produced Mach-O for hello. The ordinary overlay produced Linux AMD64 code. For coverage on a machine other than linux/amd64, give the instrumenter private copies of `cmd/varemara` and `internal/build` with the same substitutions, and link the unchanged packages into that module. Keep the module path and source positions so the coverage counters describe the same statements. The regression checks the reported target, the ELF machine and executable type and the presence of counters. The test only inspects the Linux executable.
+
+## 1309. A complete HTTP/2 response before the request thread starts (2026-12-30, step 51.5)
+
+**The question.** What should happen if the server replies before the client starts its request thread, and the last thread available closes the upload?
+
+**What I chose.** Keep the completed response. Go gives received headers priority when a reset is ready too. Here the client sends the headers on the calling thread, and the request thread can fail to start. When the client already has the headers, END_STREAM and the peer's NO_ERROR reset, it can perform the writer's cleanup on the caller. The stream stays held while the response is used. A thread failure without that complete exchange still fails. The original sanitizer failure occurred in three of four stress runs. A test holding the caller at WroteHeaders reproduced the lost response without relying on scheduling. The original test passed 600 times after the change.

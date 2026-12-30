@@ -12,6 +12,7 @@ The alpha uses quick checks and focused macOS backend, linker, debugger and libr
 - Use Apple clang on a Mac for C and framework linking, libraries, Intel builds and `-release`. For checked builds use `-backend c -checked`.
 - Native builds include debug information for LLDB and support CPU profiles, signals, reflection and vector instructions. Run CPU profiles without the thread sanitizer.
 - The program cache defaults to `~/Library/Caches/varemara` on macOS. Set `XDG_CACHE_HOME` to override it.
+- The playground now measures its own address space before running submitted code on macOS. The HTTP/2 client keeps a complete response if the peer stops the upload before its writer thread can start. See [KI-32 and KI-33](qualification/KNOWN-ISSUES.md#ki-32-a-playground-program-on-macos-could-exceed-its-memory-allowance).
 
 ## 0.17.2-alpha.2
 
