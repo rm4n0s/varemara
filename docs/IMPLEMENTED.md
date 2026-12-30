@@ -8115,3 +8115,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 12 quick jobs passed on Apple silicon. The affected plan selected 983 checks. A follow-up to 9317f6f1 located the project copy of CMake 4.5.2 outside PATH on the Mac. All three offline fixtures passed `TestStandaloneExport` there.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.
+
+## M71 fix: Reserve the first extra descriptor for translated Android tests
+
+- **Date:** 2026-12-30
+- **Branch:** fix/m71-android-spawn
+- **Summary:** Keep the Android binary translator from taking descriptor 3 before a package test starts. Use the existing evidence descriptor when requested. Preserve normal program launches and direct device execution. See question 2515 and SPEC §23.5.
+- **Main files:** `internal/build/adb.sh`, `internal/build/android_test.go`, `docs/SPEC.md`, `docs/QUESTIONS.md` and the regenerated requirements list.
+- **Tests:** The new translated case of `TestAdbScript` and five tests in `std/os/exec` failed before the change. A C probe reproduced the mapping failure. The package passed on the API 37 emulator for both x86-64 and translated ARM64 with and without evidence. Zero ported cases.
+- **Checks:** Four Android builder checks and reqtrace passed under the race detector on Linux. All 12 Mac quick checks passed. The affected plan selected 1,040 checks. Physical ARM64 Android verification remains open.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.

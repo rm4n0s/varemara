@@ -283,6 +283,7 @@ func TestAdbScript(t *testing.T) {
 	text := `#!/bin/sh
 case $1 in
 sleep) echo $$ >"$2"; exec sleep 60 ;;
+descriptor) if (: <&3) 2>/dev/null; then echo open; else echo closed; fi; exit ;;
 esac
 for a in "$@"; do printf '<%s>\n' "$a"; done
 echo "$VAREMARA_ONE|$VAREMARA_ADB_DIR$VAREMARA_ADB_FILES|$OTHER" >&2
@@ -295,6 +296,24 @@ exit 7
 	if err := os.WriteFile(program, []byte(text), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// Only a translated test needs to reserve descriptor 3 before startup.
+	for _, tt := range []struct {
+		name, dir, emulator, want string
+	}{
+		{"translated test", pkg, translatorName, "open"},
+		{"translated program", "", translatorName, "closed"},
+		{"device test", pkg, "", "closed"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := runner.With(tt.dir, false)
+			cmd := r.Start(program, "descriptor")
+			cmd.Env = append(append(os.Environ(), r.Env...), emulatorVariable+"="+tt.emulator, adbFD3Variable+"=")
+			if got, err := cmd.CombinedOutput(); err != nil || strings.TrimSpace(string(got)) != tt.want {
+				t.Errorf("descriptor 3: got %q, %v, want %s", got, err, tt.want)
+			}
+			wantNothingLeft(t, root)
+		})
+	}
 	out := t.TempDir()
 	profile, cover, evidence := filepath.Join(out, "cpu.out"), filepath.Join(out, "cover.out"), filepath.Join(out, "evidence")
 	fd3, err := os.Create(evidence)
@@ -302,6 +321,7 @@ exit 7
 		t.Fatal(err)
 	}
 	r := runner.With(pkg, true, profile, cover)
+	r.Env = append(r.Env, emulatorVariable+"="+translatorName) // evidence takes precedence
 	cmd := r.Start(program, "-cpuprofile", profile, `it's "$HOME" * `, "", "two\nlines")
 	cmd.Env = append(append(os.Environ(), "VAREMARA_ONE=a 'b'", "OTHER=x", "VAREMARA_COVER_FILE="+cover), r.Env...)
 	cmd.Stdin = strings.NewReader("a line\n")

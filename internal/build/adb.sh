@@ -124,7 +124,13 @@ line="$line $(quote "$there/$name")"
 for argument in "$@"; do
     line="$line $(quote "$(file "$argument")")"
 done
-[ -n "$VAREMARA_ADB_FD3" ] && line="$line 3>$there/fd3"
+if [ -n "$VAREMARA_ADB_FD3" ]; then
+    line="$line 3>$there/fd3"
+elif [ "$VAREMARA_EMULATOR" = android-translator ] && [ -n "$VAREMARA_ADB_DIR" ]; then
+    # The translator can take descriptor 3 for its mappings. Reserve it before
+    # startup so a child of a test can replace it with its first extra file.
+    line="$line 3</dev/null"
+fi
 
 # In the background, so that a signal is heard while the program runs.
 exec 4<&0

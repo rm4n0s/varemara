@@ -9325,3 +9325,9 @@ Use an unsigned simulator build of a temporary project with its own bundle ident
 **Chosen meanwhile** Compile generated C with `-fno-inline` under `-sanitize`. Both Clang and GCC overflowed the 8 MiB Linux stack in TestDeepJSON after splitting C by source. Blocking inlining kept short-lived helper frames out of the recursive calls. Preserve the depth, history and sanitizer checks. Leave release builds and foreign C alone.
 
 **If changed** Verify the replacement on both compilers at the same stack limit, with both sanitizers and memory history enabled.
+
+## 2515. How can an Android test pass descriptor 3 to a child under translation? (2026-12-30, M71 fix)
+
+**Chosen meanwhile** Reserve descriptor 3 before Android starts a translated package test. The evidence stream already occupies it when requested. Otherwise open `/dev/null` for reading on that descriptor. A standalone C probe on the API 37 x86-64 emulator reproduced a mapping failure in the ARM64 translator after a child replaced descriptor 3. Reserving it made the probe and all five failing tests of `os/exec` pass. Keep the runtime, ordinary program launches and direct device tests unchanged.
+
+**If changed** Recheck both Android processors with and without evidence, including the concurrent extra-file test and the cancellation tests.
