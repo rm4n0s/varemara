@@ -145,3 +145,15 @@ type Msghdr struct {
 	Controllen messageLen
 	Flags      int32
 }
+
+// Addrinfo is the Darwin address list returned by getaddrinfo.
+type Addrinfo struct {
+	Flags     int32
+	Family    int32
+	Socktype  int32
+	Protocol  int32
+	Addrlen   uint32
+	Canonname *byte
+	Addr      unsafe.Pointer
+	Next      *Addrinfo
+}

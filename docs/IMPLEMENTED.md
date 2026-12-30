@@ -7664,3 +7664,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** 15 quick checks with eight inapplicable void-return cases skipped. Focused race tests and the Apple Clang export comparison passed. The affected plan selected 1,002 checks. Full validation deferred under rule 14.
 - **Proof:** None.
 - **Deviations and follow-ups:** Found during 68.4 before first release of the writer. Recheck the offline fixture with the sandbox.
+
+## M35 fix: Reconcile Android device tests and Darwin resolver declarations
+
+- **Date:** 2026-12-30
+- **Branch:** fix/m35-device-tests
+- **Summary:** Run the mock adb in its own session on macOS, require NoDevice for Android and retain the independent NoRunner case. Move Darwin resolver declarations to runtime and include Android in the eight architecture comparisons.
+- **Main files:** `internal/build/{android,cross,sysnames}_test.go`, `internal/cgen/system_number_test.go`, `std/{runtime,net}/` and `NOTICE`.
+- **Tests:** The builder suite failed TestAdbScript, TestFindRunner and TestSysNames. Reproduced the device failures on 427d8def. Added checks against netdb.h for constants and every field of struct addrinfo. No library tests ported.
+- **Checks:** 16 quick checks and focused race tests passed without reported omissions. All three Darwin network cases passed with the native backend and Apple Clang. Affected plan covered 1,039 checks. Full validation deferred under rule 14.
+- **Proof:** None.
+- **Deviations and follow-ups:** Found on the 68.4 branch. Repeat the wider builder package checks on that branch. Android device testing remains pending.

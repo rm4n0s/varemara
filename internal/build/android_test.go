@@ -157,7 +157,14 @@ case $1 in
 shell)
     case $2 in getprop*) cat "` + dir + `/$serial"; exit ;; esac
     # An environment and a group of its own, as on a device.
-    exec env -i PATH="$PATH" setsid sh -c "$(there "$2")" ;;
+    if command -v setsid >/dev/null 2>&1; then
+        exec env -i PATH="$PATH" setsid sh -c "$(there "$2")"
+    fi
+    # macOS has the system call but no setsid command.
+    exec env -i PATH="$PATH" python3 -I -S -c '
+import os, sys
+os.setsid()
+os.execvp("sh", ["sh", "-c", sys.argv[1]])' "$(there "$2")" ;;
 exec-out) exec sh -c "$(there "$2")" ;;
 push) # A directory that is not there gets what is in the one that is copied.
     to=$(there "$3"); [ -d "$to" ] || [ ! -d "$2" ] || set -- push "$2/." "$to"

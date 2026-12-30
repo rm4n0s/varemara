@@ -159,8 +159,8 @@ func TestSysNames(t *testing.T) {
 			}
 		}
 	}
-	if pairs != 7 {
-		t.Errorf("%d files of numbers were compared with those for x86-64, want consts, types and sysnum for Linux on two processors and types for Darwin on arm64", pairs)
+	if pairs != 8 {
+		t.Errorf("%d files of numbers were compared with those for x86-64, want consts, types and sysnum for Linux on two processors and types for Android and Darwin on arm64", pairs)
 	}
 }
 

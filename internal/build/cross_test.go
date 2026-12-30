@@ -134,6 +134,7 @@ func TestCompilerOfABuild(t *testing.T) {
 // covers: VR-3303 VR-3305 VR-3345
 // covers c: VR-3306
 func TestFindRunner(t *testing.T) {
+	noAndroid(t)
 	if hostTarget() == crossTarget {
 		t.Skip("this machine is the target")
 	}
@@ -158,7 +159,8 @@ func TestFindRunner(t *testing.T) {
 			command: "/usr/bin/qemu-riscv64-static", env: "VAREMARA_EMULATOR=qemu-riscv64-static"},
 		{name: "a command for another machine", target: crossTarget, exec: "ssh board", there: []string{"qemu-aarch64-static"}, command: "ssh board"},
 		{name: "no emulator", target: crossTarget, wantTag: TagNoRunner, wantMessage: "cannot run a program for linux/arm64 on this machine: give -exec"},
-		{name: "a system without one", target: "android/arm64", there: []string{"qemu-aarch64-static"}, wantTag: TagNoRunner, wantMessage: "cannot run a program for android/arm64 on this machine: give -exec"},
+		{name: "a system without one", target: TargetIOS, there: []string{"qemu-aarch64-static"}, wantTag: TagNoRunner, wantMessage: "cannot run a program for ios/arm64 on this machine: give -exec"},
+		{name: "Android needs adb even with a Linux emulator", target: "android/arm64", there: []string{"qemu-aarch64-static"}, wantTag: TagNoDevice, wantMessage: "the program adb of Android's SDK"},
 		{name: "a module", target: TargetWasi, there: []string{"node", "wasmtime"}, command: "/usr/bin/wasmtime run --dir=. -S inherit-env=y"},
 		{name: "a module in node", target: TargetWasi, there: []string{"node"}, command: "/usr/bin/node --no-warnings --stack-size=4000 --input-type=module --eval " + wasiScript + " --"},
 		{name: "a module and a command", target: TargetWasi, exec: "wasmer run", there: []string{"node"}, command: "wasmer run"},
@@ -170,6 +172,9 @@ func TestFindRunner(t *testing.T) {
 			r, err := (&Options{Target: tt.target, Sysroot: tt.sysroot}).FindRunner(tt.exec, lookIn(tt.there...))
 			if tt.wantTag != "" {
 				route := "Options.FindRunner." + tt.wantTag
+				if tt.wantTag == TagNoDevice {
+					route = "Options.FindRunner->Options.deviceRunner." + tt.wantTag
+				}
 				if tt.wantTag == TagUnknownTarget {
 					route = "Options.FindRunner->ParseTarget." + tt.wantTag
 				}

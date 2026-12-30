@@ -20,7 +20,7 @@ import (
 
 // numberHeaders are the headers of macOS with the numbers and the structs that
 // the runtime gives to its functions, besides systemHeaders.
-var numberHeaders = []string{"dirent.h", "net/if.h", "netinet/in.h", "netinet/tcp.h", "stddef.h", "sys/attr.h", "sys/event.h", "sys/un.h"}
+var numberHeaders = []string{"dirent.h", "net/if.h", "netdb.h", "netinet/in.h", "netinet/tcp.h", "stddef.h", "sys/attr.h", "sys/event.h", "sys/un.h"}
 
 // nameInC matches a constant that has the name of a macro of C.
 var nameInC = regexp.MustCompile(`^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$`)
@@ -78,6 +78,7 @@ type systemStruct struct {
 
 // systemStructs are those structs.
 var systemStructs = []systemStruct{
+	{"Addrinfo", "struct addrinfo", [][2]string{{"Flags", "ai_flags"}, {"Family", "ai_family"}, {"Socktype", "ai_socktype"}, {"Protocol", "ai_protocol"}, {"Addrlen", "ai_addrlen"}, {"Canonname", "ai_canonname"}, {"Addr", "ai_addr"}, {"Next", "ai_next"}}},
 	{"Iovec", "struct iovec", [][2]string{{"Base", "iov_base"}, {"Len", "iov_len"}}},
 	{"JumpBuf", "jmp_buf", nil}, // long enough for every system, so no field and no length
 	{"Msghdr", "struct msghdr", [][2]string{{"Name", "msg_name"}, {"Namelen", "msg_namelen"}, {"Iov", "msg_iov"}, {"Iovlen", "msg_iovlen"}, {"Control", "msg_control"}, {"Controllen", "msg_controllen"}, {"Flags", "msg_flags"}}},

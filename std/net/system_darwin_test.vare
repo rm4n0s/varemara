@@ -69,8 +69,7 @@ func TestDarwinLookupErrors(t *testing.T) {
 	if _, _, err := lookupSystemIPs(nil, 0, false, ""); err == nil || !err.HasRoute(lookupSystemIPs->darwinLookupStatus.NoSuchHost) {
 		t.Errorf("lookup of empty name: %v", err)
 	}
-	const eaiAgain = 2
-	if err := darwinLookupStatus(eaiAgain, "example.test"); err == nil || !err.HasRoute(darwinLookupStatus.SystemLookup) {
+	if err := darwinLookupStatus(runtime.EAI_AGAIN, "example.test"); err == nil || !err.HasRoute(darwinLookupStatus.SystemLookup) {
 		t.Errorf("temporary system lookup error: %v", err)
 	}
 }

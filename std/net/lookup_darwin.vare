@@ -12,37 +12,19 @@ import (
 	"internal/dnsmessage"
 	"runtime"
 	"strings"
-	"unsafe"
 )
 
 const systemResolver = true
-
-const (
-	aiCanonname = 2
-	eaiNodata   = 7
-	eaiNoname   = 8
-)
-
-type addrinfo struct {
-	flags     int32
-	family    int32
-	socktype  int32
-	protocol  int32
-	addrlen   uint32
-	canonname *byte
-	addr      unsafe.Pointer
-	next      *addrinfo
-}
 
 // vet:borrow host
 // vet:borrow hints
 // vet:borrow result
 //
 //vare:extern getaddrinfo
-func getaddrinfo(host, service *byte, hints *addrinfo, result **addrinfo) int32
+func getaddrinfo(host, service *byte, hints *runtime.Addrinfo, result **runtime.Addrinfo) int32
 
 //vare:extern freeaddrinfo
-func freeaddrinfo(info *addrinfo)
+func freeaddrinfo(info *runtime.Addrinfo)
 
 //vare:extern gai_strerror
 func gaiStrerror(status int32) *byte
@@ -52,38 +34,38 @@ func gaiStrerror(status int32) *byte
 //
 // vet:borrow name
 func lookupSystemIPs(addrs [dynamic]IPAddr, only byte, wantCNAME bool, name string) ([dynamic]IPAddr, dnsmessage.Name) cant {
-	hints := addrinfo{family: runtime.AF_UNSPEC, socktype: runtime.SOCK_STREAM}
+	hints := runtime.Addrinfo{Family: runtime.AF_UNSPEC, Socktype: runtime.SOCK_STREAM}
 	switch only {
 	case '4':
-		hints.family = runtime.AF_INET
+		hints.Family = runtime.AF_INET
 	case '6':
-		hints.family = runtime.AF_INET6
+		hints.Family = runtime.AF_INET6
 	}
 	if wantCNAME {
-		hints.flags = aiCanonname
+		hints.Flags = runtime.AI_CANONNAME
 	}
-	var result *addrinfo
+	var result *runtime.Addrinfo
 	status := getaddrinfo(c.String(name), nil, &hints, &result)
 	try darwinLookupStatus(status, name)
 	defer freeaddrinfo(result)
 	var cname dnsmessage.Name
-	for item := result; item != nil; item = item.next {
-		if wantCNAME && cname.Length == 0 && item.canonname != nil {
-			canonical := c.GoString(item.canonname)
+	for item := result; item != nil; item = item.Next {
+		if wantCNAME && cname.Length == 0 && item.Canonname != nil {
+			canonical := c.GoString(item.Canonname)
 			if canonical != "" && !strings.HasSuffix(canonical, ".") {
 				canonical = strings.Concat(context.temp, canonical, ".")
 			}
 			cname, _ = dnsmessage.NewName(canonical)
 		}
-		if item.addr == nil || item.socktype != runtime.SOCK_STREAM {
+		if item.Addr == nil || item.Socktype != runtime.SOCK_STREAM {
 			continue
 		}
-		switch item.family {
+		switch item.Family {
 		case runtime.AF_INET:
-			sa := (*runtime.SockaddrInet4)(item.addr)
+			sa := (*runtime.SockaddrInet4)(item.Addr)
 			addrs = append(addrs, IPAddr{IP: IPv4(sa.Addr[0], sa.Addr[1], sa.Addr[2], sa.Addr[3])})
 		case runtime.AF_INET6:
-			sa := (*runtime.SockaddrInet6)(item.addr)
+			sa := (*runtime.SockaddrInet6)(item.Addr)
 			ip, _ := IPFromSlice(sa.Addr[:])
 			addrs = append(addrs, IPAddr{IP: ip, Zone: zoneName(sa.Scope)})
 		}
@@ -98,7 +80,7 @@ func lookupSystemIPs(addrs [dynamic]IPAddr, only byte, wantCNAME bool, name stri
 func darwinLookupStatus(status int32, name string) cant NoSuchHost, SystemLookup {
 	switch status {
 	case 0:
-	case eaiNodata, eaiNoname:
+	case runtime.EAI_NODATA, runtime.EAI_NONAME:
 		fail NoSuchHost("no such host", name: name)
 	default:
 		fail SystemLookup("system name lookup failed", name: name, code: status, reason: c.GoString(gaiStrerror(status)))

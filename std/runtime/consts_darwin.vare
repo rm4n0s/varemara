@@ -319,3 +319,11 @@ const (
 	// (SO_NOSIGPIPE). Which macOS has the flag of one call is said nowhere.
 	msgNosignal = 0
 )
+
+// Resolver hints and status codes from netdb.h.
+const (
+	AI_CANONNAME = 2
+	EAI_AGAIN    = 2
+	EAI_NODATA   = 7
+	EAI_NONAME   = 8
+)
