@@ -7862,3 +7862,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 18 quick jobs passed after recomputing the plan. There were 50 skips in four jobs for Linux native, Linux golden and libc cases, GNU GCC, ELF linking and the missing Android NDK. Focused race checks passed for build, validator, C generation, end-to-end readers and requirements (114 passes, 29 platform or tool skips), followed by the updated manifest and command selection (20 passes, 13 platform or tool skips). An earlier run selecting a broad debug corpus was stopped and excluded. The quick validator sample covered hello, packages and threads. Rechecked both saved performance reports, 10 benchmark tests and the offline edit. Full campaigns remain deferred under rule 14.
 - **Proof:** `docs/implemented-proofs/71.4-project.txt` read. Both builds matched on every one of 158 hashes and the manifest. Native, strict, checked release and both WebAssembly runs printed 42. The checked kernel produced a relocatable ELF object, and an isolated CMake rebuild changed 42 to 73.
 - **Deviations and follow-ups:** Questions 2511 and 2512 cover the local linkers and focused quick selection. No kernel boot or fresh timing campaign. The original performance budgets remain open where missed under O59. Stop at `v0.23.0-alpha.1` before beta or full qualification.
+
+## M71 fix: Preserve stores to private globals in ordinary C builds
+
+- **Date:** 2026-12-30
+- **Branch:** fix/m71-clang-write-only-globals
+- **Summary:** Distinguish assignments from reads when collecting references for each C unit. Apply the existing volatile qualification to private globals that are only written. Keep pointer targets, index expressions and address uses distinct.
+- **Main files:** `internal/cgen/{cgen,strict_names,project,project_test}.go`, `testdata/run/71-write-only` and KI-35.
+- **Tests:** Clang 23 rejected both the runtime page size in hello and the private scalar in the new fixture. TestProjectWriteOnlyGlobals failed for three destinations before the fix. Zero ported cases.
+- **Checks:** All 14 quick checks passed without skips. Focused race tests passed for C generation and known issues. Both fixtures passed native builds, GCC and Clang ordinary, release, strict and checked builds, and Clang sanitizers. Quick checks also covered GCC sanitizers. The affected plan selected 1,003 checks, so only focused tests ran here.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Full release validation belongs to the clean 0.23.0 candidate under rule 14.

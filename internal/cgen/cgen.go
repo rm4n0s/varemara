@@ -485,11 +485,11 @@ func (g *generator) visitStmts(list []lower.Stmt) {
 	for _, s := range list {
 		switch s := s.(type) {
 		case *lower.Assign:
-			g.visitStore(s.Dst)
+			g.visitPlace(s.Dst, false)
 			g.visitExpr(s.Src)
 		case *lower.CallStmt:
 			if s.Dst != nil {
-				g.visitStore(s.Dst)
+				g.visitPlace(s.Dst, false)
 			}
 			g.visitExpr(s.Fn)
 			for _, a := range s.Args {
@@ -497,7 +497,7 @@ func (g *generator) visitStmts(list []lower.Stmt) {
 			}
 		case *lower.Atomic:
 			if s.Dst != nil {
-				g.visitStore(s.Dst)
+				g.visitPlace(s.Dst, false)
 			}
 			g.visitExpr(s.Addr)
 			for _, a := range s.Args {
@@ -533,7 +533,10 @@ func (g *generator) visitStmts(list []lower.Stmt) {
 	}
 }
 
-func (g *generator) visitPlace(p lower.Place) {
+// visitPlace records the types and symbols needed by p. A store to a field
+// or array element does not read the containing global. Its index, a pointer
+// used for a dereference and the other lanes of a vector are still inputs.
+func (g *generator) visitPlace(p lower.Place, read bool) {
 	if g.project != nil {
 		g.project.bodyType(g.user, p.Type())
 		if ref, ok := p.(*lower.LocalRef); ok {
@@ -543,16 +546,18 @@ func (g *generator) visitPlace(p lower.Place) {
 	switch p := p.(type) {
 	case *lower.GlobalRef:
 		g.note(p.Global)
-		g.note(readGlobal{p.Global})
+		if read {
+			g.note(readGlobal{p.Global})
+		}
 	case *lower.Deref:
 		g.visitExpr(p.Ptr)
 	case *lower.FieldOf:
-		g.visitPlace(p.X)
+		g.visitPlace(p.X, read)
 	case *lower.IndexOf:
-		g.visitPlace(p.X)
+		g.visitPlace(p.X, read)
 		g.visitExpr(p.Index)
 	case *lower.VecElem:
-		g.visitPlace(p.X)
+		g.visitPlace(p.X, true)
 		g.visitExpr(p.Index)
 	}
 }
@@ -570,9 +575,9 @@ func (g *generator) visitExpr(e lower.Expr) {
 	case *lower.Zero:
 		g.visitType(e.Typ)
 	case *lower.Load:
-		g.visitPlace(e.X)
+		g.visitPlace(e.X, true)
 	case *lower.AddrOf:
-		g.visitPlace(e.X)
+		g.visitPlace(e.X, true)
 	case *lower.Unary:
 		g.visitExpr(e.X)
 	case *lower.Binary:

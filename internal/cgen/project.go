@@ -36,6 +36,7 @@ type Project struct {
 	external    map[any]bool
 	bodyTypes   map[string]map[lower.Type]bool
 	consumers   map[any][]string
+	read        map[*lower.Global]bool
 }
 
 // Owner returns the defining translation unit for a lowered function, global
@@ -59,6 +60,7 @@ func Plan(prog *lower.Program, units []Unit, positions map[*lower.Global]source.
 		external:    make(map[any]bool),
 		bodyTypes:   make(map[string]map[lower.Type]bool),
 		consumers:   make(map[any][]string),
+		read:        make(map[*lower.Global]bool),
 	}
 	byFile := map[int]string{}
 	names := map[string]string{}
@@ -165,8 +167,9 @@ func Plan(prog *lower.Program, units []Unit, positions map[*lower.Global]source.
 			}
 		}
 		for _, ref := range g.names[d.symbol] {
-			switch ref.(type) {
+			switch r := ref.(type) {
 			case readGlobal:
+				p.read[r.v] = true
 				continue
 			case panics:
 				p.checks[d.file] = true

@@ -1,0 +1,15 @@
+// The stores are the only uses of these globals. Their arguments still run.
+package main
+
+var saved int
+var slots [2]int
+
+func value(n int) int {
+	println(n)
+	return n
+}
+
+func main() {
+	saved = value(7)
+	slots[1] = value(11)
+}

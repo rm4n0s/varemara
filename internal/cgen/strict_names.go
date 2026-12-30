@@ -24,37 +24,21 @@ func (g *generator) note(s any) {
 // reads, or whose address it takes. (It names the variable too.)
 type readGlobal struct{ v *lower.Global }
 
-// visitStore visits the place that a statement stores into. A variable of the
-// program is named by that and not read.
-func (g *generator) visitStore(p lower.Place) {
-	if g.project != nil && !g.strict {
-		g.visitPlace(p)
-		return
-	}
-	for whole := p; ; {
-		switch q := whole.(type) {
-		case *lower.FieldOf:
-			whole = q.X
-			continue
-		case *lower.IndexOf:
-			g.visitExpr(q.Index)
-			whole = q.X
-			continue
-		case *lower.GlobalRef:
-			g.note(q.Global)
-			return
-		}
-		g.visitPlace(p)
-		return
-	}
-}
-
 // unread reports whether nothing reads the variable v, which is a store at
 // most. A C compiler warns about one that is static, and leaves the store out:
 // the memory that it kept would be lost to the sanitizer that looks for leaks.
 // So it is volatile.
 func (g *generator) unread(v *lower.Global) bool {
-	return !g.checked && g.usage != nil && v.Extern == "" && !v.ReadOnly && !g.usage.read[v]
+	if g.checked || v.Extern != "" || v.ReadOnly {
+		return false
+	}
+	if g.readable() {
+		// Ordinary projects emit all definitions, including functions outside
+		// the strict call graph. Only private globals need this qualification.
+		p := g.project
+		return !p.external[v] && len(p.consumers[v]) != 0 && !p.read[v]
+	}
+	return g.usage != nil && !g.usage.read[v]
 }
 
 // panics stands among the names of a function that has a check: it calls

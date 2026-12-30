@@ -265,3 +265,12 @@ Test: internal/asm
 Versions: 0.20.0-alpha.1 to 0.22.0-alpha.1 (read)
 
 An assembly file with several labels on one `.global` line could leave references to the later labels unresolved when building the exported project. `TestToolSource` checks all names on that line, including their Mach-O prefixes. It also checks the section names and far jumps needed for freestanding objects in the new driver.
+
+## Fixed in per-source C builds
+
+### KI-35: Clang rejected a private global that was only written
+State: fixed in 0.23.0
+Test: internal/cgen
+Versions: 0.21.0-alpha.1 to 0.23.0-alpha.1 (run with Clang 23)
+
+An ordinary C build of even `testdata/run/3.4-hello` could fail when the program initialized the runtime page size but never used it. Clang diagnosed the file-local variable as set but unused. `TestProjectWriteOnlyGlobals` checks how the writer distinguishes stores from reads and address uses. `testdata/run/71-write-only` checks that the expressions supplying the values still run.

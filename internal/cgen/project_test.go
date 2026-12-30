@@ -71,3 +71,35 @@ func (p *Project) FlowTrace() string {
 		w.file()
 	})
 }
+
+// A store names its destination without reading it. The index and a global
+// whose address escapes must still count as reads.
+func TestProjectWriteOnlyGlobals(t *testing.T) {
+	set := source.NewSet()
+	file := set.Add(&source.File{Name: "main.vare"})
+	at := file.Pos(0)
+	sink := &lower.Global{Symbol: "sink", Type: lower.Int64Type}
+	index := &lower.Global{Symbol: "idx", Type: lower.Int64Type}
+	escaped := &lower.Global{Symbol: "escaped", Type: lower.Int64Type}
+	list := &lower.Global{Symbol: "slots", Type: &lower.Array{Len: 2, Elem: lower.Int64Type}}
+	ptr := &lower.Global{Symbol: "ptr", Type: &lower.Ptr{Elem: lower.Int64Type}}
+	ref := func(v *lower.Global) lower.Place { return &lower.GlobalRef{Global: v} }
+	fn := &lower.Func{Symbol: "save", Export: "save", HasBody: true, Pos: at, Body: []lower.Stmt{
+		&lower.Assign{Dst: ref(sink), Src: &lower.Const{Typ: lower.Int64Type, Bits: 1}},
+		&lower.Assign{Dst: &lower.IndexOf{X: ref(list), Index: &lower.Load{X: ref(index)}}, Src: &lower.Const{Typ: lower.Int64Type}},
+		&lower.Assign{Dst: ref(ptr), Src: &lower.AddrOf{X: ref(escaped)}},
+	}}
+	prog := &lower.Program{Globals: []*lower.Global{sink, index, escaped, list, ptr}, Funcs: []*lower.Func{fn}}
+	pos := map[*lower.Global]source.Pos{sink: at, index: at, escaped: at, list: at, ptr: at}
+	for _, strict := range []bool{false, true} {
+		project, err := Plan(prog, []Unit{{File: file, Path: "main/main.c"}}, pos, Options{Set: set, StrictC: strict})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for v, want := range map[*lower.Global]bool{sink: true, list: true, ptr: true, index: false, escaped: false} {
+			if got := project.g.unread(v); got != want || project.external[v] {
+				t.Errorf("strict=%v, %s: unread=%v, want %v, external=%v", strict, v.Symbol, got, want, project.external[v])
+			}
+		}
+	}
+}
