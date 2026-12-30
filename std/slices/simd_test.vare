@@ -12,6 +12,8 @@ import (
 
 type flag uint8
 
+type delta int8
+
 type degree float64
 
 type number interface {
@@ -131,6 +133,16 @@ func pairIsSorted[E number](t *testing.T) {
 func TestIsSortedSIMD(t *testing.T) {
 	pairIsSorted[uint8](t)
 	pairIsSorted[int8](t)
+}
+
+func TestIsSortedKinds(t *testing.T) {
+	var signed [96]delta
+	var unsigned [96]flag
+	var words [96]string
+	signed[0], unsigned[0], words[0] = -1, 255, "last"
+	if !IsSorted(signed[:]) || IsSorted(unsigned[:]) || IsSorted(words[:]) {
+		t.Errorf("IsSorted did not use the ordering of the element type")
+	}
 }
 
 // runs is the data for Compact: when c is odd as it is, and otherwise counting

@@ -44,12 +44,11 @@ func byBytes[E any]() bool {
 	return false
 }
 
-// isSigned reports whether E, an ordered type of 1 byte, is signed: all of its
-// bits are -1 then.
+// isSigned reports whether E is a signed byte, including a named one.
+// IsSorted also instantiates this function for wider types such as string.
 func isSigned[E cmp.Ordered]() bool {
 	var zero E
-	x := byte(0xff)
-	return *(*E)(unsafe.Pointer(&x)) < zero
+	return runtime.TypeOf(zero).Kind == runtime.KindInt8
 }
 
 // Equal reports whether two slices are equal: the same length and all

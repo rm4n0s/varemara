@@ -8137,3 +8137,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 11 quick checks passed on Apple silicon. The affected plan selected 982 checks.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.
+
+## M71 fix: Use the element kind to select signed byte comparisons
+
+- **Date:** 2026-12-30
+- **Branch:** fix/m71-slices-sign
+- **Summary:** Use the type descriptor for the signed byte path of IsSorted. Instantiating the previous cast for strings made the generated helper read a string from a single byte even though the width check kept it from running. Add ordering cases for named signed and unsigned bytes and for strings.
+- **Main files:** `std/slices/simd.vare` and `std/slices/simd_test.vare`.
+- **Tests:** `TestStrictTidy` reported uninitialized string lengths in 11.13-sort and 19.10-fs. Both generated units passed the same Clang 23 analyzer check. The slices tests passed natively and under ASan and UBSan with Clang and GCC on Linux. Zero ported cases.
+- **Checks:** All 13 quick checks passed on Apple silicon. The affected plan selected 1,040 checks. The slices port inventory reported no omissions.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.
