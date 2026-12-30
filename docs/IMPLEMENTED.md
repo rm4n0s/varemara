@@ -7917,3 +7917,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 13 quick checks passed. Focused race tests passed for stack usage, missing reports, WebAssembly objects, freestanding and hosted builds, linker flags and the issue index. The affected plan selected 1,002 checks.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Preserve the first candidate's logs and repeat full validation on the corrected candidate.
+
+## M71 fix: Select executable examples for translation validation
+
+- **Date:** 2026-12-30
+- **Branch:** fix/m71-validator-examples
+- **Summary:** Match hosted examples by their main function. Keep the kernel and exclude web and mobile libraries from executable builds. Android library checks exercise applib separately.
+- **Main files:** `check/testbuild/testbuild.go` and its tests.
+- **Tests:** TestPrograms reproduced the attempted executable build of examples/applib. Its web and kernel assertions distinguish the two kinds of examples with a run script. Zero ported cases.
+- **Checks:** All 12 quick checks passed. Focused race checks passed for the program list and both validators on hello, closures and the kernel. The affected plan selected 991 checks.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Preserve the first candidate's logs and repeat full validation on the corrected candidate.

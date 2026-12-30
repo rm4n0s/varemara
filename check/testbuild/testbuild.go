@@ -3,6 +3,7 @@
 package testbuild
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -142,9 +143,8 @@ func HasWasm() bool {
 	return true
 }
 
-// Programs returns the directories of the test programs of testdata/run and of
-// the examples. An example with an index.html is a library for a web page, which the
-// checked mode does not have.
+// Programs returns testdata/run and executable examples. Freestanding
+// examples use a launch script instead of a hosted main function.
 func Programs(t testing.TB) []string {
 	t.Helper()
 	var dirs []string
@@ -154,9 +154,23 @@ func Programs(t testing.TB) []string {
 			t.Fatal(err)
 		}
 		for _, file := range files {
-			if dir := filepath.Dir(file); !slices.Contains(dirs, dir) && !fileExists(filepath.Join(dir, "index.html")) {
-				dirs = append(dirs, dir)
+			dir := filepath.Dir(file)
+			if slices.Contains(dirs, dir) || fileExists(filepath.Join(dir, "index.html")) {
+				continue
 			}
+			if root == "examples" && !fileExists(filepath.Join(dir, "run.sh")) {
+				if strings.HasSuffix(file, "_test.vare") {
+					continue
+				}
+				source, err := os.ReadFile(file)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.Contains(source, []byte("\nfunc main()")) {
+					continue
+				}
+			}
+			dirs = append(dirs, dir)
 		}
 	}
 	if len(dirs) == 0 {
