@@ -9025,11 +9025,15 @@ For the Linux runs use a Linux worker. On Debian with the corresponding targets,
 
 **What I chose.** Keep the function name and report `<generated>` with line zero in the profile table. A helper can serve many uses of the same type. Assigning it to a particular call or to a type declaration would attribute the time to source code that never appeared there. An explicit source mapping for a generated helper could replace the label later.
 
+**Owner's answer (2026-12-30).** Keep the helper's name in the CPU profile. Show `<generated>` and line zero when the function has no source declaration.
+
 ## 1297. Sampling under Apple's thread sanitizer (2026-12-28, step 50.1)
 
 **The question.** Can a CPU profile sample the interrupted stack under Apple's thread sanitizer? A separate C program set ITIMER_PROF to a millisecond and spent half a second of CPU time in a loop. Apple clang 21 delivered 472 signals with a program counter and frame pointer. With `-fsanitize=thread` the same program received just one signal in each of four runs, sometimes with zero registers. The Varemara stack test also received samples with a zero program counter.
 
 **What I chose.** Report the full `runtime/pprof` thread-sanitizer variant as skipped on Darwin. `TestDarwinProfileWithoutSamples` runs the package under that sanitizer with only the seven tests that inspect live samples left out. Keep the sampling assertions in every other host variant. When a sanitizer delivers usable interrupted contexts, remove this exception and run the complete package there too.
+
+**Owner's answer (2026-12-30).** Under Apple's thread sanitizer, omit only the seven tests that need live CPU samples. Report those omissions and keep the remaining profiler tests enabled. Keep the sampling tests in the other configurations.
 
 ## 1298. Strict C with the address sanitizer on macOS (2026-12-28, step 50.1)
 
@@ -9037,11 +9041,15 @@ For the Linux runs use a Linux worker. On Debian with the corresponding targets,
 
 **What I chose.** Reserve 64 MiB for the main thread and request at least as much for each runtime thread when both options are on. Both tests then pass at their original depths. Keep the existing sizes for either option alone. `TestSanitizeStack` reads the Mach-O load command and checks the minimum in the generated C.
 
+**Owner's answer (2026-12-30).** On macOS, use 32 MiB for strict C builds and 64 MiB when strict C runs with AddressSanitizer. Apply the same minimum to runtime threads. Leave ordinary builds unchanged.
+
 ## 1299. Stack space for coverage on macOS (2026-12-28, step 50.4)
 
 **The question.** Do programs built with coverage counters need more stack on Darwin? MC/DC instrumentation caused the depth tests of `encoding/json`, `io/fs` and `vare/parser` to terminate with signal 11 at the system default.
 
 **What I chose.** Use the strict C stack sizes for programs with counters, 32 MiB by themselves and 64 MiB with the address sanitizer, on both the main thread and runtime threads. The three packages pass with the original input depths. Programs with no counters keep their previous sizes.
+
+**Owner's answer (2026-12-30).** Use the same stack sizes for macOS coverage builds as for strict C. Keep the original test depths.
 
 ## 1300. Standard library coverage on Apple silicon (2026-12-28, step 50.4)
 
