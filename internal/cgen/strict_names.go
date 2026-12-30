@@ -240,6 +240,11 @@ func isNamed(v *lower.Global) bool { return len(v.Names)+len(v.EndNames) > 0 }
 // linkage returns "static " for what only this file uses.
 func (g *generator) linkage(s any) string {
 	if g.project != nil && !g.project.external[s] {
+		// Lowering may have replaced every call with an intrinsic.
+		// Keep the source definition private even when no C use remains.
+		if g.readable() && len(g.project.consumers[s]) == 0 {
+			return "__attribute__((unused)) static "
+		}
 		return "static "
 	}
 	if g.usage == nil || g.usage.external[s] {

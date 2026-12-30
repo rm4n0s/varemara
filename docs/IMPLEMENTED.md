@@ -7609,3 +7609,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** 15 quick checks passed including native, Clang and Clang sanitizers. Eight inapplicable void-return cases skipped. Focused race tests and the driver TSan fixture passed on Apple silicon. GNU GCC unavailable. Affected plan covered 1,038 checks. Full validation deferred under rule 14.
 - **Proof:** `docs/implemented-proofs/67.4-units.txt`, read. Apple Clang compiled both files and the caller separately. Both link orders and the legacy writer produced 42.
 - **Deviations and follow-ups:** M67 ships with M66 in M68. No default driver change.
+
+## M67 fix: Keep unreferenced private definitions warning-free
+
+- **Date:** 2026-12-30
+- **Branch:** fix/m67-private-definitions
+- **Summary:** Keep the definitions left behind after intrinsic lowering private. Mark individual definitions with no remaining C consumers as unused.
+- **Main files:** `internal/cgen/strict_names.go` and `internal/build/unused_unit_test.go`.
+- **Tests:** Apple Clang rejected private `math/bits` helpers during the 68.1 assembly fixture. `TestCProjectPrivateDefinition` reproduced the warning on f24c6bd2. No library cases ported.
+- **Checks:** 13 quick checks with eight inapplicable void-return cases skipped. Focused race tests passed. GNU GCC unavailable. Full validation deferred under rule 14.
+- **Proof:** None.
+- **Deviations and follow-ups:** Recheck the complete assembly fixture in 68.1.
