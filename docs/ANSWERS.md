@@ -417,7 +417,7 @@ An answer that changes a choice is a fix step, with the spec changed on the same
 
 # Apple decisions
 
-The owner approved these choices on 2026-12-30. An answer covers only the topic named in its row.
+On 2026-12-30 the owner approved the decisions for all 20 questions from M50 to M52. The step numbers distinguish these entries from earlier questions with the same numbers.
 
 | Entries | Topic | Owner's decision |
 |---|---|---|
@@ -435,6 +435,8 @@ The owner approved these choices on 2026-12-30. An answer covers only the topic 
 | [1304 (step 51.4)](QUESTIONS.md#1304-running-lldb-without-a-person-at-the-keyboard-2026-12-29-step-514) | LLDB authorization | Run live LLDB tests when authorized. Otherwise check the debug information, breakpoints, types and scopes without launching the program and report the live tests as skipped. |
 | [1305 (step 51.4)](QUESTIONS.md#1305-the-mac-leak-checker-waits-at-exit-2026-12-29-step-514) | Leak reports | Require a completed leak report. A timeout or missing report fails the check even if the program produced the expected output. |
 | [1306 (step 51.5)](QUESTIONS.md#1306-program-launches-during-macos-qualification-2026-12-29-step-515) | Mutation timeouts | Count a reproducible hang caused by the mutation as a detection. If unrelated programs also fail to start, keep the results inconclusive, preserve the logs and retry once the host recovers. |
+| [1308 (step 51.5)](QUESTIONS.md#1308-instrumenting-the-compiler-used-for-linux-comparisons-2026-12-30-step-515) | Linux coverage builds | For Linux comparisons on macOS, instrument private copies of `cmd/varemara` and `internal/build`. Verify the Linux target, the x86-64 ELF executable and the coverage counters. |
+| [1309 (step 51.5)](QUESTIONS.md#1309-a-complete-http2-response-before-the-request-thread-starts-2026-12-30-step-515) | Early HTTP/2 responses | If the request writer cannot start, return the complete response when the server has already stopped the upload with `RST_STREAM(NO_ERROR)`. Propagate the thread error if the response is incomplete. |
 | [1310 (step 52.1)](QUESTIONS.md#1310-which-iphone-runs-a-test-and-how-to-find-local-time-2026-12-30-step-521) | iOS time zones | Start `time.Local` in UTC. Apps can load named zones explicitly with `time.LoadLocation`. |
 | [1310 (step 52.1)](QUESTIONS.md#1310-which-iphone-runs-a-test-and-how-to-find-local-time-2026-12-30-step-521) | Simulator selection | The compiler prefers a running iPhone, then one already starting. Otherwise it boots the first available iPhone. |
 | [1311 (step 52.2)](QUESTIONS.md#1311-what-a-simulator-test-inherits-2026-12-30-step-522) | Simulator test settings | Pass package and temporary directories only for tests. Allow file tests to raise their own soft limit on open files within the hard limit. Preserve app restrictions. |
