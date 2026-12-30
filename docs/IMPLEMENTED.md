@@ -8192,3 +8192,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks** All 11 quick checks passed on Apple silicon. The affected plan expanded to 983 checks and was used for planning.
 - **Proof** None required.
 - **Follow-up** Preserve the previous release evidence and requalify the corrected candidate.
+
+## M71 fix. Require a reproducible race in the ThreadSanitizer probe
+
+- **Date** 2026-12-30
+- **Branch** fix/m71-tsan-probe
+- **Summary** Start both threads through a relaxed atomic and let each visit a series of shared addresses. Require the data race diagnostic as well as the expected status. A fatal sanitizer startup error can also exit with status 66.
+- **Main file** internal/testutil/host_test.go
+- **Tests** The standalone old Clang probe missed the race in 21 of 32 runs on Linux. The new probe reported it in all 32. The whole testutil package passed on both hosts under the race detector. The Clang subtest passed 25 times on each host, including one run in the full package test.
+- **Checks** All 12 quick checks passed on Apple silicon with 11 reported subtest skips in testutil. The affected plan expanded to 1,003 checks. The Linux GCC thread sanitizer could not link because its runtime library was missing. The Linux and Mac Clang checks ran and passed.
+- **Proof** None required.
+- **Follow-up** Preserve the previous release evidence and requalify the corrected candidate.

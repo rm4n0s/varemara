@@ -175,10 +175,31 @@ int main(void) { leave(); return keep[0] == 7; }
 	const undefined = `#include <limits.h>
 int main(int argc, char **argv) { volatile int x = INT_MAX; (void)argv; x = x + argc; return 0; }
 `
+	// A relaxed atomic lets both threads start without ordering the accesses
+	// to samples. Visit several addresses so the probe can detect a race
+	// regardless of which thread enters the loop first.
 	const threads = `#include <pthread.h>
-static int n;
-static void *add(void *p) { n++; return p; }
-int main(void) { pthread_t t; if (pthread_create(&t, 0, add, 0)) return 3; n++; pthread_join(t, 0); return 0; }
+#include <stdatomic.h>
+
+static volatile int samples[32];
+static atomic_int ready;
+
+static void *add(void *p) {
+    atomic_fetch_add_explicit(&ready, 1, memory_order_relaxed);
+    while (atomic_load_explicit(&ready, memory_order_relaxed) != 2) {
+    }
+    for (int i = 0; i < 32; ++i) {
+        samples[i]++;
+    }
+    return p;
+}
+
+int main(void) {
+    pthread_t thread;
+    if (pthread_create(&thread, 0, add, 0)) return 3;
+    add(0);
+    return pthread_join(thread, 0) ? 4 : 0;
+}
 `
 	for _, cc := range CCs(t) {
 		for _, tt := range []struct {
@@ -217,7 +238,11 @@ int main(void) { pthread_t t; if (pthread_create(&t, 0, add, 0)) return 3; n++; 
 						t.Fatalf("%s:\n%s", ReportHangs, out)
 					}
 					code := ExitCode(cmd.ProcessState)
-					if code == tt.want && len(out) > 0 {
+					reported := len(out) > 0
+					if tt.flag == "thread" {
+						reported = strings.Contains(string(out), "WARNING: ThreadSanitizer: data race")
+					}
+					if code == tt.want && reported {
 						break
 					}
 					if code != 0 || attempt == 5 {
