@@ -5,6 +5,7 @@ import (
 	"os"
 	pathpkg "path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -66,7 +67,24 @@ func TestNoBareCant(t *testing.T) {
 		for _, path := range packages {
 			t.Run(path, func(t *testing.T) {
 				t.Parallel()
-				list := noFail(t, filepath.Join(root, filepath.FromSlash(path)))
+				dir := filepath.Join(root, filepath.FromSlash(path))
+				list := noFail(t, dir, "")
+				// A shared signature can fail on one target and be a stub
+				// on another. Check both bodies before judging a line stale.
+				var targets []string
+				switch path {
+				case "net":
+					targets = []string{"linux/amd64", "darwin/arm64", "android/arm64"}
+				case "crypto/x509":
+					targets = []string{"linux/amd64", "darwin/arm64"}
+				case "os/exec", "path/filepath":
+					targets = []string{"linux/amd64", "windows/amd64"}
+				}
+				for _, target := range targets {
+					if target != runtime.GOOS+"/"+runtime.GOARCH {
+						list = append(list, noFail(t, dir, target)...)
+					}
+				}
 				mu.Lock()
 				asked++
 				mu.Unlock()
@@ -103,11 +121,11 @@ type bareCant struct {
 
 // noFail returns the functions of the package in dir that have cant and cannot
 // fail.
-func noFail(t *testing.T, dir string) []bareCant {
+func noFail(t *testing.T, dir, target string) []bareCant {
 	t.Helper()
 	set := source.NewSet()
 	var diags source.Diagnostics
-	pkgs, err := (&build.Config{}).LoadPackage(dir, set, &diags)
+	pkgs, err := (&build.Config{Target: target}).LoadPackage(dir, set, &diags)
 	if err != nil {
 		t.Fatalf("%s: %v", dir, err)
 	}

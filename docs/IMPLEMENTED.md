@@ -8159,3 +8159,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 15 quick checks passed on Apple silicon with 13 internal/build skips. The affected plan expanded to 1,006 checks. Full validation remains pending.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.
+
+## M71 fix: Check shared resolver and trust signatures across platforms
+
+- **Date:** 2026-12-30
+- **Branch:** fix/m71-platform-cant
+- **Summary:** Document why the three stub signatures keep cant under §17.1. Check both stubs and implementations across targets so the host platform cannot make an entry appear stale. Include the two existing Windows signature exceptions.
+- **Main files:** std/nofail.txt and internal/e2e/nofail_test.go.
+- **Tests:** TestNoBareCant failed for net and crypto/x509 on Linux before the fix. All 193 packages passed under the race detector. The selected platform cases also passed on Apple silicon. The Linux build and CMake tests covered all 13 Mac skips from the previous fix. Zero ported cases.
+- **Checks:** All 11 quick checks passed on Apple silicon. The affected plan expanded to 1,041 checks. Full validation remains pending.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.
