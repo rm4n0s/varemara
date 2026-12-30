@@ -104,6 +104,13 @@ func (d *cDriver) jobs(profile bool) ([]cJob, []string, error) {
 			return nil, nil, errors.NewErr(TagWorkDirFailed, err)
 		}
 		flags := slices.Clone(u.Flags)
+		// ccFlags probed the selected compiler once, before the loop.
+		// Exported CMake checks the same optional flags at configure time.
+		for _, f := range u.Optional {
+			if slices.Contains(link, f) {
+				flags = append(flags, f)
+			}
+		}
 		if u.Kind != "assembly" {
 			flags = append(flags, frames...)
 			if len(sanitize) > 0 {

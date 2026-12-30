@@ -7741,3 +7741,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** Focused race tests passed. Repeated all 15 quick checks after correcting expectations for individual jobs, temporary paths and mock manifest dependencies. All passed with 17 Linux-native, 8 missing Windows compiler, 6 missing GNU GCC and 8 inapplicable void-result skips. Apple Clang on arm64.
 - **Proof:** `docs/implemented-proofs/69.5-builds.txt`, read. No warm compilations. Service 124 ms and HTTP 227 ms unchanged. HTTP body 1978 ms. Peak 1188.6 MiB.
 - **Deviations and follow-ups:** O59, question 2508. All three cold targets and the service private-edit target remain open. The samples identify the development binary before the debug path and thread-stack corrections. Native, release, strict and checked defaults preserved at this step. Full validation deferred under rule 14.
+
+## 70.1 Build optimized units with the right flags
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-70.1-release-units
+- **Summary:** Classify generated helpers by restricted callers. Honor the optional math and CRC checks of the export policy during separate compilation and preserve the baseline CPU object.
+- **Main files:** `internal/build/{cdriver,ctree,recipe,release_units_test}.go`, `internal/cgen/{project,restricted_test}.go`.
+- **Tests:** Capture actual compile and link commands for a mixed library workload. Match recipe flags and compare integer wrapping, separate floating operations, CRC results, vectors and scalar paths. No ported tests.
+- **Checks:** The new policy test first detected a missing optional math flag. Focused race tests passed for helpers, compilation policy, release results, reproducibility, stack reports and CMake recipes. All 13 quick checks passed with no omissions. Apple Clang on arm64.
+- **Proof:** None.
+- **Deviations and follow-ups:** The per-file release path is internal until step 70.4. GNU GCC, other targets and full validation deferred.

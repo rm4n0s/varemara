@@ -35,14 +35,15 @@ type cTree struct {
 }
 
 type cUnit struct {
-	Path     string      `json:"path"`
-	Source   string      `json:"source,omitempty"`
-	Kind     string      `json:"kind"`
-	Purpose  string      `json:"purpose,omitempty"`
-	Include  string      `json:"include,omitempty"`
-	Flags    []string    `json:"flags,omitempty"`
-	Optional []string    `json:"optionalFlags,omitempty"`
-	Spans    []cgen.Span `json:"spans,omitempty"`
+	Restricted bool        `json:"restricted,omitempty"`
+	Path       string      `json:"path"`
+	Source     string      `json:"source,omitempty"`
+	Kind       string      `json:"kind"`
+	Purpose    string      `json:"purpose,omitempty"`
+	Include    string      `json:"include,omitempty"`
+	Flags      []string    `json:"flags,omitempty"`
+	Optional   []string    `json:"optionalFlags,omitempty"`
+	Spans      []cgen.Span `json:"spans,omitempty"`
 }
 
 func (t *cTree) add(name, text string) error {
@@ -136,7 +137,7 @@ func (t *cTree) collect(opts Options, pkgs []*Package, prog *lower.Program, posi
 		if err := goOn(opts.context()); err != nil {
 			return err
 		}
-		unit := cUnit{Path: u.Path, Source: u.Source, Kind: "generated", Purpose: u.Support}
+		unit := cUnit{Path: u.Path, Source: u.Source, Kind: "generated", Purpose: u.Support, Restricted: opts.Release && p.Restricted(u.Path)}
 		if u.Foreign != "" {
 			unit.Kind = "foreign"
 			unit.Include = path.Dir(u.Path)

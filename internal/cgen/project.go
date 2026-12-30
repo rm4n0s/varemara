@@ -23,6 +23,7 @@ const (
 // All lookups use lowered identities. C spelling alone cannot distinguish
 // aliases, generic instances or two declarations of the same external name.
 type Project struct {
+	restricted  map[string]bool
 	parts       map[string]*lower.Program
 	neon        map[string]bool
 	checks      map[string]bool
@@ -45,6 +46,7 @@ func (p *Project) Owner(symbol any) string { return p.owners[symbol] }
 // sequence in runtime.runMain intact. positions comes from lower.Options.GlobalPositions.
 func Plan(prog *lower.Program, units []Unit, positions map[*lower.Global]source.Pos, opts Options) (*Project, error) {
 	p := &Project{
+		restricted:  map[string]bool{},
 		parts:       map[string]*lower.Program{},
 		neon:        map[string]bool{},
 		checks:      map[string]bool{},
@@ -167,6 +169,13 @@ func Plan(prog *lower.Program, units []Unit, positions map[*lower.Global]source.
 			p.use(d.file, ref)
 		}
 	}
+	// A generated helper can be shared by ordinary and restricted
+	// callers. Compile the shared object with the stricter policy.
+	for _, u := range units {
+		if strings.HasPrefix(u.Source, "std/crypto/") {
+			p.restrict(u.Path)
+		}
+	}
 	for _, f := range prog.Inits {
 		if p.owners[f] == "" {
 			return nil, errors.New(tagMissingInitializer, "initializer has no definition", "symbol", f.Symbol)
@@ -206,6 +215,22 @@ func Plan(prog *lower.Program, units []Unit, positions map[*lower.Global]source.
 	}
 	slices.SortFunc(p.Units, func(a, b Unit) int { return strings.Compare(a.Path, b.Path) })
 	return p, nil
+}
+
+// Restricted reports whether a release unit requires the optimization
+// limits of the standard cryptographic library, including shared helpers.
+func (p *Project) Restricted(file string) bool { return p.restricted[file] }
+
+func (p *Project) restrict(file string) {
+	if p.restricted[file] {
+		return
+	}
+	p.restricted[file] = true
+	for ref := range p.uses[file] {
+		if _, ok := ref.(*lower.Func); ok && p.owners[ref] == helpersUnit {
+			p.restrict(helpersUnit)
+		}
+	}
 }
 
 // Empty reports whether a generated source has no definitions or entry
