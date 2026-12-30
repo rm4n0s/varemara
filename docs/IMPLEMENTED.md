@@ -7961,3 +7961,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 11 quick checks passed on Linux. On Apple silicon 54 Clang stack cases and four cache checks passed under the race detector. Native and GCC variants were unavailable there. The affected plan selected 982 checks.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.
+
+## M71 fix: Include embedded notices in compiler test builds
+
+- **Date:** 2026-12-30
+- **Branch:** fix/m71-build-notices
+- **Summary:** Include the root Go package and its embedded licenses in temporary repositories. Copy the notice files into the module for Linux coverage builds so go:embed reads regular files.
+- **Main files:** `internal/testutil/repository.go` and `internal/testutil/linuxcompiler.go`.
+- **Tests:** TestBuildScript on Linux and macOS and TestLinuxCoverageCompiler on macOS failed to load the root package. TestRelease builds the compiler and validator in the same fixture. Zero ported cases.
+- **Checks:** Both machines passed TestBuildScript and TestRelease under the race detector. Apple silicon passed TestLinuxCoverageCompiler and completed all 12 quick checks with 18 skips in internal/testutil. The affected plan selected 1,002 checks.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.

@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/rm4n0s/varemara"
 )
 
 // hostName finds where a source of the compiler asks which machine it runs on.
@@ -102,8 +104,12 @@ func linuxCoverageModule(t testing.TB, root string) string {
 			t.Fatal(err)
 		}
 	}
-	for _, name := range []string{"go.mod", "go.sum", "check", "misc", "std", "tools"} {
+	for _, name := range []string{"go.mod", "go.sum", "licenses.go", "check", "misc", "std", "tools"} {
 		link(name)
+	}
+	// go:embed needs regular files for the distribution notices.
+	if err := os.CopyFS(dir, varemara.Notices); err != nil {
+		t.Fatal(err)
 	}
 	for _, parent := range []string{"cmd", "internal"} {
 		if err := os.MkdirAll(filepath.Join(dir, parent), 0o755); err != nil {
