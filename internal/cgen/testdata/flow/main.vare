@@ -1,0 +1,32 @@
+package main
+
+func calc(n int) int {
+	value := 0
+outer:
+	for i := 0; i < n; i++ {
+		if i == 2 {
+			continue
+		}
+		switch i {
+		case 3:
+			switch n {
+			case 7:
+				break outer
+			default:
+				value++
+			}
+		default:
+			value += int(int8(i))
+		}
+	}
+	for value < 10 {
+		value++
+	}
+	return value
+}
+
+func main() {
+	if calc(7) == 10 && calc(9) > 10 {
+		calc(0)
+	}
+}

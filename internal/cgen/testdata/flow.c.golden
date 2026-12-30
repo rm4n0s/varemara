@@ -1,0 +1,86 @@
+#include <support/private/main/main.h>
+
+static int64_t main_calc(vr_ctx *ctx, int64_t n);
+
+static int64_t main_calc(vr_ctx *ctx, int64_t n) {
+    vr_frame frame = {0};
+    int64_t value = 0;
+    int64_t i = 0;
+    int64_t value_2 = 0;
+    int64_t selection = 0;
+    int64_t value_3 = 0;
+    int64_t selection_2 = 0;
+    frame.parent = ctx->route;
+    frame.fn = (void *)(&main_calc_step);
+    ctx->route = &frame;
+    value = 0;
+    i = 0;
+    for (; i < n; i = i + 1) {
+        if (i == 2) {
+            continue;
+        }
+        value_2 = i;
+        selection = 1;
+        {
+            if (value_2 == 3) {
+                selection = 0;
+                goto L3;
+            }
+        }
+    L3:;
+        switch (selection) {
+        case 0: {
+            value_3 = n;
+            selection_2 = 1;
+            {
+                if (value_3 == 7) {
+                    selection_2 = 0;
+                    goto L5;
+                }
+            }
+        L5:;
+            switch (selection_2) {
+            case 0: {
+                goto L1;
+            }
+            case 1: {
+                value = value + 1;
+            }
+            }
+            break;
+        }
+        case 1: {
+            value = value + (int64_t)(int8_t)i;
+        }
+        }
+    }
+L1:;
+    while (value < 10) {
+        value = value + 1;
+    }
+    ctx->route = frame.parent;
+    return value;
+}
+
+void main_main(vr_ctx *ctx) {
+    vr_frame frame = {0};
+    bool condition = false;
+    int64_t callResult = 0;
+    int64_t callResult_2 = 0;
+    int64_t callResult_3 = 0;
+    (void)callResult_3;
+    frame.parent = ctx->route;
+    frame.fn = (void *)(&main_main_step);
+    ctx->route = &frame;
+    callResult = main_calc(ctx, 7);
+    condition = callResult == 10;
+    if (condition) {
+        callResult_2 = main_calc(ctx, 9);
+        condition = callResult_2 > 10;
+    }
+    if (condition) {
+        callResult_3 = main_calc(ctx, 0);
+    }
+    ctx->route = frame.parent;
+    return;
+}

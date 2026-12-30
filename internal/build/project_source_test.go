@@ -65,3 +65,17 @@ func TestCProjectNames(t *testing.T) {
 		}
 	}
 }
+
+// covers c: VR-3488
+func TestCProjectFlow(t *testing.T) {
+	p := sourceProject(t, "../cgen/testdata/flow")
+	dir := t.TempDir()
+	put(t, dir, p.Headers())
+	src := p.Source("main/main.c")
+	for _, form := range []string{"while (", "for (;", "continue;", "switch (", "goto ", "break;"} {
+		if !strings.Contains(src, form) {
+			t.Errorf("missing %s", form)
+		}
+	}
+	checkSource(t, dir, "flow.c", src)
+}

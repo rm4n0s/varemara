@@ -7,17 +7,13 @@ static int64_t main_answer = 0;
 static int64_t main_total(vr_ctx *ctx, int64_t auto_) {
     vr_frame frame = {0};
     int64_t t = 0;
-    int64_t callResult = 0;
     int64_t t_2 = 0;
-    int64_t callResult_2 = 0;
     frame.parent = ctx->route;
     frame.fn = (void *)(&main_total_step);
     ctx->route = &frame;
-    callResult = example_org__names__left__item_Identity__int(ctx, auto_);
-    t = callResult;
+    t = example_org__names__left__item_Identity__int(ctx, auto_);
     if (t > 0) {
-        callResult_2 = example_org__names__right__item_Double(ctx, t);
-        t_2 = callResult_2;
+        t_2 = example_org__names__right__item_Double(ctx, t);
         ctx->route = frame.parent;
         return t_2;
     }
@@ -27,12 +23,10 @@ static int64_t main_total(vr_ctx *ctx, int64_t auto_) {
 
 void main_main(vr_ctx *ctx) {
     vr_frame frame = {0};
-    int64_t callResult = 0;
     frame.parent = ctx->route;
     frame.fn = (void *)(&main_main_step);
     ctx->route = &frame;
-    callResult = main_total(ctx, 21);
-    main_answer = callResult;
+    main_answer = main_total(ctx, 21);
     ctx->route = frame.parent;
     return;
 }

@@ -49,3 +49,18 @@ func TestPlanReferences(t *testing.T) {
 		t.Error("cross-file and exported symbols must be visible, file-local symbols private")
 	}
 }
+
+// FlowTrace isolates statement selection from the change to separate
+// compilation. It keeps the legacy runtime, prelude and external linkage.
+func (p *Project) FlowTrace() string {
+	return p.g.render(func(w *generator) {
+		w.set = nil
+		project := *p
+		project.external = map[any]bool{}
+		for s := range w.symbols {
+			project.external[s] = true
+		}
+		w.project = &project
+		w.file()
+	})
+}

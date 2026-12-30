@@ -21,13 +21,14 @@ const (
 // All lookups use lowered identities. C spelling alone cannot distinguish
 // aliases, generic instances or two declarations of the same external name.
 type Project struct {
-	Units     []Unit
-	g         *generator
-	owners    map[any]string
-	uses      map[string]map[any]bool
-	external  map[any]bool
-	bodyTypes map[string]map[lower.Type]bool
-	consumers map[any][]string
+	occurrences map[*lower.Local]int
+	Units       []Unit
+	g           *generator
+	owners      map[any]string
+	uses        map[string]map[any]bool
+	external    map[any]bool
+	bodyTypes   map[string]map[lower.Type]bool
+	consumers   map[any][]string
 }
 
 // Owner returns the defining translation unit for a lowered function, global
@@ -38,13 +39,14 @@ func (p *Project) Owner(symbol any) string { return p.owners[symbol] }
 // sequence in runtime.runMain intact. positions comes from lower.Options.GlobalPositions.
 func Plan(prog *lower.Program, units []Unit, positions map[*lower.Global]source.Pos, opts Options) (*Project, error) {
 	p := &Project{
-		Units:     slices.Clone(units),
-		g:         newGenerator(io.Discard, prog, opts),
-		owners:    make(map[any]string),
-		uses:      make(map[string]map[any]bool),
-		external:  make(map[any]bool),
-		bodyTypes: make(map[string]map[lower.Type]bool),
-		consumers: make(map[any][]string),
+		occurrences: map[*lower.Local]int{},
+		Units:       slices.Clone(units),
+		g:           newGenerator(io.Discard, prog, opts),
+		owners:      make(map[any]string),
+		uses:        make(map[string]map[any]bool),
+		external:    make(map[any]bool),
+		bodyTypes:   make(map[string]map[lower.Type]bool),
+		consumers:   make(map[any][]string),
 	}
 	byFile := map[int]string{}
 	for _, unit := range units {

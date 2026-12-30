@@ -75,6 +75,10 @@ func (g *generator) function(f *lower.Func) {
 		g.ctx = g.locals[ctx]
 	}
 	read := readLocals(f)
+	if g.readable() {
+		g.flow = g.sourceFlow(f)
+		defer func() { g.flow = nil }()
+	}
 
 	g.printf("\n")
 	// The head and the locals belong to the line of the function's name.
@@ -86,6 +90,9 @@ func (g *generator) function(f *lower.Func) {
 	g.head = true
 	g.takeParams(f)
 	for i, l := range f.Locals {
+		if g.flow != nil && g.flow.omit[l] {
+			continue
+		}
 		name := g.locals[l]
 		if i >= volatileFrom {
 			name = "volatile " + name // the variable, not what it points to: "void *volatile result"
@@ -116,6 +123,9 @@ func (g *generator) function(f *lower.Func) {
 	for _, l := range f.Locals {
 		// Nothing is stored in a local without a size, so C sees no
 		// use of it at all.
+		if g.flow != nil && g.flow.omit[l] {
+			continue
+		}
 		if !read[l] || lower.Empty(l.Type) {
 			g.linef("(void)%s;", g.locals[l])
 		}
@@ -276,7 +286,18 @@ func readLocals(f *lower.Func) map[*lower.Local]bool {
 }
 
 func (g *generator) stmts(list []lower.Stmt) {
-	for _, s := range list {
+	for i := 0; i < len(list); i++ {
+		s := list[i]
+		if g.flow != nil {
+			if call, ok := s.(*lower.CallStmt); ok {
+				if store := g.flow.results[call]; store != nil {
+					copyCall := *call
+					copyCall.Dst = store.Dst
+					s = &copyCall
+					i++
+				}
+			}
+		}
 		g.stmt(s)
 	}
 }
@@ -381,6 +402,10 @@ func (g *generator) stmt(s lower.Stmt) {
 		g.linef("}")
 
 	case *lower.Loop:
+		if g.flow != nil {
+			g.sourceLoop(s)
+			return
+		}
 		g.linef("for (;;) {")
 		g.depth++
 		g.stmts(s.Body)
@@ -389,6 +414,9 @@ func (g *generator) stmt(s lower.Stmt) {
 		g.label(s.Label)
 
 	case *lower.Block:
+		if g.flow != nil && g.sourceSwitch(s) {
+			return
+		}
 		g.linef("{")
 		g.depth++
 		g.stmts(s.Stmts)
@@ -403,6 +431,10 @@ func (g *generator) stmt(s lower.Stmt) {
 		g.strictWhile(s)
 
 	case *lower.Break:
+		if g.flow != nil {
+			g.sourceJump(s.Label)
+			return
+		}
 		g.linef("goto %s;", s.Label.Name)
 
 	case *lower.Return:
@@ -448,7 +480,7 @@ func resultOf(fn lower.Expr) lower.Type {
 // go to: the place after it. A label that no Break names is left out, as
 // the C compiler would warn about it.
 func (g *generator) label(l *lower.Label) {
-	if l == nil || !l.Used {
+	if l == nil || !l.Used || g.flow != nil && !g.flow.jump[l] {
 		return
 	}
 	g.depth--

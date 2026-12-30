@@ -304,6 +304,7 @@ type generator struct {
 	global    *names                     // the names of the file
 
 	// The function being written.
+	flow     *sourceFlow
 	locals   map[*lower.Local]string
 	may      cpu.Features // what it may use
 	depth    int
@@ -572,6 +573,9 @@ func (g *generator) visitStmts(list []lower.Stmt) {
 func (g *generator) visitPlace(p lower.Place) {
 	if g.project != nil {
 		g.project.bodyType(g.user, p.Type())
+		if ref, ok := p.(*lower.LocalRef); ok {
+			g.project.occurrences[ref.Local]++
+		}
 	}
 	switch p := p.(type) {
 	case *lower.GlobalRef:

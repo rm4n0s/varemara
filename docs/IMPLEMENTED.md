@@ -7576,3 +7576,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** 12 quick checks and focused race tests in cgen, build and reqtrace passed. GNU GCC unavailable. Full validation deferred under rule 14.
 - **Proof:** None.
 - **Deviations and follow-ups:** Verify the larger traces as part of 67.2. No released writer was affected.
+
+## 67.2 Express control flow and values directly
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-67.2-c-flow
+- **Summary:** Render known loops, switch arms and local exits with structured C. Preserve fallthrough dispatch, nonlocal jumps and sequencing. Bind a single-use call result directly to its adjacent simple store.
+- **Main files:** `internal/cgen/{project_flow,func,cgen,project}.go` and flow and name goldens, `internal/build/project_source_test.go`.
+- **Tests:** Read the nested flow and name pairs. Check output, diagnostics and status of `3.5-order`, `7.1-panic-deferred` and `10.2-branch` in the statement writer with the legacy runtime envelope. No library cases ported.
+- **Checks:** 13 quick checks and focused race tests passed. All nine Apple Clang trace runs passed at -O0, -O2 and with ASan/UBSan. GNU GCC unavailable. Affected plan covered 1,037 checks so full validation is deferred under rule 14.
+- **Proof:** None.
+- **Deviations and follow-ups:** No arithmetic or value-tree rewrite was added. The first trace build exposed the member access issue fixed at 4b41fc60. Separate compilation follows in 67.4.
