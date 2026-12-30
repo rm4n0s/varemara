@@ -7477,3 +7477,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** Focused library and portability race tests passed. Quick passed 11/11 without skips. Full qualification deferred under rule 14.
 - **Proof:** none.
 - **Deviations and follow-ups:** The app run in 52.4 checks Xcode again.
+
+## 52.4 Call the Varemara library from a SwiftUI iPhone app
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-52.4-ios-app
+- **Summary:** The setting inspector displays the parsed number or its error route and receives each word through a C callback. The unsigned test launches its own simulator installation and compares both screen states.
+- **Main files:** examples/ios, examples/README.md, examples/applib/README.md and internal/e2e/iosapp_test.go.
+- **Tests:** Run the app on a booted simulator and from cold start. Read and compare all 22 lines of examples/ios/want.txt. Inspect the two states on an iPhone 18 Pro simulator. No cases ported from errors or destiny.
+- **Checks:** Quick 12/12 without skips. The app and portability race tests passed on Xcode 27.3 and iOS 27.2. Xcode logged an empty supported-platform list when resolving the scheme but built, installed and launched successfully. Confirmed simulator shutdown. Full qualification deferred under rule 14.
+- **Proof:** none.
+- **Deviations and follow-ups:** The app was not run on a phone. Question 1312 and examples/ios/README.md describe signing by the owner.

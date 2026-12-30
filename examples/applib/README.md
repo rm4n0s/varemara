@@ -17,3 +17,5 @@ varemara build -lib shared -target android/arm64 -o libapplib.so ./examples/appl
 ```
 
 The second and the third line write `libapplib.so` and `applib.h`. [`examples/android`](../android) is an app that loads it.
+
+The [iPhone app](../ios) imports the generated header as a Swift module. Its test builds and links a static XCFramework for the simulator.

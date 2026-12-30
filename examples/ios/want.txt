@@ -1,0 +1,22 @@
+screen: Varemara
+screen: Setting inspector
+screen: Input
+screen: width = 80
+screen: Parsed value
+screen: 80
+screen: Words (3)
+screen: width
+screen: =
+screen: 80
+screen: Try invalid input
+screen: Varemara
+screen: Setting inspector
+screen: Input
+screen: width = wide
+screen: Error route
+screen: parseSetting->parseValue.NotANumber
+screen: Words (3)
+screen: width
+screen: =
+screen: wide
+screen: Restore example

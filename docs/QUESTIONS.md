@@ -9189,3 +9189,7 @@ The first programs importing time failed to build because the Unix zone loader e
 ## 1311. What a simulator test inherits (2026-12-30, step 52.2)
 
 simctl spawn did not preserve the package directory. The x509 tests lost their relative fixtures, and the simulator's default temporary path was longer than a Unix socket address. Pass the absolute package directory and the Mac test temporary directory only for test runs. Leave the app sandbox alone. A simulator can see a shell but the runtime cannot launch it. Use the same restriction as a phone for process tests. The test process for os needs over 2,100 descriptors for the deep tree cases. Raise only its soft limit, within the hard limit, following Go's syscall package.
+
+## 1312. How to test the iPhone app without signing it (2026-12-30, step 52.4)
+
+Use an unsigned simulator build of a temporary project with its own bundle identifier. Only a launch with the screen test argument changes the input automatically and exits. An ordinary launch lets the user edit the setting. On a physical phone the owner chooses a team and unique identifier in Xcode and runs the app there. The repository and simulator script need no signing identity.
