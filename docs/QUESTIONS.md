@@ -9170,11 +9170,15 @@ For the Linux runs use a Linux worker. On Debian with the corresponding targets,
 
 **What I chose.** Keep the live test for a Mac authorized for debugging. Use `/usr/sbin/DevToolsSecurity -status` as Go's runtime tests do, and report a skip when developer mode is disabled. A trial here resolved all three breakpoints, then waited for authorization at `run` and was stopped. No system settings were changed. After one-time authorization the live test passed on the same Mac with developer mode still disabled. Use `VAREMARA_TEST_LLDB=1 go test -race -count=1 -run '^TestDebugLLDB$' ./internal/e2e` to check the stops, frames and values against the existing transcript. Always verify the Mach-O debug information and check the breakpoints, types and scope with LLDB without starting a process. These checks do not establish the values of live variables.
 
+**Owner's answer (2026-12-30).** Run live LLDB tests when authorized. Otherwise check the debug information, breakpoints, types and scopes without launching the program and report the live tests as skipped.
+
 ## 1305. The Mac leak checker waits at exit (2026-12-29, step 51.4)
 
 **The question.** Can a program that returned the expected result count as having passed the leak check when `leaks --quiet --atExit` never prints its report?
 
 **What I chose.** Keep the check failed. The same tool completed in step 51.3. After the interactive LLDB attempt it timed out in 23 Clang cases in the focused selection and on `program/3.4-hello` in quick, `-failed` and `-resume`. A standalone hello outside the runner printed its output and stalled under the tool too. No leak count was returned. After authorization, hello returned a zero-leak report, all 23 cases passed under the same tool and the failed-only and resumed quick checks passed. A successful sanitizer run on this system supplies no leak report.
+
+**Owner's answer (2026-12-30).** Require a completed leak report. A timeout or missing report fails the check even if the program produced the expected output.
 
 ## 1306. Program launches during macOS qualification (2026-12-29, step 51.5)
 
@@ -9183,6 +9187,8 @@ For the Linux runs use a Linux worker. On Debian with the corresponding targets,
 **What I chose.** Keep those results pending. During the Mach-O run, the Go test executable, a fresh build of `varemara version`, an empty C program built by Apple clang and `codesign --verify` all timed out. The same compiler and machine had already run the quick tests, benchmarks and random comparisons. The cause is unknown. The affected run was interrupted and the mutation log preserved. Retry the slow and surviving cases with `-again`, finish the remaining mutations and resume validation after ordinary programs start normally. A timeout alone supplies no evidence that the object writer was tested.
 
 **Update.** The object race tests finished on the next bounded attempt. The same C binary, compiler and signature check then ran normally without a settings change. After two retries with additional object tests, 959 of 977 buildable changes failed a test, 17 survived and one timed out. The timeout was reproducible for the mutation that removes the loop increment in `machImports`. The 959 direct detections alone exceed the 90% requirement.
+
+**Owner's answer (2026-12-30).** Count a reproducible hang caused by the mutation as a detection. If unrelated programs also fail to start, keep the results inconclusive, preserve the logs and retry once the host recovers.
 
 ## 1307. Applying the playground memory allowance to Apple silicon (2026-12-29, step 51.5)
 

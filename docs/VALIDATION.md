@@ -103,6 +103,16 @@ together. A single row's summary describes only that invocation.
 The standalone `scripts/evidence.sh -full` remains available for a self-contained
 qualification directory.
 
+### Reviewing mutation timeouts
+
+`cmd/mutants` includes unreviewed timeouts in its raw count of killed mutants
+and reports their number separately. Before accepting a timeout as a detection,
+check that the unchanged program runs and the mutation reproduces the hang.
+If unrelated programs also fail to start, preserve the log and leave the affected
+results inconclusive. Once the host recovers, use `-again` with the same log
+to retry slow and surviving cases. If launch failures affected other verdicts,
+repeat those checks with a fresh log. See [SPEC §22.7](SPEC.md#227-random-programs-and-mutants).
+
 ## Scheduling
 
 Use one controller per Git repository. The default worker count is half the

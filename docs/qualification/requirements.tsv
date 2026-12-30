@@ -3331,7 +3331,7 @@ VR-3163	22.4	native	in force	the code of an operation depends on the operation a
 VR-3164	22.7	front	in force	The thirteen ways are `scripts/smith-ways.txt`; the first one, the native backend, is the one that the others are compared with, in all that a program prints and in its exit code.
 VR-3165	22.7	front	in force	The script keeps a program with a difference, one that a way refuses and one that does not end in time, with what each of the ways did, and ends with 1.
 VR-3166	22.7	front	in force	It takes out declarations, statements and parts of expressions, half of a list first and then less, and keeps each change after which the program is valid and a command still ends with 0:
-VR-3167	22.7	front	in force	One that does not build is not counted, and one whose tests do not end counts as killed.
+VR-3167	22.7	front	in force	Exclude changes that do not build and count a timeout as a detection only when the mutation reproducibly causes a hang on a working host.
 VR-3168	22.7	front	in force	The floor and the numbers of each package are a table of that document, which `scripts/mutants.sh -record` writes; the floor only goes up.
 VR-3169	22.4	front	in force	**The validator** is the program `varecheck` that lies beside the compiler, or the one that `-validator <file>` names.
 VR-3170	22.4	front	in force	A validator that is not there, that is of another version than the compiler, or that ends without a result is an error of the build.
