@@ -7181,3 +7181,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Changes** A new Linux test puts a byte into a pipe before polling it with zero and negative timeouts. A Windows test checks that a valid profiling request returns `ProfileNoFrames`. Updated the exit syscall location and the reason the hosted Linux profiles cannot see the Windows return. Two original tests, none ported.
 - **Checks** All 13 quick checks passed. The focused runtime suite passed 15 configurations and skipped WebAssembly because the fixture uses AMD64 assembly. The Windows runtime and pprof package cases passed on both backends under Wine. For the focused coverage check, new native, libc, GCC and sanitizer profiles for `std/runtime` replaced the corresponding profiles in a copy of the previous evidence. The list and backend comparison passed with 99.1% statement, 96.8% decision and 96.7% condition coverage. The original profiles are unchanged. This check is separate from fresh release validation.
 - **Proof** None required.
+
+## M49 fix · Keep the playground child process report in order
+
+- **Date** 2026-12-30
+- **Branch** `fix/m49-playground-output`
+- **Failure** During compiler coverage on `afd526411`, the checked GCC playground run printed `started226080` on one line. The parent and its child shared an output pipe. The child could write its process ID between the text and the newline of the parent's `println`.
+- **Changes** The child writes the start marker and its own process ID in order before running the long command. The fixture checks the marker, a complete line with a positive ID, the time limit and termination of that process. The playground itself is unchanged.
+- **Tests** The existing `TestRun` produced the failure. No tests ported.
+- **Checks** All 13 quick groups passed. The eight playground tests passed under checked GCC. The failing checked GCC configuration also passed under Go coverage. The owner stopped full validation at 1,029 of 1,046 groups and deferred it until all milestones are developed.
+- **Proof** None required.
