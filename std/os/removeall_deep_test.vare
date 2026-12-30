@@ -448,6 +448,9 @@ func testGetwdDeep(t *testing.T, setPWD bool) {
 		}
 
 		wd, err := Getwd(context.temp)
+		if err != nil && !readsParents && errnoOf(err) == 13 {
+			break // the path is longer than the system gives out
+		}
 		if err != nil {
 			t.Fatalf("Getwd of %d bytes: %s", len(dir), msg(err))
 		}
@@ -572,10 +575,12 @@ func TestLongPath(t *testing.T) {
 			if err := Symlink(strings.Concat(context.temp, sizedTempDir, "/bar.txt"), strings.Concat(context.temp, sizedTempDir, "/symlink.txt")); err != nil {
 				t.Fatalf("Symlink failed: %s", err.Message)
 			}
-			if err := Link(strings.Concat(context.temp, sizedTempDir, "/bar.txt"), strings.Concat(context.temp, sizedTempDir, "/link.txt")); err != nil {
+			names := []string{"bar.txt", "symlink.txt", "link.txt"}
+			if !hasLink {
+				names = names[:2]
+			} else if err := Link(strings.Concat(context.temp, sizedTempDir, "/bar.txt"), strings.Concat(context.temp, sizedTempDir, "/link.txt")); err != nil {
 				t.Fatalf("Link failed: %s", err.Message)
 			}
-			names := []string{"bar.txt", "symlink.txt", "link.txt"}
 			for _, wantSize := range []int64{int64(len(data)), 0} {
 				for _, name := range names {
 					path := strings.Concat(context.temp, sizedTempDir, "/", name)

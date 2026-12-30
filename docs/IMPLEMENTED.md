@@ -7294,3 +7294,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** The first test found a duplicate osExecutable. Focused tests passed after separating the implementations. All 23 Linux quick groups passed, including format, vet, lint, build and selected race tests. TestManifestAndroid skipped without an NDK and three test-helper subcases exercised expected skips. TestAndroidLayer also requires the NDK.
 - **Proof:** None required.
 - **Deviations and follow-ups:** The earlier emulator transcript predates integration. Current NDK, device and complete qualification results are outstanding. Requirements VR-3461 through VR-3468 replace the old numbers now used by other systems.
+
+## 35.2 Read Android time zones and select its file conventions
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-35.2-android-alpha
+- **Summary:** Integrated 49b163ab9. Use Android defaults for temporary and home directories, read the packed system time zone database and include Android in the package harness. Keep the Windows test sources for zones and the Unix directory reader.
+- **Main files:** std/os, std/time, internal/e2e/vtest_test.go, NOTICE.
+- **Tests:** Go's TestAndroidTzdata and the original TestAndroidTzdataNames, permission cases for os and tests around the transitions in 2037 and 2038.
+- **Checks:** All 14 quick groups passed on Linux including formatting, vet, lint, build and focused race tests. For android/arm64 and android/amd64, os, time, sync and thread reached C compiler selection without Varemara diagnostics.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Android linking and execution require the NDK and a device. Full validation remains deferred.

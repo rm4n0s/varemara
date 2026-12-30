@@ -1,0 +1,12 @@
+//vare:build !android
+
+package time
+
+// loadTzinfoFromTzdata is for a source that is one file with every time zone, which
+// only Android has (zoneinfo_android.vare): it reports that this one is none.
+//
+// vet:borrow name
+// vet:borrow source
+func loadTzinfoFromTzdata(name, source string) (data [dynamic]byte, why loadFail, packed bool) {
+	return nil, loadFail{}, false
+}

@@ -9071,3 +9071,11 @@ For the Linux runs use a Linux worker. On Debian with the corresponding targets,
 **What I chose.** On Android `osSpawn` is `fork`, the few calls of the new process and `execve`, with a pipe that carries the error number back, as Go's `syscall.forkExec` does. Go uses the raw system call `clone` with `CLONE_VFORK`; `fork` of the C library is the one that Android's documentation has, and it copies the tables of the memory of the process, which is slower for a program with much memory.
 
 **If you choose otherwise.** `vfork` would be a function of assembly, as natively, since the stack of the new process is the one of the old.
+
+## 2403. Android: the local time zone is UTC (2026-12-24, step 35.2)
+
+**The question.** The zone that a phone is set to is a property of the system, `persist.sys.timezone`. Go does not read it: `time.Local` is UTC in a program for Android, with a note in the source that this could be better.
+
+**What I chose.** As Go: UTC. An app knows its zone in Kotlin, and gives its name to the library, which calls `time.LoadLocation`.
+
+**If you choose otherwise.** `initLocal` in `std/time/zoneinfo_android.vare` asks `__system_property_get` for the name and loads it from the file `tzdata`: about ten lines, and a difference from Go that `PORT.md` names.

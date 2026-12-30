@@ -1,0 +1,10 @@
+//vare:build !windows && !android
+
+package os
+
+// The directories of a program when the environment names none: there is none for
+// the home directory. Android has others (dirs_android.vare).
+const (
+	defaultTempDir = "/tmp"
+	defaultHomeDir = ""
+)

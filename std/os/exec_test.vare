@@ -32,6 +32,10 @@ func noShell() bool {
 // numbers for the signals above 31. Wine is none: it runs the processor's own code.
 func emulated() bool { return strings.HasPrefix(Getenv("VAREMARA_EMULATOR"), "qemu") }
 
+// translated reports that the emulator of Android translates the program for its own
+// processor. The translator is in the process, and has files of its own open there.
+func translated() bool { return Getenv("VAREMARA_EMULATOR") == "android-translator" }
+
 // run starts the shell with the script, waits for it, and returns what it
 // wrote.
 func run(t *testing.T, script string, attr ProcAttr) (string, ProcessState) {
@@ -324,7 +328,8 @@ func TestPipeEOF(t *testing.T) {
 // TestFileNumbers is not in Go: the descriptors of the new process are the ones
 // of Files whatever their numbers are here, and it has no others.
 func TestFileNumbers(t *testing.T) {
-	if noShell() {
+	// The numbers that the new process puts its files on may be those of the translator.
+	if noShell() || translated() {
 		return
 	}
 	tmp := tempDir(t)
@@ -349,7 +354,7 @@ func TestFileNumbers(t *testing.T) {
 			t.Fatalf("descriptor %d", int(fd))
 		}
 	}
-	script := "echo a >&5; echo b >&4; echo c >&9; echo d >&10; if (echo x >&12) 2>/dev/null; then echo open >&9; fi"
+	script := "echo a >&5; echo b >&4; echo c >&9; echo d >&" + highNumber + "; if (echo x >&12) 2>/dev/null; then echo open >&9; fi"
 	list := make([]*File, 14, context.temp)
 	list[4], list[5] = &files[0], &files[1]
 	list[9], list[10] = &files[2], &files[3]

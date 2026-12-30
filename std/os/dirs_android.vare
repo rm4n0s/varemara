@@ -1,0 +1,8 @@
+package os
+
+// The directories of a program on Android when the environment names none, as Go
+// has them (os/file.go, os/file_unix.go).
+const (
+	defaultTempDir = "/data/local/tmp"
+	defaultHomeDir = "/sdcard"
+)

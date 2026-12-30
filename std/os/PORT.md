@@ -240,8 +240,8 @@ A `File`, a `FileInfo` and a `DirEntry` hold no memory of their own.
 - `StartProcess` allocates from `context.allocator` what the new process reads (the arguments and the environment with their zero bytes), and frees it before it returns. A `Process` and a `ProcessState` hold no memory.
 - `Setenv` allocates the text of the variable, and the first of `Setenv`, `Unsetenv` and `Clearenv` the list, from the heap. They belong to the program until it ends.
 - `Hostname(a)`, `Executable(a)`, `UserCacheDir(a)`, `UserConfigDir(a)`, `Expand(s, mapping, a)` and `ExpandEnv(s, a)` allocate the string, which the caller frees with `strings.Free`. `Getgroups(a)` allocates the list, freed with `free(list, a)`.
-- `UserHomeDir` does not allocate: the string is a view of the environment.
-- `TempDir` does not allocate: the string is a view of the environment, or the constant "/tmp".
+- `UserHomeDir` does not allocate: the string is a view of the environment, or on Android, when `HOME` is not set, the constant "/sdcard", as in Go.
+- `TempDir` does not allocate: the string is a view of the environment, or the constant "/tmp" ("/data/local/tmp" on Android, as in Go; an app has a directory of its own, which it names in `TMPDIR`).
 - An error is a block of `context.allocator`, with its metadata (the path is copied into it), freed with its variable.
 
 A path is copied to a buffer of 4096 bytes on the stack to get its final zero byte; a directory is read through a buffer of 8192 bytes on the stack.
@@ -329,9 +329,11 @@ Nothing in this package is a loop over bytes or numbers that vectors would help:
 
 ## Tests
 
+On Android a program of `adb shell` may make no hard links and may not read the directories above `/data/local/tmp`: the tests of `Link` and the walk of `Getwd` through `..` ask for that there (`hasLink` and `readsParents`, `system_android_test.vare`), as Go's leave the links out (`testenv.HasLink`). So three tags cannot have a test there, `Link.Linked`, `Root.Link.Linked` and `UserHomeDir.NotDefined`, and the package is tested with `-no-ledger`.
+
 238 tests on Unix and 253 on Windows, including the route and outcome tests. Seven are in the package `os_test` (below). Step 41.10 added 74 tests, of which 53 are Go's (below) and 21 are written for Varemara (below). The 19 tests in `varemara_outcomes_test.vare` are original. Each records, does one thing and asks the tree for the outcome by its route and its values, and three check what grows nothing (a call that fails, of the files and of the processes, and what only reads). Go's tests of this part are ported with their names; the tests of what is left out are not here. Go's tests take a directory from `t.TempDir` and many run in parallel; here each test makes its directory with `MkdirTemp` and removes it with `RemoveAll`. Where Go's tests read a directory of the system (`/etc`, `/usr/bin`) or Go's source, the tests make a directory with known files. The tests of `Permission` need a user that is not root.
 
-In an emulator (`VAREMARA_EMULATOR`, SPEC §23.5) `TestStartProcessTags`, `TestFailedProcessCallsGrowNothing` and the last check of `TestSignalWithoutName` do nothing: it does not say that a program cannot be started, and has its own numbers for the signals above 31.
+In an emulator (`VAREMARA_EMULATOR`, SPEC §23.5) `TestStartProcessTags`, `TestFailedProcessCallsGrowNothing` and the last check of `TestSignalWithoutName` do nothing: it does not say that a program cannot be started, and has its own numbers for the signals above 31. `TestFileNumbers` does nothing where the emulator of Android translates the program (`android-translator`): the shell got the signal SIGBUS in 4 of 6 runs, and never on the processor of the device.
 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|

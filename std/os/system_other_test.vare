@@ -1,0 +1,10 @@
+//vare:build !android
+
+package os
+
+// What system_android_test.vare has for Android: here a program may do both.
+const (
+	hasLink      = true
+	readsParents = true
+	highNumber   = "10"
+)

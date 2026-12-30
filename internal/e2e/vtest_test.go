@@ -184,6 +184,36 @@ var emulatedPackages = map[string]bool{
 	"std/unicode/utf8":      true,
 }
 
+// androidPackages are those that run on a device of Android too without -android-only,
+// beside those of emulatedPackages: the ones that ask the system for something that
+// Android has in its own way (step 35.3).
+var androidPackages = map[string]bool{
+	"examples/applib":   true,
+	"std/crypto/rand":   true,
+	"std/crypto/tls":    true,
+	"std/crypto/x509":   true,
+	"std/net/http":      true,
+	"std/os/signal":     true,
+	"std/runtime/pprof": true,
+}
+
+// androidFlags are the flags of "varemara test" for a package on Android: os has tags that
+// nothing can reach there, those of a hard link that was made and of a user without a
+// directory (std/os/PORT.md).
+var androidFlags = map[string][]string{"std/os": {"-no-ledger"}}
+
+// ofThisMachine are the packages whose tests read the programs of testdata and the sources
+// of the library in this repository, or ask for the compiler: a device of Android has
+// none of them.
+var ofThisMachine = map[string]bool{
+	"42.1-env":         true,
+	"std/vare/load":    true,
+	"std/vare/parser":  true,
+	"std/vare/routes":  true,
+	"std/vare/scanner": true,
+	"std/vare/types":   true,
+}
+
 // libraryVariants returns the variants for the tests of the package of the
 // library, or of the example, with the name and the directory given. The one
 // of the thread sanitizer is for the packages that start threads. Those for
@@ -480,7 +510,7 @@ func TestVaremaraTests(t *testing.T) {
 
 	testutil.NeedRuntime(t)
 	variants := testutil.Variants(t)
-	if len(variants) == 0 {
+	if len(variants) == 0 && !*androidOnly {
 		t.Skip("no C compiler is installed: gcc or clang is needed to build the tests")
 	}
 	all := everyVariant()
@@ -514,6 +544,18 @@ func TestVaremaraTests(t *testing.T) {
 		wasm = testutil.WasmVariants(t)
 	}
 	skips := wasmSkips(t)
+	// And for Android, on a device.
+	var android []testutil.Variant
+	if *androidOnly || (all && len(selected.Variants) == 0) {
+		for _, v := range testutil.AndroidVariants(t) {
+			if v.OnDevice() {
+				android = append(android, v)
+			}
+		}
+		if *androidOnly && len(android) == 0 {
+			t.Skip("there is no device in adb devices, or no NDK")
+		}
+	}
 	compiler := testutil.BuildCompiler(t)
 	// The packages run side by side; the group ends when all have.
 	t.Run("packages", func(t *testing.T) {
@@ -535,10 +577,23 @@ func TestVaremaraTests(t *testing.T) {
 							}
 						}
 					}
+					if (*androidOnly || emulatedPackages[name] || androidPackages[name]) && !ofThisMachine[name] && !strings.HasPrefix(name, "tools/") {
+						for _, v := range libraryVariants(t, name, dir, android) {
+							if name == "std/os/signal" && v.Translated() {
+								continue // std/os/signal/PORT.md
+							}
+							v.Flags = append(slices.Clone(v.Flags), androidFlags[name]...)
+							list = append(list, v)
+						}
+					}
 					testutil.PassTests(t, compiler, dir, selected.filter(name, append(list, wasmTests(name, skips, wasm)...)))
 					return
 				}
-				testutil.RunTests(t, compiler, dir, selected.filter(name, slices.Concat(variants, emulated, wasm)), *update)
+				list := slices.Concat(variants, emulated, wasm)
+				if !ofThisMachine[name] {
+					list = append(list, android...)
+				}
+				testutil.RunTests(t, compiler, dir, selected.filter(name, list), *update)
 			})
 		}
 	})

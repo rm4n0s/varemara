@@ -96,17 +96,29 @@ func TestLayerAt(t *testing.T) {
 		t.Errorf("Fstatat of a directory: %d, mode %o", e, st.Mode)
 	}
 	// Linkat: a hard link to the link itself, not to the file.
-	if e := runtime.Linkat(sub, cs("link"), sub, cs("link2")); e != 0 {
-		t.Fatalf("Linkat of a link: %d", e)
-	}
-	if e := runtime.Fstatat(sub, cs("link2"), false, &st); e != 0 || st.Mode&runtime.S_IFMT != runtime.S_IFLNK {
-		t.Errorf("Linkat of a link made %o, want the link itself", st.Mode)
-	}
-	if e := runtime.Linkat(sub, cs("file"), d, cs("hard")); e != 0 {
-		t.Fatalf("Linkat across directories: %d", e)
-	}
-	if e := runtime.Fstatat(d, cs("hard"), false, &st); e != 0 || st.Nlink != 2 {
-		t.Errorf("Linkat: %d links (%d)", st.Nlink, e)
+	if hasLink {
+		if e := runtime.Linkat(sub, cs("link"), sub, cs("link2")); e != 0 {
+			t.Fatalf("Linkat of a link: %d", e)
+		}
+		if e := runtime.Fstatat(sub, cs("link2"), false, &st); e != 0 || st.Mode&runtime.S_IFMT != runtime.S_IFLNK {
+			t.Errorf("Linkat of a link made %o, want the link itself", st.Mode)
+		}
+		if e := runtime.Linkat(sub, cs("file"), d, cs("hard")); e != 0 {
+			t.Fatalf("Linkat across directories: %d", e)
+		}
+		if e := runtime.Fstatat(d, cs("hard"), false, &st); e != 0 || st.Nlink != 2 {
+			t.Errorf("Linkat: %d links (%d)", st.Nlink, e)
+		}
+	} else {
+		if e := runtime.Linkat(sub, cs("file"), d, cs("hard")); e != runtime.EACCES {
+			t.Errorf("Linkat: %d, want EACCES", e)
+		}
+		// A file in its place, for what follows.
+		fd, e := runtime.Openat(d, cs("hard"), runtime.O_WRONLY|runtime.O_CREAT, 0600)
+		if e != 0 {
+			t.Fatalf("Openat: %d", e)
+		}
+		_ = runtime.FileClose(fd)
 	}
 	// Renameat across directories.
 	if e := runtime.Renameat(d, cs("hard"), sub, cs("renamed")); e != 0 {
@@ -183,6 +195,9 @@ func TestLayerAt(t *testing.T) {
 		t.Errorf("Unlinkat of a file with dir: %d, want ENOTDIR", e)
 	}
 	for _, name := range []string{"file", "link2", "renamed"} {
+		if name == "link2" && !hasLink {
+			continue
+		}
 		if e := runtime.Unlinkat(sub, cs(name), false); e != 0 {
 			t.Errorf("Unlinkat of %s: %d", name, e)
 		}
