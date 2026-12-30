@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -156,27 +157,33 @@ func TestKernelBuild(t *testing.T) {
 	}
 }
 
-// kernelCC is a C compiler for the kernel on any machine: clang, told that the
-// object file is for x86-64 and ELF. Joining that file with those of the assembly
-// needs a linker for ELF, which a Mac lacks, so the joined file is the one of the
-// C alone.
+// kernelCC compiles each source for x86-64 ELF even on a Mac. In place of
+// an ELF linker, keep all the C objects in link order beside the output for
+// TestKernelC and TestReproC. The first stands in for the linked object.
 const kernelCC = `#!/bin/sh
-out= last= object= join=
+set -e
+out= last= join=
 for a in "$@"; do
 	case $last in -o) out=$a ;; esac
-	case $a in -r) join=1 ;; */program.o) object=$a ;; esac
+	case $a in -r) join=1 ;; esac
 	last=$a
 done
-if [ -n "$join" ]; then exec cp "$object" "$out"; fi
+if [ -n "$join" ]; then
+	dir=${out%/*}
+	n=0
+	for a in "$@"; do
+		case $a in
+		*.c.o) n=$((n + 1)); cp "$a" "$dir/part-$n.o" ;;
+		esac
+	done
+	exec cp "$dir/part-1.o" "$out"
+fi
 exec clang --target=x86_64-unknown-linux-gnu "$@"
 `
 
-// TestKernelC has clang compile the C of the example examples/kernel for x86-64
-// on any machine, without the emulator and a linker, in the ways of TestKernel and
-// with -cover: the C has no warning, two builds give the same bytes, the object
-// file has the start of the kernel, and all that it lacks is in the assembly of
-// the kernel and of the runtime, which the C compiler of the test does not join to
-// the object file.
+// TestKernelC compiles the kernel twice with Clang in each mode, including
+// coverage. The C objects must be identical across builds, define kmain and
+// resolve every reference except those supplied by the assembly.
 func TestKernelC(t *testing.T) {
 	testutil.NeedCC(t, "clang")
 	dir := filepath.Join(examplesDir, "kernel")
@@ -204,38 +211,52 @@ func TestKernelC(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			var built [2][]byte
+			var built [2][][]byte
 			for i := range built {
 				object := filepath.Join(t.TempDir(), "kernel.o")
 				args := append([]string{"build", "-no-cache", "-no-debug", "-target", "freestanding/amd64", "-backend", "c", "-cc", cc, "-o", object}, flags...)
 				if out, err := testutil.CompilerCommand(t, compileLimit, compiler, append(args, dir)...).CombinedOutput(); err != nil {
 					t.Fatalf("varemara build: %v\n%s", err, out)
 				}
-				built[i] = readFile(t, object)
-			}
-			if !bytes.Equal(built[0], built[1]) {
-				t.Error("two builds of the kernel give two object files")
-			}
-			f, err := elf.NewFile(bytes.NewReader(built[0]))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if f.Type != elf.ET_REL || f.Machine != elf.EM_X86_64 {
-				t.Errorf("the kernel is a file %v for %v, want an object file for x86-64", f.Type, f.Machine)
-			}
-			symbols, err := f.Symbols()
-			if err != nil {
-				t.Fatal(err)
-			}
-			starts := false
-			for _, s := range symbols {
-				if s.Section == elf.SHN_UNDEF && s.Name != "" && !bytes.Contains(assembly, []byte("\n"+s.Name+":")) {
-					t.Errorf("the kernel needs %s, which neither its assembly nor that of the runtime has", s.Name)
+				parts, err := filepath.Glob(filepath.Join(filepath.Dir(object), "part-*.o"))
+				if err != nil || len(parts) < 2 {
+					t.Fatalf("expected separate C objects, got %d: %v", len(parts), err)
 				}
-				starts = starts || s.Name == "kmain" && s.Section != elf.SHN_UNDEF
+				for _, path := range parts {
+					built[i] = append(built[i], readFile(t, path))
+				}
 			}
-			if !starts {
-				t.Error("the object file has no kmain")
+			if !slices.EqualFunc(built[0], built[1], bytes.Equal) {
+				t.Error("two builds of the kernel give different object files")
+			}
+			defined, needed := map[string]bool{}, map[string]bool{}
+			for _, data := range built[0] {
+				f, err := elf.NewFile(bytes.NewReader(data))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if f.Type != elf.ET_REL || f.Machine != elf.EM_X86_64 {
+					t.Errorf("the kernel has a file %v for %v, want an object file for x86-64", f.Type, f.Machine)
+				}
+				symbols, err := f.Symbols()
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, s := range symbols {
+					if s.Section == elf.SHN_UNDEF && s.Name != "" {
+						needed[s.Name] = true
+					} else if elf.ST_BIND(s.Info) != elf.STB_LOCAL {
+						defined[s.Name] = true
+					}
+				}
+			}
+			for name := range needed {
+				if !defined[name] && !bytes.Contains(assembly, []byte("\n"+name+":")) {
+					t.Errorf("the kernel needs %s, which neither its assembly nor that of the runtime has", name)
+				}
+			}
+			if !defined["kmain"] {
+				t.Error("the object files have no kmain")
 			}
 		})
 	}

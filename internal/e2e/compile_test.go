@@ -392,9 +392,18 @@ func TestNoLink(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			out, err := exec.Command(script, "-Wall", "-Werror", "-o", program, source).CombinedOutput()
+			object := filepath.Join(dir, "objects", "main", "program.c.o")
+			if err := os.MkdirAll(filepath.Dir(object), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			out, err := exec.Command(script, "-Wall", "-Werror", "-c", "-o", object, source).CombinedOutput()
 			if (err != nil) != tt.fails {
 				t.Fatalf("the C compiler ends with %v, want a failure: %t\n%s", err, tt.fails, out)
+			}
+			if err == nil {
+				if out, err := exec.Command(script, "-o", program, object).CombinedOutput(); err != nil {
+					t.Fatalf("link: %v\n%s", err, out)
+				}
 			}
 			made, err := os.ReadFile(program)
 			if (err != nil) != tt.fails || string(made) != tt.program {

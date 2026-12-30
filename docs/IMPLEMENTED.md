@@ -8005,3 +8005,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** TestDeepJSON passed under the race detector with GCC and Clang on Linux and Apple Clang on macOS, where GCC was unavailable. The driver and debug flag checks passed on both machines. All 12 quick checks passed on the Mac. The affected plan selected 1,002 checks.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.
+
+## M71 fix: Exercise separate objects in compiler test wrappers
+
+- **Date:** 2026-12-30
+- **Branch:** fix/m71-object-fixtures
+- **Summary:** Run the compiler wrappers once to compile and once to link. Retain every C object in link order when simulating an ELF linker, compare both builds and resolve external symbols across objects and assembly.
+- **Main files:** `internal/e2e/compile_test.go` and `internal/e2e/kernel_test.go`.
+- **Tests:** TestNoLink still used a single compile and link invocation. TestKernelC and TestReproC looked for program.o, which the split build no longer produces. Zero ported cases.
+- **Checks:** Linux and Apple silicon passed TestNoLink, all five TestKernelC modes and the kernel and safety examples of TestReproC with Clang in both locations under the race detector. All 11 Mac quick checks passed. The affected plan selected 982 checks.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.
