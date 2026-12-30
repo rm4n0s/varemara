@@ -4001,7 +4001,7 @@ The owner asked for these milestones on 2026-12-12 (SPEC O33): Android, macOS an
 1. `build.Target`: system, processor, layer. The list of §23.1, with what each can be built by. A target that is not in the list is the error that names the list.
 2. A file is chosen by the three endings of its name, in the order of §23.2; Android takes the files of `_linux`, iOS and the simulator those of `_darwin`. A name with an ending in the wrong order, or twice, is a diagnostic.
 3. Rename the files of the layer of system calls from `_linux` to `_sys_linux` (`os_sys_linux.vare`, `start_sys_linux_amd64.s`), and write §4.1 again with the rule. The files that M41 and M43 added to the layer are renamed with the others (`signal_linux.vare`, `profile_linux.vare`).
-4. `varemara version -targets` prints a line for every target: `linux/arm64: through C (aarch64-linux-gnu-gcc)`, `linux/amd64: native, through C (gcc, clang)`, or `android/arm64: needs the NDK (ANDROID_NDK_HOME)`. The line of `varemara version` without the flag stays as it is.
+4. `varemara version -targets` prints a line for every target: `linux/arm64: through C (aarch64-linux-gnu-gcc)`, `linux/amd64: native, through C (gcc, clang)`, or `android/amd64: needs the NDK (ANDROID_NDK_HOME)`. The line of `varemara version` without the flag stays as it is.
 5. `std/vare/load` (step 42.7) chooses the files of a package as the loader does: port tasks 1 and 2 to it, and give `varemara vet` and `varemara doc` the flag `-target`. A test of `internal/frontcompat` asks both loaders which files of `std/runtime` and `std/os` each target of the list takes, and compares.
 **Tests:** table-driven: which files of a directory each target takes; the diagnostics; every test program as before with both backends; the lines of `version`.
 
@@ -4123,7 +4123,7 @@ The owner asked for these milestones on 2026-12-12 (SPEC O33): Android, macOS an
 1. `android/amd64`, for the emulator: the variants of the tests when the device of `adb` has that processor.
 2. The random programs (§22.7) run on the device as one more way; `-checked -backend c` and `-strict-c` for Android; `scripts/evidence.sh` has a row for each target that the machine can run, and "not done" for the others.
 3. `std/README.md` gets a column for Android (the later systems add theirs): passes, or what is left out there. `cmd/reqtrace` gets a column for each target that the tests ran, and `scripts/trace.sh` prints it. For that, the variants get a table that both read, `docs/qualification/variants.tsv`: the name of a variant (`gcc`, `native-arm64`, `android-static`), its backend (`native` or `c`) and its target. `internal/testutil` fails for a variant that is not in the table, and `cmd/reqtrace` takes the backend and the target of a test from it, in place of the rule of step 27.4 about how a name starts. Every later step that adds a variant adds its row. Version `0.17.2-alpha.1` follows the published `0.17.1`. Integrate the alpha under rule 14.
-4. **Stop after Android (owner, 2026-12-30).** Complete quick and focused checks during development. Record the full device matrix, trace and campaigns below as deferred. After integration and tag verification, report and stop. Do not start or resume any validation or begin the next milestone.
+4. **Android handoff (owner, 2026-12-30).** Keep the full device matrix, trace and campaigns deferred. The owner subsequently requested the remaining implementation. Continue with the Android part of 36.6 here. M51 and M52 belong to the separate Mac session.
 **Tests:** every test program and the tests of every package of `std` on the device through C, the packages of M37 to M45 among them (`reflect`, the packages of M41, `runtime/pprof`, `vare/...`); `scripts/trace.sh` shows the column for Android.
 
 ## M36: Native: arm64
@@ -4175,6 +4175,9 @@ Step 36.9 came with the owner's order of 2026-12-12; it stands before 36.8, whic
 
 ### 36.6 Object files, C, and libraries for Android
 **Goal:** the native backend builds what an app loads.
+
+**Android follow-up (2026-12-30).** The existing `step-36.6` tag records the Linux part. Keep it unchanged. Integrate the Android part after M35 as `step-36.6-android` and `v0.17.2-alpha.2` under rule 14. Use quick and focused checks only. Record missing NDK and device checks and leave the Mac steps to the Mac session.
+
 **Read:** steps 16.1 to 16.4; step 35.4.
 **Files:** `internal/native/arm64`, `internal/obj`, `internal/build/{lib.go,android.go}`, tests.
 **Tasks:**

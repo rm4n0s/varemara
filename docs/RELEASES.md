@@ -2,6 +2,14 @@
 
 New product milestones use `vX.Y.Z-alpha.N` tags after quick checks and focused regressions. Alphas are experimental and await full validation. Plain version tags issued under [rule 14](IMPLEMENTATION.md#rules) require full validation on the tagged commit. Earlier tags retain their original status.
 
+## 0.17.2-alpha.2
+
+**Native Android ARM64 (step 36.6) · experimental**
+
+- Use `-target android/arm64 -backend native` to build standalone programs with no C dependencies without installing the NDK. The default Android backend remains C. Android x86-64 uses C only.
+- The native backend also emits ARM64 objects for app libraries. NDK Clang links them and builds the JNI bridge. Programs using C or the Android system resolver in `net` need the NDK.
+- [The app example](../examples/android/README.md) accepts `VAREMARA_ANDROID_ARM64=native`. Standalone programs ran under QEMU. Android linking, the APK, execution on a device and full validation remain pending.
+
 ## 0.17.2-alpha.1
 
 **Android through C (M35) · experimental**

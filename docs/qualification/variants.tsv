@@ -35,6 +35,7 @@ cc-arm64	c	linux/arm64
 cc-arm64-nosimd	c	linux/arm64
 android-static	c	android/arm64
 android-arm64	c	android/arm64
+native-android-arm64	native	android/arm64
 android-amd64	c	android/amd64
 cc-riscv64	c	linux/riscv64
 cc-riscv64-nosimd	c	linux/riscv64

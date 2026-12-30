@@ -31,7 +31,7 @@ var arm64Only = flag.Bool("arm64-only", false, "build the test programs, and eve
 
 // androidOnly makes TestRun build the programs for Android alone, and
 // TestVaremaraTests every package with tests.
-var androidOnly = flag.Bool("android-only", false, "build the test programs, and every package with tests, for Android only (android-static, android-arm64, android-amd64)")
+var androidOnly = flag.Bool("android-only", false, "build the test programs, and every package with tests, for Android only (android-static, android-arm64, native-android-arm64, android-amd64)")
 
 // intelOnly makes TestRun and TestVaremaraTests build for an Intel Mac alone, on a Mac
 // with Apple's processor, whose translator runs the programs. Without the flag TestRun

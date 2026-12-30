@@ -72,7 +72,7 @@ var knownTargets = []struct {
 }{
 	{nativeTarget, true, []string{"x86_64-linux-gnu-gcc with -cc", "clang with -sysroot"}, "clang, or a cross compiler (x86_64-linux-gnu-gcc) for a build through C"},
 	{"linux/arm64", true, []string{"aarch64-linux-gnu-gcc with -cc", "clang with -sysroot"}, "clang, or a cross compiler (aarch64-linux-gnu-gcc) for a build through C"},
-	{"android/arm64", false, nil, "the NDK (ANDROID_NDK_HOME)"},
+	{"android/arm64", true, nil, "the NDK (ANDROID_NDK_HOME) for C and libraries"},
 	{"android/amd64", false, nil, "the NDK (ANDROID_NDK_HOME)"},
 	{"darwin/arm64", false, nil, "a Mac with Apple's clang"},
 	{"darwin/amd64", false, nil, "a Mac with Apple's clang"},
@@ -160,10 +160,6 @@ func targetOf(name, layer string) Target {
 func TargetLines(look func(string) (string, error)) []string {
 	var lines []string
 	for _, t := range knownTargets {
-		if strings.HasPrefix(t.name, systemAndroid+"/") && ndkTools((&Options{}).findNDK()) != "" {
-			lines = append(lines, t.name+": through C (clang of the NDK)")
-			continue
-		}
 		if targetOf(t.name, "").ofHost() {
 			t.cc = []string{"gcc", "clang"} // the machine's own compilers, without a flag
 			if t.name == nativeTarget {
@@ -173,6 +169,9 @@ func TargetLines(look func(string) (string, error)) []string {
 		var ways, found []string
 		if t.native {
 			ways = append(ways, "native")
+		}
+		if strings.HasPrefix(t.name, systemAndroid+"/") && ndkTools((&Options{}).findNDK()) != "" {
+			found = append(found, "clang of the NDK")
 		}
 		for _, cc := range t.cc {
 			program, with, _ := strings.Cut(cc, " with ")

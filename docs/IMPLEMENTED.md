@@ -7360,3 +7360,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 15 quick groups passed. The test helpers intentionally skipped one missing-compiler case and two CPU/system mismatch cases. Both tools printed 0.17.2-alpha.1. No full validation ran.
 - **Proof:** No separate proof required.
 - **Deviations and follow-ups:** The integrated build still needs NDK linking, an APK and a device. Full device matrix, full race suite, trace, coverage, campaigns and release qualification are deferred. The owner's subsequent request to implement remaining steps continues with native Android in 36.6. A separate Mac session owns M51 and M52.
+
+## 36.6 Android follow-up · Build native ARM64 programs and app libraries
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-36.6-native-android
+- **Summary:** Enable explicit native Android ARM64 builds with the existing ELF and object writers. Keep C as the default Android backend. Select bionic for libraries and C dependencies including the system resolver. Add native Android device variants and a native option for the sample app.
+- **Main files:** `internal/build/{native,build,target,android_native_test}.go`, `internal/testutil/adb.go`, `internal/e2e/android_test.go`, `std/net/lookup_android.vare`, `examples/android`, SPEC §§16.4 and 23, question 2407, the guides and release notes.
+- **Tests:** Reproduced the native target refusal and missing `runtime.HostLookup` before fixing them. Nine programs ran under QEMU with matching stdout, stderr and exit status, including two expected timer panics. Focused runtime, os, sync and Unix timestamp checks passed. The M16 ARM64 object and library regressions passed on Linux. Checked native JNI symbols, driver arguments with an NDK test double, and 16 KB alignment in an independent LLD link of the two relocatable objects. Verified app backend selection with recording tools.
+- **Checks:** All 17 quick groups passed. The test helpers intentionally skipped one missing-compiler case and two CPU/system mismatch cases. Focused race tests passed. `portcheck net` reported no gaps. Both tools report 0.17.2-alpha.2. The affected plan selected 1,036 jobs and was left unrun.
+- **Proof:** No separate transcript specified for the Android follow-up.
+- **Deviations and follow-ups:** Ten NDK-dependent cases skipped, including the example. Android net reached the expected NoNDK path after the resolver fix. The Android time package could not initialize America/Los_Angeles under Linux QEMU without Android tzdata. NDK linking, APK build, Android device checks and full validation remain pending. The original step-36.6 tag is unchanged.

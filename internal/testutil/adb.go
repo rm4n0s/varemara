@@ -14,7 +14,7 @@ import (
 	"github.com/rm4n0s/varemara/internal/build"
 )
 
-// The test programs built for Android with the clang of its NDK, and run on a
+// The test programs built for Android natively or with NDK Clang, run on a
 // device, a phone or an emulator, that "adb devices" lists (SPEC §23.5).
 
 // androidTargets are the targets of AndroidVariants.
@@ -30,6 +30,7 @@ const staticName = "android-static"
 //   - "android-static", for the programs that need nothing of Android but its C
 //     library (Variant.For): for arm64, linked with that library, and run by
 //     qemu-aarch64-static on this machine. It is no test of Android.
+//   - "native-android-arm64" on an arm64 device, for direct system calls.
 //   - "android-arm64" and "android-amd64", run on the device that adb has for the
 //     processor. Without one the programs that android-static does not run are
 //     built for arm64 and not run, and the test of each is skipped then, with a
@@ -66,7 +67,13 @@ func AndroidVariants(t testing.TB) []Variant {
 			continue
 		}
 		found = true
-		list = append(list, androidVariant(target, &runner))
+		v := androidVariant(target, &runner)
+		list = append(list, v)
+		// The x86 emulator translates bionic programs. A standalone native
+		// executable uses arm64 system calls directly.
+		if target == "android/arm64" && !v.Translated() {
+			list = append(list, Variant{Name: "native-android-arm64", Native: true, Flags: []string{"-backend", "native", "-target", target}, Target: target, runner: &runner})
+		}
 	}
 	if !found {
 		if adb, err := exec.LookPath("adb"); err == nil && started {

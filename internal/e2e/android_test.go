@@ -29,6 +29,13 @@ func ndkClang(t *testing.T, target string) []string {
 	return []string{clang, "--target=" + triple + "-linux-android" + strconv.Itoa(build.DefaultAndroidAPI)}
 }
 
+// androidLibraries lists every backend that can produce an Android library.
+var androidLibraries = []struct{ target, backend string }{
+	{"android/arm64", "c"},
+	{"android/arm64", "native"},
+	{"android/amd64", "c"},
+}
+
 // TestLibraryAndroid builds a shared library for Android, reads in it what the
 // loader of the system asks for, and has a program of C load it on the device, call
 // it from two threads, and look for what it printed in the log of the system.
@@ -36,12 +43,13 @@ func ndkClang(t *testing.T, target string) []string {
 func TestLibraryAndroid(t *testing.T) {
 	const dir = libDir + "/35.4-jni"
 	compiler := testutil.BuildCompiler(t)
-	for _, target := range []string{"android/arm64", "android/amd64"} {
-		t.Run(target, func(t *testing.T) {
+	for _, tc := range androidLibraries {
+		target := tc.target
+		t.Run(target+"/"+tc.backend, func(t *testing.T) {
 			cc := ndkClang(t, target)
 			out := t.TempDir()
 			library := filepath.Join(out, "libjni.so")
-			cmd := exec.Command(compiler, "build", "-lib", "shared", "-target", target, "-o", library, "./jni")
+			cmd := exec.Command(compiler, "build", "-lib", "shared", "-target", target, "-backend", tc.backend, "-o", library, "./jni")
 			cmd.Dir, cmd.Env = dir, testutil.CompilerEnv(compiler)
 			if text, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("%s: %v\n%s", cmd, err, text)
@@ -118,12 +126,13 @@ func checkForLoader(t *testing.T, library, name string, needs []string) {
 // covers c: VR-3307 VR-3313
 func TestLibrariesAndroid(t *testing.T) {
 	compiler := testutil.BuildCompiler(t)
-	for _, target := range []string{"android/arm64", "android/amd64"} {
+	for _, tc := range androidLibraries {
+		target := tc.target
 		for _, kind := range build.LibraryKinds() {
-			t.Run(target+"/"+kind, func(t *testing.T) {
+			t.Run(target+"/"+tc.backend+"/"+kind, func(t *testing.T) {
 				cc := ndkClang(t, target)
 				runner := testutil.Runner(t, target)
-				tryLibrary(t, compiler, filepath.Join(libDir, "34.5-tally"), "tally", kind, cc, []string{"-target", target}, nil, &other{target: target, runner: runner, beside: true})
+				tryLibrary(t, compiler, filepath.Join(libDir, "34.5-tally"), "tally", kind, cc, []string{"-target", target, "-backend", tc.backend}, nil, &other{target: target, runner: runner, beside: true})
 			})
 		}
 	}
@@ -165,6 +174,13 @@ func TestAndroidLayer(t *testing.T) {
 func TestExampleAndroid(t *testing.T) {
 	cc := ndkClang(t, "android/arm64")
 	compiler := testutil.BuildCompiler(t)
+	for _, backend := range []string{"c", "native"} {
+		t.Run(backend, func(t *testing.T) { tryAndroidApp(t, compiler, cc, backend) })
+	}
+}
+
+func tryAndroidApp(t *testing.T, compiler string, cc []string, backend string) {
+	t.Helper()
 	root := t.TempDir()
 	for _, name := range []string{"applib", "android"} {
 		if err := os.CopyFS(filepath.Join(root, name), os.DirFS(filepath.Join("..", "..", "examples", name))); err != nil {
@@ -182,7 +198,7 @@ func TestExampleAndroid(t *testing.T) {
 	cmd := exec.Command("sh", filepath.Join(root, "android", "build.sh"))
 	// Without an SDK there is no app, whether Gradle is here or not.
 	ndk := filepath.Join(filepath.Dir(cc[0]), "..", "..", "..", "..", "..")
-	cmd.Env = append(testutil.CompilerEnv(compiler), "VAREMARA="+compiler, build.SDKVariable+"=", build.NDKVariable+"="+filepath.Clean(ndk))
+	cmd.Env = append(testutil.CompilerEnv(compiler), "VAREMARA="+compiler, "VAREMARA_ANDROID_ARM64="+backend, build.SDKVariable+"=", build.NDKVariable+"="+filepath.Clean(ndk))
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("build.sh: %v\n%s", err, out)
@@ -224,7 +240,7 @@ func TestExampleAndroid(t *testing.T) {
 	// The virtual machine is for the processor of the device itself.
 	target, abi := "", ""
 	for _, v := range testutil.AndroidVariants(t) {
-		if v.OnDevice() {
+		if v.OnDevice() && !v.Native {
 			runner := testutil.Runner(t, v.Target)
 			adb, serial := runner.Device()
 			own := strings.TrimSpace(run(adb, "-s", serial, "shell", "getprop ro.product.cpu.abi"))
@@ -232,6 +248,9 @@ func TestExampleAndroid(t *testing.T) {
 				target, abi = v.Target, own
 			}
 		}
+	}
+	if backend == "native" && target != "android/arm64" {
+		t.Skip("the native library was built, but the Java caller needs an arm64 device")
 	}
 	if target == "" {
 		t.Skip("there is no device in adb devices: the libraries are built, and nothing calls them")

@@ -5,6 +5,9 @@
 // Ported to Varemara from Go 1.27.3, src/net/cgo_unix.go, which Go uses on Android
 // (src/net/conf.go: DNS requests don't work there).
 
+// Android resolves names through bionic, including in native programs.
+//
+//vare:link -lc
 package net
 
 import (

@@ -9111,3 +9111,13 @@ For the Linux runs use a Linux worker. On Debian with the corresponding targets,
 **What I chose.** Use 0.17.2-alpha.1 under rule 14. It follows 0.17.1, leaves the planned 0.18.0 series available and identifies the build as experimental. Full validation remains pending. Earlier tags keep their original commits.
 
 **If you choose otherwise.** Assign the next alpha a new version and update the overview, both tools, tests and release notes together.
+
+## 2407. Native Android programs and the system resolver (2026-12-30, step 36.6)
+
+**The question.** A standalone native Android program can make Linux system calls. Android's system resolver is available through bionic. Which layer should the compiler select for a program that imports `net`?
+
+**What I chose.** Keep the default Android backend through C. For `-backend native`, use the existing automatic selection of the C library layer when an imported package requires C. Declare the dependency in the Android resolver with `//vare:link -lc`. This keeps Android name resolution consistent and avoids an undefined `runtime.HostLookup` on the system call layer. A program with no C dependency builds without an NDK.
+
+**If you choose otherwise.** Splitting the resolver into its own package could allow more programs to avoid the NDK. That would require a separate API decision.
+
+**Version.** The original 36.6 tag covers Linux only. The Android follow-up uses a distinct step tag and the next alpha on the Android version, preserving every earlier tag.

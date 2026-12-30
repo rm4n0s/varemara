@@ -15,6 +15,8 @@ One screen in Kotlin that calls a library in Varemara: a line to write in, and b
 
 For the app it needs Android's SDK in `ANDROID_HOME` and Gradle too, or Android Studio: open this directory in it after `build.sh` has made the libraries. Where one of them is missing `build.sh` builds the libraries and says so. The first build loads the plugins of Gradle from the internet.
 
+To build the ARM64 library with the native backend, run `VAREMARA_ANDROID_ARM64=native sh build.sh` here. The NDK still links the library and builds the JNI bridge. The x86-64 library always uses the C backend. Leave the variable unset or set it to `c` to build both libraries through C.
+
 ## Put it on your phone
 
 1. On the phone turn on "Developer options" (seven taps on the build number) and in them "USB debugging", connect the phone, and allow the computer.

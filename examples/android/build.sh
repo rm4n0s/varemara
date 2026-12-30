@@ -8,6 +8,11 @@
 set -eu
 cd "$(dirname "$0")"
 varemara=${VAREMARA:-varemara}
+# The arm64 library can use the native backend. x86-64 always uses NDK Clang.
+case ${VAREMARA_ANDROID_ARM64:-c} in
+    c|native) ;;
+    *) echo "build.sh: VAREMARA_ANDROID_ARM64 must be c or native" >&2; exit 2 ;;
+esac
 
 ndk=${ANDROID_NDK_HOME:-}
 if [ -z "$ndk" ] && [ -n "${ANDROID_HOME:-}" ] && [ -d "$ANDROID_HOME/ndk" ]; then
@@ -36,7 +41,12 @@ for processor in arm64:arm64-v8a:aarch64 amd64:x86_64:x86_64; do
     header=build/$target
     mkdir -p "$out" "$header"
     # The header is written beside the library, and does not belong into the app.
-    "$varemara" build -ndk "$ndk" -lib shared -release -target "android/$target" -o "$header/libapplib.so" ../applib
+    if [ "$target" = arm64 ] && [ "${VAREMARA_ANDROID_ARM64:-c}" = native ]; then
+        set -- -backend native
+    else
+        set -- -backend c -release
+    fi
+    "$varemara" build -ndk "$ndk" -lib shared "$@" -target "android/$target" -o "$header/libapplib.so" ../applib
     cp "$header/libapplib.so" "$out/"
     "$clang" --target="$triple-linux-android28" -std=c11 -O2 -Wall -Wextra -Werror -fPIC -shared \
         -Wl,-soname,libapplibjni.so -Wl,-z,max-page-size=16384 -Wl,--as-needed -I "$header" \

@@ -1049,7 +1049,7 @@ func TestAndroidVariants(t *testing.T) {
 		t.Errorf("the server of adb that the search started runs on: %v", err)
 	}
 	adb("phone\\tdevice\\n", "arm64-v8a\\n35\\n")
-	if got := names(); got != "android-static, android-arm64" {
+	if got := names(); got != "android-static, android-arm64, native-android-arm64" {
 		t.Errorf("with a phone: %s", got)
 	}
 	adb("emulator\\tdevice\\n", "x86_64,arm64-v8a\\n37\\n")
@@ -1116,6 +1116,7 @@ func TestVariantTable(t *testing.T) {
 	inTable(t, []Variant{
 		androidVariant("android/arm64", nil),
 		androidVariant("android/amd64", nil),
+		{Name: "native-android-arm64", Native: true, Target: "android/arm64"},
 		{Name: staticName, Target: "android/arm64", Static: true},
 		{Name: "wasm", Target: build.TargetWasi},
 		{Name: "clang-amd64", Target: intelMac},

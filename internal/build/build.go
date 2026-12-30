@@ -205,7 +205,7 @@ func Build(opts Options) (*Result, error) {
 	opts.Loader.Target = opts.Target
 	if isNative && opts.Target != TargetFreestanding {
 		if !hasNative(target.String()) {
-			return res, errors.New(TagNotImplemented, "the native backend writes programs for "+nativeTarget+", "+crossTarget+", "+riscvTarget+", "+windowsTarget+" and "+TargetFreestanding+" alone", "target", target.String())
+			return res, errors.New(TagNotImplemented, "the native backend writes programs for "+strings.Join(NativeTargets(), ", ")+" alone", "target", target.String())
 		}
 		if opts.Loader.Layer == "" {
 			opts.Loader.Layer = LayerSys

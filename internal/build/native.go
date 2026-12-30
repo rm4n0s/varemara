@@ -33,7 +33,12 @@ const nativeTarget = "linux/amd64"
 
 // hasNative reports whether the native backend writes programs for the target.
 func hasNative(target string) bool {
-	return target == nativeTarget || target == crossTarget || target == riscvTarget || target == windowsTarget
+	for _, known := range knownTargets {
+		if known.name == target {
+			return known.native
+		}
+	}
+	return false
 }
 
 // The files of the layer of system calls in assembly that not every program has, by
