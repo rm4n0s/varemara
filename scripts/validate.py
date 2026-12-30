@@ -238,7 +238,7 @@ def plan(mode, batch, files, changed, tools, rev):
             names = {name for p in changed if str(Path(p).parent) == pkg and p.endswith("_test.go")
                      and Path(p).is_file() for name in re.findall(r"^func (Test\w+)\(", Path(p).read_text(), re.M)}
             if pkg == "cmd/reqtrace" and (names or pkg not in owners):
-                names.add("TestTraceDeclarations")
+                names.update(("TestTraceDeclarations", "TestTheList", "TestProgramsNameTheirRules"))
             if names:
                 flags = ["-run", "^(" + "|".join(sorted(names)) + ")$"]
                 # These two tests enumerate the entire qualification corpus.

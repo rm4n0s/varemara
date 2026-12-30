@@ -123,6 +123,14 @@ class Validation(unittest.TestCase):
                 if mode == "quick":
                     self.assertIn("6[.]1-packages", cmd[cmd.index("-run")+1])
 
+    def test_quick_requirement_checks(self):
+        files = {"docs/SPEC.md": 1, "testdata/run/a/main.vare": 1}
+        with patch.object(v, "graph", return_value={"cmd/reqtrace": set()}), patch.object(v, "inventory", return_value={}):
+            jobs = v.plan("quick", None, files, set(files), {}, "r1")
+        cmd = next(j.cmd for j in jobs if j.name == "go/cmd/reqtrace")
+        for test in ("TestTheList", "TestProgramsNameTheirRules", "TestTraceDeclarations"):
+            self.assertRegex(test, cmd[cmd.index("-run") + 1])
+
     def test_quick_vare_format(self):
         names = ["std/os/filemode_test.vare", "tools/fmt/main.vare", "examples/a/main.vare",
                  "testdata/run/a/main.vare", "testdata/vtest/b/test.vare"]

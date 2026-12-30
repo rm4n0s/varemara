@@ -1,5 +1,6 @@
 // The interface holds a vector. When the type table is in another
 // translation unit, GCC can mistake its bytes for a string in a dead case.
+// covers: VR-3503
 package main
 
 import "simd"

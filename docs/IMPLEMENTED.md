@@ -8170,3 +8170,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 11 quick checks passed on Apple silicon. The affected plan expanded to 1,041 checks. Full validation remains pending.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.
+
+## M71 fix: Check the requirements list and program annotations in quick validation
+
+- **Date:** 2026-12-30
+- **Branch:** fix/m71-loop-trace
+- **Summary:** Give the release loop option its own rule VR-3503, regenerate the list and connect the reduced program to that rule. Include both requirement checks previously missed by quick validation.
+- **Main files:** docs/SPEC.md, docs/qualification/requirements.tsv, docs/VALIDATION.md, scripts/validate.py, scripts/validate_test.py and testdata/run/71-type-switch-loop/main.vare.
+- **Tests:** The release failed TestTheList and TestProgramsNameTheirRules. The new scheduler test failed on the previous selection. All 22 scheduler tests and the complete cmd/reqtrace package passed on Linux with no change from regenerating the list. Zero ported cases.
+- **Checks:** All 13 quick checks passed on Apple silicon. The log shows TestTheList, TestProgramsNameTheirRules and TestTraceDeclarations passed. The affected plan expanded to 1,041 checks. Full validation remains pending.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.
