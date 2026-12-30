@@ -59,15 +59,17 @@ This file breaks the milestones of `docs/SPEC.md` §18 into small steps. Each st
     ```sh
     git add -A && git commit -m "Step 1.3: Add the lexer"
     ```
-14. **Publish working branches during development. Validate the combined tip after all milestones are developed.**
-    - **Develop each milestone.** Complete rules 10–13 for each step, including quick checks, focused regressions, step-specific proofs and the log entry. Set `varemara version` in the last step of a product milestone to the version in the [milestone overview](#milestone-overview). Keep one-time instructions in the relevant step.
-    - **Defer full validation.** Until all planned milestones are developed, do not start, retry or resume `-milestone`, `-release`, the whole race suite or equivalent full checks, including full coverage, evidence and randomized campaigns. This timing overrides individual step instructions. Record deferred tests and proofs for final qualification. A milestone is developed once its implementation and focused checks are complete. Pending full checks and tags do not block dependent development.
-    - **Publish the branches.** Push each committed step or fix branch with `git push --no-follow-tags -u origin <branch>`. Verify its tip with `git ls-remote --heads origin` and report the branch and commit with full validation pending. Keep local and remote `main` and tags unchanged. Start the next eligible step from the published tip.
-    - **Qualify once at the end.** Combine all pending work and reconcile any divergence from `main` on a branch. Publish and verify that branch. On a clean checkout of that exact commit run `go run ./cmd/varemara dev validate -release` fresh and complete any deferred checks and proofs it does not cover. Keep the checkout fixed and use one controller across linked worktrees. Require all shards for the same plan. Report skips and missing tools. A partial, interrupted or failed run never permits a merge or tags. See [validation](VALIDATION.md).
-    - **Recover failures.** Preserve evidence. Use `-failed` then `-resume` only for an eligible plan on the same inputs. For a defect, first add a failing regression test. Commit a separate `M<id> fix: <imperative summary>` and publish the fix branch after its step checks. Revalidate the changed tip before integration.
-    - **Merge only after success.** Verify that the remote branch still points to the exact passing commit. Fast-forward `main` with `git merge --ff-only <validated commit>`. If histories diverge, reconcile on a branch, publish the new tip and repeat the checks. Never commit directly on `main`.
-    - **Tag and verify.** Create pending annotated `step-<id>` tags on each step's own commit and each pending annotated product version tag on its milestone's last commit including fixes in the validated history (SPEC O25). Stop on a tag conflict and report it. Never move or delete a tag. A step counts as finished when its tagged commit is on local `main`. Push `main` and only the new tags with explicit refs. Verify their commits with `git ls-remote origin`. Keep the remote branches and remove local milestone branches after verification when no longer in use. Retry failed pushes and report any persistent failure.
-15. **Report to the user.** Give the step id, a two-line summary, the check results, the proof file paths, and the commit hash. Report branch publication, validation results and integration into `main` separately. Then start the next step (CLAUDE.md, "Working through the steps").
+14. **Integrate developed milestones as alphas. Reserve stable tags for fully validated commits.**
+    - **Develop the milestone.** Complete rules 10–13 for each step. Run quick checks, focused regressions and step-specific proofs during development. Record the scope, skips and deferred work. Keep one-time instructions in the relevant step.
+    - **Defer full validation.** Until all planned milestones are developed, do not start, retry or resume `-milestone`, `-release`, the whole race suite or equivalent full checks, including full coverage, evidence and randomized campaigns. This timing overrides individual step instructions. An explicit stop takes precedence even after the last milestone.
+    - **Choose the alpha version.** Use the [milestone overview](#milestone-overview) as the base for a product milestone. Use `vX.Y.Z-alpha.1` for the first alpha and increment N for subsequent `-alpha.N` tags on that base. Use a newer base if the planned one is already released or superseded. Before the final step checks, set the compiler, `varecheck`, their tests and the release notes to the same version without the leading `v`. Keep the experimental status visible in the README. Internal milestones ship with their product milestone.
+    - **Publish the branches.** Push each committed step or fix branch with `git push --no-follow-tags -u origin <branch>`. Verify its tip with `git ls-remote --heads origin`. Publishing a branch alone never changes `main` or tags.
+    - **Integrate the alpha.** Once the milestone is developed and its required quick and focused checks pass, verify the checked tree matches the published tip and includes the current remote `main`. Reconcile divergence on a branch and repeat affected checks before integration. Fast-forward local `main` with `git merge --ff-only <verified tip>`. Never commit directly on `main`.
+    - **Tag and verify.** Annotate each `step-<id>` on its own step commit and the alpha version on the milestone tip including fixes. State that full validation is pending. A step is finished when its tagged commit is on local `main`. Push `main` and only the new tags with explicit refs. Verify the branch and peeled tag commits with `git ls-remote origin`. Stop on conflicts and report them. Never move or delete tags. Keep remote branches. Continue from integrated `main` unless the owner instructed a stop.
+    - **Recover failures.** Preserve evidence. Use `-failed` then `-resume` only for an eligible plan on the same inputs. Add a failing regression test for a defect, commit a separate `M<id> fix: <imperative summary>` and publish the fix branch after its step checks. Repeat invalidated checks. An interrupted or failed required check cannot count as a pass.
+    - **Qualify the stable candidate.** Only after every planned milestone is developed and subject to owner instructions, prepare the unsuffixed version on a branch and verify its published tip. Run a fresh `go run ./cmd/varemara dev validate -release` on that clean commit and complete the remaining deferred checks and proofs. Verify all shards and report omissions. Only after success may that exact commit be fast-forwarded into `main` and tagged with the plain annotated version. Never retroactively promote earlier alphas.
+    - **Distribute binaries only after the repository becomes public.** While private, publish source tags only. Once public, attach compiler executables and checksums to GitHub Releases for new product versions following [the asset procedure](VALIDATION.md#github-release-assets). Mark alphas as pre-releases. Never commit binaries or change repository visibility.
+15. **Report to the user.** Give the step id, a two-line summary, the check results, the proof file paths, and the commit hash. Report branch publication, checks, integration, tags and binary availability separately. Unless the owner has instructed a stop, start the next step (CLAUDE.md, "Working through the steps").
 
 **Default "Done when".** A step without a **Done when** line is done when its Tasks are complete, its **Tests** are written or ported and passing, its **Proof** files are verified, and the standard checks pass.
 
@@ -139,7 +141,7 @@ The rows are in the order of the work. M0 to M25 are in the order of their numbe
 
 On 2026-12-17 the owner added six memory tasks (SPEC §27). Start diagnostics after M41. M42 builds the checker and `vet` in Varemara. Extend that tool after M42, then continue with M43. Existing step numbers and published versions stay fixed. After M43 build route coverage and use it together with the memory tools to audit the library (M60 to M64, SPEC §28). On 2026-12-20 the owner changed the name, the roots and the reports of route coverage (O54, SPEC §28.9): steps 63.5 to 63.9 stand after 63.4, and M60 to M63 are published together after 63.9. Resume at 44.1.
 
-The **Release** column assigns versions in implementation order (SPEC O25 and O41). A version here does not imply publication.
+The **Release** column records historical versions and planned bases (SPEC O25 and O41). Apply rule 14 to new milestones, including steps that list a plain version. An explicit alpha suffix already includes the sequence number.
 
 | | Milestone | Steps | Release |
 |---|---|---|---|
@@ -199,7 +201,7 @@ The **Release** column assigns versions in implementation order (SPEC O25 and O4
 | M32 | The supply chain | 32.1–32.6 | v0.12.2 |
 | M33 | The evidence together | 33.1–33.4 | v0.13.0 |
 | M34 | Targets | 34.1–34.6 | v0.13.1 |
-| M35 | Android | 35.1–35.6 | v0.14.0 |
+| M35 | Android | 35.1–35.6 | v0.17.2-alpha.1 |
 | M36 | Native: arm64 | 36.1–36.9 | v0.15.0 |
 | M46 | WebAssembly | 46.1–46.5 | v0.16.0 |
 | M47 | RISC-V | 47.1–47.5 | v0.16.1 |
@@ -4112,14 +4114,15 @@ The owner asked for these milestones on 2026-12-12 (SPEC O33): Android, macOS an
 3. `README.md`: how the owner installs the debug build on a phone (`adb install`), and that a build for a shop needs the owner's own key, which nothing here touches.
 **Tests:** the library's own tests on Linux and on the device; `build.sh` up to the libraries. The entry in `docs/IMPLEMENTED.md` says whether the app was built and whether it was started on a device.
 
-### 35.6 The emulator's processor, the evidence, release 0.14
+### 35.6 The emulator's processor, the evidence and the Android alpha
 **Goal:** the milestone is closed.
 **Read:** SPEC §22.7, §22.14, §23.5; steps 29.8 and 33.3.
 **Files:** `internal/e2e`, `scripts/smith.sh`, `scripts/evidence.sh`, `std/README.md`, `docs/GUIDE.md`, `docs/RELEASES.md`, `cmd/varemara/{run,run_test}.go`.
 **Tasks:**
 1. `android/amd64`, for the emulator: the variants of the tests when the device of `adb` has that processor.
 2. The random programs (§22.7) run on the device as one more way; `-checked -backend c` and `-strict-c` for Android; `scripts/evidence.sh` has a row for each target that the machine can run, and "not done" for the others.
-3. `std/README.md` gets a column for Android (the later systems add theirs): passes, or what is left out there. `cmd/reqtrace` gets a column for each target that the tests ran, and `scripts/trace.sh` prints it. For that, the variants get a table that both read, `docs/qualification/variants.tsv`: the name of a variant (`gcc`, `native-arm64`, `android-static`), its backend (`native` or `c`) and its target. `internal/testutil` fails for a variant that is not in the table, and `cmd/reqtrace` takes the backend and the target of a test from it, in place of the rule of step 27.4 about how a name starts. Every later step that adds a variant adds its row. Version `0.14.0`; tags; publish.
+3. `std/README.md` gets a column for Android (the later systems add theirs): passes, or what is left out there. `cmd/reqtrace` gets a column for each target that the tests ran, and `scripts/trace.sh` prints it. For that, the variants get a table that both read, `docs/qualification/variants.tsv`: the name of a variant (`gcc`, `native-arm64`, `android-static`), its backend (`native` or `c`) and its target. `internal/testutil` fails for a variant that is not in the table, and `cmd/reqtrace` takes the backend and the target of a test from it, in place of the rule of step 27.4 about how a name starts. Every later step that adds a variant adds its row. Version `0.17.2-alpha.1` follows the published `0.17.1`. Integrate the alpha under rule 14.
+4. **Stop after Android (owner, 2026-12-30).** Complete quick and focused checks during development. Record the full device matrix, trace and campaigns below as deferred. After integration and tag verification, report and stop. Do not start or resume any validation or begin the next milestone.
 **Tests:** every test program and the tests of every package of `std` on the device through C, the packages of M37 to M45 among them (`reflect`, the packages of M41, `runtime/pprof`, `vare/...`); `scripts/trace.sh` shows the column for Android.
 
 ## M36: Native: arm64

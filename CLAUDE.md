@@ -13,7 +13,7 @@ The owner approved the design on 2026-12-11 and asked for the steps, which are i
 - Build: `go build ./...`
 - During development run `go run ./cmd/varemara dev validate -quick` and focused regressions. Preview dependency checks with `-affected -base <commit> -plan`. If the selection expands to the full suite, run only the relevant tests directly. See [validation](docs/VALIDATION.md).
 - Defer all full validation until every planned milestone is developed. This includes `-milestone`, `-release`, the full race suite, coverage, evidence and randomized campaigns. Check `-status` before retrying or resuming a plan. Never resume a deferred run during development.
-- After development, run one fresh `-release` on the combined published tip under rule 14. It partitions the full race suite. Keep one controller across linked worktrees and verify all shards when using trusted workers.
+- Only after all planned milestones are developed, qualify the exact stable candidate with a fresh `dev validate -release` under rule 14, subject to owner instructions. Keep one controller across linked worktrees and verify all shards when using trusted workers.
 - Format, vet, lint: `git ls-files -co --exclude-standard '*.go' | xargs -r gofmt -l` (never `gofmt -l .`: `reference/` holds Go files that are not ours), `go vet ./...`, `golangci-lint run`
 - The compiler's own commands (SPEC §16.1): `varemara build`, `run`, `test`, `cant <Func>`, `grows <Func>`, `version`, run during development as `go run ./cmd/varemara ...`
 
@@ -100,9 +100,10 @@ The compiler itself uses `github.com/rm4n0s/errors` (v0.3.2) for all of its erro
 A mistake in a Varemara program (a syntax error, a type error) is not an error of the compiler: it is a diagnostic with a file, a line and a column, which the spec defines. A compiler error is something the compiler itself cannot do (read a file, run the C compiler).
 
 ## Git and GitHub
-- Never commit or push directly to `main`; work on a branch named `feat/...` or `fix/...`
+- Never commit directly on `main`. Work on `feat/...` or `fix/...` branches. Advance `main` only by the verified fast-forward in rule 14.
 - Follow rules 10–14 of `docs/IMPLEMENTATION.md`. Commit one step per branch in sequence with its entry in `docs/IMPLEMENTED.md`. Publish and verify the working branches before full validation. “Publish” means push the working branches only. Keep one-time instructions in the relevant implementation step.
-- Leave local and remote `main` and existing tags unchanged during development. After full validation passes on the combined tip, follow rule 14 to fast-forward `main`, add the pending annotated step and version tags and push them without asking. A step counts as finished when its tagged commit is on local `main`. Never move or delete a tag.
+- After quick checks, focused regressions and required step proofs pass, fast-forward `main` to the verified milestone tip. Push annotated `step-<id>` tags on the step commits and a product tag `vX.Y.Z-alpha.N` on the milestone tip. Match the compiler and validator versions to the tag without the leading `v`. Mark alphas experimental with full validation pending. Reserve plain version tags for commits that pass full validation. Never move or delete a tag.
+- While the repository is private, publish source tags only. Once public, attach compiler executables and checksums to [GitHub Releases](docs/VALIDATION.md#github-release-assets) for new version tags. Mark alpha releases as pre-releases. Never commit binaries or change repository visibility.
 - Commit messages: imperative mood, e.g. "Add the lexer"
 - PRs: short description, link the issue (`Closes #123`), keep them small
 - No `.github/` directory and no GitHub Actions workflows: never add them. The checks run locally or on trusted validation workers
@@ -115,7 +116,7 @@ A mistake in a Varemara program (a syntax error, a type error) is not an error o
 - Complete the step's checks, proof and `docs/IMPLEMENTED.md` entry before committing it. Report the step ID, check results, proof path and commit.
 - After reporting a developed step, start the next step in the same session without waiting for confirmation. Continue through the last step in `docs/IMPLEMENTATION.md` within the scope and priority the owner sets.
 - Fix failures in a separate `M<id> fix: <imperative summary>` commit with a failing regression test. Recompute the plan and repeat invalidated checks. Preserve the previous evidence. Never count a skip, cancelled job, stale record or partial shard as a passing case.
-- Start the next eligible step from the published branch tip without waiting for full validation or tags. While checks run, work only in a separate worktree when the owner’s order allows. An explicit stop or narrower owner instruction takes precedence over continuing or publishing.
+- Continue from the preceding step branch within a milestone and the integrated `main` between milestones. Do not wait for full validation. While checks run, work only in a separate worktree when the owner’s order allows. An explicit stop or narrower owner instruction takes precedence over continuing or publishing.
 - When a request to publish to `main` is already satisfied, report it briefly and continue with the next step in scope.
 
 ## Don't

@@ -129,11 +129,39 @@ its focused checks and commit with `git push --no-follow-tags -u origin <branch>
 Verify the remote tip. Continue from that commit while full validation is pending.
 List any deferred checks and proofs in the step log.
 
-Once all planned milestones are developed, publish the branch combining the
-pending work. Start a fresh `go run ./cmd/varemara dev validate -release` on
-that exact commit and finish any remaining deferred checks and proofs.
-Keep the checkout fixed. Publish and revalidate any fixes. Only a passing
-combined tip can advance `main` and permit the pending step and version tags.
+After the milestone's quick and focused checks pass, fast-forward `main` and
+push the step tags and the annotated `vX.Y.Z-alpha.N` tag under rule 14.
+The alpha is experimental. Its release notes list the checks run and deferred.
+
+After all planned milestones are developed, subject to owner instructions,
+qualify a clean, published candidate with its final version set. Full validation
+means `go run ./cmd/varemara dev validate -release` plus any deferred checks
+and proofs it does not cover. This command runs tests and publishes nothing.
+The separate `varemara build -release` requests an optimized build.
+Only the exact fully validated candidate may receive a plain version tag.
 
 The one-time commands for the earlier RISC-V and Windows commits are in
 [step 65.1](IMPLEMENTATION.md#651-incremental-development-and-resumable-qualification).
+
+## GitHub release assets
+
+While the repository is private, keep releases source-only. Once it is public,
+use this procedure for each new product version. If visibility is unknown,
+hold the upload. Never change repository visibility or add a workflow.
+
+1. Confirm the remote annotated version tag points to the intended commit.
+   Build from a clean checkout of that tag on trusted machines. Package the
+   compiler and matching validator for each supported host OS and architecture.
+   Identify the host in each archive name. A compiler target can differ from
+   the machine that runs the compiler.
+2. Check the reported versions and run a small program on each host before
+   publication. Include the licence and notices. Generate `SHA256SUMS` for
+   the final archives. Keep generated files outside Git.
+3. Create a [GitHub Release](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases)
+   for the existing version tag. When using the [GitHub CLI](https://cli.github.com/manual/gh_release_create),
+   use `--verify-tag` and mark each alpha with `--prerelease`. Include the
+   tested platforms, missing builds, known limitations and validation status.
+   Attach the archives and checksums. Never replace an existing asset silently.
+4. Verify the published tag, pre-release status and downloaded checksums.
+   Report the release link or any missing permissions or assets separately
+   from the Git push. A successful push alone does not publish binaries.

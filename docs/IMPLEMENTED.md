@@ -7202,3 +7202,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks** All 11 Linux quick groups passed, including formatting, vet, lint, build and focused race tests.
 - **Proof** None required.
 - **Deviations and follow-ups** Full validation is deferred until all milestones are developed.
+
+## Milestone alphas and public release assets
+
+- **Date:** 2026-12-30
+- **Branch:** fix/alpha-milestone-rules
+- **Summary:** Develop and check each milestone before integrating an experimental alpha into main. Hold full validation for a stable candidate after development. Attach executables and checksums to new GitHub Releases only once the repository is public.
+- **Main files:** Both assistant guides, README, SPEC O25 and §22.14, implementation rules 14–15, step 35.6, validation guide and release notes.
+- **Tests:** Compare the publication and stop instructions across documents. No tests ported.
+- **Checks:** All 11 Linux quick groups passed, including formatting, vet, lint, build and focused race tests. Full validation deferred under rule 14.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Android follows the published v0.17.1 and uses v0.17.2-alpha.1. The owner requested a stop after Android with no further validation.
