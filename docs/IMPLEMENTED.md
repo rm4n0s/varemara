@@ -7972,3 +7972,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** Both machines passed TestBuildScript and TestRelease under the race detector. Apple silicon passed TestLinuxCoverageCompiler and completed all 12 quick checks with 18 skips in internal/testutil. The affected plan selected 1,002 checks.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.
+
+## M71 fix: Preserve ARM64 and RISC-V operand spacing in frame checks
+
+- **Date:** 2026-12-30
+- **Branch:** fix/m71-frame-parser
+- **Summary:** Normalize Intel operands only for x86. Keep LLVM spacing when identifying stack adjustments on ARM64 and RISC-V.
+- **Main files:** `internal/build/frames_test.go`.
+- **Tests:** TestFramesAreTheCodeARM64 measured zero bytes for nonempty frames after the parser removed operand separators. Zero ported cases.
+- **Checks:** The x86-64, ARM64 and RISC-V frame checks passed under the race detector on Linux. All 12 quick checks passed on Apple silicon. The affected plan selected 1,002 checks.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.

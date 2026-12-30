@@ -55,7 +55,7 @@ func nativeFacts(t *testing.T, dir, arch string, checked bool) (native.Facts, *o
 }
 
 // asGNU takes the spaces away that the objdump of LLVM, which a Mac has, writes in an
-// operand and the one of GNU does not.
+// x86 operand and the one of GNU does not.
 var asGNU = strings.NewReplacer(", ", ",", " - ", "-", " + ", "+", "\t", " ")
 
 // disassembled returns the instructions of each function of the object, as objdump
@@ -97,7 +97,10 @@ func disassembledBy(t *testing.T, unit *obj.Unit, tool string, flags ...string) 
 			continue
 		}
 		if _, inst, ok := strings.Cut(lines.Text(), "\t"); ok {
-			code[name] = append(code[name], strings.TrimSpace(asGNU.Replace(inst)))
+			if unit.Machine == obj.AMD64 {
+				inst = asGNU.Replace(inst)
+			}
+			code[name] = append(code[name], strings.TrimSpace(inst))
 		}
 	}
 	return code
