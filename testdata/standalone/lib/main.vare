@@ -1,0 +1,6 @@
+package main
+
+//vare:export add
+func Add(n int64) int64 {
+	return n + 2
+}

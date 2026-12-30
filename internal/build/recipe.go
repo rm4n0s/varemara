@@ -140,5 +140,8 @@ func (i sourceIndex) readme() string {
 		fmt.Fprintf(&b, "Link your C caller with the %s library named `program` and include `include/program.h`.\n\n", i.Library)
 	}
 	b.WriteString("Edit the C files in place and rerun the build command. See `sources.json` for the original source paths, spans, compile flags and support files. The notices are in `notices/`.\n")
+	if strings.HasPrefix(i.Target, "darwin/") {
+		b.WriteString("\nApple's GNU Make 3.81 compares timestamps in whole seconds. For automated edits in the same second as a build, use Ninja or a newer Make, or rebuild with `--clean-first`.\n")
+	}
 	return b.String()
 }

@@ -2167,6 +2167,24 @@ On Linux x86-64 and macOS on Apple silicon, `build`, `run` and `test` write mach
 
 A repeat build can reuse a native executable. On macOS the program cache is in `~/Library/Caches/varemara`, and elsewhere in `~/.cache/varemara`. Set `XDG_CACHE_HOME` to put it in `$XDG_CACHE_HOME/varemara`. Run `varemara dev cache clean` to clear it.
 
+### Editing an exported C project
+
+Export from the directory containing `vare.mod`, or supply a package directory. The destination must be new or empty and its parent must exist. Here is a small example from the repository root.
+
+```sh
+varemara transpile -o out testdata/standalone/small
+cd out
+cmake -S . -B build
+cmake --build build --parallel
+./build/program
+```
+
+The program prints `42` on standard error. Open `main/value.c`, change `return 42;` to `return 73;`, repeat the build command and run the program again. The result is `73`. Apple’s GNU Make 3.81 compares timestamps in whole seconds. For scripts that edit and rebuild immediately, use a newer Make, Ninja or `cmake --build build --clean-first`.
+
+You can send the exported directory to another machine before configuring it. You need CMake 3.20 or newer, Make or Ninja, a C11 compiler, the assembler, the target SDK and any external libraries listed in `README.md`. No network, Go installation, module cache or Varemara tools are needed. The `main/`, `deps/` and `std/` directories follow source paths. Look in `support/` for shared code, `sources.json` for the file map and flags, and `notices/` for licence information. Keep your changes in version control. Re-export to a fresh directory to compare changes.
+
+Use `-tags`, `-cpu`, `-no-simd` and `-release` as for a C build. Add `-line` to point diagnostics at the original sources. Use `-lib static` or `-lib shared` to generate a library with `include/program.h`. Each export selects one hosted `-target`. Use `-min-os` for Apple deployment or `-android-api` for Android. Supply a matching CMake toolchain for cross builds. iOS accepts static libraries only. WebAssembly, freestanding programs and `-checked` are outside this command. `build -keep` retains compiler intermediates. At 0.20.0-alpha.1 only `transpile` uses the new per-source layout.
+
 ### Other systems
 
 Use `-target` to choose a system and processor. The default is the host. This table covers [SPEC §23.1](SPEC.md#231-targets). The last column records the focused checks for 0.19.0-alpha.1 on an Apple silicon Mac with Go 1.27.3, Xcode 27.3 and Apple clang 21.0.0.

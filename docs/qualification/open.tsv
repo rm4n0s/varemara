@@ -2296,7 +2296,6 @@ VR-3416	native-riscv64	needs a C compiler for RISC-V: TestRISCV64Unit and TestLi
 VR-3479	front	planned in step 68.3 of the C project migration, implementation and tests pending
 VR-3480	front	planned in step 69.2 of the C project migration, implementation and tests pending
 VR-3481	front	planned in step 70.2 of the C project migration, implementation and tests pending
-VR-3493	c	planned in step 68.4 of the C project migration, implementation and tests pending
 VR-3494	c	planned in step 69.1 of the C project migration, implementation and tests pending
 VR-3495	front	planned in step 69.2 of the C project migration, implementation and tests pending
 VR-3496	c	planned in step 69.3 of the C project migration, implementation and tests pending

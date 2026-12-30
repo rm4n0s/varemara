@@ -65,6 +65,7 @@ go build -o varemara ./cmd/varemara
 |---|---|
 | `varemara run dir` | builds the program in `dir` and runs it |
 | `varemara build -o file dir` | builds it; `-release` for a fast one, `-sanitize` to look for mistakes with memory |
+| `varemara transpile -o out dir` | exports an [editable CMake project](docs/GUIDE.md#editing-an-exported-c-project) with one C file per selected `.vare` source |
 | `varemara test dir` | runs the tests of a package; `dir/...` for all below it |
 | `varemara cant dir Func` | draws everything that a function can't do |
 | `varemara cant -lock dir Func`, `-check dir` | writes the tree of a function into `cant.lock`; compares the file with the program (`varemara test` does too) |

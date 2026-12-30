@@ -7675,3 +7675,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** 16 quick checks and focused race tests passed without reported omissions. All three Darwin network cases passed with the native backend and Apple Clang. Affected plan covered 1,039 checks. Full validation deferred under rule 14.
 - **Proof:** None.
 - **Deviations and follow-ups:** Found on the 68.4 branch. Repeat the wider builder package checks on that branch. Android device testing remains pending.
+
+## 68.4 Prove independence and publish the export feature
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-68.4-standalone
+- **Summary:** Exercise a delivered project in the macOS sandbox with network, checkout, compiler, original binary and cache access denied. Document the command, edit cycle and limits. Prepare 0.20.0-alpha.1.
+- **Main files:** `scripts/standalone.sh`, `testdata/standalone/`, `internal/e2e/standalone_test.go`, `internal/build/recipe.go`, compiler and validator versions, README, guides and release notes.
+- **Tests:** Compared stdout, stderr and status with ordinary builds for small, regexp and a static library called from C. Editing one C file changed 42 to 73. Additional optimized CMake exports of examples/service and examples/http matched both streams and status. No ported tests.
+- **Checks:** 14 quick checks passed with 137 builder and two varecheck skips for other systems, GNU GCC, LLVM tools, SDKs and cross runners. Focused race tests of the CLI, builder, validator, requirements, README and offline fixture passed. Apple Clang 21, CMake 4.5.2, GNU Make 3.81 on darwin/arm64. Full validation deferred under rule 14.
+- **Proof:** `docs/implemented-proofs/68.4-standalone.txt`, read and verified.
+- **Deviations and follow-ups:** Rechecked after 427d8def and 0b9cd8ae. GNU Make 3.81 compares timestamps at second precision. The fixture leaves one second before editing and the README documents immediate rebuilds. No Linux or other cross-target offline verification here.

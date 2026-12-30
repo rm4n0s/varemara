@@ -1,0 +1,65 @@
+== testdata/standalone/small/main.vare
+package main
+
+func main() {
+	println(answer())
+}
+
+== testdata/standalone/small/value.vare
+package main
+
+// answer is the function the maintainer edits in C.
+func answer() int64 {
+	return 42
+}
+
+== testdata/standalone/small/proof.sh
+#!/bin/sh
+set -eu
+timeout -k 5 120 scripts/standalone.sh small
+
+$ testdata/standalone/small/proof.sh
+varemara transpile -o export testdata/standalone/small
+Offline, empty HOME, checkout and compiler inaccessible
+Darwin arm64
+cmake version 4.5.2
+Apple clang version 21.0.0 (clang-2100.5.3.3)
+GNU Make 3.81
+CMakeLists.txt
+README.md
+main
+notices
+sources.json
+std
+support
+C sources: 70
+Headers: 89
+main/main.c
+main/main.h
+main/value.c
+#include <support/private/main/value.h>
+
+/* answer is the function the maintainer edits in C. */
+int64_t main_answer(vr_ctx *ctx) {
+    vr_frame frame = {0};
+    frame.parent = ctx->route;
+    frame.fn = (void *)(&main_answer_step);
+    ctx->route = &frame;
+    ctx->route = frame.parent;
+    return 42;
+}
+cmake -S . -B build
+cmake --build build --parallel 6
+[100%] Linking C executable program
+[100%] Built target program
+Original output
+42
+    return 73;
+[  1%] Building C object CMakeFiles/parts.dir/main/value.c.o
+[ 98%] Built target parts
+[100%] Linking C executable program
+[100%] Built target program
+Edited output
+73
+small matches original stdout, stderr and status 0
+exit code 0

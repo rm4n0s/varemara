@@ -2,6 +2,14 @@
 
 New product milestones use `vX.Y.Z-alpha.N` tags after quick checks and focused regressions. Alphas are experimental and await full validation. Plain version tags issued under [rule 14](IMPLEMENTATION.md#rules) require full validation on the tagged commit. Earlier tags retain their original status.
 
+## 0.20.0-alpha.1
+
+**Standalone C projects (M66–M68) · experimental**
+
+- `varemara transpile -o out .` writes one editable C file per selected source, packaged with the runtime, headers, support code, local inputs, notices and an offline CMake recipe. The [walkthrough](GUIDE.md#editing-an-exported-c-project) shows how to edit and rebuild a function.
+- `sources.json` connects generated files to source positions. `-line` adds source directives. Use `-lib` for C libraries. Existing compiler builds still use their earlier layout.
+- Focused validation covers macOS arm64 with Apple Clang 21 and CMake 4.5.2. Cross-target execution, GNU GCC and full validation remain pending. WebAssembly and freestanding exports are unsupported. iOS export is limited to static libraries.
+
 ## 0.19.0-alpha.1
 
 **iOS on Apple silicon (M52) · experimental**

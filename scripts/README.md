@@ -118,3 +118,7 @@ On an Apple silicon Mac with Xcode, run `scripts/xcframework.sh ./examples/appli
 ### C backend benchmarks
 
 Use `python3 -B scripts/bench_c.py --reference <compiler> [--candidate <compiler>] results.json` on a quiet machine with Clang and Python 3.11 or newer. The reference build and workloads are in [C performance](../docs/C-PERFORMANCE.md). Print an existing report with `python3 -B scripts/bench_c.py results.json`. Run the driver tests with `python3 -B scripts/bench_c_test.py`.
+
+### Standalone C projects
+
+On macOS, set `VAREMARA` to an absolute compiler path and run `timeout -k 5 120 scripts/standalone.sh small` from the repository root. The other fixtures are `regexp` and `lib`. The script uses CMake, Apple Clang, Make and `sandbox-exec`. The build receives the moved export in a fresh home with the network, checkout, original binary, compiler and private caches blocked.
