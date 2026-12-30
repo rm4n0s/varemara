@@ -330,3 +330,32 @@ func TestCLibraryStack(t *testing.T) {
 		t.Logf("%s: %s", cc, strings.ReplaceAll(strings.TrimSpace(string(out)), "\n", ", "))
 	}
 }
+
+// A code-free WebAssembly object can have no stack-usage file. Reject
+// missing reports for other modules and for incomplete sections.
+func TestWasmStackObject(t *testing.T) {
+	const magic = "\x00asm\x01\x00\x00\x00"
+	const linking = "\x00\x89\x80\x80\x80\x00\x07linking\x02"
+	for _, tt := range []struct {
+		name, data string
+		empty      bool
+	}{
+		{"data only", magic + linking, true},
+		{"module", magic, false},
+		{"function", magic + "\x03\x02\x01\x00" + linking, false},
+		{"code", magic + "\x0a\x04\x01\x02\x00\x0b" + linking, false},
+		{"truncated length", magic + linking + "\x00\x80", false},
+		{"truncated payload", magic + linking + "\x00\x03x", false},
+		{"unknown", "bad" + linking, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "empty.o")
+			if err := os.WriteFile(file, []byte(tt.data), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if got := noMachineCode(file); got != tt.empty {
+				t.Errorf("noMachineCode = %v, want %v", got, tt.empty)
+			}
+		})
+	}
+}

@@ -123,7 +123,7 @@ func TestStackThroughC(t *testing.T) {
 			if !strings.HasPrefix(frames, "as the C compiler reports them: ") || !strings.Contains(frames, tt.says) {
 				t.Errorf("the report does not name the C compiler: %s", frames)
 			}
-			for _, flag := range tt.want {
+			for _, flag := range append(tt.want, "-fstack-usage") {
 				if !strings.Contains(frames+" ", " "+flag+" ") {
 					t.Errorf("the report does not name the flag %s: %s", flag, frames)
 				}

@@ -7906,3 +7906,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 12 quick checks passed. Focused header, global and issue index race tests passed. All 30 Linux variants passed for 11.7-repeat-overflow, 11.7-concat-large and 28.4-types with native, GCC and Clang ordinary, release, strict and checked builds, plus Clang sanitizers. The affected plan selected 1,002 checks.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Repeat platform checks and full qualification on the corrected candidate.
+
+## M71 fix: Report C stack flags and recognize data-only WebAssembly objects
+
+- **Date:** 2026-12-30
+- **Branch:** fix/m71-stack-reports
+- **Summary:** Include the C frame options in the report. When Clang omits a stack usage file, accept a WebAssembly object only with linking metadata and without function or code sections.
+- **Main files:** `internal/build/{cdriver,stackusage_test}.go`, `cmd/varemara/stack_test.go` and KI-38.
+- **Tests:** TestStackThroughC failed for GCC, GCC release and WASI on two Linux machines. TestWasmStackObject failed for the data-only case before the fix. Zero ported cases.
+- **Checks:** All 13 quick checks passed. Focused race tests passed for stack usage, missing reports, WebAssembly objects, freestanding and hosted builds, linker flags and the issue index. The affected plan selected 1,002 checks.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Preserve the first candidate's logs and repeat full validation on the corrected candidate.

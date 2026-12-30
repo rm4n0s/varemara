@@ -5,6 +5,7 @@ import (
 	"context"
 	"debug/elf"
 	"debug/macho"
+	"encoding/binary"
 	"maps"
 	"os"
 	"path/filepath"
@@ -336,8 +337,23 @@ func (d *cDriver) objects(jobs []cJob, flags []string, res *Result, cache *cCach
 			j.store(stack)
 		}
 	}
-	if stack && d.ask.reportC(d.cc, used, flags, res) {
-		return nil, nil, true, nil
+	if stack {
+		// The linker flags omit the frame options used to compile each C unit.
+		report := slices.Clone(flags)
+		for _, j := range jobs {
+			if j.unit.Kind == "assembly" {
+				continue
+			}
+			for _, flag := range j.flags {
+				if flag == noSameCode || flag == stackUsageFlag {
+					report = append(report, flag)
+				}
+			}
+			break
+		}
+		if d.ask.reportC(d.cc, used, report, res) {
+			return nil, nil, true, nil
+		}
 	}
 	if d.planFile != "" && cache != nil && !d.tree.profile && d.ask == nil {
 		cache.savePlan(jobs)
@@ -351,6 +367,9 @@ func noMachineCode(file string) bool {
 	data, err := os.ReadFile(file)
 	if err != nil {
 		return false
+	}
+	if body, ok := bytes.CutPrefix(data, []byte("\x00asm\x01\x00\x00\x00")); ok {
+		return wasmDataObject(body)
 	}
 	if f, err := macho.NewFile(bytes.NewReader(data)); err == nil {
 		for _, s := range f.Sections {
@@ -370,4 +389,28 @@ func noMachineCode(file string) bool {
 		return f.Type == elf.ET_REL
 	}
 	return false
+}
+
+// wasmDataObject recognizes Clang's relocatable WebAssembly objects
+// with linking metadata and neither a function nor a code section.
+func wasmDataObject(body []byte) bool {
+	linking := false
+	for len(body) > 0 {
+		id := body[0]
+		size, n := binary.Uvarint(body[1:])
+		if n <= 0 || n > 5 || size > uint64(len(body)-1-n) {
+			return false
+		}
+		body = body[1+n:]
+		switch id {
+		case 3, 10: // function, code
+			return false
+		case 0: // custom section with a length-prefixed name
+			if bytes.HasPrefix(body[:size], []byte("\x07linking\x02")) {
+				linking = true
+			}
+		}
+		body = body[size:]
+	}
+	return linking
 }

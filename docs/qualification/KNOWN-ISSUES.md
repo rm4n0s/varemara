@@ -288,3 +288,10 @@ Test: internal/cgen
 Versions: 0.23.0-alpha.1 (read)
 
 A generic slice operation could advance a pointer with only a forward declaration of the element type. A store of an empty value could also leave a private global unused when the writer omitted the store. `TestPointerArithmeticHeader` and `TestEmptyGlobalStore` check both cases. The run fixtures include `11.7-repeat-overflow`, `11.7-concat-large` and `28.4-types`.
+
+### KI-38: Stack reports could reject data-only WebAssembly objects or omit C flags
+State: fixed in 0.23.0
+Test: internal/build
+Versions: 0.23.0-alpha.1 (read)
+
+Clang can omit a stack report for a translation unit with no code. The driver recognized this for ELF and Mach-O objects only. It also reported the link flags without the options used to measure frames. `TestWasmStackObject` checks the distinction between data and code, including truncated inputs. The command tests exercise GCC, Clang and WASI.
