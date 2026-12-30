@@ -7763,3 +7763,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** 13 quick checks and focused race tests of LTO, object reuse and requirements passed without skips on Darwin arm64, Apple Clang and CMake. GNU GCC and other targets deferred. Full validation deferred under rule 14.
 - **Proof:** None.
 - **Deviations and follow-ups:** Question 2509 records why static archives and stack evidence remain incompatible. A full LTO trial failed to link the Apple runtime. ThinLTO linked it and the checksums matched.
+
+## 70.3 Measure cross-unit calls and aggregate copies
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-70.3-release-costs
+- **Summary:** Profile all four fixed programs with and without ThinLTO. Compare direct call sites and costs. Discard a frame-pointer trial after inconsistent results and larger binaries. Keep the existing rules and one definition for each function.
+- **Main files:** `internal/build/release_calls_test.go` and `docs/C-PERFORMANCE.md`.
+- **Tests:** TestReleaseCalls exercises a by-value aggregate, aliased writes and callbacks across two modules, foreign addresses and generic function values. No ported tests.
+- **Checks:** 12 quick checks passed. Native, Clang and ThinLTO executions and focused race tests of release operations, readable names, flow, origins and traces passed. Three GNU GCC cases skipped on macOS. Full validation deferred under rule 14.
+- **Proof:** None. Profiling results in `docs/C-PERFORMANCE.md`.
+- **Deviations and follow-ups:** No new rewrite was justified. The LTO probe link is a separate job in the Apple compiler statistics, which step 70.4 must distinguish from the program link.

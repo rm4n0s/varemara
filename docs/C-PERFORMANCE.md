@@ -51,3 +51,33 @@ The [seven paired rounds](c-builds-69.5.json) on macOS arm64 used the pinned ref
 An eligible unchanged hosted application rechecks its source and directory inputs, toolchain, SDK probes and object checksums, then links without redoing the front end. All unchanged applications compiled zero units. The private service edit compiled one. The HTTP edit changes a string to `"OK"`, already interned for the status package. Its three changed units include the status text and shared data. The layout edits recompiled three objects in each application. See `TestIncrementalC` for clean comparisons.
 
 **Outstanding performance work.** Most small clean builds still pay for separate process starts and cache probes. Profiling should target Clang startup and SDK probing, and the front-end cost after a private edit. On the service, saving 87 of 88 compilations still leaves a 523 ms edit cycle. HTTP improves on clean builds but misses the original ten percent reduction. Keep each of the four open targets separate from release runtime results.
+
+## Release profiling in step 70.3
+
+On Darwin arm64, Apple Clang 21, the first experiment used the pinned reference and the M70.2 driver with the release path selected locally. For each binary we verified the checksum, warmed up once, then alternated execution order. These exploratory figures use 11 runtime samples and a single clean and unchanged build per case. The paired comparison in step 70.4 determines the budget results. The table gives wall milliseconds, maximum sampled clean-build MiB and executable bytes.
+
+| Input | Mode | Clean | Unchanged | MiB | Bytes | Run median ± MAD |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| ints | Reference | 209 | 207 | 138 | 84016 | 60.04 ± 0.18 |
+| ints | Per-file | 293 | 142 | 364 | 61280 | 61.39 ± 0.23 |
+| ints | ThinLTO | 442 | 442 | 382 | 90176 | 52.64 ± 0.23 |
+| maps | Reference | 239 | 238 | 147 | 86672 | 88.86 ± 1.86 |
+| maps | Per-file | 305 | 171 | 412 | 78320 | 89.47 ± 1.22 |
+| maps | ThinLTO | 449 | 450 | 400 | 106272 | 86.46 ± 2.75 |
+| values | Reference | 981 | 940 | 257 | 359088 | 204.15 ± 1.65 |
+| values | Per-file | 632 | 269 | 630 | 271248 | 213.41 ± 2.30 |
+| values | ThinLTO | 767 | 779 | 606 | 299456 | 201.25 ± 2.86 |
+| calls | Reference | 159 | 159 | 126 | 77216 | 57.83 ± 0.19 |
+| calls | Per-file | 206 | 118 | 165 | 56352 | 58.09 ± 0.30 |
+| calls | ThinLTO | 359 | 364 | 211 | 86768 | 57.55 ± 0.22 |
+
+Using `otool -tvV` on the four programs showed an out-of-line branch to `Next` in the per-file loop. The original loop had the shift, XOR and multiply-add inline. The difference in elapsed time was small. The JSON binary had 18 direct call sites for `decodeState.alloc` and 11 for `runtime.memmove`. With ThinLTO only two direct allocation calls and no calls to that copy wrapper remained. These are counts of sites in the binary, not dynamic invocation counts. Inlining lets the optimizer see through some boundaries. Replacing potentially overlapping copies or promising that pointers cannot alias would break legal programs. `TestReleaseCalls` exercises a by-value aggregate when a callback and an alias cross a module boundary, generic function values and foreign function addresses.
+
+A second experiment tried `-fomit-frame-pointer` on generated, unprotected release code without debug information or CPU profiling. This tested whether reducing call frame traffic helped. With 17 alternating runs after warm-up the change was mixed and small, and some binaries grew. We discarded it. We kept LTO optional because of the clean and unchanged build costs. There is no new rewrite or change to function ownership.
+
+| Input | Clean ms | Unchanged ms | MiB | Bytes | Standard ms | Experiment ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| ints | 658 | 151 | 360 | 77792 | 61.54 | 62.00 |
+| maps | 327 | 160 | 444 | 78320 | 89.66 | 91.07 |
+| values | 609 | 268 | 655 | 287744 | 210.58 | 209.24 |
+| calls | 214 | 133 | 133 | 56352 | 57.62 | 57.81 |
