@@ -71,10 +71,15 @@ func (t *cTree) policy(o Options, u cUnit) (flags, optional []string) {
 			}
 		}
 	}
-	if t.target.System != systemWindows {
+	if t.target.System == systemFree {
+		if u.Kind == "generated" {
+			flags = append(flags, "-ffreestanding", "-fno-stack-protector", "-mno-red-zone", "-fno-pic")
+			optional = append(optional, noLoopCalls)
+		}
+	} else if t.target.System != systemWindows && !t.target.isWasm() {
 		flags = append(flags, "-pthread")
 	}
-	if o.Lib != "" {
+	if o.Lib != "" && !t.target.isWasm() {
 		flags = append(flags, "-fPIC", "-fno-common")
 	}
 	if t.profile {
@@ -87,7 +92,7 @@ func (t *cTree) policy(o Options, u cUnit) (flags, optional []string) {
 }
 
 func (t *cTree) prepareUnits(o Options) error {
-	if o.CPU != 0 {
+	if o.CPU != 0 && t.target.System != systemFree && !t.target.isWasm() {
 		const file = "support/cpu.c"
 		if err := t.add(file, cgen.CPUCheck(o.CPU)); err != nil {
 			return err
@@ -105,7 +110,7 @@ func (t *cTree) recipe(o Options) error {
 	if err := t.prepareUnits(o); err != nil {
 		return err
 	}
-	if o.Lib != "" {
+	if o.Lib != "" && !t.target.isWasm() {
 		if err := t.add("include/program.h", strings.Replace(t.libraryHeader, " Do not edit.", "", 1)); err != nil {
 			return err
 		}

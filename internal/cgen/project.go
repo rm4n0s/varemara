@@ -208,7 +208,7 @@ func Plan(prog *lower.Program, units []Unit, positions map[*lower.Global]source.
 		p.use(entryUnit, prog.Check)
 	}
 	support := map[string]string{threadUnit: "pthread adapter", entryUnit: "entry points and runtime adapters", metadataUnit: "shared constants and runtime tables", helpersUnit: "generated functions"}
-	used := map[string]bool{threadUnit: prog.Thread != nil, entryUnit: opts.Checked || opts.Main || len(p.uses[entryUnit]) > 0}
+	used := map[string]bool{threadUnit: prog.Thread != nil, entryUnit: opts.Module || opts.Checked || opts.Main || len(p.uses[entryUnit]) > 0}
 	for _, file := range p.owners {
 		used[file] = true
 	}

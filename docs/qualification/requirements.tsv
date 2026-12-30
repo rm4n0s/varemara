@@ -1704,10 +1704,10 @@ VR-1536	16.5	both	in force	The copy is made by every such function, whether or n
 VR-1537	16.5	c	in force	a valid program may have a calculation that wraps around, or a comparison whose result is always the same; with `-strict-c` (§22.11) it is built with `-std=c11 -pedantic-errors -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wmissing-prototypes -fno-strict-aliasing -fno-finite-loops -ffp-contract=off -fno-builtin`.
 VR-1538	16.5	c	in force	the pass that it turns off makes a wrong program of a loop that works out a CRC (gcc 16.2).
 VR-1539	16.5	c	in force	**The packages under `std/crypto` are built with `-O1` in a release**, and without the passes that write vectors (`-fno-tree-vectorize -fno-tree-slp-vectorize`).
-VR-1540	16.5	c	in force	`program.c`, and `crypto.c` with the bodies of those functions.
-VR-1541	16.5	c	in force	Both have every type and declare everything;
-VR-1542	16.5	c	in force	the variables are in `program.c`.
-VR-1543	16.5	c	in force	`crypto.c` has its own copies, `static inline`, of the functions of `math/bits` and `internal/byteorder` that the program reaches, which would otherwise be a call for every rotation and every load.
+VR-1540	16.5	c	in force	A release builds each selected `crypto` source as its own translation unit.
+VR-1541	16.5	c	in force	The units share type and function declarations through headers.
+VR-1542	16.5	c	in force	Each global has one definition in its owning unit.
+VR-1543	16.5	c	in force	The functions of `math/bits` and `internal/byteorder` keep their own source units, with calls across files using their shared declarations.
 VR-1544	16.5	c	in force	A non-release build uses `-O0`, or `-O1` with a sanitizer.
 VR-1545	16.5	native	in force	a calculation stays the calculation that the source has, a comparison whose result is a value is a `setcc` (`cset` on arm64), and a shift by a variable number has no jump.
 VR-1546	16.5	native	in force	It jumps for `if`, `for`, `switch`, `&&`, `||` and the checks of §11.5, for a signed division on x86-64 (the divisor -1), for an atomic operation that tries again, and for some operations on floats;
@@ -1732,7 +1732,7 @@ VR-1564	16.5	c	in force	a function that runs before `main` and ends the program 
 VR-1565	16.5	c	in force	`cpuid` and `xgetbv` stand in the prelude of a program that has the package `cpu`;
 VR-1566	16.5	c	in force	on Apple arm64 the C backend queries named features with `sysctlbyname`, and on Linux and Android arm64 it calls `getauxval`.
 VR-1567	16.5	c	in force	A program that starts threads (§12) has a separate C file for its thread support.
-VR-1568	16.5	c	in force	it includes `<pthread.h>`, starts a thread, whose stack has room for 8 MB at least, as in a build without C, and tells the runtime the sizes of a mutex and of a condition variable.
+VR-1568	16.5	c	in force	It includes `<pthread.h>`, starts a thread, whose stack has room for 8 MB at least, as in a build without C, and tells the runtime the sizes of a mutex and of a condition variable.
 VR-1569	16.5	c	in force	The program defines the function that a new thread starts in, `vr_thread_main`, which calls `runtime.threadMain` with a zero context as `main` calls `runtime.rt0`.
 VR-1570	16.5	c	in force	Every program is built with `-pthread`.
 VR-1571	16.5	c	in force	`-keep` keeps all the generated files, including `threads.c`.
@@ -2536,7 +2536,7 @@ VR-2368	25.5	native	in force	A debugger that stops on any instruction of a funct
 VR-2369	25.5	native	in force	`cmd/brake/filter.vare`, `main.vare` for a file at the root of it, and `std/runtime/start_hosted.vare` for the library.
 VR-2370	25.5	native	in force	a debugger that is started in the directory of the module finds the sources by these names, and does not find those of `std/`, and says so.
 VR-2371	25.5	native	in force	No directory of the build and no time are written, and the name of the module is not either, so two builds of the same inputs give the same bytes, also when the module is in another directory, and the sections that a debugger reads are the same for a module that has another name; this holds in an object file that a C compiler links too.
-VR-2372	25.5	c	in force	Through C the lines are those of the `#line` directives (§16.5), which have the same names, and so has the file with the lowered form of the checked mode (§22.4); the C compiler uses `.` for the work directory and stable project-relative paths for its inputs (`program.c` for the legacy main unit).
+VR-2372	25.5	c	in force	Through C the lines are those of the `#line` directives (§16.5), which have the same names, and so has the file with the lowered form of the checked mode (§22.4); the C compiler uses `.` for the work directory and stable project-relative paths for its inputs.
 VR-2373	25.5	native	in force	The native backend writes these sections for Linux on x86-64, arm64 and RISC-V, and for Windows on x86-64 (§16.4 says where they stand in a file of Windows); a program that uses C (§14.2) has them in the object file of its Varemara part.
 VR-2374	25.5	both	in force	The C files of its packages are compiled with `-g` whenever `-debug` is in effect (which `build` does by default), in a native build too, so that a debugger shows their lines; only the glue that the compiler writes for the packages that use C (§14.2) has no debug information in a native build, which the C compiler does not need to write for it.
 VR-2375	25.5	c	in force	A program built through C (the C backend) has `-g` on all of its C, and `-debug` for it is the C compiler's `-g`.
@@ -3428,7 +3428,7 @@ VR-3260	16.1	front	in force	**The variables of the environment.** The compiler, 
 VR-3261	16.1	both	in force	None of them changes the bytes of a build but `CC` and `PATH`, which choose the C compiler, an input of it (§22.12).
 VR-3262	16.1	front	in force	`CC` | the compiler | the C compiler, when `-cc` does not name one
 VR-3263	22.12	both	in force	the name of that one directory is then an input, and the place where it lies is not.
-VR-3264	22.12	c	in force	the C compiler runs in the directory of the file that it compiles, so that no name given to it has a directory (a sanitizer writes that name into the program), and is told to write the work directory of the build as `.` and the one of a package by its place in the module, as the lines of Varemara are named (§25.5);
+VR-3264	22.12	c	in force	the C compiler runs at the project root with relative source names (a sanitizer writes that name into the program), and is told to write the work directory of the build as `.` and the one of a package by its place in the module, as the lines of Varemara are named (§25.5);
 VR-3265	25.5	both	in force	two modules may have a file with one name, and the directory of the program has neither.
 VR-3266	22.12	front	in force	what Go writes about a commit (`-buildvcs`) has the nearest tag in it, so a clone without the tags would give other bytes.
 VR-3267	22.12	front	in force	The hash of the library is the SHA-256 over, for each file that the compiler carries in the order of its path, byte by byte: the path, a zero byte, the length of the file in decimal digits, a zero byte, and the bytes of the file.

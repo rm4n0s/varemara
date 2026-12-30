@@ -9301,3 +9301,15 @@ Use an unsigned simulator build of a temporary project with its own bundle ident
 **Chosen meanwhile** Permit literal includes of generated headers and an empty guard macro derived from the relative path. The rule reader verifies each guard and follows only includes from the generated inventory once per unit. It checks the resulting tokens under the original rules, preserving the boundary around user C. Arithmetic helpers remain private to each translation unit that needs them.
 
 **If changed** Revisit the header contract of §16.8 and the token checks together. Repeating type and prototype text separately in each source would lose the shared declaration checked by both compilers.
+
+## 2511. How can this Mac check WebAssembly and ELF packaging? (2026-12-30, step 71.4)
+
+**Chosen meanwhile** Apple Clang can produce the objects. For the missing linkers I installed `python3 -m pip install --no-deps --disable-pip-version-check --target "$PWD/.git/bench71/linkers" ziglang==0.15.2`. Local wrappers invoke `zig wasm-ld` and `zig ld.lld` (LLD 20.1.2) only for development. This adds no compiler dependency. The proof uses a target wrapper for Clang and selects LLD for the relocatable ELF link.
+
+**If changed** Repeat those checks with the preferred standalone LLVM linkers.
+
+## 2512. Which validator programs belong in quick checks? (2026-12-30, step 71.4)
+
+**Chosen meanwhile** Editing `check/every_test.go` would schedule every example and run fixture through both validators during development. Rule 14 defers that campaign. Select hello, a multi-package build and threads in quick mode. Test the plan separately and keep the release selection exhaustive.
+
+**If changed** Adjust the quick sample in the scheduler, keeping the full validator corpus in qualification.

@@ -1,0 +1,148 @@
+== testdata/standalone/small/main.vare
+package main
+
+func main() {
+	println(answer())
+}
+
+== testdata/standalone/small/value.vare
+package main
+
+// answer is the function the maintainer edits in C.
+func answer() int64 {
+	return 42
+}
+
+== testdata/standalone/small/project.sh
+#!/bin/sh
+set -eu
+d=$(dirname "$VAREMARA")
+src=testdata/standalone/small
+go build -o "$d/varecheck" ./cmd/varecheck
+"$VAREMARA" version | head -1
+"$d/varecheck" -version
+clang --version | head -1
+wasm-ld --version
+ld.lld --version
+mkdir "$d/one" "$d/two"
+cp "$src/main.vare" "$src/value.vare" "$d/one/"
+cp "$src/value.vare" "$src/main.vare" "$d/two/"
+build() (
+    cd "$d/$1"
+    shift
+    echo 'module example.org/project' >vare.mod
+    "$VAREMARA" build -backend c -cc clang -no-debug -manifest manifest.json -keep kept -o app "$@" .
+    "$VAREMARA" manifest check manifest.json
+    ./app >result 2>&1
+    grep -qx 42 result
+)
+build one -j 1 -no-cache
+build two -j 5 -cache local
+cmp "$d/one/manifest.json" "$d/two/manifest.json"
+diff -qr "$d/one/kept" "$d/two/kept"
+python3 - "$d" <<'PY'
+import hashlib, json, pathlib, sys
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+for name in ("one", "two"):
+    root = pathlib.Path(sys.argv[1]) / name
+    raw = (root / "manifest.json").read_bytes()
+    units = json.loads(raw)["generated"]
+    files = root / "kept"
+    assert [u["path"] for u in units] == sorted(p.relative_to(files).as_posix() for p in files.rglob("*") if p.is_file())
+    for u in units:
+        path = u["path"]
+        assert sha((files / path).read_bytes()) == u["sha256"]
+        assert bool(u.get("flags")) == path.endswith(".c")
+        if path.startswith("main/") and path.endswith(".c"):
+            print(name, path, u["sha256"])
+    print(name, len(units), "per-file hashes verified, manifest", sha(raw))
+PY
+for mode in 'native' 'c -strict-c' 'c -checked -release' 'c -target wasip1/wasm32 -checked' 'c -target js/wasm32 -release'; do
+    echo "run -backend $mode"
+    "$VAREMARA" run -j 4 -backend $mode "$src" >"$d/result" 2>&1
+    grep -x 42 "$d/result"
+    cmp "$d/one/result" "$d/result"
+done
+cat >"$d/elf-cc" <<'CC'
+#!/bin/sh
+case " $* " in *" -r "*) set -- -fuse-ld=lld "$@";; esac
+exec clang --target=x86_64-unknown-linux-gnu "$@"
+CC
+chmod +x "$d/elf-cc"
+"$VAREMARA" build -j 4 -backend c -cc "$d/elf-cc" -target freestanding/amd64 -checked -v -o "$d/kernel.o" examples/kernel
+file -b "$d/kernel.o" | grep 'ELF 64-bit LSB relocatable, x86-64'
+echo 'Object only. No kernel boot.'
+timeout -k 5 120 scripts/standalone.sh small
+
+$ testdata/standalone/small/project.sh
+varemara 0.23.0-alpha.1
+varecheck 0.23.0-alpha.1
+Apple clang version 21.0.0 (clang-2100.5.3.3)
+LLD 20.1.2 (https://github.com/ziglang/zig-bootstrap 7ef74e656cf8ddbd6bf891a8475892aa1afa6891)
+LLD 20.1.2 (https://github.com/ziglang/zig-bootstrap 7ef74e656cf8ddbd6bf891a8475892aa1afa6891) (compatible with GNU linkers)
+one main/main.c 722b41a4f18fef27182115f5ba5f6e101e54e023d7b1ec59460205279f89b5e5
+one main/value.c 983d31c24e2607fa65f694166f6960b3484248d1d7bfbe1fe7052e371549ea32
+one 158 per-file hashes verified, manifest b511be68b2a8ae91463e8091943f89f88ab8c2ca912f50222642badcf875df23
+two main/main.c 722b41a4f18fef27182115f5ba5f6e101e54e023d7b1ec59460205279f89b5e5
+two main/value.c 983d31c24e2607fa65f694166f6960b3484248d1d7bfbe1fe7052e371549ea32
+two 158 per-file hashes verified, manifest b511be68b2a8ae91463e8091943f89f88ab8c2ca912f50222642badcf875df23
+run -backend native
+42
+run -backend c -strict-c
+42
+run -backend c -checked -release
+42
+run -backend c -target wasip1/wasm32 -checked
+42
+run -backend c -target js/wasm32 -release
+42
+backend: c
+checked: 496 functions, 1134 tables of data, 0 entries: shown equal to the lowered form (varecheck 0.23.0-alpha.1)
+taken as written: 3 assembly files of the root of the module, 1 assembly file of std/runtime
+ELF 64-bit LSB relocatable, x86-64, version 1 (SYSV), not stripped
+Object only. No kernel boot.
+varemara transpile -o export testdata/standalone/small
+Offline, empty HOME, checkout and compiler inaccessible
+Darwin arm64
+cmake version 4.5.2
+Apple clang version 21.0.0 (clang-2100.5.3.3)
+GNU Make 3.81
+CMakeLists.txt
+README.md
+main
+notices
+sources.json
+std
+support
+C sources: 70
+Headers: 88
+main/main.c
+main/main.h
+main/value.c
+#include <support/private/main/value.h>
+
+/* answer is the function the maintainer edits in C. */
+int64_t main_answer(vr_ctx *ctx) {
+    vr_frame frame = {0};
+    frame.parent = ctx->route;
+    frame.fn = (void *)(&main_answer_step);
+    ctx->route = &frame;
+    ctx->route = frame.parent;
+    return 42;
+}
+cmake -S . -B build
+cmake --build build --parallel 6
+[100%] Linking C executable program
+[100%] Built target program
+Original output
+42
+    return 73;
+[  1%] Building C object CMakeFiles/parts.dir/main/value.c.o
+[ 98%] Built target parts
+[100%] Linking C executable program
+[100%] Built target program
+Edited output
+73
+small matches original stdout, stderr and status 0
+exit code 0

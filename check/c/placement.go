@@ -15,10 +15,11 @@ type placementIndex struct {
 	shared               map[string]bool
 	functions, variables []string
 	invalid              bool
+	target               string
 }
 
 func placement(p *lowered.Program, layout *lowered.CLayout, names []string) *placementIndex {
-	x := &placementIndex{files: map[string]string{headPath: "", typesPath: "", sharedPath: "", entryPath: ""}, outside: map[string]bool{}, owner: map[string]string{panicName: entryPath}, shared: map[string]bool{panicName: true}}
+	x := &placementIndex{target: p.Target, files: map[string]string{headPath: "", typesPath: "", sharedPath: "", entryPath: ""}, outside: map[string]bool{}, owner: map[string]string{panicName: entryPath}, shared: map[string]bool{panicName: true}}
 	sources := map[int]string{}
 	for _, s := range layout.Sources {
 		sources[s.File] = s.Path
@@ -60,6 +61,12 @@ func placement(p *lowered.Program, layout *lowered.CLayout, names []string) *pla
 		}
 		x.variables = append(x.variables, declare(g, owner, g.Extern != "" || len(g.Names)+len(g.EndNames) > 0))
 	}
+	exports := map[string]bool{}
+	for _, f := range p.Functions {
+		if f.Export != "" {
+			exports[f.Export] = true
+		}
+	}
 	seen := map[string]bool{}
 	for _, f := range p.Functions {
 		owner := ""
@@ -70,6 +77,9 @@ func placement(p *lowered.Program, layout *lowered.CLayout, names []string) *pla
 			}
 		}
 		name := declare(f, owner, !f.HasBody || f.Export != "")
+		if !f.HasBody && exports[f.Extern] {
+			continue
+		}
 		if !seen[name] {
 			x.functions = append(x.functions, name)
 		}

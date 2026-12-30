@@ -99,6 +99,16 @@ class Validation(unittest.TestCase):
         files["go.mod"] = 2
         self.assertNotEqual(after["package/std/net/http"], keys()["package/std/net/http"])
 
+    def test_validator_selection(self):
+        files = {"check/every_test.go": 1}
+        with patch.object(v, "graph", return_value={"check": set()}), patch.object(v, "inventory", return_value={}):
+            for mode in ("quick", "release"):
+                jobs = v.plan(mode, None, files, set(files), {}, "r1")
+                cmd = next(j.cmd for j in jobs if j.name == "go/check")
+                self.assertEqual("-run" in cmd, mode == "quick")
+                if mode == "quick":
+                    self.assertIn("6[.]1-packages", cmd[cmd.index("-run")+1])
+
     def test_quick_vare_format(self):
         names = ["std/os/filemode_test.vare", "tools/fmt/main.vare", "examples/a/main.vare",
                  "testdata/run/a/main.vare", "testdata/vtest/b/test.vare"]
@@ -284,11 +294,13 @@ class Validation(unittest.TestCase):
                 wrapper.symlink_to(v.HERE / "validate_cc.py")
                 cache = d / "objects"
                 cache.mkdir()
-                (d / "program.c").write_text('#include "value.h"\nint main(void){return VALUE;}\n')
+                (d / "main").mkdir()
+                (d / "main/value.c").write_text('#include "value.h"\nint main(void){return VALUE;}\n')
                 for i, result in enumerate((0, 0, 7, 7)):
-                    (d / "value.h").write_text("#define VALUE %d\n" % result)
-                    subprocess.run([wrapper, "-ffile-prefix-map="+str(d.resolve() if i % 2 else alias)+"=.", "-o", "exe", "./program.c"],
+                    (d / "main/value.h").write_text("#define VALUE %d\n" % result)
+                    subprocess.run([wrapper, "-ffile-prefix-map="+str(d.resolve() if i % 2 else alias)+"=.", "-c", "-o", "value.o", "./main/value.c"],
                                    cwd=d, env=dict(os.environ, VAREMARA_TEST_OBJECTS=str(cache)), check=True)
+                    subprocess.run([cc, "value.o", "-o", "exe"], cwd=d, check=True)
                     self.assertEqual(subprocess.call([d/"exe"]), result)
                     self.assertEqual(len(list(cache.iterdir())), 1 if i < 2 else 2)
                     if i==2:

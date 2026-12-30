@@ -2,10 +2,7 @@ package c
 
 import (
 	"fmt"
-	"os"
 	"strings"
-
-	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/check/lowered"
 	"github.com/rm4n0s/varemara/check/meaning"
@@ -47,6 +44,7 @@ type Table struct {
 
 // Report is what the validator says of a C file.
 type Report struct {
+	Lines     int       // lines in the generated project, counting each input once
 	Project   string    // digest of the complete checked inventory, if any
 	Functions []Verdict // in the order of the lowered form
 	Tables    []Table
@@ -58,52 +56,6 @@ type Report struct {
 	Problems []string // what is wrong with the file as a whole
 
 	outside []string // values of C
-}
-
-// ReadFile reads the C file with the name and compares it with the lowered form.
-func ReadFile(low *lowered.Program, name string) (*Report, error) {
-	text, err := os.ReadFile(name)
-	if err != nil {
-		return nil, errors.NewErr(TagFileUnreadable, err).SetMetadata("file", name)
-	}
-	return Check(low, string(text))
-}
-
-// Check compares the text of a C file with the lowered form. The error is that
-// of a file that is not in the subset of SHAPES-c.md.
-func Check(low *lowered.Program, text string) (*Report, error) {
-	p, err := load(low, text)
-	if err != nil {
-		return nil, err
-	}
-	return p.check(), nil
-}
-
-// load parses the text of a C file.
-func load(low *lowered.Program, text string) (*program, error) {
-	head := head
-	if low.Word == 4 {
-		head += moduleHead
-	}
-	rest, ok := strings.CutPrefix(text, head)
-	if !ok {
-		line := 1
-		for i := 0; i < len(text) && i < len(head) && text[i] == head[i]; i++ {
-			if text[i] == '\n' {
-				line++
-			}
-		}
-		return nil, errors.New(TagNotInSubset, "the file does not start with the text of SHAPES-c.md", "line", line)
-	}
-	tokens, err := lex(rest, 1+strings.Count(head, "\n"))
-	if err != nil {
-		return nil, err
-	}
-	f, err := parse(tokens, low.Sanitizer, low.Word)
-	if err != nil {
-		return nil, err
-	}
-	return newProgram(low, f), nil
 }
 
 func newProgram(low *lowered.Program, f *file) *program {

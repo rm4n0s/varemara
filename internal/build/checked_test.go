@@ -278,7 +278,7 @@ func TestOrigin(t *testing.T) {
 		{"a kernel", Options{Dir: "../../examples/kernel", Backend: BackendNative, Target: TargetFreestanding, Entry: "start32", Base: 0x100000},
 			lower.Origin{Target: TargetFreestanding, Entry: "start32", Base: 0x100000, Files: []string{"boot_amd64.s", "io_amd64.s", "switch_amd64.s", "std/runtime/panic_freestanding_amd64.s"}}, "-native", unfinishedPrefix, false},
 		{"a kernel through C", Options{Dir: "../../examples/kernel", Backend: BackendC, Target: TargetFreestanding},
-			lower.Origin{Target: TargetFreestanding, Files: []string{"boot_amd64.s", "io_amd64.s", "switch_amd64.s", "std/runtime/panic_freestanding_amd64.s"}}, "-c", "program.c", false},
+			lower.Origin{Target: TargetFreestanding, Files: []string{"boot_amd64.s", "io_amd64.s", "switch_amd64.s", "std/runtime/panic_freestanding_amd64.s"}}, "-c", checkedFile, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			keep, said := t.TempDir(), filepath.Join(t.TempDir(), "said")
@@ -343,7 +343,7 @@ func TestCheckedRelease(t *testing.T) {
 		if _, err := Build(opts); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := os.Stat(filepath.Join(keep, cryptoFile)); !os.IsNotExist(err) {
+		if _, err := os.Stat(filepath.Join(keep, "crypto.c")); !os.IsNotExist(err) {
 			t.Errorf("%s: the C has a second file (%v)", tt.dir, err)
 		}
 		text, err := os.ReadFile(log)

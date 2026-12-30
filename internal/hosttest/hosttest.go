@@ -312,8 +312,8 @@ func TwinCC(t testing.TB, cc string) (compiler, twin string) {
 }
 
 // twinScript is the C compiler of TwinCC behind the line that names the compiler
-// for Linux, the one of the Mac and the directory of the twins. The twin of the
-// object file x.o is part-x.o, and twin.o is the last one that was written.
+// for Linux, the one of the Mac and the directory of the twins. Mirror the relative paths of the
+// objects so concurrent C jobs with identical basenames have separate twins.
 const twinScript = `kind= out= last=
 for a; do
 	case $a in -c | -r) kind=$a ;; esac
@@ -323,8 +323,11 @@ done
 case $kind in
 -c)
 	"$compiler" "$@" || exit
-	part=$dir/part-${out##*/}
-	"$cc" -arch x86_64 "$@" -o "$part" && cp "$part" "$dir/twin.o"
+	case "$last" in *.s|*.S) exit 0 ;; esac
+	part=$dir/part-${out#/}
+	mkdir -p "$(dirname "$part")" || exit
+	"$cc" -arch x86_64 "$@" -o "$part" || exit
+	case "$out" in */objects/*) ;; *) cp "$part" "$dir/twin.o" ;; esac
 	;;
 -r)
 	rm -f "$dir/twin.o"
@@ -332,7 +335,7 @@ case $kind in
 		last=
 		for a; do
 			shift
-			case $last$a in -o*) ;; *.o) set -- "$@" "$dir/part-${a##*/}" ;; esac
+			case $last$a in -o*) ;; *.o) set -- "$@" "$dir/part-${a#/}" ;; esac
 			last=$a
 		done
 		for a; do [ -f "$a" ] || exit 0; done

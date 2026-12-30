@@ -126,12 +126,23 @@ func TestWasmExports(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(src, "main.vare"), []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, tt := range []struct{ target, shows, files string }{
-		{TargetWasi, "memory _start twice", "x.wasm"},
-		{TargetPage, "memory _start vr_alloc vr_free twice", "varemara.js x.wasm"},
+	lib := t.TempDir()
+	body, _, _ := strings.Cut(text, "func main()")
+	if err := os.WriteFile(filepath.Join(lib, "main.vare"), []byte(body), 0644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct{ target, shows, files, kind string }{
+		{TargetWasi, "memory _start twice", "x.wasm", ""},
+		{TargetPage, "memory _start vr_alloc vr_free twice", "varemara.js x.wasm", ""},
+		{TargetWasi, "memory _initialize twice", "x.wasm", LibShared},
+		{TargetPage, "memory _initialize vr_alloc vr_free twice", "varemara.js x.wasm", LibShared},
 	} {
 		dir := t.TempDir()
-		res, err := Build(Options{Dir: src, Output: filepath.Join(dir, "x.wasm"), Target: tt.target, Release: true})
+		source := src
+		if tt.kind == LibShared {
+			source = lib
+		}
+		res, err := Build(Options{Dir: source, Output: filepath.Join(dir, "x.wasm"), Target: tt.target, Lib: tt.kind, Release: true})
 		if err != nil || res.Diags.Len() > 0 {
 			t.Fatalf("%s: %v, %d mistakes", tt.target, err, res.Diags.Len())
 		}

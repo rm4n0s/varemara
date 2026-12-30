@@ -157,7 +157,7 @@ func cDebug(debug bool) []string {
 	return []string{"-g"}
 }
 
-// cryptoFlags returns the flags for the file crypto.c, the functions of the
+// cryptoFlags returns the flags for the restricted units of the
 // packages under std/crypto in a release (SPEC §16.5): those of the rest of
 // the program, with -O1 in place of -O2 and without the passes that write
 // vectors. The code of those packages has no branch and no index that depends
@@ -173,23 +173,6 @@ func cryptoFlags(flags []string) []string {
 		out = append(out, f)
 	}
 	return append(out, "-fno-tree-vectorize", "-fno-tree-slp-vectorize")
-}
-
-// compileCrypto compiles the file crypto.c of srcs, when it is there, into an
-// object file in work with the flags of cryptoFlags, and returns srcs with
-// that object in its place.
-func compileCrypto(ctx context.Context, cc Compiler, work string, flags, srcs []string) ([]string, error) {
-	i := slices.IndexFunc(srcs, func(s string) bool { return s == filepath.Join(work, cryptoFile) })
-	if i < 0 {
-		return srcs, nil
-	}
-	object := filepath.Join(work, "crypto.o")
-	if err := RunCC(ctx, work, cc, append(cryptoFlags(flags), "-c"), srcs[i:i+1], object, work); err != nil {
-		return nil, err
-	}
-	out := slices.Clone(srcs)
-	out[i] = object
-	return out, nil
 }
 
 // cpuFlags returns the flags with which a C compiler for the architecture

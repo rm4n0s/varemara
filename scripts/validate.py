@@ -238,6 +238,10 @@ def plan(mode, batch, files, changed, tools, rev):
                 names.add("TestTraceDeclarations")
             if names:
                 flags = ["-run", "^(" + "|".join(sorted(names)) + ")$"]
+                # These two tests enumerate the entire qualification corpus.
+                # Exercise the validator on real projects in quick mode only.
+                if pkg == "check" and names <= {"TestEveryC", "TestEveryProgram"}:
+                    flags[1] += "/^(3[.]4-hello|6[.]1-packages|10[.]3-threads)$"
         if mode == "milestone" and pkg in affected:
             flags.extend(["-cover", "-covermode=atomic"])
         test("go/" + pkg, pkg, *flags, priority=1 if pkg in owners else 2)

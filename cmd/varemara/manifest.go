@@ -23,7 +23,7 @@ import (
 
 // silentFlags are the flags of build that change nothing of what is written: a
 // manifest does not have them.
-var silentFlags = map[string]bool{"manifest": true, "v": true, "timings": true, "no-cache": true, "cache": true}
+var silentFlags = map[string]bool{"j": true, "manifest": true, "v": true, "timings": true, "no-cache": true, "cache": true}
 
 // pathFlags are the flags of build whose value is a path, which a manifest has
 // from the directory of the module (build.Result.Named).

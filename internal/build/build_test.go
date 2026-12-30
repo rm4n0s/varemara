@@ -932,7 +932,7 @@ func TestBuildErrors(t *testing.T) {
 	}{
 		{"no such backend", Options{Dir: testdata + "app", Output: bin, Backend: "llvm"}, TagNotImplemented, "Build.NotImplemented"},
 		{"C with the native backend and no C compiler", Options{Dir: "../../testdata/run/12.1-link", Output: bin, Backend: BackendNative, CC: "no-such-c-compiler"}, TagCCNotFound, "Build->Options.compiler->FindCC.CCNotFound"},
-		{"an object file that cannot be kept", Options{Dir: "../../testdata/run/12.1-link", Output: bin, Backend: BackendNative, Keep: filepath.Join(file, "sub")}, obj.TagObjectWriteFailed, "Build->writeParts->writeObject.ObjectWriteFailed"},
+		{"an object file that cannot be kept", Options{Dir: "../../testdata/run/12.1-link", Output: bin, Backend: BackendNative, Keep: filepath.Join(file, "sub")}, obj.TagObjectWriteFailed, "Build->writeObject.ObjectWriteFailed"},
 		{"an output that cannot be written", Options{Dir: testdata + "app", Output: "/no/such/directory/app", Backend: BackendNative}, obj.TagExeWriteFailed, "Build->buildNative->writeExecutable->Output.create.ExeWriteFailed"},
 		{"an output that is a directory", Options{Dir: testdata + "app", Output: dir, Backend: BackendNative}, TagOutputIsDirectory, "Build->Options.finish.OutputIsDirectory"},
 		{"an output that is a directory, through C", Options{Dir: testdata + "app", Output: dir, Backend: BackendC}, TagOutputIsDirectory, "Build->Options.finish.OutputIsDirectory"},

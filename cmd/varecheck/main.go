@@ -4,7 +4,7 @@
 //
 //	varecheck -lowered file                  read the lowered form, and count what it has
 //	varecheck -lowered file -native program  compare the code of an executable or an object file
-//	varecheck -lowered file -c program.c     compare the C of the C backend
+//	varecheck -lowered file -c project.json  compare the exact C project
 //	varecheck -version                       print the version
 //
 // With -json the compiler reads the result: a line for each part that is not
@@ -41,7 +41,7 @@ func run(args []string, out, errOut io.Writer) int {
 	flags.SetOutput(errOut)
 	low := flags.String("lowered", "", "the `file` with the lowered form of the program")
 	program := flags.String("native", "", "the executable or the object `file` that the native backend wrote")
-	source := flags.String("c", "", "the checked C `file` or project.json inventory")
+	source := flags.String("c", "", "the project.json `file` containing the checked C inventory")
 	inJSON := flags.Bool("json", false, "print the counts as one object of JSON")
 	version := flags.Bool("version", false, "print the version")
 	if err := flags.Parse(args); err != nil {

@@ -11,6 +11,33 @@
     "bin/app",
     "."
   ],
+  "generated": [
+    {
+      "flags": [
+        "FLAGS"
+      ],
+      "path": "foreign/main/twice.c",
+      "sha256": "HASH"
+    },
+    {
+      "flags": [
+        "FLAGS"
+      ],
+      "path": "main/main.c",
+      "sha256": "HASH"
+    },
+    {
+      "flags": [
+        "FLAGS"
+      ],
+      "path": "support/adapters/main/glue.c",
+      "sha256": "HASH"
+    },
+    {
+      "path": "...",
+      "sha256": "HASH"
+    }
+  ],
   "inputs": [
     {
       "path": "example.org/bundled@v0.3.0:b.vare",
@@ -87,11 +114,19 @@
       "sha256": "HASH"
     },
     {
-      "path": "kept/main_glue.c",
+      "path": "kept/foreign/main/twice.c",
       "sha256": "HASH"
     },
     {
-      "path": "kept/program.c",
+      "path": "kept/main/main.c",
+      "sha256": "HASH"
+    },
+    {
+      "path": "kept/support/adapters/main/glue.c",
+      "sha256": "HASH"
+    },
+    {
+      "path": "kept/...",
       "sha256": "HASH"
     }
   ],

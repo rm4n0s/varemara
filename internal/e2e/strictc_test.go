@@ -245,10 +245,6 @@ var importLine = regexp.MustCompile(`(?m)^//vare:import +\S+ +\S+\n(?://.*\n)*fu
 
 var externLine = regexp.MustCompile(`(?m)^//vare:extern *([\w$]*)\n(?://.*\n)*func (\w+)`)
 
-// writtenC has the files of C that the backend writes. What else -keep leaves
-// belongs to the program or to the C that it uses (SPEC §14.2).
-var writtenC = map[string]bool{"program.c": true, "threads.c": true, "crypto.c": true}
-
 // noCompile is a C compiler that links nothing: the C of a test program is read
 // here, and TestRun compiles it. Where TestRun runs no program, check is set, and
 // cc looks at the C on the way, with the flags and the warnings of the build. What
@@ -263,7 +259,7 @@ func noCompile(cc string, check bool) string {
 ` + noSymbols + `out= last= ours=
 for a in "$@"; do
 	case $last in -o) out=$a ;; esac
-	case $a in */objects/*.c.o|*program.c|*threads.c|*crypto.c|*program.o|*threads.o|*crypto.o) ours=1 ;; esac
+	case $a in */objects/*.c.o|*/objects/*.s.o) ours=1 ;; esac
 	last=$a
 done
 [ -n "$ours" ] || exec ` + cc + ` "$@"
@@ -334,7 +330,7 @@ func TestStrictTidy(t *testing.T) {
 		}
 		for _, unit := range files {
 			file := unit.Name
-			if !strings.HasSuffix(file, ".c") || !writtenC[file] && !strings.Contains(file, "/") {
+			if !strings.HasSuffix(file, ".c") {
 				continue
 			}
 			path := filepath.Join(keep, file)
@@ -398,9 +394,9 @@ func strictFindings(t *testing.T, flags []string, checks map[string]strictCheck,
 			t.Fatal(err)
 		}
 		if slices.Contains(flags, "-checked") {
-			startsWithHead(t, keep, b.module())
+			startsWithHead(t, keep)
 		}
-		p := &strictProgram{files: slices.DeleteFunc(files, func(f testutil.CFile) bool { return !writtenC[f.Name] && !strings.Contains(f.Name, "/") })}
+		p := &strictProgram{files: files}
 		if p.library.Own, err = ownExterns(b.dir); err != nil {
 			t.Fatal(err)
 		}
@@ -434,36 +430,18 @@ func strictFindings(t *testing.T, flags []string, checks map[string]strictCheck,
 	return found, numbers, programs
 }
 
-// startsWithHead checks that the files that the checked mode wrote for a program
-// start with the text of cgen.CheckedHead. Behind it stand the types, or in a module
-// what check/c asks for there.
-func startsWithHead(t *testing.T, keep string, module bool) {
+// startsWithHead checks the entire guarded checked prelude, including for
+// WebAssembly (whose additional definitions belong only to the entry).
+func startsWithHead(t *testing.T, keep string) {
 	t.Helper()
-	head := cgen.CheckedHead()
-	if text, err := os.ReadFile(filepath.Join(keep, "support/base.h")); err == nil {
-		_, body, ok := strings.Cut(string(text), "\n")
-		_, body, defined := strings.Cut(body, "\n")
-		if !ok || !defined || !strings.HasPrefix(body, head) || !module && body != head+"\n#endif\n" {
-			t.Error("wrong guarded checked head")
-		}
-		return
-	} else if !os.IsNotExist(err) {
+	text, err := os.ReadFile(filepath.Join(keep, "support/base.h"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if !module {
-		head += "\n/* Types. */\n"
-	}
-	for _, name := range []string{"program.c", "crypto.c"} {
-		code, err := os.ReadFile(filepath.Join(keep, name))
-		if os.IsNotExist(err) && name == "crypto.c" {
-			continue // the program has one file
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !strings.HasPrefix(string(code), head) {
-			t.Errorf("%s does not start with the text that SHAPES-c.md has", name)
-		}
+	_, body, ok := strings.Cut(string(text), "\n")
+	_, body, defined := strings.Cut(body, "\n")
+	if !ok || !defined || body != cgen.CheckedHead()+"\n#endif\n" {
+		t.Error("wrong guarded checked head")
 	}
 }
 
@@ -636,7 +614,7 @@ func TestStrictGuide(t *testing.T) {
 var strictReleased = []string{"21.10-rsa", "28.3-limits"}
 
 // TestStrictRelease: strict C is also built with the optimizer, by gcc and by
-// clang, in a program with a file crypto.c, which has helper functions of its
+// clang, in a program with crypto units, which have helper functions of their
 // own, and in one that takes the arithmetic to its limits; it prints what it
 // prints otherwise. (TestRun builds every program as strict C without the
 // optimizer.)

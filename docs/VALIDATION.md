@@ -28,6 +28,8 @@ randomized campaigns, even when split across workers. Check `-status` before
 | `-failed` | Retry failed checks of the last plan first. Use `-resume` afterwards to finish pending work. |
 | `-resume` | Recalculate the previous selection and keys, reuse valid work and finish remaining checks. |
 
+When a change touches the exhaustive validator tests, quick mode selects `3.4-hello`, `6.1-packages` and `10.3-threads` from their subtests. The release plan retains the entire corpus.
+
 The quick formatting check uses the same directories as `TestFmtOfTheRepository`.
 It checks changed `.vare` files in `std`, `tools`, `examples`, `testdata/run` and
 `testdata/vtest`. Diagnostic fixtures under `testdata/errors` can intentionally
@@ -92,7 +94,7 @@ own copy of the prebuilt tools and a private native cache. Instrumented tools
 are built separately. Strict C rules and clang-tidy share generated files
 inside one run. Development host C checks can reuse an object after preprocessing
 with the same compiler, sources, flags and headers. They relink and execute it.
-Checked builds, cross builds and qualification omit the object cache.
+The development wrapper only caches ordinary generated C compilation jobs with a work directory prefix map. User C, adapters, stack reports, LTO and instrumented jobs bypass it. Checked builds, cross builds and qualification omit the object cache.
 The runner stores no compiler cache inside a release or in the Git index.
 
 The release plan runs the distinct full evidence rows with `-only` and uses dedicated scripts for coverage and trace. The coverage helper and trace run together to share the instrumented transcript. The race suite

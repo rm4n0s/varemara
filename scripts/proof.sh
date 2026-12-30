@@ -114,16 +114,12 @@ fi
         cat "$file"
     done
 
-    if [ -n "$keep" ] && [ -f "$keep/program.c" ]; then
-        echo
-        echo "== the C of the package main (program.c, from the first function of $dir)"
-        # The functions of the package main are the last of the file: they
-        # start at the first #line directive that names a file of it.
-        awk -v dir="$dir/" '
-            !found && /^#line / && index($0, "\"" dir) { found = 1 }
-            found { n++; if (n <= 200) print; }
-            END { if (n > 200) printf "[cut: %d more lines]\n", n - 200 }
-        ' "$keep/program.c"
+    if [ -n "$keep" ] && [ -d "$keep/main" ]; then
+        (cd "$keep" && find main -name '*.c' | LC_ALL=C sort | while IFS= read -r file; do
+            echo
+            echo "== $file"
+            awk 'NR <= 200 { print } END { if (NR > 200) printf "[cut: %d more lines]\n", NR - 200 }' "$file"
+        done)
     fi
 
     if [ -n "$disasm" ] && [ -x "$work/program" ]; then

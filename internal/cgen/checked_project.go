@@ -25,9 +25,6 @@ func (p *Project) checkedHeaders() map[string]string {
 	const types = "support/types.h"
 	const shared = "support/shared.h"
 	head := CheckedHead()
-	if p.g.module {
-		head += preludeWasm
-	}
 	return map[string]string{
 		baseHeader: guarded(baseHeader, head),
 		types: guarded(types, p.g.render(func(w *generator) {

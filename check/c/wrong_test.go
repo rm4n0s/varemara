@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -80,11 +81,10 @@ func mistakes() []mistake {
 // programs, for a word of 64 bits and for one of 32. The validator reports every change, but for those that this test has
 // a reason for.
 func TestWrongC(t *testing.T) {
-	testbuild.NeedNative(t)
-	testbuild.NeedTools(t, "gcc")
+	cc := fixtureCC(t)
 	compiler := testbuild.Compiler(t)
 	made, quiet := map[string]int{}, map[string]int{}
-	builds := [][]string{{"straight", "-cc", "gcc"}, {"ways", "-cc", "gcc"}}
+	builds := [][]string{{"straight", "-cc", cc}, {"ways", "-cc", cc}}
 	if testbuild.HasWasm() {
 		builds = append(builds, []string{"straight", "-target", "wasip1/wasm32"}, []string{"ways", "-target", "wasip1/wasm32"})
 	}
@@ -95,11 +95,8 @@ func TestWrongC(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		text, err := os.ReadFile(filepath.Join(b.Dir, "program.c"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		p, err := load(low, string(text))
+		x := readFixture(t, b.Lowered).changed(t, low, "", "")
+		p, err := x.parse(low)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -110,7 +107,7 @@ func TestWrongC(t *testing.T) {
 			if !f.HasBody || !strings.HasPrefix(f.Name, "main_") && !strings.HasPrefix(f.Name, "sync__atomic_") {
 				continue
 			}
-			right := functionText(string(text), p.named(f))
+			right := functionText(x.files[x.owner[p.named(f)]], p.named(f))
 			if v := again(p, f, right); v != "" {
 				t.Fatalf("%s: %s", f.Name, v)
 			}
@@ -142,17 +139,14 @@ func TestWrongC(t *testing.T) {
 
 // TestWrongEnd changes what stands behind the functions of a program.
 func TestWrongEnd(t *testing.T) {
-	testbuild.NeedNative(t)
-	testbuild.NeedTools(t, "gcc")
-	b := testbuild.Build(t, testbuild.Compiler(t), filepath.Join("..", "native", "testdata", "straight"), "-backend", "c", "-cc", "gcc")
+	cc := fixtureCC(t)
+	b := testbuild.Build(t, testbuild.Compiler(t), filepath.Join("..", "native", "testdata", "straight"), "-backend", "c", "-cc", cc)
 	low, err := lowered.ReadFile(b.Lowered)
 	if err != nil {
 		t.Fatal(err)
 	}
-	text, err := os.ReadFile(filepath.Join(b.Dir, "program.c"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	fixture := readFixture(t, b.Lowered)
+	text := fixture.files[entryPath]
 	for _, c := range []struct{ name, old, now, why string }{
 		{"another hook", "(void) {\n    return 0;", "(void) {\n    return 1;", "vr_asan_active has another text than SHAPES-c.md gives it"},
 		{"another start", "runtime_rt0(&ctx, (int32_t)argc", "runtime_seedHashes(&ctx, (int32_t)argc", "main has another text than SHAPES-c.md gives it"},
@@ -164,7 +158,7 @@ func TestWrongEnd(t *testing.T) {
 			if strings.Count(string(text), c.old) != 1 {
 				t.Fatalf("the file has %q %d times", c.old, strings.Count(string(text), c.old))
 			}
-			r, err := Check(low, strings.Replace(string(text), c.old, c.now, 1))
+			r, err := fixture.compare(t, low, c.old, c.now)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -180,12 +174,16 @@ func TestWrongEnd(t *testing.T) {
 // another kind. In the program with tests the runtime explains a report.
 // covers c: VR-3178
 func TestSanitizers(t *testing.T) {
-	testbuild.NeedTools(t, "gcc", "clang")
+	cc := fixtureCC(t)
+	testbuild.NeedTools(t, "clang")
 	compiler := testbuild.Compiler(t)
-	type built struct{ low, text string }
+	type built struct {
+		low  string
+		text *projectFixture
+	}
 	build := func(dir, command string, flags ...string) built {
 		keep := t.TempDir()
-		args := append([]string{"-k", "5", "300", compiler, command, "-checked", "-backend", "c", "-cc", "gcc", "-keep", keep}, flags...)
+		args := append([]string{"-k", "5", "300", compiler, command, "-checked", "-backend", "c", "-cc", cc, "-keep", keep}, flags...)
 		if command == "build" {
 			args = append(args, "-o", filepath.Join(keep, "program"))
 		}
@@ -196,15 +194,11 @@ func TestSanitizers(t *testing.T) {
 		if err != nil || len(files) != 1 {
 			t.Fatalf("the files with a lowered form: %q (%v)", files, err)
 		}
-		var b built
-		for name, to := range map[string]*string{files[0]: &b.low, filepath.Join(keep, "program.c"): &b.text} {
-			text, err := os.ReadFile(name)
-			if err != nil {
-				t.Fatal(err)
-			}
-			*to = string(text)
+		text, err := os.ReadFile(files[0])
+		if err != nil {
+			t.Fatal(err)
 		}
-		return b
+		return built{string(text), readFixture(t, files[0])}
 	}
 	plain := build("examples/threads", "build")
 	address := build("examples/threads", "build", "-sanitize")
@@ -213,19 +207,20 @@ func TestSanitizers(t *testing.T) {
 	const mark = `sanitize "address"` + "\n"
 	const another = " has another text than SHAPES-c.md gives it"
 	for _, c := range []struct {
-		name, low, text string
-		old, now        string // in the C
-		why             string // of what is not shown, or "" when all is
-		route, found    string // of the error, or ""
+		name, low    string
+		text         *projectFixture
+		old, now     string // in the C
+		why          string // of what is not shown, or "" when all is
+		route, found string // of the error, or ""
 	}{
 		{name: "none", low: plain.low, text: plain.text},
 		{name: "address", low: address.low, text: address.text},
 		{name: "thread", low: thread.low, text: thread.text},
 		{name: "tests, with address", low: tests.low, text: tests.text},
 		{name: "address, and the lowered form says none", low: strings.Replace(address.low, mark, "", 1), text: address.text,
-			route: "Check->load->parse->parser.declaration->parser.parameters->parser.name.NotInSubset", found: "const"},
+			route: "parseUnit->parser.declaration->parser.parameters->parser.name.NotInSubset", found: "const"},
 		{name: "thread, and the lowered form says none", low: strings.Replace(thread.low, `sanitize "thread"`+"\n", "", 1), text: thread.text,
-			route: "Check->load->parse->parser.declaration->parser.typ.NotInSubset", found: "char"},
+			route: "parseUnit->parser.declaration->parser.typ.NotInSubset", found: "char"},
 		{name: "thread, and the lowered form says address", low: strings.Replace(thread.low, `"thread"`, `"address"`, 1), text: thread.text,
 			route: "parser.declaration->parser.typ.NotInSubset", found: "char"},
 		{name: "none, and the lowered form says address", low: address.low, text: plain.text, why: "vr_asan_poison" + another},
@@ -246,14 +241,30 @@ func TestSanitizers(t *testing.T) {
 		{name: "a report that nothing asks for", low: strings.Replace(tests.low, "asanreport @runtime_asanExplain\n", "", 1), text: tests.text, why: "__asan_set_error_report_callback" + another},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if c.old != "" && strings.Count(c.text, c.old) != 1 {
-				t.Fatalf("the C has %q %d times", c.old, strings.Count(c.text, c.old))
-			}
 			low, err := lowered.Read([]byte(c.low))
 			if err != nil {
 				t.Fatal(err)
 			}
-			r, err := Check(low, strings.Replace(c.text, c.old, c.now, 1))
+			x := c.text.changed(t, low, c.old, c.now)
+			p, err := x.parse(low)
+			// A mismatched sanitizer can change the project layout too.
+			// Verify that rejection, then isolate the hook comparison.
+			if c.text == plain.text && c.low == address.low && x.files[threadPath] != address.text.files[threadPath] {
+				expectProjectFailure(t, err, "incorrect thread adapter", "")
+				x.files[threadPath] = address.text.files[threadPath]
+				p, err = x.parse(low)
+			}
+			if c.text == tests.text && low.AsanReport == nil {
+				expectProjectFailure(t, err, "wrong prototype linkage, owner or count", "runtime_asanExplain")
+				// Parse with the original linkage, then remove the request
+				// for a report before comparing the actual callback.
+				original, readErr := lowered.Read([]byte(tests.low))
+				if readErr != nil {
+					t.Fatal(readErr)
+				}
+				p, err = c.text.changed(t, original, "", "").parse(original)
+				original.AsanReport = nil
+			}
 			if c.route != "" {
 				appErr, ok := errors.FromError(err)
 				if !ok {
@@ -268,6 +279,7 @@ func TestSanitizers(t *testing.T) {
 				appErr, _ := errors.FromError(err)
 				t.Fatalf("%v: %v", err, appErr.Metadata)
 			}
+			r := p.check()
 			if r.Shown() != (c.why == "") || !strings.Contains(strings.Join(r.Problems, "\n"), c.why) {
 				t.Errorf("no message has %q: %q", c.why, r.Problems)
 			}
@@ -422,17 +434,24 @@ func TestWrongFile(t *testing.T) {
 // TestMoreNames compares the C of a program whose counters have names for others,
 // and then with each of the lines for them changed.
 func TestMoreNames(t *testing.T) {
-	testbuild.NeedTools(t, "gcc")
-	b := testbuild.Build(t, testbuild.Compiler(t), filepath.Join(testbuild.Root(t), "examples", "kernel"), "-target", "freestanding/amd64", "-backend", "c", "-cc", "gcc", "-cover")
+	cc := fixtureCC(t)
+	if runtime.GOOS == "darwin" {
+		testbuild.NeedTools(t, "ld.lld")
+		cc = filepath.Join(t.TempDir(), "elf-cc")
+		const script = `#!/bin/sh
+case " $* " in *" -r "*) set -- -fuse-ld=lld "$@";; esac
+exec clang --target=x86_64-unknown-linux-gnu "$@"
+`
+		if err := os.WriteFile(cc, []byte(script), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b := testbuild.Build(t, testbuild.Compiler(t), filepath.Join(testbuild.Root(t), "examples", "kernel"), "-target", "freestanding/amd64", "-backend", "c", "-cc", cc, "-cover")
 	p, err := lowered.ReadFile(b.Lowered)
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := os.ReadFile(filepath.Join(b.Dir, "program.c"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := string(raw)
+	fixture := readFixture(t, b.Lowered)
 	const end = `__asm__(".globl vr_cover_end\012\011.set vr_cover_end, runtime_cover_counters + 592"); /* E-21 */`
 	for _, c := range []struct{ name, old, now, why string }{
 		{"the program", "", "", ""},
@@ -442,10 +461,14 @@ func TestMoreNames(t *testing.T) {
 		{"a static variable", "const int64_t runtime_cover_mode =", "static const int64_t runtime_cover_mode =", "a C compiler may leave out runtime_cover_mode"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if !strings.Contains(text, c.old) {
-				t.Fatalf("the C has no %q", c.old)
+			r, err := fixture.compare(t, p, c.old, c.now)
+			if c.name == "a static variable" {
+				failure, ok := errors.FromError(err)
+				if !ok || !failure.HasRoute("placementIndex.parse.BadCProject") || failure.Metadata["symbol"] != "runtime_cover_mode" {
+					t.Fatalf("wrong linkage diagnostic: %v", err)
+				}
+				return
 			}
-			r, err := Check(p, strings.Replace(text, c.old, c.now, 1))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -453,5 +476,23 @@ func TestMoreNames(t *testing.T) {
 				t.Errorf("no message has %q:\n%s", c.why, said)
 			}
 		})
+	}
+}
+
+func fixtureCC(t *testing.T) string {
+	t.Helper()
+	cc := "gcc"
+	if runtime.GOOS == "darwin" {
+		cc = "clang"
+	}
+	testbuild.NeedTools(t, cc)
+	return cc
+}
+
+func expectProjectFailure(t *testing.T, err error, want, symbol string) {
+	t.Helper()
+	e, ok := errors.FromError(err)
+	if !ok || !e.HasRoute("placementIndex.parse.BadCProject") || e.Message != want || symbol != "" && e.Metadata["symbol"] != symbol {
+		t.Fatalf("expected project rejection %q for %q, got %v", want, symbol, err)
 	}
 }

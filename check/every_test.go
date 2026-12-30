@@ -127,11 +127,7 @@ func TestEveryC(t *testing.T) {
 			}
 			b := testbuild.Build(t, compiler, dir, append(flags, "-backend", "c", "-cc", cc)...)
 			p := readBack(t, b.Lowered)
-			text, err := os.ReadFile(filepath.Join(b.Dir, "program.c"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			r, err := c.Check(p, string(text))
+			r, err := c.ReadProject(p, b.Lowered, filepath.Join(b.Dir, "project.json"))
 			if err != nil {
 				appErr, _ := errors.FromError(err)
 				t.Fatalf("%v: %v", err, appErr.Metadata)
@@ -154,7 +150,7 @@ func TestEveryC(t *testing.T) {
 			sum.mu.Lock()
 			defer sum.mu.Unlock()
 			sum.programs++
-			sum.instructions += bytes.Count(text, []byte("\n"))
+			sum.instructions += r.Lines
 			sum.functions += all
 			sum.shown += shown
 			sum.tables += tables

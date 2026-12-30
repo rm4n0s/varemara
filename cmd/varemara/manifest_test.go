@@ -137,6 +137,44 @@ func shownManifest(t *testing.T, text []byte) string {
 		t.Errorf("the manifest has %d files of the library", library)
 	}
 	m.Inputs = append(own, build.ManifestFile{Path: "std:...", SHA256: "HASH"})
+	if len(m.Generated) > 0 {
+		// Check every generated hash against the corresponding retained output.
+		// Keep the module-specific paths in the snapshot, folding the library,
+		// dependencies, headers and common runtime into one entry.
+		kept := map[string]string{}
+		var outputs []build.ManifestFile
+		for _, o := range m.Outputs {
+			if rel, ok := strings.CutPrefix(o.Path, "kept/"); ok {
+				kept[rel] = o.SHA256
+			} else {
+				outputs = append(outputs, o)
+			}
+		}
+		var shown []build.ManifestUnit
+		prev := ""
+		library := 0
+		for _, u := range m.Generated {
+			if prev >= u.Path || kept[u.Path] != u.SHA256 || u.SHA256 == "" || strings.HasSuffix(u.Path, ".c") != (len(u.Flags) > 0) {
+				t.Fatalf("bad unit after %q: %+v", prev, u)
+			}
+			delete(kept, u.Path)
+			prev = u.Path
+			if strings.HasPrefix(u.Path, "std/") {
+				library++
+			}
+			switch u.Path {
+			case "foreign/main/twice.c", "main/main.c", "support/adapters/main/glue.c":
+				u.Flags = []string{"FLAGS"}
+				shown = append(shown, u)
+				outputs = append(outputs, build.ManifestFile{Path: "kept/" + u.Path, SHA256: u.SHA256})
+			}
+		}
+		if library < 20 || len(kept) != 0 {
+			t.Errorf("%d standard units, unlisted outputs %v", library, kept)
+		}
+		m.Generated = append(shown, build.ManifestUnit{Path: "...", SHA256: "HASH"})
+		m.Outputs = append(outputs, build.ManifestFile{Path: "kept/...", SHA256: "HASH"})
+	}
 	shown, err := m.Format()
 	if err != nil {
 		t.Fatal(err)
@@ -503,7 +541,7 @@ func TestManifestCheckTools(t *testing.T) {
 	putFiles(t, dir, map[string]string{"../local/local.vare": "package local\n\nconst A = 3\n"})
 	code, stdout, stderr := runCommand("manifest", "check", "app.json")
 	got := regexp.MustCompile("[0-9a-f]{64}").ReplaceAllString(stdout, "H")
-	want := "differs: tool cc: H in the manifest, H now\ndiffers: input example.org/local:local.vare: H in the manifest, H now\ndiffers: output app: H in the manifest, H now\n"
+	want := "differs: tool cc: H in the manifest, H now\ndiffers: input example.org/local:local.vare: H in the manifest, H now\ndiffers: generated main/main.c: H in the manifest, H now\ndiffers: output app: H in the manifest, H now\n"
 	if code != exitDiagnostics || got != want || stderr != "" {
 		t.Errorf("exit code %d\n%s\nwant\n%s\nstderr:\n%s", code, got, want, stderr)
 	}

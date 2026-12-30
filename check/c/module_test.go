@@ -110,15 +110,12 @@ func TestModule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text, err := os.ReadFile(filepath.Join(b.Dir, "program.c"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	fixture := readFixture(t, b.Lowered)
 	for _, c := range []struct{ name, lowOld, lowNow, old, now, why, route string }{
 		{name: "as it is"},
 		{name: "a main", old: "\nvoid _start(void) {", now: "\nint main(void) {\n    return 0;\n}\nvoid _start(void) {", route: "NotInSubset"},
-		{name: "another start", old: "\nvoid _start(void);", now: "\nvoid _begin(void);", why: "_start"},
-		{name: "another product", old: "a * b_high + a_high * b;", now: "a * b_high;", route: "Check->load.NotInSubset"},
+		{name: "another start", old: "\nvoid _start(void);", now: "\nvoid _begin(void);", route: "placementIndex.parse.BadCProject"},
+		{name: "another product", old: "a * b_high + a_high * b;", now: "a * b_high;", route: "placementIndex.parse.BadCProject"},
 		{name: "another host", old: `import_module("wasi_snapshot_preview1"), import_name("fd_write")`, now: `import_module("env"), import_name("fd_write")`,
 			why: "is fd_write of env, and in the lowered form fd_write of wasi_snapshot_preview1"},
 		{name: "another function of the host", old: `import_name("fd_write")`, now: `import_name("fd_read")`,
@@ -126,13 +123,10 @@ func TestModule(t *testing.T) {
 		{name: "a lowered form that does not say 32 bits", lowOld: "word 32\n", route: "Read->reader.heads->reader.layouts.WrongLayout"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if c.old != "" && strings.Count(string(text), c.old) != 1 {
-				t.Fatalf("the C has %q %d times", c.old, strings.Count(string(text), c.old))
-			}
 			low, err := lowered.Read([]byte(strings.Replace(string(file), c.lowOld, c.lowNow, 1)))
 			var r *Report
 			if err == nil {
-				r, err = Check(low, strings.Replace(string(text), c.old, c.now, 1))
+				r, err = fixture.compare(t, low, c.old, c.now)
 			}
 			if err != nil {
 				appErr, ok := errors.FromError(err)

@@ -200,8 +200,8 @@ func TestNoStackUsage(t *testing.T) {
 		t.Skip("gcc is not on this machine")
 	}
 	for _, tt := range []struct{ name, script, tag, route string }{
-		{"does not know the flag", `case " $* " in *" -fstack-usage "*) exit 1;; esac; exec ` + gcc + ` "$@"`, TagNoStackUsage, "Build->stackAsk.throughC.NoStackUsage"},
-		{"writes nothing", `case "$*" in *" -E "*) ;; *) for a; do shift; [ "$a" = -fstack-usage ] || set -- "$@" "$a"; done;; esac; exec ` + gcc + ` "$@"`, TagStackUsageUnread, "Build->stackAsk.throughC.StackUsageUnread"},
+		{"does not know the flag", `case " $* " in *" -fstack-usage "*) exit 1;; esac; exec ` + gcc + ` "$@"`, TagNoStackUsage, "Build->cDriver.compile->cDriver.jobs.NoStackUsage"},
+		{"writes nothing", `case "$*" in *" -E "*) ;; *) for a; do shift; [ "$a" = -fstack-usage ] || set -- "$@" "$a"; done;; esac; exec ` + gcc + ` "$@"`, TagStackUsageUnread, "Build->cDriver.compile->cDriver.objects.StackUsageUnread"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			cc := filepath.Join(t.TempDir(), "cc")

@@ -91,7 +91,7 @@ The parts of a file come in this order:
 7. **The calls by address**, when the program has the function `vr_reflect_call`, and the functions with which the runtime tells the address sanitizer something, which do nothing in a build without it.
 8. **The start of a thread**, when the lowered form has the function `vr_thread_start`; then, in a build with a sanitizer, the function that the sanitizer asks for its options; and `main`. A freestanding program has none of them.
 
-Everything that the lowered form has is written, used or not. A function or a variable is `static`, unless the source exports it (`//vare:export`) or it is a variable with more names; the comment `/* exported */` stands behind the prototype or the definition of such a one. In a release with functions of `crypto`, those stand in a file of their own, `crypto.c`, with all types, all prototypes and an `extern` for each variable; what one file defines and the other one uses is then not `static`.
+Everything in the lowered form is written, used or unused. A definition private to its unit is `static`. Shared objects have an `extern` declaration in the shared header and one definition. The source layout and lowered references determine owners and linkage, including exports and additional linker names. See the checked project protocol below.
 
 **Names.** What the program has gets the name of its symbol, and a variable of a function its own name. A name that C or the head uses gets `_` at its end, one that begins as the names of the head do (`vr_`, `INT`, `UINT`, `__`) gets `n_` in front, and one that is taken in its scope gets `_` at its end until it is free. A symbol of more than 31 characters is `v<n>_<symbol>`, cut; `symbols.tsv` beside the C has all of them (SPEC §22.11).
 
@@ -2697,7 +2697,7 @@ void vr_thread_main(void *arg) {
 
 A program for a word of 32 bits (the line `word 32`) is a module of WebAssembly (SPEC §23.1), and its C is for clang alone. The shapes are the same: `uintptr_t` has 32 bits there, and an address goes to an `uint64` as `(uint64_t)(uintptr_t)p`. What such a file has besides, each time with the reason E-22 of [EXCEPTIONS.md](strict-c/EXCEPTIONS.md):
 
-- **Behind the head** stands this text, and before the types nothing else.
+- **In the entry unit** the following text follows the shared include exactly once.
 
 ```c-module
 /*
@@ -2815,10 +2815,10 @@ Generated compilation flags start with the strict C11 and warning flags of §22.
 
 Every header has the exact guard `VR_HEADER_` followed by the uppercase hexadecimal first eight bytes of SHA-256 of its path. The wrapper is `#ifndef <guard>\n#define <guard>\n<body>\n#endif\n`. Each include below is a literal `#include <path>` followed by LF. The checked protocol has one shared type vocabulary, including unused lowered declarations, so the reader can compare every type and address in a single namespace.
 
-1. `support/base.h` contains the fixed head below, plus the module head for a 32-bit module.
+1. `support/base.h` contains only the fixed head below.
 2. `support/types.h` includes the base header first, followed by the type names, function pointer types and layouts of the grammar above.
 3. `support/shared.h` includes the types header first. It declares `vr_panic`, the foreign and shared functions and the `extern` declarations of shared objects. No definition is permitted here.
-4. Each generated source except the pthread adapter includes only the shared header, then its private prototypes, object declarations and definitions and functions. Even an empty source has the include. A file-local declaration and its definition are static. A name exported to C, referenced by another source or given an additional linker name has external linkage. The shapes of `vr_panic`, the sanitizer hooks exported to other units and `vr_reflect_call` consequently lose the initial `static`. Their bodies, the call adapters, thread entry and program start occur only in `support/entry.c`.
+4. Each generated source except the pthread adapter includes only the shared header, then its private prototypes, object declarations and definitions and functions. Even an empty source has the include. For a 32-bit module, `support/entry.c` alone inserts the `c-module` text immediately after that include. A file-local declaration and its definition are static. A name exported to C, referenced by another source or given an additional linker name has external linkage. The shapes of `vr_panic`, the sanitizer hooks exported to other units and `vr_reflect_call` consequently lose the initial `static`. Their bodies, the call adapters, thread entry and program start occur only in `support/entry.c`.
 5. The pthread adapter has the separate template above. Its functions are selected by the lowered foreign names. User C and assembly remain separate.
 
 The reader parses each unit with the common type environment and its own declaration order. It resolves the resulting declarations against the lowering, checks types, linkage and counts, then compares each body, initializer, byte string, call and entry point under the same rules as above. It never joins source texts. The compiler must check the returned inventory digest and preserve the validated bytes and flags through compilation. An edited project requires a new comparison.

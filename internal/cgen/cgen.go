@@ -2,15 +2,11 @@ package cgen
 
 import (
 	"bufio"
-	"bytes"
 	"fmt"
 	"io"
-	"maps"
 	"slices"
 	"strconv"
 	"strings"
-
-	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/cpu"
 	"github.com/rm4n0s/varemara/internal/lower"
@@ -18,7 +14,7 @@ import (
 	"github.com/rm4n0s/varemara/internal/source"
 )
 
-// Options change what Generate writes.
+// Options select the target and mode for C generation.
 type Options struct {
 	// Set is the set of the source files of the program. With it, the C
 	// has #line directives, so that the C compiler, a debugger and the
@@ -178,38 +174,6 @@ func Flags(strict bool) []string {
 var returnsTwice = map[string]bool{
 	"setjmp": true, "_setjmp": true, "sigsetjmp": true, "__sigsetjmp": true, "vfork": true,
 	"vr_jump_save": true, // the runtime's own, for Windows
-}
-
-// Generate writes the program as one C11 file: the prelude, the types,
-// the prototypes of every function, the data and the globals, then the
-// functions. The file builds without a warning under -std=c11 -Wall
-// -Wextra -Werror -fwrapv -fno-strict-aliasing with gcc and with clang,
-// and does what SPEC §7.1 says, also where C leaves a meaning open.
-//
-// A function of C or of assembly (SPEC §14.1) is declared under its
-// symbol, with the name that the linker looks for beside it: so the
-// declaration never meets the one a C header or the C compiler itself has
-// for that name, which may differ in a detail that does not matter to a
-// call ("const void *", "size_t").
-//
-// It fails with the tag CWriteFailed when w does, and with the tag NoStart
-// when opts.Main is set and the program has no Start. With opts.Checked it fails
-// with the tag NoShape for a construct that has no shape.
-func Generate(w io.Writer, p *lower.Program, opts Options) error {
-	if opts.Main && p.Start == nil {
-		return errors.New(TagNoStart, "the program has no package runtime: nothing can start it")
-	}
-	g := newGenerator(w, p, opts)
-	g.collect()
-	g.file()
-	g.namesOf(opts.Names)
-	if err := g.w.Flush(); err != nil {
-		return errors.NewErr(TagCWriteFailed, err)
-	}
-	if g.missing != "" {
-		return errors.New(TagNoShape, "the checked mode of the C backend has no shape for a part of this program", "function", g.missingIn, "construct", g.missing)
-	}
-	return nil
 }
 
 func newGenerator(w io.Writer, p *lower.Program, opts Options) *generator {
@@ -634,116 +598,6 @@ func (g *generator) visitExpr(e lower.Expr) {
 		for _, x := range e.Operands() {
 			g.visitExpr(x)
 		}
-	}
-}
-
-// file writes the whole C file.
-func (g *generator) file() {
-	if !g.strict {
-		g.printf("%s", prelude)
-		g.printf("%s", preludeInt)
-		g.program()
-		return
-	}
-	if g.checked {
-		g.printf("%s", CheckedHead())
-		g.program()
-		return
-	}
-	// The helper functions of strict C stand before the program, which says
-	// which ones it calls.
-	w := g.w
-	var body bytes.Buffer
-	g.w = bufio.NewWriter(&body)
-	g.program()
-	_ = g.w.Flush() // a bytes.Buffer takes everything
-	g.w = w
-	g.printf("%s", strictHead(g.atomics))
-	g.printf("%s", StrictHelpers(slices.Collect(maps.Keys(g.helpers))...))
-	_, _ = g.w.Write(body.Bytes())
-}
-
-// program writes what stands behind the prelude.
-func (g *generator) program() {
-	if !g.strict && (g.vectors || slices.ContainsFunc(g.prog.Types, func(s *lower.Struct) bool { return s.Vec != nil })) {
-		g.printf("%s", psabi)
-	}
-	if g.vectors {
-		g.printf("%s", preludeSimd)
-	}
-	if !g.strict && slices.ContainsFunc(g.prog.Funcs, func(f *lower.Func) bool { return f.CPU != 0 }) {
-		g.printf("%s", targets)
-	}
-	if g.asksCPU && !g.strict {
-		g.printf("%s", preludeCPU)
-	}
-
-	if !g.strict && g.words.Word() != 8 {
-		g.printf("%s", prelude32)
-	}
-	if g.module && g.part != Crypto {
-		g.printf("%s", preludeWasm)
-	}
-
-	g.programTypes()
-
-	if g.panics() {
-		g.printf("\n/* The runtime ends the program for a mistake that a check found. */\n")
-	}
-	if g.strict && g.panics() && g.prog.Check != nil {
-		g.printf("static _Noreturn void vr_panic(vr_ctx *ctx, int32_t kind, int64_t a, int64_t b, int64_t c);\n")
-	} else if !g.panics() {
-		// strict C has no function that nothing calls
-	} else if g.prog.Check != nil {
-		g.printf("__attribute__((unused)) static _Noreturn void vr_panic(vr_ctx *ctx, int32_t kind, int64_t a, int64_t b, int64_t c);\n")
-	} else {
-		g.printf("_Noreturn void vr_panic(vr_ctx *ctx, int32_t kind, int64_t a, int64_t b, int64_t c);\n")
-	}
-
-	if len(g.prog.Funcs) > 0 {
-		g.printf("\n/* Functions. */\n")
-	}
-	for _, f := range g.prog.Funcs {
-		if !g.named(f) {
-			continue
-		}
-		g.prototype(f)
-	}
-	if g.prog.Check != nil && g.panics() {
-		end := "__builtin_trap();"
-		if g.strict {
-			end = "while (true) {\n    }"
-		}
-		g.printf("\nstatic _Noreturn void vr_panic(vr_ctx *ctx, int32_t kind, int64_t a, int64_t b, int64_t c) {\n")
-		g.printf("    %s(ctx, kind, a, b, c);\n", g.symbols[g.prog.Check])
-		g.printf("    %s /* the runtime does not come back */\n}\n", end)
-	}
-
-	if len(g.prog.Data)+len(g.prog.Globals) > 0 {
-		g.printf("\n/* Constant bytes and variables. */\n")
-	}
-	if g.part == Crypto {
-		g.declareData()
-	} else {
-		g.defineData()
-	}
-
-	for _, f := range g.prog.Funcs {
-		if g.defines(f) && g.written(f) {
-			g.function(f)
-		}
-	}
-	for _, f := range g.prog.Funcs {
-		if f.Extern == lower.ReflectCallExtern && g.part != Crypto {
-			g.reflectCall(f)
-		}
-	}
-	if g.part != Crypto {
-		g.asanHooks()
-	}
-	if g.main {
-		g.thread()
-		g.start()
 	}
 }
 

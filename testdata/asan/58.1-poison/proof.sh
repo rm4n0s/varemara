@@ -19,7 +19,7 @@ clean() {
 
 echo "== the C of the hooks (varemara build -backend c -keep)"
 "$VAREMARA" build -backend c -keep "$work/kept" -o "$work/plain" "$dir" || exit 1
-awk '/The address sanitizer.s view of a range/ { on = 1 } on { print } on && /^int32_t vr_asan_active\(void\) \{/ { n = 1 } n && /^}/ { exit }' "$work/kept/program.c"
+awk '/The address sanitizer.s view of a range/ { on = 1 } on { print } on && /^int32_t vr_asan_active\(void\) \{/ { n = 1 } n && /^}/ { exit }' "$work/kept/support/entry.c"
 
 for cc in gcc clang; do
 	echo

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Development-only cache for the C backend's host executable link line."""
+"""Development-only cache for the C backend's generated translation units."""
 import hashlib
 import json
 import os
@@ -52,25 +52,18 @@ def cache_object(cc, flags, src, dest, cache):
 def main():
     cc = shutil.which(Path(sys.argv[0]).name)
     args = sys.argv[1:]
-    # Leave flag probes, assembly, user C, compile-only and unusual links alone.
-    if "-o" in args and "-c" not in args and "./program.c" in args:
-        idx = args.index("-o")
-        flags, inputs = args[:idx], args[idx+2:]
-        generated = {"./program.c", "./threads.c", "./crypto.c"}
-        if (all(x in generated or x.endswith(".o") or x.startswith(("-l", "-L"))
-                for x in inputs) and all(f.startswith("-") for f in flags)
+    # Only ordinary single-source driver jobs. Always link again. Leave
+    # checked builds (no prefix map), stack reports and instrumentation alone.
+    if args[-4:-2] == ["-c", "-o"]:
+        flags, dest, src = args[:-4], Path(args[-2]), args[-1]
+        excluded = ("-fstack-usage", "-fsanitize", "-flto", "-fprofile", "-fcoverage", "-gsplit-dwarf")
+        if (src.startswith(("./main/", "./std/", "./deps/", "./support/"))
+                and not src.startswith("./support/adapters/") and src.endswith(".c")
+                and all(f.startswith("-") and not f.startswith(excluded) for f in flags)
                 and any(maps_workdir(f) for f in flags)):
             cache = Path(os.environ["VAREMARA_TEST_OBJECTS"])
-            with tempfile.TemporaryDirectory(dir=".") as tmp:
-                for i, src in enumerate(inputs):
-                    if src in generated:
-                        obj = Path(tmp) / (str(i) + ".o")
-                        if not cache_object(cc, flags, src, obj, cache):
-                            break
-                        inputs[i] = str(obj)
-                else:
-                    # Always link and run again, including sanitizer runtimes.
-                    return subprocess.call([cc, *args[:idx+2], *inputs])
+            if cache_object(cc, flags, src, dest, cache):
+                return 0
     os.execv(cc, [cc, *args])
 
 

@@ -2,6 +2,15 @@
 
 New product milestones use `vX.Y.Z-alpha.N` tags after quick checks and focused regressions. Alphas are experimental and await full validation. Plain version tags issued under [rule 14](IMPLEMENTATION.md#rules) require full validation on the tagged commit. Earlier tags retain their original status.
 
+## 0.23.0-alpha.1
+
+**Checked C projects (M71) · experimental**
+
+- All C builds now compile per source, including strict and checked builds, WebAssembly and freestanding objects. Native defaults are unchanged. The standalone CMake export remains for hosted targets.
+- Use `-manifest` to inspect generated paths, hashes and flags. Replace scripts that read a combined C file with [the project workflow](GUIDE.md#editing-an-exported-c-project). Use the matching `varecheck` with the full checked directory, `project.json` and the lowered file with its `.units` layout.
+- Focused Apple silicon checks cover reproducible trees and manifests, a moved offline CMake edit, native, strict and checked program output, WASI and JavaScript WebAssembly. A checked x86-64 kernel object was built without booting it.
+- Pending work includes GNU GCC and Linux checks, other target and device runs, full race, sanitizer, qualification and evidence campaigns, and the original [speed targets](C-PERFORMANCE.md). This is a source alpha.
+
 ## 0.22.0-alpha.1
 
 **Per-file C releases (M70) · experimental**

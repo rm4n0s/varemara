@@ -116,11 +116,11 @@ and a third line with the names of the functions that are taken as written. Thos
 
 ## The C side
 
-`varecheck -lowered <file> -c <program.c>` compares the file of the C backend (`check/c`). It does not start a C compiler, and it is the same for all of them.
+`varecheck -lowered <file> -c <project.json>` compares the C project against the lowered file and its `.units` layout. The independent reader checks the inventory and parses the units without running a C compiler.
 
-**The subset.** The file starts with the text of the block `c-head` of `SHAPES-c.md`, byte for byte. What stands behind it is read by a parser for the grammar of that document. Anything else is "not in the subset" and ends the comparison, with its line: a preprocessor line other than `#line`, an operator on two numbers, a jump, a declaration in the middle of a function. `==` stands in one place alone, `if (p == NULL)`, which is the question of a `notnil`.
+**The subset.** Inside its guard, `support/base.h` matches the `c-head` block of `SHAPES-c.md` byte for byte. The reader checks the documented includes and parses each unit with the shared declarations in scope. Anything else is "not in the subset" and ends the comparison, with its line: a preprocessor line other than `#line`, an operator on two numbers, a jump, a declaration in the middle of a function. `==` stands in one place alone, `if (p == NULL)`, which is the question of a `notnil`.
 
-**Names and types.** The prototypes, the constant bytes, the variables and the functions stand in the order of the lowered form, so which name of C is which name of the lowered form follows from its place. A name that other files know has to be the same one, and everything else is `static`. A type of C belongs to the type of the lowered form at the place where it is first used; from then on it has to be that one everywhere. A struct has the same fields in their order, and the `_Static_assert` behind it demands the size, the alignment and the offset of each field that the lowered form has, so the C compiler answers for them.
+**Names and types.** The reader checks the C names against the lowered symbols, the owners calculated from the source layout and the references across units. A name that other files know has to be the same one, and everything else is `static`. A type of C belongs to the type of the lowered form at the place where it is first used; from then on it has to be that one everywhere. A struct has the same fields in their order, and the `_Static_assert` behind it demands the size, the alignment and the offset of each field that the lowered form has, so the C compiler answers for them.
 
 **Statements.** A statement is compared on its own, with the terms and the meaning that the native side has. Both sides start with the same memory: the variables of the C function are the ones of the lowered function, in their order, and start as zeros.
 
@@ -138,7 +138,7 @@ and a third line with the names of the functions that are taken as written. Thos
 
 **A program for Windows.** A function of a library of Windows (`//vare:import kernel32.dll GetLastError`) has its own name in C, and the linker finds the library by that name alone. So two functions of the same name from two libraries (`kernel32.dll GetLastError` and `kernelbase.dll GetLastError`) are one function in the program, the one of the library that the linker comes to first. A function that calls the second one is not shown ("calls &kernel32.dll GetLastError, and the lowered form &kernelbase.dll GetLastError"), and `-checked` refuses the program. Without `-checked` it is built, and calls one library for both. No package of the library of Varemara has two such functions.
 
-**A word of 32 bits.** The lowered form of a module of WebAssembly has the line `word 32`. An address has 4 bytes there, an index is an `int32`, and `uintptr_t` is the type of 32 bits. The terms stay numbers of 64 bits: an address with an offset is worked out with 64 bits on both sides, and where the program asks for its number, the lowest 4 bytes are taken on both. The file has the text of the block `c-module` behind the head, the functions of the host and the instructions have the declarations that the section "A module of WebAssembly" of `SHAPES-c.md` gives them, and there is no `main`. Whoever wrote this part had read the backend. The validator of native code refuses such a lowered form.
+**A word of 32 bits.** The lowered form of a module of WebAssembly has the line `word 32`. An address has 4 bytes there, an index is an `int32`, and `uintptr_t` is the type of 32 bits. The terms stay numbers of 64 bits: an address with an offset is worked out with 64 bits on both sides, and where the program asks for its number, the lowest 4 bytes are taken on both. The entry unit has the text of the block `c-module` after the shared include, the functions of the host and the instructions have the declarations that the section "A module of WebAssembly" of `SHAPES-c.md` gives them, and there is no `main`. Whoever wrote this part had read the backend. The validator of native code refuses such a lowered form.
 
 **What is taken for granted of C,** besides the C compiler itself:
 
@@ -149,7 +149,7 @@ and a third line with the names of the functions that are taken as written. Thos
 - That an address stays in its object where a number is added to it. The lowered form says so of `+ptr`; a program that works with `unsafe` has to see to it.
 - That a variable has the value that it had when a function comes back a second time by `longjmp`. C11 (7.13.2.1) says so only of one that did not change since. The result and the flags are `volatile` in a function that calls `setjmp`; the variables of the program are not.
 
-**One file.** An ordinary release that has functions of `crypto` puts them into a second file, `crypto.c`. In the checked mode the program is one file, `program.c`, and the C compiler gets the flags of `crypto` for all of it (SPEC §22.4).
+**Compilation.** The validator checks the flags of generated units, including the optimization limits for `crypto`. The driver binds its staged inputs to the returned project digest. User C and assembly remain outside the semantic comparison. The historical measurements below predate the per-source layout and await fresh qualification.
 
 **What of the test programs is not shown.** `scripts/validation.sh` prints for the C of the same programs:
 

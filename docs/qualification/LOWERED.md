@@ -242,3 +242,5 @@ The layout is compact JSON using Go `encoding/json` string escaping, in the fiel
 | `Other` | Strictly sorted paths of external C, foreign adapters, platform glue and assembly, in the existing evidence boundary of `written`. These inputs are accounted for separately. |
 
 Every function with a body uses its own lowered position, including closures and generic instances. File zero places a generated function in `support/helpers.c`. Every block of bytes and every defined global with file zero belongs to `support/metadata.c`. The program has `support/entry.c` and, when there is a `thread` line, `support/threads.c`. An initializer is a function like any other. Its position determines its owner. Its calls and their order are still those of the lowered operations.
+
+The checked C command requires the layout beside the lowered file and the matching `project.json` at the project root. Retain the complete directory for replay. The native command still takes the lowered file and the executable or object alone.

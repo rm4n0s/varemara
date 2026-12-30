@@ -64,13 +64,7 @@ func compareNative(p *lowered.Program, name string) (*result, error) {
 
 // compareC compares the lowered form with the file of the C backend.
 func compareC(p *lowered.Program, low, name string) (*result, error) {
-	var r *c.Report
-	var err error
-	if strings.HasSuffix(name, ".json") {
-		r, err = c.ReadProject(p, low, name)
-	} else {
-		r, err = c.ReadFile(p, name)
-	}
+	r, err := c.ReadProject(p, low, name)
 	if err != nil {
 		return nil, err
 	}

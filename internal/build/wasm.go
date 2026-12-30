@@ -118,6 +118,18 @@ func linkModule(opts Options, cc Compiler, work string, flags, srcs []string, pk
 	for _, name := range show {
 		flags = append(flags, "-Wl,--export="+name)
 	}
+	// wasm-ld enumerates exports in object order. Keep the runtime entry and
+	// page allocator ahead of user exports, preserving order within each group.
+	runtimeDir := filepath.Join(work, "objects", "std", "runtime")
+	var runtimeObjects, rest []string
+	for _, src := range srcs {
+		if filepath.Dir(src) == runtimeDir {
+			runtimeObjects = append(runtimeObjects, src)
+		} else {
+			rest = append(rest, src)
+		}
+	}
+	srcs = append(runtimeObjects, rest...)
 	if err := RunCC(opts.context(), work, cc, flags, srcs, opts.out.Temp, work); err != nil || !page {
 		return nil, err
 	}

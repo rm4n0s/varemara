@@ -85,45 +85,6 @@ func bindFlag(target Target) string {
 	return bindNow
 }
 
-// throughC compiles the C files of the program among srcs one by one, with what the C
-// compiler says about the stack, and makes the report. It returns srcs with the object
-// files in their places, and whether the build ends here. It fails with NoStackUsage for
-// a compiler that does not say it, with StackUsageUnread, and with the tag of RunCC. For
-// a nil a it does nothing.
-func (a *stackAsk) throughC(cc Compiler, work string, flags, srcs []string, res *Result) ([]string, bool, error) {
-	if a == nil || !a.opts.asksStack() {
-		return srcs, false, nil
-	}
-	if !takesFlag(cc, stackUsageFlag) {
-		return nil, false, errors.New(TagNoStackUsage, "how much stack the program uses is not known: the C compiler does not know the flag "+stackUsageFlag, "cc", cc.Path)
-	}
-	srcs = slices.Clone(srcs)
-	used := map[string]stackUse{}
-	for i, src := range srcs {
-		if filepath.Dir(src) != work || filepath.Ext(src) != ".c" {
-			continue
-		}
-		with := without(without(flags, bindNow), bindNowMac) // that one is for the linker
-		if filepath.Base(src) == cryptoFile {
-			with = cryptoFlags(flags)
-		}
-		object := strings.TrimSuffix(src, ".c") + ".o"
-		if err := RunCC(a.opts.context(), work, cc, append(slices.Clone(with), stackUsageFlag, "-c"), []string{src}, object, work); err != nil {
-			return nil, false, err
-		}
-		srcs[i] = object
-		name := strings.TrimSuffix(src, ".c") + ".su"
-		text, err := os.ReadFile(name)
-		if err != nil {
-			return nil, false, errors.NewErr(TagStackUsageUnread, err).SetMetadata("cc", cc.Path)
-		}
-		if err := readStackUsage(text, isClang(cc), used); err != nil {
-			return nil, false, err
-		}
-	}
-	return srcs, a.reportC(cc, used, flags, res), nil
-}
-
 func (a *stackAsk) reportC(cc Compiler, used map[string]stackUse, flags []string, res *Result) bool {
 	frames := a.cFrames(used)
 	frames.From = "as the C compiler reports them: " + ccVersion(cc) + ", with " + strings.Join(withoutPaths(flags), " ")

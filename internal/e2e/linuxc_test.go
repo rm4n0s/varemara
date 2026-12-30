@@ -17,35 +17,37 @@ import (
 
 // linuxCC is a C compiler that has clang compile the C of a program for Linux on
 // x86-64, with the flags and the warnings of the build, and links nothing: the
-// program that it writes is the object file of program.c. It needs no file of
+// program that it writes is the entry object of the project. It needs no file of
 // Linux, and so it passes over threads.c and cpu.c, the two files of the compiler
 // that include the headers of a C library, and tells the header of the
 // instructions of x86-64 to leave out its functions over malloc, which nothing
 // that the compiler writes calls. It does not optimize: nobody runs what it
 // writes, and a release of a program with TLS takes minutes.
 const linuxCC = `#!/bin/sh
-out= last= sources= compile=
+out= last= sources= compile= entry=
 n=$#
 while [ $n -gt 0 ]; do
 	a=$1 n=$((n - 1))
 	shift
 	case $last,$a in
 	-o,*) out=$a ;;
+	*,*/objects/support/entry.c.o) entry=$a ;;
 	*,-o | *,*.o) ;;
 	*,-c) compile=1 ;;
-	*,*.c) sources="$sources $a" ;;
+	*,*.c | *,*.s) sources="$sources $a" ;;
 	*) set -- "$@" "$a" ;;
 	esac
 	last=$a
 done
 target="--target=x86_64-unknown-linux-gnu -D__MM_MALLOC_H -Wno-unused-command-line-argument"
 # The build asks whether the compiler knows a flag without a file of C.
+[ -z "$entry" ] || exec cp "$entry" "$out"
 [ -n "$sources" ] || exec clang $target "$@"
 : > "$out"
 for source in $sources; do
 	object=$out
 	case $source in
-	./threads.c | ./cpu.c | */varemara-build-*/threads.c | */varemara-build-*/cpu.c)
+	./support/threads.c | ./support/cpu.c | */varemara-build-*/threads.c | */varemara-build-*/cpu.c)
 		# An individual compile still needs an object. The link simulation
 		# discards it and keeps only the generated program object.
 		if [ -n "$compile" ]; then

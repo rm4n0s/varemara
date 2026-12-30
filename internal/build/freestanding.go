@@ -137,51 +137,19 @@ func buildFreestanding(opts Options, pkgs []*Package, prog *lower.Program, added
 // flag.
 const noLoopCalls = "-fno-tree-loop-distribute-patterns"
 
-// freestandingC builds the program through C into one object file: program.c
-// in the directory work, joined with the object files of its assembly. With
-// crypto the file has functions of std/crypto and gets their flags.
-func freestandingC(cc Compiler, mode, work string, opts Options, srcs, assembled []string, crypto bool, ask *stackAsk, res *Result) error {
-	flags := append(opts.ccFlags(cc, mode, opts.Debug), "-ffreestanding", "-fno-stack-protector", "-mno-red-zone", "-fno-pic", "-c")
-	flags = append(without(flags, "-pthread"), prefixMap(work, "."))
-	// No check that the processor has them: the program has no system to say it
-	// to, and starts in code of its own.
-	flags = append(flags, cpuFlags(opts.CPU, targetOf(opts.Target, "").Processor, false)...)
-	if takesFlag(cc, noLoopCalls) {
-		flags = append(flags, noLoopCalls)
-	}
-	if opts.Profile != "" || opts.asksStack() {
-		flags = append(flags, stackFlags(cc, "")...)
-	}
-	if crypto {
-		flags = cryptoFlags(flags)
-	}
-	srcs, done, err := ask.throughC(cc, work, without(flags, "-c"), srcs, res)
-	if err != nil || done {
-		return err
-	}
-	if srcs, err = compileCrypto(opts.context(), cc, work, flags, srcs); err != nil {
-		return err
-	}
-	// The functions of std/crypto are an object file already, or in the one file, and with a question about
-	// the stack the others are too.
-	assembled = append(assembled, srcs[1:]...)
-	srcs = srcs[:1]
-	object := filepath.Join(work, "program.o")
-	if srcs[0] != object {
-		if len(assembled) == 0 {
-			if err := RunCC(opts.context(), work, cc, flags, srcs, opts.out.Temp, work); err != nil {
-				return err
-			}
-			return checkObject(cc.Path, opts.out.Temp)
-		}
-		if err := RunCC(opts.context(), work, cc, flags, srcs, object, work); err != nil {
+// freestandingC joins all translation units and assembly into one
+// relocatable ELF object. Check the compiler target before asking its
+// linker to combine the object files.
+func freestandingC(cc Compiler, work string, opts Options, objects []string) error {
+	for _, file := range objects {
+		if err := checkObject(cc.Path, file); err != nil {
 			return err
 		}
 	}
-	if err := checkObject(cc.Path, object); err != nil {
+	if err := RunCC(opts.context(), work, cc, []string{"-nostdlib", "-no-pie", "-r"}, objects, opts.out.Temp, work); err != nil {
 		return err
 	}
-	return RunCC(opts.context(), work, cc, []string{"-nostdlib", "-no-pie", "-r"}, append([]string{object}, assembled...), opts.out.Temp, work)
+	return checkObject(cc.Path, opts.out.Temp)
 }
 
 // checkObject returns an error when the object file that the C compiler wrote for

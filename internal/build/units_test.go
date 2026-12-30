@@ -185,11 +185,5 @@ func TestCProjectPair(t *testing.T) {
 		fmt.Printf("== %s\n%s", file, project[file])
 	}
 	buildUnits(t, project, want, true)
-	var legacy bytes.Buffer
-	opts.Set = nil
-	if err := cgen.Generate(&legacy, prog, opts); err != nil {
-		t.Fatal(err)
-	}
-	buildUnits(t, map[string]string{"program.c": legacy.String(), "caller.c": string(caller)}, want, false)
-	t.Log("legacy writer matched")
+	// TestPairReference in internal/cgen runs the same caller with the historical fixture.
 }

@@ -2,9 +2,13 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -40,7 +44,7 @@ func TestRun(t *testing.T) {
 		{"both", []string{"-version", "-lowered", good}, 2, "", "give -lowered <file>, with -native <file> or -c <file> to compare, or -version alone"},
 		{"two programs", []string{"-lowered", good, "-native", good, "-c", good}, 2, "", "give -lowered <file>, with -native <file> or -c <file> to compare, or -version alone"},
 		{"no such C file", []string{"-lowered", good, "-c", bad + "x"}, 2, "", "no such file or directory"},
-		{"a C file that is none", []string{"-lowered", good, "-c", good}, 2, "", good + ": line 1: the file does not start with the text of SHAPES-c.md"},
+		{"a C file that is none", []string{"-lowered", good, "-c", good}, 2, "", good + ": open " + good + ".units: no such file or directory"},
 		{"a file without its flag", []string{"-lowered", good, good}, 2, "", "give -lowered <file>, with -native <file> or -c <file> to compare, or -version alone"},
 		{"JSON of nothing", []string{"-lowered", good, "-json"}, 2, "", "give -lowered <file>, with -native <file> or -c <file> to compare, or -version alone"},
 		{"an unknown flag", []string{"-raised", good}, 2, "", "flag provided but not defined: -raised"},
@@ -146,10 +150,14 @@ func TestNative(t *testing.T) {
 // operation and a byte of a string changed, and with something that is not in
 // the subset.
 func TestC(t *testing.T) {
-	testbuild.NeedNative(t)
-	testbuild.NeedTools(t, "gcc")
-	b := testbuild.Build(t, testbuild.Compiler(t), filepath.Join("..", "..", "check", "native", "testdata", "ways"), "-backend", "c", "-cc", "gcc")
-	text, err := os.ReadFile(filepath.Join(b.Dir, "program.c"))
+	cc := "gcc"
+	if runtime.GOOS == "darwin" {
+		cc = "clang"
+	}
+	testbuild.NeedTools(t, cc)
+	b := testbuild.Build(t, testbuild.Compiler(t), filepath.Join("..", "..", "check", "native", "testdata", "ways"), "-backend", "c", "-cc", cc)
+	name := filepath.Join(b.Dir, "project.json")
+	raw, err := os.ReadFile(name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,18 +170,11 @@ func TestC(t *testing.T) {
 		{"the program", "", "", 0, `^taken as written: [\w, ]+\n(\d+) of \d+ functions shown, (\d+) of \d+ tables of data, 1 entry\n$`, `^$`},
 		{"an operation", "vr_div_s32(a, b)", "vr_div_s32(b, a)", 1, `(?m)^main\.divide: not shown: line \d+: writes .*, and the lowered form .* \(main\.vare:\d+:2\)$`, `^$`},
 		{"a string", `"deferred"`, `"Deferred"`, 1, `(?m)^str_\d+_data: not shown: line \d+: has "Deferred" in 9 bytes, and the lowered form "deferred" and a 0$`, `^$`},
-		{"an operator", "vr_div_s32(a, b)", "a / b", 2, `^$`, `^varecheck: .*wrong\.c: line \d+: expected ";": found /\n$`},
+		{"an operator", "vr_div_s32(a, b)", "a / b", 2, `^$`, `^varecheck: .*project\.json: line \d+: expected ";": found /\n$`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if c.old != "" && !strings.Contains(string(text), c.old) {
-				t.Fatalf("the C has no %q", c.old)
-			}
-			name := filepath.Join(t.TempDir(), "wrong.c")
-			if err := os.WriteFile(name, []byte(strings.ReplaceAll(string(text), c.old, c.now)), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			if c.old == "" {
-				name = filepath.Join(b.Dir, "program.c")
+			if c.old != "" {
+				changeProject(t, name, raw, c.old, c.now)
 			}
 			var out, errOut bytes.Buffer
 			code := run([]string{"-lowered", b.Lowered, "-c", name}, &out, &errOut)
@@ -185,3 +186,47 @@ func TestC(t *testing.T) {
 }
 
 func must(b []byte, _ bool) []byte { return b }
+
+// changeProject re-signs the altered file in the inventory so the validator
+// must reject its contents even when the file hash is consistent.
+func changeProject(t *testing.T, name string, raw []byte, old, now string) {
+	t.Helper()
+	var inv struct {
+		Version         int
+		Lowered, Layout string
+		Names           []string
+		Files           []struct {
+			Path, Sum string
+			Flags     []string
+		}
+	}
+	if err := json.Unmarshal(raw, &inv); err != nil {
+		t.Fatal(err)
+	}
+	write := func(file string, b []byte) {
+		if err := os.WriteFile(file, b, 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, u := range inv.Files {
+		f := filepath.Join(filepath.Dir(name), u.Path)
+		data, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Contains(data, []byte(old)) {
+			continue
+		}
+		changed := bytes.Replace(data, []byte(old), []byte(now), 1)
+		inv.Files[i].Sum = fmt.Sprintf("%x", sha256.Sum256(changed))
+		updated, err := json.Marshal(inv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { write(f, data); write(name, raw) })
+		write(f, changed)
+		write(name, updated)
+		return
+	}
+	t.Fatalf("the C has no %q", old)
+}

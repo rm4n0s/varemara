@@ -52,11 +52,22 @@ func TestArm64(t *testing.T) {
 		})
 	}
 	// The instruction itself, and not the function that does the same.
-	text, err := os.ReadFile(filepath.Join(keep, "program.c"))
+	found := false
+	err := filepath.WalkDir(keep, func(name string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || filepath.Ext(name) != ".c" {
+			return err
+		}
+		b, err := os.ReadFile(name)
+		if err != nil {
+			return err
+		}
+		found = found || strings.Contains(string(b), "= VR_CLMul(") || strings.Contains(string(b), "return VR_CLMul(")
+		return nil
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(text), "= VR_CLMul(") && !strings.Contains(string(text), "return VR_CLMul(") {
+	if !found {
 		t.Error("the C for arm64 has no pmull in the function that may use it")
 	}
 }

@@ -26,9 +26,6 @@ func unguard(name, text string) (string, bool) {
 
 func (x *placementIndex) parse(low *lowered.Program) (*program, error) {
 	heading := head
-	if low.Word == 4 {
-		heading += moduleHead
-	}
 	base, ok := unguard(headPath, x.files[headPath])
 	if !ok || x.invalid || base != heading {
 		return nil, errors.New(tagBadProject, "wrong checked helpers or duplicate definition")
@@ -70,6 +67,9 @@ func (x *placementIndex) parse(low *lowered.Program) (*program, error) {
 			}
 			start = "#include <support/types.h>\n"
 		}
+		if path == entryPath && low.Word == 4 {
+			start += moduleHead
+		}
 		source, prefix := strings.CutPrefix(source, start)
 		if !prefix || strings.Contains(source, "\\\n") {
 			return nil, errors.New(tagBadProject, "invalid include sequence", "file", path)
@@ -79,7 +79,8 @@ func (x *placementIndex) parse(low *lowered.Program) (*program, error) {
 			return nil, err
 		}
 		for _, d := range unit.prototypes {
-			if decls[d.name] != nil || d.static == isHeader || x.shared[d.name] != isHeader || !isHeader && x.owner[d.name] != path {
+			inline := isHeader && d.hosted != nil && d.hosted.body != nil
+			if decls[d.name] != nil || d.static == isHeader && !inline || x.shared[d.name] != isHeader || !isHeader && x.owner[d.name] != path {
 				return nil, errors.New(tagBadProject, "wrong prototype linkage, owner or count", "file", path, "symbol", d.name)
 			}
 			decls[d.name] = d

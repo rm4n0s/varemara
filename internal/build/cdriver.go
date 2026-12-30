@@ -81,6 +81,12 @@ func (d *cDriver) jobs(profile bool) ([]cJob, []string, error) {
 	o, cc := d.opts, d.cc
 	mode := o.mode()
 	link := o.ccFlags(cc, mode, o.Debug)
+	if d.tree.target.System == systemFree {
+		link = without(link, "-pthread")
+		if takesFlag(cc, noLoopCalls) {
+			link = append(link, noLoopCalls)
+		}
+	}
 	if o.LTO {
 		link = append(link, ltoFlag(d.tree.target))
 		if hasFrameworks(d.tree.target) && o.Debug {
@@ -94,7 +100,7 @@ func (d *cDriver) jobs(profile bool) ([]cJob, []string, error) {
 	var frames []string
 	if stack || profile {
 		frames = stackFlags(cc, "")
-		if flag := bindFlag(d.tree.target); flag != "" {
+		if flag := bindFlag(d.tree.target); flag != "" && d.tree.target.System != systemFree {
 			link = append(link, flag)
 		}
 	}
@@ -164,6 +170,9 @@ func (d *cDriver) compile(res *Result, profile bool) ([]string, []string, bool, 
 		if err := d.inventory(jobs); err != nil {
 			return nil, nil, false, err
 		}
+	}
+	if d.opts.made != nil {
+		d.opts.made.generated = d.manifestUnits(jobs)
 	}
 	if err := d.stage(); err != nil {
 		return nil, nil, false, err

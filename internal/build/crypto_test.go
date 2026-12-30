@@ -250,10 +250,10 @@ func kmain(v int32) int32 { return int32(subtle.ConstantTimeEq(v, 5)) }
 	if res.Diags.Len() != 0 {
 		t.Fatalf("diagnostics:\n%s", diagnostics(t, res.Set, res.Diags))
 	}
-	crypto := strings.Fields(compiles(list, "crypto.c"))
+	crypto := strings.Fields(compiles(list, "constant_time.c"))
 	for _, want := range []string{"-O1", "-fno-tree-vectorize", "-ffreestanding", "-mno-red-zone"} {
 		if !slices.Contains(crypto, want) {
-			t.Errorf("crypto.c is built without %s: %q", want, crypto)
+			t.Errorf("constant_time.c is built without %s: %q", want, crypto)
 		}
 	}
 	if _, missing := os.Stat(twin); missing != nil {

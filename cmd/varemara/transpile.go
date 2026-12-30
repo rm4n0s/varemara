@@ -14,7 +14,8 @@ const transpileHelp = `usage: varemara transpile -o directory [flags] [package-d
 
 Export an editable, standalone CMake project. Select a package (default .)
 and its modules as for build. The output must be new or empty.
-Use build -keep for the compiler's own intermediate files.
+Each selected .vare file has a C file listed in sources.json.
+Use build -keep for compiler inputs or build -manifest for hashes and flags.
 
   -target os/arch    hosted C target (host by default, iOS static only)
   -tags list         comma-separated source selection tags

@@ -101,3 +101,7 @@ Both clean release budgets passed. HTTP shrank from 5,204,960 bytes to 4,027,264
 **Open release targets.** JSON exceeded the default per-workload limit. Both geometric means missed the target. ThinLTO remains optional, with its own costs and limitations. The moved CMake builds verify the same workloads separately and do not enter these ratios.
 
 **Development rerun.** The unchanged HTTP build passed again at 159 ms against a 676 ms limit. The unchanged service was 86.63 ms against 86.54 ms, within the measured variability but still above budget. HTTP body edits took 1,422 ms against 1,358 ms. Keep both of these targets open alongside tiny cold (186 vs 173 ms), service cold (680 vs 310 ms), service body (352 vs 171 ms) and HTTP cold (3,078 vs 2,423 ms). Earlier rounds remain available above. The per-file alpha default follows O59.
+
+## 0.23.0-alpha.1 migration check
+
+Re-read both saved comparisons with `python3 -B scripts/bench_c.py docs/c-builds-69.5.json` and `python3 -B scripts/bench_c.py docs/c-release-70.4.json`. They measure their respective candidates. The migration check repeats the offline build and single-file edit separately. It supplies no new timing samples. All six development misses in the latest run, the default JSON limit and both runtime geometric means remain open under O59.

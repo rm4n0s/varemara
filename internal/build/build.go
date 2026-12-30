@@ -2,11 +2,9 @@ package build
 
 import (
 	"context"
-	"io"
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/rm4n0s/errors"
@@ -192,7 +190,7 @@ func Build(opts Options) (*Result, error) {
 	if err := opts.checkLTO(target); err != nil {
 		return res, err
 	}
-	if !isNative && opts.units == nil && opts.project == nil && !target.isWasm() && opts.Target != TargetFreestanding {
+	if !isNative && opts.units == nil && opts.project == nil {
 		opts.units = &cDriver{}
 	}
 	if target.ios() && opts.Lib == LibShared {
@@ -574,8 +572,6 @@ func Build(opts Options) (*Result, error) {
 			opts.made.keep(filepath.Join(opts.Keep, symbolsFile))
 		}
 	} else {
-		crypto := mode == ModeRelease && hasCrypto(prog)
-		apart := crypto && !opts.Checked // the validator reads one file
 		texts := cgen.Options{Set: positions, CPU: opts.CPU.All(), StrictC: opts.StrictC, Checked: opts.Checked, Rules: opts.Rules, Sanitizer: sanitizerOf[mode], SymbolPrefix: symbolPrefix(target), Library: opts.Lib != "", Module: target.isWasm(), Names: ask.cNames()}
 		if isWindows {
 			texts.Taken, texts.Windows = windowsNames, true
@@ -585,12 +581,12 @@ func Build(opts Options) (*Result, error) {
 				}
 			}
 		}
-		srcs, err = writeParts(work, prog, unit, apart, texts, target)
+		srcs, err = writeObject(work, unit, prog, texts, target)
 		if err != nil {
 			return res, err
 		}
 		if opts.Keep != "" {
-			kept, err := writeParts(opts.Keep, prog, unit, apart, texts, target)
+			kept, err := writeObject(opts.Keep, unit, prog, texts, target)
 			if err != nil {
 				return res, err
 			}
@@ -612,30 +608,13 @@ func Build(opts Options) (*Result, error) {
 		}
 
 		if opts.Checked && !opts.Stack {
-			what := "-c"
-			if isNative {
-				what, res.linkedBy = "-native", cc.Path
-			}
-			if shown, err := toCheck.validate(opts, what, srcs[0], res); err != nil || !shown {
+			res.linkedBy = cc.Path
+			if shown, err := toCheck.validate(opts, "-native", srcs[0], res); err != nil || !shown {
 				return res, err
 			}
 		}
 
 		opts.Timings.start(StageCompileC)
-		if freestanding {
-			assembled, err := writeAssembly(work, append(assembly(pkgs), added.calls...), target)
-			if err != nil {
-				return res, err
-			}
-			opts.Profile = rules // the one of vare.mod too
-			if err := freestandingC(cc, mode, work, opts, srcs, assembled, crypto && !apart, ask, res); err != nil || res.Diags.Len() > 0 || opts.Stack {
-				return res, err
-			}
-			if err := ask.writeFlow(res); err != nil {
-				return res, err
-			}
-			return res, opts.finish(written)
-		}
 		cfiles, err := cFiles(pkgs)
 		if err != nil {
 			return res, err
@@ -688,23 +667,18 @@ func Build(opts Options) (*Result, error) {
 		if rules != "" || opts.asksStack() {
 			flags = append(flags, stackFlags(cc, bindFlag(target))...)
 		}
-		if crypto && !apart {
-			flags = cryptoFlags(flags)
-		}
-		if !isNative {
-			var done bool
-			if srcs, done, err = ask.throughC(cc, work, flags, srcs, res); err != nil || done {
-				return res, err
-			}
-		}
-		if srcs, err = compileCrypto(ctx, cc, work, flags, srcs); err != nil {
-			return res, err
-		}
 	}
 	if opts.units != nil {
-		// The driver resolves implicit libraries, SDK stubs and linker
-		// scripts. Always link the actual ordered inputs, even on all hits.
 		opts.Timings.start(StageLink)
+		if freestanding {
+			if err := freestandingC(cc, work, opts, srcs); err != nil {
+				return res, err
+			}
+			if err := ask.writeFlow(res); err != nil {
+				return res, err
+			}
+			return res, opts.finish(written)
+		}
 	}
 	var symbols macSymbols
 	var beside []besideFile
@@ -819,12 +793,6 @@ func symbolPrefix(target Target) string {
 
 // isMac reports whether the target is macOS.
 func isMac(target Target) bool { return target.System == "darwin" }
-
-// hasCrypto reports whether the program has a function of a package under
-// std/crypto.
-func hasCrypto(prog *lower.Program) bool {
-	return slices.ContainsFunc(prog.Funcs, cgen.IsCrypto)
-}
 
 // loadFor loads the packages of the program, or of the tests of a package.
 func loadFor(opts Options, dir string, res *Result) ([]*Package, error) {
@@ -1011,65 +979,6 @@ func writtenNames(pkgs []*Package, set *source.Set) *source.Set {
 	})
 }
 
-// writeParts writes the files of the program for the C compiler into dir: the
-// object file unit, or the program as C when there is none.
-func writeParts(dir string, prog *lower.Program, unit *obj.Unit, apart bool, opts cgen.Options, target Target) ([]string, error) {
-	if unit != nil {
-		return writeObject(dir, unit, prog, opts, target)
-	}
-	return writeC(dir, prog, apart, opts)
-}
-
-// cryptoFile is the file of C with the functions of the packages under
-// std/crypto, in a release.
-const cryptoFile = "crypto.c"
-
-// writeC writes the program as C into the directory dir, which it makes
-// when it is not there: the file program.c; with apart the functions of
-// std/crypto in a second file, crypto.c, for the flags of cryptoFlags; and for
-// a program that starts threads the file threads.c, the part of the layer to
-// the system that is written in C (SPEC §16.6). opts are those of every file; it
-// chooses the parts. It returns the files, for the C compiler.
-func writeC(dir string, prog *lower.Program, apart bool, opts cgen.Options) ([]string, error) {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return nil, errors.NewErr(TagCWriteFailed, err).SetMetadata("file", filepath.Join(dir, "program.c"))
-	}
-	type part struct {
-		name string
-		opts cgen.Options
-	}
-	main := opts
-	main.Main = prog.Start != nil
-	parts := []part{{"program.c", main}}
-	if apart {
-		main.Part, opts.Part = cgen.Main, cgen.Crypto
-		parts = []part{{"program.c", main}, {cryptoFile, opts}}
-	}
-	var srcs []string
-	for _, p := range parts {
-		name := filepath.Join(dir, p.name)
-		if err := generate(name, prog, p.opts); err != nil {
-			return nil, err
-		}
-		srcs = append(srcs, name)
-	}
-	if prog.Thread != nil {
-		threads := filepath.Join(dir, "threads.c")
-		text := cgen.Threads
-		if opts.StrictC {
-			text = cgen.StrictThreads(prog)
-		}
-		if size := darwinStackSize(opts.Sanitizer == cgen.Address, opts.StrictC || opts.Checked || len(prog.Counters) != 0); opts.SymbolPrefix != "" && size != 0 {
-			text = cgen.WithThreadStack(text, size)
-		}
-		if err := writeText(TagThreadsWriteFailed, threads, []byte(text)); err != nil {
-			return nil, err
-		}
-		srcs = append(srcs, threads)
-	}
-	return srcs, nil
-}
-
 // symbolsFile is the file beside the C of -strict-c that has the symbols with a
 // number in front (SPEC §22.11, SC-12).
 const symbolsFile = "symbols.tsv"
@@ -1082,11 +991,6 @@ func writeSymbols(dir string, renamed []lower.Renamed) error {
 		text += r.Symbol + "\t" + r.Was + "\n"
 	}
 	return writeText(TagSymbolsWriteFailed, filepath.Join(dir, symbolsFile), []byte(text))
-}
-
-// generate writes one file of C of the program.
-func generate(name string, prog *lower.Program, opts cgen.Options) error {
-	return WriteFile(TagCWriteFailed, name, 0o644, func(w io.Writer) error { return cgen.Generate(w, prog, opts) })
 }
 
 const (

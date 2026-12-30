@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -75,7 +76,8 @@ func compileWord32(t *testing.T, clang, dir string) {
 	for i, p := range pkgs {
 		list[i] = lower.Package{Path: p.Path, Result: p.Result, Assembled: p.Assembled()}
 	}
-	prog, err := lower.Lower(list, set, diags, lower.Options{Sizes: config.target(false).Sizes(), NoSIMD: true})
+	positions := map[*lower.Global]source.Pos{}
+	prog, err := lower.Lower(list, set, diags, lower.Options{GlobalPositions: positions, Sizes: config.target(false).Sizes(), NoSIMD: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,22 +94,34 @@ func compileWord32(t *testing.T, clang, dir string) {
 		}
 	}
 	work := t.TempDir()
-	file := filepath.Join(work, "main.c")
-	f, err := os.Create(file)
+	units, err := CProjectSources(pkgs, set)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cgen.Generate(f, prog, cgen.Options{Set: set, Main: true}); err != nil {
+	project, err := cgen.Plan(prog, units, positions, cgen.Options{Set: set, Main: true})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.Close(); err != nil {
-		t.Fatal(err)
+	files := project.Headers()
+	var inputs []string
+	for _, u := range project.Units {
+		if u.Foreign != "" || u.Path == "support/threads.c" {
+			continue
+		}
+		files[u.Path] = project.Source(u.Path)
+		if !project.Empty(u.Path) {
+			inputs = append(inputs, u.Path)
+		}
 	}
-	cmd := exec.Command(clang, "--target=wasm32", "-c", "-ffreestanding", "-std=c11", "-Wall", "-Wextra", "-Werror",
-		"-fwrapv", "-fno-strict-aliasing", "-ffp-contract=off", "-fno-math-errno", "-o", filepath.Join(work, "main.o"), file)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Errorf("clang for wasm32: %v\n%s", err, firstLines(string(out), 40))
+	put(t, work, files)
+	for i, file := range inputs {
+		cmd := exec.Command("timeout", "-k", "5", "45", clang, "--target=wasm32", "-c", "-ffreestanding", "-std=c11", "-I.", "-Wall", "-Wextra", "-Werror", "-fwrapv", "-fno-strict-aliasing", "-ffp-contract=off", "-fno-math-errno", "-o", strconv.Itoa(i)+".o", file)
+		cmd.Dir = work
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("clang for wasm32: %v\n%s", err, firstLines(string(out), 40))
+		}
 	}
+
 }
 
 func printed(set *source.Set, diags *source.Diagnostics) string {

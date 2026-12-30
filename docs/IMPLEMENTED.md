@@ -7851,3 +7851,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** Focused race tests passed for the assembler and known issues. All 12 quick checks passed without skips. Full validation deferred under rule 14.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Found while exercising the freestanding path in M71.4.
+
+## 71.4 Complete the C project migration for the 0.23 alpha
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-71.4-project
+- **Summary:** Use the per-source driver for WebAssembly and freestanding targets as well as hosted builds. Keep runtime exports first in WebAssembly modules. Record per-file hashes and compilation options in build manifests and compare their changes separately. Retire the combined writer and single-file validator from production.
+- **Main files:** `internal/build/`, `internal/cgen/`, `internal/e2e/`, `internal/hosttest/`, `check/`, `cmd/varemara/`, `cmd/varecheck/`, validation and proof scripts, the standalone fixture, specification, guides and qualification documents.
+- **Tests:** Added relocation, scheduling, cache, manifest and WebAssembly library cases. Migrated validator mutation fixtures, compiler diagnostics, cross-compilation, stack and debug checks. Reviewed the modules manifest golden. The original export-order test caught a change in both targets, also reproduced with libraries before correcting link order. The CLI comparison test exposed the extra generated change and redundant flag text. Both regressions passed on rerun. No cases ported.
+- **Checks:** All 18 quick jobs passed after recomputing the plan. There were 50 skips in four jobs for Linux native, Linux golden and libc cases, GNU GCC, ELF linking and the missing Android NDK. Focused race checks passed for build, validator, C generation, end-to-end readers and requirements (114 passes, 29 platform or tool skips), followed by the updated manifest and command selection (20 passes, 13 platform or tool skips). An earlier run selecting a broad debug corpus was stopped and excluded. The quick validator sample covered hello, packages and threads. Rechecked both saved performance reports, 10 benchmark tests and the offline edit. Full campaigns remain deferred under rule 14.
+- **Proof:** `docs/implemented-proofs/71.4-project.txt` read. Both builds matched on every one of 158 hashes and the manifest. Native, strict, checked release and both WebAssembly runs printed 42. The checked kernel produced a relocatable ELF object, and an isolated CMake rebuild changed 42 to 73.
+- **Deviations and follow-ups:** Questions 2511 and 2512 cover the local linkers and focused quick selection. No kernel boot or fresh timing campaign. The original performance budgets remain open where missed under O59. Stop at `v0.23.0-alpha.1` before beta or full qualification.

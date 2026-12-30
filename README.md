@@ -74,7 +74,7 @@ go build -o varemara ./cmd/varemara
 
 ## The state of the project
 
-**Alpha builds are experimental.** Milestone tags ending in `-alpha.N` have passed quick checks and focused regressions. Full validation is pending. Run `varemara version` to identify your build and see the [release notes](docs/RELEASES.md) for its scope.
+**0.23.0-alpha.1 is experimental.** Every C build now uses one C file per selected `.vare` file. Use `varemara build -backend c -keep kept -manifest build.json .` to inspect the compiler inputs and their hashes. Milestone tags ending in `-alpha.N` have passed quick checks and focused regressions. Full validation is pending. Run `varemara version` to identify your build and see the [release notes](docs/RELEASES.md) for its scope.
 
 On an Apple silicon Mac with Xcode, try the [SwiftUI example](examples/ios/README.md) in the iPhone simulator. The [target table](docs/GUIDE.md#other-systems) shows what ran on the Mac and which targets still need testing.
 

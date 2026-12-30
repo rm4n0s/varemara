@@ -109,6 +109,11 @@ func ReadProject(low *lowered.Program, lowName, name string) (*Report, error) {
 	}
 	r := p.check()
 	r.Project = digest(raw)
+	for file, s := range x.files {
+		if !x.outside[file] {
+			r.Lines += strings.Count(s, "\n")
+		}
+	}
 	return r, nil
 }
 
@@ -128,7 +133,15 @@ func (x *placementIndex) flags(in input, release bool, sanitizer string) bool {
 	have := map[string]bool{}
 	for _, flag := range in.Flags[len(prefix):] {
 		switch flag {
-		case "-Wno-stringop-overflow", "-Wno-stringop-overread", "-Wno-array-bounds", "-Wno-nonnull", "-Wno-return-local-addr", "-Wno-return-stack-address",
+		case "-D_CRT_ERRNO_DEFINED":
+			if !strings.HasPrefix(x.target, "windows/") {
+				return false
+			}
+		case "-ffreestanding", "-fno-stack-protector", "-mno-red-zone", "-fno-pic", "-fno-tree-loop-distribute-patterns":
+			if x.target != "freestanding/amd64" {
+				return false
+			}
+		case "-fno-ipa-icf", "-Wno-stringop-overflow", "-Wno-stringop-overread", "-Wno-array-bounds", "-Wno-nonnull", "-Wno-return-local-addr", "-Wno-return-stack-address",
 			"-Wno-unused", "-Wno-unused-parameter", "-Wno-self-assign", "-fno-finite-loops", "-fno-inline-functions-called-once", "-fno-trapping-math", "-fno-optimize-crc",
 			"-fno-lto", "-fno-tree-vectorize", "-fno-tree-slp-vectorize", "-fPIC", "-fno-common", "-pthread", "-fno-omit-frame-pointer", "-I.",
 			"-O0", "-O1", "-O2", "-g1", "-fsanitize=address,undefined", "-fsanitize=thread", "-fno-sanitize-recover=all", "-fsanitize-trap=undefined", "-fstack-usage":
@@ -139,6 +152,9 @@ func (x *placementIndex) flags(in input, release bool, sanitizer string) bool {
 	}
 	crypto := strings.HasPrefix(in.Path, "std/crypto/") || in.Path == helpersPath && have["-fno-lto"]
 	if release && crypto && (!have["-fno-lto"] || !have["-fno-tree-vectorize"] || !have["-fno-tree-slp-vectorize"]) {
+		return false
+	}
+	if x.target == "freestanding/amd64" && (!have["-ffreestanding"] || !have["-fno-stack-protector"] || !have["-mno-red-zone"] || !have["-fno-pic"]) {
 		return false
 	}
 	return have["-I."] && have["-Wno-unused"] && have["-Wno-unused-parameter"] && have["-Wno-self-assign"] &&

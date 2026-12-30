@@ -22,14 +22,23 @@ import (
 
 // A Manifest is the content of the file.
 type Manifest struct {
-	Checked  *ManifestCheck   `json:"checked,omitempty"` // what the validator showed of a build with -checked
-	Command  []string         `json:"command"`           // the command that builds the program again, in the directory of its module
-	Inputs   []ManifestFile   `json:"inputs"`            // every file that the compiler read, by path
-	Modules  []ManifestModule `json:"modules"`           // the modules that the program needs besides its own, by path
-	Outputs  []ManifestFile   `json:"outputs"`           // every file that the build wrote, by path
-	Target   string           `json:"target"`
-	Tools    []ManifestTool   `json:"tools"` // the programs that the compiler started
-	Compiler ManifestCompiler `json:"varemara"`
+	Checked   *ManifestCheck   `json:"checked,omitempty"`   // what the validator showed of a build with -checked
+	Command   []string         `json:"command"`             // the command that builds the program again, in the directory of its module
+	Generated []ManifestUnit   `json:"generated,omitempty"` // C project files, including unretained ones
+	Inputs    []ManifestFile   `json:"inputs"`              // every file that the compiler read, by path
+	Modules   []ManifestModule `json:"modules"`             // the modules that the program needs besides its own, by path
+	Outputs   []ManifestFile   `json:"outputs"`             // every file that the build wrote, by path
+	Target    string           `json:"target"`
+	Tools     []ManifestTool   `json:"tools"` // the programs that the compiler started
+	Compiler  ManifestCompiler `json:"varemara"`
+}
+
+// ManifestUnit describes one staged C project input and the translation
+// options used to build it. A header has no independent compilation flags.
+type ManifestUnit struct {
+	Flags  []string `json:"flags,omitempty"`
+	Path   string   `json:"path"`
+	SHA256 string   `json:"sha256"`
 }
 
 // A ManifestFile is an input or an output. The path is the one from the directory
@@ -73,12 +82,13 @@ type ManifestCompiler struct {
 // A ManifestCheck is what the validator showed of a build with -checked (SPEC
 // §22.5).
 type ManifestCheck struct {
-	By        string   `json:"by"`        // the validator and its version
-	Entries   int      `json:"entries"`   // the entries of the program
-	Functions int      `json:"functions"` // the functions that it showed equal to their lowered form
-	NotShown  int      `json:"not_shown"` // the functions and the tables that it did not: 0 in every program that was written
-	Tables    int      `json:"tables"`    // the tables of data that it showed
-	Taken     []string `json:"taken"`     // the files that are a part of the program as they were written
+	By        string   `json:"by"`                // the validator and its version
+	Entries   int      `json:"entries"`           // the entries of the program
+	Functions int      `json:"functions"`         // the functions that it showed equal to their lowered form
+	NotShown  int      `json:"not_shown"`         // the functions and the tables that it did not: 0 in every program that was written
+	Project   string   `json:"project,omitempty"` // digest returned for a checked C project
+	Tables    int      `json:"tables"`            // the tables of data that it showed
+	Taken     []string `json:"taken"`             // the files that are a part of the program as they were written
 }
 
 // manifest returns what the validator said, as a manifest has it.
@@ -86,17 +96,18 @@ func (v *Validation) manifest() *ManifestCheck {
 	if v == nil {
 		return nil
 	}
-	return &ManifestCheck{By: "varecheck " + v.Version, Entries: v.Entries, Functions: v.FunctionsShown,
+	return &ManifestCheck{Project: v.Project, By: "varecheck " + v.Version, Entries: v.Entries, Functions: v.FunctionsShown,
 		NotShown: v.Functions - v.FunctionsShown + v.Tables - v.TablesShown, Tables: v.TablesShown, Taken: append([]string{}, v.Taken...)}
 }
 
 // made collects what a build with Options.Manifest is made of. A nil one collects
 // nothing.
 type made struct {
-	inputs *inputs
-	tools  []ManifestTool
-	kept   []string // the files that -keep left
-	root   string   // Options.ManifestRoot
+	generated []ManifestUnit
+	inputs    *inputs
+	tools     []ManifestTool
+	kept      []string // the files that -keep left
+	root      string   // Options.ManifestRoot
 }
 
 // keep notes files that the build wrote for -keep.
@@ -273,7 +284,7 @@ func below(dir, file string) (string, bool) {
 // Options.Manifest. An output that is not there is left out with
 // Options.ManifestRoot. It fails with ManifestReadFailed when one cannot be read.
 func (r *Result) Manifest(opts Options, command []string, compiler ManifestCompiler) (*Manifest, error) {
-	m := &Manifest{Checked: r.Validation.manifest(), Command: command, Inputs: r.made.inputs.files(), Modules: r.made.inputs.needed(),
+	m := &Manifest{Generated: r.made.generated, Checked: r.Validation.manifest(), Command: command, Inputs: r.made.inputs.files(), Modules: r.made.inputs.needed(),
 		Outputs: []ManifestFile{}, Target: opts.Target, Tools: r.made.tools, Compiler: compiler}
 	if m.Target == "" {
 		m.Target = runtime.GOOS + "/" + runtime.GOARCH
@@ -410,6 +421,22 @@ func (m *Manifest) Differences(now *Manifest, whole bool) []string {
 	compare("compiler", map[string]string{"": m.Compiler.SHA256}, map[string]string{"": now.Compiler.SHA256})
 	compare("tool", tools(m.Tools), tools(now.Tools))
 	compare("input", hashes(m.Inputs), hashes(now.Inputs))
+	units := func(list []ManifestUnit) (map[string]string, map[string]string) {
+		sums, flags := map[string]string{}, map[string]string{}
+		for _, u := range list {
+			sums[u.Path] = u.SHA256
+			if len(u.Flags) > 0 {
+				// NUL separates arguments unambiguously, including flags
+				// containing spaces. Report option changes independently.
+				flags[u.Path] = hashOf([]byte(strings.Join(u.Flags, "\x00")))
+			}
+		}
+		return sums, flags
+	}
+	oldFiles, oldFlags := units(m.Generated)
+	newFiles, newFlags := units(now.Generated)
+	compare("generated", oldFiles, newFiles)
+	compare("flags", oldFlags, newFlags)
 	compare("module", modules(m.Modules), modules(now.Modules))
 	compare("output", hashes(m.Outputs), hashes(now.Outputs))
 	return lines
@@ -471,3 +498,31 @@ const (
 	// no manifest.
 	TagBadManifest = "BadManifest"
 )
+
+// Normalize only the directories supplied by this build. Include paths
+// for foreign sources refer to the package of that particular input.
+func (d *cDriver) manifestUnits(jobs []cJob) []ManifestUnit {
+	flags := map[string][]string{}
+	for _, j := range jobs {
+		f := slices.Clone(j.flags)
+		for i, s := range f {
+			switch {
+			case s == prefixMap(d.work, "."):
+				f[i] = prefixMap("<work>", ".")
+			case i > 0 && f[i-1] == "-I":
+				f[i] = "<package>"
+			case strings.HasPrefix(s, "-ffile-prefix-map=") && j.unit.Include != "":
+				f[i] = prefixMap("<package>", filepath.Dir(j.unit.Path))
+			}
+		}
+		flags[j.unit.Path] = f
+	}
+	var units []ManifestUnit
+	for _, p := range slices.Sorted(maps.Keys(d.tree.files)) {
+		if p == checkedFile || p == "support/strict.list" {
+			continue
+		}
+		units = append(units, ManifestUnit{Path: p, SHA256: hashOf([]byte(d.tree.files[p])), Flags: flags[p]})
+	}
+	return units
+}
