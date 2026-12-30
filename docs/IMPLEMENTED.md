@@ -7686,3 +7686,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** 14 quick checks passed with 137 builder and two varecheck skips for other systems, GNU GCC, LLVM tools, SDKs and cross runners. Focused race tests of the CLI, builder, validator, requirements, README and offline fixture passed. Apple Clang 21, CMake 4.5.2, GNU Make 3.81 on darwin/arm64. Full validation deferred under rule 14.
 - **Proof:** `docs/implemented-proofs/68.4-standalone.txt`, read and verified.
 - **Deviations and follow-ups:** Rechecked after 427d8def and 0b9cd8ae. GNU Make 3.81 compares timestamps at second precision. The fixture leaves one second before editing and the README documents immediate rebuilds. No Linux or other cross-target offline verification here.
+
+## 69.1 Use one generation pass for compiler builds
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-69.1-c-driver
+- **Summary:** Stage the per-source inputs once, retain the same bytes and compile the units directly. Keep distinct object paths in stable link order, map adapter diagnostics, retain manifest paths and combine the stack records.
+- **Main files:** `internal/build/{build,cdriver,ctree,recipe,manifest,stackusage}.go`, `internal/cgen/project.go` and `internal/build/cdriver_test.go`.
+- **Tests:** Count emissions and compare the files seen by Clang with every retained source and header. Check two value.c objects, manifest hashes, library calls, diagnostics, stack limits and cleanup. Remove a function report to exercise failure. No ported tests.
+- **Checks:** 13 quick checks including the C generator package passed with eight inapplicable void-return cases skipped. Focused builder and requirement race tests passed. GNU GCC unavailable. Full validation deferred under rule 14.
+- **Proof:** None.
+- **Deviations and follow-ups:** The driver remains internal until 69.5. Apple Clang omits stack usage for data-only objects. Accept a missing report only after checking that the object contains no instructions. Cache checks follow in 69.3.

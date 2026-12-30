@@ -93,6 +93,9 @@ func (t *cTree) collect(opts Options, pkgs []*Package, prog *lower.Program, posi
 		return err
 	}
 	cfg := cgen.Options{Main: prog.Start != nil, Set: res.Set, CPU: opts.CPU.All(), Rules: opts.Rules, SymbolPrefix: symbolPrefix(target), Library: opts.Lib != "", Module: target.isWasm(), Sanitizer: sanitizerOf[opts.mode()]}
+	if opts.units != nil {
+		cfg.Names = opts.units.ask.cNames()
+	}
 	if target.System == systemWindows {
 		cfg.Windows, cfg.Taken = true, windowsNames
 		if opts.Lib == LibShared {
@@ -121,12 +124,27 @@ func (t *cTree) collect(opts Options, pkgs []*Package, prog *lower.Program, posi
 			unit.Kind = "foreign"
 			unit.Include = path.Dir(u.Path)
 			root := filepath.Dir(u.Foreign)
-			if err := t.local(root, unit.Include, filepath.Base(u.Foreign), u.Path); err != nil {
+			if opts.units != nil {
+				data, err := os.ReadFile(u.Foreign)
+				if err != nil {
+					return errors.NewErr(tagReadProjectFile, err).SetMetadata("file", u.Foreign)
+				}
+				if err := t.add(u.Path, string(data)); err != nil {
+					return err
+				}
+				if opts.made != nil {
+					opts.made.inputs.file(u.Foreign, data)
+				}
+				unit.Include = root
+			} else if err := t.local(root, unit.Include, filepath.Base(u.Foreign), u.Path); err != nil {
 				return err
 			}
 		} else {
 			if u.File != nil && u.Support == "" {
 				dirs[u.Package] = path.Dir(u.Path)
+			}
+			if opts.units != nil && opts.units.emitted != nil {
+				opts.units.emitted(u.Path)
 			}
 			text, spans := p.Render(u.Path, t.lines)
 			unit.Spans = spans
@@ -142,7 +160,7 @@ func (t *cTree) collect(opts Options, pkgs []*Package, prog *lower.Program, posi
 			continue
 		}
 		dir := dirs[pkg.Path]
-		if root, ok := sourceDir(pkg); ok {
+		if root, ok := sourceDir(pkg); ok && opts.units == nil {
 			dest := dir
 			if pkg.Module != "" {
 				for range strings.Count(strings.TrimPrefix(pkg.Source, pkg.Module), "/") {
@@ -158,13 +176,16 @@ func (t *cTree) collect(opts Options, pkgs []*Package, prog *lower.Program, posi
 			}
 		}
 		if pkg.Result != nil && len(pkg.Result.Pkg.Includes()) != 0 {
-			text, _ := glueFile(pkg)
+			text, lines := glueFile(pkg)
 			file := "support/adapters/" + dir + "/glue.c"
 			include := "foreign/" + dir
 			if err := t.add(file, text); err != nil {
 				return err
 			}
-			if err := t.includes(pkg.Dir, include, "", file, text); err != nil {
+			if opts.units != nil {
+				opts.units.adapters[file] = cAdapter{pkg, lines}
+				include, _ = sourceDir(pkg)
+			} else if err := t.includes(pkg.Dir, include, "", file, text); err != nil {
 				return err
 			}
 			t.units = append(t.units, cUnit{Path: file, Kind: "adapter", Include: include, Purpose: "C declarations for " + pkg.Source})
@@ -192,7 +213,7 @@ func (t *cTree) collect(opts Options, pkgs []*Package, prog *lower.Program, posi
 	for _, flag := range link {
 		// Library search directories are locations on the exporting host.
 		// Resolve the named library on the machine which builds the tree.
-		if !strings.HasPrefix(flag, "-L") {
+		if opts.units != nil || !strings.HasPrefix(flag, "-L") {
 			t.link = append(t.link, flag)
 		}
 	}
@@ -200,6 +221,24 @@ func (t *cTree) collect(opts Options, pkgs []*Package, prog *lower.Program, posi
 	t.profile = profiles(prog)
 	if target.System == systemWindows {
 		t.link = append(t.link, importFlags(prog)...)
+	}
+	if target.System == systemAndroid {
+		name := ""
+		if opts.Lib == LibShared {
+			name = "program"
+			if opts.units != nil {
+				name = strings.TrimSuffix(filepath.Base(headerOf(opts.Output)), ".h")
+			}
+			t.link = append(t.link, "-llog")
+		}
+		const file = "support/android_log.c"
+		if err := t.add(file, androidLog(name)); err != nil {
+			return err
+		}
+		t.units = append(t.units, cUnit{Path: file, Kind: "generated", Purpose: "Android log output"})
+	}
+	if opts.units != nil {
+		return t.prepareUnits(opts)
 	}
 	if opts.Lib != "" {
 		funcs := exportedFuncs(pkgs)

@@ -58,6 +58,7 @@ func (o *Options) ChooseBackend() string {
 // Options say what to build and how (SPEC §16.1).
 type Options struct {
 	project       *cTree
+	units         *cDriver
 	Dir           string        // the directory of the package main, or one source file; "." when empty
 	Output        string        // where the program is written; required
 	CC            string        // the C compiler; see FindCC
@@ -351,10 +352,10 @@ func Build(opts Options) (*Result, error) {
 	// on a vector is a loop too (SPEC §22.11).
 	lowerOpts.NoSIMD, lowerOpts.CPU, lowerOpts.Arch = opts.NoSIMD || opts.StrictC || isNative && opts.riscv64(), opts.CPU.All(), target.Processor
 	lowerOpts.TypedSlices, lowerOpts.ShortNames = opts.StrictC, opts.StrictC
-	if opts.project != nil {
+	if opts.project != nil || opts.units != nil {
 		lowerOpts.GlobalPositions = map[*lower.Global]source.Pos{}
 	}
-	lowerOpts.Debug = opts.project != nil || opts.Debug && isNative // the names and types of the variables (SPEC §25.5)
+	lowerOpts.Debug = opts.project != nil || opts.units != nil || opts.Debug && isNative // the names and types of the variables (SPEC §25.5)
 	handled := !opts.Test && (freestanding || pkgs[len(pkgs)-1].Result.Pkg.PanicHandler() != nil)
 	lowerOpts.Links, lowerOpts.Seal = rules != "" || handled || opts.asksStack() || opts.Flow != "", rules != "" && !opts.Test
 	lowerOpts.NilChecks = rules != ""
@@ -506,131 +507,147 @@ func Build(opts Options) (*Result, error) {
 		opts.Timings.start(StageWriteC)
 	}
 	mode := opts.mode()
-	crypto := mode == ModeRelease && hasCrypto(prog)
-	apart := crypto && !opts.Checked // the validator reads one file
-	texts := cgen.Options{Set: positions, CPU: opts.CPU.All(), StrictC: opts.StrictC, Checked: opts.Checked, Rules: opts.Rules, Sanitizer: sanitizerOf[mode], SymbolPrefix: symbolPrefix(target), Library: opts.Lib != "", Module: target.isWasm(), Names: ask.cNames()}
-	if isWindows {
-		texts.Taken, texts.Windows = windowsNames, true
-		if opts.Lib == LibShared {
-			for _, fn := range exportedFuncs(pkgs) {
-				texts.Shown = append(texts.Shown, fn.Export())
+	var flags, srcs []string
+	if opts.units != nil {
+		driver := opts.units
+		driver.cc, driver.work, driver.opts, driver.ask = cc, work, opts, ask
+		driver.tree = cTree{lines: true}
+		driver.adapters = map[string]cAdapter{}
+		if err := driver.tree.collect(opts, pkgs, prog, lowerOpts.GlobalPositions, added, res, target); err != nil || res.Diags.Len() > 0 {
+			return res, err
+		}
+		var done bool
+		srcs, flags, done, err = driver.compile(res, rules != "")
+		if err != nil || done {
+			return res, err
+		}
+	} else {
+		crypto := mode == ModeRelease && hasCrypto(prog)
+		apart := crypto && !opts.Checked // the validator reads one file
+		texts := cgen.Options{Set: positions, CPU: opts.CPU.All(), StrictC: opts.StrictC, Checked: opts.Checked, Rules: opts.Rules, Sanitizer: sanitizerOf[mode], SymbolPrefix: symbolPrefix(target), Library: opts.Lib != "", Module: target.isWasm(), Names: ask.cNames()}
+		if isWindows {
+			texts.Taken, texts.Windows = windowsNames, true
+			if opts.Lib == LibShared {
+				for _, fn := range exportedFuncs(pkgs) {
+					texts.Shown = append(texts.Shown, fn.Export())
+				}
 			}
 		}
-	}
-	srcs, err := writeParts(work, prog, unit, apart, texts, target)
-	if err != nil {
-		return res, err
-	}
-	if opts.Keep != "" {
-		kept, err := writeParts(opts.Keep, prog, unit, apart, texts, target)
-		if err != nil {
-			return res, err
-		}
-		opts.made.keep(kept...)
-		if opts.StrictC {
-			if err := writeSymbols(opts.Keep, prog.Renamed); err != nil {
-				return res, err
-			}
-			opts.made.keep(filepath.Join(opts.Keep, symbolsFile))
-		}
-	}
-
-	if target.System == systemAndroid {
-		files, err := opts.writeAndroidLog(work)
-		if err != nil {
-			return res, err
-		}
-		srcs = append(srcs, files...)
-	}
-
-	if opts.Checked && !opts.Stack {
-		what := "-c"
-		if isNative {
-			what, res.linkedBy = "-native", cc.Path
-		}
-		if shown, err := toCheck.validate(opts, what, srcs[0], res); err != nil || !shown {
-			return res, err
-		}
-	}
-
-	opts.Timings.start(StageCompileC)
-	if freestanding {
-		assembled, err := writeAssembly(work, append(assembly(pkgs), added.calls...), target)
-		if err != nil {
-			return res, err
-		}
-		opts.Profile = rules // the one of vare.mod too
-		if err := freestandingC(cc, mode, work, opts, srcs, assembled, crypto && !apart, ask, res); err != nil || res.Diags.Len() > 0 || opts.Stack {
-			return res, err
-		}
-		if err := ask.writeFlow(res); err != nil {
-			return res, err
-		}
-		return res, opts.finish(written)
-	}
-	cfiles, err := cFiles(pkgs)
-	if err != nil {
-		return res, err
-	}
-	linkFlags, err := linkFlags(pkgs, res.Set, hasFrameworks(target))
-	if err != nil {
-		return res, err
-	}
-
-	// What the packages use of C (SPEC §14): the headers first, since a
-	// declaration that does not fit one is a mistake of the program.
-	objects, err := buildGlue(ctx, cc, mode, work, opts.Keep, pkgs, res.Diags, opts.made)
-	if err != nil || res.Diags.Len() > 0 {
-		return res, err
-	}
-	compiled, err := opts.compileC(cc, mode, profiles(prog), work, cfiles, pkgs)
-	if err != nil {
-		return res, err
-	}
-	assembled, err := writeAssembly(work, append(assembly(pkgs), added.calls...), target)
-	if err != nil {
-		return res, err
-	}
-	compiled = append(compiled, assembled...)
-	srcs = append(append(append(srcs, objects...), compiled...), linkFlags...)
-	// What the native backend wrote has its own debug information; the C of
-	// the program beside it is the glue that the compiler wrote, which has
-	// none, and the files of the packages, which are compiled one by one.
-	flags := append(opts.ccFlags(cc, mode, opts.Debug && !isNative), prefixMap(work, "."))
-	if profiles(prog) {
-		// The handler of the profile walks the frames, each of which holds
-		// the address of the frame of its caller (SPEC §25.6).
-		flags = append(flags, framePointerFlag)
-	}
-	if isWindows {
-		flags = windowsFlags(cc, flags)
-		srcs = append(srcs, importFlags(prog)...)
-	}
-	if opts.CPU != 0 && !target.isWasm() {
-		object, err := compileCheck(ctx, cc, work, opts.Keep, flags, opts.CPU)
+		srcs, err = writeParts(work, prog, unit, apart, texts, target)
 		if err != nil {
 			return res, err
 		}
 		if opts.Keep != "" {
-			opts.made.keep(filepath.Join(opts.Keep, checkFile))
+			kept, err := writeParts(opts.Keep, prog, unit, apart, texts, target)
+			if err != nil {
+				return res, err
+			}
+			opts.made.keep(kept...)
+			if opts.StrictC {
+				if err := writeSymbols(opts.Keep, prog.Renamed); err != nil {
+					return res, err
+				}
+				opts.made.keep(filepath.Join(opts.Keep, symbolsFile))
+			}
 		}
-		srcs = append(srcs, object)
-		flags = append(flags, cpuFlags(opts.CPU, target.Processor, hasFrameworks(target))...)
-	}
-	if rules != "" || opts.asksStack() {
-		flags = append(flags, stackFlags(cc, bindFlag(target))...)
-	}
-	if crypto && !apart {
-		flags = cryptoFlags(flags)
-	}
-	if !isNative {
-		var done bool
-		if srcs, done, err = ask.throughC(cc, work, flags, srcs, res); err != nil || done {
+
+		if target.System == systemAndroid {
+			files, err := opts.writeAndroidLog(work)
+			if err != nil {
+				return res, err
+			}
+			srcs = append(srcs, files...)
+		}
+
+		if opts.Checked && !opts.Stack {
+			what := "-c"
+			if isNative {
+				what, res.linkedBy = "-native", cc.Path
+			}
+			if shown, err := toCheck.validate(opts, what, srcs[0], res); err != nil || !shown {
+				return res, err
+			}
+		}
+
+		opts.Timings.start(StageCompileC)
+		if freestanding {
+			assembled, err := writeAssembly(work, append(assembly(pkgs), added.calls...), target)
+			if err != nil {
+				return res, err
+			}
+			opts.Profile = rules // the one of vare.mod too
+			if err := freestandingC(cc, mode, work, opts, srcs, assembled, crypto && !apart, ask, res); err != nil || res.Diags.Len() > 0 || opts.Stack {
+				return res, err
+			}
+			if err := ask.writeFlow(res); err != nil {
+				return res, err
+			}
+			return res, opts.finish(written)
+		}
+		cfiles, err := cFiles(pkgs)
+		if err != nil {
 			return res, err
 		}
-	}
-	if srcs, err = compileCrypto(ctx, cc, work, flags, srcs); err != nil {
-		return res, err
+		linkFlags, err := linkFlags(pkgs, res.Set, hasFrameworks(target))
+		if err != nil {
+			return res, err
+		}
+
+		// What the packages use of C (SPEC §14): the headers first, since a
+		// declaration that does not fit one is a mistake of the program.
+		objects, err := buildGlue(ctx, cc, mode, work, opts.Keep, pkgs, res.Diags, opts.made)
+		if err != nil || res.Diags.Len() > 0 {
+			return res, err
+		}
+		compiled, err := opts.compileC(cc, mode, profiles(prog), work, cfiles, pkgs)
+		if err != nil {
+			return res, err
+		}
+		assembled, err := writeAssembly(work, append(assembly(pkgs), added.calls...), target)
+		if err != nil {
+			return res, err
+		}
+		compiled = append(compiled, assembled...)
+		srcs = append(append(append(srcs, objects...), compiled...), linkFlags...)
+		// What the native backend wrote has its own debug information; the C of
+		// the program beside it is the glue that the compiler wrote, which has
+		// none, and the files of the packages, which are compiled one by one.
+		flags = append(opts.ccFlags(cc, mode, opts.Debug && !isNative), prefixMap(work, "."))
+		if profiles(prog) {
+			// The handler of the profile walks the frames, each of which holds
+			// the address of the frame of its caller (SPEC §25.6).
+			flags = append(flags, framePointerFlag)
+		}
+		if isWindows {
+			flags = windowsFlags(cc, flags)
+			srcs = append(srcs, importFlags(prog)...)
+		}
+		if opts.CPU != 0 && !target.isWasm() {
+			object, err := compileCheck(ctx, cc, work, opts.Keep, flags, opts.CPU)
+			if err != nil {
+				return res, err
+			}
+			if opts.Keep != "" {
+				opts.made.keep(filepath.Join(opts.Keep, checkFile))
+			}
+			srcs = append(srcs, object)
+			flags = append(flags, cpuFlags(opts.CPU, target.Processor, hasFrameworks(target))...)
+		}
+		if rules != "" || opts.asksStack() {
+			flags = append(flags, stackFlags(cc, bindFlag(target))...)
+		}
+		if crypto && !apart {
+			flags = cryptoFlags(flags)
+		}
+		if !isNative {
+			var done bool
+			if srcs, done, err = ask.throughC(cc, work, flags, srcs, res); err != nil || done {
+				return res, err
+			}
+		}
+		if srcs, err = compileCrypto(ctx, cc, work, flags, srcs); err != nil {
+			return res, err
+		}
 	}
 	var symbols macSymbols
 	var beside []besideFile

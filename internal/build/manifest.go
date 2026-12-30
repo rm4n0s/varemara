@@ -295,8 +295,8 @@ func (r *Result) Manifest(opts Options, command []string, compiler ManifestCompi
 			return nil, errors.NewErr(TagManifestReadFailed, err).SetMetadata("file", name)
 		}
 		shown := r.Named(name)
-		if dir := filepath.Clean(opts.Keep); opts.Keep != "" && filepath.Dir(name) == dir {
-			shown = path.Join(r.Named(dir), filepath.Base(name))
+		if rel, ok := below(opts.Keep, name); opts.Keep != "" && ok && name != opts.Output {
+			shown = path.Join(r.Named(opts.Keep), rel)
 		}
 		m.Outputs = append(m.Outputs, ManifestFile{Path: shown, SHA256: hashOf(content)})
 	}

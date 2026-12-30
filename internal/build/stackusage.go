@@ -121,9 +121,13 @@ func (a *stackAsk) throughC(cc Compiler, work string, flags, srcs []string, res 
 			return nil, false, err
 		}
 	}
+	return srcs, a.reportC(cc, used, flags, res), nil
+}
+
+func (a *stackAsk) reportC(cc Compiler, used map[string]stackUse, flags []string, res *Result) bool {
 	frames := a.cFrames(used)
 	frames.From = "as the C compiler reports them: " + ccVersion(cc) + ", with " + strings.Join(withoutPaths(flags), " ")
-	return srcs, a.done(profile.Stack(a.program, frames), res), nil
+	return a.done(profile.Stack(a.program, frames), res)
 }
 
 // A stackUse is what the file of a C compiler says of one function.

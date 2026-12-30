@@ -1,0 +1,267 @@
+package build
+
+import (
+	"bytes"
+	"context"
+	"debug/elf"
+	"debug/macho"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/source"
+)
+
+// A cDriver builds one lowered program directly from its source inventory.
+// Everything in the work directory is private to this build. The optional
+// retained directory is never used for include resolution or compilation.
+type cDriver struct {
+	tree     cTree
+	opts     Options
+	cc       Compiler
+	work     string
+	ask      *stackAsk
+	adapters map[string]cAdapter
+	emitted  func(string)
+}
+
+type cAdapter struct {
+	pkg   *Package
+	lines map[int]source.Pos
+}
+
+type cJob struct {
+	unit   cUnit
+	flags  []string
+	object string
+}
+
+func (d *cDriver) stage() error {
+	for _, file := range slices.Sorted(maps.Keys(d.tree.files)) {
+		if err := goOn(d.opts.context()); err != nil {
+			return err
+		}
+		input := []byte(d.tree.files[file])
+		name := filepath.Join(d.work, file)
+		if err := os.MkdirAll(filepath.Dir(name), 0700); err != nil {
+			return errors.NewErr(TagWorkDirFailed, err)
+		}
+		if err := os.WriteFile(name, input, 0600); err != nil {
+			return errors.NewErr(TagCWriteFailed, err)
+		}
+		if d.opts.Keep != "" {
+			name = filepath.Join(d.opts.Keep, file)
+			if err := os.MkdirAll(filepath.Dir(name), 0755); err != nil {
+				return errors.NewErr(TagCWriteFailed, err)
+			}
+			if err := writeText(TagCWriteFailed, name, input); err != nil {
+				return err
+			}
+			d.opts.made.keep(name)
+		}
+	}
+	return nil
+}
+
+// jobs keeps the spellings stable across moves. A source foo.c becomes
+// objects/.../foo.c.o, distinct from foo.s and every other package's foo.c.
+func (d *cDriver) jobs(profile bool) ([]cJob, []string, error) {
+	o, cc := d.opts, d.cc
+	mode := o.mode()
+	link := o.ccFlags(cc, mode, o.Debug)
+	if d.tree.target.System == systemWindows {
+		link = windowsFlags(cc, link)
+	}
+	stack := o.asksStack()
+	var frames []string
+	if stack || profile {
+		frames = stackFlags(cc, "")
+		if flag := bindFlag(d.tree.target); flag != "" {
+			link = append(link, flag)
+		}
+	}
+	if stack {
+		if !takesFlag(cc, stackUsageFlag) {
+			return nil, nil, errors.New(TagNoStackUsage, "the C compiler does not support "+stackUsageFlag, "cc", cc.Path)
+		}
+		frames = append(frames, stackUsageFlag)
+	}
+	var sanitize []string
+	if o.Sanitize || o.Threads {
+		sanitize = sanitizers(cc, mode)
+	}
+	var jobs []cJob
+	for _, u := range d.tree.units {
+		job := cJob{unit: u, object: filepath.Join(d.work, "objects", u.Path+".o")}
+		if err := os.MkdirAll(filepath.Dir(job.object), 0700); err != nil {
+			return nil, nil, errors.NewErr(TagWorkDirFailed, err)
+		}
+		flags := slices.Clone(u.Flags)
+		if u.Kind != "assembly" {
+			flags = append(flags, frames...)
+			if len(sanitize) > 0 {
+				flags = without(without(flags, "-O0"), "-g")
+				if u.Kind == "generated" || u.Kind == "baseline" {
+					flags = append(flags, "-O1")
+					if slices.Contains(link, noTrappingMath) {
+						flags = append(flags, noTrappingMath)
+					}
+				}
+				flags = append(flags, sanitize...)
+			}
+			if u.Include != "" {
+				dir, err := filepath.Abs(u.Include)
+				if err != nil {
+					return nil, nil, errors.NewErr(TagWorkDirFailed, err)
+				}
+				flags = append(flags, "-I", dir, prefixMap(dir, filepath.Dir(u.Path)))
+			}
+			if u.Kind != "foreign" && u.Kind != "adapter" {
+				flags = append(flags, "-I.")
+			}
+			flags = append(flags, prefixMap(d.work, "."))
+			if o.made != nil {
+				flags = append(flags, listHeaders(job.object)...)
+			}
+		}
+		job.flags = flags
+		jobs = append(jobs, job)
+	}
+	return jobs, link, nil
+}
+
+func (d *cDriver) compile(res *Result, profile bool) ([]string, []string, bool, error) {
+	if err := d.stage(); err != nil {
+		return nil, nil, false, err
+	}
+	d.opts.Timings.start(StageCompileC)
+	jobs, flags, err := d.jobs(profile)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	ctx := d.opts.context()
+	// Diagnose a bad header at its original directive before building the
+	// program. Both the line map and the adapter came from the same emission.
+	for _, j := range jobs {
+		if j.unit.Kind == "adapter" {
+			if err := d.run(ctx, j, res.Diags); err != nil {
+				return nil, nil, false, err
+			}
+			if res.Diags.Len() > 0 {
+				continue
+			}
+			pkg := d.adapters[j.unit.Path].pkg
+			var include []string
+			if j.unit.Include != "" {
+				dir, err := filepath.Abs(j.unit.Include)
+				if err != nil {
+					return nil, nil, false, errors.NewErr(TagWorkDirFailed, err)
+				}
+				include = []string{"-I", dir}
+			}
+			if err := checkVariadic(ctx, d.cc, include, j.object+".variadic.c", pkg, res.Diags); err != nil {
+				return nil, nil, false, err
+			}
+		}
+	}
+	if res.Diags.Len() > 0 {
+		return nil, nil, true, nil
+	}
+	for _, j := range jobs {
+		if j.unit.Kind != "adapter" {
+			if err := d.run(ctx, j, nil); err != nil {
+				return nil, nil, false, err
+			}
+		}
+	}
+	return d.objects(jobs, flags, res)
+}
+
+func (d *cDriver) run(ctx context.Context, j cJob, diags *source.Diagnostics) error {
+	if err := goOn(ctx); err != nil {
+		return err
+	}
+	cmd := d.cc.tool(ctx, append(slices.Clone(j.flags), "-c", "-o", j.object, "./"+j.unit.Path)...)
+	cmd.Dir = d.work
+	cmd.Env = append(ccEnv(cmd, d.work), "LC_ALL=C")
+	output, err := toolSaid(ctx, cmd)
+	if stopped := goOn(ctx); stopped != nil {
+		return stopped
+	}
+	if err != nil {
+		if a, ok := d.adapters[j.unit.Path]; ok && glueDiagnostics(output, filepath.Base(j.unit.Path), a.lines, a.pkg, diags) {
+			return nil
+		}
+		if len(output) > maxCCOutput {
+			output = output[:maxCCOutput] + "\n[cut]"
+		}
+		return errors.NewErr(TagCCFailed, err).SetMetadata("cc", d.cc.Path, "file", j.unit.Path, "output", output)
+	}
+	if info, err := os.Stat(j.object); err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+		return errors.New(TagCCFailed, "the C compiler produced no object", "cc", d.cc.Path, "file", j.unit.Path)
+	}
+	return nil
+}
+
+func (d *cDriver) objects(jobs []cJob, flags []string, res *Result) ([]string, []string, bool, error) {
+	var objects []string
+	stack := d.opts.asksStack()
+	clang := stack && isClang(d.cc)
+	used := map[string]stackUse{}
+	for _, j := range jobs {
+		objects = append(objects, j.object)
+		if j.unit.Kind == "assembly" {
+			continue
+		}
+		if err := d.opts.made.headers(j.object, d.work, d.work); err != nil {
+			return nil, nil, false, err
+		}
+		if stack {
+			text, err := os.ReadFile(strings.TrimSuffix(j.object, ".o") + ".su")
+			if os.IsNotExist(err) && clang && noMachineCode(j.object) {
+				continue
+			}
+			if err != nil {
+				return nil, nil, false, errors.NewErr(TagStackUsageUnread, err).SetMetadata("cc", d.cc.Path, "file", j.unit.Path)
+			}
+			if err := readStackUsage(text, clang, used); err != nil {
+				return nil, nil, false, err
+			}
+		}
+	}
+	if stack && d.ask.reportC(d.cc, used, flags, res) {
+		return nil, nil, true, nil
+	}
+	return append(objects, d.tree.link...), flags, false, nil
+}
+
+// Clang emits no .su for a translation unit without code. Accept that
+// absence only if the actual object contains no instructions.
+func noMachineCode(file string) bool {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return false
+	}
+	if f, err := macho.NewFile(bytes.NewReader(data)); err == nil {
+		for _, s := range f.Sections {
+			// S_ATTR_PURE_INSTRUCTIONS and S_ATTR_SOME_INSTRUCTIONS.
+			if s.Size != 0 && (s.Name == "__text" || s.Flags&0x80000400 != 0) {
+				return false
+			}
+		}
+		return f.Type == macho.TypeObj
+	}
+	if f, err := elf.NewFile(bytes.NewReader(data)); err == nil {
+		for _, s := range f.Sections {
+			if s.Size != 0 && s.Flags&elf.SHF_EXECINSTR != 0 {
+				return false
+			}
+		}
+		return f.Type == elf.ET_REL
+	}
+	return false
+}

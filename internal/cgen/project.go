@@ -119,6 +119,7 @@ func Plan(prog *lower.Program, units []Unit, positions map[*lower.Global]source.
 	g := p.g
 	g.project = p
 	g.collect()
+	g.namesOf(opts.Names)
 	for _, d := range defs {
 		for _, ref := range g.names[d.symbol] {
 			switch ref.(type) {

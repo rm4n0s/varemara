@@ -72,13 +72,24 @@ func (t *cTree) policy(o Options, u cUnit) (flags, optional []string) {
 	return flags, optional
 }
 
-func (t *cTree) recipe(o Options) error {
+func (t *cTree) prepareUnits(o Options) error {
 	if o.CPU != 0 {
 		const file = "support/cpu.c"
 		if err := t.add(file, cgen.CPUCheck(o.CPU)); err != nil {
 			return err
 		}
 		t.units = append(t.units, cUnit{Path: file, Kind: "baseline", Purpose: "check required processor features before startup"})
+	}
+	slices.SortFunc(t.units, func(a, b cUnit) int { return strings.Compare(a.Path, b.Path) })
+	for i, u := range t.units {
+		t.units[i].Flags, t.units[i].Optional = t.policy(o, u)
+	}
+	return nil
+}
+
+func (t *cTree) recipe(o Options) error {
+	if err := t.prepareUnits(o); err != nil {
+		return err
 	}
 	if o.Lib != "" {
 		if err := t.add("include/program.h", strings.Replace(t.libraryHeader, " Do not edit.", "", 1)); err != nil {
@@ -87,10 +98,6 @@ func (t *cTree) recipe(o Options) error {
 		if err := t.add("support/exports.txt", t.exports); err != nil {
 			return err
 		}
-	}
-	slices.SortFunc(t.units, func(a, b cUnit) int { return strings.Compare(a.Path, b.Path) })
-	for i, u := range t.units {
-		t.units[i].Flags, t.units[i].Optional = t.policy(o, u)
 	}
 	if !slices.Contains(t.link, "-lm") && t.target.System != systemWindows {
 		t.link = append(t.link, "-lm")
