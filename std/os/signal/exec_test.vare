@@ -24,12 +24,24 @@ type signalState struct {
 	blocked, caught, ignored uint64
 }
 
+func childSignals(t *testing.T) signalState {
+	cmd := exec.Command(askSignals[0], askSignals[1:]...)
+	defer cmd.Free()
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("%s: %s", askSignals[0], err.Message)
+	}
+	defer free(out)
+	return signalsOf(t, strings.FromBytes(out, context.temp))
+}
+
 // covers: VR-3195
 func TestSignalsOfAStartedProgram(t *testing.T) {
 	if testsys.IOS {
 		t.Log("skipped: iOS cannot start a second program")
 		return
 	}
+	wantCaught := childHandlers(t)
 	c := newChan(4)
 	defer c.Free()
 	Notify(c, os.SIGUSR1, os.SIGTERM)
@@ -39,19 +51,12 @@ func TestSignalsOfAStartedProgram(t *testing.T) {
 
 	self := ownSignals(t)
 
-	cmd := exec.Command(askSignals[0], askSignals[1:]...)
-	defer cmd.Free()
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("%s: %s", askSignals[0], err.Message)
-	}
-	defer free(out)
-	theirs := signalsOf(t, strings.FromBytes(out, context.temp))
+	theirs := childSignals(t)
 	if theirs.blocked != self.blocked {
 		t.Errorf("the program has the mask %x, want the one of the thread, %x", theirs.blocked, self.blocked)
 	}
-	if theirs.caught != 0 {
-		t.Errorf("the program catches %x, want nothing", theirs.caught)
+	if theirs.caught != wantCaught {
+		t.Errorf("the program catches %x, want %x", theirs.caught, wantCaught)
 	}
 	// (The test may have been started with others.)
 	if theirs.ignored>>uint(os.SIGUSR2-1)&1 == 0 {

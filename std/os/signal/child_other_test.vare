@@ -1,0 +1,7 @@
+//vare:build unix && !android
+
+package signal
+
+import "testing"
+
+func childHandlers(t *testing.T) uint64 { return 0 }

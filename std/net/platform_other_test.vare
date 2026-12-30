@@ -7,3 +7,5 @@ import "testing"
 // noUnixSockets reports whether a program can make no Unix socket with a name in the
 // file system: platform_android_test.vare has the system where that is so.
 func noUnixSockets(t *testing.T) bool { return false }
+
+func socketName(dir, name string) string { return in(dir, name) }

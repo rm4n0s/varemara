@@ -52,7 +52,7 @@ func exists(name string) bool {
 func TestAcceptClosedUnixPeer(t *testing.T) {
 	dir := testDir(t)
 	defer removeDir(dir)
-	addr := UnixAddr{Name: in(dir, "s"), Net: "unix"}
+	addr := UnixAddr{Name: socketName(dir, "s"), Net: "unix"}
 	l, err := ListenUnix("unix", &addr)
 	check(t, "ListenUnix", err)
 	defer l.Free()

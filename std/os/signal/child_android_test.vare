@@ -1,0 +1,16 @@
+package signal
+
+import (
+	"os"
+	"testing"
+)
+
+// Android's cat installs its own handlers. Measure them before Notify
+// and check that none masks either handler the test asks to reset.
+func childHandlers(t *testing.T) uint64 {
+	caught := childSignals(t).caught
+	if caught&(1<<uint(os.SIGUSR1-1)|1<<uint(os.SIGTERM-1)) != 0 {
+		t.Fatalf("cat handles a signal under test: %x", caught)
+	}
+	return caught
+}

@@ -7928,3 +7928,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 12 quick checks passed. Focused race checks passed for the program list and both validators on hello, closures and the kernel. The affected plan selected 991 checks.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Preserve the first candidate's logs and repeat full validation on the corrected candidate.
+
+## M71 fix: Exercise Android sockets, signals and profiling on the device
+
+- **Date:** 2026-12-30
+- **Branch:** fix/m71-android-test-host
+- **Summary:** Use abstract sockets for two Android tests that need a named socket. Measure the handlers installed by Android cat before registering handlers in the parent and check that neither signal under test is already caught. Distinguish frame reads under Android translation from QEMU.
+- **Main files:** `std/net/{dnsclient,platform_android,platform_other,unixsock}_test.vare`, `std/os/signal/{child_android,child_other,exec}_test.vare` and `std/runtime/signals_test.vare`.
+- **Tests:** The two socket tests failed to bind in the filesystem. The child process test expected an empty handler mask, and the two runtime tests expected a missing system call on Android translation. Zero ported cases.
+- **Checks:** All seven selected Android package variants passed, as did 15 on Apple silicon. All 16 quick checks passed on both remote hosts, with the Linux open-file limit raised to 8,192 after TestGetwdLongPath failed at 1,024. The Mac passed the 13 affected checks with iPhone execution omitted. Local Firejail could not exercise Process.Signal.Permission. The first run also failed the two separate sequential consistency tests under Android ARM64 translation. An independent C program reproduced the ordering failure. Keep native ARM64 device verification open as requested.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Preserve the first candidate's logs and repeat full validation on the corrected candidate.

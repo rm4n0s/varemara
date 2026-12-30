@@ -15,6 +15,11 @@ func noUnixSockets(t *testing.T) bool {
 	return true
 }
 
+// socketName gives the test a private abstract socket on Android.
+func socketName(dir, name string) string {
+	return strings.Concat(context.temp, "@", in(dir, name))
+}
+
 // TestUnixAbstract is not in Go, whose tests leave every Unix socket out on Android: a
 // name that is not in the file system, with an "@" in front, may be used there, and
 // that is how programs of Android talk to each other.
@@ -23,7 +28,7 @@ func TestUnixAbstract(t *testing.T) {
 	defer tree.Free() // first, so that it runs last
 	dir := testDir(t)
 	defer removeDir(dir)
-	name := strings.Concat(context.temp, "@", in(dir, "s"))
+	name := socketName(dir, "s")
 	context.fate = tree
 
 	at := UnixAddr{name, "unix"}

@@ -19,11 +19,11 @@ import (
 // there with another read.
 func emulated() bool { return os.Getenv("VAREMARA_EMULATOR") != "" }
 
-// startProfile starts a profile and reports whether it runs. In an emulator it does not,
-// and says why.
+// QEMU lacks process_vm_readv. Android's translator can read frames
+// through the Android C library, so a valid profile must start there.
 func startProfile(t *testing.T) bool {
 	want := 0
-	if emulated() && !profileReadsFramesInEmulator {
+	if emulated() && os.Getenv("VAREMARA_EMULATOR") != "android-translator" && !profileReadsFramesInEmulator {
 		want = runtime.ProfileNoSyscall
 	}
 	e := runtime.ProfileStart(1, unsafe.FuncAddr(handler), 4096)

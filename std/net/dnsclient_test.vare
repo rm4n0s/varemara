@@ -1957,7 +1957,7 @@ func TestRoutesOfEveryAddress(t *testing.T) {
 	long := strings.Repeat("x", 200, context.temp)
 	dir := testDir(t)
 	defer removeDir(dir)
-	stale := in(dir, "s")
+	stale := socketName(dir, "s")
 	listener, err := ListenUnix("unix", &UnixAddr{stale, "unix"})
 	check(t, "ListenUnix", err)
 	listener.SetUnlinkOnClose(false)
