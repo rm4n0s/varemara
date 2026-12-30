@@ -1,0 +1,16 @@
+package shared
+
+type Item struct{ Count int }
+
+var Current = Item{Count: 1}
+
+func Identity[T any](x T) T { return x }
+
+func (p *Item) Add(n int) { p.Count += n }
+
+func init() {
+	Current.Add(2)
+	println("shared", Current.Count)
+}
+
+func unused() {}

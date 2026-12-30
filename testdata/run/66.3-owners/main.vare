@@ -1,0 +1,21 @@
+// One generic instance reached from two packages and one shared global.
+// covers: VR-0474 VR-0476
+package main
+
+import (
+	"example.org/owners/other"
+	"example.org/owners/shared"
+	"reflect"
+)
+
+func init() {
+	println("main", ptr.Count)
+}
+
+func main() {
+	x := shared.Identity(&shared.Current)
+	n := 4
+	add := func() { x.Add(n) }
+	add()
+	println(x == other.Get(), ptr.Count, reflect.TypeOf(*x).Name())
+}

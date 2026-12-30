@@ -7521,3 +7521,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** 13 quick checks passed after correcting a lint finding. Focused race tests for the loader, dependencies, foreign C, project paths and requirement trace passed after replacing an iterator that added an error route frame. No full validation under rule 14.
 - **Proof:** None.
 - **Deviations and follow-ups:** This is the internal plan. Step 67.4 exercises the files it produces. No default build path changes.
+
+## 66.3 Assign each definition to one file
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-66.3-c-ownership
+- **Summary:** Record the declaration positions of source globals on request. Plan ownership and cross-file uses of lowered symbols, with separate runtime tables, generated helpers and a test driver. Keep the lowered startup sequence unchanged.
+- **Main files:** `internal/lower/lower.go`, `internal/build/`, `internal/cgen/` and `testdata/run/66.3-owners/`.
+- **Tests:** Check ownership under reversed discovery, shared generic instances, globals, methods, function literals, reflection, initialization, dead code, exported names and failure routes. No library cases ported.
+- **Checks:** 16 quick checks passed including native, Clang and sanitized Clang on the new fixture. Optimized Apple Clang output matched. Focused race tests in build, cgen, lower and reqtrace passed. The affected plan expanded to 1,037 checks. GNU GCC unavailable, full validation deferred under rule 14.
+- **Proof:** None.
+- **Deviations and follow-ups:** The planner remains internal until the project writer is exercised in 67.4. Checked-mode serialization is scheduled for M71.

@@ -29,6 +29,10 @@ type Package struct {
 
 // Options change what the lowering writes.
 type Options struct {
+	// GlobalPositions, when supplied, receives the declaration positions of
+	// source variables. Compiler-owned tables have no source declaration.
+	GlobalPositions map[*Global]source.Pos
+
 	// DarwinThreads uses the Apple pthread entry in the runtime instead
 	// of threads.c when the compiler writes the executable.
 	DarwinThreads bool
@@ -708,6 +712,9 @@ func (l *lowerer) declareGlobals(pkg Package) error {
 						return err
 					}
 					l.globals[obj] = g
+					if l.opts.GlobalPositions != nil {
+						l.opts.GlobalPositions[g] = name.Pos()
+					}
 					if obj.Extern() != "" {
 						g.Extern = GlueVar(pkg.Path, obj.Name())
 						g.ReadOnly = true

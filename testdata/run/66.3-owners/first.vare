@@ -1,0 +1,10 @@
+package main
+
+import "example.org/owners/shared"
+
+var ptr = &shared.Current
+
+func init() {
+	ptr.Add(5)
+	println("first", ptr.Count)
+}

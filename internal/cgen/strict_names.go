@@ -15,7 +15,7 @@ import (
 // note says that the function or variable being visited names s: a
 // *lower.Func, a *lower.Global or a *lower.Data.
 func (g *generator) note(s any) {
-	if g.strict {
+	if g.strict || g.project != nil {
 		g.names[g.user] = append(g.names[g.user], s)
 	}
 }

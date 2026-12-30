@@ -31,7 +31,7 @@ func TestCProjectSources(t *testing.T) {
 		want  string
 	}{
 		{"app", false, nil, "foreign/main/app.c main/app.c main/lib/app.c main/only_darwin.c main/types.c"},
-		{"test", true, []string{"special"}, "foreign/main/app.c main/app.c main/lib/app.c main/only_darwin.c main/outer_test.c main/special.c main/types.c main/x_test.c"},
+		{"test", true, []string{"special"}, "foreign/main/app.c main/app.c main/lib/app.c main/only_darwin.c main/outer_test.c main/special.c main/types.c main/x_test.c support/test.c"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var first []string
@@ -58,9 +58,7 @@ func TestCProjectSources(t *testing.T) {
 				var own, all []string
 				n := 1 // app.c
 				for _, p := range pkgs {
-					if !p.testMain {
-						n += len(p.Files)
-					}
+					n += len(p.Files)
 				}
 				if len(units) != n {
 					t.Errorf("%d units for %d files", len(units), n)

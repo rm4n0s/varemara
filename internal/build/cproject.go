@@ -17,6 +17,7 @@ func CProjectSources(pkgs []*Package, set *source.Set) ([]cgen.Unit, error) {
 	var units []cgen.Unit
 	for _, p := range pkgs {
 		if p.testMain {
+			units = append(units, cgen.Unit{Package: p.Path, File: set.File(p.Files[0].FileStart), Path: "support/test.c", Support: "test driver"})
 			continue
 		}
 		prefix := "main"

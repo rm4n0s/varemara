@@ -1,0 +1,167 @@
+package cgen
+
+import (
+	"io"
+	"slices"
+	"strings"
+
+	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/lower"
+	"github.com/rm4n0s/varemara/internal/source"
+)
+
+const (
+	entryUnit    = "support/entry.c"
+	metadataUnit = "support/metadata.c"
+	helpersUnit  = "support/helpers.c"
+)
+
+// Project is the definition and reference inventory for separate C compilation.
+// All lookups use lowered identities. C spelling alone cannot distinguish
+// aliases, generic instances or two declarations of the same external name.
+type Project struct {
+	Units    []Unit
+	g        *generator
+	owners   map[any]string
+	uses     map[string]map[any]bool
+	external map[any]bool
+}
+
+// Owner returns the defining translation unit for a lowered function, global
+// or block of constant data. An external declaration has no project definition.
+func (p *Project) Owner(symbol any) string { return p.owners[symbol] }
+
+// Plan assigns the lowered program to source units, leaving the initialization
+// sequence in runtime.runMain intact. positions comes from lower.Options.GlobalPositions.
+func Plan(prog *lower.Program, units []Unit, positions map[*lower.Global]source.Pos, opts Options) (*Project, error) {
+	p := &Project{
+		Units:    slices.Clone(units),
+		g:        newGenerator(io.Discard, prog, opts),
+		owners:   make(map[any]string),
+		uses:     make(map[string]map[any]bool),
+		external: make(map[any]bool),
+	}
+	byFile := map[int]string{}
+	for _, unit := range units {
+		if unit.File != nil {
+			byFile[unit.File.Base()] = unit.Path
+		}
+	}
+	home := func(pos source.Pos, fallback string) string {
+		if !pos.IsValid() {
+			return fallback
+		}
+		if opts.Set != nil {
+			if f := opts.Set.File(pos); f != nil {
+				return byFile[f.Base()]
+			}
+		}
+		return ""
+	}
+	// Program order, rather than iteration over a map, determines which
+	// invalid reference is diagnosed first.
+	type definition struct {
+		symbol     any
+		name, file string
+		foreign    bool
+	}
+	var defs []definition
+	for _, d := range prog.Data {
+		defs = append(defs, definition{d, d.Symbol, metadataUnit, false})
+	}
+	for _, v := range prog.Globals {
+		defs = append(defs, definition{v, v.Symbol, home(positions[v], metadataUnit), v.Extern != ""})
+		if isNamed(v) {
+			p.external[v] = true
+		}
+	}
+	for _, f := range prog.Funcs {
+		defs = append(defs, definition{f, f.Symbol, home(f.Pos, helpersUnit), !f.HasBody})
+		if f.Export != "" {
+			p.external[f] = true
+		}
+	}
+	symbols := map[string]bool{}
+	for _, d := range defs {
+		if symbols[d.name] {
+			return nil, errors.New(tagRepeatedDefinition, "duplicate lowered symbol", "symbol", d.name)
+		}
+		symbols[d.name] = true
+		if d.foreign {
+			p.external[d.symbol] = true
+			continue
+		}
+		if d.file == "" {
+			return nil, errors.New(tagMissingDefinitionFile, "no C unit owns the declaration", "symbol", d.name)
+		}
+		p.owners[d.symbol] = d.file
+	}
+
+	// Reuse the C writer's expression walk, including references in static
+	// data, address-taken functions and checks introduced by lowering.
+	g := p.g
+	g.project = p
+	g.collect()
+	for _, d := range defs {
+		for _, ref := range g.names[d.symbol] {
+			switch ref.(type) {
+			case readGlobal:
+				continue
+			case panics:
+				if prog.Check == nil {
+					continue
+				}
+				ref = prog.Check
+			}
+			if _, ok := g.symbols[ref]; !ok {
+				return nil, errors.New(tagMissingReference, "C unit refers to an absent symbol", "from", d.name)
+			}
+			p.use(d.file, ref)
+		}
+	}
+	for _, f := range prog.Inits {
+		if p.owners[f] == "" {
+			return nil, errors.New(tagMissingInitializer, "initializer has no definition", "symbol", f.Symbol)
+		}
+	}
+	for _, f := range []*lower.Func{prog.Start, prog.Thread, prog.AsanReport} {
+		if f == nil {
+			continue
+		}
+		if p.owners[f] == "" {
+			return nil, errors.New(tagMissingEntry, "runtime entry has no definition", "symbol", f.Symbol)
+		}
+		p.use(entryUnit, f)
+	}
+	support := map[string]string{entryUnit: "entry points", metadataUnit: "shared constants and runtime tables", helpersUnit: "generated functions"}
+	used := map[string]bool{entryUnit: opts.Main || len(prog.CallShapes) > 0}
+	for _, file := range p.owners {
+		used[file] = true
+	}
+	for file, purpose := range support {
+		if used[file] {
+			p.Units = append(p.Units, Unit{Path: file, Support: purpose})
+		}
+	}
+	slices.SortFunc(p.Units, func(a, b Unit) int { return strings.Compare(a.Path, b.Path) })
+	return p, nil
+}
+
+func (p *Project) use(file string, symbol any) {
+	if p.uses[file] == nil {
+		p.uses[file] = map[any]bool{}
+	}
+	p.uses[file][symbol] = true
+	if p.owners[symbol] != file {
+		p.external[symbol] = true
+	}
+}
+
+const (
+	tagRepeatedDefinition    = "RepeatedDefinition"
+	tagMissingDefinitionFile = "MissingDefinitionFile"
+	tagMissingReference      = "MissingReference"
+	tagMissingInitializer    = "MissingInitializer"
+	tagMissingEntry          = "MissingEntry"
+)

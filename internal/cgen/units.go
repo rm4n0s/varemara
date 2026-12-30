@@ -16,6 +16,7 @@ type Unit struct {
 	Package string
 	File    *source.File
 	Foreign string
+	Support string // purpose for a compiler-synthesized unit
 	Source  string // original module-relative identity
 	Path    string // portable C destination
 }

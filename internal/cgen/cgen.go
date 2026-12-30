@@ -199,6 +199,20 @@ func Generate(w io.Writer, p *lower.Program, opts Options) error {
 	if opts.Main && p.Start == nil {
 		return errors.New(TagNoStart, "the program has no package runtime: nothing can start it")
 	}
+	g := newGenerator(w, p, opts)
+	g.collect()
+	g.file()
+	g.namesOf(opts.Names)
+	if err := g.w.Flush(); err != nil {
+		return errors.NewErr(TagCWriteFailed, err)
+	}
+	if g.missing != "" {
+		return errors.New(TagNoShape, "the checked mode of the C backend has no shape for a part of this program", "function", g.missingIn, "construct", g.missing)
+	}
+	return nil
+}
+
+func newGenerator(w io.Writer, p *lower.Program, opts Options) *generator {
 	g := &generator{
 		w:         bufio.NewWriter(w),
 		prog:      p,
@@ -235,19 +249,11 @@ func Generate(w io.Writer, p *lower.Program, opts Options) error {
 	for _, name := range opts.Taken {
 		g.global.used[name] = true
 	}
-	g.collect()
-	g.file()
-	g.namesOf(opts.Names)
-	if err := g.w.Flush(); err != nil {
-		return errors.NewErr(TagCWriteFailed, err)
-	}
-	if g.missing != "" {
-		return errors.New(TagNoShape, "the checked mode of the C backend has no shape for a part of this program", "function", g.missingIn, "construct", g.missing)
-	}
-	return nil
+	return g
 }
 
 type generator struct {
+	project *Project // non-nil for source-by-source generation
 	w       *bufio.Writer
 	prog    *lower.Program
 	words   *lower.Layout // the types that depend on the size of a word
