@@ -471,16 +471,8 @@ func TestWrittenNames(t *testing.T) {
 				opts.Validator, opts.Version = validatorOf(t, saysShown), testVersion
 			}
 			built[i][name], _ = cachedBuild(t, opts)
-			kept, err := filepath.Glob(filepath.Join(opts.Keep, "*"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, file := range kept {
-				data, err := os.ReadFile(file)
-				if err != nil {
-					t.Fatal(err)
-				}
-				built[i][name+"/"+filepath.Base(file)] = data
+			for file, data := range keptProject(t, opts.Keep) {
+				built[i][name+"/"+file] = data
 			}
 		}
 	}
@@ -493,11 +485,14 @@ func TestWrittenNames(t *testing.T) {
 		}
 	}
 	for name, wants := range map[string][]string{
-		"c/program.c":              {" \"cmd/main.vare\"\n", " \"text/log.vare\"\n", " \"example.org/units/text/log.vare\"\n", " \"std/fmt/print.vare\"\n"},
-		"c-test/program.c":         {" \"cmd/main_test.vare\"\n"},
-		"c-checked/program.low":    {" \"cmd/main.vare\"\n", " \"text/log.vare\"\n", " \"example.org/units/text/log.vare\"\n", " \"cmd/one_amd64.s\"\n", "written \"cmd/one_amd64.s\"\n", " \"vare.mod\"\n", " \"vare.sum\"\n"},
-		"native-check/program.low": {" \"cmd/main.vare\"\n", " \"example.org/units/text/log.vare\"\n"},
-		"native":                   {"cmd/main.vare\x00", "example.org/units/text/log.vare\x00"},
+		"c/main/cmd/main.c":                          {" \"example.org/app/cmd/main.vare\"\n"},
+		"c/main/text/log.c":                          {" \"example.org/app/text/log.vare\"\n"},
+		"c/deps/example.org/units/v1.2.0/text/log.c": {" \"example.org/units/text/log.vare\"\n"},
+		"c/std/fmt/print.c":                          {" \"std/fmt/print.vare\"\n"},
+		"c-test/main/cmd/main_test.c":                {" \"example.org/app/cmd/main_test.vare\"\n"},
+		"c-checked/program.low":                      {" \"cmd/main.vare\"\n", " \"text/log.vare\"\n", " \"example.org/units/text/log.vare\"\n", " \"cmd/one_amd64.s\"\n", "written \"cmd/one_amd64.s\"\n", " \"vare.mod\"\n", " \"vare.sum\"\n"},
+		"native-check/program.low":                   {" \"cmd/main.vare\"\n", " \"example.org/units/text/log.vare\"\n"},
+		"native":                                     {"cmd/main.vare\x00", "example.org/units/text/log.vare\x00"},
 	} {
 		if strings.HasPrefix(name, "native") && built[0]["native"] == nil {
 			continue

@@ -1,6 +1,7 @@
 package build
 
 import (
+	"context"
 	stderrors "errors"
 	"io/fs"
 	"maps"
@@ -114,8 +115,24 @@ func (t *cTree) collect(opts Options, pkgs []*Package, prog *lower.Program, posi
 			return err
 		}
 	}
+	// Rendering reads a frozen definition inventory. Keep publication,
+	// diagnostics and callbacks in source order regardless of job count.
+	type rendered struct {
+		text  string
+		spans []cgen.Span
+	}
+	sources := make([]rendered, len(p.Units))
+	if err := runCJobs(opts.context(), len(sources), opts.CWorkers(), func(_ context.Context, i int) error {
+		u := p.Units[i]
+		if u.Foreign == "" {
+			sources[i].text, sources[i].spans = p.Render(u.Path, t.lines)
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
 	dirs := map[string]string{}
-	for _, u := range p.Units {
+	for i, u := range p.Units {
 		if err := goOn(opts.context()); err != nil {
 			return err
 		}
@@ -146,10 +163,18 @@ func (t *cTree) collect(opts Options, pkgs []*Package, prog *lower.Program, posi
 			if opts.units != nil && opts.units.emitted != nil {
 				opts.units.emitted(u.Path)
 			}
-			text, spans := p.Render(u.Path, t.lines)
+			text, spans := sources[i].text, sources[i].spans
 			unit.Spans = spans
+			if u.Path == "support/threads.c" && hasFrameworks(target) {
+				if size := darwinStackSize(opts.Sanitize, opts.StrictC || opts.Checked || len(prog.Counters) != 0); size != 0 {
+					text = cgen.WithThreadStack(text, size)
+				}
+			}
 			if err := t.add(unit.Path, text); err != nil {
 				return err
+			}
+			if opts.units != nil && !opts.Checked && opts.made == nil && p.Empty(u.Path) {
+				continue
 			}
 		}
 		t.units = append(t.units, unit)

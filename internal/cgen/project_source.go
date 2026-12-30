@@ -1,8 +1,6 @@
 package cgen
 
 import (
-	"cmp"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -139,28 +137,14 @@ func (p *Project) Render(file string, lines bool) (string, []Span) {
 				}
 			}
 		}
-		unit := *w.prog
-		unit.Data, unit.Globals, unit.Funcs = nil, nil, nil
-		for _, d := range w.prog.Data {
-			if p.Owner(d) == file {
-				unit.Data = append(unit.Data, d)
-			}
+		unit := p.parts[file]
+		if unit == nil {
+			unit = &lower.Program{}
 		}
-		for _, v := range w.prog.Globals {
-			if p.Owner(v) == file {
-				unit.Globals = append(unit.Globals, v)
-			}
+		w.prog = unit
+		if p.neon[file] {
+			w.printf("#include <support/neon.h>\n")
 		}
-		for _, f := range w.prog.Funcs {
-			if p.Owner(f) == file {
-				unit.Funcs = append(unit.Funcs, f)
-			}
-		}
-		// Instances can be discovered after their callers. Retain the
-		// order of discovery for bodies with the same declaration.
-		slices.SortStableFunc(unit.Funcs, func(a, b *lower.Func) int { return cmp.Compare(a.Pos, b.Pos) })
-		slices.SortStableFunc(unit.Globals, func(a, b *lower.Global) int { return cmp.Compare(p.positions[a], p.positions[b]) })
-		w.prog = &unit
 		w.printf("#include <%s>\n", privateHeader(file))
 		if file == entryUnit {
 			w.prog = p.g.prog

@@ -106,9 +106,9 @@ func TestCPUFeaturesOfMac(t *testing.T) {
 			t.Fatalf("%v %v", res.Diags, err)
 		}
 		lines := commands()
-		at := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "program.c") })
+		at := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "./main/main.c") })
 		if at < 0 {
-			t.Fatalf("no command compiles program.c: %q", lines)
+			t.Fatalf("no command compiles main/main.c: %q", lines)
 		}
 		flags := []string{"-dM", "-E", "-x", "c", os.DevNull}
 		for _, w := range strings.Fields(lines[at]) {

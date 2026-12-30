@@ -88,13 +88,15 @@ def family_rss(root, rows):
     return total
 
 
-def measure_build(compiler, source, work, release):
+def measure_build(compiler, source, work, release, uncached=False):
     stats = work / "clang.csv"
     exe = work / "app"
     stats.unlink(missing_ok=True)
     env = dict(os.environ, XDG_CACHE_HOME=str(work / "cache"), TMPDIR=str(work),
                CC_PRINT_PROC_STAT="1", CC_PRINT_PROC_STAT_FILE=str(stats))
     args = ["timeout", "-k", "5", "120", compiler, *FLAGS]
+    if uncached:
+        args.append("-no-cache")
     if release:
         args.append("-release")
     args.extend(["-o", exe, source])
@@ -169,7 +171,9 @@ def prepare(source, dest, case):
     return want, b""
 
 
-def cases(name):
+def cases(name, development=False):
+    if development:
+        return (*cases(name)[:-1], "uncached")
     if name == "tiny":
         return ("cold", "warm", "release")
     return ("cold", "warm", "body", "type", "release")
@@ -182,14 +186,14 @@ def reset_cache(work):
     cache.mkdir()
 
 
-def sample(compiler, root):
+def sample(compiler, root, development=False):
     rows = {}
     for app in APPS:
         path = Path(app)
         with tempfile.TemporaryDirectory(dir=root) as folder:
             work = Path(folder).resolve()
             source = work / path.name
-            for case in cases(path.name):
+            for case in cases(path.name, development):
                 if case in ("cold", "release"):
                     reset_cache(work)
                 if case == "type":
@@ -199,10 +203,31 @@ def sample(compiler, root):
                     run(work / "app", *expected)
                 if case != "warm":
                     expected = prepare(path, source, case)
-                row = measure_build(compiler, source, work, case == "release")
+                row = measure_build(compiler, source, work, case == "release", case == "uncached")
                 run(work / "app", *expected)
                 rows[path.name + "/" + case] = row
     return rows
+
+
+def development_report(samples):
+    """Report each M69.5 decision, retaining every original target."""
+    ref, new = (samples[key] for key in ("reference", "candidate"))
+    if len(ref) < 7 or len(ref) != len(new):
+        raise ValueError("need at least seven complete pairs")
+    decisions = {}
+    for app in ("tiny", "service", "http"):
+        for case, fraction in (("cold", .90), ("warm", .25), ("body", .50)):
+            if app == "tiny" and case != "cold":
+                continue
+            key = app + "/" + case
+            base, trial = (statistics.median(s[key]["wall_ms"] for s in rows) for rows in (ref, new))
+            if min(base, trial) <= 0:
+                raise ValueError("nonpositive build time")
+            limit = base + 100 if app == "tiny" else base * fraction
+            decisions[key] = trial <= limit
+            print(f"{key:15} {trial:8.2f} ms  limit {limit:8.2f} ms  "
+                  f"{trial/base:6.1%}  {'PASS' if decisions[key] else 'MISS'}")
+    return decisions
 
 
 def summary(data):
@@ -218,8 +243,10 @@ def summary(data):
         samples = data["samples"][name]
         if len(samples) < 7:
             raise ValueError("at least seven samples required")
-        expected = {Path(p).name + "/" + c for p in APPS for c in cases(Path(p).name)}
-        expected.update("run/" + Path(p).name for p, _ in WORK)
+        dev = data.get("development", False)
+        expected = {Path(p).name + "/" + c for p in APPS for c in cases(Path(p).name, dev)}
+        if not dev:
+            expected.update("run/" + Path(p).name for p, _ in WORK)
         if any(set(sample) != expected for sample in samples):
             raise ValueError("incomplete sample")
         print(len(samples), "samples after warm-up, medians in ms, MAD of wall time")
@@ -236,13 +263,19 @@ def summary(data):
                     ("write_ms", "compile_ms", "link_ms", "objects", "peak_kib", "size")]
                 row += f" {write:7.1f} {compile_ms:8.1f} {link:7.1f} {count:6g} {peak/1024:9.1f} {size:8.0f}"
             print(row)
+    if data.get("development") and "candidate" in data["samples"]:
+        print("Development targets (candidate / reference)")
+        development_report(data["samples"])
+        peak = max(row["peak_kib"] for sample in data["samples"]["candidate"]
+                   for row in sample.values())
+        print(f"Maximum sampled candidate RSS {peak / 1024:.1f} MiB")
 
 
-def collect(compilers, count, raw):
+def collect(compilers, count, raw, development=False):
     ids = {k: compiler_id(c) for k, c in compilers.items()}
     if ids["reference"][1] != "commit: " + REFERENCE + " (no changes)":
         raise ValueError("build the pinned reference with scripts/build.sh on a clean tree")
-    data = dict(host=platform.platform() + f" ({os.cpu_count()} CPUs)",
+    data = dict(development=development, host=platform.platform() + f" ({os.cpu_count()} CPUs)",
                 clang=command("clang", "--version").splitlines()[0],
                 flags=" ".join(FLAGS), sources=source_digest(), compilers=ids,
                 samples={name: [] for name in ids})
@@ -251,6 +284,8 @@ def collect(compilers, count, raw):
         binaries = {}
         for name, compiler in compilers.items():
             binaries[name] = []
+            if development:
+                continue
             for folder, want in WORK:
                 output = root / (name + "-" + Path(folder).name)
                 command(compiler, *FLAGS, "-no-cache", "-release", "-o", output, folder)
@@ -261,8 +296,8 @@ def collect(compilers, count, raw):
                 order.reverse()
             for name in order:
                 print("warm-up" if not i else f"round {i}/{count}", name, flush=True)
-                rows = sample(compilers[name], root)
-                for (folder, _), (exe, want) in zip(WORK, binaries[name], strict=True):
+                rows = sample(compilers[name], root, development)
+                for (folder, _), (exe, want) in zip(() if development else WORK, binaries[name], strict=True):
                     rows["run/" + Path(folder).name] = dict(wall_ms=run(exe, b"", want))
                 if i:
                     data["samples"][name].append(rows)
@@ -278,6 +313,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reference", type=Path)
     parser.add_argument("--candidate", type=Path)
+    parser.add_argument("--development", action="store_true", help="measure development cases including -no-cache")
     parser.add_argument("--runs", type=int, default=7)
     parser.add_argument("raw", type=Path)
     args = parser.parse_args()
@@ -291,7 +327,7 @@ def main():
     compilers = {"reference": args.reference.resolve()}
     if args.candidate:
         compilers["candidate"] = args.candidate.resolve()
-    collect(compilers, args.runs, args.raw)
+    collect(compilers, args.runs, args.raw, args.development)
 
 
 if __name__ == "__main__":

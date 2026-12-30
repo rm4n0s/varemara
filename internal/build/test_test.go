@@ -210,10 +210,7 @@ func TestBuildTests(t *testing.T) {
 	if err != nil || res.Diags.Len() != 0 {
 		t.Fatalf("err %v, diagnostics:\n%s", err, diagnostics(t, res.Set, res.Diags))
 	}
-	code, err := os.ReadFile(filepath.Join(keep, "program.c"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	code := keptC(t, keep)
 	code = lineDirectives.ReplaceAll(code, nil)
 	prefix, save := symbolPrefix(targetOf("", "")), "_setjmp"
 	if targetOf("", "").System == "darwin" {
@@ -222,7 +219,7 @@ func TestBuildTests(t *testing.T) {
 	for _, want := range []string{
 		"\nint32_t runtime_JumpSave(runtime_JumpBuf *buf) __asm__(\"" + prefix + save + "\") __attribute__((returns_twice));\n",
 		"\nvoid runtime_Jump(runtime_JumpBuf *buf, int32_t value) __asm__(\"" + prefix + "longjmp\");\n",
-		"\nvoid _8_1_fatal_TestFatal(vr_ctx *ctx, testing_T *t) {\n",
+		"\nstatic void _8_1_fatal_TestFatal(vr_ctx *ctx, testing_T *t) {\n",
 	} {
 		if !strings.Contains(string(code), want) {
 			t.Errorf("the C has no %q", want)
@@ -317,7 +314,7 @@ func TestTestTags(t *testing.T) {
 // before each line after the first (SPEC §27.4).
 var lineDirectives = regexp.MustCompile(`(?m)^#line .*\n`)
 
-var ledgerDecl = regexp.MustCompile(`\nconst vr_array_[0-9]+ runtime_test_tags = \{\{`)
+var ledgerDecl = regexp.MustCompile(`\nconst array_[a-f0-9]{16} runtime_test_tags = \{\{`)
 
 // TestLedgerInC builds the program of the tests of a package with tags
 // and keeps its C: the program hands the list of the tags to the runtime before main runs. A program that is no test has no list.
@@ -352,18 +349,14 @@ func TestLedgerInC(t *testing.T) {
 			if err != nil || res.Diags.Len() != 0 {
 				t.Fatalf("err %v, diagnostics:\n%s", err, diagnostics(t, res.Set, res.Diags))
 			}
-			code, err := os.ReadFile(filepath.Join(keep, "program.c"))
-			if err != nil {
-				t.Fatal(err)
-			}
+			code := keptC(t, keep)
 			code = lineDirectives.ReplaceAll(code, nil)
 			for _, want := range tt.want {
 				if !strings.Contains(string(code), want) {
 					t.Errorf("the C has no %q", want)
 				}
 			}
-			// The list is a constant array; the number in the name of its
-			// type depends on the arrays that the runtime has before it.
+			// The array suffix depends on its type, including the length.
 			if len(tt.want) > 0 && !ledgerDecl.Match(code) {
 				t.Errorf("the C has no declaration %s", ledgerDecl)
 			}

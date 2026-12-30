@@ -292,18 +292,19 @@ type generator struct {
 	usage   *usage          // what each file uses, for a whole program (links)
 	excused map[int]bool    // the exceptions of strict C in the line that is being written (excuse)
 
-	structs   map[*lower.Struct]string   // the C name of every struct type
-	fields    map[*lower.Struct][]string // the C names of its fields
-	arrays    map[string]*arrayType      // the wrapper of every array type, by the text of the type
-	funcPtrs  map[string]string          // the typedef of every type of function pointer
-	vectors   bool                       // the program has vectors
-	asksCPU   bool                       // the program asks what the processor has
-	order     []lower.Type               // the structs and arrays, each after what it holds by value
-	pending   []lower.Type               // types that are pointed to and not looked at yet
-	fnOrder   []*lower.FuncPtr           // the types of function pointers, in the order found
-	symbols   map[any]string             // the C name of every *lower.Func, *lower.Global and *lower.Data
-	addressed map[*lower.Global]bool     // the globals whose address is the start value of another one
-	global    *names                     // the names of the file
+	structs       map[*lower.Struct]string   // the C name of every struct type
+	fields        map[*lower.Struct][]string // the C names of its fields
+	arrays        map[string]*arrayType      // the wrapper of every array type, by the text of the type
+	funcPtrs      map[string]string          // the typedef of every type of function pointer
+	vectors       bool                       // the program has vectors
+	asksCPU       bool                       // the program asks what the processor has
+	orderedStruct map[*lower.Struct]bool
+	order         []lower.Type           // the structs and arrays, each after what it holds by value
+	pending       []lower.Type           // types that are pointed to and not looked at yet
+	fnOrder       []*lower.FuncPtr       // the types of function pointers, in the order found
+	symbols       map[any]string         // the C name of every *lower.Func, *lower.Global and *lower.Data
+	addressed     map[*lower.Global]bool // the globals whose address is the start value of another one
+	global        *names                 // the names of the file
 
 	// The function being written.
 	flow     *sourceFlow
@@ -368,6 +369,7 @@ func braceOnly(text string) bool {
 // collect gives every type, function, global and constant of the program
 // its C name, and finds the order in which the types are defined.
 func (g *generator) collect() {
+	g.orderedStruct = map[*lower.Struct]bool{}
 	// The names of the file: the built-in structs first, then the
 	// program's own symbols. In strict C a function of C has its own name,
 	// which nothing else gets.
@@ -464,7 +466,7 @@ func (g *generator) visitType(t lower.Type) {
 	case *lower.Vec:
 		g.vectors = true
 	case *lower.Struct:
-		if g.ordered(t) {
+		if g.orderedStruct[t] {
 			return
 		}
 		if _, known := g.structs[t]; !known && t.Elem == nil {
@@ -479,7 +481,8 @@ func (g *generator) visitType(t lower.Type) {
 		for _, f := range t.Fields {
 			g.visitType(f.Type)
 		}
-		if !g.ordered(t) {
+		if !g.orderedStruct[t] {
+			g.orderedStruct[t] = true
 			g.order = append(g.order, t)
 		}
 	case *lower.Array:
@@ -512,15 +515,6 @@ func (g *generator) visitPointee(t lower.Type) {
 	if t != nil {
 		g.pending = append(g.pending, t)
 	}
-}
-
-func (g *generator) ordered(s *lower.Struct) bool {
-	for _, t := range g.order {
-		if t == lower.Type(s) {
-			return true
-		}
-	}
-	return false
 }
 
 func (g *generator) visitStmts(list []lower.Stmt) {
@@ -631,6 +625,12 @@ func (g *generator) visitExpr(e lower.Expr) {
 		g.asksCPU = true
 	case lower.VecExpr:
 		g.vectors = true
+		if g.readable() {
+			switch e.(type) {
+			case *lower.VecLookup, *lower.VecInstr:
+				g.project.neon[g.project.owners[g.user]] = true
+			}
+		}
 		for _, x := range e.Operands() {
 			g.visitExpr(x)
 		}

@@ -64,15 +64,23 @@ func TestContractsChangeNothing(t *testing.T) {
 				if err != nil || res.Diags.Len() != 0 {
 					t.Fatalf("%q: err %v, diagnostics:\n%s", prefix, err, diagnostics(t, res.Set, res.Diags))
 				}
-				out := opts.Output
 				if backend == BackendC {
-					out = filepath.Join(opts.Keep, "program.c")
+					// The readable backend preserves both spellings in comments.
+					// Check those as well as equality of all executable text.
+					data := keptC(t, opts.Keep)
+					main := keptProject(t, opts.Keep)["main/main.c"]
+					if bytes.Count(main, []byte("/* "+prefix)) != strings.Count(contractProgram, "%s") {
+						t.Fatalf("missing source comment %q", prefix)
+					}
+					normalized := bytes.ReplaceAll(main, []byte("/* "+prefix), []byte("/* "))
+					outputs[i] = bytes.Replace(data, main, normalized, 1)
+				} else {
+					data, err := os.ReadFile(opts.Output)
+					if err != nil {
+						t.Fatal(err)
+					}
+					outputs[i] = data
 				}
-				data, err := os.ReadFile(out)
-				if err != nil {
-					t.Fatal(err)
-				}
-				outputs[i] = data
 			}
 			if !bytes.Equal(outputs[0], outputs[1]) {
 				t.Errorf("the contracts change the output of the %s backend", backend)

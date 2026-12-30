@@ -31,3 +31,23 @@ On macOS 27.2 arm64 with Apple Clang 21.0.0, the median HTTP build took 2.746 s 
 The per-file driver reports `write C`, `lookup C`, `compile C` and `link` as elapsed milliseconds. Generation includes staging, lookup includes dependency probes and restoration, and compilation includes cache publication. `C units N hits H misses M` counts object jobs with `N = H + M`. An unchanged build can have zero compilations and still link. The linker resolves implicit SDK libraries on each invocation, using the ordered object files, library arguments and flags of that build.
 
 For these builds the raw fields `lookup_ms`, `driver_ms` and `link_wall_ms` record the last three wall times. `compile_ms` still sums the individual Clang jobs to allow comparison with the reference. The driver checks the number of compilations against misses, including zero, and requires one link. `units` and `hits` identify the amount of reuse.
+
+## Development builds in 0.21.0-alpha.1
+
+The [seven paired rounds](c-builds-69.5.json) on macOS arm64 used the pinned reference and the M69.5 working tree, built with `scripts/build.sh`. The [transcript](implemented-proofs/69.5-builds.txt) reports the host, compiler revisions, medians, MAD, object counts, sizes and sampled RSS. Use `--development` with both binaries to repeat the run. Each row runs the resulting program against its expected output. The uncached case uses `-no-cache` on the original input. We kept the original targets and made the per-source layout the alpha default under O59.
+
+| Case | Reference ms | Per-file ms | Target ms | Result |
+| --- | ---: | ---: | ---: | --- |
+| Tiny cold | 117.9 | 273.5 | 217.9 | Open |
+| Service cold | 520.9 | 907.8 | 468.9 | Open |
+| Service unchanged | 531.7 | 124.1 | 132.9 | Met |
+| Service body | 536.6 | 522.8 | 268.3 | Open |
+| HTTP cold | 4105.2 | 3948.8 | 3694.7 | Open |
+| HTTP unchanged | 4096.5 | 226.8 | 1024.1 | Met |
+| HTTP body | 4071.0 | 1978.2 | 2035.5 | Met |
+
+**What changed.** Initial measurements showed repeated parsing of the ARM SIMD header and compiler jobs for empty files. The driver now includes the NEON header only for the operations that need it. It still emits every source, indexes definitions by file and skips unnecessary empty objects on ordinary links. Clang compiled 20, 88 and 439 units respectively on the cold path. The peak sampled process-tree RSS was 1,188.6 MiB, below the 6,144 MiB allowance for 12 jobs at 512 MiB each.
+
+An eligible unchanged hosted application rechecks its source and directory inputs, toolchain, SDK probes and object checksums, then links without redoing the front end. All unchanged applications compiled zero units. The private service edit compiled one. The HTTP edit changes a string to `"OK"`, already interned for the status package. Its three changed units include the status text and shared data. The layout edits recompiled three objects in each application. See `TestIncrementalC` for clean comparisons.
+
+**Outstanding performance work.** Most small clean builds still pay for separate process starts and cache probes. Profiling should target Clang startup and SDK probing, and the front-end cost after a private edit. On the service, saving 87 of 88 compilations still leaves a 523 ms edit cycle. HTTP improves on clean builds but misses the original ten percent reduction. Keep each of the four open targets separate from release runtime results.

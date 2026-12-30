@@ -186,7 +186,11 @@ func TestSanitizeStack(t *testing.T) {
 			if res.Diags.Len() > 0 {
 				t.Fatalf("diagnostics: %v", res.Diags)
 			}
-			threads, err := os.ReadFile(filepath.Join(opts.Keep, "threads.c"))
+			file := "support/threads.c"
+			if opts.StrictC || opts.Checked || opts.Release {
+				file = "threads.c"
+			}
+			threads, err := os.ReadFile(filepath.Join(opts.Keep, file))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -303,7 +307,11 @@ func TestSameBytesC(t *testing.T) {
 				}
 				programs = append(programs, data)
 				if runtime.GOOS == "darwin" {
-					checkSymbols(t, opts.Output, opts.Debug, "program.c", "twice.c")
+					file := "main.c"
+					if opts.StrictC || opts.Release {
+						file = "program.c"
+					}
+					checkSymbols(t, opts.Output, opts.Debug, file, "twice.c")
 				}
 			}
 			if !bytes.Equal(programs[0], programs[1]) {

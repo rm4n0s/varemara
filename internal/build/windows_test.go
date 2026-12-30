@@ -558,10 +558,7 @@ func TestWindowsJump(t *testing.T) {
 	if err != nil || res.Diags.Len() != 0 {
 		t.Fatalf("err %v, diagnostics:\n%s", err, diagnostics(t, res.Set, res.Diags))
 	}
-	code, err := os.ReadFile(filepath.Join(keep, "program.c"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	code := keptC(t, keep)
 	want := "int32_t runtime_JumpSave(runtime_JumpBuf *buf) __asm__(\"vr_jump_save\") __attribute__((returns_twice));\n"
 	if !strings.Contains(string(code), want) {
 		t.Errorf("the C has no %q", want)

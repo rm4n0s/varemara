@@ -66,7 +66,7 @@ func TestTimings(t *testing.T) {
 		stages []string
 	}{
 		{"freestanding", []string{"-target", build.TargetFreestanding, "-entry", "kmain"}, []string{"parse", "check", "routes", "lower", "generate", "link", "write", "total"}},
-		{"c", []string{"-backend", "c"}, []string{"parse", "check", "routes", "lower", "write C", "compile C", "total"}},
+		{"c", []string{"-backend", "c"}, []string{"parse", "check", "routes", "lower", "write C", "lookup C", "compile C", "link", "units", "total"}},
 		{"native", []string{"-backend", "native", "-no-cache"}, []string{"parse", "check", "routes", "lower", "generate", "link", "write", "total"}},
 		{"native, not in the cache", []string{"-backend", "native"}, []string{"cache", "parse", "check", "routes", "lower", "generate", "link", "write", "total"}},
 		{"native, in the cache", []string{"-backend", "native"}, []string{"cache", "total"}},
@@ -95,6 +95,12 @@ func TestTimings(t *testing.T) {
 				t.Fatalf("%d lines, want %d:\n%s", len(lines), len(tt.stages), stderr.String())
 			}
 			for i, line := range lines {
+				if tt.stages[i] == "units" {
+					if !regexp.MustCompile(`^C units [1-9][0-9]* hits 0 misses [1-9][0-9]*$`).MatchString(line) {
+						t.Errorf("unexpected job counts: %q", line)
+					}
+					continue
+				}
 				if !regexp.MustCompile(`^` + tt.stages[i] + ` +[0-9]+\.[0-9] ms$`).MatchString(line) {
 					t.Errorf("line %d is %q, want the stage %s", i, line, tt.stages[i])
 				}

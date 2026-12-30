@@ -4,7 +4,6 @@ import (
 	"io/fs"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -125,12 +124,18 @@ func TestManifestFiles(t *testing.T) {
 			}
 
 			left := map[string]bool{"program": true}
-			kept, err := os.ReadDir(opts.Keep)
-			if err != nil && !os.IsNotExist(err) { // an object file for a machine keeps nothing
+			if err := filepath.WalkDir(opts.Keep, func(file string, d fs.DirEntry, err error) error {
+				if err != nil || d.IsDir() {
+					return err
+				}
+				name, err := filepath.Rel(opts.Keep, file)
+				if err != nil {
+					return err
+				}
+				left["kept/"+filepath.ToSlash(name)] = true
+				return nil
+			}); err != nil && !os.IsNotExist(err) {
 				t.Fatal(err)
-			}
-			for _, e := range kept {
-				left["kept/"+e.Name()] = true
 			}
 			outputs := map[string]bool{}
 			for _, f := range m.Outputs {
@@ -193,10 +198,6 @@ func TestManifestRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(t, dir, "gone.o.d", "gone.o: gone.h\n")
-	cc, err := exec.LookPath("true")
-	if err != nil {
-		t.Skip("there is no command true")
-	}
 	tests := []struct {
 		name  string
 		do    func() error
@@ -206,7 +207,7 @@ func TestManifestRoutes(t *testing.T) {
 		{"no list of headers", func() error { return (&made{}).headers(filepath.Join(dir, "none.o"), dir, "/work") }, "made.headers.ManifestReadFailed"},
 		{"a header that is gone", func() error { return (&made{}).headers(filepath.Join(dir, "gone.o"), dir, "/work") }, "made.headers.ManifestReadFailed"},
 		{"a program that is gone", func() error {
-			opts := Options{Dir: "../../testdata/run/3.5-wrap", Output: filepath.Join(dir, "program"), Backend: BackendC, CC: silent, Manifest: true}
+			opts := Options{Dir: "../../testdata/run/3.5-wrap", Output: filepath.Join(dir, "program"), Backend: BackendC, Manifest: true}
 			res, err := Build(opts)
 			if err != nil {
 				return err
@@ -218,9 +219,9 @@ func TestManifestRoutes(t *testing.T) {
 			return err
 		}, "Result.Manifest.ManifestReadFailed"},
 		{"a C compiler that writes no list of headers", func() error {
-			_, err := Build(Options{Dir: "../../testdata/run/17.2-callback", Output: filepath.Join(dir, "program"), Backend: BackendC, CC: cc, Manifest: true})
+			_, err := Build(Options{Dir: "../../testdata/run/17.2-callback", Output: filepath.Join(dir, "program"), Backend: BackendC, CC: silent, Manifest: true})
 			return err
-		}, "Build->buildGlue->made.headers.ManifestReadFailed"},
+		}, "Build->cDriver.compile->cDriver.objects->made.headers.ManifestReadFailed"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

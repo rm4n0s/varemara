@@ -4848,7 +4848,7 @@ Start after step 52.5. M66 and M67 are internal milestones included in M68. Work
 
 **Files** `internal/build/`, `internal/e2e/`, `cmd/varemara/`, `cmd/varecheck/`, `docs/{GUIDE,AI_GUIDE,C-PERFORMANCE,RELEASES}.md`.
 
-**Tasks** Compare the ordinary C path against the pinned baseline. Proposed limits for the median end-to-end development builds of each of `examples/service` and `examples/http` are 90% of baseline cold time, 25% of baseline unchanged time and 50% of baseline private-edit time. Keep tiny-program cold cost within 100 ms of baseline and stay within the worker memory budget. Investigate missed limits and repeat comparisons before switching. Publish the measurements, document flags and prepare the 0.21.0 alpha. Keep release, strict and checked modes on their existing paths.
+**Tasks** Compare the ordinary C path against the pinned baseline. Proposed limits for the median end-to-end development builds of each of `examples/service` and `examples/http` are 90% of baseline cold time, 25% of baseline unchanged time and 50% of baseline private-edit time. Keep tiny-program cold cost within 100 ms of baseline and stay within the worker memory budget. Investigate missed limits and repeat comparisons before switching. For alphas follow O59 and report every miss as outstanding work. Publish the measurements, document flags and prepare the 0.21.0 alpha. Keep release, strict and checked modes on their existing paths.
 
 **Tests** Run the focused comparison on fixed inputs with caching enabled and disabled. Exercise `build`, `run`, `test`, `-lib`, `-keep` and both sanitizer modes on applicable fixtures. Verify the native default and remaining legacy modes are unchanged.
 
@@ -4902,7 +4902,7 @@ Start after step 52.5. M66 and M67 are internal milestones included in M68. Work
 
 **Files** `internal/build/`, `internal/e2e/`, `cmd/varemara/`, `cmd/varecheck/`, `docs/{GUIDE,AI_GUIDE,C-PERFORMANCE,RELEASES}.md`.
 
-**Tasks** Compare default releases against the pinned optimized baseline. Proposed budgets are a geometric mean of median runtime ratios at most 0.95 across the fixed runtime workloads, no workload above 1.05 and a clean release build time at most 1.10 times baseline for each large fixture. Report optional LTO separately. Rerun the development budgets, record size and memory and resolve missed budgets before switching. Prepare the 0.22.0 alpha. Keep strict and checked modes on the existing path.
+**Tasks** Compare default releases against the pinned optimized baseline. Proposed budgets are a geometric mean of median runtime ratios at most 0.95 across the fixed runtime workloads, no workload above 1.05 and a clean release build time at most 1.10 times baseline for each large fixture. Report optional LTO separately. Rerun the development budgets, record size and memory and track missed budgets separately. Under O59 the alpha switches after measurement and correctness checks. Keep the original performance targets open until met. Prepare the 0.22.0 alpha. Keep strict and checked modes on the existing path.
 
 **Tests** Validate outputs before timing, check the comparison tool on synthetic passes, regressions and missing samples, and repeat the focused matrix in compiler builds and exported C projects. Compare within each target and toolchain separately. An optional optimization cannot stand in for the default.
 

@@ -75,6 +75,24 @@ class BenchmarkTests(unittest.TestCase):
             with self.subTest(args=args), self.assertRaises(error):
                 bench.run(*args)
 
+    def test_development(self):
+        for name in ("tiny", "service", "http"):
+            self.assertEqual(bench.cases(name, True), (*bench.cases(name)[:-1], "uncached"))
+        baseline = {app + "/" + case: dict(wall_ms=1000)
+                    for app in ("tiny", "service", "http") for case in bench.cases(app, True)}
+        for count, value in [(7, 250), (7, 251), (6, 250)]:
+            candidate = {key: dict(wall_ms=value) for key in baseline}
+            with self.subTest(count=count, value=value), contextlib.redirect_stdout(io.StringIO()):
+                samples = dict(reference=[baseline]*count, candidate=[candidate]*count)
+                if count < 7:
+                    with self.assertRaises(ValueError):
+                        bench.development_report(samples)
+                    continue
+                actual = bench.development_report(samples)
+                self.assertEqual(len(actual), 7)
+                self.assertTrue(actual["tiny/cold"])
+                self.assertEqual(actual["service/warm"], value == 250)
+
     def test_partial(self):
         for samples in ([], [{}] * 7):
             with self.subTest(samples=samples), contextlib.redirect_stdout(io.StringIO()), self.assertRaises(ValueError):

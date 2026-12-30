@@ -2,6 +2,7 @@ package build
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -86,7 +87,12 @@ func (c *cCache) generated(file string) string {
 			return ""
 		}
 		name = strings.TrimSuffix(name, ">")
-		if name == "support/base.h" {
+		// The entry adapter repeats two standard includes already
+		// provided by the base header before its first declaration.
+		if file == "support/entry.c" && (name == "stdint.h" || name == "stddef.h") {
+			continue
+		}
+		if name == "support/base.h" || name == "support/neon.h" {
 			continue
 		}
 		digest := c.generated(name)
@@ -110,7 +116,7 @@ func volatileInput(text string) bool {
 func (c *cCache) probe(flags []string, file string) string {
 	d := c.driver
 	ctx := d.opts.context()
-	list := filepath.Join(d.work, "includes.d")
+	list := filepath.Join(d.work, cacheDigest(strings.ReplaceAll(strings.Join(flags, "\x00"), d.work, "<work>"), file)+".d")
 	args := append(slices.Clone(flags), "-E", "-dD", "-v", "-MD", "-MF", list, "-Werror=date-time", "-x", "c", "./"+file)
 	cmd := d.cc.tool(ctx, args...)
 	cmd.Dir = d.work
@@ -159,24 +165,9 @@ func (c *cCache) identify(j cJob) string {
 	if c == nil || j.unit.Kind == "assembly" {
 		return ""
 	}
-	text := c.driver.tree.files[j.unit.Path]
-	if volatileInput(text) {
+	source, body, policy := c.identity(j)
+	if source == "" {
 		return ""
-	}
-	flags := slices.Clone(j.flags)
-	for i, f := range flags {
-		if f == prefixMap(c.driver.work, ".") {
-			flags[i] = prefixMap("<work>", ".")
-		}
-	}
-	policy := cacheDigest(flags...)
-	source := j.unit.Path
-	var body string
-	if j.unit.Kind == "generated" {
-		body = c.generated(source)
-		if body != "" {
-			source = "support/base.h"
-		}
 	}
 	id := cacheDigest(policy, source)
 	probe, ok := c.probes[id]
@@ -253,4 +244,76 @@ func (j cJob) store(stack bool) {
 	if err := replaceFile(j.cacheFile, append(sum[:], payload...)); err != nil {
 		return
 	}
+}
+
+// identity separates the internally verified include graph from the
+// input that needs preprocessing by the selected C toolchain.
+func (c *cCache) identity(j cJob) (source, body, policy string) {
+	text := c.driver.tree.files[j.unit.Path]
+	if volatileInput(text) {
+		return "", "", ""
+	}
+	flags := slices.Clone(j.flags)
+	for i, f := range flags {
+		if f == prefixMap(c.driver.work, ".") {
+			flags[i] = prefixMap("<work>", ".")
+		}
+	}
+	policy = cacheDigest(flags...)
+	source = j.unit.Path
+
+	if j.saved != nil {
+		return j.saved.Probe, j.saved.Body, policy
+	}
+	if j.unit.Kind == "generated" {
+		body = c.generated(source)
+		if body != "" {
+			source = "support/base.h"
+			if strings.Contains(text, "#include <support/neon.h>") {
+				source = "support/neon.h"
+			}
+		}
+	}
+
+	return source, body, policy
+}
+
+// preprocess runs each distinct SDK probe once and joins the workers
+// before modifying the probe table. Failed probes force cache misses.
+func (c *cCache) preprocess(jobs []cJob, changed bool) error {
+	if c == nil {
+		return nil
+	}
+	type request struct {
+		source, id, result string
+		flags              []string
+	}
+	var requests []request
+	for _, j := range jobs {
+		if j.unit.Kind == "assembly" || changed && (j.hit || j.cacheFile == "") {
+			continue
+		}
+		source, _, policy := c.identity(j)
+		if source == "" {
+			continue
+		}
+		id := cacheDigest(policy, source)
+		if _, ok := c.probes[id]; ok {
+			continue
+		}
+		c.probes[id] = ""
+		requests = append(requests, request{source: source, id: id, flags: j.flags})
+	}
+	o := c.driver.opts
+	if err := runCJobs(o.context(), len(requests), o.CWorkers(), func(_ context.Context, i int) error {
+		r := &requests[i]
+		r.result = c.probe(r.flags, r.source)
+		return nil
+	}); err != nil {
+		return err
+	}
+	for _, r := range requests {
+		c.probes[r.id] = r.result
+	}
+	return nil
 }

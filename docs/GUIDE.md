@@ -2167,6 +2167,10 @@ On Linux x86-64 and macOS on Apple silicon, `build`, `run` and `test` write mach
 
 A repeat build can reuse a native executable. On macOS the program cache is in `~/Library/Caches/varemara`, and elsewhere in `~/.cache/varemara`. Set `XDG_CACHE_HOME` to put it in `$XDG_CACHE_HOME/varemara`. Run `varemara dev cache clean` to clear it.
 
+For an ordinary C build, try `varemara build -backend c -j 4 -timings -keep kept .`. Each selected source gets a C file. `-j` limits parallel compiler jobs, and `-timings` separates generation, lookup, compilation and linking. A file with no definitions remains readable in the tree and needs no object for a normal link. `-keep` is for inspecting the inputs. Use `transpile` for a project you can continue to build independently.
+
+The compiler checks cached objects against their inputs, including headers and compiler options. An unchanged hosted application may reuse its checked list of objects and skip parsing. The linker still runs. `-no-cache` disables reuse, and `-cache local` puts the cache beside `vare.mod`. Cold builds can cost more on small projects. See the [measurements](C-PERFORMANCE.md).
+
 ### Editing an exported C project
 
 Export from the directory containing `vare.mod`, or supply a package directory. The destination must be new or empty and its parent must exist. Here is a small example from the repository root.

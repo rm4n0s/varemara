@@ -1,6 +1,7 @@
 package cgen
 
 import (
+	"cmp"
 	"io"
 	"slices"
 	"strings"
@@ -22,6 +23,8 @@ const (
 // All lookups use lowered identities. C spelling alone cannot distinguish
 // aliases, generic instances or two declarations of the same external name.
 type Project struct {
+	parts       map[string]*lower.Program
+	neon        map[string]bool
 	checks      map[string]bool
 	positions   map[*lower.Global]source.Pos
 	occurrences map[*lower.Local]int
@@ -42,6 +45,8 @@ func (p *Project) Owner(symbol any) string { return p.owners[symbol] }
 // sequence in runtime.runMain intact. positions comes from lower.Options.GlobalPositions.
 func Plan(prog *lower.Program, units []Unit, positions map[*lower.Global]source.Pos, opts Options) (*Project, error) {
 	p := &Project{
+		parts:       map[string]*lower.Program{},
+		neon:        map[string]bool{},
 		checks:      map[string]bool{},
 		positions:   positions,
 		occurrences: map[*lower.Local]int{},
@@ -63,6 +68,12 @@ func Plan(prog *lower.Program, units []Unit, positions map[*lower.Global]source.
 	}
 	if opts.Set != nil {
 		p.g.set = opts.Set.Renamed(func(name string) string { return names[name] })
+		// Different units can refer to the same original file (for
+		// example through a package initializer). Build lazy line
+		// indexes here, before rendering the units concurrently.
+		for _, f := range p.g.set.Files() {
+			f.Line(f.Pos(0))
+		}
 	}
 	home := func(pos source.Pos, fallback string) string {
 		if !pos.IsValid() {
@@ -125,6 +136,23 @@ func Plan(prog *lower.Program, units []Unit, positions map[*lower.Global]source.
 	g.namesOf(opts.Names)
 	for _, d := range defs {
 		d.file = p.owners[d.symbol]
+		if !d.foreign {
+			unit := p.parts[d.file]
+			if unit == nil {
+				unit = new(lower.Program)
+				*unit = *prog
+				unit.Data, unit.Globals, unit.Funcs = nil, nil, nil
+				p.parts[d.file] = unit
+			}
+			switch sym := d.symbol.(type) {
+			case *lower.Data:
+				unit.Data = append(unit.Data, sym)
+			case *lower.Global:
+				unit.Globals = append(unit.Globals, sym)
+			case *lower.Func:
+				unit.Funcs = append(unit.Funcs, sym)
+			}
+		}
 		for _, ref := range g.names[d.symbol] {
 			switch ref.(type) {
 			case readGlobal:
@@ -171,8 +199,19 @@ func Plan(prog *lower.Program, units []Unit, positions map[*lower.Global]source.
 			p.Units = append(p.Units, Unit{Path: file, Support: purpose})
 		}
 	}
+	for _, unit := range p.parts {
+		// Instances can be discovered after their callers.
+		slices.SortStableFunc(unit.Funcs, func(a, b *lower.Func) int { return cmp.Compare(a.Pos, b.Pos) })
+		slices.SortStableFunc(unit.Globals, func(a, b *lower.Global) int { return cmp.Compare(positions[a], positions[b]) })
+	}
 	slices.SortFunc(p.Units, func(a, b Unit) int { return strings.Compare(a.Path, b.Path) })
 	return p, nil
+}
+
+// Empty reports whether a generated source has no definitions or entry
+// points. Keep its file in the project but no object is needed for linking.
+func (p *Project) Empty(file string) bool {
+	return p.parts[file] == nil && file != entryUnit && file != threadUnit
 }
 
 func (p *Project) use(file string, symbol any) {

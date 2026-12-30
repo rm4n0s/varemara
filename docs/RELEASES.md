@@ -2,6 +2,14 @@
 
 New product milestones use `vX.Y.Z-alpha.N` tags after quick checks and focused regressions. Alphas are experimental and await full validation. Plain version tags issued under [rule 14](IMPLEMENTATION.md#rules) require full validation on the tagged commit. Earlier tags retain their original status.
 
+## 0.21.0-alpha.1
+
+**Incremental C builds (M69) · experimental**
+
+- Ordinary hosted C builds, tests, runs, libraries and sanitizers use one C file per selected source. `-j N` caps parallel jobs. `-keep` retains the generated files. `-timings` shows stage times, unit counts and cache reuse.
+- See [the development comparison](C-PERFORMANCE.md) for the cost of clean and incremental builds. The owner selected the per-source alpha default with missed speed targets still open (O59).
+- Native defaults are unchanged. Release, strict and checked C retain the previous path at this step. Full validation and cross-platform qualification are pending.
+
 ## 0.20.0-alpha.1
 
 **Standalone C projects (M66–M68) · experimental**

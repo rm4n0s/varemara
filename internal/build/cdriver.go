@@ -19,6 +19,7 @@ import (
 // Everything in the work directory is private to this build. The optional
 // retained directory is never used for include resolution or compilation.
 type cDriver struct {
+	planFile string
 	tree     cTree
 	opts     Options
 	cc       Compiler
@@ -34,6 +35,7 @@ type cAdapter struct {
 }
 
 type cJob struct {
+	saved          *plannedUnit
 	unit           cUnit
 	flags          []string
 	object         string
@@ -146,6 +148,9 @@ func (d *cDriver) compile(res *Result, profile bool) ([]string, []string, bool, 
 	}
 	ctx := d.opts.context()
 	cache := d.cache()
+	if err := cache.preprocess(jobs, false); err != nil {
+		return nil, nil, false, err
+	}
 	for i := range jobs {
 		if err := goOn(ctx); err != nil {
 			return nil, nil, false, err
@@ -195,6 +200,9 @@ func (d *cDriver) compile(res *Result, profile bool) ([]string, []string, bool, 
 		return d.run(jobCtx, jobs[i], nil)
 	}); err != nil {
 		return nil, nil, false, err
+	}
+	if profile {
+		d.planFile = ""
 	}
 	return d.objects(jobs, flags, res, cache)
 }
@@ -264,6 +272,9 @@ func (d *cDriver) objects(jobs []cJob, flags []string, res *Result, cache *cCach
 	// while the compiler was running. Generated inputs are private and fixed.
 	if cache != nil {
 		clear(cache.probes)
+		if err := cache.preprocess(jobs, true); err != nil {
+			return nil, nil, false, err
+		}
 	}
 	for _, j := range jobs {
 		if j.hit || j.cacheFile == "" {
@@ -278,6 +289,9 @@ func (d *cDriver) objects(jobs []cJob, flags []string, res *Result, cache *cCach
 	}
 	if stack && d.ask.reportC(d.cc, used, flags, res) {
 		return nil, nil, true, nil
+	}
+	if d.planFile != "" && cache != nil && !d.tree.profile && d.ask == nil {
+		cache.savePlan(jobs)
 	}
 	return append(objects, d.tree.link...), flags, false, nil
 }

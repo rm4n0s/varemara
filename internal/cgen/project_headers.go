@@ -195,6 +195,9 @@ func (p *Project) Headers() map[string]string {
 	}
 	result := map[string]string{}
 	result[baseHeader] = guarded(baseHeader, g.projectPrelude())
+	if len(p.neon) > 0 {
+		result["support/neon.h"] = guarded("support/neon.h", "#include <support/base.h>\n#if defined(__aarch64__)\n#include <arm_neon.h>\n#endif\n")
+	}
 	for name, h := range headers {
 		result[name] = guarded(name, g.render(func(w *generator) { h.write(w, rank) }))
 	}
@@ -270,7 +273,12 @@ func (g *generator) projectPrelude() string {
 		text += psabi
 	}
 	if g.vectors {
-		text += preludeSimd
+		if g.readable() {
+			// Only the lookup and instruction macros use NEON intrinsics.
+			text += strings.Replace(preludeSimd, "#include <arm_neon.h>\n", "", 1)
+		} else {
+			text += preludeSimd
+		}
 	}
 	if slices.ContainsFunc(g.prog.Funcs, func(f *lower.Func) bool { return f.CPU != 0 }) {
 		text += targets

@@ -83,6 +83,7 @@ On 2026-12-12 the owner answered the questions 1 to 163 of `docs/QUESTIONS.md`; 
 | O56 | The C backend writes readable, editable C11, one `.c` file for each `.vare` file selected for the build (§16.8) | the owner, 2026-12-30 |
 | O57 | A user can export a complete, independent C project and continue to build and change it without Varemara (§16.8) | the owner, 2026-12-30 |
 | O58 | Both compilation speed and execution speed are goals of the C backend. Measure each separately (§16.8) | the owner, 2026-12-30 |
+| O59 | Make one C file per source the alpha default. Keep the original compilation and execution targets as outstanding performance work when measurements miss them (§16.8) | the owner, 2026-12-30 |
 | P1 | Source files end in `.vare` | `.vm` reads as "virtual machine" |
 | P2 | The message of `fail` is a constant string | data belongs in the metadata; a constant needs no memory (O11) |
 | P3 | An error value is one pointer. Its route and metadata come from `context.allocator`. Without an allocator the error keeps its tag, message and function, and loses the rest | O11: a kernel fails before it has a heap |
@@ -1544,7 +1545,7 @@ func randomGet(p *byte, n int32) int32
 | | |
 |---|---|
 | `varemara build [-o file] [dir]` | builds a program <!--VR-1355 front--> |
-| `varemara transpile -o <directory> [flags] [dir]` | planned in M68. Write the independent C project of §16.8 without building the target binary <!--VR-3479 front--> |
+| `varemara transpile -o <directory> [flags] [dir]` | Write the independent C project of §16.8 without building the target binary <!--VR-3479 front--> |
 | `varemara run [dir] [-- args]` | builds and runs; what follows `--` are the arguments of the program, and its exit code is the exit code of the command <!--VR-1356 front--> |
 | `varemara test [-run text] [-skip names] [-v] [-mem-history N] [-no-leak-check] [-no-ledger] [-no-lock] [dir \| dir/...]` | builds the program of the tests of a package and runs it (§15); its exit code is the exit code of the command. `dir/...` tests every package in the directory and below it. A package with a `cant.lock` has it compared when every test has passed (§15, §26.10) <!--VR-1357 front--> |
 | `varemara routes [flags] [dir \| dir/...]` | run tests and compare possible, executed and asserted error and outcome tags and routes (§28). Text, JSON and interactive HTML, with optional thresholds and comparison against a saved report <!--VR-1358 front--> |
@@ -1577,7 +1578,7 @@ Flags of `build`, `run` and `test`. Section 16.8 defines the subset used to expo
 | `-entry <name>`, `-base <address>` | with `-target freestanding/...` and the native backend: write an executable that starts at that symbol and lies at that address, a multiple of 4096 (§13.1) <!--VR-1376 native--> |
 | `-backend native\|c` | the backend. Without the flag it is the native backend when it knows the target, and C otherwise; `-release`, `-cc`, `-strict-c` and the sanitizers alone choose C. `-release`, `-strict-c` and the sanitizers are refused with `-backend native`, and `-cc` then names the compiler of the C that the program uses <!--VR-1377 front--> |
 | `-release` | through C with the C compiler's optimizer (`build` and `run`, also the exported build recipe from M68) <!--VR-1378 c--> |
-| `-j N` | planned in M69. Bound concurrent C compilations in `build`, `run` and `test` to a positive integer N (§16.8) <!--VR-3480 front--> |
+| `-j N` | Bound concurrent C compilations in `build`, `run` and `test` to a positive integer N (§16.8) <!--VR-3480 front--> |
 | `-lto` | planned in M70. Request link-time optimization with `-release` on supported C toolchains (§16.8) <!--VR-3481 front--> |
 | `-cc gcc\|clang` | the C compiler, when one is needed <!--VR-1379 front--> |
 | `-sysroot <dir>` | the directory with the headers and the libraries of the target, for a build through C for another machine (§23.1) <!--VR-3302 front--> |
@@ -1586,7 +1587,7 @@ Flags of `build`, `run` and `test`. Section 16.8 defines the subset used to expo
 | `-sanitize-threads` | through C with the thread sanitizer, which reports two threads that use the same memory without a lock (§12); not together with `-sanitize`, since a C compiler builds a program with the one or with the other <!--VR-1381 c--> |
 | `-keep <dir>` | keep what a backend wrote: the C, or the bytes of the sections of a native program and a list of its symbols with their addresses <!--VR-1382 front--> |
 | `-no-bounds-check` | §11.5 <!--VR-1383--> |
-| `-no-cache` | bypass cache reads and writes for native programs and, from M69, C objects (§§16.2, 16.8) <!--VR-1384 front--> |
+| `-no-cache` | bypass cache reads and writes for native programs and C objects (§§16.2, 16.8) <!--VR-1384 front--> |
 | `-cache local` | keep that cache in the directory `.vare-cache` beside `vare.mod`, not in the cache directory of the user <!--VR-1385 front--> |
 | `-no-fate` | §10.4 (`build` and `run`) <!--VR-1386--> |
 | `-timings` | after a build without a mistake, the time of each stage (§16.2), on the standard error output <!--VR-1387 front--> |
@@ -1738,7 +1739,7 @@ Source files, tokens (lexer), syntax tree (parser), names and types (checker), t
 
 The files of a program are parsed in parallel, and the native backend writes the code of its functions in parallel, 64 at a time. What comes out does not depend on how many processors there are: neither the program, byte for byte, nor the order of the diagnostics.<!--VR-1463 front-->
 
-**The cache.** Section 16.8 describes the separate object cache for C builds planned in M69. A program that the native backend wrote is kept in the cache: the directory `varemara` under `$XDG_CACHE_HOME` if set, otherwise under `~/Library/Caches` on macOS and `~/.cache` elsewhere.<!--VR-1464 front--> A build with the same compiler, the same flags and the same directory takes the program from there when everything that the first build looked at is as it was: the bytes of every source file, the names of the source files in every directory of a package, the `vare.mod`, that of every module that the program needs, and the places nearer to the package where none was.<!--VR-1465 front--> So `varemara run` and `varemara test` of something that did not change do no more than run it. The program of a test that keeps a history (`-mem-history N` above 0, §27.2) is another program, with the positions of its memory operations, and has an entry of its own.<!--VR-1466 front--> The native cache holds whole programs: in a typical program writing the code is about a twentieth of the work of a build, and most of the rest is checking and lowering, which need the whole program. An entry that is damaged is not used, a cache that cannot be written is no mistake, and an entry that nothing used for seven days is removed.<!--VR-1467 front--> `varemara dev cache clean` removes them all.<!--VR-1468 front-->
+**The cache.** Section 16.8 describes the separate object cache for C builds. A program that the native backend wrote is kept in the cache: the directory `varemara` under `$XDG_CACHE_HOME` if set, otherwise under `~/Library/Caches` on macOS and `~/.cache` elsewhere.<!--VR-1464 front--> A build with the same compiler, the same flags and the same directory takes the program from there when everything that the first build looked at is as it was: the bytes of every source file, the names of the source files in every directory of a package, the `vare.mod`, that of every module that the program needs, and the places nearer to the package where none was.<!--VR-1465 front--> So `varemara run` and `varemara test` of something that did not change do no more than run it. The program of a test that keeps a history (`-mem-history N` above 0, §27.2) is another program, with the positions of its memory operations, and has an entry of its own.<!--VR-1466 front--> The native cache holds whole programs: in a typical program writing the code is about a twentieth of the work of a build, and most of the rest is checking and lowering, which need the whole program. An entry that is damaged is not used, a cache that cannot be written is no mistake, and an entry that nothing used for seven days is removed.<!--VR-1467 front--> `varemara dev cache clean` removes them all.<!--VR-1468 front-->
 
 ### 16.3 The two backends (O1, O17)
 | | Native | C |
@@ -1927,9 +1928,9 @@ On Android a thread starts with at least 8 MB of stack, as on Linux.<!--VR-3468 
 
 The compiler carries the files of `std` that a build reads: the `.vare` files that are no test files, and the assembly and C files.<!--VR-1661 front--> The embedded source list excludes tests, `testdata` and documents, with export notices (§16.8) supplied separately.<!--VR-1662 front--> `varemara test std/<package>` reads the tree (§15).<!--VR-1663 front--> A pattern of Go's `embed` cannot leave a file out, so the files are a written list, `std/embed_gen.go`, which `go generate ./std` writes (`cmd/stdembed`) and a test holds to the tree (P70).
 
-### 16.8 Readable, independent C projects (O56–O58)
+### 16.8 Readable, independent C projects (O56–O59)
 
-**Transition.** This is the contract for M66–M71, planned after the Apple targets. M66 and M67 develop the layout internally. M68 exposes `transpile`. M69 switches ordinary C builds, including tests and sanitizers. M70 switches releases. M71 switches strict and checked builds and retires the legacy writer. A mode stays on its existing path until its own checks pass. Native builds keep their existing defaults.
+**Transition.** This is the contract for M66–M71, planned after the Apple targets. M66 and M67 develop the layout internally. M68 exposes `transpile`. M69 switches ordinary C builds, including tests and sanitizers. M70 switches releases. M71 switches strict and checked builds and retires the legacy writer. A mode stays on its existing path until its correctness checks pass. The alpha performance policy is O59. Native builds keep their existing defaults.
 
 **Files and ownership**
 
@@ -1975,7 +1976,7 @@ support/entry.c
 - Recompile only affected cacheable units. A change confined to a function body leaves unrelated objects reusable. A changed header invalidates its consumers. Relink when any link input or option changes. `-timings` separates generation, lookup, compilation and linking and reports unit counts, hits and misses.<!--VR-3497 c-->
 - Apply the flags of §16.5 per unit in the driver and exported build. Keep `std/crypto` release units at `-O1` with vectorization disabled and outside link-time optimization, and keep the baseline CPU check free of optional features. Preserve strict, sanitizer, floating-point, overflow and target-specific constraints.<!--VR-3498 c-->
 - `-lto` is opt-in for eligible release units only. Probe compilation and linking with the selected toolchain. Refuse incompatible requests, including checked builds, with a specific diagnostic. Preserve the existing public ABI and optimization boundaries.<!--VR-3499 c-->
-- Compare cold, warm and single-edit build times, peak memory, executable size and runtime on fixed workloads against the pre-migration C backend. Report toolchain, flags, machine, repetitions, variability and results separately for development and release. Apply the budgets in steps 66.1, 69.5 and 70.4 before changing defaults. A faster build cannot offset a runtime failure, or vice versa.<!--VR-3500 front-->
+- Compare cold, warm and single-edit build times, peak memory, executable size and runtime on fixed workloads against the pre-migration C backend. Report toolchain, flags, machine, repetitions, variability and results separately for development and release. Measure against the original budgets in steps 66.1, 69.5 and 70.4 before changing defaults. For alphas keep every miss open as performance work (O59). A faster build cannot offset a runtime failure, or vice versa.<!--VR-3500 front-->
 
 **Checked builds and reproducibility**
 

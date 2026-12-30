@@ -188,6 +188,9 @@ func Build(opts Options) (*Result, error) {
 	if err != nil {
 		return res, err
 	}
+	if !isNative && opts.units == nil && opts.project == nil && !opts.Checked && !opts.StrictC && !opts.Release && !target.isWasm() && opts.Target != TargetFreestanding {
+		opts.units = &cDriver{}
+	}
 	if target.ios() && opts.Lib == LibShared {
 		return res, errors.New(TagNotImplemented, "-lib shared is not available for ios: an app links a static library", "target", opts.Target, "lib", opts.Lib)
 	}
@@ -282,6 +285,15 @@ func Build(opts Options) (*Result, error) {
 	// sources after openEntry has distinguished an explicit -layer libc.
 	if hasFrameworks(target) {
 		opts.Loader.Layer = LayerLibc
+	}
+	if opts.units != nil {
+		opts.units.planFile = opts.cPlanFile(dir, target)
+		if opts.units.planFile != "" {
+			if done, err := opts.relink(target, system, res); done || err != nil {
+				return res, err
+			}
+			opts.Loader.inputs = &inputs{}
+		}
 	}
 	pkgs, err := loadFor(opts, dir, res)
 	if err != nil {
@@ -494,6 +506,13 @@ func Build(opts Options) (*Result, error) {
 		return res, errors.NewErr(TagWorkDirFailed, err)
 	}
 
+	// Darwin records absolute object arguments literally. Pass the
+	// physical spelling also used by -oso_prefix and dsymutil.
+	if opts.units != nil && hasFrameworks(target) {
+		if work, err = realDir(work); err != nil {
+			return res, err
+		}
+	}
 	var unit *obj.Unit // the program, natively
 	if isNative {
 		opts.Timings.start(StageGenerate)
@@ -688,12 +707,9 @@ func Build(opts Options) (*Result, error) {
 		}
 	} else if isWindows {
 		err = linkWindows(ctx, work, cc, flags, srcs, opts.out.Temp)
-	} else if hasFrameworks(target) {
-		size := darwinStackSize(mode == ModeSanitize, opts.StrictC || opts.Checked || len(prog.Counters) != 0)
-		symbols, err = opts.linkMac(cc, work, flags, mainStackFlags(size), srcs)
-		defer symbols.discard()
 	} else {
-		err = RunCC(ctx, work, cc, flags, srcs, opts.out.Temp, work)
+		symbols, err = opts.linkHosted(cc, target, work, flags, srcs, len(prog.Counters) != 0)
+		defer symbols.discard()
 	}
 	if err != nil {
 		return res, err
@@ -713,6 +729,14 @@ func Build(opts Options) (*Result, error) {
 		}
 	}
 	return res, nil
+}
+
+func (o *Options) linkHosted(cc Compiler, target Target, work string, flags, srcs []string, counters bool) (macSymbols, error) {
+	if hasFrameworks(target) {
+		size := darwinStackSize(o.mode() == ModeSanitize, o.StrictC || o.Checked || counters)
+		return o.linkMac(cc, work, flags, mainStackFlags(size), srcs)
+	}
+	return macSymbols{}, RunCC(o.context(), work, cc, flags, srcs, o.out.Temp, work)
 }
 
 // A besideFile is a file that a build leaves beside its output (the header of a library, its

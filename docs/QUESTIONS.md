@@ -9283,3 +9283,9 @@ Use an unsigned simulator build of a temporary project with its own bundle ident
 **Chosen meanwhile** Reuse verified objects and always invoke the linker with the current ordered objects, libraries and flags, even on an all-hit build. The compiler driver and linker can select implicit libraries, SDK stubs and scripts that the object keys cannot identify. An executable cache keyed only by explicit inputs would miss those changes.
 
 **If changed** Capture the complete resolved link inputs including implicit libraries for each supported toolchain, key on their bytes and ordered arguments and verify the resulting executable and any companion files before reuse.
+
+## 2508. Should the alpha switch to individual C files if some build times miss the proposed targets? (2026-12-30, step 69.5)
+
+**Evidence** The service case spends much of a clean build launching Clang for separate files. Reusing the verified list of inputs and objects improves unchanged builds but leaves this cold cost. Step 69.5 reports paired measurements against every original target.
+
+**Owner answer (2026-12-30)** Make one C file per source the alpha default. Keep the original targets as outstanding performance work. Recorded as O59. Correctness checks and the separate measurements remain required.

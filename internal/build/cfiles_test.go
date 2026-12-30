@@ -31,7 +31,7 @@ func buildFiles(t *testing.T, cc string, files map[string]string) (*Result, []st
 	for name, text := range files {
 		write(t, dir, name, text)
 	}
-	res, err := Build(Options{Dir: dir, Output: filepath.Join(t.TempDir(), "prog"), CC: cc})
+	res, err := Build(Options{Dir: dir, Backend: BackendC, Output: filepath.Join(t.TempDir(), "prog"), CC: cc})
 	var lines []string
 	if res != nil {
 		res.Diags.Sort(res.Set)
@@ -94,9 +94,9 @@ func TestCDirectives(t *testing.T) {
 // machine and fails.
 func linkRoute() string {
 	if runtime.GOOS == "darwin" {
-		return "Build->Options.linkMac->RunCC.CCFailed"
+		return "Build->Options.linkHosted->Options.linkMac->RunCC.CCFailed"
 	}
-	return "Build->RunCC.CCFailed"
+	return "Build->Options.linkHosted->RunCC.CCFailed"
 }
 
 // TestCErrors checks the errors of the compiler by their routes.
@@ -106,7 +106,7 @@ func TestCErrors(t *testing.T) {
 	const main = "package main\n\nfunc main() {}\n"
 	for _, flag := range []string{"-Wl,-rpath,/tmp", "-l", "-L", "-O3", "libm.a", "-o", "-fplugin=x.so"} {
 		_, _, err := buildFiles(t, "", map[string]string{"main.vare": "//vare:link -lm " + flag + "\n" + main})
-		wantError(t, err, TagLinkFlagRefused, "Build->linkFlags.LinkFlagRefused")
+		wantError(t, err, TagLinkFlagRefused, "Build->cTree.collect->linkFlags.LinkFlagRefused")
 		appErr, _ := errors.FromError(err)
 		if appErr == nil || appErr.Metadata["flag"] != flag || appErr.Metadata["line"] != 1 {
 			t.Errorf("%s: error %+v", flag, appErr)
@@ -114,7 +114,7 @@ func TestCErrors(t *testing.T) {
 	}
 
 	_, _, err := buildFiles(t, "", map[string]string{"main.vare": main, "broken.c": "int f(void) { return }\n"})
-	wantError(t, err, TagCCFailed, "Build->Options.compileC->RunCC.CCFailed")
+	wantError(t, err, TagCCFailed, "cDriver.run.CCFailed")
 
 	// A library that is not there is a mistake that the linker tells.
 	_, _, err = buildFiles(t, "", map[string]string{"main.vare": "//vare:link -lno_such_library\n" + main})
@@ -122,13 +122,13 @@ func TestCErrors(t *testing.T) {
 
 	// The glue file cannot be written where its name is a directory.
 	keep := t.TempDir()
-	if err := os.Mkdir(filepath.Join(keep, "main_glue.c"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(keep, "support/adapters/main/glue.c"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
 	write(t, dir, "main.vare", "//vare:include <stdlib.h>\n"+main)
 	_, err = Build(Options{Dir: dir, Output: filepath.Join(t.TempDir(), "prog"), Backend: BackendC, Keep: keep})
-	wantError(t, err, TagGlueWriteFailed, "Build->buildGlue->writeText->WriteFile->Output.Commit.GlueWriteFailed")
+	wantError(t, err, TagCWriteFailed, "Build->cDriver.compile->cDriver.stage->writeText->WriteFile->Output.Commit.CWriteFailed")
 }
 
 // TestCFiles builds a program with a file of C that has a warning, a library in a directory of the package, and the order of the flags.
@@ -174,7 +174,8 @@ func TestCCWorkDirectory(t *testing.T) {
 	write(t, dir, "seven.h", "int seven(void);\n")
 	write(t, dir, "seven.c", "#include \"seven.h\"\nint seven(void) { return 7; }\n")
 	t.Setenv("TMPDIR", tmp)
-	res, err := Build(Options{Dir: dir, Output: filepath.Join(tools, "prog"), Backend: BackendC, CC: cc})
+	driver := &cDriver{}
+	res, err := Build(Options{Dir: dir, Output: filepath.Join(tools, "prog"), Backend: BackendC, CC: cc, units: driver})
 	if err != nil || res.Diags.Len() > 0 {
 		t.Fatal(err, res.Diags.List())
 	}
@@ -183,11 +184,20 @@ func TestCCWorkDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := strings.Fields(string(text))
-	if len(got) != 3 { // the glue, seven.c and the program
-		t.Errorf("the C compiler ran %d times, want 3", len(got))
+	// A separate invocation for every generated file with definitions,
+	// the adapter, seven.c and the final link.
+	if want := len(driver.tree.units) + 1; len(got) != want || want < 4 {
+		t.Errorf("the C compiler ran %d times, want %d", len(got), want)
+	}
+	if tmp, err = filepath.EvalSymlinks(tmp); err != nil {
+		t.Fatal(err)
 	}
 	for _, d := range got {
-		if filepath.Dir(d) != tmp || !strings.HasPrefix(filepath.Base(d), "varemara-build-") {
+		parent, err := filepath.EvalSymlinks(filepath.Dir(d))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if parent != tmp || !strings.HasPrefix(filepath.Base(d), "varemara-build-") {
 			t.Errorf("TMPDIR is %q, want the directory of the build in %s", d, tmp)
 		}
 	}
@@ -300,7 +310,7 @@ func TestFrameworkBuild(t *testing.T) {
 	}
 	if runtime.GOOS != "darwin" {
 		_, _, err := buildFiles(t, "", files("CoreFoundation"))
-		wantError(t, err, TagLinkFlagRefused, "Build->linkFlags.LinkFlagRefused")
+		wantError(t, err, TagLinkFlagRefused, "Build->cTree.collect->linkFlags.LinkFlagRefused")
 		return
 	}
 	cc := hosttest.OpenCC(t, "clang")
@@ -308,7 +318,7 @@ func TestFrameworkBuild(t *testing.T) {
 		t.Errorf("%v %v", diags, err)
 	}
 	_, _, err := buildFiles(t, cc, files("NoSuchFramework"))
-	wantError(t, err, TagCCFailed, "Build->Options.linkMac->RunCC.CCFailed")
+	wantError(t, err, TagCCFailed, "Build->Options.linkHosted->Options.linkMac->RunCC.CCFailed")
 
 	// The header of a framework, without a file of C: a declaration is compared
 	// with it as with any other header.

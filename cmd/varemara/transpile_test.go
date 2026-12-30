@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// covers: VR-3490
+// covers: VR-3479 VR-3490
 func TestTranspileCommand(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)

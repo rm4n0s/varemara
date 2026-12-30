@@ -285,7 +285,7 @@ func TestThreadsFile(t *testing.T) {
 			if err != nil || res.Diags.Len() != 0 {
 				t.Fatalf("err %v, %d diagnostics", err, res.Diags.Len())
 			}
-			code, err := os.ReadFile(filepath.Join(keep, "program.c"))
+			code, err := os.ReadFile(filepath.Join(keep, "support/entry.c"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -297,7 +297,7 @@ func TestThreadsFile(t *testing.T) {
 			if strings.Contains(string(code), "pthread.h") {
 				t.Error("the C of the program includes <pthread.h>")
 			}
-			helper, err := os.ReadFile(filepath.Join(keep, "threads.c"))
+			helper, err := os.ReadFile(filepath.Join(keep, "support/threads.c"))
 			if got := err == nil; got != tt.threads {
 				t.Fatalf("the file threads.c was kept: %v, want %v (%v)", got, tt.threads, err)
 			}
@@ -310,11 +310,11 @@ func TestThreadsFile(t *testing.T) {
 	// The second file cannot be written: a directory has its name.
 	work := t.TempDir()
 	keep := filepath.Join(work, "kept")
-	if err := os.MkdirAll(filepath.Join(keep, "threads.c"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(keep, "support/threads.c"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	_, err := Build(Options{Dir: "../../testdata/run/9.2-threads", Output: filepath.Join(work, "prog"), Backend: BackendC, Keep: keep})
-	wantError(t, err, TagThreadsWriteFailed, "Build->writeParts->writeC->writeText->WriteFile->Output.Commit.ThreadsWriteFailed")
+	wantError(t, err, TagCWriteFailed, "Build->cDriver.compile->cDriver.stage->writeText->WriteFile->Output.Commit.CWriteFailed")
 }
 
 // TestStrictSymbols: -keep with -strict-c leaves the list of the names that got

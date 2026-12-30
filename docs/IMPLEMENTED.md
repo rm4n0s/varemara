@@ -7730,3 +7730,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** Focused race tests of projects, headers, incremental builds, cache and requirements, seven Python cases and 13 quick checks passed. Eight inapplicable void result cases skipped. Updated the private dependency literal location assertion after the first focused run and repeated the checks.
 - **Proof:** None.
 - **Deviations and follow-ups:** Question 2507. Resolve ordered inputs at every link because implicit SDK and linker inputs are unverified. No executable reuse. Full validation deferred under rule 14.
+
+## 69.5 Switch ordinary C builds after measurement
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-69.5-c-builds
+- **Summary:** Make the per-source driver the default for ordinary hosted C builds, runs, tests, libraries and sanitizers. Recheck warm plans, render concurrently, narrow ARM includes and retain empty units without unnecessary compilation. Preserve Darwin debug maps and stack sizes.
+- **Main files:** `internal/build/{build,cplan,ccache,cdriver,ctree}.go`, `internal/cgen/project*.go`, command tests and versions, `docs/{SPEC,IMPLEMENTATION,C-PERFORMANCE,RELEASES}.md`, `scripts/bench_c.py`, `docs/c-builds-69.5.json`.
+- **Tests:** Cold, warm, two edits and uncached output checks, seven measured pairs, eight Python cases, cache corruption, line mapping, relocated builds, library callers, command and sanitizer runs. No ported tests.
+- **Checks:** Focused race tests passed. Repeated all 15 quick checks after correcting expectations for individual jobs, temporary paths and mock manifest dependencies. All passed with 17 Linux-native, 8 missing Windows compiler, 6 missing GNU GCC and 8 inapplicable void-result skips. Apple Clang on arm64.
+- **Proof:** `docs/implemented-proofs/69.5-builds.txt`, read. No warm compilations. Service 124 ms and HTTP 227 ms unchanged. HTTP body 1978 ms. Peak 1188.6 MiB.
+- **Deviations and follow-ups:** O59, question 2508. All three cold targets and the service private-edit target remain open. The samples identify the development binary before the debug path and thread-stack corrections. Native, release, strict and checked defaults preserved at this step. Full validation deferred under rule 14.

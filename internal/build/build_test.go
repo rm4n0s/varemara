@@ -541,11 +541,8 @@ func TestBuildOptions(t *testing.T) {
 	if err != nil || res.Diags.Len() != 0 {
 		t.Fatalf("err %v, %d diagnostics", err, res.Diags.Len())
 	}
-	code, err := os.ReadFile(filepath.Join(keep, "program.c"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"int main(int argc, char **argv) {", "    runtime_rt0(&ctx, (int32_t)argc, (void *)argv);\n", "    main_main(ctx);\n", "#line 11 \"main.vare\"\n"} {
+	code := keptC(t, keep)
+	for _, want := range []string{"int main(int argc, char **argv) {", "    runtime_rt0(&ctx, (int32_t)argc, (void *)argv);\n", "    main_main(ctx);\n", "#line 11 \"bounds/main.vare\"\n"} {
 		if !strings.Contains(string(code), want) {
 			t.Errorf("the C that was kept has no %q", want)
 		}
@@ -565,8 +562,8 @@ func TestBuildOptions(t *testing.T) {
 	if err != nil || res.Diags.Len() != 0 {
 		t.Fatalf("err %v, %d diagnostics", err, res.Diags.Len())
 	}
-	if code, err = os.ReadFile(filepath.Join(keep, "program.c")); err != nil || !strings.Contains(string(code), "IndexOutOfRange") {
-		t.Errorf("the C has no check of the index (err %v)", err)
+	if code = keptC(t, keep); !strings.Contains(string(code), "IndexOutOfRange") {
+		t.Errorf("the C has no check of the index")
 	}
 
 	// The init functions are called in the order of the imports, before
@@ -575,9 +572,7 @@ func TestBuildOptions(t *testing.T) {
 	if err != nil || res.Diags.Len() != 0 {
 		t.Fatalf("err %v, %d diagnostics", err, res.Diags.Len())
 	}
-	if code, err = os.ReadFile(filepath.Join(keep, "program.c")); err != nil {
-		t.Fatal(err)
-	}
+	code = keptC(t, keep)
 	code = lineDirectives.ReplaceAll(code, nil)
 	start := "void runtime_runMain(vr_ctx *ctx) {\n    example_com__app__geometry_init(ctx);\n    main_init(ctx);\n    main_main(ctx);\n    return;\n}\n"
 	if !strings.Contains(string(code), start) {
@@ -615,19 +610,16 @@ func TestTablesAreData(t *testing.T) {
 	if err != nil || res.Diags.Len() != 0 {
 		t.Fatalf("err %v, %d diagnostics", err, res.Diags.Len())
 	}
-	code, err := os.ReadFile(filepath.Join(keep, "program.c"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	code := keptC(t, keep)
 	code = lineDirectives.ReplaceAll(code, nil)
 	if strings.Contains(string(code), "unicode_init") {
 		t.Errorf("the C has a function unicode_init: a variable of the package unicode is filled when the program starts")
 	}
 	for _, want := range []string{
 		// A table, with its two lists of ranges as hidden arrays.
-		"\nunicode_RangeTable unicode__Lu = {{(void *)&unicode_hidden_",
+		"\nstatic unicode_RangeTable unicode__Lu = {{(void *)&unicode_hidden_",
 		// A table without ranges of 32 bits: a slice that is nil.
-		"\nunicode_RangeTable unicode__Pc = {{(void *)&unicode_hidden_",
+		"\nstatic unicode_RangeTable unicode__Pc = {{(void *)&unicode_hidden_",
 		// The names of a table.
 		"\nunicode_RangeTable *unicode_Lu = &unicode__Lu;\n",
 		"\nunicode_RangeTable *unicode_Upper = &unicode__Lu;\n",
@@ -682,10 +674,7 @@ func TestInstruction(t *testing.T) {
 	if err != nil || res.Diags.Len() != 0 {
 		t.Fatalf("err %v, %d diagnostics", err, res.Diags.Len())
 	}
-	code, err := os.ReadFile(filepath.Join(keep, "program.c"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	code := keptC(t, keep)
 	code = lineDirectives.ReplaceAll(code, nil)
 	if want := "\ndouble math_Sqrt(vr_ctx *ctx, double x) {\n    (void)ctx;\n    return __builtin_sqrt(x);\n}\n"; !strings.Contains(string(code), want) {
 		t.Errorf("the C has no %q", want)
@@ -716,10 +705,7 @@ func TestReached(t *testing.T) {
 	if err != nil || res.Diags.Len() != 0 {
 		t.Fatalf("err %v, %d diagnostics", err, res.Diags.Len())
 	}
-	code, err := os.ReadFile(filepath.Join(keep, "program.c"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	code := keptC(t, keep)
 	code = lineDirectives.ReplaceAll(code, nil)
 	const box = "example_com__shared__box_"
 	tests := []struct {
@@ -787,10 +773,7 @@ func TestFileNames(t *testing.T) {
 				if err != nil || res.Diags.Len() != 0 {
 					t.Fatalf("build %d: err %v, %d diagnostics", i, err, res.Diags.Len())
 				}
-				data, err := os.ReadFile(filepath.Join(keep, "program.c"))
-				if err != nil {
-					t.Fatal(err)
-				}
+				data := keptC(t, keep)
 				code := string(data)
 				for _, want := range tt.want {
 					if !strings.Contains(code, want) {
@@ -822,10 +805,7 @@ func TestFrames(t *testing.T) {
 	if err != nil || res.Diags.Len() != 0 {
 		t.Fatalf("err %v, %d diagnostics", err, res.Diags.Len())
 	}
-	data, err := os.ReadFile(filepath.Join(keep, "program.c"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	data := keptC(t, keep)
 	code := string(lineDirectives.ReplaceAll(data, nil))
 	// function returns the C of the function whose first line ends with
 	// the text given.
@@ -837,8 +817,8 @@ func TestFrames(t *testing.T) {
 		end := strings.Index(code[at:], "\n}\n")
 		return code[at : at+end]
 	}
-	const push = "    vr_frame frame = {0};\n    frame.parent = (*ctx).route;\n    frame.fn = (void *)(&main_check_step);\n    (*ctx).route = &frame;\n"
-	const pop = "    (*ctx).route = frame.parent;\n    return n;"
+	const push = "    vr_frame frame = {0};\n    frame.parent = ctx->route;\n    frame.fn = (void *)(&main_check_step);\n    ctx->route = &frame;\n"
+	const pop = "    ctx->route = frame.parent;\n    return n;"
 	check := function("int64_t main_check(vr_ctx *ctx, int64_t n) {\n")
 	if !strings.Contains(check, push) || !strings.HasSuffix(check, pop) {
 		t.Errorf("check does not put its frame on the route and take it off:\n%s", check)
@@ -861,7 +841,7 @@ func TestFrames(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			body := function(tt.start)
-			if got := strings.Contains(body, "vr_frame frame") && strings.Contains(body, "(*ctx).route = &frame;") && strings.Contains(body, "(*ctx).route = frame.parent;"); got != tt.frame {
+			if got := strings.Contains(body, "vr_frame frame") && strings.Contains(body, "ctx->route = &frame;") && strings.Contains(body, "ctx->route = frame.parent;"); got != tt.frame {
 				t.Errorf("a frame: %v, want %v:\n%s", got, tt.frame, body)
 			}
 		})
@@ -961,8 +941,8 @@ func TestBuildErrors(t *testing.T) {
 		{"no such directory", Options{Dir: filepath.Join(work, "none"), Output: bin}, TagModuleNotFound, "Build->loadFor->Config.LoadProgram->Config.load->Config.findModule->FindModule.ModuleNotFound"},
 		{"two things with one symbol", Options{Dir: testdata + "clash", Output: bin}, "SymbolClash", "Build->Lower->lowerer.declareFuncs->lowerer.declare.SymbolClash"},
 		{"no such C compiler", Options{Dir: testdata + "app", Output: bin, CC: "no-such-c-compiler"}, TagCCNotFound, "Build->Options.compiler->FindCC.CCNotFound"},
-		{"the C compiler fails", Options{Dir: testdata + "app", Output: bin, CC: fake}, TagCCFailed, linkRoute()},
-		{"the C cannot be kept", Options{Dir: testdata + "app", Output: bin, Backend: BackendC, Keep: filepath.Join(file, "sub")}, TagCWriteFailed, "Build->writeParts->writeC.CWriteFailed"},
+		{"the C compiler fails", Options{Dir: testdata + "app", Output: bin, CC: fake}, TagCCFailed, "cDriver.run.CCFailed"},
+		{"the C cannot be kept", Options{Dir: testdata + "app", Output: bin, Backend: BackendC, Keep: filepath.Join(file, "sub")}, TagCWriteFailed, "Build->cDriver.compile->cDriver.stage.CWriteFailed"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -982,7 +962,7 @@ func TestBuildErrors(t *testing.T) {
 
 	t.Run("a long output of the C compiler is cut", func(t *testing.T) {
 		_, err := Build(Options{Dir: testdata + "app", Output: bin, CC: loud})
-		meta := wantError(t, err, TagCCFailed, linkRoute())
+		meta := wantError(t, err, TagCCFailed, "cDriver.run.CCFailed")
 		output, _ := meta["output"].(string)
 		if len(output) != maxCCOutput+len("\n[cut]") || !strings.HasSuffix(output, "\n[cut]") {
 			t.Errorf("the output has %d bytes and ends with %q", len(output), output[len(output)-10:])
