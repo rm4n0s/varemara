@@ -9192,12 +9192,18 @@ Use the booted iPhone when one exists. If several devices are running, name the 
 
 The first programs importing time failed to build because the Unix zone loader excludes iOS. Bring the iOS initialization forward from 52.2. Follow Go for UTC local time and SPEC §23.4 for the Darwin named zone directory. The app bundle is the other source described by Go for iOS.
 
-**Owner's answer on time zones (2026-12-30).** Keep UTC as the default on iOS and let apps load named zones explicitly. Simulator selection is a separate choice.
+**Owner's answer on time zones (2026-12-30).** Keep UTC as the default on iOS and let apps load named zones explicitly.
+
+**Owner's answer on simulator selection (2026-12-30).** The compiler should prefer a running iPhone simulator, wait for one already starting, or boot the first available iPhone if necessary.
 
 ## 1311. What a simulator test inherits (2026-12-30, step 52.2)
 
 simctl spawn did not preserve the package directory. The x509 tests lost their relative fixtures, and the simulator's default temporary path was longer than a Unix socket address. Pass the absolute package directory and the Mac test temporary directory only for test runs. Leave the app sandbox alone. A simulator can see a shell but the runtime cannot launch it. Use the same restriction as a phone for process tests. The test process for os needs over 2,100 descriptors for the deep tree cases. Raise only its soft limit, within the hard limit, following Go's syscall package.
 
+**Owner's answer (2026-12-30).** Keep the package and temporary directories specific to test runs. The file tests may raise their own soft limit on open files within the hard limit. Leave ordinary app settings and iOS process restrictions unchanged.
+
 ## 1312. How to test the iPhone app without signing it (2026-12-30, step 52.4)
 
 Use an unsigned simulator build of a temporary project with its own bundle identifier. Only a launch with the screen test argument changes the input automatically and exits. An ordinary launch lets the user edit the setting. On a physical phone the owner chooses a team and unique identifier in Xcode and runs the app there. The repository and simulator script need no signing identity.
+
+**Owner's answer (2026-12-30).** Keep automated simulator builds unsigned. The owner signs the app in Xcode only when running it on a physical device.
