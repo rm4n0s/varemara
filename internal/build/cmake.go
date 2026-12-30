@@ -41,6 +41,9 @@ func (t *cTree) cmake(i sourceIndex) string {
 		line(`  message(FATAL_ERROR "Missing Apple SDK ${CMAKE_OSX_SYSROOT}")`)
 		line("endif()")
 	}
+	if i.AndroidAPI != 0 {
+		line("set(ANDROID_PLATFORM android-%d CACHE STRING \"Minimum API\" FORCE)", i.AndroidAPI)
+	}
 	languages := "C"
 	if slices.ContainsFunc(i.Units, func(u cUnit) bool { return u.Kind == "assembly" }) {
 		languages += " ASM"

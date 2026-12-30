@@ -9265,3 +9265,9 @@ Use an unsigned simulator build of a temporary project with its own bundle ident
 **Chosen meanwhile** CMake was absent on this Mac. Installed its binary wheel locally for validation with `python3 -m pip install --disable-pip-version-check --no-cache-dir --no-deps --only-binary=:all: --target "$PWD/.git/cmake-tool" cmake`. The tests use CMake 4.5.2 from that directory. The generated recipe requires CMake 3.20 or newer. Python is not a build requirement of the exported program.
 
 **If changed** Adjust the minimum version and verify it on the target toolchains. The compiler does not link to CMake or invoke it to generate the project.
+
+## 2505. Which targets can the standalone recipe build? (2026-12-30, step 68.3)
+
+**Chosen meanwhile** Export hosted C programs and libraries, limited to static libraries for iOS. Refuse WebAssembly and freestanding targets before writing anything. Their entry points, host imports and linker scripts require separate recipes. Pass the deployment version or Android API to the recipe and leave SDK locations to the receiving toolchain.
+
+**If changed** Add target-specific recipes and offline fixtures for those environments, then widen the command and its help.

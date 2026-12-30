@@ -80,6 +80,8 @@ func dispatch(args []string, stdout, stderr io.Writer) (code int, err error) {
 	ctx, end := newSession()
 	defer func() { err = end(err) }()
 	switch args[0] {
+	case "transpile":
+		return cmdTranspile(ctx, rest, stdout, stderr)
 	case "build":
 		return cmdBuild(ctx, rest, stderr)
 	case "run":

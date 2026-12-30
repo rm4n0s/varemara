@@ -7642,3 +7642,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** 12 quick checks and focused race tests passed with CMake 4.5.2 and Apple Clang. GNU GCC unavailable. Full validation deferred under rule 14.
 - **Proof:** None.
 - **Deviations and follow-ups:** Installed the CMake wheel only under `.git` for validation (QUESTIONS 2504). Tested on macOS arm64. Cross-target execution remains unverified.
+
+## 68.3 Add the transpile command
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-68.3-transpile
+- **Summary:** Export a hosted C project into a new or empty directory. Check the destination before building and again before publishing the staged tree with one rename.
+- **Main files:** `cmd/varemara/{run,transpile}.go`, `internal/build/{transpile,recipe,cmake}.go` and their tests.
+- **Tests:** Saw the command test fail before dispatch existed. Checked help, flags, diagnostics, Android API, library output, symlink, interruption, path and I/O failures, concurrent creation and edited files. No ported tests.
+- **Checks:** 13 quick checks and focused race tests of the CLI, builder, CMake recipes and requirements passed without reported omissions. Full checks deferred under rule 14.
+- **Proof:** None.
+- **Deviations and follow-ups:** QUESTIONS 2505 records hosted targets and the iOS static library limit. Cross-target execution is pending.

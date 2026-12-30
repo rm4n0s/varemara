@@ -13,17 +13,18 @@ import (
 )
 
 type sourceIndex struct {
-	Target  string   `json:"target"`
-	Library string   `json:"library,omitempty"`
-	Release bool     `json:"release"`
-	Lines   bool     `json:"line"`
-	CPU     []string `json:"cpu,omitempty"`
-	NoSIMD  bool     `json:"noSimd"`
-	MinOS   string   `json:"minOS,omitempty"`
-	Headers []string `json:"requiredHeaders,omitempty"`
-	Link    []string `json:"link"`
-	Units   []cUnit  `json:"units"`
-	Files   []string `json:"files"`
+	Target     string   `json:"target"`
+	Library    string   `json:"library,omitempty"`
+	Release    bool     `json:"release"`
+	Lines      bool     `json:"line"`
+	CPU        []string `json:"cpu,omitempty"`
+	NoSIMD     bool     `json:"noSimd"`
+	AndroidAPI int      `json:"androidAPI,omitempty"`
+	MinOS      string   `json:"minOS,omitempty"`
+	Headers    []string `json:"requiredHeaders,omitempty"`
+	Link       []string `json:"link"`
+	Units      []cUnit  `json:"units"`
+	Files      []string `json:"files"`
 }
 
 // policy selects flags from the unit identity. Optional flags are probed
@@ -95,6 +96,9 @@ func (t *cTree) recipe(o Options) error {
 		t.link = append(t.link, "-lm")
 	}
 	index := sourceIndex{Target: t.target.String(), Library: o.Lib, Release: o.Release, Lines: t.lines, CPU: o.CPU.Names(), NoSIMD: o.NoSIMD, MinOS: o.MinOS, Headers: slices.Sorted(maps.Keys(t.headers)), Link: t.link, Units: t.units}
+	if t.target.System == "android" {
+		index.AndroidAPI = o.androidAPI()
+	}
 	if err := t.add("CMakeLists.txt", t.cmake(index)); err != nil {
 		return err
 	}
