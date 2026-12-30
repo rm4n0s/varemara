@@ -155,3 +155,100 @@ func TestAndroidLayer(t *testing.T) {
 		})
 	}
 }
+
+// TestExampleAndroid runs build.sh of examples/android on a copy of the example, without
+// Gradle: it builds the libraries for both processors and says that the app is not
+// built. Then a class of Java calls them on the device, in the virtual machine of
+// Android: jni.c and examples/applib are tried without an app, which is no package
+// that somebody signs.
+// covers c: VR-3471
+func TestExampleAndroid(t *testing.T) {
+	cc := ndkClang(t, "android/arm64")
+	compiler := testutil.BuildCompiler(t)
+	root := t.TempDir()
+	for _, name := range []string{"applib", "android"} {
+		if err := os.CopyFS(filepath.Join(root, name), os.DirFS(filepath.Join("..", "..", "examples", name))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// (The libraries of a build by hand are not those of this one.)
+	libs := filepath.Join(root, "android", "app", "src", "main", "jniLibs")
+	if err := os.RemoveAll(libs); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "vare.mod"), []byte("module example.org/copy\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("sh", filepath.Join(root, "android", "build.sh"))
+	// Without an SDK there is no app, whether Gradle is here or not.
+	ndk := filepath.Join(filepath.Dir(cc[0]), "..", "..", "..", "..", "..")
+	cmd.Env = append(testutil.CompilerEnv(compiler), "VAREMARA="+compiler, build.SDKVariable+"=", build.NDKVariable+"="+filepath.Clean(ndk))
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("build.sh: %v\n%s", err, out)
+	}
+	if !strings.Contains(string(out), "build.sh: the libraries are built. The app is not: ") {
+		t.Errorf("build.sh says\n%s", out)
+	}
+	for _, abi := range []string{"arm64-v8a", "x86_64"} {
+		checkForLoader(t, filepath.Join(libs, abi, "libapplib.so"), "libapplib.so", []string{"libc.so", "liblog.so"})
+		checkForLoader(t, filepath.Join(libs, abi, "libapplibjni.so"), "libapplibjni.so", []string{"libapplib.so", "libc.so"})
+	}
+
+	// Java, compiled for Android's machine.
+	const java = "../../testdata/e2e/android-java"
+	d8, err := filepath.Glob(filepath.Join(os.Getenv(build.SDKVariable), "build-tools", "*", "d8"))
+	if _, look := exec.LookPath("javac"); err != nil || len(d8) == 0 || look != nil {
+		t.Skip("javac or d8 of Android's build tools is not installed: the libraries are built, and nothing calls them")
+	}
+	work := t.TempDir()
+	sources, err := filepath.Glob(filepath.Join(java, "org", "varemara", "example", "*.java"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(name string, args ...string) string {
+		t.Helper()
+		out, err := exec.Command("timeout", append([]string{"-k", "5", "600", name}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s %s: %v\n%s", name, strings.Join(args, " "), err, out)
+		}
+		return string(out)
+	}
+	run("javac", append([]string{"--release", "11", "-d", work}, sources...)...)
+	classes, err := filepath.Glob(filepath.Join(work, "org", "varemara", "example", "*.class"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(d8[len(d8)-1], append([]string{"--min-api", strconv.Itoa(build.DefaultAndroidAPI), "--output", work}, classes...)...)
+
+	// The virtual machine is for the processor of the device itself.
+	target, abi := "", ""
+	for _, v := range testutil.AndroidVariants(t) {
+		if v.OnDevice() {
+			runner := testutil.Runner(t, v.Target)
+			adb, serial := runner.Device()
+			own := strings.TrimSpace(run(adb, "-s", serial, "shell", "getprop ro.product.cpu.abi"))
+			if own == map[string]string{"android/arm64": "arm64-v8a", "android/amd64": "x86_64"}[v.Target] {
+				target, abi = v.Target, own
+			}
+		}
+	}
+	if target == "" {
+		t.Skip("there is no device in adb devices: the libraries are built, and nothing calls them")
+	}
+	adb, serial := testutil.Runner(t, target).Device()
+	there := "/data/local/tmp/vare-java-" + strconv.Itoa(os.Getpid())
+	defer func() { _ = exec.Command(adb, "-s", serial, "shell", "rm -rf "+there).Run() }()
+	run(adb, "-s", serial, "shell", "mkdir -p "+there)
+	for _, file := range []string{filepath.Join(work, "classes.dex"), filepath.Join(libs, abi, "libapplib.so"), filepath.Join(libs, abi, "libapplibjni.so")} {
+		run(adb, "-s", serial, "push", file, there+"/")
+	}
+	got := run(adb, "-s", serial, "shell", "cd "+there+" && CLASSPATH="+there+"/classes.dex LD_LIBRARY_PATH="+there+" app_process -Dapplib.dir="+there+" /system/bin org.varemara.example.Main")
+	want, err := os.ReadFile(filepath.Join(java, "want.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != string(want) {
+		t.Errorf("the class of Java prints\n%swant\n%s", got, want)
+	}
+}

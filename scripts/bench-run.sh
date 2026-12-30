@@ -110,7 +110,8 @@ for dir in testdata/run/*/; do
 done
 examples=()
 for dir in examples/*/; do
-    [ -e "$dir/run.sh" ] || examples+=("${dir%/}")
+    # A library and the app that loads it are no programs either.
+    if [ ! -e "$dir/run.sh" ] && grep -qs '^func main()' "$dir"/*.vare; then examples+=("${dir%/}"); fi
 done
 # seconds <command...>: how long the command takes.
 seconds() {

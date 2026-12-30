@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Small, offline checks of the validation scheduler."""
+from contextlib import chdir
 import json
 import os
 from pathlib import Path
@@ -18,6 +19,22 @@ class Validation(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
+
+    def test_example_inventory(self):
+        with chdir(self.root):
+            for d in ("testdata/run", "testdata/vtest", "examples/app",
+                      "examples/lib", "examples/android", "examples/page"):
+                Path(d).mkdir(parents=True)
+            main = "package main\nfunc main() {}\n"
+            Path("examples/app/start.vare").write_text(main)
+            Path("examples/lib/lib.vare").write_text("package main\n")
+            Path("examples/lib/lib_test.vare").write_text(main)
+            Path("examples/page/main.vare").write_text(main)
+            Path("examples/page/run.sh").touch()
+            self.assertEqual(v.inventory(), {
+                ("program", "examples/app"): "examples/app",
+                ("package", "examples/lib"): "examples/lib",
+            })
 
     def test_visible_skips(self):
         log = self.root / "job"

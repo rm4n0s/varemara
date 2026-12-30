@@ -94,8 +94,15 @@ def inventory():
     for root, prefix, kind in [("testdata/run", "", "program"), ("examples", "examples/", "program"),
                                ("testdata/vtest", "", "package")]:
         for d in Path(root).iterdir():
-            if d.is_dir() and not (kind == "program" and (d / "run.sh").exists()):
-                groups[kind, prefix + d.name] = str(d)
+            if not d.is_dir() or (kind == "program" and (d / "run.sh").exists()):
+                continue
+            # Match TestRun and testutil.IsProgram. Libraries can have package
+            # tests below even when the example has no standalone program.
+            if root == "examples" and not any(
+                    b"\nfunc main()" in p.read_bytes() for p in d.glob("*.vare")
+                    if not p.name.endswith("_test.vare")):
+                continue
+            groups[kind, prefix + d.name] = str(d)
     for root in ("std", "tools", "examples"):
         for p in Path(root).rglob("*_test.vare"):
             if "testdata" not in p.parts:

@@ -7338,3 +7338,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 15 quick groups passed. Focused library and requirement race tests passed where available. Both Android builds reached NDK selection. Six Android library cases skipped without the NDK.
 - **Proof:** No separate proof required.
 - **Deviations and follow-ups:** Android linking, ELF inspection, device loading and logcat need the NDK and a device. Full validation remains deferred under rule 14.
+
+## 35.5 Show Android calls into a Varemara library
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-35.5-android-alpha
+- **Summary:** Add the Kotlin example, JNI bridge and shared app library with error routes and callbacks. Avoid collisions between generated symbols and C imports or exports. Keep libraries and Android projects out of the runnable examples while retaining package tests.
+- **Main files:** `examples/{android,applib}`, `internal/lower`, `internal/e2e/android_test.go`, `internal/frontcompat/types_test.go`, `scripts/{bench-run.sh,validate.py,validate_test.py}`, question 2405.
+- **Tests:** Reproduced the four symbol collisions and the example selection error before fixing them. The library tests passed on Linux. GCC and Clang callers matched the reviewed Java fixture output including both errors, a callback and a second thread. Reviewed the symbol fixture output too.
+- **Checks:** All 16 quick groups passed, including the front-end comparison. Both Android package checks reached NDK selection. Checked shell syntax and the missing-NDK message. The affected plan expanded to 1,035 jobs and was left unrun.
+- **Proof:** No separate proof required.
+- **Deviations and follow-ups:** TestExampleAndroid skipped without the NDK. The Android libraries and APK were not built in this integration, and the app was not started on a device. Full validation remains deferred.

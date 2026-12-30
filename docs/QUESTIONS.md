@@ -9095,3 +9095,11 @@ For the Linux runs use a Linux worker. On Debian with the corresponding targets,
 **What I chose.** The runtime collects bytes until a line ends, and writes the line with the priority `ERROR`, as Go does for its package `log` in a shared library for Android; a line longer than 1023 bytes is cut into several. The text behind the last `\n` of a program that ends is not written. Threads share the memory for the line under a lock, so the parts of two `print` can stand in one line, as on a terminal.
 
 **If you choose otherwise.** The priority is one word in `internal/build/android.go` (`ANDROID_LOG_INFO`).
+
+## 2405. Building the Android example separately from the library (2026-12-30, step 35.5)
+
+**The question.** How much of the example should build on a machine that has the NDK but lacks Gradle or the Android SDK?
+
+**What I chose.** Build both ABIs and their JNI bridges first. Build the debug APK only when the app tools are available. The project targets API 36. See [the example](../examples/android/README.md) for the build and installation instructions. The earlier prototype ran its Java caller on an emulator. This is separate from checking the integrated app, which still needs an APK build and a device run.
+
+**If you choose otherwise.** An app-only check could require the SDK and Gradle explicitly and fail if either is missing.
