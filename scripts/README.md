@@ -110,3 +110,7 @@ within a full qualification session. Run `python3 -B scripts/validate_test.py`
 for the scheduler and object cache tests. In `evidence.sh -quick`, coverage,
 trace and runtime coverage now use small test cases. The full measurements
 remain in the standard and full evidence tables.
+
+### iOS
+
+On an Apple silicon Mac with Xcode, run `scripts/xcframework.sh ./examples/applib applib` in a directory with no existing `applib.xcframework`. It builds the native static libraries for iOS and the simulator and packages their matching headers and Swift module maps. Set `VAREMARA` to an existing compiler or let the script build one. No signing identity is needed.

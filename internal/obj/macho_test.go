@@ -203,11 +203,11 @@ func TestWriteMachOLimit(t *testing.T) {
 	}
 	size := uint64(whole.Len())
 	var b bytes.Buffer
-	if err := writeMachOWithin(&b, machSample(), size); err != nil || !bytes.Equal(b.Bytes(), whole.Bytes()) {
+	if err := writeMachOWithin(&b, machSample(), size, platformMacOS, machMinOS); err != nil || !bytes.Equal(b.Bytes(), whole.Bytes()) {
 		t.Errorf("a file of %d bytes, which is the limit: %d bytes, %v", size, b.Len(), err)
 	}
 	b.Reset()
-	err := writeMachOWithin(&b, machSample(), size-1)
+	err := writeMachOWithin(&b, machSample(), size-1, platformMacOS, machMinOS)
 	appErr, ok := errors.FromError(err)
 	if !ok {
 		t.Fatalf("expected *errors.Error, got %T", err)
@@ -267,5 +267,44 @@ func TestWriteMachOErrors(t *testing.T) {
 	}
 	if !appErr.HasRoute("WriteMachO->writeMachOWithin.ObjectWriteFailed") {
 		t.Errorf("unexpected failure path: %s", appErr.Route())
+	}
+}
+
+func TestIOSObject(t *testing.T) {
+	err := WriteIOSObject(&bytes.Buffer{}, machSample(), false, 15<<16)
+	appErr, ok := errors.FromError(err)
+	if !ok {
+		t.Fatalf("expected tagged error, got %v", err)
+	}
+	if !appErr.HasRoute("WriteIOSObject.NotInMachO") {
+		t.Errorf("unexpected route: %s", appErr.Route())
+	}
+
+	for _, tc := range []struct {
+		sim      bool
+		platform uint32
+	}{{false, 2}, {true, 7}} {
+		var b bytes.Buffer
+		const deployment = 16<<16 | 2<<8 | 1
+		if err := WriteIOSObject(&b, machARM64Sample(), tc.sim, deployment); err != nil {
+			t.Fatal(err)
+		}
+		file, err := macho.NewFile(bytes.NewReader(b.Bytes()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		count := 0
+		for _, load := range file.Loads {
+			raw := load.Raw()
+			if file.ByteOrder.Uint32(raw) == lcBuildVersion {
+				count++
+				if len(raw) < 24 || file.ByteOrder.Uint32(raw[8:]) != tc.platform || file.ByteOrder.Uint32(raw[12:]) != deployment {
+					t.Errorf("wrong iOS version command: %x", raw)
+				}
+			}
+		}
+		if count != 1 {
+			t.Errorf("got %d build commands", count)
+		}
 	}
 }

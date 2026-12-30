@@ -25,6 +25,8 @@ const (
 	lcDysymtab          = 0xb
 	lcBuildVersion      = 0x32
 	platformMacOS       = 1
+	platformIOS         = 2
+	platformSimulator   = 7
 	vmProtAll           = 7
 	sZeroFill           = 1
 	sModInitFuncs       = 9
@@ -162,12 +164,25 @@ func machInfo(m Machine, kind RelocKind, symbol uint32) uint32 {
 // that is longer than 16 bytes; and more than 255 sections. It fails with the tag
 // ObjectWriteFailed when w does.
 func WriteMachO(w io.Writer, u *Unit) error {
-	return writeMachOWithin(w, u, math.MaxUint32)
+	return writeMachOWithin(w, u, math.MaxUint32, platformMacOS, machMinOS)
+}
+
+// WriteIOSObject writes an arm64 Mach-O object marked for an iOS device
+// or simulator with the packed minimum version in LC_BUILD_VERSION.
+func WriteIOSObject(w io.Writer, u *Unit, simulator bool, minimum uint32) error {
+	if u.Machine != ARM64 {
+		return errors.New(TagNotInMachO, "iOS requires arm64", "machine", u.Machine)
+	}
+	platform := uint32(platformIOS)
+	if simulator {
+		platform = platformSimulator
+	}
+	return writeMachOWithin(w, u, math.MaxUint32, platform, minimum)
 }
 
 // writeMachOWithin is WriteMachO with another limit for the bytes of the file, whose
 // places are numbers of 32 bits.
-func writeMachOWithin(w io.Writer, u *Unit, limit uint64) error {
+func writeMachOWithin(w io.Writer, u *Unit, limit uint64, platform, minimum uint32) error {
 	var cpu, subtype uint32
 	switch u.Machine {
 	case AMD64:
@@ -316,7 +331,7 @@ func writeMachOWithin(w io.Writer, u *Unit, limit uint64) error {
 			f.u32(v)
 		}
 	}
-	for _, v := range []uint32{lcBuildVersion, buildSize, platformMacOS, machMinOS, 0, 0} {
+	for _, v := range []uint32{lcBuildVersion, buildSize, platform, minimum, 0, 0} {
 		f.u32(v)
 	}
 	for _, v := range []uint32{lcSymtab, symtabSize, uint32(end), next, uint32(end) + next*nlistSize, uint32(len(names.data))} {

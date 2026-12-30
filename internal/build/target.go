@@ -34,7 +34,8 @@ type Target struct {
 	Tags []string // the words of -tags, which are true in the lines //vare:build (SPEC §24.4)
 	Test bool     // the program is the one of "varemara test"
 
-	word32 bool // for a test: a word of 32 bits on a processor that has one of 64
+	iosMinimum uint32 // deployment version for Mach-O objects
+	word32     bool   // for a test: a word of 32 bits on a processor that has one of 64
 }
 
 // Sizes returns the sizes that the types have on the processor of the target
@@ -176,6 +177,7 @@ func TargetLines(look func(string) (string, error)) []string {
 		}
 		if target := targetOf(t.name, ""); target.ios() {
 			if _, err := iosCompiler(context.Background(), target, look); err == nil {
+				ways = append(ways, "native static libraries")
 				found = append(found, "Xcode "+target.sdk())
 			}
 		}

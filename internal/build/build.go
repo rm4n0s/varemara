@@ -181,6 +181,9 @@ func Build(opts Options) (*Result, error) {
 	if err != nil {
 		return res, err
 	}
+	if target.ios() && opts.Lib == LibShared {
+		return res, errors.New(TagNotImplemented, "-lib shared is not available for ios: an app links a static library", "target", opts.Target, "lib", opts.Lib)
+	}
 	if isNative && opts.arm64() {
 		if err := opts.checkARM64(); err != nil {
 			return res, err
@@ -205,7 +208,8 @@ func Build(opts Options) (*Result, error) {
 	}
 	opts.Loader.Target = opts.Target
 	if isNative && opts.Target != TargetFreestanding {
-		if !hasNative(target.String()) {
+		iosLibrary := target.ios() && opts.Lib == LibStatic
+		if !hasNative(target.String()) && !iosLibrary {
 			return res, errors.New(TagNotImplemented, "the native backend writes programs for "+strings.Join(NativeTargets(), ", ")+" alone", "target", target.String())
 		}
 		if opts.Loader.Layer == "" {
@@ -238,6 +242,12 @@ func Build(opts Options) (*Result, error) {
 	system, err := systemFlags(target, opts.MinOS)
 	if err != nil {
 		return res, err
+	}
+	if target.ios() {
+		target.iosMinimum = oldestIOS << 16
+		if opts.MinOS != "" {
+			target.iosMinimum = macVersion(opts.MinOS)
+		}
 	}
 	if freestanding {
 		opts.Loader.Layer = LayerFreestanding
@@ -496,12 +506,12 @@ func Build(opts Options) (*Result, error) {
 			}
 		}
 	}
-	srcs, err := writeParts(work, prog, unit, apart, texts)
+	srcs, err := writeParts(work, prog, unit, apart, texts, target)
 	if err != nil {
 		return res, err
 	}
 	if opts.Keep != "" {
-		kept, err := writeParts(opts.Keep, prog, unit, apart, texts)
+		kept, err := writeParts(opts.Keep, prog, unit, apart, texts, target)
 		if err != nil {
 			return res, err
 		}
@@ -913,9 +923,9 @@ func writtenNames(pkgs []*Package, set *source.Set) *source.Set {
 
 // writeParts writes the files of the program for the C compiler into dir: the
 // object file unit, or the program as C when there is none.
-func writeParts(dir string, prog *lower.Program, unit *obj.Unit, apart bool, opts cgen.Options) ([]string, error) {
+func writeParts(dir string, prog *lower.Program, unit *obj.Unit, apart bool, opts cgen.Options, target Target) ([]string, error) {
 	if unit != nil {
-		return writeObject(dir, unit, prog, opts)
+		return writeObject(dir, unit, prog, opts, target)
 	}
 	return writeC(dir, prog, apart, opts)
 }

@@ -103,7 +103,7 @@ func writeAssembly(work string, objects []*asm.Object, target Target) ([]string,
 	var names []string
 	for _, o := range objects {
 		name := filepath.Join(work, "asm"+strconv.Itoa(len(names))+".o")
-		if err := writeObjectFile(name, native.AsmUnit(o), target.System); err != nil {
+		if err := writeObjectFile(name, native.AsmUnit(o), target); err != nil {
 			return nil, err
 		}
 		names = append(names, name)

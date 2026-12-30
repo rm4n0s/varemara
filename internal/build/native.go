@@ -191,18 +191,12 @@ func usesC(pkgs []*Package) (bool, error) {
 // its threads: the file start.c, and for a program with threads threads.c. It
 // returns the files, for the C compiler. It fails with the tags of
 // native.CompileUnit, with obj.TagObjectWriteFailed and with CWriteFailed.
-func writeObject(dir string, unit *obj.Unit, prog *lower.Program, opts cgen.Options) ([]string, error) {
+func writeObject(dir string, unit *obj.Unit, prog *lower.Program, opts cgen.Options, target Target) ([]string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, errors.NewErr(obj.TagObjectWriteFailed, err).SetMetadata("dir", dir)
 	}
 	name := filepath.Join(dir, "program.o")
-	system := "linux"
-	if opts.Windows {
-		system = systemWindows
-	} else if opts.SymbolPrefix == "_" {
-		system = "darwin"
-	}
-	if err := writeObjectFile(name, unit, system); err != nil {
+	if err := writeObjectFile(name, unit, target); err != nil {
 		return nil, err
 	}
 	parts := map[string]string{"start.c": startC(prog, opts)}
@@ -318,12 +312,15 @@ func runtimeObjects(c *Config, target Target, threads, signals bool, res *Result
 }
 
 // writeObjectFile writes the object file name, in the format of the system.
-func writeObjectFile(name string, unit *obj.Unit, system string) error {
+func writeObjectFile(name string, unit *obj.Unit, target Target) error {
 	return WriteFile(obj.TagObjectWriteFailed, name, 0o644, func(w io.Writer) error {
-		if system == "darwin" {
+		if target.ios() {
+			return obj.WriteIOSObject(w, unit, target.String() == TargetSimulator, target.iosMinimum)
+		}
+		if isMac(target) {
 			return obj.WriteMachO(w, unit)
 		}
-		if system == systemWindows {
+		if target.System == systemWindows {
 			return obj.WriteCOFF(w, unit)
 		}
 		return obj.WriteObject(w, unit)

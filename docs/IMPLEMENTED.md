@@ -7455,3 +7455,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** Quick passed 26/26 with 18 skips in testutil. TestUncovered initially rejected shifted shared lines. Isolated simulator startup and repeated the checks. The 12 simulator package runs passed with the harness’s -no-ledger (os, os/exec, os/signal, runtime, internal/testsys, net, net/http, time, crypto, crypto/x509, crypto/tls and vare/load). Verified all five requested portcheck comparisons. Full std/... and 1,035 affected checks deferred under rule 14.
 - **Proof:** none.
 - **Deviations and follow-ups:** Question 1311 records test setup. Skip child processes including curl, OpenSSL and compiler launches, and the UDP case skipped under Go issue 29225. No phone run.
+
+## 52.3 Build arm64 iOS static libraries and package XCFrameworks
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-52.3-ios-static
+- **Summary:** Emit device and simulator platform and deployment fields in native and assembly objects. Join the constructor and exports and archive with Apple libtool. Package matching public headers and module maps for Swift.
+- **Main files:** internal/build, internal/obj/macho.go, internal/e2e/ioslib_test.go and scripts/xcframework.sh.
+- **Tests:** Inspect both platform marks and custom versions, compare headers, link and run the two-thread tally client in both backends, package both slices and reject shared libraries. No cases ported from errors or destiny.
+- **Checks:** Quick 13/13, no skips. Focused race tests in four packages passed without skips after fixing the Bash array expansion and a lint finding. Simulator output matched the existing tally golden twice. Device archives were inspected only. Full affected plan (1,035 checks) deferred under rule 14.
+- **Proof:** none.
+- **Deviations and follow-ups:** No signing or phone run. The packaging script uses native objects and refuses to replace an existing bundle.

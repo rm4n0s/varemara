@@ -70,3 +70,15 @@ func TestIOSPackageDirectory(t *testing.T) {
 		}
 	}
 }
+
+func TestIOSShared(t *testing.T) {
+	for _, target := range []string{TargetIOS, TargetSimulator} {
+		for _, backend := range []string{BackendNative, BackendC} {
+			_, err := Build(Options{Target: target, Backend: backend, Lib: LibShared, Output: t.TempDir() + "/libapp.dylib"})
+			meta := wantError(t, err, TagNotImplemented, "Build.NotImplemented")
+			if meta["target"] != target || meta["lib"] != LibShared {
+				t.Errorf("%s %s: %v", target, backend, meta)
+			}
+		}
+	}
+}

@@ -217,6 +217,9 @@ func archive(opts Options, cc Compiler, target Target, work, exports string, fla
 		return err
 	}
 	ar := arFor(target, exec.LookPath)
+	if target.ios() {
+		ar = filepath.Join(filepath.Dir(cc.Path), "libtool")
+	}
 	if own := filepath.Join(filepath.Dir(cc.Path), "llvm-ar"); target.System == systemAndroid {
 		if _, err := exec.LookPath(own); err == nil {
 			ar = own // the one of the NDK
@@ -230,7 +233,9 @@ func archive(opts Options, cc Compiler, target Target, work, exports string, fla
 	}
 	ctx := opts.context()
 	command := tool(ctx, ar, "rcsD", opts.out.Temp, whole)
-	if isMac(target) {
+	if target.ios() {
+		command = tool(ctx, ar, "-static", "-D", "-o", opts.out.Temp, whole)
+	} else if isMac(target) {
 		// The ar of Apple does not know D, and asks the environment for the same bytes
 		// each time (SPEC §22.12).
 		command = tool(ctx, ar, "rcs", opts.out.Temp, whole)
@@ -251,7 +256,7 @@ func archive(opts Options, cc Compiler, target Target, work, exports string, fla
 // line with the _ that every function of C has there.
 func writeExports(work string, target Target, funcs []*types.Func) (string, error) {
 	start, before, after, end := "{\n  global:\n", "    ", ";\n", "  local: *;\n};\n"
-	if isMac(target) {
+	if hasFrameworks(target) {
 		start, before, after, end = "", "_", "\n", ""
 	}
 	text := start
@@ -284,7 +289,7 @@ func sharedFlags(target Target, exports, output string) []string {
 // does not have are hidden: two libraries that both have the runtime could not be
 // linked into one program. It fails with WorkDirFailed.
 func joinFlags(target Target, work, exports string) ([]string, error) {
-	if !isMac(target) {
+	if !hasFrameworks(target) {
 		return []string{"-nostdlib", "-no-pie", "-r"}, nil
 	}
 	real, err := realDir(work)
