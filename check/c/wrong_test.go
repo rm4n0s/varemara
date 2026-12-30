@@ -234,7 +234,7 @@ func TestSanitizers(t *testing.T) {
 			route: "parser.declaration->parser.come.NotInSubset", found: "void"},
 		{name: "another type", low: address.low, text: address.text, old: "__asan_unpoison_memory_region(void const volatile *addr, size_t size);", now: "__asan_unpoison_memory_region(void *addr, size_t size);", why: "__asan_unpoison_memory_region" + another},
 		{name: "a range that is a byte longer", low: address.low, text: address.text, old: "(size_t)(hi - lo)", now: "(size_t)(hi - lo + 1)", why: "vr_asan_poison" + another},
-		{name: "a range of too few bytes", low: address.low, text: address.text, old: "if (n > (uintptr_t)0) {", now: "if (n > (uintptr_t)8) {", why: "vr_asan_unpoison" + another},
+		{name: "a range of too few bytes", low: address.low, text: address.text, old: "if (n > UINT64_C(0)) {", now: "if (n > UINT64_C(8)) {", why: "vr_asan_unpoison" + another},
 		{name: "not active", low: address.low, text: address.text, old: "(void) {\n    return 1;", now: "(void) {\n    return 0;", why: "vr_asan_active" + another},
 		{name: "another option", low: address.low, text: address.text, old: "may_return_null=1", now: "may_return_null=0", why: "__asan_default_options" + another},
 		{name: "another option for threads", low: thread.low, text: thread.text, old: "may_return_null=1", now: "may_return_null=1:report_bugs=0", why: "__tsan_default_options" + another},

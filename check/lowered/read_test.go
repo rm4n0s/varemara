@@ -50,6 +50,17 @@ func TestReadBack(t *testing.T) {
 	if !Same(p.Struct("Lanes").Type, p.Struct("Lanes").Type) || Same(p.Struct("Slice[main_Pair]").Type, p.Struct("Dynamic[main_Pair]").Type) {
 		t.Error("the types are not told apart")
 	}
+
+	open := strings.Replace(text, `extern "memcpy"`, `extern "memcpy" variadic 2`, 1)
+	if p, err = Read([]byte(open)); err != nil {
+		t.Fatal(err)
+	}
+	if f := p.Function("memcpy"); f.Variadic != 2 {
+		t.Errorf("the function with a ... was read as %+v", f)
+	}
+	if got := Write(p); !bytes.Equal(got, []byte(open)) {
+		t.Errorf("written again, the file with a ... is\n%s", got)
+	}
 }
 
 // TestDocument reads the example of LOWERED.md, with the types of the runtime
@@ -162,6 +173,10 @@ func TestDamage(t *testing.T) {
 			"two constant bytes have one name; line 43; name hello"},
 		{"two variables of one name", "global @half", "global @count", "reader.heads->reader.global.DuplicateName",
 			"two variables have one name; line 49; name count"},
+		{"a ... in front of everything", `extern "memcpy"`, `extern "memcpy" variadic 0`, "reader.heads->reader.function.WrongNumber",
+			"a function of C has its ... behind one of its parameters; line 54; variadic 0"},
+		{"a ... behind a parameter that is not there", `extern "memcpy"`, `extern "memcpy" variadic 4`, "reader.heads->reader.function.WrongNumber",
+			"a function of C has its ... behind one of its parameters; line 54; variadic 4"},
 		{"two functions of one name", "func @memcpy", "func @runtime_check", "reader.heads->reader.function.DuplicateName",
 			"two functions have one name; line 54; name runtime_check"},
 		{"two locals of one name", "var %u uint64", "var %i uint64", "reader.function->reader.local.DuplicateName",

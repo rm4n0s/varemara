@@ -138,6 +138,7 @@ type signature struct {
 // A prototype is one of a function.
 type prototype struct {
 	name     string
+	link     string // its name for the linker, when that is another one: C has no "$" in a name
 	line     int
 	static   bool
 	noReturn bool

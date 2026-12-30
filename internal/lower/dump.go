@@ -128,6 +128,9 @@ func (d *dumper) function(f *Func) {
 	}
 	if f.Extern != "" {
 		head += " extern " + strconv.Quote(f.Extern)
+		if f.Variadic > 0 {
+			head += " variadic " + strconv.Itoa(f.Variadic)
+		}
 	}
 	if f.Module != "" {
 		head += " import " + strconv.Quote(f.Module)

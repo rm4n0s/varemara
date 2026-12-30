@@ -210,6 +210,7 @@ type Function struct {
 	Result   *Type
 	Type     *Type // func(...) of the parameters and the result
 	Extern   string
+	Variadic int    // of a function of C with a "...": how many parameters stand in front of it; else 0
 	Module   string // the module or the library that has the function Extern (//vare:import)
 	Export   string
 	CPU      string

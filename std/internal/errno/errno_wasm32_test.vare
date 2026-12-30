@@ -1,0 +1,4 @@
+package errno
+
+// ENFILE in WASI.
+const want41 = "too many open files in system"

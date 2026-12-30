@@ -17,29 +17,10 @@ import (
 	"thread"
 )
 
-// field returns the value of the line name of the text of a /proc/.../status, in
-// context.temp.
-//
-// vet:borrow text
-// vet:borrow name
-func field(text, name string) string {
-	for _, line := range strings.Split(text, "\n", context.temp) {
-		if strings.HasPrefix(line, name) {
-			return strings.Clone(strings.TrimSpace(line[len(name):]), context.temp)
-		}
-	}
-	return ""
-}
-
-// statusOf returns the text of the file, in context.temp.
-//
-// vet:borrow name
-func statusOf(t *testing.T, name string) string {
-	data, err := os.ReadFile(name, context.temp)
-	if err != nil {
-		t.Fatalf("%s: %v", name, err.Message)
-	}
-	return strings.FromBytes(data, context.temp)
+// signalState is what a thread blocks, and what its process catches and ignores: the
+// bit n-1 is the signal n (ownSignals and signalsOf, which each system has).
+type signalState struct {
+	blocked, caught, ignored uint64
 }
 
 // covers: VR-3195
@@ -51,50 +32,47 @@ func TestSignalsOfAStartedProgram(t *testing.T) {
 	Ignore(os.SIGUSR2)
 	defer Reset(os.SIGUSR2)
 
-	const self = "/proc/thread-self/status"
-	mask := field(statusOf(t, self), "SigBlk:")
-	caught := field(statusOf(t, self), "SigCgt:")
+	self := ownSignals(t)
 
-	cmd := exec.Command("/bin/cat", "/proc/self/status")
+	cmd := exec.Command(askSignals[0], askSignals[1:]...)
 	defer cmd.Free()
 	out, err := cmd.Output()
 	if err != nil {
-		t.Fatalf("cat: %s", err.Message)
+		t.Fatalf("%s: %s", askSignals[0], err.Message)
 	}
 	defer free(out)
-	theirs := strings.FromBytes(out, context.temp)
-	if got := field(theirs, "SigBlk:"); got != mask {
-		t.Errorf("the program has the mask %s, want the one of the thread, %s", got, mask)
+	theirs := signalsOf(t, strings.FromBytes(out, context.temp))
+	if theirs.blocked != self.blocked {
+		t.Errorf("the program has the mask %x, want the one of the thread, %x", theirs.blocked, self.blocked)
 	}
-	if got := field(theirs, "SigCgt:"); got != "0000000000000000" {
-		t.Errorf("the program catches %s, want nothing", got)
+	if theirs.caught != 0 {
+		t.Errorf("the program catches %x, want nothing", theirs.caught)
 	}
-	// SIGUSR2 is the bit 11, 0x800. (The test may have been started with others.)
-	ignored := field(theirs, "SigIgn:")
-	if len(ignored) != 16 || strings.IndexByte("89abcdef", ignored[13]) < 0 {
-		t.Errorf("the program ignores %s, want SIGUSR2 among them", ignored)
+	// (The test may have been started with others.)
+	if theirs.ignored>>uint(os.SIGUSR2-1)&1 == 0 {
+		t.Errorf("the program ignores %x, want SIGUSR2 among them", theirs.ignored)
 	}
-	if want := field(statusOf(t, self), "SigIgn:"); ignored != want {
-		t.Errorf("the program ignores %s, want what this one does, %s", ignored, want)
+	if theirs.ignored != self.ignored {
+		t.Errorf("the program ignores %x, want what this one does, %x", theirs.ignored, self.ignored)
 	}
 
 	// The thread is as it was, also after starts that fail: a program that is not
 	// there, and a directory that is not.
 	missing := exec.Command("/bin/there-is-no-such-program")
 	defer missing.Free()
-	nowhere := exec.Command("/bin/true")
+	nowhere := exec.Command("true")
 	defer nowhere.Free()
 	nowhere.Dir = "/there/is/no/such/directory"
 	for _, bad := range [...]*exec.Cmd{&missing, &nowhere} {
 		if err := bad.Run(); err == nil {
 			t.Errorf("%s in %q was started", bad.Path, bad.Dir)
 		}
-		if got := field(statusOf(t, self), "SigBlk:"); got != mask {
-			t.Errorf("the mask of the thread is %s after a start that failed, want %s", got, mask)
+		if got := ownSignals(t).blocked; got != self.blocked {
+			t.Errorf("the mask of the thread is %x after a start that failed, want %x", got, self.blocked)
 		}
 	}
-	if got := field(statusOf(t, self), "SigCgt:"); got != caught {
-		t.Errorf("this program catches %s, want %s as before", got, caught)
+	if got := ownSignals(t).caught; got != self.caught {
+		t.Errorf("this program catches %x, want %x as before", got, self.caught)
 	}
 	kill(os.SIGUSR1)
 	waitSig(t, c, os.SIGUSR1)
@@ -119,7 +97,7 @@ func TestStartWhileSignalsCome(t *testing.T) {
 		t.Fatalf("no thread: %s", err.Message)
 	}
 	for i := 0; i < 100; i++ {
-		cmd := exec.Command("/bin/true")
+		cmd := exec.Command("true")
 		if err := cmd.Run(); err != nil {
 			t.Errorf("start %d: %s", i, err.Message)
 		}

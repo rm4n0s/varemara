@@ -4,6 +4,12 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+# A missing tool is no kernel that failed: it ends the script with 2.
+if ! command -v timeout >/dev/null || ! command -v qemu-system-x86_64 >/dev/null; then
+    echo "${0##*/}: needs timeout and qemu-system-x86_64" >&2
+    exit 2
+fi
+
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 "${VAREMARA:-varemara}" build -target freestanding/amd64 -backend native \

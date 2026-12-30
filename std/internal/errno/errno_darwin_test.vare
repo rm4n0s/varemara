@@ -1,0 +1,4 @@
+package errno
+
+// EPROTOTYPE on macOS.
+const want41 = "protocol wrong type for socket"

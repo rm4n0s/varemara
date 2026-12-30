@@ -95,7 +95,29 @@ func TestRoot(t *testing.T) {
 	if err := os.RemoveAll(gone); err != nil {
 		t.Fatal(err)
 	}
-	if said := record(t, func(t testing.TB) { Root(t) }); !strings.HasPrefix(said, "fatal: ") || !strings.HasSuffix(said, "no such file or directory") {
+	why := "no such file or directory"
+	if _, err := os.Getwd(); err == nil {
+		// macOS still names a directory that was removed, but not one that the user
+		// may not read.
+		locked := filepath.Join(want, "locked")
+		if err := os.Mkdir(locked, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := os.Chmod(locked, 0o755); err != nil { // so that it can be removed
+				t.Error(err)
+			}
+		})
+		t.Chdir(locked)
+		if err := os.Chmod(locked, 0); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Getwd(); err == nil {
+			t.Skip("the system names a directory that was removed, and this user may read every directory")
+		}
+		why = "permission denied"
+	}
+	if said := record(t, func(t testing.TB) { Root(t) }); !strings.HasPrefix(said, "fatal: ") || !strings.HasSuffix(said, why) {
 		t.Errorf("%q", said)
 	}
 }
@@ -115,6 +137,14 @@ func TestNeeds(t *testing.T) {
 			t.Errorf("%q: %q", c.names, said)
 		}
 	}
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "gcc"), "#!/bin/sh\necho Apple clang version 21.0.0\n", 0o755)
+	t.Run("another program of that name", func(t *testing.T) {
+		t.Setenv("PATH", dir+string(filepath.ListSeparator)+os.Getenv("PATH"))
+		if said := record(t, func(t testing.TB) { NeedTools(t, "gcc") }); said != "skip: the command gcc of this machine is the one of LLVM, and the one of GNU is not installed" {
+			t.Errorf("%q", said)
+		}
+	})
 	want := "skip: the native backend writes programs for linux/amd64 alone"
 	if runtime.GOOS == "linux" && runtime.GOARCH == "amd64" {
 		want = ""

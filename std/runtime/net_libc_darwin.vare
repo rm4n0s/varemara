@@ -1,0 +1,75 @@
+package runtime
+
+import "unsafe"
+
+// Sockets for the layer of the C library, what that of macOS has alone: a socket is
+// made or taken first and gets its flags after. A thread that starts a program in
+// between gives it the socket too.
+
+// vet:borrow n
+//
+//vare:extern accept
+//vare:stack 512
+func caccept(fd int32, addr unsafe.Pointer, n *uint32) int32
+
+// vet:borrow name
+//
+//vare:extern if_nametoindex
+//vare:stack 4096
+func cifNametoindex(name *byte) uint32
+
+// vet:borrow name
+//
+//vare:extern if_indextoname
+//vare:stack 4096
+func cifIndextoname(index uint32, name *byte) *byte
+
+// flagged makes a socket nonblocking and close-on-exec. New sockets also
+// suppress SIGPIPE. Accepted sockets inherit SO_NOSIGPIPE from the listener.
+// A failure closes the descriptor.
+func flagged(fd int32, setNoSigpipe bool) (int, int) {
+	if fd < 0 {
+		return 0, errno()
+	}
+	one := int32(1)
+	if cfcntl(fd, F_SETFD, FD_CLOEXEC) < 0 || cfcntl(fd, F_SETFL, O_NONBLOCK) < 0 ||
+		setNoSigpipe && csetsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, unsafe.Pointer(&one), 4) < 0 {
+		e := errno()
+		cclose(fd)
+		return 0, e
+	}
+	return int(fd), 0
+}
+
+func osSocket(family, kind, proto int32) (int, int) {
+	return flagged(csocket(family, kind, proto), true)
+}
+
+// osAccept preserves data sent by a peer that closed before the accept.
+// Setting SO_NOSIGPIPE again on such a socket can fail with EINVAL.
+//
+// vet:borrow n
+func osAccept(fd int32, addr unsafe.Pointer, n *uint32) (int, int) {
+	return flagged(caccept(fd, addr, n), false)
+}
+
+// osInterfaceIndex returns the number of the network interface with the name, which
+// has a zero behind it, and osInterfaceName writes the name of the one with the
+// number. macOS asks for no socket.
+//
+// vet:borrow name
+func osInterfaceIndex(_ int32, name *[16]byte) (index, errno int) {
+	n := cifNametoindex(&name[0])
+	if n == 0 {
+		return 0, int(*errnoLocation())
+	}
+	return int(n), 0
+}
+
+// vet:borrow name
+func osInterfaceName(_, index int32, name *[16]byte) int {
+	if cifIndextoname(uint32(index), &name[0]) == nil {
+		return errno()
+	}
+	return 0
+}

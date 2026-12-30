@@ -60,7 +60,7 @@ func (check *Checker) collectInit(obj *Func, info *declInfo) {
 	}
 	// The program calls it at its start and from nowhere else: no directive
 	// that says who else calls it.
-	for _, name := range []string{"export", "extern", "import", "caller", "startup", "panic", "noreturn", "stack"} {
+	for _, name := range []string{"export", "extern", "variadic", "import", "caller", "startup", "panic", "noreturn", "stack"} {
 		if dir := directive(info.directives, name); dir != nil {
 			check.errorf(d.Name.Pos(), "func init cannot have //vare:%s", name)
 			return
@@ -252,6 +252,7 @@ func (check *Checker) packageObjects() {
 			}
 		}
 	}
+	check.sameVariadic()
 }
 
 // objDecl resolves the declaration of obj unless that was done before. An
@@ -309,17 +310,17 @@ func (check *Checker) objDecl(obj Object) {
 	switch obj := obj.(type) {
 	case *Const:
 		check.notPacked(d.directives, obj.Pos())
-		check.notCPU(d.directives, obj.Pos())
+		check.onlyFunc(d.directives, obj.Pos())
 		check.constDecl(obj, d.typ, d.init, d.inherited)
 	case *Var:
 		check.notPacked(d.directives, obj.Pos())
-		check.notCPU(d.directives, obj.Pos())
+		check.onlyFunc(d.directives, obj.Pos())
 		check.varDecl(obj, d.lhs, d.typ, d.init)
 		if dir := directive(d.directives, "extern"); dir != nil {
 			check.externVar(obj, d, dir)
 		}
 	case *TypeName:
-		check.notCPU(d.directives, obj.Pos())
+		check.onlyFunc(d.directives, obj.Pos())
 		check.typeDecl(obj, d)
 	case *Func:
 		check.notPacked(d.directives, obj.Pos())
@@ -625,11 +626,15 @@ func (check *Checker) notPacked(list []*ast.Directive, pos source.Pos) {
 	}
 }
 
-// notCPU reports //vare:cpu above a declaration that is no function: the
-// directive says what a function may use and would be lost here.
-func (check *Checker) notCPU(list []*ast.Directive, pos source.Pos) {
+// onlyFunc reports the directives that say something of a function,
+// //vare:cpu and //vare:variadic, above a declaration that is none: they
+// would be lost here.
+func (check *Checker) onlyFunc(list []*ast.Directive, pos source.Pos) {
 	if directive(list, "cpu") != nil {
 		check.errorf(pos, "//vare:cpu is for a function or a method")
+	}
+	if directive(list, "variadic") != nil {
+		check.errorf(pos, "//vare:variadic is for a function with //vare:extern")
 	}
 }
 
@@ -676,6 +681,9 @@ func (check *Checker) funcDecl(obj *Func, d *declInfo) {
 		check.importedDecl(obj, fdecl, sig, imported)
 	case fdecl.Body == nil:
 		check.errorf(fdecl.Name.Pos(), "missing function body (a function without a body needs //vare:extern)")
+	}
+	if obj.extern == "" && fdecl.Body != nil && directive(d.directives, "variadic") != nil {
+		check.errorf(fdecl.Name.Pos(), "the function %s has //vare:variadic and no //vare:extern: it is for a function of C", obj.name)
 	}
 	if dir := directive(d.directives, "export"); dir != nil {
 		if obj.extern != "" {

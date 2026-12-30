@@ -6,6 +6,8 @@
 *.dylib
 *.o
 *.out
+# The debug information that a build on a Mac puts beside a program
+*.dSYM/
 /varemara
 # Golden files: what the programs of internal/cgen print
 !/testdata/cgen/*.out

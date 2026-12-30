@@ -23,6 +23,8 @@
 # The exit code is 1 when a hash differs or a program is not built, and 2 for a wrong
 # argument.
 set -euo pipefail
+. "$(dirname "$0")/portable.sh"
+need git timeout
 
 usage() {
 	sed -n '5s/^#  *//p' "$0" >&2
@@ -51,14 +53,13 @@ cd "$(dirname "$0")/.."
 [ -n "$out$check" ] || out=$PWD/testdata/repro/linux.sha256
 
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+at_exit 'rm -rf "$work"'
 compiler=${VAREMARA:-}
 if [ -z "$compiler" ]; then
 	compiler=$work/varemara
 	scripts/build.sh -o "$compiler"
 fi
-# A Mac has another command for it.
-sum() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d ' ' -f 1; }
+sum() { sha256 "$1" | cut -d ' ' -f 1; }
 
 # usesC <directory> <processor>: whether the program declares functions that no assembly
 # file for the processor has.
@@ -80,7 +81,7 @@ for target in "${targets[@]}"; do
 		[ ! -e "$dir/flags" ] || read -r -d '' -a flags <"$dir/flags" || true
 		if usesC "$dir" "${target#*/}"; then
 			echo "# $target/$program: some of its functions are in C, or in assembly for another processor" >>"$work/hashes"
-		elif timeout -k 5 600 "$compiler" build -no-cache -backend native -target "$target" "${flags[@]}" -o "$work/program" "$dir" >"$work/said" 2>&1; then
+		elif timeout -k 5 600 "$compiler" build -no-cache -backend native -target "$target" ${flags[@]+"${flags[@]}"} -o "$work/program" "$dir" >"$work/said" 2>&1; then
 			echo "$(sum "$work/program")  $target/$program" >>"$work/hashes"
 		else
 			echo "repro-hashes.sh: $target/$program is not built:" >&2
@@ -96,13 +97,14 @@ if [ -z "$check" ]; then
 	mkdir -p "$(dirname "$out")"
 	mv "$work/hashes" "$out"
 	echo "programs: $built   targets: ${#targets[@]}   written: $out"
-	exit 0
+	finish
 fi
 first=$(head -n 1 "$check")
 [ "$first" = "$(head -n 1 "$work/hashes")" ] || echo "the file is of another commit: ${first#\# }"
 grep -v '^#' "$check" | grep -F "$(printf '  %s/\n' "${targets[@]}")" | sort -k 2 >"$work/theirs" || true
 grep -v '^#' "$work/hashes" | sort -k 2 >"$work/ours"
 diff "$work/theirs" "$work/ours" | grep '^[<>]' || true
-differ=$(comm -3 <(sort "$work/theirs") <(sort "$work/ours") | awk '{ print $2 }' | sort -u | wc -l | tr -d ' ')
+differ=$(comm -3 <(sort "$work/theirs") <(sort "$work/ours") | awk '{ print $2 }' | sort -u | count_lines)
 echo "programs: $built   targets: ${#targets[@]}   differences: $differ"
-[ "$differ" -eq 0 ]
+[ "$differ" -eq 0 ] || exit 1
+finish

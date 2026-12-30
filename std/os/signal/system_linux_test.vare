@@ -1,0 +1,66 @@
+package signal
+
+import (
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// What the tests of this package ask Linux: files of /proc.
+
+const (
+	signalsToAsk = 22 + 30 // how many signals a program may ask for
+
+	rt1, rt2, rt3 = os.Signal(40), os.Signal(41), os.Signal(50) // real-time signals
+)
+
+// entries returns how many entries the directory has, 0 for one that is not there.
+func entries(dir string) int {
+	list, err := os.ReadDir(dir, context.temp)
+	if err != nil {
+		return 0
+	}
+	return len(list)
+}
+
+// threadCount returns how many threads the process has.
+func threadCount() int { return entries("/proc/self/task") }
+
+// fdCount returns how many descriptors the process has, with one for the reading.
+func fdCount() int { return entries("/proc/self/fd") }
+
+// signalsOf reads the text of a /proc/.../status.
+//
+// vet:borrow text
+func signalsOf(t *testing.T, text string) signalState {
+	var s signalState
+	for _, line := range strings.Split(text, "\n", context.temp) {
+		for _, f := range [...]struct {
+			name string
+			to   *uint64
+		}{{"SigBlk:", &s.blocked}, {"SigCgt:", &s.caught}, {"SigIgn:", &s.ignored}} {
+			if !strings.HasPrefix(line, f.name) {
+				continue
+			}
+			bits, err := strconv.ParseUint(strings.TrimSpace(line[len(f.name):]), 16, 64)
+			if err != nil {
+				t.Fatalf("%q: %s", line, err.Message)
+			}
+			*f.to = bits
+		}
+	}
+	return s
+}
+
+// ownSignals returns what this thread blocks, and what the process does with the signals.
+func ownSignals(t *testing.T) signalState {
+	data, err := os.ReadFile("/proc/thread-self/status", context.temp)
+	if err != nil {
+		t.Fatalf("the status of the thread: %v", err.Message)
+	}
+	return signalsOf(t, strings.FromBytes(data, context.temp))
+}
+
+// askSignals is a program, with its arguments, whose output signalsOf reads.
+var askSignals = [...]string{"/bin/cat", "/proc/self/status"}

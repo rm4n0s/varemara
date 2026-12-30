@@ -67,6 +67,7 @@ type Options struct {
 	Keep          string        // -keep: a directory that gets the C that was written, or the sections and the symbols of a native program
 	Backend       string        // -backend: BackendC, BackendNative, or "" for the one of ChooseBackend
 	Target        string        // -target: "<os>/<cpu>", or "" for the machine of the compiler
+	MinOS         string        // -min-os: the oldest macOS that the program runs on, or "" for macOS 12 (SPEC §23.1)
 	Entry         string        // -entry: the symbol that a freestanding program starts at; it is then an executable
 	Base          uint64        // -base: its address in memory, with Entry; 0 is obj.DefaultBase
 	NoBoundsCheck bool          // -no-bounds-check
@@ -145,9 +146,9 @@ type Result struct {
 // The mistakes of the program are in the result; Build returns an error
 // only for what the compiler itself could not do: the tags of Load and
 // of LoadTest,
-// UnknownTarget and NotImplemented for a backend or a target that does not exist yet,
-// WorkDirFailed, CWriteFailed, CCNotFound, NoSysroot, WrongCompiler, CCFailed, Stopped, and the tags of
-// lower.Lower. The program gets its name when it is whole: after an error, and
+// UnknownTarget, MinOSRefused, and NotImplemented for a backend or a target that does not exist yet,
+// WorkDirFailed, CWriteFailed, CCNotFound, NoSysroot, WrongCompiler, CCFailed, ObjectOfOtherMachine, NotInMachO, SymbolsFailed, Stopped,
+// and the tags of lower.Lower. The program gets its name when it is whole: after an error, and
 // after a mistake, the file of an earlier build is as it was, but for what
 // SPEC §22.4 says about -checked.
 func Build(opts Options) (*Result, error) {
@@ -222,14 +223,18 @@ func Build(opts Options) (*Result, error) {
 	}
 	freestanding := opts.Target == TargetFreestanding
 	_, cross := crossBuilds[target.String()]
-	if host := hostTarget(); target.String() != host && !freestanding && !target.isWasm() && !cross && !isWindows {
-		return res, errors.New(TagNotImplemented, "this version builds programs for the machine of the compiler, "+crossTarget+", "+riscvTarget+", "+windowsTarget+", "+TargetWasi+", "+TargetPage+" and "+TargetFreestanding+" alone", "target", opts.Target, "host", host)
+	if host := hostTarget(); !target.ofHost() && !freestanding && !target.isWasm() && !cross && !isWindows {
+		return res, errors.New(TagNotImplemented, "this version builds programs for the machine of the compiler, "+nativeTarget+", "+crossTarget+", "+riscvTarget+", "+windowsTarget+", "+TargetWasi+", "+TargetPage+" and "+TargetFreestanding+" alone", "target", opts.Target, "host", host)
 	}
 	if isWindows && (opts.Sanitize || opts.Threads) {
 		return res, errors.New(TagNotImplemented, "a program for "+windowsTarget+" is built without the sanitizers: the gcc of MinGW-w64 has none", "target", opts.Target)
 	}
 	if isWindows && opts.Flow != "" {
 		return res, errors.New(TagNotImplemented, "the addresses that the file of -flow has are read from a program of Linux: build for another target", "target", opts.Target)
+	}
+	system, err := systemFlags(target, opts.MinOS)
+	if err != nil {
+		return res, err
 	}
 	if freestanding {
 		opts.Loader.Layer = LayerFreestanding
@@ -287,6 +292,9 @@ func Build(opts Options) (*Result, error) {
 	}
 	if err := goOn(ctx); err != nil {
 		return res, err
+	}
+	if res.Diags.Len() == 0 {
+		checkVariadics(pkgs, res)
 	}
 	if res.Diags.Len() == 0 && !opts.Test {
 		checkMain(pkgs[len(pkgs)-1], freestanding || opts.Lib != "", res.Diags)
@@ -433,10 +441,16 @@ func Build(opts Options) (*Result, error) {
 		return res, err
 	}
 	res.cc = filepath.Base(cc.Path)
+	cc.Args = append(cc.Args, system...)
 	if opts.Lib != "" && !target.isWasm() {
 		// Every part of a library can be loaded at any address, also that of a
 		// static one, which may become a part of a shared one.
 		cc.Args = append(cc.Args, "-fPIC")
+		if isMac(target) {
+			// The clang of Apple makes a variable without a value a common one, which the
+			// linker does not hide in the object of a static library (joinFlags).
+			cc.Args = append(cc.Args, "-fno-common")
+		}
 	}
 	work, err := os.MkdirTemp("", "varemara-build-")
 	if err != nil {
@@ -464,7 +478,7 @@ func Build(opts Options) (*Result, error) {
 	mode := opts.mode()
 	crypto := mode == ModeRelease && hasCrypto(prog)
 	apart := crypto && !opts.Checked // the validator reads one file
-	texts := cgen.Options{Set: positions, CPU: opts.CPU.All(), StrictC: opts.StrictC, Checked: opts.Checked, Rules: opts.Rules, Sanitizer: sanitizerOf[mode], Library: opts.Lib != "", Module: target.isWasm(), Names: ask.cNames()}
+	texts := cgen.Options{Set: positions, CPU: opts.CPU.All(), StrictC: opts.StrictC, Checked: opts.Checked, Rules: opts.Rules, Sanitizer: sanitizerOf[mode], SymbolPrefix: symbolPrefix(target), Library: opts.Lib != "", Module: target.isWasm(), Names: ask.cNames()}
 	if isWindows {
 		texts.Taken, texts.Windows = windowsNames, true
 		if opts.Lib == LibShared {
@@ -503,7 +517,7 @@ func Build(opts Options) (*Result, error) {
 
 	opts.Timings.start(StageCompileC)
 	if freestanding {
-		assembled, err := writeAssembly(work, append(assembly(pkgs), added.calls...), false)
+		assembled, err := writeAssembly(work, append(assembly(pkgs), added.calls...), target)
 		if err != nil {
 			return res, err
 		}
@@ -520,7 +534,7 @@ func Build(opts Options) (*Result, error) {
 	if err != nil {
 		return res, err
 	}
-	linkFlags, err := linkFlags(pkgs, res.Set)
+	linkFlags, err := linkFlags(pkgs, res.Set, hasFrameworks(target))
 	if err != nil {
 		return res, err
 	}
@@ -535,7 +549,7 @@ func Build(opts Options) (*Result, error) {
 	if err != nil {
 		return res, err
 	}
-	assembled, err := writeAssembly(work, append(assembly(pkgs), added.calls...), isWindows)
+	assembled, err := writeAssembly(work, append(assembly(pkgs), added.calls...), target)
 	if err != nil {
 		return res, err
 	}
@@ -563,10 +577,10 @@ func Build(opts Options) (*Result, error) {
 			opts.made.keep(filepath.Join(opts.Keep, checkFile))
 		}
 		srcs = append(srcs, object)
-		flags = append(flags, cpuFlags(opts.CPU, target.Processor)...)
+		flags = append(flags, cpuFlags(opts.CPU, target.Processor, isMac(target))...)
 	}
 	if rules != "" || opts.asksStack() {
-		flags = append(flags, stackFlags(cc, !cc.Module)...)
+		flags = append(flags, stackFlags(cc, bindFlag(target))...)
 	}
 	if crypto && !apart {
 		flags = cryptoFlags(flags)
@@ -580,6 +594,7 @@ func Build(opts Options) (*Result, error) {
 	if srcs, err = compileCrypto(ctx, cc, work, flags, srcs); err != nil {
 		return res, err
 	}
+	var symbols macSymbols
 	var beside []besideFile
 	defer func() {
 		for _, b := range beside {
@@ -601,7 +616,8 @@ func Build(opts Options) (*Result, error) {
 			opts.made.keep(imports.Name)
 		}
 		var header *Output
-		header, err = linkLibrary(opts, cc, target, work, flags, srcs, pkgs)
+		header, symbols, err = linkLibrary(opts, cc, target, work, flags, srcs, pkgs)
+		defer symbols.discard()
 		beside = append(beside, besideFile{header, TagHeaderWriteFailed})
 		if err == nil && isWindows && opts.Lib == LibShared {
 			err = withoutTimes(beside[0].Temp)
@@ -611,6 +627,10 @@ func Build(opts Options) (*Result, error) {
 		}
 	} else if isWindows {
 		err = linkWindows(ctx, work, cc, flags, srcs, opts.out.Temp)
+	} else if isMac(target) {
+		size := darwinStackSize(mode == ModeSanitize, opts.StrictC || opts.Checked || len(prog.Counters) != 0)
+		symbols, err = opts.linkMac(cc, work, flags, mainStackFlags(size), srcs)
+		defer symbols.discard()
 	} else {
 		err = RunCC(ctx, work, cc, flags, srcs, opts.out.Temp, work)
 	}
@@ -621,6 +641,9 @@ func Build(opts Options) (*Result, error) {
 		return res, err
 	}
 	if err := opts.finish(written); err != nil {
+		return res, err
+	}
+	if err := symbols.commit(); err != nil {
 		return res, err
 	}
 	for _, b := range beside {
@@ -667,6 +690,18 @@ func (o *Options) mode() string {
 
 // sanitizerOf has the sanitizer that each way of building the C has.
 var sanitizerOf = map[string]cgen.Sanitizer{ModeSanitize: cgen.Address, ModeThreads: cgen.Thread}
+
+// symbolPrefix returns what the object files of the target have in front of the
+// names of C (cgen.Options.SymbolPrefix).
+func symbolPrefix(target Target) string {
+	if isMac(target) {
+		return "_"
+	}
+	return ""
+}
+
+// isMac reports whether the target is macOS.
+func isMac(target Target) bool { return target.System == "darwin" }
 
 // hasCrypto reports whether the program has a function of a package under
 // std/crypto.
@@ -906,6 +941,9 @@ func writeC(dir string, prog *lower.Program, apart bool, opts cgen.Options) ([]s
 		text := cgen.Threads
 		if opts.StrictC {
 			text = cgen.StrictThreads(prog)
+		}
+		if size := darwinStackSize(opts.Sanitizer == cgen.Address, opts.StrictC || opts.Checked || len(prog.Counters) != 0); opts.SymbolPrefix != "" && size != 0 {
+			text = cgen.WithThreadStack(text, size)
 		}
 		if err := writeText(TagThreadsWriteFailed, threads, []byte(text)); err != nil {
 			return nil, err

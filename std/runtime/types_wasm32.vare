@@ -77,3 +77,15 @@ const (
 	ucSP    = 0
 	ucAside = 0
 )
+
+// UnixAbstract reports support for abstract Unix socket names.
+const UnixAbstract = false
+
+type messageLen = uintptr
+
+const (
+	FD_CLOEXEC           = 1
+	signalDropped uint64 = 0
+	signalStays   uint64 = 0
+	profileStays         = false
+)

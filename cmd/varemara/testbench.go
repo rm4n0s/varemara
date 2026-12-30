@@ -2,13 +2,14 @@ package main
 
 import (
 	"flag"
-	"os"
 	"runtime"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/cpu"
 )
 
 // benchArgs returns the arguments for the program of the tests that the
@@ -44,7 +45,7 @@ func benchArgs(fs *flag.FlagSet) ([]string, error) {
 
 // benchHost returns the lines of Go's report that say on what a benchmark
 // ran: the target, which is this machine when it is "", and the processor when
-// it is this machine's.
+// it is this machine's and the system says its name.
 func benchHost(target string) string {
 	this := runtime.GOOS + "/" + runtime.GOARCH
 	if target == "" {
@@ -55,14 +56,8 @@ func benchHost(target string) string {
 	if target != this {
 		return host
 	}
-	info, err := os.ReadFile("/proc/cpuinfo")
-	if err != nil {
-		return host // another system: its report has no name of a processor
-	}
-	for line := range strings.Lines(string(info)) {
-		if key, name, ok := strings.Cut(line, ":"); ok && strings.TrimSpace(key) == "model name" {
-			return host + "cpu: " + strings.TrimSpace(name) + "\n"
-		}
+	if name := cpu.Name(); name != "" {
+		host += "cpu: " + name + "\n"
 	}
 	return host
 }

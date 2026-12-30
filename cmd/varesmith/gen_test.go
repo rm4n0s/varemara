@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/testutil"
 )
 
@@ -81,12 +82,35 @@ func TestSource(t *testing.T) {
 	}
 }
 
-// compile builds a program natively. A mistake that the compiler finds is one of the
-// generator.
-func compile(t *testing.T, compiler, file, bin string) {
+// compilers are the compiler that writes programs for this machine and the one that
+// writes them natively, which are one where the native backend knows the machine.
+type compilers struct{ host, native string }
+
+// buildCompilers builds the compilers.
+func buildCompilers(t *testing.T) compilers {
 	t.Helper()
-	if out, err := exec.Command(compiler, "build", "-backend", "native", "-no-cache", "-o", bin, file).CombinedOutput(); err != nil {
-		t.Fatalf("the program is not valid: %v\n%s", err, out)
+	host := testutil.BuildCompiler(t)
+	if testutil.Native() {
+		return compilers{host, host}
+	}
+	return compilers{host, hosttest.LinuxCompiler(t, "../..")}
+}
+
+// compile builds a program natively. A mistake that the compiler finds is one of the
+// generator. Where the native backend writes programs for another machine alone, the
+// program is built through C too, to be run, and the test is skipped where
+// none runs yet.
+func (c compilers) compile(t *testing.T, file, bin string) {
+	t.Helper()
+	build := func(compiler, backend string) {
+		if out, err := exec.Command(compiler, "build", "-backend", backend, "-no-cache", "-o", bin, file).CombinedOutput(); err != nil {
+			t.Fatalf("the program is not valid: %v\n%s", err, out)
+		}
+	}
+	build(c.native, "native")
+	if !testutil.Native() {
+		testutil.NeedRuntime(t)
+		build(c.host, "c")
 	}
 }
 
@@ -112,7 +136,7 @@ func result(t *testing.T, name string, args ...string) (string, int) {
 // of its own besides the ones with all of them.
 // covers: VR-2003 VR-2004
 func TestPrograms(t *testing.T) {
-	compiler := testutil.BuildCompiler(t)
+	compiler := buildCompilers(t)
 	type kind struct {
 		name  string
 		size  int
@@ -137,6 +161,7 @@ func TestPrograms(t *testing.T) {
 // back what it takes, and nothing twice.
 // covers: VR-3162
 func TestLeaks(t *testing.T) {
+	testutil.NeedRuntime(t) // TestPrograms builds the programs
 	compiler := testutil.BuildCompiler(t)
 	const test = "package main\n\nimport \"testing\"\n\nfunc TestProgram(t *testing.T) { main() }\n"
 	run := func(t *testing.T, text string) string {
@@ -164,14 +189,14 @@ func TestLeaks(t *testing.T) {
 	}
 }
 
-func testProgram(t *testing.T, compiler, text string) {
+func testProgram(t *testing.T, compiler compilers, text string) {
 	t.Helper()
 	dir := t.TempDir()
 	file, bin := filepath.Join(dir, "main.vare"), filepath.Join(dir, "program")
 	if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	compile(t, compiler, file, bin)
+	compiler.compile(t, file, bin)
 	out, code := result(t, bin)
 	if again, code2 := result(t, bin); again != out || code2 != code {
 		t.Errorf("the program does two things")
@@ -189,7 +214,7 @@ func testProgram(t *testing.T, compiler, text string) {
 // one.
 // covers: VR-3161
 func TestGo(t *testing.T) {
-	compiler := testutil.BuildCompiler(t)
+	compiler := buildCompilers(t)
 	on, _ := chosen("", true)
 	for seed := range seeds(80) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
@@ -202,10 +227,13 @@ func TestGo(t *testing.T) {
 				}
 			}
 			ours, theirs := filepath.Join(dir, "ours"), filepath.Join(dir, "theirs")
-			compile(t, compiler, filepath.Join(dir, "main.vare"), ours)
-			if out, err := exec.Command("go", "build", "-o", theirs, filepath.Join(dir, "main.go")).CombinedOutput(); err != nil {
+			// On arm64 Go makes one operation of x*y + z, which rounds once, and
+			// Varemara rounds twice (SPEC §7.1). fmahash=n is a fusion nowhere, and all= is for the
+			// division of complex numbers, which is in the runtime of Go.
+			if out, err := exec.Command("go", "build", "-gcflags=all=-d=fmahash=n", "-o", theirs, filepath.Join(dir, "main.go")).CombinedOutput(); err != nil {
 				t.Fatalf("%v\n%s", err, out)
 			}
+			compiler.compile(t, filepath.Join(dir, "main.vare"), ours)
 			got, code := result(t, ours)
 			want, code2 := result(t, theirs)
 			got, _, _ = strings.Cut(got, "panic: ")

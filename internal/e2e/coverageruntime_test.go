@@ -19,6 +19,7 @@ import (
 //
 // covers: VR-2030 VR-2031 VR-2032 VR-3259
 func TestCoverageRuntimeScript(t *testing.T) {
+	testutil.NeedNative(t) // first: on another machine no gcc helps
 	testutil.NeedCC(t, "gcc")
 	compiler := testutil.BuildCompiler(t)
 	repo, err := filepath.Abs("../..")

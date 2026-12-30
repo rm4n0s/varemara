@@ -1,0 +1,45 @@
+// Copyright 2021 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+// Ported to Varemara from Go 1.27.3, src/net/unixsock_readmsg_cloexec.go.
+
+package net
+
+import (
+	"encoding/binary"
+	"runtime"
+)
+
+//vare:extern fcntl
+//vare:variadic 2
+func descriptorControl(fd, command, value int32) int32
+
+// setReadMsgCloseOnExec sets FD_CLOEXEC after receiving SCM_RIGHTS, since
+// macOS does not provide MSG_CMSG_CLOEXEC. Control records have a 12-byte
+// header and each next record starts on a four-byte boundary.
+//
+// vet:borrow oob
+func setReadMsgCloseOnExec(oob []byte) {
+	const header = 12
+	const scmRights = 1
+	for len(oob) >= header {
+		size := int(binary.LittleEndian.Uint32(oob[:4]))
+		if size < header || size > len(oob) {
+			return
+		}
+		level := binary.LittleEndian.Uint32(oob[4:8])
+		kind := binary.LittleEndian.Uint32(oob[8:12])
+		if level == runtime.SOL_SOCKET && kind == scmRights {
+			for i := header; i+4 <= size; i += 4 {
+				fd := int32(binary.LittleEndian.Uint32(oob[i : i+4]))
+				descriptorControl(fd, runtime.F_SETFD, runtime.FD_CLOEXEC)
+			}
+		}
+		next := (size + 3) &^ 3
+		if next >= len(oob) {
+			return
+		}
+		oob = oob[next:]
+	}
+}

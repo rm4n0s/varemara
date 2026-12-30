@@ -191,15 +191,18 @@ func whole(t *testing.T, around string, b block) (*lowered.Program, string) {
 		w.typ(p.Struct(name).Type)
 	}
 	var protos strings.Builder
-	proto := func(result *lowered.Type, name string, params []*lowered.Local, static string) {
+	proto := func(f *lowered.Function) {
 		var list []string
-		for _, v := range params {
+		for _, v := range f.Params {
 			list = append(list, w.typ(v.Type)+" "+v.Name)
 		}
 		if len(list) == 0 {
 			list = []string{"void"}
 		}
-		fmt.Fprintf(&protos, "%s%s %s(%s);\n", static, w.typ(result), name, strings.Join(list, ", "))
+		if f.Variadic > 0 {
+			list = append(list[:f.Variadic], "...")
+		}
+		fmt.Fprintf(&protos, "%s %s(%s);\n", w.typ(f.Result), f.Name, strings.Join(list, ", "))
 	}
 	f := p.Function(b.name)
 	for _, v := range append(slices.Clone(f.Params), f.Vars...) {
@@ -207,7 +210,7 @@ func whole(t *testing.T, around string, b block) (*lowered.Program, string) {
 	}
 	w.typ(f.Result)
 	for _, other := range p.Functions[:len(p.Functions)-1] {
-		proto(other.Result, other.Name, other.Params, "")
+		proto(other)
 	}
 	defined, _, _ := strings.Cut(b.c, " {")
 	fmt.Fprintf(&protos, "%s;\n", defined)

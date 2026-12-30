@@ -11,31 +11,40 @@
 # rules of the others without a test. With -from FILE the output of an
 # earlier go test -json is read and no test runs; a second one is read behind it. With
 # -o FILE the table goes there in place of docs/qualification/TRACE.md. Without packages
-# the tests of every package of the library run natively for arm64 and for RISC-V too, when
-# the emulator is installed: a run of ./... has a part of them. The output of go test is
-# kept in <git dir>/trace/go-test.json for -from. The exit code is the one
+# the tests of every package of the library run natively for arm64 and RISC-V too, when the emulator
+# is installed: a run of ./... has a part of them. The output of go test is
+# kept in <git dir>/trace/go-test.json for -from. On a system that is not Linux the
+# tests that need Linux are skipped and cover nothing, so TRACE.md, which is of a run
+# on Linux, is left as it is without -o, and the one of this machine is written to
+# <git dir>/trace/TRACE.md. The exit code is the one
 # of the report: 0, 1 when a rule in force lacks a test for a backend that it
 # needs and is not in docs/qualification/open.tsv, or is there and has one,
 # and 2 when the report could not be made.
 set -u
-cd "$(git rev-parse --show-toplevel)" || exit 2
+. "$(dirname "$0")/portable.sh"
+need git go
 from=()
-trace=()
+trace=
 usage() { sed -n '5p' "$0" | sed 's/^# *//' >&2; exit 2; }
 if [ "${1:-}" = "-o" ]; then
 	[ $# -ge 2 ] || usage
-	trace=(-trace "$2")
+	trace=$(absolute "$2")
 	shift 2
 fi
 while [ "${1:-}" = "-from" ]; do
 	[ $# -ge 2 ] || usage
-	from+=("$2")
+	from+=("$(absolute "$2")")
 	shift 2
 done
 [ ${#from[@]} -eq 0 ] || [ $# -eq 0 ] || usage
+# cat would go on with the other files, and the tests of this one would be missing in the table.
+for file in ${from[@]+"${from[@]}"}; do
+	[ -r "$file" ] || { echo "trace.sh: cannot read $file" >&2; exit 2; }
+done
+cd "$(git rev-parse --show-toplevel)" || exit 2
+dir="$(git rev-parse --absolute-git-dir)/trace"
+mkdir -p "$dir" || exit 2
 if [ ${#from[@]} -eq 0 ]; then
-	dir="$(git rev-parse --git-dir)/trace"
-	mkdir -p "$dir" || exit 2
 	from=("$dir/go-test.json")
 	args=("$@")
 	[ ${#args[@]} -gt 0 ] || args=(-timeout 0 ./...)
@@ -47,9 +56,19 @@ if [ ${#from[@]} -eq 0 ]; then
 		p=${pair%/*}
 		if [ $# -eq 0 ] && command -v "qemu-${pair#*/}-static" > /dev/null; then
 			from+=("$dir/go-test-$p.json")
-			go test -json -timeout 0 ./internal/e2e -run '^TestVaremaraTests$' "-$p-only" > "${from[-1]}"
-			echo "trace.sh: go test for $p ended with $?; its output is in ${from[-1]}" >&2
+			go test -json -timeout 0 ./internal/e2e -run '^TestVaremaraTests$' "-$p-only" > "${from[${#from[@]}-1]}"
+			echo "trace.sh: go test for $p ended with $?; its output is in ${from[${#from[@]}-1]}" >&2
 		fi
 	done
 fi
-cat -- "${from[@]}" | go run ./cmd/reqtrace report "${trace[@]}" -json -
+# Built and then run: go run ends with 1 for every exit code of the program.
+work=$(mktemp -d) || exit 2
+trap 'rm -rf "$work"' EXIT
+go build -o "$work/reqtrace" ./cmd/reqtrace || exit 2
+if [ -z "$trace" ] && on_linux; then
+	trace=docs/qualification/TRACE.md
+elif [ -z "$trace" ]; then
+	trace=$dir/TRACE.md
+	echo "trace.sh: docs/qualification/TRACE.md is of a run on Linux and stays as it is: the one of this machine goes to $trace" >&2
+fi
+cat -- "${from[@]}" | "$work/reqtrace" report -json - -trace "$trace"

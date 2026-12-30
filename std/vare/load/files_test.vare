@@ -1,7 +1,6 @@
 package load
 
 import (
-	"cpu"
 	"strings"
 	"testing"
 	"vare/scanner"
@@ -9,19 +8,6 @@ import (
 
 // The tests of the choice of the files (files.vare, target.vare). The one of the compiler that asks both loaders for the
 // same directories is internal/frontcompat.TestFiles.
-
-// machine returns the processor that the tests run on, asked of the processor and not of the package: every one of
-// arm64 that Linux runs on has NEON, and no other has it. None of the features is one of RISC-V, so there the compiler
-// that builds the tests says it: it takes machine_riscv64_test.vare for that processor alone.
-func machine() string {
-	switch {
-	case onRISCV64:
-		return "riscv64"
-	case cpu.Has(cpu.NEON):
-		return "arm64"
-	}
-	return "amd64"
-}
 
 // TestWants checks which files belong to a build for a target, by the endings of their names (SPEC §23.2).
 // covers: VR-3286 VR-3287 VR-3288 VR-3289 VR-3290
@@ -43,7 +29,7 @@ func TestWants(t *testing.T) {
 		{"windows/amd64", "", "a a_libc a_hosted c_amd64 g_unix linux g_linux_x windows b_windows"},
 		{"linux/riscv64", LayerSys, "a a_sys a_hosted b_linux c_riscv64 g_unix linux sys_linux g_linux_x windows"},
 		{"freestanding/amd64", "", "a a_freestanding c_amd64 g_unix linux g_linux_x windows"},
-		{"", LayerFreestanding, cat("a a_freestanding c_", machine(), " g_unix linux g_linux_x windows")},
+		{"", LayerFreestanding, cat("a a_freestanding c_", testProcessor, " g_unix linux g_linux_x windows")},
 	}
 	for _, tt := range tests {
 		target := targetOf(tt.target, tt.layer)
@@ -142,7 +128,7 @@ func TestParseTarget(t *testing.T) {
 			t.Errorf("%s: %s/%s with the layer %s", name, target.System, target.Processor, target.Layer)
 		}
 	}
-	if host, err := ParseTarget(""); err != nil || host.System != "linux" || host.Processor != machine() {
+	if host, err := ParseTarget(""); err != nil || host.System != hostSystem || host.Processor != testProcessor {
 		t.Errorf("no target: %s/%s", host.System, host.Processor)
 	}
 	for _, name := range [...]string{"plan9/mips", "linux", "Linux/amd64", "linux/arm64/x"} {
@@ -179,18 +165,22 @@ func TestLoadTarget(t *testing.T) {
 		"main_android.vare", "package main\n",
 		"main_darwin.vare", "package main\n",
 		"std/q/q_arm64.vare", "package q\n",
+		"std/q/q_darwin.vare", "package q\n",
 		"std/q/q_linux.vare", "package q\n",
 	)
 	defer tr.remove()
-	library := "q_linux.vare"
-	if machine() == "arm64" {
-		library = "q_arm64.vare q_linux.vare"
+	own, library := "main.vare", "q_linux.vare"
+	if hostSystem == "darwin" {
+		own, library = "main.vare main_darwin.vare", "q_darwin.vare"
+	}
+	if testProcessor == "arm64" {
+		library = cat("q_arm64.vare ", library)
 	}
 	for _, tt := range []struct{ target, own, library string }{
-		{"", "main.vare", library},
+		{"", own, library},
 		{"linux/amd64", "main.vare", "q_linux.vare"},
 		{"android/arm64", "main.vare main_android.vare", "q_arm64.vare q_linux.vare"},
-		{"darwin/arm64", "main.vare main_darwin.vare", "q_arm64.vare"},
+		{"darwin/arm64", "main.vare main_darwin.vare", "q_arm64.vare q_darwin.vare"},
 	} {
 		set := scanner.NewSet()
 		diags := scanner.NewDiagnostics()

@@ -1,0 +1,8 @@
+package main
+
+import "unsafe"
+
+// protect sets what may be done with whole pages: the system call mprotect of Linux
+// (guard_sys_linux_amd64.s, guard_sys_linux_arm64.s).
+//vare:extern guard_protect
+func protect(p unsafe.Pointer, n uintptr, prot int32) int

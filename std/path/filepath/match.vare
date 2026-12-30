@@ -255,7 +255,7 @@ func getEsc(chunk string) (r rune, nchunk string, bad bool) {
 func Glob(pattern string, a mem.Allocator = context.allocator) (matches []string) cant BadPattern {
 	var found matchList
 	defer found.free()
-	if !globWithLimit(pattern, 0, &found) {
+	if !globWithLimit(pattern, &found) {
 		fail BadPattern("syntax error in pattern", pattern: pattern)
 	}
 	return found.pack(a)
@@ -326,46 +326,57 @@ func (l *matchList) pack(a mem.Allocator) []string {
 // Go's ErrBadPattern.
 //
 // vet:borrow matches
-func globWithLimit(pattern string, depth int, matches *matchList) bool {
-	// This limit is used prevent stack exhaustion issues. See CVE-2022-30632.
-	if depth == pathSeparatorsLimit {
-		return false
-	}
-
-	// Check pattern is well-formed.
-	if _, err := Match(pattern, ""); err != nil {
-		return false
-	}
-	if !hasMeta(pattern) {
-		if _, err := os.Lstat(pattern); err != nil {
-			return true
-		}
-		matches.add(strings.Clone(pattern))
-		return true
-	}
-
-	dir, file := Split(pattern)
-	volumeLen, dir, made := cleanGlobPath(dir)
-	defer strings.Free(made)
-
-	if !hasMeta(dir[volumeLen:]) {
-		return glob(dir, file, matches)
-	}
-
-	// Prevent infinite recursion. See issue 15879.
-	if dir == pattern {
-		return false
-	}
-
-	var m matchList
-	defer m.free()
-	if !globWithLimit(dir, depth+1, &m) {
-		return false
-	}
-	for _, d := range m.names {
-		if !glob(d, file, matches) {
+func globWithLimit(pattern string, matches *matchList) bool {
+	// Go uses one recursive call per directory. Keep the remaining
+	// components as views of pattern so the call stack stays bounded.
+	var pending [dynamic]string
+	defer func() { free(pending) }()
+	made := ""
+	defer func() { strings.Free(made) }()
+	for {
+		if len(pending) == pathSeparatorsLimit {
 			return false
 		}
+		if _, err := Match(pattern, ""); err != nil {
+			return false
+		}
+		if !hasMeta(pattern) {
+			if _, err := os.Lstat(pattern); err == nil {
+				matches.add(strings.Clone(pattern))
+			}
+			break
+		}
+
+		dir, file := Split(pattern)
+		// Only a bare Windows drive allocates a string. It has no
+		// pattern after its volume name.
+		volumeLen := 0
+		volumeLen, dir, made = cleanGlobPath(dir)
+		if !hasMeta(dir[volumeLen:]) {
+			if !glob(dir, file, matches) {
+				return false
+			}
+			break
+		}
+		if dir == pattern { // prevent an infinite loop (Go issue 15879)
+			return false
+		}
+		pending = append(pending, file)
+		pattern = dir
+	}
+
+	// Expand each component in the order in which the recursive calls
+	// would return. Only the current and next lists are live at once.
+	for i := len(pending) - 1; i >= 0 && len(matches.names) != 0; i-- {
+		var next matchList
+		for _, d := range matches.names {
+			if !glob(d, pending[i], &next) {
+				next.free()
+				return false
+			}
+		}
+		matches.free()
+		*matches = next
 	}
 	return true
 }

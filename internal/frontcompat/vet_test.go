@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/testutil"
 )
 
@@ -15,6 +16,7 @@ import (
 // exit code 0 (step 42.9, SPEC §25.2): the library and the tools pass every default check,
 // where a finding that is meant has its comment //vare:vet-ignore with the reason.
 func TestVetOfTheRepository(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	env := testutil.CompilerEnv(compiler)
 	out, err := runWithin(repoLimit, env, repoRoot, compiler, "vet", "std/...", "tools/...")
@@ -30,6 +32,7 @@ func TestVetOfTheRepository(t *testing.T) {
 // line of a finding, the exit codes, -checks, the comment that ignores a finding and the one
 // that is wrong.
 func TestVetCommand(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	env := testutil.CompilerEnv(compiler)
 	dir := t.TempDir()
@@ -84,6 +87,7 @@ func TestVetCommand(t *testing.T) {
 // for them): a fixture is a directory of tools/vet/checks/testdata whose files say package main.
 // The ones of the other checks are packages of a library and are not built.
 func TestVetFixturesBuild(t *testing.T) {
+	hosttest.SetOpenCC(t) // the programs are built and not run
 	compiler := testutil.BuildCompiler(t)
 	env := testutil.CompilerEnv(compiler)
 	root := filepath.Join(repoRoot, "tools", "vet", "checks", "testdata")
@@ -115,13 +119,18 @@ func TestVetFixturesBuild(t *testing.T) {
 	if len(dirs) == 0 {
 		t.Fatal("no fixture is a program")
 	}
+	backends := []string{"native", "c"}
+	if !testutil.Native() {
+		t.Log("the native backend writes programs for linux/amd64: the fixtures are built through C alone")
+		backends = []string{"c"}
+	}
 	out := t.TempDir()
 	for _, dir := range dirs {
 		rel, err := filepath.Rel(repoRoot, dir)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, backend := range []string{"native", "c"} {
+		for _, backend := range backends {
 			exe := filepath.Join(out, strings.ReplaceAll(rel, string(filepath.Separator), "_")+"-"+backend)
 			res, err := run(env, repoRoot, compiler, "build", "-backend", backend, "-o", exe, rel)
 			if err != nil {
@@ -139,6 +148,7 @@ func TestVetFixturesBuild(t *testing.T) {
 // silences one, and a mistake of the compiler (a direct "return &x"), which is the compiler's
 // and is no finding.
 func TestVetMemoryChecks(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	env := testutil.CompilerEnv(compiler)
 	dir := t.TempDir()
@@ -205,6 +215,7 @@ func TestVetMemoryChecks(t *testing.T) {
 // arena that is reset): the lines are those that the spec shows, a finding of the checks never
 // changes what a build says, and a mistake of the program is the compiler's diagnostic.
 func TestVetControlFlowExamples(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	env := testutil.CompilerEnv(compiler)
 	dir := t.TempDir()

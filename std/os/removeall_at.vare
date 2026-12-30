@@ -13,7 +13,8 @@ import (
 	"unsafe"
 )
 
-// reqSize is how many names removeAllFrom asks for at a time.
+// reqSize is how many names removeAllFrom asks for at a time: readNames gives
+// that many or more, unless the directory ends.
 const reqSize = 1024
 
 // An rmErr is what Go's removeAll returns as a *PathError: the failing call
@@ -126,14 +127,9 @@ func removeAllPath(path string, removed *int) rmErr {
 	if e != 0 {
 		return newRmErr("open", e, parentDir)
 	}
-	parent, flags := -1, runtime.O_RDONLY
-	if windows {
-		// The process might not have the right to read the directory, but can
-		// still delete files in it.
-		flags = runtime.O_PATH
-	}
+	parent := -1
 	for {
-		parent, e = runtime.Openat(runtime.AtCwd, dp, flags|runtime.O_CLOEXEC, 0)
+		parent, e = runtime.Openat(runtime.AtCwd, dp, parentOpenFlag|runtime.O_CLOEXEC, 0)
 		if e != runtime.EINTR {
 			break
 		}
@@ -228,10 +224,12 @@ func (f *rmFrame) deliver(r rmErr) {
 	r.free()
 }
 
-// readNames reads up to n names of the open directory fd, after those that it
-// read before (the position of the directory moves back to the entry after the
-// last one that it returns, as File.ReadDir does): Go's file.Readdirnames. "."
-// and ".." are not among them. The names are views of text; both are memory of
+// readNames reads n names of the open directory fd, or fewer at its end, after
+// those that it read before: Go's file.Readdirnames. It returns all names that
+// the last read of the system gave, so there may be more than n: Go's File keeps
+// those for the next call, and going back to the first of them is not possible on
+// every system (an entry says on Linux where the next one is, and not on macOS).
+// "." and ".." are not among them. The names are views of text; both are memory of
 // context.allocator, which the caller frees. It returns the error number of a
 // failure of the system.
 //
@@ -241,9 +239,8 @@ func readNames(fd int, n int) (text []byte, names []string, errno int) {
 	var buf [8192]byte
 	blob := make([dynamic]byte, 0, 0, context.allocator)
 	defer free(blob)
-	var ends [reqSize]int
 	count := 0
-	for full := false; !full; {
+	for count < n {
 		m, e := runtime.DirRead(fd, buf[:dirRoom(n-count, true)])
 		if e == runtime.EINTR {
 			continue
@@ -262,17 +259,7 @@ func readNames(fd int, n int) (text []byte, names []string, errno int) {
 			}
 			blob = append(blob, bytesOf(d.Name)...)
 			blob = append(blob, 0)
-			ends[count] = len(blob)
 			count++
-			if count == n {
-				// The system has read further than this entry: the
-				// next call goes on behind it.
-				if at < m {
-					_, _ = runtime.FileSeek(fd, d.Off, 0)
-				}
-				full = true
-				break
-			}
 		}
 	}
 	if count == 0 {
@@ -282,9 +269,13 @@ func readNames(fd int, n int) (text []byte, names []string, errno int) {
 	copy(text, blob[:])
 	names = make([]string, count, context.allocator)
 	start := 0
-	for i := 0; i < count; i++ {
-		names[i] = unsafe.String(&text[start], ends[i]-1-start)
-		start = ends[i]
+	for i := range names {
+		end := start
+		for text[end] != 0 {
+			end++
+		}
+		names[i] = unsafe.String(&text[start], end-start)
+		start = end + 1
 	}
 	return text, names, 0
 }
@@ -374,7 +365,7 @@ func removeAllFrom(parentFd int, base string, removed *int) (result rmErr) {
 			f.text = nil
 			// If we can delete any entry, break to start new iteration.
 			// Otherwise, we discard current names, get next entries and try deleting them.
-			if f.numErr == reqSize {
+			if f.numErr == f.respSize && f.respSize >= reqSize {
 				f.phase = rmRead
 				break
 			}

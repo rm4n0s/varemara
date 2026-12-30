@@ -59,8 +59,8 @@ const (
 // $XDG_CACHE_HOME/varemara, or ~/.cache/varemara; "" when there is no such
 // place, which is a build without a cache.
 func UserCache() string {
-	dir, err := os.UserCacheDir()
-	if err != nil {
+	dir := modpkg.UserCacheDir()
+	if dir == "" {
 		return ""
 	}
 	return filepath.Join(dir, "varemara")

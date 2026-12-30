@@ -26,6 +26,7 @@ import (
 // "dump each -grows" writes what EachGrowsRoute gives. Each of them is compared once more with -open,
 // where a route ends at a call that several functions may stand behind (step 63.6).
 func TestEachRouteOfPrograms(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	env := loadEnv(t, compiler)
 	dump := buildDump(t, compiler, env)

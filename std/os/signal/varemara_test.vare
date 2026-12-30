@@ -39,33 +39,23 @@ func notifiable() []os.Signal {
 	return all[:]
 }
 
-// count returns how many entries the directory has, 0 for one that is not
-// there.
-func count(dir string) int {
-	entries, err := os.ReadDir(dir, context.temp)
-	if err != nil {
-		return 0
-	}
-	return len(entries)
-}
-
-// settle waits until the thread count is n, for a few seconds at most: a thread
-// that has ended may be seen for a moment after.
-func settle(dir string, n int) int {
-	got := count(dir)
-	for start := time.Now(); got != n && time.Since(start) < 5*time.Second; got = count(dir) {
+// settle waits until the count, of the threads or of the descriptors, is n, for a few
+// seconds at most: a thread that has ended may be seen for a moment after.
+func settle(count func() int, n int) int {
+	got := count()
+	for start := time.Now(); got != n && time.Since(start) < 5*time.Second; got = count() {
 		time.Sleep(time.Millisecond)
 	}
 	return got
 }
 
-// stable returns the number of entries when it has not changed for 100
-// milliseconds: the threads of the tests before this one may be ending.
-func stable(dir string) int {
-	n := count(dir)
+// stable returns the count when it has not changed for 100 milliseconds: the threads
+// of the tests before this one may be ending.
+func stable(count func() int) int {
+	n := count()
 	for since := time.Now(); time.Since(since) < 100*time.Millisecond; {
 		time.Sleep(5 * time.Millisecond)
-		if m := count(dir); m != n {
+		if m := count(); m != n {
 			n, since = m, time.Now()
 		}
 	}
@@ -97,7 +87,7 @@ func TestEverySignalArrives(t *testing.T) {
 			t.Errorf("%v: another signal %v after Stop", sig, s)
 		}
 	}
-	want := 22 + 30
+	want := int(signalsToAsk)
 	if emulated() {
 		want -= 4
 	}
@@ -111,9 +101,9 @@ func TestSignalsOfErrorsAreNotAskedFor(t *testing.T) {
 	defer c.Free()
 	// Nothing happens for them, and no thread is started: there is no handler
 	// to serve. The numbers outside 0 to 64 are not signals.
-	before := stable("/proc/self/task")
+	before := stable(threadCount)
 	Notify(c, os.SIGSEGV, os.SIGBUS, os.SIGFPE, os.SIGILL, os.SIGKILL, os.SIGSTOP, 32, 33, 34, 0, 65, -1, 1000)
-	if got := count("/proc/self/task"); got != before {
+	if got := threadCount(); got != before {
 		t.Errorf("%d threads, want %d", got, before)
 	}
 	Ignore(os.SIGSEGV, os.SIGKILL, 1000)
@@ -276,26 +266,26 @@ func TestNotifyAgainAddsSignals(t *testing.T) {
 }
 
 func TestNoThreadAndNoDescriptorAfterStop(t *testing.T) {
-	threads := stable("/proc/self/task")
-	fds := stable("/proc/self/fd")
+	threads := stable(threadCount)
+	fds := stable(fdCount)
 	for i := 0; i < 20; i++ {
 		c := newChan(1)
 		Notify(c, os.SIGUSR1)
 		// The thread that hands the signals on, and its descriptor.
-		if got := count("/proc/self/task"); got != threads+1 {
+		if got := threadCount(); got != threads+1 {
 			t.Fatalf("round %d: %d threads, want %d", i, got, threads+1)
 		}
-		if got := count("/proc/self/fd"); got != fds+1 {
+		if got := fdCount(); got != fds+1 {
 			t.Fatalf("round %d: %d descriptors, want %d", i, got, fds+1)
 		}
 		kill(os.SIGUSR1)
 		waitSig(t, c, os.SIGUSR1)
 		Stop(c)
 		c.Free()
-		if got := settle("/proc/self/task", threads); got != threads {
+		if got := settle(threadCount, threads); got != threads {
 			t.Fatalf("round %d: %d threads after Stop, want %d", i, got, threads)
 		}
-		if got := count("/proc/self/fd"); got != fds {
+		if got := fdCount(); got != fds {
 			t.Fatalf("round %d: %d descriptors after Stop, want %d", i, got, fds)
 		}
 	}
@@ -303,17 +293,17 @@ func TestNoThreadAndNoDescriptorAfterStop(t *testing.T) {
 	c := newChan(1)
 	Notify(c, os.SIGUSR1)
 	Reset()
-	if got := settle("/proc/self/task", threads); got != threads {
+	if got := settle(threadCount, threads); got != threads {
 		t.Errorf("%d threads after Reset, want %d", got, threads)
 	}
 	Notify(c, os.SIGUSR1)
 	Ignore()
-	if got := settle("/proc/self/task", threads); got != threads {
+	if got := settle(threadCount, threads); got != threads {
 		t.Errorf("%d threads after Ignore, want %d", got, threads)
 	}
 	Reset()
 	c.Free()
-	if got := count("/proc/self/fd"); got != fds {
+	if got := fdCount(); got != fds {
 		t.Errorf("%d descriptors, want %d", got, fds)
 	}
 }
@@ -386,10 +376,10 @@ func TestQuitHandsOnWhatWasNoted(t *testing.T) {
 }
 
 func TestBurst(t *testing.T) {
-	// Real-time signals queue, so every one of the sends reaches the handler;
+	// Real-time signals queue, so every one of the sends reaches the handler (macOS
+	// has none, and other signals stand in their places);
 	// the thread of the library takes the bits together, which is a signal that
 	// arrives twice before it looks being one.
-	const rt1, rt2 = os.Signal(40), os.Signal(41)
 	c := newChan(1000)
 	defer c.Free()
 	Notify(c, os.SIGUSR1, os.SIGUSR2, rt1, rt2)
@@ -431,7 +421,7 @@ func TestBurst(t *testing.T) {
 }
 
 func TestBurstOnOneThread(t *testing.T) {
-	const rt = os.Signal(50)
+	const rt = rt3
 	c := newChan(1)
 	defer c.Free()
 	Notify(c, rt)
@@ -649,7 +639,7 @@ func TestManyStoppersAndChannelsFromThreads(t *testing.T) {
 			t.Errorf("the count of signal %d is %d", n, ref)
 		}
 	}
-	if threads := settle("/proc/self/task", count("/proc/self/task")); threads < 1 {
+	if threads := settle(threadCount, threadCount()); threads < 1 {
 		t.Error("no threads")
 	}
 }

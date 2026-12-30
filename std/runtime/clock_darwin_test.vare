@@ -1,0 +1,17 @@
+package runtime_test
+
+import (
+	"runtime"
+	"testing"
+)
+
+// TestNanotimeTicks: the clock that only goes forward counts less than a
+// microsecond, which CLOCK_MONOTONIC of macOS does not.
+func TestNanotimeTicks(t *testing.T) {
+	for range 1000 {
+		if runtime.Nanotime()%1000 != 0 {
+			return
+		}
+	}
+	t.Error("1000 readings of the clock are whole microseconds")
+}

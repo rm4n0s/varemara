@@ -10,6 +10,7 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/build"
+	"github.com/rm4n0s/varemara/internal/hosttest"
 )
 
 const testAllData = "testdata/testall/"
@@ -43,6 +44,7 @@ func TestTestAll(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			needRun(t, tt.args)
 			var stdout, stderr bytes.Buffer
 			code := run(tt.args, &stdout, &stderr)
 			if code != tt.wantCode {
@@ -63,6 +65,7 @@ func TestTestAll(t *testing.T) {
 	}
 
 	t.Run("the tree of the current directory", func(t *testing.T) {
+		hosttest.NeedRuntime(t)
 		t.Chdir(testAllData + "good")
 		var stdout, stderr bytes.Buffer
 		if code := run([]string{"test", "..."}, &stdout, &stderr); code != 0 || stdout.String() != "ok  \tall/good/deep\n" {
@@ -87,8 +90,10 @@ func TestTestAllOuter(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	args := []string{"test", dir + "/..."}
+	needRun(t, args)
 	var stdout, stderr bytes.Buffer
-	code := run([]string{"test", dir + "/..."}, &stdout, &stderr)
+	code := run(args, &stdout, &stderr)
 	if code != 0 || stdout.String() != "ok  \texample.com/all/kit\n" || stderr.Len() != 0 {
 		t.Errorf("exit code %d, stdout:\n%sstderr:\n%s", code, stdout.String(), stderr.String())
 	}

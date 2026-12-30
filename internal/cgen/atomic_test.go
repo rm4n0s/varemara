@@ -17,7 +17,7 @@ import (
 // of them that gives the numbers the operations must give, with gcc and with clang.
 // covers: VR-1576
 func TestAtomic(t *testing.T) {
-	needCCs(t)
+	ccs := needCCs(t)
 	ctx := func() *lower.Local { return &lower.Local{Name: "ctx", Type: lower.ContextPtr} }
 	load := func(l *lower.Local) lower.Expr { return &lower.Load{X: &lower.LocalRef{Local: l}} }
 	ref := func(l *lower.Local) lower.Place { return &lower.LocalRef{Local: l} }
@@ -120,7 +120,7 @@ int main(void) {
 	if err := os.WriteFile(src, []byte(code+driver), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, cc := range []string{"gcc", "clang"} {
+	for _, cc := range ccs {
 		bin := filepath.Join(work, cc)
 		args := append(append([]string{}, cgen.Flags(false)...), "-O2", "-o", bin, src)
 		if out, err := exec.Command(cc, args...).CombinedOutput(); err != nil {

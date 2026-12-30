@@ -185,8 +185,12 @@ func (p *program) nameFunctions(r *Report) {
 		r.say("the file has no prototype of %s", panicName)
 	}
 	seen, exported := map[string]bool{}, map[string]bool{}
+	fixed := map[string]int{} // how many parameters stand in front of the "..." of a function of C
 	for _, f := range p.low.Functions {
 		exported[f.Export] = true
+		if n := fixed[f.Extern]; f.Variadic > 0 && (n == 0 || f.Variadic < n) {
+			fixed[f.Extern] = f.Variadic
+		}
 	}
 	for _, f := range p.low.Functions {
 		symbol, inModule := meaning.Symbol(f), p.inModule(f)
@@ -213,8 +217,12 @@ func (p *program) nameFunctions(r *Report) {
 			if why := p.isHosted(c, f); why != "" {
 				r.say("line %d: %s %s", c.line, c.name, why)
 			}
-		case (!f.HasBody || f.Export != "") && c.name != linked:
+		case c.link != "" && !linkMatches(c, linked):
+			r.say("line %d: %s is called %s in the lowered form, and other files know it by that name", c.line, c.link, linked)
+		case (!f.HasBody || f.Export != "") && c.link == "" && c.name != linked:
 			r.say("line %d: %s is called %s in the lowered form, and other files know it by that name", c.line, c.name, linked)
+		case fixed[f.Extern] > 0 && f.Extern != "" && (!c.variadic || len(c.params) != fixed[f.Extern]):
+			r.say("line %d: the ... of %s begins behind %d parameters in the lowered form", c.line, c.name, fixed[f.Extern])
 		case !f.HasBody:
 			// The first use says the types of a function of C. They are compared
 			// at every call.
@@ -227,6 +235,13 @@ func (p *program) nameFunctions(r *Report) {
 	for _, c := range list {
 		r.say("line %d: the lowered form has no function for the prototype of %s", c.line, c.name)
 	}
+}
+
+// linked says whether the name for the linker of a prototype is the one of a
+// function of C whose name C cannot write, as it has a "$" (SPEC §14.1). macOS
+// has a "_" in front of every name of C, which this name has to say itself.
+func linkMatches(c *prototype, symbol string) bool {
+	return strings.Contains(symbol, "$") && (c.link == symbol || c.link == "_"+symbol) && !c.static
 }
 
 // evaluator is one with the names of the file. The function symbol gives the

@@ -79,13 +79,50 @@ func NeedNative(t testing.TB) {
 	}
 }
 
-// NeedTools skips the test when one of the programs is not installed.
+// NeedTools skips the test when one of the programs is not installed, or is
+// another one of that name.
 func NeedTools(t testing.TB, names ...string) {
 	t.Helper()
 	for _, name := range names {
-		if _, err := exec.LookPath(name); err != nil {
-			t.Skipf("%s is not installed", name)
+		if why := missing(name); why != "" {
+			t.Skip(why)
 		}
+	}
+}
+
+// others are the words in what a program says of its version by which it is not the
+// one that the tests mean: on a Mac gcc is clang, and objdump and as are those of
+// LLVM, with other flags and another way of writing.
+var others = map[string]string{"gcc": "clang version ", "objdump": "LLVM", "as": "clang version "}
+
+// missing says why the program cannot be used under that name, or returns "".
+func missing(name string) string {
+	path, err := exec.LookPath(name)
+	if err != nil {
+		return name + " is not installed"
+	}
+	if other := others[name]; other != "" {
+		if out, err := exec.Command(path, "--version").CombinedOutput(); err == nil && strings.Contains(string(out), other) {
+			return "the command " + name + " of this machine is the one of LLVM, and the one of GNU is not installed"
+		}
+	}
+	return ""
+}
+
+// Assemble makes the object file out for Linux on x86-64 of the file in, in the
+// syntax of GNU as: with that program, or with clang where it is missing. It skips
+// the test when neither is installed.
+func Assemble(t testing.TB, out, in string) {
+	t.Helper()
+	command := []string{"as", "--64"}
+	if why := missing("as"); why != "" {
+		if missing("clang") != "" {
+			t.Skip(why + ", and no clang in its place")
+		}
+		command = []string{"clang", "--target=x86_64-unknown-linux-gnu", "-c", "-x", "assembler"}
+	}
+	if msg, err := exec.Command(command[0], append(command[1:], "-o", out, in)...).CombinedOutput(); err != nil {
+		t.Fatalf("%s: %v\n%s", command[0], err, msg)
 	}
 }
 

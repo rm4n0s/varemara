@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/rewrite"
 )
 
@@ -18,7 +19,7 @@ import (
 const rulesProgram = "../../testdata/run/29.5-rules"
 
 // used builds the program with the options and returns the rules that applied and
-// what the program prints.
+// the path of the program.
 func used(t *testing.T, opts Options, off bool) (map[*rewrite.Rule]bool, string) {
 	t.Helper()
 	var lock sync.Mutex
@@ -39,13 +40,7 @@ func used(t *testing.T, opts Options, off bool) (map[*rewrite.Rule]bool, string)
 	if res.Diags.Len() > 0 {
 		t.Fatal(diagnostics(t, res.Set, res.Diags))
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, opts.Output).Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return rules, string(out)
+	return rules, opts.Output
 }
 
 // ofLowering are the rules that the lowering uses, which the checked mode has too.
@@ -60,6 +55,8 @@ var ofLowering = []*rewrite.Rule{
 // rules: a C compiler warns about what they take out.)
 // covers: VR-2002 VR-3159
 func TestRules(t *testing.T) {
+	nativeOnly(t)
+	hosttest.SetOpenCC(t)
 	data, err := os.ReadFile(filepath.Join(rulesProgram, "want.txt"))
 	if err != nil {
 		t.Fatal(err)
@@ -85,15 +82,22 @@ func TestRules(t *testing.T) {
 					t.Skip("no C compiler is installed")
 				}
 			}
-			rules, out := used(t, tt.opts, tt.off)
-			if out != string(data) {
-				t.Errorf("the program prints\n%s\nwant\n%s", out, data)
-			}
+			rules, program := used(t, tt.opts, tt.off)
 			for r := range rules {
 				all[r] = true
 				if tt.want != nil && !slices.Contains(tt.want, r) {
 					t.Errorf("the rule %s was used", r.Name)
 				}
+			}
+			needRun(t, tt.opts.Backend)
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			out, err := exec.CommandContext(ctx, program).Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(out) != string(data) {
+				t.Errorf("the program prints\n%s\nwant\n%s", out, data)
 			}
 		})
 	}

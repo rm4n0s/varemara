@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/source"
 	"github.com/rm4n0s/varemara/internal/types"
@@ -104,7 +105,7 @@ var processorConsts = map[string]map[string]string{
 var layerConsts = []string{"mremapMayMove", "futexWaitPrivate", "futexWakePrivate"}
 
 // ownConsts are the constants of the files of numbers that C does not have.
-var ownConsts = []string{"SignalCount", "signalNotifiable"}
+var ownConsts = []string{"SignalCount", "signalNotifiable", "signalDropped", "signalStays", "profileStays"}
 
 // nameOfC is a name that a constant has in the headers too: O_RDONLY, SIGHUP,
 // SYS_openat.
@@ -133,7 +134,6 @@ const (
 // compiler and its emulator.
 func TestKernelNumbers(t *testing.T) {
 	t.Run("amd64", func(t *testing.T) {
-		nativeOnly(t)
 		cc, err := FindCC("")
 		if err != nil {
 			t.Skip("no C compiler is installed: gcc or clang is needed to read the headers")
@@ -307,6 +307,12 @@ func main() {
 		}
 	}
 
+	if t.Failed() {
+		return
+	}
+	if target.String() == nativeTarget {
+		hosttest.LinuxAMD64(t, "what the runtime knows of Linux, whose names were found and whose numbers are compared with the headers of the system,")
+	}
 	got := map[string]string{}
 	for file, text := range map[string]string{
 		"numbers": headersOfC + "\nint main(void) {\n#ifndef __GLIBC__\n\tputs(\"musl 1\");\n#endif\n" + body.String() + "\treturn 0;\n}\n",

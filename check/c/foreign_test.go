@@ -205,3 +205,53 @@ void check(vr_ctx *ctx, int32_t kind, int64_t a, int64_t b, int64_t c);
 		}
 	}
 }
+
+// TestForeignPrototypes changes the prototype of a function of C: where its "..."
+// begins, and its name for the linker, which one with a "$" has beside the one in C.
+// covers c: VR-1996
+func TestForeignPrototypes(t *testing.T) {
+	around, list := blocks(t)
+	var call block
+	for _, b := range list {
+		if b.name == "callVariadic" {
+			call = b
+		}
+	}
+	const own, linked = "int32_t report(uint8_t * format, ...);", `int32_t vr_c1_report_NEW(uint8_t *format, ...) __asm__("report$NEW");`
+	for _, x := range []struct{ name, prototype, want string }{
+		{"as it is", own, ""},
+		{"no ...", "int32_t report(uint8_t *format, int64_t x, double y, double z, uint8_t *last);", "the ... of report begins behind 1 parameters in the lowered form"},
+		{"a ... further on", "int32_t report(uint8_t *format, int64_t x, ...);", "the ... of report begins behind 1 parameters in the lowered form"},
+		{"a name with a $", linked, ""},
+		{"a name with a $ on macOS", strings.Replace(linked, `"report`, `"_report`, 1), ""},
+		{"another name for the linker", strings.Replace(linked, "$NEW", "$OLD", 1), "report$OLD is called report$NEW in the lowered form, and other files know it by that name"},
+		{"no name for the linker", strings.Replace(linked, ` __asm__("report$NEW")`, "", 1), "vr_c1_report_NEW is called report$NEW in the lowered form, and other files know it by that name"},
+		{"a name for the linker without need", strings.Replace(own, ";", ` __asm__("other");`, 1), "other is called report in the lowered form, and other files know it by that name"},
+	} {
+		around, b := around, call
+		if strings.Contains(x.prototype, "vr_c1") {
+			const name = "vr_c1_report_NEW"
+			around = strings.Replace(around, `extern "report"`, `extern "report$NEW"`, 1)
+			b.c = strings.Replace(b.c, "report(", name+"(", 1)
+		}
+		p, text := whole(t, around, b)
+		if !strings.Contains(text, own) {
+			t.Fatalf("the file has no %s", own)
+		}
+		r, err := Check(p, strings.Replace(text, own, x.prototype, 1))
+		if err != nil {
+			appErr, _ := errors.FromError(err)
+			t.Errorf("%s: %v: %v", x.name, err, appErr.Metadata)
+			continue
+		}
+		var got string
+		if len(r.Problems) > 0 {
+			_, got, _ = strings.Cut(r.Problems[0], ": ")
+		} else if v := r.Functions[len(r.Functions)-1]; !v.Shown {
+			got = v.Why
+		}
+		if got != x.want {
+			t.Errorf("%s: %q, want %q", x.name, got, x.want)
+		}
+	}
+}

@@ -82,6 +82,9 @@ No function of this package is a loop over bytes or numbers that vectors would s
 
 ## Tests
 
+On macOS, Apple's thread sanitizer does not reliably deliver the interrupted registers for SIGPROF. The harness reports this variant as skipped and runs the tests that do not inspect live samples separately under the same sanitizer (question 1297).
+
+
 The tests are written for the port: Go's tests are about the profiles that Go's runtime keeps (see "Left out"). They run under the tracking allocator, so that a block that `StopCPUProfile` forgets is a failure.
 
 | Test | What it asks |

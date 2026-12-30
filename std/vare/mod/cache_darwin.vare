@@ -1,0 +1,21 @@
+package mod
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// moduleCacheBase follows internal/mod.userCacheDir on the Mac. The user's
+// application cache is in Library/Caches, but the compiler uses XDG.
+func moduleCacheBase() string {
+	dir := os.Getenv("XDG_CACHE_HOME")
+	if dir == "" {
+		if home := os.Getenv("HOME"); home != "" {
+			dir = strings.Concat(context.temp, home, "/.cache")
+		}
+	} else if !filepath.IsAbs(dir) {
+		dir = ""
+	}
+	return dir
+}

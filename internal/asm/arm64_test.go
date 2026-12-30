@@ -134,7 +134,7 @@ func TestAgainstGNUARM64(t *testing.T) {
 					if msg, err := exec.Command(tool, append(command[1:], "-o", out, in)...).CombinedOutput(); err != nil || len(msg) > 0 {
 						t.Fatalf("%s: %v\n%s\n%s", tool, err, msg, arm)
 					}
-					compareELF(t, mustAssemble(t, name), out)
+					compareELF(t, mustAssemble(t, name), out, false)
 				})
 			}
 		})

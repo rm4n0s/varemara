@@ -1,0 +1,120 @@
+package x509
+
+import (
+	"bytes"
+	"mem"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+//vare:extern SecTrustSetAnchorCertificates
+func secTestAnchors(trust, anchors cfRef) int32
+
+//vare:extern SecTrustSetNetworkFetchAllowed
+func secTestNetwork(trust cfRef, allowed uint8) int32
+
+// TestDarwinTrust uses an explicit anchor on the test's own trust object. It
+// makes no changes to the keychain and does not consult the network.
+func TestDarwinTrust(t *testing.T) {
+	leafPEM, err := os.ReadFile("testdata/darwin-leaf.crt", context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootPEM, err := os.ReadFile("testdata/darwin-root.crt", context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf := certificateFromPEM(t, strings.FromBytes(leafPEM, context.temp))
+	defer leaf.Free()
+	root := certificateFromPEM(t, strings.FromBytes(rootPEM, context.temp))
+	defer root.Free()
+	opts := VerifyOptions{DNSName: "localhost", CurrentTime: time.Date(2024, 2, 1, 0, 0, 0, 0, time.UTC)}
+	trust, err := darwinTrust(leaf, &opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer releaseCF(trust)
+	anchors := newCFArray(nil, 1, nil)
+	anchor := newSecCertificate(root.Raw)
+	if anchors == nil || anchor == nil {
+		t.Fatal("could not create the trust anchor")
+	}
+	defer releaseCF(anchors)
+	defer releaseCF(anchor)
+	appendCFValue(anchors, anchor)
+	if secTestNetwork(trust, 0) != 0 {
+		t.Fatal("could not disable network fetches")
+	}
+	if _, err := verifyDarwinTrust(trust, leaf, &opts, context.allocator); err == nil || !err.HasRoute(verifyDarwinTrust.UnknownAuthority) {
+		status := int64(0)
+		if err != nil {
+			status, _ = err.Int("status")
+		}
+		t.Errorf("the test CA is not in the default keychain: %v (status %d)", err, status)
+	}
+	if secTestAnchors(trust, anchors) != 0 {
+		t.Fatal("could not configure the local trust anchor")
+	}
+	chains, err := verifyDarwinTrust(trust, leaf, &opts, context.allocator)
+	if err != nil {
+		status, _ := err.Int("status")
+		t.Fatalf("%v (Security status %d)", err, status)
+	}
+	defer free(chains)
+	if len(chains) != 1 || len(chains[0]) != 2 || chains[0][0] != leaf ||
+		!bytes.Equal(chains[0][1].Raw, root.Raw) {
+		t.Fatal("unexpected chain returned by Security")
+	}
+	opts.KeyUsages = []ExtKeyUsage{ExtKeyUsageCodeSigning}
+	if _, err := verifyDarwinTrust(trust, leaf, &opts, context.allocator); err == nil || !err.HasRoute(verifyDarwinTrust.IncompatibleUsage) {
+		t.Errorf("unexpected result for a TLS certificate used for code signing: %v", err)
+	}
+	const expired = 1735689600 - 978307200 // 2025-01-01 in CFAbsoluteTime.
+	date := cfDate(nil, expired)
+	if date == nil {
+		t.Fatal("could not create the expiration test date")
+	}
+	defer releaseCF(date)
+	if secTrustDate(trust, date) != 0 {
+		t.Fatal("could not set the expiration test date")
+	}
+	if _, err := verifyDarwinTrust(trust, leaf, &opts, context.allocator); err == nil || !err.HasRoute(verifyDarwinTrust.NoValidChains) {
+		t.Errorf("the expired certificate was not rejected by Security: %v", err)
+	}
+
+}
+
+func TestDarwinSystemPool(t *testing.T) {
+	setRoots(t, "", "")
+	defer resetRoots()
+	pool, err := SystemCertPool()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Free()
+	plain := NewCertPool()
+	defer plain.Free()
+	if !pool.systemPool || pool.len() != 0 || pool.Equal(&plain) {
+		t.Fatal("SystemCertPool did not select native trust settings")
+	}
+}
+
+func TestDarwinInvalidCertificate(t *testing.T) {
+	bad := Certificate{Raw: []byte{0}}
+	if _, err := darwinTrust(&bad, &VerifyOptions{}); err == nil || !err.HasRoute(darwinTrust.SystemVerify) {
+		t.Errorf("unexpected result for malformed certificate data: %v", err)
+	}
+}
+
+func TestDarwinChainFailures(t *testing.T) {
+	var leaf Certificate
+	if _, err := darwinChainData(nil, &leaf); err == nil || !err.HasRoute(darwinChainData.SystemVerify) {
+		t.Errorf("chain from a missing trust object: %v", err)
+	}
+	alloc := mem.NewFailing(0)
+	if _, err := packDarwinChain([][]byte{nil}, &leaf, &alloc); err == nil || !err.HasRoute(packDarwinChain.SystemVerify) {
+		t.Errorf("chain with no memory: %v", err)
+	}
+}

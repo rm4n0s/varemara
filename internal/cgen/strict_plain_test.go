@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/rm4n0s/varemara/internal/cgen"
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/lower"
 )
 
@@ -293,7 +294,7 @@ func TestStrictSqrt32(t *testing.T) {
 	if testing.Short() {
 		t.Skip("-short: millions of numbers take a while")
 	}
-	needCCs(t)
+	ccs := needCCs(t)
 	dir := t.TempDir()
 	src := filepath.Join(dir, "sqrt.c")
 	text := "#include <stdbool.h>\n#include <stddef.h>\n#include <stdint.h>\nfloat sqrtf(float x);\n" + cgen.StrictHelpers("vr_sqrt") + `
@@ -311,10 +312,10 @@ int main(void) {
 		t.Fatal(err)
 	}
 	program := filepath.Join(dir, "sqrt")
-	if out, err := exec.Command("gcc", append(cgen.Flags(true), "-O2", "-o", program, src, "-lm")...).CombinedOutput(); err != nil {
+	if out, err := exec.Command(ccs[0], append(cgen.Flags(true), "-O2", "-o", program, src, "-lm")...).CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if err := exec.Command("timeout", "-k", "5", "120", program).Run(); err != nil {
+	if err := hosttest.Timed(t, 120, program).Run(); err != nil {
 		t.Errorf("the root of a float32 is wrong: %v", err)
 	}
 }
@@ -424,6 +425,7 @@ func TestStrictVariadic(t *testing.T) {
 	for name, fixed := range map[string]int{ // from the manual pages
 		"open": 2, "openat": 3, "fcntl": 2, "ioctl": 2, "prctl": 1, "syscall": 1, "execl": 2, "execlp": 2, "printf": 1, "fprintf": 2,
 		"dprintf": 2, "sprintf": 2, "snprintf": 3, "scanf": 1, "fscanf": 2, "sscanf": 2, "close": 4,
+		"sem_open": 2, "shm_open": 2, "mq_open": 2, "semctl": 3, "syslog": 2, "ulimit": 1, "wprintf": 1, "swprintf": 3, "strfmon": 3,
 	} {
 		f := &lower.Func{Symbol: "main_f", Name: "main.f", Extern: name, Result: lower.Int32Type}
 		params := make([]string, 4)

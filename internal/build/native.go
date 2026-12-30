@@ -185,7 +185,11 @@ func writeObject(dir string, unit *obj.Unit, prog *lower.Program, opts cgen.Opti
 		return nil, errors.NewErr(obj.TagObjectWriteFailed, err).SetMetadata("dir", dir)
 	}
 	name := filepath.Join(dir, "program.o")
-	if err := writeObjectFile(name, unit, opts.Windows); err != nil {
+	system := "linux"
+	if opts.Windows {
+		system = systemWindows
+	}
+	if err := writeObjectFile(name, unit, system); err != nil {
 		return nil, err
 	}
 	parts := map[string]string{"start.c": startC(prog, opts)}
@@ -298,9 +302,12 @@ func runtimeObjects(c *Config, target Target, threads, signals bool, res *Result
 }
 
 // writeObjectFile writes the object file name, in the format of the system.
-func writeObjectFile(name string, unit *obj.Unit, windows bool) error {
+func writeObjectFile(name string, unit *obj.Unit, system string) error {
 	return WriteFile(obj.TagObjectWriteFailed, name, 0o644, func(w io.Writer) error {
-		if windows {
+		if system == "darwin" {
+			return obj.WriteMachO(w, unit)
+		}
+		if system == systemWindows {
 			return obj.WriteCOFF(w, unit)
 		}
 		return obj.WriteObject(w, unit)

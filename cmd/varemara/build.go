@@ -33,6 +33,7 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	fs.StringVar(&opts.Target, "target", "", "")
 	tags := fs.String("tags", "", "")
 	fs.StringVar(&opts.Backend, "backend", "", "")
+	fs.StringVar(&opts.MinOS, "min-os", "", "")
 	fs.BoolVar(&opts.Release, "release", false, "")
 	fs.StringVar(&opts.CC, "cc", "", "")
 	fs.StringVar(&opts.Sysroot, "sysroot", "", "")

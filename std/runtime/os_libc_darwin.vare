@@ -1,0 +1,252 @@
+package runtime
+
+import "unsafe"
+
+// What the layer of the C library (os_libc.vare) has of the library of macOS
+// alone: where the error number is, the jump, what is said of a file, and the entries of a
+// directory. The functions of stat have names of their own on
+// each processor (os_libc_darwin_<processor>.vare).
+
+// errnoLocation returns where the error number of the calling thread is.
+//
+//vare:extern __error
+//vare:stack 512
+func errnoLocation() *int32
+
+// vet:borrow list
+//
+//vare:extern getattrlistbulk
+//vare:stack 1024
+func cgetattrlistbulk(fd int32, list *attrList, buf unsafe.Pointer, size uintptr, options uint64) int32
+
+// fillStat writes what stat said as a FileStat. A number of a device has the major
+// number in its upper 8 bits of 32.
+//
+// vet:borrow st
+// vet:borrow x
+func fillStat(st *FileStat, x *darwinStat) {
+	st.Mode = uint32(x.mode)
+	st.Size = x.size
+	st.Nlink = uint64(x.nlink)
+	st.Uid = x.uid
+	st.Gid = x.gid
+	st.Ino = x.ino
+	st.Dev = darwinDevice(x.dev)
+	st.Rdev = darwinDevice(x.rdev)
+	st.Blocks = x.blocks
+	st.Blksize = int64(x.blksize)
+	st.AtimeSec, st.AtimeNsec = x.atime.sec, x.atime.nsec
+	st.MtimeSec, st.MtimeNsec = x.mtime.sec, x.mtime.nsec
+	st.CtimeSec, st.CtimeNsec = x.ctime.sec, x.ctime.nsec
+}
+
+func darwinDevice(dev int32) uint64 {
+	d := uint64(uint32(dev))
+	return d>>24<<32 | d&0xffffff
+}
+
+// osStat asks about the file at path: about the file that a symbolic link
+// names when follow is set, about the link itself otherwise.
+//
+// vet:borrow path
+// vet:borrow st
+func osStat(path *byte, follow bool, st *FileStat) int { return osFstatat(atFdCwd, path, follow, st) }
+
+// osFstat asks about the open file fd.
+//
+// vet:borrow st
+func osFstat(fd int32, st *FileStat) int {
+	var x darwinStat
+	if cfstat(fd, &x) < 0 {
+		return errno()
+	}
+	fillStat(st, &x)
+	return 0
+}
+
+// osFstatat asks about the file at path, relative to the directory dirfd, as osStat
+// does.
+//
+// vet:borrow path
+// vet:borrow st
+func osFstatat(dirfd int32, path *byte, follow bool, st *FileStat) int {
+	var flags int32
+	if !follow {
+		flags = atSymlinkNoFollow
+	}
+	var x darwinStat
+	if cfstatat(dirfd, path, &x, flags) < 0 {
+		return errno()
+	}
+	fillStat(st, &x)
+	return 0
+}
+
+// An attrList is struct attrlist: which attributes of a file are asked for.
+type attrList struct {
+	count                           uint16 // of the words of bits
+	reserved                        uint16
+	common, volume, dir, file, fork uint32
+}
+
+// The attributes that an entry is made of, and where they stand in what the system
+// writes for a file: the length of the whole (4 bytes), the bits of those that it has
+// (attrSet, 20), then each one that it has, in this order: an error (4), the name (the
+// distance to it from here, and its length with the zero behind it: 8), the type
+// (4) and the number of the file (8, not aligned).
+const (
+	attrBitMapCount = 5
+	attrReturned    = 0x80000000
+	attrName        = 0x1
+	attrType        = 0x8
+	attrFileID      = 0x2000000
+	attrError       = 0x20000000
+
+	attrSet   = 4
+	attrFirst = 24
+)
+
+// The types of a file (enum vtype).
+const (
+	vnodeRegular   = 1
+	vnodeDirectory = 2
+	vnodeBlock     = 3
+	vnodeCharacter = 4
+	vnodeLink      = 5
+	vnodeSocket    = 6
+	vnodeFifo      = 7
+)
+
+// What osGetdents leaves of it for DirentAt, in the place of the bits: the type
+// (DT_...), where the name starts, how long it is, and the number of the file.
+const (
+	direntType   = 4
+	direntName   = 8
+	direntNamlen = 12
+	direntIno    = 16
+)
+
+// osGetdents reads entries of the open directory fd into the n bytes at buf and
+// returns how many bytes it wrote: none at the end.
+//
+// getdirentries, which readdir calls, is not a call that a program may make, and an
+// entry of readdir does not say where the next one is, so that one cannot go on from
+// it. getattrlistbulk is public, and the system keeps the position in the descriptor:
+// files that are removed or made between two calls hide no others. It leaves "." and
+// ".." out.
+func osGetdents(fd int32, buf unsafe.Pointer, n int) (int, int) {
+	list := attrList{count: attrBitMapCount, common: attrReturned | attrError | attrName | attrType | attrFileID}
+	entries := cgetattrlistbulk(fd, &list, buf, uintptr(n), 0)
+	if entries < 0 {
+		e := errno()
+		if e == ERANGE {
+			e = EINVAL // no room for one, as Linux says it
+		}
+		return 0, e
+	}
+	done := 0
+	for ; entries > 0; entries-- {
+		entry := unsafe.Add(buf, done)
+		makeEntry(fd, entry)
+		done += int(*(*uint32)(entry))
+	}
+	return done, 0
+}
+
+// makeEntry writes over the bits of the attributes what DirentAt reads. In /dev/fd no
+// file has a type, and the descriptor that the directory is read with is one of its
+// files, about which nobody can ask when the reading is over: so the file is asked now.
+func makeEntry(fd int32, entry unsafe.Pointer) {
+	has := *(*uint32)(unsafe.Add(entry, attrSet))
+	at := attrFirst
+	if has&attrError != 0 {
+		at += 4
+	}
+	var name, length, kind uint32
+	var ino uint64
+	if has&attrName != 0 {
+		name = uint32(at) + *(*uint32)(unsafe.Add(entry, at))
+		length = *(*uint32)(unsafe.Add(entry, at+4)) - 1
+		at += 8
+	}
+	if has&attrType != 0 {
+		kind = *(*uint32)(unsafe.Add(entry, at))
+		at += 4
+	}
+	if has&attrFileID != 0 {
+		ino = uint64(*(*uint32)(unsafe.Add(entry, at))) | uint64(*(*uint32)(unsafe.Add(entry, at+4)))<<32
+	}
+	typ := direntKind(kind)
+	if typ == DT_UNKNOWN && length > 0 {
+		var x darwinStat
+		if cfstatat(fd, (*byte)(unsafe.Add(entry, name)), &x, atSymlinkNoFollow) == 0 {
+			typ = uint8(x.mode & S_IFMT >> 12)
+		}
+	}
+	*(*uint32)(unsafe.Add(entry, direntType)) = uint32(typ)
+	*(*uint32)(unsafe.Add(entry, direntName)) = name
+	*(*uint32)(unsafe.Add(entry, direntNamlen)) = length
+	*(*uint64)(unsafe.Add(entry, direntIno)) = ino
+}
+
+// direntKind returns the DT_... of a type of a file.
+func direntKind(kind uint32) uint8 {
+	switch kind {
+	case vnodeRegular:
+		return DT_REG
+	case vnodeDirectory:
+		return DT_DIR
+	case vnodeBlock:
+		return DT_BLK
+	case vnodeCharacter:
+		return DT_CHR
+	case vnodeLink:
+		return DT_LNK
+	case vnodeSocket:
+		return DT_SOCK
+	case vnodeFifo:
+		return DT_FIFO
+	}
+	return DT_UNKNOWN
+}
+
+// DirentAt reads the entry that starts at buf[at], which DirRead wrote,
+// and returns where the next one starts: len(buf) after the last. Off is 0: the
+// system has no place in a directory that one can go back to.
+func DirentAt(buf []byte, at int) (d Dirent, next int) {
+	p := unsafe.Pointer(&buf[at])
+	d.Ino = *(*uint64)(unsafe.Add(p, direntIno))
+	d.Type = uint8(*(*uint32)(unsafe.Add(p, direntType)))
+	d.Name = unsafe.String((*byte)(unsafe.Add(p, *(*uint32)(unsafe.Add(p, direntName)))), int(*(*uint32)(unsafe.Add(p, direntNamlen))))
+	return d, at + int(*(*uint32)(p))
+}
+
+// ucRegisters returns where the registers of the interrupted thread are counted
+// from (ucPC and the others), for the third argument of a handler of a signal: in a
+// ucontext_t of macOS stands a pointer to them, uc_mcontext, behind the flag of the
+// stack, the blocked signals, the stack, the link and the size.
+func ucRegisters(uc unsafe.Pointer) unsafe.Pointer {
+	return *(*unsafe.Pointer)(unsafe.Add(uc, 48))
+}
+
+// JumpSave notes where its caller stands and returns 0; after a Jump
+// with buf it returns again, with the value that Jump was given
+// (jump.vare). It is setjmp of the C library, which on macOS notes the signals that the
+// thread blocks: longjmp blocks what stands in buf, and _setjmp writes nothing there.
+// (_longjmp, which leaves them alone, does not work under the thread sanitizer.)
+//
+// vet:borrow buf
+//
+//vare:extern setjmp
+//vare:stack 512
+func JumpSave(buf *JumpBuf) int32
+
+// Jump goes back to where JumpSave noted buf, in a function that has
+// not returned since; value, which is not 0, is what JumpSave returns
+// there. It does not return.
+//
+// vet:borrow buf
+//
+//vare:extern longjmp
+//vare:stack 512
+func Jump(buf *JumpBuf, value int32)

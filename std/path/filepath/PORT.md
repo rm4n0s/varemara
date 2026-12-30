@@ -67,7 +67,7 @@ A function that has no use for the error ends the walk with it: `if err != nil {
 | `func Glob(pattern string) (matches []string, err error)` | `func Glob(pattern string, a mem.Allocator = context.allocator) (matches []string) cant BadPattern` | new memory; a tag |
 
 - *Go's `walkSymlinks` is a part of `EvalSymlinks`*, so that its two tags are ones that a program can name.
-- *`Glob` returns one block*: the list, and the bytes of the names behind it, freed with `free(matches, a)`. While it runs it gathers the names in a list of `context.allocator` (`matchList`), which it frees; Go appends to a slice. `globWithLimit` and `glob` return a bool, false for a bad pattern, where Go's return `ErrBadPattern`.
+- *`Glob` returns one block*: the list, and the bytes of the names behind it, freed with `free(matches, a)`. While it runs it gathers the names in a list of `context.allocator` (`matchList`), which it frees; Go appends to a slice. The recursive calls in Go use a growing goroutine stack. Here `globWithLimit` stores the pending components as views of the pattern in a dynamic array, frees it on return, and frees each intermediate match list after expanding it. `globWithLimit` and `glob` return a bool, false for a bad pattern, where Go's return `ErrBadPattern`.
 - *`glob` reads a directory with `os.ReadDir`*, which sorts, where Go opens it, reads `Readdirnames` and sorts.
 - *`Match`, `matchChunk` and `getEsc`* are changed as the ones of `path` (`std/path/PORT.md`). On Windows the backslash does not escape, as in Go.
 
@@ -149,7 +149,7 @@ Tests that changed with the function of a walk:
 - `TestBug3486` walks the directory `unicode` of Go's source in Go, and a directory of the test with `utf16` and `utf8` here. `TestGlob` and `TestNonWindowsGlobEscape` run in the directory of the package in Go, where `match.go` is, and in a directory of the test with that file here.
 - `TestClean`: Go asks that `Clean` of a clean path allocates nothing; here that every call is one block.
 - `TestVolumeName` has Go's table for Windows, and elsewhere it asks for "" for five paths.
-- `TestGlob` also asks, beyond Go's, that the matches are all there and sorted.
+- `TestGlob` also asks, beyond Go's, that the matches are all there and sorted. `TestGlobDepth` checks the last permitted depth and the first rejected depth.
 
 Added: `memory_test.vare` with `TestMemory` (every function that returns new memory, with the allocator of the context, each result freed the way its comment says; `Glob` with a bad pattern at both places where it is found; the two walks) and `TestNoMemory` (the functions that return a part of their argument, counted with `mem.NewFailing(-1)`). Two more tests are of this port, in `path_test.vare`: `TestWalkUnreadable` (a tree with a directory without permissions: every other file is visited by both walks) and `TestWalkRootError` (a root that is not there). Every tag is asserted by its route, which `varemara test` asks for: `Match.BadPattern` in `TestMatch`, `Glob.BadPattern` in `TestGlobError` and `TestCVE202230632`, `Rel.CantMakeRelative` in `TestRel`, `Localize.InvalidPath` in `TestLocalize`.
 

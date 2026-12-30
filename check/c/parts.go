@@ -27,11 +27,11 @@ const panicText = `static _Noreturn void vr_panic(vr_ctx *ctx, int32_t kind, int
 
 const installText = `static void vr_asan_install(void) {}`
 
-const poisonText = `static void vr_asan_poison(void *p, uintptr_t n) {
+const poisonText = `static void vr_asan_poison(void *p, uint64_t n) {
 	(void)p;
 	(void)n;
 }
-static void vr_asan_unpoison(void *p, uintptr_t n) {
+static void vr_asan_unpoison(void *p, uint64_t n) {
 	(void)p;
 	(void)n;
 }
@@ -56,19 +56,19 @@ static void vr_asan_install(void) {
 }`
 
 	poisonAddressText = `void __asan_poison_memory_region(void const volatile *addr, size_t size);
-static void vr_asan_poison(void *p, uintptr_t n) {
-	uintptr_t a = (uintptr_t)p;
-	if (n <= UINTPTR_MAX - a - (uintptr_t)7) {
-		uintptr_t lo = (a + (uintptr_t)7) & ~(uintptr_t)7;
-		uintptr_t hi = (a + n) & ~(uintptr_t)7;
+static void vr_asan_poison(void *p, uint64_t n) {
+	uint64_t a = (uint64_t)(uintptr_t)p;
+	if (n <= UINT64_MAX - a - UINT64_C(7)) {
+		uint64_t lo = (a + UINT64_C(7)) & ~UINT64_C(7);
+		uint64_t hi = (a + n) & ~UINT64_C(7);
 		if (hi > lo) {
-			__asan_poison_memory_region((void *)lo, (size_t)(hi - lo));
+			__asan_poison_memory_region((void *)(uintptr_t)lo, (size_t)(hi - lo));
 		}
 	}
 }
 void __asan_unpoison_memory_region(void const volatile *addr, size_t size);
-static void vr_asan_unpoison(void *p, uintptr_t n) {
-	if (n > (uintptr_t)0) {
+static void vr_asan_unpoison(void *p, uint64_t n) {
+	if (n > UINT64_C(0)) {
 		__asan_unpoison_memory_region(p, (size_t)n);
 	}
 }
@@ -88,6 +88,13 @@ const threadText = `void vr_thread_main(void *arg);
 void vr_thread_main(void *arg) {
 	vr_ctx ctx = {0};
 	THREAD(&ctx, arg);
+}`
+
+const profiledThreadText = `void vr_thread_main(void *arg);
+void vr_thread_main(void *arg) {
+	vr_ctx ctx = {0};
+	void (*volatile entry)(vr_ctx *, void *) = THREAD;
+	entry(&ctx, arg);
 }`
 
 const mainText = `int main(int argc, char **argv) {
@@ -178,7 +185,11 @@ func (p *program) parts(r *Report, bodies map[string]*function) {
 		next(poison)
 	}
 	if extern[threadName] {
-		next(strings.Replace(threadText, "THREAD", p.named(p.low.Thread), 1))
+		text := threadText
+		if slices.ContainsFunc(p.low.Functions, func(f *lowered.Function) bool { return meaning.Symbol(f) == "runtime_ProfileStart" }) {
+			text = profiledThreadText
+		}
+		next(strings.Replace(text, "THREAD", p.named(p.low.Thread), 1))
 	}
 	if p.low.Start != nil && p.low.Word != 4 { // the start of a module is a function of the program
 		before := len(r.Problems)

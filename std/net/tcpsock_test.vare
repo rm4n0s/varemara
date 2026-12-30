@@ -382,8 +382,10 @@ func TestTCPConnSpecificMethods(t *testing.T) {
 		t.Errorf("Read = %d, %v", n, err)
 	}
 	// What the system does not take.
-	if err := c.SetKeepAliveConfig(KeepAliveConfig{Enable: true, Count: 1 << 20}); err == nil || !err.HasRoute(TCPConn.SetKeepAliveConfig->conn.option.Failed) {
-		t.Error(err)
+	if keepAliveCountLimited {
+		if err := c.SetKeepAliveConfig(KeepAliveConfig{Enable: true, Count: 1 << 20}); err == nil || !err.HasRoute(TCPConn.SetKeepAliveConfig->conn.option.Failed) {
+			t.Error(err)
+		}
 	}
 }
 
@@ -395,6 +397,13 @@ func options(t *testing.T, c *TCPConn) opts {
 	err := c.Control(func(fd int) {
 		o.noDelay, _ = runtime.GetsockoptInt(fd, runtime.IPPROTO_TCP, runtime.TCP_NODELAY)
 		o.keepAlive, _ = runtime.GetsockoptInt(fd, runtime.SOL_SOCKET, runtime.SO_KEEPALIVE)
+		// Darwin returns the option's bit mask for an enabled Boolean.
+		if o.noDelay != 0 {
+			o.noDelay = 1
+		}
+		if o.keepAlive != 0 {
+			o.keepAlive = 1
+		}
 		o.idle, _ = runtime.GetsockoptInt(fd, runtime.IPPROTO_TCP, runtime.TCP_KEEPIDLE)
 		o.interval, _ = runtime.GetsockoptInt(fd, runtime.IPPROTO_TCP, runtime.TCP_KEEPINTVL)
 		o.count, _ = runtime.GetsockoptInt(fd, runtime.IPPROTO_TCP, runtime.TCP_KEEPCNT)
@@ -611,9 +620,11 @@ func TestFailed(t *testing.T) {
 	if windows {
 		return // a listener goes on after Shutdown
 	}
-	l := newLocalListener(t, "tcp4")
-	defer l.Free()
-	l.listener.fd.Shutdown(runtime.SHUT_RD) // it listens no more
+	var l TCPListener // its socket was never put in the listening state
+	if e := l.listener.fd.Open(runtime.AF_INET, runtime.SOCK_STREAM, 0); e != 0 {
+		t.Fatal(e)
+	}
+	defer l.listener.fd.Close()
 	if _, err := l.AcceptTCP(); err == nil || !err.HasRoute(TCPListener.AcceptTCP->listener.Accept.Failed) {
 		t.Errorf("Accept: %v", err)
 	}

@@ -14,6 +14,7 @@ struct __attribute__((packed)) point { _Alignas(8) int32_t x; uint8_t b[4]; poin
 _Static_assert(sizeof(point) == 40, "the size");
 int32_t puts2(const uint8_t *s);
 int32_t open2(const uint8_t *s, int32_t flags, ...);
+int32_t link2(int32_t n) __asm__("link$2");
 static const point origin = {0, {0}, NULL, NULL, 0.0};
 int64_t total = INT64_C(0);
 static inline int32_t vr_s32(uint32_t x) { return x <= (uint32_t)INT32_MAX ? (int32_t)x : -1 - (int32_t)~x; }
@@ -83,6 +84,7 @@ func TestCheckTypes(t *testing.T) {
 		{"small constant", "u8 = 5;", "SC-7 1: int32_t becomes uint8_t without a cast"},
 		{"float", "f = d;", "SC-7 1: double becomes float without a cast"},
 		{"integer to float", "d = a;", "SC-7 1: int32_t becomes double without a cast"},
+		{"argument of a function with another name for the linker", "a = link2(s8);", "SC-7 1: int8_t becomes int32_t without a cast"},
 		{"argument", "a = vr_add_s32(s8, a);", "SC-7 1: int8_t becomes int32_t without a cast"},
 		{"argument of a pointer", "total = p->call(NULL, u32);", "SC-7 1: uint32_t becomes int32_t without a cast"},
 		{"too few arguments", "a = vr_add_s32(a);", "SC-7 1: a call with 1 arguments of a function with 2"},
@@ -104,6 +106,8 @@ func TestCheckTypes(t *testing.T) {
 			"SC-6 1: int32_t * becomes an atomic int32_t *; SC-6 1: int64_t * becomes int32_t *"},
 		{"atomic, of an object that is none", "a = atomic_load(&a);", "SC-7 1: atomic_load of an object that is not atomic"},
 		{"too few arguments before the others", "(void)open2(&u8);", "SC-7 1: a call with 1 arguments of a function with 2"},
+		{"NULL behind the ...", "(void)open2(&u8, a, NULL, NULL);\n(void)open2(&u8, a, (uint8_t *)(NULL), (void *)NULL);",
+			"SC-7 1: NULL behind the ... of a function without a cast; SC-7 1: NULL behind the ... of a function without a cast"},
 		{"number as pointer", "p = a;", "SC-6 1: int32_t becomes point *; SC-7 1: int32_t becomes a pointer without a cast"},
 
 		{"a type for a void pointer", "void *v = p;\np = (point *)v;", "SC-6 2: void * becomes point *"},

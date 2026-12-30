@@ -234,7 +234,7 @@ func TestWindowsAssembly(t *testing.T) {
 	if diags.Len() > 0 {
 		t.Fatal(diags.List())
 	}
-	files, err := writeAssembly(t.TempDir(), []*asm.Object{object, object}, true)
+	files, err := writeAssembly(t.TempDir(), []*asm.Object{object, object}, Target{System: systemWindows})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +260,7 @@ func TestWindowsAssembly(t *testing.T) {
 	if got := strings.Join(symbols, " "); got != "f:1:0:2 g:0:0:2 own:3:0:3 room:5:4:2 table:2:0:3" {
 		t.Errorf("the symbols are %s", got)
 	}
-	_, err = writeAssembly(filepath.Join(t.TempDir(), "none"), []*asm.Object{object}, true)
+	_, err = writeAssembly(filepath.Join(t.TempDir(), "none"), []*asm.Object{object}, Target{System: systemWindows})
 	wantError(t, err, obj.TagObjectWriteFailed, "writeAssembly->writeObjectFile->WriteFile->Output.create.ObjectWriteFailed")
 }
 

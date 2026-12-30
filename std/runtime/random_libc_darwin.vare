@@ -1,0 +1,17 @@
+package runtime
+
+import "unsafe"
+
+//vare:extern getentropy
+//vare:stack 1024
+func cgetentropy(p unsafe.Pointer, n uintptr) int32
+
+// osGetrandom writes up to n random bytes of the system to p and returns how
+// many, and the error number. getentropy gives 256 at most.
+func osGetrandom(p unsafe.Pointer, n int, _ uint32) (int, int) {
+	n = min(n, 256)
+	if cgetentropy(p, uintptr(n)) < 0 {
+		return 0, errno()
+	}
+	return n, 0
+}

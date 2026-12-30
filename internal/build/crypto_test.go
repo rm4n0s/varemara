@@ -2,12 +2,15 @@ package build
 
 import (
 	"debug/elf"
+	"debug/macho"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/rm4n0s/varemara/internal/hosttest"
 )
 
 // cryptoMain uses functions of std/crypto, with the packages of small
@@ -57,6 +60,16 @@ func loggingCC(t *testing.T, cc string) (string, func() []string) {
 	}
 }
 
+// joiner names what stoppedJoining misses.
+const joiner = "the linker that joins the two object files, which were compiled,"
+
+// stoppedJoining reports whether the last command of a build that failed is the one
+// that joins two object files for Linux, on a machine without a linker for them:
+// everything was compiled by then.
+func stoppedJoining(list []string) bool {
+	return !hosttest.RunsLinuxAMD64() && slices.Contains(strings.Fields(list[len(list)-1]), "-r")
+}
+
 // compiles returns the command of the list that compiles the file of C with
 // the base name given, or "".
 func compiles(list []string, file string) string {
@@ -80,7 +93,7 @@ func TestCryptoFlags(t *testing.T) {
 			needCC(t, cc)
 			dir := t.TempDir()
 			write(t, dir, "main.vare", cryptoMain)
-			script, commands := loggingCC(t, cc)
+			script, commands := loggingCC(t, hosttest.OpenCC(t, cc))
 			bin, keep := filepath.Join(dir, "program"), filepath.Join(dir, "keep")
 
 			build := func(opts Options) []string {
@@ -93,9 +106,11 @@ func TestCryptoFlags(t *testing.T) {
 				if res.Diags.Len() != 0 {
 					t.Fatalf("diagnostics:\n%s", diagnostics(t, res.Set, res.Diags))
 				}
-				if code := run(t, bin); code != 0 {
-					t.Errorf("the program ends with %d", code)
-				}
+				t.Run("run", func(t *testing.T) {
+					if code := run(t, bin); code != 0 {
+						t.Errorf("the program ends with %d", code)
+					}
+				})
 				return commands()
 			}
 
@@ -159,7 +174,23 @@ func TestCryptoFlags(t *testing.T) {
 // TestFreestandingCrypto builds a freestanding release with std/crypto: one
 // object file that has the functions of both files.
 func TestFreestandingCrypto(t *testing.T) {
-	needCC(t, "gcc")
+	for _, cc := range []string{"gcc", "clang"} {
+		t.Run(cc, func(t *testing.T) { freestandingCrypto(t, cc) })
+	}
+}
+
+// cryptoHost calls the program of freestandingCrypto, and ends with 0 when both
+// answers are right.
+const cryptoHost = `#include <stdint.h>
+int32_t kmain(int32_t v);
+int main(void) { return kmain(5) == 1 && kmain(4) == 0 ? 0 : 1; }
+`
+
+// freestandingCrypto is TestFreestandingCrypto for one C compiler. The linker of
+// a Mac does not join two object files for Linux: there the names are read from
+// the twin of the object file (hosttest.TwinCC), and that is run.
+func freestandingCrypto(t *testing.T, cc string) {
+	needCC(t, cc)
 	dir := t.TempDir()
 	write(t, dir, "main.vare", `package main
 
@@ -175,38 +206,74 @@ func onPanic(p *runtime.Panic) { for {} }
 func kmain(v int32) int32 { return int32(subtle.ConstantTimeEq(v, 5)) }
 `)
 	object := filepath.Join(dir, "kernel.o")
-	script, commands := loggingCC(t, "gcc")
+	compiler, twin := hosttest.TwinCC(t, cc)
+	script, commands := loggingCC(t, compiler)
 	res, err := Build(Options{Dir: dir, Output: object, CC: script, Backend: BackendC, Release: true, Target: TargetFreestanding})
-	if err != nil {
+	list := commands()
+	joining := stoppedJoining(list)
+	if err != nil && !joining {
 		t.Fatal(err)
 	}
 	if res.Diags.Len() != 0 {
 		t.Fatalf("diagnostics:\n%s", diagnostics(t, res.Set, res.Diags))
 	}
-	crypto := strings.Fields(compiles(commands(), "crypto.c"))
+	crypto := strings.Fields(compiles(list, "crypto.c"))
 	for _, want := range []string{"-O1", "-fno-tree-vectorize", "-ffreestanding", "-mno-red-zone"} {
 		if !slices.Contains(crypto, want) {
 			t.Errorf("crypto.c is built without %s: %q", want, crypto)
 		}
 	}
-	file, err := elf.Open(object)
-	if err != nil {
-		t.Fatal(err)
+	if _, missing := os.Stat(twin); missing != nil {
+		twin = "" // the runtime has a file of assembly, whose object has no twin (TwinCC)
 	}
-	defer func() { _ = file.Close() }()
-	symbols, err := file.Symbols()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defined := map[string]bool{}
-	for _, s := range symbols {
-		if s.Section != elf.SHN_UNDEF {
-			defined[s.Name] = true
+	defined, flags := map[string]bool{}, []string{"-no-pie"}
+	if twin != "" {
+		file, err := macho.Open(twin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range file.Symtab.Syms {
+			// 0 is the section of a name that the file needs, and the C compiler of
+			// a Mac puts a _ in front of one that the C does not fix.
+			if s.Sect != 0 {
+				defined[strings.TrimPrefix(s.Name, "_")] = true
+			}
+		}
+		if err := file.Close(); err != nil {
+			t.Fatal(err)
+		}
+		object, flags = twin, hosttest.TwinFlags(t, twin)
+	} else {
+		if err != nil {
+			hosttest.LinuxAMD64(t, joiner)
+		}
+		file, err := elf.Open(object)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = file.Close() }()
+		symbols, err := file.Symbols()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range symbols {
+			if s.Section != elf.SHN_UNDEF {
+				defined[s.Name] = true
+			}
 		}
 	}
 	for _, want := range []string{"kmain", "crypto__subtle_ConstantTimeEq"} {
 		if !defined[want] {
 			t.Errorf("the object file has no %s", want)
 		}
+	}
+
+	host, bin := write(t, t.TempDir(), "host.c", cryptoHost), filepath.Join(dir, "program")
+	if out, err := exec.Command(cc, append(flags, "-o", bin, host, object)...).CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	cmd := hosttest.Timed(t, 20, bin)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Errorf("the program that calls the object file: %v\n%s", err, out)
 	}
 }

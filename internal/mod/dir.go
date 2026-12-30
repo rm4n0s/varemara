@@ -3,18 +3,47 @@ package mod
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/rm4n0s/errors"
 )
+
+// UserCacheDir returns the cache directory of the user, $XDG_CACHE_HOME or
+// ~/.cache (SPEC §16.2, §25.7), or "" when there is none. Go's function of
+// this name has other places on macOS, where it does not read $XDG_CACHE_HOME,
+// so the ones of Linux are looked up here.
+func UserCacheDir() string { return userCacheDir(runtime.GOOS) }
+
+// userCacheDir is UserCacheDir on the system given.
+func userCacheDir(system string) string {
+	if system != "darwin" {
+		dir, err := os.UserCacheDir()
+		if err != nil {
+			return ""
+		}
+		return dir
+	}
+	if dir := os.Getenv("XDG_CACHE_HOME"); dir != "" {
+		if !filepath.IsAbs(dir) {
+			return "" // as in Go's function on Linux
+		}
+		return dir
+	}
+	home := os.Getenv("HOME")
+	if home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".cache")
+}
 
 // CacheDir returns the directory of modules: "varemara/mod" in the cache
 // directory of the user ($XDG_CACHE_HOME, or ~/.cache). A module at a version
 // lies in ModuleDir of it. It fails with NoModuleDir when the machine has no cache
 // directory for the user.
 func CacheDir() (string, error) {
-	dir, err := os.UserCacheDir()
-	if err != nil || dir == "" {
+	dir := UserCacheDir()
+	if dir == "" {
 		return "", errors.New(TagNoModuleDir, "there is no cache directory of the user ($XDG_CACHE_HOME, or $HOME/.cache) for the modules")
 	}
 	return filepath.Join(dir, "varemara", "mod"), nil

@@ -3,16 +3,19 @@ package e2e
 import (
 	"bytes"
 	"debug/elf"
+	"debug/macho"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/rm4n0s/varemara/internal/build"
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/testutil"
 )
 
@@ -34,6 +37,7 @@ var libraryWays = []struct {
 	{"gcc-release", "gcc", []string{"-cc", "gcc", "-release"}, nil},
 	{"clang-release", "clang", []string{"-cc", "clang", "-release"}, nil},
 	{"gcc-strict", "gcc", []string{"-cc", "gcc", "-strict-c"}, nil},
+	{"clang-strict", "clang", []string{"-cc", "clang", "-strict-c"}, nil}, // a Mac has no gcc
 	{"clang-sanitize", "clang", []string{"-cc", "clang", "-sanitize"}, []string{"-fsanitize=address,undefined"}},
 	{"clang-threads", "clang", []string{"-cc", "clang", "-sanitize-threads"}, []string{"-fsanitize=thread"}},
 }
@@ -61,10 +65,10 @@ func TestLibraries(t *testing.T) {
 				for _, kind := range build.LibraryKinds() {
 					t.Run(e.Name()+"/"+way.name+"-"+kind, func(t *testing.T) {
 						t.Parallel()
-						testutil.NeedCC(t, way.cc)
-						if way.flags[1] == "native" && !testutil.Native() {
-							t.Skip("the native backend does not write libraries for this machine")
+						if way.flags[1] == "native" {
+							testutil.NeedNative(t)
 						}
+						testutil.NeedCC(t, way.cc)
 						tryLibrary(t, compiler, filepath.Join(libDir, e.Name()), name, kind, []string{way.cc}, way.flags, way.c, nil)
 					})
 				}
@@ -107,11 +111,46 @@ func testLibrariesFor(t *testing.T, target string, ways []testutil.Variant) {
 					if kind == build.LibShared && !shared {
 						link = func(library string) []string { return []string{writeTables(t, library), crossLoader} }
 					}
-					tryLibrary(t, compiler, filepath.Join(libDir, dir), strings.TrimPrefix(dir, "34.5-"), kind, cc, way.Flags, nil, &other{runner: runner, link: link})
+					tryLibrary(t, compiler, filepath.Join(libDir, dir), strings.TrimPrefix(dir, "34.5-"), kind, cc, way.Flags, nil, &other{target: target, runner: runner, link: link})
 				})
 			}
 		}
 	}
+}
+
+// TestLibrariesIntelMac is TestLibraries through C for a Mac with an Intel processor.
+// A Mac with another one runs the program through Apple's translator, and builds the
+// library and the program alone where that is not installed.
+func TestLibrariesIntelMac(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skipf("the libraries are linked by the linker of macOS, and this machine is %s", runtime.GOOS)
+	}
+	testutil.NeedCC(t, "clang")
+	testutil.NeedRuntime(t)
+	const target = "darwin/amd64"
+	why := hosttest.NoIntel(t)
+	entries, err := os.ReadDir(libDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compiler := testutil.BuildCompiler(t)
+	t.Run("libraries", func(t *testing.T) {
+		for _, e := range entries {
+			_, name, _ := strings.Cut(e.Name(), "-")
+			for _, way := range libraryWays {
+				if way.cc != "clang" || way.flags[1] == "native" {
+					continue
+				}
+				for _, kind := range build.LibraryKinds() {
+					t.Run(e.Name()+"/"+way.name+"-"+kind, func(t *testing.T) {
+						t.Parallel()
+						flags := append([]string{"-target", target}, way.flags...)
+						tryLibrary(t, compiler, filepath.Join(libDir, e.Name()), name, kind, []string{"clang", "-arch", "x86_64"}, flags, way.c, &other{target: target, notRun: why})
+					})
+				}
+			}
+		}
+	})
 }
 
 // crossLoader is the loader of a shared library in a program without one.
@@ -119,12 +158,13 @@ const crossLoader = "../../testdata/e2e/arm64-library/load.c"
 
 // other is what a library for another machine needs besides.
 type other struct {
+	target string // as -target names it
 	runner build.Runner
 	// link returns the files that the program is linked with in the place of the
 	// library, which they load; nil when the program is linked with the library.
 	link func(library string) []string
-	// target is the one whose names the files of the library have; "" for that of this machine.
-	target string
+	// notRun says why the program is built and not run; "" when it is run.
+	notRun string
 }
 
 // writeTables writes the assembly, in a file of C, that load.c needs for the library: the names that
@@ -166,7 +206,7 @@ func writeTables(t *testing.T, library string) string {
 func tryLibrary(t *testing.T, compiler, dir, name, kind string, cc, flags, cflags []string, away *other) {
 	t.Helper()
 	out := t.TempDir()
-	target := ""
+	target := "" // of this machine
 	if away != nil {
 		target = away.target
 	}
@@ -219,6 +259,9 @@ func tryLibrary(t *testing.T, compiler, dir, name, kind string, cc, flags, cflag
 	if text, err := exec.Command(cc[0], append(slices.Clone(cc[1:]), args...)...).CombinedOutput(); err != nil {
 		t.Fatalf("%s %s: %v\n%s", strings.Join(cc, " "), strings.Join(args, " "), err, text)
 	}
+	if away != nil && away.notRun != "" {
+		t.Skip("the library and the program were built and not run: " + away.notRun)
+	}
 	run := exec.Command("timeout", "-k", "5", "60", program)
 	if away != nil {
 		run = exec.Command("timeout", append([]string{"-k", "5", "600"}, away.runner.Start(program).Args...)...)
@@ -240,9 +283,26 @@ func tryLibrary(t *testing.T, compiler, dir, name, kind string, cc, flags, cflag
 	}
 }
 
-// shownNames returns the names that a shared library shows.
+// shownNames returns the names that a shared library shows: those of its symbols for
+// the dynamic linker, for macOS without the _ that C puts in front of each.
 func shownNames(t *testing.T, library string) []string {
 	t.Helper()
+	var names []string
+	if strings.HasSuffix(library, ".dylib") {
+		f, err := macho.Open(library)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = f.Close() }()
+		if f.Symtab == nil || f.Dysymtab == nil {
+			t.Fatalf("%s has no symbols", library)
+		}
+		first := f.Dysymtab.Iextdefsym
+		for _, s := range f.Symtab.Syms[first : first+f.Dysymtab.Nextdefsym] {
+			names = append(names, strings.TrimPrefix(s.Name, "_"))
+		}
+		return names
+	}
 	if strings.HasSuffix(library, ".dll") {
 		return namesOfDLL(t, library)
 	}
@@ -255,7 +315,6 @@ func shownNames(t *testing.T, library string) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var names []string
 	for _, s := range symbols {
 		if s.Section != elf.SHN_UNDEF {
 			names = append(names, s.Name)
@@ -286,9 +345,7 @@ func checkSymbols(t *testing.T, got []string, header string) {
 // one behind that nothing asks for, which the start may be.
 // covers native: VR-3309 VR-3311
 func TestLibraryReaches(t *testing.T) {
-	if !testutil.Native() {
-		t.Skip("the native backend does not write libraries for this machine")
-	}
+	testutil.NeedNative(t)
 	testutil.NeedCC(t, "gcc")
 	compiler, out := testutil.BuildCompiler(t), t.TempDir()
 	cmd := exec.Command(compiler, "build", "-backend", "native", "-lib", "static", "-o", filepath.Join(out, "libtally.a"), "./tally")

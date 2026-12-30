@@ -1017,6 +1017,8 @@ func main() {
 
 Parameters and results are numbers and pointers. A string of Varemara has no zero byte at its end: `c.String(s)` makes a copy for C, and `c.GoString(p)` is a view of a string of C. What C reports with a number becomes a `fail` in the function that calls it.
 
+A function of C with a `...`, such as `snprintf`, is declared with the parameters that a call gives it, and `//vare:variadic 3` beside `//vare:extern` says that the `...` begins behind the first three: some systems pass what stands there in another place. C has no small numbers there: an `int32` stands for an `int`, and a `float64` for a `double`. Each list of arguments has a declaration of its own, `//vare:extern snprintf` above a function with a name that you choose, and the same number in `//vare:variadic`.
+
 A function that C calls has `//vare:export`, with its name in C when that is another. `unsafe.FuncAddr` gives C its address. It starts with an empty context, so it sets `context.allocator` before it takes memory, and it handles its errors itself.
 
 ```vare
@@ -1376,28 +1378,28 @@ tar has the version 2
 **A process that fails** is the tag `Exit` of the method that waited for it, and its metadata is what the process said about itself.
 
 ```vare
-func list(dir string) {
-	ls := exec.Command("ls", dir)
-	defer ls.Free()
-	out, err := ls.Output()
+func show(file string) {
+	cat := exec.Command("cat", file)
+	defer cat.Free()
+	out, err := cat.Output()
 	switch err {
 	case nil:
 		fmt.Printf("%s", out)
 		free(out)
 	case exec.Cmd.Output.Exit:
 		code, _ := err.Int("code")
-		fmt.Println("ls ended with", code)
+		fmt.Println("cat ended with", code)
 	default:
 		fmt.Println(err.Route())
 	}
 }
 
 func main() {
-	list("/there/is/no/such/directory")
+	show("/there/is/no/such/file")
 }
 ```
 ```output
-ls ended with 2
+cat ended with 1
 ```
 
 **JSON** reads and writes any value that a program declares, without a description of it. A type that wants another form has the methods `MarshalJSON` and `UnmarshalJSON`, with Go's names and an allocator as their last parameter, and what they can't do comes out of `json.Marshal` with its route. `json.Free` gives back what `json.Unmarshal` took for a value.
@@ -2171,6 +2173,7 @@ On Linux on x86-64 `build`, `run` and `test` write machine code themselves. A sm
 |---|---|---|---|
 | `linux/amd64` | yes | gcc, clang | programs, libraries |
 | `linux/arm64` | yes | clang with `-sysroot`, or a cross compiler | programs, libraries |
+| `darwin/arm64`, `darwin/amd64` | no | Apple's clang, on a Mac | programs, libraries |
 | `linux/riscv64` | yes | clang with `-sysroot`, or a cross compiler | programs, libraries |
 | `wasip1/wasm32` | no | clang and `wasm-ld` | a module of [WebAssembly](#webassembly) for a runtime such as node |
 | `js/wasm32` | no | clang and `wasm-ld` | a module for a web page, with a script that loads it |
@@ -2180,7 +2183,9 @@ On Linux on x86-64 `build`, `run` and `test` write machine code themselves. A sm
 
 **For Linux on arm64** `varemara build -target linux/arm64` needs the headers and the libraries of that system: `-sysroot <dir>`, or the variable `VAREMARA_SYSROOT_ARM64`, names their directory for clang, and `-cc aarch64-linux-gnu-gcc` names a cross compiler that knows them itself. `run` and `test` take `-target` too and start the program in the emulator `qemu-aarch64-static`, or through the command that `-exec "<command>"` names, which gets the path of the program and its arguments. With `-backend native` the compiler writes the program for arm64 by itself and needs none of this, but for a program that uses C and for `-lib`. It writes programs for Linux on RISC-V in the same way, `-target linux/riscv64 -backend native`, which run in `qemu-riscv64-static`, with signals, `reflect` and a CPU profile; for C and `-lib` it needs `-cc riscv64-linux-gnu-gcc`, or a sysroot in `VAREMARA_SYSROOT_RISCV64`. `gdb` reads the debug information of both processors, over the stub of the emulator (`qemu-riscv64-static -g <port> ./program`) or on the machine itself.
 
-**A file for one system** says so at the end of its name or in a line `//vare:build` ([1](#1-source-files)). `clock_linux.vare` belongs to every build for Linux, and `clock_android.vare` or `clock_darwin.vare` will be the one of another system. A name can also end in the layer below the library, which stands first: `clock_sys_linux.vare` is for a program that calls the kernel itself, `clock_libc_linux.vare` for one over the C library.
+**For macOS** the compiler uses Apple's `clang` on a Mac. Programs target macOS 12 and later by default. Use `-min-os 14.0` to require macOS 14 or later. `-target darwin/amd64` builds for a Mac with an Intel processor, and a Mac with an Apple processor runs it when Rosetta is installed. The C backend on macOS supports `-strict-c` and `-checked`. A shared library is `libtally.dylib` there: the program that uses it says where it is, `clang main.c libtally.dylib -Wl,-rpath,<directory>`. `lipo -create -output libtally.a arm64/libtally.a amd64/libtally.a` makes one library for both processors, static or shared; the header is the same for the two.
+
+**A file for one system** says so at the end of its name or in a line `//vare:build` ([1](#1-source-files)). `clock_linux.vare` belongs to every build for Linux, `clock_darwin.vare` to every one for macOS, and `clock_android.vare` will be the one of another system. A name can also end in the layer below the library, which stands first: `clock_sys_linux.vare` is for a program that calls the kernel itself, `clock_libc_linux.vare` for one over the C library.
 
 **A library for an app** is a package `main` without a function `main`. Its functions with `//vare:export` are what the app sees:
 
@@ -2232,7 +2237,7 @@ int main(void) {
 3 words
 ```
 
-The section on [C](#11-c-and-assembly) says when the variables of a library get their values. Two static libraries of Varemara cannot be linked into one program; two shared ones can.
+The section on [C](#11-c-and-assembly) says when the variables of a library get their values. Two static libraries of Varemara cannot be linked into one program on Linux; two shared ones can, and on a Mac two static ones too.
 
 **For Windows.** `varemara build -target windows/amd64` builds a program for Windows on x86-64, `hello.exe`, on any machine and without another tool. A program that uses C, a library, and a build with `-release` need the C compiler of MinGW-w64: `x86_64-w64-mingw32-gcc`, or another one that `-cc` names; `-cc clang` uses clang with MinGW's headers and libraries. The program needs no library but those of Windows itself. On Linux `run` and `test` start it with `wine`, and on Windows as it is. The sanitizers are not there for this target. A file `x_windows.vare` is for Windows alone, and `//vare:build unix` keeps a file away from it.
 

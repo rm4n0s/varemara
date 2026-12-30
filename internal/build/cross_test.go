@@ -158,7 +158,7 @@ func TestFindRunner(t *testing.T) {
 			command: "/usr/bin/qemu-riscv64-static", env: "VAREMARA_EMULATOR=qemu-riscv64-static"},
 		{name: "a command for another machine", target: crossTarget, exec: "ssh board", there: []string{"qemu-aarch64-static"}, command: "ssh board"},
 		{name: "no emulator", target: crossTarget, wantTag: TagNoRunner, wantMessage: "cannot run a program for linux/arm64 on this machine: give -exec"},
-		{name: "a system without one", target: "darwin/arm64", there: []string{"qemu-aarch64-static"}, wantTag: TagNoRunner, wantMessage: "cannot run a program for darwin/arm64 on this machine: give -exec"},
+		{name: "a system without one", target: "android/arm64", there: []string{"qemu-aarch64-static"}, wantTag: TagNoRunner, wantMessage: "cannot run a program for android/arm64 on this machine: give -exec"},
 		{name: "a module", target: TargetWasi, there: []string{"node", "wasmtime"}, command: "/usr/bin/wasmtime run --dir=. -S inherit-env=y"},
 		{name: "a module in node", target: TargetWasi, there: []string{"node"}, command: "/usr/bin/node --no-warnings --stack-size=4000 --input-type=module --eval " + wasiScript + " --"},
 		{name: "a module and a command", target: TargetWasi, exec: "wasmer run", there: []string{"node"}, command: "wasmer run"},
@@ -215,5 +215,28 @@ func TestRunnerOpens(t *testing.T) {
 		if !slices.Equal(got.Command, append(slices.Clone(r.Command), tt.command...)) || !slices.Equal(got.Env, append(slices.Clone(r.Env), tt.env...)) {
 			t.Errorf("%s with %s: %q and %q", tt.target, tt.there, got.Command, got.Env)
 		}
+	}
+}
+
+// TestLinuxAMD64Cross checks that a Mac can build for Linux without handing
+// a Linux link to the host C compiler by mistake.
+// covers c: VR-3304
+func TestLinuxAMD64Cross(t *testing.T) {
+	if hostTarget() == nativeTarget {
+		t.Skip("linux/amd64 is the host")
+	}
+	opts := Options{Target: nativeTarget, Backend: BackendC, Dir: "../../testdata/run/3.4-hello", Output: filepath.Join(t.TempDir(), "hello")}
+	_, err := Build(opts)
+	meta := wantError(t, err, TagNoSysroot, "Build->Options.compiler.NoSysroot")
+	if meta["target"] != nativeTarget || !strings.Contains(err.Error(), "-sysroot") || !strings.Contains(err.Error(), "-cc") {
+		t.Errorf("missing cross compiler: %v, %v", err, meta)
+	}
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skip("clang is not installed")
+	}
+	opts.CC, opts.Sysroot = "clang", "/amd64"
+	cc, err := opts.compiler(targetOf(nativeTarget, ""))
+	if err != nil || !slices.Contains(cc.Args, "--target=x86_64-linux-gnu") || !slices.Contains(cc.Args, "--sysroot=/amd64") {
+		t.Errorf("clang for linux/amd64: %v, %v", cc, err)
 	}
 }

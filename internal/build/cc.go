@@ -193,13 +193,19 @@ func compileCrypto(ctx context.Context, cc Compiler, work string, flags, srcs []
 }
 
 // cpuFlags returns the flags with which a C compiler for the architecture
-// given may use the instructions of f everywhere (SPEC §5.4, -cpu).
-func cpuFlags(f cpu.Features, arch string) []string {
+// given may use the instructions of f everywhere (SPEC §5.4, -cpu). For macOS on
+// arm64 there are none: clang builds for the first processor of Apple there,
+// which has every feature of f, and -march=armv8-a would take away what it has
+// besides (the products of vectors, SHA-3).
+func cpuFlags(f cpu.Features, arch string, mac bool) []string {
 	f = f.On(arch)
 	if f == 0 {
 		return nil
 	}
 	if arch == "arm64" {
+		if mac {
+			return nil
+		}
 		flag := "-march=armv8-a"
 		if f&(cpu.AES|cpu.PMULL) != 0 {
 			flag += "+aes"
@@ -335,9 +341,11 @@ func sanitizers(cc Compiler, mode string) []string {
 // the process is not known.
 func RunCC(ctx context.Context, dir string, cc Compiler, flags []string, srcs []string, out, work string) error {
 	args := append([]string{}, flags...)
-	for _, file := range append([]string{"-o", out}, srcs...) {
+	named := append([]string{"-o", out}, srcs...)
+	for i, file := range named {
 		lib, isLib := strings.CutPrefix(file, "-L")
-		if !isLib && strings.HasPrefix(file, "-") {
+		// The word behind -framework is a name, and no file.
+		if !isLib && (strings.HasPrefix(file, "-") || i > 0 && named[i-1] == "-framework") {
 			args = append(args, file)
 			continue
 		}
@@ -386,6 +394,9 @@ const (
 	TagCCNotFound = "CCNotFound"
 	// TagCCFailed is the tag of the error of RunCC.
 	TagCCFailed = "CCFailed"
+	// TagObjectOfOtherMachine is the tag of the error for a C compiler that
+	// writes the object file of a freestanding program for another machine.
+	TagObjectOfOtherMachine = "ObjectOfOtherMachine"
 )
 
 // prefixMap returns the flag with which the C compiler writes the name to in the

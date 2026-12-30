@@ -8,6 +8,7 @@ cd "$(dirname "$0")"
 if [ "${1:-}" = -build ]; then
     work=$2
 else
+    command -v python3 >/dev/null || { echo "run.sh requires python3 to serve the page" >&2; exit 2; }
     work=$(mktemp -d)
     trap 'rm -rf "$work"' EXIT
 fi

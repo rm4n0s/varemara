@@ -1,0 +1,21 @@
+package runtime_test
+
+import "unsafe"
+
+// An interrupted is what Linux gives the handler of a signal of the registers of the
+// thread: a ucontext_t, where they stand from the byte 40 on.
+type interrupted struct {
+	words [40/8 + 23]uintptr
+}
+
+func (uc *interrupted) registers() []uintptr { return uc.words[40/8:] }
+
+func (uc *interrupted) address() unsafe.Pointer { return unsafe.Pointer(&uc.words) }
+
+// The places of the registers that the walk reads.
+const (
+	inRBP = 10
+	inRSP = 15
+	inR11 = 3
+	inRIP = 16
+)

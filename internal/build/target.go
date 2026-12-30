@@ -70,7 +70,7 @@ var knownTargets = []struct {
 	cc     []string // the C compilers of this machine that build for it, each with the flag that it needs behind it
 	needs  string   // what is missing for a build when none of them is there
 }{
-	{"linux/amd64", true, []string{"gcc", "clang"}, "a C compiler (gcc or clang) for a build through C"},
+	{nativeTarget, true, []string{"x86_64-linux-gnu-gcc with -cc", "clang with -sysroot"}, "clang, or a cross compiler (x86_64-linux-gnu-gcc) for a build through C"},
 	{"linux/arm64", true, []string{"aarch64-linux-gnu-gcc with -cc", "clang with -sysroot"}, "clang, or a cross compiler (aarch64-linux-gnu-gcc) for a build through C"},
 	{"android/arm64", false, nil, "the NDK (ANDROID_NDK_HOME)"},
 	{"android/amd64", false, nil, "the NDK (ANDROID_NDK_HOME)"},
@@ -111,6 +111,12 @@ func NativeTargets() []string {
 
 // hostTarget is the machine of the compiler, as -target names it.
 func hostTarget() string { return runtime.GOOS + "/" + runtime.GOARCH }
+
+// ofHost reports whether the C compiler of this machine builds for the target by
+// itself: for the machine, and on a Mac for both processors of a Mac.
+func (t Target) ofHost() bool {
+	return t.String() == hostTarget() || isMac(t) && runtime.GOOS == "darwin"
+}
 
 // ParseTarget returns the target that -target names, with the layer of a
 // build through C; the machine of the compiler for "". It fails with the tag
@@ -153,8 +159,11 @@ func targetOf(name, layer string) Target {
 func TargetLines(look func(string) (string, error)) []string {
 	var lines []string
 	for _, t := range knownTargets {
-		if t.name == hostTarget() {
+		if targetOf(t.name, "").ofHost() {
 			t.cc = []string{"gcc", "clang"} // the machine's own compilers, without a flag
+			if t.name == nativeTarget {
+				t.needs = "a C compiler (gcc or clang) for a build through C"
+			}
 		}
 		var ways, found []string
 		if t.native {

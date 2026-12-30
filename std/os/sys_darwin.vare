@@ -1,0 +1,54 @@
+package os
+
+import (
+	"mem"
+	"runtime"
+	"strings"
+)
+
+// hostnameFile says that a file has the name of the machine too: none has here.
+const hostnameFile = false
+
+// executable is Executable in context.temp. A path that does not start at the root is one
+// that the system could not say better, and is taken from the current directory.
+func executable() string cant {
+	buf := make([]byte, 1024, context.temp)
+	n := runtime.ExecutablePath(buf)
+	for n >= len(buf) {
+		buf = make([]byte, n, context.temp)
+		n = runtime.ExecutablePath(buf)
+	}
+	path := strings.FromBytes(buf[:n], context.temp)
+	if strings.HasPrefix(path, "/") {
+		return path
+	}
+	return strings.Concat(context.temp, try Getwd(context.temp), "/", path)
+}
+
+// UserCacheDir returns the root directory for user-specific cached data,
+// $HOME/Library/Caches. Applications should use a subdirectory of it.
+// It fails with NotDefined when $HOME is empty. The caller frees the result
+// with strings.Free(dir, a).
+//
+// vet:result 1 own
+func UserCacheDir(a mem.Allocator = context.allocator) string cant NotDefined {
+	home := Getenv("HOME")
+	if home == "" {
+		fail NotDefined("$HOME is not defined")
+	}
+	return strings.Concat(a, home, "/Library/Caches")
+}
+
+// UserConfigDir returns the root directory for user-specific configuration data,
+// $HOME/Library/Application Support. Applications should use a subdirectory of it.
+// It fails with NotDefined when $HOME is empty. The caller frees the result
+// with strings.Free(dir, a).
+//
+// vet:result 1 own
+func UserConfigDir(a mem.Allocator = context.allocator) string cant NotDefined {
+	home := Getenv("HOME")
+	if home == "" {
+		fail NotDefined("$HOME is not defined")
+	}
+	return strings.Concat(a, home, "/Library/Application Support")
+}

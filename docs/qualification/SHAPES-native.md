@@ -26,6 +26,7 @@ global @number int64
 global @pair Pair
 func @runtime_check "runtime.check" (%ctx *Context, %kind int32, %a int64, %b int64, %c int64) void
 func @callee "callee" (%ctx *Context, %x int64) int64
+func @report "report" (%format *uint8, %x int64, %y float64, %z float64, %last *uint8) int32 extern "report" variadic 1
 check @runtime_check
 ```
 
@@ -3671,7 +3672,7 @@ func @blockAndBreak "blockAndBreak" (%b bool) void {
 
 Each word that the callee gets (The frame, 1) is worked out, in the order of the convention, and kept in 8 bytes of the frame: a value; for a struct or an array the address of a copy of it that is made in the frame; for the result of a struct or an array the address of the place where it is wanted, or of one in the frame when it is not wanted. A function that is no name is worked out first of all and kept in the same way.
 
-Then the words go to where the callee looks for them: those for the stack first, by way of `rax`, and those for the registers after them. `call` names the function, or is `call rax`.
+Then the words go to where the callee looks for them: those for the stack first, by way of `rax`, and those for the registers after them. `call` names the function, or is `call rax`. In front of a `call` that names a function with `variadic`, `mov rax, <n>` says how many words are in registers of floats.
 
 The result, in `rax` or for a float in `xmm0` (`movq rax, xmm0` or `movd eax, xmm0`), is stored as by an assignment.
 
@@ -3771,6 +3772,43 @@ func @callTwice "callTwice" (%ctx *Context, %x int64) void {
 	mov rdi, qword [rbp - 24]
 	mov rsi, qword [rbp - 32]
 	call callee
+	leave
+	ret
+```
+
+```lowered
+func @callVariadic "callVariadic" (%ctx *Context, %x int64, %y float64) void {
+	call fn(@report)(nil:*uint8, %x, %y, %y, nil:*uint8)
+}
+```
+```asm
+	push rbp
+	mov rbp, rsp
+	mov r11d, 64
+	sub rsp, r11
+	mov qword [rbp - 8], rdi
+	mov qword [rbp - 16], rsi
+	movsd qword [rbp - 24], xmm0
+	mov eax, 0
+	mov qword [rbp - 32], rax
+	lea rax, [rbp - 16]
+	mov rax, qword [rax]
+	mov qword [rbp - 40], rax
+	lea rax, [rbp - 24]
+	mov rax, qword [rax]
+	mov qword [rbp - 48], rax
+	lea rax, [rbp - 24]
+	mov rax, qword [rax]
+	mov qword [rbp - 56], rax
+	mov eax, 0
+	mov qword [rbp - 64], rax
+	mov rdi, qword [rbp - 32]
+	mov rsi, qword [rbp - 40]
+	movsd xmm0, qword [rbp - 48]
+	movsd xmm1, qword [rbp - 56]
+	mov rdx, qword [rbp - 64]
+	mov eax, 2
+	call report
 	leave
 	ret
 ```

@@ -44,6 +44,7 @@ const (
 // and fails with its tag where the file cannot be made (SPEC §22.4).
 // covers: VR-1399 VR-1970 VR-1973 VR-3156
 func TestChecked(t *testing.T) {
+	nativeOnly(t)
 	const dir = "../../testdata/run/3.4-hello"
 	work := t.TempDir()
 	temp := filepath.Join(work, "temp")

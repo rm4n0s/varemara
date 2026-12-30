@@ -416,3 +416,6 @@ func Executable(a mem.Allocator = context.allocator) string cant Failed {
 	}
 	return fromWide(&buf[0], int(n), a)
 }
+
+// The access needed to remove a child through its parent directory.
+const parentOpenFlag = runtime.O_PATH

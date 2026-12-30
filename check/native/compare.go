@@ -426,6 +426,15 @@ func (r *run) expectCall(s *lowered.Stmt) {
 	ft := s.Value.Type
 	call := stage{kind: callStage, callee: m.Value(s.Value), words: words(ft), float: ft.Result.Float()}
 	call.args = r.arguments(call.words, s.Args, s.Place)
+	if f := s.Value.Func; f != nil && f.Variadic > 0 {
+		floats := 0
+		for _, w := range call.words {
+			if w.float && w.stack < 0 {
+				floats++
+			}
+		}
+		call.floats = t.Num(uint64(floats))
+	}
 	if s.Place == nil || ft.Result.Aggregate() {
 		r.stages = []stage{call}
 		return

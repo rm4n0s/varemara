@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/rm4n0s/errors"
 
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/obj"
 	"github.com/rm4n0s/varemara/internal/source"
 	"github.com/rm4n0s/varemara/internal/types"
@@ -477,7 +477,8 @@ func TestLoadErrors(t *testing.T) {
 // run runs a built program and returns its exit code.
 func run(t *testing.T, bin string) int {
 	t.Helper()
-	cmd := exec.Command("timeout", "-k", "5", "60", bin)
+	hosttest.NeedRuntime(t)
+	cmd := hosttest.Timed(t, 60, bin)
 	if err := cmd.Run(); err != nil {
 		exit, ok := err.(*exec.ExitError)
 		if !ok {
@@ -496,16 +497,20 @@ func TestBuild(t *testing.T) {
 			t.Run(cc+" "+mode, func(t *testing.T) {
 				needCC(t, cc)
 				t.Parallel()
-				for _, prog := range []struct {
+				programs := []struct {
 					dir      string
 					wantCode int
 				}{
 					{"app", 0},
 					{"fails", 2},
 					{"bounds", 2},
-				} {
-					bin := filepath.Join(t.TempDir(), prog.dir)
-					opts := Options{Dir: testdata + prog.dir, Output: bin, CC: cc, Release: mode == ModeRelease, Sanitize: mode == ModeSanitize, Backend: "c"}
+				}
+				// All are built first: the first run skips the test where
+				// no program runs.
+				work := t.TempDir()
+				for _, prog := range programs {
+					bin := filepath.Join(work, prog.dir)
+					opts := Options{Dir: testdata + prog.dir, Output: bin, CC: hosttest.OpenCC(t, cc), Release: mode == ModeRelease, Sanitize: mode == ModeSanitize, Backend: "c"}
 					res, err := Build(opts)
 					if err != nil {
 						t.Fatal(err)
@@ -513,7 +518,9 @@ func TestBuild(t *testing.T) {
 					if res.Diags.Len() != 0 {
 						t.Fatalf("%s: diagnostics:\n%s", prog.dir, diagnostics(t, res.Set, res.Diags))
 					}
-					if code := run(t, bin); code != prog.wantCode {
+				}
+				for _, prog := range programs {
+					if code := run(t, filepath.Join(work, prog.dir)); code != prog.wantCode {
 						t.Errorf("%s ends with the exit code %d, want %d", prog.dir, code, prog.wantCode)
 					}
 				}
@@ -546,10 +553,12 @@ func TestBuildOptions(t *testing.T) {
 	if strings.Contains(string(code), "IndexOutOfRange") {
 		t.Errorf("the C has a check of an index with -no-bounds-check")
 	}
-	// Without the check the index 2 of first is the element 0 of second.
-	if got := run(t, bin); got != 0 {
-		t.Errorf("the program without checks ends with %d", got)
-	}
+	t.Run("run", func(t *testing.T) {
+		// Without the check the index 2 of first is the element 0 of second.
+		if got := run(t, bin); got != 0 {
+			t.Errorf("the program without checks ends with %d", got)
+		}
+	})
 
 	// The same program with the check has it.
 	res, err = Build(Options{Dir: testdata + "bounds", Output: bin, Backend: BackendC, Keep: keep})
@@ -952,11 +961,14 @@ func TestBuildErrors(t *testing.T) {
 		{"no such directory", Options{Dir: filepath.Join(work, "none"), Output: bin}, TagModuleNotFound, "Build->loadFor->Config.LoadProgram->Config.load->Config.findModule->FindModule.ModuleNotFound"},
 		{"two things with one symbol", Options{Dir: testdata + "clash", Output: bin}, "SymbolClash", "Build->Lower->lowerer.declareFuncs->lowerer.declare.SymbolClash"},
 		{"no such C compiler", Options{Dir: testdata + "app", Output: bin, CC: "no-such-c-compiler"}, TagCCNotFound, "Build->Options.compiler->FindCC.CCNotFound"},
-		{"the C compiler fails", Options{Dir: testdata + "app", Output: bin, CC: fake}, TagCCFailed, "Build->RunCC.CCFailed"},
+		{"the C compiler fails", Options{Dir: testdata + "app", Output: bin, CC: fake}, TagCCFailed, linkRoute()},
 		{"the C cannot be kept", Options{Dir: testdata + "app", Output: bin, Backend: BackendC, Keep: filepath.Join(file, "sub")}, TagCWriteFailed, "Build->writeParts->writeC.CWriteFailed"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			if tt.opts.Backend == BackendNative {
+				nativeOnly(t)
+			}
 			res, err := Build(tt.opts)
 			meta := wantError(t, err, tt.wantTag, tt.wantRoute)
 			if res == nil {
@@ -970,7 +982,7 @@ func TestBuildErrors(t *testing.T) {
 
 	t.Run("a long output of the C compiler is cut", func(t *testing.T) {
 		_, err := Build(Options{Dir: testdata + "app", Output: bin, CC: loud})
-		meta := wantError(t, err, TagCCFailed, "Build->RunCC.CCFailed")
+		meta := wantError(t, err, TagCCFailed, linkRoute())
 		output, _ := meta["output"].(string)
 		if len(output) != maxCCOutput+len("\n[cut]") || !strings.HasSuffix(output, "\n[cut]") {
 			t.Errorf("the output has %d bytes and ends with %q", len(output), output[len(output)-10:])
@@ -987,11 +999,9 @@ func TestBuildErrors(t *testing.T) {
 // TestNativeStartsNothing builds a program with the native backend while no
 // program can be found: it needs no C compiler, no assembler and no linker.
 func TestNativeStartsNothing(t *testing.T) {
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("the native backend is for Linux on x86-64")
-	}
+	nativeOnly(t)
 	timeout, err := exec.LookPath("timeout")
-	if err != nil {
+	if err != nil && hosttest.RunsLinuxAMD64() {
 		t.Skip("there is no program timeout to run the result under")
 	}
 	t.Setenv("PATH", "")
@@ -1008,17 +1018,20 @@ func TestNativeStartsNothing(t *testing.T) {
 		if err != nil || res.Diags.Len() > 0 {
 			t.Fatalf("%s: %v", name, err)
 		}
-		cmd := exec.Command(timeout, "-k", "5", "30", bin)
-		cmd.Env = []string{"VAREMARA_PRINT_FD=1"}
-		out, err := cmd.Output()
-		if err != nil || string(out) != string(want) {
-			t.Errorf("%s: %v, output %q, want %q", name, err, out, want)
+		if hosttest.RunsLinuxAMD64() {
+			cmd := exec.Command(timeout, "-k", "5", "30", bin)
+			cmd.Env = []string{"VAREMARA_PRINT_FD=1"}
+			out, err := cmd.Output()
+			if err != nil || string(out) != string(want) {
+				t.Errorf("%s: %v, output %q, want %q", name, err, out, want)
+			}
 		}
 		symbols, err := os.ReadFile(filepath.Join(work, "kept", "symbols.txt"))
 		if err != nil || !strings.Contains(string(symbols), " .text   main_main\n") || !strings.Contains(string(symbols), " .text   _start\n") {
 			t.Errorf("%s: the list of symbols lacks main_main or _start (%v)", name, err)
 		}
 	}
+	hosttest.LinuxAMD64(t, "the program, which was built and not run,")
 }
 
 // covers c: VR-1537

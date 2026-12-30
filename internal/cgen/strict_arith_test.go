@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/rm4n0s/varemara/internal/cgen"
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/testutil"
 )
 
@@ -21,7 +22,7 @@ import (
 // gcc and by clang, plain, with the sanitizers and with the optimizer.
 // covers: VR-2075 VR-2093
 func TestStrictHelpers(t *testing.T) {
-	needCCs(t)
+	ccs := needCCs(t)
 	text := cgen.StrictHelpers(cgen.StrictHelperNames()...)
 	tokens, err := testutil.TokenizeC("helpers.c", []byte(text))
 	if err != nil {
@@ -36,7 +37,7 @@ func TestStrictHelpers(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := strictWant()
-	for _, cc := range []string{"gcc", "clang"} {
+	for _, cc := range ccs {
 		for _, mode := range modes {
 			t.Run(cc+"-"+mode.name, func(t *testing.T) {
 				t.Parallel()
@@ -45,7 +46,7 @@ func TestStrictHelpers(t *testing.T) {
 				if out, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
 					t.Fatalf("%v\n%s", err, out)
 				}
-				out, err := exec.Command("timeout", "-k", "5", "60", program).CombinedOutput()
+				out, err := hosttest.Timed(t, 60, program).CombinedOutput()
 				if err != nil {
 					t.Fatalf("%v\n%.2000s", err, out)
 				}

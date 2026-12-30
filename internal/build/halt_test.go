@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/std"
 )
 
@@ -42,11 +43,20 @@ func kmain(p unsafe.Pointer) { *(*[4]byte)(p) = [4]byte{}; panic("stop") }
 // the processor, and gets a signal in its place: the instruction is the one that halts,
 // and the program goes on behind it as after an interrupt.
 const haltHost = `#define _GNU_SOURCE
+#ifdef __APPLE__
+#define _XOPEN_SOURCE 700
+#define _DARWIN_C_SOURCE
+#endif
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <ucontext.h>
+#ifdef __APPLE__
+#define PLACE(u) (u)->uc_mcontext->__ss.__rip
+#else
+#define PLACE(u) (u)->uc_mcontext.gregs[REG_RIP]
+#endif
 void kmain(void *p);
 void vr_init(void);
 void put(const char *text, uintptr_t n) { printf("%d:%.*s\n", (int)n, (int)n, text); }
@@ -54,9 +64,9 @@ static int halts;
 static void halted(int sig, siginfo_t *info, void *context) {
 	ucontext_t *u = context;
 	(void)sig; (void)info;
-	if (*(unsigned char *)u->uc_mcontext.gregs[REG_RIP] != 0xf4) _Exit(3);
+	if (*(unsigned char *)PLACE(u) != 0xf4) _Exit(3);
 	if (++halts == 3) { printf("halted three times\n"); fflush(stdout); _Exit(7); }
-	u->uc_mcontext.gregs[REG_RIP]++;
+	PLACE(u)++;
 }
 int main(void) {
 	struct sigaction a = {0};
@@ -76,7 +86,6 @@ int main(void) {
 // covers native: VR-2059 VR-2060
 // covers c: VR-2059 VR-2060
 func TestHaltedForGood(t *testing.T) {
-	nativeOnly(t)
 	dir := asmProgram(t, map[string]string{"main.vare": freeAgain})
 	runFree(t, dir, haltHost, []string{"put"}, "25:panic: stop\nroute: kmain\n\nhalted three times\n", 7)
 }
@@ -110,21 +119,25 @@ func TestInterruptsStay(t *testing.T) {
 	if files < 5 {
 		t.Errorf("%d assembly files in the runtime, want at least 5", files)
 	}
-	nativeOnly(t)
 	dir := asmProgram(t, map[string]string{"main.vare": freeAgain})
 	for _, opts := range []Options{
 		{Backend: BackendNative}, {Backend: BackendNative, Checked: true},
 		{Backend: BackendC, CC: "gcc"}, {Backend: BackendC, CC: "gcc", Release: true}, {Backend: BackendC, CC: "clang"},
 	} {
 		t.Run(strings.TrimSpace(fmt.Sprintf("%s %s checked=%t release=%t", opts.Backend, opts.CC, opts.Checked, opts.Release)), func(t *testing.T) {
+			commands := func() []string { return nil }
 			if opts.CC != "" {
 				if _, err := exec.LookPath(opts.CC); err != nil {
 					t.Skip(opts.CC + " is not installed")
 				}
+				opts.CC, commands = loggingCC(t, hosttest.ObjectCC(t, opts.CC))
 			}
 			opts.Dir, opts.Output, opts.Target = dir, filepath.Join(t.TempDir(), "kernel.o"), TargetFreestanding
 			opts.Validator, opts.Version = validatorOf(t, saysShown), testVersion
 			res, err := Build(opts)
+			if list := commands(); err != nil && len(list) > 0 && stoppedJoining(list) {
+				hosttest.LinuxAMD64(t, joiner)
+			}
 			if err != nil || res.Diags.Len() > 0 {
 				t.Fatalf("%v\n%s", err, diagnostics(t, res.Set, res.Diags))
 			}

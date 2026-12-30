@@ -764,8 +764,10 @@ func TestWriteWritten(t *testing.T) {
 	_, err = w.Write(data)
 	if err == nil || !err.HasRoute(File.Write.Failed) {
 		t.Errorf("Write to a pipe whose reader left: %s", msg(err))
-	} else if n, ok := err.Int("written"); !ok || n < read || n >= int64(len(data)) {
+	} else if n, ok := err.Int("written"); partWritten && (!ok || n < read || n >= int64(len(data))) {
 		t.Errorf("written: %d, want at least %d and less than %d", n, read, len(data))
+	} else if !partWritten && n != 0 {
+		t.Errorf("written: %d, and the system does not say how many", n)
 	}
 	if err := reader.Join(); err != nil {
 		t.Errorf("error reading the pipe: %v", err)

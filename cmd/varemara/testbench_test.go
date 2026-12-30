@@ -3,10 +3,13 @@ package main
 import (
 	"bytes"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/rm4n0s/varemara/internal/cpu"
 )
 
 const withBenchmarks = vtestData + "25.1-bench"
@@ -33,10 +36,11 @@ func runBench(t *testing.T, args ...string) (int, string, map[string][]string) {
 	return code, stdout.String(), results
 }
 
-// TestBench runs the benchmarks of a package natively: which ones run, and what their lines say.
+// TestBench runs the benchmarks of a package: which ones run, and what their lines say.
 // covers: VR-1343
 func TestBench(t *testing.T) {
-	native := []string{"-backend", "native", "-benchtime", "100x"}
+	needHost(t, "-bench", ".", withBenchmarks+"/...")
+	host := []string{"-backend", hostBackend(), "-benchtime", "100x"}
 	tests := []struct {
 		pattern  string
 		wantCode int
@@ -49,7 +53,7 @@ func TestBench(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.pattern, func(t *testing.T) {
-			code, report, results := runBench(t, append(native, "-bench", tt.pattern, withBenchmarks)...)
+			code, report, results := runBench(t, append(host, "-bench", tt.pattern, withBenchmarks)...)
 			if code != tt.wantCode || len(results) != len(tt.want) {
 				t.Errorf("exit code %d, want %d:\n%s", code, tt.wantCode, report)
 			}
@@ -73,20 +77,20 @@ func TestBench(t *testing.T) {
 	}
 
 	t.Run("nothing that matches", func(t *testing.T) {
-		code, report, _ := runBench(t, append(native, "-bench", "Nothing", withBenchmarks)...)
+		code, report, _ := runBench(t, append(host, "-bench", "Nothing", withBenchmarks)...)
 		if want := "PASS\nok  \t25.1-bench\n"; code != 0 || report != want {
 			t.Errorf("exit code %d, the report:\n%swant:\n%s", code, report, want)
 		}
 	})
 	t.Run("several packages", func(t *testing.T) {
-		code, report, results := runBench(t, append(native, "-bench", "IndexByte", withBenchmarks+"/...")...)
+		code, report, results := runBench(t, append(host, "-bench", "IndexByte", withBenchmarks+"/...")...)
 		if code != 0 || len(results) != 2 {
 			t.Errorf("exit code %d:\n%s", code, report)
 		}
 	})
 	t.Run("a pattern that is no regular expression", func(t *testing.T) {
 		var stdout, stderr bytes.Buffer
-		code := run(append(append([]string{"test"}, native...), "-bench", "a/[", withBenchmarks), &stdout, &stderr)
+		code := run(append(append([]string{"test"}, host...), "-bench", "a/[", withBenchmarks), &stdout, &stderr)
 		if want := "testing: invalid regexp for element 1 of -bench: [ - "; code != 1 || !strings.HasPrefix(stderr.String(), want) {
 			t.Errorf("exit code %d, stderr %q, want %q", code, stderr.String(), want)
 		}
@@ -107,9 +111,10 @@ type spinRun struct{ turns, setup, timed, untimed float64 }
 // here is a fixed time: the turns and the time are held to what the clock of the benchmark itself measured.
 // covers: VR-1397
 func TestBenchTime(t *testing.T) {
+	needHost(t, "-bench", "Spin", withBenchmarks)
 	const turn, asked = 200 * time.Microsecond, 20 * time.Millisecond
 	for try := 1; ; try++ {
-		code, report, results := runBench(t, "-backend", "native", "-bench", "Spin", "-benchtime", asked.String(), withBenchmarks)
+		code, report, results := runBench(t, "-backend", hostBackend(), "-bench", "Spin", "-benchtime", asked.String(), withBenchmarks)
 		r := results["BenchmarkSpin"]
 		logs := spinLine.FindAllStringSubmatch(report, -1)
 		if code != 0 || r == nil || logs == nil {
@@ -183,5 +188,19 @@ func TestBenchRelease(t *testing.T) {
 		if opts.Release != tt.release || opts.Backend != tt.backend || !opts.Loader.Bench {
 			t.Errorf("%q: release %v, backend %s, benchmarks %v", tt.args, opts.Release, opts.Backend, opts.Loader.Bench)
 		}
+	}
+}
+
+// TestBenchHost: the report says the system, and the processor by the name that
+// the system has for it.
+func TestBenchHost(t *testing.T) {
+	want := "goos: " + runtime.GOOS + "\ngoarch: " + runtime.GOARCH + "\n"
+	if name := cpu.Name(); name != "" {
+		want += "cpu: " + name + "\n"
+	} else if runtime.GOOS == "darwin" {
+		t.Error("a Mac says no name of its processor")
+	}
+	if got := benchHost(""); got != want {
+		t.Errorf("benchHost() = %q, want %q", got, want)
 	}
 }

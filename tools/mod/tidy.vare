@@ -159,7 +159,7 @@ func importsIn(h host, root, dir, module string, found *[dynamic]string, a mem.A
 			try importsIn(h, root, path, module, found, a)
 			continue
 		}
-		if !strings.HasSuffix(name, ".vare") {
+		if strings.HasPrefix(name, ".") || !strings.HasSuffix(name, ".vare") {
 			continue
 		}
 		file := try scanner.ReadFile(path, a)

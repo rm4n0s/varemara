@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -96,8 +98,14 @@ func TestStackThroughC(t *testing.T) {
 		{"clang", "clang version ", []string{"-target", "wasip1/wasm32"}, []string{"-O0"}},
 	} {
 		t.Run(tt.cc+strings.Join(tt.flags, " "), func(t *testing.T) {
-			if _, err := exec.LookPath(tt.cc); err != nil {
-				t.Skipf("%s is not on this machine", tt.cc)
+			testutil.NeedCC(t, tt.cc)
+			if slices.Contains(tt.flags, "wasip1/wasm32") {
+				if _, err := exec.LookPath("wasm-ld"); err != nil {
+					t.Skip("the stack report for wasip1/wasm32 needs wasm-ld")
+				}
+			}
+			if at := slices.Index(tt.want, "-Wl,-z,now"); at >= 0 && runtime.GOOS == "darwin" {
+				tt.want[at] = "-Wl,-fixup_chains" // the flag of Apple's linker for the same
 			}
 			var stdout, stderr bytes.Buffer
 			code, err := dispatch(append(append([]string{"stack", "-cc", tt.cc}, tt.flags...), stackData), &stdout, &stderr)

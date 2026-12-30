@@ -1,11 +1,8 @@
 package e2e
 
 import (
-	"context"
-	"os/exec"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/rm4n0s/varemara/internal/testutil"
 )
@@ -17,7 +14,15 @@ import (
 // around each variable whose address is taken, and the history one more word
 // into each function with a step (SPEC §27.2). The decoder, the encoder and Free
 // call themselves for each level, and did not fit (step 64.2).
+//
+// Through Apple's clang 21 on arm64 it needs between 10 and 12 MB, with the history
+// or without it (measured on 2026-12-24 with a stand-in for the layer of step 50.2):
+// value and object of the decoder take 1.1 KB a level there, of which 224 and 448
+// bytes are blocks of the sanitizer that -fstack-usage does not count. A sanitized
+// program for macOS is linked with a stack of 16 MB for that (mainStackFlags in
+// internal/build), whatever ulimit says, so what is tested there is that stack.
 func TestDeepJSON(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	dir, err := filepath.Abs(filepath.Join(stdDir, "encoding", "json"))
 	if err != nil {
@@ -26,16 +31,10 @@ func TestDeepJSON(t *testing.T) {
 	for _, cc := range []string{"gcc", "clang"} {
 		t.Run(cc, func(t *testing.T) {
 			t.Parallel()
-			if _, err := exec.LookPath(cc); err != nil {
-				t.Skip("no " + cc)
-			}
-			// The limit is only against a program that hangs. Nearly all of the time is that
-			// of the C compiler, which took more than 280 seconds on a machine that had eight
-			// times more to do than it has processors.
-			ctx, cancel := context.WithTimeout(context.Background(), 900*time.Second)
-			defer cancel()
-			cmd := exec.CommandContext(ctx, "bash", "-c", `ulimit -s 8192 && exec timeout -k 5 880 "$@"`, "bash",
+			testutil.NeedCC(t, cc)
+			cmd := testutil.Timed(t, compileLimit, "bash", "-c", `ulimit -s 8192 && exec "$@"`, "bash",
 				compiler, "test", "-sanitize", "-cc", cc, "-mem-history", "1024", "-run", "TestDeepValues", dir)
+			cmd.Env = testutil.CompilerEnv(compiler)
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Errorf("%v\n%.2000s", err, out)
 			}

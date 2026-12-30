@@ -26,6 +26,7 @@ global @number int64
 global @pair Pair
 func @runtime_check "runtime.check" (%ctx *Context, %kind int32, %a int64, %b int64, %c int64) void
 func @callee "callee" (%ctx *Context, %x int64) int64
+func @report "report" (%format *uint8, %x int64, %y float64, %z float64, %last *uint8) int32 extern "report" variadic 1
 check @runtime_check
 ```
 
@@ -83,7 +84,7 @@ The parts of a file come in this order:
 
 1. **The head**, the last part of this document: one text for every program.
 2. **The types**: a `typedef` for each struct and each array, then one for each type of the address of a function; then each struct, after the ones that it holds.
-3. **The prototypes** of all functions of the lowered form, and in front of them the one of `vr_panic`. A function of C or of assembly has one under its own name, and none when the program itself exports the function (`//vare:export`), whose prototype it then is; when two of the lowered form have one name, the first says the types, and a parameter that is a pointer to different things in them is a `void *`.
+3. **The prototypes** of all functions of the lowered form, and in front of them the one of `vr_panic`. A function of C or of assembly has one under its own name, or, when there is a `$` in it, under `vr_c<n>_` and the name with a `_` in place of each `$`, with the name for the linker behind the prototype (E-22), and none when the program itself exports the function (`//vare:export`), whose prototype it then is; when two of the lowered form have one name, the first says the types, and a parameter that is a pointer to different things in them is a `void *`. One that has `variadic <n>` has `...` in place of the parameters behind the first n.
 4. **`vr_panic`**, which calls the function of the line `check`.
 5. **The variables**: constant bytes with a 0 behind them (a string, or, for more than 4095 bytes, a list of `(uint8_t)<number>`), then the globals with their values. One whose address stands in the value of another one is declared before all of them. Behind a variable with more names (`name` and `endname`) stands a line for each: `__asm__(".globl vr_cover_end\012\011.set vr_cover_end, runtime_cover_counters + 592"); /* E-21 */`, where the number is the size of the variable, and nothing for a `name`. Such a variable is not `static`, so that a C compiler keeps it.
 6. **The functions**, in the order of the lowered form.
@@ -2203,7 +2204,7 @@ static void storeNothing(Nothing *p) {
 
 ## Calls
 
-The arguments stand in their order. A function that is no name stands in parentheses. A value without a size is `(T){0}`, and what the lowered form reads to find it is not in the C. A result that nobody takes, or that has no size, is dropped with `(void)`. A call of a function of C whose prototype has other types (The file, 3) converts what it gives and what it gets: `t = vr_s64(strlen((void *)p));` for a `strlen` whose prototype gives a `uint64_t` and gets a `void *`.
+The arguments stand in their order. A function that is no name stands in parentheses. A value without a size is `(T){0}`, and what the lowered form reads to find it is not in the C. A result that nobody takes, or that has no size, is dropped with `(void)`. A call of a function of C whose prototype has other types (The file, 3) converts what it gives and what it gets: `t = vr_s64(strlen((void *)p));` for a `strlen` whose prototype gives a `uint64_t` and gets a `void *`. Behind the `...` of a function of C no prototype converts anything: an argument has the type that the lowered form gives it there, and one that is `NULL`, which may be a plain 0 in C, has its type in front of it.
 
 ```lowered
 func @call "call" (%ctx *Context, %x int64) int64 {
@@ -2232,6 +2233,17 @@ func @callDropped "callDropped" (%ctx *Context, %x int64) void {
 ```c
 static void callDropped(vr_ctx *ctx, int64_t x) {
     (void)callee(ctx, x);
+}
+```
+
+```lowered
+func @callVariadic "callVariadic" (%ctx *Context, %x int64, %y float64) void {
+	call fn(@report)(nil:*uint8, %x, %y, %y, nil:*uint8)
+}
+```
+```c
+static void callVariadic(vr_ctx *ctx, int64_t x, double y) {
+    (void)report(NULL, x, y, y, (uint8_t *)NULL);
 }
 ```
 
@@ -2579,15 +2591,15 @@ static void vr_reflect_call(void *ctx, runtime_CallFrame *fr) {
 }
 ```
 
-**The hooks.** What the runtime tells the address sanitizer does nothing in a build without it. The functions are there when the lowered form has them, `vr_asan_install` by itself:
+**The hooks.** What the runtime tells the address sanitizer does nothing in a build without it. The number of bytes is a `uint64_t`, as a `uintptr` is in all of this C: `uintptr_t` is another type on macOS, and the definition would not agree with the prototype. The functions are there when the lowered form has them, `vr_asan_install` by itself:
 
 ```c-text
 static void vr_asan_install(void) {}
-static void vr_asan_poison(void *p, uintptr_t n) {
+static void vr_asan_poison(void *p, uint64_t n) {
     (void)p;
     (void)n;
 }
-static void vr_asan_unpoison(void *p, uintptr_t n) {
+static void vr_asan_unpoison(void *p, uint64_t n) {
     (void)p;
     (void)n;
 }
@@ -2600,19 +2612,19 @@ With `sanitize "address"` in the lowered form they call the sanitizer, whose fun
 
 ```c-text
 void __asan_poison_memory_region(void const volatile *addr, size_t size);
-static void vr_asan_poison(void *p, uintptr_t n) {
-    uintptr_t a = (uintptr_t)p;
-    if (n <= UINTPTR_MAX - a - (uintptr_t)7) {
-        uintptr_t lo = (a + (uintptr_t)7) & ~(uintptr_t)7;
-        uintptr_t hi = (a + n) & ~(uintptr_t)7;
+static void vr_asan_poison(void *p, uint64_t n) {
+    uint64_t a = (uint64_t)(uintptr_t)p;
+    if (n <= UINT64_MAX - a - UINT64_C(7)) {
+        uint64_t lo = (a + UINT64_C(7)) & ~UINT64_C(7);
+        uint64_t hi = (a + n) & ~UINT64_C(7);
         if (hi > lo) {
-            __asan_poison_memory_region((void *)lo, (size_t)(hi - lo)); /* E-9 */
+            __asan_poison_memory_region((void *)(uintptr_t)lo, (size_t)(hi - lo)); /* E-9 */
         }
     }
 }
 void __asan_unpoison_memory_region(void const volatile *addr, size_t size);
-static void vr_asan_unpoison(void *p, uintptr_t n) {
-    if (n > (uintptr_t)0) {
+static void vr_asan_unpoison(void *p, uint64_t n) {
+    if (n > UINT64_C(0)) {
         __asan_unpoison_memory_region(p, (size_t)n);
     }
 }
@@ -2666,6 +2678,18 @@ int main(int argc, char **argv) {
 void vr_thread_main(void *arg) {
     vr_ctx ctx = {0};
     runtime_threadStart(&ctx, arg);
+}
+```
+
+When the lowered program includes `runtime_ProfileStart`, the entry uses a
+volatile function pointer to preserve the runtime frame for CPU samples.
+It calls the same thread function named by the lowered program.
+
+```c-part
+void vr_thread_main(void *arg) {
+    vr_ctx ctx = {0};
+    void (*volatile entry)(vr_ctx *, void *) = runtime_threadStart;
+    entry(&ctx, arg);
 }
 ```
 

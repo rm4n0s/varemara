@@ -1,0 +1,75 @@
+package net
+
+import (
+	"os"
+	"runtime"
+	"testing"
+)
+
+const (
+	multicastLoopback         = "lo0"
+	unixCloseReadAfterEOF     = false
+	keepAliveCountLimited     = false
+	unixPacketTestSupported   = false
+	pipeWriteCountsPartial    = false
+	broadcastCheckedOnConnect = false
+	tcpBroadcastErrno         = runtime.EAFNOSUPPORT
+)
+
+var unixReadAfterPeerClose = UnixConn.Read->conn.Read.EOF
+var tcpBroadcastError = openSocket.Failed
+
+func checkReceivedDescriptor(t *testing.T, fd int) {
+	const fGetfd = 1
+	flags := descriptorControl(int32(fd), fGetfd, 0)
+	if flags < 0 || flags&runtime.FD_CLOEXEC == 0 {
+		t.Errorf("received descriptor %d has flags %d, want FD_CLOEXEC", fd, flags)
+	}
+}
+
+func TestDarwinSystemResolver(t *testing.T) {
+	for _, family := range []byte{'4', '6'} {
+		addrs := make([dynamic]IPAddr)
+		found, _, err := lookupSystemIPs(addrs, family, true, "localhost")
+		if err != nil {
+			free(addrs)
+			t.Fatal(err)
+		}
+		if len(found) == 0 {
+			t.Errorf("no loopback addresses for family %c", family)
+		}
+		for _, addr := range found {
+			if !addr.IP.IsLoopback() || (addr.IP.To4().Len() != 0) != (family == '4') {
+				t.Errorf("unexpected IPv%c localhost address: %v", family, addr)
+			}
+		}
+		free(found)
+	}
+}
+
+func TestDarwinOpenErrors(t *testing.T) {
+	if _, err := Dial("tcp6", "[fe80::1]:9"); err == nil || !err.HasRoute(Dialer.dialTCP->openSocket.Unreachable) {
+		t.Errorf("connect to a scoped address without an interface: %v", err)
+	}
+	dir := testDir(t)
+	defer removeDir(dir)
+	defer func() { _ = os.Chmod(dir, 0700) }()
+	err := os.Chmod(dir, 0500)
+	check(t, "Chmod", err)
+	if l, err := Listen("unix", in(dir, "s")); err == nil {
+		l.Free()
+		t.Error("listen succeeded in a directory without write permission")
+	} else if !err.HasRoute(ListenConfig.listenUnix->openSocket.Permission) {
+		t.Errorf("listen without write permission: %v", err)
+	}
+}
+
+func TestDarwinLookupErrors(t *testing.T) {
+	if _, _, err := lookupSystemIPs(nil, 0, false, ""); err == nil || !err.HasRoute(lookupSystemIPs->darwinLookupStatus.NoSuchHost) {
+		t.Errorf("lookup of empty name: %v", err)
+	}
+	const eaiAgain = 2
+	if err := darwinLookupStatus(eaiAgain, "example.test"); err == nil || !err.HasRoute(darwinLookupStatus.SystemLookup) {
+		t.Errorf("temporary system lookup error: %v", err)
+	}
+}

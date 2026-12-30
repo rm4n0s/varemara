@@ -1,0 +1,82 @@
+//vare:build !darwin && !ios && !windows
+
+package os
+
+import (
+	"internal/filepathlite"
+	"mem"
+	"strings"
+)
+
+// hostnameFile says that /proc/sys/kernel/hostname has the name of the machine too.
+const hostnameFile = true
+
+// executable is Executable in context.temp.
+func executable() string cant {
+	path := try Readlink("/proc/self/exe", context.temp)
+	// When the executable has been deleted then Readlink returns a
+	// path appended with " (deleted)".
+	return strings.TrimSuffix(path, " (deleted)")
+}
+
+// UserCacheDir returns the default root directory to use for user-specific
+// cached data. Users should create their own application-specific subdirectory
+// within this one and use that.
+//
+// On Unix systems, it returns $XDG_CACHE_HOME as specified by
+// https://specifications.freedesktop.org/basedir-spec/basedir-spec-latest.html if
+// non-empty, else $HOME/.cache. On macOS, it returns $HOME/Library/Caches.
+//
+// If the location cannot be determined (for example, $HOME is not defined) it
+// fails with NotDefined, and with Relative, whose metadata is "path", when the
+// path in $XDG_CACHE_HOME is relative.
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(dir, a).
+//
+// vet:result 1 own
+func UserCacheDir(a mem.Allocator = context.allocator) string cant NotDefined, Relative {
+	dir := Getenv("XDG_CACHE_HOME")
+	if dir == "" {
+		dir = Getenv("HOME")
+		if dir == "" {
+			fail NotDefined("neither $XDG_CACHE_HOME nor $HOME are defined")
+		}
+		return strings.Concat(a, dir, "/.cache")
+	}
+	if !filepathlite.IsAbs(dir) {
+		fail Relative("path in $XDG_CACHE_HOME is relative", path: dir)
+	}
+	return strings.Clone(dir, a)
+}
+
+// UserConfigDir returns the default root directory to use for user-specific
+// configuration data. Users should create their own application-specific
+// subdirectory within this one and use that.
+//
+// On Unix systems, it returns $XDG_CONFIG_HOME as specified by
+// https://specifications.freedesktop.org/basedir-spec/basedir-spec-latest.html if
+// non-empty, else $HOME/.config.
+//
+// If the location cannot be determined (for example, $HOME is not defined) it
+// fails with NotDefined, and with Relative, whose metadata is "path", when the
+// path in $XDG_CONFIG_HOME is relative.
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(dir, a).
+//
+// vet:result 1 own
+func UserConfigDir(a mem.Allocator = context.allocator) string cant NotDefined, Relative {
+	dir := Getenv("XDG_CONFIG_HOME")
+	if dir == "" {
+		dir = Getenv("HOME")
+		if dir == "" {
+			fail NotDefined("neither $XDG_CONFIG_HOME nor $HOME are defined")
+		}
+		return strings.Concat(a, dir, "/.config")
+	}
+	if !filepathlite.IsAbs(dir) {
+		fail Relative("path in $XDG_CONFIG_HOME is relative", path: dir)
+	}
+	return strings.Clone(dir, a)
+}

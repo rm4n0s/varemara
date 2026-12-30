@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -86,15 +87,18 @@ func TestCoverageStdScript(t *testing.T) {
 	}
 	for i, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			if tt.code != 2 && !slices.Contains(tt.more, "-from") {
+				testutil.NeedRuntime(t) // the script runs the tests of the packages
+			}
 			path := floor("floor"+string(rune('0'+i))+".tsv", tt.floor)
 			args := []string{"scripts/coverage-std.sh", "-root", root, "-floor", path}
 			if tt.write {
 				args = append(args, "-write-floors")
 			}
 			args = append(args, tt.more...)
-			cmd := exec.Command("bash", args...)
+			cmd := testutil.Timed(t, scriptLimit, "bash", args...)
 			cmd.Dir = repo
-			cmd.Env = append(os.Environ(), "VAREMARA="+compiler, "TMPDIR="+tmp)
+			cmd.Env = append(testutil.CompilerEnv(compiler), "VAREMARA="+compiler, "TMPDIR="+tmp)
 			out, err := cmd.CombinedOutput()
 			code := 0
 			if err != nil {

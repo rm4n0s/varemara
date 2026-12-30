@@ -28,6 +28,7 @@ internal/destinycompat	0
 internal/e2e	0		
 internal/errorscompat	0		
 internal/frontcompat	0		
+internal/hosttest	22		
 internal/lexer	90		
 internal/lower	90		
 internal/mathcompat	0		

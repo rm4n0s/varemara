@@ -8,7 +8,6 @@ package os
 
 import (
 	"internal/filepathlite"
-	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -191,7 +190,7 @@ func TestRemoveAllDotDot(t *testing.T) {
 
 // TestRemoveAllDotDotRaw: the path as it stands, "x/y/..", is not cleaned, and
 // Go's RemoveAll takes it as the directory "..", which it empties (so y and
-// the files of x go) and cannot remove (the system says ENOTEMPTY). This port
+// the files of x go) and cannot remove (Linux says ENOTEMPTY, macOS EINVAL). This port
 // of step 11.15 removed x under its shorter name; Go does not.
 func TestRemoveAllDotDotRaw(t *testing.T) {
 	if notOnWindows(t, "a path is cleaned there before it is used") {
@@ -208,7 +207,7 @@ func TestRemoveAllDotDotRaw(t *testing.T) {
 		t.Fatal(err.Message)
 	}
 	err := RemoveAll(in(subsubdir, ".."))
-	if err == nil || !err.HasRoute(RemoveAll.Exist) || text(err, "op") != "unlinkat" || errnoOf(err) != runtime.ENOTEMPTY {
+	if err == nil || !err.HasRoute(routeOfDotDot) || text(err, "op") != "unlinkat" || errnoOf(err) != errnoOfDotDot {
 		t.Errorf("RemoveAll of x/y/..: %s", msg(err))
 	}
 	if _, err := Stat(subdir); err != nil {

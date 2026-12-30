@@ -7116,6 +7116,54 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Proof:** none.
 - **Deviations and follow-ups:** M47 and M48 passed their focused checks with recorded omissions. On 2026-12-28 the assistant misinterpreted branch publication and merged and tagged M47–M49 while full validation of `v0.17.0` (`b10a6e724`) was pending. The owner retained that history and clarified rule 14 for future milestones. Worker reports were tested locally. Elapsed time for complete qualification on multiple machines remains unmeasured.
 
+## 50.1 The compiler and its tests on a Mac
+
+- **Date:** 2026-12-28
+- **Branch:** feat/step-50.1-macos
+- **Summary:** The compiler and test harness run on Apple silicon, distinguish Apple clang from GNU gcc and report missing targets and tools. The Mac driver builds Linux executables and objects for comparison without executing them. Host fixes cover process and file checks, case-insensitive paths, strict C stack space, deep glob patterns, target-specific constants, compiler-generated profile locations and the arm64 frame walk during a register restore.
+- **Main files:** `internal/{build,cgen,e2e,hosttest,lower,testutil}`, `std/{internal/errno,os,path/filepath,runtime,vare/load}`, `tools/{doc,fuzz,play}`, `scripts/`, `CLAUDE.md`, `docs/{QUESTIONS,SPEC,VALIDATION}.md`, `docs/qualification/requirements.tsv`.
+- **Tests:** Added cross-target comparisons, regression tests for the loader, error numbers, resource cleanup, page names, profiling, Mach-O stack sizes and Windows fixtures. Checked the arm64 profile walk at each instruction of Apple's register restores. No cases ported from errors or destiny.
+- **Checks:** On darwin/arm64, quick checks passed including gofmt, vet, lint and build. The first complete race run ended with failures in eight Varemara package groups. After fixes, `dev validate -affected -base b10a6e72 -jobs 8` with retries and resume covered all 58 Go packages, 681 programs and 280 package groups. All 1,031 checks completed with zero failures and 42 checks reporting omissions. Verified the digests of all 87 logs. Go reported 29,415 test and subtest passes and 577 skips, plus four packages without tests. Apple clang ran plain, optimized, sanitized, strict and checked variants where supported. All 681 explicit Linux x86-64 builds matched the Linux-default compiler's output, including objects for programs that need C. All 81 M49.4 hashes matched at the pinned baseline, 27 per architecture. The original x86-64 comparison needed a host overlay. The corrected driver matched all 81 directly with the pinned standard library (questions 1291 and 1294).
+- **Proof:** none.
+- **Deviations and follow-ups:** The following were omitted, not counted as runs. See questions 1293–1298 for host decisions, tool installation and the sanitizer limitation.
+  - No native macOS execution until M51. Linux ELF execution, Linux ABI and syscall probes, GNU-only assembly and linking, debugger, native profile and benchmark cases, Linux resource limits and tools requiring procfs, systemd or Linux preload support need matching workers. Linux native files were inspected on the Mac. Cross-linking with C needs the target compilers, headers and libraries.
+  - The system gcc is Apple clang. GNU gcc and binutils, the separate LLVM inspection tools, clang-tidy, Z3, wasm-ld, QEMU, MinGW and Wine were unavailable for their respective cases. WebAssembly, foreign native execution and Windows execution skipped where those tools were required.
+  - `15.1-many` and `36.9-stacks` read Linux procfs. `20.2-layout` uses Linux socket constants. `30.10-asm-sections` needs x86-64 assembly. The CPU assumptions of `24.5-assumed`, `24.5-other-assumed`, `24.5-crypto`, `36.7-assumed` and `36.8-other-assumed` exclude particular processors, checked builds or Apple's translator without AVX2 or SHA.
+  - Apple's thread sanitizer interferes with SIGPROF. The `43.4-thread-profile` and full `runtime/pprof` thread-sanitizer runs skipped. A separate test ran the package under that sanitizer without the seven live sampling tests. Harness self-tests also deliberately exercise unavailable tools, inapplicable cases and helper processes.
+
+## 50.2 The layer over the system's library
+
+- **Date:** 2026-12-28
+- **Branch:** feat/step-50.2-darwin-libc
+- **Summary:** Reviewed and verified the Darwin layer integrated before the host suite. The runtime calls libSystem for files, directories, sockets, processes, clocks, random bytes and threads. The C backend preserves variadic prototypes, selects the requested architecture and deployment target and sizes instrumented stacks. Wait and wake use the table of mutexes and condition variables.
+- **Main files:** `std/runtime/{consts_darwin,types_darwin*,*_libc_darwin*,os_libc,net_libc}.vare`, `std/c`, `internal/{types,cgen,build}`, `docs/SPEC.md` §§4.5, 14.1, 16.6 and 23.
+- **Tests:** Header and layout comparisons, variadic declarations and calls, architecture flags, minimum OS, stack sizes, symbols and repeatable output. No cases ported from errors or destiny.
+- **Checks:** 93 focused Go race tests and subtests passed without skips. The verified 50.1 race logs cover identical compiler, runtime and fixture sources. All 311 programs of M3–M12 passed through Apple clang plain, optimized, with ASan and UBSan, strict, strict with sanitizers, checked and under translation for Intel. The 22 thread variants passed. The seven clang variants of each of `os`, `time`, `sync`, `thread` and `mem` passed. Quick checks covered gofmt, vet, lint, build and the host smoke tests.
+- **Proof:** none.
+- **Deviations and follow-ups:** The earlier integration commits supplied this implementation. Only records and script documentation changed since the complete suite. GNU gcc is unavailable on this host. Native Darwin calls of variadic functions are part of 51.1.
+
+## 50.3 The library on macOS
+
+- **Date:** 2026-12-28
+- **Branch:** feat/step-50.3-darwin-library
+- **Summary:** Verified the Darwin system resolver, socket layouts and flags, framework linking and certificate verification, processes and user directories, time zones and MIME lookup. The module cache follows the compiler's XDG convention on the Mac. Fixed the merged override so other systems retain their own cache lookup, including LocalAppData on Windows.
+- **Main files:** `std/{net,os,crypto/x509,vare/mod}`, `std/README.md`, `std/embed_gen.go`, `internal/build`, `internal/lower/program_test.go`, `testdata/lowercheck/module-cache`.
+- **Tests:** Darwin trust, invalid and expired certificates, chain failures, the server's own root for HTTP/2 over TLS on loopback, framework flags and builds, module directory selection across Linux, Windows and both Mac processors, and a relative XDG path. No cases ported from errors or destiny.
+- **Checks:** Quick checks include formatting, vet, lint and build. The full `macos-c` evidence row passed after the cache fix, including all 182 packages of `varemara test -backend c std/...` and 37 Go cases. Twelve framework cases passed with the race detector. The module tools and all six host variants of the module tests passed. Portcheck printed nothing for net, os, os/exec, time, crypto/x509, mime, path/filepath and net/http/httptest.
+- **Proof:** none.
+- **Deviations and follow-ups:** The macOS C row skipped eight Linux native cases and sixteen GNU gcc cases. The other evidence rows were outside this check. No Windows executor was available. The compiler tests check which calls reach a Windows program. The module package is ported from this compiler, so its compatibility tests replace portcheck against Go's standard library. The x509 port records why Go's systemRoots error scenario does not apply to the Mac verifier and where the explicit file override is tested.
+
+## 50.4 Libraries, the Intel processor, the end of the milestone
+
+- **Date:** 2026-12-28
+- **Branch:** feat/step-50.4-macos-c
+- **Summary:** Verified static archives, shared libraries, multiple libraries in one process, universal libraries, the Intel target through Rosetta, strict C and checked C. Set both versions to 0.17.1 and updated the guide and release notes. Fixed stack overflow with coverage counters and measured standard library coverage on Apple silicon separately from Linux.
+- **Main files:** `internal/build/{darwin,build,lib}.go`, `internal/e2e`, `cmd/{varemara,varecheck}`, `scripts/validate.py`, `docs/qualification/coverage-floor-darwin-arm64.tsv`, `docs/{GUIDE,RELEASES,VALIDATION}.md`.
+- **Tests:** Library and processor tests of the two Mac evidence rows, the program matrix with clang on both processors, version agreement, main and worker stack sizes, the original nesting tests under MC/DC and runner selection by OS and CPU. No cases ported from errors or destiny.
+- **Checks:** All 12 quick checks completed. Both full macOS evidence rows passed with 37 and 22 Go cases and all 182 standard library packages. The 681 program groups gave 675 arm64 and 674 Intel passes plus 33 Intel runs without SIMD. Ten additional builds passed the architecture check with `lipo`. Three full MC/DC runs passed all 182 packages. The generator measured 180, with no statements in encoding or image/color/palette. The sampled native, assembler, object and validator checks passed. The separate C generator sample with one worker and `-memory 0` caught all seven changes.
+- **Proof:** none.
+- **Deviations and follow-ups:** Two quick validator cases and eight library cases require Linux native support. Sixteen library cases require GNU gcc. The matrix skipped three Linux host groups (15.1-many, 20.2-layout and 36.9-stacks) and eleven variants for assembly or CPU requirements. The ten build-only results do not count as executions. Rosetta lacks some x86 features. Mutation checks lacked the two QEMU executables, native program execution and systemd-run. Questions 1299 and 1300 record the stack sizes and target floors. Publication requires the milestone gate on the committed tip.
+
 ## M49 fix · Check coverage thresholds and exercise compiler commands
 
 - **Date** 2026-12-28
@@ -7144,6 +7192,17 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks** All 12 quick groups passed, including gofmt, vet, lint, build and focused race tests. A warm resume reused all 12. The intentional wrong-processor case in `TestNeedCPU` skipped. All 13 Python tests passed. A race run of 76 groups passed all 152 native and GCC cases. All 23 HTTP/2 configurations passed, including Clang and sanitizer variants. This package took 503 seconds with eight slots, compared with 3,391 seconds in the earlier release run. The test process and its descendants peaked at 7.24 GiB of proportional resident memory in samples about three seconds apart.
 - **Proof** None required.
 - **Deviations and follow-ups** These timings describe one package under different machine loads. Full release validation of the scheduler change remains separate from the M49 run on `382e77fb7`.
+
+## 65.1 follow-up · Integrate the validation queue with M50
+
+- **Date** 2026-12-29
+- **Branch** `feat/validation-queue-m50`
+- **Summary** Combined the queue and the branch publication rule with the published M50 tree. Kept Apple Clang selection and per-target coverage comparisons. Removed three stale open entries after the named tests passed and added the measured statement floor for `internal/hosttest`. Renamed the Mach-O fixture file because the `_arm64_test.go` suffix excluded the helper that the golden test calls on Linux amd64.
+- **Main files** `scripts/validate.py`, `internal/e2e/vtest_test.go`, `internal/obj/macho_arm64_object_test.go`, `docs/qualification`, `AGENTS.md` and the validation documentation.
+- **Tests** Added a scheduling check for both host selections. No cases ported. Reproduced the missing Mach-O helper in `TestGolden` and the stale records and missing floor with the early checks.
+- **Checks** All 17 Linux quick groups passed, including gofmt, vet, lint, build and focused race tests. A repeat reused all 17. The quick logs record 18 skips in the test helpers and one Darwin linker skip. All 15 scheduler tests passed. The full object package passed with two Darwin linker skips. Native, GCC, Clang and GCC sanitizers passed the smoke cases. The requirement tests for VR-1165, VR-1241 and VR-1568 passed under the race detector. The Go coverage script measured 22.1% for the host helpers on Linux.
+- **Proof** None required.
+- **Deviations and follow-ups** Apple silicon was unavailable here. The common non-Windows test helper reached 100% in three runs on emulated Linux arm64. Its 99% floors still require verification on Darwin, as recorded in `docs/QUESTIONS.md`. Full release qualification remains separate.
 
 ## M49 fix · Exercise standard-library paths on Unix and Windows
 
@@ -7213,3 +7272,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 11 Linux quick groups passed, including formatting, vet, lint, build and focused race tests. Full validation deferred under rule 14.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Android follows the published v0.17.1 and uses v0.17.2-alpha.1. The owner requested a stop after Android with no further validation.
+
+## Integrate the alpha rules and remaining M49 fixes with M50
+
+- **Date:** 2026-12-30
+- **Branch:** fix/alpha-rules-m50
+- **Summary:** Keep the iterative glob traversal from M50 and the platform-specific cleanGlobPath helpers. Use the isolated library fixture, include the macOS validation instructions and retain the runtime coverage records for both sets of changes.
+- **Main files:** std/path/filepath/match.vare, internal/build/outer_test.go, docs/VALIDATION.md, docs/qualification/uncovered.tsv.
+- **Tests:** Existing regression cases for glob, library overlays, playground process output and the validation queue. No cases ported.
+- **Checks:** All 24 Linux quick groups passed, including formatting, vet, lint, build and focused race tests. Full validation deferred under rule 14.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Checks run on Linux. No Apple hardware tested.

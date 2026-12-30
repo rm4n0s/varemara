@@ -536,8 +536,11 @@ func (l *lowerer) declareFuncs(pkg Package) error {
 			fn.Extern, fn.Module = obj.Extern(), obj.Module()
 			if fn.Extern != "" {
 				fn.HasBody = false
+				fn.Variadic = obj.Variadic()
 				if fn.Module == "" && len(pkg.Result.Pkg.Includes()) > 0 && !pkg.Assembled[fn.Extern] {
-					fn.Extern = GlueFunc(pkg.Path, obj.Name())
+					// The function of the glue file has the parameters of the
+					// declaration, and calls the one of C as the header has it.
+					fn.Extern, fn.Variadic = GlueFunc(pkg.Path, obj.Name()), 0
 				}
 			}
 			if fn.Export = obj.Export(); fn.Export != "" {

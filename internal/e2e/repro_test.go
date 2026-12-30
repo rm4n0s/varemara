@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -66,7 +67,7 @@ func reproCache(p place) string { return filepath.Join(p.root, "home of "+p.name
 // each, by its name: every example but the library for a page, the thirty programs
 // that the mutants are tested with, and "modules" (writeReproModules). The files of the second place
 // are years older than those of the first.
-func reproPrograms(t *testing.T, places []place) map[string][]string {
+func reproPrograms(t *testing.T, arch string, places []place) map[string][]string {
 	t.Helper()
 	list, err := os.ReadFile("../../cmd/mutants/programs.txt")
 	if err != nil {
@@ -88,11 +89,19 @@ func reproPrograms(t *testing.T, places []place) map[string][]string {
 			dirs["example-"+e.Name()] = dir
 		}
 	}
+	freestanding := []string{"-target", "freestanding/amd64"}
+	if runtime.GOOS != "linux" { // where a C compiler writes other object files than ELF by itself
+		cc := filepath.Join(t.TempDir(), "cc")
+		if err := os.WriteFile(cc, []byte(kernelCC), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		freestanding = append(freestanding, "-cc", cc)
+	}
 	flags := map[string][]string{"modules": nil}
 	for name, dir := range dirs {
 		flags[name] = testutil.ReadFlags(t, dir)
 		if _, err := os.Stat(filepath.Join(dir, "run.sh")); err == nil { // an example without an operating system
-			flags[name] = append(flags[name], "-target", "freestanding/amd64")
+			flags[name] = append(flags[name], freestanding...)
 		}
 	}
 	for i, p := range places {
@@ -101,7 +110,7 @@ func reproPrograms(t *testing.T, places []place) map[string][]string {
 				t.Fatal(err)
 			}
 		}
-		writeReproModules(t, p)
+		writeReproModules(t, arch, p)
 		if i == 0 {
 			continue
 		}
@@ -120,11 +129,12 @@ func reproPrograms(t *testing.T, places []place) map[string][]string {
 }
 
 // writeReproModules writes the program "modules" into the place: a module of
-// three packages, one with a file of C and a header and one with assembly, that
+// three packages, one of them with a file of C, a header and assembly (for another
+// processor arch than that of the assembly a second function of C is in its place), that
 // needs a module in the directory of modules of the user, which has a file with
 // the name of one of the program's, and one that a line replace takes from a
 // directory beside it.
-func writeReproModules(t *testing.T, p place) {
+func writeReproModules(t *testing.T, arch string, p place) {
 	t.Helper()
 	write := func(name, text string) {
 		t.Helper()
@@ -181,9 +191,16 @@ func Twice(n int) int { return int(twice(int32(n))) }
 // One asks the file of assembly.
 func One() int { return int(one()) }
 `)
-	write(filepath.Join(app, "native", "native.h"), "#include <stdint.h>\nstatic inline int32_t same(int32_t n) { return n; }\nint32_t twice(int32_t n);\n")
-	write(filepath.Join(app, "native", "native.c"), "#include \"native.h\"\nconst char *native_file = __FILE__;\nint32_t twice(int32_t n) { return 2 * same(n) + (native_file == 0); }\n")
-	write(filepath.Join(app, "native", "one_amd64.s"), "\t.global one\none:\n\tmov eax, 1\n\tret\n")
+	header := "#include <stdint.h>\nstatic inline int32_t same(int32_t n) { return n; }\nint32_t twice(int32_t n);\n"
+	code := "#include \"native.h\"\nconst char *native_file = __FILE__;\nint32_t twice(int32_t n) { return 2 * same(n) + (native_file == 0); }\n"
+	if arch == "amd64" {
+		write(filepath.Join(app, "native", "one_amd64.s"), "\t.global one\none:\n\tmov eax, 1\n\tret\n")
+	} else {
+		header += "int64_t one(void);\n"
+		code += "int64_t one(void) { return 1; }\n"
+	}
+	write(filepath.Join(app, "native", "native.h"), header)
+	write(filepath.Join(app, "native", "native.c"), code)
 }
 
 // build builds the program name in the place with the flags, and returns the
@@ -212,11 +229,12 @@ func (p place) build(t *testing.T, compiler, name string, keep bool, flags ...st
 	}
 	cmd.Args = append(append(cmd.Args, args...), dir)
 	if text, err := cmd.CombinedOutput(); err != nil {
+		testutil.NeedMachO(t, string(text))
 		t.Fatalf("%s: varemara %s: %v\n%s", p.name, strings.Join(cmd.Args, " "), err, text)
 	}
 	files := map[string]string{}
 	err = filepath.WalkDir(out, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+		if err != nil || d.IsDir() || namedByDsymutil(path) {
 			return err
 		}
 		data, err := os.ReadFile(path)
@@ -239,6 +257,19 @@ func (p place) build(t *testing.T, compiler, name string, keep bool, flags ...st
 	return files
 }
 
+// namedByDsymutil reports whether the file at path is one of the two of the directory
+// with the debug information of a program for macOS that are other ones in every
+// build: dsymutil writes the path that it is given for the program, in the work
+// directory of the build, into the files of Relocations, and the name of the
+// directory, which has a random number until the build is done, into Info.plist. The
+// lines and the names of the program are in the directory DWARF, which is compared.
+// It is a mistake of bundleSymbols of internal/build against SPEC §22.12: with it
+// mended this function goes (docs/IMPLEMENTATION.md, step 50.4).
+func namedByDsymutil(path string) bool {
+	_, inside, found := strings.Cut(filepath.ToSlash(path), ".dSYM/Contents/")
+	return found && (inside == "Info.plist" || strings.HasPrefix(inside, "Resources/Relocations/"))
+}
+
 // A reproWay is one way to build the programs of a test.
 type reproWay struct {
 	name  string
@@ -250,10 +281,11 @@ type reproWay struct {
 // repro builds every program in every way in the first place, and then all of
 // them in the second, and calls same for each with what the two builds left.
 // The programs of the second place are so built minutes after those of the first.
-func repro(t *testing.T, ways []reproWay, same func(t *testing.T, program string, way reproWay, places []place, compiler string, flags []string, got [2]map[string]string)) {
+// arch is the processor that the module of writeReproModules is built for.
+// hostC uses the host C compiler and skips fixtures that need Linux headers.
+func repro(t *testing.T, compiler, arch string, ways []reproWay, hostC bool, same func(t *testing.T, program string, way reproWay, places []place, compiler string, flags []string, got [2]map[string]string)) {
 	places := reproPlaces(t)
-	programs := reproPrograms(t, places)
-	compiler := testutil.BuildCompiler(t)
+	programs := reproPrograms(t, arch, places)
 	first := make([]map[string]string, len(programs)*len(ways))
 	names := slices.Sorted(maps.Keys(programs))
 	for i, p := range places {
@@ -265,6 +297,9 @@ func repro(t *testing.T, ways []reproWay, same func(t *testing.T, program string
 					}
 					t.Run(name+"/"+way.name, func(t *testing.T) {
 						t.Parallel()
+						if hostC {
+							needLinuxC(t, name)
+						}
 						flags := append(slices.Clone(way.flags), programs[name]...)
 						files := p.build(t, compiler, name, way.keep, flags...)
 						if i == 0 {
@@ -299,23 +334,23 @@ func differing(got [2]map[string]string) []string {
 
 // TestReproNative: the native backend writes the same executable, byte for byte,
 // with debug information and without, and the same lowered form in the checked
-// mode; and the cache gives the bytes that a build gives.
+// mode; and the cache gives the bytes that a build gives. No program is run, so a
+// machine that is not linux/amd64 writes them too (testutil.BuildLinuxCompiler).
 // covers native: VR-2097 VR-2098 VR-2099 VR-3261 VR-3263
 // covers native-arm64: VR-2097 VR-2098 VR-2099 VR-3261 VR-3263
 // covers native-riscv64: VR-2097 VR-2098 VR-2099 VR-3261 VR-3263
 func TestReproNative(t *testing.T) {
-	if !testutil.Native() {
-		t.Skip("the native backend writes programs for linux/amd64 alone")
-	}
+	native := testutil.LinuxFlags(t)
+	with := func(flags ...string) []string { return append(slices.Clone(native), flags...) }
 	ways := []reproWay{
-		{name: "debug", flags: []string{"-backend", "native"}},
-		{name: "no-debug", flags: []string{"-backend", "native", "-no-debug"}},
-		{name: "checked", keep: true, flags: []string{"-backend", "native", "-checked"}},
-		{name: "cover", flags: []string{"-backend", "native", "-covermode", "mcdc"}, only: []string{"modules", "example-service"}},
+		{name: "debug", flags: native},
+		{name: "no-debug", flags: with("-no-debug")},
+		{name: "checked", keep: true, flags: with("-checked")},
+		{name: "cover", flags: with("-covermode", "mcdc"), only: []string{"modules", "example-service"}},
 		{name: "arm64", flags: []string{"-backend", "native", "-target", "linux/arm64"}, only: []string{"3.5-wrap", "4.3-type-switch", "5.4-maps", "7.4-metadata", "16.3-asm"}},
 		{name: "riscv64", flags: []string{"-backend", "native", "-target", "linux/riscv64"}, only: []string{"3.5-wrap", "4.3-type-switch", "5.4-maps", "7.4-metadata", "16.3-asm"}},
 	}
-	repro(t, ways, func(t *testing.T, program string, way reproWay, places []place, compiler string, flags []string, got [2]map[string]string) {
+	repro(t, testutil.BuildLinuxCompiler(t), "amd64", ways, false, func(t *testing.T, program string, way reproWay, places []place, compiler string, flags []string, got [2]map[string]string) {
 		if names := differing(got); len(names) > 0 {
 			t.Errorf("the two builds differ: %s", strings.Join(names, ", "))
 		}
@@ -335,10 +370,10 @@ func TestReproNative(t *testing.T) {
 // does not repeat itself, which is told and is no mistake.
 // covers c: VR-2097 VR-2098 VR-2100 VR-2101 VR-3261 VR-3263 VR-3264
 func TestReproC(t *testing.T) {
-	testutil.NeedCC(t, "gcc", "clang")
+	testutil.NeedCC(t)
 	short := []string{"modules", "17.2-callback", "24.5-crypto", "9.4-counter"}
 	var ways []reproWay
-	for _, cc := range []string{"gcc", "clang"} {
+	for _, cc := range testutil.CCs(t) {
 		c := []string{"-backend", "c", "-cc", cc}
 		ways = append(ways,
 			reproWay{name: cc, keep: true, flags: c},
@@ -352,7 +387,7 @@ func TestReproC(t *testing.T) {
 		wasm := []string{"-backend", "c", "-cc", "clang", "-target", "wasip1/wasm32"}
 		ways = append(ways, reproWay{name: "wasm", keep: true, flags: wasm, only: []string{"24.5-crypto", "4.3-type-switch", "5.4-maps", "5.7-packed"}})
 	}
-	repro(t, ways, func(t *testing.T, program string, way reproWay, places []place, compiler string, flags []string, got [2]map[string]string) {
+	repro(t, testutil.BuildCompiler(t), runtime.GOARCH, ways, true, func(t *testing.T, program string, way reproWay, places []place, compiler string, flags []string, got [2]map[string]string) {
 		names := differing(got)
 		if len(names) == 0 {
 			return

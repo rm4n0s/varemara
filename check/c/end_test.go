@@ -93,7 +93,7 @@ static _Noreturn void vr_panic(vr_ctx *ctx, int32_t kind, int64_t a, int64_t b, 
 void check(vr_ctx *ctx, int32_t kind, int64_t a, int64_t b, int64_t c);
 static void vr_reflect_call(void *ctx, runtime_CallFrame *fr);
 static void vr_asan_install(void);
-static void vr_asan_poison(void *p, uintptr_t n);
+static void vr_asan_poison(void *p, uint64_t n);
 static int32_t vr_asan_active(void);
 int32_t vr_thread_start(void *p);
 static void thread(vr_ctx *ctx, void *arg);
@@ -194,11 +194,11 @@ static void vr_reflect_call(void *ctx, runtime_CallFrame *fr) {
     }
 }
 static void vr_asan_install(void) {}
-static void vr_asan_poison(void *p, uintptr_t n) {
+static void vr_asan_poison(void *p, uint64_t n) {
     (void)p;
     (void)n;
 }
-static void vr_asan_unpoison(void *p, uintptr_t n) {
+static void vr_asan_unpoison(void *p, uint64_t n) {
     (void)p;
     (void)n;
 }
@@ -278,7 +278,7 @@ func TestEnd(t *testing.T) {
 	}
 	lines := func(s string) string { return s + "\n" }
 	calls := between(endC, "static void vr_rcall_0", "static void vr_asan_install(void) {}")
-	hooks := between(endC, "static void vr_asan_poison(void *p, uintptr_t n) {", "void vr_thread_main(void *arg);")
+	hooks := between(endC, "static void vr_asan_poison(void *p, uint64_t n) {", "void vr_thread_main(void *arg);")
 	starts := between(endC, "int main(", "\n}\n") + "\n}\n"
 	given := between(endC, "void given(vr_ctx *ctx) {", "static void rt0(vr_ctx *ctx, int32_t n, void *p) {")
 	threads := between(endC, "void vr_thread_main(void *arg);", "int main(")
@@ -313,7 +313,7 @@ func TestEnd(t *testing.T) {
 		{"a thread function without its prototype", nil, []string{"void vr_thread_main(void *arg);\n", ""}, "false 4/4 functions, 2/2 tables, 1/1 entries, taken check elsewhere puts vr_thread_start; line 134: vr_thread_main has another text than SHAPES-c.md gives it"},
 		{"a thread that the lowered form does not name", []string{"thread @thread\n", ""}, nil, "false 4/4 functions, 2/2 tables, 1/1 entries, taken check elsewhere puts vr_thread_start; line 135: vr_thread_main has another text than SHAPES-c.md gives it"},
 		{"a thread that nobody names, and nothing is called", []string{"thread @thread\n", ""}, []string{"    thread(&ctx, arg);", "    (&ctx, arg);"}, "false 4/4 functions, 2/2 tables, 1/1 entries, taken check elsewhere puts vr_thread_start; line 135: vr_thread_main has another text than SHAPES-c.md gives it"},
-		{"no hooks", []string{"func @poison \"poison\" (%p ptr, %n uint64) void extern \"vr_asan_poison\"\n", ""}, []string{lines("static void vr_asan_poison(void *p, uintptr_t n);"), "", hooks, ""}, "true 4/4 functions, 2/2 tables, 1/1 entries, taken check elsewhere puts vr_thread_start"},
+		{"no hooks", []string{"func @poison \"poison\" (%p ptr, %n uint64) void extern \"vr_asan_poison\"\n", ""}, []string{lines("static void vr_asan_poison(void *p, uint64_t n);"), "", hooks, ""}, "true 4/4 functions, 2/2 tables, 1/1 entries, taken check elsewhere puts vr_thread_start"},
 		{"a hook changed", nil, []string{"return 0;\n}\nvoid vr", "return 1;\n}\nvoid vr"}, "false 4/4 functions, 2/2 tables, 1/1 entries, taken check elsewhere puts vr_thread_start; line 131: vr_asan_active has another text than SHAPES-c.md gives it"},
 		{"no install", []string{"func @install \"install\" () void extern \"vr_asan_install\"\n", ""}, []string{lines("static void vr_asan_install(void);"), "", lines("static void vr_asan_install(void) {}"), ""}, "true 4/4 functions, 2/2 tables, 1/1 entries, taken check elsewhere puts vr_thread_start"},
 		{"an install that is gone", nil, []string{lines("static void vr_asan_install(void) {}"), ""}, "false 4/4 functions, 2/2 tables, 0/1 entries, taken check elsewhere puts vr_thread_start; line 122: vr_asan_poison has another text than SHAPES-c.md gives it; line 126: vr_asan_unpoison has another text than SHAPES-c.md gives it; line 130: vr_asan_active has another text than SHAPES-c.md gives it; line 133: vr_thread_main has another text than SHAPES-c.md gives it; line 134: nothing asks for vr_thread_main; line 138: nothing asks for main"},

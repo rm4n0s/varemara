@@ -20,6 +20,7 @@ import (
 //   - "dump exprs" over every file of the repository that parses: ExprString of every
 //     expression, in the order that ast.Inspect visits them, with its position.
 func TestTypesLeaves(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	env := testutil.CompilerEnv(compiler)
 	dump := buildDump(t, compiler, env)

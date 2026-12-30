@@ -17,6 +17,7 @@
 # they are. "varemara version -v" prints the commit, the toolchain and the
 # settings.
 set -eu
+. "$(dirname "$0")/portable.sh"
 
 usage() {
     echo "usage: scripts/build.sh [-o file] [package]" >&2
@@ -69,7 +70,7 @@ export GOENV=off GOWORK=off GOFLAGS= GOEXPERIMENT= GOFIPS140=off GOAMD64=v1 GOAR
 # without the tags would give other bytes than one with them.
 commit=
 changes=
-if git rev-parse --git-dir >/dev/null 2>&1; then
+if command -v git >/dev/null 2>&1 && git rev-parse --git-dir >/dev/null 2>&1; then
     commit=$(git rev-parse HEAD)
     changes=no
     if [ -n "$(git status --porcelain --untracked-files=normal)" ]; then
@@ -85,7 +86,7 @@ fi
 id=
 if [ "$changes" = no ]; then
     id=$("$go" env GOVERSION GOOS GOARCH | tr '\n' '/')
-    id=scripts/build.sh/$commit/$id$(printf '%s' "${GCFLAGS:-}" | sha256sum | cut -c 1-16)
+    id=scripts/build.sh/$commit/$id$(printf '%s' "${GCFLAGS:-}" | sha256 | cut -c 1-16)
 fi
 
 exec "$go" build -trimpath -buildvcs=false ${GCFLAGS:+"-gcflags=$GCFLAGS"} \

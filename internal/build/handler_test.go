@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/rm4n0s/varemara/internal/hosttest"
 )
 
 // handlerKinds has what the handler of testdata/build/handler is told for each of its
@@ -78,10 +80,13 @@ func TestHandlerKinds(t *testing.T) {
 			t.Parallel()
 			opts := tt.opts
 			opts.Dir, opts.Output = testdata+"handler", filepath.Join(t.TempDir(), "handler")
-			runner, err := opts.FindRunner("", exec.LookPath)
-			if err != nil {
-				t.Skip(err)
+			if why := hosttest.MissingCC(opts.CC); opts.CC != "" && why != "" {
+				t.Skip(why)
 			}
+			if opts.Backend == BackendNative && opts.Target == "" && !hosttest.RunsLinuxAMD64() {
+				t.Skip("the native backend writes programs for this machine only on Linux on x86-64; native-arm64 is built everywhere")
+			}
+			runner, noRunner := opts.FindRunner("", exec.LookPath)
 			opts.Validator, opts.Version = validatorOf(t, saysShown), testVersion // for Checked; check reads the programs of testdata/run
 			res, err := Build(opts)
 			if err != nil {
@@ -89,6 +94,9 @@ func TestHandlerKinds(t *testing.T) {
 			}
 			if res.Diags.Len() != 0 {
 				t.Fatalf("diagnostics:\n%s", diagnostics(t, res.Set, res.Diags))
+			}
+			if noRunner != nil {
+				t.Skipf("the program was built and not run: %v", noRunner)
 			}
 			for _, k := range handlerKinds {
 				line := lineOf("func work(")

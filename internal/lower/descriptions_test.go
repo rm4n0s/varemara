@@ -1,11 +1,13 @@
 package lower_test
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -13,6 +15,8 @@ import (
 
 	"github.com/rm4n0s/varemara/internal/build"
 	"github.com/rm4n0s/varemara/internal/lower"
+	"github.com/rm4n0s/varemara/internal/native"
+	"github.com/rm4n0s/varemara/internal/obj"
 )
 
 // A describer reads the descriptions of types out of a lowered program and
@@ -203,29 +207,36 @@ func TestDescriptions(t *testing.T) {
 
 // TestOneNumber dumps the descriptions of a program that prints one number
 // and has no package reflect: they have no method, no tag and nothing of
-// what reflect reads (SPEC §24.6).
+// what reflect reads (SPEC §24.6), on the system of the test too. The dump is
+// that of Linux: an os.File of macOS has one field more (dirrest_darwin.vare).
 func TestOneNumber(t *testing.T) {
-	prog, _ := loadProgramIn(t, "../../testdata/descriptions/one-number", &build.Config{}, lower.Options{})
-	d := newDescriber(t, prog)
-	var names []string
-	for _, g := range prog.Globals {
-		if isDescription(g) {
-			names = append(names, d.text(g.Init.(*lower.StaticList).Elems[0]))
-		}
+	for _, target := range []string{"linux/amd64", ""} {
+		t.Run("target="+target, func(t *testing.T) {
+			prog, _ := loadProgramIn(t, "../../testdata/descriptions/one-number", &build.Config{Target: target}, lower.Options{})
+			d := newDescriber(t, prog)
+			var names []string
+			for _, g := range prog.Globals {
+				if isDescription(g) {
+					names = append(names, d.text(g.Init.(*lower.StaticList).Elems[0]))
+				}
+			}
+			for _, name := range names {
+				d.describe(name)
+			}
+			got := d.out.String()
+			for _, g := range prog.Globals {
+				if strings.HasSuffix(g.Symbol, "_refl") || strings.HasSuffix(g.Symbol, "_methods") || strings.HasSuffix(g.Symbol, "_rfields") {
+					t.Errorf("the program has the table %s, which only a program that reaches runtime.ReflOf has", g.Symbol)
+				}
+			}
+			if strings.Contains(got, "Refl") {
+				t.Errorf("a description has a Refl:\n%s", got)
+			}
+			if target != "" {
+				compareText(t, filepath.Join("../../testdata/descriptions/one-number", "want.txt"), got)
+			}
+		})
 	}
-	for _, name := range names {
-		d.describe(name)
-	}
-	got := d.out.String()
-	for _, g := range prog.Globals {
-		if strings.HasSuffix(g.Symbol, "_refl") || strings.HasSuffix(g.Symbol, "_methods") || strings.HasSuffix(g.Symbol, "_rfields") {
-			t.Errorf("the program has the table %s, which only a program that reaches runtime.ReflOf has", g.Symbol)
-		}
-	}
-	if strings.Contains(got, "Refl") {
-		t.Errorf("a description has a Refl:\n%s", got)
-	}
-	compareText(t, filepath.Join("../../testdata/descriptions/one-number", "want.txt"), got)
 }
 
 // TestReflectSizes builds three programs that differ only by what they
@@ -234,9 +245,30 @@ func TestOneNumber(t *testing.T) {
 // that imports the package reflect, and one that calls a method by a name,
 // which keeps every exported method of the types that the program puts into
 // an interface. Each prints the same.
+//
+// On another machine than Linux on x86-64 the native backend writes the same
+// programs as object files for Linux, whose sizes are compared, and nothing is
+// run.
 func TestReflectSizes(t *testing.T) {
 	names := []string{"plain", "reflect", "call"}
 	sizes := map[string]int64{}
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Logf("the programs are for linux/amd64, and this machine is %s/%s: they are not run", runtime.GOOS, runtime.GOARCH)
+		for _, name := range names {
+			prog, _ := loadProgramIn(t, filepath.Join("../../testdata/descriptions", "size-"+name), &build.Config{Layer: build.LayerSys, Target: "linux/amd64"}, lower.Options{})
+			unit, err := native.CompileUnit(prog, 0, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var object bytes.Buffer
+			if err := obj.WriteObject(&object, unit); err != nil {
+				t.Fatal(err)
+			}
+			sizes[name] = int64(object.Len())
+		}
+		compareSizes(t, sizes)
+		return
+	}
 	var want string
 	for _, name := range names {
 		out := filepath.Join(t.TempDir(), name)
@@ -269,7 +301,14 @@ func TestReflectSizes(t *testing.T) {
 			t.Errorf("size-%s prints %q, size-plain %q", name, got, want)
 		}
 	}
-	t.Logf("sizes of the executables: plain %d, reflect %d, call %d", sizes["plain"], sizes["reflect"], sizes["call"])
+	compareSizes(t, sizes)
+}
+
+// compareSizes checks that each program of TestReflectSizes is larger than the
+// one before.
+func compareSizes(t *testing.T, sizes map[string]int64) {
+	t.Helper()
+	t.Logf("sizes of the programs: plain %d, reflect %d, call %d", sizes["plain"], sizes["reflect"], sizes["call"])
 	if sizes["reflect"] <= sizes["plain"] {
 		t.Errorf("the program that imports reflect is %d bytes, not more than the one that does not (%d)", sizes["reflect"], sizes["plain"])
 	}

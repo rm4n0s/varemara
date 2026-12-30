@@ -265,7 +265,10 @@ def plan(mode, batch, files, changed, tools, rev):
             continue
         variants = ()
         if mode == "quick":
-            variants = ("wasm", "native") if name == "std/time" else ("native", "gcc", "clang", "gcc-sanitize")
+            if sys.platform == "darwin":
+                variants = ("wasm", "clang") if name == "std/time" else ("clang", "clang-sanitize")
+            else:
+                variants = ("wasm", "native") if name == "std/time" else ("native", "gcc", "clang", "gcc-sanitize")
         priority = 0 if smoke or direct else 3
         test(kind + "/" + name, E2E, "-run", "^" + MATRIX[kind].split("/")[0] + "$",
              scope=digest([common, private[directory]]), group=kind, priority=priority,
@@ -274,7 +277,11 @@ def plan(mode, batch, files, changed, tools, rev):
     if mode == "milestone":
         for path in sorted({str(Path(p).parent) for p in changed if p.startswith("std/") and p.endswith(".vare")}):
             if ("package", path) in groups:
-                add("coverage/" + path, ["scripts/coverage-std.sh", "-root", path])
+                cmd = ["scripts/coverage-std.sh", "-root", path]
+                # The library and its tests select files by both OS and CPU.
+                if tools["target"].splitlines()[:2] == ["darwin", "arm64"]:
+                    cmd.extend(["-floor", "docs/qualification/coverage-floor-darwin-arm64.tsv"])
+                add("coverage/" + path, cmd)
         samples = ["mutants-" + name for name in ("native", "asm", "obj", "cgen", "check")]
         samples += ["mutants-" + name for name in sorted(required & {"arm64", "riscv64"})]
         add("mutations", ["scripts/evidence.sh", "-quick", "-only", " ".join(samples)], priority=4)

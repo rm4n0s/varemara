@@ -165,7 +165,7 @@ VL-0163	25.3	both	in force	`vare/doc`: does what SPEC §25.3 says
 VL-0164	25	both	in force	`vare/types`: does what SPEC §25 says
 VL-0165	25.7	both	in force	`vare/mod`: does what SPEC §25.7 says
 VL-0166	23.5	both	in force	`internal/testsys`: does what SPEC §23.5 says
-VR-0001	4.1	front	in force	A source file ends in `.vare` and is UTF-8.
+VR-0001	4.1	front	in force	A source file ends in `.vare` and is UTF-8; a file whose name starts with a dot is none, whatever its ending (macOS writes a `._main.vare` beside `main.vare` on some disks).
 VR-0002	4.1	front	in force	it is read only by `varemara test`, and belongs to the package of its directory or, with `package x_test`, to the outer test package of the directory (§15).
 VR-0003	4.1	front	in force	A directory is a package, as in Go.
 VR-0004	4.1	front	in force	The files of a package start with `package name`.
@@ -220,7 +220,7 @@ VR-0052	4.4	both	in force	The runtime reads it once.
 VR-0053	4.4	both	in force	It is for the tests of the compiler, which compare one stream; the message of a `panic` goes to the standard error output either way.
 VR-0054	4.5	both	in force	`//vare:export [name]` | a function | it has the C name `name`, the C calling convention, and receives no context (§13.2)
 VR-0055	4.5	both	in force	`//vare:extern [name]` | a function without a body | it is a function of C or of an assembly file, with that name (§14)
-VR-0056	4.5	both	in force	`//vare:variadic <n>` | a function with `//vare:extern` (from M50 on) | the C function takes a variable number of arguments behind its first n parameters (§14.1)
+VR-0056	4.5	both	in force	`//vare:variadic <n>` | a function with `//vare:extern` | the C function takes a variable number of arguments behind its first n parameters (§14.1)
 VR-0057	4.5	both	in force	`//vare:import <module> <name>` | a function without a body, for a target of WebAssembly (from M46 on) or of Windows (from M48 on) | it is a function that the host of the module gives it, under that module and name; on Windows a function of a library of the system, `kernel32.dll` (§14.6)
 VR-0058	4.5	both	in force	`//vare:link <flags>` | a package clause | flags for the linker, e.g. `-lsqlite3`
 VR-0059	4.5	front	in force	`//vare:include <header>` | a package clause | the C header that declares the package's `//vare:extern` functions and variables (§14.5)
@@ -1322,14 +1322,14 @@ VR-1154	13.2	front	in force	Its name is for C and for assembly alone.
 VR-1155	13.2	front	in force	The program does not call it and does not use it as a function value;
 VR-1156	13.2	both	in force	`unsafe.FuncAddr(f)` gives the address that C gets (§14.4).
 VR-1157	13.2	both	in force	It is always a part of the program, whether something in the program names it or not.
-VR-1158	14.1	front	in force	`//vare:extern name` above a function without a body declares it.
+VR-1158	14.1	front	in force	`//vare:extern name` above a function without a body declares it; the name is one of C, or one with a `$` behind its first character, which a system has for the linker alone (`readdir$INODE64` of macOS on an Intel processor).
 VR-1159	14.1	both	in force	Without a name, the name in C is the name of the function.
 VR-1160	14.1	both	in force	It is called like any function and receives no context.
 VR-1161	14.1	front	in force	the declaration is the contract.
 VR-1162	14.1	front	in force	integers, floats, pointers and `unsafe.Pointer`, and at most one result.
 VR-1163	14.1	both	in force	A struct is passed by a pointer to it;
 VR-1164	14.1	both	in force	it has C's layout (§5).
-VR-1165	14.1	front	in force	A C function with a variable number of arguments cannot be called.
+VR-1165	14.1	front	in force	A C function with a `...` is declared with the parameters that a call gives it, and `//vare:variadic n` says that the `...` begins behind the first n of them, at least one; a parameter behind it is no integer of 8 or 16 bits and no `float32`, since C passes an `int` or a `double` there, and all declarations of one C function in a program say the same n.
 VR-1166	14.1	both	in force	A string is not passed as it is: it has no zero byte at its end. The package `c` has what a program needs for C: `c.String(s)` makes a copy for C with `context.temp`, `c.GoString(p)` is a view of a string of C, `c.Malloc` and `c.Free` are the memory of the C library, and `c.Errno()` is its `errno`.
 VR-1167	14.1	both	in force	A function of the program that C calls has `//vare:export` (§13.2), and `unsafe.FuncAddr(f)` is what C gets as its function pointer.
 VR-1168	14.1	front	in force	a parameter of a function type is a diagnostic that says so.
@@ -1341,7 +1341,7 @@ VR-1173	14.2	front	in force	**Files of C.** Every file that ends in `.c` in the 
 VR-1174	14.2	front	in force	A warning in it is no error.
 VR-1175	14.2	front	in force	A `.h` file is for those files and for `//vare:include`.
 VR-1176	14.2	front	in force	A package that is built as one source file has none of them.
-VR-1177	14.2	front	in force	`-l<library>`, `-L<directory>` and `-pthread`, and no others, which are an error of the build (`LinkFlagRefused`).
+VR-1177	14.2	front	in force	`-l<library>`, `-L<directory>` and `-pthread`, for macOS and iOS also `-framework <name>`, and no others, which are an error of the build (`LinkFlagRefused`).
 VR-1178	14.2	front	in force	A directory that is not absolute is one of the package.
 VR-1179	14.3	both	in force	A `.s` file is assembled by the compiler itself, with either backend: a native build links the result itself, and a build through C hands it to the C compiler as an object file.
 VR-1180	14.3	front	in force	One instruction a line with the destination first, labels, directives for data and for sections.
@@ -1403,9 +1403,9 @@ VR-1235	14.4	front	in force	An `error`, a `tag` and a `place` are each one point
 VR-1236	14.4	front	in force	there is no way to make an error but `fail` (§9.2).
 VR-1237	14.5	front	in force	`//vare:include <sqlite3.h>` or `//vare:include "counter.h"` above its package clause, once per header.
 VR-1238	14.5	front	in force	The build then writes a small C file for the package that includes the headers and holds one function for each `//vare:extern` function of the package.
-VR-1239	14.5	front	in force	a wrong number of arguments, a pointer of another type and a number that would lose bits are errors of the build, shown as diagnostics at the declaration.
+VR-1239	14.5	front	in force	a wrong number of arguments, a pointer of another type, a number that would lose bits and a `//vare:variadic n` with another n than the header has are errors of the build, shown as diagnostics at the declaration.
 VR-1240	14.5	both	in force	Both backends call these functions.
-VR-1241	14.5	front	in force	A number that C takes or returns wider than the declaration is converted as C does it and is no mistake;
+VR-1241	14.5	front	in force	A number that C takes or returns wider than the declaration is converted as C does it and is no mistake, and neither is a function or a constant that the header calls deprecated;
 VR-1242	14.5	front	in force	one that could lose bits or its sign is.
 VR-1243	14.5	front	in force	`*byte` fits every string of C, with `const` or without.
 VR-1244	14.5	front	in force	A pointer to a number must point to that number in C;
@@ -1732,7 +1732,7 @@ VR-1564	16.5	c	in force	a function that runs before `main` and ends the program 
 VR-1565	16.5	c	in force	`cpuid` and `xgetbv` stand in the prelude of a program that has the package `cpu`;
 VR-1566	16.5	c	in force	on arm64 the answer comes from `getauxval`.
 VR-1567	16.5	c	in force	A program that starts threads (§12) is built from two C files.
-VR-1568	16.5	c	in force	it includes `<pthread.h>`, starts a thread, and tells the runtime the sizes of a mutex and of a condition variable.
+VR-1568	16.5	c	in force	it includes `<pthread.h>`, starts a thread, whose stack has room for 8 MB at least, as in a build without C, and tells the runtime the sizes of a mutex and of a condition variable.
 VR-1569	16.5	c	in force	The file of the program has the function that a new thread starts in, `vr_thread_main`, which calls `runtime.threadMain` with a zero context as `main` calls `runtime.rt0`.
 VR-1570	16.5	c	in force	Every program is built with `-pthread`.
 VR-1571	16.5	c	in force	`-keep` keeps both files.
@@ -1744,7 +1744,7 @@ VR-1576	16.5	c	in force	The C backend writes it with the `__atomic` builtins of 
 VR-1577	16.5	front	in force	A function of the library with such a name and other parameters is an error of the compiler, not a function that is quietly not atomic.
 VR-1578	16.5	c	in force	A program built with the address sanitizer, or with the thread sanitizer, tells it to return nil for a block that is too large (`allocator_may_return_null`), as §11.4 says, in place of ending the program;
 VR-1579	16.5	c	in force	the sanitizer still writes a line about it.
-VR-1580	16.5	c	in force	A function of C (§14.1) is declared under its Varemara symbol with the name for the linker beside it (`int64_t runtime_write(int32_t fd, void *p, uint64_t n) __asm__("write");`), so that the declaration never meets the one of a C header or of the C compiler itself.
+VR-1580	16.5	c	in force	A function of C (§14.1) is declared under its Varemara symbol with the name for the linker beside it (`int64_t runtime_write(int32_t fd, void *p, uint64_t n) __asm__("write");`, and `"_write"` on macOS, whose object files have a `_` in front of every name of C), so that the declaration never meets the one of a C header or of the C compiler itself.
 VR-1581	16.5	c	in force	The C file includes no header of the C library.
 VR-1582	16.5	c	in force	`setjmp` and its relatives are declared as functions that return twice (`__attribute__((returns_twice))`), which the C compiler otherwise knows only by their own names.
 VR-1583	16.5	c	in force	The C function `main` makes a zero context and calls `runtime.rt0` with it and its own arguments (§16.6).
@@ -2547,12 +2547,12 @@ VR-2379	25.6	both	in force	The package `runtime/pprof` has Go's functions for a 
 VR-2380	25.6	both	in force	The file is in the format of the tool `pprof`, so `go tool pprof` reads it too.
 VR-2381	25.6	both	in force	**The CPU profile (step 43.4).** `pprof.StartCPUProfile(w)` asks the system for a timer that counts the processor time of all threads (`ITIMER_PROF`) and sends `SIGPROF` to the process every 1/100 of a second of it; the function that handles the signal (`runtime.ProfileNote`, which the handler of `runtime/pprof` calls and does nothing else) is the second function that a signal calls, with the one of `os/signal`, and it allocates nothing, takes no lock and waits for nothing.
 VR-2382	25.6	both	in force	each frame holds the address of the frame of its caller and the address that its function returns to, which the native backend always writes (`push rbp; mov rbp, rsp`) and a program that reaches `ProfileStart` has from the C compiler (`-fno-omit-frame-pointer`, for the C files of its packages as well).
-VR-2383	25.6	both	in force	The walk knows the places of a function where the frame is not yet made or is gone, as the native backend writes them (`push rbp; mov rbp, rsp` at the start, `pop rbp` before `ret`; on arm64 the first instruction that sets `x29`, and the ones behind the load of `x29` and `x30`, where `x30` still has or again has the address that the function returns to, as it has in a function without a frame); a C compiler that shrink-wraps a function or pops other registers after the frame pointer has places that it does not know, and a sample there may lose the function that called it (QUESTIONS 821).
+VR-2383	25.6	both	in force	The walk recognizes native frame entry and exit (`push rbp`, `mov rbp, rsp` and `pop rbp` on x86-64) and uses `x30` on arm64 whenever the function has no frame, including before it sets `x29` and during Apple clang's register reloads after restoring `x29` and `x30`, but shrink-wrapping or another restore sequence in C can still lose the caller (QUESTIONS 821).
 VR-2384	25.6	both	in force	It knows the places where a function has no frame yet or no more, and the frames of 32 bytes alignment of the functions with vectors; the memory that a frame points to is read with `process_vm_readv`, which answers an address that is not there with an error.
 VR-2385	25.6	both	in force	A stack is 64 frames at most, and the samples go into a buffer of 8 MB that was made when the profile started;
 VR-2386	25.6	both	in force	what does not fit is counted, and is a sample of `runtime/pprof.lostProfileEvent`.
 VR-2387	25.6	both	in force	`StopCPUProfile()` stops the timer, ignores the signal, waits for the handlers that run, and writes the profile packed with gzip.
-VR-2388	25.6	both	in force	a row for each function that was compiled (also one that is no step of a route, which the descriptions of §21 have no row for), with its address, its name, its file and the line of its declaration.
+VR-2388	25.6	both	in force	a row for each function that was compiled (also one that is no step of a route, which the descriptions of §21 have no row for), with its address, its name, its file and the line of its declaration (a generated function with no source declaration has file `<generated>` and line zero).
 VR-2389	25.6	both	in force	The lowering lists them (`runtime.profileFuncs`, written by the compiler as `runtime.sitePositions` is), the native backend writes the addresses when it links, and the C backend writes pointers to the functions.
 VR-2390	25.6	both	in force	The runtime sorts a copy by address when a profile starts;
 VR-2391	25.6	both	in force	an address belongs to the function with the nearest address below it, and the line of a sample is that of its function.
@@ -3301,7 +3301,7 @@ VR-3133	25.9	front	in force	The page loads nothing from another server.
 VR-3134	5	front	in force	As in Go, with these differences.
 VR-3135	7	front	in force	Go's, with these differences.
 VR-3136	22.3	both	in force	`-coverpkg <import paths>` | more packages that get counters, separated by commas, those of the library too (`-coverpkg runtime`); without it the packages of the program's own module get them, and with `test` the package under test
-VR-3137	16.5	c	in force	**With `-strict-c`** (§22.11) a function of C is declared under its own name, since C11 has no other name for the linker: `int64_t write(int32_t fd, void *p, uint64_t n);`. The two names cannot meet. The file includes no header that declares the function, and it is built with `-fno-builtin`, so the C compiler does not compare it with the one that it knows. A name of the program is made from its package and has a `_` in it; one that is the name of a function of C all the same gets a `_` at its end, and so does a variable of a function. When packages declare one function of C in several ways, the file has one declaration: a parameter or a result that is a pointer to two types is a `void *`, any other type is the one of the first declaration, and a call through another one converts what it gives and gets. A function of C that takes any number of arguments (`open`, `fcntl`, `ioctl`, `printf` and the like, or one that is declared with two numbers of parameters) has `...` in its declaration. A function with `//vare:export` has the name of the directive.
+VR-3137	16.5	c	in force	**With `-strict-c`** (§22.11) a function of C is declared under its own name, since C11 has no other name for the linker: `int64_t write(int32_t fd, void *p, uint64_t n);`. One with a `$` in its name (§14.1), which C11 has in no name, gets a name of the compiler and the other one beside it (an exception, E-22). The two names cannot meet. The file includes no header that declares the function, and it is built with `-fno-builtin`, so the C compiler does not compare it with the one that it knows. A name of the program is made from its package and has a `_` in it; one that is the name of a function of C all the same gets a `_` at its end, and so does a variable of a function. When packages declare one function of C in several ways, the file has one declaration: a parameter or a result that is a pointer to two types is a `void *`, any other type is the one of the first declaration, and a call through another one converts what it gives and gets. A function of C that takes any number of arguments (one with `//vare:variadic`, §14.1; without it `open`, `fcntl`, `ioctl`, `printf` and the like, or one that is declared with two numbers of parameters) has `...` in its declaration. A function with `//vare:export` has the name of the directive.
 VR-3138	22.11	c	in force	**Names.** The C type of a slice is `vr_slice_` and the name of the type of its elements, `vr_dyn_` for a dynamic array: `vr_slice_int32`, `vr_slice_main_Point`, `vr_slice_vr_slice_uint8`, `vr_slice_ptr_main_Point` for `[]*Point`. They have the layout of §21, which the C asserts. A symbol of more than 31 characters (§16.5 allows 200) is `v<n>_<symbol>`, where n is its place among the long symbols of the program in the order of their names; `-keep` leaves the file `symbols.tsv` beside the C, with both names of each.
 VR-3139	22.11	c	in force	**Exceptions.** A line of the C that does not keep a rule ends with the number of the reason: `/* E-2 */`. The numbers are the headings of `EXCEPTIONS.md`. The first lines of a file name the flags that change what a C compiler makes of C11, with their numbers.
 VR-3140	22.11	c	in force	**What has no size.** C11 has no struct without members and no array without elements. Such a type is a struct with one byte in C, for a variable, a parameter, a result and what a pointer points to. No value of it is read or written, and a field or an element of such a type is not in the C, so the layout of §21 and what `unsafe.Sizeof` says stay as they are. The field behind one keeps its place with `_Alignas`.
@@ -3468,7 +3468,7 @@ VR-3300	4.5	front	in force	`//vare:build <expression>` | a file, before the pack
 VR-3301	23.2	front	in force	A package that needs a number of the system takes it from the runtime by its name and never writes the number.
 VR-3302	16.1	front	in force	`-sysroot <dir>` | the directory with the headers and the libraries of the target, for a build through C for another machine (§23.1)
 VR-3303	16.1	front	in force	`-exec "<command>"` | `run` and `test`: start the program through this command, which gets the path of the program and its arguments behind its words (§23.1)
-VR-3304	23.1	c	in force	`-cc <command>`, `-sysroot <dir>` | for `linux/arm64` and `linux/riscv64` from another machine, through C or for a program that uses C: the cross compiler, and where its files of the system are. With `-sysroot`, or with the variable `VAREMARA_SYSROOT_ARM64` of the environment, it is clang, which gets `--target=aarch64-linux-gnu` and `--sysroot=<dir>` (`VAREMARA_SYSROOT_RISCV64` and `riscv64-linux-gnu` for RISC-V); the command of `-cc` is another compiler, which knows its target itself (`aarch64-linux-gnu-gcc`), and gets `--sysroot` when `-sysroot` is given. Without the three the build fails with `NoSysroot`, which names them, and with a compiler that writes programs for another processor with `WrongCompiler`
+VR-3304	23.1	c	in force	`-cc <command>`, `-sysroot <dir>` | For `linux/amd64`, `linux/arm64` and `linux/riscv64` from another machine, a build through C or one that uses C needs a cross compiler. With `-sysroot` alone, clang gets `--sysroot=<dir>` and `--target=` with `x86_64-linux-gnu`, `aarch64-linux-gnu` or `riscv64-linux-gnu` respectively. For arm64 and RISC-V the variable `VAREMARA_SYSROOT_ARM64` or `VAREMARA_SYSROOT_RISCV64` supplies the directory when the flag is absent. A compiler named with `-cc` that knows its own target, such as `aarch64-linux-gnu-gcc`, gets `--sysroot` only when `-sysroot` is given. Without a compiler or a directory the build fails with `NoSysroot`, which names the available choices. A compiler for another processor fails with `WrongCompiler`.
 VR-3305	23.1	front	in force	`-exec "<command>"` | `run` and `test`: start the program through this command, which gets the path of the program and its arguments. Without it a program for another system is started through the runner that the machine has for the target (§23.5), and it is a mistake when there is none: `cannot run a program for linux/arm64 on this machine: give -exec`
 VR-3306	23.5	c	in force	A program that is linked to shared libraries finds them in the sysroot of its build, which the runner names in the variable `QEMU_LD_PREFIX`.
 VR-3307	23.3	both	in force	`-lib static` and `-lib shared` build a library and not a program, with a header of C beside it.

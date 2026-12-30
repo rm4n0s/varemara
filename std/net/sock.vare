@@ -395,9 +395,13 @@ func openSocket(fd *netfd.FD, r request) cant Timeout, Refused, Unreachable, Add
 			// Allow broadcast.
 			why, e = fd.SetOption(runtime.SOL_SOCKET, runtime.SO_BROADCAST, 1)
 		}
-		if why == netfd.OK && listen && (reuseListener && kind != runtime.SOCK_DGRAM || !unix && kind == runtime.SOCK_DGRAM && r.laddr.IP.IsMulticast()) {
+		multicast := listen && kind == runtime.SOCK_DGRAM && !unix && r.laddr.IP.IsMulticast()
+		if why == netfd.OK && listen && (reuseListener && kind != runtime.SOCK_DGRAM || multicast) {
 			// Allow reuse of recently-used addresses.
 			why, e = fd.SetOption(runtime.SOL_SOCKET, runtime.SO_REUSEADDR, 1)
+		}
+		if why == netfd.OK && multicast && multicastReusePort != 0 {
+			why, e = fd.SetOption(runtime.SOL_SOCKET, multicastReusePort, 1)
 		}
 	}
 	if why == netfd.OK && r.control != nil {

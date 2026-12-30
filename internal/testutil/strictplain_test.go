@@ -21,6 +21,7 @@ func TestCheckPlain(t *testing.T) {
 		{"SC-1: an attribute", plain, "struct __attribute__((packed)) a {\nint32_t b;\n};", []string{"1: __attribute__ is no word of C11"}},
 		{"SC-1: a builtin", plain, "static void f(void) {\n__builtin_trap();\n}", []string{"2: __builtin_trap is no word of C11"}},
 		{"SC-1: a type", plain, "static __int128 a = 0;\nstatic typeof(a) b = 0;", []string{"1: __int128 is no word of C11", "2: typeof is no word of C11"}},
+		{"SC-1: another name for the linker", plain, "int32_t f(int32_t x) __asm__(\"f$2\");", []string{"1: __asm__ is no word of C11"}},
 		{"SC-1: assembly", plain, "static void f(void) {\nasm(\"hlt\");\n__asm__(\"hlt\");\n}", []string{"2: asm is no word of C11", "3: __asm__ is no word of C11"}},
 		{"SC-1: a pragma", plain, "#pragma GCC diagnostic ignored \"-Wall\"\nstatic int32_t a = 1;", []string{"1: #pragma GCC diagnostic ignored \"-Wall\""}},
 		{"SC-1: a function that returns twice", plain, "\nint32_t _setjmp(void *p);", []string{"2: _setjmp returns twice"}},

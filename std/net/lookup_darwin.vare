@@ -1,0 +1,106 @@
+// Copyright 2022 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+// Ported to Varemara from Go 1.27.3, src/internal/syscall/unix/net_darwin.go and
+// src/net/cgo_unix.go.
+
+package net
+
+import (
+	"c"
+	"internal/dnsmessage"
+	"runtime"
+	"strings"
+	"unsafe"
+)
+
+const systemResolver = true
+
+const (
+	aiCanonname = 2
+	eaiNodata   = 7
+	eaiNoname   = 8
+)
+
+type addrinfo struct {
+	flags     int32
+	family    int32
+	socktype  int32
+	protocol  int32
+	addrlen   uint32
+	canonname *byte
+	addr      unsafe.Pointer
+	next      *addrinfo
+}
+
+// vet:borrow host
+// vet:borrow hints
+// vet:borrow result
+//
+//vare:extern getaddrinfo
+func getaddrinfo(host, service *byte, hints *addrinfo, result **addrinfo) int32
+
+//vare:extern freeaddrinfo
+func freeaddrinfo(info *addrinfo)
+
+//vare:extern gai_strerror
+func gaiStrerror(status int32) *byte
+
+// lookupSystemIPs uses the resolver configured by macOS, including its scoped
+// and multicast resolvers. The addresses are copied before releasing the C list.
+//
+// vet:borrow name
+func lookupSystemIPs(addrs [dynamic]IPAddr, only byte, wantCNAME bool, name string) ([dynamic]IPAddr, dnsmessage.Name) cant {
+	hints := addrinfo{family: runtime.AF_UNSPEC, socktype: runtime.SOCK_STREAM}
+	switch only {
+	case '4':
+		hints.family = runtime.AF_INET
+	case '6':
+		hints.family = runtime.AF_INET6
+	}
+	if wantCNAME {
+		hints.flags = aiCanonname
+	}
+	var result *addrinfo
+	status := getaddrinfo(c.String(name), nil, &hints, &result)
+	try darwinLookupStatus(status, name)
+	defer freeaddrinfo(result)
+	var cname dnsmessage.Name
+	for item := result; item != nil; item = item.next {
+		if wantCNAME && cname.Length == 0 && item.canonname != nil {
+			canonical := c.GoString(item.canonname)
+			if canonical != "" && !strings.HasSuffix(canonical, ".") {
+				canonical = strings.Concat(context.temp, canonical, ".")
+			}
+			cname, _ = dnsmessage.NewName(canonical)
+		}
+		if item.addr == nil || item.socktype != runtime.SOCK_STREAM {
+			continue
+		}
+		switch item.family {
+		case runtime.AF_INET:
+			sa := (*runtime.SockaddrInet4)(item.addr)
+			addrs = append(addrs, IPAddr{IP: IPv4(sa.Addr[0], sa.Addr[1], sa.Addr[2], sa.Addr[3])})
+		case runtime.AF_INET6:
+			sa := (*runtime.SockaddrInet6)(item.addr)
+			ip, _ := IPFromSlice(sa.Addr[:])
+			addrs = append(addrs, IPAddr{IP: ip, Zone: zoneName(sa.Scope)})
+		}
+	}
+	return addrs, cname
+}
+
+// darwinLookupStatus translates getaddrinfo errors without treating transient
+// system failures as missing names.
+//
+// vet:borrow name
+func darwinLookupStatus(status int32, name string) cant NoSuchHost, SystemLookup {
+	switch status {
+	case 0:
+	case eaiNodata, eaiNoname:
+		fail NoSuchHost("no such host", name: name)
+	default:
+		fail SystemLookup("system name lookup failed", name: name, code: status, reason: c.GoString(gaiStrerror(status)))
+	}
+}

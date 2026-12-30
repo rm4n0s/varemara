@@ -2,7 +2,7 @@
 # mutants.sh: how many changes of the code of a package of the compiler the tests
 # notice (SPEC §22.7).
 #
-#   scripts/mutants.sh <package> [-sample N] [-record] [-again] [-jobs N] [-memory GB] [-test COMMAND]
+#   scripts/mutants.sh <package> [-only PATTERN] [-sample N] [-record] [-again] [-jobs N] [-memory GB] [-test COMMAND]
 #
 # The package is internal/native (with the packages below it, but for the generators of
 # other processors than x86-64), internal/native/arm64
@@ -15,10 +15,13 @@
 # another processor those of internal/native too, and the programs natively for that
 # processor, in the emulator. A mutant is killed when one of them fails.
 #
-# -sample N takes every N-th change. -record writes the numbers and the floor into
-# docs/qualification/MUTATION.md. The verdicts are kept in <git dir>/mutants, so a run
-# that was stopped goes on where it was; -again runs those that are alive again, after
-# a test was written. The ones that are alive are listed in <package>.alive there.
+# -only takes the files with such a name (-only 'macho*.go') and -sample N every N-th
+# change, with the floor of the package. Neither goes with -record, which writes the
+# numbers and the floor of a whole package into docs/qualification/MUTATION.md. The
+# verdicts are kept in <git dir>/mutants, so a run that was stopped goes on where it
+# was; -again runs those that are alive again, after a test was written, and those whose tests
+# did not end in time, as on a machine with other work. The ones that
+# are alive are listed in <package>.alive there.
 #
 # -test runs another command in place of those tests, in the root of each copy of
 # the module: how much the validator alone notices is asked with
@@ -27,13 +30,21 @@
 # their own.
 #
 # -jobs says how many run at once (a quarter of the processors when it is left out),
-# each with -memory gigabytes at most (3; 0 for no limit, which a machine without
+# each with -memory gigabytes at most (3; 0 for no limit, which a Linux without
 # systemd-run needs). A whole package takes hours.
 #
 # The exit code is 1 when the share of the killed ones is below the floor of
 # MUTATION.md, 2 when the run could not be made, and 77 when systemd-run is missing or
 # cannot limit the memory, or the emulator is missing; the last line says so.
+#
+# On a system that is not Linux there is no -record, since the table is of runs on
+# Linux, and -memory is the limit of each process of a change and not of all of them.
+# internal/cgen needs -memory 0 there: some of its tests are built with the address
+# sanitizer, which takes terabytes of addresses. What the tests skip there they do not notice, so a
+# share can be below the floor. Where gcc is clang, internal/cgen is tested with clang.
 set -euo pipefail
+. "$(dirname "$0")/portable.sh"
+need go git timeout
 
 usage() {
 	sed -n '5s/^#  *//p' "$0" >&2
@@ -44,9 +55,9 @@ usage() {
 package=${1%/}
 shift
 flags=()
-jobs=$(($(nproc) / 4))
+jobs=$(($(processors) / 4))
 memory=3
-sample=
+part=
 command=
 while [ $# -gt 0 ]; do
 	case $1 in
@@ -54,12 +65,18 @@ while [ $# -gt 0 ]; do
 		flags+=("$1")
 		shift
 		;;
+	-only)
+		[ $# -ge 2 ] && [ -n "$2" ] || usage
+		flags+=("$1" "$2")
+		part=$part-only # with verdicts of its own
+		shift 2
+		;;
 	-sample | -jobs | -memory)
 		[ $# -ge 2 ] && [[ $2 =~ ^[0-9]+$ ]] || usage
 		case $1 in
 		-sample)
 			flags+=("$1" "$2")
-			sample=-sample # with verdicts of its own
+			part=$part-sample # as above
 			;;
 		-jobs) jobs=$2 ;;
 		-memory) memory=$2 ;;
@@ -75,7 +92,13 @@ while [ $# -gt 0 ]; do
 	esac
 done
 [ "$jobs" -gt 0 ] || jobs=1
-[ -z "$command" ] || [[ " ${flags[*]} " != *' -record '* ]] || usage
+if [[ " ${flags[*]-} " == *' -record '* ]]; then
+	[ -z "$command" ] || usage
+	if ! on_linux; then
+		echo "mutants.sh: the table of docs/qualification/MUTATION.md is of runs on Linux, and here some tests are skipped: no -record" >&2
+		exit 2
+	fi
+fi
 
 below=
 packages=() # what is changed, when that is not the package and what is below it
@@ -104,31 +127,53 @@ internal/cgen) quick=1 variants='gcc|gcc-strict|gcc-checked' ;;
 *) usage ;;
 esac
 
+if is_clang gcc; then variants=${variants//gcc/clang}; fi
 [ ${#packages[@]} -gt 0 ] || packages=("$package$below")
 
 cd "$(dirname "$0")/.."
-name=${package//\//-}$sample
+name=${package//\//-}$part
 table=(-table docs/qualification/MUTATION.md)
 if [ -n "$command" ]; then
-	name=$name-test-$(printf %s "$command" | sha256sum | cut -c1-8)
+	name=$name-test-$(printf %s "$command" | sha256 - | cut -c1-8)
 	table=()
 fi
 kept=$(git rev-parse --path-format=absolute --git-common-dir)/mutants
 mkdir -p "$kept"
 # On the disk, with a cache of Go's own: thousands of builds are not for the cache of
 # the user, and a test that is ended leaves its files.
-work=$(mktemp -d "$kept/work.XXXXXX")
-trap 'chmod -R u+w "$work" && rm -rf "$work"' EXIT
+# A run that SIGKILL ended leaves them, some 200 MB, with the number of its process in the
+# name. They are named and not removed: a test may still run in there.
+for old in "$kept"/work.*.*; do
+	pid=${old##*/work.} pid=${pid%%.*}
+	[ -d "$old" ] && ! ps -p "$pid" >/dev/null 2>&1 || continue
+	echo "mutants.sh: a run that was killed left $old: remove it when no test runs there" >&2
+done
+work=$(mktemp -d "$kept/work.$$.XXXXXX")
+at_exit 'chmod -R u+w "$work" && rm -rf "$work"'
 mkdir "$work/tmp" "$work/copies"
 
-programs=$(sed 's/\./\\./g' cmd/mutants/programs.txt | paste -sd '|')
+: >"$work/test.sh"
+if [ "$memory" -gt 0 ] && ! on_linux; then
+	if [ "$package" = internal/cgen ]; then
+		echo "mutants.sh: the address sanitizer in the tests of internal/cgen cannot run with a limit on memory here: -memory 0 runs without one" >&2
+		exit 2
+	fi
+	if ! has_memory_limit; then
+		echo "mutants.sh: this system does not hold a command to a limit on its memory: -memory 0 runs without one" >&2
+		exit 2
+	fi
+	memory_limit $((memory * 1024)) >"$work/test.sh"
+	memory=0 # the limit is in the script of the tests
+fi
+
+programs=$(sed 's/\./\\./g' cmd/mutants/programs.txt | paste -sd '|' -)
 if [ -n "$command" ]; then
-	printf '%s\n' "$command" >"$work/test.sh"
+	printf '%s\n' "$command" >>"$work/test.sh"
 elif [ "$package" = check ]; then
 	# With -short a test looks at a part of the changes that it makes, and check
 	# itself, which builds every test program, is left out. The tests beside the change
 	# run first: they notice most of them.
-	cat >"$work/test.sh" <<'X'
+	cat >>"$work/test.sh" <<'X'
 own=${MUTANT_FILE%/*}
 [ -z "$own" ] || go test -vet=off -short -failfast -count=1 -timeout 0 "./$own" || exit 1
 go test -vet=off -short -failfast -count=1 -timeout 0 $(go list ./check/... ./cmd/varecheck | grep -v -e '/check$' ${own:+-e "/$own\$"})
@@ -143,7 +188,7 @@ else
 		case $package in
 		internal/native) echo "go test -vet=off -count=1 -run '^TestListing\$' ./internal/native/amd64 &&" ;;
 		internal/native/*) echo "go test -vet=off -count=1 -run '^TestListing\$' ./$package &&" ;;
-		esac >"$work/test.sh"
+		esac >>"$work/test.sh"
 		echo "go test -vet=off -short -failfast -count=1 -timeout 0 $skip ./$package$below $also &&" >>"$work/test.sh"
 	fi
 	cat >>"$work/test.sh" <<X
@@ -161,11 +206,21 @@ if [ "$memory" -gt 0 ]; then
 fi
 
 go build -o "$work/mutants" ./cmd/mutants
+case $variants in
+native*)
+	go build -o "$work/varemara" ./cmd/varemara
+	has_native "$work/varemara" ||
+		echo "mutants.sh: no native backend for this machine: the test programs do not run, and the tests of the package alone notice a change" >&2
+	;;
+esac
 commit=$(git rev-parse --short=8 HEAD)
 [ -z "$(git status --porcelain -- "$package")" ] || commit="$commit and changes"
 code=0
-TMPDIR="$work/tmp" GOCACHE="$work/cache" "$work/mutants" -test "$test" -work "$work/copies" -jobs "$jobs" \
-	"${table[@]}" -commit "$commit" -log "$kept/$name.log" -alive "$kept/$name.alive" \
-	"${flags[@]}" "${packages[@]}" || code=$?
+# With a signal to the script alone cmd/mutants ends too, and what it runs. There is no limit (0).
+export TMPDIR="$work/tmp" GOCACHE="$work/cache"
+limited 0 "$work/mutants" -test "$test" -work "$work/copies" -jobs "$jobs" \
+	${table[@]+"${table[@]}"} -commit "$commit" -log "$kept/$name.log" -alive "$kept/$name.alive" \
+	${flags[@]+"${flags[@]}"} "${packages[@]}" || code=$?
 [ "$code" -eq 2 ] || echo "the ones that are alive: $kept/$name.alive" >&2
-exit "$code"
+[ "$code" -eq 0 ] || exit "$code"
+finish

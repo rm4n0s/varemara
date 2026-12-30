@@ -31,13 +31,25 @@ class Validation(unittest.TestCase):
         self.assertEqual(v.targets(["internal/native/riscv64/add.go"]), {"riscv64"})
         self.assertEqual(v.targets(["internal/lower/add.go"]), set(v.CROSS))
 
+    def test_library_floors(self):
+        groups = {("package", "std/time"): "std/time"}
+        files = {"std/time/time.vare": 1}
+        base = ["scripts/coverage-std.sh", "-root", "std/time"]
+        apple = ["-floor", "docs/qualification/coverage-floor-darwin-arm64.tsv"]
+        for target, extra in [("darwin\narm64", apple), ("darwin\namd64", []),
+                              ("linux\narm64", []), ("linux\namd64", [])]:
+            with self.subTest(target=target), patch.object(v, "graph", return_value={}), \
+                    patch.object(v, "inventory", return_value=groups):
+                jobs = v.plan("milestone", None, files, set(files), {"target": target + "\nother"}, "rev")
+                self.assertEqual([j.cmd for j in jobs if j.name == "coverage/std/time"], [base + extra])
+
     def test_scope(self):
         groups = {("package", n): n for n in ("std/time", "std/net/http")}
         files = {"std/time/time_test.vare": 1, "std/net/http/fs_test.vare": 1, "go.mod": 1}
 
         def keys(mode="milestone", tool="gcc", rev="r1"):
             with patch.object(v, "graph", return_value={}), patch.object(v, "inventory", return_value=groups), patch.object(v, "query", return_value=""):
-                return {j.name: j.key for j in v.plan(mode, None, files, set(files), tool, rev)}
+                return {j.name: j.key for j in v.plan(mode, None, files, set(files), {"target": tool}, rev)}
         before = keys()
         files["std/time/time_test.vare"] = 2
         after = keys()
@@ -77,6 +89,20 @@ class Validation(unittest.TestCase):
         self.assertEqual(parents, {names[1]: "pass"})
         self.assertEqual(results, {names[1]: {"native": ("pass", 0)}})
         self.assertEqual(active, ["package/std/net/clang"])
+
+    def test_host_smoke_queue(self):
+        groups = {("program", "3.4-hello"): "testdata/run/3.4-hello",
+                  ("package", "std/time"): "std/time", ("package", "std/a"): "std/a"}
+        for host, compiler, timer in [("darwin", ("clang", "clang-sanitize"), ("wasm", "clang")),
+                                      ("linux", ("native", "gcc", "clang", "gcc-sanitize"), ("wasm", "native"))]:
+            with self.subTest(host=host), patch.object(v, "graph", return_value={}), \
+                    patch.object(v, "inventory", return_value=groups), patch.object(v.sys, "platform", host):
+                jobs = v.plan("quick", None, {}, {"std/a/a_test.vare"}, {}, "rev")
+                suites = v.selections([j for j in jobs if j.group], {}, {})
+                self.assertEqual(suites["TestRun"]["Variants"], compiler)
+                pkg = suites["TestVaremaraTests"]
+                for name, expected in [("std/time", timer), ("std/a", compiler)]:
+                    self.assertEqual(pkg["Only"].get(name, pkg["Variants"]), expected)
 
     def test_worker_budget(self):
         for cpus, jobs, budget, expected in ((16, None, None, 8), (64, 16, None, 8),
@@ -213,6 +239,8 @@ class Validation(unittest.TestCase):
             with self.subTest(cc=cc):
                 d = self.root / cc
                 d.mkdir()
+                alias = self.root / (cc + "-link")
+                alias.symlink_to(d.resolve(), target_is_directory=True)
                 wrapper = d / cc
                 wrapper.symlink_to(v.HERE / "validate_cc.py")
                 cache = d / "objects"
@@ -220,7 +248,7 @@ class Validation(unittest.TestCase):
                 (d / "program.c").write_text('#include "value.h"\nint main(void){return VALUE;}\n')
                 for i, result in enumerate((0, 0, 7, 7)):
                     (d / "value.h").write_text("#define VALUE %d\n" % result)
-                    subprocess.run([wrapper, "-ffile-prefix-map="+str(d)+"=.", "-o", "exe", "./program.c"],
+                    subprocess.run([wrapper, "-ffile-prefix-map="+str(d.resolve() if i % 2 else alias)+"=.", "-o", "exe", "./program.c"],
                                    cwd=d, env=dict(os.environ, VAREMARA_TEST_OBJECTS=str(cache)), check=True)
                     self.assertEqual(subprocess.call([d/"exe"]), result)
                     self.assertEqual(len(list(cache.iterdir())), 1 if i < 2 else 2)

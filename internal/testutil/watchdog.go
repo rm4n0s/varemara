@@ -42,7 +42,8 @@ const pollEvery = time.Second
 // tell which from the exit code of timeout(1), so the report says which part it
 // was in and what the processes below cmd were doing at that moment: for a
 // program of tests the state, the system call and the stack of each thread (gdb
-// or eu-stack, whichever is installed), which names the test and the wait. The
+// or eu-stack, whichever is installed; watchdogmac.go has what a Mac says in
+// their place), which names the test and the wait. The
 // group of the processes is then killed. It returns the exit code, and "" or the
 // report; the error is that cmd cannot be started.
 func runWithin(cmd *exec.Cmd, buildLimit, runLimit time.Duration) (exit int, report string, err error) {
@@ -90,12 +91,12 @@ func runWithin(cmd *exec.Cmd, buildLimit, runLimit time.Duration) (exit int, rep
 	return timedOutExit, report, nil
 }
 
-// A process is what the harness reads about one in /proc.
+// A process is what the harness reads about one in /proc, or on a Mac asks ps
+// for.
 type process struct {
 	pid, ppid int
 	state     string
 	exe       string
-	args      []string
 }
 
 // childIDs reads the children of each thread, since any thread may
@@ -134,6 +135,9 @@ func childIDs(root int) ([]int, bool) {
 
 // processes reads process details only for potential descendants of root.
 func processes(root int) []process {
+	if onMac {
+		return macProcesses()
+	}
 	var ids []int
 	var ok bool
 	if root > 0 {
@@ -173,12 +177,38 @@ func processes(root int) []process {
 		p := process{pid: pid, ppid: ppid, state: fields[0]}
 		p.exe, _ = os.Readlink("/proc/" + name + "/exe")
 		if cmdline, err := os.ReadFile("/proc/" + name + "/cmdline"); err == nil {
-			p.args = strings.Split(strings.TrimRight(string(cmdline), "\x00"), "\x00")
-			p.exe = emulatedProgram(p.exe, p.args)
+			args := strings.Split(strings.TrimRight(string(cmdline), "\x00"), "\x00")
+			p.exe = emulatedProgram(p.exe, args)
 		}
 		list = append(list, p)
 	}
 	return list
+}
+
+// commandLine returns the arguments of pid with a space between them, and ""
+// when it is gone.
+func commandLine(pid int) string {
+	if onMac {
+		return strings.TrimSpace(ask("ps", "-wwo", "args=", "-p", strconv.Itoa(pid)))
+	}
+	line, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
+	if err != nil {
+		return ""
+	}
+	return strings.ReplaceAll(strings.TrimRight(string(line), "\x00"), "\x00", " ")
+}
+
+// machineLoad returns the load of the machine as the system says it, with the
+// end of the line, and "" when it does not.
+func machineLoad() string {
+	if onMac {
+		return ask("sysctl", "-n", "vm.loadavg")
+	}
+	load, err := os.ReadFile("/proc/loadavg")
+	if err != nil {
+		return ""
+	}
+	return string(load)
 }
 
 // emulatedProgram returns the program of tests that the process with the executable
@@ -237,8 +267,8 @@ func programDirs(root int) []string {
 func stuckReport(root int, limit time.Duration, what string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "varemara test was still %s after %v; the harness stopped it (QUESTIONS 570, 680).\n", what, limit)
-	if load, err := os.ReadFile("/proc/loadavg"); err == nil {
-		fmt.Fprintf(&b, "Load of the machine (1, 5, 15 minutes, running/all, last pid): %s", load)
+	if load := machineLoad(); load != "" {
+		fmt.Fprintf(&b, "Load of the machine (1, 5, 15 minutes, and on Linux running/all, last pid): %s", load)
 	}
 	b.WriteString("Processes at that moment:\n")
 	found := false
@@ -250,7 +280,7 @@ func stuckReport(root int, limit time.Duration, what string) string {
 			b.WriteString(stacks(p.pid))
 			continue
 		}
-		args := strings.Join(p.args, " ")
+		args := commandLine(p.pid)
 		if len(args) > 160 {
 			args = args[:160] + "..."
 		}
@@ -269,6 +299,9 @@ func stuckReport(root int, limit time.Duration, what string) string {
 // cpuTime says how much processor time pid has used and how long it has lived: a
 // run that is only slow has used much of it, one that waits for ever has used little.
 func cpuTime(pid int) string {
+	if onMac {
+		return macTimes(ask("ps", "-o", "utime=,time=,etime=", "-p", strconv.Itoa(pid)))
+	}
 	stat, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
 	if err != nil {
 		return "no times"
@@ -295,12 +328,21 @@ func cpuTime(pid int) string {
 			}
 		}
 	}
+	return timesText(user, system, lived)
+}
+
+// timesText is what cpuTime says: seconds of the processor, and the seconds
+// that the process has lived.
+func timesText(user, system float64, lived string) string {
 	return fmt.Sprintf("%.1f s of user time and %.1f s of system time in %s s", user, system, lived)
 }
 
 // threadStates counts the threads of pid by what they wait in: their state and the
 // system call of the kernel that they sleep in (wchan).
 func threadStates(pid int) string {
+	if onMac {
+		return macThreadStates(ask("ps", "-M", "-p", strconv.Itoa(pid)))
+	}
 	tasks, err := os.ReadDir(fmt.Sprintf("/proc/%d/task", pid))
 	if err != nil {
 		return ""
@@ -320,13 +362,19 @@ func threadStates(pid int) string {
 		wchan, _ := os.ReadFile(base + "wchan")
 		count[state+" "+string(wchan)]++
 	}
+	return statesText(len(tasks), count)
+}
+
+// statesText is what threadStates says: how many threads there are, and how many
+// of them are in each state.
+func statesText(threads int, count map[string]int) string {
 	keys := make([]string, 0, len(count))
 	for k := range count {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
 	var b strings.Builder
-	fmt.Fprintf(&b, "    %d threads\n", len(tasks))
+	fmt.Fprintf(&b, "    %d threads\n", threads)
 	for _, k := range keys {
 		fmt.Fprintf(&b, "    %5d  state and wait: %s\n", count[k], k)
 	}
@@ -342,16 +390,27 @@ var (
 // stacks are the same together, from gdb, or from eu-stack when gdb is not
 // installed; "" when neither is, or when none of them may attach.
 func stacks(pid int) string {
-	ctx, stop := context.WithTimeout(context.Background(), gdbTime)
+	limit := gdbTime
+	if onMac {
+		limit = sampleTime
+	}
+	ctx, stop := context.WithTimeout(context.Background(), limit)
 	defer stop()
 	var out []byte
 	var err error
 	switch {
+	case onMac && have("sample"):
+		if why := NoAttach(); why != "" {
+			return "    (the stacks could not be read: " + why + ")\n"
+		}
+		return macStacks(ctx, pid)
 	case have("gdb"):
 		out, err = exec.CommandContext(ctx, "gdb", "-p", strconv.Itoa(pid), "-batch",
 			"-ex", "set pagination off", "-ex", "thread apply all bt 40").CombinedOutput()
 	case have("eu-stack"):
 		out, err = exec.CommandContext(ctx, "eu-stack", "-p", strconv.Itoa(pid)).CombinedOutput()
+	case onMac:
+		return "    (sample is not installed: no stacks)\n"
 	default:
 		return "    (neither gdb nor eu-stack is installed: no stacks)\n"
 	}
@@ -383,6 +442,12 @@ func groupStacks(dump string) string {
 	} else {
 		blocks = strings.Split(dump, "\nTID ")
 	}
+	return groupBlocks(blocks)
+}
+
+// groupBlocks is groupStacks for a dump that is already one text for each
+// thread.
+func groupBlocks(blocks []string) string {
 	groups := map[string]int{}
 	for _, block := range blocks {
 		groups[strings.TrimSpace(block)]++

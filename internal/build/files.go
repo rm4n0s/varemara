@@ -105,7 +105,7 @@ func (t Target) list(entries []fs.DirEntry, tests bool) listing {
 				continue
 			}
 		}
-		if e.IsDir() || isSource && strings.HasSuffix(name, TestSuffix) && !tests {
+		if e.IsDir() || isHidden(name) || isSource && strings.HasSuffix(name, TestSuffix) && !tests {
 			continue
 		}
 		if isSource {

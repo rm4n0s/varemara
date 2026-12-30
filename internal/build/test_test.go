@@ -9,6 +9,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/source"
 	"github.com/rm4n0s/varemara/std"
 )
@@ -214,16 +215,21 @@ func TestBuildTests(t *testing.T) {
 		t.Fatal(err)
 	}
 	code = lineDirectives.ReplaceAll(code, nil)
+	prefix, save := symbolPrefix(targetOf("", "")), "_setjmp"
+	if targetOf("", "").System == "darwin" {
+		save = "setjmp" // std/runtime/os_libc_darwin.vare says why
+	}
 	for _, want := range []string{
-		"\nint32_t runtime_JumpSave(runtime_JumpBuf *buf) __asm__(\"_setjmp\") __attribute__((returns_twice));\n",
-		"\nvoid runtime_Jump(runtime_JumpBuf *buf, int32_t value) __asm__(\"longjmp\");\n",
+		"\nint32_t runtime_JumpSave(runtime_JumpBuf *buf) __asm__(\"" + prefix + save + "\") __attribute__((returns_twice));\n",
+		"\nvoid runtime_Jump(runtime_JumpBuf *buf, int32_t value) __asm__(\"" + prefix + "longjmp\");\n",
 		"\nvoid _8_1_fatal_TestFatal(vr_ctx *ctx, testing_T *t) {\n",
 	} {
 		if !strings.Contains(string(code), want) {
 			t.Errorf("the C has no %q", want)
 		}
 	}
-	out, err := exec.Command("timeout", "-k", "5", "60", bin, "-run", "TestFatalNoFormat").Output()
+	hosttest.NeedRuntime(t)
+	out, err := hosttest.Timed(t, 60, bin, "-run", "TestFatalNoFormat").Output()
 	exit, isExit := err.(*exec.ExitError)
 	if !isExit || exit.ExitCode() != 1 {
 		t.Errorf("the tests end with %v, want the exit code 1", err)
@@ -231,6 +237,27 @@ func TestBuildTests(t *testing.T) {
 	want := "--- FAIL: TestFatalNoFormat (0.00s)\n    parse_test.vare:48: Fatal ends the test too: 3 true\nFAIL\nFAIL\t8.1-fatal\n"
 	if string(out) != want {
 		t.Errorf("output:\n%swant:\n%s", out, want)
+	}
+}
+
+// TestSymbolPrefix: only a program for macOS has something in front of its names
+// of C; one for no system is an ELF file, whatever machine built it.
+func TestSymbolPrefix(t *testing.T) {
+	for _, tt := range []struct{ target, host, want string }{
+		{"", "linux", ""},
+		{"linux/amd64", "linux", ""},
+		{TargetFreestanding, "linux", ""},
+		{"", "darwin", "_"},
+		{"darwin/arm64", "darwin", "_"},
+		{TargetFreestanding, "darwin", ""},
+	} {
+		target := tt.target
+		if target == "" {
+			target = tt.host + "/arm64"
+		}
+		if got := symbolPrefix(targetOf(target, "")); got != tt.want {
+			t.Errorf("symbolPrefix(%q, %q) = %q, want %q", tt.target, tt.host, got, tt.want)
+		}
 	}
 }
 
@@ -411,8 +438,14 @@ func TestTestProgramsOfTheLibraryCheck(t *testing.T) {
 	if len(dirs) < 100 {
 		t.Fatalf("%d directories with tests in the library and the examples, want many more", len(dirs))
 	}
+	// One after the other they take minutes under the race detector, and each has
+	// its share of the memory, so a few are checked at the same time.
+	slots := make(chan struct{}, 3)
 	for _, dir := range dirs {
 		t.Run(filepath.ToSlash(strings.TrimPrefix(dir, "../../")), func(t *testing.T) {
+			t.Parallel()
+			slots <- struct{}{}
+			defer func() { <-slots }()
 			set := source.NewSet()
 			var diags source.Diagnostics
 			if _, err := (&Config{}).LoadTest(dir, set, &diags); err != nil {
@@ -422,5 +455,25 @@ func TestTestProgramsOfTheLibraryCheck(t *testing.T) {
 				t.Fatalf("the program of the tests does not check:\n%s", diagnostics(t, set, &diags))
 			}
 		})
+	}
+}
+
+// TestSystemPackagesOfTargets checks the platform files used by os, net and vare/load
+// without requiring a linker or a runner for the other system.
+func TestSystemPackagesOfTargets(t *testing.T) {
+	for _, target := range []string{nativeTarget, crossTarget, riscvTarget, "darwin/arm64", "darwin/amd64", windowsTarget, TargetWasi, TargetPage} {
+		for _, pkg := range []string{"os", "net", "vare/load"} {
+			t.Run(target+"/"+pkg, func(t *testing.T) {
+				set := source.NewSet()
+				var diags source.Diagnostics
+				cfg := Config{Target: target}
+				if _, err := cfg.LoadTest("../../std/"+pkg, set, &diags); err != nil {
+					t.Fatal(err)
+				}
+				if diags.Len() != 0 {
+					t.Fatal(diagnostics(t, set, &diags))
+				}
+			})
+		}
 	}
 }

@@ -337,15 +337,13 @@ func run(t *testing.T, text string, input []byte) (out []byte, file *elf.File, e
 	if runtime.GOARCH != "amd64" || runtime.GOOS != "linux" {
 		t.Skip("the model is tested on linux/amd64 alone: it was not tested against a processor here")
 	}
-	testbuild.NeedTools(t, "as", "ld")
+	testbuild.NeedTools(t, "ld")
 	dir := t.TempDir()
 	in, object, program := filepath.Join(dir, "in.s"), filepath.Join(dir, "in.o"), filepath.Join(dir, "in")
 	if err := os.WriteFile(in, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if msg, err := exec.Command("as", "--64", "-o", object, in).CombinedOutput(); err != nil {
-		t.Fatalf("as: %v\n%s", err, msg)
-	}
+	testbuild.Assemble(t, object, in)
 	if msg, err := exec.Command("ld", "-z", "noexecstack", "-o", program, object).CombinedOutput(); err != nil {
 		t.Fatalf("ld: %v\n%s", err, msg)
 	}

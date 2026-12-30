@@ -68,6 +68,15 @@ func isCName(s string) bool {
 	return s != ""
 }
 
+// isLinkName reports whether s is the name of a function that a system has for
+// the linker alone: a name of C with a "$" in it, which does not stand first.
+// The headers of macOS give some functions such a name (SPEC §14.1).
+//
+// vet:borrow s
+func isLinkName(s string) bool {
+	return !strings.HasPrefix(s, "$") && isCName(strings.ReplaceAll(s, "$", "_", context.temp))
+}
+
 // packageDirectives looks at the directives above the package clauses of
 // the files. "//vare:nostep" (SPEC §4.5, P30) makes every function of the
 // package no step of a route: it is for the packages of the standard
@@ -110,9 +119,103 @@ func (check *Checker) externDecl(obj *Func, fdecl *ast.FuncDecl, sig *Signature,
 		check.errorf(fdecl.Name.Pos(), "the //vare:extern function %s cannot fail: the function that calls it turns what C reports into fail (SPEC §14.1)", obj.name)
 	}
 	if sig.variadic {
-		check.errorf(fdecl.Name.Pos(), "the //vare:extern function %s has a ... parameter: a C function with a variable number of arguments cannot be called (SPEC §14.1)", obj.name)
+		check.errorf(fdecl.Name.Pos(), "the //vare:extern function %s has a ... parameter, which is a slice here: declare the arguments that a call gives, and //vare:variadic <n> (SPEC §14.1)", obj.name)
 	}
 	check.cSignature(obj, fdecl, sig, "extern")
+	check.variadicDecl(obj, fdecl, sig)
+}
+
+// variadicDecl checks "//vare:variadic <n>" above the declaration of obj, a
+// function of C (SPEC §14.1): the "..." of the C function begins behind its
+// first n parameters. C has a parameter before every "...", and passes no
+// number behind it that is smaller than an int, and no float: it makes an int
+// or a double of them, so the declaration has the type that C passes.
+//
+// vet:borrow obj
+// vet:borrow fdecl
+// vet:borrow sig
+func (check *Checker) variadicDecl(obj *Func, fdecl *ast.FuncDecl, sig *Signature) {
+	dir := directive(fdecl.Directives, "variadic")
+	if dir == nil {
+		return
+	}
+	at := fdecl.Name.Pos()
+	for _, d := range fdecl.Directives {
+		if d.Name == "variadic" && d != dir {
+			check.errorf(at, "the function %s has //vare:variadic twice", obj.name)
+			break
+		}
+	}
+	if sig.params.Len() == 0 {
+		check.errorf(at, "the function %s has //vare:variadic and no parameter: a function of C has one before its ...", obj.name)
+		return
+	}
+	n, ok := smallNumber(dir.Args)
+	if !ok || n < 1 || n > sig.params.Len() {
+		check.errorf(at, "//vare:variadic takes the number of the parameters before the ... of the C function, 1 to %d here (found %q)", sig.params.Len(), dir.Args)
+		return
+	}
+	obj.variadic = n
+	if sig.variadic {
+		return // reported by externDecl
+	}
+	for _, v := range sig.params.vars[n:] {
+		b, isBasic := v.typ.Underlying().(*Basic)
+		if !isBasic {
+			continue
+		}
+		switch b.kind {
+		case Int8, Int16, Uint8, Uint16:
+			check.errorf(v.pos, "a parameter behind the ... of the C function %s has the type %s: C passes an int there, so declare it as int32", obj.name, v.typ)
+		case Float32:
+			check.errorf(v.pos, "a parameter behind the ... of the C function %s has the type %s: C passes a double there, so declare it as float64", obj.name, v.typ)
+		}
+	}
+}
+
+// sameVariadic reports the functions of the package that are declared with the
+// name of one function of C and differ about its "..." (SPEC §14.1): it begins
+// at one place in C, so one of the two would be called wrongly where a system
+// passes what is behind it elsewhere. In a package with //vare:include the
+// header says where it is, and a declaration may say nothing.
+func (check *Checker) sameVariadic() {
+	said := make(map[string]*Func, context.temp) // by the name in C, the first declaration that says where the "..." is
+	for _, obj := range check.objList {
+		if f, ok := obj.(*Func); ok && f.variadic > 0 && said[f.extern] == nil {
+			said[f.extern] = f
+		}
+	}
+	for _, obj := range check.objList {
+		f, ok := obj.(*Func)
+		if !ok || f.extern == "" {
+			continue
+		}
+		first := said[f.extern]
+		if first == nil || f.variadic == first.variadic {
+			continue
+		}
+		if f.variadic > 0 {
+			check.errorf(f.pos, "the C function %s has its ... behind %d of the parameters of %s, and behind %d of those of %s: it begins at one place", f.extern, first.variadic, first.name, f.variadic, f.name)
+		} else if len(check.pkg.includes) == 0 && directive(check.objMap[obj].directives, "variadic") == nil {
+			check.errorf(f.pos, "the function %s needs //vare:variadic %d: %s says so of the C function %s", f.name, first.variadic, first.name, f.extern)
+		}
+	}
+}
+
+// smallNumber reads a whole number of at most three digits, and reports
+// whether s is one, written without a sign and without a zero in front.
+func smallNumber(s string) (int, bool) {
+	if s == "" || len(s) > 3 || s[0] == '0' && len(s) > 1 {
+		return 0, false
+	}
+	n := 0
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return 0, false
+		}
+		n = n*10 + int(s[i]-'0')
+	}
+	return n, true
 }
 
 // importedDecl checks the declaration of obj, a function with the directive
@@ -212,7 +315,7 @@ func (check *Checker) cName(obj *Func, fdecl *ast.FuncDecl, dir *ast.Directive) 
 	switch words := strings.Fields(dir.Args, context.temp); {
 	case len(words) > 1:
 		check.errorf(at, "//vare:%s takes one name, the name of the function in C; found %d", dir.Name, len(words))
-	case len(words) == 1 && !isCName(words[0]):
+	case len(words) == 1 && !isCName(words[0]) && (dir.Name != "extern" || !isLinkName(words[0])):
 		check.errorf(at, "//vare:%s %s: %s is not a name of C", dir.Name, words[0], words[0])
 	case len(words) == 1:
 		return words[0]

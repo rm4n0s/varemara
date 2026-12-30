@@ -82,7 +82,7 @@ func rootOpenDir(w *rootWalk, parent int, name string) (fd int, code int) {
 	fd, code = rootOpen(parent, name, runtime.O_NOFOLLOW|runtime.O_CLOEXEC|runtime.O_DIRECTORY, 0)
 	if isNoFollowErr(code) || code == runtime.ENOTDIR {
 		code = checkSymlink(w, parent, name, code)
-	} else if code == runtime.EOPNOTSUPP {
+	} else if code == runtime.ENOTSUP || code == runtime.EOPNOTSUPP {
 		// ENOTSUP and EOPNOTSUPP are often, but not always, the same errno.
 		// Translate both to ENOTDIR, since this indicates a non-terminal
 		// path component was not a directory.

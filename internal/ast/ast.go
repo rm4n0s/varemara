@@ -66,7 +66,7 @@ func (g *CommentGroup) End() source.Pos { return g.List[len(g.List)-1].End() }
 // "//vare:export name" or "//vare:include <sqlite3.h>".
 type Directive struct {
 	Slash source.Pos // position of the "/" that starts the comment
-	Name  string     // "export", "extern", "import", "link", "include", "packed", "nostep"; may be empty or unknown
+	Name  string     // "export", "extern", "variadic", "import", "link", "include", "packed", "nostep"; may be empty or unknown
 	Args  string     // what follows the name, without surrounding white space
 	Text  string     // the comment as written
 }

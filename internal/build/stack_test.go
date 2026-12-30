@@ -64,7 +64,7 @@ func TestStackOfTheStart(t *testing.T) {
 				t.Fatalf("%d files start a program or a thread, want 3", starts)
 			}
 
-			opts := Options{Target: "linux/" + processor, Backend: BackendNative, Stack: true, Loader: Config{Layer: LayerSys}}
+			opts := Options{Target: "linux/" + processor, Backend: BackendNative, Stack: true, Loader: Config{Target: "linux/" + processor, Layer: LayerSys}}
 			res := &Result{Set: source.NewSet(), Diags: &source.Diagnostics{}}
 			pkgs, err := loadFor(opts, "../../testdata/run/31.5-stack", res)
 			if err != nil || res.Diags.Len() > 0 {

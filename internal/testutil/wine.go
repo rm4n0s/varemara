@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -126,6 +127,10 @@ const wineStderrVar = "VAREMARA_WINE_STDERR"
 // wrote. On a machine without a C compiler there are no such variables, and the log says so.
 func separateWine(t testing.TB) []string {
 	t.Helper()
+	if runtime.GOOS != "linux" {
+		t.Log("separating Wine output requires Linux LD_PRELOAD and /proc/self/cmdline")
+		return nil
+	}
 	dir := t.TempDir()
 	source, library, files := filepath.Join(dir, "winestderr.c"), filepath.Join(dir, "winestderr.so"), filepath.Join(dir, "stderr")
 	if err := os.WriteFile(source, []byte(wineStderr), 0o600); err != nil {

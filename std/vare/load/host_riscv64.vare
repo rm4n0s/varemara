@@ -1,5 +1,3 @@
 package load
 
-// hostTarget is the machine of the compiler, as -target names it: that of the tool, which the
-// native backend builds for it.
-const hostTarget = "linux/riscv64"
+const hostProcessor = "riscv64"

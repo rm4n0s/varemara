@@ -28,7 +28,8 @@
 # below it, asm, obj) that reach it, and the share rounded down for the others
 # and for a package of P47 below 90 (rule 7 of M27 to M33: the entry and
 # docs/QUESTIONS.md say so). A floor only goes up: a floor of FILE above what
-# was measured stays.
+# was measured stays. On a system that is not Linux it needs -floor: the floors
+# of the repository are of the tests on Linux, and some are skipped elsewhere.
 #
 # -counters DIR keeps the counters in DIR, which must be empty or not exist,
 # with the output of go test in DIR/test.txt; -from DIR runs no test and adds
@@ -42,9 +43,11 @@
 # that is wrong).
 set -u
 usage() { sed -n '5p' "$0" | sed 's/^# *//' >&2; exit 2; }
+. "$(dirname "$0")/portable.sh"
+need git go
 root=$(git rev-parse --show-toplevel) || exit 2
 module=$root
-floor=$root/docs/qualification/coverage-floor.tsv
+floor=
 write=0
 counters=""
 from=""
@@ -62,6 +65,13 @@ while [ $# -gt 0 ]; do
 done
 [ -z "$counters" ] || [ -z "$from" ] || usage
 [ -z "$json" ] || [ -z "$from" ] || usage
+if [ $write = 1 ] && [ -z "$floor" ] && ! on_linux; then
+	echo "coverage.sh: the floors of the repository are of the tests on Linux, and here some are skipped: give -floor FILE for others" >&2
+	exit 2
+fi
+linux_floors=
+[ -n "$floor" ] || on_linux || linux_floors=1
+floor=${floor:-$root/docs/qualification/coverage-floor.tsv}
 abs() { case $1 in /*) printf '%s\n' "$1" ;; *) printf '%s/%s\n' "$PWD" "$1" ;; esac; }
 floor=$(abs "$floor")
 [ -z "$counters" ] || counters=$(abs "$counters")
@@ -77,6 +87,8 @@ trap 'rm -rf "$work"' EXIT
 if [ -n "$from" ]; then
 	dir=$from
 	[ -d "$dir" ] || { echo "coverage.sh: no directory $dir" >&2; exit 2; }
+	# Without a counter every package would have a share of 0.
+	[ -n "$(find "$dir" -name 'covmeta.*' -print | head -n 1)" ] || { echo "coverage.sh: no counters in $dir" >&2; exit 2; }
 else
 	dir=${counters:-$work/counters}
 	mkdir -p "$dir" || exit 2
@@ -183,4 +195,8 @@ while IFS=$'\t' read -r p s; do
 	fi
 	printf '%-40s %6s%% %6s%s\n' "$p" "$s" "${f:--}" "$note"
 done < "$work/shares.tsv"
+# The last line is the one that evidence.sh takes for its summary.
+if [ $code = 1 ] && [ -n "$linux_floors" ]; then
+	echo "a package is below a floor or has none, and the floors are of the tests on Linux: on this machine that alone is no mistake (-floor FILE compares with others)"
+fi
 exit $code

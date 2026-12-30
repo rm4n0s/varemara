@@ -11,10 +11,7 @@
 package os
 
 import (
-	"internal/filepathlite"
-	"mem"
 	"runtime"
-	"strings"
 )
 
 // What this package has in another way for Windows (file_windows.vare).
@@ -176,68 +173,6 @@ func TempDir() string {
 	return dir
 }
 
-// UserCacheDir returns the default root directory to use for user-specific
-// cached data. Users should create their own application-specific subdirectory
-// within this one and use that.
-//
-// On Unix systems, it returns $XDG_CACHE_HOME as specified by
-// https://specifications.freedesktop.org/basedir-spec/basedir-spec-latest.html if
-// non-empty, else $HOME/.cache.
-//
-// If the location cannot be determined (for example, $HOME is not defined) it
-// fails with NotDefined, and with Relative, whose metadata is "path", when the
-// path in $XDG_CACHE_HOME is relative.
-//
-// Allocates: the string is new memory of a, which the caller frees with
-// strings.Free(dir, a).
-//
-// vet:result 1 own
-func UserCacheDir(a mem.Allocator = context.allocator) string cant NotDefined, Relative {
-	dir := Getenv("XDG_CACHE_HOME")
-	if dir == "" {
-		dir = Getenv("HOME")
-		if dir == "" {
-			fail NotDefined("neither $XDG_CACHE_HOME nor $HOME are defined")
-		}
-		return strings.Concat(a, dir, "/.cache")
-	}
-	if !filepathlite.IsAbs(dir) {
-		fail Relative("path in $XDG_CACHE_HOME is relative", path: dir)
-	}
-	return strings.Clone(dir, a)
-}
-
-// UserConfigDir returns the default root directory to use for user-specific
-// configuration data. Users should create their own application-specific
-// subdirectory within this one and use that.
-//
-// On Unix systems, it returns $XDG_CONFIG_HOME as specified by
-// https://specifications.freedesktop.org/basedir-spec/basedir-spec-latest.html if
-// non-empty, else $HOME/.config.
-//
-// If the location cannot be determined (for example, $HOME is not defined) it
-// fails with NotDefined, and with Relative, whose metadata is "path", when the
-// path in $XDG_CONFIG_HOME is relative.
-//
-// Allocates: the string is new memory of a, which the caller frees with
-// strings.Free(dir, a).
-//
-// vet:result 1 own
-func UserConfigDir(a mem.Allocator = context.allocator) string cant NotDefined, Relative {
-	dir := Getenv("XDG_CONFIG_HOME")
-	if dir == "" {
-		dir = Getenv("HOME")
-		if dir == "" {
-			fail NotDefined("neither $XDG_CONFIG_HOME nor $HOME are defined")
-		}
-		return strings.Concat(a, dir, "/.config")
-	}
-	if !filepathlite.IsAbs(dir) {
-		fail Relative("path in $XDG_CONFIG_HOME is relative", path: dir)
-	}
-	return strings.Clone(dir, a)
-}
-
 // UserHomeDir returns the current user's home directory.
 //
 // On Unix, including macOS, it returns the $HOME environment variable, as a
@@ -264,3 +199,6 @@ func rootCleanPath(s string, prefix, suffix []string) (string, int) { panic("unr
 //
 // vet:borrow st
 func isDirectoryLink(st *runtime.FileStat) bool { return false }
+
+// The access needed to remove a child through its parent directory.
+const parentOpenFlag = runtime.O_RDONLY

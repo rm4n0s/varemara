@@ -10,6 +10,16 @@ import sys
 import tempfile
 
 
+def maps_workdir(flag):
+    # On macOS a temporary directory under /var may have a physical path
+    # under /private/var. The driver passes the name it used to create it.
+    prefix = "-ffile-prefix-map="
+    if not flag.startswith(prefix) or not flag.endswith("=."):
+        return False
+    path = flag[len(prefix):-2]
+    return os.path.isabs(path) and os.path.realpath(path) == os.getcwd()
+
+
 def cache_object(cc, flags, src, dest, cache):
     # Preprocess on every lookup so even system headers, macro expansions and
     # compiler builtins participate. Compile the original file on a miss.
@@ -17,8 +27,7 @@ def cache_object(cc, flags, src, dest, cache):
                          stderr=subprocess.PIPE)
     if pre.returncode or pre.stderr:
         return False
-    mapped = [arg.replace(os.getcwd(), ".") if arg.startswith("-ffile-prefix-map=")
-              else arg for arg in flags]
+    mapped = ["-ffile-prefix-map=.=." if maps_workdir(arg) else arg for arg in flags]
     key = hashlib.sha256(json.dumps([cc, mapped, src]).encode())
     key.update(Path(src).read_bytes())
     key.update(pre.stdout)
@@ -50,7 +59,7 @@ def main():
         generated = {"./program.c", "./threads.c", "./crypto.c"}
         if (all(x in generated or x.endswith(".o") or x.startswith(("-l", "-L"))
                 for x in inputs) and all(f.startswith("-") for f in flags)
-                and any(f == "-ffile-prefix-map=" + os.getcwd() + "=." for f in flags)):
+                and any(maps_workdir(f) for f in flags)):
             cache = Path(os.environ["VAREMARA_TEST_OBJECTS"])
             with tempfile.TemporaryDirectory(dir=".") as tmp:
                 for i, src in enumerate(inputs):

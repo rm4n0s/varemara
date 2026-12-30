@@ -216,6 +216,9 @@ func (check *Checker) genericReceiver(obj *Func, d *declInfo) bool {
 		check.errorf(fdecl.Name.Pos(), "missing function body")
 		return true
 	}
+	if directive(fdecl.Directives, "variadic") != nil {
+		check.errorf(fdecl.Name.Pos(), "//vare:variadic is for a function without type parameters: a function of C has one type")
+	}
 	if fdecl.Name.Name == "_" {
 		return true
 	}

@@ -214,6 +214,7 @@ type Func struct {
 	extern   string     // its name in C when it is declared with //vare:extern, else ""
 	module   string     // the module or the library that it comes from when it is declared with //vare:import, else ""
 	export   string     // its name in C when it is declared with //vare:export, else ""
+	variadic int        // with //vare:variadic: how many parameters stand before the "..." of the C function, else 0
 	caller   bool       // it is declared with //vare:caller: a call by its name notes where it stands
 	startup  bool       // it is declared with //vare:startup: it runs while the program starts
 	handler  bool       // it is declared with //vare:panic: the runtime calls it for a panic
@@ -255,6 +256,11 @@ func (f *Func) Signature() *Signature {
 // //vare:extern (SPEC §14.1), the name in its module of one that is declared
 // with //vare:import (SPEC §14.6), and "" for any other function.
 func (f *Func) Extern() string { return f.extern }
+
+// Variadic returns how many parameters stand before the "..." of a function
+// of C that is declared with //vare:variadic (SPEC §14.1), and 0 for any
+// other function.
+func (f *Func) Variadic() int { return f.variadic }
 
 // Module returns the module or the library of the system that a function
 // comes from which is declared with //vare:import (SPEC §14.6), and "" for any

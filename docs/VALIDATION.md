@@ -20,7 +20,7 @@ randomized campaigns, even when split across workers. Check `-status` before
 
 | Mode | Work |
 | --- | --- |
-| `-quick` | Go formatting, `varemara fmt -l` for changed Varemara files, vet, lint, build, scheduler tests, changed Go packages or tests, harness checks, a check that each Go package under `cmd`, `internal` and `check` has a statement coverage floor, a comparison of declared tests with the open requirements list, changed fixtures and two smoke tests. The hello program uses native, GCC, Clang and GCC sanitizers. The time package also exercises WASI when available. |
+| `-quick` | Go formatting, `varemara fmt -l` for changed Varemara files, vet, lint, build, scheduler tests, changed Go packages or tests, harness checks, a check that each Go package under `cmd`, `internal` and `check` has a statement coverage floor, a comparison of declared tests with the open requirements list, changed fixtures and two smoke tests. The hello program uses native, GCC, Clang and GCC sanitizers. On macOS, the host smoke tests use Apple clang and the hello program also runs with sanitizers. The time package also exercises WASI when available. |
 | `-affected` | Follow Go imports including tests in reverse, run changed fixtures through their complete matrix and broaden to all fixtures when a shared input changes. Preview the selection before running it. |
 | `-milestone` | All Go packages with the race detector, the host program and package matrix including both C compilers, optimized builds and sanitizers, changed targets, changed Go and standard library coverage and sampled mutations. Shared changes select all targets. |
 | `-release` | Fresh complete race suite split into packages and matrix groups, all available targets, coverage and trace, full mutations and the other full evidence checks. Only explicit continuation can reuse a result on this exact commit. |
@@ -32,6 +32,12 @@ The quick formatting check uses the same directories as `TestFmtOfTheRepository`
 It checks changed `.vare` files in `std`, `tools`, `examples`, `testdata/run` and
 `testdata/vtest`. Diagnostic fixtures under `testdata/errors` can intentionally
 contain invalid syntax.
+
+On darwin/arm64 the milestone compares standard library coverage with
+`docs/qualification/coverage-floor-darwin-arm64.tsv`. The library selects
+different files, system calls and SIMD implementations by target. The
+default comparison in `scripts/coverage-std.sh` still uses the Linux
+measurements. Both comparisons fail on a missing or missed floor.
 
 Use `-plan` to print the commands and selection without running tests.
 Development compares with HEAD by default. For committed changes use `-base <commit>`.
@@ -65,7 +71,10 @@ Each matrix group additionally depends on its own fixtures. Changes to ordinary
 sources conservatively invalidate all groups. Editing only a package's tests
 leaves unrelated packages reusable. The runner never treats an old hand-written
 log, a failed check or an availability skip as evidence of executing a variant.
-Review skips and missing tools before tagging. A pass has the scope of its mode.
+On macOS, `build-linux-amd64` compares the bytes produced by the explicit
+Linux target and a compiler told it runs on Linux. For a program with C files
+it compares object files. A separate skip for `host` or a run variant means
+that program did not execute there. Review skips and missing tools before tagging. A pass has the scope of its mode.
 Qualification still requires the step-specific proofs and checks in the implementation guide.
 
 Each Go invocation uses `-race -count=1` and an outer timeout. A test has its

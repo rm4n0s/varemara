@@ -196,6 +196,15 @@ func (p *parser) declaration() {
 			p.definition(proto)
 			return
 		}
+		if p.has("__asm__") {
+			p.want("(")
+			if t := p.next(); t.kind != stringToken || t.text == "" {
+				p.set(errors.New(TagNotInSubset, "expected a string", "line", t.line, "found", t.text))
+			} else {
+				proto.link = t.text
+			}
+			p.want(")")
+		}
 		p.want(";")
 		p.come(prototypePhase)
 		p.f.prototypes = append(p.f.prototypes, &proto)

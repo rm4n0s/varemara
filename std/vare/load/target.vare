@@ -26,8 +26,8 @@ const systemFree = "freestanding"
 // A Target is what a program is built for (SPEC §23.1): the words of -target, and the layer to
 // the system that the build has.
 type Target struct {
-	System    string // "linux", "android", "ios-simulator", or "freestanding" for none
-	Processor string // "amd64", "arm64" or "riscv64"
+	System    string // "linux", "android", "darwin", "ios", "ios-simulator", or "freestanding"
+	Processor string // "amd64", "arm64" "riscv64" or "wasm32"
 	Layer     string // LayerLibc, LayerSys or LayerFreestanding
 
 	Tags []string // the words of -tags, which are true in the lines //vare:build (SPEC §24.4)
@@ -93,6 +93,9 @@ func ParseTarget(name string) Target cant UnknownTarget {
 	}
 	return targetOf(name, "")
 }
+
+// hostTarget is the default target of a tool built for the host.
+const hostTarget = hostSystem + "/" + hostProcessor
 
 // targetOf returns the target with the name given, which is known, and the layer given: the C
 // library's for "", and the program's own for a target without a system.

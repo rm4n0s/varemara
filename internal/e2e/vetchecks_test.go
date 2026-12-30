@@ -26,17 +26,17 @@ func TestVetChecksSanitized(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the tests of the checks with the sanitizers")
 	}
-	if _, err := exec.LookPath("gcc"); err != nil {
-		t.Skip("gcc is not installed")
-	}
+	cc := testutil.AnyCC(t)
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	dir := filepath.Join("..", "..", "tools", "vet", "checks")
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
 	cache := t.TempDir() // the three runs build the package once
 	for _, name := range []string{"TestDoublefree", "TestUseafterfree", "TestBranchMemory"} {
-		cmd := exec.CommandContext(ctx, compiler, "test", "-backend", "c", "-cc", "gcc", "-sanitize", "-run", name, "-v", dir)
-		cmd.Env = append(os.Environ(), "XDG_CACHE_HOME="+cache, "ASAN_OPTIONS=detect_leaks=1")
+		cmd := exec.CommandContext(ctx, compiler, "test", "-backend", "c", "-cc", cc, "-sanitize", "-run", name, "-v", dir)
+		cmd.WaitDelay = 5 * time.Second // the program of the tests has the output too
+		cmd.Env = append(os.Environ(), "XDG_CACHE_HOME="+cache, testutil.AsanLeaks())
 		var out, errOut bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &errOut
 		if err := cmd.Run(); err != nil {

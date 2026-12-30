@@ -11,10 +11,12 @@ import (
 	"compress/gzip"
 	"fmt"
 	"io"
+	"runtime"
 	"runtime/pprof"
 	"sync/atomic"
 	"strings"
 	"thread"
+	"time"
 )
 
 // work is a function with a tree of calls, so that it has frames of its own
@@ -26,14 +28,21 @@ func work(n int) int {
 	return work(n-1) + work(n-2)
 }
 
-// spin does an amount of work, not a time of it: however busy the machine is, the
-// thread that calls it uses the processor for many ticks of the profile.
+// spin uses enough thread CPU time for multiple profile ticks, even when the
+// optimizer makes each call to work faster. Read the thread clock about once
+// per millisecond of wall time to keep the samples focused on work.
 func spin() int {
 	sum := 0
-	for range 40 {
-		sum += work(27)
+	start, next := runtime.ThreadTime(), runtime.Nanotime()
+	for {
+		sum += work(24 + (sum & 3))
+		if now := runtime.Nanotime(); now >= next {
+			if time.Duration(runtime.ThreadTime()-start) >= 200*time.Millisecond {
+				return sum
+			}
+			next = now + int64(time.Millisecond)
+		}
 	}
-	return sum
 }
 
 var sink int64

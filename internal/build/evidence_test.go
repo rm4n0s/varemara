@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/rm4n0s/varemara/internal/ast"
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/source"
 )
 
@@ -37,6 +38,9 @@ func TestCacheEvidence(t *testing.T) {
 		}
 		if res.Cached != wantCached {
 			t.Errorf("%s: from the cache %v, want %v", name, res.Cached, wantCached)
+		}
+		if !hosttest.RunsLinuxAMD64() {
+			return "", ""
 		}
 		file := filepath.Join(t.TempDir(), "fd3")
 		f, err := os.Create(file)
@@ -74,6 +78,9 @@ func TestCacheEvidence(t *testing.T) {
 	var reports []string
 	for _, s := range steps {
 		report, stream := run(s.name, s.ev, s.wantCached)
+		if !hosttest.RunsLinuxAMD64() {
+			continue
+		}
 		reports = append(reports, report)
 		switch {
 		case s.ev == nil && stream != "":
@@ -92,6 +99,7 @@ func TestCacheEvidence(t *testing.T) {
 	if entryName(Options{Test: true}, "app", id) == entryName(Options{Test: true, Loader: Config{Evidence: ev}}, "app", id) {
 		t.Error("the test with evidence has the entry of the test without it")
 	}
+	hosttest.LinuxAMD64(t, "the program, which was built and not run,")
 }
 
 // TestEvidenceMain: the call of testing.SetEvidence stands first in main, with the limit, the line build and the line source, whose digest is that of the

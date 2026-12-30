@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/testutil"
 )
 
@@ -15,6 +16,7 @@ import (
 // covers: VR-2247
 func TestDevToolDump(t *testing.T) {
 	compiler := testutil.BuildCompiler(t)
+	hosttest.SetOpenCC(t) // the program is built and not run
 	env := testutil.CompilerEnv(compiler)
 
 	var program string

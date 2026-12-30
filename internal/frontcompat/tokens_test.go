@@ -136,9 +136,11 @@ func firstDifference(a, b []byte) string {
 
 // buildDump builds the program tools/internal/dump with the compiler and
 // returns its path: "varemara dev tool dump" writes it, and "built" or
-// "cached".
+// "cached". The test is skipped where no program of Varemara runs: the front
+// end in Varemara cannot be asked there.
 func buildDump(t *testing.T, compiler string, env []string) string {
 	t.Helper()
+	testutil.NeedRuntime(t)
 	out, err := run(env, repoRoot, compiler, "dev", "tool", "dump")
 	if err != nil {
 		t.Fatal(err)
@@ -179,6 +181,7 @@ func forEach(t *testing.T, files []string, check func(file string) string) {
 // output and on the standard error output (the diagnostics), and the same exit
 // code (step 42.1).
 func TestTokens(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	env := testutil.CompilerEnv(compiler)
 	dump := buildDump(t, compiler, env)
@@ -250,6 +253,7 @@ var mutations = []string{
 // testdata/lexer and of std/vare/scanner with something put into them at a
 // place that a generator of fixed seed picks.
 func TestTokensMalformed(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	env := testutil.CompilerEnv(compiler)
 	dump := buildDump(t, compiler, env)

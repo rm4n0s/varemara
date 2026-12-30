@@ -1,0 +1,13 @@
+// The compiler and its module tools must agree on the cache location.
+package main
+
+import "vare/mod"
+
+func main() {
+	dir, err := mod.CacheDir(context.temp)
+	if err != nil {
+		free(err)
+		return
+	}
+	println(dir)
+}

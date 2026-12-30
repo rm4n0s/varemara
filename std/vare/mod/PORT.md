@@ -36,7 +36,7 @@ Source: the compiler's own `internal/mod` (step 44.1), in Go: `semver.go` (itsel
 | `File.Format` writes the file from what it means | the lines as they were read, with the changes | a tool keeps the comments and the order of a user's file (step 44.2, task 1) |
 | `HashDir` walks the tree with `filepath.WalkDir` | `collect` reads each directory with `os.ReadDir`, and all the paths are sorted at the end | a path sorts before the files of its directory (`a.vare` before `a/`) only when all are sorted together; the tags are the function's own |
 | `Sum` is a map | a list, sorted by `Format` | the file is a few lines |
-| `CacheDir` with `os.UserCacheDir` of Go | with the library's, which has the same rules | |
+| `CacheDir` with `internal/mod.UserCacheDir` | `moduleCacheBase` reads `XDG_CACHE_HOME` or `$HOME/.cache` on macOS and calls `os.UserCacheDir` elsewhere | The compiler and its tools share the module cache. The application cache uses `~/Library/Caches` on macOS and `LocalAppData` on Windows. |
 
 ## Left out
 

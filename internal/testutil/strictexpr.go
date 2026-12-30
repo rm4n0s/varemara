@@ -137,6 +137,8 @@ var cNames = map[string]*cType{
 
 	"pthread_attr_init":           {kind: cFunction, elem: int32Type, params: []*cType{pointerType}},
 	"pthread_attr_setdetachstate": {kind: cFunction, elem: int32Type, params: []*cType{pointerType, int32Type}},
+	"pthread_attr_getstacksize":   {kind: cFunction, elem: int32Type, params: []*cType{pointerType, pointerType}},
+	"pthread_attr_setstacksize":   {kind: cFunction, elem: int32Type, params: []*cType{pointerType, uint64Type}},
 	"pthread_attr_destroy":        {kind: cFunction, elem: int32Type, params: []*cType{pointerType}},
 	"pthread_create":              {kind: cFunction, elem: int32Type, params: []*cType{pointerType, pointerType, pointerType, pointerType}},
 
@@ -336,6 +338,9 @@ func (r *typeReader) external() {
 			r.scopes = r.scopes[:1]
 			r.fn = ""
 			return
+		}
+		if t.kind == cFunction && r.accept("__asm__") {
+			r.skipGroup() // its name for the linker, which is an exception (CheckPlain)
 		}
 		r.start(t)
 		if !r.accept(",") {
@@ -1039,6 +1044,12 @@ func (r *typeReader) call(line int, t *cType) *cType {
 	}
 	for i, p := range t.params {
 		r.assign(line, p, args[i])
+	}
+	for _, a := range args[len(t.params):] {
+		if a == nullType {
+			// It may be a 0, which no parameter makes a pointer here.
+			r.convert(line, "NULL behind the ... of a function without a cast")
+		}
 	}
 	return t.elem
 }

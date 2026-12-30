@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"context"
 	"debug/elf"
+	"debug/macho"
 	stderrors "errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +24,17 @@ import (
 // case is a child of its own and the clean matrix never runs them.
 const asanProgram = "../../testdata/asan/58.1-poison"
 
+// plainCC returns the C compiler of the variant that is built without a flag, for a
+// test that has native variants too: gcc, or clang on a machine whose gcc is clang.
+// It is gcc where there is none, so that testutil.NeedCC skips that variant alone.
+func plainCC(t *testing.T) string {
+	t.Helper()
+	if list := testutil.CCs(t); len(list) > 0 {
+		return list[0]
+	}
+	return "gcc"
+}
+
 // asanBuild builds the program in dir with the flags and returns the path of
 // the executable.
 func asanBuild(t *testing.T, compiler, dir string, flags ...string) string {
@@ -28,8 +42,7 @@ func asanBuild(t *testing.T, compiler, dir string, flags ...string) string {
 	program := filepath.Join(t.TempDir(), "program")
 	args := append([]string{"build", "-o", program}, flags...)
 	args = append(args, dir)
-	cmd := exec.Command(compiler, args...)
-	cmd.Env = testutil.CompilerEnv(compiler)
+	cmd := testutil.CompilerCommand(t, compileLimit, compiler, args...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("varemara %s: %v\n%s", strings.Join(args, " "), err, out)
 	}
@@ -48,7 +61,7 @@ func asanRun(t *testing.T, program, name string) (stdout, stderr string, exit in
 	cmd.WaitDelay = 5 * time.Second
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
-	cmd.Env = append(os.Environ(), "ASAN_OPTIONS=detect_leaks=1")
+	cmd.Env = append(os.Environ(), testutil.AsanLeaks())
 	err := cmd.Run()
 	if ctx.Err() != nil {
 		t.Fatalf("case %s did not end in 60 s\nstderr:\n%s", name, errOut.String())
@@ -87,6 +100,7 @@ func TestAsanHooks(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the program with the sanitizers")
 	}
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	clean := []struct{ name, want string }{
 		{"restored", "restored 2016"},
@@ -125,7 +139,7 @@ func TestAsanHooks(t *testing.T) {
 					if exit == 0 {
 						t.Fatalf("a clean exit: the access of a poisoned range was not reported\nstdout:\n%s\nstderr:\n%s", out, errOut)
 					}
-					for _, want := range []string{"AddressSanitizer: use-after-poison", c.access, c.in, "main.vare"} {
+					for _, want := range append([]string{"AddressSanitizer: use-after-poison", c.access}, reportedNames(t, c.in, "main.vare")...) {
 						if !strings.Contains(errOut, want) {
 							t.Errorf("the report has no %q\nstderr:\n%s", want, errOut)
 						}
@@ -148,6 +162,7 @@ func TestAsanHooksOff(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the program in several ways")
 	}
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	ways := []struct {
 		name  string
@@ -169,8 +184,14 @@ func TestAsanHooksOff(t *testing.T) {
 	cases := []string{"restored", "neighbours", "zero", "stale-read", "stale-write", "inside"}
 	for _, w := range ways {
 		t.Run(w.name, func(t *testing.T) {
+			if slices.Contains(w.flags, "native") {
+				testutil.NeedNative(t)
+			}
 			if w.cc != "" {
 				testutil.NeedCC(t, w.cc)
+			}
+			if slices.Contains(w.flags, "-sanitize-threads") {
+				testutil.NeedThreadSanitizer(t, w.cc)
 			}
 			program := asanBuild(t, compiler, asanProgram, w.flags...)
 			for _, c := range cases {
@@ -194,6 +215,7 @@ func TestAsanHooksCache(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the program four times")
 	}
+	testutil.NeedNative(t)
 	testutil.NeedCC(t, "gcc")
 	compiler := testutil.BuildCompiler(t)
 	cache := t.TempDir()
@@ -209,7 +231,7 @@ func TestAsanHooksCache(t *testing.T) {
 	for i, s := range steps {
 		program := filepath.Join(t.TempDir(), "poison")
 		args := append([]string{"build", "-o", program}, s.flags...)
-		cmd := exec.Command(compiler, append(args, asanProgram)...)
+		cmd := testutil.CompilerCommand(t, compileLimit, compiler, append(args, asanProgram)...)
 		cmd.Env = append(testutil.CompilerEnv(compiler), "XDG_CACHE_HOME="+cache)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("build %d: %v\n%s", i, err, out)
@@ -226,28 +248,128 @@ func TestAsanHooksCache(t *testing.T) {
 // symbols. A table that the executable does not have is empty.
 func asanSymbols(t *testing.T, program string) []string {
 	t.Helper()
-	f, err := elf.Open(program)
+	data, err := os.ReadFile(program)
 	if err != nil {
 		t.Fatal(err)
 	}
-	syms, err := f.Symbols()
-	if err != nil && !stderrors.Is(err, elf.ErrNoSymbols) {
-		t.Fatal(err)
+	all, err := symbolNames(data)
+	if err != nil {
+		t.Fatalf("%s: %v", program, err)
 	}
-	dyn, err := f.DynamicSymbols()
-	if err != nil && !stderrors.Is(err, elf.ErrNoSymbols) {
-		t.Fatal(err)
-	}
-	if err := f.Close(); err != nil {
-		t.Fatal(err)
-	}
+	return slices.DeleteFunc(all, func(name string) bool { return !strings.Contains(name, "__asan") })
+}
+
+// symbolNames returns the names of the symbols of an executable of Linux, from
+// both of its tables, or of macOS, whose one table has those of its libraries
+// too.
+func symbolNames(program []byte) ([]string, error) {
 	var names []string
-	for _, s := range append(syms, dyn...) {
-		if strings.Contains(s.Name, "__asan") {
+	if !bytes.HasPrefix(program, []byte(elf.ELFMAG)) {
+		f, err := macho.NewFile(bytes.NewReader(program))
+		if err != nil {
+			return nil, err
+		}
+		if f.Symtab != nil {
+			for _, s := range f.Symtab.Syms {
+				names = append(names, s.Name)
+			}
+		}
+		return names, nil
+	}
+	f, err := elf.NewFile(bytes.NewReader(program))
+	if err != nil {
+		return nil, err
+	}
+	for _, table := range []func() ([]elf.Symbol, error){f.Symbols, f.DynamicSymbols} {
+		symbols, err := table()
+		if err != nil && !stderrors.Is(err, elf.ErrNoSymbols) {
+			return nil, err
+		}
+		for _, s := range symbols {
 			names = append(names, s.Name)
 		}
 	}
+	return names, nil
+}
+
+// TestAsanSymbols: the symbols of the address sanitizer are found in what the C
+// compiler of this machine writes with it, and not in what it writes without,
+// so that TestAsanHooksOff looks at something. The C is not of Varemara.
+func TestAsanSymbols(t *testing.T) {
+	cc := testutil.AnyCC(t)
+	dir := t.TempDir()
+	src := filepath.Join(dir, "main.c")
+	if err := os.WriteFile(src, []byte("int main(int argc, char **argv) { return argv[argc - 1][0] == 0; }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, sanitized := range []bool{true, false} {
+		program := filepath.Join(dir, "plain")
+		args := []string{"-o", program, src}
+		if sanitized {
+			program = filepath.Join(dir, "sanitized")
+			args = []string{"-fsanitize=address", "-o", program, src}
+		}
+		if out, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
+			if sanitized {
+				t.Skipf("%s has no address sanitizer here: %v\n%s", cc, err, out)
+			}
+			t.Fatalf("%s %q: %v\n%s", cc, args, err, out)
+		}
+		if names := asanSymbols(t, program); (len(names) > 0) != sanitized {
+			t.Errorf("sanitized is %t, and the symbols of the sanitizer are %q", sanitized, names)
+		}
+	}
+}
+
+// reportedFile returns how a report of the address sanitizer names the file with
+// the path given. On a Mac the sanitizer asks atos, a tool of the system, for the
+// position of a frame, which gives the name of the file without its directory.
+func reportedFile(path string) string {
+	if runtime.GOOS == "darwin" {
+		return filepath.Base(path)
+	}
+	return path
+}
+
+// reportedNames returns the names that a report of the address sanitizer has to
+// have: all of them, or none on a machine where the sanitizer cannot ask for them,
+// with a note in the log of the test.
+func reportedNames(t *testing.T, names ...string) []string {
+	t.Helper()
+	if why := testutil.NoAttach(); why != "" {
+		t.Logf("the report is not asked for %q: %s", names, why)
+		return nil
+	}
 	return names
+}
+
+// TestReportedFile: a report of the address sanitizer has the file and the line of
+// a #line directive as reportedFile says, so that TestAsanArena and TestAsanScoped
+// ask for what this machine writes. The C is not of Varemara.
+func TestReportedFile(t *testing.T) {
+	if why := testutil.NoAttach(); why != "" {
+		t.Skip("a report of the address sanitizer has no names of files here: " + why)
+	}
+	cc := testutil.AnyCC(t)
+	dir := t.TempDir()
+	src, program := filepath.Join(dir, "main.c"), filepath.Join(dir, "main")
+	text := "#include <stdlib.h>\n#line 7 \"" + dir + "/58.2-arena/main.vare\"\n" +
+		"int main(int argc, char **argv) { char *p = malloc(8); (void)argv; free(p); return p[argc]; }\n"
+	if err := os.WriteFile(src, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := testutil.Timed(t, 60, cc, "-g", "-fsanitize=address", "-o", program, src).CombinedOutput(); err != nil {
+		t.Skipf("%s has no address sanitizer here: %v\n%s", cc, err, out)
+	}
+	cmd := testutil.Timed(t, 30, program)
+	cmd.Env = append(os.Environ(), testutil.AsanLeaks())
+	out, err := cmd.CombinedOutput()
+	if testutil.TimedOut(cmd.ProcessState) {
+		t.Fatalf("%s:\n%s", testutil.ReportHangs, out)
+	}
+	if want := reportedFile("58.2-arena/main.vare") + ":7"; err == nil || !strings.Contains(string(out), want) {
+		t.Errorf("the program ends with %v, and the report has no %q:\n%s", err, want, out)
+	}
 }
 
 // arenaProgram is the program of the arenas under the address sanitizer (SPEC
@@ -280,6 +402,7 @@ func TestAsanArena(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the program with the sanitizers")
 	}
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	stale := []struct{ name, op, category, access, in string }{
 		{"stale-reset", "released by ar.Reset()", "use-after-poison", "READ of size 1", "main_staleReset"},
@@ -317,7 +440,7 @@ func TestAsanArena(t *testing.T) {
 					if op < 0 || report < op {
 						t.Errorf("want %q, then a report of %s\nstderr:\n%s", c.op, c.category, errOut)
 					}
-					for _, want := range []string{c.access, c.in, " main.vare:"} {
+					for _, want := range append([]string{c.access}, reportedNames(t, c.in, reportedFile("58.2-arena/main.vare"))...) {
 						if !strings.Contains(errOut, want) {
 							t.Errorf("the report has no %q\nstderr:\n%s", want, errOut)
 						}
@@ -337,21 +460,29 @@ func TestAsanArenaOff(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the program in several ways")
 	}
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
+	cc := plainCC(t)
 	ways := []struct {
 		name  string
 		cc    string
 		flags []string
 	}{
-		{"gcc", "gcc", []string{"-backend", "c", "-cc", "gcc"}},
+		{cc, cc, []string{"-backend", "c", "-cc", cc}},
 		{"clang-release", "clang", []string{"-backend", "c", "-cc", "clang", "-release"}},
 		{"clang-threads", "clang", []string{"-backend", "c", "-cc", "clang", "-sanitize-threads"}},
 		{"native", "", []string{"-backend", "native"}},
 	}
 	for _, w := range ways {
 		t.Run(w.name, func(t *testing.T) {
+			if slices.Contains(w.flags, "native") {
+				testutil.NeedNative(t)
+			}
 			if w.cc != "" {
 				testutil.NeedCC(t, w.cc)
+			}
+			if slices.Contains(w.flags, "-sanitize-threads") {
+				testutil.NeedThreadSanitizer(t, w.cc)
 			}
 			program := asanBuild(t, compiler, arenaProgram, w.flags...)
 			for _, c := range arenaClean {
@@ -406,6 +537,7 @@ func TestAsanScoped(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the program with the sanitizers")
 	}
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	stale := []struct{ name, op, access, in string }{
 		{"stale-pool", "released by a.Free(p) of the pool", "READ of size 1", "main_stalePool"},
@@ -449,7 +581,7 @@ func TestAsanScoped(t *testing.T) {
 					if op < 0 || report < op {
 						t.Errorf("want %q, then a report of use-after-poison\nstderr:\n%s", c.op, errOut)
 					}
-					for _, want := range []string{c.access, c.in, " main.vare:"} {
+					for _, want := range append([]string{c.access}, reportedNames(t, c.in, reportedFile("58.3-scoped/main.vare"))...) {
 						if !strings.Contains(errOut, want) {
 							t.Errorf("the report has no %q\nstderr:\n%s", want, errOut)
 						}
@@ -468,21 +600,29 @@ func TestAsanScopedOff(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the program in several ways")
 	}
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
+	cc := plainCC(t)
 	ways := []struct {
 		name  string
 		cc    string
 		flags []string
 	}{
-		{"gcc", "gcc", []string{"-backend", "c", "-cc", "gcc"}},
+		{cc, cc, []string{"-backend", "c", "-cc", cc}},
 		{"clang-release", "clang", []string{"-backend", "c", "-cc", "clang", "-release"}},
 		{"clang-threads", "clang", []string{"-backend", "c", "-cc", "clang", "-sanitize-threads"}},
 		{"native", "", []string{"-backend", "native"}},
 	}
 	for _, w := range ways {
 		t.Run(w.name, func(t *testing.T) {
+			if slices.Contains(w.flags, "native") {
+				testutil.NeedNative(t)
+			}
 			if w.cc != "" {
 				testutil.NeedCC(t, w.cc)
+			}
+			if slices.Contains(w.flags, "-sanitize-threads") {
+				testutil.NeedThreadSanitizer(t, w.cc)
 			}
 			program := asanBuild(t, compiler, scopedProgram, w.flags...)
 			for _, c := range scopedClean {
@@ -505,13 +645,17 @@ func TestAsanScopedOff(t *testing.T) {
 // release (SPEC §27.4, step 58.4).
 const routesPackage = "../../testdata/asan/58.4-routes"
 
+// routesTestLimit is how long one run of routesTest may take, the build of the
+// tests with the sanitizers included, beside the others.
+const routesTestLimit = 15 * time.Minute
+
 // routesTest runs "varemara test" on routesPackage with the flags, for the one
 // test name, as a child with a limit of time: a report that hangs (a deadlock
 // in the callback of the sanitizer) is a failure. It returns the standard
 // output and the standard error output together, and the exit code.
 func routesTest(t *testing.T, compiler, name string, env []string, flags ...string) (string, int) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), routesTestLimit)
 	defer cancel()
 	args := append([]string{"test"}, flags...)
 	args = append(args, "-run", name, routesPackage)
@@ -520,7 +664,7 @@ func routesTest(t *testing.T, compiler, name string, env []string, flags ...stri
 	cmd.Env = append(testutil.CompilerEnv(compiler), env...)
 	out, err := cmd.CombinedOutput()
 	if ctx.Err() != nil {
-		t.Fatalf("varemara %s did not end in 5 minutes\n%s", strings.Join(args, " "), out)
+		t.Fatalf("varemara %s did not end in %s\n%s", strings.Join(args, " "), routesTestLimit, out)
 	}
 	if err != nil && cmd.ProcessState == nil {
 		t.Fatalf("varemara %s cannot be run: %v", strings.Join(args, " "), err)
@@ -529,7 +673,8 @@ func routesTest(t *testing.T, compiler, name string, env []string, flags ...stri
 }
 
 // TestAsanRoutes runs each test of the package of the routes with -sanitize and
-// -mem-history 4, with gcc and with clang, and in the checked mode, one by one. A stale access must keep
+// -mem-history 4, with gcc and with clang, and in the checked mode, each test in a run
+// of its own, side by side since each run builds the package. A stale access must keep
 // the report of the sanitizer, its category and the failing exit code, and be
 // followed by the lines of SPEC §27.4: the allocation and the release of the
 // block from the history, with their routes and positions, where the history
@@ -546,6 +691,7 @@ func TestAsanRoutes(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the tests with the sanitizers, once for each test")
 	}
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	const file = "58.4-routes/routes.vare"
 	const tests = "58.4-routes/routes_test.vare"
@@ -588,6 +734,7 @@ func TestAsanRoutes(t *testing.T) {
 			testutil.NeedCC(t, w.cc)
 			flags := append([]string{"-mem-history", "4"}, w.flags...)
 			t.Run("TestClean", func(t *testing.T) {
+				t.Parallel()
 				out, exit := routesTest(t, compiler, "TestClean", nil, flags...)
 				if exit != 0 || !strings.Contains(out, "ok  \t58.4-routes\n") || strings.Contains(out, "AddressSanitizer") {
 					t.Errorf("exit %d, want 0 and ok\n%s", exit, out)
@@ -595,27 +742,33 @@ func TestAsanRoutes(t *testing.T) {
 			})
 			for _, c := range cases {
 				t.Run(c.name, func(t *testing.T) {
+					t.Parallel()
 					out, exit := routesTest(t, compiler, c.name, c.env, flags...)
 					if exit == 0 {
 						t.Fatalf("a clean exit: the stale access was not reported\n%s", out)
 					}
+					// The route of the access comes from the names in the stack of
+					// the report, and the others from the history.
+					accessed := strings.Join(reportedNames(t, c.accessed), "")
+					want := "\n" + c.heading + "\n" +
+						"    allocated  " + c.allocated + "\n" +
+						"    released   " + c.released + "\n" +
+						"    accessed   " + accessed
 					report := strings.Index(out, "ERROR: AddressSanitizer: "+c.category)
-					lines := strings.Index(out, "\n"+c.heading+"\n"+
-						"    allocated  "+c.allocated+"\n"+
-						"    released   "+c.released+"\n"+
-						"    accessed   "+c.accessed)
+					lines := strings.Index(out, want)
 					if report < 0 || lines < report {
 						t.Fatalf("want the report of %s, then %q with its three lines\n%s", c.category, c.heading, out)
 					}
 					// The position of the access is the line: the column of a
 					// report is one of the C.
-					rest := out[lines+len("\n"+c.heading+"\n    allocated  "+c.allocated+"\n    released   "+c.released+"\n    accessed   "+c.accessed):]
-					if !strings.HasPrefix(rest, "\n") {
+					rest := out[lines+len(want):]
+					if accessed != "" && !strings.HasPrefix(rest, "\n") {
 						t.Errorf("the position of the access goes on with %q\n%s", rest[:strings.IndexByte(rest+"\n", '\n')], out)
 					}
 				})
 			}
 			t.Run("NoHistory", func(t *testing.T) {
+				t.Parallel()
 				out, exit := routesTest(t, compiler, "TestStaleRead", nil, w.flags...)
 				if exit == 0 || !strings.Contains(out, "ERROR: AddressSanitizer: heap-use-after-free") || strings.Contains(out, "\nuse after ") {
 					t.Errorf("want the report of the sanitizer and nothing more\n%s", out)

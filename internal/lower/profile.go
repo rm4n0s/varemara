@@ -64,6 +64,11 @@ func (l *lowerer) writeProfileFuncs() {
 		}
 		at := l.set.Position(f.Pos)
 		file := l.fileName(at.File)
+		if !f.Pos.IsValid() {
+			// A generated helper, such as equal(T), has no declaration
+			// to attribute a sample to. Keep its line zero.
+			file = "<generated>"
+		}
 		elems = append(elems, &StaticList{Typ: st, Elems: []Static{&FuncAddr{Fn: f}, l.stringStatic(f.Name), l.stringStatic(file), l.intConst(int64(at.Line))}})
 	}
 	arr := &Array{Len: int64(len(elems)), Elem: st}

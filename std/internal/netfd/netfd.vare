@@ -35,6 +35,10 @@ const (
 // slice is how long a call waits before it looks around, in milliseconds.
 const slice = 100
 
+// maxRW is the most that one call asks of the system for a stream, as in Go:
+// macOS refuses 2 GB and more, and does nothing then.
+const maxRW = 1 << 30
+
 // An FD is a socket. It is made with [Open] or [FD.Accept], and stays where it
 // is. Several threads may use one: one reads at a time and one writes, and
 // [FD.Close] ends the calls that wait.
@@ -305,6 +309,7 @@ func (f *FD) recv(p []byte, from *runtime.SockAddr) (n int, why Why, errno int) 
 	if expired(&f.readDeadline) {
 		return 0, Timeout, 0
 	}
+	p = f.atOnce(p)
 	for {
 		n, errno = runtime.Recv(f.sys, p, from)
 		switch errno {
@@ -322,6 +327,18 @@ func (f *FD) recv(p []byte, from *runtime.SockAddr) (n int, why Why, errno int) 
 			return 0, System, errno
 		}
 	}
+}
+
+// atOnce returns the start of p that one call of the system gets: a stream takes
+// the rest with the next one, and a datagram is one call.
+//
+// vet:borrow p
+// vet:result 1 borrow p
+func (f *FD) atOnce(p []byte) []byte {
+	if f.Kind == runtime.SOCK_STREAM && len(p) > maxRW {
+		return p[:maxRW]
+	}
+	return p
 }
 
 // Write writes all of p, or returns how many bytes it wrote before it stopped.
@@ -354,7 +371,7 @@ func (f *FD) send(p []byte, to *runtime.SockAddr) (n int, why Why, errno int) {
 	}
 	for {
 		m := 0
-		m, errno = runtime.Send(f.sys, p[n:], to)
+		m, errno = runtime.Send(f.sys, f.atOnce(p[n:]), to)
 		switch errno {
 		case 0:
 			n += m
@@ -507,17 +524,7 @@ func (f *FD) WriteBuffers(buffers [][]byte) (n int, why Why, errno int) {
 	var parts [32]runtime.Iovec
 	i, skip := 0, 0 // the next byte is buffers[i][skip]
 	for {
-		count := 0
-		for j := i; j < len(buffers) && count < len(parts); j++ {
-			b := buffers[j]
-			if j == i {
-				b = b[skip:]
-			}
-			if len(b) > 0 {
-				parts[count] = partOf(b)
-				count++
-			}
-		}
+		count := gather(parts[:], buffers[i:], skip)
 		if count == 0 {
 			return n, OK, 0
 		}
@@ -533,6 +540,31 @@ func (f *FD) WriteBuffers(buffers [][]byte) (n int, why Why, errno int) {
 		}
 		skip += m
 	}
+}
+
+// gather fills the parts with the bytes of the buffers behind the first skip, as
+// many as one call of the system gets (maxRW, all parts together), and returns
+// how many parts there are. No part is empty.
+//
+// vet:borrow parts
+// vet:borrow buffers
+func gather(parts []runtime.Iovec, buffers [][]byte, skip int) (count int) {
+	room := maxRW
+	for i, b := range buffers {
+		if i == 0 {
+			b = b[skip:]
+		}
+		b = b[:min(len(b), room)]
+		if len(b) > 0 {
+			parts[count] = partOf(b)
+			count++
+			room -= len(b)
+		}
+		if count == len(parts) || room == 0 {
+			break
+		}
+	}
+	return count
 }
 
 // Accept takes the next connection: conn becomes its socket, and from the

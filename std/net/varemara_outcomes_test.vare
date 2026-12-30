@@ -349,7 +349,7 @@ func TestOutcomesMulticast(t *testing.T) {
 	context.fate = tree
 
 	group := UDPAddr{IP: IPv4(224, 0, 0, 254)}
-	c, err := ListenMulticastUDP("udp4", "lo", &group)
+	c, err := ListenMulticastUDP("udp4", multicastLoopback, &group)
 	if err != nil {
 		// A system without the interface, or without multicast.
 		t.Logf("no multicast here: %v", err)
@@ -616,7 +616,7 @@ func TestWholeOfEveryLookup(t *testing.T) {
 	dir := testDir(t)
 	defer removeDir(dir)
 	writeHosts(t, dir)
-	r := Resolver{hosts: in(dir, "hosts"), config: write(t, dir, "resolv.conf", "nameserver 127.1.2.3\noptions timeout:1 attempts:1")}
+	r := Resolver{hosts: in(dir, "hosts"), config: write(t, dir, "resolv.conf", "nameserver 127.0.0.1\noptions timeout:1 attempts:1")}
 	was := DefaultResolver
 	DefaultResolver = &r
 	defer func() { DefaultResolver = was }()
@@ -630,7 +630,7 @@ func TestWholeOfEveryLookup(t *testing.T) {
 	conf := r.readConfig()
 	q := dnsmessage.Question{Name: dnsName("www.example.test."), Type: dnsmessage.TypeA, Class: dnsmessage.ClassINET}
 	var first, second answer
-	if _, err := r.exchange(&first, &conf, "127.1.2.3:53", &q); err == nil {
+	if _, err := r.exchange(&first, &conf, "127.0.0.1:53", &q); err == nil {
 		t.Error("nobody has answered")
 	}
 	if err := r.tryOneName(&second, &conf, "www.example.test.", "www.example.test", dnsmessage.TypeA); err == nil {
@@ -900,8 +900,8 @@ func TestWholeOfSocketsByName(t *testing.T) {
 	context.allocator = context.temp
 	dir := testDir(t)
 	defer removeDir(dir)
-	writeHosts(t, dir)
-	r := Resolver{hosts: in(dir, "hosts"), config: write(t, dir, "resolv.conf", "search test\nnameserver 127.1.2.3")}
+	hosts := write(t, dir, "hosts", "127.0.0.1 thor\n")
+	r := Resolver{hosts: hosts, config: write(t, dir, "resolv.conf", "search test\nnameserver 127.1.2.3")}
 	was := DefaultResolver
 	DefaultResolver = &r
 	defer func() { DefaultResolver = was }()

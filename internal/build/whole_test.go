@@ -44,7 +44,7 @@ func TestCheckLibrary(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			for _, opts := range []Options{{Backend: BackendNative}, {Backend: BackendC}, {Target: TargetFreestanding}} {
+			for _, opts := range []Options{{Backend: BackendNative, Target: crossTarget}, {Backend: BackendC}, {Target: TargetFreestanding}} {
 				if opts.Target != "" && strings.Contains(tt.text, "mem.Heap") {
 					continue // there is none
 				}

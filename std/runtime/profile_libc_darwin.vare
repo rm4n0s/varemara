@@ -1,0 +1,30 @@
+package runtime
+
+import "unsafe"
+
+// The CPU profile (profile_hosted.vare) for the layer of the C library, what that
+// of macOS has alone: a copy of memory by the system for the reads that cannot fault.
+
+//vare:extern task_self_trap
+//vare:stack 512
+func ctaskSelf() uint32
+
+//vare:extern mach_vm_read_overwrite
+//vare:stack 1024
+func cmachRead(task uint32, addr, size, to uint64, done *uint64) int32
+
+// profTask is the name of this process for the system. The first read asks for it,
+// which the start of a profile makes, before any handler does.
+var profTask uint32
+
+// osProfRead copies n bytes from the address addr of this process into dst, and
+// reports whether it could: an address that is not there gives false and nothing
+// else. It may be made in a handler of a signal: it takes no lock and leaves the
+// error number alone.
+func osProfRead(_ int, addr uintptr, dst unsafe.Pointer, n uintptr) bool {
+	if profTask == 0 {
+		profTask = ctaskSelf()
+	}
+	var done uint64
+	return cmachRead(profTask, uint64(addr), uint64(n), uint64(uintptr(dst)), &done) == 0 && done == uint64(n)
+}

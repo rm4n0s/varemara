@@ -6,9 +6,18 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/rm4n0s/varemara/internal/testutil"
 )
+
+// scriptLimit is how many seconds a script of scripts may take in a test, against
+// one that hangs, which would hold the whole run and stay behind when it ends. The
+// tests of a package, which scripts/mutants.sh runs for one change, took more
+// than five minutes on a Mac with other work.
+const scriptLimit = 1800
 
 // TestMutantsScript runs scripts/mutants.sh for the first change of the writers of
 // object files and debug information, and checks what it prints; and that every program
@@ -29,7 +38,7 @@ func TestMutantsScript(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	for _, args := range [][]string{{}, {"internal/lower"}, {"internal/asm", "-sample"}, {"internal/asm", "-sample", "x"}, {"internal/asm", "-x"}, {"internal/asm", "-test"}, {"internal/asm", "-test", "true", "-record"}} {
+	for _, args := range [][]string{{}, {"internal/lower"}, {"internal/asm", "-sample"}, {"internal/asm", "-sample", "x"}, {"internal/asm", "-only"}, {"internal/asm", "-x"}, {"internal/asm", "-test"}, {"internal/asm", "-test", "true", "-record"}} {
 		out, err := exec.Command(script, args...).CombinedOutput()
 		if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 2 || !bytes.HasPrefix(out, []byte("scripts/mutants.sh <package>")) {
 			t.Errorf("%q: %v\n%s", args, err, out)
@@ -40,9 +49,18 @@ func TestMutantsScript(t *testing.T) {
 	}
 	var stdout, stderr bytes.Buffer
 	// (The systems without systemd-run have no limit.)
-	cmd := exec.Command(script, "internal/obj", "-sample", "100000", "-jobs", "1", "-again", "-memory", "0")
+	// The tests of a change run without a limit of their own (-timeout 0), so the
+	// script gets one here: a run that hangs would stay behind when this test ends.
+	cmd := testutil.Timed(t, scriptLimit, script, "internal/obj", "-sample", "100000", "-jobs", "1", "-again", "-memory", "0")
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil && cmd.ProcessState.ExitCode() != 1 {
+	err = cmd.Run()
+	if err != nil && cmd.ProcessState == nil {
+		t.Fatal(err)
+	}
+	if testutil.TimedOut(cmd.ProcessState) {
+		t.Fatalf("the script did not end in %d seconds\n%s", scriptLimit, stderr.String())
+	}
+	if err != nil && cmd.ProcessState.ExitCode() != 1 {
 		t.Fatalf("%v\n%s", err, stderr.String())
 	}
 	if !regexp.MustCompile(`^mutants: 1   killed: [01]   alive: [01]   the same program, by review: [01]\nkilled: [0-9.]+% of [01]( \(floor: \d+%\))?\n$`).MatchString(stdout.String()) {
@@ -84,14 +102,23 @@ func TestNotDone(t *testing.T) {
 	}
 	write("systemd-run", "exit 1\n")
 	write("go", "echo '=== RUN   TestFaults'; echo '    testbuild.go:7: the native backend is for linux on amd64'; echo '--- SKIP: TestFaults (0.00s)'; echo PASS\n")
-	for _, tt := range []struct {
+	type call struct {
 		script string
 		args   []string
 		want   string
-	}{
-		{"mutants.sh", []string{"internal/asm"}, "mutants.sh: systemd-run cannot limit the memory of a command here: -memory 0 runs without a limit\n"},
-		{"check-faults.sh", nil, "check-faults.sh: not done: the native backend is for linux on amd64\n"},
-	} {
+	}
+	calls := []call{{"check-faults.sh", nil, "check-faults.sh: not done: the native backend is for linux on amd64\n"}}
+	if runtime.GOOS == "linux" {
+		calls = append(calls, call{"mutants.sh", []string{"internal/asm"}, "mutants.sh: systemd-run cannot limit the memory of a command here: -memory 0 runs without a limit\n"})
+	} else {
+		// There the script holds a command to its memory with ulimit, and asks no
+		// systemd-run: with the go of this test it would go on.
+		t.Logf("mutants.sh is not asked what it says when systemd-run fails: this system is %s, which has none", runtime.GOOS)
+	}
+	if _, err := exec.LookPath("qemu-aarch64-static"); err != nil {
+		calls = append(calls, call{"mutants.sh", []string{"internal/native/arm64"}, "mutants.sh: qemu-aarch64-static is not installed\n"})
+	}
+	for _, tt := range calls {
 		cmd := exec.Command("../../scripts/"+tt.script, tt.args...)
 		cmd.Env = append(os.Environ(), "PATH="+tools+string(os.PathListSeparator)+os.Getenv("PATH"))
 		out, err := cmd.CombinedOutput()

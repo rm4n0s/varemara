@@ -568,14 +568,18 @@ func loadedWell(set *scanner.Set, diags *scanner.Diagnostics, err error, stderr 
 
 // layerOf returns the layer to the system of the program that "varemara test"
 // builds with the flags test: it has the files whose names end with "_sys" with
-// the native backend, and those with "_libc" with the C backend. Without -backend
-// the flags of the C compiler ask for the C backend, as in "varemara test".
+// the native backend, and those with "_libc" with the C backend. The default
+// of "varemara test" is native on Linux/amd64 and through C elsewhere.
 func layerOf(test []string) string {
-	layer := load.LayerSys
+	host, _ := load.ParseTarget("")
+	layer := load.LayerLibc
+	if host.System == "linux" && host.Processor == "amd64" {
+		layer = load.LayerSys
+	}
 	for i := 0; i < len(test); i++ {
 		switch test[i] {
 		case "-backend":
-			if test[i+1] == "native" {
+			if test[i+1] == "native" && host.System == "linux" {
 				return load.LayerSys
 			}
 			return load.LayerLibc
@@ -874,7 +878,7 @@ func dirOf(program *load.Program, p *load.Package) string {
 func hasTests(dir string) bool cant {
 	entries := try os.ReadDir(dir, context.temp)
 	for _, e := range entries {
-		if strings.HasSuffix(e.Name(), "_test.vare") {
+		if !strings.HasPrefix(e.Name(), ".") && strings.HasSuffix(e.Name(), "_test.vare") {
 			return true
 		}
 	}

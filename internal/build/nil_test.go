@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/rm4n0s/varemara/internal/hosttest"
 )
 
 // nilWays has the ways in which the program of testdata/build/nil follows a nil
@@ -38,6 +40,16 @@ func TestNilWays(t *testing.T) {
 			t.Parallel()
 			opts := tt.opts
 			opts.Dir, opts.Output = testdata+"nil", filepath.Join(t.TempDir(), "nil")
+			if why := hosttest.MissingCC(opts.CC); opts.CC != "" && why != "" {
+				t.Skip(why)
+			}
+			elsewhere := opts.Backend == BackendNative && !hosttest.RunsLinuxAMD64()
+			if elsewhere && opts.Checked {
+				t.Skip("the checked mode of the native backend is for Linux on x86-64, and so is its program")
+			}
+			if elsewhere {
+				opts.Target = crossTarget // which every machine builds
+			}
 			opts.Validator, opts.Version = validatorOf(t, saysShown), testVersion // for Checked; check reads the programs of testdata/run
 			res, err := Build(opts)
 			if err != nil {
@@ -45,6 +57,9 @@ func TestNilWays(t *testing.T) {
 			}
 			if res.Diags.Len() != 0 {
 				t.Fatalf("diagnostics:\n%s", diagnostics(t, res.Set, res.Diags))
+			}
+			if elsewhere {
+				t.Skip("the program was built for " + crossTarget + " and not run on this machine")
 			}
 			ways := strings.Fields(nilWays)
 			if len(ways) != 25 {

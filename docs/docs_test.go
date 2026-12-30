@@ -9,11 +9,13 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/testutil"
 	"github.com/rm4n0s/varemara/std"
 )
@@ -245,15 +247,23 @@ func TestCode(t *testing.T) {
 				if len(variants) == 0 {
 					t.Skip("no C compiler is installed: gcc or clang is needed to run the program")
 				}
+				if b.asm != "" && runtime.GOARCH != "amd64" {
+					t.Skipf("the program was checked and is not built: its assembly file is for x86-64, and this machine is %s", runtime.GOARCH)
+				}
+				if !hosttest.HasRuntime(t) {
+					buildOpen(t, compiler, dir)
+				}
 				got := testutil.BuildAndRun(t, compiler, dir, variants[0])
 				for _, diff := range testutil.Compare(testutil.Expectation{Output: []byte(b.output)}, got) {
 					t.Error(diff)
 				}
-				// A program that makes memory with reflect or a template is also run with a
-				// leak check: the documents say that a test that forgets to give
-				// a block back fails, and what they show must not forget one. So is
-				// a program that frees something: what it frees must be a block.
-				if strings.Contains(b.code, "reflect.") || strings.Contains(b.code, "template.") || strings.Contains(b.code, "free(") {
+				// A program that frees something is also run under the address sanitizer: the
+				// allocator of a native program takes the address of a variable without a
+				// word, and that of the C library ends the program. So is one that makes memory
+				// with reflect or a template, for the leak check: the documents say that a
+				// test that forgets to give a block back fails, and what they show must not
+				// forget one.
+				if strings.Contains(b.code, "free(") || strings.Contains(b.code, "reflect.") || strings.Contains(b.code, "template.") {
 					for _, v := range variants {
 						if strings.HasSuffix(v.Name, "-sanitize") {
 							got := testutil.BuildAndRun(t, compiler, dir, v)
@@ -269,10 +279,36 @@ func TestCode(t *testing.T) {
 	}
 }
 
+// openLimit is how many seconds a build of buildOpen may take, against a C compiler
+// that hangs: the limit that internal/testutil has for the build of a program. The
+// one with a server of TLS takes 13 s of a processor, and took more than 120 s on a
+// Mac with a load average above 20.
+const openLimit = 1800
+
+// buildOpen builds the program in dir through a C compiler of hosttest.OpenCC,
+// on a machine that compiles its C and cannot run it, before the test is skipped.
+func buildOpen(t *testing.T, compiler, dir string) {
+	t.Helper()
+	cc := hosttest.OpenCC(t, testutil.AnyCC(t))
+	cmd := testutil.Timed(t, openLimit, compiler, "build", "-no-debug", "-backend", "c", "-cc", cc, "-o", filepath.Join(t.TempDir(), "program"), dir)
+	cmd.Env = testutil.CompilerEnv(compiler)
+	out, err := cmd.CombinedOutput()
+	switch {
+	case err == nil:
+	case cmd.ProcessState != nil && testutil.TimedOut(cmd.ProcessState):
+		t.Fatalf("the build was ended after %d s\n%s", openLimit, out)
+	default:
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
 // useLibrary builds the block as a static and as a shared library, compares the
 // header with the one of the document, and links the program in C with each.
 func useLibrary(t *testing.T, compiler, dir string, b block) {
 	t.Helper()
+	if runtime.GOOS != "linux" {
+		t.Skipf("a library is one for Linux (SPEC §23.3), and this machine is %s", runtime.GOOS)
+	}
 	cc, err := exec.LookPath("cc")
 	if err != nil {
 		t.Skip("there is no C compiler cc")

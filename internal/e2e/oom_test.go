@@ -47,25 +47,30 @@ func TestFprintOutOfMemory(t *testing.T) {
 // each request that it counts, with the number of the request that is refused in
 // the variable env.
 func sweepOutOfMemory(t *testing.T, name, env string, least int) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	dir := filepath.Join("..", "..", "testdata", "run", name)
 	variants := map[string][]string{"native": {"-backend", "native"}}
-	if _, err := exec.LookPath("gcc"); err == nil {
-		variants["gcc-sanitize"] = []string{"-backend", "c", "-cc", "gcc", "-sanitize"}
+	if ccs := testutil.CCs(t); len(ccs) > 0 {
+		variants[ccs[0]+"-sanitize"] = []string{"-backend", "c", "-cc", ccs[0], "-sanitize"}
 	}
 	for name, flags := range variants {
 		t.Run(name, func(t *testing.T) {
+			if name == "native" {
+				testutil.NeedNative(t)
+			}
 			program := filepath.Join(t.TempDir(), "oom")
 			args := append([]string{"build"}, flags...)
 			args = append(args, "-o", program, dir)
-			if out, err := exec.Command(compiler, args...).CombinedOutput(); err != nil {
+			build := testutil.CompilerCommand(t, compileLimit, compiler, args...)
+			if out, err := build.CombinedOutput(); err != nil {
 				t.Fatalf("varemara build: %v\n%s", err, out)
 			}
 			run := func(oom string) (stdout, stderr string, exit int) {
 				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 				defer cancel()
 				cmd := exec.CommandContext(ctx, program)
-				cmd.Env = append(os.Environ(), env+"="+oom, "ASAN_OPTIONS=detect_leaks=0")
+				cmd.Env = append(os.Environ(), env+"="+oom, testutil.AsanNoLeaks())
 				var out, errOut bytes.Buffer
 				cmd.Stdout, cmd.Stderr = &out, &errOut
 				err := cmd.Run()
@@ -226,6 +231,7 @@ func sweepPackageOutOfMemory(t *testing.T, dir, env, test string, least int) {
 // request may also have the text alternative (time.AfterFunc has its own: "time: AfterFunc:
 // out of memory"), besides "out of memory".
 func sweepPackageOutOfMemoryTolerating(t *testing.T, dir, env, test string, least, tolerated int, alternative string) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	cache := t.TempDir()
 	host, err := build.NewToolHost(compiler, filepath.Join(cache, "varemara"))
@@ -251,13 +257,16 @@ func sweepPackageOutOfMemoryTolerating(t *testing.T, dir, env, test string, leas
 		}
 		return picked
 	}}}
-	if _, err := exec.LookPath("gcc"); err == nil && !testing.Short() {
-		variants = append(variants, variant{"gcc-sanitize", build.Options{Backend: build.BackendC, CC: "gcc", Sanitize: true}, 1, func(requests int) []int {
+	if ccs := testutil.CCs(t); len(ccs) > 0 && !testing.Short() {
+		variants = append(variants, variant{ccs[0] + "-sanitize", build.Options{Backend: build.BackendC, CC: ccs[0], Sanitize: true}, 1, func(requests int) []int {
 			return []int{0, 1, requests / 2, requests - 1 - tolerated}
 		}})
 	}
 	for _, v := range variants {
 		t.Run(v.name, func(t *testing.T) {
+			if v.name == "native" {
+				testutil.NeedNative(t)
+			}
 			// The command is ended by the panic in most runs, so what a test of the package
 			// makes in the temporary directory (tools/fuzz makes a directory and a program) is not
 			// removed by its defers: the directory is one of this test, which removes it.
@@ -287,7 +296,7 @@ func sweepPackageOutOfMemoryTolerating(t *testing.T, dir, env, test string, leas
 				defer cancel()
 				cmd := exec.CommandContext(ctx, opts.Output, "-v", "-run", test)
 				cmd.Dir = dir
-				cmd.Env = append(testEnv, env+"="+oom, "TMPDIR="+tmp)
+				cmd.Env = append(testEnv, env+"="+oom, "TMPDIR="+tmp, testutil.AsanNoLeaks())
 				var out, errOut bytes.Buffer
 				cmd.Stdout, cmd.Stderr = &out, &errOut
 				err := cmd.Run()
@@ -299,6 +308,10 @@ func sweepPackageOutOfMemoryTolerating(t *testing.T, dir, env, test string, leas
 				} else if err != nil {
 					return "", err.Error(), -1 // no answer that a caller asks for
 				}
+				if testutil.TimedOut(cmd.ProcessState) {
+					fmt.Fprintf(&errOut, "[ended after %d s]\n", compileLimit)
+				}
+				exit = testutil.ExitCode(cmd.ProcessState)
 				return out.String(), errOut.String(), exit
 			}
 

@@ -465,15 +465,22 @@ func (g *generator) clearFlag(l *lower.Label) {
 func (g *generator) checkedCall(s *lower.CallStmt) {
 	passed, result := s.Args, resultOf(s.Fn)
 	name := "(" + g.checkedExpr(s.Fn) + ")"
+	fixed := 0 // how many arguments stand before the "..." of a function of C
 	if f, ok := s.Fn.(*lower.FuncAddr); ok {
 		name = g.symbols[f.Fn]
 		if f.Fn.Extern != "" {
 			passed, result = g.foreignCall(f.Fn, passed)
+			fixed = g.open[f.Fn.Extern]
 		}
 	}
 	var args []string
-	for _, a := range passed {
-		args = append(args, g.checkedExpr(a))
+	for i, a := range passed {
+		text := g.checkedExpr(a)
+		if fixed > 0 && i >= fixed && text == "NULL" {
+			// It may be a 0 in C (C11 7.19), and no prototype converts it.
+			text = "(" + g.typeName(a.Type()) + ")NULL"
+		}
+		args = append(args, text)
 	}
 	call := name + "(" + strings.Join(args, ", ") + ")"
 	switch {

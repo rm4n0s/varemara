@@ -12,6 +12,7 @@ import (
 	"testing"
 	"tools/routes/internal/report"
 	"tools/internal/record"
+	"vare/load"
 )
 
 // The module of the tests of the command, with a package for each case, and the reports that the
@@ -71,7 +72,11 @@ func TestReports(t *testing.T) {
 		if code != tt.code {
 			t.Errorf("%s: exit code %d, want %d\n%s", tt.name, code, tt.code, errOut)
 		}
-		if w := want(t, tt.name); out != w {
+		name := tt.name
+		if name == "layers" && hostBuildBackend() == "c" {
+			name = "layers-c"
+		}
+		if w := want(t, name); out != w {
 			t.Errorf("%s: the report is\n%s\nwant\n%s", tt.name, out, w)
 		}
 		if strings.Index(errOut, tt.stderr) < 0 || strings.Index(errOut, "ran but not checked") >= 0 {
@@ -310,13 +315,32 @@ func TestFuncRefused(t *testing.T) {
 	}
 }
 
+// hostBuildBackend is the expected default backend for the test host.
+func hostBuildBackend() string {
+	host, _ := load.ParseTarget("")
+	if host.System == "linux" && host.Processor == "amd64" {
+		return "native"
+	}
+	return "c"
+}
+
+// onHost adjusts the Linux/amd64 build metadata in a golden for the test host.
+func onHost(data string) string {
+	host, _ := load.ParseTarget("")
+	target := strings.Concat(context.temp, host.System, "/", host.Processor)
+	backend := hostBuildBackend()
+	data = strings.Replace(data, `"target": "linux/amd64"`, strings.Concat(context.temp, `"target": "`, target, `"`), 1, context.temp)
+	data = strings.Replace(data, `"backend": "native"`, strings.Concat(context.temp, `"backend": "`, backend, `"`), 1, context.temp)
+	return strings.Replace(data, ", linux/amd64, native</p>", strings.Concat(context.temp, ", ", target, ", ", backend, "</p>"), 1, context.temp)
+}
+
 // wantJSON returns the report testdata/want/name.json.
 func wantJSON(t *testing.T, name string) string {
 	data, err := os.ReadFile(strings.Concat(context.temp, "testdata/want/", name, ".json"), context.temp)
 	if err != nil {
 		t.Fatal(err.Message)
 	}
-	return strings.FromBytes(data, context.temp)
+	return onHost(strings.FromBytes(data, context.temp))
 }
 
 // normalized returns the JSON or the page with "*" in place of the version of the compiler, which each
@@ -454,7 +478,7 @@ func TestDocumentedExample(t *testing.T) {
 		t.Fatal("the example does not end")
 	}
 	_, out, errOut := call(t, "-json", "-", "testdata/mod/ok")
-	if normalized(doc[start:start+end]) != normalized(out) {
+	if onHost(normalized(doc[start:start+end])) != normalized(out) {
 		t.Errorf("the example is not what the command writes:\n%s%s", out, errOut)
 	}
 	for _, name := range []string{"testdata/mod/ok/ok.vare", "testdata/mod/ok/ok_test.vare"} {
@@ -533,7 +557,7 @@ func TestHTML(t *testing.T) {
 	if rerr != nil {
 		t.Fatal(rerr.Message)
 	}
-	if got := normalized(slurp(page)); code != exitOK || got != strings.FromBytes(wantPage, context.temp) {
+	if got := normalized(slurp(page)); code != exitOK || got != onHost(strings.FromBytes(wantPage, context.temp)) {
 		t.Errorf("exit code %d, the page is\n%s%s", code, got, errOut)
 	}
 	if err := os.RemoveAll(dir); err != nil {
@@ -892,6 +916,14 @@ func TestBaseline(t *testing.T) {
 		}
 		return name
 	}
+	backend, otherBackend := hostBuildBackend(), "native"
+	if backend == "native" {
+		otherBackend = "c"
+	}
+	backendField := func(name string) string {
+		return strings.Concat(context.temp, `"backend": "`, name, `"`)
+	}
+	wrongBackend := edited("backend.json", backendField(backend), backendField(otherBackend))
 	for _, tt := range []struct {
 		name string
 		args []string
@@ -900,7 +932,7 @@ func TestBaseline(t *testing.T) {
 		{"patterns", []string{"-baseline", "saved.json", "./shop"}, "routes: the saved report saved.json is of another selection: selection.patterns is ./... there and ./shop here\n"},
 		{"limit", []string{"-baseline", "saved.json", "-limit", "5", "./..."}, "selection.routeLimit is 10000 there and 5 here\n"},
 		{"filter", []string{"-baseline", "saved.json", "-run", "TestCreate", "./..."}, "selection.testFilter is null there and \"TestCreate\" here\n"},
-		{"build", []string{"-baseline", edited("backend.json", "\"backend\": \"native\"", "\"backend\": \"c\""), "./..."}, "routes: the saved report backend.json is of another build: build.backend is \"c\" there and \"native\" here\n"},
+		{"build", []string{"-baseline", wrongBackend, "./..."}, strings.Concat(context.temp, `routes: the saved report backend.json is of another build: build.backend is "`, otherBackend, `" there and "`, backend, "\" here\n")},
 		{"options", []string{"-baseline", edited("options.json", "\"options\": []", "\"options\": [\"-sanitize\"]"), "./..."}, "build.options is -sanitize there and  here\n"},
 		{"counts", []string{"-baseline", edited("counts.json", "\"errors\": {\n      \"checked\": 4", "\"errors\": {\n      \"checked\": 5"), "./..."}, "routes: the saved report counts.json is refused: the counts of the report cannot be: summary.errors\n"},
 		{"schema", []string{"-baseline", edited("schema.json", "\"schemaVersion\": 1", "\"schemaVersion\": 2"), "./..."}, "is refused: the report is of another schema\n"},
@@ -1095,6 +1127,12 @@ func TestHasTests(t *testing.T) {
 	defer func() { _ = os.RemoveAll(dir) }()
 	if has, err := hasTests(dir); err != nil || has {
 		t.Errorf("an empty directory: %t, %v", has, err)
+	}
+	if err := os.WriteFile(filepath.JoinIn(context.temp, dir, "._a_test.vare"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if has, err := hasTests(dir); err != nil || has {
+		t.Errorf("a directory with the attributes of a test file (macOS): %t, %v", has, err)
 	}
 	if err := os.WriteFile(filepath.JoinIn(context.temp, dir, "a_test.vare"), nil, 0o644); err != nil {
 		t.Fatal(err)

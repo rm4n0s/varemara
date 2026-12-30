@@ -19,6 +19,14 @@ func cpipe2(fds unsafe.Pointer, flags int32) int32
 //vare:stack 512
 func csigtimedwait(set, info, timeout unsafe.Pointer) int32
 
+// actionsKeep has the new process keep the descriptor fd: a dup2 with two equal
+// numbers does that there.
+func actionsKeep(actions unsafe.Pointer, fd int32) int32 { return cactionsDup2(actions, fd, fd) }
+
+// actionsClose has the new process not have the descriptor fd. One that is not open
+// is no error there.
+func actionsClose(actions unsafe.Pointer, fd int32) int32 { return cactionsClose(actions, fd) }
+
 // vet:borrow fds
 func osPipe(fds *[2]int32) int {
 	if cpipe2(unsafe.Pointer(fds), O_CLOEXEC) < 0 {
@@ -41,4 +49,13 @@ func osPipeWrite(fd int32, p unsafe.Pointer, n int) (int, int) {
 	}
 	csigmask(sigSetmask, unsafe.Pointer(&old), nil)
 	return done, e
+}
+
+// osAwait waits until the child pid has ended, and leaves it as it is.
+func osAwait(pid int32) int {
+	var info [32]uint64
+	if cwaitid(waitPid, pid, unsafe.Pointer(&info), waitExited|waitNowait) < 0 {
+		return errno()
+	}
+	return 0
 }

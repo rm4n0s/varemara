@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/rm4n0s/varemara/internal/testutil"
 )
 
 // TestCompilerCoverageFloors catches a missing package before a full coverage run.
@@ -73,7 +75,7 @@ func TestCoverageScript(t *testing.T) {
 	}
 	script := func(t *testing.T, args ...string) (string, int) {
 		t.Helper()
-		cmd := exec.Command("bash", append([]string{"scripts/coverage.sh"}, args...)...)
+		cmd := testutil.Timed(t, scriptLimit, "bash", append([]string{"scripts/coverage.sh"}, args...)...)
 		cmd.Dir = repo
 		// The copied module must use TMPDIR even inside a checkout.
 		cmd.Env = append(os.Environ(), "GOFLAGS=-count=1", "TMPDIR="+tmp, "GIT_CEILING_DIRECTORIES="+tmp)

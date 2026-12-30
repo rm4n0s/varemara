@@ -16,6 +16,7 @@ import (
 
 	"github.com/rm4n0s/varemara/internal/build"
 	"github.com/rm4n0s/varemara/internal/cpu"
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/testutil"
 )
 
@@ -54,6 +55,18 @@ func TestProfileFlag(t *testing.T) {
 // file of -o, or to a file with the name of the directory, and nothing is printed.
 // covers: VR-1355
 func TestBuildCommand(t *testing.T) {
+	if !testutil.Native() {
+		openCC(t)
+	}
+	// start runs a program that was built.
+	start := func(what, program string) {
+		t.Run("run "+what, func(t *testing.T) {
+			hosttest.NeedRuntime(t)
+			if err := testutil.Timed(t, 20, program).Run(); err != nil {
+				t.Errorf("%s: %v", what, err)
+			}
+		})
+	}
 	work := t.TempDir()
 	out := filepath.Join(work, "named")
 	var stdout, stderr bytes.Buffer
@@ -63,9 +76,7 @@ func TestBuildCommand(t *testing.T) {
 	if stdout.Len() != 0 || stderr.Len() != 0 {
 		t.Errorf("build printed %q and %q", stdout.String(), stderr.String())
 	}
-	if err := exec.Command(out).Run(); err != nil {
-		t.Errorf("the program that was built: %v", err)
-	}
+	start("the program that was built", out)
 
 	// Without -o: the name of the directory, in the current directory.
 	abs, err := filepath.Abs(buildData + "app")
@@ -76,9 +87,7 @@ func TestBuildCommand(t *testing.T) {
 	if code := run([]string{"build", abs}, &stdout, &stderr); code != exitOK {
 		t.Fatalf("exit code %d: %s", code, stderr.String())
 	}
-	if err := exec.Command(filepath.Join(work, "app")).Run(); err != nil {
-		t.Errorf("the program with the name of the directory: %v", err)
-	}
+	start("the program with the name of the directory", filepath.Join(work, "app"))
 
 	// Without a directory: the current one. One file: its name without
 	// the ending.
@@ -98,9 +107,7 @@ func TestBuildCommand(t *testing.T) {
 		t.Fatalf("exit code %d: %s", code, stderr.String())
 	}
 	for _, name := range []string{"hello", "single"} {
-		if err := exec.Command(filepath.Join(prog, name)).Run(); err != nil {
-			t.Errorf("the program %s: %v", name, err)
-		}
+		start("the program "+name, filepath.Join(prog, name))
 	}
 }
 
@@ -135,6 +142,9 @@ func TestRunCommand(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			needCC(t, tt.args)
+			if tt.wantCode != exitDiagnostics {
+				needRun(t, tt.args)
+			}
 			var stdout, stderr bytes.Buffer
 			code := run(tt.args, &stdout, &stderr)
 			if code != tt.wantCode {
@@ -162,7 +172,11 @@ func TestLibraryNamesOfTheCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(filepath.Dir(dir))
-	for kind, name := range map[string]string{"static": "libtally.a", "shared": "libtally.so"} {
+	shared := "libtally.so"
+	if runtime.GOOS == "darwin" {
+		shared = "libtally.dylib"
+	}
+	for kind, name := range map[string]string{"static": "libtally.a", "shared": shared} {
 		var stdout, stderr bytes.Buffer
 		if code := run([]string{"build", "-lib", kind, "./tally"}, &stdout, &stderr); code != exitOK || stdout.Len()+stderr.Len() > 0 {
 			t.Fatalf("-lib %s: exit code %d\n%s%s", kind, code, stdout.String(), stderr.String())
@@ -314,6 +328,7 @@ func TestCPUFlag(t *testing.T) {
 	}
 	testutil.NeedCC(t)
 	args := []string{"run", "-cpu", "native", buildData + "app"}
+	needRun(t, args)
 	var stdout, stderr bytes.Buffer
 	if code := run(args, &stdout, &stderr); code != exitOK || stderr.Len() != 0 {
 		t.Errorf("exit code %d: %s", code, stderr.String())
@@ -321,32 +336,39 @@ func TestCPUFlag(t *testing.T) {
 }
 
 // TestCPUFeaturesOfTheFlag checks that -cpu takes every feature of SPEC §5.4, and that one of another kind of processor than the target's does nothing.
+// The processor of a freestanding program is its own on every machine.
 // covers: VR-0393 VR-0403
 func TestCPUFeaturesOfTheFlag(t *testing.T) {
-	if runtime.GOARCH != "amd64" {
-		t.Skip("the features wanted here are those of x86-64")
-	}
 	x86 := cpu.SSSE3 | cpu.SSE41 | cpu.SSE42 | cpu.AVX | cpu.AVX2 | cpu.BMI2 | cpu.AES | cpu.PCLMUL | cpu.SHA
-	for _, tt := range []struct {
-		list string
-		want cpu.Features
-	}{
-		{cpu.Known(), x86},
-		{"pmull,sha2", 0},
-		{"avx2,pmull", cpu.AVX2},
-		{"aes", cpu.AES},
-	} {
-		got, err := cpuFeatures(tt.list, "")
-		if err != nil || got != tt.want {
-			t.Errorf("-cpu %s: %v, %v, want %v", tt.list, got, err, tt.want)
-		}
-	}
 	arm := cpu.AES | cpu.PMULL | cpu.SHA2
-	for list, want := range map[string]cpu.Features{cpu.Known(): arm, "avx2,pmull": cpu.PMULL, "avx2": 0} {
-		if got, err := cpuFeatures(list, "linux/arm64"); err != nil || got != want {
-			t.Errorf("-cpu %s for linux/arm64: %v, %v, want %v", list, got, err, want)
+	for _, tt := range []struct {
+		list, arch string
+		want       cpu.Features
+	}{
+		{cpu.Known(), "amd64", x86},
+		{"pmull,sha2", "amd64", 0},
+		{"avx2,pmull", "amd64", cpu.AVX2},
+		{"aes", "amd64", cpu.AES},
+		{cpu.Known(), "arm64", arm},
+		{"avx2,pmull", "arm64", cpu.PMULL},
+	} {
+		got, err := cpuFeatures(tt.list, "linux/"+tt.arch)
+		if err != nil || got != tt.want {
+			t.Errorf("-cpu %s for %s: %v, %v, want %v", tt.list, tt.arch, got, err, tt.want)
 		}
 	}
+	opts, _, err := buildFlags("build", []string{"-target", build.TargetFreestanding, "-cpu", "avx2,sha2"})
+	if err != nil || opts.CPU != cpu.AVX2 {
+		t.Errorf("-cpu avx2,sha2 for %s: %v, %v, want avx2", build.TargetFreestanding, opts.CPU, err)
+	}
+}
+
+// otherProcessor is one that this machine does not have.
+func otherProcessor() string {
+	if runtime.GOARCH == "arm64" {
+		return "amd64"
+	}
+	return "arm64"
 }
 
 // TestDebugFlags checks who writes debug information (SPEC §25.5): build does unless it is told not to, run and test do not unless they are told to.
@@ -377,35 +399,53 @@ func TestDebugFlags(t *testing.T) {
 	}
 }
 
+// freeProgram is a freestanding program, which the native backend builds on
+// every machine.
+const freeProgram = "package main\n\nimport \"runtime\"\n\n//vare:panic\nfunc onPanic(p *runtime.Panic) {\n\tfor {\n\t}\n}\n\n//vare:export\nfunc kmain() {}\n"
+
 // TestBuildDebugSections builds with the command: the program has the sections of a debugger by default, and none with -no-debug.
+// The freestanding program is built on every machine.
 // covers: VR-1410
 func TestBuildDebugSections(t *testing.T) {
-	if runtime.GOOS+"/"+runtime.GOARCH != "linux/amd64" {
-		t.Skip("the native backend writes programs for linux/amd64")
+	free := t.TempDir()
+	putFiles(t, free, map[string]string{"main.vare": freeProgram})
+	programs := []struct {
+		name string
+		args []string
+	}{
+		{"hosted", []string{buildData + "app"}},
+		{"freestanding", []string{"-target", "freestanding/amd64", "-entry", "kmain", free}},
 	}
-	for _, tt := range []struct {
-		flag string
-		want bool
-	}{{"-debug", true}, {"-no-debug", false}, {"", true}} {
-		out := filepath.Join(t.TempDir(), "program")
-		args := []string{"build", "-no-cache", "-o", out, buildData + "app"}
-		if tt.flag != "" {
-			args = slices.Insert(args, 1, tt.flag)
-		}
-		var stdout, stderr bytes.Buffer
-		if code := run(args, &stdout, &stderr); code != exitOK {
-			t.Fatalf("%v: exit code %d: %s", args, code, stderr.String())
-		}
-		f, err := elf.Open(out)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := f.Section(".debug_line") != nil; got != tt.want {
-			t.Errorf("%q: has .debug_line: %v, want %v", tt.flag, got, tt.want)
-		}
-		if err := f.Close(); err != nil {
-			t.Fatal(err)
-		}
+	for _, p := range programs {
+		t.Run(p.name, func(t *testing.T) {
+			if p.name == "hosted" {
+				builtNative(t)
+			}
+			for _, tt := range []struct {
+				flag string
+				want bool
+			}{{"-debug", true}, {"-no-debug", false}, {"", true}} {
+				out := filepath.Join(t.TempDir(), "program")
+				args := append([]string{"build", "-no-cache", "-o", out}, p.args...)
+				if tt.flag != "" {
+					args = slices.Insert(args, 1, tt.flag)
+				}
+				var stdout, stderr bytes.Buffer
+				if code := run(args, &stdout, &stderr); code != exitOK {
+					t.Fatalf("%v: exit code %d: %s", args, code, stderr.String())
+				}
+				f, err := elf.Open(out)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := f.Section(".debug_line") != nil; got != tt.want {
+					t.Errorf("%q: has .debug_line: %v, want %v", tt.flag, got, tt.want)
+				}
+				if err := f.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
 	}
 }
 
@@ -438,7 +478,7 @@ func TestBuildCommandErrors(t *testing.T) {
 		{"build: a layer for the C backend", []string{"build", "-backend", "c", "-layer", "libc", buildData + "app"}, tagBuildUsage, "dispatch->cmdBuild->buildFlags.BuildUsage"},
 		{"build: a flag of the C compiler", []string{"build", "-backend", "native", "-release", buildData + "app"}, tagBackendClash, "dispatch->cmdBuild->buildFlags.BackendClash"},
 		{"build: strict C natively", []string{"build", "-backend", "native", "-strict-c", buildData + "app"}, tagBackendClash, "dispatch->cmdBuild->buildFlags.BackendClash"},
-		{"build: strict C for a processor", []string{"build", "-strict-c", "-cpu", "avx2", buildData + "app"}, tagStrictCPUClash, "dispatch->cmdBuild->buildFlags.StrictCPUClash"},
+		{"build: strict C for a processor", []string{"build", "-strict-c", "-cpu", "aes", buildData + "app"}, tagStrictCPUClash, "dispatch->cmdBuild->buildFlags.StrictCPUClash"},
 		{"run: strict C natively", []string{"run", "-strict-c", "-backend", "native", buildData + "app"}, tagBackendClash, "dispatch->cmdRun->buildFlags.BackendClash"},
 		{"build: the checked mode for a processor", []string{"build", "-checked", "-cpu", "avx2", buildData + "app"}, tagCheckedClash, "dispatch->cmdBuild->buildFlags.CheckedClash"},
 		// On x86-64 there is nothing of these: the flag is refused all the same.
@@ -451,11 +491,12 @@ func TestBuildCommandErrors(t *testing.T) {
 		{"run: a feature that does not exist", []string{"run", "-cpu", "avx2,mmx3", buildData + "app"}, tagUnknownFeature, "dispatch->cmdRun->buildFlags->cpuFeatures.UnknownFeature"},
 		{"run: another target", []string{"run", "-target", "plan9/mips", buildData + "app"}, build.TagUnknownTarget, "dispatch->cmdRun->Options.FindRunner->ParseTarget.UnknownTarget"},
 		{"build: another target", []string{"build", "-target", "plan9/mips", buildData + "app"}, build.TagUnknownTarget, "dispatch->cmdBuild->runBuild->Build->ParseTarget.UnknownTarget"},
-		{"run: no runner for the target", []string{"run", "-target", "darwin/arm64", buildData + "app"}, build.TagNoRunner, "dispatch->cmdRun->Options.FindRunner.NoRunner"},
-		{"test: no runner for the target", []string{"test", "-target", "darwin/arm64", buildData + "app"}, build.TagNoRunner, "dispatch->cmdTest->Options.FindRunner.NoRunner"},
+		{"run: no runner for the target", []string{"run", "-target", "android/arm64", buildData + "app"}, build.TagNoRunner, "dispatch->cmdRun->Options.FindRunner.NoRunner"},
+		{"test: no runner for the target", []string{"test", "-target", "android/arm64", buildData + "app"}, build.TagNoRunner, "dispatch->cmdTest->Options.FindRunner.NoRunner"},
 		{"run: a command that is not there", []string{"run", "-exec", "no-such-runner -x", buildData + "app"}, tagProgramStartFailed, "dispatch->cmdRun->runProgramWith->start.ProgramStartFailed"},
-		{"build: the features of this machine for another", []string{"build", "-target", "android/arm64", "-cpu", "native", buildData + "app"}, tagNativeCPU, "dispatch->cmdBuild->buildFlags->cpuFeatures.NativeCPU"},
+		{"build: the features of this machine for another", []string{"build", "-target", "android/" + otherProcessor(), "-cpu", "native", buildData + "app"}, tagNativeCPU, "dispatch->cmdBuild->buildFlags->cpuFeatures.NativeCPU"},
 		{"build: features for a target that is none", []string{"build", "-target", "plan9/mips", "-cpu", "aes", buildData + "app"}, build.TagUnknownTarget, "dispatch->cmdBuild->buildFlags->cpuFeatures->ParseTarget.UnknownTarget"},
+		{"build: no version of macOS", []string{"build", "-backend", "c", "-min-os", "monterey", buildData + "app"}, build.TagMinOSRefused, "dispatch->cmdBuild->runBuild->Build->systemFlags.MinOSRefused"},
 		{"run: freestanding", []string{"run", "-target", "freestanding/amd64", buildData + "app"}, tagBuildUsage, "dispatch->cmdRun->buildFlags->freestandingFlags.BuildUsage"},
 		{"build: freestanding with a sanitizer", []string{"build", "-target", "freestanding/amd64", "-sanitize", buildData + "app"}, tagBuildUsage, "dispatch->cmdBuild->buildFlags->freestandingFlags.BuildUsage"},
 		{"build: an entry on an operating system", []string{"build", "-entry", "kmain", buildData + "app"}, tagBuildUsage, "dispatch->cmdBuild->buildFlags->freestandingFlags.BuildUsage"},
@@ -557,8 +598,12 @@ func TestErrorOutput(t *testing.T) {
 	}
 	var stdout, stderr bytes.Buffer
 	code := run([]string{"build", "-cc", fake, "-o", filepath.Join(t.TempDir(), "x"), buildData + "app"}, &stdout, &stderr)
+	link := "" // for macOS the function that links stands between
+	if runtime.GOOS == "darwin" {
+		link = "->Options.linkMac"
+	}
 	want := "varemara: exit status 1\n" +
-		"  route: dispatch->cmdBuild->runBuild->Build->RunCC.CCFailed\n" +
+		"  route: dispatch->cmdBuild->runBuild->Build" + link + "->RunCC.CCFailed\n" +
 		"  cc: " + fake + "\n" +
 		"  output: program.c:1:1: error: the first line\n" +
 		"    the second line\n"

@@ -8,7 +8,9 @@
 # the exit code is 0 when it prints something else in the way B than in the way A,
 # ends with another code, does not end within 10 seconds, or is refused there; 1 when
 # it does the same, or when the way A refuses it or does not end; and 2 for a wrong
-# argument. It is the command for cmd/varereduce:
+# argument, or when this machine cannot compare the two: it lacks what one of them
+# needs, or both are the same compiler (on a Mac, gcc is clang). It is the command for
+# cmd/varereduce:
 #
 #   go run ./cmd/varereduce -keep 'scripts/smith-differs.sh native gcc-release' main.vare
 #
@@ -21,45 +23,60 @@ if [ $# -ne 3 ] || [ ! -r "$3" ]; then
 	exit 2
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
+. "$root/scripts/portable.sh"
+need timeout
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+at_exit 'rm -rf "$work"'
 mkdir "$work/program"
 cp "$3" "$work/program/main.vare"
 
 compiler=${VAREMARA:-}
 if [ -z "$compiler" ]; then
+	need go
 	compiler=$work/varemara
 	(cd "$root" && go build -o "$work/" ./cmd/varemara ./cmd/varecheck) # the validator lies beside the compiler
 fi
 
-# run <way> <name>: what the way makes of the program, in files that start with the
-# name. It fails when the way refuses the program or the program does not end.
-run() {
-	local flags code=0
+# flags_of <way>: its flags, or the end of the script when this machine cannot build
+# with them: that is neither the same nor something else.
+flags_of() {
 	flags=$(sed -n "s/^$1 //p" "$root/scripts/smith-ways.txt")
 	if [ -z "$flags" ]; then
 		echo "smith-differs.sh: no way $1 in scripts/smith-ways.txt" >&2
 		exit 2
 	fi
 	# shellcheck disable=SC2086 # the flags are words
-	timeout -k 5 300 "$compiler" build -no-cache $flags -o "$work/$2" "$work/program/main.vare" >"$work/$2.build" 2>&1 || return 1
-	local runner=
-	case " $flags " in
-	*' -target linux/arm64 '*) runner=qemu-aarch64-static ;;
-	*' -target linux/riscv64 '*) runner=qemu-riscv64-static ;;
-	esac
-	if [ -n "$runner" ] && ! command -v "$runner" >/dev/null; then
-		echo "smith-differs.sh: $runner is not installed" >&2
+	lacks=$(way_lacks "$compiler" $flags)
+	if [ -n "$lacks" ]; then
+		echo "smith-differs.sh: the way $1 needs what is not here: $lacks" >&2
 		exit 2
 	fi
-	timeout -k 1 10 $runner "$work/$2" >"$work/$2.stdout" 2>"$work/$2.stderr" || code=$?
+}
+flags_of "$1"
+flags_a=$flags
+flags_of "$2"
+flags_b=$flags
+if [ "$1" != "$2" ] && [ "${flags_a/-cc gcc/-cc clang}" = "${flags_b/-cc gcc/-cc clang}" ] && is_clang gcc; then
+	echo "smith-differs.sh: gcc is clang here: $1 and $2 are the same way" >&2
+	exit 2
+fi
+
+# run <flags> <name>: what the program does when it is built with the flags, in files
+# that start with the name. It fails when the compiler refuses the program or the
+# program does not end.
+run() {
+	local code=0
+	# shellcheck disable=SC2086 # the flags are words
+	limited -k 5 300 "$compiler" build -no-cache $1 -o "$work/$2" "$work/program/main.vare" >"$work/$2.build" 2>&1 || return 1
+	# shellcheck disable=SC2046,SC2086 # without an emulator there is no word
+	limited -k 1 10 $(way_runner $1) "$work/$2" >"$work/$2.stdout" 2>"$work/$2.stderr" || code=$?
 	echo "$code" >"$work/$2.exit"
 	[ "$code" -ne 124 ] && [ "$code" -ne 137 ]
 }
 
-run "$1" a || exit 1
-run "$2" b || exit 0
+run "$flags_a" a || exit 1
+run "$flags_b" b || finish
 for part in exit stdout stderr; do
-	cmp -s "$work/a.$part" "$work/b.$part" || exit 0
+	cmp -s "$work/a.$part" "$work/b.$part" || finish
 done
 exit 1

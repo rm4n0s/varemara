@@ -2,6 +2,8 @@ package build
 
 import (
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -54,11 +56,12 @@ func TestTargetsThatAreNotBuilt(t *testing.T) {
 // TestTargetLines has the lines of "varemara version -targets" on machines with other programs.
 // covers: VR-3293
 func TestTargetLines(t *testing.T) {
+	const mac = `darwin/arm64: needs a Mac with Apple's clang
+darwin/amd64: needs a Mac with Apple's clang
+`
 	const others = `android/arm64: needs the NDK (ANDROID_NDK_HOME)
 android/amd64: needs the NDK (ANDROID_NDK_HOME)
-darwin/arm64: needs a Mac with Apple's clang
-darwin/amd64: needs a Mac with Apple's clang
-ios/arm64: needs a Mac with Xcode
+` + mac + `ios/arm64: needs a Mac with Xcode
 ios-simulator/arm64: needs a Mac with Xcode
 `
 	const noWindows = "windows/amd64: native, needs the gcc of MinGW-w64 (x86_64-w64-mingw32-gcc) for a build through C\n"
@@ -67,7 +70,7 @@ ios-simulator/arm64: needs a Mac with Xcode
 		there []string
 		want  string
 	}{
-		{"every compiler", []string{"gcc", "clang", "aarch64-linux-gnu-gcc", "wasm-ld", "x86_64-w64-mingw32-gcc"},
+		{"every compiler", []string{"gcc", "clang", "aarch64-linux-gnu-gcc", "x86_64-linux-gnu-gcc", "wasm-ld", "x86_64-w64-mingw32-gcc"},
 			"linux/amd64: native, through C (gcc, clang)\nlinux/arm64: native, through C (aarch64-linux-gnu-gcc with -cc, clang with -sysroot)\n" + others + "windows/amd64: native, through C (x86_64-w64-mingw32-gcc)\nwasip1/wasm32: through C (clang with wasm-ld)\njs/wasm32: through C (clang with wasm-ld)\nlinux/riscv64: native, through C (clang with -sysroot)\nfreestanding/amd64: native, through C (gcc, clang)\n"},
 		{"clang alone", []string{"clang"},
 			"linux/amd64: native, through C (clang)\nlinux/arm64: native, through C (clang with -sysroot)\n" + others + noWindows + "wasip1/wasm32: needs clang and wasm-ld\njs/wasm32: needs clang and wasm-ld\nlinux/riscv64: native, through C (clang with -sysroot)\nfreestanding/amd64: native, through C (clang)\n"},
@@ -76,6 +79,23 @@ ios-simulator/arm64: needs a Mac with Xcode
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			if runtime.GOOS == "darwin" && len(tt.there) > 0 { // whose clang builds for both processors
+				found := "clang"
+				if slices.Contains(tt.there, "gcc") {
+					found = "gcc, clang"
+				}
+				tt.want = strings.ReplaceAll(tt.want, mac, "darwin/arm64: through C ("+found+")\ndarwin/amd64: through C ("+found+")\n")
+			}
+			if hostTarget() != nativeTarget {
+				amd := "needs clang, or a cross compiler (x86_64-linux-gnu-gcc) for a build through C"
+				if slices.Contains(tt.there, "x86_64-linux-gnu-gcc") {
+					amd = "through C (x86_64-linux-gnu-gcc with -cc, clang with -sysroot)"
+				} else if slices.Contains(tt.there, "clang") {
+					amd = "through C (clang with -sysroot)"
+				}
+				_, others, _ := strings.Cut(tt.want, "\n")
+				tt.want = "linux/amd64: native, " + amd + "\n" + others
+			}
 			lines := TargetLines(lookIn(tt.there...))
 			if got := strings.Join(lines, "\n") + "\n"; got != tt.want {
 				t.Errorf("the lines are\n%swant\n%s", got, tt.want)

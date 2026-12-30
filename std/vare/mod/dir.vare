@@ -2,25 +2,19 @@ package mod
 
 import (
 	"mem"
-	"os"
 	"path/filepath"
 	"strings"
 )
 
-// CacheDir returns the directory of modules: "varemara/mod" in the cache directory of the
-// user ($XDG_CACHE_HOME, or ~/.cache), as the compiler's mod.CacheDir. A module at a version
-// lies in ModuleDir of it. It fails with NoModuleDir when the machine has no cache directory
-// for the user.
+// CacheDir returns the compiler's module directory, "varemara/mod" under
+// $XDG_CACHE_HOME or ~/.cache on macOS and Linux, or under LocalAppData
+// on Windows. It fails with NoModuleDir when the user has no cache directory.
 //
 // Allocates: the directory is one block of a.
 //
 // vet:result 1 own
 func CacheDir(a mem.Allocator = context.allocator) string cant NoModuleDir {
-	dir, err := os.UserCacheDir(context.temp)
-	if err != nil {
-		free(err)
-		fail NoModuleDir("there is no cache directory of the user ($XDG_CACHE_HOME, or $HOME/.cache) for the modules")
-	}
+	dir := moduleCacheBase()
 	if dir == "" {
 		fail NoModuleDir("there is no cache directory of the user ($XDG_CACHE_HOME, or $HOME/.cache) for the modules")
 	}

@@ -12,12 +12,17 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	modpkg "github.com/rm4n0s/varemara/internal/mod"
 )
 
+// debugMain is the function main of the program of debugModule.
+const debugMain = "package main\n\nimport \"mod/text\"\n\nfunc main() {\n\tprintln(text.Width(40))\n\tprintln(text.Width(4))\n}\n"
+
 // debugModule writes the module mod with a program of two packages, in the
-// directory dir, and returns the directory of its program.
-func debugModule(t *testing.T, dir string) string {
+// directory dir, and returns the directory of its program, whose file is
+// main.
+func debugModule(t *testing.T, dir, main string) string {
 	t.Helper()
 	app := filepath.Join(dir, "app")
 	if err := os.MkdirAll(filepath.Join(dir, "text"), 0o700); err != nil {
@@ -28,7 +33,7 @@ func debugModule(t *testing.T, dir string) string {
 	}
 	write(t, dir, ModFile, "module mod\n")
 	write(t, filepath.Join(dir, "text"), "text.vare", "package text\n\nfunc Width(n int) int {\n\tif n > 10 {\n\t\treturn 10\n\t}\n\treturn n * 2\n}\n")
-	write(t, app, "main.vare", "package main\n\nimport \"mod/text\"\n\nfunc main() {\n\tprintln(text.Width(40))\n\tprintln(text.Width(4))\n}\n")
+	write(t, app, "main.vare", main)
 	return app
 }
 
@@ -50,15 +55,31 @@ func debugSections(t *testing.T, program []byte) []string {
 
 // TestDebug builds a program with and without debug information: the sections
 // are only there when asked for, name the files by their place in the module, and the same
-// program is the same bytes wherever the module is.
+// program is the same bytes wherever the module is. The freestanding program is
+// built on every machine.
 func TestDebug(t *testing.T) {
-	nativeOnly(t)
-	app := debugModule(t, t.TempDir())
-	plain, _ := cachedBuild(t, Options{Dir: app})
+	t.Run("hosted", func(t *testing.T) {
+		nativeOnly(t)
+		debugProgram(t, debugMain, "std/runtime/start_hosted.vare", Options{})
+	})
+	t.Run("freestanding", func(t *testing.T) {
+		main := strings.Replace(freeHook, "main\n", "main\n\nimport \"mod/text\"\n", 1) + "\n//vare:export\nfunc kmain(n int) int { return text.Width(n) }\n"
+		debugProgram(t, main, "", Options{Target: TargetFreestanding, Entry: "kmain"})
+	})
+}
+
+// debugProgram builds the program of debugModule with the options, with and
+// without debug information, and checks what the information says. Its table of
+// lines has the file of the runtime given, when there is one.
+func debugProgram(t *testing.T, main, runtimeFile string, opts Options) {
+	t.Helper()
+	opts.Dir = debugModule(t, t.TempDir(), main)
+	plain, _ := cachedBuild(t, opts)
 	if got := debugSections(t, plain); len(got) > 0 {
 		t.Errorf("a build without debug information has %v", got)
 	}
-	debug, _ := cachedBuild(t, Options{Dir: app, Debug: true})
+	opts.Debug = true
+	debug, _ := cachedBuild(t, opts)
 	want := []string{".debug_abbrev", ".debug_info", ".debug_line", ".debug_frame"}
 	if got := debugSections(t, debug); !slices.Equal(got, want) {
 		t.Errorf("sections %v, want %v", got, want)
@@ -99,8 +120,8 @@ func TestDebug(t *testing.T) {
 			files[f.Name] = true
 		}
 	}
-	for _, name := range []string{"app/main.vare", "text/text.vare", "std/runtime/start_hosted.vare"} {
-		if !files[name] {
+	for _, name := range []string{"app/main.vare", "text/text.vare", runtimeFile} {
+		if name != "" && !files[name] {
 			t.Errorf("the table of lines has no file %s: %v", name, files)
 		}
 	}
@@ -146,8 +167,8 @@ func TestDebug(t *testing.T) {
 
 	// The same module somewhere else gives the same bytes; the cache is the
 	// same too, and it keeps the program with debug information apart.
-	other := debugModule(t, filepath.Join(t.TempDir(), "deeper", "still"))
-	again, _ := cachedBuild(t, Options{Dir: other, Debug: true})
+	opts.Dir = debugModule(t, filepath.Join(t.TempDir(), "deeper", "still"), main)
+	again, _ := cachedBuild(t, opts)
 	if !bytes.Equal(debug, again) {
 		t.Error("the same module in another directory gives another program")
 	}
@@ -157,7 +178,7 @@ func TestDebug(t *testing.T) {
 // without are two entries of the cache.
 func TestDebugCache(t *testing.T) {
 	nativeOnly(t)
-	app := debugModule(t, t.TempDir())
+	app := debugModule(t, t.TempDir(), debugMain)
 	cache := t.TempDir()
 	var first [2][]byte
 	for i, debug := range []bool{false, true} {
@@ -179,16 +200,18 @@ func TestDebugCache(t *testing.T) {
 }
 
 // TestDebugObject builds a program that uses C natively, which a C compiler
-// links: the debug information of the native part is in the linked program.
+// links: the debug information of the native part is in the linked program, or,
+// where nothing links for Linux, in the object file (hosttest.LinkCC).
 func TestDebugObject(t *testing.T) {
 	nativeOnly(t)
-	if _, err := exec.LookPath("gcc"); err != nil {
+	cc := hosttest.LinkCC(t, "gcc")
+	if _, err := exec.LookPath(cc); err != nil {
 		t.Skip("gcc is not installed")
 	}
 	dir := t.TempDir()
 	write(t, dir, ModFile, "module mod\n")
 	write(t, dir, "main.vare", "//vare:include <stdlib.h>\npackage main\n\n//vare:extern abs\nfunc abs(x int32) int32\n\nfunc main() {\n\tprintln(abs(-5))\n}\n")
-	program, _ := cachedBuild(t, Options{Dir: dir, Debug: true, CC: "gcc", Backend: BackendNative})
+	program, _ := cachedBuild(t, Options{Dir: dir, Debug: true, CC: cc, Backend: BackendNative})
 	if got := debugSections(t, program); !slices.Contains(got, ".debug_line") || !slices.Contains(got, ".debug_frame") {
 		t.Errorf("sections %v", got)
 	}
@@ -204,7 +227,7 @@ func TestDebugObject(t *testing.T) {
 	if err != nil || unit == nil || unit.Val(dwarf.AttrProducer) != producer {
 		t.Fatalf("the first unit is %v (%v)", unit, err)
 	}
-	plain, _ := cachedBuild(t, Options{Dir: dir, CC: "gcc", Backend: BackendNative})
+	plain, _ := cachedBuild(t, Options{Dir: dir, CC: cc, Backend: BackendNative})
 	if got := debugSections(t, plain); len(got) > 0 {
 		t.Errorf("a build without debug information has %v", got)
 	}
@@ -266,13 +289,8 @@ func TestDebugCFileFlags(t *testing.T) {
 	}
 }
 
-// varsModule writes a module whose function has a parameter and variables in
-// blocks, and returns the directory of its program.
-func varsModule(t *testing.T, dir string) string {
-	t.Helper()
-	write(t, dir, ModFile, "module mod\n")
-	write(t, dir, "main.vare", `package main
-
+// varsProgram is a function that has parameters, and variables in blocks.
+const varsProgram = `
 type Point struct{ x, y int }
 
 func area(p Point, scale int) int {
@@ -283,23 +301,33 @@ func area(p Point, scale int) int {
 	}
 	return total
 }
-
-func main() {
-	println(area(Point{3, 4}, 2))
-}
-`)
-	return dir
-}
+`
 
 // TestDebugVars builds a program with debug information and reads the
 // variables of one function back with the package of Go that reads DWARF: the
 // names, the types, the blocks that hold the names of an inner block, and the
-// place of each, which depends on nothing outside the function.
+// place of each, which depends on nothing outside the function. The
+// freestanding program is built on every machine.
 func TestDebugVars(t *testing.T) {
-	nativeOnly(t)
-	app := varsModule(t, t.TempDir())
-	program, _ := cachedBuild(t, Options{Dir: app, Debug: true})
-	f, err := elf.NewFile(bytes.NewReader(program))
+	t.Run("hosted", func(t *testing.T) {
+		nativeOnly(t)
+		debugVars(t, "package main\n"+varsProgram+"\nfunc main() {\n\tprintln(area(Point{3, 4}, 2))\n}\n", Options{})
+	})
+	t.Run("freestanding", func(t *testing.T) {
+		debugVars(t, freeHook+varsProgram+"\n//vare:export\nfunc kmain() int { return area(Point{3, 4}, 2) }\n", Options{Target: TargetFreestanding, Entry: "kmain"})
+	})
+}
+
+// debugVars builds the program with the options, and checks what the debug
+// information says of its function area.
+func debugVars(t *testing.T, program string, opts Options) {
+	t.Helper()
+	opts.Dir = t.TempDir()
+	write(t, opts.Dir, ModFile, "module mod\n")
+	write(t, opts.Dir, "main.vare", program)
+	opts.Debug = true
+	debug, _ := cachedBuild(t, opts)
+	f, err := elf.NewFile(bytes.NewReader(debug))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -360,7 +388,8 @@ func TestDebugVars(t *testing.T) {
 		}
 	}
 	// Without debug information the program has none of it.
-	plain, _ := cachedBuild(t, Options{Dir: app})
+	opts.Debug = false
+	plain, _ := cachedBuild(t, opts)
 	if len(debugSections(t, plain)) != 0 {
 		t.Error("a build without debug information has sections")
 	}
@@ -434,6 +463,9 @@ func TestWrittenNames(t *testing.T) {
 				continue
 			}
 			opts.Dir, opts.Loader.ModDir = filepath.Join(app, "cmd"), mods
+			if runtime.GOOS == "darwin" {
+				opts.Target = "darwin/amd64" // of the assembly file, on both processors of a Mac
+			}
 			opts.Keep = filepath.Join(t.TempDir(), "kept")
 			if opts.Checked {
 				opts.Validator, opts.Version = validatorOf(t, saysShown), testVersion

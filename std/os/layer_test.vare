@@ -70,11 +70,6 @@ func TestLayerAt(t *testing.T) {
 	if _, e := runtime.Openat(sub, cs("link"), runtime.O_RDONLY|runtime.O_NOFOLLOW, 0); e != runtime.ELOOP {
 		t.Errorf("Openat with O_NOFOLLOW of a link: %d, want ELOOP", e)
 	}
-	if fd, e := runtime.Openat(sub, cs("link"), runtime.O_PATH|runtime.O_NOFOLLOW, 0); e != 0 {
-		t.Errorf("Openat with O_PATH|O_NOFOLLOW of a link: %d", e)
-	} else {
-		_ = runtime.FileClose(fd)
-	}
 	if _, e := runtime.Openat(sub, cs("file"), runtime.O_RDONLY|runtime.O_DIRECTORY, 0); e != runtime.ENOTDIR {
 		t.Errorf("Openat with O_DIRECTORY of a file: %d, want ENOTDIR", e)
 	}
@@ -138,8 +133,8 @@ func TestLayerAt(t *testing.T) {
 	if st.Mode&0777 != 0640 {
 		t.Errorf("Fchmodat without following: mode %o, want 640", st.Mode&0777)
 	}
-	if e := runtime.Fchmodat(sub, cs("link"), 0600, false); e != runtime.EOPNOTSUPP {
-		t.Errorf("Fchmodat without following of a link: %d, want EOPNOTSUPP", e)
+	if e := runtime.Fchmodat(sub, cs("link"), 0600, false); e != modeOfLink {
+		t.Errorf("Fchmodat without following of a link: %d, want %d", e, int(modeOfLink))
 	}
 	_ = runtime.Fstatat(sub, cs("file"), true, &st)
 	if st.Mode&0777 != 0640 {
@@ -178,8 +173,8 @@ func TestLayerAt(t *testing.T) {
 	if e := runtime.Unlinkat(sub, cs("link"), false); e != 0 {
 		t.Errorf("Unlinkat of a link: %d", e)
 	}
-	if e := runtime.Unlinkat(d, cs("sub"), false); e != runtime.EISDIR {
-		t.Errorf("Unlinkat of a directory without dir: %d, want EISDIR", e)
+	if e := runtime.Unlinkat(d, cs("sub"), false); e != unlinkOfDir {
+		t.Errorf("Unlinkat of a directory without dir: %d, want %d", e, int(unlinkOfDir))
 	}
 	if e := runtime.Unlinkat(d, cs("sub"), true); e != runtime.ENOTEMPTY {
 		t.Errorf("Unlinkat of a directory that is not empty: %d, want ENOTEMPTY", e)

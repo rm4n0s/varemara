@@ -2,12 +2,17 @@
 
 package os
 
-// openFds counts the descriptors that the process has open, -1 when /proc is
-// not there.
+// openFds counts the descriptors the process has open, or returns -1 if
+// neither the Linux nor the macOS descriptor directory can be read.
 func openFds() int {
 	entries, err := ReadDir("/proc/self/fd", context.temp)
 	if err != nil {
-		return -1
+		free(err)
+		entries, err = ReadDir("/dev/fd", context.temp)
+		if err != nil {
+			free(err)
+			return -1
+		}
 	}
 	return len(entries)
 }

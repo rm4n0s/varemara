@@ -1,0 +1,6 @@
+//vare:build !darwin && !ios
+
+package net
+
+// Only Darwin needs SO_REUSEPORT in addition to SO_REUSEADDR here.
+const multicastReusePort = 0

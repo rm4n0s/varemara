@@ -16,6 +16,7 @@ The owner approved the design on 2026-12-11 and asked for the steps, which are i
 - Only after all planned milestones are developed, qualify the exact stable candidate with a fresh `dev validate -release` under rule 14, subject to owner instructions. Keep one controller across linked worktrees and verify all shards when using trusted workers.
 - Format, vet, lint: `git ls-files -co --exclude-standard '*.go' | xargs -r gofmt -l` (never `gofmt -l .`: `reference/` holds Go files that are not ours), `go vet ./...`, `golangci-lint run`
 - The compiler's own commands (SPEC §16.1): `varemara build`, `run`, `test`, `cant <Func>`, `grows <Func>`, `version`, run during development as `go run ./cmd/varemara ...`
+- On macOS, use Apple clang for C builds, `pgrep -fl` for process checks and the portable tools in `scripts/README.md`. Use `scripts/repro-compare.sh` to compare Linux program hashes at the pinned commit.
 
 ## Definition of done
 Before reporting a step as developed, pass the quick checks, focused tests and step-specific proofs under rule 10 of `docs/IMPLEMENTATION.md`. Record deferred checks, skips and failures explicitly. Review doc comments and golden files at each step. The following requirements apply to final qualification.

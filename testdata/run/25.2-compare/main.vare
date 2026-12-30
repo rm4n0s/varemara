@@ -10,11 +10,7 @@ import (
 	"unsafe"
 )
 
-// protect sets what may be done with whole pages: mprotect of Linux
-// (guard_amd64.s).
-//vare:extern guard_protect
-func protect(p unsafe.Pointer, n uintptr, prot int32) int
-
+// The numbers of mprotect, which protect takes (guard_libc.vare, guard_sys_linux.vare).
 const (
 	protNone = 0
 	protRW   = 3
@@ -124,7 +120,7 @@ func main() {
 	}
 	for _, n := range [...]int{255, 256, 257, 1023, 1024, 1025, 4095, 4096, 8191, 8192} {
 		pair(&a, &b, n, 0, n/97+1)
-		if n+15 <= a.size {
+		if n+15 <= 8192 { // two pages of 4096 bytes; a system with larger ones does the same
 			pair(&a, &b, n, 15, n/97+1)
 		}
 	}

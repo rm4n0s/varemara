@@ -3,10 +3,11 @@ package build
 import (
 	"bytes"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/rm4n0s/varemara/internal/hosttest"
 )
 
 // TestRuntimeObjectOfSignals: the file of the function that a handler returns
@@ -46,6 +47,7 @@ func TestRuntimeObjectOfSignals(t *testing.T) {
 // one that does not, and asks the symbols (-keep) for the function that the
 // handler returns to: only the first has it.
 func TestSignalsInTheExecutable(t *testing.T) {
+	nativeOnly(t)
 	const sigreturn = "vr_sigreturn"
 	programs := map[string]struct {
 		source string
@@ -87,7 +89,8 @@ func main() {
 				t.Errorf("%s is there: %v, want %v", sigreturn, got, p.has)
 			}
 			if p.has {
-				out, err := exec.Command(bin).CombinedOutput()
+				hosttest.LinuxAMD64(t, "the program, which was built and not run,")
+				out, err := hosttest.Timed(t, 20, bin).CombinedOutput()
 				if err != nil {
 					t.Errorf("the program failed: %v\n%s", err, out)
 				}

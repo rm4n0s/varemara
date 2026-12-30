@@ -6,11 +6,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/profile"
 )
 
@@ -152,13 +154,17 @@ func kmain(n int32) int32 {
 func TestFreestandingStackC(t *testing.T) {
 	dir := freestandingDir(t)
 	for _, cc := range []string{"gcc", "clang"} {
-		if _, err := exec.LookPath(cc); err != nil {
-			t.Logf("%s is not on this machine", cc)
+		if why := hosttest.MissingCC(cc); why != "" {
+			t.Log(why)
 			continue
 		}
+		compiler, commands := loggingCC(t, hosttest.ObjectCC(t, cc))
 		for _, limit := range []int{3000, 100000} {
-			opts := Options{Dir: dir, Output: filepath.Join(t.TempDir(), "k.o"), Target: TargetFreestanding, Backend: BackendC, CC: cc, StackLimit: limit}
+			opts := Options{Dir: dir, Output: filepath.Join(t.TempDir(), "k.o"), Target: TargetFreestanding, Backend: BackendC, CC: compiler, StackLimit: limit}
 			res, err := Build(opts)
+			if list := commands(); err != nil && stoppedJoining(list) {
+				hosttest.LinuxAMD64(t, joiner)
+			}
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -218,8 +224,8 @@ func TestNoStackUsage(t *testing.T) {
 // covers native: VR-3247
 // covers c: VR-3247
 func TestBoundAtStart(t *testing.T) {
-	if _, err := exec.LookPath("gcc"); err != nil {
-		t.Skip("gcc is not on this machine")
+	if why := hosttest.MissingCC("gcc"); why != "" {
+		t.Skip(why + ": TestBoundAtStartOnMac asks the same of a program for macOS")
 	}
 	for _, tt := range []struct {
 		name string
@@ -287,6 +293,9 @@ func TestCLibraryStack(t *testing.T) {
 			t.Errorf("%s has no number", own)
 		}
 		delete(numbers, own) // the C backend writes these: a constant, and nothing at all
+	}
+	if runtime.GOOS != "linux" {
+		t.Skipf("the numbers are those of the C library of Linux, and this machine is %s: nothing was measured", runtime.GOOS)
 	}
 	for _, cc := range []string{"gcc", "clang"} {
 		if _, err := exec.LookPath(cc); err != nil {

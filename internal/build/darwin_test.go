@@ -1,0 +1,401 @@
+package build
+
+import (
+	"bytes"
+	"debug/dwarf"
+	"debug/macho"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/rm4n0s/varemara/internal/hosttest"
+)
+
+// TestSystemFlags: a program for macOS says for which processor it is and from
+// which version on it runs, and -min-os stands with no other target, whatever
+// machine the compiler runs on.
+func TestSystemFlags(t *testing.T) {
+	for _, tt := range []struct {
+		target, host, asked string
+		want                string // the flags, or "refused"
+	}{
+		{"", "darwin/arm64", "", "-arch arm64 -mmacosx-version-min=12.0"},
+		{"darwin/arm64", "darwin/arm64", "", "-arch arm64 -mmacosx-version-min=12.0"},
+		{"darwin/amd64", "linux/amd64", "13", "-arch x86_64 -mmacosx-version-min=13"},
+		{"", "darwin/amd64", "", "-arch x86_64 -mmacosx-version-min=12.0"},
+		{"darwin/amd64", "darwin/arm64", "", "-arch x86_64 -mmacosx-version-min=12.0"},
+		{"", "darwin/arm64", "12.3.1", "-arch arm64 -mmacosx-version-min=12.3.1"},
+		{"", "darwin/arm64", "26.0", "-arch arm64 -mmacosx-version-min=26.0"},
+		{"", "darwin/arm64", "11.7", "refused"},
+		{"", "darwin/arm64", "10.15", "refused"},
+		{"", "darwin/arm64", "monterey", "refused"},
+		{"", "darwin/arm64", "12.", "refused"},
+		{"", "darwin/arm64", "12.0 -O3", "refused"},
+		{"", "darwin/arm64", "-12", "refused"},
+		{"", "darwin/arm64", "12.0\n", "refused"},
+		{"", "linux/amd64", "", ""},
+		{"", "linux/amd64", "12.0", "refused"},
+		{"linux/amd64", "darwin/arm64", "", ""},
+		{"linux/amd64", "darwin/arm64", "12.0", "refused"},
+		{TargetFreestanding, "darwin/arm64", "", ""},
+		{TargetFreestanding, "darwin/arm64", "12.0", "refused"},
+	} {
+		t.Run(fmt.Sprintf("%s on %s %q", tt.target, tt.host, tt.asked), func(t *testing.T) {
+			target := tt.target
+			if target == "" {
+				target = tt.host
+			}
+			got, err := systemFlags(targetOf(target, ""), tt.asked)
+			if tt.want == "refused" {
+				if meta := wantError(t, err, TagMinOSRefused, "systemFlags.MinOSRefused"); meta["min-os"] != tt.asked {
+					t.Errorf("metadata %v, want the version %q", meta, tt.asked)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Join(got, " ") != tt.want {
+				t.Errorf("flags %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestMinOSRefused: Build refuses the version before it reads the program.
+func TestMinOSRefused(t *testing.T) {
+	for _, opts := range []Options{
+		{Backend: BackendC, MinOS: "monterey"},
+		{Target: TargetFreestanding, MinOS: "12.0"},
+	} {
+		opts.Dir, opts.Output = filepath.Join(t.TempDir(), "none"), filepath.Join(t.TempDir(), "program")
+		_, err := Build(opts)
+		wantError(t, err, TagMinOSRefused, "Build->systemFlags.MinOSRefused")
+	}
+}
+
+// twiceProgram is a program with a header and a file of C, by the names of its
+// files.
+var twiceProgram = map[string]string{
+	"vare.mod":  "module example.com/m\n",
+	"main.vare": "//vare:include \"twice.h\"\npackage main\n\n//vare:extern\nfunc twice(n int32) int32\n\nfunc main() { println(twice(21)) }\n",
+	"twice.h":   "int twice(int n);\n",
+	"twice.c":   "#include \"twice.h\"\nint twice(int n) { return 2 * n; }\n",
+}
+
+// TestMinOS builds a program with a header, a file of C and a check of the
+// processor on a Mac: the C compiler is told the oldest macOS each time that it
+// compiles or links, and the program has it, whatever the environment says.
+func TestMinOS(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skipf("the test reads a program for macOS, and this machine is %s", runtime.GOOS)
+	}
+	t.Setenv("MACOSX_DEPLOYMENT_TARGET", "13.1")
+	dir := writeTree(t, twiceProgram)
+	for _, tt := range []struct {
+		name    string
+		opts    Options
+		version string // in the program
+	}{
+		{"by itself", Options{}, "12.0"},
+		{"asked", Options{MinOS: "14.2"}, "14.2"},
+		{"release", Options{Release: true}, "12.0"},
+		{"strict C", Options{StrictC: true}, "12.0"},
+		{"sanitizers", Options{Sanitize: true, MinOS: "13"}, "13.0"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cc, commands := loggingCC(t, hosttest.OpenCC(t, "clang"))
+			opts := tt.opts
+			opts.Dir, opts.Output, opts.CC, opts.Backend = dir, filepath.Join(t.TempDir(), "program"), cc, BackendC
+			res, err := Build(opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Diags.Len() > 0 {
+				t.Fatalf("diagnostics: %v", res.Diags)
+			}
+			flag, compiled := minOSFlag+tt.version, 0
+			if opts.MinOS != "" {
+				flag = minOSFlag + opts.MinOS
+			}
+			for _, line := range commands() {
+				words := strings.Fields(line)
+				if strings.Contains(line, "varemara-probe-") || strings.Contains(line, " -E ") || strings.Contains(line, "-print-prog-name=") {
+					continue // a question
+				}
+				compiled++
+				if n := strings.Count(line, minOSFlag); n != 1 || !slices.Contains(words, flag) {
+					t.Errorf("the C compiler was not told %s: %s", flag, line)
+				}
+				if at := slices.Index(words, "-arch"); at < 0 || words[at+1] != machArch[runtime.GOARCH] {
+					t.Errorf("the C compiler was not told the processor %s: %s", machArch[runtime.GOARCH], line)
+				}
+			}
+			if compiled < 3 {
+				t.Errorf("the C compiler ran %d times, want it for the header, the file of C and the program", compiled)
+			}
+			if got := minimumOS(t, opts.Output); got != tt.version {
+				t.Errorf("the program is for macOS %s and later, want %s", got, tt.version)
+			}
+		})
+	}
+}
+
+// TestSanitizeStack checks the main thread and runtime thread stacks of
+// macOS C programs with strict C, coverage and the address sanitizer.
+func TestSanitizeStack(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skipf("the test reads a program for macOS, and this machine is %s", runtime.GOOS)
+	}
+	dir := writeTree(t, map[string]string{"main.vare": "package main\n\nimport \"thread\"\n\nfunc main() {\n\t_, _ = thread.Start(func() cant {})\n}\n"})
+	for _, tt := range []struct {
+		name string
+		opts Options
+		want uint64 // in the program, where 0 is the 8 MB of the system
+	}{
+		{"plain", Options{}, 0},
+		{"release", Options{Release: true}, 0},
+		{"threads", Options{Threads: true}, 0},
+		{"sanitizers", Options{Sanitize: true}, sanitizeStack},
+		{"coverage", Options{Counters: true}, strictStack},
+		{"MC/DC", Options{Counters: true, CoverMode: CoverMCDC}, strictStack},
+		{"sanitizers, coverage", Options{Sanitize: true, Counters: true}, 64 << 20},
+		{"strict C", Options{StrictC: true}, strictStack},
+		{"checked C", Options{Checked: true}, strictStack},
+		{"sanitizers, strict C", Options{Sanitize: true, StrictC: true}, 64 << 20},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			opts := tt.opts
+			opts.Dir, opts.Output, opts.CC, opts.Backend = dir, filepath.Join(t.TempDir(), "program"), hosttest.OpenCC(t, "clang"), BackendC
+			opts.Keep = t.TempDir()
+			if opts.Checked {
+				opts.Validator, opts.Version = validatorOf(t, saysShown), testVersion
+			}
+			res, err := Build(opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Diags.Len() > 0 {
+				t.Fatalf("diagnostics: %v", res.Diags)
+			}
+			threads, err := os.ReadFile(filepath.Join(opts.Keep, "threads.c"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if least := fmt.Sprintf(" least = (size_t)%d;\n", max(tt.want, 8<<20)); !strings.Contains(string(threads), least) {
+				t.Errorf("threads.c does not have the line%s%s", least, threads)
+			}
+			if got := mainStack(t, opts.Output); got != tt.want {
+				t.Errorf("the program asks for a stack of %d bytes, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
+// mainStack returns the size of the stack that a program for macOS asks for its
+// main thread, or 0 when it leaves that to the system.
+func mainStack(t *testing.T, program string) uint64 {
+	t.Helper()
+	const loadMain = 0x80000028 // LC_MAIN of mach-o/loader.h, which debug/macho does not name
+	f, err := macho.Open(program)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := f.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	for _, load := range f.Loads {
+		// Its number, its size, where main is, and the size of the stack.
+		if raw := load.Raw(); len(raw) >= 24 && f.ByteOrder.Uint32(raw) == loadMain {
+			return f.ByteOrder.Uint64(raw[16:])
+		}
+	}
+	t.Fatalf("%s has no command LC_MAIN", program)
+	return 0
+}
+
+// TestMinOSOfHeader: a function that the header says is newer than the oldest macOS
+// of the program is a mistake of its declaration, since the program would call
+// nothing there; with a -min-os that has it the program builds.
+func TestMinOSOfHeader(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skipf("the versions in a header are those of macOS, and this machine is %s", runtime.GOOS)
+	}
+	dir := writeTree(t, map[string]string{
+		"main.vare": "//vare:include \"new.h\"\npackage main\n\n//vare:extern\nfunc newer(n int32) int32\n\nfunc main() { println(newer(1)) }\n",
+		"new.h":     "__attribute__((availability(macos, introduced=14.2))) int newer(int n);\n",
+		"new.c":     "int newer(int n) { return n; }\n",
+	})
+	for _, tt := range []struct{ minOS, want string }{
+		{"", "'newer' is only available on macOS 14.2 or newer"},
+		{"14.1", "'newer' is only available on macOS 14.2 or newer"},
+		{"14.2", ""},
+		{"15", ""},
+	} {
+		t.Run("-min-os "+tt.minOS, func(t *testing.T) {
+			res, err := Build(Options{Dir: dir, Output: filepath.Join(t.TempDir(), "program"), CC: hosttest.OpenCC(t, "clang"), Backend: BackendC, MinOS: tt.minOS})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, d := range res.Diags.List() {
+				got = append(got, fmt.Sprintf("%d: %s", res.Set.Position(d.Pos).Line, d.Msg))
+			}
+			switch {
+			case tt.want == "" && len(got) > 0:
+				t.Errorf("diagnostics %q, want none", got)
+			case tt.want != "" && (len(got) != 1 || !strings.HasPrefix(got[0], "5: ") || !strings.Contains(got[0], tt.want)):
+				t.Errorf("diagnostics %q, want one of line 5 with %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestSameBytesC builds a program with a header and a file of C in two
+// directories, with debug information and without: it is the same bytes (SPEC
+// §22.12). On a Mac the debug information is beside it, for all of its C. The
+// sanitizers are left out: clang writes the name of the file that it compiles,
+// which is one of a work directory, into what the address sanitizer reads.
+func TestSameBytesC(t *testing.T) {
+	needCC(t)
+	cc := "" // the one of the machine
+	if runtime.GOOS == "darwin" {
+		cc = hosttest.OpenCC(t, "clang")
+	}
+	for _, tt := range []struct {
+		name string
+		opts Options
+	}{
+		{"debug", Options{Debug: true}},
+		{"no debug", Options{}},
+		{"release", Options{Release: true, Debug: true}},
+		{"strict C", Options{StrictC: true, Debug: true}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var programs [][]byte
+			for _, below := range []string{"a", filepath.Join("x", "y", "a")} {
+				dir := filepath.Join(t.TempDir(), below)
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				for name, text := range twiceProgram {
+					write(t, dir, name, text)
+				}
+				t.Chdir(dir)
+				opts := tt.opts
+				opts.Output, opts.CC, opts.Backend = filepath.Join(t.TempDir(), "program"), cc, BackendC
+				if res, err := Build(opts); err != nil || res.Diags.Len() > 0 {
+					t.Fatalf("%v %v", res.Diags, err)
+				}
+				data, err := os.ReadFile(opts.Output)
+				if err != nil {
+					t.Fatal(err)
+				}
+				programs = append(programs, data)
+				if runtime.GOOS == "darwin" {
+					checkSymbols(t, opts.Output, opts.Debug)
+				}
+			}
+			if !bytes.Equal(programs[0], programs[1]) {
+				t.Error("the same program in two directories is not the same bytes")
+			}
+		})
+	}
+}
+
+// checkSymbols looks at the debug information beside a program for macOS: with
+// debug it has the program and its file of C, and otherwise there is none.
+func checkSymbols(t *testing.T, program string, debug bool) {
+	t.Helper()
+	file := filepath.Join(program+".dSYM", "Contents", "Resources", "DWARF", filepath.Base(program))
+	if !debug {
+		if _, err := os.Stat(program + ".dSYM"); !os.IsNotExist(err) {
+			t.Errorf("there is debug information without -debug (%v)", err)
+		}
+		return
+	}
+	f, err := macho.Open(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := f.DWARF()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var units []string
+	for r := info.Reader(); ; r.SkipChildren() {
+		entry, err := r.Next()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if entry == nil {
+			break
+		}
+		if name, ok := entry.Val(dwarf.AttrName).(string); ok && entry.Tag == dwarf.TagCompileUnit {
+			units = append(units, filepath.Base(name))
+		}
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"program.c", "twice.c"} {
+		if !slices.Contains(units, want) {
+			t.Errorf("the debug information is of %v, and not of %s", units, want)
+		}
+	}
+}
+
+// TestSymbolsFailed: the debug information of a program cannot be put
+// together, with a C compiler that names no dsymutil and with one that names a tool
+// which fails.
+func TestSymbolsFailed(t *testing.T) {
+	dir := t.TempDir()
+	script := func(name, text string) string {
+		path := filepath.Join(t.TempDir(), name)
+		if err := os.WriteFile(path, []byte("#!/bin/sh\n"+text+"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	for _, tt := range []struct{ name, answer, output string }{
+		{"no answer", "exit 1", ""},
+		{"a tool that fails", "echo '" + script("tool", "echo no symbols; exit 1") + "'", "no symbols\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cc := script("cc", tt.answer)
+			_, err := bundleSymbols(t.Context(), Compiler{Path: cc}, t.TempDir(), NewOutput(filepath.Join(dir, "program")))
+			if meta := wantError(t, err, TagSymbolsFailed, "bundleSymbols.SymbolsFailed"); tt.output != "" && meta["output"] != tt.output {
+				t.Errorf("metadata %v, want the output %q", meta, tt.output)
+			}
+		})
+	}
+}
+
+// minimumOS returns the oldest macOS that the program runs on, as its command
+// LC_BUILD_VERSION says it to the loader.
+func minimumOS(t *testing.T, program string) string {
+	t.Helper()
+	f, err := macho.Open(program)
+	if err != nil {
+		t.Fatal(err)
+	}
+	version := "no version"
+	for _, l := range f.Loads {
+		const buildVersion = 0x32 // LC_BUILD_VERSION: the command, its size, the platform, the version
+		if raw := l.Raw(); len(raw) >= 16 && f.ByteOrder.Uint32(raw) == buildVersion {
+			v := f.ByteOrder.Uint32(raw[12:])
+			version = fmt.Sprintf("%d.%d", v>>16, v>>8&0xff)
+		}
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return version
+}

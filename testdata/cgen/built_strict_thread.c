@@ -209,11 +209,11 @@ static _Noreturn void runtime_rt0(vr_ctx *ctx, int32_t argc, void *argv) {
 }
 
 /* The address sanitizer's view of a range (SPEC §27.4). */
-static void vr_asan_poison(void *p, uintptr_t n) {
+static void vr_asan_poison(void *p, uint64_t n) {
     (void)p;
     (void)n;
 }
-static void vr_asan_unpoison(void *p, uintptr_t n) {
+static void vr_asan_unpoison(void *p, uint64_t n) {
     (void)p;
     (void)n;
 }

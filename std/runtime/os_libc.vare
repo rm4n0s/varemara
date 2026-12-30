@@ -40,11 +40,15 @@ func cmemmove(dst, src unsafe.Pointer, n uintptr) unsafe.Pointer
 //vare:stack 256
 func cmemcmp(a, b unsafe.Pointer, n uintptr) int32
 
+// maxWrite is the most that osWrite asks of one write, as in the package os:
+// macOS refuses one of 2 GB and writes nothing.
+const maxWrite = 1 << 30
+
 // osWrite writes the n bytes at p to the file descriptor fd. What cannot
 // be written is dropped: there is nobody to tell.
 func osWrite(fd int32, p unsafe.Pointer, n int) {
 	for n > 0 {
-		done := write(fd, p, uintptr(n))
+		done := write(fd, p, uintptr(min(n, maxWrite)))
 		if done <= 0 {
 			return
 		}
@@ -76,26 +80,6 @@ func osExitNow(code int32) {
 	exitNow(code)
 	abort()
 }
-
-// JumpSave notes where its caller stands and returns 0; after a Jump
-// with buf it returns again, with the value that Jump was given
-// (jump.vare). It is setjmp of the C library, without the signals.
-//
-// vet:borrow buf
-//
-//vare:extern _setjmp
-//vare:stack 512
-func JumpSave(buf *JumpBuf) int32
-
-// Jump goes back to where JumpSave noted buf, in a function that has
-// not returned since; value, which is not 0, is what JumpSave returns
-// there. It does not return.
-//
-// vet:borrow buf
-//
-//vare:extern longjmp
-//vare:stack 512
-func Jump(buf *JumpBuf, value int32)
 
 // osGetenv returns the value of the variable of the environment whose
 // name is at name, with a zero byte at its end, as a pointer to bytes
@@ -520,6 +504,7 @@ func osWake(addr *uint32) {
 // vet:borrow path
 //
 //vare:extern open
+//vare:variadic 2
 //vare:stack 512
 func copen(path *byte, flags int32, mode uint32) int32
 
@@ -625,6 +610,7 @@ func cgetpid() int32
 // vet:borrow path
 //
 //vare:extern openat
+//vare:variadic 3
 //vare:stack 512
 func copenat(dir int32, path *byte, flags int32, mode uint32) int32
 

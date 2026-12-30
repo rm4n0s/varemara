@@ -64,7 +64,8 @@ func (o *Options) FindRunner(command string, look func(string) (string, error)) 
 		return Runner{Command: words}, nil
 	}
 	name := target.String()
-	if name == hostTarget() {
+	if target.ofHost() && (name == hostTarget() || target.Processor == "amd64") {
+		// A Mac with an arm64 processor starts a program for x86-64 with Rosetta by itself.
 		return Runner{}, nil
 	}
 	if name == TargetWasi {

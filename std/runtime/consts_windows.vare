@@ -68,6 +68,7 @@ const (
 	EMLINK          = applicationError + 60
 	ENAMETOOLONG    = applicationError + 63
 	ENOSYS          = applicationError + 87
+	ENOTSUP         = applicationError + 94
 	EPERM           = applicationError + 101
 	ERANGE          = applicationError + 107
 	ESRCH           = applicationError + 116

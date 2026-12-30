@@ -1,0 +1,4 @@
+package errno
+
+// Linux leaves a gap after ELOOP.
+const want41 = "errno"

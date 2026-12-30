@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Keep each successful coverage/trace stage until the runner's input key changes.
 set -eu
+. "$(dirname "$0")/portable.sh"
+need go
 dir=$1
 mkdir -p "$dir"
 export VAREMARA_EVIDENCE=1

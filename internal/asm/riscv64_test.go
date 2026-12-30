@@ -95,7 +95,7 @@ func TestAgainstLLVMRISCV64(t *testing.T) {
 			if msg, err := exec.Command(tool, "--triple=riscv64", "-mattr=+m,+a,+f,+d", "-filetype=obj", "-o", out, in).CombinedOutput(); err != nil || len(msg) > 0 {
 				t.Fatalf("%s: %v\n%s\n%s", tool, err, msg, theirs)
 			}
-			compareELF(t, mustAssemble(t, name), out)
+			compareELF(t, mustAssemble(t, name), out, false)
 		})
 	}
 }

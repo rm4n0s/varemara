@@ -68,16 +68,18 @@ func TestGolden(t *testing.T) {
 	small := &Image{Text: exit42, BSS: 1}
 
 	files := map[string]func(*bytes.Buffer) error{
-		"object":     func(b *bytes.Buffer) error { return WriteObject(b, unit) },
-		"zeros":      func(b *bytes.Buffer) error { return WriteObject(b, zeros) },
-		"far":        func(b *bytes.Buffer) error { return WriteObject(b, far) },
-		"executable": func(b *bytes.Buffer) error { return WriteExecutable(b, img, ExeOptions{}) },
-		"notes":      func(b *bytes.Buffer) error { return WriteExecutable(b, noted, ExeOptions{Base: 0x100000}) },
-		"coff":       func(b *bytes.Buffer) error { return WriteCOFF(b, unit) },
-		"coff_zeros": func(b *bytes.Buffer) error { return WriteCOFF(b, zeros) },
-		"coff_bare":  func(b *bytes.Buffer) error { return WriteCOFF(b, bare) },
-		"pe":         func(b *bytes.Buffer) error { return WritePE(b, windows, peOptions) },
-		"pe_small":   func(b *bytes.Buffer) error { return WritePE(b, small, ExeOptions{Windows: true, Stack: 1 << 16}) },
+		"object":      func(b *bytes.Buffer) error { return WriteObject(b, unit) },
+		"zeros":       func(b *bytes.Buffer) error { return WriteObject(b, zeros) },
+		"far":         func(b *bytes.Buffer) error { return WriteObject(b, far) },
+		"executable":  func(b *bytes.Buffer) error { return WriteExecutable(b, img, ExeOptions{}) },
+		"notes":       func(b *bytes.Buffer) error { return WriteExecutable(b, noted, ExeOptions{Base: 0x100000}) },
+		"coff":        func(b *bytes.Buffer) error { return WriteCOFF(b, unit) },
+		"coff_zeros":  func(b *bytes.Buffer) error { return WriteCOFF(b, zeros) },
+		"coff_bare":   func(b *bytes.Buffer) error { return WriteCOFF(b, bare) },
+		"pe":          func(b *bytes.Buffer) error { return WritePE(b, windows, peOptions) },
+		"pe_small":    func(b *bytes.Buffer) error { return WritePE(b, small, ExeOptions{Windows: true, Stack: 1 << 16}) },
+		"macho":       func(b *bytes.Buffer) error { return WriteMachO(b, machSample()) },
+		"macho-arm64": func(b *bytes.Buffer) error { return WriteMachO(b, machARM64Sample()) },
 	}
 	for name, write := range files {
 		var b bytes.Buffer

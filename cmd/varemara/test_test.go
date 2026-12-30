@@ -10,6 +10,7 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/build"
+	"github.com/rm4n0s/varemara/internal/hosttest"
 )
 
 const vtestData = "../../testdata/vtest/"
@@ -59,6 +60,9 @@ func TestTestCommand(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			needCC(t, tt.args)
+			if tt.name != "a mistake in the package" { // its exit code is that of a test that fails
+				needRun(t, tt.args)
+			}
 			var stdout, stderr bytes.Buffer
 			code := run(tt.args, &stdout, &stderr)
 			if code != tt.wantCode {
@@ -84,6 +88,7 @@ func TestTestCommand(t *testing.T) {
 	}
 
 	t.Run("the package of the current directory", func(t *testing.T) {
+		hosttest.NeedRuntime(t)
 		t.Chdir(vtestData + "8.1-run")
 		var stdout, stderr bytes.Buffer
 		code := run([]string{"test", "-run", "TestEven"}, &stdout, &stderr)
@@ -134,6 +139,9 @@ func TestTestCommandErrors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			if tt.wantTag == tagNoFuzzFunction || tt.wantTag == tagManyFuzzFunctions {
+				needRun(t, tt.args) // the program of the tests lists its fuzz functions
+			}
 			var stdout, stderr bytes.Buffer
 			code, err := dispatch(tt.args, &stdout, &stderr)
 			if code != exitError {

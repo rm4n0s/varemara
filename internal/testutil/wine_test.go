@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -34,6 +35,9 @@ func TestWithoutWine(t *testing.T) {
 // TestSeparateWine: a process of Wine itself writes into a file with its command line, and the program under test, and any
 // other process, where it was told to.
 func TestSeparateWine(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("separating Wine output requires Linux LD_PRELOAD and /proc/self/cmdline")
+	}
 	if _, err := exec.LookPath("cc"); err != nil {
 		t.Skip(err)
 	}
@@ -74,7 +78,10 @@ func TestSeparateWine(t *testing.T) {
 		}
 		if tt.own {
 			i := slices.IndexFunc(after, func(name string) bool { return !slices.Contains(before, name) })
-			text, err := os.ReadFile(after[max(i, 0)])
+			if i < 0 {
+				t.Fatal("Wine did not create its stderr file")
+			}
+			text, err := os.ReadFile(after[i])
 			if err != nil || !strings.Contains(string(text), tt.args[1]) || !strings.HasSuffix(string(text), "\nsaid\n") {
 				t.Errorf("the file of %q has %q (%v)", tt.args, text, err)
 			}

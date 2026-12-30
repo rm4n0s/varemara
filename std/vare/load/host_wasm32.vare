@@ -1,5 +1,4 @@
 package load
 
-// hostTarget is the machine that a build without -target is for. A module of WebAssembly is no
-// machine that a compiler runs on, so a tool that is one takes linux/amd64.
-const hostTarget = "linux/amd64"
+// A WebAssembly module is not a compiler host. Tools built for it use linux/amd64.
+const hostProcessor = "amd64"

@@ -3,6 +3,7 @@ package main
 import (
 	"mem"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -16,7 +17,7 @@ import (
 func openFiles() int {
 	a := mem.NewArena(8 * mem.KB)
 	defer a.Destroy()
-	entries, err := os.ReadDir("/proc/self/fd", a)
+	entries, err := os.ReadDir("/dev/fd", a)
 	if err != nil {
 		return -1
 	}
@@ -84,6 +85,14 @@ func TestWorkerFiles(t *testing.T) {
 			if wk == nil {
 				t.Fatalf("%s did not start: %s", name, wrong)
 			}
+			if name == "Clean" && i == 0 {
+				if during := openFiles(); before < 0 || during <= before {
+					t.Errorf("descriptors before and during the worker: %d, %d", before, during)
+				}
+				if left := children(t); left != strconv.Itoa(wk.cmd.Process.Pid, arena) {
+					t.Errorf("children while worker %d was running: %q", wk.cmd.Process.Pid, left)
+				}
+			}
 			if got := wk.send(inputOf("x", 1, arena)); got.kind != answerOK {
 				t.Fatalf("%s: the first input: %v", name, got)
 			}
@@ -104,7 +113,7 @@ func TestWorkerFiles(t *testing.T) {
 	if after := openFiles(); after != before {
 		t.Errorf("%d descriptors were open before and %d are after", before, after)
 	}
-	if left := children(); left != "" {
+	if left := children(t); left != "" {
 		t.Errorf("processes left: %q", left)
 	}
 }

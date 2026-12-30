@@ -1,0 +1,15 @@
+//vare:build !darwin && !ios
+
+package mod
+
+import "os"
+
+// moduleCacheBase uses the same system directory as the compiler.
+func moduleCacheBase() string {
+	dir, err := os.UserCacheDir(context.temp)
+	if err != nil {
+		free(err)
+		return ""
+	}
+	return dir
+}

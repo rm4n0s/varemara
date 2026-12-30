@@ -7,16 +7,20 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/rm4n0s/varemara/internal/hosttest"
 )
 
 // TestLibraryNames: the names of a library and of its header.
 // covers: VR-3310
 func TestLibraryNames(t *testing.T) {
-	for _, tt := range []struct{ kind, name, target, output, header string }{
-		{LibStatic, "tally", "", "libtally.a", "tally.h"},
-		{LibShared, "tally", "", "libtally.so", "tally.h"},
-		{LibStatic, "tally", windowsTarget, "libtally.a", "tally.h"},
-		{LibShared, "tally", windowsTarget, "tally.dll", "tally.h"},
+	for _, tt := range []struct{ kind, target, name, output, header string }{
+		{LibStatic, "linux/amd64", "tally", "libtally.a", "tally.h"},
+		{LibShared, "linux/amd64", "tally", "libtally.so", "tally.h"},
+		{LibStatic, "darwin/arm64", "tally", "libtally.a", "tally.h"},
+		{LibShared, "darwin/arm64", "tally", "libtally.dylib", "tally.h"},
+		{LibStatic, windowsTarget, "tally", "libtally.a", "tally.h"},
+		{LibShared, windowsTarget, "tally", "tally.dll", "tally.h"},
 		{"", "", "", "out/libtally.so.1.2", "out/tally.h"},
 		{"", "", "", "out/tally.so", "out/tally.h"},
 		{"", "", "", "out/lib.so", "out/lib.h"},
@@ -96,6 +100,30 @@ func TestLibraryErrors(t *testing.T) {
 	}
 }
 
+// TestLibraryWithComma: the name of a library and the directory of temporary files may
+// have a comma, at which the C compiler takes its flag -Wl apart.
+func TestLibraryWithComma(t *testing.T) {
+	needCC(t)
+	dir := t.TempDir()
+	write(t, dir, "main.vare", "package main\n\n//vare:export half\nfunc half(x int64) int64 { return x / 2 }\n")
+	temp := filepath.Join(t.TempDir(), "a,b")
+	if err := os.Mkdir(temp, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", temp)
+	for _, kind := range LibraryKinds() {
+		output := filepath.Join(temp, LibraryOutput(kind, "one,two", ""))
+		res, err := Build(Options{Dir: dir, Output: output, Lib: kind, Backend: BackendC})
+		if err != nil || res.Diags.Len() > 0 {
+			t.Errorf("%s: %v, %s", kind, err, diagnostics(t, res.Set, res.Diags))
+			continue
+		}
+		if _, err := os.Stat(output); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
 // TestArFor: the program that writes the archive for this machine and for another one.
 func TestArFor(t *testing.T) {
 	if hostTarget() == crossTarget {
@@ -167,7 +195,9 @@ func TestLibraryInProfile(t *testing.T) {
 		t.Run(tt.backend+"/"+tt.kind, func(t *testing.T) {
 			if tt.backend == BackendNative {
 				nativeOnly(t)
+				hosttest.LinuxAMD64(t, "the linker that makes a library of native code")
 			}
+			hosttest.NeedRuntime(t) // the library is one for this machine
 			work := t.TempDir()
 			res, err := Build(Options{Dir: dir, Output: filepath.Join(work, LibraryOutput(tt.kind, "half", "")), Lib: tt.kind, Backend: tt.backend, Profile: "safety", StackLimit: 1 << 20, Flow: filepath.Join(work, "flow.json")})
 			if err != nil {

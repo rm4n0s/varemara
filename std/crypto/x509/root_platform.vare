@@ -1,0 +1,11 @@
+//vare:build !darwin && !ios
+
+package x509
+
+import "mem"
+
+const platformTrust = false
+
+func verifySystemChain(_ *Certificate, _ *VerifyOptions, _ mem.Allocator) [][]*Certificate cant {
+	return nil
+}

@@ -6,12 +6,15 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/rm4n0s/varemara/internal/build"
+	"github.com/rm4n0s/varemara/internal/cpu"
+	"github.com/rm4n0s/varemara/internal/hosttest"
 )
 
 // The test programs built for another machine and run by its emulator (SPEC
@@ -50,13 +53,16 @@ var crossMachines = []crossMachine{
 }
 
 // skipTargetsFile says of a test program which systems and processors it is not
-// for: a line for each, with the reason behind it ("arm64: starts itself again,
-// which the emulator cannot").
+// for: a line for each, with the reason behind it ("darwin: it reads /proc"). What
+// only the emulator of another processor cannot do stands behind emulatorWord: a
+// machine with that processor runs the program.
 const skipTargetsFile = "skip-targets"
+
+const emulatorWord = "emulator"
 
 // targetWordsKnown are the systems and the processors that a line of
 // skipTargetsFile can name, those of the milestones to come too.
-var targetWordsKnown = []string{"linux", "android", "darwin", "ios", "windows", "wasip1", "js", "amd64", "arm64", "riscv64", "wasm32"}
+var targetWordsKnown = []string{"linux", "android", "darwin", "ios", "windows", "wasip1", "js", "amd64", "arm64", "riscv64", "wasm32", emulatorWord}
 
 // assembledFor are the processors that a test program can have assembly for.
 var assembledFor = []string{"amd64", "arm64", "riscv64"}
@@ -154,6 +160,67 @@ func CrossVariants(t testing.TB, targets ...string) []Variant {
 	return list
 }
 
+// intelMac is the target of IntelVariants.
+const intelMac = "darwin/amd64"
+
+// emulated reports whether the programs for the target, which is not this machine, run
+// in an emulator that lacks what a system has. Apple's translator is none: the system
+// under a program for an Intel Mac is the one of the machine.
+func emulated(target string) bool { return target != intelMac }
+
+// IntelVariants returns the ways in which every test program is also built on a Mac
+// with Apple's processor for one with an Intel processor, which Apple's translator
+// runs (SPEC §23.1): "clang-amd64", and "clang-amd64-nosimd" for the programs with
+// vectors. Any other machine has none, and neither has a Mac without the translator,
+// with a note in the log of the test.
+func IntelVariants(t testing.TB) []Variant {
+	t.Helper()
+	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" || missingCC("clang") != "" {
+		return nil
+	}
+	if why := hosttest.NoIntel(t); why != "" {
+		t.Logf("%s: the test programs are not built for %s", why, intelMac)
+		return nil
+	}
+	v := Variant{Name: "clang-amd64", Flags: []string{"-backend", "c", "-cc", "clang", "-target", intelMac}, Target: intelMac}
+	return []Variant{v, withoutVectors(v)}
+}
+
+// translatedNames are the features of x86-64 of the files "cpu" that Apple's translator
+// can have, by the names that sysctl gives them there.
+var translatedNames = map[cpu.Features]string{cpu.AES: "AES", cpu.PCLMUL: "PCLMULQDQ"}
+
+// notTranslated says which of the features need, those of x86-64 among them, a
+// processor does not have whose sysctl machdep.cpu.features says has, or returns "".
+func notTranslated(need cpu.Features, has string) string {
+	need = need.On("amd64")
+	for feature, name := range translatedNames {
+		if slices.Contains(strings.Fields(has), name) {
+			need &^= feature
+		}
+	}
+	if need == 0 {
+		return ""
+	}
+	return "Apple's translator has no " + need.String()
+}
+
+// needTranslated returns why Apple's translator does not run the test program in dir:
+// its file "cpu" has a feature that the translator lacks. It returns "" when it does.
+func needTranslated(t testing.TB, dir string) string {
+	t.Helper()
+	list := strings.TrimSpace(string(readOptional(t, filepath.Join(dir, cpuFile))))
+	if list == "" {
+		return ""
+	}
+	need, _ := cpu.Parse(list) // needCPU fails for a name that is none
+	has, err := Timed(t, 30, "arch", "-x86_64", "/usr/sbin/sysctl", "-n", "machdep.cpu.features").Output()
+	if err != nil {
+		return "Apple's translator does not say what its processor has: " + failure(err, nil)
+	}
+	return notTranslated(need, string(has))
+}
+
 // withoutVectors is the variant v with -no-simd, for the programs with vectors.
 func withoutVectors(v Variant) Variant {
 	v.Name, v.Flags, v.Vectors = v.Name+"-nosimd", append(slices.Clone(v.Flags), "-no-simd"), true
@@ -231,11 +298,17 @@ func callsC(t testing.TB, dir string) bool {
 // on the target of the variant, or "" when it is.
 func LeftOut(t testing.TB, v Variant, dir string) string {
 	t.Helper()
+	if why := notFor(t, dir, variantSystem(v)+"+"+v.Name); why != "" {
+		return why
+	}
 	if v.Target == "" {
 		return ""
 	}
 	if why := SkippedOn(t, v.Target, dir); why != "" {
 		return why
+	}
+	if v.Target == intelMac {
+		return needTranslated(t, dir)
 	}
 	if v.Target == windowsTarget {
 		return "" // a program that uses C is linked by the compiler of cc-windows, which is there
@@ -382,7 +455,11 @@ func SkippedOn(t testing.TB, target, dir string) string {
 			return "the program is not for WebAssembly (" + skipWasmFile + "): " + why
 		}
 	}
-	if why := notFor(t, dir, system, processor); why != "" {
+	words := []string{system, processor}
+	if emulated(target) {
+		words = append(words, emulatorWord)
+	}
+	if why := notFor(t, dir, words...); why != "" {
 		return why
 	}
 	if system == "windows" && safetyProfile.Match(readOptional(t, filepath.Join(dir, "vare.mod"))) {
@@ -406,7 +483,7 @@ func readSkipTargets(text []byte) (reasons map[string]string, wrong string) {
 		word, why, _ := strings.Cut(line, ":")
 		why = strings.TrimSpace(why)
 		switch {
-		case !slices.Contains(targetWordsKnown, word):
+		case !slices.Contains(targetWordsKnown, word) && word != "darwin+clang-threads":
 			return nil, strconv.Quote(word) + " is no system and no processor of " + strings.Join(targetWordsKnown, ", ")
 		case why == "":
 			return nil, "the line for " + word + " has no reason"

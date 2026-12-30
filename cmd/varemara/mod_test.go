@@ -12,6 +12,7 @@ import (
 
 	"github.com/rm4n0s/varemara/internal/build"
 	modpkg "github.com/rm4n0s/varemara/internal/mod"
+	"github.com/rm4n0s/varemara/internal/testutil"
 )
 
 // The modules of a program (SPEC §25.7, step 44.1), through the commands: a
@@ -78,9 +79,11 @@ func (w *modWorld) writeSum(t *testing.T, modules ...string) {
 func TestModulesBuildAndRun(t *testing.T) {
 	for _, b := range profileBackends {
 		t.Run(b.name, func(t *testing.T) {
+			needCC(t, b.args)
 			w := newModWorld(t)
-			args := append([]string{"run"}, b.args...)
-			code, stdout, stderr := runCommand(append(args, w.app)...)
+			args := append(append([]string{"run"}, b.args...), w.app)
+			needRun(t, args)
+			code, stdout, stderr := runCommand(args...)
 			if code != exitOK || stdout != "b v1.2.0\n" || stderr != "" {
 				t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 			}
@@ -91,16 +94,30 @@ func TestModulesBuildAndRun(t *testing.T) {
 // The same program built, then a file of a module changes: the program is not built again from the cache, and the error has both hashes.
 // covers: VR-2423
 func TestModulesChangedFile(t *testing.T) {
-	w := newModWorld(t)
-	if code, stdout, _ := runCommand("run", "-backend", "native", w.app); code != exitOK || stdout != "b v1.2.0\n" {
-		t.Fatalf("exit %d, stdout %q", code, stdout)
+	// The program is run where the native backend writes programs for the
+	// machine; elsewhere it is built through C, which checks the module too.
+	args := []string{"run", "-backend", "native"}
+	if !testutil.Native() {
+		openCC(t)
+		args = []string{"build", "-o", filepath.Join(t.TempDir(), "x")}
 	}
+	w := newModWorld(t)
+	good := func(want string) {
+		t.Helper()
+		if args[0] == "build" {
+			want = ""
+		}
+		if code, stdout, stderr := runCommand(append(args, w.app)...); code != exitOK || stdout != want {
+			t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+		}
+	}
+	good("b v1.2.0\n")
 	dir := modpkg.ModuleDir(w.mods, "example.org/b", "v1.2.0")
 	want, _ := modpkg.HashDir(dir)
 	putFiles(t, dir, map[string]string{"lower/b.vare": "package lower\n\nfunc Name() string { return \"changed\" }\n"})
 	got, _ := modpkg.HashDir(dir)
 	var stdout, stderr bytes.Buffer
-	code, err := dispatch([]string{"run", "-backend", "native", w.app}, &stdout, &stderr)
+	code, err := dispatch(append(args, w.app), &stdout, &stderr)
 	appErr, ok := errors.FromError(err)
 	if code == exitOK || !ok || appErr.Tag != modpkg.TagHashMismatch || !appErr.HasRoute("Check.HashMismatch") ||
 		!strings.Contains(appErr.Message, got) || !strings.Contains(appErr.Message, want) || stdout.Len() != 0 {
@@ -108,9 +125,7 @@ func TestModulesChangedFile(t *testing.T) {
 	}
 	// With the line of the new hash the program builds and runs.
 	w.writeSum(t, "example.org/a@v1.0.0", "example.org/b@v1.2.0")
-	if code, stdout, _ := runCommand("run", "-backend", "native", w.app); code != exitOK || stdout != "changed\n" {
-		t.Errorf("exit %d, stdout %q", code, stdout)
-	}
+	good("changed\n")
 }
 
 // covers: VR-2435
@@ -209,9 +224,12 @@ func TestModulesChangedRequire(t *testing.T) {
 		"main.vare": "package main\n\nimport \"example.org/b/lower\"\n\nfunc main() {\n\tprintln(lower.Name())\n}\n",
 	})
 	w.writeSum(t, "example.org/b@v1.1.0", "example.org/b@v1.2.0")
+	args := []string{"run", "-backend", hostBackend(), w.app}
+	needCC(t, args)
+	needRun(t, args)
 	for _, version := range []string{"v1.1.0", "v1.1.0", "v1.2.0"} {
 		require(version)
-		if code, _, stderr := runCommand("run", "-backend", "native", w.app); code != exitOK || stderr != "b "+version+"\n" {
+		if code, _, stderr := runCommand(args...); code != exitOK || stderr != "b "+version+"\n" {
 			t.Errorf("with b %s: exit %d, stderr %q", version, code, stderr)
 		}
 	}

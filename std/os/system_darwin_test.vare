@@ -1,0 +1,129 @@
+package os
+
+import (
+	"runtime"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"thread"
+	"time"
+)
+
+// What the tests of this package expect of macOS, where the systems differ.
+
+const (
+	testUserDirsUseXDG   = false
+	testUserCacheSuffix  = "/Library/Caches"
+	testUserConfigSuffix = "/Library/Application Support"
+
+	modeOfLink  = 0             // Fchmodat of a symbolic link itself: it has a mode there
+	unlinkOfDir = runtime.EPERM // Unlinkat of a directory as a file
+
+	errnoOfDotDot = runtime.EINVAL // RemoveAll of a path that ends in ".."
+
+	// A write whose reader leaves in the middle returns EPIPE and not the number of
+	// bytes that went out, so Go has 0 there too.
+	partWritten  = false
+	signalNumber = 0 // every signal has a name
+)
+
+// magicOfProgram is how the file of a program begins: a program for one processor
+// of 64 bits.
+var magicOfProgram = [4]byte{0xcf, 0xfa, 0xed, 0xfe}
+
+// The routes of RemoveAll of a path that ends in "..", of Create of "new/" and of
+// MkdirAll of "file/", which is a file.
+var (
+	routeOfDotDot    route = RemoveAll.Invalid
+	routeOfNewSlash  route = Create->OpenFile.NotExist
+	routeOfFileSlash route = MkdirAll->Mkdir.Failed
+)
+
+// TestRemoveAllExist: a file that appears after RemoveAll has read the directory for the
+// last time and before it removes it. On Linux a path that ends in ".." gives this tag
+// (TestRemoveAllDotDotRaw), and here nothing else does. A thread makes files, and the
+// directory again when it is gone, until it happens.
+func TestRemoveAllExist(t *testing.T) {
+	top := tempDir(t)
+	defer removeAll(t, top)
+	dir := in(top, "dir")
+	files := [...]string{in(dir, "a"), in(dir, "b"), in(dir, "c"), in(dir, "d")}
+	var over atomic.Bool
+	op := &over
+	maker, err := thread.Start(func() cant {
+		for !op.Load() {
+			_ = Mkdir(dir, 0777)
+			for _, name := range files {
+				_ = WriteFile(name, nil, 0666)
+			}
+		}
+	})
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	seen := false
+	for start := time.Now(); !seen && time.Since(start) < 30*time.Second; {
+		if err := RemoveAll(dir); err != nil {
+			if !err.HasRoute(RemoveAll.Exist) || errnoOf(err) != runtime.ENOTEMPTY {
+				t.Errorf("RemoveAll beside a thread that makes files: %s", msg(err))
+				break
+			}
+			seen = true
+		}
+	}
+	over.Store(true)
+	if err := maker.Join(); err != nil {
+		t.Errorf("the thread: %s", err.Message)
+	}
+	if !seen {
+		t.Error("RemoveAll never found the directory with a new file in it")
+	}
+}
+
+// TestExecutablePathRoom: the runtime says how much room the path needs.
+func TestExecutablePathRoom(t *testing.T) {
+	want, err := Executable()
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer strings.Free(want)
+	short := make([]byte, 3, context.temp)
+	n := runtime.ExecutablePath(short)
+	if n <= len(short) {
+		t.Fatalf("the path needs %d bytes, and there are 3", n)
+	}
+	if none := runtime.ExecutablePath(nil); none != n {
+		t.Errorf("the path needs %d bytes without a buffer, want %d", none, n)
+	}
+	whole := make([]byte, n, context.temp)
+	if got := runtime.ExecutablePath(whole); got != len(want) || strings.FromBytes(whole[:got], context.temp) != want {
+		t.Errorf("the path has %d bytes, %q, want %q", got, strings.FromBytes(whole[:got], context.temp), want)
+	}
+}
+
+func checkRelativeXDG(t *testing.T) {
+	cacheDir, cacheErr := UserCacheDir(context.temp)
+	if cacheErr != nil || cacheDir != "/home/gopher"+testUserCacheSuffix {
+		t.Errorf("UserCacheDir with relative XDG: %q, %v", cacheDir, cacheErr)
+	}
+	configDir, configErr := UserConfigDir(context.temp)
+	if configErr != nil || configDir != "/home/gopher"+testUserConfigSuffix {
+		t.Errorf("UserConfigDir with relative XDG: %q, %v", configDir, configErr)
+	}
+}
+
+// TestDescriptorCount checks the counter used by the root and deep tree tests.
+func TestDescriptorCount(t *testing.T) {
+	before := openFds()
+	f, err := Open(".")
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	during := openFds()
+	if err := f.Close(); err != nil {
+		t.Fatal(err.Route())
+	}
+	if after := openFds(); before < 0 || during != before+1 || after != before {
+		t.Errorf("descriptor counts before, during and after Open: %d, %d, %d", before, during, after)
+	}
+}

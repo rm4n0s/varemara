@@ -14,6 +14,7 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/cpu"
+	"github.com/rm4n0s/varemara/internal/hosttest"
 )
 
 // TestManifestFiles: the manifest of a build has every file that the compiler
@@ -43,6 +44,9 @@ func TestManifestFiles(t *testing.T) {
 				nativeOnly(t)
 			}
 			opts := tt.opts
+			if tt.name == "native with C" {
+				hosttest.LinuxAMD64(t, "the linker that joins the native code and the C")
+			}
 			work := t.TempDir()
 			var err error
 			if tt.dir, err = filepath.Abs(tt.dir); err != nil {
@@ -67,7 +71,9 @@ func TestManifestFiles(t *testing.T) {
 			}
 
 			want := map[string]bool{}
+			hasOS := false
 			for _, f := range res.Set.Files() {
+				hasOS = hasOS || strings.HasPrefix(f.Name, "std/os/")
 				name, ok := strings.CutPrefix(f.Name, "std/")
 				if ok {
 					name = "std:" + name
@@ -78,7 +84,8 @@ func TestManifestFiles(t *testing.T) {
 			}
 			got := map[string]bool{}
 			for _, f := range m.Inputs {
-				if ext := filepath.Ext(f.Path); ext != ".c" && ext != ".h" {
+				// Apple's clang names the file with the version of its headers beside them.
+				if ext := filepath.Ext(f.Path); ext != ".c" && ext != ".h" && f.Path != "SDKSettings.json" {
 					got[f.Path+" "+f.SHA256] = true
 				}
 			}
@@ -86,7 +93,12 @@ func TestManifestFiles(t *testing.T) {
 			// change of it can change the program.
 			leftOut := []string{"std:mem/words32.vare", "std:runtime/words32.vare"} // for words of 32 bits
 			if tt.opts.Target == TargetFreestanding {
-				leftOut = append(leftOut, "std:time/zoneinfo_unix.vare")
+				leftOut = append(leftOut, "std:time/zoneinfo_unix.vare", "std:runtime/kernel_hosted_nondarwin.vare")
+			} else if targetOf(opts.Target, "").System == "darwin" {
+				leftOut = append(leftOut, "std:runtime/kernel_hosted_nondarwin.vare")
+				if hasOS {
+					leftOut = append(leftOut, "std:os/sys_nonmac.vare", "std:os/dirrest_nondarwin.vare")
+				}
 			}
 			for _, name := range leftOut {
 				before := len(got)

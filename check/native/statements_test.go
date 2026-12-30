@@ -233,6 +233,10 @@ func TestCalls(t *testing.T) {
 		{"an address that is no function", "callDropped", none, [2]string{"call callee;", "mov rax, rsi; call rax;"}, "1: call rax: calls mem64[(rbp + -16)], and the lowered form callee: in `call fn(@callee)(%ctx, %x)`"},
 		{"a call by address", "callDropped", none, [2]string{"call callee;", "lea rax, [rel callee]; call rax;"}, "shown"},
 		{"no call", "callDropped", none, [2]string{"call callee; ", ""}, "1: ret: returns, and the lowered form does not: in `call fn(@callee)(%ctx, %x)`"},
+		{"a call with a ...", "callVariadic", none, none, "shown"},
+		{"too few floats said to a ...", "callVariadic", none, [2]string{"mov eax, 2; call report", "mov eax, 1; call report"}, "1: call elsewhere: rax says how many arguments are in registers of floats, and it is 1 and not 2: in `call fn(@report)(nil:*uint8, %x, %y, %y, nil:*uint8)`"},
+		{"floats not said to a ...", "callVariadic", none, [2]string{"mov eax, 2; call report", "call report"}, "1: call elsewhere: rax says how many arguments are in registers of floats, and it is 0 and not 2: in `call fn(@report)(nil:*uint8, %x, %y, %y, nil:*uint8)`"},
+		{"floats said to a function without a ...", "callDropped", none, [2]string{"call callee;", "mov eax, 2; call callee;"}, "shown"},
 		{"a call twice", "callDropped", none, [2]string{"call callee;", "call callee; call callee;"}, "1: call callee+0: calls callee, and the lowered form does not"},
 		{"a call on a condition", "callDropped", none, [2]string{"call callee;", "test rsi, rsi; je .1; call callee; .1:;"}, "2: call callee+0: calls callee, and the lowered form does not: in `call fn(@callee)(%ctx, %x)`"},
 		{"a call where a value is stored", "store_int64", none, [2]string{"pop rcx;", "pop rcx; call callee;"}, "1: call callee+0: calls callee, and the lowered form does not: in `(*%p) = %x`"},
@@ -356,7 +360,7 @@ func TestAtomics(t *testing.T) {
 			[2]string{"", "push rbp; mov rbp, rsp; mov r11d, 64; sub rsp, r11; mov qword [rbp - 8], rdi; mov qword [rbp - 16], rsi; mov qword [rbp - 24], rdx; lea rax, [rbp - 25]; mov byte [rax], 0; lea rax, [rbp - 16]; movzx eax, byte [rax]; mov rcx, rax; lea rdx, [rbp - 24]; movsx rdx, byte [rdx]; lea r8, [rbp - 8]; mov r8, qword [r8]; lock cmpxchg byte [r8], dl; movsx rax, al; cmp rax, rcx; sete al; lea rcx, [rbp - 25]; mov byte [rcx], al; lea rax, [rbp - 25]; movzx eax, byte [rax]; leave; ret;"}, "1: mov byte [rcx], al: writes (mem8[(rbp + -16)] == signed8(what the atomic operation found)), and the lowered form (mem8[(rbp + -16)] == what the atomic operation found): in `%t = atomic cas(%p, %old, %new)`"},
 		{"an and that compares itself, once with the sign and once without", "", [2]string{"", "func @f \"f\" (%p *int8, %x int8) void {\n\tatomic and(%p, %x)\n}\n"},
 			[2]string{"", "push rbp; mov rbp, rsp; mov r11d, 32; sub rsp, r11; mov qword [rbp - 8], rdi; mov qword [rbp - 16], rsi; lea rcx, [rbp - 16]; movsx rcx, byte [rcx]; lea r8, [rbp - 8]; mov r8, qword [r8]; movzx eax, byte [r8]; movsx r9, al; .1:; mov rdx, rax; and rdx, rcx; lock cmpxchg byte [r8], dl; movzx r10d, al; cmp r10, r9; jne .1; leave; ret;"}, "2: jne +44: tries an atomic operation again on another condition than that it failed: in `atomic and(%p, %x)`"},
-		{"an and that jumps behind the end", "atomicAnd", none, [2]string{"jne .1;", "jne .2;"}, "1: jne elsewhere: jumps to elsewhere, where no instruction of the function starts"},
+		{"an and that jumps behind the end", "atomicAnd", none, [2]string{"jne .1;", "jne .1 + 400;"}, "1: jne elsewhere: jumps to elsewhere, where no instruction of the function starts"},
 	})
 }
 

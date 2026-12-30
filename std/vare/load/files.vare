@@ -87,11 +87,14 @@ func (t Target) fits(endings [endingKinds]string) bool {
 
 // wants reports whether the file with the name given is a source file of a build for the
 // target, a test file with tests only. wrong is the message for a source file whose name has its
-// endings in the wrong order, or twice, in memory of context.temp; it belongs to no build.
+// endings in the wrong order, or twice, in memory of context.temp; it belongs to no build. A file
+// whose name starts with a dot is no source file, whatever its ending: macOS writes the attributes
+// of main.vare into "._main.vare" on a disk that keeps none, and Emacs marks a file that it changes
+// with a link ".#main.vare".
 //
 // vet:borrow name
 func (t Target) wants(name string, tests bool) (ok bool, wrong string) {
-	if !strings.HasSuffix(name, SourceExt) || strings.HasSuffix(name, TestSuffix) && !tests {
+	if strings.HasPrefix(name, ".") || !strings.HasSuffix(name, SourceExt) || strings.HasSuffix(name, TestSuffix) && !tests {
 		return false, ""
 	}
 	endings, why := readEndings(strings.TrimSuffix(strings.TrimSuffix(name, SourceExt), outerSuffix))

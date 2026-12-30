@@ -283,6 +283,59 @@ func TestRemoveAllWithMoreErrorThanReqSize(t *testing.T) {
 	}
 }
 
+// TestReadNames reads the names of a directory in parts: each call goes on
+// behind the one before, so that every name comes once, and a call that gives
+// fewer than it was asked for was the last one with a name.
+func TestReadNames(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	const files = 700
+	for i := 0; i < files; i++ {
+		fd, err := Create(in(dir, strconv.Itoa(i, context.temp)))
+		if err != nil {
+			t.Fatal(err.Message)
+		}
+		_ = fd.Close()
+	}
+	for _, n := range []int{1, 100, files, files + 1} {
+		d, err := Open(dir)
+		if err != nil {
+			t.Fatal(err.Message)
+		}
+		var seen [files]int
+		last := false
+		for calls := 0; calls <= files; calls++ {
+			text, names, e := readNames(d.fd, n)
+			if e != 0 {
+				t.Fatalf("readNames(%d): error %d", n, e)
+			}
+			if last && len(names) > 0 {
+				t.Errorf("readNames(%d) gives %d names behind the end", n, len(names))
+			}
+			last = len(names) < n
+			for _, name := range names {
+				i, err := strconv.Atoi(name)
+				if err != nil {
+					t.Fatalf("readNames(%d) gives the name %q", n, name)
+				}
+				seen[i]++
+			}
+			done := len(names) == 0
+			free(names)
+			free(text)
+			if done {
+				break
+			}
+		}
+		for i, times := range seen {
+			if times != 1 {
+				t.Fatalf("readNames(%d) gives the name %d %d times", n, i, times)
+			}
+		}
+		_ = d.Close()
+	}
+}
+
 // TestRemoveAllManyEntries removes a directory of 3000 files: the names are read
 // in parts of 1024. On Windows there are 1100: Wine looks at every name of a directory for
 // each file that it opens there.
@@ -368,10 +421,15 @@ func testGetwdDeep(t *testing.T, setPWD bool) {
 	if err := Chdir(dir); err != nil {
 		t.Fatal(err.Message)
 	}
+	// The name of the directory without symbolic links: with no PWD the system
+	// says it.
+	_ = Setenv("PWD", "")
+	real, err := Getwd(context.temp)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
 	if setPWD {
 		_ = Setenv("PWD", dir)
-	} else {
-		_ = Setenv("PWD", "")
 	}
 
 	name := strings.Repeat("a", 200, context.temp)
@@ -394,6 +452,15 @@ func testGetwdDeep(t *testing.T, setPWD bool) {
 			t.Fatalf("Getwd of %d bytes: %s", len(dir), msg(err))
 		}
 		if setPWD && wd != dir {
+			// It's possible for the stat of PWD to fail
+			// with ENAMETOOLONG, and for getwd to fail for
+			// the same reason, and it's possible for $TMPDIR
+			// to contain a symlink. In that case the fallback
+			// code will not return the same directory.
+			if len(dir) > 1000 && real != tmp && wd == strings.Concat(context.temp, real, dir[len(tmp):]) {
+				// Symlink confusion is OK.
+				break
+			}
 			t.Fatalf("Getwd: got %q, want same value as $PWD: %q", wd, dir)
 		}
 		if !setPWD && !strings.HasSuffix(wd, strings.Concat(context.temp, "/", name)) {

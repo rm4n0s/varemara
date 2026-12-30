@@ -38,6 +38,7 @@ func TestPackage(t testing.TB, compiler, dir string, v Variant) Outcome {
 // stand behind those of the file "flags".
 func TestPackageWith(t testing.TB, compiler, dir string, v Variant, extra ...string) Outcome {
 	t.Helper()
+	NeedRuntime(t)
 	var limits [2]time.Duration
 	for i, text := range []string{buildLimit(dir), timeLimit(dir)} {
 		seconds, err := strconv.Atoi(text)
@@ -72,6 +73,7 @@ func testPackageWithin(t testing.TB, compiler, dir string, v Variant, buildLimit
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.WaitDelay = outputDelay
 	exit, report, err := runWithin(cmd, buildLimit, runLimit)
 	if err != nil {
 		t.Fatalf("varemara test %s cannot be started: %v", dir, err)
@@ -79,6 +81,9 @@ func testPackageWithin(t testing.TB, compiler, dir string, v Variant, buildLimit
 	said := stderr.Bytes()
 	if bytes.Contains(said, []byte("."+build.TagCCNotFound+"\n")) {
 		t.Skip("no C compiler is installed, and this package uses C")
+	}
+	if noMachO(stderr.String()) {
+		t.Skipf("the assembler of the compiler writes no object file for macOS on this processor yet, and this package has assembly\n%s", said)
 	}
 	if slices.Contains(args, "-v") && bytes.HasPrefix(said, []byte("backend: ")) {
 		_, said, _ = bytes.Cut(said, []byte("\n"))
@@ -138,7 +143,8 @@ func timeLimit(dir string) string {
 }
 
 // buildLimit returns how many seconds "varemara test" may take to build the program
-// of the tests of the package in dir, against a compiler that hangs. A package
+// of the tests of the package in dir, and "varemara build" the test program in dir
+// (runBuild), against a compiler that hangs. A package
 // takes seconds to a minute by itself. The large ones (largePackage): with the TLS
 // below net/http their tests are half a million lines of C, which takes a compiler
 // about five minutes with -release or a sanitizer, and so have the packages whose
@@ -270,7 +276,7 @@ func PassTests(t *testing.T, compiler, dir string, variants []Variant) {
 			continue
 		}
 		var extra []string
-		if v.Target != "" {
+		if v.Target != "" && emulated(v.Target) {
 			// In an emulator some tests leave something out (SPEC §23.5): whether every
 			// tag has a test is asked by the variants for this machine.
 			extra = []string{"-no-ledger"}

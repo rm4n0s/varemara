@@ -11,6 +11,8 @@ import (
 	"testing"
 	"testing/fstest"
 	"time"
+
+	"github.com/rm4n0s/varemara/internal/hosttest"
 )
 
 // fakeCompiler writes a file to stand for the compiler and returns its path
@@ -191,9 +193,7 @@ func TestToolWriteFailed(t *testing.T) {
 // package that is not there is an error, and a mistake in a tool is an error with its diagnostics.
 // covers: VR-2238 VR-2239
 func TestToolBuild(t *testing.T) {
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("the native backend writes programs for linux/amd64")
-	}
+	hosttest.SetOpenCC(t) // the tools are built and not run
 	path, _ := fakeCompiler(t, "compiler")
 	h, err := NewToolHost(path, t.TempDir())
 	if err != nil {
@@ -315,9 +315,7 @@ func TestToolSweep(t *testing.T) {
 // TestCleanCacheOfTools: "varemara dev cache clean" removes the files and the programs of the tools too, and a tool is built again after it.
 // covers: VR-1468 VR-2248
 func TestCleanCacheOfTools(t *testing.T) {
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("the native backend writes programs for linux/amd64")
-	}
+	hosttest.SetOpenCC(t) // the tools are built and not run
 	path, _ := fakeCompiler(t, "compiler")
 	cache := t.TempDir()
 	h, err := NewToolHost(path, cache)

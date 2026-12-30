@@ -81,6 +81,7 @@ type stage struct {
 
 	// Of a call.
 	callee *x86.Term
+	floats *x86.Term // for a function of C with a "...": how many words are in registers for floats
 	words  []word
 	args   []argument
 	float  bool // the result, also of a return, is in the register for floats
@@ -573,6 +574,10 @@ func (r *run) call() {
 	}
 	if target != s.callee {
 		r.fail("calls %s, and the lowered form %s", r.c.calledName(target), r.c.calledName(s.callee))
+		return
+	}
+	if got := p.s.Regs[x86.RAX]; s.floats != nil && got != s.floats {
+		r.fail("rax says how many arguments are in registers of floats, and it is %s and not %s", r.text(got), r.text(s.floats))
 		return
 	}
 	r.settled() // the stack is where it is between two statements, which is a multiple of 16

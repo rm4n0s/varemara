@@ -2,13 +2,13 @@ package build
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/rm4n0s/varemara/internal/ast"
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/parser"
 	"github.com/rm4n0s/varemara/internal/source"
 )
@@ -66,16 +66,21 @@ func TestSplitTests(t *testing.T) {
 // prints.
 func runTestProgram(t *testing.T, conf Config, dir, want string) {
 	t.Helper()
-	for _, backend := range []string{BackendNative, BackendC} {
+	for _, backend := range hostBackends(t) {
 		bin := filepath.Join(t.TempDir(), "tests")
-		res, err := Build(Options{Dir: dir, Output: bin, Backend: backend, Test: true, Loader: conf})
+		opts := Options{Dir: dir, Output: bin, Backend: backend, Test: true, Loader: conf}
+		if backend == BackendNative {
+			opts.CC = hosttest.LinkCC(t, "")
+		}
+		res, err := Build(opts)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if res.Diags.Len() != 0 {
 			t.Fatalf("%s: diagnostics:\n%s", backend, diagnostics(t, res.Set, res.Diags))
 		}
-		cmd := exec.Command("timeout", "-k", "5", "60", bin, "-v")
+		needRun(t, backend)
+		cmd := hosttest.Timed(t, 60, bin, "-v")
 		cmd.Dir = dir
 		out, err := cmd.CombinedOutput()
 		if err != nil {

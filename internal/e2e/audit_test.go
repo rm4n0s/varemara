@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -34,6 +35,72 @@ var auditModule = map[string]string{
 	"threads/t_test.vare": "package threads\n\nimport (\n\t\"testing\"\n\t\"thread\"\n)\n\nfunc TestThread(t *testing.T) {\n\tth, err := thread.Start(func() cant { _ = One() })\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n\tif err := th.Join(); err != nil {\n\t\tt.Fatal(err)\n\t}\n}\n",
 }
 
+// TestAuditUnlimited runs scripts/audit-std.sh as a machine without systemd-run has to,
+// with -memory 0: the state of the packages built through C, one of them under the thread
+// sanitizer, and no peak of memory. TestAuditScript has the rest.
+func TestAuditUnlimited(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skip("clang is not installed: scripts/audit-std.sh was not run")
+	}
+	compiler := testutil.BuildCompiler(t)
+	tmp := t.TempDir()
+	mod, out := filepath.Join(tmp, "mod"), filepath.Join(tmp, "out")
+	files := map[string]string{"embed_gen.go": "package std\n\n//go:embed a_fail/a.vare b_pass/b.vare notests/n.vare threads/t.vare\n"}
+	for name, text := range auditModule {
+		switch dir, _, _ := strings.Cut(name, "/"); dir {
+		case "vare.mod", "a_fail", "b_pass", "notests", "threads":
+			files[name] = text
+		}
+	}
+	for name, text := range files {
+		path := filepath.Join(mod, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command("bash", "scripts/audit-std.sh", "-root", mod, "-out", out, "-modes", "clang,clang-tsan", "-timeout", "300", "-memory", "0", "-jobs", "2", "-varemara", compiler, "-gcc", filepath.Join(tmp, "no-gcc"))
+	cmd.Dir, cmd.Env = "../..", testutil.CompilerEnv(compiler)
+	text, err := cmd.CombinedOutput()
+	if code := cmd.ProcessState.ExitCode(); code != 1 {
+		t.Fatalf("exit code %d, want 1 (a failure, nothing missing): %v\n%s", code, err, text)
+	}
+	index := auditFile(t, filepath.Join(out, "index.tsv"))
+	threads := "threads\tclang-tsan\tpass\t0\t"
+	if strings.Contains(auditFile(t, filepath.Join(out, "env.txt")), "sanitizer tsan clang no") {
+		threads = "threads\tclang-tsan\tunsupported\t"
+	}
+	for _, want := range []string{
+		"a_fail\tclang\tfail\t1\t",
+		"b_pass\tclang\tpass\t0\t",
+		"b_pass\tclang-tsan\tskipped\t",
+		"notests\tclang\tuntested\t",
+		"threads\tclang\tpass\t0\t",
+		threads,
+	} {
+		if !strings.Contains(index, want) {
+			t.Errorf("index.tsv has no line with %q:\n%s", want, index)
+		}
+	}
+	for _, line := range strings.Split(strings.TrimSuffix(index, "\n"), "\n") {
+		if cells := strings.Split(line, "\t"); len(cells) < 6 || cells[5] != "-" {
+			t.Errorf("a peak of memory that nothing measured: %q", line)
+		}
+	}
+	if n := strings.Count(index, "\n"); n != 4*2 {
+		t.Errorf("index.tsv has %d results, want 8 (4 packages, 2 modes)", n)
+	}
+	if issues := auditFile(t, filepath.Join(out, "issues.tsv")); !strings.HasPrefix(issues, "a_fail\tclang\tfail\ta_test.vare:7\t") || strings.Count(issues, "\n") != 1 {
+		t.Errorf("issues.tsv:\n%s", issues)
+	}
+	if sets := auditFile(t, filepath.Join(out, "sets.txt")); sets != "" {
+		t.Errorf("the packages found and those of the loader differ:\n%s", sets)
+	}
+}
+
 // hungry is a package whose test takes 3 GB, for a limit of 1 GB.
 const hungry = "package hungry\n\nimport \"testing\"\n\nfunc TestHungry(t *testing.T) {\n\tn := 0\n\tfor range 48 {\n\t\tb := make([]byte, 64<<20)\n\t\tfor i := 0; i < len(b); i += 4096 {\n\t\t\tb[i] = 1\n\t\t}\n\t\tn += len(b)\n\t}\n\tt.Log(n)\n}\n"
 
@@ -44,10 +111,13 @@ const hungry = "package hungry\n\nimport \"testing\"\n\nfunc TestHungry(t *testi
 // baseline is not written over.
 func TestAuditScript(t *testing.T) {
 	if _, err := exec.LookPath("clang"); err != nil {
-		t.Skip("no clang")
+		t.Skip("clang is not installed: scripts/audit-std.sh was not run")
 	}
-	if err := exec.Command("systemd-run", "--user", "--scope", "--quiet", "--collect", "-p", "MemoryMax=64M", "true").Run(); err != nil {
-		t.Skip("systemd-run cannot limit the memory of a command here")
+	if _, err := exec.LookPath("systemd-run"); err != nil {
+		t.Skipf("scripts/audit-std.sh was not run: it limits the memory of a command with systemd-run, which is part of Linux alone and is not on this machine (%s)", runtime.GOOS)
+	}
+	if out, err := exec.Command("systemd-run", "--user", "--scope", "--quiet", "--collect", "-p", "MemoryMax=64M", "true").CombinedOutput(); err != nil {
+		t.Skipf("scripts/audit-std.sh was not run: systemd-run cannot limit the memory of a command here: %v\n%s", err, out)
 	}
 	compiler := testutil.BuildCompiler(t)
 	tmp := t.TempDir()
@@ -82,7 +152,7 @@ func TestAuditScript(t *testing.T) {
 	out := filepath.Join(tmp, "out")
 	script := func(args ...string) (string, int) {
 		cmd := exec.Command("bash", append([]string{"scripts/audit-std.sh", "-root", mod, "-out", out, "-modes", "native,gcc,clang-tsan,vet"}, args...)...)
-		cmd.Dir = repo
+		cmd.Dir, cmd.Env = repo, testutil.CompilerEnv(compiler)
 		text, err := cmd.CombinedOutput()
 		code := 0
 		if err != nil {
@@ -167,7 +237,7 @@ func TestAuditScript(t *testing.T) {
 		t.Fatalf("git init: %v\n%s", err, text)
 	}
 	rel := exec.Command("bash", filepath.Join(repo, "scripts", "audit-std.sh"), "-root", mod, "-out", "relative", "-modes", "routes-native", "-only", "^b_pass$", "-varemara", compiler, "-memory", "1", "-jobs", "1")
-	rel.Dir = here
+	rel.Dir, rel.Env = here, testutil.CompilerEnv(compiler)
 	if text, err := rel.CombinedOutput(); err != nil {
 		t.Errorf("a relative -out: %v\n%s", err, text)
 	}

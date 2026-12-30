@@ -24,6 +24,8 @@ type sum224 [sha256.Size224]byte
 //
 // Many tasks may verify with one pool at a time, as long as none changes it.
 type CertPool struct {
+	systemPool bool // a pool whose native trust anchors are supplied by the system
+
 	// byName has the places in certs of the certificates with a RawSubject. The keys are
 	// views of the certificates.
 	byName map[string][dynamic]int
@@ -106,6 +108,7 @@ func (s *CertPool) len() int {
 // Allocates: the lists of the copy from a, until its Free.
 func (s *CertPool) Clone(a mem.Allocator = context.allocator) CertPool {
 	p := NewCertPool(a)
+	p.systemPool = s.systemPool
 	for _, c := range s.certs {
 		p.add(c)
 	}
@@ -118,6 +121,9 @@ func (s *CertPool) Clone(a mem.Allocator = context.allocator) CertPool {
 // can be used to override the system default locations for the SSL certificate
 // file and SSL certificate files directory, respectively. The latter can be a
 // colon-separated list.
+//
+// On macOS, with neither override, Verify uses the system trust settings.
+// Subjects only lists certificates explicitly added to that pool.
 //
 // Any mutations to the returned pool are not written to disk and do not affect
 // any other pool returned by SystemCertPool.
@@ -281,7 +287,7 @@ func (s *CertPool) Equal(other *CertPool) bool {
 	if s == nil || other == nil {
 		return s == other
 	}
-	if len(s.haveSum) != len(other.haveSum) {
+	if s.systemPool != other.systemPool || len(s.haveSum) != len(other.haveSum) {
 		return false
 	}
 	for h := range s.haveSum {

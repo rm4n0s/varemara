@@ -14,6 +14,7 @@ import (
 
 	"github.com/rm4n0s/errors"
 
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/testutil"
 )
@@ -256,10 +257,11 @@ func TestWithCoverLine(t *testing.T) {
 // and the report but for the line of the share, before its last line.
 // covers: VR-1949
 func TestCoverWithEvidence(t *testing.T) {
+	needHost(t, "-cover", "-evidence", "counted", evidenceData+"basic")
 	plain := filepath.Join(t.TempDir(), "plain.evidence")
 	counted := filepath.Join(t.TempDir(), "counted.evidence")
-	plainCode, plainOut, plainErr := runCommand("test", "-backend", "native", "-evidence", plain, evidenceData+"basic")
-	code, stdout, stderr := runCommand("test", "-backend", "native", "-cover", "-evidence", counted, evidenceData+"basic")
+	plainCode, plainOut, plainErr := runCommand("test", "-backend", hostBackend(), "-evidence", plain, evidenceData+"basic")
+	code, stdout, stderr := runCommand("test", "-backend", hostBackend(), "-cover", "-evidence", counted, evidenceData+"basic")
 	if code != plainCode || stderr != plainErr {
 		t.Fatalf("exit %d, %q; without -cover exit %d, %q", code, stderr, plainCode, plainErr)
 	}
@@ -497,9 +499,6 @@ func onPanic(p *runtime.Panic) {
 // symbols, files that cannot be read, and a table that no section has.
 // covers: VR-1961 VR-1962
 func TestCoverRaw(t *testing.T) {
-	if !testutil.Native() {
-		t.Skip("the native backend writes no program for this machine")
-	}
 	tmp := t.TempDir()
 	dir := filepath.Join(tmp, "lib")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -540,35 +539,38 @@ func TestCoverRaw(t *testing.T) {
 	// that the optimizer of a C compiler keeps.
 	for _, flags := range [][]string{{"-backend", "c"}, {"-strict-c"}, {"-strict-c", "-release"}, {"-backend", "c", "-checked", "-validator", validator, "-release"}} {
 		for _, cc := range []string{"gcc", "clang"} {
-			if _, err := exec.LookPath(cc); err != nil {
-				continue
-			}
-			object := filepath.Join(tmp, "object.o")
-			args := append([]string{"build", "-target", "freestanding/amd64", "-cover", "-cc", cc, "-o", object}, flags...)
-			if code, _, stderr := runCommand(append(args, dir)...); code != exitOK {
-				t.Fatalf("build: %s", stderr)
-			}
-			file, err := debugelf.Open(object)
-			if err != nil {
-				t.Fatal(err)
-			}
-			symbols, err := file.Symbols()
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, name := range []string{lower.CoverStart, lower.CoverEnd, lower.CoverTable, lower.CoverMode} {
-				if !slices.ContainsFunc(symbols, func(s debugelf.Symbol) bool { return s.Name == name && s.Section != debugelf.SHN_UNDEF }) {
-					t.Errorf("%s %q: the object file has no %s", cc, flags, name)
+			t.Run(strings.Join(flags, " ")+"/"+cc, func(t *testing.T) {
+				if _, err := exec.LookPath(cc); err != nil {
+					t.Skipf("the C compiler %s is not installed", cc)
 				}
-			}
-			if err := file.Close(); err != nil {
-				t.Error(err)
-			}
+				hosttest.LinuxAMD64(t, "the linker that joins the object files of the program, which are for Linux,")
+				object := filepath.Join(tmp, "object.o")
+				args := append([]string{"build", "-target", "freestanding/amd64", "-cover", "-cc", hosttest.ObjectCC(t, cc), "-o", object}, flags...)
+				if code, _, stderr := runCommand(append(args, dir)...); code != exitOK {
+					t.Fatalf("build: %s", stderr)
+				}
+				file, err := debugelf.Open(object)
+				if err != nil {
+					t.Fatal(err)
+				}
+				symbols, err := file.Symbols()
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, name := range []string{lower.CoverStart, lower.CoverEnd, lower.CoverTable, lower.CoverMode} {
+					if !slices.ContainsFunc(symbols, func(s debugelf.Symbol) bool { return s.Name == name && s.Section != debugelf.SHN_UNDEF }) {
+						t.Errorf("the object file has no %s", name)
+					}
+				}
+				if err := file.Close(); err != nil {
+					t.Error(err)
+				}
+			})
 		}
 	}
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
+	bare := filepath.Join(tmp, "bare.elf")
+	if code, _, stderr := runCommand("build", "-target", "freestanding/amd64", "-backend", "native", "-entry", "twice", "-o", bare, dir); code != exitOK {
+		t.Fatalf("build: %s", stderr)
 	}
 	for _, tt := range []struct {
 		name  string
@@ -576,7 +578,7 @@ func TestCoverRaw(t *testing.T) {
 		route string
 	}{
 		{"three counters of four", []string{"-raw", write("three", 1, 2, 0), elf}, "cmdCover->coverRaw.CoverRawSize"},
-		{"an executable without counters", []string{"-raw", write("none"), self}, "cmdCover->coverRaw.CoverRawSymbol"},
+		{"an executable without counters", []string{"-raw", write("none"), bare}, "cmdCover->coverRaw.CoverRawSymbol"},
 		{"bytes that are not there", []string{"-raw", filepath.Join(tmp, "nothing"), elf}, "cmdCover->coverRaw.CoverRawRead"},
 		{"an executable that is no ELF file", []string{"-raw", write("four", 1, 2, 0, 1), write("four", 1, 2, 0, 1)}, "cmdCover->coverRaw.CoverRawRead"},
 		{"one file", []string{"-raw", elf}, "cmdCover.CoverUsage"},

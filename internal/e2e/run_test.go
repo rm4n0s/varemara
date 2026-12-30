@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -27,6 +28,11 @@ var checkedOnly = flag.Bool("checked-only", false, "build the test programs with
 // Linux on arm64 alone, and every package of the library with it: without the flag
 // only those of emulatedPackages are, since the emulator takes its time.
 var arm64Only = flag.Bool("arm64-only", false, "build the test programs, and every package with tests, natively for Linux on arm64 only (native-arm64)")
+
+// intelOnly makes TestRun and TestVaremaraTests build for an Intel Mac alone, on a Mac
+// with Apple's processor, whose translator runs the programs. Without the flag TestRun
+// builds every program for it too, and TestVaremaraTests no package.
+var intelOnly = flag.Bool("intel-only", false, "on a Mac with Apple's processor: build the test programs, and every package with tests, for an Intel Mac only (clang-amd64)")
 
 // riscv64Only is arm64Only for Linux on RISC-V (native-riscv64).
 var riscv64Only = flag.Bool("riscv64-only", false, "build the test programs, and every package with tests, natively for Linux on RISC-V only (native-riscv64)")
@@ -55,7 +61,7 @@ var wasmOnly = flag.Bool("wasm-only", false, "build the test programs, and every
 
 // everyVariant says that none of the flags above asks for a part of the variants.
 func everyVariant() bool {
-	return !*strictOnly && !*checkedOnly && !*arm64Only && !*riscv64Only && !*wasmOnly
+	return !*strictOnly && !*checkedOnly && !*arm64Only && !*riscv64Only && !*wasmOnly && !*intelOnly
 }
 
 // runDir holds the test programs that run, and examplesDir the examples
@@ -74,6 +80,8 @@ const (
 // every program is built for it too, and run by the emulator. Where clang, wasm-ld and
 // something that runs a module are installed, every program is built for WebAssembly
 // too, plain, with -strict-c and with -checked (wasm, wasm-strict and wasm-checked).
+// On a Mac with Apple's processor every program is built for an Intel Mac too
+// (clang-amd64), and run by Apple's translator.
 // covers: VR-1379
 // covers native-arm64: VR-3335 VR-3341 VR-3343
 // covers native-riscv64: VR-3411 VR-3414
@@ -100,6 +108,7 @@ func TestRun(t *testing.T) {
 			t.Fatalf("no program in %s", root)
 		}
 	}
+	testutil.NeedRuntime(t)
 	names := slices.Sorted(maps.Keys(dirs))
 	selected := readSelection(t, names)
 	variants := testutil.Variants(t)
@@ -120,6 +129,9 @@ func TestRun(t *testing.T) {
 	if all || *checkedOnly {
 		variants = append(variants, testutil.CheckedVariants(t)...)
 		variants = append(variants, testutil.WasmCheckedVariants(t)...)
+	}
+	if all || *intelOnly {
+		variants = append(variants, testutil.IntelVariants(t)...)
 	}
 	// And for another processor, run by its emulator, and for Windows, run by Wine with -strict-c and -checked too (SPEC §23.5).
 	if all || onlyCross {
@@ -142,12 +154,30 @@ func TestRun(t *testing.T) {
 		variants = append(variants, testutil.WasmVariants(t)...)
 	}
 	compiler := testutil.BuildCompiler(t)
+	var linux string
+	if all && runtime.GOOS == "darwin" && len(selected.Variants) == 0 {
+		linux = testutil.BuildLinuxCompiler(t)
+	}
 	// The programs run side by side; the group ends when all have.
 	t.Run("programs", func(t *testing.T) {
 		for _, name := range selected.ordered(names) {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
-				testutil.RunProgram(t, compiler, dirs[name], selected.filter(name, variants), *update)
+				dir := dirs[name]
+				// Compare the real cross driver with the same compiler told
+				// it runs on Linux. This does not execute the Linux file.
+				if linux != "" && testutil.NativeFor(dir) && !slices.Contains(selected.Groups[name], linuxBuild) {
+					t.Run(linuxBuild, func(t *testing.T) {
+						compareLinuxBuild(t, compiler, linux, dir)
+					})
+				}
+				if why := linuxOnly(dir); runtime.GOOS != "linux" && why != "" {
+					t.Run("host", func(t *testing.T) {
+						t.Skipf("this program requires Linux, and this system is %s: %s", runtime.GOOS, why)
+					})
+					return
+				}
+				testutil.RunProgram(t, compiler, dir, selected.filter(name, variants), *update)
 			})
 		}
 	})
@@ -201,6 +231,7 @@ const noMemoryDir = "../../testdata/e2e/no-memory"
 // same habit, so the program is built with it too, though it starts no
 // thread.
 func TestNoMemory(t *testing.T) {
+	testutil.NeedRuntime(t)
 	variants := testutil.Variants(t)
 	if len(variants) == 0 {
 		t.Skip("no C compiler is installed: gcc or clang is needed to build the test program")

@@ -1,11 +1,12 @@
 // routes-html.mjs <page.html> [browser]
 //
 // Checks a page that "varemara routes -html" wrote in a real browser, offline (SPEC §28.5, step
-// 62.4, and the page of step 63.8): it starts the browser headless (google-chrome, or the one named), with the network off,
+// 62.4, and the page of step 63.8): it starts the browser headless (google-chrome, the Chrome of a Mac, or the one named), with the network off,
 // opens the page from its file, and checks the search, the filters by kind and by status, the
 // keys, the focus, a narrow and a wide layout, and the page with scripts off. It prints a line for
 // each check, PASS or FAIL, and the requests that the page made (none but its file), and ends with
-// the exit code 1 when a check failed, 2 when no browser could be started.
+// the exit code 1 when a check failed, 2 when no browser could be started or not every check was made
+// (a signal, a browser that ended). The browser and its profile are gone then too.
 //
 // It needs Node 22 or later (its WebSocket) and a Chromium browser. Run it from anywhere:
 //
@@ -22,15 +23,35 @@ if (!pageArg) {
   process.exit(2);
 }
 const page = pathToFileURL(resolve(pageArg)).href;
-const browser = browserArg || ["/usr/bin/google-chrome", "/usr/bin/chromium-browser", "/usr/bin/chromium"].find(existsSync);
+const browser = browserArg || [
+  "/usr/bin/google-chrome",
+  "/usr/bin/chromium-browser",
+  "/usr/bin/chromium",
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "/Applications/Chromium.app/Contents/MacOS/Chromium",
+].find(existsSync);
 if (!browser) {
   console.log("no browser: the checks in a browser were not run");
   process.exit(2);
 }
+// The browser is in a group of its own, so what ends this script (timeout, Ctrl-C) does not reach it.
+// Before it is started: a signal that comes in between would leave it behind.
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+  process.on(signal, () => {
+    console.log(`stopped by ${signal}: not every check was made`);
+    done(2);
+  });
+}
+
 const profile = mkdtempSync(join(tmpdir(), "routes-html-"));
 const port = 9300 + Math.floor(Math.random() * 500);
 // The browser leads a process group of its own, which the end kills whole: its renderers too.
 const proc = spawn(browser, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-gpu", "about:blank"], { stdio: "ignore", detached: true });
+// One that cannot be started is no check that failed.
+proc.on("error", (e) => {
+  console.log(`no browser: ${e.message}`);
+  done(2);
+});
 let failed = 0;
 const requests = [];
 
@@ -38,7 +59,8 @@ function done(code) {
   try {
     process.kill(-proc.pid, "SIGKILL");
   } catch {}
-  rmSync(profile, { recursive: true, force: true });
+  // A process of the browser that is still ending can write there while the directory is removed.
+  rmSync(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
   process.exit(code);
 }
 
@@ -67,6 +89,11 @@ const t = await target().catch((e) => {
   done(2);
 });
 const ws = new WebSocket(t.webSocketDebuggerUrl);
+// Without the browser no answer comes, and the script would wait for one without an end.
+ws.addEventListener("close", () => {
+  console.log("no browser: it closed the connection, and not every check was made");
+  done(2);
+});
 await new Promise((r) => ws.addEventListener("open", r, { once: true }));
 let next = 0;
 const waiting = new Map();

@@ -31,6 +31,7 @@
 # work, and 77 when nothing differs and there was no second toolchain: what was asked
 # for was not done.
 set -euo pipefail
+. "$(dirname "$0")/portable.sh"
 
 usage() {
     echo "usage: scripts/ddc.sh [-programs FILE] [-jobs N] [-keep DIR] <go A> [<go B>]" >&2
@@ -48,11 +49,12 @@ while [ $# -gt 0 ]; do
 done
 [ $# -eq 1 ] || [ $# -eq 2 ] || usage
 goA=$1 goB=${2:-}
+need timeout
 cd "$(dirname "$0")/.."
 root=$PWD
 
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+at_exit 'rm -rf "$work"'
 trap 'exit 2' INT TERM
 
 # goversion <go>: what the toolchain says its version is, "go1.27.3".
@@ -70,7 +72,7 @@ compiler() {
             exit 2
         }
     fi
-    echo "compiler $4, sha256 $(sha256sum "$work/$1" | cut -d ' ' -f 1)"
+    echo "compiler $4, sha256 $(sha256 "$work/$1" | cut -d ' ' -f 1)"
 }
 for go in "$goA" ${goB:+"$goB"}; do
     goversion "$go" > /dev/null || { echo "ddc.sh: $go is no Go command" >&2; exit 2; }
@@ -83,6 +85,11 @@ if [ -n "$goB" ]; then
 fi
 compiler PLAIN "$goA" "all=-N -l" "A without Go's optimizer: $(goversion "$goA") -gcflags=all=-N -l"
 letters="$letters PLAIN"
+
+# On a machine that the native backend does not write programs for, both backends write
+# those for Linux on arm64, which it does on every machine: they are compared and not run.
+cross=
+on_linux || has_native "$work/A" || cross=linux/arm64
 
 # The C files are what is compared, and not what a C compiler makes of them: this
 # one is started in its place and writes an empty line.
@@ -107,8 +114,9 @@ program() {
             mkdir -p "$out/$letter/$way"
             local args=(-backend native)
             [ "$way" = native ] || args=(-backend c -cc "$work/no-cc" -keep "$out/$letter/c")
+            [ -z "$cross" ] || [ -f "$dir/run.sh" ] || args+=(-target "$cross")
             state=built
-            timeout -k 5 300 "$work/$letter" build -no-cache "${args[@]}" "${flags[@]}" -o "$out/$letter/$way/program" "$dir" \
+            timeout -k 5 300 "$work/$letter" build -no-cache "${args[@]}" ${flags[@]+"${flags[@]}"} -o "$out/$letter/$way/program" "$dir" \
                 > "$out/$letter/$way.said" 2>&1 || state=refused
             first=${first:-$state}
             if [ "$state" != "$first" ]; then
@@ -139,7 +147,7 @@ program() {
     rm -rf "$out"
 }
 export -f program
-export work letters keep
+export work letters keep cross
 
 if [ -n "$programs" ]; then
     names=$(grep -v '^$' "$programs")
@@ -147,7 +155,7 @@ else
     # An example with an index.html is a library for a web page, for which neither way below is.
     names=$( (cd testdata/run && ls -d -- */; cd "$root/examples" && for dir in */; do [ -f "$dir/index.html" ] || echo "$dir"; done) | tr -d /)
 fi
-if ! xargs -P "$jobs" -I{} bash -c 'set -uo pipefail; program {}' <<< "$names" > "$work/lines"; then
+if ! xargs -P "$jobs" -n 1 bash -c 'set -uo pipefail; program "$1"' ddc.sh <<< "$names" > "$work/lines"; then
     echo "ddc.sh: a program was not looked at" >&2
     exit 2
 fi
@@ -157,13 +165,19 @@ files=$(awk '$1 == "same" { n += $2 } END { print n + 0 }' "$work/lines")
 different=$(grep -c '^differs ' "$work/lines" || true)
 refuses=$(grep -c '^refuses ' "$work/lines" || true)
 refused=$(grep -c '^refused ' "$work/lines" || true)
-[ "$count" = "$(wc -l <<< "$names")" ] || { echo "ddc.sh: $count programs were looked at" >&2; exit 2; }
-grep '^differs \|^refuses ' "$work/lines" | sort || true
+[ "$count" = "$(count_lines <<< "$names")" ] || { echo "ddc.sh: $count programs were looked at" >&2; exit 2; }
+grep -E '^(differs|refuses) ' "$work/lines" | sort || true
 [ -z "$keep" ] || for letter in $letters; do cp "$work/$letter" "$keep/compiler-$letter"; done
 echo "programs: $count   files compared: $files (native executables, C files)   different: $different"
 [ "$refused" = 0 ] || echo "builds that every compiler refused: $refused"
+[ -z "$cross" ] || echo "the files are those for $cross: the native backend writes no program for this machine"
+if [ "$files" = 0 ]; then
+    echo "ddc.sh: no compiler built a program, so nothing was compared" >&2
+    exit 2
+fi
 if [ -z "$goB" ]; then
     echo "no second Go toolchain (set VAREMARA_GO2): only the build without Go's optimizer was compared"
 fi
 [ "$different" = 0 ] && [ "$refuses" = 0 ] || exit 1
 [ -n "$goB" ] || exit 77
+finish

@@ -616,7 +616,7 @@ func (ld *loader) load(importPath string, pos source.Pos, from *Package) (*Packa
 	}
 	if inModule {
 		q.Dir, q.Module = dir, modPath
-		if info, statErr := os.Stat(q.Dir); statErr != nil || !info.IsDir() {
+		if info, statErr := os.Stat(q.Dir); statErr != nil || !info.IsDir() || !spelled(q.Dir, importPath, modPath) {
 			ld.diags.Add(pos, "package %s not found: the module %s has no directory %s", importPath, modPath, q.Dir)
 			ld.pkgs[importPath] = nil
 			return nil, nil
@@ -749,6 +749,13 @@ func internalRule(importPath, from string, std bool) string {
 	}
 	return ""
 }
+
+// isHidden reports whether a file with the name given is no file of a package,
+// whatever its ending: its name starts with a dot. On a disk that keeps no
+// attributes of files (FAT, ExFAT, some disks of a network) macOS writes them
+// into a file "._main.vare" beside main.vare, and Emacs marks a file that it
+// changes with a link ".#main.vare". Go leaves such files out too.
+func isHidden(name string) bool { return strings.HasPrefix(name, ".") }
 
 // hosted reports whether one of the files has //vare:hosted above its package
 // clause: the package is for programs on an operating system.

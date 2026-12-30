@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/rm4n0s/varemara/internal/build"
@@ -58,35 +59,70 @@ func TestNoBareCant(t *testing.T) {
 	slices.Sort(packages)
 	packages = slices.Compact(packages)
 
-	for _, path := range packages {
-		set := source.NewSet()
-		var diags source.Diagnostics
-		pkgs, err := (&build.Config{}).LoadPackage(filepath.Join(root, filepath.FromSlash(path)), set, &diags)
-		if err != nil {
-			t.Fatalf("%s: %v", path, err)
+	// Each package is asked about by itself, so they are asked side by side.
+	var mu sync.Mutex // kept, asked
+	asked := 0
+	t.Run("packages", func(t *testing.T) {
+		for _, path := range packages {
+			t.Run(path, func(t *testing.T) {
+				t.Parallel()
+				list := noFail(t, filepath.Join(root, filepath.FromSlash(path)))
+				mu.Lock()
+				asked++
+				mu.Unlock()
+				for _, f := range list {
+					key := path + " " + f.name
+					mu.Lock()
+					_, ok := kept[key]
+					if ok {
+						kept[key] = true
+					}
+					mu.Unlock()
+					if !ok {
+						t.Errorf("%s:%d: %s has cant and cannot fail: take the cant out, or give %q its line in std/nofail.txt", f.at.File, f.at.Line, f.name, key)
+					}
+				}
+			})
 		}
-		if diags.Len() > 0 {
-			var sb strings.Builder
-			diags.Sort(set)
-			if err := diags.Print(&sb, set); err != nil {
-				t.Fatal(err)
-			}
-			t.Fatalf("%s:\n%s", path, sb.String())
-		}
-		p := pkgs[len(pkgs)-1]
-		for _, f := range build.CallGraph(pkgs).NoFail(routes.Package{Path: p.Path, Files: p.Files, Info: p.Result.Info}) {
-			key := path + " " + f.Name
-			if _, ok := kept[key]; !ok {
-				at := set.Position(f.Pos)
-				t.Errorf("%s:%d: %s has cant and cannot fail: take the cant out, or give %q its line in std/nofail.txt", at.File, at.Line, f.Name, key)
-				continue
-			}
-			kept[key] = true
-		}
+	})
+	if asked < len(packages) {
+		return // a package that was not read, or that -run left out, has not named its functions
 	}
 	for key, seen := range kept {
 		if !seen {
 			t.Errorf("std/nofail.txt has a line for %s, which the command does not name", key)
 		}
 	}
+}
+
+// A bareCant is a function that has cant and cannot fail, and where it stands.
+type bareCant struct {
+	name string
+	at   source.Position
+}
+
+// noFail returns the functions of the package in dir that have cant and cannot
+// fail.
+func noFail(t *testing.T, dir string) []bareCant {
+	t.Helper()
+	set := source.NewSet()
+	var diags source.Diagnostics
+	pkgs, err := (&build.Config{}).LoadPackage(dir, set, &diags)
+	if err != nil {
+		t.Fatalf("%s: %v", dir, err)
+	}
+	if diags.Len() > 0 {
+		var sb strings.Builder
+		diags.Sort(set)
+		if err := diags.Print(&sb, set); err != nil {
+			t.Fatal(err)
+		}
+		t.Fatalf("%s:\n%s", dir, sb.String())
+	}
+	p := pkgs[len(pkgs)-1]
+	var list []bareCant
+	for _, f := range build.CallGraph(pkgs).NoFail(routes.Package{Path: p.Path, Files: p.Files, Info: p.Result.Info}) {
+		list = append(list, bareCant{name: f.Name, at: set.Position(f.Pos)})
+	}
+	return list
 }

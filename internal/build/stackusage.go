@@ -37,6 +37,11 @@ const noSameCode = "-fno-ipa-icf"
 // 1700 bytes of the stack of whoever calls it.
 const bindNow = "-Wl,-z,now"
 
+// bindNowMac is bindNow for the linker of Apple, which does not know that one: with
+// it a program has no function that is found later. For arm64 it is so without the
+// flag, and for x86-64 only in a program for a newer macOS than 12.
+const bindNowMac = "-Wl,-fixup_chains"
+
 const (
 	// redZone is what a function for Linux on x86-64 may use below the stack pointer.
 	redZone = 128
@@ -56,16 +61,28 @@ const (
 
 // stackFlags returns the flags that a build through C has for the stack: one with the
 // safety profile has them too, so that what "varemara stack" says of the program holds
-// for the one that build writes.
-func stackFlags(cc Compiler, linked bool) []string {
+// for the one that build writes. The flag bind is the one for the linker (bindFlag), and ""
+// for a program that is not linked.
+func stackFlags(cc Compiler, bind string) []string {
 	var flags []string
 	if takesFlag(cc, noSameCode) {
 		flags = append(flags, noSameCode)
 	}
-	if linked {
-		flags = append(flags, bindNow)
+	if bind != "" {
+		flags = append(flags, bind)
 	}
 	return flags
+}
+
+// bindFlag returns the one of bindNow and bindNowMac that the linker of the target knows.
+func bindFlag(target Target) string {
+	if target.isWasm() {
+		return ""
+	}
+	if isMac(target) {
+		return bindNowMac
+	}
+	return bindNow
 }
 
 // throughC compiles the C files of the program among srcs one by one, with what the C
@@ -86,7 +103,7 @@ func (a *stackAsk) throughC(cc Compiler, work string, flags, srcs []string, res 
 		if filepath.Dir(src) != work || filepath.Ext(src) != ".c" {
 			continue
 		}
-		with := without(flags, bindNow) // that one is for the linker
+		with := without(without(flags, bindNow), bindNowMac) // that one is for the linker
 		if filepath.Base(src) == cryptoFile {
 			with = cryptoFlags(flags)
 		}

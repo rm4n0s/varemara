@@ -294,6 +294,39 @@ func TestBodyNotAllowed(t *testing.T) {
 	}
 }
 
+// A zero recorder has no buffer. Writes still report the number of bytes
+// accepted or the status error, and Result must expose the empty body.
+func TestRecorderWithoutBuffer(t *testing.T) {
+	for _, tt := range [...]struct {
+		code    int
+		allowed bool
+	}{
+		{100, false},
+		{199, false},
+		{200, true},
+		{204, false},
+		{304, false},
+		{305, true},
+	} {
+		var rw ResponseRecorder
+		rw.WriteHeader(tt.code)
+		n, err := rw.Write(strings.Bytes("data", context.temp))
+		if tt.allowed {
+			if n != 4 || err != nil {
+				t.Errorf("Write after %d = %d, %v, want 4, nil", tt.code, n, err)
+			}
+		} else if err == nil || !err.HasRoute(ResponseRecorder.Write.BodyNotAllowed) {
+			t.Errorf("Write after %d = %v, want BodyNotAllowed", tt.code, err)
+		}
+		rw.Flush()
+		res := rw.Result()
+		if !rw.Flushed || res.StatusCode != tt.code || res.Body != http.NoBody {
+			t.Errorf("Flush after %d changed the status or retained the discarded body", tt.code)
+		}
+		rw.Free()
+	}
+}
+
 // issue 39017 - disallow Content-Length values such as "+3"
 func TestParseContentLength(t *testing.T) {
 	tests := []struct {

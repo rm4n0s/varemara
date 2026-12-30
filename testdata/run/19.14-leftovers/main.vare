@@ -71,8 +71,10 @@ func main() {
 	home, _ := os.UserHomeDir()
 	cache, _ := os.UserCacheDir(context.temp)
 	fmt.Println(home, cache)
-	if _, err := os.UserConfigDir(); err != nil {
+	if config, err := os.UserConfigDir(context.temp); err != nil {
 		fmt.Println(err.Message)
+	} else {
+		fmt.Println(config)
 	}
 	s = os.ExpandEnv("$HOME/bin")
 	fmt.Println(s)

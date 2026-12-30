@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,9 +11,11 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rm4n0s/varemara/internal/build"
 	"github.com/rm4n0s/varemara/internal/cpu"
+	"github.com/rm4n0s/varemara/internal/obj"
 )
 
 // The files of a test program that runs (docs/IMPLEMENTATION.md,
@@ -50,6 +53,7 @@ type Variant struct {
 	Vectors bool     // only for the test programs with vectors: the ones with a file "simd"
 	Strict  bool     // built with -strict-c (StrictVariants, SPEC §22.11)
 	Checked bool     // built with -checked (CheckedVariants, SPEC §22.4)
+	Leaks   bool     // a program that ends with 0 is run once more under the command leaks of macOS (macLeaks)
 	Target  string   // built for this target, and run by its emulator (CrossVariants); "" for this machine
 	Env     []string // with Target: the variables that the emulator needs
 }
@@ -57,18 +61,14 @@ type Variant struct {
 // CheckedVariants returns the three ways in which every test program is also
 // built in the checked mode (SPEC §22.4): natively, and through strict C with gcc
 // and with clang. A C compiler that is not installed is left out, with a note in
-// the log of the test.
+// the log of the test, and so is a gcc that is clang, as on a Mac (CCs).
 func CheckedVariants(t testing.TB) []Variant {
 	t.Helper()
 	var list []Variant
 	if Native() {
 		list = append(list, Variant{Name: "native-checked", Flags: []string{"-backend", "native", "-checked"}, Native: true, Checked: true})
 	}
-	for _, cc := range []string{"gcc", "clang"} {
-		if _, err := exec.LookPath(cc); err != nil {
-			t.Logf("the C compiler %s is not installed: the test programs are not built with it and -checked", cc)
-			continue
-		}
+	for _, cc := range CCs(t) {
 		list = append(list, Variant{Name: cc + "-checked", Flags: []string{"-backend", "c", "-cc", cc, "-checked"}, Checked: true})
 	}
 	return list
@@ -98,7 +98,7 @@ const nativeLibc = "native-libc"
 // with the optimizer (-release). The optimizer is where a C compiler uses
 // what C leaves undefined, so a program must do the same with it (SPEC
 // §7.1). A C compiler that is not installed is left out, with a note in
-// the log of the test.
+// the log of the test, and so is a gcc that is clang, as on a Mac (CCs).
 //
 // The first variant on Linux on x86-64 is the native backend, which needs no C
 // compiler for a program without C: every program does the same with both
@@ -117,74 +117,92 @@ const nativeLibc = "native-libc"
 // that start threads are built with it (Variant.For). It is left out,
 // with a note, where no C compiler can build and run a program with that
 // sanitizer.
+//
+// On a Mac, where the address sanitizer reports no leaks, the plain variant of the
+// first C compiler looks for them (Variant.Leaks) in the programs that end with 0.
+// The tests of a package have the leak check of std/testing on every system.
 func Variants(t testing.TB) []Variant {
 	t.Helper()
+	host := hostParts{native: Native(), ccs: CCs(t)}
+	if why := missingCPU(cpu.AVX2, runtime.GOARCH, cpu.Host); why != "" {
+		t.Logf("%s: the test programs with vectors are not built with -cpu avx2", why)
+	} else {
+		host.avx2 = true
+	}
+	if why := missingLeaks(runtime.GOOS, have); why != "" {
+		t.Logf("%s: the test programs are not looked at for memory that they never free", why)
+	} else {
+		host.leaks = onMac
+	}
+	// clang first: its thread sanitizer is part of the compiler, the one
+	// of gcc is a library that is often not installed.
+	for _, cc := range slices.Backward(host.ccs) {
+		why := noThreadSanitizer(t, cc)
+		if why == "" {
+			host.threads = cc
+			break
+		}
+		t.Logf("%s: the programs with threads are not run under its thread sanitizer", why)
+	}
+	return host.variants()
+}
+
+// hostParts is what the variants of a machine depend on.
+type hostParts struct {
+	native  bool     // the native backend writes programs for it
+	ccs     []string // its C compilers (CCs)
+	avx2    bool     // its processor has AVX2
+	leaks   bool     // it has the command leaks of macOS, and no report of leaks of a sanitizer
+	threads string   // the C compiler whose thread sanitizer works, or ""
+}
+
+// variants returns the variants of the machine, in the order that Variants
+// describes.
+func (h hostParts) variants() []Variant {
 	var list []Variant
-	if runtime.GOOS == "linux" && runtime.GOARCH == "amd64" {
+	if h.native {
 		list = append(list,
 			Variant{Name: "native", Flags: []string{"-backend", "native"}, Native: true},
 			Variant{Name: "native-nosimd", Flags: []string{"-backend", "native", "-no-simd"}, Native: true, Vectors: true})
 	}
-	var installed []string
-	for _, cc := range []string{"gcc", "clang"} {
-		if _, err := exec.LookPath(cc); err != nil {
-			t.Logf("the C compiler %s is not installed: the test programs are not built with it", cc)
-			continue
-		}
-		installed = append(installed, cc)
+	for i, cc := range h.ccs {
 		list = append(list,
-			Variant{Name: cc, Flags: []string{"-backend", "c", "-cc", cc}},
+			Variant{Name: cc, Flags: []string{"-backend", "c", "-cc", cc}, Leaks: h.leaks && i == 0},
 			Variant{Name: cc + "-sanitize", Flags: []string{"-backend", "c", "-cc", cc, "-sanitize"}},
 			Variant{Name: cc + "-release", Flags: []string{"-backend", "c", "-cc", cc, "-release"}})
 		for _, v := range list[len(list)-3:] {
 			list = append(list, Variant{Name: v.Name + "-nosimd", Flags: append(slices.Clone(v.Flags), "-no-simd"), Vectors: true})
 		}
 	}
-	if have, err := cpu.Host(); err != nil || !have.Has(cpu.AVX2) {
-		t.Logf("the processor has no avx2: the test programs with vectors are not built with -cpu avx2")
-	} else {
-		if len(list) > 0 && list[0].Native {
-			list = append(list, Variant{Name: "native-avx2", Flags: []string{"-backend", "native", "-cpu", "avx2"}, Native: true, Vectors: true})
-		}
-		if len(installed) > 0 {
-			list = append(list, Variant{Name: installed[0] + "-avx2", Flags: []string{"-backend", "c", "-cc", installed[0], "-cpu", "avx2"}, Vectors: true})
-		}
+	if h.avx2 && h.native {
+		list = append(list, Variant{Name: "native-avx2", Flags: []string{"-backend", "native", "-cpu", "avx2"}, Native: true, Vectors: true})
 	}
-	if len(installed) > 0 && len(list) > 0 && list[0].Native {
+	if h.avx2 && len(h.ccs) > 0 {
+		list = append(list, Variant{Name: h.ccs[0] + "-avx2", Flags: []string{"-backend", "c", "-cc", h.ccs[0], "-cpu", "avx2"}, Vectors: true})
+	}
+	if h.native && len(h.ccs) > 0 {
 		// The flag is for this harness: a program that uses C has that layer
 		// to the system, and the others are to do the same on it.
 		list = append(list, Variant{Name: nativeLibc, Flags: []string{"-backend", "native", "-layer", "libc"}})
 	}
-	// clang first: its thread sanitizer is part of the compiler, the one
-	// of gcc is a library that is often not installed.
-	for i := len(installed) - 1; i >= 0; i-- {
-		cc := installed[i]
-		if runsThreadSanitizer(t, cc) {
-			return append(list, Variant{Name: cc + "-threads", Flags: []string{"-backend", "c", "-cc", cc, "-sanitize-threads"}, Threads: true})
-		}
-	}
-	if len(installed) > 0 {
-		t.Logf("no C compiler here builds a program that runs with -fsanitize=thread: the programs with threads are not run under the thread sanitizer")
+	if h.threads != "" {
+		list = append(list, Variant{Name: h.threads + "-threads", Flags: []string{"-backend", "c", "-cc", h.threads, "-sanitize-threads"}, Threads: true})
 	}
 	return list
 }
 
 // NeedCC skips the test on a machine without the C compilers named, or when
 // none is named, without any: gcc and clang are the ones that the compiler
-// looks for.
+// looks for. A gcc that is clang is not gcc (CCs); a test that takes either
+// asks AnyCC.
 func NeedCC(t testing.TB, names ...string) {
 	t.Helper()
 	if len(names) == 0 {
-		for _, cc := range []string{"gcc", "clang"} {
-			if _, err := exec.LookPath(cc); err == nil {
-				return
-			}
-		}
-		t.Skip("no C compiler is installed: gcc or clang is needed for this test")
+		AnyCC(t)
 	}
 	for _, cc := range names {
-		if _, err := exec.LookPath(cc); err != nil {
-			t.Skipf("the C compiler %s is not installed", cc)
+		if why := missingCC(cc); why != "" {
+			t.Skip(why)
 		}
 	}
 }
@@ -213,11 +231,11 @@ func (v Variant) For(dir string) bool {
 // also when a C compiler links it.
 func (v Variant) ofNative() bool { return v.Native || strings.HasPrefix(v.Name, nativeLibc) }
 
-// runsThreadSanitizer reports whether the C compiler cc builds a program
-// with the thread sanitizer and whether that program runs: on some
-// systems the sanitizer cannot place its memory and ends the program
-// before main.
-func runsThreadSanitizer(t testing.TB, cc string) bool {
+// noThreadSanitizer says why no program runs under the thread sanitizer of the C
+// compiler cc, or returns "" when one does: the compiler may have no library for
+// it, and on some systems the sanitizer cannot place its memory and ends the
+// program before main.
+func noThreadSanitizer(t testing.TB, cc string) string {
 	t.Helper()
 	dir := t.TempDir()
 	src := filepath.Join(dir, "probe.c")
@@ -225,10 +243,33 @@ func runsThreadSanitizer(t testing.TB, cc string) bool {
 		t.Fatal(err)
 	}
 	program := filepath.Join(dir, "probe")
-	if err := exec.Command(cc, "-fsanitize=thread", "-pthread", "-o", program, src).Run(); err != nil {
-		return false
+	if out, err := exec.Command(cc, "-fsanitize=thread", "-pthread", "-o", program, src).CombinedOutput(); err != nil {
+		return cc + " builds no program with -fsanitize=thread (" + failure(err, out) + ")"
 	}
-	return exec.Command("timeout", "-k", "5", "30", program).Run() == nil
+	if out, err := Timed(t, 30, program).CombinedOutput(); err != nil {
+		return "a program that " + cc + " built with -fsanitize=thread does not run (" + failure(err, out) + ")"
+	}
+	return ""
+}
+
+// NeedThreadSanitizer skips the test on a machine without the C compiler cc, or
+// where no program runs under its thread sanitizer, with the reason.
+func NeedThreadSanitizer(t testing.TB, cc string) {
+	t.Helper()
+	NeedCC(t, cc)
+	if why := noThreadSanitizer(t, cc); why != "" {
+		t.Skip(why)
+	}
+}
+
+// failure returns how a command failed: its error and the first line of what it
+// said.
+func failure(err error, said []byte) string {
+	first, _, _ := strings.Cut(strings.TrimSpace(string(said)), "\n")
+	if first == "" {
+		return err.Error()
+	}
+	return err.Error() + ": " + first
 }
 
 // BuildCompiler builds the command varemara into a temporary directory
@@ -241,6 +282,12 @@ func runsThreadSanitizer(t testing.TB, cc string) bool {
 // VAREMARA_TEST_COVERDIR names a directory, the path returned is that of a
 // script that starts each compiler with a private GOCOVERDIR inside it (coverWrapper).
 func BuildCompiler(t testing.TB) string {
+	t.Helper()
+	return buildCompiler(t)
+}
+
+// buildCompiler is BuildCompiler with more flags for "go build".
+func buildCompiler(t testing.TB, flags ...string) string {
 	t.Helper()
 	const (
 		command   = "github.com/rm4n0s/varemara/cmd/varemara"
@@ -265,6 +312,9 @@ func BuildCompiler(t testing.TB) string {
 			prebuilt = os.Getenv("VAREMARA_TEST_COVER_TOOLS")
 		}
 	}
+	if len(flags) > 0 {
+		prebuilt = ""
+	}
 	if prebuilt != "" {
 		if err := os.CopyFS(dir, os.DirFS(prebuilt)); err != nil {
 			t.Fatal(err)
@@ -272,7 +322,7 @@ func BuildCompiler(t testing.TB) string {
 	} else {
 		// The validator lies beside the compiler (SPEC §22.4).
 		for file, command := range map[string]string{binary: command, filepath.Join(dir, "varecheck"): validator} {
-			cmd := exec.Command("go", compilerBuildArgs(cover, file, command)...)
+			cmd := exec.Command("go", compilerBuildArgs(cover, file, command, flags...)...)
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("go build of %s: %v\n%s", command, err, out)
 			}
@@ -295,7 +345,12 @@ func BuildCompiler(t testing.TB) string {
 	if err != nil {
 		t.Fatalf("go list of the compiler: %v", err)
 	}
-	for _, name := range strings.Fields(string(list)) {
+	// A line for each file, whose directory may have a blank in its name.
+	for line := range strings.Lines(string(list)) {
+		name := strings.TrimSuffix(line, "\n")
+		if name == "" {
+			continue // of a package of Go
+		}
 		if _, err := os.Stat(name); err != nil {
 			t.Fatal(err)
 		}
@@ -321,18 +376,31 @@ func coverWrapper(dir, binary string) string {
 
 // compilerBuildArgs are the arguments of go that build the compiler command
 // into path, with the counters of statements (in the mode set, which says
-// whether a statement ran) when cover is true.
-func compilerBuildArgs(cover bool, path, command string) []string {
+// whether a statement ran) when cover is true, and with the flags given.
+func compilerBuildArgs(cover bool, path, command string, flags ...string) []string {
+	args := []string{"build"}
 	if cover {
-		return []string{"build", "-cover", "-covermode=set", "-o", path, command}
+		args = append(args, "-cover", "-covermode=set")
 	}
-	return []string{"build", "-o", path, command}
+	return append(append(args, flags...), "-o", path, command)
 }
 
 // CompilerEnv returns the environment for a run of the compiler that
 // BuildCompiler made: its cache is beside it, and not that of the user.
 func CompilerEnv(compiler string) []string {
-	return append(os.Environ(), "XDG_CACHE_HOME="+filepath.Join(filepath.Dir(compiler), "cache"))
+	return append(append(os.Environ(), sanitizerEnv()...), "XDG_CACHE_HOME="+filepath.Join(filepath.Dir(compiler), "cache"))
+}
+
+// CompilerCommand returns the command that runs the compiler at the path given
+// with the arguments, as Timed does for so many seconds and with CompilerEnv. A
+// test runs the compiler in no other way: without that environment "varemara
+// test" and "varemara routes" write the sources of the tools, 12 MB for each
+// compiler that was built, into the cache of the user, and nothing removes them.
+func CompilerCommand(t testing.TB, seconds int, compiler string, args ...string) *exec.Cmd {
+	t.Helper()
+	cmd := Timed(t, seconds, compiler, args...)
+	cmd.Env = CompilerEnv(compiler)
+	return cmd
 }
 
 // readAll reads every file under dir, so that the test depends on them:
@@ -366,6 +434,8 @@ type Outcome struct {
 	Exit   int
 	Stderr []byte
 	Cover  []byte // the profile that the program wrote, when it has a file want.cover
+	Leaks  string // the report of the memory that the program never freed (Variant.Leaks), or ""
+	Late   string // how long the program ran and what it used of the processor when it was ended for its time, or ""
 }
 
 // ReadExpectation reads the files want.txt, want.exit, want.stderr and
@@ -414,7 +484,14 @@ func Compare(want Expectation, got Outcome) []string {
 		diffs = append(diffs, "profile of the counters:\n--- got\n"+string(got.Cover)+"--- want\n"+string(want.Cover)+"---")
 	}
 	if want.Exit != got.Exit {
-		diffs = append(diffs, "exit code: got "+strconv.Itoa(got.Exit)+", want "+strconv.Itoa(want.Exit))
+		diff := "exit code: got " + strconv.Itoa(got.Exit) + ", want " + strconv.Itoa(want.Exit)
+		if got.Late != "" {
+			diff += ": " + got.Late
+		}
+		diffs = append(diffs, diff)
+	}
+	if got.Leaks != "" {
+		diffs = append(diffs, "memory that is never freed:\n"+got.Leaks+"---")
 	}
 	if len(want.Stderr) == 0 && len(got.Stderr) > 0 {
 		diffs = append(diffs, "standard error output: got\n"+string(got.Stderr)+"--- want nothing")
@@ -460,12 +537,12 @@ func programFlags(t testing.TB, dir string) []string {
 	return flags
 }
 
-// needCPU skips the test when the test program in dir is not for the processor of this
-// machine (its file "skip-targets"), and when the processor lacks a feature of its file
+// needCPU skips the test when the test program in dir is not for the system or the
+// processor of this machine (its file "skip-targets"), and when the processor lacks a feature of its file
 // "cpu": "aes, pclmul" (SPEC §5.4).
 func needCPU(t testing.TB, dir string) {
 	t.Helper()
-	if why := notFor(t, dir, runtime.GOARCH); why != "" {
+	if why := notFor(t, dir, runtime.GOOS, runtime.GOARCH); why != "" {
 		t.Skip(why)
 	}
 	list := strings.TrimSpace(string(readOptional(t, filepath.Join(dir, cpuFile))))
@@ -476,27 +553,61 @@ func needCPU(t testing.TB, dir string) {
 	if len(unknown) > 0 {
 		t.Fatalf("%s: there is no feature %q", filepath.Join(dir, cpuFile), unknown[0])
 	}
-	have, err := cpu.Host()
-	if err != nil {
-		t.Skipf("%s needs %s, and this system does not say what its processor has: %v", dir, need, err)
-	}
-	if missing := need.On(runtime.GOARCH) &^ have; missing != 0 {
-		t.Skipf("%s needs a processor with %s", dir, missing)
+	if why := missingCPU(need, runtime.GOARCH, cpu.Host); why != "" {
+		t.Skipf("%s needs a processor with %s: %s", dir, need, why)
 	}
 }
 
+// missingCPU says why a program that needs the features need does not run on a
+// processor of the architecture arch, whose features host returns, or returns "":
+// the system does not say what the processor has, or this one lacks them. A feature
+// of another kind of processor does nothing here (SPEC §5.4) and is not asked for.
+func missingCPU(need cpu.Features, arch string, host func() (cpu.Features, error)) string {
+	need = need.On(arch)
+	if need == 0 {
+		return ""
+	}
+	have, err := host()
+	if err != nil {
+		return "the system does not say what its processor has (" + err.Error() + ")"
+	}
+	if missing := need &^ have; missing != 0 {
+		return "the processor of this machine has no " + missing.String()
+	}
+	return ""
+}
+
 // BuildAndRun builds the test program in dir with the compiler at the
-// path given and the flags of the variant, and runs it, for at most a
-// minute, with print and println sent to the standard output. A program
-// that cannot be built fails the test.
+// path given and the flags of the variant, and runs it, for at most
+// programTime seconds (emulatorTime in an emulator), with print and println sent
+// to the standard output. A program that cannot be built fails the test.
 func BuildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	t.Helper()
 	if v.Target == "" {
+		NeedRuntime(t)
 		needCPU(t, dir)
+		needAssembly(t, dir)
 	}
-	runner, limit := Runner(t, v.Target), "60"
+	return buildAndRun(t, compiler, dir, v)
+}
+
+// programTime is how many seconds a test program may run, against one that hangs. The
+// longest uses 2 to 3 seconds of the processor. The limit was 60, and beside the runs
+// of other work, at a load average of 85 on 12 processors, a Mac gave 21.9-ecdsa 2.3
+// seconds of the processor in 32 and ended it in another run: it is three times as
+// long now, as those of the packages are (timeLimit).
+const programTime = 180
+
+// emulatorTime is the same for a program that an emulator runs, which takes its time.
+const emulatorTime = 600
+
+// buildAndRun is BuildAndRun for a compiler that may be any program: whether this
+// machine runs programs of Varemara is no matter.
+func buildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
+	t.Helper()
+	runner, limit := Runner(t, v.Target), programTime
 	if runner.Command != nil {
-		limit = "600" // an emulator takes its time
+		limit = emulatorTime
 	}
 	program := filepath.Join(t.TempDir(), "program")
 	if strings.HasPrefix(v.Target, "windows/") {
@@ -510,14 +621,7 @@ func BuildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	args = append(args, dir)
 	validationCC(args, v)
 	run := func() []byte {
-		cmd := exec.Command(compiler, args...)
-		cmd.Env = CompilerEnv(compiler)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			if bytes.Contains(out, []byte("."+build.TagCCNotFound+"\n")) {
-				t.Skip("no C compiler is installed, and this program uses C")
-			}
-			t.Fatalf("varemara %s: %v\n%s", strings.Join(args, " "), err, out)
-		}
+		runBuild(t, compiler, buildLimit(dir), args)
 		if !v.Native {
 			return nil
 		}
@@ -535,9 +639,9 @@ func BuildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	}
 
 	var stdout, stderr bytes.Buffer
-	start := runner.Start(program)
-	cmd := exec.Command("timeout", append([]string{"-k", "5", limit}, start.Args...)...)
-	cmd.Env = append(append(os.Environ(), PrintFDVar), slices.Concat(runner.Env, v.Env)...)
+	ran := runner.Start(program)
+	cmd := Timed(t, limit, ran.Args[0], ran.Args[1:]...)
+	cmd.Env = append(append(append(os.Environ(), sanitizerEnv()...), PrintFDVar), slices.Concat(runner.Env, v.Env)...)
 	// A program with a profile to compare writes it next to itself.
 	profile := ""
 	if _, err := os.Stat(filepath.Join(dir, wantCoverFile)); err == nil {
@@ -546,20 +650,49 @@ func BuildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	}
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
+	again := ""
+	if v.Leaks {
+		again = secondName(t, program)
+	}
+	start := time.Now()
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("the program of %s cannot be started: %v", dir, err)
 	}
 	// Wait fails for every program that does not end with 0: what the
 	// program did is in its state.
 	_ = cmd.Wait()
-	got := Outcome{Output: stdout.Bytes(), Exit: cmd.ProcessState.ExitCode(), Stderr: stderr.Bytes()}
+	got := Outcome{Output: stdout.Bytes(), Exit: ExitCode(cmd.ProcessState), Stderr: stderr.Bytes()}
+	if TimedOut(cmd.ProcessState) && time.Since(start) >= time.Duration(limit)*time.Second { // and it did not end so by itself
+		got.Late = lateText(limit, cmd.ProcessState.UserTime(), cmd.ProcessState.SystemTime())
+	}
 	if v.Target == windowsTarget {
 		got.Stderr = withoutWine(got.Stderr, v.Env)
 	}
 	if profile != "" {
 		got.Cover = readOptional(t, profile)
 	}
+	if v.Leaks && got.Exit == 0 {
+		// A program that panics ends without its deferred calls and frees nothing.
+		got.Leaks = macLeaks(t, again, cmd.Env)
+	}
 	return got
+}
+
+// secondName gives the program another name, in a directory of its own, and returns
+// it: a program that removes itself while it runs is still there under that name.
+func secondName(t testing.TB, program string) string {
+	t.Helper()
+	name := filepath.Join(t.TempDir(), filepath.Base(program))
+	if err := os.Link(program, name); err != nil {
+		t.Fatal(err)
+	}
+	return name
+}
+
+// lateText says that a program was ended after so many seconds and how much of the
+// processor it had until then, which tells a slow machine from a program that hangs.
+func lateText(seconds int, user, system time.Duration) string {
+	return fmt.Sprintf("the program was ended after %d s, in which it had the processor for %.1f s and the system for %.1f s", seconds, user.Seconds(), system.Seconds())
 }
 
 // Native reports whether this machine is one that the native backend writes
@@ -580,35 +713,111 @@ func IsPage(dir string) bool {
 // BuildProgram builds the program in dir with the compiler at the path given,
 // the flags of the program (its file "flags") and the flags given, and returns
 // the path of the program that it wrote. The cache is not used. A program that
-// cannot be built fails the test; one that needs a feature that the processor
-// lacks skips it.
+// cannot be built fails the test. For a build with -target, the target
+// determines whether to skip the program. Only a host build needs the
+// runtime and processor features of this machine.
 func BuildProgram(t testing.TB, compiler, dir string, flags ...string) string {
 	t.Helper()
-	needCPU(t, dir)
+	if i := slices.Index(flags, "-target"); i >= 0 && i+1 < len(flags) {
+		if why := SkippedOn(t, flags[i+1], dir); why != "" {
+			t.Skip(why)
+		}
+	} else {
+		NeedRuntime(t)
+		needCPU(t, dir)
+		needAssembly(t, dir)
+	}
+	return buildOnly(t, compiler, dir, flags...)
+}
+
+// buildOnly is BuildProgram on any machine: whether the program can run is
+// no matter.
+func buildOnly(t testing.TB, compiler, dir string, flags ...string) string {
+	t.Helper()
 	program := filepath.Join(t.TempDir(), "program")
 	args := append([]string{"build", "-no-cache", "-o", program}, flags...)
 	args = append(args, programFlags(t, dir)...)
 	args = append(args, dir)
-	cmd := exec.Command(compiler, args...)
-	cmd.Env = CompilerEnv(compiler)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		if bytes.Contains(out, []byte("."+build.TagCCNotFound+"\n")) {
-			t.Skip("no C compiler is installed, and this program uses C")
-		}
+	runBuild(t, compiler, buildLimit(dir), args)
+	return program
+}
+
+// runBuild runs the compiler with the arguments given, which build a program, and
+// fails the test when it does not. A build that is still going after so many
+// seconds is ended with all that it started, and the test says which one it was: a
+// C compiler or a linker that hangs would hold the whole run otherwise. Without a C
+// compiler for a program that uses C the test is skipped.
+func runBuild(t testing.TB, compiler, seconds string, args []string) {
+	t.Helper()
+	limit, err := strconv.Atoi(seconds)
+	if err != nil {
+		t.Fatalf("the time limit of a build is no number: %v", err)
+	}
+	cmd := CompilerCommand(t, limit, compiler, args...)
+	out, err := cmd.CombinedOutput()
+	switch {
+	case err == nil:
+	case bytes.Contains(out, []byte("."+build.TagCCNotFound+"\n")):
+		t.Skip("no C compiler is installed, and this program uses C")
+	case noMachO(string(out)):
+		NeedMachO(t, string(out))
+	case cmd.ProcessState != nil && TimedOut(cmd.ProcessState):
+		t.Fatalf("varemara %s: the build was ended after %d s\n%s", strings.Join(args, " "), limit, out)
+	default:
 		t.Fatalf("varemara %s: %v\n%s", strings.Join(args, " "), err, out)
 	}
-	return program
+}
+
+// noMachO reports whether what a build said is that the assembler writes no object
+// file of macOS for the processor of the program (obj.WriteMachO, whose error has its
+// number as "machine"). The compiler is asked, and not the name of the system, so
+// that nothing is skipped any more once the assembler writes them. The other reasons
+// of the same tag are about what stands in a file, and are failures.
+func noMachO(said string) bool {
+	_, rest, found := strings.Cut(said, "."+obj.TagNotInMachO+"\n")
+	return found && strings.HasPrefix(strings.TrimSpace(rest), "machine: ")
+}
+
+// NeedMachO skips the test when a build that failed said that the assembler of the
+// compiler writes no object file of macOS for this processor yet (noMachO).
+func NeedMachO(t testing.TB, said string) {
+	t.Helper()
+	if noMachO(said) {
+		t.Skipf("the assembler of the compiler writes no object file for macOS on this processor yet, and this program has assembly\n%s", said)
+	}
+}
+
+// variantSystem is the system the variant builds for.
+func variantSystem(v Variant) string {
+	system, _, _ := strings.Cut(v.Target, "/")
+	if system == "" {
+		return runtime.GOOS
+	}
+	return system
+}
+
+// outputFileFor selects a platform-specific golden when one exists.
+func outputFileFor(t testing.TB, dir string, v Variant) string {
+	t.Helper()
+	name := "want." + variantSystem(v) + ".txt"
+	if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+		return name
+	} else if !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return wantOutputFile
 }
 
 // RunProgram is the harness for one test program that runs: it builds
 // the program in dir in every variant, runs each, and compares the
-// standard output with want.txt, the exit code with want.exit and the
+// standard output with want.txt (or want.<system>.txt when present),
+// the exit code with want.exit and the
 // standard error output with want.stderr. Each variant is a subtest. The
 // variant of the thread sanitizer is only for a program with a file
 // "tsan"; a report of that sanitizer is text on the standard error
 // output and the exit code 66, so it fails the comparison.
 //
-// With update set, want.txt and want.exit are first written from what
+// With update set, the output golden and want.exit are first written from what
 // the first variant does; the other variants are then compared with
 // that. The files must be read afterwards: the harness cannot know that
 // the output is right.
@@ -617,7 +826,7 @@ func RunProgram(t *testing.T, compiler, dir string, variants []Variant, update b
 	readAll(t, dir) // the compiler reads the program, not the test: see BuildCompiler
 	if update && len(variants) > 0 {
 		got := BuildAndRun(t, compiler, dir, variants[0])
-		writeExpectation(t, dir, got)
+		writeExpectation(t, dir, outputFileFor(t, dir, variants[0]), got)
 	}
 	want := ReadExpectation(t, dir)
 	for _, v := range variants {
@@ -639,24 +848,28 @@ func RunProgram(t *testing.T, compiler, dir string, variants []Variant, update b
 				t.Parallel()
 			}
 			got := BuildAndRun(t, compiler, dir, v)
-			for _, diff := range Compare(want, got) {
+			expected := want
+			if name := outputFileFor(t, dir, v); name != wantOutputFile {
+				expected.Output = readOptional(t, filepath.Join(dir, name))
+			}
+			for _, diff := range Compare(expected, got) {
 				t.Error(diff)
 			}
 		})
 	}
 }
 
-// writeExpectation writes want.txt and want.exit of the test program in
+// writeExpectation writes the output golden and want.exit of the test program in
 // dir from the run got, and want.cover when the program has one. An exit code
 // of 0 has no file.
-func writeExpectation(t testing.TB, dir string, got Outcome) {
+func writeExpectation(t testing.TB, dir, output string, got Outcome) {
 	t.Helper()
 	if got.Cover != nil {
 		if err := os.WriteFile(filepath.Join(dir, wantCoverFile), got.Cover, 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(dir, wantOutputFile), got.Output, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, output), got.Output, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	exitFile := filepath.Join(dir, wantExitFile)

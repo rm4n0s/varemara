@@ -7056,6 +7056,8 @@ The mutants that need a method or `unsafe` were run again in part A (QUESTIONS 6
 
 **What I chose.** The simple and safe part is done: the C files of the packages of a program that reaches `runtime.ProfileStart` get `-fno-omit-frame-pointer` as the rest of its C does (`cFileFlags`, `TestCFileFramePointer`); a program that does not profile has the same flags as before. The rest is not changed: the walk's rules for the places of a function that are not "after the frame is made" would need to know the epilogues of each compiler's output (a table of them, or the unwind tables, `.eh_frame`, which the native backend does not write), which is a larger change than a review fix. The SPEC says what is true (§25.6): the walk knows the places that the native backend writes, and a C compiler that shrink-wraps a function or pops other registers after the frame pointer has places that it does not know, where a sample may lose its caller. A profile is a statistic: a lost caller changes the `cum` of a function by a few samples, not the table of `flat`. QUESTIONS 752 has the other part (code that is no function of the table).
 
+**Update on 2026-12-28 (step 50.1).** On arm64, Apple clang restored x29 and x30 in `wide` and then reloaded five pairs of registers before returning. A signal at any of the five loads lost `wideCaller`. The walk now recognizes that interval by looking back through the stack loads for the restore of the frame pointer and link register. `TestProfileWalkStates` tries every instruction of this sequence and one with floating-point registers.
+
 **If you choose otherwise.** Reading `.eh_frame` (gcc and clang write it for every function; the walk would use the CFA rule of the sampled address) is the exact way, for the C and the native backend alike (the native backend writes `.debug_frame` with debug information, which has the same rules).
 
 ## 822. A build with a sanitizer has `-g1` even when it is asked for `-debug` (2026-12-18, review of M43)
@@ -8673,6 +8675,10 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 
 **What I chose.** The script is there and tested (`TestReproHashes` writes a file, compares it, and finds a program that is another one), and the file is not. The last step on Linux writes it as its last change. Its first line then names the commit before it, with "(with changes)": the hash of a commit cannot stand in it.
 
+**Update on 2026-12-25 (step 50.1).** `TestTwoProcessors` passed on the Mac. The pinned `testdata/repro/linux.sha256` from step 49.4 is still missing, so the Linux-to-Mac comparison and step 50.1 remain open. The local `codex/macos-integration` branch holds the macOS work in progress.
+
+**Update on 2026-12-28 (step 50.1).** The manifest from M49.4 names `fbee6bdb`. Before merging M46–M49 and M65, I built that commit on darwin/arm64. The 27 arm64 and 27 RISC-V Linux programs matched directly. The pinned compiler refused linux/amd64 as a cross target. With a temporary Go overlay setting only `hostTarget()` to `linux/amd64`, the other 27 programs also matched. The comparison used the pinned hash script with its empty flags array quoted for Bash 3.2 and omitted the three C-dependent cases per target listed in the manifest.
+
 **If you choose otherwise.** `scripts/repro-hashes.sh` and a commit of the file, at any time.
 
 ## 1292. How the changes of the generator for arm64 were run (2026-12-24, step 36.8)
@@ -8682,6 +8688,22 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 **What I chose.** The changes were put into the package all at once, each behind its number, and the tests were built once and run with one number after the other. A change stands in the place of the code that it changes, so that no function has another name, which had made false kills in the packages of the validator. The first count, of 5504, was made in pieces, and 11 changes that never end were written down as alive in it. All changes of the shared build ran again, each in a process of its own and without a test that asks for a route: no kill was false. 150 of the killed ones, drawn at random, ran with the script as well, and all of them were killed there. The changes that cannot stand beside the others (in a constant, for the most part) ran one by one with `cmd/mutants`. All of them met the tests of the package alone, so a share of the ones that are alive would be found by the thirty programs. The verdicts are in the log that the script reads, and it wrote the row of `MUTATION.md` from it; a section there says what was run. `scripts/mutants.sh internal/native/arm64 -again -record` runs those that are alive again, in the full way. The program that puts the changes together is not in the repository: it is a tool of one afternoon, and `cmd/mutants` stays the one that anybody can run and read.
 
 **If you choose otherwise.** The program can become a flag of `cmd/mutants` (`-together`), 400 lines of Go with tests of their own. It would make every package about ten times as fast, and is worth a step if the numbers are to be made again for each release.
+
+## 1293. The playground memory limit on macOS (2026-12-25, step 50.1)
+
+**The question.** The macOS run of `TestVaremaraTests/packages/tools/play/clang` reaches `TestRun`. The shell refuses `ulimit -v`, which adds a diagnostic before ordinary program output. The program that allocates 1 GB succeeds, so this run cannot certify the playground's memory limit.
+
+**What I chose.** Keep this failure open. Step 51.4 already records the Darwin limit behavior and covers the playground port. The C backend, socket fix and standard library of M50 have their own results, and the host suite still requires a clean run before release.
+
+**Update on 2026-12-28 (step 50.1).** The merged host suite reproduced the failure. The playground now uses the calculation of `scripts/portable.sh` on Darwin. The shell reads its virtual size in KiB before `exec` and adds the configured allowance. A failed measurement or limit stops the command. On Apple silicon a 128 MiB allocation succeeds with the default allowance and fails with 64 MiB, a small program still runs with 64 MiB, and `TestRun` rejects 1 GiB. This checks native arm64 programs. It does not establish a memory bound for a program under Rosetta (step 51.4).
+
+## 1294. Building for Linux on x86-64 from macOS (2026-12-28, step 50.1)
+
+**The question.** Step 50.1 asks a Mac to build the Linux programs. The native backend already writes Linux executables for x86-64, but the driver accepted that target only on a Linux host with that processor. How should it select a compiler when a program also needs C?
+
+**What I chose.** Accept an explicit `-target linux/amd64` on other hosts. The native backend can build programs without C on its own. For C use `-cc` with a cross compiler or `-sysroot` with clang, as for the other Linux processors. No new environment variable is needed. A Mac's own C compiler defaults to Mach-O, so the target list must say which flags the Linux build needs. The default target and backend for the host stay the same.
+
+**Check on darwin/arm64.** With the driver fix and the standard library from `fbee6bdb`, `scripts/repro-hashes.sh -check testdata/repro/linux.sha256` matched all 81 entries directly, 27 per Linux processor. The same compiler sources with the merged standard library gave different hashes for `28.3-limits` and `29.5-rules` on each processor. The manifest belongs to the pinned inputs and remains unchanged. The arm64 and x86-64 Mac compilers also agreed on all 27 Linux x86-64 programs without C in `TestTwoProcessors`. The three C programs need a Linux cross toolchain.
 
 ## 1311. A word of 32 bits: what the numbers are, and where the runtime differs (2026-12-23, step 46.1)
 
@@ -8986,3 +9008,46 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 - **Question** How should the new validation milestone fit the existing version sequence and the pending M47–M49 releases?
 - **Chosen meanwhile** M65 is an internal milestone on the M49 branch history. Its step has its own commit and step tag. The combined tip retains v0.17.0, with no renumbering of the Mac releases. Earlier clean candidates run the focused checks from the new script by absolute path. A release runs the complete matrix on its exact tip and can resume only its own matching checkpoints. Ordinary milestones and development may also reuse successful matching results across commits. Conservative invalidation favors repeating work whenever dependencies are uncertain.
 - **If the owner chooses otherwise** Separate publication of M65 would require a version in the milestone overview, a new release boundary and a change to step 65.1.
+
+## 1295. Optional tools for checks on Apple silicon (2026-12-28, step 50.1)
+
+**The question.** Which missing tools can extend the host checks, and which runs need another system?
+
+**What I chose.** Use Apple clang for macOS C builds. The installed `gcc` runs the same compiler. Keep the missing tools visible in the test report. No system packages were installed. To add the optional LLVM comparisons, the WebAssembly linker, the solver and the Windows cross compiler with Homebrew, run `brew install llvm lld z3 mingw-w64` and put `$(brew --prefix llvm)/bin` and `$(brew --prefix lld)/bin` on `PATH`. Windows execution also needs a working Wine installation. The compiler can build and inspect the native Windows programs without Wine.
+
+For the Linux runs use a Linux worker. On Debian with the corresponding targets, `sudo apt-get install gcc clang binutils gcc-aarch64-linux-gnu gcc-riscv64-linux-gnu qemu-user-static mingw-w64 wine64` supplies the GNU and cross tools, Linux user-mode emulators and Windows tools. A Mac with a Linux cross compiler can supply `-cc` or use clang with `-sysroot` for C builds. The Linux executables still need a Linux runner.
+
+## 1296. Source locations of generated profile functions (2026-12-28, step 50.1)
+
+**The question.** A CPU profile must identify each function and its file (§25.6). What should a sample of a generated equality helper report? The strict C sanitizer run on macOS recorded `equal(mem.Locked)` with an empty file name.
+
+**What I chose.** Keep the function name and report `<generated>` with line zero in the profile table. A helper can serve many uses of the same type. Assigning it to a particular call or to a type declaration would attribute the time to source code that never appeared there. An explicit source mapping for a generated helper could replace the label later.
+
+## 1297. Sampling under Apple's thread sanitizer (2026-12-28, step 50.1)
+
+**The question.** Can a CPU profile sample the interrupted stack under Apple's thread sanitizer? A separate C program set ITIMER_PROF to a millisecond and spent half a second of CPU time in a loop. Apple clang 21 delivered 472 signals with a program counter and frame pointer. With `-fsanitize=thread` the same program received just one signal in each of four runs, sometimes with zero registers. The Varemara stack test also received samples with a zero program counter.
+
+**What I chose.** Report the full `runtime/pprof` thread-sanitizer variant as skipped on Darwin. `TestDarwinProfileWithoutSamples` runs the package under that sanitizer with only the seven tests that inspect live samples left out. Keep the sampling assertions in every other host variant. When a sanitizer delivers usable interrupted contexts, remove this exception and run the complete package there too.
+
+## 1298. Strict C with the address sanitizer on macOS (2026-12-28, step 50.1)
+
+**The question.** How much stack do the two options need together? With 32 MiB the address sanitizer reported stack overflow in both `fmt.pp.printValue` and `encoding/json.encodeState.value` at the nesting depths that the library tests require.
+
+**What I chose.** Reserve 64 MiB for the main thread and request at least as much for each runtime thread when both options are on. Both tests then pass at their original depths. Keep the existing sizes for either option alone. `TestSanitizeStack` reads the Mach-O load command and checks the minimum in the generated C.
+
+## 1299. Stack space for coverage on macOS (2026-12-28, step 50.4)
+
+**The question.** Do programs built with coverage counters need more stack on Darwin? MC/DC instrumentation caused the depth tests of `encoding/json`, `io/fs` and `vare/parser` to terminate with signal 11 at the system default.
+
+**What I chose.** Use the strict C stack sizes for programs with counters, 32 MiB by themselves and 64 MiB with the address sanitizer, on both the main thread and runtime threads. The three packages pass with the original input depths. Programs with no counters keep their previous sizes.
+
+## 1300. Standard library coverage on Apple silicon (2026-12-28, step 50.4)
+
+**The question.** Which floors should the milestone compare with when the library selects other files and CPU paths? The default Linux comparison on darwin/arm64 flags even successful tests. For example, the x86 vector paths of `encoding/base64` cannot run on arm64, and `crypto/x509` calls the Security framework on Darwin.
+
+**What I chose.** Keep the Linux measurements and direct script behavior. For the darwin/arm64 milestone, use a second table generated from three complete runs with the existing `-floor` and `-write-floors` options. Keep the same margins, upward-only rule and failure codes for both tables. This measures regressions against the same target. Linux qualification is still separate.
+
+## 2026-12-29 · step 65.1 follow-up · Coverage of internal/testsys
+
+- **Question** Which requirement should apply to the new test of `std/internal/testsys` on Apple silicon?
+- **Choice** Require 99% for all three metrics in both tables. On every non-Windows target the package has one executable statement, `return false`, and the test always calls it. Three runs each on Linux amd64 and emulated Linux arm64 measured 100% on the common implementation. The coverage script generated the same floors both times. This defines the requirement for Darwin. Its measurement still needs an Apple silicon run.

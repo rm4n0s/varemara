@@ -145,21 +145,22 @@ func (p *Program) SiteAt(id int) (SitePos, bool) {
 
 // A Func is one function.
 type Func struct {
-	Symbol  string       // the name in the object file and in the C that is written
-	Name    string       // the name for people: "main.add"
-	Params  []*Local     // the context first (SPEC §21; not when Extern is set), then the parameters, then a pointer for each result when there are several
-	Result  Type         // what the function returns, or nil
-	Locals  []*Local     // the variables of the body, temporaries included; each starts as zero
-	Body    []Stmt       // nil for a function whose body is somewhere else
-	HasBody bool         // the function is defined here, even when Body is empty
-	Extern  string       // for a function of C or of assembly (SPEC §14.1): its name there; it has no context parameter and no body
-	Module  string       // for a function with //vare:import (SPEC §14.6): the module or the library that has it under the name Extern
-	Export  string       // for a function that C calls (SPEC §13.2): its name there; it has no context parameter and makes an empty one itself
-	CPU     cpu.Features // //vare:cpu (SPEC §5.4): the instructions that the function may use besides those of every processor
-	OwnCtx  *Local       // with Export: the variable that holds the pointer to that context
-	Pos     source.Pos   // the position of its name
-	Stub    bool         // the lowering wrote it around another function, whose name it has: for an Itab, or for a function as a value
-	Outer   *Func        // with Options.Links, for the function of a function literal: the function that it is written in
+	Symbol   string       // the name in the object file and in the C that is written
+	Name     string       // the name for people: "main.add"
+	Params   []*Local     // the context first (SPEC §21; not when Extern is set), then the parameters, then a pointer for each result when there are several
+	Result   Type         // what the function returns, or nil
+	Locals   []*Local     // the variables of the body, temporaries included; each starts as zero
+	Body     []Stmt       // nil for a function whose body is somewhere else
+	HasBody  bool         // the function is defined here, even when Body is empty
+	Extern   string       // for a function of C or of assembly (SPEC §14.1): its name there; it has no context parameter and no body
+	Variadic int          // with Extern: how many parameters stand before the "..." of the function in C (//vare:variadic, SPEC §14.1), or 0 when it has none
+	Export   string       // for a function that C calls (SPEC §13.2): its name there; it has no context parameter and makes an empty one itself
+	CPU      cpu.Features // //vare:cpu (SPEC §5.4): the instructions that the function may use besides those of every processor
+	OwnCtx   *Local       // with Export: the variable that holds the pointer to that context
+	Pos      source.Pos   // the position of its name
+	Stub     bool         // the lowering wrote it around another function, whose name it has: for an Itab, or for a function as a value
+	Outer    *Func        // with Options.Links, for the function of a function literal: the function that it is written in
+	Module   string       // for a function with //vare:import (SPEC §14.6): the module or the library that has it under the name Extern
 }
 
 // Context returns the variable that holds the pointer to the context of the

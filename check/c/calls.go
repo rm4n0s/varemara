@@ -40,6 +40,14 @@ func (b *body) arguments(s *signature, have []*expr, want []*lowered.Expr) {
 			b.fail("argument %d is a %s and the parameter a %s, which C would convert", i+1, x.typ, s.params[i])
 			return
 		}
+		if i >= len(s.params) {
+			// No prototype converts what stands behind the "...": the function finds
+			// it where its own type puts it.
+			if why := b.p.ts.pair(x.typ, want[i].Type); why != "" {
+				b.fail("argument %d, behind the ...: %s", i+1, why)
+				return
+			}
+		}
 		if text, ok := b.eval.equal(x, b.want, want[i]); !ok {
 			b.fail("argument %d of the call is %s", i+1, text)
 			return

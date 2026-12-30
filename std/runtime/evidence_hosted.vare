@@ -364,16 +364,12 @@ func EvidenceOpen(limit int, header, pkg, filter string) bool {
 // what it does is no evidence of the test. So the descriptor is closed, too, in
 // every program that this one starts.
 func evidenceClaim() bool {
-	const (
-		current   = 1 // SEEK_CUR
-		setFlags  = 2 // F_SETFD
-		closeExec = 1 // FD_CLOEXEC
-	)
+	const current = 1 // SEEK_CUR
 	at, err := osSeek(evidenceFD, 0, current)
 	if err != 0 || at != 0 {
 		return false
 	}
-	_, err = osFcntl(evidenceFD, setFlags, closeExec)
+	_, err = osFcntl(evidenceFD, F_SETFD, FD_CLOEXEC)
 	return err == 0
 }
 

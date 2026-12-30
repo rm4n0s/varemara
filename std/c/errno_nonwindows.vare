@@ -1,4 +1,4 @@
-//vare:build !windows
+//vare:build !windows && !darwin && !linux
 
 package c
 

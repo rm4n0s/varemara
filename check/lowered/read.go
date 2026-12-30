@@ -662,6 +662,13 @@ func (r *reader) function(n int) int {
 	f.Type = r.intern(ft)
 	if r.has(" extern ") {
 		f.Extern = r.text()
+		if r.has(" variadic ") {
+			n := r.count()
+			if r.err == nil && (n < 1 || n > len(f.Params)) {
+				r.set(errors.New(TagWrongNumber, "a function of C has its ... behind one of its parameters", "line", r.at+1, "variadic", n))
+			}
+			f.Variadic = n
+		}
 	}
 	if r.has(" import ") {
 		f.Module = r.text()

@@ -15,7 +15,7 @@ func csetitimer(which int32, value, old unsafe.Pointer) int32
 // processor time. It returns the error number of the system, 0 when it worked.
 func osProfTimer(hz int) int {
 	usec := int64(1000000 / hz)
-	t := itimerval{intervalSec: usec / 1000000, intervalUsec: usec % 1000000, valueSec: usec / 1000000, valueUsec: usec % 1000000}
+	t := itimerval{intervalSec: usec / 1000000, intervalUsec: microseconds(usec % 1000000), valueSec: usec / 1000000, valueUsec: microseconds(usec % 1000000)}
 	if csetitimer(itimerProf, unsafe.Pointer(&t), nil) < 0 {
 		return errno()
 	}

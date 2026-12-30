@@ -326,6 +326,11 @@ func (g *Gen) call(dst lower.Place, fn lower.Expr, exprs []lower.Expr) {
 	switch {
 	case named:
 		g.flow.Call(b.Len(), name.Fn)
+		if name.Fn.Variadic > 0 {
+			// A function with a "..." reads in al how many of its
+			// arguments came in the registers of floats.
+			b.MovRI(RAX, int64(w.floats))
+		}
 		b.CallSym(g.syms.Symbol(name.Fn))
 	case target.Base != NoReg:
 		g.flow.Call(b.Len(), nil)

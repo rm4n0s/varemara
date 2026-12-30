@@ -1,5 +1,17 @@
 The standard library, in Varemara. See SPEC §17.
 
+## macOS through C
+
+| Packages | macOS support |
+|---|---|
+| `runtime`, `mem`, `sync`, `thread` | The runtime uses the system C library and POSIX threads. |
+| `os`, `os/exec`, `os/signal`, `path/filepath` | Uses Darwin process, file and signal calls. User cache and config directories are under `~/Library`. |
+| `time`, `mime` | Uses local time zone and MIME data. |
+| `net` | Host lookups use the system resolver by default. Sockets use Darwin address layouts and flags. |
+| `crypto/x509` | Uses the system trust settings through the Security framework. |
+| `net/http/httptest` | Supports HTTP and TLS on the loopback interface. |
+| `vare/mod` | The module cache uses the compiler's location, `$XDG_CACHE_HOME` or `~/.cache`. |
+
 ## The conventions of a port (SPEC §17.1)
 
 A package of the library has the import path, the names and the behaviour of Go's package of that name, and is ported from Go's source (`reference/go`, Go 1.27.3; BSD 3-Clause, `third_party/go/LICENSE`, `NOTICE`). What differs, always in the same way:

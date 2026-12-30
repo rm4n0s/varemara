@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/rm4n0s/varemara/internal/asm"
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/obj"
 	"github.com/rm4n0s/varemara/internal/source"
 )
@@ -36,9 +37,7 @@ func writeObject(t *testing.T, u *obj.Unit) string {
 // when it has none, or cannot run what they build.
 func compilers(t *testing.T) []string {
 	t.Helper()
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("the code is for Linux on x86-64, and this machine is " + runtime.GOOS + " on " + runtime.GOARCH)
-	}
+	hosttest.LinuxAMD64(t, "the object file that a C compiler links here")
 	var list []string
 	for _, cc := range []string{"gcc", "clang"} {
 		if _, err := exec.LookPath(cc); err == nil {
@@ -49,6 +48,38 @@ func compilers(t *testing.T) []string {
 		t.Skip("no C compiler is installed")
 	}
 	return list
+}
+
+// linkAndRun links the unit with the C given and runs the program, as one that
+// the system loads anywhere and as one that it does not. It must end with 42. On a
+// Mac the unit is linked as an object file for macOS (linkOnMac).
+func linkAndRun(t *testing.T, c string, u *obj.Unit) {
+	t.Helper()
+	check := func(how, name string) {
+		t.Helper()
+		cmd := hosttest.Timed(t, 20, name)
+		out, _ := cmd.CombinedOutput() // the exit code is in the state
+		if code := cmd.ProcessState.ExitCode(); code != 42 {
+			t.Errorf("%s: the program ends with %d, want 42\n%s", how, code, out)
+		}
+	}
+	object := writeObject(t, u)
+	if runtime.GOOS == "darwin" {
+		check("clang -arch x86_64", linkOnMac(t, c, u))
+		return
+	}
+	src := writeMain(t, c)
+	for _, cc := range compilers(t) {
+		for _, mode := range []string{"-pie", "-no-pie"} {
+			name := filepath.Join(t.TempDir(), "program")
+			args := []string{"-Wall", "-Werror", "-fPIE", mode, "-Wl,--fatal-warnings", "-o", name, src, object, "-lm"}
+			if out, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
+				t.Errorf("%s %s: %v\n%s", cc, mode, err, out)
+				continue
+			}
+			check(cc+" "+mode, name)
+		}
+	}
 }
 
 // runCrossUnit is linkAndRun for arm64, with the C compiler that the variable
@@ -79,30 +110,43 @@ func runCrossUnit(t *testing.T, c, object string) {
 	}
 }
 
-// linkAndRun links the objects with the C given and runs the program, as one
-// that the system loads anywhere and as one that it does not. It must end
-// with 42.
-func linkAndRun(t *testing.T, c string, objects ...string) {
+// linkOnMac links the unit with the C given into a program for macOS on x86-64,
+// and returns its name. The code of the native backend is the same for every
+// system: only what calls the system is for Linux, and the units of these tests
+// have nothing of that. The test is skipped when the Mac runs no such program,
+// which is one with an Apple processor and without Rosetta.
+func linkOnMac(t *testing.T, c string, u *obj.Unit) string {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := obj.WriteMachO(&buf, u); err != nil {
+		t.Fatal(err)
+	}
+	src := writeMain(t, c)
+	object, name := filepath.Join(filepath.Dir(src), "unit.o"), filepath.Join(filepath.Dir(src), "program")
+	if err := os.WriteFile(object, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if why := hosttest.MissingCC("clang"); why != "" {
+		t.Skip(why)
+	}
+	args := []string{"-arch", "x86_64", "-mmacosx-version-min=12.0", "-Wall", "-Werror", "-Wl,-fatal_warnings", "-o", name, src, object}
+	if out, err := exec.Command("clang", args...).CombinedOutput(); err != nil {
+		t.Fatalf("clang %v: %v\n%s", args, err, out)
+	}
+	if why := hosttest.NoIntel(t); why != "" {
+		t.Skip("the program was linked and not run: " + why)
+	}
+	return name
+}
+
+// writeMain writes the C into a file in a directory of its own, and returns its name.
+func writeMain(t *testing.T, c string) string {
 	t.Helper()
 	src := filepath.Join(t.TempDir(), "main.c")
 	if err := os.WriteFile(src, []byte(c), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	for _, cc := range compilers(t) {
-		for _, mode := range []string{"-pie", "-no-pie"} {
-			name := filepath.Join(t.TempDir(), "program")
-			args := append([]string{"-Wall", "-Werror", "-fPIE", mode, "-Wl,--fatal-warnings", "-o", name, src}, objects...)
-			if out, err := exec.Command(cc, append(args, "-lm")...).CombinedOutput(); err != nil {
-				t.Errorf("%s %s: %v\n%s", cc, mode, err, out)
-				continue
-			}
-			cmd := exec.Command("timeout", "-k", "5", "20", name)
-			out, _ := cmd.CombinedOutput() // the exit code is in the state
-			if code := cmd.ProcessState.ExitCode(); code != 42 {
-				t.Errorf("%s %s: the program ends with %d, want 42\n%s", cc, mode, code, out)
-			}
-		}
-	}
+	return src
 }
 
 // TestCompileUnit links a program that calls C with that C: numbers of every
@@ -176,7 +220,7 @@ func result(i int) int {
 	return 0
 }
 `
-	object := func(arm64 bool) string {
+	unit := func(arm64 bool) *obj.Unit {
 		prog := lowered(t, program)
 		for _, f := range prog.Funcs {
 			if f.Symbol == "main_result" {
@@ -191,7 +235,7 @@ func result(i int) int {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return writeObject(t, u)
+		return u
 	}
 	const c = `
 #include <stdint.h>
@@ -224,8 +268,8 @@ int main(void) {
 	return 42;
 }
 `
-	runCrossUnit(t, c, object(true))
-	linkAndRun(t, c, object(false))
+	runCrossUnit(t, c, writeObject(t, unit(true)))
+	linkAndRun(t, c, unit(false))
 }
 
 // TestUnitSymbols has the functions of a program as names of the file alone:
@@ -250,14 +294,142 @@ func TestUnitSymbols(t *testing.T) {
 	}
 }
 
-// TestAsmUnit assembles the same code with the assembler of Varemara and with
-// as, and compares the places that are left open: their kinds, their symbols
-// and how far from the symbol they point.
-func TestAsmUnit(t *testing.T) {
-	as, err := exec.LookPath("as")
-	if err != nil {
-		t.Skip("there is no assembler as")
+// TestVariadicCall: a call of a function of C with //vare:variadic says in al
+// how many arguments are in the registers of floats, which is where such a
+// function looks before it saves them (the System V convention of x86-64); a
+// call of any other function says nothing. The checked mode does the same.
+func TestVariadicCall(t *testing.T) {
+	const decl = "package main\n\n//vare:extern\n%sfunc f(p *byte, %s)\n\nfunc main() { f(nil, %s) }\n"
+	for _, tt := range []struct {
+		directive, params, args string
+		want                    int // the number in al, or -1 for none
+	}{
+		{"//vare:variadic 1\n", "x int", "7", 0},
+		{"//vare:variadic 1\n", "x int, y, z float64", "7, 1.5, 2.5", 2},
+		{"//vare:variadic 2\n", "y float64", "1.5", 1},
+		{"//vare:variadic 1\n", "a, b, c, d, e, f, g, h float64", "1, 2, 3, 4, 5, 6, 7, 8", 8},
+		{"//vare:variadic 1\n", "a, b, c, d, e, f, g, h, i float64, n int", "1, 2, 3, 4, 5, 6, 7, 8, 9, 10", 8},
+		{"//vare:variadic 1\n", "a, b, c, d, e, f, g, h, i, j float64", "1, 2, 3, 4, 5, 6, 7, 8, 9, 10", 8},
+		{"", "x int, y, z float64", "7, 1.5, 2.5", -1},
+	} {
+		for _, checked := range []bool{false, true} {
+			prog := lowered(t, fmt.Sprintf(decl, tt.directive, tt.params, tt.args))
+			u, err := CompileUnitWith(prog, Options{Checked: checked})
+			if err != nil {
+				t.Fatal(err)
+			}
+			calls := 0
+			for _, r := range u.Relocs {
+				if u.Symbols[r.Symbol].Name != "f" {
+					continue
+				}
+				calls++
+				// mov eax, n; call f
+				code := u.Sections[r.Section].Data[:r.Offset]
+				found := -1
+				if n := len(code); n >= 6 && code[n-6] == 0xb8 && code[n-1] == 0xe8 {
+					found = int(binary.LittleEndian.Uint32(code[n-5:]))
+				}
+				if found != tt.want {
+					t.Errorf("%q, (%s), checked %v: al is %d, want %d; the code before the call is % x", tt.directive, tt.params, checked, found, tt.want, code[max(0, len(code)-12):])
+				}
+			}
+			if calls != 1 {
+				t.Errorf("(%s), checked %v: %d calls of f, want 1", tt.params, checked, calls)
+			}
+		}
 	}
+}
+
+// TestVariadicUnit links a program that calls a function of C with a "..."
+// with that C, which reads numbers of every kind behind it, more of them than
+// the registers hold.
+func TestVariadicUnit(t *testing.T) {
+	prog := lowered(t, `package main
+
+//vare:extern
+//vare:variadic 1
+func sum(kinds *byte, a int32, b int64, c float64, d uint32, e, f, g, h int64, i, j, k, l, m, n, o, p float64) int32
+
+//vare:export run
+func run(kinds *byte) int32 {
+	return sum(kinds, -100, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 37)
+}
+`)
+	for _, checked := range []bool{false, true} {
+		u, err := CompileUnitWith(prog, Options{Checked: checked})
+		if err != nil {
+			t.Fatal(err)
+		}
+		linkAndRun(t, `#include <stdarg.h>
+#include <stdint.h>
+int sum(const char *kinds, ...) {
+	va_list list;
+	double all = 0;
+	va_start(list, kinds);
+	for (; *kinds; kinds++)
+		all += *kinds == 'i' ? va_arg(list, int) : *kinds == 'u' ? va_arg(list, unsigned)
+			: *kinds == 'l' ? (double)va_arg(list, int64_t) : va_arg(list, double);
+	va_end(list);
+	return (int)all;
+}
+int run(const char *kinds);
+int main(void) { return run("ildulllldddddddd"); }
+`, u)
+	}
+}
+
+// TestLinkNameUnit: a function of C with a "$" in its name (SPEC §14.1) has it
+// in the object file too, once for all its declarations, and the linker finds it
+// there.
+func TestLinkNameUnit(t *testing.T) {
+	prog := lowered(t, `package main
+
+//vare:extern twice$NEW
+func twice(x int32) int32
+
+//vare:extern twice$NEW
+func again(x int32) int32
+
+//vare:extern twice_NEW
+func other(x int32) int32
+
+//vare:export run
+func run(x int32) int32 { return twice(x) + again(1) + other(x) }
+`)
+	var units []*obj.Unit
+	for _, checked := range []bool{false, true} {
+		u, err := CompileUnitWith(prog, Options{Checked: checked})
+		if err != nil {
+			t.Fatal(err)
+		}
+		calls := map[string]int{}
+		for _, r := range u.Relocs {
+			if name := u.Symbols[r.Symbol].Name; strings.HasPrefix(name, "twice") {
+				calls[name]++
+			}
+		}
+		if calls["twice$NEW"] != 2 || calls["twice_NEW"] != 1 {
+			t.Errorf("checked %v: the calls are %v, want 2 of twice$NEW and 1 of twice_NEW", checked, calls)
+		}
+		units = append(units, u)
+	}
+	for _, u := range units {
+		linkAndRun(t, `int twice$NEW(int x);
+int twice_NEW(int x);
+int run(int x);
+int twice$NEW(int x) { return x * 2; }
+int twice_NEW(int x) { return x * 10; }
+int main(void) { return run(3) == 38 ? 42 : 1; }
+`, u)
+	}
+}
+
+// TestAsmUnit assembles the same code with the assembler of Varemara and with
+// as, or clang in its place (hosttest.X86As), and compares the places that are
+// left open: their kinds, their symbols and how far from the symbol they point.
+func TestAsmUnit(t *testing.T) {
+	as, isClang := hosttest.X86As(t)
 	const ours = `.text
 .global entry
 entry:
@@ -313,10 +485,14 @@ table:
 		t.Fatal(err)
 	}
 	other := filepath.Join(dir, "unit.o")
-	if out, err := exec.Command(as, "-o", other, filepath.Join(dir, "unit.s")).CombinedOutput(); err != nil {
+	if out, err := exec.Command(as[0], append(as[1:], "-o", other, filepath.Join(dir, "unit.s"))...).CombinedOutput(); err != nil {
 		t.Fatalf("as: %v\n%s", err, out)
 	}
 	got, want := openPlaces(t, mine), openPlaces(t, other)
+	if isClang {
+		// clang leaves the jump to a global name of the same section to the linker.
+		want = slices.DeleteFunc(want, func(s string) bool { return s == ".rela.text R_X86_64_PLT32 entry-4" })
+	}
 	if !slices.Equal(got, want) {
 		t.Errorf("left open:\n%s\nby as:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}

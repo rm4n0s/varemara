@@ -53,6 +53,7 @@ const (
 	ELOOP           = 40
 	EPROTONOSUPPORT = 93
 	EOPNOTSUPP      = 95
+	ENOTSUP         = 95 // the same on Linux, and another one on macOS
 	EAFNOSUPPORT    = 97
 	EADDRINUSE      = 98
 	EADDRNOTAVAIL   = 99
@@ -117,6 +118,7 @@ const (
 	F_GETFL         = 3
 	F_SETFL         = 4
 	F_DUPFD_CLOEXEC = 1030
+	FD_CLOEXEC      = 1 // of F_SETFD
 	SIOCGIFNAME     = 0x8910
 	SIOCGIFINDEX    = 0x8933
 
@@ -203,6 +205,14 @@ const signalNotifiable uint64 = 1<<(1-1) | 1<<(2-1) | 1<<(3-1) | 1<<(6-1) | 1<<(
 	1<<(13-1) | 1<<(14-1) | 1<<(15-1) | 1<<(17-1) | 1<<(18-1) | 1<<(20-1) | 1<<(21-1) |
 	1<<(22-1) | 1<<(23-1) | 1<<(24-1) | 1<<(25-1) | 1<<(26-1) | 1<<(27-1) | 1<<(28-1) |
 	1<<(29-1) | 1<<(30-1) | (1<<30-1)<<(35-1)
+
+// The signals whose handler stays when nobody wants them any more: none, since the
+// system takes a handler away without harm (consts_darwin.vare has why macOS has some).
+const (
+	signalDropped uint64 = 0
+	signalStays   uint64 = 0
+	profileStays         = false
+)
 
 // The flags of an action of the system for a signal: the handler takes three
 // arguments, and a call that the signal interrupted is made again. And what

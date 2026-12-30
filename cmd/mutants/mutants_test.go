@@ -5,8 +5,10 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -130,6 +132,22 @@ func TestRun(t *testing.T) {
 	if got := runTool(t, exitOK, "-root", dir, "-work", work, "-test", "go test ./calc", "-sample", "5", "calc"); !strings.HasPrefix(got, "mutants: 3   killed: 3   alive: 0 ") {
 		t.Errorf("every fifth:\n%s", got)
 	}
+	// The files of a name alone, with their numbers, and the sample is one of those.
+	list := func(args ...string) string {
+		return runTool(t, exitOK, append([]string{"-list", "-root", dir}, args...)...)
+	}
+	var deep strings.Builder
+	for line := range strings.Lines(list("calc/...")) {
+		if strings.HasPrefix(line, "calc/deep/deep.go#") {
+			deep.WriteString(line)
+		}
+	}
+	if got := list("-only", "d*.go", "calc/..."); got == "" || got != deep.String() {
+		t.Errorf("the changes of d*.go:\n%s\nwant\n%s", got, deep.String())
+	}
+	if first, _, _ := strings.Cut(deep.String(), "\n"); list("-only", "d*.go", "-sample", "100", "calc/...") != first+"\n" {
+		t.Errorf("the first change of d*.go is not %s", first)
+	}
 	// The command knows the file of the change. It runs twice without one.
 	files := filepath.Join(t.TempDir(), "files")
 	runTool(t, exitOK, "-root", dir, "-work", work, "-test", `echo "<$MUTANT_FILE>" >>'`+files+"'", "-jobs", "1", "-sample", "5", "calc")
@@ -202,6 +220,22 @@ func TestTable(t *testing.T) {
 		t.Errorf("the report:\n%s", got)
 	}
 
+	// One whose tests did not end in time was not noticed by them: it stays
+	// reviewed, and -again asks once more.
+	kept := read(t, log)
+	slowLog := regexp.MustCompile(`(calc/calc\.go#3\t\w+\t)killed\n`).ReplaceAllString(kept, "${1}slow\n")
+	if slowLog == kept {
+		t.Fatalf("no verdict of calc/calc.go#3 to change:\n%s", kept)
+	}
+	write(t, log, slowLog)
+	const unsure = "calc/calc.go#3 is in the list of the reviewed ones, and its tests did not end in time"
+	if got := runTool(t, exitOK, append(args, "calc")...); !strings.Contains(got, unsure) || !strings.Contains(got, "by review: 1\n") || strings.Contains(got, "a test kills it") {
+		t.Errorf("the report:\n%s", got)
+	}
+	if got := runTool(t, exitOK, append(args, "-again", "calc")...); strings.Contains(got, unsure) || !strings.Contains(got, "calc/calc.go#3 is in the list of the reviewed ones, and a test kills it") {
+		t.Errorf("the report with -again:\n%s", got)
+	}
+
 	// A package without a row gets one.
 	write(t, file, document)
 	write(t, log, "")
@@ -209,6 +243,45 @@ func TestTable(t *testing.T) {
 	if text := read(t, file); !strings.Contains(text, "| 0 | 0 |\n| `calc/deep` | 90% | def | ") {
 		t.Errorf("the document:\n%s", text)
 	}
+}
+
+// closedPipe makes a pipe with a name, which opens and reads as empty, and whose
+// reader is gone after it was opened for writing, so that no write to it works. It
+// returns its name and the command that waits until the reader is gone.
+func closedPipe(t *testing.T) (name, wait string) {
+	t.Helper()
+	dir := t.TempDir()
+	name, gone := filepath.Join(dir, "pipe"), filepath.Join(dir, "gone")
+	if err := syscall.Mkfifo(name, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		// Each open waits for the other end: the one that reads the log, then the one
+		// that writes it.
+		for _, flag := range []int{os.O_WRONLY, os.O_RDONLY} {
+			f, err := os.OpenFile(name, flag, 0)
+			if err == nil {
+				err = f.Close()
+			}
+			if err != nil {
+				done <- err
+				return
+			}
+		}
+		done <- os.WriteFile(gone, nil, 0o600)
+	}()
+	t.Cleanup(func() {
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Error(err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Error("nobody read the pipe and then wrote to it")
+		}
+	})
+	return name, "n=0; until [ -e '" + gone + "' ] || [ $n = 300 ]; do sleep 0.1; n=$((n+1)); done"
 }
 
 // TestErrors checks what the command cannot do, with the route of each.
@@ -231,6 +304,9 @@ func TestErrors(t *testing.T) {
 		{"no package", []string{"-test", "true"}, "run->parseFlags." + tagUsage},
 		{"no command", []string{"calc"}, "run->parseFlags." + tagUsage},
 		{"an unknown flag", []string{"-x"}, "run->parseFlags." + tagUsage},
+		{"a pattern that is none", []string{"-test", "true", "-only", "[", "calc"}, "run->parseFlags." + tagUsage},
+		{"a record of a file", []string{"-test", "true", "-only", "calc.go", "-record", "-table", "x", "calc"}, "run->parseFlags." + tagUsage},
+		{"a name that no file has", append(base, "-only", "x*.go", "calc"), "run." + tagNoMutants},
 		{"a sample of none", []string{"-test", "true", "-sample", "0", "calc"}, "run->parseFlags." + tagUsage},
 		{"a record of a sample", []string{"-test", "true", "-sample", "2", "-record", "-table", "x", "calc"}, "run->parseFlags." + tagUsage},
 		{"a package that is not there", append(base, "none"), "run->collect." + tagWalkFailed},
@@ -315,11 +391,9 @@ func TestErrors(t *testing.T) {
 			t.Errorf("unexpected error: %v", err)
 		}
 	})
-	t.Run("a log that is full", func(t *testing.T) {
-		if _, err := os.Stat("/dev/full"); err != nil {
-			t.Skip("there is no /dev/full")
-		}
-		_, err := run(t.Context(), append(base, "-log", "/dev/full", "calc"), &bytes.Buffer{}, &bytes.Buffer{})
+	t.Run("a log that takes nothing more", func(t *testing.T) {
+		pipe, wait := closedPipe(t)
+		_, err := run(t.Context(), []string{"-root", dir, "-work", work, "-test", wait, "-timeout", "30s", "-log", pipe, "calc"}, &bytes.Buffer{}, &bytes.Buffer{})
 		if e, ok := errors.FromError(err); !ok || e.Tag != tagLogWriteFailed || !strings.Contains(e.Route(), "runner.run") {
 			t.Errorf("unexpected error: %v", err)
 		}
@@ -332,6 +406,19 @@ func TestErrors(t *testing.T) {
 		t.Chdir(gone)
 		if err := os.Remove(gone); err != nil {
 			t.Fatal(err)
+		}
+		if _, err := os.Getwd(); err == nil {
+			// macOS still gives a directory that was removed, but not one that
+			// the user may not read.
+			locked := filepath.Join(t.TempDir(), "locked")
+			if err := os.Mkdir(locked, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Chdir(locked)
+			shut(t, locked, 0)
+			if _, err := os.Getwd(); err == nil {
+				t.Skip("the system gives the directory of a process that was removed, and one that nobody may read")
+			}
 		}
 		_, err := run(t.Context(), []string{"-root", dir, "-work", "here", "-test", "true", "calc"}, &bytes.Buffer{}, &bytes.Buffer{})
 		if e, ok := errors.FromError(err); !ok || !e.HasRoute("run->runAll."+tagRootFailed) {

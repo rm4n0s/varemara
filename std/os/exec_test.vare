@@ -489,7 +489,7 @@ func TestSignalWithoutName(t *testing.T) {
 			t.Errorf("Signal(%d).String() = %q, want %q", int(tt.sig), got, tt.want)
 		}
 	}
-	if noShell() || emulated() {
+	if noShell() || emulated() || signalNumber != 34 {
 		return
 	}
 	_, state := run(t, "kill -34 $$", ProcAttr{})

@@ -1,6 +1,8 @@
 package testutil
 
 import (
+	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -8,9 +10,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/build"
 	"github.com/rm4n0s/varemara/internal/cpu"
+	"github.com/rm4n0s/varemara/internal/obj"
 )
 
 // TestCompare checks what the harness reports for a run that is not the
@@ -55,6 +61,8 @@ func TestCompare(t *testing.T) {
 		{"an output that nobody expects", Expectation{}, Outcome{Output: []byte("b\n")}, []string{"standard output:"}},
 		{"another exit code", Expectation{Exit: 2}, Outcome{Exit: 1}, []string{"exit code: got 1, want 2"}},
 		{"a program that should have ended with 0", Expectation{}, Outcome{Exit: 124}, []string{"exit code: got 124, want 0"}},
+		{"memory that is never freed", Expectation{}, Outcome{Leaks: "1 leak\n"}, []string{"memory that is never freed:\n1 leak\n---"}},
+		{"a program that was ended for its time", Expectation{}, Outcome{Exit: 124, Late: lateText(180, 2300*time.Millisecond, 0)}, []string{"exit code: got 124, want 0: the program was ended after 180 s, in which it had the processor for 2.3 s and the system for 0.0 s"}},
 		{"a standard error output that nobody expects", Expectation{}, Outcome{Stderr: []byte("warning\n")}, []string{"standard error output: got\nwarning\n--- want nothing"}},
 		{
 			"a line that is missing",
@@ -119,18 +127,18 @@ func TestReadExpectation(t *testing.T) {
 
 	// A run that ends with a code writes it; a run that ends with 0
 	// takes the file away.
-	writeExpectation(t, dir, Outcome{Output: []byte("x\n"), Exit: 3})
+	writeExpectation(t, dir, wantOutputFile, Outcome{Output: []byte("x\n"), Exit: 3})
 	if got := ReadExpectation(t, dir); string(got.Output) != "x\n" || got.Exit != 3 {
 		t.Errorf("after an update the expectation is %q with the exit code %d", got.Output, got.Exit)
 	}
-	writeExpectation(t, dir, Outcome{Output: []byte("y\n")})
+	writeExpectation(t, dir, wantOutputFile, Outcome{Output: []byte("y\n")})
 	if got := ReadExpectation(t, dir); string(got.Output) != "y\n" || got.Exit != 0 {
 		t.Errorf("after an update the expectation is %q with the exit code %d", got.Output, got.Exit)
 	}
 	if _, err := os.Stat(filepath.Join(dir, wantExitFile)); !os.IsNotExist(err) {
 		t.Errorf("want.exit is still there after a run that ended with 0 (err %v)", err)
 	}
-	writeExpectation(t, dir, Outcome{}) // no file to take away
+	writeExpectation(t, dir, wantOutputFile, Outcome{}) // no file to take away
 }
 
 // TestRunProgram runs the harness on a program of its own, from the
@@ -169,6 +177,7 @@ func TestRunProgram(t *testing.T) {
 			t.Fatalf("the variant %s is not in its place: %+v", v.Name, variants)
 		}
 	}
+	NeedRuntime(t)
 	compiler := BuildCompiler(t)
 	dir := t.TempDir()
 	src := "// A program of the test of the harness.\npackage main\n\nfunc main() {\n\ta := [2]int{1, 2}\n\ti := 2\n\tprintln(\"before\")\n\tprintln(a[i])\n}\n"
@@ -210,6 +219,194 @@ func TestRunProgram(t *testing.T) {
 	got = BuildAndRun(t, compiler, unchecked, variants[0])
 	if diffs := Compare(Expectation{Exit: 2, Stderr: []string{"panic: index out of range [2] with length 2"}}, got); len(diffs) != 0 {
 		t.Errorf("without the file flags: %q", diffs)
+	}
+}
+
+// TestBuildProgramForTarget checks that a build for another processor does
+// not skip a program just because it cannot run on the host.
+func TestBuildProgramForTarget(t *testing.T) {
+	for _, target := range []string{"windows/amd64", "linux/arm64"} {
+		t.Run(target, func(t *testing.T) {
+			dir := t.TempDir()
+			other := "arm64"
+			if strings.HasSuffix(target, "/arm64") {
+				other = "amd64"
+			}
+			if err := os.WriteFile(filepath.Join(dir, skipTargetsFile), []byte(other+": for another processor\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			built := false
+			t.Run("build", func(t *testing.T) {
+				BuildProgram(t, fakeCompiler(t, ":"), dir, "-debug", "-target", target)
+				built = true
+			})
+			if !built {
+				t.Errorf("skipped a build for %s on %s", target, runtime.GOARCH)
+			}
+		})
+	}
+}
+
+// TestBuildAndRun checks what the harness does with a program, on every system,
+// also where no program of Varemara runs: a script takes the place of the
+// compiler, and the program that it writes is another. The program gets the
+// variables of the environment, and how it ends reaches the outcome.
+func TestBuildAndRun(t *testing.T) {
+	const quote = "'"
+	tests := []struct {
+		name    string
+		program string // the program, in the language of the shell, without a "'"
+		cover   bool   // the directory has a file want.cover
+		want    Outcome
+	}{
+		{"ends well", `echo out`, false, Outcome{Output: []byte("out\n")}},
+		{"a panic", `echo out; echo "panic: no" >&2; exit 2`, false, Outcome{Output: []byte("out\n"), Stderr: []byte("panic: no\n"), Exit: 2}},
+		{"print", `echo "$VAREMARA_PRINT_FD"`, false, Outcome{Output: []byte("1\n")}},
+		{"a profile", `echo counted > "$VAREMARA_COVER_FILE"`, true, Outcome{Cover: []byte("counted\n")}},
+		{"a profile that is not asked for", `echo "[$VAREMARA_COVER_FILE]"`, false, Outcome{Output: []byte("[]\n")}},
+		{"a profile that is not written", `:`, true, Outcome{}},
+		{"a signal", `kill -TERM $$`, false, Outcome{Exit: 143}},
+		{"the code of the time limit, by itself", `exit 124`, false, Outcome{Exit: 124}},
+		{"no input", `cat`, false, Outcome{}},
+	}
+	t.Setenv(coverFileVar, "")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if tt.cover {
+				if err := os.WriteFile(filepath.Join(dir, wantCoverFile), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.WriteFile(filepath.Join(dir, flagsFile), []byte("-of-the-program\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			// The compiler: "build -no-debug -o <program> <flags of the variant>
+			// <flags of the program> <directory>".
+			compiler := fakeCompiler(t, `[ "$1 $2 $3 $5 $6 $7" = "build -no-debug -o -of-the-variant -of-the-program `+dir+`" ] || { echo "$@"; exit 1; }
+printf "%s\n" "#!/bin/sh" `+quote+tt.program+quote+` > "$4" && chmod +x "$4"`)
+			got := buildAndRun(t, compiler, dir, Variant{Name: "fake", Flags: []string{"-of-the-variant"}})
+			if !bytes.Equal(got.Output, tt.want.Output) || !bytes.Equal(got.Stderr, tt.want.Stderr) || !bytes.Equal(got.Cover, tt.want.Cover) || got.Exit != tt.want.Exit || got.Late != "" {
+				t.Errorf("late: %q", got.Late)
+				t.Errorf("got %q, %q, %q and the exit code %d, want %q, %q, %q and %d", got.Output, got.Stderr, got.Cover, got.Exit, tt.want.Output, tt.want.Stderr, tt.want.Cover, tt.want.Exit)
+			}
+		})
+	}
+}
+
+// TestCompilerCommand: the compiler runs with a cache that is beside it, whatever
+// the user has, and with the arguments given.
+func TestCompilerCommand(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", "/the/cache/of/the/user")
+	compiler := fakeCompiler(t, `echo "$XDG_CACHE_HOME: $*"`)
+	out, err := CompilerCommand(t, 30, compiler, "test", "a b").Output()
+	if want := filepath.Join(filepath.Dir(compiler), "cache") + ": test a b\n"; err != nil || string(out) != want {
+		t.Errorf("the compiler ends with %v and says %q, want %q", err, out, want)
+	}
+}
+
+// TestBuildAndRunWithoutCC: a program that uses C is skipped, and does not fail,
+// where the compiler finds no C compiler.
+func TestBuildAndRunWithoutCC(t *testing.T) {
+	skipped := false
+	t.Run("program", func(t *testing.T) {
+		defer func() { skipped = t.Skipped() }()
+		buildAndRun(t, fakeCompiler(t, `echo "varemara: no C compiler"; echo "  route: Build->FindCC.`+build.TagCCNotFound+`"; exit 1`), t.TempDir(), Variant{Name: "fake"})
+	})
+	if !skipped {
+		t.Error("the test of the program is not skipped")
+	}
+}
+
+// TestNoMachO: only the error of the assembler for a processor whose object files for
+// macOS it does not write is one, and not what is wrong with a file.
+func TestNoMachO(t *testing.T) {
+	said := func(meta string) string {
+		return "varemara: no object file\n  route: dispatch->Build->WriteMachO." + obj.TagNotInMachO + "\n  " + meta + "\n"
+	}
+	for _, tt := range []struct {
+		name, said string
+		want       bool
+	}{
+		{"another processor", said("machine: 1"), true},
+		{"too many sections", said("sections: 256"), false},
+		{"a reference", said("symbol: machine: 1"), false},
+		{"another error", "varemara: no\n  route: dispatch->Build.AsmFailed\n  machine: 1\n", false},
+		{"nothing", "", false},
+	} {
+		if got := noMachO(tt.said); got != tt.want {
+			t.Errorf("%s: %t, want %t", tt.name, got, tt.want)
+		}
+	}
+	// The assembler itself says it in this way.
+	var out bytes.Buffer
+	err := obj.WriteMachO(&out, &obj.Unit{Machine: obj.ARM64})
+	appErr, ok := errors.FromError(err)
+	if err == nil {
+		return // it writes them: the case is for nothing any more
+	}
+	if !ok || appErr.Tag != obj.TagNotInMachO || appErr.Metadata["machine"] == nil {
+		t.Errorf("the assembler says %v for arm64", err)
+	}
+}
+
+// TestSecondName: a program that removes itself runs once more under its second name.
+func TestSecondName(t *testing.T) {
+	program := filepath.Join(t.TempDir(), "program")
+	if err := os.WriteFile(program, []byte("#!/bin/sh\nrm \"$0\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	again := secondName(t, program)
+	for _, name := range []string{program, again} {
+		if out, err := exec.Command(name).CombinedOutput(); err != nil {
+			t.Errorf("%v\n%s", err, out)
+		}
+		if _, err := os.Stat(name); err == nil {
+			t.Errorf("%s did not remove itself: the test shows nothing", name)
+		}
+	}
+}
+
+// recorder is a test whose Fatalf keeps the message and ends its goroutine.
+type recorder struct {
+	testing.TB
+	said string
+}
+
+func (r *recorder) Fatalf(format string, args ...any) {
+	r.said = fmt.Sprintf(format, args...)
+	runtime.Goexit()
+}
+
+// TestRunBuild: a build that fails says what the compiler said, and one that takes
+// too long is ended with what it started and is said to be that.
+func TestRunBuild(t *testing.T) {
+	tests := []struct {
+		name, compiler, seconds, want string
+	}{
+		{"builds", `echo "$1"`, "60", ""},
+		{"fails", `echo "no such file"; exit 3`, "60", "varemara build x: exit status 3\nno such file\n"},
+		{"hangs", `echo linking; sleep 60 & wait`, "1", "varemara build x: the build was ended after 1 s\nlinking\n"},
+		{"no limit", `:`, "soon", `the time limit of a build is no number: strconv.Atoi: parsing "soon": invalid syntax`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			compiler := fakeCompiler(t, tt.compiler)
+			r := &recorder{TB: t}
+			start, done := time.Now(), make(chan struct{})
+			go func() {
+				defer close(done)
+				runBuild(r, compiler, tt.seconds, []string{"build", "x"})
+			}()
+			<-done
+			if r.said != tt.want {
+				t.Errorf("the test says %q, want %q", r.said, tt.want)
+			}
+			if took := time.Since(start); took > 40*time.Second {
+				t.Errorf("it took %v", took)
+			}
+		})
 	}
 }
 
@@ -337,7 +534,8 @@ func TestUncheckedFor(t *testing.T) {
 func TestNeedCPU(t *testing.T) {
 	have, err := cpu.Host()
 	if err != nil {
-		t.Skip(err)
+		t.Logf("a test for what this processor has is not made: %v", err)
+		have = 0
 	}
 	lacking := (^cpu.Features(0)).On(runtime.GOARCH) &^ have
 	for _, tt := range []struct {
@@ -346,6 +544,8 @@ func TestNeedCPU(t *testing.T) {
 	}{
 		{"none", "", false},
 		{"not for this processor", "", true},
+		{"not for this system", "", true},
+		{"not for an emulator", "", false},
 		{"what it lacks", strings.Join(lacking.Names(), ", ") + "\n", lacking != 0},
 		{"this machine", strings.Join(have.Names(), ", ") + "\n", false},
 		{"another kind of processor, whose features do nothing here", strings.Join((^cpu.Features(0)&^(^cpu.Features(0)).On(runtime.GOARCH)).Names(), ", ") + "\n", false},
@@ -356,8 +556,12 @@ func TestNeedCPU(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if tt.name == "not for this processor" {
-			if err := os.WriteFile(filepath.Join(dir, skipTargetsFile), []byte("js: names it\n"+runtime.GOARCH+": has another one\n"), 0o600); err != nil {
+		if text := map[string]string{
+			"not for this processor": "js: names it\n" + runtime.GOARCH + ": has another one\n",
+			"not for this system":    runtime.GOOS + ": has no such file\n",
+			"not for an emulator":    emulatorWord + ": has no such call\n",
+		}[tt.name]; text != "" {
+			if err := os.WriteFile(filepath.Join(dir, skipTargetsFile), []byte(text), 0o600); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -368,6 +572,34 @@ func TestNeedCPU(t *testing.T) {
 		})
 		if skipped != tt.skipped {
 			t.Errorf("%s: skipped is %t, want %t", tt.name, skipped, tt.skipped)
+		}
+	}
+}
+
+// TestMissingCPU checks the reason that a program is not run for its processor,
+// for the processors and the systems that this machine is not.
+func TestMissingCPU(t *testing.T) {
+	has := func(f cpu.Features) func() (cpu.Features, error) {
+		return func() (cpu.Features, error) { return f, nil }
+	}
+	silent := func() (cpu.Features, error) { return 0, os.ErrNotExist }
+	for _, tt := range []struct {
+		name string
+		need cpu.Features
+		arch string
+		host func() (cpu.Features, error)
+		want string
+	}{
+		{"nothing", 0, "arm64", silent, ""},
+		{"there", cpu.AVX2, "amd64", has(cpu.AVX2.All()), ""},
+		{"an older processor", cpu.AVX2 | cpu.AES, "amd64", has(cpu.AES), "the processor of this machine has no avx2"},
+		{"a feature of another architecture too", cpu.AVX2 | cpu.AES, "arm64", has(cpu.AES), ""},
+		{"a feature of another architecture too, an older processor", cpu.AVX2 | cpu.AES, "arm64", has(cpu.PMULL), "the processor of this machine has no aes"},
+		{"another architecture alone", cpu.AVX2, "arm64", silent, ""},
+		{"a silent system", cpu.AES, "arm64", silent, "the system does not say what its processor has (file does not exist)"},
+	} {
+		if got := missingCPU(tt.need, tt.arch, tt.host); got != tt.want {
+			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)
 		}
 	}
 }
@@ -410,6 +642,7 @@ func TestThreadVariant(t *testing.T) {
 	if len(variants) == 0 || !variants[len(variants)-1].Threads {
 		t.Skip("no C compiler here builds a program that runs under the thread sanitizer")
 	}
+	NeedRuntime(t)
 	compiler := BuildCompiler(t)
 	// The plain build knows nothing of it.
 	got := BuildAndRun(t, compiler, dir, variants[0])
@@ -547,6 +780,7 @@ func TestSkippedOn(t *testing.T) {
 		{"a program for every processor", nil, ""},
 		{"not for arm64", map[string]string{skipTargetsFile: "windows: names /tmp\narm64: starts itself\n"}, "starts itself"},
 		{"not for Linux", map[string]string{skipTargetsFile: "linux: another system\n"}, "another system"},
+		{"not for the emulator", map[string]string{skipTargetsFile: "emulator: has no such call\n"}, "has no such call"},
 		{"not for others", map[string]string{skipTargetsFile: "windows: names /tmp\nriscv64: slow\n"}, ""},
 		{"assembly for x86-64", map[string]string{"add_amd64.s": ""}, "assembly for amd64 alone"},
 		{"one file more for x86-64", map[string]string{"add_amd64.s": "", "add_arm64.s": "", "signal_amd64.s": ""}, ""},
@@ -555,17 +789,84 @@ func TestSkippedOn(t *testing.T) {
 		{"assembly for RISC-V", map[string]string{"add_riscv64.s": ""}, "assembly for riscv64 alone"},
 		{"the safety profile", map[string]string{"vare.mod": "module m\nprofile safety\n"}, ""},
 	} {
-		dir := t.TempDir()
-		for name, text := range tt.files {
-			if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
-				t.Fatal(err)
-			}
-		}
+		dir := filesIn(t, tt.files)
 		if got := SkippedOn(t, windowsTarget, dir); strings.Contains(got, "profile safety") != (tt.files["vare.mod"] != "") {
 			t.Errorf("%s: left out for %q on Windows", tt.name, got)
 		}
 		if got := SkippedOn(t, arm64Target, dir); (got == "") != (tt.want == "") || !strings.Contains(got, tt.want) {
 			t.Errorf("%s: left out for %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}
+
+// filesIn returns a new directory with the files given.
+func filesIn(t *testing.T, files map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, text := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// TestSkippedOnIntel: which test programs are not built for an Intel Mac beside one with
+// Apple's processor. What an emulator lacks is no reason: there is none.
+func TestSkippedOnIntel(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		files map[string]string
+		want  string // a part of the reason, "" for none
+	}{
+		{"a program for every processor", nil, ""},
+		{"not for the emulator", map[string]string{skipTargetsFile: "emulator: has no such call\n"}, ""},
+		{"not for macOS", map[string]string{skipTargetsFile: "darwin: reads /proc\n"}, "reads /proc"},
+		{"not for x86-64", map[string]string{skipTargetsFile: "amd64: names pmull\n"}, "names pmull"},
+		{"assembly for x86-64", map[string]string{"add_amd64.s": ""}, ""},
+		{"assembly for arm64", map[string]string{"add_arm64.s": ""}, "assembly for arm64 alone"},
+	} {
+		if got := SkippedOn(t, intelMac, filesIn(t, tt.files)); (got == "") != (tt.want == "") || !strings.Contains(got, tt.want) {
+			t.Errorf("%s: left out for %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}
+
+// TestNotTranslated: a program that needs a feature of x86-64 that Apple's translator
+// lacks is not run there, and one of arm64 does nothing for a program for x86-64.
+func TestNotTranslated(t *testing.T) {
+	const has = "FPU SSE4.1 SSE4.2 AES PCLMULQDQ SEGLIM64\n"
+	for _, tt := range []struct {
+		need cpu.Features
+		has  string
+		want string
+	}{
+		{0, has, ""},
+		{cpu.AES | cpu.PCLMUL, has, ""},
+		{cpu.AES | cpu.PMULL | cpu.SHA2, has, ""},
+		{cpu.AES | cpu.SHA, has, "Apple's translator has no sha"},
+		{cpu.AVX2, has, "Apple's translator has no avx2"},
+		{cpu.AES, "FPU AESNI\n", "Apple's translator has no aes"},
+	} {
+		if got := notTranslated(tt.need, tt.has); got != tt.want {
+			t.Errorf("%v of %q: %q, want %q", tt.need, tt.has, got, tt.want)
+		}
+	}
+}
+
+// TestIntelVariants: they are for a Mac with Apple's processor alone, and name the
+// target.
+func TestIntelVariants(t *testing.T) {
+	list := IntelVariants(t)
+	if len(list) > 0 && (runtime.GOOS != "darwin" || runtime.GOARCH != "arm64") {
+		t.Fatalf("%s/%s has %v", runtime.GOOS, runtime.GOARCH, list)
+	}
+	for _, v := range list {
+		if !slices.Contains(v.Flags, intelMac) || v.Target != intelMac || v.Native || v.Vectors != strings.HasSuffix(v.Name, "-nosimd") {
+			t.Errorf("the variant is %+v", v)
+		}
+		if r := Runner(t, v.Target); r.Command != nil {
+			t.Errorf("%s runs in %v, want no emulator", v.Name, r.Command)
 		}
 	}
 }

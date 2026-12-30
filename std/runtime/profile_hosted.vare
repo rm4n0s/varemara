@@ -230,7 +230,8 @@ func profWait() {
 
 // ProfileStop ends the profile: the timer is stopped, the signal is ignored
 // while a handler that was running is waited for, and the action that the system
-// had before is given back. The samples stay until ProfileFree. It returns false
+// had before is given back (on macOS the handler stays: consts_darwin.vare has the
+// reason). The samples stay until ProfileFree. It returns false
 // when no profile was running.
 func ProfileStop() bool {
 	p := atomicLoadUintptr(&prof.block)
@@ -239,6 +240,13 @@ func ProfileStop() bool {
 	}
 	b := (*profBlock)(unsafe.Pointer(p))
 	osProfTimerOff()
+	if profileStays {
+		// The handler stays for good, as Go's does: one that finds no profile does
+		// nothing.
+		atomicStoreUint32(&prof.active, 0)
+		profWait()
+		return true
+	}
 	// An action that ignores a signal discards the ones that are pending,
 	// and the default one would end the program.
 	osSigAction(SIGPROF, sigIgn, nil)
@@ -406,6 +414,7 @@ func ProfileWalk(funcs []ProfileFunc, uc unsafe.Pointer, pcs []uintptr) int {
 // vet:borrow b
 // vet:borrow pcs
 func profWalk(b *profBlock, uc unsafe.Pointer, pcs *[ProfileMaxDepth]uintptr) int {
+	uc = ucRegisters(uc)
 	pc := *(*uintptr)(unsafe.Add(uc, ucPC))
 	fp := *(*uintptr)(unsafe.Add(uc, ucFP))
 	sp := *(*uintptr)(unsafe.Add(uc, ucSP))

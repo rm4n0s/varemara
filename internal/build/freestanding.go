@@ -1,9 +1,13 @@
 package build
 
 import (
+	"debug/elf"
+	"debug/macho"
 	"io"
 	"path/filepath"
 	"strings"
+
+	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/native"
@@ -141,12 +145,12 @@ func freestandingC(cc Compiler, mode, work string, opts Options, srcs, assembled
 	flags = append(without(flags, "-pthread"), prefixMap(work, "."))
 	// No check that the processor has them: the program has no system to say it
 	// to, and starts in code of its own.
-	flags = append(flags, cpuFlags(opts.CPU, targetOf(opts.Target, "").Processor)...)
+	flags = append(flags, cpuFlags(opts.CPU, targetOf(opts.Target, "").Processor, false)...)
 	if takesFlag(cc, noLoopCalls) {
 		flags = append(flags, noLoopCalls)
 	}
 	if opts.Profile != "" || opts.asksStack() {
-		flags = append(flags, stackFlags(cc, false)...)
+		flags = append(flags, stackFlags(cc, "")...)
 	}
 	if crypto {
 		flags = cryptoFlags(flags)
@@ -165,13 +169,39 @@ func freestandingC(cc Compiler, mode, work string, opts Options, srcs, assembled
 	object := filepath.Join(work, "program.o")
 	if srcs[0] != object {
 		if len(assembled) == 0 {
-			return RunCC(opts.context(), work, cc, flags, srcs, opts.out.Temp, work)
+			if err := RunCC(opts.context(), work, cc, flags, srcs, opts.out.Temp, work); err != nil {
+				return err
+			}
+			return checkObject(cc.Path, opts.out.Temp)
 		}
 		if err := RunCC(opts.context(), work, cc, flags, srcs, object, work); err != nil {
 			return err
 		}
 	}
+	if err := checkObject(cc.Path, object); err != nil {
+		return err
+	}
 	return RunCC(opts.context(), work, cc, []string{"-nostdlib", "-no-pie", "-r"}, append([]string{object}, assembled...), opts.out.Temp, work)
+}
+
+// checkObject returns an error when the object file that the C compiler wrote for
+// a freestanding program is one for another machine. A compiler that is made for
+// that machine takes the same flags and says nothing: the clang of a Mac does.
+func checkObject(cc, file string) error {
+	machine := ""
+	if f, err := elf.Open(file); err == nil {
+		if f.Machine != elf.EM_X86_64 {
+			machine = "ELF " + f.Machine.String()
+		}
+		_ = f.Close() // it was only read
+	} else if f, err := macho.Open(file); err == nil {
+		machine = "Mach-O " + f.Cpu.String()
+		_ = f.Close()
+	}
+	if machine == "" {
+		return nil
+	}
+	return errors.New(TagObjectOfOtherMachine, "the C compiler writes object files for another machine than "+TargetFreestanding+": name one for x86-64 and ELF with -cc, or build with -backend native", "cc", cc, "object", machine)
 }
 
 func without(list []string, s string) []string {

@@ -29,13 +29,16 @@ func makePair(t *testing.T, kind string) (Conn, Conn) {
 	case "tcp":
 		return newPair(t)
 	}
-	// A name in no directory, which the system chooses; Windows has no such names.
-	dir, name := "", ""
-	if windows {
+	name, dir := "", ""
+	defer func() {
+		if dir != "" {
+			removeDir(dir)
+		}
+	}()
+	if !runtime.UnixAbstract {
 		dir = testDir(t)
 		name = in(dir, "s")
 	}
-	defer removeDir(dir)
 	l, err := ListenUnix(kind, &UnixAddr{name, kind})
 	check(t, "ListenUnix", err)
 	defer l.Free()
@@ -55,6 +58,10 @@ func eachConn(t *testing.T, f func(t *testing.T, c1, c2 Conn, s *servers)) {
 			continue
 		}
 		t.Run(kind, func(t *testing.T) {
+			if kind == "unixpacket" && !unixPacketTestSupported {
+				t.Log("unixpacket is unsupported on this system")
+				return
+			}
 			c1, c2 := makePair(t, kind)
 			var s servers
 			f(t, c1, c2, &s)
@@ -772,9 +779,16 @@ func TestBuffersWriteToFile(t *testing.T) {
 		t.Fatalf("WriteTo: %v", err)
 	}
 	n, ok := err.Int("written")
-	// Windows says nothing of what was read by then when a write fails.
-	if !ok || !windows && n < read-3 || n >= int64(len(data)) {
-		t.Fatalf("written: %d, want at least %d and less than %d", n, read-3, len(data))
+	if windows {
+		if !ok || n >= int64(len(data)) {
+			t.Fatalf("written: %d, want less than %d", n, len(data))
+		}
+	} else if pipeWriteCountsPartial {
+		if !ok || n < read-3 || n >= int64(len(data)) {
+			t.Fatalf("written: %d, want at least %d and less than %d", n, read-3, len(data))
+		}
+	} else if !ok || n != 0 {
+		t.Fatalf("written: %d, want 0 when a pipe write fails", n)
 	}
 	if len(v) != 2 || int64(len(v[0])) != int64(len(data))-n || v[0][0] != data[n] || view(v[1]) != "four" {
 		t.Errorf("what is left after %d bytes: %d buffers, the first of %d bytes", n, len(v), len(v[0]))

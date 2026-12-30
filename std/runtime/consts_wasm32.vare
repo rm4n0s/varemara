@@ -53,7 +53,8 @@ const (
 	ENOTCONN        = 53
 	ENOTDIR         = 54
 	ENOTEMPTY       = 55
-	EOPNOTSUPP      = 58
+	ENOTSUP         = 58
+	EOPNOTSUPP      = ENOTSUP
 	EPERM           = 63
 	EPIPE           = 64
 	EPROTONOSUPPORT = 66

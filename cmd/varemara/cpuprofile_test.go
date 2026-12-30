@@ -51,11 +51,8 @@ func runCommand(args ...string) (int, string, string) {
 func TestCPUProfileFirstRow(t *testing.T) {
 	for _, b := range profileBackends {
 		t.Run(b.name, func(t *testing.T) {
-			if b.cc != "" {
-				if _, err := exec.LookPath(b.cc); err != nil {
-					t.Skipf("no %s on this machine", b.cc)
-				}
-			}
+			needCC(t, b.args)
+			needRun(t, append(append([]string{"test"}, b.args...), hotPackage))
 			file := filepath.Join(t.TempDir(), "cpu.prof")
 			code, stdout, stderr := runCommand(append(append([]string{"test", "-cpuprofile", file}, b.args...), hotPackage)...)
 			if code != exitOK || !strings.HasSuffix(stdout, "PASS\nok  \t43.4-cpuprofile\n") || stderr != "" {
@@ -180,9 +177,10 @@ func TestCPUProfileErrors(t *testing.T) {
 		}
 	})
 	t.Run("a directory that is not there", func(t *testing.T) {
+		needHost(t, hotPackage)
 		file := filepath.Join(t.TempDir(), "no", "such", "dir", "cpu.prof")
 		var stdout, stderr bytes.Buffer
-		code, err := dispatch([]string{"test", "-backend", "native", "-cpuprofile", file, hotPackage}, &stdout, &stderr)
+		code, err := dispatch([]string{"test", "-backend", hostBackend(), "-cpuprofile", file, hotPackage}, &stdout, &stderr)
 		appErr, ok := errors.FromError(err)
 		if code != exitError || !ok || !appErr.HasRoute("dispatch->cmdTest->placeProfiles->newProfile->Output.Create.ProfileWriteFailed") || appErr.Metadata["file"] != file || stdout.Len() > 0 {
 			t.Errorf("exit %d, %v, stdout %q", code, err, &stdout)

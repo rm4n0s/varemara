@@ -1,0 +1,146 @@
+package runtime
+
+import "unsafe"
+
+// Processes and pipes for the layer of the C library, what that of macOS has alone:
+// the directory of a new process, and a pipe that gets its flags after it is made.
+
+// vet:borrow dir
+//
+//vare:extern posix_spawn_file_actions_addchdir_np
+//vare:stack 1024
+func cactionsChdir(actions unsafe.Pointer, dir *byte) int32
+
+//vare:extern posix_spawn_file_actions_addinherit_np
+//vare:stack 1024
+func cactionsInherit(actions unsafe.Pointer, fd int32) int32
+
+// actionsKeep has the new process keep the descriptor fd. A dup2 with two equal
+// numbers does nothing there, and the descriptor is closed.
+func actionsKeep(actions unsafe.Pointer, fd int32) int32 { return cactionsInherit(actions, fd) }
+
+// vet:borrow path
+//
+//vare:extern posix_spawn_file_actions_addopen
+//vare:stack 4096
+func cactionsOpen(actions unsafe.Pointer, fd int32, path *byte, flags int32, mode uint16) int32
+
+// actionsClose has the new process not have the descriptor fd. When fd is not open,
+// closing it ends the start with EBADF, where Linux takes it; and a look at fd here
+// says nothing about the moment of the start, since another thread may close it. So
+// something is opened as fd first, in the place of what is there: the root
+// directory, which every process has.
+func actionsClose(actions unsafe.Pointer, fd int32) int32 {
+	var root [2]byte
+	root[0] = '/'
+	if e := cactionsOpen(actions, fd, &root[0], O_RDONLY, 0); e != 0 {
+		return e
+	}
+	return cactionsClose(actions, fd)
+}
+
+// vet:borrow buf
+// vet:borrow size
+//
+//vare:extern _NSGetExecutablePath
+//vare:stack 4096
+func cexecutablePath(buf *byte, size *uint32) int32
+
+//vare:extern proc_pidpath
+//vare:stack 4096
+func cpidPath(pid int32, buf unsafe.Pointer, size uint32) int32
+
+// ExecutablePath writes the path of the program into buf, with a zero behind it, and
+// returns its length. One that is longer than buf is not written, and the result is the
+// room that it needs, which is more than buf has. It is the path that the program was
+// started with; when that does not begin at the root, it means nothing after a Chdir, and
+// it is the one that the system has for the file (proc_pidpath), if it has any.
+//
+// vet:borrow buf
+func ExecutablePath(buf []byte) int {
+	size := uint32(len(buf))
+	var none [1]byte
+	to := &none[0]
+	if size > 0 {
+		to = &buf[0]
+	}
+	if cexecutablePath(to, &size) != 0 {
+		return int(size)
+	}
+	if buf[0] != '/' {
+		// The path of a file has 1024 bytes at most, and a buffer of 4096 is the most
+		// that the function takes.
+		var file [4096]byte
+		n := int(cpidPath(cgetpid(), unsafe.Pointer(&file), 4096))
+		if n >= len(buf) {
+			return n + 1
+		}
+		if n > 0 {
+			copy(buf, file[:n])
+			buf[n] = 0
+			return n
+		}
+	}
+	n := 0
+	for buf[n] != 0 {
+		n++
+	}
+	return n
+}
+
+//vare:extern pipe
+//vare:stack 512
+func cpipe(fds unsafe.Pointer) int32
+
+// osPipe makes a pipe that the programs which this one starts do not have. pipe2 is
+// there from macOS 27 on; a thread that starts a program between the two calls here
+// gives it the pipe.
+//
+// vet:borrow fds
+func osPipe(fds *[2]int32) int {
+	if cpipe(unsafe.Pointer(fds)) < 0 {
+		return errno()
+	}
+	if cfcntl(fds[0], F_SETFD, FD_CLOEXEC) < 0 || cfcntl(fds[1], F_SETFD, FD_CLOEXEC) < 0 {
+		e := errno()
+		cclose(fds[0])
+		cclose(fds[1])
+		return e
+	}
+	return 0
+}
+
+// osPipeWrite writes without a SIGPIPE when nobody reads: the pipe is told so. A
+// descriptor that refuses it is no pipe.
+func osPipeWrite(fd int32, p unsafe.Pointer, n int) (int, int) {
+	cfcntl(fd, F_SETNOSIGPIPE, 1)
+	return osWriteSome(fd, p, n)
+}
+
+// osAwait waits until the child pid has ended, and leaves it as it is. waitid does not
+// do on macOS: it can miss the end of a child that was stopped (Go's issue 19314).
+// A queue of events tells the end instead, and says ESRCH of a child that has ended
+// before it was asked, for which there is nothing to wait. waitid only says before that
+// whether pid is a child.
+func osAwait(pid int32) int {
+	var info [32]uint64
+	if cwaitid(waitPid, pid, unsafe.Pointer(&info), waitExited|waitNowait|waitNohang) < 0 {
+		return errno()
+	}
+	fd := ckqueue()
+	if fd < 0 {
+		return errno()
+	}
+	e := 0
+	watch := keventArgs{ident: uintptr(pid), filter: EVFILT_PROC, flags: EV_ADD, fflags: NOTE_EXIT}
+	if cfcntl(fd, F_SETFD, FD_CLOEXEC) < 0 || ckevent(fd, unsafe.Pointer(&watch), 1, unsafe.Pointer(&watch), 1, nil) < 0 {
+		e = errno()
+	} else if watch.flags&EV_ERROR != 0 {
+		e = watch.data
+	}
+	osClose(fd)
+	if e == ESRCH {
+		return 0
+	}
+	return e
+}
