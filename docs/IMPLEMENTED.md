@@ -8038,3 +8038,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 12 quick checks passed on Apple silicon. The flag test, TestSanitizers and all 30 cases of TestAsanRoutes passed under the race detector on Linux. The affected plan selected 986 checks.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.
+
+## M71 fix: Resolve the module root in validation plans
+
+- **Date:** 2026-12-30
+- **Branch:** fix/m71-validation-root
+- **Summary:** Map the module import to the repository root for both Go tests and reverse dependencies. Keep similarly named external modules out of the graph.
+- **Main files:** `scripts/validate.py` and `scripts/validate_test.py`.
+- **Tests:** The release plan tried to test ./github.com/rm4n0s/varemara. The new scheduler regression failed before the change and verifies root and nested package commands and their dependency. Zero ported cases.
+- **Checks:** All 21 scheduler tests passed on Linux. The 1,077-check release plan selected the root once. Go reported no test files for that package. All 11 quick checks passed on Apple silicon. The affected plan selected 1,040 checks.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.

@@ -48,6 +48,20 @@ class Validation(unittest.TestCase):
         self.assertEqual(v.targets(["internal/native/riscv64/add.go"]), {"riscv64"})
         self.assertEqual(v.targets(["internal/lower/add.go"]), set(v.CROSS))
 
+    def test_module_root(self):
+        module = "github.com/rm4n0s/varemara"
+        listing = f"{module} embed\n{module}/internal/build {module} {module}extra/other\n"
+        with patch.object(v, "query", return_value=listing):
+            deps = v.graph()
+        self.assertEqual(deps, {".": set(), "internal/build": {"."}})
+        self.assertEqual(v.reverse(deps, {"."}), {".", "internal/build"})
+        with patch.object(v, "graph", return_value=deps), patch.object(v, "inventory", return_value={}), \
+                patch.object(v, "query", return_value=""):
+            jobs = v.plan("release", None, {"licenses.go": 1}, set(), {"target": "linux\namd64"}, "rev")
+        commands = {job.name: job.cmd for job in jobs}
+        self.assertEqual(commands["go/."][-1], ".")
+        self.assertEqual(commands["go/internal/build"][-1], "./internal/build")
+
     def test_mac_smoke(self):
         groups = {("program", "3.4-hello"): "testdata/run/3.4-hello", ("package", "std/time"): "std/time"}
         files = {path + "/main.vare": 1 for path in groups.values()}

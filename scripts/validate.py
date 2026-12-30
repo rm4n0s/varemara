@@ -20,7 +20,7 @@ import uuid
 
 
 HERE = Path(__file__).resolve().parent
-MODULE = "github.com/rm4n0s/varemara/"
+MODULE = "github.com/rm4n0s/varemara"
 E2E = "internal/e2e"
 MATRIX = {"program": "TestRun/programs/", "package": "TestVaremaraTests/packages/"}
 CROSS = {"windows": "windows/amd64", "arm64": "linux/arm64",
@@ -113,11 +113,14 @@ def inventory():
 def graph():
     # Include imports of both internal and external tests. Follow local imports
     # transitively, even when a test only reaches the change through a helper.
+    def relative(name):
+        return "." if name == MODULE else name.removeprefix(MODULE + "/")
+
     deps = {}
     fmt = '{{.ImportPath}} {{join .Imports " "}} {{join .TestImports " "}} {{join .XTestImports " "}}'
     for row in query("go", "list", "-f", fmt, "./...").splitlines():
         pkg, *imports = row.split()
-        deps[pkg.removeprefix(MODULE)] = {x[len(MODULE):] for x in imports if x.startswith(MODULE)}
+        deps[relative(pkg)] = {relative(x) for x in imports if x == MODULE or x.startswith(MODULE + "/")}
     return deps
 
 
@@ -205,7 +208,7 @@ def plan(mode, batch, files, changed, tools, rev):
 
     def test(name, package, *flags, **kwargs):
         add(name, ["go", "test", "-race", "-count=1", "-json", "-timeout", "0",
-                   "./" + package, *flags], **kwargs)
+                   "." if package == "." else "./" + package, *flags], **kwargs)
 
     if batch:
         if batch == "47":
