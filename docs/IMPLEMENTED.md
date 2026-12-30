@@ -7565,3 +7565,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** 13 quick checks passed with eight inapplicable void-return cases skipped in TestStrictSharedEnd. Focused build and reqtrace race tests passed. GNU GCC unavailable. Full validation deferred under rule 14.
 - **Proof:** None.
 - **Deviations and follow-ups:** The first quick run found the two pre-existing M35 regressions fixed at ba018e54. This internal writer is separate from the default driver.
+
+## M67 fix: Group pointer conversions before member access
+
+- **Date:** 2026-12-30
+- **Branch:** fix/m67-c-member-access
+- **Summary:** Group the base of a C member access when it is a cast or another computed pointer. Preserve the short spelling for loads.
+- **Main files:** `internal/cgen/{expr,project_member_test}.go`.
+- **Tests:** Apple Clang rejected runtime field accesses during 67.2. `TestCProjectFieldBase` reproduced the precedence error on b64dc3a9 with a pair of conversions through a void pointer. No library cases ported.
+- **Checks:** 12 quick checks and focused race tests in cgen, build and reqtrace passed. GNU GCC unavailable. Full validation deferred under rule 14.
+- **Proof:** None.
+- **Deviations and follow-ups:** Verify the larger traces as part of 67.2. No released writer was affected.

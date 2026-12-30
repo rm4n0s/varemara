@@ -23,7 +23,13 @@ func (g *generator) place(p lower.Place) string {
 	case *lower.FieldOf:
 		s := p.X.Type().(*lower.Struct)
 		if d, ok := p.X.(*lower.Deref); ok && g.readable() {
-			return g.expr(d.Ptr) + "->" + g.fields[s][p.Index]
+			base := g.expr(d.Ptr)
+			// A member binds more tightly than a cast. A load already
+			// names a place, including parentheses for a dereference.
+			if _, ok := d.Ptr.(*lower.Load); !ok {
+				base = "(" + base + ")"
+			}
+			return base + "->" + g.fields[s][p.Index]
 		}
 		return g.place(p.X) + "." + g.fields[s][p.Index]
 	case *lower.IndexOf:
