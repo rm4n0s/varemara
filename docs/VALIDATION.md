@@ -4,10 +4,24 @@ Run `go run ./cmd/varemara dev validate` with one mode from the repository root.
 It starts `scripts/validate.py` with Python 3.11 or newer and uses the existing Go tests and qualification scripts.
 The compiler installed for writing Varemara programs needs none of this machinery.
 
+## During development
+
+Run `go run ./cmd/varemara dev validate -quick` plus focused regressions and
+step-specific proofs. For behaviour changes, preview the scope with
+`go run ./cmd/varemara dev validate -affected -base <commit> -plan`.
+Run only the relevant tests directly if the selection expands to the full suite.
+
+Defer all full validation until every planned milestone is developed. This includes
+`-milestone`, `-release`, repository-wide race tests, full coverage, evidence and
+randomized campaigns, even when split across workers. Check `-status` before
+`-failed` or `-resume`. During development, retry only focused plans.
+
+## Available modes
+
 | Mode | Work |
 | --- | --- |
 | `-quick` | Go formatting, `varemara fmt -l` for changed Varemara files, vet, lint, build, scheduler tests, changed Go packages or tests, harness checks, a check that each Go package under `cmd`, `internal` and `check` has a statement coverage floor, a comparison of declared tests with the open requirements list, changed fixtures and two smoke tests. The hello program uses native, GCC, Clang and GCC sanitizers. The time package also exercises WASI when available. |
-| `-affected` | Follow Go imports including tests in reverse, run changed fixtures through their complete matrix and broaden to all fixtures when a shared input changes. Use this after changes to compiler semantics. |
+| `-affected` | Follow Go imports including tests in reverse, run changed fixtures through their complete matrix and broaden to all fixtures when a shared input changes. Preview the selection before running it. |
 | `-milestone` | All Go packages with the race detector, the host program and package matrix including both C compilers, optimized builds and sanitizers, changed targets, changed Go and standard library coverage and sampled mutations. Shared changes select all targets. |
 | `-release` | Fresh complete race suite split into packages and matrix groups, all available targets, coverage and trace, full mutations and the other full evidence checks. Only explicit continuation can reuse a result on this exact commit. |
 | `-status` | Print the last plan, completion counts, failed checks and the current log. |
@@ -21,7 +35,7 @@ contain invalid syntax.
 
 Use `-plan` to print the commands and selection without running tests.
 Development compares with HEAD by default. For committed changes use `-base <commit>`.
-For `-milestone`, pass `-base <preceding milestone commit>`.
+If running `-milestone` after development, pass `-base <preceding milestone commit>`.
 The default `main` may lag behind the preceding milestone during validation.
 For a release, each shard must use the same commit, source modes, tools and
 environment. The runner checks matching keys and recorded log digests on reuse.
@@ -93,7 +107,7 @@ same test as its initial build. Updating golden files keeps the original
 ordering. The worker limit applies to the matrix, and compilers and
 individual tests can start their own processes or threads.
 
-For two trusted machines with matching checkouts, tools, environment and worker budgets,
+After development, for two trusted machines with matching checkouts, tools, environment and worker budgets,
 run the following commands on separate machines and bring their reports together
 in the same ignored exchange directory on the collecting machine.
 
@@ -110,16 +124,16 @@ No network service, remote execution or GitHub Actions are involved.
 
 ## Branch publication and integration
 
-Under [rule 14](IMPLEMENTATION.md#rules), publish the working branches before
-milestone validation. After step checks and commits, push each branch with
-`git push --no-follow-tags -u origin <branch>` and verify the remote tip.
-Other developers can now start from that commit while validation runs.
+Under [rule 14](IMPLEMENTATION.md#rules), push each step or fix branch after
+its focused checks and commit with `git push --no-follow-tags -u origin <branch>`.
+Verify the remote tip. Continue from that commit while full validation is pending.
+List any deferred checks and proofs in the step log.
 
-Keep the tested checkout fixed. Use `-milestone -base <preceding milestone commit>`
-for ordinary milestones or `-release` for full qualification. A fix changes the
-tip, so push the fix branch and validate the new commit. Only after the
-applicable checks pass on the exact commit may `main` advance and the step
-and version tags be created and pushed.
+Once all planned milestones are developed, publish the branch combining the
+pending work. Start a fresh `go run ./cmd/varemara dev validate -release` on
+that exact commit and finish any remaining deferred checks and proofs.
+Keep the checkout fixed. Publish and revalidate any fixes. Only a passing
+combined tip can advance `main` and permit the pending step and version tags.
 
 The one-time commands for the earlier RISC-V and Windows commits are in
 [step 65.1](IMPLEMENTATION.md#651-incremental-development-and-resumable-qualification).

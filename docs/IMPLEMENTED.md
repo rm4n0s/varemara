@@ -1,6 +1,6 @@
 # Implemented steps
 
-This is the log of finished steps from `docs/IMPLEMENTATION.md`, newest at the bottom. An agent adds an entry on the step's branch, as part of the step's commit (`docs/IMPLEMENTATION.md`, rules 12–14). The next step to do is the first step in `docs/IMPLEMENTATION.md` that has no entry here.
+This is the log of developed steps from `docs/IMPLEMENTATION.md`, newest at the bottom. An agent adds an entry on the step's branch, as part of the step's commit (`docs/IMPLEMENTATION.md`, rules 12–14). Record deferred checks and proofs here until final qualification under rule 14. The next step to do is the first step in `docs/IMPLEMENTATION.md` that has no entry here.
 
 ## Entry format
 
@@ -14,7 +14,7 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Summary:** 2–4 sentences on what now exists and works.
 - **Main files:** the packages or files created or changed.
 - **Tests:** what was added; the number of test cases ported from `rm4n0s/errors` or `rm4n0s/destiny` (and from which files).
-- **Checks:** gofmt ✅ · go vet ✅ · golangci-lint ✅ · go test -race ✅ · C backend with gcc and clang ✅/none · sanitizers ✅/none · native backend gives the same ✅/none
+- **Checks:** quick results, focused tests and configurations, failures, skips and any checks or proofs deferred under rule 14.
 - **Proof:** `docs/implemented-proofs/<id>-<name>.txt`, with one sentence describing what it shows, as you verified it by reading it. Or "none".
 - **Deviations and follow-ups:** differences from SPEC or from the two libraries (also recorded in the spec), and TODOs left for later steps.
 ```
@@ -7191,3 +7191,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Tests** The existing `TestRun` produced the failure. No tests ported.
 - **Checks** All 13 quick groups passed. The eight playground tests passed under checked GCC. The failing checked GCC configuration also passed under Go coverage. The owner stopped full validation at 1,029 of 1,046 groups and deferred it until all milestones are developed.
 - **Proof** None required.
+
+## Validation policy · Defer full validation until all milestones are developed
+
+- **Date** 2026-12-30
+- **Branch** `fix/defer-full-validation`
+- **Summary** Aligned both assistant guides, rules 10 and 14, step 65.1, SPEC O25 and §22.14 and the validation guide with the owner's decision. Run quick and focused checks during development. Publish working branches and continue from their tips. Record deferred tests and proofs for one final qualification on the combined tip before integration.
+- **Main files** `AGENTS.md`, `CLAUDE.md`, `docs/IMPLEMENTATION.md`, `docs/SPEC.md` and `docs/VALIDATION.md`.
+- **Tests** Checked the five documents for consistency. No runner changes or test cases ported.
+- **Checks** All 11 Linux quick groups passed, including formatting, vet, lint, build and focused race tests.
+- **Proof** None required.
+- **Deviations and follow-ups** Full validation is deferred until all milestones are developed.

@@ -11,14 +11,14 @@ The owner approved the design on 2026-12-11 and asked for the steps, which are i
 
 ## Commands
 - Build: `go build ./...`
-- Run `go run ./cmd/varemara dev validate -quick` during development. Use `-affected -base <commit>` for dependency checks, `-milestone -base <preceding milestone commit>` on a published branch tip and `-release` for full qualification. See `docs/VALIDATION.md`.
-- Inspect `-plan` or `-status` and use `-failed` then `-resume` after a failure. Use `-fresh` after external changes. Keep one controller across linked worktrees. Use matching trusted machines for separate shards and verify the whole set with `-collect`.
-- The full race suite is `go test -race -count=1 -timeout 0 ./...` under a bounded outer timeout. The release runner partitions this suite and checks the results.
+- During development run `go run ./cmd/varemara dev validate -quick` and focused regressions. Preview dependency checks with `-affected -base <commit> -plan`. If the selection expands to the full suite, run only the relevant tests directly. See [validation](docs/VALIDATION.md).
+- Defer all full validation until every planned milestone is developed. This includes `-milestone`, `-release`, the full race suite, coverage, evidence and randomized campaigns. Check `-status` before retrying or resuming a plan. Never resume a deferred run during development.
+- After development, run one fresh `-release` on the combined published tip under rule 14. It partitions the full race suite. Keep one controller across linked worktrees and verify all shards when using trusted workers.
 - Format, vet, lint: `git ls-files -co --exclude-standard '*.go' | xargs -r gofmt -l` (never `gofmt -l .`: `reference/` holds Go files that are not ours), `go vet ./...`, `golangci-lint run`
 - The compiler's own commands (SPEC §16.1): `varemara build`, `run`, `test`, `cant <Func>`, `grows <Func>`, `version`, run during development as `go run ./cmd/varemara ...`
 
 ## Definition of done
-Before reporting a step as finished, pass rule 10 of `docs/IMPLEMENTATION.md` including the quick checks, focused regression tests and the step's required checks and proofs. Use the affected suite for changes to language behaviour. Report the scope, skipped and failed checks explicitly. Rule 14 determines milestone and release checks. Keep these full-release requirements:
+Before reporting a step as developed, pass the quick checks, focused tests and step-specific proofs under rule 10 of `docs/IMPLEMENTATION.md`. Record deferred checks, skips and failures explicitly. Review doc comments and golden files at each step. The following requirements apply to final qualification.
 
 - The C that the C backend writes builds without warnings with both `gcc` and `clang` (`-std=c11 -Wall -Wextra -Werror -Wno-overflow -Wno-type-limits -Wno-tautological-compare -fwrapv -fno-strict-aliasing -ffp-contract=off -fno-math-errno`)
 - The test programs built through C run clean under the address and undefined-behaviour sanitizers (`-fsanitize=address,undefined`)
@@ -101,8 +101,8 @@ A mistake in a Varemara program (a syntax error, a type error) is not an error o
 
 ## Git and GitHub
 - Never commit or push directly to `main`; work on a branch named `feat/...` or `fix/...`
-- Follow rules 10–14 of `docs/IMPLEMENTATION.md`. Commit one step per branch in sequence with its entry in `docs/IMPLEMENTED.md`. After the last step, publish the milestone branches to `origin` before milestone validation. “Publish” means push the working branches only. Leave local and remote `main` and all tags unchanged until validation passes. Keep one-time validation and publication instructions in the relevant implementation step.
-- Only after the applicable milestone or release checks pass on the exact branch tip, fast-forward `main` to it and create an annotated `step-<id>` tag on each step's commit. A step counts as finished when its tagged commit is on local `main`. Tag each product milestone's final validated commit with the version in the [milestone overview](docs/IMPLEMENTATION.md#milestone-overview) and push `main` and the milestone tags without asking. Never move or delete a tag.
+- Follow rules 10–14 of `docs/IMPLEMENTATION.md`. Commit one step per branch in sequence with its entry in `docs/IMPLEMENTED.md`. Publish and verify the working branches before full validation. “Publish” means push the working branches only. Keep one-time instructions in the relevant implementation step.
+- Leave local and remote `main` and existing tags unchanged during development. After full validation passes on the combined tip, follow rule 14 to fast-forward `main`, add the pending annotated step and version tags and push them without asking. A step counts as finished when its tagged commit is on local `main`. Never move or delete a tag.
 - Commit messages: imperative mood, e.g. "Add the lexer"
 - PRs: short description, link the issue (`Closes #123`), keep them small
 - No `.github/` directory and no GitHub Actions workflows: never add them. The checks run locally or on trusted validation workers
@@ -113,9 +113,9 @@ A mistake in a Varemara program (a syntax error, a type error) is not an error o
 - Follow the milestone order in `docs/IMPLEMENTATION.md` unless the owner gives a different order. Check the dependencies of a step before starting it. When resuming, read the step, its existing commits and its verification records.
 - Work on one implementation step at a time. When the spec leaves a design question open, record the question, your choice and its rationale in `docs/QUESTIONS.md` and continue under rule 9 of `docs/IMPLEMENTATION.md`. If the owner's answer changes the choice, implement it as a fix step.
 - Complete the step's checks, proof and `docs/IMPLEMENTED.md` entry before committing it. Report the step ID, check results, proof path and commit.
-- After reporting a finished step, start the next step in the same session without waiting for confirmation. Continue through the last step in `docs/IMPLEMENTATION.md` within the scope and priority the owner sets.
+- After reporting a developed step, start the next step in the same session without waiting for confirmation. Continue through the last step in `docs/IMPLEMENTATION.md` within the scope and priority the owner sets.
 - Fix failures in a separate `M<id> fix: <imperative summary>` commit with a failing regression test. Recompute the plan and repeat invalidated checks. Preserve the previous evidence. Never count a skip, cancelled job, stale record or partial shard as a passing case.
-- While checks run, work only in a separate worktree when the owner's order allows. Start the next eligible step from the published branch tip. Follow rule 14 to verify the remote branches, validate the exact commit, then merge and tag only after success. An explicit stop or narrower owner instruction takes precedence over continuing or publishing.
+- Start the next eligible step from the published branch tip without waiting for full validation or tags. While checks run, work only in a separate worktree when the owner’s order allows. An explicit stop or narrower owner instruction takes precedence over continuing or publishing.
 - When a request to publish to `main` is already satisfied, report it briefly and continue with the next step in scope.
 
 ## Don't
