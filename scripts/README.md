@@ -117,7 +117,7 @@ On an Apple silicon Mac with Xcode, run `scripts/xcframework.sh ./examples/appli
 
 ### C backend benchmarks
 
-Use `python3 -B scripts/bench_c.py --reference <compiler> [--candidate <compiler>] results.json` on a quiet machine with Clang and Python 3.11 or newer. The reference build and workloads are in [C performance](../docs/C-PERFORMANCE.md). Print an existing report with `python3 -B scripts/bench_c.py results.json`. Run the driver tests with `python3 -B scripts/bench_c_test.py`.
+Use `python3 -B scripts/bench_c.py --reference <compiler> [--candidate <compiler>] results.json` on a quiet machine with Clang and Python 3.11 or newer. The reference build and workloads are in [C performance](../docs/C-PERFORMANCE.md). Add `--with-lto` to compare the candidate's optional link-time optimization separately from ordinary releases. Use `--development` for development and uncached builds alone. Print an existing report with `python3 -B scripts/bench_c.py results.json`. Run the driver tests with `python3 -B scripts/bench_c_test.py`. With CMake, Clang and an LTO-capable linker, `python3 -B scripts/check_c_exports.py <compiler>` moves each release export before checking the fixed workloads.
   Use `--development` for the M69 comparison, which includes uncached builds and excludes optimized programs.
 
 ### Standalone C projects

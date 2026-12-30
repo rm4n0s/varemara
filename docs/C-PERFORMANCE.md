@@ -18,7 +18,7 @@ The runtime comparisons use four prebuilt release executables. These sort a mill
 
 Warm up once, then take at least seven samples. In comparisons the order of the two compilers alternates each round. The runs are serial to avoid competing for the same resources. Use the median and median absolute deviation (MAD). Investigate noisy measurements and repeat inconclusive comparisons before applying the proposed budgets in steps 69.5 and 70.4. Evaluate development, default release and optional LTO independently. Run the standalone CMake comparison once M68 supplies it.
 
-Clang's `CC_PRINT_PROC_STAT` records elapsed microseconds for compilation jobs and the link, excluding flag probes. The object column counts compilation jobs. The raw `driver_ms` includes the other driver work. Compilation totals can overlap on parallel builds. Wall time includes process startup and all stages. Peak memory is the maximum sampled sum of resident sizes of the command and its descendants. Sampling roughly every 25 ms can miss brief peaks and count shared pages more than once. Keep sampling enabled for both sides.
+Clang's `CC_PRINT_PROC_STAT` records process statistics in microseconds for compilation jobs and the link, excluding flag probes. The object column counts compilation jobs. The raw `driver_ms` includes the other driver work. Compilation totals can overlap on parallel builds. Wall time includes process startup and all stages. Peak memory is the maximum sampled sum of resident sizes of the command and its descendants. Sampling roughly every 25 ms can miss brief peaks and count shared pages more than once. Keep sampling enabled for both sides.
 
 ## Reference run
 
@@ -81,3 +81,23 @@ A second experiment tried `-fomit-frame-pointer` on generated, unprotected relea
 | maps | 327 | 160 | 444 | 78320 | 89.66 | 91.07 |
 | values | 609 | 268 | 655 | 287744 | 210.58 | 209.24 |
 | calls | 214 | 133 | 133 | 56352 | 57.62 | 57.81 |
+
+## Hosted releases in 0.22.0-alpha.1
+
+The [seven paired rounds](c-release-70.4.json) used the same pinned compiler, fixture digest and Apple Clang 21 for all comparisons on this 12-core, 24 GiB Mac. The candidate was built with `scripts/build.sh` on the M70.4 branch. Add `--with-lto` to the comparison command to include the optional mode. The [transcript](implemented-proofs/70.4-release.txt) includes MAD, size, sampled RSS, compiler identities, program checks and moved CMake exports. Each runtime ratio divides the candidate median by the corresponding reference median. Lower is faster.
+
+| Case | Reference ms | Default ms | Default ratio | ThinLTO ms | ThinLTO ratio | Maximum |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Service clean release | 863.44 | 784.65 | 90.87% | 920.01 | 106.55% | 110% |
+| HTTP clean release | 10639.55 | 4035.25 | 37.93% | 6379.00 | 59.96% | 110% |
+| Sort | 71.79 | 64.82 | 90.29% | 57.66 | 80.32% | 105% |
+| Map | 85.17 | 86.42 | 101.47% | 84.29 | 98.97% | 105% |
+| JSON | 202.75 | 216.88 | 106.97% | 207.76 | 102.47% | 105% |
+| Calls | 57.80 | 58.35 | 100.94% | 59.35 | 102.68% | 105% |
+| Runtime geometric mean | | | 99.73% | | 95.63% | 95% |
+
+Both clean release budgets passed. HTTP shrank from 5,204,960 bytes to 4,027,264 by default and 4,184,320 with ThinLTO. Maximum sampled RSS was 1,286 MiB by default and 1,214 MiB with ThinLTO. The compiler's job statistics in the compile and link columns can exceed the elapsed time for parallel work, particularly inside the ThinLTO linker. Use the driver's `link_wall_ms` for elapsed link time. HTTP's median was 139 ms by default and 2,915 ms with ThinLTO. All ratios use elapsed wall time.
+
+**Open release targets.** JSON exceeded the default per-workload limit. Both geometric means missed the target. ThinLTO remains optional, with its own costs and limitations. The moved CMake builds verify the same workloads separately and do not enter these ratios.
+
+**Development rerun.** The unchanged HTTP build passed again at 159 ms against a 676 ms limit. The unchanged service was 86.63 ms against 86.54 ms, within the measured variability but still above budget. HTTP body edits took 1,422 ms against 1,358 ms. Keep both of these targets open alongside tiny cold (186 vs 173 ms), service cold (680 vs 310 ms), service body (352 vs 171 ms) and HTTP cold (3,078 vs 2,423 ms). Earlier rounds remain available above. The per-file alpha default follows O59.

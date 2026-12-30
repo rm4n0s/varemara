@@ -2,6 +2,15 @@
 
 New product milestones use `vX.Y.Z-alpha.N` tags after quick checks and focused regressions. Alphas are experimental and await full validation. Plain version tags issued under [rule 14](IMPLEMENTATION.md#rules) require full validation on the tagged commit. Earlier tags retain their original status.
 
+## 0.22.0-alpha.1
+
+**Per-file C releases (M70) · experimental**
+
+- Hosted `-release` builds compile each selected source separately. Ordinary release units use `-O2`. Crypto and CPU detection retain their optimization limits.
+- Add `-lto` to `-release` for optional link-time optimization on supported hosted executables and shared libraries. Exports probe the compiler and linker at CMake configuration time. Apple targets use ThinLTO.
+- The [performance comparison](C-PERFORMANCE.md) reports the original budgets and the costs of both modes separately. Misses stay open under O59.
+- Native defaults are unchanged. Strict and checked builds, WebAssembly and freestanding targets still use the earlier path. Full validation and cross-platform qualification remain pending.
+
 ## 0.21.0-alpha.1
 
 **Incremental C builds (M69) · experimental**

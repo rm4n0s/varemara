@@ -2165,6 +2165,10 @@ On Linux x86-64 and macOS on Apple silicon, `build`, `run` and `test` write mach
 
 `-release` builds through C with the optimizer of gcc or clang: the program is several times as fast, and the build takes seconds. `-sanitize`, `-sanitize-threads`, `-cc`, `-strict-c` and `-backend c` go through C too. `-v` says which backend it was. A program does the same with both: the specification says what it does, and leaves to a C compiler nothing that it might do in its own way. [BENCHMARKS.md](BENCHMARKS.md) has the times.
 
+For a hosted C release, `varemara build -release .` optimizes each source separately. Use `varemara build -release -lto .` to let the optimizer see across files. The compiler tests your linker and compiler first. An exported project makes that check when you run CMake. Apple targets use ThinLTO. This option recompiles eligible files even on an unchanged build and can use more memory.
+
+Use LTO for executables and shared libraries. Leave it off for static libraries, strict or checked C, sanitizers and builds that need a stack report or a safety profile. CPU detection, crypto code, assembly and foreign inputs stay outside LTO.
+
 A repeat build can reuse a native executable. On macOS the program cache is in `~/Library/Caches/varemara`, and elsewhere in `~/.cache/varemara`. Set `XDG_CACHE_HOME` to put it in `$XDG_CACHE_HOME/varemara`. Run `varemara dev cache clean` to clear it.
 
 For an ordinary C build, try `varemara build -backend c -j 4 -timings -keep kept .`. Each selected source gets a C file. `-j` limits parallel compiler jobs, and `-timings` separates generation, lookup, compilation and linking. A file with no definitions remains readable in the tree and needs no object for a normal link. `-keep` is for inspecting the inputs. Use `transpile` for a project you can continue to build independently.

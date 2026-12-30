@@ -7774,3 +7774,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** 12 quick checks passed. Native, Clang and ThinLTO executions and focused race tests of release operations, readable names, flow, origins and traces passed. Three GNU GCC cases skipped on macOS. Full validation deferred under rule 14.
 - **Proof:** None. Profiling results in `docs/C-PERFORMANCE.md`.
 - **Deviations and follow-ups:** No new rewrite was justified. The LTO probe link is a separate job in the Apple compiler statistics, which step 70.4 must distinguish from the program link.
+
+## 70.4 Switch hosted release builds to per-source C
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-70.4-release
+- **Summary:** Select per-source compilation for ordinary hosted releases under O59, keeping LTO optional. Record paired timings, toolchain and resource costs for both modes. Update both tools and release notes for 0.22.0-alpha.1.
+- **Main files:** `internal/build/build.go`, `scripts/bench_c.py`, `scripts/check_c_exports.py`, commands, guides and `docs/c-release-70.4.json`.
+- **Tests:** Ten measurement tests cover missing samples, probe jobs and independent budgets. Check optimization and unique definitions, symbols and thread stacks. No ported tests.
+- **Checks:** 14 quick checks passed, two GNU GCC and three Linux-only skips. Focused race checks passed after correcting the test to distinguish the macOS dsymutil lookup from the program link. All paired outputs and 14 moved CMake projects passed. Full validation deferred under rule 14.
+- **Proof:** `docs/implemented-proofs/70.4-release.txt` generated and read.
+- **Deviations and follow-ups:** Both large release build times met target. Default JSON and both geometric means missed. Six development targets remain open on the rerun. See `docs/C-PERFORMANCE.md`. Strict and checked builds and non-hosted layouts follow in M71.

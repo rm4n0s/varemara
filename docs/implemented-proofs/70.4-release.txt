@@ -1,0 +1,150 @@
+== testdata/cperf/tiny/main.vare
+package main
+
+func main() {
+	println(42)
+}
+
+== testdata/cperf/tiny/release.sh
+#!/bin/sh
+set -eu
+"$VAREMARA" version
+go version
+clang --version
+cmake --version | head -1
+echo 'Apple silicon, 24 GiB RAM. Each job is budgeted 512 MiB or 1024 MiB with LTO.'
+echo 'Each measured build and each prebuilt runtime sample was checked against its expected output and exit status.'
+python3 -B scripts/bench_c.py docs/c-release-70.4.json
+echo 'Check aggregate copies, indirect calls and function addresses on the host.'
+timeout -k 5 120 go test -count=1 -run '^Test(ReleaseCalls|ReleaseResults)$' ./internal/build
+echo 'Repeat all seven programs from moved CMake exports using Clang. Check exit, stdout and stderr.'
+timeout -k 10 450 python3 -B scripts/check_c_exports.py "$VAREMARA"
+
+$ testdata/cperf/tiny/release.sh
+varemara 0.22.0-alpha.1
+backends and their targets:
+  native: linux/amd64, linux/arm64, android/arm64, darwin/arm64, windows/amd64, linux/riscv64, freestanding/amd64
+  c (through gcc or clang): darwin/arm64, freestanding/amd64
+go version go1.27.3 darwin/arm64
+Apple clang version 21.0.0 (clang-2100.5.3.3)
+Target: arm64-apple-darwin27.2.0
+Thread model: posix
+InstalledDir: /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin
+cmake version 4.5.2
+Apple silicon, 24 GiB RAM. Each job is budgeted 512 MiB or 1024 MiB with LTO.
+Each measured build and each prebuilt runtime sample was checked against its expected output and exit status.
+reference 9bf4b37f6671d3b10e4c3c75e8c31ad0aa7af55c
+host macOS-27.2-arm64-arm-64bit-Mach-O (12 CPUs)
+clang Apple clang version 21.0.0 (clang-2100.5.3.3)
+flags build -backend c -cc clang -no-debug -timings
+sources 78e3c4c7d07edf34c482a0568b3b8741a30abcd65be33f7bf7136ff8b4297a6d
+reference
+varemara 0.19.0-alpha.1
+commit: 9bf4b37f6671d3b10e4c3c75e8c31ad0aa7af55c (no changes)
+built with: go1.27.3 darwin/arm64, -trimpath, CGO_ENABLED=0
+this file: sha256 eade3f332226bf974c44c0b4284fd6de4b918e6eed95659be63eff50196373b9
+library: sha256 396bee7691ecbddb489c9a3480b39bf503c7d615906e9f3b506b8711f7b1c9e0 (std, inside the compiler)
+7 samples after warm-up, medians in ms, MAD of wall time
+case              wall     MAD   write  compile    link   objs  peak MiB   bytes
+tiny/cold         72.88    1.94     1.2     16.4    36.9      1      99.0    75424
+tiny/warm         74.35    1.60     1.2     17.7    37.6      1      99.9    75424
+tiny/release     161.37    2.20     1.1     81.1    36.7      1     122.2    77040
+service/cold     344.10    2.72    10.5    160.2    36.4      2     224.5   420368
+service/warm     346.15    8.53    10.7    159.8    39.1      2     220.7   420368
+service/body     341.06    5.01    10.3    159.3    39.5      2     224.0   420368
+service/type     340.86    2.67    10.1    158.7    37.1      2     220.1   420368
+service/release  863.44    5.13    10.3    659.2    38.4      2     265.4   312160
+http/cold       2692.37   14.76   223.4   1854.8    77.6      2     827.9  6641776
+http/warm       2703.88   11.37   222.8   1858.6    75.8      2     831.7  6641776
+http/body       2715.13    5.25   222.3   1867.6    76.6      2     844.5  6641728
+http/type       2698.61   11.85   222.0   1856.2    77.3      2     840.9  6641776
+http/release    10639.55   20.80   260.4   9676.0    78.5      3    1169.0  5204960
+run/ints          71.79    2.14
+run/maps          85.17    1.02
+run/values       202.75    0.54
+run/calls         57.80    0.27
+candidate
+varemara 0.22.0-alpha.1
+commit: 6d9b4d78d9b03c05163216182a53bc24512b44a1 (with changes)
+built with: go1.27.3 darwin/arm64, -trimpath, CGO_ENABLED=0
+this file: sha256 bb83092356138e235c097045258645dda9823c52efd9c0435a997fdbcdd41e12
+library: sha256 315e390c0a29ea82a6d59a9c8b1a168f8e37800ede9e4f9d77d060c87a16ea10 (std, inside the compiler)
+7 samples after warm-up, medians in ms, MAD of wall time
+case              wall     MAD   write  compile    link   objs  peak MiB   bytes
+tiny/cold        186.00    3.66    11.9    210.0    37.1     20     292.8    74880
+tiny/warm         59.37    0.45     0.0      0.0    39.9      0      55.7    74880
+tiny/release     201.65    2.01    12.5    277.7    39.2     20     204.5    56096
+service/cold     679.86    5.41    64.2   1242.3    50.5     88     441.5   412832
+service/warm      86.63    1.87     0.0      0.0    43.7      0      85.4   412832
+service/body     351.92    5.19    64.3      9.4    49.7      1     172.8   412832
+service/type     361.18    5.99    65.7     32.9    47.6      3     173.0   412832
+service/release  784.65    8.72    65.2   1960.4    47.0     88     603.0   252304
+http/cold       3078.28   23.70   324.7   9019.7   129.9    439    1030.2  6415840
+http/warm        159.21    1.35     0.0      0.0   131.3      0     151.4  6415840
+http/body       1421.51   14.72   320.4    155.7   129.3      3     684.5  6415808
+http/type       1392.30    7.85   320.5    155.7   129.1      3     695.7  6415840
+http/release    4035.25   11.44   326.3  18087.3   122.0    439    1256.8  4027264
+run/ints          64.82    0.45
+run/maps          86.42    1.37
+run/values       216.88    2.84
+run/calls         58.35    0.16
+lto
+varemara 0.22.0-alpha.1
+commit: 6d9b4d78d9b03c05163216182a53bc24512b44a1 (with changes)
+built with: go1.27.3 darwin/arm64, -trimpath, CGO_ENABLED=0
+this file: sha256 bb83092356138e235c097045258645dda9823c52efd9c0435a997fdbcdd41e12
+library: sha256 315e390c0a29ea82a6d59a9c8b1a168f8e37800ede9e4f9d77d060c87a16ea10 (std, inside the compiler)
+7 samples after warm-up, medians in ms, MAD of wall time
+case              wall     MAD   write  compile    link   objs  peak MiB   bytes
+tiny/release     357.47    2.27    14.8    229.6   377.9     20     202.8    86720
+service/release  920.01    4.73    68.8   1496.2  1648.8     88     502.1   283168
+http/release    6379.00   23.64   337.5  14250.1 26696.9    439    1169.8  4184320
+run/ints          57.66    1.37
+run/maps          84.29    1.13
+run/values       207.76    1.63
+run/calls         59.35    0.75
+Development targets (candidate / reference)
+tiny/cold         186.00 ms  limit   172.88 ms  255.2%  MISS
+service/cold      679.86 ms  limit   309.69 ms  197.6%  MISS
+service/warm       86.63 ms  limit    86.54 ms   25.0%  MISS
+service/body      351.92 ms  limit   170.53 ms  103.2%  MISS
+http/cold        3078.28 ms  limit  2423.13 ms  114.3%  MISS
+http/warm         159.21 ms  limit   675.97 ms    5.9%  PASS
+http/body        1421.51 ms  limit  1357.57 ms   52.4%  MISS
+Maximum sampled development RSS 1148.1 MiB
+Release ratios against reference for candidate -release
+run/ints          90.29%  limit 105.00%  PASS
+run/maps         101.47%  limit 105.00%  PASS
+run/values       106.97%  limit 105.00%  MISS
+run/calls        100.94%  limit 105.00%  PASS
+service/release   90.87%  limit 110.00%  PASS
+http/release      37.93%  limit 110.00%  PASS
+run/geomean       99.73%  limit  95.00%  MISS
+Maximum sampled release RSS 1285.7 MiB
+Release ratios against reference for lto -release -lto
+run/ints          80.32%  limit 105.00%  PASS
+run/maps          98.97%  limit 105.00%  PASS
+run/values       102.47%  limit 105.00%  PASS
+run/calls        102.68%  limit 105.00%  PASS
+service/release  106.55%  limit 110.00%  PASS
+http/release      59.96%  limit 110.00%  PASS
+run/geomean       95.63%  limit  95.00%  MISS
+Maximum sampled release RSS 1213.7 MiB
+Check aggregate copies, indirect calls and function addresses on the host.
+ok  	github.com/rm4n0s/varemara/internal/build	8.728s
+Repeat all seven programs from moved CMake exports using Clang. Check exit, stdout and stderr.
+-release testdata/cperf/tiny OK 56104 bytes
+-release examples/service OK 252312 bytes
+-release examples/http OK 4027288 bytes
+-release testdata/bench/ints OK 77800 bytes median 62.74 ms MAD 0.33 ms
+-release testdata/bench/maps OK 78344 bytes median 90.82 ms MAD 1.10 ms
+-release testdata/bench/values OK 271256 bytes median 216.18 ms MAD 0.56 ms
+-release testdata/cperf/calls OK 56360 bytes median 58.50 ms MAD 0.55 ms
+-release -lto testdata/cperf/tiny OK 86728 bytes
+-release -lto examples/service OK 283176 bytes
+-release -lto examples/http OK 4184328 bytes
+-release -lto testdata/bench/ints OK 106696 bytes median 53.76 ms MAD 0.28 ms
+-release -lto testdata/bench/maps OK 106280 bytes median 85.79 ms MAD 0.51 ms
+-release -lto testdata/bench/values OK 299464 bytes median 207.23 ms MAD 1.61 ms
+-release -lto testdata/cperf/calls OK 86776 bytes median 58.32 ms MAD 0.31 ms
+exit code 0

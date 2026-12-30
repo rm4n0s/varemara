@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 import csv
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import platform
@@ -51,7 +52,7 @@ def read_stats(timing, records):
         raise ValueError(f"incomplete compiler timings: {timing}")
     compiles, links = [], []
     for tool, dest, elapsed, cpu, rss in csv.reader(records):
-        if dest == "-":  # option probe
+        if dest in ("-", "probe.o", "caller.o", "probe"):  # option or LTO probe
             continue
         if tool not in ("clang", "ld") or int(elapsed) < 0:
             raise ValueError(f"unexpected Clang job: {tool} {elapsed}")
@@ -88,7 +89,7 @@ def family_rss(root, rows):
     return total
 
 
-def measure_build(compiler, source, work, release, uncached=False):
+def measure_build(compiler, source, work, release, uncached=False, lto=False):
     stats = work / "clang.csv"
     exe = work / "app"
     stats.unlink(missing_ok=True)
@@ -99,6 +100,8 @@ def measure_build(compiler, source, work, release, uncached=False):
         args.append("-no-cache")
     if release:
         args.append("-release")
+    if lto:
+        args.append("-lto")
     args.extend(["-o", exe, source])
     with tempfile.TemporaryFile(dir=work) as log:
         # Sample in parallel so the final ps/wait interval is not billed to the build.
@@ -186,14 +189,14 @@ def reset_cache(work):
     cache.mkdir()
 
 
-def sample(compiler, root, development=False):
+def sample(compiler, root, development=False, lto=False):
     rows = {}
     for app in APPS:
         path = Path(app)
         with tempfile.TemporaryDirectory(dir=root) as folder:
             work = Path(folder).resolve()
             source = work / path.name
-            for case in cases(path.name, development):
+            for case in (("release",) if lto else cases(path.name, development)):
                 if case in ("cold", "release"):
                     reset_cache(work)
                 if case == "type":
@@ -203,7 +206,7 @@ def sample(compiler, root, development=False):
                     run(work / "app", *expected)
                 if case != "warm":
                     expected = prepare(path, source, case)
-                row = measure_build(compiler, source, work, case == "release", case == "uncached")
+                row = measure_build(compiler, source, work, case == "release", case == "uncached", lto)
                 run(work / "app", *expected)
                 rows[path.name + "/" + case] = row
     return rows
@@ -230,6 +233,33 @@ def development_report(samples):
     return decisions
 
 
+def release_report(samples, mode):
+    """Treat every threshold independently, including worst-case runtime."""
+    ref, new = samples["reference"], samples[mode]
+    if len(ref) < 7 or len(ref) != len(new):
+        raise ValueError("need at least seven complete pairs")
+    decisions = {}
+    ratios = []
+
+    def compare(key, ratio, limit):
+        decisions[key] = ratio <= limit
+        print(f"{key:16} {ratio:7.2%}  limit {limit:7.2%}  "
+              f"{'PASS' if decisions[key] else 'MISS'}")
+
+    for key in ["run/" + Path(p).name for p, _ in WORK] + ["service/release", "http/release"]:
+        times = [[row.get(key, {}).get("wall_ms", 0) for row in group] for group in (ref, new)]
+        if any(not math.isfinite(t) or t <= 0 for group in times for t in group):
+            raise ValueError(f"missing or invalid measurement for {key}")
+        ratio = statistics.median(times[1]) / statistics.median(times[0])
+        if key.startswith("run/"):
+            ratios.append(ratio)
+            compare(key, ratio, 1.05)
+        else:
+            compare(key, ratio, 1.10)
+    compare("run/geomean", math.prod(ratios) ** (1 / len(ratios)), .95)
+    return decisions
+
+
 def summary(data):
     if data["sources"] != source_digest():
         raise ValueError("fixture digest differs from the measured input")
@@ -245,6 +275,8 @@ def summary(data):
             raise ValueError("at least seven samples required")
         dev = data.get("development", False)
         expected = {Path(p).name + "/" + c for p in APPS for c in cases(Path(p).name, dev)}
+        if name == "lto":
+            expected = {Path(p).name + "/release" for p in APPS}
         if not dev:
             expected.update("run/" + Path(p).name for p, _ in WORK)
         if any(set(sample) != expected for sample in samples):
@@ -263,12 +295,21 @@ def summary(data):
                     ("write_ms", "compile_ms", "link_ms", "objects", "peak_kib", "size")]
                 row += f" {write:7.1f} {compile_ms:8.1f} {link:7.1f} {count:6g} {peak/1024:9.1f} {size:8.0f}"
             print(row)
-    if data.get("development") and "candidate" in data["samples"]:
+    if "candidate" in data["samples"]:
         print("Development targets (candidate / reference)")
         development_report(data["samples"])
         peak = max(row["peak_kib"] for sample in data["samples"]["candidate"]
-                   for row in sample.values())
-        print(f"Maximum sampled candidate RSS {peak / 1024:.1f} MiB")
+                   for case, row in sample.items() if not case.endswith("/release") and not case.startswith("run/"))
+        print(f"Maximum sampled development RSS {peak / 1024:.1f} MiB")
+
+        if not data.get("development"):
+            for name in ("candidate", "lto"):
+                if name in data["samples"]:
+                    print("Release ratios against reference for", name, "-release -lto" if name == "lto" else "-release")
+                    release_report(data["samples"], name)
+                    peak = max(row["peak_kib"] for sample in data["samples"][name]
+                               for key, row in sample.items() if key.endswith("/release"))
+                    print(f"Maximum sampled release RSS {peak / 1024:.1f} MiB")
 
 
 def collect(compilers, count, raw, development=False):
@@ -288,7 +329,9 @@ def collect(compilers, count, raw, development=False):
                 continue
             for folder, want in WORK:
                 output = root / (name + "-" + Path(folder).name)
-                command(compiler, *FLAGS, "-no-cache", "-release", "-o", output, folder)
+                extra = ["-lto"] if name == "lto" else []
+                command(compiler, *FLAGS, "-no-cache", "-release", *extra, "-o", output, folder)
+                run(output, b"", (want + "\n").encode())
                 binaries[name].append((output, (want + "\n").encode()))
         for i in range(count + 1):
             order = list(compilers)
@@ -296,7 +339,7 @@ def collect(compilers, count, raw, development=False):
                 order.reverse()
             for name in order:
                 print("warm-up" if not i else f"round {i}/{count}", name, flush=True)
-                rows = sample(compilers[name], root, development)
+                rows = sample(compilers[name], root, development, name == "lto")
                 for (folder, _), (exe, want) in zip(() if development else WORK, binaries[name], strict=True):
                     rows["run/" + Path(folder).name] = dict(wall_ms=run(exe, b"", want))
                 if i:
@@ -314,9 +357,12 @@ def main():
     parser.add_argument("--reference", type=Path)
     parser.add_argument("--candidate", type=Path)
     parser.add_argument("--development", action="store_true", help="measure development cases including -no-cache")
+    parser.add_argument("--with-lto", action="store_true", help="also measure candidate -release -lto")
     parser.add_argument("--runs", type=int, default=7)
     parser.add_argument("raw", type=Path)
     args = parser.parse_args()
+    if args.with_lto and (args.development or not args.candidate):
+        parser.error("--with-lto requires a release comparison with --candidate")
     if not args.reference:
         if args.candidate:
             parser.error("--candidate requires --reference")
@@ -327,6 +373,8 @@ def main():
     compilers = {"reference": args.reference.resolve()}
     if args.candidate:
         compilers["candidate"] = args.candidate.resolve()
+    if args.with_lto:
+        compilers["lto"] = compilers["candidate"]
     collect(compilers, args.runs, args.raw, args.development)
 
 

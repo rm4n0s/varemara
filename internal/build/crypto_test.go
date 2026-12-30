@@ -83,10 +83,8 @@ func compiles(list []string, file string) string {
 	return ""
 }
 
-// TestCryptoFlags looks at the commands that a program with packages of
-// std/crypto is built with: in a release their functions are a file of their
-// own, which is compiled with -O1 and without the passes that write vectors
-// (SPEC §16.5). In every other build they stand with the rest.
+// TestCryptoFlags checks the policy on every crypto job, the actual link
+// and the unique definitions and shared declarations in the retained tree.
 func TestCryptoFlags(t *testing.T) {
 	for _, cc := range []string{"gcc", "clang"} {
 		t.Run(cc, func(t *testing.T) {
@@ -115,59 +113,94 @@ func TestCryptoFlags(t *testing.T) {
 			}
 
 			list := build(Options{Release: true, Keep: keep})
-			rest, crypto := strings.Fields(compiles(list, "program.c")), strings.Fields(compiles(list, "crypto.c"))
-			if !slices.Contains(rest, "-O2") || !slices.ContainsFunc(rest, func(s string) bool { return filepath.Base(s) == "crypto.o" }) {
+			rest := strings.Fields(compiles(list, "main.c"))
+			if !slices.Contains(rest, "-O2") || !slices.Contains(rest, "./main/main.c") {
 				t.Errorf("the program is built with %q", rest)
 			}
-			for _, want := range []string{"-O1", "-fno-tree-vectorize", "-fno-tree-slp-vectorize", "-c"} {
-				if !slices.Contains(crypto, want) {
-					t.Errorf("crypto.c is built without %s: %q", want, crypto)
-				}
-			}
-			if slices.Contains(crypto, "-O2") {
-				t.Errorf("crypto.c is built with -O2: %q", crypto)
-			}
-
-			// Each function is in one of the two files, and the small ones
-			// of math/bits in both.
-			text := map[string]string{}
-			for _, name := range []string{"program.c", "crypto.c"} {
-				code, err := os.ReadFile(filepath.Join(keep, name))
-				if err != nil {
-					t.Fatal(err)
-				}
-				text[name] = string(lineDirectives.ReplaceAll(code, nil))
+			checkCryptoJobs(t, list, true, true)
+			files := keptProject(t, keep)
+			if files["program.c"] != nil || files["crypto.c"] != nil {
+				t.Error("unexpected combined unit")
 			}
 			const compare = "int64_t crypto__subtle_ConstantTimeCompare(vr_ctx *ctx, vr_slice x, vr_slice y)"
 			const length = "int64_t math__bits_Len32(vr_ctx *ctx, uint32_t x)"
 			for _, tt := range []struct {
 				file, part string
-				want       bool
 			}{
-				{"program.c", compare + ";\n", true},
-				{"program.c", compare + " {\n", false},
-				{"program.c", "int main(", true},
-				{"program.c", "\n" + length + " {\n", true},
-				{"crypto.c", compare + " {\n", true},
-				{"crypto.c", "int main(", false},
-				{"crypto.c", "main_main(vr_ctx *ctx) {\n", false},
-				{"crypto.c", "static inline " + length + " {\n", true},
+				{"std/crypto/subtle/constant_time.c", compare + " {"},
+				{"std/math/bits/bits.c", length + " {"},
+				{"support/entry.c", "int main("},
+				{"main/main.c", "main_main(vr_ctx *ctx) {"},
 			} {
-				if got := strings.Contains(text[tt.file], tt.part); got != tt.want {
-					t.Errorf("%s has %q: %v, want %v", tt.file, tt.part, got, tt.want)
+				occurrences := 0
+				for path, code := range files {
+					n := strings.Count(string(lineDirectives.ReplaceAll(code, nil)), tt.part)
+					if n != 0 && path != tt.file {
+						t.Errorf("%s unexpectedly defines %s", path, tt.part)
+					}
+					occurrences += n
+				}
+				if occurrences != 1 {
+					t.Errorf("%s: got %d definitions of %s", tt.file, occurrences, tt.part)
 				}
 			}
-
+			if !strings.Contains(string(files["std/crypto/subtle/subtle.h"]), compare+";") {
+				t.Errorf("missing shared declaration of %s", compare)
+			}
+			// The Len32 calls lower to intrinsics. No other unit needs
+			// the address of the source function in this fixture.
+			if !strings.Contains(string(files["std/math/bits/bits.c"]), "static "+length+";") {
+				t.Errorf("missing file-local declaration of %s", length)
+			}
 			for _, opts := range []Options{{}, {Sanitize: true}} {
-				if line := compiles(build(opts), "crypto.c"); line != "" {
-					t.Errorf("%+v: a build that is no release has the file crypto.c: %s", opts, line)
-				}
+				checkCryptoJobs(t, build(opts), true, false)
 			}
 			write(t, dir, "main.vare", "package main\n\nfunc main() {}\n")
-			if line := compiles(build(Options{Release: true}), "crypto.c"); line != "" {
-				t.Errorf("a program without std/crypto has the file crypto.c: %s", line)
-			}
+			checkCryptoJobs(t, build(Options{Release: true}), false, true)
 		})
+	}
+}
+
+func checkCryptoJobs(t *testing.T, list []string, want, release bool) {
+	t.Helper()
+	// Sanitized builds on macOS ask for dsymutil after linking.
+	var link string
+	for _, line := range list {
+		if strings.Contains(line, "/objects/main/main.c.o") && !slices.Contains(strings.Fields(line), "-c") {
+			if link != "" {
+				t.Fatal("multiple program links")
+			}
+			link = line
+		}
+	}
+	if link == "" {
+		t.Fatal("missing program link")
+	}
+	count := 0
+	for _, line := range list {
+		flags := strings.Fields(line)
+		if !slices.Contains(flags, "-c") {
+			continue
+		}
+		file := flags[len(flags)-1]
+		if !strings.HasPrefix(file, "./std/crypto/") {
+			continue
+		}
+		count++
+		if !strings.Contains(link, "/objects/"+strings.TrimPrefix(file, "./")+".o") {
+			t.Errorf("missing object for %s", file)
+		}
+		for _, flag := range []string{"-fno-tree-vectorize", "-fno-tree-slp-vectorize", "-fno-lto"} {
+			if slices.Contains(flags, flag) != release {
+				t.Errorf("%s release=%v flag %s", file, release, flag)
+			}
+		}
+		if release && (!slices.Contains(flags, "-O1") || slices.Contains(flags, "-O2")) {
+			t.Errorf("incorrect release optimization %s", line)
+		}
+	}
+	if (count > 0) != want {
+		t.Errorf("%d crypto units, want crypto=%v", count, want)
 	}
 }
 

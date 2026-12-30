@@ -93,6 +93,47 @@ class BenchmarkTests(unittest.TestCase):
                 self.assertTrue(actual["tiny/cold"])
                 self.assertEqual(actual["service/warm"], value == 250)
 
+    def test_probe_jobs(self):
+        timing = ("write C  1.0 ms\nlookup C  2.0 ms\ncompile C  3.0 ms\nlink  4.0 ms\n"
+                  "C units 1 hits 0 misses 1\ntotal  10.0 ms\n")
+        records = ['"clang","probe.o",145,21,80', '"clang","caller.o",140,14,90',
+                   '"ld","probe",105,3,200', '"clang","./main/probe.o",3000,90,600',
+                   '"ld","app",4000,200,700']
+        result = bench.read_stats(timing, records)
+        self.assertEqual((result["objects"], result["compile_ms"], result["link_ms"]), (1, 3, 4))
+        with self.assertRaises(ValueError):
+            bench.read_stats(timing, records[:-1])
+
+    def test_release(self):
+        keys = ["run/" + Path(p).name for p, _ in bench.WORK] + ["service/release", "http/release"]
+
+        def rounds(base):
+            return [{key: {"wall_ms": base} for key in keys} for _ in range(7)]
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            samples = dict(reference=rounds(1000), candidate=rounds(950), lto=rounds(850))
+            self.assertTrue(all(bench.release_report(samples, "candidate").values()))
+            samples["candidate"] = rounds(955)
+            self.assertFalse(bench.release_report(samples, "candidate")["run/geomean"])
+            samples["candidate"] = rounds(800)
+            for row in samples["candidate"]:
+                row["http/release"]["wall_ms"] = 1101
+                row["service/release"]["wall_ms"] = 1100
+                row["run/calls"]["wall_ms"] = 1051
+            results = bench.release_report(samples, "candidate")
+            self.assertEqual({k for k, v in results.items() if not v}, {"http/release", "run/calls"})
+            self.assertTrue(all(bench.release_report(samples, "lto").values()))
+            for bad in [0, -1, float("nan"), float("inf")]:
+                samples["candidate"][0]["run/ints"]["wall_ms"] = bad
+                with self.assertRaises(ValueError):
+                    bench.release_report(samples, "candidate")
+            del samples["candidate"][0]["run/ints"]
+            with self.assertRaises(ValueError):
+                bench.release_report(samples, "candidate")
+            samples["candidate"] = rounds(800)[:-1]
+            with self.assertRaises(ValueError):
+                bench.release_report(samples, "candidate")
+
     def test_partial(self):
         for samples in ([], [{}] * 7):
             with self.subTest(samples=samples), contextlib.redirect_stdout(io.StringIO()), self.assertRaises(ValueError):

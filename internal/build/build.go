@@ -192,7 +192,7 @@ func Build(opts Options) (*Result, error) {
 	if err := opts.checkLTO(target); err != nil {
 		return res, err
 	}
-	if !isNative && opts.units == nil && opts.project == nil && !opts.Checked && !opts.StrictC && (!opts.Release || opts.LTO) && !target.isWasm() && opts.Target != TargetFreestanding {
+	if !isNative && opts.units == nil && opts.project == nil && !opts.Checked && !opts.StrictC && !target.isWasm() && opts.Target != TargetFreestanding {
 		opts.units = &cDriver{}
 	}
 	if target.ios() && opts.Lib == LibShared {
