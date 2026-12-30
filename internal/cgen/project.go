@@ -119,8 +119,12 @@ func Plan(prog *lower.Program, units []Unit, positions map[*lower.Global]source.
 	g := p.g
 	g.project = p
 	g.collect()
+	if g.readable() {
+		p.placeLiterals()
+	}
 	g.namesOf(opts.Names)
 	for _, d := range defs {
+		d.file = p.owners[d.symbol]
 		for _, ref := range g.names[d.symbol] {
 			switch ref.(type) {
 			case readGlobal:

@@ -650,6 +650,11 @@ func Build(opts Options) (*Result, error) {
 			return res, err
 		}
 	}
+	if opts.units != nil {
+		// The driver resolves implicit libraries, SDK stubs and linker
+		// scripts. Always link the actual ordered inputs, even on all hits.
+		opts.Timings.start(StageLink)
+	}
 	var symbols macSymbols
 	var beside []besideFile
 	defer func() {

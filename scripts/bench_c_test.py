@@ -21,6 +21,17 @@ class BenchmarkTests(unittest.TestCase):
             with self.subTest(text=text, jobs=jobs), self.assertRaises(ValueError):
                 bench.read_stats(text, jobs)
 
+    def test_warm(self):
+        timing = ("write C  1.0 ms\nlookup C  2.0 ms\ncompile C  0.0 ms\nlink  4.0 ms\n"
+                  "C units 40 hits 40 misses 0\ntotal  7.0 ms\n")
+        records = ['"clang","-",400,230,1200', '"ld","app",3000,1350,700']
+        self.assertEqual(bench.read_stats(timing, records), dict(
+            write_ms=1, lookup_ms=2, driver_ms=0, link_wall_ms=4,
+            compile_ms=0, link_ms=3, objects=0, hits=40, units=40))
+        for bad in ["hits 39 misses 0", "hits 39 misses 1"]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                bench.read_stats(timing.replace("hits 40 misses 0", bad), records)
+
     def test_family(self):
         rows = [b"6 1 800", b"4 2 80", b"7 4 120", b"2 1 10", b"8 2 20"]
         for pid, total in [(2, 230), (4, 200), (7, 120), (99, 0)]:

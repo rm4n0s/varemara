@@ -56,6 +56,17 @@ def read_stats(timing, records):
         if tool not in ("clang", "ld") or int(elapsed) < 0:
             raise ValueError(f"unexpected Clang job: {tool} {elapsed}")
         (links if tool == "ld" else compiles).append(int(elapsed) / 1000)
+    counts = re.search(r"^C units (\d+) hits (\d+) misses (\d+)$", timing, re.M)
+    if counts:
+        units, hits, misses = map(int, counts.groups())
+        if units != hits + misses or len(compiles) != misses or len(links) != 1:
+            raise ValueError(f"inconsistent compilation jobs: {counts[0]}, {len(compiles)} jobs")
+        if not {"lookup C", "link"} <= stages.keys():
+            raise ValueError("missing lookup or link wall time")
+        return dict(write_ms=stages["write C"], lookup_ms=stages["lookup C"],
+                    driver_ms=stages["compile C"], link_wall_ms=stages["link"],
+                    units=units, hits=hits, objects=misses,
+                    compile_ms=round(sum(compiles), 3), link_ms=links[0])
     if not compiles or len(links) != 1:
         raise ValueError("expected compilation jobs and one link")
     return dict(write_ms=stages["write C"], driver_ms=stages["compile C"],

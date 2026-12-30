@@ -139,7 +139,7 @@ func (d *cDriver) compile(res *Result, profile bool) ([]string, []string, bool, 
 	if err := d.stage(); err != nil {
 		return nil, nil, false, err
 	}
-	d.opts.Timings.start(StageCompileC)
+	d.opts.Timings.start(StageLookupC)
 	jobs, flags, err := d.jobs(profile)
 	if err != nil {
 		return nil, nil, false, err
@@ -151,7 +151,14 @@ func (d *cDriver) compile(res *Result, profile bool) ([]string, []string, bool, 
 			return nil, nil, false, err
 		}
 		cache.prepare(&jobs[i])
+		if t := d.opts.Timings; t != nil {
+			t.units++
+			if jobs[i].hit {
+				t.hits++
+			}
+		}
 	}
+	d.opts.Timings.start(StageCompileC)
 	// Diagnose a bad header at its original directive before building the
 	// program. Both the line map and the adapter came from the same emission.
 	for _, j := range jobs {

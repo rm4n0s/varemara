@@ -84,8 +84,9 @@ func TestCProjectInputs(t *testing.T) {
 						t.Error("missing", file)
 					}
 				}
-				if !strings.Contains(tree.files["support/metadata.c"], "embedded-value") {
-					t.Error("missing data")
+				if strings.Count(tree.files["deps/example.org/dep/local/value.c"], "embedded-value") != 1 ||
+					strings.Contains(tree.files["support/metadata.c"], "embedded-value") {
+					t.Error("the private literal must occur only in its owning dependency")
 				}
 			case "assembly":
 				if !strings.Contains(tree.files["assembly/main/count_"+runtime.GOARCH+".s"], "count_calls:") {

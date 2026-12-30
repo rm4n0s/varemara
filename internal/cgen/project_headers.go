@@ -81,15 +81,15 @@ func (h *projectHeader) dependencies(g *generator, t lower.Type) {
 	}
 }
 
-func (h *projectHeader) signature(g *generator, s any) {
+func (h *projectHeader) signature(g *generator, s any, full bool) {
 	switch x := s.(type) {
 	case *lower.Func:
-		h.need(g, x.Result, true)
+		h.need(g, x.Result, full)
 		for _, param := range x.Params {
-			h.need(g, param.Type, true)
+			h.need(g, param.Type, full)
 		}
 	case *lower.Global:
-		h.need(g, x.Type, true)
+		h.need(g, x.Type, full)
 	}
 }
 
@@ -135,6 +135,7 @@ func (p *Project) Headers() map[string]string {
 		for ref := range p.uses[u.Path] {
 			if owner := p.owners[ref]; owner != "" && owner != u.Path && !strings.HasPrefix(owner, "support/") {
 				h.include[packageHeader(owner)] = true
+				h.signature(g, ref, true)
 			}
 		}
 	}
@@ -144,7 +145,7 @@ func (p *Project) Headers() map[string]string {
 		file := p.owners[sym]
 		if file != "" {
 			local := get(privateHeader(file))
-			local.signature(g, sym)
+			local.signature(g, sym, true)
 			if f, ok := sym.(*lower.Func); ok {
 				for _, v := range f.Locals {
 					local.need(g, v.Type, true)
@@ -156,8 +157,10 @@ func (p *Project) Headers() map[string]string {
 			if !strings.HasPrefix(file, "support/") {
 				name := packageHeader(file)
 				local.include[name] = true
+				// C permits incomplete aggregate types in prototypes.
+				// Only actual users and definitions need the layout.
 				h := get(name)
-				h.signature(g, sym)
+				h.signature(g, sym, false)
 				h.declarations = append(h.declarations, sym)
 				return
 			}
@@ -167,7 +170,7 @@ func (p *Project) Headers() map[string]string {
 				continue
 			}
 			h := get(privateHeader(user))
-			h.signature(g, sym)
+			h.signature(g, sym, true)
 			h.declarations = append(h.declarations, sym)
 		}
 	}

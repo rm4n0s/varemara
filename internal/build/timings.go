@@ -16,19 +16,21 @@ const (
 	StageRoutes   = "routes"    // the call graph, and the check of the route literals
 	StageLower    = "lower"     // the lowered form
 	StageGenerate = "generate"  // native: the code of the functions, written side by side
-	StageLink     = "link"      // native: the sections, and the addresses in them
+	StageLink     = "link"      // native layout or final C link
 	StageWrite    = "write"     // native: the executable, and the entry of the cache
 	StageWriteC   = "write C"   // C: the text of the program
 	StageValidate = "validate"  // -checked: the validator
+	StageLookupC  = "lookup C"  // C: dependency checks and object lookup
 	StageCompileC = "compile C" // C: the C compiler
 )
 
 // Timings measures the stages of a build (-timings). A nil Timings measures
 // nothing.
 type Timings struct {
-	stages  []Stage
-	current int // the stage that runs: an index of stages, or -1
-	since   time.Time
+	units, hits int
+	stages      []Stage
+	current     int // the stage that runs: an index of stages, or -1
+	since       time.Time
 }
 
 // A Stage is the time that a build spent in one stage.
@@ -77,6 +79,11 @@ func (t *Timings) Print(w io.Writer) error {
 	for _, s := range append(t.stages[:len(t.stages):len(t.stages)], Stage{Name: "total"}) {
 		total += s.Time
 		if s.Name == "total" {
+			if t.units > 0 {
+				if _, err := fmt.Fprintf(w, "C units %d hits %d misses %d\n", t.units, t.hits, t.units-t.hits); err != nil {
+					return errors.NewErr(TagTimingsWriteFailed, err)
+				}
+			}
 			s.Time = total
 		}
 		if _, err := fmt.Fprintf(w, "%-10s %9.1f ms\n", s.Name, float64(s.Time.Microseconds())/1000); err != nil {

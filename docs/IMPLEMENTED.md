@@ -7719,3 +7719,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** 12 quick checks plus focused race tests passed without reported omissions. Apple Clang on arm64. Full validation deferred under rule 14.
 - **Proof:** None.
 - **Deviations and follow-ups:** Checked builds, manifests and assembly bypass this cache. Unverified inputs recompile. Cross-toolchain testing remains pending.
+
+## 69.4 Limit invalidation and expose build costs
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-69.4-incremental
+- **Summary:** Assign private literals to their users, stabilize generated type and data names and limit complete layouts to their consumers. Report object counts, cache hits, misses and separate wall times.
+- **Main files:** `internal/cgen/project_constants.go`, `project_headers.go`, `internal/build/{cdriver,timings,incremental_test}.go`, `scripts/bench_c.py` and `docs/C-PERFORMANCE.md`.
+- **Tests:** Zero warm compilations, one after a private literal edit and two for a changed layout. Compare executions with clean builds, source addition and deletion, new output and separate applications. Check an interned reflection field and local header with shared bytes. No ported tests.
+- **Checks:** Focused race tests of projects, headers, incremental builds, cache and requirements, seven Python cases and 13 quick checks passed. Eight inapplicable void result cases skipped. Updated the private dependency literal location assertion after the first focused run and repeated the checks.
+- **Proof:** None.
+- **Deviations and follow-ups:** Question 2507. Resolve ordered inputs at every link because implicit SDK and linker inputs are unverified. No executable reuse. Full validation deferred under rule 14.

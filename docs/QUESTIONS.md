@@ -9277,3 +9277,9 @@ Use an unsigned simulator build of a temporary project with its own bundle ident
 **Chosen meanwhile** Plan one compiler per 512 MiB after reserving a quarter of host memory for other work. Cap the count by `GOMAXPROCS`, `-j` and any parent `VAREMARA_C_JOBS` and `VAREMARA_C_MEMORY_MB` allowances. Fall back to a single compiler on hosts without a memory probe. Give each validation worker one nested C job. Divide a command's budget among its concurrently tested packages. This is a scheduling estimate. It imposes no hard allocation limit.
 
 **If changed** Adjust the measured allowance and repeat the peak-memory and timing comparisons of M69 and M70.
+
+## 2507. When can the C driver reuse a link? (2026-12-30, step 69.4)
+
+**Chosen meanwhile** Reuse verified objects and always invoke the linker with the current ordered objects, libraries and flags, even on an all-hit build. The compiler driver and linker can select implicit libraries, SDK stubs and scripts that the object keys cannot identify. An executable cache keyed only by explicit inputs would miss those changes.
+
+**If changed** Capture the complete resolved link inputs including implicit libraries for each supported toolchain, key on their bytes and ordered arguments and verify the resulting executable and any companion files before reuse.

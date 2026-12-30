@@ -488,7 +488,7 @@ func (g *generator) visitType(t lower.Type) {
 			return
 		}
 		g.visitType(t.Elem)
-		name := g.global.add0("vr_array_" + strconv.Itoa(len(g.arrays)+1))
+		name := g.typeID("array_", key, len(g.arrays)+1)
 		g.arrays[key] = &arrayType{typ: t, name: name}
 		g.order = append(g.order, t)
 	case *lower.FuncPtr:
@@ -496,7 +496,7 @@ func (g *generator) visitType(t lower.Type) {
 		if _, seen := g.funcPtrs[key]; seen {
 			return
 		}
-		g.funcPtrs[key] = g.global.add0("vr_fn_" + strconv.Itoa(len(g.funcPtrs)+1))
+		g.funcPtrs[key] = g.typeID("fn_", key, len(g.funcPtrs)+1)
 		g.fnOrder = append(g.fnOrder, t)
 		g.visitPointee(t.Result)
 		for _, p := range t.Params {

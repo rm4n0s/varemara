@@ -102,14 +102,36 @@ func TestCProjectOwners(t *testing.T) {
 		case v.Symbol == "main_ptr":
 			check(v, "main/first.c")
 			counts["pointer"]++
+		case !positions[v].IsValid() && v.ReadOnly && strings.HasPrefix(v.Symbol, "str_"):
+			if owner := first.Owner(v); owner == "" || owner != second.Owner(v) {
+				t.Fatalf("missing or unstable literal owner for %s", v.Symbol)
+			}
 		case !positions[v].IsValid():
 			check(v, "support/metadata.c")
 		}
 	}
 	for _, d := range prog.Data {
-		check(d, "support/metadata.c")
+		switch {
+		case string(d.Bytes) == "first":
+			// Reflection also uses these bytes as a field name. Only
+			// the literal header can be local to first.c.
+			check(d, "support/metadata.c")
+			for _, v := range prog.Globals {
+				if v.Symbol+"_data" == d.Symbol {
+					check(v, "main/first.c")
+					counts["header"]++
+				}
+			}
+			counts["literal"]++
+		case strings.HasPrefix(d.Symbol, "str_"):
+			if owner := first.Owner(d); owner == "" || owner != second.Owner(d) {
+				t.Fatalf("missing or unstable data owner for %s", d.Symbol)
+			}
+		default:
+			check(d, "support/metadata.c")
+		}
 	}
-	for _, name := range []string{"generic", "closure", "method", "global", "pointer"} {
+	for _, name := range []string{"generic", "closure", "method", "global", "pointer", "literal", "header"} {
 		if counts[name] != 1 {
 			t.Errorf("%s count %d", name, counts[name])
 		}

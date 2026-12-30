@@ -25,3 +25,9 @@ Clang's `CC_PRINT_PROC_STAT` records elapsed microseconds for compilation jobs a
 [Raw samples](c-baseline-66.1.json) and the [proof transcript](implemented-proofs/66.1-baseline.txt) identify the exact compiler, toolchain and fixture digest. This initial run has only the reference side. It establishes the comparison workload and makes no speedup claim.
 
 On macOS 27.2 arm64 with Apple Clang 21.0.0, the median HTTP build took 2.746 s cold, 2.729 s unchanged, 2.738 s after a body edit and 2.729 s after the layout edit. The service took 346 ms cold and 346 ms unchanged. Both still compile the same number of units on every build. The HTTP release took 10.809 s with 1,159 MiB peak sampled RSS. Median runtimes in milliseconds were 67.92 for sorting, 85.30 for maps, 205.00 for JSON and 57.92 for cross-package calls.
+
+## Incremental measurements
+
+The per-file driver reports `write C`, `lookup C`, `compile C` and `link` as elapsed milliseconds. Generation includes staging, lookup includes dependency probes and restoration, and compilation includes cache publication. `C units N hits H misses M` counts object jobs with `N = H + M`. An unchanged build can have zero compilations and still link. The linker resolves implicit SDK libraries on each invocation, using the ordered object files, library arguments and flags of that build.
+
+For these builds the raw fields `lookup_ms`, `driver_ms` and `link_wall_ms` record the last three wall times. `compile_ms` still sums the individual Clang jobs to allow comparison with the reference. The driver checks the number of compilations against misses, including zero, and requires one link. `units` and `hits` identify the amount of reuse.
