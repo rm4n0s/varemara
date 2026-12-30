@@ -7543,3 +7543,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** 13 quick checks and focused race tests in build, cgen and reqtrace passed. Apple Clang compiled headers with warnings as errors. GNU GCC unavailable. Full validation deferred under rule 14.
 - **Proof:** None.
 - **Deviations and follow-ups:** This internal milestone is included in M68. Existing generator defaults are unchanged.
+
+## M35 fix: Declare variadic Android calls and test the current Unix write loop
+
+- **Date:** 2026-12-30
+- **Branch:** fix/m35-c-runtime-checks
+- **Summary:** Give both Android declarations of `syscall` their one fixed parameter. Take the Unix `osWrite` implementation from `print_libc.vare` and its limit from `os_libc.vare`.
+- **Main files:** `std/runtime/{os,spawn}_libc_android.vare` and `internal/cgen/{write_limit,variadic_tree}_test.go`.
+- **Tests:** Reproduced `TestVariadicDeclared` and `TestWriteLimit` on ba2edf0b with the M67.1 changes set aside. Added two declaration cases. No library cases ported.
+- **Checks:** 14 quick checks passed. Both regressions and Android native build, object, link and shared flag tests passed under the race detector. No Android device run or GNU GCC. Full validation deferred under rule 14.
+- **Proof:** None.
+- **Deviations and follow-ups:** Found during M67.1. No observed misexecution on Android.

@@ -72,6 +72,8 @@ func TestVariadicDeclared(t *testing.T) {
 		{"//vare:extern\nfunc sem_open(name *byte, flags int32, mode, value uint32) unsafe.Pointer", "sem_open"},
 		{"//vare:extern\nfunc shm_open(name *byte, flags int32, mode uint32) int32", "shm_open"},
 		{"//vare:extern\n//vare:variadic 3\nfunc semctl(id, n, what int32, arg *byte) int32", ""},
+		{"//vare:extern syscall\nfunc csyscall3(number int, fd uintptr, buf unsafe.Pointer, n uintptr) int", "syscall"},
+		{"//vare:extern syscall\n//vare:variadic 1\nfunc csyscallMask(number int, how int, set, old unsafe.Pointer, size uintptr) int", ""},
 		{"//vare:extern\nfunc close(fd, a, b int32) int32", ""},
 		{"func open(path *byte, flags, mode int32) int32 { return 0 }", ""},
 	} {

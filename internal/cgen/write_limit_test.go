@@ -48,7 +48,15 @@ func TestWriteLimit(t *testing.T) {
 	}
 	from, to := strings.Index(string(layer), "\n// maxWrite is "), strings.Index(string(layer), "\n// osExit ends ")
 	if from < 0 || to < from {
-		t.Fatal("os_libc.vare: maxWrite and osWrite are not in front of osExit")
+		t.Fatal("os_libc.vare: maxWrite is not in front of osExit")
+	}
+	printLayer, err := os.ReadFile("../../std/runtime/print_libc.vare")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, body, ok := strings.Cut(string(printLayer), "\nfunc osWrite(")
+	if !ok {
+		t.Fatal("print_libc.vare: missing osWrite")
 	}
 	src := `package main
 
@@ -56,7 +64,7 @@ import "unsafe"
 
 //vare:extern limited
 func write(fd int32, p unsafe.Pointer, n uintptr) int
-` + string(layer[from:to]) + `
+` + string(layer[from:to]) + "\nfunc osWrite(" + body + `
 //vare:export run
 func run(fd int32, at uintptr, n int) { osWrite(fd, unsafe.Pointer(at), n) }
 `

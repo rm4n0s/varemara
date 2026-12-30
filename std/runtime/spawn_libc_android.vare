@@ -30,6 +30,7 @@ func cdup2(from, to int32) int32
 // for its timers, so that a thread would not get back the mask that it had.
 //
 //vare:extern syscall
+//vare:variadic 1
 //vare:stack 512
 func csyscallMask(number int, how int, set, old unsafe.Pointer, size uintptr) int
 
