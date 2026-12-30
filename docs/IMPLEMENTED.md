@@ -7994,3 +7994,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 14 quick checks and the reqtrace package passed on Apple silicon. The two trace tests and all six native, GCC and Clang program cases passed on Linux. The affected plan selected 12 checks. Used focused checks for the comment changes and deferred the full validator package to qualification.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.
+
+## M71 fix: Bound recursive stack use in sanitized C builds
+
+- **Date:** 2026-12-30
+- **Branch:** fix/m71-sanitizer-frames
+- **Summary:** Keep helper frames separate in generated code with -fno-inline under address and undefined-behavior sanitizers. Preserve -O1, memory history, sanitizer instrumentation and the existing stack limits. Other build modes and foreign C keep their flags.
+- **Main files:** `internal/build/cdriver.go` and its tests, SPEC §16.5 and question 2514.
+- **Tests:** TestDeepJSON overflowed the 8 MiB Linux stack on both compilers. TestSanitizerInlining checks the flags for generated and foreign inputs in four modes. Zero ported cases.
+- **Checks:** TestDeepJSON passed under the race detector with GCC and Clang on Linux and Apple Clang on macOS, where GCC was unavailable. The driver and debug flag checks passed on both machines. All 12 quick checks passed on the Mac. The affected plan selected 1,002 checks.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.

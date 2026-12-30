@@ -135,6 +135,11 @@ func (d *cDriver) jobs(profile bool) ([]cJob, []string, error) {
 				flags = without(without(flags, "-O0"), "-g")
 				if u.Kind == "generated" || u.Kind == "baseline" {
 					flags = append(flags, "-O1")
+					// Inlining a helper into a recursive caller puts the
+					// helper's ASan red zones on every level (TestDeepJSON).
+					if mode == ModeSanitize && u.Kind == "generated" {
+						flags = append(flags, "-fno-inline")
+					}
 					if slices.Contains(link, noTrappingMath) {
 						flags = append(flags, noTrappingMath)
 					}

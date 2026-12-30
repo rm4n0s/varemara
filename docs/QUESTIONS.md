@@ -9319,3 +9319,9 @@ Use an unsigned simulator build of a temporary project with its own bundle ident
 **Chosen meanwhile** List both C worker limits in §16.1. The compiler already reads them to implement the shared budget in §16.8 and the validation guide documents both. TestEnvironment caught the omission. Neither changes the generated program.
 
 **If changed** Update the compiler and the validation runner together with the table.
+
+## 2514. How should sanitized C preserve stack space for recursion? (2026-12-30, M71 fix)
+
+**Chosen meanwhile** Compile generated C with `-fno-inline` under `-sanitize`. Both Clang and GCC overflowed the 8 MiB Linux stack in TestDeepJSON after splitting C by source. Blocking inlining kept short-lived helper frames out of the recursive calls. Preserve the depth, history and sanitizer checks. Leave release builds and foreign C alone.
+
+**If changed** Verify the replacement on both compilers at the same stack limit, with both sanitizers and memory history enabled.

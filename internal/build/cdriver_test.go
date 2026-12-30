@@ -175,3 +175,33 @@ int main(void) { printf("%lld\n", (long long)add(40)); return 0; }
 	}
 	runTreeProgram(t, exe, "42\n")
 }
+
+// TestSanitizerInlining keeps the stack policy specific to generated C in
+// address sanitizer builds. The foreign source keeps its own optimization.
+func TestSanitizerInlining(t *testing.T) {
+	cc := Compiler{Path: hosttest.OpenCC(t, "clang")}
+	for _, tt := range []struct {
+		opts Options
+		want bool
+	}{
+		{Options{Sanitize: true}, true},
+		{Options{Threads: true}, false},
+		{Options{Release: true}, false},
+		{Options{}, false},
+	} {
+		t.Run(tt.opts.mode(), func(t *testing.T) {
+			d := cDriver{opts: tt.opts, cc: cc, work: t.TempDir()}
+			d.tree.units = []cUnit{{Kind: "generated", Path: "main/main.c"}, {Kind: "foreign", Path: "main/other.c"}}
+			jobs, _, err := d.jobs(false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, job := range jobs {
+				want := tt.want && job.unit.Kind == "generated"
+				if slices.Contains(job.flags, "-fno-inline") != want {
+					t.Errorf("%s: -fno-inline wanted %t, flags %v", job.unit.Path, want, job.flags)
+				}
+			}
+		})
+	}
+}
