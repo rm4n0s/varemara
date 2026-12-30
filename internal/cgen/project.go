@@ -69,7 +69,9 @@ func Plan(prog *lower.Program, units []Unit, positions map[*lower.Global]source.
 		}
 	}
 	if opts.Set != nil {
-		p.g.set = opts.Set.Renamed(func(name string) string { return names[name] })
+		if !opts.Checked {
+			p.g.set = opts.Set.Renamed(func(name string) string { return names[name] })
+		}
 		// Different units can refer to the same original file (for
 		// example through a package initializer). Build lazy line
 		// indexes here, before rendering the units concurrently.
@@ -202,11 +204,11 @@ func Plan(prog *lower.Program, units []Unit, positions map[*lower.Global]source.
 			p.use(entryUnit, f)
 		}
 	}
-	if prog.Check != nil && len(p.checks) > 0 {
+	if prog.Check != nil && (g.checked || len(p.checks) > 0) {
 		p.use(entryUnit, prog.Check)
 	}
 	support := map[string]string{threadUnit: "pthread adapter", entryUnit: "entry points and runtime adapters", metadataUnit: "shared constants and runtime tables", helpersUnit: "generated functions"}
-	used := map[string]bool{threadUnit: prog.Thread != nil, entryUnit: opts.Main || len(p.uses[entryUnit]) > 0}
+	used := map[string]bool{threadUnit: prog.Thread != nil, entryUnit: opts.Checked || opts.Main || len(p.uses[entryUnit]) > 0}
 	for _, file := range p.owners {
 		used[file] = true
 	}

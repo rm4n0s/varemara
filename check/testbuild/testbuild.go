@@ -66,7 +66,12 @@ version=$("$(dirname "$0")/varemara" version | sed -n '1s/^varemara //p')
 if [ "$1" = -version ]; then
 	echo "varecheck $version"
 else
-	echo '{"version":"'"$version"'","taken":[]}'
+	case "$5" in
+	*/project.json)
+		project=$(python3 -c 'import sys,hashlib; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$5") || exit
+		echo '{"version":"'"$version"'","project":"'"$project"'","taken":[]}' ;;
+	*) echo '{"version":"'"$version"'","taken":[]}' ;;
+	esac
 fi
 `
 

@@ -3338,7 +3338,7 @@ VR-3170	22.4	front	in force	A validator that is not there, that is of another ve
 VR-3171	22.4	front	in force	After such an error, and after a check that did not show everything, no file has the name of the output, not even the one of an earlier build.
 VR-3172	22.4	front	in force	What is not shown is printed line by line, and behind it `varemara: the build is not checked; no file was written`.
 VR-3173	22.4	front	in force	the executable or the object file of a native program, and for a program with C files the object file before the C compiler links it; through C, the generated C inputs before the C compiler reads them (§16.8).
-VR-3174	22.4	c	in force	Until the checked path migrates in M71, a checked release uses one main C file and applies the flags of §16.5 for `std/crypto` to the whole program when it reaches those packages.
+VR-3174	22.4	c	in force	A changed input or a result for a different inventory stops the build.
 VR-3175	22.4	front	in force	the counts, the files that are a part of the program as they were written, and for a native program that a C compiler linked the line `linked by <the C compiler>: not checked`.
 VR-3176	16.1	front	in force	`-validator <file>` | with `-checked`: the validator to start, in place of the `varecheck` beside the compiler
 VR-3177	5	front	in force	a larger array or struct is an error where it is written, and in the instance of a generic that makes it.

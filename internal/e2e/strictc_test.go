@@ -440,6 +440,16 @@ func strictFindings(t *testing.T, flags []string, checks map[string]strictCheck,
 func startsWithHead(t *testing.T, keep string, module bool) {
 	t.Helper()
 	head := cgen.CheckedHead()
+	if text, err := os.ReadFile(filepath.Join(keep, "support/base.h")); err == nil {
+		_, body, ok := strings.Cut(string(text), "\n")
+		_, body, defined := strings.Cut(body, "\n")
+		if !ok || !defined || !strings.HasPrefix(body, head) || !module && body != head+"\n#endif\n" {
+			t.Error("wrong guarded checked head")
+		}
+		return
+	} else if !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
 	if !module {
 		head += "\n/* Types. */\n"
 	}

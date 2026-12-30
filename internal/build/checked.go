@@ -119,8 +119,10 @@ const compilerPrefix = "compiler:"
 // handedOver is the file with the lowered form of a program, which lies there
 // until the build ends.
 type handedOver struct {
-	file string
-	work string // the directory to take away, or ""
+	low    []byte
+	digest string
+	file   string
+	work   string // the directory to take away, or ""
 }
 
 // close takes the file away when it was not asked for with -keep.
@@ -159,12 +161,11 @@ func throughFile(opts Options, prog *lower.Program, set *source.Set) (_ *handedO
 	if err := WriteFile(TagLoweredFileFailed, h.file, 0o644, func(w io.Writer) error { return lower.WriteFile(w, prog, set) }); err != nil {
 		return nil, nil, nil, err
 	}
-	in, err := os.Open(h.file)
+	h.low, err = os.ReadFile(h.file)
 	if err != nil {
 		return nil, nil, nil, errors.NewErr(TagLoweredFileFailed, err).SetMetadata("file", h.file)
 	}
-	defer func() { _ = in.Close() }()
-	read, positions, err := lower.ReadFile(h.file, in)
+	read, positions, err := lower.ReadFile(h.file, bytes.NewReader(h.low))
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -182,7 +183,8 @@ func removeProgram(name string) {
 
 // Validation is what the validator said of a program (SPEC §22.5).
 type Validation struct {
-	Version        string   `json:"version"` // of the validator
+	Project        string   `json:"project,omitempty"` // digest of the C project checked by the validator
+	Version        string   `json:"version"`           // of the validator
 	Functions      int      `json:"functions"`
 	FunctionsShown int      `json:"functionsShown"`
 	Tables         int      `json:"tables"`
@@ -224,7 +226,7 @@ func (h *handedOver) validate(opts Options, what, file string, res *Result) (boo
 	all := false
 	if code == 0 || code == 1 {
 		if err = json.Unmarshal([]byte(lines[len(lines)-1]), v); err == nil {
-			all = v.Version == opts.Version && v.FunctionsShown == v.Functions && v.TablesShown == v.Tables && v.Shown()
+			all = v.Project == h.digest && v.Version == opts.Version && v.FunctionsShown == v.Functions && v.TablesShown == v.Tables && v.Shown()
 		}
 	}
 	if err != nil || all != (code == 0) || v.Shown() != (code == 0) {

@@ -35,8 +35,10 @@ const writesOutput = "while [ $# -gt 0 ]; do [ \"$1\" = -o ] && echo > \"$2\"; s
 // The lines with which such a validator says that it shows everything, and that
 // it does not.
 const (
-	saysShown = `echo '{"version":"1.2.3","functions":3,"functionsShown":3,"tables":2,"tablesShown":2,"entries":1,"taken":["std/a.s"]}'`
-	saysNot   = `echo 'main.f: not shown: 1 is not 2'; echo '{"version":"1.2.3","functions":3,"functionsShown":2,"tables":2,"tablesShown":2,"entries":1,"taken":[]}'; exit 1`
+	saysShown = `project=
+case "$5" in */project.json) project=$(python3 -c 'import sys,hashlib; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$5") ;; esac
+echo '{"project":"'"$project"'","version":"1.2.3","functions":3,"functionsShown":3,"tables":2,"tablesShown":2,"entries":1,"taken":["std/a.s"]}'`
+	saysNot = `echo 'main.f: not shown: 1 is not 2'; echo '{"version":"1.2.3","functions":3,"functionsShown":2,"tables":2,"tablesShown":2,"entries":1,"taken":[]}'; exit 1`
 )
 
 // TestChecked: a build in the checked mode leaves the lowered form with -keep and
@@ -262,17 +264,17 @@ func TestOrigin(t *testing.T) {
 	}{
 		{"native", Options{Dir: runs + "3.4-hello", Backend: BackendNative},
 			lower.Origin{Target: nativeTarget, Files: []string{"std/runtime/start_sys_linux_amd64.s", "std/runtime/sys_sys_linux_amd64.s"}}, "-native", unfinishedPrefix, false},
-		{"C", Options{Dir: runs + "3.4-hello", Backend: BackendC}, lower.Origin{Target: nativeTarget}, "-c", "program.c", false},
+		{"C", Options{Dir: runs + "3.4-hello", Backend: BackendC}, lower.Origin{Target: nativeTarget}, "-c", checkedFile, false},
 		{"C, with the address sanitizer", Options{Dir: runs + "3.4-hello", Backend: BackendC, Sanitize: true},
-			lower.Origin{Target: nativeTarget, Sanitizer: lower.SanitizeAddress}, "-c", "program.c", false},
+			lower.Origin{Target: nativeTarget, Sanitizer: lower.SanitizeAddress}, "-c", checkedFile, false},
 		{"C, with the thread sanitizer", Options{Dir: runs + "10.3-threads", Backend: BackendC, CC: "clang", Threads: true}, // the library of gcc is often not installed
-			lower.Origin{Target: nativeTarget, Sanitizer: lower.SanitizeThread, Files: []string{"compiler:threads.c"}}, "-c", "program.c", false},
+			lower.Origin{Target: nativeTarget, Sanitizer: lower.SanitizeThread, Files: []string{"compiler:threads.c"}}, "-c", checkedFile, false},
 		{"native, with threads", Options{Dir: runs + "10.3-threads", Backend: BackendNative},
 			lower.Origin{Target: nativeTarget, Files: []string{"std/runtime/start_sys_linux_amd64.s", "std/runtime/sys_sys_linux_amd64.s", "std/runtime/thread_sys_linux_amd64.s"}}, "-native", unfinishedPrefix, false},
 		{"native, with C", Options{Dir: runs + "20.2-layout", Backend: BackendNative},
 			lower.Origin{Target: nativeTarget, Files: []string{"addr.c", "compiler:start.c", "compiler:threads.c"}}, "-native", "program.o", true},
 		{"C, with C", Options{Dir: runs + "20.2-layout", Backend: BackendC},
-			lower.Origin{Target: nativeTarget, Files: []string{"addr.c", "compiler:threads.c"}}, "-c", "program.c", false},
+			lower.Origin{Target: nativeTarget, Files: []string{"addr.c", "compiler:threads.c"}}, "-c", checkedFile, false},
 		{"a kernel", Options{Dir: "../../examples/kernel", Backend: BackendNative, Target: TargetFreestanding, Entry: "start32", Base: 0x100000},
 			lower.Origin{Target: TargetFreestanding, Entry: "start32", Base: 0x100000, Files: []string{"boot_amd64.s", "io_amd64.s", "switch_amd64.s", "std/runtime/panic_freestanding_amd64.s"}}, "-native", unfinishedPrefix, false},
 		{"a kernel through C", Options{Dir: "../../examples/kernel", Backend: BackendC, Target: TargetFreestanding},
@@ -319,8 +321,8 @@ func TestOrigin(t *testing.T) {
 	}
 }
 
-// TestCheckedRelease: a release of a program with functions of crypto is one file
-// of C in the checked mode, and all of it is built with the flags of crypto.
+// TestCheckedRelease checks the actual optimization and vectorization
+// switches per source, including the calls that cross package boundaries.
 // covers c: VR-3174
 func TestCheckedRelease(t *testing.T) {
 	work := t.TempDir()
@@ -348,20 +350,30 @@ func TestCheckedRelease(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var builds []string
-		for _, line := range strings.Split(string(text), "\n") {
-			if strings.Contains(line, "program.c") {
-				builds = append(builds, line)
+		ordinary, restricted := 0, 0
+		for line := range strings.SplitSeq(string(text), "\n") {
+			flags := strings.Fields(line)
+			if !slices.Contains(flags, "-c") {
+				continue
+			}
+			name := flags[len(flags)-1]
+			if !strings.HasPrefix(name, "./") || !strings.HasSuffix(name, ".c") {
+				continue
+			}
+			limit := strings.HasPrefix(name, "./std/crypto/") || name == "./support/helpers.c" && slices.Contains(flags, "-fno-lto")
+			if limit {
+				restricted++
+			} else {
+				ordinary++
+			}
+			if slices.Contains(flags, "-O1") != limit || slices.Contains(flags, "-O2") == limit || slices.Contains(flags, "-fno-tree-vectorize") != limit || slices.Contains(flags, "-fno-tree-slp-vectorize") != limit || slices.Contains(flags, "-fno-lto") != limit {
+				t.Errorf("%s: wrong options for %s: %q", tt.dir, name, flags)
 			}
 		}
-		if len(builds) != 1 {
-			t.Fatalf("%s: the C is compiled %d times:\n%s", tt.dir, len(builds), text)
+		if ordinary < 2 || (restricted > 0) != (tt.optimizer == "-O1") {
+			t.Fatalf("%s: %d ordinary and %d restricted units", tt.dir, ordinary, restricted)
 		}
-		flags := strings.Fields(builds[0])
-		if other := map[string]string{"-O1": "-O2", "-O2": "-O1"}[tt.optimizer]; !slices.Contains(flags, tt.optimizer) || slices.Contains(flags, other) ||
-			slices.Contains(flags, "-fno-tree-vectorize") != (tt.optimizer == "-O1") {
-			t.Errorf("%s: built with %q", tt.dir, flags)
-		}
+
 	}
 }
 

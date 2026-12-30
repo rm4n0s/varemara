@@ -19,6 +19,7 @@ import (
 // Everything in the work directory is private to this build. The optional
 // retained directory is never used for include resolution or compilation.
 type cDriver struct {
+	checked  *checkedProject
 	planFile string
 	tree     cTree
 	opts     Options
@@ -53,7 +54,11 @@ func (d *cDriver) stage() error {
 		if err := os.MkdirAll(filepath.Dir(name), 0700); err != nil {
 			return errors.NewErr(TagWorkDirFailed, err)
 		}
-		if err := os.WriteFile(name, input, 0600); err != nil {
+		mode := os.FileMode(0600)
+		if d.checked != nil {
+			mode = 0400
+		}
+		if err := os.WriteFile(name, input, mode); err != nil {
 			return errors.NewErr(TagCWriteFailed, err)
 		}
 		if d.opts.Keep != "" {
@@ -139,9 +144,8 @@ func (d *cDriver) jobs(profile bool) ([]cJob, []string, error) {
 			if u.Kind != "foreign" && u.Kind != "adapter" {
 				flags = append(flags, "-I.")
 			}
-			flags = append(flags, prefixMap(d.work, "."))
-			if o.made != nil {
-				flags = append(flags, listHeaders(job.object)...)
+			if !o.Checked {
+				flags = append(flags, prefixMap(d.work, "."))
 			}
 		}
 		job.flags = flags
@@ -151,13 +155,27 @@ func (d *cDriver) jobs(profile bool) ([]cJob, []string, error) {
 }
 
 func (d *cDriver) compile(res *Result, profile bool) ([]string, []string, bool, error) {
-	if err := d.stage(); err != nil {
-		return nil, nil, false, err
-	}
 	d.opts.Timings.start(StageLookupC)
 	jobs, flags, err := d.jobs(profile)
 	if err != nil {
 		return nil, nil, false, err
+	}
+	if d.checked != nil {
+		if err := d.inventory(jobs); err != nil {
+			return nil, nil, false, err
+		}
+	}
+	if err := d.stage(); err != nil {
+		return nil, nil, false, err
+	}
+	if d.checked != nil && !d.opts.Stack {
+		shown, err := d.checked.hand.validate(d.opts, "-c", filepath.Join(d.work, checkedFile), res)
+		if err != nil || !shown {
+			return nil, nil, true, err
+		}
+		if err := d.verifyInputs(); err != nil {
+			return nil, nil, false, err
+		}
 	}
 	ctx := d.opts.context()
 	cache := d.cache()
@@ -214,6 +232,11 @@ func (d *cDriver) compile(res *Result, profile bool) ([]string, []string, bool, 
 	}); err != nil {
 		return nil, nil, false, err
 	}
+	if d.checked != nil && !d.opts.Stack {
+		if err := d.verifyInputs(); err != nil {
+			return nil, nil, false, err
+		}
+	}
 	if profile {
 		d.planFile = ""
 	}
@@ -224,7 +247,11 @@ func (d *cDriver) run(ctx context.Context, j cJob, diags *source.Diagnostics) er
 	if err := goOn(ctx); err != nil {
 		return err
 	}
-	cmd := d.cc.tool(ctx, append(slices.Clone(j.flags), "-c", "-o", j.object, "./"+j.unit.Path)...)
+	flags := slices.Clone(j.flags)
+	if d.opts.made != nil && j.unit.Kind != "assembly" {
+		flags = append(flags, listHeaders(j.object)...)
+	}
+	cmd := d.cc.tool(ctx, append(flags, "-c", "-o", j.object, "./"+j.unit.Path)...)
 	cmd.Dir = d.work
 	cmd.Env = append(ccEnv(cmd, d.work), "LC_ALL=C")
 	var output string

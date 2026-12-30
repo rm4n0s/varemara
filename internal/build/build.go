@@ -192,7 +192,7 @@ func Build(opts Options) (*Result, error) {
 	if err := opts.checkLTO(target); err != nil {
 		return res, err
 	}
-	if !isNative && opts.units == nil && opts.project == nil && !opts.Checked && !target.isWasm() && opts.Target != TargetFreestanding {
+	if !isNative && opts.units == nil && opts.project == nil && !target.isWasm() && opts.Target != TargetFreestanding {
 		opts.units = &cDriver{}
 	}
 	if target.ios() && opts.Lib == LibShared {
@@ -449,10 +449,21 @@ func Build(opts Options) (*Result, error) {
 		if prog.Origin, err = opts.origin(pkgs, prog, positions, isNative, withC); err != nil {
 			return res, err
 		}
+		if opts.units != nil {
+			inputs, err := CProjectSources(pkgs, res.Set)
+			if err != nil {
+				return res, err
+			}
+			opts.units.checked = &checkedProject{}
+			opts.units.checked.selectFiles(prog, positions, lowerOpts.GlobalPositions, inputs, pkgs, added, target, opts.Release)
+		}
 		if toCheck, prog, positions, err = throughFile(opts, prog, positions); err != nil {
 			return res, err
 		}
 		defer toCheck.close()
+		if opts.units != nil {
+			opts.units.checked.hand, opts.units.checked.set = toCheck, positions
+		}
 	}
 	// What the program is while it has no name yet.
 	written := obj.TagExeWriteFailed
@@ -551,6 +562,9 @@ func Build(opts Options) (*Result, error) {
 		var done bool
 		srcs, flags, done, err = driver.compile(res, rules != "")
 		if err != nil || done {
+			if opts.Checked && err != nil && ctx.Err() == nil && !opts.Stack {
+				removeProgram(opts.Output)
+			}
 			return res, err
 		}
 		if opts.StrictC && opts.Keep != "" {

@@ -97,6 +97,12 @@ func (t *cTree) collect(opts Options, pkgs []*Package, prog *lower.Program, posi
 	cfg := cgen.Options{StrictC: opts.StrictC, Main: prog.Start != nil, Set: res.Set, CPU: opts.CPU.All(), Rules: opts.Rules, SymbolPrefix: symbolPrefix(target), Library: opts.Lib != "", Module: target.isWasm(), Sanitizer: sanitizerOf[opts.mode()]}
 	if opts.units != nil {
 		cfg.Names = opts.units.ask.cNames()
+		if c := opts.units.checked; c != nil {
+			if err := c.bind(opts, prog, inputs, positions); err != nil {
+				return err
+			}
+			cfg.Set, cfg.Checked = c.set, true
+		}
 	}
 	if target.System == systemWindows {
 		cfg.Windows, cfg.Taken = true, windowsNames
@@ -109,6 +115,9 @@ func (t *cTree) collect(opts Options, pkgs []*Package, prog *lower.Program, posi
 	p, err := cgen.Plan(prog, inputs, positions, cfg)
 	if err != nil {
 		return err
+	}
+	if opts.Checked {
+		opts.units.checked.names = p.CheckedNames()
 	}
 	h := p.Headers()
 	for _, file := range slices.Sorted(maps.Keys(h)) {
@@ -126,6 +135,11 @@ func (t *cTree) collect(opts Options, pkgs []*Package, prog *lower.Program, posi
 	if err := runCJobs(opts.context(), len(sources), opts.CWorkers(), func(_ context.Context, i int) error {
 		u := p.Units[i]
 		if u.Foreign == "" {
+			if opts.Checked {
+				text, err := p.CheckedSource(u.Path)
+				sources[i].text = text
+				return err
+			}
 			sources[i].text, sources[i].spans = p.Render(u.Path, t.lines)
 		}
 		return nil

@@ -7829,3 +7829,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** Focused shape and template race tests passed for check/c and internal/cgen. All 12 quick checks passed with no skips. Full validation deferred under rule 14.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Found by the M71.3 focused run.
+
+## 71.3 Bind checked builds to the exact C project
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-71.3-checked
+- **Summary:** Reread the lowered program and its source layout, emit documented shapes with shared declarations and check the returned project digest. Compile the ordered, read-only staged files without reuse. Verify all bytes before compilation and before linking and remove stale outputs on failure.
+- **Main files:** `internal/build/{checked_project,checked,ctree,cdriver,build,recipe}.go`, `internal/cgen/checked_project.go`, `check/testbuild/` and `docs/SPEC.md`.
+- **Tests:** Eleven inventory and mutation cases, validation responses, checked releases, missing shapes, source names, stack and debugger. Real checks on macOS arm64 and amd64, address and thread sanitizers, memory-history test, packages, callbacks and release. Zero ported cases.
+- **Checks:** Focused race tests passed for internal/build, internal/cgen, check, check/c, check/testbuild, internal/profile and cmd/reqtrace. After fixing the test validator response and a lint finding, all 15 quick checks passed. Skips were 25 Linux-only build cases and one GNU objdump case. Full validation deferred under rule 14.
+- **Proof:** `docs/implemented-proofs/71.3-checked.txt`, read and repeated byte for byte. The changed unit failed with CheckedInputChanged and no executable remained.
+- **Deviations and follow-ups:** The remaining WebAssembly and freestanding paths and their evidence consumers migrate in 71.4. The CLI continues to refuse checked libraries.

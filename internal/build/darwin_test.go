@@ -187,9 +187,6 @@ func TestSanitizeStack(t *testing.T) {
 				t.Fatalf("diagnostics: %v", res.Diags)
 			}
 			file := "support/threads.c"
-			if opts.Checked {
-				file = "threads.c"
-			}
 			threads, err := os.ReadFile(filepath.Join(opts.Keep, file))
 			if err != nil {
 				t.Fatal(err)

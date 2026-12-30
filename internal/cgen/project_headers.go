@@ -97,6 +97,9 @@ func (h *projectHeader) signature(g *generator, s any, full bool) {
 // dependencies of each source unit. Compile with the project root on the
 // include path. The external ABI header of a library remains separate.
 func (p *Project) Headers() map[string]string {
+	if p.g.checked {
+		return p.checkedHeaders()
+	}
 	g := p.g
 	headers := map[string]*projectHeader{}
 	get := func(name string) *projectHeader {

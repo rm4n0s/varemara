@@ -685,19 +685,7 @@ func (g *generator) program() {
 		g.printf("%s", preludeWasm)
 	}
 
-	// The names of all struct types, so that any of them can be pointed
-	// to before it is defined.
-	g.printf("\n/* Types. */\n")
-	for _, t := range g.order {
-		name := g.typeName(t)
-		g.printf("typedef struct %s %s;\n", name, name)
-	}
-	for _, t := range g.fnOrder {
-		g.functionType(t)
-	}
-	for _, t := range g.order {
-		g.typeDef(t)
-	}
+	g.programTypes()
 
 	if g.panics() {
 		g.printf("\n/* The runtime ends the program for a mistake that a check found. */\n")
@@ -756,6 +744,22 @@ func (g *generator) program() {
 	if g.main {
 		g.thread()
 		g.start()
+	}
+}
+
+func (g *generator) programTypes() {
+	// The names of all struct types, so that any of them can be pointed
+	// to before it is defined.
+	g.printf("\n/* Types. */\n")
+	for _, t := range g.order {
+		name := g.typeName(t)
+		g.printf("typedef struct %s %s;\n", name, name)
+	}
+	for _, t := range g.fnOrder {
+		g.functionType(t)
+	}
+	for _, t := range g.order {
+		g.typeDef(t)
 	}
 }
 
@@ -837,13 +841,13 @@ func (g *generator) storage(f *lower.Func) string {
 // Main defines.
 func (g *generator) declareData() {
 	for _, d := range g.prog.Data {
-		if !g.named(d) {
+		if !g.named(d) || g.project != nil && !g.project.external[d] {
 			continue
 		}
 		g.printf("extern const uint8_t %s[%d];\n", g.symbols[d], len(d.Bytes)+1)
 	}
 	for _, v := range g.prog.Globals {
-		if !g.named(v) {
+		if !g.named(v) || g.project != nil && !g.project.external[v] {
 			continue
 		}
 		if v.Extern != "" {
@@ -874,6 +878,9 @@ func (g *generator) defineData() {
 	// A variable whose address is the start value of another one is
 	// declared before all of them: two may hold each other's address.
 	for _, v := range g.prog.Globals {
+		if g.checked && g.project != nil && g.project.external[v] {
+			continue // already declared in the shared header
+		}
 		if g.addressed[v] && g.written(v) {
 			first := g.linkage(v)
 			if first == "" {

@@ -207,10 +207,12 @@ const panicPrototype = "_Noreturn void vr_panic(vr_ctx *ctx, int32_t kind, int64
 // projectEntry defines each runtime adapter once. The declaration of an
 // adapter used by a Varemara function lives with the other imports of that file.
 func (g *generator) projectEntry() {
-	if g.prog.Check != nil && len(g.project.checks) > 0 {
+	if g.prog.Check != nil && (g.checked || len(g.project.checks) > 0) {
 		end := "__builtin_trap();"
 		if g.strict {
-			g.printf("%s;\n", panicPrototype)
+			if !g.checked {
+				g.printf("%s;\n", panicPrototype)
+			}
 			end = "while (true) {\n    }"
 		}
 		g.printf("\n%s {\n    %s(ctx, kind, a, b, c);\n    %s\n}\n", panicPrototype, g.symbols[g.prog.Check], end)

@@ -197,7 +197,15 @@ func TestShapeMissing(t *testing.T) {
 	} {
 		t.Run(tt.want, func(t *testing.T) {
 			prog := &lower.Program{Funcs: []*lower.Func{{Symbol: "f", Name: "main.f", HasBody: true, Params: []*lower.Local{context()}, Body: append(tt.stmts, &lower.Return{})}}}
-			err := cgen.Generate(&bytes.Buffer{}, prog, cgen.Options{StrictC: true, Checked: true})
+			project, err := cgen.Plan(prog, nil, nil, cgen.Options{StrictC: true, Checked: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = project.CheckedSource("support/helpers.c")
+			if failure, ok := errors.FromError(err); !ok || !failure.HasRoute("Project.CheckedSource.NoShape") || !strings.HasPrefix(failure.Metadata["construct"].(string), tt.want) {
+				t.Fatalf("wrong checked project failure: %v", err)
+			}
+			err = cgen.Generate(&bytes.Buffer{}, prog, cgen.Options{StrictC: true, Checked: true})
 			appErr, ok := errors.FromError(err)
 			if !ok {
 				t.Fatalf("expected *errors.Error, got %T", err)

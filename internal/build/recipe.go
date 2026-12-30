@@ -43,6 +43,9 @@ func (t *cTree) policy(o Options, u cUnit) (flags, optional []string) {
 		if o.StrictC {
 			optimized := o.mode() != ModePlain
 			flags = append(flags, cgen.StrictWarnings(optimized)...)
+			if o.Checked {
+				flags = append(flags, cgen.CheckedWarnings()...)
+			}
 			optional = append(optional, noFiniteLoops)
 			if optimized {
 				optional = append(optional, noSingleCallers)

@@ -309,7 +309,9 @@ func shows(t *testing.T) string {
 	t.Helper()
 	name := filepath.Join(t.TempDir(), "varecheck")
 	text := "#!/bin/sh\nif [ \"$1\" = -version ]; then echo varecheck 1.2.3; exit; fi\n" +
-		`echo '{"version":"1.2.3","functions":1,"functionsShown":1,"tables":1,"tablesShown":1,"entries":1,"taken":[]}'` + "\n"
+		`project=
+case "$5" in */project.json) project=$(python3 -c 'import sys,hashlib; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$5") ;; esac
+echo '{"project":"'"$project"'","version":"1.2.3","functions":1,"functionsShown":1,"tables":1,"tablesShown":1,"entries":1,"taken":[]}'` + "\n"
 	if err := os.WriteFile(name, []byte(text), 0o755); err != nil {
 		t.Fatal(err)
 	}
