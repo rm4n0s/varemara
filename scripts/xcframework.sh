@@ -27,7 +27,7 @@ args=()
 for system in ios ios-simulator; do
     dir="$work/$system"
     mkdir -p "$dir/Headers"
-    timeout -k 5 300 "$compiler" build -target "$system/arm64" -lib static -backend native -o "$dir/lib$name.a" "$package"
+    timeout -k 5 300 "$compiler" build -target "$system/arm64" -lib static -backend native -no-debug -o "$dir/lib$name.a" "$package"
     mv "$dir/$name.h" "$dir/Headers/"
     printf 'module %s { header "%s.h" export * }\n' "$name" "$name" > "$dir/Headers/module.modulemap"
     args+=(-library "$dir/lib$name.a" -headers "$dir/Headers")

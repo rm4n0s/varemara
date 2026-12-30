@@ -90,6 +90,11 @@ func TestIOSLibraries(t *testing.T) {
 		run(t, out, script, filepath.Join(fixture, "tally"), "tally")
 		for _, tc := range []struct{ slice, platform string }{{"ios-arm64", "2"}, {"ios-arm64-simulator", "7"}} {
 			dir := filepath.Join(out, "tally.xcframework", tc.slice)
+			// A distributed archive cannot refer dsymutil to temporary objects.
+			symbols := run(t, fixture, "xcrun", "nm", "-ap", filepath.Join(dir, "libtally.a"))
+			if bytes.Contains(symbols, []byte(" OSO ")) {
+				t.Errorf("%s has references to the build directory", tc.slice)
+			}
 			check(t, filepath.Join(dir, "libtally.a"), tc.platform, "15.0")
 			if got := read(t, filepath.Join(dir, "Headers", "tally.h")); !bytes.Equal(got, want) {
 				t.Fatalf("framework header: %s", got)

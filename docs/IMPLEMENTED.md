@@ -7466,3 +7466,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** Quick 13/13, no skips. Focused race tests in four packages passed without skips after fixing the Bash array expansion and a lint finding. Simulator output matched the existing tally golden twice. Device archives were inspected only. Full affected plan (1,035 checks) deferred under rule 14.
 - **Proof:** none.
 - **Deviations and follow-ups:** No signing or phone run. The packaging script uses native objects and refuses to replace an existing bundle.
+
+### M52 fix after 52.3, omit temporary object references from distributed XCFrameworks
+
+- **Date:** 2026-12-30
+- **Branch:** fix/m52-xcframework-debug
+- **Summary:** Xcode's symbol collector looked for program.o and 0_call.o in a temporary directory after the build ended. Package the two native archives without the temporary debug map.
+- **Main files:** scripts/xcframework.sh and internal/e2e/ioslib_test.go.
+- **Tests:** Both slices failed the new nm check before the change. No cases ported from errors or destiny.
+- **Checks:** Focused library and portability race tests passed. Quick passed 11/11 without skips. Full qualification deferred under rule 14.
+- **Proof:** none.
+- **Deviations and follow-ups:** The app run in 52.4 checks Xcode again.
