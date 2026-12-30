@@ -22,22 +22,26 @@ import (
 // A cTree owns the exact bytes that leave the compiler. Disk names are
 // used only while gathering inputs and never as identities in the tree.
 type cTree struct {
-	files   map[string]string
-	names   map[string]string
-	units   []cUnit
-	headers map[string]bool
-	link    []string
-	target  Target
-	lines   bool
+	files                  map[string]string
+	names                  map[string]string
+	units                  []cUnit
+	headers                map[string]bool
+	link                   []string
+	target                 Target
+	lines                  bool
+	profile                bool
+	libraryHeader, exports string
 }
 
 type cUnit struct {
-	Path    string      `json:"path"`
-	Source  string      `json:"source,omitempty"`
-	Kind    string      `json:"kind"`
-	Purpose string      `json:"purpose,omitempty"`
-	Include string      `json:"include,omitempty"`
-	Spans   []cgen.Span `json:"spans,omitempty"`
+	Path     string      `json:"path"`
+	Source   string      `json:"source,omitempty"`
+	Kind     string      `json:"kind"`
+	Purpose  string      `json:"purpose,omitempty"`
+	Include  string      `json:"include,omitempty"`
+	Flags    []string    `json:"flags,omitempty"`
+	Optional []string    `json:"optionalFlags,omitempty"`
+	Spans    []cgen.Span `json:"spans,omitempty"`
 }
 
 func (t *cTree) add(name, text string) error {
@@ -193,6 +197,19 @@ func (t *cTree) collect(opts Options, pkgs []*Package, prog *lower.Program, posi
 		}
 	}
 	slices.SortFunc(t.units, func(a, b cUnit) int { return strings.Compare(a.Path, b.Path) })
+	t.profile = profiles(prog)
+	if target.System == systemWindows {
+		t.link = append(t.link, importFlags(prog)...)
+	}
+	if opts.Lib != "" {
+		funcs := exportedFuncs(pkgs)
+		link := t.link
+		if opts.Lib == LibShared {
+			link = nil
+		}
+		t.libraryHeader = cgen.Header(pkgs[len(pkgs)-1].Source, prototypes(funcs), link)
+		t.exports = exportNames(target, funcs)
+	}
 	return t.notices(varemara.Notices)
 }
 

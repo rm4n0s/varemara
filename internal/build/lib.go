@@ -255,6 +255,11 @@ func archive(opts Options, cc Compiler, target Target, work, exports string, fla
 // reads it, and returns its path: a script of GNU's, or for macOS a name in each
 // line with the _ that every function of C has there.
 func writeExports(work string, target Target, funcs []*types.Func) (string, error) {
+	name := filepath.Join(work, exportsFile)
+	return name, writeText(TagCWriteFailed, name, []byte(exportNames(target, funcs)))
+}
+
+func exportNames(target Target, funcs []*types.Func) string {
 	start, before, after, end := "{\n  global:\n", "    ", ";\n", "  local: *;\n};\n"
 	if hasFrameworks(target) {
 		start, before, after, end = "", "_", "\n", ""
@@ -263,8 +268,7 @@ func writeExports(work string, target Target, funcs []*types.Func) (string, erro
 	for _, fn := range funcs {
 		text += before + fn.Export() + after
 	}
-	name := filepath.Join(work, exportsFile)
-	return name, writeText(TagCWriteFailed, name, []byte(text+end))
+	return text + end
 }
 
 // sharedFlags returns the flags with which the C compiler links the shared library

@@ -7631,3 +7631,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** 13 quick checks and focused race tests passed. A standalone test binary outside its source directory exercised collection. Apple Clang built and ran the arm64 output. GNU GCC and other target runtime checks unavailable. Full validation deferred under rule 14.
 - **Proof:** None.
 - **Deviations and follow-ups:** After the initial assembly run, e016e3ca fixed unused private helpers. Computed includes, package escapes and custom Mach-O sections are diagnosed. The installed CLI test follows the command in 68.3.
+
+## 68.2 Write a relocatable build recipe
+
+- **Date:** 2026-12-30
+- **Branch:** feat/step-68.2-c-recipe
+- **Summary:** Emit a source inventory, flag policy, CMake project and instructions for executables and libraries. Keep the static library constructor in the same archive member as the exported functions.
+- **Main files:** `internal/build/{recipe,cmake,ctree,lib}.go`, `internal/build/recipe_test.go` and `internal/build/testdata/recipe/`.
+- **Tests:** Read the four-file recipe golden. Configure in paths with spaces, move and reconfigure. Build static and shared libraries, run C callers and check missing headers, libraries and Apple SDK. No library cases ported.
+- **Checks:** 12 quick checks and focused race tests passed with CMake 4.5.2 and Apple Clang. GNU GCC unavailable. Full validation deferred under rule 14.
+- **Proof:** None.
+- **Deviations and follow-ups:** Installed the CMake wheel only under `.git` for validation (QUESTIONS 2504). Tested on macOS arm64. Cross-target execution remains unverified.

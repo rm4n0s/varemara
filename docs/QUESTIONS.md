@@ -9259,3 +9259,9 @@ Use an unsigned simulator build of a temporary project with its own bundle ident
 **Chosen meanwhile** Prepare the writer internally in M66 and M67, then expose standalone export in M68. Switch ordinary builds in M69, releases in M70 and strict and checked builds in M71. Use the planned bases 0.20 through 0.23 under rule 14. The existing checked path can continue validating the actual compiler input while the independent validator gains multi-file support.
 
 **If changed** Update the order and version tables in §18 and the implementation guide. Each mode still needs its own parity checks before it switches, and the checked mode needs a matching validator.
+
+## 2504. Which CMake should exercise standalone exports? (2026-12-30, step 68.2)
+
+**Chosen meanwhile** CMake was absent on this Mac. Installed its binary wheel locally for validation with `python3 -m pip install --disable-pip-version-check --no-cache-dir --no-deps --only-binary=:all: --target "$PWD/.git/cmake-tool" cmake`. The tests use CMake 4.5.2 from that directory. The generated recipe requires CMake 3.20 or newer. Python is not a build requirement of the exported program.
+
+**If changed** Adjust the minimum version and verify it on the target toolchains. The compiler does not link to CMake or invoke it to generate the project.

@@ -1,0 +1,42 @@
+{
+  "target": "linux/amd64",
+  "release": false,
+  "line": false,
+  "noSimd": false,
+  "link": [
+    "-lm"
+  ],
+  "units": [
+    {
+      "path": "main/hello.c",
+      "source": "hello.vare",
+      "kind": "generated",
+      "flags": [
+        "-std=c11",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wno-overflow",
+        "-Wno-type-limits",
+        "-Wno-tautological-compare",
+        "-fwrapv",
+        "-fno-strict-aliasing",
+        "-ffp-contract=off",
+        "-fno-math-errno",
+        "-fno-builtin-malloc",
+        "-fno-builtin-calloc",
+        "-fno-builtin-realloc",
+        "-fno-builtin-aligned_alloc",
+        "-fno-builtin-free",
+        "-O0",
+        "-pthread"
+      ]
+    }
+  ],
+  "files": [
+    "CMakeLists.txt",
+    "README.md",
+    "main/hello.c",
+    "sources.json"
+  ]
+}
