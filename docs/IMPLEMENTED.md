@@ -8049,3 +8049,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 21 scheduler tests passed on Linux. The 1,077-check release plan selected the root once. Go reported no test files for that package. All 11 quick checks passed on Apple silicon. The affected plan selected 1,040 checks.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.
+
+## M71 fix: Refresh the write-only global declaration in the C golden file
+
+- **Date:** 2026-12-30
+- **Branch:** fix/m71-write-only-golden
+- **Summary:** Match the declaration of main_answer to the volatile qualifier emitted for a write-only global. Read the generated file and checked that this qualifier is the only change.
+- **Main files:** `internal/cgen/testdata/names-main.c.golden`.
+- **Tests:** `TestCProjectNames` failed on the previous golden file. It and four related C generation tests passed under the race detector on Linux. Zero ported cases.
+- **Checks:** All 11 quick checks passed on macOS. The affected plan selected 1,040 checks.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Preserve the previous evidence and repeat full validation on the corrected candidate.
