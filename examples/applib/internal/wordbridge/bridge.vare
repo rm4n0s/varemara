@@ -1,0 +1,10 @@
+// Package wordbridge adapts the app's C callback to the test's Varemara function.
+package wordbridge
+
+import "unsafe"
+
+// Address returns the callback for applib_each. Its context holds the address
+// of the Varemara function followed by the context for that function.
+//
+//vare:extern applib_test_word_bridge
+func Address() unsafe.Pointer

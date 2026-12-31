@@ -8324,3 +8324,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks** All 14 quick checks passed on Apple silicon. The affected plan expanded to 1,043 checks. TestKnownIssues and the requirements list check passed.
 - **Proof** None required.
 - **Follow-up** Preserve the failed affected check and requalify the corrected candidate.
+
+## M71 fix. Match the app example's callback types
+
+- **Date** 2026-12-31
+- **Branch** fix/m71-applib-callback
+- **Summary** Adapt the app callback to the exported Varemara test function in a package imported by the tests. The two calls use the corresponding C function types.
+- **Main files** examples/applib/applib_test.vare, examples/applib/internal/wordbridge and examples/applib/README.md.
+- **Tests** Clang reported an indirect call through an incompatible callback type in TestEach. The fixed package passed all 13 Linux test variants, including clang-sanitize. The shared library build exported the three app entry points and left the test bridge out.
+- **Checks** All 13 quick checks passed on Apple silicon. The affected plan expanded to 1,043 checks.
+- **Proof** None required.
+- **Follow-up** Preserve the failed sanitizer report and requalify the corrected candidate.

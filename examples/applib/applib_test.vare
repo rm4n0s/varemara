@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"unsafe"
+
+	"applib/internal/wordbridge"
 )
 
 // ofC returns the string with a zero behind it, as C has it.
@@ -59,8 +61,7 @@ func TestErrors(t *testing.T) {
 	}
 }
 
-// The function that applib_each calls in these tests is one of Varemara that C can
-// call: it adds the words to the text that with points to.
+// The C test bridge calls addWord with the exported Varemara signature.
 //
 //vare:export applib_test_word
 func addWord(with unsafe.Pointer, word *byte, index int32) {
@@ -78,7 +79,8 @@ func addWord(with unsafe.Pointer, word *byte, index int32) {
 
 func TestEach(t *testing.T) {
 	var all [100]byte
-	if n := each(ofC("some words here"), unsafe.FuncAddr(addWord), unsafe.Pointer(&all)); n != 3 || textOf(&all[0]) != "0some1words2here" {
+	bridge := [2]unsafe.Pointer{unsafe.FuncAddr(addWord), unsafe.Pointer(&all)}
+	if n := each(ofC("some words here"), wordbridge.Address(), unsafe.Pointer(&bridge[0])); n != 3 || textOf(&all[0]) != "0some1words2here" {
 		t.Errorf("%d words: %q", n, textOf(&all[0]))
 	}
 }
