@@ -150,6 +150,7 @@ type StructType struct {
 	Align   int64
 	Builtin bool
 	Packed  bool
+	Union   bool  // whether the fields overlap at offset zero
 	Vector  *Type // the array of the elements of a vector, or nil
 	Of      *Type // the elements of a slice or a dynamic array of strict C, or nil
 	Dynamic bool  // whether Of is of a dynamic array

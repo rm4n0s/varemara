@@ -517,6 +517,7 @@ func (f *fileReader) structType() error {
 		}
 	}
 	read.Builtin, read.Packed = f.attribute("builtin"), f.attribute("packed")
+	read.Union = f.attribute("union")
 	if f.attribute("vector") {
 		t, err := f.typeOf()
 		if err != nil {
@@ -565,7 +566,7 @@ func (f *fileReader) structType() error {
 		read.Fields, offsets = append(read.Fields, field), append(offsets, at)
 	}
 	t := f.structs[name]
-	if t.Builtin != read.Builtin || t.Builtin && !sameFields(t, read) {
+	if t.Builtin != read.Builtin || t.Builtin && (read.Union || !sameFields(t, read)) {
 		return errors.New(TagBadLoweredLayout, "a type of the runtime does not have the fields that this compiler gives it", "file", f.file, "line", line, "type", name)
 	}
 	if !t.Builtin {
@@ -590,6 +591,9 @@ func (f *fileReader) checkLayouts() error {
 	words := f.prog.Words()
 	for _, l := range f.layouts {
 		ok := hasSize(l.t, sized) && words.SizeOf(l.t) == l.size && words.AlignOf(l.t) == l.align
+		if l.t.Union {
+			ok = ok && !l.t.Packed && l.t.Vec == nil && l.t.Elem == nil && l.size > 0
+		}
 		for i, at := range l.offsets {
 			ok = ok && words.OffsetOf(l.t, i) == at
 		}
@@ -1415,6 +1419,9 @@ func (f *fileReader) staticList() (Static, error) {
 			t, err := f.typeOf()
 			if err != nil || t == nil {
 				_, err = f.noType(err)
+			}
+			if st, ok := t.(*Struct); ok && st.Union {
+				return errors.New(TagBadLoweredLine, "a union cannot start with a list of members", "file", f.file, "line", f.n+1, "type", st.Name)
 			}
 			s.Typ = t
 			return err

@@ -116,7 +116,7 @@ func (z *Layout) SizeOf(t Type) int64 {
 	case *Struct:
 		var size int64
 		for i := range t.Fields {
-			size = z.OffsetOf(t, i) + z.SizeOf(t.Fields[i].Type)
+			size = max(size, z.OffsetOf(t, i)+z.SizeOf(t.Fields[i].Type))
 		}
 		return roundUp(size, z.AlignOf(t))
 	}
@@ -158,6 +158,9 @@ func (z *Layout) AlignOf(t Type) int64 {
 // OffsetOf returns where the field with the index i starts in a value of
 // the struct type t.
 func (z *Layout) OffsetOf(t *Struct, i int) int64 {
+	if t.Union {
+		return 0
+	}
 	var offset int64
 	for j := 0; ; j++ {
 		f := t.Fields[j].Type

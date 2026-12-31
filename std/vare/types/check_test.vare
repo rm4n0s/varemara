@@ -865,6 +865,43 @@ func TestInitOrderShared(t *testing.T) {
 	}
 }
 
+func TestUnionLayout(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	c := checkConfig(t, nil, `//vare:include "payload.h"
+package p
+
+//vare:union union payload
+type Payload struct {
+	small uint8
+	bits uint64
+	raw [9]byte
+}
+
+var first = Payload{bits: 1}
+
+var invalid = Payload{small: 1, bits: 2}
+`)
+	if c.diags.Len() != 1 || c.diags.List()[0].Msg != "a union literal specifies at most one field by name" {
+		t.Errorf("unexpected diagnostics: %s", c.messages())
+	}
+	obj := c.res.Pkg.Scope().Lookup("Payload").(*TypeName)
+	st := obj.Type().Underlying().(*Struct)
+	z := c.res.Sizes
+	if !st.Union() || Comparable(st) || obj.UnionCType() != "union payload" {
+		t.Error("Payload has the wrong union type or header binding")
+	}
+	if z.Sizeof(st) != 16 || z.Alignof(st) != 8 {
+		t.Errorf("Payload has size %d and alignment %d", z.Sizeof(st), z.Alignof(st))
+	}
+	for _, offset := range z.Offsetsof(st) {
+		if offset != 0 {
+			t.Errorf("Payload has a member at offset %d", offset)
+		}
+	}
+}
+
 func TestPackedStruct(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()

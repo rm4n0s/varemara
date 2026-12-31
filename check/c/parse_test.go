@@ -46,7 +46,7 @@ func TestNotInSubset(t *testing.T) {
 		{"a return in the middle", "        done = true;\n    } else", "        return x;\n    } else", "parser.want.NotInSubset", "return"},
 		{"an inline function", "static int64_t returnEarly(bool b, int64_t x) {", "static inline int64_t returnEarly(bool b, int64_t x) {", "parser.typ.NotInSubset", "inline"},
 		{"a type behind the functions", "static int64_t returnEarly(bool b, int64_t x) {", "typedef struct Late Late;\nstatic int64_t returnEarly(bool b, int64_t x) {", "parser.come.NotInSubset", "typedef"},
-		{"a union", "struct Pair {", "union Pair {", "parser.typ.NotInSubset", "union"},
+		{"a union with a struct typedef", "struct Pair {", "union Pair {", "parser.structure.NotInSubset", "Pair"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			i := strings.LastIndex(text, c.old)

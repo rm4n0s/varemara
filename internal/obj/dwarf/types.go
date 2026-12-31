@@ -22,6 +22,8 @@ const (
 	TypeArray
 	// TypeTypedef is a type with a name of its own, which is Elem.
 	TypeTypedef
+	// TypeUnion is a C-layout union with overlapping members.
+	TypeUnion
 )
 
 // A Type is the type of a variable, as a debugger shows it (SPEC §25.5). The
@@ -109,13 +111,17 @@ func appendType(b []byte, t *Type, offs map[*Type]uint32) []byte {
 		b = appendULEB(b, abbrevPointer)
 		b = append(b, byte(t.Size))
 		return append(b, ref(t.Elem)...)
-	case TypeStruct:
+	case TypeStruct, TypeUnion:
 		if len(t.Members) == 0 {
 			b = appendULEB(b, abbrevStructEmpty)
 			b = appendString(b, t.Name)
 			return appendULEB(b, uint64(t.Size))
 		}
-		b = appendULEB(b, abbrevStruct)
+		code := uint64(abbrevStruct)
+		if t.Kind == TypeUnion {
+			code = abbrevUnion
+		}
+		b = appendULEB(b, code)
 		b = appendString(b, t.Name)
 		b = appendULEB(b, uint64(t.Size))
 		for _, m := range t.Members {

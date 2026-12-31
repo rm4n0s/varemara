@@ -309,11 +309,11 @@ func (check *Checker) objDecl(obj Object) {
 
 	switch obj := obj.(type) {
 	case *Const:
-		check.notPacked(d.directives, obj.Pos())
+		check.onlyStruct(d.directives, obj.Pos())
 		check.onlyFunc(d.directives, obj.Pos())
 		check.constDecl(obj, d.typ, d.init, d.inherited)
 	case *Var:
-		check.notPacked(d.directives, obj.Pos())
+		check.onlyStruct(d.directives, obj.Pos())
 		check.onlyFunc(d.directives, obj.Pos())
 		check.varDecl(obj, d.lhs, d.typ, d.init)
 		if dir := directive(d.directives, "extern"); dir != nil {
@@ -323,7 +323,7 @@ func (check *Checker) objDecl(obj Object) {
 		check.onlyFunc(d.directives, obj.Pos())
 		check.typeDecl(obj, d)
 	case *Func:
-		check.notPacked(d.directives, obj.Pos())
+		check.onlyStruct(d.directives, obj.Pos())
 		check.funcDecl(obj, d)
 	}
 }
@@ -585,6 +585,10 @@ func (check *Checker) initVar(lhs *Var, x *operand, context string) {
 // typeDecl resolves the declaration of a type.
 func (check *Checker) typeDecl(obj *TypeName, d *declInfo) {
 	tdecl := d.tdecl
+	union := directive(d.directives, "union")
+	if union != nil && (tdecl.TypeParams != nil || tdecl.Assign.IsValid()) {
+		check.errorf(tdecl.Name.Pos(), "//vare:union requires a non-generic struct definition")
+	}
 	if tdecl.TypeParams != nil {
 		check.genericTypeDecl(obj, d)
 		return
@@ -602,6 +606,10 @@ func (check *Checker) typeDecl(obj *TypeName, d *declInfo) {
 	obj.typ = named // the name can be used before its type is complete
 	rhs := check.typ(tdecl.Type)
 	named.rhs = rhs
+	if union != nil {
+		check.unionDecl(obj, rhs, union, directive(d.directives, "packed") != nil)
+		return
+	}
 	for _, dir := range d.directives {
 		if dir.Name != "packed" {
 			continue
@@ -618,11 +626,13 @@ func (check *Checker) typeDecl(obj *TypeName, d *declInfo) {
 	}
 }
 
-// notPacked reports //vare:packed above a declaration that is no type:
-// the directive is for a struct type and would be lost here.
-func (check *Checker) notPacked(list []*ast.Directive, pos source.Pos) {
+// onlyStruct reports struct layout directives on declarations that cannot use them.
+func (check *Checker) onlyStruct(list []*ast.Directive, pos source.Pos) {
 	if directive(list, "packed") != nil {
 		check.errorf(pos, "//vare:packed is for a struct type")
+	}
+	if directive(list, "union") != nil {
+		check.errorf(pos, "//vare:union is for a struct type")
 	}
 }
 

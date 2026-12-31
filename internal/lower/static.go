@@ -30,6 +30,11 @@ const maxStaticLen = 1 << 20
 func (l *lowerer) staticLit(e *ast.CompositeLit, t types.Type) (Static, bool) {
 	switch u := t.Underlying().(type) {
 	case *types.Struct:
+		if u.Union() {
+			// Use a member store at startup instead of a static aggregate
+			// initializer, which would initialize all overlapping members.
+			return nil, len(e.Elts) == 0
+		}
 		st, ok := l.typ(t).(*Struct)
 		if !ok || len(st.Fields) != u.NumFields() || u.NumFields() == 0 {
 			return nil, false

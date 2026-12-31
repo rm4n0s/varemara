@@ -2,6 +2,7 @@ package build
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -71,6 +72,12 @@ func glueFile(p *Package) (string, map[int]source.Pos) {
 		case *types.Var:
 			if obj.Extern() != "" {
 				write(obj.Pos(), glueVar(p.Path, obj))
+			}
+		case *types.TypeName:
+			if name := obj.UnionCType(); name != "" {
+				sizes := p.Result.Sizes
+				write(obj.Pos(), fmt.Sprintf("_Static_assert(sizeof(%s) == %d && _Alignof(%s) == %d, \"C union %s has a different size or alignment\");\n",
+					name, sizes.Sizeof(obj.Type()), name, sizes.Alignof(obj.Type()), name))
 			}
 		}
 	}

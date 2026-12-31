@@ -41,6 +41,7 @@ type Struct struct {
 	Name    string
 	Fields  []Field
 	Packed  bool // no padding: every field follows the one before (//vare:packed)
+	Union   bool // overlapping fields at offset zero (//vare:union)
 	Builtin bool // one of the structs of the runtime (SPEC §21)
 	Vec     *Vec // in a program without vectors (Options.NoSIMD): the vector whose elements the struct holds; its size is its alignment too
 	Elem    Type // of a slice or a dynamic array of a program with Options.TypedSlices: the type of its elements

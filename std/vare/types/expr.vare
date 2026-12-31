@@ -760,6 +760,9 @@ func (check *Checker) incomparableCause(t Type) string {
 			return "an error can only be compared to nil: compare err.Tag"
 		}
 	case *Struct:
+		if u.union {
+			return "union values cannot be compared"
+		}
 		for _, f := range u.fields {
 			if !Comparable(f.typ) {
 				return check.sprintf("struct containing %s cannot be compared", f.typ)

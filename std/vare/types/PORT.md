@@ -91,7 +91,7 @@ Nothing: every file of `internal/types` is here, and every row of the table abov
 | `Array`, `NewArray` | `NewArray(elem Type, length int64, a mem.Allocator = context.allocator) *Array`; `Len() int64`, `Elem() Type` | |
 | `Slice`, `NewSlice`, `Dynamic`, `NewDynamic` | `NewSlice(elem Type, a mem.Allocator = context.allocator) *Slice`; `NewDynamic(...)` the same; `Elem() Type` | |
 | `Map`, `NewMap` | `NewMap(key, elem Type, a mem.Allocator = context.allocator) *Map`; `Key() Type`, `Elem() Type` | |
-| `Struct`, `NewStruct` | `NewStruct(fields []*Var, tags []string, a mem.Allocator = context.allocator) *Struct`; `NumFields() int`, `Field(i int) *Var`, `Tag(i int) string`, `Packed() bool` | the slices are kept, not copied |
+| `Struct`, `NewStruct` | `NewStruct(fields []*Var, tags []string, a mem.Allocator = context.allocator) *Struct`; `NumFields() int`, `Field(i int) *Var`, `Tag(i int) string`, `Packed() bool`, `Union() bool` | the slices are kept, not copied |
 | `Tuple`, `NewTuple` | `NewTuple(a mem.Allocator, vars ...*Var) *Tuple`; `Len() int`, `At(i int) *Var` | the nil tuple for no variable; **`a` comes first**: a variadic parameter is the last |
 | `Signature`, `NewSignature` | `NewSignature(recv *Var, params, results *Tuple, variadic bool, a mem.Allocator = context.allocator) *Signature`; `Recv()`, `Params()`, `Results()`, `Variadic()`, `Defaults()`, `Cant()`, `Tags()`, `Grows()` | |
 | `Interface`, `NewInterface` | `NewInterface(methods []*Func, embeddeds []Type, a mem.Allocator = context.allocator) *Interface`; `NumExplicitMethods()`, `ExplicitMethod(n)`, `NumEmbeddeds()`, `EmbeddedType(n)`, `Empty() bool` | |

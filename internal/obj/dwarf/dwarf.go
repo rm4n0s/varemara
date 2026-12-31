@@ -174,11 +174,13 @@ func Write(p *Program) []Section {
 	funcs := slices.Clone(p.Funcs)
 	slices.SortStableFunc(funcs, func(a, b Func) int { return cmp.Compare(a.Low, b.Low) })
 	files := newFiles(p, funcs)
-	info := writeInfo(p, funcs, files)
+	types := collectTypes(funcs)
+	hasUnion := slices.ContainsFunc(types, func(t *Type) bool { return t.Kind == TypeUnion })
+	info := writeInfo(p, funcs, files, types)
 	line := writeLines(funcs, files)
 	frame := writeFrames(p, funcs)
 	return []Section{
-		{Name: AbbrevSection, Data: writeAbbrev(p.Darwin)},
+		{Name: AbbrevSection, Data: writeAbbrev(p.Darwin, hasUnion)},
 		info,
 		line,
 		frame,

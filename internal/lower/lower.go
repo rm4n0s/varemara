@@ -1398,7 +1398,7 @@ func (l *lowerer) typ(t types.Type) Type {
 			}
 			return lowered
 		}
-		lowered := &Struct{Packed: st.Packed()}
+		lowered := &Struct{Packed: st.Packed(), Union: st.Union()}
 		what := "the type " + obj.Name()
 		if obj.Pkg() != nil {
 			what = "the type " + obj.Pkg().Path() + "." + obj.Name()
@@ -1442,7 +1442,7 @@ func (l *lowerer) typ(t types.Type) Type {
 				return a.lowered
 			}
 		}
-		lowered := &Struct{Packed: t.Packed()}
+		lowered := &Struct{Packed: t.Packed(), Union: t.Union()}
 		lowered.Name = l.unique(l.prefix+"_struct", "a struct type without a name")
 		l.anon = append(l.anon, anonStruct{t, lowered})
 		l.fields(lowered, t)

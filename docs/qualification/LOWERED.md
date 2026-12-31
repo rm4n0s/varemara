@@ -97,7 +97,7 @@ The lines stand in the order of this table. A line may name what stands behind i
 
 A struct has its size and its alignment in bytes, and each field its offset: `wide int64 at 8`. They are those of C on the target. The reader works them out from the fields and refuses a file that says something else.
 
-Behind the alignment there may be: `builtin`, for the structs of the runtime (SPEC §21); `packed`, for one without padding (`//vare:packed`); `vector [4]float32`, for the elements of a vector in a program without vectors, whose size is its alignment too; `slice T` and `dynamic T`, for a slice and a dynamic array in strict C, by the type of their elements. Two of those are one type when their elements are.
+Behind the alignment there may be `builtin` for the structs of the runtime (SPEC §21), `packed` for one without padding, or `union` for one with overlapping fields. A union has no other layout modifiers. Its fields all have offset zero, and its size is the largest field size rounded up to the largest field alignment. `vector [4]float32` describes the elements of a vector in a program without vectors, whose size is its alignment too. `slice T` and `dynamic T` describe slices and dynamic arrays in strict C by the type of their elements. Two of those are one type when their elements are.
 
 ## Functions
 
@@ -168,7 +168,7 @@ The operations on two values, as SPEC §7.1 says what each gives:
 | `+ptr` | the address of the element that is the second value, an `int64`, or with `word 32` an `int32`, behind the first |
 | `*high` | the upper 64 bits of the product of two `uint64` |
 
-The start value of a variable (`global`) is a constant, `fn(@x)`, `data(@x)`, the address of another variable as `&@x`, or `list(<type>, ...)` with a value for each field or element of a struct or an array, `_` for one whose bytes are 0. In strict C the list of a slice with a type of its own (`slice T`) is of the type `Slice`, whose parts lie in the same places.
+The start value of a variable (`global`) is a constant, `fn(@x)`, `data(@x)`, the address of another variable as `&@x`, or `list(<type>, ...)` with a value for each field or element of a struct or an array, `_` for one whose bytes are 0. A union starts with zero bytes and its initializer, if any, writes a member when the program starts. In strict C the list of a slice with a type of its own (`slice T`) is of the type `Slice`, whose parts lie in the same places.
 
 ## What each operation does
 

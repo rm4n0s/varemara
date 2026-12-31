@@ -84,6 +84,9 @@ func isLinkName(s string) bool {
 // sync, and for no other package.
 func (check *Checker) packageDirectives() {
 	for _, f := range check.files {
+		if dir := directive(f.Directives, "union"); dir != nil {
+			check.errorf(dir.Pos(), "//vare:union is for a struct type")
+		}
 		dir := directive(f.Directives, "nostep")
 		if dir == nil {
 			continue

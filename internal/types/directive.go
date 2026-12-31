@@ -533,6 +533,11 @@ func isLinkName(s string) bool {
 // library that stand between a program and its own functions, thread and
 // sync, and for no other package.
 func (check *Checker) packageDirectives() {
+	for _, file := range check.files {
+		if dir := directive(file.Directives, "union"); dir != nil {
+			check.errorf(dir.Pos(), "//vare:union is for a struct type")
+		}
+	}
 	for _, f := range check.files {
 		dir := directive(f.Directives, "nostep")
 		if dir == nil {

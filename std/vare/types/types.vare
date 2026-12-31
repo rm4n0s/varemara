@@ -373,6 +373,7 @@ type Struct struct {
 	fields []*Var
 	tags   []string // the tag of each field as written, with its quotes; nil when no field has one
 	packed bool     // //vare:packed: no padding between the fields
+	union  bool     // //vare:union: all fields start at offset zero
 }
 
 // NewStruct returns the struct type with the given fields. tags is nil or
@@ -399,6 +400,9 @@ func (s *Struct) Tag(i int) string {
 
 // Packed reports whether s has no padding between its fields.
 func (s *Struct) Packed() bool { return s.packed }
+
+// Union reports whether the fields of s overlap at offset zero.
+func (s *Struct) Union() bool { return s.union }
 
 // Underlying returns s.
 func (s *Struct) Underlying() Type { return s }
@@ -1009,7 +1013,7 @@ func identical(a, b Type, tags bool) bool {
 		// and tags, each embedded or not (SPEC §24.3). A lower-case name
 		// of another package is another name.
 		if b, ok := b.(*Struct); ok {
-			if len(a.fields) != len(b.fields) || a.packed != b.packed {
+			if len(a.fields) != len(b.fields) || a.packed != b.packed || a.union != b.union {
 				return false
 			}
 			for i, f := range a.fields {

@@ -113,8 +113,9 @@ func (c *Const) String() string { return "constant " + c.name }
 // A TypeName is the name of a type: declared, predeclared, or an alias.
 type TypeName struct {
 	object
-	alias  bool // declared with "="
-	tparam bool // with alias: the name of a type parameter, which stands for its type argument in an instance
+	alias      bool   // declared with "="
+	tparam     bool   // with alias: the name of a type parameter, which stands for its type argument in an instance
+	unionCType string // the type in the C header for a //vare:union declaration
 
 	generic *genericType // for a type with type parameters: its declaration, its methods and its instances
 }
@@ -127,6 +128,10 @@ func NewTypeName(pos source.Pos, pkg *Package, name string, typ Type) *TypeName 
 
 // IsAlias reports whether the name is another name of an existing type.
 func (t *TypeName) IsAlias() bool { return t.alias }
+
+// UnionCType returns the union's C type for header checking, or "" when the
+// declaration does not bind to a C header.
+func (t *TypeName) UnionCType() string { return t.unionCType }
 
 // String describes the type name for a message.
 func (t *TypeName) String() string { return "type " + t.name }

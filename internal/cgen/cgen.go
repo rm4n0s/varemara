@@ -355,6 +355,9 @@ func (g *generator) collect() {
 	}
 	for _, s := range types {
 		fields := newNames()
+		if s.Union {
+			fields.add0("vr_union_bytes")
+		}
 		for _, f := range s.Fields {
 			g.fields[s] = append(g.fields[s], fields.add(f.Name))
 		}
@@ -438,6 +441,9 @@ func (g *generator) visitType(t lower.Type) {
 			// a name and a definition.
 			g.structs[t] = g.global.add(t.Name)
 			fields := newNames()
+			if t.Union {
+				fields.add0("vr_union_bytes")
+			}
 			for _, f := range t.Fields {
 				g.fields[t] = append(g.fields[t], fields.add(f.Name))
 			}
@@ -618,7 +624,7 @@ func (g *generator) programTypes() {
 	g.printf("\n/* Types. */\n")
 	for _, t := range g.order {
 		name := g.typeName(t)
-		g.printf("typedef struct %s %s;\n", name, name)
+		g.printf("typedef %s %s %s;\n", aggregateTag(t), name, name)
 	}
 	for _, t := range g.fnOrder {
 		g.functionType(t)
@@ -885,7 +891,10 @@ func (g *generator) typeDef(t lower.Type) {
 			// The elements of a vector, in a program without vectors.
 			packed = fmt.Sprintf(" __attribute__((aligned(%d)))", g.words.AlignOf(t))
 		}
-		g.printf("\nstruct%s %s {\n", packed, name)
+		g.printf("\n%s%s %s {\n", aggregateTag(t), packed, name)
+		if t.Union {
+			g.printf("    uint8_t vr_union_bytes[%d];\n", g.words.SizeOf(t))
+		}
 		for i, f := range t.Fields {
 			g.printf("    %s;\n", g.decl(f.Type, g.fields[t][i]))
 			layout += fmt.Sprintf(" && offsetof(%s, %s) == %d", name, g.fields[t][i], g.words.OffsetOf(t, i))
@@ -1097,6 +1106,9 @@ func (g *generator) staticZero(t lower.Type) string {
 		// The struct around the array, and the array.
 		return "{{" + g.staticZero(t.Elem) + "}}"
 	case *lower.Struct:
+		if t.Union {
+			return "{0}"
+		}
 		var parts []string
 		for _, f := range t.Fields {
 			if g.strict && nothing(f.Type) {

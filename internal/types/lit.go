@@ -143,6 +143,14 @@ func (check *Checker) structLit(e *ast.CompositeLit, base Type, utyp *Struct) {
 	if len(e.Elts) == 0 {
 		return
 	}
+	if utyp.union {
+		_, keyed := e.Elts[0].(*ast.KeyValueExpr)
+		if len(e.Elts) != 1 || !keyed {
+			check.errorf(e.Pos(), "a union literal specifies at most one field by name")
+			check.useElts(e.Elts)
+			return
+		}
+	}
 	fields := utyp.fields
 	var x operand
 

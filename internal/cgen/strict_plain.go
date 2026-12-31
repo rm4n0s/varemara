@@ -363,6 +363,9 @@ func (g *generator) strictTypeDef(t lower.Type) {
 	comment, packed := "", ""
 	switch t := t.(type) {
 	case *lower.Struct:
+		if t.Union {
+			fields = append(fields, fmt.Sprintf("uint8_t vr_union_bytes[%d]", g.words.SizeOf(t)))
+		}
 		if t.Packed {
 			packed = "__attribute__((packed)) "
 			comment = fmt.Sprintf(" /* E-%d */", exceptionPacked)
@@ -396,7 +399,7 @@ func (g *generator) strictTypeDef(t lower.Type) {
 	if len(fields) == 0 {
 		fields = []string{"uint8_t none"}
 	}
-	g.printf("\nstruct %s%s {%s\n    %s;\n};\n", packed, name, comment, strings.Join(fields, ";\n    "))
+	g.printf("\n%s %s%s {%s\n    %s;\n};\n", aggregateTag(t), packed, name, comment, strings.Join(fields, ";\n    "))
 	if !nothing(t) {
 		g.printf("_Static_assert(%s, \"the layout of %s\");\n", layout, name)
 	}

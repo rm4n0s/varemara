@@ -259,6 +259,9 @@ type Result struct {
 	Pkg  *Package
 	Info *Info
 
+	// Sizes is the data layout of the target used to check the package.
+	Sizes Sizes
+
 	files []*ast.File
 }
 
@@ -317,7 +320,7 @@ func (conf *Config) Check(files []*ast.File, set *source.Set, diags *source.Diag
 	check.initOrder()
 	check.recordUntyped()
 	check.unusedImports()
-	return &Result{Pkg: check.pkg, Info: check.info, files: files}
+	return &Result{Pkg: check.pkg, Info: check.info, Sizes: conf.Sizes, files: files}
 }
 
 // later runs f after the declarations of the package are resolved.

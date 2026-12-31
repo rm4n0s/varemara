@@ -232,6 +232,9 @@ func (f *fileWriter) structType(t *Struct) {
 	if t.Packed {
 		f.put(" packed")
 	}
+	if t.Union {
+		f.put(" union")
+	}
 	if t.Vec != nil {
 		f.put(" vector ", f.typeOf(&Array{Len: int64(t.Vec.N), Elem: t.Vec.Elem}))
 	}

@@ -162,6 +162,14 @@ func (s *sizes) offsetsof(u *Struct) []int64 {
 // layout writes where each field starts into offsets, unless that is nil, and
 // returns where the last one ends.
 func (s *sizes) layout(u *Struct, offsets []int64) int64 {
+	if u.union {
+		clear(offsets)
+		var size int64
+		for _, field := range u.fields {
+			size = max(size, s.sizeof(field.typ))
+		}
+		return size
+	}
 	var offset int64
 	for i, f := range u.fields {
 		if !u.packed {

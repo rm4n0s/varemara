@@ -90,6 +90,8 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 
 **Answer (the owner, 2026-12-11).** Use `unsafe` for now. No `//vare:union` and no size check are added.
 
+**Decision (the owner, 2026-12-31).** Implement the proposed layout and pointer interop in v0.23.0, including the header size check. Step 71.5 checks alignment as well, since equal sizes do not make a pointer correctly aligned. A C type is named by its typedef or by `union Tag`. A union has no active-member field, so literals name at most one member and native equality is unavailable. The C calling convention of §14.1 continues to use pointers for aggregates.
+
 ## 10. More allocators (2026-12-11, decided by the owner during step 3.5)
 
 **The question.** The spec had four allocators (the heap, an arena, a pool, a tracking allocator). Zig has one for each job; should Varemara have more?

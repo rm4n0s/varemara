@@ -4963,3 +4963,15 @@ Start after step 52.5. M66 and M67 are internal milestones included in M68. Work
 **Tests** Compare two roots, job counts, cache states and file discovery orders. Check identical generated project bytes and manifests, correct stack reports, unchanged native builds and output parity on a focused set of host and cross-target programs and libraries. Recheck the offline edit and rebuild and both performance reports. List pending targets and deferred full checks explicitly.
 
 **Proof** `71.4-project.txt` records matching inventories and per-file hashes for the relocated builds and the actual target and mode coverage. Follow rule 14 and the owner's stopping point before any further qualification or release.
+
+### 71.5 Add C unions and check their header layouts
+
+**Goal** Share a C union's storage between Varemara and C through a pointer.
+
+**Read** SPEC §§4.5, 5, 7.1, 14, 21 and 22.4–5, and question 9.
+
+**Tasks** Use `//vare:union` on a struct definition. Apply the C layout in both backends and in the independent lowered form reader. Generate a C union for checked projects as well as ordinary C builds. Compare its size and alignment with the declared C type when the package includes a header.
+
+**Tests** Exercise overlapping fields, alignment in an enclosing struct, value copies, C writes and reads across a pointer, invalid declarations and a header with the wrong size or alignment. Reject changed layouts in the independent validator.
+
+**Proof** `71.5-unions.txt` records the target and mode checks and the rejected header layouts.

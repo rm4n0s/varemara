@@ -116,6 +116,8 @@ func (ts *types) layout(c *ctype, l *lowered.Type) (*structure, bool, string) {
 	switch {
 	case s == nil:
 		return nil, false, "the struct " + c.name + " has no body"
+	case s.union != (l.Kind == lowered.Struct && l.Struct.Union):
+		return nil, false, "the C and lowered form disagree on whether " + c.name + " is a union"
 	case l.Size() == 0:
 		// An array of no elements has one in C, and every other type the byte
 		// `none`.
@@ -151,6 +153,17 @@ func (ts *types) fields(c *ctype, l *lowered.Type) string {
 		return why
 	}
 	i := 0
+	if s.union {
+		if len(s.fields) == 0 || s.packed {
+			return c.name + " has no union storage"
+		}
+		storage := s.fields[0]
+		if storage.name != "vr_union_bytes" || storage.align != 0 || storage.typ.kind != arrayKind ||
+			storage.typ.elem.kind != u8Kind || storage.typ.count != l.Size() {
+			return c.name + " has the wrong union storage"
+		}
+		i++
+	}
 	for _, f := range l.Struct.Fields {
 		if f.Type.Size() == 0 {
 			continue // it is not in the C

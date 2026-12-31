@@ -164,7 +164,7 @@ func (p *parser) declaration() {
 		p.come(typePhase)
 		p.typedef()
 		return
-	case "struct":
+	case "struct", "union":
 		p.come(structPhase)
 		p.structure()
 		return
@@ -271,13 +271,14 @@ func (p *parser) special() (name string, line, end int) {
 
 func (p *parser) typedef() {
 	p.want("typedef")
-	if p.has("struct") {
+	union := p.has("union")
+	if union || p.has("struct") {
 		name := p.name()
 		if again := p.name(); again != name || p.types[name] != nil {
 			p.set(errors.New(TagNotInSubset, "a type has two names, or a name two types", "line", p.at().line, "found", name))
 		}
 		p.want(";")
-		p.types[name] = &ctype{kind: structKind, name: name}
+		p.types[name] = &ctype{kind: structKind, name: name, union: union}
 		return
 	}
 	s := &signature{result: p.typ()}
@@ -348,10 +349,13 @@ func (p *parser) count() int64 {
 }
 
 func (p *parser) structure() {
-	p.want("struct")
-	s := &structure{packed: p.packed(), line: p.at().line, offsets: map[string]int64{}}
+	union := p.has("union")
+	if !union {
+		p.want("struct")
+	}
+	s := &structure{union: union, packed: p.packed(), line: p.at().line, offsets: map[string]int64{}}
 	s.name = p.name()
-	if t := p.types[s.name]; t == nil || t.kind != structKind || p.f.structs[s.name] != nil {
+	if t := p.types[s.name]; t == nil || t.kind != structKind || t.union != union || p.f.structs[s.name] != nil {
 		p.set(errors.New(TagNotInSubset, "a struct has no typedef, or two bodies", "line", s.line, "found", s.name))
 	}
 	p.f.structs[s.name] = s

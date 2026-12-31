@@ -17,13 +17,13 @@ import (
 // prototypes belong in the C file so a header can stand on its own.
 type projectHeader struct {
 	include      map[string]bool
-	forward      map[string]bool
+	forward      map[string]lower.Type
 	layout       map[string]lower.Type
 	declarations []any
 }
 
 func newProjectHeader() *projectHeader {
-	return &projectHeader{include: map[string]bool{}, forward: map[string]bool{}, layout: map[string]lower.Type{}}
+	return &projectHeader{include: map[string]bool{}, forward: map[string]lower.Type{}, layout: map[string]lower.Type{}}
 }
 
 func packageHeader(file string) string {
@@ -52,7 +52,7 @@ func (h *projectHeader) need(g *generator, t lower.Type, full bool) {
 	case *lower.Array, *lower.Struct, *lower.FuncPtr:
 		name := g.typeName(t)
 		if _, fn := t.(*lower.FuncPtr); !fn {
-			h.forward[name] = true
+			h.forward[name] = t
 			if !full {
 				return
 			}
@@ -237,7 +237,7 @@ func (p *Project) shareLayouts(headers map[string]*projectHeader) {
 		t := headers[files[0]].layout[name]
 		h.layout[name] = t
 		if _, fn := t.(*lower.FuncPtr); !fn {
-			h.forward[name] = true
+			h.forward[name] = t
 		}
 		for _, file := range files {
 			delete(headers[file].layout, name)
@@ -324,7 +324,7 @@ func (h *projectHeader) write(g *generator, rank map[string]int) {
 		g.printf("#include <%s>\n", name)
 	}
 	for _, name := range slices.Sorted(maps.Keys(h.forward)) {
-		g.printf("typedef struct %s %s;\n", name, name)
+		g.printf("typedef %s %s %s;\n", aggregateTag(h.forward[name]), name, name)
 	}
 	layouts := slices.SortedFunc(maps.Keys(h.layout), func(a, b string) int { return rank[a] - rank[b] })
 	for _, name := range layouts {

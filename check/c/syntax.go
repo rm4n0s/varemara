@@ -34,6 +34,7 @@ type ctype struct {
 	name     string // of a struct, and of a type of a function
 	volatile bool
 	atomic   bool
+	union    bool
 }
 
 func (t *ctype) String() string {
@@ -90,7 +91,7 @@ func (t *ctype) size() int64 {
 // sameType says whether two types are one, whatever may be done with their
 // objects.
 func sameType(a, b *ctype) bool {
-	if a.kind != b.kind || a.name != b.name || a.count != b.count || a.atomic != b.atomic || a.volatile != b.volatile {
+	if a.kind != b.kind || a.name != b.name || a.count != b.count || a.atomic != b.atomic || a.volatile != b.volatile || a.union != b.union {
 		return false
 	}
 	return a.elem == nil || sameType(a.elem, b.elem)
@@ -111,6 +112,7 @@ type structure struct {
 	line    int
 	fields  []field
 	packed  bool
+	union   bool
 	layout  bool
 	size    int64
 	align   int64

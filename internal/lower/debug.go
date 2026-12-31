@@ -27,6 +27,7 @@ const (
 	DebugStruct                       // Fields, each at its offset
 	DebugArray                        // Len elements of Elem
 	DebugTypedef                      // a type with a name of its own, which is Elem
+	DebugUnion                        // Fields, all at offset zero
 )
 
 // A DebugType is a type of the source as a debugger shows it: with its name,
@@ -267,6 +268,9 @@ func (l *lowerer) debugFields(d *DebugType, st *types.Struct, lowered Type) {
 	ls, ok := lowered.(*Struct)
 	if !ok || len(ls.Fields) != st.NumFields() {
 		return
+	}
+	if ls.Union {
+		d.Kind = DebugUnion
 	}
 	for i := 0; i < st.NumFields(); i++ {
 		f := st.Field(i)

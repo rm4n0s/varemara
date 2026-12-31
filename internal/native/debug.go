@@ -105,6 +105,8 @@ func (l *linker) debugType(t *lower.DebugType) *dwarf.Type {
 		d.Kind = dwarf.TypePointer
 	case lower.DebugStruct:
 		d.Kind = dwarf.TypeStruct
+	case lower.DebugUnion:
+		d.Kind = dwarf.TypeUnion
 	case lower.DebugArray:
 		d.Kind = dwarf.TypeArray
 	case lower.DebugTypedef:

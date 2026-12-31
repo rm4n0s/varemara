@@ -37,10 +37,12 @@ func typesOf(t *testing.T, low, text string) (*lowered.Program, *file) {
 // covers c: VR-1996
 func TestPairs(t *testing.T) {
 	const (
-		pairLow = "type Pair size 16 align 8 {\n\ta int64 at 0\n\tb int32 at 8\n}\n"
-		pairC   = "typedef struct Pair Pair;\nstruct Pair { int64_t a; int32_t b; };\n_Static_assert(sizeof(Pair) == 16 && _Alignof(Pair) == 8 && offsetof(Pair, a) == 0 && offsetof(Pair, b) == 8, \"\");\n"
-		noneLow = "type Nothing size 0 align 1 {\n}\n"
-		holdLow = noneLow + "type Hold size 8 align 8 {\n\tn Nothing at 0\n\ta int64 at 0\n\tm Nothing at 8\n}\n"
+		pairLow  = "type Pair size 16 align 8 {\n\ta int64 at 0\n\tb int32 at 8\n}\n"
+		pairC    = "typedef struct Pair Pair;\nstruct Pair { int64_t a; int32_t b; };\n_Static_assert(sizeof(Pair) == 16 && _Alignof(Pair) == 8 && offsetof(Pair, a) == 0 && offsetof(Pair, b) == 8, \"\");\n"
+		unionLow = "type Word size 8 align 8 union {\n\tu uint64 at 0\n\tf float64 at 0\n}\nglobal @a Word\n"
+		unionC   = "typedef union Word Word;\nunion Word { uint8_t vr_union_bytes[8]; uint64_t u; double f; };\n_Static_assert(sizeof(Word) == 8 && _Alignof(Word) == 8 && offsetof(Word, u) == 0 && offsetof(Word, f) == 0, \"\");\nWord a;"
+		noneLow  = "type Nothing size 0 align 1 {\n}\n"
+		holdLow  = noneLow + "type Hold size 8 align 8 {\n\tn Nothing at 0\n\ta int64 at 0\n\tm Nothing at 8\n}\n"
 	)
 	array := func(name, elem string, count, size, align int) string {
 		return fmt.Sprintf("typedef struct %[1]s %[1]s;\nstruct %[1]s { %[2]s a[%[3]d]; };\n_Static_assert(sizeof(%[1]s) == %[4]d && _Alignof(%[1]s) == %[5]d, \"\");\n", name, elem, count, size, align)
@@ -62,6 +64,9 @@ func TestPairs(t *testing.T) {
 		{"an address of an atomic number", "global @a *int64\n", "_Atomic(int64_t) *a;", "a: the C has the type _Atomic(int64_t), and the lowered form int64"},
 
 		{"a struct", pairLow + "global @a Pair\nglobal @b *Pair\n", pairC + "Pair a; Pair *b;", ""},
+		{"a union", unionLow, unionC, ""},
+		{"a struct in place of a union", unionLow, strings.ReplaceAll(unionC, "union Word", "struct Word"), "a: the C and lowered form disagree on whether Word is a union"},
+		{"a union with short byte storage", unionLow, strings.Replace(unionC, "vr_union_bytes[8]", "vr_union_bytes[7]", 1), "a: Word has the wrong union storage"},
 		{"a number for a struct", pairLow + "global @a Pair\n", "int64_t a;", "a: the C has the type int64_t, and the lowered form Pair"},
 		{"a struct for a number", "global @a int64\n", pairC + "Pair a;", "a: the C has the type Pair, and the lowered form int64"},
 		{"a struct for two", pairLow + strings.Replace(pairLow, "Pair", "Same", 1) + "global @a Pair\nglobal @b Same\n", pairC + "Pair a; Pair b;", "b: the C has the type Pair, and the lowered form Same: elsewhere it is Pair"},

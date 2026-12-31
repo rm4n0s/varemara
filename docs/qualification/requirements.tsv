@@ -368,7 +368,7 @@ VR-0200	5	front	in force	not `&e.offset`, not a method with a pointer receiver o
 VR-0201	5	front	in force	Each is a diagnostic that says to copy the value to a variable first.
 VR-0202	5	front	in force	a byte, an array of bytes, another packed struct.
 VR-0203	5	front	in force	The packed struct as a whole has an address.
-VR-0204	5	front	in force	Two struct types are the same type when they have the same fields with the same names, types and tags, in the same order, and both are packed or neither is.
+VR-0204	5	front	in force	Two struct types are the same type when they have the same fields with the same names, types and tags, in the same order, and agree on whether they are packed and whether they are unions.
 VR-0205	5	front	in force	A struct type without a name is assigned to and from a named type with the same underlying type, as in Go.
 VR-0206	5	front	in force	A conversion between two struct types does not look at the tags.
 VR-0207	5	both	in force	`&T{...}` is the address of a hidden variable of the function (§11.3), as `&x` is the address of `x`.
@@ -3669,3 +3669,8 @@ VR-3501	16.8	c	in force	Strict C rules apply across translation units (§22.11).
 VR-3502	16.8	c	in force	The manifest (§22.12) identifies each generated input by relative path, content digest and applicable options. Identical inputs produce identical project bytes regardless of checkout, output directory, scheduling and cache state. Editing an exported project does not transfer a validation result to the edited program.
 VR-3503	16.5	c	in force	A release also uses `-fno-aggressive-loop-optimizations` where supported because gcc 16.2 can infer an invalid loop bound in an unreachable string case of a type switch when the type table is in another translation unit.
 VR-3504	16.5	c	in force	Optimized builds of generated C and their exported recipes use `-fno-finite-loops` where supported, so loops without observable work retain the meaning of §7.1.
+VR-3505	5	both	in force	Both backends place every member at offset zero and round the largest member size up to the largest member alignment. The C backend emits a C `union`.
+VR-3506	5	front	in force	**C unions** use `//vare:union` on a non-generic struct definition. A union has at least one named field and takes neither embedded fields nor `//vare:packed`. Members are numbers other than complex numbers, booleans, pointers, nonempty arrays of these types, or nonempty structs and unions composed of them.
+VR-3507	5	both	in force	A union starts with zero bytes and carries no discriminator. Writing a member replaces the part of the shared storage occupied by that member. Reading a member interprets those bytes as that member's type. The program must ensure that the bytes form a valid value of the type it reads. A union literal is empty or initializes one member by name, and a union value is copied by value within Varemara. Unions do not support equality or serve as map keys.
+VR-3508	14.5	front	in force	For a package-level `//vare:union` definition in such a package, the C compiler checks the size and alignment of the corresponding type from the header. The directive uses a C typedef with the Varemara type's name by default. Write `//vare:union CName` for another typedef or `//vare:union union Tag` for a C union tag. Explicit C names need a package-level definition and an include. Union arguments and results cross the C interface by pointer under §14.1.
+VR-3509	4.5	front	in force	`//vare:union [C-type]` | a struct type definition | its fields share storage with the layout of a C union (§5)

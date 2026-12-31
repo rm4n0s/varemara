@@ -1,0 +1,44 @@
+// covers: VR-3506 VR-3507 VR-3509
+package p
+
+//vare:union
+type Number int64 // ERROR "//vare:union is for a struct type"
+
+//vare:union
+type Empty struct{} // ERROR "a union must have at least one field"
+
+//vare:union
+//vare:packed
+type Packed struct{ n uint64 } // ERROR "//vare:union cannot be combined with //vare:packed"
+
+//vare:union
+type Generic[T any] struct{ n T } // ERROR "//vare:union requires a non-generic struct definition"
+
+//vare:union
+type Alias = Number // ERROR "//vare:union requires a non-generic struct definition"
+
+//vare:union
+type InvalidMembers struct {
+	_ uint64 // ERROR "a union field needs a name"
+	s string // ERROR "a union field needs a C-compatible type of nonzero size"
+	z [0]byte // ERROR "a union field needs a C-compatible type of nonzero size"
+}
+
+//vare:union
+type Bits struct {
+	lo uint8
+	all uint64
+}
+
+var badLiteral = Bits{lo: 1, all: 2} // ERROR "a union literal specifies at most one field by name"
+var positional = Bits{1} // ERROR "a union literal specifies at most one field by name"
+
+func compare(a, b Bits) bool {
+	return a == b // ERROR "union values cannot be compared"
+}
+
+//vare:extern
+func byValue(bits Bits) // ERROR "a struct is given to C by a pointer to it"
+
+//vare:union
+var badDirective uint64 // ERROR "//vare:union is for a struct type"

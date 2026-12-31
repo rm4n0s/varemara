@@ -1,0 +1,61 @@
+Step 71.5, December 31, 2026
+
+Before the fix, the native program in testdata/run/71.5-union reported
+size 40, alignment 8 and member offsets 0 and 16. The expected layout
+has size 16, alignment 8 and both offsets at zero.
+
+Focused program matrix
+
+    go test -race -v -count=1 -parallel 3 ./internal/e2e -run '^TestRun$/^programs$/^71.5-union(-header)?$'
+
+Linux reported 48 passing variants. The pure Varemara fixture ran with
+the native backend on x86-64, ARM64 and RISC-V. C output, sanitized and
+optimized builds, checked builds, WebAssembly and Windows via Wine
+also passed. The header fixture skipped ARM64 and RISC-V native
+variants that require a C cross toolchain for the linked C files.
+
+Apple silicon reported 22 passing variants, including Apple clang,
+the Intel Mac target and the iOS simulator. The two signed iOS device
+cases were skipped because a signing identity was unavailable.
+
+Local Android executed six passing variants in the API 37 emulator.
+The cases used the x86-64 and translated ARM64 ABIs and the static
+Android variant. Physical ARM64 Android execution remains open.
+
+Layout and diagnostics
+
+    go test -race -count=1 ./internal/build ./internal/obj/dwarf ./internal/lower ./check/c ./check/lowered -run '^(TestUnionHeader|TestLayouts|TestPairs|TestNotInSubset|TestTypes|TestReadFileErrors|TestDamage)$'
+    go test -count=1 ./internal/types -run '^TestErrorFiles$/^errors$/^71.5-union'
+    go test -count=1 ./internal/frontcompat -run '^(TestErrorPrograms|TestTypesOfPrograms)$'
+    go run ./cmd/varemara test -backend native -v -run TestUnionLayout std/vare/types
+
+The matching C header passed. A header with a larger union and one
+with the same size but smaller alignment each produced the layout
+diagnostic at the Varemara type. Both lowered readers rejected an
+initializer list for a union. The independent C checker rejected a
+struct in place of a union and a short storage member. Native DWARF
+reported a union named main.Word with both members at offset zero.
+The Go and Varemara front ends agreed on diagnostics and program
+types. The focused trace had passing evidence for VR-3505 to VR-3509.
+
+Offline C export
+
+    varemara transpile -o out testdata/run/71.5-union-header
+    CC=clang cmake -S out -B build -DCMAKE_BUILD_TYPE=Release
+    cmake --build build -j 2
+    VAREMARA_PRINT_FD=1 build/program
+
+    1.5
+    4612811918334230528
+    131073
+
+The executable's output matched want.txt. The documentation code
+checks passed on Linux.
+
+Development checks
+
+The Apple silicon quick report completed all 24 checks with zero
+failures. Three package checks recorded platform skips, covering GCC
+library builds, GCC strict C fixtures and native Linux tests. The Linux
+focused program matrix, header checks and independent validators
+passed. The affected plan expanded to 1,043 checks.

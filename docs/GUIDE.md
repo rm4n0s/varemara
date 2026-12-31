@@ -180,6 +180,25 @@ func main() {
 7 7 kWh
 ```
 
+### C unions
+
+Put `//vare:union` above a struct definition to put all its members at the same address. A literal can name one member and assignment to a member changes the shared bytes. Read a member only when those bytes are valid for its type.
+
+```vare
+//vare:union
+type Number struct {
+	bits uint64
+	value float64
+}
+
+func main() {
+	n := Number{bits: 0x3ff0000000000000}
+	println(n.value)
+}
+```
+
+In a package with `//vare:include`, the build checks the union against the C typedef of the same name. Use `//vare:union CName` for another typedef or `//vare:union union Tag` for a named union tag. Use a pointer to the union in a C function declaration.
+
 ### Pointers to literals
 
 `&T{...}` is the address of a variable of this function, and never memory of the heap. It is good until the function returns. So a constructor says where the value lives:

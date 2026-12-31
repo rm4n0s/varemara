@@ -478,6 +478,9 @@ func isComparable(t Type, seen []Type) bool {
 	case *Pointer, *Interface:
 		return true
 	case *Struct:
+		if u.union {
+			return false
+		}
 		for _, f := range u.fields {
 			if !isComparable(f.typ, seen) {
 				return false

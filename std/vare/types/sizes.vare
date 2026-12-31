@@ -185,6 +185,14 @@ func (s *sizes) offsetsof(u *Struct, a mem.Allocator) []int64 {
 // vet:borrow u
 // vet:borrow offsets
 func (s *sizes) layout(u *Struct, offsets []int64) int64 {
+	if u.union {
+		clear(offsets)
+		var size int64
+		for _, field := range u.fields {
+			size = max(size, s.sizeof(field.typ))
+		}
+		return size
+	}
 	var offset int64
 	for i, f := range u.fields {
 		if !u.packed {

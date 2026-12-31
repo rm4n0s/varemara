@@ -7,6 +7,14 @@ import (
 	"github.com/rm4n0s/varemara/internal/lower"
 )
 
+// aggregateTag identifies the C definition used for an aggregate type.
+func aggregateTag(t lower.Type) string {
+	if st, ok := t.(*lower.Struct); ok && st.Union {
+		return "union"
+	}
+	return "struct"
+}
+
 // builtinNames has the C names of the built-in structs of SPEC §21.
 var builtinNames = map[string]string{
 	"String":    "vr_string",

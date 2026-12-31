@@ -132,6 +132,9 @@ func (w *writer) structType(s *StructType) {
 	if s.Packed {
 		head += " packed"
 	}
+	if s.Union {
+		head += " union"
+	}
 	if s.Vector != nil {
 		head += " vector " + s.Vector.text
 	}

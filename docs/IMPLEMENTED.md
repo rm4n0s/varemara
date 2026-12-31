@@ -8258,3 +8258,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks** All 12 quick checks passed on Apple silicon. The affected plan expanded to 1,041 checks.
 - **Proof** None required.
 - **Follow-up** Preserve the previous release evidence and requalify the corrected candidate.
+
+## 71.5. Add C unions and check their header layouts
+
+- **Date** 2026-12-31
+- **Branch** feat/c-unions
+- **Summary** Add `//vare:union` with C size, alignment and overlapping fields on both backends. Check matching C header layouts and let the independent validator verify the generated C union and its zero storage. Native debug information identifies the union and its members.
+- **Main files** internal/types, std/vare/types, internal/lower, internal/build, internal/cgen, check/lowered and check/c.
+- **Tests** The Linux matrix passed 48 variants, Apple silicon passed 22 and the Android emulator passed six. The independent readers and C validator rejected malformed union layouts or initializers. The header test rejected a mismatch in size and a mismatch in alignment. The Go and Varemara front ends agreed and the offline CMake export reproduced the C fixture's output.
+- **Checks** The Apple silicon quick report completed 24 checks and recorded skips in three packages. All five new requirement rules have passing focused trace evidence. The affected plan expanded to 1,043 checks.
+- **Proof** [71.5-unions.txt](implemented-proofs/71.5-unions.txt).
+- **Follow-up** Requalify the exact candidate. Keep physical ARM64 Android execution, signed iOS device execution and the unavailable ARM64 and RISC-V C toolchain variants visible.

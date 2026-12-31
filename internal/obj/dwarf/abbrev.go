@@ -12,6 +12,7 @@ const (
 	dwTagCompileUnit  = 0x11
 	dwTagStruct       = 0x13
 	dwTagTypedef      = 0x16
+	dwTagUnion        = 0x17
 	dwTagSubrange     = 0x21
 	dwTagBase         = 0x24
 	dwTagSubprogram   = 0x2e
@@ -156,6 +157,10 @@ var abbrevs = [...]abbrev{
 		{dwAtName, dwFormString},
 		{dwAtByteSize, dwFormUdata},
 	}},
+	abbrevUnion - 1: {dwTagUnion, dwChildrenYes, []attrSpec{
+		{dwAtName, dwFormString},
+		{dwAtByteSize, dwFormUdata},
+	}},
 }
 
 // The codes of the abbreviations.
@@ -177,12 +182,16 @@ const (
 	abbrevVar         = 14 // a variable of a function
 	abbrevBlock       = 15 // a block of a function, with the variables that are visible in it
 	abbrevStructEmpty = 16 // a struct without members
+	abbrevUnion       = 17 // a union with its members
 )
 
 // writeAbbrev returns the section .debug_abbrev.
-func writeAbbrev(darwin bool) []byte {
+func writeAbbrev(darwin, unions bool) []byte {
 	var b []byte
 	for i, a := range abbrevs {
+		if i+1 == abbrevUnion && !unions {
+			continue
+		}
 		b = appendULEB(b, uint64(i+1))
 		b = appendULEB(b, a.tag)
 		b = append(b, a.children)

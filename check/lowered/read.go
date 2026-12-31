@@ -437,6 +437,7 @@ func (r *reader) structType(n int) int {
 	s.Align = int64(r.count())
 	s.Builtin = r.has(" builtin")
 	s.Packed = r.has(" packed")
+	s.Union = r.has(" union")
 	if r.has(" vector ") {
 		s.Vector = r.typ()
 	}
@@ -483,6 +484,9 @@ func holds(t *Type, s *StructType, seen map[*StructType]bool) bool {
 // with what the file says.
 func (r *reader) layouts() error {
 	for _, s := range r.p.Types {
+		if s.Union && (s.Builtin || s.Packed || s.Vector != nil || s.Of != nil || s.Size == 0) {
+			return errors.New(TagWrongLayout, "a union must have its own nonempty layout", "type", s.Name)
+		}
 		for _, f := range s.Fields {
 			if holds(f.Type, s, map[*StructType]bool{}) {
 				return errors.New(TagWrongLayout, "a struct is a part of itself", "type", s.Name, "field", f.Name)
@@ -501,12 +505,15 @@ func (r *reader) layouts() error {
 				return errors.New(TagWrongLayout, "a field has no alignment", "type", s.Name, "field", f.Name)
 			}
 			align = max(align, a)
-			size = (size + a - 1) / a * a
-			if f.Offset != size {
-				return errors.New(TagWrongLayout, "a field is not where the ones before it end",
-					"type", s.Name, "field", f.Name, "offset", f.Offset, "expected", size)
+			offset := int64(0)
+			if !s.Union {
+				offset = (size + a - 1) / a * a
 			}
-			size += f.Type.Size()
+			if f.Offset != offset {
+				return errors.New(TagWrongLayout, "a field is not where the ones before it end",
+					"type", s.Name, "field", f.Name, "offset", f.Offset, "expected", offset)
+			}
+			size = max(size, offset+f.Type.Size())
 		}
 		size = (size + align - 1) / align * align
 		if s.Size != size || s.Align != align {
@@ -566,6 +573,8 @@ func (r *reader) startValue(want *Type) *Expr {
 		n := 0
 		switch {
 		case r.err != nil:
+		case e.Type.Kind == Struct && e.Type.Struct.Union:
+			r.set(errors.New(TagWrongValue, "a union cannot start with a list of members", "line", r.at+1, "type", e.Type.text))
 		case e.Type.Kind == Struct:
 			n = len(e.Type.Struct.Fields)
 		case e.Type.Kind == Array:
@@ -623,7 +632,7 @@ func sameParts(e *Expr, want *Type) bool {
 		return false
 	}
 	a, b := e.Type.Struct, want.Struct
-	if a.Size != b.Size || a.Align != b.Align || len(a.Fields) != len(b.Fields) {
+	if a.Size != b.Size || a.Align != b.Align || a.Union != b.Union || len(a.Fields) != len(b.Fields) {
 		return false
 	}
 	for i := range a.Fields {

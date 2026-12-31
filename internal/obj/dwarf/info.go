@@ -4,7 +4,7 @@ import "slices"
 
 // writeInfo returns the section .debug_info: one unit for the program, and in
 // it an entry for each function.
-func writeInfo(p *Program, funcs []Func, files *fileTable) Section {
+func writeInfo(p *Program, funcs []Func, files *fileTable, types []*Type) Section {
 	low, high := funcs[0].Low, funcs[0].High // Write has at least one
 	for _, f := range funcs {
 		low, high = min(low, f.Low), max(high, f.High)
@@ -35,7 +35,6 @@ func writeInfo(p *Program, funcs []Func, files *fileTable) Section {
 
 	// The types come first. The length of an entry does not depend on where
 	// the others are, so one pass finds the places and the second writes them.
-	types := collectTypes(funcs)
 	offs := map[*Type]uint32{}
 	appendTypes(slices.Clone(b), types, offs)
 	b = appendTypes(b, types, offs)

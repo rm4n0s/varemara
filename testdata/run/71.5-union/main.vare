@@ -1,0 +1,39 @@
+// covers: VR-3505 VR-3507
+package main
+
+import "unsafe"
+
+//vare:union
+type Payload struct {
+	low  uint8
+	bits uint64
+	raw  [9]byte
+	fp   float64
+}
+
+type Frame struct {
+	kind uint8
+	data Payload
+	next uint8
+}
+
+var initial = Payload{bits: 0x3ff0000000000000}
+
+func copyPayload(v Payload) Payload {
+	return v
+}
+
+func main() {
+	var p Payload
+	var frame Frame
+	println(unsafe.Sizeof(p), unsafe.Alignof(p), unsafe.Offsetof(p.low), unsafe.Offsetof(p.raw))
+	println(unsafe.Offsetof(frame.data), unsafe.Offsetof(frame.next), unsafe.Sizeof(frame))
+	println(p.bits, p.raw[8], initial.fp)
+	p = copyPayload(Payload{bits: 0x1122334455667788})
+	p.raw[8] = 90
+	tail := &p.low
+	*tail = 0xff
+	frame.data = p
+	p = Payload{}
+	println(frame.data.bits, frame.data.raw[8], p.bits, p.raw[8])
+}

@@ -241,6 +241,8 @@ func TestDamage(t *testing.T) {
 			"a list has more values than its type has parts; line 44; type main_Pair"},
 		{"a list that is too short", "-1:int8, 100)", "-1:int8)", "Read->reader.starts->reader.startValue.WrongValue",
 			"a list has fewer values than its type has parts; line 44; type main_Pair"},
+		{"a list for a union", "type main_Pair size 16 align 8 {\n\tsmall int8 at 0\n\twide int64 at 8", "type main_Pair size 8 align 8 union {\n\tsmall int8 at 0\n\twide int64 at 0",
+			"Read->reader.starts->reader.startValue.WrongValue", "a union cannot start with a list of members; line 44; type main_Pair"},
 		{"a start value of another type", "-1:int8, 100)", "-1:int16, 100)", "Read->reader.starts->reader.startValue->reader.startValue.WrongValue",
 			"a start value has another type than its place; line 44; place int8; type int16"},
 		{"a start value that is no constant", "= 0.5:float32", "= @half", "Read->reader.starts->reader.startValue.WrongValue",

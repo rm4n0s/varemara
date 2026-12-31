@@ -492,6 +492,48 @@ int32_t vr_x_app__x_open(uint8_t *a0, int64_t a1) { return printf(a0, a1); }
 	}
 }
 
+// TestUnionHeader checks independently mismatched sizes and alignments.
+// covers: VR-3508
+func TestUnionHeader(t *testing.T) {
+	needCC(t)
+	for _, tt := range []struct {
+		name   string
+		member string
+		ok     bool
+	}{
+		{"matching", "uint64_t value", true},
+		{"size", "uint64_t values[2]", false},
+		{"alignment", "uint8_t bytes[8]", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			write(t, dir, "x.vare", "//vare:include \"payload.h\"\npackage x\n\n//vare:union\ntype Payload struct{ value uint64 }\n")
+			write(t, dir, "payload.h", "#include <stdint.h>\ntypedef union { "+tt.member+"; } Payload;\n")
+			set, diags := source.NewSet(), &source.Diagnostics{}
+			pkgs, err := Load(dir, set, diags)
+			if err != nil || diags.Len() != 0 {
+				t.Fatal(err, diags.List())
+			}
+			if err := CheckHeaders("", pkgs, diags); err != nil {
+				t.Fatal(err)
+			}
+			if tt.ok {
+				if diags.Len() != 0 {
+					t.Fatal(diags.List())
+				}
+				return
+			}
+			if diags.Len() != 1 {
+				t.Fatalf("want one diagnostic, got %v", diags.List())
+			}
+			diag := diags.List()[0]
+			if set.Position(diag.Pos).Line != 5 || !strings.Contains(diag.Msg, "C union Payload has a different size or alignment") {
+				t.Errorf("want a layout diagnostic at the union declaration, got %v", diag)
+			}
+		})
+	}
+}
+
 // TestGlueDeprecated: a function and a constant that the header calls deprecated
 // can be declared, and a declaration of one that does not fit is a mistake.
 // covers: VR-1239 VR-1241

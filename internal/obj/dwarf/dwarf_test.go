@@ -651,7 +651,12 @@ func TestVars(t *testing.T) {
 // reads DWARF: the kinds, the names, the sizes and the members, a struct that points to itself, a typedef and an array.
 // covers: VR-2360
 func TestTypes(t *testing.T) {
-	d := open(t, varsSample())
+	p := varsSample()
+	word := &Type{Kind: TypeUint, Name: "uint64", Size: 8}
+	real := &Type{Kind: TypeFloat, Name: "float64", Size: 8}
+	union := &Type{Kind: TypeUnion, Name: "main.Word", Size: 8, Members: []Member{{"bits", word, 0}, {"value", real, 0}}}
+	p.Funcs[0].Vars = append(p.Funcs[0].Vars, Var{Name: "view", Type: union, Off: -88})
+	d := open(t, p)
 	r := d.Reader()
 	types := map[string]dwarf.Type{}
 	for {
@@ -710,6 +715,10 @@ func TestTypes(t *testing.T) {
 	}
 	if a, ok := types["y"].(*dwarf.ArrayType); !ok || a.Count != 3 || a.Size() != 24 {
 		t.Errorf("y = %#v", types["y"])
+	}
+	if u, ok := types["view"].(*dwarf.StructType); !ok || u.Kind != "union" || u.StructName != "main.Word" ||
+		u.ByteSize != 8 || len(u.Field) != 2 || u.Field[0].ByteOffset != 0 || u.Field[1].ByteOffset != 0 {
+		t.Errorf("view = %#v", types["view"])
 	}
 }
 

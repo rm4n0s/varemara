@@ -38,8 +38,9 @@ The grammar is in the notation of SPEC §10.1. `Name`, `Number` and `String` are
 File        = Head { TypeName } { Struct } PanicProto { Prototype } Panic { Variable } { Function }
               { CallByAddress } Hooks [ ThreadStart ] [ [ Options ] Main ] .
 
-TypeName    = "typedef" "struct" Name Name ";" | "typedef" Type "(" "*" Name ")" "(" Types ")" ";" .
-Struct      = "struct" [ Packed ] Name "{" Field { Field } "}" ";" [ Layout ] .
+TypeName    = "typedef" Tag Name Name ";" | "typedef" Type "(" "*" Name ")" "(" Types ")" ";" .
+Tag         = "struct" | "union" .
+Struct      = Tag [ Packed ] Name "{" Field { Field } "}" ";" [ Layout ] .
 Field       = [ "_Alignas" "(" Number ")" ] Type Name [ "[" Number "]" ] ";" .
 Layout      = "_Static_assert" "(" Check { "&&" Check } "," String ")" ";" .
 Check       = ( "sizeof" "(" Name ")" | "_Alignof" "(" Name ")" | "offsetof" "(" Name "," Name ")" ) "==" Number .
@@ -105,9 +106,12 @@ Everything in the lowered form is written, used or unused. A definition private 
 | `ptr`, `*T` | `void *`, `T *` |
 | `func(…) R` | `vr_fn_<n>`, a pointer to a function |
 | a struct | a struct with its name; the built-in ones are `vr_string`, `vr_slice`, `vr_iface`, `vr_dynamic`, `vr_func`, `vr_frame` and `vr_ctx`; a slice and a dynamic array are `vr_slice_<element>` and `vr_dyn_<element>` |
+| a union | a union with its name and a first member `uint8_t vr_union_bytes[<size>]`, followed by the members of the lowered form |
 | `[n]T` | `vr_array_<k>`, a struct with the one field `a`, an array of C: so it is a value |
 
 Each struct is followed by a check that C gives it the size, the alignment and the offsets of the lowered form.
+
+Each union has the same layout check, with offset zero for every lowered member. The byte array spans the entire union, so `{0}` initializes every byte and does not depend on the size of the first source member.
 
 C11 has no type without a size. Such a type is a struct with one byte, `uint8_t none`, and an array of no elements a struct with the one field `a`, an array of one element; neither has the check of the layout. No value of it is read or written, and a field or an element of such a type is not in the C; the field behind it has `_Alignas` when it needs that to keep its place.
 
