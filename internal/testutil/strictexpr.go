@@ -57,6 +57,7 @@ const (
 	cArray
 	cFunction
 	cStruct
+	cUnion
 )
 
 // A cType is a type of C.
@@ -66,7 +67,7 @@ type cType struct {
 	signed bool
 	elem   *cType // what a pointer points to, the element of an array, the result of a function
 	params []*cType
-	name   string // of a struct
+	name   string // of a struct or union
 	small  *cType // of an int that C widened: the type that its value still fits
 	atomic bool   // _Atomic(type)
 	open   bool   // a function that takes more arguments than its params
@@ -92,7 +93,7 @@ func (t *cType) String() string {
 		return "double"
 	case cPtr, cArray, cFunction:
 		return "a pointer"
-	case cStruct:
+	case cStruct, cUnion:
 		return t.name
 	}
 	return "?"
@@ -271,7 +272,7 @@ func (r *typeReader) lookup(name string) *cType {
 // isType reports whether the token at n from here starts a type.
 func (r *typeReader) isType(n int) bool {
 	text := r.ahead(n)
-	if cQualifiers[text] || text == "_Atomic" || text == "struct" || text == "unsigned" || text == "long" || text == "signed" || text == "short" {
+	if cQualifiers[text] || text == "_Atomic" || text == "struct" || text == "union" || text == "unsigned" || text == "long" || text == "signed" || text == "short" {
 		return true
 	}
 	for _, scope := range r.scopes[1:] {
@@ -398,7 +399,9 @@ func (r *typeReader) specifier() *cType {
 			long = true
 			r.i++
 		case t == nil && text == "struct":
-			t = r.structure()
+			t = r.aggregate(cStruct)
+		case t == nil && text == "union":
+			t = r.aggregate(cUnion)
 		case t == nil && !unsigned && !long && r.typedefs[text] != nil:
 			t = r.typedefs[text]
 			r.i++
@@ -422,13 +425,13 @@ func (r *typeReader) specifier() *cType {
 	return t
 }
 
-// structure reads "struct name" and its fields, when they are there.
-func (r *typeReader) structure() *cType {
+// aggregate reads a struct or union tag and its fields, when they are there.
+func (r *typeReader) aggregate(kind cKind) *cType {
 	r.i++
 	r.extras()
 	name := r.text()
 	r.i++
-	t := &cType{kind: cStruct, name: name}
+	t := &cType{kind: kind, name: name}
 	if !r.accept("{") {
 		return t
 	}
@@ -736,7 +739,7 @@ func sameType(a, b *cType) bool {
 	switch a.kind {
 	case cInt, cFloat:
 		return sameNumber(a, b)
-	case cStruct:
+	case cStruct, cUnion:
 		return a.name == b.name
 	case cPtr, cArray:
 		return sameType(a.elem, b.elem)

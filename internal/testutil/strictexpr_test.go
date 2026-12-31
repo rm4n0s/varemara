@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -156,6 +157,40 @@ func TestCheckTypes(t *testing.T) {
 			}
 			if list := strings.Join(got, "; "); list != tt.want {
 				t.Errorf("found %q, want %q", list, tt.want)
+			}
+		})
+	}
+}
+
+// TestCheckUnionTypes checks how the strict rules read tagged union types and
+// their members, including conversions and dropped union results.
+func TestCheckUnionTypes(t *testing.T) {
+	const head = `typedef union word word;
+union word { int64_t wide; int32_t narrow; };
+union other { int64_t wide; };
+word copy_word(word *p) { return *p; }
+void f(word *p) {
+`
+	tests := []struct {
+		name string
+		body string
+		want []Finding
+	}{
+		{"copy and cast", "word copy = (union word){0}; *p = copy_word(&copy); p->wide = (int64_t)copy.narrow;", nil},
+		{"member conversion", "p->wide = p->narrow;", []Finding{{6, "int32_t becomes int64_t without a cast"}}},
+		{"different tag", "union other *next = (union other *)p;", []Finding{{6, "word * becomes other *"}}},
+		{"dropped result", "copy_word(p);", []Finding{{6, "a result of the type word is dropped"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tokens, err := TokenizeC("union.c", []byte(head+tt.body+"\n}\n"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := slices.Concat(CheckPointers(tokens), CheckConversions(tokens), CheckResults(tokens))
+			got = append(got, CheckLibrary([]CFile{{Tokens: tokens}}, 0, Library{})...)
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("found %v, want %v", got, tt.want)
 			}
 		})
 	}

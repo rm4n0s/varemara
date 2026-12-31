@@ -8291,3 +8291,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks** All 11 quick checks passed on Apple silicon with the compile workflow and README download link included.
 - **Proof** None required.
 - **Follow-up** Requalify the combined source, compile workflow and README on the same commit before publishing the version.
+
+## M71 fix. Read unions in the strict C checks
+
+- **Date** 2026-12-31
+- **Branch** fix/m71-strict-unions
+- **Summary** Read a tagged C union and its fields in declarations, casts and expressions. Compare the tags of union pointer types and keep unions distinct from structs in the type checker.
+- **Main files** internal/testutil/strictexpr.go and internal/testutil/strictexpr_test.go.
+- **Tests** The release run reproduced SC-7, SC-10 and SC-11 findings on the two union fixtures. The focused regression reproduced the reader failure and checks a valid union copy, an implicit member conversion, incompatible union pointers and a dropped result. The corrected test passed under the race detector. Both union fixtures passed all strict and checked C rules and the focused clang-tidy run.
+- **Checks** All 12 quick checks passed on Apple silicon. The affected plan expanded to 1,005 checks.
+- **Proof** None required.
+- **Follow-up** Preserve the failed release evidence and requalify the corrected candidate.
