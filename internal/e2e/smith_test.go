@@ -395,8 +395,9 @@ func TestSmithScript(t *testing.T) {
 			}
 		})
 	}
+	// Each case requires and records invocations of only its own emulator.
 	for _, tt := range []struct{ target, way, emulator string }{
-		{arm64Target, "native-arm64 native-riscv64", "qemu-aarch64-static"},
+		{arm64Target, "native-arm64", "qemu-aarch64-static"},
 		{riscv64Target, "native-riscv64", "qemu-riscv64-static"},
 	} {
 		t.Run("in the emulator of "+tt.way, func(t *testing.T) {
