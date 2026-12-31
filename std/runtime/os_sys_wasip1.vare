@@ -628,11 +628,18 @@ func osPwrite(fd int32, p unsafe.Pointer, n int, off int64) (int, int) {
 	return int(done), int(e)
 }
 
-// osSeek moves the position of the file and returns the new one. For a directory
-// that is being read the only place to go to is its start.
+// osSeek moves the position of the file and returns the new one. Seeking to
+// the start of a directory discards the snapshot.
 func osSeek(fd int32, off int64, whence int32) (int64, int) {
 	if d := openDir(fd); d != nil && whence == 0 {
-		d.cookie = uint64(off)
+		if off < 0 {
+			return 0, EINVAL
+		}
+		if off == 0 {
+			forgetDir(fd)
+		} else {
+			d.offset = off
+		}
 		return off, 0
 	}
 	var at uint64
@@ -839,11 +846,13 @@ func osReadlinkat(dirfd int32, path, buf *byte, n int) (int, int) {
 	return int(done), r
 }
 
-// A directory is read from a cookie, which WASI asks for with each call and a
-// kernel keeps with the descriptor: openDirs has it.
+// A dirReader keeps the entries of an open directory and the byte offset of
+// the next one. A host may use the index in its current listing as a cookie.
+// Removing an entry must not make that index skip an entry of this stream.
 type dirReader struct {
-	fd     int32
-	cookie uint64
+	fd      int32
+	offset  int64
+	entries [dynamic]byte
 }
 
 var openDirs [dynamic]dirReader
@@ -861,46 +870,86 @@ func openDir(fd int32) *dirReader {
 // forgetDir takes the reader of fd out of the list.
 func forgetDir(fd int32) {
 	if d := openDir(fd); d != nil {
+		free(d.entries)
 		*d = openDirs[len(openDirs)-1]
 		openDirs = openDirs[:len(openDirs)-1]
 	}
 }
 
+// readDirSnapshot reads from cookie zero until the buffer holds the whole
+// listing. A full buffer may contain a partial final entry.
+func readDirSnapshot(fd int32) ([dynamic]byte, int) {
+	const maxSize = 1<<31 - 1
+	heap := Heap()
+	for size := 8192; ; size = int(min(int64(size)*2, int64(maxSize))) {
+		entries := make([dynamic]byte, size, size, heap)
+		var got uint32
+		if e := wasiFdReaddir(fd, unsafe.Pointer(&entries[0]), uint32(size), 0, &got); e != 0 {
+			free(entries)
+			return nil, fileInstead(fd, e)
+		}
+		if got == 0 {
+			free(entries)
+			return nil, 0
+		}
+		if got < uint32(size) {
+			entries = entries[:int(got)]
+			return entries, 0
+		}
+		free(entries)
+		if size == maxSize {
+			return nil, EINVAL
+		}
+	}
+}
+
 // osGetdents reads entries of the open directory fd into the n bytes at
 // buf and returns how many bytes it wrote: none at the end. DirentAt reads them.
-// The host cuts the last entry when there is no room for it, and does not say so:
-// it is left out here and read with the next call.
+// Each output entry carries the byte offset of the next one so that a caller
+// can seek back to the last entry it used.
 func osGetdents(fd int32, buf unsafe.Pointer, n int) (int, int) {
 	d := openDir(fd)
 	if d == nil {
+		entries, err := readDirSnapshot(fd)
+		if err != 0 {
+			return 0, err
+		}
 		if cap(openDirs) == 0 {
 			openDirs = make([dynamic]dirReader, 0, 4, Heap())
 		}
-		openDirs = append(openDirs, dirReader{fd, 0})
+		openDirs = append(openDirs, dirReader{fd: fd, entries: entries})
 		d = &openDirs[len(openDirs)-1]
 	}
-	const head = int(unsafe.Sizeof(wasiDirent{}))
-	for {
-		var got uint32
-		if e := wasiFdReaddir(fd, buf, uint32(n), d.cookie, &got); e != 0 {
-			return 0, fileInstead(fd, e)
-		}
-		at, kept := 0, 0
-		for at+head <= int(got) {
-			next := *(*uint64)(alignedCopy(unsafe.Add(buf, at), 8))
-			size := head + int(*(*uint32)(alignedCopy(unsafe.Add(buf, at+16), 4)))
-			if at+size > int(got) {
-				break
-			}
-			at += size
-			kept = at
-			d.cookie = next
-		}
-		if kept == 0 && int(got) == n {
-			return 0, EINVAL // the buffer has no room for one entry
-		}
-		return kept, 0
+	if d.offset >= int64(len(d.entries)) {
+		return 0, 0
 	}
+	const head = int(unsafe.Sizeof(wasiDirent{}))
+	at, written := int(d.offset), 0
+	for at < len(d.entries) {
+		if len(d.entries)-at < head {
+			return 0, EINVAL
+		}
+		p := unsafe.Pointer(&d.entries[at])
+		nameLen := *(*uint32)(alignedCopy(unsafe.Add(p, 16), 4))
+		if nameLen > uint32(len(d.entries)-at-head) {
+			return 0, EINVAL
+		}
+		size := head + int(nameLen)
+		if size > n-written {
+			break
+		}
+		dst := unsafe.Add(buf, written)
+		memMove(dst, p, uintptr(size))
+		at += size
+		written += size
+		next := uint64(at)
+		memMove(dst, unsafe.Pointer(&next), unsafe.Sizeof(next))
+	}
+	if written == 0 {
+		return 0, EINVAL // the buffer has no room for one entry
+	}
+	d.offset = int64(at)
+	return written, 0
 }
 
 // alignedCopy returns the address of a copy of the n bytes at p, at most 8, that a

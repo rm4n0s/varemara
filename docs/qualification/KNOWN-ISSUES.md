@@ -295,3 +295,10 @@ Test: internal/build
 Versions: 0.23.0-alpha.1 (read)
 
 Clang can omit a stack report for a translation unit with no code. The driver recognized this for ELF and Mach-O objects only. It also reported the link flags without the options used to measure frames. `TestWasmStackObject` checks the distinction between data and code, including truncated inputs. The command tests exercise GCC, Clang and WASI.
+
+### KI-39: WASI directory reads could skip entries after removals
+State: fixed in 0.23.0
+Test: std/os
+Versions: 0.23.0-alpha.1 and 0.23.0-alpha.2 (read)
+
+A WASI host can number entries by their position in its current directory listing. Removing an entry then moves later entries to different positions. A counted read could resume too far into the listing and miss files. `TestReadDirWhileRemoving` reads and removes 700 entries and checks that rewinding sees a new entry.

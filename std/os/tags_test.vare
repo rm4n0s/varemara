@@ -221,6 +221,9 @@ func TestReadDirWhileRemoving(t *testing.T) {
 	for {
 		part, err := f.ReadDir(7)
 		if err != nil {
+			if !err.HasRoute(File.ReadDir.EOF) {
+				t.Fatal(err.Message)
+			}
 			break
 		}
 		if gone == 0 && part[0].Name() != first[0].Name() {
@@ -236,6 +239,20 @@ func TestReadDirWhileRemoving(t *testing.T) {
 	}
 	if gone != files {
 		t.Errorf("%d entries of %d", gone, files)
+	}
+	if err := WriteFile(path("after-rewind"), nil, 0666); err != nil {
+		t.Fatal(err.Message)
+	}
+	if _, err := f.Seek(0, 0); err != nil {
+		t.Fatal(err.Message)
+	}
+	rest, err := f.ReadDir(0)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer free(rest)
+	if len(rest) != 1 || rest[0].Name() != "after-rewind" {
+		t.Errorf("ReadDir after Seek returned %v, want the new entry", rest)
 	}
 }
 

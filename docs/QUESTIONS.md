@@ -9345,3 +9345,9 @@ Use an unsigned simulator build of a temporary project with its own bundle ident
 **Chosen meanwhile** Keep the Linux result in the main cell and add the macOS result when it differs. The Darwin resolver brings an external C call into the import graph of `net/http/cookiejar`. macOS reports its SP-3 stack annotation first, while Linux reports SP-6 in `compress/gzip`. Check the recorded first result on each host and preserve the other result when updating an entry. The safety rules are the same.
 
 **If changed** Compare the whole table on Linux and macOS and check that updating either platform preserves the other platform's distinct result.
+
+## 2518. How should WASI keep a directory position when entries are removed? (2026-12-31, M71 fix)
+
+**Chosen meanwhile** Take a listing from WASI when the directory is first read and keep positions within that listing. A host may use indexes into its current directory listing as cookies, so removing an entry can otherwise skip a different file on the next read. Grow the read buffer until it holds the complete listing. Release the listing on rewind or close. The snapshot takes memory proportional to the directory listing on WASI.
+
+**If changed** Run the directory mutation, counted reads and rewind checks on WASI and compare the results with the hosted runs.

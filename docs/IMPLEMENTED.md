@@ -8313,3 +8313,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks** All 14 Linux quick checks passed with the release worker's 8,192 open-file limit. The earlier quick invocation at 1,024 failed the test that removes 2,100 directory levels. The affected selection contains 11 checks.
 - **Proof** None required.
 - **Follow-up** Preserve both coverage reports and requalify the corrected candidate.
+
+## M71 fix. Preserve WASI directory positions across removals
+
+- **Date** 2026-12-31
+- **Branch** fix/m71-wasi-directory-reader
+- **Summary** Read a directory listing from WASI into a snapshot and keep positions within it. Release the snapshot when the directory is closed or rewound.
+- **Main files** std/runtime/os_sys_wasip1.vare, std/os/tags_test.vare, std/os/PORT.md, docs/SPEC.md, docs/QUESTIONS.md and docs/qualification/KNOWN-ISSUES.md.
+- **Tests** Node's WASI runner reproduced 350 entries out of 700 in TestReadDirWhileRemoving. The fixed regression removes all 700 entries and verifies that a rewind sees a new entry. Counted directory reads, the std/os WASI matrix variant, TestWasm, TestWasmStack and the Linux native regression passed.
+- **Checks** All 14 quick checks passed on Apple silicon. The affected plan expanded to 1,043 checks. TestKnownIssues and the requirements list check passed.
+- **Proof** None required.
+- **Follow-up** Preserve the failed affected check and requalify the corrected candidate.
