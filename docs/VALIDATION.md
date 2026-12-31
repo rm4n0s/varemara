@@ -177,24 +177,22 @@ The one-time commands for the earlier RISC-V and Windows commits are in
 
 ## GitHub release assets
 
-While the repository is private, keep releases source-only. Once it is public,
-use this procedure for each new product version. If visibility is unknown,
-hold the upload. Keep the existing repository visibility and publish versioned
-downloads from a trusted machine.
+While the repository is private, keep releases source-only. Keep the existing
+repository visibility. For a public repository, use this procedure for each
+new product version.
 
 1. Confirm the remote annotated version tag points to the intended commit.
-   Build from a clean checkout of that tag on trusted machines. Package the
-   compiler and matching validator for each supported host OS and architecture.
-   Identify the host in each archive name. A compiler target can differ from
-   the machine that runs the compiler.
-2. Check the reported versions and run a small program on each host before
-   publication. Include the licence and notices. Generate `SHA256SUMS` for
-   the final archives. Keep generated files outside Git.
-3. Create a [GitHub Release](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases)
-   for the existing version tag. When using the [GitHub CLI](https://cli.github.com/manual/gh_release_create),
-   use `--verify-tag` and mark each alpha with `--prerelease`. Include the
-   tested platforms, missing builds, known limitations and validation status.
-   Attach the archives and checksums. Never replace an existing asset silently.
+   The Compile workflow builds the compiler and matching validator from that
+   tag. It packages each supported host OS and architecture with the licence,
+   notices and `SHA256SUMS` and attaches them to a draft
+   [GitHub Release](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases).
+   The workflow marks alphas as pre-releases. For an existing tag, dispatch
+   Compile with `release_tag` and `attach`. Keep generated files outside Git.
+2. Download the draft assets to trusted workers, verify their checksums and
+   check the versions and execution of a small program on each host before
+   publication. See [the release guide](RELEASING.md) to reproduce the builds.
+3. Record the Go version, tested platforms, missing builds, known limitations
+   and validation status in the release notes. Publish the draft once the
+   checks pass. Never replace an existing asset silently.
 4. Verify the published tag, pre-release status and downloaded checksums.
-   Report the release link or any missing permissions or assets separately
-   from the Git push. A successful push alone does not publish binaries.
+   Report the release link and any missing assets.

@@ -2,13 +2,26 @@ name: Compile
 
 on:
   push:
+    branches:
+      - '**'
+    tags:
+      - 'v*'
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Annotated release tag to package
+        type: string
+      attach:
+        description: Attach the archives to a new draft GitHub Release
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   compile:
+    if: github.ref_type != 'tag' && !inputs.release_tag
     name: Compile ${{ matrix.os }}/${{ matrix.arch }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -42,3 +55,75 @@ jobs:
           GOOS: ${{ matrix.os }}
           GOARCH: ${{ matrix.arch }}
         run: go build -mod=readonly -trimpath -o "$RUNNER_TEMP/varemara/" ./cmd/varemara ./cmd/varecheck
+
+  release:
+    if: github.ref_type == 'tag' || inputs.release_tag
+    name: Build release archives
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: release-assets-${{ inputs.release_tag || github.ref_name }}
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+      GH_PROMPT_DISABLED: '1'
+    steps:
+      - name: Check release tag format
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-alpha\.[1-9][0-9]*)?$ ]]; then
+            echo 'Use a release tag in vX.Y.Z or vX.Y.Z-alpha.N format.' >&2
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the tagged source
+        run: |
+          ref="refs/tags/$RELEASE_TAG"
+          version="${RELEASE_TAG#v}"
+          test "$(git cat-file -t "$ref")" = tag
+          test "$(git rev-parse "$ref^{commit}")" = "$(git rev-parse HEAD)"
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main
+          grep -Fxq "const version = \"$version\"" cmd/varemara/run.go
+          grep -Fxq "const Version = \"$version\"" cmd/varecheck/version.go
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - name: Compile and package six hosts
+        run: |
+          version="${RELEASE_TAG#v}"
+          output="$RUNNER_TEMP/varemara-release"
+          mkdir -p "$output/archives"
+          for target in linux/amd64 linux/arm64 linux/riscv64 darwin/amd64 darwin/arm64 windows/amd64; do
+            export GOOS="${target%/*}" GOARCH="${target#*/}"
+            name="varemara-$version-$GOOS-$GOARCH"
+            package="$output/$name"
+            suffix=
+            if [[ "$GOOS" == windows ]]; then suffix=.exe; fi
+            mkdir "$package"
+            scripts/build.sh -o "$package/varemara$suffix" ./cmd/varemara
+            scripts/build.sh -o "$package/varecheck$suffix" ./cmd/varecheck
+            cp -R LICENSE NOTICE third_party "$package/"
+            (cd "$output" && sha256sum "$name/varemara$suffix" "$name/varecheck$suffix")
+            tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
+              -C "$output" -czf "$output/archives/$name.tar.gz" "$name"
+          done
+          cd "$output/archives"
+          sha256sum varemara-*.tar.gz > SHA256SUMS
+          cat SHA256SUMS
+      - name: Attach binaries to a draft release
+        if: "!github.event.repository.private && (github.event_name == 'push' || inputs.attach)"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          archive_dir="$RUNNER_TEMP/varemara-release/archives"
+          flags=(--draft --verify-tag)
+          if [[ "$RELEASE_TAG" == *-alpha.* ]]; then
+            flags+=(--prerelease --latest=false)
+          fi
+          gh release create "$RELEASE_TAG" "$archive_dir"/*.tar.gz "$archive_dir/SHA256SUMS" \
+            --repo "$GITHUB_REPOSITORY" "${flags[@]}" --title "Varemara $RELEASE_TAG" --notes-from-tag
