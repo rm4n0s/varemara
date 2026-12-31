@@ -179,7 +179,8 @@ The one-time commands for the earlier RISC-V and Windows commits are in
 
 While the repository is private, keep releases source-only. Once it is public,
 use this procedure for each new product version. If visibility is unknown,
-hold the upload. Never change repository visibility or add a workflow.
+hold the upload. Keep the existing repository visibility and publish versioned
+downloads from a trusted machine.
 
 1. Confirm the remote annotated version tag points to the intended commit.
    Build from a clean checkout of that tag on trusted machines. Package the

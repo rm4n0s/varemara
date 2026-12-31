@@ -12,8 +12,6 @@ jobs:
     name: Compile ${{ matrix.os }}/${{ matrix.arch }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      ARCHIVE_NAME: varemara-${{ matrix.os }}-${{ matrix.arch }}.tar.gz
     strategy:
       fail-fast: false
       matrix:
@@ -44,11 +42,3 @@ jobs:
           GOOS: ${{ matrix.os }}
           GOARCH: ${{ matrix.arch }}
         run: go build -mod=readonly -trimpath -o "$RUNNER_TEMP/varemara/" ./cmd/varemara ./cmd/varecheck
-      - name: Package the executables
-        run: tar -czf "$RUNNER_TEMP/$ARCHIVE_NAME" -C "$RUNNER_TEMP/varemara" .
-      - name: Save the download
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          path: ${{ runner.temp }}/${{ env.ARCHIVE_NAME }}
-          archive: false
-          if-no-files-found: error

@@ -52,9 +52,9 @@ pay->Account.Withdraw.NotEnough
 
 ## Download Varemara
 
-[Download a build from GitHub Actions](https://github.com/rm4n0s/varemara/actions?query=workflow%3ACompile+is%3Asuccess)
+[Download Varemara from GitHub Releases](https://github.com/rm4n0s/varemara/releases)
 
-Sign into GitHub with repository access, open the latest successful run, and choose the archive for your operating system and CPU under **Artifacts**. Each archive contains `varemara` and `varecheck`.
+Choose a version, then select the archive for your operating system and CPU under **Assets**. Each archive contains `varemara` and its matching `varecheck`. The release also includes `SHA256SUMS` to verify the download.
 
 ## Building the compiler
 
