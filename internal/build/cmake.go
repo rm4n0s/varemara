@@ -101,8 +101,16 @@ func (t *cTree) cmake(i sourceIndex) string {
 	}
 	line(")")
 	line(`target_include_directories(parts PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")`)
-	if i.Release {
+	needFiniteLoopFlag := slices.ContainsFunc(i.Units, func(unit cUnit) bool {
+		return slices.Contains(unit.Optional, noFiniteLoops)
+	})
+	if i.Release || needFiniteLoopFlag {
 		line("include(CheckCCompilerFlag)")
+	}
+	if needFiniteLoopFlag {
+		line("check_c_compiler_flag(%s HAS_FINITE_LOOPS)", cmQuote(noFiniteLoops))
+	}
+	if i.Release {
 		line("check_c_compiler_flag(%s HAS_TRAPPING)", cmQuote(noTrappingMath))
 		line("check_c_compiler_flag(%s HAS_CRC)", cmQuote(noCRCLoops))
 		line("check_c_compiler_flag(%s HAS_LOOP_BOUNDS)", cmQuote(noAggressiveLoops))
@@ -116,6 +124,8 @@ func (t *cTree) cmake(i sourceIndex) string {
 		for _, f := range u.Optional {
 			test := "HAS_TRAPPING"
 			switch f {
+			case noFiniteLoops:
+				test = "HAS_FINITE_LOOPS"
 			case noCRCLoops:
 				test = "HAS_CRC"
 			case noAggressiveLoops:

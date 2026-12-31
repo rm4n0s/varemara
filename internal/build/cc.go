@@ -114,11 +114,11 @@ func ccFlags(cc Compiler, mode string, debug, strict bool) []string {
 	if !cc.Module {
 		flags = append(flags, "-pthread")
 	}
+	optimized := mode != ModePlain && mode != ""
+	if (strict || optimized) && takesFlag(cc, noFiniteLoops) {
+		flags = append(flags, noFiniteLoops)
+	}
 	if strict {
-		if takesFlag(cc, noFiniteLoops) {
-			flags = append(flags, noFiniteLoops)
-		}
-		optimized := mode != ModePlain && mode != ""
 		flags = append(flags, cgen.StrictWarnings(optimized)...)
 		if optimized && takesFlag(cc, noSingleCallers) {
 			flags = append(flags, noSingleCallers)
@@ -235,8 +235,9 @@ func compileCheck(ctx context.Context, cc Compiler, work, keep string, flags []s
 // the C file that looks at the processor, for a program built with -cpu.
 const TagCheckWriteFailed = "CheckWriteFailed"
 
-// noFiniteLoops says that a loop may be one that never ends (exception E-14 of
-// strict C). gcc knows it from 10 on and clang from 12 on.
+// noFiniteLoops preserves the meaning of loops that never return (SPEC §7.1).
+// Clang 23.1 elides such loops when optimizing ordinary C and strict C.
+// GCC knows the flag from 10 on and Clang from 12 on.
 const noFiniteLoops = "-fno-finite-loops"
 
 // noCRCLoops turns off the pass -foptimize-crc of gcc, which is a part of

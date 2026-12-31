@@ -655,11 +655,11 @@ func releases(t *testing.T, flags []string) {
 }
 
 // TestEndlessLoop: a loop that never ends does not end (SPEC §7.1), also where C11
-// lets a C compiler take the end of it for granted (6.8.5, paragraph 6). clang -O2
-// left this one out of strict C.
+// lets a C compiler take the end of it for granted (6.8.5, paragraph 6).
+// Clang 23.1 left this one out at -O2 in both C modes.
 // covers native: VR-3153
 // covers native-arm64: VR-3153
-// covers c: VR-3153
+// covers c: VR-3153 VR-3504
 func TestEndlessLoop(t *testing.T) {
 	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)

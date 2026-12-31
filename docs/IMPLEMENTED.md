@@ -8236,3 +8236,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks** All 12 quick checks passed on Apple silicon. The affected plan expanded to 1,041 checks. The requirements list regenerated without changes.
 - **Proof** None required.
 - **Follow-up** Preserve the previous release evidence. Requalify the new candidate and recover the Linux worker connection before collecting its shards.
+
+## M71 fix. Preserve endless loops in optimized C builds
+
+- **Date** 2026-12-31
+- **Branch** fix/m71-c-endless-loops
+- **Summary** Probe for -fno-finite-loops in optimized builds of ordinary generated C, including the compiler's CMake exports. Strict C already uses the flag. Add rule VR-3504 for the compiler flag and regenerate the requirements list.
+- **Main files** internal/build/cc.go, internal/build/recipe.go, internal/build/cmake.go, internal/e2e/strictc_test.go and docs/SPEC.md.
+- **Tests** TestEndlessLoop failed under Clang 23.1.8 at -O2 because the program printed 0 and exited normally. All 13 variants passed after the change. The exported release program built with Clang and stayed in the loop until timeout. The flags, CMake recipes and release build tests passed on Linux.
+- **Checks** All 12 quick checks passed on Apple silicon with 13 build subtests skipped. The corresponding selected tests passed on Linux. A separate Linux attempt could not compile the test binary within the /tmp quota. The rerun passed with Go's scratch directory under the project and /tmp still used for application tests. The affected plan expanded to 1,041 checks and the requirements list regenerated without changes.
+- **Proof** None required.
+- **Follow-up** Preserve the previous release evidence and requalify the corrected candidate.

@@ -40,13 +40,15 @@ func (t *cTree) policy(o Options, u cUnit) (flags, optional []string) {
 		flags = []string{"-std=c11", "-O2"}
 	default:
 		flags = cgen.Flags(o.StrictC)
+		optimized := o.mode() != ModePlain
+		if o.StrictC || optimized {
+			optional = append(optional, noFiniteLoops)
+		}
 		if o.StrictC {
-			optimized := o.mode() != ModePlain
 			flags = append(flags, cgen.StrictWarnings(optimized)...)
 			if o.Checked {
 				flags = append(flags, cgen.CheckedWarnings()...)
 			}
-			optional = append(optional, noFiniteLoops)
 			if optimized {
 				optional = append(optional, noSingleCallers)
 			}

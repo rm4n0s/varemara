@@ -121,7 +121,7 @@ func TestCRecipePolicy(t *testing.T) {
 				t.Errorf("%s unexpected %s in %v", tc.from, f, flags)
 			}
 		}
-		for _, flag := range []string{noCRCLoops, noAggressiveLoops} {
+		for _, flag := range []string{noCRCLoops, noAggressiveLoops, noFiniteLoops} {
 			if !slices.Contains(optional, flag) {
 				t.Errorf("missing optional loop flag %s", flag)
 			}

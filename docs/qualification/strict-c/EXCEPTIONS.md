@@ -231,7 +231,7 @@ The tests of a package end a test at once by a jump back (SPEC §15). C11 has th
 
 ### E-14: SC-1, -fno-strict-aliasing -fno-finite-loops
 
-Two flags take away what C11 lets a compiler take for granted. C11 lets a compiler take it for granted that two pointers to different types point to different objects. The runtime looks at the same memory as bytes and as values, and so may a program with `unsafe.Pointer` (SPEC §14.4). The first flag takes that licence away. C11 also lets a compiler take it for granted that a loop comes to an end when its condition is no constant and it does no input, no output and no access that is volatile or atomic (6.8.5, paragraph 6). A loop of a program that never ends does not end (SPEC §7.1), and strict C leaves every loop through its condition (SC-4). With `-O2` clang 23.1 leaves such a loop out; with the second flag it stays.
+Two flags take away what C11 lets a compiler take for granted. C11 lets a compiler take it for granted that two pointers to different types point to different objects. The runtime looks at the same memory as bytes and as values, and so may a program with `unsafe.Pointer` (SPEC §14.4). The first flag takes that licence away. C11 also lets a compiler take it for granted that a loop comes to an end when its condition is no constant and it does no input, no output and no access that is volatile or atomic (6.8.5, paragraph 6). A loop of a program that never ends does not end (SPEC §7.1), and strict C leaves every loop through its condition (SC-4). Clang 23.1 at `-O2` leaves such a loop out in both C modes. The second flag preserves those loops in optimized builds and in strict C.
 
 ### E-15: SC-1, -ffp-contract=off
 

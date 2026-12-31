@@ -1029,13 +1029,19 @@ func TestCCFlags(t *testing.T) {
 		}
 		return ""
 	}
+	loopFlag := func(cc string) string {
+		if takesFlag(Compiler{Path: cc}, "-fno-finite-loops") {
+			return " -fno-finite-loops"
+		}
+		return ""
+	}
 	tests := []struct {
 		mode string
 		want string
 	}{
 		{ModePlain, base + " -O0 -g"},
 		{"", base + " -O0 -g"},
-		{ModeThreads, base + quiet("gcc") + " -O1 -g1 -fsanitize=thread -fno-omit-frame-pointer"},
+		{ModeThreads, base + loopFlag("gcc") + quiet("gcc") + " -O1 -g1 -fsanitize=thread -fno-omit-frame-pointer"},
 	}
 	for _, tt := range tests {
 		if got := strings.Join(CCFlags("gcc", tt.mode), " "); got != tt.want {
@@ -1063,7 +1069,7 @@ func TestCCFlags(t *testing.T) {
 	// A release probes each loop optimization independently.
 	for _, cc := range []string{"gcc", "clang"} {
 		got := strings.Join(CCFlags(cc, ModeRelease), " ")
-		want := base + quiet(cc) + " -O2"
+		want := base + loopFlag(cc) + quiet(cc) + " -O2"
 		for _, flag := range []string{"-fno-optimize-crc", "-fno-aggressive-loop-optimizations"} {
 			if takesFlag(Compiler{Path: cc}, flag) {
 				want += " " + flag
@@ -1080,7 +1086,7 @@ func TestCCFlags(t *testing.T) {
 	// the compiler has the library for it and with a trap where not.
 	for _, cc := range []string{"gcc", "clang"} {
 		got := strings.Join(CCFlags(cc, ModeSanitize), " ")
-		want := base + quiet(cc) + " -O1 -g1 -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all"
+		want := base + loopFlag(cc) + quiet(cc) + " -O1 -g1 -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all"
 		if got != want && got != want+" -fsanitize-trap=undefined" {
 			t.Errorf("CCFlags(%s, sanitize) = %q", cc, got)
 		}
