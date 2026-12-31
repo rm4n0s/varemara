@@ -227,7 +227,7 @@ A struct without fields and an array without elements have no size in Varemara, 
 
 ### E-13: SC-1, foreignFunc
 
-The tests of a package end a test at once by a jump back (SPEC §15). C11 has the macro `setjmp`, whose value may only be compared where it stands, and not kept. The runtime calls the function `_setjmp` of the C library by its name and keeps the value. gcc and clang know by that name that the function returns twice; the variables of the function that calls it are `volatile`.
+The tests of a package end a test at once by a jump back (SPEC §15). C11 has the macro `setjmp`, whose value may only be compared where it stands, and not kept. The runtime calls the function `_setjmp` of the C library by its name and keeps the value. On Windows it calls `vr_jump_save`. The C backend marks the generated result and control flags and the scalar locals that are accessed directly as `volatile` to preserve their values when the call returns again. A local whose address is taken keeps its pointer type.
 
 ### E-14: SC-1, -fno-strict-aliasing -fno-finite-loops
 

@@ -59,12 +59,13 @@ func (g *generator) function(f *lower.Func) {
 		return
 	}
 	whole := f // what the program knows it by
+	twice := callsTwice(f.Body)
 	volatileFrom := len(f.Locals)
 	if g.strict {
 		c := *f
 		c.Body = g.body(f)
 		f = strictFunc(&c, g.rules)
-		if !callsTwice(whole.Body) {
+		if !twice {
 			volatileFrom = len(f.Locals)
 		}
 	}
@@ -74,7 +75,11 @@ func (g *generator) function(f *lower.Func) {
 	if ctx := f.Context(); ctx != nil {
 		g.ctx = g.locals[ctx]
 	}
-	read := readLocals(f)
+	var addressed map[*lower.Local]bool
+	if twice {
+		addressed = make(map[*lower.Local]bool)
+	}
+	read := readLocals(f, addressed)
 	if g.readable() {
 		g.flow = g.sourceFlow(f)
 		defer func() { g.flow = nil }()
@@ -97,7 +102,7 @@ func (g *generator) function(f *lower.Func) {
 			continue
 		}
 		name := g.locals[l]
-		if i >= volatileFrom {
+		if twice && (i >= volatileFrom || keptAcrossJump(l, addressed)) {
 			name = "volatile " + name // the variable, not what it points to: "void *volatile result"
 		}
 		decl := g.decl(l.Type, name)
@@ -169,37 +174,55 @@ func pointsToNothing(t lower.Type) bool {
 	return false
 }
 
+// keptAcrossJump reports whether a scalar local can keep its value in a volatile
+// C object across a call that returns twice. An addressed local must keep its
+// pointer type because the lowered program can access it through that pointer.
+func keptAcrossJump(l *lower.Local, addressed map[*lower.Local]bool) bool {
+	if addressed[l] {
+		return false
+	}
+	switch l.Type.(type) {
+	case *lower.Int, *lower.Float, *lower.Bool, *lower.Ptr, *lower.FuncPtr:
+		return true
+	}
+	return false
+}
+
 // readLocals returns the parameters and locals of f whose value or
-// address is used somewhere.
-func readLocals(f *lower.Func) map[*lower.Local]bool {
+// address is used somewhere. If addressed is provided, it records which
+// locals can be accessed through pointers.
+func readLocals(f *lower.Func, addressed map[*lower.Local]bool) map[*lower.Local]bool {
 	read := map[*lower.Local]bool{}
-	var place func(p lower.Place, asValue bool)
+	var place func(p lower.Place, asValue, byAddress bool)
 	var expr func(e lower.Expr)
 	var stmts func(list []lower.Stmt)
-	place = func(p lower.Place, asValue bool) {
+	place = func(p lower.Place, asValue, byAddress bool) {
 		switch p := p.(type) {
 		case *lower.LocalRef:
 			if asValue {
 				read[p.Local] = true
 			}
+			if byAddress && addressed != nil {
+				addressed[p.Local] = true
+			}
 		case *lower.Deref:
 			expr(p.Ptr)
 		case *lower.FieldOf:
-			place(p.X, asValue)
+			place(p.X, asValue, byAddress)
 		case *lower.IndexOf:
-			place(p.X, asValue)
+			place(p.X, asValue, byAddress)
 			expr(p.Index)
 		case *lower.VecElem:
-			place(p.X, asValue)
+			place(p.X, asValue, byAddress)
 			expr(p.Index)
 		}
 	}
 	expr = func(e lower.Expr) {
 		switch e := e.(type) {
 		case *lower.Load:
-			place(e.X, true)
+			place(e.X, true, false)
 		case *lower.AddrOf:
-			place(e.X, true)
+			place(e.X, true, true)
 		case *lower.Unary:
 			expr(e.X)
 		case *lower.Binary:
@@ -223,11 +246,11 @@ func readLocals(f *lower.Func) map[*lower.Local]bool {
 				if lower.Empty(s.Dst.Type()) {
 					continue
 				}
-				place(s.Dst, false)
+				place(s.Dst, false, false)
 				expr(s.Src)
 			case *lower.CallStmt:
 				if s.Dst != nil && !lower.Empty(s.Dst.Type()) {
-					place(s.Dst, false)
+					place(s.Dst, false, false)
 				}
 				expr(s.Fn)
 				for _, a := range s.Args {
@@ -235,7 +258,7 @@ func readLocals(f *lower.Func) map[*lower.Local]bool {
 				}
 			case *lower.Atomic:
 				if s.Dst != nil {
-					place(s.Dst, false)
+					place(s.Dst, false, false)
 				}
 				expr(s.Addr)
 				for _, a := range s.Args {

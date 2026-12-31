@@ -104,11 +104,16 @@ func (t *cTree) cmake(i sourceIndex) string {
 	needFiniteLoopFlag := slices.ContainsFunc(i.Units, func(unit cUnit) bool {
 		return slices.Contains(unit.Optional, noFiniteLoops)
 	})
-	if i.Release || needFiniteLoopFlag {
+	windows := t.target.System == systemWindows
+	if i.Release || needFiniteLoopFlag || windows {
 		line("include(CheckCCompilerFlag)")
 	}
 	if needFiniteLoopFlag {
 		line("check_c_compiler_flag(%s HAS_FINITE_LOOPS)", cmQuote(noFiniteLoops))
+	}
+	if windows {
+		line("check_c_compiler_flag(%s HAS_NO_ADDRSIG)", cmQuote(noAddressSection))
+		line("check_c_compiler_flag(%s HAS_UNALIGNED_VECTORS)", cmQuote(unalignedVectors))
 	}
 	if i.Release {
 		line("check_c_compiler_flag(%s HAS_TRAPPING)", cmQuote(noTrappingMath))
@@ -130,6 +135,10 @@ func (t *cTree) cmake(i sourceIndex) string {
 				test = "HAS_CRC"
 			case noAggressiveLoops:
 				test = "HAS_LOOP_BOUNDS"
+			case noAddressSection:
+				test = "HAS_NO_ADDRSIG"
+			case unalignedVectors:
+				test = "HAS_UNALIGNED_VECTORS"
 			}
 			options = append(options, fmt.Sprintf(`"$<$<BOOL:${%s}>:%s>"`, test, f))
 		}

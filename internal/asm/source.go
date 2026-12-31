@@ -15,11 +15,24 @@ var (
 	riscAddress = regexp.MustCompile(`\[\s*(\w+)\s*([+-]?\s*[\w+-]*)\s*\]`)
 )
 
+// SourceDialect selects the object format of the external assembler.
+type SourceDialect uint8
+
+const (
+	// SourceELF is GNU assembler syntax for ELF.
+	SourceELF SourceDialect = iota
+	// SourceMachO is Apple assembler syntax for Mach-O.
+	SourceMachO
+	// SourceCOFF is GNU and LLVM assembler syntax for Windows.
+	SourceCOFF
+)
+
 // ToolSource renders a previously assembled file in the target assembler's
 // dialect. Use the parser's symbol operands for label scope and relocation
 // spelling. In particular no executable bytes are copied from the object.
-func (o *Object) ToolSource(apple bool, diags *source.Diagnostics) string {
+func (o *Object) ToolSource(dialect SourceDialect, diags *source.Diagnostics) string {
 	file := o.Source
+	apple := dialect == SourceMachO
 	var out strings.Builder
 	if o.Processor == AMD64 {
 		out.WriteString(".intel_syntax noprefix\n")
@@ -75,14 +88,31 @@ func (o *Object) ToolSource(apple bool, diags *source.Diagnostics) string {
 			args = ".rodata"
 			if apple {
 				args = "__TEXT,__const"
+			} else if dialect == SourceCOFF {
+				args = `.rdata,"dr"`
 			}
 		case ".section":
+			if apple {
+				diags.Add(file.Pos(s.off), "cannot export a custom assembly section for Mach-O")
+				return ""
+			}
 			args = sectionOf(s)
 			for _, section := range o.Sections {
 				if section.Name != args {
 					continue
 				}
 				switch {
+				case dialect == SourceCOFF:
+					switch {
+					case section.Code:
+						args += `,"xr"`
+					case strings.HasPrefix(args, ".bss."):
+						args += `,"bw"`
+					case strings.HasPrefix(args, ".rodata."), strings.HasPrefix(args, ".note."):
+						args += `,"dr"`
+					default:
+						args += `,"dw"`
+					}
 				case section.Code:
 					args += `,"ax",@progbits`
 				case strings.HasPrefix(args, ".note."):
@@ -95,10 +125,6 @@ func (o *Object) ToolSource(apple bool, diags *source.Diagnostics) string {
 					args += `,"aw",@progbits`
 				}
 				break
-			}
-			if apple {
-				diags.Add(file.Pos(s.off), "cannot export a custom assembly section for Mach-O")
-				return ""
 			}
 		case ".ascii", ".asciz":
 			for _, a := range s.args {

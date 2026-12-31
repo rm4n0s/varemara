@@ -556,7 +556,7 @@ func TestWindowsJump(t *testing.T) {
 	mingw(t)
 	work := t.TempDir()
 	keep := filepath.Join(work, "kept")
-	res, err := Build(Options{Dir: "../../testdata/e2e/windows/layer", Output: filepath.Join(work, "layer.exe"), Backend: BackendC, Target: windowsTarget, Keep: keep})
+	res, err := Build(Options{Dir: "../../testdata/e2e/windows/layer", Output: filepath.Join(work, "layer.exe"), Backend: BackendC, Target: windowsTarget, Keep: keep, Release: true})
 	if err != nil || res.Diags.Len() != 0 {
 		t.Fatalf("err %v, diagnostics:\n%s", err, diagnostics(t, res.Set, res.Diags))
 	}

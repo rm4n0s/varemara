@@ -191,8 +191,8 @@ int64_t c_name(void) {
 }
 
 static _Noreturn void runtime_rt0(vr_ctx *ctx, int32_t argc, void *argv) {
-    int32_t n = (int32_t)0;
-    int64_t m = INT64_C(0);
+    int32_t volatile n = (int32_t)0;
+    int64_t volatile m = INT64_C(0);
     (void)argc;
     vr_asan_poison(argv, UINT64_C(8));
     vr_asan_unpoison(argv, UINT64_C(8));

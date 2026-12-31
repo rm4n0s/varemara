@@ -250,3 +250,21 @@ func TestProjectLoopBounds(t *testing.T) {
 		}
 	}
 }
+
+func TestProjectWindowsFlags(t *testing.T) {
+	for _, tt := range []struct {
+		target, flag string
+		want         bool
+	}{
+		{"windows/amd64", "-fno-addrsig", true},
+		{"windows/amd64", "-Wa,-muse-unaligned-vector-move", true},
+		{"linux/amd64", "-fno-addrsig", false},
+		{"linux/amd64", "-Wa,-muse-unaligned-vector-move", false},
+	} {
+		x := placementIndex{target: tt.target}
+		in := input{Path: "main/main.c", Flags: strings.Fields(requiredFlags + " -I. -Wno-unused -Wno-unused-parameter -Wno-self-assign -O0 " + tt.flag)}
+		if got := x.flags(in, false, ""); got != tt.want {
+			t.Errorf("%s flags(%q) = %t, want %t", tt.target, tt.flag, got, tt.want)
+		}
+	}
+}

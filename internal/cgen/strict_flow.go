@@ -405,8 +405,7 @@ func sharedTail(f *lower.Func, returns []wayOut, same bool) int {
 
 // callsTwice reports whether list calls a function that can return a second
 // time (setjmp). What a function changes between the two is lost, unless its
-// variable is volatile (C11, 7.13.2.1): the flags and the result of strictFunc
-// are, in such a function.
+// variable is volatile (C11, 7.13.2.1).
 func callsTwice(list []lower.Stmt) bool {
 	for _, s := range list {
 		switch s := s.(type) {

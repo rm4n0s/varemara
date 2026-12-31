@@ -15,6 +15,7 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara"
+	"github.com/rm4n0s/varemara/internal/asm"
 	"github.com/rm4n0s/varemara/internal/cgen"
 	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/source"
@@ -89,6 +90,13 @@ func (t *cTree) notices(notices fs.FS) error {
 
 func (t *cTree) collect(opts Options, pkgs []*Package, prog *lower.Program, positions map[*lower.Global]source.Pos, added libraryObjects, res *Result, target Target) error {
 	t.target = target
+	dialect := asm.SourceELF
+	switch {
+	case hasFrameworks(target):
+		dialect = asm.SourceMachO
+	case target.System == systemWindows:
+		dialect = asm.SourceCOFF
+	}
 	t.headers = map[string]bool{}
 	inputs, err := CProjectSources(pkgs, res.Set)
 	if err != nil {
@@ -246,7 +254,7 @@ func (t *cTree) collect(opts Options, pkgs []*Package, prog *lower.Program, posi
 		for _, o := range pkg.Assembly {
 			name := filepath.Base(o.Source.Name)
 			file := "assembly/" + dir + "/" + name
-			if err := t.add(file, o.ToolSource(hasFrameworks(target), res.Diags)); err != nil {
+			if err := t.add(file, o.ToolSource(dialect, res.Diags)); err != nil {
 				return err
 			}
 			t.units = append(t.units, cUnit{Path: file, Source: path.Join(pkg.Source, name), Kind: "assembly"})
@@ -254,7 +262,7 @@ func (t *cTree) collect(opts Options, pkgs []*Package, prog *lower.Program, posi
 	}
 	for _, o := range added.calls {
 		file := "support/assembly/" + filepath.Base(o.Source.Name)
-		if err := t.add(file, o.ToolSource(hasFrameworks(target), res.Diags)); err != nil {
+		if err := t.add(file, o.ToolSource(dialect, res.Diags)); err != nil {
 			return err
 		}
 		t.units = append(t.units, cUnit{Path: file, Source: o.Source.Name, Kind: "assembly", Purpose: "runtime adapter"})

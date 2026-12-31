@@ -302,3 +302,24 @@ Test: std/os
 Versions: 0.23.0-alpha.1 and 0.23.0-alpha.2 (read)
 
 A WASI host can number entries by their position in its current directory listing. Removing an entry then moves later entries to different positions. A counted read could resume too far into the listing and miss files. `TestReadDirWhileRemoving` reads and removes 700 entries and checks that rewinding sees a new entry.
+
+### KI-40: A release build for Windows could report clobbered local values
+State: fixed in 0.23.0
+Test: internal/build
+Versions: 0.23.0-alpha.1 and 0.23.0-alpha.2 (read)
+
+MinGW GCC rejected the generated C when a function computed local values in a loop and used them after a call to `runtime.JumpSave`. The C backend marks the scalar locals that it accesses directly as volatile in such a function. `TestWindowsJump` builds the optimized regression and the Windows layer suite runs it under Wine.
+
+### KI-41: Windows C builds emitted custom assembly sections with ELF syntax
+State: fixed in 0.23.0
+Test: internal/e2e
+Versions: 0.23.0-alpha.1 and 0.23.0-alpha.2 (read)
+
+MinGW and Clang rejected a custom section with the ELF flags and type suffix. Windows C builds now emit COFF section directives. `TestWindows` assembles and runs the fixture with both toolchains.
+
+### KI-42: A Windows static library built with Clang could make an executable unloadable
+State: fixed in 0.23.0
+Test: internal/e2e
+Versions: 0.23.0-alpha.1 and 0.23.0-alpha.2 (read)
+
+The per-source C driver passed `-fno-addrsig` at link time. Clang still put LLVM's address-significance table in each object, and the MinGW linker copied it from the static archive into the executable below its image base. The C compile flags now carry the option. `TestLibrariesWindows` links and runs programs with the plain and optimized archives under Wine.

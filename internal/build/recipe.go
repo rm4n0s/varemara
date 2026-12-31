@@ -78,7 +78,9 @@ func (t *cTree) policy(o Options, u cUnit) (flags, optional []string) {
 			flags = append(flags, "-ffreestanding", "-fno-stack-protector", "-mno-red-zone", "-fno-pic")
 			optional = append(optional, noLoopCalls)
 		}
-	} else if t.target.System != systemWindows && !t.target.isWasm() {
+	} else if t.target.System == systemWindows {
+		optional = append(optional, noAddressSection, unalignedVectors)
+	} else if !t.target.isWasm() {
 		flags = append(flags, "-pthread")
 	}
 	if o.Lib != "" && !t.target.isWasm() {

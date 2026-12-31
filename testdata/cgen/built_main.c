@@ -196,8 +196,8 @@ int64_t main_forC(void) {
 }
 
 void runtime_rt0(vr_ctx *ctx, int32_t argc, void *argv) {
-    int32_t n = 0;
-    int64_t m = 0;
+    int32_t volatile n = 0;
+    int64_t volatile m = 0;
     (void)argc;
     runtime_poison(argv, UINT64_C(8));
     runtime_unpoison(argv, UINT64_C(8));

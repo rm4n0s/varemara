@@ -321,13 +321,22 @@ func (g *generator) checkedFunction(f *lower.Func) {
 	g.printf("%s%s {\n", g.linkage(f), g.signature(f))
 	g.depth, g.head = 1, true
 	g.takeParams(f)
+	var addressed map[*lower.Local]bool
+	if callsTwice(f.Body) {
+		addressed = make(map[*lower.Local]bool)
+		readLocals(f, addressed)
+	}
 	for _, l := range f.Locals {
-		g.linef("%s = %s;", g.decl(l.Type, g.locals[l]), g.startValue(l.Type))
+		name := g.locals[l]
+		if addressed != nil && keptAcrossJump(l, addressed) {
+			name = "volatile " + name
+		}
+		g.linef("%s = %s;", g.decl(l.Type, name), g.startValue(l.Type))
 	}
 	// What a function changes between the two returns of setjmp is lost, unless
 	// the variable is volatile (C11, 7.13.2.1).
 	kept := ""
-	if callsTwice(f.Body) {
+	if addressed != nil {
 		kept = "volatile "
 	}
 	if f.Result != nil {

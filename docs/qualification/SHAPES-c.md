@@ -129,7 +129,7 @@ The parameters have the types of the lowered form. The variables come first, eac
 
 In a program for Windows a parameter whose type has an alignment above 16, a struct with a vector of 256 bits in it, has the name `vr_p<number>` in the head, and the first variable is a copy of it with the name of the parameter: `Big x = vr_p1;`. The gcc of MinGW passes such a value at a multiple of 16 (its bug 54412), and a variable lies where its type says. Nothing else uses the name in the head.
 
-In a function that calls `setjmp` the result and the flags are `volatile`: C11 (7.13.2.1) gives up the value of any other variable that changed since.
+In a function that calls `setjmp` or the Windows equivalent `vr_jump_save`, the result, flags and scalar locals whose addresses are never taken are `volatile`. C11 (7.13.2.1) gives up the value of a nonvolatile automatic variable that changed after the first return. The validator permits direct reads and writes of a volatile scalar local and refuses a request for its address.
 
 ```lowered
 func @nothing "nothing" () void {

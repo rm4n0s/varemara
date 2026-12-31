@@ -4,10 +4,10 @@ import (
 	"bytes"
 	"debug/pe"
 	"encoding/binary"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -108,15 +108,22 @@ func loadLibrary(t *testing.T, compiler, backend string, v testutil.Variant) {
 		t.Error("the import library does not have the name of the library")
 	}
 	// A start for each thread would fail, and Windows passes over a failure there: only the C says it.
-	kept, err := filepath.Glob(filepath.Join(out, "kept", "*.c"))
-	if err != nil {
+	kept := filepath.Join(out, "kept")
+	var inputs []string
+	processAttach := false
+	if err := filepath.WalkDir(kept, func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || filepath.Ext(name) != ".c" {
+			return err
+		}
+		inputs = append(inputs, name)
+		data, err := os.ReadFile(name)
+		processAttach = processAttach || bytes.Contains(data, []byte("if (reason == 1"))
+		return err
+	}); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.ContainsFunc(kept, func(name string) bool {
-		data, err := os.ReadFile(name)
-		return err == nil && bytes.Contains(data, []byte("if (reason == 1"))
-	}) {
-		t.Errorf("DllMain does not ask for the reason in any of %v", kept)
+	if !processAttach {
+		t.Errorf("DllMain does not ask for the reason in any of %v", inputs)
 	}
 	program := filepath.Join(out, "one", "load.exe")
 	if text, err := exec.Command(mingwCC, "-std=c11", "-Wall", "-Wextra", "-Werror", "-o", program, windowsDir+"load/load.c").CombinedOutput(); err != nil {

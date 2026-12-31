@@ -477,13 +477,19 @@ func (b *body) place(c *expr, want *lowered.Expr) *ctype {
 	if at := b.want.Address(want); o.addr != at {
 		b.fail("writes to %s, and the lowered form to %s", b.want.T.Text(o.addr), b.want.T.Text(at))
 	}
-	if o.typ.volatile || o.typ.atomic {
+	typ := *o.typ
+	// A volatile scalar local has the same value and address in both forms.
+	// The evaluator forbids taking its address, so it can only be used by name.
+	if _, local := b.locals[c.text]; c.op == nameExpr && local && typ.kind != structKind && typ.kind != arrayKind {
+		typ.volatile = false
+	}
+	if typ.volatile || typ.atomic {
 		b.fail("writes to a %s", o.typ)
 	}
-	if why := b.p.ts.pair(o.typ, want.Type); why != "" {
+	if why := b.p.ts.pair(&typ, want.Type); why != "" {
 		b.fail("%s", why)
 	}
-	return o.typ
+	return &typ
 }
 
 func (b *body) assign(s *lowered.Stmt, c *stmt) {

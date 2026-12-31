@@ -55,10 +55,10 @@ static int32_t main_g(vr_ctx *ctx) {
 }
 
 int32_t twice_c(void *buf, int32_t n) {
-    vr_ctx *ctx = NULL;
+    vr_ctx *volatile ctx = NULL;
     vr_ctx empty = {0};
-    int32_t t = (int32_t)0;
-    int32_t t_1 = (int32_t)0;
+    int32_t volatile t = (int32_t)0;
+    int32_t volatile t_1 = (int32_t)0;
     int32_t volatile result = (int32_t)0;
     bool volatile done = false;
     ctx = (vr_ctx *)(&empty);

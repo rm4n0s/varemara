@@ -8335,3 +8335,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks** All 13 quick checks passed on Apple silicon. The affected plan expanded to 1,043 checks.
 - **Proof** None required.
 - **Follow-up** Preserve the failed sanitizer report and requalify the corrected candidate.
+
+## M71 fix. Restore Windows C build qualification
+
+- **Date** 2026-12-31
+- **Branch** fix/m71-windows-c-qualification
+- **Summary** Preserve directly accessed scalar locals in C functions that return twice. Emit COFF section directives for Windows assembler inputs and pass the MinGW and Clang flags to each C compilation. Inspect the retained C tree for the DLL process-attach guard.
+- **Main files** internal/asm, internal/build, internal/cgen, check/c, internal/e2e/windowslib_test.go and docs/qualification.
+- **Tests** MinGW reproduced the optimized jump build failure. Both assemblers rejected the old section syntax, and MinGW linked an unloadable PE file from the old Clang archive. The corrected Windows suite and all 24 library configurations passed under Wine. Both compilers built and ran the standalone Windows assembly export with CMake. The jump fixture passed 21 matrix variants under the Go race harness and both optimized checked runs on Linux and Windows. Three WASM variants omit nonlocal jumps. The independent C checker tests passed, including its Windows flag policy and a direct store to a volatile scalar local.
+- **Checks** All 15 quick checks completed on Apple silicon. The build package omitted eight MinGW-only cases there, including the jump check that passed on Linux. Reviewed the nine changed C goldens. The affected plan expanded to 1,044 checks.
+- **Proof** None required.
+- **Follow-up** Preserve the failed Windows release run and qualify the corrected candidate.

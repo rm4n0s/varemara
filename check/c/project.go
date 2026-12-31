@@ -137,7 +137,7 @@ func (x *placementIndex) flags(in input, release bool, sanitizer string) bool {
 			if !release {
 				return false
 			}
-		case "-D_CRT_ERRNO_DEFINED":
+		case "-D_CRT_ERRNO_DEFINED", "-fno-addrsig", "-Wa,-muse-unaligned-vector-move":
 			if !strings.HasPrefix(x.target, "windows/") {
 				return false
 			}

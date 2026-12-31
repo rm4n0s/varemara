@@ -270,9 +270,12 @@ func text(s string) int32 { return int32(len(s)) }
 		t.Log(code[strings.Index(code, "/* Functions. */"):])
 	}
 
-	// What is set between the two returns of setjmp is volatile, and nothing else.
-	if body := bodyOf(t, code, "twice_c"); strings.Count(body, "volatile ") != 2 {
-		t.Errorf("twice_c has not two variables that are volatile, the result and the flag: %s", body)
+	// Scalar locals and the strict flow's result and flag survive the jump.
+	body := bodyOf(t, code, "twice_c")
+	for _, decl := range []string{"vr_ctx *volatile ctx", "int32_t volatile t", "int32_t volatile t_1", "int32_t volatile result", "bool volatile done", "vr_ctx empty"} {
+		if !strings.Contains(body, decl+" =") {
+			t.Errorf("twice_c is missing %q in %s", decl, body)
+		}
 	}
 	if body := bodyOf(t, code, "once_c"); strings.Contains(body, "volatile") {
 		t.Errorf("once_c has a variable that is volatile: %s", body)
