@@ -50,6 +50,12 @@ not enough money 15
 pay->Account.Withdraw.NotEnough
 ```
 
+## Download Varemara
+
+[Download a build from GitHub Actions](https://github.com/rm4n0s/varemara/actions?query=workflow%3ACompile+is%3Asuccess)
+
+Sign into GitHub with repository access, open the latest successful run, and choose the archive for your operating system and CPU under **Artifacts**. Each archive contains `varemara` and `varecheck`.
+
 ## Building the compiler
 
 It needs Go 1.27 or later, and gcc or clang for `-release` builds and for programs that use C. On Linux x86-64 and macOS on Apple silicon the compiler can build ordinary programs on its own. Intel Macs need Apple's clang.
