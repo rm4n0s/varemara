@@ -8247,3 +8247,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks** All 12 quick checks passed on Apple silicon with 13 build subtests skipped. The corresponding selected tests passed on Linux. A separate Linux attempt could not compile the test binary within the /tmp quota. The rerun passed with Go's scratch directory under the project and /tmp still used for application tests. The affected plan expanded to 1,041 checks and the requirements list regenerated without changes.
 - **Proof** None required.
 - **Follow-up** Preserve the previous release evidence and requalify the corrected candidate.
+
+## M71 fix. Wait for Smith workers to stop their commands
+
+- **Date** 2026-12-31
+- **Branch** fix/m71-wait-smith-workers
+- **Summary** Run each worker command with the portable timeout helper. Signal the workers and wait for them before deleting their scratch files. The regression gives the child a TERM handler that takes time to finish.
+- **Main files** scripts/smith.sh and scripts/smith_test.go.
+- **Tests** TestSmithStopped reproduced the release failure before the fix. All 24 repetitions passed on each of local Linux, the Linux worker and Apple silicon after the fix. The Linux scripts package and TestSmithScript passed under the race detector. Both QEMU cases and the Windows case ran. A separate native and Wine run compared two seeds without differences.
+- **Checks** All 12 quick checks passed on Apple silicon. The affected plan expanded to 1,041 checks.
+- **Proof** None required.
+- **Follow-up** Preserve the previous release evidence and requalify the corrected candidate.

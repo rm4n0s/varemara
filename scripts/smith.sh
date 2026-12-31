@@ -28,7 +28,7 @@
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 . "$root/scripts/portable.sh"
-need go timeout pkill cmp
+need go timeout cmp
 
 usage() {
 	sed -n '5,6s/^#  *//p' "$0" >&2
@@ -80,23 +80,19 @@ workers=()
 prefix= # of Wine, when the script made it
 wine_dir=${VAREMARA_WINEPREFIX:-$work/wine}
 
-# wine_run <command...>: runs it with a prefix and a home of its own, so that Wine
-# leaves the ones of the user alone, and without a window, .NET and a browser.
-wine_run() {
-	env WINEPREFIX="$wine_dir/prefix" HOME="$wine_dir/home" WINEDEBUG=-all \
-		XDG_CONFIG_HOME="$wine_dir/home/.config" XDG_DATA_HOME="$wine_dir/home/.local/share" XDG_CACHE_HOME="$wine_dir/home/.cache" \
-		WINEDLLOVERRIDES='mscoree,mshtml,winemenubuilder.exe=' DISPLAY='' WAYLAND_DISPLAY='' "$@"
-}
+# Give Wine its own prefix and home, and disable its windows, .NET and browser.
+wine_env=(env WINEPREFIX="$wine_dir/prefix" HOME="$wine_dir/home" WINEDEBUG=-all
+	XDG_CONFIG_HOME="$wine_dir/home/.config" XDG_DATA_HOME="$wine_dir/home/.local/share" XDG_CACHE_HOME="$wine_dir/home/.cache"
+	WINEDLLOVERRIDES='mscoree,mshtml,winemenubuilder.exe=' DISPLAY='' WAYLAND_DISPLAY='')
 # shellcheck disable=SC2329 # the trap calls it
 stop() {
-	[ -z "$prefix" ] || wine_run wineserver -k 2>/dev/null || true
-	# A worker is held first, so that it starts nothing while what it runs ends.
+	trap '' HUP INT TERM
+	# Each worker waits for the timeout process to finish stopping its command.
 	for worker in ${workers[@]+"${workers[@]}"}; do
-		kill -STOP "$worker" 2>/dev/null || true
-		pkill -TERM -P "$worker" 2>/dev/null || true
-		kill -KILL "$worker" 2>/dev/null || true
+		kill -TERM "$worker" 2>/dev/null || true
 	done
 	wait 2>/dev/null || true
+	[ -z "$prefix" ] || "${wine_env[@]}" wineserver -k 2>/dev/null || true
 	rm -rf "$work"
 }
 at_exit stop
@@ -162,8 +158,8 @@ if [[ " ${flags[*]} " == *" windows/amd64 "* ]]; then
 	mkdir -p "$wine_dir/prefix" "$wine_dir/home"
 	if [ -z "${VAREMARA_WINEPREFIX:-}" ]; then
 		prefix=made
-		wine_run wineserver -p >/dev/null 2>&1
-		wine_run timeout -k 5 600 wineboot -i >/dev/null 2>&1
+		"${wine_env[@]}" wineserver -p >/dev/null 2>&1
+		limited -k 5 600 "${wine_env[@]}" wineboot -i >/dev/null 2>&1
 	fi
 fi
 
@@ -173,11 +169,11 @@ try() {
 	local seed=$1 dir=$work/$1 way code verdict=same differ=()
 	shift
 	mkdir "$dir"
-	"$work/varesmith" -seed "$seed" "$@" >"$dir/main.vare"
+	limited -k 5 0 "$work/varesmith" -seed "$seed" "$@" >"$dir/main.vare"
 	for way in "${!names[@]}"; do
 		local out=$dir/${names[way]}
 		# shellcheck disable=SC2086 # the flags are words
-		if ! timeout -k 5 300 "$compiler" build -no-cache ${flags[way]} -o "$out" "$dir/main.vare" >"$out.build" 2>&1; then
+		if ! limited -k 5 300 "$compiler" build -no-cache ${flags[way]} -o "$out" "$dir/main.vare" >"$out.build" 2>&1; then
 			verdict=refused
 			differ+=("${names[way]}")
 			# A mistake of the generator is refused every way.
@@ -187,9 +183,9 @@ try() {
 		code=0
 		# shellcheck disable=SC2086 # without a runner there is no word
 		case "${flags[way]}" in
-		*android/*) timeout -k 10 "$seconds" "${androidRunner[@]}" "$out" </dev/null ;;
-		*windows/amd64*) wine_run timeout -k 1 "$seconds" wine "$out" ;;
-		*) timeout -k 1 "$seconds" ${runners[way]} "$out" ;;
+		*android/*) limited -k 10 "$seconds" "${androidRunner[@]}" "$out" </dev/null ;;
+		*windows/amd64*) limited -k 1 "$seconds" "${wine_env[@]}" wine "$out" ;;
+		*) limited -k 1 "$seconds" ${runners[way]} "$out" ;;
 		esac >"$out.stdout" 2>"$out.stderr" || code=$?
 		echo "$code" >"$out.exit"
 		rm -f "$out" "$out.build"

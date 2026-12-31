@@ -28,7 +28,13 @@ answer=42
 [ -z "$WRONG" ] || case " $* " in *" $WRONG "*) answer=43 ;; esac
 while [ "$1" != -o ]; do shift; done
 if [ -n "$PID" ]; then
-	printf '#!/bin/sh\necho $$ >"%s.new"; mv "%s.new" "%s"; exec sleep 60\n' "$PID" "$PID" "$PID" >"$2"
+	cat >"$2" <<'PROGRAM'
+#!/bin/sh
+trap 'sleep 0.3; exit' TERM
+echo $$ >"$PID.new"
+mv "$PID.new" "$PID"
+sleep 60
+PROGRAM
 else
 	printf '#!/bin/sh\necho %s\n' "$answer" >"$2"
 fi
@@ -43,7 +49,7 @@ const stubGCC = "#!/bin/sh\necho \"#define $GCC_IS 1\"\n"
 // gcc and whose native backend are as they are named.
 func searchTree(t *testing.T, gcc, native string, env ...string) (string, []string) {
 	t.Helper()
-	for _, tool := range []string{"go", "git", "timeout", "pkill"} {
+	for _, tool := range []string{"go", "git", "timeout"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Skipf("%s is not installed: the scripts cannot run", tool)
 		}
