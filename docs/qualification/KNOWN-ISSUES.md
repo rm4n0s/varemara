@@ -323,3 +323,10 @@ Test: internal/e2e
 Versions: 0.23.0-alpha.1 and 0.23.0-alpha.2 (read)
 
 The per-source C driver passed `-fno-addrsig` at link time. Clang still put LLVM's address-significance table in each object, and the MinGW linker copied it from the static archive into the executable below its image base. The C compile flags now carry the option. `TestLibrariesWindows` links and runs programs with the plain and optimized archives under Wine.
+
+### KI-43: macOS C builds rejected custom assembly sections
+State: fixed in 0.23.0
+Test: internal/asm
+Versions: 0.23.0-alpha.1 and 0.23.0-alpha.2 (read)
+
+The C backend rejected every explicit assembly section on macOS. It now writes Apple assembler directives that place code, initialized data and zero-filled storage in the corresponding Mach-O sections. `TestToolSource` checks both processors. `TestMachSectionName` checks the 16-byte name limit. The program in `30.10-asm-sections` reads and writes the sections on amd64.

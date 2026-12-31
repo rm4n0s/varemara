@@ -8379,3 +8379,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks** All 13 quick checks passed on Apple silicon. The strict and checked C rules, focused clang-tidy and mutation review tests passed on Linux. The Mac affected plan completed 10 of 11 checks. The last check failed on the unrelated custom assembly sections of 30.10-asm-sections.
 - **Proof** None required.
 - **Follow-up** Correct the Mach-O assembly export and repeat the failed validator check before qualifying the candidate.
+
+## M71 fix. Preserve custom Mach-O assembly sections
+
+- **Date** 2026-12-31
+- **Branch** fix/m71-macho-sections
+- **Summary** Translate explicit sections to Apple assembler directives. Follow the native writer for writable data, constant pointers, code and zero-filled storage. Diagnose section names that exceed the Mach-O limit.
+- **Main files** internal/asm/source.go, internal/asm/source_test.go and docs/qualification/KNOWN-ISSUES.md (KI-43).
+- **Tests** Both processor regressions failed before the fix. The assembler race tests, known issues and mutation review checks passed on Linux. Apple Clang assembled the section directives for both processors. TestEveryC/30.10-asm-sections passed on the Mac and the Intel program matched its original output in plain, checked and strict C builds.
+- **Checks** All 12 quick checks passed on Apple silicon. The affected plan expanded to 1,005 checks.
+- **Proof** None required.
+- **Follow-up** Finish repeating the full check package on the Mac and qualify the updated candidate.

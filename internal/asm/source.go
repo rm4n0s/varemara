@@ -83,20 +83,23 @@ func (o *Object) ToolSource(dialect SourceDialect, diags *source.Diagnostics) st
 			name = ".balign"
 		case ".word":
 			name = ".short"
-		case ".rodata":
+		case ".rodata", ".section":
 			name = ".section"
-			args = ".rodata"
-			if apple {
-				args = "__TEXT,__const"
-			} else if dialect == SourceCOFF {
-				args = `.rdata,"dr"`
-			}
-		case ".section":
-			if apple {
-				diags.Add(file.Pos(s.off), "cannot export a custom assembly section for Mach-O")
-				return ""
-			}
 			args = sectionOf(s)
+			if apple {
+				if len("__"+strings.TrimPrefix(args, ".")) > 16 {
+					diags.Add(file.Pos(s.off), "Mach-O section name for %s exceeds 16 bytes", args)
+					return ""
+				}
+				args = o.machSection(args)
+				break
+			}
+			if s.name == ".rodata" {
+				if dialect == SourceCOFF {
+					args = `.rdata,"dr"`
+				}
+				break
+			}
 			for _, section := range o.Sections {
 				if section.Name != args {
 					continue
@@ -190,4 +193,39 @@ func (o *Object) ToolSource(dialect SourceDialect, diags *source.Diagnostics) st
 		out.WriteByte('\n')
 	}
 	return out.String()
+}
+
+// machSection follows the native writer's machPlace. A data section that
+// needs an address from the linker must be writable during relocation.
+func (o *Object) machSection(name string) string {
+	field := "__" + strings.TrimPrefix(name, ".")
+	relocated := false
+	for i, section := range o.Sections {
+		if section.Name != name {
+			continue
+		}
+		if section.Code {
+			return "__TEXT," + field + ",regular,pure_instructions"
+		}
+		for _, r := range o.Relocs {
+			if r.Section == i {
+				relocated = true
+				break
+			}
+		}
+		break
+	}
+	switch {
+	case name == ".bss" || strings.HasPrefix(name, ".bss."):
+		return "__DATA," + field + ",zerofill"
+	case name == ".init_array":
+		return "__DATA,__mod_init_func,mod_init_funcs"
+	case name == ".data.rel.ro" || name == ".rodata" && relocated:
+		return "__DATA,__const"
+	case name == ".rodata":
+		return "__TEXT,__const"
+	case strings.HasPrefix(name, ".note.") && !relocated:
+		return "__TEXT," + field
+	}
+	return "__DATA," + field
 }
