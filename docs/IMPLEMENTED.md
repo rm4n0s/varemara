@@ -8302,3 +8302,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks** All 12 quick checks passed on Apple silicon. The affected plan expanded to 1,005 checks.
 - **Proof** None required.
 - **Follow-up** Preserve the failed release evidence and requalify the corrected candidate.
+
+## M71 fix. Exercise stopping signal registrations deterministically
+
+- **Date** 2026-12-31
+- **Branch** fix/m71-signal-coverage
+- **Summary** Check that a stopping handler is invisible to registration lookup and stays registered while cancellation visits it. The test holds the stopping state with the package locks.
+- **Main files** std/os/signal/varemara_test.vare.
+- **Tests** The Darwin release run reached 78.0% condition coverage against a 79% floor. The modified package reached 82.0% in each of eight focused coverage runs and in the complete Darwin coverage check. The new test passed on Linux.
+- **Checks** All 14 Linux quick checks passed with the release worker's 8,192 open-file limit. The earlier quick invocation at 1,024 failed the test that removes 2,100 directory levels. The affected selection contains 11 checks.
+- **Proof** None required.
+- **Follow-up** Preserve both coverage reports and requalify the corrected candidate.

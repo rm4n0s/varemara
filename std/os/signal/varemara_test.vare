@@ -246,6 +246,42 @@ func TestStopOfAnUnknownChannel(t *testing.T) {
 	Stop(c) // stopped already
 }
 
+func TestStoppingHandlerRemainsRegistered(t *testing.T) {
+	c := newChan(1)
+	defer c.Free()
+	Notify(c, os.SIGUSR1, os.SIGUSR2)
+	defer Stop(c)
+
+	lifecycle.Lock()
+	defer lifecycle.Unlock()
+	handlers.Lock()
+	h := find(c, nil)
+	if h == nil {
+		handlers.Unlock()
+		t.Fatal("the channel has no registration")
+	}
+	// Hold the state that Stop leaves while the signal loop drains.
+	h.stopping = true
+	found := find(c, nil)
+	count := handlers.ref[os.SIGUSR1]
+	handlers.Unlock()
+	if found != nil {
+		t.Error("Notify can still find the stopping handler")
+	}
+
+	cancel([]os.Signal{os.SIGUSR1}, func(int) {})
+	handlers.Lock()
+	kept := handlers.m == h
+	if kept {
+		h.stopping = false
+		kept = h.want(int(os.SIGUSR1)) && handlers.ref[os.SIGUSR1] == count
+	}
+	handlers.Unlock()
+	if !kept {
+		t.Error("cancelling the signal changed the stopping handler")
+	}
+}
+
 func TestNotifyAgainAddsSignals(t *testing.T) {
 	c := newChan(4)
 	defer c.Free()
