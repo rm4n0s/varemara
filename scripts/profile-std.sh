@@ -2,7 +2,7 @@
 # profile-std.sh: which packages of the standard library keep the rules of the
 # safety profile (SPEC §22.8, step 31.8).
 #
-#   scripts/profile-std.sh [-check] [-jobs N] [-readme FILE] [regexp]
+#   scripts/profile-std.sh [-check] [-jobs N] [-readme FILE] [-platform linux|darwin] [regexp]
 #
 # Asks varemara dev profile about each package that has a row in the table of
 # std/README.md, or only about those whose import path matches the regexp, with
@@ -19,6 +19,8 @@
 #
 # -check writes nothing: it prints the rows whose column says something else,
 # as a difference. -jobs N asks about N packages at a time, 2 without it.
+# -platform selects the expected table entries if VAREMARA was configured
+# to use a different host. It does not change the compiler's target.
 #
 # Exit code: 0; 1 when -check finds a difference; 2 when a package could not be
 # looked at, or the usage is wrong; 77 on a machine that the native backend does
@@ -31,11 +33,13 @@ repo=$(cd "$(dirname "$0")/.." && pwd) || exit 2
 readme=$repo/std/README.md
 check=0
 jobs=2
+profile_platform=
 while [ $# -gt 0 ]; do
 	case $1 in
 	-check) check=1; shift ;;
 	-jobs) [ $# -ge 2 ] || usage; jobs=$2; shift 2 ;;
 	-readme) [ $# -ge 2 ] || usage; readme=$2; shift 2 ;;
+	-platform) [ $# -ge 2 ] || usage; profile_platform=$2; shift 2 ;;
 	-*) usage ;;
 	*) break ;;
 	esac
@@ -58,6 +62,9 @@ if ! on_linux && ! has_native "$compiler"; then
 	exit 77
 fi
 
+[ -n "$profile_platform" ] || profile_platform=$(go env GOHOSTOS) || exit 2
+case $profile_platform in linux|darwin) ;; *) usage ;; esac
+
 # The rows of the packages end in the column of the rule.
 sed -n 's/^| `\([^`]*\)` | .* | `VL-[0-9]*`: .*|$/\1/p' "$readme" | grep -E -- "$only" >"$work/packages"
 [ -s "$work/packages" ] || { echo "profile-std.sh: no package of the table matches $only" >&2; exit 2; }
@@ -72,7 +79,7 @@ if [ "$(count_lines <"$work/found")" -ne "$(count_lines <"$work/packages")" ]; t
 fi
 
 # Find the column by its heading so target columns can be added independently.
-awk -F'|' -v OFS='|' -v before="$work/before" -v after="$work/after" '
+awk -F'|' -v OFS='|' -v platform="$profile_platform" -v before="$work/before" -v after="$work/after" '
 	NR == FNR { split($0, a, "\t"); said[a[1]] = a[2]; next }
 	/^\| Package \|/ {
 		for (i = 1; i <= NF; i++) {
@@ -86,9 +93,25 @@ awk -F'|' -v OFS='|' -v before="$work/before" -v after="$work/after" '
 		}
 		split($2, name, "`")
 		if (name[2] in said) {
-			print "|" $2 "|" $profile "|" > before
-			$profile = " " said[name[2]] " "
-			print "|" $2 "|" $profile "|" > after
+			# The Linux value stands on its own when both hosts agree.
+			value = $profile
+			sub(/^ +/, "", value)
+			sub(/ +$/, "", value)
+			marker = "<br>macOS "
+			pos = index(value, marker)
+			linux = pos ? substr(value, 1, pos - 1) : value
+			mac = pos ? substr(value, pos + length(marker)) : linux
+			if (platform == "darwin") {
+				old = mac
+				mac = said[name[2]]
+			} else {
+				old = linux
+				linux = said[name[2]]
+				if (!pos) mac = linux
+			}
+			print "|" $2 "| " old " |" > before
+			print "|" $2 "| " said[name[2]] " |" > after
+			$profile = " " linux (mac == linux ? "" : marker mac) " "
 		}
 	}
 	{ print }' "$work/found" "$readme" >"$work/readme"

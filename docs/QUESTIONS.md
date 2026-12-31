@@ -9337,3 +9337,9 @@ Use an unsigned simulator build of a temporary project with its own bundle ident
 **Chosen meanwhile** Probe for `-fno-aggressive-loop-optimizations` in release builds and exported CMake projects. Keep all warnings enabled. In Smith program 0185 the type table for a boxed SIMD vector lives in another translation unit. GCC 16.2 considered the string case reachable, interpreted the vector bits as a string header and diagnosed pointer overflow in an inlined loop. The small regression in `testdata/run/71-type-switch-loop` reproduces this. Disabling bounds inferred from undefined behaviour lets both compile.
 
 **If changed** Recheck both programs with GCC optimization, separate translation units and the usual warnings as errors. Compare output to the native backend and verify the exported C build.
+
+## 2517. How should the library table show different safety diagnostics by platform? (2026-12-31, M71 fix)
+
+**Chosen meanwhile** Keep the Linux result in the main cell and add the macOS result when it differs. The Darwin resolver brings an external C call into the import graph of `net/http/cookiejar`. macOS reports its SP-3 stack annotation first, while Linux reports SP-6 in `compress/gzip`. Check the recorded first result on each host and preserve the other result when updating an entry. The safety rules are the same.
+
+**If changed** Compare the whole table on Linux and macOS and check that updating either platform preserves the other platform's distinct result.

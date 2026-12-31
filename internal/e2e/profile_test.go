@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -36,7 +37,7 @@ func TestProfileOfTheLibrary(t *testing.T) {
 		t.Skip("it looks at every package of the library")
 	}
 	t.Parallel()
-	if out, code := profileStd(t, testutil.BuildLinuxCompiler(t), "-check", "-jobs", "4"); code != 0 {
+	if out, code := profileStd(t, testutil.BuildCompiler(t), "-check", "-jobs", "4"); code != 0 {
 		t.Errorf("scripts/profile-std.sh -check ends with %d:\n%s", code, out)
 	}
 }
@@ -74,17 +75,21 @@ var profileBase = []string{"runtime", "mem", "unsafe", "sync/atomic", "math/bits
 //
 // covers: VR-2028
 func TestProfileStdScript(t *testing.T) {
-	compiler := testutil.BuildLinuxCompiler(t) // it writes no program
+	compiler := testutil.BuildCompiler(t)
 	text, err := os.ReadFile("../../std/README.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	row := regexp.MustCompile("(?m)^(\\| `math` \\| .* \\| )SP-2 pow.vare:[0-9]+( \\| yes \\| .*)$")
+	row := regexp.MustCompile("(?m)^(\\| `math` \\| .* \\| )(SP-2 pow.vare:[0-9]+)( \\| yes \\| .*)$")
 	if !row.Match(text) {
 		t.Fatal("std/README.md does not say of math that it breaks SP-2")
 	}
 	readme := filepath.Join(t.TempDir(), "README.md")
-	if err := os.WriteFile(readme, row.ReplaceAll(text, []byte("${1}yes${2}")), 0o644); err != nil {
+	wrong := "${1}yes${3}"
+	if runtime.GOOS == "darwin" {
+		wrong = "${1}${2}<br>macOS yes${3}"
+	}
+	if err := os.WriteFile(readme, row.ReplaceAll(text, []byte(wrong)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if out, code := profileStd(t, compiler, "-check", "-readme", readme, "^math$"); code != 1 || !strings.Contains(out, "> | `math` | SP-2 pow.vare:") {

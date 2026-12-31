@@ -8225,3 +8225,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks** All 13 quick checks passed on Apple silicon. The affected plan expanded to 1,041 checks. No change to coverage floors.
 - **Proof** None required.
 - **Follow-up** Preserve the previous release evidence and requalify the corrected candidate.
+
+## M71 fix. Record the platform-specific safety profile result
+
+- **Date** 2026-12-31
+- **Branch** fix/m71-platform-safety-profile
+- **Summary** Record the macOS result for net/http/cookiejar alongside the Linux result. The host's resolver changes which rule the whole-library check reports first. Update the profile script to check and write the matching entry and preserve the other. See question 2517.
+- **Main files** scripts/profile-std.sh, scripts/profile_std_test.go, internal/e2e/profile_test.go and std/README.md.
+- **Tests** The macOS qualification reported a different first rule before the fix. The complete safety-profile table, runtime profile and script tests passed under the race detector on local Linux and on Apple silicon. The platform regression also checks for stale entries and preserves the other platform's result when writing.
+- **Checks** All 12 quick checks passed on Apple silicon. The affected plan expanded to 1,041 checks. The requirements list regenerated without changes.
+- **Proof** None required.
+- **Follow-up** Preserve the previous release evidence. Requalify the new candidate and recover the Linux worker connection before collecting its shards.
