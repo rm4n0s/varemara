@@ -388,15 +388,15 @@ func profiles(t testing.TB, dir string) bool {
 }
 
 // Runner returns what starts a program that was built for the target, "" for
-// this machine, and for a module of WebAssembly opens the directories that
-// build.HostDirs names besides the current one. It skips the test when there is no emulator for it.
-func Runner(t testing.TB, target string) build.Runner {
+// this machine. For a WebAssembly module it opens dirs in addition to the
+// current directory and build.HostDirs. It skips the test without a runner.
+func Runner(t testing.TB, target string, dirs ...string) build.Runner {
 	t.Helper()
 	r, err := (&build.Options{Target: target}).FindRunner("", exec.LookPath)
 	if err != nil {
 		t.Skip(err)
 	}
-	return r.Opens(build.HostDirs()...)
+	return r.Opens(append(build.HostDirs(), dirs...)...)
 }
 
 // targetWords is the target with "" for this machine as its words.

@@ -294,6 +294,42 @@ printf "%s\n" "#!/bin/sh" `+quote+tt.program+quote+` > "$4" && chmod +x "$4"`)
 	}
 }
 
+// TestWASICoverProfile checks both WASI launchers when the directory of the
+// test program is outside the host temporary directory.
+func TestWASICoverProfile(t *testing.T) {
+	for _, tool := range []string{"node", "wasmtime"} {
+		t.Run(tool, func(t *testing.T) {
+			bin, dir := t.TempDir(), t.TempDir()
+			t.Setenv("TMPDIR", t.TempDir())
+			t.Setenv("GOTMPDIR", t.TempDir())
+			t.Setenv("PATH", bin)
+			if err := os.WriteFile(filepath.Join(dir, wantCoverFile), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			// A stand-in for the host writes the profile only if it was given
+			// both the usual temporary directory and the profile directory.
+			const host = `#!/bin/sh
+set -eu
+dirs=${VAREMARA_WASI_DIRS:-}
+for arg do
+    case "$arg" in --dir=*) dirs="$dirs:${arg#--dir=}" ;; esac
+done
+for dir in "$TMPDIR" "${VAREMARA_COVER_FILE%/*}"; do
+    case ":$dirs:" in *":$dir:"*) ;; *) echo "missing $dir" >&2; exit 1 ;; esac
+done
+echo counted > "$VAREMARA_COVER_FILE"
+`
+			if err := os.WriteFile(filepath.Join(bin, tool), []byte(host), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			got := buildAndRun(t, fakeCompiler(t, `: > "$4"`), dir, Variant{Target: build.TargetWasi})
+			if diffs := Compare(Expectation{Cover: []byte("counted\n")}, got); len(diffs) != 0 {
+				t.Error(diffs)
+			}
+		})
+	}
+}
+
 // TestCompilerCommand: the compiler runs with a cache that is beside it, whatever
 // the user has, and with the arguments given.
 func TestCompilerCommand(t *testing.T) {

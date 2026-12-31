@@ -618,18 +618,28 @@ const emulatorTime = 600
 // machine runs programs of Varemara is no matter.
 func buildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	t.Helper()
+	work := t.TempDir()
+	profile := ""
+	var dirs []string
+	if _, err := os.Stat(filepath.Join(dir, wantCoverFile)); err == nil {
+		profile = filepath.Join(work, "cover.out")
+		// GOTMPDIR can put work outside the temporary directory opened for WASI.
+		dirs = append(dirs, work)
+	} else if !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
 	var runner build.Runner
 	limit := programTime
 	switch {
 	case v.runner != nil:
 		runner = *v.runner
 	case !v.BuildOnly:
-		runner = Runner(t, v.Target)
+		runner = Runner(t, v.Target, dirs...)
 	}
 	if runner.Command != nil {
 		limit = emulatorTime
 	}
-	program := filepath.Join(t.TempDir(), "program")
+	program := filepath.Join(work, "program")
 	if strings.HasPrefix(v.Target, "windows/") {
 		program += ".exe" // without which it cannot start itself by its name
 	}
@@ -671,9 +681,7 @@ func buildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	if v.BuildOnly {
 		t.Skip("no device in adb devices: built for " + v.Target + " without running")
 	}
-	profile := ""
-	if _, err := os.Stat(filepath.Join(dir, wantCoverFile)); err == nil {
-		profile = filepath.Join(filepath.Dir(program), "cover.out")
+	if profile != "" {
 		runner = runner.With("", false, profile)
 	}
 	ran := runner.Start(program)

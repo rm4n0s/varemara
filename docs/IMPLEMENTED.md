@@ -8390,3 +8390,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks** All 12 quick checks passed on Apple silicon. The affected plan expanded to 1,005 checks.
 - **Proof** None required.
 - **Follow-up** Finish repeating the full check package on the Mac and qualify the updated candidate.
+
+## M71 fix. Open the WASI coverage output directory
+
+- **Date** 2026-12-31
+- **Branch** fix/m71-wasi-cover
+- **Summary** Open the test program's temporary directory for WASI programs that write a coverage profile. Keep the existing host directories when GOTMPDIR and TMPDIR are separate.
+- **Main files** internal/testutil/cross.go, runprog.go and runprog_test.go.
+- **Tests** Both launcher regressions and 21 coverage variants failed before the fix. Both launcher regressions now pass on Linux and macOS. All 24 running WASI variants including separate compilation passed on both Linux hosts. Six variants that require threads were skipped. The Linux testutil race suite passed with 17 skips. The 13 fixtures passed 26 Linux sanitizer runs. Apple silicon passed 24 Clang runs with leak checks or sanitizers and skipped both Intel assembly variants. TestMacLeaks passed all three cases.
+- **Checks** All 12 quick checks passed on Apple silicon. The four testutil skips cover the absence of a C compiler, a different processor or system and cross variants. The affected plan expanded to 1,005 checks.
+- **Proof** None required.
+- **Follow-up** Preserve the previous evidence and repeat qualification on the published candidate.
