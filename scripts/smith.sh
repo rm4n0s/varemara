@@ -159,7 +159,14 @@ if [[ " ${flags[*]} " == *" windows/amd64 "* ]]; then
 	if [ -z "${VAREMARA_WINEPREFIX:-}" ]; then
 		prefix=made
 		"${wine_env[@]}" wineserver -p >/dev/null 2>&1
-		limited -k 5 600 "${wine_env[@]}" wineboot -i >/dev/null 2>&1
+		# Keep the timeout helper's traps inside a worker so the campaign
+		# handles interruption while Wine starts and after it is ready.
+		(limited -k 5 600 "${wine_env[@]}" wineboot -i) >/dev/null 2>&1 &
+		workers=("$!")
+		boot_status=0
+		wait "${workers[0]}" || boot_status=$?
+		workers=()
+		[ "$boot_status" -eq 0 ] || exit "$boot_status"
 	fi
 fi
 

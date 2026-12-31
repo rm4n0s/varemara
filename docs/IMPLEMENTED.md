@@ -8269,3 +8269,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks** The Apple silicon quick report completed 24 checks and recorded skips in three packages. All five new requirement rules have passing focused trace evidence. The affected plan expanded to 1,043 checks.
 - **Proof** [71.5-unions.txt](implemented-proofs/71.5-unions.txt).
 - **Follow-up** Requalify the exact candidate. Keep physical ARM64 Android execution, signed iOS device execution and the unavailable ARM64 and RISC-V C toolchain variants visible.
+
+## M71 fix. Preserve Smith stop handling while Wine starts
+
+- **Date** 2026-12-31
+- **Branch** fix/m71-smith-wine-stop
+- **Summary** Start Wine through a worker so the timeout helper does not replace the campaign's stop handler. Reap the bootstrap command before proceeding or propagating its failure.
+- **Main files** scripts/smith.sh and scripts/smith_test.go.
+- **Tests** The Windows regression reproduced exit status 143 in place of 130 after Wine startup. The fixed shutdown tests passed 18 repetitions per host, including interruption during and after startup. TestSmithScript passed with real Wine and both QEMU emulators on the Linux worker.
+- **Checks** All 12 quick checks passed on Apple silicon. The affected plan expanded to 1,043 checks.
+- **Proof** None required.
+- **Follow-up** Preserve the previous release evidence and requalify the corrected candidate.

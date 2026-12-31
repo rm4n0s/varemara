@@ -67,12 +67,19 @@ esac
 ` + stubGo
 	// The stub compiler emits shell scripts for both emulated targets.
 	const emulator = "#!/bin/sh\nexec \"$@\"\n"
+	const wineboot = `#!/bin/sh
+[ "$HOLD_WINEBOOT" = true ] || exit 0
+echo $$ >"$PID.new"
+mv "$PID.new" "$PID"
+exec sleep 60
+`
 	files := map[string]string{
 		"bin/go": hostGo, "bin/gcc": stubGCC, "bin/clang": stubGCC, "stub": stubWays,
 		"bin/qemu-aarch64-static": emulator, "bin/qemu-riscv64-static": emulator,
+		"bin/wine": emulator, "bin/wineserver": "#!/bin/sh\nexit 0\n", "bin/wineboot": wineboot,
 		"cmd/mutants/programs.txt": "3.1-hello\n4.2-more\n", "program.vare": "program\n",
 	}
-	for _, name := range []string{"portable.sh", "smith.sh", "smith-differs.sh", "smith-ways.txt", "smith-ways-android.txt", "mutants.sh"} {
+	for _, name := range []string{"portable.sh", "smith.sh", "smith-differs.sh", "smith-ways.txt", "smith-targets.txt", "smith-ways-android.txt", "mutants.sh"} {
 		files["scripts/"+name] = read(t, name)
 	}
 	for name, text := range files {
@@ -206,17 +213,24 @@ func TestSmithDiffersWays(t *testing.T) {
 func TestSmithStopped(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
-		script string
-		code   int
+		script   string
+		wineboot bool
+		code     int
 	}{
-		{"scripts/smith.sh -programs 1 -jobs 1 -keep keep", 130},
-		{"scripts/smith-differs.sh gcc gcc-strict program.vare", 143},
-		{"scripts/mutants.sh internal/asm -memory 0", 143},
+		{"scripts/smith.sh -programs 1 -jobs 1 -keep keep", false, 130},
+		{"scripts/smith.sh -programs 1 -jobs 1 -keep keep -ways 'native native-windows'", false, 130},
+		{"scripts/smith.sh -programs 1 -jobs 1 -keep keep -ways 'native native-windows'", true, 130},
+		{"scripts/smith-differs.sh gcc gcc-strict program.vare", false, 143},
+		{"scripts/mutants.sh internal/asm -memory 0", false, 143},
 	} {
-		t.Run(tt.script, func(t *testing.T) {
+		name := tt.script
+		if tt.wineboot {
+			name += " during wineboot"
+		}
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			pid := filepath.Join(t.TempDir(), "pid")
-			repo, env := searchTree(t, isGCC, forHost, "PID="+pid)
+			repo, env := searchTree(t, isGCC, forHost, "PID="+pid, "VAREMARA_WINEPREFIX=", fmt.Sprintf("HOLD_WINEBOOT=%t", tt.wineboot))
 			gitCommit(t, repo, env)
 			cmd := exec.Command("bash", "-c", `bash `+tt.script+` & script=$!
 				i=0; until [ -s "$PID" ] || [ $i -ge 300 ]; do sleep 0.1; i=$((i + 1)); done
