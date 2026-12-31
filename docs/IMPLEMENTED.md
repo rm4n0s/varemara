@@ -8214,3 +8214,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks** All 11 quick checks passed on Apple silicon. The affected plan expanded to 983 checks and was used for planning.
 - **Proof** None required.
 - **Follow-up** Preserve the previous release evidence and requalify the corrected candidate.
+
+## M71 fix. Test detaching a thread before and after it finishes
+
+- **Date** 2026-12-31
+- **Branch** fix/m71-thread-detach-coverage
+- **Summary** Hold the worker until the existing detach test has released it and add a test that waits for the completion condition before detaching. Each test checks the cleanup through its guarded tracking allocator.
+- **Main files** std/thread/detach_test.vare, std/thread/thread_test.vare and std/thread/PORT.md.
+- **Tests** The Mac release coverage run fell below the decision and condition floors when only one detach order ran. The corrected package reached 89.0% of statements, 63.9% of decisions and 64.9% of conditions in all 32 Mac runs. The full Mac library coverage check passed against the existing floors. The Linux native and GCC ASan/UBSan package runs passed, and both detach cases passed under Clang ThreadSanitizer.
+- **Checks** All 13 quick checks passed on Apple silicon. The affected plan expanded to 1,041 checks. No change to coverage floors.
+- **Proof** None required.
+- **Follow-up** Preserve the previous release evidence and requalify the corrected candidate.

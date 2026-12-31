@@ -1,0 +1,33 @@
+package thread
+
+import (
+	"mem"
+	"runtime"
+	"testing"
+)
+
+// TestDetachFinished checks the cleanup when the thread has already
+// returned and the caller can release its storage immediately.
+// covers: VR-1051 VR-1052
+func TestDetachFinished(t *testing.T) {
+	tracking := mem.NewTracking(mem.Heap(), false)
+	defer tracking.Destroy()
+	if !tracking.Guard() {
+		t.Fatal("no mutex")
+	}
+	started, err := Start(func() cant {}, tracking)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+
+	runtime.MutexLock(started.mutex)
+	for !started.done {
+		runtime.CondWait(started.cond, started.mutex)
+	}
+	runtime.MutexUnlock(started.mutex)
+
+	started.Detach()
+	if n := tracking.Live(); n != 0 {
+		t.Errorf("Detach left %d live allocations", n)
+	}
+}

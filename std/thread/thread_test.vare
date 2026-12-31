@@ -10,6 +10,7 @@ import (
 	"destiny"
 	"mem"
 	"runtime"
+	"sync/atomic"
 	"testing"
 	"thread"
 )
@@ -181,26 +182,32 @@ func TestStartFailed(t *testing.T) {
 	}
 }
 
-// A detached thread gives back what Start took when its function has
-// returned, and frees its error.
+// Detaching a running thread gives back what Start took when its
+// function returns, including its unread error.
+// covers: VR-1051 VR-1052
 func TestDetach(t *testing.T) {
 	tracking := mem.NewTracking(mem.Heap(), false)
 	defer tracking.Destroy()
 	if !tracking.Guard() {
 		t.Fatal("no mutex")
 	}
+	ready := &atomic.Bool{}
 	launch := func() bool {
 		context.allocator = tracking
 		j := new(Job, mem.Heap())
 		j.N = -5
 		started, err := thread.Start(func() cant {
 			defer free(j, mem.Heap())
+			for !ready.Load() {
+				runtime.Yield()
+			}
 			try j.work()
 		})
 		if err != nil {
 			return false
 		}
 		started.Detach()
+		ready.Store(true)
 		return true
 	}
 	if !launch() {
