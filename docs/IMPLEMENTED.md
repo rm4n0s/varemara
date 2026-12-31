@@ -8346,3 +8346,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks** All 15 quick checks completed on Apple silicon. The build package omitted eight MinGW-only cases there, including the jump check that passed on Linux. Reviewed the nine changed C goldens. The affected plan expanded to 1,044 checks.
 - **Proof** None required.
 - **Follow-up** Preserve the failed Windows release run and qualify the corrected candidate.
+
+## M71 fix. Check wide profile callers after C helper frames
+
+- **Date** 2026-12-31
+- **Branch** fix/m71-profile-helper-frames
+- **Summary** Check the two callers of a wide frame after the consecutive C helper frames attributed to it by the profile table. Native samples still require both callers immediately after the wide frame.
+- **Main files** std/runtime/pprof/pprof_test.vare.
+- **Tests** Clang strict C reproduced the original failure. The executable placed the unlisted arithmetic helpers between wide and wideCaller. The live test and eight deterministic stack cases passed in strict C. The deterministic cases also passed on Apple silicon. They cover a nested helper, a spurious native frame, reversed or missing callers and a truncated stack.
+- **Checks** All 18 quick checks completed on Apple silicon with two reused results. The build package omitted its eight MinGW-only cases there. The affected plan expanded to 1,044 checks.
+- **Proof** None required.
+- **Follow-up** Complete the Linux profiler package matrix and preserve the failed release evidence before qualifying this candidate.
