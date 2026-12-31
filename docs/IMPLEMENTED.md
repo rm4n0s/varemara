@@ -8280,3 +8280,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks** All 12 quick checks passed on Apple silicon. The affected plan expanded to 1,043 checks.
 - **Proof** None required.
 - **Follow-up** Preserve the previous release evidence and requalify the corrected candidate.
+
+## M71 fix. Renumber mutation reviews after adding C unions
+
+- **Date** 2026-12-31
+- **Branch** fix/m71-union-mutation-review
+- **Summary** Renumber existing mutation reviews from the verified pre-union commit, 499fa4f8. The 894 review entries retain their reasons and each names a distinct mutation.
+- **Main files** docs/qualification/MUTATION.md.
+- **Tests** TestReviewedMutants reported 53 stale identifiers on 68d16a48. The repository tool moved 59 identifiers from the pre-union baseline. Its history check requested zero further changes. TestReviewedMutants and TestStaleReviews passed under the race detector on Linux and Apple silicon.
+- **Checks** All 11 quick checks passed on Apple silicon with the compile workflow and README download link included.
+- **Proof** None required.
+- **Follow-up** Requalify the combined source, compile workflow and README on the same commit before publishing the version.
