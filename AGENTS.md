@@ -107,7 +107,7 @@ A mistake in a Varemara program (a syntax error, a type error) is not an error o
 - While the repository is private, publish source tags only. Once public, attach compiler executables and checksums to [GitHub Releases](docs/VALIDATION.md#github-release-assets) for new version tags. Mark alpha releases as pre-releases. Never commit binaries or change repository visibility.
 - Commit messages: imperative mood, e.g. "Add the lexer"
 - PRs: short description, link the issue (`Closes #123`), keep them small
-- Run release qualification locally or on trusted validation workers.
+- Use GitHub Actions only to compile Varemara for the selected operating systems and CPU architectures. Run all tests and release qualification locally or on trusted validation workers.
 - This machine pushes over SSH (`git@github.com:rm4n0s/varemara.git`). The `gh` CLI may not be logged in; do not depend on it
 
 ## Working through the steps
