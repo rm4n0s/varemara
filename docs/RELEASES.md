@@ -10,6 +10,14 @@ Use `//vare:union` for shared C union storage. Both backends use the same layout
 
 Use the matching 0.23.0 compiler and validator. Only an annotated `v0.23.0` tag identifies the qualified release.
 
+## 0.23.0-alpha.2
+
+**C union support · experimental**
+
+- Use `//vare:union` for overlapping fields and pass unions to C by pointer. Both backends use the C layout. Packages with `//vare:include` check size and alignment against the corresponding C type.
+- The README points to the versioned packages on GitHub Releases. GitHub Actions compiles the compiler and validator for six platforms.
+- Quick checks and focused union tests passed. Full validation for the stable 0.23.0 version is pending.
+
 ## 0.23.0-alpha.1
 
 **Checked C projects (M71) · experimental**
