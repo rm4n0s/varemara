@@ -1,0 +1,11 @@
+//vare:build !wasm32
+
+package main
+
+import "sync"
+
+func run(f func()) {
+	var group sync.WaitGroup
+	group.Go(f)
+	group.Wait()
+}

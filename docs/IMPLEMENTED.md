@@ -8368,3 +8368,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks** All 11 quick checks passed on Apple silicon.
 - **Proof** None required.
 - **Follow-up** Preserve the failed audit and qualify the updated candidate.
+
+## M71 fix. Run the separate compilation example on WebAssembly
+
+- **Date** 2026-12-31
+- **Branch** fix/m71-wasm-units
+- **Summary** Run the same closure directly on WebAssembly, where threads are unavailable under SPEC §23.1. Other targets continue to use a wait group. Match the foreign function's fixed-width C argument and result on 32-bit targets.
+- **Main files** testdata/run/67.4-units/main.vare, run.vare and run_wasm32.vare.
+- **Tests** Plain, checked and strict WASI builds panicked before the change. All three now match the original output. Six fixtures passed 18 WASI variants. The separate compilation test passed on Linux and macOS. The fixture passed 23 Linux worker variants and 12 Mac variants, including both thread sanitizer runs. Four cross-target runs on Linux and the signed iOS device run on Mac were skipped.
+- **Checks** All 13 quick checks passed on Apple silicon. The strict and checked C rules, focused clang-tidy and mutation review tests passed on Linux. The Mac affected plan completed 10 of 11 checks. The last check failed on the unrelated custom assembly sections of 30.10-asm-sections.
+- **Proof** None required.
+- **Follow-up** Correct the Mach-O assembly export and repeat the failed validator check before qualifying the candidate.

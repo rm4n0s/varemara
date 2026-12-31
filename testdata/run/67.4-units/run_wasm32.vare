@@ -1,0 +1,6 @@
+package main
+
+// WebAssembly has no threads. Run the same closure on the calling thread.
+func run(f func()) {
+	f()
+}
