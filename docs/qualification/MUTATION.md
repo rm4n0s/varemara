@@ -126,10 +126,10 @@ One reason was wrong until 2026-12-24: `internal/native/amd64/gen.go#294` (a pla
 | `internal/cgen/checked.go#15` | `returns zero values` | What is written for a construct without a shape is thrown away: Generate fails |
 | `internal/cgen/checked.go#224` | `the condition is true` | The name comes after those of the parameters and the variables, and a function without a result writes it nowhere |
 | `internal/cgen/checked.go#231` | `0 to 1` | The name of the file is empty then, so the directive is written whatever the line was |
-| `internal/cgen/checked.go#255` | `without the statement` | Nothing asks for the depth between two functions, and each one sets it to 1 |
-| `internal/cgen/checked.go#256` | `0 to 1` | Nothing asks for the depth between two functions, and each one sets it to 1 |
-| `internal/cgen/checked.go#258` | `without the statement` | Nothing asks for the variables between two functions, and each one makes the map anew |
-| `internal/cgen/checked.go#359` | `the condition is true` | No declaration of C has an empty name, so foreignCall gives back the arguments and the result of the function as they are |
+| `internal/cgen/checked.go#266` | `without the statement` | Nothing asks for the depth between two functions, and each one sets it to 1 |
+| `internal/cgen/checked.go#267` | `0 to 1` | Nothing asks for the depth between two functions, and each one sets it to 1 |
+| `internal/cgen/checked.go#269` | `without the statement` | Nothing asks for the variables between two functions, and each one makes the map anew |
+| `internal/cgen/checked.go#370` | `the condition is true` | No declaration of C has an empty name, so foreignCall gives back the arguments and the result of the function as they are |
 | `internal/cgen/checked_head.go#54` | `32 to 31` | The widths are 8, 16, 32 and 64 |
 | `internal/cgen/checked_head.go#60` | `1 to 2` | The text has "& ~y" once |
 | `internal/cgen/expr.go#2` | `the condition is false` | The checked mode calls checkedPlace itself: no test comes here in that mode (tried with a panic in this branch) |
@@ -146,16 +146,16 @@ One reason was wrong until 2026-12-24: `internal/native/amd64/gen.go#294` (a pla
 | `internal/cgen/expr.go#253` | `the condition is true` | use notes the helper function for strict C, which writes those that it needs; the other C has all of them and does not look at the notes |
 | `internal/cgen/expr.go#287` | `returns zero values` | Each operation on one value has a case of the switch, which returns |
 | `internal/cgen/expr.go#371` | `returns zero values` | Each operation on two values that has no case of its own is in the table cOps |
-| `internal/cgen/func.go#71` | `0 to 1` | The name of the file is empty then, so the directive is written whatever the line was |
-| `internal/cgen/func.go#119` | `without the statement` | Nothing asks for the depth between two functions, and each one sets it to 1 |
-| `internal/cgen/func.go#120` | `0 to 1` | Nothing asks for the depth between two functions, and each one sets it to 1 |
-| `internal/cgen/func.go#160` | `the condition is true` | Without a place there is nothing to look at: the function for places does nothing with nil |
-| `internal/cgen/func.go#168` | `the condition is true` | Without a number there is nothing to look at: the function for values does nothing with nil |
-| `internal/cgen/func.go#262` | `without the statement` | A line of C is written between two directives, so the number is above 0 at the next one in any case |
-| `internal/cgen/func.go#263` | `0 to 1` | A line of C is written between two directives, so the number is above 0 at the next one in any case |
-| `internal/cgen/func.go#400` | `the condition is false` | No panic has more than the three values that the runtime takes |
-| `internal/cgen/func.go#402` | `>= to >` | No panic has more than the three values that the runtime takes |
-| `internal/cgen/func.go#403` | `without the statement` | No panic has more than the three values that the runtime takes |
+| `internal/cgen/func.go#74` | `0 to 1` | The name of the file is empty then, so the directive is written whatever the line was |
+| `internal/cgen/func.go#124` | `without the statement` | Nothing asks for the depth between two functions, and each one sets it to 1 |
+| `internal/cgen/func.go#125` | `0 to 1` | Nothing asks for the depth between two functions, and each one sets it to 1 |
+| `internal/cgen/func.go#174` | `the condition is true` | Without a place there is nothing to look at: the function for places does nothing with nil |
+| `internal/cgen/func.go#182` | `the condition is true` | Without a number there is nothing to look at: the function for values does nothing with nil |
+| `internal/cgen/func.go#276` | `without the statement` | A line of C is written between two directives, so the number is above 0 at the next one in any case |
+| `internal/cgen/func.go#277` | `0 to 1` | A line of C is written between two directives, so the number is above 0 at the next one in any case |
+| `internal/cgen/func.go#414` | `the condition is false` | No panic has more than the three values that the runtime takes |
+| `internal/cgen/func.go#416` | `>= to >` | No panic has more than the three values that the runtime takes |
+| `internal/cgen/func.go#417` | `without the statement` | No panic has more than the three values that the runtime takes |
 | `internal/cgen/reflectcall.go#2` | `returns zero values` | The value is the zero value already |
 | `internal/cgen/reflectcall.go#7` | `returns zero values` | The value is the zero value already |
 | `internal/cgen/reflectcall.go#25` | `the condition is false` | The C for gcc and clang has no usage, and the linkage is empty without one |
@@ -683,13 +683,13 @@ One reason was wrong until 2026-12-24: `internal/native/amd64/gen.go#294` (a pla
 | `check/c/compare.go#328` | `without the statement` | what follows looks for a second mistake, and the first one stays |
 | `check/c/compare.go#333` | `without the statement` | what follows looks for a second mistake, and the first one stays |
 | `check/c/compare.go#385` | `< to <=` | two texts that are the same are one text |
-| `check/c/compare.go#436` | `the condition is true` | the reason is empty when the types fit, and to fail with an empty reason changes nothing |
-| `check/c/compare.go#473` | `returns zero values` | a mistake was found before: the verdict stands, and nobody asks for the value |
-| `check/c/compare.go#478` | `returns zero values` | a mistake was found before: the verdict stands, and nobody asks for the value |
-| `check/c/compare.go#479` | `2 to 3` | a mistake was found before: the verdict stands, and nobody asks for the value |
-| `check/c/compare.go#480` | `2 to 1` | a mistake was found before: the verdict stands, and nobody asks for the value |
-| `check/c/compare.go#493` | `returns zero values` | a mistake was found before: the verdict stands, and nobody asks for the value |
-| `check/c/compare.go#498` | `returns zero values` | a mistake was found before: the verdict stands, and nobody asks for the value |
+| `check/c/compare.go#445` | `the condition is true` | the reason is empty when the types fit, and to fail with an empty reason changes nothing |
+| `check/c/compare.go#482` | `returns zero values` | a mistake was found before: the verdict stands, and nobody asks for the value |
+| `check/c/compare.go#487` | `returns zero values` | a mistake was found before: the verdict stands, and nobody asks for the value |
+| `check/c/compare.go#488` | `2 to 3` | a mistake was found before: the verdict stands, and nobody asks for the value |
+| `check/c/compare.go#489` | `2 to 1` | a mistake was found before: the verdict stands, and nobody asks for the value |
+| `check/c/compare.go#502` | `returns zero values` | a mistake was found before: the verdict stands, and nobody asks for the value |
+| `check/c/compare.go#507` | `returns zero values` | a mistake was found before: the verdict stands, and nobody asks for the value |
 | `check/c/data.go#130` | `8 to 7` | the rules of the terms ask only whether a value fits into 1, 2, 4 or 8 bytes: 56 bits need the 8 as 64 do, and 28 the 4 as 32 do |
 | `check/c/eval.go#8` | `0 to 1` | a mistake was found before: the verdict stands, and nobody asks for the value |
 | `check/c/eval.go#142` | `\|\| to &&` | a struct is in none of the other cases, and what stands behind them says the same of it |

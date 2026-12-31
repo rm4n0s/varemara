@@ -8357,3 +8357,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks** All 18 quick checks completed on Apple silicon with two reused results. The build package omitted its eight MinGW-only cases there. The affected plan expanded to 1,044 checks.
 - **Proof** None required.
 - **Follow-up** Complete the Linux profiler package matrix and preserve the failed release evidence before qualifying this candidate.
+
+## M71 fix. Renumber mutation reviews after the Windows C fixes
+
+- **Date** 2026-12-31
+- **Branch** fix/m71-windows-mutation-review
+- **Summary** Update the 21 review IDs that moved with the Windows C fixes. The existing list still has 894 reviews. Each keeps its reason.
+- **Main files** docs/qualification/MUTATION.md.
+- **Tests** TestReviewedMutants identified 21 stale IDs on 81feff14. The renumbering tool mapped 20 from f7f00ed1. The updated type check in check/c/compare.go retains the same condition and reason, which now apply to mutation 445. The history check found zero further changes. The five focused script tests passed under the race detector on Linux and Apple silicon.
+- **Checks** All 11 quick checks passed on Apple silicon.
+- **Proof** None required.
+- **Follow-up** Preserve the failed audit and qualify the updated candidate.
