@@ -9491,3 +9491,9 @@ Use an unsigned simulator build of a temporary project with its own bundle ident
 **Chosen meanwhile** Use the trimmed remainder of the directive as one literal path. Internal spaces belong to the name. No quoting or glob expansion. Reject drive paths on all hosts. A single named package variable may use an alias for the designated type. Resolve embed.FS by the identity of the library package. A variable group is not a standalone declaration. Keep source order across declarations and sort paths within each one. The tool loader uses the package arena and honors an overlay for the contents of a selected regular file.
 
 **If changed** Revisit the two parsers, type checkers, loaders and cache ordering together.
+
+## 2542. What is the static representation of an embedded file system? (2027-01-01, step 75.2)
+
+**Chosen meanwhile** Keep Go's comparable pointer to an immutable slice of records and its directory ordering. Omit the unused hash. Each record has a name string and a data string. Use the existing static initializers in the lowered form so normal builds, checked builds and exported C read the same table. Close frees the allocated file handle once under the io/fs convention. The cache also tracks directory components and absent nested module markers so replacing a path with a symlink cannot turn a selection error into a cache hit.
+
+**If changed** Revisit the library layout and the lowerer's compatibility check together. Preserve read-only data and independent cursor ownership.

@@ -495,7 +495,7 @@ A comment that starts with `//vare:` directly above a declaration (`//vare:build
 | `//vare:import <module> <name>` | a function without a body, for a target of WebAssembly (from M46 on) or of Windows (from M48 on) | it is a function that the host of the module gives it, under that module and name; on Windows a function of a library of the system, `kernel32.dll` (§14.6) <!--VR-0057--> |
 | `//vare:link <flags>` | a package clause | flags for the linker, e.g. `-lsqlite3` <!--VR-0058--> |
 | `//vare:include <header>` | a package clause | the C header that declares the package's `//vare:extern` functions and variables (§14.5) <!--VR-0059 front--> |
-| `//vare:embed <path>` (planned in M75) | a package variable of type `string` or `embed.FS` declared alone without an initializer | include a file of the package as data (§17.9) <!--VR-3535 front--> |
+| `//vare:embed <path>` | a package variable of type `string` or `embed.FS` declared alone without an initializer | include a file of the package as data (§17.9) <!--VR-3535 front--> |
 | `//vare:hosted` | a package clause | the package needs an operating system: importing it is a mistake for `-target freestanding/...` (§13.1) <!--VR-0060 front--> |
 | `//vare:packed` | a struct type | no padding between the fields <!--VR-0061--> |
 | `//vare:union [C-type]` | a struct type definition | its fields share storage with the layout of a C union (§5) <!--VR-3509 front--> |
@@ -2165,7 +2165,7 @@ The HTTP application registers routes with `net/http`. For example, a server wit
 
 ### 17.9 Assets, text and images (O61, P81, M75)
 
-**Planned after M74.** A package can ship fonts, icons, licence texts and shader sources with its executable. A layout engine can measure advances in fractions of a pixel and request text runs in display order. Glutter owns font selection, shaping, line breaking, glyph caches and rendering.
+A package can ship fonts, icons, licence texts and shader sources with its executable. A layout engine can measure advances in fractions of a pixel and request text runs in display order. Glutter owns font selection, shaping, line breaking, glyph caches and rendering.
 
 - **Asset selection.** Each `//vare:embed` (§4.5) names one regular file relative to the declaring file's directory. Use a slash-separated literal path. Reject empty, absolute, missing or duplicate paths within a declaration, empty components, `.`, `..`, backslashes, symlinks and crossings into another module. Only selected source files contribute assets. A string takes one path. An `embed.FS` takes one or more directives.<!--VR-3536 front-->
 - **Asset data.** Preserve every byte, including zeros and invalid UTF-8. A string views immutable storage for the lifetime of the loaded program or library. `embed.FS` is a read-only `io/fs.FS` with implied directories, sorted entries and the path rules of `io/fs`. A mutable `ReadFile` result is a copy owned by the caller's allocator. Reading embedded data requires no host file and grows no file outcome.<!--VR-3537-->

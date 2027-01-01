@@ -8797,3 +8797,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 21 Linux amd64 quick checks passed after removing a redundant type annotation found by lint. Focused native and Clang loader tests, parser diagnostics, profile, portcheck and trace checks passed. The two pre-existing constraint headers failed portcheck, corrected with a regression in 3115a9628 (14 quick checks passed). Affected preview selected 1,060 checks. Cross-target and full validation deferred.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Question 2541 records path and ordering choices. The existing scanners already recognize all directives. The filesystem type used by the loader tests comes from a fixture until step 75.2 enables the real package and data emission.
+
+## 75.2 Supply immutable data and a read-only file system
+
+- **Date:** 2027-01-01
+- **Branch:** feat/step-75.2-embedded-fs
+- **Summary:** Initialize strings and embed.FS from selected bytes and static directory tables. Track bytes, real path components and module boundaries for cache reuse. Port the four exported names of Go's embed and use io/fs ownership rules.
+- **Main files:** `std/embed/`, `internal/lower/assets.go`, build, manifest and cache inputs, dev lower, trace and library tables, NOTICE and `testdata/run/75.2-assets/`.
+- **Tests:** Reproduced the missing package first. Ported TestGlobal, TestDir, TestUninitialized and TestOffset from Go 1.27.3. Tested missing and invalid paths, EOF, allocation failures, entries after close, sorted directories, copies, binary and empty content, no effects and no leaks. Checked the golden and ran programs on both backends after removing the source tree.
+- **Checks:** All 18 quick checks completed on Linux amd64. TestToldLinux skipped on its native host. All ten focused native, GCC, Clang, Clang address/undefined and WebAssembly cases passed. Checked native and C, strict GCC, Windows native under Wine, portcheck, traces and harness passed. Affected preview selected 1,062 checks. Full validation deferred.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Question 2542 records the static layout. Existing lowered data, C and native writers and validator support these tables. Cache variation and independent projects follow in step 75.3.

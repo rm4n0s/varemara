@@ -1,0 +1,255 @@
+// Copyright 2020 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/embed/embed.go.
+
+// Package embed provides read-only access to files included by //vare:embed.
+package embed
+
+import (
+	"io/fs"
+	"mem"
+	"sort"
+	"strings"
+	"time"
+)
+
+// FS is a read-only collection of embedded files. Its zero value is an
+// empty filesystem. Copies share the same immutable directory index.
+type FS struct {
+	// internal/lower/assets.go writes these records sorted first by parent
+	// directory and then by base name. A directory name ends with a slash.
+	files *[]file
+}
+
+type file struct {
+	name, data string
+}
+
+func split(name string) (dir, elem string, isDir bool) {
+	name, isDir = strings.CutSuffix(name, "/")
+	i := strings.LastIndexByte(name, '/')
+	if i < 0 {
+		return ".", name, isDir
+	}
+	return name[:i], name[i+1:], isDir
+}
+
+func (f *file) mode() fs.FileMode {
+	if strings.HasSuffix(f.name, "/") {
+		return fs.ModeDir | 0o555
+	}
+	return 0o444
+}
+
+func (f *file) info() fs.FileInfo {
+	_, elem, _ := split(f.name)
+	return fs.NewFileInfo(elem, int64(len(f.data)), f.mode(), time.Time{}, nil)
+}
+
+var dotFile = file{name: "./"}
+
+func (f FS) lookup(name string) *file {
+	if !fs.ValidPath(name) {
+		return nil
+	}
+	if name == "." {
+		return &dotFile
+	}
+	if f.files == nil {
+		return nil
+	}
+	dir, elem, _ := split(name)
+	files := *f.files
+	i := sort.Search(len(files), func(i int) bool {
+		parent, base, _ := split(files[i].name)
+		return parent > dir || parent == dir && base >= elem
+	})
+	if i < len(files) && strings.TrimSuffix(files[i].name, "/") == name {
+		return &files[i]
+	}
+	return nil
+}
+
+func (f FS) readDir(dir string) []file {
+	if f.files == nil {
+		return nil
+	}
+	files := *f.files
+	i := sort.Search(len(files), func(i int) bool {
+		parent, _, _ := split(files[i].name)
+		return parent >= dir
+	})
+	j := sort.Search(len(files), func(j int) bool {
+		parent, _, _ := split(files[j].name)
+		return parent > dir
+	})
+	return files[i:j]
+}
+
+// Open opens a file or directory. Regular files implement io.ReaderAt and
+// io.Seeker. Directories implement fs.ReadDirFile.
+//
+// Allocates: one handle in a. Close it once to free it.
+//
+// vet:borrow name
+func (f FS) Open(name string, a mem.Allocator = context.allocator) fs.File cant NotExist, NoMemory {
+	rec := f.lookup(name)
+	if rec == nil {
+		fail NotExist("file does not exist", op: "open", path: name)
+	}
+	if rec.mode().IsDir() {
+		d, ok := new(openDir, a)
+		if !ok {
+			fail NoMemory("no memory for directory", op: "open", path: name)
+		}
+		*d = openDir{rec, f.readDir(name), 0, a}
+		return d
+	}
+	h, ok := new(openFile, a)
+	if !ok {
+		fail NoMemory("no memory for file", op: "open", path: name)
+	}
+	*h = openFile{rec, 0, a}
+	return h
+}
+
+// ReadDir lists the children of name in filename order.
+//
+// Allocates: free the result with a. Names borrow static storage.
+//
+// vet:borrow name
+// vet:result 1 own
+func (f FS) ReadDir(name string, a mem.Allocator = context.allocator) []fs.DirEntry cant NotExist, Invalid {
+	rec := f.lookup(name)
+	if rec == nil {
+		fail NotExist("file does not exist", op: "open", path: name)
+	}
+	if !rec.mode().IsDir() {
+		fail Invalid("not a directory", op: "read", path: name)
+	}
+	d := openDir{f: rec, files: f.readDir(name)}
+	return try d.ReadDir(-1, a)
+}
+
+// ReadFile returns a mutable copy of a regular file.
+//
+// Allocates: free the result with a. An empty file needs no allocation.
+//
+// vet:borrow name
+// vet:result 1 own
+func (f FS) ReadFile(name string, a mem.Allocator = context.allocator) []byte cant NotExist, Invalid, NoMemory {
+	rec := f.lookup(name)
+	if rec == nil {
+		fail NotExist("file does not exist", op: "open", path: name)
+	}
+	if rec.mode().IsDir() {
+		fail Invalid("is a directory", op: "read", path: name)
+	}
+	if len(rec.data) == 0 {
+		return nil
+	}
+	buf, ok := make([]byte, len(rec.data), a)
+	if !ok {
+		fail NoMemory("no memory for file data", op: "read", path: name)
+	}
+	r := strings.NewReader(rec.data)
+	_, err := r.Read(buf)
+	if err != nil {
+		free(buf, a)
+		fail err
+	}
+	return buf
+}
+
+type openFile struct {
+	f      *file
+	offset int64
+	a      mem.Allocator
+}
+
+func (f *openFile) Close()            { free(f, f.a) }
+func (f *openFile) Stat() fs.FileInfo { return f.f.info() }
+
+// vet:borrow b
+func (f *openFile) Read(b []byte) int cant EOF {
+	if f.offset >= int64(len(f.f.data)) {
+		fail EOF("EOF")
+	}
+	r := strings.NewReader(f.f.data[f.offset:])
+	n := try r.Read(b)
+	f.offset += int64(n)
+	return n
+}
+
+func (f *openFile) Seek(offset int64, whence int) int64 cant Invalid {
+	switch whence {
+	case 1:
+		offset += f.offset
+	case 2:
+		offset += int64(len(f.f.data))
+	}
+	if offset < 0 || offset > int64(len(f.f.data)) {
+		fail Invalid("invalid argument", op: "seek", path: f.f.name)
+	}
+	f.offset = offset
+	return offset
+}
+
+// vet:borrow b
+func (f *openFile) ReadAt(b []byte, offset int64) int cant EOF, Invalid {
+	if offset < 0 || offset > int64(len(f.f.data)) {
+		fail Invalid("invalid argument", op: "read", path: f.f.name)
+	}
+	if len(b) == 0 {
+		return 0
+	}
+	if offset == int64(len(f.f.data)) {
+		fail EOF("EOF")
+	}
+	r := strings.NewReader(f.f.data[offset:])
+	return try r.Read(b)
+}
+
+type openDir struct {
+	f      *file
+	files  []file
+	offset int
+	a      mem.Allocator
+}
+
+func (d *openDir) Close()            { free(d, d.a) }
+func (d *openDir) Stat() fs.FileInfo { return d.f.info() }
+
+// vet:borrow b
+func (d *openDir) Read(b []byte) int cant Invalid {
+	fail Invalid("is a directory", op: "read", path: d.f.name)
+}
+
+func entryInfo(name, dir string, src any) fs.FileInfo cant { return src.(*file).info() }
+
+// vet:result 1 own
+func (d *openDir) ReadDir(count int, a mem.Allocator = context.allocator) []fs.DirEntry cant EOF, NoMemory {
+	n := len(d.files) - d.offset
+	if n == 0 {
+		if count > 0 {
+			fail EOF("EOF")
+		}
+		return nil
+	}
+	if count > 0 && n > count {
+		n = count
+	}
+	entries, ok := make([]fs.DirEntry, n, a)
+	if !ok {
+		fail NoMemory("no memory for directory entries", op: "read", path: d.f.name)
+	}
+	for i := range entries {
+		rec := &d.files[d.offset+i]
+		_, name, _ := split(rec.name)
+		entries[i] = fs.NewDirEntry(name, rec.mode(), "", rec, entryInfo)
+	}
+	d.offset += n
+	return entries
+}

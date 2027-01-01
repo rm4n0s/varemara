@@ -328,7 +328,7 @@ func sortFiles(files []ManifestFile) {
 func (in *inputs) files() []ManifestFile {
 	list := slices.Clone(in.std)
 	for _, i := range in.list {
-		if i.Kind == inputFile {
+		if i.Kind == inputFile || i.Kind == inputAsset {
 			list = append(list, ManifestFile{Path: in.named(i.Path), SHA256: i.Sum})
 		}
 	}

@@ -1,0 +1,70 @@
+package embed
+
+import (
+	"destiny"
+	"io/fs"
+	"mem"
+	"testing"
+)
+
+// covers: VR-3537
+func TestOwnership(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	const path = "testdata/hello.txt"
+	if _, err := global.Open("a/../b", tr); err == nil || !err.HasRoute(FS.Open.NotExist) {
+		t.Fatal(err)
+	}
+	if _, err := global.ReadDir("missing", tr); err == nil || !err.HasRoute(FS.ReadDir.NotExist) {
+		t.Fatal(err)
+	}
+	if _, err := global.ReadFile("missing", tr); err == nil || !err.HasRoute(FS.ReadFile.NotExist) {
+		t.Fatal(err)
+	}
+	if _, err := global.ReadDir(path, tr); err == nil || !err.HasRoute(FS.ReadDir.Invalid) {
+		t.Fatal(err)
+	}
+	if _, err := global.ReadFile(".", tr); err == nil || !err.HasRoute(FS.ReadFile.Invalid) {
+		t.Fatal(err)
+	}
+	for _, name := range []string{".", path} {
+		if _, err := global.Open(name, nil); err == nil || !err.HasRoute(FS.Open.NoMemory) {
+			t.Fatal(err)
+		}
+	}
+	if _, err := global.ReadFile(path, nil); err == nil || !err.HasRoute(FS.ReadFile.NoMemory) {
+		t.Fatal(err)
+	}
+	f, err := global.Open(".", tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Read(nil); err == nil || !err.HasRoute(openDir.Read.Invalid) {
+		t.Fatal(err)
+	}
+	dir := f.(fs.ReadDirFile)
+	if _, err := dir.ReadDir(1, nil); err == nil || !err.HasRoute(openDir.ReadDir.NoMemory) {
+		t.Fatal(err)
+	}
+	list, err := dir.ReadDir(1, tr)
+	if err != nil || len(list) != 1 {
+		t.Fatal("retry", err)
+	}
+	if _, err := dir.ReadDir(1, tr); err == nil || !err.HasRoute(openDir.ReadDir.EOF) {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	info, err := list[0].Info()
+	if err != nil || !info.IsDir() || info.Name() != "testdata" {
+		t.Fatal("after close", err)
+	}
+	free(list, tr)
+	if tree.Len() != 0 || tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Fatal("unexpected effect or leak")
+	}
+}

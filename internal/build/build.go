@@ -360,7 +360,7 @@ func Build(opts Options) (*Result, error) {
 	opts.Timings.start(StageLower)
 	lowered := make([]lower.Package, len(pkgs))
 	for i, p := range pkgs {
-		lowered[i] = lower.Package{Path: p.Path, Result: p.Result, Assembled: p.Assembled()}
+		lowered[i] = lower.Package{Path: p.Path, Assets: p.Assets, Result: p.Result, Assembled: p.Assembled()}
 	}
 	lowerOpts := lower.Options{Rules: opts.Rules, NoBoundsCheck: opts.NoBoundsCheck, NoFate: opts.NoFate, Freestanding: freestanding, Library: opts.Lib != "", Files: fileNames(pkgs, res.Set)}
 	lowerOpts.DarwinThreads = macNative && !withC

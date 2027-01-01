@@ -80,6 +80,7 @@ import "embed"
 //go:embed destiny/ask.vare destiny/draw.vare destiny/dump.vare destiny/filter.vare destiny/grow.vare destiny/json.vare destiny/leaf.vare destiny/leafjson.vare destiny/load.vare destiny/loaded.vare destiny/path.vare destiny/rawvalue.vare destiny/read.vare destiny/tape.vare destiny/tree.vare
 //go:embed destiny/cmd/destiny/main.vare
 //go:embed dynlib/dynlib.vare dynlib/loader_darwin.vare dynlib/loader_linux.vare dynlib/loader_unix.vare dynlib/loader_windows.vare dynlib/unsupported.vare
+//go:embed embed/embed.vare
 //go:embed encoding/encoding.vare
 //go:embed encoding/asn1/asn1.vare encoding/asn1/common.vare
 //go:embed encoding/base32/base32.vare encoding/base32/simd.vare encoding/base32/tables.vare

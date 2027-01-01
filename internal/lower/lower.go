@@ -20,6 +20,7 @@ import (
 type Package struct {
 	Path   string        // the import path: "main", "encoding/json"
 	Result *types.Result // what the checker made of it, without a diagnostic
+	Assets []Asset       // selected file snapshots in declaration and path order
 
 	// Assembled has the names that the assembly files of the package
 	// define: a function that is declared with //vare:extern and has one of
@@ -727,6 +728,7 @@ func (l *lowerer) declareGlobals(pkg Package) error {
 			}
 		}
 	}
+	l.embedAssets(pkg.Assets)
 	return nil
 }
 

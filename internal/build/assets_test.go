@@ -7,6 +7,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/source"
 )
 
@@ -89,5 +90,53 @@ func checkBadAsset(t *testing.T, dir, path string) {
 	}
 	if pos := set.Position(d.List()[0].Pos); pos.Line != 2 || pos.Col != 1 {
 		t.Fatalf("%q: %v", path, pos)
+	}
+}
+
+// covers: VR-3537
+func TestEmbeddedWithoutSources(t *testing.T) {
+	for _, backend := range hostBackends(t) {
+		t.Run(backend, func(t *testing.T) {
+			t.Parallel()
+			needRun(t, backend)
+			src := t.TempDir()
+			write(t, src, ModFile, "module example.org/assets\n")
+			write(t, src, "data", "\x00\xffz")
+			write(t, src, "main.vare", `package main
+import "embed"
+//vare:embed data
+var files embed.FS
+//vare:embed data
+var raw string
+var initialized = read()
+func read() int {
+ b,err:=files.ReadFile("data")
+ if err!=nil {panic(err.Message)}
+ defer free(b)
+ return int(b[0])+int(b[1])+int(raw[2])
+}
+func main(){println(initialized,read())}
+`)
+			bin := filepath.Join(t.TempDir(), "app")
+			opts := Options{Dir: src, Output: bin, Backend: backend}
+			if backend == BackendNative {
+				opts.CC = hosttest.LinkCC(t, "")
+			}
+			res, err := Build(opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Diags.Len() != 0 {
+				t.Fatal(diagnostics(t, res.Set, res.Diags))
+			}
+			if err := os.RemoveAll(src); err != nil {
+				t.Fatal(err)
+			}
+			cmd := hosttest.Timed(t, 60, bin)
+			cmd.Dir = filepath.Dir(bin)
+			if out, err := cmd.CombinedOutput(); err != nil || string(out) != "377 377\n" {
+				t.Fatalf("after deleting sources: %q, %v", out, err)
+			}
+		})
 	}
 }

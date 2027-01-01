@@ -217,7 +217,7 @@ func devCheck(path string, lowered, stderr io.Writer) (int, error) {
 	if diags.Len() == 0 && lowered != nil {
 		list := make([]lower.Package, len(pkgs))
 		for i, p := range pkgs {
-			list[i] = lower.Package{Path: p.Path, Result: p.Result}
+			list[i] = lower.Package{Path: p.Path, Assets: p.Assets, Result: p.Result}
 		}
 		prog, err := lower.Lower(list, set, &diags, lower.Options{})
 		if err != nil {

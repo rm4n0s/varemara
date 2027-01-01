@@ -1,0 +1,73 @@
+// Initializers read assets before main. Mutable copies and file offsets
+// belong to their readers.
+// covers: VR-3537
+package main
+
+import (
+	"destiny"
+	"embed"
+	"fmt"
+	"io/fs"
+	"mem"
+)
+
+//vare:embed icons/dark/raw
+var data string
+
+//vare:embed empty
+var empty string
+
+//vare:embed icons/z
+//vare:embed icons/dark/raw
+//vare:embed empty
+var files embed.FS
+
+var first = start()
+
+func start() int {
+	b, err := files.ReadFile("icons/dark/raw")
+	if err != nil {
+		panic(err.Message)
+	}
+	defer free(b)
+	return int(b[1]) + int(data[2])
+}
+
+func check(tree *destiny.Tree, a mem.Allocator) cant {
+	context.fate = tree
+	names := try fs.ReadDir(&files, "icons", a)
+	defer free(names, a)
+	if len(names) != 2 || names[0].Name() != "dark" || !names[0].IsDir() || names[1].Name() != "z" {
+		panic("listing")
+	}
+	b := try fs.ReadFile(&files, "icons/dark/raw", a)
+	defer free(b, a)
+	b[0] = 42
+	f := try files.Open("icons/dark/raw", a)
+	var buf [8]byte
+	n := try f.Read(buf[:])
+	if n != 4 || buf[0] != 0 || buf[1] != 255 || buf[2] != 65 || buf[3] != 128 || data != "\x00\xffA\x80" || empty != "" {
+		panic("binary data")
+	}
+	if _, err := f.Read(buf[:]); err == nil || err.Tag.Name != "EOF" {
+		panic("EOF")
+	}
+	try f.Close()
+	none := try files.ReadFile("empty", a)
+	defer free(none, a)
+	if len(none) != 0 {
+		panic("empty")
+	}
+}
+
+func main() {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	if err := check(tree, tr); err != nil {
+		panic(err.Message)
+	}
+	fmt.Println("initializer", first, "length", len(data), "effects", tree.Len())
+	fmt.Println("live blocks", tr.Live(), "double frees", tr.DoubleFrees())
+}

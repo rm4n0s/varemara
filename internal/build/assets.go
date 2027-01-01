@@ -4,20 +4,18 @@ import (
 	stderrors "errors"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
 	"github.com/rm4n0s/varemara/internal/ast"
+	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/types"
 )
 
 // Asset is a single input snapshot for an embedded package variable.
 // Path is relative to the declaring file. Data must not be modified.
-type Asset struct {
-	Var  *types.Var
-	Path string
-	Data []byte
-}
+type Asset = lower.Asset
 
 func (ld *loader) selectAssets(p *Package) {
 	if len(p.Result.Info.Embeds) == 0 {
@@ -41,7 +39,16 @@ func (ld *loader) selectAssets(p *Package) {
 				ld.diags.Add(d.Pos(), "cannot embed %q: %s", d.Args, problem)
 				continue
 			}
-			p.Assets = append(p.Assets, Asset{obj, d.Args, data})
+			if base != "" && ld.stdDir == "" {
+				ld.inputs.stdFile(base+d.Args, data)
+			} else {
+				dir := p.Dir
+				if base != "" {
+					dir = filepath.Join(ld.stdDir, filepath.FromSlash(p.Dir))
+				}
+				ld.inputs.asset(dir, d.Args, data)
+			}
+			p.Assets = append(p.Assets, Asset{Var: obj, Path: d.Args, Data: data})
 		}
 		group := p.Assets[start:]
 		sort.Slice(group, func(i, j int) bool { return group[i].Path < group[j].Path })

@@ -103,9 +103,11 @@ func CleanCache(dir string) error {
 
 // The kinds of an input.
 const (
-	inputFile    = "file"    // a file: the hash of its bytes
-	inputDir     = "dir"     // a directory: the hash of the names of its source files
-	inputMissing = "missing" // a file that was not there
+	inputAsset    = "asset"     // a regular file, never a symlink
+	inputAssetDir = "asset-dir" // a real directory without a nested module
+	inputFile     = "file"      // a file: the hash of its bytes
+	inputDir      = "dir"       // a directory: the hash of the names of its source files
+	inputMissing  = "missing"   // a file that was not there
 )
 
 type input struct {
@@ -208,9 +210,39 @@ func hashOfDir(entries []fs.DirEntry) string {
 	return hashOf([]byte(names.String()))
 }
 
+// asset records the selection conditions as well as the bytes actually lowered.
+func (in *inputs) asset(dir, name string, data []byte) {
+	if in == nil {
+		return
+	}
+	for {
+		part, rest, more := strings.Cut(name, "/")
+		if !more {
+			break
+		}
+		dir = filepath.Join(dir, part)
+		in.add(inputAssetDir, dir, "")
+		name = rest
+	}
+	in.add(inputAsset, filepath.Join(dir, name), hashOf(data))
+}
+
 // same reports whether the input is as it was.
 func (i input) same() bool {
 	switch i.Kind {
+	case inputAssetDir:
+		info, err := os.Lstat(i.Path)
+		if err != nil || !info.IsDir() {
+			return false
+		}
+		_, err = os.Lstat(filepath.Join(i.Path, "vare.mod"))
+		return os.IsNotExist(err)
+	case inputAsset:
+		info, err := os.Lstat(i.Path)
+		if err != nil || !info.Mode().IsRegular() {
+			return false
+		}
+		fallthrough
 	case inputFile:
 		content, err := os.ReadFile(i.Path)
 		return err == nil && hashOf(content) == i.Sum

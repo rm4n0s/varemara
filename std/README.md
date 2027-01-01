@@ -234,6 +234,7 @@ The Android column records the earlier M35 prototype run on the Android SDK emul
 | `internal/testsys` | 0 | Varemara's own (step 48.2), for the test files of the library: `Windows` says whether the program is one for Windows, and `Wine` whether it runs under Wine, whose differences a few tests leave out; `testing` has no `Skip` | | 1 | yes | yes | none | yes | yes | not tested | `VL-0166`: does what SPEC §23.5 says |
 | `internal/reactor` | 3 | Varemara's own slot tables for asynchronous operations | | 1 common, 1 Linux and Darwin, 1 Darwin only | yes | no | none | yes | yes | untested | `VL-0167`: does what SPEC §17.6 says |
 | `syscall` | 3 | Go 1.27.3, Unix mappings and ancillary data, Linux Poll and Wake (SPEC §17.8) | 19 / 2191 / 0 of 2210 | 2 ported, 7 of its own, 74.4-mapping, 74.5-rights and 74.6-events | SP-7 mmap_unix.vare:18 | yes | 2 | no: Unix calls only | no: Unix calls only | untested | `VL-0170`: does what Go's package does, but for what its `PORT.md` lists |
+| `embed` | 2 | Go 1.27.3, immutable file index for literal paths (SPEC §17.9) | 4 / 0 / 0 of 4 | 4 ported, 1 of its own and 75.2-assets | yes | no | none | yes | yes | untested | `VL-0171`: does what Go's package does, but for what its `PORT.md` lists |
 | `io/async` | 3 | Varemara's own caller-driven completion loop | | 17 hosted, 3 Linux and Darwin, 2 Linux only, 3 Windows, 1 unsupported-target test | SP-2 driver.vare:20 | no | 6 | yes | yes | untested | `VL-0168`: does what SPEC §17.6 says |
 
 ## Not ported
@@ -250,7 +251,6 @@ SPEC §17.2 also names packages of Varemara's own, which have no Go package: the
 | `iter` | there are no functions as iterators. `slices` and `maps` have the functions that return a slice |
 | `unique`, `weak`, `arena`, `structs` | they are about the garbage collector and the layout of Go's structs. An allocator is an argument here, and `mem.Arena` is the arena |
 | `builtin` | a page of Go's documentation and no package |
-| `embed` | the language has no directive that puts files into a program |
 | `testing/synctest` | it needs Go's scheduler: threads are the ones of the system |
 | `runtime/cgo`, `runtime/race`, `runtime/msan`, `runtime/asan` | parts of Go's tool chain. C is called with `//vare:extern`, and the sanitizers are flags of `varemara build` |
 | `runtime/debug`, `runtime/metrics`, `runtime/trace`, `runtime/coverage`, `runtime/secret`, `net/http/pprof`, `expvar` | they look into Go's runtime, its collector and its scheduler, which are not here |

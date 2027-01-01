@@ -1,0 +1,137 @@
+// Copyright 2020 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/embed/internal/embedtest/embed_test.go.
+
+package embed
+
+import (
+	"io"
+	"io/fs"
+	"strings"
+	"testing"
+	"testing/fstest"
+)
+
+//vare:embed testdata/hello.txt
+//vare:embed testdata/glass.txt
+var global FS
+
+//vare:embed testdata/hello.txt
+var hello string
+
+//vare:embed testdata/i/j/k/k8s.txt
+//vare:embed testdata/i/i18n.txt
+//vare:embed testdata/hello.txt
+var all FS
+
+func testFile(t *testing.T, f FS, name, want string) {
+	b, err := f.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer free(b)
+	if strings.FromBytes(b, context.temp) != want {
+		t.Errorf("ReadFile %s: %v", name, b)
+	}
+}
+
+func testDir(t *testing.T, f FS, name string, want ...string) {
+	list, err := f.ReadDir(name)
+	if err != nil || len(list) != len(want) {
+		t.Fatalf("ReadDir %s: %v %v", name, list, err)
+	}
+	defer free(list)
+	for i, d := range list {
+		elem := d.Name()
+		if d.IsDir() {
+			elem = strings.Concat(context.temp, elem, "/")
+		}
+		if elem != want[i] {
+			t.Fatalf("entry %q want %q", elem, want[i])
+		}
+	}
+}
+
+// covers: VR-3537 VL-0171
+func TestGlobal(t *testing.T) {
+	testFile(t, global, "testdata/hello.txt", "hello, world\n")
+	testFile(t, global, "testdata/glass.txt", "I can eat glass and it doesn't hurt me.\n")
+	if err := fstest.TestFS(&global, "testdata/hello.txt", "testdata/glass.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if hello != "hello, world\n" {
+		t.Fatal(hello)
+	}
+}
+
+func TestDir(t *testing.T) {
+	testFile(t, all, "testdata/i/i18n.txt", "internationalization\n")
+	testFile(t, all, "testdata/i/j/k/k8s.txt", "kubernetes\n")
+	testDir(t, all, ".", "testdata/")
+	testDir(t, all, "testdata/i", "i18n.txt", "j/")
+	testDir(t, all, "testdata/i/j", "k/")
+	testDir(t, all, "testdata/i/j/k", "k8s.txt")
+}
+
+func TestUninitialized(t *testing.T) {
+	var empty FS
+	testDir(t, empty, ".")
+	f, err := empty.Open(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := f.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	fi, err := f.Stat()
+	if err != nil || !fi.IsDir() {
+		t.Fatal("missing root", err)
+	}
+}
+
+func TestOffset(t *testing.T) {
+	f, err := all.Open("testdata/hello.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := f.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	var buf [32]byte
+	n, err := f.Read(buf[:])
+	if err != nil || n != len(hello) || strings.FromBytes(buf[:n], context.temp) != hello {
+		t.Fatal("read", n, err)
+	}
+	if _, err := f.Read(buf[:1]); err == nil || !err.HasRoute(openFile.Read.EOF) {
+		t.Fatal(err)
+	}
+	seeker := f.(io.Seeker)
+	if off, err := seeker.Seek(0, io.SeekCurrent); err != nil || off != int64(len(hello)) {
+		t.Fatal("seek", off, err)
+	}
+	at := f.(io.ReaderAt)
+	for _, offset := range []int64{0, 7} {
+		n, err := at.ReadAt(buf[:], offset)
+		if err != nil || strings.FromBytes(buf[:n], context.temp) != hello[offset:] {
+			t.Fatal("ReadAt", n, err)
+		}
+	}
+	if _, err := at.ReadAt(buf[:], int64(len(hello))); err == nil || !err.HasRoute(openFile.ReadAt.EOF) {
+		t.Fatal(err)
+	}
+	if _, err := at.ReadAt(buf[:], -1); err == nil || !err.HasRoute(openFile.ReadAt.Invalid) {
+		t.Fatal(err)
+	}
+	if _, err := seeker.Seek(1, io.SeekEnd); err == nil || !err.HasRoute(openFile.Seek.Invalid) {
+		t.Fatal(err)
+	}
+	if _, ok := f.(fs.ReadDirFile); ok {
+		t.Fatal("regular file offers ReadDir")
+	}
+}
