@@ -58,6 +58,8 @@ pay->Account.Withdraw.NotEnough
 
 ## Download Varemara
 
+**0.25.0-alpha.7 is experimental. Full validation is pending.**
+
 [Download Varemara from GitHub Releases](https://github.com/rm4n0s/varemara/releases)
 
 Choose a version, then select the archive for your operating system and CPU under **Assets**. Each archive contains `varemara` and its matching `varecheck`. The release also includes `SHA256SUMS` to verify the download.
@@ -83,18 +85,6 @@ go build -o varemara ./cmd/varemara
 | `varemara cant -lock dir Func`, `-check dir` | writes the tree of a function into `cant.lock`; compares the file with the program (`varemara test` does too) |
 | `varemara grows dir Func` | draws everything that can happen below a function |
 | `varemara destiny [flags] FILE...` | reads a recording of outcomes: what grew, how often, and why; `-h` lists the flags |
-
-## The state of the project
-
-**0.25.0-alpha.7 is experimental. Full validation is pending.** The [headless counter](examples/counter) uses one model for native and browser events. It embeds an icon, lays out mixed-direction text and copies the finished pixels before resetting its frame arena. See the [host and library support table](std/README.md#application-hosts).
-
-The [HTTP example](examples/http) runs the same routes on the default server and on a fixed set of threads with `Server.Async`. Use `io/async` directly for [TCP](examples/async-echo). Every C build now uses one C file per selected `.vare` file. Use `varemara build -backend c -keep kept -manifest build.json .` to inspect the compiler inputs and their hashes. Milestone tags ending in `-alpha.N` have passed quick checks and focused regressions. Only a plain version tag identifies a fully validated release. Run `varemara version` to identify your build and see the [release notes](docs/RELEASES.md) for its scope.
-
-On an Apple silicon Mac with Xcode, try the [SwiftUI example](examples/ios/README.md) in the iPhone simulator. The [target table](docs/GUIDE.md#other-systems) shows what ran on the Mac and which targets still need testing.
-
-The whole language is there, with vectors (SIMD) in both backends, and the library uses them where that is measured faster. On Linux x86-64 and Apple silicon Macs the compiler writes machine code itself. With `-release` it builds through C with the optimizer of gcc or clang. A program may use C and assembly, C may call it, and it may be a kernel without an operating system below it. Two tiers of the library are ported from Go: `fmt`, `strings`, `bytes`, `strconv`, `io`, `bufio`, `os`, `path`, `time`, `sort`, `slices`, `maps`, `math`, `math/rand`, `unicode`, `sync`, `log`, `flag`, the containers, the hashes and the encodings; `encoding/json`, `encoding/csv`, `regexp`, `compress`, `archive`, `io/fs`, `os/exec`, `text/tabwriter` and `math/big`. Of the third tier there is the network: `cancel`, `net` with TCP, UDP, Unix sockets and a DNS client, `net/netip`, `net/url`, `mime` and `net/textproto`; there is cryptography: the hashes, MACs, ciphers, random numbers, key exchange, signatures and certificates of the packages under `crypto`, with `encoding/pem`; and there are TLS 1.3 and 1.2 (`crypto/tls`) and HTTP/1.1 and HTTP/2 (`net/http`, `net/http/httptest`, `net/http/cookiejar`). Four tools are programs in Varemara and come with the compiler: `varemara fmt`, `varemara vet`, `varemara doc` and `varemara test -fuzz` (`docs/GUIDE.md`, "Tools").
-
-There are logs with structure (`log/slog`) and databases (`database/sql`) too, and reflection (`reflect`: types, values that are read, set and made, and calls by name, over the descriptions that the compiler writes only for a program that imports it) with `testing/quick`, templates (`text/template`, `html/template`), `encoding/xml`, images (`image` with `png`, `gif` and `jpeg`), signals (`os/signal`), `os.Root`, and a pool of threads (`thread.Pool`). [SIMD.md](docs/SIMD.md) has what the functions of the library gain with vectors.
 
 ## Reading on
 
