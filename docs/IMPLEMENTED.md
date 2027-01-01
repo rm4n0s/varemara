@@ -9006,3 +9006,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 14 quick checks passed. Affected preview selected 1,049 checks. Full qualification on 6edc21d78 stopped at go/internal/build after eight completed checks. The new candidate requires a fresh run.
 - **Proof:** No separate proof required. Original release log 3468663f8c8a4fbb850891d0611946e5 retained.
 - **Deviations and follow-ups:** Mobile source selection was checked without device execution. The reactor manifest expectation remains to be corrected.
+
+## 0.25.0-alpha.4 — Verify excluded reactor inputs in build manifests
+
+- **Date:** 2027-01-01
+- **Branch:** fix/m72-reactor-manifest
+- **Summary:** Require the fallback reactor source in manifests of Linux and macOS builds that load the reactor. Require exact hashes for every source read and excluded by a build constraint.
+- **Main files:** `internal/build/manifest_test.go`, compiler and validator versions, README and release notes.
+- **Tests:** Reproduced the extra set_other.vare input on 5019f7fdb. All nine manifest file cases passed under the race detector. Reran the variadic and Unix checks alongside the manifest, dependency and project manifest tests.
+- **Checks:** All 14 quick checks passed. Affected preview selected 1,049 checks. Full qualification on 6edc21d78 stopped at go/internal/build after eight completed checks. The new candidate requires a fresh run.
+- **Proof:** No separate proof required. Original release log 3468663f8c8a4fbb850891d0611946e5 retained.
+- **Deviations and follow-ups:** No compiler changes. All three original build regressions now pass together on Linux amd64.

@@ -2,6 +2,14 @@
 
 New product milestones use `vX.Y.Z-alpha.N` tags after quick checks and focused regressions. Alphas are experimental and await full validation. Plain version tags issued under [rule 14](IMPLEMENTATION.md#rules) require full validation on the tagged commit. Earlier tags retain their original status.
 
+## 0.25.0-alpha.4
+
+**Experimental. Full qualification is pending for 0.25.0.**
+
+Verify manifest hashes for standard library files read for their build constraints. Include the reactor fallback when the Linux or macOS build selects its own driver. This corrects the third failure from the first qualification attempt.
+
+Built with Go 1.27.3. Development checks ran on Linux amd64. Other hosts have not been tested for this revision.
+
 ## 0.25.0-alpha.3
 
 **Experimental. Full qualification is pending for 0.25.0.**
