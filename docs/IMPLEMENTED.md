@@ -8630,7 +8630,7 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Main files:** `std/runtime/ring_*.vare`, `std/internal/netfd/netfd.vare`, `std/io/async/`, `internal/build/kernel_test.go`, embed list, inventory, `examples/async-echo/`, SPEC, qualification tables and BENCHMARKS.
 - **Tests:** Ring saturation and repeated cancellation with pending accept and read, shutdown drainage, explicit unavailable selection and automatic fallback, header layouts and operation numbers. Existing default-driver tests exercise the ring on this kernel. No upstream tests ported.
 - **Checks:** Linux amd64 quick passed (19 checks, Linux arm64 and riscv64 C header comparisons skipped for missing cross toolchains). Native, GCC, Clang and Clang address/undefined sanitizer runs of the three TCP fixtures and example passed. Package sanitizer, thread sanitizer, WASI selection, portcheck and harness checks passed. QEMU arm64 and riscv64 ran the package with ring rejection and fallback only. Both Windows amd64 builds ran the example under Wine. Android arm64 native and C, Android amd64 C and Darwin arm64 native cross-built the example. No device or Mac execution. Affected preview selected 1,050 checks. Full validation deferred.
-- **Proof:** `docs/implemented-proofs/72.9-loops.txt` records selection, fallback and 6,144 verified echoes per run with timings and tracked allocations. An initial script build needed a qualified route literal. The final script exited successfully with zero tracked leaks and double frees.
+- **Proof:** `docs/implemented-proofs/72.9-loops.txt` records selection, fallback and 6,144 verified echoes per run with timings and tracked allocations. An initial script build needed the package name in the route literal `async.New.Unsupported`. The final script exited successfully with zero tracked leaks and double frees.
 - **Deviations and follow-ups:** Question 2531 records the Linux default. Ring mappings are outside the measured allocator peak. M72 integrates with the M73 alpha.
 
 ## 73.1 Register handlers that can fail
@@ -8720,3 +8720,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 16 Linux amd64 quick checks passed, also Clang address/undefined, fixed-import regression, portcheck, inventory, target selection and loader profile. Windows amd64 passed under Wine on both backends. WASI returned Unsupported. Apple, Android and browser packages type-checked only. Affected preview selected 1,055 checks. Full validation deferred.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Question 2537 records ownership and platform decisions. Focused profile comparison also found stale M72–73 entries for internal/reactor, io/async and net/http, to fix separately.
+
+## M73 fix. Refresh the asynchronous library profiles and proof wording
+
+- **Date:** 2027-01-01
+- **Branch:** fix/m73-async-profiles
+- **Summary:** Record the compiler's safety profile results for internal/reactor, io/async and net/http. Name the missing package in the note about the step 72.9 script.
+- **Main files:** `std/README.md`, `docs/IMPLEMENTED.md`.
+- **Tests:** Reproduced three mismatches with scripts/profile-std.sh -check. The affected documentation check also found a word in the log that triggered TestClaims. No upstream tests ported.
+- **Checks:** The three corrected profile entries also matched a darwin/arm64 target query. The focused profile comparison, TestClaims and all 11 quick checks passed. The affected plan passed after the log correction, rerunning go/docs and reusing nine successful checks. Full validation deferred.
+- **Proof:** None required.
+- **Deviations and follow-ups:** None.
