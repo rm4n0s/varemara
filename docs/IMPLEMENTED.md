@@ -8940,3 +8940,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 17 quick and ten focused checks passed, including Clang address/undefined and WebAssembly. Both scalar runs, the upstream TIFF and CCITT reader cases, portcheck, library and trace checks passed. SIMD met the threshold for grayscale and word conversion. Affected preview selected 1,084 checks. Full validation deferred.
 - **Proof:** [Six registered formats](implemented-proofs/75.12-images.txt), exit 0.
 - **Deviations and follow-ups:** Keep fax packing scalar. The private fax reader implements the known-height TIFF subset. No upstream standalone fax API or writer.
+
+## 76.1 Access browser values from WebAssembly
+
+- **Date:** 2027-01-01
+- **Branch:** feat/step-76.1-js-values
+- **Summary:** Port the value API of Go syscall/js with explicit release. Bind values to their owning module, generation and slot. Recreate memory views for each copy.
+- **Main files:** `std/syscall/js/`, `misc/wasm/varemara.js`, `internal/build/wasm_test.go`, `testdata/e2e/js-values/`, portcheck, NOTICE, library, spec and trace tables.
+- **Tests:** Reproduced the missing import. Adapted Go cases for scalars, arrays, equality, calls, exceptions and both copy directions. Node exercised run and load, two independent instances, stale and foreign values, memory growth, no live handles and a refused allocation. Added public error predicates after the fixture could not name private failure sites. Verified that WASI imports no varemara functions.
+- **Checks:** All 17 quick and five focused package checks passed, including Clang address/undefined and WASI. Nine focused build and end-to-end tests, the library checks, strict C and recording-disabled page runs passed. Portcheck found 37 of 84 names, 47 documented omissions, none unaccounted for. Affected preview selected 1,085 checks. Full validation deferred.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Question 2548 covers argument and reference lifetimes. The native profile command cannot target js/wasm32 or take a backend option. The recorded profile is for Linux. Browser event dispatch is due at 76.2.

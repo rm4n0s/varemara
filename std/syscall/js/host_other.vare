@@ -1,0 +1,7 @@
+//vare:build !js
+package js
+
+// No JavaScript import on WASI or a native system.
+func host(op int32, ref, other int64, p *byte, n int32, data *byte, count int32) int64 {
+	return -4
+}

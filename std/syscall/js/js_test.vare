@@ -1,0 +1,66 @@
+// Copyright 2018 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/syscall/js/js_test.go.
+
+package js
+
+import (
+	"testing"
+	"mem"
+)
+
+// covers: VL-0180
+func TestZeroValue(t *testing.T) {
+	var z Value
+	if !z.IsUndefined() || z.IsNull() || !Null().IsNull() || Null().IsUndefined() {
+		t.Fatal("sentinel")
+	}
+	for i, want := range [...]string{"undefined", "null", "boolean", "number", "string", "symbol", "object", "function"} {
+		if Type(i).String() != want {
+			t.Fatal("type name")
+		}
+	}
+	if e := z.Release(); e != nil {
+		t.Fatal(e)
+	}
+	if e := Null().Release(); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := ValueOf([]int{1}); e == nil || !e.HasRoute(ValueOf.TypeMismatch) {
+		t.Fatal("type")
+	}
+}
+
+func TestStatus(t *testing.T) {
+	for i := range 5 {
+		if _, e := result(-1 - int64(i)); e == nil {
+			t.Fatal("accepted host failure")
+		} else {
+			var ok bool
+			switch i {
+			case 0:
+				ok = e.HasRoute(result.InvalidValue)
+			case 1:
+				ok = e.HasRoute(result.TypeMismatch)
+			case 2:
+				ok = e.HasRoute(result.Exception)
+			case 3:
+				ok = e.HasRoute(result.Unsupported)
+			case 4:
+				ok = e.HasRoute(result.Exhausted)
+			}
+			if !ok {
+				t.Fatal(e)
+			}
+		}
+	}
+}
+
+func TestStringAllocation(t *testing.T) {
+	f := mem.NewFailing(0)
+	if _, e := textBuffer(1, f.Allocator()); e == nil || !e.HasRoute(textBuffer.NoMemory) {
+		t.Fatal("allocation")
+	}
+}

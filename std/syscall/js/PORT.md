@@ -1,0 +1,60 @@
+# `syscall/js`, ported
+
+Ported from Go 1.27.3 src/syscall/js/js.go and js_test.go. The host
+in misc/wasm/varemara.js is written for the Varemara ABI. The Go
+source is BSD 3-Clause, third_party/go/LICENSE.
+
+## Changed
+
+The value API is for js/wasm32. On other targets the same operations
+report Unsupported without importing any browser functions. Use
+ValueOf for nil, a primitive scalar or an existing Value. Set, SetIndex,
+Invoke, Call and New take Values. They borrow the arguments.
+Call binds the receiver. The zero Value is undefined. Null is distinct.
+Type.String does not allocate. The Go name CopyBytesToGo means copying
+into a Varemara slice. Both directions accept Uint8Array and
+Uint8ClampedArray and stop at the shorter length.
+
+## Left out
+
+- `Error` and `ValueError` and their methods become tagged failures.
+- `Func` and `FuncOf` are deferred to the callback step.
+- No implicit conversion of maps and slices, garbage collector or
+  blocking wait for an asynchronous JavaScript result.
+
+## Errors and their tags
+
+InvalidValue rejects a foreign owner or a retired generation. TypeMismatch
+rejects an unsupported conversion, receiver or argument. Exception reports
+a JavaScript throw. Unsupported indicates an absent host. Exhausted means
+the host table has no free slot. NoMemory reports string allocation failure. The Is predicates inspect these tags.
+The existing module exit exception still reaches run or load.
+
+## Memory
+
+Release every returned Value exactly once. Copies share a reference.
+ValueOf applied to a Value creates an independent reference. Undefined
+and Null use no slots. A property holds the JavaScript value independently
+of its reference. Value.String allocates with its last allocator and the
+caller uses strings.Free. LiveValues reports this module's outstanding
+references. The host recreates memory views for each call and retains no
+borrowed pointer across calls. A 63-bit handle carries 21 bits each of
+owner, generation and slot. Slots retire before generation wrap.
+
+## Outcomes
+
+None. The value operations return their result synchronously.
+
+## SIMD
+
+The host copies bytes with typed array operations. There is no byte or
+numeric array conversion loop in the port.
+
+## Tests
+
+TestPageValues builds a program and a shared library. Node checks run,
+load, receiver binding, exceptions, Unicode and NUL, numeric, Boolean and
+array conversions, missing properties, stale and foreign handles and
+short copies across memory growth. A WASI build checks the absence of
+page imports. TestZeroValue, TestStatus, TestStringAllocation and TestNoPage cover type names,
+the two sentinels, failure routes and the unsupported target path.

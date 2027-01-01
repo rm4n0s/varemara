@@ -180,3 +180,65 @@ console.log(WebAssembly.Module.exports(m).map((x) => x.name).join(' '));`
 		wantError(t, err, TagNotImplemented, "Build.NotImplemented")
 	}
 }
+
+// TestPageValues runs the value bridge with both page entry points. The
+// third build checks that the package adds no host imports to WASI.
+//
+// covers c: VR-3546 VL-0180
+func TestPageValues(t *testing.T) {
+	findWasmClang(t)
+	for _, tool := range []string{wasmLinker, "node"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("missing %s", tool)
+		}
+	}
+	source := filepath.Join("..", "..", "testdata", "e2e", "js-values")
+	for _, tc := range []struct{ name, target, lib string }{
+		{"program", TargetPage, ""}, {"library", TargetPage, LibShared}, {"program", TargetWasi, ""},
+	} {
+		t.Run(tc.target+"/"+tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			file := filepath.Join(dir, "lib.wasm")
+			res, err := Build(Options{Dir: filepath.Join(source, tc.name), Target: tc.target, Output: file, Lib: tc.lib, Release: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Diags.Len() != 0 {
+				t.Fatalf("%d diagnostics", res.Diags.Len())
+			}
+			var script, want string
+			switch {
+			case tc.target == TargetWasi:
+				script = `import {readFile} from 'node:fs/promises';
+const m = await WebAssembly.compile(await readFile('lib.wasm'));
+if (WebAssembly.Module.imports(m).some(i => i.module === 'varemara')) throw Error('page import in WASI');`
+			case tc.lib == "":
+				script = `import {readFile} from 'node:fs/promises';
+import {run} from './varemara.mjs';
+process.exitCode = await run(await readFile('lib.wasm'));`
+				want = "42\n"
+			default:
+				data, err := os.ReadFile(filepath.Join(source, "check.mjs"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				script = string(data)
+				want = "two modules, receiver binding, exceptions, byte views, memory growth, no live values\n"
+			}
+			if tc.target == TargetPage {
+				if err := os.Rename(filepath.Join(dir, "varemara.js"), filepath.Join(dir, "varemara.mjs")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.WriteFile(filepath.Join(dir, "check.mjs"), []byte(script), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command("timeout", "-k", "3", "60", "node", "check.mjs")
+			cmd.Dir = dir
+			if out, err := cmd.CombinedOutput(); err != nil || string(out) != want {
+				t.Fatalf("node %v, got %q, want %q", err, out, want)
+			}
+		})
+	}
+}

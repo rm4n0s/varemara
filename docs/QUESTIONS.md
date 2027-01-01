@@ -9529,3 +9529,9 @@ The port uses the active version's Unicode 17.0.0 data, including its defaults f
 **Chosen meanwhile** Keep Scaler and scaling-only Interpolator, both masks, Copy and all four built-in interpolators. Replace the pooled scaler with a reusable value holding immutable weights and caller-allocated per-call scratch. Apply rectangular destination clipping before the uniform-image shortcut. The pinned kernel implementation drops that clip when it replaces the mask by an affected rectangle, contrary to its Options contract and §17.9.
 
 **If changed** Revisit the uniform clip regression and the allocation and reuse tests. Affine transforms require a separate matrix API.
+
+## 2548. How does a program own a browser value? (2027-01-01, step 76.1)
+
+**Chosen meanwhile** Use a reference per result except null and undefined. Copies share it. ValueOf on a Value acquires a second reference. Pass Values to calls and setters explicitly so conversion cannot leave temporary references behind. Keep the table in the JavaScript host and retire slots on generation exhaustion. The owner identifier is unique within the JavaScript realm, including separately imported copies of the host. A realm cannot load another module after exhausting the owner space. WASI and native builds report Unsupported.
+
+**If changed** Revisit the ABI, the reference lifetime checks and the separate-module test before supporting automatic argument conversion or handles crossing realms.

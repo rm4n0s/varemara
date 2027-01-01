@@ -1,0 +1,180 @@
+// Copyright 2018 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/syscall/js/js_test.go.
+
+package main
+
+import (
+	"mem"
+	"syscall/js"
+	"strings"
+	"unsafe"
+)
+
+func release(v js.Value) {
+	if e := v.Release(); e != nil {
+		panic("release")
+	}
+}
+func check(ok bool) {
+	if !ok {
+		panic("js mismatch")
+	}
+}
+
+func values() cant {
+	g := try js.Global()
+	defer release(g)
+	obj := try g.Get("fixture")
+	defer release(obj)
+	check((try obj.Type()) == js.TypeObject)
+	missing := try obj.Get("missing")
+	check(missing.IsUndefined() && !missing.IsNull())
+	null := try obj.Get("empty")
+	check(null.IsNull() && !null.IsUndefined())
+	check(!(try missing.Equal(null)))
+	num := try js.ValueOf(42)
+	defer release(num)
+	copyNum := try js.ValueOf(num)
+	check(try copyNum.Equal(num))
+	try copyNum.Release()
+	other := try js.ValueOf(true)
+	defer release(other)
+	check((try other.Bool()) && (try other.Truthy()))
+	if _, e := copyNum.Type(); e == nil || !js.IsInvalidValue(e) {
+		panic("stale")
+	}
+	if e := copyNum.Release(); e == nil || !js.IsInvalidValue(e) {
+		panic("double release")
+	}
+	check((try num.Int()) == 42)
+	val := try js.ValueOf("γειά\x00☀")
+	defer release(val)
+	try obj.Set("text", val)
+	got := try obj.Get("text")
+	defer release(got)
+	f := mem.NewFailing(0)
+	if _, e := got.String(f.Allocator()); e == nil {
+		panic("expected memory refusal")
+	}
+	text := try got.String()
+	defer strings.Free(text)
+	check(text == "γειά\x00☀")
+	try obj.Delete("text")
+	deleted := try obj.Get("text")
+	check(deleted.IsUndefined())
+	sum := try obj.Call("add", num)
+	defer release(sum)
+	check((try sum.Float()) == 47)
+	fn := try obj.Get("twice")
+	defer release(fn)
+	product := try fn.Invoke(num)
+	defer release(product)
+	check((try product.Int()) == 84)
+	if _, e := obj.Call("throws"); e == nil || !js.IsException(e) {
+		panic("exception")
+	}
+	if _, e := obj.Get("broken"); e == nil || !js.IsException(e) {
+		panic("getter")
+	}
+	if _, e := num.Get("invalid"); e == nil || !js.IsTypeMismatch(e) {
+		panic("type")
+	}
+	nan := try g.Get("NaN")
+	defer release(nan)
+	check((try nan.IsNaN()) && !(try nan.Equal(nan)))
+	array := try g.Get("Array")
+	defer release(array)
+	list := try array.New()
+	defer release(list)
+	try list.SetIndex(0, num)
+	item := try list.Index(0)
+	defer release(item)
+	check((try list.InstanceOf(array)) && (try list.Length()) == 1 && (try item.Int()) == 42)
+}
+
+//vare:export verify
+func verify() int32 {
+	tr := mem.NewTracking(mem.Heap())
+	defer tr.Destroy()
+	context.allocator = tr
+	if e := values(); e != nil {
+		return -1
+	}
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		return -2
+	}
+	return live()
+}
+
+func live() int32 {
+	n, e := js.LiveValues()
+	if e != nil {
+		return -1
+	}
+	return int32(n)
+}
+
+var saved js.Value
+
+//vare:export hold
+func hold() int64 {
+	context.allocator = mem.Heap()
+	v, e := js.Global()
+	if e != nil {
+		return -1
+	}
+	saved = v
+	return *(*int64)(unsafe.Pointer(&saved))
+}
+
+//vare:export valid
+func valid(h int64) int32 {
+	context.allocator = mem.Heap()
+	v := *(*js.Value)(unsafe.Pointer(&h))
+	if _, e := v.Type(); e != nil {
+		if js.IsInvalidValue(e) {
+			return 0
+		}
+		return -1
+	}
+	return 1
+}
+
+//vare:export drop
+func drop() int32 {
+	context.allocator = mem.Heap()
+	release(saved)
+	return live()
+}
+
+func copies() cant {
+	g := try js.Global()
+	defer release(g)
+	host := try g.Get("hostBytes")
+	defer release(host)
+	src := [5]byte{1, 2, 3, 4, 5}
+	check((try js.CopyBytesToJS(host, src[:])) == 3)
+	check((try js.CopyBytesToJS(host, nil)) == 0)
+	ignored := try g.Call("growMemory")
+	defer release(ignored)
+	var small [2]byte
+	check((try js.CopyBytesToGo(small[:], host)) == 2 && small == [2]byte{1, 2})
+	var big [5]byte
+	check((try js.CopyBytesToGo(big[:], host)) == 3 && big == [5]byte{1, 2, 3, 0, 0})
+	check((try js.CopyBytesToGo(nil, host)) == 0)
+	if _, e := js.CopyBytesToGo(big[:], g); e == nil || !js.IsTypeMismatch(e) {
+		panic("array type")
+	}
+}
+
+//vare:export copy_bytes
+func copyBytes() int32 {
+	context.allocator = mem.Heap()
+	if e := copies(); e != nil {
+		return -1
+	}
+	return live()
+}

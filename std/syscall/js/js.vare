@@ -1,0 +1,319 @@
+// Copyright 2018 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/syscall/js/js.go.
+
+// Package js accesses JavaScript on js/wasm32. Release each returned
+// value once. A copy shares its lifetime. Operations borrow their arguments.
+package js
+
+import (
+	"mem"
+	"unsafe"
+)
+
+// Value is a reference in the current module. Its zero value is undefined.
+type Value struct{ ref int64 }
+
+// Type is the type of a JavaScript value.
+type Type int
+
+const (
+	// TypeUndefined represents undefined and missing properties.
+	TypeUndefined Type = iota
+	// TypeNull represents null.
+	TypeNull
+	// TypeBoolean represents a Boolean.
+	TypeBoolean
+	// TypeNumber represents a JavaScript number.
+	TypeNumber
+	// TypeString represents a string.
+	TypeString
+	// TypeSymbol represents a symbol.
+	TypeSymbol
+	// TypeObject represents an object or array.
+	TypeObject
+	// TypeFunction represents a callable function.
+	TypeFunction
+)
+
+// String returns a static type name. Does not allocate.
+func (t Type) String() string {
+	switch t {
+	case TypeUndefined:
+		return "undefined"
+	case TypeNull:
+		return "null"
+	case TypeBoolean:
+		return "boolean"
+	case TypeNumber:
+		return "number"
+	case TypeString:
+		return "string"
+	case TypeSymbol:
+		return "symbol"
+	case TypeObject:
+		return "object"
+	case TypeFunction:
+		return "function"
+	}
+	panic("js: invalid type")
+}
+
+// The order matches the value import in misc/wasm/varemara.js.
+const (
+	opGlobal int32 = iota
+	opRelease
+	opType
+	opGet
+	opSet
+	opDelete
+	opCall
+	opInvoke
+	opNew
+	opNumber
+	opBoolean
+	opString
+	opEqual
+	opFloat
+	opBool
+	opSize
+	opText
+	opToGo
+	opToJS
+	opLength
+	opIndex
+	opSetIndex
+	opTruthy
+	opInstanceOf
+	opClone
+	opNaN
+	opLive
+)
+
+func result(code int64) int64 cant InvalidValue, TypeMismatch, Exception, Unsupported, Exhausted {
+	switch code {
+	case -1:
+		fail InvalidValue("js: stale or foreign value")
+	case -2:
+		fail TypeMismatch("js: invalid value type")
+	case -3:
+		fail Exception("js: host operation threw")
+	case -4:
+		fail Unsupported("js: requires js/wasm32")
+	case -5:
+		fail Exhausted("js: host reference table full")
+	}
+	return code
+}
+
+func (v Value) request(op int32, other int64, key string, p *byte, n int) int64 cant {
+	return try result(host(op, v.ref, other, unsafe.StringData(key), int32(len(key)), p, int32(n)))
+}
+
+func (v Value) query(op int32) int64 cant {
+	return try v.request(op, 0, "", nil, 0)
+}
+
+// Undefined returns the shared undefined value.
+func Undefined() Value { return Value{} }
+
+// Null returns the shared null value.
+func Null() Value { return Value{1} }
+
+// IsUndefined reports whether v is undefined.
+func (v Value) IsUndefined() bool { return v.ref == 0 }
+
+// IsNull reports whether v is null.
+func (v Value) IsNull() bool { return v.ref == 1 }
+
+// Global returns an owned reference to globalThis.
+func Global() Value cant {
+	return Value{try Undefined().query(opGlobal)}
+}
+
+// Release invalidates all copies of v. Null and undefined need no release.
+func (v Value) Release() cant {
+	if v.ref > 1 {
+		_ = try v.query(opRelease)
+	}
+}
+
+// Type returns the JavaScript type of v.
+func (v Value) Type() Type cant { return Type(try v.query(opType)) }
+
+// Equal compares two references with JavaScript strict equality.
+func (v Value) Equal(w Value) bool cant {
+	return (try v.request(opEqual, w.ref, "", nil, 0)) != 0
+}
+
+// IsNaN reports whether v is the number NaN.
+func (v Value) IsNaN() bool cant { return (try v.query(opNaN)) != 0 }
+
+// InstanceOf applies the JavaScript instanceof operator.
+func (v Value) InstanceOf(t Value) bool cant {
+	return (try v.request(opInstanceOf, t.ref, "", nil, 0)) != 0
+}
+
+// Truthy returns the JavaScript Boolean conversion of v.
+func (v Value) Truthy() bool cant { return (try v.query(opTruthy)) != 0 }
+
+// Bool reads a Boolean.
+func (v Value) Bool() bool cant { return (try v.query(opBool)) != 0 }
+
+// Float reads a number.
+func (v Value) Float() float64 cant {
+	var out float64
+	_ = try v.request(opFloat, 0, "", (*byte)(unsafe.Pointer(&out)), 8)
+	return out
+}
+
+// Int reads a number as an int.
+func (v Value) Int() int cant { return int(try v.Float()) }
+
+// String returns Go's string representation of v. Allocates the bytes
+// with a. Release the result with strings.Free.
+func (v Value) String(a mem.Allocator = context.allocator) string cant {
+	n := int(try v.query(opSize))
+	if n == 0 {
+		return ""
+	}
+	b := try textBuffer(n, a)
+	if _, err := v.request(opText, 0, "", &b[0], n); err != nil {
+		free(b, a)
+		fail err
+	}
+	return unsafe.String(&b[0], n)
+}
+
+// ValueOf returns an owned reference for a Boolean, string, number,
+// nil or Value. A Value argument gets an independent reference.
+func ValueOf(x any) Value cant TypeMismatch {
+	var number float64
+	switch t := x.(type) {
+	case nil:
+		return Null()
+	case Value:
+		return Value{try t.query(opClone)}
+	case string:
+		return Value{try Undefined().request(opString, 0, t, nil, 0)}
+	case bool:
+		var b int64
+		if t {
+			b = 1
+		}
+		return Value{try Undefined().request(opBoolean, b, "", nil, 0)}
+	case int:
+		number = float64(t)
+	case int8:
+		number = float64(t)
+	case int16:
+		number = float64(t)
+	case int32:
+		number = float64(t)
+	case int64:
+		number = float64(t)
+	case uint:
+		number = float64(t)
+	case uint8:
+		number = float64(t)
+	case uint16:
+		number = float64(t)
+	case uint32:
+		number = float64(t)
+	case uint64:
+		number = float64(t)
+	case uintptr:
+		number = float64(t)
+	case float32:
+		number = float64(t)
+	case float64:
+		number = t
+	default:
+		fail TypeMismatch("js: unsupported value")
+	}
+	return Value{try Undefined().request(opNumber, 0, "", (*byte)(unsafe.Pointer(&number)), 8)}
+}
+
+// Get returns an owned reference to a property or undefined if absent.
+func (v Value) Get(p string) Value cant { return Value{try v.request(opGet, 0, p, nil, 0)} }
+
+// Set assigns a property. The caller retains x.
+func (v Value) Set(p string, x Value) cant { _ = try v.request(opSet, x.ref, p, nil, 0) }
+
+// Delete removes a property.
+func (v Value) Delete(p string) cant { _ = try v.request(opDelete, 0, p, nil, 0) }
+
+// Index returns an owned reference to the indexed property.
+func (v Value) Index(i int) Value cant { return Value{try v.request(opIndex, 0, "", nil, i)} }
+
+// SetIndex assigns the indexed property. The caller retains x.
+func (v Value) SetIndex(i int, x Value) cant { _ = try v.request(opSetIndex, x.ref, "", nil, i) }
+
+// Length returns the length of an array-like object.
+func (v Value) Length() int cant { return int(try v.query(opLength)) }
+
+func (v Value) apply(op int32, key string, args []Value) Value cant {
+	var p *byte
+	if len(args) != 0 {
+		p = (*byte)(unsafe.Pointer(&args[0]))
+	}
+	return Value{try v.request(op, 0, key, p, len(args))}
+}
+
+// Call invokes method m with v as receiver. Release the returned value.
+func (v Value) Call(m string, args ...Value) Value cant { return try v.apply(opCall, m, args) }
+
+// Invoke calls a function with no receiver. Release the returned value.
+func (v Value) Invoke(args ...Value) Value cant { return try v.apply(opInvoke, "", args) }
+
+// New invokes a constructor. Release the returned value.
+func (v Value) New(args ...Value) Value cant { return try v.apply(opNew, "", args) }
+
+func data(b []byte) *byte {
+	if len(b) == 0 {
+		return nil
+	}
+	return &b[0]
+}
+
+// CopyBytesToGo copies up to len(dst) bytes from a Uint8Array or
+// Uint8ClampedArray into Varemara memory and returns the count.
+func CopyBytesToGo(dst []byte, src Value) int cant {
+	return int(try src.request(opToGo, 0, "", data(dst), len(dst)))
+}
+
+// CopyBytesToJS copies as many bytes of src as fit into the host's
+// Uint8Array or Uint8ClampedArray and returns the count.
+func CopyBytesToJS(dst Value, src []byte) int cant {
+	return int(try dst.request(opToJS, 0, "", data(src), len(src)))
+}
+
+// LiveValues returns the number of active references in this module.
+func LiveValues() int cant { return int(try Undefined().query(opLive)) }
+
+// IsInvalidValue reports a stale or foreign reference.
+func IsInvalidValue(e error) bool { return e != nil && e.Tag == result.InvalidValue }
+
+// IsException reports an exception thrown by JavaScript.
+func IsException(e error) bool { return e != nil && e.Tag == result.Exception }
+
+// IsTypeMismatch reports a value of the wrong kind.
+func IsTypeMismatch(e error) bool {
+	return e != nil && (e.Tag == result.TypeMismatch || e.Tag == ValueOf.TypeMismatch)
+}
+
+// IsUnsupported reports that the operation needs the browser host.
+func IsUnsupported(e error) bool { return e != nil && e.Tag == result.Unsupported }
+
+// IsExhausted reports that the host has no more reference slots.
+func IsExhausted(e error) bool { return e != nil && e.Tag == result.Exhausted }
+
+func textBuffer(n int, a mem.Allocator) []byte cant NoMemory {
+	b, ok := make([]byte, n, a)
+	if !ok {
+		fail NoMemory("js: cannot allocate string")
+	}
+	return b
+}

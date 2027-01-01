@@ -1,0 +1,8 @@
+package js
+
+// host is the synchronous value interface provided by varemara.js.
+// All pointers refer to this call only.
+//
+//vare:import varemara value
+//vare:stack 0
+func host(op int32, ref, other int64, p *byte, n int32, data *byte, count int32) int64

@@ -153,6 +153,10 @@ func check(args []string, stdout, stderr io.Writer) (int, error) {
 	if *tags != "" {
 		buildTags = strings.Split(*tags, ",")
 	}
+	if path == "syscall/js" {
+		// The Go port has only files constrained to the browser target.
+		buildTags = append(buildTags, "js", "wasm")
+	}
 	// A package of Varemara's own that has a name of Go's is no port of
 	// it: nothing of Go is compared with it.
 	own, err := ownPackage(*stdDir, path)

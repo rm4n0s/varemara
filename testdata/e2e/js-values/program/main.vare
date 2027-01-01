@@ -1,0 +1,30 @@
+// A program that uses the value bridge through the ordinary page runner.
+package main
+
+import (
+	"syscall/js"
+	"fmt"
+)
+
+func exercise() cant {
+	g := try js.Global()
+	defer release(g)
+	math := try g.Get("Math")
+	defer release(math)
+	n := try js.ValueOf(42)
+	defer release(n)
+	result := try math.Call("max", n, n)
+	defer release(result)
+	fmt.Println(try result.Int())
+}
+
+func release(v js.Value) {
+	if e := v.Release(); e != nil {
+		panic("release")
+	}
+}
+func main() {
+	if e := exercise(); e != nil {
+		panic("js")
+	}
+}

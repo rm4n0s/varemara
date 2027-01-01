@@ -238,6 +238,7 @@ The Android column records the earlier M35 prototype run on the Android SDK emul
 | `internal/testsys` | 0 | Varemara's own (step 48.2), for the test files of the library: `Windows` says whether the program is one for Windows, and `Wine` whether it runs under Wine, whose differences a few tests leave out; `testing` has no `Skip` | | 1 | yes | yes | none | yes | yes | not tested | `VL-0166`: does what SPEC §23.5 says |
 | `internal/reactor` | 3 | Varemara's own slot tables for asynchronous operations | | 1 common, 1 Linux and Darwin, 1 Darwin only | yes | no | none | yes | yes | untested | `VL-0167`: does what SPEC §17.6 says |
 | `syscall` | 3 | Go 1.27.3, Unix mappings and ancillary data, Linux Poll and Wake (SPEC §17.8) | 19 / 2191 / 0 of 2210 | 2 ported, 7 of its own, 74.4-mapping, 74.5-rights and 74.6-events | SP-7 mmap_unix.vare:18 | yes | 2 | no: Unix calls only | no: Unix calls only | untested | `VL-0170`: does what Go's package does, but for what its `PORT.md` lists |
+| `syscall/js` | 4 | Go 1.27.3, explicit host values on js/wasm32 | 37 / 47 / 0 of 84 | 4 and TestPageValues | SP-7 js.vare:13 | yes | none | yes | yes | untested | `VL-0180`: does what Go's package does, but for what its `PORT.md` lists |
 | `embed` | 2 | Go 1.27.3, immutable file index for literal paths (SPEC §17.9) | 4 / 0 / 0 of 4 | 4 ported, 1 of its own and 75.2-assets | yes | no | none | yes | yes | untested | `VL-0171`: does what Go's package does, but for what its `PORT.md` lists |
 | `math/fixed` | 2 | `golang.org/x/image` v0.47.0, signed 26.6 geometry | 22 / 19 / 0 of 41 | 3 ported, 1 of its own and 75.4-fixed fixtures | SP-2 std:fmt/print.vare:628 | no | none | yes | yes | untested | `VL-0172`: does what Go's package does, but for what its `PORT.md` lists |
 | `unicode/bidi` | 2 | `golang.org/x/text` v0.43.0, Unicode 17.0.0 | 59 / 0 / 0 of 59 | 13 ported in 8 tests, 3 of its own and 75.5-bidi | SP-8 core.vare:262 | yes | none | yes | yes | untested | `VL-0173`: does what Go's package does, but for what its `PORT.md` lists |
@@ -286,7 +287,6 @@ SPEC §17.2 also names packages of Varemara's own, which have no Go package: the
 
 | Package | Reason |
 |---|---|
-| `syscall/js` | Browser host bindings await step 76.1 |
 | `log/syslog` | parts of the system that no ported package needs |
 | `net/mail`, `net/smtp`, `net/http/cgi`, `net/http/fcgi` | in no tier of SPEC §17.2 |
 | `encoding/ascii85`, `index/suffixarray`, `text/scanner`, `testing/iotest`, `time/tzdata`, `uuid` | in no tier of SPEC §17.2. `time` reads the zones of the system |

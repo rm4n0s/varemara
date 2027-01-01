@@ -1,0 +1,10 @@
+//vare:build !js
+package js
+
+import "testing"
+
+func TestNoPage(t *testing.T) {
+	if _, e := Global(); e == nil || !e.HasRoute(Global->Value.query->Value.request->result.Unsupported) {
+		t.Fatal("host")
+	}
+}
