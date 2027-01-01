@@ -4,7 +4,7 @@ This file breaks the milestones of `docs/SPEC.md` §18 into small steps. Each st
 
 **The order is the order of this file, not of the numbers.** After M25 work through M53, M26, M37 to M41, M54 and M55, M42, M56 to M59, M43, M60 to M64, M44 and M45, M27 to M36, M46 to M49, M65, M50 to M52 and M66 to M71 (SPEC O41, O51, O52, O53, O54, O56–O58, P72–P77). A step and a milestone kept the number that it had. The Milestone overview has the order and why.
 
-**Stop after M71 for v0.23.0 (SPEC O60).** For rules 1 and 14, M71 completes the planned milestones of that release. M72 and M73 are a separate plan. No implementation step in it is eligible until the owner’s stable `v0.23.0` release has been published. Keep this planning branch out of the v0.23.0 candidate.
+**After M71 (SPEC O60, O61).** Step 72.1 is eligible immediately, including while v0.23.0 validation is running. Develop M72 and M73 first, then M74 through M76. Apply rules 1 and 14 within each release cycle. M71 completes the v0.23.0 scope. Keep later work in a separate worktree so the candidate and its evidence stay unchanged.
 
 **Who this is for**: coding agents (and humans) implementing Varemara. You don't need to read the whole file; you need the Rules below and the one step you're doing.
 
@@ -220,8 +220,11 @@ The **Release** column records historical versions and planned bases (SPEC O25 a
 | M69 | Fast C builds | 69.1–69.5 | v0.21.0 |
 | M70 | Fast release programs | 70.1–70.4 | v0.22.0 |
 | M71 | Checked C projects | 71.1–71.5 | v0.23.0 |
-| M72 | Asynchronous TCP I/O (§17.6) | 72.1–72.9 | after stable v0.23.0, included in M73 |
+| M72 | Asynchronous TCP I/O (§17.6) | 72.1–72.9 | included in M73 |
 | M73 | Asynchronous HTTP (§17.7) | 73.1–73.6 | v0.24.0 proposed base |
+| M74 | Native services for GUI libraries (§17.8) | 74.1–74.6 | included in M76 |
+| M75 | Assets, text and images (§17.9) | 75.1–75.12 | included in M76 |
+| M76 | Host interfaces and integration (§17.10) | 76.1–76.4 | v0.25.0 proposed base |
 
 ---
 
@@ -4984,7 +4987,7 @@ Start after step 52.5. M66 and M67 are internal milestones included in M68. Work
 
 ## M72: Asynchronous TCP I/O
 
-**Start condition (O60).** Stop here until the published, unsuffixed `v0.23.0` tag points to a commit on integrated `main`. Neither an alpha nor a qualification run opens this step. After release, reconcile the plan with that history, checking requirement and question numbers before starting 72.1 from the integrated plan. Keep the v0.23.0 evidence intact.
+**Starting branch (O60).** Branch 72.1 from the published plan on `feat/async-http-plan` if it is still ahead of the integrated history. Otherwise use the integrated plan. Development can proceed during qualification. Use one validation controller across worktrees and run focused tests independently. Before integration reconcile any intervening changes on `main`, check requirement and question numbers, and repeat affected checks under rule 14.
 
 **Throughout M72 and M73.** Follow rules 9–14 and the library conventions above. Read SPEC §§8.4, 9.6, 10, 11, 12, 16.6, 17, 22.2, 23 and 28 and questions 2520–2522. Run focused tests on both backends, include `tsan` for threaded fixtures and exercise allocator failures and cleanup. Keep the standard library inventory, `PORT.md`, notices, route tests, outcome tests and embedded file list current as each package lands. Mark passing tests with `// covers:` and retire only the corresponding backend rows from `open.tsv`. Record unavailable targets and defer full validation under rule 14.
 
@@ -5155,3 +5158,277 @@ Start after step 52.5. M66 and M67 are internal milestones included in M68. Work
 **Tests** Compile and run the documented examples on both backends. Compare short requests, idle keep-alives, slow readers and blocking handlers. Record thread counts, throughput, latency distribution, peak memory and allocations with recording on and off. Check correctness under overload independently of speed.
 
 **Proof** `73.6-http.txt` records matching responses, route and shutdown checks, measurement conditions and outstanding target checks.
+
+---
+
+## M74: Native services for GUI libraries
+
+**Prerequisites (O61).** Finish 73.6 first. Review SPEC §§11–14, 16.6, 17.1–5, 17.8–10, 21, 22.2, 23 and 28 and questions 2523–2525. Glutter is a consumer of these services. The steps below add reusable libraries and small test programs. Window protocols, bindings for graphics APIs and the toolkit itself belong to the consumer.
+
+**Throughout M74–M76.** Follow rules 9–14 and the library conventions. Use [Glutter's dependency list](https://github.com/rm4n0s/glutter/blob/e3dca0ac84141962be314800bee554285dd0ab0b/go.mod) to identify upstream versions. For Go ports use `reference/go/src` and `portcheck`. For external ports pin the corresponding source and tests under `reference/`, record revision and licence and compare the selected API and fixtures with that revision. Keep these references out of the compiler's dependencies. Apply O28 and O29 with each port, including generated tables and test assets. Update `std/README.md`, the affected `PORT.md` files, the embedded list and the corresponding VL rules as files land.
+
+**Checks for each step.** Test both applicable backends, including allocation failure and cleanup under the tracking allocator. Exercise routes, tags and outcomes with recording on and off. Check new byte and numeric loops against their generic versions under §17.4. Use `tsan` for threaded fixtures. Add `// covers:` only to tests that exercise the requirement and remove the matching rows of `open.tsv` as coverage lands. Record unavailable targets separately from passes. Preserve the existing synchronous and asynchronous networking tests when touching shared runtime paths.
+
+### 74.1 Identify the current OS thread
+
+**Goal** Let a host check that a callback ran on its owning thread (VR-3528).
+
+**Files** `std/{thread,runtime}/`, `testdata/run/74.1-thread-id/`.
+
+**Tasks** Add the comparable `thread.ID` and `thread.CurrentID()` on native hosted targets. Reuse the system layer for each target. Document the lifetime and possible reuse of an ID. Keep the query independent of the allocator and the recording tree.
+
+**Tests** Compare repeated calls, simultaneous live workers held at a barrier and a C callback on the initiating thread. Compare identities without printing numeric IDs or relying on their values after exit.
+
+### 74.2 Open and close a native library
+
+**Goal** Resolve optional desktop dependencies at run time (VR-3529).
+
+**Files** `std/{dynlib,runtime}/`, `internal/build/` and a test library built from source.
+
+**Tasks** Implement `Open`, `Lookup` and `Close` on Linux, macOS and Windows. Use the existing C and system import paths. Match loader errors to distinct tags and document symbol ownership. Build the fixture in a temporary directory with an absolute path. Keep fixed §14.6 imports working independently.
+
+**Tests** Open the same library twice, close one reference and resolve through the other. Exercise a missing file, relative path, embedded zero, unknown symbol, successful retry and cleanup on a partial failure. Check the recording of open and close.
+
+### 74.3 Call loaded symbols and receive callbacks
+
+**Goal** Exercise the full C calling convention at the binding boundary (VR-3530).
+
+**Files** `examples/dynlib/`, `testdata/run/74.3-callback/`, `docs/GUIDE.md`.
+
+**Tasks** Use the library from 74.2. Supply small typed C adapters for integer, floating-point, pointer and out-parameter calls. Register an exported callback with an opaque pointer to owned storage. Initialize the necessary context on entry. Show how to stop registration, wait for in-flight calls and release resources in order.
+
+**Tests** Compare direct and loaded calls. Exercise synchronous re-entry, a callback on a foreign thread and unregistration during a call using barriers. Check the empty incoming context and the identity from 74.1. Run through C and the native backend linked with C.
+
+**Proof** `74.3-callbacks.txt` records the tested targets, prototypes, results and callback teardown.
+
+### 74.4 Map files and shared pixel storage
+
+**Goal** Allow a font file or a shared pixel buffer to outlive its descriptor (VR-3531).
+
+**Port from** `reference/go/src/syscall/` Unix mapping functions and tests.
+
+**Files** `std/{syscall,runtime}/`, `testdata/run/74.4-mapping/`.
+
+**Tasks** Add the Unix mapping subset and its flags. Separate a mapping's lifetime from allocator ownership. Specify access modes, empty ranges and error tags in the package. Record which targets supply each operation and list omissions under §17.1.
+
+**Tests** Read after closing the descriptor, share writes between two views and compare a private mapping. Cover unaligned offsets, range overflow, partial unmap rejection and cleanup after an injected system failure. Count live mappings independently of allocator blocks.
+
+### 74.5 Pass descriptors over Unix sockets
+
+**Goal** Transfer a shared buffer to a peer without leaking descriptors (VR-3532).
+
+**Port from** The Unix control-message and rights code and tests in `reference/go/src/syscall/`.
+
+**Files** `std/{syscall,net,runtime}/`, `testdata/run/74.5-rights/`.
+
+**Tasks** Add the control-message helpers, an owned receive path and cleanup of rejected transfers. Use `ReadMsgUnix` and `WriteMsgUnix` with the platform's alignment and close-on-exec rules. Keep the existing raw message API and its ownership contract.
+
+**Tests** Transfer one and several descriptors, close the sender's copy and map the receiver's copy. Exercise malformed lengths, truncated control data, failure after partial acceptance and a peer closing. Assert descriptor counts and close-on-exec flags.
+
+### 74.6 Wait for platform events and worker notifications
+
+**Goal** Wake an owning thread when background work finishes (VR-3533, VR-3534).
+
+**Files** `std/{syscall,runtime}/`, `testdata/run/74.6-events/`, `docs/GUIDE.md`.
+
+**Tasks** Implement `syscall.Poll` over `runtime.Poll` and supply a nonblocking wake source with signal, drain and close operations. Review the system code from 72.6 and reuse wake and deadline handling where compatible. A platform descriptor stays with its caller. Avoid a second scheduler or a dependency on an HTTP server. Audit the tags and outcomes of 74.1–74.6.
+
+**Tests** Force wake before sleep, simultaneous readiness, a burst of signals, interruption, timeout and shutdown with work queued. Feed the owner a buffer from 74.5. Verify deterministic delivery with barriers and a controlled clock, no stale descriptor use, no leaked mappings and no duplicate outcomes. Recheck TCP cancellation and close.
+
+**Proof** `74.6-events.txt` shows wake delivery, ownership at shutdown and the corresponding recorded effects.
+
+## M75: Assets, text and images
+
+**Prerequisites.** Complete M74. Apply its common checks. Read SPEC §§4.5, 16.8, 17.9, 22.2, 24.4 and 25 and the port notes of `io/fs`, `image`, `image/draw` and `unicode`. The external source versions for this plan are `golang.org/x/image` v0.47.0 and `golang.org/x/text` v0.43.0. Record any version changes and rerun the source comparisons.
+
+### 75.1 Select package assets
+
+**Goal** Make embedded files explicit build inputs (VR-3535, VR-3536).
+
+**Files** `internal/{lexer,parser,ast,types,build}/`, the matching `std/vare/` packages and `testdata/errors/`.
+
+**Tasks** Recognize `//vare:embed` and check its placement. Resolve literal paths after target selection. Collect each declaration's inputs in a deterministic order, checking each path component and module boundary. Report the directive's source position for a bad path or declaration. Share selection with the tools.
+
+**Tests** Check one file, multiple paths, missing files, duplicate names, invalid declarations, directories, absolute paths, traversal, symlinks, nested modules and an excluded target file referencing a missing asset. Test both the compiler and the Varemara front end.
+
+### 75.2 Supply immutable data and a read-only file system
+
+**Goal** Read binary data and related resources without an installed asset directory (VR-3537).
+
+**Port from** `reference/go/src/embed/` and `reference/go/src/io/fs/`.
+
+**Files** `std/embed/`, `internal/{lower,cgen,native,build}/`, `check/` and `testdata/run/75.2-assets/`.
+
+**Tasks** Emit selected bytes as static data in both backends. Populate a string or the directory and file index of `embed.FS` before package initialization. Implement the `io/fs` interfaces, ownership and close rules. Include the input contents in cache keys when enabling emission. Keep the compiler's own `std/embed_gen.go` generation separate.
+
+**Tests** Read empty data, zeros, non-UTF-8 bytes and nested files from an initializer and from the program. Compare sorted listings, reads at EOF and copies modified by one reader. Run with the source assets removed after building. Check empty fate trees and allocator cleanup.
+
+### 75.3 Verify cached, checked and exported builds
+
+**Goal** Rebuild when only an asset changes and keep exported projects independent (VR-3538).
+
+**Files** `internal/build/`, `internal/cgen/`, `check/`, `docs/{GUIDE,AI_GUIDE}.md`, editor directives and cache tests.
+
+**Tasks** Use the exact bytes hashed at selection for emission, including tests and dependencies. Carry asset data through the checked path and independent C projects. Document the directive and its explicit path rules.
+
+**Tests** Change bytes without changing size or modification time. Check dependent test invalidation, deletion, identical builds from different roots and a change to an excluded file. Build the exported C project away from the inputs and compare all bytes with the original program.
+
+**Proof** `75.3-assets.txt` reports cache hits and misses and compares native, C and independent C results.
+
+### 75.4 Port fixed-point geometry
+
+**Goal** Represent fractional pixel advances exactly (VR-3539).
+
+**Port from** `x/image/math/fixed` and its tests.
+
+**Files** `std/math/fixed/`.
+
+**Tasks** Port `Int26_6`, its integer constructor, operations, points and rectangles. Document the width of intermediate products and boundary rounding.
+
+**Tests** Compare raw results with the pinned implementation for positive and negative fractions, half pixels, bounds, overflow cases and repeated advances.
+
+### 75.5 Port bidirectional text ordering
+
+**Goal** Give a text shaper directional runs with usable source positions (VR-3540).
+
+**Port from** `x/text/unicode/bidi`, its generator inputs and matching Unicode conformance data.
+
+**Files** `std/unicode/bidi/`, the table generator and its reproducibility tests.
+
+**Tasks** Port lookup, paragraph setup, direction, line ordering and run access. Match the repository's Unicode version and account for differences from the pinned source. Document source indices, allocation, reset and release.
+
+**Tests** Cover Arabic and Hebrew mixed with Latin letters and numbers, isolates, paired brackets, combining marks, empty lines and multibyte offsets. Compare the supported conformance cases, report omissions and ensure table regeneration is deterministic.
+
+### 75.6 Port seeded hashing
+
+**Goal** Support identity keys and cache lookups (VR-3541).
+
+**Port from** `reference/go/src/hash/maphash/` and the existing Varemara map hashing and equality code.
+
+**Files** `std/hash/maphash/`, `std/runtime/` and tests of comparable keys.
+
+**Tasks** Port the seeded and incremental APIs, including `Comparable`. Keep seeds local to the caller. Use the same equality rules as a Varemara map and document process-local results.
+
+**Tests** Compare whole and split writes, reset, repeated keys, signed zero, nested structs, arrays and interface keys. Verify collision handling in a small consuming cache. Avoid golden values for randomized seeds.
+
+### 75.7 Port reproducible animation randomness
+
+**Goal** Reproduce the sample sequence of a seeded animation (VR-3542).
+
+**Port from** `reference/go/src/math/rand/v2/`.
+
+**Files** `std/math/rand/v2/`.
+
+**Tasks** Port `PCG`, `NewPCG` and the seeded `Rand` operations. Specify who owns the generator and its source. Preserve existing `math/rand` sequences.
+
+**Tests** Compare fixed seed pairs, reseeding, consecutive words and floating-point results with Go. Check independent interleaved generators and both word sizes.
+
+### 75.8 Look up the current desktop user
+
+**Goal** Discover user font directories from account information (VR-3543).
+
+**Port from** `reference/go/src/os/user/` and its platform tests.
+
+**Files** `std/os/user/`, `std/runtime/`.
+
+**Tasks** Implement `Current` on Linux, macOS and Windows. Document account fields, ownership, missing information and supported targets. Keep font discovery policy in the consumer.
+
+**Tests** Inject successful, missing and failed account lookups. Cover non-ASCII home directories and repeated release. Compare a live lookup on each available host without recording personal paths in proofs.
+
+### 75.9 Scale images
+
+**Goal** Resample an image into a destination rectangle (VR-3544).
+
+**Port from** The scaling and interpolation code and tests in `x/image/draw`.
+
+**Files** `std/image/draw/` and its compatibility tests.
+
+**Tasks** Add the scaler interface and interpolation implementations including `CatmullRom`. Give scratch storage an explicit allocator. Keep the existing drawing operations and port comparison intact.
+
+**Tests** Compare pixels for clipped bounds, nonzero origins, one-pixel dimensions, transparent edges, mixed color models, enlargement and reduction. Benchmark the generic and vector paths under §17.4.
+
+### 75.10 Decode BMP images
+
+**Goal** Establish common decoder checks and add bitmap support (first part of VR-3545).
+
+**Port from** `x/image/bmp` and its test images.
+
+**Files** `std/image/bmp/`, shared image decoder tests.
+
+**Tasks** Register the decoder and configuration reader. Reuse the ownership and cleanup conventions of `image/png`. Establish a common comparison for configuration, color model, bounds and decoded pixels.
+
+**Tests** Compare palettes, row padding, orientation and supported bit depths. Check short headers, impossible dimensions, truncated pixels and cleanup on errors through both direct and registered calls.
+
+### 75.11 Decode WebP images
+
+**Goal** Support the WebP variants decoded by the pinned package (second part of VR-3545).
+
+**Port from** `x/image/webp` and the RIFF, VP8 and VP8L sources and tests it uses.
+
+**Files** `std/image/webp/` and its internal dependencies.
+
+**Tasks** Port the container and codec dependencies with their tests. Register the decoder. Document unsupported features and temporary allocations.
+
+**Tests** Apply 75.10 to lossy, lossless and alpha images. Exercise odd chunk lengths, truncated streams, invalid back references and rejected features. Check cleanup at each failure.
+
+### 75.12 Decode TIFF images and compare all formats
+
+**Goal** Support TIFF configuration and decoding and finish VR-3545.
+
+**Port from** `x/image/tiff` and its required reader and compression packages.
+
+**Files** `std/image/tiff/`, internal dependencies and the common decoder tests.
+
+**Tasks** Port the configuration and pixel paths and register the decoder. Reuse existing compression packages where behaviour matches. Check the three new formats together with GIF, JPEG and PNG.
+
+**Tests** Apply 75.10 to both byte orders, strips, palettes and supported compression modes. Exercise bad offsets, oversized tables, short reads and truncated compressed data. Compare all six format registrations and allocation cleanup.
+
+**Proof** `75.12-images.txt` records upstream revisions, fixture counts, decoded comparisons, omissions and measured SIMD decisions.
+
+## M76: Host interfaces and integration
+
+**Prerequisites.** Complete M75 and apply the common checks at M74. Read SPEC §§13.2, 14.6, 17.10 and 23 and review the browser and application library fixtures of steps 35.4–35.5, 46.4 and 52.3–52.4. Keep the existing desktop, mobile, browser and WASI target distinctions.
+
+### 76.1 Access browser values from WebAssembly
+
+**Goal** Make JavaScript properties, calls and byte arrays available on `js/wasm32` (VR-3546).
+
+**Port from** `reference/go/src/syscall/js/` and its host-side test cases.
+
+**Files** `std/syscall/js/`, `internal/build/`, the `varemara.js` host and WebAssembly fixtures.
+
+**Tasks** Use the existing import mechanism for global access, values, methods and byte copies. Scope a handle table to each loaded module. Give owned values an explicit release operation and use generations to detect reuse. Map host errors to tags and document the supported subset.
+
+**Tests** Exercise null, undefined, missing properties, receiver binding, a thrown exception, short byte arrays and memory growth between copies. Reject stale and foreign handles. Verify independent instances, ordinary `run` and `load` and unchanged WASI builds.
+
+### 76.2 Register and retire browser callbacks
+
+**Goal** Deliver an event and return control to the browser (VR-3547).
+
+**Files** `std/syscall/js/`, the JavaScript host, browser fixtures and a minimal example.
+
+**Tasks** Retain callback storage explicitly, pass a registration handle to the host and enter the module through an export. Retire registrations before releasing their captures. Support removal inside a callback and report errors at the host boundary.
+
+**Tests** Dispatch an event, remove the listener during delivery and send a queued event after slot reuse. Exercise nested callbacks, module disposal and repeated registration. Check live handle counts after each cycle and test an actual browser event separately from simulated host calls.
+
+### 76.3 Verify native application hosts
+
+**Goal** Demonstrate event delivery across the existing application library boundary (VR-3548).
+
+**Files** Native host fixtures under `testdata/`, `internal/build/` integration tests and `docs/GUIDE.md`.
+
+**Tasks** Drive a small Varemara library from a C host. Pass a handle and event data through an export, copy borrowed bytes before returning and dispatch on the owner thread. Reuse the Android and iOS app fixtures for the same lifecycle. Keep platform UI bindings in the host.
+
+**Tests** Compare callbacks on the owner and on a worker, delayed delivery after disposal, failure during registration and repeated startup and shutdown. Test direct linking without `dynlib` as well as a loaded desktop fixture. Distinguish cross-compilation, simulation and device execution in the record.
+
+### 76.4 Demonstrate the library boundary and document support
+
+**Goal** Verify that an independent GUI library can use the new services together.
+
+**Files** A small consumer under `examples/`, automated integration fixtures, `std/README.md`, `docs/{GUIDE,AI_GUIDE,RELEASES}.md`.
+
+**Tasks** Build a headless counter fixture with a persistent count and a temporary frame arena. Load an embedded icon, apply one synthetic activation, order a mixed-direction label, advance fixed-point positions and scale the icon into an offscreen image. Copy or retain any frame data still in use. Reuse the native and browser event fixtures to drive the same update. Publish the target and feature matrix, ownership rules and known gaps. Apply rule 14 to the proposed 0.25.0 base.
+
+**Tests** Assert the count changes once, compare run boundaries, coordinates and pixels, and reject events for a disposed counter. Repeat with a delayed consumer and check outstanding allocations, mappings, descriptors, registrations and host handles after teardown. Run the portable fixture on both backends and the browser fixture through C. Keep Glutter, a display server and a GPU out of the headless test dependencies.
+
+**Proof** `76.4-hosts.txt` records each target actually run, comparisons, lifetime checks and remaining platform work.

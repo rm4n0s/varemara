@@ -9360,9 +9360,9 @@ Use an unsigned simulator build of a temporary project with its own bundle ident
 
 ## 2520. How should the async plan fit the release sequence? (2027-01-01, before step 72.1)
 
-**Chosen meanwhile** Keep the new work in a separate cycle after the published stable v0.23.0, as requested. Propose 0.24.0 as the next product base and ship M72 with M73. The HTTP server is the first substantial consumer of the loop and can exercise the API before a product release.
+**Owner update, 2027-01-01 (O60)** The owner removed the release prerequisite. Step 72.1 may start during v0.23.0 validation. Keep the candidate and its evidence unchanged by developing in a separate worktree. Propose 0.24.0 as the next product base and ship M72 with M73. The HTTP server is the first substantial consumer of the loop and can exercise the API before a product release.
 
-**If changed** Update the two milestone tables and release steps together. Keep the stable v0.23.0 prerequisite.
+**If changed** Update the two milestone tables and release steps together. Preserve the separation of candidate validation and feature development.
 
 ## 2521. What can callers rely on across operating systems? (2027-01-01, steps 72.1–72.9)
 
@@ -9375,3 +9375,23 @@ Use an unsigned simulator build of a temporary project with its own bundle ident
 **Chosen meanwhile** Begin with plain TCP HTTP/1.1. Preserve the existing default, add fallible handlers in both modes and run ordinary async handlers on a separate bounded set of workers. Default to one loop and as many handler threads as loops. Make inline execution explicit because blocking on a loop delays every connection it owns. The proposed 1 MiB inline default bounds a fully buffered request even when the caller sets no limit. TLS, HTTP/2 and streaming need their own flow control and lifetime checks. Measure buffer reuse without imposing an allocation contract on handlers.
 
 **If changed** Revise the protocol and handler matrix in §17.7, the overload and shutdown tests and the example configurations before widening support.
+
+## 2523. Which work follows asynchronous I/O? (2027-01-01, before step 74.1)
+
+**Owner decision (O61)** Finish asynchronous TCP and HTTP first. Then implement the standard library support needed by a GUI library.
+
+**Chosen meanwhile** Group native services, assets and layout, and host integration in M74–M76 with proposed product base 0.25.0. Use [Glutter](https://github.com/rm4n0s/glutter/tree/e3dca0ac84141962be314800bee554285dd0ab0b) as the reference consumer. Keep widget state, the renderer, window protocols, D-Bus services, GPU bindings and the bundled typesetting engine in a separate module. A small offscreen consumer can exercise the shared services without importing the toolkit into the compiler.
+
+**If changed** Revisit the two milestone tables, package ownership, upstream licence inventory and support matrix. Keep M72–M73 first.
+
+## 2524. How should bindings call native functions and hold references? (2027-01-01, steps 74.1–74.6 and 76.1–76.3)
+
+**Chosen meanwhile** Use dynamic lookup on desktop with typed C adapters and the existing export convention for callbacks. This exercises the actual ABI before considering indirect-call syntax. Preserve direct linking for application hosts. Use the OS thread identity while a thread lives. Use owned registrations with generation checks where an event can outlive its recipient. Stop delivery and drain callbacks before freeing the recipient. This replaces the consumer's dependence on Go's goroutine identity, weak references and garbage collector cleanups.
+
+**If changed** A direct foreign function pointer call needs a design for type checking, each target ABI, both backends and independent validation. Recheck callback re-entry, shutdown and ownership separately from the calling convention.
+
+## 2525. Which assets and external ports belong in the library? (2027-01-01, steps 75.1–75.12)
+
+**Chosen meanwhile** Name individual package files explicitly and repeat the directive for a file system. This keeps inputs enumerable in cached builds and C exports. Start with the Unicode ordering, geometry, scaling and decoder packages used by Glutter. Match its pinned Go extension modules, record their licences with the ports and keep the Unicode data consistent with Varemara. Use the standard library's existing ownership conventions for all returned buffers.
+
+**If changed** Directory or glob selection would also have to invalidate builds when a file starts or stops matching. Revisit path checks, tool support, cache tests and export reproducibility together. For a different upstream revision rerun the comparison and review its licence and generated data.

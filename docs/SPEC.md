@@ -84,7 +84,8 @@ On 2026-12-12 the owner answered the questions 1 to 163 of `docs/QUESTIONS.md`; 
 | O57 | A user can export a complete, independent C project and continue to build and change it without Varemara (§16.8) | the owner, 2026-12-30 |
 | O58 | Both compilation speed and execution speed are goals of the C backend. Measure each separately (§16.8) | the owner, 2026-12-30 |
 | O59 | Make one C file per source the alpha default. Keep the original compilation and execution targets as outstanding performance work when measurements miss them (§16.8) | the owner, 2026-12-30 |
-| O60 | Plan asynchronous I/O and an opt-in HTTP server in the standard library (§§17.6–7). Begin implementation only after the stable release of v0.23.0. Zero allocations during service are not a requirement. | the owner, 2027-01-01 |
+| O60 | Plan asynchronous I/O and an opt-in HTTP server in the standard library (§§17.6–7). Development may begin while v0.23.0 is being validated, independently of its release. Zero allocations during service are not a requirement. | the owner, revised 2027-01-01 |
+| O61 | Complete the asynchronous I/O and HTTP work first. Then develop the standard library support a GUI library such as Glutter needs (§§17.8–10). | the owner, 2027-01-01 |
 | P1 | Source files end in `.vare` | `.vm` reads as "virtual machine" |
 | P2 | The message of `fail` is a constant string | data belongs in the metadata; a constant needs no memory (O11) |
 | P3 | An error value is one pointer. Its route and metadata come from `context.allocator`. Without an allocator the error keeps its tag, message and function, and loses the rest | O11: a kernel fails before it has a heap |
@@ -164,6 +165,8 @@ On 2026-12-12 the owner answered the questions 1 to 163 of `docs/QUESTIONS.md`; 
 | P77 | M66–M71 follow M52. Export first, then ordinary builds, releases and checked builds (§18) | preserve the existing checked path until the independent validator understands the new files |
 | P78 | A caller drives an `io/async` loop and receives completions in batches (§17.6). | One API covers systems that report readiness and systems that report completed work. |
 | P79 | Add `Server.Async`, `ServeMux.HandleCant` and `Server.ErrorHandler` to `net/http` (§17.7). | Keep existing handlers and routing. Separate socket waits from work that can block. |
+| P80 | Start with native calls, thread identity, mapped files and event delivery (§17.8). Use typed C adapters for calls through loaded symbols. | Reuse the calling conventions and callback support of §§13–14. |
+| P81 | Provide embedded files, text and image primitives and host interfaces (§§17.9–10). Keep Glutter in its own module. | Applications can use these packages independently of a window system or widget toolkit. |
 
 ## 3. A tour
 
@@ -492,6 +495,7 @@ A comment that starts with `//vare:` directly above a declaration (`//vare:build
 | `//vare:import <module> <name>` | a function without a body, for a target of WebAssembly (from M46 on) or of Windows (from M48 on) | it is a function that the host of the module gives it, under that module and name; on Windows a function of a library of the system, `kernel32.dll` (§14.6) <!--VR-0057--> |
 | `//vare:link <flags>` | a package clause | flags for the linker, e.g. `-lsqlite3` <!--VR-0058--> |
 | `//vare:include <header>` | a package clause | the C header that declares the package's `//vare:extern` functions and variables (§14.5) <!--VR-0059 front--> |
+| `//vare:embed <path>` (planned in M75) | a package variable of type `string` or `embed.FS` declared alone without an initializer | include a file of the package as data (§17.9) <!--VR-3535 front--> |
 | `//vare:hosted` | a package clause | the package needs an operating system: importing it is a mistake for `-target freestanding/...` (§13.1) <!--VR-0060 front--> |
 | `//vare:packed` | a struct type | no padding between the fields <!--VR-0061--> |
 | `//vare:union [C-type]` | a struct type definition | its fields share storage with the layout of a C union (§5) <!--VR-3509 front--> |
@@ -2039,7 +2043,8 @@ A function of Go that cannot be kept under these rules is left out, and the pack
 | 2 | `encoding`, `encoding/json`, `encoding/csv`, `regexp`, `compress/...`, `archive/...`, `io/fs`, `os/exec`, `text/tabwriter`, `math/big` (`Int` and `Rat`) | 0.3 <!--no rule--> |
 | 3 | `cancel`, `net`, `net/netip`, `net/url`, `mime`, `net/textproto`, `crypto/...`, `encoding/pem`, `crypto/x509` (reading and verifying), `crypto/tls`, `net/http` (HTTP/1.1), `net/http/httptest`, `log/slog`, `testing/slogtest`, `html`, `database/sql` | 0.4 and 0.5 <!--no rule--> |
 | 4 | `reflect` (§24.6), `testing/quick`, `text/template`, `text/template/parse`, `html/template`, `encoding/xml`, `image`, `image/color`, `image/color/palette`, `image/draw`, `image/png`, `image/gif`, `image/jpeg`, `os/signal`, `net/http/cookiejar`, HTTP/2 in `net/http` (with `net/http/httptrace` and the internal `http2`, `hpack`, `httpsfv` and `httpcommon`; all of these since 0.8), `os.Root`, `os.RemoveAll` of any depth and `os.Getwd` of any length (0.8), `thread.Pool` (0.8), `runtime/pprof`, and Varemara's own `vare/token`, `vare/scanner`, `vare/ast`, `vare/parser`, `vare/printer`, `vare/types`, `vare/routes`, `vare/load`, `vare/doc`, `vare/mod` (§25) | 0.7 to 0.10 (`reflect` and `testing/quick` in 0.7, the packages above in 0.8) <!--no rule--> |
-| Not ported | Go's `errors` (the package `errors` here is Varemara's own, §9.8), `context` (P33), `go/...`, `syscall`, `plugin`, `encoding/gob`, `encoding/asn1`'s `Marshal` and `Unmarshal`, HTTP/3, the other tools of `runtime/...`, and what nobody has asked for yet: `std/README.md` has every package of Go that is not here, with the reason | <!--no rule--> |
+| Planned after M73 | Native interfaces (§17.8), assets, text and images (§17.9) and the browser bridge (§17.10). The inventory in `std/README.md` changes when each package lands. | M74–M76 <!--no rule--> |
+| Not ported | Go's `errors` (the package `errors` here is Varemara's own, §9.8), `context` (P33), `go/...`, the full Go `syscall` surface, `plugin`, `encoding/gob`, `encoding/asn1`'s `Marshal` and `Unmarshal`, HTTP/3 and the other tools of `runtime/...`. See `std/README.md` for current omissions and reasons. | <!--no rule--> |
 
 ### 17.3 Cancelling (P33)
 Go hands a `context.Context` down by hand so that a call can be cancelled or given a deadline. Here that travels in the implicit context.<!--VR-1689-->
@@ -2120,7 +2125,7 @@ func OpenFile(name string, flag int, perm FileMode) *File cant grows Opened {
 
 ### 17.6 Asynchronous I/O (O60, P78, M72)
 
-**Planned after the stable v0.23.0 release.** The first use is TCP on hosted systems. A server can keep one accept pending, start a read for each accepted connection, send just the bytes read and start the next read when the write completes. While one peer is silent the same thread can serve the others.
+**Planned in M72.** The first use is TCP on hosted systems. A server can keep one accept pending, start a read for each accepted connection, send just the bytes read and start the next read when the write completes. While one peer is silent the same thread can serve the others.
 
 - **Ownership.** `async.New(config, a)` creates a `*Loop` using `a` (default `context.allocator`). One caller thread owns the loop, submits work and collects results. Only `Wake` and `Cancel` may be called from other threads. The loop starts no scheduler or background thread and requires no new language syntax.<!--VR-3510-->
 - **Capacity.** `Config.MaxConnections` and `MaxOperations` bound live connections and outstanding operations, including results awaiting collection. A handle identifies its loop, slot and generation. Reject a stale or foreign handle without touching its replacement. A full queue rejects new work with `QueueFull` and leaves room to cancel, close and drain. A pending accept waits for a free connection slot.<!--VR-3511-->
@@ -2145,6 +2150,41 @@ func OpenFile(name string, flag int, perm FileMode) *File cant grows Opened {
 - **Failure.** If the registered handler fails before committing a final response, discard unsent output and call `Server.ErrorHandler` of type `func(ResponseWriter, *Request, error)` once with the original borrowed error (§9.6). Without a hook, including a standalone mux, send a generic 500. After commitment terminate the affected response without writing a second status. Preserve the error route for diagnostics. A panic still follows §22.10.<!--VR-3525-->
 - **Lifetimes.** A handler borrows its request and writer until it returns. Propagate the serving route and fate, use `Server.Memory` for handler allocations and a child cancellation token for each request. Cancel on disconnect or forced close. Preserve the distinction between `Shutdown` (drain), `Close` (interrupt) and `Free` (wait for workers and release storage). Neither cancellation nor timeout permits recycling a request still in use.<!--VR-3526-->
 - **Outcomes.** Keep the existing HTTP `Received` and `Sent` events and the handler's route between them (§17.5). Record a sent response only after successful transmission. Keep payloads, headers and query data out of outcomes. Reuse buffers where useful and measure allocations with and without recording. There is no allocation quota for an application handler.<!--VR-3527-->
+
+### 17.8 Native services for GUI libraries (O61, P80, M74)
+
+**Planned after M73.** A window system can deliver input on its own thread while workers load images. A worker can wake the window thread without taking over its event loop. M72–M73 have priority. The lifetime of a window and its event source is independent of the TCP loop in §17.6.
+
+- **Thread identity.** On native hosted targets `thread.CurrentID()` returns a comparable `thread.ID` of the calling OS thread, including at a callback from C. The ID is stable while that thread lives and distinct across live threads of the process. The system may reuse it after exit. Comparing IDs grants no right to use a destroyed object.<!--VR-3528-->
+- **Loading.** On Linux, macOS and Windows `dynlib.Open(path, a)` owns one reference to the library at the given absolute path. `Lookup(name)` returns a symbol borrowed from that open library. Reject embedded zero bytes, report load and lookup failures separately through `cant`, and leave the library usable after a failed lookup. `Close` releases the reference and its storage. The caller must finish calls and unregister callbacks before closing.<!--VR-3529-->
+- **Calls.** A binding supplies a C adapter with the exact native prototype for each call through a symbol. Pass the address to that adapter under §14.1. The binding is responsible for matching the prototype. Use `//vare:export` and `unsafe.FuncAddr` for callbacks. The callback receives the empty context of §13.2 and handles errors locally. Keep user data alive until unregistration has completed and all callbacks have returned.<!--VR-3530-->
+- **Mapped files.** The Unix subset of `syscall` supplies `Mmap` and `Munmap`. A successful mapping owns a region independently of the file descriptor. Views borrow it. Unmap the complete region once, after its last reader or writer. Reject invalid lengths, overflowing ranges and misaligned offsets before mapping. A failed unmap leaves the region owned by the caller.<!--VR-3531-->
+- **Descriptor transfer.** Support ancillary data for Unix sockets, including `UnixRights`, `ParseSocketControlMessage` and `ParseUnixRights`. The sender keeps its descriptors. The receiver owns each received descriptor, sets close-on-exec and closes every descriptor it received on a rejected or truncated transfer. Reuse `net.UnixConn` message I/O where it applies.<!--VR-3532-->
+- **Waiting.** On Linux `syscall.Poll` borrows an array of descriptors for the duration of a wait. It can wait on a native event descriptor and a wake descriptor together with a finite timeout. A wake signalled just before waiting is observable. Signals may coalesce. Drain the wake source before sleeping again and preserve the original deadline across interruptions. Stop waiters before closing the wake source.<!--VR-3533-->
+- **Failures and recording.** Follow §§9, 17.1 and 17.5. Record a successful external effect once at the system boundary, including acquiring and releasing libraries and mappings. Identity checks and readiness observations produce no event. Omit addresses, descriptor numbers and buffer contents from recorded values.<!--VR-3534-->
+
+### 17.9 Assets, text and images (O61, P81, M75)
+
+**Planned after M74.** A package can ship fonts, icons, licence texts and shader sources with its executable. A layout engine can measure advances in fractions of a pixel and request text runs in display order. Glutter owns font selection, shaping, line breaking, glyph caches and rendering.
+
+- **Asset selection.** Each `//vare:embed` (§4.5) names one regular file relative to the declaring file's directory. Use a slash-separated literal path. Reject empty, absolute, missing or duplicate paths within a declaration, empty components, `.`, `..`, backslashes, symlinks and crossings into another module. Only selected source files contribute assets. A string takes one path. An `embed.FS` takes one or more directives.<!--VR-3536 front-->
+- **Asset data.** Preserve every byte, including zeros and invalid UTF-8. A string views immutable storage for the lifetime of the loaded program or library. `embed.FS` is a read-only `io/fs.FS` with implied directories, sorted entries and the path rules of `io/fs`. A mutable `ReadFile` result is a copy owned by the caller's allocator. Reading embedded data requires no host file and grows no file outcome.<!--VR-3537-->
+- **Rebuilds.** The selected relative paths and file contents participate in build and test cache keys. Use the same input snapshot for hashing and emission. Builds from different checkout roots with identical inputs have the same asset data. A project exported by `varemara transpile` carries that data and builds without the original files.<!--VR-3538 front-->
+- **Fixed point.** `math/fixed` follows `golang.org/x/image/math/fixed` for signed 26.6 pixel coordinates, points and rectangles, including multiplication, floor, ceiling and rounding at negative half pixels.<!--VR-3539-->
+- **Text direction.** `unicode/bidi` follows `golang.org/x/text/unicode/bidi` for rune properties, paragraph and line ordering, base direction and directional runs. Use the Unicode version of `std/unicode`. Preserve the source indices of each run and document which indices count runes and which count bytes. Run views expire when their owning ordering is freed or replaced.<!--VR-3540-->
+- **Hashing.** `hash/maphash` supports seeds, byte and string hashing, incremental writes and `Comparable`. Equal keys hash alike under the same seed within a process. Resolve collisions by comparing keys. Hashes have no persistent meaning across runs.<!--VR-3541-->
+- **Animation.** `math/rand/v2` supplies the reproducible `NewPCG` stream and seeded `Rand` operations of Go. State belongs to the caller.<!--VR-3542-->
+- **User directories.** `os/user.Current` supplies the current user's account and home directory on Linux, macOS and Windows. It reports lookup failures through `cant`. Returned storage follows §17.1.<!--VR-3543-->
+- **Scaling.** Extend `image/draw` with the scaling operations of `golang.org/x/image/draw`, including `CatmullRom`. Match its clipping, source bounds, alpha and `Src` and `Over` behaviour. Existing `Draw` and `DrawMask` retain their contracts.<!--VR-3544-->
+- **Decoding.** `image/bmp`, `image/webp` and `image/tiff` follow the corresponding `golang.org/x/image` decoders and register with `image`. Support `DecodeConfig` and `Decode`. Check dimensions and size arithmetic before allocating, release partial results on failure and follow the ownership rules of the existing image decoders.<!--VR-3545-->
+
+### 17.10 Host interfaces and the toolkit boundary (O61, P81, M76)
+
+**Planned after M75.** The standard library provides reusable services. A separate Glutter module owns widgets and their state, platform event loops, GPU and software backends, accessibility, input methods and desktop services. It can use owned handles with generation checks for stale references and release resources explicitly. Temporary frame storage expires only after its consumers finish. These choices require no garbage collector or additional scheduler.
+
+- **Browser values.** On `js/wasm32`, `syscall/js` uses §14.6 imports and the host of §23.1. Provide global and property access, function and method calls and bounded byte copies in both directions. Keep null and undefined distinct. Turn host exceptions into tagged failures. Release owned host references explicitly and reject stale handles after reuse.<!--VR-3546 c-->
+- **Host callbacks.** A browser callback stays registered until removed. Release its retained function and user data after the last in-flight invocation. An event queued for a removed callback cannot reach its replacement. Return control to the browser between events. Preserve the single-threaded rules of §23.1 and the existing `run` and `load` interfaces.<!--VR-3547 c-->
+- **Native hosts.** Existing §14 imports and exports and §23.3 libraries remain usable without loading a library dynamically. Mobile hosts can pass events and opaque user data through the C ABI. An exported function starts with an empty context on the calling thread. Only the owner thread consumes queued UI events. A host must stop delivery and drain callbacks before disposing their storage.<!--VR-3548-->
 
 ## 18. Milestones
 
@@ -2228,8 +2268,11 @@ Version 0.1 is the whole language on the C backend with tier 1 of the library. V
 | M71 | Checked C projects | strict C, independent validation of the whole project and completion of the migration, base 0.23 |
 | M72 | Asynchronous TCP I/O | `io/async` and its system implementations (§17.6), included in M73 |
 | M73 | Asynchronous HTTP | optional HTTP/1.1 loops and fallible handlers (§17.7), proposed base 0.24 |
+| M74 | Native services | thread identity, dynamic libraries, Unix mappings and native events (§17.8), included in M76 |
+| M75 | Assets, text and images | embedded files, layout primitives, data utilities, scaling and decoding (§17.9), included in M76 |
+| M76 | Host interfaces | browser bridge and integration tests for native and web hosts (§17.10), proposed base 0.25 |
 
-**Release boundary (O60).** M71 ends the plan for v0.23.0. M72 and M73 belong to the next release cycle and have no bearing on v0.23.0 qualification. Start 72.1 only after the stable `v0.23.0` tag has been published on integrated `main`. An alpha or a candidate branch does not satisfy this condition.
+**Release boundaries (O60, O61).** M71 ends the scope of v0.23.0. M72 can start immediately in a separate worktree, independently of v0.23.0 validation and tagging. Keep that candidate and its evidence intact. M72 and M73 form the async cycle. Complete M73 before starting M74. M74–M76 form the following cycle. Each cycle has its own scope for rule 14. Later plans do not extend qualification of an earlier release.
 
 ## 19. Open after this draft
 
@@ -2241,7 +2284,7 @@ Version 0.1 is the whole language on the C backend with tier 1 of the library. V
 - Vectors of 512 bits (AVX-512) and of a length that the processor decides (SVE, RISC-V).
 - `goto` and `recover`, the two things of P14 that are still out.
 - Of the owner's answers (§26): the synchronous paths of `net/http` and `net` keep their threads. See §§17.6–7 for the planned alternative. A lock for the tree of `varemara grows` and the other packages of Go's tests that could move to an outer test package remain open.
-- After M73, consider asynchronous TLS, HTTP/2, streaming, files and DNS separately. The synchronous APIs remain available throughout.
+- Asynchronous TLS, HTTP/2, streaming, files and DNS remain separate proposals. M74 follows M73 directly. The synchronous APIs remain available throughout.
 - Of §24 and §25: making types and functions while a program runs (`reflect.MakeFunc`); a registry or a proxy for modules; a playground on the internet, which is the owner's to run; an extension for an editor.
 - Of §23: a native backend for WebAssembly, and threads there; Windows on arm64; vectors of RISC-V; a test of Windows on Windows itself.
 - HTTP/3, and making certificates (`x509.CreateCertificate`).

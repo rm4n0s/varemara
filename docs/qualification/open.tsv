@@ -2293,39 +2293,76 @@ VR-3163	native-arm64	the rule is about the checked mode, which the native backen
 VR-3247	native-arm64	the numbers of the functions of C are for glibc on x86-64 (SPEC §22.9)
 VR-3265	native-arm64	the test is for this machine (internal/build/debug_test.go); the names of the files are made before the backend
 VR-3416	native-riscv64	needs a C compiler for RISC-V: TestRISCV64Unit and TestLibrariesRISCV64 run with VAREMARA_CC_RISCV64
-VR-3510	native	planned in step 72.2 after stable v0.23.0, implementation and tests pending
-VR-3510	c	planned in step 72.2 after stable v0.23.0, implementation and tests pending
-VR-3511	native	planned in step 72.2 after stable v0.23.0, implementation and tests pending
-VR-3511	c	planned in step 72.2 after stable v0.23.0, implementation and tests pending
-VR-3512	native	planned in step 72.3 after stable v0.23.0, implementation and tests pending
-VR-3512	c	planned in step 72.3 after stable v0.23.0, implementation and tests pending
-VR-3513	native	planned in step 72.2 after stable v0.23.0, implementation and tests pending
-VR-3513	c	planned in step 72.2 after stable v0.23.0, implementation and tests pending
-VR-3514	native	planned in step 72.3 after stable v0.23.0, implementation and tests pending
-VR-3514	c	planned in step 72.3 after stable v0.23.0, implementation and tests pending
-VR-3515	native	planned in step 72.3 after stable v0.23.0, implementation and tests pending
-VR-3515	c	planned in step 72.3 after stable v0.23.0, implementation and tests pending
-VR-3516	native	planned in step 72.4 after stable v0.23.0, implementation and tests pending
-VR-3516	c	planned in step 72.4 after stable v0.23.0, implementation and tests pending
-VR-3517	native	planned in step 72.5 after stable v0.23.0, implementation and tests pending
-VR-3517	c	planned in step 72.5 after stable v0.23.0, implementation and tests pending
-VR-3518	native	planned in step 72.8 after stable v0.23.0, implementation and tests pending
-VR-3518	c	planned in step 72.8 after stable v0.23.0, implementation and tests pending
-VR-3519	native	planned in step 72.9 after stable v0.23.0, implementation and tests pending
-VR-3519	c	planned in step 72.9 after stable v0.23.0, implementation and tests pending
-VR-3520	native	planned in step 73.2 after stable v0.23.0, implementation and tests pending
-VR-3520	c	planned in step 73.2 after stable v0.23.0, implementation and tests pending
-VR-3521	native	planned in step 73.2 after stable v0.23.0, implementation and tests pending
-VR-3521	c	planned in step 73.2 after stable v0.23.0, implementation and tests pending
-VR-3522	native	planned in step 73.3 after stable v0.23.0, implementation and tests pending
-VR-3522	c	planned in step 73.3 after stable v0.23.0, implementation and tests pending
-VR-3523	native	planned in step 73.4 after stable v0.23.0, implementation and tests pending
-VR-3523	c	planned in step 73.4 after stable v0.23.0, implementation and tests pending
-VR-3524	native	planned in step 73.1 after stable v0.23.0, implementation and tests pending
-VR-3524	c	planned in step 73.1 after stable v0.23.0, implementation and tests pending
-VR-3525	native	planned in step 73.1 after stable v0.23.0, implementation and tests pending
-VR-3525	c	planned in step 73.1 after stable v0.23.0, implementation and tests pending
-VR-3526	native	planned in step 73.5 after stable v0.23.0, implementation and tests pending
-VR-3526	c	planned in step 73.5 after stable v0.23.0, implementation and tests pending
-VR-3527	native	planned in step 73.5 after stable v0.23.0, implementation and tests pending
-VR-3527	c	planned in step 73.5 after stable v0.23.0, implementation and tests pending
+VR-3510	native	planned in step 72.2, implementation and tests pending
+VR-3510	c	planned in step 72.2, implementation and tests pending
+VR-3511	native	planned in step 72.2, implementation and tests pending
+VR-3511	c	planned in step 72.2, implementation and tests pending
+VR-3512	native	planned in step 72.3, implementation and tests pending
+VR-3512	c	planned in step 72.3, implementation and tests pending
+VR-3513	native	planned in step 72.2, implementation and tests pending
+VR-3513	c	planned in step 72.2, implementation and tests pending
+VR-3514	native	planned in step 72.3, implementation and tests pending
+VR-3514	c	planned in step 72.3, implementation and tests pending
+VR-3515	native	planned in step 72.3, implementation and tests pending
+VR-3515	c	planned in step 72.3, implementation and tests pending
+VR-3516	native	planned in step 72.4, implementation and tests pending
+VR-3516	c	planned in step 72.4, implementation and tests pending
+VR-3517	native	planned in step 72.5, implementation and tests pending
+VR-3517	c	planned in step 72.5, implementation and tests pending
+VR-3518	native	planned in step 72.8, implementation and tests pending
+VR-3518	c	planned in step 72.8, implementation and tests pending
+VR-3519	native	planned in step 72.9, implementation and tests pending
+VR-3519	c	planned in step 72.9, implementation and tests pending
+VR-3520	native	planned in step 73.2, implementation and tests pending
+VR-3520	c	planned in step 73.2, implementation and tests pending
+VR-3521	native	planned in step 73.2, implementation and tests pending
+VR-3521	c	planned in step 73.2, implementation and tests pending
+VR-3522	native	planned in step 73.3, implementation and tests pending
+VR-3522	c	planned in step 73.3, implementation and tests pending
+VR-3523	native	planned in step 73.4, implementation and tests pending
+VR-3523	c	planned in step 73.4, implementation and tests pending
+VR-3524	native	planned in step 73.1, implementation and tests pending
+VR-3524	c	planned in step 73.1, implementation and tests pending
+VR-3525	native	planned in step 73.1, implementation and tests pending
+VR-3525	c	planned in step 73.1, implementation and tests pending
+VR-3526	native	planned in step 73.5, implementation and tests pending
+VR-3526	c	planned in step 73.5, implementation and tests pending
+VR-3527	native	planned in step 73.5, implementation and tests pending
+VR-3527	c	planned in step 73.5, implementation and tests pending
+VR-3528	native	planned in step 74.1, implementation and tests pending
+VR-3528	c	planned in step 74.1, implementation and tests pending
+VR-3529	native	planned in step 74.2, implementation and tests pending
+VR-3529	c	planned in step 74.2, implementation and tests pending
+VR-3530	native	planned in step 74.3, implementation and tests pending
+VR-3530	c	planned in step 74.3, implementation and tests pending
+VR-3531	native	planned in step 74.4, implementation and tests pending
+VR-3531	c	planned in step 74.4, implementation and tests pending
+VR-3532	native	planned in step 74.5, implementation and tests pending
+VR-3532	c	planned in step 74.5, implementation and tests pending
+VR-3533	native	planned in step 74.6, implementation and tests pending
+VR-3533	c	planned in step 74.6, implementation and tests pending
+VR-3534	native	planned in step 74.6, implementation and tests pending
+VR-3534	c	planned in step 74.6, implementation and tests pending
+VR-3535	front	planned in step 75.1, implementation and tests pending
+VR-3536	front	planned in step 75.1, implementation and tests pending
+VR-3537	native	planned in step 75.2, implementation and tests pending
+VR-3537	c	planned in step 75.2, implementation and tests pending
+VR-3538	front	planned in step 75.3, implementation and tests pending
+VR-3539	native	planned in step 75.4, implementation and tests pending
+VR-3539	c	planned in step 75.4, implementation and tests pending
+VR-3540	native	planned in step 75.5, implementation and tests pending
+VR-3540	c	planned in step 75.5, implementation and tests pending
+VR-3541	native	planned in step 75.6, implementation and tests pending
+VR-3541	c	planned in step 75.6, implementation and tests pending
+VR-3542	native	planned in step 75.7, implementation and tests pending
+VR-3542	c	planned in step 75.7, implementation and tests pending
+VR-3543	native	planned in step 75.8, implementation and tests pending
+VR-3543	c	planned in step 75.8, implementation and tests pending
+VR-3544	native	planned in step 75.9, implementation and tests pending
+VR-3544	c	planned in step 75.9, implementation and tests pending
+VR-3545	native	planned in step 75.12, implementation and tests pending
+VR-3545	c	planned in step 75.12, implementation and tests pending
+VR-3546	c	planned in step 76.1, implementation and tests pending
+VR-3547	c	planned in step 76.2, implementation and tests pending
+VR-3548	native	planned in step 76.3, implementation and tests pending
+VR-3548	c	planned in step 76.3, implementation and tests pending
