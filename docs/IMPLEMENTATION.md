@@ -5169,7 +5169,7 @@ Start after step 52.5. M66 and M67 are internal milestones included in M68. Work
 
 **Tasks** Reuse request arena storage for header fields, scan line endings with SIMD, reduce walks during place capture, split cancellation locking across independent trees and reuse the formatted date within a second.
 
-**Tests** Compare scalar and vector scans including every split of the terminator. Check header ownership, date changes, parent removal, notification reuse, resumed branches, recorded outcomes and error routes. Run the same HTTP/1 client against the parent and branch on native, GCC and Clang, with Go and Rust controls. Record the results in `BENCHMARKS.md` and `SIMD.md`.
+**Tests** Compare scalar and vector scans including every split of the terminator. Check header ownership, date changes, parent removal, notification reuse, resumed branches, recorded outcomes and error routes. Record the scanner measurements in `SIMD.md`.
 
 ---
 
@@ -5181,7 +5181,7 @@ Start after step 52.5. M66 and M67 are internal milestones included in M68. Work
 
 **Tasks** Parse a framed head directly, index common fields, borrow values for the request lifetime, validate HTTP fields as they are parsed and defer cancellation registration until a nonblocking transfer needs to wait.
 
-**Tests** Compare the streaming and direct readers. Check duplicates, limits, fallback, body refills, workers, pipelines, cancellation races, errors and outcomes. Compare the parent and branch with Go and Rust under the same load and record results in `BENCHMARKS.md`.
+**Tests** Compare the streaming and direct readers. Check duplicates, limits, fallback, body refills, workers, pipelines, cancellation races, errors and outcomes.
 
 ---
 
