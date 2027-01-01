@@ -1,5 +1,7 @@
 # `vare/ast`, ported
 
+Step 75.1. The existing Directive and GenDecl nodes preserve //vare:embed and its literal argument. No extra node is needed.
+
 Source: `internal/ast` of this repository (the compiler's Go package: `doc.go`, `ast.go`, `walk.go`, `dump.go`, `clone.go` and the tests `ast_test.go` and `clone_test.go`), step 42.2. It is a port of the project's own code, not of Go's library: there is no package of Go to compare with, so `cmd/portcheck` has nothing to say about it (`std/README.md`). What holds it to the original is `internal/frontcompat` (below).
 
 The nodes of the syntax tree of a Varemara file (SPEC §4 to §10, §24), the walk over a tree, the text that prints one (`Dump`, the format of the golden files of the parser and of `varemara dev ast`), and the copy of a tree (`Clone`). All of it is here, with the same names, in the same order, with the same positions and the same text. The files keep their names: `doc.vare`, `ast.vare`, `walk.vare`, `dump.vare`, `clone.vare`, and their tests.

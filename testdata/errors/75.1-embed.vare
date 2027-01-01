@@ -1,0 +1,16 @@
+// covers: VR-3535
+package bad
+
+//vare:embed data // ERROR "embed requires one package variable without an initializer"
+var (
+ x string
+)
+
+func local() {
+ //vare:embed data // ERROR "embed requires one package variable without an initializer"
+ var y string
+ _=y
+}
+
+//vare:embed data // ERROR "embed requires one package variable without an initializer"
+func fn(){}

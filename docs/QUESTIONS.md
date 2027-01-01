@@ -9485,3 +9485,9 @@ Use an unsigned simulator build of a temporary project with its own bundle ident
 **Chosen meanwhile** Use a nonblocking Linux eventfd for a private wake counter. The asynchronous loop has a cross-platform pipe guarded by pending state. Here a single kernel counter provides nonblocking writes and atomic drain without a second descriptor. Reuse the runtime eventfd creation path with different flags and the loop's monotonic millisecond rounding. A wait borrows all descriptors and keeps the original timeout through interruptions. The counter is synchronization internal to the program. It records no external data.
 
 **If changed** Revisit the Linux-only API, saturation tests and wake lifetime if another target needs the same public interface.
+
+## 2541. How are literal asset paths and declaration order interpreted? (2027-01-01, step 75.1)
+
+**Chosen meanwhile** Use the trimmed remainder of the directive as one literal path. Internal spaces belong to the name. No quoting or glob expansion. Reject drive paths on all hosts. A single named package variable may use an alias for the designated type. Resolve embed.FS by the identity of the library package. A variable group is not a standalone declaration. Keep source order across declarations and sort paths within each one. The tool loader uses the package arena and honors an overlay for the contents of a selected regular file.
+
+**If changed** Revisit the two parsers, type checkers, loaders and cache ordering together.

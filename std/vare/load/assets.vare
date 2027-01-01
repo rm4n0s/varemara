@@ -1,0 +1,80 @@
+// Ported to Varemara from internal/build/assets.go of the compiler (step 75.1).
+
+package load
+
+import (
+	"mem"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"vare/ast"
+	"vare/types"
+)
+
+// Asset is one selected file of a package variable. Path and Data belong
+// to the package arena and stay read-only.
+type Asset struct {
+	Var  *types.Var
+	Path string
+	Data []byte
+}
+
+func (ld *loader) selectAssets(p *Package, a mem.Allocator) {
+	if len(p.Result.Info.Embeds) == 0 {
+		return
+	}
+	dir := p.Dir
+	if p.Std && dir == p.Path {
+		dir = filepath.JoinIn(context.temp, ld.std, filepath.FromSlash(p.Path, context.temp))
+	}
+	for _, g := range p.Result.Info.Embeds {
+		name := g.Specs[0].(*ast.ValueSpec).Names[0]
+		obj := p.Result.Info.Defs[name].(*types.Var)
+		start := len(p.Assets)
+		for _, d := range g.Directives {
+			if d.Name != "embed" {
+				continue
+			}
+			data, problem := ld.readAsset(dir, d.Args, a)
+			if problem != "" {
+				ld.diags.Add(d.Pos(), "cannot embed %q: %s", d.Args, problem)
+				continue
+			}
+			p.Assets = appendTo(p.Assets, a, Asset{obj, d.Args, data})
+		}
+		group := p.Assets[start:]
+		sort.Slice(group, func(i, j int) bool { return group[i].Path < group[j].Path })
+	}
+}
+
+func (ld *loader) readAsset(dir, name string, a mem.Allocator) ([]byte, string) {
+	for {
+		part, rest, more := strings.Cut(name, "/")
+		if !more {
+			break
+		}
+		dir = filepath.JoinIn(context.temp, dir, part)
+		info, err := os.Lstat(dir)
+		if err != nil || !info.IsDir() {
+			return nil, "expected a directory without symlinks"
+		}
+		if _, err := os.Lstat(filepath.JoinIn(context.temp, dir, "vare.mod")); err == nil || err.Tag.Name != "NotExist" {
+			return nil, "path crosses a module boundary"
+		}
+		name = rest
+	}
+	file := filepath.JoinIn(context.temp, dir, name)
+	info, err := os.Lstat(file)
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, "expected a regular file without symlinks"
+	}
+	if text, ok := ld.overlay[file]; ok {
+		return strings.Bytes(text, a), ""
+	}
+	data, err := os.ReadFile(file, a)
+	if err != nil {
+		return nil, "cannot read file"
+	}
+	return data, ""
+}

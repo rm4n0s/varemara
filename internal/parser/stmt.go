@@ -108,7 +108,7 @@ func (p *parser) parseStmt() ast.Stmt {
 
 	switch p.tok {
 	case token.Const, token.Type, token.Var:
-		return &ast.DeclStmt{Decl: p.parseGenDecl()}
+		return &ast.DeclStmt{Decl: p.parseGenDecl(false)}
 
 	case
 		// What an expression can start with.

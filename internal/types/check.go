@@ -54,6 +54,10 @@ type Initializer struct {
 // Info holds what the checker found out about the syntax trees of a
 // package, as in go/types.
 type Info struct {
+	// Embeds lists valid asset declarations in source order. The loader
+	// resolves their paths after source selection.
+	Embeds []*ast.GenDecl
+
 	// Types has the type of every expression and, for a constant, its
 	// value. An identifier that is declared, and not used, is in Defs
 	// only.
@@ -315,6 +319,7 @@ func (conf *Config) Check(files []*ast.File, set *source.Set, diags *source.Diag
 	check.collectObjects()
 	check.importConflicts()
 	check.packageObjects()
+	check.embedDeclarations()
 	check.processDelayed()
 	check.defaultCycles()
 	check.initOrder()

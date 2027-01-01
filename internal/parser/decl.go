@@ -13,6 +13,7 @@ func (p *parser) parseFile() {
 	if p.tok == token.Package {
 		f.Doc = p.leadComment
 		f.Directives = p.takeFileDirectives()
+		p.rejectEmbed(f.Directives)
 		p.next()
 		if p.tok == token.Ident && p.lit == "_" {
 			p.error(p.pos, "invalid package name _")
@@ -55,7 +56,7 @@ func (p *parser) parseFile() {
 func (p *parser) parseDecl() ast.Decl {
 	switch p.tok {
 	case token.Import, token.Const, token.Type, token.Var:
-		return p.parseGenDecl()
+		return p.parseGenDecl(true)
 	case token.Func:
 		return p.parseFuncDecl()
 	}
@@ -66,9 +67,17 @@ func (p *parser) parseDecl() ast.Decl {
 	return &ast.BadDecl{From: pos, To: p.pos}
 }
 
+func (p *parser) rejectEmbed(list []*ast.Directive) {
+	for _, d := range list {
+		if d.Name == "embed" {
+			p.error(d.Pos(), "//vare:embed requires one package variable without an initializer")
+		}
+	}
+}
+
 // parseGenDecl parses an import, const, type or var declaration: one spec,
 // or a group of them in parentheses.
-func (p *parser) parseGenDecl() *ast.GenDecl {
+func (p *parser) parseGenDecl(top bool) *ast.GenDecl {
 	decl := &ast.GenDecl{
 		Doc:        p.leadComment,
 		Directives: p.takeDirectives(),
@@ -77,6 +86,9 @@ func (p *parser) parseGenDecl() *ast.GenDecl {
 	}
 	p.next()
 
+	if !top || decl.Tok != token.Var || p.tok == token.LParen {
+		p.rejectEmbed(decl.Directives)
+	}
 	if p.tok == token.LParen {
 		decl.Lparen = p.pos
 		p.next()
@@ -84,6 +96,9 @@ func (p *parser) parseGenDecl() *ast.GenDecl {
 			start := p.pos
 			doc := p.leadComment
 			directives := p.takeDirectives()
+			if decl.Tok != token.Import {
+				p.rejectEmbed(directives)
+			}
 			decl.Specs = append(decl.Specs, p.parseSpec(decl.Tok, doc, directives, index))
 			p.expectSemi()
 			if p.pos == start {
@@ -225,6 +240,7 @@ func (p *parser) parseFuncDecl() *ast.FuncDecl {
 		Doc:        p.leadComment,
 		Directives: p.takeDirectives(),
 	}
+	p.rejectEmbed(decl.Directives)
 	pos := p.expect(token.Func)
 
 	if p.tok == token.LParen {

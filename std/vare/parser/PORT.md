@@ -1,5 +1,7 @@
 # `vare/parser`, ported
 
+Step 75.1. Keep //vare:embed on a single package variable. Reject package, function, grouped and local placement at the directive, as in internal/parser.
+
 Source: `internal/parser` of this repository (the compiler's Go package: `doc.go`, `parser.go`, `decl.go`, `expr.go`, `stmt.go`, `type.go` and the tests `parser_test.go` and `fuzz_test.go`), step 42.2. It is a port of the project's own code, not of Go's library, which has no package to compare with: `cmd/portcheck` has nothing to say about it (`std/README.md`). What holds it to the original is `internal/frontcompat` (below).
 
 The recursive-descent parser of Varemara (SPEC §4 to §10, §24): from the tokens of `vare/scanner` to the tree of `vare/ast`, with the diagnostics of the compiler (the same text, the same line and column) and the same way of going on after a mistake (step 1.8 of `docs/IMPLEMENTED.md`). All of it is here, with the same functions in the same order, file by file: `doc.vare`, `parser.vare`, `decl.vare`, `expr.vare`, `stmt.vare`, `type.vare`, and `memory.vare`, which has the helpers that Go does not need (below).

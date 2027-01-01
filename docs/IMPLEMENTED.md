@@ -8786,3 +8786,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 16 quick checks and nine focused Linux amd64 native, GCC, Clang, address/undefined and thread sanitizer cases passed. Eight asynchronous TCP and signal regression cases passed. TestSysNames initially rejected the public alias PollFD. Renamed it PollEntry and rechecked system names, both backends and proof. QEMU native arm64 and riscv64 passed. Android arm64 built only. Affected preview selected 1,060 checks. Full validation deferred.
 - **Proof:** `docs/implemented-proofs/74.6-events.txt` shows worker shutdown, two ready descriptors and the four recorded effects, then the same delivery without recording, through both backends.
 - **Deviations and follow-ups:** Question 2540 records the wake counter and lifetime.
+
+## 75.1 Select package assets
+
+- **Date:** 2027-01-01
+- **Branch:** feat/step-75.1-embed-selection
+- **Summary:** Validate embed placement, resolved types and literal paths in both front ends. Take snapshots only for selected files. Reject links and nested modules and sort the inputs of each declaration.
+- **Main files:** `internal/{ast,parser,types,build}/`, the matching `std/vare/` packages and their port notes, library and trace tables and `testdata/errors/75.1-embed.vare`.
+- **Tests:** Reproduced ignored directives and missing asset selection. Tested one or several paths, duplicate and invalid names, binary and empty content, excluded files, symlinks, directories, nested modules and diagnostics at the directive. TestTypesLoad compared the front ends. No upstream tests or changed goldens.
+- **Checks:** All 21 Linux amd64 quick checks passed after removing a redundant type annotation found by lint. Focused native and Clang loader tests, parser diagnostics, profile, portcheck and trace checks passed. The two pre-existing constraint headers failed portcheck, corrected with a regression in 3115a9628 (14 quick checks passed). Affected preview selected 1,060 checks. Cross-target and full validation deferred.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Question 2541 records path and ordering choices. The existing scanners already recognize all directives. The filesystem type used by the loader tests comes from a fixture until step 75.2 enables the real package and data emission.

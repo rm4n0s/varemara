@@ -36,6 +36,7 @@ type Package struct {
 	Std      bool                // it is a package of the standard library
 	Tested   bool                // it is the package under test of a test program, with its test files (LoadTest)
 	Files    []*ast.File         // its files, in the order of their names
+	Assets   []Asset             // selected file snapshots in declaration and path order
 	Assembly []*asm.Object       // its assembly files, in the order of their names; not those of the runtime
 	Imports  map[string]*Package // what its files import, by import path; nil for a package that was not found
 	Result   *types.Result       // what the checker made of it; nil when a syntax error kept the checker from running
@@ -369,6 +370,7 @@ func (ld *loader) check(p, runtime *Package) {
 		conf.Runtime = runtime.Result.Pkg
 	}
 	p.Result = conf.Check(p.Files, ld.set, ld.diags)
+	ld.selectAssets(p)
 }
 
 // checkAll checks every package that was loaded, those of order last,

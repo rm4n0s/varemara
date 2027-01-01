@@ -1,0 +1,54 @@
+package load
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+// covers: VR-3535 VR-3536
+func TestAssetSelection(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	tr := newTree(t,
+		"vare.mod", "module example.org/m\n",
+		"std/embed/fs.vare", "package embed\ntype FS struct{}\n",
+		"a", "",
+		"images/icon", "\x00\xff",
+		"mod/vare.mod", "module example.org/n\n",
+		"mod/a", "hidden",
+		"excluded.vare", "//vare:build omit\npackage p\n//vare:embed missing\nvar none string\n",
+		"p.vare", "package p\nimport e \"embed\"\n//vare:embed images/icon\n//vare:embed a\nvar files e.FS\n//vare:embed a\nvar text string\n")
+	defer tr.remove()
+	got := tr.load("", "std", "")
+	if got.err != nil || got.text() != "" {
+		t.Fatal(got.err, got.text())
+	}
+	files := got.pkgs[len(got.pkgs)-1].Assets
+	if len(files) != 3 || files[0].Path != "a" || len(files[0].Data) != 0 || files[1].Path != "images/icon" || len(files[1].Data) != 2 || files[1].Data[0] != 0 || files[1].Data[1] != 255 || files[2].Var.Name() != "text" {
+		t.Fatal("wrong asset snapshot")
+	}
+	for _, decl := range []string{
+		"a\nvar x int", "a\nvar x string = \"abc\"", "a\nvar a,b string", "a\n//vare:embed a\nvar x string", "a\n//vare:embed images/icon\nvar x string",
+		"a\nvar (x string)", "a\nfunc f(){}", "a\ntype T string", "a\nconst x = 1",
+	} {
+		tr.invalidAsset(decl)
+	}
+	for _, path := range []string{"", "/a", "C:/a", "a\\b", "images/./icon", "images//icon", "images/../a", "a/", "missing", "images", "mod/a", "a/x", "../a"} {
+		tr.invalidAsset(strings.Concat(context.temp, path, "\nvar data string"))
+	}
+	if err := os.Symlink("images", tr.in("link")); err != nil {
+		t.Log(err)
+	} else {
+		tr.invalidAsset("link/icon\nvar data string")
+	}
+}
+
+func (tr *tree) invalidAsset(decl string) {
+	tr.add("p.vare", strings.Concat(context.temp, "package p\n//vare:embed ", decl, "\n"))
+	got := tr.load("", "std", "")
+	if got.err != nil || len(got.msgs) != 1 || !strings.Contains(got.msgs[0], "embed") {
+		tr.t.Fatalf("%s: %v, %s", decl, got.err, got.text())
+	}
+}
