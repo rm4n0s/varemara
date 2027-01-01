@@ -4,6 +4,25 @@ A release is the compiler for each target, built from a tag, with a file of chec
 
 **Until `docs/release/allowed_signers` has a key, a release has checksums only.** It does not have one today. A checksum shows that a download is whole. It does not show who made it: whoever can change a file of a release can change its checksum too.
 
+## Choosing an alpha version
+
+Before the final checks, set the base and capture the UTC time once.
+
+```sh
+base=0.25.0
+version="$base-alpha.$(date -u +%Y%m%d%H%M%S)"
+printf 'v%s\n' "$version"
+```
+
+For example, 2 January 2027 at 09:05:03 UTC gives `v0.25.0-alpha.20270102090503`.
+Use a later second than the previous alpha on that base. Keep all 14 digits so
+timestamped alphas sort chronologically even in a text comparison.
+Use `$version` in the compiler, validator, tests, README and release notes.
+Tag the checked commit with `v$version` under [rule 14](IMPLEMENTATION.md#rules).
+
+For a rebuild, use the version from the existing tag. The Compile workflow
+also accepts earlier numbered alphas when dispatched manually.
+
 ## Making a release
 
 You need the repository with the tag of the version, a Go toolchain, `git` and `sha256sum`; for the signature `ssh-keygen` (OpenSSH 8.1 or newer) and an agent that holds your key.

@@ -9121,3 +9121,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 13 quick checks passed. TestProfileOfTheLibrary, TestProfileOfTheRuntime and TestProfileStdScript passed under the race detector. Affected preview selected 1,031 checks.
 - **Proof:** No separate proof required.
 - **Deviations and follow-ups:** Fresh release qualification remains pending.
+
+## 0.25.0-alpha.20270101223330 — Timestamp alpha releases
+
+- **Date:** 2027-01-02
+- **Branch:** feat/alpha-timestamps
+- **Summary:** Capture the UTC date and time once before final checks under rule 14. The release workflow checks new alpha timestamps and still allows manual builds of earlier numbered alphas.
+- **Main files:** .github/workflows/compile.yml, scripts/release_test.go, version commands, README, release notes, SPEC O62 and release instructions.
+- **Tests:** Eleven release tag cases cover stable tags, timestamps, leap days, invalid dates and times, and the old numbering scheme. The old check accepted five invalid inputs. No ported cases.
+- **Checks:** All 14 quick checks passed. Focused race tests passed for compiler and validator agreement, version output and ordering, draft flags and the README example. The workflow accepted the new tag on push and all 24 previous alpha tags for manual builds. No skips.
+- **Proof:** No separate proof required.
+- **Deviations and follow-ups:** Full release qualification remains pending. Earlier numbered tags remain unchanged.

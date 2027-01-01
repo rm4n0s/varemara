@@ -9553,3 +9553,9 @@ The port uses the active version's Unicode 17.0.0 data, including its defaults f
 **Chosen meanwhile** A framed async request owns the receive region through request cleanup. A later body read parks that region and moves the unread body prefix to another buffer. Worker read-ahead stays separate until the previous request ends. Only the server's arena-backed header map borrows wire strings. A clone owns its copies. The streaming reader handles folded fields, limits and malformed input. Both paths use the shared URI and transfer rules.
 
 **If changed** Recheck header mutation, body reads after 100 Continue, pipelining, shutdown, cancellation during a partial write and the saved submission route.
+
+## 2552. How should the date and time in an alpha tag be written? (2027-01-02, rule 14)
+
+**Chosen meanwhile** Use `YYYYMMDDHHMMSS` in UTC. The fixed width makes lexical and chronological order agree among timestamped alphas. Seconds allow several releases in a minute. Record the value once before checks so a rebuild keeps the original version. A numbered alpha such as `alpha.9` can still sort ahead of a timestamp on the transition day.
+
+**If changed** Update the workflow check, version instructions and tests together. Preserve existing tags and their rebuilds.

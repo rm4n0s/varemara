@@ -71,10 +71,26 @@ jobs:
     steps:
       - name: Check release tag format
         run: |
-          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-alpha\.[1-9][0-9]*)?$ ]]; then
-            echo 'Use a release tag in vX.Y.Z or vX.Y.Z-alpha.N format.' >&2
-            exit 1
-          fi
+          python3 - <<'PY'
+          import os
+          import re
+          from datetime import datetime
+
+          tag = os.environ["RELEASE_TAG"]
+          match = re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-alpha\.([1-9][0-9]*))?", tag)
+          if not match:
+              raise SystemExit("Use a release tag in vX.Y.Z or vX.Y.Z-alpha.YYYYMMDDHHMMSS format.")
+          stamp = match[1]
+          # Manual builds can still package the existing one- and two-digit alphas.
+          if not stamp or (os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch" and len(stamp) <= 2):
+              raise SystemExit(0)
+          if len(stamp) != 14:
+              raise SystemExit("The alpha release tag needs a UTC timestamp (YYYYMMDDHHMMSS).")
+          try:
+              datetime.strptime(stamp, "%Y%m%d%H%M%S")
+          except ValueError:
+              raise SystemExit("Invalid date or time in the alpha release tag.")
+          PY
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/tags/${{ env.RELEASE_TAG }}

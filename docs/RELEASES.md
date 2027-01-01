@@ -1,6 +1,14 @@
 # Releases
 
-New product milestones use `vX.Y.Z-alpha.N` tags after quick checks and focused regressions. Alphas are experimental and await full validation. Plain version tags issued under [rule 14](IMPLEMENTATION.md#rules) require full validation on the tagged commit. Earlier tags retain their original status.
+After quick checks and focused regressions, new product milestones receive a `vX.Y.Z-alpha.YYYYMMDDHHMMSS` tag. The timestamp is in UTC. Alphas are experimental and await full validation. Plain version tags issued under [rule 14](IMPLEMENTATION.md#rules) require full validation on the tagged commit. Earlier tags retain their original status.
+
+## 0.25.0-alpha.20270101223330
+
+**Experimental. Full qualification is pending for 0.25.0.**
+
+Alpha versions now use a UTC timestamp so new alphas sort chronologically by name. Existing numbered tags remain available.
+
+Built with Go 1.27.3. Quick checks and focused release and version tests ran on Linux amd64. Other hosts have not been tested for this revision.
 
 ## 0.25.0-alpha.13
 

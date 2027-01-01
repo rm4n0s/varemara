@@ -162,7 +162,8 @@ Verify the remote tip. Continue from that commit while full validation is pendin
 List any deferred checks and proofs in the step log.
 
 After the milestone's quick and focused checks pass, fast-forward `main` and
-push the step tags and the annotated `vX.Y.Z-alpha.N` tag under rule 14.
+push the step tags and the annotated `vX.Y.Z-alpha.YYYYMMDDHHMMSS` tag under rule 14.
+Use the [UTC timestamp](RELEASING.md#choosing-an-alpha-version) already in the checked source.
 The alpha is experimental. Its release notes list the checks run and deferred.
 
 After all planned milestones are developed, subject to owner instructions,
