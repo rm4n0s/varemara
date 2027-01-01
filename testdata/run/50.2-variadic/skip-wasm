@@ -1,0 +1,1 @@
+WASI has no C library for snprintf, sscanf or strlen. The 50.2-variadic-abi program tests variadic calls there.

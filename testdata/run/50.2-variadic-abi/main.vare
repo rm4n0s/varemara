@@ -1,0 +1,37 @@
+// Exercise the C variadic calling convention without a C library, including on WASI.
+// covers: VR-0056
+package main
+
+type Mode uint32
+
+//vare:extern read_args
+//vare:variadic 3
+func readArgs(numbers *int64, fractions *float64, count int32, a int32, b int64, c float64, d *byte, e Mode, f, g, h, i int64, j, k, l, m, n, o, p, q float64) int32
+
+//vare:extern read_args
+//vare:variadic 3
+func empty(numbers *int64, fractions *float64, count int32) int32
+
+//vare:extern write_args
+//vare:variadic 2
+func writeArgs(a int32, b float64, x *int32, y *float64)
+
+func main() {
+	var numbers [8]int64
+	var fractions [9]float64
+	word := [2]byte{'a', 'z'}
+	small, big := int32(-7), int64(-5000000000)
+	n := readArgs(&numbers[0], &fractions[0], 8, small+1, big-1, 0.25, &word[1], 4000000000, 1, -2, 3, -4, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5)
+	println(n, empty(&numbers[0], &fractions[0], 0))
+	for _, v := range numbers {
+		println(v)
+	}
+	for _, v := range fractions {
+		println(int(v * 4))
+	}
+	var x int32
+	var y float64
+	f := writeArgs
+	f(42, -0.125, &x, &y)
+	println(x, y*8 == -1)
+}

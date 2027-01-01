@@ -8412,3 +8412,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks** All 13 quick checks passed on Apple silicon. The 10 affected checks passed with seven results reused. The hello program omitted the signed iOS device run.
 - **Proof** None required.
 - **Follow-up** Preserve the failed qualification records and qualify the updated candidate.
+
+## M71 fix. Exercise variadic C calls without libc on WebAssembly
+
+- **Date** 2027-01-01
+- **Branch** fix/m71-wasi-variadic
+- **Summary** The three WASI builds of 50.2-variadic failed to link snprintf, sscanf and strlen. Keep that program on systems with libc. Exercise mixed and empty argument lists, a function value and output pointers with a freestanding C implementation on every target that can compile it.
+- **Main files** testdata/run/50.2-variadic/skip-wasm and testdata/run/50.2-variadic-abi.
+- **Tests** The new program passed plain, strict and checked WASI. Both programs passed 43 configurations on Linux and 22 on macOS, including Windows under Wine and the iOS simulator. The original program skipped the three WASI configurations. Both programs skipped ARM64 and RISC-V Linux builds without cross C compilers, and signed iOS device execution. Reviewed the new output. Focused strict and checked C rules, clang-tidy, TestEveryC and mutation review tests passed.
+- **Checks** All 14 quick checks passed on Apple silicon. The additional 12-check affected selection is running. A separate WebAssembly sweep found TestDeepSelector exceeding the parser limit in std/vare/types.
+- **Proof** None required.
+- **Follow-up** Correct the target depth in a separate fix and qualify the updated candidate.
