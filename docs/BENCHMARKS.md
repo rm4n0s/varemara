@@ -322,3 +322,39 @@ On 2026-12-29, `scripts/bench-compile.sh -runs 3 -c-runs 3 -warmup 10` ran on an
 | total | 50.4 | 321.8 | 1728.5 |
 
 The stage timings are from one additional uncached native build per size. They exclude process startup.
+
+## TCP completion loops (step 72.9)
+
+On 2027-01-01 the [loop comparison](implemented-proofs/72.9-loops.txt)
+ran on Linux x86-64, kernel 7.4.0-458.vanilla.fc45.x86_64. One thread
+served 64 clients on loopback. Each process checked 6,144 echoes of 64
+bytes. Timing excluded connection setup and posting each batch's first
+server reads. The idle test called Poll 1,000 times with 64 outstanding
+reads. The busy test timed 96 batches of 64 round trips, including the
+clients. The table gives the median of three unoptimized runs per driver,
+rotating order, with recording off. CPU is the owner thread's time.
+
+| Build | Driver | Idle ns/poll | Idle CPU ns/poll | Echoes/s | Batch p50 µs | Batch p99 µs | Busy CPU µs |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Native | poll | 6720 | 6654 | 76352 | 830 | 1282 | 58711 |
+| Native | epoll | 811 | 807 | 66984 | 941 | 1799 | 68407 |
+| Native | io_uring | 463 | 463 | 78671 | 803 | 1236 | 55086 |
+| C | poll | 5498 | 5478 | 76817 | 814 | 1384 | 57726 |
+| C | epoll | 456 | 452 | 68300 | 927 | 1503 | 66716 |
+| C | io_uring | 131 | 131 | 78738 | 784 | 1458 | 54342 |
+
+A separate pass counted blocks and peak live bytes from the loop
+allocator. Both builds measured 24,841 allocations and 328,520 peak
+bytes for poll and 24,839 allocations and 324,416 peak bytes for each
+other driver. All ended with zero live blocks and zero double frees.
+These figures exclude sockets and kernel mappings. For this configuration
+the ring also maps 512 submission entries of 64 bytes, the shared counters
+and indices and 1,024 completion entries of 16 bytes.
+
+The default tries io_uring for its lower idle and busy CPU use and higher
+throughput on this workload. A C run had a p99 batch time of 2,195 µs
+on the ring. Tail latency varies over 96 batches. Remeasure with the
+application's concurrency and payloads. Above the ring limit or on a
+restricted kernel the automatic driver uses epoll, which avoids polling
+all idle sockets. Run `scripts/proof.sh 72.9-loops examples/async-echo -script=proof.sh`
+on a Linux host with both drivers to repeat the comparison.

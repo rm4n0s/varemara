@@ -1,0 +1,335 @@
+== examples/async-echo/main.vare
+// One thread serves 64 TCP echo clients using one loop. Run this with
+// varemara run examples/async-echo. A first argument selects a backend.
+// covers: VR-3512 VR-3514 VR-3519
+package main
+
+import (
+	"fmt"
+	"io/async"
+	"mem"
+	"runtime"
+	"slices"
+)
+
+const peers = 64
+const size = 64
+const rounds = 96
+
+type end struct {
+	h      async.Handle
+	server bool
+	buf    []byte
+	n      int
+}
+
+func connect(l *async.Loop, ln async.Handle, address string, server, client *end) cant {
+	a := try l.Accept(ln)
+	b := try l.Connect("tcp4", address)
+	var dst [2]async.Completion
+	for pending := 2; pending != 0; {
+		n := try l.Wait(dst[:])
+		for i := range n {
+			c := &dst[i]
+			try c.Check()
+			switch c.ID {
+			case a:
+				server.h, server.server = c.Conn, true
+			case b:
+				client.h = c.Conn
+			default:
+				panic("unexpected connection")
+			}
+			pending--
+		}
+	}
+	server.buf = try l.Buffer(server.h)
+	client.buf = try l.Buffer(client.h)
+}
+
+// All servers have a pending read. Start the clients, then handle the
+// next completion regardless of which side or connection produced it.
+func roundTrip(l *async.Loop, clients []end, ends map[async.Handle]*end, data []byte) cant {
+	for i := range clients {
+		h := clients[i].h
+		_ = try l.Read(h, clients[i].buf)
+		_ = try l.Write(h, data)
+	}
+	var dst [128]async.Completion
+	for pending := 4 * peers; pending > 0; {
+		n := try l.Wait(dst[:])
+		for i := range n {
+			c := &dst[i]
+			try c.Check()
+			e := ends[c.Conn]
+			switch c.Kind {
+			case async.ReadDone:
+				e.n += c.N
+				if e.n < size {
+					_ = try l.Read(e.h, e.buf[e.n:])
+					continue
+				}
+				e.n = 0
+				if e.server {
+					_ = try l.Write(e.h, e.buf)
+				} else if !slices.Equal(data, e.buf) {
+					panic("wrong echo")
+				}
+			case async.WriteDone:
+				if c.N != size {
+					panic("short write")
+				}
+			default:
+				panic("unexpected transfer")
+			}
+			pending--
+		}
+	}
+}
+
+func run(backend string, measure bool, a mem.Allocator) cant {
+	l := try async.New(async.Config{Backend: backend, MaxConnections: 2 * peers, MaxOperations: 4 * peers, BufferSize: size}, a)
+	defer l.Free()
+	ln := try l.Listen("tcp4", "127.0.0.1:0", async.ListenOptions{})
+	addr := try l.LocalAddr(ln)
+	address := addr.String(context.temp)
+	var servers, clients [peers]end
+	ends := make(map[async.Handle]*end, context.temp)
+	for i := range peers {
+		try connect(l, ln, address, &servers[i], &clients[i])
+		ends[servers[i].h] = &servers[i]
+		ends[clients[i].h] = &clients[i]
+	}
+	var data [size]byte
+	var elapsed [rounds]int64
+	var idle, idleCPU, busy, busyCPU int64
+	for j := range rounds {
+		data[0] = byte(j)
+		for i := range peers {
+			_ = try l.Read(servers[i].h, servers[i].buf)
+		}
+		if j == 0 {
+			var dst [1]async.Completion
+			t, cpu := runtime.Nanotime(), runtime.ThreadTime()
+			for range 1000 {
+				if try l.Poll(dst[:]) != 0 {
+					panic("idle completion")
+				}
+			}
+			idle, idleCPU = runtime.Nanotime()-t, runtime.ThreadTime()-cpu
+		}
+		t, cpu := runtime.Nanotime(), runtime.ThreadTime()
+		try roundTrip(l, clients[:], ends, data[:])
+		elapsed[j] = runtime.Nanotime() - t
+		busy += elapsed[j]
+		busyCPU += runtime.ThreadTime() - cpu
+	}
+	if measure {
+		fmt.Println("selected", l.Backend())
+		slices.Sort(elapsed[:])
+		fmt.Println("idle ns/poll", idle/1000, "cpu ns/poll", idleCPU/1000)
+		fmt.Println("echoes/s", peers*rounds*1000000000/busy, "batch p50 us", elapsed[rounds/2]/1000, "p99 us", elapsed[rounds*99/100]/1000, "busy cpu us", busyCPU/1000)
+	}
+	fmt.Println(peers*rounds, "echoes verified")
+}
+
+func main() {
+	if err := example(runtime.Arg(1), runtime.Arg(2)); err != nil {
+		fmt.Println(err.Route(), err.Message)
+	}
+}
+
+== examples/async-echo/measure.vare
+package main
+
+import (
+	"fmt"
+	"io/async"
+	"mem"
+	"unsafe"
+)
+
+// Count loop allocations in a separate pass so tracking is outside
+// the timed workload. The peak covers memory owned by the loop allocator.
+type meter struct {
+	tr    *mem.Tracking
+	count int
+	peak  uintptr
+}
+
+func (m *meter) Alloc(size, align uintptr) unsafe.Pointer {
+	p := m.tr.Alloc(size, align)
+	m.count++
+	m.peak = max(m.peak, m.tr.Bytes())
+	return p
+}
+
+func (m *meter) Free(p unsafe.Pointer) { m.tr.Free(p) }
+
+func (m *meter) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	q := m.tr.Resize(p, oldSize, newSize, align)
+	m.count++
+	m.peak = max(m.peak, m.tr.Bytes())
+	return q
+}
+
+func (m *meter) FreeAll() { m.tr.FreeAll() }
+
+func example(backend, mode string) cant {
+	if mode == "selection" {
+		l := try async.New(async.Config{MaxOperations: 16385})
+		defer l.Free()
+		fmt.Println("automatic above ring limit", l.Backend())
+		r, err := async.New(async.Config{Backend: "io_uring", MaxOperations: 16385})
+		if r != nil || err == nil || !err.HasRoute(async.New.Unsupported) {
+			panic("missing unsupported result")
+		}
+		fmt.Println("explicit above ring limit", err.Route())
+		return
+	}
+	if mode == "memory" {
+		m := meter{tr: mem.NewTracking(context.allocator)}
+		defer m.tr.Destroy()
+		try run(backend, false, &m)
+		fmt.Println("allocations", m.count, "peak bytes", m.peak, "live", m.tr.Live(), "double frees", m.tr.DoubleFrees())
+		return
+	}
+	try run(backend, mode == "time", context.allocator)
+}
+
+== examples/async-echo/proof.sh
+#!/bin/sh
+set -eu
+. scripts/portable.sh
+need timeout
+uname -smr
+echo "Loopback, 64 clients, 1000 idle polls, 96 batches of 64 simultaneous 64-byte echoes"
+echo "Unoptimized, recording off, timing and allocation tracking in separate processes"
+for backend in native c; do
+    echo "$backend"
+    program="${VAREMARA%/*}/echo-$backend"
+    timeout -k 3 120 "$VAREMARA" build -backend "$backend" -o "$program" examples/async-echo
+    timeout -k 3 30 "$program" "" selection
+    timeout -k 3 30 "$program" "" time
+    for driver in poll epoll io_uring; do
+        echo "memory $driver"
+        timeout -k 3 30 "$program" "$driver" memory
+    done
+    for order in "poll epoll io_uring" "epoll io_uring poll" "io_uring poll epoll"; do
+        for driver in $order; do
+            timeout -k 3 30 "$program" "$driver" time
+        done
+    done
+done
+echo "Default on capable Linux hosts is io_uring, with epoll fallback before submission."
+
+$ examples/async-echo/proof.sh
+Linux 7.4.0-458.vanilla.fc45.x86_64 x86_64
+Loopback, 64 clients, 1000 idle polls, 96 batches of 64 simultaneous 64-byte echoes
+Unoptimized, recording off, timing and allocation tracking in separate processes
+native
+automatic above ring limit epoll
+explicit above ring limit New.Unsupported
+selected io_uring
+idle ns/poll 487 cpu ns/poll 483
+echoes/s 78721 batch p50 us 796 p99 us 1616 busy cpu us 55023
+6144 echoes verified
+memory poll
+6144 echoes verified
+allocations 24841 peak bytes 328520 live 0 double frees 0
+memory epoll
+6144 echoes verified
+allocations 24839 peak bytes 324416 live 0 double frees 0
+memory io_uring
+6144 echoes verified
+allocations 24839 peak bytes 324416 live 0 double frees 0
+selected poll
+idle ns/poll 6773 cpu ns/poll 6749
+echoes/s 76394 batch p50 us 832 p99 us 1249 busy cpu us 58572
+6144 echoes verified
+selected epoll
+idle ns/poll 809 cpu ns/poll 804
+echoes/s 66092 batch p50 us 941 p99 us 1644 busy cpu us 69490
+6144 echoes verified
+selected io_uring
+idle ns/poll 463 cpu ns/poll 463
+echoes/s 78168 batch p50 us 807 p99 us 1236 busy cpu us 55479
+6144 echoes verified
+selected epoll
+idle ns/poll 811 cpu ns/poll 807
+echoes/s 66984 batch p50 us 941 p99 us 1918 busy cpu us 68407
+6144 echoes verified
+selected io_uring
+idle ns/poll 469 cpu ns/poll 464
+echoes/s 78671 batch p50 us 800 p99 us 1274 busy cpu us 55086
+6144 echoes verified
+selected poll
+idle ns/poll 6253 cpu ns/poll 6203
+echoes/s 76352 batch p50 us 830 p99 us 1282 busy cpu us 58711
+6144 echoes verified
+selected io_uring
+idle ns/poll 458 cpu ns/poll 458
+echoes/s 79137 batch p50 us 803 p99 us 1213 busy cpu us 54772
+6144 echoes verified
+selected poll
+idle ns/poll 6720 cpu ns/poll 6654
+echoes/s 75874 batch p50 us 828 p99 us 1496 busy cpu us 58839
+6144 echoes verified
+selected epoll
+idle ns/poll 813 cpu ns/poll 807
+echoes/s 67226 batch p50 us 936 p99 us 1799 busy cpu us 68272
+6144 echoes verified
+c
+automatic above ring limit epoll
+explicit above ring limit New.Unsupported
+selected io_uring
+idle ns/poll 134 cpu ns/poll 133
+echoes/s 79818 batch p50 us 782 p99 us 1679 busy cpu us 53709
+6144 echoes verified
+memory poll
+6144 echoes verified
+allocations 24841 peak bytes 328520 live 0 double frees 0
+memory epoll
+6144 echoes verified
+allocations 24839 peak bytes 324416 live 0 double frees 0
+memory io_uring
+6144 echoes verified
+allocations 24839 peak bytes 324416 live 0 double frees 0
+selected poll
+idle ns/poll 5543 cpu ns/poll 5528
+echoes/s 76710 batch p50 us 808 p99 us 1408 busy cpu us 57842
+6144 echoes verified
+selected epoll
+idle ns/poll 456 cpu ns/poll 452
+echoes/s 68300 batch p50 us 921 p99 us 1668 busy cpu us 66716
+6144 echoes verified
+selected io_uring
+idle ns/poll 132 cpu ns/poll 131
+echoes/s 78367 batch p50 us 772 p99 us 2195 busy cpu us 54601
+6144 echoes verified
+selected epoll
+idle ns/poll 436 cpu ns/poll 436
+echoes/s 67714 batch p50 us 927 p99 us 1503 busy cpu us 67311
+6144 echoes verified
+selected io_uring
+idle ns/poll 131 cpu ns/poll 131
+echoes/s 78738 batch p50 us 788 p99 us 1458 busy cpu us 54342
+6144 echoes verified
+selected poll
+idle ns/poll 5498 cpu ns/poll 5478
+echoes/s 77209 batch p50 us 814 p99 us 1276 busy cpu us 57328
+6144 echoes verified
+selected io_uring
+idle ns/poll 126 cpu ns/poll 125
+echoes/s 80177 batch p50 us 784 p99 us 1241 busy cpu us 53493
+6144 echoes verified
+selected poll
+idle ns/poll 5398 cpu ns/poll 5382
+echoes/s 76817 batch p50 us 815 p99 us 1384 busy cpu us 57726
+6144 echoes verified
+selected epoll
+idle ns/poll 462 cpu ns/poll 455
+echoes/s 68370 batch p50 us 932 p99 us 1340 busy cpu us 66431
+6144 echoes verified
+Default on capable Linux hosts is io_uring, with epoll fallback before submission.
+exit code 0

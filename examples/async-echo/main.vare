@@ -1,0 +1,139 @@
+// One thread serves 64 TCP echo clients using one loop. Run this with
+// varemara run examples/async-echo. A first argument selects a backend.
+// covers: VR-3512 VR-3514 VR-3519
+package main
+
+import (
+	"fmt"
+	"io/async"
+	"mem"
+	"runtime"
+	"slices"
+)
+
+const peers = 64
+const size = 64
+const rounds = 96
+
+type end struct {
+	h      async.Handle
+	server bool
+	buf    []byte
+	n      int
+}
+
+func connect(l *async.Loop, ln async.Handle, address string, server, client *end) cant {
+	a := try l.Accept(ln)
+	b := try l.Connect("tcp4", address)
+	var dst [2]async.Completion
+	for pending := 2; pending != 0; {
+		n := try l.Wait(dst[:])
+		for i := range n {
+			c := &dst[i]
+			try c.Check()
+			switch c.ID {
+			case a:
+				server.h, server.server = c.Conn, true
+			case b:
+				client.h = c.Conn
+			default:
+				panic("unexpected connection")
+			}
+			pending--
+		}
+	}
+	server.buf = try l.Buffer(server.h)
+	client.buf = try l.Buffer(client.h)
+}
+
+// All servers have a pending read. Start the clients, then handle the
+// next completion regardless of which side or connection produced it.
+func roundTrip(l *async.Loop, clients []end, ends map[async.Handle]*end, data []byte) cant {
+	for i := range clients {
+		h := clients[i].h
+		_ = try l.Read(h, clients[i].buf)
+		_ = try l.Write(h, data)
+	}
+	var dst [128]async.Completion
+	for pending := 4 * peers; pending > 0; {
+		n := try l.Wait(dst[:])
+		for i := range n {
+			c := &dst[i]
+			try c.Check()
+			e := ends[c.Conn]
+			switch c.Kind {
+			case async.ReadDone:
+				e.n += c.N
+				if e.n < size {
+					_ = try l.Read(e.h, e.buf[e.n:])
+					continue
+				}
+				e.n = 0
+				if e.server {
+					_ = try l.Write(e.h, e.buf)
+				} else if !slices.Equal(data, e.buf) {
+					panic("wrong echo")
+				}
+			case async.WriteDone:
+				if c.N != size {
+					panic("short write")
+				}
+			default:
+				panic("unexpected transfer")
+			}
+			pending--
+		}
+	}
+}
+
+func run(backend string, measure bool, a mem.Allocator) cant {
+	l := try async.New(async.Config{Backend: backend, MaxConnections: 2 * peers, MaxOperations: 4 * peers, BufferSize: size}, a)
+	defer l.Free()
+	ln := try l.Listen("tcp4", "127.0.0.1:0", async.ListenOptions{})
+	addr := try l.LocalAddr(ln)
+	address := addr.String(context.temp)
+	var servers, clients [peers]end
+	ends := make(map[async.Handle]*end, context.temp)
+	for i := range peers {
+		try connect(l, ln, address, &servers[i], &clients[i])
+		ends[servers[i].h] = &servers[i]
+		ends[clients[i].h] = &clients[i]
+	}
+	var data [size]byte
+	var elapsed [rounds]int64
+	var idle, idleCPU, busy, busyCPU int64
+	for j := range rounds {
+		data[0] = byte(j)
+		for i := range peers {
+			_ = try l.Read(servers[i].h, servers[i].buf)
+		}
+		if j == 0 {
+			var dst [1]async.Completion
+			t, cpu := runtime.Nanotime(), runtime.ThreadTime()
+			for range 1000 {
+				if try l.Poll(dst[:]) != 0 {
+					panic("idle completion")
+				}
+			}
+			idle, idleCPU = runtime.Nanotime()-t, runtime.ThreadTime()-cpu
+		}
+		t, cpu := runtime.Nanotime(), runtime.ThreadTime()
+		try roundTrip(l, clients[:], ends, data[:])
+		elapsed[j] = runtime.Nanotime() - t
+		busy += elapsed[j]
+		busyCPU += runtime.ThreadTime() - cpu
+	}
+	if measure {
+		fmt.Println("selected", l.Backend())
+		slices.Sort(elapsed[:])
+		fmt.Println("idle ns/poll", idle/1000, "cpu ns/poll", idleCPU/1000)
+		fmt.Println("echoes/s", peers*rounds*1000000000/busy, "batch p50 us", elapsed[rounds/2]/1000, "p99 us", elapsed[rounds*99/100]/1000, "busy cpu us", busyCPU/1000)
+	}
+	fmt.Println(peers*rounds, "echoes verified")
+}
+
+func main() {
+	if err := example(runtime.Arg(1), runtime.Arg(2)); err != nil {
+		fmt.Println(err.Route(), err.Message)
+	}
+}

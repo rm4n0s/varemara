@@ -317,3 +317,12 @@ const (
 	EPOLL_CTL_DEL = 2
 	EPOLL_CTL_MOD = 3
 )
+
+// Linux ring calls have the same numbers on all three supported processors.
+const (
+	SYS_io_uring_setup    = 425
+	SYS_io_uring_enter    = 426
+	SYS_io_uring_register = 427
+	ECANCELED             = 125
+	MAP_SHARED            = 1
+)

@@ -61,7 +61,7 @@ func TestReadinessParity(t *testing.T) {
 
 // A writable peer must not wake a read-only wait.
 func TestReadinessInterests(t *testing.T) {
-	l := testLoop(t)
+	l := testLoop(t, reactor.System)
 	defer l.Free()
 	ln, addr := listener(t, l)
 	c := dial(t, addr)
@@ -100,7 +100,7 @@ func TestReadinessInterests(t *testing.T) {
 // Close a registered read before the next readiness batch, then drive
 // the same slot again. The old filter must not affect its replacement.
 func TestCloseRegistration(t *testing.T) {
-	l := testLoop(t)
+	l := testLoop(t, reactor.System)
 	defer l.Free()
 	ln, addr := listener(t, l)
 	var dst [2]Completion

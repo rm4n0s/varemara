@@ -1,0 +1,85 @@
+//vare:build !android
+package async
+
+import (
+	"runtime"
+	"testing"
+)
+
+// covers: VR-3519
+func TestRing(t *testing.T) {
+	l, err := New(Config{Backend: "io_uring", MaxConnections: 2, MaxOperations: 2})
+	if err != nil {
+		if !err.HasRoute(New.Unsupported) {
+			t.Fatal(err)
+		}
+		t.Logf("kernel ring unavailable, testing rejection only: %v", err)
+		return
+	}
+	defer l.Free()
+	ln, addr := listener(t, l)
+	peer := dial(t, addr)
+	defer peer.Free()
+	h := acceptPeer(t, l, ln)
+	var b [1]byte
+	for range 24 {
+		read, err := l.Read(h, b[:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, err := l.Accept(ln)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := l.Write(h, nil); err == nil || !err.HasRoute(Loop.Write->Loop.transfer->Loop.reserve.QueueFull) {
+			t.Fatalf("saturation: %v", err)
+		}
+		var dst [2]Completion
+		if n, err := l.Poll(dst[:]); n != 0 || err != nil {
+			t.Fatalf("pending: %d %v", n, err)
+		}
+		if !l.Cancel(read) {
+			t.Fatal("cancel read")
+		}
+		l.interrupts()
+		op := &l.ops[read.key.Index()]
+		if op.ready || len(op.data) != 1 || l.outstanding != 2 {
+			t.Fatal("buffer released before the terminal packet")
+		}
+		c := one(t, l, read)
+		if err := c.Check(); err == nil || !err.HasRoute(Loop.Read->operation.report.Cancelled) {
+			t.Fatalf("read: %v", err)
+		}
+		if !l.Cancel(a) {
+			t.Fatal("cancel accept")
+		}
+		c = one(t, l, a)
+		if err := c.Check(); err == nil || !err.HasRoute(Loop.Accept->operation.report.Cancelled) {
+			t.Fatalf("accept: %v", err)
+		}
+	}
+	if _, err := l.Read(h, b[:]); err != nil {
+		t.Fatal(err)
+	}
+	// Drain a submission and its separate cancellation packet on Free.
+}
+
+// covers: VR-3519
+func TestRingUnavailable(t *testing.T) {
+	l, err := New(Config{Backend: "io_uring", MaxOperations: 16385})
+	if err == nil || l != nil || !err.HasRoute(New.Unsupported) {
+		t.Fatal("expected unavailable ring")
+	}
+	ref, err := New(Config{MaxOperations: 16385})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ref.Free()
+	if ref.Backend() != "epoll" {
+		t.Fatal("expected automatic epoll selection")
+	}
+	var ring runtime.Ring
+	if e := ring.Open(0); e != runtime.EINVAL {
+		t.Fatalf("invalid ring size: %d", e)
+	}
+}

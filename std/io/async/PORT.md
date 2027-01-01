@@ -2,8 +2,9 @@
 
 Varemara's own completion loop (SPEC §17.6). The reference driver
 uses runtime.Poll on nonblocking sockets. Select it with Backend "poll".
-An empty Backend selects "epoll" on Linux and Android, "kqueue" on macOS
-and iOS and "iocp" on Windows. Each readiness driver batches up to 128 notifications, coalesces registration
+An empty Backend tries "io_uring" on Linux with "epoll" as fallback.
+Android selects "epoll", macOS and iOS "kqueue" and Windows "iocp".
+Loop.Backend reports the selection. Each readiness driver batches up to 128 notifications, coalesces registration
 changes and makes at most one attempt per direction per socket per batch.
 It watches writes only while connecting or sending. Separate read and
 write filters can notify together. Hangup still allows buffered data to be
@@ -52,6 +53,26 @@ and leaves submissions pending if that token stops. The earlier of the
 collecting deadline and the first queued deadline bounds the system wait.
 Without a deadline, the wake pipe or a posted packet interrupts an
 indefinite wait.
+
+## Linux
+
+The loop probes io_uring before accepting operations. It needs one shared
+mapping for the two queues, lossless completions, fast poll and support
+for accept, connect, receive, send, poll and asynchronous cancellation.
+It needs two submission entries per ordinary slot for the operation and
+its cancellation, rounded up to a power of two with a minimum of eight.
+The maximum is 32,768 entries, or 16,384 ordinary slots. The mappings and
+kernel memory are additional to the loop allocator. A setup failure or a
+larger configuration selects epoll automatically. An explicit "io_uring"
+request instead reports Unsupported. No live operation changes drivers.
+
+The owner batches submission on Poll and Wait, and collects up to 128
+kernel results per pass. A nonblocking write that finishes immediately
+needs no ring entry. A would-block response arms a one-shot poll on that
+ring. The queue descriptor and wake pipe share the system wait. Only the
+original operation's terminal packet ends the buffer loan. Cancellation
+has a separate notification, also drained on Free. As on Windows, an
+accept occupies a stream slot while submitted.
 
 ## Windows
 

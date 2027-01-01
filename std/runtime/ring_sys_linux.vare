@@ -1,0 +1,16 @@
+package runtime
+
+import "unsafe"
+
+func ringCall(number, a, b, c, d uintptr) (int, int) {
+	return syscall(number, a, b, c, d, 0, 0)
+}
+
+func ringMap(fd int, size, offset uintptr) (unsafe.Pointer, int) {
+	p, e := syscall(SYS_mmap, 0, size, protRW, MAP_SHARED, uintptr(fd), offset)
+	return unsafe.Pointer(uintptr(p)), e
+}
+
+func ringUnmap(p unsafe.Pointer, size uintptr) int {
+	return errnoOf(rawSyscall(SYS_munmap, uintptr(p), size, 0, 0, 0, 0))
+}

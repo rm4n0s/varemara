@@ -1,0 +1,56 @@
+package main
+
+import (
+	"fmt"
+	"io/async"
+	"mem"
+	"unsafe"
+)
+
+// Count loop allocations in a separate pass so tracking is outside
+// the timed workload. The peak covers memory owned by the loop allocator.
+type meter struct {
+	tr    *mem.Tracking
+	count int
+	peak  uintptr
+}
+
+func (m *meter) Alloc(size, align uintptr) unsafe.Pointer {
+	p := m.tr.Alloc(size, align)
+	m.count++
+	m.peak = max(m.peak, m.tr.Bytes())
+	return p
+}
+
+func (m *meter) Free(p unsafe.Pointer) { m.tr.Free(p) }
+
+func (m *meter) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	q := m.tr.Resize(p, oldSize, newSize, align)
+	m.count++
+	m.peak = max(m.peak, m.tr.Bytes())
+	return q
+}
+
+func (m *meter) FreeAll() { m.tr.FreeAll() }
+
+func example(backend, mode string) cant {
+	if mode == "selection" {
+		l := try async.New(async.Config{MaxOperations: 16385})
+		defer l.Free()
+		fmt.Println("automatic above ring limit", l.Backend())
+		r, err := async.New(async.Config{Backend: "io_uring", MaxOperations: 16385})
+		if r != nil || err == nil || !err.HasRoute(async.New.Unsupported) {
+			panic("missing unsupported result")
+		}
+		fmt.Println("explicit above ring limit", err.Route())
+		return
+	}
+	if mode == "memory" {
+		m := meter{tr: mem.NewTracking(context.allocator)}
+		defer m.tr.Destroy()
+		try run(backend, false, &m)
+		fmt.Println("allocations", m.count, "peak bytes", m.peak, "live", m.tr.Live(), "double frees", m.tr.DoubleFrees())
+		return
+	}
+	try run(backend, mode == "time", context.allocator)
+}

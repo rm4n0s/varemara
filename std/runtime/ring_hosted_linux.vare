@@ -1,0 +1,203 @@
+//vare:build !android
+package runtime
+
+import "unsafe"
+
+// Linux io_uring UAPI layouts. No extended entries or polling threads.
+type ringParams struct {
+	sq, cq, flags, cpu, idle, features, work uint32
+	reserved                                 [3]uint32
+	submit, complete                         [10]uint32
+}
+
+type ringEntry struct {
+	code            uint8
+	flags           uint8
+	priority        uint16
+	fd              int32
+	offset, address uint64
+	size, options   uint32
+	id              uint64
+	extra           [3]uint64
+}
+
+type ringResult struct {
+	id     uint64
+	result int32
+	flags  uint32
+}
+
+type ringProbe struct {
+	last, count uint8
+	reserved    [14]byte
+	ops         [256]uint64
+}
+
+const (
+	ringPoll    = 6
+	ringAccept  = 13
+	ringCancel  = 14
+	ringConnect = 16
+	ringSend    = 26
+	ringRecv    = 27
+)
+
+// Ring holds one single-owner submission and completion queue. Do not copy
+// after Open. The flags and offsets come from the system, with separate
+// mappings for the shared counters and the submission entries.
+type Ring struct {
+	fd                             int
+	open                           bool
+	shared, entries                unsafe.Pointer
+	size, entryBytes               uintptr
+	sqHead, sqTail, cqHead, cqTail *uint32
+	array, results                 unsafe.Pointer
+	tail, sqMask, cqMask           uint32
+}
+
+func ringWord(p unsafe.Pointer, offset uint32) *uint32 {
+	return (*uint32)(unsafe.Add(p, int(offset)))
+}
+
+// Open checks the operations and mapping features before any work can
+// enter the ring. It returns an errno on unsupported or restricted hosts.
+func (r *Ring) Open(n int) int {
+	if n < 1 || n > 32768 || r.open {
+		return EINVAL
+	}
+	var p ringParams
+	fd, e := ringCall(SYS_io_uring_setup, uintptr(n), uintptr(unsafe.Pointer(&p)), 0, 0)
+	if e != 0 {
+		return e
+	}
+	r.fd, r.open = fd, true
+	// SINGLE_MMAP, NODROP and FAST_POLL.
+	if p.features&0x23 != 0x23 {
+		r.Close()
+		return ENOTSUP
+	}
+	var probe ringProbe
+	_, e = ringCall(SYS_io_uring_register, uintptr(fd), 8, uintptr(unsafe.Pointer(&probe)), 256)
+	if e != 0 {
+		r.Close()
+		return e
+	}
+	for _, op := range []int{ringPoll, ringAccept, ringCancel, ringConnect, ringSend, ringRecv} {
+		if op >= int(probe.count) || probe.ops[op]&(1<<16) == 0 {
+			r.Close()
+			return ENOTSUP
+		}
+	}
+	r.size = uintptr(max(p.submit[6]+4*p.sq, p.complete[5]+16*p.cq))
+	r.entryBytes = 64 * uintptr(p.sq)
+	r.shared, e = ringMap(fd, r.size, 0)
+	if e == 0 {
+		r.entries, e = ringMap(fd, r.entryBytes, 0x10000000)
+	}
+	if e != 0 {
+		r.Close()
+		return e
+	}
+	r.sqHead = ringWord(r.shared, p.submit[0])
+	r.sqTail = ringWord(r.shared, p.submit[1])
+	r.cqHead = ringWord(r.shared, p.complete[0])
+	r.cqTail = ringWord(r.shared, p.complete[1])
+	r.sqMask = *ringWord(r.shared, p.submit[2])
+	r.cqMask = *ringWord(r.shared, p.complete[2])
+	r.array = unsafe.Add(r.shared, int(p.submit[6]))
+	r.results = unsafe.Add(r.shared, int(p.complete[5]))
+	return 0
+}
+
+// Descriptor is borrowed for polling alongside the loop's wake pipe.
+func (r *Ring) Descriptor() int { return r.fd }
+
+// Close releases both mappings and the descriptor after draining.
+func (r *Ring) Close() {
+	if !r.open {
+		return
+	}
+	if r.entries != nil && ringUnmap(r.entries, r.entryBytes) != 0 {
+		panic("runtime: cannot unmap submission entries")
+	}
+	if r.shared != nil && ringUnmap(r.shared, r.size) != 0 {
+		panic("runtime: cannot unmap shared ring")
+	}
+	if FileClose(r.fd) != 0 {
+		panic("runtime: cannot close ring")
+	}
+	*r = Ring{}
+}
+
+// Flush publishes all complete entries. A short enter leaves a prefix
+// consumed and a suffix to submit, never an entry to copy a second time.
+func (r *Ring) Flush() int {
+	if r.tail == atomicLoadUint32(r.sqHead) {
+		return 0
+	}
+	atomicStoreUint32(r.sqTail, r.tail)
+	for {
+		left := r.tail - atomicLoadUint32(r.sqHead)
+		if left == 0 {
+			return 0
+		}
+		_, e := ringCall(SYS_io_uring_enter, uintptr(r.fd), uintptr(left), 0, 0)
+		if e != 0 && e != EINTR {
+			return e
+		}
+	}
+}
+
+func (r *Ring) push(entry ringEntry) int {
+	if r.tail-atomicLoadUint32(r.sqHead) > r.sqMask {
+		if e := r.Flush(); e != 0 {
+			return e
+		}
+	}
+	i := r.tail & r.sqMask
+	*(*ringEntry)(unsafe.Add(r.entries, int(i)*64)) = entry
+	*ringWord(r.array, i*4) = i
+	r.tail++
+	return 0
+}
+
+// Transfer queues a borrowed TCP buffer through the matching completion.
+func (r *Ring) Transfer(id uint64, fd int, data []byte, write bool) int {
+	code := uint8(ringRecv)
+	flags := uint32(0)
+	if write {
+		code, flags = ringSend, msgNosignal
+	}
+	return r.push(ringEntry{code: code, fd: int32(fd), address: uint64(uintptr(unsafe.Pointer(&data[0]))), size: uint32(min(len(data), 1<<30)), options: flags, id: id})
+}
+
+// Accept queues an accept that returns a nonblocking, close-on-exec socket.
+func (r *Ring) Accept(id uint64, fd int) int {
+	return r.push(ringEntry{code: ringAccept, fd: int32(fd), options: sockNonblock | sockCloexec, id: id})
+}
+
+// Connect borrows addr until the matching completion.
+func (r *Ring) Connect(id uint64, fd int, addr *SockAddr) int {
+	return r.push(ringEntry{code: ringConnect, fd: int32(fd), address: uint64(uintptr(unsafe.Pointer(&addr.data))), offset: uint64(addr.Len), id: id})
+}
+
+// Ready waits for one readiness notification after a would-block result.
+func (r *Ring) Ready(id uint64, fd int, events int16) int {
+	return r.push(ringEntry{code: ringPoll, fd: int32(fd), options: uint32(events), id: id})
+}
+
+// Cancel posts a separate request. Its result never releases the target.
+func (r *Ring) Cancel(id, target uint64) int {
+	return r.push(ringEntry{code: ringCancel, fd: -1, address: target, id: id})
+}
+
+// Pop consumes one completion. Copy the result before advancing the head.
+func (r *Ring) Pop() (uint64, int, bool) {
+	head := atomicLoadUint32(r.cqHead)
+	if head == atomicLoadUint32(r.cqTail) {
+		return 0, 0, false
+	}
+	entry := *(*ringResult)(unsafe.Add(r.results, int(head&r.cqMask)*16))
+	atomicStoreUint32(r.cqHead, head+1)
+	return entry.id, int(entry.result), true
+}

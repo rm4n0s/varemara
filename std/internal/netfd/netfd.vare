@@ -770,3 +770,9 @@ func (f *FD) simple(call func(fd int) int) (why Why, errno int) {
 	}
 	return OK, 0
 }
+
+// AdoptStream takes sole ownership of a nonblocking, close-on-exec stream
+// descriptor returned by the system's asynchronous accept operation.
+func (f *FD) AdoptStream(fd, family int) {
+	*f = FD{Family: family, Kind: runtime.SOCK_STREAM, sys: fd, state: opened}
+}

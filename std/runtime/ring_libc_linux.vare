@@ -1,0 +1,28 @@
+//vare:build !android
+package runtime
+
+import "unsafe"
+
+//vare:extern syscall
+//vare:variadic 1
+//vare:stack 512
+func cringcall(number int, a, b, c, d, e, f uintptr) int
+
+func ringCall(number, a, b, c, d uintptr) (int, int) {
+	return sized(cringcall(int(number), a, b, c, d, 0, 0))
+}
+
+func ringMap(fd int, size, offset uintptr) (unsafe.Pointer, int) {
+	p := mmap(nil, size, protRW, MAP_SHARED, int32(fd), int(offset))
+	if uintptr(p) == ^uintptr(0) {
+		return nil, errno()
+	}
+	return p, 0
+}
+
+func ringUnmap(p unsafe.Pointer, size uintptr) int {
+	if munmap(p, size) != 0 {
+		return errno()
+	}
+	return 0
+}

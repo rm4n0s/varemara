@@ -9425,3 +9425,9 @@ Use an unsigned simulator build of a temporary project with its own bundle ident
 **Chosen meanwhile** Preserve the order in which the system returns independent operations. A write packet may already be queued when close cancels a read. Both transfers have to complete exactly once before CloseDone. A Windows AcceptEx reserves a stream slot while the system holds its destination socket. Keep overlapped storage stable even for calls that immediately report success.
 
 **If changed** Revisit the pending accept allowance, the tests of simultaneous transfers and the drain protocol before reordering packets or reusing storage.
+
+## 2531. Which Linux backend should an empty configuration select? (2027-01-01, step 72.9)
+
+**Chosen meanwhile** Probe io_uring on Linux and use epoll if the kernel lacks support, blocks setup or cannot fit both the work and cancellation entries. An explicit selection returns Unsupported instead of silently changing drivers. Loop.Backend reports the result. The 64-client comparison in BENCHMARKS.md found lower median CPU time and higher throughput on the ring across both compiler backends. Android keeps epoll because availability of Linux kernel calls there depends on the platform API and process policy.
+
+**If changed** Revisit the measured workload, the default selection and fallback tests and the backend table. Keep accepted submissions on their original driver.

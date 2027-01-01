@@ -117,7 +117,8 @@ type Loop struct {
 //
 // vet:result 1 own
 func New(config Config, a mem.Allocator = context.allocator) *Loop cant InvalidConfig, NoMemory, Unsupported {
-	if config.Backend == "" {
+	automatic := config.Backend == ""
+	if automatic {
 		config.Backend = completionSystem
 		if config.Backend == "" {
 			config.Backend = reactor.System
@@ -175,7 +176,13 @@ func New(config Config, a mem.Allocator = context.allocator) *Loop cant InvalidC
 		l.Free()
 		fail NoMemory("no memory for results")
 	}
-	if e := l.openDriver(); e != 0 {
+	e := l.openDriver()
+	if e != 0 && automatic && !l.system && reactor.System != "" {
+		// Only initial selection can fall back. No operations exist yet.
+		l.cfg.Backend, l.system = reactor.System, true
+		e = l.signal.Open()
+	}
+	if e != 0 {
 		l.Free()
 		fail Unsupported("cannot create wait driver", errno: e)
 	}
@@ -187,6 +194,9 @@ func New(config Config, a mem.Allocator = context.allocator) *Loop cant InvalidC
 	}
 	return l
 }
+
+// Backend returns the system implementation selected at creation.
+func (l *Loop) Backend() string { return l.cfg.Backend }
 
 // Free discards unclaimed results and releases the loop's storage.
 func (l *Loop) Free() {

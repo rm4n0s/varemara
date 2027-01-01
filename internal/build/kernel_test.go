@@ -351,6 +351,36 @@ func main() {
 		}
 	}
 
+	headers := headersOfC
+	if target.System != systemAndroid {
+		headers += "\n#include <linux/io_uring.h>\n"
+		for _, test := range []struct{ name, header, fields string }{
+			{"ringParams", "io_uring_params", "sq=sq_entries cq=cq_entries features=features submit=sq_off complete=cq_off"},
+			{"ringEntry", "io_uring_sqe", "code=opcode fd=fd offset=off address=addr size=len options=msg_flags id=user_data"},
+			{"ringResult", "io_uring_cqe", "id=user_data result=res flags=flags"},
+		} {
+			st := scope.Lookup(test.name).Type().Underlying().(*types.Struct)
+			offsets := types.Sizes64.Offsetsof(st)
+			add("sizeof:"+test.name, fmt.Sprint(types.Sizes64.Sizeof(st)), "sizeof(struct "+test.header+")")
+			for _, pair := range strings.Fields(test.fields) {
+				field, member, _ := strings.Cut(pair, "=")
+				index := 0
+				for index < st.NumFields() && st.Field(index).Name() != field {
+					index++
+				}
+				if index == st.NumFields() {
+					t.Fatalf("%s has no field %s", test.name, field)
+				}
+				add(test.name+"."+field, fmt.Sprint(offsets[index]), "offsetof(struct "+test.header+", "+member+")")
+			}
+		}
+		for name, header := range map[string]string{
+			"ringPoll": "POLL_ADD", "ringAccept": "ACCEPT", "ringCancel": "ASYNC_CANCEL",
+			"ringConnect": "CONNECT", "ringSend": "SEND", "ringRecv": "RECV",
+		} {
+			add(name, scope.Lookup(name).(*types.Const).Val().ExactString(), "IORING_OP_"+header)
+		}
+	}
 	if t.Failed() {
 		return
 	}
@@ -359,7 +389,7 @@ func main() {
 	}
 	got := map[string]string{}
 	for file, text := range map[string]string{
-		"numbers": headersOfC + "\nint main(void) {\n#ifndef __GLIBC__\n\tputs(\"musl 1\");\n#endif\n" + body.String() + "\treturn 0;\n}\n",
+		"numbers": headers + "\nint main(void) {\n#ifndef __GLIBC__\n\tputs(\"musl 1\");\n#endif\n" + body.String() + "\treturn 0;\n}\n",
 		"kernel":  headersOfLinux + "\nint main(void) {\n" + kernel.String() + "\treturn 0;\n}\n",
 	} {
 		program := filepath.Join(dir, file)

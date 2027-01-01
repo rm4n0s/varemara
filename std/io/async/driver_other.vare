@@ -1,4 +1,4 @@
-//vare:build !windows
+//vare:build !windows && (!linux || android)
 package async
 
 const completionSystem = ""

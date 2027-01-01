@@ -1,0 +1,160 @@
+//vare:build !android
+package async
+
+import (
+	"internal/netfd"
+	"runtime"
+)
+
+const completionSystem = "io_uring"
+const cancellation = uint64(1) << 63
+
+type platform struct {
+	loop     *Loop
+	ring     runtime.Ring
+	sequence uint32
+	cancels  int
+}
+
+type message struct {
+	key     uint64
+	to      runtime.SockAddr
+	polling bool
+}
+
+func (l *Loop) openDriver() int {
+	if l.cfg.Backend != completionSystem {
+		return l.signal.Open()
+	}
+	p := &l.platform
+	// At most one operation and one cancellation per ordinary slot.
+	if l.cfg.MaxOperations > 16384 {
+		return runtime.ENOTSUP
+	}
+	if e := p.ring.Open(max(8, 2*l.cfg.MaxOperations)); e != 0 {
+		return e
+	}
+	if e := l.signal.Open(); e != 0 {
+		p.ring.Close()
+		return e
+	}
+	p.loop, l.driver = l, p
+	return 0
+}
+
+func (p *platform) start(op *operation, addr *runtime.SockAddr) int {
+	m := &op.message
+	p.sequence++
+	m.key = uint64(p.sequence&0x7fffffff)<<32 | uint64(op.result.ID.key.Index())
+	m.polling = false
+	fd := op.socket.number
+	switch op.result.Kind {
+	case AcceptDone:
+		return p.ring.Accept(m.key, fd)
+	case ConnectDone:
+		if addr != nil {
+			m.to = *addr
+		}
+		return p.ring.Connect(m.key, fd, &m.to)
+	}
+	return p.ring.Transfer(m.key, fd, op.data[op.result.N:], op.result.Kind == WriteDone)
+}
+
+func (p *platform) cancel(op *operation) {
+	key := op.message.key
+	if p.ring.Cancel(key|cancellation, key) != 0 {
+		panic("async: cannot post ring cancellation")
+	}
+	p.cancels++
+}
+
+// A readiness request borrows no buffer, but it still occupies the
+// operation until its own notification has arrived.
+func (p *platform) ready(op *operation) int {
+	mask := int16(runtime.POLLIN)
+	if op.result.Kind == WriteDone || op.result.Kind == ConnectDone {
+		mask = runtime.POLLOUT
+	}
+	op.message.polling = true
+	return p.ring.Ready(op.message.key, op.socket.number, mask)
+}
+
+func (p *platform) result(key uint64, res int) {
+	if key&cancellation != 0 {
+		p.cancels--
+		return
+	}
+	op := &p.loop.ops[int(uint32(key))]
+	if !op.flight || op.message.key != key {
+		panic("async: unexpected completion identity")
+	}
+	s := op.socket
+	n, e := res, 0
+	if res < 0 {
+		n, e = 0, -res
+	}
+	// A nonblocking socket may finish with EAGAIN. Keep the same
+	// operation on this ring and rearm only the affected direction.
+	if op.message.polling && e == 0 || e == runtime.EAGAIN || e == runtime.EINPROGRESS || e == runtime.EINTR {
+		if op.reason != netfd.OK {
+			p.loop.complete(op, 0, runtime.ECANCELED, true)
+			return
+		}
+		if op.message.polling && e == 0 {
+			if op.result.Kind == ConnectDone {
+				why, errno := s.fd.FinishConnect()
+				if why != netfd.WouldBlock && why != netfd.Interrupted {
+					p.loop.complete(op, 0, errno, false)
+					return
+				}
+				e = p.ready(op)
+			} else {
+				e = p.start(op, nil)
+			}
+		} else {
+			e = p.ready(op)
+		}
+		if e == 0 {
+			return
+		}
+		n = 0
+	}
+	if e == 0 && op.result.Kind == AcceptDone {
+		op.peer.fd.AdoptStream(n, s.fd.Family)
+		op.peer.rememberFD()
+		n = 0
+	}
+	p.loop.complete(op, n, e, e == runtime.ECANCELED)
+}
+
+func (p *platform) wait(ms int) int {
+	if e := p.ring.Flush(); e != 0 {
+		return e
+	}
+	if ms != 0 {
+		fds := [2]runtime.PollFD{
+			{Fd: int32(p.ring.Descriptor()), Events: runtime.POLLIN},
+			{Fd: int32(p.loop.signal.Descriptor()), Events: runtime.POLLIN},
+		}
+		if _, e := runtime.Poll(fds[:], ms); e != 0 {
+			return e
+		}
+	}
+	for range 128 {
+		key, result, ok := p.ring.Pop()
+		if !ok {
+			break
+		}
+		p.result(key, result)
+	}
+	return 0
+}
+
+func (p *platform) close() {
+	for p.cancels != 0 {
+		if e := p.wait(-1); e != 0 && e != runtime.EINTR {
+			panic("async: cannot drain ring cancellations")
+		}
+	}
+	p.ring.Close()
+}

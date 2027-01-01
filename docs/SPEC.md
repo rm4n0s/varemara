@@ -2125,7 +2125,7 @@ func OpenFile(name string, flag int, perm FileMode) *File cant grows Opened {
 
 ### 17.6 Asynchronous I/O (O60, P78, M72)
 
-**Planned in M72.** The first use is TCP on hosted systems. A server can keep one accept pending, start a read for each accepted connection, send just the bytes read and start the next read when the write completes. While one peer is silent the same thread can serve the others.
+The first use is TCP on hosted systems. A server can keep one accept pending, start a read for each accepted connection, send just the bytes read and start the next read when the write completes. While one peer is silent the same thread can serve the others.
 
 - **Ownership.** `async.New(config, a)` creates a `*Loop` using `a` (default `context.allocator`). One caller thread owns the loop, submits work and collects results. Only `Wake` and `Cancel` may be called from other threads. The loop starts no scheduler or background thread and requires no new language syntax.<!--VR-3510-->
 - **Capacity.** `Config.MaxConnections` and `MaxOperations` bound live connections and outstanding operations, including results awaiting collection. A handle identifies its loop, slot and generation. Reject a stale or foreign handle without touching its replacement. A full queue rejects new work with `QueueFull` and leaves room to cancel, close and drain. A pending accept waits for a free connection slot.<!--VR-3511-->
@@ -2136,7 +2136,7 @@ func OpenFile(name string, flag int, perm FileMode) *File cant grows Opened {
 - **Cancellation.** Capture the submitting call's `context.cancel` (§17.3). Set the system wait timeout from the earliest deadline. `Cancel(id)` and token cancellation wake the loop. Cancellation can race with success and does not release a buffer. Preserve a completed result. Otherwise report cancellation, deadline expiry or closure once. Cancellation of the collecting call stops its wait without cancelling unrelated submissions.<!--VR-3516-->
 - **Routes.** Keep the submitter's place (`here`, §8.4), allocator, token and fate through completion. Use `resume` and restore those fields when reporting the result. The allocator, token source and tree must outlive their uses. Temporary memory belongs to the executing thread. Grow the corresponding successful network outcome once (§17.5), with no leaf for queueing, readiness, polling or a failed operation.<!--VR-3517-->
 - **Systems.** A reference implementation uses `Poll` on sets of sockets. Use `epoll` on Linux and Android, `kqueue` on macOS and iOS, and completion ports (IOCP) on Windows. A readiness notification prompts another nonblocking attempt. Only the result of the operation reaches the caller. An unsupported target reports `Unsupported` at creation.<!--VR-3518-->
-- **Linux.** Provide `io_uring` as an optional implementation with the same completion rules. Automatic selection may fall back to `epoll` at initialization. Never resubmit accepted work on another implementation. Choose the default from measurements (§18, M72).<!--VR-3519-->
+- **Linux.** Automatic selection tries `io_uring` and falls back to `epoll` at initialization if unavailable (§18, M72, question 2531). An explicit backend selection never falls back. Both have the same completion rules. Never resubmit accepted work on another implementation. `Loop.Backend()` reports the selected implementation.<!--VR-3519-->
 
 ### 17.7 Asynchronous HTTP and fallible handlers (O60, P79, M73)
 
