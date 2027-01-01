@@ -1515,6 +1515,13 @@ func nestedWrong(pool *thread.Pool, total *atomic.Int64) {
 - A panic handler is `//vare:panic` above `func onPanic(p *runtime.Panic)` in the package `main`; a hosted program may have one too. It never returns: end it with `for { }`, `runtime.Exit(2)` or a function without a body that has `//vare:noreturn`. It asks for no memory, neither itself nor in what it calls, so no `fmt`: `p.Text(buf)` writes the message and the route into a buffer that was there before, and `runtime.FileWrite(2, buf[:n])` writes it out.
 - A register of a device is read with `unsafe.Load` and written with `unsafe.Store`, never with `*p`.
 
+### Host events and frames
+
+- Keep application state on its owner thread. An export starts with an empty context, including when a worker calls it. Copy borrowed event data before returning. Drain the queue before freeing storage or closing the library.
+- Give frames a separate arena. Copy any pixels or run positions that outlive a reset. The [counter](../examples/counter) checks a delayed reader.
+- On `js/wasm32` release owned `js.Value` references exactly once. Callback arguments are borrowed. Use `js.ValueOf` to retain them. Remove listeners before releasing their functions. Return to the browser between events and dispose the loaded module on shutdown.
+- Check the [target table](../std/README.md#application-hosts) and each package’s PORT.md before selecting host services.
+
 ## 10. Vectors
 
 ### V1. A loop over vectors ends before the data does. Write the end.

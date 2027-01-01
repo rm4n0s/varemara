@@ -2358,6 +2358,23 @@ The `target-*` rows in `scripts/evidence.sh` use `TestTargetSmoke` for the hello
 
 **For macOS** use `-target darwin/arm64` to build an Apple silicon executable on any host. On Apple silicon this is the default. The compiler writes and ad hoc signs it itself. Programs with C or frameworks, libraries and builds with `-layer libc` use Apple's clang on a Mac. Programs target macOS 12 and later by default. Use `-min-os 14.0` to require macOS 14 or later. `-target darwin/amd64` builds for a Mac with an Intel processor, and a Mac with an Apple processor runs it when Rosetta is installed. For a checked build on Apple silicon use `-backend c -checked`. The native validator reads Linux x86-64 executables only. A shared library is `libtally.dylib` there: the program that uses it says where it is, `clang main.c libtally.dylib -Wl,-rpath,<directory>`. `lipo -create -output libtally.a arm64/libtally.a amd64/libtally.a` makes one library for both processors, static or shared; the header is the same for the two.
 
+**Sharing a model across hosts.** In the [headless counter](../examples/counter)
+the count lives on the owner thread. A frame uses its own arena. Embed
+the icon with `//vare:embed`, read it with `image/bmp` and scale it with
+`draw.NearestNeighbor`. Use `unicode/bidi` for inclusive rune ranges and
+`math/fixed` for 26.6 coordinates. Copy pixels and positions to a longer
+lived frame before resetting the arena. A renderer may consume the copy
+after the counter has closed.
+
+**Receiving browser events.** Build a shared library for `js/wasm32`
+and call `load` from the generated JavaScript module. The
+[one-shot button](../examples/web-event) registers a synchronous
+`js.FuncOf`. The receiver and arguments expire at return. Use
+`js.ValueOf` to retain one independently. Remove the listener with the
+original function before calling `Release`. Removal during delivery is
+allowed. A queued call to that function becomes a no-op. Call
+`dispose(lib)` after the final event. WASI has no DOM.
+
 **Receiving events from a native host.** The [application library](../examples/applib)
 registers a single owner with `applib_start`. Keep that thread alive. An
 export begins with an empty context on the calling thread. A producer

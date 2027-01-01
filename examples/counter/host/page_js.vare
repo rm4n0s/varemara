@@ -1,0 +1,70 @@
+package main
+
+import (
+	"mem"
+	"syscall/js"
+)
+
+var listener js.Func
+var registrations *mem.Tracking
+
+func register() cant {
+	g := try js.Global()
+	defer release(g)
+	f := try js.FuncOf(func(this js.Value, args []js.Value) cant InvalidEvent {
+		if len(args) != 1 || !counter.Activate() {
+			fail InvalidEvent("counter inactive or missing event")
+		}
+	}, registrations)
+	if e := g.Set("counterListener", f.Value); e != nil {
+		try f.Release()
+		fail e
+	}
+	listener = f
+}
+
+func release(v js.Value) {
+	if e := v.Release(); e != nil {
+		panic(e.Message)
+	}
+}
+
+//vare:export counter_listen
+func listen() int32 {
+	context.allocator = mem.Heap()
+	if listening {
+		return 0
+	}
+	registrations = mem.NewTracking()
+	if e := register(); e != nil {
+		registrations.Destroy()
+		registrations = nil
+		return -1
+	}
+	listening = true
+	return 1
+}
+
+//vare:export counter_remove
+func remove() int32 {
+	context.allocator = mem.Heap()
+	if !listening {
+		return -1
+	}
+	if e := listener.Release(); e != nil {
+		return -1
+	}
+	listener = js.Func{}
+	listening = false
+	ok := registrations.Live() == 0 && registrations.DoubleFrees() == 0
+	registrations.Destroy()
+	registrations = nil
+	if !ok {
+		return -1
+	}
+	n, e := js.LiveValues()
+	if e != nil {
+		return -1
+	}
+	return int32(n)
+}

@@ -20,6 +20,7 @@ The tour of the specification ([SPEC](../docs/SPEC.md), section 3) as programs t
 | [`http`](http) | A server with three routes and a client that calls it over TLS | |
 | [`web`](web) | A web page that calls a library, built for WebAssembly | 23.1, 23.3 |
 | [`web-event`](web-event) | A button that removes its listener on the first click | 17.10 |
+| [`counter`](counter) | A headless counter shared by desktop and browser hosts | 17.9, 17.10 |
 | [`simd-sum`](simd-sum) | The sum of many numbers with vectors | 5.4 |
 | [`simd-find`](simd-find) | A byte in a file with vectors | 5.4 |
 | [`simd-gray`](simd-gray) | A picture to grey with vectors | 5.4 |

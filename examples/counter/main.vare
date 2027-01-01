@@ -1,0 +1,28 @@
+// Run with varemara run ./examples/counter. The frame holds no references
+// to the temporary arena, so even a delayed consumer can read its pixels.
+package main
+
+import (
+	"fmt"
+	"example.org/counter/model"
+)
+
+func main() {
+	for i := range 2 {
+		var c model.Counter
+		if !c.Start() || c.Start() || c.Count() != 0 || !c.Activate() || c.Count() != 1 {
+			panic("activation")
+		}
+		frame := c.Frame()
+		if !c.Close() || c.Activate() || c.Close() {
+			panic("cleanup")
+		}
+		if !frame.Valid() {
+			panic("delayed frame")
+		}
+		if i == 0 {
+			fmt.Println("count 1, runs 0-1 LTR 2-3 RTL, x/64", frame.X[0], frame.X[1], frame.X[2])
+		}
+	}
+	fmt.Println("16 pixels match after teardown, no live blocks, late activation rejected")
+}

@@ -28,6 +28,23 @@ unavailable selection fails at creation with Unsupported.
 | WebAssembly | Unsupported | none |
 | Freestanding | The package requires a hosted target | none |
 
+## Application hosts
+
+| Feature | Targets | Boundary |
+|---|---|---|
+| `embed`, `math/fixed`, `unicode/bidi`, `image/draw`, BMP, WebP and TIFF readers | Hosted systems and WebAssembly | Immutable assets, 26.6 positions, directional runs and offscreen pixels. See each PORT.md for the supported subset. |
+| `thread` | Native hosted systems | `CurrentID` gives an identity that lasts for the lifetime of the OS thread. |
+| `dynlib` and `os/user` | Linux, macOS and Windows desktop | Library addresses expire on close. Free the account snapshot. |
+| `syscall.Mmap`, Unix rights | Unix | Unmap the original slice and close received descriptors. |
+| `syscall` | Linux | Use `Wake` and `Poll`. Close the wake descriptor after the last producer exits. |
+| C exports | Desktop, Android and iOS | Callers own the UI thread. iOS links static archives. |
+| `syscall/js` | js/wasm32 | Release owned references. Retire listeners before module disposal. WASI has no browser host. |
+
+The [counter](../examples/counter) checks ownership across frames. It
+does not require a toolkit. Window creation, GPU bindings, font shaping
+and platform UI dispatch belong to the consumer. See the
+[release notes](../docs/RELEASES.md) for the targets actually exercised.
+
 ## The conventions of a port (SPEC §17.1)
 
 A package of the library has the import path, the names and the behaviour of Go's package of that name, and is ported from Go's source (`reference/go`, Go 1.27.3; BSD 3-Clause, `third_party/go/LICENSE`, `NOTICE`). What differs, always in the same way:

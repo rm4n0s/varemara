@@ -1,0 +1,17 @@
+//vare:build !wasm32
+
+package main
+
+import "unsafe"
+
+//vare:export counter_pixels
+func pixels(out *byte, n int32) int32 {
+	frame := counter.Frame()
+	if out == nil || int(n) < len(frame.Pixels) || !frame.Valid() {
+		return -1
+	}
+	for i, b := range frame.Pixels {
+		*(*byte)(unsafe.Add(unsafe.Pointer(out), i)) = b
+	}
+	return int32(len(frame.Pixels))
+}

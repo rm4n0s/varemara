@@ -8973,3 +8973,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 14 quick checks passed. Host, loader, Android flag, iOS target and documentation claim tests passed. Corrected the trace declarations to identify the two tested backends and keep cross execution open. Affected preview selected 1,085 checks. Full validation deferred.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Cross-built Android arm64 and x86-64 libraries and JNI, including the native arm64 variant. No device in adb. Generated the iOS device and simulator C projects and checked their headers. Xcode unavailable and Mac SSH refused. No mobile or Apple execution claimed. The desktop host ran on Linux amd64.
+
+## 76.4 Demonstrate the library boundary and document support
+
+- **Date:** 2027-01-01
+- **Branch:** feat/step-76.4-counter
+- **Summary:** Share an offscreen counter across the native application mailbox and a JavaScript event listener. Copy layout and scaled BMP pixels out of the frame arena. Set the compiler and validator to 0.25.0-alpha.1.
+- **Main files:** `examples/counter/`, `internal/e2e/counter_test.go`, both version commands, README, standard library table, guides and release notes.
+- **Tests:** Reproduced the missing model. Reviewed the golden output, embedded two-by-two BMP and all frame comparisons. Each native host and Node ran ten cycles. Checked the count, rune ranges and direction, fixed advances and all pixel channels. Verified delayed consumption after teardown, rejected stale events and checked registration, mapping, descriptor, allocator and host reference cleanup.
+- **Checks:** All 15 quick checks and seven focused counter configurations passed. Both recording-disabled runs, Clang address/undefined, README example, version tests and the automated host test passed. Corrected the proof script's missing finish and the feature table's package names after initial failures. Affected preview selected 1,086 checks. Full validation deferred to the clean 0.25.0 candidate.
+- **Proof:** [Headless hosts](implemented-proofs/76.4-hosts.txt), exit 0.
+- **Deviations and follow-ups:** Ran on Linux amd64 and Node. The separate DOM test at 76.2 used Chromium. No device, simulator, macOS or Windows counter run. No window toolkit, GPU or font engine required.

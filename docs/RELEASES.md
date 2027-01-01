@@ -2,6 +2,15 @@
 
 New product milestones use `vX.Y.Z-alpha.N` tags after quick checks and focused regressions. Alphas are experimental and await full validation. Plain version tags issued under [rule 14](IMPLEMENTATION.md#rules) require full validation on the tagged commit. Earlier tags retain their original status.
 
+## 0.25.0-alpha.1
+
+**Experimental. Full qualification is pending for 0.25.0.**
+
+- Native applications can identify the calling thread, load desktop libraries, transfer Unix descriptors and use Linux wakeups and polling. The mobile examples link through the C ABI.
+- Embed files at build time. Use fixed-point coordinates, bidirectional text runs, image scaling and BMP, WebP and TIFF decoding. The library adds seeded PCG, map hashing and desktop account lookup.
+- On js/wasm32, use explicit JavaScript references and removable callbacks. The headless counter shares its model across native and browser hosts.
+- Go 1.27.3. Quick and focused checks ran on Linux amd64 with the native and C backends. Selected tests ran under QEMU and Wine. Node exercised WebAssembly and Chromium delivered a DOM event. Android libraries cross-compiled. iOS checks stopped at C export. Native Windows, Apple, mobile device and simulator runs remain outstanding. Full race, coverage and randomized campaigns are pending.
+
 ## 0.24.0-alpha.1
 
 **Experimental. Full qualification is pending for 0.25.0.**

@@ -1,0 +1,49 @@
+// Exports for a native owner thread and for a browser module.
+package main
+
+import (
+	"example.org/counter/model"
+	"mem"
+)
+
+var counter model.Counter
+var listening bool
+
+//vare:export counter_start
+func start() int32 {
+	context.allocator = mem.Heap()
+	if counter.Start() {
+		return 1
+	}
+	return 0
+}
+
+//vare:export counter_send
+func send(event int32) int32 {
+	context.allocator = mem.Heap()
+	if event != 1 || !counter.Activate() {
+		return -1
+	}
+	return int32(counter.Count())
+}
+
+//vare:export counter_value
+func value() int32 { return int32(counter.Count()) }
+
+//vare:export counter_check
+func check() int32 {
+	frame := counter.Frame()
+	if frame.Valid() {
+		return 1
+	}
+	return 0
+}
+
+//vare:export counter_stop
+func stop() int32 {
+	context.allocator = mem.Heap()
+	if !listening && counter.Close() {
+		return 1
+	}
+	return 0
+}

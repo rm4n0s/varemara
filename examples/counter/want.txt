@@ -1,0 +1,2 @@
+count 1, runs 0-1 LTR 2-3 RTL, x/64 0 96 192
+16 pixels match after teardown, no live blocks, late activation rejected
