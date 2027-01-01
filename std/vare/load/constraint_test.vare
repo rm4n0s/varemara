@@ -2,8 +2,8 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 //
-// TestExprString, TestLex, TestParseExpr, TestParseError, TestExprEval and TestSizeLimits are ported to
-// Varemara from Go 1.27.3, src/go/build/constraint/expr_test.go.
+// Ported to Varemara from Go 1.27.3, src/go/build/constraint/expr_test.go.
+// TestExprString, TestLex, TestParseExpr, TestParseError, TestExprEval and TestSizeLimits.
 
 package load
 

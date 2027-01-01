@@ -2,8 +2,8 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 //
-// The parser of an expression is ported to Varemara from Go 1.27.3,
-// src/go/build/constraint/expr.go; the rest is the port of internal/build/constraint.go.
+// Ported to Varemara from Go 1.27.3, src/go/build/constraint/expr.go.
+// The rest of the file comes from internal/build/constraint.go.
 
 package load
 
