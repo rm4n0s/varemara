@@ -8874,3 +8874,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 17 quick checks passed after regenerating requirements.tsv. Ten focused native, GCC, Clang, sanitized Clang and WebAssembly cases, nine previous math/rand regressions, library, trace and port checks passed. The SIMD experiment did not meet §17.4. Affected preview selected 1,075 checks. Full validation deferred.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Question 2545 explains the generic N function, caller ownership and exclusions.
+
+## M72 attribution follow-up
+
+- **Date:** 2027-01-01
+- **Branch:** fix/m72-tina-attribution
+- **Summary:** Credit Peter Mbanugo’s Tina for the concurrency model that inspired the async I/O loops. Link the library and his article on concurrency.
+- **Main files:** `README.md`, `NOTICE`, `third_party/tina/LICENSE` and `third_party/tina/NOTICE`.
+- **Tests:** Both links returned HTTP 200. The README example passed TestCode after selecting the parent-directory component in its test name. The first two filters selected no examples.
+- **Checks:** All 11 quick checks passed. Affected preview selected 1,075 checks. Full validation deferred.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Upstream notices are from pmbanugo/tina at d129f67d42686286c83783734874e2349b27600d. No code was copied.
