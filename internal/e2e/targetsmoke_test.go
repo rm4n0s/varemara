@@ -77,10 +77,14 @@ func smokeVariant(t *testing.T, compiler, dir, target string) testutil.Variant {
 			backend = "c"
 		}
 	}
+	var environment []string
+	if why == "" && target == "windows/amd64" && runtime.GOOS != "windows" {
+		environment, why = testutil.WineEnv(t)
+	}
 	flags := []string{"-target", target, "-backend", backend}
 	if why != "" {
 		testutil.BuildProgram(t, compiler, dir, flags...)
 		t.Skipf("built %s with %s, execution unavailable: %s", target, backend, why)
 	}
-	return testutil.Variant{Target: target, Flags: flags, Native: backend == "native"}
+	return testutil.Variant{Target: target, Flags: flags, Native: backend == "native", Env: environment}
 }

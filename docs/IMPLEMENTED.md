@@ -9081,3 +9081,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 13 quick checks passed. TestStrictLibrary and strict C inventory checks passed under the race detector. Affected preview selected 1,031 checks.
 - **Proof:** No separate proof required.
 - **Deviations and follow-ups:** Fresh release qualification remains pending.
+
+## 0.25.0-alpha.10 — Isolate Wine for the Windows smoke test
+
+- **Date:** 2027-01-02
+- **Branch:** fix/m35-target-smoke-wine
+- **Summary:** Reuse the Wine environment from the cross-target matrix to keep runner output separate and compare the program output. The previous qualification run reported Wine startup diagnostics in the program's stderr.
+- **Main files:** internal/e2e/targetsmoke_test.go, internal/testutil/wine.go, internal/testutil/cross.go, version commands and release notes.
+- **Checks:** Quick validation passed all 14 checks and recorded 18 unavailable subtests in go/internal/testutil. Focused checks ran Windows amd64 under Wine and three Linux architectures. Android device and Apple execution were skipped. Affected preview selected 1,049 checks.
+- **Proof:** No separate proof required.
+- **Deviations and follow-ups:** Fresh release qualification remains pending.

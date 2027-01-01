@@ -2,6 +2,14 @@
 
 New product milestones use `vX.Y.Z-alpha.N` tags after quick checks and focused regressions. Alphas are experimental and await full validation. Plain version tags issued under [rule 14](IMPLEMENTATION.md#rules) require full validation on the tagged commit. Earlier tags retain their original status.
 
+## 0.25.0-alpha.10
+
+**Experimental. Full qualification is pending for 0.25.0.**
+
+Run the Windows target smoke test inside the isolated Wine environment already used by the cross-target matrix. Continue checking the program's stdout, stderr and exit code.
+
+Built with Go 1.27.3. Development checks ran on Linux amd64. Other hosts have not been tested for this revision.
+
 ## 0.25.0-alpha.9
 
 **Experimental. Full qualification is pending for 0.25.0.**

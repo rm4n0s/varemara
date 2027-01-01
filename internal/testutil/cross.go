@@ -144,7 +144,7 @@ func CrossVariants(t testing.TB, targets ...string) []Variant {
 		}
 		v := Variant{Name: word + "-" + m.short, Flags: append([]string{"-backend", "c", "-target", m.target}, flags...), Target: m.target}
 		if m.target == windowsTarget {
-			if v.Env, why = wineEnv(t); why != "" {
+			if v.Env, why = WineEnv(t); why != "" {
 				t.Logf("the test programs are not built for %s: %s", m.target, why)
 				continue
 			}

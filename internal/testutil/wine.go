@@ -36,14 +36,14 @@ func NativeWindows(v Variant) []Variant {
 	return []Variant{own, linked}
 }
 
-// wineEnv returns the variables for programs under Wine. Its prefix, the
+// WineEnv returns the variables for programs under Wine. Its prefix, the
 // directory that has the disk and the registry of Windows, is one of the test, in
 // which it is made once and whose server ends with the test. Wine would also link
 // the directories of the user into the prefix and write entries into their menus, so
 // it gets a home of its own and no winemenubuilder. It opens no window, and has
 // neither .NET nor a browser, which it would ask to download. why says why there is
 // no prefix.
-func wineEnv(t testing.TB) (env []string, why string) {
+func WineEnv(t testing.TB) (env []string, why string) {
 	t.Helper()
 	dir, made := os.Getenv(winePrefixVar), false
 	if dir == "" {
