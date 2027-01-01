@@ -1,0 +1,62 @@
+# Where library calls wait
+
+Use this inventory at the operation boundary. A method accepting an interface
+inherits the waits of the implementation supplied by its caller. For example,
+`json.Decoder.Decode` calls through `refill` to `Reader.Read`. With a
+`strings.Reader` over resident data this path stays in memory. A pipe or user
+callback may wait indefinitely. The decoder owns its buffer in both cases.
+Keep the input, callback captures and result alive until the call finishes.
+
+## Baseline at 1aba68bb
+
+| Boundary | Current path | Planned adapter and regression |
+|---|---|---|
+| `io/async.Loop` numeric TCP accept, connect, transfer and close | Native completion or readiness. One owner calls Wait and Check | 77.3 mixed operations, 77.5 cancellation |
+| `net.TCPListener.Accept`, `net.Dial`, stream reads and writes | Synchronous socket waits. Use the loop or move an idle TCP connection with Adopt | 78.4 listener admission, 81.4 staggered dials |
+| `crypto/tls.Conn` handshake, records and shutdown | Reads and writes on the underlying Conn. Verification can call application code or platform services | 78.1 split records, 78.2 delayed callback |
+| `net/http.Server` and `httptest.Server` | Plain HTTP/1 async sockets after synchronous accept. TLS entry points reject async configuration | 78.3 HTTPS, 78.4 test server |
+| Handlers, request bodies, response writers, file serving | Buffered async requests, bounded write staging, separate or inline handlers. Optional writer operations use the synchronous server | 79.1 early body, 79.2 flush, 79.3 takeover, 83.3 copy |
+| HTTP/2 frames, streams and control traffic | Internal protocol threads, flow control windows and pipes | 80.1 negotiation, 80.2 stalled stream, 80.3 reset |
+| UDP, Unix and IP sockets, socket pairs and ancillary data | Socket and descriptor waits | 81.1 empty packets, 81.2 descriptor transfer |
+| Resolver, hosts, services, address selection, DNS queries | OS lookup or file access and DNS exchange | 81.3 shared cancellation, 81.4 late winner |
+| HTTP Client, Transport, proxies, redirects, cookies, traces and custom RoundTripper | Dial, pooled connection wait, body Read, hook, socket transfer | 82.1 response headers, 82.2 pool, 82.3 forwarding |
+| `os.File`, path operations, offset and positioned access, flush and close | Blocking system calls including regular files | 83.1 delayed completion |
+| `io/fs`, `filepath`, directories, roots, links, mappings, temporary files | Filesystem, page fault or callback. Embedded files are resident | 83.2 slow FS and borrowed mapping |
+| Stdin, stdout, stderr, pipes, terminals, `net.Pipe`, `io.Pipe` and Copy | Peer, descriptor, optional ReadFrom or WriteTo | 83.3 backpressure |
+| Process, `os/exec.Cmd`, child streams and exit | Spawn, pumps, Wait and reaping | 84.1 child filling both outputs |
+| Sleep, timers, tickers, cancellation, signals, channels, thread joins and native events | Timer, notification, channel or synchronization primitive | 77.5 timers, 84.2 removal races |
+| `sync` locks, Once, conditions, wait groups and pool waits | Contention or application function. Keep lock ownership on one thread | 77.4 saturated workers, 84.3 affinity |
+| System user, time zones, environment discovery, trust stores, entropy, syscall, dynlib and FFI | File, platform service or foreign code | 84.3 blocked provider |
+| SQL DB, Conn, Stmt, Tx, Rows, Scanner and driver methods | Connection pool wait, serialized driver access and callbacks | 85.1 admission, 85.2 row lifetime, 85.3 drain |
+| `bufio`, formatters, codecs, archives, compression, images, multipart, textproto, templates, logging, profiling, destiny dumps and package tools | Transitive Reader, Writer, filesystem, hooks and flush | 86.1 slow decoder and failed flush |
+| Browser values and callbacks, GUI event sources | Host-owned events and thread-affine calls | 86.2 disposal with pending events |
+| Other memory operations, including arithmetic, hashes, byte scans and data structures | Direct with resident inputs. Comparators, custom allocators and user callbacks inherit their own waits | 77.2 resident decode, 86.1 CPU jobs |
+
+## Host selection and lifetime
+
+On Linux the TCP loop tries io_uring and can choose epoll at initialization.
+Android uses epoll, Darwin uses kqueue and Windows uses IOCP. Poll is the
+reference path. The current WebAssembly loop reports Unsupported. Use host
+callbacks for browser events. Freestanding programs depend on their host.
+A platform lacking a facility retains the port's capability error. The planned
+worker path is for hosted targets with threads. Never start a second operation
+on another path after accepting one.
+
+For TCP, cancel by ID or token and keep storage through Check. A blocking
+callback needs its own interruption policy. A timeout alone does not end a
+buffer loan. Use a worker for a call that can wait, including a callback
+whose behaviour is unknown. The owner must be able to run the operation
+that wakes that worker.
+
+## Reproducing the baseline
+
+Run `varemara run ./testdata/run/77.2-indirect` to exercise a blocked
+decoder, resident decode, a silent peer and a ready peer together.
+`varemara test std/io/async` checks the TCP paths. Use
+`varemara test -run TestAsync std/net/http` for the HTTP baseline.
+The zero async HTTP configuration has one loop and one handler worker
+shared across all keep-alives. Inline has one loop and no handler worker.
+Each idle connection keeps its request and response arenas and reusable
+wire buffers. The read reserves 4096 bytes at a time and the per-connection
+read-ahead buffer is allocated on demand. An idle peer occupies no handler.
+Record measured costs separately for the selected backend and workload.

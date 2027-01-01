@@ -1,0 +1,97 @@
+// A decoder calling an arbitrary Reader can block. Its caller runs off
+// the loop. The owner can still decode resident data and receive TCP.
+// covers: VR-3549
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"io/async"
+	"net"
+	"strings"
+	"sync"
+	"thread"
+)
+
+type delayed struct {
+	input strings.Reader
+	wait  func()
+}
+
+func (d *delayed) Read(dst []byte) int cant {
+	if d.wait != nil {
+		d.wait()
+		d.wait = nil
+	}
+	return try d.input.Read(dst)
+}
+
+func decode(r io.Reader) int cant {
+	dec := json.NewDecoder(r)
+	defer dec.Free()
+	var n int
+	try dec.Decode(&n)
+	return n
+}
+
+func collect(l *async.Loop, want async.ID) async.Completion cant {
+	var batch [1]async.Completion
+	for try l.Wait(batch[:]) == 0 {
+	}
+	c := batch[0]
+	try c.Check()
+	if c.ID != want {
+		panic("wrong completion")
+	}
+	return c
+}
+
+func check() cant {
+	l := try async.New(async.Config{MaxConnections: 2})
+	defer l.Free()
+	ln := try l.Listen("tcp4", "127.0.0.1:0", async.ListenOptions{})
+	addr := try l.LocalAddr(ln)
+	peer := try net.Dial("tcp4", addr.String(context.temp))
+	defer peer.Free()
+	accepted := try collect(l, try l.Accept(ln))
+	var buf [1]byte
+	_ = try l.Read(accepted.Conn, buf[:])
+	second := try net.Dial("tcp4", addr.String(context.temp))
+	defer second.Free()
+	active := try collect(l, try l.Accept(ln))
+	var data [1]byte
+	id := try l.Read(active.Conn, data[:])
+	entered := sync.NewChan[int](1)
+	defer entered.Free()
+	release := sync.NewChan[int](1)
+	defer release.Free()
+	th := try thread.Start(func() cant {
+		d := delayed{strings.NewReader("17 "), func() {
+			entered.Send(1)
+			_, _ = release.Recv()
+		}}
+		if try decode(&d) != 17 {
+			panic("blocked read")
+		}
+	})
+	defer func() {
+		release.Send(1)
+		if err := th.Join(); err != nil {
+			panic(err.Message)
+		}
+	}()
+	_, _ = entered.Recv()
+	direct := strings.NewReader("23 ")
+	fmt.Println("memory", try decode(&direct))
+	_ = try second.Write([]byte{'x'})
+	c := try collect(l, id)
+	fmt.Println("socket", c.N, data[0] == 'x')
+}
+
+func main() {
+	if err := check(); err != nil {
+		panic(err.Message)
+	}
+	fmt.Println("worker done")
+}

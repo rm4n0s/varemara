@@ -1,0 +1,3 @@
+memory 23
+socket 1 true
+worker done

@@ -1,5 +1,7 @@
 The standard library, in Varemara. See SPEC §17.
 
+See [where library calls wait](ASYNC.md) for current paths and planned adapters.
+
 ## Apple systems
 
 | Packages | macOS support | iOS support |

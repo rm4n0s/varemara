@@ -9154,3 +9154,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 12 quick checks and focused race tests passed. No skips.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Full qualification deferred through M87.
+
+## 77.2 Inventory waiting operations and establish the baseline
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-77.2-io-inventory
+- **Summary:** Traced direct and indirect waits, identified the responsible adapters and recorded idle HTTP resources and the current TLS restriction.
+- **Main files:** std/ASYNC.md, std/README.md, std/io/async/PORT.md, testdata/run/77.2-indirect and the qualification ledger.
+- **Tests:** Held a decoder in a callback while another decoder used memory and a ready TCP peer progressed beside a silent one. No ported cases.
+- **Checks:** All 15 quick checks passed without omissions. All 24 native loop and 20 native async HTTP tests passed. The fixture also passed under the C thread sanitizer.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Full qualification deferred through M87.

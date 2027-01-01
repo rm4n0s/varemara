@@ -1,5 +1,7 @@
 # io/async
 
+See [where library calls wait](../../ASYNC.md) for current paths and planned adapters.
+
 Varemara's own completion loop (SPEC §17.6). The reference driver
 uses runtime.Poll on nonblocking sockets. Select it with Backend "poll".
 An empty Backend tries "io_uring" on Linux with "epoll" as fallback.
