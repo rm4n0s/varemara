@@ -8863,3 +8863,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 22 quick checks, 25 focused native, GCC, Clang, Clang address/undefined and WebAssembly cases, Windows native under Wine, no-fate, portcheck and trace checks passed. All 15 map, synchronous and async TCP and HTTP regressions passed on rerun after correcting an empty extra suite selection. Affected preview selected 1,073 checks. Full validation deferred.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Question 2544 records the correction of §21 to match §5 and the existing process-seed test. No public hash values are fixed across runs.
+
+## 75.7 Port reproducible animation randomness
+
+- **Date:** 2027-01-01
+- **Branch:** feat/step-75.7-pcg
+- **Summary:** Port caller-owned PCG, state encoding, seeded Rand operations including bounded draws, distributions and permutations, and Zipf. The original math/rand keeps its sources.
+- **Main files:** `std/math/rand/v2/`, library and trace tables, specification, NOTICE, SIMD measurements and `testdata/run/75.7-pcg/`.
+- **Tests:** Reproduced the missing import. Ported two PCG tests, ten distribution and draw tests and the regression test with all 340 upstream values. Corrected the initial factorial test to the v2 minimum of 1,000 samples and its three draws, keeping its tolerances. Also checked interleaved generators, invalid restores, reseeding and four seed pairs against the reviewed Go output.
+- **Checks:** All 17 quick checks passed after regenerating requirements.tsv. Ten focused native, GCC, Clang, sanitized Clang and WebAssembly cases, nine previous math/rand regressions, library, trace and port checks passed. The SIMD experiment did not meet §17.4. Affected preview selected 1,075 checks. Full validation deferred.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Question 2545 explains the generic N function, caller ownership and exclusions.

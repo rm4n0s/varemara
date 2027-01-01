@@ -1,0 +1,20 @@
+// covers: VR-3542
+package main
+
+import (
+	"fmt"
+	"math"
+	"math/rand/v2"
+)
+
+func main() {
+	for _, seeds := range [...][2]uint64{{0, 0}, {1, 2}, {0xffffffffffffffff, 0}, {123456789, 987654321}} {
+		p := rand.NewPCG(seeds[0], seeds[1])
+		r := rand.New(&p)
+		for i := 0; i < 4; i++ {
+			fmt.Println(r.Uint64(), r.Uint32(), math.Float32bits(r.Float32()), math.Float64bits(r.Float64()), r.Uint64N(1<<63+1), r.IntN(65537))
+		}
+		p.Seed(seeds[0], seeds[1])
+		fmt.Println(r.Uint64(), r.Int32(), r.Int64(), r.Uint32N(37))
+	}
+}

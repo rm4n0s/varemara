@@ -173,6 +173,7 @@ VL-0171	17.1	both	in force	`embed`: does what Go's package does, but for what it
 VL-0172	17.1	both	in force	`math/fixed`: does what Go's package does, but for what its `PORT.md` lists
 VL-0173	17.1	both	in force	`unicode/bidi`: does what Go's package does, but for what its `PORT.md` lists
 VL-0174	17.1	both	in force	`hash/maphash`: does what Go's package does, but for what its `PORT.md` lists
+VL-0175	17.1	both	in force	`math/rand/v2`: does what Go's package does, but for what its `PORT.md` lists
 VR-0001	4.1	front	in force	A source file ends in `.vare` and is UTF-8; a file whose name starts with a dot is none, whatever its ending (macOS writes a `._main.vare` beside `main.vare` on some disks).
 VR-0002	4.1	front	in force	it is read only by `varemara test`, and belongs to the package of its directory or, with `package x_test`, to the outer test package of the directory (§15).
 VR-0003	4.1	front	in force	A directory is a package, as in Go.
@@ -3714,7 +3715,7 @@ VR-3538	17.9	front	in force	**Rebuilds.** The selected relative paths and file c
 VR-3539	17.9	both	in force	**Fixed point.** `math/fixed` follows `golang.org/x/image/math/fixed` for signed 26.6 pixel coordinates, points and rectangles, including multiplication, floor, ceiling and rounding at negative half pixels.
 VR-3540	17.9	both	in force	**Text direction.** `unicode/bidi` follows `golang.org/x/text/unicode/bidi` for rune properties, paragraph and line ordering, base direction and directional runs. Use the Unicode version of `std/unicode`. Preserve the source indices of each run and document which indices count runes and which count bytes. Run views expire when their owning ordering is freed or replaced.
 VR-3541	17.9	both	in force	**Hashing.** `hash/maphash` supports seeds, byte and string hashing, incremental writes and `Comparable`. Equal keys hash alike under the same seed within a process. Resolve collisions by comparing keys. Hashes have no persistent meaning across runs.
-VR-3542	17.9	both	in force	**Animation.** `math/rand/v2` supplies the reproducible `NewPCG` stream and seeded `Rand` operations of Go. State belongs to the caller.
+VR-3542	17.9	both	in force	**Animation.** `math/rand/v2` supplies the reproducible `NewPCG` stream and seeded `Rand` operations of Go. State belongs to the caller. NewPCG returns a value and New borrows the source. Write the generic bounded draw as `rand.N(&r, bound)` (§5).
 VR-3543	17.9	both	in force	**User directories.** `os/user.Current` supplies the current user's account and home directory on Linux, macOS and Windows. It reports lookup failures through `cant`. Returned storage follows §17.1.
 VR-3544	17.9	both	in force	**Scaling.** Extend `image/draw` with the scaling operations of `golang.org/x/image/draw`, including `CatmullRom`. Match its clipping, source bounds, alpha and `Src` and `Over` behaviour. Existing `Draw` and `DrawMask` retain their contracts.
 VR-3545	17.9	both	in force	**Decoding.** `image/bmp`, `image/webp` and `image/tiff` follow the corresponding `golang.org/x/image` decoders and register with `image`. Support `DecodeConfig` and `Decode`. Check dimensions and size arithmetic before allocating, release partial results on failure and follow the ownership rules of the existing image decoders.

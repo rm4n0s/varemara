@@ -2,7 +2,7 @@
 
 Source: Go 1.27.3, `reference/go/src/math/rand` (`rand.go`, `rng.go`, `exp.go`, `normal.go`, `zipf.go`, and the tests `auto_test.go`, `default_test.go`, `race_test.go`, `rand_test.go`, `regress_test.go`), BSD 3-Clause, see `third_party/go/LICENSE`.
 
-Pseudo-random numbers: a `Source`, a `Rand` over it with the numbers, the distributions, `Perm`, `Shuffle` and `Read`, a `Zipf`, and the functions of the package, which any thread may call. All of Go's package is here. `math/rand/v2` is not ported.
+Pseudo-random numbers: a `Source`, a `Rand` over it with the numbers, the distributions, `Perm`, `Shuffle` and `Read`, a `Zipf`, and the functions of the package, which any thread may call. All of Go's package is here. The separate `math/rand/v2` port has its own PCG state.
 
 A seed gives the numbers that it gives in Go, to the last bit, for every method of a `Rand` (a `Zipf` has one exception, below).
 

@@ -9511,3 +9511,9 @@ The port uses the active version's Unicode 17.0.0 data, including its defaults f
 **Chosen meanwhile** Keep the process seed of §5 and step 21.13. Correct the older claim of identical index layout in §21 and trace it to the existing multi-process test. Use a fresh nonzero word from crypto/rand per table so MakeSeed does not advance math/rand. Pass the caller's state into the existing map string mixer. For Comparable, enable the same per-type hash functions as for interface map keys. Mix the result with caller state and preserve the map panic for unhashable values. Initialize a zero Hash before the first WriteComparable and flush an exactly full block, so splitting identical bytes cannot change a subsequent key's contribution.
 
 **If changed** Revisit map and hash/maphash equivalence tests and the source of table seeds together. Never give these results a persistent meaning.
+
+## 2545. How does a caller own a seeded stream and use Rand.N? (2027-01-01, step 75.7)
+
+**Chosen meanwhile** Return PCG and Rand by value. Keep the PCG alive while Rand borrows its address. Section 5 precludes a method with its own type parameter, so spell the generic operation N(&r, bound). This preserves named integer types and consumes exactly the same stream. Omit the unseeded convenience functions and the independent ChaCha8 source from this PCG port.
+
+**If changed** Revisit the generic call sites and lifetime tests when changing the API.

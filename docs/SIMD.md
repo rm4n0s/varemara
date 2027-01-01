@@ -2940,6 +2940,10 @@ handles copying a partial block.
 
 - `Seed`, and so `NewSource`: none, tried ("Step 25.10: tried and not kept"). `Uint64` adds two numbers and gives one; `Read` and `read` take the bytes of one such number at a time, so vectors would need numbers made ahead, which Go's source does not have. `Perm` and `Shuffle` swap a pair a turn; `ExpFloat64` and `NormFloat64` give one number.
 
+### `math/rand/v2`
+
+- `Rand.Perm` with four consecutive indices per iteration before the serial `Rand.Shuffle` measured 1.00/0.85/1.04 times the port at 64 bytes, 1.01/0.86/0.99 at 512 and 1.01/0.85/0.99 at 4096 (GCC/Clang/native, Ryzen 9 6900HX, 200 ms). Keep the scalar loop.
+
 ### `mime`
 
 - `isToken`, `isTSpecial`, `needsEncoding`, `qDecode`, `writeQString`: none. They read a parameter of a header or an encoded word, which RFC 2047 bounds at 75 bytes; the usual one has some 10.
