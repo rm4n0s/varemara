@@ -1,0 +1,79 @@
+// Package reactor provides the owner-thread slot tables of io/async.
+package reactor
+
+import "mem"
+
+// Key identifies one use of a slot in one live table.
+type Key struct {
+	owner      *Slots
+	index      int
+	generation uint64
+}
+
+// Index returns the storage index of a key checked by Slots.Live.
+func (k Key) Index() int { return k.index }
+
+type slot struct {
+	next       int
+	generation uint64
+}
+
+// Slots is a bounded free list. Keep it at the same address until Free.
+type Slots struct {
+	a    mem.Allocator
+	list []slot
+	head int
+}
+
+const used = -2
+
+// Init allocates n slots from a. A negative head denotes an empty free list.
+func (s *Slots) Init(n int, a mem.Allocator) bool {
+	list, ok := make([]slot, n, a)
+	if !ok {
+		return false
+	}
+	s.a, s.list, s.head = a, list, -1
+	for i := range list {
+		list[i].next = s.head
+		s.head = i
+	}
+	return true
+}
+
+// Take reserves a slot and returns a fresh key, or false at capacity.
+func (s *Slots) Take() (Key, bool) {
+	i := s.head
+	if i < 0 {
+		return Key{}, false
+	}
+	p := &s.list[i]
+	s.head = p.next
+	p.next = used
+	p.generation++
+	return Key{s, i, p.generation}, true
+}
+
+// Live checks table identity before using the index.
+func (s *Slots) Live(k Key) bool {
+	return k.owner == s && k.index >= 0 && k.index < len(s.list) &&
+		s.list[k.index].next == used && s.list[k.index].generation == k.generation
+}
+
+// Release returns the slot only if k still owns it.
+func (s *Slots) Release(k Key) bool {
+	if !s.Live(k) {
+		return false
+	}
+	s.list[k.index].next = s.head
+	s.head = k.index
+	return true
+}
+
+// Free releases the table and invalidates every key.
+func (s *Slots) Free() {
+	if s.list != nil {
+		free(s.list, s.a)
+	}
+	*s = Slots{head: -1}
+}

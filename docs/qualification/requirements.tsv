@@ -165,6 +165,8 @@ VL-0163	25.3	both	in force	`vare/doc`: does what SPEC §25.3 says
 VL-0164	25	both	in force	`vare/types`: does what SPEC §25 says
 VL-0165	25.7	both	in force	`vare/mod`: does what SPEC §25.7 says
 VL-0166	23.5	both	in force	`internal/testsys`: does what SPEC §23.5 says
+VL-0167	17.6	both	in force	`internal/reactor`: does what SPEC §17.6 says
+VL-0168	17.6	both	in force	`io/async`: does what SPEC §17.6 says
 VR-0001	4.1	front	in force	A source file ends in `.vare` and is UTF-8; a file whose name starts with a dot is none, whatever its ending (macOS writes a `._main.vare` beside `main.vare` on some disks).
 VR-0002	4.1	front	in force	it is read only by `varemara test`, and belongs to the package of its directory or, with `package x_test`, to the outer test package of the directory (§15).
 VR-0003	4.1	front	in force	A directory is a package, as in Go.

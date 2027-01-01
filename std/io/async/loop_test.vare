@@ -1,0 +1,215 @@
+package async
+
+import (
+	"mem"
+	"testing"
+	"thread"
+)
+
+func testLoop(t *testing.T) *Loop {
+	l, err := New(Config{MaxConnections: 1, MaxOperations: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l
+}
+
+// covers: VR-3510 VR-3511 VL-0168
+func TestNew(t *testing.T) {
+	for _, cfg := range []Config{{MaxConnections: -1}, {MaxOperations: -1}, {BufferSize: -1}, {MaxOperations: 1 << 30}} {
+		if l, err := New(cfg); l != nil || err == nil || !err.HasRoute(New.InvalidConfig) {
+			t.Fatalf("invalid configuration: %v", err)
+		}
+	}
+	for i := 0; i < 32; i++ {
+		tr := mem.NewTracking(context.allocator)
+		f := mem.NewFailing(i, tr)
+		l, err := New(Config{}, &f)
+		if err != nil {
+			if l != nil || !err.HasRoute(New.NoMemory) {
+				t.Fatalf("allocation %d: %v", i, err)
+			}
+		} else {
+			l.Free()
+		}
+		if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+			t.Fatalf("allocation %d leaked or freed twice", i)
+		}
+		tr.Destroy()
+		if err == nil {
+			return
+		}
+	}
+	t.Fatal("no successful construction")
+}
+
+func submit(t *testing.T, l *Loop, k Kind, h Handle) ID {
+	id, err := l.reserve(k, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// covers: VR-3510 VR-3513
+func TestWake(t *testing.T) {
+	l := testLoop(t)
+	defer l.Free()
+	if _, err := l.Poll(nil); err == nil || !err.HasRoute(Loop.Poll.EmptyBatch) {
+		t.Fatalf("empty poll: %v", err)
+	}
+	if _, err := l.Wait(nil); err == nil || !err.HasRoute(Loop.Wait.EmptyBatch) {
+		t.Fatalf("empty wait: %v", err)
+	}
+	var dst [1]Completion
+	l.Wake()
+	if n, err := l.Wait(dst[:]); err != nil || n != 0 {
+		t.Fatalf("early wake: %d, %v", n, err)
+	}
+	th, err := thread.Start(func() cant { l.Wake() })
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := l.Wait(dst[:])
+	if joined := th.Join(); joined != nil || n != 0 || err != nil {
+		t.Fatalf("wake: %d, %v, %v", n, err, joined)
+	}
+}
+
+func failedAttempt() cant Refused {
+	fail Refused("scripted refusal")
+}
+
+// covers: VR-3511 VR-3513
+func TestCompletions(t *testing.T) {
+	l := testLoop(t)
+	defer l.Free()
+	foreign := testLoop(t)
+	defer foreign.Free()
+	key, ok := l.connections.Take()
+	other, found := foreign.connections.Take()
+	if !ok || !found {
+		t.Fatal("missing connection")
+	}
+	h := Handle{key}
+	if _, err := l.reserve(ReadDone, Handle{other}); err == nil || !err.HasRoute(Loop.reserve.InvalidHandle) {
+		t.Fatalf("foreign handle: %v", err)
+	}
+	a := submit(t, l, ReadDone, h)
+	b := submit(t, l, ConnectDone, Handle{})
+	bad := submit(t, foreign, ReadDone, Handle{other})
+	if l.finish(bad, h, 0, nil) {
+		t.Fatal("foreign result")
+	}
+	var dst [3]Completion
+	err := failedAttempt()
+	if !l.finish(b, Handle{}, 0, err) || l.finish(b, h, 1, nil) || !l.finish(a, h, 4, nil) {
+		t.Fatal("duplicate or lost completion")
+	}
+	if _, err := l.reserve(ReadDone, h); err == nil || !err.HasRoute(Loop.reserve.QueueFull) {
+		t.Fatalf("full: %v", err)
+	}
+	closeID := submit(t, l, CloseDone, h)
+	if !l.finish(closeID, h, 0, nil) {
+		t.Fatal("close while full")
+	}
+	if n, err := l.Poll(dst[:1]); err != nil || n != 1 || dst[0].ID != b || dst[0].Kind != ConnectDone || dst[0].Conn != (Handle{}) {
+		t.Fatalf("first batch: %d, %v", n, err)
+	}
+	copyOf := dst[0]
+	if err := dst[0].Check(); err == nil || !err.HasRoute(failedAttempt.Refused) {
+		t.Fatalf("connect error: %v", err)
+	}
+	next := submit(t, l, ConnectDone, Handle{})
+	if err := copyOf.Check(); err == nil || !err.HasRoute(Completion.Check.Consumed) {
+		t.Fatalf("copy: %v", err)
+	}
+	if l.finish(b, h, 0, nil) || !l.finish(next, h, 0, nil) {
+		t.Fatal("generation after reuse")
+	}
+	if n, err := l.Wait(dst[:]); err != nil || n != 3 || dst[0].N != 4 || dst[0].Conn != h {
+		t.Fatalf("wrapped batch: %d, %v", n, err)
+	}
+	for i, id := range []ID{a, closeID, next} {
+		if err := dst[i].Check(); err != nil || dst[i].ID != id {
+			t.Fatalf("batch index %d: %v", i, err)
+		}
+	}
+	if n, err := l.Poll(dst[:]); n != 0 || err != nil {
+		t.Fatalf("extra result: %d, %v", n, err)
+	}
+}
+
+// A wait error leaves the read pending. The next readiness is spurious.
+// Only the last event has data. The driver advances time without sleeping.
+// covers: VR-3513
+func TestScriptedWait(t *testing.T) {
+	l := testLoop(t)
+	defer l.Free()
+	key, ok := l.connections.Take()
+	if !ok {
+		t.Fatal("no connection")
+	}
+	h := Handle{key}
+	id := submit(t, l, ReadDone, h)
+	driver := script{l: l, id: id, h: h}
+	l.drive = driver.step
+	var dst [2]Completion
+	if n, err := l.Poll(dst[:]); err != nil || n != 0 || driver.now != 0 {
+		t.Fatalf("poll advanced time: %d, %v", n, err)
+	}
+	if _, err := l.Wait(dst[:]); err == nil || !err.HasRoute(Loop.Wait->script.step.WaitFailed) {
+		t.Fatalf("wait error: %v", err)
+	}
+	if n, err := l.Wait(dst[:]); n != 1 || err != nil || driver.now != 3 || dst[0].ID != id || dst[0].N != 7 {
+		t.Fatalf("wait after error: %d, %v", n, err)
+	}
+	if err := dst[0].Check(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type script struct {
+	l   *Loop
+	id  ID
+	h   Handle
+	now int
+}
+
+func (s *script) step(block bool) cant WaitFailed {
+	if !block {
+		return
+	}
+	s.now++
+	switch s.now {
+	case 1:
+		fail WaitFailed("injected wait failure")
+	case 2:
+		// Readiness, but the operation would still block.
+	case 3:
+		s.l.finish(s.id, s.h, 7, nil)
+	default:
+		panic("lost completion")
+	}
+}
+
+// Both a queued error and one handed to the caller still belong to Free.
+// covers: VR-3511 VR-3513
+func TestAbandonBatch(t *testing.T) {
+	l := testLoop(t)
+	defer l.Free()
+	for range 2 {
+		id := submit(t, l, ConnectDone, Handle{})
+		err := failedAttempt()
+		if !l.finish(id, Handle{}, 0, err) {
+			t.Fatal("lost completion")
+		}
+	}
+	var dst [1]Completion
+	if n, err := l.Poll(dst[:]); n != 1 || err != nil {
+		t.Fatalf("abandoned batch: %d, %v", n, err)
+	}
+	if _, err := l.reserve(ConnectDone, Handle{}); err == nil || !err.HasRoute(Loop.reserve.QueueFull) {
+		t.Fatalf("unchecked batch did not count toward capacity: %v", err)
+	}
+}

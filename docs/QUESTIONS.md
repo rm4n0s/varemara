@@ -9401,3 +9401,9 @@ Use an unsigned simulator build of a temporary project with its own bundle ident
 **Chosen meanwhile** Name individual package files explicitly and repeat the directive for a file system. This keeps inputs enumerable in cached builds and C exports. Start with the Unicode ordering, geometry, scaling and decoder packages used by Glutter. Match its pinned Go extension modules, record their licences with the ports and keep the Unicode data consistent with Varemara. Use the standard library's existing ownership conventions for all returned buffers.
 
 **If changed** Directory or glob selection would also have to invalidate builds when a file starts or stops matching. Revisit path checks, tool support, cache tests and export reproducibility together. For a different upstream revision rerun the comparison and review its licence and generated data.
+
+## 2527. How long do results occupy loop capacity? (2027-01-01, step 72.2)
+
+**Chosen meanwhile** Count ordinary submissions until Check consumes their result, even after collection. This keeps errors owned by the loop through Free and makes copies safe to reject. Reserve an additional close slot per handle so shutting down a full loop can still progress. Use zero defaults of 256 connections, 1024 operations and 4096 bytes per buffer. Cap counts at 2^20 and buffer length at 1 GiB to bound table arithmetic. Handles and IDs are valid only during the lifetime of their loop.
+
+**If changed** Revisit ownership of unchecked results, capacity tests and the allocation and shutdown paths together.

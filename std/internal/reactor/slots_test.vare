@@ -1,0 +1,28 @@
+package reactor
+
+import "testing"
+
+// covers: VR-3511 VL-0167
+func TestSlots(t *testing.T) {
+	var a, b Slots
+	if !a.Init(1, context.allocator) {
+		t.Fatal("no slots")
+	}
+	defer a.Free()
+	if !b.Init(1, context.allocator) {
+		t.Fatal("no slots")
+	}
+	defer b.Free()
+	first, ok := a.Take()
+	other, found := b.Take()
+	if !ok || !found || !a.Live(first) || a.Live(other) || a.Live(Key{}) {
+		t.Fatal("slot identity")
+	}
+	if _, ok := a.Take(); ok || a.Release(other) || !a.Release(first) || a.Release(first) {
+		t.Fatal("capacity or duplicate release")
+	}
+	next, ok := a.Take()
+	if !ok || next.Index() != first.Index() || a.Live(first) || a.Release(first) || !a.Live(next) {
+		t.Fatal("stale handle changed its replacement")
+	}
+}

@@ -8533,3 +8533,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** Linux amd64 quick checks passed (13). The affected preview selected 1,044 checks, so focused runs covered netfd with native, GCC, Clang, both address/undefined sanitizers and Clang thread sanitizer. The net package passed with native, GCC, Clang and Clang thread sanitizer, including datagrams, deadlines, cancellation, concurrent access, close, written counts and outcomes. Programs 20.2-layout, 20.5-echo and 26.4-net passed with native, GCC and Clang. Portcheck for net and the outcome checks for net and internal/netfd were silent. Mac SSH refused the connection. Other hosts and full qualification remain deferred.
 - **Proof:** none required.
 - **Deviations and follow-ups:** The runtime already exposes individual calls. No change was needed there or to net's tag conversion. The plan merge preserves question 2520 from main and numbers the plan's questions 2521–2526. Per O60 the next qualification is v0.25.0 after the alpha.
+
+## 72.2 Add the loop and completion queue
+
+- **Date:** 2027-01-01
+- **Branch:** feat/step-72.2-completion-queue
+- **Summary:** The caller owns a loop with bounded ordinary submissions and room for closes. Generated keys identify each use of a slot. Poll and Wait return batches and Check consumes one result, including across copies.
+- **Main files:** `std/io/async/`, `std/internal/reactor/`, `std/README.md`, `std/embed_gen.go`, `internal/e2e/vtest_test.go`, qualification tables.
+- **Tests:** Five loop tests and one slot test, written for Varemara. Covered allocation failure, stale and foreign keys, queue wrap and saturation, wake before sleep and across threads, scripted readiness and wait failure, duplicates, copied and abandoned completions. No upstream tests ported.
+- **Checks:** Linux amd64 quick passed (16 checks, including native, GCC, Clang and GCC sanitizers for both new packages). Clang thread sanitizer passed for io/async. Focused reqtrace, portcheck and outcome checks passed. The affected preview selected 1,046 checks. Full validation and other targets deferred. Mac SSH remained unavailable.
+- **Proof:** none required.
+- **Deviations and follow-ups:** Question 2527 records defaults and capacity accounting. TCP submission and system polling follow in 72.3, cancellation in 72.4 and submitter routes in 72.5.

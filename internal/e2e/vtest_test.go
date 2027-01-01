@@ -62,8 +62,9 @@ var threadPackages = map[string]bool{
 	"std/cancel":     true,
 	// Clients and servers of TLS, each side on a thread of its own.
 	"std/crypto/tls": true,
-	// One thread waits for a socket that another one closes.
+	// A second thread may wake the owner or close a socket.
 	"std/internal/netfd": true,
+	"std/io/async":       true,
 	"std/net":            true,
 	"std/net/textproto":  true,
 	"std/mime":           true,

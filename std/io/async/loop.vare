@@ -1,0 +1,240 @@
+// Package async collects nonblocking TCP operations on a caller-owned loop.
+// One thread submits work, collects results and checks them. Wake may also
+// run on another thread. Stop all other callers before freeing the loop.
+//
+//vare:hosted
+package async
+
+import (
+	"internal/reactor"
+	"mem"
+	"runtime"
+	"sync/atomic"
+)
+
+// Config sets bounds for one loop. Zero selects the documented default.
+type Config struct {
+	// MaxConnections bounds live connections (default 256).
+	MaxConnections int
+	// MaxOperations counts ordinary operations through Check (default 1024).
+	// Each handle also has room for a close even at this limit.
+	MaxOperations int
+	// BufferSize is the size of each connection buffer (default 4096).
+	BufferSize int
+}
+
+// Handle identifies a connection or listener until it closes.
+type Handle struct{ key reactor.Key }
+
+// ID identifies one submission until its completion is consumed.
+type ID struct{ key reactor.Key }
+
+// Kind identifies the operation that finished.
+type Kind uint8
+
+const (
+	// AcceptDone reports an accept.
+	AcceptDone Kind = iota + 1
+	// ConnectDone reports a connect.
+	ConnectDone
+	// ReadDone reports a read.
+	ReadDone
+	// WriteDone reports a write.
+	WriteDone
+	// CloseDone reports a close.
+	CloseDone
+)
+
+// Completion describes one terminal result. Call Check once before reusing
+// its storage. Copies refer to the same result and cannot consume it twice.
+type Completion struct {
+	ID   ID
+	Kind Kind
+	Conn Handle
+	N    int
+	loop *Loop
+}
+
+type operation struct {
+	result           Completion
+	err              error
+	ready, delivered bool
+}
+
+// Loop holds pending and completed work. Do not copy a Loop or use any of
+// its handles or completions after Free.
+type Loop struct {
+	a                     mem.Allocator
+	cfg                   Config
+	connections, requests reactor.Slots
+	ops                   []operation
+	ready                 []ID
+	head, count, ordinary int
+	wake                  uint32
+	// A driver reports progress through finish. It may return without
+	// completing anything (readiness, interruption or a wake).
+	drive func(block bool) cant
+}
+
+// New allocates a loop from a, which must remain live until Free. It starts
+// no threads. Counts range up to 1<<20 and buffers up to 1 GiB.
+// Negative settings are invalid.
+//
+// vet:result 1 own
+func New(config Config, a mem.Allocator = context.allocator) *Loop cant InvalidConfig, NoMemory {
+	if config.MaxConnections < 0 || config.MaxConnections > 1<<20 ||
+		config.MaxOperations < 0 || config.MaxOperations > 1<<20 ||
+		config.BufferSize < 0 || config.BufferSize > 1<<30 {
+		fail InvalidConfig("invalid loop capacity")
+	}
+	if config.MaxConnections == 0 {
+		config.MaxConnections = 256
+	}
+	if config.MaxOperations == 0 {
+		config.MaxOperations = 1024
+	}
+	if config.BufferSize == 0 {
+		config.BufferSize = 4096
+	}
+	l, ok := new(Loop, a)
+	if !ok {
+		fail NoMemory("no memory for loop")
+	}
+	l.a, l.cfg = a, config
+	total := config.MaxOperations + config.MaxConnections
+	if !l.connections.Init(config.MaxConnections, a) || !l.requests.Init(total, a) {
+		l.Free()
+		fail NoMemory("no memory for slots")
+	}
+	l.ops, ok = make([]operation, total, a)
+	if ok {
+		l.ready, ok = make([]ID, total, a)
+	}
+	if !ok {
+		l.Free()
+		fail NoMemory("no memory for results")
+	}
+	return l
+}
+
+// Free discards unclaimed results and releases the loop's storage.
+func (l *Loop) Free() {
+	for i := range l.ops {
+		l.ops[i].err = nil
+	}
+	if l.ops != nil {
+		free(l.ops, l.a)
+	}
+	if l.ready != nil {
+		free(l.ready, l.a)
+	}
+	l.requests.Free()
+	l.connections.Free()
+	free(l, l.a)
+}
+
+func (l *Loop) reserve(k Kind, h Handle) ID cant InvalidHandle, QueueFull {
+	if k != ConnectDone && !l.connections.Live(h.key) {
+		fail InvalidHandle("foreign or stale handle")
+	}
+	if k != CloseDone && l.ordinary == l.cfg.MaxOperations {
+		fail QueueFull("too many pending operations")
+	}
+	key, ok := l.requests.Take()
+	if !ok {
+		fail QueueFull("all operation slots in use")
+	}
+	if k != CloseDone {
+		l.ordinary++
+	}
+	id := ID{key}
+	l.ops[key.Index()].result = Completion{ID: id, Kind: k, Conn: h, loop: l}
+	return id
+}
+
+// finish publishes at most one result for id. The error is borrowed.
+func (l *Loop) finish(id ID, conn Handle, n int, err error) bool {
+	if !l.requests.Live(id.key) {
+		return false
+	}
+	op := &l.ops[id.key.Index()]
+	if op.ready {
+		return false
+	}
+	op.ready = true
+	op.result.Conn, op.result.N = conn, n
+	if err != nil {
+		op.err = err.Clone()
+	}
+	l.ready[(l.head+l.count)%len(l.ready)] = id
+	l.count++
+	return true
+}
+
+// Check consumes the stored result, returning its error to the caller.
+func (c *Completion) Check() cant Consumed {
+	l := c.loop
+	if l == nil || !l.requests.Live(c.ID.key) {
+		fail Consumed("completion is no longer live")
+	}
+	op := &l.ops[c.ID.key.Index()]
+	if !op.delivered {
+		fail Consumed("completion has not been collected")
+	}
+	if op.result.Kind != CloseDone {
+		l.ordinary--
+	}
+	err := op.err
+	*op = operation{}
+	l.requests.Release(c.ID.key)
+	c.loop = nil
+	if err != nil {
+		fail err
+	}
+}
+
+// Wake interrupts Wait. Calls may coalesce and a signal before Wait is kept.
+func (l *Loop) Wake() {
+	if atomic.SwapUint32(&l.wake, 1) == 0 {
+		runtime.Wake(&l.wake)
+	}
+}
+
+func (l *Loop) collect(dst []Completion) int {
+	n := min(len(dst), l.count)
+	for i := range n {
+		id := l.ready[l.head]
+		op := &l.ops[id.key.Index()]
+		dst[i] = op.result
+		op.delivered = true
+		l.head = (l.head + 1) % len(l.ready)
+	}
+	l.count -= n
+	return n
+}
+
+// Poll collects up to len(dst) completions without sleeping.
+func (l *Loop) Poll(dst []Completion) int cant EmptyBatch {
+	if len(dst) == 0 {
+		fail EmptyBatch("poll needs space for a result")
+	}
+	if l.count == 0 && l.drive != nil {
+		try l.drive(false)
+	}
+	return l.collect(dst)
+}
+
+// Wait sleeps only if there are no completions and no pending wake.
+func (l *Loop) Wait(dst []Completion) int cant EmptyBatch {
+	if len(dst) == 0 {
+		fail EmptyBatch("wait needs space for a result")
+	}
+	for l.count == 0 && atomic.SwapUint32(&l.wake, 0) == 0 {
+		if l.drive != nil {
+			try l.drive(true)
+		} else {
+			runtime.Wait(&l.wake, 0)
+		}
+	}
+	return l.collect(dst)
+}
