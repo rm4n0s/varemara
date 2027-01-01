@@ -367,12 +367,12 @@ type asyncWire struct {
 	started, readBy, writeBy      time.Time
 }
 
-func (w *asyncWire) LocalAddr() net.Addr               { return w.peer.LocalAddr() }
-func (w *asyncWire) RemoteAddr() net.Addr              { return w.peer.RemoteAddr() }
-func (w *asyncWire) SetDeadline(t time.Time) cant      { w.readBy, w.writeBy = t, t }
-func (w *asyncWire) SetReadDeadline(t time.Time) cant  { w.readBy = t }
-func (w *asyncWire) SetWriteDeadline(t time.Time) cant { w.writeBy = t }
-func (w *asyncWire) Close() cant                       { w.c.source.Cancel() }
+func (w *asyncWire) LocalAddr() net.Addr          { return w.peer.LocalAddr() }
+func (w *asyncWire) RemoteAddr() net.Addr         { return w.peer.RemoteAddr() }
+func (w *asyncWire) SetDeadline(t time.Time)      { w.readBy, w.writeBy = t, t }
+func (w *asyncWire) SetReadDeadline(t time.Time)  { w.readBy = t }
+func (w *asyncWire) SetWriteDeadline(t time.Time) { w.writeBy = t }
+func (w *asyncWire) Close()                       { w.c.source.Cancel() }
 
 func (w *asyncWire) Free() {
 	w.peer.Free()

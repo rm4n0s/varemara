@@ -8819,3 +8819,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 15 quick checks passed after adding the fixture's missing requirement reference. Fixed the placement of editor test annotations and supplied the proof's validator path explicitly. Editor, script and trace tests passed. Ten focused native, GCC, Clang, Clang address/undefined and WebAssembly cases passed. Reviewed the golden. Affected preview selected 1,063 checks. Full validation deferred.
 - **Proof:** `docs/implemented-proofs/75.3-assets.txt` shows the cache decisions and matching output for every byte from checked native, checked C and the independently built C project after deleting the source tree.
 - **Deviations and follow-ups:** None. The existing checked and independent C paths already preserve static data.
+
+## M75 fix: Keep cant only on required callback signatures
+
+- **Date:** 2027-01-01
+- **Branch:** fix/m75-nofail-callbacks
+- **Summary:** Remove cant from the four infallible asyncWire controls. Account for the exact function types required by thread.Start and fs.NewDirEntry.
+- **Main files:** `std/net/http/async{,_test}.vare`, `std/nofail.txt`.
+- **Tests:** Reproduced six findings in TestNoBareCant. New TestAsyncWireControls failed at each of the four callback assignments before the fix. It now checks both deadlines and token cancellation. No upstream cases.
+- **Checks:** TestNoBareCant, all 14 quick checks, and 11 focused native, Clang address/undefined and HTTP thread sanitizer cases passed. Affected preview selected 1,063 checks. Full validation deferred.
+- **Proof:** None.
+- **Deviations and follow-ups:** No change to public types, request handling or version tags.

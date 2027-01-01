@@ -1,6 +1,7 @@
 package http
 
 import (
+	"cancel"
 	"mem"
 	"destiny"
 	"io"
@@ -505,5 +506,30 @@ func TestAsyncCloseDuringWrite(t *testing.T) {
 	cs.Free()
 	if len(leavesAlong(tree, asyncWire.sent.Sent)) != 0 {
 		t.Error("failed transfer recorded as sent")
+	}
+}
+
+// covers: VR-3520
+func TestAsyncWireControls(t *testing.T) {
+	src := cancel.New()
+	defer src.Free()
+	w := asyncWire{c: &conn{source: src}}
+	var both func(time.Time) = w.SetDeadline
+	var read func(time.Time) = w.SetReadDeadline
+	var write func(time.Time) = w.SetWriteDeadline
+	var stop func() = w.Close
+	start := time.Unix(1, 0)
+	both(start)
+	if w.readBy != start || w.writeBy != start {
+		t.Error("combined deadline")
+	}
+	read(time.Unix(2, 0))
+	write(time.Unix(3, 0))
+	if w.readBy != time.Unix(2, 0) || w.writeBy != time.Unix(3, 0) || src.Token().Done() {
+		t.Error("independent deadlines")
+	}
+	stop()
+	if !src.Token().Done() {
+		t.Error("close did not cancel")
 	}
 }

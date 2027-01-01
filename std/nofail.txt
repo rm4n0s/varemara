@@ -10,10 +10,12 @@ bufio ScanWords it is a value of the function type SplitFunc, which has cant
 crypto/x509 verifySystemChain its signature is shared with macOS and iOS, where system trust evaluation can fail
 database/sql DB.connectionCleaner it is the function of a thread, a value of the type func() cant that thread.Start takes
 database/sql Tx.awaitDone it is the function of a thread, a value of the type func() cant that thread.Start takes
+embed entryInfo it is a value of fs.InfoFunc, which has cant
 internal/testfaults Stuck.Read it is the Read of an io.Reader that never ends, for the tests of readers, and the interface has cant
 io/fs infoItself it is a value of the function type InfoFunc, which has cant
 net lookupSystemIPs its signature is shared with macOS and iOS, where getaddrinfo can fail
 net systemIPs its signature is shared with Android, where the system resolver can fail
+net/http asyncServer.work it is the thread entry point passed as func() cant to thread.Start
 net/http/internal/http2 endedBody.Close it is the Close of an io.ReadCloser, the body of a response that has ended, and its interface has cant
 os entryInfoOfRoot it is a value of the function type fs.InfoFunc, which has cant
 os/exec lookExtensions its signature is shared with Windows, where the path lookup can fail
