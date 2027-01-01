@@ -2309,3 +2309,20 @@ func goEnv(t *testing.T, name string) string {
 	}
 	return strings.TrimSpace(string(out))
 }
+
+// TestReleaseNotesFlags guards the draft upload against incompatible gh options.
+func TestReleaseNotesFlags(t *testing.T) {
+	workflow, err := os.ReadFile("../.github/workflows/compile.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := strings.ReplaceAll(string(workflow), "\\\n", " ")
+	_, args, found := strings.Cut(script, "gh release create ")
+	if !found {
+		t.Fatal("missing draft release command")
+	}
+	line, _, _ := strings.Cut(args, "\n")
+	if strings.Contains(line, "--repo") && strings.Contains(line, "--notes-from-tag") {
+		t.Fatal("gh release create rejects --notes-from-tag with --repo")
+	}
+}

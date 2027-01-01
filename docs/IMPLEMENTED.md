@@ -8511,3 +8511,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks** All 13 quick checks passed on Linux with no omissions.
 - **Proof** None required.
 - **Deviations and follow-ups** The owner stopped full qualification. This experimental prerelease awaits full validation and the complete concurrent memory replay.
+
+## M71 fix. Attach archives with the annotated tag notes
+
+- **Date** 2027-01-01
+- **Branch** fix/github-release-notes
+- **Summary** The alpha.3 upload failed because the GitHub CLI rejects --notes-from-tag with --repo. Write the annotation to a file and pass it with --notes-file. The workflow can package the unchanged tag again.
+- **Main files** .github/workflows/compile.yml and scripts/scripts_test.go.
+- **Tests** TestReleaseNotesFlags reproduced the conflict before the fix and passed afterward on Linux and macOS under the race detector. Checked the draft flags with a local stand-in for the CLI and compared the notes with the annotated tag. No ported cases.
+- **Checks** The 12 Linux quick checks finished with one macOS-only skip. TestIsClang passed separately on Apple silicon.
+- **Proof** None required.
+- **Deviations and follow-ups** Full validation remains deferred. The compiler and validator are unchanged.
