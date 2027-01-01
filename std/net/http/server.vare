@@ -211,7 +211,8 @@ type conn struct {
 	at place
 
 	// source cancels the token of the handlers.
-	source *cancel.Source
+	source       *cancel.Source
+	handlerToken *cancel.Token // live during the synchronous handler
 
 	// rwc is the underlying network connection.
 	// This is never wrapped by other types and is the value given out
@@ -1794,7 +1795,13 @@ func (s *Server) tlsHandshakeTimeout() time.Duration {
 // vet:borrow req
 func (c *conn) handle(w *response, req *Request) {
 	context.cancel = c.source.Token()
+	request := cancel.New(c.memory)
+	c.handlerToken = request.Token()
+	context.cancel = c.handlerToken
 	serverHandler{c.server}.ServeHTTP(w, req)
+	c.handlerToken = nil
+	request.Cancel()
+	request.Free()
 }
 
 // refuse answers a request that readRequest could not read, and the connection ends.
@@ -3261,6 +3268,14 @@ func (s *Server) closeIdleConns() bool {
 	for c := s.activeConn; c != nil; {
 		next := c.next
 		st, unixSec := c.getState()
+		// A partially received request has no handler to drain. Reserve
+		// its phase before cancelling so it cannot enter the work queue.
+		if s.Async != nil && s.shuttingDown() && atomic.CompareAndSwapUint32(&c.phase, connAwaits, connEvicted) {
+			c.source.Cancel()
+			quiescent = false
+			c = next
+			continue
+		}
 		// Issue 22682: treat StateNew connections as if
 		// they're idle if we haven't read the first request's
 		// header in over 5 seconds.
@@ -4174,7 +4189,7 @@ func (w *connWriter) Write(p []byte) (n int) cant {
 	// The server cancels its token when the client sends no more, and such a
 	// client may still read: as in Go, that token ends no write. A token that the
 	// handler set itself ends one, as do the deadlines and Close of the server.
-	if context.cancel == w.conn.source.Token() {
+	if context.cancel == w.conn.source.Token() || context.cancel == w.conn.handlerToken {
 		context.cancel = nil
 	}
 	n, err := w.conn.rwc.Write(p)

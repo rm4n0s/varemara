@@ -2,6 +2,7 @@ package http
 
 import (
 	"mem"
+	"destiny"
 	"io"
 	"net"
 	"time"
@@ -417,5 +418,92 @@ func TestAsyncInlineFramingLimit(t *testing.T) {
 	w := asyncWire{c: &conn{server: &s}, owner: &o, working: true}
 	if _, err := w.Write(make([]byte, 65541, context.temp)); err == nil || !err.HasRoute(asyncWire.Write.FramingTooLarge) || w.output.Len() != 0 {
 		t.Errorf("framing overflow: %v", err)
+	}
+}
+
+// covers: VR-3526 VR-3527
+func TestAsyncForceClose(t *testing.T) {
+	for _, inline := range []bool{false, true} {
+		testAsyncForceClose(t, inline)
+	}
+}
+
+func testAsyncForceClose(t *testing.T, inline bool) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	var closed uint32
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		if context.cancel == nil || context.fate != tree || context.allocator != r.server.Memory {
+			t.Error("handler context")
+		}
+		if err := r.server.Close(); err != nil {
+			t.Errorf("close from handler: %v", err)
+		}
+		if !context.cancel.Done() {
+			t.Error("live handler after forced close")
+		}
+		_, _ = io.WriteString(w, "not sent")
+		atomic.StoreUint32(&closed, 1)
+	}))
+	cs.srv.Async = &AsyncConfig{Inline: inline}
+	cs.start()
+	c := asyncClient(t, cs.addr, "/close")
+	defer c.Free()
+	waitUntil(t, "close from handler", func() bool { return atomic.LoadUint32(&closed) != 0 })
+	cs.Free()
+	if len(leavesAlong(tree, asyncWire.handle.Received)) != 1 || len(leavesAlong(tree, asyncWire.sent.Sent)) != 0 {
+		t.Errorf("forced close recorded a reply: %s", tree.String())
+	}
+}
+
+func TestAsyncCloseQueued(t *testing.T) {
+	var started, extra uint32
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		if r.URL.Path != "/hold" {
+			atomic.StoreUint32(&extra, 1)
+			return
+		}
+		atomic.StoreUint32(&started, 1)
+		if !context.cancel.Wait(10*time.Second) || r.URL.Path != "/hold" {
+			t.Error("forced close lost the handler request")
+		}
+	}))
+	cs.srv.Async = &AsyncConfig{}
+	cs.start()
+	first := asyncClient(t, cs.addr, "/hold")
+	defer first.Free()
+	waitUntil(t, "handler waiting", func() bool { return atomic.LoadUint32(&started) != 0 })
+	second := asyncClient(t, cs.addr, "/queued")
+	defer second.Free()
+	waitUntil(t, "queued client", func() bool { return cs.srv.AsyncStats().Queued == 1 })
+	cs.Free()
+	if atomic.LoadUint32(&extra) != 0 {
+		t.Error("queued handler ran during forced close")
+	}
+}
+
+func TestAsyncCloseDuringWrite(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	var pending uint32
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		var block [16384]byte
+		for i := 0; i < 4096; i++ {
+			if _, err := w.Write(block[:]); err != nil {
+				return
+			}
+			atomic.StoreUint32(&pending, 1)
+		}
+	}))
+	cs.srv.Async = &AsyncConfig{MaxResponseBytes: 512}
+	cs.start()
+	c := asyncClient(t, cs.addr, "/large")
+	defer c.Free()
+	waitUntil(t, "transmitting", func() bool { return atomic.LoadUint32(&pending) == 1 })
+	cs.Free()
+	if len(leavesAlong(tree, asyncWire.sent.Sent)) != 0 {
+		t.Error("failed transfer recorded as sent")
 	}
 }

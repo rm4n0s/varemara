@@ -8676,3 +8676,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 14 Linux amd64 quick checks passed. Focused async tests passed under Clang address/undefined and thread sanitizers and on Windows amd64 native under Wine. Recording-disabled worker regression and portcheck passed. Affected preview selected 1,052 checks. Full validation deferred.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Question 2535 records the separation of body and framing bounds.
+
+## 73.5 Drain the server and preserve HTTP outcomes
+
+- **Date:** 2027-01-01
+- **Branch:** feat/step-73.5-http-drain
+- **Summary:** Give each HTTP/1 request a child token. Observe disconnects during worker dispatch and retire pending reads before reusing storage. Preserve serving paths and recording trees, withdraw queued work on forced close and drain admitted requests during shutdown.
+- **Main files:** `std/net/http/{async,server}.vare`, tests in http and httptest, PORT, qualification table and `testdata/run/73.5-drain/`.
+- **Tests:** Timed-out and repeated shutdown, cancelled parent, half-close, close inside a handler, queued cancellation, close during a staged transfer, complete outcome routes, privacy and thread joins. Reviewed the drain golden. No upstream tests ported.
+- **Checks:** All 16 Linux amd64 quick checks passed. Three fixtures passed native and Clang address/undefined and thread sanitizers. The new one also passed with recording disabled. Focused async tests passed Clang sanitizers and Windows amd64 native under Wine. An initial combined -run matched no tests. Separate TSan runs found a new test reading a freed test wrapper. Moved its post-Free check inside the wrapper lifetime and reran all 15 async tests, six shutdown tests and the half-close test successfully. The httptest parent cancellation case passed TSan. Portcheck, harness and trace checks passed. Affected preview selected 1,053 checks. Full validation deferred.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Question 2536 describes the bounded read-ahead and half-close behaviour.

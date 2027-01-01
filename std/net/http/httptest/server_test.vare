@@ -8,6 +8,8 @@ package httptest
 
 import (
 	"bufio"
+	"cancel"
+	"sync/atomic"
 	"io"
 	"log"
 	"mem"
@@ -390,4 +392,42 @@ func hijack(t *testing.T, w http.ResponseWriter) (conn net.Conn, buf bufio.ReadW
 func shut(c io.Closer) {
 	err := c.Close()
 	free(err)
+}
+
+// covers: VR-3526
+func TestAsyncCancelledParent(t *testing.T) {
+	src := cancel.New()
+	defer src.Free()
+	parent := src.Token()
+	var started, cancelled atomic.Uint32
+	s := NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if context.cancel == nil || context.cancel == parent {
+			t.Error("missing child token")
+		}
+		started.Store(1)
+		if context.cancel.Wait(5 * time.Second) {
+			cancelled.Store(1)
+		}
+	}))
+	s.Config.Async = &http.AsyncConfig{Workers: 2}
+	defer s.Free()
+	context.cancel = parent
+	s.Start()
+	context.cancel = nil
+	c, err := net.Dial("tcp4", s.Listener.Addr().String(context.temp))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Free()
+	if _, err := io.WriteString(c, "GET / HTTP/1.1\r\nHost: local\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2000 && started.Load() == 0; i++ {
+		time.Sleep(time.Millisecond)
+	}
+	src.Cancel()
+	s.Close()
+	if started.Load() == 0 || cancelled.Load() == 0 {
+		t.Error("parent did not cancel handler")
+	}
 }

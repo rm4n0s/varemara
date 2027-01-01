@@ -3,6 +3,7 @@ package http
 import (
 	"bytes"
 	"cancel"
+	"destiny"
 	"io/async"
 	"net"
 	"net/http/internal"
@@ -146,7 +147,7 @@ func (s *Server) startAsync() cant NoMemory {
 		o := &b.loops[i]
 		o.asyncServer = b
 		o.limit = (s.maxConns() + loops - 1) / loops
-		o.loop = try async.New(async.Config{MaxConnections: o.limit, MaxOperations: o.limit}, a)
+		o.loop = try async.New(async.Config{MaxConnections: o.limit, MaxOperations: min(1<<20, o.limit+handlers)}, a)
 		o.main = try thread.Start(o.run, a)
 	}
 	for i := range b.handlers {
@@ -205,7 +206,7 @@ func (b *asyncServer) accept(peer *net.TCPConn) {
 		s.connDone()
 		return
 	}
-	w.peer = peer
+	w.peer, w.fate = peer, context.fate
 	c := s.newConn(w)
 	if c == nil {
 		peer.Free()
@@ -267,8 +268,14 @@ func (b *asyncServer) work() cant {
 
 func (w *asyncWire) invoke() {
 	c := w.c
+	if c.source.Token().Done() {
+		// A forced close can withdraw a queued request. Do not run
+		// application code after the connection has already ended.
+		return
+	}
+	context.fate = w.fate
 	resume c.at {
-		context.cancel = c.source.Token()
+		context.cancel = w.request.Token()
 		context.allocator = c.memory
 		w.working = true
 		w.handle()
@@ -316,8 +323,10 @@ func (b *asyncOwner) run() cant {
 					b.live[h] = w
 					w.start(false)
 				}
-			} else {
+			} else if atomic.LoadUint32(&w.handoff) != 0 {
 				w.send()
+			} else {
+				w.returned()
 			}
 			w = next
 		}
@@ -342,6 +351,11 @@ type asyncWire struct {
 	c                             *conn
 	h                             async.Handle
 	timer                         *cancel.Source
+	request                       *cancel.Source
+	fate                          *destiny.Tree
+	watch                         async.ID
+	ahead                         int
+	returning                     bool
 	input, output                 bytes.Buffer
 	working                       bool
 	handoff                       uint32
@@ -447,6 +461,7 @@ func (w *asyncWire) finish() {
 }
 
 func (w *asyncWire) close() {
+	context.fate = w.fate
 	if _, err := w.owner.loop.Close(w.h); err != nil {
 		// Close reserves its own slot. Failure to save its route leaves
 		// the socket owned by the loop until Free.
@@ -456,6 +471,7 @@ func (w *asyncWire) close() {
 }
 
 func (w *asyncWire) submit(write bool) {
+	context.fate = w.fate
 	context.cancel = w.c.source.Token()
 	at := w.readBy
 	if write {
@@ -489,7 +505,66 @@ func (w *asyncWire) clearTimer() {
 	}
 }
 
+// watchPeer issues one ordinary read while the worker borrows the
+// request. Keep any pipeline bytes in the separate loop buffer. They
+// must not overwrite the request body in input while the worker reads it.
+func (w *asyncWire) watchPeer() {
+	context.cancel = w.c.source.Token()
+	context.fate = w.fate
+	l := w.owner.loop
+	p, err := l.Buffer(w.h)
+	if err != nil {
+		free(err)
+		w.request.Cancel()
+		return
+	}
+	id, err := l.Read(w.h, p)
+	if err != nil {
+		free(err)
+		w.request.Cancel()
+		return
+	}
+	w.watch = id
+}
+
+// returned runs only on the owner. Even if cancellation loses a race
+// with data, wait for the read completion before using its buffer.
+func (w *asyncWire) returned() {
+	if w.watch != (async.ID{}) {
+		w.returning = true
+		w.owner.loop.Cancel(w.watch)
+		return
+	}
+	w.returning = false
+	w.request.Cancel()
+	w.request.Free()
+	w.request = nil
+	if w.ahead > 0 {
+		p, err := w.owner.loop.Buffer(w.h)
+		if err != nil {
+			free(err)
+			w.close()
+			return
+		}
+		w.input.Write(p[:w.ahead])
+		w.ahead = 0
+	}
+	w.send()
+}
+
 func (w *asyncWire) complete(kind async.Kind, n int, err error) {
+	if kind == async.ReadDone && w.watch != (async.ID{}) {
+		w.watch = async.ID{}
+		w.ahead = n
+		if w.returning {
+			w.returned()
+		} else if err != nil {
+			// A client that sent FIN may still read our reply. Only
+			// cancel the handler, leaving the connection token live.
+			w.request.Cancel()
+		}
+		return
+	}
 	w.clearTimer()
 	if kind == async.WriteDone && w.acknowledge(err) {
 		return
@@ -525,7 +600,10 @@ func (w *asyncWire) complete(kind async.Kind, n int, err error) {
 	}
 	c := w.c
 	if w.handled && !c.res.aborted && !c.werr {
-		w.sent()
+		context.fate = w.fate
+		resume c.at {
+			w.sent()
+		}
 	}
 	if w.final || !c.server.doKeepAlives() {
 		w.close()
@@ -732,15 +810,21 @@ func (w *asyncWire) progress() {
 		w.close()
 		return
 	}
+	context.cancel = c.source.Token()
+	w.request = cancel.New(c.memory)
 	if c.server.Async.Inline {
 		w.invoke()
 		freeAll(context.temp)
-		w.send()
+		w.returned()
 		return
 	}
 	if !w.owner.enqueue(w) {
+		w.request.Free()
+		w.request = nil
 		w.refuse(StatusServiceUnavailable)
+		return
 	}
+	w.watchPeer()
 }
 
 // Only expose operations that can be honoured by the staged writer.

@@ -320,6 +320,14 @@ The loop scans complete header lines with bytes.IndexByte, frames one body at a 
 
 The handler gets Header, WriteHeader and Write. Flushing, hijacking, push, per-handler deadlines and full duplex are unavailable. The loop retains staged output until completion. Its buffers and each connection's request and response arenas use Server.Memory. Server.Free joins the threads and releases these resources.
 
+### Cancellation, shutdown and recording
+
+Each HTTP/1 request has a child token of its connection. During a separate handler the owner can read ahead one loop buffer to notice EOF. The handler token is cancelled on EOF. A client that closed its sending side may still receive the reply. A pipelined read stays separate from the borrowed request body and cannot be recycled until the read completion arrives. Once that buffer fills, later disconnect detection can wait until the connection progresses. Inline handlers must return to the loop before it can process another socket event.
+
+Shutdown closes listeners, stops assembling incomplete requests and drains admitted work and writes. A shutdown deadline ends that wait. Close cancels connections, including queued requests, without waiting for a running handler. Free waits for ownership to return, including pending operations and timers, then joins threads and releases loops. A handler can call Close. Call Free only after leaving the handler.
+
+Async handlers resume the accepted connection's serving route with the saved recording tree, Server.Memory and request token. The single Received precedes handler effects. Sent follows successful completion of the final response write. The socket layer records transport effects separately. Aborted responses and failed transfers have no Sent.
+
 ### Inline handlers
 
 Set AsyncConfig.Inline for handlers that finish without waiting. Leave HandlerWorkers and MaxQueuedRequests at zero. No handler thread or work queue runs. Blocking on file or network I/O, a lock, a channel, a timer or another request delays all connections on that loop. Leave Inline false for blocking work. Both modes expose only the three required ResponseWriter methods.

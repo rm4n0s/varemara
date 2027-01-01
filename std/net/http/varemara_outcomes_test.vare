@@ -7,6 +7,7 @@ package http
 import (
 	"bytes"
 	"destiny"
+	"internal/testoutcomes"
 	"io"
 	"net"
 	"strings"
@@ -416,19 +417,44 @@ func TestOutcomesHTTP2(t *testing.T) {
 	}
 }
 
+// covers: VR-3526 VR-3527
 func TestAsyncOutcomes(t *testing.T) {
+	for _, inline := range []bool{false, true} {
+		asyncOutcomes(t, inline)
+	}
+}
+
+func asyncOutcomes(t *testing.T, inline bool) {
 	tree := destiny.NewTree()
 	defer tree.Free()
 	context.fate = tree
 	cs := prepareServer(t, HandlerFunc(visit))
-	cs.srv.Async = &AsyncConfig{}
+	cs.srv.Async = &AsyncConfig{Inline: inline, MaxResponseBytes: 32}
 	cs.start()
-	got := cs.get("/new?token=QUERYSECRET")
+	r := newTestRequest(t, "GET", strings.Concat(context.temp, cs.url, "/new?token=QUERYSECRET"), nil)
+	defer r.Free()
+	r.Header.Set("Authorization", "Bearer HEADERSECRET")
+	_, got := send(t, &cs.c, r)
 	cs.Free()
 	received := leavesAlong(tree, asyncWire.handle.Received)
 	sent := leavesAlong(tree, asyncWire.sent.Sent)
 	if got != "BODYSECRET-down" || len(received) != 1 || len(sent) != 1 || received[0] >= sent[0] ||
 		textOf(tree, received[0], "path") != "/new" {
 		t.Errorf("async exchange: %q, received %v sent %v", got, received, sent)
+	}
+	testoutcomes.Joined(t, tree)
+	greeted := leavesAlong(tree, visit.Greeted)
+	if len(greeted) != 1 || len(received) != 1 || len(sent) != 1 ||
+		received[0] >= greeted[0] || greeted[0] >= sent[0] ||
+		!tree.At(received[0]).HasRoute(Server.Serve->asyncServer.accept->Server.newConn->asyncWire.handle.Received) ||
+		!tree.At(greeted[0]).HasRoute(Server.Serve->asyncServer.accept->Server.newConn->asyncWire.handle->serverHandler.ServeHTTP->HandlerFunc.ServeHTTP->visit.Greeted) ||
+		!tree.At(sent[0]).HasRoute(Server.Serve->asyncServer.accept->Server.newConn->asyncWire.sent.Sent) ||
+		numberOf(tree, sent[0], "bytes") != int64(len(got)) || numberOf(tree, sent[0], "status") != 200 {
+		t.Errorf("async routes:\n%s", tree.String())
+	}
+	var dump bytes.Buffer
+	defer dump.Free()
+	if err := tree.Dump(&dump); err != nil || strings.Contains(view(dump.Bytes()), "SECRET") {
+		t.Errorf("private response recorded: %v", err)
 	}
 }

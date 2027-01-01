@@ -9455,3 +9455,9 @@ Use an unsigned simulator build of a temporary project with its own bundle ident
 **Chosen meanwhile** Count body bytes at Write, before the buffered HTTP writer can implicitly commit a status. Reject an excessive call in full with ResponseTooLarge and leave earlier bytes intact. Bound serialized output separately with an allowance for headers and chunk encoding. This lets applications use an exact payload limit independent of the Date header or transfer encoding. Inline rejects a worker queue setting because no thread consumes that queue.
 
 **If changed** Adjust the body and framing bounds, writer documentation and exact-limit tests together. Never block a loop waiting for its own write.
+
+## 2536. How should the loop notice a disconnect while a handler is running? (2027-01-01, step 73.5)
+
+**Chosen meanwhile** Keep one read outstanding while a worker has the request. Retain any pipelined bytes separately until the worker and read both return. Cancel the request on EOF while allowing the response to go to a half-closed client, following the synchronous server test. Do not accumulate unbounded future requests to detect a later FIN. An inline handler must return to its loop before it can observe further socket events.
+
+**If changed** Revisit the read-ahead limit and half-close, delayed completion and pipelining tests together. Preserve the separation between a handler deadline and the lifetime of its storage.

@@ -283,6 +283,9 @@ func (cs *clientServer) freeServer() {
 		context.fate = cs.tree
 	}
 	cs.srv.Free()
+	if cs.srv.Async != nil && cs.srv.AsyncStats() != (AsyncStats{}) {
+		cs.t.Error("threads or connections survived Server.Free")
+	}
 }
 
 // get asks for a path and returns the body.

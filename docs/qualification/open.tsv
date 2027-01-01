@@ -2293,10 +2293,6 @@ VR-3163	native-arm64	the rule is about the checked mode, which the native backen
 VR-3247	native-arm64	the numbers of the functions of C are for glibc on x86-64 (SPEC §22.9)
 VR-3265	native-arm64	the test is for this machine (internal/build/debug_test.go); the names of the files are made before the backend
 VR-3416	native-riscv64	needs a C compiler for RISC-V: TestRISCV64Unit and TestLibrariesRISCV64 run with VAREMARA_CC_RISCV64
-VR-3526	native	planned in step 73.5, implementation and tests pending
-VR-3526	c	planned in step 73.5, implementation and tests pending
-VR-3527	native	planned in step 73.5, implementation and tests pending
-VR-3527	c	planned in step 73.5, implementation and tests pending
 VR-3528	native	planned in step 74.1, implementation and tests pending
 VR-3528	c	planned in step 74.1, implementation and tests pending
 VR-3529	native	planned in step 74.2, implementation and tests pending

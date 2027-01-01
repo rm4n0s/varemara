@@ -1,0 +1,89 @@
+// A timed-out shutdown retains a handler's data. A second shutdown
+// drains the reply. A half-closed client can still receive a response.
+// covers: VR-3526
+package main
+
+import (
+	"cancel"
+	"fmt"
+	"io"
+	"mem"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"time"
+)
+
+type blocked struct {
+	entered, release *sync.Chan[int]
+}
+
+func (b *blocked) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	b.entered.Send(1)
+	if r.URL.Path == "/hold" {
+		_, _ = b.release.Recv()
+		if context.cancel.Done() {
+			panic("interrupted during drain")
+		}
+	} else if !context.cancel.Wait(3 * time.Second) {
+		panic("missing disconnect")
+	}
+	_, _ = io.WriteString(w, r.URL.Path)
+}
+
+func deadline(s *http.Server) {
+	src := cancel.WithTimeout(time.Millisecond)
+	defer src.Free()
+	context.cancel = src.Token()
+	if err := s.Shutdown(); err == nil || !err.HasRoute(Server.Shutdown->Check.DeadlineExceeded) {
+		panic("shutdown should time out")
+	}
+}
+
+func exchange(path string, a mem.Allocator) cant {
+	b := blocked{sync.NewChan[int](1), sync.NewChan[int](1)}
+	defer b.entered.Free()
+	defer b.release.Free()
+	ts := httptest.NewUnstartedServer(&b)
+	defer ts.Free()
+	defer b.release.Close()
+	ts.Config.Memory = a
+	ts.Config.MaxConns = 2
+	ts.Config.Async = &http.AsyncConfig{MaxResponseBytes: 16}
+	ts.Start()
+	c := try net.Dial("tcp4", ts.Listener.Addr().String(context.temp))
+	defer c.Free()
+	try c.SetDeadline(time.Now().Add(6 * time.Second))
+	_ = try io.WriteString(c, strings.Concat(context.temp, "GET ", path, " HTTP/1.1\r\nHost: local\r\nConnection: close\r\n\r\n"))
+	_, _ = b.entered.Recv()
+	if path == "/hold" {
+		deadline(ts.Config)
+		fmt.Println("deadline, handler still active", ts.Config.AsyncStats().Active)
+		b.release.Send(1)
+		try ts.Config.Shutdown()
+	} else {
+		try c.(*net.TCPConn).CloseWrite()
+	}
+	bts := try io.ReadAll(c, context.temp)
+	if !strings.HasSuffix(strings.FromBytes(bts, context.temp), path) {
+		panic("response lost")
+	}
+	fmt.Println(path, "reply delivered")
+}
+
+func main() {
+	tr := mem.NewTracking()
+	if !tr.Guard() {
+		panic("cannot protect tracker")
+	}
+	defer tr.Destroy()
+	for _, path := range []string{"/hold", "/disconnect"} {
+		if err := exchange(path, tr); err != nil {
+			fmt.Println(err.Route(), err.Message)
+			return
+		}
+	}
+	fmt.Println("live blocks", tr.Live(), "double frees", tr.DoubleFrees())
+}
