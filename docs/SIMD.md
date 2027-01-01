@@ -2561,6 +2561,17 @@ The printer is a loop over nodes, which it writes token by token through one fun
 | `vare/printer.Breaks` | 1024 | 637.1 | 55.60 | 11.46 | 557.7 | 50.41 | 11.06 | 3528 | 837.7 | 4.21 |
 | `vare/printer.Breaks` | 65536 | 40321 | 1834 | 21.99 | 35265 | 1852 | 19.04 | 224361 | 36722 | 6.11 |
 
+## HTTP/1 header boundaries (step 73.7)
+
+Linux amd64, AMD Ryzen AI Max+ 395. `varemara test -run HeaderEnd -bench HeaderEnd std/net/http` used 16-byte field lines ending in a blank line. The C builds used `-release` and 500 ms per case, native used 200 ms. Times are ns per scan. Below 64 bytes both columns use the original loop, with a dispatch check on the default path.
+
+| Function | Bytes | GCC generic | Default | Ratio | Clang generic | Default | Ratio | Native generic | Default | Ratio |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `net/http.HeaderEnd` | 8 | 25.97 | 29.65 | 0.88 | 19.47 | 21.21 | 0.92 | 25.92 | 28.31 | 0.92 |
+| `net/http.HeaderEnd` | 64 | 61.62 | 15.01 | 4.11 | 52.33 | 9.794 | 5.34 | 52.17 | 31.53 | 1.65 |
+| `net/http.HeaderEnd` | 1024 | 736.2 | 112.5 | 6.54 | 700.7 | 123.4 | 5.68 | 588.7 | 368.4 | 1.60 |
+| `net/http.HeaderEnd` | 65536 | 45687 | 6111 | 7.48 | 43143 | 6923 | 6.23 | 35934 | 22572 | 1.59 |
+
 ## Kept rows below 1.0 (milestone 41)
 
 The owner's rule (SPEC §17.4) is that a version that is not faster than the ported loop is deleted. `TestSIMDKeptRowsAreFaster` of `docs/simd_test.go` reads the tables of the steps of M41 above (not the ones of the versions that were deleted) and fails for a row of 64 bytes or more, or of a kind of data, that has a ratio below 1.0 with any of gcc, clang and the native backend, unless this section says why it stays. A line that names a row that is not below 1.0 any more fails too, so that the list cannot grow stale. The older steps (25 and before) are not read: their rows below 1.0 are the ones of `docs/QUESTIONS.md` 223.
@@ -3016,6 +3027,8 @@ Measured on: AMD Ryzen 9 6900HX with Radeon Graphics. Each number is the least o
 - `Write` of the `Writer` (with its `write`): a version for runs of bytes that stay as they are (step 25.10, the tables). `Read` of the `Reader`: none, tried ("Step 25.10: tried and not kept").
 
 ### `net/http`
+
+- `headerEnd` compares newline masks from 64 unread bytes on and falls back to `headerEndGeneric` for the tail (step 73.7).
 
 - `stringContainsCTLByte` and `hexEscapeNonASCII`: versions from 64 bytes on (step 25.10, the tables). `newlineToSpace` looks with `strings.IndexByte`. `validCookieValueByte` and `validCookiePathByte` are functions that `sanitizeOrWarn` is given and calls for every byte.
 

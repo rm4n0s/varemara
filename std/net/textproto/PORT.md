@@ -65,6 +65,7 @@ The files have Go's names (ending in `.vare`), Go's declarations in Go's order a
 
 - `ReadLine`, `ReadContinuedLine`, `CanonicalMIMEHeaderKey` and the message of `ReadCodeLine` and `ReadResponse` are one string of `a`, freed with `strings.Free(s, a)`; `ReadLineBytes`, `ReadContinuedLineBytes` and `ReadDotBytes` are a slice, freed with `free(b, a)`.
 - `ReadDotLines` allocates one block with the list and the text of all the lines, freed with `free(list, a)`.
+- When reading into a `mem.Arena`, `ReadMIMEHeader` can pack the buffered names and values together in up to 4096 bytes. They remain valid through reader refills. The arena reclaims the bytes together on reset or destruction. Larger or unbuffered fields and other allocators use independent blocks.
 - `ReadMIMEHeader` allocates a map and everything in it; `MIMEHeader.Free` gives it back. Nothing stays allocated when a function fails.
 - `MIMEHeader.Get` does not allocate: the text belongs to the header. A key that is not in its canonical form is changed in an array of 64 bytes on the stack, and in `context.temp` when it is longer.
 - `MIMEHeader.Values` does not allocate: the list is the one of the header.

@@ -170,3 +170,61 @@ func BenchmarkHexEscapeNonASCII(b *testing.B) { benchmarkHexEscapeNonASCII(b, he
 func BenchmarkHexEscapeNonASCIIGeneric(b *testing.B) {
 	benchmarkHexEscapeNonASCII(b, hexEscapeNonASCIIGeneric)
 }
+
+// Compare both the boundary and the state used for the next fragment.
+func headerState(data []byte, scan func([]byte, *int, *int) int) uint64 {
+	pos, line := 0, 0
+	end := scan(data, &pos, &line)
+	return uint64(end)<<40 | uint64(pos)<<20 | uint64(line)
+}
+
+func TestHeaderEndSIMD(t *testing.T) {
+	simdtest.Pair(t,
+		func(p []byte) uint64 { return headerState(p, headerEnd) },
+		func(p []byte) uint64 { return headerState(p, headerEndGeneric) })
+	var p [256]byte
+	for _, sep := range []string{"\r\n\r\n", "\n\n", "\n\r\n", "\r\n\n"} {
+		for at := 1; at <= 128; at++ {
+			for i := range p {
+				p[i] = 'a'
+			}
+			copy(p[at:], bytesOf(sep))
+			for split := 0; split <= at+len(sep); split++ {
+				pos, line := 0, 0
+				end := headerEnd(p[:split], &pos, &line)
+				if end == 0 {
+					end = headerEnd(p[:], &pos, &line)
+				}
+				if end != at+len(sep) {
+					t.Fatalf("offset %d split %d separator %q: end %d", at, split, sep, end)
+				}
+			}
+		}
+	}
+}
+
+func benchmarkHeaderEnd(b *testing.B, scan func([]byte, *int, *int) int) {
+	for _, size := range []struct {
+		name string
+		n    int
+	}{{"8", 8}, {"64", 64}, {"1024", 1024}, {"65536", 65536}} {
+		b.Run(size.name, func(b *testing.B) {
+			p := make([]byte, size.n)
+			defer free(p)
+			for i := range p {
+				p[i] = "X-Id: abcdefgh\r\n"[i%16]
+			}
+			copy(p[len(p)-4:], bytesOf("\r\n\r\n"))
+			b.SetBytes(int64(len(p)))
+			b.ResetTimer()
+			for range b.N {
+				pos, line := 0, 0
+				unsafe.Store(&simdSink, scan(p, &pos, &line))
+			}
+		})
+	}
+}
+
+func BenchmarkHeaderEnd(b *testing.B) { benchmarkHeaderEnd(b, headerEnd) }
+
+func BenchmarkHeaderEndGeneric(b *testing.B) { benchmarkHeaderEnd(b, headerEndGeneric) }

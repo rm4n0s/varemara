@@ -235,7 +235,7 @@ func TestReaderUpcomingHeaderKeys(t *testing.T) {
 		want:  1,
 	}} {
 		r := reader(test.input)
-		got := r.upcomingHeaderKeys()
+		got, _ := r.upcomingHeaderKeys()
 		if test.want != got {
 			t.Fatalf("upcomingHeaderKeys(%q): %v; want %v", test.input, got, test.want)
 		}
@@ -534,5 +534,34 @@ func TestReadMultiLineError(t *testing.T) {
 	}
 	if err != nil && goText(err) != wantError {
 		t.Errorf("ReadResponse: error=%q, want %q", goText(err), wantError)
+	}
+}
+
+func TestMIMEHeaderArenaReuse(t *testing.T) {
+	a := mem.NewArena(4096)
+	defer a.Destroy()
+	for range 3 {
+		r := reader("host: local\r\nX-Test: first\r\nx-test: second\r\n folded\r\nEmpty:\r\n\r\nbody")
+		m, err := r.ReadMIMEHeader(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Refill the reader before looking at anything in the header.
+		other := strings.NewReader("overwriting the original header\r\n")
+		r.R.Reset(&other)
+		if _, err := r.ReadLine(context.temp); err != nil {
+			t.Fatal(err)
+		}
+		if v := m.Values("X-Test"); len(v) != 2 || v[0] != "first" || v[1] != "second folded" || m.Get("Host") != "local" || len(m.Values("Empty")) != 1 {
+			t.Fatalf("header changed: %v", m)
+		}
+		m.Del("Host")
+		m.Set("X-Test", "replaced")
+		m.Add("Empty", "second")
+		if m.Get("Host") != "" || m.Get("X-Test") != "replaced" || len(m.Values("Empty")) != 2 {
+			t.Fatalf("updated header: %v", m)
+		}
+		m.Free()
+		a.Reset()
 	}
 }

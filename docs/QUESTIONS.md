@@ -9541,3 +9541,9 @@ The port uses the active version's Unicode 17.0.0 data, including its defaults f
 **Chosen meanwhile** Use synchronous callbacks with borrowed receiver and arguments. Throw an Error with a tag for a failed delivery. Clone the function at registration and delay freeing its captures until all nested calls return. Disconnect queued wrappers immediately on removal. An explicit dispose(lib) retires every remaining reference and registration. Programs using run have the lifetime of main.
 
 **If changed** Revisit the call frames, cleanup and nested delivery tests before adding asynchronous completion or a JavaScript result.
+
+## 2550. Which state can HTTP requests safely reuse? (2027-01-01, step 73.7)
+
+**Chosen meanwhile** A connection retains only the wire date and its Unix second across responses. Header strings can share storage in the request arena because individual frees there do nothing. Keep independent blocks for other allocators. Capture a fresh place on every submission, with its own branch names. Each cancellation tree keeps its original lock stripe when an ancestor goes away.
+
+**If changed** Recheck overlapping operations, notification removal during source disposal, retained names after resume, reader refills and requests crossing a second boundary.

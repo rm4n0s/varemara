@@ -225,3 +225,18 @@ func TestServerTLSHandshakeTimeout(t *testing.T) {
 		}
 	}
 }
+
+func TestConnectionDate(t *testing.T) {
+	var c conn
+	for _, sec := range []int64{0, 0, 1, 86400, -1, 0} {
+		now := time.Unix(sec, 999999999)
+		want := now.UTC().Format(TimeFormat, context.temp)
+		if got := c.httpDate(now, context.temp); got != want {
+			t.Fatalf("second %d: got %q, want %q", sec, got, want)
+		}
+		// A second response in this second needs no allocator.
+		if got := c.httpDate(time.Unix(sec, 0), nil); got != want {
+			t.Fatalf("cached second %d: got %q, want %q", sec, got, want)
+		}
+	}
+}

@@ -5,9 +5,11 @@ import (
 	"cancel"
 	"destiny"
 	"io/async"
+	"math/bits"
 	"net"
 	"net/http/internal"
 	"runtime"
+	"simd"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -660,6 +662,28 @@ func (w *asyncWire) refuse(status int) {
 // headerEnd advances only over new bytes. The message parser decides
 // which line endings and fields are valid.
 func headerEnd(p []byte, pos, line *int) int {
+	if simd.Enabled() && len(p)-*pos >= 64 {
+		lf := simd.SplatU8x16('\n')
+		i, start := *pos, *line
+		for ; i+16 <= len(p); i += 16 {
+			// Visit only line endings. start can be in an earlier read.
+			mask := simd.LoadU8x16(p[i:]).Eq(lf).Bits()
+			for mask != 0 {
+				end := i + bits.TrailingZeros16(mask) + 1
+				if end-start == 1 || end-start == 2 && p[start] == '\r' {
+					*pos, *line = end, start
+					return end
+				}
+				start = end
+				mask &= mask - 1
+			}
+		}
+		*pos, *line = i, start
+	}
+	return headerEndGeneric(p, pos, line)
+}
+
+func headerEndGeneric(p []byte, pos, line *int) int {
 	for *pos < len(p) {
 		i := bytes.IndexByte(p[*pos:], '\n')
 		if i < 0 {

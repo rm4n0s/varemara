@@ -1,6 +1,7 @@
 package cancel
 
 import (
+	"internal/reactor"
 	"mem"
 	"testing"
 	"time"
@@ -15,6 +16,7 @@ const hour = time.Hour
 
 // kids returns how many tokens are below the one given.
 func kids(t *Token) int {
+	tree := t.lock()
 	tree.Lock()
 	n := 0
 	for c := t.children; c != nil; c = c.next {
@@ -284,5 +286,32 @@ func TestAllocs(t *testing.T) {
 	src.Free()
 	if n := count.Allocations(); n != 2 {
 		t.Errorf("%d allocations, want 2", n)
+	}
+}
+
+func TestNotificationReuse(t *testing.T) {
+	var signal reactor.Signal
+	signal.UsePort(1, func(port uintptr) int { return 0 })
+	var n Notification
+	n.Detach()
+	for i := range 130 {
+		parent := New()
+		context.cancel = parent.Token()
+		child := New()
+		context.cancel = nil
+		n.Watch(child.Token(), &signal)
+		if i%2 == 0 {
+			parent.Free()
+			child.Cancel()
+		} else {
+			parent.Cancel()
+			parent.Free()
+		}
+		if !child.Token().Done() || !signal.Take() {
+			t.Fatal("notification lost")
+		}
+		child.Free()
+		n.Detach()
+		n.Detach()
 	}
 }

@@ -26,15 +26,18 @@ func tryHerePlace(a Allocator) place {
 		return nil
 	}
 	c := currentContext()
-	n := routeLen(c.Route)
+	n, names, root := placeLayout(c.Route)
 	size := unsafe.Sizeof(Place{}) + uintptr(n)*unsafe.Sizeof(Step{})
-	p := (*Place)(a.Alloc(size+routeNames(c.Route), unsafe.Alignof(Place{})))
+	p := (*Place)(a.Alloc(size+names, unsafe.Alignof(Place{})))
 	if p == nil {
 		return nil
 	}
 	p.Alloc = a
 	p.N = n
-	p.RootIndex = rootIndex(c, n)
+	if c.FateRoot != nil {
+		root = rootIndex(c, n)
+	}
+	p.RootIndex = root
 	p.Test = nil
 	if EvidenceBuild() {
 		// The work that resumes the place is done for the test that kept
@@ -43,9 +46,37 @@ func tryHerePlace(a Allocator) place {
 	}
 	view := sliceHeader{data: unsafe.Pointer(placeStep(p, 0)), len: n, cap: n}
 	steps := *(*[]Step)(unsafe.Pointer(&view))
-	routeSteps(c.Route, steps)
-	ownNames(steps, unsafe.Pointer(p), &size)
+	writeRouteSteps(c.Route, steps, n)
+	if names != 0 {
+		ownNames(steps, unsafe.Pointer(p), &size)
+	}
 	return place(unsafe.Pointer(p))
+}
+
+// placeLayout sizes the allocation and finds the inherited fate root in
+// one walk. A first branch replaces its function. A resumed place already
+// holds its outer steps, including any branch names that need copying.
+//
+// vet:borrow fr
+func placeLayout(fr *Frame) (n int, names uintptr, root int) {
+	for ; fr != nil; fr = fr.Parent {
+		if fr.Fn == &placeDesc {
+			p := (*PlaceFrame)(unsafe.Pointer(fr)).Place
+			for i := 0; i < p.N; i++ {
+				names += uintptr(len(placeStep(p, i).Name))
+			}
+			return n + p.N, names, p.RootIndex
+		}
+		n++
+		if fr.Fn == &branchDesc {
+			b := (*BranchFrame)(unsafe.Pointer(fr))
+			names += uintptr(len(b.Name))
+			if b.First {
+				fr = fr.Parent
+			}
+		}
+	}
+	return n, names, -1
 }
 
 // rootIndex returns which of the n steps of the route of the context c

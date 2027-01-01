@@ -662,8 +662,16 @@ func lines(text []byte, ends []int, a mem.Allocator) []string {
 // [MIMEHeader.Free] gives back. When ReadMIMEHeader fails there is no map; Go's
 // returns what it has read until then.
 func (r *Reader) ReadMIMEHeader(a mem.Allocator = context.allocator, maxMemory int64 = math.MaxInt64, maxHeaders int64 = math.MaxInt64) MIMEHeader cant Protocol, MessageTooLarge {
-	m := make(MIMEHeader, r.upcomingHeaderKeys(), a)
-	why, err := r.readMIMEHeader(&m, maxMemory, maxHeaders)
+	keys, size := r.upcomingHeaderKeys()
+	m := make(MIMEHeader, keys, a)
+	// The HTTP server resets its request arena between messages. Pack
+	// buffered fields into one reservation there. Other allocators need
+	// separate blocks so Del and Free can return individual strings.
+	var fields []byte
+	if _, arena := a.(*mem.Arena); arena && size > 0 && size <= 4096 && int64(size) <= maxMemory {
+		fields = make([]byte, size, a)
+	}
+	why, err := r.readMIMEHeader(&m, maxMemory, maxHeaders, fields, a)
 	if err != nil || why.kind != nothing {
 		m.Free()
 	}
@@ -681,7 +689,7 @@ func (r *Reader) ReadMIMEHeader(a mem.Allocator = context.allocator, maxMemory i
 // It adds to the map at m, which is the caller's also when it fails.
 //
 // vet:borrow m
-func (r *Reader) readMIMEHeader(m *MIMEHeader, maxMemory, maxHeaders int64) wrong cant {
+func (r *Reader) readMIMEHeader(m *MIMEHeader, maxMemory, maxHeaders int64, fields []byte, a mem.Allocator) wrong cant {
 	if maxMemory < 0 {
 		return wrong{kind: tooLarge}
 	}
@@ -735,7 +743,8 @@ func (r *Reader) readMIMEHeader(m *MIMEHeader, maxMemory, maxHeaders int64) wron
 		// Skip initial spaces in value.
 		value := view(bytes.TrimLeft(v, " \t"))
 
-		if _, ok := (*m)[key]; !ok {
+		list, exists := (*m)[key]
+		if !exists {
 			// Account for per-entry overhead.
 			// 200 bytes is based on benchmarks circa Go 1.20.
 			const mapEntryOverhead = 200
@@ -747,13 +756,27 @@ func (r *Reader) readMIMEHeader(m *MIMEHeader, maxMemory, maxHeaders int64) wron
 		if maxMemory < 0 {
 			return wrong{kind: tooLarge}
 		}
-		multimap.Add((*map[string][dynamic]string)(m), key, value)
+		if len(kv) > len(fields) {
+			// A refill or a continuation may exceed the original hint.
+			multimap.Add((*map[string][dynamic]string)(m), key, value)
+			continue
+		}
+		// Copy before the next read can overwrite kv. value is its
+		// trimmed suffix. Neither view borrows the reader's storage.
+		field := fields[:len(kv)]
+		fields = fields[len(kv):]
+		copy(field, kv)
+		if !exists {
+			list = make([dynamic]string, 0, 1, a)
+		}
+		list = append(list, view(field[len(field)-len(value):]))
+		(*m)[view(field[:at])] = list
 	}
 }
 
-// upcomingHeaderKeys returns an approximation of the number of keys
-// that will be in this header. If it gets confused, it returns 0.
-func (r *Reader) upcomingHeaderKeys() (n int) {
+// upcomingHeaderKeys estimates the number of keys and the space for
+// their buffered lines. Stop at the blank line before the body.
+func (r *Reader) upcomingHeaderKeys() (n, size int) {
 	// Try to determine the 'hint' size.
 	_, _ = r.R.Peek(1) // force a buffer load if empty
 	s := r.R.Buffered()
@@ -762,19 +785,24 @@ func (r *Reader) upcomingHeaderKeys() (n int) {
 	}
 	peek, _ := r.R.Peek(s)
 	for len(peek) > 0 && n < 1000 {
-		var line []byte
-		line, peek, _ = bytes.Cut(peek, []byte{'\n'})
+		line := peek
+		if i := bytes.IndexByte(peek, '\n'); i >= 0 {
+			line, peek = peek[:i], peek[i+1:]
+		} else {
+			peek = nil
+		}
 		if len(line) == 0 || (len(line) == 1 && line[0] == '\r') {
 			// Blank line separating headers from the body.
 			break
 		}
+		size += len(line)
 		if line[0] == ' ' || line[0] == '\t' {
 			// Folded continuation of the previous line.
 			continue
 		}
 		n++
 	}
-	return n
+	return n, size
 }
 
 // CanonicalMIMEHeaderKey returns the canonical format of the

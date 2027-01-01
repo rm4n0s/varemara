@@ -5161,6 +5161,18 @@ Start after step 52.5. M66 and M67 are internal milestones included in M68. Work
 
 ---
 
+### 73.7 Reduce the cost of HTTP/1 keep-alive requests
+
+**Goal** Improve the existing server after M76, preserving the public API and the defaults.
+
+**Read** SPEC §§8.4, 17.3–17.4, 17.6–17.7 and 21. Builds on 72.5 and 73.6.
+
+**Tasks** Reuse request arena storage for header fields, scan line endings with SIMD, reduce walks during place capture, split cancellation locking across independent trees and reuse the formatted date within a second.
+
+**Tests** Compare scalar and vector scans including every split of the terminator. Check header ownership, date changes, parent removal, notification reuse, resumed branches, recorded outcomes and error routes. Run the same HTTP/1 client against the parent and branch on native, GCC and Clang, with Go and Rust controls. Record the results in `BENCHMARKS.md` and `SIMD.md`.
+
+---
+
 ## M74: Native services for GUI libraries
 
 **Prerequisites (O61).** Finish 73.6 first. Review SPEC §§11–14, 16.6, 17.1–5, 17.8–10, 21, 22.2, 23 and 28 and questions 2524–2526. Glutter is a consumer of these services. The steps below add reusable libraries and small test programs. Window protocols, bindings for graphics APIs and the toolkit itself belong to the consumer.

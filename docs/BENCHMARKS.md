@@ -377,3 +377,19 @@ These native results have recording off. Timing columns give medians across thre
 | Blocked | Async | 12 | 8,868 | 325 | 2,533 | 2,116 | 302,382 |
 
 With recording enabled the native short runs reached 13,938 and 8,292 requests/s respectively, using 395,604 and 551,648 peak bytes including the recording tree. The corresponding C runs reached 13,847 and 13,051 requests/s. Timing varies at this scale. The consistent benefit in this experiment was a fixed thread count with many idle clients. The default remains unchanged. Separate checks verify a full queue returns 503, admitted requests complete during drain and all tracked blocks are freed.
+
+## HTTP/1 keep-alive (step 73.7)
+
+Median of five runs on Linux amd64, Ryzen AI Max+ 395. Each server used CPUs 0–3. Eight client threads on CPUs 8–15 sent one request at a time per connection over 64 loopback connections. Each run warmed up for one second. The 41-byte request had only Host and ran for five seconds. The 275-byte request had ten fields and ran for three seconds. Both fetched `GET /health` with a two-byte `OK` body.
+
+| Server | 41 bytes, req/s | Change | p99 µs | 275 bytes, req/s | Change | p99 µs |
+|---|---:|---:|---:|---:|---:|---:|
+| Varemara Clang | 607,605 → 631,052 | +3.9% | 133 → 124 | 492,705 → 522,908 | +6.1% | 149 → 138 |
+| Varemara GCC | 562,738 → 606,211 | +7.7% | 135 → 126 | 453,307 → 501,011 | +10.5% | 163 → 155 |
+| Varemara native | 293,958 → 321,905 | +9.5% | 253 → 242 | 185,411 → 214,391 | +15.6% | 383 → 334 |
+| Rust Hyper | 616,252 | — | 179 | 537,953 | — | 205 |
+| Go net/http | 424,643 | — | 611 | 348,867 | — | 780 |
+
+Arrows compare `0174437c` with `feat/http-performance`. Both ran four async loops with inline handlers. GCC 16.2.1 and Clang 23.1.8 used `-release -lto`. Native used its default flags. Go 1.27.3 used GOMAXPROCS=4. Rust 1.101.0 ran Hyper 1.13.1 on Tokio 1.55.1 with four workers in release mode.
+
+The short request stays below the [SIMD threshold](SIMD.md#http1-header-boundaries-step-737). Clang and Hyper had overlapping throughput ranges. These results cover a small in-memory handler without TLS or storage access.

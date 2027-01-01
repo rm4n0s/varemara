@@ -207,6 +207,10 @@ type conn struct {
 	// memory is where the conn and everything of it comes from.
 	memory mem.Allocator
 
+	// The wire date survives the response arena reset on keep-alive.
+	dateSecond int64
+	date       [len(TimeFormat)]byte
+
 	// at is the route of the function that called Serve.
 	at place
 
@@ -782,7 +786,8 @@ func (c *conn) readRequest() cant TooLarge, VersionNotSupported, BadRequest {
 			}
 		}
 	}
-	req.Header.Del("Host")
+	// readRequest owns the whole arena. The host value stays live there.
+	delete(req.Header, "Host")
 
 	req.server = c.server
 	req.RemoteAddr = c.remoteAddr
@@ -965,6 +970,21 @@ func (h *extraHeader) Write(w *bufio.Writer) {
 	line("Transfer-Encoding: ", h.transferEncoding)
 }
 
+// httpDate lends the current date until the next response. HTTP/1 writes
+// one response at a time on this connection, including in the worker pool.
+func (c *conn) httpDate(now time.Time, a mem.Allocator) string {
+	sec := now.Unix()
+	if c.date[0] == 0 || c.dateSecond != sec {
+		s := now.UTC().Format(TimeFormat, a)
+		if len(s) != len(c.date) {
+			return s
+		}
+		copy(c.date[:], bytesOf(s))
+		c.dateSecond = sec
+	}
+	return view(c.date[:])
+}
+
 // writeHeader finalizes the header sent to the client and writes it
 // to cw.res.conn.bufw.
 //
@@ -1143,7 +1163,7 @@ func (cw *chunkWriter) writeHeader(p []byte) {
 	}
 
 	if !header.has("Date") {
-		setHeader.date = time.Now().UTC().Format(TimeFormat, w.memory)
+		setHeader.date = w.conn.httpDate(time.Now(), w.memory)
 	}
 
 	if hasCL && hasTE && te != "identity" {

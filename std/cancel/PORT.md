@@ -24,7 +24,10 @@ Nothing: the package has no loop over bytes or numbers.
 ## Loop notification
 
 A Notification links a token to the private wake descriptor of a loop.
-Watch, Detach, cancellation and source removal use the same tree lock.
+Watch, Detach, cancellation and source removal use the same lock within
+a tree. Roots rotate among 64 locks. Descendants keep their lock after a
+parent goes away. A notification retains its lock index through Detach so
+a concurrent source removal cannot leave it pointing at a freed token.
 Detach returns after any signal in flight. No callback into application
 code runs under the lock. Expired distinguishes a deadline from an explicit
 cancellation. A source must still outlive every use of its token.

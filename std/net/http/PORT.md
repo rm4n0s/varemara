@@ -16,6 +16,7 @@ The packages `net/http/httptest`, `net/http/httputil` and `net/http/internal` ha
 - A `Request` and a `Response` own an arena. Everything that belongs to them is in it: the header, the strings, the URL, the trailer, the reader of the body, the forms. `ReadRequest`, `NewRequest` and `ReadResponse` make them, and one `Free` closes the body, removes the files of a form and gives everything back. `Body.Close` alone frees nothing.
 - A `Request` that a program writes as a literal has no arena. It gets one at the first call that needs memory (`ParseForm`, `BasicAuth`, `FormValue`), from `context.allocator`, and the same `Free` gives it back. Its fields stay the program's.
 - `Free` does not close a body again that `Write` closed. The `Close` of some types gives back their memory, and a second one is not allowed there.
+- HTTP/1 connections keep one formatted date for the current Unix second. An explicit Date header or its suppression still takes precedence.
 - A server does not free the arena of a request. `Request.finish` ends the request, `Arena.Reset` empties the arena and keeps its first chunk, and `readRequest` reads the next request into it. Both functions are not exported. `TestReuseMemory` reads five requests like those of a browser, with their forms, and only the first one allocates. A chunk has 8 KB.
 
 **Signatures.**
@@ -417,6 +418,7 @@ Go has no assembly for these files.
 |---|---|
 | `internal`, `textSig.match` | 16 or 32 of the first 512 bytes at once, compared with the ranges of the bytes of binary data; it runs for every answer without a `Content-Type` |
 | `htmlEscape` | the search for the first of five bytes |
+| `headerEnd` | scan 16 bytes at a time for newlines from 64 unread bytes on, retaining the incomplete line across reads. The message parser still validates each field. See step 73.7 in `docs/SIMD.md`. |
 | `maskedSig.match`, `numLeadingCRorLF` | nothing: a few bytes |
 
 The paths of the patterns and requests are searched with `strings.IndexByte` already, and the lines and headers of a request are the work of the messages.

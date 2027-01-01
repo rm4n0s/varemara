@@ -63,17 +63,27 @@ type Token struct {
 	// These do not change.
 	deadline time.Time
 	limited  bool // there is a deadline
+	stripe   uint32
 
 	// The tokens below this one, and its place among those of its parent.
-	// The mutex tree guards them.
+	// The mutex for this tree guards them.
 	notifications *Notification
 	parent        *Token
 	children      *Token
 	next, prev    *Token
 }
 
-// tree guards who is below whom, in every Token of the program.
-var tree sync.Mutex
+// Independent roots can make progress together. A child keeps its stripe
+// even when its parent is freed. The locks outlive every token and watch.
+type treeLock struct {
+	mu sync.Mutex
+	_  [64]byte // keep neighboring mutexes on separate cache lines
+}
+
+var trees [64]treeLock
+var nextTree uint32
+
+func (t *Token) lock() *sync.Mutex { return &trees[t.stripe].mu }
 
 // A Source makes one token and cancels it. A function frees the Source that it
 // made, when nothing has the token any more: the functions that it called have
@@ -119,11 +129,14 @@ func source(parent *Token, deadline time.Time, limited bool, a mem.Allocator) *S
 	t := &s.token
 	t.deadline, t.limited = deadline, limited
 	if parent == nil {
+		t.stripe = atomic.AddUint32(&nextTree, 1) % uint32(len(trees))
 		return s
 	}
+	t.stripe = parent.stripe
 	if parent.limited && (!limited || parent.deadline.Before(deadline)) {
 		t.deadline, t.limited = parent.deadline, true
 	}
+	tree := t.lock()
 	tree.Lock()
 	t.state = parent.now()
 	t.parent = parent
@@ -140,12 +153,13 @@ func source(parent *Token, deadline time.Time, limited bool, a mem.Allocator) *S
 // functions that wait with one of them stop. Cancel does not wait until they
 // have. A second call does nothing, and neither does one after the deadline.
 func (s *Source) Cancel() {
+	tree := s.token.lock()
 	tree.Lock()
 	s.token.stop()
 	tree.Unlock()
 }
 
-// stop cancels the token and the ones below it. The caller holds tree.
+// stop cancels the token and the ones below it. The caller holds the tree lock.
 func (t *Token) stop() {
 	if t.now() == running && atomic.CompareAndSwapUint32(&t.state, running, cancelled) {
 		runtime.Wake(&t.state)
@@ -167,6 +181,7 @@ func (s *Source) Token() *Token { return &s.token }
 // goes on by itself, with the deadline that it has.
 func (s *Source) Free() {
 	t := &s.token
+	tree := t.lock()
 	tree.Lock()
 	for t.notifications != nil {
 		t.notifications.detach()

@@ -1227,7 +1227,8 @@ func readRequest(b *bufio.Reader, memory *mem.Arena, a mem.Allocator, maxHeaders
 		fail err
 	}
 	req.Header = Header(mimeHeader)
-	if len(req.Header.values("Host")) > 1 {
+	hosts := req.Header.values("Host")
+	if len(hosts) > 1 {
 		fail TooManyHosts("too many Host headers")
 	}
 
@@ -1239,10 +1240,9 @@ func readRequest(b *bufio.Reader, memory *mem.Arena, a mem.Allocator, maxHeaders
 	//	Host: doesntmatter
 	// the same. In the second case, any Host line is ignored.
 	req.Host = req.URL.Host
-	if req.Host == "" {
-		// The string stays when the line goes out of the Header: it is in the
-		// arena.
-		req.Host = req.Header.get("Host")
+	if req.Host == "" && len(hosts) != 0 {
+		// The string lives in the request arena even after Host is removed.
+		req.Host = hosts[0]
 	}
 
 	fixPragmaCacheControl(&req.Header)

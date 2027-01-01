@@ -130,6 +130,15 @@ func routeLen(fr *Frame) int {
 // vet:borrow out
 func routeSteps(fr *Frame, out []Step) int {
 	n := routeLen(fr)
+	writeRouteSteps(fr, out, n)
+	return n
+}
+
+// writeRouteSteps fills out when the length is already known.
+//
+// vet:borrow fr
+// vet:borrow out
+func writeRouteSteps(fr *Frame, out []Step, n int) {
 	i := n // the next step goes to out[i-1]
 	if i > len(out) {
 		i = len(out)
@@ -156,7 +165,6 @@ func routeSteps(fr *Frame, out []Step) int {
 		}
 		fr = fr.Parent
 	}
-	return n
 }
 
 // routeNames returns the number of bytes of the names that branch gave the

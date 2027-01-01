@@ -706,3 +706,23 @@ func TestNoEvidence(t *testing.T) {
 	runtime.EvidenceEnd(run, true)
 	runtime.EvidenceClose()
 }
+
+// A second place must own the first place's branch names after it is freed.
+func TestRecapturePlace(t *testing.T) {
+	var firstPlace, secondPlace place
+	named(func() { firstPlace = here() })
+	resume firstPlace {
+		branch("resumed")
+		secondPlace = here()
+	}
+	free(firstPlace)
+	defer free(secondPlace)
+	resume secondPlace {
+		steps := runtime.CaptureRoute(context.allocator, 0)
+		defer free(steps)
+		n := len(steps)
+		if n < 4 || steps[n-4].Name != "one" || steps[n-3].Name != "two" || steps[n-1].Name != "resumed" {
+			t.Error("lost names while copying a resumed route")
+		}
+	}
+}

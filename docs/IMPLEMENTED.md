@@ -8699,6 +8699,17 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Proof:** `docs/implemented-proofs/73.6-http.txt` shows matching responses, both refusal routes, 503 at capacity, successful drain and the timing and allocation measurements. Read and checked the transcript.
 - **Deviations and follow-ups:** Measurements cover Linux amd64 only. SSH to the offered Mac refused connections. Windows hardware, Apple, Android and other Linux architectures remain unmeasured. WASI has no TCP.
 
+## 73.7 Reduce the cost of HTTP/1 keep-alive requests
+
+- **Date:** 2027-01-01
+- **Branch:** feat/http-performance
+- **Summary:** Pack buffered fields into the request arena, scan HTTP/1 boundaries with SIMD and keep the formatted date for one second per connection. Size a place in one walk and assign independent cancellation trees to separate lock stripes. The public API and server defaults stay the same.
+- **Main files:** `std/net/http`, `std/net/textproto/reader.vare`, `std/runtime/{place,route}.vare`, `std/cancel`, `docs/BENCHMARKS.md` and `docs/SIMD.md`.
+- **Tests:** Added five tests for arena reuse across refills, date changes, scalar/vector agreement, copied branch names and notification reuse. No cases ported from errors or destiny. Compared five existing route fixtures byte for byte on native and release Clang.
+- **Checks:** All 17 Linux amd64 quick checks passed fresh after a documentation edit invalidated the first run. Passed native and Clang without SIMD for header boundaries, GCC thread sanitizer for cancel, io/async and async HTTP, release Clang for io/async, HTTP and textproto port checks and SIMD documentation tests. The affected preview selected 1,086 checks. Full qualification remains deferred.
+- **Proof:** No separate transcript required. [HTTP results](BENCHMARKS.md#http1-keep-alive-step-737) cover 80 runs with 149,509,852 timed responses. The [scanner measurements](SIMD.md#http1-header-boundaries-step-737) compare all three builds with the original loop.
+- **Deviations and follow-ups:** Owner-requested follow-up after M76, measured against 0174437c. Question 2550 records the ownership decisions. Measurements cover Linux amd64 only.
+
 ## 74.1 Identify the current OS thread
 
 - **Date:** 2027-01-01

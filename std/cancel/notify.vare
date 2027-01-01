@@ -6,6 +6,7 @@ import "internal/reactor"
 // Notification associates a token with a loop's wake descriptor. Keep
 // its address stable until Detach. The zero value is detached.
 type Notification struct {
+	stripe     uint32
 	token      *Token
 	signal     *reactor.Signal
 	prev, next *Notification
@@ -18,6 +19,7 @@ func (n *Notification) Watch(t *Token, signal *reactor.Signal) {
 	if t == nil {
 		return
 	}
+	tree := t.lock()
 	tree.Lock()
 	defer tree.Unlock()
 	if n.token != nil {
@@ -27,6 +29,9 @@ func (n *Notification) Watch(t *Token, signal *reactor.Signal) {
 		signal.Wake()
 		return
 	}
+	// Only Watch on a detached notification changes the lock selection.
+	// Detach can therefore find the lock even after Source.Free.
+	n.stripe = t.stripe
 	n.token, n.signal, n.next = t, signal, t.notifications
 	if n.next != nil {
 		n.next.prev = n
@@ -36,6 +41,7 @@ func (n *Notification) Watch(t *Token, signal *reactor.Signal) {
 
 // Detach waits for any in-flight signal. It is safe to call again.
 func (n *Notification) Detach() {
+	tree := &trees[n.stripe].mu
 	tree.Lock()
 	n.detach()
 	tree.Unlock()
@@ -53,7 +59,7 @@ func (n *Notification) detach() {
 	if n.next != nil {
 		n.next.prev = n.prev
 	}
-	*n = Notification{}
+	n.token, n.signal, n.prev, n.next = nil, nil, nil, nil
 }
 
 // Expired reports whether the deadline won the race with cancellation.
