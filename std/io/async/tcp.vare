@@ -361,7 +361,7 @@ func (l *Loop) end(id ID, h Handle, why netfd.Why, e int) {
 			context.cancel = op.token
 			if why != netfd.OK {
 				op.err = op.report(why, e)
-			} else {
+			} else if op.result.Kind != TimerDone {
 				op.record(&l.sockets[h.key.Index()])
 			}
 		}

@@ -9187,3 +9187,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 16 quick checks passed. Six focused native and C thread sanitizer pool cases passed. The focused native TryNew test and both package portchecks passed.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Combined timer and saturation proof follows in 77.5. Full qualification deferred through M87.
+
+## 77.5 Unify deadlines, cancellation and draining
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-77.5-timers-drain
+- **Summary:** One-shot timers share monotonic waits, cancellation, queue reservations and consumption with TCP and workers. A maximum duration stays finite.
+- **Main files:** std/io/async/{loop,cancel,tcp,timer_test}.vare, package notes, inventory, testdata/run/77.5-completions and requirement ledger.
+- **Tests:** Timers across poll, epoll and io_uring, interrupted waits, ordering, cancellation, deadline precedence, saturation with two workers, wakeups and final drain. No ported cases.
+- **Checks:** All 15 quick checks passed. The combined fixture matched the golden output under the C thread sanitizer. Both native timer tests, 20 existing native async HTTP cases and portcheck io/async passed.
+- **Proof:** docs/implemented-proofs/77.5-completions.txt shows eight checked results and no extras, two workers joined, no live tracked blocks and no double frees.
+- **Deviations and follow-ups:** Other hosts and full qualification deferred through M87. M77 ships with M78.

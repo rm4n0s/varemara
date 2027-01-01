@@ -184,3 +184,12 @@ threads. To interrupt instead, cancel jobs and collect their results or
 free the loops first. A call that ignores cancellation must return before
 its storage can be reused. Free the pool after every result has been
 checked or discarded. A plain loop starts no threads.
+
+## One-shot timers
+
+Loop.After takes a duration and returns an ordinary ID. TimerDone carries
+a zero handle and count. A nonpositive duration is due on the next turn.
+A token deadline that comes first or ties the timer gives DeadlineExceeded.
+A stop observed before expiry gives Cancelled. Once a result is queued,
+Cancel cannot change it. Wait rounds the nearest monotonic deadline up
+to the driver's millisecond resolution and recomputes it after interruption.

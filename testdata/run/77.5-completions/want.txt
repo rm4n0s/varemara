@@ -1,0 +1,4 @@
+full pool and loop
+timer, independent job, TCP 1 7
+checked 8 extra 0
+workers 2 joined 2 live blocks 0 double frees 0

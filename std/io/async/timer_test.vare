@@ -1,0 +1,132 @@
+//vare:build !wasm32
+package async
+
+import (
+	"cancel"
+	"destiny"
+	"internal/reactor"
+	"runtime"
+	"testing"
+	"time"
+)
+
+func alarm(t *testing.T, l *Loop, d time.Duration) ID {
+	id, err := l.After(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// covers: VR-3552
+func TestTimerOrder(t *testing.T) {
+	l := testLoop(t, "poll")
+	defer l.Free()
+	now := int64(0)
+	l.clock = func() int64 { return now }
+	last := alarm(t, l, time.Duration(1<<63-1))
+	if l.timeout() != 1<<31-1 {
+		t.Fatal("long timer became infinite")
+	}
+	first := alarm(t, l, time.Millisecond+1)
+	if _, err := l.After(0); err == nil || !err.HasRoute(Loop.After->Loop.reserve.QueueFull) {
+		t.Fatal("timer over capacity")
+	}
+	calls := 0
+	l.poll = func(fds []runtime.PollFD, ms int) (int, int) {
+		calls++
+		if calls == 1 {
+			if ms != 2 {
+				t.Fatal("wait did not round up")
+			}
+			now += 1000000
+			return 0, runtime.EINTR
+		}
+		if ms != 1 || calls != 2 {
+			t.Fatal("restart did not recompute timeout")
+		}
+		now += 1
+		return 0, 0
+	}
+	c := success(t, l, first)
+	if c.Kind != TimerDone || c.Conn != (Handle{}) || c.N != 0 || l.Cancel(first) {
+		t.Fatal("timer result")
+	}
+	l.poll = runtime.Poll
+	now = 1<<63 - 2
+	if n, err := l.Poll([]Completion{{}}); n != 0 || err != nil {
+		t.Fatal("early timer")
+	}
+	now++
+	success(t, l, last)
+	if l.timeout() != -1 {
+		t.Fatal("timer queue not empty")
+	}
+}
+
+// covers: VR-3552
+func TestTimerRaces(t *testing.T) {
+	for _, backend := range []string{"poll", reactor.System, completionSystem} {
+		if backend == "" {
+			continue
+		}
+		l, err := New(Config{Backend: backend, MaxOperations: 2, MaxConnections: 1})
+		if err != nil {
+			if backend == completionSystem && err.HasRoute(New.Unsupported) {
+				t.Logf("%s unavailable", backend)
+				continue
+			}
+			t.Fatal(err)
+		}
+		t.Logf("timer trace on %s", l.Backend())
+		checkTimers(t, l)
+		l.Free()
+	}
+}
+
+func checkTimers(t *testing.T, l *Loop) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	now := int64(1)
+	l.clock = func() int64 { return now }
+	first := alarm(t, l, 1)
+	second := alarm(t, l, 1)
+	l.Wake()
+	if !l.Cancel(first) {
+		t.Fatal("posted stop")
+	}
+	now++
+	var batch [2]Completion
+	if n, err := l.Wait(batch[:]); n != 2 || err != nil || batch[0].ID != first || batch[1].ID != second {
+		t.Fatal("stop and expiry")
+	}
+	if err := batch[0].Check(); err == nil || !err.HasRoute(alarm->Loop.After->operation.report.Cancelled) {
+		t.Fatal("cancel lost")
+	}
+	if err := batch[1].Check(); l.Cancel(second) || err != nil {
+		t.Fatal("late cancel")
+	}
+	src := cancel.WithTimeout(time.Hour)
+	defer src.Free()
+	context.cancel = src.Token()
+	id := alarm(t, l, 2*time.Hour)
+	context.cancel = nil
+	now = l.timers.deadline
+	c := one(t, l, id)
+	if err := c.Check(); err == nil || !err.HasRoute(alarm->Loop.After->operation.report.DeadlineExceeded) {
+		t.Fatal("parent deadline")
+	}
+	src.Cancel()
+	context.cancel = src.Token()
+	id = alarm(t, l, 0)
+	context.cancel = nil
+	c = one(t, l, id)
+	if err := c.Check(); err == nil || !err.HasRoute(alarm->Loop.After->operation.report.Cancelled) {
+		t.Fatal("pre-cancel")
+	}
+	success(t, l, alarm(t, l, -1))
+	if n, err := l.Poll(batch[:]); err != nil || n != 0 || l.ordinary != 0 || tree.Len() != 0 {
+		t.Fatal("extra result")
+	}
+}

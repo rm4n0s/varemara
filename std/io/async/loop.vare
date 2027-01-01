@@ -50,6 +50,8 @@ const (
 	CloseDone
 	// ProviderDone reports an adapter result.
 	ProviderDone
+	// TimerDone reports a one-shot timer.
+	TimerDone
 )
 
 // Completion describes one terminal result. Call Check once before reusing
@@ -68,7 +70,7 @@ type operation struct {
 	retained         int
 	follow           *operation
 	message          message
-	flight           bool
+	flight, fires    bool
 	reason           netfd.Why
 	peer             *socket
 	socket           *socket
@@ -258,7 +260,7 @@ func (l *Loop) Free() {
 }
 
 func (l *Loop) reserve(k Kind, h Handle) ID cant InvalidHandle, QueueFull {
-	if k != ConnectDone && k != ProviderDone && !l.connections.Live(h.key) {
+	if k != ConnectDone && k != ProviderDone && k != TimerDone && !l.connections.Live(h.key) {
 		fail InvalidHandle("foreign or stale handle")
 	}
 	if k != CloseDone && l.ordinary == l.cfg.MaxOperations {

@@ -69,3 +69,12 @@ the loop owner. A callback has type `func() cant`. Keep its inputs and
 destination alive until the returned ID reaches Check. The result uses
 ProviderDone. The loop can still collect sockets when all workers wait.
 See [pool lifetime and limits](io/async/PORT.md#blocking-work).
+
+## One-shot waits
+
+Use `loop.After(d)` to submit a one-shot timer and consume TimerDone
+through Check. It shares the ordinary operation limit. Cancellation
+keeps the result slot reserved through Check. A job that has already
+started can still access its buffers until it returns, even if an earlier
+timer has fired. See `testdata/run/77.5-completions` for the combined
+worker, socket and timer example.
