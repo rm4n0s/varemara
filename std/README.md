@@ -14,6 +14,19 @@ The standard library, in Varemara. See SPEC §17.
 
 For one package use `varemara test -target ios-simulator/arm64 std/time`. The library test harness selects the simulator with `go test -v -count=1 -timeout 0 ./internal/e2e -run '^TestVaremaraTests$' -args -ios-only`. Read the skip reasons for tests that need a subprocess or an unavailable service. The [target table](../docs/GUIDE.md#other-systems) records the scope of the alpha checks.
 
+## Asynchronous TCP
+
+The empty `io/async.Config.Backend` selects the default. An unknown or
+unavailable selection fails at creation with Unsupported.
+
+| Target | Default | Other selection |
+|---|---|---|
+| Linux and Android | `epoll` | `poll` |
+| macOS, iOS and iOS simulator | `kqueue` | `poll` |
+| Windows amd64 | `iocp` | `poll` for small sets |
+| WebAssembly | Unsupported | none |
+| Freestanding | The package requires a hosted target | none |
+
 ## The conventions of a port (SPEC §17.1)
 
 A package of the library has the import path, the names and the behaviour of Go's package of that name, and is ported from Go's source (`reference/go`, Go 1.27.3; BSD 3-Clause, `third_party/go/LICENSE`, `NOTICE`). What differs, always in the same way:
@@ -218,7 +231,7 @@ The Android column records the earlier M35 prototype run on the Android SDK emul
 | `vare/mod` | 0 | Varemara's own (SPEC §25.7), step 44.2: the port of the compiler's `internal/mod` for the tools of the modules (`tools/mod`): `ParseModFile` reads `vare.mod` with the compiler's messages and keeps every line, so that `File.Format` writes it again as it was, with the changes of `SetRequire` and `DropRequire` and the comments kept; the order of versions; `HashDir`, the hash of a module that the compiler works out (`internal/frontcompat.TestModHash`), and `vare.sum` (`ParseSum`, `Sum`); `CacheDir`, `ModuleDir`, `MajorSuffix` and `RepoPath`. The choice of versions stays in the compiler (`varemara dev modgraph`). `PORT.md`; no package of Go has this name | | 20 of its own (the compiler's tests of `internal/mod` for what is ported, `TestEdits`, `TestMajorSuffix`, and two of memory under the tracking allocator), and the Go test `TestModHash` | SP-1 hash.vare:43 | yes | none | yes | yes, but one test: WASI refuses a symbolic link to an absolute path | passed | `VL-0165`: does what SPEC §25.7 says |
 | `internal/testsys` | 0 | Varemara's own (step 48.2), for the test files of the library: `Windows` says whether the program is one for Windows, and `Wine` whether it runs under Wine, whose differences a few tests leave out; `testing` has no `Skip` | | 1 | yes | yes | none | yes | yes | not tested | `VL-0166`: does what SPEC §23.5 says |
 | `internal/reactor` | 3 | Varemara's own slot tables for asynchronous operations | | 1 common, 1 Linux and Darwin, 1 Darwin only | untested | no | none | yes | yes | untested | `VL-0167`: does what SPEC §17.6 says |
-| `io/async` | 3 | Varemara's own caller-driven completion loop | | 17 hosted, 3 Linux and Darwin, 1 unsupported-target test | untested | no | 6 | yes | yes | untested | `VL-0168`: does what SPEC §17.6 says |
+| `io/async` | 3 | Varemara's own caller-driven completion loop | | 17 hosted, 3 Linux and Darwin, 3 Windows, 1 unsupported-target test | untested | no | 6 | yes | yes | untested | `VL-0168`: does what SPEC §17.6 says |
 
 ## Not ported
 

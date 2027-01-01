@@ -30,7 +30,7 @@ func one(t *testing.T, l *Loop, id ID) Completion {
 		}
 		if n == 1 {
 			if batch[0].ID != id {
-				t.Fatal("wrong completion")
+				t.Fatalf("wrong completion: kind %d, bytes %d", batch[0].Kind, batch[0].N)
 			}
 			return batch[0]
 		}
@@ -237,8 +237,28 @@ func TestCloseWithPendingWrite(t *testing.T) {
 	if _, err := l.Read(h, nil); err == nil || !err.HasRoute(Loop.Read->Loop.transfer->Loop.lookup.InvalidHandle) {
 		t.Fatalf("submission after close: %v", err)
 	}
-	for _, id := range []ID{read, write} {
-		c := one(t, l, id)
+	// Readiness drivers retire read before write during Close. A system
+	// queue may already contain the write packet when the read is cancelled.
+	// Both distinct results must still precede the close.
+	var dst [1]Completion
+	var first ID
+	for i, want := range []ID{read, write} {
+		for {
+			n, err := l.Wait(dst[:])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n == 1 {
+				break
+			}
+		}
+		c := dst[0]
+		id := c.ID
+		if l.driver == nil && id != want || id == first ||
+			id != read && id != write || id == read && c.Kind != ReadDone || id == write && c.Kind != WriteDone {
+			t.Fatalf("unexpected result %d before close: kind %d", i, c.Kind)
+		}
+		first = id
 		err := c.Check()
 		if err == nil || id == read && !err.HasRoute(Loop.Read->operation.report.Closed) || id == write && !err.HasRoute(Loop.Write->operation.report.Closed) {
 			t.Fatalf("interrupted transfer: %v", err)

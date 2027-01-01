@@ -3,7 +3,7 @@
 Varemara's own completion loop (SPEC §17.6). The reference driver
 uses runtime.Poll on nonblocking sockets. Select it with Backend "poll".
 An empty Backend selects "epoll" on Linux and Android, "kqueue" on macOS
-and iOS and "poll" elsewhere. Each readiness driver batches up to 128 notifications, coalesces registration
+and iOS and "iocp" on Windows. Each readiness driver batches up to 128 notifications, coalesces registration
 changes and makes at most one attempt per direction per socket per batch.
 It watches writes only while connecting or sending. Separate read and
 write filters can notify together. Hangup still allows buffered data to be
@@ -50,7 +50,20 @@ A successful transfer can still win the race. Wait for the terminal result
 before reusing the buffer. Wait observes the collecting token separately
 and leaves submissions pending if that token stops. The earlier of the
 collecting deadline and the first queued deadline bounds the system wait.
-Without a deadline, the wake pipe interrupts an indefinite wait.
+Without a deadline, the wake pipe or a posted packet interrupts an
+indefinite wait.
+
+## Windows
+
+The loop binds sockets to its own completion port. AcceptEx reserves the
+next stream slot while the system owns its socket. ConnectEx binds an
+unspecified local address first. A nonblocking write can return immediately.
+The rest of a short write is sent in bounded overlapped transfers.
+Overlapped calls that succeed immediately still enqueue a packet. Keep the
+operation, descriptor, addresses and borrowed buffer through that packet.
+CancelIoEx requests cancellation. Only dequeuing the operation finishes
+it. A read and write may finish in either order. The close result always
+follows both. Free drains the port before releasing its storage.
 
 ## Errors and their tags
 

@@ -1,0 +1,107 @@
+package async
+
+import (
+	"internal/netfd"
+	"runtime"
+)
+
+// A completion driver owns the message in an operation until its final
+// packet, including on immediate success. Only submission failure leaves
+// ownership with the caller. All methods run on the loop owner.
+type completionDriver interface {
+	start(*operation, *runtime.SockAddr) int
+	cancel(*operation)
+	wait(int) int
+	close()
+}
+
+// submit gives the driver a stable slot. Each accepted submission is
+// balanced by a call to complete, including individual short writes.
+func (l *Loop) submit(op *operation, peer *socket, addr *runtime.SockAddr) {
+	op.peer = peer
+	if e := l.driver.start(op, addr); e != 0 {
+		l.complete(op, 0, e, false)
+		return
+	}
+	l.outstanding++
+	op.flight = true
+}
+
+func (l *Loop) complete(op *operation, n, e int, aborted bool) {
+	if op.flight {
+		op.flight = false
+		l.outstanding--
+	}
+	s, id := op.socket, op.result.ID
+	why := netfd.OK
+	if aborted && op.reason != netfd.OK {
+		why = op.reason
+	} else if e != 0 {
+		why = netfd.System
+	}
+	switch op.result.Kind {
+	case AcceptDone:
+		h := op.peer.h
+		if why != netfd.OK {
+			l.release(op.peer)
+			h = Handle{}
+		}
+		s.read = ID{}
+		l.end(id, h, why, e)
+	case ConnectDone:
+		l.connected(s, why, e)
+		return
+	case ReadDone:
+		op.result.N = n
+		if why == netfd.OK && n == 0 && len(op.data) != 0 {
+			why = netfd.EOF
+		}
+		s.read = ID{}
+		l.end(id, s.h, why, e)
+	case WriteDone:
+		op.result.N += n
+		if why == netfd.OK && op.result.N < len(op.data) {
+			if op.reason != netfd.OK {
+				why = op.reason
+			} else if n == 0 {
+				why = netfd.System
+			} else {
+				l.submit(op, nil, nil)
+				return
+			}
+		}
+		s.write = ID{}
+		l.end(id, s.h, why, e)
+	}
+	l.closeIfIdle(s)
+}
+
+func (l *Loop) drain() {
+	for i := range l.ops {
+		op := &l.ops[i]
+		if op.socket != nil && op.reason == netfd.OK {
+			l.interrupt(op, netfd.Stopped)
+		}
+	}
+	for l.outstanding > 0 {
+		if e := l.driver.wait(-1); e != 0 && e != runtime.EINTR {
+			panic("async: cannot drain completion queue")
+		}
+	}
+	l.driver.close()
+}
+
+// resumeAccepts runs only when a connection slot has become available.
+func (l *Loop) resumeAccepts() {
+	if !l.recheck {
+		return
+	}
+	l.recheck = false
+	for s := l.accepting; s != nil && l.live < l.cfg.MaxConnections; {
+		next := s.nextListener
+		if !l.ops[s.read.key.Index()].flight {
+			l.accept(s)
+		}
+		s = next
+	}
+}

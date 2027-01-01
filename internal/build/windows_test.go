@@ -361,7 +361,7 @@ var windowsStructs = []struct{ name, c, fields string }{
 	{"SockaddrInet6", "struct sockaddr_in6", "Family=sin6_family Port=sin6_port Flow=sin6_flowinfo Addr=sin6_addr Scope=sin6_scope_id"},
 	{"SockaddrUnix", "struct sockaddr_un", "Family=sun_family Path=sun_path"},
 	{"securityAttributes", "SECURITY_ATTRIBUTES", "length=nLength descriptor=lpSecurityDescriptor inherit=bInheritHandle"},
-	{"overlapped", "OVERLAPPED", "internal=Internal internalHigh=InternalHigh offset=Offset offsetHigh=OffsetHigh event=hEvent"},
+	{"Overlapped", "OVERLAPPED", "internal=Internal internalHigh=InternalHigh offset=Offset offsetHigh=OffsetHigh event=hEvent"},
 	{"fileInformation", "BY_HANDLE_FILE_INFORMATION", "attributes=dwFileAttributes created=ftCreationTime accessed=ftLastAccessTime written=ftLastWriteTime " +
 		"volume=dwVolumeSerialNumber sizeHigh=nFileSizeHigh sizeLow=nFileSizeLow links=nNumberOfLinks indexHigh=nFileIndexHigh indexLow=nFileIndexLow"},
 	{"findData", "WIN32_FIND_DATAW", "attributes=dwFileAttributes created=ftCreationTime accessed=ftLastAccessTime written=ftLastWriteTime " +

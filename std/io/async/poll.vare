@@ -13,6 +13,16 @@ func (l *Loop) progress(block bool) cant WaitFailed {
 	if block {
 		ms = l.timeout()
 	}
+	if l.driver != nil {
+		l.resumeAccepts()
+		if l.count != 0 {
+			ms = 0
+		}
+		if e := l.driver.wait(ms); e != 0 && e != runtime.EINTR {
+			fail WaitFailed("completion wait failed", errno: e)
+		}
+		return
+	}
 	if l.system {
 		if e := l.multiplex(ms); e != 0 && e != runtime.EINTR {
 			fail WaitFailed("readiness wait failed", errno: e)

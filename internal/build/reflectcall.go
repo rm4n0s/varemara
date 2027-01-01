@@ -42,8 +42,9 @@ var askedFiles = []struct {
 	{lower.ReflectCallExtern, callFile, false, ""},
 	{lower.ReflectCallExtern, callFileWindows, false, systemWindows},
 	{haltExtern, haltFile, true, ""},
-	{"vr_jump_save", "jump_windows_", true, systemWindows},     // the jump back of a test (SPEC §15)
-	{"vr_windows_call5", "call_windows_", true, systemWindows}, // the call of a function of the system by its address
+	{"vr_jump_save", "jump_windows_", true, systemWindows},        // the jump back of a test (SPEC §15)
+	{"vr_windows_call5", "call_windows_", true, systemWindows},    // the call of a function of the system by its address
+	{"vr_windows_call7", "connect_windows_", true, systemWindows}, // ConnectEx
 }
 
 // askedObjects returns the assembly of the runtime that the program asks for, and none

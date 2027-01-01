@@ -9,6 +9,7 @@ import (
 
 // A hangup and the final data can arrive together. The same slots and
 // descriptor numbers are used again with a new generation.
+// covers: VR-3518
 func TestReadinessParity(t *testing.T) {
 	for _, backend := range []string{"poll", reactor.System} {
 		l, err := New(Config{Backend: backend, MaxConnections: 1})

@@ -18,6 +18,10 @@ func (l *Loop) changed(s *socket) {
 // Accepts are parked at the stream limit. Only a transition across the
 // limit changes their interest. Never walk the set of connected peers.
 func (l *Loop) capacityChanged() {
+	if l.driver != nil {
+		l.recheck = true
+		return
+	}
 	for s := l.accepting; s != nil; s = s.nextListener {
 		l.changed(s)
 	}
@@ -25,7 +29,7 @@ func (l *Loop) capacityChanged() {
 
 func (l *Loop) track(s *socket) {
 	l.changed(s)
-	if l.system && s.listener {
+	if (l.system || l.driver != nil) && s.listener {
 		s.nextListener = l.accepting
 		if l.accepting != nil {
 			l.accepting.prevListener = s
@@ -36,7 +40,7 @@ func (l *Loop) track(s *socket) {
 
 func (l *Loop) untrack(s *socket) {
 	l.changed(s)
-	if l.system && s.listener {
+	if (l.system || l.driver != nil) && s.listener {
 		if s.prevListener != nil {
 			s.prevListener.nextListener = s.nextListener
 		} else {

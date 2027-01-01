@@ -79,6 +79,13 @@ func (l *Loop) detach(op *operation) {
 		return
 	}
 	l.untrack(op.socket)
+	if op.reason == netfd.OK {
+		l.unsubscribe(op)
+	}
+	op.socket = nil
+}
+
+func (l *Loop) unsubscribe(op *operation) {
 	l.mu.Lock()
 	l.controls[op.result.ID.key.Index()] = control{}
 	l.mu.Unlock()
@@ -93,11 +100,29 @@ func (l *Loop) detach(op *operation) {
 	if op.next != nil {
 		op.next.prev = op.prev
 	}
-	op.prev, op.next, op.socket = nil, nil, nil
+	op.prev, op.next = nil, nil
 }
 
-// The poll driver never leaves a buffer with the system between calls.
 func (l *Loop) stop(op *operation, expired bool) {
+	why := netfd.Stopped
+	if expired {
+		why = netfd.Timeout
+	}
+	l.interrupt(op, why)
+}
+
+// A readiness attempt is already over. A completion driver still owns
+// the request and its bytes until the matching packet arrives.
+func (l *Loop) interrupt(op *operation, why netfd.Why) {
+	if op.reason != netfd.OK {
+		return
+	}
+	if op.flight {
+		l.unsubscribe(op)
+		op.reason = why
+		l.driver.cancel(op)
+		return
+	}
 	s, id, h := op.socket, op.result.ID, op.result.Conn
 	switch op.result.Kind {
 	case AcceptDone:
@@ -110,10 +135,6 @@ func (l *Loop) stop(op *operation, expired bool) {
 	case WriteDone:
 		s.write = ID{}
 	}
-	why := netfd.Stopped
-	if expired {
-		why = netfd.Timeout
-	}
 	l.end(id, h, why, 0)
 }
 
@@ -124,7 +145,7 @@ func (l *Loop) interrupts() bool {
 	if woke {
 		for i := range l.ops {
 			op := &l.ops[i]
-			if op.socket == nil {
+			if op.socket == nil || op.reason != netfd.OK {
 				continue
 			}
 			l.mu.Lock()

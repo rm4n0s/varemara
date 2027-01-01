@@ -8610,3 +8610,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** Linux amd64 quick passed (19 checks). Native, GCC, Clang and Clang address/undefined sanitizer runs of the ready and routes fixtures passed. Focused package sanitizer, thread sanitizer, WASI selection, portcheck and harness checks passed. The affected preview selected 1,049 checks. The new fixture cross-built as a native arm64 Mach-O executable. The routes fixture uses net and required an unavailable Darwin sysroot. Both test packages loaded for macOS arm64 and amd64, iOS and the iOS simulator. The simulator build lacked xcrun. The existing macOS header comparisons for keventArgs and constants skipped on Linux. SSH refused the connection to the Mac. Apple header checks and execution on macOS and the simulator remain unverified. Full validation deferred.
 - **Proof:** none required.
 - **Deviations and follow-ups:** Reuse the Darwin runtime's struct kevent and libSystem declarations shared with process and signal waits.
+
+## 72.8 Deliver completions on Windows
+
+- **Date:** 2027-01-01
+- **Branch:** feat/step-72.8-iocp
+- **Summary:** A Windows loop owns a completion port, posts wake packets and retains OVERLAPPED storage through the last packet. The loop drains cancellation before returning a borrowed buffer, reporting close or freeing slots. The library table lists system choices.
+- **Main files:** `std/runtime/{port_libc_windows,types_windows,consts_windows,file_libc_windows}.vare`, ConnectEx assembly, `internal/build/{reflectcall,windows_test}.go`, `std/internal/reactor/signal.vare`, `std/io/async/`, embed list, inventory, qualification table and NOTICE.
+- **Tests:** Three Windows tests exercise 70 connections, early completion, reuse, cancellation and shutdown with pending reads, accepts and wake packets. Common tests check split writes, cancellation, rollback, routes, cleanup and backend choice. No upstream tests ported.
+- **Checks:** Linux amd64 quick passed (18 checks). The full io/async package passed under Wine with both Windows amd64 backends and the ledger enabled. The initial close test saw the write packet before the cancelled read. It now checks both distinct operation IDs, kinds, routes, partial byte count and close last, retaining read-first ordering for readiness drivers. Wine reported unsupported optional TCP tuning in the synchronous dial helper. MinGW header comparisons passed. Windows hardware execution remains unverified. Linux native, GCC, Clang and Clang sanitizers passed the three fixtures, along with focused package address/undefined and thread sanitizer and WASI selections. Apple target loading, portcheck and harness checks passed. The affected preview selected 1,049 checks. Full validation deferred.
+- **Proof:** none required.
+- **Deviations and follow-ups:** Question 2530 records ordering and the Windows accept slot lifetime.

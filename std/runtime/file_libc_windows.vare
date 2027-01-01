@@ -562,7 +562,7 @@ func osPwrite(fd int32, p unsafe.Pointer, n int, off int64) (int, int) {
 
 func transfer(fd int32, p unsafe.Pointer, n int, off int64, write bool) (int, int) {
 	h, lock := handleOf(fd), positionLock(fd)
-	at := overlapped{offset: uint32(off), offsetHigh: uint32(uint64(off) >> 32)}
+	at := Overlapped{offset: uint32(off), offsetHigh: uint32(uint64(off) >> 32)}
 	var done uint32
 	var position int64
 	winAcquireLock(lock)

@@ -39,8 +39,8 @@ type securityAttributes struct {
 	inherit    int32
 }
 
-// An overlapped is OVERLAPPED: where a read or a write of a file starts.
-type overlapped struct {
+// An Overlapped is OVERLAPPED: where a read or a write of a file starts.
+type Overlapped struct {
 	internal     uintptr
 	internalHigh uintptr
 	offset       uint32

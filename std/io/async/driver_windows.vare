@@ -1,0 +1,102 @@
+package async
+
+import (
+	"runtime"
+	"unsafe"
+)
+
+const completionSystem = "iocp"
+
+type platform struct {
+	loop *Loop
+	port uintptr
+}
+
+// OVERLAPPED is the first field. The system returns its exact address.
+// The operation slot owns all data the system might access asynchronously.
+type message struct {
+	at          runtime.Overlapped
+	op          *operation
+	flags, done uint32
+	addresses   [128]byte
+	to          runtime.SockAddr
+}
+
+func (l *Loop) openDriver() int {
+	if l.cfg.Backend != completionSystem {
+		return l.signal.Open()
+	}
+	h, e := runtime.PortOpen()
+	if e == 0 {
+		l.platform = platform{l, h}
+		l.driver = &l.platform
+		l.signal.UsePort(h, runtime.PortWake)
+	}
+	return e
+}
+
+func (p *platform) start(op *operation, addr *runtime.SockAddr) int {
+	s := op.socket
+	if !s.bound {
+		if e := runtime.PortAttach(p.port, s.number); e != 0 {
+			return e
+		}
+		s.bound = true
+	}
+	m := &op.message
+	*m = message{op: op}
+	switch op.result.Kind {
+	case AcceptDone:
+		if e := op.peer.fd.Open(s.fd.Family, runtime.SOCK_STREAM, 0); e != 0 {
+			return e
+		}
+		op.peer.rememberFD()
+		return runtime.PortAccept(s.number, op.peer.number, &m.at, &m.addresses, &m.done)
+	case ConnectDone:
+		var local runtime.SockAddr
+		if s.fd.Family == runtime.AF_INET {
+			local.SetInet4([4]byte{}, 0)
+		} else {
+			local.SetInet6([16]byte{}, 0, 0)
+		}
+		if _, e := s.fd.Bind(&local); e != 0 {
+			return e
+		}
+		m.to = *addr
+		return runtime.PortConnect(s.number, &m.at, &m.to)
+	}
+	return runtime.PortTransfer(s.number, &m.at, op.data[op.result.N:], op.result.Kind == WriteDone, &m.flags)
+}
+
+func (p *platform) cancel(op *operation) {
+	if e := runtime.PortCancel(op.socket.number, &op.message.at); e != 0 {
+		panic("async: cannot cancel outstanding socket request")
+	}
+}
+
+func (p *platform) wait(ms int) int {
+	for range 128 {
+		at, n, e := runtime.PortWait(p.port, ms)
+		if at == nil {
+			return e
+		}
+		op := (*message)(unsafe.Pointer(at)).op
+		if e == 0 {
+			switch op.result.Kind {
+			case ConnectDone:
+				e = runtime.PortConnected(op.socket.number)
+			case AcceptDone:
+				e = runtime.PortAccepted(op.socket.number, op.peer.number)
+			}
+		}
+		p.loop.complete(op, n, e, runtime.PortAborted(e))
+		ms = 0
+	}
+	return 0
+}
+
+func (p *platform) close() {
+	if runtime.PortClose(p.port) != 0 {
+		panic("async: cannot close completion port")
+	}
+}

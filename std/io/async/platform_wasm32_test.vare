@@ -3,6 +3,7 @@ package async
 
 import "testing"
 
+// covers: VR-3518
 func TestUnsupported(t *testing.T) {
 	if l, err := New(Config{}); l != nil || err == nil || !err.HasRoute(New.Unsupported) {
 		t.Fatalf("loop on a host without sockets: %v", err)

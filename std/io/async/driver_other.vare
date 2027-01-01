@@ -1,0 +1,9 @@
+//vare:build !windows
+package async
+
+const completionSystem = ""
+
+type platform struct{}
+type message struct{}
+
+func (l *Loop) openDriver() int { return l.signal.Open() }

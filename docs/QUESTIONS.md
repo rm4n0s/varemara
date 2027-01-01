@@ -9419,3 +9419,9 @@ Use an unsigned simulator build of a temporary project with its own bundle ident
 **Chosen meanwhile** Use a coalesced wake byte in a private pipe that the reference driver can wait on alongside sockets. A token notification uses the cancellation tree lock for registration and removal. Only the owner settles operations. Cancel returns whether a request was posted, and cannot undo a result. The collecting token stops Wait through cancel.Check. Completion.Check reports Cancelled or DeadlineExceeded with the byte count for an interrupted write. Close still drains even if its caller is cancelled.
 
 **If changed** Revisit the notification lifetime, cross-thread tests, close ordering, and the wait and completion error routes together.
+
+## 2530. In which order do concurrent transfers end at close? (2027-01-01, step 72.8)
+
+**Chosen meanwhile** Preserve the order in which the system returns independent operations. A write packet may already be queued when close cancels a read. Both transfers have to complete exactly once before CloseDone. A Windows AcceptEx reserves a stream slot while the system holds its destination socket. Keep overlapped storage stable even for calls that immediately report success.
+
+**If changed** Revisit the pending accept allowance, the tests of simultaneous transfers and the drain protocol before reordering packets or reusing storage.

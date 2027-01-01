@@ -1,0 +1,145 @@
+package runtime
+
+import "unsafe"
+
+//vare:import kernel32.dll CreateIoCompletionPort
+func winPort(file, port, key uintptr, threads uint32) uintptr
+
+//vare:import kernel32.dll PostQueuedCompletionStatus
+func winPost(port uintptr, n uint32, key uintptr, request unsafe.Pointer) int32
+
+// vet:borrow n
+// vet:borrow key
+// vet:borrow request
+//
+//vare:import kernel32.dll GetQueuedCompletionStatus
+func winPacket(port uintptr, n *uint32, key *uintptr, request **Overlapped, ms uint32) int32
+
+// vet:borrow request
+//
+//vare:import kernel32.dll CancelIoEx
+func winCancel(file uintptr, request *Overlapped) int32
+
+//vare:import mswsock.dll AcceptEx
+func winAccept(listener, peer uintptr, buf unsafe.Pointer, n, local, remote uint32, done unsafe.Pointer, request unsafe.Pointer) int32
+
+//vare:extern vr_windows_call7
+func winConnect(s uintptr, address unsafe.Pointer, size int32, buf unsafe.Pointer, n uint32, done, request, fn unsafe.Pointer) int32
+
+// PortOpen creates a completion port for a single owner thread.
+func PortOpen() (uintptr, int) {
+	h := winPort(invalidHandle, 0, 0, 1)
+	if h == 0 {
+		return 0, errno()
+	}
+	return h, 0
+}
+
+// PortAttach associates a socket for its entire lifetime. Completion
+// notification on immediate success remains enabled.
+func PortAttach(port uintptr, fd int) int {
+	if winPort(socketOf(int32(fd)), port, 0, 0) == 0 {
+		return errno()
+	}
+	return 0
+}
+
+// PortWake enqueues a packet with no OVERLAPPED pointer.
+func PortWake(port uintptr) int {
+	if winPost(port, 0, 0, nil) == 0 {
+		return errno()
+	}
+	return 0
+}
+
+// PortWait dequeues one packet. A failed operation also returns its
+// pointer. A nil pointer with no error denotes a timeout or posted wake.
+func PortWait(port uintptr, ms int) (*Overlapped, int, int) {
+	var n uint32
+	var key uintptr
+	var request *Overlapped
+	if winPacket(port, &n, &key, &request, uint32(ms)) == 0 {
+		e := errno()
+		if request == nil && e == waitTimeout {
+			return nil, 0, 0
+		}
+		return request, int(n), e
+	}
+	return request, int(n), 0
+}
+
+// PortCancel requests cancellation. A packet already in the queue is
+// still required in either case.
+//
+// vet:borrow request
+func PortCancel(fd int, request *Overlapped) int {
+	if winCancel(socketOf(int32(fd)), request) == 0 {
+		if e := errno(); e != errorNotFound {
+			return e
+		}
+	}
+	return 0
+}
+
+// PortAborted reports a cancellation packet.
+func PortAborted(e int) bool { return e == errorOperationAborted }
+
+// PortClose closes an empty port.
+func PortClose(port uintptr) int {
+	if winCloseHandle(port) == 0 {
+		return errno()
+	}
+	return 0
+}
+
+// submitted returns zero exactly when a packet must be consumed.
+func submitted(ok bool) int {
+	if !ok {
+		if e := netErr(); e != errorIoPending {
+			return e
+		}
+	}
+	return 0
+}
+
+// PortTransfer submits a nonempty stream transfer. Winsock captures the
+// WSABUF before returning. request, flags and data remain live until dequeue.
+func PortTransfer(fd int, request *Overlapped, data []byte, write bool, flags *uint32) int {
+	s := socketOf(int32(fd))
+	part := wsaBuf{size: uint32(min(len(data), 1<<20)), data: unsafe.Pointer(&data[0])}
+	at := unsafe.Pointer(request)
+	if write {
+		return submitted(wsaSendParts(s, &part, 1, nil, 0, nil, 0, at, nil) == 0)
+	}
+	return submitted(wsaRecvParts(s, &part, 1, nil, flags, nil, nil, at, nil) == 0)
+}
+
+// PortAccept starts an accept with no initial data. Each address has
+// space for a sockaddr_in6 plus the provider's 16 bytes.
+func PortAccept(fd, peer int, request *Overlapped, buf *[128]byte, done *uint32) int {
+	return submitted(winAccept(socketOf(int32(fd)), socketOf(int32(peer)), unsafe.Pointer(buf), 0, 64, 64, unsafe.Pointer(done), unsafe.Pointer(request)) != 0)
+}
+
+// PortConnect looks up ConnectEx on the socket's provider. The caller
+// binds the socket to a local address before submitting.
+func PortConnect(fd int, request *Overlapped, addr *SockAddr) int {
+	s := socketOf(int32(fd))
+	id := [4]uint32{0x25a207b9, 0x4660ddf3, 0xe576e98e, 0x3e06748c} // WSAID_CONNECTEX
+	var fn unsafe.Pointer
+	var done uint32
+	if wsaIoctl(s, wsaExtension, unsafe.Pointer(&id), 16, unsafe.Pointer(&fn), 8, &done, nil, nil) != 0 {
+		return netErr()
+	}
+	return submitted(winConnect(s, unsafe.Pointer(&addr.data), int32(addr.Len), nil, 0, nil, unsafe.Pointer(request), fn) != 0)
+}
+
+// PortConnected updates the socket context after ConnectEx.
+func PortConnected(fd int) int {
+	return netDone(wsaSetsockopt(socketOf(int32(fd)), SOL_SOCKET, SO_UPDATE_CONNECT_CONTEXT, nil, 0))
+}
+
+// PortAccepted updates the accepted socket with the listening context.
+func PortAccepted(fd, peer int) int {
+	h := socketOf(int32(fd))
+	return netDone(wsaSetsockopt(socketOf(int32(peer)), SOL_SOCKET, SO_UPDATE_ACCEPT_CONTEXT, unsafe.Pointer(&h), 8))
+}

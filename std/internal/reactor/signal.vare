@@ -11,6 +11,8 @@ import (
 // writer never waits for space, including on systems with blocking pipes.
 type Signal struct {
 	mu            sync.Mutex
+	port          uintptr
+	post          func(uintptr) int
 	r, w          int
 	open, pending bool
 }
@@ -24,6 +26,12 @@ func (s *Signal) Open() int {
 	return e
 }
 
+// UsePort directs wakeups to a completion port instead of opening a
+// pipe. Call before sharing the signal, and drain before closing the port.
+func (s *Signal) UsePort(port uintptr, post func(uintptr) int) {
+	s.port, s.post = port, post
+}
+
 // Descriptor is borrowed until Close.
 func (s *Signal) Descriptor() int { return s.r }
 
@@ -32,6 +40,13 @@ func (s *Signal) Wake() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.pending {
+		if s.post != nil {
+			if s.post(s.port) != 0 {
+				panic("reactor: cannot post wake packet")
+			}
+			s.pending = true
+			return
+		}
 		var b [1]byte
 		for {
 			n, e := runtime.FileWrite(s.w, b[:])
@@ -53,6 +68,10 @@ func (s *Signal) Take() bool {
 	defer s.mu.Unlock()
 	if !s.pending {
 		return false
+	}
+	if s.post != nil {
+		s.pending = false
+		return true
 	}
 	var b [1]byte
 	for {

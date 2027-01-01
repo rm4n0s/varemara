@@ -1,0 +1,123 @@
+package async
+
+import (
+	"mem"
+	"net"
+	"testing"
+)
+
+// covers: VR-3518
+func TestPort(t *testing.T) {
+	l, err := New(Config{MaxConnections: 70, MaxOperations: 72})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Free()
+	if l.cfg.Backend != "iocp" {
+		t.Fatal("expected a completion port")
+	}
+	ln, addr := listener(t, l)
+	var peers [70]net.Conn
+	defer func() {
+		for _, c := range peers {
+			if c != nil {
+				c.Free()
+			}
+		}
+	}()
+	var reads [70]ID
+	var data [70]byte
+	for i := range peers {
+		a, err := l.Accept(ln)
+		if err != nil {
+			t.Fatal(err)
+		}
+		peers[i] = dial(t, addr)
+		h := success(t, l, a).Conn
+		reads[i], err = l.Read(h, data[i:i+1])
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The last peer must progress without activity from the first 64.
+	if _, err := peers[69].Write([]byte{7}); err != nil {
+		t.Fatal(err)
+	}
+	if c := success(t, l, reads[69]); c.N != 1 || data[69] != 7 {
+		t.Fatal("missing last peer")
+	}
+	if !l.Cancel(reads[0]) {
+		t.Fatal("cancel")
+	}
+	l.interrupts()
+	op := &l.ops[reads[0].key.Index()]
+	if op.ready || len(op.data) != 1 {
+		t.Fatal("released read before the cancellation packet")
+	}
+	c := one(t, l, reads[0])
+	if err := c.Check(); err == nil || !err.HasRoute(Loop.Read->operation.report.Cancelled) {
+		t.Fatalf("cancelled read: %v", err)
+	}
+	l.Wake()
+	// Free must drain all remaining requests, even behind a wake packet.
+}
+
+// covers: VR-3518
+func TestPortImmediate(t *testing.T) {
+	l := testLoop(t, "iocp")
+	defer l.Free()
+	ln, addr := listener(t, l)
+	for range 8 {
+		c := dial(t, addr)
+		defer c.Free()
+		h := acceptPeer(t, l, ln)
+		if _, err := c.Write([]byte{1}); err != nil {
+			t.Fatal(err)
+		}
+		var b [1]byte
+		id, err := l.Read(h, b[:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result := success(t, l, id); result.N != 1 || b[0] != 1 {
+			t.Fatal("missing inline completion")
+		}
+		closeSocket(t, l, h)
+		var batch [2]Completion
+		if n, err := l.Poll(batch[:]); n != 0 || err != nil {
+			t.Fatalf("extra packet: %d %v", n, err)
+		}
+	}
+}
+
+// covers: VR-3518
+func TestPortDrain(t *testing.T) {
+	tr := mem.NewTracking(context.allocator)
+	defer tr.Destroy()
+	l, err := New(Config{MaxConnections: 2}, tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, addr := listener(t, l)
+	c := dial(t, addr)
+	defer c.Free()
+	h := acceptPeer(t, l, ln)
+	b, err := l.Buffer(h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.Read(h, b); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.Accept(ln); err != nil {
+		t.Fatal(err)
+	}
+	if l.outstanding != 2 {
+		t.Fatal("expected pending read and accept")
+	}
+	l.Wake()
+	l.Free()
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Fatal("port leaked or released a slot twice")
+	}
+}

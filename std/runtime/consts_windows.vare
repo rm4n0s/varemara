@@ -223,3 +223,12 @@ const (
 // IFNAMSIZ is the room for the name of a network interface: 256 letters at most
 // (IF_MAX_STRING_SIZE), as UTF-8, and a zero.
 const IFNAMSIZ = 3*256 + 1
+
+// Completion port results and Winsock context updates.
+const (
+	errorIoPending            = 997
+	errorNotFound             = 1168
+	errorOperationAborted     = 995
+	SO_UPDATE_ACCEPT_CONTEXT  = 0x700b
+	SO_UPDATE_CONNECT_CONTEXT = 0x7010
+)

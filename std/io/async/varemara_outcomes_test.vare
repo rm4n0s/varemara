@@ -69,6 +69,8 @@ func TestOutcomes(t *testing.T) {
 
 // covers: VR-3517
 func TestPlaceFailure(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
 	l := testLoop(t)
 	defer l.Free()
 	ln, addr := listener(t, l)
@@ -90,8 +92,6 @@ func TestPlaceFailure(t *testing.T) {
 	peer := dial(t, addr)
 	defer peer.Free()
 	h := acceptPeer(t, l, ln)
-	tree := destiny.NewTree()
-	defer tree.Free()
 	context.fate = tree
 	_, err = l.Write(h, strings.Bytes("private", context.temp))
 	if err != nil || tree.Len() != 1 || strings.Contains(tree.String(), "private") {
