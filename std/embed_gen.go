@@ -194,6 +194,7 @@ import "embed"
 //go:embed thread/id_hosted.vare thread/pool_hosted.vare thread/thread.vare
 //go:embed time/format.vare time/format_rfc3339.vare time/sleep.vare time/sys_nonwindows.vare time/sys_windows.vare time/tick.vare time/time.vare time/zoneinfo.vare time/zoneinfo_abbrs_windows.vare time/zoneinfo_android.vare time/zoneinfo_directory.vare time/zoneinfo_ios.vare time/zoneinfo_read.vare time/zoneinfo_unix.vare time/zoneinfo_wasm32.vare time/zoneinfo_windows.vare
 //go:embed unicode/casetables.vare unicode/digit.vare unicode/graphic.vare unicode/letter.vare unicode/names.vare unicode/tables.vare
+//go:embed unicode/bidi/bidi.vare unicode/bidi/core.vare unicode/bidi/prop.vare unicode/bidi/size.vare unicode/bidi/tables.vare
 //go:embed unicode/utf16/simd.vare unicode/utf16/utf16.vare
 //go:embed unicode/utf8/simd.vare unicode/utf8/utf8.vare
 //go:embed unsafe/unsafe.vare

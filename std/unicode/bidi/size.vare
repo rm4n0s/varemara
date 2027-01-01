@@ -1,0 +1,46 @@
+package bidi
+
+import (
+	"simd"
+	"unicode/utf8"
+	"unsafe"
+)
+
+// Paragraph separators in ASCII are controls. Skip blocks containing
+// only single-byte non-controls. The tail starts at a rune boundary.
+func paragraphSize(s string) (int, int) {
+	i := 0
+	if len(s) >= 64 && simd.Enabled() {
+		type header struct {
+			data             unsafe.Pointer
+			length, capacity int
+		}
+		h := header{unsafe.Pointer(unsafe.StringData(s)), len(s), len(s)}
+		b := *(*[]byte)(unsafe.Pointer(&h))
+		space := simd.SplatI8x16(32)
+		for len(b)-i >= 16 {
+			if simd.LoadU8x16(b[i:]).AsI8x16().Lt(space).Bits() != 0 {
+				break
+			}
+			i += 16
+		}
+	}
+	if i == len(s) {
+		return i, i
+	}
+	count, n := paragraphSizeGeneric(s[i:])
+	return count + i, n + i
+}
+
+func paragraphSizeGeneric(s string) (int, int) {
+	count, n := 0, 0
+	for n < len(s) {
+		r, width := utf8.DecodeRuneInString(s[n:])
+		n += width
+		if classOf(r) == B {
+			break
+		}
+		count++
+	}
+	return count, n
+}

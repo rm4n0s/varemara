@@ -236,6 +236,7 @@ The Android column records the earlier M35 prototype run on the Android SDK emul
 | `syscall` | 3 | Go 1.27.3, Unix mappings and ancillary data, Linux Poll and Wake (SPEC §17.8) | 19 / 2191 / 0 of 2210 | 2 ported, 7 of its own, 74.4-mapping, 74.5-rights and 74.6-events | SP-7 mmap_unix.vare:18 | yes | 2 | no: Unix calls only | no: Unix calls only | untested | `VL-0170`: does what Go's package does, but for what its `PORT.md` lists |
 | `embed` | 2 | Go 1.27.3, immutable file index for literal paths (SPEC §17.9) | 4 / 0 / 0 of 4 | 4 ported, 1 of its own and 75.2-assets | yes | no | none | yes | yes | untested | `VL-0171`: does what Go's package does, but for what its `PORT.md` lists |
 | `math/fixed` | 2 | `golang.org/x/image` v0.47.0, signed 26.6 geometry | 22 / 19 / 0 of 41 | 3 ported, 1 of its own and 75.4-fixed fixtures | SP-2 std:fmt/print.vare:628 | no | none | yes | yes | untested | `VL-0172`: does what Go's package does, but for what its `PORT.md` lists |
+| `unicode/bidi` | 2 | `golang.org/x/text` v0.43.0, Unicode 17.0.0 | 59 / 0 / 0 of 59 | 13 ported in 8 tests, 3 of its own and 75.5-bidi | SP-8 core.vare:262 | yes | none | yes | yes | untested | `VL-0173`: does what Go's package does, but for what its `PORT.md` lists |
 | `io/async` | 3 | Varemara's own caller-driven completion loop | | 17 hosted, 3 Linux and Darwin, 2 Linux only, 3 Windows, 1 unsupported-target test | SP-2 driver.vare:20 | no | 6 | yes | yes | untested | `VL-0168`: does what SPEC §17.6 says |
 
 ## Not ported

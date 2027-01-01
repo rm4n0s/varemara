@@ -1,0 +1,411 @@
+// Copyright 2015 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from golang.org/x/text v0.43.0, unicode/bidi/core.go and bracket.go.
+
+package bidi
+
+// Keep the original and the resolved class separate. Each isolating
+// sequence follows next in source order. The explicit levels must survive
+// resolution of neighboring sequences for X10.
+type cell struct {
+	ch                       rune
+	orig, kind               Class
+	explicit, level          int
+	match, next, prev, close int
+}
+
+func isolate(t Class) bool { return t == LRI || t == RLI || t == FSI }
+func removed(t Class) bool {
+	return t == BN || t == PDF || t == RLE || t == LRE || t == LRO || t == RLO
+}
+func white(t Class) bool { return t == WS || t == PDI || isolate(t) || removed(t) }
+func side(level int) Class {
+	if level&1 != 0 {
+		return R
+	}
+	return L
+}
+
+// P2, P3 and X5c skip complete nested isolates.
+func firstStrong(c []cell, start, end int) int {
+	for i := start; i < end; i++ {
+		switch c[i].orig {
+		case L:
+			return 0
+		case R, AL:
+			return 1
+		case LRI, RLI, FSI:
+			i = c[i].match
+		}
+	}
+	return 0
+}
+
+type status struct {
+	level    int
+	override Class
+	isolate  bool
+}
+
+// X1-X8. Overflow counts keep a rejected embedding from popping a real one.
+func explicitLevels(c []cell, base int) {
+	var stack [126]status
+	depth, overflow, ignored, valid := 0, 0, 0, 0
+	stack[0] = status{base, ON, false}
+	for i := range c {
+		t := c[i].orig
+		top := stack[depth]
+		c[i].explicit = top.level
+		c[i].kind = t
+		switch t {
+		case RLE, LRE, RLO, LRO, RLI, LRI, FSI:
+			iso := isolate(t)
+			rtl := t == RLE || t == RLO || t == RLI || t == FSI && firstStrong(c, i+1, c[i].match) == 1
+			if iso && top.override != ON {
+				c[i].kind = top.override
+			}
+			level := (top.level + 2) &^ 1
+			if rtl {
+				level = (top.level + 1) | 1
+			}
+			if level <= 125 && overflow == 0 && ignored == 0 {
+				override := ON
+				if t == LRO {
+					override = L
+				} else if t == RLO {
+					override = R
+				}
+				depth++
+				stack[depth] = status{level, override, iso}
+				if iso {
+					valid++
+				}
+			} else if iso {
+				ignored++
+			} else if ignored == 0 {
+				overflow++
+			}
+		case PDI:
+			if ignored > 0 {
+				ignored--
+			} else if valid > 0 {
+				overflow = 0
+				for !stack[depth].isolate {
+					depth--
+				}
+				depth--
+				valid--
+			}
+			c[i].explicit = stack[depth].level
+			if stack[depth].override != ON {
+				c[i].kind = stack[depth].override
+			}
+		case PDF:
+			if ignored == 0 {
+				if overflow > 0 {
+					overflow--
+				} else if depth > 0 && !top.isolate {
+					depth--
+				}
+			}
+		case B:
+			c[i].explicit = base
+		default:
+			if top.override != ON {
+				c[i].kind = top.override
+			}
+		}
+	}
+}
+
+// resolve returns the paragraph level and leaves the final levels in c.
+// Each record is initialized with its code point and original class.
+func resolve(c []cell, base int) int {
+	open := -1
+	for i := range c {
+		c[i].match = -1
+		c[i].close = -1
+		if isolate(c[i].orig) {
+			c[i].match = open
+			open = i
+		} else if c[i].orig == PDI && open >= 0 {
+			j := open
+			open = c[j].match
+			c[j].match = i
+			c[i].match = j
+		}
+	}
+	for open >= 0 {
+		j := open
+		open = c[j].match
+		c[j].match = len(c)
+	}
+	if base < 0 {
+		base = firstStrong(c, 0, len(c))
+	}
+	explicitLevels(c, base)
+	// X9, X10. Connect consecutive equal levels, joining a suspended
+	// sequence to the PDI that resumes it.
+	prev := -1
+	for i := range c {
+		if removed(c[i].orig) {
+			continue
+		}
+		c[i].prev = prev
+		c[i].next = -1
+		if prev >= 0 && c[prev].explicit == c[i].explicit {
+			c[prev].next = i
+		}
+		prev = i
+	}
+	for i := range c {
+		if removed(c[i].orig) {
+			continue
+		}
+		j := c[i].prev
+		if j >= 0 && c[j].explicit == c[i].explicit {
+			continue
+		}
+		if c[i].orig == PDI && c[i].match >= 0 {
+			c[c[i].match].next = i
+		}
+	}
+	for i := range c {
+		if removed(c[i].orig) || c[i].orig == PDI && c[i].match >= 0 {
+			continue
+		}
+		j := c[i].prev
+		level := c[i].explicit
+		if j >= 0 && c[j].explicit == level {
+			continue
+		}
+		before, after := base, base
+		if j >= 0 {
+			before = c[j].explicit
+		}
+		last := i
+		for c[last].next >= 0 {
+			last = c[last].next
+		}
+		if !isolate(c[last].orig) {
+			k := last + 1
+			for k < len(c) && removed(c[k].orig) {
+				k++
+			}
+			if k < len(c) {
+				after = c[k].explicit
+			}
+		}
+		sequence(c, i, side(max(level, before)), side(max(level, after)))
+	}
+	// Restore the levels of X9 characters, then reset separators and
+	// trailing whitespace per L1.
+	prior := base
+	for i := range c {
+		if removed(c[i].orig) {
+			c[i].level = prior
+		}
+		prior = c[i].level
+		if c[i].orig == B || c[i].orig == S {
+			c[i].level = base
+			for j := i - 1; j >= 0 && white(c[j].orig); j-- {
+				c[j].level = base
+			}
+		}
+	}
+	for j := len(c) - 1; j >= 0 && white(c[j].orig); j-- {
+		c[j].level = base
+	}
+	return base
+}
+
+func strong(t Class) Class {
+	switch t {
+	case EN, AN, AL, R:
+		return R
+	case L:
+		return L
+	}
+	return ON
+}
+
+func sequence(c []cell, first int, sos, eos Class) {
+	// W1-W3. Remember the Arabic context before converting AL to R.
+	prev, last := sos, sos
+	for i := first; i >= 0; i = c[i].next {
+		t := c[i].kind
+		if t == NSM {
+			t = prev
+		}
+		prev = t
+		if isolate(t) || t == PDI {
+			prev = ON
+		}
+		if t == R || t == L || t == AL {
+			last = t
+		}
+		if t == EN && last == AL {
+			t = AN
+		}
+		if t == AL {
+			t = R
+		}
+		c[i].kind = t
+	}
+	// W4
+	prev = sos
+	for i := first; i >= 0; i = c[i].next {
+		t := c[i].kind
+		j := c[i].next
+		if j >= 0 && (t == CS || t == ES) && c[j].kind == prev && (prev == EN || prev == AN && t == CS) {
+			c[i].kind = prev
+		}
+		prev = c[i].kind
+	}
+	// W5-W6. Visit each run of terminators once.
+	prev = sos
+	for i := first; i >= 0; {
+		if c[i].kind == ET {
+			j := i
+			for j >= 0 && c[j].kind == ET {
+				j = c[j].next
+			}
+			t := ON
+			if prev == EN || j >= 0 && c[j].kind == EN {
+				t = EN
+			}
+			for i != j {
+				c[i].kind = t
+				i = c[i].next
+			}
+			prev = t
+		} else {
+			if c[i].kind == ES || c[i].kind == CS {
+				c[i].kind = ON
+			}
+			prev = c[i].kind
+			i = c[i].next
+		}
+	}
+	// W7
+	last = sos
+	for i := first; i >= 0; i = c[i].next {
+		t := c[i].kind
+		if t == L || t == R {
+			last = t
+		}
+		if t == EN && last == L {
+			c[i].kind = L
+		}
+	}
+	level := c[first].explicit
+	paired(c, first, sos, side(level))
+	// N1 and N2
+	prev = sos
+	for i := first; i >= 0; {
+		t := strong(c[i].kind)
+		if t != ON {
+			prev = t
+			i = c[i].next
+			continue
+		}
+		j := i
+		for j >= 0 && strong(c[j].kind) == ON {
+			j = c[j].next
+		}
+		next := eos
+		if j >= 0 {
+			next = strong(c[j].kind)
+		}
+		t = side(level)
+		if prev == next {
+			t = prev
+		}
+		for i != j {
+			c[i].kind = t
+			i = c[i].next
+		}
+	}
+	// I1, I2
+	for i := first; i >= 0; i = c[i].next {
+		c[i].level = level
+		if level&1 == 0 {
+			if c[i].kind == R {
+				c[i].level++
+			} else if c[i].kind != L {
+				c[i].level += 2
+			}
+		} else if c[i].kind != R {
+			c[i].level++
+		}
+	}
+}
+
+// BD16 normalizes the two canonically equivalent angle brackets.
+func canonical(r rune) rune {
+	if r == 0x2329 {
+		return 0x3008
+	}
+	if r == 0x232a {
+		return 0x3009
+	}
+	return r
+}
+
+// N0. Store each pair on its opening character, already in the order
+// required for resolution. The Unicode nesting limit bounds rescans.
+func paired(c []cell, first int, sos, embed Class) {
+	var opens [63]int
+	count := 0
+	for i := first; i >= 0; i = c[i].next {
+		if c[i].kind != ON {
+			continue
+		}
+		p, _ := LookupRune(canonical(c[i].ch))
+		if p.open {
+			if count == len(opens) {
+				break
+			}
+			opens[count] = i
+			count++
+		} else if p.IsBracket() {
+			for j := count - 1; j >= 0; j-- {
+				if canonical(c[opens[j]].ch) == p.mate {
+					c[opens[j]].close = i
+					count = j
+					break
+				}
+			}
+		}
+	}
+	before := sos
+	for i := first; i >= 0; i = c[i].next {
+		end := c[i].close
+		if end >= 0 {
+			dir := ON
+			for k := c[i].next; k != end; k = c[k].next {
+				t := strong(c[k].kind)
+				if t == embed {
+					dir = t
+					break
+				}
+				if t != ON {
+					dir = before
+				}
+			}
+			if dir != ON {
+				for _, k := range [...]int{i, end} {
+					c[k].kind = dir
+					for j := c[k].next; j >= 0 && c[j].orig == NSM; j = c[j].next {
+						c[j].kind = dir
+					}
+				}
+			}
+		}
+		if t := strong(c[i].kind); t != ON {
+			before = t
+		}
+	}
+}

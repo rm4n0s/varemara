@@ -9497,3 +9497,11 @@ Use an unsigned simulator build of a temporary project with its own bundle ident
 **Chosen meanwhile** Keep Go's comparable pointer to an immutable slice of records and its directory ordering. Omit the unused hash. Each record has a name string and a data string. Use the existing static initializers in the lowered form so normal builds, checked builds and exported C read the same table. Close frees the allocated file handle once under the io/fs convention. The cache also tracks directory components and absent nested module markers so replacing a path with a symlink cannot turn a selection error into a cache hit.
 
 **If changed** Revisit the library layout and the lowerer's compatibility check together. Preserve read-only data and independent cursor ownership.
+
+## 2543. How do line, paragraph and run indices relate? (2027-01-01, step 75.5)
+
+**Chosen meanwhile** Count consumed bytes through the first separator. Keep the text before that separator and return inclusive source rune indices from Pos. Line takes a half-open range of rune indices. Preserve the paragraph origin for a subrange to satisfy §17.9. The pinned implementation instead starts line positions at zero, can include text after the separator and lets RunAt continue past the matching run. Use the actual containing run and an empty view outside the text. Return Neutral for an empty ordering. Retain the pinned first-run direction convention.
+
+The port uses the active version's Unicode 17.0.0 data, including its defaults for unassigned characters. Use matching bracket identities and canonical equivalences from UAX #9 and apply isolate overrides and the NSM rule for the Unicode tests. The pinned public paragraph code stores different identities for opening and closing brackets. Where that prevents pairing, prefer the conformance data.
+
+**If changed** Revisit the source-position, separator, bracket and empty-input tests alongside the contract for borrowed runs.

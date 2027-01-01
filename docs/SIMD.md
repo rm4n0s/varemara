@@ -3081,6 +3081,25 @@ Measured on: AMD Ryzen 9 6900HX with Radeon Graphics. Each number is the least o
 - `is16` and `is32`, behind `Is`, `In`, `IsOneOf` and the `Is...` questions: none, tried ("Step 25.10: tried and not kept"). `IsUpper`, `IsLower`, `IsLetter`, `IsDigit`, `IsNumber`, `IsSpace`, `IsControl`, `IsPunct`, `IsSymbol`, `IsMark`, `IsGraphic` and `IsPrint` read one byte of a table for a rune of Latin-1.
 - `lookupCaseRange`, under `To`, `ToUpper`, `ToLower` and `ToTitle`, and `SimpleFold` search a table by halves.
 
+### `unicode/bidi`
+
+`paragraphSize` skips 16 printable ASCII bytes at a time for inputs of
+64 bytes or more, then resumes the generic UTF-8 scan at a rune boundary.
+`Paragraph.SetStringIn`, `Run.Bytes` and `AppendReverse` process variable-width
+sequences. `reverse` uses each rune's bracket property. `firstStrong`,
+`explicitLevels`, `resolve`, `sequence` and `paired` follow isolate links
+or depend on preceding direction and nesting. `Paragraph.order` writes
+variable-length run records. `Paragraph.RunAt` uses binary search.
+The step 75.5 measurements below cover the ASCII scan alone.
+
+Measured on: AMD Ryzen 9 6900HX with Radeon Graphics. Each number is the least of 1 runs of 200ms each. The load average was 2.16 1.38 1.84 at the start and 1.98 1.37 1.83 at the end.
+
+| function | size | gcc: ported, ns | SIMD, ns | times as fast | clang: ported, ns | SIMD, ns | times as fast | native: ported, ns | SIMD, ns | times as fast |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `unicode/bidi.ParagraphSize` | 64 | 248.3 | 3.394 | 73.16 | 262.5 | 3.945 | 66.54 | 934.1 | 19.58 | 47.71 |
+| `unicode/bidi.ParagraphSize` | 512 | 1942 | 14.10 | 137.73 | 2046 | 15.61 | 131.07 | 7358 | 71.74 | 102.56 |
+| `unicode/bidi.ParagraphSize` | 4096 | 15637 | 108.4 | 144.25 | 16315 | 129.2 | 126.28 | 58882 | 440.6 | 133.64 |
+
 ### `unicode/utf16`
 
 - `Encode`, `Decode`: versions (step 25.4, the tables). `EncodeRune`, `DecodeRune`, `AppendRune`, `RuneLen`, `IsSurrogate` look at one rune.

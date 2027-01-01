@@ -1,0 +1,29 @@
+// covers: VR-3540
+package main
+
+import (
+	"fmt"
+	"unicode/bidi"
+)
+
+func main() {
+	var p bidi.Paragraph
+	defer p.Free()
+	for _, s := range [...]string{"α אבג 42", "مصر a", "L\u2067אב\u2069B", "abc (אב) c", "A א\u05b0ב + 23"} {
+		n, err := p.SetString(s)
+		if err != nil {
+			panic("set")
+		}
+		o, err := p.Order()
+		if err != nil {
+			panic("order")
+		}
+		fmt.Println(n, o.NumRuns())
+		for i := 0; i < o.NumRuns(); i++ {
+			r := o.Run(i)
+			lo, hi := r.Pos()
+			fmt.Println(lo, hi, int(r.Direction()))
+		}
+		o.Free()
+	}
+}

@@ -1,0 +1,122 @@
+// Copyright 2015, 2016 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from golang.org/x/text v0.43.0, unicode/bidi/prop.go and gen_trieval.go.
+
+package bidi
+
+import (
+	"unicode/utf8"
+	"unsafe"
+)
+
+// Class is the Unicode BiDi class. Each rune has a single class.
+type Class uint
+
+const (
+	L       Class = iota // LeftToRight
+	R                    // RightToLeft
+	EN                   // EuropeanNumber
+	ES                   // EuropeanSeparator
+	ET                   // EuropeanTerminator
+	AN                   // ArabicNumber
+	CS                   // CommonSeparator
+	B                    // ParagraphSeparator
+	S                    // SegmentSeparator
+	WS                   // WhiteSpace
+	ON                   // OtherNeutral
+	BN                   // BoundaryNeutral
+	NSM                  // NonspacingMark
+	AL                   // ArabicLetter
+	Control              // Control LRO - PDI
+
+	numClass
+
+	LRO // LeftToRightOverride
+	RLO // RightToLeftOverride
+	LRE // LeftToRightEmbedding
+	RLE // RightToLeftEmbedding
+	PDF // PopDirectionalFormat
+	LRI // LeftToRightIsolate
+	RLI // RightToLeftIsolate
+	FSI // FirstStrongIsolate
+	PDI // PopDirectionalIsolate
+
+	unknownClass = ^Class(0)
+)
+
+type bracket struct {
+	ch, mate rune
+	open     bool
+}
+
+// Properties records the direction class and paired bracket information.
+type Properties struct {
+	class Class
+	mate  rune
+	open  bool
+}
+
+// Class returns the bidirectional class of a rune.
+func (p Properties) Class() Class { return p.class }
+
+// IsBracket reports whether a rune has a paired bracket.
+func (p Properties) IsBracket() bool { return p.mate != 0 }
+
+// IsOpeningBracket reports whether a rune opens a bracket pair.
+func (p Properties) IsOpeningBracket() bool { return p.open }
+
+func classOf(r rune) Class { return Class(pages[pageIndex[r>>8]][r&255]) }
+
+// LookupRune returns the properties and UTF-8 width of r.
+func LookupRune(r rune) (Properties, int) {
+	if !utf8.ValidRune(r) {
+		r = utf8.RuneError
+	}
+	p := Properties{class: classOf(r)}
+	if p.class == ON && r >= 40 && r <= 0xffff {
+		lo, hi := 0, len(brackets)
+		for lo < hi {
+			m := (lo + hi) / 2
+			if brackets[m].ch < r {
+				lo = m + 1
+			} else {
+				hi = m
+			}
+		}
+		if lo < len(brackets) && brackets[lo].ch == r {
+			p.mate = brackets[lo].mate
+			p.open = brackets[lo].open
+		}
+	}
+	return p, utf8.RuneLen(r)
+}
+
+func view(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return unsafe.String(&b[0], len(b))
+}
+
+// Lookup returns the first rune's properties and width, or zero width for short input.
+func Lookup(b []byte) (Properties, int) { return LookupString(view(b)) }
+
+// LookupString is Lookup for strings.
+func LookupString(s string) (Properties, int) {
+	if len(s) == 0 {
+		return Properties{}, 0
+	}
+	c := s[0]
+	if c >= 0xc2 && c <= 0xf4 {
+		if len(s) < 2 || c >= 0xe0 && len(s) < 3 || c >= 0xf0 && len(s) < 4 {
+			return Properties{}, 0
+		}
+	}
+	r, n := utf8.DecodeRuneInString(s)
+	if r == utf8.RuneError && n == 1 {
+		return Properties{}, 1
+	}
+	return LookupRune(r)
+}

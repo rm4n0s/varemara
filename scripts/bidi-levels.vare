@@ -1,0 +1,82 @@
+// Test driver compiled with the private bidi core by scripts/bidi.py.
+package main
+
+import (
+	"os"
+	"encoding/binary"
+)
+
+func main() {
+	data, err := os.ReadFile("cases")
+	if err != nil {
+		panic(err.Message)
+	}
+	defer free(data)
+	var work [256]cell
+	var order [256]int
+	failures, total := 0, 0
+	for len(data) > 0 {
+		line := int(binary.LittleEndian.Uint32(data))
+		base, want, n := int(data[4])-1, int(data[5]), int(data[6])
+		data = data[7:]
+		c := work[:n]
+		for i := range c {
+			r := int(binary.LittleEndian.Uint32(data))
+			data = data[4:]
+			if r >= 0x110000 {
+				c[i] = cell{orig: Class(r - 0x110000)}
+			} else {
+				c[i] = cell{ch: rune(r), orig: classOf(rune(r))}
+			}
+		}
+		level := resolve(c, base)
+		bad := want != 255 && level != want
+		count, highest := 0, 0
+		for i := range c {
+			if data[i] == 255 {
+				continue
+			}
+			if int(data[i]) != c[i].level {
+				bad = true
+			}
+			highest = max(highest, c[i].level)
+			order[count] = i
+			count++
+		}
+		data = data[n:]
+		// L2 on the resolved levels, omitting X9 positions.
+		for l := highest; l >= 1; l-- {
+			for i := 0; i < count; {
+				if c[order[i]].level < l {
+					i++
+					continue
+				}
+				j := i + 1
+				for j < count && c[order[j]].level >= l {
+					j++
+				}
+				for a, b := i, j-1; a < b; a, b = a+1, b-1 {
+					order[a], order[b] = order[b], order[a]
+				}
+				i = j
+			}
+		}
+		for i := 0; i < count; i++ {
+			if int(data[i]) != order[i] {
+				bad = true
+			}
+		}
+		data = data[count:]
+		total++
+		if bad {
+			failures++
+			if failures <= 8 {
+				println("line", line, "base", base, "level", level)
+			}
+		}
+	}
+	println("total", total, "failures", failures)
+	if failures != 0 {
+		panic("bidi conformance")
+	}
+}

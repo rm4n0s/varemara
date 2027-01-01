@@ -1,0 +1,43 @@
+package bidi
+
+import (
+	"testing"
+	"testing/simdtest"
+	"unsafe"
+)
+
+func TestParagraphSizeSIMD(t *testing.T) {
+	simdtest.Pair(t, func(b []byte) uint64 {
+		count, n := paragraphSize(view(b))
+		return uint64(n)<<32 | uint64(count)
+	}, func(b []byte) uint64 {
+		count, n := paragraphSizeGeneric(view(b))
+		return uint64(n)<<32 | uint64(count)
+	})
+}
+
+func sizeBench(b *testing.B, f func(string) (int, int)) {
+	for _, tc := range [...]struct {
+		name string
+		n    int
+	}{{"64", 64}, {"512", 512}, {"4096", 4096}} {
+		b.Run(tc.name, func(b *testing.B) {
+			data := make([]byte, tc.n)
+			defer free(data)
+			for i := range data {
+				data[i] = 'a'
+			}
+			text := view(data)
+			var sink int
+			b.SetBytes(int64(tc.n))
+			b.ResetTimer()
+			for range b.N {
+				count, n := f(text)
+				unsafe.Store(&sink, count+n)
+			}
+		})
+	}
+}
+
+func BenchmarkParagraphSize(b *testing.B)        { sizeBench(b, paragraphSize) }
+func BenchmarkParagraphSizeGeneric(b *testing.B) { sizeBench(b, paragraphSizeGeneric) }

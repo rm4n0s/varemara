@@ -1,0 +1,301 @@
+// Copyright 2015 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from golang.org/x/text v0.43.0, unicode/bidi/bidi.go.
+
+// Package bidi resolves directional runs in Unicode text.
+package bidi
+
+import (
+	"mem"
+	"strings"
+	"unicode/utf8"
+)
+
+// Direction describes the flow of text.
+type Direction int
+
+const (
+	// LeftToRight describes even levels.
+	LeftToRight Direction = iota
+	// RightToLeft describes odd levels.
+	RightToLeft
+	// Mixed denotes text containing both directions.
+	Mixed
+	// Neutral denotes text without a resolved first run.
+	Neutral
+)
+
+// Option sets the paragraph's default direction.
+type Option struct{ direction Direction }
+
+// DefaultDirection selects a default direction. RightToLeft sets base level one.
+func DefaultDirection(d Direction) Option { return Option{d} }
+
+// Paragraph owns the decoded text and the last paragraph directions.
+// Its zero value is empty. Do not copy a live Paragraph.
+type Paragraph struct {
+	text  []rune
+	ends  []int
+	first Direction
+	a     mem.Allocator
+	base  int
+}
+
+// Free releases the paragraph and invalidates its text views.
+func (p *Paragraph) Free() {
+	if len(p.text) != 0 {
+		free(p.text, p.a)
+		free(p.ends[:cap(p.ends)], p.a)
+	}
+	*p = Paragraph{}
+}
+
+// SetBytes copies the first paragraph. Allocates in context.allocator.
+// The returned byte count includes the paragraph separator.
+func (p *Paragraph) SetBytes(b []byte, opts ...Option) int cant {
+	return try p.SetStringIn(context.allocator, view(b), opts...)
+}
+
+// SetBytesIn is SetBytes with an explicit allocator.
+func (p *Paragraph) SetBytesIn(a mem.Allocator, b []byte, opts ...Option) int cant {
+	return try p.SetStringIn(a, view(b), opts...)
+}
+
+// SetString copies the first paragraph. Allocates in context.allocator.
+// The returned byte count includes the paragraph separator.
+func (p *Paragraph) SetString(s string, opts ...Option) int cant {
+	return try p.SetStringIn(context.allocator, s, opts...)
+}
+
+// SetStringIn is SetString with an explicit allocator. Allocates the text
+// and direction index in a. A failed reset preserves the old paragraph.
+func (p *Paragraph) SetStringIn(a mem.Allocator, s string, opts ...Option) int cant NoMemory {
+	count, n := paragraphSize(s)
+	var q Paragraph
+	q.a = a
+	q.base = -1
+	if len(opts) > 0 && opts[len(opts)-1].direction == RightToLeft {
+		q.base = 1
+	}
+	if count > 0 {
+		text, ok := make([]rune, count, a)
+		if !ok {
+			fail NoMemory("cannot store paragraph text")
+		}
+		ends, ok := make([]int, count, a)
+		if !ok {
+			free(text, a)
+			fail NoMemory("cannot index paragraph directions")
+		}
+		off := 0
+		for i := range text {
+			r, width := utf8.DecodeRuneInString(s[off:])
+			text[i] = r
+			off += width
+		}
+		q.text, q.ends = text, ends[:0]
+	}
+	p.Free()
+	*p = q
+	return n
+}
+
+// Direction reports the first run's direction after Order or Neutral before it.
+func (p *Paragraph) Direction() Direction {
+	if len(p.ends) == 0 {
+		return Neutral
+	}
+	return p.first
+}
+
+// IsLeftToRight reports whether the first run has an even level.
+func (p *Paragraph) IsLeftToRight() bool { return p.Direction() == LeftToRight }
+
+// RunAt returns the run containing rune index pos after Order.
+// An out-of-range position yields an empty run.
+func (p *Paragraph) RunAt(pos int) Run {
+	if len(p.ends) == 0 || pos < 0 || pos >= len(p.text) {
+		return Run{}
+	}
+	lo, hi := 0, len(p.ends)
+	for lo < hi {
+		mid := lo + (hi-lo)/2
+		if p.ends[mid] <= pos {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	start := 0
+	if lo > 0 {
+		start = p.ends[lo-1]
+	}
+	return Run{p.text[start:p.ends[lo]], p.first ^ Direction(lo&1), start}
+}
+
+// Order resolves the paragraph and updates RunAt. Allocates an ordering
+// in a. Call Free on it before replacing or freeing the paragraph.
+func (p *Paragraph) Order(a mem.Allocator = context.allocator) Ordering cant {
+	return try p.order(0, len(p.text), p.base, true, a)
+}
+
+// Line resolves the half-open rune range [start,end) as a separate line.
+// Allocates an ordering in a. Run positions remain relative to the paragraph.
+func (p *Paragraph) Line(start, end int, a mem.Allocator = context.allocator) Ordering cant InvalidRange {
+	if start < 0 || start > end || end > len(p.text) {
+		fail InvalidRange("line outside paragraph", start: start, end: end)
+	}
+	return try p.order(start, end, -1, false, a)
+}
+
+func (p *Paragraph) order(start, end, base int, whole bool, a mem.Allocator) Ordering cant NoMemory {
+	if start == end {
+		return Ordering{}
+	}
+	text := p.text[start:end]
+	work, ok := make([]cell, len(text), a)
+	if !ok {
+		fail NoMemory("cannot allocate directional workspace")
+	}
+	defer free(work, a)
+	for i, r := range text {
+		work[i].ch = r
+		work[i].orig = classOf(r)
+	}
+	resolve(work, base)
+	count := 1
+	for i := 1; i < len(work); i++ {
+		if (work[i-1].level^work[i].level)&1 != 0 {
+			count++
+		}
+	}
+	runs, ok := make([]Run, count, a)
+	if !ok {
+		fail NoMemory("cannot store runs")
+	}
+	if whole {
+		p.ends = p.ends[:count]
+		p.first = Direction(work[0].level & 1)
+	}
+	lo, k := 0, 0
+	for i := range work {
+		dir := Direction(work[i].level & 1)
+		if i+1 == len(work) || dir != Direction(work[i+1].level&1) {
+			runs[k] = Run{text[lo : i+1], dir, start + lo}
+			if whole {
+				p.ends[k] = i + 1
+			}
+			k++
+			lo = i + 1
+		}
+	}
+	return Ordering{runs, a}
+}
+
+// Ordering owns the run index. The text belongs to the paragraph.
+type Ordering struct {
+	runs []Run
+	a    mem.Allocator
+}
+
+// Free releases the run index. Run views expire with it.
+func (o *Ordering) Free() {
+	if len(o.runs) != 0 {
+		free(o.runs, o.a)
+	}
+	*o = Ordering{}
+}
+
+// Direction reports the first run's direction, or Neutral for no runs.
+func (o *Ordering) Direction() Direction {
+	if len(o.runs) == 0 {
+		return Neutral
+	}
+	return o.runs[0].dir
+}
+
+// NumRuns returns the number of directional runs.
+func (o *Ordering) NumRuns() int { return len(o.runs) }
+
+// Run returns a borrowed view of the ith run in logical order.
+func (o *Ordering) Run(i int) Run { return o.runs[i] }
+
+// Run is a view of consecutive runes with the same direction.
+type Run struct {
+	text []rune
+	dir  Direction
+	pos  int
+}
+
+// Direction returns the direction of r.
+func (r Run) Direction() Direction {
+	if len(r.text) == 0 {
+		return Neutral
+	}
+	return r.dir
+}
+
+// Pos reports inclusive rune indices in the original paragraph.
+func (r Run) Pos() (int, int) { return r.pos, r.pos + len(r.text) - 1 }
+
+// String returns the run in logical order. Allocates one string in a.
+// The caller frees the result with a.
+//
+// vet:result 1 own
+func (r Run) String(a mem.Allocator = context.allocator) string { return strings.FromRunes(r.text, a) }
+
+// Bytes returns the UTF-8 bytes in logical order. Allocates one slice in a.
+// The caller frees the result with a.
+//
+// vet:result 1 own
+func (r Run) Bytes(a mem.Allocator = context.allocator) []byte {
+	n := 0
+	for _, ch := range r.text {
+		n += utf8.RuneLen(ch)
+	}
+	out := make([]byte, n, a)
+	pos := 0
+	for _, ch := range r.text {
+		pos += utf8.EncodeRune(out[pos:], ch)
+	}
+	return out
+}
+
+func reverse(s string, a mem.Allocator) []rune {
+	runes := strings.Runes(s, a)
+	for i, j := 0, len(runes)-1; i <= j; i, j = i+1, j-1 {
+		runes[i], runes[j] = mirror(runes[j]), mirror(runes[i])
+	}
+	return runes
+}
+
+func mirror(r rune) rune {
+	p, _ := LookupRune(r)
+	if p.IsBracket() {
+		return p.mate
+	}
+	return r
+}
+
+// ReverseString reverses runes and mirrors brackets. Allocates one string
+// in a. The caller frees it with a.
+//
+// vet:result 1 own
+func ReverseString(s string, a mem.Allocator = context.allocator) string {
+	runes := reverse(s, a)
+	defer free(runes, a)
+	return strings.FromRunes(runes, a)
+}
+
+// AppendReverse appends reversed runes with mirrored brackets to out.
+// Allocates through out when it needs to grow.
+func AppendReverse(out [dynamic]byte, in []byte) [dynamic]byte {
+	runes := reverse(view(in), context.allocator)
+	defer free(runes)
+	for _, r := range runes {
+		out = utf8.AppendRune(out, r)
+	}
+	return out
+}

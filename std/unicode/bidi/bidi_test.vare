@@ -1,0 +1,263 @@
+// Copyright 2015 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from golang.org/x/text v0.43.0, unicode/bidi/bidi_test.go.
+
+package bidi
+
+import (
+	"testing"
+	"strings"
+	"mem"
+	"unicode"
+	"destiny"
+)
+
+type runInformation struct {
+	text       string
+	direction  Direction
+	start, end int
+}
+
+func checkRuns(t *testing.T, s string, want []runInformation) {
+	var p Paragraph
+	defer p.Free()
+	if n, err := p.SetString(s); err != nil || n != len(s) {
+		t.Fatal(n, err)
+	}
+	o, err := p.Order()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer o.Free()
+	if o.NumRuns() != len(want) || o.Direction() != want[0].direction || p.IsLeftToRight() != (want[0].direction == LeftToRight) {
+		t.Fatal(s, o.NumRuns())
+	}
+	for i, tc := range want {
+		r := o.Run(i)
+		lo, hi := r.Pos()
+		text := r.String()
+		b := r.Bytes()
+		if lo != tc.start || hi != tc.end || r.Direction() != tc.direction || text != tc.text || view(b) != tc.text {
+			t.Errorf("run %d: %s %d %d", i, text, lo, hi)
+		}
+		free(text)
+		free(b)
+		for j := lo; j <= hi; j++ {
+			a, z := p.RunAt(j).Pos()
+			if a != lo || z != hi {
+				t.Error("RunAt", j)
+			}
+		}
+	}
+}
+
+// covers: VR-3540
+func TestSimple(t *testing.T) {
+	checkRuns(t, "Hellö", []runInformation{
+		{"Hellö", LeftToRight, 0, 4},
+	})
+}
+
+// covers: VR-3540
+func TestMixed(t *testing.T) {
+	checkRuns(t, `العاشر ليونيكود (Unicode Conference)، الذي سيعقد في 10-12 آذار 1997 مبدينة`, []runInformation{
+		{"العاشر ليونيكود (", RightToLeft, 0, 16},
+		{"Unicode Conference", LeftToRight, 17, 34},
+		{")، الذي سيعقد في ", RightToLeft, 35, 51},
+		{"10", LeftToRight, 52, 53},
+		{"-", RightToLeft, 54, 54},
+		{"12", LeftToRight, 55, 56},
+		{" آذار ", RightToLeft, 57, 62},
+		{"1997", LeftToRight, 63, 66},
+		{" مبدينة", RightToLeft, 67, 73},
+	})
+}
+
+// covers: VR-3540
+func TestExplicitIsolate(t *testing.T) {
+	checkRuns(t, "The names of these states in Arabic are \u2067مصر\u2069, \u2067البحرين\u2069 and \u2067الكويت\u2069 respectively.", []runInformation{
+		{"The names of these states in Arabic are \u2067", LeftToRight, 0, 40},
+		{"مصر", RightToLeft, 41, 43},
+		{"\u2069, \u2067", LeftToRight, 44, 47},
+		{"البحرين", RightToLeft, 48, 54},
+		{"\u2069 and \u2067", LeftToRight, 55, 61},
+		{"الكويت", RightToLeft, 62, 67},
+		{"\u2069 respectively.", LeftToRight, 68, 82},
+	})
+}
+
+// covers: VR-3540
+func TestWithoutExplicitIsolate(t *testing.T) {
+	checkRuns(t, "The names of these states in Arabic are مصر, البحرين and الكويت respectively.", []runInformation{
+		{"The names of these states in Arabic are ", LeftToRight, 0, 39},
+		{"مصر, البحرين", RightToLeft, 40, 51},
+		{" and ", LeftToRight, 52, 56},
+		{"الكويت", RightToLeft, 57, 62},
+		{" respectively.", LeftToRight, 63, 76},
+	})
+}
+
+// covers: VR-3540
+func TestLongUTF8(t *testing.T) {
+	checkRuns(t, `𠀀`, []runInformation{
+		{"𠀀", LeftToRight, 0, 0},
+	})
+}
+
+// covers: VR-3540
+func TestMixedSimple(t *testing.T) {
+	checkRuns(t, `Uا`, []runInformation{
+		{"U", LeftToRight, 0, 0},
+		{"ا", RightToLeft, 1, 1},
+	})
+}
+
+// covers: VR-3540
+func TestReset(t *testing.T) {
+	var p Paragraph
+	defer p.Free()
+	if _, err := p.SetBytes(nil); err != nil {
+		t.Fatal(err)
+	}
+	empty, err := p.Order()
+	if err != nil || empty.NumRuns() != 0 || empty.Direction() != Neutral {
+		t.Fatal(err)
+	}
+	empty.Free()
+	for _, tc := range [...]struct {
+		s string
+		n int
+		d Direction
+	}{
+		{"ö", 2, LeftToRight}, {"ॡ", 3, LeftToRight}, {"Hello\nworld", 6, LeftToRight}, {"+", 1, RightToLeft}, {"+", 1, LeftToRight},
+	} {
+		for i := 0; i < 2; i++ {
+			if n, err := p.SetString(tc.s, DefaultDirection(tc.d)); err != nil || n != tc.n {
+				t.Fatal(n, err)
+			}
+		}
+		o, err := p.Order()
+		if err != nil || p.Direction() != tc.d {
+			t.Fatal(err)
+		}
+		if tc.n == 6 {
+			text := o.Run(0).String()
+			if text != "Hello" {
+				t.Error(text)
+			}
+			free(text)
+		}
+		o.Free()
+	}
+}
+
+// covers: VR-3540
+func TestLookup(t *testing.T) {
+	if UnicodeVersion != unicode.Version {
+		t.Fatal(UnicodeVersion)
+	}
+	for _, tc := range [...]struct {
+		s     string
+		class Class
+		n     int
+	}{
+		{"a", L, 1}, {"א", R, 2}, {"م", AL, 2}, {"1", EN, 1}, {"١", AN, 2}, {"\u2067", RLI, 3}, {"\u2069", PDI, 3}, {"\u0301", NSM, 2}, {"𠀀", L, 4}, {"", L, 0}, {"\xff", L, 1}, {"\xe2\x80", L, 0},
+	} {
+		p, n := LookupString(tc.s)
+		b := strings.Bytes(tc.s)
+		q, m := Lookup(b)
+		free(b)
+		if n != tc.n || m != n || q != p || p.Class() != tc.class {
+			t.Error(tc.s, n, m, p.Class())
+		}
+	}
+	for _, b := range brackets {
+		p, _ := LookupRune(b.ch)
+		if !p.IsBracket() || p.IsOpeningBracket() != b.open || mirror(mirror(b.ch)) != b.ch {
+			t.Error(b.ch)
+		}
+	}
+}
+
+func TestReverse(t *testing.T) {
+	text := ReverseString("(Hello)")
+	if text != "(olleH)" {
+		t.Error(text)
+	}
+	free(text)
+	for _, tc := range [...]struct{ in, prefix, want string }{
+		{"", "Hëllo", "Hëllo"}, {"nice (wörld)", "", "(dlröw) ecin"}, {"nice (wörld)", "Hëllo", "Hëllo(dlröw) ecin"},
+	} {
+		out := make([dynamic]byte, 0, 8)
+		out = append(out, tc.prefix...)
+		b := strings.Bytes(tc.in)
+		out = AppendReverse(out, b)
+		if view(out[:]) != tc.want {
+			t.Error(view(out[:]))
+		}
+		free(b)
+		free(out)
+	}
+}
+
+// covers: VR-3540
+func TestLineAndOwnership(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	var p Paragraph
+	b := strings.Bytes("öאב\u05b0 xyz\u2029rest", tr)
+	n, err := p.SetBytesIn(tr, b)
+	free(b, tr)
+	if err != nil || n != 15 {
+		t.Fatal(n, err)
+	}
+	for _, tc := range [...]int{0, 1} {
+		bad := mem.NewFailing(tc, tr)
+		if _, err := p.SetStringIn(&bad, "replacement"); err == nil || !err.HasRoute(Paragraph.SetStringIn.NoMemory) {
+			t.Fatal(err)
+		}
+		bad = mem.NewFailing(tc, tr)
+		if _, err := p.Order(&bad); err == nil || !err.HasRoute(Paragraph.Order->Paragraph.order.NoMemory) {
+			t.Fatal(err)
+		}
+	}
+	if _, err := p.Line(-1, 0, tr); err == nil || !err.HasRoute(Paragraph.Line.InvalidRange) {
+		t.Fatal(err)
+	}
+	order, err := p.Order(tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	line, err := p.Line(1, 4, tr)
+	if err != nil || line.NumRuns() != 1 || line.Direction() != RightToLeft {
+		t.Fatal(err)
+	}
+	lo, hi := line.Run(0).Pos()
+	text := line.Run(0).String(tr)
+	data := line.Run(0).Bytes(tr)
+	line.Free()
+	if lo != 1 || hi != 3 || text != "אב\u05b0" || view(data) != text {
+		t.Error("source offsets", lo, hi, text)
+	}
+	free(data, tr)
+	free(text, tr)
+	empty, err := p.Line(2, 2, tr)
+	if err != nil || empty.NumRuns() != 0 {
+		t.Fatal(err)
+	}
+	empty.Free()
+	if p.RunAt(0).Direction() != LeftToRight || p.RunAt(8).Direction() != Neutral {
+		t.Error("line changed paragraph")
+	}
+	order.Free()
+	p.Free()
+	p.Free()
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 || tree.Len() != 0 {
+		t.Error("lifetime or outcomes", tr.Live())
+	}
+}

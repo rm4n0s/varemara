@@ -258,8 +258,13 @@ func check(args []string, stdout, stderr io.Writer) (int, error) {
 // its own directory, which is what the error then names.
 func goPath(goDir, path string) string {
 	dir := filepath.Join(goDir, filepath.FromSlash(path))
-	if path == "math/fixed" && filepath.Base(goDir) == "src" && filepath.Base(filepath.Dir(goDir)) == "go" {
-		return filepath.Join(goDir, "..", "..", "x-image", filepath.FromSlash(path))
+	if filepath.Base(goDir) == "src" && filepath.Base(filepath.Dir(goDir)) == "go" {
+		switch path {
+		case "math/fixed":
+			return filepath.Join(goDir, "..", "..", "x-image", filepath.FromSlash(path))
+		case "unicode/bidi":
+			return filepath.Join(goDir, "..", "..", "x-text", filepath.FromSlash(path))
+		}
 	}
 	if !strings.HasPrefix(path, "crypto/") {
 		return dir

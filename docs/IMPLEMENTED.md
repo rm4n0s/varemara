@@ -8841,3 +8841,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 18 quick checks and 15 focused native, GCC, Clang, Clang address/undefined and WebAssembly cases passed. Upstream tests, no-fate comparison, portcheck, scripts, harness and trace checks passed. Repeated the library checks after the separate callback fix. Affected preview selected 1,066 checks. Full validation deferred.
 - **Proof:** None required.
 - **Deviations and follow-ups:** SPEC §17.9 selects the 22 signed 26.6 names. PORT.md accounts for all 19 names belonging to the other representation. The upstream licence is byte-identical to third_party/go/LICENSE.
+
+## 75.5 Port bidirectional text ordering
+
+- **Date:** 2027-01-01
+- **Branch:** feat/step-75.5-bidi
+- **Summary:** Port paragraph and line ordering, isolates, paired brackets, lookup and run views from x/text v0.43.0. Generate Unicode 17.0.0 property data from pinned sources. Keep source rune positions and explicit ownership.
+- **Main files:** `std/unicode/bidi/`, `scripts/bidi.py`, conformance driver and regeneration test, reference fetcher, portcheck, library and trace tables, NOTICE, SIMD measurements and `testdata/run/75.5-bidi/`.
+- **Tests:** Reproduced the missing package. Ported all 13 public cases in bidi_test.go. Checked byte and rune positions, cleanup and retry at every failing allocation, error routes, no effects, SIMD, empty lines and repeated release. Compared all valid code points with upstream properties. Reviewed the Go-generated golden.
+- **Checks:** All 18 quick and ten native, GCC, Clang, Clang address/undefined and WebAssembly checks passed. Both backends passed no-SIMD and all 770,241 class and 91,707 character cases with no omissions. Passed no-fate, pinned Go tests, regeneration, portcheck, harness, scripts and trace checks. The ASCII scan exceeded 1.5x for all measured sizes. Affected preview selected 1,068 checks. Full validation deferred.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Question 2543 covers first-paragraph boundaries, source-relative line positions, RunAt, empty text and bracket handling. The Unicode test files end at L2.
