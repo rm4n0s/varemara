@@ -8775,3 +8775,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 17 quick checks and eight focused native, GCC, Clang and Clang address/undefined sanitizer checks passed. Also passed recording off, no SIMD, QEMU native arm64 and riscv64, profile, portcheck, harness, trace and SIMD tables. Android arm64 built only. Apple profile checked, execution unavailable. Affected preview selected 1,059 checks. Full validation deferred.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Question 2539 records the boundary between borrowed parsing and owned receive.
+
+## 74.6 Wait for platform events and worker notifications
+
+- **Date:** 2027-01-01
+- **Branch:** feat/step-74.6-events
+- **Summary:** Borrow PollEntry slices on Linux and Android. Preserve finite deadlines over EINTR. Pair a platform socket with a nonblocking, close-on-exec Wake, drain coalesced work and invalidate the closed descriptor.
+- **Main files:** `std/syscall/poll_linux.vare`, Linux eventfd layers, library and trace tables, GUIDE and `testdata/run/74.6-events/`.
+- **Tests:** Reproduced missing operations first. Injected clock, interruptions, timeouts, failure and saturation. Verified wake before wait, simultaneous readiness, queued file ownership after Join and descriptor closure. Audited M74 routes and outcomes. Reviewed the golden and proof. No Go tests ported.
+- **Checks:** All 16 quick checks and nine focused Linux amd64 native, GCC, Clang, address/undefined and thread sanitizer cases passed. Eight asynchronous TCP and signal regression cases passed. TestSysNames initially rejected the public alias PollFD. Renamed it PollEntry and rechecked system names, both backends and proof. QEMU native arm64 and riscv64 passed. Android arm64 built only. Affected preview selected 1,060 checks. Full validation deferred.
+- **Proof:** `docs/implemented-proofs/74.6-events.txt` shows worker shutdown, two ready descriptors and the four recorded effects, then the same delivery without recording, through both backends.
+- **Deviations and follow-ups:** Question 2540 records the wake counter and lifetime.

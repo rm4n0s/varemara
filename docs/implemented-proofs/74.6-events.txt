@@ -1,0 +1,139 @@
+== testdata/run/74.6-events/main.vare
+// The worker queues a buffer and signals before the owner waits. The owner
+// drains queued work at shutdown, after the last worker has exited.
+// covers: VR-3533 VR-3534
+package main
+
+import (
+	"destiny"
+	"fmt"
+	"mem"
+	"net"
+	"os"
+	"strings"
+	"syscall"
+	"thread"
+)
+
+func removeDir(path string) {
+	if err := os.RemoveAll(path); err != nil {
+		panic(err.Message)
+	}
+}
+
+func publish(c *net.UnixConn, dir string, w *syscall.Wake) cant {
+	file := try os.CreateTemp(dir, "image-")
+	defer strings.Free(file.Name())
+	try file.Truncate(1)
+	b := syscall.UnixRights(int(file.Fd()))
+	defer free(b)
+	_, _ = try c.WriteMsgUnix(nil, b, nil)
+	try file.Close()
+	for range 64 {
+		try w.Signal()
+	}
+}
+
+func finish(s *net.UnixConn, w *syscall.Wake, a mem.Allocator) cant {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	owner := thread.CurrentID()
+	ready := 0
+	try s.Control(func(fd int) {
+		set := []syscall.PollEntry{{Fd: int32(fd), Events: syscall.POLLIN}, {Fd: int32(w.Descriptor()), Events: syscall.POLLIN}}
+		n, err := syscall.Poll(set, 5000)
+		if err != nil || n != 2 || set[0].Revents&syscall.POLLIN == 0 || set[1].Revents&syscall.POLLIN == 0 {
+			panic("expected two events")
+		}
+		ready = n
+	})
+	if !(try w.Drain()) || (try w.Drain()) {
+		panic("wake not coalesced")
+	}
+	try w.Close()
+	if tree.Len() != 0 || w.Descriptor() != -1 {
+		panic("unexpected wake effect")
+	}
+	fds := try s.ReadUnixRights(1, a)
+	defer free(fds, a)
+	file := os.NewFile(uintptr(fds[0]), "")
+	view := try syscall.Mmap(fds[0], 0, 1, syscall.PROT_READ|syscall.PROT_WRITE, syscall.MAP_SHARED, a)
+	try file.Close()
+	view[0] = 42
+	value := view[0]
+	try syscall.Munmap(view)
+	context.fate = nil
+	fmt.Println("ready", ready)
+	fmt.Println("worker stopped, owner holds", value, owner == thread.CurrentID())
+	for i := range tree.Len() {
+		fmt.Println(tree.At(i).Tag)
+	}
+}
+
+func run(a mem.Allocator) cant {
+	dir := try os.MkdirTemp("", "events-", a)
+	defer strings.Free(dir, a)
+	defer removeDir(dir)
+	path := strings.Concat(a, dir, "/sock")
+	defer strings.Free(path, a)
+	addr := net.UnixAddr{Name: path, Net: "unix"}
+	l := try net.ListenUnix("unix", &addr)
+	defer l.Free()
+	c := try net.DialUnix("unix", nil, &addr)
+	defer c.Free()
+	s := try l.AcceptUnix()
+	defer s.Free()
+	w := try syscall.NewWake()
+	worker := try thread.Start(func() cant { try publish(c, dir, &w) })
+	fail worker.Join()
+	try finish(s, &w, a)
+}
+
+func main() {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	if err := run(tr); err != nil {
+		panic(err.Message)
+	}
+	fmt.Println("live blocks", tr.Live(), "double frees", tr.DoubleFrees())
+}
+
+== testdata/run/74.6-events/proof.sh
+#!/bin/sh
+set -eu
+. scripts/portable.sh
+need timeout
+for backend in native c; do
+    echo "$backend"
+    timeout -k 3 120 "$VAREMARA" run -backend "$backend" testdata/run/74.6-events
+    echo "$backend -no-fate"
+    timeout -k 3 120 "$VAREMARA" run -backend "$backend" -no-fate testdata/run/74.6-events
+done
+
+$ testdata/run/74.6-events/proof.sh
+native
+ready 2
+worker stopped, owner holds 42 true
+Read
+Mapped
+Shut
+Unmapped
+live blocks 0 double frees 0
+native -no-fate
+ready 2
+worker stopped, owner holds 42 true
+live blocks 0 double frees 0
+c
+ready 2
+worker stopped, owner holds 42 true
+Read
+Mapped
+Shut
+Unmapped
+live blocks 0 double frees 0
+c -no-fate
+ready 2
+worker stopped, owner holds 42 true
+live blocks 0 double frees 0
+exit code 0

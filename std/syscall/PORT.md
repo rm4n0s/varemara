@@ -12,6 +12,13 @@ comes from `syscall_unix_test.go`.
 
 ## Changed
 
+Linux and Android also expose Poll and Wake. These additions use runtime.Poll
+and a private nonblocking eventfd. Poll borrows a nonempty PollEntry slice for
+0 to 2147483647 milliseconds. EINTR retries use the remaining monotonic time
+rounded up to a millisecond. Stop waiters before closing either descriptor.
+Workers enqueue before Signal. The owner calls Drain before processing the
+queue. The counter coalesces signals and a read acknowledges all of them.
+
 UnixRights and ParseUnixRights use signed 32-bit descriptor slots. Linux
 and Android align records to eight bytes, Apple systems to four.
 NextControl borrows one record without allocating, including when the final
@@ -47,6 +54,11 @@ stale slice cannot distinguish a later mapping at the same address.
 
 ## Errors and their tags
 
+InvalidPoll rejects an empty set or invalid timeout. PollFailed carries errno.
+WakeFailed covers creation and transfers. Closed rejects a zero or consumed
+Wake. CloseFailed consumes the descriptor even on failure. Poll and Wake
+need no caller allocation and make no entry in the recording tree.
+
 Mmap rejects nonpositive lengths, negative or unaligned offsets, range overflow
 and descriptors outside int32 with InvalidRange, bad modes with InvalidMode,
 and registration allocation failure with NoMemory. MapFailed and
@@ -62,7 +74,20 @@ or unknown view with InvalidMapping. A failed unmap leaves the mapping live.
 | `Mmap` | `Mapped` | bytes |
 | `Munmap` | `Unmapped` | bytes |
 
+### Grows nothing
+
+| Function | Calls | Why |
+|---|---|---|
+| `Poll` | `runtime.Poll` | Observes readiness of borrowed descriptors |
+| `NewWake` | `runtime.WakeFD` | Opens private synchronization storage |
+| `Wake.Signal` | `runtime.FileWrite` | Increments a private counter |
+| `Wake.Drain` | `runtime.FileRead` | Acknowledges pending notifications |
+| `Wake.Close` | `runtime.FileClose` | Releases private synchronization storage |
+
 ## SIMD
+
+Poll only clears one field per descriptor on interrupted timeout. A wake
+transfers one counter. Neither operation has a contiguous numeric loop.
 
 Mapping and unmapping change page tables. The registry walks pointers to
 live records. Control records have varying lengths. The numeric loops

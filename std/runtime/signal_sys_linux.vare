@@ -17,8 +17,13 @@ func osSigUnblock(s int32) {
 // osEventfd makes an eventfd: a descriptor with a counter that a write adds
 // to and a read takes away and waits for. It returns the error number of the
 // system, 0 when the call worked.
-func osEventfd() (int32, int) {
-	fd, e := syscall(SYS_eventfd2, 0, O_CLOEXEC, 0, 0, 0, 0)
+func osEventfd() (int32, int) { return osEventfdFlags(O_CLOEXEC) }
+
+// WakeFD opens a nonblocking, close-on-exec counter for syscall.NewWake.
+func WakeFD() (int32, int) { return osEventfdFlags(O_CLOEXEC | O_NONBLOCK) }
+
+func osEventfdFlags(flags int32) (int32, int) {
+	fd, e := syscall(SYS_eventfd2, 0, uintptr(flags), 0, 0, 0, 0)
 	return int32(fd), e
 }
 

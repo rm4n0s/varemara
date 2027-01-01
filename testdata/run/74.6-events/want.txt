@@ -1,0 +1,7 @@
+ready 2
+worker stopped, owner holds 42 true
+Read
+Mapped
+Shut
+Unmapped
+live blocks 0 double frees 0

@@ -1,0 +1,134 @@
+package syscall
+
+import (
+	"runtime"
+	"sync"
+)
+
+// PollEntry holds a borrowed descriptor and requested Events. Poll fills Revents.
+type PollEntry = runtime.PollFD
+
+// Readiness bits for PollEntry. Error, hangup and invalid descriptor may be
+// returned even when omitted from Events.
+const (
+	POLLIN    = runtime.POLLIN
+	POLLOUT   = runtime.POLLOUT
+	POLLERR   = runtime.POLLERR
+	POLLHUP   = runtime.POLLHUP
+	POLLNVAL  = runtime.POLLNVAL
+	POLLRDHUP = runtime.POLLRDHUP
+)
+
+// Poll waits up to ms milliseconds for a nonempty set of descriptors on
+// Linux. Use zero to check immediately. Keep all descriptors open and the
+// slice exclusively borrowed until Poll returns. A timeout returns zero.
+//
+// vet:borrow fds
+func Poll(fds []PollEntry, ms int) int cant InvalidPoll {
+	if len(fds) == 0 || ms < 0 || ms > 1<<31-1 {
+		fail InvalidPoll("poll requires descriptors and a finite millisecond timeout")
+	}
+	return try pollUntil(fds, ms, runtime.Poll, runtime.Nanotime)
+}
+
+func pollUntil(fds []PollEntry, ms int, wait func([]PollEntry, int) (int, int), clock func() int64) int cant PollFailed {
+	start := clock()
+	budget := int64(ms) * 1000000
+	for {
+		n, e := wait(fds, ms)
+		if e == 0 {
+			return n
+		}
+		if e != runtime.EINTR {
+			fail PollFailed("poll failed", errno: e)
+		}
+		left := budget - (clock() - start)
+		if left <= 0 {
+			for i := range fds {
+				fds[i].Revents = 0
+			}
+			return 0
+		}
+		ms = int((left-1)/1000000 + 1)
+	}
+}
+
+// Wake is a private Linux event counter shared by an owner and its workers.
+// Never copy a live Wake. Signal, Drain and Close serialize access.
+type Wake struct {
+	mu   sync.Mutex
+	fd   int
+	open bool
+}
+
+// NewWake creates a nonblocking, close-on-exec wake source. Close it once
+// after stopping the poller and workers.
+func NewWake() Wake cant {
+	fd, e := runtime.WakeFD()
+	return try ownWake(int(fd), e)
+}
+
+func ownWake(fd, e int) Wake cant WakeFailed {
+	if e != 0 {
+		fail WakeFailed("cannot open wake source", errno: e)
+	}
+	return Wake{fd: fd, open: true}
+}
+
+// Descriptor borrows the descriptor for polling only. It returns -1 after Close.
+func (w *Wake) Descriptor() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !w.open {
+		return -1
+	}
+	return w.fd
+}
+
+// Signal wakes the owner. Multiple signals can coalesce before Drain.
+func (w *Wake) Signal() cant {
+	_ = try w.transfer(runtime.FileWrite, true)
+}
+
+// Drain consumes every signal posted so far. It reports whether there was one.
+func (w *Wake) Drain() bool cant {
+	return try w.transfer(runtime.FileRead, false)
+}
+
+func (w *Wake) transfer(call func(int, []byte) (int, int), writing bool) bool cant Closed, WakeFailed {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !w.open {
+		fail Closed("wake source is closed")
+	}
+	// Linux targets here are little endian. A write adds one. A read resets
+	// the entire counter. At saturation the descriptor is already readable.
+	var word [8]byte
+	word[0] = 1
+	for {
+		n, e := call(w.fd, word[:])
+		if e == runtime.EINTR {
+			continue
+		}
+		if e == runtime.EAGAIN {
+			return writing
+		}
+		if e != 0 || n != len(word) {
+			fail WakeFailed("wake transfer failed", errno: e)
+		}
+		return true
+	}
+}
+
+// Close consumes the descriptor even on error. Stop all waits first.
+func (w *Wake) Close() cant Closed, CloseFailed {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !w.open {
+		fail Closed("wake source is closed")
+	}
+	w.open = false
+	if e := runtime.FileClose(w.fd); e != 0 && e != runtime.EINTR {
+		fail CloseFailed("closing wake source failed", errno: e)
+	}
+}

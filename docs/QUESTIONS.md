@@ -9479,3 +9479,9 @@ Use an unsigned simulator build of a temporary project with its own bundle ident
 **Chosen meanwhile** Keep the raw Unix message API and Go's parsers independent. A parser cannot know if bytes are a message from the kernel or data made by a program. Only UnixConn.ReadUnixRights owns kernel-delivered descriptors while validating a transfer. Allocate enough for separate records, reject truncation or a count over the limit and inspect close-on-exec on every descriptor before returning ownership. Revisit the kernel buffer without allocating for cleanup. Keep the existing message effect and record individual file closes.
 
 **If changed** Revisit the handling of mixed payloads and control records, the failure routes and ownership tests.
+
+## 2540. How should a worker wake a platform wait? (2027-01-01, step 74.6)
+
+**Chosen meanwhile** Use a nonblocking Linux eventfd for a private wake counter. The asynchronous loop has a cross-platform pipe guarded by pending state. Here a single kernel counter provides nonblocking writes and atomic drain without a second descriptor. Reuse the runtime eventfd creation path with different flags and the loop's monotonic millisecond rounding. A wait borrows all descriptors and keeps the original timeout through interruptions. The counter is synchronization internal to the program. It records no external data.
+
+**If changed** Revisit the Linux-only API, saturation tests and wake lifetime if another target needs the same public interface.

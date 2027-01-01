@@ -2056,6 +2056,25 @@ func main() {
 hello, ann
 ```
 
+### Waiting for a worker on Linux
+
+Give the owner a `syscall.NewWake()` and let workers use its address. Each
+worker puts its result in a synchronized queue before calling `Signal`. The
+owner passes a slice of `syscall.PollEntry` to `syscall.Poll`. Include the
+platform descriptor and `int32(w.Descriptor())`, both with `Events` set to
+`syscall.POLLIN`. The timeout is in milliseconds. Zero checks immediately.
+Inspect every `Revents` field, including hangups and errors.
+
+On a wake, call `Drain` before emptying the queue. One wake can cover many
+results. A signal posted before waiting remains observable. Stop workers
+and waiters before closing the wake source. The platform descriptor stays
+with its original owner.
+
+[The event example](../testdata/run/74.6-events/main.vare) receives a
+file descriptor over a Unix socket. The sender keeps its file until the
+send completes. The receiver closes its copy after `syscall.Mmap`, uses the
+shared bytes and calls `syscall.Munmap` once on the complete slice.
+
 ### Asynchronous HTTP
 
 Keep the default server for TLS and HTTP/2. For plain HTTP/1 on TCP, set
