@@ -9357,3 +9357,21 @@ Use an unsigned simulator build of a temporary project with its own bundle ident
 **Chosen meanwhile** Begin a new listing of the original directory on a seek to its start. In a direct Wine 11.23 check, restarting NtQueryDirectoryFile missed a newly created file after the first listing. Opening the directory again relative to its handle saw the new entry. Keep the original descriptor and check its listing rights before opening the reader. A failed seek leaves the previous reader in place.
 
 **If changed** Check counted reads, additions after removal, repeated rewinds and attributes-only handles with both backends.
+
+## 2520. How should the async plan fit the release sequence? (2027-01-01, before step 72.1)
+
+**Chosen meanwhile** Keep the new work in a separate cycle after the published stable v0.23.0, as requested. Propose 0.24.0 as the next product base and ship M72 with M73. The HTTP server is the first substantial consumer of the loop and can exercise the API before a product release.
+
+**If changed** Update the two milestone tables and release steps together. Keep the stable v0.23.0 prerequisite.
+
+## 2521. What can callers rely on across operating systems? (2027-01-01, steps 72.1–72.9)
+
+**Chosen meanwhile** Start with TCP, an explicitly driven loop and one terminal result per accepted operation. Readiness alone says nothing about bytes transferred. A single completion contract lets both kinds of system interface share the same ownership, cancellation and route tests. Keep a polling reference and measure the Linux choices. Leave DNS and regular files for separate designs because their blocking calls can occupy a loop thread.
+
+**If changed** Revisit submission, partial transfers, cancellation and buffer lifetimes in §17.6 and the shared tests before adding another kind of operation.
+
+## 2522. How much HTTP behaviour should the first async server cover? (2027-01-01, steps 73.1–73.6)
+
+**Chosen meanwhile** Begin with plain TCP HTTP/1.1. Preserve the existing default, add fallible handlers in both modes and run ordinary async handlers on a separate bounded set of workers. Default to one loop and as many handler threads as loops. Make inline execution explicit because blocking on a loop delays every connection it owns. The proposed 1 MiB inline default bounds a fully buffered request even when the caller sets no limit. TLS, HTTP/2 and streaming need their own flow control and lifetime checks. Measure buffer reuse without imposing an allocation contract on handlers.
+
+**If changed** Revise the protocol and handler matrix in §17.7, the overload and shutdown tests and the example configurations before widening support.
