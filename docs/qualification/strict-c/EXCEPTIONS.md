@@ -42,6 +42,9 @@ The functions that the library of Varemara declares for a program that stands on
 - `clock_gettime`
 - `close`
 - `connect`
+- `epoll_create1`
+- `epoll_ctl`
+- `epoll_wait`
 - `eventfd`
 - `exit`
 - `faccessat`
@@ -73,6 +76,7 @@ The functions that the library of Varemara declares for a program that stands on
 - `getpeername`
 - `getpid`
 - `getppid`
+- `getpwuid_r`
 - `getrandom`
 - `getsockname`
 - `getsockopt`
@@ -133,6 +137,7 @@ The functions that the library of Varemara declares for a program that stands on
 - `pthread_mutex_lock`
 - `pthread_mutex_trylock`
 - `pthread_mutex_unlock`
+- `pthread_self`
 - `pthread_sigmask`
 - `pwrite`
 - `read`
@@ -162,6 +167,7 @@ The functions that the library of Varemara declares for a program that stands on
 - `strlen`
 - `symlink`
 - `symlinkat`
+- `syscall`
 - `sysconf`
 - `task_self_trap`
 - `truncate`

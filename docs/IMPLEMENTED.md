@@ -9071,3 +9071,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 13 quick checks passed. Native, GCC and Clang reproducibility tests passed for dynlib, kernel and safety across both build directories. Checked builds passed for all three examples. Affected preview selected 1,031 checks.
 - **Proof:** No separate proof required.
 - **Deviations and follow-ups:** Fresh release qualification remains pending.
+
+## 0.25.0-alpha.9 — Record the runtime libc declarations in strict C
+
+- **Date:** 2027-01-02
+- **Branch:** fix/m75-strict-libc-inventory
+- **Summary:** Add the six missing declarations reported by qualification and confirm them against the runtime sources. The compiler output is unchanged.
+- **Main files:** docs/qualification/strict-c/EXCEPTIONS.md, version commands and release notes.
+- **Checks:** All 13 quick checks passed. TestStrictLibrary and strict C inventory checks passed under the race detector. Affected preview selected 1,031 checks.
+- **Proof:** No separate proof required.
+- **Deviations and follow-ups:** Fresh release qualification remains pending.
