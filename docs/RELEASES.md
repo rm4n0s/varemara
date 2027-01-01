@@ -2,13 +2,14 @@
 
 New product milestones use `vX.Y.Z-alpha.N` tags after quick checks and focused regressions. Alphas are experimental and await full validation. Plain version tags issued under [rule 14](IMPLEMENTATION.md#rules) require full validation on the tagged commit. Earlier tags retain their original status.
 
-## 0.23.0
+## 0.23.0-alpha.3
 
-This candidate includes the checked C projects described below and fixes [KI-35](qualification/KNOWN-ISSUES.md#ki-35-clang-rejected-a-private-global-that-was-only-written). Clang 23 can now compile programs that write a file-local global without ever reading it. The compiler preserves these stores even when optimization is enabled.
+**Experimental. Full validation is pending.**
 
-Use `//vare:union` for shared C union storage. Both backends use the same layout, and packages that include the C declaration check its size and alignment before building. Pass unions across the C interface by pointer.
-
-Use the matching 0.23.0 compiler and validator. Only an annotated `v0.23.0` tag identifies the qualified release.
+- Clang 23 builds now preserve stores to write-only private globals. Strict C checks recognize unions, and Mach-O assembly retains custom sections.
+- Windows directory rewinds pick up changes to the directory. WASI directory iteration handles removed entries and coverage output can use a preopened directory.
+- Strict and checked C tests read one expanded source file at a time to reduce peak memory use. The large HTTP and recording examples still need a complete run together.
+- [Download the compiler and matching validator](https://github.com/rm4n0s/varemara/releases/tag/v0.23.0-alpha.3) for Linux, macOS or Windows. Choose the archive for your CPU and verify it against `SHA256SUMS`.
 
 ## 0.23.0-alpha.2
 

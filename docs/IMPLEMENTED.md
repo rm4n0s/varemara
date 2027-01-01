@@ -8500,3 +8500,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks** All 12 quick checks passed on Apple silicon. The Linux test utility suite and focused strict and checked C regressions passed under the race detector. The affected plan expanded to 1,006 checks, so only focused tests ran.
 - **Proof** None required.
 - **Deviations and follow-ups** The owner stopped full qualification and the concurrent HTTP and recording replay before completion. The peak observed during the interrupted replay was about 3 GiB. The completed peak and the full qualification result remain unknown.
+
+## M71. Prepare Varemara 0.23.0-alpha.3
+
+- **Date** 2027-01-01
+- **Branch** feat/0.23.0-alpha.3
+- **Summary** Set the compiler and validator to 0.23.0-alpha.3. Document the fixes since alpha.2 and link the prerelease downloads.
+- **Main files** cmd/varemara/run.go, cmd/varemara/run_test.go, cmd/varecheck/version.go, README.md and docs/RELEASES.md.
+- **Tests** Both version commands, compiler target reporting and version output failure passed under the race detector. No ported cases.
+- **Checks** All 13 quick checks passed on Linux with no omissions.
+- **Proof** None required.
+- **Deviations and follow-ups** The owner stopped full qualification. This experimental prerelease awaits full validation and the complete concurrent memory replay.
