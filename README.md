@@ -108,6 +108,8 @@ There are logs with structure (`log/slog`) and databases (`database/sql`) too, a
 
 The ideas of the routes come from [`rm4n0s/errors`](https://github.com/rm4n0s/errors) and [`rm4n0s/destiny`](https://github.com/rm4n0s/destiny).
 
+[Odin](https://odin-lang.org/docs/overview/#allocators) inspired Varemara’s approach to manual memory management, including the use of an implicit `context` to pass the default allocator to functions.
+
 Peter Mbanugo’s [Tina](https://github.com/pmbanugo/tina) inspired Varemara’s asynchronous I/O loops. Each loop owns its connections and receives completion events from the operating system. In [his article on concurrency](https://pmbanugo.me/blog/why-async-await-complect-concurrency), Mbanugo explains why he favors explicit ownership and message passing.
 
 The standard library is ported from [Go](https://go.dev), Copyright 2009 The Go Authors. [NOTICE](NOTICE) names everything that is copied or ported, with its licence.
