@@ -8918,3 +8918,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 17 quick and ten focused checks passed including Clang address/undefined and WebAssembly. Go BMP tests, library, portcheck, trace checks and scalar comparisons passed. SIMD met the threshold for the four indexed depths. Affected preview selected 1,080 checks. Full validation deferred.
 - **Proof:** The six-format comparison is due at 75.12.
 - **Deviations and follow-ups:** Keep the 24- and 32-bit conversion loops scalar on the measurements in SIMD.md. VR-3545 stays open pending WebP and TIFF.
+
+## 75.11 Decode WebP images
+
+- **Date:** 2027-01-01
+- **Branch:** feat/step-75.11-webp
+- **Summary:** Port VP8 and VP8L, the RIFF list walker and the WebP still-image decoder from x/image v0.47.0. Keep scratch in a per-call arena and release unfinished planes on failure.
+- **Main files:** `std/image/webp/`, `testdata/images/`, `testdata/run/75.11-webp/`, portcheck, NOTICE, library, SIMD and trace tables.
+- **Tests:** Reproduced the missing import in the comparison. Covered all eight upstream WebP tests and the RIFF short-chunk matrix. Reviewed the Go golden. Checked each short prefix of three constructed files, both alpha encodings, dimensions, padding and an invalid first distance. Corrected the byte-reader EOF path after it masked that distance error. Both backends matched all pixels and models on 17 WebP and nine BMP files with no live blocks.
+- **Checks:** All 17 quick and ten focused checks passed including Clang address/undefined and WebAssembly. Both scalar runs, the upstream WebP and RIFF tests, library, portcheck and trace checks passed. The two upstream codec packages have no separate tests. Affected preview selected 1,082 checks. Full validation deferred.
+- **Proof:** The six-format comparison is due at 75.12.
+- **Deviations and follow-ups:** Keep SIMD alpha extraction. Vertical filtering and green restoration missed the threshold on at least one build. VR-3545 stays open pending TIFF.

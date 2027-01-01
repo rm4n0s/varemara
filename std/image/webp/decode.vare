@@ -1,0 +1,272 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from golang.org/x/image v0.47.0, webp/decode.go
+// and riff/riff.go.
+
+// Package webp decodes still images in the WebP format.
+package webp
+
+import (
+	"bufio"
+	"encoding/binary"
+	"image"
+	"image/color"
+	"io"
+	"mem"
+)
+
+func init() {
+	image.RegisterFormat("webp", "RIFF????WEBPVP8", Decode, DecodeConfig)
+}
+
+// The internal codecs return static diagnostic details. Forward a reader
+// failure unchanged. A missing bit in a bounded partition is a short stream.
+type codecStatus string
+
+const success codecStatus = ""
+const shortStream codecStatus = "unexpected EOF"
+
+func check(status codecStatus, readErr error) cant Format, UnexpectedEOF {
+	if status == success {
+		return
+	}
+	if readErr != nil && readErr.Tag != io.Reader.Read.EOF {
+		fail readErr.Clone()
+	}
+	if status == shortStream {
+		fail UnexpectedEOF("webp: truncated bitstream")
+	}
+	fail Format("webp: invalid format", msg: string(status))
+}
+
+func lossless(r io.Reader, w, h int, scratch mem.Allocator) []byte cant {
+	b := bufio.NewReader(r, scratch)
+	defer b.Free()
+	d := decoder{r: &b, a: scratch}
+	defer d.release()
+	pix, status := d.decodeLossless(int32(w), int32(h))
+	try check(status, d.readErr)
+	return pix
+}
+
+func readAlpha(r *io.LimitedReader, w, h int, scratch mem.Allocator) []byte cant Format {
+	var b [1]byte
+	_ = try io.ReadFull(r, b[:])
+	var alpha []byte
+	switch b[0] & 3 {
+	case 0:
+		if r.N < int64(w)*int64(h) {
+			fail Format("webp: short alpha chunk")
+		}
+		alpha = make([]byte, w*h, scratch)
+		_ = try io.ReadFull(r, alpha)
+	case 1:
+		// The compressed form omits the header. Its green channel is alpha.
+		if w > 0x4000 || h > 0x4000 {
+			fail Format("webp: oversized compressed alpha")
+		}
+		pix := try lossless(r, w, h, scratch)
+		alpha = make([]byte, w*h, scratch)
+		extractAlpha(alpha, pix)
+	default:
+		fail Format("webp: invalid alpha compression")
+	}
+	unfilterAlpha(alpha, w, (b[0]>>2)&3)
+	return alpha
+}
+func unfilterAlpha(alpha []byte, alphaStride int, filter byte) {
+	if len(alpha) == 0 || alphaStride == 0 {
+		return
+	}
+	switch filter {
+	case 1: // Horizontal filter.
+		for i := 1; i < alphaStride; i++ {
+			alpha[i] += alpha[i-1]
+		}
+		for i := alphaStride; i < len(alpha); i += alphaStride {
+			// The first column is equivalent to the vertical filter.
+			alpha[i] += alpha[i-alphaStride]
+
+			for j := 1; j < alphaStride; j++ {
+				alpha[i+j] += alpha[i+j-1]
+			}
+		}
+
+	case 2: // Vertical filter.
+		// The first row is equivalent to the horizontal filter.
+		for i := 1; i < alphaStride; i++ {
+			alpha[i] += alpha[i-1]
+		}
+
+		for i := alphaStride; i < len(alpha); i += alphaStride {
+			addAboveGeneric(alpha[i:i+alphaStride], alpha[i-alphaStride:i])
+		}
+	case 3: // Gradient filter.
+		// The first row is equivalent to the horizontal filter.
+		for i := 1; i < alphaStride; i++ {
+			alpha[i] += alpha[i-1]
+		}
+
+		for i := alphaStride; i < len(alpha); i += alphaStride {
+			// The first column is equivalent to the vertical filter.
+			alpha[i] += alpha[i-alphaStride]
+
+			// The interior is predicted on the three top/left pixels.
+			for j := 1; j < alphaStride; j++ {
+				c := int(alpha[i+j-alphaStride-1])
+				b := int(alpha[i+j-alphaStride])
+				a := int(alpha[i+j-1])
+				x := a + b - c
+				if x < 0 {
+					x = 0
+				} else if x > 255 {
+					x = 255
+				}
+				alpha[i+j] += uint8(x)
+			}
+		}
+	}
+}
+
+// decode reads the RIFF list one chunk at a time. Unknown chunks and
+// padding are skipped without allocating the length supplied by the file.
+func decode(r io.Reader, configOnly bool, a mem.Allocator) (image.Image, image.Config) cant Format {
+	var buf [12]byte
+	_ = try io.ReadFull(r, buf[:])
+	le := binary.LittleEndian
+	left := int64(le.Uint32(buf[4:])) - 4
+	if fourCC(buf[:4]) != [4]byte{'R', 'I', 'F', 'F'} || fourCC(buf[8:]) != [4]byte{'W', 'E', 'B', 'P'} {
+		fail Format("webp: invalid RIFF header")
+	}
+	arena := mem.NewArena(4096, a)
+	if arena == nil {
+		panic("webp: no memory for decoder")
+	}
+	defer arena.Destroy()
+	scratch := arena.Allocator()
+	var alpha []byte
+	var w, h int
+	var extended, wantAlpha bool
+	for left >= 8 {
+		_ = try io.ReadFull(r, buf[:8])
+		n := int64(le.Uint32(buf[4:]))
+		left -= 8 + n
+		if left < 0 {
+			fail Format("webp: chunk exceeds RIFF list")
+		}
+		chunk := io.LimitedReader{R: r, N: n}
+		switch fourCC(buf[:4]) {
+		case [4]byte{'V', 'P', '8', 'X'}:
+			if extended || n != 10 {
+				fail Format("webp: invalid extended header")
+			}
+			extended = true
+			_ = try io.ReadFull(&chunk, buf[:10])
+			wantAlpha = buf[0]&16 != 0
+			w = 1 + int(le.Uint32(buf[4:])&0xffffff)
+			h = 1 + int(le.Uint32(buf[6:])>>8)
+			if int64(w)*int64(h) > 1<<31-1 {
+				fail Format("webp: invalid canvas size")
+			}
+			if configOnly {
+				c := image.Config{Width: w, Height: h, ColorModel: color.YCbCrModel}
+				if wantAlpha {
+					c.ColorModel = color.NYCbCrAModel
+				}
+				return nil, c
+			}
+		case [4]byte{'A', 'L', 'P', 'H'}:
+			if !wantAlpha {
+				fail Format("webp: unexpected alpha chunk")
+			}
+			wantAlpha = false
+			alpha = try readAlpha(&chunk, w, h, scratch)
+		case [4]byte{'V', 'P', '8', 'L'}:
+			if alpha != nil {
+				fail Format("webp: separate alpha with VP8L")
+			}
+			_ = try io.ReadFull(&chunk, buf[:5])
+			bits := le.Uint32(buf[1:])
+			width, height := 1+int(bits&0x3fff), 1+int((bits>>14)&0x3fff)
+			if buf[0] != 0x2f || bits>>29 != 0 || extended && (w != width || h != height) {
+				fail Format("webp: invalid VP8L header")
+			}
+			if configOnly {
+				return nil, image.Config{Width: width, Height: height, ColorModel: color.NRGBAModel}
+			}
+			pix := try lossless(&chunk, width, height, scratch)
+			m := image.NewNRGBA(image.Rect(0, 0, width, height), a)
+			copy(m.Pix, pix)
+			return m, image.Config{}
+		case [4]byte{'V', 'P', '8', ' '}:
+			if wantAlpha || n > 1<<31-1 {
+				fail Format("webp: invalid VP8 chunk")
+			}
+			d := new(vp8Decoder, scratch)
+			defer d.r.release()
+			d.scratchAlloc = scratch
+			d.r = limitReader{r: &chunk, n: int(n)}
+			fh, status := d.decodeFrameHeader()
+			try check(status, d.r.readErr)
+			if !fh.KeyFrame || fh.Width == 0 || fh.Height == 0 || extended && (fh.Width != w || fh.Height != h) {
+				fail Format("webp: invalid VP8 frame")
+			}
+			if configOnly {
+				return nil, image.Config{Width: fh.Width, Height: fh.Height, ColorModel: color.YCbCrModel}
+			}
+			status = d.parseOtherHeaders()
+			try check(status, d.r.readErr)
+			padded := image.Rect(0, 0, 16*d.mbw, 16*d.mbh)
+			var result image.Image
+			if alpha == nil {
+				d.img = image.NewYCbCr(padded, image.YCbCrSubsampleRatio420, a)
+				result = d.img
+			} else {
+				m := image.NewNYCbCrA(padded, image.YCbCrSubsampleRatio420, a)
+				for y := 0; y < h; y++ {
+					copy(m.A[y*m.AStride:], alpha[y*w:(y+1)*w])
+				}
+				d.img = &m.YCbCr
+				result = m
+			}
+			d.img.Rect = image.Rect(0, 0, fh.Width, fh.Height)
+			status = d.reconstructFrame()
+			if status != success {
+				result.(interface{ Free() }).Free()
+				try check(status, nil)
+			}
+			return result, image.Config{}
+		}
+		skip := chunk.N + (n & 1)
+		left -= n & 1
+		if left < 0 {
+			fail Format("webp: missing chunk padding")
+		}
+		if skip > 0 {
+			_ = try io.CopyN(io.Discard, r, skip)
+		}
+	}
+	fail Format("webp: missing image chunk")
+}
+
+// Decode reads a WebP still image. Allocates the image and its planes with
+// a. Release the result with its concrete Free method.
+//
+// vet:result 1 own
+func Decode(r io.Reader, a mem.Allocator = context.allocator) image.Image cant {
+	img, _ := try decode(r, false, a)
+	return img
+}
+
+// DecodeConfig reads dimensions and the color model. Allocates only
+// temporary storage. The returned configuration owns no memory.
+func DecodeConfig(r io.Reader, a mem.Allocator = context.allocator) image.Config cant {
+	_, cfg := try decode(r, true, a)
+	return cfg
+}
+
+func (d *decoder) release()     { free(d.readErr) }
+func (r *limitReader) release() { free(r.readErr) }
+func fourCC(b []byte) [4]byte   { return [4]byte{b[0], b[1], b[2], b[3]} }

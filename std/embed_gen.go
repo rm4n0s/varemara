@@ -111,6 +111,7 @@ import "embed"
 //go:embed image/internal/imageutil/imageutil.vare image/internal/imageutil/impl.vare image/internal/imageutil/impl_simd.vare
 //go:embed image/jpeg/dct.vare image/jpeg/dct_simd.vare image/jpeg/huffman.vare image/jpeg/reader.vare image/jpeg/reader_simd.vare image/jpeg/scan.vare image/jpeg/scan_simd.vare image/jpeg/writer.vare image/jpeg/writer_simd.vare
 //go:embed image/png/filters.vare image/png/paeth.vare image/png/reader.vare image/png/rows.vare image/png/writer.vare
+//go:embed image/webp/decode.vare image/webp/simd.vare image/webp/vp8_decode.vare image/webp/vp8_filter.vare image/webp/vp8_idct.vare image/webp/vp8_partition.vare image/webp/vp8_pred.vare image/webp/vp8_predfunc.vare image/webp/vp8_quant.vare image/webp/vp8_reconstruct.vare image/webp/vp8_token.vare image/webp/vp8l_decode.vare image/webp/vp8l_huffman.vare image/webp/vp8l_transform.vare
 //go:embed internal/bytealg/ascii.vare internal/bytealg/byte.vare internal/bytealg/bytealg.vare internal/bytealg/compare.vare internal/bytealg/compare_generic.vare internal/bytealg/count.vare internal/bytealg/count_generic.vare internal/bytealg/equal_generic.vare internal/bytealg/index.vare internal/bytealg/index_generic.vare internal/bytealg/indexbyte.vare internal/bytealg/indexbyte_generic.vare internal/bytealg/lastindex.vare internal/bytealg/lastindexbyte.vare internal/bytealg/lastindexbyte_generic.vare internal/bytealg/set.vare internal/bytealg/space.vare
 //go:embed internal/byteorder/byteorder.vare
 //go:embed internal/bytescan/bytescan.vare internal/bytescan/bytescan_generic.vare

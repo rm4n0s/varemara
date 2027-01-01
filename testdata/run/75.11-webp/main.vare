@@ -1,0 +1,34 @@
+// covers: VL-0178
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"image"
+	_ "image/webp"
+)
+
+func main() {
+	// A 1x1 key frame, the same frame with compressed alpha, and a
+	// constant lossless frame. Each lossless tree contains one symbol.
+	lossy := [126]byte{'R', 'I', 'F', 'F', 118, 0, 0, 0, 'W', 'E', 'B', 'P', 'V', 'P', '8', ' ', 106, 0, 0, 0, 16, 8, 0, 157, 1, 42, 1, 0, 1, 0}
+	alpha := [160]byte{'R', 'I', 'F', 'F', 152, 0, 0, 0, 'W', 'E', 'B', 'P', 'V', 'P', '8', 'X', 10, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 'A', 'L', 'P', 'H', 8, 0, 0, 0, 1, 232, 94, 65, 138, 213, 255, 0}
+	copy(alpha[46:], lossy[12:])
+	lossless := [32]byte{'R', 'I', 'F', 'F', 24, 0, 0, 0, 'W', 'E', 'B', 'P', 'V', 'P', '8', 'L', 12, 0, 0, 0, 47, 0, 0, 0, 0, 232, 94, 65, 138, 213, 255, 0}
+	for _, data := range [...][]byte{lossy[:], alpha[:], lossless[:]} {
+		reader := bytes.NewReader(data)
+		cfg, _, err := image.DecodeConfig(&reader)
+		if err != nil {
+			panic("config")
+		}
+		defer image.FreeConfig(cfg)
+		reader.Reset(data)
+		img, name, err2 := image.Decode(&reader)
+		if err2 != nil {
+			panic("decode")
+		}
+		defer img.(interface{ Free() }).Free()
+		r, g, b, a := img.(image.RGBA64Image).RGBA64At(0, 0).RGBA()
+		fmt.Println(name, cfg.Width, cfg.Height, r, g, b, a)
+	}
+}

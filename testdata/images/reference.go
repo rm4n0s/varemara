@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	_ "golang.org/x/image/bmp"
+	_ "golang.org/x/image/webp"
 	"image"
 	"image/color"
 	_ "image/gif"

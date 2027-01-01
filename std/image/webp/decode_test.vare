@@ -1,0 +1,210 @@
+// Copyright 2014 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from golang.org/x/image v0.47.0, webp/decode_test.go
+// and riff/riff_test.go.
+
+package webp
+
+import (
+	"bytes"
+	"encoding/binary"
+	"image"
+	"mem"
+	"testing"
+)
+
+// All three files describe one constant pixel. The fifth tree in each
+// lossless bitstream is unused but required by the format.
+func fixtures() ([126]byte, [160]byte, [32]byte) {
+
+	// A 1x1 key frame, the same frame with compressed alpha, and a
+	// constant lossless frame. Each lossless tree contains one symbol.
+	lossy := [126]byte{'R', 'I', 'F', 'F', 118, 0, 0, 0, 'W', 'E', 'B', 'P', 'V', 'P', '8', ' ', 106, 0, 0, 0, 16, 8, 0, 157, 1, 42, 1, 0, 1, 0}
+	alpha := [160]byte{'R', 'I', 'F', 'F', 152, 0, 0, 0, 'W', 'E', 'B', 'P', 'V', 'P', '8', 'X', 10, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 'A', 'L', 'P', 'H', 8, 0, 0, 0, 1, 232, 94, 65, 138, 213, 255, 0}
+	copy(alpha[46:], lossy[12:])
+	lossless := [32]byte{'R', 'I', 'F', 'F', 24, 0, 0, 0, 'W', 'E', 'B', 'P', 'V', 'P', '8', 'L', 12, 0, 0, 0, 47, 0, 0, 0, 0, 232, 94, 65, 138, 213, 255, 0}
+
+	return lossy, alpha, lossless
+}
+
+// covers: VL-0178
+func TestDecode(t *testing.T) {
+	v, a, l := fixtures()
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	for _, tc := range [...]struct {
+		data                      []byte
+		red, green, blue, opacity uint32
+	}{{v[:], 32896, 32896, 32896, 65535}, {a[:], 15867, 15867, 15867, 31611}, {l[:], 8224, 31611, 22616, 65535}} {
+		for n := 0; n <= len(tc.data); n++ {
+			r := bytes.NewReader(tc.data[:n])
+			cfg, e := DecodeConfig(&r, tr)
+			if e == nil {
+				if cfg.Width != 1 || cfg.Height != 1 {
+					t.Fatal("size")
+				}
+				image.FreeConfig(cfg, tr)
+			} else if n == len(tc.data) {
+				t.Fatal(e)
+			}
+			r.Reset(tc.data[:n])
+			img, err := Decode(&r, tr)
+			if err == nil {
+				red, green, blue, opacity := img.(image.RGBA64Image).RGBA64At(0, 0).RGBA()
+				img.(interface{ Free() }).Free()
+				if n != len(tc.data) || red != tc.red || green != tc.green || blue != tc.blue || opacity != tc.opacity {
+					t.Fatalf("bad pixel or length %d/%d", n, len(tc.data))
+				}
+			} else if n == len(tc.data) {
+				t.Fatal(err)
+			}
+			r.Reset(tc.data[:n])
+			registered, name, regErr := image.Decode(&r, tr)
+			if regErr == nil {
+				registered.(interface{ Free() }).Free()
+				if name != "webp" || n != len(tc.data) {
+					t.Fatal("registered decoder accepted a truncated file")
+				}
+			} else if n == len(tc.data) {
+				t.Fatal(regErr)
+			}
+			r.Reset(tc.data[:n])
+			config, format, configErr := image.DecodeConfig(&r, tr)
+			if configErr == nil {
+				image.FreeConfig(config, tr)
+				if format != "webp" || e != nil || config.Width != 1 || config.Height != 1 {
+					t.Fatal("registered config")
+				}
+			} else if e == nil {
+				t.Fatal(configErr)
+			}
+			if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+				t.Fatalf("cleanup %d/%d", n, len(tc.data))
+			}
+		}
+	}
+}
+
+func TestShortChunks(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	for _, m := range [...]uint32{0, 8, 15, 200, 300} {
+		for _, n := range [...]int{0, 1, 2, 7} {
+			b := [27]byte{'R', 'I', 'F', 'F', 0, 1, 0, 0, 'W', 'E', 'B', 'P', 'a', 'b', 'c', 'd'}
+			binary.LittleEndian.PutUint32(b[16:], m)
+			r := bytes.NewReader(b[:20+n])
+			if _, err := Decode(&r, tr); err == nil || m == 300 && !err.HasRoute(Decode->decode.Format) {
+				t.Fatalf("chunk %d %d", m, n)
+			}
+			if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+				t.Fatal("short chunk cleanup")
+			}
+		}
+	}
+}
+
+func TestExtended(t *testing.T) {
+	v, a, l := fixtures()
+	// An unknown odd chunk must be skipped including its pad byte.
+	var odd [60]byte
+	copy(odd[:30], a[:30])
+	odd[4], odd[20] = 52, 0
+	odd[30], odd[31], odd[32], odd[33] = 'J', 'U', 'N', 'K'
+	odd[34], odd[38], odd[39] = 1, 42, 99
+	copy(odd[40:], l[12:])
+	r := bytes.NewReader(odd[:])
+	img, format, err := image.Decode(&r)
+	if err != nil || format != "webp" {
+		t.Fatal("odd chunk")
+	}
+	img.(*image.NRGBA).Free()
+
+	// Uncompressed alpha and each supported filter.
+	for filter := range 4 {
+		var raw [154]byte
+		copy(raw[:40], a[:40])
+		raw[4], raw[34], raw[38], raw[39] = 146, 2, byte(filter<<2), 123
+		copy(raw[40:], v[12:])
+		r.Reset(raw[:])
+		m, e := Decode(&r)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if m.(*image.NYCbCrA).A[0] != 123 {
+			t.Fatal("alpha")
+		}
+		m.(*image.NYCbCrA).Free()
+	}
+	// The upstream canvas size limit is MaxInt32 pixels.
+	a[24], a[25], a[27], a[28] = 255, 255, 255, 127
+	r.Reset(a[:30])
+	if _, e := DecodeConfig(&r); e == nil || !e.HasRoute(DecodeConfig->decode.Format) {
+		t.Fatal("too large")
+	}
+	a[27]--
+	r.Reset(a[:30])
+	cfg, e := DecodeConfig(&r)
+	if e != nil || cfg.Width != 65536 || cfg.Height != 32767 {
+		t.Fatal("just below limit")
+	}
+}
+
+func TestMalformed(t *testing.T) {
+	v, a, l := fixtures()
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	// A green tree consisting solely of length symbol 256. There is
+	// no previous pixel from which the distance symbol can copy.
+	back := [36]byte{'R', 'I', 'F', 'F', 28, 0, 0, 0, 'W', 'E', 'B', 'P', 'V', 'P', '8', 'L', 16, 0, 0, 0, 47, 0, 0, 0, 0, 0, 8, 98, 125, 93, 70, 65, 138, 213, 255, 0}
+	r := bytes.NewReader(back[:])
+	if _, e := Decode(&r, tr); e == nil || !e.HasRoute(Decode->decode->lossless->check.Format) {
+		t.Fatalf("invalid back reference %v", e)
+	} else if msg, ok := e.String("msg"); !ok || msg != "vp8l: invalid LZ77 parameters" {
+		t.Fatal("wrong malformed stream")
+	}
+	// Stop inside the first tree, then at the start of the VP8 residuals.
+	l[16] = 6
+	r.Reset(l[:26])
+	if _, e := Decode(&r, tr); e == nil || !e.HasRoute(Decode->decode->lossless->check.UnexpectedEOF) {
+		t.Fatal("missing tree")
+	}
+	l[16] = 12
+	v[16] = 74
+	r.Reset(v[:94])
+	if _, e := Decode(&r, tr); e == nil || !e.HasRoute(Decode->decode->check.UnexpectedEOF) {
+		t.Fatal("missing residuals")
+	}
+	v[16] = 106
+	a[38] = 2
+	r.Reset(a[:])
+	if _, e := Decode(&r, tr); e == nil || !e.HasRoute(Decode->decode->readAlpha.Format) {
+		t.Fatal("compression")
+	}
+	a[38] = 1
+	var dup [48]byte
+	copy(dup[:], a[:30])
+	copy(dup[30:], a[12:30])
+	dup[4] = 40
+	var mismatch [144]byte
+	copy(mismatch[:30], a[:30])
+	mismatch[4], mismatch[20], mismatch[24] = 136, 0, 1
+	for _, chunk := range [...][]byte{v[12:], l[12:], dup[30:]} {
+		copy(mismatch[30:], chunk)
+		r.Reset(mismatch[:30+len(chunk)])
+		if _, e := Decode(&r, tr); e == nil || !e.HasRoute(Decode->decode.Format) {
+			t.Fatal("wrong canvas or duplicate VP8X")
+		}
+	}
+	// Oversized final partition, with a zero-length first partition.
+	v[4], v[5], v[6], v[7] = 255, 255, 255, 127
+	v[16], v[17], v[18], v[19], v[21] = 120, 86, 52, 18, 0
+	r.Reset(v[:])
+	if _, e := Decode(&r, tr); e == nil || !e.HasRoute(Decode->decode->check.Format) {
+		t.Fatal("oversized partition")
+	}
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Fatal("failure cleanup")
+	}
+}

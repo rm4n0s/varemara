@@ -2850,6 +2850,25 @@ Measured on: AMD Ryzen 9 6900HX with Radeon Graphics. Each number is the least o
 | `image/bmp.Row32` | 64 | 14.58 | 29.06 | 0.50 | 12.48 | 8.974 | 1.39 | 72.43 | 77.34 | 0.94 |
 | `image/bmp.Row32` | 1024 | 167.5 | 250.4 | 0.67 | 166.9 | 48.23 | 3.46 | 1080 | 1192 | 0.91 |
 
+### `image/webp`
+
+Step 75.11 keeps `extractAlpha` from 64 output bytes with
+`extractAlphaGeneric` on tails. The vertical filter `addAboveGeneric`
+reached only 1.01 times the scalar speed on 1024 bytes with Clang.
+`inverseSubtractGreenGeneric` reached 1.40 times on native. Both stay
+scalar. These are the measurements after avoiding empty scalar tails.
+
+Measured on: AMD Ryzen 9 6900HX with Radeon Graphics. Each number is the least of 1 runs of 200ms each. The load average was 0.61 1.00 1.39 at the start and 2.55 1.42 1.53 at the end.
+
+| function | size | gcc: ported, ns | SIMD, ns | times as fast | clang: ported, ns | SIMD, ns | times as fast | native: ported, ns | SIMD, ns | times as fast |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `image/webp.Alpha` | 64 | 25.32 | 11.23 | 2.25 | 17.23 | 7.558 | 2.28 | 155.2 | 76.77 | 2.02 |
+| `image/webp.Alpha` | 1024 | 272.2 | 102.9 | 2.65 | 222.1 | 86.24 | 2.58 | 2380 | 1194 | 1.99 |
+| `image/webp.Vertical` | 64 | 22.24 | 10.13 | 2.20 | 16.68 | 4.672 | 3.57 | 176.0 | 54.30 | 3.24 |
+| `image/webp.Vertical` | 1024 | 242.6 | 29.67 | 8.18 | 29.92 | 29.72 | 1.01 | 2719 | 838.6 | 3.24 |
+| `image/webp.Green` | 64 | 15.87 | 10.84 | 1.46 | 10.69 | 5.586 | 1.91 | 77.76 | 50.97 | 1.53 |
+| `image/webp.Green` | 1024 | 160.4 | 30.63 | 5.24 | 127.7 | 28.82 | 4.43 | 1230 | 879.1 | 1.40 |
+
 ### `image/color`
 
 - None ("Step 41.4: without a version"): `Palette.Index`, `Palette.Convert` and `Palette.Free` loop over the colors of a palette, each behind an interface; `RGBToYCbCr`, `YCbCrToRGB`, `RGBToCMYK`, `CMYKToRGB`, the methods `RGBA()` of `YCbCr`, `NYCbCrA` and `CMYK`, `ToRGBA` and the other conversions, and `sqDiff` are the arithmetic of one pixel. The rows that use their formulas have versions in `image/draw` and `image/internal/imageutil`.

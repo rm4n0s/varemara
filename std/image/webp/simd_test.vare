@@ -1,0 +1,54 @@
+package webp
+
+import (
+	"testing"
+	"unsafe"
+)
+
+func TestRows(t *testing.T) {
+	var data, want, got [257*4 + 64]byte
+	state := uint64(14685)
+	for i := range data {
+		state = state*6364136223846793005 + 1
+		data[i] = byte(state >> 56)
+	}
+	for off := range 64 {
+		for n := range 258 {
+			x, y, src := got[off:off+n], want[off:off+n], data[off:off+4*n]
+			extractAlpha(x, src)
+			extractAlphaGeneric(y, src)
+			if got != want {
+				t.Fatalf("extract n %d off %d", n, off)
+			}
+		}
+	}
+}
+
+var sink int
+
+func benchRow(b *testing.B, fast bool) {
+	for _, tc := range [...]struct {
+		name string
+		n    int
+	}{{"64", 64}, {"1024", 1024}} {
+		b.Run(tc.name, func(b *testing.B) {
+			dst := make([]byte, tc.n)
+			defer free(dst)
+			src := make([]byte, 4*tc.n)
+			defer free(src)
+			b.SetBytes(int64(tc.n))
+			b.ResetTimer()
+			for range b.N {
+				if fast {
+					extractAlpha(dst, src)
+				} else {
+					extractAlphaGeneric(dst, src)
+				}
+				unsafe.Store(&sink, int(dst[0]))
+			}
+		})
+	}
+}
+
+func BenchmarkAlpha(b *testing.B)        { benchRow(b, true) }
+func BenchmarkAlphaGeneric(b *testing.B) { benchRow(b, false) }

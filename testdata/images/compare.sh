@@ -26,4 +26,5 @@ compare_format() {
 }
 
 compare_format bmp reference/x-image/testdata/*.bmp
+compare_format webp reference/x-image/testdata/*.webp
 finish

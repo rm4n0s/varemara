@@ -1,0 +1,33 @@
+package webp
+
+import "simd"
+
+func extractAlpha(dst, pix []byte) {
+	if len(dst) >= 64 && simd.Enabled() {
+		for len(dst) >= 16 {
+			v0 := simd.LoadU8x16(pix).AsU32x4() >> 8
+			v1 := simd.LoadU8x16(pix[16:]).AsU32x4() >> 8
+			v2 := simd.LoadU8x16(pix[32:]).AsU32x4() >> 8
+			v3 := simd.LoadU8x16(pix[48:]).AsU32x4() >> 8
+			v0.Narrow(v1).Narrow(v2.Narrow(v3)).Store(dst)
+			dst = dst[16:]
+			pix = pix[64:]
+		}
+	}
+	if len(dst) == 0 {
+		return
+	}
+	extractAlphaGeneric(dst, pix)
+}
+
+func extractAlphaGeneric(dst, pix []byte) {
+	for i := range dst {
+		dst[i] = pix[4*i+1]
+	}
+}
+
+func addAboveGeneric(dst, above []byte) {
+	for i := range dst {
+		dst[i] += above[i]
+	}
+}
