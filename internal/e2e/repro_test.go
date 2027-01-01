@@ -80,14 +80,21 @@ func reproPrograms(t *testing.T, arch string, places []place) map[string][]strin
 	if len(dirs) != 30 {
 		t.Fatalf("programs.txt has %d programs, want 30", len(dirs))
 	}
+	kernelExamples := map[string]bool{}
 	examples, err := os.ReadDir(examplesDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, e := range examples {
 		dir := filepath.Join(examplesDir, e.Name())
-		if _, err := os.Stat(filepath.Join(dir, "run.sh")); e.IsDir() && !testutil.IsPage(dir) && (err == nil || testutil.IsProgram(t, dir)) {
-			dirs["example-"+e.Name()] = dir
+		if !e.IsDir() || testutil.IsPage(dir) {
+			continue
+		}
+		isProgram, isFreestanding := exampleKind(t, dir)
+		if isProgram || isFreestanding {
+			name := "example-" + e.Name()
+			dirs[name] = dir
+			kernelExamples[name] = isFreestanding
 		}
 	}
 	freestanding := []string{"-target", "freestanding/amd64"}
@@ -101,7 +108,7 @@ func reproPrograms(t *testing.T, arch string, places []place) map[string][]strin
 	flags := map[string][]string{"modules": nil}
 	for name, dir := range dirs {
 		flags[name] = testutil.ReadFlags(t, dir)
-		if _, err := os.Stat(filepath.Join(dir, "run.sh")); err == nil { // an example without an operating system
+		if kernelExamples[name] {
 			flags[name] = append(flags[name], freestanding...)
 		}
 	}

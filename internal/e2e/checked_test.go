@@ -36,15 +36,10 @@ func TestCheckedFile(t *testing.T) {
 			if slices.Contains(dirs, dir) || !testutil.NativeFor(dir) || testutil.IsPage(dir) {
 				continue
 			}
-			// A hosted example may also have a script. The kernel
-			// examples declare their freestanding layout in linker.ld.
-			if testutil.IsProgram(t, dir) {
+			isProgram, isFreestanding := exampleKind(t, dir)
+			if isProgram || isFreestanding {
 				dirs = append(dirs, dir)
-			} else if _, err := os.Stat(filepath.Join(dir, "linker.ld")); err == nil {
-				dirs = append(dirs, dir)
-				freestanding[dir] = true
-			} else if !os.IsNotExist(err) {
-				t.Fatal(err)
+				freestanding[dir] = isFreestanding
 			}
 		}
 	}
@@ -98,4 +93,17 @@ func TestCheckedFile(t *testing.T) {
 			}
 		})
 	}
+}
+
+// exampleKind selects examples with a hosted main or a freestanding linker layout.
+func exampleKind(t *testing.T, dir string) (program, freestanding bool) {
+	t.Helper()
+	if testutil.IsProgram(t, dir) {
+		return true, false
+	}
+	_, err := os.Stat(filepath.Join(dir, "linker.ld"))
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return false, err == nil
 }

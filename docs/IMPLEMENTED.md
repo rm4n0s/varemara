@@ -9061,3 +9061,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 13 quick checks passed. Affected preview selected 1,031 checks. Stopped the run on 6ce25b8ae after 11 completed checks following two harness failures. The new candidate requires a fresh run.
 - **Proof:** No separate proof required. Original harness log 82e3f971288542539be5cca716e7afb6 retained.
 - **Deviations and follow-ups:** The checked-build test builds the examples and validates the lowered form. It does not execute them.
+
+## 0.25.0-alpha.8 — Keep desktop examples hosted in reproducibility tests
+
+- **Date:** 2027-01-02
+- **Branch:** fix/m74-repro-example-target
+- **Summary:** Share the hosted and freestanding example selection with the checked-build test. The previous qualification run used freestanding flags for dynlib.
+- **Main files:** internal/e2e/checked_test.go, internal/e2e/repro_test.go, version commands and release notes.
+- **Checks:** All 13 quick checks passed. Native, GCC and Clang reproducibility tests passed for dynlib, kernel and safety across both build directories. Checked builds passed for all three examples. Affected preview selected 1,031 checks.
+- **Proof:** No separate proof required.
+- **Deviations and follow-ups:** Fresh release qualification remains pending.
