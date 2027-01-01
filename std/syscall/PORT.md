@@ -6,7 +6,19 @@ Ported from Go 1.27.3 under the BSD 3-Clause licence in
 TestMmap comes from `mmap_unix_test.go`. The runtime supplies the constants
 for each target and the system call or C wrapper.
 
+The control message functions and record alignment come from
+`sockcmsg_unix.go` and `sockcmsg_unix_other.go`. TestUnixRightsRoundtrip
+comes from `syscall_unix_test.go`.
+
 ## Changed
+
+UnixRights and ParseUnixRights use signed 32-bit descriptor slots. Linux
+and Android align records to eight bytes, Apple systems to four.
+NextControl borrows one record without allocating, including when the final
+padding is missing. ParseSocketControlMessage rejects a short header or
+invalid length with InvalidControl. ParseUnixRights rejects other record
+types or a partial descriptor with InvalidRights. Both return NoMemory
+on allocation failure. These operations only transform data.
 
 Linux, Android, macOS and iOS supply Mmap and Munmap. No Unix mapping
 interface is exposed on Windows, WebAssembly or freestanding systems.
@@ -20,6 +32,12 @@ For anonymous memory add MAP_ANON, pass fd -1 and offset zero. The supported
 subset excludes executable and fixed-address mappings.
 
 ## Memory
+
+Free the UnixRights bytes with the current allocator or pass an allocator
+first to UnixRightsIn. Free each parser result with its final allocator.
+A record's Data borrows the input. The parsers neither acquire nor release
+descriptors. The sender retains ownership. On receipt use net's
+UnixConn.ReadUnixRights for automatic cleanup of rejected transfers.
 
 Mmap takes a final allocator for one registration. The system owns the pages.
 The caller owns the obligation to unmap the original slice exactly once after
@@ -47,7 +65,9 @@ or unknown view with InvalidMapping. A failed unmap leaves the mapping live.
 ## SIMD
 
 Mapping and unmapping change page tables. The registry walks pointers to
-live records. There is no loop over bytes or numbers.
+live records. Control records have varying lengths. The numeric loops
+`putRights` and `getRights` narrow and widen four descriptors at once
+from 64 payload bytes on, using Varemara vectors. See docs/SIMD.md.
 
 ## Left out
 
@@ -129,10 +149,9 @@ These operations and modes go beyond data mappings and whole-region release.
 
 ### Socket control data
 
-Control messages and rights transfer follow in step 74.5.
+Credential passing is separate from descriptor transfer.
 
-`CmsgLen`, `CmsgSpace`, `Cmsghdr`, `ParseSocketControlMessage`, `ParseUnixCredentials`,
-`ParseUnixRights`, `SocketControlMessage`, `Ucred`, `UnixCredentials`, `UnixRights`
+`ParseUnixCredentials`, `Ucred`, `UnixCredentials`
 
 ### Network interfaces and constants
 
@@ -262,16 +281,16 @@ Use net for sockets and addresses. Other protocol and device constants have no p
 `RT_CLASS_LOCAL`, `RT_CLASS_MAIN`, `RT_CLASS_MAX`, `RT_CLASS_UNSPEC`, `RT_SCOPE_HOST`,
 `RT_SCOPE_LINK`, `RT_SCOPE_NOWHERE`, `RT_SCOPE_SITE`, `RT_SCOPE_UNIVERSE`, `RT_TABLE_COMPAT`,
 `RT_TABLE_DEFAULT`, `RT_TABLE_LOCAL`, `RT_TABLE_MAIN`, `RT_TABLE_MAX`, `RT_TABLE_UNSPEC`,
-`Recvfrom`, `Recvmsg`, `SCM_CREDENTIALS`, `SCM_RIGHTS`, `SCM_TIMESTAMP`, `SCM_TIMESTAMPING`,
+`Recvfrom`, `Recvmsg`, `SCM_CREDENTIALS`, `SCM_TIMESTAMP`, `SCM_TIMESTAMPING`,
 `SCM_TIMESTAMPNS`, `SOCK_CLOEXEC`, `SOCK_DCCP`, `SOCK_DGRAM`, `SOCK_NONBLOCK`, `SOCK_PACKET`,
 `SOCK_RAW`, `SOCK_RDM`, `SOCK_SEQPACKET`, `SOCK_STREAM`, `SOL_AAL`, `SOL_ATM`, `SOL_DECNET`,
-`SOL_ICMPV6`, `SOL_IP`, `SOL_IPV6`, `SOL_IRDA`, `SOL_PACKET`, `SOL_RAW`, `SOL_SOCKET`,
-`SOL_TCP`, `SOL_X25`, `SOMAXCONN`, `SO_ACCEPTCONN`, `SO_ATTACH_FILTER`, `SO_BINDTODEVICE`,
-`SO_BROADCAST`, `SO_BSDCOMPAT`, `SO_DEBUG`, `SO_DETACH_FILTER`, `SO_DOMAIN`, `SO_DONTROUTE`,
-`SO_ERROR`, `SO_KEEPALIVE`, `SO_LINGER`, `SO_MARK`, `SO_NO_CHECK`, `SO_OOBINLINE`,
-`SO_PASSCRED`, `SO_PASSSEC`, `SO_PEERCRED`, `SO_PEERNAME`, `SO_PEERSEC`, `SO_PRIORITY`,
-`SO_PROTOCOL`, `SO_RCVBUF`, `SO_RCVBUFFORCE`, `SO_RCVLOWAT`, `SO_RCVTIMEO`, `SO_REUSEADDR`,
-`SO_RXQ_OVFL`, `SO_SECURITY_AUTHENTICATION`, `SO_SECURITY_ENCRYPTION_NETWORK`,
+`SOL_ICMPV6`, `SOL_IP`, `SOL_IPV6`, `SOL_IRDA`, `SOL_PACKET`, `SOL_RAW`, `SOL_TCP`, `SOL_X25`,
+`SOMAXCONN`, `SO_ACCEPTCONN`, `SO_ATTACH_FILTER`, `SO_BINDTODEVICE`, `SO_BROADCAST`,
+`SO_BSDCOMPAT`, `SO_DEBUG`, `SO_DETACH_FILTER`, `SO_DOMAIN`, `SO_DONTROUTE`, `SO_ERROR`,
+`SO_KEEPALIVE`, `SO_LINGER`, `SO_MARK`, `SO_NO_CHECK`, `SO_OOBINLINE`, `SO_PASSCRED`,
+`SO_PASSSEC`, `SO_PEERCRED`, `SO_PEERNAME`, `SO_PEERSEC`, `SO_PRIORITY`, `SO_PROTOCOL`,
+`SO_RCVBUF`, `SO_RCVBUFFORCE`, `SO_RCVLOWAT`, `SO_RCVTIMEO`, `SO_REUSEADDR`, `SO_RXQ_OVFL`,
+`SO_SECURITY_AUTHENTICATION`, `SO_SECURITY_ENCRYPTION_NETWORK`,
 `SO_SECURITY_ENCRYPTION_TRANSPORT`, `SO_SNDBUF`, `SO_SNDBUFFORCE`, `SO_SNDLOWAT`,
 `SO_SNDTIMEO`, `SO_TIMESTAMP`, `SO_TIMESTAMPING`, `SO_TIMESTAMPNS`, `SO_TYPE`, `Sendfile`,
 `Sendmsg`, `SendmsgN`, `Sendto`, `SetsockoptByte`, `SetsockoptICMPv6Filter`,
@@ -452,12 +471,12 @@ Use os, os/exec, net and time for higher-level operations. Direct process contro
 `SetLsfPromisc`, `SetNonblock`, `Setdomainname`, `Setegid`, `Setenv`, `Seteuid`, `Setfsgid`,
 `Setfsuid`, `Setgid`, `Setgroups`, `Sethostname`, `Setpgid`, `Setpriority`, `Setregid`,
 `Setresgid`, `Setresuid`, `Setreuid`, `Setrlimit`, `Setsid`, `Settimeofday`, `Setuid`,
-`Setxattr`, `SizeofCmsghdr`, `SizeofICMPv6Filter`, `SizeofIPMreq`, `SizeofIPMreqn`,
-`SizeofIPv6MTUInfo`, `SizeofIPv6Mreq`, `SizeofIfAddrmsg`, `SizeofIfInfomsg`,
-`SizeofInet4Pktinfo`, `SizeofInet6Pktinfo`, `SizeofInotifyEvent`, `SizeofLinger`,
-`SizeofMsghdr`, `SizeofNlAttr`, `SizeofNlMsgerr`, `SizeofNlMsghdr`, `SizeofRtAttr`,
-`SizeofRtGenmsg`, `SizeofRtMsg`, `SizeofRtNexthop`, `SizeofSockFilter`, `SizeofSockFprog`,
-`SizeofSockaddrAny`, `SizeofSockaddrInet4`, `SizeofSockaddrInet6`, `SizeofSockaddrLinklayer`,
+`Setxattr`, `SizeofICMPv6Filter`, `SizeofIPMreq`, `SizeofIPMreqn`, `SizeofIPv6MTUInfo`,
+`SizeofIPv6Mreq`, `SizeofIfAddrmsg`, `SizeofIfInfomsg`, `SizeofInet4Pktinfo`,
+`SizeofInet6Pktinfo`, `SizeofInotifyEvent`, `SizeofLinger`, `SizeofMsghdr`, `SizeofNlAttr`,
+`SizeofNlMsgerr`, `SizeofNlMsghdr`, `SizeofRtAttr`, `SizeofRtGenmsg`, `SizeofRtMsg`,
+`SizeofRtNexthop`, `SizeofSockFilter`, `SizeofSockFprog`, `SizeofSockaddrAny`,
+`SizeofSockaddrInet4`, `SizeofSockaddrInet6`, `SizeofSockaddrLinklayer`,
 `SizeofSockaddrNetlink`, `SizeofSockaddrUnix`, `SizeofTCPInfo`, `SizeofUcred`,
 `SlicePtrFromStrings`, `SockFilter`, `SockFprog`, `Splice`, `StartProcess`, `Stat`, `Stat_t`,
 `Statfs`, `Statfs_t`, `Stderr`, `Stdin`, `Stdout`, `StringBytePtr`, `StringByteSlice`,

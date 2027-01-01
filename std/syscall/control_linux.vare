@@ -1,0 +1,3 @@
+package syscall
+
+type controlLen = uint64

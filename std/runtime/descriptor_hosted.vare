@@ -1,0 +1,7 @@
+//vare:build unix
+package runtime
+
+// DescriptorFlags reads the descriptor flags (including FD_CLOEXEC).
+func DescriptorFlags(fd int) (flags, errno int) {
+	return osFcntl(int32(fd), F_GETFD, 0)
+}

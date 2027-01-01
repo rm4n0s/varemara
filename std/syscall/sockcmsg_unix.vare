@@ -1,0 +1,160 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/syscall/sockcmsg_unix.go,
+// src/syscall/sockcmsg_unix_other.go.
+
+//vare:build unix
+package syscall
+
+import (
+	"encoding/binary"
+	"mem"
+	"runtime"
+	"simd"
+	"unsafe"
+)
+
+// Cmsghdr is the native header of one ancillary record.
+type Cmsghdr struct {
+	Len         controlLen
+	Level, Type int32
+}
+
+// Constants for a record containing Unix file descriptors.
+const (
+	SizeofCmsghdr = int(unsafe.Sizeof(Cmsghdr{}))
+	SOL_SOCKET    = runtime.SOL_SOCKET
+	SCM_RIGHTS    = runtime.SCM_RIGHTS
+)
+
+// SetLen sets the record length, excluding trailing padding.
+func (h *Cmsghdr) SetLen(n int) { h.Len = controlLen(n) }
+
+func cmsgAlignOf(n int) int {
+	const mask = int(unsafe.Sizeof(controlLen(0))) - 1
+	return (n + mask) &^ mask
+}
+
+// CmsgLen returns the header length plus the size of the data.
+func CmsgLen(datalen int) int { return cmsgAlignOf(SizeofCmsghdr) + datalen }
+
+// CmsgSpace includes the padding before the next record.
+func CmsgSpace(datalen int) int { return CmsgLen(cmsgAlignOf(datalen)) }
+
+// SocketControlMessage holds a header copy and borrows the payload bytes.
+type SocketControlMessage struct {
+	Header Cmsghdr
+	Data   []byte
+}
+
+// NextControl returns the first record and remaining bytes without allocating.
+// It accepts missing final padding. A short header or invalid length returns
+// false. The caller retains ownership of the buffer and any descriptors.
+func NextControl(b []byte) (SocketControlMessage, []byte, bool) {
+	var h Cmsghdr
+	if len(b) < CmsgLen(0) {
+		return SocketControlMessage{}, nil, false
+	}
+	mem.Copy(unsafe.Pointer(&h), unsafe.Pointer(&b[0]), uintptr(SizeofCmsghdr))
+	if uint64(h.Len) < uint64(CmsgLen(0)) || uint64(h.Len) > uint64(len(b)) {
+		return SocketControlMessage{}, nil, false
+	}
+	n := int(h.Len)
+	next := min(cmsgAlignOf(n), len(b))
+	return SocketControlMessage{h, b[CmsgLen(0):n:n]}, b[next:], true
+}
+
+// ParseSocketControlMessage parses consecutive, aligned control records.
+// Allocates: free the result with a. Data borrows b. Parsing never closes files.
+func ParseSocketControlMessage(b []byte, a mem.Allocator = context.allocator) []SocketControlMessage cant InvalidControl, NoMemory {
+	count := 0
+	for rest := b; len(rest) > 0; count++ {
+		_, tail, ok := NextControl(rest)
+		if !ok {
+			fail InvalidControl("invalid control message length")
+		}
+		rest = tail
+	}
+	if count == 0 {
+		return nil
+	}
+	msgs, ok := make([]SocketControlMessage, count, a)
+	if !ok {
+		fail NoMemory("no memory for control messages")
+	}
+	for i := range msgs {
+		msgs[i], b, _ = NextControl(b)
+	}
+	return msgs
+}
+
+// UnixRights encodes borrowed descriptors for WriteMsgUnix.
+// Allocates: free the returned bytes with context.allocator.
+func UnixRights(fds ...int) []byte { return UnixRightsIn(context.allocator, fds...) }
+
+// UnixRightsIn is UnixRights with an explicit allocator.
+// Allocates: free the returned bytes with a.
+func UnixRightsIn(a mem.Allocator, fds ...int) []byte {
+	size := 4 * len(fds)
+	b := make([]byte, CmsgSpace(size), a)
+	h := Cmsghdr{Level: SOL_SOCKET, Type: SCM_RIGHTS}
+	h.SetLen(CmsgLen(size))
+	mem.Copy(unsafe.Pointer(&b[0]), unsafe.Pointer(&h), uintptr(SizeofCmsghdr))
+	putRights(b[CmsgLen(0):], fds)
+	return b
+}
+
+// ParseUnixRights decodes a rights record without acquiring or closing files.
+// Allocates: free the returned slice with a.
+func ParseUnixRights(m *SocketControlMessage, a mem.Allocator = context.allocator) []int cant InvalidRights, NoMemory {
+	if m == nil || m.Header.Level != SOL_SOCKET || m.Header.Type != SCM_RIGHTS || len(m.Data)%4 != 0 {
+		fail InvalidRights("invalid Unix rights")
+	}
+	if len(m.Data) == 0 {
+		return nil
+	}
+	fds, ok := make([]int, len(m.Data)/4, a)
+	if !ok {
+		fail NoMemory("no memory for descriptors")
+	}
+	getRights(fds, m.Data)
+	return fds
+}
+
+func putRightsGeneric(b []byte, fds []int) {
+	for i, fd := range fds {
+		binary.LittleEndian.PutUint32(b[i*4:], uint32(fd))
+	}
+}
+
+func getRightsGeneric(fds []int, b []byte) {
+	for i := range fds {
+		fds[i] = int(int32(binary.LittleEndian.Uint32(b[i*4:])))
+	}
+}
+
+func putRights(b []byte, fds []int) {
+	i := 0
+	if len(fds) >= 16 && simd.Enabled() {
+		for ; i+4 <= len(fds); i += 4 {
+			lo := simd.I64x2{int64(fds[i]), int64(fds[i+1])}
+			hi := simd.I64x2{int64(fds[i+2]), int64(fds[i+3])}
+			lo.Narrow(hi).AsU8x16().Store(b[i*4:])
+		}
+	}
+	putRightsGeneric(b[i*4:], fds[i:])
+}
+
+func getRights(fds []int, b []byte) {
+	i := 0
+	if len(fds) >= 16 && simd.Enabled() {
+		for ; i+4 <= len(fds); i += 4 {
+			v := simd.LoadU8x16(b[i*4:]).AsI32x4()
+			lo, hi := v.WidenLo(), v.WidenHi()
+			fds[i], fds[i+1], fds[i+2], fds[i+3] = int(lo[0]), int(lo[1]), int(hi[0]), int(hi[1])
+		}
+	}
+	getRightsGeneric(fds[i:], b[i*4:])
+}

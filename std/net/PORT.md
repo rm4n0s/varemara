@@ -6,6 +6,16 @@ The package is the network: addresses and their texts, connections over TCP, UDP
 
 ## Changed
 
+On Unix, ReadMsgUnix hands all received descriptors to the caller, even on
+truncation. UnixConn.ReadUnixRights receives one rights-only message, checks
+the limit and close-on-exec flags, and closes all received descriptors on a
+rejected transfer. InvalidRights covers bad limits, truncation, missing or
+unusable descriptors and other records. NoMemory covers both the input
+buffer and the returned slice. A close failure takes precedence after all
+closes are attempted. Free the result with its final allocator and close
+each file separately. Each descriptor needs its own system call to inspect
+the flags. No new numeric transformation is performed here.
+
 **An address is a value.** Go's `IP`, `IPMask` and `HardwareAddr` are slices of bytes, which the collector frees. Here they hold their bytes (an `IP` is 17 bytes, as an array with its length), so `IPv4`, `ParseIP`, `To4`, `To16`, `Mask`, `CIDRMask`, `ParseCIDR` and `ParseMAC` need no memory, and a `TCPAddr` with an `IP` in it belongs to nobody.
 
 | Go | Here | Why |
@@ -168,6 +178,7 @@ The functions that only call others are steps in the routes of the leaves: `Dial
 
 | Function | Calls | Why |
 |---|---|---|
+| `UnixConn.ReadUnixRights` | `runtime.DescriptorFlags` | Observes flags. ReadMsgUnix records the message. Rejected descriptors close through os.File.Close. |
 | `TCPConn.SetLinger` | `runtime.Setsockopt` | an option of a socket is state of the program: nothing goes over the network |
 | `TCPConn.SetNoDelay`, `TCPConn.SetKeepAlive`, `TCPConn.SetKeepAlivePeriod`, `TCPConn.SetKeepAliveConfig`, `TCPConn.SetReadBuffer`, `TCPConn.SetWriteBuffer`, `UDPConn.SetReadBuffer`, `UDPConn.SetWriteBuffer`, `UnixConn.SetReadBuffer`, `UnixConn.SetWriteBuffer` | none directly: `internal/netfd` | the same |
 | `TCPConn.SetDeadline`, `TCPConn.SetReadDeadline`, `TCPConn.SetWriteDeadline`, `UDPConn.SetDeadline`, `UDPConn.SetReadDeadline`, `UDPConn.SetWriteDeadline`, `UnixConn.SetDeadline`, `UnixConn.SetReadDeadline`, `UnixConn.SetWriteDeadline`, `TCPListener.SetDeadline`, `UnixListener.SetDeadline` | none directly: `internal/netfd` | a deadline is state of the program |

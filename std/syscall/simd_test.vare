@@ -1,0 +1,63 @@
+//vare:build unix
+package syscall
+
+import (
+	"testing"
+	"unsafe"
+)
+
+func TestRightsSIMD(t *testing.T) {
+	var fds, got, want [257]int
+	var packed, plain [257*4 + 64]byte
+	state := uint64(21)
+	for i := range fds {
+		state = state*6364136223846793005 + 1
+		fds[i] = int(state >> 16)
+	}
+	for n := range 258 {
+		for off := range 64 {
+			a, b := packed[off:off+4*n], plain[off:off+4*n]
+			putRights(a, fds[:n])
+			putRightsGeneric(b, fds[:n])
+			getRights(got[:n], a)
+			getRightsGeneric(want[:n], b)
+			if got != want || packed != plain {
+				t.Fatalf("length %d offset %d", n, off)
+			}
+		}
+	}
+}
+
+var sink int
+
+func rightsBench(b *testing.B, put func([]byte, []int), get func([]int, []byte)) {
+	for _, tc := range []struct {
+		name string
+		n    int
+	}{{"64", 16}, {"512", 128}} {
+		b.Run(tc.name, func(b *testing.B) {
+			fds := make([]int, tc.n)
+			defer free(fds)
+			data := make([]byte, tc.n*4)
+			defer free(data)
+			b.SetBytes(int64(len(data)))
+			b.ResetTimer()
+			if put != nil {
+				for range b.N {
+					put(data, fds)
+					unsafe.Store(&sink, int(data[0]))
+				}
+			} else {
+				for range b.N {
+					get(fds, data)
+					unsafe.Store(&sink, fds[0])
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkPutRights(b *testing.B)        { rightsBench(b, putRights, nil) }
+func BenchmarkPutRightsGeneric(b *testing.B) { rightsBench(b, putRightsGeneric, nil) }
+func BenchmarkGetRights(b *testing.B)        { rightsBench(b, nil, getRights) }
+func BenchmarkGetRightsGeneric(b *testing.B) { rightsBench(b, nil, getRightsGeneric) }

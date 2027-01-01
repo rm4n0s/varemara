@@ -1,0 +1,57 @@
+//vare:build unix
+package net
+
+import (
+	"destiny"
+	"mem"
+	"runtime"
+	"syscall"
+	"testing"
+)
+
+// covers: VR-3532
+func TestRejectRights(t *testing.T) {
+	var c UnixConn
+	if _, err := c.ReadUnixRights(0); err == nil || !err.HasRoute(UnixConn.ReadUnixRights.InvalidRights) {
+		t.Fatal(err)
+	}
+	if _, err := c.ReadUnixRights(1, nil); err == nil || !err.HasRoute(UnixConn.ReadUnixRights.NoMemory) {
+		t.Fatal(err)
+	}
+	r, w, e := runtime.Pipe()
+	if e != 0 {
+		t.Fatal(e)
+	}
+	b := syscall.UnixRights(r, w)
+	defer free(b)
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	if _, err := takeRights(b, 0, 2, nil, runtime.DescriptorFlags); err == nil || !err.HasRoute(takeRights.NoMemory) {
+		t.Fatal(err)
+	}
+	calls := 0
+	check := func(fd int) (int, int) {
+		calls++
+		if fd == w {
+			return 0, 0
+		}
+		return runtime.DescriptorFlags(fd)
+	}
+	if _, err := takeRights(b, 0, 2, tr, check); err == nil || !err.HasRoute(takeRights.InvalidRights) || calls != 2 {
+		t.Fatalf("after %d descriptors: %v", calls, err)
+	}
+	if err := closeRights(b); err != nil {
+		t.Fatal(err)
+	}
+	for _, fd := range []int{r, w} {
+		if _, e := runtime.DescriptorFlags(fd); e != runtime.EBADF {
+			t.Fatal("descriptor still open")
+		}
+	}
+	if tree.Len() != 2 || tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Fatal("cleanup")
+	}
+}

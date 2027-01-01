@@ -196,6 +196,9 @@ func (c *UnixConn) ReadFromUnix(b []byte) (n int, addr *UnixAddr) cant {
 // that were set on the message and the source address of the message, as
 // [UnixConn.ReadFromUnix] does.
 //
+// The caller owns every received descriptor, even on truncation. Use
+// ReadUnixRights on Unix to reject and clean up an incomplete transfer.
+//
 // Note that if len(b) == 0 and len(oob) > 0, this function will still read (and
 // discard) 1 byte from the connection.
 //

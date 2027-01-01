@@ -1,0 +1,124 @@
+// Received file descriptors survive the sender and rejected transfers
+// return every descriptor to the system.
+// covers: VR-3532
+package main
+
+import (
+	"fmt"
+	"mem"
+	"net"
+	"os"
+	"runtime"
+	"strings"
+	"syscall"
+)
+
+func removeDir(path string) {
+	if err := os.RemoveAll(path); err != nil {
+		panic(err.Message)
+	}
+}
+
+func closeAll(fds []int) {
+	for _, fd := range fds {
+		f := os.NewFile(uintptr(fd), "")
+		if err := f.Close(); err != nil {
+			panic(err.Message)
+		}
+	}
+}
+
+// The fixture is single threaded. Dup gives the lowest free descriptor.
+func nextFD(fd int) int {
+	n, e := runtime.Dup(fd)
+	if e != 0 || runtime.FileClose(n) != 0 {
+		panic("descriptor count")
+	}
+	return n
+}
+
+func send(c *net.UnixConn, fds ...int) cant {
+	b := syscall.UnixRights(fds...)
+	defer free(b)
+	_, n := try c.WriteMsgUnix(nil, b, nil)
+	if n != len(b) {
+		panic("short send")
+	}
+}
+
+func receive(s *net.UnixConn, count int, a mem.Allocator) cant {
+	fds := try s.ReadUnixRights(count, a)
+	defer free(fds, a)
+	defer closeAll(fds)
+	if len(fds) != count {
+		panic("wrong count")
+	}
+	for _, fd := range fds {
+		flags, e := runtime.DescriptorFlags(fd)
+		if e != 0 || flags&runtime.FD_CLOEXEC == 0 {
+			panic("inheritable")
+		}
+		view := try syscall.Mmap(fd, 0, 1, syscall.PROT_READ|syscall.PROT_WRITE, syscall.MAP_SHARED, a)
+		view[0]++
+		try syscall.Munmap(view)
+	}
+}
+
+func run(a mem.Allocator) cant {
+	dir := try os.MkdirTemp("", "rights-", a)
+	defer strings.Free(dir, a)
+	defer removeDir(dir)
+	path := strings.Concat(a, dir, "/sock")
+	defer strings.Free(path, a)
+	addr := net.UnixAddr{Name: path, Net: "unix"}
+	l := try net.ListenUnix("unix", &addr)
+	defer l.Free()
+	c := try net.DialUnix("unix", nil, &addr)
+	defer c.Free()
+	s := try l.AcceptUnix()
+	defer s.Free()
+	f := try os.CreateTemp(dir, "buf", a)
+	defer strings.Free(f.Name(), a)
+	try f.Truncate(1)
+	fd := int(f.Fd())
+	before := nextFD(fd)
+	for _, n := range []int{2, 8, 3} {
+		var all [8]int
+		for i := range all {
+			all[i] = fd
+		}
+		try send(c, all[:n]...)
+		if n == 3 {
+			failer := mem.NewFailing(1, a)
+			if _, err := s.ReadUnixRights(n, failer.Allocator()); err == nil || err.Tag.Name != "NoMemory" {
+				panic("allocation")
+			}
+		} else if _, err := s.ReadUnixRights(1, a); err == nil || err.Tag.Name != "InvalidRights" {
+			panic("limit")
+		}
+		if nextFD(fd) != before {
+			panic("leaked descriptor")
+		}
+	}
+	try send(c, fd)
+	try send(c, fd, fd, fd)
+	view := try syscall.Mmap(fd, 0, 1, syscall.PROT_READ, syscall.MAP_SHARED, a)
+	try f.Close()
+	try receive(s, 1, a)
+	try receive(s, 3, a)
+	fmt.Println("shared", view[0])
+	try syscall.Munmap(view)
+	try c.CloseWrite()
+	if _, err := s.ReadUnixRights(1, a); err == nil || err.Tag.Name != "EOF" {
+		panic("missing EOF")
+	}
+}
+
+func main() {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	if err := run(tr); err != nil {
+		panic(err.Message)
+	}
+	fmt.Println("live blocks", tr.Live(), "double frees", tr.DoubleFrees())
+}

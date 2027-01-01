@@ -108,6 +108,7 @@ const (
 // The operations of fcntl. F_SETNOSIGPIPE has a write to a pipe that nobody
 // reads fail without a signal.
 const (
+	F_GETFD         = 1
 	F_SETFD         = 2
 	F_GETFL         = 3
 	F_SETFL         = 4
@@ -285,6 +286,7 @@ const (
 	IPPROTO_IPV6 = 41
 
 	SOL_SOCKET   = 65535
+	SCM_RIGHTS   = 1
 	SO_REUSEADDR = 4
 	SO_KEEPALIVE = 8
 	SO_BROADCAST = 0x20

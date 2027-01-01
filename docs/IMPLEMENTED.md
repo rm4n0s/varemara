@@ -8764,3 +8764,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 16 Linux amd64 quick checks passed. Clang address/undefined sanitizer, native recording off, QEMU native arm64 and riscv64, profile, portcheck, harness, system names and kernel numbers passed where available. Linux cross C headers unavailable. Android arm64 built only. Apple execution pending. Windows and WebAssembly do not provide the Unix API. Affected preview selected 1,058 checks. Full validation deferred.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Question 2538 records mapping ownership and flag selection.
+
+## 74.5 Pass descriptors over Unix sockets
+
+- **Date:** 2027-01-01
+- **Branch:** feat/step-74.5-rights
+- **Summary:** Port Unix control records and rights. Validate close-on-exec and descriptor counts before returning ownership. Close rejected transfers even on allocation failure and truncation.
+- **Main files:** `std/syscall/`, `std/net/rights_unix.vare`, Unix runtime flags, library and trace tables, NOTICE, SIMD measurements and `testdata/run/74.5-rights/`.
+- **Tests:** Reproduced the missing APIs first. Ported TestUnixRightsRoundtrip from Go 1.27.3 syscall/syscall_unix_test.go. Checked malformed lengths, unaligned data, partial acceptance, peer EOF, rejected descriptor reuse, close effects and allocator balance. Read the shared view golden. Both vector loops beat the threshold from 64 bytes on all three Linux amd64 builds.
+- **Checks:** All 17 quick checks and eight focused native, GCC, Clang and Clang address/undefined sanitizer checks passed. Also passed recording off, no SIMD, QEMU native arm64 and riscv64, profile, portcheck, harness, trace and SIMD tables. Android arm64 built only. Apple profile checked, execution unavailable. Affected preview selected 1,059 checks. Full validation deferred.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Question 2539 records the boundary between borrowed parsing and owned receive.

@@ -3057,6 +3057,21 @@ The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose wor
 
 - None (step 41.1). The lexer's loops look at one rune at a time and branch on it (`lexSpace`, `lexIdentifier`, `lexFieldOrVariable`, `scanNumber` with `accept` and `acceptRun`, `lexChar`, `lexQuote`, `lexRawQuote`); `lexText`, `lexComment` and `ignore` look for a delimiter with `strings.Index` and count lines with `strings.Count`, which have their versions.
 
+### `syscall`
+
+`putRights` and `getRights` convert four descriptors at a time starting at
+64 payload bytes. Short messages use the ported loop. Step 74.5 measured
+both directions with `scripts/bench-simd.sh -benchtime 200ms std/syscall`.
+
+Measured on: AMD Ryzen 9 6900HX with Radeon Graphics. Each number is the least of 1 runs of 200ms each. The load average was 0.28 0.65 1.67 at the start and 0.39 0.67 1.66 at the end.
+
+| function | size | gcc: ported, ns | SIMD, ns | times as fast | clang: ported, ns | SIMD, ns | times as fast | native: ported, ns | SIMD, ns | times as fast |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `syscall.PutRights` | 64 | 125.3 | 23.55 | 5.32 | 114.0 | 7.365 | 15.48 | 135.1 | 57.72 | 2.34 |
+| `syscall.PutRights` | 512 | 936.7 | 50.41 | 18.58 | 880.6 | 33.55 | 26.25 | 1015 | 388.2 | 2.61 |
+| `syscall.GetRights` | 64 | 123.2 | 22.62 | 5.45 | 112.2 | 8.369 | 13.41 | 131.0 | 52.72 | 2.48 |
+| `syscall.GetRights` | 512 | 901.6 | 50.37 | 17.90 | 906.6 | 40.22 | 22.54 | 948.2 | 331.9 | 2.86 |
+
 ### `time`
 
 - `byteString` looks with `bytealg.IndexByte`.

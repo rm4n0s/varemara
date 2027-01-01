@@ -1,0 +1,94 @@
+//vare:build unix
+package net
+
+import (
+	"encoding/binary"
+	"mem"
+	"os"
+	"runtime"
+	"syscall"
+)
+
+// ReadUnixRights receives one rights-only message sent with WriteMsgUnix
+// and no payload. It discards the accompanying byte on a stream. limit must
+// be positive. On failure it closes every descriptor in the received data.
+// On success the caller owns the descriptors, all marked close-on-exec.
+// Close each with os.NewFile(uintptr(fd), "").Close() via a File variable.
+//
+// Allocates: free the returned slice with a after closing the descriptors.
+func (c *UnixConn) ReadUnixRights(limit int, a mem.Allocator = context.allocator) []int cant InvalidRights, NoMemory {
+	space := syscall.CmsgSpace(4)
+	if limit <= 0 || limit > int(^uint(0)>>1)/space {
+		fail InvalidRights("invalid descriptor limit")
+	}
+	buf, ok := make([]byte, space*limit, a)
+	if !ok {
+		fail NoMemory("no memory for ancillary data")
+	}
+	defer free(buf, a)
+	_, n, flags, _ := try c.ReadMsgUnix(nil, buf)
+	fds, err := takeRights(buf[:n], flags, limit, a, runtime.DescriptorFlags)
+	if err != nil {
+		try closeRights(buf[:n])
+		fail err
+	}
+	return fds
+}
+
+func takeRights(data []byte, flags, limit int, a mem.Allocator, inspect func(int) (int, int)) []int cant InvalidRights, NoMemory {
+	count := 0
+	valid := flags&runtime.MSG_CTRUNC == 0
+	for rest := data; valid && len(rest) > 0; {
+		m, tail, whole := syscall.NextControl(rest)
+		valid = whole && m.Header.Level == syscall.SOL_SOCKET && m.Header.Type == syscall.SCM_RIGHTS && len(m.Data)%4 == 0
+		count += len(m.Data) / 4
+		rest = tail
+	}
+	if !valid || count == 0 || count > limit {
+		fail InvalidRights("invalid or truncated descriptor transfer")
+	}
+	fds, ok := make([]int, count, a)
+	if !ok {
+		fail NoMemory("no memory for descriptors")
+	}
+	i := 0
+	for rest := data; len(rest) > 0; {
+		m, tail, _ := syscall.NextControl(rest)
+		for off := 0; off < len(m.Data); off += 4 {
+			fd := int(int32(binary.LittleEndian.Uint32(m.Data[off:])))
+			mode, e := inspect(fd)
+			if e != 0 || mode&runtime.FD_CLOEXEC == 0 {
+				free(fds, a)
+				fail InvalidRights("descriptor is not close-on-exec")
+			}
+			fds[i] = fd
+			i++
+		}
+		rest = tail
+	}
+	return fds
+}
+
+// Only scan kernel-generated records, including complete descriptors in a
+// truncated transfer. No allocation or second attempt at close on error.
+func closeRights(data []byte) cant {
+	var first error
+	for len(data) > 0 {
+		m, tail, ok := syscall.NextControl(data)
+		if !ok {
+			break
+		}
+		if m.Header.Level == syscall.SOL_SOCKET && m.Header.Type == syscall.SCM_RIGHTS {
+			for off := 0; off+4 <= len(m.Data); off += 4 {
+				f := os.NewFile(uintptr(binary.LittleEndian.Uint32(m.Data[off:])), "")
+				if err := f.Close(); err != nil && first == nil {
+					first = err
+				}
+			}
+		}
+		data = tail
+	}
+	if first != nil {
+		fail first
+	}
+}

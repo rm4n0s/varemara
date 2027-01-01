@@ -1,0 +1,99 @@
+// Copyright 2013 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/syscall/syscall_unix_test.go.
+
+//vare:build unix
+package syscall
+
+import (
+	"mem"
+	"testing"
+)
+
+// covers: VR-3532
+func TestUnixRightsRoundtrip(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	for _, tc := range [][][]int{
+		{{42}}, {{1, 2}}, {{3, 4, 5}}, {{}}, {{1, 2}, {3, 4, 5}, {}, {7}},
+	} {
+		var space [256]byte
+		b := space[1:1]
+		n := 0
+		for _, fds := range tc {
+			n = len(b) + CmsgLen(4*len(fds))
+			msg := UnixRightsIn(tr, fds...)
+			copy(space[1+len(b):], msg)
+			b = b[:len(b)+len(msg)]
+			free(msg, tr)
+		}
+		msgs, err := ParseSocketControlMessage(b[:n], tr)
+		if err != nil || len(msgs) != len(tc) {
+			t.Fatalf("messages: %v, %v", msgs, err)
+		}
+		for i, m := range msgs {
+			got, err := ParseUnixRights(&m, tr)
+			if err != nil || len(got) != len(tc[i]) {
+				t.Fatalf("rights: %v, %v", got, err)
+			}
+			for j, fd := range got {
+				if fd != tc[i][j] {
+					t.Fatalf("got %d, want %d", fd, tc[i][j])
+				}
+			}
+			free(got, tr)
+		}
+		free(msgs, tr)
+	}
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Fatal("control message allocations")
+	}
+}
+
+func TestInvalidControl(t *testing.T) {
+	b := UnixRights(42)
+	defer free(b)
+	if _, err := ParseSocketControlMessage(b, nil); err == nil || !err.HasRoute(ParseSocketControlMessage.NoMemory) {
+		t.Fatal(err)
+	}
+	m, _, ok := NextControl(b)
+	if !ok {
+		t.Fatal("missing record")
+	}
+	if _, err := ParseUnixRights(&m, nil); err == nil || !err.HasRoute(ParseUnixRights.NoMemory) {
+		t.Fatal(err)
+	}
+	for i := range 3 {
+		bad := m
+		switch i {
+		case 0:
+			bad.Header.Level = 0
+		case 1:
+			bad.Header.Type = 0
+		case 2:
+			bad.Data = bad.Data[:3]
+		}
+		if _, err := ParseUnixRights(&bad); err == nil || !err.HasRoute(ParseUnixRights.InvalidRights) {
+			t.Fatal(err)
+		}
+	}
+	for _, n := range []int{1, SizeofCmsghdr - 1, CmsgLen(3), len(b)} {
+		if n == len(b) {
+			for i := range SizeofCmsghdr {
+				b[i] = 255
+			}
+		}
+		if _, err := ParseSocketControlMessage(b[:n]); err == nil || !err.HasRoute(ParseSocketControlMessage.InvalidControl) {
+			t.Fatal(err)
+		}
+	}
+	b[0] = 1
+	for i := 1; i < SizeofCmsghdr; i++ {
+		b[i] = 0
+	}
+	if _, err := ParseSocketControlMessage(b); err == nil || !err.HasRoute(ParseSocketControlMessage.InvalidControl) {
+		t.Fatal(err)
+	}
+}

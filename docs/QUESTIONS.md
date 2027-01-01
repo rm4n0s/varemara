@@ -9473,3 +9473,9 @@ Use an unsigned simulator build of a temporary project with its own bundle ident
 **Chosen meanwhile** Keep Go's slice API. The Varemara package retains one record for each successful mapping behind a mutex. Check the original base and length and reject shortened capacity before unmapping. Allocate the record before the syscall to avoid an untracked mapping on allocation failure. Only the record uses the caller's allocator. Keep the mapping registered on a failed unmap. Limit protections to data pages and modes to private or shared, optionally anonymous.
 
 **If changed** Revisit the return type, partial unmap tests and storage lifetime if a dedicated owner replaces the slice. New modes need target-specific checks and tests.
+
+## 2539. Where does a rejected transfer release its descriptors? (2027-01-01, step 74.5)
+
+**Chosen meanwhile** Keep the raw Unix message API and Go's parsers independent. A parser cannot know if bytes are a message from the kernel or data made by a program. Only UnixConn.ReadUnixRights owns kernel-delivered descriptors while validating a transfer. Allocate enough for separate records, reject truncation or a count over the limit and inspect close-on-exec on every descriptor before returning ownership. Revisit the kernel buffer without allocating for cleanup. Keep the existing message effect and record individual file closes.
+
+**If changed** Revisit the handling of mixed payloads and control records, the failure routes and ownership tests.

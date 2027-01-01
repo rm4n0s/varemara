@@ -114,6 +114,7 @@ const (
 
 // The operations of fcntl, and of ioctl on a network interface.
 const (
+	F_GETFD         = 1
 	F_SETFD         = 2
 	F_GETFL         = 3
 	F_SETFL         = 4
@@ -273,6 +274,7 @@ const (
 	IPPROTO_IPV6 = 41
 
 	SOL_SOCKET   = 1
+	SCM_RIGHTS   = 1
 	SO_REUSEADDR = 2
 	SO_TYPE      = 3
 	SO_ERROR     = 4
