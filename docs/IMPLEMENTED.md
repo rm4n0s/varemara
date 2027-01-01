@@ -8808,3 +8808,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 18 quick checks completed on Linux amd64. TestToldLinux skipped on its native host. All ten focused native, GCC, Clang, Clang address/undefined and WebAssembly cases passed. Checked native and C, strict GCC, Windows native under Wine, portcheck, traces and harness passed. Affected preview selected 1,062 checks. Full validation deferred.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Question 2542 records the static layout. Existing lowered data, C and native writers and validator support these tables. Cache variation and independent projects follow in step 75.3.
+
+## 75.3 Verify cached, checked and exported builds
+
+- **Date:** 2027-01-01
+- **Branch:** feat/step-75.3-asset-builds
+- **Summary:** Reuse the selected snapshot for every declaration that embeds a file. Document explicit paths, ownership and cache invalidation. Exercise the editor's directive highlighting.
+- **Main files:** `internal/build/{assets,assets_test,load}.go`, editor tests, both guides and `testdata/run/75.3-assets/`.
+- **Tests:** Reproduced a changed second read after hashing. Verified native and C cache behavior, dependent tests, same-size same-mtime changes, excluded inputs, deletion, module and symlink rejection and identical native binaries across roots. No upstream cases.
+- **Checks:** All 15 quick checks passed after adding the fixture's missing requirement reference. Fixed the placement of editor test annotations and supplied the proof's validator path explicitly. Editor, script and trace tests passed. Ten focused native, GCC, Clang, Clang address/undefined and WebAssembly cases passed. Reviewed the golden. Affected preview selected 1,063 checks. Full validation deferred.
+- **Proof:** `docs/implemented-proofs/75.3-assets.txt` shows the cache decisions and matching output for every byte from checked native, checked C and the independently built C project after deleting the source tree.
+- **Deviations and follow-ups:** None. The existing checked and independent C paths already preserve static data.

@@ -34,7 +34,12 @@ func (ld *loader) selectAssets(p *Package) {
 			if d.Name != "embed" {
 				continue
 			}
-			data, problem := readAsset(files, base, d.Args)
+			dir := p.Dir
+			if base != "" && ld.stdDir != "" {
+				dir = filepath.Join(ld.stdDir, filepath.FromSlash(p.Dir))
+			}
+			key := fileKey{std: base != "" && ld.stdDir == "", name: filepath.Join(dir, d.Args)}
+			data, problem := ld.readAsset(key, files, base, d.Args)
 			if problem != "" {
 				ld.diags.Add(d.Pos(), "cannot embed %q: %s", d.Args, problem)
 				continue
@@ -42,10 +47,6 @@ func (ld *loader) selectAssets(p *Package) {
 			if base != "" && ld.stdDir == "" {
 				ld.inputs.stdFile(base+d.Args, data)
 			} else {
-				dir := p.Dir
-				if base != "" {
-					dir = filepath.Join(ld.stdDir, filepath.FromSlash(p.Dir))
-				}
 				ld.inputs.asset(dir, d.Args, data)
 			}
 			p.Assets = append(p.Assets, Asset{Var: obj, Path: d.Args, Data: data})
@@ -58,7 +59,7 @@ func (ld *loader) selectAssets(p *Package) {
 // Check each component before opening the file. Lstat is essential at
 // intermediate directories too. A missing module marker is the only
 // lookup failure that permits descent.
-func readAsset(files fs.FS, base, name string) ([]byte, string) {
+func (ld *loader) readAsset(key fileKey, files fs.FS, base, name string) ([]byte, string) {
 	if !fs.ValidPath(name) {
 		return nil, "invalid path"
 	}
@@ -77,6 +78,11 @@ func readAsset(files fs.FS, base, name string) ([]byte, string) {
 		}
 		i++
 	}
+	// Even an already selected file may be reached from a different
+	// directory. Check module boundaries on each path to the snapshot.
+	if data, ok := ld.assets[key]; ok {
+		return data, ""
+	}
 	info, err := fs.Lstat(files, base+name)
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, "expected a regular file without symlinks"
@@ -85,5 +91,9 @@ func readAsset(files fs.FS, base, name string) ([]byte, string) {
 	if err != nil {
 		return nil, "cannot read file"
 	}
+	if ld.assets == nil {
+		ld.assets = make(map[fileKey][]byte)
+	}
+	ld.assets[key] = data
 	return data, ""
 }

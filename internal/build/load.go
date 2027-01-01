@@ -448,6 +448,7 @@ type loader struct {
 
 	stdDir string                   // the directory on the disk that std is, or "" for the library inside the compiler
 	inputs *inputs                  // collects what is read, or nil
+	assets map[fileKey][]byte       // immutable input shared by all embedding declarations
 	texts  map[fileKey]*source.File // the files that were read
 
 	timings *Timings  // measures the stages, or nil

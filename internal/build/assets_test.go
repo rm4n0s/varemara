@@ -1,8 +1,10 @@
 package build
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -138,5 +140,155 @@ func main(){println(initialized,read())}
 				t.Fatalf("after deleting sources: %q, %v", out, err)
 			}
 		})
+	}
+}
+
+// covers: VR-3538
+func TestAssetSnapshot(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, ModFile, "module example.org/assets\n")
+	write(t, dir, "data", "old")
+	write(t, dir, "p.vare", "package p\n//vare:embed data\nvar text string\n")
+	set := source.NewSet()
+	var d source.Diagnostics
+	pkgs, err := Load(dir, set, &d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Len() != 0 {
+		t.Fatal(d.List())
+	}
+	p := pkgs[len(pkgs)-1]
+	p.Assets = nil
+	ld := loader{inputs: &inputs{}, diags: &d}
+	ld.selectAssets(p)
+	write(t, dir, "data", "new")
+	ld.selectAssets(p)
+	if len(p.Assets) != 2 || len(ld.inputs.list) != 1 {
+		t.Fatal(p.Assets, ld.inputs.list)
+	}
+	for _, a := range p.Assets {
+		if string(a.Data) != "old" || ld.inputs.list[0].Sum != hashOf(a.Data) {
+			t.Fatalf("emitted %q differs from snapshot", a.Data)
+		}
+	}
+}
+
+func changeAsset(t *testing.T, dir, name, data string) {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	st, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Size() != int64(len(data)) {
+		t.Fatal("size changed")
+	}
+	write(t, dir, name, data)
+	if err := os.Chtimes(path, st.ModTime(), st.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// covers: VR-3538
+func TestAssetCache(t *testing.T) {
+	nativeOnly(t)
+	app := cacheProgram(t)
+	dep := filepath.Join(filepath.Dir(app), "text")
+	if err := os.Mkdir(filepath.Join(dep, "icons"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, dep, "text.vare", "package text\n//vare:embed icons/raw\nvar Width string\n")
+	write(t, dep, "icons/raw", "abc")
+	write(t, app, "main_test.vare", "package main\nimport (\"testing\"; \"mod/text\")\n//vare:embed expected\nvar want string\nfunc TestText(t *testing.T){if text.Width!=want {t.Fail()}}\n")
+	write(t, app, "expected", "abc")
+	write(t, app, "excluded.vare", "//vare:build omit\npackage main\n//vare:embed unused\nvar unused string\n")
+	write(t, app, "unused", "one")
+	o := Options{Dir: app, Backend: BackendNative, Test: true, Cache: t.TempDir()}
+	build := func(why string, hit bool) []byte {
+		t.Helper()
+		prog, cached := cachedBuild(t, o)
+		if cached != hit {
+			t.Fatalf("%s: cached=%v", why, cached)
+		}
+		t.Logf("%s: %s", why, map[bool]string{true: "hit", false: "miss"}[hit])
+		return prog
+	}
+	before := build("cold test", false)
+	build("unchanged", true)
+	changeAsset(t, app, "unused", "two")
+	build("excluded file changed", true)
+	changeAsset(t, dep, "icons/raw", "xyz")
+	after := build("dependency bytes changed, same size and mtime", false)
+	if bytes.Equal(before, after) {
+		t.Fatal("stale dependency")
+	}
+	changeAsset(t, app, "expected", "xyz")
+	if bytes.Equal(after, build("test bytes changed, same size and mtime", false)) {
+		t.Fatal("stale test")
+	}
+	build("repeated test", true)
+	reject := func(why string) {
+		t.Helper()
+		o.Output = filepath.Join(t.TempDir(), "bad")
+		res, err := Build(o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Cached || res.Diags.Len() == 0 || !strings.Contains(res.Diags.List()[0].Msg, "cannot embed") {
+			t.Fatalf("%s: cached %v, diagnostics %v", why, res.Cached, res.Diags.List())
+		}
+		t.Logf("%s: miss, diagnosed", why)
+	}
+	write(t, dep, "icons/vare.mod", "module other\n")
+	reject("new module boundary")
+	for _, name := range []string{"icons/vare.mod", "icons/raw"} {
+		if err := os.Remove(filepath.Join(dep, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reject("deleted input")
+	if err := os.Symlink(filepath.Join(app, "expected"), filepath.Join(dep, "icons/raw")); err != nil {
+		t.Fatal(err)
+	}
+	reject("same bytes through symlink")
+}
+
+// covers: VR-3538
+func TestAssetRoots(t *testing.T) {
+	nativeOnly(t)
+	var first []byte
+	for i := 0; i < 2; i++ {
+		dir := t.TempDir()
+		write(t, dir, ModFile, "module example.org/assets\n")
+		write(t, dir, "data", "\x00\xff")
+		write(t, dir, "main.vare", "package main\n//vare:embed data\nvar text string\nfunc main(){println(text)}\n")
+		prog, _ := cachedBuild(t, Options{Dir: dir, Backend: BackendNative})
+		if i != 0 && !bytes.Equal(first, prog) {
+			t.Fatal("different binaries from identical roots")
+		}
+		first = prog
+	}
+}
+
+// covers: VR-3538
+func TestAssetCacheC(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, ModFile, "module example.org/assets\n")
+	write(t, dir, "main.vare", "package main\n//vare:embed data\nvar text string\nfunc main(){println(text)}\n")
+	write(t, dir, "data", "old")
+	o := driveC(t, dir)
+	o.Keep, o.Cache = "", t.TempDir()
+	for _, tc := range []struct {
+		value string
+		warm  bool
+	}{{"old", false}, {"old", true}, {"new", false}, {"new", true}} {
+		changeAsset(t, dir, "data", tc.value)
+		o.Timings = NewTimings()
+		runDriver(t, o)
+		runTreeProgram(t, o.Output, tc.value+"\n")
+		if parsed := slices.ContainsFunc(o.Timings.stages, func(s Stage) bool { return s.Name == StageParse }); parsed == tc.warm {
+			t.Fatalf("%s: parsed=%v", tc.value, parsed)
+		}
 	}
 }

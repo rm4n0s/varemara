@@ -380,3 +380,14 @@ func TestReadme(t *testing.T) {
 		}
 	}
 }
+
+// Markers between the directive and its declaration would make it invalid.
+func TestEmbedHighlight(t *testing.T) {
+	g, top := readGrammar(t)
+	scopes := tokenize(g.ScopeName, top, []string{"//vare:embed icons/logo.png", "var icon string"})
+	for i := 2; i < len("//vare:embed"); i++ {
+		if !slices.Contains(scopes[0][i], "keyword.other.directive.varemara") {
+			t.Errorf("directive column %d has scopes %v", i+1, scopes[0][i])
+		}
+	}
+}

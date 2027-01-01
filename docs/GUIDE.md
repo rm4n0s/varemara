@@ -36,6 +36,10 @@ module example.com/shop
 
 An import path is the path of the module with the directory behind it, a package of the library, or a package of another module that `vare.mod` requires ([19](#19-dependencies)): `"example.com/shop/store"`, `"strings"`, `"github.com/rm4n0s/units"`. Upper case exports a name.
 
+**Including a file in a program.** Write `//vare:embed icons/logo.png` immediately above `var logo string` at package scope. The string holds every byte, including zeros. To collect files, import `"embed"` and put one directive per file above `var icons embed.FS`. Use the same names to read them. A call to `icons.ReadFile` returns a copy that the caller frees.
+
+Each line names a regular file relative to the source file. Use literal names with forward slashes. Globs do not expand. Avoid empty components, `.`, `..`, backslashes, absolute paths, symlinks and nested modules. Each name may occur once per declaration. Only selected source files contribute assets. Changes to the data invalidate cached builds and tests. An executable or exported C project needs no copy of the input files.
+
 A file can be for some builds only, as in Go. The end of its name says it: `clock_linux.vare` is for Linux, `sum_arm64.vare` for that processor, and `clock_linux_arm64.vare` for both together. So does a line before the package clause, with the grammar of `//go:build`:
 
 ```vare

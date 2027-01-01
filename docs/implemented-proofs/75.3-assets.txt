@@ -1,0 +1,86 @@
+== testdata/run/75.3-assets/main.vare
+// covers: VR-3537
+package main
+
+import "fmt"
+
+//vare:embed bytes
+var data string
+
+func main() {
+	for i := 0; i < len(data); i++ {
+		fmt.Println(int(data[i]))
+	}
+}
+
+== testdata/run/75.3-assets/proof.sh
+#!/bin/sh
+set -eu
+. scripts/portable.sh
+need go timeout cmake cmp
+work=$(mktemp -d)
+at_exit 'rm -rf "$work"'
+dir=testdata/run/75.3-assets
+cp -R "$dir" "$work/src"
+echo 'module example.org/assets' > "$work/src/vare.mod"
+timeout -k 2 120 go test -count=1 -v ./internal/build -run '^TestAsset(CacheC?|Snapshot|Roots)$'
+go build -o "$work/varecheck" ./cmd/varecheck
+for backend in native c; do
+    timeout -k 2 60 "$VAREMARA" build -checked -validator "$work/varecheck" -backend "$backend" -o "$work/$backend" "$work/src"
+done
+timeout -k 2 60 "$VAREMARA" transpile -o "$work/project" "$work/src"
+rm -rf "$work/src"
+echo "Deleted input tree"
+timeout -k 2 60 cmake -S "$work/project" -B "$work/out" >/dev/null
+timeout -k 2 90 cmake --build "$work/out" --parallel 4 >/dev/null
+for program in native c out/program; do
+    timeout -k 2 10 "$work/$program" > "$work/result"
+    cmp "$dir/want.txt" "$work/result"
+    echo "$program matched all bytes"
+    cat "$work/result"
+done
+finish
+
+$ testdata/run/75.3-assets/proof.sh
+=== RUN   TestAssetSnapshot
+--- PASS: TestAssetSnapshot (0.05s)
+=== RUN   TestAssetCache
+    assets_test.go:217: cold test: miss
+    assets_test.go:218: unchanged: hit
+    assets_test.go:220: excluded file changed: hit
+    assets_test.go:222: dependency bytes changed, same size and mtime: miss
+    assets_test.go:227: test bytes changed, same size and mtime: miss
+    assets_test.go:230: repeated test: hit
+    assets_test.go:244: new module boundary: miss, diagnosed
+    assets_test.go:250: deleted input: miss, diagnosed
+    assets_test.go:254: same bytes through symlink: miss, diagnosed
+--- PASS: TestAssetCache (1.72s)
+=== RUN   TestAssetRoots
+--- PASS: TestAssetRoots (0.12s)
+=== RUN   TestAssetCacheC
+--- PASS: TestAssetCacheC (0.48s)
+PASS
+ok  	github.com/rm4n0s/varemara/internal/build	2.375s
+Deleted input tree
+native matched all bytes
+0
+255
+13
+10
+128
+1
+c matched all bytes
+0
+255
+13
+10
+128
+1
+out/program matched all bytes
+0
+255
+13
+10
+128
+1
+exit code 0

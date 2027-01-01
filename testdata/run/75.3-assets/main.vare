@@ -1,0 +1,13 @@
+// covers: VR-3537
+package main
+
+import "fmt"
+
+//vare:embed bytes
+var data string
+
+func main() {
+	for i := 0; i < len(data); i++ {
+		fmt.Println(int(data[i]))
+	}
+}
