@@ -175,6 +175,7 @@ VL-0173	17.1	both	in force	`unicode/bidi`: does what Go's package does, but for 
 VL-0174	17.1	both	in force	`hash/maphash`: does what Go's package does, but for what its `PORT.md` lists
 VL-0175	17.1	both	in force	`math/rand/v2`: does what Go's package does, but for what its `PORT.md` lists
 VL-0176	17.1	both	in force	`os/user`: does what Go's package does, but for what its `PORT.md` lists
+VL-0177	17.1	both	in force	`image/bmp`: does what Go's package does, but for what its `PORT.md` lists
 VR-0001	4.1	front	in force	A source file ends in `.vare` and is UTF-8; a file whose name starts with a dot is none, whatever its ending (macOS writes a `._main.vare` beside `main.vare` on some disks).
 VR-0002	4.1	front	in force	it is read only by `varemara test`, and belongs to the package of its directory or, with `package x_test`, to the outer test package of the directory (§15).
 VR-0003	4.1	front	in force	A directory is a package, as in Go.

@@ -260,6 +260,8 @@ func goPath(goDir, path string) string {
 	dir := filepath.Join(goDir, filepath.FromSlash(path))
 	if filepath.Base(goDir) == "src" && filepath.Base(filepath.Dir(goDir)) == "go" {
 		switch path {
+		case "image/bmp":
+			return filepath.Join(goDir, "..", "..", "x-image", "bmp")
 		case "math/fixed":
 			return filepath.Join(goDir, "..", "..", "x-image", filepath.FromSlash(path))
 		case "unicode/bidi":

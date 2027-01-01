@@ -1,0 +1,69 @@
+package bmp
+
+import (
+	"testing"
+	"unsafe"
+)
+
+func TestRows(t *testing.T) {
+	var data, want, got [257*4 + 64]byte
+	state := uint64(14685)
+	for i := range data {
+		state = state*6364136223846793005 + 1
+		data[i] = byte(state >> 56)
+	}
+	for off := range 64 {
+		for n := range 258 {
+			src := data[off:]
+			x, y := got[off:off+n], want[off:off+n]
+			for _, bits := range [...]int{1, 2, 4, 8} {
+				row := src[:(n*bits+7)/8]
+				if !unpack(x, row, bits, 1<<bits) || !unpackGeneric(y, row, bits, 1<<bits) || got != want {
+					t.Fatalf("depth %d n %d off %d", bits, n, off)
+				}
+				if unpack(x, row, bits, 1<<bits-1) != unpackGeneric(y, row, bits, 1<<bits-1) {
+					t.Fatal("invalid index")
+				}
+				copy(x, y)
+			}
+		}
+	}
+	if got != want {
+		t.Fatal("row bounds")
+	}
+}
+
+var sink int
+
+func rowBench(b *testing.B, bpp int, fast bool) {
+	for _, tc := range [...]struct {
+		name string
+		n    int
+	}{{"64", 64}, {"1024", 1024}} {
+		b.Run(tc.name, func(b *testing.B) {
+			p := make([]byte, tc.n)
+			defer free(p)
+			src := make([]byte, tc.n)
+			defer free(src)
+			b.SetBytes(int64(tc.n))
+			b.ResetTimer()
+			for range b.N {
+				if fast {
+					unpack(p, src, bpp, 1<<bpp)
+				} else {
+					unpackGeneric(p, src, bpp, 1<<bpp)
+				}
+
+				unsafe.Store(&sink, int(p[0]))
+			}
+		})
+	}
+}
+func BenchmarkRow1(b *testing.B)        { rowBench(b, 1, true) }
+func BenchmarkRow1Generic(b *testing.B) { rowBench(b, 1, false) }
+func BenchmarkRow2(b *testing.B)        { rowBench(b, 2, true) }
+func BenchmarkRow2Generic(b *testing.B) { rowBench(b, 2, false) }
+func BenchmarkRow4(b *testing.B)        { rowBench(b, 4, true) }
+func BenchmarkRow4Generic(b *testing.B) { rowBench(b, 4, false) }
+func BenchmarkRow8(b *testing.B)        { rowBench(b, 8, true) }
+func BenchmarkRow8Generic(b *testing.B) { rowBench(b, 8, false) }

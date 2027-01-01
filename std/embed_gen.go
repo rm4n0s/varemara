@@ -103,6 +103,7 @@ import "embed"
 //go:embed html/entity.vare html/escape.vare html/escape_simd.vare
 //go:embed html/template/attr.vare html/template/attr_string.vare html/template/content.vare html/template/context.vare html/template/css.vare html/template/delim_string.vare html/template/doc.vare html/template/element_string.vare html/template/error.vare html/template/escape.vare html/template/html.vare html/template/js.vare html/template/jsctx_string.vare html/template/memory.vare html/template/state_string.vare html/template/template.vare html/template/template_simd.vare html/template/transition.vare html/template/url.vare html/template/urlpart_string.vare
 //go:embed image/format.vare image/geom.vare image/image.vare image/image_simd.vare image/names.vare image/ycbcr.vare
+//go:embed image/bmp/reader.vare image/bmp/simd.vare
 //go:embed image/color/color.vare image/color/ycbcr.vare
 //go:embed image/color/palette/generate.vare image/color/palette/palette.vare
 //go:embed image/draw/draw.vare image/draw/draw_simd.vare image/draw/scale.vare

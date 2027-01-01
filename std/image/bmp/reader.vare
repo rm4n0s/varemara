@@ -1,0 +1,197 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from golang.org/x/image v0.47.0, bmp/reader.go.
+
+// Package bmp decodes Windows bitmap images.
+package bmp
+
+import (
+	"encoding/binary"
+	"image"
+	"image/color"
+	"io"
+	"math"
+	"mem"
+)
+
+func init() {
+	image.RegisterFormat("bmp", "BM????\x00\x00\x00\x00", Decode, DecodeConfig)
+}
+
+type header struct {
+	config              image.Config
+	bpp                 int
+	topDown, allowAlpha bool
+}
+
+func readHeader(r io.Reader, b []byte) cant UnexpectedEOF {
+	if _, err := io.ReadFull(r, b); err != nil {
+		if err.Tag == io.Reader.Read.EOF {
+			fail UnexpectedEOF("unexpected EOF")
+		}
+		fail err
+	}
+}
+
+func decodeConfig(r io.Reader, a mem.Allocator) header cant Format, Unsupported {
+	const fileHeaderLen = 14
+	const infoHeaderLen = 40
+	const v4InfoHeaderLen = 108
+	const v5InfoHeaderLen = 124
+	var b [1024]byte
+	try readHeader(r, b[:fileHeaderLen+4])
+	if b[0] != 'B' || b[1] != 'M' {
+		fail Format("bmp: invalid format")
+	}
+	le := binary.LittleEndian
+	offset := le.Uint32(b[10:14])
+	infoLen := le.Uint32(b[14:18])
+	if infoLen != infoHeaderLen && infoLen != v4InfoHeaderLen && infoLen != v5InfoHeaderLen {
+		fail Unsupported("bmp: unsupported BMP image")
+	}
+	try readHeader(r, b[fileHeaderLen+4:fileHeaderLen+infoLen])
+	w, h := int(int32(le.Uint32(b[18:]))), int(int32(le.Uint32(b[22:])))
+	topDown := h < 0
+	if topDown {
+		h = -h
+	}
+	// As in x/image/internal/safemath.Mul3, require the entire four-byte
+	// pixel grid to fit in int on the current target.
+	if w < 0 || h < 0 || (w == 0) != (h == 0) || h > 0 && w > math.MaxInt/4/h {
+		fail Unsupported("bmp: unsupported BMP image")
+	}
+	planes, bpp, compression := le.Uint16(b[26:]), le.Uint16(b[28:]), le.Uint32(b[30:])
+	if compression == 3 && infoLen > infoHeaderLen && le.Uint32(b[54:]) == 0xff0000 && le.Uint32(b[58:]) == 0xff00 && le.Uint32(b[62:]) == 0xff && le.Uint32(b[66:]) == 0xff000000 {
+		compression = 0
+	}
+	if planes != 1 || compression != 0 {
+		fail Unsupported("bmp: unsupported BMP image")
+	}
+	c := image.Config{Width: w, Height: h}
+	switch bpp {
+	case 1, 2, 4, 8:
+		used := le.Uint32(b[46:])
+		if used == 0 {
+			used = 1 << bpp
+		}
+		if used > 1<<bpp || offset != fileHeaderLen+infoLen+used*4 {
+			fail Unsupported("bmp: unsupported BMP image")
+		}
+		_ = try io.ReadFull(r, b[:used*4])
+		palette := new(color.Palette, a)
+		*palette = make(color.Palette, int(used), a)
+		for i := range *palette {
+			(*palette)[i] = color.Copy(color.RGBA{b[4*i+2], b[4*i+1], b[4*i], 255}, a)
+		}
+		c.ColorModel = palette
+	case 24, 32:
+		if offset != fileHeaderLen+infoLen {
+			fail Unsupported("bmp: unsupported BMP image")
+		}
+		c.ColorModel = color.RGBAModel
+	default:
+		fail Unsupported("bmp: unsupported BMP image")
+	}
+	return header{c, int(bpp), topDown, bpp == 32 && infoLen > infoHeaderLen}
+}
+
+// DecodeConfig reads just the header and palette. Allocates palette storage
+// with a. Release it with image.FreeConfig. The upstream config for a
+// 32-bit bitmap reports RGBAModel even though Decode returns an NRGBA.
+func DecodeConfig(r io.Reader, a mem.Allocator = context.allocator) image.Config cant {
+	h := try decodeConfig(r, a)
+	return h.config
+}
+
+// Decode reads a bitmap. Allocates an image and temporary row with a.
+// The image owns its palette. Call its Free method when finished.
+// Check DecodeConfig first to limit the memory taken by large images.
+func Decode(r io.Reader, a mem.Allocator = context.allocator) image.Image cant InvalidPaletteIndex {
+	h := try decodeConfig(r, a)
+	w, height := h.config.Width, h.config.Height
+	rect := image.Rect(0, 0, w, height)
+	var img image.Image
+	var pix, buf []byte
+	var stride, colors int
+	switch h.bpp {
+	case 32:
+		m := image.NewNRGBA(rect, a)
+		img, pix, stride = m, m.Pix, m.Stride
+	case 24:
+		m := image.NewRGBA(rect, a)
+		img, pix, stride = m, m.Pix, m.Stride
+		buf = make([]byte, (3*w+3)&^3, a)
+	default:
+		p := h.config.ColorModel.(*color.Palette)
+		m := image.NewPaletted(rect, *p, a)
+		m.OwnPalette()
+		colors = len(*p)
+		free(p, a)
+		img, pix, stride = m, m.Pix, m.Stride
+		perByte := 8 / h.bpp
+		buf = make([]byte, ((w+perByte-1)/perByte+3)&^3, a)
+	}
+	defer free(buf, a)
+	success := false
+	defer func() {
+		if !success {
+			img.(interface{ Free() }).Free()
+		}
+	}()
+	for row := 0; row < height; row++ {
+		y := height - 1 - row
+		if h.topDown {
+			y = row
+		}
+		dst := pix[y*stride : (y+1)*stride]
+		if h.bpp == 32 {
+			_ = try io.ReadFull(r, dst)
+			bgraGeneric(dst, h.allowAlpha)
+			continue
+		}
+		_ = try io.ReadFull(r, buf)
+		if h.bpp == 24 {
+			bgrGeneric(dst, buf)
+			continue
+		}
+		if !unpack(dst, buf, h.bpp, colors) {
+			fail InvalidPaletteIndex("bmp: invalid palette index")
+		}
+	}
+	success = true
+	return img
+}
+
+func unpackGeneric(dst, b []byte, bpp, colors int) bool {
+	byteIndex, bitIndex, mask := 0, 8, byte((1<<bpp)-1)
+	for i := range dst {
+		bitIndex -= bpp
+		index := b[byteIndex] >> bitIndex & mask
+		if int(index) >= colors {
+			return false
+		}
+		dst[i] = index
+		if bitIndex == 0 {
+			byteIndex++
+			bitIndex = 8
+		}
+	}
+	return true
+}
+
+func bgrGeneric(dst, b []byte) {
+	for i, j := 0, 0; i < len(dst); i, j = i+4, j+3 {
+		dst[i], dst[i+1], dst[i+2], dst[i+3] = b[j+2], b[j+1], b[j], 255
+	}
+}
+
+func bgraGeneric(p []byte, allowAlpha bool) {
+	for i := 0; i < len(p); i += 4 {
+		p[i], p[i+2] = p[i+2], p[i]
+		if !allowAlpha {
+			p[i+3] = 255
+		}
+	}
+}

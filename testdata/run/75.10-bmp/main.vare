@@ -1,0 +1,35 @@
+// covers: VL-0177
+package main
+
+import (
+	"bytes"
+	"encoding/binary"
+	"fmt"
+	"image"
+	"image/bmp"
+)
+
+func main() {
+	var b [62]byte
+	b[0], b[1] = 'B', 'M'
+	b[2], b[10], b[14] = 62, 54, 40
+	b[18], b[26], b[28] = 1, 1, 24
+	b[54], b[55], b[56] = 3, 2, 1
+	b[58], b[59], b[60] = 6, 5, 4
+	for _, h := range [...]int32{2, -2} {
+		binary.LittleEndian.PutUint32(b[22:], uint32(h))
+		r := bytes.NewReader(b[:])
+		cfg, err := bmp.DecodeConfig(&r)
+		if err != nil {
+			panic("config")
+		}
+		defer image.FreeConfig(cfg)
+		r.Reset(b[:])
+		img, name, err2 := image.Decode(&r)
+		if err2 != nil {
+			panic("decode")
+		}
+		defer img.(interface{ Free() }).Free()
+		fmt.Println(name, cfg.Width, cfg.Height, img.(*image.RGBA).Pix)
+	}
+}

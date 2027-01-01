@@ -8907,3 +8907,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 16 quick checks and 11 focused native, GCC, Clang, address/undefined, thread sanitizer and WebAssembly cases passed, also the upstream scaling tests, portcheck and trace checks. Four-channel SIMD agreed but measured at most 1.10 times the scalar version. Affected preview selected 1,078 checks. Full validation deferred.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Question 2547 covers the scaling-only interface, weight ownership and clipping uniform fills.
+
+## 75.10 Decode BMP images
+
+- **Date:** 2027-01-01
+- **Branch:** feat/step-75.10-bmp
+- **Summary:** Port the x/image v0.47.0 BMP decoder and configuration reader. Compare registered formats with Go including palettes, color models, dimensions, bounds and every RGBA64 pixel.
+- **Main files:** `std/image/bmp/`, `testdata/images/`, `testdata/run/75.10-bmp/`, portcheck, NOTICE, library, SIMD and trace tables.
+- **Tests:** Reproduced the missing import. Reviewed the golden for both row orders. Compared nine upstream files on both backends and tested short prefixes, invalid headers, all six bit depths and ownership. Corrected route assertions after the test ledger reported incomplete coverage.
+- **Checks:** All 17 quick and ten focused checks passed including Clang address/undefined and WebAssembly. Go BMP tests, library, portcheck, trace checks and scalar comparisons passed. SIMD met the threshold for the four indexed depths. Affected preview selected 1,080 checks. Full validation deferred.
+- **Proof:** The six-format comparison is due at 75.12.
+- **Deviations and follow-ups:** Keep the 24- and 32-bit conversion loops scalar on the measurements in SIMD.md. VR-3545 stays open pending WebP and TIFF.

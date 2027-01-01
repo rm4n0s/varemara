@@ -2829,6 +2829,27 @@ handles copying a partial block.
 - None ("Step 41.4: without a version"): `Paletted.Opaque`, `Decode`, `DecodeConfig`, `sniff` and `match` (a few bytes of a magic).
 - Not loops over pixels: `Set`, `SetRGBA64`, `At`, `RGBA64At` and the other methods of one pixel, `Rectangle.At`, `Rectangle.RGBA64At`, `Uniform.At`, `Uniform.RGBA64At`, `pixelBufferLength`, `mul3NonNeg`, `add2NonNeg`, `yCbCrSize`. `NewRGBA` and the other `New` functions get zeroed memory from the allocator (`mem.Zero`).
 
+### `image/bmp`
+
+Step 75.10 keeps `unpack` for output rows of 64 bytes or more at depths 1, 2, 4 and 8. The reference `unpackGeneric` also handles the tail. Row24 and Row32 permuted BGR and BGRA inputs. Keep `bgrGeneric` and `bgraGeneric` alone because the speed at 64 bytes fell below 1.5 times the port.
+
+Measured on: AMD Ryzen 9 6900HX with Radeon Graphics. Each number is the least of 1 runs of 200ms each. The load average was 0.49 1.71 1.81 at the start and 0.79 1.68 1.80 at the end.
+
+| function | size | gcc: ported, ns | SIMD, ns | times as fast | clang: ported, ns | SIMD, ns | times as fast | native: ported, ns | SIMD, ns | times as fast |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `image/bmp.Row1` | 64 | 67.44 | 38.34 | 1.76 | 71.10 | 18.22 | 3.90 | 212.9 | 121.7 | 1.75 |
+| `image/bmp.Row1` | 1024 | 922.3 | 382.9 | 2.41 | 1008 | 221.8 | 4.54 | 3128 | 1840 | 1.70 |
+| `image/bmp.Row2` | 64 | 67.22 | 25.35 | 2.65 | 70.79 | 20.60 | 3.44 | 206.5 | 110.4 | 1.87 |
+| `image/bmp.Row2` | 1024 | 920.2 | 276.6 | 3.33 | 1008 | 262.5 | 3.84 | 3130 | 1648 | 1.90 |
+| `image/bmp.Row4` | 64 | 66.88 | 24.39 | 2.74 | 69.34 | 18.69 | 3.71 | 208.1 | 92.82 | 2.24 |
+| `image/bmp.Row4` | 1024 | 919.4 | 287.4 | 3.20 | 1017 | 236.3 | 4.30 | 3159 | 1382 | 2.29 |
+| `image/bmp.Row8` | 64 | 66.58 | 18.28 | 3.64 | 69.62 | 11.37 | 6.12 | 213.3 | 66.84 | 3.19 |
+| `image/bmp.Row8` | 1024 | 921.8 | 69.82 | 13.20 | 1009 | 76.47 | 13.19 | 3250 | 961.6 | 3.38 |
+| `image/bmp.Row24` | 64 | 24.62 | 29.93 | 0.82 | 22.21 | 22.77 | 0.98 | 125.9 | 110.3 | 1.14 |
+| `image/bmp.Row24` | 1024 | 326.6 | 230.2 | 1.42 | 325.1 | 85.28 | 3.81 | 1964 | 1501 | 1.31 |
+| `image/bmp.Row32` | 64 | 14.58 | 29.06 | 0.50 | 12.48 | 8.974 | 1.39 | 72.43 | 77.34 | 0.94 |
+| `image/bmp.Row32` | 1024 | 167.5 | 250.4 | 0.67 | 166.9 | 48.23 | 3.46 | 1080 | 1192 | 0.91 |
+
 ### `image/color`
 
 - None ("Step 41.4: without a version"): `Palette.Index`, `Palette.Convert` and `Palette.Free` loop over the colors of a palette, each behind an interface; `RGBToYCbCr`, `YCbCrToRGB`, `RGBToCMYK`, `CMYKToRGB`, the methods `RGBA()` of `YCbCr`, `NYCbCrA` and `CMYK`, `ToRGBA` and the other conversions, and `sqDiff` are the arithmetic of one pixel. The rows that use their formulas have versions in `image/draw` and `image/internal/imageutil`.
