@@ -161,3 +161,26 @@ calling the provider. A nil provider or a negative size or bound gives
 InvalidProvider. Adapter, route and loop metadata, worker stacks, caller
 data outside the loan and TCP buffers are separate. MaxOperations still
 bounds the combined queue, with separate reservations for socket close.
+
+## Blocking work
+
+NewPool starts one worker by default. Set Workers for parallelism and
+Queue for extra slots. The sum limits all accepted jobs through Check,
+including running jobs and unclaimed results. MaxBytes defaults to
+64 MiB across loops. Submit charges both limits before cloning the
+function. Include referenced storage in the declared size. Worker stacks,
+temporary arenas, route and scheduling metadata are separate.
+
+A pool may serve several loop owners. Keep the allocator thread-safe
+and use separate pools for independent sources of long waits. A job
+inherits the caller's route, allocator and fate. It gets a child token
+and a private temporary arena that is reset after each call. Never wait
+for another job that needs the same saturated pool. Submit returns
+InvalidJob for a missing function or loop or a negative size, QueueFull
+at capacity, NoMemory on allocation failure and Closed after Close.
+
+Stop submissions before Close. It drains admitted work and joins the
+threads. To interrupt instead, cancel jobs and collect their results or
+free the loops first. A call that ignores cancellation must return before
+its storage can be reused. Free the pool after every result has been
+checked or discarded. A plain loop starts no threads.

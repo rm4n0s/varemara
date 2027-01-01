@@ -1,0 +1,293 @@
+package async
+
+import (
+	"cancel"
+	"destiny"
+	"mem"
+	"sync"
+	"thread"
+)
+
+// PoolConfig sets the capacity of an explicit blocking work pool.
+type PoolConfig struct {
+	// Workers sets the thread count, default one.
+	Workers int
+	// Queue adds waiting slots to Workers. Zero allows no extra jobs.
+	Queue int
+	// MaxBytes bounds declared retained data through Check, default 64 MiB.
+	MaxBytes int
+}
+
+// Pool runs blocking functions for one or more loops. It owns a fixed
+// set of threads and a FIFO. Never wait for dependent work in a full pool.
+type Pool struct {
+	cfg            PoolConfig
+	a              mem.Allocator
+	threads        []*thread.Thread
+	mu             sync.Mutex
+	ready, retired sync.Cond
+	head, tail     *job
+	active, bytes  int
+	closed         bool
+}
+
+type job struct {
+	p            *Pool
+	l            *Loop
+	id           ID
+	prev, next   *job
+	f            func() cant
+	at           place
+	allocator    mem.Allocator
+	fate         *destiny.Tree
+	source       *cancel.Source
+	size         int
+	queued, done bool
+	err          error
+}
+
+// NewPool starts the requested workers. Use a thread-safe allocator.
+// Construction failure joins any workers that already started.
+//
+// vet:result 1 own
+//
+//vare:startup
+func NewPool(cfg PoolConfig, a mem.Allocator = context.allocator) *Pool cant InvalidConfig, NoMemory {
+	if cfg.Workers < 0 || cfg.Workers > 1<<16 || cfg.Queue < 0 || cfg.Queue > 1<<20 || cfg.MaxBytes < 0 {
+		fail InvalidConfig("invalid worker pool capacity")
+	}
+	if cfg.Workers == 0 {
+		cfg.Workers = 1
+	}
+	if cfg.MaxBytes == 0 {
+		cfg.MaxBytes = MaxRetained
+	}
+	p, ok := new(Pool, a)
+	if !ok {
+		fail NoMemory("no memory for worker pool")
+	}
+	p.a, p.cfg = a, cfg
+	p.ready.L, p.retired.L = &p.mu, &p.mu
+	p.threads, ok = make([]*thread.Thread, cfg.Workers, a)
+	if !ok {
+		free(p, a)
+		fail NoMemory("no memory for worker handles")
+	}
+	for i := range p.threads {
+		th, err := thread.Start(p.work, a)
+		if err != nil {
+			p.Free()
+			fail err
+		}
+		p.threads[i] = th
+	}
+	return p
+}
+
+// Submit clones f after admission, using the submitter's allocator, fate,
+// route and a child of its token for the call. Keep referenced data alive
+// through Check. Count borrowed buffers and captures in retained.
+func (p *Pool) Submit(l *Loop, f func() cant, retained int = 0) ID cant InvalidJob, Closed, QueueFull, NoMemory {
+	if f == nil || l == nil || retained < 0 {
+		fail InvalidJob("invalid job")
+	}
+	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		fail Closed("worker pool closed")
+	}
+	if p.active >= p.cfg.Workers+p.cfg.Queue || retained > p.cfg.MaxBytes-p.bytes ||
+		l.ordinary == l.cfg.MaxOperations || retained > MaxRetained-l.retained {
+		p.mu.Unlock()
+		fail QueueFull("worker pool or loop full")
+	}
+	p.active++
+	p.bytes += retained
+	p.mu.Unlock()
+	j, ok := new(job, p.a)
+	if !ok {
+		p.giveBack(retained)
+		fail NoMemory("no memory for job")
+	}
+	j.p, j.l, j.size = p, l, retained
+	j.allocator, j.fate = context.allocator, context.fate
+	j.source, ok = cancel.TryNew(p.a)
+	if ok {
+		j.at, ok = here(p.a)
+	}
+	if ok {
+		j.f, ok = clone(f, p.a)
+	}
+	if !ok {
+		j.destroy()
+		fail NoMemory("no memory for job context")
+	}
+	id, err := l.Submit(j, retained)
+	if err != nil {
+		j.destroy()
+		fail err
+	}
+	j.id = id
+	p.mu.Lock()
+	if j.source.Token().Done() {
+		j.done = true
+	} else {
+		j.prev, j.queued = p.tail, true
+		if p.tail == nil {
+			p.head = j
+		} else {
+			p.tail.next = j
+		}
+		p.tail = j
+		p.ready.Signal()
+	}
+	p.mu.Unlock()
+	return id
+}
+
+func (p *Pool) giveBack(size int) {
+	p.mu.Lock()
+	p.active--
+	p.bytes -= size
+	p.mu.Unlock()
+}
+
+func (j *job) destroy() {
+	p := j.p
+	if j.source != nil {
+		j.source.Free()
+	}
+	if j.f != nil {
+		free(j.f)
+	}
+	if j.at != nil {
+		free(j.at)
+	}
+	j.err = nil
+	size := j.size
+	free(j, p.a)
+	p.giveBack(size)
+}
+
+// unlink runs under the pool lock.
+func (j *job) unlink() {
+	if j.prev != nil {
+		j.prev.next = j.next
+	} else {
+		j.p.head = j.next
+	}
+	if j.next != nil {
+		j.next.prev = j.prev
+	} else {
+		j.p.tail = j.prev
+	}
+	j.queued, j.prev, j.next = false, nil, nil
+}
+
+// Stop removes a queued job or interrupts a running one cooperatively.
+func (j *job) Stop() {
+	j.source.Cancel()
+	p := j.p
+	p.mu.Lock()
+	if j.queued {
+		j.unlink()
+		j.done = true
+	}
+	p.mu.Unlock()
+}
+
+// Advance reads the worker's published result.
+func (j *job) Advance() (int, bool, error) {
+	p := j.p
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !j.done {
+		return 0, false, nil
+	}
+	err := j.err
+	j.err = nil
+	return 0, true, err
+}
+
+// Release waits only in the final drain.
+func (j *job) Release(keep bool) {
+	p := j.p
+	p.mu.Lock()
+	for !j.done {
+		p.retired.Wait()
+	}
+	p.mu.Unlock()
+	j.destroy()
+}
+
+func (p *Pool) work() cant {
+	p.mu.Lock()
+	for {
+		for p.head == nil && !p.closed {
+			p.ready.Wait()
+		}
+		j := p.head
+		if j == nil {
+			p.mu.Unlock()
+			return
+		}
+		j.unlink()
+		p.mu.Unlock()
+		j.run()
+		freeAll(context.temp)
+		p.mu.Lock()
+		j.done = true
+		// Retire the last use of the loop before Release can see done.
+		j.l.Wake()
+		p.retired.Broadcast()
+	}
+}
+
+func (j *job) run() {
+	j.l.mu.Lock()
+	stopped := j.l.controls[j.id.key.Index()].stop
+	j.l.mu.Unlock()
+	if stopped {
+		j.source.Cancel()
+	}
+	context.fate = j.fate
+	resume j.at {
+		context.cancel = j.source.Token()
+		context.allocator = j.allocator
+		j.err = cancel.Check()
+		if j.err == nil {
+			j.err = j.f()
+		}
+	}
+}
+
+// Close stops admission and joins the workers after accepted jobs finish.
+// Stop all submitters first. Results remain available to their loops.
+func (p *Pool) Close() {
+	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return
+	}
+	p.closed = true
+	p.ready.Broadcast()
+	p.mu.Unlock()
+	for _, th := range p.threads {
+		if th != nil {
+			if err := th.Join(); err != nil {
+				panic(err.Message)
+			}
+		}
+	}
+}
+
+// Free closes the pool and releases its storage. Call once after every
+// job has been checked or discarded by freeing its loop.
+func (p *Pool) Free() {
+	p.Close()
+	if p.active != 0 {
+		panic("async: unclaimed worker results")
+	}
+	free(p.threads, p.a)
+	free(p, p.a)
+}

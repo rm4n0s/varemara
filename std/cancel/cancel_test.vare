@@ -315,3 +315,26 @@ func TestNotificationReuse(t *testing.T) {
 		n.Detach()
 	}
 }
+
+// covers: VR-3551
+func TestTryNew(t *testing.T) {
+	parent := New()
+	defer parent.Free()
+	context.cancel = parent.Token()
+	f := mem.NewFailing(0, context.allocator)
+	if child, ok := TryNew(&f); ok || child != nil || kids(parent.Token()) != 0 {
+		t.Fatal("linked a failed child")
+	}
+	child, ok := TryNew()
+	if !ok || kids(parent.Token()) != 1 {
+		t.Fatal("child missing")
+	}
+	parent.Cancel()
+	if !child.Token().Done() {
+		t.Fatal("parent cancellation lost")
+	}
+	child.Free()
+	if kids(parent.Token()) != 0 {
+		t.Fatal("child after free")
+	}
+}

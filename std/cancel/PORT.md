@@ -31,3 +31,7 @@ a concurrent source removal cannot leave it pointing at a freed token.
 Detach returns after any signal in flight. No callback into application
 code runs under the lock. Expired distinguishes a deadline from an explicit
 cancellation. A source must still outlive every use of its token.
+
+TryNew links a child exactly as New does. Allocation failure returns
+nil and false before linking the token. This lets a bounded worker pool
+return capacity without cancelling a sibling or calling the job.

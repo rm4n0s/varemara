@@ -1,0 +1,234 @@
+//vare:build !wasm32
+package async
+
+import (
+	"cancel"
+	"destiny"
+	"mem"
+	"sync"
+	"testing"
+	"thread"
+	"time"
+)
+
+func workers(t *testing.T) *Pool {
+	p, err := NewPool(PoolConfig{Workers: 1, Queue: 1, MaxBytes: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func startJob(t *testing.T, p *Pool, l *Loop, f func() cant, n int = 0) ID {
+	id, err := p.Submit(l, f, n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func nothing() cant {}
+
+// covers: VR-3551
+func TestPoolAdmission(t *testing.T) {
+	p, other := workers(t), workers(t)
+	defer p.Free()
+	defer other.Free()
+	l, err := New(Config{MaxOperations: 5, MaxConnections: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Free()
+	ln, addr := listener(t, l)
+	peer := dial(t, addr)
+	defer peer.Free()
+	h := acceptPeer(t, l, ln)
+	entered, release := sync.NewChan[int](1), sync.NewChan[int](1)
+	defer entered.Free()
+	defer release.Free()
+	first := startJob(t, p, l, func() cant {
+		entered.Send(1)
+		_, _ = release.Recv()
+	}, 3)
+	_, _ = entered.Recv()
+	defer func() { release.Send(1) }()
+	if _, err := p.Submit(l, nothing, 2); err == nil || !err.HasRoute(Pool.Submit.QueueFull) {
+		t.Fatal("byte limit")
+	}
+	second := startJob(t, p, l, failedAttempt, 1)
+	if _, err := p.Submit(l, nothing); err == nil || !err.HasRoute(Pool.Submit.QueueFull) {
+		t.Fatal("operation limit")
+	}
+	success(t, l, startJob(t, other, l, nothing))
+	var b [1]byte
+	id := readWith(t, l, h, nil, b[:])
+	if _, err := peer.Write([]byte{7}); err != nil {
+		t.Fatal(err)
+	}
+	if success(t, l, id).N != 1 || b[0] != 7 {
+		t.Fatal("socket stalled")
+	}
+	if !l.Cancel(second) {
+		t.Fatal("queued cancellation")
+	}
+	c := one(t, l, second)
+	if err := c.Check(); err == nil || !err.HasRoute(Pool.Submit->Loop.Submit->operation.report.Cancelled) {
+		t.Fatalf("cancelled queue: %v", err)
+	}
+	release.Send(1)
+	success(t, l, first)
+	if p.active != 0 || p.bytes != 0 || l.retained != 0 {
+		t.Fatal("unreleased capacity")
+	}
+}
+
+// covers: VR-3551
+func TestPoolRoute(t *testing.T) {
+	p := workers(t)
+	defer p.Free()
+	l := testLoop(t)
+	defer l.Free()
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	source := cancel.New()
+	defer source.Free()
+	context.cancel = source.Token()
+	a := context.allocator
+	temp := context.temp
+	value := 7
+	id := startJob(t, p, l, func() cant {
+		if context.fate != tree || context.cancel == nil || context.allocator != a || context.temp == temp || value != 7 {
+			panic("worker context")
+		}
+		try failedAttempt()
+	})
+	value = 8
+	context.fate = nil
+	context.cancel = nil
+	c := one(t, l, id)
+	if err := c.Check(); err == nil || !err.HasRoute(startJob->Pool.Submit->TestPoolRoute.func1->failedAttempt.Refused) {
+		t.Fatalf("worker error: %v", err)
+	}
+}
+
+// covers: VR-3551
+func TestPoolStartup(t *testing.T) {
+	if _, err := NewPool(PoolConfig{Workers: -1}); err == nil || !err.HasRoute(NewPool.InvalidConfig) {
+		t.Fatal("invalid configuration")
+	}
+	tr := mem.NewTracking(context.allocator)
+	defer tr.Destroy()
+	for i := 0; i < 18; i++ {
+		f := mem.NewFailing(i, tr)
+		p, err := NewPool(PoolConfig{Workers: 2}, &f)
+		if err == nil {
+			p.Free()
+		} else if p != nil || !err.HasRoute(NewPool.NoMemory) && err.Tag != thread.Start.StartFailed {
+			t.Fatalf("startup failure: %v", err)
+		}
+		if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+			t.Fatalf("pool leak at allocation %d", i)
+		}
+		if err == nil {
+			return
+		}
+	}
+	t.Fatal("startup never succeeded")
+}
+
+// covers: VR-3551
+func TestPoolRunning(t *testing.T) {
+	p := workers(t)
+	defer p.Free()
+	l := testLoop(t)
+	defer l.Free()
+	entered, retired := sync.NewChan[int](1), sync.NewChan[int](1)
+	defer entered.Free()
+	defer retired.Free()
+	id := startJob(t, p, l, func() cant {
+		entered.Send(1)
+		if context.cancel.Wait(time.Minute) {
+			retired.Send(1)
+		}
+		try failedAttempt()
+	}, 4)
+	_, _ = entered.Recv()
+	if !l.Cancel(id) {
+		t.Fatal("running cancellation")
+	}
+	c := one(t, l, id)
+	if n, ok := retired.Recv(); !ok || n != 1 || p.bytes != 4 {
+		t.Fatal("running bytes not retained")
+	}
+	if err := c.Check(); err == nil || !err.HasRoute(startJob->Pool.Submit->Loop.Submit->operation.report.Cancelled) {
+		t.Fatalf("late result: %v", err)
+	}
+	if p.bytes != 0 {
+		t.Fatal("loan after check")
+	}
+}
+
+// covers: VR-3551
+func TestPoolDrain(t *testing.T) {
+	tr := mem.NewTracking(context.allocator)
+	defer tr.Destroy()
+	p, err := NewPool(PoolConfig{}, tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := testLoop(t)
+	entered := sync.NewChan[int](1)
+	defer entered.Free()
+	_ = startJob(t, p, l, func() cant {
+		entered.Send(1)
+		if !context.cancel.Wait(time.Minute) {
+			panic("drain did not interrupt")
+		}
+		try failedAttempt()
+	})
+	_, _ = entered.Recv()
+	l.Free()
+	p.Close()
+	if p.active != 0 || p.head != nil || p.tail != nil {
+		t.Fatal("active after drain")
+	}
+	p.Free()
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Fatal("job leak")
+	}
+}
+
+// covers: VR-3551
+func TestPoolRefusal(t *testing.T) {
+	l := testLoop(t)
+	defer l.Free()
+	p := workers(t)
+	defer p.Free()
+	if _, err := p.Submit(l, nil); err == nil || !err.HasRoute(Pool.Submit.InvalidJob) {
+		t.Fatal("nil job")
+	}
+	for i := 0; i < 10; i++ {
+		a := p.a
+		f := mem.NewFailing(i, a)
+		p.a = &f
+		id, err := p.Submit(l, func() cant { _ = i }, 2)
+		if err == nil {
+			success(t, l, id)
+		}
+		p.a = a
+		if p.active != 0 || p.bytes != 0 || l.ordinary != 0 {
+			t.Fatalf("loan on failure at %d", i)
+		}
+		if err == nil {
+			break
+		}
+		if !err.HasRoute(Pool.Submit.NoMemory) {
+			t.Fatal(err)
+		}
+	}
+	p.Close()
+	if _, err := p.Submit(l, nothing); err == nil || !err.HasRoute(Pool.Submit.Closed) {
+		t.Fatal("job after close")
+	}
+}

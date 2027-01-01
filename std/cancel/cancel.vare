@@ -124,7 +124,22 @@ func WithDeadline(t time.Time, a mem.Allocator = context.allocator) *Source {
 
 // vet:result 1 own
 func source(parent *Token, deadline time.Time, limited bool, a mem.Allocator) *Source {
-	s := new(Source, a)
+	return initSource(new(Source, a), parent, deadline, limited, a)
+}
+
+// TryNew is New with an explicit allocation failure result. On failure it
+// leaves the parent token unchanged and returns nil and false.
+//
+// vet:result 1 own
+func TryNew(a mem.Allocator = context.allocator) (*Source, bool) {
+	s, ok := new(Source, a)
+	if !ok {
+		return nil, false
+	}
+	return initSource(s, context.cancel, time.Time{}, false, a), true
+}
+
+func initSource(s *Source, parent *Token, deadline time.Time, limited bool, a mem.Allocator) *Source {
 	s.alloc = a
 	t := &s.token
 	t.deadline, t.limited = deadline, limited

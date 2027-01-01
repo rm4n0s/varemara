@@ -9176,3 +9176,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 15 quick checks passed without omissions. Four focused provider tests passed on native and under the C thread sanitizer. portcheck io/async was clean. The first drain fixture used the wrong allocator and passed after correcting the fixture.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Question 2558 records default accounting. Standalone timer coverage follows in 77.5. Full qualification deferred through M87.
+
+## 77.4 Run blocking work outside the loop
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-77.4-bounded-workers
+- **Summary:** Added an explicit bounded worker pool, cancellable queue, worker wakeups and fallible child token allocation. Jobs retain their submission route and storage until Check or final drain.
+- **Main files:** std/io/async/pool.vare, std/cancel/cancel.vare, tests, package notes, inventory, embed list and requirement ledger.
+- **Tests:** Saturated a pool while a socket and second pool progressed. Covered partial startup, submission failure, queued and running cancellation, late failure, routed errors, worker context, child tokens, drain and leak tracking. No ported cases.
+- **Checks:** All 16 quick checks passed. Six focused native and C thread sanitizer pool cases passed. The focused native TryNew test and both package portchecks passed.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Combined timer and saturation proof follows in 77.5. Full qualification deferred through M87.

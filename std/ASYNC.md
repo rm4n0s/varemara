@@ -60,3 +60,12 @@ Each idle connection keeps its request and response arenas and reusable
 wire buffers. The read reserves 4096 bytes at a time and the per-connection
 read-ahead buffer is allocated on demand. An idle peer occupies no handler.
 Record measured costs separately for the selected backend and workload.
+
+## Running a blocking callback
+
+Create an `async.NewPool(async.PoolConfig{Workers: 2, Queue: 8})` for
+a class of blocking calls. Call `pool.Submit(loop, callback, bytes)` on
+the loop owner. A callback has type `func() cant`. Keep its inputs and
+destination alive until the returned ID reaches Check. The result uses
+ProviderDone. The loop can still collect sockets when all workers wait.
+See [pool lifetime and limits](io/async/PORT.md#blocking-work).
