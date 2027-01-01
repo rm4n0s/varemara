@@ -9111,3 +9111,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 18 quick checks passed. TestProfileOfTheRuntime passed for hosted and freestanding targets. TestCurrentUser matched Go on native and C. TestStrictLibrary passed. Affected preview selected 1,086 checks. The library profile table check still reports four rows to refresh.
 - **Proof:** No separate proof required.
 - **Deviations and follow-ups:** Fresh release qualification remains pending.
+
+## 0.25.0-alpha.13 — Refresh the library safety profile table
+
+- **Date:** 2027-01-02
+- **Branch:** fix/m73-library-profile-table
+- **Summary:** Regenerate the Linux safety profile column. Review the four changed rows and retain the current diagnostic for the HTTP header package's dependency.
+- **Main files:** std/README.md, version commands and release notes.
+- **Checks:** All 13 quick checks passed. TestProfileOfTheLibrary, TestProfileOfTheRuntime and TestProfileStdScript passed under the race detector. Affected preview selected 1,031 checks.
+- **Proof:** No separate proof required.
+- **Deviations and follow-ups:** Fresh release qualification remains pending.

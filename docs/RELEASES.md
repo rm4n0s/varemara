@@ -2,6 +2,14 @@
 
 New product milestones use `vX.Y.Z-alpha.N` tags after quick checks and focused regressions. Alphas are experimental and await full validation. Plain version tags issued under [rule 14](IMPLEMENTATION.md#rules) require full validation on the tagged commit. Earlier tags retain their original status.
 
+## 0.25.0-alpha.13
+
+**Experimental. Full qualification is pending for 0.25.0.**
+
+Refresh the Linux safety profile table using the compiler's current diagnostics for cancel, net/http, net/http/internal and internal/httpguts.
+
+Built with Go 1.27.3. Development checks ran on Linux amd64. Other hosts have not been tested for this revision.
+
 ## 0.25.0-alpha.12
 
 **Experimental. Full qualification is pending for 0.25.0.**
