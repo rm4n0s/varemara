@@ -8467,3 +8467,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks** All 14 quick checks passed on Apple silicon. The 12-check affected selection is running.
 - **Proof** None required.
 - **Follow-up** Review the remaining Windows package checks and repeat qualification on the updated candidate.
+
+## Rule 14. Qualify isolated standard library changes
+
+- **Date** 2027-01-01
+- **Branch** feat/library-qualification
+- **Summary** Require the complete plan for the final candidate. Permit verified evidence from unchanged checks after isolated standard library edits. Document how to select a single job and how to review the resulting evidence.
+- **Main files** docs/IMPLEMENTATION.md, docs/VALIDATION.md, docs/SPEC.md, AGENTS.md and CLAUDE.md.
+- **Tests** Checked single-job selection against the full plan for format, std/encoding/json, 3.4-hello and native mutations. The isolated format job passed on clean dec68dbe. No ported cases.
+- **Checks** All 11 quick checks passed on Linux with no omissions. Documentation claims tests passed under the race detector. Checked the five links to the new procedure. The existing stable candidate continues its separate full run.
+- **Proof** None required.
+- **Deviations and follow-ups** See question 2520. The runner continues to reject mixed-commit reports. Create a separate evidence table for selective qualification.

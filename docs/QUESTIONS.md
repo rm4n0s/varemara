@@ -9357,3 +9357,9 @@ Use an unsigned simulator build of a temporary project with its own bundle ident
 **Chosen meanwhile** Begin a new listing of the original directory on a seek to its start. In a direct Wine 11.23 check, restarting NtQueryDirectoryFile missed a newly created file after the first listing. Opening the directory again relative to its handle saw the new entry. Keep the original descriptor and check its listing rights before opening the reader. A failed seek leaves the previous reader in place.
 
 **If changed** Check counted reads, additions after removal, repeated rewinds and attributes-only handles with both backends.
+
+## 2520. How can an isolated library change retain evidence from an earlier commit? (2027-01-01, rule 14)
+
+**Chosen meanwhile** The owner requested selective qualification. Keep the final release plan as the checklist. Compare each proposed reuse with its original execution, including transitive inputs and log digests. Record the review separately because the runner binds each release report to one commit. Rebuild and smoke-test the final candidate and repeat affected checks. Use a fresh full run when the scope is uncertain.
+
+**If changed** An automated review would need to demonstrate the same input coverage and provenance before replacing this procedure.
