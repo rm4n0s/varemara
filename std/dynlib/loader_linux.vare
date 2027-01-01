@@ -1,0 +1,5 @@
+//vare:build !android
+//vare:link -ldl
+package dynlib
+
+const localNow = 2 // RTLD_NOW | RTLD_LOCAL

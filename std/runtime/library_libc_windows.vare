@@ -1,0 +1,27 @@
+package runtime
+
+import "unsafe"
+
+// vet:borrow path
+//
+//vare:import kernel32.dll LoadLibraryExW
+func winLoadLibrary(path *uint16, file uintptr, flags uint32) unsafe.Pointer
+
+// LoadLibrary loads the absolute path for dynlib.Open. Resolve dependencies
+// in the library's own directory and the system's safe default directories.
+//
+// vet:borrow path
+func LoadLibrary(path *byte) (unsafe.Pointer, int) {
+	name, err := widePath(path)
+	if err != 0 {
+		return nil, err
+	}
+	defer osFree(unsafe.Pointer(name))
+	const searchDLLLoadDir = 0x100
+	const searchDefaultDirs = 0x1000
+	h := winLoadLibrary(name, 0, searchDLLLoadDir|searchDefaultDirs)
+	if h == nil {
+		return nil, errno()
+	}
+	return h, 0
+}

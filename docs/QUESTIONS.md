@@ -9461,3 +9461,9 @@ Use an unsigned simulator build of a temporary project with its own bundle ident
 **Chosen meanwhile** Keep one read outstanding while a worker has the request. Retain any pipelined bytes separately until the worker and read both return. Cancel the request on EOF while allowing the response to go to a half-closed client, following the synchronous server test. Do not accumulate unbounded future requests to detect a later FIN. An inline handler must return to its loop before it can observe further socket events.
 
 **If changed** Revisit the read-ahead limit and half-close, delayed completion and pipelining tests together. Preserve the separation between a handler deadline and the lifetime of its storage.
+
+## 2537. Who owns a dynamic loader reference? (2027-01-01, step 74.2)
+
+**Chosen meanwhile** Return a Library value as for os.File, with one reference per successful Open. Calling Close on a zero or already closed value fails. Never copy a live value. Lookup borrows the address and uses the allocator from Open for its temporary name. Unix distinguishes a symbol of value zero from a failed lookup through dlerror. Windows uses a wide absolute path and limits dependency lookup to the DLL directory and the default safe directories. Report the loader diagnostic in failure metadata. The two successful effects have no metadata. Mobile and WebAssembly builds report Unsupported before allocating or contacting a loader.
+
+**If changed** Revisit the signatures, error and lifetime tests, and callback examples before sharing one reference between concurrent owners.

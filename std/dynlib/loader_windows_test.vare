@@ -1,0 +1,11 @@
+package dynlib
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+func systemLibrary(t *testing.T) (string, string) {
+	return strings.Concat(context.temp, os.Getenv("SystemRoot"), `\System32\kernel32.dll`), "GetCurrentThreadId"
+}

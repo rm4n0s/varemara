@@ -1,0 +1,37 @@
+// The caller owns a loader reference even when another caller already
+// loaded the file. A missing symbol must leave that reference intact.
+package main
+
+import (
+	"dynlib"
+	"fmt"
+	"mem"
+	"runtime"
+)
+
+func check(path string, a mem.Allocator) cant {
+	first := try dynlib.Open(path, a)
+	second, err := dynlib.Open(path, a)
+	if err != nil {
+		try first.Close()
+		fail err
+	}
+	try first.Close()
+	if _, err := second.Lookup("absent"); err == nil || !err.HasRoute(dynlib.Library.Lookup.LookupFailed) {
+		panic("missing symbol")
+	}
+	value := try second.Lookup("vare_value")
+	if *(*int32)(value) != 41 {
+		panic("wrong library")
+	}
+	try second.Close()
+}
+
+func main() {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	if err := check(runtime.Arg(1), tr); err != nil {
+		panic(err.Message)
+	}
+	fmt.Println("value 41, live blocks", tr.Live(), "double frees", tr.DoubleFrees())
+}

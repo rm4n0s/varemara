@@ -1,0 +1,47 @@
+//vare:build (linux && !android) || (darwin && !ios)
+package dynlib
+
+import (
+	"c"
+	"unsafe"
+)
+
+// vet:borrow path
+//
+//vare:extern dlopen
+func dlopen(path *byte, flags int32) unsafe.Pointer
+
+// vet:borrow name
+//
+//vare:extern dlsym
+func dlsym(handle unsafe.Pointer, name *byte) unsafe.Pointer
+
+//vare:extern dlerror
+func dlerror() *byte
+
+//vare:extern dlclose
+func dlclose(handle unsafe.Pointer) int32
+
+func openLibrary(path *byte) (unsafe.Pointer, status) {
+	h := dlopen(path, localNow)
+	if h == nil {
+		return nil, status{text: c.GoString(dlerror())}
+	}
+	return h, status{}
+}
+
+func findSymbol(handle unsafe.Pointer, name *byte) (unsafe.Pointer, bool, status) {
+	// dlerror is thread-local. Clear a previous failure before looking up
+	// a symbol whose value may itself be zero.
+	_ = dlerror()
+	p := dlsym(handle, name)
+	msg := dlerror()
+	return p, msg == nil, status{text: c.GoString(msg)}
+}
+
+func closeLibrary(handle unsafe.Pointer) (bool, status) {
+	if code := dlclose(handle); code != 0 {
+		return false, status{code: int(code), text: c.GoString(dlerror())}
+	}
+	return true, status{}
+}

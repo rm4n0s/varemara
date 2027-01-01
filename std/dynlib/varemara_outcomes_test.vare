@@ -1,0 +1,100 @@
+//vare:build (linux && !android) || (darwin && !ios) || windows
+package dynlib
+
+import (
+	"destiny"
+	"mem"
+	"testing"
+	"strings"
+)
+
+// covers: VR-3529 VL-0169
+func TestLibrary(t *testing.T) {
+	path, symbol := systemLibrary(t)
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	for _, path := range []string{"", "relative", strings.Concat(context.temp, path, "\x00tail")} {
+		if _, err := Open(path, tr); err == nil || !err.HasRoute(Open.InvalidPath) {
+			t.Fatalf("path %q: %v", path, err)
+		}
+	}
+	if _, err := Open(strings.Concat(context.temp, path, ".missing-vare"), tr); err == nil || !err.HasRoute(Open.OpenFailed) {
+		t.Fatalf("missing library: %v", err)
+	} else {
+		checkLoaderError(t, err)
+	}
+	if _, err := Open(path, nil); err == nil || !err.HasRoute(Open.NoMemory) {
+		t.Fatalf("path allocation: %v", err)
+	}
+	first, err := Open(path, tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := Open(path, tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Close(); err == nil || !err.HasRoute(Library.Close.CloseFailed) {
+		t.Fatalf("double close: %v", err)
+	}
+	if _, err := first.Lookup(symbol); err == nil || !err.HasRoute(Library.Lookup.Closed) {
+		t.Fatalf("lookup after close: %v", err)
+	}
+	for _, name := range []string{"", strings.Concat(context.temp, symbol, "\x00tail")} {
+		if _, err := second.Lookup(name); err == nil || !err.HasRoute(Library.Lookup.InvalidName) {
+			t.Fatalf("name %q: %v", name, err)
+		}
+	}
+	if _, err := second.Lookup("vare_missing_74_2"); err == nil || !err.HasRoute(Library.Lookup.LookupFailed) {
+		t.Fatalf("missing symbol: %v", err)
+	} else {
+		checkLoaderError(t, err)
+	}
+	if p, err := second.Lookup(symbol); err != nil || p == nil {
+		t.Fatalf("retry: %v", err)
+	}
+	if err := second.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if tree.Len() != 4 || !tree.HasRoute(Open.Opened) || !tree.HasRoute(Library.Close.Closed) ||
+		tree.At(0).Tag != "Opened" || tree.At(1).Tag != "Opened" || tree.At(2).Tag != "Closed" || tree.At(3).Tag != "Closed" {
+		t.Fatalf("library effects: %s", tree.String())
+	}
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Fatal("loader leaked or double freed")
+	}
+}
+
+func TestPartialFailure(t *testing.T) {
+	path, symbol := systemLibrary(t)
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	f := mem.NewFailing(1, tr)
+	l, err := Open(path, f.Allocator())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.Lookup(symbol); err == nil || !err.HasRoute(Library.Lookup.NoMemory) {
+		t.Fatalf("name allocation: %v", err)
+	}
+	if err := l.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Fatal("leak after lookup failure")
+	}
+}
+
+func checkLoaderError(t *testing.T, err error) {
+	code, _ := err.Int("code")
+	text, _ := err.String("text")
+	if code == 0 && text == "" {
+		t.Fatal("missing loader diagnostic")
+	}
+}

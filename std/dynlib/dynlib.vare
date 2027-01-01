@@ -1,0 +1,94 @@
+// Package dynlib opens native libraries on desktop Linux, macOS and Windows.
+// Use only trusted absolute paths. Each Open owns one loader reference.
+// Stop calls and drain callbacks before Close. A symbol is borrowed, and
+// the caller supplies a C adapter with the exact native prototype.
+//
+//vare:hosted
+//vare:build (linux && !android) || (darwin && !ios) || windows
+package dynlib
+
+import (
+	"internal/bytealg"
+	"internal/filepathlite"
+	"mem"
+	"unsafe"
+)
+
+// Library owns one reference. Do not copy it or race its methods with Close.
+type Library struct {
+	handle unsafe.Pointer
+	a      mem.Allocator
+}
+
+// On Unix text borrows the thread's dlerror buffer until the next
+// loader call. The fail statement copies it before returning.
+type status struct {
+	code int
+	text string
+}
+
+func terminated(s string, a mem.Allocator) []byte {
+	buf, ok := make([]byte, len(s)+1, a)
+	if !ok {
+		return nil
+	}
+	mem.Copy(unsafe.Pointer(&buf[0]), unsafe.Pointer(unsafe.StringData(s)), uintptr(len(s)))
+	return buf
+}
+
+// Open loads a native library by absolute path. Close it once after use.
+//
+// Allocates: path and symbol names use temporary blocks of a. Keep a
+// alive through Close. A failure leaves no reference with the caller.
+func Open(path string, a mem.Allocator = context.allocator) Library cant InvalidPath, NoMemory, OpenFailed grows Opened {
+	if !filepathlite.IsAbs(path) || bytealg.IndexByteString(path, 0) >= 0 {
+		fail InvalidPath("dynlib: expected an absolute path without a zero byte")
+	}
+	buf := terminated(path, a)
+	if buf == nil {
+		fail NoMemory("dynlib: cannot allocate path")
+	}
+	defer free(buf, a)
+	handle, sys := openLibrary(&buf[0])
+	if handle == nil {
+		fail OpenFailed("dynlib: unable to open library", path: path, code: sys.code, text: sys.text)
+	}
+	grow Opened()
+	return Library{handle, a}
+}
+
+// Lookup borrows a symbol until Close. A failed lookup leaves the
+// library open. The result may be nil for a zero-valued Unix symbol.
+//
+// Allocates: a temporary terminated name from Open's allocator.
+func (l *Library) Lookup(name string) unsafe.Pointer cant Closed, InvalidName, NoMemory, LookupFailed {
+	if l.handle == nil {
+		fail Closed("dynlib: lookup on a closed library")
+	}
+	if name == "" || bytealg.IndexByteString(name, 0) >= 0 {
+		fail InvalidName("dynlib: expected a nonempty symbol without a zero byte")
+	}
+	buf := terminated(name, l.a)
+	if buf == nil {
+		fail NoMemory("dynlib: cannot allocate name")
+	}
+	defer free(buf, l.a)
+	p, ok, sys := findSymbol(l.handle, &buf[0])
+	if !ok {
+		fail LookupFailed("dynlib: symbol lookup failed", name: name, code: sys.code, text: sys.text)
+	}
+	return p
+}
+
+// Close releases this reference and ends the lifetime of borrowed symbols.
+// A loader refusal leaves the reference with the caller.
+func (l *Library) Close() cant CloseFailed grows Closed {
+	if l.handle == nil {
+		fail CloseFailed("dynlib: library is not open")
+	}
+	if ok, sys := closeLibrary(l.handle); !ok {
+		fail CloseFailed("dynlib: unable to close library", code: sys.code, text: sys.text)
+	}
+	*l = Library{}
+	grow Closed()
+}

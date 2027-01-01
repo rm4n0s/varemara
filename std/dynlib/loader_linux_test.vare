@@ -1,0 +1,22 @@
+//vare:build !android
+package dynlib
+
+import "testing"
+
+func systemLibrary(t *testing.T) (string, string) {
+	for _, path := range []string{
+		"/lib64/libc.so.6", "/lib/x86_64-linux-gnu/libc.so.6",
+		"/lib/aarch64-linux-gnu/libc.so.6", "/lib/riscv64-linux-gnu/libc.so.6",
+		"/usr/lib/libc.so.6", "/lib/libc.so.6", "/lib/libc.so",
+	} {
+		l, err := Open(path)
+		if err == nil {
+			if err := l.Close(); err != nil {
+				t.Fatal(err)
+			}
+			return path, "getpid"
+		}
+	}
+	t.Fatal("cannot locate the system C library")
+	return "", ""
+}

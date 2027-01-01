@@ -8709,3 +8709,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 16 Linux amd64 quick checks passed. Clang address/undefined and thread sanitizers passed for both the package and callback. Also passed without recording. Native package tests passed on Linux arm64 and riscv64 under QEMU and Windows amd64 under Wine, where the C callback also passed. Kernel numbers matched Go and the Linux amd64 and Android headers. Android arm64 callback built only. Missing Linux arm64 and riscv64 sysroots prevented C tests and skipped two header checks. No Mac or device run. Portcheck, inventory and harness passed after documenting CurrentID as an observation. Affected preview selected 1,054 checks. Full validation deferred.
 - **Proof:** None required.
 - **Deviations and follow-ups:** None.
+
+## 74.2 Open and close a native library
+
+- **Date:** 2027-01-01
+- **Branch:** feat/step-74.2-dynlib
+- **Summary:** Open trusted absolute paths, borrow symbols and close one reference at a time. Use dlopen on Linux and macOS and wide system calls on Windows. Report distinct failure routes and record successful opens and closes.
+- **Main files:** `std/dynlib/`, `std/runtime/library_libc_windows.vare`, `internal/build/dynlib_test.go`, `testdata/dynlib/`, library inventory, embed list and requirement tables.
+- **Tests:** Reproduced the missing package on both backends. Built a temporary shared library and verified the value of an exported object after a failed lookup and closing the other reference. Tested bad names, unavailable files, allocation failures, loader diagnostics, double close, route assertions and balanced recording. No upstream tests ported.
+- **Checks:** All 16 Linux amd64 quick checks passed, also Clang address/undefined, fixed-import regression, portcheck, inventory, target selection and loader profile. Windows amd64 passed under Wine on both backends. WASI returned Unsupported. Apple, Android and browser packages type-checked only. Affected preview selected 1,055 checks. Full validation deferred.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Question 2537 records ownership and platform decisions. Focused profile comparison also found stale M72–73 entries for internal/reactor, io/async and net/http, to fix separately.

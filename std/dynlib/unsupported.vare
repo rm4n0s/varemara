@@ -1,0 +1,29 @@
+// Package dynlib has no dynamic loader on mobile or WebAssembly.
+// Use the platform host interfaces for those targets.
+//
+//vare:hosted
+//vare:build ios || android || wasm32
+package dynlib
+
+import (
+	"mem"
+	"unsafe"
+)
+
+// Library is always closed on this target.
+type Library struct{}
+
+// Open reports Unsupported without consulting the host.
+func Open(path string, a mem.Allocator = context.allocator) Library cant Unsupported {
+	fail Unsupported("dynlib: no desktop loader on this target")
+}
+
+// Lookup reports Closed on this target.
+func (l *Library) Lookup(name string) unsafe.Pointer cant Closed {
+	fail Closed("dynlib: lookup on a closed library")
+}
+
+// Close reports CloseFailed on this target.
+func (l *Library) Close() cant CloseFailed {
+	fail CloseFailed("dynlib: library is not open")
+}

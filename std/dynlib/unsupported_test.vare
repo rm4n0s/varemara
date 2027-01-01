@@ -1,0 +1,17 @@
+//vare:build ios || android || wasm32
+package dynlib
+
+import "testing"
+
+func TestUnsupported(t *testing.T) {
+	l, err := Open("/unused")
+	if err == nil || !err.HasRoute(Open.Unsupported) {
+		t.Fatal("expected unsupported loader")
+	}
+	if _, err := l.Lookup("symbol"); err == nil || !err.HasRoute(Library.Lookup.Closed) {
+		t.Fatal("missing lookup error")
+	}
+	if err := l.Close(); err == nil || !err.HasRoute(Library.Close.CloseFailed) {
+		t.Fatal("missing close error")
+	}
+}

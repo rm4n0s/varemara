@@ -1,0 +1,37 @@
+package dynlib
+
+import (
+	"runtime"
+	"unsafe"
+)
+
+// vet:borrow name
+//
+//vare:import kernel32.dll GetProcAddress
+func winSymbol(handle unsafe.Pointer, name *byte) unsafe.Pointer
+
+//vare:import kernel32.dll FreeLibrary
+func winRelease(handle unsafe.Pointer) int32
+
+//vare:import kernel32.dll GetLastError
+func lastError() uint32
+
+func openLibrary(path *byte) (unsafe.Pointer, status) {
+	h, code := runtime.LoadLibrary(path)
+	return h, status{code: code}
+}
+
+func findSymbol(handle unsafe.Pointer, name *byte) (unsafe.Pointer, bool, status) {
+	p := winSymbol(handle, name)
+	if p == nil {
+		return nil, false, status{code: int(lastError())}
+	}
+	return p, true, status{}
+}
+
+func closeLibrary(handle unsafe.Pointer) (bool, status) {
+	if winRelease(handle) == 0 {
+		return false, status{code: int(lastError())}
+	}
+	return true, status{}
+}

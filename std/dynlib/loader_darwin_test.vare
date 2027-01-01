@@ -1,0 +1,8 @@
+//vare:build !ios
+package dynlib
+
+import "testing"
+
+func systemLibrary(t *testing.T) (string, string) {
+	return "/usr/lib/libSystem.B.dylib", "getpid"
+}
