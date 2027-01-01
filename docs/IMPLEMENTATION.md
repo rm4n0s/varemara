@@ -2,9 +2,11 @@
 
 This file breaks the milestones of `docs/SPEC.md` §18 into small steps. Each step is one unit of work for one coding agent session. Work goes strictly top to bottom. Every finished step is recorded in `docs/IMPLEMENTED.md`.
 
-**The order is the order of this file, not of the numbers.** After M25 work through M53, M26, M37 to M41, M54 and M55, M42, M56 to M59, M43, M60 to M64, M44 and M45, M27 to M36, M46 to M49, M65, M50 to M52 and M66 to M71 (SPEC O41, O51, O52, O53, O54, O56–O58, P72–P77). A step and a milestone kept the number that it had. The Milestone overview has the order and why.
+**The order is the order of this file, not of the numbers.** After M25 work through M53, M26, M37 to M41, M54 and M55, M42, M56 to M59, M43, M60 to M64, M44 and M45, M27 to M36, M46 to M49, M65, M50 to M52 and M66 to M87 (SPEC O41, O51, O52, O53, O54, O56–O58, O60–O61, O64, P72–P83). A step and a milestone kept the number that it had. The Milestone overview has the order and why.
 
 **After M71 (SPEC O60, O61).** The owner cancelled v0.23.0 qualification. Do not retry or resume it. Complete M72–M73 and integrate the v0.24.0 alpha, then complete M74–M76 and integrate the v0.25.0 alpha. Use quick checks, focused tests and step proofs throughout. Only then qualify the stable v0.25.0 candidate with a fresh full release run under rule 14.
+
+**Async coverage (SPEC O64, P82–P83).** M77–M87 are planned work. Start from the integrated M76 code including 73.7–73.8. Keep the v0.25.0 candidate separate. No stable tag is a prerequisite.
 
 **Who this is for**: coding agents (and humans) implementing Varemara. You don't need to read the whole file; you need the Rules below and the one step you're doing.
 
@@ -225,6 +227,17 @@ The **Release** column records historical versions and planned bases (SPEC O25 a
 | M74 | Native services for GUI libraries (§17.8) | 74.1–74.6 | included in M76 |
 | M75 | Assets, text and images (§17.9) | 75.1–75.12 | included in M76 |
 | M76 | Host interfaces and integration (§17.10) | 76.1–76.4 | v0.25.0 |
+| M77 | Version flag and shared async operations (§§16.1, 17.11) | 77.1–77.5 | included in M78 |
+| M78 | TLS and HTTPS (§17.12) | 78.1–78.4 | v0.26.0 |
+| M79 | HTTP streaming (§17.13) | 79.1–79.3 | included in M80 |
+| M80 | HTTP/2 (§17.13) | 80.1–80.3 | v0.27.0 |
+| M81 | Sockets and DNS (§17.14) | 81.1–81.4 | included in M82 |
+| M82 | HTTP clients (§17.15) | 82.1–82.3 | v0.28.0 |
+| M83 | Files and pipes (§17.16) | 83.1–83.3 | included in M84 |
+| M84 | Processes and notifications (§17.16) | 84.1–84.3 | v0.29.0 |
+| M85 | Database I/O (§17.17) | 85.1–85.3 | included in M87 |
+| M86 | Library consumers and hosts (§17.17) | 86.1–86.3 | included in M87 |
+| M87 | Async coverage and performance (§17.18) | 87.1–87.2 | v0.30.0 |
 
 ---
 
@@ -5456,3 +5469,454 @@ Start after step 52.5. M66 and M67 are internal milestones included in M68. Work
 **Tests** Assert the count changes once, compare run boundaries, coordinates and pixels, and reject events for a disposed counter. Repeat with a delayed consumer and check outstanding allocations, mappings, descriptors, registrations and host handles after teardown. Run the portable fixture on both backends and the browser fixture through C. Keep Glutter, a display server and a GPU out of the headless test dependencies.
 
 **Proof** `76.4-hosts.txt` records each target actually run, comparisons, lifetime checks and remaining platform work.
+
+---
+
+---
+
+## M77: Version flag and shared async operations
+
+**Starting point.** Use the published plan on `feat/async-io-coverage` if it is ahead of the integrated history. Read SPEC §§16.1, 17.1–7, 17.11–18 and questions 2553–2557. M72, M73 including 73.7–73.8, and M74–M76 are the baseline. The CLI step is independent of the I/O work. Finish the common loop work needed for TLS before adding more transports.
+
+**What changes**
+
+| Area | Baseline at `8d650994` | Planned path |
+|---|---|---|
+| Compiler version | `version` also lists backends | One-line flags in 77.1 |
+| TCP | Numeric addresses, accept, connect, read, write, close and adoption | Keep the fast path. Extend the same completion queue in M77 |
+| TLS and HTTPS | Synchronous TLS. Async HTTP rejects TLS entry points | Incremental client and server TLS, HTTPS and test servers in M78 |
+| HTTP/1 | Buffered requests and staged replies. The accept loop calls the listener synchronously | Loop-driven accepts in M78, streaming, flush and upgrades in M79 |
+| HTTP/2 | Separate synchronous protocol implementation | Shared frame processing and async streams in M80 |
+| Networking | DNS, service names, UDP, Unix and IP sockets use other paths | Endpoints and resolution in M81 |
+| HTTP clients | `Client` and `Transport` can wait for network and body I/O | Async HTTP/1.1 and HTTP/2 clients in M82 |
+| Files, directories and pipes | Callers can block even when a descriptor reports ready | Native operations or isolated jobs in M83 |
+| Processes, system calls and events | Separate wait and notification mechanisms | Loop subscriptions and system adapters in M84 |
+| Database | Connection waits and driver calls can block | Async pool, query and row operations in M85 |
+| Indirect I/O and application hosts | Reader, writer, callback and host behaviour varies | Stream adapters, bounded jobs and host events in M86 |
+| Other library calls | Memory operations and calls through user interfaces need different treatment | Inventory from 77.2, checked for completeness in M87 |
+
+**Throughout M77–M87.** Follow rules 9–14. Begin each milestone with the preceding milestone's integrated code or, for a group sharing one product release, its verified branch tip. Read the corresponding SPEC section, package `PORT.md`, prior implementation records and pinned Go sources. Reuse existing implementations. Follow the notice, SIMD, embedding, `portcheck`, route and outcome rules. Keep synchronous behaviour as a regression suite. Update the inventory, examples and guides as each operation lands. Mark passing tests with `// covers:` and retire only the corresponding rows of `open.tsv`.
+
+**Checks for each async step.** Run quick checks and focused native and C tests. Use scripted completions, a test clock and barriers for ordering. Include real loopback or local resources, allocator tracking and allocation failure. Cover saturation, cancellation before and after submission, close during work, stale completions and teardown. Check error routes, outcomes with recording on and off, and counts of live handles, threads, jobs and bytes. Use `tsan` on threaded fixtures. Record unavailable targets separately. Run focused measurements on the first usable path of each family and repeat after optimization. Keep cross-language benchmarks outside this repository. Defer full qualification under rule 14.
+
+### 77.1 Print the compiler version with a flag
+
+**Goal** Make the exact build version available to a shell script (VR-3584, SPEC §16.1, O65).
+
+**Files** `cmd/varemara/{run,version}.go`, their tests, `README.md` and the guides.
+
+**Tasks** Recognize `--version` and `-version` as the sole top-level argument. Share the first line of `varemara version` and the compiler version constant. Do not load a module, list targets or probe for tools. Keep `version`, `version -v`, `version -targets`, arguments after `run` and `varecheck -version` unchanged.
+
+**Tests** Compare stdout byte for byte with the first line of `version`, including the timestamp of an alpha, the absence of a leading `v` on the number and exactly one newline. Exercise a plain version in a formatting fixture, a directory without a module, empty stderr, exit status, extra arguments, a failed output writer and both error routes. Verify a program can still receive `--version` as its own argument.
+
+### 77.2 Inventory waiting operations and establish the baseline
+
+**Goal** Give every existing blocking entry point an implementation path (VR-3549).
+
+**Files** `std/README.md`, package `PORT.md` files, a new library I/O inventory and fixtures under `testdata/`.
+
+**Tasks** Follow the call graph from exported APIs to system calls, locks, callback boundaries, timers and reader or writer methods. Group aliases by the operation that waits. Classify each target, record the proposed adapter and name the step and regression responsible. Start with `io/async`, `net`, `crypto/tls`, `net/http` and their consumers. Include application-supplied implementations and the remaining standard library. Distinguish memory-only work from latent I/O. Capture the current TCP and async HTTP fast paths for later comparisons.
+
+**Tests** Include a direct socket, a reader hidden behind a decoder, a blocking callback and a memory-only reader. Confirm one silent peer leaves another able to progress. Record the current TLS rejection and the thread and buffer counts for idle keep-alives.
+
+### 77.3 Share operation slots, completions and buffer budgets
+
+**Goal** Reuse the TCP contract for operations with other result types (VR-3550).
+
+**Files** `std/{io/async,internal/reactor,internal/netfd}/`.
+
+**Tasks** Separate operation lifecycle from socket storage. Keep existing kind values and the layout expected by current callers. Give internal adapters a submission and completion interface without importing their packages into the loop. Add typed result destinations, cleanup for unclaimed results and finite per-loop and per-source budgets. Document defaults, accounting and which allocations are outside each limit. Preserve the direct TCP path and reserve space for cancellation and close.
+
+**Tests** Interleave timers, sockets and a scripted provider in one batch. Reject foreign IDs, stale generations, double consumption and submissions over budget. Prove a ready source cannot starve the next one and that an unclaimed owned result is freed exactly once.
+
+### 77.4 Run blocking work outside the loop
+
+**Goal** Let an application or library submit bounded jobs without consuming an I/O thread (VR-3551).
+
+**Files** `std/{io/async,thread,internal/reactor,cancel}/`.
+
+**Tasks** Add an explicitly constructed pool with finite workers, queue length and byte budget. Reuse the thread implementation while bounding admission before retaining a function. Submit through a loop and return a normal ID. Capture the submitter's place, allocator, token and fate. Give workers independent temporary storage. Post a result, wake the loop and reclaim captures after the final use. Document pool sharing, shutdown order and the prohibition on waiting for a dependent job in the same saturated pool.
+
+**Tests** Stall every worker in one pool and fill its queue. Complete a timer, a socket transfer and a job from another pool before releasing the barrier. Inject partial startup failure, close during execution and a late worker result. Count allocations, route frames and wakes.
+
+### 77.5 Unify deadlines, cancellation and draining
+
+**Goal** Keep the same terminal result rules for native operations and workers (VR-3552).
+
+**Files** `std/{io/async,internal/reactor,cancel,time}/`.
+
+**Tasks** Add one-shot timers, earliest-deadline waiting, cross-thread completion notices and cancellation transitions for queued, submitted, completing and consumed work. Include interrupted waits, clock changes, close reservations and a final drain. Keep borrowed memory until physical completion even when the caller has stopped waiting.
+
+**Tests** Drive simultaneous expiration, wake, cancellation and success in each order. Compare deterministic traces across the reference driver and each available system backend. Check that failed submissions deliver nothing and accepted work delivers one result.
+
+**Proof** `77.5-completions.txt` records saturation, progress, terminal counts, memory and thread teardown.
+
+## M78: TLS and HTTPS
+
+**Prerequisites.** M77, SPEC §17.12 and the existing TLS 1.2 and 1.3, HTTP/1 and certificate tests. Check `std/crypto/tls/PORT.md` and the pinned TLS client and server before changing any state transition.
+
+### 78.1 Drive TLS records over an async stream
+
+**Goal** Use TLS directly from either endpoint without HTTP (VR-3553).
+
+**Files** `std/crypto/tls/{conn,tls}.vare`, async stream adapters, `std/io/async/` and TLS fixtures.
+
+**Tasks** Separate the existing record codec from socket waits. Add client and server adapters with handshake, read, write and close operations using 77.3. Retain partial headers, ciphertext, pending plaintext and write offsets. Resume only the relevant direction. Keep protocol processing shared with synchronous TLS and preserve close alerts, EOF and truncation distinctions.
+
+**Tests** Feed records split at each header boundary, coalesced records, empty input, short writes, concurrent directions and a peer closing mid-record. Compare plaintext and existing outcomes against the synchronous implementation for both TLS versions.
+
+### 78.2 Resume handshakes and verification
+
+**Goal** Keep stalled peers and slow application callbacks off the I/O loop (VR-3554).
+
+**Files** `std/crypto/tls/handshake_*.vare`, `std/crypto/{tls,x509}/` and the job adapter.
+
+**Tasks** Persist client and server handshake state across transport waits. Dispatch bounded certificate work and blocking callbacks through 77.4. Resume on the owner, preserving callback order, name checks, trust roots, client authentication, ALPN and the existing session policy. Carry one deadline through reads, writes and callbacks. Do not change cryptographic primitives or certificate policy.
+
+**Tests** Compare with existing TLS fixtures and an independent local peer. Exercise a stalled hello, slow certificate selection, rejected names and roots, missing client certificate, version mismatch, cancellation at every wait and orderly close. Complete another connection while the first is stalled.
+
+### 78.3 Serve HTTPS on the existing HTTP loops
+
+**Goal** Make `Server.Async` usable with `ServeTLS` and `ListenAndServeTLS` (VR-3555).
+
+**Files** `std/net/http/{server,async}.vare`, TLS configuration helpers and server tests.
+
+**Tasks** Replace the blanket TLS rejection with transport and protocol validation. Allow explicit HTTP/1.1 selection and pass only enabled ALPN values to the cloned configuration. Feed decrypted bytes to the existing parser and staged output to the TLS writer. Preserve `Request.TLS`, handler cancellation, error hooks, idle deadlines and final write accounting. Keep plain and secure listeners distinct.
+
+**Tests** Convert the former rejection cases to positive HTTPS and specific invalid-configuration regressions. Run both handler modes with fragmented bodies, pipelines, keep-alive, slow writes, wrong certificates, plaintext on the secure listener, callback errors and shutdown during a handshake. Check there is no fallback to plaintext and no handler call on handshake failure.
+
+### 78.4 Move acceptance to the loop and exercise all server entry points
+
+**Goal** Share admission and cleanup across plain and secure listeners (VR-3556).
+
+**Files** `std/{io/async,net,net/http,net/http/httptest}/`, `examples/http/` and guides.
+
+**Tasks** Support listener adoption and restore or release ownership on startup failure. Replace the blocking accept path for standard listeners. Integrate the library TLS listener, `httptest.StartTLS`, explicit custom adapters and bounded admission. Count handshakes against `MaxConns`. Document an HTTPS example using the same handler as the plain server.
+
+**Tests** Serve plain and secure listeners together. Check listener closure, failed startup, full capacity, a silent peer, concurrent shutdown, certificate lifetime and reuse of a test server's trusted client. Compare cold handshakes and warm requests separately.
+
+**Proof** `78.4-https.txt` records TLS versions, selected protocols, verified responses, stalled-peer progress, resource counts and comparable plain and secure measurements.
+
+## M79: HTTP streaming
+
+**Prerequisites.** M78, SPEC §17.13 and the current HTTP framing, transfer, controller and error-handler tests. Keep the existing buffered path available for short requests.
+
+### 79.1 Stream request bodies
+
+**Goal** Start consuming a body before its last byte arrives (VR-3557).
+
+**Files** `std/net/http/{async,server,transfer,request}.vare` and body tests.
+
+**Tasks** Add an opt-in streaming mode with independent decoded-size and buffered-byte limits. Share parsing for content length, chunk framing, trailers and continue responses. Lend bounded input to the consumer, pause reads when full and return capacity on consumption. Keep the handler's body separate from bytes of a pipelined request. Bound draining after a handler returns early.
+
+**Tests** Hold the final chunk and verify the consumer has already read the first. Split delimiters, include trailers, truncate bodies, cancel a blocked read, exceed each limit and complete a second pipelined request without mixing bytes. Test failures before and after commitment.
+
+### 79.2 Flush responses and support full duplex
+
+**Goal** Deliver an event or reply before the handler or upload finishes (VR-3558).
+
+**Files** `std/net/http/` response writers, `ResponseController`, async dispatch and examples.
+
+**Tasks** Implement worker flush, read and write deadlines and full-duplex control over staged writes. Give event-driven handlers an explicit continuation API with bounded output and a cancellation callback. Keep ordinary inline handlers short. Retain bytes until the matching write completes and support a server-sent event example.
+
+**Tests** Observe a flushed event while the handler is still running. Exchange request and response chunks in both directions. Check slow readers, pending flush cancellation, write failure, a disconnect during an idle event stream and error handling after the first flush. Verify that optional interface assertions match the selected mode.
+
+### 79.3 Transfer upgraded connections
+
+**Goal** Hand off HTTP/1 upgrades and CONNECT tunnels without losing buffered bytes (VR-3559).
+
+**Files** `std/{net/http,crypto/tls,io/async,internal/netfd}/`.
+
+**Tasks** Define the detach boundary, stop parser reads and retire readiness registrations and kernel requests. Transfer unread bytes, pending output, deadlines and TLS state together. Give the worker hijacker and async stream user one close owner. Reject takeover after conflicting work begins. Apply the per-stream tunnel contract to HTTP/2 in 80.3.
+
+**Tests** Put the first tunnel bytes in the header packet. Test both transports, pending read-ahead, double takeover, failure before transfer, late completion and shutdown before and after transfer. Verify socket and allocator counts.
+
+**Proof** `79.3-streams.txt` shows first-byte delivery, full duplex, bounded memory and handoff ownership.
+
+## M80: HTTP/2
+
+**Prerequisites.** M79, SPEC §17.13, steps 41.8–41.11 and `std/net/http/internal/http2/PORT.md`. Reuse the current frame, HPACK, flow control and protocol tests.
+
+### 80.1 Drive HTTP/2 frames incrementally
+
+**Goal** Select and run the existing HTTP/2 protocol on loop-owned connections (VR-3560).
+
+**Files** `std/net/http/{http2,server,async}.vare`, `std/net/http/internal/http2/` and `std/internal/hpack/`.
+
+**Tasks** Separate frame parsing and serialization from blocking reads. Handle the preface and settings exchange, fragmented headers, continuation frames, control frames and connection errors. Connect the engine to ALPN and explicit cleartext selection. Keep the negotiated protocol fixed and retain borrowed frame data through its last use.
+
+**Tests** Run an independent HTTP/2 peer and the synchronous client against the loop server. Check HTTP/1-only, HTTP/2-only, mixed, cleartext and rejected selections. Split every frame header, vary settings, interrupt a header block and enforce declared size limits before allocation.
+
+### 80.2 Schedule streams and manage flow control
+
+**Goal** Keep available streams moving when another stream is slow (VR-3561).
+
+**Files** `std/net/http/internal/http2/` scheduler, windows, pipes and server dispatch.
+
+**Tasks** Budget work per connection and per stream. Prioritize required control frames, track both windows, restore credit on consumption and enforce limits on queued data and handlers. Preserve header compression ordering across stream scheduling. Connect the streaming writer from 79.2.
+
+**Tests** Hold one stream at zero credit while another completes and the peer receives a control response. Repeat with a closed connection window, changed settings, full handler admission and a slow consumer. Verify strict memory bounds and ordered data.
+
+### 80.3 Drain, reset and tunnel individual streams
+
+**Goal** Isolate cancellation and failure without closing unrelated streams (VR-3562).
+
+**Files** `std/net/http/{internal/http2,httptest}/`, HTTP/2 integration tests and guides.
+
+**Tasks** Implement reset, GOAWAY, draining, per-stream deadlines, CONNECT and forced connection shutdown. Keep stream-scoped `Request.TLS` access, cancellation, error hooks and HTTP outcomes. Free all retained state before slot reuse.
+
+**Tests** Reset one stream during an upload and keep its neighbours alive. Test streams on both sides of the GOAWAY boundary, an active tunnel, handshakes during shutdown, handler failures before and after headers and a failed final write.
+
+**Proof** `80.3-http2.txt` shows multiplexed progress, window accounting, stream cancellation, shutdown and timings against the synchronous protocol.
+
+## M81: Sockets and DNS
+
+**Prerequisites.** M77–M80, SPEC §17.14, the address, socket and resolver ports in `std/net/` and the M72 system drivers. Preserve the existing import direction from `io/async` to `net`. Keep shared lower-level work under `std/internal/`.
+
+### 81.1 Submit UDP operations
+
+**Goal** Receive and send whole datagrams through the loop (VR-3563).
+
+**Files** `std/{net,io/async,internal/netfd,internal/reactor,runtime}/`.
+
+**Tasks** Share socket attempts with the UDP port. Add bind, connect, send, receive and address results for IPv4 and IPv6. Carry message flags, destination and source addresses and supported ancillary data. Exercise socket options including multicast without requiring an external network.
+
+**Tests** Use loopback peers, empty packets, truncated buffers, bursts, a full queue, cancellation and close with both directions pending. Verify each send produces at most one packet and empty receives do not signal stream EOF.
+
+### 81.2 Cover Unix sockets and other packet endpoints
+
+**Goal** Extend the same ownership contract to local and IP sockets (VR-3564).
+
+**Files** `std/{net,syscall,internal/netfd,io/async}/` and platform fixtures.
+
+**Tasks** Add local stream, datagram, sequenced-packet and socket-pair adapters and the existing IP packet paths. Reuse address encoding, control-message parsing and descriptor passing. Handle stale paths, unlink policy, half-close, adoption and failed transfers. Include Unix listener support in the asynchronous HTTP server where a stream is available.
+
+**Tests** Check exact message boundaries, unnamed peers, descriptor lifetime on truncation or cancellation, half-closed streams and HTTP requests over a local socket. Use scripted results for privileged facilities and report live target coverage separately.
+
+### 81.3 Resolve names without blocking the loop
+
+**Goal** Give every existing resolver operation an asynchronous path (VR-3565).
+
+**Files** `std/net/` resolver and configuration code, `std/internal/dnsmessage/`, `std/io/async/`.
+
+**Tasks** Share the hosts, services, DNS and address-selection logic. Use 81.1 for UDP and §17.6 for TCP. Bound system resolution and configuration file reads with 77.4. Respect custom resolver hooks and isolate cancellation for callers sharing a query. Preserve lookup ownership, error tags and outcomes.
+
+**Tests** Use controlled local answers for forward and reverse lookups, service records, search order, missing names, truncation, TCP retry, malformed replies, timeouts and concurrent cancellation. Hold a system lookup and finish unrelated socket work.
+
+### 81.4 Dial hostnames and configure listeners
+
+**Goal** Combine resolution and connection setup into one operation (VR-3566).
+
+**Files** `std/{net,io/async}/`, dialer and listener tests.
+
+**Tasks** Reuse the dialer's family ordering, fallback delay, local binding, socket options and deadline splitting. Return a single winning connection. Close all other attempts, including simultaneous successes. Expose listener setup that can resolve a service name. Retain direct numeric submissions.
+
+**Tests** Script both address families winning, a stalled first attempt, immediate refusal, total failure, local binding conflicts and cancellation between resolution and acceptance. Verify only one connection escapes and no descriptors remain on failure.
+
+**Proof** `81.4-network.txt` records per-target endpoint support and deterministic resolver, dial and cleanup results.
+
+## M82: HTTP clients
+
+**Prerequisites.** M78–M81, SPEC §17.15 and the client and transport ports including `net/http/httptrace` and `net/http/cookiejar`.
+
+### 82.1 Submit HTTP requests and stream responses
+
+**Goal** Support client and transport calls without blocking a caller on socket I/O (VR-3567).
+
+**Files** `std/net/http/{client,transport,request,response}.vare` and client tests.
+
+**Tasks** Add the operations in §17.15 with explicit loop and result ownership. Share policy for redirects, cookies, proxies, TLS, compression, authentication and trace callbacks. Split header completion from body consumption. Keep the request and its body alive while an upload is in progress. Give blocking custom transports and readers a bounded adapter.
+
+**Tests** Compare local HTTP and HTTPS GET, upload, redirect, cookies, compressed and chunked responses, proxies and failed verification. Pause after headers and read the body later. Test an early response during an upload and cancellation before and after header delivery.
+
+### 82.2 Pool connections and multiplex client streams
+
+**Goal** Reuse connections without replaying unsafe work (VR-3568).
+
+**Files** `std/net/http/transport.vare`, `std/net/http/internal/http2/` and connection pool tests.
+
+**Tasks** Bound per-host and total pending dials and idle connections. Couple reuse to body completion or safe drain. Use M80 for HTTP/2 streams. Apply existing replay checks, connection expiry and idle shutdown. Separate a caller's cancellation from shared work.
+
+**Tests** Count accepted sockets for warm and cold requests. Exercise stale pooled connections, unread bodies, expired deadlines, reset streams, GOAWAY and a non-replayable upload. Check no duplicate writes and no leaked waiters.
+
+### 82.3 Compose async requests inside handlers
+
+**Goal** Demonstrate concurrent outbound calls and bounded forwarding (VR-3569).
+
+**Files** `std/net/http/`, `std/net/http/httptest/`, `examples/http/` and the guides.
+
+**Tasks** Use the continuation path from 79.2 to join two outbound operations, forward a stream and resume the response on the owning loop. Propagate disconnects, deadlines, tracing and handler error routes. Verify the public API handles an upstream and downstream sharing a loop.
+
+**Tests** With one loop, pause one upstream while another request completes. Check a cancelled client, a slow downstream, partial failure, a late reply and overload. Compare outcomes with a synchronous handler under the same request sequence.
+
+**Proof** `82.3-client.txt` compares HTTP/1.1 and HTTP/2 cold and pooled requests, outbound fan-out, cancellation and retained bytes.
+
+## M83: Files and pipes
+
+**Prerequisites.** M77, M81 and SPEC §17.16. Review `std/{os,io,io/fs,syscall}/PORT.md`, the file descriptor implementations and the M74 mapping rules. Keep the existing file APIs usable without a loop.
+
+### 83.1 Submit file operations
+
+**Goal** Prevent disk waits from holding up socket completions (VR-3570).
+
+**Files** `std/{os,io/async,internal/reactor,runtime}/` and file tests.
+
+**Tasks** Add owned file handles and open, read, write, positioned access, seek, stat, truncate, sync and close operations. Share synchronous file rules for append, position, permissions and error metadata. Use supported completion operations or explicitly bounded workers chosen before submission. Never issue an accepted write a second time on another backend.
+
+**Tests** Compare contents, offsets, short counts and EOF with the synchronous paths. Race parallel positioned reads with a serialized writer, sync and close. Force delayed completion after cancellation, a full disk result and slot reuse. Complete a TCP echo while a file operation is stalled.
+
+### 83.2 Cover directories, paths and filesystem interfaces
+
+**Goal** Keep filesystem traversal and metadata work off the loop (VR-3571).
+
+**Files** `std/{os,io/fs,path/filepath,embed,syscall}/` and filesystem fixtures.
+
+**Tasks** Support bounded directory iteration, walk controls, links, path changes, temporary files, permissions and existing root and volume operations. Expose adapters for `fs.FS` and optional interfaces. Complete resident reads directly. Provide bounded work for mappings, synchronization and unmapping, and document when touching a mapped page can still block.
+
+**Tests** Compare walks with the current port for skip, stop, errors, nested roots, symlinks and ordering. Exercise cancellation between batches, a directory removed mid-walk, an embedded resource, a custom slow filesystem and unmap while a view is borrowed.
+
+### 83.3 Stream pipes, standard I/O and copies
+
+**Goal** Transfer large inputs with bounded memory and fair progress (VR-3572).
+
+**Files** `std/{io,io/async,bufio,os,net}/` and copy fixtures.
+
+**Tasks** Adapt standard input and output, terminals, anonymous and named pipes, in-memory pipes and socket pairs. Implement a bounded pump between streams and files. Retain the unwritten suffix on short writes. Use the existing optimized copy paths only when their offset, wrapper and outcome semantics match.
+
+**Tests** Exercise a full pipe, early reader close, zero-length I/O, a producer faster than its consumer, cancellation during a partial write and two crossed copies. Verify binary data, byte counts, EOF, wrapper callbacks, fixed buffer limits and no busy waiting.
+
+**Proof** `83.3-files.txt` records file and pipe transfers, allocation bounds and concurrent TCP progress on each tested backend.
+
+## M84: Processes and notifications
+
+**Prerequisites.** M83 and SPEC §17.16. Review cancellation in §17.3, the process and signal ports, and the M74 owner-thread rules.
+
+### 84.1 Start and reap subprocesses
+
+**Goal** Drive commands, streams and process exit together (VR-3573).
+
+**Files** `std/{os,os/exec,io/async,runtime}/` and a deterministic child process fixture.
+
+**Tasks** Add start, wait, signal, run and bounded output operations. Preserve command lookup, environment, working directory and inherited descriptors. Start output drains before waiting, close input on completion and distinguish process exit from the last pipe EOF. Preserve cancellation and wait delay. Give the wait path capacity independent of stream pumps.
+
+**Tests** Have a child fill both outputs before consuming input. Exercise launch failure, exit status, cancellation during start, timeout after exit, detached handles, excess output and duplicate waits. Check every owned child is reaped and no pipe remains open.
+
+### 84.2 Wait for timers, signals, channels and native events
+
+**Goal** Let a loop serve application events while I/O is pending (VR-3574).
+
+**Files** `std/{time,cancel,os/signal,sync,thread,internal/reactor}/` and event fixtures.
+
+**Tasks** Add registration, delivery and removal for timer resets, tickers, cancellation, signals, channel send and receive, thread completion and existing native event sources. Use the owner wake path, preserve source ordering and coalescing, and prevent delivery to recycled registrations. Ensure cancellation does not consume an unrelated channel value.
+
+**Tests** Race registration with a ready source, cancel with delivery, close with removal and reuse with a late notification. Test channel ordering, stopped timers, a joined thread, signal restoration and an event burst during network traffic.
+
+### 84.3 Integrate remaining host services
+
+**Goal** Provide an explicit path for blocking platform calls and thread-affine work (VR-3575).
+
+**Files** `std/{os/user,syscall,dynlib,crypto/rand,time,thread}/` and platform adapters.
+
+**Tasks** Cover account and system lookups, time zone and trust store loading, platform randomness, dynamic library operations and the remaining system waits from 77.2. Select a bounded worker or the required host thread. Keep callbacks outside loop locks. Preserve the underlying permission, failure and ownership rules.
+
+**Tests** Use controlled blocking providers, callback reentry, affinity checks and teardown with work pending. Distinguish cancellation before dispatch from completed side effects. Verify cleanup of handles and retained arguments.
+
+**Proof** `84.3-host-waits.txt` records child exit, pipe draining, cancellation, event delivery and progress during a stalled system call.
+
+## M85: Database I/O
+
+**Prerequisites.** M77 and M84, SPEC §17.17, `std/database/sql/PORT.md`, `std/database/sql/driver/PORT.md` and the existing fake driver. Require no external database for deterministic tests.
+
+### 85.1 Submit connection and query operations
+
+**Goal** Start database work without waiting for pool admission or a blocking driver (VR-3576).
+
+**Files** `std/database/sql/{sql,ctxutil}.vare`, `std/database/sql/driver/` and fake driver tests.
+
+**Tasks** Add async connection acquisition, ping, prepare, exec and query operations for the existing DB, connection and statement APIs. Keep a single source of truth for connection limits and waiter ordering. Offer optional driver operations and a bounded adapter for existing implementations. Keep submitted arguments and statement state alive through completion.
+
+**Tests** Compare both driver paths. Cancel during pool wait and active execution. Simulate a delayed connection, exhaustion, prepare failure, a closed statement and argument conversion errors. Verify a ready network operation can finish while the database queue is full.
+
+### 85.2 Stream rows and preserve transaction affinity
+
+**Goal** Deliver bounded row batches while preserving driver lifetimes (VR-3577).
+
+**Files** `std/database/sql/` rows, scans, transactions and driver fixtures.
+
+**Tasks** Add async begin, row reads, next result set, close, commit and rollback. Pin the connection and transaction state until completion. Define the expiration of borrowed row values, permit an owned copy, and release driver buffers on early close or cancellation.
+
+**Tests** Exercise empty results, large rows, multiple result sets, a driver reusing its buffer, failed scans, a late row error, commit racing cancellation and rollback after partial execution. Count connections returned and released rows.
+
+### 85.3 Drain driver operations safely
+
+**Goal** Preserve the driver's retry and reset semantics under overload and shutdown (VR-3578).
+
+**Files** `std/database/sql/{driver,internal}/`, the SQL pool and outcome fixtures.
+
+**Tasks** Cover validation, reset, invalid connections, worker saturation, context-aware cancellation and final disposal. Reserve cancellation and cleanup capacity. Distinguish a known unstarted command from an operation whose effect is uncertain. Keep application data out of outcomes.
+
+**Tests** Inject a disconnect before dispatch and after a write. Assert the exact execution count. Delay driver cancellation, exhaust workers, close the DB during a query and verify no in-use connection returns early. Check routes and recording with a distinctive test payload.
+
+**Proof** `85.3-sql.txt` compares the two driver paths, pool bounds, row lifetimes, cancellation, retries and final resource counts.
+
+## M86: Library consumers and hosts
+
+**Prerequisites.** M77–M85, §17.17 and the native and WebAssembly host examples in M74–M76. Use the inventory from 77.2 to cover the remaining consumers.
+
+### 86.1 Adapt readers, writers and CPU-intensive consumers
+
+**Goal** Use existing packages with asynchronous input and output (VR-3579).
+
+**Files** `std/{io,bufio,fmt,encoding,archive,compress,image,mime,text,html,log}/`, consumer fixtures and guides.
+
+**Tasks** Provide streaming source and sink adapters and a bounded job path for synchronous codecs and user callbacks. Support incremental decode, encode, flush, early stop and close. Preserve ordered logging and explicit drain. Cover templates, multipart input, file serving, package loading and other indirect consumers in the inventory. Keep CPU tasks separate from I/O progress and respect borrowed buffers.
+
+**Tests** Feed split JSON and CSV records, multipart parts, compressed archives and an image through slow streams. Cancel a template write, fail a log flush and run a decoder while a socket progresses. Compare output and errors with the direct API. Check retained bytes are bounded for streaming operations.
+
+### 86.2 Integrate native and browser event loops
+
+**Goal** Let a UI host drive the same work without surrendering its event thread (VR-3580).
+
+**Files** `std/{io/async,internal/reactor,syscall/js}/`, native host fixtures and the browser bridge.
+
+**Tasks** Expose bounded polling, the next wake deadline and a host wake hook. Route native callbacks and browser Promise completion to the owning loop. Provide host-backed timers, requests and streams where the host supplies them. Retain data across callback return and remove subscriptions during disposal. Keep single-threaded hosts free of thread and blocking wait dependencies.
+
+**Tests** Run a headless native host and a browser fixture. Deliver network, timer and UI events in alternating order. Test callback removal during delivery, immediate and delayed host results, window closure and disposal with pending work. Assert no callback reaches freed application state.
+
+### 86.3 Verify the platform matrix
+
+**Goal** Expose the actual implementation used on each supported target (VR-3581).
+
+**Files** `std/{io/async,internal/reactor,runtime}/`, `std/README.md`, host fixtures and the target guide.
+
+**Tasks** Exercise the reference poll, Linux and Android readiness, Linux completion, Apple readiness and Windows completion backends. Cover native hosts, WASI, browser and freestanding boundaries. Select the execution path before submission, expose it for diagnostics and preserve explicit backend choices. For each absent native facility document the host adapter where available or the exact capability result.
+
+**Tests** Force each available backend and simulate missing capabilities. Compare completion traces, deadline handling, cancellation and ownership. Distinguish builds, simulated completions and real executions in the matrix. Record missing hardware and toolchains separately.
+
+**Proof** `86.3-platforms.txt` reports each tested operation family, chosen implementation, platform, execution status and teardown.
+
+## M87: Async coverage and performance
+
+**Prerequisites.** M77–M86 and §17.18. Use the baseline from 77.2 and review all remaining open requirements. This milestone verifies the integrations. It does not substitute for stable qualification under rule 14.
+
+### 87.1 Make gaps visible as the library grows
+
+**Goal** Keep the I/O inventory complete and usable (VR-3582).
+
+**Files** The inventory, `cmd/portcheck/`, `std/README.md`, package `PORT.md` files, `docs/{GUIDE,AI_GUIDE}.md` and examples.
+
+**Tasks** Cross-check exported operations and known blocking boundaries against the inventory. Require explicit review of callbacks, platform variants and transitive waits. Give each waiting family a tested example or shared adapter, a cancellation and lifetime contract, and a target matrix. Link memory-only entries to the reason they need no wait. Reconcile aliases, stale entries and new ports. Document the simplest path from a synchronous program to each async option.
+
+**Tests** Add a fixture with an unclassified port, a missing adapter, a hidden callback wait, a memory-only helper and a removed operation. Require diagnostics on gaps and obsolete entries. Compile and run examples for each family and verify the closure of matching requirement rows.
+
+### 87.2 Measure progress and performance under mixed loads
+
+**Goal** Establish where each async path improves throughput, latency, CPU use or capacity (VR-3583).
+
+**Files** Focused Varemara fixtures, implementation evidence and performance notes. Keep the Go and Rust comparison in `varemara-versus-others`.
+
+**Tasks** Compare equivalent synchronous and async workloads with identical data, protocols, connection reuse, worker limits, CPU budgets and compiler settings. Include native builds and optimized GCC and Clang builds with LTO. Compare the prior async HTTP path for regressions. Use repeated runs with warm-up. Report median throughput, p50 and p99 latency, CPU time per completed operation, peak memory, allocations, thread count, failures and variance. Separate setup, cold and steady-state work. Retain fast paths only with evidence, explain regressions and report actual limits.
+
+**Tests** Combine idle and active clients, small and large payloads, TLS handshakes, HTTP/2 streams, slow consumers, lookup delays, file copies, child output and SQL waits. With explicit barriers, prove unrelated work finishes before the stalled operation is released. Repeat shutdown and cancellation with recording enabled and disabled. Verify exact results, bounded resource counts, zero outstanding loans and no leaked processes. Keep timing thresholds out of correctness tests.
+
+**Proof** `87.2-async.txt` records the workload commands, environment, baseline revisions, correctness checks, repeated measurements, remaining gaps and supported target matrix.

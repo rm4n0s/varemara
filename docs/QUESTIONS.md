@@ -9559,3 +9559,33 @@ The port uses the active version's Unicode 17.0.0 data, including its defaults f
 **Chosen meanwhile** Use `YYYYMMDDHHMMSS` in UTC. The fixed width makes lexical and chronological order agree among timestamped alphas. Seconds allow several releases in a minute. Record the value once before checks so a rebuild keeps the original version. A numbered alpha such as `alpha.9` can still sort ahead of a timestamp on the transition day.
 
 **If changed** Update the workflow check, version instructions and tests together. Preserve existing tags and their rebuilds.
+
+## 2553. What counts as async coverage? (2027-01-02, steps 77.2 and 87.1)
+
+**Chosen meanwhile** Inventory every public operation that can wait, including calls through interfaces and callbacks. Provide a direct loop operation, host event, explicit bounded job or composition of those paths. Keep memory-only operations direct. For example, JSON decoding from a slow pipe needs a streaming or worker path while parsing bytes already in memory can run directly. Classify availability per host.
+
+**If changed** Revisit the inventory, adapter choices and coverage checks before marking a family complete.
+
+## 2554. How should the loop cross package and thread boundaries? (2027-01-02, steps 77.3–77.5)
+
+**Chosen meanwhile** Keep the loop single-owner and preserve `Poll`, `Wait` and `Check`. Use operation IDs and typed output destinations with the existing runtime. Put low-level provider hooks below consumers to avoid import cycles. Require finite worker, queue and byte limits and isolate pools with different blocking behaviour. Retain borrowed data through completion even when a system call cannot be interrupted.
+
+**If changed** Recheck cancellation races, cleanup, progress under saturation, import direction and the existing numeric TCP fast path.
+
+## 2555. How should existing handlers use async protocols? (2027-01-02, steps 78.1–82.3)
+
+**Chosen meanwhile** Keep the server opt-in and extend its transport and protocol choices. Share TLS and HTTP machinery with the synchronous paths. Use workers for ordinary blocking handlers and an explicit continuation for handlers that release their worker while waiting. Keep the existing inline contract for short handlers. Separate the upload, response headers, body and close lifetimes of outgoing requests.
+
+**If changed** Recheck optional writer interfaces, handler lifetime, flow control, ALPN and the compatibility tests for synchronous and inline calls.
+
+## 2556. How should this work be grouped for delivery? (2027-01-02, M77–M87)
+
+**Chosen meanwhile** Propose five product bases. Group M77–M78 as 0.26, M79–M80 as 0.27, M81–M82 as 0.28, M83–M84 as 0.29 and M85–M87 as 0.30. Start from the integrated code and preserve the separate v0.25.0 qualification decision. Keep publication under rule 14. These are planning bases and create no tags.
+
+**If changed** Adjust both milestone tables together while keeping the dependency order and existing tag history.
+
+## 2557. What should the compiler version flag print? (2027-01-02, step 77.1)
+
+**Chosen meanwhile** Accept both `--version` and `-version` at the top level and emit the first line of `varemara version` alone. This preserves the complete alpha timestamp, gives scripts one predictable line and leaves the existing commands intact. Keep `-v` available for its existing meanings.
+
+**If changed** Update the command table, output and argument tests, and guide examples together.
