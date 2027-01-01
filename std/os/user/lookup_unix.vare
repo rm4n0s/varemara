@@ -1,0 +1,25 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/user/cgo_lookup_unix.go.
+
+//vare:build (linux && !android) || (darwin && !ios)
+//vare:link -lc
+package user
+
+import (
+	"c"
+	"runtime"
+	"strconv"
+	"strings"
+)
+
+func readAccount(buf []byte) ([5]string, int) {
+	uid, gid, login, gecos, dir, code := runtime.UnixAccount(buf)
+	if code != 0 {
+		return [5]string{}, code
+	}
+	name, _, _ := strings.Cut(c.GoString(gecos), ",")
+	return [5]string{strconv.FormatUint(uint64(uid), 10, context.temp), strconv.FormatUint(uint64(gid), 10, context.temp), c.GoString(login), name, c.GoString(dir)}, 0
+}

@@ -1,0 +1,64 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/user/lookup.go and cgo_lookup_unix.go.
+
+//vare:build (linux && !android) || (darwin && !ios) || windows
+package user
+
+import (
+	"mem"
+	"runtime"
+	"unsafe"
+)
+
+// Current looks up the current process owner. Each call obtains a fresh
+// snapshot. UnknownUserId means no matching login. LookupFailed carries
+// the system error number. NoMemory means the allocator refused a block.
+//
+// Allocates scratch and one result block with a. Release the result with Free.
+func Current(a mem.Allocator = context.allocator) User cant {
+	return try current(readAccount, 1024, a)
+}
+
+// A lookup lends its fields only until the scratch space is released.
+func current(lookup func([]byte) ([5]string, int), size int, a mem.Allocator) User cant UnknownUserId, LookupFailed, NoMemory {
+	const maxBufferSize = 1 << 20
+	for {
+		buf, ok := make([]byte, size, a)
+		if !ok {
+			fail NoMemory("user: cannot allocate lookup buffer")
+		}
+		fields, code := lookup(buf)
+		if code == runtime.ERANGE && size < maxBufferSize {
+			free(buf, a)
+			size *= 2
+			continue
+		}
+		defer free(buf, a)
+		if code == runtime.ENOENT || code == 0 && (fields[0] == "" || fields[2] == "") {
+			fail UnknownUserId("user: current account has no login")
+		}
+		if code != 0 {
+			fail LookupFailed("user: account lookup failed", code: code)
+		}
+		length := 0
+		for _, s := range fields {
+			length += len(s)
+		}
+		data, owned := make([]byte, length, a)
+		if !owned {
+			fail NoMemory("user: cannot allocate account data")
+		}
+		at := 0
+		for i, s := range fields {
+			if s != "" {
+				mem.Copy(unsafe.Pointer(&data[at]), unsafe.Pointer(unsafe.StringData(s)), uintptr(len(s)))
+				fields[i] = unsafe.String(&data[at], len(s))
+				at += len(s)
+			}
+		}
+		return User{fields[0], fields[1], fields[2], fields[3], fields[4], data, a}
+	}
+}

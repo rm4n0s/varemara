@@ -1,0 +1,93 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/user/user_test.go.
+
+//vare:build (linux && !android) || (darwin && !ios) || windows
+package user
+
+import (
+	"mem"
+	"runtime"
+	"testing"
+)
+
+// covers: VR-3543 VL-0176
+func TestCurrent(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	u, err := current(readAccount, 1, tr)
+	if err != nil {
+		t.Fatalf("current with retry: %v", err)
+	}
+	v, err2 := Current(tr)
+	if err2 != nil {
+		u.Free()
+		t.Fatalf("Current: %v", err2)
+	}
+	if u.HomeDir == "" || u.Username == "" || u.Uid == "" || u.Gid == "" {
+		t.Error("empty desktop account field")
+	}
+	if u.Uid != v.Uid || u.Gid != v.Gid || u.Username != v.Username || u.Name != v.Name || u.HomeDir != v.HomeDir {
+		t.Error("inconsistent accounts")
+	}
+	u.Free()
+	u.Free()
+	if u.HomeDir != "" || v.HomeDir == "" || tr.Live() != 1 {
+		t.Error("snapshot lifetime")
+	}
+	v.Free()
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Error("account storage")
+	}
+}
+
+func fake(buf []byte) ([5]string, int) {
+	if len(buf) < 32 {
+		return [5]string{}, runtime.ERANGE
+	}
+	return [5]string{"401", "12", "δοκιμή", "", "/δοκιμή/文"}, 0
+}
+
+func TestInjected(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	for n := 0; n <= 3; n++ {
+		f := mem.NewFailing(n, tr)
+		u, err := current(fake, 16, f.Allocator())
+		if n == 3 {
+			if err != nil || u.Uid != "401" || u.Gid != "12" || u.Username != "δοκιμή" || u.Name != "" || u.HomeDir != "/δοκιμή/文" {
+				t.Error("snapshot contents")
+			}
+		} else if err == nil || !err.HasRoute(current.NoMemory) {
+			t.Fatalf("allocation %d: %v", n, err)
+		}
+		u.Free()
+		u.Free()
+		if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+			t.Fatalf("allocation %d leaked", n)
+		}
+	}
+	for _, code := range [...]int{0, runtime.ENOENT, runtime.EACCES, runtime.ERANGE} {
+		_, err := current(func(buf []byte) ([5]string, int) { return [5]string{}, code }, 1024, tr)
+		if code == 0 || code == runtime.ENOENT {
+			if err == nil || !err.HasRoute(current.UnknownUserId) {
+				t.Fatalf("missing account: %v", err)
+			}
+		} else {
+			if err == nil || !err.HasRoute(current.LookupFailed) {
+				t.Fatalf("failed account: %v", err)
+			}
+			if got, ok := err.Int("code"); !ok || got != int64(code) {
+				t.Error("missing system error")
+			}
+		}
+		if tr.Live() != 0 {
+			t.Error("failed lookup leaked")
+		}
+	}
+	if _, err := Current(nil); err == nil || !err.HasRoute(Current->current.NoMemory) {
+		t.Fatal("missing allocation route")
+	}
+}

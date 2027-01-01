@@ -1,0 +1,5 @@
+package user
+
+import "runtime"
+
+func readAccount(buf []byte) ([5]string, int) { return runtime.WindowsAccount(buf) }

@@ -1,0 +1,37 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/user/user.go.
+
+// Package user finds the desktop account of the current process.
+//
+//vare:hosted
+package user
+
+import "mem"
+
+// User owns an account snapshot. Its strings are views until Free.
+// Do not copy a live User.
+type User struct {
+	// Uid is the decimal user ID on Unix or the user SID on Windows.
+	Uid string
+	// Gid is the primary group ID, a decimal number on Unix or a Windows SID.
+	Gid string
+	// Username is the login name, including the domain on Windows.
+	Username string
+	// Name is the display name. It may be empty.
+	Name string
+	// HomeDir is the account's home directory. It may be empty.
+	HomeDir string
+	storage []byte
+	a       mem.Allocator
+}
+
+// Free releases all five fields. Repeated calls on the same User do nothing.
+func (u *User) Free() {
+	if u.storage != nil {
+		free(u.storage, u.a)
+	}
+	*u = User{}
+}

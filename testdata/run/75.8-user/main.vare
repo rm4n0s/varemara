@@ -1,0 +1,22 @@
+// covers: VR-3543
+package main
+
+import (
+	"fmt"
+	"os/user"
+)
+
+func main() {
+	first, err := user.Current()
+	if err != nil {
+		panic("account lookup")
+	}
+	second, err2 := user.Current()
+	if err2 != nil {
+		panic("second lookup")
+	}
+	first.Free()
+	first.Free()
+	fmt.Println(second.Uid != "", second.Gid != "", second.Username != "", second.HomeDir != "")
+	second.Free()
+}

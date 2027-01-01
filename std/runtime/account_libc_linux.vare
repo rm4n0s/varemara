@@ -1,0 +1,10 @@
+//vare:build !android
+package runtime
+
+// Layout of struct passwd in pwd.h on Linux.
+type accountEntry struct {
+	name, password    *byte
+	uid, gid          uint32
+	gecos, dir, shell *byte
+	reserved          [2]uintptr // room for the additional fields of musl
+}

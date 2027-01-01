@@ -9517,3 +9517,9 @@ The port uses the active version's Unicode 17.0.0 data, including its defaults f
 **Chosen meanwhile** Return PCG and Rand by value. Keep the PCG alive while Rand borrows its address. Section 5 precludes a method with its own type parameter, so spell the generic operation N(&r, bound). This preserves named integer types and consumes exactly the same stream. Omit the unseeded convenience functions and the independent ChaCha8 source from this PCG port.
 
 **If changed** Revisit the generic call sites and lifetime tests when changing the API.
+
+## 2546. What lifetime does Current promise? (2027-01-01, step 75.8)
+
+**Chosen meanwhile** Use a fresh caller-owned snapshot for each call. Caching a copy backed by the first caller's allocator would tie later calls to that allocator. Return the value with one owned block and release all fields together. Look up the real UID through the Unix account service, requiring libc even for native builds. On Windows query the process account and use its SAM name when no display name is available. Preserve absent optional fields. Report Unsupported on mobile and WebAssembly. Mac SSH refused the connection, so the Darwin runtime check remains pending.
+
+**If changed** Revisit the ownership, live account and missing-field tests before introducing a process cache or another account source.

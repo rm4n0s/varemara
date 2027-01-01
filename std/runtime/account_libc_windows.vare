@@ -1,0 +1,177 @@
+// Copyright 2012 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/user/lookup_windows.go.
+
+package runtime
+
+import "unsafe"
+
+// vet:borrow token
+//
+//vare:import advapi32.dll OpenProcessToken
+func winAccountToken(process uintptr, access uint32, token *uintptr) int32
+
+// vet:borrow block
+// vet:borrow size
+//
+//vare:import advapi32.dll GetTokenInformation
+func winAccountInfo(token uintptr, kind uint32, block unsafe.Pointer, n uint32, size *uint32) int32
+
+// vet:borrow sid
+// vet:borrow text
+//
+//vare:import advapi32.dll ConvertSidToStringSidW
+func winAccountSID(sid unsafe.Pointer, text **uint16) int32
+
+//vare:import kernel32.dll LocalFree
+func winLocalFree(block unsafe.Pointer) unsafe.Pointer
+
+// vet:borrow buf
+// vet:borrow size
+//
+//vare:import userenv.dll GetUserProfileDirectoryW
+func winProfileDirectory(token uintptr, buf *uint16, size *uint32) int32
+
+// vet:borrow buf
+// vet:borrow size
+//
+//vare:import secur32.dll GetUserNameExW
+func winAccountName(kind uint32, buf *uint16, size *uint32) uint8
+
+// vet:borrow sid
+// vet:borrow name
+// vet:borrow nameSize
+// vet:borrow domain
+// vet:borrow domainSize
+// vet:borrow use
+//
+//vare:import advapi32.dll LookupAccountSidW
+func winLookupSID(system *uint16, sid unsafe.Pointer, name *uint16, nameSize *uint32, domain *uint16, domainSize *uint32, use *uint32) int32
+
+func accountError() int {
+	code := errno()
+	if code == 122 || code == 234 {
+		return ERANGE
+	} // INSUFFICIENT_BUFFER or MORE_DATA
+	if code == 1332 {
+		return ENOENT
+	} // NONE_MAPPED
+	if code == 0 {
+		return EWINDOWS
+	}
+	return code
+}
+
+// accountText appends one UTF-8 field to the used prefix of buf.
+func accountText(buf []byte, at *int, field *string, p *uint16) bool {
+	if *at >= len(buf) {
+		return false
+	}
+	n := UTF16To(p, UTF16Len(p), &buf[*at], len(buf)-*at)
+	if n > len(buf)-*at {
+		return false
+	}
+	*field = unsafe.String(&buf[*at], n)
+	*at += n
+	return true
+}
+
+// WindowsAccount returns the process owner's SID, primary group SID,
+// SAM name, display name and profile directory in the caller's buffer.
+// The upper half is scratch for UTF-16, the lower half holds the views.
+func WindowsAccount(buf []byte) (fields [5]string, code int) {
+	if len(buf) < 512 {
+		return fields, ERANGE
+	}
+	var token uintptr
+	if winAccountToken(winGetCurrentProcess(), 8, &token) == 0 {
+		return fields, accountError()
+	}
+	defer winCloseHandle(token)
+	limit := len(buf) / 4 * 2
+	wide := (*uint16)(unsafe.Pointer(&buf[limit]))
+	capacity := uint32(limit / 2)
+	data := buf[:limit]
+	at := 0
+	// Both token information classes start with a pointer to a SID
+	// held inside the same block. Each SID has at most 15 subauthorities.
+	var owner, group [16]uintptr
+	for i, kind := range [...]uint32{1, 5} {
+		block := &owner
+		if i == 1 {
+			block = &group
+		}
+		var n uint32
+		if winAccountInfo(token, kind, unsafe.Pointer(block), uint32(unsafe.Sizeof(owner)), &n) == 0 {
+			return fields, accountError()
+		}
+		var sid *uint16
+		if winAccountSID(unsafe.Pointer(block[0]), &sid) == 0 {
+			return fields, accountError()
+		}
+		ok := accountText(data, &at, &fields[i], sid)
+		if winLocalFree(unsafe.Pointer(sid)) != nil {
+			return fields, accountError()
+		}
+		if !ok {
+			return fields, ERANGE
+		}
+	}
+	size := capacity
+	if winProfileDirectory(token, wide, &size) == 0 {
+		return fields, accountError()
+	}
+	if !accountText(data, &at, &fields[4], wide) {
+		return fields, ERANGE
+	}
+	// GetUserNameEx observes impersonation. For a thread with its own
+	// token, resolve the process SID instead without changing thread state.
+	var threadToken uintptr
+	opened := winOpenThreadToken(winGetCurrentThread(), 8, 1, &threadToken) != 0
+	if opened {
+		winCloseHandle(threadToken)
+	}
+	if !opened && errno() == 1008 { // ERROR_NO_TOKEN
+		size = capacity
+		if winAccountName(2, wide, &size) == 0 {
+			return fields, accountError()
+		}
+		if !accountText(data, &at, &fields[2], wide) {
+			return fields, ERANGE
+		}
+		size = capacity
+		if winAccountName(3, wide, &size) != 0 {
+			if !accountText(data, &at, &fields[3], wide) {
+				return fields, ERANGE
+			}
+		} else if accountError() == ERANGE {
+			return fields, ERANGE
+		} else {
+			fields[3] = fields[2]
+		}
+		return fields, 0
+	}
+	nameSize, domainSize := capacity/2, capacity/2
+	name := (*uint16)(unsafe.Add(unsafe.Pointer(wide), 2*domainSize))
+	var use uint32
+	if winLookupSID(nil, unsafe.Pointer(owner[0]), name, &nameSize, wide, &domainSize, &use) == 0 {
+		return fields, accountError()
+	}
+	start := at
+	var part string
+	if domainSize > 0 {
+		if !accountText(data, &at, &part, wide) || at >= len(data) {
+			return fields, ERANGE
+		}
+		data[at] = '\\'
+		at++
+	}
+	if !accountText(data, &at, &part, name) {
+		return fields, ERANGE
+	}
+	fields[2] = unsafe.String(&data[start], at-start)
+	fields[3] = fields[2]
+	return fields, 0
+}

@@ -8885,3 +8885,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 11 quick checks passed. Affected preview selected 1,075 checks. Full validation deferred.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Upstream notices are from pmbanugo/tina at d129f67d42686286c83783734874e2349b27600d. No code was copied.
+
+## 75.8 Look up the current desktop user
+
+- **Date:** 2027-01-01
+- **Branch:** feat/step-75.8-user
+- **Summary:** Read the real UID through getpwuid_r on Linux and macOS and the process token and profile directory on Windows. Own the five account strings together. Return Unsupported on mobile and WebAssembly.
+- **Main files:** `std/os/user/`, `std/runtime/account_libc*.vare`, `internal/e2e/user_test.go`, `testdata/run/75.8-user/`, library and trace tables, specification and NOTICE.
+- **Tests:** Reproduced the missing import. Ported Go's TestCurrent with a one-byte buffer. Injected retries, non-ASCII names, absent and failed lookups, allocation refusals and repeated release. Reviewed the four-boolean golden. Both backends matched all five fields of Go on Linux and under Wine without printing them.
+- **Checks:** All 17 quick and nine focused checks passed, including Clang address/undefined and the WebAssembly rejection path. Library, trace, portcheck and both Windows package tests under Wine passed. The host comparison passed after setting CompilerEnv for cache isolation. Affected preview selected 1,077 checks. Full validation deferred.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Question 2546 records snapshot lifetimes and platform support. Darwin arm64 type and profile checks only. The Mac refused SSH. No live Mac, physical Windows or mobile runs. Native profile inspection does not support Windows or Darwin amd64.

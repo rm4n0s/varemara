@@ -1,0 +1,9 @@
+//vare:build android || ios || wasm32
+package user
+
+import "mem"
+
+// Current reports Unsupported on targets without desktop account lookup.
+func Current(a mem.Allocator = context.allocator) User cant Unsupported {
+	fail Unsupported("user: desktop account lookup unavailable")
+}
