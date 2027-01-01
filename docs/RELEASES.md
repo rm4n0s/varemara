@@ -2,6 +2,10 @@
 
 New product milestones use `vX.Y.Z-alpha.N` tags after quick checks and focused regressions. Alphas are experimental and await full validation. Plain version tags issued under [rule 14](IMPLEMENTATION.md#rules) require full validation on the tagged commit. Earlier tags retain their original status.
 
+## 0.25.0
+
+This candidate combines the asynchronous I/O and HTTP work in 0.24.0-alpha.1 with the native services, assets, text, images and host interfaces in 0.25.0-alpha.1. The compiler and validator both report 0.25.0. Use the plain `v0.25.0` tag to identify the commit that passed full validation. Until that tag exists, use the alpha notes below for test coverage and outstanding platform checks.
+
 ## 0.25.0-alpha.1
 
 **Experimental. Full qualification is pending for 0.25.0.**
