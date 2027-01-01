@@ -66,25 +66,67 @@ Choose a version, then select the archive for your operating system and CPU unde
 
 ## Building the compiler
 
-It needs Go 1.27 or later, and gcc or clang for `-release` builds and for programs that use C. On Linux x86-64 and macOS on Apple silicon the compiler can build ordinary programs on its own. Intel Macs need Apple's clang.
+To build Varemara from source, install Go 1.27 or later and run these commands.
 
-```
-git clone git@github.com:rm4n0s/varemara.git
+```sh
+git clone https://github.com/rm4n0s/varemara.git
 cd varemara
 go build -o varemara ./cmd/varemara
-./varemara run examples/challenge
 ```
 
-| Command | |
-|---|---|
-| `varemara run dir` | builds the program in `dir` and runs it |
-| `varemara build -o file dir` | builds it; `-release` for a fast one, `-sanitize` to look for mistakes with memory |
-| `varemara transpile -o out dir` | exports an [editable CMake project](docs/GUIDE.md#editing-an-exported-c-project) with one C file per selected `.vare` source |
-| `varemara test dir` | runs the tests of a package; `dir/...` for all below it |
-| `varemara cant dir Func` | draws everything that a function can't do |
-| `varemara cant -lock dir Func`, `-check dir` | writes the tree of a function into `cant.lock`; compares the file with the program (`varemara test` does too) |
-| `varemara grows dir Func` | draws everything that can happen below a function |
-| `varemara destiny [flags] FILE...` | reads a recording of outcomes: what grew, how often, and why; `-h` lists the flags |
+Run the examples from the repository root. If Varemara is on your `PATH`, replace `./varemara` with `varemara`.
+
+## Compiling a program
+
+### Fast builds for development
+
+For a quick build, Varemara writes machine code directly when the target and program support it. Try the [settings parser](examples/routes-errors) or substitute your own package directory.
+
+```sh
+./varemara build -o settings examples/routes-errors
+./settings
+```
+
+Use `-backend native` to require native compilation. To build and run in one step, use `./varemara run examples/routes-errors`.
+
+### Optimized builds for release
+
+Use `-release` to generate C and let GCC or Clang optimize the executable. This takes longer to compile and can make the program run faster.
+
+```sh
+./varemara build -release -o settings-opt examples/routes-errors
+./settings-opt
+```
+
+Choose the compiler with `-cc gcc` or `-cc clang`. For link-time optimization, add `-lto` alongside `-release` on a supported toolchain.
+
+## Checking route coverage
+
+`varemara routes` runs your tests and reports which error and outcome routes they checked. Run it on a package or use `./...` from your project root to include subpackages.
+
+```sh
+./varemara routes examples/routes-errors
+./varemara routes -missing examples/routes-errors
+./varemara routes -html routes.html examples/routes-errors
+```
+
+Use `-missing` to focus on gaps. Open `routes.html` in a browser to explore the full report.
+
+- **`checked`** means a passing test triggered the route and verified every step.
+- **`ran`** means a test triggered the route without checking the full path.
+- **`not run`** means no test triggered the route.
+
+The parser tests pass with **3 of 4 routes checked**. Routes from `main` are counted separately. [`TestBadNumberInALine`](examples/routes-errors/main_test.vare) accepts any error. Make it check the exact route instead.
+
+```diff
+- if err == nil {
+-     t.Fatal("no error")
++ if !err.HasRoute(Parse->parseLine->parseValue.BadNumber) {
++     t.Errorf("unexpected path: %s", err.Route())
+  }
+```
+
+Rerun `./varemara routes examples/routes-errors` to see **4 of 4 routes checked**. See the [outcome example](examples/routes-events) and [route coverage guide](docs/ROUTES.md) for more.
 
 ## Reading on
 
