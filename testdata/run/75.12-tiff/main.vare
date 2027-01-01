@@ -1,0 +1,50 @@
+// covers: VL-0179 VR-3545
+package main
+
+import (
+	"encoding/binary"
+	"bytes"
+	"fmt"
+	"image"
+	_ "image/tiff"
+	_ "image/webp"
+	_ "image/bmp"
+	_ "image/jpeg"
+	_ "image/png"
+	_ "image/gif"
+)
+
+func main() {
+	for _, order := range [...]binary.ByteOrder{binary.LittleEndian, binary.BigEndian} {
+		var data [100]byte
+		b := byte('I')
+		if order == binary.BigEndian {
+			b = 'M'
+		}
+		data[0], data[1] = b, b
+		order.PutUint16(data[2:], 42)
+		order.PutUint32(data[4:], 8)
+		order.PutUint16(data[8:], 7)
+		for i, t := range [...][2]uint16{{256, 2}, {257, 1}, {258, 8}, {259, 1}, {262, 1}, {273, 98}, {279, 2}} {
+			entry := data[10+i*12:]
+			order.PutUint16(entry, t[0])
+			order.PutUint16(entry[2:], 3)
+			order.PutUint32(entry[4:], 1)
+			order.PutUint16(entry[8:], t[1])
+		}
+		data[98], data[99] = 123, 54
+		r := bytes.NewReader(data[:])
+		cfg, format, e := image.DecodeConfig(&r)
+		if e != nil {
+			panic("config")
+		}
+		defer image.FreeConfig(cfg)
+		r.Reset(data[:])
+		img, name, err := image.Decode(&r)
+		if err != nil {
+			panic("decode")
+		}
+		defer img.(*image.Gray).Free()
+		fmt.Println(format, name, cfg.Width, cfg.Height, img.(*image.Gray).Pix)
+	}
+}

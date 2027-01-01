@@ -1,0 +1,75 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from golang.org/x/image v0.47.0, tiff/buffer.go
+// and tiff/reader.go.
+
+package tiff
+
+import (
+	"io"
+	"mem"
+	"math"
+)
+
+// fetch reads only to the end of the requested region. A sequential
+// reader retains the prefix for backward references. Copy each region
+// out of the cache so that a later fill cannot invalidate a directory
+// or modify the input when undoing the horizontal predictor.
+func (d *decoder) fetch(off, n int64, a mem.Allocator) []byte cant Format {
+	if n < 0 || off < 0 || n > math.MaxInt || off > math.MaxInt64-n {
+		fail Format("tiff: invalid range")
+	}
+	if n == 0 {
+		return nil
+	}
+	var buf [8192]byte
+	if at, ok := d.r.(io.ReaderAt); ok {
+		if n <= int64(len(buf)) {
+			p := make([]byte, int(n), a)
+			for i := 0; i < len(p); {
+				got := try at.ReadAt(p[i:], off+int64(i))
+				if got <= 0 || got > len(p)-i {
+					fail Format("tiff: short read")
+				}
+				i += got
+			}
+			return p
+		}
+		out := make([dynamic]byte, 0, len(buf), a)
+		for int64(len(out)) < n {
+			size := n - int64(len(out))
+			if size > int64(len(buf)) {
+				size = int64(len(buf))
+			}
+			got := try at.ReadAt(buf[:size], off+int64(len(out)))
+			if got <= 0 || int64(got) > size {
+				fail Format("tiff: short read")
+			}
+			out = append(out, buf[:got]...)
+		}
+		return out[:]
+	}
+	end := off + n
+	if end > math.MaxInt {
+		fail Format("tiff: invalid sequential offset")
+	}
+	if d.cache == nil {
+		d.cache = make([dynamic]byte, 0, 512, d.a)
+	}
+	for int64(len(d.cache)) < end {
+		size := end - int64(len(d.cache))
+		if size > int64(len(buf)) {
+			size = int64(len(buf))
+		}
+		got := try d.r.Read(buf[:size])
+		if got <= 0 || int64(got) > size {
+			fail Format("tiff: short read")
+		}
+		d.cache = append(d.cache, buf[:got]...)
+	}
+	p := make([]byte, int(n), a)
+	copy(p, d.cache[off:end])
+	return p
+}

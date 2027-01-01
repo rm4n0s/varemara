@@ -1,0 +1,87 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from golang.org/x/image v0.47.0, tiff/reader.go.
+
+package tiff
+
+import "simd"
+
+// gray expands packed samples MSB first. WhiteIsZero inverts the result.
+func gray(dst, src []byte, depth uint, invert bool) {
+	if len(dst) >= 64 && simd.Enabled() {
+		flip := simd.U8x16{}
+		if invert {
+			flip = simd.SplatU8x16(255)
+		}
+		if depth == 1 {
+			mask := simd.U8x16{128, 64, 32, 16, 8, 4, 2, 1, 128, 64, 32, 16, 8, 4, 2, 1}
+			for len(dst) >= 16 {
+				v := simd.LoadPartU8x16(src).Permute(0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1)
+				((v&mask).Eq(mask).Select(simd.SplatU8x16(255), simd.U8x16{}) ^ flip).Store(dst)
+				dst = dst[16:]
+				src = src[2:]
+			}
+		} else {
+			for len(dst) >= 16 {
+				(simd.LoadU8x16(src) ^ flip).Store(dst)
+				src = src[16:]
+				dst = dst[16:]
+			}
+		}
+		if len(dst) == 0 {
+			return
+		}
+	}
+	grayGeneric(dst, src, depth, invert)
+}
+
+func grayGeneric(dst, src []byte, depth uint, invert bool) {
+	d := decoder{buf: src}
+	max := uint32(1<<depth - 1)
+	for i := range dst {
+		v, _ := d.readBits(depth)
+		v = v * 255 / max
+		if invert {
+			v = 255 - v
+		}
+		dst[i] = byte(v)
+	}
+}
+
+// words stores TIFF samples in the big-endian image layout.
+func words(dst, src []byte, little, invert bool) {
+	if len(dst) >= 64 && simd.Enabled() {
+		flip := simd.U8x16{}
+		if invert {
+			flip = simd.SplatU8x16(255)
+		}
+		for len(dst) >= 16 {
+			v := simd.LoadU8x16(src)
+			if little {
+				v = v.Permute(1, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14)
+			}
+			(v ^ flip).Store(dst)
+			dst = dst[16:]
+			src = src[16:]
+		}
+		if len(dst) == 0 {
+			return
+		}
+	}
+	wordsGeneric(dst, src, little, invert)
+}
+
+func wordsGeneric(dst, src []byte, little, invert bool) {
+	for i := 0; i < len(dst); i += 2 {
+		x, y := src[i], src[i+1]
+		if little {
+			x, y = y, x
+		}
+		if invert {
+			x, y = ^x, ^y
+		}
+		dst[i], dst[i+1] = x, y
+	}
+}

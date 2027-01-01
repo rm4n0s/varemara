@@ -1,0 +1,79 @@
+package tiff
+
+import (
+	"testing"
+	"unsafe"
+)
+
+func TestRows(t *testing.T) {
+	var data, got, want [578]byte
+	state := uint64(777)
+	for i := range data {
+		state = state*6364136223846793005 + 1
+		data[i] = byte(state >> 56)
+	}
+	for off := range 64 {
+		for n := range 258 {
+			src := data[off : off+n]
+			x, y := got[off:off+n], want[off:off+n]
+			for _, inv := range [...]bool{false, true} {
+				for _, depth := range [...]uint{1, 8} {
+					b := src[:(n*int(depth)+7)/8]
+					gray(x, b, depth, inv)
+					grayGeneric(y, b, depth, inv)
+					if got != want {
+						t.Fatalf("gray %d %d", n, off)
+					}
+				}
+				for _, little := range [...]bool{false, true} {
+					words(got[off:off+2*n], data[off:off+2*n], little, inv)
+					wordsGeneric(want[off:off+2*n], data[off:off+2*n], little, inv)
+					if got != want {
+						t.Fatalf("word %d %d", n, off)
+					}
+				}
+			}
+		}
+	}
+}
+
+var sink int
+
+func rowBench(b *testing.B, k int, fast bool) {
+	for _, tc := range [...]struct {
+		name string
+		n    int
+	}{{"64", 64}, {"1024", 1024}} {
+		b.Run(tc.name, func(b *testing.B) {
+			dst := make([]byte, tc.n)
+			defer free(dst)
+			src := make([]byte, tc.n)
+			defer free(src)
+			b.SetBytes(int64(tc.n))
+			b.ResetTimer()
+			for range b.N {
+				switch k {
+				case 1, 8:
+					if fast {
+						gray(dst, src, uint(k), true)
+					} else {
+						grayGeneric(dst, src, uint(k), true)
+					}
+				case 2:
+					if fast {
+						words(dst, src, true, true)
+					} else {
+						wordsGeneric(dst, src, true, true)
+					}
+				}
+				unsafe.Store(&sink, int(dst[0]))
+			}
+		})
+	}
+}
+func BenchmarkGray1(b *testing.B)        { rowBench(b, 1, true) }
+func BenchmarkGray1Generic(b *testing.B) { rowBench(b, 1, false) }
+func BenchmarkGray8(b *testing.B)        { rowBench(b, 8, true) }
+func BenchmarkGray8Generic(b *testing.B) { rowBench(b, 8, false) }
+func BenchmarkWords(b *testing.B)        { rowBench(b, 2, true) }
+func BenchmarkWordsGeneric(b *testing.B) { rowBench(b, 2, false) }

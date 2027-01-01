@@ -11,6 +11,7 @@ import (
 	"mem"
 	"os"
 	_ "image/bmp"
+	_ "image/tiff"
 	_ "image/webp"
 	_ "image/gif"
 	_ "image/jpeg"
@@ -82,13 +83,25 @@ func inspect(data []byte, a mem.Allocator) {
 func main() {
 	tr := mem.NewTracking()
 	defer tr.Destroy()
-	for _, file := range os.Args[1:] {
+	files := os.Args[1:]
+	reject := len(files) > 0 && files[0] == "-reject"
+	if reject {
+		files = files[1:]
+	}
+	for _, file := range files {
 		data, err := os.ReadFile(file)
 		if err != nil {
 			panic("input")
 		}
 		defer free(data)
-		inspect(data, tr)
+		if reject {
+			r := bytes.NewReader(data)
+			if _, _, e := image.Decode(&r, tr); e == nil {
+				panic("accepted invalid file")
+			}
+		} else {
+			inspect(data, tr)
+		}
 		if tr.Live() != 0 || tr.DoubleFrees() != 0 {
 			panic("decoder ownership")
 		}

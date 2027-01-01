@@ -1,0 +1,78 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from golang.org/x/image v0.47.0, tiff/lzw/reader.go.
+
+package tiff
+
+import "mem"
+
+// unpackLZW accepts 8-bit literals and MSB-first codes. TIFF changes
+// width one code earlier than the ordinary compress/lzw decoder.
+func unpackLZW(src []byte, limit int, a mem.Allocator) []byte {
+	const clearCode = 256
+	const endCode = 257
+	const invalid = 4096
+	var prefix [4096]int
+	var suffix, stack [4096]byte
+	dst := make([dynamic]byte, 0, 512, a)
+	width, hi, last := uint(9), endCode, invalid
+	var bits uint32
+	var nbits uint
+	for {
+		for nbits < width {
+			if len(src) == 0 {
+				return nil
+			}
+			bits = bits<<8 | uint32(src[0])
+			nbits += 8
+			src = src[1:]
+		}
+		nbits -= width
+		code := int(bits>>nbits) & (1<<width - 1)
+		if code == clearCode {
+			width, hi, last = 9, endCode, invalid
+			continue
+		}
+		if code == endCode {
+			return dst[:]
+		}
+		if code > hi || code == hi && last == invalid {
+			return nil
+		}
+		c, i := code, len(stack)
+		if c == hi {
+			c = last
+			for c >= clearCode {
+				c = prefix[c]
+			}
+			i--
+			stack[i] = byte(c)
+			c = last
+		}
+		for c >= clearCode {
+			i--
+			stack[i] = suffix[c]
+			c = prefix[c]
+		}
+		i--
+		stack[i] = byte(c)
+		if len(stack)-i > limit-len(dst) {
+			return nil
+		}
+		dst = append(dst, stack[i:]...)
+		if last != invalid && hi < invalid {
+			prefix[hi], suffix[hi] = last, byte(c)
+		}
+		last, hi = code, hi+1
+		if hi+1 >= 1<<width {
+			if width == 12 {
+				last = invalid
+				hi = invalid - 1
+			} else {
+				width++
+			}
+		}
+	}
+}

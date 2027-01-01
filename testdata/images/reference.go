@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	_ "golang.org/x/image/bmp"
+	_ "golang.org/x/image/tiff"
 	_ "golang.org/x/image/webp"
 	"image"
 	"image/color"
@@ -75,10 +76,21 @@ func inspect(data []byte) {
 }
 
 func main() {
-	for _, file := range os.Args[1:] {
+	files := os.Args[1:]
+	reject := len(files) > 0 && files[0] == "-reject"
+	if reject {
+		files = files[1:]
+	}
+	for _, file := range files {
 		data, err := os.ReadFile(file)
 		if err != nil {
 			panic("input")
+		}
+		if reject {
+			if _, _, err := image.Decode(bytes.NewReader(data)); err == nil {
+				panic("accepted invalid file")
+			}
+			continue
 		}
 		inspect(data)
 	}

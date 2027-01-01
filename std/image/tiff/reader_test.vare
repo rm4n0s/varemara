@@ -1,0 +1,328 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from golang.org/x/image v0.47.0, tiff/reader_test.go
+// and tiff/buffer_test.go. The fax cases are from ccitt/reader_test.go.
+// Copyright 2019 The Go Authors. All rights reserved.
+
+package tiff
+
+import (
+	"bytes"
+	"encoding/binary"
+	"image"
+	"mem"
+	"testing"
+)
+
+// directory builds a two-pixel grayscale strip with room for extra tags.
+func directory(order binary.ByteOrder) [164]byte {
+	var b [164]byte
+	b[0], b[1] = 'I', 'I'
+	if order == binary.BigEndian {
+		b[0], b[1] = 'M', 'M'
+	}
+	order.PutUint16(b[2:], 42)
+	order.PutUint32(b[4:], 8)
+	order.PutUint16(b[8:], 7)
+	for i, t := range [...][2]uint16{{256, 2}, {257, 1}, {258, 8}, {259, 1}, {262, 1}, {273, 162}, {279, 2}} {
+		p := b[10+i*12:]
+		order.PutUint16(p, t[0])
+		order.PutUint16(p[2:], 3)
+		order.PutUint32(p[4:], 1)
+		order.PutUint16(p[8:], t[1])
+	}
+	b[162], b[163] = 123, 54
+	return b
+}
+
+// single exposes the sequential path and fragments each read.
+type single struct{ r bytes.Reader }
+
+func (s *single) Read(p []byte) int cant {
+	if len(p) > 1 {
+		p = p[:1]
+	}
+	return try s.r.Read(p)
+}
+
+// covers: VL-0179 VR-3545
+func TestDecode(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	for _, order := range [...]binary.ByteOrder{binary.LittleEndian, binary.BigEndian} {
+		b := directory(order)
+		for n := 0; n <= len(b); n++ {
+			r := bytes.NewReader(b[:n])
+			cfg, e := DecodeConfig(&r, tr)
+			if e == nil {
+				image.FreeConfig(cfg, tr)
+				if n < 94 || cfg.Width != 2 || cfg.Height != 1 {
+					t.Fatal("size")
+				}
+			} else if n >= 94 {
+				t.Fatal(e)
+			}
+			r.Reset(b[:n])
+			m, err := Decode(&r, tr)
+			if err == nil {
+				p := m.(*image.Gray)
+				if n != len(b) || p.Pix[0] != 123 || p.Pix[1] != 54 {
+					t.Fatal("strip")
+				}
+				p.Free()
+			} else if n == len(b) {
+				t.Fatal(err)
+			}
+			s := single{r: bytes.NewReader(b[:n])}
+			img, name, regErr := image.Decode(&s, tr)
+			if regErr == nil {
+				img.(interface{ Free() }).Free()
+				if name != "tiff" || n != len(b) {
+					t.Fatal("registered")
+				}
+			} else if n == len(b) {
+				t.Fatal(regErr)
+			}
+			if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+				t.Fatalf("prefix %d", n)
+			}
+		}
+	}
+}
+
+func entry(b []byte, i int, tag, kind uint16, count, value uint32) {
+	le := binary.LittleEndian
+	p := b[10+i*12:]
+	le.PutUint16(p, tag)
+	le.PutUint16(p[2:], kind)
+	le.PutUint32(p[4:], count)
+	le.PutUint32(p[8:], value)
+	if int(b[8]) <= i {
+		b[8] = byte(i + 1)
+	}
+}
+
+func TestDirectoryFailures(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	le := binary.LittleEndian
+	for _, tc := range [...]struct {
+		i            int
+		tag, kind    uint16
+		count, value uint32
+		reason       string
+	}{
+		{0, 256, 3, 1, 0, "empty"},
+		{1, 255, 3, 1, 1, "unsorted"},
+		{2, 258, 3, 1, 0, "zero depth"},
+		{2, 258, 3, 1, 2, "depth"},
+		{2, 258, 3, 0xffffffff, 0, "count"},
+		{2, 258, 20, 1, 8, "datatype"},
+		{2, 258, 3, 16, 0xffffffff, "offset"},
+		{4, 262, 3, 1, 5, "model"},
+		{7, 320, 3, 1, 1, "palette"},
+		{7, 339, 3, 1, 2, "sample"},
+		{7, 322, 3, 1, 4, "tile"},
+		{5, 273, 3, 1, 65535, "offset"},
+		{6, 279, 3, 1, 17, "oversized"},
+		{6, 279, 3, 1, 1, "short"},
+		{3, 259, 3, 1, 7, "jpeg"},
+	} {
+		b := directory(le)
+		entry(b[:], tc.i, tc.tag, tc.kind, tc.count, tc.value)
+		r := bytes.NewReader(b[:])
+		if _, err := Decode(&r, tr); err == nil {
+			t.Fatalf("accepted %s", tc.reason)
+		} else {
+			var ok bool
+			switch tc.reason {
+			case "empty", "unsorted", "zero depth":
+				ok = err.HasRoute(Decode->decoder.readHeader.Format)
+			case "depth", "model":
+				ok = err.HasRoute(Decode->decoder.readHeader.Unsupported)
+			case "count":
+				ok = err.HasRoute(Decode->decoder.readHeader->decoder.parseIFD->decoder.ifdUint.Format)
+			case "datatype":
+				ok = err.HasRoute(Decode->decoder.readHeader->decoder.parseIFD->decoder.ifdUint.Unsupported)
+			case "palette":
+				ok = err.HasRoute(Decode->decoder.readHeader->decoder.parseIFD.Format)
+			case "sample":
+				ok = err.HasRoute(Decode->decoder.readHeader->decoder.parseIFD.Unsupported)
+			case "tile":
+				ok = err.HasRoute(Decode->decoder.blocks.Format)
+			case "short":
+				ok = err.HasRoute(Decode->decoder.blocks->decoder.decode.Format)
+			case "oversized":
+				ok = err.HasRoute(Decode->decoder.blocks->decoder.readBlock.Format)
+			case "jpeg":
+				ok = err.HasRoute(Decode->decoder.blocks->decoder.readBlock.Unsupported)
+			case "offset":
+				ok = err.Tag == bytes.Reader.ReadAt.EOF
+			}
+			if !ok {
+				t.Fatalf("%s: %v", tc.reason, err)
+			}
+		}
+		if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+			t.Fatal("directory cleanup")
+		}
+	}
+	d := decoder{features: make(map[int][]uint, context.temp)}
+	d.features[tImageLength] = []uint{^uint(0)}
+	if _, e := d.firstIntVal(tImageLength); e == nil || !e.HasRoute(decoder.firstIntVal.Format) {
+		t.Fatal("range")
+	}
+	if _, e := d.fetch(-1, 1, tr); e == nil || !e.HasRoute(decoder.fetch.Format) {
+		t.Fatal("negative offset")
+	}
+}
+
+func TestBounds(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	for i := range 7 {
+		b := directory(binary.LittleEndian)
+		switch i {
+		case 0:
+			entry(b[:], 0, 256, 4, 1, 0xffffffff)
+			entry(b[:], 1, 257, 4, 1, 0xffffffff)
+		case 1:
+			entry(b[:], 7, 322, 4, 1, 0xffffffff)
+			entry(b[:], 8, 323, 4, 1, 0xffffffff)
+		case 2:
+			entry(b[:], 7, 322, 3, 1, 2048)
+			entry(b[:], 8, 323, 3, 1, 1024)
+		case 3:
+			entry(b[:], 7, 322, 3, 1, 8)
+			entry(b[:], 8, 323, 3, 1, 0)
+		case 4:
+			entry(b[:], 5, 273, 4, 0x3fffffff, 0xffffffff)
+		case 5:
+			entry(b[:], 4, 262, 3, 1, 3)
+			entry(b[:], 7, 320, 3, 3, 150)
+		case 6:
+			entry(b[:], 2, 258, 3, 1, 1)
+			entry(b[:], 7, 317, 3, 1, 2)
+		}
+		r := bytes.NewReader(b[:])
+		if _, e := Decode(&r, tr); e == nil || i == 6 && !e.HasRoute(Decode->decoder.blocks->decoder.decode.Unsupported) {
+			t.Fatalf("bounds %d", i)
+		}
+		if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+			t.Fatal("bounds cleanup")
+		}
+	}
+}
+
+func TestCompressedData(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	for _, code := range [...]byte{cG3, cG4, cLZW, cDeflate} {
+		b := directory(binary.LittleEndian)
+		b[54], b[162], b[163] = code, 0, 0
+		if code == cDeflate {
+			b[162], b[163] = 120, 156
+		}
+		r := bytes.NewReader(b[:])
+		if _, e := Decode(&r, tr); e == nil {
+			t.Fatalf("compression %d", code)
+		}
+		if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+			t.Fatalf("compressed cleanup %d", code)
+		}
+	}
+	b := directory(binary.LittleEndian)
+	entry(b[:], 3, 259, 3, 1, cPackBits)
+	b[162] = 3
+	r := bytes.NewReader(b[:])
+	if _, e := Decode(&r, tr); e == nil || !e.HasRoute(Decode->decoder.blocks->decoder.readBlock.Format) {
+		t.Fatal("short literal")
+	}
+	b[162] = 255
+	r.Reset(b[:])
+	m, e := Decode(&r, tr)
+	if e != nil {
+		t.Fatal(e)
+	}
+	p := m.(*image.Gray)
+	if p.Pix[0] != 54 || p.Pix[1] != 54 {
+		t.Fatal("packbits")
+	}
+	p.Free()
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Fatal("packbits cleanup")
+	}
+}
+
+func TestSequentialOffsets(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	for _, order := range [...]binary.ByteOrder{binary.LittleEndian, binary.BigEndian} {
+		for _, at := range [...]int{4, 78} {
+			b := directory(order)
+			if at == 78 {
+				order.PutUint16(b[72:], 4)
+			}
+			order.PutUint32(b[at:], 0xffffffff)
+			s := single{r: bytes.NewReader(b[:])}
+			if _, e := Decode(&s, tr); e == nil {
+				t.Fatal("huge offset")
+			}
+			if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+				t.Fatal("offset cleanup")
+			}
+		}
+	}
+}
+
+// TestFaxCodes checks the LSB-first and rollback cases of the CCITT reader.
+func TestFaxCodes(t *testing.T) {
+	b := bitReader{src: []byte{5, 216}, lsb: true}
+	for _, want := range [...]uint32{2, 6} {
+		if code, status := decodeCode(&b, modeDecodeTable[:]); status != faxOK || code != want {
+			t.Fatal("mode")
+		}
+	}
+	if _, status := decodeCode(&b, modeDecodeTable[:]); status != errInvalidCode {
+		t.Fatal("bad mode")
+	}
+	for _, want := range "000000011011" {
+		if bit, status := b.nextBit(); status != faxOK || bit != uint64(want-'0') {
+			t.Fatal("rollback")
+		}
+	}
+	for _, table := range [...][][2]int16{modeDecodeTable[:], whiteDecodeTable[:], blackDecodeTable[:]} {
+		// Exercise every possible 13-bit input, checking the decoded value
+		// and how much the reader consumed against a direct tree traversal.
+		for code := range 8192 {
+			src := [2]byte{byte(code >> 5), byte(code << 3)}
+			r := bitReader{src: src[:]}
+			v, status := decodeCode(&r, table)
+			pos := 1
+			for n := 1; n <= 13; n++ {
+				pos = int(table[pos][(code>>(13-n))&1])
+				if pos > 0 {
+					continue
+				}
+				if pos == 0 {
+					if status != errInvalidCode || len(r.src)*8+int(r.nBits) != 16 {
+						t.Fatal("invalid")
+					}
+				} else if status != faxOK || v != uint32(^pos) || len(r.src)*8+int(r.nBits) != 16-n {
+					t.Fatal("valid")
+				}
+				break
+			}
+			if pos > 0 {
+				t.Fatal("code length")
+			}
+		}
+	}
+	var dst [1]byte
+	n, m := highBitsGeneric(dst[:], []byte{125, 126, 127, 128, 129, 130, 0, 255}, false)
+	if dst[0] != 29 || n != 1 || m != 8 {
+		t.Fatal("packing")
+	}
+}

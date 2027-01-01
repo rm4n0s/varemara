@@ -2850,6 +2850,27 @@ Measured on: AMD Ryzen 9 6900HX with Radeon Graphics. Each number is the least o
 | `image/bmp.Row32` | 64 | 14.58 | 29.06 | 0.50 | 12.48 | 8.974 | 1.39 | 72.43 | 77.34 | 0.94 |
 | `image/bmp.Row32` | 1024 | 167.5 | 250.4 | 0.67 | 166.9 | 48.23 | 3.46 | 1080 | 1192 | 0.91 |
 
+### `image/tiff`
+
+Step 75.12 keeps `gray` at 1 and 8 bits per sample and `words` for
+16-bit samples, with `grayGeneric` and `wordsGeneric` on tails. The
+fax packing trial reversed each group of eight lanes and used the high
+bit mask. Keep `highBitsGeneric` alone because native reached 0.90
+times the reference speed at 1024 bytes.
+
+Measured on: AMD Ryzen 9 6900HX with Radeon Graphics. Each number is the least of 1 runs of 200ms each. The load average was 0.15 1.03 1.41 at the start and 1.33 1.27 1.48 at the end.
+
+| function | size | gcc: ported, ns | SIMD, ns | times as fast | clang: ported, ns | SIMD, ns | times as fast | native: ported, ns | SIMD, ns | times as fast |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `image/tiff.Gray1` | 64 | 189.0 | 22.66 | 8.34 | 192.8 | 14.78 | 13.04 | 541.3 | 108.5 | 4.99 |
+| `image/tiff.Gray1` | 1024 | 2909 | 283.0 | 10.28 | 2944 | 193.1 | 15.25 | 8228 | 1720 | 4.78 |
+| `image/tiff.Gray8` | 64 | 236.0 | 9.820 | 24.03 | 255.9 | 5.283 | 48.44 | 732.5 | 51.43 | 14.24 |
+| `image/tiff.Gray8` | 1024 | 3654 | 33.30 | 109.73 | 3877 | 31.05 | 124.86 | 11131 | 740.2 | 15.04 |
+| `image/tiff.Words` | 64 | 38.09 | 9.336 | 4.08 | 35.63 | 9.375 | 3.80 | 273.5 | 91.03 | 3.00 |
+| `image/tiff.Words` | 1024 | 540.4 | 37.10 | 14.57 | 535.3 | 46.83 | 11.43 | 4334 | 1493 | 2.90 |
+| `image/tiff.Fax` | 64 | 20.48 | 21.70 | 0.94 | 10.98 | 7.942 | 1.38 | 120.4 | 111.7 | 1.08 |
+| `image/tiff.Fax` | 1024 | 226.6 | 257.3 | 0.88 | 114.3 | 65.49 | 1.75 | 1584 | 1764 | 0.90 |
+
 ### `image/webp`
 
 Step 75.11 keeps `extractAlpha` from 64 output bytes with

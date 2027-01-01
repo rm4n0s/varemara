@@ -1,0 +1,198 @@
+== testdata/images/main.vare
+// Canonical decoder output for comparison with reference.go. Check that the
+// configuration and the independently decoded image release all owned memory.
+package main
+
+import (
+	"bytes"
+	"encoding/binary"
+	"fmt"
+	"image"
+	"image/color"
+	"mem"
+	"os"
+	_ "image/bmp"
+	_ "image/tiff"
+	_ "image/webp"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
+)
+
+func write(data []byte) {
+	if n, err := os.Stdout.Write(data); err != nil || n != len(data) {
+		panic("image output")
+	}
+}
+
+func pixel(b []byte, r, g, blue, a uint32) {
+	binary.BigEndian.PutUint16(b, uint16(r))
+	binary.BigEndian.PutUint16(b[2:], uint16(g))
+	binary.BigEndian.PutUint16(b[4:], uint16(blue))
+	binary.BigEndian.PutUint16(b[6:], uint16(a))
+}
+
+func model(m color.Model) {
+	if p, ok := m.(*color.Palette); ok {
+		fmt.Println("palette", len(*p))
+		var b [8]byte
+		for _, c := range *p {
+			r, g, blue, a := c.RGBA()
+			pixel(b[:], r, g, blue, a)
+			write(b[:])
+		}
+		return
+	}
+	for i, c := range [...]color.Model{color.RGBAModel, color.RGBA64Model, color.NRGBAModel, color.NRGBA64Model, color.GrayModel, color.Gray16Model, color.YCbCrModel, color.NYCbCrAModel, color.CMYKModel, color.AlphaModel, color.Alpha16Model} {
+		if m == c {
+			fmt.Println("model", i)
+			return
+		}
+	}
+	panic("unrecognized color model")
+}
+
+func inspect(data []byte, a mem.Allocator) {
+	r := bytes.NewReader(data)
+	cfg, format, err := image.DecodeConfig(&r, a)
+	if err != nil {
+		panic("config")
+	}
+	fmt.Println(format, cfg.Width, cfg.Height)
+	model(cfg.ColorModel)
+	image.FreeConfig(cfg, a)
+	r.Reset(data)
+	img, name, err2 := image.Decode(&r, a)
+	if err2 != nil {
+		panic("pixels")
+	}
+	defer img.(interface{ Free() }).Free()
+	bounds := img.Bounds()
+	fmt.Println(name, bounds.Min.X, bounds.Min.Y, bounds.Max.X, bounds.Max.Y)
+	model(img.ColorModel())
+	row := make([]byte, bounds.Dx()*8, a)
+	defer free(row, a)
+	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+		for x := bounds.Min.X; x < bounds.Max.X; x++ {
+			red, green, blue, alpha := img.(image.RGBA64Image).RGBA64At(x, y).RGBA()
+			pixel(row[(x-bounds.Min.X)*8:], red, green, blue, alpha)
+		}
+		write(row)
+	}
+}
+
+func main() {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	files := os.Args[1:]
+	reject := len(files) > 0 && files[0] == "-reject"
+	if reject {
+		files = files[1:]
+	}
+	for _, file := range files {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			panic("input")
+		}
+		defer free(data)
+		if reject {
+			r := bytes.NewReader(data)
+			if _, _, e := image.Decode(&r, tr); e == nil {
+				panic("accepted invalid file")
+			}
+		} else {
+			inspect(data, tr)
+		}
+		if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+			panic("decoder ownership")
+		}
+	}
+}
+
+== testdata/images/compare.sh
+#!/bin/sh
+# Run in the repository root with VAREMARA set to the compiler under test.
+set -eu
+. scripts/portable.sh
+need timeout go cmp git bzip2
+work=$(mktemp -d)
+at_exit 'rm -rf "$work"'
+source_dir=$PWD/testdata/images
+pin=$(git -C reference/x-image rev-parse HEAD)
+test "$pin" = c437a9130dcb43e6df402a034160826e29fd29b8
+go_pin=$(git -C reference/go rev-parse HEAD)
+test "$go_pin" = 2aae1000ea1d4b28923b96db28acf4e3b99d6aff
+test "$(go env GOVERSION)" = go1.27.3
+echo "Go 1.27.3 $go_pin"
+echo "golang.org/x/image v0.47.0 $pin"
+(cd reference/x-image && timeout -k 3 120 go build -o "$work/reference" "$source_dir/reference.go")
+for backend in native c; do
+    timeout -k 3 180 "$VAREMARA" build -backend "$backend" -o "$work/$backend" testdata/images
+done
+
+compare_format() {
+    kind=$1
+    shift
+    timeout -k 3 120 "$work/reference" "$@" >"$work/go"
+    for backend in native c; do
+        timeout -k 3 180 "$work/$backend" "$@" >"$work/output"
+        cmp "$work/go" "$work/output"
+        echo "$kind $backend $# files, matching configs, models, bounds, palettes and all RGBA64 pixels, no live blocks"
+    done
+}
+
+compare_format bmp reference/x-image/testdata/*.bmp
+compare_format webp reference/x-image/testdata/*.webp
+set --
+for file in reference/x-image/testdata/*.tiff; do
+    case "$file" in
+        */invalid-palette-ref.tiff) continue ;;
+    esac
+    set -- "$@" "$file"
+done
+compare_format tiff "$@"
+for tile in reference/x-image/tiff/testdata/*.tiff.bz2; do
+    bzip2 -dc "$tile" >"$work/${tile##*/}.raw"
+done
+compare_format tiff-padded "$work"/*.raw
+set -- reference/x-image/testdata/invalid-palette-ref.tiff reference/x-image/tiff/testdata/*.tiff
+for decoder in reference native c; do
+    timeout -k 3 60 "$work/$decoder" -reject "$@"
+    echo "tiff $decoder $# malformed files rejected"
+done
+compare_format gif reference/go/src/image/testdata/*.gif
+compare_format jpeg reference/go/src/image/testdata/*.jpeg
+compare_format png reference/go/src/image/testdata/*.png
+echo "Omissions: decoding only, first TIFF directory, no JPEG-compressed TIFF or animated WebP playback."
+echo "SIMD decisions from docs/SIMD.md, measured on Ryzen 9 6900HX at 64 and 1024 bytes with GCC, Clang and native:"
+echo "BMP indexed expansion at least 1.75x. Keep 24/32-bit rows scalar."
+echo "WebP alpha extraction at least 1.99x. Keep vertical filtering and green restoration scalar."
+echo "TIFF grayscale and 16-bit samples at least 2.90x. Keep CCITT packing scalar."
+finish
+
+$ testdata/images/compare.sh
+Go 1.27.3 2aae1000ea1d4b28923b96db28acf4e3b99d6aff
+golang.org/x/image v0.47.0 c437a9130dcb43e6df402a034160826e29fd29b8
+bmp native 9 files, matching configs, models, bounds, palettes and all RGBA64 pixels, no live blocks
+bmp c 9 files, matching configs, models, bounds, palettes and all RGBA64 pixels, no live blocks
+webp native 17 files, matching configs, models, bounds, palettes and all RGBA64 pixels, no live blocks
+webp c 17 files, matching configs, models, bounds, palettes and all RGBA64 pixels, no live blocks
+tiff native 16 files, matching configs, models, bounds, palettes and all RGBA64 pixels, no live blocks
+tiff c 16 files, matching configs, models, bounds, palettes and all RGBA64 pixels, no live blocks
+tiff-padded native 13 files, matching configs, models, bounds, palettes and all RGBA64 pixels, no live blocks
+tiff-padded c 13 files, matching configs, models, bounds, palettes and all RGBA64 pixels, no live blocks
+tiff reference 4 malformed files rejected
+tiff native 4 malformed files rejected
+tiff c 4 malformed files rejected
+gif native 5 files, matching configs, models, bounds, palettes and all RGBA64 pixels, no live blocks
+gif c 5 files, matching configs, models, bounds, palettes and all RGBA64 pixels, no live blocks
+jpeg native 30 files, matching configs, models, bounds, palettes and all RGBA64 pixels, no live blocks
+jpeg c 30 files, matching configs, models, bounds, palettes and all RGBA64 pixels, no live blocks
+png native 6 files, matching configs, models, bounds, palettes and all RGBA64 pixels, no live blocks
+png c 6 files, matching configs, models, bounds, palettes and all RGBA64 pixels, no live blocks
+Omissions: decoding only, first TIFF directory, no JPEG-compressed TIFF or animated WebP playback.
+SIMD decisions from docs/SIMD.md, measured on Ryzen 9 6900HX at 64 and 1024 bytes with GCC, Clang and native:
+BMP indexed expansion at least 1.75x. Keep 24/32-bit rows scalar.
+WebP alpha extraction at least 1.99x. Keep vertical filtering and green restoration scalar.
+TIFF grayscale and 16-bit samples at least 2.90x. Keep CCITT packing scalar.
+exit code 0

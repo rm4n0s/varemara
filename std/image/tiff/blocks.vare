@@ -1,0 +1,157 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from golang.org/x/image v0.47.0, tiff/reader.go.
+
+package tiff
+
+import (
+	"image"
+	"mem"
+	"math"
+)
+
+func (d *decoder) blocks(a mem.Allocator) image.Image cant Format {
+	var img image.Image
+	blockPadding := false
+	blockWidth := d.config.Width
+	blockHeight := d.config.Height
+	blocksAcross := 1
+	blocksDown := 1
+
+	if d.config.Width == 0 {
+		blocksAcross = 0
+	}
+	if d.config.Height == 0 {
+		blocksDown = 0
+	}
+
+	var blockOffsets, blockCounts []uint
+
+	if d.firstVal(tTileWidth) != 0 {
+		blockPadding = true
+
+		blockWidth = try d.firstIntVal(tTileWidth)
+		blockHeight = try d.firstIntVal(tTileLength)
+
+		// The specification says that tile widths and lengths must be a multiple of 16.
+		// We currently permit invalid sizes, but reject anything too small to limit the
+		// amount of work a malicious input can force us to perform.
+		if blockWidth < 8 || blockHeight < 8 {
+			fail Format("tiff: invalid format", msg: "tile size is too small")
+		}
+		// Same conservative assumption on bytes-per-pixel as for the image dimensions.
+		if blockWidth > math.MaxInt/8/blockHeight {
+			fail Format("tiff: invalid format", msg: "tile size is too large")
+		}
+		if blockWidth-d.config.Width > 16 || blockHeight-d.config.Height > 16 {
+			// Tiles may be padded to the nearest multiple of 16, but one of
+			// the dimensions of the tile exceeds the image dimension by more
+			// than padding would require.
+			//
+			// Typical TIFF tiles are 256x256, but 1024x1024 appears to be
+			// in occasional use. If the tile is both larger than the image
+			// and has more than 1024 pixels in one dimension, it's
+			// probably malicious input.
+			//
+			// Note that this still permits very large tiles,
+			// so long as the tile is smaller than the image dimensions.
+			// A gigapixel image with a 2048x2048 tile size
+			// (used in some GIS applications)
+			// will be valid because the image dimensions are much larger
+			// than the tile size.
+			if blockWidth > 1024 || blockHeight > 1024 {
+				fail Format("tiff: invalid format", msg: "tile size exceeds image size")
+			}
+		}
+		if blockWidth != 0 {
+			blocksAcross = (d.config.Width + blockWidth - 1) / blockWidth
+		}
+		if blockHeight != 0 {
+			blocksDown = (d.config.Height + blockHeight - 1) / blockHeight
+		}
+
+		blockOffsets = try d.parseIFDOffsets(tTileOffsets, blocksAcross*blocksDown)
+		blockCounts = try d.parseIFDOffsets(tTileByteCounts, blocksAcross*blocksDown)
+	} else {
+
+		if v := d.firstVal(tRowsPerStrip); v > 0 && v < uint(blockHeight) {
+			blockHeight = int(v)
+		}
+
+		if blockHeight != 0 {
+			// This can't overflow: We require that w*h*8 not overflow and
+			// blockHeight is no more than d.config.Height.
+			blocksDown = (d.config.Height + blockHeight - 1) / blockHeight
+		}
+
+		blockOffsets = try d.parseIFDOffsets(tStripOffsets, blocksDown)
+		blockCounts = try d.parseIFDOffsets(tStripByteCounts, blocksDown)
+	}
+
+	// Check if we have the right number of strips/tiles, offsets and counts.
+	if n := blocksAcross * blocksDown; len(blockOffsets) < n || len(blockCounts) < n {
+		fail Format("tiff: invalid format", msg: "inconsistent header")
+	}
+
+	imgRect := image.Rect(0, 0, d.config.Width, d.config.Height)
+	switch d.mode {
+	case mGray, mGrayInvert:
+		if d.bpp == 16 {
+			img = image.NewGray16(imgRect, a)
+		} else {
+			img = image.NewGray(imgRect, a)
+		}
+	case mPaletted:
+		p := image.NewPaletted(imgRect, d.copyPalette(a), a)
+		p.OwnPalette()
+		img = p
+	case mNRGBA:
+		if d.bpp == 16 {
+			img = image.NewNRGBA64(imgRect, a)
+		} else {
+			img = image.NewNRGBA(imgRect, a)
+		}
+	case mRGB, mRGBA:
+		if d.bpp == 16 {
+			img = image.NewRGBA64(imgRect, a)
+		} else {
+			img = image.NewRGBA(imgRect, a)
+		}
+	}
+
+	success := false
+	defer func() {
+		if !success {
+			img.(interface{ Free() }).Free()
+		}
+	}()
+	scratch := mem.NewArena(4096, a)
+	if scratch == nil {
+		panic("tiff: no memory for strip")
+	}
+	defer scratch.Destroy()
+	blockMaxDataSize := int64(blockWidth) * int64(blockHeight) * 8
+	for i := 0; i < blocksAcross; i++ {
+		blkW := blockWidth
+		if !blockPadding && i == blocksAcross-1 && d.config.Width%blockWidth != 0 {
+			blkW = d.config.Width % blockWidth
+		}
+		for j := 0; j < blocksDown; j++ {
+			blkH := blockHeight
+			if !blockPadding && j == blocksDown-1 && d.config.Height%blockHeight != 0 {
+				blkH = d.config.Height % blockHeight
+			}
+			offset := int64(blockOffsets[j*blocksAcross+i])
+			n := int64(blockCounts[j*blocksAcross+i])
+
+			scratch.Reset()
+			d.buf = try d.readBlock(offset, n, blockMaxDataSize, blkW, blkH, scratch.Allocator())
+			xmin, ymin := i*blockWidth, j*blockHeight
+			try d.decode(img, xmin, ymin, xmin+blkW, ymin+blkH)
+		}
+	}
+	success = true
+	return img
+}

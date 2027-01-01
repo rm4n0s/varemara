@@ -8929,3 +8929,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 17 quick and ten focused checks passed including Clang address/undefined and WebAssembly. Both scalar runs, the upstream WebP and RIFF tests, library, portcheck and trace checks passed. The two upstream codec packages have no separate tests. Affected preview selected 1,082 checks. Full validation deferred.
 - **Proof:** The six-format comparison is due at 75.12.
 - **Deviations and follow-ups:** Keep SIMD alpha extraction. Vertical filtering and green restoration missed the threshold on at least one build. VR-3545 stays open pending TIFF.
+
+## 75.12 Decode TIFF images and compare all formats
+
+- **Date:** 2027-01-01
+- **Branch:** feat/step-75.12-tiff
+- **Summary:** Read the first TIFF directory in both byte orders. Decode strips and tiles with no compression, PackBits, Deflate, TIFF LZW and Group 3 or 4 fax. Register both headers and close VR-3545.
+- **Main files:** `std/image/tiff/`, `testdata/images/`, `testdata/run/75.12-tiff/`, portcheck, NOTICE, library, SIMD and trace tables.
+- **Tests:** Reproduced the missing import. Adapted the 22 upstream reader tests, sequential buffering and CCITT packing, table and rollback cases. Reviewed the two byte orders in the Go golden after fixing the temporary generator's module paths and Reader pointer. Corrected the external EOF assertion to use the imported tag. Compared 96 valid files and four rejected TIFFs on both backends. All models, palettes, bounds and pixels matched with no live blocks or double frees.
+- **Checks:** All 17 quick and ten focused checks passed, including Clang address/undefined and WebAssembly. Both scalar runs, the upstream TIFF and CCITT reader cases, portcheck, library and trace checks passed. SIMD met the threshold for grayscale and word conversion. Affected preview selected 1,084 checks. Full validation deferred.
+- **Proof:** [Six registered formats](implemented-proofs/75.12-images.txt), exit 0.
+- **Deviations and follow-ups:** Keep fax packing scalar. The private fax reader implements the known-height TIFF subset. No upstream standalone fax API or writer.

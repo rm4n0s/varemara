@@ -1,0 +1,76 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from golang.org/x/image v0.47.0, tiff/compress.go
+// and tiff/reader.go.
+
+package tiff
+
+import (
+	"bytes"
+	"compress/zlib"
+	"io"
+	"mem"
+)
+
+// unpackBits expands literal and repeated runs. -128 is a no-op.
+func unpackBits(src []byte, limit int, a mem.Allocator) []byte {
+	dst := make([dynamic]byte, 0, 128, a)
+	for len(src) > 0 {
+		code := int(int8(src[0]))
+		src = src[1:]
+		switch {
+		case code >= 0:
+			if len(src) <= code || limit-len(dst) <= code {
+				return nil
+			}
+			dst = append(dst, src[:code+1]...)
+			src = src[code+1:]
+		case code == -128:
+		default:
+			if len(src) == 0 || limit-len(dst) < 1-code {
+				return nil
+			}
+			for j := 0; j < 1-code; j++ {
+				dst = append(dst, src[0])
+			}
+			src = src[1:]
+		}
+	}
+	return dst[:]
+}
+
+func (d *decoder) readBlock(offset, n, limit int64, w, h int, a mem.Allocator) []byte cant Format, Unsupported {
+	kind := d.firstVal(tCompression)
+	if (kind == 0 || kind == cNone) && n > limit {
+		fail Format("tiff: block data size too large")
+	}
+	data := try d.fetch(offset, n, a)
+	var pixels []byte
+	switch kind {
+	case cNone, 0:
+		return data
+	case cG3, cG4:
+		pixels = fax(data, w, h, kind == cG3, d.firstVal(tFillOrder) == 2, d.mode == mGrayInvert, a)
+	case cLZW:
+		pixels = unpackLZW(data, int(limit), a)
+	case cDeflate, cDeflateOld:
+		r := bytes.NewReader(data)
+		z := try zlib.NewReader(&r, a)
+		limited := io.LimitedReader{R: &z, N: limit}
+		p, readErr := io.ReadAll(&limited, a)
+		closeErr := z.Close()
+		fail readErr
+		fail closeErr
+		return p
+	case cPackBits:
+		pixels = unpackBits(data, int(limit), a)
+	default:
+		fail Unsupported("tiff: unsupported compression", compression: kind)
+	}
+	if pixels == nil {
+		fail Format("tiff: invalid compressed data", compression: kind)
+	}
+	return pixels
+}

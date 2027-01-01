@@ -1,0 +1,373 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from golang.org/x/image v0.47.0, tiff/reader.go.
+
+// Package tiff decodes the first image in a TIFF file.
+package tiff
+
+import (
+	"encoding/binary"
+	"image"
+	"image/color"
+	"io"
+	"math"
+	"mem"
+	"strings"
+)
+
+type decoder struct {
+	r         io.Reader
+	cache     [dynamic]byte
+	a         mem.Allocator
+	byteOrder binary.ByteOrder
+	config    image.Config
+	mode      imageMode
+	bpp       uint
+	features  map[int][]uint
+	ifd       map[int][ifdLen]byte
+	palette   color.Palette
+
+	buf   []byte
+	off   int    // Current offset in buf.
+	v     uint32 // Buffer value for reading with arbitrary bit depths.
+	nbits uint   // Remaining number of bits in v.
+}
+
+// firstVal returns the first uint of the features entry with the given tag,
+// or 0 if the tag does not exist.
+func (d *decoder) firstVal(tag int) uint {
+	f := d.features[tag]
+	if len(f) == 0 {
+		return 0
+	}
+	return f[0]
+}
+
+// firstIntVal returns the first int of the features entry with the given tag,
+// or 0 if the tag does not exist.
+// If the tag overflows an int, it returns an error.
+func (d *decoder) firstIntVal(tag int) int cant Format {
+	v := d.firstVal(tag)
+	if v > math.MaxInt {
+		fail Format("tiff: invalid format", msg: "IFD value too large")
+	}
+	return int(v)
+}
+
+// ifdUint decodes the IFD entry in p, which must be of the Byte, Short
+// or Long type, and returns the decoded uint values.
+//
+// maxCount limits the number of values.
+// If the entry contains more than maxCount values, only the first maxCount are parsed.
+func (d *decoder) ifdUint(p []byte, maxCount int) []uint cant Format, Unsupported {
+	var raw []byte
+	if len(p) < ifdLen {
+		fail Format("tiff: invalid format", msg: "bad IFD entry")
+	}
+
+	datatype := d.byteOrder.Uint16(p[2:4])
+	if dt := int(datatype); dt <= 0 || dt >= len(lengths) {
+		fail Unsupported("tiff: unsupported feature", msg: "IFD entry datatype")
+	}
+
+	count := d.byteOrder.Uint32(p[4:8])
+	if count > math.MaxInt32/lengths[datatype] {
+		fail Format("tiff: invalid format", msg: "IFD data too large")
+	}
+	truncatedCount := minInt(int(count), maxCount)
+	if datalen := lengths[datatype] * count; datalen > 4 {
+		truncatedLen := uint64(lengths[datatype]) * uint64(truncatedCount)
+		// The IFD contains a pointer to the real value.
+		raw = try d.fetch(int64(d.byteOrder.Uint32(p[8:12])), int64(truncatedLen), d.a)
+	} else {
+		raw = p[8 : 8+datalen]
+	}
+
+	if truncatedCount > math.MaxInt/8 {
+		fail Format("tiff: IFD table too large")
+	}
+	u := make([]uint, truncatedCount, d.a)
+	switch datatype {
+	case dtByte:
+		for i := range u {
+			u[i] = uint(raw[i])
+		}
+	case dtShort:
+		for i := range u {
+			u[i] = uint(d.byteOrder.Uint16(raw[2*i : 2*(i+1)]))
+		}
+	case dtLong:
+		for i := range u {
+			u[i] = uint(d.byteOrder.Uint32(raw[4*i : 4*(i+1)]))
+		}
+	default:
+		fail Unsupported("tiff: unsupported feature", msg: "data type")
+	}
+	return u
+}
+
+// parseIFDOffsets parses an IFD entry stored in d.ifd using ifdUint.
+// For IFD entries which can be large, we delay reading and parsing the entry
+// until we know the image size, which lets us set reasonable bounds on the IFD entry.
+func (d *decoder) parseIFDOffsets(tag int, maxCount int) []uint cant {
+	p, ok := d.ifd[tag]
+	if !ok {
+		return nil
+	}
+	return try d.ifdUint(p[:], maxCount)
+}
+
+// parseIFD decides whether the IFD entry in p is "interesting" and
+// stows away the data in the decoder. It returns the tag number of the
+// entry and an error, if any.
+func (d *decoder) parseIFD(p []byte) int cant Format, Unsupported {
+	// smallEntryMaxCount is the limit to use for parsed IFD entries that
+	// don't scale with the image size.
+	//
+	// We could be more precise and limit the number of entries to exactly the
+	// correct limit (for example, tTileWidth should always have exactly one value),
+	// but 16 is small enough to prevent excessive allocation and large enough to
+	// allow for any multi-value entry.
+	const smallEntryMaxCount = 16
+
+	tag := d.byteOrder.Uint16(p[0:2])
+	switch tag {
+	case tBitsPerSample,
+		tExtraSamples,
+		tPhotometricInterpretation,
+		tCompression,
+		tPredictor,
+		tRowsPerStrip,
+		tTileWidth,
+		tTileLength,
+		tImageLength,
+		tImageWidth,
+		tFillOrder,
+		tT4Options,
+		tT6Options:
+		val := try d.ifdUint(p, smallEntryMaxCount)
+		d.features[int(tag)] = val
+	case tStripOffsets,
+		tStripByteCounts,
+		tTileOffsets,
+		tTileByteCounts:
+		// These keys may contain many values.
+		// Stash the IFD entry for later parsing.
+		var v [ifdLen]byte
+		copy(v[:], p)
+		d.ifd[int(tag)] = v
+	case tColorMap:
+		const maxColors = 256
+		val := try d.ifdUint(p, (3*maxColors)+1)
+		numcolors := len(val) / 3
+		if len(val)%3 != 0 || numcolors <= 0 || numcolors > maxColors {
+			fail Format("tiff: invalid format", msg: "bad ColorMap length")
+		}
+		d.palette = make(color.Palette, numcolors, d.a)
+		for i := 0; i < numcolors; i++ {
+			d.palette[i] = color.Copy(color.RGBA64{
+				uint16(val[i]),
+				uint16(val[i+numcolors]),
+				uint16(val[i+2*numcolors]),
+				0xffff,
+			}, d.a)
+		}
+	case tSampleFormat:
+		// Page 27 of the spec: If the SampleFormat is present and
+		// the value is not 1 [= unsigned integer data], a Baseline
+		// TIFF reader that cannot handle the SampleFormat value
+		// must terminate the import process gracefully.
+		val := try d.ifdUint(p, smallEntryMaxCount)
+		for _, v := range val {
+			if v != 1 {
+				fail Unsupported("tiff: unsupported feature", msg: "sample format")
+			}
+		}
+	}
+	return int(tag)
+}
+
+// readHeader checks the first directory before allocating the output.
+func (d *decoder) readHeader() cant Format, Unsupported {
+	d.features = make(map[int][]uint, d.a)
+	d.ifd = make(map[int][ifdLen]byte, d.a)
+	p := try d.fetch(0, 8, d.a)
+	switch strings.FromBytes(p[:4], d.a) {
+	case leHeader:
+		d.byteOrder = binary.LittleEndian
+	case beHeader:
+		d.byteOrder = binary.BigEndian
+	default:
+		fail Format("tiff: invalid format", msg: "malformed header")
+	}
+
+	ifdOffset := int64(d.byteOrder.Uint32(p[4:8]))
+
+	// The first two bytes contain the number of entries (12 bytes each).
+
+	p = try d.fetch(ifdOffset, 2, d.a)
+	numItems := int(d.byteOrder.Uint16(p))
+	p = try d.fetch(ifdOffset+2, int64(ifdLen*numItems), d.a)
+	prevTag := -1
+	for i := 0; i < len(p); i += ifdLen {
+		tag := try d.parseIFD(p[i : i+ifdLen])
+		if tag <= prevTag {
+			fail Format("tiff: invalid format", msg: "tags are not sorted in ascending order")
+		}
+		prevTag = tag
+	}
+
+	d.config.Width = try d.firstIntVal(tImageWidth)
+	d.config.Height = try d.firstIntVal(tImageLength)
+	if d.config.Width == 0 || d.config.Height == 0 {
+		fail Format("tiff: invalid format", msg: "zero-size image")
+	}
+	// Check that the image fits in memory.
+	// This conservatively assumes 8 bytes per pixel,
+	// rather than using the actual pixel size.
+	if d.config.Width > math.MaxInt/8/d.config.Height {
+		fail Format("tiff: invalid format", msg: "image too large")
+	}
+
+	if _, ok := d.features[tBitsPerSample]; !ok {
+		// Default is 1 per specification.
+		b := make([]uint, 1, d.a)
+		b[0] = 1
+		d.features[tBitsPerSample] = b
+	}
+	d.bpp = d.firstVal(tBitsPerSample)
+	switch d.bpp {
+	case 0:
+		fail Format("tiff: invalid format", msg: "BitsPerSample must not be 0")
+	case 1, 8, 16:
+		// Nothing to do, these are accepted by this implementation.
+	default:
+		fail Unsupported("tiff: unsupported BitsPerSample", bits: d.bpp)
+	}
+
+	// Determine the image mode.
+	switch d.firstVal(tPhotometricInterpretation) {
+	case pRGB:
+		if d.bpp == 16 {
+			for _, b := range d.features[tBitsPerSample] {
+				if b != 16 {
+					fail Format("tiff: invalid format", msg: "wrong number of samples for 16bit RGB")
+				}
+			}
+		} else {
+			for _, b := range d.features[tBitsPerSample] {
+				if b != 8 {
+					fail Format("tiff: invalid format", msg: "wrong number of samples for 8bit RGB")
+				}
+			}
+		}
+		// RGB images normally have 3 samples per pixel.
+		// If there are more, ExtraSamples (p. 31-32 of the spec)
+		// gives their meaning (usually an alpha channel).
+		//
+		// This implementation does not support extra samples
+		// of an unspecified type.
+		switch len(d.features[tBitsPerSample]) {
+		case 3:
+			d.mode = mRGB
+			if d.bpp == 16 {
+				d.config.ColorModel = color.RGBA64Model
+			} else {
+				d.config.ColorModel = color.RGBAModel
+			}
+		case 4:
+			switch d.firstVal(tExtraSamples) {
+			case 1:
+				d.mode = mRGBA
+				if d.bpp == 16 {
+					d.config.ColorModel = color.RGBA64Model
+				} else {
+					d.config.ColorModel = color.RGBAModel
+				}
+			case 2:
+				d.mode = mNRGBA
+				if d.bpp == 16 {
+					d.config.ColorModel = color.NRGBA64Model
+				} else {
+					d.config.ColorModel = color.NRGBAModel
+				}
+			default:
+				fail Format("tiff: invalid format", msg: "wrong number of samples for RGB")
+			}
+		default:
+			fail Format("tiff: invalid format", msg: "wrong number of samples for RGB")
+		}
+	case pPaletted:
+		d.mode = mPaletted
+		d.config.ColorModel = &d.palette
+	case pWhiteIsZero:
+		d.mode = mGrayInvert
+		if d.bpp == 16 {
+			d.config.ColorModel = color.Gray16Model
+		} else {
+			d.config.ColorModel = color.GrayModel
+		}
+	case pBlackIsZero:
+		d.mode = mGray
+		if d.bpp == 16 {
+			d.config.ColorModel = color.Gray16Model
+		} else {
+			d.config.ColorModel = color.GrayModel
+		}
+	default:
+		fail Unsupported("tiff: unsupported feature", msg: "color model")
+	}
+	if d.firstVal(tPhotometricInterpretation) != pRGB {
+		if len(d.features[tBitsPerSample]) != 1 {
+			fail Unsupported("tiff: unsupported feature", msg: "extra samples")
+		}
+	}
+
+}
+func init() {
+	image.RegisterFormat("tiff", leHeader, Decode, DecodeConfig)
+	image.RegisterFormat("tiff", beHeader, Decode, DecodeConfig)
+}
+
+func (d *decoder) copyPalette(a mem.Allocator) color.Palette {
+	p := make(color.Palette, len(d.palette), a)
+	for i, c := range d.palette {
+		p[i] = color.Copy(c, a)
+	}
+	return p
+}
+
+// DecodeConfig reads the first directory. Allocates a palette with a for
+// indexed images. Release it with image.FreeConfig.
+func DecodeConfig(r io.Reader, a mem.Allocator = context.allocator) image.Config cant {
+	scratch := mem.NewArena(4096, a)
+	if scratch == nil {
+		panic("tiff: no memory for directory")
+	}
+	defer scratch.Destroy()
+	d := decoder{r: r, a: scratch.Allocator()}
+	try d.readHeader()
+	if d.mode == mPaletted {
+		p := new(color.Palette, a)
+		*p = d.copyPalette(a)
+		d.config.ColorModel = p
+	}
+	return d.config
+}
+
+// Decode reads the first image. Allocates the image and any palette with
+// a. Release the result with its concrete Free method.
+//
+// vet:result 1 own
+func Decode(r io.Reader, a mem.Allocator = context.allocator) image.Image cant {
+	scratch := mem.NewArena(4096, a)
+	if scratch == nil {
+		panic("tiff: no memory for directory")
+	}
+	defer scratch.Destroy()
+	d := decoder{r: r, a: scratch.Allocator()}
+	try d.readHeader()
+	return try d.blocks(a)
+}
