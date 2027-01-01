@@ -8434,3 +8434,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks** All 13 quick checks passed on Apple silicon. The additional 11-check affected selection is running.
 - **Proof** None required.
 - **Follow-up** Preserve the failed records and repeat qualification after the HTTP/2 regression is resolved.
+
+## M71 fix. Check the HTTP/2 stream window at the first excess byte
+
+- **Date** 2027-01-01
+- **Branch** fix/m71-http2-window
+- **Summary** The sixth DATA write in TestTransportHostileDataOverWindow could race a valid connection close after the fifth frame. Fill the stream window exactly, require a PING acknowledgement, send one more byte, then require GOAWAY with FLOW_CONTROL_ERROR and a closed connection. Keep the response body unread until then.
+- **Main files** std/net/http/internal/http2/transport_routes_test.vare and PORT.md.
+- **Tests** The Linux native AVX2 package run failed at fakeEnd.Write.Reset, reproduced on trial 405 on that worker. The revised test passed 1,000 repetitions there and 250 on the other Linux host. The full native AVX2 package run passed. The native and sanitized Clang runs of TestTransportHostileData passed. Portcheck printed nothing. Coverage was 91.8% of statements, 70.3% of decisions and 67.0% of conditions.
+- **Checks** All 16 quick checks passed on Apple silicon. The 14-check affected selection is running. The preceding selector fix passed its 11 affected checks with seven reused results. The Mac omitted the x86-64 assembly and Linux library guide builds and the signed iOS device run.
+- **Proof** None required.
+- **Follow-up** Preserve the failed records and repeat qualification on the updated candidate.

@@ -720,9 +720,11 @@ func TestTransportGzipBodyCorrupt(t *testing.T) {
 // What a broken or hostile server does.
 
 func TestTransportHostileDataOverWindow(t *testing.T) {
-	// A server that sends more DATA than the window allows ends the connection.
+	// The connection has its initial window in addition to the configured amount,
+	// so the stream runs out of credit first.
+	const window = 1 << 16
 	var cfg testTransportConfig
-	cfg.h2 = Config{MaxReceiveBufferPerConnection: 1 << 16, MaxReceiveBufferPerStream: 1 << 16}
+	cfg.h2 = Config{MaxReceiveBufferPerConnection: window, MaxReceiveBufferPerStream: window}
 	tc := newTestClientConn(t, &cfg)
 	defer tc.Close()
 	tc.greet()
@@ -730,13 +732,19 @@ func TestTransportHostileDataOverWindow(t *testing.T) {
 	tc.wantFrameType(FrameHeaders)
 	tc.writeResponse(rt.streamID(), false, ":status", "200")
 	rt.wantStatus(200)
-	for i := 0; i < 6; i++ {
-		tc.writeData(rt.streamID(), false, make([]byte, 16384, context.temp))
+	// Leave the body unread. The PING acknowledgement proves that the client
+	// accepted a full window without returning any credit.
+	data := make([]byte, 16384, context.temp)
+	for sent := 0; sent < window; sent += len(data) {
+		tc.writeData(rt.streamID(), false, data)
 	}
-	// Nothing is read before the client ends the connection: the window is not given back.
+	tc.wantIdle()
+	// One more byte must end the connection. A later write could race its close.
+	tc.writeData(rt.streamID(), false, data[:1])
 	tc.wantGoAway(0, ErrCodeFlowControl)
+	tc.wantClosed()
 	res := rt.response()
-	buf := make([]byte, 1<<16, context.temp)
+	buf := make([]byte, window, context.temp)
 	var rerr error
 	for rerr == nil {
 		_, rerr = res.Body.Read(buf)
