@@ -1,0 +1,3 @@
+package async
+
+const hasSockets = false

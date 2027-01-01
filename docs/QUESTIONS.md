@@ -9407,3 +9407,9 @@ Use an unsigned simulator build of a temporary project with its own bundle ident
 **Chosen meanwhile** Count ordinary submissions until Check consumes their result, even after collection. This keeps errors owned by the loop through Free and makes copies safe to reject. Reserve an additional close slot per handle so shutting down a full loop can still progress. Use zero defaults of 256 connections, 1024 operations and 4096 bytes per buffer. Cap counts at 2^20 and buffer length at 1 GiB to bound table arithmetic. Handles and IDs are valid only during the lifetime of their loop.
 
 **If changed** Revisit ownership of unchecked results, capacity tests and the allocation and shutdown paths together.
+
+## 2528. Do listeners occupy the connection budget? (2027-01-01, step 72.3)
+
+**Chosen meanwhile** Allow MaxConnections active or connecting streams and the same number of listeners separately. A one-connection server can listen and accept. Keep each slot through Check of its close. At capacity, leave pending accepts out of the wait set until a slot is free. Allocate the managed buffer on first use. LocalAddr returns netip.AddrPort for assigned ports. Start with numeric addresses without zone names and expose the reference driver as Config.Backend "poll".
+
+**If changed** Adjust the slot and close reserves, address conversion, parked accept tests, and the example that serves two connections from one listener.

@@ -7,6 +7,7 @@ package async
 
 import (
 	"internal/reactor"
+	"internal/netfd"
 	"mem"
 	"runtime"
 	"sync/atomic"
@@ -14,6 +15,8 @@ import (
 
 // Config sets bounds for one loop. Zero selects the documented default.
 type Config struct {
+	// Backend selects the system implementation. Empty selects the default.
+	Backend string
 	// MaxConnections bounds live connections (default 256).
 	MaxConnections int
 	// MaxOperations counts ordinary operations through Check (default 1024).
@@ -56,6 +59,9 @@ type Completion struct {
 }
 
 type operation struct {
+	data             []byte
+	why              netfd.Why
+	errno            int
 	result           Completion
 	err              error
 	ready, delivered bool
@@ -64,6 +70,10 @@ type operation struct {
 // Loop holds pending and completed work. Do not copy a Loop or use any of
 // its handles or completions after Free.
 type Loop struct {
+	sockets               []socket
+	pollSet               []runtime.PollFD
+	pollIndex             []int
+	live, listeners       int
 	a                     mem.Allocator
 	cfg                   Config
 	connections, requests reactor.Slots
@@ -74,6 +84,7 @@ type Loop struct {
 	// A driver reports progress through finish. It may return without
 	// completing anything (readiness, interruption or a wake).
 	drive func(block bool) cant
+	poll  func([]runtime.PollFD, int) (int, int)
 }
 
 // New allocates a loop from a, which must remain live until Free. It starts
@@ -81,7 +92,10 @@ type Loop struct {
 // Negative settings are invalid.
 //
 // vet:result 1 own
-func New(config Config, a mem.Allocator = context.allocator) *Loop cant InvalidConfig, NoMemory {
+func New(config Config, a mem.Allocator = context.allocator) *Loop cant InvalidConfig, NoMemory, Unsupported {
+	if !hasSockets || config.Backend != "" && config.Backend != "poll" {
+		fail Unsupported("unsupported TCP loop implementation")
+	}
 	if config.MaxConnections < 0 || config.MaxConnections > 1<<20 ||
 		config.MaxOperations < 0 || config.MaxOperations > 1<<20 ||
 		config.BufferSize < 0 || config.BufferSize > 1<<30 {
@@ -100,15 +114,25 @@ func New(config Config, a mem.Allocator = context.allocator) *Loop cant InvalidC
 	if !ok {
 		fail NoMemory("no memory for loop")
 	}
-	l.a, l.cfg = a, config
-	total := config.MaxOperations + config.MaxConnections
-	if !l.connections.Init(config.MaxConnections, a) || !l.requests.Init(total, a) {
+	l.a, l.cfg, l.poll = a, config, runtime.Poll
+	handles := 2 * config.MaxConnections
+	total := config.MaxOperations + handles
+	if !l.connections.Init(handles, a) || !l.requests.Init(total, a) {
 		l.Free()
 		fail NoMemory("no memory for slots")
 	}
 	l.ops, ok = make([]operation, total, a)
 	if ok {
 		l.ready, ok = make([]ID, total, a)
+	}
+	if ok {
+		l.sockets, ok = make([]socket, handles, a)
+	}
+	if ok {
+		l.pollSet, ok = make([]runtime.PollFD, handles, a)
+	}
+	if ok {
+		l.pollIndex, ok = make([]int, handles, a)
 	}
 	if !ok {
 		l.Free()
@@ -119,6 +143,21 @@ func New(config Config, a mem.Allocator = context.allocator) *Loop cant InvalidC
 
 // Free discards unclaimed results and releases the loop's storage.
 func (l *Loop) Free() {
+	for i := range l.sockets {
+		s := &l.sockets[i]
+		if s.h != (Handle{}) {
+			l.release(s)
+		}
+	}
+	if l.sockets != nil {
+		free(l.sockets, l.a)
+	}
+	if l.pollSet != nil {
+		free(l.pollSet, l.a)
+	}
+	if l.pollIndex != nil {
+		free(l.pollIndex, l.a)
+	}
 	for i := range l.ops {
 		l.ops[i].err = nil
 	}
@@ -172,7 +211,7 @@ func (l *Loop) finish(id ID, conn Handle, n int, err error) bool {
 }
 
 // Check consumes the stored result, returning its error to the caller.
-func (c *Completion) Check() cant Consumed {
+func (c *Completion) Check() cant Consumed, EOF, Closed, Failed {
 	l := c.loop
 	if l == nil || !l.requests.Live(c.ID.key) {
 		fail Consumed("completion is no longer live")
@@ -184,12 +223,27 @@ func (c *Completion) Check() cant Consumed {
 	if op.result.Kind != CloseDone {
 		l.ordinary--
 	}
+	if op.result.Kind == CloseDone {
+		s := &l.sockets[op.result.Conn.key.Index()]
+		if s.closing && s.h == op.result.Conn {
+			l.release(s)
+		}
+	}
+	why, errno, n := op.why, op.errno, op.result.N
 	err := op.err
 	*op = operation{}
 	l.requests.Release(c.ID.key)
 	c.loop = nil
 	if err != nil {
 		fail err
+	}
+	switch why {
+	case netfd.EOF:
+		fail EOF("EOF")
+	case netfd.Closed:
+		fail Closed("operation interrupted by close", written: n)
+	case netfd.System:
+		fail Failed("socket operation failed", errno: errno, written: n)
 	}
 }
 
@@ -218,8 +272,8 @@ func (l *Loop) Poll(dst []Completion) int cant EmptyBatch {
 	if len(dst) == 0 {
 		fail EmptyBatch("poll needs space for a result")
 	}
-	if l.count == 0 && l.drive != nil {
-		try l.drive(false)
+	if l.count == 0 {
+		try l.progress(false)
 	}
 	return l.collect(dst)
 }
@@ -230,11 +284,7 @@ func (l *Loop) Wait(dst []Completion) int cant EmptyBatch {
 		fail EmptyBatch("wait needs space for a result")
 	}
 	for l.count == 0 && atomic.SwapUint32(&l.wake, 0) == 0 {
-		if l.drive != nil {
-			try l.drive(true)
-		} else {
-			runtime.Wait(&l.wake, 0)
-		}
+		try l.progress(true)
 	}
 	return l.collect(dst)
 }

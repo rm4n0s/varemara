@@ -1,0 +1,10 @@
+//vare:build wasm32
+package async
+
+import "testing"
+
+func TestUnsupported(t *testing.T) {
+	if l, err := New(Config{}); l != nil || err == nil || !err.HasRoute(New.Unsupported) {
+		t.Fatalf("loop on a host without sockets: %v", err)
+	}
+}

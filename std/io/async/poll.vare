@@ -1,0 +1,66 @@
+package async
+
+import "runtime"
+
+// progress gives each ready direction one attempt. Rebuild the poll set
+// after each batch, omitting parked accepts and completed writes.
+func (l *Loop) progress(block bool) cant WaitFailed {
+	if l.drive != nil {
+		try l.drive(block)
+		return
+	}
+	count := 0
+	for i := range l.sockets {
+		s := &l.sockets[i]
+		var events int16
+		if s.read != (ID{}) && (!s.listener || l.live < l.cfg.MaxConnections) {
+			events |= runtime.POLLIN
+		}
+		if s.write != (ID{}) {
+			events |= runtime.POLLOUT
+		}
+		if events != 0 {
+			l.pollSet[count] = runtime.PollFD{Fd: int32(s.number), Events: events}
+			l.pollIndex[count] = i
+			count++
+		}
+	}
+	if count == 0 {
+		if block {
+			runtime.Wait(&l.wake, 0)
+		}
+		return
+	}
+	ms := 0
+	if block {
+		ms = 10 // Bound Wake latency until the wake descriptor in step 72.4.
+	}
+	n, e := l.poll(l.pollSet[:count], ms)
+	if e != 0 && e != runtime.EINTR {
+		fail WaitFailed("socket wait failed", errno: e)
+	}
+	if n <= 0 {
+		return
+	}
+	for i, p := range l.pollSet[:count] {
+		if p.Revents == 0 {
+			continue
+		}
+		s := &l.sockets[l.pollIndex[i]]
+		if s.connecting {
+			why, e := s.fd.FinishConnect()
+			l.connected(s, why, e)
+			continue
+		}
+		if s.read != (ID{}) {
+			if s.listener {
+				l.accept(s)
+			} else {
+				l.attempt(s, &s.read)
+			}
+		}
+		if s.write != (ID{}) {
+			l.attempt(s, &s.write)
+		}
+	}
+}

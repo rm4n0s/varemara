@@ -1,3 +1,4 @@
+//vare:build !wasm32
 package async
 
 import (
@@ -158,7 +159,7 @@ func TestScriptedWait(t *testing.T) {
 	if n, err := l.Poll(dst[:]); err != nil || n != 0 || driver.now != 0 {
 		t.Fatalf("poll advanced time: %d, %v", n, err)
 	}
-	if _, err := l.Wait(dst[:]); err == nil || !err.HasRoute(Loop.Wait->script.step.WaitFailed) {
+	if _, err := l.Wait(dst[:]); err == nil || !err.HasRoute(Loop.Wait->Loop.progress->script.step.WaitFailed) {
 		t.Fatalf("wait error: %v", err)
 	}
 	if n, err := l.Wait(dst[:]); n != 1 || err != nil || driver.now != 3 || dst[0].ID != id || dst[0].N != 7 {

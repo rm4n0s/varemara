@@ -1,6 +1,11 @@
 # io/async
 
-Varemara's own completion loop (SPEC §17.6). Step 72.2 supplies the queue.
+Varemara's own completion loop (SPEC §17.6). The reference driver
+uses runtime.Poll on nonblocking sockets. Select it with Backend "poll"
+or the default empty string. WebAssembly has no TCP sockets and New
+reports Unsupported there. No DNS lookup is performed. Listen and Connect
+take numeric IPv4 or unzoned IPv6 addresses with numeric ports and a
+network of tcp, tcp4 or tcp6. LocalAddr returns the assigned address.
 The loop has no worker threads. Keep one owner for every call except Wake.
 Wake can coalesce and survives a signal just before Wait. Poll never sleeps.
 Collect into a nonempty slice and call Check once on each entry before
@@ -17,6 +22,13 @@ Zero settings select 256 connections, 1024 ordinary operations and 4096
 bytes per buffer. The limits are 2^20 connections, 2^20 operations and
 1 GiB per buffer. An ordinary operation occupies a slot until Check.
 There is separate space for a close per handle. Wake uses no slot.
+MaxConnections bounds active and connecting streams. The same number
+of slots is available separately for listeners. A pending accept waits
+for capacity. A closing socket releases its slot when its close result
+is checked. Buffer lazily allocates one slice per stream from the loop
+allocator and lends it until close. Keep borrowed slices alive and
+untouched until completion. A read and write may proceed together with
+disjoint slices. Free closes remaining sockets before releasing storage.
 
 ## Errors and their tags
 
@@ -25,7 +37,12 @@ failure with NoMemory. Poll and Wait reject an empty destination with
 EmptyBatch. Wait failures leave pending operations intact. Check propagates
 the operation error or reports Consumed for a missing or spent result.
 An invalid handle or a full queue rejects submission with InvalidHandle
-or QueueFull and creates no result.
+or QueueFull and creates no result. Busy rejects a second accept, read
+or write in the same direction. InvalidBacklog, InvalidAddress, NotListener
+and NotConnected reject incompatible parameters. A system failure gives
+Failed with errno. A failed system wait gives WaitFailed. End of stream
+gives EOF and an interrupted operation gives Closed. A failed write carries
+written, including the prefix sent before close.
 
 ## Outcomes
 
@@ -39,7 +56,7 @@ or QueueFull and creates no result.
 | Function | Calls | Why |
 |---|---|---|
 | `Loop.Wake` | `runtime.Wake` | signals the owner without transferring data |
-| `Loop.Wait` | `runtime.Wait` | waits on the loop's own state |
+| `New` | `runtime.Poll` | installs the wait function without doing any I/O |
 
 ## SIMD
 

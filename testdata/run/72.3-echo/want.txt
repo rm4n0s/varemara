@@ -1,0 +1,8 @@
+accept first, read pending
+accept second
+read write second
+close second
+read write first
+close first
+close listener
+live blocks 0 double frees 0

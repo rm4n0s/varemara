@@ -1,0 +1,322 @@
+//vare:build !wasm32
+package async
+
+import (
+	"mem"
+	"net"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+func listener(t *testing.T, l *Loop) (Handle, string) {
+	h, err := l.Listen("tcp4", "127.0.0.1:0", ListenOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := l.LocalAddr(h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h, p.String(context.temp)
+}
+
+func one(t *testing.T, l *Loop, id ID) Completion {
+	var batch [1]Completion
+	for {
+		n, err := l.Wait(batch[:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n == 1 {
+			if batch[0].ID != id {
+				t.Fatal("wrong completion")
+			}
+			return batch[0]
+		}
+	}
+}
+
+func success(t *testing.T, l *Loop, id ID) Completion {
+	c := one(t, l, id)
+	if err := c.Check(); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func closeSocket(t *testing.T, l *Loop, h Handle) {
+	id, err := l.Close(h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	success(t, l, id)
+}
+
+func dial(t *testing.T, addr string) net.Conn {
+	c, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func acceptPeer(t *testing.T, l *Loop, ln Handle) Handle {
+	id, err := l.Accept(ln)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return success(t, l, id).Conn
+}
+
+// covers: VR-3511 VR-3512 VR-3515
+func TestListener(t *testing.T) {
+	if _, err := New(Config{Backend: "unknown"}); err == nil || !err.HasRoute(New.Unsupported) {
+		t.Fatalf("unsupported selection: %v", err)
+	}
+	l := testLoop(t)
+	defer l.Free()
+	if _, err := l.Connect("tcp", "localhost:7"); err == nil || !err.HasRoute(Loop.Connect->endpoint.InvalidAddress) {
+		t.Fatalf("resolver: %v", err)
+	}
+	if _, err := l.Listen("tcp", "127.0.0.1:0", ListenOptions{Backlog: -1}); err == nil || !err.HasRoute(Loop.Listen.InvalidBacklog) {
+		t.Fatalf("backlog: %v", err)
+	}
+	ln, addr := listener(t, l)
+	other := testLoop(t)
+	defer other.Free()
+	if _, err := other.Listen("tcp", addr, ListenOptions{}); err == nil || !err.HasRoute(Loop.Listen.Failed) {
+		t.Fatalf("duplicate listener: %v", err)
+	}
+	if _, err := l.Listen("tcp", addr, ListenOptions{}); err == nil || !err.HasRoute(Loop.Listen.QueueFull) {
+		t.Fatalf("listener limit: %v", err)
+	}
+	if _, err := l.Read(ln, nil); err == nil || !err.HasRoute(Loop.Read->Loop.transfer.NotConnected) {
+		t.Fatalf("read listener: %v", err)
+	}
+	if _, err := l.Buffer(ln); err == nil || !err.HasRoute(Loop.Buffer.NotConnected) {
+		t.Fatalf("listener buffer: %v", err)
+	}
+	first := dial(t, addr)
+	defer first.Free()
+	h := acceptPeer(t, l, ln)
+	if _, err := l.Accept(h); err == nil || !err.HasRoute(Loop.Accept.NotListener) {
+		t.Fatalf("accept on connection: %v", err)
+	}
+	if _, err := l.Connect("tcp4", addr); err == nil || !err.HasRoute(Loop.Connect.QueueFull) {
+		t.Fatalf("limit: %v", err)
+	}
+	id, err := l.Accept(ln)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.Accept(ln); err == nil || !err.HasRoute(Loop.Accept.Busy) {
+		t.Fatalf("duplicate accept: %v", err)
+	}
+	second := dial(t, addr)
+	defer second.Free()
+	var dst [2]Completion
+	if n, err := l.Poll(dst[:]); n != 0 || err != nil {
+		t.Fatalf("parked accept: %d, %v", n, err)
+	}
+	closeSocket(t, l, h)
+	next := success(t, l, id).Conn
+	if h == next {
+		t.Fatal("reused handle")
+	}
+	if _, err := l.Close(h); err == nil || !err.HasRoute(Loop.Close->Loop.lookup.InvalidHandle) {
+		t.Fatalf("stale handle: %v", err)
+	}
+	closeSocket(t, l, next)
+	// Inject a descriptor failure independently of handle validity.
+	l.sockets[ln.key.Index()].fd.Close()
+	if _, err := l.LocalAddr(ln); err == nil || !err.HasRoute(Loop.LocalAddr.Failed) {
+		t.Fatalf("local address: %v", err)
+	}
+}
+
+// covers: VR-3512 VR-3513 VR-3514
+func TestConnectAndEOF(t *testing.T) {
+	server := testLoop(t)
+	defer server.Free()
+	ln, addr := listener(t, server)
+	client := testLoop(t)
+	defer client.Free()
+	id, err := client.Connect("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := success(t, client, id).Conn
+	peer := acceptPeer(t, server, ln)
+	closeSocket(t, server, ln)
+	f := mem.NewFailing(0, client.a)
+	original := client.a
+	client.a = &f
+	buf, err := client.Buffer(h)
+	client.a = original
+	if buf != nil || err == nil || !err.HasRoute(Loop.Buffer.NoMemory) {
+		t.Fatalf("buffer: %v", err)
+	}
+	b, err := client.Buffer(h)
+	if err != nil || len(b) != 4096 {
+		t.Fatalf("buffer: %v", err)
+	}
+	id, err = client.Read(h, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Read(h, b); err == nil || !err.HasRoute(Loop.Read->Loop.transfer.Busy) {
+		t.Fatalf("duplicate read: %v", err)
+	}
+	client.poll = func([]runtime.PollFD, int) (int, int) { return 0, runtime.EINVAL }
+	var dst [1]Completion
+	if _, err := client.Wait(dst[:]); err == nil || !err.HasRoute(Loop.Wait->Loop.progress.WaitFailed) {
+		t.Fatalf("wait failure: %v", err)
+	}
+	client.poll = runtime.Poll
+	w, err := client.Write(h, strings.Bytes("x", context.temp))
+	if err != nil {
+		t.Fatal(err)
+	}
+	success(t, client, w)
+	r, err := server.Read(peer, b[0:0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	success(t, server, r)
+	var data [1]byte
+	r, err = server.Read(peer, data[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := success(t, server, r); got.N != 1 || data[0] != 'x' {
+		t.Fatal("reverse write did not arrive")
+	}
+	if why, e := server.sockets[peer.key.Index()].fd.Shutdown(runtime.SHUT_WR); why != 0 {
+		t.Fatalf("shutdown: %d", e)
+	}
+	c := one(t, client, id)
+	if err := c.Check(); err == nil || !err.HasRoute(Completion.Check.EOF) {
+		t.Fatalf("EOF: %v", err)
+	}
+	closeSocket(t, client, h)
+	id, err = client.Connect("tcp4", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c = one(t, client, id)
+	if err := c.Check(); err == nil || !err.HasRoute(Completion.Check.Failed) || c.Conn != (Handle{}) {
+		t.Fatalf("refused connect: %v", err)
+	}
+}
+
+// covers: VR-3512 VR-3514 VR-3515
+func TestCloseWithPendingWrite(t *testing.T) {
+	l := testLoop(t)
+	defer l.Free()
+	ln, addr := listener(t, l)
+	peer := dial(t, addr)
+	defer peer.Free()
+	h := acceptPeer(t, l, ln)
+	buf := make([]byte, 64<<20, context.temp)
+	read, err := l.Read(h, buf[:1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	write, err := l.Write(h, buf[1:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.Write(h, nil); err == nil || !err.HasRoute(Loop.Write->Loop.transfer.Busy) {
+		t.Fatalf("duplicate write: %v", err)
+	}
+	stop, err := l.Close(h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.Read(h, nil); err == nil || !err.HasRoute(Loop.Read->Loop.transfer->Loop.lookup.InvalidHandle) {
+		t.Fatalf("submission after close: %v", err)
+	}
+	for _, id := range []ID{read, write} {
+		c := one(t, l, id)
+		err := c.Check()
+		if err == nil || !err.HasRoute(Completion.Check.Closed) {
+			t.Fatalf("interrupted transfer: %v", err)
+		}
+		if id == write {
+			if n, ok := err.Int("written"); !ok || n != int64(c.N) || n < 1 || n >= int64(len(buf)-1) {
+				t.Fatalf("partial write: %d, %d", n, c.N)
+			}
+		}
+	}
+	success(t, l, stop)
+}
+
+// Both ends share one loop. Drain a large, patterned write in small reads.
+// A repeated prefix or an offset advanced on would-block changes the bytes.
+// covers: VR-3512 VR-3514
+func TestSplitWrite(t *testing.T) {
+	l, err := New(Config{MaxConnections: 2, MaxOperations: 2, Backend: "poll"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Free()
+	ln, addr := listener(t, l)
+	id, err := l.Connect("tcp4", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sender := success(t, l, id).Conn
+	receiver := acceptPeer(t, l, ln)
+	data := make([]byte, 8<<20, context.temp)
+	for i := range data {
+		data[i] = byte(i * 7 >> 9)
+	}
+	send, err := l.Write(sender, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 32767, context.temp)
+	var batch [2]Completion
+	var read ID
+	offset := 0
+	done := false
+	for !done || offset < len(data) {
+		if read == (ID{}) && offset < len(data) {
+			read, err = l.Read(receiver, buf)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		count, err := l.Wait(batch[:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range count {
+			c := &batch[i]
+			if err := c.Check(); err != nil {
+				t.Fatal(err)
+			}
+			switch c.ID {
+			case send:
+				if done || c.N != len(data) {
+					t.Fatalf("short or duplicate write: %d", c.N)
+				}
+				done = true
+			case read:
+				if c.N <= 0 || offset+c.N > len(data) {
+					t.Fatalf("bad read size: %d", c.N)
+				}
+				for j, b := range buf[:c.N] {
+					if b != data[offset+j] {
+						t.Fatalf("wrong byte %d", offset+j)
+					}
+				}
+				offset += c.N
+				read = ID{}
+			default:
+				t.Fatal("foreign result")
+			}
+		}
+	}
+}

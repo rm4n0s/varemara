@@ -1,0 +1,4 @@
+//vare:build !wasm32
+package async
+
+const hasSockets = true

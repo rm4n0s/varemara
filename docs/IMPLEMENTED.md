@@ -8555,3 +8555,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** TestSkipColumns, TestSkips, the two selected WebAssembly package runs and all 11 quick checks passed. TestWake was excluded on WebAssembly. Windows execution and full qualification deferred. Affected preview selected 1,046 checks.
 - **Proof:** none required.
 - **Deviations and follow-ups:** Recheck platform selection when TCP lands.
+
+## 72.3 Serve TCP with the reference loop
+
+- **Date:** 2027-01-01
+- **Branch:** feat/step-72.3-async-tcp
+- **Summary:** The poll driver serves numeric TCP listeners and connects, parks accepts at capacity and retries short writes from their saved offsets. Each stream has independent read and write slots. Closing completes pending transfers first and keeps the buffer through the close check.
+- **Main files:** `std/io/async/`, `std/embed_gen.go`, `std/README.md`, `testdata/run/72.3-echo/`, `internal/e2e/testdata/wasm-skip.txt`, qualification table.
+- **Tests:** Four hosted TCP tests cover the connection limit, handle reuse, a refused connect, half-close, an interrupted partial write and an 8 MiB patterned transfer. One WebAssembly test checks Unsupported. No upstream tests ported.
+- **Checks:** Linux amd64 quick passed (16 checks). Focused native and C, Clang address/undefined and thread sanitizers, portcheck and harness inventory checks passed. Both backends passed under Wine for Windows amd64. These were Wine runs, with wineboot and explorer working-directory warnings. A direct unfiltered WASI package run reported untested host tags. The dedicated unsupported-target test and the standard WASI matrix passed. The echo program needs sockets and is excluded on WebAssembly. Affected preview selected 1,047 checks. Apple execution remains unavailable and full validation is deferred.
+- **Proof:** `docs/implemented-proofs/72.3-echo.txt` shows native and C serving the second peer while the first is idle, then serving the first and closing with zero live blocks and double frees.
+- **Deviations and follow-ups:** Question 2528 records the separate listener allowance. Step 72.4 replaces the temporary poll timeout with a wake descriptor and deadline handling.

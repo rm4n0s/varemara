@@ -1,0 +1,89 @@
+// One thread serves a second peer while the first has an outstanding read.
+// covers: VR-3512 VR-3514 VR-3515 VL-0168
+package main
+
+import (
+	"fmt"
+	"io"
+	"io/async"
+	"mem"
+	"net"
+	"strings"
+)
+
+func next(l *async.Loop, want async.ID, kind async.Kind) async.Completion cant {
+	var batch [1]async.Completion
+	for {
+		if try l.Wait(batch[:]) == 0 {
+			continue
+		}
+		c := batch[0]
+		try c.Check()
+		if c.ID != want || c.Kind != kind {
+			panic("unexpected completion")
+		}
+		return c
+	}
+}
+
+func accept(l *async.Loop, listener async.Handle) async.Handle cant {
+	id := try l.Accept(listener)
+	c := try next(l, id, async.AcceptDone)
+	return c.Conn
+}
+
+func echo(l *async.Loop, h async.Handle, peer net.Conn, data string, pending async.ID) cant {
+	b := try l.Buffer(h)
+	_ = try peer.Write(strings.Bytes(data, context.temp))
+	for n := 0; n < len(data); {
+		got := try next(l, pending, async.ReadDone)
+		send := try l.Write(h, b[:got.N])
+		sent := try next(l, send, async.WriteDone)
+		if sent.N != got.N {
+			panic("short echo")
+		}
+		n += sent.N
+		if n < len(data) {
+			pending = try l.Read(h, b)
+		}
+	}
+	var reply [32]byte
+	n := try io.ReadFull(peer, reply[:len(data)])
+	fmt.Println("read write", strings.FromBytes(reply[:n], context.temp))
+	id := try l.Close(h)
+	_ = try next(l, id, async.CloseDone)
+	fmt.Println("close", data)
+}
+
+func serve(a mem.Allocator) cant {
+	l := try async.New(async.Config{MaxConnections: 2, BufferSize: 2}, a)
+	defer l.Free()
+	ln := try l.Listen("tcp4", "127.0.0.1:0", async.ListenOptions{})
+	addr := try l.LocalAddr(ln)
+	address := addr.String(context.temp)
+	idle := try net.Dial("tcp4", address)
+	defer idle.Free()
+	first := try accept(l, ln)
+	r1 := try l.Read(first, try l.Buffer(first))
+	fmt.Println("accept first, read pending")
+	active := try net.Dial("tcp4", address)
+	defer active.Free()
+	second := try accept(l, ln)
+	r2 := try l.Read(second, try l.Buffer(second))
+	fmt.Println("accept second")
+	try echo(l, second, active, "second", r2)
+	try echo(l, first, idle, "first", r1)
+	id := try l.Close(ln)
+	_ = try next(l, id, async.CloseDone)
+	fmt.Println("close listener")
+}
+
+func main() {
+	tr := mem.NewTracking(context.allocator)
+	defer tr.Destroy()
+	if err := serve(tr); err != nil {
+		fmt.Println(err.Route(), err.Message)
+		return
+	}
+	fmt.Println("live blocks", tr.Live(), "double frees", tr.DoubleFrees())
+}

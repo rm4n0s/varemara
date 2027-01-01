@@ -1,0 +1,296 @@
+package async
+
+import (
+	"internal/netfd"
+	"net/netip"
+	"runtime"
+)
+
+// ListenOptions selects the pending connection backlog. Zero uses SOMAXCONN.
+type ListenOptions struct {
+	Backlog int
+}
+
+type socket struct {
+	h                             Handle
+	fd                            netfd.FD
+	number                        int
+	listener, closing, connecting bool
+	read, write                   ID
+	buf                           []byte
+}
+
+// endpoint accepts only numeric addresses, without consulting the resolver.
+func endpoint(network, address string) runtime.SockAddr cant InvalidAddress {
+	p, err := netip.ParseAddrPort(address)
+	ip := p.Addr()
+	if err != nil || ip.Zone() != "" ||
+		network != "tcp" && !(network == "tcp4" && ip.Is4()) && !(network == "tcp6" && ip.Is6()) {
+		fail InvalidAddress("expected a numeric TCP address")
+	}
+	var addr runtime.SockAddr
+	if ip.Is4() {
+		addr.SetInet4(ip.As4(), int(p.Port()))
+	} else {
+		addr.SetInet6(ip.As16(), int(p.Port()), 0)
+	}
+	return addr
+}
+
+// claim reserves a slot for a socket. Pending connects count against the
+// connection limit. Listeners have a separate, equally sized allowance.
+func (l *Loop) claim(listener bool) *socket {
+	if listener && l.listeners >= l.cfg.MaxConnections || !listener && l.live >= l.cfg.MaxConnections {
+		return nil
+	}
+	key, ok := l.connections.Take()
+	if !ok {
+		return nil
+	}
+	s := &l.sockets[key.Index()]
+	s.h, s.listener = Handle{key}, listener
+	if listener {
+		l.listeners++
+	} else {
+		l.live++
+	}
+	return s
+}
+
+func (l *Loop) release(s *socket) {
+	s.fd.Close()
+	if s.buf != nil {
+		free(s.buf, l.a)
+	}
+	if s.listener {
+		l.listeners--
+	} else {
+		l.live--
+	}
+	l.connections.Release(s.h.key)
+	*s = socket{}
+}
+
+func (s *socket) rememberFD() {
+	// This loop exclusively owns the descriptor until Close.
+	s.fd.Control(func(fd int) { s.number = fd })
+}
+
+func (l *Loop) lookup(h Handle) *socket cant InvalidHandle {
+	if !l.connections.Live(h.key) || l.sockets[h.key.Index()].closing {
+		fail InvalidHandle("foreign, stale or closing socket")
+	}
+	return &l.sockets[h.key.Index()]
+}
+
+// Listen opens a nonblocking TCP listener. Use LocalAddr for an assigned port.
+func (l *Loop) Listen(network, address string, options ListenOptions) Handle cant InvalidBacklog, QueueFull, Failed {
+	addr := try endpoint(network, address)
+	backlog := options.Backlog
+	if backlog < 0 || backlog > 1<<31-1 {
+		fail InvalidBacklog("invalid listen backlog")
+	}
+	if backlog == 0 {
+		backlog = runtime.SOMAXCONN
+	}
+	s := l.claim(true)
+	if s == nil {
+		fail QueueFull("listener limit reached")
+	}
+	e := s.fd.Open(addr.Family(), runtime.SOCK_STREAM, 0)
+	if e == 0 {
+		_, e = s.fd.Bind(&addr)
+	}
+	if e == 0 {
+		_, e = s.fd.Listen(backlog)
+	}
+	if e != 0 {
+		l.release(s)
+		fail Failed("cannot listen", errno: e)
+	}
+	s.rememberFD()
+	return s.h
+}
+
+// LocalAddr returns the numeric address assigned to a listener or connection.
+func (l *Loop) LocalAddr(h Handle) netip.AddrPort cant Failed {
+	s := try l.lookup(h)
+	var addr runtime.SockAddr
+	if why, e := s.fd.LocalAddr(&addr); why != netfd.OK {
+		fail Failed("cannot read local address", errno: e)
+	}
+	if addr.Family() == runtime.AF_INET {
+		ip, port := addr.Inet4()
+		return netip.AddrPortFrom(netip.AddrFrom4(ip), uint16(port))
+	}
+	ip, port, _ := addr.Inet6()
+	return netip.AddrPortFrom(netip.AddrFrom16(ip), uint16(port))
+}
+
+// Buffer lends the connection's read/write storage until close. It allocates
+// once from the loop allocator. Do not free it or overlap outstanding I/O.
+func (l *Loop) Buffer(h Handle) []byte cant NotConnected, NoMemory {
+	s := try l.lookup(h)
+	if s.listener {
+		fail NotConnected("listener has no buffer")
+	}
+	if s.buf == nil {
+		buf, ok := make([]byte, l.cfg.BufferSize, l.a)
+		if !ok {
+			fail NoMemory("no memory for connection buffer")
+		}
+		s.buf = buf
+	}
+	return s.buf
+}
+
+// Accept queues one accept. It remains pending at the connection limit.
+func (l *Loop) Accept(h Handle) ID cant NotListener, Busy {
+	s := try l.lookup(h)
+	if !s.listener {
+		fail NotListener("accept requires a listener")
+	}
+	if s.read != (ID{}) {
+		fail Busy("accept already pending")
+	}
+	id := try l.reserve(AcceptDone, h)
+	s.read = id
+	l.accept(s)
+	return id
+}
+
+func (l *Loop) accept(s *socket) {
+	conn := l.claim(false)
+	if conn == nil {
+		return
+	}
+	var from runtime.SockAddr
+	why, e := s.fd.TryAccept(&conn.fd, &from)
+	var h Handle
+	if why == netfd.OK {
+		conn.rememberFD()
+		h = conn.h
+	} else {
+		l.release(conn)
+		if why == netfd.Interrupted || why == netfd.WouldBlock {
+			return
+		}
+	}
+	l.end(s.read, h, why, e)
+	s.read = ID{}
+}
+
+// Connect starts a TCP connection. Only a successful completion gives the
+// caller a live handle. Address and capacity errors reject submission.
+func (l *Loop) Connect(network, address string) ID cant QueueFull {
+	addr := try endpoint(network, address)
+	s := l.claim(false)
+	if s == nil {
+		fail QueueFull("connection limit reached")
+	}
+	id, err := l.reserve(ConnectDone, Handle{})
+	if err != nil {
+		l.release(s)
+		fail err
+	}
+	s.write, s.connecting = id, true
+	if e := s.fd.Open(addr.Family(), runtime.SOCK_STREAM, 0); e != 0 {
+		l.connected(s, netfd.System, e)
+	} else {
+		s.rememberFD()
+		why, e := s.fd.TryConnect(&addr)
+		l.connected(s, why, e)
+	}
+	return id
+}
+
+func (l *Loop) connected(s *socket, why netfd.Why, e int) {
+	if why == netfd.Interrupted || why == netfd.WouldBlock {
+		return
+	}
+	id, h := s.write, s.h
+	s.write, s.connecting = ID{}, false
+	if why != netfd.OK {
+		l.release(s)
+		h = Handle{}
+	}
+	l.end(id, h, why, e)
+}
+
+// Read borrows dst until completion and returns available bytes, then EOF
+// on a subsequent read. Only one read may be pending on a connection.
+func (l *Loop) Read(h Handle, dst []byte) ID cant {
+	return try l.transfer(h, dst, ReadDone)
+}
+
+// Write borrows src through completion, including across partial sends.
+// Failure reports the number of bytes already written.
+func (l *Loop) Write(h Handle, src []byte) ID cant {
+	return try l.transfer(h, src, WriteDone)
+}
+
+func (l *Loop) transfer(h Handle, data []byte, k Kind) ID cant NotConnected, Busy {
+	s := try l.lookup(h)
+	if s.listener {
+		fail NotConnected("listener cannot transfer bytes")
+	}
+	dir := &s.read
+	if k == WriteDone {
+		dir = &s.write
+	}
+	if *dir != (ID{}) {
+		fail Busy("operation already pending in this direction")
+	}
+	id := try l.reserve(k, h)
+	*dir = id
+	l.ops[id.key.Index()].data = data
+	l.attempt(s, dir)
+	return id
+}
+
+func (l *Loop) attempt(s *socket, dir *ID) {
+	op := &l.ops[dir.key.Index()]
+	var n, e int
+	var why netfd.Why
+	if op.result.Kind == ReadDone {
+		n, why, e = s.fd.TryRecv(op.data, nil)
+	} else {
+		n, why, e = s.fd.TrySend(op.data[op.result.N:], nil)
+	}
+	op.result.N += n
+	if why == netfd.Interrupted || why == netfd.WouldBlock ||
+		why == netfd.OK && op.result.Kind == WriteDone && op.result.N < len(op.data) {
+		return
+	}
+	l.end(*dir, s.h, why, e)
+	*dir = ID{}
+}
+
+func (l *Loop) end(id ID, h Handle, why netfd.Why, e int) {
+	op := &l.ops[id.key.Index()]
+	op.why, op.errno, op.data = why, e, nil
+	l.finish(id, h, op.result.N, nil)
+}
+
+// Close stops new submissions and queues the close after pending operations.
+// The slot and its buffer remain reserved through Check of the close.
+func (l *Loop) Close(h Handle) ID cant {
+	s := try l.lookup(h)
+	id := try l.reserve(CloseDone, h)
+	s.closing = true
+	if s.read != (ID{}) {
+		conn := h
+		if s.listener {
+			conn = Handle{}
+		}
+		l.end(s.read, conn, netfd.Closed, 0)
+		s.read = ID{}
+	}
+	if s.write != (ID{}) {
+		l.end(s.write, h, netfd.Closed, 0)
+		s.write = ID{}
+	}
+	s.fd.Close()
+	l.end(id, h, netfd.OK, 0)
+	return id
+}
