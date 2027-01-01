@@ -1,0 +1,86 @@
+package async
+
+import (
+	"internal/netfd"
+	"runtime"
+	"strings"
+)
+
+// save rolls back the reservation before a failed submission can touch a socket.
+func (l *Loop) save(id ID, at place) cant NoMemory {
+	op := &l.ops[id.key.Index()]
+	if at == nil {
+		if op.result.Kind != CloseDone {
+			l.ordinary--
+		}
+		*op = operation{}
+		l.requests.Release(id.key)
+		fail NoMemory("no memory for submission route")
+	}
+	op.at, op.allocator, op.token, op.fate = at, context.allocator, context.cancel, context.fate
+}
+
+func (op *operation) report(why netfd.Why, errno int) cant Cancelled, DeadlineExceeded, EOF, Closed, Failed {
+	n := op.result.N
+	switch why {
+	case netfd.Stopped:
+		fail Cancelled("operation cancelled", written: n)
+	case netfd.Timeout:
+		fail DeadlineExceeded("operation deadline passed", written: n)
+	case netfd.EOF:
+		fail EOF("EOF")
+	case netfd.Closed:
+		fail Closed("operation interrupted by close", written: n)
+	case netfd.System:
+		fail Failed("socket operation failed", errno: errno, written: n)
+	}
+}
+
+func (s *socket) address(remote bool) string {
+	var addr runtime.SockAddr
+	var why netfd.Why
+	if remote {
+		why, _ = s.fd.RemoteAddr(&addr)
+	} else {
+		why, _ = s.fd.LocalAddr(&addr)
+	}
+	if why != netfd.OK {
+		return ""
+	}
+	return numeric(&addr).String()
+}
+
+// record is called once, after the last transfer. Read addresses before
+// closing the socket and publish the outcome after releasing it.
+func (op *operation) record(s *socket) grows Accepted, Dialed, Read, Written, Shut {
+	n := op.result.N
+	if n == 0 && (op.result.Kind == ReadDone || op.result.Kind == WriteDone) {
+		return
+	}
+	var remote string
+	if !s.listener {
+		remote = s.address(true)
+	}
+	defer strings.Free(remote)
+	switch op.result.Kind {
+	case AcceptDone:
+		local := s.address(false)
+		grow Accepted(local: local, remote: remote)
+		strings.Free(local)
+	case ConnectDone:
+		grow Dialed(network: s.network, address: remote)
+	case ReadDone:
+		grow Read(remote: remote, bytes: n)
+	case WriteDone:
+		grow Written(remote: remote, bytes: n)
+	case CloseDone:
+		local := s.address(false)
+		s.fd.Close()
+		if s.listener {
+			grow Shut(address: local)
+		} else {
+			grow Shut(local: local, remote: remote)
+		}
+		strings.Free(local)
+	}
+}

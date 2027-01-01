@@ -196,7 +196,7 @@ func TestConnectAndEOF(t *testing.T) {
 		t.Fatalf("shutdown: %d", e)
 	}
 	c := one(t, client, id)
-	if err := c.Check(); err == nil || !err.HasRoute(Completion.Check.EOF) {
+	if err := c.Check(); err == nil || !err.HasRoute(Loop.Read->operation.report.EOF) {
 		t.Fatalf("EOF: %v", err)
 	}
 	closeSocket(t, client, h)
@@ -205,7 +205,7 @@ func TestConnectAndEOF(t *testing.T) {
 		t.Fatal(err)
 	}
 	c = one(t, client, id)
-	if err := c.Check(); err == nil || !err.HasRoute(Completion.Check.Failed) || c.Conn != (Handle{}) {
+	if err := c.Check(); err == nil || !err.HasRoute(Loop.Connect->operation.report.Failed) || c.Conn != (Handle{}) {
 		t.Fatalf("refused connect: %v", err)
 	}
 }
@@ -240,7 +240,7 @@ func TestCloseWithPendingWrite(t *testing.T) {
 	for _, id := range []ID{read, write} {
 		c := one(t, l, id)
 		err := c.Check()
-		if err == nil || !err.HasRoute(Completion.Check.Closed) {
+		if err == nil || id == read && !err.HasRoute(Loop.Read->operation.report.Closed) || id == write && !err.HasRoute(Loop.Write->operation.report.Closed) {
 			t.Fatalf("interrupted transfer: %v", err)
 		}
 		if id == write {

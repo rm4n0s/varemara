@@ -4,6 +4,7 @@ import (
 	"internal/netfd"
 	"net/netip"
 	"runtime"
+	"strings"
 )
 
 // ListenOptions selects the pending connection backlog. Zero uses SOMAXCONN.
@@ -15,6 +16,7 @@ type socket struct {
 	h                             Handle
 	fd                            netfd.FD
 	number                        int
+	network                       string
 	listener, closing, connecting bool
 	read, write                   ID
 	buf                           []byte
@@ -84,7 +86,7 @@ func (l *Loop) lookup(h Handle) *socket cant InvalidHandle {
 }
 
 // Listen opens a nonblocking TCP listener. Use LocalAddr for an assigned port.
-func (l *Loop) Listen(network, address string, options ListenOptions) Handle cant InvalidBacklog, QueueFull, Failed {
+func (l *Loop) Listen(network, address string, options ListenOptions) Handle cant InvalidBacklog, QueueFull, Failed grows Listening {
 	addr := try endpoint(network, address)
 	backlog := options.Backlog
 	if backlog < 0 || backlog > 1<<31-1 {
@@ -109,6 +111,11 @@ func (l *Loop) Listen(network, address string, options ListenOptions) Handle can
 		fail Failed("cannot listen", errno: e)
 	}
 	s.rememberFD()
+	if context.fate != nil {
+		at := s.address(false)
+		grow Listening(network: network, address: at)
+		strings.Free(at)
+	}
 	return s.h
 }
 
@@ -119,6 +126,10 @@ func (l *Loop) LocalAddr(h Handle) netip.AddrPort cant Failed {
 	if why, e := s.fd.LocalAddr(&addr); why != netfd.OK {
 		fail Failed("cannot read local address", errno: e)
 	}
+	return numeric(&addr)
+}
+
+func numeric(addr *runtime.SockAddr) netip.AddrPort {
 	if addr.Family() == runtime.AF_INET {
 		ip, port := addr.Inet4()
 		return netip.AddrPortFrom(netip.AddrFrom4(ip), uint16(port))
@@ -154,6 +165,8 @@ func (l *Loop) Accept(h Handle) ID cant NotListener, Busy {
 		fail Busy("accept already pending")
 	}
 	id := try l.reserve(AcceptDone, h)
+	at, _ := here(l.a)
+	try l.save(id, at)
 	s.read = id
 	if l.begin(id, s) {
 		l.accept(s)
@@ -195,6 +208,18 @@ func (l *Loop) Connect(network, address string) ID cant QueueFull {
 		l.release(s)
 		fail err
 	}
+	at, _ := here(l.a)
+	if err := l.save(id, at); err != nil {
+		l.release(s)
+		fail err
+	}
+	// The caller may reuse the storage of both arguments immediately.
+	s.network = "tcp"
+	if network == "tcp4" {
+		s.network = "tcp4"
+	} else if network == "tcp6" {
+		s.network = "tcp6"
+	}
 	s.write, s.connecting = id, true
 	if !l.begin(id, s) {
 		return id
@@ -225,16 +250,24 @@ func (l *Loop) connected(s *socket, why netfd.Why, e int) {
 // Read borrows dst until completion and returns available bytes, then EOF
 // on a subsequent read. Only one read may be pending on a connection.
 func (l *Loop) Read(h Handle, dst []byte) ID cant {
-	return try l.transfer(h, dst, ReadDone)
+	s, id := try l.transfer(h, ReadDone)
+	at, _ := here(l.a)
+	try l.save(id, at)
+	l.startTransfer(s, &s.read, id, dst)
+	return id
 }
 
 // Write borrows src through completion, including across partial sends.
 // Failure reports the number of bytes already written.
 func (l *Loop) Write(h Handle, src []byte) ID cant {
-	return try l.transfer(h, src, WriteDone)
+	s, id := try l.transfer(h, WriteDone)
+	at, _ := here(l.a)
+	try l.save(id, at)
+	l.startTransfer(s, &s.write, id, src)
+	return id
 }
 
-func (l *Loop) transfer(h Handle, data []byte, k Kind) ID cant NotConnected, Busy {
+func (l *Loop) transfer(h Handle, k Kind) (*socket, ID) cant NotConnected, Busy {
 	s := try l.lookup(h)
 	if s.listener {
 		fail NotConnected("listener cannot transfer bytes")
@@ -246,13 +279,15 @@ func (l *Loop) transfer(h Handle, data []byte, k Kind) ID cant NotConnected, Bus
 	if *dir != (ID{}) {
 		fail Busy("operation already pending in this direction")
 	}
-	id := try l.reserve(k, h)
+	return s, try l.reserve(k, h)
+}
+
+func (l *Loop) startTransfer(s *socket, dir *ID, id ID, data []byte) {
 	*dir = id
 	l.ops[id.key.Index()].data = data
 	if l.begin(id, s) {
 		l.attempt(s, dir)
 	}
-	return id
 }
 
 func (l *Loop) attempt(s *socket, dir *ID) {
@@ -275,7 +310,24 @@ func (l *Loop) attempt(s *socket, dir *ID) {
 
 func (l *Loop) end(id ID, h Handle, why netfd.Why, e int) {
 	op := &l.ops[id.key.Index()]
-	op.why, op.errno, op.data = why, e, nil
+	op.data = nil
+	if why != netfd.OK || op.fate != nil {
+		// Set the tree before entering the place so its saved root wins.
+		context.fate = op.fate
+		resume op.at {
+			context.allocator = op.allocator
+			context.cancel = op.token
+			if why != netfd.OK {
+				op.err = op.report(why, e)
+			} else {
+				op.record(&l.sockets[h.key.Index()])
+			}
+		}
+	} else if op.result.Kind == CloseDone {
+		l.sockets[h.key.Index()].fd.Close()
+	}
+	free(op.at)
+	op.at = nil
 	l.finish(id, h, op.result.N, nil)
 }
 
@@ -284,6 +336,8 @@ func (l *Loop) end(id ID, h Handle, why netfd.Why, e int) {
 func (l *Loop) Close(h Handle) ID cant {
 	s := try l.lookup(h)
 	id := try l.reserve(CloseDone, h)
+	at, _ := here(l.a)
+	try l.save(id, at)
 	s.closing = true
 	if s.read != (ID{}) {
 		conn := h
@@ -297,7 +351,6 @@ func (l *Loop) Close(h Handle) ID cant {
 		l.end(s.write, h, netfd.Closed, 0)
 		s.write = ID{}
 	}
-	s.fd.Close()
 	l.end(id, h, netfd.OK, 0)
 	return id
 }

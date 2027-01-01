@@ -1,0 +1,101 @@
+// Two submitters share a loop. A third context collects in reverse order.
+// covers: VR-3517
+package main
+
+import (
+	"cancel"
+	"destiny"
+	"fmt"
+	"io/async"
+	"mem"
+	"net"
+	"strings"
+)
+
+func first(l *async.Loop, h async.Handle, t *destiny.Tree, s *cancel.Source) async.ID cant {
+	context.fate = t
+	context.cancel = s.Token()
+	return try l.Read(h, (try l.Buffer(h))[:1])
+}
+
+func second(l *async.Loop, h async.Handle, t *destiny.Tree, s *cancel.Source) async.ID cant {
+	context.fate = t
+	context.cancel = s.Token()
+	return try l.Read(h, (try l.Buffer(h))[:1])
+}
+
+func take(l *async.Loop, id async.ID) async.Completion cant {
+	var batch [1]async.Completion
+	for try l.Wait(batch[:]) == 0 {
+	}
+	if batch[0].ID != id {
+		panic("wrong completion")
+	}
+	return batch[0]
+}
+
+func accept(l *async.Loop, ln async.Handle) async.Handle cant {
+	c := try take(l, try l.Accept(ln))
+	try c.Check()
+	return c.Conn
+}
+
+func show(tree *destiny.Tree) {
+	for _, leaf := range tree.Leaves(context.temp) {
+		n, ok := leaf.Int("bytes")
+		if !ok || n != 1 || len(leaf.Keys()) != 2 || strings.Contains(tree.String(), "private") {
+			panic("unexpected metadata")
+		}
+		fmt.Println(leaf.Route(), "bytes", n)
+	}
+}
+
+func run(a mem.Allocator) cant {
+	context.allocator = a
+	t1, t2 := destiny.NewTree(), destiny.NewTree()
+	defer t1.Free()
+	defer t2.Free()
+	s1, s2 := cancel.New(), cancel.New()
+	defer s1.Free()
+	defer s2.Free()
+	l := try async.New(async.Config{MaxConnections: 2})
+	defer l.Free()
+	ln := try l.Listen("tcp4", "127.0.0.1:0", async.ListenOptions{})
+	p := try l.LocalAddr(ln)
+	address := p.String(context.temp)
+	a1 := try net.Dial("tcp", address)
+	defer a1.Free()
+	h1 := try accept(l, ln)
+	a2 := try net.Dial("tcp", address)
+	defer a2.Free()
+	h2 := try accept(l, ln)
+	r1 := try first(l, h1, t1, s1)
+	r2 := try second(l, h2, t2, s2)
+	_ = try a2.Write(strings.Bytes("private", context.temp))
+	b := try take(l, r2)
+	try b.Check()
+	show(t2)
+	_ = try a1.Write([]byte{7})
+	c := try take(l, r1)
+	try c.Check()
+	show(t1)
+	cancelled := try first(l, h1, t1, s1)
+	s1.Cancel()
+	d := try take(l, cancelled)
+	err := d.Check()
+	if err == nil || !err.HasRoute(first->Loop.Read) {
+		panic("missing failure route")
+	}
+	fmt.Println(err.Route())
+	fmt.Println("leaves", t1.Len(), t2.Len(), "payload omitted")
+}
+
+func main() {
+	tr := mem.NewTracking(context.allocator)
+	defer tr.Destroy()
+	if err := run(tr); err != nil {
+		fmt.Println(err.Route(), err.Message)
+		return
+	}
+	fmt.Println("live blocks", tr.Live(), "double frees", tr.DoubleFrees())
+}

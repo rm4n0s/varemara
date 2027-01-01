@@ -38,7 +38,7 @@ func (l *Loop) Cancel(id ID) bool {
 func (l *Loop) begin(id ID, s *socket) bool {
 	i := id.key.Index()
 	op := &l.ops[i]
-	op.socket, op.token = s, context.cancel
+	op.socket = s
 	l.mu.Lock()
 	l.controls[i] = control{id: id}
 	l.mu.Unlock()

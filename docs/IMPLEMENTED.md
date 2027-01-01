@@ -8577,3 +8577,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** Linux amd64 quick passed (17 checks). Native, GCC and Clang passed on 20.1-cancel and 72.3-echo. Clang address/undefined and thread sanitizers and the WASI selections passed for cancel and io/async. WASI excludes threaded cancellation tests and checks unsupported loop creation. Both Windows amd64 builds passed under Wine with the startup working-directory warnings of 72.3. Focused portcheck and harness checks passed. The affected preview selected 1,047 checks. Other targets and full validation deferred.
 - **Proof:** none required.
 - **Deviations and follow-ups:** Question 2529 records cancellation semantics. No system operation outlives a call in the reference driver. The wait test keeps storage live across the cancellation signal and return from polling. System completion drivers must additionally drain outstanding transfers.
+
+## 72.5 Continue routes and record completed operations
+
+- **Date:** 2027-01-01
+- **Branch:** feat/step-72.5-async-routes
+- **Summary:** Submissions retain the caller's place, allocator, cancellation token and tree. Completion resumes the route, records successful network effects once or saves the tagged failure for Check. Free releases pending places and abandoned errors.
+- **Main files:** `std/io/async/{loop,cancel,tcp,routes}.vare`, package tests, PORT and library inventory, `std/embed_gen.go`, qualification table and `testdata/run/72.5-routes/`.
+- **Tests:** Two new package tests exercise all six outcomes, submission rollback and abandoned results. Cancellation, EOF, refusal and partial write tests assert originating routes. The new program submits under two trees and tokens and completes in reverse order. No upstream tests ported.
+- **Checks:** Linux amd64 quick passed (16 checks). Focused native, GCC, Clang, address/undefined and thread sanitizers, WASI unsupported-target case, Windows amd64 under Wine (both backends, startup directory warnings), portcheck and harness inventory passed. The first outcome test exposed a string freed at block exit before recording. Moving the defer to function scope fixed the address. The proof also exposed a misplaced fate root, fixed by restoring the tree before resume. The affected preview selected 1,048 checks. WebAssembly excludes the socket fixture. Mac SSH refused the connection. Other targets and full validation deferred.
+- **Proof:** `docs/implemented-proofs/72.5-routes.txt` shows native and C routes, byte counts without payloads, cancellation, disabled recording with -no-fate and zero live blocks and double frees.
+- **Deviations and follow-ups:** None.

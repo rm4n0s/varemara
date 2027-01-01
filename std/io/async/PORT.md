@@ -30,6 +30,13 @@ allocator and lends it until close. Keep borrowed slices alive and
 untouched until completion. A read and write may proceed together with
 disjoint slices. Free closes remaining sockets before releasing storage.
 
+The loop saves a place from its own allocator on each submission. Failure
+to save it returns NoMemory and rolls back the reservation. Keep the
+submitting allocator, token source and fate alive through completion and
+the allocator alive until any returned error has been released. The loop
+restores the saved fields when completing work, retaining the current
+thread's temporary arena. Check transfers a saved failure exactly once.
+
 ## Cancellation
 
 Each operation keeps the submitting token. Its source must outlive the
@@ -61,6 +68,12 @@ written, including the prefix sent before close.
 
 | Function | Outcome | Values |
 |---|---|---|
+| `Loop.Listen` | `Listening` | `network`, assigned `address` |
+| `operation.record` | `Dialed` | `network`, peer `address` |
+| `operation.record` | `Accepted` | `local`, `remote` |
+| `operation.record` | `Read` | `remote`, `bytes` for a nonempty read |
+| `operation.record` | `Written` | `remote`, `bytes` for a complete nonempty write |
+| `operation.record` | `Shut` | `address` for a listener or `local`, `remote` for a stream |
 
 ### Grows nothing
 

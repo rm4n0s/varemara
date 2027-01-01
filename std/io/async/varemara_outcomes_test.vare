@@ -1,0 +1,108 @@
+//vare:build !wasm32
+package async
+
+import (
+	"destiny"
+	"mem"
+	"strings"
+	"testing"
+)
+
+// covers: VR-3517
+func TestOutcomes(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	server := testLoop(t)
+	defer server.Free()
+	client := testLoop(t)
+	defer client.Free()
+	ln, address := listener(t, server)
+	id, err := client.Connect("tcp4", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := success(t, client, id).Conn
+	peer := acceptPeer(t, server, ln)
+	var b [1]byte
+	read, err := server.Read(peer, b[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	write, err := client.Write(h, []byte{42})
+	if err != nil {
+		t.Fatal(err)
+	}
+	success(t, client, write)
+	success(t, server, read)
+	if b[0] != 42 {
+		t.Fatal("wrong byte")
+	}
+	closeSocket(t, server, peer)
+	closeSocket(t, server, ln)
+	closeSocket(t, client, h)
+	if tree.Len() != 8 || !tree.HasRoute(listener->Loop.Listen.Listening) ||
+		!tree.HasRoute(Loop.Connect->operation.record.Dialed) ||
+		!tree.HasRoute(acceptPeer->Loop.Accept->operation.record.Accepted) ||
+		!tree.HasRoute(Loop.Read->operation.record.Read) ||
+		!tree.HasRoute(Loop.Write->operation.record.Written) ||
+		!tree.HasRoute(closeSocket->Loop.Close->operation.record.Shut) {
+		t.Fatalf("unexpected effects: %s", tree.String())
+	}
+	for _, r := range []route{Loop.Listen.Listening, operation.record.Dialed} {
+		found := tree.Find(r, context.temp)
+		if len(found) != 1 {
+			t.Fatal("expected one address")
+		}
+		if addr, ok := found[0].String("address"); !ok || addr != address {
+			t.Fatalf("address %s, want %s", addr, address)
+		}
+	}
+	found := tree.Find(operation.record.Written, context.temp)
+	if remote, ok := found[0].String("remote"); !ok || remote != address {
+		t.Fatalf("remote %s, want %s", remote, address)
+	}
+	if n, ok := found[0].Int("bytes"); !ok || n != 1 {
+		t.Fatal("missing byte count")
+	}
+}
+
+// covers: VR-3517
+func TestPlaceFailure(t *testing.T) {
+	l := testLoop(t)
+	defer l.Free()
+	ln, addr := listener(t, l)
+	f := mem.NewFailing(0, l.a)
+	a := l.a
+	l.a = &f
+	_, err := l.Accept(ln)
+	_, second := l.Connect("tcp4", addr)
+	_, third := l.Close(ln)
+	l.a = a
+	if err == nil || !err.HasRoute(Loop.Accept->Loop.save.NoMemory) ||
+		second == nil || !second.HasRoute(Loop.Connect->Loop.save.NoMemory) ||
+		third == nil || !third.HasRoute(Loop.Close->Loop.save.NoMemory) {
+		t.Fatalf("place: %v %v %v", err, second, third)
+	}
+	if l.ordinary != 0 || l.count != 0 || l.live != 0 {
+		t.Fatal("rejected operation remained live")
+	}
+	peer := dial(t, addr)
+	defer peer.Free()
+	h := acceptPeer(t, l, ln)
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	_, err = l.Write(h, strings.Bytes("private", context.temp))
+	if err != nil || tree.Len() != 1 || strings.Contains(tree.String(), "private") {
+		t.Fatalf("before Check: %v %s", err, tree.String())
+	}
+	// Abandon a collected result and a pending operation.
+	var dst [1]Completion
+	if n, err := l.Wait(dst[:]); n != 1 || err != nil {
+		t.Fatalf("collect: %v", err)
+	}
+	if _, err := l.Read(h, make([]byte, 1, context.temp)); err != nil {
+		t.Fatal(err)
+	}
+}

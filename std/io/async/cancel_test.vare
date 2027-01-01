@@ -54,7 +54,7 @@ func TestCancelID(t *testing.T) {
 	if err := th.Join(); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Check(); err == nil || !err.HasRoute(Completion.Check.Cancelled) {
+	if err := c.Check(); err == nil || !err.HasRoute(readWith->Loop.Read->operation.report.Cancelled) {
 		t.Fatalf("cancel: %v", err)
 	}
 	next := readWith(t, l, h, nil, b[:])
@@ -105,12 +105,12 @@ func TestParentAndCollector(t *testing.T) {
 	}
 	parent.Cancel()
 	c := one(t, l, id)
-	if err := c.Check(); err == nil || !err.HasRoute(Completion.Check.Cancelled) {
+	if err := c.Check(); err == nil || !err.HasRoute(readWith->Loop.Read->operation.report.Cancelled) {
 		t.Fatalf("parent: %v", err)
 	}
 	id = readWith(t, l, h, child.Token(), buf[:])
 	c = one(t, l, id)
-	if err := c.Check(); err == nil || !err.HasRoute(Completion.Check.Cancelled) {
+	if err := c.Check(); err == nil || !err.HasRoute(readWith->Loop.Read->operation.report.Cancelled) {
 		t.Fatalf("already cancelled: %v", err)
 	}
 }
@@ -147,7 +147,7 @@ func TestDeadlineQueue(t *testing.T) {
 		return 0, 0
 	}
 	c := one(t, l, accept)
-	if err := c.Check(); err == nil || !err.HasRoute(Completion.Check.DeadlineExceeded) || c.Conn != (Handle{}) {
+	if err := c.Check(); err == nil || !err.HasRoute(Loop.Accept->operation.report.DeadlineExceeded) || c.Conn != (Handle{}) {
 		t.Fatalf("parked deadline: %v", err)
 	}
 	l.poll = runtime.Poll
@@ -157,7 +157,7 @@ func TestDeadlineQueue(t *testing.T) {
 		t.Fatal(err)
 	}
 	c = one(t, l, read)
-	if err := c.Check(); err == nil || !err.HasRoute(Completion.Check.Closed) {
+	if err := c.Check(); err == nil || !err.HasRoute(Loop.Read->operation.report.Closed) {
 		t.Fatalf("close race: %v", err)
 	}
 	success(t, l, stop)
@@ -203,7 +203,7 @@ func TestCancelInWait(t *testing.T) {
 	if err := th.Join(); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Check(); err == nil || !err.HasRoute(Completion.Check.Cancelled) {
+	if err := c.Check(); err == nil || !err.HasRoute(readWith->Loop.Read->operation.report.Cancelled) {
 		t.Fatalf("cancel in wait: %v", err)
 	}
 }

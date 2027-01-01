@@ -1,0 +1,5 @@
+second->Loop.Read->operation.record.Read bytes 1
+first->Loop.Read->operation.record.Read bytes 1
+first->Loop.Read->operation.report.Cancelled
+leaves 1 1 payload omitted
+live blocks 0 double frees 0

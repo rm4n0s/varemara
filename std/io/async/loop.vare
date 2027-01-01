@@ -7,7 +7,7 @@ package async
 
 import (
 	"internal/reactor"
-	"internal/netfd"
+	"destiny"
 	"mem"
 	"runtime"
 	"sync"
@@ -66,8 +66,9 @@ type operation struct {
 	deadline         int64
 	prev, next       *operation
 	data             []byte
-	why              netfd.Why
-	errno            int
+	at               place
+	allocator        mem.Allocator
+	fate             *destiny.Tree
 	result           Completion
 	err              error
 	ready, delivered bool
@@ -162,6 +163,9 @@ func New(config Config, a mem.Allocator = context.allocator) *Loop cant InvalidC
 func (l *Loop) Free() {
 	for i := range l.ops {
 		l.detach(&l.ops[i])
+		if l.ops[i].at != nil {
+			free(l.ops[i].at)
+		}
 	}
 	l.signal.Close()
 	if l.controls != nil {
@@ -236,7 +240,7 @@ func (l *Loop) finish(id ID, conn Handle, n int, err error) bool {
 }
 
 // Check consumes the stored result, returning its error to the caller.
-func (c *Completion) Check() cant Consumed, EOF, Closed, Failed, Cancelled, DeadlineExceeded {
+func (c *Completion) Check() cant Consumed {
 	l := c.loop
 	if l == nil || !l.requests.Live(c.ID.key) {
 		fail Consumed("completion is no longer live")
@@ -254,25 +258,12 @@ func (c *Completion) Check() cant Consumed, EOF, Closed, Failed, Cancelled, Dead
 			l.release(s)
 		}
 	}
-	why, errno, n := op.why, op.errno, op.result.N
 	err := op.err
 	*op = operation{}
 	l.requests.Release(c.ID.key)
 	c.loop = nil
 	if err != nil {
 		fail err
-	}
-	switch why {
-	case netfd.Stopped:
-		fail Cancelled("operation cancelled", written: n)
-	case netfd.Timeout:
-		fail DeadlineExceeded("operation deadline passed", written: n)
-	case netfd.EOF:
-		fail EOF("EOF")
-	case netfd.Closed:
-		fail Closed("operation interrupted by close", written: n)
-	case netfd.System:
-		fail Failed("socket operation failed", errno: errno, written: n)
 	}
 }
 
