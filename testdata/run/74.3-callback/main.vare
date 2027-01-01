@@ -1,0 +1,138 @@
+// Re-enter C synchronously and hold a foreign callback across removal.
+// The proof passes an absolute path for the dynamically loaded dispatcher.
+// covers: VR-3530
+package main
+
+import (
+	"destiny"
+	"dynlib"
+	"fmt"
+	"mem"
+	"runtime"
+	"sync"
+	"thread"
+	"unsafe"
+)
+
+//vare:extern subscribe
+func subscribe(dispatch, callback, user unsafe.Pointer) unsafe.Pointer
+
+//vare:extern deliver
+func deliver(sub unsafe.Pointer, n int32) int32
+
+//vare:extern launch
+func launch(sub unsafe.Pointer) int32
+
+//vare:extern unsubscribe
+func unsubscribe(sub unsafe.Pointer)
+
+//vare:extern drain
+func drain(sub unsafe.Pointer) int32
+
+type state struct {
+	owner            thread.ID
+	sub              unsafe.Pointer
+	entered, release *sync.Chan[int]
+}
+
+//vare:export vare_event
+func event(user unsafe.Pointer, n int32) int32 {
+	if context.allocator != nil || context.temp != nil || context.fate != nil || context.cancel != nil {
+		panic("nonempty callback context")
+	}
+	var buf [4096]byte
+	fixed := mem.NewFixed(buf[:])
+	context.allocator = fixed.Allocator()
+	context.temp = context.allocator
+	s := (*state)(user)
+	onOwner := thread.CurrentID() == s.owner
+	if n == 3 {
+		if onOwner {
+			panic("missing foreign thread")
+		}
+		s.entered.Send(1)
+		_, _ = s.release.Recv()
+		return 43
+	}
+	if !onOwner {
+		panic("wrong thread")
+	}
+	if n == 1 {
+		return deliver(s.sub, 2) + 1
+	}
+	return 41
+}
+
+func exercise(dispatch unsafe.Pointer, a mem.Allocator) {
+	s := new(state, a)
+	defer free(s, a)
+	s.owner = thread.CurrentID()
+	s.entered = sync.NewChan[int](0, a)
+	defer s.entered.Free()
+	s.release = sync.NewChan[int](0, a)
+	defer s.release.Free()
+	s.sub = subscribe(dispatch, unsafe.FuncAddr(event), unsafe.Pointer(s))
+	if s.sub == nil || deliver(s.sub, 1) != 42 {
+		panic("synchronous re-entry")
+	}
+	fmt.Println("nested callback on owner 42")
+	if launch(s.sub) == 0 {
+		panic("cannot start foreign thread")
+	}
+	_, _ = s.entered.Recv()
+	unsubscribe(s.sub)
+	if deliver(s.sub, 1) != -1 {
+		panic("callback after removal")
+	}
+	fmt.Println("removed while active, new delivery refused")
+	s.release.Send(1)
+	if drain(s.sub) != 43 {
+		panic("lost foreign callback")
+	}
+	fmt.Println("foreign callback returned 43, joined")
+}
+
+func run(path string, a mem.Allocator) cant {
+	if path == "" {
+		exercise(nil, a)
+		return
+	}
+	lib := try dynlib.Open(path, a)
+	dispatch, err := lib.Lookup("vare_dispatch")
+	if err != nil {
+		try lib.Close()
+		fail err
+	}
+	if dispatch == nil {
+		panic("missing dispatcher")
+	}
+	exercise(dispatch, a)
+	try lib.Close()
+}
+
+func recorded(path string, tr *mem.Tracking) {
+	tree := destiny.NewTree(tr)
+	defer tree.Free()
+	context.fate = tree
+	if path != "" {
+		// The path fits but the symbol does not. Close before returning
+		// the original error, without ever registering a recipient.
+		f := mem.NewFailing(1, tr)
+		if err := run(path, f.Allocator()); err == nil || !err.HasRoute(run->Library.Lookup.NoMemory) {
+			panic("missing lookup failure")
+		}
+	}
+	if err := run(path, tr); err != nil {
+		panic(err.Message)
+	}
+}
+
+func main() {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	if !tr.Guard() {
+		panic("tracker guard")
+	}
+	recorded(runtime.Arg(1), tr)
+	fmt.Println("live blocks", tr.Live(), "double frees", tr.DoubleFrees())
+}

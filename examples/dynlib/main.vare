@@ -1,0 +1,76 @@
+// Pass the absolute path of the library built by run.sh. Each adapter
+// calls the symbol using the same prototype as the library's definition.
+package main
+
+import (
+	"dynlib"
+	"fmt"
+	"runtime"
+	"unsafe"
+)
+
+//vare:extern apply_add
+func add(f unsafe.Pointer, a, b int32) int32
+
+//vare:extern apply_scale
+func scale(f unsafe.Pointer, value, factor float64) float64
+
+//vare:extern apply_select
+func selectItem(f, data unsafe.Pointer, index int32) unsafe.Pointer
+
+//vare:extern apply_split
+func split(f unsafe.Pointer, value int32, rest *int32) int32
+
+func compare(lib *dynlib.Library) cant {
+	f := try lib.Lookup("vare_add")
+	if f == nil {
+		panic("null vare_add")
+	}
+	n := add(f, -3, 10)
+	if n != 7 || n != add(nil, -3, 10) {
+		panic("integer result")
+	}
+	g := try lib.Lookup("vare_scale")
+	if g == nil {
+		panic("null vare_scale")
+	}
+	x := scale(g, 1.5, 2.5)
+	if x != 3.75 || x != scale(nil, 1.5, 2.5) {
+		panic("floating result")
+	}
+	h := try lib.Lookup("vare_select")
+	if h == nil {
+		panic("null vare_select")
+	}
+	data := [2]int32{10, 20}
+	base := unsafe.Pointer(&data[0])
+	p := selectItem(h, base, 1)
+	if p != unsafe.Pointer(&data[1]) || p != selectItem(nil, base, 1) {
+		panic("borrowed pointer")
+	}
+	k := try lib.Lookup("vare_split")
+	if k == nil {
+		panic("null vare_split")
+	}
+	var r, direct int32
+	q := split(k, 17, &r)
+	if q != 4 || r != 1 || q != split(nil, 17, &direct) || r != direct {
+		panic("out parameter")
+	}
+	fmt.Println("direct and loaded", n, x, *(*int32)(p), q, r)
+}
+
+func run(path string) cant {
+	lib := try dynlib.Open(path)
+	err := compare(&lib)
+	try lib.Close()
+	if err != nil {
+		fail err
+	}
+}
+
+func main() {
+	if err := run(runtime.Arg(1)); err != nil {
+		panic(err.Message)
+	}
+}

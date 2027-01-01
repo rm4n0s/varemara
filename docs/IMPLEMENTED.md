@@ -8742,3 +8742,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** The portability tests and all 13 quick checks passed including both HTTP example groups. Affected preview selected 1,055 checks. Full validation deferred.
 - **Proof:** No new proof required.
 - **Deviations and follow-ups:** None.
+
+## 74.3 Call loaded symbols and receive callbacks
+
+- **Date:** 2027-01-01
+- **Branch:** feat/step-74.3-callbacks
+- **Summary:** Compare typed adapters for integers, doubles, pointers and output parameters against direct C calls. Re-enter a subscriber synchronously and unregister it during a foreign call. Release the registration, user storage and library only after the worker joins.
+- **Main files:** `examples/dynlib/`, `testdata/dynlib/library.c`, `testdata/run/74.3-callback/`, `internal/build/dynlib_test.go`, GUIDE and trace table.
+- **Tests:** Reproduced missing adapter symbols first. Verified empty contexts, thread identity, allocation failure during lookup, refusal after removal and zero live blocks. Read both goldens. TestDynamicLibrary builds the shared library and runs all three consumers with an absolute path. No upstream tests ported.
+- **Checks:** All 14 quick checks passed on Linux amd64. Loaded callbacks also passed Clang address/undefined and thread sanitizers. Both backends passed under Wine with a MinGW DLL. The portability check first found undeclared tools in the previous HTTP proof, fixed separately in b15b3f3ed. Reruns, script and trace checks passed. Mac execution unavailable. Affected preview selected 1,056 checks. Full validation deferred.
+- **Proof:** `docs/implemented-proofs/74.3-callbacks.txt` shows the C prototypes, direct and loaded results and callback teardown on Linux amd64 through both backends with and without recording.
+- **Deviations and follow-ups:** None.

@@ -1,0 +1,4 @@
+nested callback on owner 42
+removed while active, new delivery refused
+foreign callback returned 43, joined
+live blocks 0 double frees 0

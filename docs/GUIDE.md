@@ -1100,6 +1100,27 @@ func main() {
 
 A program with assembly files needs no C compiler. [SPEC §14.3](SPEC.md) has the syntax.
 
+### Optional desktop libraries
+
+On Linux, macOS and Windows, `dynlib.Open(path, a)` opens an absolute path.
+Choose a library you trust. Use `lib.Lookup("vare_scale")` to borrow a symbol.
+Check both the error and the address before calling it. A C adapter declares
+the exact prototype and takes that address as its first argument. Run
+`examples/dynlib/run.sh` from the repository root to compare integer, double,
+pointer and out-parameter calls with direct calls. See [the adapters](../examples/dynlib/calls.c).
+
+For callbacks, pass `unsafe.FuncAddr` of a function with `//vare:export` and
+an opaque pointer to owned storage. Each entry starts with an empty context,
+even on a thread that called C from Varemara. Set the allocator and temporary
+storage you need, handle failures inside the callback and return a C result.
+Compare `thread.CurrentID()` with the owner's ID only while that thread lives.
+
+[The callback test](../testdata/run/74.3-callback) re-enters C on the owner
+thread and accepts a call on another thread. It stops new delivery while that
+call is running, lets it finish, joins the worker, frees the registration and
+user storage, then closes the library. Stopping delivery alone leaves an
+in-flight callback using both the code and the data.
+
 ## 12. Tests
 
 A test is Go's: `func TestX(t *testing.T)` in a `_test.vare` file, with `Errorf`, `Fatalf`, `Run` and the rest. `varemara test` looks for three things more.
