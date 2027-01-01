@@ -16,7 +16,7 @@ This file breaks the milestones of `docs/SPEC.md` §18 into small steps. Each st
 
 1. **Find your step.** Implement and review it in this session without parallel agents. Keep `docs/IMPLEMENTED.md` in step order. It's the first step in this file that has no entry in `docs/IMPLEMENTED.md`. Do only that step. Never work on two steps at once, and never skip ahead. "First" is by the place in this file: step 37.1 stands before step 27.1, and step 41.10 before step 41.9.
 2. **Read, in this order:**
-   1. `CLAUDE.md`, all of it.
+   1. `AGENTS.md`, all of it.
    2. The whole step in this file, and "Conventions of this guide" below.
    3. Every section of `docs/SPEC.md` listed under **Read**. Always read §21 (the layouts) when the step touches a backend, the lowered form or the package `runtime`.
    4. The files listed under **Port from**. They're under `reference/` (created by step 0.2). If `reference/` is missing, run `scripts/fetch-reference.sh`.
@@ -30,7 +30,7 @@ This file breaks the milestones of `docs/SPEC.md` §18 into small steps. Each st
 ### While you work
 
 4. **Do exactly the step's Tasks.** Don't do work that belongs to a later step, even if it looks easy. If a later step will need a hook, leave only a comment: `// TODO(step 7.2): ...`.
-5. **Follow CLAUDE.md.** In particular: `rm4n0s/errors` for every error of the compiler, used the way its `AI_GUIDE.md` says.
+5. **Follow AGENTS.md.** In particular: `rm4n0s/errors` for every error of the compiler, used the way its `AI_GUIDE.md` says.
 6. **Port, don't invent.** When `rm4n0s/errors`, `rm4n0s/destiny` or Go's standard library has the behaviour, port its rules and edge cases from `reference/`. Port the test cases listed under **Tests**. In `docs/IMPLEMENTED.md`, say how many test cases you ported.
 7. **The spec decides.** When this file and `docs/SPEC.md` disagree, the spec is right: stop and tell the user. A name, a layout or a file format that a step fixes and the spec does not mention is binding for later steps; when a step says "record in SPEC", add it to the spec on the step's branch.
 8. **Write the test programs first.** For a step that changes what a Varemara program does, first add the programs under `testdata/run` or `testdata/errors` (see Conventions) that show the new behaviour, see them fail, then write the code.
@@ -71,7 +71,7 @@ This file breaks the milestones of `docs/SPEC.md` §18 into small steps. Each st
     - **Recover failures.** Preserve evidence. Use `-failed` then `-resume` only for an eligible plan on the same inputs. Add a failing regression test for a defect, commit a separate `M<id> fix: <imperative summary>` and publish the fix branch after its step checks. Repeat invalidated checks. An interrupted or failed required check cannot count as a pass.
     - **Qualify the stable candidate.** Only after every planned milestone is developed and subject to owner instructions, prepare the unsuffixed version on a branch and verify its published tip. Account for the full release plan on that clean commit. Run `go run ./cmd/varemara dev validate -release -fresh` unless the change qualifies under [Qualifying a library change](VALIDATION.md#qualifying-a-library-change). For an isolated standard library change, rebuild and smoke-test the final candidate, rerun affected checks and reuse only independently verified, unchanged results. Run the full suite fresh for changes to the runtime, allocators, compiler or shared infrastructure, or when the impact cannot be bounded. Complete deferred checks and proofs, verify every shard and report reuse and omissions. Only after success may that exact commit be fast-forwarded into `main` and tagged with the plain annotated version. Never retroactively promote earlier alphas.
     - **Distribute binaries only after the repository becomes public.** While private, publish source tags only. Once public, attach compiler executables and checksums to GitHub Releases for new product versions following [the asset procedure](VALIDATION.md#github-release-assets). Mark alphas as pre-releases. Never commit binaries or change repository visibility.
-15. **Report to the user.** Give the step id, a two-line summary, the check results, the proof file paths, and the commit hash. Report branch publication, checks, integration, tags and binary availability separately. Unless the owner has instructed a stop, start the next step (CLAUDE.md, "Working through the steps").
+15. **Report to the user.** Give the step id, a two-line summary, the check results, the proof file paths, and the commit hash. Report branch publication, checks, integration, tags and binary availability separately. Unless the owner has instructed a stop, start the next step (AGENTS.md, "Working through the steps").
 
 **Default "Done when".** A step without a **Done when** line is done when its Tasks are complete, its **Tests** are written or ported and passing, its **Proof** files are verified, and the standard checks pass.
 
@@ -232,7 +232,7 @@ The **Release** column records historical versions and planned bases (SPEC O25 a
 
 ### 0.1 Module and package layout
 **Goal:** an empty but complete repository skeleton that passes all checks.
-**Read:** SPEC §16.7; CLAUDE.md "Layout".
+**Read:** SPEC §16.7; AGENTS.md "Layout".
 **Tasks:**
 1. `go mod init github.com/rm4n0s/varemara`, set `go 1.27`.
 2. Create every directory of SPEC §16.7 (`cmd/varemara`, `internal/source`, `token`, `lexer`, `ast`, `parser`, `types`, `routes`, `lower`, `cgen`, `native`, `native/amd64`, `asm`, `obj`, `build`). Give each Go package a `doc.go` whose package comment says in two or three sentences what the package does and which SPEC section it implements. `cmd/varemara/main.go` is an empty `main` for now.
@@ -244,7 +244,7 @@ The **Release** column records historical versions and planned bases (SPEC O25 a
 
 ### 0.2 Reference sources
 **Goal:** pinned local copies of the three sources that Varemara ports from.
-**Read:** CLAUDE.md "Port, don't invent"; SPEC §17.1.
+**Read:** AGENTS.md "Port, don't invent"; SPEC §17.1.
 **Files:** `scripts/fetch-reference.sh`, `reference/VERSION` (git-ignored, written by the script).
 **Tasks:**
 1. Write `scripts/fetch-reference.sh` (bash, `set -euo pipefail`). It must:
@@ -256,7 +256,7 @@ The **Release** column records historical versions and planned bases (SPEC O25 a
 
 ### 0.3 Command skeleton
 **Goal:** `varemara` dispatches its commands and reports its own errors the way the project does.
-**Read:** SPEC §16.1; CLAUDE.md "Error handling" and `AI_GUIDE.md` of `rm4n0s/errors` (all of it).
+**Read:** SPEC §16.1; AGENTS.md "Error handling" and `AI_GUIDE.md` of `rm4n0s/errors` (all of it).
 **Files:** `cmd/varemara/main.go`, `cmd/varemara/run.go`, `cmd/varemara/run_test.go`.
 **Tasks:**
 1. Add `github.com/rm4n0s/errors` v0.3.2 to `go.mod`.
@@ -1078,7 +1078,7 @@ Every step of this milestone except 11.1 and 11.27 is "a step of the library" (s
 
 ### 11.1 The porting kit
 **Goal:** what every library step needs, once.
-**Read:** SPEC §17.1, §17.2, P26; CLAUDE.md "Port, don't invent".
+**Read:** SPEC §17.1, §17.2, P26; AGENTS.md "Port, don't invent".
 **Files:** `third_party/go/LICENSE`, `NOTICE`, `std/README.md`, `std/PORT-TEMPLATE.md`, `cmd/portcheck/` (Go), tests.
 **Tasks:**
 1. Copy `reference/go/LICENSE` to `third_party/go/LICENSE` and add to `NOTICE`: "The standard library under std/ is ported from the Go standard library, Copyright (c) 2009 The Go Authors, BSD 3-Clause, see third_party/go/LICENSE." Every ported file starts with Go's copyright comment followed by "Ported to Varemara from Go <version>, <path>."
@@ -1258,7 +1258,7 @@ Every step of this milestone except 11.1 and 11.27 is "a step of the library" (s
 
 ## M13: Native: first programs
 
-From here on there are two backends. The rule of CLAUDE.md holds for every step: what a program does is defined by SPEC §7.1 and §21; when the backends differ, find out from the spec which one is wrong.
+From here on there are two backends. The rule of AGENTS.md holds for every step: what a program does is defined by SPEC §7.1 and §21; when the backends differ, find out from the spec which one is wrong.
 
 ### 13.1 Executable files
 **Goal:** write a static ELF executable for Linux on x86-64 from bytes.
@@ -1992,7 +1992,7 @@ These rules hold for every step of M53:
 
 ### 53.1 The licence of the det-keygen vectors
 **Goal:** the commit of the branch `fix/det-keygen-licence` is part of this milestone (answers T5 and F5).
-**Read:** `docs/ANSWERS.md` (T5, F5); `docs/QUESTIONS.md` 163; `git show c7046b2`; CLAUDE.md ("Whatever is copied gets a notice").
+**Read:** `docs/ANSWERS.md` (T5, F5); `docs/QUESTIONS.md` 163; `git show c7046b2`; AGENTS.md ("Whatever is copied gets a notice").
 **Files:** `third_party/c2sp/LICENSE`, `NOTICE`, `docs/QUESTIONS.md` (entry 163), `docs/IMPLEMENTED.md`.
 **Tasks:**
 1. The branch `fix/det-keygen-licence` has one commit, `c7046b2`, made from `main` as it was after M21. Bring it onto the branch of this step without a commit of its own, since a step is one commit (rule 13): `git cherry-pick -n c7046b2`.
@@ -2385,7 +2385,7 @@ The owner asked for these milestones on 2026-12-12 (SPEC O34, O35, O37, O38), an
 
 ### 37.5 The lock of `varemara cant`
 **Goal:** a file holds the tree of what a function can't do, and a test fails when the tree changes (answer D12, SPEC O48, §26.10).
-**Read:** SPEC §9, §15 (the ledger), §16.1 (`varemara cant`), §26.10; `cmd/varemara/{cant.go,cant_test.go,test.go}`; `internal/routes/tree.go` (`Tree`, `Find`); CLAUDE.md ("Error handling").
+**Read:** SPEC §9, §15 (the ledger), §16.1 (`varemara cant`), §26.10; `cmd/varemara/{cant.go,cant_test.go,test.go}`; `internal/routes/tree.go` (`Tree`, `Find`); AGENTS.md ("Error handling").
 **Files:** `cmd/varemara/{cant.go,cantlock.go,cantlock_test.go,test.go}`, `docs/SPEC.md` (§15, §16.1, §19, §26.10), `docs/GUIDE.md`, `docs/AI_GUIDE.md` (section 5), `examples/service/cant.lock`, `testdata/vtest/37.5-*`, `docs/RELEASES.md`, `cmd/varemara/{run,run_test}.go`.
 **Tasks:**
 1. The file is `cant.lock` in the directory of a package. It is text:
@@ -2745,13 +2745,13 @@ The tools of SPEC §25 are programs written in Varemara (SPEC O38). Read "Tools 
 ### 42.8 `vare/routes`, and the two front ends compared
 **Goal:** it is shown, for every program of the repository, that the front end in Varemara and the compiler's say the same.
 **Read:** SPEC §8, §9.1, §16.1 (`varemara cant`); `internal/routes` (all files).
-**Files:** `std/vare/routes/*.vare`, its tests and `PORT.md`, `tools/internal/dump/main.vare`, `internal/frontcompat/{types_test.go,errors_test.go,cant_test.go}`, `docs/IMPLEMENTATION.md` (Conventions), `docs/QUESTIONS.md` (see task 5; `CLAUDE.md` is not changed).
+**Files:** `std/vare/routes/*.vare`, its tests and `PORT.md`, `tools/internal/dump/main.vare`, `internal/frontcompat/{types_test.go,errors_test.go,cant_test.go}`, `docs/IMPLEMENTATION.md` (Conventions), `docs/QUESTIONS.md` (see task 5; `AGENTS.md` is not changed).
 **Tasks:**
 1. Port `internal/routes`: the call graph, the tags that each function can fail with, the check of route literals.
 2. `dump cant <dir> <Func>` prints what `varemara cant -routes <dir> <Func>` prints.
 3. `types_test.go`: for every directory under `testdata/run` and `examples`, `varemara dev check -types` and `dump types` print the same bytes.
 4. `errors_test.go`: for every file and directory under `testdata/errors`, the diagnostics of `varemara dev check` and of `dump types` are the same lines. For that `dump types` does everything that `dev check` does: the rules of the loader (a cycle of imports, a package `internal`) and the checks of routes of this step. `cant_test.go`: the first twenty directories of `testdata/run`, in the order of their names, in which the package `main` has a function with `cant`; for every such function of that package (the test finds them in the source by the word), the two outputs of task 2 are the same.
-5. From this step on the two front ends change together: add the sentence "A change of `internal/lexer`, `internal/parser`, `internal/types` or `internal/routes` is made in `std/vare/...` in the same step; `go test ./internal/frontcompat` shows a difference" to the Conventions of this guide. Write the same sentence into `docs/QUESTIONS.md` for the owner to add to `CLAUDE.md`, which an assistant does not change by itself.
+5. From this step on the two front ends change together: add the sentence "A change of `internal/lexer`, `internal/parser`, `internal/types` or `internal/routes` is made in `std/vare/...` in the same step; `go test ./internal/frontcompat` shows a difference" to the Conventions of this guide. Write the same sentence into `docs/QUESTIONS.md` for the owner to add to `AGENTS.md`, which an assistant does not change by itself.
 **Tests:** the three Go tests. A difference is a mistake of the port, or of the compiler: find out which from the spec, and never change a test to hide it.
 
 ### 42.9 `varemara vet`
@@ -2792,11 +2792,11 @@ The tools of SPEC §25 are programs written in Varemara (SPEC O38). Read "Tools 
 
 ### 42.12 The end of the milestone
 **Goal:** the tools of this milestone are in the documents and in the checks.
-**Read:** SPEC §25.1 to §25.4; CLAUDE.md ("Definition of done").
+**Read:** SPEC §25.1 to §25.4; AGENTS.md ("Definition of done").
 **Files:** `docs/GUIDE.md`, `docs/AI_GUIDE.md`, `docs/QUESTIONS.md`, `std/README.md`, `docs/RELEASES.md`, `cmd/varemara/{run,run_test}.go`.
 **Tasks:**
 1. A section "Tools" in `docs/GUIDE.md` with one example of each of the four tools; the last section of `docs/AI_GUIDE.md` ("Before you say that it is done") gets `varemara fmt -l` and `varemara vet`.
-2. Write into `docs/QUESTIONS.md` the two lines that the owner may add to the "Definition of done" of `CLAUDE.md`: `varemara fmt -l std tools examples` prints nothing, and `varemara vet std/... tools/...` finds nothing.
+2. Write into `docs/QUESTIONS.md` the two lines that the owner may add to the "Definition of done" of `AGENTS.md`: `varemara fmt -l std tools examples` prints nothing, and `varemara vet std/... tools/...` finds nothing.
 3. `std/README.md`: the rows of the packages `vare/...`. Version `0.8.3`; tags; publish.
 **Tests:** all tests; `go test ./internal/frontcompat`.
 
@@ -3377,7 +3377,7 @@ The owner asked for these milestones on 2026-12-12 (SPEC O30 to O31). SPEC §22 
 3. **Nothing of a text under copyright.** The clauses of a standard are named by number. No sentence of one is copied, not into a comment either.
 4. **No private key.** Never make, read, copy or store one, not for a test either. A script that signs takes the public key and leaves the signing to the agent of the owner's system (SPEC O31).
 5. **Long runs** (random programs, mutants) are started under `timeout -k` in the background. The step is finished with the result of a run of the length that the step names, and the entry in `docs/IMPLEMENTED.md` has the commit, the date, the length and the numbers.
-6. **The validator is alone.** Nothing under `check/` imports a package of the compiler, and no package of the compiler imports one of `check/`. Both use `github.com/rm4n0s/errors` for their errors, as CLAUDE.md asks.
+6. **The validator is alone.** Nothing under `check/` imports a package of the compiler, and no package of the compiler imports one of `check/`. Both use `github.com/rm4n0s/errors` for their errors, as AGENTS.md asks.
 7. **A floor only goes up.** A step that measures a number below the floor that the spec names writes tests until it is reached. If that cannot be done in the step, the floor in the file is the number that was measured, the entry says so, and `docs/QUESTIONS.md` gets the question. A later step never lowers a floor.
 8. **Evidence is made by a command.** Every number in a document under `docs/qualification/` comes from a script under `scripts/`, and the document names it. Nothing there is typed in by hand but reasons.
 9. **The language, the library and the tools are whole.** Since 2026-12-12 M37 to M45 stand before these milestones (SPEC O41), so that the evidence is built once. Every step here works on all of it: the rules that came from SPEC §24 to §26, embedding, `init`, complex numbers, `min`, `max` and `clear`, the descriptions that `reflect` reads, the packages of M41, the packages `vare/...`, the module `tools`, debug information, the profiles and the modules of a build. A step that lists what it covers (the operations of the lowered form, the kinds of statement that the generator writes, the packages that a script walks) lists these too.
@@ -3402,7 +3402,7 @@ The owner asked for these milestones on 2026-12-12 (SPEC O30 to O31). SPEC §22 
 **Goal:** routes, errors, outcomes, memory and threads have identifiers.
 **Read:** SPEC §8 to §12, §22.2.
 **Files:** `docs/SPEC.md`, `docs/qualification/requirements.tsv`.
-**Tasks:** mark every rule of §8 to §12 by the method of step 27.1, and give the items and rows of §4 to §12 that are no rule their `<!--no rule-->`. A rule that the two libraries decide (CLAUDE.md, "Port, don't invent") is still a rule of the spec and gets its mark.
+**Tasks:** mark every rule of §8 to §12 by the method of step 27.1, and give the items and rows of §4 to §12 that are no rule their `<!--no rule-->`. A rule that the two libraries decide (AGENTS.md, "Port, don't invent") is still a rule of the spec and gets its mark.
 **Tests:** those of step 27.1; a test that every list item and table row of the marked sections has a mark or the word that leaves it out (`<!--no rule-->` for a reason or an example).
 
 ### 27.3 Marks for §13 to §17, §21, §22 and §24 to §28, and the packages of the library
@@ -4177,7 +4177,7 @@ Step 36.9 came with the owner's order of 2026-12-12; it stands before 36.8, whic
 **Read:** steps 14.1 to 14.8 in `docs/IMPLEMENTED.md`.
 **Files:** `internal/native/arm64`, tests.
 **Tasks:** floats and conversions by the rules of §7.1 (arm64 gives other results than x86-64 for a float that does not fit an integer: the code makes §7.1's), structs, strings, slices, interfaces, closures, generics, `defer`, errors and routes, maps, the copy of a context, and what M37 to M40 added to the lowered form: embedded fields, `init`, complex numbers, `min`, `max` and `clear`, the descriptions for `reflect`. Parallel builds and the cache for the new target.
-**Tests:** every test program of M3 to M12 and of the library without threads, as the variant `native-arm64`; a difference from the C backend is a mistake of one of the two (CLAUDE.md).
+**Tests:** every test program of M3 to M12 and of the library without threads, as the variant `native-arm64`; a difference from the C backend is a mistake of one of the two (AGENTS.md).
 
 ### 36.5 Threads, the heap and atomic operations
 **Goal:** the thread tests pass.
@@ -4436,8 +4436,8 @@ M27 to M33 are done when these steps start. So a step here that changes the lang
 
 ### 50.1 The compiler and its tests on a Mac
 **Goal:** `go test ./...` runs on macOS and says truthfully what it could not do there.
-**Read:** rule 6 of this part; CLAUDE.md; `internal/testutil`.
-**Files:** `internal/testutil`, the tests that assume Linux, `scripts/*.sh`, `CLAUDE.md` (the section "Commands", for a Mac), `docs/QUESTIONS.md`.
+**Read:** rule 6 of this part; AGENTS.md; `internal/testutil`.
+**Files:** `internal/testutil`, the tests that assume Linux, `scripts/*.sh`, `AGENTS.md` (the section "Commands", for a Mac), `docs/QUESTIONS.md`.
 **Tasks:**
 1. Build the compiler on the Mac. Go through every test that fails: a test of something that needs Linux (running a Linux program, `qemu`, a tool of GNU) is skipped with a message when the machine is not Linux; everything else is a mistake to fix.
 2. The scripts: no command that macOS lacks without a check (`timeout`, `sha256sum`, GNU's `sed`); each says what it needs.

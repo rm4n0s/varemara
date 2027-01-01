@@ -1,14 +1,12 @@
-# Varemara
+# <img src="docs/images/mark.svg" alt="" width="46" height="40" align="middle"> Varemara
 
-Varemara is a programming language that is as simple as Go, manages memory by hand the way Odin does, and knows by which way every error came.
+[Varemara](https://varemara.dev/) is a programming language for building monolithic applications. Test the routes that lead to errors and outcomes.
 
-**Simple as Go.** The syntax, the packages and the standard library are Go's. Somebody who knows Go reads a Varemara program on the first day. What a program does is written in it: there is no operator, conversion, closure or `defer` that takes memory behind your back.
-
-**Memory without a collector.** Every function receives a context with an allocator in it. `new` and `make` take memory from there, `free` gives it back, and a program changes where a whole part of it takes its memory by assigning `context.allocator`. `varemara test` finds what is not given back, with the route that allocated it.
-
-**Errors and outcomes with a route.** A function lists what it can't do, `cant AccountIsEmpty, InvestmentLost`, and an error carries the way that it came: `f4->f2->f1.AccountIsEmpty`. Tests ask for the whole route, the compiler refuses a route that the program can never take, and the test command names every error that has no such test. The same routes record what happened in a game or a simulation, so that one can ask why.
+[Get started](https://varemara.dev/docs/getting-started/) · [Download](#download-varemara) · [Playground](https://varemara.dev/playground/)
 
 ## A first program
+
+The account starts with 50. Withdrawing 20 leaves 30, so the next withdrawal of 45 falls short by 15. The caller matches `pay->Account.Withdraw.NotEnough` to handle that specific failure.
 
 ```vare
 package main
@@ -49,6 +47,12 @@ func main() {
 not enough money 15
 pay->Account.Withdraw.NotEnough
 ```
+
+## Language basics
+
+- **Routes.** A function declares the errors it can return with `cant`. Tests can match the entire route to an error or outcome. The compiler rejects routes the program can never take.
+- **Familiar syntax.** Varemara follows Go’s syntax and package structure. Its standard library is ported from Go.
+- **Explicit memory management.** There is no garbage collector. `new` and `make` use `context.allocator` by default, and `free` returns the memory. `varemara test` reports leaks and the routes that allocated them.
 
 ## Download Varemara
 
