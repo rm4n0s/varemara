@@ -1,0 +1,9 @@
+// covers: VR-3541
+package main
+
+import "hash/maphash"
+
+func main() {
+	var data any = []int{1}
+	println(maphash.Comparable(maphash.MakeSeed(), data))
+}

@@ -1292,8 +1292,6 @@ VR-1779	native	no test names it yet: step 27.6 named the tests whose comments sa
 VR-1779	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1780	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1780	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
-VR-1781	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
-VR-1781	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1782	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1782	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1783	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
@@ -2293,8 +2291,6 @@ VR-3163	native-arm64	the rule is about the checked mode, which the native backen
 VR-3247	native-arm64	the numbers of the functions of C are for glibc on x86-64 (SPEC §22.9)
 VR-3265	native-arm64	the test is for this machine (internal/build/debug_test.go); the names of the files are made before the backend
 VR-3416	native-riscv64	needs a C compiler for RISC-V: TestRISCV64Unit and TestLibrariesRISCV64 run with VAREMARA_CC_RISCV64
-VR-3541	native	planned in step 75.6, implementation and tests pending
-VR-3541	c	planned in step 75.6, implementation and tests pending
 VR-3542	native	planned in step 75.7, implementation and tests pending
 VR-3542	c	planned in step 75.7, implementation and tests pending
 VR-3543	native	planned in step 75.8, implementation and tests pending

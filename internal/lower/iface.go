@@ -144,7 +144,7 @@ type ifaceState struct {
 	targets  []types.Type         // the interface types that a value of another interface type is assigned or asserted to
 	pointed  []types.Type         // those that a package of PointerPaths asserts to (shape.go)
 	compared bool                 // the program compares two values of an interface type somewhere
-	hashed   bool                 // a map of the program has keys that are, or hold, an interface
+	hashed   bool                 // the program hashes values held in interfaces
 }
 
 // packageName writes a type with the names of packages, as a program
@@ -600,8 +600,8 @@ func (l *lowerer) interfaceCallee(x Expr, iface *types.Interface, m *types.Func,
 // fields Hash, Equal and Itabs of the descriptions (SPEC §21), for every
 // type that an interface holds somewhere and for the key types of the
 // maps. Equal is written when the program compares interfaces at all and
-// the values of the type can be compared, Hash when a map has keys of an
-// interface type, and both for a key type. Itabs has the Itabs of the
+// the values of the type can be compared, Hash for interface map keys and
+// runtime.HashValue, and both for a key type. Itabs has the Itabs of the
 // interface types that a value of another interface type is assigned or
 // asserted to and that the type implements: the runtime looks there for
 // the Itab of such an assignment.

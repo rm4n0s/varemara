@@ -1,0 +1,13 @@
+// covers: VR-3541
+package main
+
+import (
+	"hash/maphash"
+	"mem"
+)
+
+func main() {
+	var h maphash.Hash
+	a := mem.NewFailing(0)
+	h.Clone(&a)
+}

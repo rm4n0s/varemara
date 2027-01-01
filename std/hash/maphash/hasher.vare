@@ -1,0 +1,24 @@
+// Copyright 2025 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/hash/maphash/hasher.go.
+
+package maphash
+
+// Hasher defines hashing and equality for the keys of a table.
+type Hasher[T any] interface {
+	Hash(h *Hash, v T)
+	Equal(x, y T) bool
+}
+
+// ComparableHasher uses the language's equality for comparable keys.
+type ComparableHasher[T comparable] struct {
+	_ [0]func(T)
+}
+
+// Hash writes the key into h.
+func (c ComparableHasher[T]) Hash(h *Hash, v T) { WriteComparable(h, v) }
+
+// Equal compares two keys.
+func (c ComparableHasher[T]) Equal(x, y T) bool { return x == y }

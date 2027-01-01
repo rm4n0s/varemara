@@ -1,0 +1,8 @@
+// covers: VR-3541
+package main
+
+import "hash/maphash"
+
+func main() {
+	println(maphash.String(maphash.Seed{}, "key"))
+}

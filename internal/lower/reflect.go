@@ -112,6 +112,10 @@ func (l *lowerer) reachRuntime(d *funcBody) {
 		return
 	}
 	switch d.obj.Name() {
+	case "HashValue":
+		// Like a map keyed by any, hash/maphash needs the hash function
+		// of each concrete comparable type held by an interface.
+		l.iface.hashed = true
 	case "ReflOf":
 		l.shapes, l.reflect = true, true
 	case "MethodFunc":

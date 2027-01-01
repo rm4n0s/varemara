@@ -45,11 +45,26 @@ func hashInt(x uint64) uint64 {
 //
 // vet:borrow str
 func hashString(str string) uint64 {
+	return hashStringWithSeed(str, hashKey[0])
+}
+
+// HashBlock mixes one block for hash/maphash with caller state. Empty
+// input leaves the state unchanged. Ordinary maps keep their own seed.
+//
+// vet:borrow str
+func HashBlock(str string, state uint64) uint64 {
+	if len(str) == 0 {
+		return state
+	}
+	return hashStringWithSeed(str, state^hashKey[0])
+}
+
+// vet:borrow str
+func hashStringWithSeed(str string, seed uint64) uint64 {
 	h := (*stringHeader)(unsafe.Pointer(&str))
 	p := unsafe.Pointer(h.data)
 	s := uintptr(h.len)
 	var a, b uint64
-	seed := hashKey[0]
 	switch {
 	case s == 0:
 		return seed
@@ -163,4 +178,14 @@ func callHash(fn, p unsafe.Pointer) uint64 {
 // keyHash is callHash for a key of a map, as keyEqual is callEqual.
 func keyHash(fn, p unsafe.Pointer) uint64 {
 	return 0
+}
+
+// HashValue mixes the map hash of a dynamic value with the state of
+// hash/maphash. The same compiler-generated hash functions handle nested
+// fields, signed zero, pointers and unhashable interface values.
+//
+// vet:borrow v
+func HashValue(v any, state uint64) uint64 {
+	w := (*ifaceWords)(unsafe.Pointer(&v))
+	return hashCombine(state, hashIface(unsafe.Pointer(w.tab), w.data))
 }

@@ -1,0 +1,53 @@
+// covers: VR-3541
+package main
+
+import (
+	"fmt"
+	"hash/maphash"
+	"math"
+)
+
+type point struct {
+	x float64
+	y [2]int
+}
+type key struct {
+	name string
+	p    point
+	id   any
+}
+type entry struct {
+	k     key
+	value int
+}
+
+func main() {
+	seed := maphash.MakeSeed()
+	var buckets [2][3]entry
+	var used [2]int
+	ids := [3]any{0, 1, 2}
+	var hasher maphash.Hasher[key] = maphash.ComparableHasher[key]{}
+	for i := range ids {
+		k := key{"one", point{0, [2]int{1, i}}, ids[i]}
+		index := maphash.Comparable(seed, k) % 2
+		buckets[index][used[index]] = entry{k, i + 11}
+		used[index]++
+	}
+	for i := range ids {
+		query := key{"one", point{math.Copysign(0, -1), [2]int{1, i}}, ids[i]}
+		var h maphash.Hash
+		h.SetSeed(seed)
+		hasher.Hash(&h, query)
+		if h.Sum64() != maphash.Comparable(seed, query) {
+			panic("hash mismatch")
+		}
+		// Three keys in two buckets force a collision.
+		index := h.Sum64() % 2
+		for _, e := range buckets[index][:used[index]] {
+			if hasher.Equal(e.k, query) {
+				fmt.Println(e.value)
+				break
+			}
+		}
+	}
+}

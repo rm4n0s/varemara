@@ -172,6 +172,7 @@ VL-0170	17.1	both	in force	`syscall`: does what Go's package does, but for what 
 VL-0171	17.1	both	in force	`embed`: does what Go's package does, but for what its `PORT.md` lists
 VL-0172	17.1	both	in force	`math/fixed`: does what Go's package does, but for what its `PORT.md` lists
 VL-0173	17.1	both	in force	`unicode/bidi`: does what Go's package does, but for what its `PORT.md` lists
+VL-0174	17.1	both	in force	`hash/maphash`: does what Go's package does, but for what its `PORT.md` lists
 VR-0001	4.1	front	in force	A source file ends in `.vare` and is UTF-8; a file whose name starts with a dot is none, whatever its ending (macOS writes a `._main.vare` beside `main.vare` on some disks).
 VR-0002	4.1	front	in force	it is read only by `varemara test`, and belongs to the package of its directory or, with `package x_test`, to the outer test package of the directory (§15).
 VR-0003	4.1	front	in force	A directory is a package, as in Go.
@@ -1952,7 +1953,7 @@ VR-1777	21	both	in force	when they moved, it finds its place by the sequence num
 VR-1778	21	both	in force	the description of the key type, the sizes of a key and a value, the size of an entry, where the key and the value start in it, and what the address of an entry is a multiple of.
 VR-1779	21	both	in force	The description of a key type has the functions `Hash` and `Equal`.
 VR-1780	21	both	in force	`Hash` mixes a number, hashes a string over its bytes, a float by its bits with the two zeros as one, a struct and an array field by field and element by element, and a value in an interface by the `Hash` of its own type.
-VR-1781	21	both	in force	a map has the same layout in every run, unless its keys are addresses.
+VR-1781	21	both	in force	The process seed (§5) can change the layout of a map’s index table between runs.
 VR-1782	21	both	in force	**An error from outside** (§9.8) is an `ErrorRecord` like any other, in one block, so that everything that reads an error reads it.
 VR-1783	21	both	in force	the `Site` of the record, which is no constant here and has the line -1; the size of the block; the `Site` of the reduced error that stands for it when there is no memory to copy it; and room for a tag.
 VR-1784	21	both	in force	Behind that stand a `FuncDesc` for each step, with the line -1, the name that the step has in a route and, in `File`, the name of the type;

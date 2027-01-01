@@ -2,7 +2,7 @@
 // when it starts, as Go's have: two runs of one program place the same keys in
 // different places of the index table. The program looks into that table, which no
 // program does, and starts itself for the second and the third run. What a map is read in does not change: it is the order of the keys (SPEC §5).
-// covers: VR-0157
+// covers: VR-0157 VR-1781
 package main
 
 import (

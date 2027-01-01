@@ -2,7 +2,7 @@
 
 Source: Go 1.27.3, `reference/go/src/hash` (`hash.go`, `marshal_test.go`, `example_test.go`), BSD 3-Clause, see `third_party/go/LICENSE`.
 
-The package has the interfaces that every hash function satisfies: `Hash`, `Hash32`, `Hash64`, `Cloner` and `XOF`. All of it is here. The hashes are in packages of their own: `hash/crc32`, `hash/crc64`, `hash/adler32` and `hash/fnv` came with this one (step 11.24); those of `crypto` come later. `hash/maphash` is left out (below).
+The package has the interfaces that every hash function satisfies: `Hash`, `Hash32`, `Hash64`, `Cloner` and `XOF`. All of it is here. The hashes are in packages of their own: `hash/crc32`, `hash/crc64`, `hash/adler32` and `hash/fnv` came with this one (step 11.24); those of `crypto` come later. `hash/maphash` provides process-local hashing (step 75.6).
 
 `go run ./cmd/portcheck hash` prints nothing for this package.
 
@@ -23,7 +23,6 @@ The package has the interfaces that every hash function satisfies: `Hash`, `Hash
 
 | What | Why |
 |---|---|
-| the package `hash/maphash` | step 11.24 leaves it out, and there is no package for it. It gives a program the hash function of Go's maps, with a random seed for each process, from Go's runtime; `hash/fnv` and `hash/crc64` hash bytes |
 | the interfaces `encoding.BinaryMarshaler`, `BinaryAppender` and `BinaryUnmarshaler` | this package does not name them: the hashes have the methods, and satisfy the interfaces of the package `encoding` (since step 19.1) |
 
 ## Errors and their tags

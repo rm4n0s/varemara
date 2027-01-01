@@ -1,0 +1,260 @@
+// Copyright 2019 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/hash/maphash/maphash_test.go.
+
+package maphash
+
+import (
+	"destiny"
+	"hash"
+	"internal/testhash"
+	"math"
+	"mem"
+	"strings"
+	"testing"
+)
+
+// covers: VR-3541
+func TestSeededHash(t *testing.T) {
+	var unseeded, seeded, high map[uint64]bool
+	defer free(unseeded)
+	defer free(seeded)
+	defer free(high)
+	seed := MakeSeed()
+	for i := 0; i < 1000; i++ {
+		var h Hash
+		unseeded[h.Sum64()] = true
+		if i < 10 {
+			h.WriteString("foo")
+			high[h.Sum64()>>32] = true
+		}
+		h.SetSeed(seed)
+		seeded[h.Sum64()] = true
+	}
+	if len(unseeded) < 900 || len(seeded) != 1 || len(high) < 5 {
+		t.Error("seed distribution")
+	}
+}
+
+// covers: VR-3541
+func TestHashGrouping(t *testing.T) {
+	s := strings.Repeat("foo", 100)
+	defer free(s)
+	b := strings.Bytes(s)
+	defer free(b)
+	var hh [7]Hash
+	seed := hh[0].Seed()
+	for i := range hh {
+		hh[i].SetSeed(seed)
+	}
+	if hh[0].Write(b) != len(b) || hh[1].WriteString(s) != len(s) {
+		t.Fatal("length")
+	}
+	for i, x := range b {
+		hh[2].WriteByte(x)
+		hh[3].Write(b[i : i+1])
+		hh[5].WriteString(s[i : i+1])
+		if i == 0 {
+			hh[4].WriteByte(x)
+			hh[6].WriteByte(x)
+		} else {
+			hh[4].Write(b[i : i+1])
+			hh[6].WriteString(s[i : i+1])
+		}
+	}
+	for i := range hh {
+		if hh[i].Sum64() != Bytes(seed, b) || hh[i].Sum64() != String(seed, s) {
+			t.Fatal("group", i)
+		}
+	}
+	var raw [320]byte
+	for i := range raw {
+		raw[i] = byte(i * 191)
+	}
+	for n := 0; n <= 257; n++ {
+		for off := 0; off < 64; off++ {
+			p := raw[off : off+n]
+			cut := off * (n + 1) / 64
+			var h Hash
+			h.SetSeed(seed)
+			h.Write(p[:cut])
+			if h.Sum64() != Bytes(seed, p[:cut]) {
+				t.Fatal("prefix")
+			}
+			h.WriteString(view(p[cut:]))
+			if h.Sum64() != Bytes(seed, p) {
+				t.Fatal("split", n, off)
+			}
+		}
+	}
+}
+
+// covers: VR-3541
+func TestRepeat(t *testing.T) {
+	for i := 0; i < 4; i++ {
+		var h Hash
+		h.WriteString("foo")
+		switch i {
+		case 0:
+			h.Sum64()
+		case 1:
+			h.Seed()
+		case 2:
+			var buf [128]byte
+			h.Write(buf[:])
+		case 3:
+			h.Reset()
+		}
+		seed := h.Seed()
+		h.Reset()
+		if h.Sum64() != String(seed, "") {
+			t.Error("empty")
+		}
+		h.WriteString("testing")
+		x := h.Sum64()
+		h.Reset()
+		h.WriteString("testing")
+		if x != h.Sum64() || x != String(seed, "testing") || h.Seed() != seed {
+			t.Error("reset", i)
+		}
+	}
+}
+
+func compare[T comparable](t *testing.T, a, b T) {
+	seed := MakeSeed()
+	var h, g Hash
+	h.SetSeed(seed)
+	g.SetSeed(seed)
+	WriteComparable(&h, a)
+	WriteComparable(&g, b)
+	if a != b || h.Sum64() != g.Sum64() || Comparable(seed, a) != Comparable(seed, b) || Comparable(seed, a) != h.Sum64() {
+		t.Fatal("key equality")
+	}
+	WriteComparable(&h, &a)
+	WriteComparable(&g, &a)
+	if h.Sum64() != g.Sum64() {
+		t.Fatal("pointer")
+	}
+}
+
+// covers: VR-3541
+func TestComparable(t *testing.T) {
+	compare(t, int64(2), int64(2))
+	compare(t, uint64(8), uint64(8))
+	compare(t, uintptr(12), uintptr(12))
+	compare(t, true, true)
+	compare(t, complex128(1+9i), complex128(1+9i))
+	compare(t, struct{}{}, struct{}{})
+	compare[any](t, nil, nil)
+	compare[any](t, "s", "s")
+	var n int
+	compare(t, &n, &n)
+	copy := strings.Clone("aTestString")
+	defer free(copy)
+	compare(t, copy, "aTestString")
+	z := math.Copysign(0, -1)
+	compare(t, float32(z), float32(0))
+	compare(t, z, float64(0))
+	type inner struct {
+		s  string
+		xy [2]float64
+	}
+	type outer struct {
+		b bool
+		a [2]inner
+		v any
+	}
+	a := outer{true, [2]inner{{copy, [2]float64{z, 1}}, {}}, z}
+	b := outer{true, [2]inner{{"aTestString", [2]float64{0, 1}}, {}}, float64(0)}
+	compare(t, a, b)
+	compare[any](t, a, b)
+	var m map[outer]int
+	defer free(m)
+	m[a] = 17
+	if m[b] != 17 {
+		t.Error("map equality")
+	}
+	seed := MakeSeed()
+	if Comparable(seed, [2]string{"a", ""}) == Comparable(seed, [2]string{"", "a"}) || Comparable(seed, math.NaN()) == Comparable(seed, math.NaN()) {
+		t.Error("order or NaN")
+	}
+}
+
+// covers: VR-3541
+func TestWriteComparableNoncommute(t *testing.T) {
+	seed := MakeSeed()
+	var a, b Hash
+	a.SetSeed(seed)
+	b.SetSeed(seed)
+	a.WriteString("abc")
+	WriteComparable(&a, 123)
+	WriteComparable(&b, 123)
+	b.WriteString("abc")
+	if a.Sum64() == b.Sum64() {
+		t.Error("commuted")
+	}
+	var data [128]byte
+	a.Reset()
+	b.Reset()
+	a.Write(data[:])
+	b.Write(data[:3])
+	b.Write(data[3:])
+	WriteComparable(&a, 42)
+	WriteComparable(&b, 42)
+	if a.Sum64() != b.Sum64() {
+		t.Error("exact boundary depends on grouping")
+	}
+	var h Hash
+	WriteComparable(&h, 7)
+	if h.Sum64() != Comparable(h.Seed(), 7) {
+		t.Error("lost first key")
+	}
+}
+
+func TestHashInterface(t *testing.T) {
+	testhash.TestHash(t, func() hash.Hash { return new(Hash, context.temp) })
+}
+
+// covers: VR-3541
+func TestComparableAllocations(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	var h Hash
+	h.SetSeed(MakeSeed())
+	h.WriteString("text")
+	seed := h.Seed()
+	context.allocator = tr
+	for i := 0; i < 64; i++ {
+		x := [2]string{"s", "v"}
+		if Comparable(seed, x) != Comparable(seed, x) {
+			t.Fatal("changed key")
+		}
+		WriteComparable(&h, x)
+	}
+	if tr.Live() != 0 || tree.Len() != 0 {
+		t.Fatal("key allocation or outcome")
+	}
+	c := h.Clone(tr)
+	out := c.Sum(nil)
+	if tr.Live() != 2 || len(out) != 8 || binaryValue(out[:]) != h.Sum64() {
+		t.Error("clone")
+	}
+	free(out)
+	hash.Free(c, tr)
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Error("leak")
+	}
+}
+
+func binaryValue(b []byte) uint64 {
+	var x uint64
+	for i, v := range b {
+		x |= uint64(v) << (8 * uint(i))
+	}
+	return x
+}

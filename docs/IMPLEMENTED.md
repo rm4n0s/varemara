@@ -8852,3 +8852,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 18 quick and ten native, GCC, Clang, Clang address/undefined and WebAssembly checks passed. Both backends passed no-SIMD and all 770,241 class and 91,707 character cases with no omissions. Passed no-fate, pinned Go tests, regeneration, portcheck, harness, scripts and trace checks. The ASCII scan exceeded 1.5x for all measured sizes. Affected preview selected 1,068 checks. Full validation deferred.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Question 2543 covers first-paragraph boundaries, source-relative line positions, RunAt, empty text and bracket handling. The Unicode test files end at L2.
+
+## 75.6 Port seeded hashing
+
+- **Date:** 2027-01-01
+- **Branch:** feat/step-75.6-maphash
+- **Summary:** Port incremental, seeded and comparable hashing, including both generic hasher types. Share runtime block and key mixing with maps. Emit the hashes of held comparable types when the program reaches HashValue.
+- **Main files:** `std/hash/maphash/`, `std/runtime/hash.vare`, `internal/lower/{iface,reflect}.go`, specification, trace and library tables, NOTICE, SIMD notes and `testdata/run/75.6-*/`.
+- **Tests:** Grouped the 16 ordinary maphash_test.go cases into package tests and an unhashable fixture. Reproduced missing compiler-generated hash functions before enabling them. Verified every split length through 257 at 64 offsets, reset, clone ownership and failure, signed zero, nested and interface keys and forced bucket collisions. Reviewed all goldens.
+- **Checks:** All 22 quick checks, 25 focused native, GCC, Clang, Clang address/undefined and WebAssembly cases, Windows native under Wine, no-fate, portcheck and trace checks passed. All 15 map, synchronous and async TCP and HTTP regressions passed on rerun after correcting an empty extra suite selection. Affected preview selected 1,073 checks. Full validation deferred.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Question 2544 records the correction of §21 to match §5 and the existing process-seed test. No public hash values are fixed across runs.

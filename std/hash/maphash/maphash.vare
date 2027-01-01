@@ -1,0 +1,202 @@
+// Copyright 2019 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/hash/maphash/maphash.go.
+
+// Package maphash provides process-local hashes for hash tables.
+// Give each table its own seed and compare keys to resolve collisions.
+// These hashes are unsuitable for authentication or persistent storage.
+package maphash
+
+import (
+	"crypto/rand"
+	"encoding/binary"
+	"hash"
+	"mem"
+	"runtime"
+	"unsafe"
+)
+
+// Seed selects the hash function of one table. Its zero value is invalid.
+type Seed struct{ s uint64 }
+
+// MakeSeed returns a fresh nonzero seed. It may be shared across threads.
+func MakeSeed() Seed {
+	var b [8]byte
+	for {
+		rand.Read(b[:])
+		if s := binary.LittleEndian.Uint64(b[:]); s != 0 {
+			return Seed{s}
+		}
+	}
+}
+
+func check(seed Seed) {
+	if seed.s == 0 {
+		panic("maphash: use of uninitialized Seed")
+	}
+}
+
+func view(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return unsafe.String(&b[0], len(b))
+}
+
+// Bytes hashes b using seed.
+func Bytes(seed Seed, b []byte) uint64 { return String(seed, view(b)) }
+
+// String hashes s using seed, with the same block boundaries as Hash.
+func String(seed Seed, s string) uint64 {
+	check(seed)
+	state := seed.s
+	for len(s) > bufSize {
+		state = runtime.HashBlock(s[:bufSize], state)
+		s = s[bufSize:]
+	}
+	return runtime.HashBlock(s, state)
+}
+
+const bufSize = 128
+
+// Hash computes an incremental hash. Its zero value selects its own seed.
+// A Hash is for use by one thread at a time.
+type Hash struct {
+	_     [0]func()
+	seed  Seed
+	state uint64
+	buf   [bufSize]byte
+	n     int
+}
+
+func (h *Hash) initSeed() {
+	if h.seed.s == 0 {
+		h.seed = MakeSeed()
+		h.state = h.seed.s
+	}
+}
+
+// Seed returns the initial seed, choosing it on first use.
+func (h *Hash) Seed() Seed { h.initSeed(); return h.seed }
+
+// SetSeed discards prior input and sets the initial seed.
+func (h *Hash) SetSeed(seed Seed) {
+	check(seed)
+	h.seed = seed
+	h.state = seed.s
+	h.n = 0
+}
+
+// Reset discards prior input and retains the initial seed.
+func (h *Hash) Reset() { h.initSeed(); h.state = h.seed.s; h.n = 0 }
+
+func (h *Hash) flush() {
+	h.initSeed()
+	h.state = runtime.HashBlock(view(h.buf[:h.n]), h.state)
+	h.n = 0
+}
+
+// WriteByte adds a single byte.
+func (h *Hash) WriteByte(b byte) {
+	if h.n == bufSize {
+		h.flush()
+	}
+	h.buf[h.n] = b
+	h.n++
+}
+
+// Write adds b and returns its length.
+func (h *Hash) Write(b []byte) int { return h.WriteString(view(b)) }
+
+// WriteString adds s and returns its length.
+func (h *Hash) WriteString(s string) int {
+	size := len(s)
+	if h.n > 0 {
+		k := copy(h.buf[h.n:], bytesOf(s))
+		h.n += k
+		if h.n < bufSize {
+			return size
+		}
+		s = s[k:]
+		h.flush()
+	}
+	if len(s) > bufSize {
+		h.initSeed()
+		for len(s) > bufSize {
+			h.state = runtime.HashBlock(s[:bufSize], h.state)
+			s = s[bufSize:]
+		}
+	}
+	h.n = copy(h.buf[:], bytesOf(s))
+	return size
+}
+
+// Sum64 returns the current hash without consuming buffered input.
+func (h *Hash) Sum64() uint64 {
+	h.initSeed()
+	return runtime.HashBlock(view(h.buf[:h.n]), h.state)
+}
+
+// Sum appends the little-endian result. Allocates through b if needed.
+// The caller frees the returned dynamic array.
+func (h *Hash) Sum(b [dynamic]byte) [dynamic]byte {
+	return binary.LittleEndian.AppendUint64(b, h.Sum64())
+}
+
+// Size returns the number of bytes appended by Sum.
+func (h *Hash) Size() int { return 8 }
+
+// BlockSize returns the size of the internal buffer.
+func (h *Hash) BlockSize() int { return bufSize }
+
+// Clone makes an independent copy. Allocates one block of a to be
+// released with hash.Free. A simple assignment also copies a seeded Hash.
+func (h *Hash) Clone(a mem.Allocator = context.allocator) hash.Cloner {
+	h.initSeed()
+	r := new(Hash, a)
+	*r = *h
+	return r
+}
+
+// Comparable hashes a comparable key. Equal keys hash alike under a shared
+// seed. A key unequal to itself gets a new random result on every call.
+func Comparable[T comparable](seed Seed, v T) uint64 {
+	check(seed)
+	return comparableHash(seed.s, v)
+}
+
+func comparableHash[T comparable](state uint64, v T) uint64 {
+	x := runtime.HashValue(v, state)
+	if v != v {
+		return MakeSeed().s
+	}
+	return x
+}
+
+// WriteComparable adds x to the sequence of values hashed by h.
+func WriteComparable[T comparable](h *Hash, x T) {
+	h.initSeed()
+	if h.n == bufSize {
+		h.flush()
+	}
+	// Include the pending length so a key and a byte write do not commute.
+	if h.n != 0 {
+		h.state = comparableHash(h.state, h.n)
+	}
+	h.state = comparableHash(h.state, x)
+}
+
+// bytesOf borrows s only for the duration of a copy into the buffer.
+//
+// vet:borrow s
+// vet:result 1 borrow s
+func bytesOf(s string) []byte {
+	type header struct {
+		data             unsafe.Pointer
+		length, capacity int
+	}
+	h := header{unsafe.Pointer(unsafe.StringData(s)), len(s), len(s)}
+	return *(*[]byte)(unsafe.Pointer(&h))
+}

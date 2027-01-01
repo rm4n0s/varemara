@@ -1,0 +1,2 @@
+panic: maphash: use of uninitialized Seed
+route: main->String->check

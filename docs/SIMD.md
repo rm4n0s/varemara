@@ -2807,6 +2807,13 @@ The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose wor
 
 - `Write` and `hasMagic`: none. Each step of the hash needs the one before, and `hasMagic` compares 4 bytes.
 
+### `hash/maphash`
+
+`Bytes`, `String`, `Hash.Write` and `Hash.WriteString` use the runtime
+string mixer. Each 128-byte block takes the previous result as its
+seed. No independent blocks can be processed together. The runtime
+handles copying a partial block.
+
 ### `html`
 
 - `EscapeString` (`escapeStringGeneric`): a version (step 25.5, the tables). `UnescapeString` searches with `strings.IndexByte`.

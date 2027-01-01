@@ -9505,3 +9505,9 @@ Use an unsigned simulator build of a temporary project with its own bundle ident
 The port uses the active version's Unicode 17.0.0 data, including its defaults for unassigned characters. Use matching bracket identities and canonical equivalences from UAX #9 and apply isolate overrides and the NSM rule for the Unicode tests. The pinned public paragraph code stores different identities for opening and closing brackets. Where that prevents pairing, prefer the conformance data.
 
 **If changed** Revisit the source-position, separator, bracket and empty-input tests alongside the contract for borrowed runs.
+
+## 2544. Which seed and key hash should maphash use? (2027-01-01, step 75.6)
+
+**Chosen meanwhile** Keep the process seed of §5 and step 21.13. Correct the older claim of identical index layout in §21 and trace it to the existing multi-process test. Use a fresh nonzero word from crypto/rand per table so MakeSeed does not advance math/rand. Pass the caller's state into the existing map string mixer. For Comparable, enable the same per-type hash functions as for interface map keys. Mix the result with caller state and preserve the map panic for unhashable values. Initialize a zero Hash before the first WriteComparable and flush an exactly full block, so splitting identical bytes cannot change a subsequent key's contribution.
+
+**If changed** Revisit map and hash/maphash equivalence tests and the source of table seeds together. Never give these results a persistent meaning.
