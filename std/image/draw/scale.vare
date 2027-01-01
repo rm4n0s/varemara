@@ -1,0 +1,388 @@
+// Copyright 2015 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from golang.org/x/image v0.47.0, draw/scale.go and draw/impl.go.
+
+package draw
+
+import (
+	"image"
+	"image/color"
+	"math"
+	"mem"
+)
+
+// Scaler resamples sr into dr and composes it with the destination.
+// Simultaneous calls require independent destination and scratch storage.
+type Scaler interface {
+	Scale(dst Image, dr image.Rectangle, src image.Image, sr image.Rectangle, op Op, opts *Options, a mem.Allocator = context.allocator)
+}
+
+// Interpolator is a scaling algorithm for nonmatching pixel grids.
+type Interpolator interface{ Scaler }
+
+// Options supplies optional alpha masks. Each mask point corresponds to
+// the origin (0,0) in that image's space. Nil masks are fully opaque.
+type Options struct {
+	DstMask  image.Image
+	DstMaskP image.Point
+	SrcMask  image.Image
+	SrcMaskP image.Point
+}
+
+// Copy draws sr at dp with optional masks. A destination mask covers the
+// operation itself, including replacement by transparent pixels under Src.
+func Copy(dst Image, dp image.Point, src image.Image, sr image.Rectangle, op Op, opts *Options) {
+	var o Options
+	if opts != nil {
+		o = *opts
+	}
+	dr := sr.Add(dp.Sub(sr.Min))
+	if o.DstMask == nil {
+		DrawMask(dst, dr, src, sr.Min, o.SrcMask, o.SrcMaskP.Add(sr.Min), op)
+	} else {
+		NearestNeighbor.Scale(dst, dr, src, sr, op, opts)
+	}
+}
+
+// Kernel weights samples at absolute distances less than Support.
+// At is called only with nonnegative distances below Support.
+type Kernel struct {
+	Support float64
+	At      func(t float64) float64
+}
+
+func tent(t float64) float64 { return 1 - t }
+
+func cubic(t float64) float64 {
+	if t < 1 {
+		return (1.5*t-2.5)*t*t + 1
+	}
+	return ((-0.5*t+2.5)*t-4)*t + 2
+}
+
+// NearestNeighbor chooses the nearest sample to each pixel center.
+var NearestNeighbor Interpolator = pointScaler{}
+
+// ApproxBiLinear blends the four nearest samples, also when reducing.
+var ApproxBiLinear Interpolator = pointScaler{true}
+
+// BiLinear is the tent kernel. Its support widens when reducing.
+var BiLinear = &Kernel{1, tent}
+
+// CatmullRom is the cubic BC-spline kernel with B=0 and C=0.5.
+var CatmullRom = &Kernel{2, cubic}
+
+type pointScaler struct{ blend bool }
+
+// clipping is in destination coordinates, sampling relative to dr.Min.
+func affected(dst Image, dr image.Rectangle, src image.Image, op Op, opts *Options) (image.Rectangle, Op, Options) {
+	var o Options
+	if opts != nil {
+		o = *opts
+	}
+	adr := dst.Bounds().Intersect(dr)
+	if r, ok := o.DstMask.(image.Rectangle); ok {
+		adr = adr.Intersect(r.Sub(o.DstMaskP))
+		o.DstMask = nil
+	}
+	if op == Over && o.SrcMask == nil {
+		if source, ok := src.(interface{ Opaque() bool }); ok && source.Opaque() {
+			op = Src
+		}
+	}
+	return adr.Sub(dr.Min), op, o
+}
+
+type sample [4]uint32
+
+func readPixel(src image.Image, x, y int, f mem.Allocator) sample {
+	if m64, ok := src.(image.RGBA64Image); ok {
+		c := m64.RGBA64At(x, y)
+		return sample{uint32(c.R), uint32(c.G), uint32(c.B), uint32(c.A)}
+	}
+	r, g, b, alpha := colorAt(src, x, y, f)
+	return sample{r, g, b, alpha}
+}
+
+func (p sample) masked(ma uint32) sample {
+	return sample{p[0] * ma / m, p[1] * ma / m, p[2] * ma / m, p[3] * ma / m}
+}
+
+func sourcePixel(src image.Image, x, y int, o *Options, f mem.Allocator) sample {
+	p := readPixel(src, x, y, f)
+	if o.SrcMask != nil {
+		p = p.masked(readPixel(o.SrcMask, x+o.SrcMaskP.X, y+o.SrcMaskP.Y, f)[3])
+	}
+	return p
+}
+
+func putPixel(dst Image, x, y int, p sample, op Op, o *Options, f mem.Allocator) {
+	ma := uint32(m)
+	if o.DstMask != nil {
+		ma = readPixel(o.DstMask, x+o.DstMaskP.X, y+o.DstMaskP.Y, f)[3]
+		p = p.masked(ma)
+	}
+	if op == Over {
+		ma = p[3]
+	}
+	if ma != m {
+		q := readPixel(dst, x, y, f).masked(m - ma)
+		for i := range p {
+			p[i] += q[i]
+		}
+	}
+	out := color.RGBA64{uint16(p[0]), uint16(p[1]), uint16(p[2]), uint16(p[3])}
+	if d, ok := dst.(RGBA64Image); ok {
+		d.SetRGBA64(x, y, out)
+	} else {
+		dst.Set(x, y, &out)
+	}
+}
+
+func neighbors(d, limit int, scale float64) (int, int, float64) {
+	s := (float64(d)+0.5)*scale - 0.5
+	i := int(s)
+	if s < 0 {
+		return 0, 0, 0
+	}
+	if i+1 >= limit {
+		return limit - 1, limit - 1, 1
+	}
+	return i, i + 1, s - float64(i)
+}
+
+func (z pointScaler) Scale(dst Image, dr image.Rectangle, src image.Image, sr image.Rectangle, op Op, opts *Options, a mem.Allocator = context.allocator) {
+	if dr.Empty() || sr.Empty() {
+		return
+	}
+	if dr.Size() == sr.Size() && (opts == nil || opts.DstMask == nil) {
+		Copy(dst, dr.Min, src, sr, op, opts)
+		return
+	}
+	adr, op, o := affected(dst, dr, src, op, opts)
+	if adr.Empty() {
+		return
+	}
+	var buf [colorBufSize]byte
+	fixed := mem.NewFixed(buf[:])
+	f := fixed.Allocator()
+	sw, sh := sr.Dx(), sr.Dy()
+	dw, dh := dr.Dx(), dr.Dy()
+	if !z.blend {
+		for y := adr.Min.Y; y < adr.Max.Y; y++ {
+			sy := sr.Min.Y + int((2*uint64(y)+1)*uint64(sh)/(2*uint64(dh)))
+			for x := adr.Min.X; x < adr.Max.X; x++ {
+				sx := sr.Min.X + int((2*uint64(x)+1)*uint64(sw)/(2*uint64(dw)))
+				putPixel(dst, dr.Min.X+x, dr.Min.Y+y, sourcePixel(src, sx, sy, &o, f), op, &o, f)
+			}
+		}
+		return
+	}
+	xscale, yscale := float64(sw)/float64(dw), float64(sh)/float64(dh)
+	for y := adr.Min.Y; y < adr.Max.Y; y++ {
+		y0, y1, fy := neighbors(y, sh, yscale)
+		y0 += sr.Min.Y
+		y1 += sr.Min.Y
+		for x := adr.Min.X; x < adr.Max.X; x++ {
+			x0, x1, fx := neighbors(x, sw, xscale)
+			x0 += sr.Min.X
+			x1 += sr.Min.X
+			p00 := sourcePixel(src, x0, y0, &o, f)
+			p10 := sourcePixel(src, x1, y0, &o, f)
+			p01 := sourcePixel(src, x0, y1, &o, f)
+			p11 := sourcePixel(src, x1, y1, &o, f)
+			var p sample
+			for i := range p {
+				top := (1-fx)*float64(p00[i]) + fx*float64(p10[i])
+				bottom := (1-fx)*float64(p01[i]) + fx*float64(p11[i])
+				p[i] = uint32((1-fy)*top + fy*bottom)
+			}
+			putPixel(dst, dr.Min.X+x, dr.Min.Y+y, p, op, &o, f)
+		}
+	}
+}
+
+// KernelScaler holds reusable horizontal and vertical weights. Do not copy
+// it. Scale only reads the tables. Free them after all calls have finished.
+type KernelScaler struct {
+	kernel               Kernel
+	dw, dh, sw, sh       int
+	horizontal, vertical distrib
+	a                    mem.Allocator
+}
+
+type source struct {
+	i, j                               int
+	invTotalWeight, invTotalWeightFFFF float64
+}
+
+type contrib struct {
+	coord  int
+	weight float64
+}
+
+type distrib struct {
+	sources  []source
+	contribs []contrib
+}
+
+// newDistrib broadens the support when reducing so every input pixel
+// contributes. Keep each destination pixel's weights in source order.
+func newDistrib(q *Kernel, dw, sw int, a mem.Allocator) distrib {
+	scale := float64(sw) / float64(dw)
+	halfWidth, kernelArgScale := q.Support, 1.0
+	if scale > 1 {
+		halfWidth *= scale
+		kernelArgScale = 1 / scale
+	}
+	sources := make([]source, dw, a)
+	n := 0
+	for x := range sources {
+		center := (float64(x)+0.5)*scale - 0.5
+		i := max(0, int(math.Floor(center-halfWidth)))
+		j := min(sw, int(math.Ceil(center+halfWidth)))
+		if j < i {
+			j = i
+		}
+		if n > math.MaxInt-(j-i) {
+			panic("draw: scale table too large")
+		}
+		sources[x] = source{i: i, j: j, invTotalWeight: center}
+		n += j - i
+	}
+	contribs := make([]contrib, n, a)
+	used := 0
+	for x, b := range sources {
+		total := 0.0
+		start := used
+		for coord := b.i; coord < b.j; coord++ {
+			t := math.Abs((b.invTotalWeight - float64(coord)) * kernelArgScale)
+			if t >= q.Support {
+				continue
+			}
+			weight := q.At(t)
+			if weight == 0 {
+				continue
+			}
+			total += weight
+			contribs[used] = contrib{coord, weight}
+			used++
+		}
+		inv := 1 / total
+		sources[x] = source{start, used, inv, inv / m}
+	}
+	return distrib{sources, contribs}
+}
+
+// NewScaler allocates weight tables with a for repeated scaling to the
+// same dimensions. Call Free on the result. Other sizes use fresh weights.
+func (q *Kernel) NewScaler(dw, dh, sw, sh int, a mem.Allocator = context.allocator) KernelScaler {
+	z := KernelScaler{kernel: *q, dw: dw, dh: dh, sw: sw, sh: sh, a: a}
+	if dw > 0 && dh > 0 && sw > 0 && sh > 0 {
+		if dw > math.MaxInt/sh {
+			panic("draw: scale buffer too large")
+		}
+		z.horizontal = newDistrib(q, dw, sw, a)
+		z.vertical = newDistrib(q, dh, sh, a)
+	}
+	return z
+}
+
+// Free releases the weights held by z and clears it.
+func (z *KernelScaler) Free() {
+	if z.horizontal.sources != nil {
+		free(z.horizontal.sources, z.a)
+		free(z.horizontal.contribs, z.a)
+		free(z.vertical.sources, z.a)
+		free(z.vertical.contribs, z.a)
+	}
+	*z = KernelScaler{}
+}
+
+// Scale allocates temporary tables and pixels from a for this call.
+func (q *Kernel) Scale(dst Image, dr image.Rectangle, src image.Image, sr image.Rectangle, op Op, opts *Options, a mem.Allocator = context.allocator) {
+	if sr.Empty() || dr.Intersect(dst.Bounds()).Empty() {
+		return
+	}
+	z := q.NewScaler(dr.Dx(), dr.Dy(), sr.Dx(), sr.Dy(), a)
+	defer z.Free()
+	z.Scale(dst, dr, src, sr, op, opts, a)
+}
+
+func ftou(f float64) uint32 {
+	i := int32(m*f + 0.5)
+	if i > m {
+		return m
+	}
+	if i > 0 {
+		return uint32(i)
+	}
+	return 0
+}
+
+type scaledPixel [4]float64
+
+func scaleYGeneric(tmp []scaledPixel, dx, dw int, weights []contrib) scaledPixel {
+	var p scaledPixel
+	for _, c := range weights {
+		v := &tmp[c.coord*dw+dx]
+		p[0] += v[0] * c.weight
+		p[1] += v[1] * c.weight
+		p[2] += v[2] * c.weight
+		p[3] += v[3] * c.weight
+	}
+	return p
+}
+
+// Scale reuses the tables when the dimensions match. Allocates a temporary
+// grid with a and releases it before returning.
+func (z KernelScaler) Scale(dst Image, dr image.Rectangle, src image.Image, sr image.Rectangle, op Op, opts *Options, a mem.Allocator = context.allocator) {
+	if dr.Empty() || sr.Empty() {
+		return
+	}
+	if dr.Dx() != z.dw || dr.Dy() != z.dh || sr.Dx() != z.sw || sr.Dy() != z.sh {
+		z.kernel.Scale(dst, dr, src, sr, op, opts, a)
+		return
+	}
+	adr, op, o := affected(dst, dr, src, op, opts)
+	if adr.Empty() {
+		return
+	}
+	if _, ok := src.(*image.Uniform); ok && o.SrcMask == nil && o.DstMask == nil && sr.In(src.Bounds()) {
+		Draw(dst, adr.Add(dr.Min), src, src.Bounds().Min, op)
+		return
+	}
+	tmp := make([]scaledPixel, z.dw*z.sh, a)
+	defer free(tmp, a)
+	var buf [colorBufSize]byte
+	fixed := mem.NewFixed(buf[:])
+	f := fixed.Allocator()
+	for y := 0; y < z.sh; y++ {
+		for x, s := range z.horizontal.sources {
+			var p scaledPixel
+			for _, c := range z.horizontal.contribs[s.i:s.j] {
+				v := sourcePixel(src, sr.Min.X+c.coord, sr.Min.Y+y, &o, f)
+				for i := range p {
+					p[i] += float64(v[i]) * c.weight
+				}
+			}
+			for i := range p {
+				p[i] *= s.invTotalWeightFFFF
+			}
+			tmp[y*z.dw+x] = p
+		}
+	}
+	for x := adr.Min.X; x < adr.Max.X; x++ {
+		for y := adr.Min.Y; y < adr.Max.Y; y++ {
+			s := z.vertical.sources[y]
+			p := scaleYGeneric(tmp, x, z.dw, z.vertical.contribs[s.i:s.j])
+			var out sample
+			for i := range p {
+				out[i] = ftou(min(p[i], p[3]) * s.invTotalWeight)
+			}
+			putPixel(dst, dr.Min.X+x, dr.Min.Y+y, out, op, &o, f)
+		}
+	}
+}

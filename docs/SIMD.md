@@ -2839,6 +2839,8 @@ handles copying a partial block.
 
 ### `image/draw`
 
+- Step 75.9 compared `scaleYGeneric` with a four-lane float64 multiply and sum across RGBA. Relative speed (GCC/Clang/native) was 0.59/0.96/0.69 at 64 bytes, 0.42/0.98/0.73 at 128, 0.20/1.01/0.91 at 512, and 0.10/1.03/1.10 at 4096. Ryzen 9 6900HX, 200 ms. Keep the ported loop.
+
 - Versions (step 41.4, the tables): `drawFillOver` (`fillOverRow`), `drawFillSrc` (`fillSrcRow`), `drawCopyOver` (`copyOverRow`), `drawNRGBAOver` (`nrgbaOverRow`), `drawNRGBASrc` (`nrgbaSrcRow`), `drawGray` (`grayRow`), `drawCMYK` (`cmykRow`) and the fill of a `Paletted` image by `DrawMask` (`fillByteRow`); each has its loop as `...RowGeneric` and Go's function as `...Generic` (`drawCopyOverGeneric` for a copy whose source is before the destination in the same image, which takes Go's loop). `q16` is the division by 0xff of the blends.
 - Tried and deleted ("Step 41.4: tried and not kept"): `drawGlyphOver`, `drawGrayMaskOver`, `drawRGBAMaskOver`.
 - None ("Step 41.4: without a version"): `drawCopySrc` is `copy`; `drawRGBA64ImageMaskOver` and `drawRGBA` read every pixel through an interface; `drawPaletted` searches a palette for each pixel (QUESTIONS 411). `clip`, `processBackward`, `Draw`, `DrawMask`, `clamp` and `sqDiff` are a few numbers.

@@ -6,6 +6,31 @@ Image composition: `Draw`, `DrawMask`, the Porter-Duff operators `Over` and `Src
 
 `go run ./cmd/portcheck image/draw` prints nothing for this package.
 
+## Scaling
+
+Step 75.9 also ports the scaling paths of `golang.org/x/image/draw`
+v0.47.0 (c437a9130dcb43e6df402a034160826e29fd29b8, scale.go, impl.go
+and scale_test.go under reference/x-image/draw, same licence). The
+Go image/draw comparison still covers all 11 original exported names.
+
+Copy and the four interpolators take source and destination masks.
+NearestNeighbor and ApproxBiLinear sample at pixel centers. BiLinear
+and CatmullRom filter horizontally then vertically and widen the
+kernel for reduction. Contributions stay in source order. The
+vertical pass clamps negative lobes and bounds colors by alpha.
+A rectangle mask clips even a uniform-source fill. RGBA64At and
+SetRGBA64 avoid temporary colors. Other image types use the stack
+buffer described below. Keep aliased pixels out of a resampling call.
+
+Scaler.Scale takes a final scratch allocator defaulting to the current
+allocator. Kernel.NewScaler returns a KernelScaler value holding four
+weight tables. It owns them through its allocator. Use the same value
+for repeated calls, then call Free once all readers have stopped. An
+individual Scale call releases its temporary grid before returning.
+Mismatched dimensions use fresh weights. No global pool. Allocation
+failure panics as for other drawing primitives. Interpolator includes
+scaling only. Affine Transform and its matrix types are outside §17.9.
+
 ## Changed
 
 | Go | Here | Why |
@@ -33,6 +58,14 @@ None. `Draw` cannot fail.
 - What the images allocate is theirs (`image`).
 
 ## SIMD
+
+Scaling samples noncontiguous source pixels and masks. The horizontal
+pass reads colors through the image interfaces. The vertical weighting
+loop `scaleYGeneric` was measured against four double-precision lanes
+per pixel. It stays scalar, see docs/SIMD.md. The weight construction
+calls a caller-defined function and builds variable-length spans.
+Copy delegates unmasked spans to DrawMask.
+
 
 Go has no assembly for this package. The rows of the fast paths have a version with vectors where it is faster (`draw_simd.vare`); each has its loop as the function `...RowGeneric`, and Go's whole function as `...Generic`, which the tests and the benchmarks compare it with. The numbers are in `docs/SIMD.md`.
 
@@ -65,3 +98,13 @@ The blends are done on 16 bits (8 numbers of a vector, 2 pixels), where Go works
 All 9 tests, the 20 benchmarks and the example of Go are here. The changes that the conventions make to the test files: `TestPaletted` of Go draws `../testdata/video-001.png`, which `image/png` decodes (step 41.5, when the decoder came): its sources are the uniform image, the picture, and a gradient that the test makes; the images and colors that a test makes are memory of an arena that is `context.allocator` of the test (`useArena`), and a color that a test reads is read with `colorOf`; `slowerRGBA` and `slowestRGBA` have `At` with the allocator, `Set` through `color.ToRGBA`, and are made with `new` (Go's literal would be a variable of a function that returns); `vgradCr` makes its image with `image.NewYCbCr`; the maps of `TestPaletted` are slices of structs; `quick.CheckEqual` is given `&quick.Config{...}` from a variable.
 
 Added: `varemara_test.vare` (6 tests): drawing leaves no block, for every destination, source and mask (`TestDrawLeavesNothing`), the edges of the rectangle of the destination and of the source (`TestDrawClipsAtTheEdges`), a `Paletted` fill with widths from 1 to 70 (`TestFillPalettedEdges`), a `Quantizer` of a program (`TestQuantizer`), `Op` as a `Drawer` (`TestOpIsADrawer`), and threads that draw from one source onto images of their own (`TestParallel`). `simd_test.vare` (14 tests): every row function against its loop at every length from 0 to 70 pixels with four kinds of content, a row over a source that is behind it in the same memory (`TestCopyOverRowOverlap`), every destination, source and alpha of 8 bits (`TestEveryByte`), `q16` for every number (`TestQ16`), and each fast path against Go's whole function on random images and rectangles with source points that are not zero, also on an image drawn from itself (`TestFastPathsAgainstGeneric`, `TestOverlappingCopyOver`), and every row function against its loop with the lengths, offsets and contents of `testing/simdtest` (`TestRowsPair`). `bench_simd_test.vare` has the 8 pairs of benchmarks. 29 tests in all: 9 of Go's and 20 of the port, and 36 benchmarks (the 20 of Go's and the 16 of the 8 pairs).
+
+The eight scaling tests include the scaling portions of TestOps,
+TestNegativeWeights, TestSrcMask, TestDstMask, TestDstMaskSameSizeCopy,
+TestInterpClipCommute, TestSrcTranslationInvariance, TestRectDstMask
+and TestScaleRGBA64ImageAllocations. They add prepared scaler reuse
+and a uniform source with rectangular clipping. The 75.9-scale program
+compares 96 cases against pinned Go results. To regenerate, remove
+the deferred Free calls and change the draw import to
+`golang.org/x/image/draw`, then run in reference/x-image. Each checksum
+covers all six destination byte arrays in order.

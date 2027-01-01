@@ -9523,3 +9523,9 @@ The port uses the active version's Unicode 17.0.0 data, including its defaults f
 **Chosen meanwhile** Use a fresh caller-owned snapshot for each call. Caching a copy backed by the first caller's allocator would tie later calls to that allocator. Return the value with one owned block and release all fields together. Look up the real UID through the Unix account service, requiring libc even for native builds. On Windows query the process account and use its SAM name when no display name is available. Preserve absent optional fields. Report Unsupported on mobile and WebAssembly. Mac SSH refused the connection, so the Darwin runtime check remains pending.
 
 **If changed** Revisit the ownership, live account and missing-field tests before introducing a process cache or another account source.
+
+## 2547. Which parts of the x/image interpolator contract belong to scaling? (2027-01-01, step 75.9)
+
+**Chosen meanwhile** Keep Scaler and scaling-only Interpolator, both masks, Copy and all four built-in interpolators. Replace the pooled scaler with a reusable value holding immutable weights and caller-allocated per-call scratch. Apply rectangular destination clipping before the uniform-image shortcut. The pinned kernel implementation drops that clip when it replaces the mask by an affected rectangle, contrary to its Options contract and §17.9.
+
+**If changed** Revisit the uniform clip regression and the allocation and reuse tests. Affine transforms require a separate matrix API.

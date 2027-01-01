@@ -8896,3 +8896,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 17 quick and nine focused checks passed, including Clang address/undefined and the WebAssembly rejection path. Library, trace, portcheck and both Windows package tests under Wine passed. The host comparison passed after setting CompilerEnv for cache isolation. Affected preview selected 1,077 checks. Full validation deferred.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Question 2546 records snapshot lifetimes and platform support. Darwin arm64 type and profile checks only. The Mac refused SSH. No live Mac, physical Windows or mobile runs. Native profile inspection does not support Windows or Darwin amd64.
+
+## 75.9 Scale images
+
+- **Date:** 2027-01-01
+- **Branch:** feat/step-75.9-scale
+- **Summary:** Port Copy, Scaler, masked interpolation and reusable kernels from x/image/draw v0.47.0. Allocate per-call scratch explicitly. Preserve all 11 names of the Go image/draw port.
+- **Main files:** `std/image/draw/scale{,_test}.vare`, PORT.md, NOTICE, library and trace tables, SIMD notes and `testdata/run/75.9-scale/`.
+- **Tests:** Reproduced missing scaling names. Ported the scaling parts of nine upstream tests in seven tests and added uniform clipping. Reviewed the Go golden. Raw pixel comparisons matched on both backends in 480 cases over five destination types. Corrected the subimage header release after tracking detected four leaks. Corrected a temporary comparison driver's block-scoped defer and an initial filter that selected no tests.
+- **Checks:** All 16 quick checks and 11 focused native, GCC, Clang, address/undefined, thread sanitizer and WebAssembly cases passed, also the upstream scaling tests, portcheck and trace checks. Four-channel SIMD agreed but measured at most 1.10 times the scalar version. Affected preview selected 1,078 checks. Full validation deferred.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Question 2547 covers the scaling-only interface, weight ownership and clipping uniform fills.

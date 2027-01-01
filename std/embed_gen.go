@@ -105,7 +105,7 @@ import "embed"
 //go:embed image/format.vare image/geom.vare image/image.vare image/image_simd.vare image/names.vare image/ycbcr.vare
 //go:embed image/color/color.vare image/color/ycbcr.vare
 //go:embed image/color/palette/generate.vare image/color/palette/palette.vare
-//go:embed image/draw/draw.vare image/draw/draw_simd.vare
+//go:embed image/draw/draw.vare image/draw/draw_simd.vare image/draw/scale.vare
 //go:embed image/gif/reader.vare image/gif/reader_simd.vare image/gif/writer.vare
 //go:embed image/internal/imageutil/imageutil.vare image/internal/imageutil/impl.vare image/internal/imageutil/impl_simd.vare
 //go:embed image/jpeg/dct.vare image/jpeg/dct_simd.vare image/jpeg/huffman.vare image/jpeg/reader.vare image/jpeg/reader_simd.vare image/jpeg/scan.vare image/jpeg/scan_simd.vare image/jpeg/writer.vare image/jpeg/writer_simd.vare

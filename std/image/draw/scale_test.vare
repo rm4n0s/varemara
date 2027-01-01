@@ -1,0 +1,276 @@
+// Copyright 2015 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from golang.org/x/image v0.47.0, draw/scale_test.go.
+
+package draw
+
+import (
+	"bytes"
+	"image"
+	"image/color"
+	"mem"
+	"testing"
+)
+
+// covers: VR-3544 VL-0149
+func TestOps(t *testing.T) {
+	blue := image.NewUniform(color.RGBA{0, 0, 255, 255})
+	defer blue.Free()
+	src := image.NewRGBA(image.Rect(0, 0, 1, 1))
+	defer src.Free()
+	src.SetRGBA(0, 0, color.RGBA{127, 0, 0, 127})
+	dst := image.NewRGBA(image.Rect(0, 0, 2, 2))
+	defer dst.Free()
+	for _, tc := range [...]struct {
+		op   Op
+		want color.RGBA
+	}{{Over, color.RGBA{127, 0, 128, 255}}, {Src, color.RGBA{127, 0, 0, 127}}} {
+		Copy(dst, image.Point{}, blue, dst.Bounds(), Src, nil)
+		NearestNeighbor.Scale(dst, dst.Bounds(), src, src.Bounds(), tc.op, nil)
+		if dst.RGBAAt(0, 0) != tc.want {
+			t.Errorf("op=%v", tc.op)
+		}
+	}
+}
+
+func TestNegativeWeights(t *testing.T) {
+	src := image.NewRGBA(image.Rect(0, 0, 16, 16))
+	defer src.Free()
+	for y := range 16 {
+		for x := range 16 {
+			a := y * 17
+			src.SetRGBA(x, y, color.RGBA{R: uint8(x * 17 * a / 255), A: uint8(a)})
+		}
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, 32, 32))
+	defer dst.Free()
+	CatmullRom.Scale(dst, dst.Bounds(), src, src.Bounds(), Over, nil)
+	for y := range 32 {
+		for x := range 32 {
+			c := dst.RGBAAt(x, y)
+			if c.R > c.A || c.G > c.A || c.B > c.A {
+				t.Fatalf("invalid premultiplication at %d,%d", x, y)
+			}
+		}
+	}
+}
+
+func TestSrcMask(t *testing.T) {
+	srcMask := image.NewRGBA(image.Rect(0, 0, 23, 1))
+	defer srcMask.Free()
+	srcMask.SetRGBA(19, 0, color.RGBA{0x00, 0x00, 0x00, 0x7f})
+	srcMask.SetRGBA(20, 0, color.RGBA{0x00, 0x00, 0x00, 0xff})
+	srcMask.SetRGBA(21, 0, color.RGBA{0x00, 0x00, 0x00, 0x3f})
+	srcMask.SetRGBA(22, 0, color.RGBA{0x00, 0x00, 0x00, 0x00})
+	red := image.NewUniform(color.RGBA{0xff, 0x00, 0x00, 0xff})
+	defer red.Free()
+	blue := image.NewUniform(color.RGBA{0x00, 0x00, 0xff, 0xff})
+	defer blue.Free()
+	dst := image.NewRGBA(image.Rect(0, 0, 6, 1))
+	defer dst.Free()
+	Copy(dst, image.Point{}, blue, dst.Bounds(), Src, nil)
+	NearestNeighbor.Scale(dst, dst.Bounds(), red, image.Rect(0, 0, 3, 1), Over, &Options{
+		SrcMask:  srcMask,
+		SrcMaskP: image.Point{20, 0},
+	})
+	got := [6]color.RGBA{
+		dst.RGBAAt(0, 0),
+		dst.RGBAAt(1, 0),
+		dst.RGBAAt(2, 0),
+		dst.RGBAAt(3, 0),
+		dst.RGBAAt(4, 0),
+		dst.RGBAAt(5, 0),
+	}
+	want := [6]color.RGBA{
+		{0xff, 0x00, 0x00, 0xff},
+		{0xff, 0x00, 0x00, 0xff},
+		{0x3f, 0x00, 0xc0, 0xff},
+		{0x3f, 0x00, 0xc0, 0xff},
+		{0x00, 0x00, 0xff, 0xff},
+		{0x00, 0x00, 0xff, 0xff},
+	}
+	if got != want {
+		t.Errorf("\ngot  %v\nwant %v", got, want)
+	}
+}
+
+func TestDstMask(t *testing.T) {
+	dstMask := image.NewRGBA(image.Rect(0, 0, 23, 1))
+	defer dstMask.Free()
+	dstMask.SetRGBA(19, 0, color.RGBA{0x00, 0x00, 0x00, 0x7f})
+	dstMask.SetRGBA(20, 0, color.RGBA{0x00, 0x00, 0x00, 0xff})
+	dstMask.SetRGBA(21, 0, color.RGBA{0x00, 0x00, 0x00, 0x3f})
+	dstMask.SetRGBA(22, 0, color.RGBA{0x00, 0x00, 0x00, 0x00})
+	red := image.NewRGBA(image.Rect(0, 0, 1, 1))
+	defer red.Free()
+	red.SetRGBA(0, 0, color.RGBA{0xff, 0x00, 0x00, 0xff})
+	blue := image.NewUniform(color.RGBA{0x00, 0x00, 0xff, 0xff})
+	defer blue.Free()
+	qs := []Interpolator{
+		NearestNeighbor,
+		ApproxBiLinear,
+		CatmullRom,
+	}
+	for _, q := range qs {
+		dst := image.NewRGBA(image.Rect(0, 0, 3, 1))
+		defer dst.Free()
+		Copy(dst, image.Point{}, blue, dst.Bounds(), Src, nil)
+		q.Scale(dst, dst.Bounds(), red, red.Bounds(), Over, &Options{
+			DstMask:  dstMask,
+			DstMaskP: image.Point{20, 0},
+		})
+		got := [3]color.RGBA{
+			dst.RGBAAt(0, 0),
+			dst.RGBAAt(1, 0),
+			dst.RGBAAt(2, 0),
+		}
+		want := [3]color.RGBA{
+			{0xff, 0x00, 0x00, 0xff},
+			{0x3f, 0x00, 0xc0, 0xff},
+			{0x00, 0x00, 0xff, 0xff},
+		}
+		if got != want {
+			t.Errorf("q=%T:\ngot  %v\nwant %v", q, got, want)
+		}
+	}
+}
+
+func TestDstMaskSameSizeCopy(t *testing.T) {
+	bounds := image.Rect(0, 0, 42, 42)
+	src := image.Opaque
+	dst := image.NewRGBA(bounds)
+	defer dst.Free()
+	mask := image.NewRGBA(bounds)
+	defer mask.Free()
+
+	Copy(dst, image.Point{}, src, bounds, Src, &Options{
+		DstMask: mask,
+	})
+}
+
+type scaleView struct{ image.Image }
+
+// covers: VR-3544
+func TestScaleCoordinates(t *testing.T) {
+	src := image.NewNRGBA(image.Rect(0, 0, 20, 20))
+	defer src.Free()
+	r := rng(7)
+	for i := range src.Pix {
+		src.Pix[i] = byte(r.next())
+	}
+	outer := image.Rect(1, 1, 8, 5)
+	inner := image.Rect(2, 3, 6, 5)
+	bounds := image.Rect(1, 1, 10, 10)
+	dst0, dst1 := image.NewRGBA(bounds), image.NewRGBA(bounds)
+	defer dst0.Free()
+	defer dst1.Free()
+	for _, q := range [...]Interpolator{NearestNeighbor, ApproxBiLinear, BiLinear, CatmullRom} {
+		for i := range dst0.Pix {
+			dst0.Pix[i] = uint8(i / 4)
+			dst1.Pix[i] = uint8(i / 4)
+		}
+		q.Scale(dst0, outer, src, src.Bounds(), Over, nil)
+		view := dst1.SubImage(inner).(*image.RGBA)
+		q.Scale(view, outer, src, src.Bounds(), Over, nil)
+		free(view) // SubImage owns only the header.
+		for y := inner.Min.Y; y < inner.Max.Y; y++ {
+			for x := inner.Min.X; x < inner.Max.X; x++ {
+				if dst0.RGBAAt(x, y) != dst1.RGBAAt(x, y) {
+					t.Fatalf("clip at %d,%d", x, y)
+				}
+			}
+		}
+		for _, delta := range [...]image.Point{{0, 0}, {0, 5}, {0, -5}, {5, 0}, {-5, 0}, {8, 8}, {8, -8}, {-8, 8}, {-8, -8}} {
+			translated := *src
+			translated.Rect = src.Bounds().Add(delta)
+			for i := range dst1.Pix {
+				dst1.Pix[i] = uint8(i / 4)
+			}
+			q.Scale(dst1, outer, scaleView{&translated}, translated.Bounds(), Over, nil)
+			if !bytes.Equal(dst0.Pix, dst1.Pix) {
+				t.Fatalf("translation %v", delta)
+			}
+		}
+		for _, pt := range [...]image.Point{{0, 0}, {5, 7}, {-3, 0}} {
+			rect := inner.Add(pt)
+			for _, mask := range [...]image.Image{rect, scaleView{rect}} {
+				for i := range dst1.Pix {
+					dst1.Pix[i] = uint8(i / 4)
+				}
+				q.Scale(dst1, outer, src, src.Bounds(), Over, &Options{DstMask: mask, DstMaskP: pt})
+				for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+					for x := bounds.Min.X; x < bounds.Max.X; x++ {
+						v := uint8(dst1.PixOffset(x, y) / 4)
+						want := color.RGBA{v, v, v, v}
+						if image.Pt(x, y).In(inner) {
+							want = dst0.RGBAAt(x, y)
+						}
+						if dst1.RGBAAt(x, y) != want {
+							t.Fatalf("mask at %d,%d", x, y)
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+// covers: VR-3544
+func TestScaleRGBA64ImageAllocations(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	src := image.NewRGBA64(image.Rect(0, 0, 16, 32))
+	defer src.Free()
+	dst := image.NewRGBA64(image.Rect(0, 0, 32, 16))
+	defer dst.Free()
+	r := rng(1)
+	for i := range src.Pix {
+		src.Pix[i] = byte(r.next())
+	}
+	for _, op := range [...]Op{Over, Src} {
+		f := mem.NewFailing(-1, tr)
+		CatmullRom.Scale(dst, dst.Bounds(), src, src.Bounds(), op, nil, f.Allocator())
+		if f.Allocations() > 8 || tr.Live() != 0 {
+			t.Fatal("scratch count")
+		}
+	}
+	z := CatmullRom.NewScaler(32, 16, 16, 32, tr)
+	ref := image.NewRGBA64(dst.Bounds())
+	defer ref.Free()
+	for _, sr := range [...]image.Rectangle{src.Bounds(), image.Rect(1, 2, 13, 31), src.Bounds()} {
+		CatmullRom.Scale(ref, ref.Bounds(), src, sr, Src, nil)
+		z.Scale(dst, dst.Bounds(), src, sr, Src, nil, tr)
+		if !bytes.Equal(ref.Pix, dst.Pix) || tr.Live() != 4 {
+			t.Fatal("prepared scaler")
+		}
+	}
+	z.Free()
+	z.Free()
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Fatal("weight ownership")
+	}
+}
+
+// covers: VR-3544
+func TestUniformScaleClip(t *testing.T) {
+	dst := image.NewRGBA(image.Rect(-3, -2, 7, 9))
+	defer dst.Free()
+	clip := image.Rect(0, 0, 2, 3)
+	for _, q := range [...]Scaler{NearestNeighbor, ApproxBiLinear, BiLinear, CatmullRom} {
+		clear(dst.Pix)
+		q.Scale(dst, dst.Bounds(), image.White, image.Rect(0, 0, 1, 1), Src, &Options{DstMask: clip})
+		for y := -2; y < 9; y++ {
+			for x := -3; x < 7; x++ {
+				want := color.RGBA{}
+				if image.Pt(x, y).In(clip) {
+					want = color.RGBA{255, 255, 255, 255}
+				}
+				if dst.RGBAAt(x, y) != want {
+					t.Fatalf("uniform clip at %d,%d", x, y)
+				}
+			}
+		}
+	}
+}

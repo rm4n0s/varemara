@@ -1,0 +1,61 @@
+// covers: VR-3544
+package main
+
+import (
+	"fmt"
+	"image"
+	"image/draw"
+)
+
+func main() {
+	b := image.Rect(-2, 3, 7, 10)
+	src := image.NewNRGBA(b)
+	defer src.Free()
+	gray := image.NewGray(b)
+	defer gray.Free()
+	alpha := image.NewAlpha(image.Rect(0, 0, 20, 20))
+	defer alpha.Free()
+	for i := range src.Pix {
+		src.Pix[i] = byte(i*47 + 11)
+	}
+	for i := range gray.Pix {
+		gray.Pix[i] = byte(13*i + 3)
+	}
+	for i := range alpha.Pix {
+		alpha.Pix[i] = byte(29 * i)
+	}
+	for i := 0; i < len(src.Pix); i += src.Stride {
+		src.Pix[i+3] = 0
+	}
+	dst := image.NewRGBA64(image.Rect(2, -3, 14, 9))
+	defer dst.Free()
+	masks := draw.Options{SrcMask: alpha, SrcMaskP: image.Pt(2, -3), DstMask: alpha, DstMaskP: image.Pt(-2, 3)}
+	clip := draw.Options{DstMask: image.Rect(0, 1, 7, 9), DstMaskP: image.Pt(-2, 3)}
+	for _, q := range [...]draw.Scaler{draw.NearestNeighbor, draw.ApproxBiLinear, draw.BiLinear, draw.CatmullRom} {
+		for _, im := range [...]image.Image{src, gray} {
+			for _, op := range [...]draw.Op{draw.Src, draw.Over} {
+				h := uint64(14695981039346656037)
+				for _, tc := range [...]struct {
+					dr, sr image.Rectangle
+					opt    *draw.Options
+				}{
+					{image.Rect(0, -5, 18, 11), b, nil},
+					{image.Rect(5, -1, 8, 2), b, nil},
+					{image.Rect(2, -3, 3, 9), image.Rect(1, 4, 5, 5), &masks},
+					{image.Rect(3, 1, 12, 8), b, &clip},
+					{image.Rect(2, 0, 13, 1), image.Rect(-1, 4, 0, 9), nil},
+					{image.Rect(1, -2, 15, 12), image.Rect(-4, 1, 6, 9), &masks},
+				} {
+					for i := range dst.Pix {
+						dst.Pix[i] = byte(i*11 + 59)
+					}
+					q.Scale(dst, tc.dr, im, tc.sr, op, tc.opt)
+					for _, v := range dst.Pix {
+						h = (h ^ uint64(v)) * 1099511628211
+					}
+				}
+				fmt.Println(h)
+			}
+		}
+	}
+}
