@@ -33,3 +33,7 @@ checks that the replacement survives a stale release.
 | `Signal.Wake` | `runtime.FileWrite` | posts one private wake byte, coalescing further notifications |
 | `Signal.Take` | `runtime.FileRead` | acknowledges a wake without transferring application data |
 | `Signal.Close` | `runtime.FileClose` | releases the private signal descriptors |
+| `Set.Open` | `runtime.EpollCreate` | creates a private readiness set |
+| `Set.Change` | `runtime.EpollCtl` | registers or removes interest in a descriptor |
+| `Set.Wait` | `runtime.EpollWait` | observes readiness only |
+| `Set.Close` | `runtime.FileClose` | releases the private readiness descriptor |

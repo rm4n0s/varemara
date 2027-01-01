@@ -77,3 +77,9 @@ func (s *Slots) Free() {
 	}
 	*s = Slots{head: -1}
 }
+
+// Matches reports whether a notification belongs to this use of the slot.
+// The caller checks the index first. A batch never survives a loop turn.
+func (k Key) Matches(stamp uint32) bool {
+	return k.owner != nil && stamp == uint32(k.generation)
+}

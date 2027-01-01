@@ -8588,3 +8588,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** Linux amd64 quick passed (16 checks). Focused native, GCC, Clang, address/undefined and thread sanitizers, WASI unsupported-target case, Windows amd64 under Wine (both backends, startup directory warnings), portcheck and harness inventory passed. The first outcome test exposed a string freed at block exit before recording. Moving the defer to function scope fixed the address. The proof also exposed a misplaced fate root, fixed by restoring the tree before resume. The affected preview selected 1,048 checks. WebAssembly excludes the socket fixture. Mac SSH refused the connection. Other targets and full validation deferred.
 - **Proof:** `docs/implemented-proofs/72.5-routes.txt` shows native and C routes, byte counts without payloads, cancellation, disabled recording with -no-fate and zero live blocks and double frees.
 - **Deviations and follow-ups:** None.
+
+## 72.6 Multiplex sockets on Linux and Android
+
+- **Date:** 2027-01-01
+- **Branch:** feat/step-72.6-epoll
+- **Summary:** The Linux and Android loop now waits on level-triggered epoll. A linked list coalesces registration changes. Each batch contains up to 128 notifications, with one attempt per direction per socket. Capacity transitions update pending accepts. Poll remains selectable.
+- **Main files:** `std/runtime/{epoll_*,consts_linux,types_linux_*,sysnum_linux_*}.vare`, `internal/build/kernel_test.go`, `std/internal/reactor/`, `std/io/async/`, library inventory and embed list.
+- **Tests:** Header comparisons include the event layout, flags and syscall numbers. Two new socket tests compare poll and epoll at hangup, slot reuse, cancellation and idle write interest. The new set test checks batch stride, repeated readiness, removal and wake. Allocation and split-write tests exercise both drivers. No upstream tests ported.
+- **Checks:** Linux amd64 quick passed (18 checks, two header subtests skipped). A first run stopped on formatting of the amd64 layout, corrected before rerunning. Linux amd64 syscall and libc and Android amd64 and arm64 header tests passed. Linux arm64 and riscv64 lacked configured C cross-compilers or sysroots. Both packages ran natively on amd64 including libc and under QEMU on arm64 and riscv64 with the native backend. Android arm64 native and C and Android amd64 C built the routes program. No device in adb, so no Android execution. Native, GCC and Clang echo and routes, Clang address/undefined and thread sanitizers, WASI selection, portcheck and harness checks passed. Both Windows amd64 builds passed under Wine with the earlier working-directory warnings. Affected preview selected 1,048 checks. Full validation deferred.
+- **Proof:** none required.
+- **Deviations and follow-ups:** Step 72.9 measures the Linux default against the optional ring driver.

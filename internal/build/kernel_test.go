@@ -30,6 +30,7 @@ var kernelStructs = []struct {
 		"rdevMajor=stx_rdev_major rdevMinor=stx_rdev_minor devMajor=stx_dev_major devMinor=stx_dev_minor"},
 	{"Usage", "struct rusage", "UserSec=ru_utime.tv_sec UserUsec=ru_utime.tv_usec SystemSec=ru_stime.tv_sec SystemUsec=ru_stime.tv_usec rest=ru_maxrss"},
 	{"PollFD", "struct pollfd", "Fd=fd Events=events Revents=revents"},
+	{"EpollEvent", "struct epoll_event", "Events=events Data=data"},
 	{"utsname", "struct utsname", "sysname=sysname nodename=nodename release=release version=version machine=machine domain=domainname"},
 	{"itimerval", "struct itimerval", "intervalSec=it_interval.tv_sec intervalUsec=it_interval.tv_usec valueSec=it_value.tv_sec valueUsec=it_value.tv_usec"},
 	{"iovec", "struct iovec", "base=iov_base len=iov_len"},
@@ -131,7 +132,7 @@ var systemCall = regexp.MustCompile(`(?m)^\t(SYS_\w+) += (\d+)$`)
 // the same and cannot be in one program, and O_LARGEFILE is 0 in the first.
 const (
 	headersOfC = "#define _GNU_SOURCE\n#include <dirent.h>\n#include <errno.h>\n#include <fcntl.h>\n#include <linux/futex.h>\n#include <net/if.h>\n#include <netdb.h>\n#include <netinet/in.h>\n" +
-		"#include <netinet/tcp.h>\n#include <poll.h>\n#include <signal.h>\n#include <stddef.h>\n#include <stdint.h>\n#include <stdio.h>\n#include <sys/auxv.h>\n#include <sys/ioctl.h>\n#include <sys/mman.h>\n" +
+		"#include <netinet/tcp.h>\n#include <poll.h>\n#include <sys/epoll.h>\n#include <signal.h>\n#include <stddef.h>\n#include <stdint.h>\n#include <stdio.h>\n#include <sys/auxv.h>\n#include <sys/ioctl.h>\n#include <sys/mman.h>\n" +
 		"#include <sys/random.h>\n#include <sys/resource.h>\n#include <sys/socket.h>\n#include <sys/stat.h>\n#include <sys/syscall.h>\n#include <sys/time.h>\n" +
 		"#include <sys/uio.h>\n#include <sys/un.h>\n#include <sys/utsname.h>\n#include <sys/wait.h>\n#include <time.h>\n#include <ucontext.h>\n#include <unistd.h>\n" +
 		"#ifndef SIGCLD // musl has the newer name alone\n#define SIGCLD SIGCHLD\n#endif\n"
@@ -213,6 +214,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"runtime"
 	"runtime/pprof"
 	"time"
 )
@@ -220,6 +222,7 @@ import (
 func main() {
 	info, err := os.Stat(".")
 	println(info.Size(), err == nil, time.Now().Unix())
+	_, _ = runtime.EpollWait(-1, make([]runtime.EpollEvent, 1), 0)
 	_, _ = os.Hostname()
 	signal.Ignore(os.Interrupt)
 	cmd := exec.Command("true")
@@ -293,6 +296,9 @@ func main() {
 		}
 		names, _ := sysNames(t, map[string]string{"std/runtime/" + file + ".vare": string(text)})
 		for _, name := range names["std/runtime/"+file+".vare"] {
+			if _, isType := scope.Lookup(name).(*types.TypeName); isType {
+				continue // Architecture-specific layouts are compared below.
+			}
 			if !slices.Contains(ownConsts, name) {
 				number(name)
 				numbers++

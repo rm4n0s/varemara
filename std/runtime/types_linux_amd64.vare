@@ -1,8 +1,8 @@
 package runtime
 
 // What the kernel fills in differently on each processor (SPEC §16.6): of the
-// types that the runtime uses, only the ucontext_t that a handler of a signal
-// gets as its third argument. types_linux.vare has the other types.
+// types that the runtime uses, the register layout that a handler of a signal
+// gets and the layout of epoll events. types_linux.vare has the other types.
 
 // Where the registers of the interrupted thread are in a ucontext_t of Linux on
 // x86-64: the structure has 40 bytes before the registers, which are in the
@@ -15,3 +15,10 @@ const (
 	ucSP    = 40 + 15*8
 	ucAside = 40 + 3*8
 )
+
+// EpollEvent is the layout of struct epoll_event on amd64. Data carries
+// an opaque pair of words so the packed amd64 field needs no unaligned load.
+type EpollEvent struct {
+	Events uint32
+	Data   [2]uint32
+}

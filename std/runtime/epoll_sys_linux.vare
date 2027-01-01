@@ -1,0 +1,26 @@
+package runtime
+
+import "unsafe"
+
+// EpollCreate opens a close-on-exec readiness set.
+func EpollCreate() (int, int) {
+	return sized(rawSyscall(SYS_epoll_create1, O_CLOEXEC, 0, 0, 0, 0, 0))
+}
+
+// EpollCtl updates the registration for fd and returns errno.
+//
+// vet:borrow event
+func EpollCtl(set, op, fd int, event *EpollEvent) int {
+	return errnoOf(rawSyscall(SYS_epoll_ctl, uintptr(set), uintptr(op), uintptr(fd), uintptr(unsafe.Pointer(event)), 0, 0))
+}
+
+// EpollWait fills events and returns the count and errno. A negative
+// timeout means no deadline. The caller handles interruptions.
+//
+// vet:borrow events
+func EpollWait(set int, events []EpollEvent, ms int) (int, int) {
+	if len(events) == 0 || len(events) > 1<<31-1 {
+		return 0, EINVAL
+	}
+	return sized(rawSyscall(SYS_epoll_pwait, uintptr(set), uintptr(unsafe.Pointer(&events[0])), uintptr(len(events)), uintptr(ms), 0, 0))
+}

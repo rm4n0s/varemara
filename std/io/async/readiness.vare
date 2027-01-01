@@ -1,0 +1,109 @@
+package async
+
+import "runtime"
+
+// changed coalesces updates until the next system wait. Only sockets
+// whose requested operations changed need another registration check.
+func (l *Loop) changed(s *socket) {
+	if l.system && !s.dirty {
+		s.dirty = true
+		s.nextDirty = l.changes
+		l.changes = s
+	}
+}
+
+// Accepts are parked at the stream limit. Only a transition across the
+// limit changes their interest. Never walk the set of connected peers.
+func (l *Loop) capacityChanged() {
+	for s := l.accepting; s != nil; s = s.nextListener {
+		l.changed(s)
+	}
+}
+
+func (l *Loop) track(s *socket) {
+	l.changed(s)
+	if l.system && s.listener {
+		s.nextListener = l.accepting
+		if l.accepting != nil {
+			l.accepting.prevListener = s
+		}
+		l.accepting = s
+	}
+}
+
+func (l *Loop) untrack(s *socket) {
+	l.changed(s)
+	if l.system && s.listener {
+		if s.prevListener != nil {
+			s.prevListener.nextListener = s.nextListener
+		} else {
+			l.accepting = s.nextListener
+		}
+		if s.nextListener != nil {
+			s.nextListener.prevListener = s.prevListener
+		}
+		s.prevListener, s.nextListener = nil, nil
+	}
+}
+
+func (l *Loop) interests(s *socket) int16 {
+	var mask int16
+	if s.read != (ID{}) && (!s.listener || l.live < l.cfg.MaxConnections) {
+		mask |= runtime.POLLIN
+	}
+	if s.write != (ID{}) {
+		mask |= runtime.POLLOUT
+	}
+	return mask
+}
+
+func (l *Loop) multiplex(ms int) int {
+	for l.changes != nil {
+		s := l.changes
+		if s.h != (Handle{}) && !s.closing {
+			next := l.interests(s)
+			if next != s.interest {
+				if e := l.set.Change(s.number, s.interest, next, s.h.key); e != 0 {
+					return e
+				}
+				s.interest = next
+			}
+		}
+		l.changes = s.nextDirty
+		s.dirty, s.nextDirty = false, nil
+	}
+	n, e := l.set.Wait(ms)
+	if e != 0 {
+		return e
+	}
+	for i := range n {
+		index, stamp := l.set.Event(i)
+		if index >= 0 && index < len(l.sockets) {
+			s := &l.sockets[index]
+			if !s.closing && s.h.key.Matches(stamp) {
+				l.retry(s)
+			}
+		}
+	}
+	return 0
+}
+
+// retry performs at most one nonblocking attempt in each direction.
+// An event is only a hint, including on hangup and socket errors.
+func (l *Loop) retry(s *socket) {
+	if s.connecting {
+		why, e := s.fd.FinishConnect()
+		l.connected(s, why, e)
+		return
+	}
+	if s.read != (ID{}) {
+		if s.listener {
+			l.accept(s)
+		} else {
+			l.attempt(s, &s.read)
+		}
+	}
+	if s.write != (ID{}) {
+		l.attempt(s, &s.write)
+	}
+}

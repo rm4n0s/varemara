@@ -121,7 +121,7 @@ func TestDeadlineQueue(t *testing.T) {
 	defer late.Free()
 	early := cancel.WithTimeout(time.Minute)
 	defer early.Free()
-	l := testLoop(t)
+	l := testLoop(t, "poll")
 	defer l.Free()
 	ln, addr := listener(t, l)
 	peer := dial(t, addr)
@@ -170,7 +170,7 @@ func TestDeadlineQueue(t *testing.T) {
 // must survive until the system releases the borrowed wait set.
 // covers: VR-3516
 func TestCancelInWait(t *testing.T) {
-	l := testLoop(t)
+	l := testLoop(t, "poll")
 	defer l.Free()
 	ln, addr := listener(t, l)
 	peer := dial(t, addr)

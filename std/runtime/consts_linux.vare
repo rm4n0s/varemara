@@ -308,3 +308,12 @@ const (
 	sockCloexec  = 0x80000
 	msgNosignal  = 0x4000
 )
+
+// Interest bits and operations of EpollCtl.
+const (
+	EPOLLIN       = 1
+	EPOLLOUT      = 4
+	EPOLL_CTL_ADD = 1
+	EPOLL_CTL_DEL = 2
+	EPOLL_CTL_MOD = 3
+)

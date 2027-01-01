@@ -1,8 +1,11 @@
 # io/async
 
 Varemara's own completion loop (SPEC §17.6). The reference driver
-uses runtime.Poll on nonblocking sockets. Select it with Backend "poll"
-or the default empty string. WebAssembly has no TCP sockets and New
+uses runtime.Poll on nonblocking sockets. Select it with Backend "poll".
+An empty Backend selects "epoll" on Linux and Android and "poll" elsewhere.
+The epoll driver batches up to 128 notifications, coalesces registration
+changes and makes at most one attempt per direction per notification.
+It watches writes only while connecting or sending. WebAssembly has no TCP sockets and New
 reports Unsupported there. No DNS lookup is performed. Listen and Connect
 take numeric IPv4 or unzoned IPv6 addresses with numeric ports and a
 network of tcp, tcp4 or tcp6. LocalAddr returns the assigned address.

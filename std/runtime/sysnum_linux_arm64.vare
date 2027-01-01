@@ -80,3 +80,10 @@ const (
 	SYS_faccessat2       = 439
 	SYS_fchmodat2        = 452
 )
+
+// System calls for a level-triggered readiness set.
+const (
+	SYS_epoll_create1 = 20
+	SYS_epoll_ctl     = 21
+	SYS_epoll_pwait   = 22
+)

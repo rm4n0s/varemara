@@ -1,0 +1,25 @@
+//vare:build !linux
+package reactor
+
+import "runtime"
+
+// System is empty on platforms with only the poll driver.
+const System = ""
+
+// Set is unavailable on this target.
+type Set struct{}
+
+// Open reports that the system driver is unavailable.
+func (s *Set) Open(wake int) int { return runtime.ENOSYS }
+
+// Change reports that the system driver is unavailable.
+func (s *Set) Change(fd int, old, next int16, key Key) int { return runtime.ENOSYS }
+
+// Wait reports that the system driver is unavailable.
+func (s *Set) Wait(ms int) (int, int) { return 0, runtime.ENOSYS }
+
+// Event returns an invalid slot on this target.
+func (s *Set) Event(i int) (int, uint32) { return -1, 0 }
+
+// Close has nothing to release on this target.
+func (s *Set) Close() {}

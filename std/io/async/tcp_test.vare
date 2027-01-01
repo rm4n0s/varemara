@@ -140,7 +140,7 @@ func TestConnectAndEOF(t *testing.T) {
 	server := testLoop(t)
 	defer server.Free()
 	ln, addr := listener(t, server)
-	client := testLoop(t)
+	client := testLoop(t, "poll")
 	defer client.Free()
 	id, err := client.Connect("tcp", addr)
 	if err != nil {
@@ -256,7 +256,13 @@ func TestCloseWithPendingWrite(t *testing.T) {
 // A repeated prefix or an offset advanced on would-block changes the bytes.
 // covers: VR-3512 VR-3514
 func TestSplitWrite(t *testing.T) {
-	l, err := New(Config{MaxConnections: 2, MaxOperations: 2, Backend: "poll"})
+	for _, backend := range []string{"", "poll"} {
+		splitWrite(t, backend)
+	}
+}
+
+func splitWrite(t *testing.T, backend string) {
+	l, err := New(Config{MaxConnections: 2, MaxOperations: 2, Backend: backend})
 	if err != nil {
 		t.Fatal(err)
 	}

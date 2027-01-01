@@ -39,6 +39,7 @@ func (l *Loop) begin(id ID, s *socket) bool {
 	i := id.key.Index()
 	op := &l.ops[i]
 	op.socket = s
+	l.track(s)
 	l.mu.Lock()
 	l.controls[i] = control{id: id}
 	l.mu.Unlock()
@@ -77,6 +78,7 @@ func (l *Loop) detach(op *operation) {
 	if op.socket == nil {
 		return
 	}
+	l.untrack(op.socket)
 	l.mu.Lock()
 	l.controls[op.result.ID.key.Index()] = control{}
 	l.mu.Unlock()

@@ -7,8 +7,8 @@ import (
 	"thread"
 )
 
-func testLoop(t *testing.T) *Loop {
-	l, err := New(Config{MaxConnections: 1, MaxOperations: 2})
+func testLoop(t *testing.T, backend string = "") *Loop {
+	l, err := New(Config{Backend: backend, MaxConnections: 1, MaxOperations: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -22,10 +22,16 @@ func TestNew(t *testing.T) {
 			t.Fatalf("invalid configuration: %v", err)
 		}
 	}
+	for _, backend := range []string{"", "poll"} {
+		checkAllocations(t, backend)
+	}
+}
+
+func checkAllocations(t *testing.T, backend string) {
 	for i := 0; i < 32; i++ {
 		tr := mem.NewTracking(context.allocator)
 		f := mem.NewFailing(i, tr)
-		l, err := New(Config{}, &f)
+		l, err := New(Config{Backend: backend}, &f)
 		if err != nil {
 			if l != nil || !err.HasRoute(New.NoMemory) {
 				t.Fatalf("allocation %d: %v", i, err)

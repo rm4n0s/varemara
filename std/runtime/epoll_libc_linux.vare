@@ -1,0 +1,43 @@
+package runtime
+
+//vare:extern epoll_create1
+//vare:stack 512
+func cepollCreate(flags int32) int32
+
+// vet:borrow event
+//
+//vare:extern epoll_ctl
+//vare:stack 512
+func cepollCtl(set, op, fd int32, event *EpollEvent) int32
+
+// vet:borrow events
+//
+//vare:extern epoll_wait
+//vare:stack 512
+func cepollWait(set int32, events *EpollEvent, count, ms int32) int32
+
+// EpollCreate opens a close-on-exec readiness set.
+func EpollCreate() (int, int) {
+	return sized(int(cepollCreate(O_CLOEXEC)))
+}
+
+// EpollCtl updates the registration for fd and returns errno.
+//
+// vet:borrow event
+func EpollCtl(set, op, fd int, event *EpollEvent) int {
+	if cepollCtl(int32(set), int32(op), int32(fd), event) < 0 {
+		return errno()
+	}
+	return 0
+}
+
+// EpollWait fills events and returns the count and errno. A negative
+// timeout means no deadline. The caller handles interruptions.
+//
+// vet:borrow events
+func EpollWait(set int, events []EpollEvent, ms int) (int, int) {
+	if len(events) == 0 || len(events) > 1<<31-1 {
+		return 0, EINVAL
+	}
+	return sized(int(cepollWait(int32(set), &events[0], int32(len(events)), int32(ms))))
+}

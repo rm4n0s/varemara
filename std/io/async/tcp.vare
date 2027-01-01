@@ -13,13 +13,16 @@ type ListenOptions struct {
 }
 
 type socket struct {
-	h                             Handle
-	fd                            netfd.FD
-	number                        int
-	network                       string
-	listener, closing, connecting bool
-	read, write                   ID
-	buf                           []byte
+	dirty                                 bool
+	interest                              int16
+	nextDirty, prevListener, nextListener *socket
+	h                                     Handle
+	fd                                    netfd.FD
+	number                                int
+	network                               string
+	listener, closing, connecting         bool
+	read, write                           ID
+	buf                                   []byte
 }
 
 // endpoint accepts only numeric addresses, without consulting the resolver.
@@ -55,6 +58,9 @@ func (l *Loop) claim(listener bool) *socket {
 		l.listeners++
 	} else {
 		l.live++
+		if l.live == l.cfg.MaxConnections {
+			l.capacityChanged()
+		}
 	}
 	return s
 }
@@ -67,10 +73,14 @@ func (l *Loop) release(s *socket) {
 	if s.listener {
 		l.listeners--
 	} else {
+		if l.live == l.cfg.MaxConnections {
+			l.capacityChanged()
+		}
 		l.live--
 	}
 	l.connections.Release(s.h.key)
-	*s = socket{}
+	// An update links the slot, so keep its link across immediate reuse.
+	*s = socket{dirty: s.dirty, nextDirty: s.nextDirty}
 }
 
 func (s *socket) rememberFD() {

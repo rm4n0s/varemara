@@ -9,16 +9,20 @@ func (l *Loop) progress(block bool) cant WaitFailed {
 		try l.drive(block)
 		return
 	}
+	ms := 0
+	if block {
+		ms = l.timeout()
+	}
+	if l.system {
+		if e := l.multiplex(ms); e != 0 && e != runtime.EINTR {
+			fail WaitFailed("readiness wait failed", errno: e)
+		}
+		return
+	}
 	count := 0
 	for i := range l.sockets {
 		s := &l.sockets[i]
-		var events int16
-		if s.read != (ID{}) && (!s.listener || l.live < l.cfg.MaxConnections) {
-			events |= runtime.POLLIN
-		}
-		if s.write != (ID{}) {
-			events |= runtime.POLLOUT
-		}
+		events := l.interests(s)
 		if events != 0 {
 			l.pollSet[count] = runtime.PollFD{Fd: int32(s.number), Events: events}
 			l.pollIndex[count] = i
@@ -26,10 +30,6 @@ func (l *Loop) progress(block bool) cant WaitFailed {
 		}
 	}
 	l.pollSet[count] = runtime.PollFD{Fd: int32(l.signal.Descriptor()), Events: runtime.POLLIN}
-	ms := 0
-	if block {
-		ms = l.timeout()
-	}
 	n, e := l.poll(l.pollSet[:count+1], ms)
 	if e != 0 && e != runtime.EINTR {
 		fail WaitFailed("socket wait failed", errno: e)
@@ -41,21 +41,6 @@ func (l *Loop) progress(block bool) cant WaitFailed {
 		if p.Revents == 0 {
 			continue
 		}
-		s := &l.sockets[l.pollIndex[i]]
-		if s.connecting {
-			why, e := s.fd.FinishConnect()
-			l.connected(s, why, e)
-			continue
-		}
-		if s.read != (ID{}) {
-			if s.listener {
-				l.accept(s)
-			} else {
-				l.attempt(s, &s.read)
-			}
-		}
-		if s.write != (ID{}) {
-			l.attempt(s, &s.write)
-		}
+		l.retry(&l.sockets[l.pollIndex[i]])
 	}
 }

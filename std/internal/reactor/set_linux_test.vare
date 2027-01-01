@@ -1,0 +1,59 @@
+package reactor
+
+import (
+	"runtime"
+	"testing"
+)
+
+// Two signals stay readable until acknowledged. Receiving both in one
+// batch checks the stride of the event array as well as the data offset.
+func TestSet(t *testing.T) {
+	var wake, a, b Signal
+	for _, s := range []*Signal{&wake, &a, &b} {
+		if e := s.Open(); e != 0 {
+			t.Fatalf("open: %d", e)
+		}
+	}
+	defer wake.Close()
+	defer a.Close()
+	defer b.Close()
+	var set Set
+	if e := set.Open(wake.Descriptor()); e != 0 {
+		t.Fatalf("set: %d", e)
+	}
+	defer set.Close()
+	var keys Slots
+	for i, s := range []*Signal{&a, &b} {
+		k := Key{&keys, i, uint64(i + 7)}
+		if e := set.Change(s.Descriptor(), 0, runtime.POLLIN, k); e != 0 {
+			t.Fatalf("add: %d", e)
+		}
+		s.Wake()
+	}
+	for range 2 {
+		n, e := set.Wait(0)
+		if e != 0 || n != 2 {
+			t.Fatalf("got %d events, errno %d", n, e)
+		}
+		var seen [2]bool
+		for i := range n {
+			j, stamp := set.Event(i)
+			if j < 0 || j >= 2 || seen[j] || stamp != uint32(j+7) {
+				t.Fatalf("event %d, stamp %d", j, stamp)
+			}
+			seen[j] = true
+		}
+	}
+	for _, s := range []*Signal{&a, &b} {
+		if e := set.Change(s.Descriptor(), runtime.POLLIN, 0, Key{}); e != 0 {
+			t.Fatalf("delete: %d", e)
+		}
+	}
+	wake.Wake()
+	if n, e := set.Wait(0); n != 1 || e != 0 {
+		t.Fatalf("wake: %d, %d", n, e)
+	}
+	if slot, _ := set.Event(0); slot != -1 {
+		t.Fatal("expected wake")
+	}
+}

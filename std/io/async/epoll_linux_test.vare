@@ -1,0 +1,95 @@
+package async
+
+import (
+	"runtime"
+	"testing"
+)
+
+// A hangup and the final data can arrive together. The same slots and
+// descriptor numbers are used again with a new generation.
+func TestEpollParity(t *testing.T) {
+	for _, backend := range []string{"poll", "epoll"} {
+		l, err := New(Config{Backend: backend, MaxConnections: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer l.Free()
+		ln, addr := listener(t, l)
+		var prev Handle
+		for i := range 12 {
+			a, err := l.Accept(ln)
+			if err != nil {
+				t.Fatal(err)
+			}
+			client := dial(t, addr)
+			h := success(t, l, a).Conn
+			if h == prev {
+				t.Fatal("reused a handle")
+			}
+			prev = h
+			var b [1]byte
+			id, err := l.Read(h, b[:])
+			if err != nil {
+				t.Fatal(err)
+			}
+			var dst [2]Completion
+			if n, err := l.Poll(dst[:]); n != 0 || err != nil {
+				t.Fatal("idle socket completed")
+			}
+			if _, err := client.Write([]byte{byte(i)}); err != nil {
+				t.Fatal(err)
+			}
+			client.Free()
+			if got := success(t, l, id); got.N != 1 || b[0] != byte(i) {
+				t.Fatal("lost data at hangup")
+			}
+			id, err = l.Read(h, b[:])
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := one(t, l, id)
+			if err := got.Check(); err == nil || !err.HasRoute(Loop.Read->operation.report.EOF) {
+				t.Fatalf("EOF: %v", err)
+			}
+			closeSocket(t, l, h)
+		}
+	}
+}
+
+// A writable peer must not wake a read-only wait.
+func TestEpollInterests(t *testing.T) {
+	l := testLoop(t)
+	defer l.Free()
+	ln, addr := listener(t, l)
+	c := dial(t, addr)
+	defer c.Free()
+	h := acceptPeer(t, l, ln)
+	var dst [1]Completion
+	id, err := l.Write(h, []byte{1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	success(t, l, id)
+	var b [1]byte
+	read, err := l.Read(h, b[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := l.Poll(dst[:]); err != nil || n != 0 {
+		t.Fatal("unexpected completion")
+	}
+	if l.sockets[h.key.Index()].interest != runtime.POLLIN {
+		t.Fatal("wrong interest")
+	}
+	if n, e := l.set.Wait(0); e != 0 || n != 0 {
+		t.Fatal("idle write notification")
+	}
+	l.Cancel(read)
+	canceled := one(t, l, read)
+	if err := canceled.Check(); err == nil || !err.HasRoute(Loop.Read->operation.report.Cancelled) {
+		t.Fatalf("cancel: %v", err)
+	}
+	if _, err := l.Poll(dst[:]); err != nil || l.sockets[h.key.Index()].interest != 0 {
+		t.Fatal("retained cancelled read")
+	}
+}

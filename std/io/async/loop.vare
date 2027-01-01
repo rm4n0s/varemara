@@ -88,6 +88,9 @@ type Loop struct {
 	ready                 []ID
 	head, count, ordinary int
 	signal                reactor.Signal
+	system                bool
+	set                   reactor.Set
+	changes, accepting    *socket
 	mu                    sync.Mutex
 	controls              []control
 	timers                *operation
@@ -104,7 +107,13 @@ type Loop struct {
 //
 // vet:result 1 own
 func New(config Config, a mem.Allocator = context.allocator) *Loop cant InvalidConfig, NoMemory, Unsupported {
-	if !hasSockets || config.Backend != "" && config.Backend != "poll" {
+	if config.Backend == "" {
+		config.Backend = reactor.System
+		if config.Backend == "" {
+			config.Backend = "poll"
+		}
+	}
+	if !hasSockets || config.Backend != reactor.System && config.Backend != "poll" {
 		fail Unsupported("unsupported TCP loop implementation")
 	}
 	if config.MaxConnections < 0 || config.MaxConnections > 1<<20 ||
@@ -126,6 +135,7 @@ func New(config Config, a mem.Allocator = context.allocator) *Loop cant InvalidC
 		fail NoMemory("no memory for loop")
 	}
 	l.a, l.cfg, l.poll, l.clock = a, config, runtime.Poll, runtime.Nanotime
+	l.system = config.Backend != "poll"
 	handles := 2 * config.MaxConnections
 	total := config.MaxOperations + handles
 	if !l.connections.Init(handles, a) || !l.requests.Init(total, a) {
@@ -139,10 +149,10 @@ func New(config Config, a mem.Allocator = context.allocator) *Loop cant InvalidC
 	if ok {
 		l.sockets, ok = make([]socket, handles, a)
 	}
-	if ok {
+	if ok && !l.system {
 		l.pollSet, ok = make([]runtime.PollFD, handles+1, a)
 	}
-	if ok {
+	if ok && !l.system {
 		l.pollIndex, ok = make([]int, handles, a)
 	}
 	if ok {
@@ -156,6 +166,12 @@ func New(config Config, a mem.Allocator = context.allocator) *Loop cant InvalidC
 		l.Free()
 		fail Unsupported("cannot create a wake pipe", errno: e)
 	}
+	if l.system {
+		if e := l.set.Open(l.signal.Descriptor()); e != 0 {
+			l.Free()
+			fail Unsupported("cannot create readiness set", errno: e)
+		}
+	}
 	return l
 }
 
@@ -167,6 +183,7 @@ func (l *Loop) Free() {
 			free(l.ops[i].at)
 		}
 	}
+	l.set.Close()
 	l.signal.Close()
 	if l.controls != nil {
 		free(l.controls, l.a)

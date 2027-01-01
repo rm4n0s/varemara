@@ -1,0 +1,74 @@
+package reactor
+
+import "runtime"
+
+// System names the native readiness driver.
+const System = "epoll"
+
+// Set holds a level-triggered wait set. The loop owns every registered
+// descriptor exclusively. Closing a descriptor drops its registration.
+type Set struct {
+	fd     int
+	open   bool
+	events [128]runtime.EpollEvent
+}
+
+// Open creates the wait set. Event number zero is reserved for the wake pipe.
+func (s *Set) Open(wake int) int {
+	fd, e := runtime.EpollCreate()
+	if e != 0 {
+		return e
+	}
+	s.fd, s.open = fd, true
+	return s.Change(wake, 0, runtime.POLLIN, Key{})
+}
+
+// Change updates one registration. The kernel copies the slot and low
+// generation word, never a pointer into the loop.
+func (s *Set) Change(fd int, old, next int16, key Key) int {
+	op := runtime.EPOLL_CTL_MOD
+	if old == 0 {
+		op = runtime.EPOLL_CTL_ADD
+	} else if next == 0 {
+		op = runtime.EPOLL_CTL_DEL
+	}
+	var event runtime.EpollEvent
+	if key.owner != nil {
+		event.Data = [2]uint32{uint32(key.index + 1), uint32(key.generation)}
+	}
+	if next&runtime.POLLIN != 0 {
+		event.Events |= runtime.EPOLLIN
+	}
+	if next&runtime.POLLOUT != 0 {
+		event.Events |= runtime.EPOLLOUT
+	}
+	for {
+		e := runtime.EpollCtl(s.fd, op, fd, &event)
+		if e != runtime.EINTR {
+			return e
+		}
+	}
+}
+
+// Wait returns a bounded batch of notifications and errno.
+func (s *Set) Wait(ms int) (int, int) {
+	return runtime.EpollWait(s.fd, s.events[:], ms)
+}
+
+// Event returns the slot and generation of the ith notification.
+// A negative slot is the wake pipe. Even on a hangup retry the operation
+// so a final read can deliver buffered bytes ahead of EOF.
+func (s *Set) Event(i int) (int, uint32) {
+	data := s.events[i].Data
+	return int(data[0]) - 1, data[1]
+}
+
+// Close releases the wait set and all its registrations.
+func (s *Set) Close() {
+	if s.open {
+		s.open = false
+		if runtime.FileClose(s.fd) != 0 {
+			panic("reactor: cannot close epoll descriptor")
+		}
+	}
+}
