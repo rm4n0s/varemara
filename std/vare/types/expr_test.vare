@@ -375,13 +375,13 @@ func TestExprTables(t *testing.T) {
 	}
 }
 
-// TestDeepSelector: "a.b.b.b" as deep as the parser takes it does not use up the stack
-// of the main thread, 8 MB, in any build of the checker.
+// TestDeepSelector checks that a chain of selectors near the parser limit
+// reaches the type checker without exhausting the stack.
 func TestDeepSelector(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()
 	context.allocator = a.Allocator()
-	src := strings.Concat(context.temp, "package p\n\nvar x = a", strings.Repeat(".b", 1900, context.temp), "\n")
+	src := strings.Concat(context.temp, "package p\n\nvar x = a", strings.Repeat(".b", selectorDepth, context.temp), "\n")
 	c := checkFiles(t, []string{"a.vare"}, []string{src})
 	if got, want := c.messages(), "a.vare:3:9: undefined: a\n"; got != want {
 		t.Errorf("got %q, want %q", got, want)

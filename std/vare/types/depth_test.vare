@@ -1,0 +1,6 @@
+//vare:build !wasm32
+
+package types
+
+// Leave room for the declaration around the selectors at the 2000-level parser limit.
+const selectorDepth = 1900

@@ -1,0 +1,4 @@
+package types
+
+// The WebAssembly parser allows 250 levels, including the surrounding declaration.
+const selectorDepth = 240

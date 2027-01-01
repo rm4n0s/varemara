@@ -8423,3 +8423,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks** All 14 quick checks passed on Apple silicon. The additional 12-check affected selection is running. A separate WebAssembly sweep found TestDeepSelector exceeding the parser limit in std/vare/types.
 - **Proof** None required.
 - **Follow-up** Correct the target depth in a separate fix and qualify the updated candidate.
+
+## M71 fix. Exercise deep selectors within each parser's nesting limit
+
+- **Date** 2027-01-01
+- **Branch** fix/m71-wasi-selector
+- **Summary** TestDeepSelector failed in the WASI parser before reaching the checker. Exercise 240 selectors on WebAssembly, whose engine limits the parser to 250 levels under QUESTIONS 1313. Retain 1,900 elsewhere and the same diagnostic on all targets. Clarify the existing limit in §25 and the port notes.
+- **Main files** std/vare/types/expr_test.vare, depth_test.vare, depth_wasm32_test.vare and PORT.md, docs/SPEC.md.
+- **Tests** Reproduced the nesting diagnostic on WASI. Plain and optimized WASI now pass the regression. Both vare/parser and vare/types passed the WASI package run. Clang with sanitizers passed the 1,900-selector case on Linux. Coverage of vare/types was 90.4% of statements, 71.2% of decisions and 66.9% of conditions.
+- **Checks** All 13 quick checks passed on Apple silicon. The additional 11-check affected selection is running.
+- **Proof** None required.
+- **Follow-up** Preserve the failed records and repeat qualification after the HTTP/2 regression is resolved.
