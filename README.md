@@ -2,7 +2,7 @@
 
 [Varemara](https://varemara.dev/) is a programming language for building monolithic applications. Test the routes that lead to errors and outcomes.
 
-Varemara takes its name from [βαρεμάρα](https://varemara.dev/faq/#why-the-name-varemara) (pronounced *vah-reh-MAH-rah*), the Greek word for “boredom.” The idea is that even failures should be predictable. If a card is declined at the box office, the seat goes back on sale and no ticket is issued.
+Varemara takes its name from [βαρεμάρα](https://varemara.dev/faq/#why-the-name-varemara) (pronounced *vah-reh-MAH-rah*), the Greek word for “boredom.” Here, boredom is a good thing. It means everything is under control and you can predict what happens next, even when something goes wrong.
 
 [Get started](https://varemara.dev/docs/getting-started/) · [Download](#download-varemara) · [Playground](https://varemara.dev/playground/)
 
