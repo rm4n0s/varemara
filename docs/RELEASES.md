@@ -2,6 +2,14 @@
 
 New product milestones use `vX.Y.Z-alpha.N` tags after quick checks and focused regressions. Alphas are experimental and await full validation. Plain version tags issued under [rule 14](IMPLEMENTATION.md#rules) require full validation on the tagged commit. Earlier tags retain their original status.
 
+## 0.25.0-alpha.7
+
+**Experimental. Full qualification is pending for 0.25.0.**
+
+The async HTTP/1.1 server now parses headers directly in the receive buffer. It keeps header values alive through handler completion, reuses common field names and checks fields during parsing. Nonblocking I/O defers cancellation registration when a transfer can finish immediately. The handler API and server defaults are unchanged.
+
+Built with Go 1.27.3. Development checks ran on Linux amd64. Other hosts have not been tested for this revision.
+
 ## 0.25.0-alpha.6
 
 **Experimental. Full qualification is pending for 0.25.0.**
