@@ -2,6 +2,8 @@
 
 [Varemara](https://varemara.dev/) is a programming language for building monolithic applications. Test the routes that lead to errors and outcomes.
 
+Varemara takes its name from [βαρεμάρα](https://varemara.dev/faq/#why-the-name-varemara) (pronounced *vah-reh-MAH-rah*), the Greek word for “boredom.” The idea is that even failures should be predictable. If a card is declined at the box office, the seat goes back on sale and no ticket is issued.
+
 [Get started](https://varemara.dev/docs/getting-started/) · [Download](#download-varemara) · [Playground](https://varemara.dev/playground/)
 
 ## A first program
@@ -112,4 +114,4 @@ The ideas of the routes come from [`rm4n0s/errors`](https://github.com/rm4n0s/er
 
 Peter Mbanugo’s [Tina](https://github.com/pmbanugo/tina) inspired Varemara’s asynchronous I/O loops. Each loop owns its connections and receives completion events from the operating system. In [his article on concurrency](https://pmbanugo.me/blog/why-async-await-complect-concurrency), Mbanugo explains why he favors explicit ownership and message passing.
 
-The standard library is ported from [Go](https://go.dev), Copyright 2009 The Go Authors. [NOTICE](NOTICE) names everything that is copied or ported, with its licence.
+[Go](https://go.dev) inspired Varemara’s syntax and package structure. Varemara’s standard library is ported from Go, Copyright 2009 The Go Authors. [NOTICE](NOTICE) names everything that is copied or ported, with its licence.
