@@ -1,0 +1,14 @@
+package runtime
+
+// Use the kernel ID on both Linux layers, including on Android.
+// The syscall wrapper also works on libc versions predating gettid.
+//
+//vare:extern syscall
+//vare:variadic 1
+//vare:stack 512
+func threadCall(number int, a, b, c, d, e, f uintptr) int
+
+// ThreadID returns the live thread's identity for thread.CurrentID.
+func ThreadID() uintptr {
+	return uintptr(threadCall(SYS_gettid, 0, 0, 0, 0, 0, 0))
+}

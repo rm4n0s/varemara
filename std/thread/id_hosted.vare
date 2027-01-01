@@ -1,0 +1,15 @@
+//vare:build !wasm32
+
+package thread
+
+import "runtime"
+
+// ID identifies an OS thread within this process. Compare IDs for equality
+// only while both threads are alive. The system can reuse an ID after exit.
+type ID struct {
+	value uintptr
+}
+
+// CurrentID returns the calling thread's ID, including during a C callback.
+// It needs no allocator and records no outcome.
+func CurrentID() ID { return ID{runtime.ThreadID()} }

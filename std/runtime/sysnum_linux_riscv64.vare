@@ -50,6 +50,7 @@ const (
 	SYS_getgroups        = 158
 	SYS_uname            = 160
 	SYS_getpid           = 172
+	SYS_gettid           = 178
 	SYS_getppid          = 173
 	SYS_getuid           = 174
 	SYS_geteuid          = 175

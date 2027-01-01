@@ -164,3 +164,9 @@ func milliseconds(ns int64) uint32 {
 //
 // vet:borrow addr
 func osWake(addr *uint32) { winWakeByAddressAll(addr) }
+
+//vare:import kernel32.dll GetCurrentThreadId
+func winCurrentThreadID() uint32
+
+// ThreadID returns the live thread's identity for thread.CurrentID.
+func ThreadID() uintptr { return uintptr(winCurrentThreadID()) }

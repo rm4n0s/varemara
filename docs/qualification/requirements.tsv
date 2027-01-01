@@ -11,7 +11,7 @@ VL-0009	15	both	in force	`internal/testroutes`: does what SPEC §15 says
 VL-0010	15	both	in force	`internal/testoutcomes`: does what SPEC §15 says
 VL-0011	15	both	in force	`internal/testfaults`: does what SPEC §15 says
 VL-0012	25.4	both	in force	`testing/fuzzhost`: does what SPEC §25.4 says
-VL-0013	12	both	in force	`thread`: does what SPEC §12 says
+VL-0013	17.1	both	in force	`thread`: does what SPEC §§12 and 17.8 say
 VL-0014	14	both	in force	`c`: does what SPEC §14 says
 VL-0015	17.1	both	in force	`sync/atomic`: does what Go's package does, but for what its `PORT.md` lists
 VL-0016	17.1	both	in force	`sync`: does what Go's package does, but for what its `PORT.md` lists

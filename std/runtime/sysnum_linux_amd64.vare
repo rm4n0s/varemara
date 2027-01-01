@@ -53,6 +53,7 @@ const (
 	SYS_getppid          = 110
 	SYS_getgroups        = 115
 	SYS_rt_sigtimedwait  = 128
+	SYS_gettid           = 186
 	SYS_futex            = 202
 	SYS_getdents64       = 217
 	SYS_clock_gettime    = 228

@@ -4,6 +4,15 @@ Varemara's own (SPEC §12.1): it is no port of a package of Go, so it lacks noth
 
 Its tests are in `thread_test.vare`, of the package `thread_test` (step 37.4), and in programs and packages of tests under `testdata` (`run/9.*`, `vtest/9.3-thread`, `vtest/9.6-async-port`, and `vtest/26.3-thread` for the outcomes). The functions of the package are no steps of a route, and those of a test file of the package itself would not be either (SPEC §12.3); the outer test package has no `//vare:nostep`, so its tests are steps and can ask a tree for a route. The 10 tests of `thread_test.vare` (the 20 of `pool_test.vare` are below, under Pool) are the 9 of `testdata/vtest/9.3-thread` (a small `Job` over the package, its routes across threads, the copies that a thread works on, its context, the failing `Start`, `Detach`, `here` without memory) and `TestStartedAndJoined`, which asks the tree for the two outcomes of the table below. They also run under the thread sanitizer. The internal test in `detach_test.vare` waits for the thread to finish before detaching, to cover both orders with synchronization. The package of `testdata/vtest/9.3-thread` stays: it is a test of the language, a program that uses a package with `//vare:nostep`.
 
+## Thread identity
+
+On native hosted systems `CurrentID` returns an opaque comparable ID. It uses
+Linux gettid (also Android), pthread_self on Apple systems and GetCurrentThreadId
+on Windows. Compare only live threads in the same process. An ID can be reused
+after exit and does not keep a thread or its resources alive. The query also
+works at entry to a C callback with an empty context. It never allocates.
+The API is absent from freestanding and WebAssembly builds.
+
 ## Pool
 
 `Pool` (step 41.11, SPEC §12.1 and §26.12; `pool_hosted.vare`, not there in a freestanding program because `context.cancel` is not) is Varemara's own too: a fixed number of threads that `Start` starts, which run the functions that `Go` gives them, in the order in which they were given. `NewPool(n, a)`, `Go(f)`, `Wait()` and `Close()`.
@@ -30,6 +39,12 @@ A thread keeps the tree of the function that started it: join it before the tree
 |---|---|---|
 | `Start` | `Started` | none |
 | `Thread.Join` | `Joined` | none |
+
+### Grows nothing
+
+| Function | Calls | Why |
+|---|---|---|
+| `CurrentID` | `runtime.ThreadID` | observes the calling thread without changing it |
 
 ## SIMD
 

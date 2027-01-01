@@ -8698,3 +8698,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 16 Linux amd64 quick checks and 10 focused example cases passed (native, GCC, Clang, Clang address/undefined and thread sanitizers). The guide test and direct builds through both backends produced the expected 404. The example matched on Windows amd64 native under Wine. Both version commands matched. Affected preview selected 1,053 checks. Full validation deferred to 0.25.0.
 - **Proof:** `docs/implemented-proofs/73.6-http.txt` shows matching responses, both refusal routes, 503 at capacity, successful drain and the timing and allocation measurements. Read and checked the transcript.
 - **Deviations and follow-ups:** Measurements cover Linux amd64 only. SSH to the offered Mac refused connections. Windows hardware, Apple, Android and other Linux architectures remain unmeasured. WASI has no TCP.
+
+## 74.1 Identify the current OS thread
+
+- **Date:** 2027-01-01
+- **Branch:** feat/step-74.1-thread-id
+- **Summary:** Compare live threads with an opaque ID from Linux gettid, Apple pthread_self or Windows GetCurrentThreadId. The query needs no allocator, records no outcome and works in a callback with an empty context.
+- **Main files:** `std/thread/id_hosted.vare`, system thread and syscall files in `std/runtime`, library inventory, trace tables and `testdata/run/74.1-thread-id/`.
+- **Tests:** First reproduced missing ID and CurrentID, then compared five live threads at a barrier and before and after a call through C. Checked allocator refusal, Started and Joined routes and the golden output. No upstream tests ported.
+- **Checks:** All 16 Linux amd64 quick checks passed. Clang address/undefined and thread sanitizers passed for both the package and callback. Also passed without recording. Native package tests passed on Linux arm64 and riscv64 under QEMU and Windows amd64 under Wine, where the C callback also passed. Kernel numbers matched Go and the Linux amd64 and Android headers. Android arm64 callback built only. Missing Linux arm64 and riscv64 sysroots prevented C tests and skipped two header checks. No Mac or device run. Portcheck, inventory and harness passed after documenting CurrentID as an observation. Affected preview selected 1,054 checks. Full validation deferred.
+- **Proof:** None required.
+- **Deviations and follow-ups:** None.

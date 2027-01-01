@@ -51,3 +51,10 @@ func macThreadStart(arg unsafe.Pointer) bool {
 
 func macMutexSize() uintptr { return pthreadMutexSize }
 func macCondSize() uintptr  { return pthreadCondSize }
+
+//vare:extern pthread_self
+//vare:stack 512
+func pthreadSelf() unsafe.Pointer
+
+// ThreadID returns the live thread's identity for thread.CurrentID.
+func ThreadID() uintptr { return uintptr(pthreadSelf()) }

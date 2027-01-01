@@ -1,0 +1,76 @@
+// A C call preserves thread identity, even with no incoming context.
+// Workers remain at a barrier until all live IDs have been compared.
+// covers: VR-3528
+package main
+
+import (
+	"fmt"
+	"sync"
+	"thread"
+	"unsafe"
+)
+
+//vare:extern id_call
+func invoke(callback, slot unsafe.Pointer)
+
+//vare:export id_capture
+func capture(slot unsafe.Pointer) {
+	if context.allocator != nil || context.temp != nil || context.fate != nil {
+		panic("callback inherited context")
+	}
+	*(*thread.ID)(slot) = thread.CurrentID()
+}
+
+func current() thread.ID {
+	id := thread.CurrentID()
+	var got thread.ID
+	invoke(unsafe.FuncAddr(capture), unsafe.Pointer(&got))
+	if id != got || id != thread.CurrentID() {
+		panic("thread changed during callback")
+	}
+	return id
+}
+
+func main() {
+	owner := current()
+	var workers [4]*thread.Thread
+	ready := sync.NewChan[thread.ID](len(workers))
+	defer ready.Free()
+	release := sync.NewChan[int](0)
+	defer release.Free()
+	for i := range workers {
+		t, err := thread.Start(func() cant {
+			id := current()
+			ready.Send(id)
+			_, _ = release.Recv()
+			if id != current() {
+				panic("worker changed")
+			}
+		})
+		if err != nil {
+			panic(err.Message)
+		}
+		workers[i] = t
+	}
+	var ids [4]thread.ID
+	for i := range ids {
+		id, _ := ready.Recv()
+		if id == owner {
+			panic("worker on caller")
+		}
+		for _, seen := range ids[:i] {
+			if seen == id {
+				panic("two live workers with the same ID")
+			}
+		}
+		ids[i] = id
+	}
+	fmt.Println("distinct live threads", len(ids)+1)
+	release.Close()
+	for _, t := range workers {
+		if err := t.Join(); err != nil {
+			panic(err.Message)
+		}
+	}
+	fmt.Println("callback on caller", current() == owner)
+}

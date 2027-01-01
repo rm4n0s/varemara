@@ -1,0 +1,55 @@
+//vare:build !wasm32
+
+package thread_test
+
+import (
+	"destiny"
+	"mem"
+	"sync"
+	"testing"
+	"thread"
+)
+
+func withoutMemory() thread.ID {
+	context.allocator = nil
+	context.temp = nil
+	return thread.CurrentID()
+}
+
+func TestCurrentID(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	parent := thread.CurrentID()
+	failures := mem.NewFailing(0)
+	if parent != withoutMemory() || tree.Len() != 0 {
+		t.Fatal("identity depends on context or records an event")
+	}
+	ready := sync.NewChan[thread.ID](0)
+	defer ready.Free()
+	release := sync.NewChan[int](0)
+	defer release.Free()
+	worker, err := thread.Start(func() cant {
+		ready.Send(withoutMemory())
+		_, _ = release.Recv()
+	})
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	child, _ := ready.Recv()
+	distinct := parent != child
+	release.Close()
+	if err := worker.Join(); err != nil {
+		t.Fatal(err.Message)
+	}
+	previous := context.allocator
+	context.allocator = failures.Allocator()
+	again := thread.CurrentID()
+	context.allocator = previous
+	if !distinct || parent != again || failures.Allocations() != 0 {
+		t.Fatal("unstable ID or allocation")
+	}
+	if tree.Len() != 2 || !tree.HasRoute(TestCurrentID.Started) || !tree.HasRoute(TestCurrentID.Joined) {
+		t.Fatal("unexpected thread outcomes")
+	}
+}
