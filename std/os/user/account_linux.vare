@@ -1,5 +1,5 @@
 //vare:build !android
-package runtime
+package user
 
 // Layout of struct passwd in pwd.h on Linux.
 type accountEntry struct {

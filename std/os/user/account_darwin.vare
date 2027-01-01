@@ -5,7 +5,7 @@
 // Ported to Varemara from Go 1.27.3, src/internal/syscall/unix/user_darwin.go.
 
 //vare:build !ios
-package runtime
+package user
 
 type accountEntry struct {
 	name, password           *byte

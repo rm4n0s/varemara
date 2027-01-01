@@ -348,3 +348,15 @@ HashValue enabled hash dispatch for all boxed values, even when its argument
 had a concrete type. That could add a call cycle through a boxed type whose
 hash was never needed. The compiler now requests the concrete hash and adds
 dynamic dispatch targets only when the key contains an interface value.
+
+### KI-46: The core runtime profile included the Unix account service
+
+State: fixed in 0.25.0-alpha.12
+Test: TestProfileOfTheRuntime
+Versions: 0.25.0-alpha.1 through 0.25.0-alpha.11
+
+The runtime declared the system account lookup even for programs without
+os/user. The libc call can use external account providers whose stack use
+is unknown to the compiler. The lookup and its ABI definitions now
+belong to os/user. The core runtime profile check and account tests both
+run with their original expectations.

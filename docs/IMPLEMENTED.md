@@ -9101,3 +9101,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 17 quick checks passed. The safety regression and complex key test passed under the race detector. Native, Clang address/undefined and WASI maphash tests passed. Affected preview selected 1,086 checks. The independent libc account lookup diagnostic still needs a fix.
 - **Proof:** No separate proof required.
 - **Deviations and follow-ups:** Fresh release qualification remains pending.
+
+## 0.25.0-alpha.12 — Keep Unix account lookups out of the core runtime
+
+- **Date:** 2027-01-02
+- **Branch:** fix/m75-user-profile-boundary
+- **Summary:** Move the libc lookup and its OS-specific layouts into os/user. The safety profile still diagnoses the account provider when that package is used.
+- **Main files:** NOTICE, docs/qualification/KNOWN-ISSUES.md, internal/e2e/strictc_test.go, std/embed_gen.go, std/os/user/account_darwin.vare, std/os/user/account_linux.vare, std/os/user/lookup_unix.vare, version commands and release notes.
+- **Checks:** All 18 quick checks passed. TestProfileOfTheRuntime passed for hosted and freestanding targets. TestCurrentUser matched Go on native and C. TestStrictLibrary passed. Affected preview selected 1,086 checks. The library profile table check still reports four rows to refresh.
+- **Proof:** No separate proof required.
+- **Deviations and follow-ups:** Fresh release qualification remains pending.
