@@ -6,6 +6,8 @@ import (
 	"net"
 	"time"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -14,6 +16,8 @@ func TestAsyncConfiguration(t *testing.T) {
 	cfg := AsyncConfig{}
 	for _, s := range []Server{
 		{Async: &AsyncConfig{Workers: -1}},
+		{Async: &AsyncConfig{MaxResponseBytes: -1}},
+		{Async: &AsyncConfig{MaxQueuedRequests: -1}},
 		{Async: &AsyncConfig{HandlerWorkers: -1}},
 		{Async: &AsyncConfig{MaxBodyBytes: -1}},
 		{Async: &cfg, Protocols: &Protocols{}},
@@ -165,5 +169,114 @@ func TestAsyncHeaderDeadline(t *testing.T) {
 	var b [1]byte
 	if _, err := c.Read(b[:]); err == nil || err.Tag != io.Reader.Read.EOF {
 		t.Errorf("header deadline: %v", err)
+	}
+}
+
+func asyncClient(t *testing.T, addr, path string) *net.TCPConn {
+	c, err := net.Dial("tcp4", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		c.Free()
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(c, strings.Concat(context.temp, "GET ", path, " HTTP/1.1\r\nHost: local\r\nConnection: close\r\n\r\n")); err != nil {
+		c.Free()
+		t.Fatal(err)
+	}
+	return c.(*net.TCPConn)
+}
+
+// covers: VR-3522
+func TestAsyncGlobalLimit(t *testing.T) {
+	gate := sync.NewChan[int](2)
+	defer gate.Free()
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		if r.URL.Path == "/hold" {
+			_, _ = gate.Recv()
+		}
+		_, _ = io.WriteString(w, r.URL.Path)
+	}))
+	cs.srv.Async = &AsyncConfig{Workers: 2, MaxResponseBytes: 16}
+	cs.srv.MaxConns = 2
+	cs.start()
+	defer cs.Free()
+	defer gate.Close()
+	first := asyncClient(t, cs.addr, "/hold")
+	defer first.Free()
+	second := asyncClient(t, cs.addr, "/hold")
+	defer second.Free()
+	waitUntil(t, "both handlers at barrier", func() bool {
+		return cs.srv.AsyncStats().Active == 2
+	})
+	third := asyncClient(t, cs.addr, "/after")
+	defer third.Free()
+	if stats := cs.srv.AsyncStats(); stats.Connections != 2 || stats.Queued != 0 || stats.HandlerWorkers != 2 {
+		t.Errorf("at limit: %+v", stats)
+	}
+	gate.Send(1)
+	if b, err := io.ReadAll(third, context.temp); err != nil || !strings.HasSuffix(view(b), "/after") {
+		t.Errorf("after release: %q, %v", b, err)
+	}
+	gate.Send(1)
+	for _, c := range []*net.TCPConn{first, second} {
+		if b, err := io.ReadAll(c, context.temp); err != nil || !strings.HasSuffix(view(b), "/hold") {
+			t.Errorf("held: %q, %v", b, err)
+		}
+	}
+}
+
+// covers: VR-3522
+func TestAsyncSlowReader(t *testing.T) {
+	var started, cancelled uint32
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		if r.URL.Path == "/slow" {
+			var chunk [16384]byte
+			for i := 0; i < 4096; i++ {
+				if _, err := w.Write(chunk[:]); err != nil {
+					if context.cancel.Done() {
+						atomic.StoreUint32(&cancelled, 1)
+					}
+					return
+				}
+				atomic.StoreUint32(&started, 1)
+			}
+			t.Error("unread client accepted 64 MiB")
+			return
+		}
+		_, _ = io.WriteString(w, "ok")
+	}))
+	cs.srv.Async = &AsyncConfig{Workers: 1, HandlerWorkers: 2, MaxResponseBytes: 1024}
+	cs.srv.MaxConns = 3
+	cs.start()
+	defer cs.Free()
+	slow := asyncClient(t, cs.addr, "/slow")
+	defer slow.Free()
+	waitUntil(t, "first staged transfers", func() bool {
+		return atomic.LoadUint32(&started) != 0
+	})
+	if got := cs.get("/fast"); got != "ok" {
+		t.Errorf("worker behind slow writer: %q", got)
+	}
+	if err := slow.Close(); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "disconnected write cancels handler", func() bool {
+		return atomic.LoadUint32(&cancelled) != 0
+	})
+	if got := cs.get("/next"); got != "ok" {
+		t.Errorf("after disconnect: %q", got)
+	}
+}
+
+func TestAsyncWorkerStartupFailure(t *testing.T) {
+	for n := 0; n < 4; n++ {
+		f := mem.NewFailing(n)
+		s := Server{Async: &AsyncConfig{Workers: 2}, Memory: &f}
+		if err := s.startAsync(); err == nil || !err.HasRoute(Server.startAsync.NoMemory) && !err.HasRoute(Server.startAsync->New.NoMemory) {
+			t.Errorf("startup after %d: %v", n, err.Route())
+		}
+		s.Free()
 	}
 }

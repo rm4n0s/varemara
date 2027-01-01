@@ -17,14 +17,20 @@ import (
 // AsyncConfig opts into plain HTTP/1 over a TCP listener. The zero value
 // uses one I/O loop and one separate handler thread.
 type AsyncConfig struct {
-	// Workers counts I/O loops. Currently zero or one.
+	// Workers counts I/O loops and defaults to one.
 	Workers int
-	// HandlerWorkers counts separate handler threads. Currently zero or one.
+	// HandlerWorkers counts separate handler threads and defaults to Workers.
 	HandlerWorkers int
 	// Inline is reserved. Setting it currently fails validation.
 	Inline bool
 	// MaxBodyBytes limits decoded request bytes. Zero means no limit.
 	MaxBodyBytes int64
+	// MaxQueuedRequests is the number of additional requests admitted
+	// beyond HandlerWorkers. Zero selects one per handler thread.
+	MaxQueuedRequests int
+	// MaxResponseBytes bounds staged wire bytes per connection. Zero
+	// selects 64 KiB. A worker waits when its staging buffer is full.
+	MaxResponseBytes int
 }
 
 func (s *Server) checkAsync() cant InvalidAsync {
@@ -32,25 +38,63 @@ func (s *Server) checkAsync() cant InvalidAsync {
 	if cfg == nil {
 		return
 	}
-	if cfg.Workers < 0 || cfg.Workers > 1 || cfg.HandlerWorkers < 0 || cfg.HandlerWorkers > 1 ||
+	if cfg.Workers < 0 || cfg.Workers > 256 || cfg.HandlerWorkers < 0 || cfg.HandlerWorkers > 1024 ||
+		cfg.MaxQueuedRequests < 0 || cfg.MaxQueuedRequests > 1<<20 || cfg.MaxResponseBytes < 0 || cfg.MaxResponseBytes > 1<<30 ||
 		cfg.MaxBodyBytes < 0 || cfg.Inline || s.MaxConns < 0 || s.maxConns() > 1<<20 ||
 		s.TLSConfig != nil || s.TLSNextProto != nil || s.Protocols != nil || s.HTTP2 != nil {
 		fail InvalidAsync("http: incompatible asynchronous server options")
 	}
 }
 
-// asyncServer owns the loop. The serving thread accepts sockets, and the
-// handler thread returns a response through the same intrusive queue.
-// A connection belongs to exactly one of these three threads at a time.
+// AsyncStats is a snapshot of a server's asynchronous threads and work.
+type AsyncStats struct {
+	// Workers and HandlerWorkers count I/O and handler threads.
+	Workers, HandlerWorkers int
+	// Active counts running handlers. Queued counts admitted requests
+	// that have yet to start on a handler thread.
+	Active, Queued int
+	// Connections counts all reserved connection slots across loops.
+	Connections int
+}
+
+// AsyncStats returns zero before asynchronous startup and after Free.
+func (s *Server) AsyncStats() AsyncStats {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b := s.background
+	if b == nil {
+		return AsyncStats{}
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return AsyncStats{len(b.loops), len(b.handlers), b.active, b.queued, int(atomic.LoadUint32(&s.conns))}
+}
+
+// An intrusive FIFO holds at most capacity requests across all loops.
+// The return path never needs a slot in this queue.
 type asyncServer struct {
-	server     *Server
+	server                                *Server
+	loops                                 []asyncOwner
+	handlers                              []*thread.Thread
+	mu                                    sync.Mutex
+	ready                                 sync.Cond
+	first, last                           *asyncWire
+	capacity, active, queued, next, stage int
+	stopped                               bool
+}
+
+// A connection is assigned once. Socket completions, worker replies and
+// admissions all run on the owner thread. The mutex only protects posting.
+type asyncOwner struct {
+	*asyncServer
 	loop       *async.Loop
-	pool       *thread.Pool
 	main       *thread.Thread
 	mu         sync.Mutex
 	head, tail *asyncWire
 	stop       uint32
 	live       map[async.Handle]*asyncWire
+	assigned   uint32
+	limit      int
 }
 
 func (s *Server) startAsync() cant NoMemory {
@@ -60,44 +104,91 @@ func (s *Server) startAsync() cant NoMemory {
 		return
 	}
 	a := s.memory()
-	context.allocator = a
 	b, ok := new(asyncServer, a)
 	if !ok {
 		fail NoMemory("http: no memory for asynchronous server")
 	}
 	b.server = s
-	n := s.maxConns()
-	l, err := async.New(async.Config{MaxConnections: n, MaxOperations: n}, a)
-	if err != nil {
-		free(b, a)
-		fail err
+	b.ready.L = &b.mu
+	defer func() {
+		if s.background == nil {
+			b.free()
+		}
+	}()
+	cfg := s.Async
+	loops := max(1, cfg.Workers)
+	handlers := cfg.HandlerWorkers
+	if handlers == 0 {
+		handlers = loops
 	}
-	b.loop = l
-	p, err := thread.NewPool(1, a)
-	if err != nil {
-		l.Free()
-		free(b, a)
-		fail err
+	b.capacity = handlers + cfg.MaxQueuedRequests
+	if cfg.MaxQueuedRequests == 0 {
+		b.capacity += handlers
 	}
-	b.pool = p
-	th, err := thread.Start(b.run, a)
-	if err != nil {
-		free(p.Close())
-		l.Free()
-		free(b, a)
-		fail err
+	b.stage = cfg.MaxResponseBytes
+	if b.stage == 0 {
+		b.stage = 64 << 10
 	}
-	b.main = th
+	b.loops, ok = make([]asyncOwner, loops, a)
+	if ok {
+		b.handlers, ok = make([]*thread.Thread, handlers, a)
+	}
+	if !ok {
+		fail NoMemory("http: no memory for worker slots")
+	}
+	for i := range b.loops {
+		o := &b.loops[i]
+		o.asyncServer = b
+		o.limit = (s.maxConns() + loops - 1) / loops
+		o.loop = try async.New(async.Config{MaxConnections: o.limit, MaxOperations: o.limit}, a)
+		o.main = try thread.Start(o.run, a)
+	}
+	for i := range b.handlers {
+		b.handlers[i] = try thread.Start(b.work, a)
+	}
 	s.background = b
 }
 
 func (b *asyncServer) free() {
-	atomic.StoreUint32(&b.stop, 1)
-	b.loop.Wake()
-	free(b.main.Join())
-	free(b.pool.Close())
-	b.loop.Free()
-	free(b, b.server.memory())
+	b.mu.Lock()
+	b.stopped = true
+	b.ready.Broadcast()
+	b.mu.Unlock()
+	for _, th := range b.handlers {
+		if th != nil {
+			free(th.Join())
+		}
+	}
+	for i := range b.loops {
+		o := &b.loops[i]
+		if o.main != nil {
+			atomic.StoreUint32(&o.stop, 1)
+			o.loop.Wake()
+			free(o.main.Join())
+		}
+		if o.loop != nil {
+			o.loop.Free()
+		}
+	}
+	a := b.server.memory()
+	free(b.loops, a)
+	free(b.handlers, a)
+	free(b, a)
+}
+
+// The server-wide slot has already been reserved. The sum of the loop
+// capacities is at least MaxConns, so there is always room on some loop.
+func (b *asyncServer) assign() *asyncOwner {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for {
+		o := &b.loops[b.next]
+		b.next = (b.next + 1) % len(b.loops)
+		if int(atomic.LoadUint32(&o.assigned)) < o.limit {
+			atomic.AddUint32(&o.assigned, 1)
+			return o
+		}
+	}
 }
 
 func (b *asyncServer) accept(peer *net.TCPConn) {
@@ -105,22 +196,81 @@ func (b *asyncServer) accept(peer *net.TCPConn) {
 	w, ok := new(asyncWire, s.memory())
 	if !ok {
 		peer.Free()
+		s.connDone()
 		return
 	}
-	w.peer, w.owner = peer, b
+	w.peer = peer
 	c := s.newConn(w)
 	if c == nil {
-		w.Free()
+		peer.Free()
+		free(w, s.memory())
+		s.connDone()
 		return
 	}
-	w.c = c
+	w.c, w.owner = c, b.assign()
 	c.remoteAddr = peer.RemoteAddr().String(c.memory)
-	atomic.AddUint32(&s.conns, 1)
 	c.setState(StateNew)
-	b.post(w)
+	w.owner.post(w)
 }
 
-func (b *asyncServer) post(w *asyncWire) {
+func (b *asyncServer) enqueue(w *asyncWire) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.active+b.queued >= b.capacity {
+		return false
+	}
+	if b.last == nil {
+		b.first = w
+	} else {
+		b.last.next = w
+	}
+	b.last = w
+	b.queued++
+	b.ready.Signal()
+	return true
+}
+
+func (b *asyncServer) work() cant {
+	b.mu.Lock()
+	for {
+		for b.first == nil && !b.stopped {
+			b.ready.Wait()
+		}
+		if b.first == nil {
+			b.mu.Unlock()
+			return
+		}
+		w := b.first
+		b.first = w.next
+		w.next = nil
+		if b.first == nil {
+			b.last = nil
+		}
+		b.queued--
+		b.active++
+		b.mu.Unlock()
+		w.invoke()
+		freeAll(context.temp)
+		b.mu.Lock()
+		b.active--
+		b.mu.Unlock()
+		w.owner.post(w)
+		b.mu.Lock()
+	}
+}
+
+func (w *asyncWire) invoke() {
+	c := w.c
+	resume c.at {
+		context.cancel = c.source.Token()
+		context.allocator = c.memory
+		w.working = true
+		w.handle()
+		w.working = false
+	}
+}
+
+func (b *asyncOwner) post(w *asyncWire) {
 	b.mu.Lock()
 	if b.tail == nil {
 		b.head = w
@@ -132,7 +282,7 @@ func (b *asyncServer) post(w *asyncWire) {
 	b.loop.Wake()
 }
 
-func (b *asyncServer) take() *asyncWire {
+func (b *asyncOwner) take() *asyncWire {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	head := b.head
@@ -140,7 +290,7 @@ func (b *asyncServer) take() *asyncWire {
 	return head
 }
 
-func (b *asyncServer) run() cant {
+func (b *asyncOwner) run() cant {
 	context.cancel = nil
 	context.allocator = b.server.memory()
 	b.live = make(map[async.Handle]*asyncWire)
@@ -180,13 +330,16 @@ func (b *asyncServer) run() cant {
 // asyncWire presents exactly one framed message to conn.readRequest and
 // the response writer. Neither the parser nor the handler touches the socket.
 type asyncWire struct {
-	owner                         *asyncServer
+	owner                         *asyncOwner
 	next                          *asyncWire
 	peer                          *net.TCPConn
 	c                             *conn
 	h                             async.Handle
 	timer                         *cancel.Source
 	input, output                 bytes.Buffer
+	working                       bool
+	handoff                       uint32
+	writeErr                      error
 	part                          []byte
 	scan, line                    int
 	frame                         chunkFrame
@@ -220,10 +373,53 @@ func (w *asyncWire) Read(p []byte) int cant EOF {
 
 // vet:borrow p
 func (w *asyncWire) Write(p []byte) int cant {
-	return w.output.Write(p)
+	if !w.working {
+		return w.output.Write(p)
+	}
+	n := len(p)
+	for len(p) > 0 {
+		room := w.owner.stage - w.output.Len()
+		if room == 0 {
+			try w.flushStage()
+			continue
+		}
+		size := min(room, len(p))
+		w.output.Write(p[:size])
+		p = p[size:]
+	}
+	return n
+}
+
+// flushStage lends the staged bytes to the loop. A write completion,
+// including a failed one, returns ownership before the worker continues.
+func (w *asyncWire) flushStage() cant {
+	atomic.StoreUint32(&w.handoff, 1)
+	w.owner.post(w)
+	for atomic.LoadUint32(&w.handoff) != 0 {
+		runtime.Wait(&w.handoff, 1)
+	}
+	if w.writeErr != nil {
+		err := w.writeErr
+		w.writeErr = nil
+		fail err
+	}
+}
+
+func (w *asyncWire) acknowledge(err error) bool {
+	if atomic.LoadUint32(&w.handoff) == 0 {
+		return false
+	}
+	w.output.Reset()
+	if err != nil {
+		w.writeErr = err.Clone()
+	}
+	atomic.StoreUint32(&w.handoff, 0)
+	runtime.Wake(&w.handoff)
+	return true
 }
 
 func (w *asyncWire) finish() {
+	atomic.AddUint32(&w.owner.assigned, ^uint32(0))
 	c := w.c
 	s := c.server
 	if r := c.res.req; r != nil {
@@ -256,7 +452,9 @@ func (w *asyncWire) submit(write bool) {
 	}
 	if err := w.transfer(write); err != nil {
 		w.clearTimer()
-		w.close()
+		if !w.acknowledge(err) {
+			w.close()
+		}
 	}
 }
 
@@ -278,6 +476,9 @@ func (w *asyncWire) clearTimer() {
 
 func (w *asyncWire) complete(kind async.Kind, n int, err error) {
 	w.clearTimer()
+	if kind == async.WriteDone && w.acknowledge(err) {
+		return
+	}
 	if kind == async.CloseDone {
 		delete(w.owner.live, w.h)
 		w.finish()
@@ -513,8 +714,9 @@ func (w *asyncWire) progress() {
 		w.close()
 		return
 	}
-	context.cancel = c.source.Token()
-	w.owner.pool.Go(w.handle)
+	if !w.owner.enqueue(w) {
+		w.refuse(StatusServiceUnavailable)
+	}
 }
 
 // Only expose operations that can be honoured by the staged writer.
@@ -529,8 +731,8 @@ func (a *asyncResponse) WriteHeader(code int) { a.res.WriteHeader(code) }
 // vet:borrow p
 func (a *asyncResponse) Write(p []byte) int cant { return try a.res.Write(p) }
 
-// The pool owns all request and response storage through post.
-func (w *asyncWire) handle() cant grows Received {
+// The worker owns request and response storage between handoffs.
+func (w *asyncWire) handle() grows Received {
 	c := w.c
 	res := &c.res
 	r := res.req
@@ -543,7 +745,6 @@ func (w *asyncWire) handle() cant grows Received {
 	}
 	w.final = res.aborted || !res.shouldReuseConnection()
 	w.handled = true
-	w.owner.post(w)
 }
 
 func (w *asyncWire) sent() grows Sent {

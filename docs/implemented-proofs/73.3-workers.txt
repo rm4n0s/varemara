@@ -1,0 +1,139 @@
+== testdata/run/73.3-workers/main.vare
+// Two loops share two workers. An idle client occupies no worker, and
+// an excess request is answered even when neither worker can run it.
+// covers: VR-3522
+package main
+
+import (
+	"fmt"
+	"io"
+	"mem"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"time"
+)
+
+type gate struct {
+	entered, release *sync.Chan[int]
+}
+
+func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/hold" {
+		g.entered.Send(1)
+		_, _ = g.release.Recv()
+	}
+	_, _ = io.WriteString(w, r.URL.Path)
+}
+
+func open(addr, path string) net.Conn cant {
+	c := try net.Dial("tcp4", addr)
+	if err := c.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		c.Free()
+		fail err
+	}
+	if path != "" {
+		req := strings.Concat(context.temp, "GET ", path, " HTTP/1.1\r\nHost: local\r\nConnection: close\r\n\r\n")
+		if _, err := io.WriteString(c, req); err != nil {
+			c.Free()
+			fail err
+		}
+	}
+	return c
+}
+
+func check(c net.Conn, code, body string) cant {
+	b := try io.ReadAll(c, context.temp)
+	reply := strings.FromBytes(b, context.temp)
+	if !strings.HasPrefix(reply, code) || !strings.HasSuffix(reply, body) {
+		panic(reply)
+	}
+}
+
+func run(a mem.Allocator) cant {
+	context.allocator = a
+	g := gate{sync.NewChan[int](2), sync.NewChan[int](2)}
+	defer g.entered.Free()
+	defer g.release.Free()
+	ts := httptest.NewUnstartedServer(&g)
+	defer ts.Free()
+	defer g.release.Close()
+	cfg := http.AsyncConfig{Workers: 2, HandlerWorkers: 2, MaxQueuedRequests: 1, MaxResponseBytes: 32}
+	ts.Config.Async = &cfg
+	ts.Config.MaxConns = 6
+	ts.Start()
+	addr := ts.Listener.Addr().String(context.temp)
+	idle := try open(addr, "")
+	defer idle.Free()
+	one := try open(addr, "/hold")
+	defer one.Free()
+	_, _ = g.entered.Recv()
+	other := try open(addr, "/other")
+	defer other.Free()
+	try check(other, "HTTP/1.1 200", "/other")
+	fmt.Println("one blocked, one idle, other 200")
+	two := try open(addr, "/hold")
+	defer two.Free()
+	_, _ = g.entered.Recv()
+	queued := try open(addr, "/queued")
+	defer queued.Free()
+	end := time.Now().Add(5 * time.Second)
+	for ts.Config.AsyncStats().Queued != 1 {
+		if time.Now().After(end) {
+			panic("queue did not fill")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	stats := ts.Config.AsyncStats()
+	fmt.Println("loops", stats.Workers, "handlers", stats.HandlerWorkers, "active", stats.Active, "queued", stats.Queued)
+	over := try open(addr, "/over")
+	defer over.Free()
+	try check(over, "HTTP/1.1 503", "")
+	fmt.Println("full queue 503")
+	g.release.Send(1)
+	g.release.Send(1)
+	try check(one, "HTTP/1.1 200", "/hold")
+	try check(two, "HTTP/1.1 200", "/hold")
+	try check(queued, "HTTP/1.1 200", "/queued")
+	fmt.Println("two released, queued 200")
+}
+
+func main() {
+	tr := mem.NewTracking()
+	if !tr.Guard() {
+		panic("cannot guard tracking allocator")
+	}
+	defer tr.Destroy()
+	if err := run(tr); err != nil {
+		fmt.Println(err.Route(), err.Message)
+		return
+	}
+	fmt.Println("live blocks", tr.Live(), "double frees", tr.DoubleFrees())
+}
+
+== testdata/run/73.3-workers/proof.sh
+#!/bin/sh
+set -eu
+. scripts/portable.sh
+need timeout
+for backend in native c; do
+    echo "$backend"
+    timeout -k 3 120 "$VAREMARA" run -backend "$backend" testdata/run/73.3-workers
+done
+
+$ testdata/run/73.3-workers/proof.sh
+native
+one blocked, one idle, other 200
+loops 2 handlers 2 active 2 queued 1
+full queue 503
+two released, queued 200
+live blocks 0 double frees 0
+c
+one blocked, one idle, other 200
+loops 2 handlers 2 active 2 queued 1
+full queue 503
+two released, queued 200
+live blocks 0 double frees 0
+exit code 0

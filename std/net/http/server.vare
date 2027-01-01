@@ -3086,9 +3086,14 @@ func (s *Server) Free() {
 		}
 		runtime.Wait(&s.conns, n)
 	}
-	if s.background != nil {
-		s.background.free()
+	if s.Async != nil {
+		s.mu.Lock()
+		b := s.background
 		s.background = nil
+		s.mu.Unlock()
+		if b != nil {
+			b.free()
+		}
 	}
 	if s.watcher != nil {
 		atomic.StoreUint32(&s.stopWatcher, 1)
@@ -3495,8 +3500,11 @@ func (s *Server) Serve(l net.Listener) cant ServerClosed, AsyncListener grows Se
 			fail err
 		}
 		tempDelay = 0
-		full := s.waitForRoom()
+		reserved, full := s.waitForRoom()
 		if full != nil || s.shuttingDown() {
+			if reserved {
+				s.connDone()
+			}
 			_ = rwc.Close()
 			rwc.Free()
 			fail full
@@ -3544,13 +3552,17 @@ func (s *Server) startWatcher() cant {
 // Serve has just accepted. A connection that only waits for its client gives way
 // to it: in Go every client has its goroutine, and one that sends nothing keeps
 // no other from being served.
-func (s *Server) waitForRoom() cant {
+// It reserves the slot atomically for async servers with several listeners.
+func (s *Server) waitForRoom() bool cant {
 	max := s.maxConns()
 	evicted := int64(0)
 	for !s.shuttingDown() {
 		n := atomic.LoadUint32(&s.conns)
 		if int64(n) < int64(max) {
-			return
+			if s.Async != nil && !atomic.CompareAndSwapUint32(&s.conns, n, n+1) {
+				continue
+			}
+			return s.Async != nil
 		}
 		try cancel.Check()
 		// One at a time: the thread of a connection that is broken off needs a
@@ -3560,6 +3572,7 @@ func (s *Server) waitForRoom() cant {
 		}
 		runtime.WaitFor(&s.conns, n, int64(watchInterval))
 	}
+	return false
 }
 
 // The values of conn.phase.

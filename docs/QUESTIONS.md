@@ -9443,3 +9443,9 @@ Use an unsigned simulator build of a temporary project with its own bundle ident
 **Chosen meanwhile** Keep the TCP listener and the existing Serve accept path. Move each accepted socket into the owning loop using Adopt. Reject unbounded MaxConns because the loop reserves slots at startup. Buffer one request before dispatch. Send 100 Continue after validating the header and declared size, close truncated messages without dispatch, and omit optional writer interfaces that would need socket access. This keeps the synchronous parser and chunk rules authoritative and preserves pipelined input.
 
 **If changed** Revisit admission, provisional responses, partial reads, buffering and ownership tests together before introducing streaming.
+
+## 2534. How are HTTP queue and worker limits expressed? (2027-01-01, step 73.3)
+
+**Chosen meanwhile** Count all outstanding handler work against the thread count plus MaxQueuedRequests, defaulting to one extra place per thread. Keep one bounded FIFO and a separate return link per connection. Limit staged writes to MaxResponseBytes (64 KiB by default) and block only the handler until completion. AsyncStats makes the actual counts observable for tests and operators. Cap loops at 256, handler threads at 1,024 and use the loop's size ceilings for requests and buffers so invalid settings fail before allocation.
+
+**If changed** Revisit the defaults and caps with the overload and memory measurements. Keep handler return and shutdown independent of admission capacity.

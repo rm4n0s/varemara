@@ -8654,3 +8654,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 20 quick checks passed on Linux amd64. Native, GCC, Clang and GCC address/undefined sanitizer covered the new fixture and HTTP package. Clang address/undefined and thread sanitizers passed the fixture and TLS example. Also passed focused HTTP tests under TSan and Windows amd64 native under Wine, the fixture with recording off, TCP echo regression, portcheck and harness checks. Mac SSH still refused the connection. Affected preview selected 1,051 checks. Full validation deferred.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Question 2533 records transfer, buffer and 100 Continue choices. Further steps bound worker handoffs and output, add inline mode and test shutdown.
+
+## 73.3 Separate handler work from socket waits
+
+- **Date:** 2027-01-01
+- **Branch:** feat/step-73.3-http-workers
+- **Summary:** Distribute TCP connections once, reserve server-wide slots atomically, share a bounded FIFO across the handler threads and reject excess work with 503. Workers lend full stages to the owner loop until write completion. AsyncStats reports worker and queue counts.
+- **Main files:** `std/net/http/{async,server,async_test}.vare`, PORT, `testdata/run/73.3-workers/`, proof and qualification table.
+- **Tests:** Blocked handler and idle client, saturated FIFO, paused reader, writer disconnect, global admission, startup allocation refusal and cleanup. No upstream tests ported. Reviewed the fixture golden.
+- **Checks:** All 15 Linux amd64 quick checks passed. Native and Clang address/undefined and thread sanitizer runs of both HTTP fixtures passed. Focused package tests passed under TSan and Windows amd64 native under Wine. Portcheck, harness, trace and recording-disabled checks passed. Affected preview selected 1,052 checks. Full validation deferred.
+- **Proof:** `docs/implemented-proofs/73.3-workers.txt` shows progress and 503 at capacity on both backends. Initial development retries found a missing Guard in the fixture's shared tracker, including an interrupted attempt. After guarding the tracker, 25 consecutive native runs and both proof runs returned zero live blocks and double frees.
+- **Deviations and follow-ups:** Question 2534 records the configurable bounds. A dedicated queue avoids the unbounded task list of thread.Pool.
