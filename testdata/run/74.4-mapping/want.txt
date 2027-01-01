@@ -1,0 +1,3 @@
+shared 77 99 private 12
+after rejection 42 12
+live blocks 0 double frees 0

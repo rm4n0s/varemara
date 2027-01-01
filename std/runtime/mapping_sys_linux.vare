@@ -1,0 +1,14 @@
+package runtime
+
+import "unsafe"
+
+// MapFile maps a region for syscall.Mmap, returning the Linux error number.
+func MapFile(fd int, offset int64, size uintptr, prot, flags int) (unsafe.Pointer, int) {
+	p, e := syscall(SYS_mmap, 0, size, uintptr(prot), uintptr(flags), uintptr(fd), uintptr(offset))
+	return unsafe.Pointer(uintptr(p)), e
+}
+
+// UnmapFile releases the complete region owned by syscall.Munmap.
+func UnmapFile(p unsafe.Pointer, size uintptr) int {
+	return errnoOf(rawSyscall(SYS_munmap, uintptr(p), size, 0, 0, 0, 0))
+}

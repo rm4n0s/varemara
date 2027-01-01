@@ -8753,3 +8753,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 14 quick checks passed on Linux amd64. Loaded callbacks also passed Clang address/undefined and thread sanitizers. Both backends passed under Wine with a MinGW DLL. The portability check first found undeclared tools in the previous HTTP proof, fixed separately in b15b3f3ed. Reruns, script and trace checks passed. Mac execution unavailable. Affected preview selected 1,056 checks. Full validation deferred.
 - **Proof:** `docs/implemented-proofs/74.3-callbacks.txt` shows the C prototypes, direct and loaded results and callback teardown on Linux amd64 through both backends with and without recording.
 - **Deviations and follow-ups:** None.
+
+## 74.4 Map files and shared pixel storage
+
+- **Date:** 2027-01-01
+- **Branch:** feat/step-74.4-mapping
+- **Summary:** Map Unix files and anonymous data pages independently of descriptor lifetime. Register exact slices, reject partial unmaps and retain the record when a release fails.
+- **Main files:** `std/syscall/`, Unix runtime mappings and constants, NOTICE, library, platform and trace tables and `testdata/run/74.4-mapping/`.
+- **Tests:** First reproduced the missing package. Ported TestMmap from Go 1.27.3 syscall/mmap_unix_test.go. Checked range overflow, bad offsets, protections, allocation and system failures, independent counts and recorded effects. Reviewed the fixture output after unlink, close, shared and private writes and a rejected unmap.
+- **Checks:** All 16 Linux amd64 quick checks passed. Clang address/undefined sanitizer, native recording off, QEMU native arm64 and riscv64, profile, portcheck, harness, system names and kernel numbers passed where available. Linux cross C headers unavailable. Android arm64 built only. Apple execution pending. Windows and WebAssembly do not provide the Unix API. Affected preview selected 1,058 checks. Full validation deferred.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Question 2538 records mapping ownership and flag selection.

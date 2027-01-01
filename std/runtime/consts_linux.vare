@@ -128,8 +128,14 @@ const (
 // Memory that can be read and written, and private memory that is no file, for
 // mmap.
 const (
-	protRW      = 1 | 2
-	mapPrivAnon = 0x02 | 0x20
+	PROT_NONE   = 0
+	PROT_READ   = 1
+	PROT_WRITE  = 2
+	MAP_SHARED  = 1
+	MAP_PRIVATE = 2
+	MAP_ANON    = 0x20
+	protRW      = PROT_READ | PROT_WRITE
+	mapPrivAnon = MAP_PRIVATE | MAP_ANON
 )
 
 // AT_PAGESZ is the number of the pair with the size of a page, in the list of pairs
@@ -324,5 +330,4 @@ const (
 	SYS_io_uring_enter    = 426
 	SYS_io_uring_register = 427
 	ECANCELED             = 125
-	MAP_SHARED            = 1
 )

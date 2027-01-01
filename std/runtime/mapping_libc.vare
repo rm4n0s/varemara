@@ -1,0 +1,21 @@
+//vare:build unix
+package runtime
+
+import "unsafe"
+
+// MapFile maps a region for syscall.Mmap, returning the system error number.
+func MapFile(fd int, offset int64, size uintptr, prot, flags int) (unsafe.Pointer, int) {
+	p := mmap(nil, size, int32(prot), int32(flags), int32(fd), int(offset))
+	if uintptr(p) == ^uintptr(0) {
+		return nil, errno()
+	}
+	return p, 0
+}
+
+// UnmapFile releases the complete region owned by syscall.Munmap.
+func UnmapFile(p unsafe.Pointer, size uintptr) int {
+	if munmap(p, size) != 0 {
+		return errno()
+	}
+	return 0
+}

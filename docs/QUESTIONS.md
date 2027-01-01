@@ -9467,3 +9467,9 @@ Use an unsigned simulator build of a temporary project with its own bundle ident
 **Chosen meanwhile** Return a Library value as for os.File, with one reference per successful Open. Calling Close on a zero or already closed value fails. Never copy a live value. Lookup borrows the address and uses the allocator from Open for its temporary name. Unix distinguishes a symbol of value zero from a failed lookup through dlerror. Windows uses a wide absolute path and limits dependency lookup to the DLL directory and the default safe directories. Report the loader diagnostic in failure metadata. The two successful effects have no metadata. Mobile and WebAssembly builds report Unsupported before allocating or contacting a loader.
 
 **If changed** Revisit the signatures, error and lifetime tests, and callback examples before sharing one reference between concurrent owners.
+
+## 2538. How does an ordinary byte slice identify its mapping? (2027-01-01, step 74.4)
+
+**Chosen meanwhile** Keep Go's slice API. The Varemara package retains one record for each successful mapping behind a mutex. Check the original base and length and reject shortened capacity before unmapping. Allocate the record before the syscall to avoid an untracked mapping on allocation failure. Only the record uses the caller's allocator. Keep the mapping registered on a failed unmap. Limit protections to data pages and modes to private or shared, optionally anonymous.
+
+**If changed** Revisit the return type, partial unmap tests and storage lifetime if a dedicated owner replaces the slice. New modes need target-specific checks and tests.

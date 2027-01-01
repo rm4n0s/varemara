@@ -1,0 +1,62 @@
+// Two shared views see the same pixels. A private edit stays private.
+// All three views survive closing and removing the backing file.
+// covers: VR-3531
+package main
+
+import (
+	"fmt"
+	"mem"
+	"os"
+	"strings"
+	"syscall"
+)
+
+func release(view []byte) {
+	if err := syscall.Munmap(view); err != nil {
+		panic(err.Message)
+	}
+}
+
+func closeIfOpen(f *os.File) {
+	if f.Fd() != ^uintptr(0) {
+		if err := f.Close(); err != nil {
+			panic(err.Message)
+		}
+	}
+}
+
+func run(a mem.Allocator) cant {
+	n := int(mem.PageSize())
+	f := try os.CreateTemp("", "pixels-", a)
+	defer strings.Free(f.Name(), a)
+	defer closeIfOpen(&f)
+	try os.Remove(f.Name())
+	try f.Truncate(int64(n * 2))
+	fd := int(f.Fd())
+	const rw = syscall.PROT_READ | syscall.PROT_WRITE
+	x := try syscall.Mmap(fd, int64(n), n, rw, syscall.MAP_SHARED, a)
+	defer release(x)
+	y := try syscall.Mmap(fd, int64(n), n, syscall.PROT_READ, syscall.MAP_SHARED, a)
+	defer release(y)
+	z := try syscall.Mmap(fd, int64(n), n, rw, syscall.MAP_PRIVATE, a)
+	defer release(z)
+	try f.Close()
+	x[0] = 77
+	z[0] = 12
+	x[n-1] = 99
+	fmt.Println("shared", y[0], y[n-1], "private", z[0])
+	if err := syscall.Munmap(x[1:]); err == nil || !err.HasRoute(syscall.Munmap.InvalidMapping) {
+		panic("partial unmap")
+	}
+	x[0] = 42
+	fmt.Println("after rejection", y[0], z[0])
+}
+
+func main() {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	if err := run(tr); err != nil {
+		panic(err.Message)
+	}
+	fmt.Println("live blocks", tr.Live(), "double frees", tr.DoubleFrees())
+}

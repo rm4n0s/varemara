@@ -1,0 +1,119 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/syscall/syscall_unix.go,
+// src/syscall/syscall_linux.go and src/syscall/syscall_bsd.go.
+
+// Package syscall provides selected Unix services for native hosts.
+//
+//vare:hosted
+//vare:build unix
+package syscall
+
+import (
+	"mem"
+	"runtime"
+	"sync"
+	"unsafe"
+)
+
+// Page protections and mapping modes. Choose exactly one of MAP_PRIVATE
+// (copy on write) and MAP_SHARED (writes visible to other shared views).
+const (
+	PROT_NONE   = runtime.PROT_NONE
+	PROT_READ   = runtime.PROT_READ
+	PROT_WRITE  = runtime.PROT_WRITE
+	MAP_SHARED  = runtime.MAP_SHARED
+	MAP_PRIVATE = runtime.MAP_PRIVATE
+	MAP_ANON    = runtime.MAP_ANON
+)
+
+// Keep the base and exact length as Go does. Use one intrusive record per
+// mapping so allocation can fail before the system call, and no table
+// capacity survives the last unmap.
+type mapping struct {
+	next   *mapping
+	base   unsafe.Pointer
+	length int
+	a      mem.Allocator
+}
+
+type mmapper struct {
+	mu   sync.Mutex
+	head *mapping
+}
+
+var mappings mmapper
+
+// Mmap borrows fd and returns a region that survives closing it. The offset
+// must be nonnegative and page aligned. Set MAP_ANON with fd -1 and offset
+// zero for anonymous pages. Keep the underlying file large enough for each
+// access. Only access bytes permitted by prot.
+//
+// Allocates: one registration in a. Keep a alive until Munmap releases the
+// complete original slice. Never free the bytes through an allocator.
+func Mmap(fd int, offset int64, length, prot, flags int, a mem.Allocator = context.allocator) []byte cant InvalidRange, InvalidMode, NoMemory, MapFailed grows Mapped {
+	if length <= 0 || offset < 0 || offset > (1<<63)-1-int64(length) || offset%int64(mem.PageSize()) != 0 || fd != int(int32(fd)) {
+		fail InvalidRange("mmap: invalid range or descriptor")
+	}
+	mode := flags &^ MAP_ANON
+	if mode != MAP_PRIVATE && mode != MAP_SHARED || prot&^(PROT_READ|PROT_WRITE) != 0 ||
+		flags&MAP_ANON != 0 && (fd != -1 || offset != 0) {
+		fail InvalidMode("mmap: invalid flags or protection")
+	}
+	rec, ok := new(mapping, a)
+	if !ok {
+		fail NoMemory("mmap: no memory for registration")
+	}
+	p, errno := runtime.MapFile(fd, offset, uintptr(length), prot, flags)
+	if errno != 0 {
+		free(rec, a)
+		fail MapFailed("mmap: system call failed", errno: errno)
+	}
+	rec.base, rec.length, rec.a = p, length, a
+	mappings.mu.Lock()
+	rec.next = mappings.head
+	mappings.head = rec
+	mappings.mu.Unlock()
+	type slice struct {
+		data     unsafe.Pointer
+		len, cap int
+	}
+	view := slice{p, length, length}
+	grow Mapped(bytes: length)
+	return *(*[]byte)(unsafe.Pointer(&view))
+}
+
+// Munmap releases a complete mapping. Stop using every borrowed view before
+// calling it. Failure leaves an existing mapping registered for a retry.
+func Munmap(data []byte) cant InvalidMapping grows Unmapped {
+	if len(data) == 0 || len(data) != cap(data) || !(try mappings.release(data, runtime.UnmapFile)) {
+		fail InvalidMapping("munmap: expected a complete live mapping")
+	}
+	grow Unmapped(bytes: len(data))
+}
+
+// A failed unmap must preserve the record. Do not call an allocator while
+// holding the registration lock.
+func (m *mmapper) release(data []byte, unmap func(unsafe.Pointer, uintptr) int) bool cant UnmapFailed {
+	base := unsafe.Pointer(&data[0])
+	m.mu.Lock()
+	link := &m.head
+	for *link != nil {
+		r := *link
+		if r.base == base && r.length == len(data) {
+			if errno := unmap(base, uintptr(r.length)); errno != 0 {
+				m.mu.Unlock()
+				fail UnmapFailed("munmap: system call failed", errno: errno)
+			}
+			*link = r.next
+			m.mu.Unlock()
+			free(r, r.a)
+			return true
+		}
+		link = &r.next
+	}
+	m.mu.Unlock()
+	return false
+}

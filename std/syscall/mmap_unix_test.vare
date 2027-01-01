@@ -1,0 +1,58 @@
+// Copyright 2014 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/syscall/mmap_unix_test.go.
+
+//vare:build unix
+package syscall
+
+import (
+	"mem"
+	"testing"
+)
+
+// covers: VL-0170 VR-3531
+func TestMmap(t *testing.T) {
+	b, err := Mmap(-1, 0, int(mem.PageSize()), PROT_NONE, MAP_ANON|MAP_PRIVATE)
+	if err != nil {
+		t.Fatalf("Mmap: %v", err)
+	}
+	if err := Munmap(b); err != nil {
+		t.Fatalf("Munmap: %v", err)
+	}
+}
+
+func TestMappingLimits(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	n := int(mem.PageSize())
+	const flags = MAP_PRIVATE | MAP_ANON
+	for _, tt := range []struct {
+		offset int64
+		size   int
+	}{
+		{0, 0}, {0, -1}, {-1, n}, {1, n}, {1 << 62, 1 << 62},
+	} {
+		if _, err := Mmap(-1, tt.offset, tt.size, PROT_READ, flags, tr); err == nil || !err.HasRoute(Mmap.InvalidRange) {
+			t.Fatalf("invalid range: %v", err)
+		}
+	}
+	for _, f := range []int{0, MAP_SHARED | MAP_PRIVATE, flags | 0x40000000} {
+		if _, err := Mmap(-1, 0, n, PROT_READ, f, tr); err == nil || !err.HasRoute(Mmap.InvalidMode) {
+			t.Fatalf("invalid mode: %v", err)
+		}
+	}
+	if _, err := Mmap(-1, 0, n, -1, flags, tr); err == nil || !err.HasRoute(Mmap.InvalidMode) {
+		t.Fatalf("invalid protection: %v", err)
+	}
+	if _, err := Mmap(-1, 0, n, PROT_READ, flags, nil); err == nil || !err.HasRoute(Mmap.NoMemory) {
+		t.Fatalf("metadata: %v", err)
+	}
+	if _, err := Mmap(-1, 0, n, PROT_READ, MAP_SHARED, tr); err == nil || !err.HasRoute(Mmap.MapFailed) {
+		t.Fatalf("invalid descriptor: %v", err)
+	}
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Fatal("leaked mapping record")
+	}
+}

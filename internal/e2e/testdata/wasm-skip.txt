@@ -78,6 +78,7 @@ testing/fstest TestSymlink: WASI refuses a symbolic link to an absolute path
 testing/fuzzhost TestCorpusFilesOthers: WASI has no permissions
 text/template TestParallelExecute TestReplacingATemplateWhileThreadsRunIt: they start threads
 text/template TestRoutesOfEveryMistake: the limit of the depth is another there, and so is the route of the error
+syscall: Unix calls only
 thread: it starts threads
 time TestMemory TestHasMonotonicClock TestAfterFunc TestTickerStress TestTickerConcurrentStress TestAfterFuncStarvation TestAfter TestAfterTick TestAfterStop TestAfterQueuing TestTimerStopStress TestSleepZeroDeadlock TestReset TestOverflowPeriodRuntimeTimer TestZeroTimer TestTimerModifiedEarlier TestAdjustTimers TestStopResult TestResetResult TestMultiWakeupTicker TestMultiWakeupTimer TestStTimerStop TestStTimerReset TestStAfterFuncStop TestStAfterFuncReset TestOverflowSleep TestLocationRace TestTicker TestTeardown TestTick TestChan TestAfterTimes TestTickTimes TestConcurrentTimerReset TestConcurrentTimerResetStop TestSleepAndTimersGrowNothing TestAfterFuncTree: they start threads
 time TestGoString TestTimeJSON: a table of the test is made before the local time zone is set there

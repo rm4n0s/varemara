@@ -1,4 +1,5 @@
 # What is not tested as a program for Windows under Wine (SPEC §23.5), a line for a package of
 # the library, or for tests of one, with the reason. internal/e2e/wasmlib_test.go reads it.
 runtime/pprof TestWalkReachesTheStart TestCallersInOrder TestStartStopWrites TestAlreadyInUse TestNoMemory TestNotAvailable TestWriterFails TestThreads TestWideFrames TestProfileContent TestLostSamples TestStopStopsTheTimer: the CPU profile needs the signal of a clock, and Windows has no signals
+syscall: Unix calls only
 vare/load TestLoadModules: it starts the compiler, here a program of Linux, to which Wine gives no pipe

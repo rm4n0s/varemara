@@ -120,8 +120,14 @@ const (
 // private memory that is no file, for mmap.
 const (
 	scPageSize  = 29
-	protRW      = 1 | 2
-	mapPrivAnon = 0x2 | 0x1000
+	PROT_NONE   = 0
+	PROT_READ   = 1
+	PROT_WRITE  = 2
+	MAP_SHARED  = 1
+	MAP_PRIVATE = 2
+	MAP_ANON    = 0x1000
+	protRW      = PROT_READ | PROT_WRITE
+	mapPrivAnon = MAP_PRIVATE | MAP_ANON
 )
 
 // The clocks of clock_gettime. The one that only goes forward goes on while the
