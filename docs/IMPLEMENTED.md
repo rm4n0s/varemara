@@ -8489,3 +8489,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks** All 13 quick checks passed on Apple silicon. The affected matrix passed and the independent validator is still running.
 - **Proof** None required.
 - **Deviations and follow-ups** The checked C tests exhausted their memory budget in a separate run. Preserve those logs and address memory use before further qualification.
+
+## M71 fix. Bound memory use when checking generated C projects
+
+- **Date** 2027-01-01
+- **Branch** fix/m71-strict-memory
+- **Summary** Build the shared declaration index first, copying names out of the expanded sources. Visit one expanded translation unit at a time for strict and checked C. Plain files retain the complete file set for cross-file checks.
+- **Main files** internal/testutil/strictproject.go, strictproject_test.go, strictc.go, strictflow.go and internal/e2e/strictc_test.go.
+- **Tests** TestVisitC first failed with two expanded units retained. It now compares the tokens with ReadC, checks repeated includes and references to a later definition, and exercises both project and plain inputs. Added read failure and route checks. No ported cases.
+- **Checks** All 12 quick checks passed on Apple silicon. The Linux test utility suite and focused strict and checked C regressions passed under the race detector. The affected plan expanded to 1,006 checks, so only focused tests ran.
+- **Proof** None required.
+- **Deviations and follow-ups** The owner stopped full qualification and the concurrent HTTP and recording replay before completion. The peak observed during the interrupted replay was about 3 GiB. The completed peak and the full qualification result remain unknown.

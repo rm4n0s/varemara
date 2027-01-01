@@ -272,7 +272,7 @@ func onCode(tokens []CToken, check func(code []CToken) []Finding) []Finding {
 // codeOf returns the tokens of a file that are neither a comment nor a line of
 // the preprocessor.
 func codeOf(tokens []CToken) []CToken {
-	var code []CToken
+	code := make([]CToken, 0, len(tokens))
 	for _, t := range tokens {
 		if t.Kind != CComment && t.Kind != CDirective {
 			code = append(code, t)

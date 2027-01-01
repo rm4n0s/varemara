@@ -330,7 +330,7 @@ type CFile struct {
 // in it, and with the tags of TokenizeC.
 func ReadC(dir string) ([]CFile, error) {
 	if list, err := os.ReadFile(filepath.Join(dir, "support/strict.list")); err == nil {
-		return readStrictUnits(dir, string(list))
+		return readStrictUnits(dir, string(list), nil)
 	} else if !os.IsNotExist(err) {
 		return nil, errors.NewErr(TagCReadFailed, err).SetMetadata("dir", dir)
 	}
