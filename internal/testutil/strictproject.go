@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 
 	"github.com/rm4n0s/errors"
@@ -23,7 +24,7 @@ const tagStrictInventory = "StrictInventory"
 // readStrictUnits follows only literal includes in the generated file
 // list. Strip a guard only if it matches the path and has no replacement
 // text. Every other directive remains visible to SC-8. Never invoke cpp.
-func readStrictUnits(dir, list string) ([]CFile, error) {
+func readStrictUnits(dir, list string, visit func([]CFile, int)) ([]CFile, error) {
 	sources := map[string]string{}
 	var units []string
 	root := os.DirFS(dir)
@@ -57,8 +58,7 @@ func readStrictUnits(dir, list string) ([]CFile, error) {
 		return nil, errors.New(tagStrictInventory, "empty strict C source list")
 	}
 	table := &strictIndex{map[string]bool{}, map[string]bool{}, map[string]string{}}
-	var files []CFile
-	for _, unit := range units {
+	expand := func(unit string) []byte {
 		var out strings.Builder
 		seen := map[string]bool{}
 		var emit func(string)
@@ -78,24 +78,72 @@ func readStrictUnits(dir, list string) ([]CFile, error) {
 			}
 		}
 		emit(unit)
-		tokens, err := TokenizeC(unit, []byte(out.String()))
+		return []byte(out.String())
+	}
+	// A name sliced out of a token would keep the entire expanded source
+	// alive. Keep one independent copy of each name in the shared index.
+	names := make(map[string]string)
+	var files []CFile
+	for _, unit := range units {
+		tokens, err := TokenizeC(unit, expand(unit))
 		if err != nil {
 			return nil, err
 		}
 		file := CFile{Name: unit, Tokens: tokens, project: table}
 		decls, defined := declarations(file)
 		for _, d := range decls {
-			if defined[d.name] {
-				table.defined[d.name] = true
-			} else {
-				table.imported[d.name] = true
+			name, ok := names[d.name]
+			if !ok {
+				name = strings.Clone(d.name)
+				names[name] = name
 			}
-			key := d.name[:min(len(d.name), significantC)]
-			if prior := table.leading[key]; prior == "" || d.name < prior {
-				table.leading[key] = d.name
+			if defined[name] {
+				table.defined[name] = true
+			} else {
+				table.imported[name] = true
+			}
+			key := name[:min(len(name), significantC)]
+			if prior := table.leading[key]; prior == "" || name < prior {
+				table.leading[key] = name
 			}
 		}
-		files = append(files, file)
+		if visit == nil {
+			files = append(files, file)
+		}
+	}
+	// Only the index must span the project. Recreate one translation unit
+	// at a time from the same sources once all definitions are known.
+	if visit != nil {
+		for _, unit := range units {
+			tokens, err := TokenizeC(unit, expand(unit))
+			if err != nil {
+				return nil, err
+			}
+			visit([]CFile{{Name: unit, Tokens: tokens, project: table}}, 0)
+		}
 	}
 	return files, nil
+}
+
+// VisitC calls visit for each C translation unit with the files needed
+// to check it and its index in that slice. Projects share a declaration
+// index and retain only the current expanded unit. Plain files need the
+// complete slice because they have no such index.
+func VisitC(dir string, visit func([]CFile, int)) error {
+	list, err := os.ReadFile(filepath.Join(dir, "support/strict.list"))
+	if err == nil {
+		_, err = readStrictUnits(dir, string(list), visit)
+		return err
+	}
+	if !os.IsNotExist(err) {
+		return errors.NewErr(TagCReadFailed, err).SetMetadata("dir", dir)
+	}
+	files, err := ReadC(dir)
+	if err != nil {
+		return err
+	}
+	for i := range files {
+		visit(files, i)
+	}
+	return nil
 }

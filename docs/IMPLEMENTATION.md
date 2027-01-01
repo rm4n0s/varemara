@@ -4,7 +4,7 @@ This file breaks the milestones of `docs/SPEC.md` §18 into small steps. Each st
 
 **The order is the order of this file, not of the numbers.** After M25 work through M53, M26, M37 to M41, M54 and M55, M42, M56 to M59, M43, M60 to M64, M44 and M45, M27 to M36, M46 to M49, M65, M50 to M52 and M66 to M71 (SPEC O41, O51, O52, O53, O54, O56–O58, P72–P77). A step and a milestone kept the number that it had. The Milestone overview has the order and why.
 
-**After M71 (SPEC O60, O61).** Step 72.1 is eligible immediately, including while v0.23.0 validation is running. Develop M72 and M73 first, then M74 through M76. Apply rules 1 and 14 within each release cycle. M71 completes the v0.23.0 scope. Keep later work in a separate worktree so the candidate and its evidence stay unchanged.
+**After M71 (SPEC O60, O61).** The owner cancelled v0.23.0 qualification. Do not retry or resume it. Complete M72–M73 and integrate the v0.24.0 alpha, then complete M74–M76 and integrate the v0.25.0 alpha. Use quick checks, focused tests and step proofs throughout. Only then qualify the stable v0.25.0 candidate with a fresh full release run under rule 14.
 
 **Who this is for**: coding agents (and humans) implementing Varemara. You don't need to read the whole file; you need the Rules below and the one step you're doing.
 
@@ -69,7 +69,7 @@ This file breaks the milestones of `docs/SPEC.md` §18 into small steps. Each st
     - **Integrate the alpha.** Once the milestone is developed and its required quick and focused checks pass, verify the checked tree matches the published tip and includes the current remote `main`. Reconcile divergence on a branch and repeat affected checks before integration. Fast-forward local `main` with `git merge --ff-only <verified tip>`. Never commit directly on `main`.
     - **Tag and verify.** Annotate each `step-<id>` on its own step commit and the alpha version on the milestone tip including fixes. State that full validation is pending. A step is finished when its tagged commit is on local `main`. Push `main` and only the new tags with explicit refs. Verify the branch and peeled tag commits with `git ls-remote origin`. Stop on conflicts and report them. Never move or delete tags. Keep remote branches. Continue from integrated `main` unless the owner instructed a stop.
     - **Recover failures.** Preserve evidence. Use `-failed` then `-resume` only for an eligible plan on the same inputs. Add a failing regression test for a defect, commit a separate `M<id> fix: <imperative summary>` and publish the fix branch after its step checks. Repeat invalidated checks. An interrupted or failed required check cannot count as a pass.
-    - **Qualify the stable candidate.** Only after every planned milestone is developed and subject to owner instructions, prepare the unsuffixed version on a branch and verify its published tip. Run a fresh `go run ./cmd/varemara dev validate -release` on that clean commit and complete the remaining deferred checks and proofs. Verify all shards and report omissions. Only after success may that exact commit be fast-forwarded into `main` and tagged with the plain annotated version. Never retroactively promote earlier alphas.
+    - **Qualify the stable candidate.** Only after every planned milestone is developed and subject to owner instructions, prepare the unsuffixed version on a branch and verify its published tip. Account for the full release plan on that clean commit. Run `go run ./cmd/varemara dev validate -release -fresh` unless the change qualifies under [Qualifying a library change](VALIDATION.md#qualifying-a-library-change). For an isolated standard library change, rebuild and smoke-test the final candidate, rerun affected checks and reuse only independently verified, unchanged results. Run the full suite fresh for changes to the runtime, allocators, compiler or shared infrastructure, or when the impact cannot be bounded. Complete deferred checks and proofs, verify every shard and report reuse and omissions. Only after success may that exact commit be fast-forwarded into `main` and tagged with the plain annotated version. Never retroactively promote earlier alphas.
     - **Distribute binaries only after the repository becomes public.** While private, publish source tags only. Once public, attach compiler executables and checksums to GitHub Releases for new product versions following [the asset procedure](VALIDATION.md#github-release-assets). Mark alphas as pre-releases. Never commit binaries or change repository visibility.
 15. **Report to the user.** Give the step id, a two-line summary, the check results, the proof file paths, and the commit hash. Report branch publication, checks, integration, tags and binary availability separately. Unless the owner has instructed a stop, start the next step (CLAUDE.md, "Working through the steps").
 
@@ -219,12 +219,12 @@ The **Release** column records historical versions and planned bases (SPEC O25 a
 | M68 | Independent C projects | 68.1–68.4 | v0.20.0 |
 | M69 | Fast C builds | 69.1–69.5 | v0.21.0 |
 | M70 | Fast release programs | 70.1–70.4 | v0.22.0 |
-| M71 | Checked C projects | 71.1–71.5 | v0.23.0 |
+| M71 | Checked C projects | 71.1–71.5 | v0.23.0 alpha only |
 | M72 | Asynchronous TCP I/O (§17.6) | 72.1–72.9 | included in M73 |
-| M73 | Asynchronous HTTP (§17.7) | 73.1–73.6 | v0.24.0 proposed base |
+| M73 | Asynchronous HTTP (§17.7) | 73.1–73.6 | v0.24.0 alpha only |
 | M74 | Native services for GUI libraries (§17.8) | 74.1–74.6 | included in M76 |
 | M75 | Assets, text and images (§17.9) | 75.1–75.12 | included in M76 |
-| M76 | Host interfaces and integration (§17.10) | 76.1–76.4 | v0.25.0 proposed base |
+| M76 | Host interfaces and integration (§17.10) | 76.1–76.4 | v0.25.0 |
 
 ---
 
@@ -4987,9 +4987,9 @@ Start after step 52.5. M66 and M67 are internal milestones included in M68. Work
 
 ## M72: Asynchronous TCP I/O
 
-**Starting branch (O60).** Branch 72.1 from the published plan on `feat/async-http-plan` if it is still ahead of the integrated history. Otherwise use the integrated plan. Development can proceed during qualification. Use one validation controller across worktrees and run focused tests independently. Before integration reconcile any intervening changes on `main`, check requirement and question numbers, and repeat affected checks under rule 14.
+**Starting branch (O60).** Branch 72.1 from the published plan on `feat/async-http-plan` if it is still ahead of the integrated history. Otherwise use the integrated plan. Use one validation controller across worktrees and run focused tests independently. Before integration reconcile any intervening changes on `main`, check requirement and question numbers, and repeat affected checks under rule 14.
 
-**Throughout M72 and M73.** Follow rules 9–14 and the library conventions above. Read SPEC §§8.4, 9.6, 10, 11, 12, 16.6, 17, 22.2, 23 and 28 and questions 2520–2522. Run focused tests on both backends, include `tsan` for threaded fixtures and exercise allocator failures and cleanup. Keep the standard library inventory, `PORT.md`, notices, route tests, outcome tests and embedded file list current as each package lands. Mark passing tests with `// covers:` and retire only the corresponding backend rows from `open.tsv`. Record unavailable targets and defer full validation under rule 14.
+**Throughout M72 and M73.** Follow rules 9–14 and the library conventions above. Read SPEC §§8.4, 9.6, 10, 11, 12, 16.6, 17, 22.2, 23 and 28 and questions 2521–2523. Run focused tests on both backends, include `tsan` for threaded fixtures and exercise allocator failures and cleanup. Keep the standard library inventory, `PORT.md`, notices, route tests, outcome tests and embedded file list current as each package lands. Mark passing tests with `// covers:` and retire only the corresponding backend rows from `open.tsv`. Record unavailable targets and defer full validation under rule 14.
 
 ### 72.1 Separate socket attempts from waiting
 
@@ -5153,7 +5153,7 @@ Start after step 52.5. M66 and M67 are internal milestones included in M68. Work
 
 **Files** `examples/http/`, `README.md`, `docs/{GUIDE,AI_GUIDE,BENCHMARKS,RELEASES}.md`, `std/README.md` and package documentation.
 
-**Tasks** Show the same health, parameter and echo routes with the default server and with `Async`. Show a fallible handler and centralized error policy. Explain worker sizing, backpressure, inline limits and platform support. Compare like workloads before changing any default. Follow rule 14 for the proposed 0.24.0 base.
+**Tasks** Show the same health, parameter and echo routes with the default server and with `Async`. Show a fallible handler and centralized error policy. Explain worker sizing, backpressure, inline limits and platform support. Compare like workloads before changing any default. Follow rule 14 for the 0.24.0 alpha. Defer full qualification until after M76.
 
 **Tests** Compile and run the documented examples on both backends. Compare short requests, idle keep-alives, slow readers and blocking handlers. Record thread counts, throughput, latency distribution, peak memory and allocations with recording on and off. Check correctness under overload independently of speed.
 
@@ -5163,7 +5163,7 @@ Start after step 52.5. M66 and M67 are internal milestones included in M68. Work
 
 ## M74: Native services for GUI libraries
 
-**Prerequisites (O61).** Finish 73.6 first. Review SPEC §§11–14, 16.6, 17.1–5, 17.8–10, 21, 22.2, 23 and 28 and questions 2523–2525. Glutter is a consumer of these services. The steps below add reusable libraries and small test programs. Window protocols, bindings for graphics APIs and the toolkit itself belong to the consumer.
+**Prerequisites (O61).** Finish 73.6 first. Review SPEC §§11–14, 16.6, 17.1–5, 17.8–10, 21, 22.2, 23 and 28 and questions 2524–2526. Glutter is a consumer of these services. The steps below add reusable libraries and small test programs. Window protocols, bindings for graphics APIs and the toolkit itself belong to the consumer.
 
 **Throughout M74–M76.** Follow rules 9–14 and the library conventions. Use [Glutter's dependency list](https://github.com/rm4n0s/glutter/blob/e3dca0ac84141962be314800bee554285dd0ab0b/go.mod) to identify upstream versions. For Go ports use `reference/go/src` and `portcheck`. For external ports pin the corresponding source and tests under `reference/`, record revision and licence and compare the selected API and fixtures with that revision. Keep these references out of the compiler's dependencies. Apply O28 and O29 with each port, including generated tables and test assets. Update `std/README.md`, the affected `PORT.md` files, the embedded list and the corresponding VL rules as files land.
 
@@ -5427,7 +5427,7 @@ Start after step 52.5. M66 and M67 are internal milestones included in M68. Work
 
 **Files** A small consumer under `examples/`, automated integration fixtures, `std/README.md`, `docs/{GUIDE,AI_GUIDE,RELEASES}.md`.
 
-**Tasks** Build a headless counter fixture with a persistent count and a temporary frame arena. Load an embedded icon, apply one synthetic activation, order a mixed-direction label, advance fixed-point positions and scale the icon into an offscreen image. Copy or retain any frame data still in use. Reuse the native and browser event fixtures to drive the same update. Publish the target and feature matrix, ownership rules and known gaps. Apply rule 14 to the proposed 0.25.0 base.
+**Tasks** Build a headless counter fixture with a persistent count and a temporary frame arena. Load an embedded icon, apply one synthetic activation, order a mixed-direction label, advance fixed-point positions and scale the icon into an offscreen image. Copy or retain any frame data still in use. Reuse the native and browser event fixtures to drive the same update. Publish the target and feature matrix, ownership rules and known gaps. Integrate the 0.25.0 alpha under rule 14 before preparing the stable candidate for fresh qualification.
 
 **Tests** Assert the count changes once, compare run boundaries, coordinates and pixels, and reject events for a disposed counter. Repeat with a delayed consumer and check outstanding allocations, mappings, descriptors, registrations and host handles after teardown. Run the portable fixture on both backends and the browser fixture through C. Keep Glutter, a display server and a GPU out of the headless test dependencies.
 

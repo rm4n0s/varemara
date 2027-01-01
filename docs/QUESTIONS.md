@@ -9358,25 +9358,31 @@ Use an unsigned simulator build of a temporary project with its own bundle ident
 
 **If changed** Check counted reads, additions after removal, repeated rewinds and attributes-only handles with both backends.
 
-## 2520. How should the async plan fit the release sequence? (2027-01-01, before step 72.1)
+## 2520. How can an isolated library change retain evidence from an earlier commit? (2027-01-01, rule 14)
 
-**Owner update, 2027-01-01 (O60)** The owner removed the release prerequisite. Step 72.1 may start during v0.23.0 validation. Keep the candidate and its evidence unchanged by developing in a separate worktree. Propose 0.24.0 as the next product base and ship M72 with M73. The HTTP server is the first substantial consumer of the loop and can exercise the API before a product release.
+**Chosen meanwhile** The owner requested selective qualification. Keep the final release plan as the checklist. Compare each proposed reuse with its original execution, including transitive inputs and log digests. Record the review separately because the runner binds each release report to one commit. Rebuild and smoke-test the final candidate and repeat affected checks. Use a fresh full run when the scope is uncertain.
 
-**If changed** Update the two milestone tables and release steps together. Preserve the separation of candidate validation and feature development.
+**If changed** An automated review would need to demonstrate the same input coverage and provenance before replacing this procedure.
 
-## 2521. What can callers rely on across operating systems? (2027-01-01, steps 72.1–72.9)
+## 2521. How should the async plan fit the release sequence? (2027-01-01, before step 72.1)
+
+**Owner update, 2027-01-01 (O60)** The owner cancelled v0.23.0 qualification. Leave that run closed. Publish the async work (M72–M73) as a v0.24.0 alpha and the GUI prerequisites (M74–M76) as a v0.25.0 alpha. After integrating the latter, run fresh full qualification on the v0.25.0 stable candidate covering all accumulated changes.
+
+**If changed** Update the two milestone tables and release steps together. Keep the earlier alpha tags and validation records intact.
+
+## 2522. What can callers rely on across operating systems? (2027-01-01, steps 72.1–72.9)
 
 **Chosen meanwhile** Start with TCP, an explicitly driven loop and one terminal result per accepted operation. Readiness alone says nothing about bytes transferred. A single completion contract lets both kinds of system interface share the same ownership, cancellation and route tests. Keep a polling reference and measure the Linux choices. Leave DNS and regular files for separate designs because their blocking calls can occupy a loop thread.
 
 **If changed** Revisit submission, partial transfers, cancellation and buffer lifetimes in §17.6 and the shared tests before adding another kind of operation.
 
-## 2522. How much HTTP behaviour should the first async server cover? (2027-01-01, steps 73.1–73.6)
+## 2523. How much HTTP behaviour should the first async server cover? (2027-01-01, steps 73.1–73.6)
 
 **Chosen meanwhile** Begin with plain TCP HTTP/1.1. Preserve the existing default, add fallible handlers in both modes and run ordinary async handlers on a separate bounded set of workers. Default to one loop and as many handler threads as loops. Make inline execution explicit because blocking on a loop delays every connection it owns. The proposed 1 MiB inline default bounds a fully buffered request even when the caller sets no limit. TLS, HTTP/2 and streaming need their own flow control and lifetime checks. Measure buffer reuse without imposing an allocation contract on handlers.
 
 **If changed** Revise the protocol and handler matrix in §17.7, the overload and shutdown tests and the example configurations before widening support.
 
-## 2523. Which work follows asynchronous I/O? (2027-01-01, before step 74.1)
+## 2524. Which work follows asynchronous I/O? (2027-01-01, before step 74.1)
 
 **Owner decision (O61)** Finish asynchronous TCP and HTTP first. Then implement the standard library support needed by a GUI library.
 
@@ -9384,13 +9390,13 @@ Use an unsigned simulator build of a temporary project with its own bundle ident
 
 **If changed** Revisit the two milestone tables, package ownership, upstream licence inventory and support matrix. Keep M72–M73 first.
 
-## 2524. How should bindings call native functions and hold references? (2027-01-01, steps 74.1–74.6 and 76.1–76.3)
+## 2525. How should bindings call native functions and hold references? (2027-01-01, steps 74.1–74.6 and 76.1–76.3)
 
 **Chosen meanwhile** Use dynamic lookup on desktop with typed C adapters and the existing export convention for callbacks. This exercises the actual ABI before considering indirect-call syntax. Preserve direct linking for application hosts. Use the OS thread identity while a thread lives. Use owned registrations with generation checks where an event can outlive its recipient. Stop delivery and drain callbacks before freeing the recipient. This replaces the consumer's dependence on Go's goroutine identity, weak references and garbage collector cleanups.
 
 **If changed** A direct foreign function pointer call needs a design for type checking, each target ABI, both backends and independent validation. Recheck callback re-entry, shutdown and ownership separately from the calling convention.
 
-## 2525. Which assets and external ports belong in the library? (2027-01-01, steps 75.1–75.12)
+## 2526. Which assets and external ports belong in the library? (2027-01-01, steps 75.1–75.12)
 
 **Chosen meanwhile** Name individual package files explicitly and repeat the directive for a file system. This keeps inputs enumerable in cached builds and C exports. Start with the Unicode ordering, geometry, scaling and decoder packages used by Glutter. Match its pinned Go extension modules, record their licences with the ports and keep the Unicode data consistent with Varemara. Use the standard library's existing ownership conventions for all returned buffers.
 

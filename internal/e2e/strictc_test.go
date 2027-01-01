@@ -389,26 +389,25 @@ func strictFindings(t *testing.T, flags []string, checks map[string]strictCheck,
 	found, numbers = map[string][]string{}, map[int]bool{}
 	var mu sync.Mutex
 	programs = writeStrict(t, flags, func(t *testing.T, b strictBuild, keep string) {
-		files, err := testutil.ReadC(keep)
-		if err != nil {
-			t.Fatal(err)
-		}
 		if slices.Contains(flags, "-checked") {
 			startsWithHead(t, keep)
 		}
-		p := &strictProgram{files: files}
-		if p.library.Own, err = ownExterns(b.dir); err != nil {
+		own, err := ownExterns(b.dir)
+		if err != nil {
 			t.Fatal(err)
 		}
+		lib := testutil.Library{Own: own}
 		switch {
 		case b.module():
-			if err := addHost(p.library.Own); err != nil {
+			if err := addHost(lib.Own); err != nil {
 				t.Fatal(err)
 			}
 		case !slices.Contains(b.flags, "-target"):
-			p.library.Hosted = hosted
+			lib.Hosted = hosted
 		}
-		for i, f := range p.files {
+		err = testutil.VisitC(keep, func(files []testutil.CFile, i int) {
+			p := &strictProgram{files: files, library: lib}
+			f := files[i]
 			for rule, check := range checks {
 				excused, named := exceptions.Excused(f.Tokens, rule)
 				var list []string
@@ -422,6 +421,9 @@ func strictFindings(t *testing.T, flags []string, checks map[string]strictCheck,
 				maps.Copy(numbers, named)
 				mu.Unlock()
 			}
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
 	})
 	for _, list := range found {

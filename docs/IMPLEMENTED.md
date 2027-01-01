@@ -8467,3 +8467,58 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks** All 14 quick checks passed on Apple silicon. The 12-check affected selection is running.
 - **Proof** None required.
 - **Follow-up** Review the remaining Windows package checks and repeat qualification on the updated candidate.
+
+## Rule 14. Qualify isolated standard library changes
+
+- **Date** 2027-01-01
+- **Branch** feat/library-qualification
+- **Summary** Require the complete plan for the final candidate. Permit verified evidence from unchanged checks after isolated standard library edits. Document how to select a single job and how to review the resulting evidence.
+- **Main files** docs/IMPLEMENTATION.md, docs/VALIDATION.md, docs/SPEC.md, AGENTS.md and CLAUDE.md.
+- **Tests** Checked single-job selection against the full plan for format, std/encoding/json, 3.4-hello and native mutations. The isolated format job passed on clean dec68dbe. No ported cases.
+- **Checks** All 11 quick checks passed on Linux with no omissions. Documentation claims tests passed under the race detector. Checked the five links to the new procedure. The existing stable candidate continues its separate full run.
+- **Proof** None required.
+- **Deviations and follow-ups** See question 2520. The runner continues to reject mixed-commit reports. Create a separate evidence table for selective qualification.
+
+## M71 fix. Count alignment padding in the fixed allocator example
+
+- **Date** 2027-01-01
+- **Branch** fix/m71-fixed-alignment
+- **Summary** The example assumed that an array of bytes was aligned for Entry. Start the buffer one byte past an Entry boundary on every target, and count the exact leading padding and both typed payloads. The allocator and expected output are unchanged.
+- **Main files** testdata/run/5.5-fixed/main.vare.
+- **Tests** Four Clang variants failed on both Linux hosts. The array began at 0x40f0c9 on one host. With the new offset and old assertion the native build failed the same comparison. The corrected test passed 22 variants on each Linux host, including the native ARM64 and RISC-V builds in emulation and Windows under Wine. Three existing 32-bit WebAssembly exclusions remain. No ported cases.
+- **Checks** All 13 quick checks passed on Apple silicon. The affected matrix passed and the independent validator is still running.
+- **Proof** None required.
+- **Deviations and follow-ups** The checked C tests exhausted their memory budget in a separate run. Preserve those logs and address memory use before further qualification.
+
+## M71 fix. Bound memory use when checking generated C projects
+
+- **Date** 2027-01-01
+- **Branch** fix/m71-strict-memory
+- **Summary** Build the shared declaration index first, copying names out of the expanded sources. Visit one expanded translation unit at a time for strict and checked C. Plain files retain the complete file set for cross-file checks.
+- **Main files** internal/testutil/strictproject.go, strictproject_test.go, strictc.go, strictflow.go and internal/e2e/strictc_test.go.
+- **Tests** TestVisitC first failed with two expanded units retained. It now compares the tokens with ReadC, checks repeated includes and references to a later definition, and exercises both project and plain inputs. Added read failure and route checks. No ported cases.
+- **Checks** All 12 quick checks passed on Apple silicon. The Linux test utility suite and focused strict and checked C regressions passed under the race detector. The affected plan expanded to 1,006 checks, so only focused tests ran.
+- **Proof** None required.
+- **Deviations and follow-ups** The owner stopped full qualification and the concurrent HTTP and recording replay before completion. The peak observed during the interrupted replay was about 3 GiB. The completed peak and the full qualification result remain unknown.
+
+## M71. Prepare Varemara 0.23.0-alpha.3
+
+- **Date** 2027-01-01
+- **Branch** feat/0.23.0-alpha.3
+- **Summary** Set the compiler and validator to 0.23.0-alpha.3. Document the fixes since alpha.2 and link the prerelease downloads.
+- **Main files** cmd/varemara/run.go, cmd/varemara/run_test.go, cmd/varecheck/version.go, README.md and docs/RELEASES.md.
+- **Tests** Both version commands, compiler target reporting and version output failure passed under the race detector. No ported cases.
+- **Checks** All 13 quick checks passed on Linux with no omissions.
+- **Proof** None required.
+- **Deviations and follow-ups** The owner stopped full qualification. This experimental prerelease awaits full validation and the complete concurrent memory replay.
+
+## M71 fix. Attach archives with the annotated tag notes
+
+- **Date** 2027-01-01
+- **Branch** fix/github-release-notes
+- **Summary** The alpha.3 upload failed because the GitHub CLI rejects --notes-from-tag with --repo. Write the annotation to a file and pass it with --notes-file. The workflow can package the unchanged tag again.
+- **Main files** .github/workflows/compile.yml and scripts/scripts_test.go.
+- **Tests** TestReleaseNotesFlags reproduced the conflict before the fix and passed afterward on Linux and macOS under the race detector. Checked the draft flags with a local stand-in for the CLI and compared the notes with the annotated tag. No ported cases.
+- **Checks** The 12 Linux quick checks finished with one macOS-only skip. TestIsClang passed separately on Apple silicon.
+- **Proof** None required.
+- **Deviations and follow-ups** Full validation remains deferred. The compiler and validator are unchanged.

@@ -18,7 +18,12 @@ var blocks [64 * mem.KB]byte
 
 // boot is the example of the specification.
 func boot() int {
-	fixed := mem.NewFixed(blocks[:])
+	// Start one byte past an Entry boundary on every backend. An array
+	// of bytes need not start at an address aligned for Entry.
+	align := unsafe.Alignof(Entry{})
+	base := uintptr(unsafe.Pointer(&blocks[0]))
+	offset := (align + 1 - base%align) % align
+	fixed := mem.NewFixed(blocks[offset:])
 	context.allocator = fixed.Allocator()
 	table := make([]Entry, 128) // from blocks
 	for i := range table {
@@ -28,7 +33,11 @@ func boot() int {
 	for i := 0; i < 1000; i++ {
 		names = append(names, table[i%128].value)
 	}
-	println("boot:", fixed.Owns(unsafe.Pointer(&table[0])), fixed.Owns(unsafe.Pointer(&names[0])), fixed.Used() == 128*16+uintptr(cap(names))*8)
+	// Only the first allocation needs padding. The table ends on an
+	// int boundary and the dynamic array grows in place.
+	padding := align - 1
+	want := padding + uintptr(len(table))*unsafe.Sizeof(table[0]) + uintptr(cap(names))*unsafe.Sizeof(names[0])
+	println("boot:", fixed.Owns(unsafe.Pointer(&table[0])), fixed.Owns(unsafe.Pointer(&names[0])), fixed.Used() == want)
 	return names[999] + len(table)
 }
 

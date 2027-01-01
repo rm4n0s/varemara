@@ -125,5 +125,7 @@ jobs:
           if [[ "$RELEASE_TAG" == *-alpha.* ]]; then
             flags+=(--prerelease --latest=false)
           fi
+          notes="$RUNNER_TEMP/release-notes.md"
+          git for-each-ref --format='%(contents)' "refs/tags/$RELEASE_TAG" > "$notes"
           gh release create "$RELEASE_TAG" "$archive_dir"/*.tar.gz "$archive_dir/SHA256SUMS" \
-            --repo "$GITHUB_REPOSITORY" "${flags[@]}" --title "Varemara $RELEASE_TAG" --notes-from-tag
+            --repo "$GITHUB_REPOSITORY" "${flags[@]}" --title "Varemara $RELEASE_TAG" --notes-file "$notes"

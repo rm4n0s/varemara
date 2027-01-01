@@ -23,7 +23,7 @@ randomized campaigns, even when split across workers. Check `-status` before
 | `-quick` | Go formatting, `varemara fmt -l` for changed Varemara files, vet, lint, build, scheduler tests, changed Go packages or tests, harness checks, a check that each Go package under `cmd`, `internal` and `check` has a statement coverage floor, checks of the generated requirements list, the rules named by test programs and the open requirements list, changed fixtures and two smoke tests. The hello program uses native, GCC, Clang and GCC sanitizers. On macOS, the host smoke tests use Apple clang and the hello program also runs with sanitizers. The time package also exercises WASI when available. |
 | `-affected` | Follow Go imports including tests in reverse, run changed fixtures through their complete matrix and broaden to all fixtures when a shared input changes. Preview the selection before running it. |
 | `-milestone` | All Go packages with the race detector, the host program and package matrix including both C compilers, optimized builds and sanitizers, changed targets, changed Go and standard library coverage and sampled mutations. Shared changes select all targets. |
-| `-release` | Fresh complete race suite split into packages and matrix groups, all available targets, coverage and trace, full mutations and the other full evidence checks. Only explicit continuation can reuse a result on this exact commit. |
+| `-release` | Fresh complete race suite split into packages and matrix groups, all available targets, coverage and trace, full mutations and the other full evidence checks. The runner only resumes results on the same commit. Rule 14 allows a separate [review of library changes](#qualifying-a-library-change). |
 | `-status` | Print the last plan, completion counts, failed checks and the current log. |
 | `-failed` | Retry failed checks of the last plan first. Use `-resume` afterwards to finish pending work. |
 | `-resume` | Recalculate the previous selection and keys, reuse valid work and finish remaining checks. |
@@ -77,7 +77,7 @@ has checked the results and saved their records.
 
 Each result key includes a source digest, command, target selection, toolchain and environment.
 Each matrix group additionally depends on its own fixtures. Changes to ordinary
-sources conservatively invalidate all groups. Editing only a package's tests
+sources conservatively invalidate all groups. In development, editing only a package's tests
 leaves unrelated packages reusable. The runner never treats an old hand-written
 log, a failed check or an availability skip as evidence of executing a variant.
 On macOS, `build-linux-amd64` compares the bytes produced by the explicit
@@ -166,14 +166,61 @@ push the step tags and the annotated `vX.Y.Z-alpha.N` tag under rule 14.
 The alpha is experimental. Its release notes list the checks run and deferred.
 
 After all planned milestones are developed, subject to owner instructions,
-qualify a clean, published candidate with its final version set. Full validation
-means `go run ./cmd/varemara dev validate -release` plus any deferred checks
-and proofs it does not cover. This command runs tests and publishes nothing.
+qualify a clean, published candidate with its final version set. Use
+`go run ./cmd/varemara dev validate -release -fresh` by default. For an isolated
+standard library change, the procedure below also covers the full plan.
+Complete deferred checks and proofs in either case. Validation publishes nothing.
 The separate `varemara build -release` requests an optimized build.
 Only the exact fully validated candidate may receive a plain version tag.
 
 The one-time commands for the earlier RISC-V and Windows commits are in
 [step 65.1](IMPLEMENTATION.md#651-incremental-development-and-resumable-qualification).
+
+## Qualifying a library change
+
+Under [rule 14](IMPLEMENTATION.md#rules), a change confined to a standard
+library package and its tests can keep earlier results for unaffected checks.
+Compare the published candidate with the commit that actually produced the
+evidence. Include all intervening changes. Review accompanying records and
+version updates for their effect on builds, tests and expected output.
+
+Use a fresh full run for the first qualification without a trusted baseline,
+changes to the runtime, allocators, compiler, build or validation infrastructure,
+or when the scope of the change is uncertain. A small diff alone proves nothing.
+
+1. Save `go run ./cmd/varemara dev validate -release -plan` for the final commit
+   and inventory any additional platform checks and deferred proofs. Compare the
+   plans by check name and variant. Use `-affected -base <baseline> -plan` to
+   help find dependencies. It cannot prove that a check is unaffected.
+2. On the final commit run quick checks, build the release artifacts and smoke-test
+   each available target. Run the changed package, its regressions, coverage and
+   all direct and transitive consumers in every applicable release configuration.
+   Include tests, examples, tools, generated code and target-specific imports.
+   Rerun new, changed and previously failing checks. Repeat any check whose
+   inputs cannot be verified. If the set of consumers is unknown, run the full suite.
+3. For each proposed reuse, verify the original trusted release run or complete
+   shard, its successful result and the archived log digests. Compare source,
+   transitive dependencies, embedded data, fixtures, commands, flags, tools,
+   environment, target and configuration. For mutations include the code under
+   test, generator, test programs, thresholds and reviewed verdicts. For example,
+   a change in `std/encoding/json` invalidates any mutation run whose programs
+   depend on that package. An unchanged backend alone is insufficient.
+4. Save a table with the release evidence. Give each planned check and variant
+   one entry with the candidate commit, result, execution commit, log path and
+   digest. For reuse, link the original report and record how matching inputs were
+   established. Verify the table against the full plan and all deferred work.
+   Report every omission. Never count failures, skips, partial shards, missing
+   logs or stale results as passes. Resolve gaps before tagging.
+
+The runner keeps release records tied to a single commit. For a selective
+rerun, let `N` be the job count in the final plan and `I` the one-based position
+of a job, excluding the summary. With the same worker settings, preview
+`go run ./cmd/varemara dev validate -release -shard I/N -plan`. Confirm the
+single job name, then replace `-plan` with `-fresh` to run it. Archive the
+report and logs. Recompute positions for each plan. Use `-collect` for a
+complete matching set of shards. Never edit reports or combine different
+commits in `-collect`. For selective qualification, verify the evidence table
+separately and disclose which results came from earlier runs in the release notes.
 
 ## GitHub release assets
 
