@@ -8984,3 +8984,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 15 quick checks and seven focused counter configurations passed. Both recording-disabled runs, Clang address/undefined, README example, version tests and the automated host test passed. Corrected the proof script's missing finish and the feature table's package names after initial failures. Affected preview selected 1,086 checks. Full validation deferred to the clean 0.25.0 candidate.
 - **Proof:** [Headless hosts](implemented-proofs/76.4-hosts.txt), exit 0.
 - **Deviations and follow-ups:** Ran on Linux amd64 and Node. The separate DOM test at 76.2 used Chromium. No device, simulator, macOS or Windows counter run. No window toolkit, GPU or font engine required.
+
+## 0.25.0-alpha.2 — Check variadic syscall wrappers on each target
+
+- **Date:** 2027-01-01
+- **Branch:** fix/m74-variadic-syscall
+- **Summary:** Check every variadic runtime binding on five targets. Include the syscall number as the single fixed argument on Linux and Android. Compiler output is unchanged.
+- **Main files:** `internal/build/cfiles_test.go`, compiler and validator versions, README and release notes.
+- **Tests:** Reproduced TestVariadicLayer on 7b6c962ba. The focused variadic tests passed under the race detector. Checked the declaration against the Linux C header and tested both Linux architectures, Android arm64, macOS arm64 and iOS via the loader.
+- **Checks:** All 14 quick checks passed. Affected preview selected 1,049 checks. Full qualification on 6edc21d78 stopped at go/internal/build after eight completed checks. The new candidate requires a fresh run.
+- **Proof:** No separate proof required. Original release log 3468663f8c8a4fbb850891d0611946e5 retained.
+- **Deviations and follow-ups:** Target loading does not execute programs on those machines. Unix selection and manifest expectations remain to be corrected.

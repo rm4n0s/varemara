@@ -2,6 +2,14 @@
 
 New product milestones use `vX.Y.Z-alpha.N` tags after quick checks and focused regressions. Alphas are experimental and await full validation. Plain version tags issued under [rule 14](IMPLEMENTATION.md#rules) require full validation on the tagged commit. Earlier tags retain their original status.
 
+## 0.25.0-alpha.2
+
+**Experimental. Full qualification is pending for 0.25.0.**
+
+Check each variadic runtime declaration against its platform ABI. The Linux and Android syscall wrappers take one fixed parameter. The previous qualification test omitted it. The Unix source selection and manifest tests still need corrections.
+
+Built with Go 1.27.3. Development checks ran on Linux amd64. Other hosts have not been tested for this revision.
+
 ## 0.25.0-alpha.1
 
 **Experimental. Full qualification is pending for 0.25.0.**

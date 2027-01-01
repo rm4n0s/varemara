@@ -757,26 +757,40 @@ func TestVariadicGlue(t *testing.T) {
 func TestVariadicLayer(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "main.vare", "package main\n\nimport \"os\"\n\nfunc main() { println(len(os.Args)) }\n")
-	set, diags := source.NewSet(), &source.Diagnostics{}
-	pkgs, err := Load(dir, set, diags)
-	if err != nil || diags.Len() > 0 {
-		t.Fatal(err, diags.List())
-	}
-	want := map[string]int{"open": 2, "openat": 3, "fcntl": 2, "ioctl": 2}
-	found := map[string]int{}
-	for _, p := range pkgs {
-		if p.Path != lower.RuntimePath {
-			continue
-		}
-		scope := p.Result.Pkg.Scope()
-		for _, name := range scope.Names() {
-			if fn, ok := scope.Lookup(name).(*types.Func); ok && (fn.Variadic() > 0 || want[fn.Extern()] > 0) {
-				found[fn.Extern()] = fn.Variadic()
+	for _, target := range []string{"linux/amd64", "linux/arm64", "android/arm64", "darwin/arm64", TargetIOS} {
+		t.Run(target, func(t *testing.T) {
+			t.Parallel()
+			cfg := Config{Target: target}
+			set, diags := source.NewSet(), &source.Diagnostics{}
+			pkgs, err := cfg.Load(dir, set, diags)
+			if err != nil || diags.Len() > 0 {
+				t.Fatal(err, diags.List())
 			}
-		}
-	}
-	if !maps.Equal(found, want) {
-		t.Errorf("the parameters before each ...: %v, want %v", found, want)
+			want := map[string]int{"open": 2, "openat": 3, "fcntl": 2, "ioctl": 2}
+			// Linux and Android use long syscall(long number, ...).
+			if strings.HasPrefix(target, "linux/") || strings.HasPrefix(target, "android/") {
+				want["syscall"] = 1
+			}
+			found := map[string]int{}
+			for _, p := range pkgs {
+				if p.Path != lower.RuntimePath {
+					continue
+				}
+				scope := p.Result.Pkg.Scope()
+				for _, name := range scope.Names() {
+					if fn, ok := scope.Lookup(name).(*types.Func); ok && (fn.Variadic() > 0 || want[fn.Extern()] > 0) {
+						// Multiple wrappers may name the same C function. Check every one.
+						if n := want[fn.Extern()]; fn.Variadic() != n {
+							t.Errorf("%s calls %s with %d fixed parameters, want %d", name, fn.Extern(), fn.Variadic(), n)
+						}
+						found[fn.Extern()] = fn.Variadic()
+					}
+				}
+			}
+			if !maps.Equal(found, want) {
+				t.Errorf("the parameters before each ...: %v, want %v", found, want)
+			}
+		})
 	}
 }
 
