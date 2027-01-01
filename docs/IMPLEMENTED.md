@@ -9028,3 +9028,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 13 quick checks passed. Affected preview selected 1,031 checks. Stopped the run on 6ce25b8ae after 11 completed checks following two harness failures. The new candidate requires a fresh run.
 - **Proof:** No separate proof required. Original harness log 82e3f971288542539be5cca716e7afb6 retained.
 - **Deviations and follow-ups:** The three packages ran on Linux amd64 with Android libc. Device execution remains separate.
+
+## 0.25.0-alpha.6 — Select checked example targets by their entry points
+
+- **Date:** 2027-01-01
+- **Branch:** fix/m74-checked-host-selection
+- **Summary:** Build hosted examples on the Linux target and retain freestanding checking for kernel examples with linker scripts. The presence of run.sh no longer selects a target.
+- **Main files:** `internal/e2e/checked_test.go`, compiler and validator versions, README and release notes.
+- **Tests:** Reproduced TestCheckedFile/dynlib during qualification. Checked dynlib, counter, hello, kernel and safety under the race detector. Each built and round-tripped its lowered form.
+- **Checks:** All 13 quick checks passed. Affected preview selected 1,031 checks. Stopped the run on 6ce25b8ae after 11 completed checks following two harness failures. The new candidate requires a fresh run.
+- **Proof:** No separate proof required. Original harness log 82e3f971288542539be5cca716e7afb6 retained.
+- **Deviations and follow-ups:** The checked-build test builds the examples and validates the lowered form. It does not execute them.

@@ -25,6 +25,7 @@ import (
 func TestCheckedFile(t *testing.T) {
 	compiler := testutil.BuildLinuxCompiler(t)
 	var dirs []string
+	freestanding := map[string]bool{}
 	for _, root := range []string{runDir, examplesDir} {
 		mains, err := filepath.Glob(filepath.Join(root, "*", "*.vare"))
 		if err != nil {
@@ -32,9 +33,18 @@ func TestCheckedFile(t *testing.T) {
 		}
 		for _, main := range mains {
 			dir := filepath.Dir(main)
-			_, err := os.Stat(filepath.Join(dir, "run.sh"))
-			if !slices.Contains(dirs, dir) && testutil.NativeFor(dir) && !testutil.IsPage(dir) && (err == nil || testutil.IsProgram(t, dir)) {
+			if slices.Contains(dirs, dir) || !testutil.NativeFor(dir) || testutil.IsPage(dir) {
+				continue
+			}
+			// A hosted example may also have a script. The kernel
+			// examples declare their freestanding layout in linker.ld.
+			if testutil.IsProgram(t, dir) {
 				dirs = append(dirs, dir)
+			} else if _, err := os.Stat(filepath.Join(dir, "linker.ld")); err == nil {
+				dirs = append(dirs, dir)
+				freestanding[dir] = true
+			} else if !os.IsNotExist(err) {
+				t.Fatal(err)
 			}
 		}
 	}
@@ -42,7 +52,7 @@ func TestCheckedFile(t *testing.T) {
 		t.Run(filepath.Base(dir), func(t *testing.T) {
 			t.Parallel()
 			args := append([]string{"build", "-checked"}, testutil.LinuxFlags(t)...)
-			if _, err := os.Stat(filepath.Join(dir, "run.sh")); err == nil { // an example without an operating system
+			if freestanding[dir] {
 				args = append(args, "-target", "freestanding/amd64")
 			}
 			if flags, err := os.ReadFile(filepath.Join(dir, "flags")); err == nil {
