@@ -19,7 +19,6 @@ import (
 	"io"
 	"mem"
 	"os"
-	"runtime"
 	"strings"
 	"testing"
 	"thread"
@@ -746,63 +745,6 @@ func TestStart_twice(t *testing.T) {
 	err := cmd.Start()
 	if err == nil || err.Message != "exec: already started" {
 		t.Fatalf("Start call returned err %v", err)
-	}
-}
-
-// For issue #19314: make sure that SIGSTOP does not cause the process
-// to appear done.
-func TestWaitid(t *testing.T) {
-	if noShell() {
-		return
-	}
-	cmd := helper(pipeTest)
-	defer cmd.Free()
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-
-	// Wait for the child process to come up.
-	const msg = "O:ping\n"
-	if _, err := io.WriteString(stdin, msg); err != nil {
-		t.Fatal(err)
-	}
-	var buf [len(msg)]byte
-	if _, err := io.ReadFull(stdout, buf[:]); err != nil {
-		t.Fatal(err)
-	}
-
-	const stop, cont = runtime.SIGSTOP, runtime.SIGCONT
-	if err := cmd.Process.Signal(stop); err != nil {
-		_ = cmd.Process.Kill()
-		t.Fatal(err)
-	}
-	process := &cmd.Process
-	waiter, err := thread.Start(func() cant { _ = try process.Wait() })
-	if err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(5 * time.Millisecond)
-
-	// This call to Signal should succeed because the process still exists.
-	if err := cmd.Process.Signal(cont); err != nil {
-		t.Error(err)
-	}
-	// The process wakes up, notices that stdin is closed, and exits.
-	_ = stdin.Close()
-	if err := waiter.Join(); err != nil {
-		t.Error(err)
-	}
-	// The thread has waited for it already.
-	if err := cmd.Wait(); err == nil || !err.HasRoute(Cmd.Wait->Process.Wait.Failed) {
-		t.Errorf("Wait: %v", err)
 	}
 }
 

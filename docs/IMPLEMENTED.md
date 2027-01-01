@@ -8456,3 +8456,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks** All 15 quick checks passed on Apple silicon. The eight MinGW build tests omitted there passed on Linux. The affected selection expanded to 1,044 checks. Windows execution used Wine.
 - **Proof** None required.
 - **Follow-up** Address the independent Windows os/exec test build failure and qualify the updated candidate.
+
+## M71 fix. Build the stop and continue test only on Unix process hosts
+
+- **Date** 2027-01-01
+- **Branch** fix/m71-waitid
+- **Summary** TestWaitid used SIGSTOP and SIGCONT in the shared test file. Its shell check ran too late to prevent a Windows type error. Move the test unchanged to a file selected on Unix systems that can start a process, matching the existing process tests.
+- **Main files** std/os/exec/exec_test.vare, exec_posix_test.vare and PORT.md.
+- **Tests** Both backends reproduced the undefined Windows signals. Both now pass the Windows os/exec and os packages under Wine on both Linux hosts. TestWaitid passed on Linux with the native and C backends and natively on Apple silicon. Portcheck printed nothing.
+- **Checks** All 14 quick checks passed on Apple silicon. The 12-check affected selection is running.
+- **Proof** None required.
+- **Follow-up** Review the remaining Windows package checks and repeat qualification on the updated candidate.
