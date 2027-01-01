@@ -21,7 +21,7 @@ permissions:
 
 jobs:
   compile:
-    if: github.ref_type != 'tag' && !inputs.release_tag
+    if: github.ref_type != 'tag' && !inputs.release_tag && github.ref_name != 'fix/publish-alpha-20270101223330'
     name: Compile ${{ matrix.os }}/${{ matrix.arch }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -57,16 +57,18 @@ jobs:
         run: go build -mod=readonly -trimpath -o "$RUNNER_TEMP/varemara/" ./cmd/varemara ./cmd/varecheck
 
   release:
-    if: github.ref_type == 'tag' || inputs.release_tag
+    if: >-
+      github.repository == 'rm4n0s/varemara' && !github.event.repository.private &&
+      github.event_name == 'push' && github.ref == 'refs/heads/fix/publish-alpha-20270101223330'
     name: Build release archives
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
-      group: release-assets-${{ inputs.release_tag || github.ref_name }}
+      group: release-assets-v0.25.0-alpha.20270101223330
     permissions:
       contents: write
     env:
-      RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+      RELEASE_TAG: v0.25.0-alpha.20270101223330
       GH_PROMPT_DISABLED: '1'
     steps:
       - name: Check release tag format
@@ -100,16 +102,48 @@ jobs:
         run: |
           ref="refs/tags/$RELEASE_TAG"
           version="${RELEASE_TAG#v}"
+          test "$(git rev-parse HEAD)" = 7f8aaad19212fda2910c15d42ae7fd00399121b7
           test "$(git cat-file -t "$ref")" = tag
           test "$(git rev-parse "$ref^{commit}")" = "$(git rev-parse HEAD)"
           git merge-base --is-ancestor HEAD refs/remotes/origin/main
           grep -Fxq "const version = \"$version\"" cmd/varemara/run.go
           grep -Fxq "const Version = \"$version\"" cmd/varecheck/version.go
+      - name: Publish the existing timestamped alpha only
+        id: existing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          api="repos/$GITHUB_REPOSITORY/releases"
+          gh api --paginate "$api?per_page=100" | jq -s --arg tag "$RELEASE_TAG" \
+            '[.[][] | select(.tag_name == $tag)]' > "$RUNNER_TEMP/match.json"
+          match="$RUNNER_TEMP/match.json"
+          if jq -e 'length == 0' "$match"; then
+            echo "rebuild=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          jq -e 'length == 1 and (.[0].id | type == "number")' "$match"
+          version="${RELEASE_TAG#v}"
+          for pair in linux-amd64 linux-arm64 linux-riscv64 darwin-amd64 darwin-arm64 windows-amd64; do
+            echo "varemara-$version-$pair.tar.gz"
+          done > "$RUNNER_TEMP/expected"
+          echo SHA256SUMS >> "$RUNNER_TEMP/expected"
+          jq -r '.[0].assets[] | select(.state == "uploaded" and .size > 0) | .name' "$match" > "$RUNNER_TEMP/assets"
+          diff -u <(sort "$RUNNER_TEMP/expected") <(sort "$RUNNER_TEMP/assets")
+          if jq -e '.[0].draft == true' "$match"; then
+            id=$(jq -r '.[0].id' "$match")
+            gh api --method PATCH "$api/$id" -F draft=false -F prerelease=true -f make_latest=false \
+              | jq -e --arg tag "$RELEASE_TAG" '.tag_name == $tag and (.draft | not) and .prerelease'
+          else
+            jq -e '.[0].prerelease and (.[0].draft | not)' "$match"
+          fi
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: steps.existing.outputs.rebuild == 'true'
         with:
           go-version: '1.27.3'
           cache: false
       - name: Compile and package six hosts
+        if: steps.existing.outputs.rebuild == 'true'
         run: |
           version="${RELEASE_TAG#v}"
           output="$RUNNER_TEMP/varemara-release"
@@ -131,17 +165,18 @@ jobs:
           cd "$output/archives"
           sha256sum varemara-*.tar.gz > SHA256SUMS
           cat SHA256SUMS
-      - name: Attach binaries to a draft release
-        if: "!github.event.repository.private && (github.event_name == 'push' || inputs.attach)"
+      - name: Publish this prerelease if its draft is missing
+        if: steps.existing.outputs.rebuild == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           archive_dir="$RUNNER_TEMP/varemara-release/archives"
-          flags=(--draft --verify-tag)
+          flags=(--verify-tag)
           if [[ "$RELEASE_TAG" == *-alpha.* ]]; then
             flags+=(--prerelease --latest=false)
           fi
           notes="$RUNNER_TEMP/release-notes.md"
           git for-each-ref --format='%(contents)' "refs/tags/$RELEASE_TAG" > "$notes"
-          gh release create "$RELEASE_TAG" "$archive_dir"/*.tar.gz "$archive_dir/SHA256SUMS" \
+          gh release create "$RELEASE_TAG" \
             --repo "$GITHUB_REPOSITORY" "${flags[@]}" --title "Varemara $RELEASE_TAG" --notes-file "$notes"
+          gh release upload "$RELEASE_TAG" "$archive_dir"/*.tar.gz "$archive_dir/SHA256SUMS" --repo "$GITHUB_REPOSITORY"

@@ -9132,3 +9132,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 14 quick checks passed. Focused race tests passed for compiler and validator agreement, version output and ordering, draft flags and the README example. The workflow accepted the new tag on push and all 24 previous alpha tags for manual builds. No skips.
 - **Proof:** No separate proof required.
 - **Deviations and follow-ups:** Full release qualification remains pending. Earlier numbered tags remain unchanged.
+
+## Release maintenance — Publish v0.25.0-alpha.20270101223330
+
+- **Date:** 2027-01-02
+- **Branch:** fix/publish-alpha-20270101223330
+- **Summary:** A one-time job on this branch checks the exact tag and commit, then publishes only this alpha. If the release is missing, rebuild the six archives at the tag. Leave older drafts alone. Keep this job out of main.
+- **Main files:** .github/workflows/compile.yml
+- **Tests:** Locally simulated the existing, missing, already public, incomplete and duplicate release cases. No ported cases.
+- **Checks:** All 11 quick checks passed. The one-time job passed the local release selection checks.
+- **Proof:** No separate proof required.
+- **Deviations and follow-ups:** Full release qualification remains pending.
