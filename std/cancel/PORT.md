@@ -20,3 +20,11 @@ The package grows nothing (SPEC §17.5): a token that is done is the state of th
 ## SIMD
 
 Nothing: the package has no loop over bytes or numbers.
+
+## Loop notification
+
+A Notification links a token to the private wake descriptor of a loop.
+Watch, Detach, cancellation and source removal use the same tree lock.
+Detach returns after any signal in flight. No callback into application
+code runs under the lock. Expired distinguishes a deadline from an explicit
+cancellation. A source must still outlive every use of its token.

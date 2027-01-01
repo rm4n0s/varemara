@@ -1,0 +1,60 @@
+//vare:hosted
+package cancel
+
+import "internal/reactor"
+
+// Notification associates a token with a loop's wake descriptor. Keep
+// its address stable until Detach. The zero value is detached.
+type Notification struct {
+	token      *Token
+	signal     *reactor.Signal
+	prev, next *Notification
+}
+
+// Watch registers a detached notification. Signal an already stopped
+// token immediately, without a gap between checking and registration.
+// The source must stay live while its token is in use.
+func (n *Notification) Watch(t *Token, signal *reactor.Signal) {
+	if t == nil {
+		return
+	}
+	tree.Lock()
+	defer tree.Unlock()
+	if n.token != nil {
+		panic("cancel: notification already registered")
+	}
+	if t.now() != running {
+		signal.Wake()
+		return
+	}
+	n.token, n.signal, n.next = t, signal, t.notifications
+	if n.next != nil {
+		n.next.prev = n
+	}
+	t.notifications = n
+}
+
+// Detach waits for any in-flight signal. It is safe to call again.
+func (n *Notification) Detach() {
+	tree.Lock()
+	n.detach()
+	tree.Unlock()
+}
+
+func (n *Notification) detach() {
+	if n.token == nil {
+		return
+	}
+	if n.prev != nil {
+		n.prev.next = n.next
+	} else {
+		n.token.notifications = n.next
+	}
+	if n.next != nil {
+		n.next.prev = n.prev
+	}
+	*n = Notification{}
+}
+
+// Expired reports whether the deadline won the race with cancellation.
+func (t *Token) Expired() bool { return t.now() == exceeded }

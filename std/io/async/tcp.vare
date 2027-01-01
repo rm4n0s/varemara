@@ -155,7 +155,9 @@ func (l *Loop) Accept(h Handle) ID cant NotListener, Busy {
 	}
 	id := try l.reserve(AcceptDone, h)
 	s.read = id
-	l.accept(s)
+	if l.begin(id, s) {
+		l.accept(s)
+	}
 	return id
 }
 
@@ -194,6 +196,9 @@ func (l *Loop) Connect(network, address string) ID cant QueueFull {
 		fail err
 	}
 	s.write, s.connecting = id, true
+	if !l.begin(id, s) {
+		return id
+	}
 	if e := s.fd.Open(addr.Family(), runtime.SOCK_STREAM, 0); e != 0 {
 		l.connected(s, netfd.System, e)
 	} else {
@@ -244,7 +249,9 @@ func (l *Loop) transfer(h Handle, data []byte, k Kind) ID cant NotConnected, Bus
 	id := try l.reserve(k, h)
 	*dir = id
 	l.ops[id.key.Index()].data = data
-	l.attempt(s, dir)
+	if l.begin(id, s) {
+		l.attempt(s, dir)
+	}
 	return id
 }
 

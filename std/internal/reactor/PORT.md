@@ -17,3 +17,19 @@ The free list links slots by index. No byte or numeric kernel is involved.
 
 TestSlots fills two tables, crosses their keys, frees a slot twice and
 checks that the replacement survives a stale release.
+
+## Outcomes
+
+### Outcomes
+
+| Function | Outcome | Values |
+|---|---|---|
+
+### Grows nothing
+
+| Function | Calls | Why |
+|---|---|---|
+| `Signal.Open` | `runtime.Pipe` | creates private synchronization storage |
+| `Signal.Wake` | `runtime.FileWrite` | posts one private wake byte, coalescing further notifications |
+| `Signal.Take` | `runtime.FileRead` | acknowledges a wake without transferring application data |
+| `Signal.Close` | `runtime.FileClose` | releases the private signal descriptors |

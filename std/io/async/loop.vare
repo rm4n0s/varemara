@@ -1,5 +1,5 @@
 // Package async collects nonblocking TCP operations on a caller-owned loop.
-// One thread submits work, collects results and checks them. Wake may also
+// One thread submits work, collects results and checks them. Wake and Cancel may also
 // run on another thread. Stop all other callers before freeing the loop.
 //
 //vare:hosted
@@ -10,7 +10,8 @@ import (
 	"internal/netfd"
 	"mem"
 	"runtime"
-	"sync/atomic"
+	"sync"
+	"cancel"
 )
 
 // Config sets bounds for one loop. Zero selects the documented default.
@@ -59,6 +60,11 @@ type Completion struct {
 }
 
 type operation struct {
+	socket           *socket
+	token            *cancel.Token
+	watch            cancel.Notification
+	deadline         int64
+	prev, next       *operation
 	data             []byte
 	why              netfd.Why
 	errno            int
@@ -80,7 +86,11 @@ type Loop struct {
 	ops                   []operation
 	ready                 []ID
 	head, count, ordinary int
-	wake                  uint32
+	signal                reactor.Signal
+	mu                    sync.Mutex
+	controls              []control
+	timers                *operation
+	clock                 func() int64
 	// A driver reports progress through finish. It may return without
 	// completing anything (readiness, interruption or a wake).
 	drive func(block bool) cant
@@ -114,7 +124,7 @@ func New(config Config, a mem.Allocator = context.allocator) *Loop cant InvalidC
 	if !ok {
 		fail NoMemory("no memory for loop")
 	}
-	l.a, l.cfg, l.poll = a, config, runtime.Poll
+	l.a, l.cfg, l.poll, l.clock = a, config, runtime.Poll, runtime.Nanotime
 	handles := 2 * config.MaxConnections
 	total := config.MaxOperations + handles
 	if !l.connections.Init(handles, a) || !l.requests.Init(total, a) {
@@ -129,20 +139,34 @@ func New(config Config, a mem.Allocator = context.allocator) *Loop cant InvalidC
 		l.sockets, ok = make([]socket, handles, a)
 	}
 	if ok {
-		l.pollSet, ok = make([]runtime.PollFD, handles, a)
+		l.pollSet, ok = make([]runtime.PollFD, handles+1, a)
 	}
 	if ok {
 		l.pollIndex, ok = make([]int, handles, a)
 	}
+	if ok {
+		l.controls, ok = make([]control, total, a)
+	}
 	if !ok {
 		l.Free()
 		fail NoMemory("no memory for results")
+	}
+	if e := l.signal.Open(); e != 0 {
+		l.Free()
+		fail Unsupported("cannot create a wake pipe", errno: e)
 	}
 	return l
 }
 
 // Free discards unclaimed results and releases the loop's storage.
 func (l *Loop) Free() {
+	for i := range l.ops {
+		l.detach(&l.ops[i])
+	}
+	l.signal.Close()
+	if l.controls != nil {
+		free(l.controls, l.a)
+	}
 	for i := range l.sockets {
 		s := &l.sockets[i]
 		if s.h != (Handle{}) {
@@ -200,6 +224,7 @@ func (l *Loop) finish(id ID, conn Handle, n int, err error) bool {
 	if op.ready {
 		return false
 	}
+	l.detach(op)
 	op.ready = true
 	op.result.Conn, op.result.N = conn, n
 	if err != nil {
@@ -211,7 +236,7 @@ func (l *Loop) finish(id ID, conn Handle, n int, err error) bool {
 }
 
 // Check consumes the stored result, returning its error to the caller.
-func (c *Completion) Check() cant Consumed, EOF, Closed, Failed {
+func (c *Completion) Check() cant Consumed, EOF, Closed, Failed, Cancelled, DeadlineExceeded {
 	l := c.loop
 	if l == nil || !l.requests.Live(c.ID.key) {
 		fail Consumed("completion is no longer live")
@@ -238,6 +263,10 @@ func (c *Completion) Check() cant Consumed, EOF, Closed, Failed {
 		fail err
 	}
 	switch why {
+	case netfd.Stopped:
+		fail Cancelled("operation cancelled", written: n)
+	case netfd.Timeout:
+		fail DeadlineExceeded("operation deadline passed", written: n)
 	case netfd.EOF:
 		fail EOF("EOF")
 	case netfd.Closed:
@@ -249,9 +278,7 @@ func (c *Completion) Check() cant Consumed, EOF, Closed, Failed {
 
 // Wake interrupts Wait. Calls may coalesce and a signal before Wait is kept.
 func (l *Loop) Wake() {
-	if atomic.SwapUint32(&l.wake, 1) == 0 {
-		runtime.Wake(&l.wake)
-	}
+	l.signal.Wake()
 }
 
 func (l *Loop) collect(dst []Completion) int {
@@ -272,9 +299,8 @@ func (l *Loop) Poll(dst []Completion) int cant EmptyBatch {
 	if len(dst) == 0 {
 		fail EmptyBatch("poll needs space for a result")
 	}
-	if l.count == 0 {
-		try l.progress(false)
-	}
+	l.interrupts()
+	try l.progress(false)
 	return l.collect(dst)
 }
 
@@ -283,7 +309,18 @@ func (l *Loop) Wait(dst []Completion) int cant EmptyBatch {
 	if len(dst) == 0 {
 		fail EmptyBatch("wait needs space for a result")
 	}
-	for l.count == 0 && atomic.SwapUint32(&l.wake, 0) == 0 {
+	var collector cancel.Notification
+	if context.cancel != nil {
+		collector.Watch(context.cancel, &l.signal)
+		defer collector.Detach()
+	}
+	for {
+		try cancel.Check()
+		woke := l.interrupts()
+		try cancel.Check()
+		if l.count != 0 || woke {
+			break
+		}
 		try l.progress(true)
 	}
 	return l.collect(dst)

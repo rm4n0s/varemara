@@ -6,7 +6,7 @@ or the default empty string. WebAssembly has no TCP sockets and New
 reports Unsupported there. No DNS lookup is performed. Listen and Connect
 take numeric IPv4 or unzoned IPv6 addresses with numeric ports and a
 network of tcp, tcp4 or tcp6. LocalAddr returns the assigned address.
-The loop has no worker threads. Keep one owner for every call except Wake.
+The loop has no worker threads. Keep one owner for every call except Wake and Cancel.
 Wake can coalesce and survives a signal just before Wait. Poll never sleeps.
 Collect into a nonempty slice and call Check once on each entry before
 overwriting it. A copy of an entry shares the same right to consume it.
@@ -14,7 +14,7 @@ overwriting it. A copy of an entry shares the same right to consume it.
 ## Memory
 
 New allocates from its last argument, by default context.allocator. Keep
-that allocator alive and stop all callers of Wake before Free. Free discards
+that allocator alive and stop all callers of Wake and Cancel before Free. Free discards
 unclaimed results, including those handed to callers but still unchecked.
 Handles, IDs and completions expire with the loop.
 
@@ -30,6 +30,16 @@ allocator and lends it until close. Keep borrowed slices alive and
 untouched until completion. A read and write may proceed together with
 disjoint slices. Free closes remaining sockets before releasing storage.
 
+## Cancellation
+
+Each operation keeps the submitting token. Its source must outlive the
+operation. Cancel(id) returns true when a request to stop was posted.
+A successful transfer can still win the race. Wait for the terminal result
+before reusing the buffer. Wait observes the collecting token separately
+and leaves submissions pending if that token stops. The earlier of the
+collecting deadline and the first queued deadline bounds the system wait.
+Without a deadline, the wake pipe interrupts an indefinite wait.
+
 ## Errors and their tags
 
 New rejects out-of-range settings with InvalidConfig and reports allocation
@@ -37,7 +47,8 @@ failure with NoMemory. Poll and Wait reject an empty destination with
 EmptyBatch. Wait failures leave pending operations intact. Check propagates
 the operation error or reports Consumed for a missing or spent result.
 An invalid handle or a full queue rejects submission with InvalidHandle
-or QueueFull and creates no result. Busy rejects a second accept, read
+or QueueFull and creates no result. Check reports Cancelled or DeadlineExceeded
+for stopped operations and includes written for writes. Busy rejects a second accept, read
 or write in the same direction. InvalidBacklog, InvalidAddress, NotListener
 and NotConnected reject incompatible parameters. A system failure gives
 Failed with errno. A failed system wait gives WaitFailed. End of stream
@@ -55,8 +66,7 @@ written, including the prefix sent before close.
 
 | Function | Calls | Why |
 |---|---|---|
-| `Loop.Wake` | `runtime.Wake` | signals the owner without transferring data |
-| `New` | `runtime.Poll` | installs the wait function without doing any I/O |
+| `New` | `runtime.Poll` | installs the clock and wait function without doing any I/O |
 
 ## SIMD
 

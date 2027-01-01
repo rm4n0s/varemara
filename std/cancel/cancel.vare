@@ -66,9 +66,10 @@ type Token struct {
 
 	// The tokens below this one, and its place among those of its parent.
 	// The mutex tree guards them.
-	parent     *Token
-	children   *Token
-	next, prev *Token
+	notifications *Notification
+	parent        *Token
+	children      *Token
+	next, prev    *Token
 }
 
 // tree guards who is below whom, in every Token of the program.
@@ -148,6 +149,9 @@ func (s *Source) Cancel() {
 func (t *Token) stop() {
 	if t.now() == running && atomic.CompareAndSwapUint32(&t.state, running, cancelled) {
 		runtime.Wake(&t.state)
+		for n := t.notifications; n != nil; n = n.next {
+			n.signal.Wake()
+		}
 	}
 	for c := t.children; c != nil; c = c.next {
 		c.stop()
@@ -164,6 +168,9 @@ func (s *Source) Token() *Token { return &s.token }
 func (s *Source) Free() {
 	t := &s.token
 	tree.Lock()
+	for t.notifications != nil {
+		t.notifications.detach()
+	}
 	for c := t.children; c != nil; {
 		next := c.next
 		c.parent, c.next, c.prev = nil, nil, nil

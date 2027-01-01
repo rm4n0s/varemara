@@ -8566,3 +8566,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** Linux amd64 quick passed (16 checks). Focused native and C, Clang address/undefined and thread sanitizers, portcheck and harness inventory checks passed. Both backends passed under Wine for Windows amd64. These were Wine runs, with wineboot and explorer working-directory warnings. A direct unfiltered WASI package run reported untested host tags. The dedicated unsupported-target test and the standard WASI matrix passed. The echo program needs sockets and is excluded on WebAssembly. Affected preview selected 1,047 checks. Apple execution remains unavailable and full validation is deferred.
 - **Proof:** `docs/implemented-proofs/72.3-echo.txt` shows native and C serving the second peer while the first is idle, then serving the first and closing with zero live blocks and double frees.
 - **Deviations and follow-ups:** Question 2528 records the separate listener allowance. Step 72.4 replaces the temporary poll timeout with a wake descriptor and deadline handling.
+
+## 72.4 Wake the loop for cancellation and deadlines
+
+- **Date:** 2027-01-01
+- **Branch:** feat/step-72.4-async-cancellation
+- **Summary:** A coalesced pipe signal interrupts socket waits, including when a parent token stops or another thread posts Cancel. The owner checks the first queued deadline and the collecting call's token. Detachment synchronizes with source teardown and completion retires the cancellation ID.
+- **Main files:** `std/cancel/{cancel,notify}.vare`, `std/internal/reactor/signal.vare`, `std/io/async/{loop,cancel,cancel_test,poll,tcp}.vare`, the respective port notes and library inventory.
+- **Tests:** Six new tests with barriers, a logical clock and an injected system wait cover cancellation during a wait, expired and cancelled collectors, stale generations, earlier deadlines, late cancellation, close and notification removal. No upstream tests ported.
+- **Checks:** Linux amd64 quick passed (17 checks). Native, GCC and Clang passed on 20.1-cancel and 72.3-echo. Clang address/undefined and thread sanitizers and the WASI selections passed for cancel and io/async. WASI excludes threaded cancellation tests and checks unsupported loop creation. Both Windows amd64 builds passed under Wine with the startup working-directory warnings of 72.3. Focused portcheck and harness checks passed. The affected preview selected 1,047 checks. Other targets and full validation deferred.
+- **Proof:** none required.
+- **Deviations and follow-ups:** Question 2529 records cancellation semantics. No system operation outlives a call in the reference driver. The wait test keeps storage live across the cancellation signal and return from polling. System completion drivers must additionally drain outstanding transfers.

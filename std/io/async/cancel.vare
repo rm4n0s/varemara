@@ -1,0 +1,160 @@
+package async
+
+import (
+	"cancel"
+	"internal/netfd"
+	"time"
+)
+
+// control is the only part of an operation read from another thread.
+// The mutex protects both the ID (including its generation) and the flag.
+type control struct {
+	id   ID
+	stop bool
+}
+
+// Cancel requests cancellation of a pending operation. It may be called
+// from another thread. A successful request can race with completion.
+// The buffer still belongs to the operation until its result arrives.
+func (l *Loop) Cancel(id ID) bool {
+	i := id.key.Index()
+	if id == (ID{}) || i >= len(l.controls) {
+		return false
+	}
+	l.mu.Lock()
+	c := &l.controls[i]
+	ok := c.id == id && !c.stop
+	if ok {
+		c.stop = true
+	}
+	l.mu.Unlock()
+	if ok {
+		l.Wake()
+	}
+	return ok
+}
+
+// begin is called once the pending socket direction owns the ID.
+func (l *Loop) begin(id ID, s *socket) bool {
+	i := id.key.Index()
+	op := &l.ops[i]
+	op.socket, op.token = s, context.cancel
+	l.mu.Lock()
+	l.controls[i] = control{id: id}
+	l.mu.Unlock()
+	if op.token == nil {
+		return true
+	}
+	op.watch.Watch(op.token, &l.signal)
+	if op.token.Done() {
+		l.stop(op, op.token.Expired())
+		return false
+	}
+	if at, ok := op.token.Deadline(); ok {
+		now := l.clock()
+		left := int64(time.Until(at))
+		op.deadline = now + left
+		if left > 0 && op.deadline < now {
+			op.deadline = 1<<63 - 1
+		}
+		// Intrusive ordered queue. No timer memory is borrowed from a
+		// caller, and removal on completion is constant time.
+		next := &l.timers
+		for *next != nil && (*next).deadline <= op.deadline {
+			op.prev = *next
+			next = &(*next).next
+		}
+		op.next = *next
+		if op.next != nil {
+			op.next.prev = op
+		}
+		*next = op
+	}
+	return true
+}
+
+func (l *Loop) detach(op *operation) {
+	if op.socket == nil {
+		return
+	}
+	l.mu.Lock()
+	l.controls[op.result.ID.key.Index()] = control{}
+	l.mu.Unlock()
+	if op.token != nil {
+		op.watch.Detach()
+	}
+	if op.prev != nil {
+		op.prev.next = op.next
+	} else if l.timers == op {
+		l.timers = op.next
+	}
+	if op.next != nil {
+		op.next.prev = op.prev
+	}
+	op.prev, op.next, op.socket = nil, nil, nil
+}
+
+// The poll driver never leaves a buffer with the system between calls.
+func (l *Loop) stop(op *operation, expired bool) {
+	s, id, h := op.socket, op.result.ID, op.result.Conn
+	switch op.result.Kind {
+	case AcceptDone:
+		s.read, h = ID{}, Handle{}
+	case ConnectDone:
+		l.release(s)
+		h = Handle{}
+	case ReadDone:
+		s.read = ID{}
+	case WriteDone:
+		s.write = ID{}
+	}
+	why := netfd.Stopped
+	if expired {
+		why = netfd.Timeout
+	}
+	l.end(id, h, why, 0)
+}
+
+// interrupts handles posted requests only on a wake. Deadline expiry
+// requires inspecting just the head of the queue.
+func (l *Loop) interrupts() bool {
+	woke := l.signal.Take()
+	if woke {
+		for i := range l.ops {
+			op := &l.ops[i]
+			if op.socket == nil {
+				continue
+			}
+			l.mu.Lock()
+			stop := l.controls[i].stop
+			l.mu.Unlock()
+			if stop || op.token.Done() {
+				l.stop(op, op.token.Expired())
+			}
+		}
+	}
+	now := l.clock()
+	for l.timers != nil && l.timers.deadline <= now {
+		op := l.timers
+		l.stop(op, !op.token.Done() || op.token.Expired())
+	}
+	return woke
+}
+
+// timeout rounds up to milliseconds and uses -1 only for an unbounded wait.
+func (l *Loop) timeout() int {
+	left := int64(1<<63 - 1)
+	if l.timers != nil {
+		left = l.timers.deadline - l.clock()
+	}
+	if d, ok := cancel.Remaining(); ok {
+		left = min(left, int64(d))
+	}
+	if left == 1<<63-1 {
+		return -1
+	}
+	if left <= 0 {
+		return 0
+	}
+	return int(min((left-1)/1000000+1, 1<<31-1))
+}

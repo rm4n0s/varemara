@@ -25,17 +25,12 @@ func (l *Loop) progress(block bool) cant WaitFailed {
 			count++
 		}
 	}
-	if count == 0 {
-		if block {
-			runtime.Wait(&l.wake, 0)
-		}
-		return
-	}
+	l.pollSet[count] = runtime.PollFD{Fd: int32(l.signal.Descriptor()), Events: runtime.POLLIN}
 	ms := 0
 	if block {
-		ms = 10 // Bound Wake latency until the wake descriptor in step 72.4.
+		ms = l.timeout()
 	}
-	n, e := l.poll(l.pollSet[:count], ms)
+	n, e := l.poll(l.pollSet[:count+1], ms)
 	if e != 0 && e != runtime.EINTR {
 		fail WaitFailed("socket wait failed", errno: e)
 	}

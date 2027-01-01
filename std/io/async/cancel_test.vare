@@ -1,0 +1,255 @@
+//vare:build !wasm32
+package async
+
+import (
+	"cancel"
+	"runtime"
+	"sync"
+	"testing"
+	"thread"
+	"time"
+)
+
+func readWith(t *testing.T, l *Loop, h Handle, token *cancel.Token, buf []byte) ID {
+	context.cancel = token
+	id, err := l.Read(h, buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func waitWith(l *Loop, token *cancel.Token, dst []Completion) int cant {
+	context.cancel = token
+	return try l.Wait(dst)
+}
+
+// covers: VR-3516
+func TestCancelID(t *testing.T) {
+	l := testLoop(t)
+	defer l.Free()
+	ln, addr := listener(t, l)
+	peer := dial(t, addr)
+	defer peer.Free()
+	h := acceptPeer(t, l, ln)
+	var b [1]byte
+	id := readWith(t, l, h, nil, b[:])
+	foreign := testLoop(t)
+	defer foreign.Free()
+	if foreign.Cancel(id) || l.Cancel(ID{}) {
+		t.Fatal("foreign cancellation")
+	}
+	var start sync.WaitGroup
+	start.Add(1)
+	gate := &start
+	th, err := thread.Start(func() cant {
+		gate.Wait()
+		l.Cancel(id)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start.Done()
+	c := one(t, l, id)
+	if err := th.Join(); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Check(); err == nil || !err.HasRoute(Completion.Check.Cancelled) {
+		t.Fatalf("cancel: %v", err)
+	}
+	next := readWith(t, l, h, nil, b[:])
+	if l.Cancel(id) {
+		t.Fatal("cancelled reused slot")
+	}
+	if _, err := peer.Write([]byte{9}); err != nil {
+		t.Fatal(err)
+	}
+	c = one(t, l, next)
+	if l.Cancel(next) || c.N != 1 || b[0] != 9 {
+		t.Fatal("late cancel changed result")
+	}
+	if err := c.Check(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// covers: VR-3516
+func TestParentAndCollector(t *testing.T) {
+	parent := cancel.New()
+	defer parent.Free()
+	context.cancel = parent.Token()
+	child := cancel.New()
+	defer child.Free()
+	context.cancel = nil
+	l := testLoop(t)
+	defer l.Free()
+	ln, addr := listener(t, l)
+	peer := dial(t, addr)
+	defer peer.Free()
+	h := acceptPeer(t, l, ln)
+	var buf [1]byte
+	id := readWith(t, l, h, child.Token(), buf[:])
+	collector := cancel.New()
+	defer collector.Free()
+	var batch [1]Completion
+	// The driver is entered after registering the collecting token.
+	l.drive = func(block bool) cant {
+		collector.Cancel()
+	}
+	if _, err := waitWith(l, collector.Token(), batch[:]); err == nil || !err.HasRoute(waitWith->Loop.Wait->Check.Cancelled) {
+		t.Fatalf("collector: %v", err)
+	}
+	l.drive = nil
+	if n, err := l.Poll(batch[:]); n != 0 || err != nil {
+		t.Fatalf("collector cancelled a read: %d, %v", n, err)
+	}
+	parent.Cancel()
+	c := one(t, l, id)
+	if err := c.Check(); err == nil || !err.HasRoute(Completion.Check.Cancelled) {
+		t.Fatalf("parent: %v", err)
+	}
+	id = readWith(t, l, h, child.Token(), buf[:])
+	c = one(t, l, id)
+	if err := c.Check(); err == nil || !err.HasRoute(Completion.Check.Cancelled) {
+		t.Fatalf("already cancelled: %v", err)
+	}
+}
+
+// covers: VR-3516
+func TestDeadlineQueue(t *testing.T) {
+	late := cancel.WithTimeout(time.Hour)
+	defer late.Free()
+	early := cancel.WithTimeout(time.Minute)
+	defer early.Free()
+	l := testLoop(t)
+	defer l.Free()
+	ln, addr := listener(t, l)
+	peer := dial(t, addr)
+	defer peer.Free()
+	h := acceptPeer(t, l, ln)
+	var buf [1]byte
+	read := readWith(t, l, h, late.Token(), buf[:])
+	context.cancel = early.Token()
+	accept, err := l.Accept(ln)
+	context.cancel = nil
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The earlier operation is parked at capacity. The clock moves only
+	// when the computed timeout is handed to the driver.
+	now := runtime.Nanotime()
+	l.clock = func() int64 { return now }
+	l.poll = func(fds []runtime.PollFD, ms int) (int, int) {
+		if ms < 1 || ms > 60000 {
+			t.Fatalf("wait for earlier deadline: %d", ms)
+		}
+		now += int64(ms) * 1000000
+		return 0, 0
+	}
+	c := one(t, l, accept)
+	if err := c.Check(); err == nil || !err.HasRoute(Completion.Check.DeadlineExceeded) || c.Conn != (Handle{}) {
+		t.Fatalf("parked deadline: %v", err)
+	}
+	l.poll = runtime.Poll
+	l.Cancel(read)
+	stop, err := l.Close(h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c = one(t, l, read)
+	if err := c.Check(); err == nil || !err.HasRoute(Completion.Check.Closed) {
+		t.Fatalf("close race: %v", err)
+	}
+	success(t, l, stop)
+	if l.timers != nil {
+		t.Fatal("retained deadline")
+	}
+}
+
+// Hold the driver in the wait as the other thread cancels. Its notification
+// must survive until the system releases the borrowed wait set.
+// covers: VR-3516
+func TestCancelInWait(t *testing.T) {
+	l := testLoop(t)
+	defer l.Free()
+	ln, addr := listener(t, l)
+	peer := dial(t, addr)
+	defer peer.Free()
+	h := acceptPeer(t, l, ln)
+	var b [1]byte
+	id := readWith(t, l, h, nil, b[:])
+	var entered, posted sync.WaitGroup
+	entered.Add(1)
+	posted.Add(1)
+	in, out := &entered, &posted
+	th, err := thread.Start(func() cant {
+		in.Wait()
+		l.Cancel(id)
+		out.Done()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.poll = func(fds []runtime.PollFD, ms int) (int, int) {
+		in.Done()
+		out.Wait()
+		op := &l.ops[id.key.Index()]
+		if ms != -1 || op.ready || len(op.data) != 1 || &op.data[0] != &b[0] {
+			t.Fatal("buffer released inside the system wait")
+		}
+		return runtime.Poll(fds, ms)
+	}
+	c := one(t, l, id)
+	if err := th.Join(); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Check(); err == nil || !err.HasRoute(Completion.Check.Cancelled) {
+		t.Fatalf("cancel in wait: %v", err)
+	}
+}
+
+// A source freed after its last token use can race with deregistration.
+// The signal outlives both calls.
+// covers: VR-3516
+func TestDetach(t *testing.T) {
+	l := testLoop(t)
+	defer l.Free()
+	for range 32 {
+		src := cancel.New()
+		var n cancel.Notification
+		n.Watch(src.Token(), &l.signal)
+		var start sync.WaitGroup
+		start.Add(1)
+		gate := &start
+		th, err := thread.Start(func() cant {
+			gate.Wait()
+			src.Cancel()
+			src.Free()
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		start.Done()
+		n.Detach()
+		if err := th.Join(); err != nil {
+			t.Fatal(err)
+		}
+		n.Detach()
+		l.signal.Take()
+		if l.signal.Take() {
+			t.Fatal("duplicate wake")
+		}
+	}
+}
+
+// covers: VR-3516
+func TestCollectorDeadline(t *testing.T) {
+	l := testLoop(t)
+	defer l.Free()
+	s := cancel.WithTimeout(time.Millisecond)
+	defer s.Free()
+	var dst [1]Completion
+	if _, err := waitWith(l, s.Token(), dst[:]); err == nil || !err.HasRoute(waitWith->Loop.Wait->Check.DeadlineExceeded) {
+		t.Fatalf("collector timeout: %v", err)
+	}
+}

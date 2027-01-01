@@ -9413,3 +9413,9 @@ Use an unsigned simulator build of a temporary project with its own bundle ident
 **Chosen meanwhile** Allow MaxConnections active or connecting streams and the same number of listeners separately. A one-connection server can listen and accept. Keep each slot through Check of its close. At capacity, leave pending accepts out of the wait set until a slot is free. Allocate the managed buffer on first use. LocalAddr returns netip.AddrPort for assigned ports. Start with numeric addresses without zone names and expose the reference driver as Config.Backend "poll".
 
 **If changed** Adjust the slot and close reserves, address conversion, parked accept tests, and the example that serves two connections from one listener.
+
+## 2529. How do cancellation and wakeups interact? (2027-01-01, step 72.4)
+
+**Chosen meanwhile** Use a coalesced wake byte in a private pipe that the reference driver can wait on alongside sockets. A token notification uses the cancellation tree lock for registration and removal. Only the owner settles operations. Cancel returns whether a request was posted, and cannot undo a result. The collecting token stops Wait through cancel.Check. Completion.Check reports Cancelled or DeadlineExceeded with the byte count for an interrupted write. Close still drains even if its caller is cancelled.
+
+**If changed** Revisit the notification lifetime, cross-thread tests, close ordering, and the wait and completion error routes together.
