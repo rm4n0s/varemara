@@ -137,6 +137,7 @@ Processes (`exec_windows.vare`, and `process_libc_windows.vare` of the runtime, 
 What differs from Go on Windows:
 
 - `File.ReadDir` with `n > 0` asks the system for no more entries than are wanted (`runtime.DirRoom`), since Windows gives an entry of an open directory once and a `File` has no buffer; Go keeps the rest in one.
+- `Seek(0, 0)` on a directory uses a new enumeration handle opened relative to the original one. Under Wine a restart on the same handle can miss files added after the first read. The next rewind or close releases the enumeration handle. `TestReadDirRewind` checks repeated rewinds and `TestReadDirRewindAccess` checks that an attributes-only handle cannot acquire listing rights.
 - `RemoveAll` is the version with descriptors of directories (`removeall_at.go`), which Go has for Windows too.
 - `UserCacheDir` and `UserConfigDir` fail with `Relative` for a relative path, as on Unix. Go does not look.
 

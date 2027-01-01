@@ -330,3 +330,10 @@ Test: internal/asm
 Versions: 0.23.0-alpha.1 and 0.23.0-alpha.2 (read)
 
 The C backend rejected every explicit assembly section on macOS. It now writes Apple assembler directives that place code, initialized data and zero-filled storage in the corresponding Mach-O sections. `TestToolSource` checks both processors. `TestMachSectionName` checks the 16-byte name limit. The program in `30.10-asm-sections` reads and writes the sections on amd64.
+
+### KI-44: Rewinding an open directory on Windows could miss new entries
+State: fixed in 0.23.0
+Test: std/os
+Versions: 0.16.2 to 0.23.0-alpha.2 (read)
+
+Under Wine the system could reuse the original list of names on a restart. After removing the old entries and creating a new file, reading after a seek to the start returned an empty list. The runtime now starts a fresh enumeration of the same directory. TestReadDirWhileRemoving and TestReadDirRewind cover this case.

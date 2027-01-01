@@ -9351,3 +9351,9 @@ Use an unsigned simulator build of a temporary project with its own bundle ident
 **Chosen meanwhile** Take a listing from WASI when the directory is first read and keep positions within that listing. A host may use indexes into its current directory listing as cookies, so removing an entry can otherwise skip a different file on the next read. Grow the read buffer until it holds the complete listing. Release the listing on rewind or close. The snapshot takes memory proportional to the directory listing on WASI.
 
 **If changed** Run the directory mutation, counted reads and rewind checks on WASI and compare the results with the hosted runs.
+
+## 2519. What should a directory rewind on Windows see? (2027-01-01, M71 fix)
+
+**Chosen meanwhile** Begin a new listing of the original directory on a seek to its start. In a direct Wine 11.23 check, restarting NtQueryDirectoryFile missed a newly created file after the first listing. Opening the directory again relative to its handle saw the new entry. Keep the original descriptor and check its listing rights before opening the reader. A failed seek leaves the previous reader in place.
+
+**If changed** Check counted reads, additions after removal, repeated rewinds and attributes-only handles with both backends.

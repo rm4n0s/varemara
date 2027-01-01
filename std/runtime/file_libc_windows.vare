@@ -357,8 +357,10 @@ const onDisk = 1
 
 var positionLocks [64]uintptr
 
+func positionIndex(fd int32) uint32 { return uint32(fd) >> 2 % uint32(len(positionLocks)) }
+
 func positionLock(fd int32) unsafe.Pointer {
-	return unsafe.Pointer(&positionLocks[uint32(fd)>>2%64])
+	return unsafe.Pointer(&positionLocks[positionIndex(fd)])
 }
 
 func sharePosition(fd int32) {
@@ -493,11 +495,19 @@ func osClose(fd int32) int {
 	if isSocket(fd) {
 		return osCloseSocket(fd)
 	}
-	forgetRestart(fd)
-	if winCloseHandle(handleOf(fd)) == 0 {
-		return errno()
+	disk := fd > 2 && fd&onDisk != 0
+	if disk {
+		winAcquireLock(positionLock(fd))
+		setRestart(fd, nil)
 	}
-	return 0
+	e := 0
+	if winCloseHandle(handleOf(fd)) == 0 {
+		e = errno()
+	}
+	if disk {
+		winReleaseLock(positionLock(fd))
+	}
+	return e
 }
 
 // osRead reads up to n bytes and returns how many: 0 at the end of the file, and
@@ -601,7 +611,11 @@ func osSeek(fd int32, off int64, whence int32) (int64, int) {
 	if off == 0 && whence == 0 && fd > 2 && fd&onDisk != 0 {
 		var info fileInformation
 		if winGetFileInformation(handleOf(fd), &info) != 0 && info.attributes&fileAttributeDirectory != 0 {
-			return 0, askRestart(fd)
+			lock := positionLock(fd)
+			winAcquireLock(lock)
+			e := askRestart(fd)
+			winReleaseLock(lock)
+			return 0, e
 		}
 	}
 	var at int64
@@ -1323,12 +1337,11 @@ func osGetdents(fd int32, buf unsafe.Pointer, n int) (int, int) {
 	if room < fewEntries*leastEntry {
 		room, single = mostEntry&^7+8, 1
 	}
-	restart := byte(0)
-	if forgetRestart(fd) {
-		restart = 1
-	}
+	sharePosition(fd)
+	h := directoryHandle(fd)
 	var status ioStatus
-	s := ntQueryDirectoryFile(handleOf(fd), 0, nil, nil, &status, unsafe.Pointer(&data), uint32(room), fileFullDirectoryInformation, single, nil, restart)
+	s := ntQueryDirectoryFile(h, 0, nil, nil, &status, unsafe.Pointer(&data), uint32(room), fileFullDirectoryInformation, single, nil, 0)
+	unsharePosition(fd)
 	switch {
 	case s == statusNoMoreFiles || s == statusNoSuchFile:
 		return 0, 0 // an empty root of a disk says the second
@@ -1382,52 +1395,87 @@ func DirentAt(buf []byte, at int) (d Dirent, next int) {
 	return d, min(at+int(head.size), len(buf))
 }
 
-// A restart is a directory whose next read starts at its first entry again. There is
-// one between the call of osSeek and the read, or the close.
+// A restart holds the new enumeration handle of a rewound directory. The
+// original handle stays open for the descriptor and all other operations.
 type restart struct {
-	fd   int32
-	next *restart
+	fd     int32
+	handle uintptr
+	next   *restart
 }
 
-var (
-	restartLock  uintptr
-	restarts     *restart
-	restartCount uint32 // how many restarts has, to be read without the lock
+// Each list is protected by the position lock with the same index.
+var restarts [len(positionLocks)]*restart
+
+// vet:borrow status
+// vet:borrow info
+//
+//vare:import ntdll.dll NtQueryInformationFile
+func ntQueryInformationFile(h uintptr, status *ioStatus, info unsafe.Pointer, length, class uint32) uint32
+
+const (
+	fileAccessInformation = 8
+	fileListDirectory     = 1
 )
 
-// askRestart lets the next read of the directory fd start again.
+// askRestart begins a new enumeration. RestartScan can reuse a snapshot of
+// the names from the first query. Open "." relative to the original handle
+// so a rename cannot redirect the read. Keep the old position on failure.
 func askRestart(fd int32) int {
-	forgetRestart(fd)
+	var status ioStatus
+	var access uint32
+	s := ntQueryInformationFile(handleOf(fd), &status, unsafe.Pointer(&access), uint32(unsafe.Sizeof(access)), fileAccessInformation)
+	if failed(s) {
+		return statusErrno(s)
+	}
+	if access&fileListDirectory == 0 {
+		return EACCES
+	}
+	dot := [2]byte{'.', 0}
+	h, _, e := openObject(fd, &dot[0], fileListDirectory|synchronize, 0, 0, shareAll, fileOpen, fileDirectoryFile|fileSynchronousIoNonalert|fileOpenForBackupIntent)
+	if e != 0 {
+		return e
+	}
 	r := (*restart)(osAlloc(unsafe.Sizeof(restart{}), unsafe.Alignof(restart{})))
 	if r == nil {
-		return errno()
+		e = errno()
+		winCloseHandle(h)
+		return e
 	}
-	r.fd = fd
-	winAcquireLock(unsafe.Pointer(&restartLock))
-	r.next = restarts
-	restarts = r
-	atomicStoreUint32(&restartCount, restartCount+1)
-	winReleaseLock(unsafe.Pointer(&restartLock))
+	*r = restart{fd: fd, handle: h}
+	setRestart(fd, r)
 	return 0
 }
 
-// forgetRestart reports whether the next read of fd was to start again, and forgets
-// it.
-func forgetRestart(fd int32) bool {
-	if fd&onDisk == 0 || atomicLoadUint32(&restartCount) == 0 {
-		return false
+// setRestart replaces the reader on a seek and removes it on close.
+// The caller holds the exclusive position lock until the old handle is closed.
+func setRestart(fd int32, r *restart) {
+	at := &restarts[positionIndex(fd)]
+	for *at != nil && (*at).fd != fd {
+		at = &(*at).next
 	}
-	var found *restart
-	winAcquireLock(unsafe.Pointer(&restartLock))
-	for at := &restarts; *at != nil; at = &(*at).next {
-		if (*at).fd == fd {
-			found = *at
-			*at = found.next
-			atomicStoreUint32(&restartCount, restartCount-1)
-			break
+	old := *at
+	if old != nil {
+		*at = old.next
+	}
+	if r != nil {
+		r.next = *at
+		*at = r
+	}
+	if old != nil {
+		winCloseHandle(old.handle)
+		osFree(unsafe.Pointer(old))
+	}
+}
+
+// directoryHandle selects the enumeration handle. The shared position lock
+// keeps it open during the query.
+func directoryHandle(fd int32) uintptr {
+	if fd > 2 && fd&onDisk != 0 {
+		for r := restarts[positionIndex(fd)]; r != nil; r = r.next {
+			if r.fd == fd {
+				return r.handle
+			}
 		}
 	}
-	winReleaseLock(unsafe.Pointer(&restartLock))
-	osFree(unsafe.Pointer(found))
-	return found != nil
+	return handleOf(fd)
 }

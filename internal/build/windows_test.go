@@ -405,6 +405,7 @@ var windowsConsts = map[string]string{
 	"deleteAccess":     "DELETE", "fileBasicInfo": "FileBasicInfo", "fileEndOfFileInfo": "FileEndOfFileInfo", "fileAttributeTagInfo": "FileAttributeTagInfo",
 	"statusFileIsADirectory": "(unsigned)STATUS_FILE_IS_A_DIRECTORY", "statusNotADirectory": "(unsigned)STATUS_NOT_A_DIRECTORY",
 	"securityImpersonation":        "SecurityImpersonation",
+	"fileAccessInformation":        "FileAccessInformation",
 	"fileFullDirectoryInformation": "FileFullDirectoryInformation", "fileLinkInformation": "FileLinkInformation",
 	"fileRenameInformation": "FileRenameInformation", "fileDispositionInformation": "FileDispositionInformation",
 	"utf8Page":          "CP_UTF8",

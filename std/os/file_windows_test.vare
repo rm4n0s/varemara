@@ -134,6 +134,61 @@ func TestReadDirParts(t *testing.T) {
 	}
 }
 
+// TestReadDirRewind checks that each seek sees new names through the same
+// open directory, even after a counted read or a previous rewind.
+func TestReadDirRewind(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	d, err := Open(dir)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = d.Close() }()
+	for _, tc := range []struct {
+		name         string
+		seeks, count int
+	}{
+		{"first", 0, 0},
+		{"second", 1, 1},
+		{"third", 2, 0},
+	} {
+		name := tc.name
+		if err := WriteFile(in(dir, name), nil, 0666); err != nil {
+			t.Fatal(err.Message)
+		}
+		for j := 0; j < tc.seeks; j++ {
+			if _, err := d.Seek(0, 0); err != nil {
+				t.Fatal(err.Message)
+			}
+		}
+		list, err := d.ReadDir(tc.count, context.temp)
+		if err != nil {
+			t.Fatal(err.Message)
+		}
+		if len(list) != 1 || list[0].Name() != name {
+			t.Fatalf("ReadDir returned %v, want %q", list, name)
+		}
+		if err := Remove(in(dir, name)); err != nil {
+			t.Fatal(err.Message)
+		}
+	}
+}
+
+// TestReadDirRewindAccess checks that seeking an attributes-only handle
+// cannot give it permission to list a directory.
+func TestReadDirRewindAccess(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	fd, e := runtime.FileOpen(cs(dir), runtime.O_PATH|runtime.O_DIRECTORY, 0)
+	if e != 0 {
+		t.Fatalf("FileOpen: errno %d", e)
+	}
+	defer func() { _ = runtime.FileClose(fd) }()
+	if _, e := runtime.FileSeek(fd, 0, 0); e != runtime.EACCES {
+		t.Errorf("FileSeek: errno %d, want EACCES", e)
+	}
+}
+
 // TestPositions: a read at an offset does not move the position of the file, also
 // when another thread reads at the position meanwhile.
 func TestPositions(t *testing.T) {

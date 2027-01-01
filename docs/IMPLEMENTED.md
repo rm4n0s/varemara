@@ -8445,3 +8445,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks** All 16 quick checks passed on Apple silicon. The 14-check affected selection is running. The preceding selector fix passed its 11 affected checks with seven reused results. The Mac omitted the x86-64 assembly and Linux library guide builds and the signed iOS device run.
 - **Proof** None required.
 - **Follow-up** Preserve the failed records and repeat qualification on the updated candidate.
+
+## M71 fix. Refresh Windows directory listings on rewind
+
+- **Date** 2027-01-01
+- **Branch** fix/m71-win-directory
+- **Summary** Open a fresh enumeration relative to the original directory handle on rewind, preserving its listing permissions. Protect the reader with the descriptor's position lock and release it on the next rewind or close. Recorded QUESTIONS 2519 and KI-44.
+- **Main files** std/runtime/file_libc_windows.vare, std/os/file_windows_test.vare, internal/build/windows_test.go and the Windows directory notes.
+- **Tests** Both backends failed TestReadDirWhileRemoving under Wine. The new TestReadDirRewind reproduced the missing name. A direct NtQueryDirectoryFile probe under Wine 11.23 missed the new entry after a restart and found it with a relative open. The entire Windows os package now passes with both backends on both Linux hosts, including the counted and repeated rewinds and the attributes-only handle. All ten focused Windows build tests passed on Linux.
+- **Checks** All 15 quick checks passed on Apple silicon. The eight MinGW build tests omitted there passed on Linux. The affected selection expanded to 1,044 checks. Windows execution used Wine.
+- **Proof** None required.
+- **Follow-up** Address the independent Windows os/exec test build failure and qualify the updated candidate.
