@@ -1,0 +1,169 @@
+package http
+
+import (
+	"mem"
+	"io"
+	"net"
+	"time"
+	"strings"
+	"testing"
+)
+
+// covers: VR-3520
+func TestAsyncConfiguration(t *testing.T) {
+	cfg := AsyncConfig{}
+	for _, s := range []Server{
+		{Async: &AsyncConfig{Workers: -1}},
+		{Async: &AsyncConfig{HandlerWorkers: -1}},
+		{Async: &AsyncConfig{MaxBodyBytes: -1}},
+		{Async: &cfg, Protocols: &Protocols{}},
+		{Async: &cfg, MaxConns: -1},
+	} {
+		if err := s.ListenAndServe(); err == nil || !err.HasRoute(Server.ListenAndServe->Server.checkAsync.InvalidAsync) {
+			t.Errorf("configuration accepted: %v", err)
+		}
+	}
+	var l oneConnListener
+	s := Server{Async: &cfg}
+	defer s.Free()
+	if err := s.Serve(&l); err == nil || !err.HasRoute(Server.Serve.AsyncListener) {
+		t.Errorf("listener: %v", err)
+	}
+	if err := s.ServeTLS(&l, "", ""); err == nil || !err.HasRoute(Server.ServeTLS.AsyncTLS) {
+		t.Errorf("TLS: %v", err)
+	}
+	if err := s.ListenAndServeTLS("", ""); err == nil || !err.HasRoute(Server.ListenAndServeTLS.AsyncTLS) {
+		t.Errorf("listen TLS: %v", err)
+	}
+	f := mem.NewFailing(0)
+	s.Memory = &f
+	if err := s.startAsync(); err == nil || !err.HasRoute(Server.startAsync.NoMemory) {
+		t.Errorf("allocation: %v", err)
+	}
+}
+
+// covers: VR-3521
+func TestAsyncFragments(t *testing.T) {
+	for _, test := range []struct {
+		wire  string
+		limit int64
+		want  int
+	}{
+		{"1\r\na\r\n0\r\n\r\n", 1, 200},
+		{"1\r\na\r\n1\r\nb\r\n0\r\nX-End: ok\r\n\r\n", 2, 200},
+		{"1\r\na\r\n1\r\n", 1, 413},
+		{"z\r\n", 2, 400},
+		{"1\n", 2, 400},
+		{"1\r\naXX", 2, 400},
+	} {
+		data := strings.Bytes(test.wire, context.temp)
+		for split := 0; split < len(data); split++ {
+			var f chunkFrame
+			if status := f.scan(data[:split], test.limit); status != 0 {
+				t.Fatalf("premature %d on %q at %d", status, test.wire, split)
+			}
+			if status := f.scan(data, test.limit); status != test.want {
+				t.Fatalf("got %d for %q at %d, want %d", status, test.wire, split, test.want)
+			}
+		}
+	}
+}
+
+func TestAsyncHeaderEnd(t *testing.T) {
+	for _, head := range []string{
+		"GET / HTTP/1.1\r\nHost: local\r\n\r\n",
+		"POST / HTTP/1.1\nHost: local\nContent-Length: 3\n\n",
+	} {
+		data := strings.Bytes(strings.Concat(context.temp, head, "abc"), context.temp)
+		for split := 0; split < len(head); split++ {
+			pos, line := 0, 0
+			if headerEnd(data[:split], &pos, &line) != 0 || headerEnd(data, &pos, &line) != len(head) {
+				t.Errorf("split %d on %q", split, head)
+			}
+		}
+	}
+	var w asyncWire
+	var b [1]byte
+	if _, err := w.Read(b[:]); err == nil || !err.HasRoute(asyncWire.Read.EOF) {
+		t.Errorf("message boundary: %v", err)
+	}
+}
+
+// covers: VR-3521
+func TestAsyncHTTP(t *testing.T) {
+	mux := NewServeMux()
+	defer mux.Free()
+	mux.HandleCant("/{id}", cantFailure)
+	mux.HandleFunc("/ok", func(w ResponseWriter, r *Request) {
+		if _, ok := w.(Hijacker); ok {
+			t.Error("loop writer offered hijacking")
+		}
+		_, _ = io.WriteString(w, "ok")
+	})
+	cs := prepareServer(t, mux)
+	cs.srv.Async = &AsyncConfig{MaxBodyBytes: 4}
+	cs.srv.MaxHeaderBytes = 512
+	cs.srv.ReadHeaderTimeout = 2 * time.Second
+	cs.srv.ReadTimeout = 3 * time.Second
+	cs.srv.WriteTimeout = 5 * time.Second
+	cs.start()
+	defer cs.Free()
+	for _, path := range []string{"/ok", "/before", "/ok"} {
+		want := "ok"
+		if path == "/before" {
+			want = "Internal Server Error\n"
+		}
+		if got := cs.get(path); got != want {
+			t.Fatalf("%s: got %q", path, got)
+		}
+	}
+	const post = "POST /ok HTTP/1.1\r\nHost: local\r\n"
+	for _, test := range []struct{ req, want string }{
+		{"GET /ok HTTP/1.", ""},
+		{post + "Content-Length: 4\r\n\r\nab", ""},
+		{post + "Transfer-Encoding: chunked\r\n\r\n2\r\na", ""},
+		{post + "Transfer-Encoding: chunked\r\n\r\nxx\r\n", "HTTP/1.1 400 "},
+		{post + "Expect: a-pony\r\n\r\n", "HTTP/1.1 417 "},
+		{post + "Content-Length: 5\r\nExpect: 100-continue\r\n\r\n", "HTTP/1.1 413 "},
+		{strings.Concat(context.temp, post, "X: ", strings.Repeat("x", 5000, context.temp)), "HTTP/1.1 431 "},
+	} {
+		c, err := net.Dial("tcp4", cs.addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Free()
+		if err := c.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(c, test.req); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.(*net.TCPConn).CloseWrite(); err != nil {
+			t.Fatal(err)
+		}
+		b, err := io.ReadAll(c, context.temp)
+		if err != nil || !strings.HasPrefix(view(b), test.want) || test.want == "" && len(b) != 0 {
+			t.Errorf("got %q %v, want %q", b, err, test.want)
+		}
+	}
+}
+
+func TestAsyncHeaderDeadline(t *testing.T) {
+	cs := prepareServer(t, NotFoundHandler())
+	cs.srv.Async = &AsyncConfig{}
+	cs.srv.ReadHeaderTimeout = 50 * time.Millisecond
+	cs.start()
+	defer cs.Free()
+	c, err := net.Dial("tcp4", cs.addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Free()
+	if err := c.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	var b [1]byte
+	if _, err := c.Read(b[:]); err == nil || err.Tag != io.Reader.Read.EOF {
+		t.Errorf("header deadline: %v", err)
+	}
+}

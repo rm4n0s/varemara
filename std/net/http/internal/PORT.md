@@ -8,6 +8,8 @@ The transfer encoding "chunked" of HTTP/1.1: a reader that takes the chunks apar
 
 ## Changed
 
+ChunkedReader.FrameSize shares the length and excess overhead checks of beginChunk with the HTTP loop. It borrows one complete line and allocates nothing.
+
 | Go | Here | Why |
 |---|---|---|
 | `func NewChunkedReader(r io.Reader) io.Reader` | `func NewChunkedReader(r io.Reader, a mem.Allocator = context.allocator) ChunkedReader` | a value with its state. `&cr` is the `io.Reader`. It takes memory only when `r` is no `*bufio.Reader` |

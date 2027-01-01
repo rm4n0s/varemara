@@ -415,3 +415,20 @@ func TestOutcomesHTTP2(t *testing.T) {
 		}
 	}
 }
+
+func TestAsyncOutcomes(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	cs := prepareServer(t, HandlerFunc(visit))
+	cs.srv.Async = &AsyncConfig{}
+	cs.start()
+	got := cs.get("/new?token=QUERYSECRET")
+	cs.Free()
+	received := leavesAlong(tree, asyncWire.handle.Received)
+	sent := leavesAlong(tree, asyncWire.sent.Sent)
+	if got != "BODYSECRET-down" || len(received) != 1 || len(sent) != 1 || received[0] >= sent[0] ||
+		textOf(tree, received[0], "path") != "/new" {
+		t.Errorf("async exchange: %q, received %v sent %v", got, received, sent)
+	}
+}

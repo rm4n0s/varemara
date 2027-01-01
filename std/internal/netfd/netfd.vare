@@ -776,3 +776,15 @@ func (f *FD) simple(call func(fd int) int) (why Why, errno int) {
 func (f *FD) AdoptStream(fd, family int) {
 	*f = FD{Family: family, Kind: runtime.SOCK_STREAM, sys: fd, state: opened}
 }
+
+// Move transfers an open, idle socket to an empty FD. The caller must
+// prevent new users of the source during the transfer.
+//
+// vet:borrow from
+func (f *FD) Move(from *FD) bool {
+	if !atomic.CompareAndSwapUint32(&from.state, opened, 0) {
+		return false
+	}
+	*f = FD{Family: from.Family, Kind: from.Kind, sys: from.sys, state: opened}
+	return true
+}

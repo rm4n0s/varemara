@@ -127,6 +127,8 @@ Under Wine 11.23 every test of the package runs but those that Windows itself do
 
 ## Memory
 
+TCPConn.MoveSocket is the standard library bridge for io/async.Loop.Adopt. It transfers one idle descriptor without copying or closing it. Free the original TCPConn separately.
+
 - A connection and a listener are one block of the allocator that their function was given. Reading and writing allocate nothing (`TestTCPReadWriteAllocs`, `TestUDPAllocs`, `TestUnixAllocs`).
 - `IP.String(a)`, `IPMask.String(a)`, `IPNet.String(a)`, `HardwareAddr.String(a)` and `JoinHostPort(host, port, a)` allocate the string, which the caller frees with `strings.Free(s, a)`. `IP.MarshalText(a)` allocates the text, freed with `free(text, a)`.
 - `SplitHostPort` does not allocate: its strings are parts of the argument.

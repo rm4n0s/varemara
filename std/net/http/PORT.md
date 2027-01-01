@@ -128,6 +128,8 @@ A tree that records (SPEC §10.4) gets a leaf for each step of the protocol (SPE
 | `Transport.RoundTrip` | `Sent` | `method`, "GET" for an empty one; `host`: `URL.Host`, not the field `Host` of the request, which is a header; `path`: `URL.Path` |
 | `Transport.RoundTrip` | `Received` | `status`; `bytes`: the `ContentLength` of the response, -1 when it names none |
 | `Client.Do` | `Redirected` | `status` of the response that sends the client on; `host`, `path`: where it goes on. A redirect that `CheckRedirect` does not follow, or that is one too many, has no leaf |
+| `asyncWire.handle` | `Received` | method, path and remote address, as in conn.serve |
+| `asyncWire.sent` | `Sent` | status and body bytes after the last successful write |
 | `Server.Serve` | `Serving` | `address`: of the listener |
 | `conn.serve` | `Received` | `method`; `path`: `URL.Path`; `remote`: the address of the client |
 | `conn.serve` | `Sent` | `status`; `bytes`: of the body that the handler wrote, without the header and the framing of chunks; 0 for a `HEAD` |
@@ -306,7 +308,15 @@ Compared once besides, when the client was ported, with programs that are not ke
 
 ## The server
 
-### How it works
+### Asynchronous HTTP/1
+
+A non-nil `Server.Async` selects plain TCP. Serve accepts a *net.TCPListener, transfers each accepted socket to io/async and uses the existing HTTP/1 parser and response writer. ListenAndServe validates the configuration before listening. TLS entry points fail with AsyncTLS. Serve rejects other listeners with AsyncListener. Explicit Protocols, HTTP2, TLSConfig and TLSNextProto settings, unlimited MaxConns or a limit over 2^20, negative counts and a negative body limit fail with InvalidAsync. This first implementation supports one loop and one separate worker.
+
+The loop scans complete header lines with bytes.IndexByte, frames one body at a time and retains any pipelined bytes until the last response write completes. The shared chunk parser checks length and overhead. Only payload bytes count toward MaxBodyBytes. Zero means no application limit, so set a positive limit for untrusted input. The server buffers the body before dispatch and sends 100 Continue for an expected body after validating the declared size. A truncated message closes without dispatch. Malformed chunks receive 400 and oversize bodies receive 413. ReadHeaderTimeout, ReadTimeout, IdleTimeout and WriteTimeout set absolute deadlines on loop operations.
+
+The handler gets Header, WriteHeader and Write. Flushing, hijacking, push, per-handler deadlines and full duplex are unavailable. The loop retains staged output until completion. Its buffers and each connection's request and response arenas use Server.Memory. Server.Free joins the threads and releases these resources.
+
+### How the default server works
 
 - **A thread for each connection.** `Serve` starts one for every connection that it accepts, and the thread reads a request, calls the handler and writes the answer, one request after the other. `MaxConns` (not in Go, 1024 when it is 0) says how many there may be. An idle connection counts, and so does one that sends nothing. So that such connections lock no client out, which in Go they cannot, a server that is full and has accepted one more breaks off the one that has waited longest without a request for a second or more (idle, silent, or with a part of a header), or else one whose request has had no byte of its body for five seconds. A connection whose handler works or writes is left alone, and when all are such the new client waits, as do the ones behind it in the queue of the listener. A client that does not read its answer keeps its place until `WriteTimeout`.
 - **One thread looks whether the clients are still there.** In Go a goroutine reads each connection while its handler runs. Here one thread of the server asks the system every 100 ms, for the connections whose handler runs and whose request has come whole, whether the client has closed its side. It can ask a `*net.TCPConn` and a `*net.UnixConn`. Of a connection of another kind it learns this only when a read or a write fails.

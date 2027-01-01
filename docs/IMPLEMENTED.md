@@ -8643,3 +8643,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 17 Linux amd64 quick checks passed. HTTP, httptest, example tests and golden program passed on native, GCC, Clang, Clang address/undefined and thread sanitizers. Port and outcome checks passed. The test command rejects -no-fate by design, so ran the example with recording disabled and compared output. Mac SSH refused the connection. Affected preview selected 1,050 checks. Full validation deferred.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Question 2532 records how standalone writers report commitment.
+
+## 73.2 Serve HTTP/1.1 over the loop
+
+- **Date:** 2027-01-01
+- **Branch:** feat/step-73.2-async-http
+- **Summary:** Validate opt-in configuration and transfer accepted TCP sockets to a single loop. Frame fragmented and pipelined input, share the HTTP parser, chunk rules and response writer, cap decoded bodies and run handlers on a separate worker.
+- **Main files:** `std/net/http/{async,server}.vare`, HTTP tests and internal chunk parser, socket transfer in `net`, `internal/netfd` and `io/async`, embed list, port notes, inventory, qualification table and `testdata/run/73.2-http/`.
+- **Tests:** Header and chunk splits, byte-at-a-time comparisons for GET, HEAD, bodies, 100 Continue, pipelining and missing Host. Two Expect cases adapted from Go's existing server tests. Checked truncated input, limits, timeout, invalid configuration, fallible handlers, memory refusal, outcomes and socket ownership. Reviewed the program golden.
+- **Checks:** All 20 quick checks passed on Linux amd64. Native, GCC, Clang and GCC address/undefined sanitizer covered the new fixture and HTTP package. Clang address/undefined and thread sanitizers passed the fixture and TLS example. Also passed focused HTTP tests under TSan and Windows amd64 native under Wine, the fixture with recording off, TCP echo regression, portcheck and harness checks. Mac SSH still refused the connection. Affected preview selected 1,051 checks. Full validation deferred.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Question 2533 records transfer, buffer and 100 Continue choices. Further steps bound worker handoffs and output, add inline mode and test shutdown.

@@ -2,6 +2,7 @@ package async
 
 import (
 	"internal/netfd"
+	"net"
 	"net/netip"
 	"runtime"
 	"strings"
@@ -382,4 +383,23 @@ func (l *Loop) closeIfIdle(s *socket) {
 		l.end(s.closer, s.h, netfd.OK, 0)
 		s.closer = ID{}
 	}
+}
+
+// Adopt moves an idle TCP connection to l. No operation may race this
+// call. The caller still frees the original TCPConn. On failure it
+// retains its socket and deadlines. On success use the submitting token
+// for deadlines, as on a connection from Accept.
+//
+// vet:borrow c
+func (l *Loop) Adopt(c *net.TCPConn) Handle cant QueueFull, Closed {
+	s := l.claim(false)
+	if s == nil {
+		fail QueueFull("connection limit reached")
+	}
+	if !c.MoveSocket(&s.fd) {
+		l.release(s)
+		fail Closed("connection unavailable")
+	}
+	s.rememberFD()
+	return s.h
 }

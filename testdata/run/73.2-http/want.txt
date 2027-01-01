@@ -1,0 +1,8 @@
+GET equal
+HEAD equal
+length equal
+chunks equal
+continue equal
+pipeline equal
+bad equal
+length and chunk limits 413

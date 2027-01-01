@@ -19,6 +19,8 @@ overwriting it. A copy of an entry shares the same right to consume it.
 
 ## Memory
 
+Loop.Adopt moves an idle net.TCPConn into the loop without another network effect. On success free the original connection and set deadlines by token. QueueFull and Closed preserve ownership.
+
 New allocates from its last argument, by default context.allocator. Keep
 that allocator alive and stop all callers of Wake and Cancel before Free. Free discards
 unclaimed results, including those handed to callers but still unchecked.

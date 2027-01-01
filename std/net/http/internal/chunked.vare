@@ -112,6 +112,24 @@ func (cr *ChunkedReader) beginChunk() {
 		cr.end = end
 		return
 	}
+	cr.countChunk(line)
+}
+
+// FrameSize applies the reader's length and overhead rules to one complete
+// wire line, including CRLF. Use a fresh zero reader for each message.
+//
+// vet:borrow line
+func (cr *ChunkedReader) FrameSize(line []byte) (uint64, bool) {
+	if len(line) < 2 || len(line) > maxLineLength || line[len(line)-1] != '\n' ||
+		bytes.IndexByte(line, '\r') != len(line)-2 {
+		return 0, false
+	}
+	cr.countChunk(line[:len(line)-2])
+	return cr.n, cr.end == readOK || cr.end == lastChunk
+}
+
+// vet:borrow line
+func (cr *ChunkedReader) countChunk(line []byte) {
 	cr.excess += int64(len(line)) + 2 // header, plus \r\n after the chunk data
 	line = trimTrailingWhitespace(line)
 	line = removeChunkExtension(line)

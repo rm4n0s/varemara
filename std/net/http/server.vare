@@ -1427,6 +1427,9 @@ var rstAvoidanceDelay = 500 * time.Millisecond
 //
 // See https://golang.org/issue/3595
 func (c *conn) closeWriteAndWait() {
+	if _, ok := c.rwc.(*asyncWire); ok {
+		return
+	}
 	_ = c.bufw.Flush()
 	if tcp, ok := c.rwc.(closeWriter); ok {
 		_ = tcp.CloseWrite()
@@ -2648,6 +2651,9 @@ func (f cantHandler) ServeHTTP(w ResponseWriter, r *Request) {
 	if _, staged := base.(*timeoutWriter); !staged && r.servingWriter != nil {
 		base = r.servingWriter
 	}
+	if a, ok := base.(*asyncResponse); ok {
+		base = a.res
+	}
 	var observed observedWriter
 	switch base.(type) {
 	case *response, *http2ResponseWriter, *timeoutWriter, committedWriter:
@@ -2854,6 +2860,11 @@ type Server struct {
 	Addr string
 
 	Handler Handler // handler to invoke, http.DefaultServeMux if nil
+
+	// Async opts into plain HTTP/1 on TCP. Nil keeps the usual server,
+	// including TLS and HTTP/2. Keep the configuration unchanged until Free.
+	Async      *AsyncConfig
+	background *asyncServer
 
 	// ErrorHandler handles a failure from ServeMux.HandleCant before the
 	// final response. The error is borrowed for this call. With a nil
@@ -3074,6 +3085,10 @@ func (s *Server) Free() {
 			break
 		}
 		runtime.Wait(&s.conns, n)
+	}
+	if s.background != nil {
+		s.background.free()
+		s.background = nil
 	}
 	if s.watcher != nil {
 		atomic.StoreUint32(&s.stopWatcher, 1)
@@ -3396,6 +3411,7 @@ func (s *semicolonAllower) ServeHTTP(w ResponseWriter, r *Request) {
 // ListenAndServe always fails. After [Server.Shutdown] or [Server.Close],
 // the error has the tag Server.Serve.ServerClosed.
 func (s *Server) ListenAndServe() cant {
+	try s.checkAsync()
 	if s.shuttingDown() {
 		try s.Serve(nil) // says that the server is closed
 	}
@@ -3410,9 +3426,9 @@ func (s *Server) ListenAndServe() cant {
 
 var testHookServerServe func(s *Server, l net.Listener) // used if non-nil
 
-// Serve accepts incoming connections on the Listener l, creating a
-// new service thread for each. The service threads read requests and
-// then call s.Handler to reply to them.
+// Serve accepts incoming connections on l. By default each connection
+// runs on its own thread. With Async set, a loop owns the TCP sockets
+// and handlers receive a ResponseWriter without optional interfaces.
 //
 // Serve always fails, and closes l, which the caller frees.
 // After [Server.Shutdown] or [Server.Close] the tag is ServerClosed (in Go
@@ -3420,7 +3436,7 @@ var testHookServerServe func(s *Server, l net.Listener) // used if non-nil
 // [cancel.Check]; the handlers that run have a child of that token. The connections
 // go on when Serve has returned, until [Server.Close], [Server.Shutdown] or
 // [Server.Free].
-func (s *Server) Serve(l net.Listener) cant ServerClosed grows Serving {
+func (s *Server) Serve(l net.Listener) cant ServerClosed, AsyncListener grows Serving {
 	ln := trackedListener{l: l}
 	if l == nil || !s.trackListener(&ln) {
 		if l != nil {
@@ -3430,11 +3446,21 @@ func (s *Server) Serve(l net.Listener) cant ServerClosed grows Serving {
 		fail ServerClosed("http: Server closed")
 	}
 	defer s.untrackListener(&ln)
-	try s.setupHTTP2_Serve()
+	if s.Async != nil {
+		try s.checkAsync()
+		if _, ok := l.(*net.TCPListener); !ok {
+			fail AsyncListener("http: asynchronous service needs a TCP listener")
+		}
+		try s.startAsync()
+	} else {
+		try s.setupHTTP2_Serve()
+	}
 	if fn := testHookServerServe; fn != nil {
 		fn(s, l)
 	}
-	try s.startWatcher()
+	if s.Async == nil {
+		try s.startWatcher()
+	}
 	if context.fate != nil {
 		var room scratch
 		address := ""
@@ -3475,6 +3501,10 @@ func (s *Server) Serve(l net.Listener) cant ServerClosed grows Serving {
 			rwc.Free()
 			fail full
 			fail ServerClosed("http: Server closed")
+		}
+		if s.Async != nil {
+			s.background.accept(rwc.(*net.TCPConn))
+			continue
 		}
 		c := s.newConn(rwc)
 		if c == nil {
@@ -3623,7 +3653,13 @@ func (l *tlsListener) Addr() net.Addr { return l.inner.Addr() }
 //
 // vet:borrow certFile
 // vet:borrow keyFile
-func (s *Server) ServeTLS(l net.Listener, certFile, keyFile string) cant {
+func (s *Server) ServeTLS(l net.Listener, certFile, keyFile string) cant AsyncTLS {
+	if s.Async != nil {
+		if l != nil {
+			_ = l.Close()
+		}
+		fail AsyncTLS("http: asynchronous service does not support TLS")
+	}
 	if s.shuttingDown() {
 		try s.Serve(l) // says that the server is closed, and closes l
 	}
@@ -3890,7 +3926,10 @@ func ListenAndServeTLS(addr, certFile, keyFile string, handler Handler) cant {
 //
 // vet:borrow certFile
 // vet:borrow keyFile
-func (s *Server) ListenAndServeTLS(certFile, keyFile string) cant {
+func (s *Server) ListenAndServeTLS(certFile, keyFile string) cant AsyncTLS {
+	if s.Async != nil {
+		fail AsyncTLS("http: asynchronous service does not support TLS")
+	}
 	if s.shuttingDown() {
 		try s.Serve(nil) // says that the server is closed
 	}

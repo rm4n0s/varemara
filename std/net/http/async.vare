@@ -1,0 +1,556 @@
+package http
+
+import (
+	"bytes"
+	"cancel"
+	"io/async"
+	"net"
+	"net/http/internal"
+	"runtime"
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"thread"
+	"time"
+)
+
+// AsyncConfig opts into plain HTTP/1 over a TCP listener. The zero value
+// uses one I/O loop and one separate handler thread.
+type AsyncConfig struct {
+	// Workers counts I/O loops. Currently zero or one.
+	Workers int
+	// HandlerWorkers counts separate handler threads. Currently zero or one.
+	HandlerWorkers int
+	// Inline is reserved. Setting it currently fails validation.
+	Inline bool
+	// MaxBodyBytes limits decoded request bytes. Zero means no limit.
+	MaxBodyBytes int64
+}
+
+func (s *Server) checkAsync() cant InvalidAsync {
+	cfg := s.Async
+	if cfg == nil {
+		return
+	}
+	if cfg.Workers < 0 || cfg.Workers > 1 || cfg.HandlerWorkers < 0 || cfg.HandlerWorkers > 1 ||
+		cfg.MaxBodyBytes < 0 || cfg.Inline || s.MaxConns < 0 || s.maxConns() > 1<<20 ||
+		s.TLSConfig != nil || s.TLSNextProto != nil || s.Protocols != nil || s.HTTP2 != nil {
+		fail InvalidAsync("http: incompatible asynchronous server options")
+	}
+}
+
+// asyncServer owns the loop. The serving thread accepts sockets, and the
+// handler thread returns a response through the same intrusive queue.
+// A connection belongs to exactly one of these three threads at a time.
+type asyncServer struct {
+	server     *Server
+	loop       *async.Loop
+	pool       *thread.Pool
+	main       *thread.Thread
+	mu         sync.Mutex
+	head, tail *asyncWire
+	stop       uint32
+	live       map[async.Handle]*asyncWire
+}
+
+func (s *Server) startAsync() cant NoMemory {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.background != nil {
+		return
+	}
+	a := s.memory()
+	context.allocator = a
+	b, ok := new(asyncServer, a)
+	if !ok {
+		fail NoMemory("http: no memory for asynchronous server")
+	}
+	b.server = s
+	n := s.maxConns()
+	l, err := async.New(async.Config{MaxConnections: n, MaxOperations: n}, a)
+	if err != nil {
+		free(b, a)
+		fail err
+	}
+	b.loop = l
+	p, err := thread.NewPool(1, a)
+	if err != nil {
+		l.Free()
+		free(b, a)
+		fail err
+	}
+	b.pool = p
+	th, err := thread.Start(b.run, a)
+	if err != nil {
+		free(p.Close())
+		l.Free()
+		free(b, a)
+		fail err
+	}
+	b.main = th
+	s.background = b
+}
+
+func (b *asyncServer) free() {
+	atomic.StoreUint32(&b.stop, 1)
+	b.loop.Wake()
+	free(b.main.Join())
+	free(b.pool.Close())
+	b.loop.Free()
+	free(b, b.server.memory())
+}
+
+func (b *asyncServer) accept(peer *net.TCPConn) {
+	s := b.server
+	w, ok := new(asyncWire, s.memory())
+	if !ok {
+		peer.Free()
+		return
+	}
+	w.peer, w.owner = peer, b
+	c := s.newConn(w)
+	if c == nil {
+		w.Free()
+		return
+	}
+	w.c = c
+	c.remoteAddr = peer.RemoteAddr().String(c.memory)
+	atomic.AddUint32(&s.conns, 1)
+	c.setState(StateNew)
+	b.post(w)
+}
+
+func (b *asyncServer) post(w *asyncWire) {
+	b.mu.Lock()
+	if b.tail == nil {
+		b.head = w
+	} else {
+		b.tail.next = w
+	}
+	b.tail = w
+	b.mu.Unlock()
+	b.loop.Wake()
+}
+
+func (b *asyncServer) take() *asyncWire {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	head := b.head
+	b.head, b.tail = nil, nil
+	return head
+}
+
+func (b *asyncServer) run() cant {
+	context.cancel = nil
+	context.allocator = b.server.memory()
+	b.live = make(map[async.Handle]*asyncWire)
+	defer free(b.live)
+	var batch [64]async.Completion
+	for atomic.LoadUint32(&b.stop) == 0 {
+		for w := b.take(); w != nil; {
+			next := w.next
+			w.next = nil
+			if w.h == (async.Handle{}) {
+				h, err := b.loop.Adopt(w.peer)
+				if err != nil {
+					free(err)
+					w.finish()
+				} else {
+					w.h = h
+					b.live[h] = w
+					w.start(false)
+				}
+			} else {
+				w.send()
+			}
+			w = next
+		}
+		freeAll(context.temp)
+		n := try b.loop.Wait(batch[:])
+		for i := 0; i < n; i++ {
+			item := &batch[i]
+			w := b.live[item.Conn]
+			err := item.Check()
+			w.complete(item.Kind, item.N, err)
+			free(err)
+		}
+	}
+}
+
+// asyncWire presents exactly one framed message to conn.readRequest and
+// the response writer. Neither the parser nor the handler touches the socket.
+type asyncWire struct {
+	owner                         *asyncServer
+	next                          *asyncWire
+	peer                          *net.TCPConn
+	c                             *conn
+	h                             async.Handle
+	timer                         *cancel.Source
+	input, output                 bytes.Buffer
+	part                          []byte
+	scan, line                    int
+	frame                         chunkFrame
+	idle, interim, final, handled bool
+	started, readBy, writeBy      time.Time
+}
+
+func (w *asyncWire) LocalAddr() net.Addr               { return w.peer.LocalAddr() }
+func (w *asyncWire) RemoteAddr() net.Addr              { return w.peer.RemoteAddr() }
+func (w *asyncWire) SetDeadline(t time.Time) cant      { w.readBy, w.writeBy = t, t }
+func (w *asyncWire) SetReadDeadline(t time.Time) cant  { w.readBy = t }
+func (w *asyncWire) SetWriteDeadline(t time.Time) cant { w.writeBy = t }
+func (w *asyncWire) Close() cant                       { w.c.source.Cancel() }
+
+func (w *asyncWire) Free() {
+	w.peer.Free()
+	w.input.Free()
+	w.output.Free()
+	free(w, w.owner.server.memory())
+}
+
+// vet:borrow p
+func (w *asyncWire) Read(p []byte) int cant EOF {
+	if len(w.part) == 0 {
+		fail EOF("EOF")
+	}
+	n := copy(p, w.part)
+	w.part = w.part[n:]
+	return n
+}
+
+// vet:borrow p
+func (w *asyncWire) Write(p []byte) int cant {
+	return w.output.Write(p)
+}
+
+func (w *asyncWire) finish() {
+	c := w.c
+	s := c.server
+	if r := c.res.req; r != nil {
+		r.own.abandon()
+		r.finish()
+	}
+	c.setState(StateClosed)
+	c.free()
+	s.connDone()
+}
+
+func (w *asyncWire) close() {
+	if _, err := w.owner.loop.Close(w.h); err != nil {
+		// Close reserves its own slot. Failure to save its route leaves
+		// the socket owned by the loop until Free.
+		delete(w.owner.live, w.h)
+		w.finish()
+	}
+}
+
+func (w *asyncWire) submit(write bool) {
+	context.cancel = w.c.source.Token()
+	at := w.readBy
+	if write {
+		at = w.writeBy
+	}
+	if !at.IsZero() {
+		w.timer = cancel.WithDeadline(at, w.c.memory)
+		context.cancel = w.timer.Token()
+	}
+	if err := w.transfer(write); err != nil {
+		w.clearTimer()
+		w.close()
+	}
+}
+
+func (w *asyncWire) transfer(write bool) cant {
+	l := w.owner.loop
+	if write {
+		_ = try l.Write(w.h, w.output.Bytes())
+	} else {
+		_ = try l.Read(w.h, try l.Buffer(w.h))
+	}
+}
+
+func (w *asyncWire) clearTimer() {
+	if w.timer != nil {
+		w.timer.Free()
+		w.timer = nil
+	}
+}
+
+func (w *asyncWire) complete(kind async.Kind, n int, err error) {
+	w.clearTimer()
+	if kind == async.CloseDone {
+		delete(w.owner.live, w.h)
+		w.finish()
+		return
+	}
+	if err != nil {
+		w.close()
+		return
+	}
+	if kind == async.ReadDone {
+		b, e := w.owner.loop.Buffer(w.h)
+		if e != nil {
+			w.close()
+			return
+		}
+		w.input.Write(b[:n])
+		if w.idle {
+			w.start(false)
+		} else {
+			w.progress()
+		}
+		return
+	}
+	w.output.Reset()
+	if w.interim {
+		w.interim = false
+		w.progress()
+		return
+	}
+	c := w.c
+	if w.handled && !c.res.aborted && !c.werr {
+		w.sent()
+	}
+	if w.final || !c.server.doKeepAlives() {
+		w.close()
+		return
+	}
+	c.res.req.finish()
+	c.res.req = nil
+	c.requestMemory.Reset()
+	c.responseMemory.Reset()
+	c.bufr.Reset(&c.r)
+	c.bufw.Reset(&c.out)
+	w.part = nil
+	w.frame = chunkFrame{}
+	w.handled = false
+	atomic.StoreInt64(&c.since, runtime.Nanotime())
+	atomic.StoreUint32(&c.phase, connAwaits)
+	c.setState(StateIdle)
+	w.start(w.input.Len() == 0)
+}
+
+func (w *asyncWire) start(idle bool) {
+	s := w.c.server
+	w.idle = idle
+	w.started = time.Now()
+	w.readBy, w.writeBy = time.Time{}, time.Time{}
+	d := s.readHeaderTimeout()
+	if idle {
+		d = s.idleTimeout()
+	}
+	if d > 0 {
+		w.readBy = w.started.Add(d)
+	}
+	w.progress()
+}
+
+func (w *asyncWire) send() {
+	if w.output.Len() == 0 || w.c.werr {
+		w.close()
+		return
+	}
+	w.submit(true)
+}
+
+func (w *asyncWire) refuse(status int) {
+	w.final = true
+	w.output.WriteString("HTTP/1.1 ")
+	w.output.WriteString(strconv.Itoa(status, context.temp))
+	w.output.WriteString(" ")
+	w.output.WriteString(StatusText(status))
+	w.output.WriteString("\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
+	w.send()
+}
+
+// headerEnd advances only over new bytes. The message parser decides
+// which line endings and fields are valid.
+func headerEnd(p []byte, pos, line *int) int {
+	for *pos < len(p) {
+		i := bytes.IndexByte(p[*pos:], '\n')
+		if i < 0 {
+			*pos = len(p)
+			return 0
+		}
+		*pos += i + 1
+		n := *pos - *line
+		if n == 1 || n == 2 && p[*line] == '\r' {
+			return *pos
+		}
+		*line = *pos
+	}
+	return 0
+}
+
+type chunkFrame struct {
+	decoder                       internal.ChunkedReader
+	pos, line, end, startTrailers int
+	left, total                   uint64
+	data, trailers                bool
+}
+
+// scan finds the raw end of a chunked body, counting only payload bytes
+// against the application limit. Leave the actual decoding to Request.Body.
+func (f *chunkFrame) scan(p []byte, limit int64) int {
+	for {
+		if f.trailers {
+			f.end = headerEnd(p, &f.pos, &f.line)
+			if f.pos-f.startTrailers > 4096 {
+				return 400
+			}
+			if f.end == 0 {
+				return 0
+			}
+			return 200
+		}
+		if f.data {
+			if f.left > uint64(len(p)-f.pos) || len(p)-f.pos-int(f.left) < 2 {
+				return 0
+			}
+			f.pos += int(f.left)
+			if p[f.pos] != '\r' || p[f.pos+1] != '\n' {
+				return 400
+			}
+			f.pos += 2
+			f.line, f.data = f.pos, false
+		}
+		i := bytes.IndexByte(p[f.pos:], '\n')
+		if i < 0 {
+			f.pos = len(p)
+			if f.pos-f.line >= 4096 {
+				return 400
+			}
+			return 0
+		}
+		f.pos += i + 1
+		n, ok := f.decoder.FrameSize(p[f.line:f.pos])
+		if !ok {
+			return 400
+		}
+		if n == 0 {
+			f.trailers = true
+			f.line, f.startTrailers = f.pos, f.pos
+			continue
+		}
+		if limit > 0 && n > uint64(limit)-f.total || n > uint64(maxInt64)-f.total {
+			return 413
+		}
+		f.total += n
+		f.left, f.data = n, true
+	}
+}
+
+func (w *asyncWire) progress() {
+	c := w.c
+	limit := c.server.Async.MaxBodyBytes
+	if c.res.req == nil {
+		p := w.input.Bytes()
+		if c.afterPOST && w.scan == 0 {
+			w.input.Next(numLeadingCRorLF(p))
+			p = w.input.Bytes()
+		}
+		end := headerEnd(p, &w.scan, &w.line)
+		if int64(w.scan) > c.server.initialReadLimitSize() {
+			w.refuse(StatusRequestHeaderFieldsTooLarge)
+			return
+		}
+		if end == 0 {
+			w.submit(false)
+			return
+		}
+		w.scan, w.line = 0, 0
+		w.part = w.input.Next(end)
+		c.setState(StateActive)
+		if err := c.readRequest(); err != nil {
+			w.final = true
+			c.refuse(err)
+			w.send()
+			return
+		}
+		// ReadTimeout includes the time spent waiting for the header.
+		if d := c.server.ReadTimeout; d > 0 {
+			w.readBy = w.started.Add(d)
+		}
+		r := c.res.req
+		if limit > 0 && r.ContentLength > limit {
+			w.refuse(StatusRequestEntityTooLarge)
+			return
+		}
+		if r.expectsContinue() {
+			if r.ProtoAtLeast(1, 1) && r.ContentLength != 0 {
+				w.interim = true
+				w.output.WriteString("HTTP/1.1 100 Continue\r\n\r\n")
+				w.send()
+				return
+			}
+		} else if r.Header.get("Expect") != "" {
+			w.refuse(StatusExpectationFailed)
+			return
+		}
+	}
+	r := c.res.req
+	n := r.ContentLength
+	if len(r.TransferEncoding) > 0 {
+		switch code := w.frame.scan(w.input.Bytes(), limit); code {
+		case 0:
+			w.submit(false)
+			return
+		case StatusOK:
+			n = int64(w.frame.end)
+		default:
+			w.refuse(code)
+			return
+		}
+	}
+	if n > int64(w.input.Len()) {
+		w.submit(false)
+		return
+	}
+	if n > 0 {
+		w.part = w.input.Next(int(n))
+	}
+	if c.server.shuttingDown() || !atomic.CompareAndSwapUint32(&c.phase, connAwaits, connServes) {
+		w.close()
+		return
+	}
+	context.cancel = c.source.Token()
+	w.owner.pool.Go(w.handle)
+}
+
+// Only expose operations that can be honoured by the staged writer.
+// In particular, hijacking would hand out a socket still owned by the loop.
+type asyncResponse struct {
+	res *response
+}
+
+func (a *asyncResponse) Header() *Header      { return a.res.Header() }
+func (a *asyncResponse) WriteHeader(code int) { a.res.WriteHeader(code) }
+
+// vet:borrow p
+func (a *asyncResponse) Write(p []byte) int cant { return try a.res.Write(p) }
+
+// The pool owns all request and response storage through post.
+func (w *asyncWire) handle() cant grows Received {
+	c := w.c
+	res := &c.res
+	r := res.req
+	grow Received(method: r.Method, path: r.URL.Path, remote: c.remoteAddr)
+	serverHandler{c.server}.ServeHTTP(&asyncResponse{res}, r)
+	if res.aborted {
+		res.Flush()
+	} else {
+		res.finishRequest()
+	}
+	w.final = res.aborted || !res.shouldReuseConnection()
+	w.handled = true
+	w.owner.post(w)
+}
+
+func (w *asyncWire) sent() grows Sent {
+	r := &w.c.res
+	n := r.written
+	if r.req.Method == "HEAD" {
+		n = 0
+	}
+	grow Sent(status: r.status, bytes: n)
+}

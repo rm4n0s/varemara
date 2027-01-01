@@ -4,6 +4,8 @@ Varemara's own, in the place of Go's `internal/poll`: it is no port of a package
 
 ## Outcomes
 
+FD.Move transfers an open descriptor only when its reference count is zero. It clears the source atomically and leaves failed transfers untouched.
+
 The sockets of the package `net` stand on this package, and the functions of `net` that a program calls grow what happened: `Dialed`, `Listening`, `Accepted`, `Read`, `Written` and `Shut` (SPEC §17.5, and the table of `net`). A function of this package that calls the layer of the runtime grows nothing of its own, since the one that calls it does: where two layers of the library do the same thing, one of them grows, and that is `net`, which knows the address that the program meant and the leaf's values (`network`, `address`, `remote`, `bytes`).
 
 ### Outcomes

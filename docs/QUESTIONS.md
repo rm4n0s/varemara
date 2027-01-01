@@ -9437,3 +9437,9 @@ Use an unsigned simulator build of a temporary project with its own bundle ident
 **Chosen meanwhile** Keep ResponseWriter unchanged. ResponseRecorder exposes Committed because Code defaults to 200 even before a write. Follow Unwrap for middleware and observe writes on an unknown standalone writer. The server retains its actual writer during the call to distinguish a final status from informational headers. After commitment terminate HTTP/1 without the last chunk and abort an HTTP/2 stream. The caller owns a standalone writer, so the mux can only stop writing to it.
 
 **If changed** Adjust the optional commitment interface, recorder and standalone writer tests together. Requiring a new ResponseWriter method would break existing handlers.
+
+## 2533. How does HTTP transfer sockets and preserve message boundaries? (2027-01-01, step 73.2)
+
+**Chosen meanwhile** Keep the TCP listener and the existing Serve accept path. Move each accepted socket into the owning loop using Adopt. Reject unbounded MaxConns because the loop reserves slots at startup. Buffer one request before dispatch. Send 100 Continue after validating the header and declared size, close truncated messages without dispatch, and omit optional writer interfaces that would need socket access. This keeps the synchronous parser and chunk rules authoritative and preserves pipelined input.
+
+**If changed** Revisit admission, provisional responses, partial reads, buffering and ownership tests together before introducing streaming.

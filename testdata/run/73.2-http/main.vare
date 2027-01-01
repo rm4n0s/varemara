@@ -1,0 +1,80 @@
+// Feed both servers the same HTTP/1 requests one byte at a time.
+// covers: VR-3520 VR-3521
+package main
+
+import (
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"time"
+)
+
+func echo(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Date", "Fri, 01 Jan 2027 00:00:00 GMT")
+	b, err := io.ReadAll(r.Body, context.temp)
+	if err != nil {
+		http.Error(w, "bad body", 400)
+		return
+	}
+	_, _ = io.WriteString(w, r.URL.Path)
+	_, _ = w.Write(b)
+}
+
+func exchange(address, request string) string cant {
+	c := try net.Dial("tcp4", address)
+	defer c.Free()
+	try c.SetDeadline(time.Now().Add(5 * time.Second))
+	data := strings.Bytes(request, context.temp)
+	for i := 0; i < len(data); i++ {
+		_ = try c.Write(data[i : i+1])
+	}
+	result := try io.ReadAll(c, context.temp)
+	return strings.FromBytes(result, context.temp)
+}
+
+func compare() cant {
+	h := http.HandlerFunc(echo)
+	a := httptest.NewServer(h)
+	defer a.Free()
+	b := httptest.NewUnstartedServer(h)
+	b.Config.Async = &http.AsyncConfig{MaxBodyBytes: 4}
+	b.Start()
+	defer b.Free()
+	left := a.Listener.Addr().String(context.temp)
+	right := b.Listener.Addr().String(context.temp)
+	const head = " HTTP/1.1\r\nHost: local\r\n"
+	const last = head + "Connection: close\r\n"
+	const post = "POST /echo" + last
+	for _, test := range []struct{ name, request, want string }{
+		{"GET", "GET /ok" + last + "\r\n", "/ok"},
+		{"HEAD", "HEAD /head" + last + "\r\n", "Content-Length: 5"},
+		{"length", post + "Content-Length: 4\r\n\r\ntest", "/echotest"},
+		{"chunks", post + "Transfer-Encoding: chunked\r\n\r\n1;abc\r\nt\r\n3\r\nest\r\n0\r\nX-End: yes\r\n\r\n", "/echotest"},
+		{"continue", post + "Content-Length: 1\r\nExpect: 100-continue\r\n\r\na", "100 Continue"},
+		{"pipeline", "GET /first" + head + "\r\nGET /last" + last + "\r\n", "/firstHTTP/1.1 200"},
+		{"bad", "GET / HTTP/1.1\r\n\r\n", "400 Bad Request"},
+	} {
+		sync := try exchange(left, test.request)
+		loop := try exchange(right, test.request)
+		if sync != loop || !strings.Contains(loop, test.want) {
+			fmt.Printf("%s: sync %q async %q\n", test.name, sync, loop)
+			return
+		}
+		fmt.Println(test.name, "equal")
+	}
+	for _, over := range []string{"Content-Length: 5\r\n\r\n", "Transfer-Encoding: chunked\r\n\r\n5\r\n"} {
+		if !strings.HasPrefix(try exchange(right, strings.Concat(context.temp, post, over)), "HTTP/1.1 413 ") {
+			panic("body limit")
+		}
+	}
+	fmt.Println("length and chunk limits 413")
+}
+
+func main() {
+	if err := compare(); err != nil {
+		fmt.Println(err.Route(), err.Message)
+	}
+}

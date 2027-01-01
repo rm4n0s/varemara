@@ -612,3 +612,12 @@ func (lc *ListenConfig) listenTCP(net network, laddr *endpoint, address string, 
 func roundDurationUp(d time.Duration, to time.Duration) time.Duration {
 	return (d + to - 1) / to
 }
+
+// MoveSocket transfers an idle connection to the standard library's
+// asynchronous I/O loop. After success only Free and the addresses of
+// the old connection remain useful. Use io/async.Loop.Adopt.
+//
+// vet:borrow dst
+func (c *TCPConn) MoveSocket(dst *netfd.FD) bool {
+	return c != nil && dst.Move(&c.conn.fd)
+}
