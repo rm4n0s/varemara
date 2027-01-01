@@ -8710,6 +8710,17 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Proof:** No separate transcript required. [HTTP results](BENCHMARKS.md#http1-keep-alive-step-737) cover 80 runs with 149,509,852 timed responses. The [scanner measurements](SIMD.md#http1-header-boundaries-step-737) compare all three builds with the original loop.
 - **Deviations and follow-ups:** Owner-requested follow-up after M76, measured against 0174437c. Question 2550 records the ownership decisions. Measurements cover Linux amd64 only.
 
+## 73.8 Parse HTTP/1.1 requests in the async receive buffer
+
+- **Date:** 2027-01-01
+- **Branch:** feat/http-performance
+- **Summary:** Read into the connection buffer, parse a complete HTTP/1.1 head there, index common fields and borrow values until request cleanup. Validate each field during parsing. Defer cancellation registration for nonblocking transfers until they need to wait. Keep the existing handler API and the streaming parser for other versions, folded fields, limits and malformed input.
+- **Main files:** `std/net/http/{async,wirehead,request,server}.vare`, `std/io/async/{tcp,cancel}.vare`, both package port notes, `docs/BENCHMARKS.md` and `docs/SIMD.md`.
+- **Tests:** Four HTTP tests cover borrowed fields, independent clones, mutation, refills, workers, pipelines, limits and agreement with the streaming reader including chunked trailers. The new immediate-transfer test reproduced timer registration before the change and checks the pre-cancelled read route. No cases ported from errors or destiny.
+- **Checks:** All 17 Linux amd64 quick checks passed fresh. The first run exceeded the Unix socket path limit. Shortening the project temporary directory fixed the test environment. The next run exposed stale references in `TestUncovered` from 73.7. Commit `557f5b57` moves the six references to the identical source lines. The focused regression passed. GCC ThreadSanitizer passed for io/async and async HTTP. Async HTTP passed with native SIMD disabled and with release Clang. The HTTP port check and SIMD documentation tests passed. The affected preview selected 1,086 checks. Full qualification remains deferred.
+- **Proof:** No separate transcript required. [HTTP results](BENCHMARKS.md#async-http11-request-parsing-step-738) cover 140 trials and 214,494,050 timed responses against `c99c7688`, Rust Hyper and Go net/http.
+- **Deviations and follow-ups:** Owner-requested follow-up on the same branch. Question 2551 records the receive buffer lifetime. These measurements cover Linux amd64, inline handlers and request headers. Body and pipeline handling have functional tests.
+
 ## 74.1 Identify the current OS thread
 
 - **Date:** 2027-01-01

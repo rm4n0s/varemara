@@ -1,0 +1,165 @@
+package http
+
+import (
+	"bytes"
+	"internal/httpguts"
+	"mem"
+	"net/textproto"
+	"strings"
+)
+
+// wireHead indexes the common HTTP/1.1 fields while parsing the complete
+// head in the receive buffer. Host has its own slot. A presence bit gives
+// the first occurrence of a standard field a single map insertion. Only
+// values exposed through Request.Header need lists in the request arena.
+type wireHead struct {
+	line, host string
+	fields     Header
+	seen       uint32
+}
+
+const (
+	wireHost uint32 = 1 << iota
+	wireLength
+	wireTransfer
+	wireTrailer
+	wireConnection
+	wirePragma
+	wireAccept
+	wireEncoding
+	wireLanguage
+	wireAgent
+	wireCache
+	wireType
+	wireCookie
+	wireAuth
+	wireExpect
+	wireOrigin
+	wireReferer
+	wireUpgrade
+)
+
+// wireKey checks the HTTP token and normalizes its spelling in a single
+// pass. Keep the original frame intact for the streaming parser on fallback.
+// Only a name whose case changes needs scratch space.
+func wireKey(raw []byte, a *mem.Arena) (string, uint32) {
+	key := raw
+	upper, copied := true, false
+	for i, c := range raw {
+		if !httpguts.IsTokenRune(rune(c)) {
+			return "", 0
+		}
+		if upper && 'a' <= c && c <= 'z' || !upper && 'A' <= c && c <= 'Z' {
+			if !copied {
+				key = bytes.Clone(raw, a)
+				copied = true
+			}
+			key[i] = c ^ 32
+		}
+		upper = c == '-'
+	}
+	name := view(key)
+	switch name {
+	case "Host":
+		return "Host", wireHost
+	case "Content-Length":
+		return "Content-Length", wireLength
+	case "Transfer-Encoding":
+		return "Transfer-Encoding", wireTransfer
+	case "Trailer":
+		return "Trailer", wireTrailer
+	case "Connection":
+		return "Connection", wireConnection
+	case "Pragma":
+		return "Pragma", wirePragma
+	case "Accept":
+		return "Accept", wireAccept
+	case "Accept-Encoding":
+		return "Accept-Encoding", wireEncoding
+	case "Accept-Language":
+		return "Accept-Language", wireLanguage
+	case "User-Agent":
+		return "User-Agent", wireAgent
+	case "Cache-Control":
+		return "Cache-Control", wireCache
+	case "Content-Type":
+		return "Content-Type", wireType
+	case "Cookie":
+		return "Cookie", wireCookie
+	case "Authorization":
+		return "Authorization", wireAuth
+	case "Expect":
+		return "Expect", wireExpect
+	case "Origin":
+		return "Origin", wireOrigin
+	case "Referer":
+		return "Referer", wireReferer
+	case "Upgrade":
+		return "Upgrade", wireUpgrade
+	}
+	return name, 0
+}
+
+// parse reads a single framed head. All values borrow p until the request
+// ends. A folded line, a limit or malformed input takes the original parser
+// so it can apply its continuation rules and report the same error route.
+func (h *wireHead) parse(p []byte, limit int, a *mem.Arena) bool {
+	i := bytes.IndexByte(p, '\n')
+	if i < 0 {
+		return false
+	}
+	h.line = strings.TrimSuffix(view(p[:i]), "\r")
+	if !strings.HasSuffix(h.line, " HTTP/1.1") {
+		return false
+	}
+	p = p[i+1:]
+	h.fields = make(Header, min(16, len(p)/24), a)
+	for {
+		i = bytes.IndexByte(p, '\n')
+		if i < 0 {
+			return false
+		}
+		line := p[:i]
+		p = p[i+1:]
+		if i > 0 && line[i-1] == '\r' {
+			line = line[:i-1]
+		}
+		if len(line) == 0 {
+			return len(p) == 0
+		}
+		limit--
+		if limit < 0 {
+			return false
+		}
+		colon := bytes.IndexByte(line, ':')
+		if colon <= 0 {
+			return false
+		}
+		name, bit := wireKey(line[:colon], a)
+		raw := view(line[colon+1:])
+		if name == "" || !httpguts.ValidHeaderFieldValue(raw) {
+			return false
+		}
+		value := textproto.TrimString(raw)
+		repeated := h.seen&bit != 0
+		h.seen |= bit
+		if bit == wireHost {
+			if repeated {
+				return false
+			}
+			h.host = value
+			continue
+		}
+		var list [dynamic]string
+		if bit == 0 || repeated {
+			list = h.fields[name]
+		}
+		if list == nil {
+			list = make([dynamic]string, 1, 1, a)
+			list[0] = value
+		} else {
+			list = append(list, value)
+		}
+		h.fields[name] = list
+	}
+}

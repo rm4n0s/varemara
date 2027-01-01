@@ -5173,6 +5173,18 @@ Start after step 52.5. M66 and M67 are internal milestones included in M68. Work
 
 ---
 
+### 73.8 Parse HTTP/1.1 requests in the async receive buffer
+
+**Goal** Reduce per-field costs and immediate I/O overhead on the existing performance branch, with the same handler API.
+
+**Read** SPEC §§8.4, 17.3–17.4 and 17.6–17.7. Builds on 73.7.
+
+**Tasks** Parse a framed head directly, index common fields, borrow values for the request lifetime, validate HTTP fields as they are parsed and defer cancellation registration until a nonblocking transfer needs to wait.
+
+**Tests** Compare the streaming and direct readers. Check duplicates, limits, fallback, body refills, workers, pipelines, cancellation races, errors and outcomes. Compare the parent and branch with Go and Rust under the same load and record results in `BENCHMARKS.md`.
+
+---
+
 ## M74: Native services for GUI libraries
 
 **Prerequisites (O61).** Finish 73.6 first. Review SPEC §§11–14, 16.6, 17.1–5, 17.8–10, 21, 22.2, 23 and 28 and questions 2524–2526. Glutter is a consumer of these services. The steps below add reusable libraries and small test programs. Window protocols, bindings for graphics APIs and the toolkit itself belong to the consumer.

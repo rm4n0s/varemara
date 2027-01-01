@@ -253,3 +253,40 @@ func TestCollectorDeadline(t *testing.T) {
 		t.Fatalf("collector timeout: %v", err)
 	}
 }
+
+// An immediate transfer is still a normal completion. Only a pending
+// operation needs to register a timer or listen for cancellation.
+func TestImmediateTransfer(t *testing.T) {
+	l := testLoop(t, "poll")
+	defer l.Free()
+	ln, addr := listener(t, l)
+	peer := dial(t, addr)
+	defer peer.Free()
+	h := acceptPeer(t, l, ln)
+	src := cancel.WithTimeout(time.Hour)
+	defer src.Free()
+	context.cancel = src.Token()
+	calls := 0
+	l.clock = func() int64 {
+		calls++
+		return runtime.Nanotime()
+	}
+	id, err := l.Write(h, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls != 0 || l.Cancel(id) || l.timers != nil {
+		t.Error("completed write registered a timer or remained cancellable")
+	}
+	src.Cancel()
+	context.cancel = nil
+	if c := success(t, l, id); c.N != 0 {
+		t.Error("empty write reported data")
+	}
+	var b [1]byte
+	stopped := readWith(t, l, h, src.Token(), b[:])
+	c := one(t, l, stopped)
+	if err := c.Check(); err == nil || !err.HasRoute(readWith->Loop.Read->operation.report.Cancelled) {
+		t.Fatalf("pre-cancelled read: %v", err)
+	}
+}

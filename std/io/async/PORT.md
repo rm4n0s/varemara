@@ -47,6 +47,12 @@ thread's temporary arena. Check transfers a saved failure exactly once.
 
 ## Cancellation
 
+Reads and writes keep the submission place even on immediate completion.
+The owner checks the token before trying a nonblocking transfer. A transfer
+that needs to wait registers its control slot, notification and deadline
+before returning its ID. Registration observes cancellation during the
+attempt. A read submitted to a completion driver registers before submission.
+
 Each operation keeps the submitting token. Its source must outlive the
 operation. Cancel(id) returns true when a request to stop was posted.
 A successful transfer can still win the race. Wait for the terminal result

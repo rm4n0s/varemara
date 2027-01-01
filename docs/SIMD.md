@@ -3028,6 +3028,7 @@ Measured on: AMD Ryzen 9 6900HX with Radeon Graphics. Each number is the least o
 
 ### `net/http`
 
+- `wireHead.parse` uses `bytes.IndexByte` and `httpguts.ValidHeaderFieldValue`. `wireKey` checks each short name while tracking case after a hyphen (step 73.8).
 - `headerEnd` compares newline masks from 64 unread bytes on and falls back to `headerEndGeneric` for the tail (step 73.7).
 
 - `stringContainsCTLByte` and `hexEscapeNonASCII`: versions from 64 bytes on (step 25.10, the tables). `newlineToSpace` looks with `strings.IndexByte`. `validCookieValueByte` and `validCookiePathByte` are functions that `sanitizeOrWarn` is given and calls for every byte.

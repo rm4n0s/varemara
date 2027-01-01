@@ -393,3 +393,46 @@ Median of five runs on Linux amd64, Ryzen AI Max+ 395. Each server used CPUs 0�
 Arrows compare `0174437c` with `feat/http-performance`. Both ran four async loops with inline handlers. GCC 16.2.1 and Clang 23.1.8 used `-release -lto`. Native used its default flags. Go 1.27.3 used GOMAXPROCS=4. Rust 1.101.0 ran Hyper 1.13.1 on Tokio 1.55.1 with four workers in release mode.
 
 The short request stays below the [SIMD threshold](SIMD.md#http1-header-boundaries-step-737). Clang and Hyper had overlapping throughput ranges. These results cover a small in-memory handler without TLS or storage access.
+
+## Async HTTP/1.1 request parsing (step 73.8)
+
+Median of five runs per configuration on Linux amd64, Ryzen AI Max+ 395. Arrows compare `c99c7688` with step 73.8 in the same experiment. CPU is server user plus kernel time per response. The p99 column gives latency after the change or for the reference server.
+
+### 41 bytes, one header
+
+| Server | Requests/s | Change | CPU µs | p99 µs |
+|---|---:|---:|---:|---:|
+| Varemara Clang | 599,083 → 652,534 | +8.9% | 4.02 → 3.60 | 119 |
+| Varemara GCC | 582,983 → 632,437 | +8.5% | 4.25 → 3.78 | 119 |
+| Varemara native | 317,218 → 360,902 | +13.8% | 9.69 → 8.19 | 201 |
+| Rust Hyper | 605,153 | — | 3.31 | 180 |
+| Go net/http | 414,638 | — | 6.00 | 622 |
+
+### 275 bytes, ten headers
+
+| Server | Requests/s | Change | CPU µs | p99 µs |
+|---|---:|---:|---:|---:|
+| Varemara Clang | 526,113 → 607,664 | +15.5% | 4.88 → 4.04 | 131 |
+| Varemara GCC | 508,838 → 583,008 | +14.6% | 5.14 → 4.25 | 125 |
+| Varemara native | 215,761 → 277,818 | +28.8% | 15.58 → 11.50 | 264 |
+| Rust Hyper | 557,324 | — | 3.81 | 193 |
+| Go net/http | 354,614 | — | 7.29 | 763 |
+
+On ten headers Clang served 9.0% more requests/s than Hyper and used 5.9% more CPU per response. Across five runs Clang ranged from 599,706 to 630,863 requests/s and Hyper from 554,069 to 580,009.
+
+### Header count and size
+
+| Request | Clang before | Clang after | Rust Hyper | Go net/http |
+|---|---:|---:|---:|---:|
+| 275 bytes, two fields | 601,451 | 645,244 | 595,855 | 395,565 |
+| 275 bytes, ten fields | 526,113 | 607,664 | 557,324 | 354,614 |
+| 275 bytes, ten fields with five standard names replaced | 530,738 | 594,945 | 544,724 | 348,472 |
+| 1,024 bytes, two fields | 581,254 | 636,671 | 581,440 | 350,631 |
+
+The last table shows requests/s. The two-field requests use Host and a padded X-Trace value. The ten-field requests use Host, five other standard fields and four custom fields. Renaming five fields keeps the original lengths and values.
+
+The servers used CPUs 0–3. Varemara ran four async loops with inline handlers. GCC 16.2.1 and Clang 23.1.8 used `-release -lto`. Native used its default flags. Go 1.27.3 ran with `GOMAXPROCS=4`. Rust 1.101.0 ran Hyper 1.13.1 on Tokio 1.55.1 with four workers in release mode.
+
+Each trial started a new server. Eight client threads on CPUs 8–15 sent one `GET /health` at a time per connection over 64 persistent loopback connections. The client checked the 118-byte response including status 200, content length and the two-byte body. Each run warmed up for one second and measured three seconds. Trial order rotated across five rounds.
+
+The 140 runs completed 214,494,050 timed exchanges. CPU covers the server process lifetime including startup, the probe, warm-up and drain, divided by all completed responses. Throughput and latency exclude warm-up and drain. Larger requests here have more header data. The test uses no request body, TLS or storage.

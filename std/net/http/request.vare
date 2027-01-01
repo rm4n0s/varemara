@@ -1167,18 +1167,25 @@ func ReadRequest(b *bufio.Reader, a mem.Allocator = context.allocator) *Request 
 // the function with the limit is readRequestLimit.)
 //
 // vet:result 1 own
-func readRequest(b *bufio.Reader, memory *mem.Arena, a mem.Allocator, maxHeaders int64) *Request cant EOF, UnexpectedEOF, MalformedRequest, InvalidMethod, MalformedVersion, HeaderTooLarge, TooManyHosts {
-	tp := textproto.NewReader(b, memory)
-
+func readRequest(b *bufio.Reader, memory *mem.Arena, a mem.Allocator, maxHeaders int64, head *wireHead = nil) *Request cant EOF, UnexpectedEOF, MalformedRequest, InvalidMethod, MalformedVersion, HeaderTooLarge, TooManyHosts {
 	req := newRequest(memory, a)
 
-	// First line: GET /index.html HTTP/1.0
-	s, err := tp.ReadLine(memory)
-	if err != nil {
-		if err.Tag == bufio.Reader.ReadLine.EOF {
-			fail EOF("EOF")
+	// Share request line, URI and transfer semantics between the framed
+	// server and the streaming parser.
+	var tp textproto.Reader
+	var s string
+	if head != nil {
+		s = head.line
+	} else {
+		tp = textproto.NewReader(b, memory)
+		line, err := tp.ReadLine(memory)
+		if err != nil {
+			if err.Tag == bufio.Reader.ReadLine.EOF {
+				fail EOF("EOF")
+			}
+			fail err
 		}
-		fail err
+		s = line
 	}
 
 	var ok bool
@@ -1215,37 +1222,46 @@ func readRequest(b *bufio.Reader, memory *mem.Arena, a mem.Allocator, maxHeaders
 		req.URL.Scheme = ""
 	}
 
-	// Subsequent lines: Key: value.
-	mimeHeader, err := tp.ReadMIMEHeader(memory, math.MaxInt64, maxHeaders)
-	if err != nil {
-		if err.Tag == bufio.Reader.ReadLine.EOF {
-			fail UnexpectedEOF("unexpected EOF")
-		}
-		if err.Tag == textproto.Reader.ReadMIMEHeader.MessageTooLarge {
-			fail HeaderTooLarge("http: request too large")
-		}
-		fail err
-	}
-	req.Header = Header(mimeHeader)
-	hosts := req.Header.values("Host")
-	if len(hosts) > 1 {
-		fail TooManyHosts("too many Host headers")
-	}
-
-	// RFC 7230, section 5.3: Must treat
-	//	GET /index.html HTTP/1.1
-	//	Host: www.google.com
-	// and
-	//	GET http://www.google.com/index.html HTTP/1.1
-	//	Host: doesntmatter
-	// the same. In the second case, any Host line is ignored.
 	req.Host = req.URL.Host
-	if req.Host == "" && len(hosts) != 0 {
-		// The string lives in the request arena even after Host is removed.
-		req.Host = hosts[0]
+	if head != nil {
+		req.Header = head.fields
+		if req.Host == "" {
+			req.Host = head.host
+		}
+	} else {
+		mimeHeader, err := tp.ReadMIMEHeader(memory, math.MaxInt64, maxHeaders)
+		if err != nil {
+			if err.Tag == bufio.Reader.ReadLine.EOF {
+				fail UnexpectedEOF("unexpected EOF")
+			}
+			if err.Tag == textproto.Reader.ReadMIMEHeader.MessageTooLarge {
+				fail HeaderTooLarge("http: request too large")
+			}
+			fail err
+		}
+		req.Header = Header(mimeHeader)
+		hosts := req.Header.values("Host")
+		if len(hosts) > 1 {
+			fail TooManyHosts("too many Host headers")
+		}
+		// An absolute request URI takes precedence over the Host field.
+		if req.Host == "" && len(hosts) != 0 {
+			req.Host = hosts[0]
+		}
 	}
 
-	fixPragmaCacheControl(&req.Header)
+	if head == nil || head.seen&wirePragma != 0 {
+		fixPragmaCacheControl(&req.Header)
+	}
+	// HTTP/1.1 requests with no framing fields have an empty body.
+	// Keep every declared length, coding and trailer on the shared path.
+	if head != nil && head.seen&(wireLength|wireTransfer|wireTrailer) == 0 {
+		req.Body = NoBody
+		if head.seen&wireConnection != 0 {
+			req.Close = shouldClose(req.ProtoMajor, req.ProtoMinor, req.Header, false)
+		}
+		return req
+	}
 
 	// Transfer semantics for Requests are exactly like those for
 	// Responses with status code 200, responding to a GET method

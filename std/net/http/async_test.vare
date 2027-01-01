@@ -533,3 +533,201 @@ func TestAsyncWireControls(t *testing.T) {
 		t.Error("close did not cancel")
 	}
 }
+
+func TestAsyncWireHead(t *testing.T) {
+	const line = "GET / HTTP/1.1\r\n"
+	const host = "hOST: local\r\n"
+	const prefix = line + host + "x-test: \t"
+	wire := strings.Bytes(prefix+"first \t\r\nX-Test: second\r\nAccept: a\r\naCCEPT: b\r\nEmpty:\r\n\r\n", context.temp)
+	a := newMemory(context.allocator)
+	defer a.Destroy()
+	var h wireHead
+	if !h.parse(wire, 6, a) || h.host != "local" || h.line != "GET / HTTP/1.1" || h.fields.has("Host") {
+		t.Fatal("request line or dedicated host slot")
+	}
+	if v := h.fields.Values("X-Test"); len(v) != 2 || v[0] != "first" || v[1] != "second" || &bytesOf(v[0])[0] != &wire[len(prefix)] {
+		t.Fatal("expected ordered values borrowed from the input")
+	}
+	if v := h.fields.Values("Accept"); len(v) != 2 || v[0] != "a" || v[1] != "b" || len(h.fields.Values("Empty")) != 1 {
+		t.Fatal("mixed case duplicate or empty field")
+	}
+	clone := h.fields.Clone()
+	defer clone.Free()
+	h.fields.Add("Accept", "c")
+	h.fields.Set("X-Test", "replacement")
+	h.fields.Del("Empty")
+	if h.fields.Get("X-Test") != "replacement" || h.fields.has("Empty") || len(h.fields.Values("Accept")) != 3 {
+		t.Fatal("mutating the handler map")
+	}
+	a.Reset()
+	wire[len(prefix)] = '!'
+	if clone.Get("X-Test") != "first" {
+		t.Fatal("clone still refers to received bytes")
+	}
+	for _, text := range []string{
+		line + host + host + "\r\n",
+		line + "X: one\r\n continued\r\n\r\n",
+		line + "X : one\r\n\r\n",
+		line + "X: bad\x00value\r\n\r\n",
+		line + "X: bad\rvalue\r\n\r\n",
+		line + "X: bad\x7fvalue\r\n\r\n",
+		line + "missing colon\r\n\r\n",
+		line + "X: one\r\nY: two\r\nZ: three\r\n\r\n",
+	} {
+		var bad wireHead
+		if bad.parse(strings.Bytes(text, context.temp), 2, a) {
+			t.Errorf("should defer to the full parser: %q", text)
+		}
+		a.Reset()
+	}
+}
+
+// A body read may need new storage after the header has been borrowed.
+func TestAsyncPinnedHead(t *testing.T) {
+	var w asyncWire
+	defer w.input.Free()
+	defer w.pinned.Free()
+	a := newMemory(context.allocator)
+	defer a.Destroy()
+	const head = "POST / HTTP/1.1\r\nHost: local\r\nContent-Length: 8192\r\nX-Check: original\r\n\r\n"
+	w.input.WriteString(head + "abc")
+	w.consumed = len(head)
+	var h wireHead
+	if !h.parse(w.input.Bytes()[:w.consumed], 3, a) {
+		t.Fatal("header")
+	}
+	for range 2 {
+		buf := w.readSpace()
+		for i := range buf {
+			buf[i] = 'z'
+		}
+		w.input.Write(buf)
+	}
+	if h.fields.Get("X-Check") != "original" || h.host != "local" || w.input.Len() != 8195 || view(w.input.Bytes()[:3]) != "abc" {
+		t.Error("body refill overwrote a header or lost the body prefix")
+	}
+}
+
+// Exercise the buffer lifetime through refill, worker handoff, the next
+// pipelined request and the streaming parser's folded-field fallback.
+func TestAsyncHeadPipeline(t *testing.T) {
+	for _, inline := range []bool{false, true} {
+		testHeadPipeline(t, inline)
+	}
+}
+
+func testHeadPipeline(t *testing.T, inline bool) {
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		b, err := io.ReadAll(r.Body, context.temp)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		if r.Header.has("Host") {
+			t.Error("Host in handler header")
+		}
+		switch r.URL.Path {
+		case "/first":
+			if len(b) != 12288 || r.Host != "first" || r.Header.Get("X-Name") != "original" {
+				t.Error("first message lost its body or header")
+			}
+		case "/second":
+			if len(b) != 0 || r.Host != "second" || r.Header.Get("X-Name") != "two parts" {
+				t.Error("wrong folded or pipelined field")
+			}
+		case "/third":
+			if r.Host != "absolute" || r.Header.Get("Cache-Control") != "no-cache" || !r.Close {
+				t.Error("absolute URI, Pragma or Connection changed")
+			}
+		default:
+			t.Errorf("unexpected request %q", r.URL.Path)
+		}
+		_, _ = io.WriteString(w, r.URL.Path)
+	}))
+	cs.srv.Async = &AsyncConfig{Inline: inline}
+	cs.srv.MaxHeaderValueCount = 4
+	cs.start()
+	defer cs.Free()
+	const first = "POST /first HTTP/1.1\r\nHost: first\r\nX-Name: original\r\ncOnTeNt-LeNgTh: 12288\r\n\r\n"
+	const second = "GET /second HTTP/1.1\r\nHost: second\r\nX-Name: two\r\n parts\r\n\r\n"
+	const third = "GET http://absolute/third HTTP/1.1\nHost: ignored\nPragma: no-cache\nConnection: close\n\n"
+	const prefix = "GET / HTTP/1.1\r\nHost: local\r\n"
+	for _, test := range []struct{ in, want string }{
+		{strings.Concat(context.temp, first, strings.Repeat("x", 12288, context.temp), second, third), "200 "},
+		{prefix + "HOST: other\r\n\r\n", "400 "},
+		{prefix + "X : space\r\n\r\n", "400 "},
+		{prefix + "X: one\r\nX: two\r\nX: three\r\nX: four\r\n\r\n", "431 "},
+		{prefix + "Content-Length: 1\r\ncontent-length: 2\r\n\r\n", "400 "},
+	} {
+		c, err := net.Dial("tcp4", cs.addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Free()
+		if err := c.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(c, test.in); err != nil {
+			t.Fatal(err)
+		}
+		out, err := io.ReadAll(c, context.temp)
+		s := view(out)
+		if err != nil || !strings.HasPrefix(s, strings.Concat(context.temp, "HTTP/1.1 ", test.want)) {
+			t.Fatalf("inline %v: got %q %v, want %s", inline, s, err, test.want)
+		}
+		if test.want == "200 " && (!strings.Contains(s, "/firstHTTP/1.1 200 ") || !strings.Contains(s, "/secondHTTP/1.1 200 ") || !strings.HasSuffix(s, "/third")) {
+			t.Errorf("pipeline: %q", s)
+		}
+	}
+}
+
+func TestAsyncHeadMatchesReader(t *testing.T) {
+	for _, test := range []struct{ head, body string }{
+		{"GET / HTTP/1.1\r\nHost: local\r\n\r\n", ""},
+		{"GET http://example.com:8080/a?a=b HTTP/1.1\nHost: proxy\nPRAGMA: no-cache\nConnection: close\n\n", ""},
+		{"CONNECT example.com:443 HTTP/1.1\r\n\r\n", ""},
+		{"POST / HTTP/1.1\r\nHost: local\r\nContent-Length: 3\r\ncontent-LENGTH: 3\r\nExpect: 100-continue\r\n\r\n", "abc"},
+		{"POST / HTTP/1.1\r\nHost: local\r\nTransfer-Encoding: chunked\r\nTrailer: X-End\r\n\r\n", "3\r\nabc\r\n0\r\nX-End: yes\r\n\r\n"},
+		{"GET / HTTP/1.1\r\nHost: local\r\nAccept: a\r\naCCEPT: b\r\nx-empty:\r\nX-Custom: \tcontent \t\r\nX-High: \xff\r\n\r\n", ""},
+	} {
+		a := newMemory(context.allocator)
+		defer a.Destroy()
+		var head wireHead
+		if !head.parse(strings.Bytes(test.head, context.temp), 32, a) {
+			t.Fatalf("unexpected fallback on %q", test.head)
+		}
+		got, err := readRequest(reader(test.body, 16), a, context.allocator, 32, &head)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer got.finish()
+		want, err := ReadRequest(reader(strings.Concat(context.temp, test.head, test.body), 16))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer want.Free()
+		if got.Method != want.Method || got.RequestURI != want.RequestURI || got.Host != want.Host || got.Close != want.Close ||
+			got.ContentLength != want.ContentLength || len(got.TransferEncoding) != len(want.TransferEncoding) || len(got.Header) != len(want.Header) {
+			t.Errorf("different request for %q", test.head)
+		}
+		for key, values := range want.Header {
+			have := got.Header[key]
+			if len(have) != len(values) {
+				t.Fatalf("different value count for %q", key)
+			}
+			for i, value := range values {
+				if have[i] != value {
+					t.Errorf("different field %q at %d", key, i)
+				}
+			}
+		}
+		b, err := io.ReadAll(got.Body, context.temp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ref, err := io.ReadAll(want.Body, context.temp)
+		if err != nil || view(b) != view(ref) || got.Trailer.Get("X-End") != want.Trailer.Get("X-End") {
+			t.Errorf("different body or trailer for %q: %v", test.head, err)
+		}
+	}
+}

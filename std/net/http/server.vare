@@ -733,7 +733,7 @@ func (ecr *expectContinueReader) Close() cant {
 // readRequest reads the next request from the connection, and makes c.res the
 // response for it. An error with the metadata "code" is for the client: the status
 // that it gets. (TimeFormat stands in header.vare.)
-func (c *conn) readRequest() cant TooLarge, VersionNotSupported, BadRequest {
+func (c *conn) readRequest(head *wireHead = nil) cant TooLarge, VersionNotSupported, BadRequest {
 	t0 := time.Now()
 	var wholeReqDeadline time.Time // or zero if none
 	if d := c.server.ReadTimeout; d > 0 {
@@ -746,12 +746,12 @@ func (c *conn) readRequest() cant TooLarge, VersionNotSupported, BadRequest {
 	}()
 
 	c.r.setReadLimit(c.server.initialReadLimitSize())
-	if c.afterPOST {
+	if c.afterPOST && head == nil {
 		// RFC 7230 section 3 tolerance for old buggy clients.
 		peek, _ := c.bufr.Peek(4) // readRequest will get err below
 		_, _ = c.bufr.Discard(numLeadingCRorLF(peek))
 	}
-	req, err := readRequest(&c.bufr, c.requestMemory, c.memory, int64(c.server.maxHeaderValueCount()))
+	req, err := readRequest(&c.bufr, c.requestMemory, c.memory, int64(c.server.maxHeaderValueCount()), head)
 	if err != nil {
 		if c.r.hitReadLimit() {
 			fail TooLarge("http: request too large")
@@ -768,26 +768,35 @@ func (c *conn) readRequest() cant TooLarge, VersionNotSupported, BadRequest {
 	c.afterPOST = req.Method == "POST"
 	c.r.setInfiniteReadLimit()
 
-	hosts := req.Header.values("Host")
 	isH2Upgrade := req.isH2Upgrade()
-	if req.ProtoAtLeast(1, 1) && len(hosts) == 0 && !isH2Upgrade && req.Method != "CONNECT" {
+	var host string
+	var present bool
+	if head != nil {
+		host, present = head.host, head.seen&wireHost != 0
+	} else if hosts := req.Header.values("Host"); len(hosts) > 0 {
+		host, present = hosts[0], true
+	}
+	if req.ProtoAtLeast(1, 1) && !present && !isH2Upgrade && req.Method != "CONNECT" {
 		fail BadRequest("missing required Host header", code: StatusBadRequest)
 	}
-	if len(hosts) == 1 && !httpguts.ValidHostHeader(hosts[0]) {
+	if present && !httpguts.ValidHostHeader(host) {
 		fail BadRequest("malformed Host header", code: StatusBadRequest)
 	}
-	for k, vv := range req.Header {
-		if !httpguts.ValidHeaderFieldName(k) {
-			fail BadRequest("invalid header name", code: StatusBadRequest)
-		}
-		for _, v := range vv {
-			if !httpguts.ValidHeaderFieldValue(v) {
-				fail BadRequest("invalid header value", code: StatusBadRequest)
+	// The MIME parser also accepts non-HTTP field names. The framed
+	// parser has already enforced both HTTP checks on every field.
+	if head == nil {
+		for k, vv := range req.Header {
+			if !httpguts.ValidHeaderFieldName(k) {
+				fail BadRequest("invalid header name", code: StatusBadRequest)
+			}
+			for _, v := range vv {
+				if !httpguts.ValidHeaderFieldValue(v) {
+					fail BadRequest("invalid header value", code: StatusBadRequest)
+				}
 			}
 		}
+		delete(req.Header, "Host")
 	}
-	// readRequest owns the whole arena. The host value stays live there.
-	delete(req.Header, "Host")
 
 	req.server = c.server
 	req.RemoteAddr = c.remoteAddr

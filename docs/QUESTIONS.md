@@ -9547,3 +9547,9 @@ The port uses the active version's Unicode 17.0.0 data, including its defaults f
 **Chosen meanwhile** A connection retains only the wire date and its Unix second across responses. Header strings can share storage in the request arena because individual frees there do nothing. Keep independent blocks for other allocators. Capture a fresh place on every submission, with its own branch names. Each cancellation tree keeps its original lock stripe when an ancestor goes away.
 
 **If changed** Recheck overlapping operations, notification removal during source disposal, retained names after resume, reader refills and requests crossing a second boundary.
+
+## 2551. When can an HTTP/1.1 request borrow its receive buffer? (2027-01-01, step 73.8)
+
+**Chosen meanwhile** A framed async request owns the receive region through request cleanup. A later body read parks that region and moves the unread body prefix to another buffer. Worker read-ahead stays separate until the previous request ends. Only the server's arena-backed header map borrows wire strings. A clone owns its copies. The streaming reader handles folded fields, limits and malformed input. Both paths use the shared URI and transfer rules.
+
+**If changed** Recheck header mutation, body reads after 100 Continue, pipelining, shutdown, cancellation during a partial write and the saved submission route.

@@ -306,14 +306,22 @@ func (l *Loop) transfer(h Handle, k Kind) (*socket, ID) cant NotConnected, Busy 
 
 func (l *Loop) startTransfer(s *socket, dir *ID, id ID, data []byte) {
 	*dir = id
-	l.ops[id.key.Index()].data = data
-	if l.begin(id, s) {
-		if l.driver != nil && len(data) > 0 && l.ops[id.key.Index()].result.Kind == ReadDone {
-			l.submit(&l.ops[id.key.Index()], nil, nil)
-		} else {
-			l.attempt(s, dir)
+	op := &l.ops[id.key.Index()]
+	op.data = data
+	// A completion driver owns a submitted read until the packet arrives.
+	// Keep the normal stop path for an already cancelled submission.
+	if l.driver != nil && len(data) > 0 && op.result.Kind == ReadDone {
+		if l.begin(id, s) {
+			l.submit(op, nil, nil)
 		}
+		return
 	}
+	if op.token != nil && op.token.Done() && !l.begin(id, s) {
+		return
+	}
+	// The ID has not left this thread yet. Try once before publishing a
+	// control slot, subscribing to the token or inserting a deadline.
+	l.attempt(s, dir)
 }
 
 func (l *Loop) attempt(s *socket, dir *ID) {
@@ -328,6 +336,11 @@ func (l *Loop) attempt(s *socket, dir *ID) {
 	op.result.N += n
 	if why == netfd.Interrupted || why == netfd.WouldBlock ||
 		why == netfd.OK && op.result.Kind == WriteDone && op.result.N < len(op.data) {
+		// Watch rechecks the token under the tree lock, including any
+		// cancellation that raced with the nonblocking attempt.
+		if op.socket == nil && !l.begin(*dir, s) {
+			return
+		}
 		if l.driver != nil {
 			l.submit(op, nil, nil)
 		}

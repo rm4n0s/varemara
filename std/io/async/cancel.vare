@@ -156,6 +156,9 @@ func (l *Loop) interrupts() bool {
 			}
 		}
 	}
+	if l.timers == nil {
+		return woke
+	}
 	now := l.clock()
 	for l.timers != nil && l.timers.deadline <= now {
 		op := l.timers

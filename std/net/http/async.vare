@@ -359,6 +359,8 @@ type asyncWire struct {
 	ahead                         int
 	returning                     bool
 	input, output                 bytes.Buffer
+	pinned                        bytes.Buffer
+	consumed                      int
 	working                       bool
 	handoff                       uint32
 	writeErr                      error
@@ -379,6 +381,7 @@ func (w *asyncWire) Close()                       { w.c.source.Cancel() }
 func (w *asyncWire) Free() {
 	w.peer.Free()
 	w.input.Free()
+	w.pinned.Free()
 	w.output.Free()
 	free(w, w.owner.server.memory())
 }
@@ -496,8 +499,23 @@ func (w *asyncWire) transfer(write bool) cant {
 	if write {
 		_ = try l.Write(w.h, w.output.Bytes())
 	} else {
-		_ = try l.Read(w.h, try l.Buffer(w.h))
+		_ = try l.Read(w.h, w.readSpace())
 	}
+}
+
+// readSpace lends the loop the unused end of input until ReadDone. If
+// a body spans reads, park the buffer that owns the parsed header and
+// carry only the unread body prefix into the next buffer. This also covers
+// the read after a 100 Continue response.
+func (w *asyncWire) readSpace() []byte {
+	if w.consumed != 0 {
+		w.pinned, w.input = w.input, w.pinned
+		w.input.Write(w.pinned.Bytes()[w.consumed:])
+		w.consumed = 0
+	}
+	const readSize = 4096
+	w.input.Grow(readSize)
+	return w.input.AvailableBuffer()[:readSize]
 }
 
 func (w *asyncWire) clearTimer() {
@@ -541,16 +559,6 @@ func (w *asyncWire) returned() {
 	w.request.Cancel()
 	w.request.Free()
 	w.request = nil
-	if w.ahead > 0 {
-		p, err := w.owner.loop.Buffer(w.h)
-		if err != nil {
-			free(err)
-			w.close()
-			return
-		}
-		w.input.Write(p[:w.ahead])
-		w.ahead = 0
-	}
 	w.send()
 }
 
@@ -581,12 +589,8 @@ func (w *asyncWire) complete(kind async.Kind, n int, err error) {
 		return
 	}
 	if kind == async.ReadDone {
-		b, e := w.owner.loop.Buffer(w.h)
-		if e != nil {
-			w.close()
-			return
-		}
-		w.input.Write(b[:n])
+		// Commit the bytes already placed in the reserved capacity.
+		w.input.Write(w.input.AvailableBuffer()[:n])
 		if w.idle {
 			w.start(false)
 		} else {
@@ -618,6 +622,21 @@ func (w *asyncWire) complete(kind async.Kind, n int, err error) {
 	c.bufr.Reset(&c.r)
 	c.bufw.Reset(&c.out)
 	w.part = nil
+	// Nothing can borrow the request now. Only here may we compact
+	// input or append pipeline bytes received during a worker handoff.
+	w.input.Next(w.consumed)
+	w.consumed = 0
+	w.pinned.Reset()
+	if w.ahead > 0 {
+		p, err := w.owner.loop.Buffer(w.h)
+		if err != nil {
+			free(err)
+			w.close()
+			return
+		}
+		w.input.Write(p[:w.ahead])
+		w.ahead = 0
+	}
 	w.frame = chunkFrame{}
 	w.handled = false
 	atomic.StoreInt64(&c.since, runtime.Nanotime())
@@ -780,9 +799,16 @@ func (w *asyncWire) progress() {
 			return
 		}
 		w.scan, w.line = 0, 0
-		w.part = w.input.Next(end)
+		w.consumed = end
+		w.part = p[:end]
 		c.setState(StateActive)
-		if err := c.readRequest(); err != nil {
+		var head wireHead
+		var direct *wireHead
+		if head.parse(w.part, c.server.maxHeaderValueCount(), c.requestMemory) {
+			direct = &head
+			w.part = nil
+		}
+		if err := c.readRequest(direct); err != nil {
 			w.final = true
 			c.refuse(err)
 			w.send()
@@ -811,8 +837,9 @@ func (w *asyncWire) progress() {
 	}
 	r := c.res.req
 	n := r.ContentLength
+	data := w.input.Bytes()[w.consumed:]
 	if len(r.TransferEncoding) > 0 {
-		switch code := w.frame.scan(w.input.Bytes(), limit); code {
+		switch code := w.frame.scan(data, limit); code {
 		case 0:
 			w.submit(false)
 			return
@@ -823,12 +850,13 @@ func (w *asyncWire) progress() {
 			return
 		}
 	}
-	if n > int64(w.input.Len()) {
+	if n > int64(len(data)) {
 		w.submit(false)
 		return
 	}
 	if n > 0 {
-		w.part = w.input.Next(int(n))
+		w.part = data[:int(n)]
+		w.consumed += int(n)
 	}
 	if c.server.shuttingDown() || !atomic.CompareAndSwapUint32(&c.phase, connAwaits, connServes) {
 		w.close()
