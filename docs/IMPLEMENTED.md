@@ -8951,3 +8951,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 17 quick and five focused package checks passed, including Clang address/undefined and WASI. Nine focused build and end-to-end tests, the library checks, strict C and recording-disabled page runs passed. Portcheck found 37 of 84 names, 47 documented omissions, none unaccounted for. Affected preview selected 1,085 checks. Full validation deferred.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Question 2548 covers argument and reference lifetimes. The native profile command cannot target js/wasm32 or take a backend option. The recorded profile is for Linux. Browser event dispatch is due at 76.2.
+
+## 76.2 Register and retire browser callbacks
+
+- **Date:** 2027-01-01
+- **Branch:** feat/step-76.2-js-callbacks
+- **Summary:** Clone the registered closure, lend arguments for the call and disconnect removed wrappers. Return captures after the last nested invocation. Dispose remaining host references when a module ends.
+- **Main files:** `std/syscall/js/`, `misc/wasm/varemara.js`, `internal/build/wasm*.go`, `testdata/e2e/js-callback/`, `examples/web-event/`, NOTICE and trace tables.
+- **Tests:** Reproduced the missing Func API. Adapted Go's event callback case. Checked registration failures, rejected release of borrowed arguments, nested calls, callback errors, self-removal, queued delivery after slot reuse, disposal and 100 cycles with zero live references or blocks. A loopback browser test timed out. Ran the example offline with a real Chromium button. Both Node and Chromium passed three consecutive times.
+- **Checks:** Regenerated the stale requirements table after TestTheList failed. All 16 quick checks passed on rerun. Five focused package configurations including Clang address/undefined and WASI passed, as did ten page and WebAssembly tests, the library checks and portcheck (60 of 84 names, 24 documented omissions). Affected preview selected 1,085 checks. Full validation deferred.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Question 2549 records the synchronous callback and disposal rules. Browser testing used Chromium on Linux.

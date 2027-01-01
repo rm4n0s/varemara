@@ -9535,3 +9535,9 @@ The port uses the active version's Unicode 17.0.0 data, including its defaults f
 **Chosen meanwhile** Use a reference per result except null and undefined. Copies share it. ValueOf on a Value acquires a second reference. Pass Values to calls and setters explicitly so conversion cannot leave temporary references behind. Keep the table in the JavaScript host and retire slots on generation exhaustion. The owner identifier is unique within the JavaScript realm, including separately imported copies of the host. A realm cannot load another module after exhausting the owner space. WASI and native builds report Unsupported.
 
 **If changed** Revisit the ABI, the reference lifetime checks and the separate-module test before supporting automatic argument conversion or handles crossing realms.
+
+## 2549. How does an event listener return control and signal a failure? (2027-01-01, step 76.2)
+
+**Chosen meanwhile** Use synchronous callbacks with borrowed receiver and arguments. Throw an Error with a tag for a failed delivery. Clone the function at registration and delay freeing its captures until all nested calls return. Disconnect queued wrappers immediately on removal. An explicit dispose(lib) retires every remaining reference and registration. Programs using run have the lifetime of main.
+
+**If changed** Revisit the call frames, cleanup and nested delivery tests before adding asynchronous completion or a JavaScript result.

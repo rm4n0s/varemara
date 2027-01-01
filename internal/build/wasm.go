@@ -109,6 +109,14 @@ func linkModule(opts Options, cc Compiler, work string, flags, srcs []string, pk
 	page := opts.Target == TargetPage
 	if page {
 		show = append(show, "vr_alloc", "vr_free") // std/runtime/os_sys_js.vare
+		// The host enters the callback bridge through two private exports.
+		// Standard library functions are excluded from exportedFuncs.
+		for _, p := range pkgs {
+			if p.Std && p.Path == "syscall/js" {
+				show = append(show, "vr_js_event", "vr_js_retire")
+				break
+			}
+		}
 	}
 	if !opts.Test {
 		for _, fn := range exportedFuncs(pkgs) {

@@ -4,6 +4,9 @@ package js
 import "testing"
 
 func TestNoPage(t *testing.T) {
+	if _, e := FuncOf(func(this Value, args []Value) cant {}); e == nil || !e.HasRoute(FuncOf->Value.request->result.Unsupported) {
+		t.Fatal("registration")
+	}
 	if _, e := Global(); e == nil || !e.HasRoute(Global->Value.query->Value.request->result.Unsupported) {
 		t.Fatal("host")
 	}

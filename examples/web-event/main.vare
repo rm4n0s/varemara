@@ -1,0 +1,60 @@
+// A page registers a one-shot listener. Its label survives the return from
+// install because FuncOf clones the captured variable.
+package main
+
+import (
+	"mem"
+	"syscall/js"
+)
+
+var listener js.Func
+
+func release(v js.Value) {
+	if e := v.Release(); e != nil {
+		panic("release")
+	}
+}
+
+func install(button js.Value) cant {
+	click := try js.ValueOf("click")
+	defer release(click)
+	label := "Clicked"
+	f := try js.FuncOf(func(this js.Value, args []js.Value) cant {
+		click := try js.ValueOf("click")
+		defer release(click)
+		removed := try this.Call("removeEventListener", click, listener.Value)
+		defer release(removed)
+		try listener.Release()
+		text := try js.ValueOf(label)
+		defer release(text)
+		try this.Set("textContent", text)
+	})
+	listener = f
+	if added, e := button.Call("addEventListener", click, f.Value); e != nil {
+		try listener.Release()
+		fail e
+	} else {
+		release(added)
+	}
+}
+
+func start() cant {
+	g := try js.Global()
+	defer release(g)
+	doc := try g.Get("document")
+	defer release(doc)
+	id := try js.ValueOf("action")
+	defer release(id)
+	button := try doc.Call("getElementById", id)
+	defer release(button)
+	try install(button)
+}
+
+//vare:export listen
+func listen() int32 {
+	context.allocator = mem.Heap()
+	if e := start(); e != nil {
+		return -1
+	}
+	return 0
+}

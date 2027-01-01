@@ -242,3 +242,65 @@ process.exitCode = await run(await readFile('lib.wasm'));`
 		})
 	}
 }
+
+// covers c: VR-3547
+func TestPageCallbacks(t *testing.T) {
+	findWasmClang(t)
+	for _, tool := range []string{wasmLinker, "node"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("missing %s", tool)
+		}
+	}
+	source := filepath.Join("..", "..", "testdata", "e2e", "js-callback")
+	example := filepath.Join("..", "..", "examples", "web-event")
+	for _, tc := range []struct{ name, src, module, script, want string }{
+		{"host", source, "lib.wasm", "check.mjs", "nested calls, failure, stale event, 100 cycles, no live blocks or references, disposal\n"},
+		{"DOM", example, "event.wasm", "browser.mjs", "DOM click delivered once, second click ignored after removal\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			copyFile := func(src, dst string) {
+				t.Helper()
+				data, err := os.ReadFile(src)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, dst), data, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			args := []string{"-k", "3", "60", "node", tc.script}
+			if tc.src == example {
+				var browser string
+				for _, name := range []string{"chromium-browser", "chromium", "google-chrome"} {
+					if path, err := exec.LookPath(name); err == nil {
+						browser = path
+						break
+					}
+				}
+				if browser == "" {
+					t.Skip("no Chromium for DOM check")
+				}
+				args = append(args, browser)
+				copyFile(filepath.Join(example, "index.html"), "index.html")
+			}
+			res, err := Build(Options{Dir: tc.src, Target: TargetPage, Output: filepath.Join(dir, tc.module), Lib: LibShared, Release: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Diags.Len() != 0 {
+				t.Fatalf("%d diagnostics", res.Diags.Len())
+			}
+			if tc.src == source {
+				copyFile(filepath.Join(dir, "varemara.js"), "varemara.mjs")
+			}
+			copyFile(filepath.Join(source, tc.script), tc.script)
+			cmd := exec.Command("timeout", args...)
+			cmd.Dir = dir
+			if out, err := cmd.CombinedOutput(); err != nil || string(out) != tc.want {
+				t.Fatalf("node %v, got %q, want %q", err, out, tc.want)
+			}
+		})
+	}
+}

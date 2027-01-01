@@ -189,4 +189,4 @@ std/image/webp ports golang.org/x/image v0.47.0 webp/decode.go and decode_test.g
 
 std/image/tiff ports golang.org/x/image v0.47.0 tiff/{consts,reader,buffer,compress,reader_test,buffer_test}.go, tiff/lzw/reader.go and the TIFF portions of ccitt/{reader,table,reader_test}.go. Copyright (c) 2011, 2019 The Go Authors, BSD 3-Clause, see third_party/go/LICENSE. The size checks follow internal/safemath.Mul3 (2026, same licence). SIMD, the 75.12-tiff fixture and the six-format comparison are original. Go produced the expected pixels. The comparison reads fixtures from reference/x-image and reference/go.
 
-std/syscall/js and testdata/e2e/js-values adapt Go 1.27.3 src/syscall/js/{js,js_test}.go, Copyright (c) 2018 The Go Authors, BSD 3-Clause, see third_party/go/LICENSE. The per-module reference table and host operations in misc/wasm/varemara.js are original.
+std/syscall/js and testdata/e2e/{js-values,js-callback} adapt Go 1.27.3 src/syscall/js/{js,func,js_test}.go, Copyright (c) 2018 The Go Authors, BSD 3-Clause, see third_party/go/LICENSE. The per-module reference table and host operations in misc/wasm/varemara.js are original.

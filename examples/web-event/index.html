@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Varemara event</title>
+<button id="action" disabled>Click once</button>
+<script type="module">
+import { load, dispose } from './varemara.js';
+const lib = await load(await (await fetch('event.wasm')).arrayBuffer());
+if (lib.listen() !== 0) throw new Error('registration failed');
+document.querySelector('button').disabled = false;
+addEventListener('pagehide', () => dispose(lib), { once: true });
+</script>
+</html>

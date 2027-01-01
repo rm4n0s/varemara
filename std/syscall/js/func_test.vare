@@ -1,0 +1,24 @@
+package js
+
+import (
+	"testing"
+	"mem"
+)
+
+func TestFuncOf(t *testing.T) {
+	if _, e := FuncOf(nil); e == nil || !e.HasRoute(FuncOf.InvalidCallback) {
+		t.Fatal("nil")
+	}
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	for i := range 2 {
+		f := mem.NewFailing(i, tr)
+		counter := 0
+		if _, e := FuncOf(func(this Value, args []Value) cant { counter++ }, f.Allocator()); e == nil || !e.HasRoute(FuncOf.NoMemory) {
+			t.Fatal("capture allocation")
+		}
+		if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+			t.Fatal("leak")
+		}
+	}
+}

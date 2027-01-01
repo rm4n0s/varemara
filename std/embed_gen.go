@@ -188,7 +188,7 @@ import "embed"
 //go:embed sync/chan.vare sync/cond.vare sync/mutex.vare sync/once.vare sync/oncefunc.vare sync/runtime.vare sync/rwmutex.vare sync/waitgroup.vare
 //go:embed sync/atomic/doc.vare sync/atomic/doc_64.vare sync/atomic/type.vare
 //go:embed syscall/control_darwin.vare syscall/control_linux.vare syscall/mmap_unix.vare syscall/poll_linux.vare syscall/sockcmsg_unix.vare
-//go:embed syscall/js/host_js.vare syscall/js/host_other.vare syscall/js/js.vare
+//go:embed syscall/js/event_js.vare syscall/js/func.vare syscall/js/host_js.vare syscall/js/host_other.vare syscall/js/js.vare
 //go:embed testing/benchmark.vare testing/evidence.vare testing/format.vare testing/fuzz.vare testing/leak.vare testing/ledger.vare testing/match.vare testing/one.vare testing/testing.vare testing/worker.vare
 //go:embed testing/fstest/mapfs.vare testing/fstest/reader.vare testing/fstest/testfs.vare
 //go:embed testing/fuzzhost/corpus.vare testing/fuzzhost/host.vare

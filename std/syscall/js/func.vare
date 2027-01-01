@@ -1,0 +1,58 @@
+// Copyright 2018 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/syscall/js/func.go.
+
+package js
+
+import (
+	"mem"
+	"unsafe"
+)
+
+// Func is a registered synchronous JavaScript event callback. Pass its
+// Value to addEventListener and removeEventListener. Copies share a
+// registration. Retire it with Release.
+type Func struct{ Value }
+
+type registration struct {
+	fn    func(this Value, args []Value) cant
+	alloc mem.Allocator
+}
+
+func (r *registration) free() {
+	free(r.fn)
+	a := r.alloc
+	free(r, a)
+}
+
+// FuncOf allocates a registration and clones fn with a. The caller must
+// keep any storage behind captured pointers alive through the last call.
+// The receiver and arguments are lent until fn returns. Use ValueOf to
+// retain one. A failure is thrown to JavaScript with its tag.
+func FuncOf(fn func(this Value, args []Value) cant, a mem.Allocator = context.allocator) Func cant InvalidCallback, NoMemory {
+	if fn == nil {
+		fail InvalidCallback("js: nil callback")
+	}
+	r, ok := new(registration, a)
+	if !ok {
+		fail NoMemory("js: cannot allocate callback")
+	}
+	r.alloc = a
+	r.fn, ok = clone(fn, a)
+	if !ok {
+		free(r, a)
+		fail NoMemory("js: cannot retain callback")
+	}
+	code, e := Undefined().request(opRegister, 0, "", (*byte)(unsafe.Pointer(r)), 0)
+	if e != nil {
+		r.free()
+		fail e
+	}
+	return Func{Value{code}}
+}
+
+// Release prevents new calls immediately. The host gives back the
+// registration after the last active invocation, even for self-removal.
+func (f Func) Release() cant { try f.Value.Release() }

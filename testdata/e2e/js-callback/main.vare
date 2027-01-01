@@ -1,0 +1,99 @@
+// Copyright 2018 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/syscall/js/js_test.go.
+
+package main
+
+import (
+	"mem"
+	"syscall/js"
+)
+
+var current js.Func
+var tr *mem.Tracking
+var total int32
+
+func release(v js.Value) {
+	if e := v.Release(); e != nil {
+		panic("release")
+	}
+}
+
+func register(delta int32) cant {
+	g := try js.Global()
+	defer release(g)
+	f := try js.FuncOf(func(this js.Value, args []js.Value) cant BadEvent {
+		if len(args) != 1 {
+			fail BadEvent("one argument required")
+		}
+		if err := args[0].Release(); !js.IsInvalidValue(err) {
+			panic("released borrowed argument")
+		}
+		n := try args[0].Int()
+		if n < 0 {
+			fail BadEvent("negative event")
+		}
+		if n > 0 {
+			next := try js.ValueOf(n - 1)
+			defer release(next)
+			ignored := try this.Call("pending", next)
+			defer release(ignored)
+			if (try args[0].Int()) != n {
+				panic("nested frame")
+			}
+		} else {
+			try current.Release()
+			if tr.Live() < 2 {
+				panic("freed inside callback")
+			}
+		}
+		total += delta
+	}, tr)
+	current = f
+	if e := g.Set("pending", f.Value); e != nil {
+		try current.Release()
+		fail e
+	}
+}
+
+//vare:export register_event
+func add(delta int32) int32 {
+	context.allocator = mem.Heap()
+	if tr == nil {
+		tr = mem.NewTracking()
+	}
+	if e := register(delta); e != nil {
+		return -1
+	}
+	return count()
+}
+
+func count() int32 {
+	n, e := js.LiveValues()
+	if e != nil || tr.DoubleFrees() != 0 {
+		return -1
+	}
+	return int32(n)
+}
+
+//vare:export handles
+func handles() int32 { context.allocator = mem.Heap(); return count() }
+
+//vare:export calls
+func calls() int32 { return total }
+
+//vare:export blocks
+func blocks() int32 { return int32(tr.Live()) }
+
+//vare:export done
+func done() int32 {
+	context.allocator = mem.Heap()
+	if tr.Live() != 0 || count() != 0 {
+		return -1
+	}
+	tr.Destroy()
+	tr = nil
+	return 0
+}

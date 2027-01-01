@@ -90,6 +90,9 @@ const (
 	opClone
 	opNaN
 	opLive
+	opRegister
+	opArgument
+	opFailure
 )
 
 func result(code int64) int64 cant InvalidValue, TypeMismatch, Exception, Unsupported, Exhausted {

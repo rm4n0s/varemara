@@ -56,17 +56,22 @@ function moduleID() {
   return globalThis[key]();
 }
 
+// Only this cell is retained if an event stays queued after removal.
+function wrapper(cell) {
+  return function (...args) { return cell.invoke?.(this, args); };
+}
+
 // A positive i64 identifies the owner, generation and slot (21 bits each).
 // Slots that reach their last generation are retired. Only undefined and
 // null, 0 and 1, are shared. Negative results are the tags of syscall/js.
-function values(at) {
+function values(at, exports, flush) {
   let owner, live = 0;
   const mask = 0x1fffffn;
   const slots = [], free = [];
   const invalid = {}, mismatch = {}, full = {};
   const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
   const encoder = new TextEncoder();
-  function keep(value) {
+  function keep(value, borrowed = false) {
     if (value === undefined) return 0n;
     if (value === null) return 1n;
     owner ??= moduleID() << 42n;
@@ -74,7 +79,7 @@ function values(at) {
     if (i > Number(mask)) throw full;
     const generation = (slots[i]?.generation ?? 0n) + 1n;
     const ref = owner | generation << 21n | BigInt(i);
-    slots[i] = { ref, generation, value };
+    slots[i] = { ref, generation, value, borrowed };
     live++;
     return ref;
   }
@@ -90,10 +95,13 @@ function values(at) {
     get(ref);
     const i = Number(ref & mask);
     const slot = slots[i];
+    const retire = slot.retire;
+    slot.retire = null;
     live--;
     slot.ref = null;
     slot.value = undefined;
     if (slot.generation < mask) free.push(i);
+    retire?.();
   }
   function type(x) {
     if (x === null) return 1;
@@ -121,13 +129,59 @@ function values(at) {
     const data = view(p, 8 * n);
     return Array.from({ length: n }, (_, i) => get(data.getBigInt64(8 * i, true)));
   }
+  // Each nested call has its own temporary handles. A queued function
+  // holds only its cell. Retiring it disconnects the module permanently.
+  let frame, closed = false;
+  function register(pointer) {
+    const cell = { invoke: null, active: 0 };
+    const ref = keep(wrapper(cell));
+    function retire() {
+      cell.invoke = null;
+      if (!cell.active) exports().vr_js_retire(pointer);
+    }
+    slots[Number(ref & mask)].retire = retire;
+    cell.invoke = (receiver, args) => {
+      if (closed) return;
+      const previous = frame;
+      frame = { borrowed: [], tag: '' };
+      cell.active++;
+      try {
+        frame.borrowed.push(keep(receiver, true));
+        for (const arg of args) frame.borrowed.push(keep(arg, true));
+        const status = exports().vr_js_event(pointer, args.length);
+        if (status !== 0) {
+          const tag = frame.tag || 'NoMemory';
+          throw Object.assign(new Error('Varemara callback: ' + tag), { tag });
+        }
+      } finally {
+        for (const h of frame.borrowed) release(h);
+        frame = previous;
+        cell.active--;
+        if (!cell.active && !cell.invoke) exports().vr_js_retire(pointer);
+        if (closed && !frame) clear();
+        flush();
+      }
+    };
+    return ref;
+  }
+  function clear() {
+    for (const slot of slots) if (slot.ref !== null) release(slot.ref);
+  }
+  function dispose() {
+    if (closed) return;
+    closed = true;
+    if (!frame) clear();
+  }
   function value(op, ref, other, p, n, data, count) {
     try {
       const x = get(ref);
       const key = () => decoder.decode(at(p, n));
       switch (op) {
         case 0: return keep(globalThis);
-        case 1: release(ref); return 0n;
+        case 1:
+          if (ref > 1n && slots[Number(ref & mask)].borrowed) throw invalid;
+          release(ref);
+          return 0n;
         case 2: return BigInt(type(x));
         case 3: return keep(Reflect.get(object(x), key()));
         case 4: Reflect.set(object(x), key(), get(other)); return 0n;
@@ -178,6 +232,9 @@ function values(at) {
         case 24: return keep(x);
         case 25: return BigInt(Number.isNaN(x));
         case 26: return BigInt(live);
+        case 27: return register(data);
+        case 28: return frame.borrowed[count + 1];
+        case 29: frame.tag = key(); return 0n;
         default: return -4n;
       }
     } catch (e) {
@@ -188,7 +245,7 @@ function values(at) {
       return -3n;
     }
   }
-  return value;
+  return { value, dispose, closed: () => closed };
 }
 
 // start binds the host imports to one module and its memory.
@@ -197,9 +254,10 @@ async function start(source, options) {
   const module = source instanceof WebAssembly.Module ? source : await WebAssembly.compile(source);
   let shown;
   const at = (p, n) => new Uint8Array(shown.memory.buffer, p >>> 0, n);
+  const host = values(at, () => shown, console.flush);
   const instance = await WebAssembly.instantiate(module, {
     varemara: {
-      value: values(at),
+      value: host.value,
       write: (fd, p, n) => console.write(fd, at(p, n)),
       now: () => performance.timeOrigin + performance.now(),
       random(p, n) {
@@ -210,13 +268,13 @@ async function start(source, options) {
     },
   });
   shown = instance.exports;
-  return { shown, flush: console.flush };
+  return { shown, flush: console.flush, host };
 }
 
 // run runs a program: it calls its function main, and returns its exit code when it
 // has ended. A fault of the module, such as a stack that overflows, is thrown.
 export async function run(source, options = {}) {
-  const { shown, flush } = await start(source, options);
+  const { shown, flush, host } = await start(source, options);
   try {
     shown._start();
     return 0;
@@ -224,9 +282,16 @@ export async function run(source, options = {}) {
     if (e instanceof Exit) return e.code;
     throw e;
   } finally {
+    host.dispose();
     flush();
   }
 }
+
+const cleanup = Symbol('varemara.dispose');
+
+// dispose prevents further calls to a library and retires its callbacks.
+// An invocation in progress keeps its captures until it returns.
+export function dispose(lib) { lib[cleanup](); }
 
 // load starts a library, which "varemara build -lib shared" wrote, and returns an
 // object with its functions and with
@@ -241,10 +306,15 @@ export async function run(source, options = {}) {
 // A function that ends the module, with a panic for example, throws an error whose
 // code is the exit code. The module cannot be used after it.
 export async function load(source, options = {}) {
-  const { shown, flush } = await start(source, options);
+  const { shown, flush, host } = await start(source, options);
   const lib = {
-    text: (p, n) => new TextDecoder().decode(new Uint8Array(shown.memory.buffer, p >>> 0, n)),
+    [cleanup]: host.dispose,
+    text(p, n) {
+      if (host.closed()) throw new Error('module disposed');
+      return new TextDecoder().decode(new Uint8Array(shown.memory.buffer, p >>> 0, n));
+    },
     bytes(string) {
+      if (host.closed()) throw new Error('module disposed');
       const data = new TextEncoder().encode(string);
       const p = shown.vr_alloc(data.length) >>> 0;
       if (p === 0 && data.length > 0) throw new Error('the module has no memory left');
@@ -255,8 +325,9 @@ export async function load(source, options = {}) {
   for (const [name, value] of Object.entries(shown)) {
     if (typeof value !== 'function') {
       lib[name] = value;
-    } else if (name !== '_initialize') {
+    } else if (!['_initialize', 'vr_js_retire', 'vr_js_event'].includes(name)) {
       lib[name] = (...args) => {
+        if (host.closed()) throw new Error('module disposed');
         try {
           return value(...args);
         } finally {
@@ -267,6 +338,9 @@ export async function load(source, options = {}) {
   }
   try {
     shown._initialize();
+  } catch (e) {
+    host.dispose();
+    throw e;
   } finally {
     flush();
   }
