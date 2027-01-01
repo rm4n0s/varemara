@@ -104,10 +104,10 @@ A mistake in a Varemara program (a syntax error, a type error) is not an error o
 - Never commit directly on `main`. Work on `feat/...` or `fix/...` branches. Advance `main` only by the verified fast-forward in rule 14.
 - Follow rules 10–14 of `docs/IMPLEMENTATION.md`. Commit one step per branch in sequence with its entry in `docs/IMPLEMENTED.md`. Publish and verify the working branches before full validation. “Publish” means push the working branches only. Keep one-time instructions in the relevant implementation step.
 - After quick checks, focused regressions and required step proofs pass, fast-forward `main` to the verified milestone tip. Push annotated `step-<id>` tags on the step commits and a product tag `vX.Y.Z-alpha.YYYYMMDDHHMMSS` on the milestone tip. Capture the UTC timestamp once before the final checks under rule 14. Match the compiler and validator versions to the tag without the leading `v`. Mark alphas experimental with full validation pending. Reserve plain version tags for commits that pass full validation. Never move or delete a tag.
-- While the repository is private, publish source tags only. Once public, attach compiler executables and checksums to [GitHub Releases](docs/VALIDATION.md#github-release-assets) for new version tags. Mark alpha releases as pre-releases. Never commit binaries or change repository visibility.
+- While the repository is private, publish source tags only. Once public, attach compiler executables and checksums to [GitHub Releases](docs/VALIDATION.md#github-release-assets) for new version tags. Publish every new alpha as a public GitHub prerelease with its assets. Never leave an alpha in draft or mark it Latest. Never commit binaries or change repository visibility.
 - Commit messages: imperative mood, e.g. "Add the lexer"
 - PRs: short description, link the issue (`Closes #123`), keep them small
-- Use GitHub Actions to compile Varemara for the selected operating systems and CPU architectures and attach archives to draft GitHub Releases. Run all tests and release qualification locally or on trusted validation workers.
+- Use GitHub Actions to compile Varemara for the selected operating systems and CPU architectures and attach archives to GitHub Releases. Only stable releases wait in draft for the asset checks. Run all tests and release qualification locally or on trusted validation workers.
 - This machine pushes over SSH (`git@github.com:rm4n0s/varemara.git`). The `gh` CLI may not be logged in; do not depend on it
 
 ## Working through the steps

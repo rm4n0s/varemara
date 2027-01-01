@@ -12,7 +12,7 @@ on:
         description: Annotated release tag to package
         type: string
       attach:
-        description: Attach the archives to a new draft GitHub Release
+        description: Publish an alpha prerelease or prepare a stable release draft with these archives
         type: boolean
         default: false
 
@@ -131,15 +131,17 @@ jobs:
           cd "$output/archives"
           sha256sum varemara-*.tar.gz > SHA256SUMS
           cat SHA256SUMS
-      - name: Attach binaries to a draft release
+      - name: Publish alpha prereleases or prepare stable drafts
         if: "!github.event.repository.private && (github.event_name == 'push' || inputs.attach)"
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           archive_dir="$RUNNER_TEMP/varemara-release/archives"
-          flags=(--draft --verify-tag)
+          flags=(--verify-tag)
           if [[ "$RELEASE_TAG" == *-alpha.* ]]; then
             flags+=(--prerelease --latest=false)
+          else
+            flags+=(--draft)
           fi
           notes="$RUNNER_TEMP/release-notes.md"
           git for-each-ref --format='%(contents)' "refs/tags/$RELEASE_TAG" > "$notes"

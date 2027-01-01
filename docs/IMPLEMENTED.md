@@ -9132,3 +9132,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 14 quick checks passed. Focused race tests passed for compiler and validator agreement, version output and ordering, draft flags and the README example. The workflow accepted the new tag on push and all 24 previous alpha tags for manual builds. No skips.
 - **Proof:** No separate proof required.
 - **Deviations and follow-ups:** Full release qualification remains pending. Earlier numbered tags remain unchanged.
+
+## Release policy — Publish alpha builds as public prereleases
+
+- **Date:** 2027-01-02
+- **Branch:** feat/public-alpha-releases
+- **Summary:** The Compile workflow publishes new alpha tags as public prereleases with archives and checksums. Stable releases retain draft review. The policy does not publish older numbered drafts.
+- **Main files:** .github/workflows/compile.yml, scripts/release_test.go, AGENTS.md, SPEC O63, rule 14 and the release guides.
+- **Tests:** Added two publication cases that capture the arguments sent to GitHub. The alpha case reproduced the unwanted draft flag before the fix. No ported cases.
+- **Checks:** All 12 quick checks passed. The release tag, visibility and notes flag tests passed under the race detector. No skips.
+- **Proof:** No separate proof required.
+- **Deviations and follow-ups:** No new product tag for the workflow change. Full release qualification remains pending.

@@ -229,18 +229,21 @@ While the repository is private, keep releases source-only. Keep the existing
 repository visibility. For a public repository, use this procedure for each
 new product version.
 
-1. Confirm the remote annotated version tag points to the intended commit.
-   The Compile workflow builds the compiler and matching validator from that
-   tag. It packages each supported host OS and architecture with the licence,
-   notices and `SHA256SUMS` and attaches them to a draft
+1. Record the Go version, tested platforms, missing builds, known limitations
+   and validation status in the annotated tag notes. Confirm the remote tag
+   points to the intended commit.
+2. The Compile workflow builds the compiler and matching validator from that
+   tag. It packages each supported host OS and architecture with the licence
+   and notices, and attaches the archives and `SHA256SUMS` to a
    [GitHub Release](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases).
-   The workflow marks alphas as pre-releases. For an existing tag, dispatch
-   Compile with `release_tag` and `attach`. Keep generated files outside Git.
-2. Download the draft assets to trusted workers, verify their checksums and
-   check the versions and execution of a small program on each host before
-   publication. See [the release guide](RELEASING.md) to reproduce the builds.
-3. Record the Go version, tested platforms, missing builds, known limitations
-   and validation status in the release notes. Publish the draft once the
-   checks pass. Never replace an existing asset silently.
-4. Verify the published tag, pre-release status and downloaded checksums.
-   Report the release link and any missing assets.
+   For an existing tag without a release, dispatch Compile with `release_tag`
+   and `attach`. Keep generated files outside Git.
+3. **Alphas** publish automatically as public prereleases when the upload
+   finishes. Never leave an alpha in draft or mark it Latest. **Stable releases**
+   stay in draft until their asset checks pass.
+4. Download the assets to trusted workers, verify their checksums and check
+   the versions and execution of a small program on each host. For a stable
+   release, publish the draft once these checks pass. See [the release guide](RELEASING.md)
+   to reproduce the builds. Never replace an existing asset silently.
+5. Verify the published tag, prerelease status and asset downloads while
+   signed out. Report the release link and any missing checks or assets.
