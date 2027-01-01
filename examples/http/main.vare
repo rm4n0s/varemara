@@ -1,5 +1,5 @@
-// A web server with three routes and a client that calls it over TLS on the
-// loopback address. One route can fail, and the server chooses the status by
+// A server and client using TLS, then the same plain HTTP routes on the
+// default and asynchronous servers. The server chooses a failure status by
 // the route of the error (server.vare).
 //
 // The server is one of net/http/httptest, which serves with the certificate
@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"runtime"
 	"strings"
 )
 
@@ -38,6 +39,43 @@ func ask(c *http.Client, method, url string, a mem.Allocator = context.allocator
 }
 
 func main() {
+	if runtime.Arg(1) == "measure" {
+		if err := measure(); err != nil {
+			panic(err.Message)
+		}
+		return
+	}
+	tlsExample()
+	if err := plain("default", nil); err != nil {
+		panic(err.Message)
+	}
+	cfg := http.AsyncConfig{Workers: 2, HandlerWorkers: 8, MaxBodyBytes: 1 << 20}
+	if err := plain("async", &cfg); err != nil {
+		panic(err.Message)
+	}
+}
+
+func plain(name string, cfg *http.AsyncConfig) cant {
+	stand := Stand{log: os.Stdout, apples: 1}
+	mux := newMux(&stand)
+	defer mux.Free()
+	ts := httptest.NewUnstartedServer(mux)
+	defer ts.Free()
+	ts.Config.Async = cfg
+	ts.Config.ErrorHandler = stand.refusal
+	ts.Start()
+	a := context.temp
+	health, ok := try ask(ts.Client(), "GET", strings.Concat(a, ts.URL, "/health"), a)
+	status, left := try ask(ts.Client(), "POST", strings.Concat(a, ts.URL, "/buy/apple"), a)
+	body := strings.NewReader("echoed")
+	reply := try ts.Client().Post(strings.Concat(a, ts.URL, "/echo"), "text/plain", &body)
+	defer reply.Free()
+	echo := try io.ReadAll(reply.Body, a)
+	fmt.Printf("%s %d %s, %d %s, %d %s\n", name, health, strings.TrimSpace(strings.FromBytes(ok, a)),
+		status, strings.TrimSpace(strings.FromBytes(left, a)), reply.StatusCode, echo)
+}
+
+func tlsExample() {
 	stand := Stand{log: os.Stdout, apples: 1}
 	mux := newMux(&stand)
 	defer mux.Free()

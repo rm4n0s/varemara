@@ -8687,3 +8687,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 16 Linux amd64 quick checks passed. Three fixtures passed native and Clang address/undefined and thread sanitizers. The new one also passed with recording disabled. Focused async tests passed Clang sanitizers and Windows amd64 native under Wine. An initial combined -run matched no tests. Separate TSan runs found a new test reading a freed test wrapper. Moved its post-Free check inside the wrapper lifetime and reran all 15 async tests, six shutdown tests and the half-close test successfully. The httptest parent cancellation case passed TSan. Portcheck, harness and trace checks passed. Affected preview selected 1,053 checks. Full validation deferred.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Question 2536 describes the bounded read-ahead and half-close behaviour.
+
+## 73.6 Document and measure the two HTTP paths
+
+- **Date:** 2027-01-01
+- **Branch:** feat/step-73.6-http-alpha
+- **Summary:** Compare the same health, parameter and echo routes over plain HTTP with and without Async. Document the error hook, worker and buffer limits, lifetime rules and measurements. Set both tools to 0.24.0-alpha.1.
+- **Main files:** `examples/http/`, README, GUIDE, AI_GUIDE, SPEC, BENCHMARKS, RELEASES, standard library inventory and version declarations.
+- **Tests:** Reviewed the updated example output. Compared four workloads with and without recording through both backends. Verified overload, handler errors, shutdown, thread counts and cleanup separately from timing. No upstream tests ported.
+- **Checks:** All 16 Linux amd64 quick checks and 10 focused example cases passed (native, GCC, Clang, Clang address/undefined and thread sanitizers). The guide test and direct builds through both backends produced the expected 404. The example matched on Windows amd64 native under Wine. Both version commands matched. Affected preview selected 1,053 checks. Full validation deferred to 0.25.0.
+- **Proof:** `docs/implemented-proofs/73.6-http.txt` shows matching responses, both refusal routes, 503 at capacity, successful drain and the timing and allocation measurements. Read and checked the transcript.
+- **Deviations and follow-ups:** Measurements cover Linux amd64 only. SSH to the offered Mac refused connections. Windows hardware, Apple, Android and other Linux architectures remain unmeasured. WASI has no TCP.

@@ -358,3 +358,22 @@ application's concurrency and payloads. Above the ring limit or on a
 restricted kernel the automatic driver uses epoll, which avoids polling
 all idle sockets. Run `scripts/proof.sh 72.9-loops examples/async-echo -script=proof.sh`
 on a Linux host with both drivers to repeat the comparison.
+
+## HTTP servers (step 73.6)
+
+The [proof](implemented-proofs/73.6-http.txt) contains all 32 comparisons for Linux amd64, native and GCC 16.2.1 without optimization. Four Python clients each issue 96 health requests on warmed HTTP/1.1 connections over loopback. Compare those alone, with 32 extra idle connections, with two clients pausing before reading 4 MiB each, or with two blocked handlers. Each server allows 64 connections. Async uses two loops and eight handler threads.
+
+These native results have recording off. Timing columns give medians across three runs, including Python overhead. Thread counts cover the server process immediately before the burst. A separate run counts allocation and resize calls and peak live bytes through the server allocator over its lifetime, including startup and the extra connections. This excludes thread stacks, kernel buffers and allocations through other allocators.
+
+| Workload | Mode | Threads | Requests/s | p50 µs | p99 µs | Calls | Peak bytes |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Short | Default | 7 | 13,779 | 201 | 1,144 | 453 | 90,700 |
+| Short | Async | 12 | 13,092 | 259 | 1,011 | 2,068 | 247,156 |
+| Idle | Default | 39 | 9,130 | 376 | 1,146 | 933 | 806,220 |
+| Idle | Async | 12 | 8,557 | 224 | 2,375 | 2,840 | 1,133,748 |
+| Slow | Default | 9 | 8,990 | 333 | 1,780 | 483 | 135,796 |
+| Slow | Async | 12 | 8,680 | 391 | 1,377 | 2,250 | 434,772 |
+| Blocked | Default | 9 | 9,049 | 337 | 1,394 | 483 | 135,428 |
+| Blocked | Async | 12 | 8,868 | 325 | 2,533 | 2,116 | 302,382 |
+
+With recording enabled the native short runs reached 13,938 and 8,292 requests/s respectively, using 395,604 and 551,648 peak bytes including the recording tree. The corresponding C runs reached 13,847 and 13,051 requests/s. Timing varies at this scale. The consistent benefit in this experiment was a fixed thread count with many idle clients. The default remains unchanged. Separate checks verify a full queue returns 503, admitted requests complete during drain and all tracked blocks are freed.

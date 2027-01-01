@@ -665,6 +665,10 @@ func main() {
 mine 1
 ```
 
+### Serving HTTP/1 asynchronously
+
+Set `Server.Async` only for plain TCP. Bound buffered requests with `MaxBodyBytes`, size `HandlerWorkers` for blocking work and expect 503 when the queue fills. Inline handlers run on the I/O loop and must never block. Check write errors including `ResponseTooLarge`. For both server modes, register fallible functions with `HandleCant` and map known routes in `Server.ErrorHandler` before committing a response. The hook borrows the error. Keep routes and metadata private. Drain with `Shutdown` and join with `Free` outside the handler.
+
 ### M17. HTTP/2 is chosen by the handshake: a handler is the same, and its request is good until it returns.
 
 `net/http` speaks HTTP/2 over TLS when both sides offer `h2` (Go's rules: a server of `ServeTLS` or an `httptest` server with `EnableHTTP2`, a client of the default `Transport`). The handler is Go's; what changes is how long things live and how many run at once.

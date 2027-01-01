@@ -2035,6 +2035,76 @@ func main() {
 hello, ann
 ```
 
+### Asynchronous HTTP
+
+Keep the default server for TLS and HTTP/2. For plain HTTP/1 on TCP, set
+`Server.Async` before serving to share a fixed number of threads across
+connections. The same mux and error policy work in either mode.
+
+```vare
+func greet(w http.ResponseWriter, r *http.Request) cant UnknownName {
+	if r.PathValue("name") != "ann" {
+		fail UnknownName("not in the directory")
+	}
+	_, _ = fmt.Fprintln(w, "hello, ann")
+}
+
+func main() {
+	mux := http.NewServeMux()
+	defer mux.Free()
+	mux.HandleCant("GET /hello/{name}", greet)
+	ts := httptest.NewUnstartedServer(mux)
+	defer ts.Free()
+	ts.Config.Async = &http.AsyncConfig{Workers: 2, HandlerWorkers: 8, MaxBodyBytes: 1 << 20}
+	ts.Config.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
+		if err.HasRoute(greet.UnknownName) {
+			http.Error(w, "unknown name", http.StatusNotFound)
+			return
+		}
+		http.Error(w, "server error", http.StatusInternalServerError)
+	}
+	ts.Start()
+	res, err := ts.Client().Get(strings.Concat(context.temp, ts.URL, "/hello/bob"))
+	if err != nil {
+		fmt.Println(err.Route())
+		return
+	}
+	defer res.Free()
+	fmt.Print(res.StatusCode, " ")
+	_, _ = io.Copy(os.Stdout, res.Body)
+}
+```
+```output
+404 unknown name
+```
+
+`HandleCant` leaves failures to the server. The hook borrows the error for one
+call. Without a hook the client gets a generic 500. Once a final response is
+committed the server aborts that response on failure. Do fallible work before
+writing a status or body when you need the hook.
+
+Start with one I/O loop (the default) and size `HandlerWorkers` for concurrent
+blocking work. It defaults to one handler per loop. Idle keep-alives take a
+connection slot but no handler. `MaxConns` covers the whole server. When all
+handlers are busy the queue holds `MaxQueuedRequests` additional requests
+(default one per handler), then the server sends 503. Check `AsyncStats()`
+before raising limits. Set `MaxBodyBytes` because workers receive buffered
+requests and zero leaves them unlimited. A slow client can stall a handler
+when the staging buffer fills (`MaxResponseBytes`, default 64 KiB).
+
+Use `Inline: true` only for short handlers that never block. Leave both
+handler and queue counts zero. The default limits are 1 MiB of request body
+and 64 KiB of response body. An excessive write fails with `ResponseTooLarge`.
+Both async modes support the three basic writer methods. Keep requests and
+writers within the call. Use `Shutdown` to drain or `Close` to interrupt,
+then `Free` to join workers and release storage.
+
+The loop uses io_uring or epoll on Linux, epoll on Android, kqueue on Apple
+systems and IOCP on Windows. WASI lacks TCP support. See the [release notes](RELEASES.md)
+for systems tested and [the example](../examples/http) for both modes.
+
+### Cookies and HTTP/2
+
 **A cookie jar** is `net/http/cookiejar`: `cookiejar.New(options)` returns a `*Jar` that a `Client` has as its `Jar`, safe for several threads, which keeps the cookies of every response and sends them with every request, also on a redirect. It owns what it keeps: the entries are blocks of the allocator that `New` was given (the last parameter, `context.allocator` without one), `SetCookies` takes its memory from there and not from the thread's, and `jar.Free()` gives back all of it. `jar.Cookies(u)` returns one block that the caller frees with `free(list)` (or `free(list, a)`), with copies of the names and the values: the list is good when the jar changes. `New` has no error. A public suffix list (`Options.PublicSuffixList`, an interface of `PublicSuffix` and `String`) says which domains a server may not set a cookie for; the package that Go has for it, `golang.org/x/net/publicsuffix`, is not here, and without a list a server for `foo.co.uk` can set a cookie for `bar.co.uk`. A list that the jar keeps is passed as a pointer to a value that lives as long as the jar.
 
 ```vare

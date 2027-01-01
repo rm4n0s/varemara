@@ -12,3 +12,5 @@ POST /buy/plum
   404 we do not sell that
 GET /stock
   200 apple 0, pear 0
+default 200 ok, 200 0 left, 200 echoed
+async 200 ok, 200 0 left, 200 echoed

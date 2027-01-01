@@ -2,6 +2,15 @@
 
 New product milestones use `vX.Y.Z-alpha.N` tags after quick checks and focused regressions. Alphas are experimental and await full validation. Plain version tags issued under [rule 14](IMPLEMENTATION.md#rules) require full validation on the tagged commit. Earlier tags retain their original status.
 
+## 0.24.0-alpha.1
+
+**Experimental. Full qualification is pending for 0.25.0.**
+
+- Use `io/async` for caller-owned TCP loops with bounded completion queues, cancellation and deadlines. Linux tries io_uring and falls back to epoll at initialization.
+- Opt into plain HTTP/1 over TCP with `Server.Async`. Configure body limits for buffered requests. The default server retains TLS and HTTP/2. Both modes support `ServeMux.HandleCant` and a shared `Server.ErrorHandler`.
+- With 32 idle keep-alives the example used 12 threads instead of 39. The async server used more allocator memory and handled fewer short requests per second on this machine.
+- Go 1.27.3. Development checks ran on Linux amd64 with the native and C backends. Selected socket tests ran under QEMU on Linux arm64 and riscv64 and under Wine for Windows amd64. Apple and Android checks were limited to type or build checks. Device tests and native Windows tests remain outstanding. WASI lacks TCP sockets.
+
 ## 0.23.0-alpha.3
 
 **Experimental. Qualification of 0.23.0 was cancelled.** The next full qualification will cover all accumulated changes in the 0.25.0 candidate.

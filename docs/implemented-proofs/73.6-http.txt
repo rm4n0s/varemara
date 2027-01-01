@@ -1,0 +1,563 @@
+== examples/http/http_test.vare
+package main
+
+import (
+	"bytes"
+	"crypto/tls"
+	"crypto/x509"
+	"io"
+	"log"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestSoldOut(t *testing.T) {
+	stand := Stand{apples: 1}
+	left, err := stand.take("apple")
+	if err != nil || left != 0 {
+		t.Fatalf("left %d, err %v", left, err)
+	}
+	_, err = stand.take("apple")
+	if !err.HasRoute(Stand.take.SoldOut) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}
+
+func TestNoSuchFruit(t *testing.T) {
+	var stand Stand
+	_, err := stand.take("plum")
+	if !err.HasRoute(Stand.take->Stand.find.NoSuchFruit) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	if fruit, _ := err.String("fruit"); fruit != "plum" {
+		t.Errorf("fruit %q", fruit)
+	}
+}
+
+// The routes of the server, called over TLS: the status and the body
+// that the client gets, and the route that the server notes.
+func TestRoutes(t *testing.T) {
+	var notes bytes.Buffer
+	defer notes.Free()
+	stand := Stand{log: &notes, apples: 1}
+	mux := newMux(&stand)
+	defer mux.Free()
+	ts := httptest.NewUnstartedServer(mux)
+	ts.Config.ErrorHandler = stand.refusal
+	ts.StartTLS()
+	defer ts.Free()
+
+	for _, tt := range []struct {
+		method, path string
+		status       int
+		body         string
+		note         string
+	}{
+		{"GET", "/health", 200, "ok\n", ""},
+		{"GET", "/stock", 200, "apple 1, pear 0\n", ""},
+		{"POST", "/buy/apple", 200, "0 left\n", ""},
+		{"POST", "/buy/apple", 409, "sold out\n", "  server: Stand.buy->Stand.take.SoldOut\n"},
+		{"POST", "/buy/plum", 404, "we do not sell that\n", "  server: Stand.buy->Stand.take->Stand.find.NoSuchFruit\n"},
+		{"GET", "/buy/apple", 405, "Method Not Allowed\n", ""},
+		{"GET", "/nothing", 404, "404 page not found\n", ""},
+	} {
+		url := strings.Concat(context.temp, ts.URL, tt.path)
+		status, body, err := ask(ts.Client(), tt.method, url, context.temp)
+		if err != nil {
+			t.Fatalf("%s %s: %v", tt.method, tt.path, err)
+		}
+		if got := strings.FromBytes(body, context.temp); status != tt.status || got != tt.body {
+			t.Errorf("%s %s: %d %q, want %d %q", tt.method, tt.path, status, got, tt.status, tt.body)
+		}
+		stand.mu.Lock()
+		if got := notes.String(); got != tt.note {
+			t.Errorf("%s %s: noted %q, want %q", tt.method, tt.path, got, tt.note)
+		}
+		notes.Reset()
+		stand.mu.Unlock()
+	}
+}
+
+// The connection is one of TLS, and the certificate of the server is checked:
+// a client that trusts none gets no answer.
+func TestOverTLS(t *testing.T) {
+	var stand Stand
+	mux := newMux(&stand)
+	defer mux.Free()
+	ts := httptest.NewUnstartedServer(mux)
+	defer ts.Free()
+	var quiet log.Logger // the server logs the handshake that fails
+	quiet.SetOutput(io.Discard)
+	ts.Config.ErrorLog = &quiet
+	ts.StartTLS()
+	url := strings.Concat(context.temp, ts.URL, "/health")
+
+	res, err := ts.Client().Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.TLS == nil || res.TLS.Version != tls.VersionTLS13 {
+		t.Error("the answer did not come over TLS 1.3")
+	}
+	res.Free()
+
+	nobody := x509.NewCertPool()
+	defer nobody.Free()
+	config := tls.Config{RootCAs: &nobody}
+	transport := http.Transport{TLSClientConfig: &config}
+	defer transport.Free()
+	client := http.Client{Transport: &transport}
+	_, _, err = ask(&client, "GET", url, context.temp)
+	if !err.HasRoute(ask->Client.Do->Client.send->Transport.RoundTrip->Transport.getConn->Transport.dialConn->Transport.addTLS->Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.readServerCertificate->Conn.verifyServerCertificate->Certificate.Verify->Certificate.buildChains.UnknownAuthority) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}
+
+== examples/http/main.vare
+// A server and client using TLS, then the same plain HTTP routes on the
+// default and asynchronous servers. The server chooses a failure status by
+// the route of the error (server.vare).
+//
+// The server is one of net/http/httptest, which serves with the certificate
+// of Go's tests and gives a client that trusts it, so that there is no key to
+// make. A server of its own calls ListenAndServeTLS with a certificate and a
+// key of its own.
+//
+// Run it, and its tests, with
+//
+//	varemara run examples/http
+//	varemara test examples/http
+package main
+
+import (
+	"fmt"
+	"io"
+	"mem"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"runtime"
+	"strings"
+)
+
+// ask sends a request without a body, and returns the status and the body of
+// the answer. A status such as 404 is an answer and no error.
+//
+// Allocates: the body is memory of a, which the caller frees with
+// free(body, a).
+func ask(c *http.Client, method, url string, a mem.Allocator = context.allocator) (status int, body []byte) cant {
+	req := try http.NewRequest(method, url, nil)
+	defer req.Free()
+	res := try c.Do(req) // freed before req: defer runs the last one first
+	defer res.Free()
+	data := try io.ReadAll(res.Body, a)
+	return res.StatusCode, data
+}
+
+func main() {
+	if runtime.Arg(1) == "measure" {
+		if err := measure(); err != nil {
+			panic(err.Message)
+		}
+		return
+	}
+	tlsExample()
+	if err := plain("default", nil); err != nil {
+		panic(err.Message)
+	}
+	cfg := http.AsyncConfig{Workers: 2, HandlerWorkers: 8, MaxBodyBytes: 1 << 20}
+	if err := plain("async", &cfg); err != nil {
+		panic(err.Message)
+	}
+}
+
+func plain(name string, cfg *http.AsyncConfig) cant {
+	stand := Stand{log: os.Stdout, apples: 1}
+	mux := newMux(&stand)
+	defer mux.Free()
+	ts := httptest.NewUnstartedServer(mux)
+	defer ts.Free()
+	ts.Config.Async = cfg
+	ts.Config.ErrorHandler = stand.refusal
+	ts.Start()
+	a := context.temp
+	health, ok := try ask(ts.Client(), "GET", strings.Concat(a, ts.URL, "/health"), a)
+	status, left := try ask(ts.Client(), "POST", strings.Concat(a, ts.URL, "/buy/apple"), a)
+	body := strings.NewReader("echoed")
+	reply := try ts.Client().Post(strings.Concat(a, ts.URL, "/echo"), "text/plain", &body)
+	defer reply.Free()
+	echo := try io.ReadAll(reply.Body, a)
+	fmt.Printf("%s %d %s, %d %s, %d %s\n", name, health, strings.TrimSpace(strings.FromBytes(ok, a)),
+		status, strings.TrimSpace(strings.FromBytes(left, a)), reply.StatusCode, echo)
+}
+
+func tlsExample() {
+	stand := Stand{log: os.Stdout, apples: 1}
+	mux := newMux(&stand)
+	defer mux.Free()
+	ts := httptest.NewUnstartedServer(mux)
+	ts.Config.ErrorHandler = stand.refusal
+	ts.StartTLS() // ts.URL is https://127.0.0.1 and a port
+	defer ts.Free()
+
+	for _, call := range []struct{ method, path string }{
+		{"GET", "/health"},
+		{"GET", "/stock"},
+		{"POST", "/buy/apple"},
+		{"POST", "/buy/apple"},
+		{"POST", "/buy/plum"},
+		{"GET", "/stock"},
+	} {
+		fmt.Println(call.method, call.path)
+		url := strings.Concat(context.temp, ts.URL, call.path)
+		status, body, err := ask(ts.Client(), call.method, url, context.temp)
+		if err != nil {
+			fmt.Println(err.Route())
+			return
+		}
+		fmt.Printf("  %d %s", status, body)
+		freeAll(context.temp)
+	}
+}
+
+== examples/http/measure.vare
+package main
+
+import (
+	"destiny"
+	"fmt"
+	"io"
+	"mem"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"runtime"
+	"strings"
+	"sync"
+	"unsafe"
+)
+
+// Separate memory runs count the server's allocation and resize calls.
+// The mutex also protects the tracker, including its peak sample.
+type meter struct {
+	mu    sync.Mutex
+	tr    *mem.Tracking
+	count int
+	peak  uintptr
+}
+
+func (m *meter) Alloc(size, align uintptr) unsafe.Pointer {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p := m.tr.Alloc(size, align)
+	m.count++
+	m.peak = max(m.peak, m.tr.Bytes())
+	return p
+}
+
+func (m *meter) Free(p unsafe.Pointer) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.tr.Free(p)
+}
+
+func (m *meter) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	q := m.tr.Resize(p, oldSize, newSize, align)
+	m.count++
+	m.peak = max(m.peak, m.tr.Bytes())
+	return q
+}
+
+func (m *meter) FreeAll() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.tr.FreeAll()
+}
+
+// The proof driver holds slow readers and blocked handlers until the
+// timed health requests have all completed.
+func measure() cant {
+	if runtime.Arg(4) == "memory" {
+		m := meter{tr: mem.NewTracking()}
+		defer m.tr.Destroy()
+		try serveMeasured(&m)
+		fmt.Println(m.count, m.peak, m.tr.Live(), m.tr.DoubleFrees())
+		return
+	}
+	try serveMeasured(mem.Heap())
+}
+
+func serveMeasured(a mem.Allocator) cant {
+	var tree *destiny.Tree
+	if runtime.Arg(3) == "on" {
+		tree = destiny.NewTree(a)
+	}
+	defer tree.Free()
+	context.fate = tree
+	gate := sync.NewChan[int](0)
+	defer gate.Free()
+	stand := Stand{log: io.Discard}
+	mux := newMux(&stand)
+	defer mux.Free()
+	mux.HandleFunc("GET /slow", func(w http.ResponseWriter, r *http.Request) {
+		block := strings.Repeat("x", 16384, context.temp)
+		for range 256 {
+			if _, err := io.WriteString(w, block); err != nil {
+				return
+			}
+		}
+	})
+	mux.HandleFunc("GET /block", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Println("blocked")
+		_, _ = gate.Recv()
+		_, _ = io.WriteString(w, "done")
+	})
+	ts := httptest.NewUnstartedServer(mux)
+	ts.Config.Memory = a
+	ts.Config.MaxConns = 64
+	cfg := http.AsyncConfig{Workers: 2, HandlerWorkers: 8, MaxBodyBytes: 1 << 20}
+	if runtime.Arg(2) == "async" {
+		ts.Config.Async = &cfg
+	}
+	ts.Start()
+	defer ts.Free()
+	fmt.Println(ts.Listener.Addr().String(context.temp))
+	var command [1]byte
+	_, err := os.Stdin.Read(command[:])
+	gate.Close()
+	if err != nil {
+		fail err
+	}
+	_ = try os.Stdin.Read(command[:])
+}
+
+== examples/http/server.vare
+package main
+
+import (
+	"fmt"
+	"io"
+	"mem"
+	"net/http"
+	"sync"
+)
+
+// A Stand sells fruit. Handlers can run on different threads, so the
+// stock counts and the log share a lock.
+type Stand struct {
+	log    io.Writer // where a refusal is noted
+	mu     sync.Mutex
+	apples int
+	pears  int
+}
+
+// find returns where the count of a fruit is. The caller holds the lock.
+func (s *Stand) find(fruit string) *int cant NoSuchFruit {
+	switch fruit {
+	case "apple":
+		return &s.apples
+	case "pear":
+		return &s.pears
+	}
+	fail NoSuchFruit("we do not sell that", fruit: fruit)
+}
+
+// take sells one fruit and returns how many of it are left.
+func (s *Stand) take(fruit string) int cant SoldOut {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := try s.find(fruit)
+	if *n == 0 {
+		fail SoldOut("sold out", fruit: fruit)
+	}
+	*n--
+	return *n
+}
+
+// newMux makes the routes of the server.
+//
+// Allocates: the mux is memory of a, which its Free gives back. It points at s.
+func newMux(s *Stand, a mem.Allocator = context.allocator) *http.ServeMux {
+	mux := http.NewServeMux(a)
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprintln(w, "ok")
+	})
+	mux.HandleFunc("GET /stock", func(w http.ResponseWriter, r *http.Request) {
+		s.list(w)
+	})
+	mux.HandleCant("POST /buy/{fruit}", s.buy)
+	mux.HandleCant("POST /echo", func(w http.ResponseWriter, r *http.Request) cant {
+		_ = try io.Copy(w, r.Body)
+	})
+	return mux
+}
+
+func (s *Stand) list(w http.ResponseWriter) {
+	s.mu.Lock()
+	apples, pears := s.apples, s.pears
+	s.mu.Unlock() // not held while the answer goes to the client
+	_, _ = fmt.Fprintf(w, "apple %d, pear %d\n", apples, pears)
+}
+
+// buy leaves failures to the server's error policy.
+func (s *Stand) buy(w http.ResponseWriter, r *http.Request) cant {
+	left := try s.take(r.PathValue("fruit"))
+	_, _ = fmt.Fprintf(w, "%d left\n", left)
+}
+
+// refusal borrows the error for this call. Only known refusals have public messages.
+func (s *Stand) refusal(w http.ResponseWriter, r *http.Request, err error) {
+	s.note(err)
+	switch err {
+	case Stand.take->Stand.find.NoSuchFruit:
+		http.Error(w, err.Message, http.StatusNotFound)
+	case Stand.take.SoldOut:
+		http.Error(w, err.Message, http.StatusConflict)
+	default:
+		http.Error(w, "try again later", http.StatusInternalServerError)
+	}
+}
+
+// note writes the route of a refusal, which is for whoever runs the server and
+// not for the client.
+func (s *Stand) note(err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, _ = fmt.Fprintln(s.log, "  server:", err.Route())
+}
+
+== examples/http/proof.sh
+#!/bin/sh
+set -eu
+. scripts/portable.sh
+need timeout python3
+uname -smr
+go version
+gcc --version | head -1
+python3 --version
+echo "Plain HTTP/1.1 on loopback, 4 warmed clients x 96 health requests, 64 connections allowed."
+echo "Idle adds 32 keep-alives. Slow holds two 4 MiB replies. Block holds two handlers."
+echo "Async uses 2 loops and 8 handlers. Unoptimized, median of three timing runs."
+echo "Separate tracking run counts server allocator and recording tree calls and peak live bytes."
+for backend in native c; do
+    echo "$backend"
+    program="${VAREMARA%/*}/http-$backend"
+    timeout -k 3 120 "$VAREMARA" build -backend "$backend" -cc gcc -o "$program" examples/http
+    for dir in examples/http testdata/run/73.3-workers testdata/run/73.5-drain; do
+        if [ "$dir" = examples/http ]; then
+            timeout -k 3 30 "$program" > "$program.out"
+        else
+            timeout -k 3 120 "$VAREMARA" run -backend "$backend" -cc gcc "$dir" > "$program.out"
+        fi
+        cat "$program.out"
+        diff -u "$dir/want.txt" "$program.out"
+    done
+    timeout -k 3 180 python3 -B examples/http/bench.py "$program"
+done
+echo "Outstanding for this comparison: Apple, Android, Windows hardware and other Linux architectures."
+echo "WASI has no TCP sockets. Full qualification is deferred to 0.25.0."
+
+$ examples/http/proof.sh
+Linux 7.4.0-458.vanilla.fc45.x86_64 x86_64
+go version go1.27.3 linux/amd64
+gcc (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3)
+Python 3.15.3
+Plain HTTP/1.1 on loopback, 4 warmed clients x 96 health requests, 64 connections allowed.
+Idle adds 32 keep-alives. Slow holds two 4 MiB replies. Block holds two handlers.
+Async uses 2 loops and 8 handlers. Unoptimized, median of three timing runs.
+Separate tracking run counts server allocator and recording tree calls and peak live bytes.
+native
+GET /health
+  200 ok
+GET /stock
+  200 apple 1, pear 0
+POST /buy/apple
+  200 0 left
+POST /buy/apple
+  server: Stand.buy->Stand.take.SoldOut
+  409 sold out
+POST /buy/plum
+  server: Stand.buy->Stand.take->Stand.find.NoSuchFruit
+  404 we do not sell that
+GET /stock
+  200 apple 0, pear 0
+default 200 ok, 200 0 left, 200 echoed
+async 200 ok, 200 0 left, 200 echoed
+one blocked, one idle, other 200
+loops 2 handlers 2 active 2 queued 1
+full queue 503
+two released, queued 200
+live blocks 0 double frees 0
+deadline, handler still active 1
+/hold reply delivered
+/disconnect reply delivered
+live blocks 0 double frees 0
+workload recording mode threads req/s p50-us p99-us alloc+resize peak-bytes
+short off default 7 13779 201 1144 453 90700
+short off async 12 13092 259 1011 2068 247156
+short on default 7 13938 218 991 4419 395604
+short on async 12 8292 366 2454 6051 551648
+idle off default 39 9130 376 1146 933 806220
+idle off async 12 8557 224 2375 2840 1133748
+idle on default 39 9306 294 1932 5411 1140724
+idle on async 12 8498 365 1668 7335 1467632
+slow off default 9 8990 333 1780 483 135796
+slow off async 12 8680 391 1377 2250 434772
+slow on default 9 9171 349 1283 7558 640196
+slow on async 12 8588 360 1524 6649 764561
+block off default 9 9049 337 1394 483 135428
+block off async 12 8868 325 2533 2116 302382
+block on default 9 8827 303 2191 4487 443458
+block on async 12 8701 353 1618 6137 610456
+Every reply matched. Tracking passes ended with no live blocks or double frees.
+c
+GET /health
+  200 ok
+GET /stock
+  200 apple 1, pear 0
+POST /buy/apple
+  200 0 left
+POST /buy/apple
+  server: Stand.buy->Stand.take.SoldOut
+  409 sold out
+POST /buy/plum
+  server: Stand.buy->Stand.take->Stand.find.NoSuchFruit
+  404 we do not sell that
+GET /stock
+  200 apple 0, pear 0
+default 200 ok, 200 0 left, 200 echoed
+async 200 ok, 200 0 left, 200 echoed
+one blocked, one idle, other 200
+loops 2 handlers 2 active 2 queued 1
+full queue 503
+two released, queued 200
+live blocks 0 double frees 0
+deadline, handler still active 1
+/hold reply delivered
+/disconnect reply delivered
+live blocks 0 double frees 0
+workload recording mode threads req/s p50-us p99-us alloc+resize peak-bytes
+short off default 7 13061 213 1400 453 90776
+short off async 12 12680 287 817 2068 247756
+short on default 7 13847 240 966 4419 395542
+short on async 12 13051 275 1004 6051 552408
+idle off default 39 8889 289 1846 935 806576
+idle off async 12 8400 331 1885 2840 1134348
+idle on default 39 9296 249 2311 5411 1140168
+idle on async 12 8312 339 1665 7335 1468344
+slow off default 9 9222 314 1607 483 135504
+slow off async 12 8540 239 2566 2250 435532
+slow on default 9 9179 307 1717 7558 640174
+slow on async 12 8653 343 1448 6649 763862
+block off default 9 8959 321 1925 483 135496
+block off async 12 8450 281 2728 2116 303142
+block on default 9 9141 259 1802 4487 443534
+block on async 12 8672 350 1711 6137 611543
+Every reply matched. Tracking passes ended with no live blocks or double frees.
+Outstanding for this comparison: Apple, Android, Windows hardware and other Linux architectures.
+WASI has no TCP sockets. Full qualification is deferred to 0.25.0.
+exit code 0

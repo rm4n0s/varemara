@@ -8,8 +8,8 @@ import (
 	"sync"
 )
 
-// A Stand sells fruit. The server calls the handlers on the threads of its
-// connections, several at a time, so what they use stands behind a lock.
+// A Stand sells fruit. Handlers can run on different threads, so the
+// stock counts and the log share a lock.
 type Stand struct {
 	log    io.Writer // where a refusal is noted
 	mu     sync.Mutex
@@ -40,7 +40,7 @@ func (s *Stand) take(fruit string) int cant SoldOut {
 	return *n
 }
 
-// newMux makes the three routes of the server.
+// newMux makes the routes of the server.
 //
 // Allocates: the mux is memory of a, which its Free gives back. It points at s.
 func newMux(s *Stand, a mem.Allocator = context.allocator) *http.ServeMux {
@@ -52,6 +52,9 @@ func newMux(s *Stand, a mem.Allocator = context.allocator) *http.ServeMux {
 		s.list(w)
 	})
 	mux.HandleCant("POST /buy/{fruit}", s.buy)
+	mux.HandleCant("POST /echo", func(w http.ResponseWriter, r *http.Request) cant {
+		_ = try io.Copy(w, r.Body)
+	})
 	return mux
 }
 

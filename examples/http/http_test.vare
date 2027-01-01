@@ -35,7 +35,7 @@ func TestNoSuchFruit(t *testing.T) {
 	}
 }
 
-// The three routes of the server, called over TLS: the status and the body
+// The routes of the server, called over TLS: the status and the body
 // that the client gets, and the route that the server notes.
 func TestRoutes(t *testing.T) {
 	var notes bytes.Buffer

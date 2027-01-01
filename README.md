@@ -80,7 +80,7 @@ go build -o varemara ./cmd/varemara
 
 ## The state of the project
 
-**0.23.0-alpha.3 is experimental. The next full validation is planned for 0.25.0.** Every C build now uses one C file per selected `.vare` file. Use `varemara build -backend c -keep kept -manifest build.json .` to inspect the compiler inputs and their hashes. Milestone tags ending in `-alpha.N` have passed quick checks and focused regressions. Only a plain version tag identifies a fully validated release. Run `varemara version` to identify your build and see the [release notes](docs/RELEASES.md) for its scope.
+**0.24.0-alpha.1 is experimental. Full validation is planned for 0.25.0.** The [HTTP example](examples/http) runs the same routes on the default server and on a fixed set of threads with `Server.Async`. Use `io/async` directly for [TCP](examples/async-echo). Every C build now uses one C file per selected `.vare` file. Use `varemara build -backend c -keep kept -manifest build.json .` to inspect the compiler inputs and their hashes. Milestone tags ending in `-alpha.N` have passed quick checks and focused regressions. Only a plain version tag identifies a fully validated release. Run `varemara version` to identify your build and see the [release notes](docs/RELEASES.md) for its scope.
 
 On an Apple silicon Mac with Xcode, try the [SwiftUI example](examples/ios/README.md) in the iPhone simulator. The [target table](docs/GUIDE.md#other-systems) shows what ran on the Mac and which targets still need testing.
 

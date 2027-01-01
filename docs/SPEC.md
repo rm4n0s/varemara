@@ -2140,7 +2140,7 @@ The first use is TCP on hosted systems. A server can keep one accept pending, st
 
 ### 17.7 Asynchronous HTTP and fallible handlers (O60, P79, M73)
 
-**Planned after M72.** The HTTP application still registers routes with `net/http`. For example, a server with `Async: &http.AsyncConfig{Workers: 2, HandlerWorkers: 8}` runs two I/O loops and shares eight handler threads across them. Idle keep-alive connections occupy no handler threads.
+The HTTP application registers routes with `net/http`. For example, a server with `Async: &http.AsyncConfig{Workers: 2, HandlerWorkers: 8}` runs two I/O loops and shares eight handler threads across them. Idle keep-alive connections occupy no handler threads.
 
 - **Opt in.** A nil `Server.Async` keeps the existing server, including its threading, TLS and HTTP/2 behaviour. With `Server.Async` pointing to an `AsyncConfig`, `ListenAndServe` and `Serve` on a TCP listener use §17.6 for plain HTTP/1.1. Incompatible listeners, explicit protocol selections and TLS entry points fail before serving. Never downgrade a TLS request or silently change execution mode.<!--VR-3520-->
 - **Requests.** Preserve `Handler`, `ServeMux`, `Request` and `ResponseWriter` semantics for ordinary requests. Keep header limits, timeouts, framing, keep-alive and response order across fragmented and pipelined input. `Server.MaxConns` applies across all loops. A positive `AsyncConfig.MaxBodyBytes` bounds the decoded request body, including chunked input. Reject excess with 413 before dispatch or close if the response has begun.<!--VR-3521-->

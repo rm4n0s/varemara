@@ -1,11 +1,18 @@
-# A server and its client over TLS
+# HTTP with a shared error policy
 
-A web server with three routes and a client that calls it over TLS on the loopback address. One route can fail. The server’s `ErrorHandler` chooses the status by a `switch` on the route of the error, and the client gets the status and the message, not the route.
+Run `varemara run examples/http` and `varemara test examples/http`. The first
+server uses the loopback certificate and client from `net/http/httptest`.
+Try `varemara cant examples/http Stand.take` to see which failures can reach
+the handler. The server logs their routes and sends a 404 for an unknown fruit
+or 409 for an empty bin.
 
-The server is one of `net/http/httptest`, which serves with the certificate of Go's tests and gives a client that trusts it, so there is no key to make.
+Then two plain HTTP/1 servers use the same mux setup. Both serve
+`GET /health`, extract a parameter from `POST /buy/{fruit}` and copy the
+request body for `POST /echo`. One uses the default thread per connection.
+The other shares eight handler threads across two I/O loops. Neither the
+routing code nor the error policy depends on the thread count.
 
-```
-varemara run examples/http
-varemara test examples/http
-varemara cant examples/http Stand.take
-```
+See [the guide](../../docs/GUIDE.md#asynchronous-http) for limits and shutdown.
+On Linux, `scripts/proof.sh 73.6-http examples/http -script=proof.sh` runs the
+comparison in [Measurements](../../docs/BENCHMARKS.md#http-servers-step-736).
+The Python driver controls the example's `measure` mode over standard input.

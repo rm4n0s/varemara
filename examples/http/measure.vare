@@ -1,0 +1,111 @@
+package main
+
+import (
+	"destiny"
+	"fmt"
+	"io"
+	"mem"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"runtime"
+	"strings"
+	"sync"
+	"unsafe"
+)
+
+// Separate memory runs count the server's allocation and resize calls.
+// The mutex also protects the tracker, including its peak sample.
+type meter struct {
+	mu    sync.Mutex
+	tr    *mem.Tracking
+	count int
+	peak  uintptr
+}
+
+func (m *meter) Alloc(size, align uintptr) unsafe.Pointer {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p := m.tr.Alloc(size, align)
+	m.count++
+	m.peak = max(m.peak, m.tr.Bytes())
+	return p
+}
+
+func (m *meter) Free(p unsafe.Pointer) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.tr.Free(p)
+}
+
+func (m *meter) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	q := m.tr.Resize(p, oldSize, newSize, align)
+	m.count++
+	m.peak = max(m.peak, m.tr.Bytes())
+	return q
+}
+
+func (m *meter) FreeAll() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.tr.FreeAll()
+}
+
+// The proof driver holds slow readers and blocked handlers until the
+// timed health requests have all completed.
+func measure() cant {
+	if runtime.Arg(4) == "memory" {
+		m := meter{tr: mem.NewTracking()}
+		defer m.tr.Destroy()
+		try serveMeasured(&m)
+		fmt.Println(m.count, m.peak, m.tr.Live(), m.tr.DoubleFrees())
+		return
+	}
+	try serveMeasured(mem.Heap())
+}
+
+func serveMeasured(a mem.Allocator) cant {
+	var tree *destiny.Tree
+	if runtime.Arg(3) == "on" {
+		tree = destiny.NewTree(a)
+	}
+	defer tree.Free()
+	context.fate = tree
+	gate := sync.NewChan[int](0)
+	defer gate.Free()
+	stand := Stand{log: io.Discard}
+	mux := newMux(&stand)
+	defer mux.Free()
+	mux.HandleFunc("GET /slow", func(w http.ResponseWriter, r *http.Request) {
+		block := strings.Repeat("x", 16384, context.temp)
+		for range 256 {
+			if _, err := io.WriteString(w, block); err != nil {
+				return
+			}
+		}
+	})
+	mux.HandleFunc("GET /block", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Println("blocked")
+		_, _ = gate.Recv()
+		_, _ = io.WriteString(w, "done")
+	})
+	ts := httptest.NewUnstartedServer(mux)
+	ts.Config.Memory = a
+	ts.Config.MaxConns = 64
+	cfg := http.AsyncConfig{Workers: 2, HandlerWorkers: 8, MaxBodyBytes: 1 << 20}
+	if runtime.Arg(2) == "async" {
+		ts.Config.Async = &cfg
+	}
+	ts.Start()
+	defer ts.Free()
+	fmt.Println(ts.Listener.Addr().String(context.temp))
+	var command [1]byte
+	_, err := os.Stdin.Read(command[:])
+	gate.Close()
+	if err != nil {
+		fail err
+	}
+	_ = try os.Stdin.Read(command[:])
+}
