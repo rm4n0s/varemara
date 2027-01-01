@@ -3415,3 +3415,128 @@ func TestServerHijackGetsBackgroundByte_big(t *testing.T) {
 	}
 	waitUntil(t, "the handler has read it", func() bool { return atomic.LoadUint32(&done) == 1 })
 }
+
+// covers: VR-3524 VR-3525
+func TestHandleCant(t *testing.T) {
+	mux := NewServeMux()
+	defer mux.Free()
+	registerCant(mux, "captured")
+	ordinary := func(w ResponseWriter, r *Request) { w.WriteHeader(204) }
+	mux.HandleFunc("GET /old", ordinary)
+	var none cantHandler
+	for _, test := range []struct {
+		f    cantHandler
+		want route
+	}{
+		{none, ServeMux.registerErr.NilHandler},
+		{cantFailure, ServeMux.registerErr.Conflict},
+	} {
+		if err := mux.registerErr("GET /old", test.f, "test", 42); err == nil || !err.HasRoute(test.want) {
+			t.Errorf("registration = %v, want %v", err, test.want)
+		}
+	}
+	outer := StripPrefix("/api", mux)
+	defer free(outer)
+	for _, test := range []struct {
+		path, want string
+		calls      int
+	}{
+		{"old", "204 No Content", 0},
+		{"ok", "captured", 0},
+		{"before", "409 Conflict", 1},
+		{"hint", "409 Conflict", 1},
+		{"flush", "200 OK", 0},
+		{"body", "200 OK", 0},
+	} {
+		calls := 0
+		policy := func(w ResponseWriter, r *Request, err error) {
+			calls++
+			id, ok := err.String("id")
+			if !ok || id != test.path || !err.HasRoute(cantFailure.Refused) || r.PathValue("id") != id || context.cancel == nil {
+				t.Errorf("lost failure or request: %v, %q", err.Route(), id)
+			}
+			if len(*w.Header()) != 0 {
+				t.Error("unsent headers")
+			}
+			w.WriteHeader(409)
+		}
+		c := testConn{in: strings.Concat(context.temp, "GET /api/", test.path, " HTTP/1.1\r\nHost: local\r\n\r\n")}
+		out := serveConn(t, outer, &c, 0, policy)
+		if calls != test.calls || !strings.Contains(out, test.want) || strings.Contains(out, "secret") || strings.Contains(out, "500 ") {
+			t.Errorf("%s: %d calls, %q", test.path, calls, out)
+		}
+		if test.path == "flush" && strings.HasSuffix(out, "0\r\n\r\n") {
+			t.Error("failed response finished successfully")
+		}
+	}
+}
+
+func registerCant(mux *ServeMux, value string) {
+	mux.HandleCant("GET /{id}", func(w ResponseWriter, r *Request) cant {
+		if r.PathValue("id") == "ok" {
+			_, _ = io.WriteString(w, value)
+			return
+		}
+		try cantFailure(w, r)
+	})
+}
+
+func cantFailure(w ResponseWriter, r *Request) cant Refused {
+	switch r.PathValue("id") {
+	case "flush":
+		w.(Flusher).Flush()
+	case "body":
+		_, _ = io.WriteString(w, "partial")
+	case "hint":
+		w.WriteHeader(103)
+	}
+	w.Header().Set("X-Debug", "secret")
+	fail Refused("secret", id: r.PathValue("id"))
+}
+
+func TestHandleCantDefault(t *testing.T) {
+	mux := NewServeMux()
+	defer mux.Free()
+	mux.HandleCant("/{id}", cantFailure)
+	got := testAnswer(t, mux, "GET /before HTTP/1.1\nHost: local")
+	if !strings.HasPrefix(got, "HTTP/1.1 500 ") || !strings.HasSuffix(got, "\r\n\r\nInternal Server Error\n") || strings.Contains(got, "secret") {
+		t.Errorf("default reply = %q", got)
+	}
+	for _, test := range []struct {
+		path, body string
+	}{
+		{"/before", "Internal Server Error\n"},
+		{"/body", "partial"},
+	} {
+		w := newRecorder()
+		r := newTestRequest(t, "GET", test.path, nil)
+		defer r.Free()
+		mux.ServeHTTP(&plainWriter{w}, r)
+		if got := view(w.body[:]); got != test.body {
+			t.Errorf("%s: got %q", test.path, got)
+		}
+	}
+}
+
+func TestHandleCantAllocationFailure(t *testing.T) {
+	mux := NewServeMux()
+	defer mux.Free()
+	mux.HandleCant("/", cantAllocate)
+	r := newTestRequest(t, "GET", "/", nil)
+	defer r.Free()
+	w := newRecorder()
+	mux.ServeHTTP(w, r)
+	if w.code != 500 || view(w.body[:]) != "Internal Server Error\n" {
+		t.Errorf("allocation failure: %d %q", w.code, w.body)
+	}
+	if err := cantAllocate(w, r); err == nil || !err.HasRoute(cantAllocate.NoMemory) {
+		t.Error("missing allocation failure")
+	}
+}
+
+func cantAllocate(w ResponseWriter, r *Request) cant NoMemory {
+	f := mem.NewFailing(0)
+	if f.Alloc(1, 1) == nil {
+		fail NoMemory("private detail")
+	}
+}

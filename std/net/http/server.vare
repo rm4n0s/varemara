@@ -14,6 +14,7 @@ import (
 	"cancel"
 	"crypto/tls"
 	"internal/httpguts"
+	"internal/multimap"
 	"io"
 	"log"
 	"mem"
@@ -385,6 +386,7 @@ type response struct {
 	memory           mem.Allocator // of the response: the one of the connection
 	req              *Request      // request for this response
 	reqBody          *body         // nil when NoBody
+	aborted          bool          // a fallible handler failed after the final header
 	wroteHeader      bool          // a non-1xx header has been (logically) written
 	wants10KeepAlive bool          // HTTP/1.0 w/ Connection "keep-alive"
 	wantsClose       bool          // HTTP request has Connection "close"
@@ -446,6 +448,7 @@ type response struct {
 // start makes the response the one of req, whose connection it has already.
 func (w *response) start(req *Request, reqBody *body) {
 	w.req, w.reqBody = req, reqBody
+	w.aborted = false
 	w.wroteHeader, w.calledHeader, w.handlerDone = false, false, false
 	// We populate these ahead of time so we're not
 	// reading from req.Header after their Handler starts
@@ -1624,6 +1627,12 @@ func (c *conn) serve() grows Received, Sent {
 			w.disableWriteContinue(true)
 			break
 		}
+		if w.aborted {
+			// Leave the message unfinished. Never write the final chunk or
+			// reuse this connection for another request.
+			w.Flush()
+			break
+		}
 		w.finishRequest()
 		if !c.werr {
 			sent := w.written // bytes of the body
@@ -2575,6 +2584,121 @@ func (mux *ServeMux) HandleFunc(pattern string, handler func(w ResponseWriter, r
 	mux.register(pattern, HandlerFunc(handler), file, line)
 }
 
+// HandleCant registers a handler that can fail. Patterns, conflicts and
+// captured variables follow [ServeMux.HandleFunc]. A failure before the
+// final response goes to [Server.ErrorHandler] or produces a generic 500.
+// Failure after commitment ends the response.
+//
+// vet:borrow pattern
+//
+//vare:caller
+func (mux *ServeMux) HandleCant(pattern string, f func(ResponseWriter, *Request) cant) {
+	file, line := runtime.Caller()
+	mux.register(pattern, cantHandler(f), file, line)
+}
+
+type cantHandler func(ResponseWriter, *Request) cant
+
+// A standalone mux may receive a writer without a commitment query.
+// Observe its calls and keep ResponseController working through Unwrap.
+type observedWriter struct {
+	writer    ResponseWriter
+	committed bool
+}
+
+func (w *observedWriter) Unwrap() ResponseWriter { return w.writer }
+func (w *observedWriter) Header() *Header        { return w.writer.Header() }
+func (w *observedWriter) WriteHeader(code int) {
+	if code == StatusSwitchingProtocols || code >= 200 {
+		w.committed = true
+	}
+	w.writer.WriteHeader(code)
+}
+
+// vet:borrow p
+func (w *observedWriter) Write(p []byte) (n int) cant {
+	w.committed = true
+	return try w.writer.Write(p)
+}
+
+type observedFlusher struct {
+	*observedWriter
+}
+
+func (w *observedFlusher) Flush() {
+	w.committed = true
+	w.writer.(Flusher).Flush()
+}
+
+type committedWriter interface {
+	Committed() bool
+}
+
+// vet:borrow r
+func (f cantHandler) ServeHTTP(w ResponseWriter, r *Request) {
+	base := w
+	for {
+		u, ok := base.(rwUnwrapper)
+		if !ok {
+			break
+		}
+		base = u.Unwrap()
+	}
+	// Even middleware that hides the server writer cannot undo a flush.
+	if _, staged := base.(*timeoutWriter); !staged && r.servingWriter != nil {
+		base = r.servingWriter
+	}
+	var observed observedWriter
+	switch base.(type) {
+	case *response, *http2ResponseWriter, *timeoutWriter, committedWriter:
+	default:
+		observed.writer = w
+		if _, ok := w.(Flusher); ok {
+			w = &observedFlusher{&observed}
+		} else {
+			w = &observed
+		}
+	}
+	if err := f(w, r); err != nil {
+		switch out := base.(type) {
+		case *response:
+			if out.wroteHeader || out.conn.hijacked() {
+				out.aborted = true
+				return
+			}
+		case *http2ResponseWriter:
+			if out.status != 0 {
+				out.failed = true
+				out.w.Abort()
+				return
+			}
+		case *timeoutWriter:
+			// TimeoutHandler has staged everything in its own buffer.
+			out.mu.Lock()
+			out.wbuf.Reset()
+			out.wroteHeader = false
+			out.mu.Unlock()
+		case committedWriter:
+			if out.Committed() {
+				return
+			}
+		default:
+			if observed.committed {
+				return
+			}
+		}
+		header := *w.Header()
+		for key := range header {
+			multimap.Del(header, key)
+		}
+		if r.server != nil && r.server.ErrorHandler != nil {
+			r.server.ErrorHandler(w, r, err)
+		} else {
+			Error(w, StatusText(StatusInternalServerError), StatusInternalServerError)
+		}
+	}
+}
+
 // Handle registers the handler for the given pattern in [DefaultServeMux], as
 // [ServeMux.Handle] does.
 // The documentation for [ServeMux] explains how patterns are matched.
@@ -2625,7 +2749,8 @@ func (mux *ServeMux) registerErr(patstr string, handler Handler, file string, li
 		fail NilHandler("http: nil handler")
 	}
 	f, isFunc := handler.(HandlerFunc)
-	if isFunc && f == nil {
+	cc, isCant := handler.(cantHandler)
+	if isFunc && f == nil || isCant && cc == nil {
 		fail NilHandler("http: nil handler")
 	}
 
@@ -2662,6 +2787,11 @@ func (mux *ServeMux) registerErr(patstr string, handler Handler, file string, li
 	if isFunc {
 		h := new(HandlerFunc, mux.memory)
 		*h = clone(f, mux.memory)
+		handler = h
+	}
+	if isCant {
+		h := new(cantHandler, mux.memory)
+		*h = clone(cc, mux.memory)
 		handler = h
 	}
 	mux.add(pat, handler)
@@ -2724,6 +2854,11 @@ type Server struct {
 	Addr string
 
 	Handler Handler // handler to invoke, http.DefaultServeMux if nil
+
+	// ErrorHandler handles a failure from ServeMux.HandleCant before the
+	// final response. The error is borrowed for this call. With a nil
+	// ErrorHandler, the client receives a generic 500 response.
+	ErrorHandler func(ResponseWriter, *Request, error)
 
 	// DisableGeneralOptionsHandler, if true, passes "OPTIONS *" requests to the Handler,
 	// otherwise responds with 200 OK and Content-Length: 0.
@@ -3212,7 +3347,9 @@ func (sh serverHandler) ServeHTTP(rw ResponseWriter, req *Request) {
 		handler = &globalOptions
 	}
 
+	req.servingWriter = rw
 	handler.ServeHTTP(rw, req)
+	req.servingWriter = nil
 }
 
 // AllowQuerySemicolons returns a handler that serves requests by converting any

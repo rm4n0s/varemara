@@ -51,9 +51,7 @@ func newMux(s *Stand, a mem.Allocator = context.allocator) *http.ServeMux {
 	mux.HandleFunc("GET /stock", func(w http.ResponseWriter, r *http.Request) {
 		s.list(w)
 	})
-	mux.HandleFunc("POST /buy/{fruit}", func(w http.ResponseWriter, r *http.Request) {
-		s.buy(w, r.PathValue("fruit"))
-	})
+	mux.HandleCant("POST /buy/{fruit}", s.buy)
 	return mux
 }
 
@@ -64,16 +62,16 @@ func (s *Stand) list(w http.ResponseWriter) {
 	_, _ = fmt.Fprintf(w, "apple %d, pear %d\n", apples, pears)
 }
 
-// buy answers for take. It chooses the status of a refusal by the route of the
-// error, never by its message. In a switch the longer route stands first.
-func (s *Stand) buy(w http.ResponseWriter, fruit string) {
-	left, err := s.take(fruit)
-	if err != nil {
-		s.note(err)
-	}
+// buy leaves failures to the server's error policy.
+func (s *Stand) buy(w http.ResponseWriter, r *http.Request) cant {
+	left := try s.take(r.PathValue("fruit"))
+	_, _ = fmt.Fprintf(w, "%d left\n", left)
+}
+
+// refusal borrows the error for this call. Only known refusals have public messages.
+func (s *Stand) refusal(w http.ResponseWriter, r *http.Request, err error) {
+	s.note(err)
 	switch err {
-	case nil:
-		_, _ = fmt.Fprintf(w, "%d left\n", left)
 	case Stand.take->Stand.find.NoSuchFruit:
 		http.Error(w, err.Message, http.StatusNotFound)
 	case Stand.take.SoldOut:

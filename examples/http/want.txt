@@ -5,10 +5,10 @@ GET /stock
 POST /buy/apple
   200 0 left
 POST /buy/apple
-  server: Stand.take.SoldOut
+  server: Stand.buy->Stand.take.SoldOut
   409 sold out
 POST /buy/plum
-  server: Stand.take->Stand.find.NoSuchFruit
+  server: Stand.buy->Stand.take->Stand.find.NoSuchFruit
   404 we do not sell that
 GET /stock
   200 apple 0, pear 0

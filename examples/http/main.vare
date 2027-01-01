@@ -1,5 +1,5 @@
 // A web server with three routes and a client that calls it over TLS on the
-// loopback address. One route can fail, and its handler chooses the status by
+// loopback address. One route can fail, and the server chooses the status by
 // the route of the error (server.vare).
 //
 // The server is one of net/http/httptest, which serves with the certificate
@@ -41,7 +41,9 @@ func main() {
 	stand := Stand{log: os.Stdout, apples: 1}
 	mux := newMux(&stand)
 	defer mux.Free()
-	ts := httptest.NewTLSServer(mux) // ts.URL is https://127.0.0.1 and a port
+	ts := httptest.NewUnstartedServer(mux)
+	ts.Config.ErrorHandler = stand.refusal
+	ts.StartTLS() // ts.URL is https://127.0.0.1 and a port
 	defer ts.Free()
 
 	for _, call := range []struct{ method, path string }{

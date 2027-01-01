@@ -8632,3 +8632,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** Linux amd64 quick passed (19 checks, Linux arm64 and riscv64 C header comparisons skipped for missing cross toolchains). Native, GCC, Clang and Clang address/undefined sanitizer runs of the three TCP fixtures and example passed. Package sanitizer, thread sanitizer, WASI selection, portcheck and harness checks passed. QEMU arm64 and riscv64 ran the package with ring rejection and fallback only. Both Windows amd64 builds ran the example under Wine. Android arm64 native and C, Android amd64 C and Darwin arm64 native cross-built the example. No device or Mac execution. Affected preview selected 1,050 checks. Full validation deferred.
 - **Proof:** `docs/implemented-proofs/72.9-loops.txt` records selection, fallback and 6,144 verified echoes per run with timings and tracked allocations. An initial script build needed a qualified route literal. The final script exited successfully with zero tracked leaks and double frees.
 - **Deviations and follow-ups:** Question 2531 records the Linux default. Ring mappings are outside the measured allocator peak. M72 integrates with the M73 alpha.
+
+## 73.1 Register handlers that can fail
+
+- **Date:** 2027-01-01
+- **Branch:** feat/step-73.1-fallible-handlers
+- **Summary:** Clone fallible handlers in the mux, route a borrowed error through Server.ErrorHandler before commitment and terminate a committed response on failure. Standalone muxes use a generic 500. The TLS example applies a single status policy to purchase failures.
+- **Main files:** `std/net/http/{request,server}.vare`, `std/net/http/httptest/recorder.vare`, package tests, port notes and inventory, `examples/http/`, qualification table.
+- **Tests:** Registration rejection, closures, ordinary routes, StripPrefix, failure metadata, unsent headers, early hints, flush, body, allocation refusal, standalone writers and recorder. Reviewed nil and conflict behaviour against Go. No new upstream test ports. Reviewed the example golden adding Stand.buy to both routes.
+- **Checks:** All 17 Linux amd64 quick checks passed. HTTP, httptest, example tests and golden program passed on native, GCC, Clang, Clang address/undefined and thread sanitizers. Port and outcome checks passed. The test command rejects -no-fate by design, so ran the example with recording disabled and compared output. Mac SSH refused the connection. Affected preview selected 1,050 checks. Full validation deferred.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Question 2532 records how standalone writers report commitment.

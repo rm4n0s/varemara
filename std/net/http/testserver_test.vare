@@ -596,10 +596,10 @@ func (l *oneConnListener) Addr() net.Addr { return &testAddr }
 
 // serveConn serves one connection until the server closes it, and returns what was
 // written to it, in context.temp.
-func serveConn(t *testing.T, h Handler, c *testConn, readTimeout time.Duration) string {
+func serveConn(t *testing.T, h Handler, c *testConn, readTimeout time.Duration, policy func(ResponseWriter, *Request, error) = nil) string {
 	quiet := log.New(io.Discard, "", 0)
 	defer free(quiet)
-	srv := Server{Handler: h, Memory: context.allocator, ReadTimeout: readTimeout, ErrorLog: quiet}
+	srv := Server{Handler: h, ErrorHandler: policy, Memory: context.allocator, ReadTimeout: readTimeout, ErrorLog: quiet}
 	l := oneConnListener{c}
 	if err := srv.Serve(&l); err == nil || err.Tag != net.Listener.Accept.Failed {
 		t.Errorf("Serve: %v", err)

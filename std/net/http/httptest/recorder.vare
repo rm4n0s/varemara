@@ -338,3 +338,7 @@ func parseContentLength(cl string) int64 {
 	}
 	return int64(n)
 }
+
+// Committed reports whether the recorder has accepted a status or body.
+// This distinguishes an unwritten default 200 from an explicit 200.
+func (rw *ResponseRecorder) Committed() bool { return rw.wroteHeader }

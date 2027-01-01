@@ -287,14 +287,15 @@ type Request struct {
 	matches     [dynamic]string   // values for the matching wildcards in pat
 	otherValues map[string]string // for calls to SetPathValue that don't match a wildcard
 
-	server *Server       // the one that the request came to
-	memory *mem.Arena    // nil until the Request needs memory
-	alloc  mem.Allocator // where memory comes from, and the forms with files
-	inside bool          // the Request lies in memory
-	own    *body         // the Body that ReadRequest made, if it made one
-	done   io.ReadCloser // the Body that was closed, or is another Request's
-	client bool          // a Client made the Request, and frees it
-	held   *heldForm     // the forms and readers that Free gives back
+	server        *Server        // the one that the request came to
+	servingWriter ResponseWriter // valid only during the handler call
+	memory        *mem.Arena     // nil until the Request needs memory
+	alloc         mem.Allocator  // where memory comes from, and the forms with files
+	inside        bool           // the Request lies in memory
+	own           *body          // the Body that ReadRequest made, if it made one
+	done          io.ReadCloser  // the Body that was closed, or is another Request's
+	client        bool           // a Client made the Request, and frees it
+	held          *heldForm      // the forms and readers that Free gives back
 }
 
 // A heldForm is a MultipartForm that ParseMultipartForm made, or a reader of
@@ -422,6 +423,7 @@ func (r *Request) Clone(a mem.Allocator = context.allocator) *Request {
 	r2.Pattern = strings.Clone(r.Pattern, memory)
 	r2.Trace = r.Trace
 	r2.server = r.server
+	r2.servingWriter = r.servingWriter
 
 	// Copy matches and otherValues. See issue 61410.
 	r2.pat = r.pat

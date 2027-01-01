@@ -141,6 +141,12 @@ A tree that records (SPEC §10.4) gets a leaf for each step of the protocol (SPE
 | `connReader.Read` | `runtime.Nanotime` | it reads a clock. The connection below grows what was read |
 | `bodyEOFSignal.Close` | `runtime.WaitFor` | it waits for a word of the program |
 
+## Fallible handlers
+
+A final status, a write or a flush commits the response. HTTP/1 informational responses other than 101 allow a later status. Before commitment the mux drops unsent headers and calls the server policy, or sends a generic 500. A committed failure ends the HTTP/1 connection without a terminating chunk or resets the HTTP/2 stream. TimeoutHandler can still discard a staged response. No failed transfer grows Sent.
+
+A standalone mux uses the same generic fallback. A recorder or middleware can expose `Committed() bool` or `Unwrap() ResponseWriter`. For another standalone writer the mux observes writes and preserves Flusher when available. It cannot close a caller-owned connection or detect output written before the call without these interfaces.
+
 ## SIMD
 
 Go has no assembly for this package. These functions look at every byte:
@@ -317,6 +323,7 @@ Compared once besides, when the client was ported, with programs that are not ke
 | `Serve`, `ListenAndServe` and their forms with TLS return an `error` | they are `cant`: they always fail | |
 | `ServeTLS` adds `h2` and `http/1.1` to `NextProtos` of a copy of `TLSConfig` | the same, by `Server.Protocols` (`adjustNextProtos`) | The certificates of `certFile` and `keyFile` and the copy are memory of the server, which `Free` gives back |
 | `Shutdown(ctx)` | `Shutdown() cant` | the token of `context.cancel` ends the waiting |
+| | `ServeMux.HandleCant(pattern, f)`, `Server.ErrorHandler` | §17.7. The mux clones a fallible function like a HandlerFunc. The server borrows the policy until Free and the policy borrows each error for one call. |
 | `ServeMux.Handle(pattern, handler)` | the same, `//vare:caller` | a conflict names the lines of the two calls. Of a `HandlerFunc` the multiplexer keeps a clone; another handler stays the caller's |
 | `NewServeMux()` | `NewServeMux(a mem.Allocator = context.allocator)`, and `Free` | new memory |
 | `StripPrefix`, `RedirectHandler`, `TimeoutHandler`, `MaxBytesHandler`, `AllowQuerySemicolons`, `CrossOriginProtection.Handler` return a `Handler` | they return a pointer, and have the parameter `a` | the handler is new memory, which `free(x, a)` gives back |

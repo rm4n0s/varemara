@@ -43,7 +43,9 @@ func TestRoutes(t *testing.T) {
 	stand := Stand{log: &notes, apples: 1}
 	mux := newMux(&stand)
 	defer mux.Free()
-	ts := httptest.NewTLSServer(mux)
+	ts := httptest.NewUnstartedServer(mux)
+	ts.Config.ErrorHandler = stand.refusal
+	ts.StartTLS()
 	defer ts.Free()
 
 	for _, tt := range []struct {
@@ -55,8 +57,8 @@ func TestRoutes(t *testing.T) {
 		{"GET", "/health", 200, "ok\n", ""},
 		{"GET", "/stock", 200, "apple 1, pear 0\n", ""},
 		{"POST", "/buy/apple", 200, "0 left\n", ""},
-		{"POST", "/buy/apple", 409, "sold out\n", "  server: Stand.take.SoldOut\n"},
-		{"POST", "/buy/plum", 404, "we do not sell that\n", "  server: Stand.take->Stand.find.NoSuchFruit\n"},
+		{"POST", "/buy/apple", 409, "sold out\n", "  server: Stand.buy->Stand.take.SoldOut\n"},
+		{"POST", "/buy/plum", 404, "we do not sell that\n", "  server: Stand.buy->Stand.take->Stand.find.NoSuchFruit\n"},
 		{"GET", "/buy/apple", 405, "Method Not Allowed\n", ""},
 		{"GET", "/nothing", 404, "404 page not found\n", ""},
 	} {

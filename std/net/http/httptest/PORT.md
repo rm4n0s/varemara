@@ -11,6 +11,7 @@ A `ResponseWriter` that records what a handler writes, a request such as a serve
 | Go | Here | Why |
 |---|---|---|
 | `NewRecorder()`, `NewRequest(method, target, body)`, `NewServer(handler)`, `NewTLSServer`, `NewUnstartedServer` | the same with `a mem.Allocator = context.allocator` | new memory |
+| | `ResponseRecorder.Committed() bool` | Reports an explicit status, body or flush to a standalone mux (§17.7). |
 | | `ResponseRecorder.Free()`, `Server.Free()` | not in Go, where the collector frees |
 | `Write` of a `ResponseRecorder` returns `http.ErrBodyNotAllowed` | the tag `BodyNotAllowed` of `ResponseRecorder.Write` and `ResponseRecorder.WriteString` | |
 

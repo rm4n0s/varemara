@@ -346,3 +346,39 @@ func TestParseContentLength(t *testing.T) {
 		}
 	}
 }
+
+// covers: VR-3525
+func TestStandaloneCant(t *testing.T) {
+	mux := http.NewServeMux()
+	defer mux.Free()
+	mux.HandleCant("/", func(w http.ResponseWriter, r *http.Request) cant {
+		if r.URL.Path == "/flush" {
+			w.(http.Flusher).Flush()
+		}
+		w.Header().Set("X-Debug", "secret")
+		try refuseRequest()
+	})
+	for _, test := range []struct {
+		path, body string
+		status     int
+	}{
+		{"/", "Internal Server Error\n", 500},
+		{"/flush", "", 200},
+	} {
+		r := NewRequest("GET", test.path, nil)
+		defer r.Free()
+		w := NewRecorder()
+		defer w.Free()
+		mux.ServeHTTP(w, r)
+		if w.Code != test.status || strings.FromBytes(w.Body.Bytes(), context.temp) != test.body || w.Result().Header.Get("X-Debug") != "" {
+			t.Errorf("%s: got %d %q", test.path, w.Code, w.Body.Bytes())
+		}
+	}
+	if err := refuseRequest(); err == nil || !err.HasRoute(refuseRequest.Refused) {
+		t.Error("missing refusal")
+	}
+}
+
+func refuseRequest() cant Refused {
+	fail Refused("secret")
+}
