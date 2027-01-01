@@ -3,11 +3,15 @@
 // when another thread closes it, and when the token of context.cancel is done
 // (SPEC §17.3). It has the place of internal/poll and of the poller of the
 // runtime in Go, and is written anew: there is no thread that watches all the
-// sockets. Each call that has to wait does so in runtime.Poll, for a tenth of a
+// sockets. Each synchronous wait uses runtime.Poll for a tenth of a
 // second at most, and looks then whether it shall stop.
 //
 // The functions return what happened as a [Why] and do not fail: the tags that a
 // program sees are those of the types of net.
+//
+// The Try methods and FinishConnect perform only the nonblocking attempt.
+// Their caller must own the open socket and direction exclusively or hold
+// them with enter and take. They neither lock nor check deadlines.
 //
 //vare:hosted
 package netfd
@@ -24,12 +28,14 @@ import (
 type Why uint8
 
 const (
-	OK      Why = iota
-	EOF         // the other side has ended the connection
-	Timeout     // the deadline passed
-	Closed      // Close was called, also while the call waited
-	Stopped     // the token of context.cancel is done: cancel.Check fails
-	System      // the system said no: the error number says why
+	OK          Why = iota
+	EOF             // the other side has ended the connection
+	Timeout         // the deadline passed
+	Closed          // Close was called, also while the call waited
+	Stopped         // the token of context.cancel is done: cancel.Check fails
+	System          // the system said no: the error number says why
+	Interrupted     // a single attempt was interrupted
+	WouldBlock      // wait for readiness before checking again
 )
 
 // slice is how long a call waits before it looks around, in milliseconds.
@@ -309,24 +315,51 @@ func (f *FD) recv(p []byte, from *runtime.SockAddr) (n int, why Why, errno int) 
 	if expired(&f.readDeadline) {
 		return 0, Timeout, 0
 	}
-	p = f.atOnce(p)
 	for {
-		n, errno = runtime.Recv(f.sys, p, from)
-		switch errno {
-		case 0:
-			if n == 0 && f.Kind != runtime.SOCK_DGRAM {
-				return 0, EOF, 0
-			}
-			return n, OK, 0
-		case runtime.EINTR:
-		case runtime.EAGAIN:
+		n, why, errno = f.TryRecv(p, from)
+		switch why {
+		case Interrupted:
+		case WouldBlock:
 			if why, errno = f.wait(runtime.POLLIN, &f.readDeadline); why != OK {
 				return 0, why, errno
 			}
 		default:
-			return 0, System, errno
+			return n, why, errno
 		}
 	}
+}
+
+// attemptStatus keeps errno only for a terminal system error.
+func attemptStatus(e int) (Why, int) {
+	switch e {
+	case 0:
+		return OK, 0
+	case runtime.EINTR:
+		return Interrupted, 0
+	case runtime.EAGAIN:
+		return WouldBlock, 0
+	}
+	return System, e
+}
+
+// TryRecv receives once on a held socket. With from it takes a datagram
+// even when p is empty.
+//
+// vet:borrow p
+// vet:borrow from
+func (f *FD) TryRecv(p []byte, from *runtime.SockAddr) (n int, why Why, errno int) {
+	if len(p) == 0 && from == nil {
+		return 0, OK, 0
+	}
+	n, e := runtime.Recv(f.sys, f.atOnce(p), from)
+	if e != 0 {
+		why, errno = attemptStatus(e)
+		return 0, why, errno
+	}
+	if n == 0 && f.Kind != runtime.SOCK_DGRAM {
+		return 0, EOF, 0
+	}
+	return n, OK, 0
 }
 
 // atOnce returns the start of p that one call of the system gets: a stream takes
@@ -371,22 +404,35 @@ func (f *FD) send(p []byte, to *runtime.SockAddr) (n int, why Why, errno int) {
 	}
 	for {
 		m := 0
-		m, errno = runtime.Send(f.sys, f.atOnce(p[n:]), to)
-		switch errno {
-		case 0:
+		m, why, errno = f.TrySend(p[n:], to)
+		switch why {
+		case OK:
 			n += m
 			if n >= len(p) || f.Kind != runtime.SOCK_STREAM {
 				return n, OK, 0
 			}
-		case runtime.EINTR:
-		case runtime.EAGAIN:
+		case Interrupted:
+		case WouldBlock:
 			if why, errno = f.wait(runtime.POLLOUT, &f.writeDeadline); why != OK {
 				return n, why, errno
 			}
 		default:
-			return n, System, errno
+			return n, why, errno
 		}
 	}
+}
+
+// TrySend sends once on a held socket. The caller retains the unsent suffix.
+//
+// vet:borrow p
+// vet:borrow to
+func (f *FD) TrySend(p []byte, to *runtime.SockAddr) (n int, why Why, errno int) {
+	n, e := runtime.Send(f.sys, f.atOnce(p), to)
+	if e != 0 {
+		why, errno = attemptStatus(e)
+		return 0, why, errno
+	}
+	return n, OK, 0
 }
 
 // ReadMsg is ReadFrom that takes the control data of the message into oob and
@@ -585,24 +631,33 @@ func (f *FD) Accept(conn *FD, from *runtime.SockAddr) (why Why, errno int) {
 		return Timeout, 0
 	}
 	for {
-		fd, e := runtime.Accept(f.sys, from)
-		switch e {
-		case 0:
-			*conn = FD{Family: f.Family, Kind: f.Kind, sys: fd, state: opened}
-			return OK, 0
-		case runtime.EINTR:
-		case runtime.ECONNABORTED:
-			// This means that a socket on the listen
-			// queue was closed before we Accept()ed it;
-			// it's a silly error, so try again.
-		case runtime.EAGAIN:
+		why, errno = f.TryAccept(conn, from)
+		switch why {
+		case Interrupted:
+		case WouldBlock:
 			if why, errno = f.wait(runtime.POLLIN, &f.readDeadline); why != OK {
 				return why, errno
 			}
 		default:
-			return System, e
+			return why, errno
 		}
 	}
+}
+
+// TryAccept attempts one accept on a held listener. Only success replaces conn.
+//
+// vet:borrow conn
+// vet:borrow from
+func (f *FD) TryAccept(conn *FD, from *runtime.SockAddr) (Why, int) {
+	fd, e := runtime.Accept(f.sys, from)
+	if e == runtime.ECONNABORTED {
+		// The queued peer went away. Try the next one without waiting.
+		return Interrupted, 0
+	}
+	if e == 0 {
+		*conn = FD{Family: f.Family, Kind: f.Kind, sys: fd, state: opened}
+	}
+	return attemptStatus(e)
 }
 
 // Connect connects the socket, and waits until it is. The deadline is the one
@@ -621,45 +676,52 @@ func (f *FD) Connect(to *runtime.SockAddr) (why Why, errno int) {
 	if expired(&f.writeDeadline) {
 		return Timeout, 0
 	}
-	// As in the method connect of Go's net.netFD (src/net/fd_unix.go).
-	switch e := runtime.Connect(f.sys, to); e {
-	case 0, runtime.EISCONN:
-		return OK, 0
-	case runtime.EINPROGRESS, runtime.EALREADY, runtime.EINTR:
-	default:
-		// A Unix socket whose other side has no room is EAGAIN: it does not
-		// wait for room.
-		return System, e
-	}
-	for {
-		// Performing multiple connect system calls on a
-		// non-blocking socket under Unix variants does not
-		// necessarily result in earlier errors being
-		// returned. Instead, once the socket can be written, we ask it
-		// whether it is connected.
+	why, errno = f.TryConnect(to)
+	for why == WouldBlock || why == Interrupted {
 		if why, errno = f.wait(runtime.POLLOUT, &f.writeDeadline); why != OK {
 			return why, errno
 		}
-		n, e := runtime.GetsockoptInt(f.sys, runtime.SOL_SOCKET, runtime.SO_ERROR)
-		if e != 0 {
-			return System, e
-		}
-		switch n {
-		case runtime.EINPROGRESS, runtime.EALREADY, runtime.EINTR:
-		case runtime.EISCONN:
-			return OK, 0
-		case 0:
-			// The runtime poller can wake us up spuriously;
-			// see issues 14548 and 19289. Check that we are
-			// really connected; if not, wait again.
-			var peer runtime.SockAddr
-			if runtime.Getpeername(f.sys, &peer) == 0 {
-				return OK, 0
-			}
-		default:
-			return System, n
+		why, errno = f.FinishConnect()
+	}
+	return why, errno
+}
+
+// TryConnect starts a connection on a held socket. On WouldBlock or
+// Interrupted wait for writability and call FinishConnect, never connect
+// a second time (as in Go's net.netFD.connect).
+//
+// vet:borrow to
+func (f *FD) TryConnect(to *runtime.SockAddr) (Why, int) {
+	return connectStatus(runtime.Connect(f.sys, to))
+}
+
+func connectStatus(e int) (Why, int) {
+	switch e {
+	case 0, runtime.EISCONN:
+		return OK, 0
+	case runtime.EINPROGRESS, runtime.EALREADY:
+		return WouldBlock, 0
+	case runtime.EINTR:
+		return Interrupted, 0
+	}
+	// EAGAIN for a full Unix socket queue is a failure, not a pending connect.
+	return System, e
+}
+
+// FinishConnect checks a pending connect on a held socket after readiness.
+// A spurious wake can leave SO_ERROR clear without a connected peer.
+func (f *FD) FinishConnect() (Why, int) {
+	n, e := runtime.GetsockoptInt(f.sys, runtime.SOL_SOCKET, runtime.SO_ERROR)
+	if e != 0 {
+		return System, e
+	}
+	if n == 0 {
+		var peer runtime.SockAddr
+		if runtime.Getpeername(f.sys, &peer) != 0 {
+			return WouldBlock, 0
 		}
 	}
+	return connectStatus(n)
 }
 
 // Shutdown ends the writing to a connection, or the reading from it:

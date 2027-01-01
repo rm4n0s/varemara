@@ -8522,3 +8522,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks** The 12 Linux quick checks finished with one macOS-only skip. TestIsClang passed separately on Apple silicon.
 - **Proof** None required.
 - **Deviations and follow-ups** Full validation remains deferred. The compiler and validator are unchanged.
+
+## 72.1 Separate socket attempts from waiting
+
+- **Date:** 2027-01-01
+- **Branch:** feat/step-72.1-socket-attempts
+- **Summary:** A socket owner can attempt accept, receive, send and connect without waiting. A pending connect checks the socket error and peer after readiness. Synchronous calls still own the descriptor, hold each direction, enforce deadlines and cancellation, and report completed bytes through net.
+- **Main files:** `std/internal/netfd/{netfd.vare,netfd_test.vare,PORT.md}`, `std/README.md`.
+- **Tests:** Three new tests exercise loopback progress in both directions, short writes, EOF, interruption, would-block and connect status. They first failed to compile without the attempt API. No upstream tests ported.
+- **Checks:** Linux amd64 quick checks passed (13). The affected preview selected 1,044 checks, so focused runs covered netfd with native, GCC, Clang, both address/undefined sanitizers and Clang thread sanitizer. The net package passed with native, GCC, Clang and Clang thread sanitizer, including datagrams, deadlines, cancellation, concurrent access, close, written counts and outcomes. Programs 20.2-layout, 20.5-echo and 26.4-net passed with native, GCC and Clang. Portcheck for net and the outcome checks for net and internal/netfd were silent. Mac SSH refused the connection. Other hosts and full qualification remain deferred.
+- **Proof:** none required.
+- **Deviations and follow-ups:** The runtime already exposes individual calls. No change was needed there or to net's tag conversion. The plan merge preserves question 2520 from main and numbers the plan's questions 2521–2526. Per O60 the next qualification is v0.25.0 after the alpha.

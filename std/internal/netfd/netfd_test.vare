@@ -682,3 +682,98 @@ func TestManyThreads(t *testing.T) {
 		t.Errorf("the server: %v", err)
 	}
 }
+
+// A single attempt never waits, even when the synchronous deadline has
+// expired. A pending connect is checked for completion, never submitted twice.
+// covers: VR-1638 VL-0021
+func TestAttempts(t *testing.T) {
+	var l, client, server FD
+	at := listen(t, &l)
+	defer l.Close()
+	var from runtime.SockAddr
+	if why, e := l.TryAccept(&server, &from); why != WouldBlock || e != 0 || server.Close() {
+		t.Fatalf("idle accept = %d, %d", why, e)
+	}
+	open(t, &client, runtime.AF_INET, runtime.SOCK_STREAM)
+	defer client.Close()
+	why, e := client.TryConnect(&at)
+	client.SetDeadline(time.Now().Add(5 * time.Second))
+	for why == WouldBlock || why == Interrupted {
+		why, e = client.wait(runtime.POLLOUT, &client.writeDeadline)
+		ok(t, "connect wait", why, e)
+		why, e = client.FinishConnect()
+	}
+	ok(t, "connect", why, e)
+	why, e = l.Accept(&server, &from)
+	ok(t, "accept", why, e)
+	defer server.Close()
+	server.SetDeadline(time.Unix(1, 0))
+	var buf [4]byte
+	if n, why, e := server.TryRecv(buf[:], nil); n != 0 || why != WouldBlock || e != 0 {
+		t.Fatalf("idle receive = %d, %d, %d", n, why, e)
+	}
+	if n, why, e := server.TryRecv(nil, nil); n != 0 || why != OK || e != 0 {
+		t.Fatalf("empty receive = %d, %d, %d", n, why, e)
+	}
+	// The peer is idle. No single attempt can send the whole buffer.
+	big := make([]byte, 64<<20, context.temp)
+	n, why, e := server.TrySend(big, nil)
+	ok(t, "short send", why, e)
+	if n <= 0 || n >= len(big) {
+		t.Fatalf("sent %d bytes in one attempt", n)
+	}
+	// The reverse direction can make progress while output is pending.
+	_, why, e = client.Write(text("x"))
+	ok(t, "write", why, e)
+	why, e = client.Shutdown(runtime.SHUT_WR)
+	ok(t, "shutdown", why, e)
+	server.SetReadDeadline(time.Now().Add(5 * time.Second))
+	for _, want := range []Why{OK, EOF} {
+		why, e = server.wait(runtime.POLLIN, &server.readDeadline)
+		ok(t, "read wait", why, e)
+		n, why, e = server.TryRecv(buf[:], nil)
+		if why != want || e != 0 || want == OK && (n != 1 || buf[0] != 'x') || want == EOF && n != 0 {
+			t.Fatalf("receive = %d, %d, %d, want %d", n, why, e, want)
+		}
+	}
+}
+
+// covers: VL-0021
+func TestAttemptStatus(t *testing.T) {
+	for _, tt := range []struct {
+		errno int
+		want  Why
+	}{
+		{0, OK},
+		{runtime.EAGAIN, WouldBlock},
+		{runtime.EINTR, Interrupted},
+		{runtime.ECONNRESET, System},
+	} {
+		why, e := attemptStatus(tt.errno)
+		if why != tt.want || why == System && e != tt.errno || why != System && e != 0 {
+			t.Errorf("errno %d gave %d, %d", tt.errno, why, e)
+		}
+	}
+}
+
+// A full Unix socket queue has no pending connect to finish.
+// covers: VL-0021
+func TestConnectStatus(t *testing.T) {
+	for _, tt := range []struct {
+		errno int
+		want  Why
+	}{
+		{0, OK},
+		{runtime.EISCONN, OK},
+		{runtime.EINPROGRESS, WouldBlock},
+		{runtime.EALREADY, WouldBlock},
+		{runtime.EINTR, Interrupted},
+		{runtime.EAGAIN, System},
+		{runtime.ECONNREFUSED, System},
+	} {
+		why, e := connectStatus(tt.errno)
+		if why != tt.want || why == System && e != tt.errno || why != System && e != 0 {
+			t.Errorf("connect errno %d gave %d, %d", tt.errno, why, e)
+		}
+	}
+}

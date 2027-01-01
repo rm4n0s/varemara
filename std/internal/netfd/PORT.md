@@ -18,8 +18,10 @@ The sockets of the package `net` stand on this package, and the functions of `ne
 | `FD.Open` | `runtime.Socket` | another function grows for it: `Dialer.Dial` grows `Dialed` and `ListenConfig.Listen` grows `Listening`, once the socket is connected or listens |
 | `FD.Bind` | `runtime.Bind` | another function grows for it: `ListenConfig.Listen` grows `Listening` behind it |
 | `FD.Listen` | `runtime.Listen` | another function grows for it: `ListenConfig.Listen` grows `Listening` behind it |
-| `FD.Connect` | `runtime.Connect` | another function grows for it: `Dialer.Dial` grows `Dialed` behind it |
-| `FD.Accept` | `runtime.Accept` | another function grows for it: `TCPListener.Accept` and `UnixListener.Accept` grow `Accepted` behind it |
+| `FD.TryConnect`, `FD.FinishConnect` | `runtime.GetsockoptInt`, `runtime.Getpeername`, `runtime.Connect` | another function grows for it: `Dialer.Dial` grows `Dialed` behind it |
+| `FD.TryAccept` | `runtime.Accept` | another function grows for it: `TCPListener.Accept` and `UnixListener.Accept` grow `Accepted` behind it |
+| `FD.TryRecv` | `runtime.Recv` | the connection records the successful read once |
+| `FD.TrySend` | `runtime.Send` | the connection records the complete write, including any short transfers |
 | `FD.ReadMsg` | `runtime.Recvmsg` | another function grows for it: `conn.ReadFrom` grows `Read` behind it, with the sender and the number of bytes |
 | `FD.Shutdown` | `runtime.Shutdown` | it shuts one direction of a connection, which `net` does in `CloseRead` and `CloseWrite`; `Close` grows `Shut` |
 | `FD.LocalAddr`, `FD.RemoteAddr` | `runtime.Getsockname`, `runtime.Getpeername` | it reads the program's own state: the address that a socket has |
