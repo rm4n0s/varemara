@@ -90,6 +90,17 @@ func (l *lowerer) instance(obj *types.Func) *Func {
 	l.funcs[obj] = fn
 	l.bySymbol[fn.Symbol] = fn
 	l.prog.Funcs = append(l.prog.Funcs, fn)
+	if path == RuntimePath && obj.Name() == "HashValue" {
+		// The runtime hashes the boxed value with its map hash.
+		// Only interface-valued parts require hashes for other types.
+		key := inst.TypeArgs[0]
+		if !isInterface(key) {
+			l.typeDesc(key).hashKey = true
+		}
+		if holdsInterface(key) {
+			l.iface.hashed = true
+		}
+	}
 	n := 0
 	l.planLits(decl, decl, fn.Symbol, fn.Name, &n)
 	l.info, l.path, l.prefix = savedInfo, savedPath, savedPrefix

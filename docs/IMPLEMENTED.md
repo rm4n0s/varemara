@@ -9091,3 +9091,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** Quick validation passed all 14 checks and recorded 18 unavailable subtests in go/internal/testutil. Focused checks ran Windows amd64 under Wine and three Linux architectures. Android device and Apple execution were skipped. Affected preview selected 1,049 checks.
 - **Proof:** No separate proof required.
 - **Deviations and follow-ups:** Fresh release qualification remains pending.
+
+## 0.25.0-alpha.11 — Limit concrete map hash dispatch to the key type
+
+- **Date:** 2027-01-02
+- **Branch:** fix/m75-hash-profile
+- **Summary:** Generate only the concrete hash for a concrete HashValue instance. Interface-valued keys or fields still require dynamic hash dispatch.
+- **Main files:** internal/build/whole_test.go, internal/lower/generic.go, internal/lower/iface.go, internal/lower/reflect.go, std/runtime/hash.vare, docs/qualification/KNOWN-ISSUES.md, version commands and release notes.
+- **Checks:** All 17 quick checks passed. The safety regression and complex key test passed under the race detector. Native, Clang address/undefined and WASI maphash tests passed. Affected preview selected 1,086 checks. The independent libc account lookup diagnostic still needs a fix.
+- **Proof:** No separate proof required.
+- **Deviations and follow-ups:** Fresh release qualification remains pending.

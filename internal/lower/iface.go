@@ -84,20 +84,21 @@ const (
 
 // A typeDesc is the description of one type of the program.
 type typeDesc struct {
-	typ    types.Type
-	global *Global
-	held   bool        // a value of the type is put into an interface somewhere
-	key    bool        // the type is the key type of a map: it needs Hash and Equal
-	equal  bool        // the type has its function Equal
-	hash   bool        // the type has its function Hash
-	itabs  []*Global   // the Itabs of the type, in the order made
-	part   bool        // a type with a shape is made of this type: it gets its own shape
-	open   []*typeDesc // what the type is made of, without the fields of a struct that are not exported
-	shaped bool        // the shape is written, when the type has one
-	shape  *StaticList // that shape, or nil
-	asked  int         // how many of the interface types that are targets (ifaceState.targets) have been asked whether the type implements them (interfaceStep)
-	noPtr  bool        // the type is only the type of a method: it has no description of the pointer to it (reflect.go, methodTypeOf)
-	linked bool        // the shape has the description of the pointer to the type (shape.go, linkPointer)
+	typ     types.Type
+	global  *Global
+	held    bool        // a value of the type is put into an interface somewhere
+	hashKey bool        // runtime.HashValue is instantiated for this type
+	key     bool        // the type is the key type of a map: it needs Hash and Equal
+	equal   bool        // the type has its function Equal
+	hash    bool        // the type has its function Hash
+	itabs   []*Global   // the Itabs of the type, in the order made
+	part    bool        // a type with a shape is made of this type: it gets its own shape
+	open    []*typeDesc // what the type is made of, without the fields of a struct that are not exported
+	shaped  bool        // the shape is written, when the type has one
+	shape   *StaticList // that shape, or nil
+	asked   int         // how many of the interface types that are targets (ifaceState.targets) have been asked whether the type implements them (interfaceStep)
+	noPtr   bool        // the type is only the type of a method: it has no description of the pointer to it (reflect.go, methodTypeOf)
+	linked  bool        // the shape has the description of the pointer to the type (shape.go, linkPointer)
 
 	// What reflect reads (reflect.go).
 	shapeGlobal *Global       // the global of the shape, or nil
@@ -662,7 +663,7 @@ func (l *lowerer) interfaceStep() bool {
 	made := false
 	for i := 0; i < len(l.iface.descs); i++ {
 		d := l.iface.descs[i]
-		if !d.held && !d.key {
+		if !d.held && !d.key && !d.hashKey {
 			continue
 		}
 		// The key type of a map is hashed and compared by the runtime;
@@ -674,7 +675,7 @@ func (l *lowerer) interfaceStep() bool {
 				l.equalFunc(d)
 				made = true
 			}
-			if (d.key || l.iface.hashed) && !d.hash {
+			if (d.key || d.hashKey || l.iface.hashed) && !d.hash {
 				d.hash = true
 				l.hashFunc(d)
 				made = true

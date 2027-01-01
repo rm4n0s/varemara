@@ -23,6 +23,7 @@ func libraryWith(text string) Config {
 func TestCheckLibrary(t *testing.T) {
 	tests := []struct{ name, text, want string }{
 		{"a package that keeps the rules", "func Twice(n int) int { return 2 * n }\n", ""},
+		{"concrete hashing with an unrelated boxed type", "import \"runtime\"\n\ntype Nested struct{ Value any }\n\nfunc present(v any) bool { return v != nil }\n\nfunc Hash(v int) uint64 {\n if present(Nested{Value: v}) { return runtime.HashValue(v, 1) }\n return 0\n}\n", ""},
 		{"a function that nothing calls", "func down(n int) int {\n\tif n == 0 {\n\t\treturn 0\n\t}\n\treturn down(n - 1)\n}\n",
 			"std:odd/odd.vare:3:6: profile safety (SP-2): recursion: odd.down->odd.down\n"},
 		{"a method", "type T struct{}\n\nfunc (t *T) Down(n int) {\n\tif n > 0 {\n\t\tt.Down(n - 1)\n\t}\n}\n",

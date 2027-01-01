@@ -337,3 +337,14 @@ Test: std/os
 Versions: 0.16.2 to 0.23.0-alpha.2 (read)
 
 Under Wine the system could reuse the original list of names on a restart. After removing the old entries and creating a new file, reading after a seek to the start returned an empty list. The runtime now starts a fresh enumeration of the same directory. TestReadDirWhileRemoving and TestReadDirRewind cover this case.
+
+### KI-45: A concrete map hash could introduce an unrelated safety profile cycle
+
+State: fixed in 0.25.0-alpha.11
+Test: TestCheckLibrary
+Versions: 0.25.0-alpha.1 through 0.25.0-alpha.10
+
+HashValue enabled hash dispatch for all boxed values, even when its argument
+had a concrete type. That could add a call cycle through a boxed type whose
+hash was never needed. The compiler now requests the concrete hash and adds
+dynamic dispatch targets only when the key contains an interface value.

@@ -185,7 +185,8 @@ func keyHash(fn, p unsafe.Pointer) uint64 {
 // fields, signed zero, pointers and unhashable interface values.
 //
 // vet:borrow v
-func HashValue(v any, state uint64) uint64 {
-	w := (*ifaceWords)(unsafe.Pointer(&v))
+func HashValue[T any](v T, state uint64) uint64 {
+	var boxed any = v
+	w := (*ifaceWords)(unsafe.Pointer(&boxed))
 	return hashCombine(state, hashIface(unsafe.Pointer(w.tab), w.data))
 }
