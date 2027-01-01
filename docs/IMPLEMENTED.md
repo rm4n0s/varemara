@@ -8599,3 +8599,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** Linux amd64 quick passed (18 checks, two header subtests skipped). A first run stopped on formatting of the amd64 layout, corrected before rerunning. Linux amd64 syscall and libc and Android amd64 and arm64 header tests passed. Linux arm64 and riscv64 lacked configured C cross-compilers or sysroots. Both packages ran natively on amd64 including libc and under QEMU on arm64 and riscv64 with the native backend. Android arm64 native and C and Android amd64 C built the routes program. No device in adb, so no Android execution. Native, GCC and Clang echo and routes, Clang address/undefined and thread sanitizers, WASI selection, portcheck and harness checks passed. Both Windows amd64 builds passed under Wine with the earlier working-directory warnings. Affected preview selected 1,048 checks. Full validation deferred.
 - **Proof:** none required.
 - **Deviations and follow-ups:** Step 72.9 measures the Linux default against the optional ring driver.
+
+## 72.7 Multiplex sockets on Apple systems
+
+- **Date:** 2027-01-01
+- **Branch:** feat/step-72.7-kqueue
+- **Summary:** Darwin targets now select kqueue. The loop registers read and write filters independently, coalesces split notifications for one socket in a batch and lets a final read establish EOF. The wake pipe uses the same queue.
+- **Main files:** `std/runtime/{consts_darwin,kqueue_libc_darwin}.vare`, `std/internal/reactor/`, `std/io/async/`, `internal/build/test_test.go`, embed list, inventory and `testdata/run/72.7-ready/`.
+- **Tests:** Shared registration and disconnect tests now include Darwin. Added close with a registered read, separate Darwin filters, Apple target test loading and a self-contained client and server fixture. No upstream tests ported.
+- **Checks:** Linux amd64 quick passed (19 checks). Native, GCC, Clang and Clang address/undefined sanitizer runs of the ready and routes fixtures passed. Focused package sanitizer, thread sanitizer, WASI selection, portcheck and harness checks passed. The affected preview selected 1,049 checks. The new fixture cross-built as a native arm64 Mach-O executable. The routes fixture uses net and required an unavailable Darwin sysroot. Both test packages loaded for macOS arm64 and amd64, iOS and the iOS simulator. The simulator build lacked xcrun. The existing macOS header comparisons for keventArgs and constants skipped on Linux. SSH refused the connection to the Mac. Apple header checks and execution on macOS and the simulator remain unverified. Full validation deferred.
+- **Proof:** none required.
+- **Deviations and follow-ups:** Reuse the Darwin runtime's struct kevent and libSystem declarations shared with process and signal waits.

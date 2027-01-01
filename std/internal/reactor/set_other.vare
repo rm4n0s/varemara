@@ -1,4 +1,4 @@
-//vare:build !linux
+//vare:build !linux && !darwin
 package reactor
 
 import "runtime"

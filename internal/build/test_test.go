@@ -470,3 +470,29 @@ func TestSystemPackagesOfTargets(t *testing.T) {
 		}
 	}
 }
+
+// TestAppleReadiness loads the complete socket and wait set tests for each
+// Apple target, including when there is no local Xcode to execute them.
+func TestAppleReadiness(t *testing.T) {
+	for _, target := range []string{"darwin/arm64", "darwin/amd64", TargetIOS, TargetSimulator} {
+		for _, pkg := range []string{"internal/reactor", "io/async"} {
+			t.Run(target+"/"+pkg, func(t *testing.T) {
+				set := source.NewSet()
+				var diags source.Diagnostics
+				cfg := Config{Target: target}
+				if _, err := cfg.LoadTest("../../std/"+pkg, set, &diags); err != nil {
+					t.Fatal(err)
+				}
+				if diags.Len() != 0 {
+					t.Fatal(diagnostics(t, set, &diags))
+				}
+				for _, f := range set.Files() {
+					if filepath.Base(f.Name) == "set_darwin.vare" {
+						return
+					}
+				}
+				t.Fatal("the target did not select kqueue")
+			})
+		}
+	}
+}

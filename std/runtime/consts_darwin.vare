@@ -235,9 +235,12 @@ const itimerProf = 2
 // What the queue of events of signal_libc_darwin.vare is asked: for an event that
 // the program itself makes, which is gone once it was given.
 const (
+	EVFILT_READ  = -1
+	EVFILT_WRITE = -2
 	EVFILT_PROC  = -5
 	EVFILT_USER  = -10
 	EV_ADD       = 0x1
+	EV_DELETE    = 0x2
 	EV_CLEAR     = 0x20
 	EV_ERROR     = 0x4000
 	NOTE_EXIT    = 0x80000000

@@ -13,6 +13,7 @@ type ListenOptions struct {
 }
 
 type socket struct {
+	lastBatch                             uint64
 	dirty                                 bool
 	interest                              int16
 	nextDirty, prevListener, nextListener *socket

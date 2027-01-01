@@ -1,0 +1,73 @@
+package reactor
+
+import "runtime"
+
+// System names the native readiness driver.
+const System = "kqueue"
+
+// Set holds a level-triggered kqueue and a bounded batch of notifications.
+// Closing a socket removes its filters from the queue.
+type Set struct {
+	fd     int
+	open   bool
+	events [128]runtime.Kevent
+}
+
+// Open creates the queue and registers the wake pipe for reads.
+func (s *Set) Open(wake int) int {
+	fd, e := runtime.Kqueue()
+	if e != 0 {
+		return e
+	}
+	s.fd, s.open = fd, true
+	return s.Change(wake, 0, runtime.POLLIN, Key{})
+}
+
+// Change updates one direction at a time. The owner remembers each
+// successful change even if updating the other direction fails.
+func (s *Set) Change(fd int, old, next int16, key Key) int {
+	bit := old ^ next
+	filter := int16(runtime.EVFILT_READ)
+	if bit == runtime.POLLOUT {
+		filter = runtime.EVFILT_WRITE
+	} else if bit != runtime.POLLIN {
+		return runtime.EINVAL
+	}
+	var id uintptr
+	if key.owner != nil {
+		id = uintptr(key.generation)<<32 | uintptr(key.index+1)
+	}
+	add := next&bit != 0
+	for {
+		e := runtime.KqueueChange(s.fd, fd, filter, add, id)
+		if !add && e == runtime.ENOENT {
+			return 0
+		}
+		if e != runtime.EINTR {
+			return e
+		}
+	}
+}
+
+// Wait returns a batch of filter notifications and errno.
+func (s *Set) Wait(ms int) (int, int) {
+	return runtime.KqueueWait(s.fd, s.events[:], ms)
+}
+
+// Event returns the slot and generation. A negative slot is the wake
+// pipe. EV_EOF is a readiness hint. Only a read can establish EOF after
+// the last pending bytes have been delivered.
+func (s *Set) Event(i int) (int, uint32) {
+	id := runtime.KqueueID(s.events[i])
+	return int(uint32(id)) - 1, uint32(id >> 32)
+}
+
+// Close releases the queue and all its filters.
+func (s *Set) Close() {
+	if s.open {
+		s.open = false
+		if runtime.FileClose(s.fd) != 0 {
+			panic("reactor: cannot close kqueue")
+		}
+	}
+}

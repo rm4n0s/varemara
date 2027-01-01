@@ -1,14 +1,16 @@
+//vare:build linux || darwin
 package async
 
 import (
+	"internal/reactor"
 	"runtime"
 	"testing"
 )
 
 // A hangup and the final data can arrive together. The same slots and
 // descriptor numbers are used again with a new generation.
-func TestEpollParity(t *testing.T) {
-	for _, backend := range []string{"poll", "epoll"} {
+func TestReadinessParity(t *testing.T) {
+	for _, backend := range []string{"poll", reactor.System} {
 		l, err := New(Config{Backend: backend, MaxConnections: 1})
 		if err != nil {
 			t.Fatal(err)
@@ -57,7 +59,7 @@ func TestEpollParity(t *testing.T) {
 }
 
 // A writable peer must not wake a read-only wait.
-func TestEpollInterests(t *testing.T) {
+func TestReadinessInterests(t *testing.T) {
 	l := testLoop(t)
 	defer l.Free()
 	ln, addr := listener(t, l)
@@ -91,5 +93,36 @@ func TestEpollInterests(t *testing.T) {
 	}
 	if _, err := l.Poll(dst[:]); err != nil || l.sockets[h.key.Index()].interest != 0 {
 		t.Fatal("retained cancelled read")
+	}
+}
+
+// Close a registered read before the next readiness batch, then drive
+// the same slot again. The old filter must not affect its replacement.
+func TestCloseRegistration(t *testing.T) {
+	l := testLoop(t)
+	defer l.Free()
+	ln, addr := listener(t, l)
+	var dst [2]Completion
+	var b [1]byte
+	for range 3 {
+		c := dial(t, addr)
+		defer c.Free()
+		h := acceptPeer(t, l, ln)
+		read, err := l.Read(h, b[:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n, err := l.Poll(dst[:]); n != 0 || err != nil {
+			t.Fatalf("register: %d, %v", n, err)
+		}
+		closing, err := l.Close(h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := one(t, l, read)
+		if err := r.Check(); err == nil || !err.HasRoute(Loop.Read->operation.report.Closed) {
+			t.Fatalf("pending read: %v", err)
+		}
+		success(t, l, closing)
 	}
 }

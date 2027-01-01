@@ -1,0 +1,49 @@
+package reactor
+
+import (
+	"runtime"
+	"testing"
+)
+
+// A kqueue reports read and write as separate events. The first is a
+// readable pipe, the second is a different descriptor with the same key.
+func TestKqueueFilters(t *testing.T) {
+	var wake, pipe Signal
+	if e := wake.Open(); e != 0 {
+		t.Fatal(e)
+	}
+	defer wake.Close()
+	if e := pipe.Open(); e != 0 {
+		t.Fatal(e)
+	}
+	defer pipe.Close()
+	var s Set
+	if e := s.Open(wake.Descriptor()); e != 0 {
+		t.Fatal(e)
+	}
+	defer s.Close()
+	var slots Slots
+	key := Key{&slots, 3, 83}
+	if e := s.Change(pipe.r, 0, runtime.POLLIN, key); e != 0 {
+		t.Fatal(e)
+	}
+	if e := s.Change(pipe.w, 0, runtime.POLLOUT, key); e != 0 {
+		t.Fatal(e)
+	}
+	pipe.Wake()
+	if n, e := s.Wait(0); n != 2 || e != 0 {
+		t.Fatalf("split notifications: %d, %d", n, e)
+	}
+	for i := range 2 {
+		if index, stamp := s.Event(i); index != key.Index() || !key.Matches(stamp) {
+			t.Fatal("wrong split notification")
+		}
+	}
+	if e := s.Change(pipe.w, runtime.POLLOUT, 0, key); e != 0 {
+		t.Fatal(e)
+	}
+	pipe.Take()
+	if n, e := s.Wait(0); n != 0 || e != 0 {
+		t.Fatalf("write filter still active: %d, %d", n, e)
+	}
+}

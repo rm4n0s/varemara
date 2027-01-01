@@ -1,0 +1,98 @@
+// A single owner handles simultaneous connect and accept, then delivers
+// the last bytes before EOF. No resolver or external network is involved.
+// covers: VR-3512 VR-3514 VR-3515
+package main
+
+import (
+	"fmt"
+	"io/async"
+)
+
+func next(l *async.Loop) async.Completion cant {
+	var dst [1]async.Completion
+	for try l.Wait(dst[:]) == 0 {
+	}
+	return dst[0]
+}
+
+func success(l *async.Loop, want async.ID) async.Completion cant {
+	c := try next(l)
+	try c.Check()
+	if c.ID != want {
+		panic("unexpected result")
+	}
+	return c
+}
+
+func exercise() cant {
+	l := try async.New(async.Config{MaxConnections: 2})
+	defer l.Free()
+	ln := try l.Listen("tcp4", "127.0.0.1:0", async.ListenOptions{})
+	addr := try l.LocalAddr(ln)
+	a := try l.Accept(ln)
+	b := try l.Connect("tcp4", addr.String(context.temp))
+	var client, server async.Handle
+	for range 2 {
+		c := try next(l)
+		try c.Check()
+		switch c.ID {
+		case a:
+			server = c.Conn
+		case b:
+			client = c.Conn
+		default:
+			panic("unexpected connection")
+		}
+	}
+	var buf [1]byte
+	r := try l.Read(server, buf[:])
+	var dst [1]async.Completion
+	if try l.Poll(dst[:]) != 0 {
+		panic("premature read")
+	}
+	send := try l.Write(client, []byte{7, 9})
+	var closing async.ID
+	var readDone, closeDone bool
+	for !readDone || !closeDone {
+		c := try next(l)
+		try c.Check()
+		switch c.ID {
+		case send:
+			if c.N != 2 || closing != (async.ID{}) {
+				panic("short or duplicate write")
+			}
+			closing = try l.Close(client)
+		case r:
+			if c.N != 1 || readDone {
+				panic("short or duplicate read")
+			}
+			readDone = true
+		case closing:
+			if closeDone || closing == (async.ID{}) {
+				panic("unexpected close")
+			}
+			closeDone = true
+		default:
+			panic("unexpected transfer")
+		}
+	}
+	if buf[0] != 7 {
+		panic("lost first byte")
+	}
+	_ = try success(l, try l.Read(server, buf[:]))
+	if buf[0] != 9 {
+		panic("lost last byte")
+	}
+	eof := try l.Read(server, buf[:])
+	c := try next(l)
+	if err := c.Check(); c.ID != eof || err == nil || !err.HasRoute(Loop.Read->operation.report.EOF) {
+		panic("missing EOF")
+	}
+	fmt.Println("two bytes then EOF")
+}
+
+func main() {
+	if err := exercise(); err != nil {
+		fmt.Println(err.Route())
+	}
+}

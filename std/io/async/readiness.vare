@@ -1,6 +1,9 @@
 package async
 
-import "runtime"
+import (
+	"internal/reactor"
+	"runtime"
+)
 
 // changed coalesces updates until the next system wait. Only sockets
 // whose requested operations changed need another registration check.
@@ -62,11 +65,15 @@ func (l *Loop) multiplex(ms int) int {
 		s := l.changes
 		if s.h != (Handle{}) && !s.closing {
 			next := l.interests(s)
-			if next != s.interest {
-				if e := l.set.Change(s.number, s.interest, next, s.h.key); e != 0 {
+			for next != s.interest {
+				mask := next
+				if reactor.System == "kqueue" && (next^s.interest) == runtime.POLLIN|runtime.POLLOUT {
+					mask = s.interest ^ runtime.POLLIN
+				}
+				if e := l.set.Change(s.number, s.interest, mask, s.h.key); e != 0 {
 					return e
 				}
-				s.interest = next
+				s.interest = mask
 			}
 		}
 		l.changes = s.nextDirty
@@ -76,11 +83,15 @@ func (l *Loop) multiplex(ms int) int {
 	if e != 0 {
 		return e
 	}
+	// A kqueue can deliver both filters in one batch. retry already
+	// tries both directions, including after a half-close.
+	l.batch++
 	for i := range n {
 		index, stamp := l.set.Event(i)
 		if index >= 0 && index < len(l.sockets) {
 			s := &l.sockets[index]
-			if !s.closing && s.h.key.Matches(stamp) {
+			if !s.closing && s.lastBatch != l.batch && s.h.key.Matches(stamp) {
+				s.lastBatch = l.batch
 				l.retry(s)
 			}
 		}

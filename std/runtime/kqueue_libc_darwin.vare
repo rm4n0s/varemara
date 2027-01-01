@@ -1,0 +1,57 @@
+package runtime
+
+import "unsafe"
+
+// Kevent is the system event layout also used for process and signal waits.
+type Kevent = keventArgs
+
+// Kqueue creates a close-on-exec kernel event queue and returns errno.
+func Kqueue() (int, int) {
+	fd := ckqueue()
+	if fd < 0 {
+		return 0, errno()
+	}
+	if cfcntl(fd, F_SETFD, FD_CLOEXEC) < 0 {
+		e := errno()
+		cclose(fd)
+		return 0, e
+	}
+	return int(fd), 0
+}
+
+// KqueueChange updates one level-triggered filter. The identifier in
+// udata is an opaque integer copied unchanged by the kernel.
+func KqueueChange(queue, fd int, filter int16, add bool, id uintptr) int {
+	change := keventArgs{ident: uintptr(fd), filter: filter, flags: EV_DELETE, udata: unsafe.Pointer(id)}
+	if add {
+		change.flags = EV_ADD
+	}
+	if ckevent(int32(queue), unsafe.Pointer(&change), 1, nil, 0, nil) < 0 {
+		return errno()
+	}
+	return 0
+}
+
+// KqueueWait returns a bounded number of events and errno. Negative ms
+// waits indefinitely. A zero timespec requests a nonblocking wait.
+//
+// vet:borrow events
+func KqueueWait(queue int, events []Kevent, ms int) (int, int) {
+	if len(events) == 0 || len(events) > 1<<31-1 {
+		return 0, EINVAL
+	}
+	var timeout unsafe.Pointer
+	var ts timespec
+	if ms >= 0 {
+		ts.sec, ts.nsec = int64(ms/1000), int64(ms%1000)*1000000
+		timeout = unsafe.Pointer(&ts)
+	}
+	n := ckevent(int32(queue), nil, 0, unsafe.Pointer(&events[0]), int32(len(events)), timeout)
+	if n < 0 {
+		return 0, errno()
+	}
+	return int(n), 0
+}
+
+// KqueueID returns the opaque identifier registered with the filter.
+func KqueueID(event Kevent) uintptr { return uintptr(event.udata) }

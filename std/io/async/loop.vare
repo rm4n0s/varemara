@@ -77,6 +77,7 @@ type operation struct {
 // Loop holds pending and completed work. Do not copy a Loop or use any of
 // its handles or completions after Free.
 type Loop struct {
+	batch                 uint64
 	sockets               []socket
 	pollSet               []runtime.PollFD
 	pollIndex             []int

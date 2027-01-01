@@ -1,3 +1,4 @@
+//vare:build linux || darwin
 package reactor
 
 import (
