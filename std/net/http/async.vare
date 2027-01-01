@@ -21,15 +21,19 @@ type AsyncConfig struct {
 	Workers int
 	// HandlerWorkers counts separate handler threads and defaults to Workers.
 	HandlerWorkers int
-	// Inline is reserved. Setting it currently fails validation.
+	// Inline runs short nonblocking handlers on their I/O loop. Leave
+	// HandlerWorkers and MaxQueuedRequests zero in this mode.
 	Inline bool
-	// MaxBodyBytes limits decoded request bytes. Zero means no limit.
+	// MaxBodyBytes limits decoded request bytes. Zero means 1 MiB
+	// for inline handlers and no application limit for separate workers.
 	MaxBodyBytes int64
 	// MaxQueuedRequests is the number of additional requests admitted
 	// beyond HandlerWorkers. Zero selects one per handler thread.
 	MaxQueuedRequests int
-	// MaxResponseBytes bounds staged wire bytes per connection. Zero
-	// selects 64 KiB. A worker waits when its staging buffer is full.
+	// MaxResponseBytes bounds staged wire bytes for workers and total
+	// body bytes for inline handlers. Zero selects 64 KiB. Workers wait
+	// when full. An excessive inline Write fails with ResponseTooLarge
+	// before accepting any bytes from that call.
 	MaxResponseBytes int
 }
 
@@ -40,7 +44,7 @@ func (s *Server) checkAsync() cant InvalidAsync {
 	}
 	if cfg.Workers < 0 || cfg.Workers > 256 || cfg.HandlerWorkers < 0 || cfg.HandlerWorkers > 1024 ||
 		cfg.MaxQueuedRequests < 0 || cfg.MaxQueuedRequests > 1<<20 || cfg.MaxResponseBytes < 0 || cfg.MaxResponseBytes > 1<<30 ||
-		cfg.MaxBodyBytes < 0 || cfg.Inline || s.MaxConns < 0 || s.maxConns() > 1<<20 ||
+		cfg.MaxBodyBytes < 0 || cfg.Inline && (cfg.HandlerWorkers != 0 || cfg.MaxQueuedRequests != 0) || s.MaxConns < 0 || s.maxConns() > 1<<20 ||
 		s.TLSConfig != nil || s.TLSNextProto != nil || s.Protocols != nil || s.HTTP2 != nil {
 		fail InvalidAsync("http: incompatible asynchronous server options")
 	}
@@ -118,7 +122,9 @@ func (s *Server) startAsync() cant NoMemory {
 	cfg := s.Async
 	loops := max(1, cfg.Workers)
 	handlers := cfg.HandlerWorkers
-	if handlers == 0 {
+	if cfg.Inline {
+		handlers = 0
+	} else if handlers == 0 {
 		handlers = loops
 	}
 	b.capacity = handlers + cfg.MaxQueuedRequests
@@ -372,8 +378,17 @@ func (w *asyncWire) Read(p []byte) int cant EOF {
 }
 
 // vet:borrow p
-func (w *asyncWire) Write(p []byte) int cant {
+func (w *asyncWire) Write(p []byte) int cant FramingTooLarge {
 	if !w.working {
+		return w.output.Write(p)
+	}
+	if w.c.server.Async.Inline {
+		// In addition to the body, allow bounded space for serialized
+		// headers and the framing of each buffered HTTP chunk.
+		limit := w.owner.stage + (64 << 10) + w.owner.stage/128
+		if len(p) > limit-w.output.Len() {
+			fail FramingTooLarge("http: inline response framing exceeds limit", limit: limit)
+		}
 		return w.output.Write(p)
 	}
 	n := len(p)
@@ -644,6 +659,9 @@ func (f *chunkFrame) scan(p []byte, limit int64) int {
 func (w *asyncWire) progress() {
 	c := w.c
 	limit := c.server.Async.MaxBodyBytes
+	if c.server.Async.Inline && limit == 0 {
+		limit = 1 << 20
+	}
 	if c.res.req == nil {
 		p := w.input.Bytes()
 		if c.afterPOST && w.scan == 0 {
@@ -714,6 +732,12 @@ func (w *asyncWire) progress() {
 		w.close()
 		return
 	}
+	if c.server.Async.Inline {
+		w.invoke()
+		freeAll(context.temp)
+		w.send()
+		return
+	}
 	if !w.owner.enqueue(w) {
 		w.refuse(StatusServiceUnavailable)
 	}
@@ -729,7 +753,16 @@ func (a *asyncResponse) Header() *Header      { return a.res.Header() }
 func (a *asyncResponse) WriteHeader(code int) { a.res.WriteHeader(code) }
 
 // vet:borrow p
-func (a *asyncResponse) Write(p []byte) int cant { return try a.res.Write(p) }
+func (a *asyncResponse) Write(p []byte) int cant ResponseTooLarge {
+	c := a.res.conn
+	if c.server.Async.Inline {
+		limit := c.server.background.stage
+		if int64(len(p)) > int64(limit)-a.res.written {
+			fail ResponseTooLarge("http: inline response exceeds limit", limit: limit)
+		}
+	}
+	return try a.res.Write(p)
+}
 
 // The worker owns request and response storage between handoffs.
 func (w *asyncWire) handle() grows Received {

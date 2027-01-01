@@ -122,8 +122,9 @@ type ResponseWriter interface {
 	// It fails with BodyNotAllowed when the method of the request or the status
 	// code does not permit a body, with ContentLength when there are more bytes
 	// than the handler declared, with Hijacked after [Hijacker.Hijack], and with
-	// HandlerTimeout when the time of a [TimeoutHandler] is over.
-	Write(b []byte) int cant BodyNotAllowed, ContentLength, Hijacked, HandlerTimeout
+	// HandlerTimeout when the time of a [TimeoutHandler] is over. An inline
+	// handler receives ResponseTooLarge before an excessive write commits.
+	Write(b []byte) int cant BodyNotAllowed, ContentLength, Hijacked, HandlerTimeout, ResponseTooLarge
 
 	// WriteHeader sends an HTTP response header with the provided
 	// status code.

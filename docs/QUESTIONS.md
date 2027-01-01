@@ -9449,3 +9449,9 @@ Use an unsigned simulator build of a temporary project with its own bundle ident
 **Chosen meanwhile** Count all outstanding handler work against the thread count plus MaxQueuedRequests, defaulting to one extra place per thread. Keep one bounded FIFO and a separate return link per connection. Limit staged writes to MaxResponseBytes (64 KiB by default) and block only the handler until completion. AsyncStats makes the actual counts observable for tests and operators. Cap loops at 256, handler threads at 1,024 and use the loop's size ceilings for requests and buffers so invalid settings fail before allocation.
 
 **If changed** Revisit the defaults and caps with the overload and memory measurements. Keep handler return and shutdown independent of admission capacity.
+
+## 2535. How should inline response overflow behave? (2027-01-01, step 73.4)
+
+**Chosen meanwhile** Count body bytes at Write, before the buffered HTTP writer can implicitly commit a status. Reject an excessive call in full with ResponseTooLarge and leave earlier bytes intact. Bound serialized output separately with an allowance for headers and chunk encoding. This lets applications use an exact payload limit independent of the Date header or transfer encoding. Inline rejects a worker queue setting because no thread consumes that queue.
+
+**If changed** Adjust the body and framing bounds, writer documentation and exact-limit tests together. Never block a loop waiting for its own write.

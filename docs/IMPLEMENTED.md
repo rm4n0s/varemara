@@ -8665,3 +8665,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 15 Linux amd64 quick checks passed. Native and Clang address/undefined and thread sanitizer runs of both HTTP fixtures passed. Focused package tests passed under TSan and Windows amd64 native under Wine. Portcheck, harness, trace and recording-disabled checks passed. Affected preview selected 1,052 checks. Full validation deferred.
 - **Proof:** `docs/implemented-proofs/73.3-workers.txt` shows progress and 503 at capacity on both backends. Initial development retries found a missing Guard in the fixture's shared tracker, including an interrupted attempt. After guarding the tracker, 25 consecutive native runs and both proof runs returned zero live blocks and double frees.
 - **Deviations and follow-ups:** Question 2534 records the configurable bounds. A dedicated queue avoids the unbounded task list of thread.Pool.
+
+## 73.4 Run short handlers on the loop
+
+- **Date:** 2027-01-01
+- **Branch:** feat/step-73.4-inline-http
+- **Summary:** Inline mode invokes handlers on their own I/O loop, defaults to a 1 MiB request limit and bounds response bytes. Reject conflicting worker settings and excessive writes before commitment. Keep serialized data through completion.
+- **Main files:** `std/net/http/{async,server,async_test}.vare`, PORT and qualification table.
+- **Tests:** Exact, cumulative and oversized writes, framing bound, slow input and output, disconnect, 8 MiB temporary buffer reuse, default and explicit body limits, optional interfaces and zero handler threads. No upstream tests ported or golden files changed.
+- **Checks:** All 14 Linux amd64 quick checks passed. Focused async tests passed under Clang address/undefined and thread sanitizers and on Windows amd64 native under Wine. Recording-disabled worker regression and portcheck passed. Affected preview selected 1,052 checks. Full validation deferred.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Question 2535 records the separation of body and framing bounds.

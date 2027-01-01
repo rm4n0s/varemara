@@ -280,3 +280,142 @@ func TestAsyncWorkerStartupFailure(t *testing.T) {
 		s.Free()
 	}
 }
+
+// covers: VR-3523
+func TestAsyncInline(t *testing.T) {
+	for _, cfg := range []AsyncConfig{
+		{Inline: true, HandlerWorkers: 1},
+		{Inline: true, MaxQueuedRequests: 1},
+	} {
+		s := Server{Async: &cfg}
+		if err := s.checkAsync(); err == nil || !err.HasRoute(Server.checkAsync.InvalidAsync) {
+			t.Errorf("conflicting settings: %v", err)
+		}
+	}
+	var calls uint32
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		atomic.AddUint32(&calls, 1)
+		if _, ok := w.(Flusher); ok {
+			t.Error("inline flusher")
+		}
+		if _, ok := w.(Hijacker); ok {
+			t.Error("inline hijacker")
+		}
+		if _, ok := w.(Pusher); ok {
+			t.Error("inline pusher")
+		}
+		body, err := io.ReadAll(r.Body, context.temp)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		if _, err := w.Write(strings.Bytes("large", context.temp)); err == nil || !err.HasRoute(asyncResponse.Write.ResponseTooLarge) {
+			t.Errorf("initial overflow: %v", err)
+		}
+		if n, err := w.Write(body); err != nil || n != 4 {
+			t.Errorf("write: %d %v", n, err)
+		}
+		if _, err := w.Write(body[:1]); err == nil || !err.HasRoute(asyncResponse.Write.ResponseTooLarge) {
+			t.Errorf("cumulative overflow: %v", err)
+		}
+		body[0] = 'x'
+	}))
+	cs.srv.Async = &AsyncConfig{Inline: true, MaxBodyBytes: 4, MaxResponseBytes: 4}
+	cs.start()
+	defer cs.Free()
+	for _, test := range []struct {
+		body string
+		want int
+	}{
+		{"data", 200}, {"large", 413}, {"more", 200},
+	} {
+		src := strings.NewReader(test.body)
+		r := newTestRequest(t, "POST", cs.url, &src)
+		defer r.Free()
+		status, body := send(t, &cs.c, r)
+		if status != test.want || status == 200 && body != test.body {
+			t.Errorf("reply for %q: %d %q", test.body, status, body)
+		}
+	}
+	stats := cs.srv.AsyncStats()
+	if stats.Workers != 1 || stats.HandlerWorkers != 0 || stats.Queued != 0 || atomic.LoadUint32(&calls) != 2 {
+		t.Errorf("inline: %+v, calls %d", stats, calls)
+	}
+}
+
+// covers: VR-3523
+func TestAsyncInlineBackpressure(t *testing.T) {
+	var wrote uint32
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		if r.URL.Path == "/large" {
+			s := strings.Repeat("x", 8<<20, context.temp)
+			if n, err := io.WriteString(w, s); err != nil || n != len(s) {
+				t.Errorf("large: %d %v", n, err)
+			}
+			atomic.StoreUint32(&wrote, 1)
+			return
+		}
+		_, _ = io.WriteString(w, "ok")
+	}))
+	cs.srv.Async = &AsyncConfig{Inline: true, MaxResponseBytes: 8 << 20}
+	cs.srv.MaxConns = 4
+	cs.start()
+	defer cs.Free()
+	input, err := net.Dial("tcp4", cs.addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer input.Free()
+	if err := input.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(input, "POST / HTTP/1.1\r\nHost: local\r\nContent-Length: 4\r\nConnection: close\r\n\r\na"); err != nil {
+		t.Fatal(err)
+	}
+	slow := asyncClient(t, cs.addr, "/large")
+	defer slow.Free()
+	waitUntil(t, "large inline handler returned", func() bool {
+		return atomic.LoadUint32(&wrote) == 1
+	})
+	if got := cs.get("/fast"); got != "ok" {
+		t.Errorf("progress behind slow peers: %q", got)
+	}
+	if err := slow.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(input, "bcd"); err != nil {
+		t.Fatal(err)
+	}
+	if reply, err := io.ReadAll(input, context.temp); err != nil || !strings.HasSuffix(view(reply), "ok") {
+		t.Errorf("fragmented: %q %v", reply, err)
+	}
+	// This response outlives context.temp on its loop. Read it all after
+	// the previous handler returned and its buffer was reclaimed.
+	if got := cs.get("/large"); got != strings.Repeat("x", 8<<20, context.temp) {
+		t.Errorf("delayed response corrupted (%d bytes)", len(got))
+	}
+	defaultLimit, err := net.Dial("tcp4", cs.addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer defaultLimit.Free()
+	if err := defaultLimit.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(defaultLimit, "POST / HTTP/1.1\r\nHost: local\r\nContent-Length: 1048577\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	if reply, err := io.ReadAll(defaultLimit, context.temp); err != nil || !strings.HasPrefix(view(reply), "HTTP/1.1 413 ") {
+		t.Errorf("default limit: %q %v", reply, err)
+	}
+}
+
+func TestAsyncInlineFramingLimit(t *testing.T) {
+	s := Server{Async: &AsyncConfig{Inline: true}}
+	b := asyncServer{server: &s, stage: 4}
+	o := asyncOwner{asyncServer: &b}
+	w := asyncWire{c: &conn{server: &s}, owner: &o, working: true}
+	if _, err := w.Write(make([]byte, 65541, context.temp)); err == nil || !err.HasRoute(asyncWire.Write.FramingTooLarge) || w.output.Len() != 0 {
+		t.Errorf("framing overflow: %v", err)
+	}
+}
