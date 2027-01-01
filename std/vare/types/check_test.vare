@@ -902,6 +902,90 @@ var invalid = Payload{small: 1, bits: 2}
 	}
 }
 
+// TestUnionBindings checks the type name that the C compiler sees, including
+// a union without a header and a header supplied by another file.
+func TestUnionBindings(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	for _, tt := range []struct {
+		header bool
+		args   string
+		want   string
+	}{
+		{false, "", ""},
+		{true, "", "Payload"},
+		{true, " payload_t", "payload_t"},
+		{true, " union payload", "union payload"},
+	} {
+		names := []string{"p.vare"}
+		srcs := []string{fmt.Sprintf("package p\n//vare:union%s\ntype Payload struct { ok bool; p *Payload; data [2]struct { n int32 } }\nvar empty = Payload{}\n", tt.args)}
+		if tt.header {
+			names = appendTo(names, context.temp, "header.vare")
+			srcs = appendTo(srcs, context.temp, "//vare:include \"payload.h\"\npackage p\n")
+		}
+		c := checkFiles(t, names, srcs)
+		if c.diags.Len() != 0 {
+			t.Errorf("union%s: %s", tt.args, c.messages())
+			continue
+		}
+		obj := c.res.Pkg.Scope().Lookup("Payload").(*TypeName)
+		if got := obj.UnionCType(); got != tt.want {
+			t.Errorf("union%s with header %t: got %q, want %q", tt.args, tt.header, got, tt.want)
+		}
+	}
+}
+
+// TestUnionErrors checks each invalid declaration or use in its own package.
+// A bad field inside an aggregate must also disqualify the enclosing member.
+func TestUnionErrors(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	const (
+		header      = "//vare:include \"payload.h\"\npackage p\n//vare:union "
+		decl        = "package p\n//vare:union\n"
+		member      = decl + "type U struct { x "
+		use         = decl + "type U struct { x int }\n"
+		badName     = "//vare:union takes a C typedef name or union followed by a tag"
+		badMember   = "a union field needs a C-compatible type of nonzero size"
+		needsHeader = "a C type name on //vare:union needs a package-level type and //vare:include"
+	)
+	for _, tt := range []struct {
+		src  string
+		want string
+	}{
+		{header + "bad-name\ntype U struct { x int }", badName},
+		{header + "struct payload\ntype U struct { x int }", badName},
+		{header + "union 123\ntype U struct { x int }", badName},
+		{"package p\n//vare:union payload_t\ntype U struct { x int }", needsHeader},
+		{"//vare:include \"payload.h\"\npackage p\nfunc f() {\n//vare:union payload_t\ntype U struct { x int }\n}", needsHeader},
+		{decl + "type U int", "//vare:union is for a struct type"},
+		{decl + "var x int", "//vare:union is for a struct type"},
+		{"//vare:union\npackage p", "//vare:union is for a struct type"},
+		{decl + "type U = int", "//vare:union requires a non-generic struct definition"},
+		{decl + "type U[T any] struct { x T }", "//vare:union requires a non-generic struct definition"},
+		{decl + "//vare:packed\ntype U struct { x int }", "//vare:union cannot be combined with //vare:packed"},
+		{decl + "type U struct {}", "a union must have at least one field"},
+		{decl + "type U struct { _ int }", "a union field needs a name"},
+		{decl + "type U struct { int }", "a union field needs a name"},
+		{member + "complex128 }", badMember},
+		{member + "[]byte }", badMember},
+		{member + "[0]byte }", badMember},
+		{member + "[2]string }", badMember},
+		{member + "struct{} }", badMember},
+		{member + "struct { n int; s string } }", badMember},
+		{member + "Missing }", "undefined: Missing"},
+		{use + "var x = U{1}", "a union literal specifies at most one field by name"},
+		{use + "func eq(a, b U) bool { return a == b }", "union values cannot be compared"},
+	} {
+		c := checkConfig(t, nil, tt.src)
+		if c.diags.Len() != 1 || !strings.Contains(c.diags.List()[0].Msg, tt.want) {
+			t.Errorf("%s: want one diagnostic containing %q, got %s", tt.src, tt.want, c.messages())
+		}
+	}
+}
+
 func TestPackedStruct(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()

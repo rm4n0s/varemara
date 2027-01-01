@@ -8401,3 +8401,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks** All 12 quick checks passed on Apple silicon. The four testutil skips cover the absence of a C compiler, a different processor or system and cross variants. The affected plan expanded to 1,005 checks.
 - **Proof** None required.
 - **Follow-up** Preserve the previous evidence and repeat qualification on the published candidate.
+
+## M71 fix. Exercise union declarations in the standard type checker
+
+- **Date** 2027-01-01
+- **Branch** fix/m71-union-coverage
+- **Summary** Check header binding in a separate file, explicit and default C names, nested members and diagnostics for invalid union definitions and uses. Keep all coverage floors unchanged.
+- **Main files** std/vare/types/check_test.vare.
+- **Tests** Linux reproduced 65.9% condition coverage on 8e896019 against a floor of 66%. The new tests passed with 90.4% statement, 71.2% decision and 66.9% condition coverage. Three runs of scripts/coverage-std.sh on the Linux worker confirmed the results. GCC and Clang sanitizer builds passed the package.
+- **Checks** All 13 quick checks passed on Apple silicon. The 10 affected checks passed with seven results reused. The hello program omitted the signed iOS device run.
+- **Proof** None required.
+- **Follow-up** Preserve the failed qualification records and qualify the updated candidate.
