@@ -84,7 +84,7 @@ On 2026-12-12 the owner answered the questions 1 to 163 of `docs/QUESTIONS.md`; 
 | O57 | A user can export a complete, independent C project and continue to build and change it without Varemara (§16.8) | the owner, 2026-12-30 |
 | O58 | Both compilation speed and execution speed are goals of the C backend. Measure each separately (§16.8) | the owner, 2026-12-30 |
 | O59 | Make one C file per source the alpha default. Keep the original compilation and execution targets as outstanding performance work when measurements miss them (§16.8) | the owner, 2026-12-30 |
-| O60 | Plan asynchronous I/O and an opt-in HTTP server in the standard library (§§17.6–7). Cancel v0.23.0 qualification and qualify v0.25.0 after M76. Zero allocations during service are not a requirement. | the owner, revised 2027-01-01 |
+| O60 | Plan asynchronous I/O and an opt-in HTTP server in the standard library (§§17.6–7). Cancel v0.23.0 qualification and defer full qualification until after the v0.30.0 alpha (M87). Zero allocations during service are not a requirement. | the owner, revised 2027-01-02 |
 | O61 | Complete the asynchronous I/O and HTTP work first. Then develop the standard library support a GUI library such as Glutter needs (§§17.8–10). | the owner, 2027-01-01 |
 | O62 | Use a UTC date and time after `alpha.` for new product alphas (§22.14). Keep the existing numbered tags. | the owner, 2027-01-02 |
 | O63 | Publish every new alpha as a public GitHub prerelease and every fully qualified stable tag as a regular release once the repository is public. Create releases without a draft stage and upload the binaries and checksums separately. Reserve the Latest label for stable releases. | the owner, 2027-01-02 |
@@ -2351,9 +2351,9 @@ Version 0.1 is the whole language on the C backend with tier 1 of the library. V
 | M86 | Library consumers and hosts | reader and writer consumers, native and browser hosts (§17.17), included in M87 |
 | M87 | Async coverage and performance | coverage checks and comparative measurements (§17.18), base 0.30 |
 
-**Release boundaries (O60, O61).** Qualification of v0.23.0 is cancelled. Publish M72 with M73 as a v0.24.0 alpha before starting M74. Publish M74–M76 as a v0.25.0 alpha. Then qualify all accumulated changes on the exact v0.25.0 stable candidate with a fresh full run under rule 14.
+**Release boundaries (O60, O61).** Qualification of v0.23.0 is cancelled. Publish M72 with M73 as a v0.24.0 alpha before starting M74. Publish M74–M76 as a v0.25.0 alpha. Publish each of the five async product increments as a public prerelease. Only after the v0.30.0 alpha qualify all accumulated changes on the exact v0.30.0 stable candidate with a fresh full run under rule 14.
 
-**Async roadmap (O64, P83).** M77 starts from the integrated M76 code and the HTTP improvements in 73.7–73.8. The proposed release bases group the work into independently usable increments. The plan does not change the v0.25.0 candidate, authorize a release run or require a stable tag to start development.
+**Async roadmap (O64, P83).** M77 starts from the integrated M76 code and the HTTP improvements in 73.7–73.8. Integrate each version when its steps pass their development checks. Keep v0.25.0 through v0.29.0 alpha-only.
 
 ## 19. Open after this draft
 

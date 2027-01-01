@@ -74,6 +74,8 @@ func dispatch(args []string, stdout, stderr io.Writer) (code int, err error) {
 		return cmdDev(rest, stdout, stderr)
 	case "cover":
 		return cmdCover(rest, stdout, stderr)
+	case "--version", "-version":
+		return exitOK, shortVersion(args, stdout)
 	case "version":
 		return exitOK, cmdVersion(rest, stdout)
 	}

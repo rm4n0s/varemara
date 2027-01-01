@@ -2760,6 +2760,8 @@ A panic ends the program, as it does in any test, so the report is the panic and
 
 ### What built this
 
+Use `varemara --version` or `varemara -version` for the exact compiler version in one line. Use `varemara version` to include the supported backends and targets.
+
 **`varemara version -v`** says what the compiler itself is made of: the commit and whether the tree had changes, the Go toolchain with its settings, and the hashes of the file that runs and of the library inside it. `scripts/build.sh` builds the compiler with the same bytes from the same commit and the same Go toolchain, in any directory and on any machine; a compiler that something else built says `commit: unknown (not built by scripts/build.sh)`.
 
 ```text

@@ -9589,3 +9589,5 @@ The port uses the active version's Unicode 17.0.0 data, including its defaults f
 **Chosen meanwhile** Accept both `--version` and `-version` at the top level and emit the first line of `varemara version` alone. This preserves the complete alpha timestamp, gives scripts one predictable line and leaves the existing commands intact. Keep `-v` available for its existing meanings.
 
 **If changed** Update the command table, output and argument tests, and guide examples together.
+
+**Owner update to 2556 and O60, 2027-01-02.** Integrate each version when developed. Defer full qualification until after the v0.30.0 alpha. This supersedes the earlier v0.25.0 qualification plan.

@@ -4,9 +4,9 @@ This file breaks the milestones of `docs/SPEC.md` §18 into small steps. Each st
 
 **The order is the order of this file, not of the numbers.** After M25 work through M53, M26, M37 to M41, M54 and M55, M42, M56 to M59, M43, M60 to M64, M44 and M45, M27 to M36, M46 to M49, M65, M50 to M52 and M66 to M87 (SPEC O41, O51, O52, O53, O54, O56–O58, O60–O61, O64, P72–P83). A step and a milestone kept the number that it had. The Milestone overview has the order and why.
 
-**After M71 (SPEC O60, O61).** The owner cancelled v0.23.0 qualification. Do not retry or resume it. Complete M72–M73 and integrate the v0.24.0 alpha, then complete M74–M76 and integrate the v0.25.0 alpha. Use quick checks, focused tests and step proofs throughout. Only then qualify the stable v0.25.0 candidate with a fresh full release run under rule 14.
+**After M71 (SPEC O60, O61).** The owner cancelled v0.23.0 qualification. Do not retry or resume it. Complete M72–M73 and integrate the v0.24.0 alpha, then complete M74–M76 and integrate the v0.25.0 alpha. Use quick checks, focused tests and step proofs throughout. Defer full qualification until after the v0.30.0 alpha.
 
-**Async coverage (SPEC O64, P82–P83).** M77–M87 are planned work. Start from the integrated M76 code including 73.7–73.8. Keep the v0.25.0 candidate separate. No stable tag is a prerequisite.
+**Async coverage (SPEC O64, P82–P83).** M77–M87 are planned work. Start from the integrated M76 code including 73.7–73.8. Integrate and publish a public alpha for each product increment at M78, M80, M82, M84 and M87. Only then qualify the exact stable v0.30.0 candidate with a fresh full run under rule 14.
 
 **Who this is for**: coding agents (and humans) implementing Varemara. You don't need to read the whole file; you need the Rules below and the one step you're doing.
 
@@ -5166,7 +5166,7 @@ Start after step 52.5. M66 and M67 are internal milestones included in M68. Work
 
 **Files** `examples/http/`, `README.md`, `docs/{GUIDE,AI_GUIDE,BENCHMARKS,RELEASES}.md`, `std/README.md` and package documentation.
 
-**Tasks** Show the same health, parameter and echo routes with the default server and with `Async`. Show a fallible handler and centralized error policy. Explain worker sizing, backpressure, inline limits and platform support. Compare like workloads before changing any default. Follow rule 14 for the 0.24.0 alpha. Defer full qualification until after M76.
+**Tasks** Show the same health, parameter and echo routes with the default server and with `Async`. Show a fallible handler and centralized error policy. Explain worker sizing, backpressure, inline limits and platform support. Compare like workloads before changing any default. Follow rule 14 for the 0.24.0 alpha. Defer full qualification until after M87.
 
 **Tests** Compile and run the documented examples on both backends. Compare short requests, idle keep-alives, slow readers and blocking handlers. Record thread counts, throughput, latency distribution, peak memory and allocations with recording on and off. Check correctness under overload independently of speed.
 
@@ -5464,7 +5464,7 @@ Start after step 52.5. M66 and M67 are internal milestones included in M68. Work
 
 **Files** A small consumer under `examples/`, automated integration fixtures, `std/README.md`, `docs/{GUIDE,AI_GUIDE,RELEASES}.md`.
 
-**Tasks** Build a headless counter fixture with a persistent count and a temporary frame arena. Load an embedded icon, apply one synthetic activation, order a mixed-direction label, advance fixed-point positions and scale the icon into an offscreen image. Copy or retain any frame data still in use. Reuse the native and browser event fixtures to drive the same update. Publish the target and feature matrix, ownership rules and known gaps. Integrate the 0.25.0 alpha under rule 14 before preparing the stable candidate for fresh qualification.
+**Tasks** Build a headless counter fixture with a persistent count and a temporary frame arena. Load an embedded icon, apply one synthetic activation, order a mixed-direction label, advance fixed-point positions and scale the icon into an offscreen image. Copy or retain any frame data still in use. Reuse the native and browser event fixtures to drive the same update. Publish the target and feature matrix, ownership rules and known gaps. Integrate the 0.25.0 alpha under rule 14 and continue development through M87.
 
 **Tests** Assert the count changes once, compare run boundaries, coordinates and pixels, and reject events for a disposed counter. Repeat with a delayed consumer and check outstanding allocations, mappings, descriptors, registrations and host handles after teardown. Run the portable fixture on both backends and the browser fixture through C. Keep Glutter, a display server and a GPU out of the headless test dependencies.
 

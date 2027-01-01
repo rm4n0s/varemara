@@ -9143,3 +9143,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** The alpha change passed all 12 quick checks. The final workflow completed all 12 with one omission, the macOS-only TestIsClang on Linux. The release tag, visibility and notes flag tests passed under the race detector. Verified the public prerelease without authentication and checked all six downloaded archives against SHA256SUMS. The Linux amd64 executables matched local rebuilds and ran a checked example. Other hosts were not run.
 - **Proof:** No separate proof required.
 - **Deviations and follow-ups:** No new product tag for the workflow change. Earlier numbered drafts are unchanged. Full release qualification remains pending.
+
+## 77.1 Print the compiler version with a flag
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-77.1-version-flag
+- **Summary:** Both top-level flags print the first version line without target discovery. The owner deferred qualification until after the 0.30 alpha.
+- **Main files:** cmd/varemara/run.go, version.go, shortversion_test.go, README and guides.
+- **Tests:** Both forms previously returned UnknownCommand. Covered version text, arguments, error routes and forwarding to a program. No ported cases.
+- **Checks:** All 12 quick checks and focused race tests passed. No skips.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Full qualification deferred through M87.

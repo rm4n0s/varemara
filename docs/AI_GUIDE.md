@@ -4,6 +4,8 @@ Read this whole file before you write Varemara. The language looks like Go, and 
 
 [GUIDE.md](GUIDE.md) has the language in order. [SPEC.md](SPEC.md) decides when the two leave something open.
 
+Use `varemara --version` or `varemara -version` for the exact compiler version in one line. Use `varemara version` to include the supported backends and targets.
+
 ## 1. Mental model
 
 - Nothing is collected. Whoever takes memory says who gives it back. A test fails when nobody does.

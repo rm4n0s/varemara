@@ -89,6 +89,19 @@ func (s stamp) toolchain() string {
 	return text
 }
 
+func versionLine(v string) string { return "varemara " + v + "\n" }
+
+// shortVersion prints just the release identifier without inspecting the host.
+func shortVersion(args []string, stdout io.Writer) error {
+	if len(args) != 1 {
+		return errors.New(tagVersionUsage, "usage: varemara --version")
+	}
+	if _, err := io.WriteString(stdout, versionLine(version)); err != nil {
+		return errors.NewErr(tagOutputWriteFailed, err)
+	}
+	return nil
+}
+
 // cmdVersion runs "varemara version [-v | -targets]": the version and the backends, or
 // with -targets a line for each target that says what builds it on this machine, or
 // what is missing for it (SPEC §23.1); and
@@ -107,7 +120,7 @@ func cmdVersion(args []string, stdout io.Writer) error {
 		}
 		return nil
 	}
-	text := "varemara " + version + "\n"
+	text := versionLine(version)
 	if len(args) == 1 {
 		compiler, err := os.Executable()
 		if err != nil {
