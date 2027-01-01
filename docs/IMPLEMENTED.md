@@ -8731,3 +8731,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** The three corrected profile entries also matched a darwin/arm64 target query. The focused profile comparison, TestClaims and all 11 quick checks passed. The affected plan passed after the log correction, rerunning go/docs and reusing nine successful checks. Full validation deferred.
 - **Proof:** None required.
 - **Deviations and follow-ups:** None.
+
+## M73 fix. Check tools used by the HTTP proof
+
+- **Date:** 2027-01-01
+- **Branch:** fix/m73-http-proof-tools
+- **Summary:** Declare gcc and Go in the HTTP proof driver's tool check. Keep the existing measurements and original transcript.
+- **Main files:** `examples/http/proof.sh`.
+- **Tests:** Reproduced the missing tool declarations with TestPortableElsewhere. No upstream tests ported.
+- **Checks:** The portability tests and all 13 quick checks passed including both HTTP example groups. Affected preview selected 1,055 checks. Full validation deferred.
+- **Proof:** No new proof required.
+- **Deviations and follow-ups:** None.

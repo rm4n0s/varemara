@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 . scripts/portable.sh
-need timeout python3
+need timeout python3 go gcc
 uname -smr
 go version
 gcc --version | head -1
