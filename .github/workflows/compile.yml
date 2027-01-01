@@ -12,7 +12,7 @@ on:
         description: Annotated release tag to package
         type: string
       attach:
-        description: Publish an alpha prerelease or prepare a stable release draft with these archives
+        description: Publish a public release with the archives (prerelease for alphas)
         type: boolean
         default: false
 
@@ -131,7 +131,7 @@ jobs:
           cd "$output/archives"
           sha256sum varemara-*.tar.gz > SHA256SUMS
           cat SHA256SUMS
-      - name: Publish alpha prereleases or prepare stable drafts
+      - name: Publish the release and upload binaries
         if: "!github.event.repository.private && (github.event_name == 'push' || inputs.attach)"
         env:
           GH_TOKEN: ${{ github.token }}
@@ -140,10 +140,10 @@ jobs:
           flags=(--verify-tag)
           if [[ "$RELEASE_TAG" == *-alpha.* ]]; then
             flags+=(--prerelease --latest=false)
-          else
-            flags+=(--draft)
           fi
           notes="$RUNNER_TEMP/release-notes.md"
           git for-each-ref --format='%(contents)' "refs/tags/$RELEASE_TAG" > "$notes"
-          gh release create "$RELEASE_TAG" "$archive_dir"/*.tar.gz "$archive_dir/SHA256SUMS" \
+          # Passing assets to release create would open a temporary draft.
+          gh release create "$RELEASE_TAG" \
             --repo "$GITHUB_REPOSITORY" "${flags[@]}" --title "Varemara $RELEASE_TAG" --notes-file "$notes"
+          gh release upload "$RELEASE_TAG" "$archive_dir"/*.tar.gz "$archive_dir/SHA256SUMS" --repo "$GITHUB_REPOSITORY"

@@ -87,7 +87,7 @@ On 2026-12-12 the owner answered the questions 1 to 163 of `docs/QUESTIONS.md`; 
 | O60 | Plan asynchronous I/O and an opt-in HTTP server in the standard library (§§17.6–7). Cancel v0.23.0 qualification and qualify v0.25.0 after M76. Zero allocations during service are not a requirement. | the owner, revised 2027-01-01 |
 | O61 | Complete the asynchronous I/O and HTTP work first. Then develop the standard library support a GUI library such as Glutter needs (§§17.8–10). | the owner, 2027-01-01 |
 | O62 | Use a UTC date and time after `alpha.` for new product alphas (§22.14). Keep the existing numbered tags. | the owner, 2027-01-02 |
-| O63 | For a public repository, publish every new alpha as a public GitHub prerelease with its binaries and checksums. Reserve the Latest label for stable releases. | the owner, 2027-01-02 |
+| O63 | Publish every new alpha as a public GitHub prerelease and every fully qualified stable tag as a regular release once the repository is public. Create releases without a draft stage and upload the binaries and checksums separately. Reserve the Latest label for stable releases. | the owner, 2027-01-02 |
 | P1 | Source files end in `.vare` | `.vm` reads as "virtual machine" |
 | P2 | The message of `fail` is a constant string | data belongs in the metadata; a constant needs no memory (O11) |
 | P3 | An error value is one pointer. Its route and metadata come from `context.allocator`. Without an allocator the error keeps its tag, message and function, and loses the rest | O11: a kernel fails before it has a heap |

@@ -56,7 +56,7 @@ func TestReleaseTagFormat(t *testing.T) {
 
 // TestReleaseVisibility checks the arguments sent to gh without contacting GitHub.
 func TestReleaseVisibility(t *testing.T) {
-	script := releaseStep(t, "Publish alpha prereleases or prepare stable drafts")
+	script := releaseStep(t, "Publish the release and upload binaries")
 	for _, tt := range []struct {
 		tag   string
 		alpha bool
@@ -75,8 +75,18 @@ func TestReleaseVisibility(t *testing.T) {
 			if len(args) < 3 || !slices.Equal(args[:3], []string{"release", "create", tt.tag}) {
 				t.Fatalf("unexpected gh arguments: %q", args)
 			}
+			// Supplying files to gh release create puts the release in draft during upload.
+			upload := slices.Index(args, "upload")
+			if upload < 4 || upload+1 >= len(args) || args[upload-1] != "release" || args[upload+1] != tt.tag {
+				t.Fatalf("want a separate upload for %s, got %q", tt.tag, args)
+			}
+			for _, arg := range args[:upload] {
+				if strings.HasSuffix(arg, ".tar.gz") || strings.HasSuffix(arg, "SHA256SUMS") {
+					t.Errorf("asset passed to release create: %s", arg)
+				}
+			}
 			for flag, want := range map[string]bool{
-				"--verify-tag": true, "--prerelease": tt.alpha, "--latest=false": tt.alpha, "--draft": !tt.alpha,
+				"--verify-tag": true, "--prerelease": tt.alpha, "--latest=false": tt.alpha, "--draft": false,
 			} {
 				if slices.Contains(args, flag) != want {
 					t.Errorf("want %s present=%t in %q", flag, want, args)

@@ -238,12 +238,14 @@ new product version.
    [GitHub Release](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases).
    For an existing tag without a release, dispatch Compile with `release_tag`
    and `attach`. Keep generated files outside Git.
-3. **Alphas** publish automatically as public prereleases when the upload
-   finishes. Never leave an alpha in draft or mark it Latest. **Stable releases**
-   stay in draft until their asset checks pass.
+3. Publish new alphas as public prereleases and fully qualified stable tags
+   as regular releases. Never mark an alpha Latest. Create the public release
+   without files and then upload the archives and checksums separately.
+   Combining these operations in `gh release create` creates a temporary draft.
 4. Download the assets to trusted workers, verify their checksums and check
-   the versions and execution of a small program on each host. For a stable
-   release, publish the draft once these checks pass. See [the release guide](RELEASING.md)
-   to reproduce the builds. Never replace an existing asset silently.
+   the versions and execution of a small program on each host. See
+   [the release guide](RELEASING.md) to reproduce the builds. If an upload
+   fails, verify the existing files and upload only missing assets to the
+   same release. Never replace an existing asset silently.
 5. Verify the published tag, prerelease status and asset downloads while
    signed out. Report the release link and any missing checks or assets.

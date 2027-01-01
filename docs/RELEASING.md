@@ -21,9 +21,10 @@ Use `$version` in the compiler, validator, tests, README and release notes.
 Tag the checked commit with `v$version` under [rule 14](IMPLEMENTATION.md#rules).
 
 In the public repository, pushing the annotated alpha tag triggers Compile.
-Once the archives and checksums are ready, the workflow publishes them as
-a public prerelease. Verify that a signed-out visitor can download the assets.
-Only stable releases use the [draft review](VALIDATION.md#github-release-assets).
+Once the archives and checksums are ready, the workflow publishes the
+prerelease and uploads the files. A qualified stable tag gets a regular
+release. Both are public from creation. Verify that a signed-out visitor
+can [download the assets](VALIDATION.md#github-release-assets).
 
 For a rebuild, use the version from the existing tag. The Compile workflow
 also accepts earlier numbered alphas when dispatched manually.

@@ -9133,13 +9133,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Proof:** No separate proof required.
 - **Deviations and follow-ups:** Full release qualification remains pending. Earlier numbered tags remain unchanged.
 
-## Release policy — Publish alpha builds as public prereleases
+## Release policy — Publish releases without a draft stage
 
 - **Date:** 2027-01-02
 - **Branch:** feat/public-alpha-releases
-- **Summary:** The Compile workflow publishes new alpha tags as public prereleases with archives and checksums. Stable releases retain draft review. The policy does not publish older numbered drafts.
-- **Main files:** .github/workflows/compile.yml, scripts/release_test.go, AGENTS.md, SPEC O63, rule 14 and the release guides.
-- **Tests:** Added two publication cases that capture the arguments sent to GitHub. The alpha case reproduced the unwanted draft flag before the fix. No ported cases.
-- **Checks:** All 12 quick checks passed. The release tag, visibility and notes flag tests passed under the race detector. No skips.
+- **Summary:** The Compile workflow publishes new alpha tags as public prereleases and fully qualified stable tags as regular releases. It creates the public release before uploading files so the CLI never needs a temporary draft. The separate branch fix/publish-alpha-20270101223330 published the existing timestamped alpha only.
+- **Main files:** .github/workflows/compile.yml, scripts/release_test.go, scripts/scripts_test.go, AGENTS.md, SPEC O63, rule 14 and the release guides.
+- **Tests:** Two publication cases capture the arguments sent to GitHub. They reproduced both the explicit draft flag and the combined create and upload before the fixes. No ported cases.
+- **Checks:** The alpha change passed all 12 quick checks. The final workflow completed all 12 with one omission, the macOS-only TestIsClang on Linux. The release tag, visibility and notes flag tests passed under the race detector. Verified the public prerelease without authentication and checked all six downloaded archives against SHA256SUMS. The Linux amd64 executables matched local rebuilds and ran a checked example. Other hosts were not run.
 - **Proof:** No separate proof required.
-- **Deviations and follow-ups:** No new product tag for the workflow change. Full release qualification remains pending.
+- **Deviations and follow-ups:** No new product tag for the workflow change. Earlier numbered drafts are unchanged. Full release qualification remains pending.
