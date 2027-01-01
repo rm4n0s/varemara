@@ -311,14 +311,17 @@ func TestTagsInTheCache(t *testing.T) {
 	}
 }
 
-// TestUnixFiles: a file of the library whose name ends in _unix is for the systems like Unix alone, and says it in its
-// line, since the word unix in a name chooses nothing.
+// TestUnixFiles checks the build constraints of Unix sources. The suffix
+// itself selects no platforms. Desktop services exclude mobile targets.
+//
 // covers: VR-3289
 func TestUnixFiles(t *testing.T) {
 	linux, darwin, free := targetOf("linux/arm64", ""), targetOf("darwin/arm64", ""), targetOf(TargetFreestanding, "")
 	android := targetOf("android/arm64", "")
+	ios, simulator := targetOf(TargetIOS, ""), targetOf(TargetSimulator, "")
+	root := filepath.Join("..", "..", "std")
 	files := 0
-	err := filepath.WalkDir(filepath.Join("..", "..", "std"), func(path string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -331,13 +334,24 @@ func TestUnixFiles(t *testing.T) {
 		if err != nil {
 			return err
 		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		// Mobile systems have their own zone data. Dynamic loading and
+		// account lookup are desktop APIs (SPEC §§17.8–17.9).
+		mobile := true
+		switch filepath.ToSlash(rel) {
+		case "time/zoneinfo_unix.vare", "time/zoneinfo_unix_test.vare",
+			"dynlib/loader_unix.vare", "os/user/lookup_unix.vare":
+			mobile = false
+		}
 		for _, tt := range []struct {
 			target Target
 			want   bool
 		}{
 			{linux, true}, {darwin, true}, {free, false},
-			// Android has its own way to the time zones, as in Go.
-			{android, name != "zoneinfo_unix"},
+			{android, mobile}, {ios, mobile}, {simulator, mobile},
 		} {
 			if ok, wrong := tt.target.belongs(content); ok != tt.want || wrong != nil {
 				t.Errorf("%s belongs to a build for %s: %t, want %t (%v)", path, tt.target, ok, tt.want, wrong)

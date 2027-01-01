@@ -2,6 +2,14 @@
 
 New product milestones use `vX.Y.Z-alpha.N` tags after quick checks and focused regressions. Alphas are experimental and await full validation. Plain version tags issued under [rule 14](IMPLEMENTATION.md#rules) require full validation on the tagged commit. Earlier tags retain their original status.
 
+## 0.25.0-alpha.3
+
+**Experimental. Full qualification is pending for 0.25.0.**
+
+Check desktop-only Unix source constraints on Android, iOS and the iOS simulator. The loader and account lookup stay on desktop systems. The manifest test still needs a correction.
+
+Built with Go 1.27.3. Development checks ran on Linux amd64. Other hosts have not been tested for this revision.
+
 ## 0.25.0-alpha.2
 
 **Experimental. Full qualification is pending for 0.25.0.**

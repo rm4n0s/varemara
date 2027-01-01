@@ -8995,3 +8995,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 14 quick checks passed. Affected preview selected 1,049 checks. Full qualification on 6edc21d78 stopped at go/internal/build after eight completed checks. The new candidate requires a fresh run.
 - **Proof:** No separate proof required. Original release log 3468663f8c8a4fbb850891d0611946e5 retained.
 - **Deviations and follow-ups:** Target loading does not execute programs on those machines. Unix selection and manifest expectations remain to be corrected.
+
+## 0.25.0-alpha.3 — Check desktop Unix exclusions on mobile targets
+
+- **Date:** 2027-01-01
+- **Branch:** fix/m75-unix-selection
+- **Summary:** Check the exact desktop-only sources for time zones, dynamic loading and account lookup. Extend the Android checks to both iOS targets while retaining all Linux, Darwin and freestanding checks.
+- **Main files:** `internal/build/constraint_test.go`, compiler and validator versions, README and release notes.
+- **Tests:** Reproduced both Android mismatches on c938e56ab. TestUnixFiles, TestLoaderTargets, TestCurrentUser, TestBelongs and TestLinesAndNames passed under the race detector.
+- **Checks:** All 14 quick checks passed. Affected preview selected 1,049 checks. Full qualification on 6edc21d78 stopped at go/internal/build after eight completed checks. The new candidate requires a fresh run.
+- **Proof:** No separate proof required. Original release log 3468663f8c8a4fbb850891d0611946e5 retained.
+- **Deviations and follow-ups:** Mobile source selection was checked without device execution. The reactor manifest expectation remains to be corrected.
