@@ -30,6 +30,7 @@ internal/netfd: it opens sockets
 internal/testfaults TestThreads: it starts a thread
 internal/testoutcomes TestJoined: it starts a thread
 io TestOffsetWriter_WriteAt TestPipe1 TestPipe2 TestPipe3 TestPipeReadClose TestPipeReadClose2 TestPipeWriteClose TestPipeWriteClose2 TestWriteEmpty TestWriteNil TestWriteAfterWriterClose TestPipeConcurrent: they start threads
+io/async TestWake: it starts a thread
 log TestOutputRace: it starts a thread
 log/slog TestThreads TestConcurrentWrites: they start threads
 math/big TestScanPiParallel: it starts a thread

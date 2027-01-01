@@ -8544,3 +8544,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** Linux amd64 quick passed (16 checks, including native, GCC, Clang and GCC sanitizers for both new packages). Clang thread sanitizer passed for io/async. Focused reqtrace, portcheck and outcome checks passed. The affected preview selected 1,046 checks. Full validation and other targets deferred. Mac SSH remained unavailable.
 - **Proof:** none required.
 - **Deviations and follow-ups:** Question 2527 records defaults and capacity accounting. TCP submission and system polling follow in 72.3, cancellation in 72.4 and submitter routes in 72.5.
+
+## M72 fix — Synchronize the platform table after 72.2
+
+- **Date:** 2027-01-01
+- **Branch:** fix/m72-platform-columns
+- **Summary:** TestSkipColumns requires the inventory to describe the harness selection. The WebAssembly queue tests omit the wake test that starts a thread.
+- **Main files:** `std/README.md`, `internal/e2e/testdata/wasm-skip.txt`.
+- **Tests:** Existing TestSkipColumns failed on both rows before the fix. No tests ported.
+- **Checks:** TestSkipColumns, TestSkips, the two selected WebAssembly package runs and all 11 quick checks passed. TestWake was excluded on WebAssembly. Windows execution and full qualification deferred. Affected preview selected 1,046 checks.
+- **Proof:** none required.
+- **Deviations and follow-ups:** Recheck platform selection when TCP lands.
