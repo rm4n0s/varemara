@@ -8478,3 +8478,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks** All 11 quick checks passed on Linux with no omissions. Documentation claims tests passed under the race detector. Checked the five links to the new procedure. The existing stable candidate continues its separate full run.
 - **Proof** None required.
 - **Deviations and follow-ups** See question 2520. The runner continues to reject mixed-commit reports. Create a separate evidence table for selective qualification.
+
+## M71 fix. Count alignment padding in the fixed allocator example
+
+- **Date** 2027-01-01
+- **Branch** fix/m71-fixed-alignment
+- **Summary** The example assumed that an array of bytes was aligned for Entry. Start the buffer one byte past an Entry boundary on every target, and count the exact leading padding and both typed payloads. The allocator and expected output are unchanged.
+- **Main files** testdata/run/5.5-fixed/main.vare.
+- **Tests** Four Clang variants failed on both Linux hosts. The array began at 0x40f0c9 on one host. With the new offset and old assertion the native build failed the same comparison. The corrected test passed 22 variants on each Linux host, including the native ARM64 and RISC-V builds in emulation and Windows under Wine. Three existing 32-bit WebAssembly exclusions remain. No ported cases.
+- **Checks** All 13 quick checks passed on Apple silicon. The affected matrix passed and the independent validator is still running.
+- **Proof** None required.
+- **Deviations and follow-ups** The checked C tests exhausted their memory budget in a separate run. Preserve those logs and address memory use before further qualification.
