@@ -1,0 +1,231 @@
+//vare:build !wasm32
+package tls
+
+import (
+	"io"
+	"io/async"
+	"mem"
+	"net"
+	"testing"
+)
+
+func collectAsync(l *async.Loop, want async.ID) async.Completion cant {
+	var batch [1]async.Completion
+	for try l.Wait(batch[:]) == 0 {
+	}
+	c := batch[0]
+	try c.Check()
+	if want != c.ID || c.Kind != async.ProviderDone {
+		panic("private transport result escaped")
+	}
+	return c
+}
+
+func recordPair(suite uint16, conf *Config) (*Conn, *Conn) cant {
+	ln := try net.Listen("tcp4", "127.0.0.1:0")
+	defer ln.Free()
+	client := try net.Dial("tcp4", ln.Addr().String(context.temp))
+	server := try ln.Accept()
+	a, b := testConn(client, true, suite, conf), testConn(server, false, suite, conf)
+	try a.Handshake()
+	try b.Handshake()
+	return a, b
+}
+
+// covers: VR-3553
+func TestAsyncRecords(t *testing.T) {
+	for _, suite := range []uint16{TLS_AES_128_GCM_SHA256, TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256} {
+		if err := records(suite); err != nil {
+			t.Fatalf("suite %d: %v", suite, err)
+		}
+	}
+}
+
+func records(suite uint16) cant {
+	l := try async.New(async.Config{MaxConnections: 2, MaxOperations: 8})
+	defer l.Free()
+	var conf Config
+	a, b := try recordPair(suite, &conf)
+	client := try Adopt(l, a)
+	defer client.Free()
+	server := try Adopt(l, b)
+	defer server.Free()
+	_ = try collectAsync(l, try server.Handshake())
+	_ = try collectAsync(l, try client.Handshake())
+	if client.ConnectionState().Version != server.ConnectionState().Version {
+		panic("version")
+	}
+	var dst [8]byte
+	_ = try collectAsync(l, try server.Read(nil))
+	read := try server.Read(dst[:1])
+	if _, err := server.Read(dst[1:]); err == nil || !err.HasRoute(AsyncConn.Read->AsyncConn.submit.Busy) {
+		panic("concurrent read")
+	}
+	write := try client.Write([]byte{1, 2, 3})
+	var batch [2]async.Completion
+	reads, writes := 0, 0
+	for reads+writes < 2 {
+		n := try l.Wait(batch[:])
+		for i := 0; i < n; i++ {
+			c := &batch[i]
+			try c.Check()
+			if c.ID == read && c.N == 1 {
+				reads++
+			} else if c.ID == write && c.N == 3 {
+				writes++
+			} else {
+				panic("record completion")
+			}
+		}
+	}
+	if reads != 1 || writes != 1 || dst[0] != 1 {
+		panic("result mismatch")
+	}
+	c := try collectAsync(l, try server.Read(dst[:]))
+	if c.N != 2 || dst[0] != 2 || dst[1] != 3 {
+		panic("buffered plaintext")
+	}
+	_ = try collectAsync(l, try client.Close())
+	id := try server.Read(dst[:])
+	if _, err := collectAsync(l, id); err == nil || err.Tag != io.Reader.Read.EOF {
+		panic("close alert")
+	}
+	_ = try collectAsync(l, try server.Close())
+}
+
+// covers: VR-3553
+func TestAsyncFragments(t *testing.T) {
+	for _, suite := range []uint16{TLS_AES_128_GCM_SHA256, TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256} {
+		if err := fragmentRecords(suite); err != nil {
+			t.Fatalf("fragmented suite %d: %v", suite, err)
+		}
+	}
+}
+
+// Feed the synchronous encoder into the real TCP stream one header byte
+// at a time, then combine the payload with a second record.
+func fragmentRecords(suite uint16) cant {
+	l := try async.New(async.Config{MaxConnections: 1, MaxOperations: 4, Backend: "poll"})
+	defer l.Free()
+	var conf Config
+	a, b := try recordPair(suite, &conf)
+	defer a.Free()
+	server := try Adopt(l, b)
+	defer server.Free()
+	tcp := a.conn
+	op := recordOp{out: make([dynamic]byte)}
+	w := asyncWire{current: &op}
+	a.conn = &w
+	_ = try a.Write([]byte{1, 2})
+	_ = try a.Write([]byte{3, 4})
+	a.conn = tcp
+	defer free(op.out)
+	var dst [4]byte
+	id := try server.Read(dst[:])
+	var batch [1]async.Completion
+	for i := 0; i < recordHeaderLen; i++ {
+		_ = try tcp.Write(op.out[i : i+1])
+		for b.rawInput.unread() < i+1 {
+			if try l.Poll(batch[:]) != 0 {
+				panic("premature partial record")
+			}
+		}
+	}
+	_ = try tcp.Write(op.out[recordHeaderLen:])
+	c := try collectAsync(l, id)
+	if c.N != 2 || dst[0] != 1 || dst[1] != 2 {
+		panic("fragmented record")
+	}
+	c = try collectAsync(l, try server.Read(dst[:]))
+	if c.N != 2 || dst[0] != 3 || dst[1] != 4 {
+		panic("coalesced record")
+	}
+	id = try server.Read(dst[:])
+	write := try server.Write([]byte{9, 8})
+	_ = try collectAsync(l, write)
+	var response [2]byte
+	if try a.Read(response[:]) != 2 || response[0] != 9 || response[1] != 8 {
+		panic("write beside pending read")
+	}
+	_ = try tcp.Write(op.out[:recordHeaderLen+1])
+	try tcp.Close()
+	if _, err := collectAsync(l, id); err == nil || !err.HasRoute(Conn.readFromUntil.UnexpectedEOF) {
+		panic("missing truncation")
+	}
+}
+
+// covers: VR-3553
+func TestAsyncRecordCancellation(t *testing.T) {
+	l, err := async.New(async.Config{MaxConnections: 1, MaxOperations: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Free()
+	var cfg Config
+	a, b, err := recordPair(TLS_AES_128_GCM_SHA256, &cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Free()
+	f := mem.NewFailing(0, b.alloc)
+	original := b.alloc
+	b.alloc = &f
+	_, err = Adopt(l, b)
+	b.alloc = original
+	if err == nil || !err.HasRoute(Adopt.NoMemory) {
+		t.Fatal("admission failure")
+	}
+	s, err := Adopt(l, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Free()
+	if _, err := Adopt(l, b); err == nil || !err.HasRoute(Adopt.NotReady) {
+		t.Fatal("adopted twice")
+	}
+	var dst [1]byte
+	id, err := s.Read(dst[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var batch [1]async.Completion
+	if n, err := l.Poll(batch[:]); n != 0 || err != nil || !l.Cancel(id) {
+		t.Fatal("read not pending")
+	}
+	if _, err := collectAsync(l, id); err == nil || !err.HasRoute(AsyncConn.submit->Loop.Submit->operation.report.Cancelled) {
+		t.Fatalf("read cancelled: %v", err)
+	}
+	if _, err := a.Write([]byte{9}); err != nil {
+		t.Fatal(err)
+	}
+	id, err = s.Read(dst[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := collectAsync(l, id); err != nil || dst[0] != 9 {
+		t.Fatal("read after stop")
+	}
+	id, err = s.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := collectAsync(l, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Write(nil); err == nil || !err.HasRoute(AsyncConn.submit->AsyncConn.checkOpen.Closed) {
+		t.Fatal("write after close")
+	}
+}
+
+// covers: VR-3553
+func TestAsyncInputRoutes(t *testing.T) {
+	var w asyncWire
+	var dst [1]byte
+	if _, err := w.Read(dst[:]); err == nil || !err.HasRoute(asyncWire.Read.NeedInput) || !isTemporary(err) {
+		t.Fatalf("pending input: %v", err)
+	}
+	w.eof = true
+	if _, err := w.Read(dst[:]); err == nil || !err.HasRoute(asyncWire.Read.EOF) || isTemporary(err) {
+		t.Fatalf("transport EOF: %v", err)
+	}
+}

@@ -84,3 +84,8 @@ func (op *operation) record(s *socket) grows Accepted, Dialed, Read, Written, Sh
 		strings.Free(local)
 	}
 }
+
+// IsEOF reports whether a transfer reached the end of the stream.
+func IsEOF(err error) bool {
+	return err != nil && err.Tag == operation.report.EOF
+}

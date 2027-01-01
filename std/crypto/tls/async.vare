@@ -1,0 +1,286 @@
+package tls
+
+import (
+	"io/async"
+	"net"
+	"time"
+)
+
+// AsyncConn owns one stream and its TLS state. Use it on the loop owner
+// only. A read and a write may be outstanding together.
+type AsyncConn struct {
+	loop           *async.Loop
+	h              async.Handle
+	conn           *Conn
+	wire           asyncWire
+	reader, writer recordOp
+	sender         *recordOp
+	closed, broken bool
+}
+
+// Adopt moves a negotiated idle TCP session into l. On success the
+// returned adapter owns c, including any unread plaintext or ciphertext.
+// On failure c stays with the caller.
+//
+// vet:result 1 own
+func Adopt(l *async.Loop, c *Conn) *AsyncConn cant NotReady, NoMemory {
+	tcp, ok := c.conn.(*net.TCPConn)
+	if !ok || !c.isHandshakeComplete.Load() || c.activeCall.Load() != 0 {
+		fail NotReady("tls: expected an idle negotiated TCP session")
+	}
+	s, ok := new(AsyncConn, c.alloc)
+	if !ok {
+		fail NoMemory("tls: no memory for async stream")
+	}
+	local := tcp.LocalAddr().(*net.TCPAddr)
+	peer := tcp.RemoteAddr().(*net.TCPAddr)
+	s.wire.local, s.wire.remote = *local, *peer
+	h, err := l.Adopt(tcp)
+	if err != nil {
+		free(s, c.alloc)
+		fail err
+	}
+	tcp.Free()
+	s.loop, s.h, s.conn = l, h, c
+	c.conn = &s.wire
+	return s
+}
+
+// ConnectionState borrows the same negotiated state as Conn.ConnectionState.
+func (s *AsyncConn) ConnectionState() ConnectionState {
+	return s.conn.ConnectionState()
+}
+
+// Free releases the TLS state after Check of Close or after the loop's
+// final drain. Do not free pending operations or their buffers.
+func (s *AsyncConn) Free() {
+	a := s.conn.alloc
+	s.conn.Free()
+	free(s, a)
+}
+
+// Handshake reports the handshake result on the loop. A negotiated
+// connection completes without exchanging any more data.
+func (s *AsyncConn) Handshake() async.ID cant {
+	return try s.submit(async.ConnectDone, nil)
+}
+
+// Read borrows dst until Check and serves pending plaintext first.
+func (s *AsyncConn) Read(dst []byte) async.ID cant {
+	return try s.submit(async.ReadDone, dst)
+}
+
+// Write borrows src until Check. N counts plaintext in completed writes.
+func (s *AsyncConn) Write(src []byte) async.ID cant {
+	return try s.submit(async.WriteDone, src)
+}
+
+// Close sends close_notify on a healthy session and closes the stream.
+// Check both outstanding directions before submitting Close.
+func (s *AsyncConn) Close() async.ID cant {
+	return try s.submit(async.CloseDone, nil)
+}
+
+func (s *AsyncConn) checkOpen() cant Closed {
+	if s.broken || s.closed {
+		fail Closed("tls: stream unavailable")
+	}
+}
+
+func (s *AsyncConn) submit(kind async.Kind, b []byte) async.ID cant Busy {
+	if s.closed || s.broken && kind != async.CloseDone {
+		try s.checkOpen()
+	}
+	op := &s.writer
+	if kind == async.ReadDone {
+		op = &s.reader
+	}
+	if op.s != nil || (kind == async.CloseDone || kind == async.ConnectDone) && s.reader.s != nil || s.writer.kind == async.ConnectDone {
+		fail Busy("tls: operation outstanding")
+	}
+	*op = recordOp{s: s, kind: kind, data: b}
+	id, err := s.loop.Submit(op, len(b))
+	if err != nil {
+		*op = recordOp{}
+		fail err
+	}
+	if kind == async.CloseDone {
+		s.closed = true
+	}
+	return id
+}
+
+// asyncWire is the record codec's transport. A read requests more bytes in
+// rawInput. Writes are staged separately so an alert or a key update on
+// the read side never mutates a buffer loaned to a pending send.
+type asyncWire struct {
+	local, remote net.TCPAddr
+	current       *recordOp
+	eof           bool
+}
+
+func (w *asyncWire) LocalAddr() net.Addr               { return &w.local }
+func (w *asyncWire) RemoteAddr() net.Addr              { return &w.remote }
+func (w *asyncWire) SetDeadline(t time.Time) cant      {}
+func (w *asyncWire) SetReadDeadline(t time.Time) cant  {}
+func (w *asyncWire) SetWriteDeadline(t time.Time) cant {}
+func (w *asyncWire) Close() cant                       {}
+func (w *asyncWire) Free()                             {}
+
+func (w *asyncWire) Read(p []byte) int cant NeedInput, EOF {
+	if w.eof {
+		fail EOF("EOF")
+	}
+	fail NeedInput("tls: pending record")
+}
+
+func (w *asyncWire) Write(p []byte) int cant {
+	op := w.current
+	op.out = append(op.out, p...)
+	return len(p)
+}
+
+type recordOp struct {
+	s                      *AsyncConn
+	kind                   async.Kind
+	child                  async.ID
+	data                   []byte
+	out                    [dynamic]byte
+	n, staged              int
+	err                    error
+	stopped, done, closing bool
+}
+
+func (op *recordOp) Stop() {
+	op.stopped = true
+	if op.child != (async.ID{}) && !op.closing {
+		op.s.loop.Cancel(op.child)
+	}
+}
+
+func (op *recordOp) Release(keep bool) {
+	free(op.out)
+	op.err = nil
+	*op = recordOp{}
+}
+
+// retire consumes transport progress before testing cancellation. The
+// underlying TCP driver retains partial write offsets through completion.
+func (op *recordOp) retire() bool {
+	s := op.s
+	c, ok := s.loop.Take(op.child)
+	if !ok {
+		return false
+	}
+	op.child = async.ID{}
+	err := c.Check()
+	switch c.Kind {
+	case async.ReadDone:
+		r := &s.conn.rawInput
+		r.b = r.b[:len(r.b)+c.N]
+		if async.IsEOF(err) {
+			s.wire.eof = true
+			return true
+		}
+	case async.WriteDone:
+		s.sender = nil
+		op.out = op.out[:0]
+		if err == nil {
+			op.n += op.staged
+			op.staged = 0
+		} else {
+			s.broken = true
+		}
+		s.loop.Again()
+	}
+	if err != nil && op.err == nil {
+		op.err = err
+	}
+	return true
+}
+
+func (op *recordOp) Advance() (int, bool, error) {
+	s := op.s
+	if op.child != (async.ID{}) && !op.retire() {
+		return op.n, false, nil
+	}
+	if op.stopped {
+		if len(op.out) > 0 {
+			op.out = op.out[:0]
+			s.broken = true
+		}
+		op.done = true
+	}
+	if !op.done && op.err == nil && len(op.out) == 0 {
+		op.step()
+	}
+	if op.child != (async.ID{}) {
+		return op.n, false, nil
+	}
+	if len(op.out) > 0 && !op.stopped {
+		if s.sender != nil {
+			return op.n, false, nil
+		}
+		id, err := s.loop.Write(s.h, op.out[:])
+		if err == nil {
+			op.child, s.sender = id, op
+			return op.n, false, nil
+		}
+		s.broken = true
+		if op.err == nil {
+			op.err = err
+		}
+	}
+	if op.kind == async.CloseDone && !op.closing {
+		op.closing = true
+		id, err := s.loop.Close(s.h)
+		if err == nil {
+			op.child = id
+			return op.n, false, nil
+		}
+		if op.err == nil {
+			op.err = err
+		}
+	}
+	return op.n, op.done || op.err != nil, op.err
+}
+
+func (op *recordOp) step() {
+	s := op.s
+	c := s.conn
+	s.wire.current = op
+	if cap(op.out) == 0 {
+		op.out = make([dynamic]byte, c.alloc)
+	}
+	switch op.kind {
+	case async.ConnectDone:
+		op.err = c.Handshake()
+		op.done = true
+	case async.ReadDone:
+		n, err := c.Read(op.data)
+		if err != nil && err.Tag == asyncWire.Read.NeedInput {
+			if len(op.out) == 0 {
+				r := &c.rawInput
+				op.child, op.err = s.loop.Read(s.h, r.b[len(r.b):cap(r.b)])
+			}
+			return
+		}
+		op.n, op.err, op.done = n, err, true
+	case async.WriteDone:
+		if s.broken {
+			op.err = s.checkOpen()
+			return
+		}
+		if len(s.reader.out) != 0 {
+			return
+		}
+		end := min(len(op.data), op.n+maxPlaintext)
+		op.staged, op.err = c.Write(op.data[op.n:end])
+		op.done = end == len(op.data)
+	case async.CloseDone:
+		if !s.broken {
+			op.err = c.Close()
+		}
+		op.done = true
+	}
+}

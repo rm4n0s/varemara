@@ -16,7 +16,8 @@ type Budget struct {
 }
 
 // Provider implements one submission. Only the owner calls these methods.
-// Do not reenter the loop except for Wake or Cancel. Advance and Stop must not block.
+// Advance may submit child operations and consume them with Take and Check.
+// Never collect the public queue in Advance. Advance and Stop must not block.
 type Provider interface {
 	// Advance takes one bounded step and returns the partial count, whether
 	// the result is final and the operation error. Wake the loop when a
@@ -53,6 +54,9 @@ func (l *Loop) Submit(p Provider, retained int, budget *Budget = nil) ID cant In
 	}
 	op.follow = l.pending
 	l.pending = op
+	if l.advancing {
+		l.again = true
+	}
 	l.begin(id, nil)
 	return id
 }
@@ -70,9 +74,11 @@ func (l *Loop) releaseProvider(op *operation, keep bool) {
 // Visit each pending provider once. A blocked provider stays on the list
 // even after cancellation until the last physical user retires.
 func (l *Loop) advance() {
-	link := &l.pending
-	for *link != nil {
-		op := *link
+	list := l.pending
+	l.pending, l.advancing, l.again = nil, true, false
+	for list != nil {
+		op := list
+		list = op.follow
 		var done bool
 		context.fate = op.fate
 		resume op.at {
@@ -87,13 +93,38 @@ func (l *Loop) advance() {
 			}
 		}
 		if !done {
-			link = &op.follow
+			op.follow, l.pending = l.pending, op
 			continue
 		}
-		*link = op.follow
 		op.follow = nil
 		free(op.at)
 		op.at = nil
 		l.finish(op.result.ID, Handle{}, op.result.N, nil)
+	}
+	l.advancing = false
+	if l.pending == nil {
+		l.again = false
+	}
+}
+
+// Take returns a private completion once. Submissions from Advance are
+// private and never appear in Poll or Wait. Call Check on a returned result.
+func (l *Loop) Take(id ID) (Completion, bool) {
+	if !l.requests.Live(id.key) {
+		return Completion{}, false
+	}
+	op := &l.ops[id.key.Index()]
+	if !op.private || !op.ready || op.delivered {
+		return Completion{}, false
+	}
+	op.delivered = true
+	return op.result, true
+}
+
+// Again schedules another turn after servicing the transport. Use only in
+// Advance when work can progress without waiting for an external event.
+func (l *Loop) Again() {
+	if l.advancing {
+		l.again = true
 	}
 }

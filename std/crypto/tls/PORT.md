@@ -251,3 +251,22 @@ In the ported tests of `tls_test.go`, a test that makes a certificate takes one 
 `testdata/run/22.1-names` uses the exported names from a program.
 
 Beyond the tests, the messages were compared once with Go's package, with programs that are not kept, over 71199 inputs, natively and under the sanitizers: messages of all fourteen kinds, as they are, with up to eleven changes each, cut short, and with extensions that repeat. Both packages accept the same 38192 of them, and write each of those again with the same bytes.
+
+## Asynchronous records
+
+Adopt moves an idle negotiated client or server TCP session into an
+io/async loop. It preserves keys, record counters and buffered plaintext.
+The caller retains ownership on failure. Keep the configuration alive.
+Read and Write may overlap with disjoint storage. Each needs a slot for
+its result and another for the underlying transfer. Check the returned
+ProviderDone before reusing the buffer or starting the same direction.
+Write counts completed plaintext batches. An interrupted transmission
+can leave a partial record on the wire and the connection must be closed.
+
+The same record reader handles fragments, coalescing, alerts and
+truncation. NeedInput is internal to the nonblocking transport.
+An active direction returns Busy for a second submission. Closed rejects
+operations after shutdown. Check active operations before Close. Check
+Close before Free, or drain the owning loop first. Session buffers and
+the two staging buffers belong to the connection. Each application
+write stages at most one plaintext batch of 16 KiB plus record overhead.

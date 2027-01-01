@@ -167,3 +167,30 @@ func TestProviderStop(t *testing.T) {
 		t.Fatal("result not discarded")
 	}
 }
+
+// covers: VR-3553
+func TestTransportResults(t *testing.T) {
+	l := testLoop(t)
+	defer l.Free()
+	ln, addr := listener(t, l)
+	if _, err := l.RemoteAddr(ln); err == nil || !err.HasRoute(Loop.RemoteAddr.Failed) {
+		t.Fatal("listener peer")
+	}
+	c := dial(t, addr)
+	defer c.Free()
+	h := acceptPeer(t, l, ln)
+	if remote, err := l.RemoteAddr(h); err != nil || remote.String(context.temp) != c.LocalAddr().String(context.temp) {
+		t.Fatal("peer address")
+	}
+	id := alarm(t, l, 0)
+	result := one(t, l, id)
+	if _, ok := l.Take(id); ok {
+		t.Fatal("stole public completion")
+	}
+	if err := result.Check(); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := l.Take(id); ok {
+		t.Fatal("stale private completion")
+	}
+}

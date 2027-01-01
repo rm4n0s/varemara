@@ -9198,3 +9198,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 15 quick checks passed. The combined fixture matched the golden output under the C thread sanitizer. Both native timer tests, 20 existing native async HTTP cases and portcheck io/async passed.
 - **Proof:** docs/implemented-proofs/77.5-completions.txt shows eight checked results and no extras, two workers joined, no live tracked blocks and no double frees.
 - **Deviations and follow-ups:** Other hosts and full qualification deferred through M87. M77 ships with M78.
+
+## 78.1 Drive TLS records over an async stream
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-78.1-async-tls-records
+- **Summary:** Negotiated TCP clients and servers can move to the loop while preserving the TLS codec, record buffers and session state. Adapters consume private child transfers, exposing one result per operation.
+- **Main files:** std/crypto/tls/{async,conn,async_test}.vare, std/io/async, PORT notes, inventory, embed list and requirement ledger.
+- **Tests:** Header bytes fed individually, coalesced records, pending plaintext, independent read and write, cancellation and reuse, alert, truncation, duplicate operation and allocation failure. Existing TCP split write tests cover child offsets. No ported cases.
+- **Checks:** The initial package run reported three uncovered routes. After adding assertions all 185 native TLS tests passed. The quick plan passed all 17 checks with five reused and no omissions. The focused C thread sanitizer exercised the record, fragment and cancellation fixtures. Both package portchecks passed.
+- **Proof:** None required.
+- **Deviations and follow-ups:** This step covers the record layer of established sessions. New handshakes and callback work follow in 78.2. Question 2559 records private child operations. Full qualification deferred through M87.

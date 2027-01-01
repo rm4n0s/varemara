@@ -145,7 +145,7 @@ Use Loop.Submit for an operation with a typed result. Its Provider holds
 the destination and any scratch storage. Do one nonblocking step per
 Advance and call Wake when more work becomes possible. The loop gives
 every pending provider one turn before sleeping and services sockets
-even when providers return immediate results. Only Wake and Cancel may
+even when providers return immediate results. Outside Advance only Wake and Cancel may
 reenter the loop. Stop requests cancellation. Retire only after the
 last physical user has stopped, reporting any partial count in N.
 Check calls Release(true) on success and Release(false) on error.
@@ -193,3 +193,13 @@ A token deadline that comes first or ties the timer gives DeadlineExceeded.
 A stop observed before expiry gives Cancelled. Once a result is queued,
 Cancel cannot change it. Wait rounds the nearest monotonic deadline up
 to the driver's millisecond resolution and recomputes it after interruption.
+
+## Protocol adapters
+
+Operations submitted inside Advance are private children. Reserve room
+for both parent and child in MaxOperations. Take the child result by ID
+and call Check once. Only the outer completion appears in the public
+batch. Again requests another turn after a transport pass. Use it only
+when local work can continue. Retire every child before reporting the
+parent result. RemoteAddr reads the numeric TCP peer without lookup and
+IsEOF recognizes a TCP end of stream.

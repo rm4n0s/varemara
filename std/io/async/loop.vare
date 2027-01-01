@@ -65,31 +65,32 @@ type Completion struct {
 }
 
 type operation struct {
-	provider         Provider
-	budget           *Budget
-	retained         int
-	follow           *operation
-	message          message
-	flight, fires    bool
-	reason           netfd.Why
-	peer             *socket
-	socket           *socket
-	token            *cancel.Token
-	watch            cancel.Notification
-	deadline         int64
-	prev, next       *operation
-	data             []byte
-	at               place
-	allocator        mem.Allocator
-	fate             *destiny.Tree
-	result           Completion
-	err              error
-	ready, delivered bool
+	provider               Provider
+	budget                 *Budget
+	retained               int
+	follow                 *operation
+	message                message
+	flight, fires, private bool
+	reason                 netfd.Why
+	peer                   *socket
+	socket                 *socket
+	token                  *cancel.Token
+	watch                  cancel.Notification
+	deadline               int64
+	prev, next             *operation
+	data                   []byte
+	at                     place
+	allocator              mem.Allocator
+	fate                   *destiny.Tree
+	result                 Completion
+	err                    error
+	ready, delivered       bool
 }
 
 // Loop holds pending and completed work. Do not copy a Loop or use any of
 // its handles or completions after Free.
 type Loop struct {
+	advancing, again      bool
 	pending               *operation
 	retained              int
 	platform              platform
@@ -274,6 +275,7 @@ func (l *Loop) reserve(k Kind, h Handle) ID cant InvalidHandle, QueueFull {
 		l.ordinary++
 	}
 	id := ID{key}
+	l.ops[key.Index()].private = l.advancing
 	l.ops[key.Index()].result = Completion{ID: id, Kind: k, Conn: h, loop: l}
 	return id
 }
@@ -292,6 +294,10 @@ func (l *Loop) finish(id ID, conn Handle, n int, err error) bool {
 	op.result.Conn, op.result.N = conn, n
 	if err != nil {
 		op.err = err.Clone()
+	}
+	if op.private {
+		l.again = true
+		return true
 	}
 	l.ready[(l.head+l.count)%len(l.ready)] = id
 	l.count++
@@ -376,14 +382,16 @@ func (l *Loop) Wait(dst []Completion) int cant EmptyBatch {
 		try cancel.Check()
 		if l.pending != nil {
 			l.advance()
-			if l.count != 0 || woke {
+			if l.count != 0 || woke || l.again {
 				try l.progress(false)
 			}
 		}
 		if l.count != 0 || woke {
 			break
 		}
-		try l.progress(true)
+		if !l.again {
+			try l.progress(true)
+		}
 	}
 	return l.collect(dst)
 }

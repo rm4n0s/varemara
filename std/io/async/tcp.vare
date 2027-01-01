@@ -143,6 +143,16 @@ func (l *Loop) LocalAddr(h Handle) netip.AddrPort cant Failed {
 	return numeric(&addr)
 }
 
+// RemoteAddr returns the numeric peer address of a connected stream.
+func (l *Loop) RemoteAddr(h Handle) netip.AddrPort cant Failed {
+	s := try l.lookup(h)
+	var addr runtime.SockAddr
+	if why, e := s.fd.RemoteAddr(&addr); why != netfd.OK {
+		fail Failed("cannot read peer address", errno: e)
+	}
+	return numeric(&addr)
+}
+
 func numeric(addr *runtime.SockAddr) netip.AddrPort {
 	if addr.Family() == runtime.AF_INET {
 		ip, port := addr.Inet4()

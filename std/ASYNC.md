@@ -78,3 +78,10 @@ keeps the result slot reserved through Check. A job that has already
 started can still access its buffers until it returns, even if an earlier
 timer has fired. See `testdata/run/77.5-completions` for the combined
 worker, socket and timer example.
+
+## Negotiated TLS sessions
+
+For an idle, negotiated TCP session use `tls.Adopt(loop, conn)`.
+The adapter takes ownership on success. Its Read, Write and Close
+return IDs. Keep both the session and its submitted storage alive
+through Check. See [TLS records](crypto/tls/PORT.md#asynchronous-records).

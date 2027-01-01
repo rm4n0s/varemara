@@ -607,7 +607,7 @@ func (c *Conn) readRecordOrCCS(expectChangeCipherSpec bool) cant {
 // deadline passed, or the token of context.cancel is done. What was read until
 // then is kept.
 func isTemporary(err error) bool {
-	return net.IsTimeout(err) || err.Tag == cancel.Check.Cancelled
+	return net.IsTimeout(err) || err.Tag == cancel.Check.Cancelled || err.Tag == asyncWire.Read.NeedInput
 }
 
 // nextRecord reads one record, for readRecordOrCCS. dropped is true for a

@@ -9597,3 +9597,9 @@ The port uses the active version's Unicode 17.0.0 data, including its defaults f
 **Chosen meanwhile** Keep Config and Completion layouts intact. Use a provider with bounded owner-side progress and a typed destination inside the provider. Charge declared retained bytes through Check against 64 MiB per loop and an optional smaller source budget. Share the ordinary slot limit and preserve close reservations. A source may narrow the operation limit too. The default source is the whole loop. This keeps the TCP path independent of provider allocation and scheduling.
 
 **If changed** Adjust the admission tests and documented limits together.
+
+## 2559. How does a protocol adapter wait for a transport? (2027-01-02, step 78.1)
+
+**Chosen meanwhile** Submissions made during Provider.Advance are private to the adapter. They occupy ordinary slots and use the same drivers and cancellation as public operations. The adapter takes their results with Loop.Take and calls Check. The public queue reports only the outer ID. This avoids a second loop per TLS connection. Keep both the connection state and each loan alive until the last child retires.
+
+**If changed** Revisit the adapter contract, nested cancellation and capacity tests together.
