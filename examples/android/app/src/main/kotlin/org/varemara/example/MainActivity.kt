@@ -12,6 +12,7 @@ import android.widget.TextView
 class MainActivity : Activity() {
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
+        check(Applib.event(1))
         val said = TextView(this).apply { textSize = 18f }
         val line = EditText(this).apply {
             hint = "width = 80"

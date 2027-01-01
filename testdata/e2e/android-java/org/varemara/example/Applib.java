@@ -13,4 +13,6 @@ final class Applib {
     native String check(String text);
 
     native String[] words(String text);
+
+    native boolean event(byte activation);
 }

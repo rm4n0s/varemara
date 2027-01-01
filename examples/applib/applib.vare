@@ -1,5 +1,5 @@
 // Package main is the part of an app that is written in Varemara (SPEC §23.3): a
-// library with three functions for a program of C, which the example for Android
+// library with exports for a program of C, which the example for Android
 // calls from Kotlin (examples/android).
 //
 //	varemara build -lib shared -target android/arm64 -o libapplib.so ./examples/applib

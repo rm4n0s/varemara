@@ -1,6 +1,6 @@
 # applib
 
-The part of an app that is written in Varemara, as a library with a header of C ([SPEC](../../docs/SPEC.md) §23.3). It has three functions:
+The part of an app that is written in Varemara, as a library with a header of C ([SPEC](../../docs/SPEC.md) §23.3). It includes three text functions.
 
 | Function of C | What it shows |
 |---|---|
@@ -23,3 +23,13 @@ varemara build -lib shared -target android/arm64 -o libapplib.so ./examples/appl
 The second and the third line write `libapplib.so` and `applib.h`. [`examples/android`](../android) is an app that loads it.
 
 The [iPhone app](../ios) imports the generated header as a Swift module. Its test builds and links a static XCFramework for the simulator.
+
+The event example uses one 32-byte mailbox. Register the UI thread with
+`applib_start()`. A positive handle accepts posts until shutdown. Pass
+it and a nonempty byte buffer to `applib_post` on any thread. It returns
+1 after copying, 0 when full and −1 for invalid input. On the owner thread
+`applib_take` returns the number of bytes, 0 for an empty mailbox or −1
+for an invalid handle, short buffer or wrong thread. Stop the producers,
+join outstanding callbacks and drain the mailbox. Then `applib_stop`
+returns 1 on the owner thread. Never use a function pointer after unload.
+See [the C host](../../testdata/e2e/76.3-host/main.c) for both link modes.

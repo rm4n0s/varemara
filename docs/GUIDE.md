@@ -2358,6 +2358,19 @@ The `target-*` rows in `scripts/evidence.sh` use `TestTargetSmoke` for the hello
 
 **For macOS** use `-target darwin/arm64` to build an Apple silicon executable on any host. On Apple silicon this is the default. The compiler writes and ad hoc signs it itself. Programs with C or frameworks, libraries and builds with `-layer libc` use Apple's clang on a Mac. Programs target macOS 12 and later by default. Use `-min-os 14.0` to require macOS 14 or later. `-target darwin/amd64` builds for a Mac with an Intel processor, and a Mac with an Apple processor runs it when Rosetta is installed. For a checked build on Apple silicon use `-backend c -checked`. The native validator reads Linux x86-64 executables only. A shared library is `libtally.dylib` there: the program that uses it says where it is, `clang main.c libtally.dylib -Wl,-rpath,<directory>`. `lipo -create -output libtally.a arm64/libtally.a amd64/libtally.a` makes one library for both processors, static or shared; the header is the same for the two.
 
+**Receiving events from a native host.** The [application library](../examples/applib)
+registers a single owner with `applib_start`. Keep that thread alive. An
+export begins with an empty context on the calling thread. A producer
+calls `applib_post` with the handle and up to 32 bytes. The library copies
+the bytes before returning. A full mailbox returns zero so the producer
+can retry. Only the owner calls `applib_take` and updates the UI. Stop
+delivery, join producers, drain the mailbox and call `applib_stop` on the
+owner before unloading the code. A late post with the old handle fails
+while the library remains loaded. A handle cannot outlive the library.
+The [C test](../testdata/e2e/76.3-host/main.c) works with a linked archive
+or a loaded library. The Kotlin and SwiftUI examples exercise the same
+boundary on startup.
+
 **For iOS** install Xcode and an iPhone simulator on an Apple silicon Mac. Run `varemara run -target ios-simulator/arm64 ./cmd/hello` to start the first available iPhone and run a program there. The default minimum iOS version is 15.0. Use `-min-os` to change it. Both iOS targets support `-lib static`. To package the device and simulator libraries together, run `scripts/xcframework.sh examples/applib applib` from the repository root. See the [SwiftUI example](../examples/ios/README.md) for running the app and signing your own device build.
 
 **For Android** the default backend uses Clang from the Android NDK. It looks first at `-ndk <dir>`, then `ANDROID_NDK_HOME`, then the newest NDK under `ANDROID_HOME/ndk`. The default minimum is Android 9 (API 28). Use `-android-api <level>` to change it. With an emulator running or a phone connected over USB debugging, `run` and `test` use adb to copy and run the program and return its output and exit code. Set `ANDROID_SERIAL` to select a device.

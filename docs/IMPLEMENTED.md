@@ -8962,3 +8962,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** Regenerated the stale requirements table after TestTheList failed. All 16 quick checks passed on rerun. Five focused package configurations including Clang address/undefined and WASI passed, as did ten page and WebAssembly tests, the library checks and portcheck (60 of 84 names, 24 documented omissions). Affected preview selected 1,085 checks. Full validation deferred.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Question 2549 records the synchronous callback and disposal rules. Browser testing used Chromium on Linux.
+
+## 76.3 Verify native application hosts
+
+- **Date:** 2027-01-01
+- **Branch:** feat/step-76.3-native-hosts
+- **Summary:** Register an owner thread, post copied event bytes through a bounded mailbox and drain it before retiring the handle. Share the ABI between C, Android JNI and SwiftUI.
+- **Main files:** `examples/applib/events.vare`, Android and iOS examples, `testdata/e2e/76.3-host/`, `internal/build/apphost_test.go`, guide and trace table.
+- **Tests:** Reproduced the missing exports in the generated header. Tested 50 cycles each with static linking and dlopen through native and C. Verified worker and owner posts, full mailbox, failed registration, undersized destination, wrong thread, drain before shutdown and stale delivery. Both Clang address/undefined and thread sanitizer runs passed.
+- **Checks:** All 14 quick checks passed. Host, loader, Android flag, iOS target and documentation claim tests passed. Corrected the trace declarations to identify the two tested backends and keep cross execution open. Affected preview selected 1,085 checks. Full validation deferred.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Cross-built Android arm64 and x86-64 libraries and JNI, including the native arm64 variant. No device in adb. Generated the iOS device and simulator C projects and checked their headers. Xcode unavailable and Mac SSH refused. No mobile or Apple execution claimed. The desktop host ran on Linux amd64.

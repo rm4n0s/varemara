@@ -4,6 +4,7 @@ package org.varemara.example;
 public final class Main {
     public static void main(String[] args) throws InterruptedException {
         Applib applib = new Applib();
+        if (!applib.event((byte) 1) || !applib.event((byte) 2)) throw new AssertionError("event");
         System.out.println(applib.count("three words here"));
         System.out.println(applib.check("width = 80"));
         System.out.println(applib.check("width"));

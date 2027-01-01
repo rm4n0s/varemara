@@ -1,0 +1,88 @@
+//vare:build !wasm32
+
+package main
+
+import (
+	"sync"
+	"thread"
+	"unsafe"
+)
+
+// One bounded mailbox per library. A handle is never reissued during
+// the library's lifetime. No pointer belongs to the sending thread.
+var events struct {
+	mu     sync.Mutex
+	owner  thread.ID
+	serial int32
+	active bool
+	data   [32]byte
+	n      int32
+}
+
+// Register the calling UI thread. A second registration leaves the
+// existing owner and any pending message untouched.
+//
+//vare:export applib_start
+func startEvents() int32 {
+	events.mu.Lock()
+	defer events.mu.Unlock()
+	if events.active || events.serial == 2147483647 {
+		return 0
+	}
+	events.serial++
+	events.active = true
+	events.owner = thread.CurrentID()
+	return events.serial
+}
+
+func current(h int32) bool { return events.active && events.serial == h }
+
+// Any thread may post. Return 0 for backpressure, -1 for invalid input.
+// A successful post owns the bytes before it returns to the caller.
+//
+//vare:export applib_post
+func postEvent(h int32, data *byte, n int32) int32 {
+	events.mu.Lock()
+	defer events.mu.Unlock()
+	if !current(h) || data == nil || n < 1 || int(n) > len(events.data) {
+		return -1
+	}
+	if events.n != 0 {
+		return 0
+	}
+	for i := range int(n) {
+		events.data[i] = *(*byte)(unsafe.Add(unsafe.Pointer(data), i))
+	}
+	events.n = n
+	return 1
+}
+
+// Only the owner drains the mailbox. A short buffer leaves it full.
+//
+//vare:export applib_take
+func takeEvent(h int32, out *byte, size int32) int32 {
+	events.mu.Lock()
+	defer events.mu.Unlock()
+	if !current(h) || thread.CurrentID() != events.owner || out == nil || size < events.n {
+		return -1
+	}
+	n := events.n
+	for i := range int(n) {
+		*(*byte)(unsafe.Add(unsafe.Pointer(out), i)) = events.data[i]
+	}
+	events.n = 0
+	return n
+}
+
+// The host must first quiesce its producers and drain the mailbox.
+//
+//vare:export applib_stop
+func stopEvents(h int32) int32 {
+	events.mu.Lock()
+	defer events.mu.Unlock()
+	if !current(h) || thread.CurrentID() != events.owner || events.n != 0 {
+		return -1
+	}
+	events.active = false
+	return 1
+}

@@ -66,3 +66,19 @@ JNIEXPORT jobjectArray JNICALL Java_org_varemara_example_Applib_words(JNIEnv *en
     (*env)->ReleaseStringUTFChars(env, text, c);
     return w.array;
 }
+
+/* Exercise one event on the calling thread. The sender can reuse its
+ * bytes immediately, and a late delivery cannot reach a new owner. */
+JNIEXPORT jboolean JNICALL Java_org_varemara_example_Applib_event(JNIEnv *env, jobject self, jbyte activation) {
+    (void)env;
+    (void)self;
+    int32_t h = applib_start();
+    if (!h) return JNI_FALSE;
+    uint8_t data = (uint8_t)activation;
+    int32_t posted = applib_post(h, &data, 1);
+    data = 0;
+    int32_t taken = applib_take(h, &data, 1);
+    int32_t stopped = applib_stop(h);
+    return posted == 1 && taken == 1 && data == (uint8_t)activation &&
+           stopped == 1 && applib_post(h, &data, 1) == -1;
+}

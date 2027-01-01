@@ -14,4 +14,7 @@ object Applib {
 
     /** The words of the text, each handed over by a call from the library. */
     external fun words(text: String): Array<String>
+
+    /** Send an activation through the native mailbox and retire it. */
+    external fun event(activation: Byte): Boolean
 }

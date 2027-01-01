@@ -35,6 +35,19 @@ private struct Reading {
     }
 }
 
+// Exercise delivery on the UI thread, including a late post after teardown.
+private func activation() -> Bool {
+    let handle = applib_start()
+    guard handle > 0 else { return false }
+    var data: UInt8 = 1
+    let posted = applib_post(handle, &data, 1)
+    data = 0
+    let taken = applib_take(handle, &data, 1)
+    let stopped = applib_stop(handle)
+    return posted == 1 && taken == 1 && data == 1 && stopped == 1 &&
+        applib_post(handle, &data, 1) == -1
+}
+
 private struct SettingView: View {
     @State private var input = "width = 80"
     @State private var started = false
@@ -118,6 +131,7 @@ private struct SettingView: View {
         .onChange(of: input) { text in report(text) }
         .onAppear {
             guard !started else { return }
+            precondition(activation())
             started = true
             report(input)
             if CommandLine.arguments.contains("--screen-test") {
