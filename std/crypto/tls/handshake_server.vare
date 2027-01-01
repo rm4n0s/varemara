@@ -22,35 +22,52 @@ import (
 // A serverHandshakeState is what a handshake of a server with TLS 1.2 has. All of
 // it is memory of the handshake. It's discarded once the handshake has completed.
 type serverHandshakeState struct {
-	c            *Conn
-	clientHello  *clientHelloMsg
-	hello        *serverHelloMsg
-	suite        *cipherSuite
-	ecdheOk      bool
-	ecSignOk     bool
-	rsaSignOk    bool
-	finishedHash finishedHash
-	masterSecret []byte
-	cert         *Certificate
+	// Each completed transition is committed once, including callbacks.
+	initialized, sent, verified, exchanged, keyed, changed bool
+	agreement                                              ecdheKeyAgreement
+	request                                                *certificateRequestMsg
+	clientKey                                              crypto.PublicKey
+	c                                                      *Conn
+	clientHello                                            *clientHelloMsg
+	hello                                                  *serverHelloMsg
+	suite                                                  *cipherSuite
+	ecdheOk                                                bool
+	ecSignOk                                               bool
+	rsaSignOk                                              bool
+	finishedHash                                           finishedHash
+	masterSecret                                           []byte
+	cert                                                   *Certificate
 }
 
 // serverHandshake is the handshake of a server, the handshakeFn of [Server]. Its
 // messages are memory of a.
 func (c *Conn) serverHandshake(a mem.Allocator) cant {
+	if c.progress != nil && c.progress.state != nil {
+		try c.progress.state.handshake(a)
+		return
+	}
 	clientHello := try c.readClientHello(a)
 
 	if c.vers == VersionTLS13 {
-		hs := serverHandshakeStateTLS13{
+		hs := new(serverHandshakeStateTLS13, a)
+		*hs = serverHandshakeStateTLS13{
 			c:           c,
 			clientHello: clientHello,
+		}
+		if c.progress != nil {
+			c.progress.state = hs
 		}
 		try hs.handshake(a)
 		return
 	}
 
-	hs := serverHandshakeState{
+	hs := new(serverHandshakeState, a)
+	*hs = serverHandshakeState{
 		c:           c,
 		clientHello: clientHello,
+	}
+	if c.progress != nil {
+		c.progress.state = hs
 	}
 	try hs.handshake(a)
 }
@@ -59,13 +76,19 @@ func (c *Conn) serverHandshake(a mem.Allocator) cant {
 func (hs *serverHandshakeState) handshake(a mem.Allocator) cant {
 	c := hs.c
 
-	try hs.processClientHello(a)
+	if !hs.initialized {
+		try hs.processClientHello(a)
 
-	// For an overview of TLS handshaking, see RFC 5246, Section 7.3.
-	c.buffering = true
-	try hs.pickCipherSuite(a)
-	try hs.doFullHandshake(a)
-	hs.establishKeys(a)
+		// For an overview of TLS handshaking, see RFC 5246, Section 7.3.
+		c.buffering = true
+		try hs.pickCipherSuite(a)
+		hs.initialized = true
+	}
+	if !hs.keyed {
+		try hs.doFullHandshake(a)
+		hs.establishKeys(a)
+		hs.keyed = true
+	}
 	try hs.readFinished(c.clientFinished[:], a)
 	c.clientFinishedIsFirst = true
 	c.buffering = true
@@ -335,127 +358,132 @@ var certificateTypes = []byte{certTypeRSASign, certTypeECDSASign}
 func (hs *serverHandshakeState) doFullHandshake(a mem.Allocator) cant UnexpectedMessage, IllegalParameter, DecryptError {
 	c := hs.c
 
-	if hs.clientHello.ocspStapling && len(hs.cert.OCSPStaple) > 0 {
-		hs.hello.ocspStapling = true
-	}
-
-	if hs.clientHello.serverName != "" {
-		hs.hello.serverNameAck = true
-	}
-
-	hs.hello.cipherSuite = hs.suite.id
-
-	hs.finishedHash = newFinishedHash(hs.suite, a)
-	if c.config.ClientAuth == NoClientCert {
-		// No need to keep a full record of the handshake if client
-		// certificates won't be used.
-		hs.finishedHash.discardHandshakeBuffer()
-	}
-	try transcriptMsg(hs.clientHello, &hs.finishedHash, a)
-	try c.writeHandshakeRecord(hs.hello, &hs.finishedHash, a)
-
-	certMsg := new(certificateMsg, a)
-	certMsg.certificates = hs.cert.Certificate
-	// Set localCertificate here, rather than at certificate selection time, so
-	// that it is only populated when a certificate is actually presented to the
-	// peer, and not on resumed connections.
-	c.localCertificate = c.keepList(hs.cert.Certificate)
-	try c.writeHandshakeRecord(certMsg, &hs.finishedHash, a)
-
-	if hs.hello.ocspStapling {
-		certStatus := new(certificateStatusMsg, a)
-		certStatus.response = hs.cert.OCSPStaple
-		try c.writeHandshakeRecord(certStatus, &hs.finishedHash, a)
-	}
-
-	keyAgreement := hs.suite.ka()
-	skx, skxErr := keyAgreement.generateServerKeyExchange(c.config, hs.cert, hs.clientHello, hs.hello, a)
-	if skxErr != nil {
-		_ = c.sendAlert(alertHandshakeFailure)
-		fail skxErr
-	}
-	c.curveID = keyAgreement.curveID
-	c.peerSigAlg = keyAgreement.signatureAlgorithm
-	try c.writeHandshakeRecord(skx, &hs.finishedHash, a)
-
-	var certReq *certificateRequestMsg
-	if c.config.ClientAuth >= RequestClientCert {
-		// Request a client certificate
-		certReq = new(certificateRequestMsg, a)
-		certReq.certificateTypes = certificateTypes
-		certReq.supportedSignatureAlgorithms = supportedSignatureAlgorithms(c.vers, c.vers, a)
-
-		// An empty list of certificateAuthorities signals to
-		// the client that it may send any certificate in response
-		// to our request. When we know the CAs we trust, then
-		// we can send them down, so that the client can choose
-		// an appropriate certificate to give to us.
-		if c.config.ClientCAs != nil {
-			certReq.certificateAuthorities = c.config.ClientCAs.Subjects(a)
+	if !hs.sent {
+		if hs.clientHello.ocspStapling && len(hs.cert.OCSPStaple) > 0 {
+			hs.hello.ocspStapling = true
 		}
-		try c.writeHandshakeRecord(certReq, &hs.finishedHash, a)
+
+		if hs.clientHello.serverName != "" {
+			hs.hello.serverNameAck = true
+		}
+
+		hs.hello.cipherSuite = hs.suite.id
+
+		hs.finishedHash = newFinishedHash(hs.suite, a)
+		if c.config.ClientAuth == NoClientCert {
+			// No need to keep a full record of the handshake if client
+			// certificates won't be used.
+			hs.finishedHash.discardHandshakeBuffer()
+		}
+		try transcriptMsg(hs.clientHello, &hs.finishedHash, a)
+		try c.writeHandshakeRecord(hs.hello, &hs.finishedHash, a)
+
+		certMsg := new(certificateMsg, a)
+		certMsg.certificates = hs.cert.Certificate
+		// Set localCertificate here, rather than at certificate selection time, so
+		// that it is only populated when a certificate is actually presented to the
+		// peer, and not on resumed connections.
+		c.localCertificate = c.keepList(hs.cert.Certificate)
+		try c.writeHandshakeRecord(certMsg, &hs.finishedHash, a)
+
+		if hs.hello.ocspStapling {
+			certStatus := new(certificateStatusMsg, a)
+			certStatus.response = hs.cert.OCSPStaple
+			try c.writeHandshakeRecord(certStatus, &hs.finishedHash, a)
+		}
+
+		hs.agreement = hs.suite.ka()
+		skx, skxErr := hs.agreement.generateServerKeyExchange(c.config, hs.cert, hs.clientHello, hs.hello, a)
+		if skxErr != nil {
+			_ = c.sendAlert(alertHandshakeFailure)
+			fail skxErr
+		}
+		c.curveID = hs.agreement.curveID
+		c.peerSigAlg = hs.agreement.signatureAlgorithm
+		try c.writeHandshakeRecord(skx, &hs.finishedHash, a)
+
+		if c.config.ClientAuth >= RequestClientCert {
+			// Request a client certificate
+			hs.request = new(certificateRequestMsg, a)
+			hs.request.certificateTypes = certificateTypes
+			hs.request.supportedSignatureAlgorithms = supportedSignatureAlgorithms(c.vers, c.vers, a)
+
+			// An empty list of certificateAuthorities signals to
+			// the client that it may send any certificate in response
+			// to our request. When we know the CAs we trust, then
+			// we can send them down, so that the client can choose
+			// an appropriate certificate to give to us.
+			if c.config.ClientCAs != nil {
+				hs.request.certificateAuthorities = c.config.ClientCAs.Subjects(a)
+			}
+			try c.writeHandshakeRecord(hs.request, &hs.finishedHash, a)
+		}
+
+		helloDone := new(serverHelloDoneMsg, a)
+		try c.writeHandshakeRecord(helloDone, &hs.finishedHash, a)
+
+		try c.flush()
+
+		hs.sent = true
 	}
 
-	helloDone := new(serverHelloDoneMsg, a)
-	try c.writeHandshakeRecord(helloDone, &hs.finishedHash, a)
+	if !hs.exchanged {
+		msg := try c.readHandshake(&hs.finishedHash, a)
 
-	try c.flush()
+		// If we requested a client certificate, then the client must send a
+		// certificate message, even if it's empty.
+		if c.config.ClientAuth >= RequestClientCert && !hs.verified {
+			theirs, ok := msg.(*certificateMsg)
+			if !ok {
+				_ = c.sendAlert(alertUnexpectedMessage)
+				fail UnexpectedMessage("tls: received unexpected handshake message", got: messageName(msg), want: "Certificate")
+			}
 
-	var pub crypto.PublicKey // public key for client auth, if any
+			chain := Certificate{Certificate: theirs.certificates}
+			try c.processCertsFromClient(&chain, a)
+			if len(theirs.certificates) != 0 {
+				hs.clientKey = c.peerCertificates[0].PublicKey
+			}
 
-	msg := try c.readHandshake(&hs.finishedHash, a)
+			hs.verified = true
+			msg = try c.readHandshake(&hs.finishedHash, a)
+		}
+		if verify := c.config.VerifyConnection; verify != nil {
+			err := verify(c.connectionStateLocked())
+			if err != nil {
+				_ = c.sendAlert(alertBadCertificate)
+				fail err
+			}
+		}
 
-	// If we requested a client certificate, then the client must send a
-	// certificate message, even if it's empty.
-	if c.config.ClientAuth >= RequestClientCert {
-		theirs, ok := msg.(*certificateMsg)
-		if !ok {
+		// Get client key exchange
+		ckx, isExchange := msg.(*clientKeyExchangeMsg)
+		if !isExchange {
 			_ = c.sendAlert(alertUnexpectedMessage)
-			fail UnexpectedMessage("tls: received unexpected handshake message", got: messageName(msg), want: "Certificate")
+			fail UnexpectedMessage("tls: received unexpected handshake message", got: messageName(msg), want: "ClientKeyExchange")
 		}
 
-		chain := Certificate{Certificate: theirs.certificates}
-		try c.processCertsFromClient(&chain, a)
-		if len(theirs.certificates) != 0 {
-			pub = c.peerCertificates[0].PublicKey
+		preMasterSecret, ckxErr := hs.agreement.processClientKeyExchange(ckx, a)
+		if ckxErr != nil {
+			_ = c.sendAlert(alertIllegalParameter)
+			fail ckxErr
+		}
+		if hs.hello.extendedMasterSecret {
+			c.extMasterSecret = true
+			hs.masterSecret = extMasterFromPreMasterSecret(hs.suite, preMasterSecret,
+				hs.finishedHash.Sum(a), a)
+		} else {
+			hs.masterSecret = masterFromPreMasterSecret(hs.suite, preMasterSecret,
+				hs.clientHello.random, hs.hello.random, a)
+		}
+		logErr := c.config.writeKeyLog(keyLogLabelTLS12, hs.clientHello.random, hs.masterSecret)
+		if logErr != nil {
+			_ = c.sendAlert(alertInternalError)
+			fail logErr
 		}
 
-		msg = try c.readHandshake(&hs.finishedHash, a)
+		hs.exchanged = true
 	}
-	if verify := c.config.VerifyConnection; verify != nil {
-		err := verify(c.connectionStateLocked())
-		if err != nil {
-			_ = c.sendAlert(alertBadCertificate)
-			fail err
-		}
-	}
-
-	// Get client key exchange
-	ckx, isExchange := msg.(*clientKeyExchangeMsg)
-	if !isExchange {
-		_ = c.sendAlert(alertUnexpectedMessage)
-		fail UnexpectedMessage("tls: received unexpected handshake message", got: messageName(msg), want: "ClientKeyExchange")
-	}
-
-	preMasterSecret, ckxErr := keyAgreement.processClientKeyExchange(ckx, a)
-	if ckxErr != nil {
-		_ = c.sendAlert(alertIllegalParameter)
-		fail ckxErr
-	}
-	if hs.hello.extendedMasterSecret {
-		c.extMasterSecret = true
-		hs.masterSecret = extMasterFromPreMasterSecret(hs.suite, preMasterSecret,
-			hs.finishedHash.Sum(a), a)
-	} else {
-		hs.masterSecret = masterFromPreMasterSecret(hs.suite, preMasterSecret,
-			hs.clientHello.random, hs.hello.random, a)
-	}
-	logErr := c.config.writeKeyLog(keyLogLabelTLS12, hs.clientHello.random, hs.masterSecret)
-	if logErr != nil {
-		_ = c.sendAlert(alertInternalError)
-		fail logErr
-	}
-
 	// If we received a client cert in response to our certificate request message,
 	// the client will send us a certificateVerifyMsg immediately after the
 	// clientKeyExchangeMsg. This message is a digest of all preceding
@@ -466,19 +494,19 @@ func (hs *serverHandshakeState) doFullHandshake(a mem.Allocator) cant Unexpected
 		// certificateVerifyMsg is included in the transcript, but not until
 		// after we verify the handshake signature, since the state before
 		// this message was sent is used.
-		msg = try c.readHandshake(nil, a)
+		msg := try c.readHandshake(nil, a)
 		certVerify, ok := msg.(*certificateVerifyMsg)
 		if !ok {
 			_ = c.sendAlert(alertUnexpectedMessage)
 			fail UnexpectedMessage("tls: received unexpected handshake message", got: messageName(msg), want: "CertificateVerify")
 		}
 
-		if !isSupportedSignatureAlgorithm(certVerify.signatureAlgorithm, certReq.supportedSignatureAlgorithms) {
+		if !isSupportedSignatureAlgorithm(certVerify.signatureAlgorithm, hs.request.supportedSignatureAlgorithms) {
 			_ = c.sendAlert(alertIllegalParameter)
 			fail IllegalParameter("tls: client certificate used with invalid signature algorithm", scheme: uint16(certVerify.signatureAlgorithm))
 		}
 		sigType, sigHash := try typeAndHashFromSignatureScheme(certVerify.signatureAlgorithm)
-		verifyErr := verifyHandshakeSignature(sigType, pub, sigHash, hs.finishedHash.buffer[:], certVerify.signature, a)
+		verifyErr := verifyHandshakeSignature(sigType, hs.clientKey, sigHash, hs.finishedHash.buffer[:], certVerify.signature, a)
 		if verifyErr != nil {
 			_ = c.sendAlert(alertDecryptError)
 			fail DecryptError("tls: invalid signature by the client certificate", reason: verifyErr.Message)
@@ -509,7 +537,10 @@ func (hs *serverHandshakeState) establishKeys(a mem.Allocator) {
 func (hs *serverHandshakeState) readFinished(out []byte, a mem.Allocator) cant UnexpectedMessage, HandshakeFailure {
 	c := hs.c
 
-	try c.readChangeCipherSpec()
+	if !hs.changed {
+		try c.readChangeCipherSpec()
+		hs.changed = true
+	}
 
 	// finishedMsg is included in the transcript, but not until after we
 	// check the client version, since the state before this message was

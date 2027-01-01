@@ -1,0 +1,86 @@
+package tls
+
+import (
+	"crypto/ecdh"
+	"io/async"
+	"mem"
+	"net"
+)
+
+// handshakeProgress survives temporary reads. It is owned by a single
+// worker during a flight and by the loop between flights. Nothing in the
+// arena is borrowed after handshake completion.
+type handshakeProgress struct {
+	arena *mem.Arena
+	hello *clientHelloMsg
+	key   ecdh.PrivateKey
+	state handshakeState
+}
+
+type handshakeState interface {
+	handshake(a mem.Allocator) cant
+}
+
+// AsyncClient takes ownership of an idle connected stream on success.
+// Submit Handshake and check it before doing application I/O. Keep the
+// pool, configuration and thread-safe allocator alive through close.
+//
+// vet:result 1 own
+func AsyncClient(l *async.Loop, h async.Handle, cfg *Config, p *async.Pool, a mem.Allocator = context.allocator) *AsyncConn cant {
+	return try asyncEndpoint(l, h, cfg, p, true, a)
+}
+
+// AsyncServer is the server counterpart of AsyncClient. Only active
+// handshake work occupies a worker. Peer waits belong to the loop.
+//
+// vet:result 1 own
+func AsyncServer(l *async.Loop, h async.Handle, cfg *Config, p *async.Pool, a mem.Allocator = context.allocator) *AsyncConn cant {
+	return try asyncEndpoint(l, h, cfg, p, false, a)
+}
+
+func asyncEndpoint(l *async.Loop, h async.Handle, cfg *Config, p *async.Pool, client bool, a mem.Allocator) *AsyncConn cant InvalidConfig, NoMemory {
+	if cfg == nil || p == nil || l == nil {
+		fail InvalidConfig("tls: loop, pool and configuration required")
+	}
+	local := try l.LocalAddr(h)
+	remote := try l.RemoteAddr(h)
+	s, ok := new(AsyncConn, a)
+	if !ok {
+		fail NoMemory("tls: no memory for async stream")
+	}
+	s.loop, s.h, s.pool = l, h, p
+	s.wire.local, s.wire.remote = net.TCPAddrFromAddrPort(local), net.TCPAddrFromAddrPort(remote)
+	if client {
+		s.conn = Client(&s.wire, cfg, a)
+	} else {
+		s.conn = Server(&s.wire, cfg, a)
+	}
+	return s
+}
+
+func (op *recordOp) handshake() {
+	s := op.s
+	c := s.conn
+	if c.isHandshakeComplete.Load() {
+		op.done = true
+		return
+	}
+	// A silent server-side peer needs only a pending receive. Defer
+	// allocating handshake state and reserving a worker until input arrives.
+	if c.progress == nil && !c.isClient && c.rawInput.unread() == 0 && !s.wire.eof {
+		c.rawInput.makeRoom(recordHeaderLen+minRead, c.alloc)
+		op.needInput = true
+	}
+	if op.needInput {
+		op.needInput = false
+		r := &c.rawInput
+		op.child, op.err = s.loop.Read(s.h, r.b[len(r.b):cap(r.b)])
+		return
+	}
+	if c.progress == nil {
+		arena := mem.NewArena(0, c.alloc)
+		c.progress = new(handshakeProgress, arena.Allocator())
+		c.progress.arena = arena
+	}
+	op.child, op.err = s.pool.Submit(s.loop, c.Handshake, cap(c.rawInput.b)+len(c.sendBuf))
+}

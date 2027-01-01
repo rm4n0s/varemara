@@ -270,3 +270,27 @@ operations after shutdown. Check active operations before Close. Check
 Close before Free, or drain the owning loop first. Session buffers and
 the two staging buffers belong to the connection. Each application
 write stages at most one plaintext batch of 16 KiB plus record overhead.
+
+## Asynchronous handshakes
+
+AsyncClient and AsyncServer take a loop, its connected TCP handle, a
+configuration and a bounded pool. Keep the configuration and pool alive.
+Submit Handshake and call Check before submitting application data.
+HandshakeRequired rejects an early read or write. InvalidConfig reports
+a missing loop, pool or configuration. NoMemory rejects an adapter that
+could not be allocated. A failed handshake permits only close and cleanup.
+
+A silent server-side peer starts with a receive. At each input boundary
+the worker returns the handshake state to the owner. The owner submits
+the pending send or receive. Only the next active flight needs a new job.
+The handshake arena survives these changes of worker. The original
+protocol functions retain the transcript, message order, signature checks,
+certificate policy, verification callbacks and ALPN. Timeouts use the
+same submission token across all waits. A callback that ignores a stop
+request must still return before the result is available. The final loop
+drain joins private jobs before freeing protocol state.
+
+Reserve ordinary slots for each handshake and its next child. Pool byte
+accounting includes the borrowed receive buffer and buffered output at
+dispatch. The handshake arena, session state and application allocations
+inside callbacks are separate from that loan.

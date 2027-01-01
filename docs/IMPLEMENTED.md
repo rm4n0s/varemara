@@ -9209,3 +9209,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** The initial package run reported three uncovered routes. After adding assertions all 185 native TLS tests passed. The quick plan passed all 17 checks with five reused and no omissions. The focused C thread sanitizer exercised the record, fragment and cancellation fixtures. Both package portchecks passed.
 - **Proof:** None required.
 - **Deviations and follow-ups:** This step covers the record layer of established sessions. New handshakes and callback work follow in 78.2. Question 2559 records private child operations. Full qualification deferred through M87.
+
+## 78.2 Resume handshakes and verification
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-78.2-async-handshakes
+- **Summary:** AsyncClient and AsyncServer hand active protocol flights to the bounded pool and return to the loop for transport waits. The existing TLS state machines remember completed transitions and keep the handshake arena until retirement. The loop joins private worker users before releasing provider storage.
+- **Main files:** std/crypto/tls/{async,async_handshake,async_handshake_test,conn,handshake_*}.vare, std/io/async/{loop,pool}.vare, embed list, package notes, inventory and ledger.
+- **Tests:** Both versions, ALPN, mutual authentication, hello retry, name and trust errors, missing client certificate, version mismatch, rejected and blocked callbacks, cancellation and another complete exchange with a silent peer. No new ported cases.
+- **Checks:** All 17 quick checks passed. Eight focused async tests passed under the C thread sanitizer. The first synchronous run caught premature block-scoped arena cleanup. TestHandshakeClientX25519 and the package suite passed after restoring function-scope cleanup. A local OpenSSL server with the pinned test certificate returned HTTP 200 over verified TLS 1.2 and 1.3 with ALPN http/1.1. Portchecks for io/async, crypto/tls and crypto/x509 were clean.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Other hosts and full qualification deferred through M87.

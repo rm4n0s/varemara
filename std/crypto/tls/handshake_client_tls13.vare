@@ -21,10 +21,12 @@ import (
 // A clientHandshakeStateTLS13 is what a handshake of a client with TLS 1.3 has.
 // All of it is memory of the handshake.
 type clientHandshakeStateTLS13 struct {
-	c            *Conn
-	serverHello  *serverHelloMsg
-	hello        *clientHelloMsg
-	keyShareKeys ecdh.PrivateKey
+	// Input boundaries. Retries after partial reads must not repeat output.
+	retrySent, keysReady, parametersRead, verified, signed bool
+	c                                                      *Conn
+	serverHello                                            *serverHelloMsg
+	hello                                                  *clientHelloMsg
+	keyShareKeys                                           ecdh.PrivateKey
 
 	certReq       *certificateRequestMsgTLS13
 	sentDummyCCS  bool
@@ -39,31 +41,42 @@ type clientHandshakeStateTLS13 struct {
 func (hs *clientHandshakeStateTLS13) handshake(a mem.Allocator) cant InternalError {
 	c := hs.c
 
-	// Consistency check on the presence of a keyShare and its parameters.
-	if len(hs.hello.keyShares) == 0 {
-		_ = c.sendAlert(alertInternalError)
-		fail InternalError("tls: internal error: TLS 1.3 without a key share")
-	}
+	if !hs.keysReady {
+		if hs.transcript == nil {
+			// Consistency check on the presence of a keyShare and its parameters.
+			if len(hs.hello.keyShares) == 0 {
+				_ = c.sendAlert(alertInternalError)
+				fail InternalError("tls: internal error: TLS 1.3 without a key share")
+			}
 
-	try hs.checkServerHelloOrHRR()
+			try hs.checkServerHelloOrHRR()
 
-	hs.transcript = hs.suite.hash.New(a)
+			hs.transcript = hs.suite.hash.New(a)
 
-	try transcriptMsg(hs.hello, hs.transcript, a)
+			try transcriptMsg(hs.hello, hs.transcript, a)
 
-	if view(hs.serverHello.random) == view(helloRetryRequestRandom) {
+		}
+		if view(hs.serverHello.random) == view(helloRetryRequestRandom) {
+			try hs.sendDummyChangeCipherSpec()
+			try hs.processHelloRetryRequest(a)
+		}
+
+		try transcriptMsg(hs.serverHello, hs.transcript, a)
+
+		c.buffering = true
+		try hs.processServerHello()
 		try hs.sendDummyChangeCipherSpec()
-		try hs.processHelloRetryRequest(a)
+		try hs.establishHandshakeKeys(a)
+		hs.keysReady = true
 	}
-
-	try transcriptMsg(hs.serverHello, hs.transcript, a)
-
-	c.buffering = true
-	try hs.processServerHello()
-	try hs.sendDummyChangeCipherSpec()
-	try hs.establishHandshakeKeys(a)
-	try hs.readServerParameters(a)
-	try hs.readServerCertificate(a)
+	if !hs.parametersRead {
+		try hs.readServerParameters(a)
+		hs.parametersRead = true
+	}
+	if !hs.signed {
+		try hs.readServerCertificate(a)
+		hs.signed = true
+	}
 	try hs.readServerFinished(a)
 	try hs.sendClientCertificate(a)
 	try hs.sendClientFinished(a)
@@ -142,66 +155,69 @@ func (hs *clientHandshakeStateTLS13) sendDummyChangeCipherSpec() cant {
 func (hs *clientHandshakeStateTLS13) processHelloRetryRequest(a mem.Allocator) cant IllegalParameter, DecodeError, UnexpectedMessage {
 	c := hs.c
 
-	// The first ClientHello gets double-hashed into the transcript upon a
-	// HelloRetryRequest. (The idea is that the server might offload transcript
-	// storage to the client in the cookie.) See RFC 8446, Section 4.4.1.
-	chHash := hs.transcript.Sum(make([dynamic]byte, a))
-	hs.transcript.Reset()
-	header := [4]byte{typeMessageHash, 0, 0, uint8(len(chHash))}
-	_ = try hs.transcript.Write(header[:])
-	_ = try hs.transcript.Write(chHash[:])
-	try transcriptMsg(hs.serverHello, hs.transcript, a)
+	if !hs.retrySent {
+		// The first ClientHello gets double-hashed into the transcript upon a
+		// HelloRetryRequest. (The idea is that the server might offload transcript
+		// storage to the client in the cookie.) See RFC 8446, Section 4.4.1.
+		chHash := hs.transcript.Sum(make([dynamic]byte, a))
+		hs.transcript.Reset()
+		header := [4]byte{typeMessageHash, 0, 0, uint8(len(chHash))}
+		_ = try hs.transcript.Write(header[:])
+		_ = try hs.transcript.Write(chHash[:])
+		try transcriptMsg(hs.serverHello, hs.transcript, a)
 
-	hello := hs.hello
+		hello := hs.hello
 
-	// The only HelloRetryRequest extensions we support are key_share and
-	// cookie, and clients must abort the handshake if the HRR would not result
-	// in any change in the ClientHello.
-	if hs.serverHello.selectedGroup == 0 && len(hs.serverHello.cookie) == 0 {
-		_ = c.sendAlert(alertIllegalParameter)
-		fail IllegalParameter("tls: server sent an unnecessary HelloRetryRequest message")
-	}
-
-	if len(hs.serverHello.cookie) != 0 {
-		hello.cookie = hs.serverHello.cookie
-	}
-
-	if hs.serverHello.serverShare.group != 0 {
-		_ = c.sendAlert(alertDecodeError)
-		fail DecodeError("tls: received malformed key_share extension")
-	}
-
-	// If the server sent a key_share extension selecting a group, ensure it's
-	// a group we advertised but did not send a key share for, and send a key
-	// share for it this time.
-	if curveID := hs.serverHello.selectedGroup; curveID != 0 {
-		if !slices.Contains(hello.supportedCurves, curveID) {
+		// The only HelloRetryRequest extensions we support are key_share and
+		// cookie, and clients must abort the handshake if the HRR would not result
+		// in any change in the ClientHello.
+		if hs.serverHello.selectedGroup == 0 && len(hs.serverHello.cookie) == 0 {
 			_ = c.sendAlert(alertIllegalParameter)
-			fail IllegalParameter("tls: server selected unsupported group", group: uint16(curveID))
+			fail IllegalParameter("tls: server sent an unnecessary HelloRetryRequest message")
 		}
-		for _, ks := range hs.hello.keyShares {
-			if ks.group == curveID {
+
+		if len(hs.serverHello.cookie) != 0 {
+			hello.cookie = hs.serverHello.cookie
+		}
+
+		if hs.serverHello.serverShare.group != 0 {
+			_ = c.sendAlert(alertDecodeError)
+			fail DecodeError("tls: received malformed key_share extension")
+		}
+
+		// If the server sent a key_share extension selecting a group, ensure it's
+		// a group we advertised but did not send a key share for, and send a key
+		// share for it this time.
+		if curveID := hs.serverHello.selectedGroup; curveID != 0 {
+			if !slices.Contains(hello.supportedCurves, curveID) {
 				_ = c.sendAlert(alertIllegalParameter)
-				fail IllegalParameter("tls: server sent an unnecessary HelloRetryRequest key_share", group: uint16(curveID))
+				fail IllegalParameter("tls: server selected unsupported group", group: uint16(curveID))
 			}
+			for _, ks := range hs.hello.keyShares {
+				if ks.group == curveID {
+					_ = c.sendAlert(alertIllegalParameter)
+					fail IllegalParameter("tls: server sent an unnecessary HelloRetryRequest key_share", group: uint16(curveID))
+				}
+			}
+			ke, keErr := keyExchangeForCurveID(curveID)
+			if keErr != nil {
+				_ = c.sendAlert(alertInternalError)
+				fail keErr
+			}
+			key, share, shareErr := ke.keyShares(c.config.rand(), a)
+			if shareErr != nil {
+				_ = c.sendAlert(alertInternalError)
+				fail shareErr
+			}
+			hs.keyShareKeys = key
+			hello.keyShares = make([]keyShare, 1, a)
+			hello.keyShares[0] = share
 		}
-		ke, keErr := keyExchangeForCurveID(curveID)
-		if keErr != nil {
-			_ = c.sendAlert(alertInternalError)
-			fail keErr
-		}
-		key, share, shareErr := ke.keyShares(c.config.rand(), a)
-		if shareErr != nil {
-			_ = c.sendAlert(alertInternalError)
-			fail shareErr
-		}
-		hs.keyShareKeys = key
-		hello.keyShares = make([]keyShare, 1, a)
-		hello.keyShares[0] = share
+
+		try c.writeHandshakeRecord(hs.hello, hs.transcript, a)
+
+		hs.retrySent = true
 	}
-
-	try c.writeHandshakeRecord(hs.hello, hs.transcript, a)
-
 	// serverHelloMsg is not included in the transcript
 	msg := try c.readHandshake(nil, a)
 
@@ -325,34 +341,37 @@ func (hs *clientHandshakeStateTLS13) readServerParameters(a mem.Allocator) cant 
 func (hs *clientHandshakeStateTLS13) readServerCertificate(a mem.Allocator) cant UnexpectedMessage, DecodeError, IllegalParameter, DecryptError {
 	c := hs.c
 
-	msg := try c.readHandshake(hs.transcript, a)
+	if !hs.verified {
+		msg := try c.readHandshake(hs.transcript, a)
 
-	certReq, isRequest := msg.(*certificateRequestMsgTLS13)
-	if isRequest {
-		hs.certReq = certReq
+		certReq, isRequest := msg.(*certificateRequestMsgTLS13)
+		if isRequest && hs.certReq == nil {
+			hs.certReq = certReq
 
-		msg = try c.readHandshake(hs.transcript, a)
+			msg = try c.readHandshake(hs.transcript, a)
+		}
+
+		certMsg, ok := msg.(*certificateMsgTLS13)
+		if !ok {
+			_ = c.sendAlert(alertUnexpectedMessage)
+			fail UnexpectedMessage("tls: received unexpected handshake message", got: messageName(msg), want: "Certificate")
+		}
+		if len(certMsg.certificate.Certificate) == 0 {
+			_ = c.sendAlert(alertDecodeError)
+			fail DecodeError("tls: received empty certificates message")
+		}
+
+		c.scts = c.keepList(certMsg.certificate.SignedCertificateTimestamps)
+		c.ocspResponse = c.keepBytes(certMsg.certificate.OCSPStaple)
+
+		try c.verifyServerCertificate(certMsg.certificate.Certificate, a)
+
+		hs.verified = true
 	}
-
-	certMsg, ok := msg.(*certificateMsgTLS13)
-	if !ok {
-		_ = c.sendAlert(alertUnexpectedMessage)
-		fail UnexpectedMessage("tls: received unexpected handshake message", got: messageName(msg), want: "Certificate")
-	}
-	if len(certMsg.certificate.Certificate) == 0 {
-		_ = c.sendAlert(alertDecodeError)
-		fail DecodeError("tls: received empty certificates message")
-	}
-
-	c.scts = c.keepList(certMsg.certificate.SignedCertificateTimestamps)
-	c.ocspResponse = c.keepBytes(certMsg.certificate.OCSPStaple)
-
-	try c.verifyServerCertificate(certMsg.certificate.Certificate, a)
-
 	// certificateVerifyMsg is included in the transcript, but not until
 	// after we verify the handshake signature, since the state before
 	// this message was sent is used.
-	msg = try c.readHandshake(nil, a)
+	msg := try c.readHandshake(nil, a)
 
 	certVerify, isVerify := msg.(*certificateVerifyMsg)
 	if !isVerify {

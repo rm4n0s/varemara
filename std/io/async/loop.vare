@@ -214,6 +214,13 @@ func (l *Loop) Free() {
 	for op := l.pending; op != nil; op = op.follow {
 		l.interrupt(op, netfd.Stopped)
 	}
+	// A provider may own storage borrowed by a private worker. Join
+	// physical users before releasing either end, regardless of slot order.
+	for op := l.pending; op != nil; op = op.follow {
+		if j, ok := op.provider.(*job); ok {
+			j.join()
+		}
+	}
 	if l.driver != nil {
 		l.drain()
 	}

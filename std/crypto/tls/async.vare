@@ -9,6 +9,8 @@ import (
 // AsyncConn owns one stream and its TLS state. Use it on the loop owner
 // only. A read and a write may be outstanding together.
 type AsyncConn struct {
+	pool           *async.Pool
+	established    bool
 	loop           *async.Loop
 	h              async.Handle
 	conn           *Conn
@@ -40,6 +42,7 @@ func Adopt(l *async.Loop, c *Conn) *AsyncConn cant NotReady, NoMemory {
 		free(s, c.alloc)
 		fail err
 	}
+	s.established = true
 	tcp.Free()
 	s.loop, s.h, s.conn = l, h, c
 	c.conn = &s.wire
@@ -48,6 +51,9 @@ func Adopt(l *async.Loop, c *Conn) *AsyncConn cant NotReady, NoMemory {
 
 // ConnectionState borrows the same negotiated state as Conn.ConnectionState.
 func (s *AsyncConn) ConnectionState() ConnectionState {
+	if !s.established {
+		return ConnectionState{}
+	}
 	return s.conn.ConnectionState()
 }
 
@@ -87,7 +93,10 @@ func (s *AsyncConn) checkOpen() cant Closed {
 	}
 }
 
-func (s *AsyncConn) submit(kind async.Kind, b []byte) async.ID cant Busy {
+func (s *AsyncConn) submit(kind async.Kind, b []byte) async.ID cant Busy, HandshakeRequired {
+	if !s.established && (kind == async.ReadDone || kind == async.WriteDone) {
+		fail HandshakeRequired("tls: check handshake before application data")
+	}
 	if s.closed || s.broken && kind != async.CloseDone {
 		try s.checkOpen()
 	}
@@ -141,6 +150,7 @@ func (w *asyncWire) Write(p []byte) int cant {
 }
 
 type recordOp struct {
+	needInput              bool
 	s                      *AsyncConn
 	kind                   async.Kind
 	child                  async.ID
@@ -159,6 +169,15 @@ func (op *recordOp) Stop() {
 }
 
 func (op *recordOp) Release(keep bool) {
+	if op.kind == async.ConnectDone {
+		c := op.s.conn
+		op.s.established = keep && c.isHandshakeComplete.Load()
+		op.s.broken = !op.s.established
+		if p := c.progress; p != nil {
+			c.progress = nil
+			p.arena.Destroy()
+		}
+	}
 	free(op.out)
 	op.err = nil
 	*op = recordOp{}
@@ -175,6 +194,12 @@ func (op *recordOp) retire() bool {
 	op.child = async.ID{}
 	err := c.Check()
 	switch c.Kind {
+	case async.ProviderDone:
+		if err != nil && err.Tag == asyncWire.Read.NeedInput {
+			op.needInput = true
+			return true
+		}
+		op.done = true
 	case async.ReadDone:
 		r := &s.conn.rawInput
 		r.b = r.b[:len(r.b)+c.N]
@@ -254,8 +279,7 @@ func (op *recordOp) step() {
 	}
 	switch op.kind {
 	case async.ConnectDone:
-		op.err = c.Handshake()
-		op.done = true
+		op.handshake()
 	case async.ReadDone:
 		n, err := c.Read(op.data)
 		if err != nil && err.Tag == asyncWire.Read.NeedInput {

@@ -1,0 +1,296 @@
+//vare:build !wasm32
+package tls
+
+import (
+	"cancel"
+	"io/async"
+	"mem"
+	"net"
+	"sync"
+	"testing"
+	"time"
+)
+
+func moveTCP(t *testing.T, l *async.Loop, raw net.Conn) async.Handle {
+	defer raw.Free()
+	tcp := raw.(*net.TCPConn)
+	h, err := l.Adopt(tcp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+func asyncPair(t *testing.T, l *async.Loop, p *async.Pool, cc, sc *Config) (*AsyncConn, *AsyncConn) {
+	a, b := loopbackConns(t)
+	client, err := AsyncClient(l, moveTCP(t, l, a), cc, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := AsyncServer(l, moveTCP(t, l, b), sc, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client, server
+}
+
+func beginHandshake(t *testing.T, s *AsyncConn) async.ID {
+	id, err := s.Handshake()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func runHandshakes(t *testing.T, l *async.Loop, c, s *AsyncConn) (error, error) {
+	client, server := beginHandshake(t, c), beginHandshake(t, s)
+	var a, b error
+	var batch [2]async.Completion
+	for client != (async.ID{}) || server != (async.ID{}) {
+		n, err := l.Wait(batch[:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < n; i++ {
+			switch batch[i].ID {
+			case client:
+				a = batch[i].Check()
+				client = async.ID{}
+			case server:
+				b = batch[i].Check()
+				server = async.ID{}
+			default:
+				t.Fatal("foreign result")
+			}
+		}
+	}
+	return a, b
+}
+
+// covers: VR-3554
+func TestAsyncHandshake(t *testing.T) {
+	for _, v := range []uint16{VersionTLS12, VersionTLS13} {
+		verifyPair(t, v, false)
+		verifyPair(t, v, true)
+	}
+}
+
+func verifyPair(t *testing.T, v uint16, auth bool) {
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	cc, sc := testConfigClient(arena.Allocator()), testConfigServer(arena.Allocator())
+	cc.MinVersion, cc.MaxVersion = v, v
+	cc.NextProtos, sc.NextProtos = protocolOne, protocolOne
+	if auth {
+		sc.ClientAuth = RequireAndVerifyClientCert
+		if v == VersionTLS13 {
+			sc.CurvePreferences = onlyP384
+		}
+	}
+	src := cancel.WithTimeout(10 * time.Second)
+	defer src.Free()
+	context.cancel = src.Token()
+	p, err := async.NewPool(async.PoolConfig{Workers: 1, Queue: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Free()
+	l, err := async.New(async.Config{MaxConnections: 2, MaxOperations: 12})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, s := asyncPair(t, l, p, cc, sc)
+	defer c.Free()
+	defer s.Free()
+	defer l.Free()
+	if a, b := runHandshakes(t, l, c, s); a != nil || b != nil {
+		t.Fatalf("version %d auth %v: %v / %v", v, auth, a, b)
+	}
+	client, server := c.ConnectionState(), s.ConnectionState()
+	if !client.HandshakeComplete || !server.HandshakeComplete || client.Version != v || server.Version != v ||
+		client.NegotiatedProtocol != protocolOne[0] || server.NegotiatedProtocol != protocolOne[0] ||
+		len(client.VerifiedChains) == 0 || auth && len(server.VerifiedChains) == 0 || client.HelloRetryRequest != (auth && v == VersionTLS13) {
+		t.Fatal("session state")
+	}
+}
+
+// covers: VR-3554
+func TestAsyncEndpoint(t *testing.T) {
+	l, err := async.New(async.Config{MaxConnections: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Free()
+	p, err := async.NewPool(async.PoolConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Free()
+	a, b := loopbackConns(t)
+	defer b.Free()
+	h := moveTCP(t, l, a)
+	if _, err := AsyncServer(l, h, nil, p); err == nil || !err.HasRoute(AsyncServer->asyncEndpoint.InvalidConfig) {
+		t.Fatal("missing configuration")
+	}
+	f := mem.NewFailing(0, context.allocator)
+	var conf Config
+	if _, err := AsyncClient(l, h, &conf, p, &f); err == nil || !err.HasRoute(AsyncClient->asyncEndpoint.NoMemory) {
+		t.Fatal("allocation failure")
+	}
+	s, err := AsyncServer(l, h, &conf, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Free()
+	if _, err := s.Write(nil); err == nil || !err.HasRoute(AsyncConn.Write->AsyncConn.submit.HandshakeRequired) {
+		t.Fatal("application data before verification")
+	}
+	id := beginHandshake(t, s)
+	timer, err := l.After(time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var batch [1]async.Completion
+	for {
+		n, err := l.Wait(batch[:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n == 1 {
+			if err := batch[0].Check(); err != nil || batch[0].ID != timer {
+				t.Fatal("silent peer")
+			}
+			break
+		}
+	}
+	if !l.Cancel(id) {
+		t.Fatal("handshake no longer live")
+	}
+	if _, err := collectAsync(l, id); err == nil || !err.HasRoute(AsyncConn.submit->Loop.Submit->operation.report.Cancelled) {
+		t.Fatalf("silent peer cancellation: %v", err)
+	}
+}
+
+// covers: VR-3554
+func TestAsyncVerification(t *testing.T) {
+	for _, name := range []string{"name", "roots", "client", "version", "callback"} {
+		checkFailure(t, name)
+	}
+}
+
+func checkFailure(t *testing.T, name string) {
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	a := arena.Allocator()
+	cc, sc := testConfigClient(a), testConfigServer(a)
+	switch name {
+	case "name":
+		cc.ServerName = "other.example"
+	case "roots":
+		cc.RootCAs = sc.ClientCAs
+	case "client":
+		cc.Certificates = nil
+		sc.ClientAuth = RequireAndVerifyClientCert
+	case "version":
+		cc.MaxVersion = VersionTLS12
+		sc.MinVersion = VersionTLS13
+	case "callback":
+		sc.GetCertificate = refuseCertificate
+	}
+	src := cancel.WithTimeout(6 * time.Second)
+	defer src.Free()
+	context.cancel = src.Token()
+	p, err := async.NewPool(async.PoolConfig{Queue: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Free()
+	l, err := async.New(async.Config{MaxConnections: 2, MaxOperations: 12})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, s := asyncPair(t, l, p, cc, sc)
+	defer c.Free()
+	defer s.Free()
+	defer l.Free()
+	client, server := runHandshakes(t, l, c, s)
+	matched := false
+	switch name {
+	case "name":
+		matched = client != nil && client.HasRoute(Conn.verifyServerCertificate->Certificate.Verify->Certificate.VerifyHostname.HostnameMismatch)
+	case "roots":
+		matched = client != nil && client.HasRoute(Conn.verifyServerCertificate->Certificate.Verify->Certificate.buildChains.UnknownAuthority)
+	case "client":
+		matched = server != nil && server.HasRoute(serverHandshakeStateTLS13.readClientCertificate->Conn.processCertsFromClient.CertificateRequired)
+	case "version":
+		matched = server != nil && server.HasRoute(Conn.serverHandshake->Conn.readClientHello.ProtocolVersion)
+	case "callback":
+		matched = server != nil && server.HasRoute(Config.getCertificate->refuseCertificate.Refused)
+	}
+	if !matched || s.ConnectionState().HandshakeComplete {
+		t.Fatalf("unexpected result for %s: %v / %v", name, client, server)
+	}
+}
+
+// covers: VR-3554
+func TestAsyncBlockedCertificate(t *testing.T) {
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	a := arena.Allocator()
+	cc, sc := testConfigClient(a), testConfigServer(a)
+	src := cancel.WithTimeout(10 * time.Second)
+	defer src.Free()
+	context.cancel = src.Token()
+	p, err := async.NewPool(async.PoolConfig{Workers: 2, Queue: 6})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Free()
+	l, err := async.New(async.Config{MaxConnections: 6, MaxOperations: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	entered, release := sync.NewChan[int](1), sync.NewChan[int](1)
+	defer entered.Free()
+	defer release.Free()
+	slow := testConfigServer(a)
+	slow.GetCertificate = func(info *ClientHelloInfo) *Certificate cant {
+		entered.Send(1)
+		l.Wake()
+		_, _ = release.Recv()
+		return &slow.Certificates[0]
+	}
+	quiet, idle := asyncPair(t, l, p, cc, sc)
+	defer quiet.Free()
+	defer idle.Free()
+	c1, s1 := asyncPair(t, l, p, cc, slow)
+	defer c1.Free()
+	defer s1.Free()
+	c2, s2 := asyncPair(t, l, p, cc, sc)
+	defer c2.Free()
+	defer s2.Free()
+	defer l.Free()
+	defer func() { release.Send(1) }()
+	_ = beginHandshake(t, idle)
+	_ = beginHandshake(t, c1)
+	blocked := beginHandshake(t, s1)
+	var batch [1]async.Completion
+	for entered.Len() == 0 {
+		if n, err := l.Wait(batch[:]); err != nil || n != 0 {
+			t.Fatalf("waiting for callback: %v", err)
+		}
+	}
+	if ca, sa := runHandshakes(t, l, c2, s2); ca != nil || sa != nil || !s2.ConnectionState().HandshakeComplete {
+		t.Fatalf("other connection stalled: %v/%v", ca, sa)
+	}
+	if !l.Cancel(blocked) {
+		t.Fatal("blocked callback disappeared")
+	}
+	if n, err := l.Poll(batch[:]); n != 0 || err != nil {
+		t.Fatal("callback storage released before return")
+	}
+	release.Send(1)
+	if _, err := collectAsync(l, blocked); err == nil || !err.HasRoute(AsyncConn.submit->Loop.Submit->operation.report.Cancelled) {
+		t.Fatalf("cancel callback: %v", err)
+	}
+}

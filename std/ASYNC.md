@@ -85,3 +85,12 @@ For an idle, negotiated TCP session use `tls.Adopt(loop, conn)`.
 The adapter takes ownership on success. Its Read, Write and Close
 return IDs. Keep both the session and its submitted storage alive
 through Check. See [TLS records](crypto/tls/PORT.md#asynchronous-records).
+
+## New TLS streams
+
+Use `tls.AsyncClient(loop, handle, config, pool)` or
+`tls.AsyncServer(loop, handle, config, pool)` with an idle connected
+handle. Submit Handshake and check the returned ID. Do not start
+application traffic if Check fails. The handshake uses workers for
+protocol processing, certificate verification and callbacks. Network
+waits stay on the loop. See [handshake lifetime](crypto/tls/PORT.md#asynchronous-handshakes).

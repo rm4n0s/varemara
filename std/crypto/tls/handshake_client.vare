@@ -31,12 +31,19 @@ var (
 // A clientHandshakeState is what a handshake of a client with TLS 1.2 has. All of
 // it is memory of the handshake.
 type clientHandshakeState struct {
-	c            *Conn
-	serverHello  *serverHelloMsg
-	hello        *clientHelloMsg
-	suite        *cipherSuite
-	finishedHash finishedHash
-	masterSecret []byte
+	// State at the input boundaries of the server flight.
+	initialized, sent, changed      bool
+	statusRead, verified, exchanged bool
+	peer                            *certificateMsg
+	request                         *certificateRequestMsg
+	chain                           *Certificate
+	agreement                       ecdheKeyAgreement
+	c                               *Conn
+	serverHello                     *serverHelloMsg
+	hello                           *clientHelloMsg
+	suite                           *cipherSuite
+	finishedHash                    finishedHash
+	masterSecret                    []byte
 }
 
 // makeClientHello returns the ClientHello of the Config, and the private key of
@@ -135,11 +142,24 @@ func (c *Conn) makeClientHello(a mem.Allocator) (*clientHelloMsg, ecdh.PrivateKe
 // clientHandshake is the handshake of a client, the handshakeFn of [Client]. Its
 // messages are memory of a.
 func (c *Conn) clientHandshake(a mem.Allocator) cant UnexpectedMessage, IllegalParameter {
-	hello, keyShareKeys := try c.makeClientHello(a)
+	if c.progress != nil && c.progress.state != nil {
+		try c.progress.state.handshake(a)
+		return
+	}
+	var hello *clientHelloMsg
+	var keyShareKeys ecdh.PrivateKey
+	if c.progress != nil && c.progress.hello != nil {
+		hello, keyShareKeys = c.progress.hello, c.progress.key
+	} else {
+		hello, keyShareKeys = try c.makeClientHello(a)
 
-	c.serverName = strings.Clone(hello.serverName, c.alloc)
+		c.serverName = strings.Clone(hello.serverName, c.alloc)
 
-	try c.writeHandshakeRecord(hello, nil, a)
+		try c.writeHandshakeRecord(hello, nil, a)
+		if c.progress != nil {
+			c.progress.hello, c.progress.key = hello, keyShareKeys
+		}
+	}
 
 	// serverHelloMsg is not included in the transcript
 	msg := try c.readHandshake(nil, a)
@@ -166,20 +186,28 @@ func (c *Conn) clientHandshake(a mem.Allocator) cant UnexpectedMessage, IllegalP
 	}
 
 	if c.vers == VersionTLS13 {
-		hs := clientHandshakeStateTLS13{
+		hs := new(clientHandshakeStateTLS13, a)
+		*hs = clientHandshakeStateTLS13{
 			c:            c,
 			serverHello:  serverHello,
 			hello:        hello,
 			keyShareKeys: keyShareKeys,
 		}
+		if c.progress != nil {
+			c.progress.state = hs
+		}
 		try hs.handshake(a)
 		return
 	}
 
-	hs := clientHandshakeState{
+	hs := new(clientHandshakeState, a)
+	*hs = clientHandshakeState{
 		c:           c,
 		serverHello: serverHello,
 		hello:       hello,
+	}
+	if c.progress != nil {
+		c.progress.state = hs
 	}
 	try hs.handshake(a)
 }
@@ -208,34 +236,40 @@ func (c *Conn) pickTLSVersion(serverHello *serverHelloMsg) cant ProtocolVersion 
 func (hs *clientHandshakeState) handshake(a mem.Allocator) cant IllegalParameter {
 	c := hs.c
 
-	// Since we're now handshaking for TLS 1.2, if the server echoed the
-	// transmitted ID back to us, we know mischief is afoot: the session ID
-	// was random and can't possibly be recognized by the server.
-	if bytes.Equal(hs.hello.sessionId, hs.serverHello.sessionId) {
-		_ = c.sendAlert(alertIllegalParameter)
-		fail IllegalParameter("tls: server echoed TLS 1.3 compatibility session ID in TLS 1.2")
+	if !hs.initialized {
+		// Since we're now handshaking for TLS 1.2, if the server echoed the
+		// transmitted ID back to us, we know mischief is afoot: the session ID
+		// was random and can't possibly be recognized by the server.
+		if bytes.Equal(hs.hello.sessionId, hs.serverHello.sessionId) {
+			_ = c.sendAlert(alertIllegalParameter)
+			fail IllegalParameter("tls: server echoed TLS 1.3 compatibility session ID in TLS 1.2")
+		}
+
+		try hs.processServerHello()
+
+		hs.finishedHash = newFinishedHash(hs.suite, a)
+
+		// If we don't have any certificates configured then we will never send a
+		// CertificateVerify message and thus no signatures are needed.
+		if len(c.config.Certificates) == 0 && c.config.GetClientCertificate == nil {
+			hs.finishedHash.discardHandshakeBuffer()
+		}
+
+		try transcriptMsg(hs.hello, &hs.finishedHash, a)
+		try transcriptMsg(hs.serverHello, &hs.finishedHash, a)
+
+		c.buffering = true
+		hs.initialized = true
 	}
-
-	try hs.processServerHello()
-
-	hs.finishedHash = newFinishedHash(hs.suite, a)
-
-	// If we don't have any certificates configured then we will never send a
-	// CertificateVerify message and thus no signatures are needed.
-	if len(c.config.Certificates) == 0 && c.config.GetClientCertificate == nil {
-		hs.finishedHash.discardHandshakeBuffer()
+	if !hs.sent {
+		try hs.doFullHandshake(a)
+		hs.establishKeys(a)
+		try hs.sendFinished(c.clientFinished[:], a)
+		try c.flush()
+		c.clientFinishedIsFirst = true
+		try hs.readSessionTicket()
+		hs.sent = true
 	}
-
-	try transcriptMsg(hs.hello, &hs.finishedHash, a)
-	try transcriptMsg(hs.serverHello, &hs.finishedHash, a)
-
-	c.buffering = true
-	try hs.doFullHandshake(a)
-	hs.establishKeys(a)
-	try hs.sendFinished(c.clientFinished[:], a)
-	try c.flush()
-	c.clientFinishedIsFirst = true
-	try hs.readSessionTicket()
 	try hs.readFinished(c.serverFinished[:], a)
 
 	c.ekm = ekmFromMasterSecret(hs.suite, hs.masterSecret, hs.hello.random, hs.serverHello.random)
@@ -255,40 +289,49 @@ func (hs *clientHandshakeState) pickCipherSuite() cant HandshakeFailure {
 func (hs *clientHandshakeState) doFullHandshake(a mem.Allocator) cant UnexpectedMessage, InternalError {
 	c := hs.c
 
-	msg := try c.readHandshake(&hs.finishedHash, a)
-	certMsg, ok := msg.(*certificateMsg)
-	if !ok || len(certMsg.certificates) == 0 {
-		_ = c.sendAlert(alertUnexpectedMessage)
-		fail UnexpectedMessage("tls: received unexpected handshake message", got: messageName(msg), want: "Certificate")
-	}
-
-	msg = try c.readHandshake(&hs.finishedHash, a)
-
-	cs, isStatus := msg.(*certificateStatusMsg)
-	if isStatus {
-		// RFC4366 on Certificate Status Request:
-		// The server MAY return a "certificate_status" message.
-
-		if !hs.serverHello.ocspStapling {
-			// If a server returns a "CertificateStatus" message, then the
-			// server MUST have included an extension of type "status_request"
-			// with empty "extension_data" in the extended server hello.
-
+	if hs.peer == nil {
+		msg := try c.readHandshake(&hs.finishedHash, a)
+		certMsg, ok := msg.(*certificateMsg)
+		if !ok || len(certMsg.certificates) == 0 {
 			_ = c.sendAlert(alertUnexpectedMessage)
-			fail UnexpectedMessage("tls: received unexpected CertificateStatus message")
+			fail UnexpectedMessage("tls: received unexpected handshake message", got: messageName(msg), want: "Certificate")
 		}
 
-		c.ocspResponse = c.keepBytes(cs.response)
-
-		msg = try c.readHandshake(&hs.finishedHash, a)
+		hs.peer = certMsg
 	}
+	msg := try c.readHandshake(&hs.finishedHash, a)
 
-	try c.verifyServerCertificate(certMsg.certificates, a)
+	if !hs.verified {
+		cs, isStatus := msg.(*certificateStatusMsg)
+		if isStatus && !hs.statusRead {
+			// RFC4366 on Certificate Status Request:
+			// The server MAY return a "certificate_status" message.
 
-	keyAgreement := hs.suite.ka()
+			if !hs.serverHello.ocspStapling {
+				// If a server returns a "CertificateStatus" message, then the
+				// server MUST have included an extension of type "status_request"
+				// with empty "extension_data" in the extended server hello.
 
+				_ = c.sendAlert(alertUnexpectedMessage)
+				fail UnexpectedMessage("tls: received unexpected CertificateStatus message")
+			}
+
+			c.ocspResponse = c.keepBytes(cs.response)
+			hs.statusRead = true
+
+			msg = try c.readHandshake(&hs.finishedHash, a)
+		}
+
+		try c.verifyServerCertificate(hs.peer.certificates, a)
+
+		hs.agreement = hs.suite.ka()
+
+		hs.verified = true
+	}
+	keyAgreement := &hs.agreement
 	skx, isExchange := msg.(*serverKeyExchangeMsg)
-	if isExchange {
+	if isExchange && !hs.exchanged {
+		hs.exchanged = true
 		err := keyAgreement.processServerKeyExchange(c.config, hs.hello, hs.serverHello, c.peerCertificates[0], skx, a)
 		if err != nil {
 			_ = c.sendAlert(alertIllegalParameter)
@@ -300,20 +343,21 @@ func (hs *clientHandshakeState) doFullHandshake(a mem.Allocator) cant Unexpected
 		msg = try c.readHandshake(&hs.finishedHash, a)
 	}
 
-	var chainToSend *Certificate
 	certReq, certRequested := msg.(*certificateRequestMsg)
-	if certRequested {
+	if certRequested && hs.request == nil {
 		cri := certificateRequestInfoFromMsg(c.vers, certReq, a)
 		chain, err := c.getClientCertificate(&cri, a)
 		if err != nil {
 			_ = c.sendAlert(alertInternalError)
 			fail err
 		}
-		chainToSend = chain
+		hs.chain, hs.request = chain, certReq
 
 		msg = try c.readHandshake(&hs.finishedHash, a)
 	}
 
+	certReq, certRequested = hs.request, hs.request != nil
+	chainToSend := hs.chain
 	if chainToSend != nil {
 		c.localCertificate = c.keepList(chainToSend.Certificate)
 	}
@@ -440,7 +484,10 @@ func (hs *clientHandshakeState) processServerHello() cant IllegalParameter, Inco
 func (hs *clientHandshakeState) readFinished(out []byte, a mem.Allocator) cant UnexpectedMessage, HandshakeFailure {
 	c := hs.c
 
-	try c.readChangeCipherSpec()
+	if !hs.changed {
+		try c.readChangeCipherSpec()
+		hs.changed = true
+	}
 
 	// finishedMsg is included in the transcript, but not until after we
 	// check the client version, since the state before this message was

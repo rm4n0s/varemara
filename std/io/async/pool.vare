@@ -211,13 +211,17 @@ func (j *job) Advance() (int, bool, error) {
 
 // Release waits only in the final drain.
 func (j *job) Release(keep bool) {
+	j.join()
+	j.destroy()
+}
+
+func (j *job) join() {
 	p := j.p
 	p.mu.Lock()
 	for !j.done {
 		p.retired.Wait()
 	}
 	p.mu.Unlock()
-	j.destroy()
 }
 
 func (p *Pool) work() cant {

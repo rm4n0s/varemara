@@ -31,6 +31,7 @@ import (
 // each direction, which grow to the size of the largest record and stay, and what
 // is left of the handshake.
 type Conn struct {
+	progress *handshakeProgress
 	// constant
 	conn        net.Conn
 	isClient    bool
@@ -1397,9 +1398,21 @@ func (c *Conn) Handshake() cant grows Done {
 	c.in.mutex.Lock()
 	defer c.in.mutex.Unlock()
 
-	arena := mem.NewArena(0)
-	defer arena.Destroy()
+	var arena *mem.Arena
+	if c.progress == nil {
+		arena = mem.NewArena(0)
+	} else {
+		arena = c.progress.arena
+	}
+	defer func() {
+		if c.progress == nil {
+			arena.Destroy()
+		}
+	}()
 	err := c.handshakeFn(c, arena.Allocator())
+	if c.progress != nil && err != nil && err.Tag == asyncWire.Read.NeedInput {
+		fail err
+	}
 	if err != nil {
 		c.handshakeErr = err.Clone(c.alloc)
 		// If an error occurred during the handshake try to flush the
