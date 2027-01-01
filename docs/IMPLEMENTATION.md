@@ -5499,6 +5499,8 @@ Start after step 52.5. M66 and M67 are internal milestones included in M68. Work
 
 **Checks for each async step.** Run quick checks and focused native and C tests. Use scripted completions, a test clock and barriers for ordering. Include real loopback or local resources, allocator tracking and allocation failure. Cover saturation, cancellation before and after submission, close during work, stale completions and teardown. Check error routes, outcomes with recording on and off, and counts of live handles, threads, jobs and bytes. Use `tsan` on threaded fixtures. Record unavailable targets separately. Run focused measurements on the first usable path of each family and repeat after optimization. Keep cross-language benchmarks outside this repository. Defer full qualification under rule 14.
 
+**At each version from 0.26 through 0.30 (owner request).** Benchmark the newly implemented paths against Go and Rust under equivalent conditions. Set the workload, correctness checks and primary metric before measuring. Profile and optimize toward beating Rust, then repeat the comparison on the final candidate. Report all outcomes to the owner, including ties and losses. Publish reproducible comparisons that beat Rust in `rm4n0s/varemara-versus-others` with sources, configurations, raw trials and rerun instructions. Keep each workload's full results together.
+
 ### 77.1 Print the compiler version with a flag
 
 **Goal** Make the exact build version available to a shell script (VR-3584, SPEC §16.1, O65).

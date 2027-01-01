@@ -138,3 +138,26 @@ No numeric or byte kernels. Collection follows a ring of operation IDs.
 
 The tests use a scripted driver, a logical clock, a thread signalling Wake
 and allocation failure at every construction site.
+
+## Adapter submissions
+
+Use Loop.Submit for an operation with a typed result. Its Provider holds
+the destination and any scratch storage. Do one nonblocking step per
+Advance and call Wake when more work becomes possible. The loop gives
+every pending provider one turn before sleeping and services sockets
+even when providers return immediate results. Only Wake and Cancel may
+reenter the loop. Stop requests cancellation. Retire only after the
+last physical user has stopped, reporting any partial count in N.
+Check calls Release(true) on success and Release(false) on error.
+Free stops all pending providers before calling Release(false) on
+every unclaimed provider, including collected but unchecked results.
+
+Declare the maximum retained bytes of input, output and adapter buffer
+storage at submission. The loop charges this amount through Check or
+Free. MaxRetained is 64 MiB in total. Share a Budget to impose smaller
+byte and operation limits per source. A nil Budget or a zero field uses
+the corresponding loop limit. Admission failure returns QueueFull without
+calling the provider. A nil provider or a negative size or bound gives
+InvalidProvider. Adapter, route and loop metadata, worker stacks, caller
+data outside the loan and TCP buffers are separate. MaxOperations still
+bounds the combined queue, with separate reservations for socket close.

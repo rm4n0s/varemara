@@ -34,12 +34,14 @@ func (l *Loop) Cancel(id ID) bool {
 	return ok
 }
 
-// begin is called once the pending socket direction owns the ID.
+// begin is called once the operation owns the ID.
 func (l *Loop) begin(id ID, s *socket) bool {
 	i := id.key.Index()
 	op := &l.ops[i]
 	op.socket = s
-	l.track(s)
+	if s != nil {
+		l.track(s)
+	}
 	l.mu.Lock()
 	l.controls[i] = control{id: id}
 	l.mu.Unlock()
@@ -75,10 +77,11 @@ func (l *Loop) begin(id ID, s *socket) bool {
 }
 
 func (l *Loop) detach(op *operation) {
-	if op.socket == nil {
+	if op.socket != nil {
+		l.untrack(op.socket)
+	} else if op.provider == nil || op.ready {
 		return
 	}
-	l.untrack(op.socket)
 	if op.reason == netfd.OK {
 		l.unsubscribe(op)
 	}
@@ -117,6 +120,12 @@ func (l *Loop) interrupt(op *operation, why netfd.Why) {
 	if op.reason != netfd.OK {
 		return
 	}
+	if op.provider != nil {
+		l.unsubscribe(op)
+		op.reason = why
+		op.provider.Stop()
+		return
+	}
 	if op.flight {
 		l.unsubscribe(op)
 		op.reason = why
@@ -145,7 +154,7 @@ func (l *Loop) interrupts() bool {
 	if woke {
 		for i := range l.ops {
 			op := &l.ops[i]
-			if op.socket == nil || op.reason != netfd.OK {
+			if op.socket == nil && op.provider == nil || op.ready || op.reason != netfd.OK {
 				continue
 			}
 			l.mu.Lock()

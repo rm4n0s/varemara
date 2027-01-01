@@ -9591,3 +9591,9 @@ The port uses the active version's Unicode 17.0.0 data, including its defaults f
 **If changed** Update the command table, output and argument tests, and guide examples together.
 
 **Owner update to 2556 and O60, 2027-01-02.** Integrate each version when developed. Defer full qualification until after the v0.30.0 alpha. This supersedes the earlier v0.25.0 qualification plan.
+
+## 2558. How do adapters share loop capacity? (2027-01-02, step 77.3)
+
+**Chosen meanwhile** Keep Config and Completion layouts intact. Use a provider with bounded owner-side progress and a typed destination inside the provider. Charge declared retained bytes through Check against 64 MiB per loop and an optional smaller source budget. Share the ordinary slot limit and preserve close reservations. A source may narrow the operation limit too. The default source is the whole loop. This keeps the TCP path independent of provider allocation and scheduling.
+
+**If changed** Adjust the admission tests and documented limits together.

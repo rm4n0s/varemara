@@ -9165,3 +9165,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 15 quick checks passed without omissions. All 24 native loop and 20 native async HTTP tests passed. The fixture also passed under the C thread sanitizer.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Full qualification deferred through M87.
+
+## 77.3 Share operation slots, completions and buffer budgets
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-77.3-shared-completions
+- **Summary:** Providers submit typed destination loans through the TCP queue. The owner advances pending providers once per turn and keeps close capacity independent. Added the owner's per-version comparison instruction to the plan.
+- **Main files:** std/io/async/{loop,cancel,provider,provider_test}.vare, PORT.md, embed list and requirement ledger.
+- **Tests:** Mixed socket deadline and provider batch, foreign and stale IDs, double consumption, source and loop limits, cancellation, partial counts and allocation-tracked final drain. No ported cases.
+- **Checks:** All 15 quick checks passed without omissions. Four focused provider tests passed on native and under the C thread sanitizer. portcheck io/async was clean. The first drain fixture used the wrong allocator and passed after correcting the fixture.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Question 2558 records default accounting. Standalone timer coverage follows in 77.5. Full qualification deferred through M87.

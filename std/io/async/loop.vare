@@ -1,4 +1,4 @@
-// Package async collects nonblocking TCP operations on a caller-owned loop.
+// Package async collects TCP operations and adapter results on a caller-owned loop.
 // One thread submits work, collects results and checks them. Wake and Cancel may also
 // run on another thread. Stop all other callers before freeing the loop.
 //
@@ -48,6 +48,8 @@ const (
 	WriteDone
 	// CloseDone reports a close.
 	CloseDone
+	// ProviderDone reports an adapter result.
+	ProviderDone
 )
 
 // Completion describes one terminal result. Call Check once before reusing
@@ -61,6 +63,10 @@ type Completion struct {
 }
 
 type operation struct {
+	provider         Provider
+	budget           *Budget
+	retained         int
+	follow           *operation
 	message          message
 	flight           bool
 	reason           netfd.Why
@@ -82,6 +88,8 @@ type operation struct {
 // Loop holds pending and completed work. Do not copy a Loop or use any of
 // its handles or completions after Free.
 type Loop struct {
+	pending               *operation
+	retained              int
 	platform              platform
 	driver                completionDriver
 	outstanding           int
@@ -200,11 +208,17 @@ func (l *Loop) Backend() string { return l.cfg.Backend }
 
 // Free discards unclaimed results and releases the loop's storage.
 func (l *Loop) Free() {
+	for op := l.pending; op != nil; op = op.follow {
+		l.interrupt(op, netfd.Stopped)
+	}
 	if l.driver != nil {
 		l.drain()
 	}
 	for i := range l.ops {
 		l.detach(&l.ops[i])
+		if l.ops[i].provider != nil {
+			l.releaseProvider(&l.ops[i], false)
+		}
 		if l.ops[i].at != nil {
 			free(l.ops[i].at)
 		}
@@ -244,7 +258,7 @@ func (l *Loop) Free() {
 }
 
 func (l *Loop) reserve(k Kind, h Handle) ID cant InvalidHandle, QueueFull {
-	if k != ConnectDone && !l.connections.Live(h.key) {
+	if k != ConnectDone && k != ProviderDone && !l.connections.Live(h.key) {
 		fail InvalidHandle("foreign or stale handle")
 	}
 	if k != CloseDone && l.ordinary == l.cfg.MaxOperations {
@@ -301,6 +315,9 @@ func (c *Completion) Check() cant Consumed {
 			l.release(s)
 		}
 	}
+	if op.provider != nil {
+		l.releaseProvider(op, op.err == nil)
+	}
 	err := op.err
 	*op = operation{}
 	l.requests.Release(c.ID.key)
@@ -334,6 +351,9 @@ func (l *Loop) Poll(dst []Completion) int cant EmptyBatch {
 		fail EmptyBatch("poll needs space for a result")
 	}
 	l.interrupts()
+	if l.pending != nil {
+		l.advance()
+	}
 	try l.progress(false)
 	return l.collect(dst)
 }
@@ -352,6 +372,12 @@ func (l *Loop) Wait(dst []Completion) int cant EmptyBatch {
 		try cancel.Check()
 		woke := l.interrupts()
 		try cancel.Check()
+		if l.pending != nil {
+			l.advance()
+			if l.count != 0 || woke {
+				try l.progress(false)
+			}
+		}
 		if l.count != 0 || woke {
 			break
 		}

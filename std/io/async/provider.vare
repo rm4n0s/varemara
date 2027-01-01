@@ -1,0 +1,99 @@
+package async
+
+import "internal/netfd"
+
+// MaxRetained bounds adapter buffer loans per loop, in bytes.
+const MaxRetained = 64 << 20
+
+// Budget optionally limits one source on one loop. Zero limits inherit
+// the loop bounds. Do not copy or modify a budget while in use.
+type Budget struct {
+	// MaxOperations counts outstanding submissions including unclaimed results.
+	MaxOperations int
+	// MaxBytes bounds declared retained storage.
+	MaxBytes      int
+	active, bytes int
+}
+
+// Provider implements one submission. Only the owner calls these methods.
+// Do not reenter the loop except for Wake or Cancel. Advance and Stop must not block.
+type Provider interface {
+	// Advance takes one bounded step and returns the partial count, whether
+	// the result is final and the operation error. Wake the loop when a
+	// pending operation can advance. Publish results before calling Wake.
+	Advance() (int, bool, error)
+	// Stop requests interruption. Advance must still report retirement.
+	Stop()
+	// Release transfers a successful result if keep is true and discards
+	// it otherwise. During Free, join any remaining users before returning.
+	Release(keep bool)
+}
+
+// Submit borrows p and its typed destination until Check or Free. retained
+// counts bytes held by the adapter. Submission failure leaves ownership
+// with the caller. A nil budget shares the loop's full allowance.
+func (l *Loop) Submit(p Provider, retained int, budget *Budget = nil) ID cant InvalidProvider, QueueFull {
+	if p == nil || retained < 0 || budget != nil && (budget.MaxBytes < 0 || budget.MaxOperations < 0) {
+		fail InvalidProvider("invalid provider or budget")
+	}
+	if retained > MaxRetained-l.retained || budget != nil &&
+		(budget.MaxOperations > 0 && budget.active >= budget.MaxOperations ||
+			budget.MaxBytes > 0 && retained > budget.MaxBytes-budget.bytes) {
+		fail QueueFull("adapter capacity exhausted")
+	}
+	id := try l.reserve(ProviderDone, Handle{})
+	at, _ := here(l.a)
+	try l.save(id, at)
+	op := &l.ops[id.key.Index()]
+	op.provider, op.budget, op.retained = p, budget, retained
+	l.retained += retained
+	if budget != nil {
+		budget.active++
+		budget.bytes += retained
+	}
+	op.follow = l.pending
+	l.pending = op
+	l.begin(id, nil)
+	return id
+}
+
+func (l *Loop) releaseProvider(op *operation, keep bool) {
+	op.provider.Release(keep)
+	l.retained -= op.retained
+	if b := op.budget; b != nil {
+		b.bytes -= op.retained
+		b.active--
+	}
+	op.provider = nil
+}
+
+// Visit each pending provider once. A blocked provider stays on the list
+// even after cancellation until the last physical user retires.
+func (l *Loop) advance() {
+	link := &l.pending
+	for *link != nil {
+		op := *link
+		var done bool
+		context.fate = op.fate
+		resume op.at {
+			context.allocator = op.allocator
+			context.cancel = op.token
+			op.result.N, done, op.err = op.provider.Advance()
+			if op.err != nil {
+				done = true
+			}
+			if done && op.reason != netfd.OK {
+				op.err = op.report(op.reason, 0)
+			}
+		}
+		if !done {
+			link = &op.follow
+			continue
+		}
+		*link = op.follow
+		op.follow = nil
+		free(op.at)
+		op.at = nil
+		l.finish(op.result.ID, Handle{}, op.result.N, nil)
+	}
+}

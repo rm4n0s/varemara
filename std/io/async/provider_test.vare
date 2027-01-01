@@ -1,0 +1,169 @@
+//vare:build !wasm32
+package async
+
+import (
+	"cancel"
+	"mem"
+	"testing"
+	"time"
+)
+
+type scripted struct {
+	done                   bool
+	steps, stops, releases int
+	out                    *int
+	a                      mem.Allocator
+}
+
+func (s *scripted) Advance() (int, bool, error) {
+	s.steps++
+	return 3, s.done, nil
+}
+
+func (s *scripted) Stop() {
+	s.stops++
+	s.done = true
+}
+
+func (s *scripted) Release(keep bool) {
+	s.releases++
+	if keep {
+		*s.out = 42
+	} else {
+		free(s.out, s.a)
+	}
+}
+
+func offer(t *testing.T, l *Loop, s *scripted, b *Budget, n int) ID {
+	id, err := l.Submit(s, n, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// covers: VR-3550
+func TestProviderBudget(t *testing.T) {
+	l := testLoop(t)
+	defer l.Free()
+	if _, err := l.Submit(nil, 0); err == nil || !err.HasRoute(Loop.Submit.InvalidProvider) {
+		t.Fatal("nil provider")
+	}
+	var out int
+	s := scripted{out: &out, done: true}
+	b := Budget{MaxBytes: 4, MaxOperations: 1}
+	if _, err := l.Submit(&s, 5, &b); err == nil || !err.HasRoute(Loop.Submit.QueueFull) {
+		t.Fatal("source byte limit")
+	}
+	id := offer(t, l, &s, &b, 4)
+	c := one(t, l, id)
+	if c.Kind != ProviderDone || c.N != 3 || out != 0 || s.releases != 0 {
+		t.Fatal("early transfer")
+	}
+	if _, err := l.Submit(&s, 0, &b); err == nil || !err.HasRoute(Loop.Submit.QueueFull) {
+		t.Fatal("source slot limit")
+	}
+	if _, err := l.Submit(&s, MaxRetained); err == nil || !err.HasRoute(Loop.Submit.QueueFull) {
+		t.Fatal("loop byte limit")
+	}
+	old := c
+	if err := c.Check(); err != nil || out != 42 || s.releases != 1 {
+		t.Fatal("missing transfer")
+	}
+	next := offer(t, l, &s, nil, MaxRetained)
+	if l.Cancel(id) || id == next {
+		t.Fatal("stale request")
+	}
+	if err := old.Check(); err == nil || !err.HasRoute(Completion.Check.Consumed) {
+		t.Fatal("double check")
+	}
+	success(t, l, next)
+	if l.retained != 0 || b.bytes != 0 || b.active != 0 {
+		t.Fatal("retained budget")
+	}
+}
+
+// covers: VR-3550
+func TestProviderDrain(t *testing.T) {
+	tr := mem.NewTracking(context.allocator)
+	defer tr.Destroy()
+	l := testLoop(t)
+	a, ok := new(int, tr)
+	b, ok2 := new(int, tr)
+	if !ok || !ok2 {
+		t.Fatal("allocation")
+	}
+	s, other := scripted{out: a, done: true, a: tr}, scripted{out: b, a: tr}
+	id := offer(t, l, &s, nil, 1)
+	_ = offer(t, l, &other, nil, 1)
+	_ = one(t, l, id)
+	if other.steps != 1 || s.steps != 1 {
+		t.Fatal("unequal progress")
+	}
+	l.Free()
+	if s.stops != 0 || other.stops != 1 || s.releases != 1 || other.releases != 1 ||
+		tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Fatal("missing or duplicate cleanup")
+	}
+}
+
+// covers: VR-3550
+func TestProviderBatch(t *testing.T) {
+	l := testLoop(t, "poll")
+	defer l.Free()
+	ln, addr := listener(t, l)
+	peer := dial(t, addr)
+	defer peer.Free()
+	h := acceptPeer(t, l, ln)
+	var buf [1]byte
+	tok := cancel.WithTimeout(time.Hour)
+	defer tok.Free()
+	id := readWith(t, l, h, tok.Token(), buf[:])
+	var out int
+	s := scripted{out: &out, done: true}
+	other := offer(t, l, &s, nil, 0)
+	foreign := testLoop(t)
+	defer foreign.Free()
+	if foreign.Cancel(other) {
+		t.Fatal("foreign request")
+	}
+	now := l.timers.deadline
+	l.clock = func() int64 { return now }
+	var batch [2]Completion
+	if n, err := l.Poll(batch[:]); err != nil || n != 2 || batch[0].ID != id || batch[1].ID != other {
+		t.Fatal("mixed batch")
+	}
+	if err := batch[0].Check(); err == nil || !err.HasRoute(readWith->Loop.Read->operation.report.DeadlineExceeded) {
+		t.Fatal("missing deadline")
+	}
+	if err := batch[1].Check(); err != nil || out != 42 {
+		t.Fatal("lost provider")
+	}
+}
+
+// covers: VR-3550
+func TestProviderStop(t *testing.T) {
+	l := testLoop(t)
+	defer l.Free()
+	tr := mem.NewTracking(context.allocator)
+	defer tr.Destroy()
+	out, ok := new(int, tr)
+	if !ok {
+		t.Fatal("allocation")
+	}
+	s := scripted{out: out, a: tr}
+	id := offer(t, l, &s, nil, 1)
+	if !l.Cancel(id) || l.Cancel(id) {
+		t.Fatal("duplicate stop")
+	}
+	c := one(t, l, id)
+	if s.stops != 1 || s.releases != 0 || c.N != 3 {
+		t.Fatal("retired too early")
+	}
+	if err := c.Check(); err == nil || !err.HasRoute(offer->Loop.Submit->operation.report.Cancelled) {
+		t.Fatalf("provider cancellation: %v", err)
+	}
+	if s.releases != 1 || tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Fatal("result not discarded")
+	}
+}
