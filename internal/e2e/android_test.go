@@ -157,7 +157,9 @@ func TestAndroidLayer(t *testing.T) {
 		t.Run(pkg, func(t *testing.T) {
 			t.Parallel()
 			cmd := exec.Command("timeout", "-k", "5", "900", compiler, "test", "-target", "android/amd64", "-cc", script, "-exec", "env", filepath.Join("..", "..", "std", filepath.FromSlash(pkg)))
-			cmd.Env = testutil.CompilerEnv(compiler)
+			// This binary runs on Linux, where Android's default
+			// /data/local/tmp may not exist.
+			cmd.Env = append(testutil.CompilerEnv(compiler), "TMPDIR="+t.TempDir())
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Errorf("%v\n%s", err, out)
 			}

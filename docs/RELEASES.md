@@ -2,6 +2,22 @@
 
 New product milestones use `vX.Y.Z-alpha.N` tags after quick checks and focused regressions. Alphas are experimental and await full validation. Plain version tags issued under [rule 14](IMPLEMENTATION.md#rules) require full validation on the tagged commit. Earlier tags retain their original status.
 
+## 0.25.0-alpha.6
+
+**Experimental. Full qualification is pending for 0.25.0.**
+
+Select checked-build targets from the example sources. Keep desktop examples with a main function hosted even when they have a run script. Use the freestanding target for the kernel and safety examples.
+
+Built with Go 1.27.3. Development checks ran on Linux amd64. Other hosts have not been tested for this revision.
+
+## 0.25.0-alpha.5
+
+**Experimental. Full qualification is pending for 0.25.0.**
+
+Set a host temporary directory for the Android libc smoke test that runs on Linux. All os/exec cases now exercise their normal temporary file paths.
+
+Built with Go 1.27.3. Development checks ran on Linux amd64. Other hosts have not been tested for this revision.
+
 ## 0.25.0-alpha.4
 
 **Experimental. Full qualification is pending for 0.25.0.**
