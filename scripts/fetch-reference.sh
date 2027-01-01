@@ -3,6 +3,7 @@
 #   reference/errors   github.com/rm4n0s/errors
 #   reference/destiny  github.com/rm4n0s/destiny
 #   reference/go       the Go repository (src, LICENSE, PATENTS, VERSION only)
+#   reference/x-image  golang.org/x/image
 # The first run clones the tags below and writes reference/VERSION. Later runs
 # check out exactly the commits recorded there.
 set -euo pipefail
@@ -12,6 +13,8 @@ need git
 ERRORS_TAG=v0.3.2
 DESTINY_TAG=v0.6.2
 GO_TAG=go1.27.3
+IMAGE_TAG=v0.47.0
+IMAGE_COMMIT=c437a9130dcb43e6df402a034160826e29fd29b8
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 ref="$root/reference"
@@ -65,6 +68,12 @@ clone errors "$ERRORS_TAG" no https://github.com/rm4n0s/errors git@github.com:rm
 clone destiny "$DESTINY_TAG" no https://github.com/rm4n0s/destiny git@github.com:rm4n0s/destiny.git
 clone go "$GO_TAG" yes https://go.googlesource.com/go https://github.com/golang/go
 
+clone x-image "$IMAGE_TAG" no https://github.com/golang/image.git https://go.googlesource.com/image
+if [ "$(git -C "$ref/x-image" rev-parse HEAD)" != "$IMAGE_COMMIT" ]; then
+    echo "fetch-reference: expected golang.org/x/image at $IMAGE_COMMIT" >&2
+    exit 1
+fi
+
 pin errors errors
 pin destiny destiny
 pin go go
@@ -77,7 +86,7 @@ if [ ! -f "$version" ]; then
     } > "$version"
 fi
 
-for f in errors/AI_GUIDE.md destiny/SPEC.md go/src/strings/strings.go go/LICENSE; do
+for f in errors/AI_GUIDE.md destiny/SPEC.md go/src/strings/strings.go go/LICENSE x-image/math/fixed/fixed.go x-image/LICENSE; do
     if [ ! -f "$ref/$f" ]; then
         echo "fetch-reference: reference/$f is missing" >&2
         exit 1

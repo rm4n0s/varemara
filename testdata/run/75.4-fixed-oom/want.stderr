@@ -1,0 +1,2 @@
+panic: out of memory
+route: main->Int26_6.String->SprintfIn->pp.text

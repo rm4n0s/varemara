@@ -143,6 +143,7 @@ import "embed"
 //go:embed math/big/accuracy_string.vare math/big/arith.vare math/big/arith_decl_pure.vare math/big/doc.vare math/big/float.vare math/big/int.vare math/big/intconv.vare math/big/intmarsh.vare math/big/nat.vare math/big/natconv.vare math/big/natdiv.vare math/big/natmul.vare math/big/prime.vare math/big/rat.vare math/big/ratconv.vare math/big/ratmarsh.vare math/big/roundingmode_string.vare
 //go:embed math/bits/bits.vare math/bits/bits_errors.vare math/bits/bits_tables.vare
 //go:embed math/cmplx/abs.vare math/cmplx/asin.vare math/cmplx/conj.vare math/cmplx/exp.vare math/cmplx/isinf.vare math/cmplx/isnan.vare math/cmplx/log.vare math/cmplx/phase.vare math/cmplx/polar.vare math/cmplx/pow.vare math/cmplx/rect.vare math/cmplx/sin.vare math/cmplx/sqrt.vare math/cmplx/tan.vare
+//go:embed math/fixed/fixed.vare
 //go:embed math/rand/exp.vare math/rand/normal.vare math/rand/rand.vare math/rand/rng.vare math/rand/seed_freestanding.vare math/rand/seed_hosted.vare math/rand/zipf.vare
 //go:embed mem/allocator.vare mem/arena.vare mem/bytes.vare mem/failing.vare mem/fallback.vare mem/fixed.vare mem/heap_hosted.vare mem/history.vare mem/locked_hosted.vare mem/pages_hosted.vare mem/pool.vare mem/size.vare mem/tracking.vare mem/under.vare mem/words32.vare mem/words64.vare
 //go:embed mime/encodedword.vare mime/grammar.vare mime/mediatype.vare mime/type.vare mime/type_unix.vare mime/type_windows.vare

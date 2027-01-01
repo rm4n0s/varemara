@@ -1,0 +1,19 @@
+// covers: VR-3539
+package main
+
+import (
+	"fmt"
+	"math/fixed"
+)
+
+func main() {
+	for _, x := range [...]fixed.Int26_6{-2147483648, -97, -96, -33, -32, -31, -1, 0, 1, 31, 32, 33, 96, 2147483647} {
+		p := fixed.Point26_6{X: x, Y: -x}
+		fmt.Println(int32(x), x.Floor(), x.Round(), x.Ceil(), int32(x.Mul(33)), int32(x.Mul(-2147483648)), int32(p.Mul(33).X), int32(p.Div(33).Y))
+	}
+	var cursor fixed.Point26_6
+	for i := 0; i < 10001; i++ {
+		cursor = cursor.Add(fixed.Point26_6{X: 97, Y: -33})
+	}
+	fmt.Println(int32(cursor.X), int32(cursor.Y), int32(fixed.I(33554432)))
+}

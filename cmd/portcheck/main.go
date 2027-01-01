@@ -248,6 +248,7 @@ func check(args []string, stdout, stderr io.Writer) (int, error) {
 	return exitFindings, nil
 }
 
+// External module checkouts under reference sit beside go/.
 // goPath returns the directory of Go's package for the import path of one
 // of Varemara. A package of Go's cryptographic module stands with the
 // other inner packages here: crypto/internal/fips140/aes is
@@ -257,6 +258,9 @@ func check(args []string, stdout, stderr io.Writer) (int, error) {
 // its own directory, which is what the error then names.
 func goPath(goDir, path string) string {
 	dir := filepath.Join(goDir, filepath.FromSlash(path))
+	if path == "math/fixed" && filepath.Base(goDir) == "src" && filepath.Base(filepath.Dir(goDir)) == "go" {
+		return filepath.Join(goDir, "..", "..", "x-image", filepath.FromSlash(path))
+	}
 	if !strings.HasPrefix(path, "crypto/") {
 		return dir
 	}

@@ -94,3 +94,19 @@ func TestVendored(t *testing.T) {
 		t.Errorf("exit code %d\n%s%swant:\n%s", code, stdout.String(), stderr.String(), want)
 	}
 }
+
+// TestFixedSource verifies both a standard checkout and an explicit -go root.
+func TestFixedSource(t *testing.T) {
+	root := t.TempDir()
+	for _, tc := range []struct{ base, want string }{
+		{filepath.Join(root, "go", "src"), filepath.Join(root, "x-image", "math", "fixed")},
+		{filepath.Join(root, "custom"), filepath.Join(root, "custom", "math", "fixed")},
+	} {
+		if err := os.MkdirAll(tc.want, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if got := goPath(tc.base, "math/fixed"); got != tc.want {
+			t.Errorf("%s: got %s want %s", tc.base, got, tc.want)
+		}
+	}
+}

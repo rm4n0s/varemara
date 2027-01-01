@@ -8830,3 +8830,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** TestNoBareCant, all 14 quick checks, and 11 focused native, Clang address/undefined and HTTP thread sanitizer cases passed. Affected preview selected 1,063 checks. Full validation deferred.
 - **Proof:** None.
 - **Deviations and follow-ups:** No change to public types, request handling or version tags.
+
+## 75.4 Port fixed-point geometry
+
+- **Date:** 2027-01-01
+- **Branch:** feat/step-75.4-fixed
+- **Summary:** Port signed 26.6 arithmetic, points and rectangles. Pin x/image v0.47.0 in the reference fetcher and teach portcheck to find its source. Document the two product widths, overflow and rounding.
+- **Main files:** `std/math/fixed/`, `cmd/portcheck/`, reference fetcher, library and trace tables, NOTICE and `testdata/run/75.4-fixed*`.
+- **Tests:** Reproduced the missing package and external lookup first. Ported eight scalar, twelve multiplication and 63 power-of-two cases from fixed_test.go. Checked geometry, tracking, allocation failure and its route. Generated and read the raw golden from the pinned Go package, including wrapping arithmetic and 10,001 advances.
+- **Checks:** All 18 quick checks and 15 focused native, GCC, Clang, Clang address/undefined and WebAssembly cases passed. Upstream tests, no-fate comparison, portcheck, scripts, harness and trace checks passed. Repeated the library checks after the separate callback fix. Affected preview selected 1,066 checks. Full validation deferred.
+- **Proof:** None required.
+- **Deviations and follow-ups:** SPEC §17.9 selects the 22 signed 26.6 names. PORT.md accounts for all 19 names belonging to the other representation. The upstream licence is byte-identical to third_party/go/LICENSE.

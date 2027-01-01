@@ -1,0 +1,13 @@
+// covers: VR-3539
+package main
+
+import (
+	"math/fixed"
+	"mem"
+)
+
+func main() {
+	a := mem.NewFailing(0)
+	s := fixed.Int26_6(-2147483648).String(&a)
+	free(s, &a)
+}
