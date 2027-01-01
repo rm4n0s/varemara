@@ -69,12 +69,12 @@ std/runtime/profile_hosted.vare	226	4	1 statement never ran	sometimes	A handler 
 std/runtime/profile_hosted.vare	341	6	decision was never false: atomicCompareAndSwapUint64(&b.next, at, at+need)	sometimes	Two handlers have to write a sample at the same moment, on two threads.
 std/runtime/route.vare	61	34	1 statement never ran	never	The compiler writes the body of this function in every program that reads a route (internal/lower/frame.go), and in every other one nothing calls it.
 std/runtime/route.vare	78	6	condition 1 of 2 was not shown to decide alone: fr != nil	never	Every route starts with the step of a function, main or the one that a thread was started with, and no frame of branch stands outside it.
-std/runtime/route.vare	278	2	decision was never false: for i := range steps	never	The function has returned before for a route without steps.
-std/runtime/route.vare	289	2	decision was never false: for i := range steps	never	The function has returned before for a route without steps.
-std/runtime/route.vare	346	39	1 statement never ran	never	The compiler writes the body in the program of a test with a history (internal/lower/site.go), and in every other one nothing calls it, since siteCount() is 0.
-std/runtime/route.vare	430	2	decision was never false: for i := range steps	never	The function has returned before for a route without steps.
-std/runtime/route.vare	453	2	decision was never false: for i := range steps	never	The function has returned before for a route without steps.
-std/runtime/route.vare	465	2	decision was never false: for i := range steps	never	The function has returned before for a route without steps.
+std/runtime/route.vare	286	2	decision was never false: for i := range steps	never	The function has returned before for a route without steps.
+std/runtime/route.vare	297	2	decision was never false: for i := range steps	never	The function has returned before for a route without steps.
+std/runtime/route.vare	354	39	1 statement never ran	never	The compiler writes the body in the program of a test with a history (internal/lower/site.go), and in every other one nothing calls it, since siteCount() is 0.
+std/runtime/route.vare	438	2	decision was never false: for i := range steps	never	The function has returned before for a route without steps.
+std/runtime/route.vare	461	2	decision was never false: for i := range steps	never	The function has returned before for a route without steps.
+std/runtime/route.vare	473	2	decision was never false: for i := range steps	never	The function has returned before for a route without steps.
 std/runtime/signal_hosted.vare	99	2	decision was never false: for _, s := range [...]int{SIGHUP, SIGINT}	never	An array of two: a loop over it always runs.
 std/runtime/signal_hosted.vare	197	2	decision was never false: for i := range sig.pending	never	An array of a fixed length: a loop over it always runs.
 std/runtime/signal_hosted.vare	233	14	decision was never true: atomicLoadUint32(&sig.delivering) != 0	sometimes	A handler has to run on another thread at the moment at which the last channel is given back.
