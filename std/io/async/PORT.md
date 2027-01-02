@@ -118,6 +118,9 @@ written, including the prefix sent before close.
 | Function | Outcome | Values |
 |---|---|---|
 | `Loop.Listen` | `Listening` | `network`, assigned `address` |
+| `Loop.ListenUDP` | `Listening` | network and assigned local address |
+| `Loop.DialUDP` | `Dialed` | network and remote address |
+| `dialOp.Advance` | `Dialed` | network and selected address on a successful connection |
 | `operation.record` | `Dialed` | `network`, peer `address` |
 | `operation.record` | `Accepted` | `local`, `remote` |
 | `operation.record` | `Read` | `remote`, `bytes` for a nonempty read |

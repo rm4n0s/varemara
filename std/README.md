@@ -37,7 +37,7 @@ unavailable selection fails at creation with Unsupported.
 | Feature | Targets | Boundary |
 |---|---|---|
 | `embed`, `math/fixed`, `unicode/bidi`, `image/draw`, BMP, WebP and TIFF readers | Hosted systems and WebAssembly | Immutable assets, 26.6 positions, directional runs and offscreen pixels. See each PORT.md for the supported subset. |
-| `thread.CurrentID` | Native hosted systems | Gives an identity that lasts for the lifetime of the OS thread. |
+| Thread identity (`thread.CurrentID`) | Native hosted systems | Gives an identity that lasts for the lifetime of the OS thread. |
 | `dynlib` and `os/user` | Linux, macOS and Windows desktop | Library addresses expire on close. Free the account snapshot. |
 | `syscall.Mmap`, Unix rights | Unix | Unmap the original slice and close received descriptors. |
 | `syscall` | Linux | Use `Wake` and `Poll`. Close the wake descriptor after the last producer exits. |

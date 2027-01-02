@@ -209,6 +209,8 @@ func TestOutcomesInOrder(t *testing.T) {
 		"encoding/json",
 		"os",
 		"thread",
+		"io/async",
+		"internal/netfd",
 		"os/exec",
 		"time",
 		"net",

@@ -132,6 +132,7 @@ A tree that records (SPEC §10.4) gets a leaf for each step of the protocol (SPE
 | `Client.Do` | `Redirected` | `status` of the response that sends the client on; `host`, `path`: where it goes on. A redirect that `CheckRedirect` does not follow, or that is one too many, has no leaf |
 | `asyncWire.handle` | `Received` | method, path and remote address, as in conn.serve |
 | `asyncWire.sent` | `Sent` | status and body bytes after the last successful write |
+| `loopHTTP2.Sent` | `Sent` | status and body bytes after the final transport write |
 | `Server.Serve` | `Serving` | `address`: of the listener |
 | `conn.serve` | `Received` | `method`; `path`: `URL.Path`; `remote`: the address of the client |
 | `conn.serve` | `Sent` | `status`; `bytes`: of the body that the handler wrote, without the header and the framing of chunks; 0 for a `HEAD` |

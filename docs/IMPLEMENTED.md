@@ -9516,3 +9516,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Tests:** TCP, deadlines, cancellation and ownership on poll, epoll and io_uring with native, GCC and Clang. Verified forced rejection, simulated waits, Android build, freestanding rejection, WASI in Node, Windows poll and IOCP under Wine and js in Node and offline Chromium with the local sandbox workaround in 86.2. A fresh Wine prefix timed out so the passing run used an isolated copy of the initialized test prefix. Missing Linux arm64, riscv64 and Apple sysroots. No mobile or native Windows execution.
 - **Checks:** All 16 quick checks passed without omissions. Focused GCC thread sanitizer, reqtrace and portcheck passed on Linux amd64. Other hosts untested.
 - **Proof:** [Platform transcript](implemented-proofs/86.3-platforms.txt). Full qualification deferred through the v0.30 alpha.
+
+## 87.1 fix Reconcile outcome tables and reserve paired DNS ports
+
+- **Date:** 2027-01-02
+- **Branch:** fix/step-87.1-port-ledgers
+- **Summary:** Record the missing UDP, dial and HTTP/2 outcomes, document the two netfd boundaries and disambiguate the thread feature from package names. Reserve paired DNS listener ports with bounded address-conflict retries in the fixture.
+- **Main files:** std/{io/async,net/http,internal/netfd}/PORT.md, std/README.md, cmd/portcheck/outcomes_test.go and std/io/async/lookup_test.vare.
+- **Tests:** TestOutcomesInOrder reproduced the missing rows and all portcheck tests passed after correction. The first quick run failed TestLookupTCP on GCC. TestLookupTCPConflict reproduced the busy TCP address. The final regression checks listener and connection counts separately. Native and GCC thread sanitizer passed.
+- **Checks:** All 18 quick checks passed including six reused, without omissions. Reqtrace and portcheck passed on Linux amd64. Other hosts untested.
+- **Proof:** Focused regression records in the tests. Full qualification deferred through the v0.30 alpha.

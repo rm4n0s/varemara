@@ -23,6 +23,8 @@ The sockets of the package `net` stand on this package, and the functions of `ne
 | `FD.TryConnect`, `FD.FinishConnect` | `runtime.GetsockoptInt`, `runtime.Getpeername`, `runtime.Connect` | another function grows for it: `Dialer.Dial` grows `Dialed` behind it |
 | `FD.TryAccept` | `runtime.Accept` | another function grows for it: `TCPListener.Accept` and `UnixListener.Accept` grow `Accepted` behind it |
 | `FD.TryRecv` | `runtime.Recv` | the connection records the successful read once |
+| `FD.TryReadMsg` | `runtime.Recvmsg` | the loop owns the final packet completion across retries |
+| `FD.Pair` | `runtime.SocketPair` | reserve two local endpoints without transmitting data |
 | `FD.TrySend` | `runtime.Send` | the connection records the complete write, including any short transfers |
 | `FD.ReadMsg` | `runtime.Recvmsg` | another function grows for it: `conn.ReadFrom` grows `Read` behind it, with the sender and the number of bytes |
 | `FD.Shutdown` | `runtime.Shutdown` | it shuts one direction of a connection, which `net` does in `CloseRead` and `CloseWrite`; `Close` grows `Shut` |

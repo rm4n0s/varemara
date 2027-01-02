@@ -3,6 +3,7 @@ package async
 
 import (
 	"mem"
+	"runtime"
 	"cancel"
 	"time"
 	"sync"
@@ -281,6 +282,44 @@ func dnsReadFull(t *testing.T, l *Loop, h Handle, b []byte) {
 	}
 }
 
+// A UDP reservation does not reserve the corresponding TCP port.
+// The conflict regression supplies an occupied first TCP address.
+func dnsDual(t *testing.T, l *Loop, first string) (Handle, Handle, string) {
+	for attempt := range 16 {
+		h, server := dnsServer(t, l)
+		if attempt == 0 && first != "" {
+			server = first
+		}
+		ln, err := l.Listen("tcp", server, ListenOptions{})
+		if err == nil {
+			return h, ln, server
+		}
+		code, ok := err.Int("errno")
+		if !ok || code != runtime.EADDRINUSE {
+			t.Fatal(err)
+		}
+		closeSocket(t, l, h)
+	}
+	t.Fatal("no shared UDP and TCP port after 16 attempts")
+	return Handle{}, Handle{}, ""
+}
+
+// covers: VR-3565
+func TestLookupTCPConflict(t *testing.T) {
+	l, err := New(Config{MaxConnections: 3, MaxOperations: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Free()
+	_, busy := listener(t, l)
+	udp, tcp, addr := dnsDual(t, l, busy)
+	a, e := l.LocalAddr(udp)
+	b, f := l.LocalAddr(tcp)
+	if e != nil || f != nil || a != b || addr == busy || l.live != 1 || l.listeners != 2 || l.ordinary != 0 {
+		t.Fatal("unpaired DNS listeners")
+	}
+}
+
 // covers: VR-3565
 func TestLookupTCP(t *testing.T) {
 	for _, backend := range []string{"", "poll"} {
@@ -292,11 +331,7 @@ func TestLookupTCP(t *testing.T) {
 		}
 		defer l.Free()
 		r := lookupConfig()
-		h, server := dnsServer(t, l)
-		ln, err := l.Listen("tcp", server, ListenOptions{})
-		if err != nil {
-			t.Fatal(err)
-		}
+		h, ln, server := dnsDual(t, l, "")
 		var dst Answer
 		id, err := p.Lookup(l, &r, Query{Kind: "NetIP", Network: "ip4", Name: "large.example.", Server: server}, &dst)
 		if err != nil {
