@@ -9316,3 +9316,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Tests:** IPv4 and IPv6 loopback, empty and truncated packets, bursts, multicast adoption, IP_PKTINFO round trip, capacity, failed adoption, cancellation, close and a scripted short send and pending write. Added the missing Listening and Dialed route tests after the initial package run.
 - **Checks:** All 18 quick checks passed without omissions. Focused native tests, GCC thread sanitizer, reqtrace and portchecks passed. Linux amd64 used poll, epoll and io_uring. Windows amd64 cross-build only, Windows profile unsupported. Darwin arm64 profile passed, cross-link unavailable without an SDK. No live Windows or Apple checks.
 - **Proof:** Step 81.4 combines network results. Full validation deferred through v0.30.
+
+## 81.2 Cover Unix sockets and other packet endpoints
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-81.2-local-sockets
+- **Summary:** Connect and transfer Unix sockets, create pairs, pass control data, shut down one direction and bind raw IP packet sockets. Preserve local addresses, listener cleanup and stream ownership across async HTTP and TLS.
+- **Main files:** std/io/async/{local,rights_*,acceptor,packet,tcp}.vare, net/unixsock and rights_unix, internal/netfd, runtime socket implementations and two runtime port headers, crypto/tls and net/http adapters, tests, cstack, port notes, inventory, decision 2568 and ledger.
+- **Tests:** Named and unnamed sockets, sequenced packets, half-close, missing and retained paths, descriptor disposal on truncation and drain, cancellation, HTTP and HTTPS with workers and inline handlers. Fixed test buffer lifetime and server capture during development. A timed-out run left a test socket under std, which blocked two package checks. Moved fixtures to temporary directories and reran.
+- **Checks:** All 21 quick checks passed without omissions. Native package and HTTP regressions, focused GCC thread sanitizer, C stack, reqtrace and portchecks passed. Runtime portcheck initially rejected the format of two existing source attributions. Corrected both and repeated quick checks. Live Linux amd64, scripted IP success and permission failure, Windows amd64 cross-build and Darwin arm64 profile only.
+- **Proof:** Step 81.4 combines network results. Full validation deferred through v0.30.

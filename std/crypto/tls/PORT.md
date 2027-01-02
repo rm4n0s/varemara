@@ -273,7 +273,7 @@ write stages at most one plaintext batch of 16 KiB plus record overhead.
 
 ## Asynchronous handshakes
 
-AsyncClient and AsyncServer take a loop, its connected TCP handle, a
+AsyncClient and AsyncServer take a loop, its connected TCP or Unix stream handle, a
 configuration and a bounded pool. Keep the configuration and pool alive.
 Submit Handshake and call Check before submitting application data.
 HandshakeRequired rejects an early read or write. InvalidConfig reports

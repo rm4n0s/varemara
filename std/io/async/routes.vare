@@ -47,6 +47,9 @@ func (s *socket) address(remote bool) string {
 	if why != netfd.OK {
 		return ""
 	}
+	if addr.Family() == runtime.AF_UNIX {
+		return localAddress(&addr)
+	}
 	return numeric(&addr).String()
 }
 
@@ -58,7 +61,9 @@ func (op *operation) record(s *socket) grows Accepted, Dialed, Read, Written, Sh
 		return
 	}
 	var remote string
-	if op.packet != nil && op.packet.Addr.IsValid() {
+	if op.packet != nil && op.packet.Path != "" {
+		remote = strings.Clone(op.packet.Path)
+	} else if op.packet != nil && op.packet.Addr.IsValid() {
 		remote = op.packet.Addr.String()
 	} else if !s.listener {
 		remote = s.address(true)

@@ -14,6 +14,10 @@ import (
 // WritePacket uses all of Data and Control and takes Addr as destination
 // on an unconnected socket. Leave Addr zero on a connected socket.
 type Packet struct {
+	// Path is the Unix peer address. A received name borrows name until reuse.
+	Path                string
+	name                [108]byte
+	rights              bool
 	Data, Control       []byte
 	Addr                netip.AddrPort
 	Scope               uint32
@@ -122,6 +126,8 @@ func (l *Loop) ReadPacket(h Handle, p *Packet) ID cant {
 	at, _ := here(l.a)
 	try l.save(id, at)
 	p.Addr, p.Scope = netip.AddrPort{}, 0
+	p.Path = ""
+	p.rights = s.fd.Family == runtime.AF_UNIX
 	p.address = runtime.SockAddr{}
 	l.startPacket(s, &s.read, id, p)
 	return id
@@ -134,7 +140,10 @@ func (l *Loop) WritePacket(h Handle, p *Packet) ID cant {
 	at, _ := here(l.a)
 	try l.save(id, at)
 	p.address = runtime.SockAddr{}
-	if p.Addr.IsValid() {
+	p.rights = false
+	if p.Path != "" {
+		_ = p.address.SetUnix(p.Path)
+	} else if p.Addr.IsValid() {
 		p.address = inetAddress(p.Addr, p.Scope)
 	}
 	l.startPacket(s, &s.write, id, p)
@@ -143,7 +152,13 @@ func (l *Loop) WritePacket(h Handle, p *Packet) ID cant {
 
 func (l *Loop) packetSlot(h Handle, p *Packet, k Kind) (*socket, ID) cant InvalidPacket, Busy {
 	s := try l.lookup(h)
-	if !s.packet || p == nil || k == WriteDone && (s.connected == p.Addr.IsValid() ||
+	if s.fd.Family == runtime.AF_UNIX {
+		var address runtime.SockAddr
+		if p == nil || s.listener || s.fd.Kind == runtime.SOCK_STREAM && len(p.Data) == 0 ||
+			k == WriteDone && (p.Addr.IsValid() || s.connected == (p.Path != "") || p.Path != "" && !address.SetUnix(p.Path)) {
+			fail InvalidPacket("expected a local message with a compatible address")
+		}
+	} else if !s.packet || p == nil || k == WriteDone && (p.Path != "" || s.connected == p.Addr.IsValid() ||
 		p.Addr.IsValid() && (p.Addr.Addr().Zone() != "" || p.Addr.Addr().Is4() != (s.fd.Family == runtime.AF_INET))) {
 		fail InvalidPacket("expected a packet and a compatible destination")
 	}
@@ -195,7 +210,13 @@ func (l *Loop) finishPacket(op *operation, n int, why netfd.Why, e int) {
 	s, p := op.socket, op.packet
 	if op.result.Kind == ReadDone {
 		s.read = ID{}
-		if why == netfd.OK && p.address.Len != 0 {
+		if why == netfd.OK && s.fd.Family == runtime.AF_UNIX {
+			if p.Flags&runtime.MSG_CTRUNC != 0 {
+				discardRights(p.Control[:p.ControlBytes])
+				p.ControlBytes = 0
+			}
+			p.Path = pathView(&p.name, p.address.Unix(&p.name))
+		} else if why == netfd.OK && p.address.Len != 0 {
 			p.Addr = numeric(&p.address)
 			if p.address.Family() == runtime.AF_INET6 {
 				_, _, p.Scope = p.address.Inet6()
@@ -223,6 +244,9 @@ func (op *operation) releasePacket(ok bool) {
 	}
 	p.address = runtime.SockAddr{}
 	if !ok {
+		if p.rights && op.result.Kind == ReadDone {
+			discardRights(p.Control[:p.ControlBytes])
+		}
 		p.ControlBytes, p.Flags = 0, 0
 		if op.result.Kind == ReadDone {
 			p.Addr, p.Scope = netip.AddrPort{}, 0

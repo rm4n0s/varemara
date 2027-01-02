@@ -144,3 +144,9 @@ func osRecvmsg(fd int32, m *Msghdr, flags int32) (int, int) {
 func osFcntl(fd, what, value int32) (int, int) { return sized(int(cfcntl(fd, what, value))) }
 
 func osIoctl(fd int32, what uintptr, arg unsafe.Pointer) int { return zeroed(cioctl(fd, what, arg)) }
+
+// vet:borrow pair
+//
+//vare:extern socketpair
+//vare:stack 512
+func csocketpair(family, kind, proto int32, pair *[2]int32) int32

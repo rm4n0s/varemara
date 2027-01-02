@@ -9651,3 +9651,9 @@ The port uses the active version's Unicode 17.0.0 data, including its defaults f
 **Chosen meanwhile** Keep numeric UDP setup local. Bind or set the default peer without a handshake. Adopt configured sockets to preserve multicast and other options. Reuse ReadDone and WriteDone with one borrowed Packet per operation. Keep the IPv6 scope index separate from the numeric address to avoid interface lookups. Preserve flags and control lengths. A short packet send fails once and never submits a suffix.
 
 **If changed** Revisit packet ownership through Check, zero-length results, cancellation and both completion drivers.
+
+## 2568. How do local sockets and raw packets join the loop? (2027-01-02, step 81.2)
+
+**Chosen meanwhile** Keep a Unix listener's close and unlink policy with its net wrapper. Transfer idle sockets through netfd and use Packet.Path for named peers. Use ReadPacket on streams with control data, with at least one payload byte. Close received rights on truncated control data and when the loop drains an unchecked result. There is no synchronous IPConn to move. ListenIP binds a numeric address with an explicit protocol and preserves the host's raw IP representation and permission result.
+
+**If changed** Revisit descriptor cleanup, stream handoff, packet address storage and the platform tests.

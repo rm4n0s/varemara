@@ -9,6 +9,8 @@ package net
 
 import (
 	"internal/netfd"
+	"cancel"
+	"sync"
 	"mem"
 	"runtime"
 	"strings"
@@ -325,6 +327,8 @@ func (d *Dialer) dialUnix(net network, laddr, raddr *UnixAddr, deadline time.Tim
 // domain sockets. [Listen] and [ListenUnix] make one in memory of their
 // allocator, which [UnixListener.Free] gives back.
 type UnixListener struct {
+	mu       sync.Mutex
+	stop     *cancel.Source
 	listener listener
 	laddr    UnixAddr
 	name     [108]byte // of laddr
@@ -365,7 +369,15 @@ func (l *UnixListener) Accept(a mem.Allocator = context.allocator) Conn cant gro
 // connections are not closed.
 func (l *UnixListener) Close() cant grows Shut {
 	l.unlink()
-	try l.listener.Close()
+	l.mu.Lock()
+	if l.stop != nil {
+		l.stop.Cancel()
+		l.stop = nil
+		l.mu.Unlock()
+	} else {
+		l.mu.Unlock()
+		try l.listener.Close()
+	}
 	grow Shut(address: l.laddr.Name)
 }
 
@@ -479,4 +491,43 @@ func (lc *ListenConfig) listenUnixgram(net network, path string, a mem.Allocator
 	local := endpoint{path: path}
 	try openSocket(&fd, request{net: net, laddr: &local, control: lc.Control, address: path})
 	return newUnixConn(&fd, net.name, false, a)
+}
+
+// MoveSocket hands an idle Unix connection to the loop.
+func (c *UnixConn) MoveSocket(dst *netfd.FD) bool { return c != nil && dst.Move(&c.conn.fd) }
+
+// TakeUnixSocket takes a connected or bound Unix descriptor back from a loop.
+//
+// vet:result 1 own
+func TakeUnixSocket(fd *netfd.FD, network string, connected bool, a mem.Allocator) *UnixConn {
+	return newUnixConn(fd, network, connected, a)
+}
+
+// MoveListener transfers admission. The original owner retains the
+// unlink policy and can interrupt the loop with Close.
+func (l *UnixListener) MoveListener(dst *netfd.FD, stop *cancel.Source) bool {
+	if l == nil || stop == nil {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !dst.Move(&l.listener.fd) {
+		return false
+	}
+	l.stop = stop
+	return true
+}
+
+// ReleaseListener removes the admission loop's cancellation token.
+func (l *UnixListener) ReleaseListener() {
+	l.mu.Lock()
+	l.stop = nil
+	l.mu.Unlock()
+}
+
+// AcceptedSocket gives an accepted descriptor the usual Unix addresses.
+//
+// vet:result 1 own
+func (l *UnixListener) AcceptedSocket(fd *netfd.FD, a mem.Allocator) *UnixConn {
+	return newUnixConn(fd, l.listener.net, true, a)
 }

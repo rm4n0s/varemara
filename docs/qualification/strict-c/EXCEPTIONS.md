@@ -163,6 +163,7 @@ The functions that the library of Varemara declares for a program that stands on
 - `sigismember`
 - `sigtimedwait`
 - `socket`
+- `socketpair`
 - `statx`
 - `strlen`
 - `symlink`

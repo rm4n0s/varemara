@@ -239,3 +239,19 @@ Readiness drivers share netfd message attempts. Linux io_uring posts a
 one-shot readiness request when the first attempt would block. IOCP keeps
 its WSAMSG and address lengths through the final completion. These calls
 forward bytes without scanning or transforming payloads.
+
+### Local sockets and IP packets
+
+Use SocketPair for two connected handles, ConnectUnix for a local stream
+or sequenced-packet connection, AdoptUnix for an idle net.UnixConn and
+AdoptListener for a Unix listener. The original listener still controls
+unlinking. TryDetachUnix requires an idle socket that can leave its driver.
+CloseRead and CloseWrite affect only one direction.
+
+ReadPacket and WritePacket also carry Unix control data. Include a payload
+byte on streams. Set Path for an unconnected sender. On receive it borrows
+storage in Packet through reuse. After Check, take responsibility for
+all received descriptors or call net.CloseUnixRights on the control bytes.
+Truncated control data and unchecked rights are discarded by the loop.
+ListenIP requires a numeric local IP and a protocol number. The payload
+and permission requirements follow the host. No SIMD loops were added.

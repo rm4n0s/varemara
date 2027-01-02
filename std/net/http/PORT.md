@@ -312,7 +312,7 @@ Compared once besides, when the client was ported, with programs that are not ke
 
 ### Asynchronous HTTP
 
-A non-nil `Server.Async` selects loop-driven HTTP/1 over TCP or TLS. Use
+A non-nil `Server.Async` selects loop-driven HTTP/1 over TCP or Unix streams with optional TLS. Use
 ServeTLS, ListenAndServeTLS or Serve with a standard TLS listener to
 enable HTTPS. A plain TCP listener stays plain. The server clones TLS
 configuration and restricts ALPN to the enabled protocols, including configurations
@@ -320,11 +320,11 @@ selected by a callback. It starts a shared handshake pool with at least
 two workers and otherwise one per loop. Unverified connections never
 reach the handler. Handshake failures go to the server log.
 
-Serve accepts standard TCP and TLS listeners. For a custom listener
+Serve accepts standard TCP, Unix stream and TLS listeners. For a custom listener
 implement AsyncListener. AsyncTCP returns a TCP listener for direct loop
 admission or nil for one blocking Accept on the Serve thread. Each accepted
-socket must be a TCPConn. MaxConns includes handshakes. ServeTLS needs
-a TCP listener or adapter and ListenAndServeTLS requires a certificate source,
+socket must be a TCPConn or a Unix stream. MaxConns includes handshakes. ServeTLS needs
+a stream listener or adapter and ListenAndServeTLS requires a certificate source,
 otherwise they report AsyncTLS. Incompatible protocol and transport selections, custom
 protocol handlers, unlimited MaxConns or a limit over 2^20, negative
 counts and a negative body limit fail with InvalidAsync.

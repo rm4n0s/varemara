@@ -258,6 +258,7 @@ static void with_server(void) {
 static void with_client(void) { with_server(); (void)connect(client, (struct sockaddr *)&addr, sizeof addr); }
 static void with_data(void) { with_client(); int s = accept(server, NULL, NULL); (void)!write(s, a, 100); }
 static void do_socket(void) { errno = socket(AF_INET, SOCK_STREAM, 0); errno = socket(-1, 0, 0); }
+static void do_socketpair(void) { int fds[2]; if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) == 0) { close(fds[0]); close(fds[1]); } errno = socketpair(-1, 0, 0, fds); }
 static void do_connect(void) { (void)connect(client, (struct sockaddr *)&addr, sizeof addr); (void)connect(-1, (struct sockaddr *)&addr, sizeof addr); }
 static void do_bind(void) { struct sockaddr_in any = {0}; any.sin_family = AF_INET; (void)bind(client, (struct sockaddr *)&any, sizeof any); (void)bind(-1, (struct sockaddr *)&any, sizeof any); }
 static void do_listen(void) { (void)listen(server, 1); (void)listen(-1, 1); }
@@ -315,7 +316,7 @@ static const struct { const char *name; void (*f)(void); void (*before)(void); }
     {"getuid", do_getuid, NULL}, {"geteuid", do_geteuid, NULL}, {"getgid", do_getgid, NULL},
     {"getegid", do_getegid, NULL}, {"getgroups", do_getgroups, NULL}, {"uname", do_uname, NULL},
     {"setitimer", do_setitimer, NULL}, {"process_vm_readv", do_process_vm_readv, NULL},
-    {"socket", do_socket, NULL}, {"connect", do_connect, with_server}, {"bind", do_bind, with_server},
+    {"socket", do_socket, NULL}, {"socketpair", do_socketpair, NULL}, {"connect", do_connect, with_server}, {"bind", do_bind, with_server},
     {"listen", do_listen, with_server}, {"accept4", do_accept4, with_client},
     {"getsockname", do_getsockname, with_client}, {"getpeername", do_getpeername, with_client},
     {"setsockopt", do_setsockopt, with_client}, {"getsockopt", do_getsockopt, with_client},

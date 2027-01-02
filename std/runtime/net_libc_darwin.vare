@@ -73,3 +73,22 @@ func osInterfaceName(_, index int32, name *[16]byte) int {
 	}
 	return 0
 }
+
+// SocketPair applies the same descriptor flags as Socket to both ends.
+func SocketPair(kind int) (int, int, int) {
+	var pair [2]int32
+	if csocketpair(AF_UNIX, int32(kind), 0, &pair) != 0 {
+		return 0, 0, errno()
+	}
+	a, e := flagged(pair[0], true)
+	if e != 0 {
+		cclose(pair[1])
+		return 0, 0, e
+	}
+	b, e := flagged(pair[1], true)
+	if e != 0 {
+		cclose(pair[0])
+		return 0, 0, e
+	}
+	return a, b, 0
+}

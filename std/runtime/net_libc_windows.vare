@@ -720,3 +720,6 @@ const handleFlagInherit = 1
 func winDuplicateHandle(process, h, target uintptr, to *uintptr, access uint32, inherit int32, options uint32) int32
 
 const duplicateSameAccess = 2
+
+// SocketPair is unavailable on this host.
+func SocketPair(kind int) (int, int, int) { return 0, 0, ENOTSUP }

@@ -6,10 +6,11 @@ import (
 	"net"
 )
 
-// Acceptor owns one TCP listener on the calling thread. It transfers
+// Acceptor owns one TCP or Unix listener on the calling thread. It transfers
 // accepted sockets to other loops without binding them to a completion port.
 type Acceptor struct {
 	listener *net.TCPListener
+	unix     *net.UnixListener
 	loop     *Loop
 	stop     *cancel.Source
 	handle   Handle
@@ -20,7 +21,7 @@ type Acceptor struct {
 // acceptor is freed. The submitting token governs the lifetime of admission.
 //
 // vet:result 1 own
-func AdoptListener(listener *net.TCPListener, a mem.Allocator = context.allocator) *Acceptor cant Closed, NoMemory {
+func AdoptListener(source net.Listener, a mem.Allocator = context.allocator) *Acceptor cant Closed, NoMemory {
 	// Poll watches just the listener and a wake descriptor. In particular,
 	// an accepted Windows socket is free to join the destination IOCP.
 	l := try New(Config{Backend: "poll", MaxConnections: 1, MaxOperations: 1}, a)
@@ -36,14 +37,16 @@ func AdoptListener(listener *net.TCPListener, a mem.Allocator = context.allocato
 		fail NoMemory("no memory for listener cancellation")
 	}
 	s := l.claim(true)
-	if !listener.MoveListener(&s.fd, stop) {
+	listener, _ := source.(*net.TCPListener)
+	unix, _ := source.(*net.UnixListener)
+	if !listener.MoveListener(&s.fd, stop) && !unix.MoveListener(&s.fd, stop) {
 		stop.Free()
 		free(b, a)
 		l.Free()
 		fail Closed("listener unavailable")
 	}
 	s.rememberFD()
-	*b = Acceptor{listener: listener, loop: l, stop: stop, handle: s.h}
+	*b = Acceptor{unix: unix, listener: listener, loop: l, stop: stop, handle: s.h}
 	return b
 }
 
@@ -62,7 +65,12 @@ func (b *Acceptor) Accept(a mem.Allocator = context.allocator) net.Conn cant {
 		if try b.loop.Wait(batch[:]) != 0 {
 			try batch[0].Check()
 			s := try b.loop.lookup(batch[0].Conn)
-			c := b.listener.AcceptedSocket(&s.fd, a)
+			var c net.Conn
+			if b.unix != nil {
+				c = b.unix.AcceptedSocket(&s.fd, a)
+			} else {
+				c = b.listener.AcceptedSocket(&s.fd, a)
+			}
 			b.loop.release(s)
 			return c
 		}
@@ -70,10 +78,14 @@ func (b *Acceptor) Accept(a mem.Allocator = context.allocator) net.Conn cant {
 }
 
 // Free releases the listener, interrupt registration and loop. Call after
-// the last Accept, before freeing the original net.TCPListener.
+// the last Accept, before freeing the original listener.
 func (b *Acceptor) Free() {
 	a := b.loop.a
-	b.listener.ReleaseListener()
+	if b.unix != nil {
+		b.unix.ReleaseListener()
+	} else {
+		b.listener.ReleaseListener()
+	}
 	b.loop.Free()
 	b.stop.Free()
 	free(b, a)

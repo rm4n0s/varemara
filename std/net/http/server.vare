@@ -3490,9 +3490,15 @@ type AsyncListener interface {
 	AsyncTCP() *net.TCPListener
 }
 
-func asyncTransport(l net.Listener) (*net.TCPListener, bool) {
+func asyncTransport(l net.Listener) (net.Listener, bool) {
+	if local, ok := l.(*net.UnixListener); ok && local != nil && local.Addr().Network() == "unix" {
+		return local, true
+	}
 	if adapter, ok := l.(AsyncListener); ok {
-		return adapter.AsyncTCP(), true
+		if tcp := adapter.AsyncTCP(); tcp != nil {
+			return tcp, true
+		}
+		return nil, true
 	}
 	tcp, ok := l.(*net.TCPListener)
 	return tcp, ok && tcp != nil
@@ -3541,7 +3547,7 @@ func (s *Server) Serve(l net.Listener) cant ServerClosed, AsyncListener grows Se
 		}
 		tcp, ok := asyncTransport(l)
 		if !ok {
-			fail AsyncListener("http: asynchronous service needs a TCP listener or adapter")
+			fail AsyncListener("http: asynchronous service needs a stream listener or adapter")
 		}
 		if tcp != nil {
 			var err error
@@ -3606,12 +3612,14 @@ func (s *Server) Serve(l net.Listener) cant ServerClosed, AsyncListener grows Se
 		}
 		tempDelay = 0
 		if s.Async != nil {
-			if tcp, ok := rwc.(*net.TCPConn); !ok || tcp == nil {
+			tcp, _ := rwc.(*net.TCPConn)
+			unix, _ := rwc.(*net.UnixConn)
+			if tcp == nil && (unix == nil || unix.LocalAddr().Network() != "unix") {
 				if rwc != nil {
 					_ = rwc.Close()
 					rwc.Free()
 				}
-				fail AsyncListener("http: adapter did not return a TCP socket")
+				fail AsyncListener("http: adapter did not return a stream socket")
 			}
 		}
 		reserved, full := s.waitForRoom(admission)
@@ -3625,7 +3633,7 @@ func (s *Server) Serve(l net.Listener) cant ServerClosed, AsyncListener grows Se
 			fail ServerClosed("http: Server closed")
 		}
 		if s.Async != nil {
-			s.background.accept(rwc.(*net.TCPConn), secure)
+			s.background.accept(rwc, secure)
 			continue
 		}
 		c := s.newConn(rwc)
@@ -3791,7 +3799,7 @@ func (s *Server) ServeTLS(l net.Listener, certFile, keyFile string) cant AsyncTL
 			if l != nil {
 				_ = l.Close()
 			}
-			fail AsyncTLS("http: asynchronous HTTPS needs a TCP listener")
+			fail AsyncTLS("http: asynchronous HTTPS needs a stream listener")
 		}
 		if err := s.checkAsync(true); err != nil {
 			_ = l.Close()

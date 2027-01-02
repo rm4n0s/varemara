@@ -1,0 +1,83 @@
+//vare:build unix
+package http
+
+import (
+	"crypto/tls"
+	"io"
+	"net"
+	"os"
+	"strings"
+	"testing"
+	"thread"
+	"time"
+)
+
+// covers: VR-3564
+func TestLocalHTTP(t *testing.T) {
+	dir, err := os.MkdirTemp("", "http")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer strings.Free(dir)
+	defer func() { _ = os.RemoveAll(dir) }()
+	cert := testCertificate(t)
+	defer cert.Free()
+	roots := testRoots(t)
+	conf := tls.Config{RootCAs: &roots, ServerName: "127.0.0.1"}
+	for _, secure := range []bool{false, true} {
+		for _, inline := range []bool{false, true} {
+			addr := net.UnixAddr{Name: strings.Concat(context.temp, dir, "/listener"), Net: "unix"}
+			ln, err := net.ListenUnix("unix", &addr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg := AsyncConfig{Inline: inline}
+			s := Server{Async: &cfg, Handler: HandlerFunc(func(w ResponseWriter, r *Request) {
+				_, _ = io.WriteString(w, "local")
+			})}
+			var certs [1]tls.Certificate
+			certs[0] = cert
+			options := tls.Config{Certificates: certs[:]}
+			if secure {
+				s.TLSConfig = &options
+			}
+			server := &s
+			main, err := thread.Start(func() cant {
+				if secure {
+					try server.ServeTLS(ln, "", "")
+				} else {
+					try server.Serve(ln)
+				}
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, err := net.DialUnix("unix", nil, &addr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var client net.Conn = raw
+			if secure {
+				client = tls.Client(raw, &conf)
+			}
+			if err := client.SetDeadline(time.Now().Add(4 * time.Second)); err != nil {
+				t.Fatal(err)
+			}
+			_, err = io.WriteString(client, "GET / HTTP/1.1\r\nHost: local\r\nConnection: close\r\n\r\n")
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := io.ReadAll(client, context.temp)
+			if err != nil || !strings.HasSuffix(view(data), "local") {
+				t.Errorf("response %q err %v", view(data), err)
+			}
+			client.Free()
+			_ = s.Close()
+			if err := main.Join(); err == nil || !err.HasRoute(Server.Serve.ServerClosed) {
+				t.Error("missing shutdown")
+			}
+			s.Free()
+			ln.Free()
+		}
+	}
+}

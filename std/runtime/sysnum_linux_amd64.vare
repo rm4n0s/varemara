@@ -21,6 +21,7 @@ const (
 	SYS_setitimer        = 38
 	SYS_getpid           = 39
 	SYS_socket           = 41
+	SYS_socketpair       = 53
 	SYS_connect          = 42
 	SYS_sendto           = 44
 	SYS_recvfrom         = 45

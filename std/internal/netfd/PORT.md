@@ -36,3 +36,6 @@ Nothing: the bytes of a connection are moved by the system.
 TryReadMsg and TryWriteMsg perform one nonblocking message transfer for
 the loop owner. ReadMsg and WriteMsg use the same receive and send
 attempts with the synchronous wait and deadline rules.
+
+FD.Pair creates two nonblocking local descriptors through runtime.SocketPair
+where supported. Both ends are closed on configuration failure.

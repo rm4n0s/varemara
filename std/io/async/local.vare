@@ -1,0 +1,242 @@
+package async
+
+import (
+	"internal/netfd"
+	"net"
+	"net/netip"
+	"runtime"
+	"strings"
+	"unsafe"
+)
+
+func unixKind(network string) int {
+	switch network {
+	case "unix":
+		return runtime.SOCK_STREAM
+	case "unixgram":
+		return runtime.SOCK_DGRAM
+	case "unixpacket":
+		return runtime.SOCK_SEQPACKET
+	}
+	return 0
+}
+
+func (s *socket) localSocket(connected bool) {
+	switch s.fd.Kind {
+	case runtime.SOCK_STREAM:
+		s.network = "unix"
+	case runtime.SOCK_DGRAM:
+		s.network = "unixgram"
+	case runtime.SOCK_SEQPACKET:
+		s.network = "unixpacket"
+	}
+	s.packet = s.fd.Kind != runtime.SOCK_STREAM
+	s.connected = connected
+	s.rememberFD()
+}
+
+// SocketPair returns the two connected ends of a local stream, datagram
+// or sequenced-packet pair. The call reserves both slots or neither.
+func (l *Loop) SocketPair(network string) (Handle, Handle) cant {
+	return try l.socketPair(network, func(a, b *netfd.FD, k int) int { return a.Pair(b, k) })
+}
+
+func (l *Loop) socketPair(network string, open func(*netfd.FD, *netfd.FD, int) int) (Handle, Handle) cant InvalidNetwork, QueueFull, Failed {
+	kind := unixKind(network)
+	if kind == 0 {
+		fail InvalidNetwork("expected unix, unixgram or unixpacket")
+	}
+	if l.live+2 > l.cfg.MaxConnections {
+		fail QueueFull("two free socket slots required")
+	}
+	a, b := l.claim(false), l.claim(false)
+	if e := open(&a.fd, &b.fd, kind); e != 0 {
+		l.release(a)
+		l.release(b)
+		fail Failed("cannot create socket pair", errno: e)
+	}
+	a.localSocket(true)
+	b.localSocket(true)
+	return a.h, b.h
+}
+
+// AdoptUnix takes an idle local stream or packet socket. Free the old
+// wrapper after success. The caller retains responsibility for path cleanup.
+func (l *Loop) AdoptUnix(c *net.UnixConn) Handle cant QueueFull, Closed {
+	s := l.claim(false)
+	if s == nil {
+		fail QueueFull("connection limit reached")
+	}
+	if !c.MoveSocket(&s.fd) {
+		l.release(s)
+		fail Closed("Unix socket unavailable")
+	}
+	s.localSocket(c.RemoteAddr() != nil)
+	return s.h
+}
+
+// ConnectUnix starts a nonblocking local stream or sequenced-packet
+// connection. Use AdoptUnix for an already bound datagram endpoint.
+func (l *Loop) ConnectUnix(network, path string) ID cant InvalidAddress, QueueFull {
+	kind := unixKind(network)
+	var addr runtime.SockAddr
+	if kind == 0 || kind == runtime.SOCK_DGRAM || path == "" || !addr.SetUnix(path) {
+		fail InvalidAddress("invalid local stream address")
+	}
+	s := l.claim(false)
+	if s == nil {
+		fail QueueFull("connection limit reached")
+	}
+	id, err := l.reserve(ConnectDone, Handle{})
+	if err != nil {
+		l.release(s)
+		fail err
+	}
+	at, _ := here(l.a)
+	if err := l.save(id, at); err != nil {
+		l.release(s)
+		fail err
+	}
+	s.write, s.connecting = id, true
+	if !l.begin(id, s) {
+		return id
+	}
+	if e := s.fd.Open(runtime.AF_UNIX, kind, 0); e != 0 {
+		l.connected(s, netfd.System, e)
+		return id
+	}
+	s.localSocket(true)
+	if l.driver != nil && l.cfg.Backend == "io_uring" {
+		l.submit(&l.ops[id.key.Index()], nil, &addr)
+	} else {
+		why, e := s.fd.TryConnect(&addr)
+		if l.driver != nil && (why == netfd.WouldBlock || why == netfd.Interrupted) {
+			why, e = netfd.System, runtime.ENOTSUP
+		}
+		l.connected(s, why, e)
+	}
+	return id
+}
+
+// TryDetachUnix moves a local socket back to net after all its operations
+// have been checked. Failure leaves ownership with the loop.
+//
+// vet:result 1 own
+func (l *Loop) TryDetachUnix(h Handle) *net.UnixConn {
+	if !l.connections.Live(h.key) {
+		return nil
+	}
+	s := &l.sockets[h.key.Index()]
+	if s.fd.Family != runtime.AF_UNIX || s.bound {
+		return nil
+	}
+	network, connected := s.network, s.connected
+	var fd netfd.FD
+	if !l.takeSocket(s, &fd) {
+		return nil
+	}
+	return net.TakeUnixSocket(&fd, network, connected, l.a)
+}
+
+// TryDetachStream transfers an idle TCP or Unix stream to net.
+func (l *Loop) TryDetachStream(h Handle) net.Conn {
+	if !l.connections.Live(h.key) || l.sockets[h.key.Index()].packet {
+		return nil
+	}
+	if c := l.TryDetach(h); c != nil {
+		return c
+	}
+	if c := l.TryDetachUnix(h); c != nil {
+		return c
+	}
+	return nil
+}
+
+// CloseWrite shuts down one stream's sending half after prior writes.
+// Reads and already received bytes remain available.
+func (l *Loop) CloseWrite(h Handle) cant Busy, Failed {
+	s := try l.lookup(h)
+	if s.listener || s.write != (ID{}) || s.packet && s.fd.Kind != runtime.SOCK_SEQPACKET {
+		fail Busy("expected a stream with no pending writes")
+	}
+	if why, e := s.fd.Shutdown(runtime.SHUT_WR); why != netfd.OK {
+		fail Failed("write shutdown failed", errno: e)
+	}
+}
+
+// CloseRead shuts down a stream's receiving half after prior reads.
+func (l *Loop) CloseRead(h Handle) cant Busy, Failed {
+	s := try l.lookup(h)
+	if s.listener || s.read != (ID{}) || s.packet && s.fd.Kind != runtime.SOCK_SEQPACKET {
+		fail Busy("expected a stream with no pending reads")
+	}
+	if why, e := s.fd.Shutdown(runtime.SHUT_RD); why != netfd.OK {
+		fail Failed("read shutdown failed", errno: e)
+	}
+}
+
+// UnixPaths copies the local and peer paths into caller storage.
+// Unnamed sockets have empty paths. The final result identifies a Unix socket.
+func (l *Loop) UnixPaths(h Handle, local, peer *[108]byte) (int, int, bool) {
+	if !l.connections.Live(h.key) {
+		return 0, 0, false
+	}
+	s := &l.sockets[h.key.Index()]
+	if s.fd.Family != runtime.AF_UNIX {
+		return 0, 0, false
+	}
+	var a, b runtime.SockAddr
+	_, _ = s.fd.LocalAddr(&a)
+	_, _ = s.fd.RemoteAddr(&b)
+	return a.Unix(local), b.Unix(peer), true
+}
+
+// ListenIP opens a bound raw IP packet socket where the host permits
+// it. ReadPacket exposes the host's raw payload, including any IP header.
+func (l *Loop) ListenIP(local netip.Addr, protocol int) Handle cant {
+	return try l.listenIP(local, protocol, func(fd *netfd.FD, family, proto int) int { return fd.Open(family, runtime.SOCK_RAW, proto) })
+}
+
+func (l *Loop) listenIP(local netip.Addr, protocol int, open func(*netfd.FD, int, int) int) Handle cant InvalidAddress, QueueFull, Failed {
+	if protocol < 1 || protocol > 255 || !local.IsValid() || local.Zone() != "" {
+		fail InvalidAddress("expected a numeric IP and protocol")
+	}
+	s := l.claim(false)
+	if s == nil {
+		fail QueueFull("connection limit reached")
+	}
+	addr := inetAddress(netip.AddrPortFrom(local, 0), 0)
+	e := open(&s.fd, addr.Family(), protocol)
+	if e == 0 {
+		_, e = s.fd.Bind(&addr)
+	}
+	if e != 0 {
+		l.release(s)
+		fail Failed("cannot bind IP socket", errno: e)
+	}
+	s.packet = true
+	s.rememberFD()
+	return s.h
+}
+
+func localAddress(addr *runtime.SockAddr) string {
+	var path [108]byte
+	n := addr.Unix(&path)
+	return strings.FromBytes(path[:n])
+}
+
+func pathView(name *[108]byte, n int) string {
+	if n == 0 {
+		return ""
+	}
+	return unsafe.String(&name[0], n)
+}
+
+// AdoptStream moves a connected TCP or Unix stream into l.
+func (l *Loop) AdoptStream(c net.Conn) Handle cant {
+	if u, ok := c.(*net.UnixConn); ok && u != nil && u.LocalAddr().Network() == "unix" {
+		return try l.AdoptUnix(u)
+	}
+	tcp, _ := c.(*net.TCPConn)
+	return try l.Adopt(tcp)
+}

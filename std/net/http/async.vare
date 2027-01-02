@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-// AsyncConfig opts into loop-driven HTTP over TCP or TLS. The zero value
+// AsyncConfig opts into loop-driven HTTP over TCP or Unix streams, with optional TLS. The zero value
 // uses one I/O loop and one separate handler thread.
 type AsyncConfig struct {
 	// Workers counts I/O loops and defaults to one.
@@ -229,7 +229,7 @@ func (b *asyncServer) assign() *asyncOwner {
 	}
 }
 
-func (b *asyncServer) accept(peer *net.TCPConn, config *tls.Config = nil) {
+func (b *asyncServer) accept(peer net.Conn, config *tls.Config = nil) {
 	s := b.server
 	w, ok := new(asyncWire, s.memory())
 	if !ok {
@@ -363,7 +363,7 @@ func (b *asyncOwner) run() cant {
 			next := w.next
 			w.next = nil
 			if w.h == (async.Handle{}) {
-				h, err := b.loop.Adopt(w.peer)
+				h, err := b.loop.AdoptStream(w.peer)
 				if err != nil {
 					free(err)
 					w.finish()
@@ -448,7 +448,7 @@ type asyncWire struct {
 	override                      *tls.Config
 	owner                         *asyncOwner
 	next                          *asyncWire
-	peer                          *net.TCPConn
+	peer                          net.Conn
 	c                             *conn
 	h                             async.Handle
 	timer                         *cancel.Source

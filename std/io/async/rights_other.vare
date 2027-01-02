@@ -1,0 +1,4 @@
+//vare:build !unix
+package async
+
+func discardRights(control []byte) {}

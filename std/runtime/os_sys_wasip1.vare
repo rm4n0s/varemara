@@ -2,9 +2,9 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 //
-// The functions of the host, the rights and the search for the directory of a path
-// (cleanPath, prepare, osOpenat) are ported to Varemara from Go 1.27.3,
-// src/syscall/fs_wasip1.go.
+// Ported to Varemara from Go 1.27.3, src/syscall/fs_wasip1.go.
+// This includes the host functions, rights and directory search
+// (cleanPath, prepare, osOpenat).
 
 package runtime
 

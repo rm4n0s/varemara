@@ -2,9 +2,9 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 //
-// What the calls do, and with which flags, is ported to Varemara from Go 1.27.3:
-// Open, Read, Seek, Mkdir, Ftruncate and UtimesNano of
-// src/syscall/syscall_windows.go, stat and statHandle of src/os/stat_windows.go,
+// Ported to Varemara from Go 1.27.3, src/syscall/syscall_windows.go.
+// The calls and flags follow Open, Read, Seek, Mkdir, Ftruncate and
+// UtimesNano there, stat and statHandle of src/os/stat_windows.go,
 // Symlink, Remove and readReparseLinkHandle of src/os/file_windows.go,
 // addExtendedPrefix of src/os/path_windows.go, Pread, Pwrite and Fchmod of
 // src/internal/poll/fd_windows.go and readdir of src/os/dir_windows.go.

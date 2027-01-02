@@ -817,3 +817,13 @@ func (f *FD) Move(from *FD) bool {
 	*f = FD{Family: from.Family, Kind: from.Kind, sys: from.sys, state: opened}
 	return true
 }
+
+// Pair initializes two empty descriptors as a connected local pair.
+func (f *FD) Pair(other *FD, kind int) int {
+	a, b, e := runtime.SocketPair(kind)
+	if e == 0 {
+		*f = FD{Family: runtime.AF_UNIX, Kind: kind, sys: a, state: opened}
+		*other = FD{Family: runtime.AF_UNIX, Kind: kind, sys: b, state: opened}
+	}
+	return e
+}

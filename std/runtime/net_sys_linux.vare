@@ -83,3 +83,10 @@ func osFcntl(fd, what, value int32) (int, int) {
 func osIoctl(fd int32, what uintptr, arg unsafe.Pointer) int {
 	return errnoOf(rawSyscall(SYS_ioctl, uintptr(fd), what, uintptr(arg), 0, 0, 0))
 }
+
+// SocketPair creates a nonblocking, close-on-exec Unix socket pair.
+func SocketPair(kind int) (int, int, int) {
+	var pair [2]int32
+	e := errnoOf(rawSyscall(SYS_socketpair, AF_UNIX, uintptr(kind|sockNonblock|sockCloexec), 0, uintptr(unsafe.Pointer(&pair)), 0, 0))
+	return int(pair[0]), int(pair[1]), e
+}

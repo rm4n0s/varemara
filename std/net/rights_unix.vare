@@ -92,3 +92,7 @@ func closeRights(data []byte) cant {
 		fail first
 	}
 }
+
+// CloseUnixRights releases complete descriptors in kernel-generated
+// control data, including a truncated transfer. Call only once.
+func CloseUnixRights(control []byte) cant { try closeRights(control) }

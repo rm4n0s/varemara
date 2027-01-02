@@ -1,0 +1,9 @@
+//vare:build unix
+package async
+
+import "net"
+
+func discardRights(control []byte) {
+	err := net.CloseUnixRights(control)
+	free(err)
+}

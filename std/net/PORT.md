@@ -228,3 +228,8 @@ without resetting its socket options. Applications use Loop.TryDetach.
 UDPConn.MoveSocket hands an idle descriptor to io/async.Loop.AdoptUDP.
 Address values belong to the old wrapper. Free that wrapper separately.
 The moved socket keeps multicast memberships and buffer settings.
+
+UnixConn.MoveSocket and TakeUnixSocket exchange an idle descriptor with
+io/async. UnixListener.MoveListener, AcceptedSocket and ReleaseListener
+preserve Close and SetUnlinkOnClose. On Unix, CloseUnixRights releases
+descriptors in ancillary data the receiver does not keep.

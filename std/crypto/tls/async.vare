@@ -27,23 +27,28 @@ type AsyncConn struct {
 // vet:result 1 own
 func Adopt(l *async.Loop, c *Conn) *AsyncConn cant NotReady, NoMemory {
 	tcp, ok := c.conn.(*net.TCPConn)
+	unix, isUnix := c.conn.(*net.UnixConn)
+	ok = ok || isUnix && unix != nil && unix.LocalAddr().Network() == "unix"
 	if !ok || !c.isHandshakeComplete.Load() || c.activeCall.Load() != 0 {
-		fail NotReady("tls: expected an idle negotiated TCP session")
+		fail NotReady("tls: expected an idle negotiated stream")
 	}
 	s, ok := new(AsyncConn, c.alloc)
 	if !ok {
 		fail NoMemory("tls: no memory for async stream")
 	}
-	local := tcp.LocalAddr().(*net.TCPAddr)
-	peer := tcp.RemoteAddr().(*net.TCPAddr)
-	s.wire.local, s.wire.remote = *local, *peer
-	h, err := l.Adopt(tcp)
+	if isUnix {
+		s.wire.setPaths(unix.LocalAddr().(*net.UnixAddr).Name, unix.RemoteAddr().(*net.UnixAddr).Name)
+	} else {
+		s.wire.local = *tcp.LocalAddr().(*net.TCPAddr)
+		s.wire.remote = *tcp.RemoteAddr().(*net.TCPAddr)
+	}
+	h, err := l.AdoptStream(c.conn)
 	if err != nil {
 		free(s, c.alloc)
 		fail err
 	}
 	s.established = true
-	tcp.Free()
+	c.conn.Free()
 	s.loop, s.h, s.conn = l, h, c
 	c.conn = &s.wire
 	return s
@@ -124,13 +129,25 @@ func (s *AsyncConn) submit(kind async.Kind, b []byte) async.ID cant Busy, Handsh
 // rawInput. Writes are staged separately so an alert or a key update on
 // the read side never mutates a buffer loaned to a pending send.
 type asyncWire struct {
+	names         [2][108]byte
+	ua, ub        net.UnixAddr
 	local, remote net.TCPAddr
 	current       *recordOp
 	eof           bool
 }
 
-func (w *asyncWire) LocalAddr() net.Addr               { return &w.local }
-func (w *asyncWire) RemoteAddr() net.Addr              { return &w.remote }
+func (w *asyncWire) LocalAddr() net.Addr {
+	if w.ua.Net != "" {
+		return &w.ua
+	}
+	return &w.local
+}
+func (w *asyncWire) RemoteAddr() net.Addr {
+	if w.ub.Net != "" {
+		return &w.ub
+	}
+	return &w.remote
+}
 func (w *asyncWire) SetDeadline(t time.Time) cant      {}
 func (w *asyncWire) SetReadDeadline(t time.Time) cant  {}
 func (w *asyncWire) SetWriteDeadline(t time.Time) cant {}
@@ -337,7 +354,7 @@ func (s *AsyncConn) TryDetach() *Conn {
 	if !s.established || s.closed || s.broken || s.reader.s != nil || s.writer.s != nil {
 		return nil
 	}
-	tcp := s.loop.TryDetach(s.h)
+	tcp := s.loop.TryDetachStream(s.h)
 	if tcp == nil {
 		return nil
 	}
@@ -351,4 +368,11 @@ func (s *AsyncConn) TryDetach() *Conn {
 	free(s.writer.out)
 	free(s, c.alloc)
 	return c
+}
+
+func (w *asyncWire) setPaths(a, b string) {
+	na := copy(w.names[0][:], bytesOf(a))
+	nb := copy(w.names[1][:], bytesOf(b))
+	w.ua = net.UnixAddr{Net: "unix", Name: view(w.names[0][:na])}
+	w.ub = net.UnixAddr{Net: "unix", Name: view(w.names[1][:nb])}
 }

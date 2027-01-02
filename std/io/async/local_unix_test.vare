@@ -1,0 +1,316 @@
+//vare:build unix
+package async
+
+import (
+	"net"
+	"os"
+	"runtime"
+	"strings"
+	"syscall"
+	"testing"
+)
+
+// covers: VR-3564
+func TestLocalPairs(t *testing.T) {
+	for _, backend := range []string{"", "poll"} {
+		l, err := New(Config{MaxConnections: 2, Backend: backend})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer l.Free()
+		a, b, err := l.SocketPair("unix")
+		if err != nil {
+			t.Fatal(err)
+		}
+		send, err := l.Write(a, []byte{7})
+		if err != nil {
+			t.Fatal(err)
+		}
+		success(t, l, send)
+		if err := l.CloseWrite(a); err != nil {
+			t.Fatal(err)
+		}
+		var buf [8]byte
+		read, err := l.Read(b, buf[:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if success(t, l, read).N != 1 || buf[0] != 7 {
+			t.Fatal("half close dropped bytes")
+		}
+		read, err = l.Read(b, buf[:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := one(t, l, read)
+		if err := c.Check(); !IsEOF(err) {
+			t.Error("expected EOF")
+		}
+		if err := l.CloseRead(b); err != nil {
+			t.Fatal(err)
+		}
+		peer := l.TryDetachUnix(b)
+		if peer == nil {
+			t.Fatal("detach")
+		}
+		b, err = l.AdoptUnix(peer)
+		peer.Free()
+		if err != nil {
+			t.Fatal(err)
+		}
+		send, err = l.Write(b, []byte{8})
+		if err != nil {
+			t.Fatal(err)
+		}
+		success(t, l, send)
+		read, err = l.Read(a, buf[:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if success(t, l, read).N != 1 || buf[0] != 8 {
+			t.Fatal("reverse transfer")
+		}
+		closeSocket(t, l, a)
+		closeSocket(t, l, b)
+		for _, network := range []string{"unixgram", "unixpacket"} {
+			a, b, err = l.SocketPair(network)
+			if err != nil && network == "unixpacket" {
+				t.Logf("sequenced packets unavailable: %v", err)
+				continue
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, n := range []int{3, 5} {
+				src := Packet{Data: buf[:n]}
+				id, err := l.WritePacket(a, &src)
+				if err != nil {
+					t.Fatal(err)
+				}
+				success(t, l, id)
+			}
+			for _, n := range []int{3, 5} {
+				dst := Packet{Data: buf[:]}
+				id, err := l.ReadPacket(b, &dst)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if success(t, l, id).N != n || dst.Path != "" {
+					t.Fatal("merged packets or wrong peer")
+				}
+			}
+			closeSocket(t, l, a)
+			closeSocket(t, l, b)
+		}
+	}
+}
+
+// covers: VR-3564
+func TestLocalRights(t *testing.T) {
+	r, w, e := runtime.Pipe()
+	if e != 0 {
+		t.Fatal(e)
+	}
+	defer runtime.FileClose(r)
+	defer runtime.FileClose(w)
+	for _, mode := range []string{"check", "drain", "truncate", "cancel"} {
+		l, err := New(Config{MaxConnections: 2})
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, b, err := l.SocketPair("unixgram")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var space [64]byte
+		src := Packet{Data: []byte{1}}
+		dst := Packet{Data: []byte{0}, Control: space[:]}
+		if mode == "truncate" {
+			dst.Control = space[:syscall.CmsgLen(4)]
+			src.Control = syscall.UnixRights(r, w, r, w)
+		} else {
+			src.Control = syscall.UnixRights(r)
+		}
+		defer free(src.Control)
+		if mode == "cancel" {
+			id, err := l.ReadPacket(b, &dst)
+			if err != nil || !l.Cancel(id) {
+				t.Fatal("cancel")
+			}
+			c := one(t, l, id)
+			if err := c.Check(); err == nil || dst.ControlBytes != 0 {
+				t.Fatal("cancelled rights")
+			}
+			l.Free()
+			continue
+		}
+		id, err := l.WritePacket(a, &src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := one(t, l, id)
+		if err := done.Check(); err != nil {
+			num, _ := err.Int("errno")
+			t.Fatalf("send %s errno %d", mode, num)
+		}
+		id, err = l.ReadPacket(b, &dst)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := one(t, l, id)
+		if l.TryDetachUnix(b) != nil {
+			t.Fatal("unchecked transfer detached")
+		}
+		if mode != "drain" {
+			if err := c.Check(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if mode == "truncate" {
+			if dst.Flags&runtime.MSG_CTRUNC == 0 || dst.ControlBytes != 0 {
+				t.Fatal("exposed truncated rights")
+			}
+			l.Free()
+			continue
+		}
+		// Inspect the kernel result for the ownership check below.
+		m, _, ok := syscall.NextControl(space[:dst.ControlBytes])
+		if !ok {
+			t.Fatal("control message")
+		}
+		fds, err := syscall.ParseUnixRights(&m, context.temp)
+		if err != nil || len(fds) != 1 {
+			t.Fatal("rights")
+		}
+		fd := fds[0]
+		l.Free()
+		flags, e := runtime.DescriptorFlags(fd)
+		if mode == "drain" {
+			if e == 0 {
+				t.Fatal("leaked descriptor")
+			}
+		} else {
+			if e != 0 || flags&runtime.FD_CLOEXEC == 0 {
+				t.Error("descriptor flags")
+			}
+			runtime.FileClose(fd)
+		}
+	}
+}
+
+// covers: VR-3564
+func TestLocalNames(t *testing.T) {
+	dir, err := os.MkdirTemp("", "loop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer strings.Free(dir)
+	defer func() { _ = os.RemoveAll(dir) }()
+	path := strings.Concat(context.temp, dir, "/stream")
+	addr := net.UnixAddr{Name: path, Net: "unix"}
+	ln, err := net.ListenUnix("unix", &addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Free()
+	a, err := AdoptListener(ln)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Free()
+	l := testLoop(t)
+	defer l.Free()
+	id, err := l.ConnectUnix("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := success(t, l, id).Conn
+	peer, err := a.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer peer.Free()
+	var local, remote [108]byte
+	_, n, ok := l.UnixPaths(h, &local, &remote)
+	if !ok || pathView(&remote, n) != path {
+		t.Fatal("wrong peer name")
+	}
+	closeSocket(t, l, h)
+	if err := ln.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); err == nil {
+		t.Fatal("path retained")
+	}
+	id, err = l.ConnectUnix("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := one(t, l, id)
+	if err := c.Check(); err == nil || !err.HasRoute(Loop.ConnectUnix->operation.report.Failed) {
+		t.Fatal("stale socket")
+	}
+}
+
+// covers: VR-3564
+func TestLocalNamedPacket(t *testing.T) {
+	dir, err := os.MkdirTemp("", "gram")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer strings.Free(dir)
+	defer func() { _ = os.RemoveAll(dir) }()
+	l, err := New(Config{MaxConnections: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Free()
+	var handles [2]Handle
+	paths := []string{strings.Concat(context.temp, dir, "/a"), strings.Concat(context.temp, dir, "/b")}
+	for i, path := range paths {
+		addr := net.UnixAddr{Name: path, Net: "unixgram"}
+		c, err := net.ListenUnixgram("unixgram", &addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		handles[i], err = l.AdoptUnix(c)
+		c.Free()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 0; i < 2; i++ {
+		src := Packet{Data: []byte{9}, Path: paths[1-i]}
+		dst := Packet{Data: []byte{0}}
+		id, err := l.WritePacket(handles[i], &src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		success(t, l, id)
+		id, err = l.ReadPacket(handles[1-i], &dst)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if success(t, l, id).N != 1 || dst.Path != paths[i] || dst.Data[0] != 9 {
+			t.Fatal("named packet")
+		}
+	}
+	addr := net.UnixAddr{Name: strings.Concat(context.temp, dir, "/keep"), Net: "unix"}
+	ln, err := net.ListenUnix("unix", &addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Free()
+	ln.SetUnlinkOnClose(false)
+	a, err := AdoptListener(ln)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ln.Close(); err != nil {
+		t.Fatal(err)
+	}
+	a.Free()
+	if _, err := os.Stat(addr.Name); err != nil {
+		t.Fatal("kept path removed")
+	}
+}

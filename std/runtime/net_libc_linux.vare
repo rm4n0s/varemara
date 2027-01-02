@@ -20,3 +20,12 @@ func osSocket(family, kind, proto int32) (int, int) {
 func osAccept(fd int32, addr unsafe.Pointer, n *uint32) (int, int) {
 	return sized(int(caccept4(fd, addr, n, sockNonblock|sockCloexec)))
 }
+
+// SocketPair creates two nonblocking local sockets with close-on-exec.
+func SocketPair(kind int) (int, int, int) {
+	var pair [2]int32
+	if csocketpair(AF_UNIX, int32(kind)|sockNonblock|sockCloexec, 0, &pair) != 0 {
+		return 0, 0, errno()
+	}
+	return int(pair[0]), int(pair[1]), 0
+}

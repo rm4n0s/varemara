@@ -57,6 +57,7 @@ const (
 	SYS_getgid           = 176
 	SYS_getegid          = 177
 	SYS_socket           = 198
+	SYS_socketpair       = 199
 	SYS_bind             = 200
 	SYS_listen           = 201
 	SYS_connect          = 203

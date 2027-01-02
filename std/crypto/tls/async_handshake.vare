@@ -49,7 +49,13 @@ func asyncEndpoint(l *async.Loop, h async.Handle, cfg *Config, p *async.Pool, cl
 		fail NoMemory("tls: no memory for async stream")
 	}
 	s.loop, s.h, s.pool = l, h, p
-	s.wire.local, s.wire.remote = net.TCPAddrFromAddrPort(local), net.TCPAddrFromAddrPort(remote)
+	if !local.IsValid() {
+		var a, b [108]byte
+		na, nb, _ := l.UnixPaths(h, &a, &b)
+		s.wire.setPaths(view(a[:na]), view(b[:nb]))
+	} else {
+		s.wire.local, s.wire.remote = net.TCPAddrFromAddrPort(local), net.TCPAddrFromAddrPort(remote)
+	}
 	if client {
 		s.conn = Client(&s.wire, cfg, a)
 	} else {

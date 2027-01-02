@@ -155,6 +155,9 @@ func (l *Loop) RemoteAddr(h Handle) netip.AddrPort cant Failed {
 }
 
 func numeric(addr *runtime.SockAddr) netip.AddrPort {
+	if addr.Family() == runtime.AF_UNIX {
+		return netip.AddrPort{}
+	}
 	if addr.Family() == runtime.AF_INET {
 		ip, port := addr.Inet4()
 		return netip.AddrPortFrom(netip.AddrFrom4(ip), uint16(port))
@@ -443,31 +446,43 @@ func (l *Loop) TryDetach(h Handle) *net.TCPConn {
 		return nil
 	}
 	s := &l.sockets[h.key.Index()]
-	if s.packet || s.listener || s.closing || s.connecting || s.read != (ID{}) || s.write != (ID{}) {
+	if s.packet || s.fd.Family == runtime.AF_UNIX {
 		return nil
+	}
+	var fd netfd.FD
+	if !l.takeSocket(s, &fd) {
+		return nil
+	}
+	return net.TakeTCPStream(&fd, l.a)
+}
+
+func (l *Loop) takeSocket(s *socket, fd *netfd.FD) bool {
+	h := s.h
+	if s.listener || s.closing || s.connecting || s.read != (ID{}) || s.write != (ID{}) {
+		return false
 	}
 	// A completed read can still own the socket buffer until Check.
 	for i := range l.ops {
 		if l.ops[i].result.Conn == h {
-			return nil
+			return false
 		}
 	}
 	if l.changeInterest(s, 0) != 0 {
 		l.changed(s)
-		return nil
+		return false
 	}
-	var fd netfd.FD
+
 	if s.bound {
 		// IOCP associations last for the lifetime of the handle.
 		// Create a fresh socket handle before retiring the bound one.
 		n, e := runtime.Dup(s.number)
 		if e != 0 {
-			return nil
+			return false
 		}
 		fd.AdoptStream(n, s.fd.Family)
 	} else {
 		fd.Take(&s.fd)
 	}
 	l.release(s)
-	return net.TakeTCPStream(&fd, l.a)
+	return true
 }

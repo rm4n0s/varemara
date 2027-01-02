@@ -40,3 +40,6 @@ func osRecvmsg(fd int32, m *Msghdr, flags int32) (int, int) { return 0, ENOSYS }
 func osFcntl(fd, what, value int32) (int, int) { return 0, ENOSYS }
 
 func osIoctl(fd int32, what uintptr, arg unsafe.Pointer) int { return ENOSYS }
+
+// SocketPair is unavailable on this host.
+func SocketPair(kind int) (int, int, int) { return 0, 0, ENOTSUP }

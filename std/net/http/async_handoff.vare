@@ -60,7 +60,7 @@ func (t *Tunnel) Adopt(l *async.Loop) (async.Handle, *tls.AsyncConn) cant Taken 
 		t.conn = nil
 		return async.Handle{}, s
 	}
-	h := try l.Adopt(t.conn.(*net.TCPConn))
+	h := try l.AdoptStream(t.conn)
 	t.conn.Free()
 	t.conn = nil
 	return h, nil
@@ -141,7 +141,7 @@ func (w *asyncWire) moveStream() *Tunnel {
 		}
 		t.conn, w.secure = conn, nil
 	} else {
-		conn := w.owner.loop.TryDetach(w.h)
+		conn := w.owner.loop.TryDetachStream(w.h)
 		if conn == nil {
 			t.Free()
 			return nil
