@@ -2570,9 +2570,12 @@ func (cc *ClientConn) forgetStreamID(id uint32) {
 		closeNow = true
 	}
 
+	idle := len(cc.streams) == 0 && cc.streamsReserved == 0
 	cc.mu.Unlock()
 	if closeNow {
 		cc.closeConn()
+	} else if idle {
+		cc.t.TrimIdle()
 	}
 }
 

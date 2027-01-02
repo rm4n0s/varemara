@@ -1,0 +1,342 @@
+//vare:build !wasm32
+package http
+
+import (
+	"cancel"
+	"io"
+	"io/async"
+	"mem"
+	"net"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// covers: VR-3568
+func TestClientAsyncDialLimit(t *testing.T) {
+	for _, sameHost := range []bool{false, true} {
+		l, p := clientLoop(t)
+		defer p.Free()
+		defer l.Free()
+		tr := newTransport()
+		defer tr.Free()
+		second := "http://second.test/"
+		if sameHost {
+			tr.MaxPendingDialsPerHost = 1
+			second = "http://first.test/"
+		} else {
+			tr.MaxPendingDials = 1
+		}
+		tr.MaxWaitersPerHost = 3
+		copy := tr.Clone()
+		if copy.MaxPendingDials != tr.MaxPendingDials || copy.MaxPendingDialsPerHost != tr.MaxPendingDialsPerHost || copy.MaxWaitersPerHost != 3 {
+			t.Fatal("clone")
+		}
+		copy.Free()
+		entered := sync.NewChan[int](1)
+		defer entered.Free()
+		tr.Dial = func(network, address string, a mem.Allocator) net.Conn cant {
+			entered.Send(1)
+			_ = context.cancel.Wait(time.Minute)
+			try cancel.Check()
+			return nil
+		}
+		r1 := newTestRequest(t, "GET", "http://first.test/", nil)
+		defer r1.Free()
+		r2 := newTestRequest(t, "GET", second, nil)
+		defer r2.Free()
+		var a, b AsyncResponse
+		id, err := tr.RoundTripAsync(l, p, r1, &a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = entered.Recv()
+		next, err := tr.RoundTripAsync(l, p, r2, &b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := clientResult(t, l, next)
+		if err := c.Check(); err == nil || !err.HasRoute(Transport.RoundTrip->Transport.getConn.QueueFull) {
+			t.Fatalf("limit %v", err)
+		}
+		_ = l.Cancel(id)
+		c = clientResult(t, l, id)
+		if err := c.Check(); err == nil || err.Tag.Name != "Cancelled" || tr.dialing != 0 || len(tr.hosts) != 0 {
+			t.Fatal("dial leaked")
+		}
+	}
+}
+
+// covers: VR-3568
+func TestClientAsyncWaiter(t *testing.T) {
+	for _, workers := range []int{1, 3} {
+		f := newFake(t, func(x *exchange) bool { x.ok("body"); return true })
+		defer f.Free()
+		tr := newTransport()
+		tr.MaxConnsPerHost, tr.MaxWaitersPerHost = 1, 1
+		defer tr.Free()
+		p, err := async.NewPool(async.PoolConfig{Workers: workers, Queue: 3})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer p.Free()
+		l, err := async.New(async.Config{MaxConnections: 2, MaxOperations: 6})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer l.Free()
+		var a, b, c AsyncResponse
+		first := newTestRequest(t, "GET", f.url, nil)
+		defer first.Free()
+		id, err := tr.RoundTripAsync(l, p, first, &a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		clientOK(t, l, id)
+		var parked async.ID
+		if workers > 1 {
+			pending := newTestRequest(t, "GET", f.url, nil)
+			defer pending.Free() //vare:vet-ignore deferblock the waiter is retired before leaving this block
+			parked, err = tr.RoundTripAsync(l, p, pending, &b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			trp := &tr
+			waitUntil(t, "one pending request", func() bool {
+				trp.mu.Lock()
+				defer trp.mu.Unlock()
+				for _, h := range trp.hosts {
+					if h.waiters == 1 {
+						return true
+					}
+				}
+				return false
+			})
+			last := newTestRequest(t, "GET", f.url, nil)
+			full, err := tr.RoundTripAsync(l, p, last, &c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			result := clientResult(t, l, full)
+			if err := result.Check(); err == nil || !err.HasRoute(Transport.getConn.QueueFull) {
+				t.Fatal("waiter bound")
+			}
+			last.Free()
+			_ = l.Cancel(parked)
+			result = clientResult(t, l, parked)
+			if err := result.Check(); err == nil || err.Tag.Name != "Cancelled" {
+				t.Fatal("wait cancellation")
+			}
+		} else {
+			next := newTestRequest(t, "GET", f.url, nil)
+			id, err = tr.RoundTripAsync(l, p, next, &b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			result := clientResult(t, l, id)
+			if err := result.Check(); err == nil || !err.HasRoute(Transport.getConn.QueueFull) {
+				t.Fatal("last worker")
+			}
+			next.Free()
+		}
+		if asyncText(t, &a) != "body" {
+			t.Fatal("blocked body")
+		}
+		again := newTestRequest(t, "GET", f.url, nil)
+		id, err = tr.RoundTripAsync(l, p, again, &b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		clientOK(t, l, id)
+		if asyncText(t, &b) != "body" || f.connections() != 1 {
+			t.Fatal("reuse")
+		}
+		again.Free()
+		id, err = tr.CloseIdleConnectionsAsync(l, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		clientOK(t, l, id)
+		if idle, all := tr.counts(); idle != 0 || all != 0 {
+			t.Fatalf("idle %d all %d", idle, all)
+		}
+	}
+}
+
+// covers: VR-3568
+func TestClientAsyncSharedStreams(t *testing.T) {
+	l, p := clientLoop(t)
+	defer p.Free()
+	defer l.Free()
+	hold := sync.NewChan[int](1)
+	defer hold.Free()
+	ready := sync.NewChan[int](1)
+	defer ready.Free()
+	cs := newServerMode(t, http2Mode, HandlerFunc(func(w ResponseWriter, r *Request) {
+		if r.URL.Path == "/held" {
+			ready.Send(1)
+			_, _ = hold.Recv()
+		}
+		_, _ = io.WriteString(w, r.RemoteAddr)
+	}))
+	defer cs.Free()
+	cs.tr.MaxConnsPerHost = 1
+	cs.tr.MaxIdleConns = 1
+	addr := ""
+	for _, path := range []string{"/warm", "/held", "/after"} {
+		req := newTestRequest(t, "GET", cat(cs.url, path), nil)
+		defer req.Free()
+		var a AsyncResponse
+		id, err := cs.c.DoAsync(l, p, req, &a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if path == "/held" {
+			_, _ = ready.Recv()
+			next := newTestRequest(t, "GET", cs.url, nil)
+			var b AsyncResponse
+			other, err := cs.c.DoAsync(l, p, next, &b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			clientOK(t, l, other)
+			if asyncText(t, &b) != addr {
+				t.Fatal("stream opened a second connection")
+			}
+			next.Free()
+			_ = l.Cancel(id)
+			c := clientResult(t, l, id)
+			if err := c.Check(); err == nil || err.Tag.Name != "Cancelled" {
+				t.Fatal("reset")
+			}
+			hold.Send(1)
+			continue
+		}
+		clientOK(t, l, id)
+		if a.Response.ProtoMajor != 2 {
+			t.Fatal("not HTTP/2")
+		}
+		got := asyncText(t, &a)
+		if addr != "" && addr != got {
+			t.Fatal("unrelated connection lost")
+		}
+		addr = got
+	}
+	id, err := cs.tr.CloseIdleConnectionsAsync(l, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clientOK(t, l, id)
+}
+
+// covers: VR-3568
+func TestClientAsyncReplay(t *testing.T) {
+	l, p := clientLoop(t)
+	defer p.Free()
+	defer l.Free()
+	var writes uint32
+	count := &writes
+	f := newFake(t, func(x *exchange) bool {
+		if x.req.Method == "POST" {
+			_ = atomic.AddUint32(count, 1)
+			if x.body() != "once" {
+				t.Error("wrong body")
+			}
+			return false
+		}
+		if x.req.URL.Path == "/stale" {
+			x.ok("done")
+			return false
+		}
+		if x.req.URL.Path == "/large" {
+			x.reply("HTTP/1.1 200 OK\r\nContent-Length: 9000000\r\n\r\nx")
+			return false
+		}
+		x.ok("done")
+		return true
+	})
+	defer f.Free()
+	tr := newTransport()
+	defer tr.Free()
+	for _, path := range []string{"/stale", "/large", "/warm", "/post"} {
+		r := strings.NewReader("once")
+		body := io.NopCloser(&r)
+		defer free(body)
+		req := newTestRequest(t, "GET", cat(f.url, path), nil)
+		defer req.Free()
+		if path == "/post" {
+			req.Body = body
+			req.ContentLength = 4
+			req.Method = "POST"
+		}
+		var s AsyncResponse
+		id, err := tr.RoundTripAsync(l, p, req, &s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := clientResult(t, l, id)
+		err = c.Check()
+		if path == "/post" {
+			if err == nil || atomic.LoadUint32(count) != 1 {
+				t.Fatal("unsafe retry")
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if path == "/large" {
+			finishAsync(t, &s)
+		} else if asyncText(t, &s) != "done" {
+			t.Fatal("response")
+		}
+	}
+	if f.connections() != 3 {
+		t.Fatalf("unexpected dials %d", f.connections())
+	}
+}
+
+// covers: VR-3568
+func TestClientAsyncIdleBudget(t *testing.T) {
+	l, p := clientLoop(t)
+	defer p.Free()
+	defer l.Free()
+	plain := newFake(t, func(x *exchange) bool { x.ok("body"); return true })
+	defer plain.Free()
+	cs := newServerMode(t, http2Mode, HandlerFunc(func(w ResponseWriter, r *Request) { _, _ = io.WriteString(w, "body") }))
+	defer cs.Free()
+	cs.tr.MaxIdleConns = 1
+	cs.tr.IdleConnTimeout = time.Hour
+	for i, url := range []string{cs.url, plain.url, plain.url} {
+		req := newTestRequest(t, "GET", url, nil)
+		defer req.Free()
+		var s AsyncResponse
+		id, err := cs.c.DoAsync(l, p, req, &s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		clientOK(t, l, id)
+		if asyncText(t, &s) != "body" {
+			t.Fatal("body")
+		}
+		if i == 1 {
+			waitUntil(t, "HTTP/2 left the shared idle budget", func() bool {
+				keys := cs.tr.h2.IdleConnStrsForTesting()
+				count := len(keys)
+				for _, key := range keys {
+					strings.Free(key)
+				}
+				free(keys)
+				return count == 0
+			})
+			cs.tr.mu.Lock()
+			cs.tr.oldest.idleAt = time.Now().Add(-2 * time.Hour)
+			cs.tr.mu.Unlock()
+		}
+	}
+	if plain.connections() != 2 {
+		t.Fatal("expired idle connection reused")
+	}
+}

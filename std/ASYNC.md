@@ -192,3 +192,11 @@ inspect Response and call ReadAsync with one buffer at a time. Use N and
 Check on each completion. CloseAsync ends the loan of the request and its
 body once checked. Keep the original token and any hooks alive through
 close. A paused response holds no worker between body operations.
+
+### HTTP client pooling (82.2)
+
+Reuse a Transport. Limit dials with MaxPendingDials and
+MaxPendingDialsPerHost, and queued waits with MaxWaitersPerHost.
+A request can report QueueFull if waiting for an existing connection
+would occupy the last worker. Read or close the held response first.
+Use CloseIdleConnectionsAsync for both protocols.

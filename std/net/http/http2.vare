@@ -768,3 +768,16 @@ func (w *inlineHTTP2Writer) Write(p []byte) int cant ResponseTooLarge {
 	}
 	return try w.out.Write(p)
 }
+
+// IdleLimits returns the remaining shared idle capacity and the configured
+// per-host bound. A negative total means no total limit.
+func (h h2TransportConfig) IdleLimits() (int, int) {
+	t := h.t
+	total := -1
+	if t.MaxIdleConns > 0 {
+		t.mu.Lock()
+		total = max(0, t.MaxIdleConns-t.idleCount)
+		t.mu.Unlock()
+	}
+	return total, t.MaxIdleConnsPerHost
+}

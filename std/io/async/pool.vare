@@ -28,6 +28,7 @@ type Pool struct {
 	ready, retired sync.Cond
 	head, tail     *job
 	active, bytes  int
+	parked         int
 	closed         bool
 }
 
@@ -365,4 +366,24 @@ func (p *Pool) Free() {
 	}
 	free(p.threads, p.a)
 	free(p, p.a)
+}
+
+// TryPark reserves permission for one worker to wait on another operation
+// in the same pool. Keep one worker available to release the dependency.
+// Pair every successful call with Unpark.
+func (p *Pool) TryPark() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.parked >= p.cfg.Workers-1 {
+		return false
+	}
+	p.parked++
+	return true
+}
+
+// Unpark releases a successful TryPark reservation.
+func (p *Pool) Unpark() {
+	p.mu.Lock()
+	p.parked--
+	p.mu.Unlock()
 }

@@ -534,3 +534,8 @@ order. The loop records a successful reply once both have arrived.
 An inline read timeout posts the stream ID to the owner, which checks
 that the request still awaits its body. A reset retires the stream while
 outstanding writes keep their storage pinned.
+
+TrimIdle applies optional limits from the embedding HTTP transport after
+the last stream retires or an HTTP/1 socket becomes idle. It only inspects
+connection state under the pool and connection locks. Active and reserved
+streams and initial handoffs remain eligible. No numeric scan is involved.

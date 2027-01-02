@@ -683,3 +683,16 @@ N and preserves the reader's error including EOF. A cancelled read ends
 the request. Submit CloseAsync even after cancellation. Retry a refused
 close or use Free for synchronous teardown after the operation is checked.
 Never free Response separately. These adapters introduce no SIMD loops.
+
+### Connection admission
+
+MaxPendingDials and MaxPendingDialsPerHost cap simultaneous dial attempts.
+MaxWaitersPerHost caps requests waiting behind MaxConnsPerHost. Zero adds
+no limit. Async waits also leave one worker for body progress. An excess
+attempt reports QueueFull. These limits apply before the next dial, including
+retries, using the existing proxy-aware connection key.
+
+A checked body close uses the usual safe drain or drops the HTTP/1 socket.
+HTTP/2 keeps its stream reservations and reset and GOAWAY handling. A
+positive MaxIdleConns is shared with the HTTP/2 pool. Once calls have
+ended, check CloseIdleConnectionsAsync before freeing the transport.

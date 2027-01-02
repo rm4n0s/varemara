@@ -9675,3 +9675,9 @@ The port uses the active version's Unicode 17.0.0 data, including its defaults f
 **Chosen meanwhile** Use a caller-held AsyncResponse and an explicit HTTP worker pool. Submit one header, body read or close job at a time. Reuse the current client and transport, including upload coordination and HTTP/2. Client timeouts start before queueing. Keep the token and request alive through close. Transfer headers only at Check. If cancellation overtakes success, let a worker discard the late response with the original pool reservation.
 
 **If changed** Revisit the early upload, custom transport, paused body and cancellation tests and the request lifetime through close.
+
+## 2572. What happens when async HTTP requests fill the pool? (2027-01-02, step 82.2)
+
+**Chosen meanwhile** Count pending dials by transport and by connection key. Apply optional limits and report QueueFull before an excess dial or wait. Keep one HTTP worker available when queuing behind MaxConnsPerHost so a body can be read or closed. Keep existing protocol retry checks. Give idle HTTP/2 connections the capacity remaining after HTTP/1, excluding reserved streams, active streams and new handoffs.
+
+**If changed** Revisit the single-worker regression, shared idle limit, reset isolation, GOAWAY and replay cases.

@@ -9356,3 +9356,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Tests:** Local HTTP/1, HTTPS and HTTP/2, POST, cookies on redirect, authentication through a proxy, gzip, trace callbacks, held chunked body, response during upload, failed verification, admission failures, cancellation before and after headers and a late custom response.
 - **Checks:** All 17 quick checks passed without omissions. Focused native tests, GCC thread sanitizer, reqtrace and portchecks passed on Linux amd64. Other hosts untested. The blocking transport path occupies a worker during each call and keeps existing protocol threads.
 - **Proof:** Step 82.3 combines client results. Full validation deferred through v0.30.
+
+## 82.2 Pool connections and multiplex client streams
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-82.2-client-pool
+- **Summary:** Bound simultaneous dials, host waits and idle connections. Keep one worker available for progress behind a host limit. Reuse the transport's protocol engines and retry checks. Protect active HTTP/2 streams while trimming idle connections and expose async idle shutdown.
+- **Main files:** std/net/http/{request,client,async_client,async_pool_test,transport,http2}.vare, internal/http2/{transport,client_conn_pool}.vare, std/io/async/pool.vare, inventory, port notes, decision 2572 and ledger.
+- **Tests:** Saturated single and multi-worker pools, global and per-host dial limits, cancelled waiters, shared HTTP/2 connection during reset, idle eviction and expiry, stale sockets, unread bodies and a non-replayable POST. Fixed a test-owned NopCloser leak caught in the first run.
+- **Checks:** All 18 quick checks passed without omissions. Focused native tests including the existing GOAWAY and retry cases, GCC thread sanitizer, reqtrace and portchecks passed on Linux amd64. Other hosts untested.
+- **Proof:** Step 82.3 combines client results. Full validation deferred through v0.30.

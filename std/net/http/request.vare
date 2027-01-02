@@ -15,6 +15,7 @@ import (
 	"encoding/base64"
 	"internal/httpguts"
 	"io"
+	"io/async"
 	"math"
 	"mem"
 	"mime"
@@ -61,6 +62,7 @@ var reqWriteExcludeHeader = [...]string{
 // memory of context.allocator when a form or the BasicAuth is asked of it, and
 // Free gives that back.
 type Request struct {
+	clientPool *async.Pool
 	// Method specifies the HTTP method (GET, POST, PUT, etc.).
 	// For client requests, an empty string means GET.
 	Method string

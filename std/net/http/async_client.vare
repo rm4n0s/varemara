@@ -75,6 +75,8 @@ func (s *AsyncResponse) submitRequest(l *async.Loop, p *async.Pool, c *Client, t
 }
 
 func (s *AsyncResponse) headers() cant {
+	s.req.clientPool = s.pool
+	defer func() { s.req.clientPool = nil }()
 	context.cancel = s.life.Token()
 	try cancel.Check()
 	if s.client != nil {
@@ -191,4 +193,11 @@ func (s *AsyncResponse) Free() {
 	s.Response.Free()
 	s.life.Free()
 	*s = AsyncResponse{}
+}
+
+// CloseIdleConnectionsAsync closes the transport's idle HTTP/1 and HTTP/2
+// connections on a worker. Finish all requests and check this operation
+// before freeing the transport.
+func (t *Transport) CloseIdleConnectionsAsync(l *async.Loop, p *async.Pool) async.ID cant {
+	return try p.Submit(l, func() cant { t.CloseIdleConnections() })
 }

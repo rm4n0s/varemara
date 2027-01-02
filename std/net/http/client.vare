@@ -535,6 +535,7 @@ func (r *Request) fork(a mem.Allocator) *Request {
 	r2.Close = r.Close
 	r2.Host = r.Host
 	r2.Trailer = r.Trailer
+	r2.clientPool = r.clientPool
 	r2.Trace = r.Trace
 	r2.Response = r.Response
 	return r2
@@ -600,6 +601,7 @@ func (h *headersCopier) nextRequest(req *Request, resp *Response, reqs []*Reques
 	next.Method = strings.Clone(method, memory)
 	next.URL = try req.URL.Parse(loc, memory)
 	next.Header = make(Header, memory)
+	next.clientPool = reqs[0].clientPool
 	next.Trace = reqs[0].Trace // in Go it is in the context of the first request
 	if req.Host != "" && req.Host != req.URL.Host {
 		// If the caller specified a custom Host header and the

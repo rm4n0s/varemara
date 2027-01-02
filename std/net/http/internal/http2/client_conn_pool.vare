@@ -494,3 +494,48 @@ func shouldRetryDial(call *dialCall, req *ClientRequest) bool {
 	// context here. The request that it belongs to may be over, and the token freed.)
 	return call.over
 }
+
+type idleLimits interface {
+	IdleLimits() (int, int)
+}
+
+// TrimIdle applies the embedding transport's remaining idle connection
+// budget. Reservations and active streams never count as idle. Do not
+// retire a connection between its initial handoff and first reservation.
+func (t *Transport) TrimIdle() {
+	limits, ok := t.t1.(idleLimits)
+	if !ok {
+		return
+	}
+	total, perHost := limits.IdleLimits()
+	if total < 0 && perHost == 0 {
+		return
+	}
+	p := t.connPool.clientConnPool
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if (total < 0 || len(p.keys) <= total) && (perHost == 0 || perHost >= len(p.keys)) {
+		return
+	}
+	used := 0
+	for _, list := range p.conns {
+		kept := 0
+		for _, cc := range list.ccs {
+			cc.mu.Lock()
+			idle := !cc.closed && cc.nextStreamID > 1 && len(cc.streams) == 0 && cc.streamsReserved == 0
+			cc.mu.Unlock()
+			if !idle {
+				continue
+			}
+			if total >= 0 && used >= total || perHost != 0 && kept >= perHost {
+				cc.closeIfIdle()
+			} else {
+				used++
+				kept++
+			}
+		}
+	}
+}

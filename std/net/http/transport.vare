@@ -30,6 +30,7 @@ import (
 	"internal/httpproxy"
 	"internal/idna"
 	"io"
+	"io/async"
 	"mem"
 	"net"
 	"net/http/httptrace"
@@ -186,6 +187,14 @@ type Transport struct {
 	// Zero means no limit.
 	MaxConnsPerHost int
 
+	// MaxPendingDials bounds simultaneous connection attempts across hosts.
+	// MaxPendingDialsPerHost bounds them for one connection pool key.
+	// MaxWaitersPerHost limits callers waiting behind MaxConnsPerHost.
+	// Exceeding a positive limit reports QueueFull. Zero adds no limit.
+	MaxPendingDials        int
+	MaxPendingDialsPerHost int
+	MaxWaitersPerHost      int
+
 	// IdleConnTimeout is the maximum amount of time an idle
 	// (keep-alive) connection will remain idle before closing
 	// itself.
@@ -296,6 +305,7 @@ type Transport struct {
 	newest    *persistConn // the idle connections of all hosts, by the time
 	oldest    *persistConn
 	idleCount int
+	dialing   int
 	closeIdle bool // user has requested to close all idle conns
 	freed     bool
 	timer     *time.Timer // closes the connections that are idle for too long
@@ -307,12 +317,13 @@ type Transport struct {
 // server, or the same proxy. It is there while there is a connection or somebody
 // who waits for one.
 type hostPool struct {
-	key         string
-	conns       int          // the connections: dialing, active and idle
-	idle        *persistConn // the idle ones, the last used first
-	idleCount   int
-	first, last *waiter // who waits since there are MaxConnsPerHost
-	h2          bool    // a connection of the host went to the pool of HTTP/2
+	dialing, waiters int
+	key              string
+	conns            int          // the connections: dialing, active and idle
+	idle             *persistConn // the idle ones, the last used first
+	idleCount        int
+	first, last      *waiter // who waits since there are MaxConnsPerHost
+	h2               bool    // a connection of the host went to the pool of HTTP/2
 }
 
 // A waiter is a thread that waits for a connection, or for the right to make one.
@@ -380,6 +391,9 @@ func (t *Transport) Clone(a mem.Allocator = context.allocator) *Transport {
 		MaxIdleConns:           t.MaxIdleConns,
 		MaxIdleConnsPerHost:    t.MaxIdleConnsPerHost,
 		MaxConnsPerHost:        t.MaxConnsPerHost,
+		MaxPendingDials:        t.MaxPendingDials,
+		MaxPendingDialsPerHost: t.MaxPendingDialsPerHost,
+		MaxWaitersPerHost:      t.MaxWaitersPerHost,
 		IdleConnTimeout:        t.IdleConnTimeout,
 		ResponseHeaderTimeout:  t.ResponseHeaderTimeout,
 		ExpectContinueTimeout:  t.ExpectContinueTimeout,
@@ -657,6 +671,7 @@ func (t *Transport) RoundTrip(req *Request, a mem.Allocator = context.allocator)
 		// to send it requests.
 		trace := req.Trace
 		cm.trace = trace
+		cm.workers = req.clientPool
 		if trace != nil && trace.GetConn != nil {
 			trace.GetConn(cm.first)
 		}
@@ -894,12 +909,13 @@ func (t *Transport) closeIdleHTTP1() {
 //	https://proxy.com|https|foo.com:443 https to proxy, then CONNECT to foo.com
 //	https://proxy.com|http|           https to proxy, http to anywhere after that
 type connectMethod struct {
-	proxy  *url.URL // nil for no proxy, else full proxy URL
-	scheme string   // of the target: "http" or "https"
-	target string   // the address of the target
-	first  string   // the first hop "host:port" to which we need to TCP connect.
-	key    string
-	trace  *httptrace.ClientTrace // the hooks of the request that dials, or nil
+	workers *async.Pool
+	proxy   *url.URL // nil for no proxy, else full proxy URL
+	scheme  string   // of the target: "http" or "https"
+	target  string   // the address of the target
+	first   string   // the first hop "host:port" to which we need to TCP connect.
+	key     string
+	trace   *httptrace.ClientTrace // the hooks of the request that dials, or nil
 }
 
 // setAddr fills in the addresses and the key, in memory of a.
@@ -1039,6 +1055,7 @@ func (t *Transport) tryPutIdleConn(pc *persistConn) bool {
 	t.mu.Lock()
 	if w := h.first; w != nil {
 		h.first = w.next
+		h.waiters--
 		w.pc = pc
 		atomic.StoreUint32(&w.state, gotConn)
 		runtime.Wake(&w.state)
@@ -1075,6 +1092,9 @@ func (t *Transport) tryPutIdleConn(pc *persistConn) bool {
 	t.mu.Unlock()
 	if tooMany != nil {
 		tooMany.close()
+	}
+	if t.h2 != nil && t.MaxIdleConns > 0 {
+		t.h2.TrimIdle()
 	}
 	return true
 }
@@ -1126,7 +1146,7 @@ func (t *Transport) closeOldConns() {
 // for nothing else.)
 //
 // vet:borrow cm
-func (t *Transport) getConn(cm *connectMethod) *persistConn cant {
+func (t *Transport) getConn(cm *connectMethod) *persistConn cant QueueFull {
 	for {
 		t.mu.Lock()
 		// Stop closing connections that become idle - we might want one.
@@ -1147,6 +1167,11 @@ func (t *Transport) getConn(cm *connectMethod) *persistConn cant {
 		}
 
 		if t.MaxConnsPerHost > 0 && h.conns >= t.MaxConnsPerHost {
+			if t.MaxWaitersPerHost > 0 && h.waiters >= t.MaxWaitersPerHost || cm.workers != nil && !cm.workers.TryPark() {
+				t.mu.Unlock()
+				fail QueueFull("http: connection waiter limit reached")
+			}
+			h.waiters++
 			var w waiter
 			if h.first == nil {
 				h.first = &w
@@ -1155,7 +1180,11 @@ func (t *Transport) getConn(cm *connectMethod) *persistConn cant {
 			}
 			h.last = &w
 			t.mu.Unlock()
-			try t.wait(h, &w)
+			waitErr := t.wait(h, &w)
+			if cm.workers != nil {
+				cm.workers.Unpark()
+			}
+			fail waitErr
 			if w.pc != nil {
 				if !w.pc.usable() {
 					w.pc.close()
@@ -1179,7 +1208,20 @@ func (t *Transport) getConn(cm *connectMethod) *persistConn cant {
 			t.mu.Unlock()
 		}
 
+		t.mu.Lock()
+		if t.MaxPendingDials > 0 && t.dialing >= t.MaxPendingDials || t.MaxPendingDialsPerHost > 0 && h.dialing >= t.MaxPendingDialsPerHost {
+			t.mu.Unlock()
+			t.oneLess(h)
+			fail QueueFull("http: pending dial limit reached")
+		}
+		t.dialing++
+		h.dialing++
+		t.mu.Unlock()
 		pc, err := t.dialConn(cm, h)
+		t.mu.Lock()
+		t.dialing--
+		h.dialing--
+		t.mu.Unlock()
 		if err != nil || pc == nil {
 			// A connection of HTTP/2 is not one of the host: its pool is another.
 			t.oneLess(h)
@@ -1219,6 +1261,7 @@ func (t *Transport) wait(h *hostPool, w *waiter) cant {
 		for p := h.first; p != w; p = p.next {
 			before = p
 		}
+		h.waiters--
 		if before == nil {
 			h.first = w.next
 		} else {
@@ -1254,6 +1297,7 @@ func (t *Transport) oneLess(h *hostPool) {
 	defer t.mu.Unlock()
 	if w := h.first; w != nil {
 		h.first = w.next
+		h.waiters--
 		atomic.StoreUint32(&w.state, gotRoom)
 		runtime.Wake(&w.state)
 		return
