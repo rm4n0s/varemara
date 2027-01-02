@@ -437,3 +437,14 @@ func parsePrivateKey(der []byte, a mem.Allocator) crypto.PrivateKey cant Unknown
 	fail pkcs8Err
 	return nil
 }
+
+// ListenerTransport borrows the underlying listener and configuration
+// of a standard TLS listener for a server that drives its own handshakes.
+// Keep the original listener alive and do not accept from both.
+func ListenerTransport(l net.Listener) (net.Listener, *Config, bool) {
+	t, ok := l.(*listener)
+	if !ok {
+		return nil, nil, false
+	}
+	return t.inner, t.config, true
+}

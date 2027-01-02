@@ -108,7 +108,7 @@ func (s *AsyncConn) submit(kind async.Kind, b []byte) async.ID cant Busy, Handsh
 		fail Busy("tls: operation outstanding")
 	}
 	*op = recordOp{s: s, kind: kind, data: b}
-	id, err := s.loop.Submit(op, len(b))
+	id, err := s.loop.Submit(op, len(b), nil, s.h)
 	if err != nil {
 		*op = recordOp{}
 		fail err

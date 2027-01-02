@@ -1,0 +1,163 @@
+//vare:build !wasm32
+package http
+
+import (
+	"crypto/tls"
+	"io"
+	"strings"
+	"sync/atomic"
+	"testing"
+)
+
+// covers: VR-3555
+func TestAsyncHTTPS(t *testing.T) {
+	for _, inline := range []bool{false, true} {
+		checkHTTPS(t, inline)
+	}
+}
+
+func checkHTTPS(t *testing.T, inline bool) {
+	var calls uint32
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		if r.TLS == nil || !r.TLS.HandshakeComplete || r.TLS.NegotiatedProtocol == "h2" {
+			t.Error("TLS state")
+			return
+		}
+		atomic.AddUint32(&calls, 1)
+		body, err := io.ReadAll(r.Body, context.temp)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		if len(body) == 0 {
+			_, _ = io.WriteString(w, "secure")
+		} else {
+			_, _ = w.Write(body)
+		}
+	}))
+	cfg := AsyncConfig{Inline: inline}
+	cs.srv.Async = &cfg
+	cs.srv.MaxConns = 8
+	if inline {
+		cs.protocols.SetHTTP1(true)
+		cs.srv.Protocols = &cs.protocols
+	}
+	cs.startTLS()
+	defer cs.Free()
+	if cs.get("/") != "secure" || cs.get("/again") != "secure" {
+		t.Error("keep-alive")
+	}
+	clientConf := tls.Config{RootCAs: &cs.roots, ServerName: "127.0.0.1", NextProtos: []string{"h2", "http/1.1"}}
+	c := tls.Client(cs.dial(), &clientConf)
+	defer c.Free()
+	for _, part := range []string{"POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 4\r\n\r\nda", "taGET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"} {
+		if _, err := io.WriteString(c, part); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := readAll(t, c)
+	if c.ConnectionState().NegotiatedProtocol != "http/1.1" || !strings.Contains(got, "\r\n\r\ndataHTTP/1.1 200") || !strings.HasSuffix(got, "secure") {
+		t.Fatalf("pipeline: %q", got)
+	}
+	if got := cs.raw("GET / HTTP/1.1\r\nHost: localhost\r\n\r\n"); strings.Contains(got, "secure") {
+		t.Fatal("plaintext reached secure handler")
+	}
+	if n := atomic.LoadUint32(&calls); n != 4 {
+		t.Fatalf("handler calls: %d", n)
+	}
+}
+
+// covers: VR-3555
+func TestAsyncHTTPSShutdown(t *testing.T) {
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		t.Error("called handler during handshake")
+	}))
+	cs.srv.Async = &AsyncConfig{}
+	cs.srv.MaxConns = 2
+	cs.startTLS()
+	c := cs.dial()
+	defer c.Free()
+	waitUntil(t, "handshake admission", func() bool { return cs.srv.AsyncStats().Connections == 1 })
+	cs.Free()
+}
+
+// covers: VR-3555
+func TestAsyncHTTPSFailure(t *testing.T) {
+	for _, reject := range []bool{false, true} {
+		cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+			t.Error("called handler on failed verification")
+		}))
+		cs.srv.Async = &AsyncConfig{Inline: true}
+		cs.srv.MaxConns = 2
+		if reject {
+			cs.srv.TLSConfig = &tls.Config{GetCertificate: rejectAsyncCertificate}
+		}
+		cs.startTLS()
+		defer cs.Free()
+		client := tls.Client(cs.dial(), &tls.Config{RootCAs: &cs.roots, ServerName: "wrong.invalid"})
+		defer client.Free()
+		if err := client.Handshake(); err == nil {
+			t.Fatal("accepted wrong certificate")
+		}
+		waitUntil(t, "handshake error", func() bool { return strings.Contains(cs.logged.text(), "TLS handshake error") })
+		if reject && !strings.Contains(cs.logged.text(), "certificate refused") {
+			t.Fatal(cs.logged.text())
+		}
+	}
+}
+
+func rejectAsyncCertificate(hello *tls.ClientHelloInfo) *tls.Certificate cant Refused {
+	fail Refused("certificate refused")
+}
+
+// covers: VR-3555
+func TestAsyncHTTPSCallback(t *testing.T) {
+	if _, err := rejectAsyncCertificate(nil); err == nil || !err.HasRoute(rejectAsyncCertificate.Refused) {
+		t.Fatal("certificate callback")
+	}
+	cert := testCertificate(t)
+	defer cert.Free()
+	next := tls.Config{Certificates: []tls.Certificate{cert}, NextProtos: []string{"h2"}}
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		_, _ = io.WriteString(w, "ok")
+	}))
+	cs.srv.Async = &AsyncConfig{}
+	cs.srv.TLSConfig = &tls.Config{GetConfigForClient: func(info *tls.ClientHelloInfo) *tls.Config cant { return &next }}
+	cs.startTLS()
+	defer cs.Free()
+	if cs.get("/") != "ok" || next.NextProtos[0] != "h2" {
+		t.Fatal("replacement configuration mutated")
+	}
+}
+
+// covers: VR-3555
+func TestAsyncHTTPSBackpressure(t *testing.T) {
+	var started uint32
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		if r.URL.Path == "/slow" {
+			var chunk [16384]byte
+			for range 4096 {
+				if _, err := w.Write(chunk[:]); err != nil {
+					return
+				}
+				atomic.StoreUint32(&started, 1)
+			}
+			t.Error("unread client accepted 64 MiB")
+			return
+		}
+		_, _ = io.WriteString(w, "ok")
+	}))
+	cs.srv.Async = &AsyncConfig{HandlerWorkers: 2, MaxResponseBytes: 2048}
+	cs.srv.MaxConns = 3
+	cs.startTLS()
+	slow := tls.Client(cs.dial(), &tls.Config{RootCAs: &cs.roots, ServerName: "127.0.0.1"})
+	defer slow.Free()
+	defer cs.Free()
+	if _, err := io.WriteString(slow, "GET /slow HTTP/1.1\r\nHost: localhost\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "slow HTTPS writer", func() bool { return atomic.LoadUint32(&started) == 1 })
+	if cs.get("/fast") != "ok" {
+		t.Fatal("unrelated connection stalled")
+	}
+}

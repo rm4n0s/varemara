@@ -9220,3 +9220,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 17 quick checks passed. Eight focused async tests passed under the C thread sanitizer. The first synchronous run caught premature block-scoped arena cleanup. TestHandshakeClientX25519 and the package suite passed after restoring function-scope cleanup. A local OpenSSL server with the pinned test certificate returned HTTP 200 over verified TLS 1.2 and 1.3 with ALPN http/1.1. Portchecks for io/async, crypto/tls and crypto/x509 were clean.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Other hosts and full qualification deferred through M87.
+
+## 78.3 Serve HTTPS on the existing HTTP loops
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-78.3-async-https
+- **Summary:** Async HTTP now validates TLS and explicit protocol choices, runs the handshake with its own deadline and routes decrypted requests through the HTTP/1 parser. The handler sees the negotiated TLS state. The server keeps per-listener configuration and retains certificate selection callbacks for each connection.
+- **Main files:** std/net/http/{server,async,async_tls,async_test,async_tls_test}.vare, std/io/async/provider.vare, std/crypto/tls/{tls,async}.vare, embed list, guides, package notes, inventory and ledger.
+- **Tests:** Both handler modes, keep-alive, fragmented pipelined requests, protocol selection, slow reader, plaintext refusal, invalid certificates, callback failure and shutdown during a handshake. No new ported cases.
+- **Checks:** All 19 quick checks passed. Five TestAsyncHTTPS cases passed on native and under the C thread sanitizer. The callback test first exposed an expired method value. Cloning the callback until connection release fixed the failure. Portchecks for net/http, crypto/tls and io/async were clean.
+- **Proof:** None required.
+- **Deviations and follow-ups:** Loop-driven acceptance and the combined HTTPS proof follow in 78.4. HTTP/2 follows in M80. Full qualification deferred through M87.

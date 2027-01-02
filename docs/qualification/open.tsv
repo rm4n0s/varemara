@@ -2293,8 +2293,6 @@ VR-3265	native-arm64	the test is for this machine (internal/build/debug_test.go)
 VR-3416	native-riscv64	needs a C compiler for RISC-V: TestRISCV64Unit and TestLibrariesRISCV64 run with VAREMARA_CC_RISCV64
 VR-3548	native-arm64	the pthread and dlopen host runs locally, cross execution needs a matching C library and loader
 VR-3548	native-riscv64	the pthread and dlopen host runs locally, cross execution needs a matching C library and loader
-VR-3555	native	planned in step 78.3, implementation and tests pending
-VR-3555	c	planned in step 78.3, implementation and tests pending
 VR-3556	native	planned in step 78.4, implementation and tests pending
 VR-3556	c	planned in step 78.4, implementation and tests pending
 VR-3557	native	planned in step 79.1, implementation and tests pending

@@ -94,3 +94,9 @@ handle. Submit Handshake and check the returned ID. Do not start
 application traffic if Check fails. The handshake uses workers for
 protocol processing, certificate verification and callbacks. Network
 waits stay on the loop. See [handshake lifetime](crypto/tls/PORT.md#asynchronous-handshakes).
+
+## HTTPS servers
+
+With Server.Async enabled, use ServeTLS or ListenAndServeTLS for HTTPS.
+The server owns a bounded pool for handshake work. Handler workers and
+inline handlers use the same request parser and receive Request.TLS.

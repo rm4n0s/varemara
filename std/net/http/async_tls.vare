@@ -1,0 +1,71 @@
+package http
+
+import (
+	"cancel"
+	"crypto/tls"
+	"io/async"
+)
+
+func hasServerCert(config *tls.Config) bool {
+	return config != nil && (len(config.Certificates) != 0 || config.GetCertificate != nil || config.GetConfigForClient != nil)
+}
+
+// The server lock serializes setup across Serve and ServeTLS. Once
+// started the pool outlives every loop and connection on this server.
+func (b *asyncServer) enableTLS() cant {
+	if b.handshakes == nil {
+		cfg := async.PoolConfig{Workers: max(2, len(b.loops)), Queue: b.server.maxConns()}
+		b.handshakes = try async.NewPool(cfg, b.server.memory())
+	}
+}
+
+func (w *asyncWire) beginTLS() {
+	context.fate = w.fate
+	context.cancel = w.c.source.Token()
+	if d := w.c.server.tlsHandshakeTimeout(); d > 0 {
+		w.timer = cancel.WithTimeout(d, w.c.memory)
+		context.cancel = w.timer.Token()
+	}
+	w.secureKind = async.ConnectDone
+	if err := w.handshake(); err != nil {
+		w.clearTimer()
+		w.negotiated(err)
+	}
+}
+
+func (w *asyncWire) handshake() cant {
+	cfg := w.config
+	if cfg.GetConfigForClient != nil {
+		w.override = new(tls.Config, w.c.memory)
+		*w.override = *cfg
+		w.override.GetConfigForClient = clone(w.chooseTLS, w.c.memory)
+		cfg = w.override
+	}
+	w.secure = try tls.AsyncServer(w.owner.loop, w.h, cfg, w.owner.handshakes, w.c.memory)
+	_ = try w.secure.Handshake()
+}
+
+// A callback may select another certificate configuration. Advertise
+// only protocols served on this listener, even on a replacement config.
+func (w *asyncWire) chooseTLS(info *tls.ClientHelloInfo) *tls.Config cant {
+	selected := try w.config.GetConfigForClient(info)
+	if selected == nil {
+		return nil
+	}
+	fn := w.override.GetConfigForClient
+	*w.override = *selected
+	w.override.GetConfigForClient = fn
+	w.override.NextProtos = w.config.NextProtos
+	return w.override
+}
+
+func (w *asyncWire) negotiated(err error) {
+	c := w.c
+	if err != nil {
+		c.server.logf("http: TLS handshake error from %s: %v", c.remoteAddr, err)
+		w.close()
+		return
+	}
+	c.tlsState, c.isTLS = w.secure.ConnectionState(), true
+	w.start(false)
+}

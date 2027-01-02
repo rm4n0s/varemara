@@ -3,6 +3,7 @@ package http
 import (
 	"bytes"
 	"cancel"
+	"crypto/tls"
 	"destiny"
 	"io/async"
 	"math/bits"
@@ -17,7 +18,7 @@ import (
 	"time"
 )
 
-// AsyncConfig opts into plain HTTP/1 over a TCP listener. The zero value
+// AsyncConfig opts into HTTP/1 over TCP or TLS. The zero value
 // uses one I/O loop and one separate handler thread.
 type AsyncConfig struct {
 	// Workers counts I/O loops and defaults to one.
@@ -48,7 +49,7 @@ func (s *Server) checkAsync() cant InvalidAsync {
 	if cfg.Workers < 0 || cfg.Workers > 256 || cfg.HandlerWorkers < 0 || cfg.HandlerWorkers > 1024 ||
 		cfg.MaxQueuedRequests < 0 || cfg.MaxQueuedRequests > 1<<20 || cfg.MaxResponseBytes < 0 || cfg.MaxResponseBytes > 1<<30 ||
 		cfg.MaxBodyBytes < 0 || cfg.Inline && (cfg.HandlerWorkers != 0 || cfg.MaxQueuedRequests != 0) || s.MaxConns < 0 || s.maxConns() > 1<<20 ||
-		s.TLSConfig != nil || s.TLSNextProto != nil || s.Protocols != nil || s.HTTP2 != nil {
+		len(s.TLSNextProto) != 0 || s.HTTP2 != nil || s.Protocols != nil && (s.Protocols.HTTP2() || s.Protocols.UnencryptedHTTP2()) {
 		fail InvalidAsync("http: incompatible asynchronous server options")
 	}
 }
@@ -80,6 +81,7 @@ func (s *Server) AsyncStats() AsyncStats {
 // An intrusive FIFO holds at most capacity requests across all loops.
 // The return path never needs a slot in this queue.
 type asyncServer struct {
+	handshakes                            *async.Pool
 	server                                *Server
 	loops                                 []asyncOwner
 	handlers                              []*thread.Thread
@@ -104,10 +106,13 @@ type asyncOwner struct {
 	limit      int
 }
 
-func (s *Server) startAsync() cant NoMemory {
+func (s *Server) startAsync(secure bool = false) cant NoMemory {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.background != nil {
+		if secure {
+			try s.background.enableTLS()
+		}
 		return
 	}
 	a := s.memory()
@@ -145,11 +150,14 @@ func (s *Server) startAsync() cant NoMemory {
 	if !ok {
 		fail NoMemory("http: no memory for worker slots")
 	}
+	if secure {
+		try b.enableTLS()
+	}
 	for i := range b.loops {
 		o := &b.loops[i]
 		o.asyncServer = b
 		o.limit = (s.maxConns() + loops - 1) / loops
-		o.loop = try async.New(async.Config{MaxConnections: o.limit, MaxOperations: min(1<<20, o.limit+handlers)}, a)
+		o.loop = try async.New(async.Config{MaxConnections: o.limit, MaxOperations: min(1<<20, 2*(o.limit+handlers))}, a)
 		o.main = try thread.Start(o.run, a)
 	}
 	for i := range b.handlers {
@@ -179,6 +187,9 @@ func (b *asyncServer) free() {
 			o.loop.Free()
 		}
 	}
+	if b.handshakes != nil {
+		b.handshakes.Free()
+	}
 	a := b.server.memory()
 	free(b.loops, a)
 	free(b.handlers, a)
@@ -200,7 +211,7 @@ func (b *asyncServer) assign() *asyncOwner {
 	}
 }
 
-func (b *asyncServer) accept(peer *net.TCPConn) {
+func (b *asyncServer) accept(peer *net.TCPConn, config *tls.Config = nil) {
 	s := b.server
 	w, ok := new(asyncWire, s.memory())
 	if !ok {
@@ -208,7 +219,7 @@ func (b *asyncServer) accept(peer *net.TCPConn) {
 		s.connDone()
 		return
 	}
-	w.peer, w.fate = peer, context.fate
+	w.peer, w.fate, w.config = peer, context.fate, config
 	c := s.newConn(w)
 	if c == nil {
 		peer.Free()
@@ -323,7 +334,11 @@ func (b *asyncOwner) run() cant {
 				} else {
 					w.h = h
 					b.live[h] = w
-					w.start(false)
+					if w.config == nil {
+						w.start(false)
+					} else {
+						w.beginTLS()
+					}
 				}
 			} else if atomic.LoadUint32(&w.handoff) != 0 {
 				w.send()
@@ -338,7 +353,14 @@ func (b *asyncOwner) run() cant {
 			item := &batch[i]
 			w := b.live[item.Conn]
 			err := item.Check()
-			w.complete(item.Kind, item.N, err)
+			kind := item.Kind
+			if kind == async.ProviderDone {
+				kind = w.secureKind
+				if item.ID == w.watch {
+					kind = async.ReadDone
+				}
+			}
+			w.complete(kind, item.N, err)
 			free(err)
 		}
 	}
@@ -347,6 +369,10 @@ func (b *asyncOwner) run() cant {
 // asyncWire presents exactly one framed message to conn.readRequest and
 // the response writer. Neither the parser nor the handler touches the socket.
 type asyncWire struct {
+	config                        *tls.Config
+	secure                        *tls.AsyncConn
+	secureKind                    async.Kind
+	override                      *tls.Config
 	owner                         *asyncOwner
 	next                          *asyncWire
 	peer                          *net.TCPConn
@@ -379,6 +405,13 @@ func (w *asyncWire) SetWriteDeadline(t time.Time) { w.writeBy = t }
 func (w *asyncWire) Close()                       { w.c.source.Cancel() }
 
 func (w *asyncWire) Free() {
+	if w.secure != nil {
+		w.secure.Free()
+	}
+	if w.override != nil {
+		free(w.override.GetConfigForClient)
+		free(w.override, w.c.memory)
+	}
 	w.peer.Free()
 	w.input.Free()
 	w.pinned.Free()
@@ -467,6 +500,13 @@ func (w *asyncWire) finish() {
 
 func (w *asyncWire) close() {
 	context.fate = w.fate
+	if w.secure != nil {
+		context.cancel = w.c.source.Token()
+		w.secureKind = async.CloseDone
+		if _, err := w.secure.Close(); err == nil {
+			return
+		}
+	}
 	if _, err := w.owner.loop.Close(w.h); err != nil {
 		// Close reserves its own slot. Failure to save its route leaves
 		// the socket owned by the loop until Free.
@@ -495,6 +535,16 @@ func (w *asyncWire) submit(write bool) {
 }
 
 func (w *asyncWire) transfer(write bool) cant {
+	if w.secure != nil {
+		if write {
+			w.secureKind = async.WriteDone
+			_ = try w.secure.Write(w.output.Bytes())
+		} else {
+			w.secureKind = async.ReadDone
+			_ = try w.secure.Read(w.readSpace())
+		}
+		return
+	}
 	l := w.owner.loop
 	if write {
 		_ = try l.Write(w.h, w.output.Bytes())
@@ -538,7 +588,12 @@ func (w *asyncWire) watchPeer() {
 		w.request.Cancel()
 		return
 	}
-	id, err := l.Read(w.h, p)
+	var id async.ID
+	if w.secure != nil {
+		id, err = w.secure.Read(p)
+	} else {
+		id, err = l.Read(w.h, p)
+	}
 	if err != nil {
 		free(err)
 		w.request.Cancel()
@@ -576,6 +631,10 @@ func (w *asyncWire) complete(kind async.Kind, n int, err error) {
 		return
 	}
 	w.clearTimer()
+	if kind == async.ConnectDone {
+		w.negotiated(err)
+		return
+	}
 	if kind == async.WriteDone && w.acknowledge(err) {
 		return
 	}

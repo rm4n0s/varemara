@@ -312,7 +312,21 @@ Compared once besides, when the client was ported, with programs that are not ke
 
 ### Asynchronous HTTP/1
 
-A non-nil `Server.Async` selects plain TCP. Serve accepts a *net.TCPListener, transfers each accepted socket to io/async and uses the existing HTTP/1 parser and response writer. ListenAndServe validates the configuration before listening. TLS entry points fail with AsyncTLS. Serve rejects other listeners with AsyncListener. Explicit Protocols, HTTP2, TLSConfig and TLSNextProto settings, unlimited MaxConns or a limit over 2^20, negative counts and a negative body limit fail with InvalidAsync. Workers selects 1 to 256 loops and defaults to one. HandlerWorkers selects 1 to 1024 separate threads and defaults to the loop count. Each TCP connection stays on one loop, assigned round robin among loops with room. MaxConns is shared across listeners and loops.
+A non-nil `Server.Async` selects loop-driven HTTP/1 over TCP or TLS. Use
+ServeTLS, ListenAndServeTLS or Serve with a standard TLS listener to
+enable HTTPS. A plain TCP listener stays plain. The server clones TLS
+configuration and limits ALPN to HTTP/1.1, including configurations
+selected by a callback. It starts a shared handshake pool with at least
+two workers and otherwise one per loop. Unverified connections never
+reach the handler. Handshake failures go to the server log.
+
+Serve rejects incompatible listeners with AsyncListener. ServeTLS needs
+a TCP listener and ListenAndServeTLS requires a certificate source,
+otherwise they report AsyncTLS. Explicit HTTP/2 selections, custom
+protocol handlers, unlimited MaxConns or a limit over 2^20, negative
+counts and a negative body limit fail with InvalidAsync.
+
+Workers selects 1 to 256 loops and defaults to one. HandlerWorkers selects 1 to 1024 separate threads and defaults to the loop count. Each TCP connection stays on one loop, assigned round robin among loops with room. MaxConns is shared across listeners and loops.
 
 A fixed set of threads drains one FIFO. Count running and waiting requests together against HandlerWorkers plus MaxQueuedRequests (default one waiting place per thread, maximum 2^20 extra). Reject excess work with 503. There is no thread.Pool task list. Each connection lends one queue link for admission, handler dispatch or return. Returns never need a place in the request queue. Server.AsyncStats reports actual thread, handler, queue and connection counts.
 

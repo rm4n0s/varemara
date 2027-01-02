@@ -2081,9 +2081,11 @@ shared bytes and calls `syscall.Munmap` once on the complete slice.
 
 ### Asynchronous HTTP
 
-Keep the default server for TLS and HTTP/2. For plain HTTP/1 on TCP, set
-`Server.Async` before serving to share a fixed number of threads across
-connections. The same mux and error policy work in either mode.
+Set `Server.Async` before serving to share a fixed number of threads
+across HTTP/1 connections. Use `ListenAndServeTLS` or `ServeTLS` for
+HTTPS. The TLS listener advertises HTTP/1.1 and supplies `Request.TLS`
+to the same mux. Certificate callbacks run on a bounded worker pool.
+Keep the default server for HTTP/2.
 
 ```vare
 func greet(w http.ResponseWriter, r *http.Request) cant UnknownName {

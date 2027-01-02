@@ -294,3 +294,7 @@ Reserve ordinary slots for each handshake and its next child. Pool byte
 accounting includes the borrowed receive buffer and buffered output at
 dispatch. The handshake arena, session state and application allocations
 inside callbacks are separate from that loan.
+
+ListenerTransport borrows the listener and config of NewListener. The
+server keeps the original listener alive and performs its own handshakes
+on accepted streams. A custom listener cannot be unwrapped this way.

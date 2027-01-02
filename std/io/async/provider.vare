@@ -33,8 +33,9 @@ type Provider interface {
 // Submit borrows p and its typed destination until Check or Free. retained
 // counts bytes held by the adapter. Submission failure leaves ownership
 // with the caller. A nil budget shares the loop's full allowance.
-func (l *Loop) Submit(p Provider, retained int, budget *Budget = nil) ID cant InvalidProvider, QueueFull {
-	if p == nil || retained < 0 || budget != nil && (budget.MaxBytes < 0 || budget.MaxOperations < 0) {
+// For stream adapters conn identifies the stream in the public result.
+func (l *Loop) Submit(p Provider, retained int, budget *Budget = nil, conn Handle = Handle{}) ID cant InvalidProvider, QueueFull {
+	if p == nil || conn != (Handle{}) && !l.connections.Live(conn.key) || retained < 0 || budget != nil && (budget.MaxBytes < 0 || budget.MaxOperations < 0) {
 		fail InvalidProvider("invalid provider or budget")
 	}
 	if retained > MaxRetained-l.retained || budget != nil &&
@@ -47,6 +48,7 @@ func (l *Loop) Submit(p Provider, retained int, budget *Budget = nil) ID cant In
 	try l.save(id, at)
 	op := &l.ops[id.key.Index()]
 	op.provider, op.budget, op.retained = p, budget, retained
+	op.result.Conn = conn
 	l.retained += retained
 	if budget != nil {
 		budget.active++
@@ -99,7 +101,7 @@ func (l *Loop) advance() {
 		op.follow = nil
 		free(op.at)
 		op.at = nil
-		l.finish(op.result.ID, Handle{}, op.result.N, nil)
+		l.finish(op.result.ID, op.result.Conn, op.result.N, nil)
 	}
 	l.advancing = false
 	if l.pending == nil {

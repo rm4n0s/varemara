@@ -2898,7 +2898,7 @@ type Server struct {
 
 	Handler Handler // handler to invoke, http.DefaultServeMux if nil
 
-	// Async opts into plain HTTP/1 on TCP. Nil keeps the usual server,
+	// Async opts into HTTP/1 on TCP or TLS. Nil keeps the usual server,
 	// including TLS and HTTP/2. Keep the configuration unchanged until Free.
 	Async      *AsyncConfig
 	background *asyncServer
@@ -3496,12 +3496,25 @@ func (s *Server) Serve(l net.Listener) cant ServerClosed, AsyncListener grows Se
 		fail ServerClosed("http: Server closed")
 	}
 	defer s.untrackListener(&ln)
+	var secure *tls.Config
 	if s.Async != nil {
 		try s.checkAsync()
+		if tl, ok := l.(*tlsListener); ok {
+			l, secure = tl.inner, tl.config
+		} else if inner, config, ok := tls.ListenerTransport(l); ok {
+			if !hasServerCert(config) {
+				fail AsyncListener("http: TLS listener needs a certificate or callback")
+			}
+			secure = try s.tlsConfig("", "", config)
+			if secure == nil {
+				fail ServerClosed("http: Server closed")
+			}
+			l = inner
+		}
 		if _, ok := l.(*net.TCPListener); !ok {
 			fail AsyncListener("http: asynchronous service needs a TCP listener")
 		}
-		try s.startAsync()
+		try s.startAsync(secure != nil)
 	} else {
 		try s.setupHTTP2_Serve()
 	}
@@ -3556,7 +3569,7 @@ func (s *Server) Serve(l net.Listener) cant ServerClosed, AsyncListener grows Se
 			fail ServerClosed("http: Server closed")
 		}
 		if s.Async != nil {
-			s.background.accept(rwc.(*net.TCPConn))
+			s.background.accept(rwc.(*net.TCPConn), secure)
 			continue
 		}
 		c := s.newConn(rwc)
@@ -3713,18 +3726,32 @@ func (l *tlsListener) Addr() net.Addr { return l.inner.Addr() }
 // vet:borrow keyFile
 func (s *Server) ServeTLS(l net.Listener, certFile, keyFile string) cant AsyncTLS {
 	if s.Async != nil {
-		if l != nil {
-			_ = l.Close()
+		if _, ok := l.(*net.TCPListener); !ok {
+			if l != nil {
+				_ = l.Close()
+			}
+			fail AsyncTLS("http: asynchronous HTTPS needs a TCP listener")
 		}
-		fail AsyncTLS("http: asynchronous service does not support TLS")
+		if err := s.checkAsync(); err != nil {
+			_ = l.Close()
+			fail err
+		}
 	}
 	if s.shuttingDown() {
 		try s.Serve(l) // says that the server is closed, and closes l
 	}
 	// Setup HTTP/2 before s.Serve, to initialize s.TLSConfig
 	// before we clone it and create the TLS Listener.
-	try s.setupHTTP2_ServeTLS()
-	config := try s.tlsConfig(certFile, keyFile)
+	if s.Async == nil {
+		try s.setupHTTP2_ServeTLS()
+	}
+	config, err := s.tlsConfig(certFile, keyFile)
+	if err != nil {
+		if s.Async != nil {
+			_ = l.Close()
+		}
+		fail err
+	}
 	if config == nil {
 		try s.Serve(l) // the server was closed meanwhile: it says so and closes l
 	}
@@ -3736,7 +3763,7 @@ func (s *Server) ServeTLS(l net.Listener, certFile, keyFile string) cant AsyncTL
 //
 // vet:borrow certFile
 // vet:borrow keyFile
-func (s *Server) tlsConfig(certFile, keyFile string) *tls.Config cant {
+func (s *Server) tlsConfig(certFile, keyFile string, supplied *tls.Config = nil) *tls.Config cant {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.shuttingDown() {
@@ -3750,10 +3777,17 @@ func (s *Server) tlsConfig(certFile, keyFile string) *tls.Config cant {
 	}
 	a := s.tlsMemory.Allocator()
 	config := new(tls.Config, a)
-	if s.TLSConfig != nil {
+	if supplied != nil {
+		*config = *supplied
+	} else if s.TLSConfig != nil {
 		*config = *s.TLSConfig
 	}
-	config.NextProtos = adjustNextProtos(config.NextProtos, s.protocols(), a)
+	if s.Async != nil {
+		config.NextProtos = make([]string, 1, a)
+		config.NextProtos[0] = "http/1.1"
+	} else {
+		config.NextProtos = adjustNextProtos(config.NextProtos, s.protocols(), a)
+	}
 
 	configHasCert := len(config.Certificates) > 0 || config.GetCertificate != nil || config.GetConfigForClient != nil
 	if !configHasCert || certFile != "" || keyFile != "" {
@@ -3986,7 +4020,10 @@ func ListenAndServeTLS(addr, certFile, keyFile string, handler Handler) cant {
 // vet:borrow keyFile
 func (s *Server) ListenAndServeTLS(certFile, keyFile string) cant AsyncTLS {
 	if s.Async != nil {
-		fail AsyncTLS("http: asynchronous service does not support TLS")
+		try s.checkAsync()
+		if !hasServerCert(s.TLSConfig) && (certFile == "" || keyFile == "") {
+			fail AsyncTLS("http: HTTPS needs a certificate and key or a TLS configuration")
+		}
 	}
 	if s.shuttingDown() {
 		try s.Serve(nil) // says that the server is closed

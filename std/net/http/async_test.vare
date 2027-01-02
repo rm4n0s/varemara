@@ -16,13 +16,15 @@ import (
 // covers: VR-3520
 func TestAsyncConfiguration(t *testing.T) {
 	cfg := AsyncConfig{}
+	var unsupported Protocols
+	unsupported.SetHTTP2(true)
 	for _, s := range []Server{
 		{Async: &AsyncConfig{Workers: -1}},
 		{Async: &AsyncConfig{MaxResponseBytes: -1}},
 		{Async: &AsyncConfig{MaxQueuedRequests: -1}},
 		{Async: &AsyncConfig{HandlerWorkers: -1}},
 		{Async: &AsyncConfig{MaxBodyBytes: -1}},
-		{Async: &cfg, Protocols: &Protocols{}},
+		{Async: &cfg, Protocols: &unsupported},
 		{Async: &cfg, MaxConns: -1},
 	} {
 		if err := s.ListenAndServe(); err == nil || !err.HasRoute(Server.ListenAndServe->Server.checkAsync.InvalidAsync) {
