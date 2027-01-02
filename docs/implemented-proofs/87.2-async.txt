@@ -1,0 +1,652 @@
+== testdata/run/87.2-async/cost.vare
+// Cost of dispatch when a driver or consumer never waits. One outstanding
+// call in either mode, with the same input and one reusable connection.
+package main
+
+import (
+	"bytes"
+	"database/sql"
+	"fmt"
+	"io"
+	"io/async"
+	"mem"
+	"os"
+	"runtime"
+	"sync/atomic"
+	"unsafe"
+)
+
+type meter struct {
+	a     mem.Allocator
+	calls atomic.Int64
+}
+
+func (m *meter) Alloc(n, align uintptr) unsafe.Pointer { m.calls.Add(1); return m.a.Alloc(n, align) }
+func (m *meter) Resize(p unsafe.Pointer, old, n, align uintptr) unsafe.Pointer {
+	if n > old {
+		m.calls.Add(1)
+	}
+	return m.a.Resize(p, old, n, align)
+}
+func (m *meter) Free(p unsafe.Pointer) { m.a.Free(p) }
+func (m *meter) FreeAll()              { m.a.FreeAll() }
+
+type sample struct {
+	db        *sql.DB
+	pool      *async.Pool
+	loop      *async.Loop
+	source    bytes.Reader
+	data, buf []byte
+	sqlMode   bool
+}
+
+func (s *sample) read(r io.Reader) cant {
+	if try io.ReadFull(r, s.buf) != len(s.data) || !bytes.Equal(s.buf, s.data) {
+		panic("stream")
+	}
+}
+func (s *sample) run() cant {
+	if s.sqlMode {
+		var res sql.Result
+		if s.loop == nil {
+			res = try s.db.Exec("write")
+		} else {
+			_ = try done(s.loop, try s.db.ExecAsync(s.loop, s.pool, &res, "write"))
+		}
+		if try res.RowsAffected() != 1 {
+			panic("exec")
+		}
+	} else {
+		s.source.Reset(s.data)
+		if s.loop == nil {
+			try s.read(&s.source)
+		} else {
+			c := try done(s.loop, try s.pool.Consume(s.loop, &s.source, s.read, async.StreamOptions{Window: 65536, Retained: 65536}))
+			if c.N != len(s.data) {
+				panic("input")
+			}
+		}
+	}
+}
+
+func cost() cant {
+	start := runtime.Nanotime()
+	m := meter{a: context.allocator}
+	var s sample
+	state := &s
+	defer func() {
+		if state.loop != nil {
+			state.loop.Free()
+		}
+		if state.pool != nil {
+			state.pool.Free()
+		}
+	}()
+	if runtime.Arg(1) == "async" {
+		s.pool = try async.NewPool(async.PoolConfig{Workers: 1, MaxBytes: 1 << 20}, &m)
+		s.loop = try async.New(async.Config{MaxOperations: 1, MaxConnections: 1}, &m)
+	}
+	s.sqlMode = runtime.Arg(2) == "sql"
+	var driverConn dbConn
+	if s.sqlMode {
+		s.db = sql.OpenDB(&driverConn, &m)
+	} else {
+		s.data = make([]byte, 65536)
+		s.buf = make([]byte, 65536)
+		for i := range s.data {
+			s.data[i] = byte(i)
+		}
+	}
+	defer func() {
+		if s.sqlMode {
+			s.db.Free()
+		} else {
+			free(s.data)
+			free(s.buf)
+		}
+	}()
+	ready := runtime.Nanotime()
+	try s.run()
+	cold := runtime.Nanotime() - ready
+	for range 64 {
+		try s.run()
+	}
+	fmt.Println("ready", os.Getpid(), ready-start, cold)
+	var b [1]byte
+	_ = try os.Stdin.Read(b[:])
+	var samples [4096]int64
+	n := m.calls.Load()
+	begin := runtime.Nanotime()
+	for i := range samples {
+		before := runtime.Nanotime()
+		try s.run()
+		samples[i] = runtime.Nanotime() - before
+	}
+	elapsed := runtime.Nanotime() - begin
+	fmt.Println("done", elapsed, m.calls.Load()-n)
+	_ = try os.Stdin.Read(b[:])
+	for _, sample := range samples {
+		fmt.Println(sample)
+	}
+}
+
+== testdata/run/87.2-async/main.vare
+// covers: VR-3583
+package main
+
+import (
+	"bytes"
+	"cancel"
+	"database/sql"
+	"database/sql/driver"
+	"destiny"
+	"fmt"
+	"io"
+	"io/async"
+	"mem"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"runtime"
+	"strings"
+	"sync"
+)
+
+// Each barrier has one owner and one worker. The owner releases it only
+// after every active connection and the independent worker made progress.
+type gate struct{ arrived, goOn *sync.Chan[int] }
+
+func barrier() gate      { return gate{sync.NewChan[int](1), sync.NewChan[int](1)} }
+func (g *gate) free()    { g.arrived.Free(); g.goOn.Free() }
+func (g *gate) stall()   { g.arrived.Send(1); _, _ = g.goOn.Recv() }
+func (g *gate) await()   { _, _ = g.arrived.Recv() }
+func (g *gate) unblock() { g.goOn.Send(1) }
+
+type dbConn struct{ wait *gate }
+
+func (c *dbConn) Driver() driver.Driver                      { return nil }
+func (c *dbConn) Connect() driver.Conn cant                  { return c }
+func (c *dbConn) Prepare(text string) driver.Stmt cant       { panic("unexpected prepare") }
+func (c *dbConn) Begin(opts driver.TxOptions) driver.Tx cant { panic("unexpected begin") }
+func (c *dbConn) Close() cant                                {}
+func (c *dbConn) Exec(text string, args []driver.NamedValue) driver.Result cant {
+	if text != "write" {
+		panic("unexpected statement")
+	}
+	if c.wait != nil {
+		c.wait.stall()
+	}
+	return driver.RowsAffected(1)
+}
+
+func (g *gate) dial(network, address string) net.Conn cant {
+	g.stall()
+	try cancel.Check()
+	panic("resolver was not cancelled")
+}
+func (g *gate) consume(r io.Reader) cant {
+	g.stall()
+	var b [1]byte
+	if try r.Read(b[:]) != 1 || b[0] != 7 {
+		panic("stream")
+	}
+}
+
+func done(l *async.Loop, id async.ID, stopped bool = false) async.Completion cant {
+	var b [1]async.Completion
+	for try l.Wait(b[:]) == 0 {
+	}
+	if b[0].ID != id {
+		panic("completion out of order")
+	}
+	if err := b[0].Check(); err != nil {
+		if !stopped || err.Tag.Name != "Cancelled" {
+			fail err
+		}
+	} else if stopped {
+		panic("cancellation lost")
+	}
+	return b[0]
+}
+
+func serve(w http.ResponseWriter, r *http.Request) {
+	if r.ProtoMajor != 2 || r.TLS == nil || r.TLS.NegotiatedProtocol != "h2" {
+		panic("protocol")
+	}
+	_, _ = io.WriteString(w, "verified")
+}
+
+func progress(l *async.Loop, p *async.Pool, a mem.Allocator) cant {
+	listener := try l.Listen("tcp4", "127.0.0.1:0", async.ListenOptions{})
+	addr := try l.LocalAddr(listener)
+	idle := try net.Dial("tcp", addr.String(context.temp))
+	defer idle.Free()
+	silent := try done(l, try l.Accept(listener))
+	var loan [1]byte
+	pending := try l.Read(silent.Conn, loan[:])
+	active := try net.Dial("tcp", addr.String(context.temp))
+	defer active.Free()
+	peer := try done(l, try l.Accept(listener))
+	var data [32768]byte
+	for i := range data {
+		data[i] = byte(i)
+	}
+	var buf [32768]byte
+	for _, n := range []int{1, 32768, 1, 32768} {
+		if try active.Write(data[:n]) != n {
+			panic("short write")
+		}
+		for off := 0; off < n; {
+			c := try done(l, try l.Read(peer.Conn, buf[off:n]))
+			if c.N == 0 {
+				panic("closed")
+			}
+			off += c.N
+		}
+		if !bytes.Equal(data[:n], buf[:n]) {
+			panic("corrupt read")
+		}
+		for i := range buf {
+			buf[i] = 0
+		}
+	}
+	tmp := try os.CreateTemp(".", "mixed-", context.temp)
+	name := tmp.Name()
+	defer func() { _ = os.Remove(name) }()
+	defer func() { _ = tmp.Close() }()
+	src := bytes.NewReader(data[:])
+	if (try done(l, try p.Copy(l, &tmp, &src, buf[:4096]))).N != len(data) {
+		panic("copy")
+	}
+	_ = try tmp.Seek(0, 0)
+	if try io.ReadFull(&tmp, buf[:]) != len(data) || !bytes.Equal(buf[:], data[:]) {
+		panic("file")
+	}
+	cmd := exec.Command(os.Args[0], "emit")
+	defer cmd.Free()
+	capture := exec.Capture{Stdout: buf[:]}
+	_ = try done(l, try cmd.OutputAsync(l, p, &capture))
+	if capture.Truncated || capture.Out != 6 || strings.FromBytes(buf[:6], context.temp) != "child\n" {
+		panic("child output")
+	}
+	server := httptest.NewUnstartedServer(http.HandlerFunc(serve))
+	defer server.Free()
+	server.EnableHTTP2 = true
+	server.Config.Async = &http.AsyncConfig{Inline: true}
+	server.Config.Memory = a
+	server.StartTLS()
+	for range 4 {
+		res := try server.Client().Get(server.URL)
+		defer res.Free()
+		body := try io.ReadAll(res.Body)
+		defer free(body)
+		if res.StatusCode != 200 || strings.FromBytes(body, context.temp) != "verified" {
+			panic("reply")
+		}
+		_ = try done(l, try l.After(0))
+	}
+	if !l.Cancel(pending) {
+		panic("cancel read")
+	}
+	_ = try done(l, pending, true)
+}
+
+func check(a mem.Allocator, tree *destiny.Tree) cant {
+	context.fate = tree
+	l := try async.New(async.Config{MaxConnections: 6, MaxOperations: 12}, a)
+	defer l.Free()
+	slow := try async.NewPool(async.PoolConfig{Workers: 2, Queue: 1, MaxBytes: 1048576}, a)
+	defer slow.Free()
+	fast := try async.NewPool(async.PoolConfig{Workers: 1, MaxBytes: 1048576}, a)
+	defer fast.Free()
+	sqlPool := try sql.NewWorkers(async.PoolConfig{Workers: 1, MaxBytes: 1048576}, a)
+	defer sqlPool.Free()
+	user, consumer, resolver := barrier(), barrier(), barrier()
+	defer user.free()
+	defer consumer.free()
+	defer resolver.free()
+	driverConn := dbConn{&user}
+	db := sql.OpenDB(&driverConn, a)
+	defer db.Free()
+	var result sql.Result
+	query := try db.ExecAsync(l, sqlPool.Queries, &result, "write")
+	user.await()
+	src := bytes.NewReader([]byte{7})
+	stream := try slow.Consume(l, &src, consumer.consume, async.StreamOptions{Window: 1})
+	consumer.await()
+	r := net.DefaultResolver.WithLookupFiles("", "", "local.test")
+	r.Dial = resolver.dial
+	var answer async.Answer
+	lookup := try slow.Lookup(l, &r, async.Query{Kind: "MX", Name: "mixed.test."}, &answer, a)
+	resolver.await()
+	queued := try slow.Submit(l, func() cant { panic("cancelled job ran") })
+	if _, err := slow.Submit(l, func() cant {}); err == nil || err.Tag.Name != "QueueFull" {
+		panic("unbounded pool")
+	}
+	try progress(l, fast, a)
+	if !l.Cancel(queued) {
+		panic("queued")
+	}
+	_ = try done(l, queued, true)
+	if !l.Cancel(lookup) {
+		panic("lookup")
+	}
+	// Deliver Stop before the provider examines its cancellation token.
+	var pending [1]async.Completion
+	if try l.Poll(pending[:]) != 0 {
+		panic("released a live provider")
+	}
+	resolver.unblock()
+	_ = try done(l, lookup, true)
+	consumer.unblock()
+	if (try done(l, stream)).N != 1 {
+		panic("stream count")
+	}
+	user.unblock()
+	_ = try done(l, query)
+	if try result.RowsAffected() != 1 {
+		panic("write repeated")
+	}
+	_ = try done(l, try db.CloseAsync(l, sqlPool.Control))
+	var extra [1]async.Completion
+	if try l.Poll(extra[:]) != 0 {
+		panic("extra result")
+	}
+}
+
+func main() {
+	if runtime.Arg(1) == "sync" || runtime.Arg(1) == "async" {
+		if err := cost(); err != nil {
+			panic(err.Message)
+		}
+		return
+	}
+	if runtime.Arg(1) == "emit" {
+		fmt.Println("child")
+		return
+	}
+	for _, record := range []bool{false, true, false, true} {
+		tr := mem.NewTracking()
+		defer tr.Destroy()
+		if !tr.Guard() {
+			panic("guard")
+		}
+		var tree *destiny.Tree
+		if record {
+			tree = destiny.NewTree()
+		}
+		if err := check(tr.Allocator(), tree); err != nil {
+			panic(err.Message)
+		}
+		if tree != nil {
+			if tree.Len() == 0 {
+				panic("no recording")
+			}
+			tree.Free()
+		}
+		if tr.Live() != 0 || tr.DoubleFrees() != 0 || tr.Bytes() != 0 {
+			panic("leak")
+		}
+		fmt.Println("record", record, "TCP 65538 file 32768 child 6 TLS h2 4 SQL 1 cancelled 3 live 0")
+	}
+}
+
+== testdata/run/87.2-async/measure/main.vare
+// The same source builds with the pre-expansion compiler and library.
+package main
+
+import (
+	"fmt"
+	"io"
+	"mem"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"runtime"
+	"strings"
+	"sync/atomic"
+	"time"
+	"unsafe"
+)
+
+type meter struct {
+	a     mem.Allocator
+	calls atomic.Int64
+}
+
+func (m *meter) Alloc(n, align uintptr) unsafe.Pointer { m.calls.Add(1); return m.a.Alloc(n, align) }
+func (m *meter) Resize(p unsafe.Pointer, old, n, align uintptr) unsafe.Pointer {
+	if n > old {
+		m.calls.Add(1)
+	}
+	return m.a.Resize(p, old, n, align)
+}
+func (m *meter) Free(p unsafe.Pointer) { m.a.Free(p) }
+func (m *meter) FreeAll()              { m.a.FreeAll() }
+
+type handler struct{ body string }
+
+func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if n, err := io.WriteString(w, h.body); err != nil || n != len(h.body) {
+		panic("write")
+	}
+}
+func once(s *httptest.Server, body string, major int) cant {
+	response := try s.Client().Get(s.URL)
+	defer response.Free()
+	got := try io.ReadAll(response.Body)
+	defer free(got)
+	if response.StatusCode != 200 || response.ProtoMajor != major || strings.FromBytes(got, context.temp) != body {
+		panic("response")
+	}
+}
+
+func measure() cant {
+	start := runtime.Nanotime()
+	m := meter{a: context.allocator}
+	size := 32
+	if runtime.Arg(2) == "large" {
+		size = 32768
+	}
+	h := handler{strings.Repeat("x", size)}
+	defer strings.Free(h.body)
+	s := httptest.NewUnstartedServer(&h)
+	defer s.Free()
+	s.Config.MaxConns = 16
+	s.Config.Memory = &m
+	cfg := http.AsyncConfig{Inline: true}
+	if runtime.Arg(1) == "async" {
+		s.Config.Async = &cfg
+	}
+	major := 1
+	if runtime.Arg(2) == "h2" {
+		major = 2
+		s.EnableHTTP2 = true
+		s.StartTLS()
+	} else {
+		s.Start()
+	}
+	s.Client().Timeout = 10 * time.Second
+	var idle [6]net.Conn
+	defer func() {
+		for _, c := range idle {
+			if c != nil {
+				c.Free()
+			}
+		}
+	}()
+	if major == 1 {
+		for i := range idle {
+			idle[i] = try net.Dial("tcp", s.Listener.Addr().String(context.temp))
+		}
+	}
+	ready := runtime.Nanotime()
+	try once(s, h.body, major)
+	cold := runtime.Nanotime() - ready
+	for range 64 {
+		try once(s, h.body, major)
+		freeAll(context.temp)
+	}
+	fmt.Println("ready", os.Getpid(), ready-start, cold)
+	var b [1]byte
+	_ = try os.Stdin.Read(b[:])
+	var samples [4096]int64
+	n := m.calls.Load()
+	begin := runtime.Nanotime()
+	for i := range samples {
+		before := runtime.Nanotime()
+		try once(s, h.body, major)
+		freeAll(context.temp)
+		samples[i] = runtime.Nanotime() - before
+	}
+	elapsed := runtime.Nanotime() - begin
+	fmt.Println("done", elapsed, m.calls.Load()-n)
+	_ = try os.Stdin.Read(b[:])
+	for _, sample := range samples {
+		fmt.Println(sample)
+	}
+}
+
+func main() {
+	if err := measure(); err != nil {
+		panic(err.Message)
+	}
+}
+
+== testdata/run/87.2-async/proof.sh
+#!/usr/bin/env bash
+set -euo pipefail
+d=testdata/run/87.2-async
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+base=1aba68bb1d77023d06e40992fd74ae6dcbba6e94
+echo "Current source based on $(git rev-parse HEAD), prior HTTP $base"
+"$VAREMARA" --version
+uname -smr
+go version
+gcc --version | sed -n 1p
+clang --version | sed -n 1p
+lscpu | grep -m1 'Model name' || true
+mkdir "$out/source" "$out/bin"
+git archive "$base" | tar -xf - -C "$out/source"
+(cd "$out/source" && timeout -k 3 120 go build -buildvcs=false -o "$out/prior" ./cmd/varemara)
+"$out/prior" --version
+# Use lld for the final LLVM link, including on hosts without LLVMgold.
+clang=$(command -v clang)
+cat > "$out/bin/clang" <<WRAP
+#!/usr/bin/env bash
+if [[ " \$* " == *" -flto "* && " \$* " != *" -c "* ]]; then
+    exec "$clang" -fuse-ld=lld "\$@"
+fi
+exec "$clang" "\$@"
+WRAP
+chmod +x "$out/bin/clang"
+export PATH="$out/bin:$PATH" VAREMARA_C_JOBS=2 GOMAXPROCS=2
+build() {
+    label=$1
+    shift
+    echo "$label $*"
+    timeout -k 4 320 "$VAREMARA" build "$@" -o "$out/mixed-$label" "$d"
+    timeout -k 4 320 "$VAREMARA" build "$@" -o "$out/new-$label" "$d/measure/main.vare"
+    timeout -k 4 320 "$out/prior" build "$@" -o "$out/old-$label" "$d/measure/main.vare"
+}
+build native -backend native > "$out/native" 2>&1 & first=$!
+build gcc -cc gcc -release -lto > "$out/gcc" 2>&1 & second=$!
+build clang -cc clang -release -lto > "$out/clang" 2>&1 & third=$!
+status=0
+for id in "$first" "$second" "$third"; do
+    wait "$id" || status=1
+done
+cat "$out/native" "$out/gcc" "$out/clang"
+test "$status" = 0
+for label in native gcc clang;do
+    echo "Mixed, $label"
+    timeout -k 3 60 "$out/mixed-$label" > "$out/$label.txt"
+    diff -u "$d/want.txt" "$out/$label.txt"
+    cat "$out/$label.txt"
+done
+echo "SQL is a no-wait connector. Stream verifies a 64 KiB memory read. One operation at a time."
+echo "Small 32 bytes, large 32768, h2 32. Prior supports only plain HTTP/1 async."
+echo "Each row checks all response bytes and status. No timing threshold."
+echo "Host matrix in 86.3-platforms.txt. This performance run covers Linux amd64 only."
+echo "python3 $d/measure.py BUILD_DIRECTORY"
+timeout -k 5 300 python3 "$d/measure.py" "$out"
+
+$ testdata/run/87.2-async/proof.sh
+Current source based on 93bfc7617db97b386d849730b3c53b5c5a8e9a86, prior HTTP 1aba68bb1d77023d06e40992fd74ae6dcbba6e94
+varemara 0.30.0-alpha.20270102065701
+Linux 7.4.0-458.vanilla.fc45.x86_64 x86_64
+go version go1.27.3 linux/amd64
+gcc (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3)
+clang version 23.1.8 (Fedora 23.1.8-2.fc45)
+Model name:                              AMD RYZEN AI MAX+ 395 w/ Radeon 8060S
+varemara 0.25.0-alpha.20270101223330
+native -backend native
+gcc -cc gcc -release -lto
+clang -cc clang -release -lto
+Mixed, native
+record false TCP 65538 file 32768 child 6 TLS h2 4 SQL 1 cancelled 3 live 0
+record true TCP 65538 file 32768 child 6 TLS h2 4 SQL 1 cancelled 3 live 0
+record false TCP 65538 file 32768 child 6 TLS h2 4 SQL 1 cancelled 3 live 0
+record true TCP 65538 file 32768 child 6 TLS h2 4 SQL 1 cancelled 3 live 0
+Mixed, gcc
+record false TCP 65538 file 32768 child 6 TLS h2 4 SQL 1 cancelled 3 live 0
+record true TCP 65538 file 32768 child 6 TLS h2 4 SQL 1 cancelled 3 live 0
+record false TCP 65538 file 32768 child 6 TLS h2 4 SQL 1 cancelled 3 live 0
+record true TCP 65538 file 32768 child 6 TLS h2 4 SQL 1 cancelled 3 live 0
+Mixed, clang
+record false TCP 65538 file 32768 child 6 TLS h2 4 SQL 1 cancelled 3 live 0
+record true TCP 65538 file 32768 child 6 TLS h2 4 SQL 1 cancelled 3 live 0
+record false TCP 65538 file 32768 child 6 TLS h2 4 SQL 1 cancelled 3 live 0
+record true TCP 65538 file 32768 child 6 TLS h2 4 SQL 1 cancelled 3 live 0
+SQL is a no-wait connector. Stream verifies a 64 KiB memory read. One operation at a time.
+Small 32 bytes, large 32768, h2 32. Prior supports only plain HTTP/1 async.
+Each row checks all response bytes and status. No timing threshold.
+Host matrix in 86.3-platforms.txt. This performance run covers Linux amd64 only.
+python3 testdata/run/87.2-async/measure.py BUILD_DIRECTORY
+CPUs [0, 1] 4096 exchanges per run, 5 interleaved runs
+H1 has 6 silent peers. H2 has one TLS connection. MaxConns=16.
+CPU and RSS include client and server. Threads sampled after warmup.
+Allocations count allocations and growing resizes on Server.Memory or the explicit DB, pool and loop allocator.
+Medians per column. CV is population standard deviation / mean throughput.
+build mode payload setup_us cold_us req/s p50_us p99_us CPU_us/op RSS_KiB alloc/op threads failures CV_pct
+native sync small 322.886 207.279 48727.637 20.128 28.213 18.947 7088 1.0 10 0 0.81
+native async small 308.99 137.368 51182.366 19.216 25.518 18.6 6896 3.0 3 0 0.8
+native prior small 358.724 169.849 47104.483 20.895 26.77 20.635 2620 3.0 3 0 0.49
+native sync large 306.766 246.833 36045.251 26.98 38.442 27.161 7088 1.0 10 0 1.3
+native async large 428.325 236.053 37971.291 25.477 37.921 24.925 7152 3.0 3 0 0.54
+native prior large 303.87 246.954 27100.059 35.577 57.708 35.656 3136 3.0 3 0 1.1
+native sync h2 878.589 12586.531 14630.241 64.21 178.004 82.014 7156 18.003 8 0 1.7
+native async h2 744.398 12451.708 23604.385 39.294 85.571 53.212 7160 12.017 7 0 2.44
+native sync sql 0.661 5.32 3026943.939 0.301 0.35 0.333 5744 0.0 1 0 2.99
+native async sql 61.355 21.28 254714.773 3.767 5.661 4.11 5816 6.0 2 0 1.8
+native sync stream 68.488 2.695 856326.73 1.142 1.262 1.167 5872 0.0 1 0 1.03
+native async stream 128.812 20.578 208871.874 4.448 6.622 5.018 6328 7.0 2 0 2.47
+gcc sync small 390.914 178.124 86728.853 11.262 15.008 9.569 4756 1.0 10 0 1.66
+gcc async small 421.081 202.18 88732.281 11.221 14.787 9.622 4772 3.0 3 0 1.98
+gcc prior small 294.793 116.589 87284.586 11.232 14.247 9.617 4348 3.0 3 0 1.39
+gcc sync large 292.769 207.85 58454.102 16.821 22.843 16.31 4788 1.0 10 0 0.91
+gcc async large 286.047 153.458 63133.298 15.669 20.989 13.989 4804 3.0 3 0 1.55
+gcc prior large 310.373 157.545 61537.74 15.759 20.699 14.085 4604 3.0 3 0 3.45
+gcc sync h2 342.994 4429.657 21725.921 43.346 103.615 55.988 5296 18.002 8 0 1.18
+gcc async h2 323.447 4035.226 44641.344 20.087 37.21 29.399 5568 12.016 7 0 0.9
+gcc sync sql 1.753 3.877 5185578.117 0.17 0.181 0.194 3304 0.0 1 0 1.38
+gcc async sql 60.263 17.443 292609.656 3.657 4.609 3.444 3824 6.0 2 0 4.43
+gcc sync stream 28.724 4.268 820370.833 1.212 1.323 1.216 3304 0.0 1 0 2.47
+gcc async stream 92.314 20.639 224325.861 4.669 5.671 4.515 4080 7.0 2 0 1.37
+clang sync small 388.178 224.111 96574.778 10.029 14.517 9.493 4676 1.0 10 0 1.22
+clang async small 333.747 133.451 93834.06 10.449 14.528 8.942 4620 3.0 3 0 1.65
+clang prior small 261.861 124.383 92526.782 10.57 14.427 8.977 4396 3.0 3 0 0.55
+clang sync large 303.14 189.666 60409.457 16.07 22.843 15.53 4616 1.0 10 0 0.8
+clang async large 310.423 141.626 65166.813 15.109 20.538 13.381 4876 3.0 3 0 1.66
+clang prior large 306.015 195.287 63794.484 15.199 21.851 13.601 4848 3.0 3 0 1.05
+clang sync h2 296.326 3576.135 22696.442 41.588 96.801 52.801 5240 18.002 8 0 1.19
+clang async h2 293.862 3550.106 47563.207 19.066 35.636 27.419 5436 12.017 7 0 0.93
+clang sync sql 0.251 3.456 5520862.958 0.16 0.171 0.182 3464 0.0 1 0 2.53
+clang async sql 57.578 15.399 296537.984 3.531 4.528 3.458 3728 6.0 2 0 2.47
+clang sync stream 32.02 2.625 817738.864 1.212 1.322 1.222 3720 0.0 1 0 2.27
+clang async stream 79.95 15.9 218934.335 4.759 5.681 4.617 3984 7.0 2 0 0.98
+exit code 0

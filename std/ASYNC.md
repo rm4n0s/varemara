@@ -467,3 +467,40 @@ Config to require it. Only automatic selection can fall back at New.
 See the [transcript](../docs/implemented-proofs/86.3-platforms.txt).
 Keep loans through Check or final browser delivery. Teardown must drain
 outstanding work before releasing storage.
+
+## Progress and cost (87.2)
+
+The [mixed example](../testdata/run/87.2-async/main.vare) holds a SQL
+driver, resolver and consumer behind explicit barriers, fills a queue
+and keeps a peer silent. TCP, file, timer and child completions share the
+same loop. The HTTPS server drives its own loop. Each run checks body
+bytes, cancellations and teardown with recording on and off.
+
+[Measurements](../docs/implemented-proofs/87.2-async.txt) on Linux
+amd64 use two CPUs shared by client and server, five runs, 64 warmups
+and 4,096 timed exchanges per run. These are medians with Clang
+`-release -lto`. The client sends one request at a time.
+
+| Workload | Sync/s | Async/s | Prior async/s at 1aba68bb |
+|---|---:|---:|---:|
+| HTTP/1.1, 32 bytes and six idle peers | 96,575 | 93,834 | 92,527 |
+| HTTP/1.1, 32 KiB and six idle peers | 60,409 | 65,167 | 63,794 |
+| HTTP/2 over TLS, 32 bytes | 22,696 | 47,563 | unavailable |
+| SQL driver returning immediately | 5,520,863 | 296,538 | unavailable |
+| 64 KiB memory read and verification | 817,739 | 218,934 | unavailable |
+
+With idle peers, HTTP/1 used three threads in inline mode and ten in
+synchronous mode. For tiny responses, dispatch and completion work
+outweighed the savings on this Clang build. The server allocator saw
+three requests per exchange versus one synchronously. The current
+HTTP/1 medians exceeded the old async path on all three builds. Some
+differences are close to the observed variance. Peak process RSS grew,
+especially with the larger native executable. RSS includes client and
+server code, buffers and runtime. It does not isolate per-connection
+storage.
+
+The no-wait driver and resident reader show the cost of a worker handoff.
+Choose the direct API when all calls finish in memory. Use the bounded
+worker to keep other operations moving when a provider can stall. The
+fake driver measures dispatch cost only. Real database service times,
+other hosts and concurrent client workloads need separate measurements.

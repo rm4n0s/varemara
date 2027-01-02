@@ -1,0 +1,130 @@
+// Cost of dispatch when a driver or consumer never waits. One outstanding
+// call in either mode, with the same input and one reusable connection.
+package main
+
+import (
+	"bytes"
+	"database/sql"
+	"fmt"
+	"io"
+	"io/async"
+	"mem"
+	"os"
+	"runtime"
+	"sync/atomic"
+	"unsafe"
+)
+
+type meter struct {
+	a     mem.Allocator
+	calls atomic.Int64
+}
+
+func (m *meter) Alloc(n, align uintptr) unsafe.Pointer { m.calls.Add(1); return m.a.Alloc(n, align) }
+func (m *meter) Resize(p unsafe.Pointer, old, n, align uintptr) unsafe.Pointer {
+	if n > old {
+		m.calls.Add(1)
+	}
+	return m.a.Resize(p, old, n, align)
+}
+func (m *meter) Free(p unsafe.Pointer) { m.a.Free(p) }
+func (m *meter) FreeAll()              { m.a.FreeAll() }
+
+type sample struct {
+	db        *sql.DB
+	pool      *async.Pool
+	loop      *async.Loop
+	source    bytes.Reader
+	data, buf []byte
+	sqlMode   bool
+}
+
+func (s *sample) read(r io.Reader) cant {
+	if try io.ReadFull(r, s.buf) != len(s.data) || !bytes.Equal(s.buf, s.data) {
+		panic("stream")
+	}
+}
+func (s *sample) run() cant {
+	if s.sqlMode {
+		var res sql.Result
+		if s.loop == nil {
+			res = try s.db.Exec("write")
+		} else {
+			_ = try done(s.loop, try s.db.ExecAsync(s.loop, s.pool, &res, "write"))
+		}
+		if try res.RowsAffected() != 1 {
+			panic("exec")
+		}
+	} else {
+		s.source.Reset(s.data)
+		if s.loop == nil {
+			try s.read(&s.source)
+		} else {
+			c := try done(s.loop, try s.pool.Consume(s.loop, &s.source, s.read, async.StreamOptions{Window: 65536, Retained: 65536}))
+			if c.N != len(s.data) {
+				panic("input")
+			}
+		}
+	}
+}
+
+func cost() cant {
+	start := runtime.Nanotime()
+	m := meter{a: context.allocator}
+	var s sample
+	state := &s
+	defer func() {
+		if state.loop != nil {
+			state.loop.Free()
+		}
+		if state.pool != nil {
+			state.pool.Free()
+		}
+	}()
+	if runtime.Arg(1) == "async" {
+		s.pool = try async.NewPool(async.PoolConfig{Workers: 1, MaxBytes: 1 << 20}, &m)
+		s.loop = try async.New(async.Config{MaxOperations: 1, MaxConnections: 1}, &m)
+	}
+	s.sqlMode = runtime.Arg(2) == "sql"
+	var driverConn dbConn
+	if s.sqlMode {
+		s.db = sql.OpenDB(&driverConn, &m)
+	} else {
+		s.data = make([]byte, 65536)
+		s.buf = make([]byte, 65536)
+		for i := range s.data {
+			s.data[i] = byte(i)
+		}
+	}
+	defer func() {
+		if s.sqlMode {
+			s.db.Free()
+		} else {
+			free(s.data)
+			free(s.buf)
+		}
+	}()
+	ready := runtime.Nanotime()
+	try s.run()
+	cold := runtime.Nanotime() - ready
+	for range 64 {
+		try s.run()
+	}
+	fmt.Println("ready", os.Getpid(), ready-start, cold)
+	var b [1]byte
+	_ = try os.Stdin.Read(b[:])
+	var samples [4096]int64
+	n := m.calls.Load()
+	begin := runtime.Nanotime()
+	for i := range samples {
+		before := runtime.Nanotime()
+		try s.run()
+		samples[i] = runtime.Nanotime() - before
+	}
+	elapsed := runtime.Nanotime() - begin
+	fmt.Println("done", elapsed, m.calls.Load()-n)
+	_ = try os.Stdin.Read(b[:])
+	for _, sample := range samples {
+		fmt.Println(sample)
+	}
+}

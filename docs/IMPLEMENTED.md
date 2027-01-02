@@ -9536,3 +9536,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Tests:** Initial fixture used Decode, itself a stream signal. The final Relay fixture isolates transitive callbacks. Verified aliases, variants, unknown ports, memory helpers, adapter removal, obsolete rows and error routes. All 11 numbered native examples 77.2 through 86.3 matched their expected outputs. Event, process, host and consumer groups passed.
 - **Checks:** All 14 quick checks, portcheck -async, complete portcheck and reqtrace tests and focused GCC thread sanitizer passed without omissions on Linux amd64. Other hosts untested.
 - **Proof:** TestAsyncInventory, TestAsyncGaps, TestAsyncRoutes and testdata/run/77.2-indirect. Full qualification deferred through the v0.30 alpha.
+
+## 87.2 Measure async progress and dispatch costs
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-87.2-mixed
+- **Summary:** Verify progress under blocked DNS, SQL, stream and socket work. Measure immediate SQL and stream dispatch costs, HTTP capacity and prior HTTP/1 performance. Set version 0.30.0-alpha.20270102065701.
+- **Main files:** testdata/run/87.2-async, std/ASYNC.md, compiler and validator version files and docs/RELEASES.md.
+- **Tests:** Mixed fixture on native, GCC and Clang LTO. Four teardowns per build, recording on and off, zero tracked blocks. The first RSS readings inherited the Python parent peak. The final harness measures the executable through GNU time, uses process CPU clocks and samples 4,096 exchanges per trial. Five runs per comparison. No performance threshold.
+- **Checks:** All 15 quick checks passed without omissions, including mixed e2e. Clang address and undefined behavior sanitizers, GCC thread sanitizer, reqtrace and portcheck passed on Linux amd64. Other hosts untested.
+- **Proof:** [Async transcript](implemented-proofs/87.2-async.txt). Qualification has not started at the owner’s request.

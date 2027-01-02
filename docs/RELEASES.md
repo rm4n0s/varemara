@@ -2,6 +2,14 @@
 
 After quick checks and focused regressions, new product milestones receive a `vX.Y.Z-alpha.YYYYMMDDHHMMSS` tag. The timestamp is in UTC. Alphas are experimental and await full validation. Plain version tags issued under [rule 14](IMPLEMENTATION.md#rules) require full validation on the tagged commit. Earlier tags retain their original status.
 
+## 0.30.0-alpha.20270102065701
+
+**Experimental. Full qualification is pending for the stable candidate.**
+
+Run database operations and streaming consumers on bounded workers. Drive native and browser event queues, inspect the selected I/O path and review async coverage with portcheck. The mixed workload checks progress during stalled calls with recording enabled and disabled.
+
+Built with Go 1.27.3. Development checks ran on Linux amd64. Other hosts have not been tested for this revision.
+
 ## 0.29.0-alpha.20270102060014
 
 **Experimental. Full qualification is pending until after the 0.30 alpha.**

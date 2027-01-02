@@ -1,0 +1,261 @@
+// covers: VR-3583
+package main
+
+import (
+	"bytes"
+	"cancel"
+	"database/sql"
+	"database/sql/driver"
+	"destiny"
+	"fmt"
+	"io"
+	"io/async"
+	"mem"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"runtime"
+	"strings"
+	"sync"
+)
+
+// Each barrier has one owner and one worker. The owner releases it only
+// after every active connection and the independent worker made progress.
+type gate struct{ arrived, goOn *sync.Chan[int] }
+
+func barrier() gate      { return gate{sync.NewChan[int](1), sync.NewChan[int](1)} }
+func (g *gate) free()    { g.arrived.Free(); g.goOn.Free() }
+func (g *gate) stall()   { g.arrived.Send(1); _, _ = g.goOn.Recv() }
+func (g *gate) await()   { _, _ = g.arrived.Recv() }
+func (g *gate) unblock() { g.goOn.Send(1) }
+
+type dbConn struct{ wait *gate }
+
+func (c *dbConn) Driver() driver.Driver                      { return nil }
+func (c *dbConn) Connect() driver.Conn cant                  { return c }
+func (c *dbConn) Prepare(text string) driver.Stmt cant       { panic("unexpected prepare") }
+func (c *dbConn) Begin(opts driver.TxOptions) driver.Tx cant { panic("unexpected begin") }
+func (c *dbConn) Close() cant                                {}
+func (c *dbConn) Exec(text string, args []driver.NamedValue) driver.Result cant {
+	if text != "write" {
+		panic("unexpected statement")
+	}
+	if c.wait != nil {
+		c.wait.stall()
+	}
+	return driver.RowsAffected(1)
+}
+
+func (g *gate) dial(network, address string) net.Conn cant {
+	g.stall()
+	try cancel.Check()
+	panic("resolver was not cancelled")
+}
+func (g *gate) consume(r io.Reader) cant {
+	g.stall()
+	var b [1]byte
+	if try r.Read(b[:]) != 1 || b[0] != 7 {
+		panic("stream")
+	}
+}
+
+func done(l *async.Loop, id async.ID, stopped bool = false) async.Completion cant {
+	var b [1]async.Completion
+	for try l.Wait(b[:]) == 0 {
+	}
+	if b[0].ID != id {
+		panic("completion out of order")
+	}
+	if err := b[0].Check(); err != nil {
+		if !stopped || err.Tag.Name != "Cancelled" {
+			fail err
+		}
+	} else if stopped {
+		panic("cancellation lost")
+	}
+	return b[0]
+}
+
+func serve(w http.ResponseWriter, r *http.Request) {
+	if r.ProtoMajor != 2 || r.TLS == nil || r.TLS.NegotiatedProtocol != "h2" {
+		panic("protocol")
+	}
+	_, _ = io.WriteString(w, "verified")
+}
+
+func progress(l *async.Loop, p *async.Pool, a mem.Allocator) cant {
+	listener := try l.Listen("tcp4", "127.0.0.1:0", async.ListenOptions{})
+	addr := try l.LocalAddr(listener)
+	idle := try net.Dial("tcp", addr.String(context.temp))
+	defer idle.Free()
+	silent := try done(l, try l.Accept(listener))
+	var loan [1]byte
+	pending := try l.Read(silent.Conn, loan[:])
+	active := try net.Dial("tcp", addr.String(context.temp))
+	defer active.Free()
+	peer := try done(l, try l.Accept(listener))
+	var data [32768]byte
+	for i := range data {
+		data[i] = byte(i)
+	}
+	var buf [32768]byte
+	for _, n := range []int{1, 32768, 1, 32768} {
+		if try active.Write(data[:n]) != n {
+			panic("short write")
+		}
+		for off := 0; off < n; {
+			c := try done(l, try l.Read(peer.Conn, buf[off:n]))
+			if c.N == 0 {
+				panic("closed")
+			}
+			off += c.N
+		}
+		if !bytes.Equal(data[:n], buf[:n]) {
+			panic("corrupt read")
+		}
+		for i := range buf {
+			buf[i] = 0
+		}
+	}
+	tmp := try os.CreateTemp(".", "mixed-", context.temp)
+	name := tmp.Name()
+	defer func() { _ = os.Remove(name) }()
+	defer func() { _ = tmp.Close() }()
+	src := bytes.NewReader(data[:])
+	if (try done(l, try p.Copy(l, &tmp, &src, buf[:4096]))).N != len(data) {
+		panic("copy")
+	}
+	_ = try tmp.Seek(0, 0)
+	if try io.ReadFull(&tmp, buf[:]) != len(data) || !bytes.Equal(buf[:], data[:]) {
+		panic("file")
+	}
+	cmd := exec.Command(os.Args[0], "emit")
+	defer cmd.Free()
+	capture := exec.Capture{Stdout: buf[:]}
+	_ = try done(l, try cmd.OutputAsync(l, p, &capture))
+	if capture.Truncated || capture.Out != 6 || strings.FromBytes(buf[:6], context.temp) != "child\n" {
+		panic("child output")
+	}
+	server := httptest.NewUnstartedServer(http.HandlerFunc(serve))
+	defer server.Free()
+	server.EnableHTTP2 = true
+	server.Config.Async = &http.AsyncConfig{Inline: true}
+	server.Config.Memory = a
+	server.StartTLS()
+	for range 4 {
+		res := try server.Client().Get(server.URL)
+		defer res.Free()
+		body := try io.ReadAll(res.Body)
+		defer free(body)
+		if res.StatusCode != 200 || strings.FromBytes(body, context.temp) != "verified" {
+			panic("reply")
+		}
+		_ = try done(l, try l.After(0))
+	}
+	if !l.Cancel(pending) {
+		panic("cancel read")
+	}
+	_ = try done(l, pending, true)
+}
+
+func check(a mem.Allocator, tree *destiny.Tree) cant {
+	context.fate = tree
+	l := try async.New(async.Config{MaxConnections: 6, MaxOperations: 12}, a)
+	defer l.Free()
+	slow := try async.NewPool(async.PoolConfig{Workers: 2, Queue: 1, MaxBytes: 1048576}, a)
+	defer slow.Free()
+	fast := try async.NewPool(async.PoolConfig{Workers: 1, MaxBytes: 1048576}, a)
+	defer fast.Free()
+	sqlPool := try sql.NewWorkers(async.PoolConfig{Workers: 1, MaxBytes: 1048576}, a)
+	defer sqlPool.Free()
+	user, consumer, resolver := barrier(), barrier(), barrier()
+	defer user.free()
+	defer consumer.free()
+	defer resolver.free()
+	driverConn := dbConn{&user}
+	db := sql.OpenDB(&driverConn, a)
+	defer db.Free()
+	var result sql.Result
+	query := try db.ExecAsync(l, sqlPool.Queries, &result, "write")
+	user.await()
+	src := bytes.NewReader([]byte{7})
+	stream := try slow.Consume(l, &src, consumer.consume, async.StreamOptions{Window: 1})
+	consumer.await()
+	r := net.DefaultResolver.WithLookupFiles("", "", "local.test")
+	r.Dial = resolver.dial
+	var answer async.Answer
+	lookup := try slow.Lookup(l, &r, async.Query{Kind: "MX", Name: "mixed.test."}, &answer, a)
+	resolver.await()
+	queued := try slow.Submit(l, func() cant { panic("cancelled job ran") })
+	if _, err := slow.Submit(l, func() cant {}); err == nil || err.Tag.Name != "QueueFull" {
+		panic("unbounded pool")
+	}
+	try progress(l, fast, a)
+	if !l.Cancel(queued) {
+		panic("queued")
+	}
+	_ = try done(l, queued, true)
+	if !l.Cancel(lookup) {
+		panic("lookup")
+	}
+	// Deliver Stop before the provider examines its cancellation token.
+	var pending [1]async.Completion
+	if try l.Poll(pending[:]) != 0 {
+		panic("released a live provider")
+	}
+	resolver.unblock()
+	_ = try done(l, lookup, true)
+	consumer.unblock()
+	if (try done(l, stream)).N != 1 {
+		panic("stream count")
+	}
+	user.unblock()
+	_ = try done(l, query)
+	if try result.RowsAffected() != 1 {
+		panic("write repeated")
+	}
+	_ = try done(l, try db.CloseAsync(l, sqlPool.Control))
+	var extra [1]async.Completion
+	if try l.Poll(extra[:]) != 0 {
+		panic("extra result")
+	}
+}
+
+func main() {
+	if runtime.Arg(1) == "sync" || runtime.Arg(1) == "async" {
+		if err := cost(); err != nil {
+			panic(err.Message)
+		}
+		return
+	}
+	if runtime.Arg(1) == "emit" {
+		fmt.Println("child")
+		return
+	}
+	for _, record := range []bool{false, true, false, true} {
+		tr := mem.NewTracking()
+		defer tr.Destroy()
+		if !tr.Guard() {
+			panic("guard")
+		}
+		var tree *destiny.Tree
+		if record {
+			tree = destiny.NewTree()
+		}
+		if err := check(tr.Allocator(), tree); err != nil {
+			panic(err.Message)
+		}
+		if tree != nil {
+			if tree.Len() == 0 {
+				panic("no recording")
+			}
+			tree.Free()
+		}
+		if tr.Live() != 0 || tr.DoubleFrees() != 0 || tr.Bytes() != 0 {
+			panic("leak")
+		}
+		fmt.Println("record", record, "TCP 65538 file 32768 child 6 TLS h2 4 SQL 1 cancelled 3 live 0")
+	}
+}

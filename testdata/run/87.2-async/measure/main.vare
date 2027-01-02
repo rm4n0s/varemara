@@ -1,0 +1,121 @@
+// The same source builds with the pre-expansion compiler and library.
+package main
+
+import (
+	"fmt"
+	"io"
+	"mem"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"runtime"
+	"strings"
+	"sync/atomic"
+	"time"
+	"unsafe"
+)
+
+type meter struct {
+	a     mem.Allocator
+	calls atomic.Int64
+}
+
+func (m *meter) Alloc(n, align uintptr) unsafe.Pointer { m.calls.Add(1); return m.a.Alloc(n, align) }
+func (m *meter) Resize(p unsafe.Pointer, old, n, align uintptr) unsafe.Pointer {
+	if n > old {
+		m.calls.Add(1)
+	}
+	return m.a.Resize(p, old, n, align)
+}
+func (m *meter) Free(p unsafe.Pointer) { m.a.Free(p) }
+func (m *meter) FreeAll()              { m.a.FreeAll() }
+
+type handler struct{ body string }
+
+func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if n, err := io.WriteString(w, h.body); err != nil || n != len(h.body) {
+		panic("write")
+	}
+}
+func once(s *httptest.Server, body string, major int) cant {
+	response := try s.Client().Get(s.URL)
+	defer response.Free()
+	got := try io.ReadAll(response.Body)
+	defer free(got)
+	if response.StatusCode != 200 || response.ProtoMajor != major || strings.FromBytes(got, context.temp) != body {
+		panic("response")
+	}
+}
+
+func measure() cant {
+	start := runtime.Nanotime()
+	m := meter{a: context.allocator}
+	size := 32
+	if runtime.Arg(2) == "large" {
+		size = 32768
+	}
+	h := handler{strings.Repeat("x", size)}
+	defer strings.Free(h.body)
+	s := httptest.NewUnstartedServer(&h)
+	defer s.Free()
+	s.Config.MaxConns = 16
+	s.Config.Memory = &m
+	cfg := http.AsyncConfig{Inline: true}
+	if runtime.Arg(1) == "async" {
+		s.Config.Async = &cfg
+	}
+	major := 1
+	if runtime.Arg(2) == "h2" {
+		major = 2
+		s.EnableHTTP2 = true
+		s.StartTLS()
+	} else {
+		s.Start()
+	}
+	s.Client().Timeout = 10 * time.Second
+	var idle [6]net.Conn
+	defer func() {
+		for _, c := range idle {
+			if c != nil {
+				c.Free()
+			}
+		}
+	}()
+	if major == 1 {
+		for i := range idle {
+			idle[i] = try net.Dial("tcp", s.Listener.Addr().String(context.temp))
+		}
+	}
+	ready := runtime.Nanotime()
+	try once(s, h.body, major)
+	cold := runtime.Nanotime() - ready
+	for range 64 {
+		try once(s, h.body, major)
+		freeAll(context.temp)
+	}
+	fmt.Println("ready", os.Getpid(), ready-start, cold)
+	var b [1]byte
+	_ = try os.Stdin.Read(b[:])
+	var samples [4096]int64
+	n := m.calls.Load()
+	begin := runtime.Nanotime()
+	for i := range samples {
+		before := runtime.Nanotime()
+		try once(s, h.body, major)
+		freeAll(context.temp)
+		samples[i] = runtime.Nanotime() - before
+	}
+	elapsed := runtime.Nanotime() - begin
+	fmt.Println("done", elapsed, m.calls.Load()-n)
+	_ = try os.Stdin.Read(b[:])
+	for _, sample := range samples {
+		fmt.Println(sample)
+	}
+}
+
+func main() {
+	if err := measure(); err != nil {
+		panic(err.Message)
+	}
+}

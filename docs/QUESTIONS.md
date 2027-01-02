@@ -9813,3 +9813,14 @@ for indirect calls the syntax scan cannot resolve.
 
 **If changed** Revisit the alias, platform, helper, removed operation
 and missing adapter fixtures. Preserve manual review for dynamic calls.
+
+## 2587. How do we measure progress separately from speed? (2027-01-02, step 87.2)
+
+**Chosen meanwhile** Use barriers and exact operation counts for
+correctness. Measure cold and warm work separately. Include a resident
+reader and a driver without external latency to expose worker handoff
+cost. Use a shared CPU budget for client and server, sample thread count
+after warmup and count requests to explicitly supplied allocators.
+
+**If changed** Revisit the old HTTP comparison, timing harness and
+memory accounting. Keep timing thresholds out of correctness tests.
