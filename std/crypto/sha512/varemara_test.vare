@@ -1,6 +1,7 @@
 package sha512
 
 import (
+	"encoding/hex"
 	"hash"
 	"testing"
 )
@@ -52,5 +53,34 @@ func TestClone(t *testing.T) {
 	}
 	if s := sumOf(c.(*Digest)); s == before || s != sumOf(&d) {
 		t.Error("the clone and the copy differ")
+	}
+}
+
+// TestFinalBlock crosses both the length field and the block boundary.
+// Expected values were computed independently with Python hashlib.
+func TestFinalBlock(t *testing.T) {
+	var input [BlockSize + 1]byte
+	for i := range input {
+		input[i] = byte(i)
+	}
+	h := New()
+	last := 0
+	for _, tc := range []struct {
+		n    int
+		want string
+	}{
+		{111, "a1a111449b198d9b1f538bad7f3fc1022b3a5b1a5e90a0bc860de8512746cbc31599e6c834de3a3235327af0b51ff57bf7acf1974a73014d9c3953812edc7c8d"},
+		{112, "c5fbd731d19d2ae1180f001be72c2c1aaba1d7b094b3748880e24593b8e117a750e11c1bd867cc2f96dace8c8b74abd2d5c4f236be444e77d30d1916174070b9"},
+		{127, "eab89674feaa34e27aebeeff3c0a4d70070bb872d5e9f186cf1dbbdee517b6e35724d629ff025a5b07185e911ada7e3c8acf830aa0e4f71777bd2d44f504f7f0"},
+		{128, "1dffd5e3adb71d45d2245939665521ae001a317a03720a45732ba1900ca3b8351fc5c9b4ca513eba6f80bc7b1d1fdad4abd13491cb824d61b08d8c0e1561b3f7"},
+		{129, "1d9da57fbbdab09afb3506ab2d223d06109d65c1c8ad197f50138f714bc4c3f2fe5787922639c680acad1c651f955990425954ce2cba0c5cc83f2667d878eb0f"},
+	} {
+		h.Write(input[last:tc.n])
+		sum := h.Sum(nil)
+		if got := hex.EncodeToString(sum[:], context.temp); got != tc.want {
+			t.Fatalf("length %d: %s", tc.n, got)
+		}
+		free(sum)
+		last = tc.n
 	}
 }

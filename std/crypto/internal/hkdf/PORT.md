@@ -32,3 +32,6 @@ None, see `crypto/hkdf`.
 ## Tests
 
 There is no test in Go. The tests of `crypto/hkdf` go through every function.
+
+Expand writes a single full digest directly into the result allocation.
+TestLengths compares that case with the prefix of a longer expansion.

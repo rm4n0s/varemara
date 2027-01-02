@@ -226,3 +226,9 @@ Copyright 2014-2016 The OpenSSL Project Authors. All Rights Reserved.
 Copyright (c) 2014, Intel Corporation. All Rights Reserved.
 Copyright (c) 2015 CloudFlare, Inc.
 Apache License 2.0. See third_party/aws-lc/LICENSE.
+
+The TLS 1.3 no-PSK constants in std/crypto/internal/tls13 were computed
+for Varemara from RFC 8446 section 7.1 using Python hmac and hashlib.
+The SHA-2 padding boundary tests use independently computed hashlib
+outputs. No Python implementation or third-party code was copied for
+these changes. The Go port notices above still apply.

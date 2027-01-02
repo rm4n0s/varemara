@@ -46,18 +46,26 @@ func Expand[H any, P interface {
 	*H
 	hash.Hash
 }](h func() H, pseudorandomKey []byte, info string, keyLen int, a mem.Allocator = context.allocator) []byte {
+	expander := hmac.New(h, pseudorandomKey)
+	if keyLen == expander.Size() {
+		// A full single block needs no intermediate output. Write the
+		// same info and first counter as the general loop below.
+		_, _ = io.WriteString(&expander, info)
+		_, _ = expander.Write([]byte{1})
+		block := expander.Sum(make([dynamic]byte, 0, keyLen, a))
+		return block[:]
+	}
 	out := make([]byte, keyLen, a)
-	expandTo(h, pseudorandomKey, info, out)
+	expandTo(&expander, info, out)
 	return out
 }
 
 // expandTo is Expand into memory of the caller.
 //
-// vet:borrow pseudorandomKey
+// vet:borrow expander
 // vet:borrow info
 // vet:borrow out
-func expandTo[H any](h func() H, pseudorandomKey []byte, info string, out []byte) {
-	expander := hmac.New(h, pseudorandomKey)
+func expandTo[H any](expander *hmac.HMAC[H], info string, out []byte) {
 	var counter uint8
 	var buf [dynamic]byte
 	defer free(buf)
@@ -71,7 +79,7 @@ func expandTo[H any](h func() H, pseudorandomKey []byte, info string, out []byte
 			expander.Reset()
 		}
 		_, _ = expander.Write(buf[:])
-		_, _ = io.WriteString(&expander, info)
+		_, _ = io.WriteString(expander, info)
 		_, _ = expander.Write([]byte{counter})
 		buf = buf[:0]
 		buf = expander.Sum(buf)

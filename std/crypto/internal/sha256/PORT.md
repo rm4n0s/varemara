@@ -31,3 +31,7 @@ See `std/crypto/sha256/PORT.md`.
 ## Tests
 
 Go's package has none: `crypto/sha256` tests it.
+
+Finalize the private digest copy in its partial block, with a second
+block when the length field would overlap the padding. TestFinalBlock in
+the public package checks both boundaries and continued writes after Sum.

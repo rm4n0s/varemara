@@ -9960,3 +9960,17 @@ worker selection because LIFO showed no advantage in three rounds.
 
 **If changed** Recheck cancellation before execution, registration
 failure, single-worker pools, loop shutdown and callback lifetime.
+
+## 2599. What work is common to fresh handshakes? (2027-01-02, step 91.2)
+
+**Decision** Only the first extract and the salt before the handshake
+extract are fixed when there is no PSK. Keep these public values for
+SHA-256 and SHA-384, with tests against the original schedule. Do all
+key exchange, transcript hashing, signing and verification as before.
+Use local label storage, one output allocation for full single-block
+HKDF expansions and the copied digest's own block for final padding.
+Keep the existing crypto build flags and dispatch. No independent audit
+of these changes has been performed.
+
+**If changed** Recheck both PSK modes, hash lengths and splits, the
+published vectors, certificate validation and full handshakes.

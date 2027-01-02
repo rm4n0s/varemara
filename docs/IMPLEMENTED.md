@@ -9656,3 +9656,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Tests:** TestPoolJoinCancellation, TestJoinWake, TestClientAsyncGzipWire, TestClientAsync and TestPool. A registration regression rejected delayed request cleanup during development. Restored immediate release and reran.
 - **Checks:** All 18 quick checks passed. Native reactor, pool and async client tests, GCC thread sanitizer on async clients, package and outcome inventories and async review passed. The affected preview selected 1,098 checks and was deferred on Linux amd64. Other hosts untested.
 - **Proof:** On the same four CPUs, three-round medians for the joined service were 104,886/s at 22.67 CPU µs per request and Rust 111,191/s at 15.87. Final comparison in step 91.4. Qualification remains on hold at the owner’s request.
+
+## 91.2 Reduce allocation and digest overhead in fresh TLS handshakes
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-91.2-tls
+- **Summary:** Finalize SHA-2 in the private digest copy, encode TLS labels on the stack, reuse the public no-PSK prefix and expand a full HKDF block directly into its result. Leave protocol choices, authentication and fresh key exchange unchanged.
+- **Main files:** std/crypto/internal/{sha256,sha512,tls13,hkdf}, SHA tests, NOTICE, decision 2599.
+- **Tests:** TestFinalBlock, TestPublicSchedule, RFC 8448 schedule, HKDF lengths, TLS package including ACVP, TestCrypto and async TLS tests.
+- **Checks:** All 17 quick checks passed. Native hash, HKDF, HMAC, TLS schedule and TLS tests, GCC thread sanitizer on async TLS, Go compatibility, package, outcome and async checks passed. Deferred the full affected preview of 1,098 checks on Linux amd64. Other hosts untested.
+- **Proof:** Three rotating rounds of three seconds yielded 30,833 verified fresh exchanges/s, Rust 26,329. Both servers had outliers during tuning. Use the five-round comparison in 91.4. These changes have no independent audit. Qualification remains on hold at the owner’s request.

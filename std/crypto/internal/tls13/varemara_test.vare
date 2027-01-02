@@ -84,3 +84,26 @@ func TestMemory(t *testing.T) {
 		}
 	}
 }
+
+// covers: VR-3553
+func TestPublicSchedule(t *testing.T) {
+	for _, h := range []crypto.Hash{crypto.SHA256, crypto.SHA384} {
+		early, salt := publicSchedule(h)
+		full := extract(h, nil, nil)
+		want := full.derive("derived", nil, context.temp)
+		if !bytes.Equal(early.view(), full.view()) || !bytes.Equal(salt.view(), want) {
+			t.Fatal("incorrect public schedule")
+		}
+		for _, psk := range [][]byte{nil, []byte{1, 2, 3}} {
+			es := NewEarlySecret(h, psk)
+			for _, shared := range [][]byte{nil, []byte{4, 5, 6}} {
+				next := es.HandshakeSecret(shared)
+				start := extract(h, psk, nil)
+				want := start.next(shared)
+				if !bytes.Equal(next.secret.view(), want.view()) {
+					t.Fatal("handshake secret differs")
+				}
+			}
+		}
+	}
+}

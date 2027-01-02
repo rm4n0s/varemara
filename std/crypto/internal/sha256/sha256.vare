@@ -284,39 +284,31 @@ func PutSum(d *Digest, out []byte) {
 }
 
 func (d *Digest) checkSum() [size]byte {
-	len := d.len
-	// Padding. Add a 1 bit and 0 bits until 56 bytes mod 64.
-	var tmp [64 + 8]byte // padding + length buffer
-	tmp[0] = 0x80
-	var t uint64
-	if len%64 < 56 {
-		t = 56 - len%64
-	} else {
-		t = 64 + 56 - len%64
+	// Finalize the private copy in its own block. The length field
+	// must be in a separate block when the padding crosses it.
+	var zero [chunk]byte
+	d.x[d.nx] = 0x80
+	copy(d.x[d.nx+1:], zero[:])
+	if d.nx >= 56 {
+		block(d, d.x[:])
+		d.x = zero
 	}
-
-	// Length in bits.
-	len <<= 3
-	padlen := tmp[:t+8]
-	byteorder.BEPutUint64(padlen[t+0:], len)
-	d.write(padlen)
-
-	if d.nx != 0 {
-		panic("d.nx != 0")
-	}
+	byteorder.BEPutUint64(d.x[chunk-8:], d.len<<3)
+	block(d, d.x[:])
+	d.nx = 0
 
 	var digest [size]byte
 
-	byteorder.BEPutUint32(digest[0:], d.h[0])
-	byteorder.BEPutUint32(digest[4:], d.h[1])
-	byteorder.BEPutUint32(digest[8:], d.h[2])
-	byteorder.BEPutUint32(digest[12:], d.h[3])
-	byteorder.BEPutUint32(digest[16:], d.h[4])
-	byteorder.BEPutUint32(digest[20:], d.h[5])
-	byteorder.BEPutUint32(digest[24:], d.h[6])
-	if !d.is224 {
-		byteorder.BEPutUint32(digest[28:], d.h[7])
+	words := len(d.h)
+	if d.is224 {
+		words = 7
 	}
-
+	for i := 0; i < words; i++ {
+		word := d.h[i]
+		digest[i*4] = byte(word >> 24)
+		digest[i*4+1] = byte(word >> 16)
+		digest[i*4+2] = byte(word >> 8)
+		digest[i*4+3] = byte(word)
+	}
 	return digest
 }

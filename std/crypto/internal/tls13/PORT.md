@@ -41,3 +41,10 @@ None of its own: the hashes are the candidates.
 ## Tests
 
 Go's test of the package is `TestACVPVectors` in `crypto/tls`, and it is there here too. `TestRFC8448Schedule` goes through the schedule of RFC 8448, Section 3: from the ClientHello, the ServerHello and the shared secret to the traffic secrets of the handshake, the keys of the server, the traffic secrets of the application and the exporter. The hash of the messages up to the Finished of the server is given, since the test has not those messages. The values were written down without the text of the RFC, which is not in the repository; they confirm each other, since each secret is derived from the ones before it, and the traffic secret and the keys of the server are also in `TestTrafficKey` of Go. `TestMemory` frees every result with both hashes.
+
+ExpandLabel uses bounded local storage for the two one-byte vectors.
+For a nil PSK only, publicSchedule holds the constant first Extract and
+derived salt for each supported hash. These inputs are determined solely
+by the hash choice in RFC 8446 section 7.1. TestPublicSchedule compares
+them with the general schedule and exercises the distinct PSK path.
+The handshake still extracts from the negotiated shared secret each time.
