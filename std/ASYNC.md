@@ -100,3 +100,8 @@ waits stay on the loop. See [handshake lifetime](crypto/tls/PORT.md#asynchronous
 With Server.Async enabled, use ServeTLS or ListenAndServeTLS for HTTPS.
 The server owns a bounded pool for handshake work. Handler workers and
 inline handlers use the same request parser and receive Request.TLS.
+
+Standard TCP and TLS listeners and httptest.StartTLS use a listener loop.
+An http.AsyncListener returns a TCP listener from AsyncTCP to use the loop.
+Returning nil explicitly selects one blocking accept per Serve thread.
+MaxConns includes handshakes across all listeners.

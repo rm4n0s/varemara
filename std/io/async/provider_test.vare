@@ -194,3 +194,52 @@ func TestTransportResults(t *testing.T) {
 		t.Fatal("stale private completion")
 	}
 }
+
+type parked struct {
+	l     *Loop
+	id    ID
+	steps int
+}
+
+func (p *parked) Advance() (int, bool, error) {
+	p.steps++
+	if p.id == (ID{}) {
+		id, err := p.l.After(time.Hour)
+		p.id = id
+		p.l.WaitFor(id)
+		return 0, false, err
+	}
+	c, ok := p.l.Take(p.id)
+	if !ok {
+		return 0, false, nil
+	}
+	err := c.Check()
+	return 1, true, err
+}
+
+func (p *parked) Stop()             { p.l.Cancel(p.id) }
+func (p *parked) Release(keep bool) {}
+
+func TestProviderWaitFor(t *testing.T) {
+	l := testLoop(t, "poll")
+	defer l.Free()
+	var now int64
+	clock := &now
+	l.clock = func() int64 { return *clock }
+	p := parked{l: l}
+	id, err := l.Submit(&p, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var batch [1]Completion
+	for range 8 {
+		if n, err := l.Poll(batch[:]); err != nil || n != 0 || p.steps != 1 {
+			t.Fatal("advanced without a child result")
+		}
+	}
+	now = int64(time.Hour)
+	success(t, l, id)
+	if p.steps != 2 {
+		t.Fatal("missing parent progress")
+	}
+}

@@ -2,6 +2,14 @@
 
 After quick checks and focused regressions, new product milestones receive a `vX.Y.Z-alpha.YYYYMMDDHHMMSS` tag. The timestamp is in UTC. Alphas are experimental and await full validation. Plain version tags issued under [rule 14](IMPLEMENTATION.md#rules) require full validation on the tagged commit. Earlier tags retain their original status.
 
+## 0.26.0-alpha.20270102000750
+
+**Experimental. Full qualification is pending until after the 0.30 alpha.**
+
+Serve HTTP/1.1 over TLS on asynchronous loops with the same handler as plain HTTP. TCP, TLS and test listeners share server limits. Async clients and servers can also use TLS directly. The completion loop supports bounded workers, timers and cancellation. Use `varemara --version` or `varemara -version` for a single line.
+
+Built with Go 1.27.3. Development checks ran on Linux amd64. Other hosts have not been tested for this revision.
+
 ## 0.25.0-alpha.20270101223330
 
 **Experimental. Full qualification is pending for 0.25.0.**

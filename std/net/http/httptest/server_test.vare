@@ -431,3 +431,26 @@ func TestAsyncCancelledParent(t *testing.T) {
 		t.Error("parent did not cancel handler")
 	}
 }
+
+// covers: VR-3556
+func TestAsyncTrustedClient(t *testing.T) {
+	s := NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.TLS == nil || !r.TLS.HandshakeComplete {
+			t.Error("missing TLS")
+		}
+		say(w, "secure")
+	}))
+	defer s.Free()
+	s.Config.Async = &http.AsyncConfig{Workers: 2}
+	s.StartTLS()
+	cert, client := s.Certificate(), s.Client()
+	for i := 0; i < 3; i++ {
+		if cert == nil || s.Certificate() != cert || client != s.Client() || get(t, client, s.URL) != "secure" {
+			t.Fatal("lost the trusted client or certificate")
+		}
+	}
+	s.Close()
+	if s.Certificate() != cert {
+		t.Error("certificate lost before Free")
+	}
+}

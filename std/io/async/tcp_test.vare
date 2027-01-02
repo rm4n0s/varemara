@@ -391,3 +391,41 @@ func TestAdopt(t *testing.T) {
 		t.Fatalf("read: %v %d", err, b[0])
 	}
 }
+
+// covers: VR-3556
+func TestAdoptListener(t *testing.T) {
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Free()
+	tcp := ln.(*net.TCPListener)
+	tr := mem.NewTracking(context.allocator)
+	defer tr.Destroy()
+	for i := 0; i < 32; i++ {
+		f := mem.NewFailing(i, tr)
+		b, err := AdoptListener(tcp, &f)
+		if err != nil {
+			if !err.HasRoute(AdoptListener.NoMemory) && !err.HasRoute(AdoptListener->New.NoMemory) {
+				t.Fatal(err.Route())
+			}
+			free(err)
+			if tr.Live() != 0 {
+				t.Fatal("leak on failed adoption")
+			}
+			continue
+		}
+		if _, err := AdoptListener(tcp); err == nil || !err.HasRoute(AdoptListener.Closed) {
+			t.Fatal("listener moved twice")
+		}
+		if err := ln.Close(); err != nil || !b.Token().Done() {
+			t.Error("listener close did not stop admission")
+		}
+		b.Free()
+		if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+			t.Error("acceptor cleanup")
+		}
+		return
+	}
+	t.Fatal("failed adoption consumed the listener")
+}

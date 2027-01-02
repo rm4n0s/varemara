@@ -81,6 +81,7 @@ func tlsExample() {
 	defer mux.Free()
 	ts := httptest.NewUnstartedServer(mux)
 	ts.Config.ErrorHandler = stand.refusal
+	ts.Config.Async = &http.AsyncConfig{Workers: 2, HandlerWorkers: 8}
 	ts.StartTLS() // ts.URL is https://127.0.0.1 and a port
 	defer ts.Free()
 

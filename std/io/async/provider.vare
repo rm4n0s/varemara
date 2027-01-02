@@ -81,6 +81,15 @@ func (l *Loop) advance() {
 	for list != nil {
 		op := list
 		list = op.follow
+		if id := op.waiting; id != (ID{}) {
+			child := &l.ops[id.key.Index()]
+			if child.result.ID == id && !child.ready {
+				op.follow, l.pending = l.pending, op
+				continue
+			}
+			op.waiting = ID{}
+		}
+		l.current = op
 		var done bool
 		context.fate = op.fate
 		resume op.at {
@@ -94,6 +103,7 @@ func (l *Loop) advance() {
 				op.err = op.report(op.reason, 0)
 			}
 		}
+		l.current = nil
 		if !done {
 			op.follow, l.pending = l.pending, op
 			continue
@@ -128,5 +138,17 @@ func (l *Loop) Take(id ID) (Completion, bool) {
 func (l *Loop) Again() {
 	if l.advancing {
 		l.again = true
+	}
+}
+
+// WaitFor parks the calling provider until a private child finishes.
+// Call only from Advance, before returning a pending result. Stop still
+// runs on cancellation and must interrupt the child as usual.
+func (l *Loop) WaitFor(id ID) {
+	if l.current != nil && l.requests.Live(id.key) {
+		child := &l.ops[id.key.Index()]
+		if child.private && !child.ready && child != l.current {
+			l.current.waiting = id
+		}
 	}
 }

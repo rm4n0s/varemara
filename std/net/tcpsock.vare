@@ -8,6 +8,8 @@
 package net
 
 import (
+	"cancel"
+	"sync"
 	"internal/bytealg"
 	"internal/netfd"
 	"internal/strconv"
@@ -502,6 +504,8 @@ func spuriousENOTAVAIL(err error) bool {
 // [ListenTCP] make one in memory of their allocator, which [TCPListener.Free]
 // gives back.
 type TCPListener struct {
+	mu       sync.Mutex
+	stop     *cancel.Source
 	listener listener
 	laddr    TCPAddr
 }
@@ -538,7 +542,15 @@ func (l *TCPListener) Accept(a mem.Allocator = context.allocator) Conn cant grow
 // Close stops listening on the TCP address.
 // Already Accepted connections are not closed.
 func (l *TCPListener) Close() cant grows Shut {
-	try l.listener.Close()
+	l.mu.Lock()
+	if l.stop != nil {
+		l.stop.Cancel()
+		l.stop = nil
+		l.mu.Unlock()
+	} else {
+		l.mu.Unlock()
+		try l.listener.Close()
+	}
 	if context.fate != nil {
 		at := l.laddr.String()
 		grow Shut(address: at)
@@ -620,4 +632,37 @@ func roundDurationUp(d time.Duration, to time.Duration) time.Duration {
 // vet:borrow dst
 func (c *TCPConn) MoveSocket(dst *netfd.FD) bool {
 	return c != nil && dst.Move(&c.conn.fd)
+}
+
+// MoveListener hands an idle listener to io/async. Close will cancel stop
+// until the owner calls ReleaseListener. Use async.AdoptListener.
+//
+// vet:borrow dst
+func (l *TCPListener) MoveListener(dst *netfd.FD, stop *cancel.Source) bool {
+	if l == nil || stop == nil {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !dst.Move(&l.listener.fd) {
+		return false
+	}
+	l.stop = stop
+	return true
+}
+
+// ReleaseListener ends the Close registration before the loop frees stop.
+func (l *TCPListener) ReleaseListener() {
+	l.mu.Lock()
+	l.stop = nil
+	l.mu.Unlock()
+}
+
+// AcceptedSocket takes a newly accepted socket from io/async and applies
+// the same TCP settings and addressing as AcceptTCP.
+//
+// vet:borrow fd
+// vet:result 1 own
+func (l *TCPListener) AcceptedSocket(fd *netfd.FD, a mem.Allocator) *TCPConn {
+	return newTCPConn(fd, l.listener.net, l.listener.lc.KeepAlive, l.listener.lc.KeepAliveConfig, a)
 }

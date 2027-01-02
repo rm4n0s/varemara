@@ -212,3 +212,10 @@ Added by step 35.3, for Android: `TestSystemSaid`, `TestSystemIPs`. The thirteen
 ### iOS
 
 The Darwin files serve both Apple targets. They use the system resolver, as in Go's net/conf.go. Go skips external resolver configuration tests because iOS has no resolv.conf, and TestUDPZeroBytePayload because of Go issue 29225. The latter is in zero_test.vare on other targets. The simulator test runner supplies a temporary directory short enough for Darwin socket addresses.
+
+## Loop admission
+
+TCPListener.MoveListener, ReleaseListener and AcceptedSocket implement the
+handoff to io/async.AdoptListener. The listener remains the caller's memory.
+Close interrupts admission while the loop owns the descriptor. As with
+TCPConn.MoveSocket, set deadlines through cancellation on the new owner.

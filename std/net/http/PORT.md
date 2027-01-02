@@ -320,8 +320,11 @@ selected by a callback. It starts a shared handshake pool with at least
 two workers and otherwise one per loop. Unverified connections never
 reach the handler. Handshake failures go to the server log.
 
-Serve rejects incompatible listeners with AsyncListener. ServeTLS needs
-a TCP listener and ListenAndServeTLS requires a certificate source,
+Serve accepts standard TCP and TLS listeners. For a custom listener
+implement AsyncListener. AsyncTCP returns a TCP listener for direct loop
+admission or nil for one blocking Accept on the Serve thread. Each accepted
+socket must be a TCPConn. MaxConns includes handshakes. ServeTLS needs
+a TCP listener or adapter and ListenAndServeTLS requires a certificate source,
 otherwise they report AsyncTLS. Explicit HTTP/2 selections, custom
 protocol handlers, unlimited MaxConns or a limit over 2^20, negative
 counts and a negative body limit fail with InvalidAsync.

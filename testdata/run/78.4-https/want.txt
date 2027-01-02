@@ -1,0 +1,6 @@
+TCP HTTP/1.1 verified 2 responses, 1 silent peer, 2 connections on 1 loop
+drained, 0 connections
+TLS1.2 HTTP/1.1 verified 2 responses, 1 silent peer, 2 connections on 1 loop
+drained, 0 connections
+TLS1.3 HTTP/1.1 verified 2 responses, 1 silent peer, 2 connections on 1 loop
+drained, 0 connections

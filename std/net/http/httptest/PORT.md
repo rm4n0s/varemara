@@ -46,3 +46,9 @@ None: no function of this package looks at bytes or numbers in a loop of its own
 | `server_test.go` | 9 | 5 | four tests of `NewTestServer` |
 
 Two tests are of this port: `TestHandshakeBrokenOffByCloseIsNotPrinted` in `server_test.vare` and `TestServerEnableHTTP2` in `http2_test.vare`. The tests of `net/http`'s `transport_test.go` that use this package are in `std/net/http/transport_x_test.vare`. The tests run under the thread sanitizer too.
+
+## Asynchronous test servers
+
+Set Config.Async on an unstarted server before Start or StartTLS. The
+test client keeps its usual trust pool. The server retains its certificate
+through Close and releases it in Free after joining the serving thread.

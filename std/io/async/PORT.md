@@ -203,3 +203,14 @@ batch. Again requests another turn after a transport pass. Use it only
 when local work can continue. Retire every child before reporting the
 parent result. RemoteAddr reads the numeric TCP peer without lookup and
 IsEOF recognizes a TCP end of stream.
+
+## Listener admission and private waits
+
+AdoptListener owns one listener on a two-descriptor poll loop. It moves the
+accepted descriptor into a TCPConn with the original TCP settings. Close on
+the old listener stops admission. Free the Acceptor before the old listener.
+Failed adoption leaves the listener with its owner.
+
+A provider waiting exclusively for a child can call Loop.WaitFor from Advance.
+The owner skips the provider until the child finishes. Stop still has to
+interrupt outstanding work. Take and Check consume the result as usual.

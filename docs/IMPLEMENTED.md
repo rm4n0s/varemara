@@ -9231,3 +9231,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 19 quick checks passed. Five TestAsyncHTTPS cases passed on native and under the C thread sanitizer. The callback test first exposed an expired method value. Cloning the callback until connection release fixed the failure. Portchecks for net/http, crypto/tls and io/async were clean.
 - **Proof:** None required.
 - **Deviations and follow-ups:** Loop-driven acceptance and the combined HTTPS proof follow in 78.4. HTTP/2 follows in M80. Full qualification deferred through M87.
+
+## 78.4 Move acceptance to the loop and exercise all server entry points
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-78.4-loop-accept
+- **Summary:** The Serve thread drives TCP and TLS admission on a loop and hands off one socket at a time. Custom adapters explicitly choose direct adoption or bounded blocking admission. Both listener types share capacity. Providers can wait for private children without repeated calls. TLS reuses small write buffers and waits for initial record bytes before invoking the decoder. Prepared 0.26.0-alpha.20270102000750.
+- **Main files:** std/io/async/{acceptor,loop,provider}.vare, std/net/tcpsock.vare, std/net/http/server.vare, std/crypto/tls/async.vare, tests, examples/http, testdata/run/78.4-https, guides, package notes, command versions, release notes and ledger.
+- **Tests:** Adoption allocation failures and ownership, private child wakeups, shared limits with a silent handshake, both adapter choices, listener closure, startup failure, trusted test client reuse, stable certificate lifetime, plain and verified TLS responses on 1.2 and 1.3. No new ported cases.
+- **Checks:** All 25 quick checks passed without omissions after adding the missing VR-3556 declaration to the proof program and regenerating its transcript. Native io/async and focused TLS, HTTP and httptest tests passed. The C thread sanitizer passed the async HTTP and httptest tests. All five portchecks were clean. Verified both version flags, command tests and release visibility and tag tests. The example retained its expected output.
+- **Proof:** docs/implemented-proofs/78.4-https.txt. Both backends verified the responses with a stalled peer, drained to zero and recorded fresh and reused connection times separately.
+- **Deviations and follow-ups:** Question 2560 records the admission choice. The external comparison tracks TLS keep-alive and fresh connections separately. Fresh handshakes remain slower in development measurements. Other hosts and full qualification deferred through M87.

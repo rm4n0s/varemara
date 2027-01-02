@@ -2087,6 +2087,15 @@ HTTPS. The TLS listener advertises HTTP/1.1 and supplies `Request.TLS`
 to the same mux. Certificate callbacks run on a bounded worker pool.
 Keep the default server for HTTP/2.
 
+Pass the same handler to an unstarted test server and set its
+`Config.Async` before `StartTLS`. Its `Client()` trusts the test certificate.
+See [examples/http](../examples/http). Standard TCP and TLS listeners
+use loop-driven admission. Custom listeners implement `http.AsyncListener`.
+Return the underlying TCP listener from `AsyncTCP` for direct admission,
+or nil to run one blocking `Accept` on the serving thread. Return TCP
+connections and make sure `Close` interrupts admission. Handshakes count
+toward the server-wide connection limit.
+
 ```vare
 func greet(w http.ResponseWriter, r *http.Request) cant UnknownName {
 	if r.PathValue("name") != "ann" {

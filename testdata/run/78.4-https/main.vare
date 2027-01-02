@@ -1,0 +1,99 @@
+// The same handler with one client that sends nothing and another
+// that completes verified exchanges on the same I/O loop.
+// covers: VR-3556
+package main
+
+import (
+	"crypto/tls"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"runtime"
+	"strings"
+	"time"
+)
+
+func health(w http.ResponseWriter, r *http.Request) {
+	_, _ = io.WriteString(w, "OK")
+}
+
+func request(s *httptest.Server, version uint16) cant {
+	r := try s.Client().Get(s.URL)
+	defer r.Free()
+	if r.StatusCode != 200 || (r.TLS != nil) != (version != 0) {
+		panic("unexpected response")
+	}
+	if version != 0 && (r.TLS.Version != version || r.TLS.NegotiatedProtocol != "http/1.1" ||
+		len(r.TLS.VerifiedChains) == 0) {
+		panic("unexpected session")
+	}
+	body := try io.ReadAll(r.Body)
+	defer free(body)
+	if strings.FromBytes(body, context.temp) != "OK" {
+		panic("unexpected body")
+	}
+}
+
+func exchange(name string, version uint16, measure bool) cant {
+	logger := log.New(io.Discard, "", 0)
+	defer free(logger)
+	s := httptest.NewUnstartedServer(http.HandlerFunc(health))
+	defer s.Free()
+	s.Config.Async = &http.AsyncConfig{Inline: true}
+	s.Config.MaxConns = 4
+	s.Config.ErrorLog = logger
+	if version == 0 {
+		s.Start()
+	} else {
+		s.TLS = &tls.Config{MinVersion: version, MaxVersion: version}
+		s.StartTLS()
+		tr := s.Client().Transport.(*http.Transport)
+		tr.TLSClientConfig.NextProtos = []string{"http/1.1"}
+	}
+	peer := try net.Dial("tcp4", s.Listener.Addr().String(context.temp))
+	defer peer.Free()
+	for s.Config.AsyncStats().Connections != 1 {
+		time.Sleep(time.Millisecond)
+	}
+	try request(s, version)
+	try request(s, version)
+	stats := s.Config.AsyncStats()
+	if stats.Connections != 2 || stats.Workers != 1 || stats.HandlerWorkers != 0 {
+		panic("unexpected admission")
+	}
+	fmt.Printf("%s HTTP/1.1 verified 2 responses, 1 silent peer, %d connections on %d loop\n", name, stats.Connections, stats.Workers)
+	if measure {
+		for _, cold := range []bool{false, true} {
+			const n = 100
+			start := runtime.Nanotime()
+			for range n {
+				if cold {
+					s.Client().CloseIdleConnections()
+				}
+				try request(s, version)
+			}
+			fmt.Printf("%s fresh=%v %d exchanges %d us/exchange\n", name, cold, n, (runtime.Nanotime()-start)/1000/n)
+		}
+	}
+	try peer.Close()
+	s.Close()
+	for s.Config.AsyncStats().Connections != 0 {
+		time.Sleep(time.Millisecond)
+	}
+	fmt.Println("drained, 0 connections")
+}
+
+func main() {
+	measure := runtime.Arg(1) == "measure"
+	for _, tc := range []struct {
+		name    string
+		version uint16
+	}{{"TCP", 0}, {"TLS1.2", tls.VersionTLS12}, {"TLS1.3", tls.VersionTLS13}} {
+		if err := exchange(tc.name, tc.version, measure); err != nil {
+			panic(err.Message)
+		}
+	}
+}

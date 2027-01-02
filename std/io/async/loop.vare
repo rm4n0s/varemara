@@ -65,6 +65,7 @@ type Completion struct {
 }
 
 type operation struct {
+	waiting                ID
 	provider               Provider
 	budget                 *Budget
 	retained               int
@@ -90,6 +91,7 @@ type operation struct {
 // Loop holds pending and completed work. Do not copy a Loop or use any of
 // its handles or completions after Free.
 type Loop struct {
+	current               *operation
 	advancing, again      bool
 	pending               *operation
 	retained              int

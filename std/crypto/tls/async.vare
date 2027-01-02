@@ -61,6 +61,7 @@ func (s *AsyncConn) ConnectionState() ConnectionState {
 // final drain. Do not free pending operations or their buffers.
 func (s *AsyncConn) Free() {
 	a := s.conn.alloc
+	free(s.writer.out)
 	s.conn.Free()
 	free(s, a)
 }
@@ -107,10 +108,10 @@ func (s *AsyncConn) submit(kind async.Kind, b []byte) async.ID cant Busy, Handsh
 	if op.s != nil || (kind == async.CloseDone || kind == async.ConnectDone) && s.reader.s != nil || s.writer.kind == async.ConnectDone {
 		fail Busy("tls: operation outstanding")
 	}
-	*op = recordOp{s: s, kind: kind, data: b}
+	*op = recordOp{s: s, kind: kind, data: b, out: op.out}
 	id, err := s.loop.Submit(op, len(b), nil, s.h)
 	if err != nil {
-		*op = recordOp{}
+		*op = recordOp{out: op.out}
 		fail err
 	}
 	if kind == async.CloseDone {
@@ -178,6 +179,12 @@ func (op *recordOp) Release(keep bool) {
 			p.arena.Destroy()
 		}
 	}
+	// Keep a small reusable record buffer only for application writes.
+	if op.kind == async.WriteDone && cap(op.out) <= maxPlaintext*2 {
+		op.out = op.out[:0]
+		*op = recordOp{out: op.out}
+		return
+	}
 	free(op.out)
 	op.err = nil
 	*op = recordOp{}
@@ -240,6 +247,7 @@ func (op *recordOp) Advance() (int, bool, error) {
 		op.step()
 	}
 	if op.child != (async.ID{}) {
+		s.loop.WaitFor(op.child)
 		return op.n, false, nil
 	}
 	if len(op.out) > 0 && !op.stopped {
@@ -249,6 +257,7 @@ func (op *recordOp) Advance() (int, bool, error) {
 		id, err := s.loop.Write(s.h, op.out[:])
 		if err == nil {
 			op.child, s.sender = id, op
+			s.loop.WaitFor(id)
 			return op.n, false, nil
 		}
 		s.broken = true
@@ -261,6 +270,7 @@ func (op *recordOp) Advance() (int, bool, error) {
 		id, err := s.loop.Close(s.h)
 		if err == nil {
 			op.child = id
+			s.loop.WaitFor(id)
 			return op.n, false, nil
 		}
 		if op.err == nil {
@@ -281,6 +291,15 @@ func (op *recordOp) step() {
 	case async.ConnectDone:
 		op.handshake()
 	case async.ReadDone:
+		// Avoid building a temporary failure route for an empty record
+		// buffer. The codec still handles complete headers, alerts and EOF.
+		r := &c.rawInput
+		if len(op.data) != 0 && len(c.input) == 0 && c.in.err == nil && !s.wire.eof && r.unread() < recordHeaderLen {
+			c.input = nil
+			r.makeRoom(recordHeaderLen-r.unread()+minRead, c.alloc)
+			op.child, op.err = s.loop.Read(s.h, r.b[len(r.b):cap(r.b)])
+			return
+		}
 		n, err := c.Read(op.data)
 		if err != nil && err.Tag == asyncWire.Read.NeedInput {
 			if len(op.out) == 0 {

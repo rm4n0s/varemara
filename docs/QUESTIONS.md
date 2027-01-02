@@ -9603,3 +9603,9 @@ The port uses the active version's Unicode 17.0.0 data, including its defaults f
 **Chosen meanwhile** Submissions made during Provider.Advance are private to the adapter. They occupy ordinary slots and use the same drivers and cancellation as public operations. The adapter takes their results with Loop.Take and calls Check. The public queue reports only the outer ID. This avoids a second loop per TLS connection. Keep both the connection state and each loan alive until the last child retires.
 
 **If changed** Revisit the adapter contract, nested cancellation and capacity tests together.
+
+## 2560. Where does a shared server accept connections? (2027-01-02, step 78.4)
+
+**Chosen meanwhile** Each call of Serve drives a small readiness loop on its own thread. It watches a listener and a wake descriptor. A newly accepted socket moves to a worker before binding to a completion port. One handoff can wait per listener. The server reserves capacity across all listeners before a connection starts TLS. A custom listener explicitly implements AsyncTCP to offer a TCP listener or select one blocking Accept on the Serve thread. A listener without this contract is rejected.
+
+**If changed** Revisit listener Close, the Windows completion port handoff and concurrent listener tests.

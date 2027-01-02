@@ -1,0 +1,142 @@
+== testdata/run/78.4-https/main.vare
+// The same handler with one client that sends nothing and another
+// that completes verified exchanges on the same I/O loop.
+// covers: VR-3556
+package main
+
+import (
+	"crypto/tls"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"runtime"
+	"strings"
+	"time"
+)
+
+func health(w http.ResponseWriter, r *http.Request) {
+	_, _ = io.WriteString(w, "OK")
+}
+
+func request(s *httptest.Server, version uint16) cant {
+	r := try s.Client().Get(s.URL)
+	defer r.Free()
+	if r.StatusCode != 200 || (r.TLS != nil) != (version != 0) {
+		panic("unexpected response")
+	}
+	if version != 0 && (r.TLS.Version != version || r.TLS.NegotiatedProtocol != "http/1.1" ||
+		len(r.TLS.VerifiedChains) == 0) {
+		panic("unexpected session")
+	}
+	body := try io.ReadAll(r.Body)
+	defer free(body)
+	if strings.FromBytes(body, context.temp) != "OK" {
+		panic("unexpected body")
+	}
+}
+
+func exchange(name string, version uint16, measure bool) cant {
+	logger := log.New(io.Discard, "", 0)
+	defer free(logger)
+	s := httptest.NewUnstartedServer(http.HandlerFunc(health))
+	defer s.Free()
+	s.Config.Async = &http.AsyncConfig{Inline: true}
+	s.Config.MaxConns = 4
+	s.Config.ErrorLog = logger
+	if version == 0 {
+		s.Start()
+	} else {
+		s.TLS = &tls.Config{MinVersion: version, MaxVersion: version}
+		s.StartTLS()
+		tr := s.Client().Transport.(*http.Transport)
+		tr.TLSClientConfig.NextProtos = []string{"http/1.1"}
+	}
+	peer := try net.Dial("tcp4", s.Listener.Addr().String(context.temp))
+	defer peer.Free()
+	for s.Config.AsyncStats().Connections != 1 {
+		time.Sleep(time.Millisecond)
+	}
+	try request(s, version)
+	try request(s, version)
+	stats := s.Config.AsyncStats()
+	if stats.Connections != 2 || stats.Workers != 1 || stats.HandlerWorkers != 0 {
+		panic("unexpected admission")
+	}
+	fmt.Printf("%s HTTP/1.1 verified 2 responses, 1 silent peer, %d connections on %d loop\n", name, stats.Connections, stats.Workers)
+	if measure {
+		for _, cold := range []bool{false, true} {
+			const n = 100
+			start := runtime.Nanotime()
+			for range n {
+				if cold {
+					s.Client().CloseIdleConnections()
+				}
+				try request(s, version)
+			}
+			fmt.Printf("%s fresh=%v %d exchanges %d us/exchange\n", name, cold, n, (runtime.Nanotime()-start)/1000/n)
+		}
+	}
+	try peer.Close()
+	s.Close()
+	for s.Config.AsyncStats().Connections != 0 {
+		time.Sleep(time.Millisecond)
+	}
+	fmt.Println("drained, 0 connections")
+}
+
+func main() {
+	measure := runtime.Arg(1) == "measure"
+	for _, tc := range []struct {
+		name    string
+		version uint16
+	}{{"TCP", 0}, {"TLS1.2", tls.VersionTLS12}, {"TLS1.3", tls.VersionTLS13}} {
+		if err := exchange(tc.name, tc.version, measure); err != nil {
+			panic(err.Message)
+		}
+	}
+}
+
+== testdata/run/78.4-https/proof.sh
+#!/bin/sh
+set -eu
+dir=testdata/run/78.4-https
+for backend in native c; do
+    echo "$backend"
+    program="${VAREMARA%/*}/https-$backend"
+    timeout -k 3 120 "$VAREMARA" build -backend "$backend" -cc gcc -o "$program" "$dir"
+    timeout -k 3 30 "$program" > "$program.out"
+    diff -u "$dir/want.txt" "$program.out"
+    timeout -k 3 30 "$program" measure
+done
+
+$ testdata/run/78.4-https/proof.sh
+native
+TCP HTTP/1.1 verified 2 responses, 1 silent peer, 2 connections on 1 loop
+TCP fresh=false 100 exchanges 41 us/exchange
+TCP fresh=true 100 exchanges 62 us/exchange
+drained, 0 connections
+TLS1.2 HTTP/1.1 verified 2 responses, 1 silent peer, 2 connections on 1 loop
+TLS1.2 fresh=false 100 exchanges 26 us/exchange
+TLS1.2 fresh=true 100 exchanges 12975 us/exchange
+drained, 0 connections
+TLS1.3 HTTP/1.1 verified 2 responses, 1 silent peer, 2 connections on 1 loop
+TLS1.3 fresh=false 100 exchanges 26 us/exchange
+TLS1.3 fresh=true 100 exchanges 11957 us/exchange
+drained, 0 connections
+c
+TCP HTTP/1.1 verified 2 responses, 1 silent peer, 2 connections on 1 loop
+TCP fresh=false 100 exchanges 25 us/exchange
+TCP fresh=true 100 exchanges 38 us/exchange
+drained, 0 connections
+TLS1.2 HTTP/1.1 verified 2 responses, 1 silent peer, 2 connections on 1 loop
+TLS1.2 fresh=false 100 exchanges 33 us/exchange
+TLS1.2 fresh=true 100 exchanges 10100 us/exchange
+drained, 0 connections
+TLS1.3 HTTP/1.1 verified 2 responses, 1 silent peer, 2 connections on 1 loop
+TLS1.3 fresh=false 100 exchanges 44 us/exchange
+TLS1.3 fresh=true 100 exchanges 10338 us/exchange
+drained, 0 connections
+exit code 0

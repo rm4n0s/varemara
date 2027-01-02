@@ -1,7 +1,10 @@
 # HTTP with a shared error policy
 
 Run `varemara run examples/http` and `varemara test examples/http`. The first
-server uses the loopback certificate and client from `net/http/httptest`.
+server sets `ts.Config.Async` before `ts.StartTLS()` and uses the loopback
+certificate and trusted client from `net/http/httptest`. To serve those routes
+on your own address, set `Addr`, `Handler` and `Async` on an `http.Server`
+and call `ListenAndServeTLS("cert.pem", "key.pem")`.
 Try `varemara cant examples/http Stand.take` to see which failures can reach
 the handler. The server logs their routes and sends a 404 for an unknown fruit
 or 409 for an empty bin.

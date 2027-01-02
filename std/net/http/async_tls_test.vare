@@ -3,6 +3,9 @@ package http
 
 import (
 	"crypto/tls"
+	"mem"
+	"net"
+	"thread"
 	"io"
 	"strings"
 	"sync/atomic"
@@ -159,5 +162,100 @@ func TestAsyncHTTPSBackpressure(t *testing.T) {
 	waitUntil(t, "slow HTTPS writer", func() bool { return atomic.LoadUint32(&started) == 1 })
 	if cs.get("/fast") != "ok" {
 		t.Fatal("unrelated connection stalled")
+	}
+}
+
+type admissionListener struct {
+	tcp      *net.TCPListener
+	blocking bool
+	calls    uint32
+}
+
+func (l *admissionListener) AsyncTCP() *net.TCPListener {
+	if l.blocking {
+		return nil
+	}
+	return l.tcp
+}
+
+func (l *admissionListener) Accept(a mem.Allocator = context.allocator) net.Conn cant {
+	atomic.AddUint32(&l.calls, 1)
+	return try l.tcp.Accept(a)
+}
+func (l *admissionListener) Close() cant    { try l.tcp.Close() }
+func (l *admissionListener) Free()          { l.tcp.Free() }
+func (l *admissionListener) Addr() net.Addr { return l.tcp.Addr() }
+
+// covers: VR-3556
+func TestAsyncMixedListeners(t *testing.T) {
+	for _, blocking := range []bool{false, true} {
+		checkMixedListeners(t, blocking)
+	}
+}
+
+func checkMixedListeners(t *testing.T, blocking bool) {
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		if r.TLS == nil {
+			_, _ = io.WriteString(w, "plain")
+		} else {
+			_, _ = io.WriteString(w, "secure")
+		}
+	}))
+	cs.srv.Async = &AsyncConfig{Workers: 2}
+	cs.srv.MaxConns = 2
+	cs.startTLS()
+	defer cs.Free()
+	peer := cs.dial()
+	defer peer.Free()
+	waitUntil(t, "silent TLS connection admitted", func() bool {
+		return cs.srv.AsyncStats().Connections == 1
+	})
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := admissionListener{tcp: ln.(*net.TCPListener), blocking: blocking}
+	defer l.Free()
+	adapter := &l
+	main, err := thread.Start(func() cant { try cs.srv.Serve(adapter) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain := asyncClient(t, l.Addr().String(context.temp), "/plain")
+	defer plain.Free()
+	if !strings.HasSuffix(readAll(t, plain), "plain") || cs.get("/") != "secure" {
+		t.Fatal("listener transport crossed")
+	}
+	if got := cs.srv.AsyncStats().Connections; got != 2 {
+		t.Errorf("shared connection limit: %d", got)
+	}
+	if err := l.Close(); err != nil {
+		t.Fatal(err)
+	}
+	err = main.Join()
+	if err == nil || (atomic.LoadUint32(&l.calls) != 0) != blocking {
+		t.Errorf("blocking %v calls %d error %v", blocking, atomic.LoadUint32(&l.calls), err)
+	}
+	free(err)
+	if cs.get("/") != "secure" {
+		t.Error("closing one listener interrupted the other")
+	}
+}
+
+func TestAsyncListenerStartupFailure(t *testing.T) {
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Free()
+	s := Server{Async: &AsyncConfig{Workers: -1}}
+	defer s.Free()
+	err = s.Serve(ln)
+	if err == nil || !err.HasRoute(Server.Serve->Server.checkAsync.InvalidAsync) {
+		t.Fatal("invalid configuration accepted")
+	}
+	free(err)
+	if err := ln.Close(); err == nil {
+		t.Error("listener left open on startup failure")
 	}
 }
