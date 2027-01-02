@@ -1,0 +1,19 @@
+package reactor
+
+import "sync/atomic"
+
+// Join groups wakeups for jobs whose successful results are needed
+// together on one loop. A failed job still wakes the loop immediately.
+// The owner keeps the group alive until it has checked every completion.
+type Join struct {
+	active uint32
+}
+
+// Add registers a job before making it available to a worker.
+func (g *Join) Add() { atomic.AddUint32(&g.active, 1) }
+
+// Finish removes a cancelled or completed job and reports whether it was last.
+func (g *Join) Finish() bool { return atomic.AddUint32(&g.active, ^uint32(0)) == 0 }
+
+// Release implements the job result contract. Storage belongs to the group owner.
+func (g *Join) Release(keep bool) {}

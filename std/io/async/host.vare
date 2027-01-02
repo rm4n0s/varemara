@@ -28,7 +28,6 @@ func (h *Host) Init(capacity, maxBytes int, target thread.CompletionWake = nil, 
 	}
 	p := &h.pool
 	p.a, p.cfg = a, PoolConfig{Workers: 1, Queue: capacity - 1, MaxBytes: maxBytes}
-	p.ready.L = &p.mu
 	h.owner, h.target = thread.CurrentID(), target
 }
 

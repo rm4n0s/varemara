@@ -1919,7 +1919,7 @@ func (o *outgoing) writeAll() cant {
 	if o.expect {
 		wait = func() bool { return o.waitForContinue() }
 	}
-	try o.req.write(&o.pc.bw, o.pc.isProxy, o.extra, wait, &o.fromBody)
+	try o.req.write(&o.pc.bw, o.pc.isProxy, o.extra, wait, &o.fromBody, o.requestedGzip && o.extra == nil)
 	try o.pc.bw.Flush()
 	if d := o.pc.t.ResponseHeaderTimeout; d > 0 {
 		o.mu.Lock()
@@ -2023,7 +2023,7 @@ func (o *outgoing) waitForContinue() bool {
 
 // answer tells waitForContinue what to do. The first answer counts.
 func (o *outgoing) answer(goOn uint32) {
-	if atomic.CompareAndSwapUint32(&o.goOn, 0, goOn) {
+	if o.expect && atomic.CompareAndSwapUint32(&o.goOn, 0, goOn) {
 		runtime.Wake(&o.goOn)
 	}
 }
@@ -2095,7 +2095,11 @@ func (pc *persistConn) send(req *Request, rewind bool) (sent bool) cant {
 		// auto-decoding a portion of a gzipped document will just fail
 		// anyway. See https://golang.org/issue/8923
 		out.requestedGzip = true
-		out.setExtra("Accept-Encoding", "gzip")
+		// With no other injected fields we can write the constant header
+		// directly. Keep normal sorting when adding several fields.
+		if out.extra != nil || t.DisableKeepAlives {
+			out.setExtra("Accept-Encoding", "gzip")
+		}
 	}
 	if t.DisableKeepAlives &&
 		!req.wantsClose() &&

@@ -1,0 +1,13 @@
+package reactor
+
+import "runtime"
+
+// An eventfd accepts exactly eight bytes and needs only one descriptor.
+// Keep the pipe fallback when a host disallows creating event counters.
+func openWake() (int, int, int) {
+	fd, e := runtime.WakeFD()
+	if e == 0 {
+		return int(fd), int(fd), 0
+	}
+	return runtime.Pipe()
+}

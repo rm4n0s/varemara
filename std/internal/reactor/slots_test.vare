@@ -26,3 +26,15 @@ func TestSlots(t *testing.T) {
 		t.Fatal("stale handle changed its replacement")
 	}
 }
+
+// covers: VR-3551
+func TestJoinWake(t *testing.T) {
+	var g Join
+	for i := 0; i < 2; i++ {
+		g.Add()
+		g.Add()
+		if g.Finish() || !g.Finish() {
+			t.Fatal("only last success should notify")
+		}
+	}
+}

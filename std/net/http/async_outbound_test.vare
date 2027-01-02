@@ -2,6 +2,8 @@
 package http
 
 import (
+	"bufio"
+	"bytes"
 	"io"
 	"io/async"
 	"mem"
@@ -255,5 +257,49 @@ func TestClientAsyncJoinStorage(t *testing.T) {
 		}
 		g.done = nil
 		g.release()
+	}
+}
+
+// covers: VR-3569
+func TestClientAsyncGzipWire(t *testing.T) {
+	extra := make(Header)
+	defer extra.Free()
+	extra.Set("Accept-Encoding", "gzip")
+	for _, method := range []string{"GET", "HEAD", "POST"} {
+		r, err := NewRequest(method, "http://example.org:8000/a%20b?q=x", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Free()
+		for _, proxy := range []bool{false, true} {
+			for _, custom := range []bool{false, true} {
+				if custom {
+					r.Header.Set("X-Test", "ok")
+				} else {
+					r.Header.Del("X-Test")
+				}
+				var normal, fast bytes.Buffer
+				defer normal.Free()
+				defer fast.Free()
+				for i, out := range []*bytes.Buffer{&normal, &fast} {
+					b := bufio.NewWriter(out)
+					defer b.Free()
+					var body bool
+					h := extra
+					if i == 1 {
+						h = nil
+					}
+					if err := r.write(&b, proxy, h, nil, &body, i == 1); err != nil {
+						t.Fatal(err)
+					}
+					if err := b.Flush(); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if normal.String() != fast.String() {
+					t.Fatalf("%s: %q and %q", method, normal.String(), fast.String())
+				}
+			}
+		}
 	}
 }

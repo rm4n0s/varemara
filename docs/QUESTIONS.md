@@ -9948,3 +9948,15 @@ has no independent audit. Upstream verification does not cover this port.
 **If changed** Recheck CPU selection, stack and register use, aliases,
 published vectors, fallback agreement, generated instructions, licensing,
 TLS authentication and fresh connection throughput.
+
+## 2598. When can a group of HTTP requests share a wakeup? (2027-01-02, step 91.1)
+
+**Decision** Count accepted worker jobs until publication or removal.
+A join needs all successes but the first failure must interrupt siblings.
+Publish every result independently. Signal the owner on failure, stop
+or the last publication. Leave request destruction in the worker before
+publication so callbacks see the same ownership as before. Keep FIFO
+worker selection because LIFO showed no advantage in three rounds.
+
+**If changed** Recheck cancellation before execution, registration
+failure, single-worker pools, loop shutdown and callback lifetime.

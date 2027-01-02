@@ -2,6 +2,7 @@ package http
 
 import (
 	"cancel"
+	"internal/reactor"
 	"io"
 	"io/async"
 )
@@ -33,6 +34,7 @@ func ForwardResponse(w ResponseWriter, p *async.Pool, c *Client, req *Request) c
 }
 
 type outboundGroup struct {
+	wake           reactor.Join
 	wire           *asyncWire
 	pool           *async.Pool
 	client         *Client
@@ -121,7 +123,7 @@ func (w *asyncWire) startOutbound() {
 		}
 		for i := range g.calls {
 			call := &g.calls[i]
-			id, err := g.pool.Submit(w.owner.loop, call.run, size)
+			id, err := g.pool.Submit(w.owner.loop, call.run, size, &g.wake)
 			if err != nil {
 				g.stop(err)
 				break
@@ -235,6 +237,13 @@ func (call *outboundCall) run() cant ReplyTooLarge {
 		n += m
 		if n > g.limit {
 			fail ReplyTooLarge("http: outbound body exceeds limit", limit: g.limit)
+		}
+		// Only the transport's own reader can confirm that it consumed
+		// the complete frame and returned the connection. A declared
+		// length on a custom response is never proof of EOF.
+		if es, ok := resp.Body.(*bodyEOFSignal); ok && es.body.kind == limitedBody && !es.body.bodyRemains() {
+			try cancel.Check()
+			break
 		}
 		if n == len(reply.Body) {
 			old := reply.Body

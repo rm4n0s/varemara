@@ -686,9 +686,9 @@ func (r *Request) WriteProxy(w io.Writer) cant {
 // and not one of w. (Go wraps the error in a requestBodyReadError.)
 //
 // vet:borrow fromBody
-func (r *Request) write(w io.Writer, usingProxy bool, extraHeaders Header, waitForContinue func() bool, fromBody *bool) cant {
+func (r *Request) write(w io.Writer, usingProxy bool, extraHeaders Header, waitForContinue func() bool, fromBody *bool, gzip bool = false) cant {
 	closed := false
-	err := r.writeMessage(w, usingProxy, extraHeaders, waitForContinue, fromBody, &closed)
+	err := r.writeMessage(w, usingProxy, extraHeaders, waitForContinue, fromBody, &closed, gzip)
 	if !closed {
 		closeErr := r.closeBody()
 		if err == nil {
@@ -702,7 +702,7 @@ func (r *Request) write(w io.Writer, usingProxy bool, extraHeaders Header, waitF
 //
 // vet:borrow fromBody
 // vet:borrow closed
-func (r *Request) writeMessage(w io.Writer, usingProxy bool, extraHeaders Header, waitForContinue func() bool, fromBody, closed *bool) cant MissingHost, InvalidHost, ControlCharacter {
+func (r *Request) writeMessage(w io.Writer, usingProxy bool, extraHeaders Header, waitForContinue func() bool, fromBody, closed *bool, gzip bool) cant MissingHost, InvalidHost, ControlCharacter {
 	var s scratch
 	a := s.allocator()
 
@@ -765,6 +765,18 @@ func (r *Request) writeMessage(w io.Writer, usingProxy bool, extraHeaders Header
 	// come from an attacker (more likely to be a constant in
 	// code).
 
+	// The transport can send an ordinary bodyless GET in one buffered
+	// write. The target and host passed through the same checks above.
+	const gzipField = "Accept-Encoding: gzip\r\n"
+	if gzip && r.Method == "GET" && r.Body == nil && r.ContentLength == 0 &&
+		len(r.Header) == 0 && len(r.Trailer) == 0 && len(r.TransferEncoding) == 0 && !r.Close {
+		if dst, ok := w.(*bufio.Writer); ok {
+			_ = try dst.WriteString(strings.Concat(a, "GET ", ruri, " HTTP/1.1\r\nHost: ", host,
+				"\r\nUser-Agent: "+defaultUserAgent+"\r\n"+gzipField+"\r\n"))
+			return
+		}
+	}
+
 	// Wrap the writer in a bufio Writer if it's not already buffered.
 	// Don't always call NewWriter, as that forces a bytes.Buffer
 	// and other small bufio Writers to have a minimum 4k buffer
@@ -803,6 +815,9 @@ func (r *Request) writeMessage(w io.Writer, usingProxy bool, extraHeaders Header
 
 	try r.Header.writeSubset(w, nil, reqWriteExcludeHeader[:])
 
+	if gzip {
+		_ = try io.WriteString(w, gzipField)
+	}
 	if extraHeaders != nil {
 		try extraHeaders.Write(w)
 	}

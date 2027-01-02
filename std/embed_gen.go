@@ -128,7 +128,7 @@ import "embed"
 //go:embed internal/jsonwire/wire.vare internal/jsonwire/wire_simd.vare
 //go:embed internal/multimap/multimap.vare
 //go:embed internal/netfd/netfd.vare
-//go:embed internal/reactor/set_darwin.vare internal/reactor/set_linux.vare internal/reactor/set_other.vare internal/reactor/signal.vare internal/reactor/slots.vare
+//go:embed internal/reactor/join.vare internal/reactor/set_darwin.vare internal/reactor/set_linux.vare internal/reactor/set_other.vare internal/reactor/signal.vare internal/reactor/slots.vare internal/reactor/wake_linux.vare internal/reactor/wake_other.vare
 //go:embed internal/strconv/atob.vare internal/strconv/atoc.vare internal/strconv/atof.vare internal/strconv/atoi.vare internal/strconv/ctoa.vare internal/strconv/decimal.vare internal/strconv/deps.vare internal/strconv/ftoa.vare internal/strconv/itoa.vare internal/strconv/pow10tab.vare internal/strconv/print.vare internal/strconv/uscale.vare
 //go:embed internal/stringslite/strings.vare
 //go:embed internal/testfaults/testfaults.vare internal/testfaults/threads.vare

@@ -241,6 +241,7 @@ The **Release** column records historical versions and planned bases (SPEC O25 a
 | M88 | CLI help and measured performance fixes | 88.1–88.4 | v0.30.0 alpha follow-up |
 | M89 | Worker waits, HTTP and HTTPS performance | 89.1–89.4 | v0.30.0 alpha follow-up |
 | M90 | Fresh TLS handshakes | 90.1–90.2 | v0.30.0 alpha follow-up |
+| M91 | Async performance follow-up | 91.1–91.4 | v0.30.0 alpha follow-up |
 
 ---
 
@@ -6005,3 +6006,30 @@ against those fallbacks, test both backends and repeat the fresh HTTPS
 comparison with Go and Rust under the same settings. Keep verification,
 negotiation and session behavior intact. Add no linked libraries, binary
 blobs or build dependencies.
+
+## M91: Async performance follow-up
+
+### 91.1 HTTP joins and worker dispatch
+
+Measure concurrent outbound calls with the same origin and client load.
+Check cancellation, body completion, partial failures, bounded admission,
+worker wakeups and draining across multiple loops.
+
+### 91.2 Fresh HTTPS
+
+Measure fresh TLS 1.3 handshakes with verification enabled and no
+resumption. Preserve the worker boundary, deadlines, cancellation and
+authentication. Compare with Go and Rust under equal CPU limits.
+
+### 91.3 Child process capture
+
+Reduce time spent launching, monitoring and collecting a child with
+separate stdout and stderr. Check pressure on both pipes, early exit,
+status, cleanup, cancellation and truncation.
+
+### 91.4 HTTP/2 CPU and comparisons
+
+Measure CPU per request with one stream and eight streams over TLS.
+Keep flow control, fair dispatch and connection teardown intact.
+Recheck all four comparisons on the final build. Publish the trials
+and reproduction commands in varemara-versus-others.

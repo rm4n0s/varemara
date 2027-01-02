@@ -1,6 +1,9 @@
 package async
 
-import "internal/netfd"
+import (
+	"internal/netfd"
+	"sync/atomic"
+)
 
 // MaxRetained bounds adapter buffer loans per loop, in bytes.
 const MaxRetained = 64 << 20
@@ -88,6 +91,12 @@ func (l *Loop) advance() {
 				continue
 			}
 			op.waiting = ID{}
+		}
+		// A worker without an owner-side driver cannot make progress
+		// before publication. Avoid restoring its route on every poll.
+		if j, ok := op.provider.(*job); ok && j.driver == nil && atomic.LoadUint32(&j.done) == 0 {
+			op.follow, l.pending = l.pending, op
+			continue
 		}
 		l.current = op
 		var done bool

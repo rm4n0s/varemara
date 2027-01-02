@@ -710,3 +710,9 @@ complete. Join defaults to 64 KiB per reply, at most eight replies and
 the loop after all workers return. A disconnect suppresses the callback.
 ForwardResponse relays status and content type and reframes the body,
 waiting for each chunk to flush. A partial failure closes the connection.
+
+ContinueRequests groups notifications for successful jobs on the same
+loop. It may stop reading once the transport has consumed a fixed-length
+body. Custom response bodies still need EOF. TestClientAsyncGzipWire
+checks the direct Accept-Encoding field and buffered GET against the
+ordinary header writer, including proxy requests.

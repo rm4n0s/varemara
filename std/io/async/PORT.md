@@ -387,3 +387,9 @@ The worker then signals only the owning loop. A lock on that loop lets
 Free and host target changes wait for the worker's last notification.
 Cancelled jobs requiring a discard return to the shared queue under its
 lock. TestPoolSharedOwners checks delivery and teardown across four loops.
+
+Workers wait on individual conditions under the pool lock. Submission
+wakes one idle worker and closing wakes all remaining workers. Workers
+and jobs each queue in arrival order. Only internal joins may group
+successful wakeups. Cancellation and failed jobs still notify the owner.
+TestPoolJoinCancellation checks removal of a queued sibling.

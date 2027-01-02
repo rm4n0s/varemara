@@ -118,7 +118,7 @@
 @internal/jsonwire	9012b9883e637e8992e2502c	review
 @internal/multimap	270076d474f1e8c45c9506b0	review
 @internal/netfd	1885b9e2ac557dded8710ae5	review
-@internal/reactor	7bdc3d8a1c535d1f51fa5ae2	review
+@internal/reactor	c5e26a987238d03ba96672f8	review
 @internal/strconv	11799a406c33525ed5044ee5	review
 @internal/stringslite	b575fccd7604cad7657f44b3	review
 @internal/testfaults	2bab8c602d27505cf74c2cee	review
@@ -127,7 +127,7 @@
 @internal/testroutes	4da0efdc7710806d203d4c96	review
 @internal/testsys	903a1afc190f6585547ab25d	review
 @io	601bf033f0b372fed9d7d65d	review
-@io/async	9c3acb6603f2b9fda9e17fa3	review
+@io/async	837e7c8716d320be968dca81	review
 @io/fs	f89fa60f5484726962b733a7	review
 @log	11a44e94effad002ae34a007	review
 @log/internal	355c0ac59389f6ad42c57474	review
@@ -145,7 +145,7 @@
 @mime/multipart	b9f6f085317987ad6497630b	review
 @mime/quotedprintable	2195d811a018fe521b789393	review
 @net	1628a72077e91b6d36bd7ec2	review
-@net/http	75ff2104da90448caac9af8c	review
+@net/http	c2f38485eaa856c011415b2c	review
 @net/http/cookiejar	4b1801e74722fd2fd7153ea8	review
 @net/http/httptest	db086b9137d47c5049095794	review
 @net/http/httptrace	edc56542f51406f01ef289f4	review
@@ -3357,6 +3357,10 @@ internal/netfd.System	-	direct
 internal/netfd.Timeout	-	direct
 internal/netfd.Why	-	direct
 internal/netfd.WouldBlock	-	direct
+internal/reactor.Join	wait	resident
+internal/reactor.Join.Add	wait	resident
+internal/reactor.Join.Finish	wait	resident
+internal/reactor.Join.Release	wait	resident
 internal/reactor.Key	-	direct
 internal/reactor.Key.Index	-	direct
 internal/reactor.Key.Matches	-	direct
@@ -3574,7 +3578,7 @@ io/async.Handle	-	loop
 io/async.Host	callback,wait,variant,via	event
 io/async.Host.Close	callback,stream,wait,host,variant,via	event
 io/async.Host.Dispatch	callback,stream,wait,host,variant,via	event
-io/async.Host.Init	callback,stream,wait,host,variant,via	event
+io/async.Host.Init	callback,host,variant,via	event
 io/async.Host.Submit	callback,stream,wait,host,variant,via	event
 io/async.ID	-	loop
 io/async.IsEOF	callback,stream,wait,host,via	loop

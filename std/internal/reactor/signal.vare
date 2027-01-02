@@ -7,7 +7,7 @@ import (
 )
 
 // Signal lets another thread interrupt a wait on descriptors. A mutex
-// protects both endpoints. At most one byte is ever in the pipe, so a
+// protects both endpoints. At most one wake is ever outstanding, so a
 // writer never waits for space, including on systems with blocking pipes.
 type Signal struct {
 	target                 WakeTarget
@@ -20,9 +20,9 @@ type Signal struct {
 	armed, local, jobsOnly bool
 }
 
-// Open creates a private pipe. The reader belongs to the calling loop.
+// Open creates a private wake descriptor owned by the calling loop.
 func (s *Signal) Open() int {
-	r, w, e := runtime.Pipe()
+	r, w, e := openWake()
 	if e == 0 {
 		s.r, s.w, s.open = r, w, true
 	}
@@ -81,14 +81,14 @@ func (s *Signal) signalLocked() {
 		s.pending = true
 		return
 	}
-	var b [1]byte
+	var b = [8]byte{1}
 	for {
 		n, e := runtime.FileWrite(s.w, b[:])
 		if e == runtime.EINTR {
 			continue
 		}
-		if e != 0 || n != 1 {
-			panic("reactor: wake pipe write failed")
+		if e != 0 || n != len(b) {
+			panic("reactor: wake descriptor write failed")
 		}
 		s.pending = true
 		return
@@ -129,14 +129,14 @@ func (s *Signal) TakeLoop() (bool, bool) {
 		s.pending = false
 		return true, s.jobsOnly
 	}
-	var b [1]byte
+	var b = [8]byte{1}
 	for {
 		n, e := runtime.FileRead(s.r, b[:])
 		if e == runtime.EINTR {
 			continue
 		}
-		if e != 0 || n != 1 {
-			panic("reactor: wake pipe read failed")
+		if e != 0 || n != len(b) {
+			panic("reactor: wake descriptor read failed")
 		}
 		s.pending = false
 		return true, s.jobsOnly
@@ -146,10 +146,13 @@ func (s *Signal) TakeLoop() (bool, bool) {
 // Close releases both endpoints after the last user has stopped.
 func (s *Signal) Close() {
 	if s.open {
-		r, w := runtime.FileClose(s.r), runtime.FileClose(s.w)
+		r, w := runtime.FileClose(s.r), 0
+		if s.r != s.w {
+			w = runtime.FileClose(s.w)
+		}
 		s.open = false
 		if r != 0 || w != 0 {
-			panic("reactor: wake pipe close failed")
+			panic("reactor: wake descriptor close failed")
 		}
 	}
 }

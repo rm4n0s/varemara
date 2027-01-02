@@ -1,0 +1,8 @@
+//vare:build !linux
+
+//vare:hosted
+package reactor
+
+import "runtime"
+
+func openWake() (int, int, int) { return runtime.Pipe() }

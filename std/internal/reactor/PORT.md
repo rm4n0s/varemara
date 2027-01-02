@@ -29,8 +29,8 @@ checks that the replacement survives a stale release.
 
 | Function | Calls | Why |
 |---|---|---|
-| `Signal.Open` | `runtime.Pipe` | creates private synchronization storage |
-| `Signal.Wake` | `runtime.FileWrite` | posts one private wake byte, coalescing further notifications |
+| `Signal.Open` | `runtime.Pipe`, `runtime.WakeFD` | creates private synchronization storage |
+| `Signal.Wake` | `runtime.FileWrite` | posts one private wake word, coalescing further notifications |
 | `Signal.TakeLoop` | `runtime.FileRead` | acknowledges a wake without transferring application data |
 | `Signal.Close` | `runtime.FileClose` | releases the private signal descriptors |
 | `Set.Open` | `runtime.EpollCreate`, `runtime.Kqueue` | creates a private readiness set |
@@ -48,3 +48,7 @@ WakeJob can then keep a wake in memory while the owner is active. Only
 a wake exclusively from workers can skip checking posted cancellations.
 TestWorkerWake checks both orders of sleeping and posting, coalescing and
 a cancellation mixed with worker completions.
+
+Signal uses one nonblocking eventfd on Linux when available. It uses
+eight-byte messages on both the eventfd and the pipe fallback. Join
+counts jobs atomically in memory. Its caller decides when to signal.

@@ -3,6 +3,7 @@ package async
 import (
 	"cancel"
 	"destiny"
+	"internal/reactor"
 	"mem"
 	"sync"
 	"sync/atomic"
@@ -29,7 +30,7 @@ type Pool struct {
 	a                         mem.Allocator
 	threads                   []*thread.Thread
 	mu                        sync.Mutex
-	ready                     sync.Cond
+	firstIdle, lastIdle       *idleWorker
 	head, tail                *job
 	active, bytes             int
 	parked                    int
@@ -101,7 +102,6 @@ func NewPool(cfg PoolConfig, a mem.Allocator = context.allocator) *Pool cant Inv
 		fail NoMemory("no memory for worker pool")
 	}
 	p.a, p.cfg = a, cfg
-	p.ready.L = &p.mu
 	p.threads, ok = make([]*thread.Thread, cfg.Workers, a)
 	if !ok {
 		free(p, a)
@@ -180,6 +180,9 @@ func (p *Pool) Submit(l *Loop, f func() cant, retained int = 0, result JobResult
 // enqueue runs with p.mu held. Cleanup keeps the original capacity.
 func (j *job) enqueue() {
 	p := j.p
+	if batch, ok := j.result.(*reactor.Join); ok {
+		batch.Add()
+	}
 	j.prev, j.queued = p.tail, true
 	if p.tail == nil {
 		p.head = j
@@ -187,7 +190,7 @@ func (j *job) enqueue() {
 		p.tail.next = j
 	}
 	p.tail = j
-	p.ready.Signal()
+	p.wakeWorker()
 }
 
 func (p *Pool) giveBack(size int) {
@@ -242,6 +245,9 @@ func (j *job) Stop() {
 	p := j.p
 	p.mu.Lock()
 	if j.queued {
+		if batch, ok := j.result.(*reactor.Join); ok {
+			batch.Finish()
+		}
 		j.unlink()
 		atomic.StoreUint32(&j.done, 1)
 	}
@@ -307,8 +313,16 @@ func (j *job) Release(keep bool) {
 func (j *job) publish() {
 	l := j.l
 	l.finishing.Lock()
+	// Compute the decision before handing the result back. A failed
+	// request must always wake the owner to interrupt its siblings.
+	notify := true
+	if batch, ok := j.result.(*reactor.Join); ok {
+		notify = batch.Finish() || j.err != nil || j.source.Token().Done()
+	}
 	atomic.StoreUint32(&j.done, 1)
-	l.signal.WakeJob()
+	if notify {
+		l.signal.WakeJob()
+	}
 	l.retired.Broadcast()
 	l.finishing.Unlock()
 }
@@ -322,11 +336,39 @@ func (j *job) join() {
 	l.finishing.Unlock()
 }
 
+// An idle worker waits on its own condition. A shared Cond wakes all
+// threads waiting on the same ticket word, even on a single Signal.
+// The queue and the lifetime of every link are protected by p.mu.
+type idleWorker struct {
+	ready sync.Cond
+	next  *idleWorker
+}
+
+// wakeWorker removes one waiter before signaling it. Hold p.mu.
+func (p *Pool) wakeWorker() {
+	if w := p.firstIdle; w != nil {
+		p.firstIdle = w.next
+		if p.firstIdle == nil {
+			p.lastIdle = nil
+		}
+		w.next = nil
+		w.ready.Signal()
+	}
+}
+
 func (p *Pool) work() cant {
+	var idle idleWorker
+	idle.ready.L = &p.mu
 	p.mu.Lock()
 	for {
 		for p.head == nil && !p.closed {
-			p.ready.Wait()
+			if p.lastIdle == nil {
+				p.firstIdle = &idle
+			} else {
+				p.lastIdle.next = &idle
+			}
+			p.lastIdle = &idle
+			idle.ready.Wait()
 		}
 		j := p.head
 		if j == nil {
@@ -380,7 +422,9 @@ func (p *Pool) Close() {
 		return
 	}
 	p.closed = true
-	p.ready.Broadcast()
+	for p.firstIdle != nil {
+		p.wakeWorker()
+	}
 	if p.reaper != nil {
 		p.cleanup.Broadcast()
 	}
