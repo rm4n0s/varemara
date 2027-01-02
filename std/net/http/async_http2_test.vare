@@ -3,6 +3,8 @@ package http
 
 import (
 	"io"
+	"destiny"
+	"sync"
 	"net"
 	"strings"
 	"sync/atomic"
@@ -414,6 +416,323 @@ func TestLoopHTTP2SlowConsumer(t *testing.T) {
 		typ, _, id, p := loopPeerFrame(t, c)
 		if typ == 0 && id == 1 && p == "ok" {
 			break
+		}
+	}
+}
+
+// covers: VR-3562
+func TestLoopHTTP2Reset(t *testing.T) {
+	for _, inline := range []bool{false, true} {
+		tree := destiny.NewTree()
+		context.fate = tree
+		var reading, cancelled uint32
+		cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+			if r.Method == "POST" {
+				atomic.StoreUint32(&reading, 1)
+				var buf [8]byte
+				if _, err := io.ReadFull(r.Body, buf[:]); err == nil || !context.cancel.Wait(2*time.Second) {
+					t.Error("body did not see reset")
+				}
+				atomic.StoreUint32(&cancelled, 1)
+				return
+			}
+			_, _ = io.WriteString(w, "ok")
+		}))
+		cfg := AsyncConfig{Inline: inline}
+		if !inline {
+			cfg.HandlerWorkers = 2
+		}
+		c := loopOpen(t, cs, &cfg)
+		loopSend(t, c, strings.Concat(context.temp, h2Preface, frame(4, 0, 0, ""), frame(1, 4, 1, "\x83\x86\x84\x01\x05local"), frame(0, 0, 1, "abc")))
+		if !inline {
+			waitUntil(t, "reading body", func() bool { return atomic.LoadUint32(&reading) == 1 })
+		}
+		loopSend(t, c, strings.Concat(context.temp, frame(3, 0, 1, "\x00\x00\x00\x08"), frame(1, 5, 3, loopGET)))
+		for {
+			typ, _, id, p := loopPeerFrame(t, c)
+			if typ == 0 {
+				if id != 3 || p != "ok" {
+					t.Fatal("wrong response")
+				}
+				break
+			}
+		}
+		c.Free()
+		cs.Free()
+		if !inline && atomic.LoadUint32(&cancelled) == 0 {
+			t.Fatal("stream not cancelled")
+		}
+		sent := leavesAlong(tree, loopHTTP2.Sent.Sent)
+		if len(sent) != 1 || numberOf(tree, sent[0], "bytes") != 2 || numberOf(tree, sent[0], "status") != 200 {
+			t.Error("wrong successful sends")
+		}
+		context.fate = nil
+		tree.Free()
+	}
+}
+
+// covers: VR-3562
+func TestLoopHTTP2GoAway(t *testing.T) {
+	var calls uint32
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		atomic.AddUint32(&calls, 1)
+		var b [1]byte
+		if _, err := io.ReadFull(r.Body, b[:]); err != nil {
+			t.Error(err)
+			return
+		}
+		_, _ = w.Write(b[:])
+	}))
+	defer cs.Free()
+	c := loopOpen(t, cs, &AsyncConfig{HandlerWorkers: 2})
+	defer c.Free()
+	loopSend(t, c, strings.Concat(context.temp, h2Preface, frame(4, 0, 0, ""), frame(1, 4, 1, "\x83\x86\x84\x01\x05local")))
+	waitUntil(t, "upload admitted", func() bool { return atomic.LoadUint32(&calls) == 1 })
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		if err := cs.srv.Shutdown(); err != nil {
+			t.Error(err)
+		}
+	})
+	for {
+		typ, _, _, p := loopPeerFrame(t, c)
+		if typ == 7 {
+			if len(p) < 8 || p[:8] != "\x00\x00\x00\x01\x00\x00\x00\x00" {
+				t.Fatal("wrong GOAWAY boundary")
+			}
+			break
+		}
+	}
+	loopSend(t, c, strings.Concat(context.temp, frame(1, 5, 3, loopGET), frame(0, 1, 1, "x")))
+	for {
+		typ, _, id, p := loopPeerFrame(t, c)
+		if typ == 0 {
+			if id != 1 || p != "x" {
+				t.Fatal("lost in-flight upload")
+			}
+			break
+		}
+	}
+	_ = c.Close()
+	wg.Wait()
+	if atomic.LoadUint32(&calls) != 1 {
+		t.Error("admitted above GOAWAY")
+	}
+}
+
+// covers: VR-3562
+func TestLoopHTTP2Connect(t *testing.T) {
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		if r.Method != "CONNECT" {
+			_, _ = io.WriteString(w, "peer")
+			return
+		}
+		if r.Host != "local" || Takeover(w) != nil {
+			t.Error("tunnel escaped stream")
+		}
+		ctl := NewResponseController(w)
+		if err := ctl.EnableFullDuplex(); err != nil {
+			t.Error(err)
+			return
+		}
+		w.WriteHeader(200)
+		if err := ctl.Flush(); err != nil {
+			t.Error(err)
+			return
+		}
+		var b [1]byte
+		for range 2 {
+			if _, err := io.ReadFull(r.Body, b[:]); err != nil {
+				t.Error(err)
+				return
+			}
+			_, _ = w.Write(b[:])
+			if err := ctl.Flush(); err != nil {
+				t.Error(err)
+				return
+			}
+		}
+	}))
+	defer cs.Free()
+	c := loopOpen(t, cs, &AsyncConfig{HandlerWorkers: 2, BodyWindow: 8})
+	defer c.Free()
+	loopSend(t, c, strings.Concat(context.temp, h2Preface, frame(4, 0, 0, ""), frame(1, 4, 1, "\x02\x07CONNECT\x01\x05local")))
+	for {
+		typ, _, id, _ := loopPeerFrame(t, c)
+		if typ == 1 && id == 1 {
+			break
+		}
+		if typ == 3 || typ == 7 {
+			t.Fatal("CONNECT refused")
+		}
+	}
+	for i, wire := range []string{frame(0, 0, 1, "a"), frame(1, 5, 3, loopGET), frame(0, 1, 1, "b")} {
+		loopSend(t, c, wire)
+		for {
+			typ, _, id, p := loopPeerFrame(t, c)
+			if typ == 0 {
+				if p != []string{"a", "peer", "b"}[i] || id != []byte{1, 3, 1}[i] {
+					t.Fatalf("stream %d payload %q", id, p)
+				}
+				break
+			}
+		}
+	}
+}
+
+// covers: VR-3562
+func TestLoopHTTP2FailedSend(t *testing.T) {
+	for _, inline := range []bool{false, true} {
+		tree := destiny.NewTree()
+		context.fate = tree
+		cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+			_, _ = io.WriteString(w, "unsent")
+		}))
+		c := loopOpen(t, cs, &AsyncConfig{Inline: inline})
+		loopSend(t, c, strings.Concat(context.temp, h2Preface, frame(4, 0, 0, "\x00\x04\x00\x00\x00\x00"), frame(1, 5, 1, loopGET)))
+		for {
+			typ, _, id, _ := loopPeerFrame(t, c)
+			if typ == 1 && id == 1 {
+				break
+			}
+		}
+		// Headers reached the peer. The terminal DATA has no credit.
+		if err := cs.srv.Close(); err != nil {
+			t.Error(err)
+		}
+		c.Free()
+		cs.Free()
+		if len(leavesAlong(tree, http2Handler.ServeHTTP.Received)) != 1 || len(leavesAlong(tree, loopHTTP2.Sent.Sent)) != 0 || len(leavesAlong(tree, http2Handler.ServeHTTP.Sent)) != 0 {
+			t.Error("recorded an unacknowledged response")
+		}
+		context.fate = nil
+		tree.Free()
+	}
+}
+
+func loopPath(path string) string {
+	return strings.Concat(context.temp, "\x82\x86\x04", strings.FromBytes([]byte{byte(len(path))}, context.temp), path, "\x01\x05local")
+}
+
+// covers: VR-3562
+func TestLoopHTTP2FailurePolicy(t *testing.T) {
+	for _, inline := range []bool{false, true} {
+		mux := NewServeMux()
+		defer mux.Free()
+		registerCant(mux, "sibling")
+		var called uint32
+		cs := prepareServer(t, mux)
+		cs.srv.ErrorHandler = func(w ResponseWriter, r *Request, err error) {
+			if !err.HasRoute(cantFailure.Refused) {
+				t.Error(err.Route())
+			}
+			atomic.AddUint32(&called, 1)
+			w.WriteHeader(403)
+			_, _ = io.WriteString(w, "denied")
+		}
+		defer cs.Free()
+		c := loopOpen(t, cs, &AsyncConfig{Inline: inline})
+		defer c.Free()
+		loopSend(t, c, strings.Concat(context.temp, h2Preface, frame(4, 0, 0, "")))
+		for i, path := range []string{"/deny", "/body", "/ok"} {
+			stream := uint32(2*i + 1)
+			loopSend(t, c, frame(1, 5, stream, loopPath(path)))
+			for {
+				typ, _, id, p := loopPeerFrame(t, c)
+				if typ != 0 && typ != 3 && typ != 7 {
+					continue
+				}
+				if uint32(id) != stream || i == 1 && (typ != 3 || p != "\x00\x00\x00\x02") || i != 1 && (typ != 0 || p != []string{"denied", "", "sibling"}[i]) {
+					t.Fatalf("path %q frame %d id %d payload %q", path, typ, id, p)
+				}
+				break
+			}
+		}
+		if atomic.LoadUint32(&called) != 1 {
+			t.Error("wrong error handler count")
+		}
+	}
+}
+
+// covers: VR-3562
+func TestLoopHTTP2Deadlines(t *testing.T) {
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		ctl := NewResponseController(w)
+		if r.Method == "POST" {
+			if err := ctl.SetReadDeadline(time.Unix(1, 0)); err != nil {
+				t.Error(err)
+			}
+			var b [1]byte
+			if _, err := r.Body.Read(b[:]); err == nil || err.Tag.Name != "DeadlineExceeded" {
+				t.Error("missing read timeout")
+			}
+		}
+		if r.URL.Path == "/late" {
+			if err := ctl.SetWriteDeadline(time.Unix(1, 0)); err != nil {
+				t.Error(err)
+			}
+			_, _ = io.WriteString(w, "late")
+			if err := ctl.Flush(); err == nil {
+				t.Error("expected write timeout")
+			}
+			return
+		}
+		_, _ = io.WriteString(w, "ok")
+	}))
+	defer cs.Free()
+	c := loopOpen(t, cs, &AsyncConfig{HandlerWorkers: 2})
+	defer c.Free()
+	loopSend(t, c, strings.Concat(context.temp, h2Preface, frame(4, 0, 0, ""), frame(1, 4, 1, "\x83\x86\x84\x01\x05local"), frame(1, 5, 3, loopPath("/late"))))
+	var read, write bool
+	for !read || !write {
+		typ, _, id, p := loopPeerFrame(t, c)
+		if typ == 3 && id == 3 && p == "\x00\x00\x00\x02" {
+			write = true
+		}
+		if typ == 0 && id == 1 && p == "ok" {
+			read = true
+		}
+		if typ == 0 && id == 3 {
+			t.Error("late bytes")
+		}
+	}
+	loopSend(t, c, frame(1, 5, 5, loopGET))
+	for {
+		typ, _, id, p := loopPeerFrame(t, c)
+		if typ == 0 && id == 5 && p == "ok" {
+			break
+		}
+	}
+}
+
+// covers: VR-3562
+func TestLoopHTTP2InlineDeadline(t *testing.T) {
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		if r.Method != "GET" {
+			t.Error("dispatched incomplete request")
+		}
+		_, _ = io.WriteString(w, "ok")
+	}))
+	defer cs.Free()
+	cs.srv.ReadTimeout = 50 * time.Millisecond
+	c := loopOpen(t, cs, &AsyncConfig{Inline: true})
+	defer c.Free()
+	loopSend(t, c, strings.Concat(context.temp, h2Preface, frame(4, 0, 0, ""), frame(1, 4, 1, "\x83\x86\x84\x01\x05local")))
+	for {
+		typ, _, id, p := loopPeerFrame(t, c)
+		if typ == 3 && id == 1 && p == "\x00\x00\x00\x08" {
+			break
+		}
+	}
+	loopSend(t, c, strings.Concat(context.temp, frame(1, 4, 3, "\x02\x07CONNECT\x01\x05local"), frame(1, 5, 5, loopGET)))
+	var refused, done bool
+	for !refused || !done {
+		typ, _, id, p := loopPeerFrame(t, c)
+		if typ == 3 && id == 3 && p == "\x00\x00\x00\x07" {
+			refused = true
+		}
+		if typ == 0 && id == 5 && p == "ok" {
+			done = true
 		}
 	}
 }

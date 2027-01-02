@@ -14,6 +14,7 @@ import (
 type Waker interface {
 	Wake()
 	Schedule(job *StreamJob) bool
+	Sent(status int, n int64)
 }
 
 // LoopConfig supplies the admission and byte limits of the HTTP listener.
@@ -326,6 +327,8 @@ func (l *AsyncConn) Drain() bool {
 		}
 		if m.kind == msgHandlerDone {
 			sc.curHandlers--
+			m.st.handlerFinished = true
+			sc.reportSent(m.st)
 		}
 		m.wr.release(sc.alloc)
 		free(m.fn)

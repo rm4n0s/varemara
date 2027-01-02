@@ -143,3 +143,11 @@ credit. Size HandlerWorkers for the number of simultaneous blocking
 callbacks. Control frames run on the connection owner even at capacity.
 Inline handlers have bounded output and can consume request spans with
 BodyWindow. Use workers for flushing, pushing and full duplex.
+
+### HTTP/2 lifetime (80.3)
+
+Use ResponseController.Flush on a worker to accept CONNECT. The request
+and response carry the tunnel until the handler returns. A reset or
+deadline affects that stream. Shutdown sends GOAWAY, drains accepted
+streams and rejects later work. Close interrupts all remaining workers.
+A send requires both a completed handler and a successful terminal write.

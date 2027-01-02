@@ -9296,3 +9296,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Tests:** Blocked stream and connection windows, changed settings, control traffic, staged writes, inline byte limit and failure route, full admission, two-byte upload windows, delayed consumption, oversized requests and 96 ordered responses. The initial test occupied its only worker. The two-worker test now covers concurrent callbacks and the one-worker test covers refusal at capacity. The final DATA byte may precede an empty END_STREAM.
 - **Checks:** All 16 quick checks passed without omissions. Focused native tests, GCC thread sanitizer, reqtrace and both package portchecks passed. Two exploratory one-second trials of HTTP/2 over TLS reached median 263k requests/s at one stream and 602k at eight streams per connection. Release measurements are separate.
 - **Proof:** No separate transcript. Step 80.3 includes the HTTP/2 proof. Full validation remains deferred through v0.30.
+
+## 80.3 Drain, reset and tunnel individual streams
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-80.3-http2-drain
+- **Summary:** Record a successful response only when the handler returns and the terminal write completes. Retire a reset or timed-out stream independently. A CONNECT worker flushes acceptance and exchanges data while the connection owner continues serving other streams. Shutdown drains admitted streams through GOAWAY. Prepare experimental 0.27.0-alpha.20270102032829.
+- **Main files:** std/net/http/{async_http2,async_http2_test,http2}.vare, internal/http2/{server,api,async}.vare, testdata/run/80.3-http2, guides, port notes, decision 2566, ledger, version constants and release notes.
+- **Tests:** Reset during upload, a blocked terminal write, forced close, error policy before and after commitment, per-stream read and write deadlines, GOAWAY boundary, CONNECT alongside a GET and tracked TLS request reuse. The fixture checks the entire response through EOF on both servers.
+- **Checks:** All 19 quick checks passed without omissions. Native, GCC, Clang and GCC sanitizers passed the fixture. The 16 targeted loop tests passed natively and under the GCC thread sanitizer. Both portchecks, reqtrace and version commands passed. Linux amd64 only. Release qualification deferred until after v0.30.
+- **Proof:** `docs/implemented-proofs/80.3-http2.txt` from `scripts/proof.sh 80.3-http2 testdata/run/80.3-http2 -script=proof.sh`. On this run 64 warm local TLS requests took 7932 µs synchronous and 4753 µs inline. Both servers released all tracked blocks.

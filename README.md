@@ -58,7 +58,7 @@ pay->Account.Withdraw.NotEnough
 
 ## Download Varemara
 
-**0.26.0-alpha.20270102000750 is experimental. Full validation is pending.**
+**0.27.0-alpha.20270102032829 is experimental. Full validation is pending.**
 
 [Download Varemara from GitHub Releases](https://github.com/rm4n0s/varemara/releases)
 

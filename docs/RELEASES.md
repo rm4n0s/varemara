@@ -2,6 +2,14 @@
 
 After quick checks and focused regressions, new product milestones receive a `vX.Y.Z-alpha.YYYYMMDDHHMMSS` tag. The timestamp is in UTC. Alphas are experimental and await full validation. Plain version tags issued under [rule 14](IMPLEMENTATION.md#rules) require full validation on the tagged commit. Earlier tags retain their original status.
 
+## 0.27.0-alpha.20270102032829
+
+**Experimental. Full qualification is pending until after the 0.30 alpha.**
+
+Stream HTTP request and response bodies with bounded buffers. Use worker handlers for full duplex and inline continuations for event streams. HTTP/1 upgrades can transfer TCP or TLS connections. Async listeners can now serve HTTP/2 over TLS or explicit cleartext prior knowledge. HTTP/2 workers can handle CONNECT while other streams continue.
+
+Built with Go 1.27.3. Development checks ran on Linux amd64. Other hosts have not been tested for this revision.
+
 ## 0.26.0-alpha.20270102000750
 
 **Experimental. Full qualification is pending until after the 0.30 alpha.**

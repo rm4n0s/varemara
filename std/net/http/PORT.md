@@ -657,3 +657,12 @@ Go has no assembly for these files.
 | `filetransport_test.go` | 2 | 2 | |
 
 Four tests are of this port: `TestDirOpenInvalidPath`, `TestFSReaddirInPieces`, `TestFSWithoutSeek` and `TestFileTransportClose`. `TestDirJoin` uses a file that it makes, where Go's reads `/etc/hosts`; `TestEmptyDirOpenCWD` and `TestServeFileFromCWD` open `fs_test.vare`. The files of `testdata` are Go's.
+
+### Async HTTP/2 stream lifetime
+
+Received remains on http2Handler.ServeHTTP. Sent on loopHTTP2.Sent
+requires the handler result and terminal transport completion. An
+unwritten response has no Sent. A CONNECT worker borrows one stream,
+flushes acceptance and exchanges data through the body and writer.
+Inline mode refuses open CONNECT streams. Shutdown drains streams within
+the GOAWAY boundary. Close cancels open streams and their pending I/O.

@@ -361,7 +361,12 @@ func (h *http2Handler) ServeHTTP(w *http2.ResponseWriter, req *http2.ServerReque
 		if rw.head {
 			sent = 0 // none goes out
 		}
-		grow Sent(status: status, bytes: sent)
+		if h.s.Async != nil {
+			req.ResponseStatus = status
+			req.ResponseBytes = sent
+		} else {
+			grow Sent(status: status, bytes: sent)
+		}
 	}
 	r.Free()
 }

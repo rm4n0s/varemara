@@ -9639,3 +9639,9 @@ The port uses the active version's Unicode 17.0.0 data, including its defaults f
 **Chosen meanwhile** Count worker requests across protocols in one FIFO. Use REFUSED_STREAM when admission fails so the peer can retry an unstarted request. Use CANCEL for a request over the body limit. Inline response data stays in the stream arena until peer credit allows a write. Keep HTTP/2 Flush and full duplex on workers because a peer can withhold credit indefinitely. Give equal-priority, runnable streams a turn after each frame. Group up to sixteen ready responses without waiting to fill a batch.
 
 **If changed** Revisit the blocked producer, slow upload, batch ordering and admission tests together.
+
+## 2566. When does a loop record an HTTP/2 send, and who owns a tunnel? (2027-01-02, step 80.3)
+
+**Chosen meanwhile** Publish Sent once the handler result and successful terminal write are both available. Keep the synchronous route unchanged. A CONNECT worker controls one stream through the existing body and response interfaces. It must flush acceptance before reading tunnel data. Inline mode refuses an open CONNECT because the peer may wait for that flush and an inline callback cannot wait for credit.
+
+**If changed** Revisit the tunnel, forced close and reset tests and the response outcome routes.

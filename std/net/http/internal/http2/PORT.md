@@ -528,3 +528,9 @@ eight cleared arenas and detached response buffers. Workers use the
 listener's bounded queue and wait for writer acknowledgements between
 chunks of at most 16 KiB. A positive BodyWindow caps stream receive
 credit. The consumer returns that credit on Read or after ConsumeBody.
+
+A terminal transport completion and handler return may arrive in either
+order. The loop records a successful reply once both have arrived.
+An inline read timeout posts the stream ID to the owner, which checks
+that the request still awaits its body. A reset retires the stream while
+outstanding writes keep their storage pinned.

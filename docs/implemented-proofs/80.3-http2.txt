@@ -1,0 +1,114 @@
+== testdata/run/80.3-http2/main.vare
+// Reuse one negotiated TLS connection in the synchronous and inline servers.
+// covers: VR-3560 VR-3561 VR-3562
+package main
+
+import (
+	"fmt"
+	"io"
+	"mem"
+	"net/http"
+	"net/http/httptest"
+	"runtime"
+	"time"
+)
+
+func serve(w http.ResponseWriter, r *http.Request) {
+	if r.ProtoMajor != 2 || r.TLS == nil || r.TLS.NegotiatedProtocol != "h2" {
+		panic("expected h2")
+	}
+	_, _ = io.WriteString(w, "ok")
+}
+
+func exchange(s *httptest.Server) cant {
+	res := try s.Client().Get(s.URL)
+	defer res.Free()
+	buf := try io.ReadAll(res.Body)
+	defer free(buf)
+	if len(buf) != 2 || buf[0] != 'o' || buf[1] != 'k' || res.ProtoMajor != 2 || res.StatusCode != 200 {
+		panic("invalid reply")
+	}
+}
+
+func check(a mem.Allocator, inline bool) cant {
+	s := httptest.NewUnstartedServer(http.HandlerFunc(serve))
+	defer s.Free()
+	s.EnableHTTP2 = true
+	s.Config.Memory = a
+	cfg := http.AsyncConfig{Inline: true}
+	if inline {
+		s.Config.Async = &cfg
+	}
+	s.StartTLS()
+	s.Client().Timeout = 5 * time.Second
+	try exchange(s)
+	start := time.Now()
+	for range 64 {
+		try exchange(s)
+	}
+	if runtime.Arg(1) == "timing" {
+		fmt.Println("inline", inline, "64 warm TLS requests in microseconds", time.Since(start).Microseconds())
+	}
+}
+
+func main() {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	if !tr.Guard() {
+		panic("tracking lock")
+	}
+	for _, inline := range []bool{false, true} {
+		if err := check(tr.Allocator(), inline); err != nil {
+			panic(err.Message)
+		}
+		fmt.Println("inline", inline, "h2 replies 65 live", tr.Live(), "double frees", tr.DoubleFrees())
+	}
+}
+
+== testdata/run/80.3-http2/proof.sh
+#!/bin/sh
+set -eu
+timeout -k 2 80 "$VAREMARA" test -run TestLoopHTTP2 -v std/net/http
+timeout -k 2 80 "$VAREMARA" run testdata/run/80.3-http2 -- timing
+
+$ testdata/run/80.3-http2/proof.sh
+backend: native
+=== RUN   TestLoopHTTP2
+--- PASS: TestLoopHTTP2 (0.00s)
+=== RUN   TestLoopHTTP2Cleartext
+--- PASS: TestLoopHTTP2Cleartext (0.00s)
+=== RUN   TestLoopHTTP2Errors
+--- PASS: TestLoopHTTP2Errors (0.00s)
+=== RUN   TestLoopHTTP2Credit
+--- PASS: TestLoopHTTP2Credit (0.00s)
+=== RUN   TestLoopHTTP2ConnectionWindow
+--- PASS: TestLoopHTTP2ConnectionWindow (0.00s)
+=== RUN   TestLoopHTTP2Admission
+--- PASS: TestLoopHTTP2Admission (0.00s)
+=== RUN   TestLoopHTTP2Upload
+--- PASS: TestLoopHTTP2Upload (0.00s)
+=== RUN   TestLoopHTTP2Batch
+--- PASS: TestLoopHTTP2Batch (0.00s)
+=== RUN   TestLoopHTTP2SlowConsumer
+--- PASS: TestLoopHTTP2SlowConsumer (0.00s)
+=== RUN   TestLoopHTTP2Reset
+--- PASS: TestLoopHTTP2Reset (0.00s)
+=== RUN   TestLoopHTTP2GoAway
+--- PASS: TestLoopHTTP2GoAway (0.00s)
+=== RUN   TestLoopHTTP2Connect
+--- PASS: TestLoopHTTP2Connect (0.00s)
+=== RUN   TestLoopHTTP2FailedSend
+--- PASS: TestLoopHTTP2FailedSend (0.00s)
+=== RUN   TestLoopHTTP2FailurePolicy
+--- PASS: TestLoopHTTP2FailurePolicy (0.00s)
+=== RUN   TestLoopHTTP2Deadlines
+--- PASS: TestLoopHTTP2Deadlines (0.00s)
+=== RUN   TestLoopHTTP2InlineDeadline
+--- PASS: TestLoopHTTP2InlineDeadline (0.00s)
+PASS
+ok  	net/http
+inline false 64 warm TLS requests in microseconds 7932
+inline false h2 replies 65 live 0 double frees 0
+inline true 64 warm TLS requests in microseconds 4753
+inline true h2 replies 65 live 0 double frees 0
+exit code 0

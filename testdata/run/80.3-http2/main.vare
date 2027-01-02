@@ -1,0 +1,65 @@
+// Reuse one negotiated TLS connection in the synchronous and inline servers.
+// covers: VR-3560 VR-3561 VR-3562
+package main
+
+import (
+	"fmt"
+	"io"
+	"mem"
+	"net/http"
+	"net/http/httptest"
+	"runtime"
+	"time"
+)
+
+func serve(w http.ResponseWriter, r *http.Request) {
+	if r.ProtoMajor != 2 || r.TLS == nil || r.TLS.NegotiatedProtocol != "h2" {
+		panic("expected h2")
+	}
+	_, _ = io.WriteString(w, "ok")
+}
+
+func exchange(s *httptest.Server) cant {
+	res := try s.Client().Get(s.URL)
+	defer res.Free()
+	buf := try io.ReadAll(res.Body)
+	defer free(buf)
+	if len(buf) != 2 || buf[0] != 'o' || buf[1] != 'k' || res.ProtoMajor != 2 || res.StatusCode != 200 {
+		panic("invalid reply")
+	}
+}
+
+func check(a mem.Allocator, inline bool) cant {
+	s := httptest.NewUnstartedServer(http.HandlerFunc(serve))
+	defer s.Free()
+	s.EnableHTTP2 = true
+	s.Config.Memory = a
+	cfg := http.AsyncConfig{Inline: true}
+	if inline {
+		s.Config.Async = &cfg
+	}
+	s.StartTLS()
+	s.Client().Timeout = 5 * time.Second
+	try exchange(s)
+	start := time.Now()
+	for range 64 {
+		try exchange(s)
+	}
+	if runtime.Arg(1) == "timing" {
+		fmt.Println("inline", inline, "64 warm TLS requests in microseconds", time.Since(start).Microseconds())
+	}
+}
+
+func main() {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	if !tr.Guard() {
+		panic("tracking lock")
+	}
+	for _, inline := range []bool{false, true} {
+		if err := check(tr.Allocator(), inline); err != nil {
+			panic(err.Message)
+		}
+		fmt.Println("inline", inline, "h2 replies 65 live", tr.Live(), "double frees", tr.DoubleFrees())
+	}
+}

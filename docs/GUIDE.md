@@ -2173,6 +2173,14 @@ the new loop and return. Consume Tunnel.Buffered before transport reads.
 Tunnel.Adopt returns the TCP handle or the TLS adapter. Free the tunnel
 and close the adopted stream separately. See [handoff](../std/net/http/PORT.md#http1-takeover).
 
+On HTTP/2, use a worker for CONNECT. Write status 200 and flush with
+a ResponseController before reading from the request body. Write tunnel
+bytes to the response and flush when the peer needs them. Return to end
+that stream. The loop retains the connection and keeps serving its other
+streams. Reserve a worker per active tunnel plus capacity for other work.
+Inline mode refuses open CONNECT streams. Shutdown sends GOAWAY and
+drains admitted streams. Close interrupts them.
+
 The loop uses io_uring or epoll on Linux, epoll on Android, kqueue on Apple
 systems and IOCP on Windows. WASI lacks TCP support. See the [release notes](RELEASES.md)
 for systems tested and [the example](../examples/http) for both modes.

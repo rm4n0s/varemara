@@ -83,6 +83,11 @@ func (h *loopHTTP2) Schedule(job *http2.StreamJob) bool {
 	return false
 }
 
+// Sent records the response once the stream and transport both finish.
+func (h *loopHTTP2) Sent(status int, n int64) grows Sent {
+	grow Sent(status: status, bytes: n)
+}
+
 func (w *asyncWire) selectCleartext() bool {
 	p := w.c.server.loopProtocols()
 	if !w.c.isTLS && p.UnencryptedHTTP2() {
@@ -236,7 +241,9 @@ func (w *asyncWire) completeHTTP2(id async.ID, n int, err error) {
 		}
 		w.output.Reset()
 		if !h.stopping {
-			h.engine.Written(err)
+			resume w.c.at {
+				h.engine.Written(err)
+			}
 		}
 	}
 	if err != nil {

@@ -677,6 +677,7 @@ Use `Server.Async` for HTTP/1 on TCP or TLS. Choose a TLS entry point for HTTPS.
 
 - **The request, its body and the `ResponseWriter` of a handler are good until it returns.** A handler that gives them to a thread that outlives it (or to a closure that is kept) reads memory that is gone: join the threads it starts, as for HTTP/1 (T2). Copy what you keep.
 - **Many handlers of one connection run at the same time**, each on a thread, at most `MaxConcurrentStreams` (250). What they share is behind a lock (T3); `context.allocator` of a handler is the server's `Memory`.
+- For HTTP/2 CONNECT use an async worker. Flush 200 before the first Read, read from Request.Body and write to the response. A tunnel occupies one worker. Leave room for other handlers. Never retain the writer past the callback. Inline mode refuses open tunnels.
 - **A connection of HTTP/2 cannot be hijacked** (`Hijack` fails, as in Go), and `http.ErrAbortHandler` is not a panic here (there is no `recover`): a response that must be cut off is cut off by the handler returning early.
 - **A client frees in this order:** `res.Body.Close()` (or `res.Free()`, which closes), then `Transport.Free()`. A `Transport` that is freed with a request in flight is a use after free.
 

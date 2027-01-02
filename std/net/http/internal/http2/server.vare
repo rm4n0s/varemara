@@ -649,6 +649,7 @@ type stream struct {
 	handlerStarted  bool
 	handlerQueued   bool // waits in unstartedHandlers
 	pinned          int  // wroteFrame is working with the stream: it is not given back
+	acknowledged    bool
 	handlerFinished bool // the handler has returned, or never ran
 	freed           bool
 	prevAll         *stream
@@ -1533,6 +1534,9 @@ func (sc *serverConn) wroteFrame(wr FrameWriteRequest, werr error) {
 		if st == nil {
 			panic("internal error: expecting non-nil stream")
 		}
+		if sc.loop != nil && werr == nil && st.state != stateClosed && !st.resetQueued {
+			st.acknowledged = true
+		}
 		switch st.state {
 		case stateOpen:
 			// Here we would go to stateHalfClosedLocal in
@@ -1569,6 +1573,9 @@ func (sc *serverConn) wroteFrame(wr FrameWriteRequest, werr error) {
 				sc.closeStream(st, e)
 			}
 		case *handlerPanicRST:
+			if wr.stream.state == stateClosed {
+				break
+			}
 			e := errHandlerPanicked()
 			sc.closeStream(wr.stream, e)
 		}
@@ -2254,6 +2261,17 @@ func errDeadlineExceeded() cant DeadlineExceeded {
 // onReadTimeout is run on its own goroutine (from time.AfterFunc)
 // when the stream's ReadTimeout has fired.
 func (st *stream) onReadTimeout() {
+	// An inline request waiting for END_STREAM has no blocked body
+	// reader to wake. Post by ID so an earlier reset can retire it.
+	if st.sc.loop != nil && st.sc.loop.cfg.Inline {
+		id := st.id
+		st.sc.sendServeFunc(func(sc *serverConn) {
+			if current := sc.streams[id]; current != nil && current.inlineWaiting {
+				sc.resetStream(id, ErrCodeCancel, "i/o timeout")
+			}
+		})
+		return
+	}
 	if st.body != nil {
 		// Wrap the ErrDeadlineExceeded to avoid callers depending on us
 		// returning the bare error.
@@ -2689,6 +2707,12 @@ type unstartedHandler struct {
 // or schedules one to start as soon as an existing handler finishes.
 func (sc *serverConn) scheduleHandler(st *stream, kind handlerKind, msg string) cant ConnectionError {
 	if sc.loop != nil && sc.loop.cfg.Inline && st.state == stateOpen && kind == handlerNormal {
+		if st.rws.req.Method == "CONNECT" {
+			// A tunnel must flush acceptance before reading the first byte.
+			// Inline callbacks cannot block waiting for stream credit.
+			sc.resetStream(st.id, ErrCodeRefusedStream, "")
+			return
+		}
 		st.inlineWaiting = true
 		if st.reqBody.needsContinue {
 			st.reqBody.needsContinue = false
@@ -3867,6 +3891,19 @@ func (sc *serverConn) countError(name string, typ string, code ErrCode) {
 	f(fmt.SprintfIn(context.temp, "%s_%s_%s", typ, codeStr, name))
 }
 
+// Both the callback and the terminal write must have completed. A
+// reset, partial response or failed transport never sets both flags.
+func (sc *serverConn) reportSent(st *stream) {
+	if !st.acknowledged || !st.handlerFinished {
+		return
+	}
+	st.acknowledged = false
+	req := &st.rws.req
+	if req.ResponseStatus != 0 {
+		sc.loop.wake.Sent(req.ResponseStatus, req.ResponseBytes)
+	}
+}
+
 // maybeFreeStream gives the stream back when nothing can use it any more: it is
 // closed (the serve loop has no more to do with it), its handler has returned
 // or never ran, and no frame of it is being written.
@@ -3874,6 +3911,7 @@ func (sc *serverConn) maybeFreeStream(st *stream) {
 	if st.freed || st.state != stateClosed || !st.handlerFinished || sc.writingStream == st || st.pinned > 0 {
 		return
 	}
+	sc.reportSent(st)
 	sc.freeStream(st)
 }
 
