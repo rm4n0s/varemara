@@ -16,6 +16,12 @@ See [where library calls wait](ASYNC.md) for current paths and planned adapters.
 
 For one package use `varemara test -target ios-simulator/arm64 std/time`. The library test harness selects the simulator with `go test -v -count=1 -timeout 0 ./internal/e2e -run '^TestVaremaraTests$' -args -ios-only`. Read the skip reasons for tests that need a subprocess or an unavailable service. The [target table](../docs/GUIDE.md#other-systems) records the scope of the alpha checks.
 
+## Checking async coverage
+
+Use [the adapter index](ASYNC.md#choosing-a-path) and run
+`go run ./cmd/portcheck -async` when a port changes. Review all affected
+waits before updating [the operation list](ASYNC.tsv).
+
 ## Asynchronous I/O
 
 Use `Loop.Path` before submitting work. The [operation matrix](ASYNC.md#platforms-863) covers sockets, workers, registrations and single-threaded hosts.

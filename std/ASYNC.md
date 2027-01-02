@@ -7,6 +7,64 @@ inherits the waits of the implementation supplied by its caller. For example,
 callback may wait indefinitely. The decoder owns its buffer in both cases.
 Keep the input, callback captures and result alive until the call finishes.
 
+## Choosing a path
+
+Find the exact package and name in [ASYNC.tsv](ASYNC.tsv). The last
+column selects a family in this table. It describes the safe composition
+when that boundary can wait. A row for a type, constant or alias groups
+the operations that use it. It does not require scheduling the declaration.
+On native hosts, use the [target matrix](#platforms-863) for every row.
+On browser hosts return control to the JavaScript event thread. A worker
+pool requires a threaded host. On WASI and bare targets keep to resident
+work or a supported host API.
+
+| Family | Start with | What to cancel and keep alive | Runnable example or test |
+|---|---|---|---|
+| direct, resident | The original method on resident data | No external wait. Includes reads from a byte slice and writes to a builder. Assumes a nonblocking allocator. | 77.2-indirect |
+| loop | Loop.Submit or the existing async operation | Cancel the ID. Keep the provider until Check. | 77.5-completions |
+| worker | Pool.Submit for an arbitrary call or callback | Interrupt at the provider. Keep all captures until Check. Never hand off a lock without its protected work. | 77.5-completions |
+| stream | Pool.Consume or Produce for a codec or sink | Interrupt a stalled endpoint. Retain the codec and window through Check. | TestConsumer in io/async |
+| copy | Pool.Copy, Read, Write | Interrupt both ends, then check before reusing the buffer. | 83.3-files |
+| socket, packet | Loop.Connect, Listen, ListenUDP, ReadPacket | Cancel by ID. Lend packet, address and data through Check. | 81.4-network |
+| lookup | Pool.Lookup, Dial or Listen | Keep the resolver and destination through Check. Free owned answers. | 81.4-network |
+| tls | AsyncConn.Handshake and transfers | Retain session, callbacks and record buffers while draining. | 78.4-https |
+| server | Server.Async and Serve | Choose worker handlers for waits. Shut down and join before freeing the server. | 79.3-streams, 80.3-http2 |
+| client | Client.DoAsync, AsyncResponse | Cancel the request, close the body, drain results and release the response. | 82.3-client |
+| file | Pool.OpenFile, File methods, Pool.Submit for path callbacks | Keep paths, descriptors and views live until checked. | 83.3-files |
+| process | Pool.StartProcess, Child, os/exec async methods | Interrupt owned children explicitly, drain pipes and reap. | TestProcessRaw in io/async |
+| event | Loop.After, Channel, ThreadDone, Host.Dispatch | Cancel the registration. Retain case storage and observe completed transfers. | TestEvent and TestHost in io/async |
+| service | Pool.CurrentUser, LoadLocation, SystemCertPool, Random or Submit | Preserve provider state through Check. Use Host for thread affinity. | 84.3-host-waits |
+| sql | sql.NewWorkers, DB.ExecAsync and Rows.ReadAsync | Retain parameters until checked. Borrow row data only inside the visitor. Drain before shutdown. | 85.3-sql and TestAsync in database/sql |
+| browser | js.EventLoop.Promise, Listen, Fetch or Read | Disconnect registrations, release delivered values, then dispose. | examples/async-host/browser/check.sh |
+
+Run a numbered example with `varemara run testdata/run/77.2-indirect`,
+substituting its directory name. Run a test group with
+`varemara test -run TestConsumer std/io/async`. When a method has no
+specialized adapter, submit the entire transaction to a dedicated pool
+and keep dependent work off that pool. Do the same for any user-supplied
+implementation whose waits you cannot exclude.
+
+## Reviewing changes
+
+Run `go run ./cmd/portcheck -async` at the repository root.
+Use `-async-list` to print the current surface with unclassified rows.
+Review the diff, choose each family and update only the affected rows.
+The command checks adapter declarations and reports missing, duplicate,
+changed and obsolete rows. An @ row records a package review, including
+private functions, assembly and target-specific files. Its stamp changes
+even for comment edits. Refresh it after reviewing the package changes.
+
+The middle column records conservative syntax signals. Callback includes
+function types and interfaces. Stream, wait and host flag possible I/O,
+synchronization and platform calls. Via means a helper or imported name
+carried a signal. Alias marks a type alias. Variant includes file suffixes,
+build constraints and multiple declarations. A dash means no detected
+signal. The analysis unions same-name methods and all target variants.
+It cannot infer all dynamic calls or prove a provider never blocks. Check
+method values, embedded types, captured state and callbacks manually.
+For example, a resident strings.Reader can stay on the owner while a
+decoder reading an arbitrary io.Reader must allow for blocking.
+
 ## Baseline at 1aba68bb
 
 | Boundary | Current path | Planned adapter and regression |

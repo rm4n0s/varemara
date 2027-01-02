@@ -1,6 +1,6 @@
 // A decoder calling an arbitrary Reader can block. Its caller runs off
 // the loop. The owner can still decode resident data and receive TCP.
-// covers: VR-3549
+// covers: VR-3549 VR-3582
 package main
 
 import (

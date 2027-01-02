@@ -134,9 +134,17 @@ func check(args []string, stdout, stderr io.Writer) (int, error) {
 	stdDir := fs.String("std", "std", "")
 	tags := fs.String("tags", "", "")
 	count := fs.Bool("count", false, "")
+	asyncCheck := fs.Bool("async", false, "")
+	asyncList := fs.Bool("async-list", false, "")
 	outcomes := fs.Bool("outcomes", false, "")
 	if err := fs.Parse(args); err != nil {
 		return exitError, errors.NewErr(tagUsage, err)
+	}
+	if *asyncCheck || *asyncList {
+		if fs.NArg() != 0 || *count || *outcomes || *tags != "" || *asyncCheck && *asyncList {
+			return exitError, errors.New(tagUsage, usage)
+		}
+		return checkAsync(*stdDir, *asyncList, stdout)
 	}
 	if fs.NArg() != 1 {
 		return exitError, errors.New(tagUsage, usage)
@@ -537,7 +545,7 @@ func vareFunc(typ *ast.FuncType) name {
 	return n
 }
 
-const usage = "usage: portcheck [-go dir] [-std dir] [-tags list] [-count] <import path>\n       portcheck -outcomes [-std dir] <import path>"
+const usage = "usage: portcheck [-go dir] [-std dir] [-tags list] [-count] <import path>\n       portcheck -outcomes [-std dir] <import path>\n       portcheck -async|-async-list [-std dir]"
 
 const (
 	tagUsage               = "PortcheckUsage"

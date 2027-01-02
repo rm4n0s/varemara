@@ -2079,6 +2079,18 @@ file descriptor over a Unix socket. The sender keeps its file until the
 send completes. The receiver closes its copy after `syscall.Mmap`, uses the
 shared bytes and calls `syscall.Munmap` once on the complete slice.
 
+### Moving a blocking call off the event loop
+
+Keep a synchronous call if its inputs are in memory and its callbacks
+cannot wait. For a socket choose an operation on `io/async.Loop`. For
+a decoder over a pipe, give `Pool.Consume` the reader and decoding
+function. For a custom blocking function use `Pool.Submit`. Collect
+the completion with `Wait` or `Poll` and call `Check` once before
+reusing storage. Cancellation can arrive while a worker still has
+your buffer. The [adapter index](../std/ASYNC.md#choosing-a-path)
+lists examples by family, including SQL, files, subprocesses and
+browser events.
+
 ### Asynchronous HTTP
 
 Set `Server.Async` before serving to share a fixed number of threads

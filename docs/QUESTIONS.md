@@ -9802,3 +9802,14 @@ the actual call. Composite protocols report their constituent paths.
 
 **If changed** Revisit the unsupported host probe, explicit driver
 selection and the platform matrix.
+
+## 2586. How can an inventory catch indirect waits? (2027-01-02, step 87.1)
+
+**Chosen meanwhile** Scan all platform variants, join possible method
+calls and propagate boundary signals until stable. Tie exported names
+to reviewed adapter families and verify the referenced entry points.
+A package stamp makes edits behind unchanged signatures visible even
+for indirect calls the syntax scan cannot resolve.
+
+**If changed** Revisit the alias, platform, helper, removed operation
+and missing adapter fixtures. Preserve manual review for dynamic calls.

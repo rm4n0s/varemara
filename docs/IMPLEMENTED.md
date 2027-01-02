@@ -9526,3 +9526,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Tests:** TestOutcomesInOrder reproduced the missing rows and all portcheck tests passed after correction. The first quick run failed TestLookupTCP on GCC. TestLookupTCPConflict reproduced the busy TCP address. The final regression checks listener and connection counts separately. Native and GCC thread sanitizer passed.
 - **Checks:** All 18 quick checks passed including six reused, without omissions. Reqtrace and portcheck passed on Linux amd64. Other hosts untested.
 - **Proof:** Focused regression records in the tests. Full qualification deferred through the v0.30 alpha.
+
+## 87.1 Check async coverage across library variants
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-87.1-inventory
+- **Summary:** Review 8,875 exported names in 207 packages and connect them to shared async adapters, cancellation contracts and target choices. Check helper edges and review stamps across variants. Dynamic dispatch still needs manual review.
+- **Main files:** cmd/portcheck/async*, std/ASYNC.tsv, std/ASYNC.md, std/README.md, docs/GUIDE.md and docs/AI_GUIDE.md.
+- **Tests:** Initial fixture used Decode, itself a stream signal. The final Relay fixture isolates transitive callbacks. Verified aliases, variants, unknown ports, memory helpers, adapter removal, obsolete rows and error routes. All 11 numbered native examples 77.2 through 86.3 matched their expected outputs. Event, process, host and consumer groups passed.
+- **Checks:** All 14 quick checks, portcheck -async, complete portcheck and reqtrace tests and focused GCC thread sanitizer passed without omissions on Linux amd64. Other hosts untested.
+- **Proof:** TestAsyncInventory, TestAsyncGaps, TestAsyncRoutes and testdata/run/77.2-indirect. Full qualification deferred through the v0.30 alpha.

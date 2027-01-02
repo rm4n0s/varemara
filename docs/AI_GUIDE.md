@@ -667,6 +667,15 @@ func main() {
 mine 1
 ```
 
+### Choosing an asynchronous operation
+
+Check [the library inventory](../std/ASYNC.md#choosing-a-path) before
+putting code on the owner thread. Follow callbacks and interface calls.
+Use a bounded pool for unknown waits, reserve separate capacity for work
+that unblocks a provider, and keep borrowed data through completion.
+Check the target with `Loop.Path`. On js/wasm32 use `js.EventLoop`.
+Include cancellation, shutdown and an unrelated ready operation in tests.
+
 ### Serving HTTP asynchronously
 
 In an inline HTTP/1 handler, register ContinueRequests or ForwardResponse before committing headers and return immediately. Transfer only owned requests on success. Never retain temporary captures. Keep the pool, client and upload buffers alive until the server drains. Bound reply sizes. Use an ordinary worker for a streaming inbound body.
