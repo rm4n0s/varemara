@@ -1,0 +1,279 @@
+== testdata/run/84.3-host-waits/main.vare
+// covers: VR-3573 VR-3574 VR-3575
+package main
+
+import (
+	"fmt"
+	"io/async"
+	"mem"
+	"sync"
+)
+
+func wait(l *async.Loop, id async.ID) async.Completion cant {
+	var result [1]async.Completion
+	for {
+		if try l.Wait(result[:]) == 1 {
+			if result[0].ID != id {
+				panic("unexpected result")
+			}
+			return result[0]
+		}
+	}
+}
+
+func check(a mem.Allocator) cant {
+	p := try async.NewPool(async.PoolConfig{Workers: 1, Queue: 1}, a)
+	defer p.Free()
+	l := try async.New(async.Config{MaxConnections: 1, MaxOperations: 4}, a)
+	defer l.Free()
+	entered := sync.NewChan[int](1, a)
+	defer entered.Free()
+	release := sync.NewChan[int](1, a)
+	defer release.Free()
+	stalled := try p.Submit(l, func() cant {
+		entered.Send(17)
+		_, _ = release.Recv()
+	})
+	var value int
+	event := try l.Channel(entered.RecvCase(&value))
+	c := try wait(l, event)
+	try c.Check()
+	fmt.Println("event during blocked call", value)
+	queued := try p.Submit(l, func() cant { panic("ran cancelled call") })
+	l.Cancel(queued)
+	c = try wait(l, queued)
+	if err := c.Check(); err == nil {
+		panic("missing cancellation")
+	}
+	fmt.Println("queued call cancelled")
+	release.Send(1)
+	c = try wait(l, stalled)
+	try c.Check()
+	fmt.Println("worker released")
+}
+
+func main() {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	if !tr.Guard() {
+		panic("guard")
+	}
+	if err := check(tr.Allocator()); err != nil {
+		panic(err.Message)
+	}
+	fmt.Println("retained bytes", tr.Bytes(), "live blocks", tr.Live(), "double frees", tr.DoubleFrees())
+}
+
+== testdata/run/84.3-host-waits/proof.sh
+#!/bin/sh
+set -eu
+echo "Hosted checks on $(uname -s) $(uname -m)"
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+run() {
+    cc=$1
+    set -- -backend native
+    if test "$cc" != native; then set -- -backend c -cc "$cc"; fi
+    echo "$cc"
+    timeout -k 2 105 "$VAREMARA" run "$@" testdata/run/84.3-host-waits
+    timeout -k 2 115 "$VAREMARA" test "$@" -run TestAsync -v std/os/exec
+    for test in TestProcess TestEvent TestHost; do
+        timeout -k 2 115 "$VAREMARA" test "$@" -run "$test" -v std/io/async
+    done
+}
+run native > "$out/native" 2>&1 & first=$!
+run gcc > "$out/gcc" 2>&1 & second=$!
+run clang > "$out/clang" 2>&1 & third=$!
+status=0
+for id in "$first" "$second" "$third"; do
+    wait "$id" || status=1
+done
+cat "$out/native" "$out/gcc" "$out/clang"
+exit "$status"
+
+$ testdata/run/84.3-host-waits/proof.sh
+Hosted checks on Linux x86_64
+native
+event during blocked call 17
+queued call cancelled
+worker released
+retained bytes 0 live blocks 0 double frees 0
+backend: native
+=== RUN   TestAsyncCommand
+--- PASS: TestAsyncCommand (0.00s)
+=== RUN   TestAsyncCapture
+--- PASS: TestAsyncCapture (0.00s)
+=== RUN   TestAsyncCommandErrors
+--- PASS: TestAsyncCommandErrors (0.00s)
+=== RUN   TestAsyncCancel
+--- PASS: TestAsyncCancel (0.00s)
+=== RUN   TestAsyncStartCancel
+--- PASS: TestAsyncStartCancel (0.00s)
+=== RUN   TestAsyncSignal
+--- PASS: TestAsyncSignal (0.00s)
+=== RUN   TestAsyncWaitDelay
+--- PASS: TestAsyncWaitDelay (0.00s)
+=== RUN   TestAsyncReusable
+--- PASS: TestAsyncReusable (0.00s)
+=== RUN   TestAsyncReusableStop
+--- PASS: TestAsyncReusableStop (0.00s)
+PASS
+ok  	os/exec
+backend: native
+=== RUN   TestProcessRaw
+--- PASS: TestProcessRaw (0.00s)
+PASS
+ok  	io/async
+backend: native
+=== RUN   TestEventDescriptors
+--- PASS: TestEventDescriptors (0.00s)
+=== RUN   TestEventSignal
+--- PASS: TestEventSignal (0.00s)
+=== RUN   TestEventChannels
+--- PASS: TestEventChannels (0.00s)
+=== RUN   TestEventRendezvous
+--- PASS: TestEventRendezvous (0.00s)
+=== RUN   TestEventClock
+--- PASS: TestEventClock (0.00s)
+=== RUN   TestEventThread
+--- PASS: TestEventThread (0.00s)
+=== RUN   TestEventBurst
+--- PASS: TestEventBurst (0.00s)
+PASS
+ok  	io/async
+backend: native
+=== RUN   TestHostLoader
+--- PASS: TestHostLoader (0.00s)
+=== RUN   TestHostOwner
+--- PASS: TestHostOwner (0.00s)
+=== RUN   TestHostRefusal
+--- PASS: TestHostRefusal (0.00s)
+=== RUN   TestHostStorage
+--- PASS: TestHostStorage (0.00s)
+=== RUN   TestHostLateCancel
+--- PASS: TestHostLateCancel (0.00s)
+PASS
+ok  	io/async
+gcc
+event during blocked call 17
+queued call cancelled
+worker released
+retained bytes 0 live blocks 0 double frees 0
+backend: c
+=== RUN   TestAsyncCommand
+--- PASS: TestAsyncCommand (0.00s)
+=== RUN   TestAsyncCapture
+--- PASS: TestAsyncCapture (0.00s)
+=== RUN   TestAsyncCommandErrors
+--- PASS: TestAsyncCommandErrors (0.00s)
+=== RUN   TestAsyncCancel
+--- PASS: TestAsyncCancel (0.00s)
+=== RUN   TestAsyncStartCancel
+--- PASS: TestAsyncStartCancel (0.00s)
+=== RUN   TestAsyncSignal
+--- PASS: TestAsyncSignal (0.00s)
+=== RUN   TestAsyncWaitDelay
+--- PASS: TestAsyncWaitDelay (0.00s)
+=== RUN   TestAsyncReusable
+--- PASS: TestAsyncReusable (0.00s)
+=== RUN   TestAsyncReusableStop
+--- PASS: TestAsyncReusableStop (0.00s)
+PASS
+ok  	os/exec
+backend: c
+=== RUN   TestProcessRaw
+--- PASS: TestProcessRaw (0.00s)
+PASS
+ok  	io/async
+backend: c
+=== RUN   TestEventDescriptors
+--- PASS: TestEventDescriptors (0.00s)
+=== RUN   TestEventSignal
+--- PASS: TestEventSignal (0.00s)
+=== RUN   TestEventChannels
+--- PASS: TestEventChannels (0.00s)
+=== RUN   TestEventRendezvous
+--- PASS: TestEventRendezvous (0.00s)
+=== RUN   TestEventClock
+--- PASS: TestEventClock (0.00s)
+=== RUN   TestEventThread
+--- PASS: TestEventThread (0.00s)
+=== RUN   TestEventBurst
+--- PASS: TestEventBurst (0.00s)
+PASS
+ok  	io/async
+backend: c
+=== RUN   TestHostLoader
+--- PASS: TestHostLoader (0.00s)
+=== RUN   TestHostOwner
+--- PASS: TestHostOwner (0.00s)
+=== RUN   TestHostRefusal
+--- PASS: TestHostRefusal (0.00s)
+=== RUN   TestHostStorage
+--- PASS: TestHostStorage (0.00s)
+=== RUN   TestHostLateCancel
+--- PASS: TestHostLateCancel (0.00s)
+PASS
+ok  	io/async
+clang
+event during blocked call 17
+queued call cancelled
+worker released
+retained bytes 0 live blocks 0 double frees 0
+backend: c
+=== RUN   TestAsyncCommand
+--- PASS: TestAsyncCommand (0.00s)
+=== RUN   TestAsyncCapture
+--- PASS: TestAsyncCapture (0.00s)
+=== RUN   TestAsyncCommandErrors
+--- PASS: TestAsyncCommandErrors (0.00s)
+=== RUN   TestAsyncCancel
+--- PASS: TestAsyncCancel (0.00s)
+=== RUN   TestAsyncStartCancel
+--- PASS: TestAsyncStartCancel (0.00s)
+=== RUN   TestAsyncSignal
+--- PASS: TestAsyncSignal (0.00s)
+=== RUN   TestAsyncWaitDelay
+--- PASS: TestAsyncWaitDelay (0.00s)
+=== RUN   TestAsyncReusable
+--- PASS: TestAsyncReusable (0.00s)
+=== RUN   TestAsyncReusableStop
+--- PASS: TestAsyncReusableStop (0.00s)
+PASS
+ok  	os/exec
+backend: c
+=== RUN   TestProcessRaw
+--- PASS: TestProcessRaw (0.00s)
+PASS
+ok  	io/async
+backend: c
+=== RUN   TestEventDescriptors
+--- PASS: TestEventDescriptors (0.00s)
+=== RUN   TestEventSignal
+--- PASS: TestEventSignal (0.00s)
+=== RUN   TestEventChannels
+--- PASS: TestEventChannels (0.00s)
+=== RUN   TestEventRendezvous
+--- PASS: TestEventRendezvous (0.00s)
+=== RUN   TestEventClock
+--- PASS: TestEventClock (0.00s)
+=== RUN   TestEventThread
+--- PASS: TestEventThread (0.00s)
+=== RUN   TestEventBurst
+--- PASS: TestEventBurst (0.00s)
+PASS
+ok  	io/async
+backend: c
+=== RUN   TestHostLoader
+--- PASS: TestHostLoader (0.00s)
+=== RUN   TestHostOwner
+--- PASS: TestHostOwner (0.00s)
+=== RUN   TestHostRefusal
+--- PASS: TestHostRefusal (0.00s)
+=== RUN   TestHostStorage
+--- PASS: TestHostStorage (0.00s)
+=== RUN   TestHostLateCancel
+--- PASS: TestHostLateCancel (0.00s)
+PASS
+ok  	io/async
+exit code 0

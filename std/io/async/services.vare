@@ -1,0 +1,128 @@
+//vare:build !wasm32
+package async
+
+import (
+	"crypto/rand"
+	"crypto/x509"
+	"dynlib"
+	"mem"
+	"os/user"
+	"time"
+)
+
+// Random borrows dst exclusively through Check. It preserves rand.Read's
+// failure policy. Cancellation cannot undo bytes already written.
+func (p *Pool) Random(l *Loop, dst []byte) ID cant {
+	return try p.Submit(l, func() cant { rand.Read(dst) }, len(dst))
+}
+
+// CurrentUser fills an empty account snapshot at successful Check.
+// Release it with Free.
+func (p *Pool) CurrentUser(l *Loop, dst *user.User) ID cant InvalidUser {
+	if dst == nil {
+		fail InvalidUser("async: missing account destination")
+	}
+	return try p.service(l, serviceJob{account: dst})
+}
+
+// LoadLocation loads a process-lifetime zone. Borrow name through Check.
+func (p *Pool) LoadLocation(l *Loop, name string, dst **time.Location) ID cant InvalidZone {
+	if dst == nil {
+		fail InvalidZone("async: missing location destination")
+	}
+	return try p.service(l, serviceJob{zone: dst, name: name})
+}
+
+// SystemCertPool fills an empty trust store at successful Check.
+// Call Free after the last user of the certificates.
+func (p *Pool) SystemCertPool(l *Loop, dst *x509.CertPool) ID cant InvalidRoots {
+	if dst == nil {
+		fail InvalidRoots("async: missing trust store destination")
+	}
+	return try p.service(l, serviceJob{roots: dst})
+}
+
+// WithLibrary opens a library, calls use and closes the library on one
+// worker. Borrow path and callback data through Check. Do not retain
+// symbols or callbacks. Use Host.Submit for an existing thread's loader.
+func (p *Pool) WithLibrary(l *Loop, path string, use func(*dynlib.Library) cant) ID cant InvalidLibrary {
+	if use == nil {
+		fail InvalidLibrary("async: missing library callback")
+	}
+	return try p.service(l, serviceJob{name: path, use: use})
+}
+
+type serviceJob struct {
+	a       mem.Allocator
+	name    string
+	account *user.User
+	roots   *x509.CertPool
+	zone    **time.Location
+	use     func(*dynlib.Library) cant
+}
+
+func (p *Pool) service(l *Loop, s serviceJob) ID cant NoMemory {
+	j, ok := new(serviceJob, p.a)
+	if !ok {
+		fail NoMemory("async: no memory for system service")
+	}
+	*j = s
+	j.a = p.a
+	if s.use != nil {
+		j.use, ok = clone(s.use, p.a)
+		if !ok {
+			free(j, p.a)
+			fail NoMemory("async: no memory for library callback")
+		}
+	}
+	id, err := p.Submit(l, j.run, len(j.name), j)
+	if err != nil {
+		j.dispose()
+		fail err
+	}
+	return id
+}
+
+func (j *serviceJob) run() cant {
+	switch {
+	case j.account != nil:
+		*j.account = try user.Current()
+	case j.zone != nil:
+		*j.zone = try time.LoadLocation(j.name)
+	case j.roots != nil:
+		*j.roots = try x509.SystemCertPool()
+	default:
+		lib := try dynlib.Open(j.name)
+		err := j.use(&lib)
+		closed := lib.Close()
+		if err != nil {
+			free(closed)
+			fail err
+		}
+		fail closed
+	}
+}
+
+func (j *serviceJob) dispose() {
+	if j.use != nil {
+		free(j.use)
+	}
+	free(j, j.a)
+}
+
+// Release discards any result that did not transfer to the caller.
+func (j *serviceJob) Release(keep bool) {
+	if !keep {
+		if j.account != nil {
+			j.account.Free()
+		}
+		if j.roots != nil {
+			j.roots.Free()
+			*j.roots = x509.CertPool{}
+		}
+		if j.zone != nil {
+			*j.zone = nil
+		}
+	}
+	j.dispose()
+}

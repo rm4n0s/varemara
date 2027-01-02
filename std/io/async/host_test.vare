@@ -1,0 +1,222 @@
+//vare:build !wasm32
+package async
+
+import (
+	"crypto/x509"
+	"dynlib"
+	"mem"
+	"os/user"
+	"testing"
+	"thread"
+	"time"
+)
+
+// covers: VR-3575
+func TestHostOwner(t *testing.T) {
+	var queue Host
+	h := &queue
+	l := testLoop(t)
+	defer l.Free()
+	if err := h.Init(0, 0); err == nil || !err.HasRoute(Host.Init.InvalidHost) {
+		t.Fatal(err)
+	}
+	if err := h.Init(2, 1, l); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.Dispatch(0); err == nil || !err.HasRoute(Host.Dispatch.InvalidDispatch) {
+		t.Fatal(err)
+	}
+	wrong, err := thread.Start(func() cant {
+		if _, err := h.Dispatch(); err == nil || !err.HasRoute(Host.Dispatch.WrongThread) {
+			panic("foreign dispatch")
+		}
+		if err := h.Close(); err == nil || !err.HasRoute(Host.Close.WrongThread) {
+			panic("foreign close")
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := wrong.Join(); err != nil {
+		t.Fatal(err)
+	}
+	owner := thread.CurrentID()
+	var calls int
+	mark := &calls
+	id, err := h.Submit(l, func() cant {
+		if owner != thread.CurrentID() {
+			panic("wrong owner")
+		}
+		if err := h.Close(); err == nil || !err.HasRoute(Host.Close.BusyHost) {
+			panic("recursive close")
+		}
+		if _, err := h.Dispatch(); err == nil || !err.HasRoute(Host.Dispatch.InvalidDispatch) {
+			panic("recursive dispatch")
+		}
+		*mark = 1
+		l.Wake()
+	}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.Submit(l, nothing, 1); err == nil || !err.HasRoute(Pool.Submit.QueueFull) {
+		t.Fatal(err)
+	}
+	if n, err := h.Dispatch(); err != nil || n != 1 || calls != 1 {
+		t.Fatal("dispatch")
+	}
+	success(t, l, id)
+	id, err = h.Submit(l, func() cant { *mark = 2 })
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancelledEvent(t, l, id)
+	if n, err := h.Dispatch(); err != nil || n != 0 || calls != 1 {
+		t.Fatal("cancelled callback ran")
+	}
+	id, err = h.Submit(l, func() cant { *mark = 3 })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Close(); err != nil {
+		t.Fatal(err)
+	}
+	c := one(t, l, id)
+	if err := c.Check(); err == nil || calls != 1 {
+		t.Fatal("shutdown ran callback")
+	}
+	if _, err := h.Submit(l, nothing); err == nil || !err.HasRoute(Pool.Submit.Closed) {
+		t.Fatal(err)
+	}
+}
+
+// covers: VR-3575
+func TestHostRefusal(t *testing.T) {
+	l := testLoop(t)
+	defer l.Free()
+	p := workers(t)
+	defer p.Free()
+	if _, err := p.CurrentUser(l, nil); err == nil || !err.HasRoute(Pool.CurrentUser.InvalidUser) {
+		t.Fatal(err)
+	}
+	if _, err := p.LoadLocation(l, "", nil); err == nil || !err.HasRoute(Pool.LoadLocation.InvalidZone) {
+		t.Fatal(err)
+	}
+	if _, err := p.SystemCertPool(l, nil); err == nil || !err.HasRoute(Pool.SystemCertPool.InvalidRoots) {
+		t.Fatal(err)
+	}
+	if _, err := p.WithLibrary(l, "", nil); err == nil || !err.HasRoute(Pool.WithLibrary.InvalidLibrary) {
+		t.Fatal(err)
+	}
+	a := p.a
+	bad := mem.NewFailing(0, a)
+	p.a = &bad
+	var loc *time.Location
+	_, err := p.LoadLocation(l, "UTC", &loc)
+	p.a = a
+	if err == nil || !err.HasRoute(Pool.LoadLocation->Pool.service.NoMemory) {
+		t.Fatal(err)
+	}
+	id, err := p.LoadLocation(l, "..", &loc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := one(t, l, id)
+	if err := c.Check(); err == nil || !err.HasRoute(time.LoadLocation.InvalidName) || loc != nil {
+		t.Fatal(err)
+	}
+	id, err = p.LoadLocation(l, "UTC", &loc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	success(t, l, id)
+	if loc != time.UTC {
+		t.Fatal("zone")
+	}
+	var b [4]byte
+	id, err = p.Random(l, b[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	success(t, l, id)
+}
+
+// covers: VR-3575
+func TestHostStorage(t *testing.T) {
+	p, err := NewPool(PoolConfig{Workers: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Free()
+	l := testLoop(t)
+	defer l.Free()
+	var account user.User
+	id, err := p.CurrentUser(l, &account)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := one(t, l, id)
+	err = c.Check()
+	if syncUser, e := user.Current(); e == nil {
+		if err != nil || account.Uid != syncUser.Uid {
+			t.Fatal("account")
+		}
+		syncUser.Free()
+	} else if err == nil || err.Tag != e.Tag {
+		t.Fatal("account failure")
+	}
+	account.Free()
+	var certs x509.CertPool
+	id, err = p.SystemCertPool(l, &certs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c = one(t, l, id)
+	if err := c.Check(); err != nil && !err.HasRoute(x509.SystemCertPool.Unavailable) {
+		t.Fatal(err)
+	}
+	certs.Free()
+	id, err = p.WithLibrary(l, "relative", func(lib *dynlib.Library) cant {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c = one(t, l, id)
+	if err := c.Check(); err == nil {
+		t.Fatal("relative library path")
+	}
+}
+
+// covers: VR-3575
+func TestHostLateCancel(t *testing.T) {
+	var h Host
+	if err := h.Init(1, 1); err != nil {
+		t.Fatal(err)
+	}
+	l := testLoop(t)
+	var effects int
+	mark := &effects
+	id, err := h.Submit(l, func() cant { *mark = 7 })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.Dispatch(); err != nil {
+		t.Fatal(err)
+	}
+	cancelledEvent(t, l, id)
+	if effects != 7 {
+		t.Fatal("lost side effect")
+	}
+	if _, err := h.Submit(l, func() cant { *mark = 8 }); err != nil {
+		t.Fatal(err)
+	}
+	l.Free()
+	if _, err := h.Dispatch(); err != nil {
+		t.Fatal(err)
+	}
+	if effects != 7 || h.pool.active != 0 {
+		t.Fatal("loop retained host callback")
+	}
+	if err := h.Close(); err != nil {
+		t.Fatal(err)
+	}
+}

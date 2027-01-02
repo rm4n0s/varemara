@@ -104,6 +104,11 @@ func (c *Cmd) Start() cant AlreadyStarted, NoCommand, InvalidEnv {
 		c.watch = w
 	}
 
+	if c.pumps != nil {
+		c.pumps.launch(c)
+		ready = true
+		return
+	}
 	for _, p := range c.copies {
 		// The blocks of the thread come from the heap: Wait gives them back
 		// while other threads of the Cmd may still write.

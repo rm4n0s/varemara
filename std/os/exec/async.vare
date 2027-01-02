@@ -2,7 +2,9 @@ package exec
 
 import (
 	"cancel"
+	"io"
 	"io/async"
+	"unsafe"
 	"mem"
 )
 
@@ -16,9 +18,10 @@ type Capture struct {
 }
 
 type captureWriter struct {
-	buf  []byte
-	n    int
-	full bool
+	buf    []byte
+	n      int
+	full   bool
+	direct bool
 }
 
 func (w *captureWriter) Write(b []byte) int {
@@ -125,6 +128,9 @@ func (j *commandJob) run() cant OutputLimit {
 		return
 	}
 	j.out.buf, j.err.buf = j.output.Stdout, j.output.Stderr
+	if disjoint(j.out.buf, j.err.buf) {
+		j.out.direct, j.err.direct = true, true
+	}
 	c.Stdout, c.Stderr = &j.out, &j.err
 	defer func() { c.Stdout, c.Stderr = nil, nil }()
 	try c.Run()
@@ -157,6 +163,7 @@ func (j *commandJob) Release(keep bool) {
 	if out := j.output; out != nil {
 		out.Out, out.Err, out.Truncated = j.out.n, j.err.n, j.out.full || j.err.full
 	}
+	c.releasePumps()
 	c.asyncBusy = false
 	if !c.NeedsWait() {
 		c.asyncLife.Free()
@@ -173,4 +180,37 @@ func CommandAsync(l *async.Loop, p *async.Pool, dst *Cmd, name string, args []st
 		fail InvalidDestination("exec: expected an empty command")
 	}
 	return try p.Submit(l, func() cant { *dst = CommandIn(a, name, args...) }, len(name))
+}
+
+// A caller may supply overlapping slices. Keep the serialized writer
+// path in that case. Separate buffers can receive pipe reads directly.
+func disjoint(a, b []byte) bool {
+	if len(a) == 0 || len(b) == 0 {
+		return true
+	}
+	x, y := uintptr(unsafe.Pointer(&a[0])), uintptr(unsafe.Pointer(&b[0]))
+	return x+uintptr(len(a)) <= y || y+uintptr(len(b)) <= x
+}
+
+func (w *captureWriter) drain(src io.Reader) cant {
+	var overflow [8192]byte
+	for {
+		buf := w.buf[w.n:]
+		extra := len(buf) == 0
+		if extra {
+			buf = overflow[:]
+		}
+		n, err := src.Read(buf)
+		if err != nil {
+			if err.Tag == io.Reader.Read.EOF {
+				return
+			}
+			fail err
+		}
+		if extra {
+			w.full = true
+		} else {
+			w.n += n
+		}
+	}
 }

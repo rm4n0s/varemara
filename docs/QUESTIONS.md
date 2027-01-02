@@ -9722,3 +9722,15 @@ private cancellation descriptor. A thread watch leaves Join to the caller.
 
 **If changed** Revisit the ready buffer, late cancellation, thread handoff
 and grouped descriptor checks in TestEvent.
+
+## 2579. Who dispatches work that needs a specific OS thread? (2027-01-02, step 84.3)
+
+**Chosen meanwhile** Bind a bounded Host to an existing thread. A producer
+can wake the host, while only its owner dispatches callbacks. Never enter
+foreign code holding queue locks. Closing cancels queued work. Effects of
+a callback that already ran remain visible. Use separate worker capacity
+for other services. An optional set of four reusable command threads keeps
+the watcher independent of all three streams even under saturation.
+
+**If changed** Revisit owner reentry, queued and late cancellation, the
+held worker proof and exit with outstanding pipe data.

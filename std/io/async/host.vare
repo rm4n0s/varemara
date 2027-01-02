@@ -1,0 +1,100 @@
+//vare:build !wasm32
+package async
+
+import (
+	"mem"
+	"thread"
+)
+
+// Host is a bounded queue owned by one existing OS thread. Keep it
+// stationary and its thread alive from Init until Close. Only that
+// thread calls Dispatch and Close. Submit from any loop owner.
+type Host struct {
+	pool   Pool
+	owner  thread.ID
+	target thread.CompletionWake
+	busy   bool
+}
+
+// Init binds a fresh queue to this thread. A non-nil target schedules
+// dispatch on the host. Its Wake must be thread safe and nonblocking.
+// Use a thread-safe allocator. The owner supplies all storage for Host.
+func (h *Host) Init(capacity, maxBytes int, target thread.CompletionWake = nil, a mem.Allocator = context.allocator) cant InvalidHost {
+	if capacity <= 0 || capacity > 1<<20 || maxBytes < 0 || h.pool.a != nil {
+		fail InvalidHost("async: invalid or already initialized host")
+	}
+	if maxBytes == 0 {
+		maxBytes = MaxRetained
+	}
+	p := &h.pool
+	p.a, p.cfg = a, PoolConfig{Workers: 1, Queue: capacity - 1, MaxBytes: maxBytes}
+	p.ready.L, p.retired.L = &p.mu, &p.mu
+	h.owner, h.target = thread.CurrentID(), target
+}
+
+// Submit queues f on the designated thread with the submitter's context.
+// Keep all referenced storage alive until Check. Count borrowed bytes in
+// retained. Clean up thread-bound resources inside f, even on cancellation.
+func (h *Host) Submit(l *Loop, f func() cant, retained int = 0) ID cant {
+	id := try h.pool.Submit(l, f, retained)
+	if h.target != nil {
+		h.target.Wake()
+	}
+	return id
+}
+
+// Dispatch invokes up to limit callbacks and returns the number retired.
+// Host callbacks can submit work. Recursive dispatch would reorder it.
+func (h *Host) Dispatch(limit int = 1) int cant WrongThread, InvalidDispatch {
+	if thread.CurrentID() != h.owner {
+		fail WrongThread("async: dispatch on a foreign thread")
+	}
+	if limit <= 0 || h.busy {
+		fail InvalidDispatch("async: invalid or recursive dispatch")
+	}
+	h.busy = true
+	defer func() { h.busy = false }()
+	n := 0
+	for n < limit && h.runOne(false) {
+		n++
+	}
+	return n
+}
+
+func (h *Host) runOne(stop bool) bool {
+	p := &h.pool
+	p.mu.Lock()
+	j := p.head
+	if j == nil {
+		p.mu.Unlock()
+		return false
+	}
+	j.unlink()
+	j.started = true
+	p.mu.Unlock()
+	if stop {
+		j.source.Cancel()
+	}
+	j.run()
+	p.mu.Lock()
+	j.done = true
+	j.l.Wake()
+	p.retired.Broadcast()
+	p.mu.Unlock()
+	return true
+}
+
+// Close rejects new submissions and cancels queued calls without running
+// their callbacks. Stop submitters first. Keep Host alive through Check
+// or loop teardown for every accepted submission.
+func (h *Host) Close() cant WrongThread, BusyHost {
+	if thread.CurrentID() != h.owner {
+		fail WrongThread("async: close on a foreign thread")
+	}
+	if h.busy {
+		fail BusyHost("async: close during dispatch")
+	}
+	h.pool.Close()
+	for h.runOne(true) {
+	}
+}

@@ -124,3 +124,11 @@ operation at a time. Capture holds borrowed fixed-size output buffers.
 A successful exit with excess output reports OutputLimit after draining.
 Exit and wait failures take precedence. Check NeedsWait after cancellation.
 A queued wait can be cancelled before it starts. Free after the last Check.
+
+### Reusable async pumps
+
+NewAsyncPumps provides four reusable threads for one Output at a time.
+The submitter retains the command, capture and pumps until Check.
+Wait joins stream tasks and preserves stream error order and WaitDelay.
+Disjoint buffers receive bytes directly. Overlapping destinations keep
+the locked writer. The overflow path still drains both streams.

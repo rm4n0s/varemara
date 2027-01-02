@@ -340,3 +340,11 @@ Channel, OnCancel and ThreadDone share the loop's cancellation and
 completion slots. PollDescriptors uses Linux syscall.Poll with a private
 wake descriptor for the whole group. TestEvent covers registration,
 rendezvous, reset, delivery, removal, slot reuse and network progress.
+
+### Host services
+
+Host reuses the bounded submission queue on an existing OS thread.
+Pool provides CurrentUser, SystemCertPool, LoadLocation, Random and
+WithLibrary. Each calls the existing platform implementation. The host
+tests cover wrong-thread dispatch, callback reentry, teardown, side
+effects, errors, account identity and release after a failed symbol user.

@@ -26,7 +26,7 @@ Keep the input, callback captures and result alive until the call finishes.
 | Process, `os/exec.Cmd`, child streams and exit | Pool.StartProcess, Child, SignalProcess and async Cmd methods | TestAsyncCapture, TestProcessRaw |
 | Sleep, timers, tickers, cancellation, signals, channels, thread joins and native events | Loop.After, OnCancel, Channel, ThreadDone and Linux Pool.PollDescriptors | TestTimerRaces and TestEvent* |
 | `sync` locks, Once, conditions, wait groups and pool waits | Contention or application function. Keep lock ownership on one thread | 77.4 saturated workers, 84.3 affinity |
-| System user, time zones, environment discovery, trust stores, entropy, syscall, dynlib and FFI | File, platform service or foreign code | 84.3 blocked provider |
+| System user, time zones, environment discovery, trust stores, entropy, syscall, dynlib and FFI | Pool.CurrentUser, LoadLocation, SystemCertPool, Random, WithLibrary, Submit or Host.Submit | TestHost and 84.3-host-waits |
 | SQL DB, Conn, Stmt, Tx, Rows, Scanner and driver methods | Connection pool wait, serialized driver access and callbacks | 85.1 admission, 85.2 row lifetime, 85.3 drain |
 | `bufio`, formatters, codecs, archives, compression, images, multipart, textproto, templates, logging, profiling, destiny dumps and package tools | Transitive Reader, Writer, filesystem, hooks and flush | 86.1 slow decoder and failed flush |
 | Browser values and callbacks, GUI event sources | Host-owned events and thread-affine calls | 86.2 disposal with pending events |
@@ -284,3 +284,25 @@ its result or Detach it. Loop.OnCancel reports cancellation or deadline
 expiry through Check. These registrations use the owner's wake signal.
 On Linux, Pool.PollDescriptors borrows one worker per group and a private
 wake descriptor until physical completion. Group related sources together.
+
+### Host services (84.3)
+
+Use Pool.CurrentUser and Pool.SystemCertPool with empty destinations.
+Free successful snapshots. Borrow the time zone name, library path,
+random buffer and callback data through Check. LoadLocation returns a
+process-lifetime location. WithLibrary closes after the callback returns.
+For discovery such as os.Hostname or a synchronous syscall, put the entire
+borrow, call and cleanup inside Pool.Submit. A blocked worker retires only
+after the call returns. Cancellation cannot reverse a completed effect.
+
+Bind a Host on the required OS thread with Init. Supply its nonblocking
+wake target and drive Dispatch from that thread. It runs up to the caller's
+limit outside queue locks. Keep lock acquisition, use and release inside
+the same callback. Keep potentially blocking calls off the network owner.
+Stop submitters, Close the Host on its thread and collect every accepted
+result before releasing it. The loop may withdraw queued work directly.
+
+For repeated subprocesses, exec.NewAsyncPumps reserves four threads.
+Use its Output method for one command at a time and Free after the last
+Check. A separate worker waits for exit. Disjoint buffers accept pipe
+reads directly. Overlapping buffers share the serialized copy path.

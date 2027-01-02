@@ -1,0 +1,52 @@
+//vare:build !android
+package async
+
+import (
+	"dynlib"
+	"mem"
+	"testing"
+)
+
+// covers: VR-3575
+func TestHostLoader(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	if !tr.Guard() {
+		t.Fatal("guard")
+	}
+	a := tr.Allocator()
+	p, err := NewPool(PoolConfig{Workers: 1}, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := testLoop(t)
+	var ran bool
+	called := &ran
+	for _, path := range []string{"/lib64/libc.so.6", "/lib/x86_64-linux-gnu/libc.so.6", "/lib/aarch64-linux-gnu/libc.so.6", "/lib/riscv64-linux-gnu/libc.so.6", "/usr/lib/libc.so.6", "/lib/libc.so.6", "/lib/libc.so"} {
+		id, err := p.WithLibrary(l, path, func(lib *dynlib.Library) cant {
+			_ = try lib.Lookup("getpid")
+			*called = true
+			l.Wake()
+			try failedAttempt()
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := one(t, l, id)
+		err = c.Check()
+		if ran {
+			if err == nil || !err.HasRoute(failedAttempt.Refused) {
+				t.Fatal(err)
+			}
+			break
+		}
+		if err == nil || !err.HasRoute(dynlib.Open.OpenFailed) {
+			t.Fatal(err)
+		}
+	}
+	l.Free()
+	p.Free()
+	if !ran || tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Fatal("loader callback or release")
+	}
+}

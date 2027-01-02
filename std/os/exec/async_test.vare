@@ -291,3 +291,91 @@ func TestAsyncWaitDelay(t *testing.T) {
 		t.Fatal("pipe outlived exited process")
 	}
 }
+
+// covers: VR-3573 VR-3575
+func TestAsyncReusable(t *testing.T) {
+	if noShell() || emulated() {
+		return
+	}
+	pumps, err := NewAsyncPumps()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pumps.Free()
+	l, p := processLoop(t)
+	defer p.Free()
+	defer l.Free()
+	var out, diagnostic [5]byte
+	capture := Capture{Stdout: out[:], Stderr: diagnostic[:]}
+	for i := 0; i < 8; i++ {
+		cmd := helper("read -r line; printf %s \"$line\"; printf world >&2")
+		defer cmd.Free()
+		reader := strings.NewReader("hello\n")
+		cmd.Stdin = &reader
+		if _, err := pumps.Output(l, p, &cmd, nil); err == nil {
+			t.Fatal("accepted nil capture")
+		}
+		id, err := pumps.Output(l, p, &cmd, &capture)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var other Cmd
+		if _, err := pumps.Output(l, p, &other, &capture); err == nil || !err.HasRoute(AsyncPumps.Output.BusyPumps) {
+			t.Fatal(err)
+		}
+		if commandOK(t, l, id, nil) != 10 || strings.FromBytes(out[:], context.temp) != "hello" || strings.FromBytes(diagnostic[:], context.temp) != "world" {
+			t.Fatal("reused output")
+		}
+	}
+}
+
+// covers: VR-3573 VR-3575
+func TestAsyncReusableStop(t *testing.T) {
+	if noShell() || emulated() {
+		return
+	}
+	pumps, err := NewAsyncPumps()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pumps.Free()
+	l, p := processLoop(t)
+	defer p.Free()
+	defer l.Free()
+	var data [6]byte
+	both := Capture{Stdout: data[:4], Stderr: data[2:]}
+	if disjoint(both.Stdout, both.Stderr) {
+		t.Fatal("overlap")
+	}
+	cmd := helper("printf 123; printf abc >&2")
+	defer cmd.Free()
+	id, err := pumps.Output(l, p, &cmd, &both)
+	if commandOK(t, l, id, err) != 6 {
+		t.Fatal("shared storage")
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = w.Close(); _ = r.Close() }()
+	late := helper(strings.Concat(context.temp, hanging, "exit 0"))
+	defer late.Free()
+	late.ExtraFiles = []*os.File{&r}
+	late.WaitDelay = time.Millisecond
+	var out Capture
+	id, err = pumps.Output(l, p, &late, &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := processResult(t, l, id)
+	if err := c.Check(); err == nil || err.Tag != Cmd.Wait.WaitDelayExpired {
+		t.Fatal("late child pipe")
+	}
+	again := helper("printf 123")
+	defer again.Free()
+	out.Stdout = data[:]
+	id, err = pumps.Output(l, p, &again, &out)
+	if commandOK(t, l, id, err) != 3 || view(data[:3]) != "123" {
+		t.Fatal("reuse after stop")
+	}
+}

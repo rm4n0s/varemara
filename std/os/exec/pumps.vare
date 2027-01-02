@@ -1,0 +1,76 @@
+package exec
+
+import (
+	"io/async"
+	"mem"
+	"sync"
+	"sync/atomic"
+	"thread"
+)
+
+// AsyncPumps reuses four threads for one command at a time. There is
+// independent capacity for all three streams and the cancellation watcher.
+// Keep it stationary until Free. Stop submitters before freeing it.
+type AsyncPumps struct {
+	pool    *thread.Pool
+	busy    uint32
+	watcher sync.WaitGroup
+	watched error
+	copied  [3]error
+}
+
+// NewAsyncPumps starts a reusable set of pumps. Free after the last Check.
+func NewAsyncPumps() AsyncPumps cant {
+	p := try thread.NewPool(4, mem.Heap())
+	return AsyncPumps{pool: p}
+}
+
+// Free joins the pumps. No command may be pending.
+func (p *AsyncPumps) Free() {
+	if atomic.LoadUint32(&p.busy) != 0 {
+		panic("exec: pumps still in use")
+	}
+	if p.pool != nil {
+		_ = p.pool.Close()
+		p.pool = nil
+	}
+}
+
+// Output runs Cmd.OutputAsync with reusable pumps. Borrow c, out and p
+// through Check. A second submission before Check fails immediately.
+func (p *AsyncPumps) Output(l *async.Loop, workers *async.Pool, c *Cmd, out *Capture) async.ID cant BusyPumps {
+	if c == nil || c.asyncBusy || p.pool == nil || !atomic.CompareAndSwapUint32(&p.busy, 0, 1) {
+		fail BusyPumps("exec: unavailable pumps or command")
+	}
+	c.pumps = p
+	id, err := c.OutputAsync(l, workers, out)
+	if err != nil {
+		c.releasePumps()
+		fail err
+	}
+	return id
+}
+
+func (c *Cmd) releasePumps() {
+	if p := c.pumps; p != nil {
+		c.pumps = nil
+		atomic.StoreUint32(&p.busy, 0)
+	}
+}
+
+func (p *AsyncPumps) launch(c *Cmd) {
+	for i, job := range c.copies {
+		job.limited = c.WaitDelay != 0
+		p.pool.Go(func() cant {
+			context.cancel = nil
+			p.copied[i] = job.run()
+		})
+	}
+	if w := c.watch; w != nil {
+		p.watcher.Add(1)
+		p.pool.Go(func() cant {
+			p.watched = w.run()
+			p.watcher.Done()
+		})
+	}
+}

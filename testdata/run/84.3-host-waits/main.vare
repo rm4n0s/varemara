@@ -1,0 +1,64 @@
+// covers: VR-3573 VR-3574 VR-3575
+package main
+
+import (
+	"fmt"
+	"io/async"
+	"mem"
+	"sync"
+)
+
+func wait(l *async.Loop, id async.ID) async.Completion cant {
+	var result [1]async.Completion
+	for {
+		if try l.Wait(result[:]) == 1 {
+			if result[0].ID != id {
+				panic("unexpected result")
+			}
+			return result[0]
+		}
+	}
+}
+
+func check(a mem.Allocator) cant {
+	p := try async.NewPool(async.PoolConfig{Workers: 1, Queue: 1}, a)
+	defer p.Free()
+	l := try async.New(async.Config{MaxConnections: 1, MaxOperations: 4}, a)
+	defer l.Free()
+	entered := sync.NewChan[int](1, a)
+	defer entered.Free()
+	release := sync.NewChan[int](1, a)
+	defer release.Free()
+	stalled := try p.Submit(l, func() cant {
+		entered.Send(17)
+		_, _ = release.Recv()
+	})
+	var value int
+	event := try l.Channel(entered.RecvCase(&value))
+	c := try wait(l, event)
+	try c.Check()
+	fmt.Println("event during blocked call", value)
+	queued := try p.Submit(l, func() cant { panic("ran cancelled call") })
+	l.Cancel(queued)
+	c = try wait(l, queued)
+	if err := c.Check(); err == nil {
+		panic("missing cancellation")
+	}
+	fmt.Println("queued call cancelled")
+	release.Send(1)
+	c = try wait(l, stalled)
+	try c.Check()
+	fmt.Println("worker released")
+}
+
+func main() {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	if !tr.Guard() {
+		panic("guard")
+	}
+	if err := check(tr.Allocator()); err != nil {
+		panic(err.Message)
+	}
+	fmt.Println("retained bytes", tr.Bytes(), "live blocks", tr.Live(), "double frees", tr.DoubleFrees())
+}

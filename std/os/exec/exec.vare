@@ -306,6 +306,7 @@ type Cmd struct {
 	watch     *watcher   // what waits for the token of Start, nil for none
 	asyncLife *cancel.Source
 	asyncBusy bool
+	pumps     *AsyncPumps
 
 	started bool // Start was called
 	running bool // the process was started
@@ -540,7 +541,12 @@ func (p *copying) run() cant {
 			src = &end
 		}
 	}
-	_, err := io.Copy(dst, src)
+	var err error
+	if capture, ok := p.dst.(*captureWriter); ok && capture.direct {
+		err = capture.drain(src)
+	} else {
+		_, err = io.Copy(dst, src)
+	}
 	// For Stdout and Stderr in case Copy stopped due to a write error.
 	closed := p.end.Close()
 	if p.in {
@@ -825,11 +831,16 @@ func (c *Cmd) Wait() cant NotStarted, AlreadyWaited, Exit, WaitDelayExpired {
 
 	var watched error
 	w := c.watch
-	if w != nil && w.thread != nil { // no thread after a Start that failed
+	if w != nil && (w.thread != nil || c.pumps != nil) { // no thread after a Start that failed
 		atomic.StoreUint32(&w.ended, 1)
 		runtime.Wake(&w.ended)
 		w.source.Cancel()
-		watched = w.thread.Join()
+		if pumps := c.pumps; pumps != nil {
+			pumps.watcher.Wait()
+			watched, pumps.watched = pumps.watched, nil
+		} else {
+			watched = w.thread.Join()
+		}
 		if w.fired {
 			since = w.since
 		}
@@ -839,7 +850,7 @@ func (c *Cmd) Wait() cant NotStarted, AlreadyWaited, Exit, WaitDelayExpired {
 	if c.WaitDelay != 0 {
 		end := since + int64(c.WaitDelay)
 		for _, p := range c.copies {
-			if p.thread != nil && !waitWord(&p.finished, end) {
+			if (p.thread != nil || c.pumps != nil) && !waitWord(&p.finished, end) {
 				late = true
 				atomic.StoreUint32(&p.stop, 1)
 			}
@@ -852,6 +863,11 @@ func (c *Cmd) Wait() cant NotStarted, AlreadyWaited, Exit, WaitDelayExpired {
 	// All are joined before an error of one is given back: it may be memory
 	// of an allocator that the others still write with.
 	var errs [3]error
+	if pumps := c.pumps; pumps != nil {
+		_ = pumps.pool.Wait()
+		errs = pumps.copied
+		pumps.copied = [3]error{}
+	}
 	for i, p := range c.copies {
 		if p.thread != nil {
 			errs[i] = p.thread.Join()

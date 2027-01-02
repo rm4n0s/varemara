@@ -9446,3 +9446,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Tests:** Seven TestEvent cases cover stop and reuse, FIFO, late cancellation, close, failed admission, thread ownership, signal restoration and TCP progress. The platform row for thread.CurrentID previously shadowed the thread package in portcheck. Naming the function there fixed discovery.
 - **Checks:** All 17 quick checks passed without omissions. Native sync, thread and io/async packages, GCC thread sanitizer on TestEvent, reqtrace and all three portchecks passed on Linux amd64. Other hosts untested.
 - **Proof:** Step 84.3 combines process, event and host results. Full qualification deferred through the v0.30 alpha.
+
+## 84.3 Dispatch host calls and reuse command pumps
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-84.3-host-services
+- **Summary:** Add bounded host callbacks on an existing OS thread, platform service jobs and optional reusable command pumps. Read disjoint captures directly. Prepare 0.29.0-alpha.20270102060014.
+- **Main files:** std/io/async/{host,services}.vare, std/os/exec, testdata/run/84.3-host-waits, guides and release metadata.
+- **Tests:** TestHost covers reentry, thread identity, rejected operations, cancellation ordering, loader cleanup and unclaimed calls. TestAsync covers independent reusable streams, overlap and late exits. The trial copy beat Rust, while command throughput improved with reusable pumps and still trailed Rust. Repeat the comparison against the committed tip in the comparison repository.
+- **Checks:** All 20 quick checks passed without omissions. GCC thread sanitizer passed TestAsync and TestHost. Both portchecks, reqtrace and version checks passed on Linux amd64. Other hosts untested.
+- **Proof:** Read docs/implemented-proofs/84.3-host-waits.txt. Native, GCC and Clang passed 22 tests each and delivered the event during a stalled job with no tracked blocks left. Full qualification deferred through the v0.30 alpha.
