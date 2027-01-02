@@ -9734,3 +9734,14 @@ the watcher independent of all three streams even under saturation.
 
 **If changed** Revisit owner reentry, queued and late cancellation, the
 held worker proof and exit with outstanding pipe data.
+
+## 2580. Where should SQL admission and driver completion run? (2027-01-02, step 85.1)
+
+**Chosen meanwhile** Preserve DB.conn as the only connection admission queue.
+Bound calls before it with a dedicated application pool. Permit nonblocking
+driver initiation and collect the request on its worker while retaining the
+connection lock and converted arguments. Hold explicit statement references
+until Check and transfer a query's cancellation source to its Rows.
+
+**If changed** Revisit the blocked connector, saturated queue, executed write,
+closed statement and query teardown tests.

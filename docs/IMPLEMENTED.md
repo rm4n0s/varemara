@@ -9456,3 +9456,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Tests:** TestHost covers reentry, thread identity, rejected operations, cancellation ordering, loader cleanup and unclaimed calls. TestAsync covers independent reusable streams, overlap and late exits. The trial copy beat Rust, while command throughput improved with reusable pumps and still trailed Rust. Repeat the comparison against the committed tip in the comparison repository.
 - **Checks:** All 20 quick checks passed without omissions. GCC thread sanitizer passed TestAsync and TestHost. Both portchecks, reqtrace and version checks passed on Linux amd64. Other hosts untested.
 - **Proof:** Read docs/implemented-proofs/84.3-host-waits.txt. Native, GCC and Clang passed 22 tests each and delivered the event during a stalled job with no tracked blocks left. Full qualification deferred through the v0.30 alpha.
+
+## 85.1 Submit SQL calls on bounded workers
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-85.1-async-sql
+- **Summary:** Submit connection acquisition, ping, prepare, execution and queries through a bounded pool. Keep the SQL queue and optional nonblocking driver initiation.
+- **Main files:** std/database/sql/{async,sql,ctxutil}.vare, driver/async.vare, tests and port guides.
+- **Tests:** Native SQL suite and five TestAsync cases covering both paths, TCP during stalled admission, cancellation inside a driver and at a full pool, preparation and conversion failure, closed and released statements.
+- **Checks:** All 15 quick checks passed without omissions. GCC thread sanitizer passed the five focused cases. Both portchecks and reqtrace passed on Linux amd64. Other hosts untested.
+- **Proof:** Step 85.3 combines driver and lifetime checks. Full qualification deferred through the v0.30 alpha.

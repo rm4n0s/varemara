@@ -1,0 +1,334 @@
+//vare:build !wasm32
+package sql
+
+import (
+	"cancel"
+	"database/sql/driver"
+	"io/async"
+	"mem"
+	"net"
+	"sync"
+	"testing"
+	"time"
+)
+
+func sqlLoop(t *testing.T, workers int = 1, queue int = 1) (*async.Loop, *async.Pool) {
+	p, err := async.NewPool(async.PoolConfig{Workers: workers, Queue: queue})
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := async.New(async.Config{MaxConnections: 2, MaxOperations: 8})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l, p
+}
+
+func sqlDone(t *testing.T, l *async.Loop, id async.ID) async.Completion {
+	var b [1]async.Completion
+	for {
+		n, err := l.Wait(b[:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n == 1 {
+			if b[0].ID != id {
+				t.Fatal("unexpected completion")
+			}
+			return b[0]
+		}
+	}
+}
+
+func sqlOK(t *testing.T, l *async.Loop, id async.ID, err error) {
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := sqlDone(t, l, id)
+	if err := c.Check(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func sqlCancel(t *testing.T, l *async.Loop, id async.ID) {
+	if !l.Cancel(id) {
+		t.Fatal("cancel refused")
+	}
+	c := sqlDone(t, l, id)
+	if err := c.Check(); err == nil || err.Tag.Name != "Cancelled" {
+		t.Fatal(err)
+	}
+}
+
+// covers: VR-3576
+func TestAsyncDatabase(t *testing.T) {
+	db := OpenDB(&fakeConnector{name: fakeDBName})
+	defer db.Free()
+	exec(t, db, "WIPE")
+	populate(t, db, "people")
+	l, p := sqlLoop(t)
+	defer p.Free()
+	defer l.Free()
+	id, err := db.PingAsync(l, p)
+	sqlOK(t, l, id, err)
+	var stmt *Stmt
+	id, err = db.PrepareAsync(l, p, &stmt, "INSERT|people|name=Eve,age=?")
+	sqlOK(t, l, id, err)
+	defer stmt.Free()
+	var result Result
+	args := []any{25}
+	id, err = stmt.ExecAsync(l, p, &result, args)
+	sqlOK(t, l, id, err)
+	if n, err := result.RowsAffected(); err != nil || n != 1 {
+		t.Fatal("insert")
+	}
+	bad := []any{"bad"}
+	id, err = stmt.ExecAsync(l, p, &result, bad)
+	if err != nil {
+		t.Fatal(err)
+	}
+	failure := sqlDone(t, l, id)
+	if err := failure.Check(); err == nil {
+		t.Fatal("accepted invalid age")
+	}
+	if err := stmt.Close(); err != nil {
+		t.Fatal(err)
+	}
+	id, err = stmt.ExecAsync(l, p, &result, args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	failure = sqlDone(t, l, id)
+	if err := failure.Check(); err == nil {
+		t.Fatal("closed statement")
+	}
+	var conn *Conn
+	id, err = db.ConnAsync(l, p, &conn)
+	sqlOK(t, l, id, err)
+	defer conn.Free()
+	id, err = conn.PingAsync(l, p)
+	sqlOK(t, l, id, err)
+	var selectStmt *Stmt
+	id, err = conn.PrepareAsync(l, p, &selectStmt, "SELECT|people|age|name=?")
+	sqlOK(t, l, id, err)
+	defer selectStmt.Free()
+	var rows *Rows
+	names := []any{"Eve"}
+	id, err = selectStmt.QueryAsync(l, p, &rows, names)
+	sqlOK(t, l, id, err)
+	defer rows.Free()
+	var age int
+	if !rows.Next() {
+		t.Fatal("no row")
+	}
+	if err := rows.Scan(&age); err != nil || age != 25 {
+		t.Fatal("scan")
+	}
+	if rows.Next() {
+		t.Fatal("extra row")
+	}
+}
+
+// An optional driver starts work separately from collecting it.
+type pendingWrite struct{ s *script }
+type pendingRead struct{ s *script }
+
+func (c *scriptConn) StartExec(query string, args []driver.NamedValue) driver.PendingExec cant {
+	c.s.hit = true
+	op := new(pendingWrite)
+	op.s = c.s
+	return op
+}
+func (c *scriptConn) StartQuery(query string, args []driver.NamedValue) driver.PendingQuery cant {
+	c.s.hit = true
+	op := new(pendingRead)
+	op.s = c.s
+	return op
+}
+func (op *pendingWrite) Finish() driver.Result cant {
+	s := op.s
+	free(op)
+	if s.at == "stall" {
+		s.src.Cancel()
+		try cancel.Sleep(time.Hour)
+	}
+	try s.call("exec")
+	return driver.RowsAffected(7)
+}
+func (op *pendingRead) Finish() driver.Rows cant {
+	s := op.s
+	free(op)
+	try s.call("query")
+	row := new(scriptRows)
+	row.s = s
+	return row
+}
+
+// covers: VR-3576
+func TestAsyncDriver(t *testing.T) {
+	s := script{fast: true}
+	db := OpenDB(&scriptConnector{s: &s})
+	defer db.Free()
+	l, p := sqlLoop(t)
+	defer p.Free()
+	defer l.Free()
+	var result Result
+	if _, err := db.Exec("normal"); err != nil || s.hit {
+		t.Fatal("sync path")
+	}
+	id, err := db.ExecAsync(l, p, &result, "optional")
+	sqlOK(t, l, id, err)
+	if n, err := result.RowsAffected(); err != nil || n != 7 || !s.hit {
+		t.Fatal("async driver")
+	}
+	s.hit = false
+	var rows *Rows
+	id, err = db.QueryAsync(l, p, &rows, "query")
+	sqlOK(t, l, id, err)
+	rows.Free()
+	if !s.hit {
+		t.Fatal("query adapter")
+	}
+	s.at, s.act = "prepare", brokenCall
+	var stmt *Stmt
+	id, err = db.PrepareAsync(l, p, &stmt, "bad")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := sqlDone(t, l, id)
+	if err := c.Check(); err == nil || !err.HasRoute(script.call.Broken) || stmt != nil {
+		t.Fatal(err)
+	}
+	started := cancel.New()
+	defer started.Free()
+	s.at, s.src = "stall", started
+	id, err = db.ExecAsync(l, p, &result, "stall")
+	if err != nil || !started.Token().Wait(time.Second*10) {
+		t.Fatal("never started")
+	}
+	sqlCancel(t, l, id)
+	if db.Stats().InUse != 0 {
+		t.Fatal("still in use")
+	}
+}
+
+func sqlNetwork(t *testing.T, l *async.Loop) {
+	h, err := l.Listen("tcp4", "127.0.0.1:0", async.ListenOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr, err := l.LocalAddr(h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer, err := net.Dial("tcp", addr.String(context.temp))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer peer.Free()
+	id, err := l.Accept(h)
+	sqlOK(t, l, id, err)
+}
+
+// covers: VR-3576
+func TestAsyncAdmission(t *testing.T) {
+	db := OpenDB(&fakeConnector{name: fakeDBName})
+	defer db.Free()
+	db.SetMaxOpenConns(1)
+	l, p := sqlLoop(t, 1, 0)
+	defer p.Free()
+	defer l.Free()
+	started, release := sync.NewChan[int](1), sync.NewChan[int](1)
+	defer started.Free()
+	defer release.Free()
+	fdriver.waitCh, fdriver.waitingCh = release, started
+	var conn *Conn
+	id, err := db.ConnAsync(l, p, &conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = started.Recv()
+	if _, err := db.PingAsync(l, p); err == nil || !err.HasRoute(async.Pool.Submit.QueueFull) {
+		t.Fatal(err)
+	}
+	sqlNetwork(t, l)
+	release.Send(1)
+	sqlOK(t, l, id, nil)
+	defer conn.Free()
+	id, err = db.PingAsync(l, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "waiting for connection", func() bool { return db.Stats().WaitCount == 1 })
+	sqlCancel(t, l, id)
+	if db.Stats().InUse != 1 {
+		t.Fatal("released another connection")
+	}
+}
+
+// covers: VR-3576
+func TestAsyncRefusal(t *testing.T) {
+	db := OpenDB(&scriptConnector{s: &script{}})
+	defer db.Free()
+	l, p := sqlLoop(t)
+	defer p.Free()
+	defer l.Free()
+	if _, err := db.ConnAsync(l, p, nil); err == nil || !err.HasRoute(DB.ConnAsync->DB.submit.InvalidSubmission) {
+		t.Fatal(err)
+	}
+	orig := db.alloc
+	for i := 0; i < 2; i++ {
+		var rows *Rows
+		bad := mem.NewFailing(i, orig)
+		db.alloc = &bad
+		_, err := db.QueryAsync(l, p, &rows, "")
+		db.alloc = orig
+		if err == nil || !err.HasRoute(DB.QueryAsync->DB.submit.NoMemory) {
+			t.Fatal(err)
+		}
+	}
+}
+
+// covers: VR-3576
+func TestAsyncStatementLoan(t *testing.T) {
+	db := OpenDB(&scriptConnector{s: &script{}})
+	defer db.Free()
+	l, p := sqlLoop(t)
+	defer p.Free()
+	defer l.Free()
+	stmt, err := db.Prepare("action")
+	if err != nil {
+		t.Fatal(err)
+	}
+	started, release := sync.NewChan[int](1), sync.NewChan[int](1)
+	defer started.Free()
+	defer release.Free()
+	first, err := p.Submit(l, func() cant { started.Send(1); _, _ = release.Recv() })
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = started.Recv()
+	var result Result
+	second, err := stmt.ExecAsync(l, p, &result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stmt.Free()
+	release.Send(1)
+	for i := 0; i < 2; i++ {
+		var out [1]async.Completion
+		for {
+			n, err := l.Wait(out[:])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n == 1 {
+				break
+			}
+		}
+		err := out[0].Check()
+		if out[0].ID == first && err != nil || out[0].ID == second && err == nil {
+			t.Fatal("closed statement executed")
+		}
+	}
+}

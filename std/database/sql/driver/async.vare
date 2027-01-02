@@ -1,0 +1,29 @@
+package driver
+
+// AsyncExecer optionally extends Execer for asynchronous calls. StartExec
+// initiates a request without waiting. Return Skip before dispatch to use
+// statement preparation. The connection and arguments remain borrowed
+// until Finish returns. Only return BadConn for an operation known not to
+// have taken effect.
+type AsyncExecer interface {
+	StartExec(query string, args []NamedValue) PendingExec cant
+}
+
+// PendingExec represents an in-flight execution. Finish runs once on a
+// bounded worker with the submission token. Honor cancellation, wait for
+// physical retirement and release request storage before returning.
+type PendingExec interface {
+	Finish() Result cant
+}
+
+// AsyncQueryer optionally extends Queryer. StartQuery has the lifetime
+// and cancellation rules of StartExec. Rows transfer at successful Finish.
+type AsyncQueryer interface {
+	StartQuery(query string, args []NamedValue) PendingQuery cant
+}
+
+// PendingQuery collects a nonblocking driver's query on a bounded worker.
+// Finish releases the request and all argument borrows even on failure.
+type PendingQuery interface {
+	Finish() Rows cant
+}

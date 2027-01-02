@@ -75,3 +75,12 @@ Nothing: there is no loop over bytes. Go has no assembly for the package.
 | `types_test.go` | 1 | 1: `TestValueConverters`, with more cases for the converters and without the decimal type | |
 
 Added: `TestTags` (each tag by its route), `TestResult`, `TestIsValue`, `TestValueClone`. The program `testdata/run/23.3-panic-value` reads a `Value` as another kind. The interfaces are tested by `database/sql`.
+
+### Optional nonblocking requests
+
+AsyncExecer and AsyncQueryer extend the corresponding connection interfaces
+for submissions. Initiate the request without waiting. The SQL worker calls
+Finish on PendingExec or PendingQuery exactly once with the connection locked,
+converted arguments live and the same cancellation token. Finish must retire
+physical work before returning. Use Skip only before issuing a command. Report
+BadConn only when retrying is safe. Existing drivers keep their current path.

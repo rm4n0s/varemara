@@ -306,3 +306,14 @@ For repeated subprocesses, exec.NewAsyncPumps reserves four threads.
 Use its Output method for one command at a time and Free after the last
 Check. A separate worker waits for exit. Disjoint buffers accept pipe
 reads directly. Overlapping buffers share the serialized copy path.
+
+### Database operations (85.1)
+
+Use a separate worker pool for database submissions. SetMaxOpenConns still
+bounds physical connections. A full worker queue refuses admission with
+QueueFull. An accepted operation can wait for a connection without delaying
+network readiness. Keep query arguments and output storage alive until Check.
+A cancelled call can have effects if the driver already executed the request.
+The optional driver interfaces start an operation without waiting and collect
+it on the same worker. This keeps argument conversion and connection locking
+identical across both paths.

@@ -38,18 +38,30 @@ func ctxDriverPrepare(dc *driverConn, query string) driver.Stmt cant {
 // vet:borrow dc
 // vet:borrow query
 // vet:borrow nvdargs
-func ctxDriverExec(dc *driverConn, execer driver.Execer, query string, nvdargs []driver.NamedValue) driver.Result cant {
+func ctxDriverExec(dc *driverConn, execer driver.Execer, query string, nvdargs []driver.NamedValue, submitted bool = false) driver.Result cant {
 	context.allocator = dc.db.alloc
 	try cancel.Check()
+	if submitted {
+		if d, ok := execer.(driver.AsyncExecer); ok {
+			call := try d.StartExec(query, nvdargs)
+			return try call.Finish()
+		}
+	}
 	return try execer.Exec(query, nvdargs)
 }
 
 // vet:borrow dc
 // vet:borrow query
 // vet:borrow nvdargs
-func ctxDriverQuery(dc *driverConn, queryer driver.Queryer, query string, nvdargs []driver.NamedValue) driver.Rows cant {
+func ctxDriverQuery(dc *driverConn, queryer driver.Queryer, query string, nvdargs []driver.NamedValue, submitted bool = false) driver.Rows cant {
 	context.allocator = dc.db.alloc
 	try cancel.Check()
+	if submitted {
+		if d, ok := queryer.(driver.AsyncQueryer); ok {
+			call := try d.StartQuery(query, nvdargs)
+			return try call.Finish()
+		}
+	}
 	return try queryer.Query(query, nvdargs)
 }
 

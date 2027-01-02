@@ -74,8 +74,8 @@ import "embed"
 //go:embed crypto/tls/alert.vare crypto/tls/async.vare crypto/tls/async_handshake.vare crypto/tls/auth.vare crypto/tls/cipher_suites.vare crypto/tls/common.vare crypto/tls/conn.vare crypto/tls/defaults.vare crypto/tls/handshake_client.vare crypto/tls/handshake_client_tls13.vare crypto/tls/handshake_messages.vare crypto/tls/handshake_server.vare crypto/tls/handshake_server_tls13.vare crypto/tls/key_agreement.vare crypto/tls/key_schedule.vare crypto/tls/prf.vare crypto/tls/tls.vare
 //go:embed crypto/x509/box.vare crypto/x509/cert_pool.vare crypto/x509/constraints.vare crypto/x509/oid.vare crypto/x509/parser.vare crypto/x509/pkcs1.vare crypto/x509/pkcs8.vare crypto/x509/root.vare crypto/x509/root_android.vare crypto/x509/root_darwin.vare crypto/x509/root_files.vare crypto/x509/root_platform.vare crypto/x509/root_windows.vare crypto/x509/sec1.vare crypto/x509/store_files.vare crypto/x509/verify.vare crypto/x509/x509.vare crypto/x509/x509_string.vare
 //go:embed crypto/x509/pkix/box.vare crypto/x509/pkix/pkix.vare
-//go:embed database/sql/closemu.vare database/sql/convert.vare database/sql/ctxutil.vare database/sql/sql.vare
-//go:embed database/sql/driver/driver.vare database/sql/driver/types.vare database/sql/driver/value.vare
+//go:embed database/sql/async.vare database/sql/closemu.vare database/sql/convert.vare database/sql/ctxutil.vare database/sql/sql.vare
+//go:embed database/sql/driver/async.vare database/sql/driver/driver.vare database/sql/driver/types.vare database/sql/driver/value.vare
 //go:embed database/sql/internal/sql.vare
 //go:embed destiny/ask.vare destiny/draw.vare destiny/dump.vare destiny/filter.vare destiny/grow.vare destiny/json.vare destiny/leaf.vare destiny/leafjson.vare destiny/load.vare destiny/loaded.vare destiny/path.vare destiny/rawvalue.vare destiny/read.vare destiny/tape.vare destiny/tree.vare
 //go:embed destiny/cmd/destiny/main.vare

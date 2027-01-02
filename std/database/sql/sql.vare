@@ -1755,8 +1755,8 @@ func (db *DB) Exec(query string, args ...any) Result cant {
 //
 // vet:borrow query
 // vet:borrow args
-func (db *DB) execDC(h held, query string, args []any) Result cant {
-	res, err := db.execOn(h.dc, query, args)
+func (db *DB) execDC(h held, query string, args []any, submitted bool = false) Result cant {
+	res, err := db.execOn(h.dc, query, args, submitted)
 	h.release(err)
 	fail err
 	return res
@@ -1765,9 +1765,9 @@ func (db *DB) execDC(h held, query string, args []any) Result cant {
 // vet:borrow dc
 // vet:borrow query
 // vet:borrow args
-func (db *DB) execOn(dc *driverConn, query string, args []any) Result cant {
+func (db *DB) execOn(dc *driverConn, query string, args []any, submitted bool = false) Result cant {
 	if execer, ok := dc.ci.(driver.Execer); ok {
-		res, err := dc.execFast(execer, query, args)
+		res, err := dc.execFast(execer, query, args, submitted)
 		if err == nil {
 			return res
 		}
@@ -1790,7 +1790,7 @@ const scratchSize = 1024
 
 // vet:borrow query
 // vet:borrow args
-func (dc *driverConn) execFast(execer driver.Execer, query string, args []any) Result cant {
+func (dc *driverConn) execFast(execer driver.Execer, query string, args []any, submitted bool = false) Result cant {
 	var stack [scratchSize]byte
 	first := mem.NewStackFallback(stack[:], dc.db.alloc)
 	scratch := mem.NewArena(scratchSize/2, first.Allocator())
@@ -1799,12 +1799,12 @@ func (dc *driverConn) execFast(execer driver.Execer, query string, args []any) R
 	dc.mu.Lock()
 	defer dc.mu.Unlock()
 	nvdargs := try driverArgsConnLocked(dc.ci, nil, args, scratch.Allocator())
-	return try ctxDriverExec(dc, execer, query, nvdargs)
+	return try ctxDriverExec(dc, execer, query, nvdargs, submitted)
 }
 
 // vet:borrow query
 // vet:borrow args
-func (dc *driverConn) queryFast(queryer driver.Queryer, query string, args []any) driver.Rows cant {
+func (dc *driverConn) queryFast(queryer driver.Queryer, query string, args []any, submitted bool = false) driver.Rows cant {
 	var stack [scratchSize]byte
 	first := mem.NewStackFallback(stack[:], dc.db.alloc)
 	scratch := mem.NewArena(scratchSize/2, first.Allocator())
@@ -1813,7 +1813,7 @@ func (dc *driverConn) queryFast(queryer driver.Queryer, query string, args []any
 	dc.mu.Lock()
 	defer dc.mu.Unlock()
 	nvdargs := try driverArgsConnLocked(dc.ci, nil, args, scratch.Allocator())
-	return try ctxDriverQuery(dc, queryer, query, nvdargs)
+	return try ctxDriverQuery(dc, queryer, query, nvdargs, submitted)
 }
 
 // Query executes a query that returns rows, typically a SELECT.
@@ -1839,10 +1839,10 @@ func (db *DB) Query(query string, args ...any) *Rows cant {
 // vet:borrow query
 // vet:borrow args
 // vet:result 1 own
-func (db *DB) queryDC(h held, query string, args []any) *Rows cant {
+func (db *DB) queryDC(h held, query string, args []any, submitted bool = false) *Rows cant {
 	dc := h.dc
 	if queryer, ok := dc.ci.(driver.Queryer); ok {
-		rowsi, err := dc.queryFast(queryer, query, args)
+		rowsi, err := dc.queryFast(queryer, query, args, submitted)
 		if err == nil {
 			// Note: ownership of dc passes to the *Rows, to be freed
 			// with release.
@@ -3029,6 +3029,7 @@ func (s *Stmt) finalClose() cant {
 // A Rows is used by one thread. It is freed with [Rows.Free]. A variable of the
 // type Rows is what Scan stores a cursor into.
 type Rows struct {
+	asyncLife *cancel.Source
 	db        *DB
 	held      held // owned; released when closed
 	rowsi     driver.Rows
@@ -3760,6 +3761,10 @@ func (rs *Rows) Free() {
 	}
 	if rs.source != nil {
 		rs.source.Free()
+	}
+	if rs.asyncLife != nil {
+		rs.asyncLife.Free()
+		rs.asyncLife = nil
 	}
 	rs.unref()
 }

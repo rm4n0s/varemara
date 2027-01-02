@@ -116,3 +116,14 @@ What changed in them: the fake driver has its memory from the `DB` and gives it 
 18 tests are written for this port: a `Stmt` on a connection that is dropped as it is taken, the tags that no test of Go asks for by their routes, the order of `Free`, `Close` after `Close`, the threads of a `Tx` and a `Rows`, deadlines, what wakes a waiting call, who closes a cursor, the memory of an `any`. The programs `testdata/run/23.3-driver` (a driver outside the library) and `23.3-panic-register`.
 
 The tests pass under the thread sanitizer too.
+
+### Asynchronous submissions
+
+ConnAsync, PingAsync, PrepareAsync, ExecAsync and QueryAsync on DB use a
+caller-provided async.Pool. Conn and Stmt expose the operations they support.
+The worker uses the same connection wait list, argument conversion and retry
+policy. The loop retains handles, text, argument slices and destinations through
+Check. Keep argument values alive and unchanged, including data reachable
+through interfaces. Use a thread-safe DB allocator and keep the query's parent
+token alive until Rows.Free. A successful Check transfers ownership of a
+connection, statement or rows. Free it as for the synchronous call.

@@ -1,0 +1,252 @@
+package sql
+
+import (
+	"cancel"
+	"io/async"
+	"unsafe"
+)
+
+// ConnAsync acquires a connection on workers using the ordinary DB pool.
+// Keep dst alive through Check. Free the resulting Conn after use.
+func (db *DB) ConnAsync(l *async.Loop, workers *async.Pool, dst **Conn) async.ID cant {
+	return try db.submit(l, workers, sqlJob{kind: acquireSQL, connection: dst})
+}
+
+// PingAsync verifies connectivity on the bounded database workers.
+func (db *DB) PingAsync(l *async.Loop, workers *async.Pool) async.ID cant {
+	return try db.submit(l, workers, sqlJob{kind: pingSQL})
+}
+
+// PrepareAsync borrows text through Check. Free the returned statement.
+func (db *DB) PrepareAsync(l *async.Loop, workers *async.Pool, dst **Stmt, text string) async.ID cant {
+	return try db.submit(l, workers, sqlJob{kind: prepareSQL, statement: dst, text: text})
+}
+
+// ExecAsync borrows text, args and referenced values through Check.
+// Keep dst exclusively available until then. Cancellation cannot undo
+// effects already committed by a driver.
+func (db *DB) ExecAsync(l *async.Loop, workers *async.Pool, dst *Result, text string, args []any = nil) async.ID cant {
+	return try db.submit(l, workers, sqlJob{kind: execSQL, result: dst, text: text, args: args})
+}
+
+// QueryAsync borrows text and arguments through Check. Free the returned
+// Rows before freeing the parent cancellation source.
+func (db *DB) QueryAsync(l *async.Loop, workers *async.Pool, dst **Rows, text string, args []any = nil) async.ID cant {
+	return try db.submit(l, workers, sqlJob{kind: querySQL, rows: dst, text: text, args: args})
+}
+
+// PingAsync verifies the reserved connection on a worker.
+func (c *Conn) PingAsync(l *async.Loop, workers *async.Pool) async.ID cant {
+	return try c.db.submit(l, workers, sqlJob{kind: pingSQL, c: c})
+}
+
+// PrepareAsync borrows the connection and text through Check.
+func (c *Conn) PrepareAsync(l *async.Loop, workers *async.Pool, dst **Stmt, text string) async.ID cant {
+	return try c.db.submit(l, workers, sqlJob{kind: prepareSQL, c: c, statement: dst, text: text})
+}
+
+// ExecAsync submits an execution on this connection. See DB.ExecAsync.
+func (c *Conn) ExecAsync(l *async.Loop, workers *async.Pool, dst *Result, text string, args []any = nil) async.ID cant {
+	return try c.db.submit(l, workers, sqlJob{kind: execSQL, c: c, result: dst, text: text, args: args})
+}
+
+// QueryAsync submits a query on this connection. See DB.QueryAsync.
+func (c *Conn) QueryAsync(l *async.Loop, workers *async.Pool, dst **Rows, text string, args []any = nil) async.ID cant {
+	return try c.db.submit(l, workers, sqlJob{kind: querySQL, c: c, rows: dst, text: text, args: args})
+}
+
+// ExecAsync retains the statement and borrows args through Check.
+func (s *Stmt) ExecAsync(l *async.Loop, workers *async.Pool, dst *Result, args []any = nil) async.ID cant {
+	return try s.db.submit(l, workers, sqlJob{kind: execSQL, s: s, result: dst, args: args})
+}
+
+// QueryAsync borrows args through Check. Free successful Rows after use.
+func (s *Stmt) QueryAsync(l *async.Loop, workers *async.Pool, dst **Rows, args []any = nil) async.ID cant {
+	return try s.db.submit(l, workers, sqlJob{kind: querySQL, s: s, rows: dst, args: args})
+}
+
+const (
+	acquireSQL = iota
+	pingSQL
+	prepareSQL
+	execSQL
+	querySQL
+)
+
+type sqlJob struct {
+	db         *DB
+	c          *Conn
+	s          *Stmt
+	kind       int
+	text       string
+	args       []any
+	life       *cancel.Source
+	connection **Conn
+	statement  **Stmt
+	result     *Result
+	rows       **Rows
+	acquired   *Conn
+	prepared   *Stmt
+	res        Result
+	found      *Rows
+}
+
+func (db *DB) submit(l *async.Loop, p *async.Pool, arg sqlJob) async.ID cant InvalidSubmission, NoMemory {
+	if l == nil || p == nil || arg.kind == acquireSQL && arg.connection == nil || arg.kind == prepareSQL && arg.statement == nil || arg.kind == execSQL && arg.result == nil || arg.kind == querySQL && arg.rows == nil {
+		fail InvalidSubmission("sql: missing loop, worker pool or destination")
+	}
+	size := len(arg.text) + len(arg.args)*int(unsafe.Sizeof(any(nil)))
+	for _, v := range arg.args {
+		if named, ok := v.(NamedArg); ok {
+			size += len(named.Name)
+			v = named.Value
+		}
+		switch x := v.(type) {
+		case string:
+			size += len(x)
+		case []byte:
+			size += len(x)
+		}
+	}
+	j, ok := new(sqlJob, db.alloc)
+	if !ok {
+		fail NoMemory("sql: no memory for submission")
+	}
+	*j = arg
+	j.db = db
+	if j.kind == querySQL {
+		j.life, ok = cancel.TryNew(db.alloc)
+		if !ok {
+			free(j, db.alloc)
+			fail NoMemory("sql: no memory for query lifetime")
+		}
+	}
+	db.ref()
+	if j.s != nil {
+		j.s.refs.Add(1)
+	}
+	if j.c != nil {
+		j.c.refs.Add(1)
+	}
+	id, err := p.Submit(l, j.run, size, j)
+	if err != nil {
+		j.Release(false)
+		fail err
+	}
+	return id
+}
+
+func (j *sqlJob) run() cant {
+	if j.life != nil {
+		context.cancel = j.life.Token()
+		try cancel.Check()
+	}
+	switch j.kind {
+	case acquireSQL:
+		j.acquired = try j.db.Conn()
+	case pingSQL:
+		if j.c != nil {
+			try j.c.Ping()
+		} else {
+			try j.db.Ping()
+		}
+	case prepareSQL:
+		if j.c != nil {
+			j.prepared = try j.c.Prepare(j.text)
+		} else {
+			j.prepared = try j.db.Prepare(j.text)
+		}
+	default:
+		if j.s != nil {
+			if j.kind == execSQL {
+				j.res = try j.s.Exec(j.args...)
+			} else {
+				j.found = try j.s.Query(j.args...)
+			}
+		} else if j.c != nil {
+			h, state := j.c.grabConn()
+			if state != usable {
+				if j.kind == execSQL {
+					j.res = try j.c.Exec(j.text, j.args...)
+				} else {
+					j.found = try j.c.Query(j.text, j.args...)
+				}
+				return
+			}
+			try j.execute(h)
+		} else {
+			try j.db.retry(j.attempt)
+		}
+	}
+}
+
+func (j *sqlJob) attempt(strategy connReuseStrategy) cant {
+	dc := try j.db.conn(strategy)
+	try j.execute(held{dc: dc})
+}
+
+func (j *sqlJob) execute(h held) cant {
+	if j.kind == execSQL {
+		j.res = try j.db.execDC(h, j.text, j.args, true)
+	} else {
+		j.found = try j.db.queryDC(h, j.text, j.args, true)
+	}
+}
+
+// Interrupt reaches the query token that outlives its submission.
+func (j *sqlJob) Interrupt() {
+	if j.life != nil {
+		j.life.Cancel()
+	}
+}
+
+// Count reports no byte transfer for SQL.
+func (j *sqlJob) Count() int { return 0 }
+
+// Discard releases a late result on a worker.
+func (j *sqlJob) Discard() {
+	if j.found != nil {
+		j.found.Free()
+		j.found = nil
+	}
+	if j.prepared != nil {
+		j.prepared.Free()
+		j.prepared = nil
+	}
+	if j.acquired != nil {
+		j.acquired.Free()
+		j.acquired = nil
+	}
+}
+
+// Release transfers successful objects at Check and drops submission pins.
+func (j *sqlJob) Release(keep bool) {
+	if !keep {
+		j.Discard()
+	} else {
+		switch j.kind {
+		case acquireSQL:
+			*j.connection = j.acquired
+		case prepareSQL:
+			*j.statement = j.prepared
+		case execSQL:
+			*j.result = j.res
+		case querySQL:
+			j.found.asyncLife = j.life
+			j.life = nil
+			*j.rows = j.found
+		}
+	}
+	if j.life != nil {
+		j.life.Free()
+	}
+	if j.c != nil {
+		j.c.unref()
+	}
+	if j.s != nil {
+		j.s.unref()
+	}
+	db := j.db
+	free(j, db.alloc)
+	db.unref()
+}
