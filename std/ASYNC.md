@@ -200,3 +200,13 @@ MaxPendingDialsPerHost, and queued waits with MaxWaitersPerHost.
 A request can report QueueFull if waiting for an existing connection
 would occupy the last worker. Read or close the held response first.
 Use CloseIdleConnectionsAsync for both protocols.
+
+### Outbound HTTP from inline handlers (82.3)
+
+ContinueRequests joins up to eight owned requests on an inline HTTP/1
+server. Use a shared client and a separate bounded pool. Only the callback
+may borrow the ordered replies. ForwardResponse relays one stream, waiting
+on a worker after each chunk. A rejected registration leaves the requests
+with the caller. A peer disconnect cancels accepted jobs. The loop drains
+their completions before releasing request storage. For streaming uploads
+from the incoming body, use a worker handler and pass its Body to NewRequest.

@@ -2166,6 +2166,13 @@ events. Each Next runs after the previous part flushes and its delay expires.
 Keep requests and writers within each call. Free owned state in Release. Use `Shutdown` to drain or `Close` to interrupt,
 then `Free` to join workers and release storage.
 
+An inline HTTP/1 handler can [join several requests](../examples/http/outbound.vare).
+Make a shared client and a bounded pool once. Pass them to
+`http.ContinueRequests` before writing anything, then return. The callback
+runs on the loop with the replies in input order. For a large response use
+`http.ForwardResponse`. It waits for each downstream write on a pool worker.
+Free the requests yourself only if registration fails.
+
 For HTTP/1 upgrades and CONNECT, a worker calls ResponseController.Hijack.
 Process buffered bytes before leaving the handler. On an inline server,
 call http.Takeover before writing. When it succeeds, give the Tunnel to

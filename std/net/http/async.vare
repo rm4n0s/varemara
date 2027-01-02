@@ -403,6 +403,14 @@ func (b *asyncOwner) run() cant {
 		n := try b.loop.Wait(batch[:])
 		for i := 0; i < n; i++ {
 			item := &batch[i]
+			if item.Kind == async.ProviderDone && b.delayed[item.ID] != nil {
+				w := b.delayed[item.ID]
+				delete(b.delayed, item.ID)
+				err := item.Check()
+				w.outboundDone(item.ID, err)
+				free(err)
+				continue
+			}
 			if item.Kind == async.TimerDone {
 				w := b.delayed[item.ID]
 				delete(b.delayed, item.ID)
@@ -622,6 +630,9 @@ func (w *asyncWire) submit(write bool) {
 	}
 	if err := w.transfer(write); err != nil {
 		w.clearTimer()
+		if write && w.acknowledge(err) {
+			return
+		}
 		if w.event != nil && w.event.more {
 			w.abandonEvent()
 		} else if !write && w.stream != nil {
@@ -767,6 +778,9 @@ func (w *asyncWire) complete(kind async.Kind, n int, err error) {
 		w.negotiated(err)
 		return
 	}
+	if kind == async.WriteDone && w.acknowledge(err) {
+		return
+	}
 	if kind == async.WriteDone && w.event != nil && w.event.more {
 		if err != nil {
 			w.abandonEvent()
@@ -775,9 +789,6 @@ func (w *asyncWire) complete(kind async.Kind, n int, err error) {
 			w.flushed = true
 			w.waitEvent()
 		}
-		return
-	}
-	if kind == async.WriteDone && w.acknowledge(err) {
 		return
 	}
 	if kind == async.CloseDone {

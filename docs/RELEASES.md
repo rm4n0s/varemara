@@ -2,6 +2,14 @@
 
 After quick checks and focused regressions, new product milestones receive a `vX.Y.Z-alpha.YYYYMMDDHHMMSS` tag. The timestamp is in UTC. Alphas are experimental and await full validation. Plain version tags issued under [rule 14](IMPLEMENTATION.md#rules) require full validation on the tagged commit. Earlier tags retain their original status.
 
+## 0.28.0-alpha.20270102045739
+
+**Experimental. Full qualification is pending until after the 0.30 alpha.**
+
+Use async UDP, local sockets, resolution and dialing. Submit HTTP requests to a bounded pool and handle response headers, body reads and close separately. Inline HTTP/1 handlers can join outbound calls or forward a response one chunk at a time.
+
+Built with Go 1.27.3. Development checks ran on Linux amd64. Other hosts have not been tested for this revision.
+
 ## 0.27.0-alpha.20270102032829
 
 **Experimental. Full qualification is pending until after the 0.30 alpha.**

@@ -25,3 +25,8 @@ handler transfers an owned counter to ContinueResponse and returns. Each
 timer starts after the previous write finishes. Release frees the counter
 on completion or disconnect. A rejected registration leaves the handler
 responsible for freeing the counter.
+
+[Outbound calls](outbound.vare) shows two ways to return from an inline
+HTTP/1 handler while the server keeps working. The summary joins two
+responses in order. The stream relays one response with backpressure.
+Run `varemara test -run TestOutbound examples/http` to try both locally.

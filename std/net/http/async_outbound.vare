@@ -1,0 +1,267 @@
+package http
+
+import (
+	"cancel"
+	"io"
+	"io/async"
+)
+
+// Reply is borrowed for the duration of a ContinueRequests callback.
+type Reply struct {
+	StatusCode int
+	Body       []byte
+}
+
+// ContinueRequests starts up to eight outbound requests after the inline
+// HTTP/1 handler returns. On success it owns the requests. Keep the client,
+// pool, callback captures and any upload storage alive through completion.
+// Use thread-safe allocators, never context.temp, for these inputs.
+// The loop calls done once in request order on success. A failure cancels
+// siblings and follows HandleCant. A disconnected peer suppresses done.
+func ContinueRequests(w ResponseWriter, p *async.Pool, c *Client, reqs []*Request, done func(ResponseWriter, *Request, []Reply) cant, limit int = 64 << 10) cant InvalidContinuation {
+	if done == nil || limit <= 0 || len(reqs) == 0 || limit > (64<<20)/len(reqs) {
+		fail InvalidContinuation("http: expected callback and bounded reply size")
+	}
+	try registerOutbound(w, p, c, reqs, done, limit)
+}
+
+// ForwardResponse transfers one request as in ContinueRequests. It relays
+// status, content type and body, with one chunk outstanding at a time.
+// The server frames the reply. Set any other downstream headers first.
+func ForwardResponse(w ResponseWriter, p *async.Pool, c *Client, req *Request) cant {
+	try registerOutbound(w, p, c, []*Request{req}, nil, 0)
+}
+
+type outboundGroup struct {
+	wire           *asyncWire
+	pool           *async.Pool
+	client         *Client
+	calls          []outboundCall
+	replies        []Reply
+	done           func(ResponseWriter, *Request, []Reply) cant
+	pending, limit int
+	first          error
+	deadline       *cancel.Source
+}
+
+type outboundCall struct {
+	group *outboundGroup
+	req   *Request
+	index int
+	id    async.ID
+}
+
+func registerOutbound(writer ResponseWriter, p *async.Pool, c *Client, reqs []*Request, done func(ResponseWriter, *Request, []Reply) cant, limit int) cant NotSupported, InvalidContinuation {
+	out, ok := writer.(*asyncResponse)
+	if !ok {
+		fail NotSupported("http: outbound continuation requires inline HTTP/1")
+	}
+	conn := out.res.conn
+	w := conn.rwc.(*asyncWire)
+	if p == nil || c == nil || len(reqs) > 8 || w.event != nil || conn.hijackedv || out.res.wroteHeader || out.res.aborted {
+		fail InvalidContinuation("http: invalid or committed outbound continuation")
+	}
+	for i, r := range reqs {
+		if r == nil || r == out.res.req {
+			fail InvalidContinuation("http: expected outbound request")
+		}
+		for _, prev := range reqs[:i] {
+			if prev == r {
+				fail InvalidContinuation("http: duplicate outbound request")
+			}
+		}
+	}
+	a := conn.requestMemory
+	g := new(outboundGroup, a)
+	g.wire, g.pool, g.client, g.limit = w, p, c, limit
+	if done != nil {
+		g.done = clone(done, conn.memory)
+	}
+	g.calls = make([]outboundCall, len(reqs), a)
+	g.replies = make([]Reply, len(reqs), a)
+	for i, r := range reqs {
+		g.calls[i] = outboundCall{group: g, req: r, index: i}
+	}
+	w.event = new(eventResponse, a)
+	*w.event = eventResponse{group: g, more: true}
+}
+
+func (g *outboundGroup) release() {
+	if g.done != nil {
+		free(g.done)
+	}
+	free(g.first)
+	for i, call := range g.calls {
+		if call.req != nil {
+			call.req.Free()
+		}
+		free(g.replies[i].Body, g.wire.c.memory)
+	}
+}
+
+// Start only after the handler has relinquished the writer and its arena.
+func (w *asyncWire) startOutbound() {
+	g := w.event.group
+	context.fate = w.fate
+	resume w.c.at {
+		context.allocator = w.c.memory
+		context.cancel = w.request.Token()
+		if !w.writeBy.IsZero() {
+			g.deadline = cancel.WithDeadline(w.writeBy, w.c.memory)
+			context.cancel = g.deadline.Token()
+		}
+		size := g.limit + 1
+		if g.done == nil {
+			size = min(16<<10, w.owner.stage)
+		}
+		for i := range g.calls {
+			call := &g.calls[i]
+			id, err := g.pool.Submit(w.owner.loop, call.run, size)
+			if err != nil {
+				g.stop(err)
+				break
+			}
+			g.pending++
+			call.id = id
+			w.owner.delayed[id] = w
+		}
+	}
+	if g.pending == 0 {
+		w.finishOutbound()
+	}
+}
+
+func (g *outboundGroup) stop(err error) {
+	if g.first != nil {
+		return
+	}
+	g.first = err.Clone(g.wire.c.memory)
+	for i := range g.calls {
+		if id := g.calls[i].id; id != (async.ID{}) {
+			_ = g.wire.owner.loop.Cancel(id)
+		}
+	}
+}
+
+func (w *asyncWire) outboundDone(id async.ID, err error) {
+	g := w.event.group
+	for i := range g.calls {
+		if g.calls[i].id == id {
+			g.calls[i].id = async.ID{}
+			break
+		}
+	}
+	if err != nil {
+		g.stop(err)
+	}
+	g.pending--
+	if g.pending == 0 {
+		w.finishOutbound()
+	}
+}
+
+func (w *asyncWire) finishOutbound() {
+	g := w.event.group
+	if g.deadline != nil {
+		g.deadline.Free()
+	}
+	if w.request.Token().Done() {
+		w.abandonEvent()
+		return
+	}
+	c := w.c
+	context.fate = w.fate
+	resume c.at {
+		context.cancel = w.request.Token()
+		context.allocator = c.memory
+		w.event.more = false
+		w.working = true
+		out := asyncResponse{res: &c.res, mark: c.res.written}
+		callback := cantHandler(func(writer ResponseWriter, r *Request) cant {
+			if g.first != nil {
+				fail g.first
+			}
+			if g.done != nil {
+				try g.done(writer, r, g.replies)
+			}
+		})
+		callback.ServeHTTP(&out, c.res.req)
+		w.endPart()
+		w.working = false
+	}
+	w.returned()
+}
+
+func (call *outboundCall) run() cant ReplyTooLarge {
+	g := call.group
+	a := g.wire.c.memory
+	call.req.clientPool = g.pool
+	defer func() { call.req.Free(); call.req = nil }()
+	resp := try g.client.Do(call.req, a)
+	defer resp.Free()
+	if g.done == nil {
+		try g.wire.forward(resp)
+		return
+	}
+	reply := &g.replies[call.index]
+	reply.StatusCode = resp.StatusCode
+	// Use declared sizes as a hint only. Check for extra bytes even
+	// when the server or a custom transport reports a small length.
+	size := g.limit + 1
+	if resp.ContentLength >= 0 && resp.ContentLength < int64(g.limit) {
+		size = int(resp.ContentLength) + 1
+	}
+	reply.Body = make([]byte, size, a)
+	n := 0
+	for {
+		try cancel.Check()
+		m, err := resp.Body.Read(reply.Body[n:])
+		if err != nil {
+			if err.Tag != io.Reader.Read.EOF {
+				fail err
+			}
+			break
+		}
+		n += m
+		if n > g.limit {
+			fail ReplyTooLarge("http: outbound body exceeds limit", limit: g.limit)
+		}
+		if n == len(reply.Body) {
+			old := reply.Body
+			reply.Body = make([]byte, g.limit+1, a)
+			copy(reply.Body, old)
+			free(old, a)
+		}
+	}
+	reply.Body = reply.Body[:n]
+}
+
+// The worker owns the writer between handoffs. Each flush waits for
+// physical completion before reading another chunk or releasing storage.
+func (w *asyncWire) forward(resp *Response) cant {
+	w.working = true
+	defer func() { w.working = false }()
+	r := &w.c.res
+	out := workerResponse{&asyncResponse{res: r}}
+	b := make([]byte, min(16<<10, w.owner.stage))
+	defer free(b)
+	for {
+		try cancel.Check()
+		n, err := resp.Body.Read(b)
+		if err != nil && err.Tag != io.Reader.Read.EOF {
+			fail err
+		}
+		if !r.wroteHeader {
+			if ct := resp.Header.Get("Content-Type"); ct != "" {
+				out.Header().Set("Content-Type", ct)
+			}
+			out.WriteHeader(resp.StatusCode)
+		}
+		if err != nil {
+			return
+		}
+		out.mark = r.written
+		_ = try out.Write(b[:n])
+		try out.FlushError()
+	}
+}

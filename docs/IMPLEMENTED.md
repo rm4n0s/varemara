@@ -9366,3 +9366,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Tests:** Saturated single and multi-worker pools, global and per-host dial limits, cancelled waiters, shared HTTP/2 connection during reset, idle eviction and expiry, stale sockets, unread bodies and a non-replayable POST. Fixed a test-owned NopCloser leak caught in the first run.
 - **Checks:** All 18 quick checks passed without omissions. Focused native tests including the existing GOAWAY and retry cases, GCC thread sanitizer, reqtrace and portchecks passed on Linux amd64. Other hosts untested.
 - **Proof:** Step 82.3 combines client results. Full validation deferred through v0.30.
+
+## 82.3 Compose async requests inside handlers
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-82.3-client-composition
+- **Summary:** Inline HTTP/1 handlers can join up to eight outbound requests in input order or relay a stream with one outstanding write. Resume error handling on the owner after sibling retirement. Avoid reserving the entire reply limit for small declared lengths. For the v0.28 comparison, defer UDP cancellation registration to the first wait and use a plain datagram send when there is no control data.
+- **Main files:** std/net/http/async{,_response,_outbound,_outbound_test}.vare, std/io/async/packet{,_test}.vare, examples/http, guides, decision 2573, inventory, port notes, ledger and version files.
+- **Tests:** Same-loop join, synchronous parity, refused registration, overload, disconnect, late result, partial failure, slow reader, HTTP/1.1 and HTTP/2 traces, repeated datagram slot reuse. Fixed two test-owned router leaks. The first quick run reported four unasserted tags. Added direct route tests for all four and ran a fresh plan.
+- **Checks:** All 22 quick checks passed without omissions. Focused native tests, GCC thread sanitizer for packets and HTTP clients, reqtrace and portchecks passed on Linux amd64. Other hosts untested. Outbound calls use a bounded pool and a slow forward occupies one worker.
+- **Proof:** [82.3-client.txt](implemented-proofs/82.3-client.txt). One cold connection and 16 reuses per protocol. No tracked bytes retained after teardown. Full qualification deferred through the v0.30 alpha.

@@ -696,3 +696,16 @@ A checked body close uses the usual safe drain or drops the HTTP/1 socket.
 HTTP/2 keeps its stream reservations and reset and GOAWAY handling. A
 positive MaxIdleConns is shared with the HTTP/2 pool. Once calls have
 ended, check CloseIdleConnectionsAsync before freeing the transport.
+
+### Handler composition
+
+ContinueRequests and ForwardResponse extend inline HTTP/1 continuations.
+Register once before writing. Success transfers the requests and clones
+the callback. Keep captures and backing storage alive. Use nonblocking
+body cleanup for requests which could be rejected before the worker runs.
+Each job uses Client.Do and occupies one pool worker until its reply is
+complete. Join defaults to 64 KiB per reply, at most eight replies and
+64 MiB total. The first failure cancels siblings. HandleCant sees it on
+the loop after all workers return. A disconnect suppresses the callback.
+ForwardResponse relays status and content type and reframes the body,
+waiting for each chunk to flush. A partial failure closes the connection.

@@ -1,0 +1,103 @@
+// covers: VR-3567 VR-3568 VR-3569
+package main
+
+import (
+	"fmt"
+	"io"
+	"io/async"
+	"mem"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httptrace"
+	"runtime"
+	"time"
+)
+
+func wait(l *async.Loop, id async.ID) int cant {
+	var b [1]async.Completion
+	for {
+		if try l.Wait(b[:]) == 0 {
+			continue
+		}
+		if b[0].ID != id {
+			panic("unexpected client completion")
+		}
+		try b[0].Check()
+		return b[0].N
+	}
+}
+
+func check(a mem.Allocator, h2 bool) cant {
+	p := try async.NewPool(async.PoolConfig{Workers: 2}, a)
+	defer p.Free()
+	l := try async.New(async.Config{MaxConnections: 2, MaxOperations: 4}, a)
+	defer l.Free()
+	s := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "ok") }))
+	defer s.Free()
+	s.Config.Memory = a
+	s.Config.Async = &http.AsyncConfig{Inline: true}
+	s.EnableHTTP2 = h2
+	s.StartTLS()
+	s.Client().Timeout = 5 * time.Second
+	var cold, warm int
+	c, m := &cold, &warm
+	trace := httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) {
+		if info.Reused {
+			*m++
+		} else {
+			*c++
+		}
+	}}
+	start := time.Now()
+	for i := 0; i < 17; i++ {
+		req := try http.NewRequest("GET", s.URL, nil, a)
+		defer req.Free()
+		req.Trace = &trace
+		var r http.AsyncResponse
+		_ = try wait(l, try s.Client().DoAsync(l, p, req, &r, a))
+		if (r.Response.ProtoMajor == 2) != h2 {
+			panic("wrong protocol")
+		}
+		var buf [8]byte
+		total := 0
+		for {
+			id := try r.ReadAsync(buf[total:])
+			n, err := wait(l, id)
+			if err != nil {
+				if err.Tag != io.Reader.Read.EOF {
+					fail err
+				}
+				break
+			}
+			total += n
+		}
+		if total != 2 || buf[0] != 'o' || buf[1] != 'k' {
+			panic("body mismatch")
+		}
+		_ = try wait(l, try r.CloseAsync())
+		if i == 0 {
+			if runtime.Arg(1) == "timing" {
+				fmt.Println("cold microseconds", time.Since(start).Microseconds())
+			}
+			start = time.Now()
+		}
+	}
+	if runtime.Arg(1) == "timing" {
+		fmt.Println("16 warm requests in microseconds", time.Since(start).Microseconds())
+	}
+	fmt.Println("h2", h2, "cold", cold, "pooled", warm)
+}
+
+func main() {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	if !tr.Guard() {
+		panic("tracking lock")
+	}
+	for _, h2 := range []bool{false, true} {
+		if err := check(tr.Allocator(), h2); err != nil {
+			panic(err.Message)
+		}
+		fmt.Println("retained bytes", tr.Bytes(), "live blocks", tr.Live(), "double frees", tr.DoubleFrees())
+	}
+}

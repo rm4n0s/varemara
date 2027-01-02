@@ -9681,3 +9681,9 @@ The port uses the active version's Unicode 17.0.0 data, including its defaults f
 **Chosen meanwhile** Count pending dials by transport and by connection key. Apply optional limits and report QueueFull before an excess dial or wait. Keep one HTTP worker available when queuing behind MaxConnsPerHost so a body can be read or closed. Keep existing protocol retry checks. Give idle HTTP/2 connections the capacity remaining after HTTP/1, excluding reserved streams, active streams and new handoffs.
 
 **If changed** Revisit the single-worker regression, shared idle limit, reset isolation, GOAWAY and replay cases.
+
+## 2573. How does an inline handler wait for upstream calls? (2027-01-02, step 82.3)
+
+**Chosen meanwhile** Extend HTTP/1 continuations. Transfer up to eight requests and charge one bounded job per request to the supplied pool. Preserve input order. Cancel siblings on the first failure and wait for every accepted job before resuming HandleCant on the loop. Forward one response using the existing worker flush handoff so the next read waits for the downstream write. Keep status and content type and let the server choose framing.
+
+**If changed** Revisit request ownership, sibling retirement, pre-commit failures and the slow-reader test.

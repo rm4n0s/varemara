@@ -62,6 +62,7 @@ func ContinueResponse(writer ResponseWriter, state Continuation, delay time.Dura
 
 type eventResponse struct {
 	state Continuation
+	group *outboundGroup
 	delay time.Duration
 	more  bool
 }
@@ -76,7 +77,11 @@ func (w *asyncWire) releaseEvent(cancelled bool) {
 	resume w.c.at {
 		context.allocator = w.c.memory
 		context.cancel = w.c.source.Token()
-		e.state.Release(cancelled)
+		if e.group != nil {
+			e.group.release()
+		} else {
+			e.state.Release(cancelled)
+		}
 	}
 }
 
@@ -88,6 +93,9 @@ func (w *asyncWire) stageEvent() bool {
 	}
 	res := &w.c.res
 	if e.more && !res.aborted && !w.c.werr {
+		if e.group != nil {
+			return true
+		}
 		if err := res.FlushError(); err == nil {
 			return true
 		}
@@ -98,6 +106,10 @@ func (w *asyncWire) stageEvent() bool {
 }
 
 func (w *asyncWire) eventOutput() {
+	if w.event.group != nil {
+		w.startOutbound()
+		return
+	}
 	if w.output.Len() > 0 {
 		w.submit(true)
 	} else {

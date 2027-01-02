@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"io"
+	"io/async"
 	"log"
 	"net/http"
 	"net/http/httptest"
@@ -111,5 +112,35 @@ func TestOverTLS(t *testing.T) {
 	_, _, err = ask(&client, "GET", url, context.temp)
 	if !err.HasRoute(ask->Client.Do->Client.send->Transport.RoundTrip->Transport.getConn->Transport.dialConn->Transport.addTLS->Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.readServerCertificate->Conn.verifyServerCertificate->Certificate.Verify->Certificate.buildChains.UnknownAuthority) {
 		t.Errorf("unexpected path: %s", err.Route())
+	}
+}
+
+// covers: VR-3569
+func TestOutbound(t *testing.T) {
+	pool, err := async.NewPool(async.PoolConfig{Workers: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Free()
+	stand := Stand{apples: 1}
+	upstream := newMux(&stand)
+	defer upstream.Free()
+	origin := httptest.NewServer(upstream)
+	defer origin.Free()
+	var mux http.ServeMux
+	defer mux.Free()
+	mountOutbound(&mux, pool, origin.Client(), origin.URL)
+	ts := httptest.NewUnstartedServer(&mux)
+	ts.Config.Async = &http.AsyncConfig{Inline: true}
+	ts.Start()
+	defer ts.Free()
+	for _, tt := range []struct{ path, want string }{
+		{"/summary", "apple 1, pear 0\nok\n"},
+		{"/stream", "apple 1, pear 0\n"},
+	} {
+		status, body, err := ask(ts.Client(), "GET", strings.Concat(context.temp, ts.URL, tt.path), context.temp)
+		if err != nil || status != 200 || strings.FromBytes(body, context.temp) != tt.want {
+			t.Fatalf("%s: %d %q %v", tt.path, status, body, err)
+		}
 	}
 }

@@ -669,6 +669,8 @@ mine 1
 
 ### Serving HTTP asynchronously
 
+In an inline HTTP/1 handler, register ContinueRequests or ForwardResponse before committing headers and return immediately. Transfer only owned requests on success. Never retain temporary captures. Keep the pool, client and upload buffers alive until the server drains. Bound reply sizes. Use an ordinary worker for a streaming inbound body.
+
 Use `Server.Async` for HTTP/1 on TCP or TLS. Choose a TLS entry point for HTTPS. Select HTTP/2 explicitly through Server.Protocols for TLS or UnencryptedHTTP2 for cleartext prior knowledge. Bound buffered requests with `MaxBodyBytes`, size `HandlerWorkers` for blocking work and expect 503 when the queue fills. Inline handlers run on the I/O loop and must never block. Use ResponseController on workers for flush, deadlines and duplex. For HTTP/1 upgrades use Hijack on a worker or Takeover on the loop before writing. Transfer ownership once and preserve the buffered prefix. For inline events return after ContinueResponse succeeds. Keep only owned data across callbacks and free it in Release. On registration failure free it yourself. Check write errors including `ResponseTooLarge`. For both server modes, register fallible functions with `HandleCant` and map known routes in `Server.ErrorHandler` before committing a response. The hook borrows the error. Keep routes and metadata private. Drain with `Shutdown` and join with `Free` outside the handler.
 
 ### M17. HTTP/2 is chosen by the handshake: a handler is the same, and its request is good until it returns.

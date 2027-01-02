@@ -173,14 +173,18 @@ func (l *Loop) startPacket(s *socket, dir *ID, id ID, p *Packet) {
 	p.Flags, p.ControlBytes = 0, 0
 	op := &l.ops[id.key.Index()]
 	op.packet = p
-	if !l.begin(id, s) {
+	if l.cfg.Backend == "iocp" {
+		if l.begin(id, s) {
+			l.submit(op, nil, nil)
+		}
 		return
 	}
-	if l.cfg.Backend == "iocp" {
-		l.submit(op, nil, nil)
-	} else {
-		l.attemptPacket(s, dir)
+	// The owner has not published the ID yet. As for TCP, only install
+	// watches for an operation that needs to wait.
+	if op.token != nil && op.token.Done() && !l.begin(id, s) {
+		return
 	}
+	l.attemptPacket(s, dir)
 }
 
 func (l *Loop) attemptPacket(s *socket, dir *ID) {
@@ -195,9 +199,16 @@ func (l *Loop) attemptPacket(s *socket, dir *ID) {
 		if !s.connected {
 			to = &p.address
 		}
-		n, why, e = s.fd.TryWriteMsg(p.Data, p.Control, to)
+		if len(p.Control) == 0 && s.fd.Kind == runtime.SOCK_DGRAM && s.fd.Family != runtime.AF_UNIX {
+			n, why, e = s.fd.TrySend(p.Data, to)
+		} else {
+			n, why, e = s.fd.TryWriteMsg(p.Data, p.Control, to)
+		}
 	}
 	if why == netfd.WouldBlock || why == netfd.Interrupted {
+		if op.socket == nil && !l.begin(*dir, s) {
+			return
+		}
 		if l.driver != nil {
 			l.submit(op, nil, nil)
 		}
@@ -207,7 +218,7 @@ func (l *Loop) attemptPacket(s *socket, dir *ID) {
 }
 
 func (l *Loop) finishPacket(op *operation, n int, why netfd.Why, e int) {
-	s, p := op.socket, op.packet
+	s, p := &l.sockets[op.result.Conn.key.Index()], op.packet
 	if op.result.Kind == ReadDone {
 		s.read = ID{}
 		if why == netfd.OK && s.fd.Family == runtime.AF_UNIX {

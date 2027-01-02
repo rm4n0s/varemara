@@ -1,0 +1,44 @@
+package main
+
+import (
+	"io/async"
+	"net/http"
+	"strings"
+)
+
+// Mount these routes on an inline HTTP/1 server. Keep pool and client
+// alive until the server has drained all calls.
+func mountOutbound(mux *http.ServeMux, pool *async.Pool, client *http.Client, base string) {
+	mux.HandleCant("/summary", func(w http.ResponseWriter, r *http.Request) cant {
+		stock := try http.NewRequest("GET", strings.Concat(context.temp, base, "/stock"), nil)
+		health, err := http.NewRequest("GET", strings.Concat(context.temp, base, "/health"), nil)
+		if err != nil {
+			stock.Free()
+			fail err
+		}
+		if err := http.ContinueRequests(w, pool, client, []*http.Request{stock, health}, writeSummary, 4096); err != nil {
+			health.Free()
+			stock.Free()
+			fail err
+		}
+	})
+	mux.HandleCant("/stream", func(w http.ResponseWriter, r *http.Request) cant {
+		stock := try http.NewRequest("GET", strings.Concat(context.temp, base, "/stock"), nil)
+		if err := http.ForwardResponse(w, pool, client, stock); err != nil {
+			stock.Free()
+			fail err
+		}
+	})
+}
+
+func writeSummary(w http.ResponseWriter, r *http.Request, replies []http.Reply) cant {
+	for _, part := range replies {
+		if part.StatusCode != 200 {
+			http.Error(w, "upstream error", 502)
+			return
+		}
+	}
+	for _, part := range replies {
+		_ = try w.Write(part.Body)
+	}
+}
