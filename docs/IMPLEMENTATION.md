@@ -238,6 +238,7 @@ The **Release** column records historical versions and planned bases (SPEC O25 a
 | M85 | Database I/O (§17.17) | 85.1–85.3 | included in M87 |
 | M86 | Library consumers and hosts (§17.17) | 86.1–86.3 | included in M87 |
 | M87 | Async coverage and performance (§17.18) | 87.1–87.2 | v0.30.0 |
+| M88 | CLI help and measured performance fixes | 88.1–88.4 | v0.30.0 alpha follow-up |
 
 ---
 
@@ -5922,3 +5923,34 @@ Start after step 52.5. M66 and M67 are internal milestones included in M68. Work
 **Tests** Combine idle and active clients, small and large payloads, TLS handshakes, HTTP/2 streams, slow consumers, lookup delays, file copies, child output and SQL waits. With explicit barriers, prove unrelated work finishes before the stalled operation is released. Repeat shutdown and cancellation with recording enabled and disabled. Verify exact results, bounded resource counts, zero outstanding loans and no leaked processes. Keep timing thresholds out of correctness tests.
 
 **Proof** `87.2-async.txt` records the workload commands, environment, baseline revisions, correctness checks, repeated measurements, remaining gaps and supported target matrix.
+
+## M88: CLI help and performance follow-up
+
+The owner requested these changes after M87. Keep full qualification on
+hold. Use the same release line and keep cross-language benchmarks in
+varemara-versus-others. Use the published workloads, identify costs and
+keep measured improvements without weakening correctness or ownership.
+
+### 88.1 Print help without starting a build
+
+Implement VR-3585 in the dispatcher. Test the output, public commands,
+extra arguments, failed writes and forwarding after the run separator.
+
+### 88.2 Measure child process capture
+
+Profile process creation, output collection, waiting and cleanup. Test
+both streams, status, truncation and cancellation. Compare the same
+short child against Go and Rust under the published CPU budget.
+
+### 88.3 Measure parallel HTTP client requests
+
+Trace the work and handoffs for a pair of small requests. Preserve limits,
+request ordering, cancellation, connection reuse and errors. Rerun the
+join benchmark and check the existing HTTP server paths.
+
+### 88.4 Measure HTTPS setup and reuse
+
+Separate connection admission, handshake, verification and steady-state
+costs. Preserve cryptographic and protocol behavior. Test negotiation,
+errors, repeated connections and shutdown. Repeat all three HTTPS cases.
+Compare the final build and report any remaining gaps.

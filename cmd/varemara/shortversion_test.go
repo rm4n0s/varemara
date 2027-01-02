@@ -50,7 +50,7 @@ func TestShortVersion(t *testing.T) {
 	}
 }
 
-// covers: VR-3584
+// covers: VR-3584 VR-3585
 func TestVersionArgument(t *testing.T) {
 	needRun(t, []string{"run"})
 	dir := t.TempDir()
@@ -60,8 +60,10 @@ func TestVersionArgument(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	var out, diag bytes.Buffer
-	if code := run([]string{"run", ".", "--", "--version"}, &out, &diag); code != 0 || diag.String() != "--version\n" || out.Len() != 0 {
-		t.Fatalf("status %d, stdout %q, stderr %q", code, out.String(), diag.String())
+	for _, arg := range []string{"--version", "--help", "-help", "-h"} {
+		var out, diag bytes.Buffer
+		if code := run([]string{"run", ".", "--", arg}, &out, &diag); code != 0 || diag.String() != arg+"\n" || out.Len() != 0 {
+			t.Fatalf("%s: status %d, stdout %q, stderr %q", arg, code, out.String(), diag.String())
+		}
 	}
 }

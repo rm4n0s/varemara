@@ -64,6 +64,8 @@ pay->Account.Withdraw.NotEnough
 
 Choose a version, then select the archive for your operating system and CPU under **Assets**. Each archive contains `varemara` and its matching `varecheck`. The release also includes `SHA256SUMS` to verify the download.
 
+Run `varemara --help` for a command list and examples. The short form is `varemara -h`.
+
 Use `varemara --version` or `varemara -version` for the exact compiler version in one line. Use `varemara version` to include the supported backends and targets.
 
 ## Building the compiler

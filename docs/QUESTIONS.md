@@ -9824,3 +9824,12 @@ after warmup and count requests to explicitly supplied allocators.
 
 **If changed** Revisit the old HTTP comparison, timing harness and
 memory accounting. Keep timing thresholds out of correctness tests.
+
+## 2588. Which invocations show CLI help? (2027-01-02, step 88.1)
+
+**Chosen meanwhile** Handle --help at the top level, with -help as
+for -version and -h for short. Use the existing command error convention
+for extra arguments and output failures. Preserve application arguments
+after the run separator.
+
+**If changed** Revisit the dispatcher, overview and forwarding tests.

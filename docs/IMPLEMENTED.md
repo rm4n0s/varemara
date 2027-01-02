@@ -9546,3 +9546,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Tests:** Mixed fixture on native, GCC and Clang LTO. Four teardowns per build, recording on and off, zero tracked blocks. The first RSS readings inherited the Python parent peak. The final harness measures the executable through GNU time, uses process CPU clocks and samples 4,096 exchanges per trial. Five runs per comparison. No performance threshold.
 - **Checks:** All 15 quick checks passed without omissions, including mixed e2e. Clang address and undefined behavior sanitizers, GCC thread sanitizer, reqtrace and portcheck passed on Linux amd64. Other hosts untested.
 - **Proof:** [Async transcript](implemented-proofs/87.2-async.txt). Qualification has not started at the owner’s request.
+
+## 88.1 Show command help and build examples
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-88.1-cli-help
+- **Summary:** Print top-level command help on --help, -help and -h without initializing a build session.
+- **Main files:** cmd/varemara/help.go, run.go, help_test.go, shortversion_test.go, README.md, SPEC §16.1 and requirements.tsv.
+- **Tests:** The new tests reproduced dispatch.UnknownCommand. Verified the overview, all public tools, error routes, argument forwarding and version output.
+- **Checks:** All 12 quick checks passed without omissions. Focused command and requirement tests passed on Linux amd64. Other hosts untested.
+- **Proof:** TestHelpFlags and TestVersionArgument. Qualification remains on hold at the owner’s request.
