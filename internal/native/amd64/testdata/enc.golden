@@ -306,7 +306,9 @@ bt r11, 63                               490fbae33f
 btr r11, 63                              490fbaf33f
 bts r11, 63                              490fbaeb3f
 shld r13, rcx, 59                        490fa4cd3b
+shld r8, r9, cl                          4d0fa5c8
 shrd r13, rcx, 59                        490faccd3b
+shrd r8, r9, cl                          4d0fadc8
 mulx r14, r9, r10                        c442b3f6f2
 adcx rbx, r10                            66490f38f6da
 adox r12, r10                            f34d0f38f6e2

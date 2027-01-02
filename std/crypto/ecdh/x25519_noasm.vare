@@ -1,0 +1,16 @@
+//vare:build !linux || !amd64
+
+package ecdh
+
+// vet:borrow dst
+// vet:borrow scalar
+// vet:borrow point
+func x25519ScalarMult(dst, scalar, point *[32]byte) {
+	x25519ScalarMultGeneric(dst, scalar, point)
+}
+
+// vet:borrow dst
+// vet:borrow scalar
+func x25519BaseMult(dst, scalar *[32]byte) {
+	x25519BaseMultGeneric(dst, scalar)
+}

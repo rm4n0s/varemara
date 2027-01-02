@@ -194,3 +194,35 @@ std/image/tiff ports golang.org/x/image v0.47.0 tiff/{consts,reader,buffer,compr
 
 std/syscall/js and testdata/e2e/{js-values,js-callback} adapt Go 1.27.3 src/syscall/js/{js,func,js_test}.go, Copyright (c) 2018 The Go Authors, BSD 3-Clause, see third_party/go/LICENSE. The per-module reference table and host operations in misc/wasm/varemara.js are original.
 The msync ABI values for std/runtime use Go 1.27.3 src/syscall/{zerrors_darwin_arm64,zerrors_linux_amd64,zsysnum_linux_amd64,zsysnum_linux_arm64,zsysnum_linux_riscv64}.go, Copyright The Go Authors, BSD 3-Clause, see third_party/go/LICENSE. The async filesystem and mapping adapters are original.
+
+AWS-LC
+Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+
+The following Linux amd64 sources adapt the corresponding .S files in
+AWS-LC v5.16.0, third_party/s2n-bignum/s2n-bignum-imported/x86_att/.
+
+  curve25519/curve25519_x25519.S
+    std/crypto/ecdh/curve25519_x25519_linux_amd64.s
+  curve25519/curve25519_x25519base.S (including the read-only table)
+    std/crypto/ecdh/curve25519_x25519base_linux_amd64.s
+  p256/p256_scalarmulbase.S
+    std/crypto/internal/nistec/p256_scalarmulbase_linux_amd64.s
+  p256/bignum_montmul_p256.S
+    std/crypto/internal/nistec/fiat/bignum_montmul_p256_linux_amd64.s
+  p256/bignum_montsqr_p256.S
+    std/crypto/internal/nistec/fiat/bignum_montsqr_p256_linux_amd64.s
+
+https://github.com/aws/aws-lc/tree/v5.16.0/third_party/s2n-bignum
+The port expands the System V sources and uses Varemara assembler syntax.
+Distributed under the ISC option. See third_party/s2n-bignum/LICENSE.
+
+std/crypto/internal/nistec/p256_order_linux_amd64.s adapts the ADX routines
+ecp_nistz256_ord_mul_montx and ecp_nistz256_ord_sqr_montx and their
+constants from AWS-LC v5.16.0,
+generated-src/linux-x86_64/crypto/fipsmodule/p256-x86_64-asm.S, from
+https://github.com/aws/aws-lc/blob/v5.16.0/crypto/fipsmodule/ec/asm/p256-x86_64-asm.pl
+by Shay Gueron and Vlad Krasnov, with further optimization by Andy Polyakov.
+Copyright 2014-2016 The OpenSSL Project Authors. All Rights Reserved.
+Copyright (c) 2014, Intel Corporation. All Rights Reserved.
+Copyright (c) 2015 CloudFlare, Inc.
+Apache License 2.0. See third_party/aws-lc/LICENSE.

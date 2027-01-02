@@ -107,12 +107,12 @@ func P256OrdInverse(k *[4]uint64) {
 // ord(G) and in Montgomery form (with R 2²⁵⁶).
 type p256OrdMontElement [4]uint64
 
-// p256OrdMul multiplies two field elements in the Montgomery domain.
+// p256OrdMulGeneric multiplies two field elements in the Montgomery domain.
 //
 // vet:borrow out1
 // vet:borrow arg1
 // vet:borrow arg2
-func p256OrdMul(out1 *p256OrdMontElement, arg1 *p256OrdMontElement, arg2 *p256OrdMontElement) {
+func p256OrdMulGeneric(out1 *p256OrdMontElement, arg1 *p256OrdMontElement, arg2 *p256OrdMontElement) {
 	x1 := arg1[1]
 	x2 := arg1[2]
 	x3 := arg1[3]
@@ -245,11 +245,11 @@ func p256OrdMul(out1 *p256OrdMontElement, arg1 *p256OrdMontElement, arg2 *p256Or
 	out1[3] = x212&^mask | x203&mask
 }
 
-// p256OrdSqr squares n times a field element in the Montgomery domain.
+// p256OrdSqrGeneric squares n times a field element in the Montgomery domain.
 //
 // vet:borrow out1
 // vet:borrow arg1
-func p256OrdSqr(out1 *p256OrdMontElement, arg1 *p256OrdMontElement, n int) {
+func p256OrdSqrGeneric(out1 *p256OrdMontElement, arg1 *p256OrdMontElement, n int) {
 	x1 := arg1[1]
 	x2 := arg1[2]
 	x3 := arg1[3]

@@ -2,6 +2,14 @@
 
 After quick checks and focused regressions, new product milestones receive a `vX.Y.Z-alpha.YYYYMMDDHHMMSS` tag. The timestamp is in UTC. Alphas are experimental and await full validation. Plain version tags issued under [rule 14](IMPLEMENTATION.md#rules) require full validation on the tagged commit. Earlier tags retain their original status.
 
+## 0.30.0-alpha.20270102090928
+
+**Experimental. Full qualification is pending for the stable candidate.**
+
+Accelerate fresh TLS handshakes on Linux amd64 CPUs with ADX and BMI2. The standard library builds X25519 and P-256 routines from source adapted from AWS-LC 5.16.0. Other CPUs keep the existing implementations. Both backends use the shared assembler. See NOTICE for attribution. The port has no independent audit.
+
+Built with Go 1.27.3. Development checks ran on Linux amd64. Other hosts have not been tested for this revision.
+
 ## 0.30.0-alpha.20270102083250
 
 **Experimental. Full qualification is pending for the stable candidate.**

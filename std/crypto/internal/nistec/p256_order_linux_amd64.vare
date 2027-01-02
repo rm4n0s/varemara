@@ -1,0 +1,40 @@
+package nistec
+
+import "crypto/internal/subtle"
+
+// vet:borrow out
+// vet:borrow x
+// vet:borrow y
+func p256OrdMul(out, x, y *p256OrdMontElement) {
+	if subtle.HasADXAndBMI2() {
+		p256OrdMulADX(out, x, y)
+		return
+	}
+	p256OrdMulGeneric(out, x, y)
+}
+
+// vet:borrow out
+// vet:borrow x
+func p256OrdSqr(out, x *p256OrdMontElement, n int) {
+	// The assembly loop runs at least once. The count is public.
+	if n > 0 && subtle.HasADXAndBMI2() {
+		p256OrdSqrADX(out, x, n)
+		return
+	}
+	p256OrdSqrGeneric(out, x, n)
+}
+
+// vet:borrow out
+// vet:borrow x
+// vet:borrow y
+//
+//vare:extern vr_p256_order_mul
+//vare:stack 48
+func p256OrdMulADX(out, x, y *p256OrdMontElement)
+
+// vet:borrow out
+// vet:borrow x
+//
+//vare:extern vr_p256_order_sqr
+//vare:stack 48
+func p256OrdSqrADX(out, x *p256OrdMontElement, n int)

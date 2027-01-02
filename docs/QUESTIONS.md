@@ -9927,3 +9927,24 @@ Keep the compiler's target baseline and instruction selection unchanged.
 
 **If changed** Recheck both link paths, CPU selection and the encoding
 comparisons before changing the set of supported operand forms.
+
+## 2597. Which AWS-LC optimizations belong in the fresh TLS path? (2027-01-02, step 90.2)
+
+**Choice** Adapt the Linux amd64 source for X25519, P-256 base
+multiplication, field arithmetic and order arithmetic from AWS-LC 5.16.0.
+Use the same generator table and protocol logic as before. Keep portable
+code for other CPUs, and enable the new paths only with BMI2 and ADX.
+CPUID covers ADX, which has no compiler feature flag. Keep the explicit
+BMI2 check to exercise the fallback in tests. Extend the shared assembler
+to accept the double shifts with the count in CL used by the base routine.
+Build both backends from source. No additional build tool, linked library
+or prebuilt object is required. The source mapping is in NOTICE.
+
+A separate trial of the AWS-LC SHA-512 AVX block transform took 6,570 ns
+per 4 KiB against 5,325 ns for the existing implementation with Clang
+release LTO. Leave that routine out. The scalar assembly retained here
+has no independent audit. Upstream verification does not cover this port.
+
+**If changed** Recheck CPU selection, stack and register use, aliases,
+published vectors, fallback agreement, generated instructions, licensing,
+TLS authentication and fresh connection throughput.

@@ -1,0 +1,42 @@
+package fiat
+
+import (
+	"cpu"
+	"testing"
+)
+
+// TestP256Products checks in-place products and squares against the generated field code.
+func TestP256Products(t *testing.T) {
+	checkP256Products(t)
+	defer cpu.Restore(cpu.Hide(cpu.BMI2))
+	checkP256Products(t)
+}
+
+func checkP256Products(t *testing.T) {
+	for i := range 64 {
+		var x, y, want p256MontgomeryDomainFieldElement
+		for j := range x {
+			x[j] = uint64(i*(29+j)) * 0x9e3779b97f4a7c15
+			y[j] = uint64(i*(11+j)) * 0x517cc1b727220a95
+		}
+		// Keep the operands below the field prime.
+		x[3] >>= 1
+		y[3] >>= 1
+		if i == 1 {
+			x = p256MontgomeryDomainFieldElement{0xfffffffffffffffe, 0xffffffff, 0, 0xffffffff00000001}
+			y = x
+		}
+		p256Mul(&want, &x, &y)
+		a, b := x, y
+		p256Product(&a, &a, &y)
+		p256Product(&b, &x, &b)
+		if a != want || b != want {
+			t.Fatalf("aliased product differs at case %d", i)
+		}
+		p256Square(&want, &x)
+		p256Squared(&x, &x)
+		if x != want {
+			t.Fatalf("aliased square differs at case %d", i)
+		}
+	}
+}

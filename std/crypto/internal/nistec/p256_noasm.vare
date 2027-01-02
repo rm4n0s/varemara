@@ -1,0 +1,21 @@
+//vare:build !linux || !amd64
+
+package nistec
+
+// vet:borrow s
+func (p *P256Point) scalarBaseMult(s *p256OrdElement) *P256Point {
+	return p.scalarBaseMultGeneric(s)
+}
+
+// vet:borrow out
+// vet:borrow x
+// vet:borrow y
+func p256OrdMul(out, x, y *p256OrdMontElement) {
+	p256OrdMulGeneric(out, x, y)
+}
+
+// vet:borrow out
+// vet:borrow x
+func p256OrdSqr(out, x *p256OrdMontElement, n int) {
+	p256OrdSqrGeneric(out, x, n)
+}

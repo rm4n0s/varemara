@@ -15,7 +15,22 @@ Elliptic Curve Diffie-Hellman over P-256, P-384, P-521 and Curve25519. All of Go
 
 ## Constant time
 
-Nothing here branches on a secret, and no secret is an index: see the PORT.md of the packages below. `x25519ScalarMult` goes through all 255 bits with `Element.Swap`. What can be seen from outside is whether a private key was refused, and whether a secret of X25519 is zero, which the other side knows.
+Nothing here branches on a secret, and no secret is an index: see the PORT.md of the packages below. The fallback `x25519ScalarMultGeneric` goes through all 255 bits with `Element.Swap`. What can be seen from outside is whether a private key was refused, and whether a secret of X25519 is zero, which the other side knows.
+
+## Linux amd64
+
+The source of the two X25519 routines is AWS-LC 5.16.0, s2n-bignum
+`x86_att/curve25519/curve25519_x25519{,base}.S` under ISC. See
+`NOTICE` and `third_party/s2n-bignum/LICENSE`. The built-in assembler
+reads the expanded System V instructions and the 48,576 bytes of
+read-only constants as text. No external object or library is used.
+
+On CPUs with ADX and BMI2, key generation uses the fixed base routine,
+which scans table entries with conditional moves. Agreement with a
+peer always uses the variable point routine. Both receive raw byte
+arrays. The existing all-zero check remains in `ecdh`. All other
+targets retain the ladder. `TestX25519Dispatch` compares both operations
+with the ladder, including with BMI2 hidden. The port has no independent audit.
 
 ## Changed
 
@@ -56,7 +71,7 @@ Free zeroes nothing, here as in Go: a program that minds what a key leaves in me
 
 ## SIMD
 
-Nothing of its own: the work is in the field arithmetic, see `std/crypto/internal/nistec/PORT.md` and `std/crypto/internal/edwards25519/field/PORT.md`.
+The new routines use scalar integer operations. For the portable field arithmetic, see `std/crypto/internal/nistec/PORT.md` and `std/crypto/internal/edwards25519/field/PORT.md`.
 
 ## Tests
 

@@ -334,6 +334,7 @@ func TestErrors(t *testing.T) {
 		{in("bt", rcx, Imm(-1)), 1, "0 to 255"},
 		{in("btr", rcx, Imm(256)), 1, "0 to 255"},
 		{in("bts", rcx, eax), -1, "no form"},
+		{in("shrd", rax, rcx, al), 2, "in cl"},
 		{in("shld", rax, rcx, Imm(256)), 2, "0 to 255"},
 		{in("shrd", rax, eax, Imm(7)), 1, "different sizes"},
 		{in("endbr64", rax), -1, "no operands"},

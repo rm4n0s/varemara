@@ -1,0 +1,11 @@
+//vare:build !linux || !amd64
+
+package fiat
+
+func p256Product(out, x, y *p256MontgomeryDomainFieldElement) {
+	p256Mul(out, x, y)
+}
+
+func p256Squared(out, x *p256MontgomeryDomainFieldElement) {
+	p256Square(out, x)
+}

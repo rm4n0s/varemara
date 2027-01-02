@@ -25,7 +25,7 @@ const (
 	formImul                    // imul, with one, two or three operands
 	formShift                   // shifts; n is the operation
 	formBit                     // bt, bts, btr with a bit number in the instruction
-	formDoubleShift             // shld, shrd with an immediate count
+	formDoubleShift             // shld, shrd with an immediate count or cl
 	formADX                     // adcx, adox
 	formMulx                    // mulx
 	formPush                    // push
@@ -460,7 +460,7 @@ func (b *Buf) encodeWide(in inst, shape uint16, a []arg) problem {
 			return wrongForm
 		}
 	case formDoubleShift:
-		if shape != shapeRRI {
+		if shape != shapeRRI && shape != shapeRRR {
 			return wrongForm
 		}
 	case formADX:
@@ -472,7 +472,11 @@ func (b *Buf) encodeWide(in inst, shape uint16, a []arg) problem {
 			return wrongForm
 		}
 	}
-	w, bad := sameWidth(a)
+	data := a
+	if in.form == formDoubleShift {
+		data = a[:2]
+	}
+	w, bad := sameWidth(data)
 	if bad.msg != "" {
 		return bad
 	}
@@ -481,6 +485,13 @@ func (b *Buf) encodeWide(in inst, shape uint16, a []arg) problem {
 	}
 	switch in.form {
 	case formBit, formDoubleShift:
+		if shape == shapeRRR {
+			if a[2].w != W8 || a[2].n != uint8(RCX) {
+				return problem{2, "the number of bits is in cl or in the instruction"}
+			}
+			b.opRR(in.op+1, a[1].n, a[0].n)
+			return problem{}
+		}
 		last := len(a) - 1
 		if a[last].v < 0 || a[last].v > math.MaxUint8 {
 			return problem{last, "the bit number or count is from 0 to 255"}

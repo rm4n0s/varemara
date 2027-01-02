@@ -47,8 +47,7 @@ func (c *x25519Curve) NewPrivateKey(key []byte) PrivateKey cant InvalidPrivateKe
 	}
 	k := PrivateKey{curve: c, public: PublicKey{curve: c}}
 	copy(k.x25519[:], key)
-	x25519Basepoint := [32]byte{9}
-	x25519ScalarMult(&k.public.x25519, &k.x25519, &x25519Basepoint)
+	x25519BaseMult(&k.public.x25519, &k.x25519)
 	// We don't check for the all-zero public key here because the scalar is
 	// never zero because of clamping, and the basepoint is not the identity in
 	// the prime-order subgroup(s).
@@ -81,8 +80,15 @@ func (c *x25519Curve) ecdh(local *PrivateKey, remote *PublicKey, a mem.Allocator
 
 // vet:borrow dst
 // vet:borrow scalar
+func x25519BaseMultGeneric(dst, scalar *[32]byte) {
+	base := [32]byte{9}
+	x25519ScalarMultGeneric(dst, scalar, &base)
+}
+
+// vet:borrow dst
+// vet:borrow scalar
 // vet:borrow point
-func x25519ScalarMult(dst, scalar, point *[32]byte) {
+func x25519ScalarMultGeneric(dst, scalar, point *[32]byte) {
 	e := *scalar
 	e[0] &= 248
 	e[31] &= 127

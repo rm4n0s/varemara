@@ -1,0 +1,59 @@
+package nistec
+
+import (
+	"bytes"
+	"cpu"
+	"testing"
+)
+
+// TestP256Dispatch checks base multiplication and the order operations with
+// the host features and with the fast path disabled.
+func TestP256Dispatch(t *testing.T) {
+	checkP256Dispatch(t)
+	defer cpu.Restore(cpu.Hide(cpu.BMI2))
+	checkP256Dispatch(t)
+}
+
+func checkP256Dispatch(t *testing.T) {
+	for i := range 32 {
+		var in [32]byte
+		for j := range in {
+			in[j] = byte(i * (17 + j*13))
+		}
+		if i == 1 {
+			for j := range in {
+				in[j] = 255
+			}
+		}
+		var s p256OrdElement
+		_, err := s.SetBytes(in[:])
+		if err != nil {
+			t.Fatalf("32-byte scalar rejected at case %d", i)
+		}
+		var got, want P256Point
+		got.scalarBaseMult(&s)
+		want.scalarBaseMultGeneric(&s)
+		if !bytes.Equal(got.Bytes(context.temp), want.Bytes(context.temp)) {
+			t.Fatalf("base multiplication differs at case %d", i)
+		}
+
+		var x, y, expected p256OrdMontElement
+		p256OrdToMontgomery(&x, &s)
+		p256OrdSqrGeneric(&y, &x, 3)
+		p256OrdMulGeneric(&expected, &x, &y)
+		a, b := x, y
+		p256OrdMul(&a, &a, &y)
+		p256OrdMul(&b, &x, &b)
+		if a != expected || b != expected {
+			t.Fatalf("order product differs at case %d", i)
+		}
+		for _, n := range [...]int{0, 1, 2, 7, 32} {
+			p256OrdSqrGeneric(&expected, &x, n)
+			a = x
+			p256OrdSqr(&a, &a, n)
+			if a != expected {
+				t.Fatalf("order square differs at case %d after %d rounds", i, n)
+			}
+		}
+	}
+}

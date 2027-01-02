@@ -1672,6 +1672,7 @@ shl r64, r8                                            16 f681e3d79687189a  shl 
 shl r64, imm                                           21 aa1e64531d759090  shl rax, 1 48d1e0
 shl m64, r8                                           240 f7d18d442697b06c  shl qword [rcx], cl 48d321
 shl m64, imm                                          245 8bc2bc35d6328082  shl qword [rcx], 1 48d121
+shld r64, r64, r8                                      31 37c5b9808d53360a  shld rax, rdx, cl 480fa5d0
 shld r64, r64, imm                                     36 17c2d3ed20af1b28  shld rax, rdx, 1 480fa4d001
 shr r8, r8                                             16 5b544151f1aba438  shr al, cl d2e8
 shr r8, imm                                            21 fd288ef2d41a0518  shr al, 1 d0e8
@@ -1689,6 +1690,7 @@ shr r64, r8                                            16 f8cc323500f03423  shr 
 shr r64, imm                                           21 b633f9b1e962e0b7  shr rax, 1 48d1e8
 shr m64, r8                                           240 9ce8e9f185d9995c  shr qword [rcx], cl 48d329
 shr m64, imm                                          245 ce83e18d5838f6f1  shr qword [rcx], 1 48d129
+shrd r64, r64, r8                                      31 e7ca7ed43c227ffc  shrd rax, rdx, cl 480fadd0
 shrd r64, r64, imm                                     36 1399f5ac8ede764d  shrd rax, rdx, 1 480facd001
 shufpd xmm, m, imm                                     28 8e8190b187d883e5  shufpd xmm0, [rcx], 1 660fc60101
 shufpd xmm, m128, imm                                 260 0a79bd644e979a06  shufpd xmm0, xmmword [rcx], 1 660fc60101

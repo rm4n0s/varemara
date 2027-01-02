@@ -1,0 +1,42 @@
+package ecdh
+
+import "crypto/internal/subtle"
+
+// vet:borrow dst
+// vet:borrow scalar
+// vet:borrow point
+func x25519ScalarMult(dst, scalar, point *[32]byte) {
+	if subtle.HasADXAndBMI2() {
+		x25519ADX(dst, scalar, point)
+		return
+	}
+	x25519ScalarMultGeneric(dst, scalar, point)
+}
+
+// The caller knows the base point from the operation, without inspecting
+// any bytes of the peer's public key.
+//
+// vet:borrow dst
+// vet:borrow scalar
+func x25519BaseMult(dst, scalar *[32]byte) {
+	if subtle.HasADXAndBMI2() {
+		x25519BaseADX(dst, scalar)
+		return
+	}
+	x25519BaseMultGeneric(dst, scalar)
+}
+
+// vet:borrow dst
+// vet:borrow scalar
+// vet:borrow point
+//
+//vare:extern vr_curve25519_x25519
+//vare:stack 464
+func x25519ADX(dst, scalar, point *[32]byte)
+
+// vet:borrow dst
+// vet:borrow scalar
+//
+//vare:extern vr_curve25519_x25519base
+//vare:stack 536
+func x25519BaseADX(dst, scalar *[32]byte)

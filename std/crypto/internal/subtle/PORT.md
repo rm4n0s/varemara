@@ -12,6 +12,11 @@ The functions of `crypto/subtle` that work on slices, and `ConstantTimeLessOrEqB
 - `xorBytesGeneric` takes the three slices, and Go's `xorBytes` the addresses of their first bytes, for its assembly. It takes words one after the other where Go makes slices of words.
 - The two buffers of 8 bytes in `ConstantTimeLessOrEqBytes` are arrays, so it takes no memory.
 
+On Linux amd64, `HasADXAndBMI2` gates the X25519 and P-256 assembly.
+The Varemara probe checks CPUID leaf availability before reading both
+bits in leaf 7, subleaf 0. The feature check also honors `cpu.Hide`
+for BMI2. This check is independent of the data being processed.
+
 ## Left out
 
 `supportsUnaligned`: a pointer to a word is at a multiple of its size here (SPEC §7.1). `xor_asm.go` and the assembly.

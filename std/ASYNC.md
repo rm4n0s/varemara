@@ -67,6 +67,11 @@ decoder reading an arbitrary io.Reader must allow for blocking.
 The `host` signal on the edwards25519 field product comes from an
 assembly declaration. The routine works entirely on caller memory,
 without system calls or callbacks, so the arithmetic stays resident.
+The same applies to the Linux amd64 X25519 and P-256 arithmetic. The
+instructions read caller memory, fixed tables and CPU feature flags.
+The scanner also sees P-256 through the other curves' shared method
+names. Their field arithmetic still runs in memory. An async TLS
+handshake continues to use the worker pool for CPU work.
 
 ## Baseline at 1aba68bb
 

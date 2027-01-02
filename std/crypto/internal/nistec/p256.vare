@@ -615,13 +615,15 @@ func boothW6(in uint64) (uint8, int) {
 //
 // vet:borrow scalar
 func (p *P256Point) ScalarBaseMult(scalar []byte) *P256Point cant {
-	// This function works like ScalarMult above, but the table is fixed and
-	// "pre-doubled" for each iteration, so instead of doubling we move to the
-	// next table at each iteration.
-
 	var s p256OrdElement
 	_ = try s.SetBytes(scalar)
+	return p.scalarBaseMult(&s)
+}
 
+// The generic implementation uses one pre-doubled table per window.
+//
+// vet:borrow s
+func (p *P256Point) scalarBaseMultGeneric(s *p256OrdElement) *P256Point {
 	// Start scanning the window from the most significant bits. We move by
 	// 6 bits at a time and need to finish at -1, so -1 + 6 * 42 = 251.
 	index := 251

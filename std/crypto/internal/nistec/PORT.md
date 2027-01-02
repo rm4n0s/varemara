@@ -16,6 +16,27 @@ What depends on the numbers, as in Go: `Bytes`, `BytesX` and `BytesCompressed` a
 
 `p384.go` and `p521.go` are made by a program in Go, from a template with the numbers of the curve. The same was done here: one template and the numbers read out of Go's files, for P-224, P-384 and P-521. The three formulas (`Add`, `Double`, `AddAffine`) and the exponentiations were converted line by line by a script, with Go's comment behind every line: `t3 := new(fiat.P256Element).Add(&p1.x, &p1.y)` is `t3.Add(&p1.x, &p1.y)`, with a variable in front.
 
+## Linux amd64
+
+P-256 keeps the existing length check, scalar conversion and generator
+table. With ADX and BMI2 the base multiplication uses the System V
+source of AWS-LC 5.16.0, s2n-bignum `x86_att/p256/p256_scalarmulbase.S`
+under ISC. Each of the 43 six-bit windows scans a full block of 32
+points. Convert both coordinates back to Montgomery form and select
+the infinity representation for (0, 0) without branching on the point.
+
+Order inversion keeps the same sequence of products and repeated
+squares. The ADX functions come from AWS-LC 5.16.0,
+`p256-x86_64-asm.S`, under Apache 2.0. The repeated square takes a
+positive public count. The portable code handles zero. The only XMM
+operations here hold and clear scalar temporaries. See `NOTICE`,
+`third_party/s2n-bignum/LICENSE` and `third_party/aws-lc/LICENSE`.
+
+The portable implementations remain available on every target.
+`TestP256Dispatch` compares point encodings and checks overlapping
+order inputs with host features enabled and with BMI2 hidden. The
+port has no independent audit.
+
 ## Changed
 
 | Go | Here | Why |

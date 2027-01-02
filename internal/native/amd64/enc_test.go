@@ -260,6 +260,7 @@ func table() []ins {
 	}
 	for _, name := range []string{"shld", "shrd"} {
 		add(name, gp(R13, W64), gp(RCX, W64), Imm(59))
+		add(name, gp(R8, W64), gp(R9, W64), gp(RCX, W8))
 	}
 	for _, source := range []Operand{gp(R10, W64), at(0, MemBI(R15, R8, 8, 16)), at(W64, MemSym(1, 0))} {
 		add("mulx", gp(R14, W64), gp(R9, W64), source)

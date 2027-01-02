@@ -32,7 +32,7 @@ import "embed"
 //go:embed crypto/cipher/cbc.vare crypto/cipher/cfb.vare crypto/cipher/cipher.vare crypto/cipher/ctr.vare crypto/cipher/gcm.vare crypto/cipher/io.vare crypto/cipher/ofb.vare
 //go:embed crypto/cryptobyte/asn1.vare crypto/cryptobyte/builder.vare crypto/cryptobyte/string.vare
 //go:embed crypto/cryptobyte/asn1/asn1.vare
-//go:embed crypto/ecdh/ecdh.vare crypto/ecdh/nist.vare crypto/ecdh/x25519.vare
+//go:embed crypto/ecdh/curve25519_x25519_linux_amd64.s crypto/ecdh/curve25519_x25519base_linux_amd64.s crypto/ecdh/ecdh.vare crypto/ecdh/nist.vare crypto/ecdh/x25519.vare crypto/ecdh/x25519_linux_amd64.vare crypto/ecdh/x25519_noasm.vare
 //go:embed crypto/ecdsa/ecdsa.vare crypto/ecdsa/ecdsa_legacy.vare
 //go:embed crypto/ed25519/ed25519.vare crypto/ed25519/sign.vare
 //go:embed crypto/elliptic/elliptic.vare crypto/elliptic/params.vare
@@ -50,15 +50,15 @@ import "embed"
 //go:embed crypto/internal/edwards25519/doc.vare crypto/internal/edwards25519/edwards25519.vare crypto/internal/edwards25519/scalar.vare crypto/internal/edwards25519/scalar_fiat.vare crypto/internal/edwards25519/scalarmult.vare crypto/internal/edwards25519/tables.vare
 //go:embed crypto/internal/edwards25519/field/fe.vare crypto/internal/edwards25519/field/fe_generic.vare crypto/internal/edwards25519/field/fe_linux_amd64.s crypto/internal/edwards25519/field/fe_linux_amd64.vare crypto/internal/edwards25519/field/fe_noasm.vare
 //go:embed crypto/internal/hkdf/hkdf.vare
-//go:embed crypto/internal/nistec/nistec.vare crypto/internal/nistec/p224.vare crypto/internal/nistec/p224_sqrt.vare crypto/internal/nistec/p256.vare crypto/internal/nistec/p256_ordinv.vare crypto/internal/nistec/p256_table.vare crypto/internal/nistec/p384.vare crypto/internal/nistec/p521.vare
-//go:embed crypto/internal/nistec/fiat/p224.vare crypto/internal/nistec/fiat/p224_fiat64.vare crypto/internal/nistec/fiat/p224_invert.vare crypto/internal/nistec/fiat/p256.vare crypto/internal/nistec/fiat/p256_fiat64.vare crypto/internal/nistec/fiat/p256_invert.vare crypto/internal/nistec/fiat/p384.vare crypto/internal/nistec/fiat/p384_fiat64.vare crypto/internal/nistec/fiat/p384_invert.vare crypto/internal/nistec/fiat/p521.vare crypto/internal/nistec/fiat/p521_fiat64.vare crypto/internal/nistec/fiat/p521_invert.vare
+//go:embed crypto/internal/nistec/nistec.vare crypto/internal/nistec/p224.vare crypto/internal/nistec/p224_sqrt.vare crypto/internal/nistec/p256.vare crypto/internal/nistec/p256_base_linux_amd64.vare crypto/internal/nistec/p256_noasm.vare crypto/internal/nistec/p256_order_linux_amd64.s crypto/internal/nistec/p256_order_linux_amd64.vare crypto/internal/nistec/p256_ordinv.vare crypto/internal/nistec/p256_scalarmulbase_linux_amd64.s crypto/internal/nistec/p256_table.vare crypto/internal/nistec/p384.vare crypto/internal/nistec/p521.vare
+//go:embed crypto/internal/nistec/fiat/bignum_montmul_p256_linux_amd64.s crypto/internal/nistec/fiat/bignum_montsqr_p256_linux_amd64.s crypto/internal/nistec/fiat/p224.vare crypto/internal/nistec/fiat/p224_fiat64.vare crypto/internal/nistec/fiat/p224_invert.vare crypto/internal/nistec/fiat/p256.vare crypto/internal/nistec/fiat/p256_fiat64.vare crypto/internal/nistec/fiat/p256_invert.vare crypto/internal/nistec/fiat/p256_linux_amd64.vare crypto/internal/nistec/fiat/p256_noasm.vare crypto/internal/nistec/fiat/p384.vare crypto/internal/nistec/fiat/p384_fiat64.vare crypto/internal/nistec/fiat/p384_invert.vare crypto/internal/nistec/fiat/p521.vare crypto/internal/nistec/fiat/p521_fiat64.vare crypto/internal/nistec/fiat/p521_invert.vare
 //go:embed crypto/internal/poly1305/poly1305.vare crypto/internal/poly1305/simd.vare crypto/internal/poly1305/sum_generic.vare
 //go:embed crypto/internal/rand/rand.vare
 //go:embed crypto/internal/rsa/keygen.vare crypto/internal/rsa/pkcs1v15.vare crypto/internal/rsa/pkcs1v22.vare crypto/internal/rsa/rsa.vare
 //go:embed crypto/internal/sha256/sha256.vare crypto/internal/sha256/sha256block.vare crypto/internal/sha256/sha256block_noasm.vare crypto/internal/sha256/sha256block_shani.vare
 //go:embed crypto/internal/sha3/hashes.vare crypto/internal/sha3/keccakf.vare crypto/internal/sha3/sha3.vare crypto/internal/sha3/sha3_noasm.vare crypto/internal/sha3/shake.vare
 //go:embed crypto/internal/sha512/sha512.vare crypto/internal/sha512/sha512block.vare crypto/internal/sha512/sha512block_noasm.vare
-//go:embed crypto/internal/subtle/constant_time.vare crypto/internal/subtle/simd.vare crypto/internal/subtle/xor.vare crypto/internal/subtle/xor_generic.vare
+//go:embed crypto/internal/subtle/adx_linux_amd64.s crypto/internal/subtle/adx_linux_amd64.vare crypto/internal/subtle/constant_time.vare crypto/internal/subtle/simd.vare crypto/internal/subtle/xor.vare crypto/internal/subtle/xor_generic.vare
 //go:embed crypto/internal/sysrand/rand.vare crypto/internal/sysrand/rand_freestanding.vare crypto/internal/sysrand/rand_hosted.vare
 //go:embed crypto/internal/tls12/tls12.vare
 //go:embed crypto/internal/tls13/tls13.vare

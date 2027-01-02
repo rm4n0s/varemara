@@ -1,0 +1,14 @@
+package subtle
+
+import "cpu"
+
+// CPU detection runs once. Keep the cpu.Has check at the call site so
+// tests can exercise the fallback with cpu.Hide.
+var wideArithmetic = probeWideArithmetic() != 0
+
+// HasADXAndBMI2 reports whether the Linux amd64 field routines can run.
+func HasADXAndBMI2() bool { return wideArithmetic && cpu.Has(cpu.BMI2) }
+
+//vare:extern vr_crypto_has_adx_bmi2
+//vare:stack 8
+func probeWideArithmetic() uint32

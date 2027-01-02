@@ -36,6 +36,20 @@ No function branches on a number. `Selectznz` is a mask, and `SetBytes` and `Equ
 
 No function takes memory.
 
+## Linux amd64
+
+`P256Element.Mul` and `Square` accept the same reduced four-limb
+Montgomery inputs as before. On CPUs with ADX and BMI2 they call the
+expanded System V assembly from AWS-LC 5.16.0, s2n-bignum
+`x86_att/p256/bignum_montmul_p256.S` and `bignum_montsqr_p256.S`
+under ISC. See `NOTICE` and `third_party/s2n-bignum/LICENSE`.
+These are scalar operations. `SetCanonicalLimbs` is internal to the
+library and takes only reduced output from the base multiplication.
+External encodings still go through `SetBytes`.
+
+`TestP256Products` compares in-place operations with the generated
+arithmetic, which remains the fallback. The port has no independent audit.
+
 ## SIMD
 
 The generated functions are chains of products and carries of 64 bits, which vectors do not have: see `crypto/internal/nistec`. `Selectznz` is four to nine numbers.

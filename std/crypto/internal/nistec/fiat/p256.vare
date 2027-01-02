@@ -111,7 +111,7 @@ func (e *P256Element) Sub(t1, t2 *P256Element) *P256Element {
 // vet:borrow t1
 // vet:borrow t2
 func (e *P256Element) Mul(t1, t2 *P256Element) *P256Element {
-	p256Mul(&e.x, &t1.x, &t2.x)
+	p256Product(&e.x, &t1.x, &t2.x)
 	return e
 }
 
@@ -119,7 +119,7 @@ func (e *P256Element) Mul(t1, t2 *P256Element) *P256Element {
 //
 // vet:borrow t
 func (e *P256Element) Square(t *P256Element) *P256Element {
-	p256Square(&e.x, &t.x)
+	p256Squared(&e.x, &t.x)
 	return e
 }
 

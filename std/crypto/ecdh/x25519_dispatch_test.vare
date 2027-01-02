@@ -1,0 +1,40 @@
+package ecdh
+
+import (
+	"cpu"
+	"testing"
+)
+
+// TestX25519Dispatch compares both operations with the portable ladder.
+func TestX25519Dispatch(t *testing.T) {
+	checkX25519Dispatch(t)
+	defer cpu.Restore(cpu.Hide(cpu.BMI2))
+	checkX25519Dispatch(t)
+}
+
+func checkX25519Dispatch(t *testing.T) {
+	for n := range 32 {
+		var scalar, point, want, got [32]byte
+		for i := range scalar {
+			scalar[i] = byte(n * (79 + i*27))
+			point[i] = byte(n * (113 + i*31))
+		}
+		if n == 1 {
+			for i := range scalar {
+				scalar[i] = 255
+				point[i] = 255
+			}
+		}
+
+		x25519BaseMultGeneric(&want, &scalar)
+		x25519BaseMult(&got, &scalar)
+		if got != want {
+			t.Fatalf("base multiplication differs at case %d", n)
+		}
+		x25519ScalarMultGeneric(&want, &scalar, &point)
+		x25519ScalarMult(&got, &scalar, &point)
+		if got != want {
+			t.Fatalf("peer multiplication differs at case %d", n)
+		}
+	}
+}

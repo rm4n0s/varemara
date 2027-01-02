@@ -1,0 +1,45 @@
+package fiat
+
+import "crypto/internal/subtle"
+
+// The field representation is four little-endian 64-bit Montgomery
+// limbs in both implementations. The output may alias either input.
+func p256Product(out, x, y *p256MontgomeryDomainFieldElement) {
+	if subtle.HasADXAndBMI2() {
+		p256MulADX(out, x, y)
+		return
+	}
+	p256Mul(out, x, y)
+}
+
+func p256Squared(out, x *p256MontgomeryDomainFieldElement) {
+	if subtle.HasADXAndBMI2() {
+		p256SquareADX(out, x)
+		return
+	}
+	p256Square(out, x)
+}
+
+// vet:borrow out
+// vet:borrow x
+// vet:borrow y
+//
+//vare:extern vr_bignum_montmul_p256
+//vare:stack 40
+func p256MulADX(out, x, y *p256MontgomeryDomainFieldElement)
+
+// vet:borrow out
+// vet:borrow x
+//
+//vare:extern vr_bignum_montsqr_p256
+//vare:stack 48
+func p256SquareADX(out, x *p256MontgomeryDomainFieldElement)
+
+// SetCanonicalLimbs converts a reduced affine coordinate returned by
+// the amd64 base multiplication from little-endian limbs into the
+// Montgomery domain. Use SetBytes for external encodings.
+//
+// vet:borrow v
+func (e *P256Element) SetCanonicalLimbs(v *[4]uint64) {
+	p256ToMontgomery(&e.x, (*p256NonMontgomeryDomainFieldElement)(v))
+}

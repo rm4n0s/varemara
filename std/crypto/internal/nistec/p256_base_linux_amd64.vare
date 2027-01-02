@@ -1,0 +1,33 @@
+package nistec
+
+import "crypto/internal/subtle"
+
+// vet:borrow s
+func (p *P256Point) scalarBaseMult(s *p256OrdElement) *P256Point {
+	if !subtle.HasADXAndBMI2() {
+		return p.scalarBaseMultGeneric(s)
+	}
+
+	// Each of the 43 blocks contains 32 affine points for a six-bit
+	// window, already in the Montgomery domain. The output is ordinary
+	// affine coordinates, with (0, 0) denoting the point at infinity.
+	var xy [2][4]uint64
+	p256BaseADX(&xy, s, 6, &p256PrecomputedEmbed)
+	var q P256Point
+	q.x.SetCanonicalLimbs(&xy[0])
+	q.y.SetCanonicalLimbs(&xy[1])
+	q.z.One()
+	infinity := NewP256Point()
+	return p.Select(&infinity, &q, q.x.IsZero()&q.y.IsZero())
+}
+
+// The outer frame uses 400 bytes. Its largest nested call adds
+// an 8-byte return address and a 288-byte frame for inversion.
+//
+// vet:borrow out
+// vet:borrow scalar
+// vet:borrow table
+//
+//vare:extern vr_p256_scalarmulbase
+//vare:stack 696
+func p256BaseADX(out *[2][4]uint64, scalar *p256OrdElement, width uint64, table *[43 * 32 * 2 * 4]uint64)
