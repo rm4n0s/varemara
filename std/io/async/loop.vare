@@ -1,4 +1,4 @@
-// Package async collects TCP operations and adapter results on a caller-owned loop.
+// Package async collects socket operations and adapter results on a caller-owned loop.
 // One thread submits work, collects results and checks them. Wake and Cancel may also
 // run on another thread. Stop all other callers before freeing the loop.
 //
@@ -65,6 +65,7 @@ type Completion struct {
 }
 
 type operation struct {
+	packet                 *Packet
 	waiting                ID
 	provider               Provider
 	budget                 *Budget
@@ -141,7 +142,7 @@ func New(config Config, a mem.Allocator = context.allocator) *Loop cant InvalidC
 		}
 	}
 	if !hasSockets || config.Backend != reactor.System && config.Backend != completionSystem && config.Backend != "poll" {
-		fail Unsupported("unsupported TCP loop implementation")
+		fail Unsupported("unsupported socket loop implementation")
 	}
 	if config.MaxConnections < 0 || config.MaxConnections > 1<<20 ||
 		config.MaxOperations < 0 || config.MaxOperations > 1<<20 ||
@@ -228,6 +229,7 @@ func (l *Loop) Free() {
 	}
 	for i := range l.ops {
 		l.detach(&l.ops[i])
+		l.ops[i].releasePacket(false)
 		if l.ops[i].provider != nil {
 			l.releaseProvider(&l.ops[i], false)
 		}
@@ -335,6 +337,7 @@ func (c *Completion) Check() cant Consumed {
 	if op.provider != nil {
 		l.releaseProvider(op, op.err == nil)
 	}
+	op.releasePacket(op.err == nil)
 	err := op.err
 	*op = operation{}
 	l.requests.Release(c.ID.key)

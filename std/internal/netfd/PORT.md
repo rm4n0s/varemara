@@ -32,3 +32,7 @@ The sockets of the package `net` stand on this package, and the functions of `ne
 ## SIMD
 
 Nothing: the bytes of a connection are moved by the system.
+
+TryReadMsg and TryWriteMsg perform one nonblocking message transfer for
+the loop owner. ReadMsg and WriteMsg use the same receive and send
+attempts with the synchronous wait and deadline rules.

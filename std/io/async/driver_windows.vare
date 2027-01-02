@@ -17,6 +17,7 @@ type platform struct {
 type message struct {
 	at          runtime.Overlapped
 	op          *operation
+	datagram    runtime.PortDatagram
 	flags, done uint32
 	addresses   [128]byte
 	to          runtime.SockAddr
@@ -45,6 +46,9 @@ func (p *platform) start(op *operation, addr *runtime.SockAddr) int {
 	}
 	m := &op.message
 	*m = message{op: op}
+	if packet := op.packet; packet != nil {
+		return m.datagram.Start(s.number, &m.at, packet.Data, packet.Control, &packet.address, op.result.Kind == WriteDone)
+	}
 	switch op.result.Kind {
 	case AcceptDone:
 		if e := op.peer.fd.Open(s.fd.Family, runtime.SOCK_STREAM, 0); e != 0 {
@@ -81,6 +85,9 @@ func (p *platform) wait(ms int) int {
 			return e
 		}
 		op := (*message)(unsafe.Pointer(at)).op
+		if packet := op.packet; packet != nil && op.result.Kind == ReadDone {
+			n, packet.ControlBytes, packet.Flags, e = op.message.datagram.Received(&packet.address, n, e)
+		}
 		if e == 0 {
 			switch op.result.Kind {
 			case ConnectDone:

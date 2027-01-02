@@ -1,0 +1,281 @@
+//vare:build !wasm32
+package async
+
+import (
+	"net"
+	"destiny"
+	"internal/reactor"
+	"internal/netfd"
+	"runtime"
+	"testing"
+)
+
+// covers: VR-3563
+func TestPackets(t *testing.T) {
+	for _, backend := range []string{"", "poll", reactor.System, completionSystem} {
+		l, err := New(Config{Backend: backend, MaxConnections: 2, MaxOperations: 4})
+		if err != nil {
+			if backend == "" || !err.HasRoute(New.Unsupported) {
+				t.Fatal(err)
+			}
+			t.Logf("backend %q unavailable", backend)
+			continue
+		}
+		checkPackets(t, l, "udp4", "127.0.0.1:0")
+		checkPackets(t, l, "udp6", "[::1]:0")
+		l.Free()
+	}
+}
+
+func checkPackets(t *testing.T, l *Loop, network, local string) {
+	server, err := l.ListenUDP(network, local)
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr, err := l.LocalAddr(server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := l.DialUDP(network, local, addr.String(context.temp))
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer, err := l.LocalAddr(client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote, err := l.RemoteAddr(client)
+	if err != nil || remote != addr {
+		t.Fatal("wrong connected address")
+	}
+	if l.TryDetach(server) != nil {
+		t.Fatal("packet escaped as stream")
+	}
+	var data [3]byte
+	var buf [2]byte
+	var control [128]byte
+	for i := 0; i < 24; i++ {
+		data[0] = byte(i)
+		src := Packet{Data: data[:i%4]}
+		dst := Packet{Data: buf[:], Control: control[:]}
+		read, err := l.ReadPacket(server, &dst)
+		if err != nil {
+			t.Fatal(err)
+		}
+		send, err := l.WritePacket(client, &src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var batch [1]Completion
+		for range 2 {
+			n, err := l.Wait(batch[:])
+			if err != nil || n != 1 {
+				t.Fatal("missing packet")
+			}
+			c := &batch[0]
+			if err := c.Check(); err != nil {
+				t.Fatal(err)
+			}
+			if c.ID == read {
+				if c.N != min(2, i%4) || dst.Addr != peer || (dst.Flags&runtime.MSG_TRUNC != 0) != (i%4 == 3) || c.N > 0 && buf[0] != byte(i) {
+					t.Fatal("message boundaries, address or flags")
+				}
+			} else if c.ID != send || c.N != i%4 {
+				t.Fatal("short datagram")
+			}
+		}
+		dst.Control = nil
+		dst.Data = buf[:min(2, i%4)]
+		echo, err := l.WritePacket(server, &dst)
+		if err != nil {
+			t.Fatal(err)
+		}
+		success(t, l, echo)
+		id, err := l.ReadPacket(client, &src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c := success(t, l, id); c.N != len(dst.Data) {
+			t.Fatal("bad echo")
+		}
+	}
+	var packet Packet
+	id, err := l.ReadPacket(server, &packet)
+	if err != nil || !l.Cancel(id) {
+		t.Fatal("cancel")
+	}
+	c := one(t, l, id)
+	if err := c.Check(); err == nil || !err.HasRoute(Loop.ReadPacket->operation.report.Cancelled) {
+		t.Error("wrong cancellation route")
+	}
+	id, err = l.ReadPacket(server, &packet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	closeID, err := l.Close(server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c = one(t, l, id)
+	if err := c.Check(); err == nil || !err.HasRoute(Loop.ReadPacket->operation.report.Closed) {
+		t.Error("wrong close route")
+	}
+	success(t, l, closeID)
+	closeSocket(t, l, client)
+}
+
+// covers: VR-3563
+func TestPacketErrors(t *testing.T) {
+	l, err := New(Config{MaxConnections: 1, MaxOperations: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Free()
+	if _, err := l.ListenUDP("udp4", "host:3"); err == nil || !err.HasRoute(Loop.ListenUDP->udpEndpoint.InvalidAddress) {
+		t.Fatal("numeric address required")
+	}
+	if _, err := l.DialUDP("udp", "[::1]:0", "127.0.0.1:2"); err == nil || !err.HasRoute(Loop.DialUDP.InvalidAddress) {
+		t.Fatal("family mismatch")
+	}
+	if _, err := l.AdoptUDP(nil); err == nil || !err.HasRoute(Loop.AdoptUDP.Closed) {
+		t.Fatal("nil socket")
+	}
+	c, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Free()
+	if err := c.SetReadBuffer(32768); err != nil {
+		t.Fatal(err)
+	}
+	h, err := l.AdoptUDP(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.AdoptUDP(c); err == nil || !err.HasRoute(Loop.AdoptUDP.QueueFull) {
+		t.Fatal("capacity")
+	}
+	if _, err := l.ListenUDP("udp4", "127.0.0.1:0"); err == nil || !err.HasRoute(Loop.ListenUDP->Loop.openUDP.QueueFull) {
+		t.Fatal("capacity")
+	}
+	var p, q Packet
+	if _, err := l.WritePacket(h, &p); err == nil || !err.HasRoute(Loop.WritePacket->Loop.packetSlot.InvalidPacket) {
+		t.Fatal("destination required")
+	}
+	if _, err := l.ReadPacket(h, &p); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.ReadPacket(h, &q); err == nil || !err.HasRoute(Loop.ReadPacket->Loop.packetSlot.Busy) {
+		t.Fatal("busy")
+	}
+	q.Addr = c.LocalAddr().(*net.UDPAddr).AddrPort()
+	if _, err := l.WritePacket(h, &q); err == nil || !err.HasRoute(Loop.WritePacket->Loop.packetSlot->Loop.reserve.QueueFull) {
+		t.Fatal("queue full")
+	}
+	closeID, err := l.Close(h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var batch [1]Completion
+	_, _ = l.Wait(batch[:])
+	if err := batch[0].Check(); err == nil {
+		t.Fatal("pending receive survived close")
+	}
+	success(t, l, closeID)
+	held, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Free()
+	if _, err := l.ListenUDP("udp4", held.LocalAddr().String(context.temp)); err == nil || !err.HasRoute(Loop.ListenUDP->Loop.openUDP.Failed) {
+		t.Error("unavailable bind")
+	}
+}
+
+// covers: VR-3563
+func TestPacketOutcomes(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	a, b := testLoop(t), testLoop(t)
+	defer a.Free()
+	defer b.Free()
+	ln, err := a.ListenUDP("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	local, err := a.LocalAddr(ln)
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer, err := b.DialUDP("udp4", "", local.String(context.temp))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var in, out Packet
+	recv, err := a.ReadPacket(ln, &in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	send, err := b.WritePacket(peer, &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	success(t, b, send)
+	success(t, a, recv)
+	if !tree.HasRoute(Loop.ListenUDP.Listening) || !tree.HasRoute(Loop.DialUDP.Dialed) ||
+		!tree.HasRoute(Loop.ReadPacket->operation.record.Read) || !tree.HasRoute(Loop.WritePacket->operation.record.Written) {
+		t.Error(tree.String())
+	}
+}
+
+// Model a saturated send queue independently of host buffer sizes.
+// covers: VR-3563
+func TestPacketPending(t *testing.T) {
+	l := testLoop(t, "poll")
+	defer l.Free()
+	h, err := l.DialUDP("udp4", "", "127.0.0.1:9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var in, out Packet
+	out.Data = []byte{1, 2}
+	for _, short := range []bool{true, false} {
+		s, id, err := l.packetSlot(h, &out, WriteDone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := l.save(id, here(l.a)); err != nil {
+			t.Fatal(err)
+		}
+		op := &l.ops[id.key.Index()]
+		op.packet = &out
+		s.write = id
+		if !l.begin(id, s) {
+			t.Fatal("submission")
+		}
+		if short {
+			l.finishPacket(op, 1, netfd.OK, 0)
+			c := one(t, l, id)
+			if err := c.Check(); err == nil || !err.HasRoute(operation.report.Failed) || c.N != 1 || s.write != (ID{}) {
+				t.Fatal("retried a short send")
+			}
+			continue
+		}
+		read, err := l.ReadPacket(h, &in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		closeID, err := l.Close(h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, pending := range []ID{read, id} {
+			c := one(t, l, pending)
+			if err := c.Check(); err == nil || !err.HasRoute(operation.report.Closed) {
+				t.Fatal("missed pending direction")
+			}
+		}
+		success(t, l, closeID)
+	}
+}

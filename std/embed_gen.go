@@ -137,7 +137,7 @@ import "embed"
 //go:embed internal/testroutes/testroutes.vare
 //go:embed internal/testsys/target_ios.vare internal/testsys/target_other.vare internal/testsys/testsys.vare internal/testsys/testsys_nonwindows.vare internal/testsys/testsys_windows.vare
 //go:embed io/io.vare io/multi.vare io/pipe.vare
-//go:embed io/async/acceptor.vare io/async/cancel.vare io/async/driver.vare io/async/driver_linux.vare io/async/driver_other.vare io/async/driver_windows.vare io/async/loop.vare io/async/platform.vare io/async/platform_wasm32.vare io/async/poll.vare io/async/pool.vare io/async/provider.vare io/async/readiness.vare io/async/routes.vare io/async/tcp.vare
+//go:embed io/async/acceptor.vare io/async/cancel.vare io/async/driver.vare io/async/driver_linux.vare io/async/driver_other.vare io/async/driver_windows.vare io/async/loop.vare io/async/packet.vare io/async/platform.vare io/async/platform_wasm32.vare io/async/poll.vare io/async/pool.vare io/async/provider.vare io/async/readiness.vare io/async/routes.vare io/async/tcp.vare
 //go:embed io/fs/depth.vare io/fs/depth_wasm32.vare io/fs/format.vare io/fs/fs.vare io/fs/glob.vare io/fs/readdir.vare io/fs/readfile.vare io/fs/readlink.vare io/fs/stat.vare io/fs/sub.vare io/fs/walk.vare
 //go:embed log/error.vare log/log.vare
 //go:embed log/internal/internal.vare

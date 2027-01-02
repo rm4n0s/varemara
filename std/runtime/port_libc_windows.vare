@@ -143,3 +143,68 @@ func PortAccepted(fd, peer int) int {
 	h := socketOf(int32(fd))
 	return netDone(wsaSetsockopt(socketOf(int32(peer)), SOL_SOCKET, SO_UPDATE_ACCEPT_CONTEXT, unsafe.Pointer(&h), 8))
 }
+
+// PortDatagram keeps the WSAMSG, payload vector and address length
+// stable from submission until completion on an IOCP socket.
+type PortDatagram struct {
+	part wsaBuf
+	msg  wsaMsg
+	size uint32
+}
+
+// Start submits one datagram. The caller retains all storage through
+// completion, including for a zero-byte datagram.
+func (d *PortDatagram) Start(fd int, request *Overlapped, data, control []byte, addr *SockAddr, write bool) int {
+	socket := socketOf(int32(fd))
+	at := unsafe.Pointer(request)
+	if uintptr(len(data)) > mostBytes || uintptr(len(control)) > mostBytes {
+		return wsaMessageSize
+	}
+	d.part.size = uint32(len(data))
+	if len(data) != 0 {
+		d.part.data = unsafe.Pointer(&data[0])
+	}
+	d.msg = wsaMsg{parts: &d.part, count: 1}
+	if !write {
+		addr.Len = sockAddrSize
+	}
+	if addr.Len != 0 {
+		d.msg.name = unsafe.Pointer(&addr.data)
+		d.msg.nameSize = int32(addr.Len)
+	}
+	if len(control) != 0 && (write || len(control) >= controlHead) {
+		d.msg.control = wsaBuf{uint32(len(control)), unsafe.Pointer(&control[0])}
+		if write {
+			return submitted(wsaSendMsg(socket, &d.msg, 0, nil, at, nil) == 0)
+		}
+		fn, e := recvMsgOf(socket)
+		if e != 0 {
+			return e
+		}
+		return submitted(wsaRecvMsg(socket, &d.msg, nil, at, nil, fn) == 0)
+	}
+	if write {
+		return submitted(wsaSendParts(socket, &d.part, 1, nil, 0, d.msg.name, d.msg.nameSize, at, nil) == 0)
+	}
+	d.size = addr.Len
+	return submitted(wsaRecvParts(socket, &d.part, 1, nil, &d.msg.flags, d.msg.name, &d.size, at, nil) == 0)
+}
+
+// Received collects address, control length and flags. WSAEMSGSIZE
+// and ERROR_MORE_DATA both signal a consumed, truncated message.
+func (d *PortDatagram) Received(addr *SockAddr, n, e int) (int, int, int, int) {
+	if e == wsaMessageSize || e == 234 {
+		d.msg.flags |= MSG_TRUNC
+		n, e = int(d.part.size), 0
+	}
+	if e != 0 {
+		return 0, 0, 0, e
+	}
+	if d.size != 0 {
+		addr.Len = d.size
+	} else {
+		addr.Len = uint32(d.msg.nameSize)
+	}
+	addr.cut()
+	return n, int(d.msg.control.size), int(d.msg.flags), 0
+}

@@ -222,3 +222,9 @@ TCPConn.MoveSocket, set deadlines through cancellation on the new owner.
 
 TakeTCPStream wraps an idle connected descriptor returned by io/async
 without resetting its socket options. Applications use Loop.TryDetach.
+
+### Moving UDP sockets to a loop
+
+UDPConn.MoveSocket hands an idle descriptor to io/async.Loop.AdoptUDP.
+Address values belong to the old wrapper. Free that wrapper separately.
+The moved socket keeps multicast memberships and buffer settings.

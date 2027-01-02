@@ -435,6 +435,46 @@ func (f *FD) TrySend(p []byte, to *runtime.SockAddr) (n int, why Why, errno int)
 	return n, OK, 0
 }
 
+// TryReadMsg receives one message without waiting. The caller owns the FD.
+//
+// vet:borrow p
+// vet:borrow oob
+// vet:borrow from
+func (f *FD) TryReadMsg(p, oob []byte, from *runtime.SockAddr) (n, oobn, flags int, why Why, errno int) {
+	wanted := 0
+	if f.Family == runtime.AF_UNIX {
+		wanted = runtime.MSG_CMSG_CLOEXEC
+	}
+	n, oobn, flags, errno = runtime.Recvmsg(f.sys, p, oob, from, wanted)
+	if errno != 0 {
+		why, errno = attemptStatus(errno)
+		return 0, 0, 0, why, errno
+	}
+	if n == 0 && oobn == 0 && len(p) > 0 && f.Kind != runtime.SOCK_DGRAM {
+		return 0, 0, flags, EOF, 0
+	}
+	return n, oobn, flags, OK, 0
+}
+
+// TryWriteMsg submits a single message without retrying a short send.
+//
+// vet:borrow p
+// vet:borrow oob
+// vet:borrow to
+func (f *FD) TryWriteMsg(p, oob []byte, to *runtime.SockAddr) (int, Why, int) {
+	part := [1]runtime.Iovec{partOf(p)}
+	return f.trySendmsg(part[:], oob, to)
+}
+
+func (f *FD) trySendmsg(parts []runtime.Iovec, oob []byte, to *runtime.SockAddr) (int, Why, int) {
+	n, e := runtime.Sendmsg(f.sys, parts, oob, to)
+	if e != 0 {
+		why, errno := attemptStatus(e)
+		return 0, why, errno
+	}
+	return n, OK, 0
+}
+
 // ReadMsg is ReadFrom that takes the control data of the message into oob and
 // returns the flags of the message: runtime.MSG_TRUNC when p was too small.
 //
@@ -459,28 +499,19 @@ func (f *FD) ReadMsg(p, oob []byte, from *runtime.SockAddr) (n, oobn, flags int,
 	if fill {
 		p = dummy[:]
 	}
-	wanted := 0
-	if f.Family == runtime.AF_UNIX {
-		wanted = runtime.MSG_CMSG_CLOEXEC
-	}
 	for {
-		n, oobn, flags, errno = runtime.Recvmsg(f.sys, p, oob, from, wanted)
-		switch errno {
-		case 0:
-			if n == 0 && oobn == 0 && len(p) > 0 && f.Kind != runtime.SOCK_DGRAM {
-				return 0, 0, flags, EOF, 0
-			}
-			if fill {
-				n = 0
-			}
-			return n, oobn, flags, OK, 0
-		case runtime.EINTR:
-		case runtime.EAGAIN:
+		n, oobn, flags, why, errno = f.TryReadMsg(p, oob, from)
+		switch why {
+		case Interrupted:
+		case WouldBlock:
 			if why, errno = f.wait(runtime.POLLIN, &f.readDeadline); why != OK {
 				return 0, 0, 0, why, errno
 			}
 		default:
-			return 0, 0, 0, System, errno
+			if fill {
+				n = 0
+			}
+			return n, oobn, flags, why, errno
 		}
 	}
 }
@@ -539,17 +570,15 @@ func (f *FD) sendmsg(parts []runtime.Iovec, oob []byte, to *runtime.SockAddr) (n
 		return 0, Timeout, 0
 	}
 	for {
-		n, errno = runtime.Sendmsg(f.sys, parts, oob, to)
-		switch errno {
-		case 0:
-			return n, OK, 0
-		case runtime.EINTR:
-		case runtime.EAGAIN:
+		n, why, errno = f.trySendmsg(parts, oob, to)
+		switch why {
+		case Interrupted:
+		case WouldBlock:
 			if why, errno = f.wait(runtime.POLLOUT, &f.writeDeadline); why != OK {
 				return 0, why, errno
 			}
 		default:
-			return 0, System, errno
+			return n, why, errno
 		}
 	}
 }

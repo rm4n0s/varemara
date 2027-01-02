@@ -14,6 +14,7 @@ type ListenOptions struct {
 }
 
 type socket struct {
+	packet, connected                     bool
 	bound                                 bool
 	closer                                ID
 	lastBatch                             uint64
@@ -301,8 +302,8 @@ func (l *Loop) Write(h Handle, src []byte) ID cant {
 
 func (l *Loop) transfer(h Handle, k Kind) (*socket, ID) cant NotConnected, Busy {
 	s := try l.lookup(h)
-	if s.listener {
-		fail NotConnected("listener cannot transfer bytes")
+	if s.listener || s.packet {
+		fail NotConnected("byte transfers require a stream")
 	}
 	dir := &s.read
 	if k == WriteDone {
@@ -336,6 +337,10 @@ func (l *Loop) startTransfer(s *socket, dir *ID, id ID, data []byte) {
 
 func (l *Loop) attempt(s *socket, dir *ID) {
 	op := &l.ops[dir.key.Index()]
+	if op.packet != nil {
+		l.attemptPacket(s, dir)
+		return
+	}
 	var n, e int
 	var why netfd.Why
 	if op.result.Kind == ReadDone {
@@ -438,7 +443,7 @@ func (l *Loop) TryDetach(h Handle) *net.TCPConn {
 		return nil
 	}
 	s := &l.sockets[h.key.Index()]
-	if s.listener || s.closing || s.connecting || s.read != (ID{}) || s.write != (ID{}) {
+	if s.packet || s.listener || s.closing || s.connecting || s.read != (ID{}) || s.write != (ID{}) {
 		return nil
 	}
 	// A completed read can still own the socket buffer until Check.

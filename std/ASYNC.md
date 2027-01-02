@@ -151,3 +151,10 @@ and response carry the tunnel until the handler returns. A reset or
 deadline affects that stream. Shutdown sends GOAWAY, drains accepted
 streams and rejects later work. Close interrupts all remaining workers.
 A send requires both a completed handler and a successful terminal write.
+
+### UDP (81.1)
+
+Use ListenUDP to bind, DialUDP to choose a default peer or AdoptUDP to
+transfer a configured net.UDPConn. Submit one Packet per operation.
+ReadPacket and WritePacket preserve boundaries, including empty messages.
+Check the completion before reusing data, control bytes or addresses.

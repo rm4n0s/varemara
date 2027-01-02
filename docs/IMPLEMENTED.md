@@ -9306,3 +9306,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Tests:** Reset during upload, a blocked terminal write, forced close, error policy before and after commitment, per-stream read and write deadlines, GOAWAY boundary, CONNECT alongside a GET and tracked TLS request reuse. The fixture checks the entire response through EOF on both servers.
 - **Checks:** All 19 quick checks passed without omissions. Native, GCC, Clang and GCC sanitizers passed the fixture. The 16 targeted loop tests passed natively and under the GCC thread sanitizer. Both portchecks, reqtrace and version commands passed. Linux amd64 only. Release qualification deferred until after v0.30.
 - **Proof:** `docs/implemented-proofs/80.3-http2.txt` from `scripts/proof.sh 80.3-http2 testdata/run/80.3-http2 -script=proof.sh`. On this run 64 warm local TLS requests took 7932 µs synchronous and 4753 µs inline. Both servers released all tracked blocks.
+
+## 81.1 Submit UDP operations
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-81.1-udp
+- **Summary:** Bind and connect numeric UDP sockets or adopt an idle configured connection. Send and receive one packet with address, control bytes and flags per submission. Share the nonblocking message attempts, cancellation and close paths. Handle ring readiness and keep Windows overlapped message state in the operation.
+- **Main files:** std/io/async/{packet,loop,tcp,driver,driver_linux,driver_windows,routes}.vare, internal/netfd, net/udpsock, runtime/port_libc_windows, regenerated embed list, packet tests, port notes, inventory, decision 2567 and ledger.
+- **Tests:** IPv4 and IPv6 loopback, empty and truncated packets, bursts, multicast adoption, IP_PKTINFO round trip, capacity, failed adoption, cancellation, close and a scripted short send and pending write. Added the missing Listening and Dialed route tests after the initial package run.
+- **Checks:** All 18 quick checks passed without omissions. Focused native tests, GCC thread sanitizer, reqtrace and portchecks passed. Linux amd64 used poll, epoll and io_uring. Windows amd64 cross-build only, Windows profile unsupported. Darwin arm64 profile passed, cross-link unavailable without an SDK. No live Windows or Apple checks.
+- **Proof:** Step 81.4 combines network results. Full validation deferred through v0.30.

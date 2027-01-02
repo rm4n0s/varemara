@@ -39,6 +39,10 @@ func (l *Loop) complete(op *operation, n, e int, aborted bool) {
 	} else if e != 0 {
 		why = netfd.System
 	}
+	if op.packet != nil {
+		l.finishPacket(op, n, why, e)
+		return
+	}
 	switch op.result.Kind {
 	case AcceptDone:
 		h := op.peer.h

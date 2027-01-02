@@ -221,3 +221,21 @@ TryDetach requires an idle connected stream with all completions checked.
 It removes active readiness filters before releasing the slot. For IOCP it
 uses runtime.Dup to obtain a new socket handle before closing the original.
 The returned TCPConn uses the loop allocator. Keep that allocator alive.
+
+### Datagram operations
+
+ListenUDP and DialUDP use numeric endpoints. DialUDP sets a default peer
+without exchanging packets. AdoptUDP transfers an idle net.UDPConn and its
+socket options, including multicast memberships. Free the old wrapper.
+
+ReadPacket and WritePacket use the existing read and write completion kinds.
+Supply a separate Packet for every outstanding operation and keep its Data
+and Control slices valid through Check. A receive sets Addr, Scope, Flags
+and ControlBytes. A send takes a destination on a bound socket or the zero
+Addr on a connected socket. An empty packet is a successful transfer.
+A short send fails with its count. No unsent suffix is retried.
+
+Readiness drivers share netfd message attempts. Linux io_uring posts a
+one-shot readiness request when the first attempt would block. IOCP keeps
+its WSAMSG and address lengths through the final completion. These calls
+forward bytes without scanning or transforming payloads.

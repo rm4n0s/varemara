@@ -54,11 +54,13 @@ func (s *socket) address(remote bool) string {
 // closing the socket and publish the outcome after releasing it.
 func (op *operation) record(s *socket) grows Accepted, Dialed, Read, Written, Shut {
 	n := op.result.N
-	if n == 0 && (op.result.Kind == ReadDone || op.result.Kind == WriteDone) {
+	if op.packet == nil && n == 0 && (op.result.Kind == ReadDone || op.result.Kind == WriteDone) {
 		return
 	}
 	var remote string
-	if !s.listener {
+	if op.packet != nil && op.packet.Addr.IsValid() {
+		remote = op.packet.Addr.String()
+	} else if !s.listener {
 		remote = s.address(true)
 	}
 	defer strings.Free(remote)

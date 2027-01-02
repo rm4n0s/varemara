@@ -1,0 +1,72 @@
+package async
+
+import (
+	"net"
+	"runtime"
+	"syscall"
+	"testing"
+)
+
+// covers: VR-3563
+func TestPacketControl(t *testing.T) {
+	l := testLoop(t)
+	defer l.Free()
+	group := net.UDPAddr{IP: net.IPv4(224, 0, 0, 252)}
+	member, err := net.ListenMulticastUDP("udp4", "lo", &group)
+	if err != nil {
+		t.Logf("multicast unavailable: %v", err)
+	} else {
+		defer member.Free()
+		h, err := l.AdoptUDP(member)
+		if err != nil {
+			t.Fatal(err)
+		}
+		closeSocket(t, l, h)
+	}
+	bound, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bound.Free()
+	const pktInfo = 8 // IP_PKTINFO in linux/in.h
+	if err := bound.Control(func(fd int) {
+		if e := runtime.SetsockoptInt(fd, runtime.IPPROTO_IP, pktInfo, 1); e != 0 {
+			t.Errorf("IP_PKTINFO: %d", e)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h, err := l.AdoptUDP(bound)
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote, err := net.DialUDP("udp4", nil, bound.LocalAddr().(*net.UDPAddr))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer remote.Free()
+	var buf [64]byte
+	var data [1]byte
+	p := Packet{Data: data[:], Control: buf[:]}
+	id, err := l.ReadPacket(h, &p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := remote.Write([]byte{9}); err != nil {
+		t.Fatal(err)
+	}
+	success(t, l, id)
+	msg, _, ok := syscall.NextControl(buf[:p.ControlBytes])
+	if !ok || msg.Header.Type != pktInfo || len(msg.Data) < 12 || msg.Data[8] != 127 || msg.Data[11] != 1 {
+		t.Fatal("missing destination")
+	}
+	p.Control = buf[:p.ControlBytes]
+	id, err = l.WritePacket(h, &p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	success(t, l, id)
+	if n, err := remote.Read(buf[:]); err != nil || n != 1 || buf[0] != 9 {
+		t.Fatal("bad ancillary reply")
+	}
+}

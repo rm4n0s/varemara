@@ -48,6 +48,9 @@ func (p *platform) start(op *operation, addr *runtime.SockAddr) int {
 	m.key = uint64(p.sequence&0x7fffffff)<<32 | uint64(op.result.ID.key.Index())
 	m.polling = false
 	fd := op.socket.number
+	if op.packet != nil {
+		return p.ready(op)
+	}
 	switch op.result.Kind {
 	case AcceptDone:
 		return p.ring.Accept(m.key, fd)
@@ -101,6 +104,16 @@ func (p *platform) result(key uint64, res int) {
 			return
 		}
 		if op.message.polling && e == 0 {
+			if op.packet != nil {
+				op.flight = false
+				p.loop.outstanding--
+				if op.result.Kind == ReadDone {
+					p.loop.attemptPacket(s, &s.read)
+				} else {
+					p.loop.attemptPacket(s, &s.write)
+				}
+				return
+			}
 			if op.result.Kind == ConnectDone {
 				why, errno := s.fd.FinishConnect()
 				if why != netfd.WouldBlock && why != netfd.Interrupted {

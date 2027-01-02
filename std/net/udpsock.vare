@@ -302,6 +302,12 @@ func (c *UDPConn) WriteMsgUDPAddrPort(b, oob []byte, addr netip.AddrPort) (n, oo
 	return n, oobn
 }
 
+// MoveSocket transfers an idle socket into io/async. After success
+// the previous owner can inspect the addresses and must still call Free.
+//
+// vet:borrow dst
+func (c *UDPConn) MoveSocket(dst *netfd.FD) bool { return c != nil && dst.Move(&c.conn.fd) }
+
 // newUDPConn makes the connection that stands around a socket.
 //
 // vet:borrow fd

@@ -9645,3 +9645,9 @@ The port uses the active version's Unicode 17.0.0 data, including its defaults f
 **Chosen meanwhile** Publish Sent once the handler result and successful terminal write are both available. Keep the synchronous route unchanged. A CONNECT worker controls one stream through the existing body and response interfaces. It must flush acceptance before reading tunnel data. Inline mode refuses an open CONNECT because the peer may wait for that flush and an inline callback cannot wait for credit.
 
 **If changed** Revisit the tunnel, forced close and reset tests and the response outcome routes.
+
+## 2567. How do packets fit the stream completion loop? (2027-01-02, step 81.1)
+
+**Chosen meanwhile** Keep numeric UDP setup local. Bind or set the default peer without a handshake. Adopt configured sockets to preserve multicast and other options. Reuse ReadDone and WriteDone with one borrowed Packet per operation. Keep the IPv6 scope index separate from the numeric address to avoid interface lookups. Preserve flags and control lengths. A short packet send fails once and never submits a suffix.
+
+**If changed** Revisit packet ownership through Check, zero-length results, cancellation and both completion drivers.

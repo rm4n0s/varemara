@@ -1,0 +1,231 @@
+package async
+
+import (
+	"internal/netfd"
+	"net"
+	"net/netip"
+	"runtime"
+	"strings"
+)
+
+// Packet holds one message. The loop borrows the whole value, including
+// Data and Control, from submission until Check. ReadPacket fills Addr,
+// Scope, Flags and ControlBytes. Completion.N counts payload bytes.
+// WritePacket uses all of Data and Control and takes Addr as destination
+// on an unconnected socket. Leave Addr zero on a connected socket.
+type Packet struct {
+	Data, Control       []byte
+	Addr                netip.AddrPort
+	Scope               uint32
+	Flags, ControlBytes int
+	address             runtime.SockAddr
+}
+
+func udpEndpoint(network, address string) runtime.SockAddr cant InvalidAddress {
+	p, err := netip.ParseAddrPort(address)
+	if err != nil || p.Addr().Zone() != "" || network != "udp" && !(network == "udp4" && p.Addr().Is4()) && !(network == "udp6" && p.Addr().Is6()) {
+		fail InvalidAddress("expected a numeric UDP address")
+	}
+	return inetAddress(p, 0)
+}
+
+func inetAddress(p netip.AddrPort, scope uint32) runtime.SockAddr {
+	var addr runtime.SockAddr
+	if p.Addr().Is4() {
+		addr.SetInet4(p.Addr().As4(), int(p.Port()))
+	} else {
+		addr.SetInet6(p.Addr().As16(), int(p.Port()), scope)
+	}
+	return addr
+}
+
+// ListenUDP binds a numeric UDP endpoint without waiting for any packets.
+// LocalAddr reports the port selected for a zero port.
+func (l *Loop) ListenUDP(network, address string) Handle cant grows Listening {
+	local := try udpEndpoint(network, address)
+	h := try l.openUDP(&local, nil)
+	if context.fate != nil {
+		at := l.sockets[h.key.Index()].address(false)
+		grow Listening(network: network, address: at)
+		strings.Free(at)
+	}
+	return h
+}
+
+// DialUDP sets the numeric default peer. An empty local address lets the
+// kernel select the source. UDP has no handshake to wait for.
+func (l *Loop) DialUDP(network, local, remote string) Handle cant InvalidAddress grows Dialed {
+	dst := try udpEndpoint(network, remote)
+	var src runtime.SockAddr
+	if local != "" {
+		src = try udpEndpoint(network, local)
+		if src.Family() != dst.Family() {
+			fail InvalidAddress("UDP address families differ")
+		}
+	}
+	h := try l.openUDP(&src, &dst)
+	grow Dialed(network: network, address: remote)
+	return h
+}
+
+func (l *Loop) openUDP(local, peer *runtime.SockAddr) Handle cant QueueFull, Failed {
+	s := l.claim(false)
+	if s == nil {
+		fail QueueFull("connection limit reached")
+	}
+	family := local.Family()
+	if peer != nil {
+		family = peer.Family()
+	}
+	e := s.fd.Open(family, runtime.SOCK_DGRAM, 0)
+	why := netfd.OK
+	if e == 0 && local.Len != 0 {
+		why, e = s.fd.Bind(local)
+	}
+	if why == netfd.OK && e == 0 && peer != nil {
+		why, e = s.fd.TryConnect(peer)
+	}
+	if e != 0 || why != netfd.OK {
+		l.release(s)
+		fail Failed("cannot open UDP endpoint", errno: e)
+	}
+	s.packet = true
+	s.connected = peer != nil
+	s.rememberFD()
+	return s.h
+}
+
+// AdoptUDP takes an idle UDP socket, including any multicast membership
+// and buffer settings. Call Free on the old wrapper after transfer.
+// Failure leaves the previous owner intact.
+//
+// vet:borrow c
+func (l *Loop) AdoptUDP(c *net.UDPConn) Handle cant QueueFull, Closed {
+	s := l.claim(false)
+	if s == nil {
+		fail QueueFull("connection limit reached")
+	}
+	if !c.MoveSocket(&s.fd) {
+		l.release(s)
+		fail Closed("UDP socket unavailable")
+	}
+	s.packet = true
+	s.connected = c.RemoteAddr() != nil
+	s.rememberFD()
+	return s.h
+}
+
+// ReadPacket submits one receive, including for a zero-length payload.
+// An empty UDP datagram succeeds. Inspect Flags for runtime.MSG_TRUNC.
+func (l *Loop) ReadPacket(h Handle, p *Packet) ID cant {
+	s, id := try l.packetSlot(h, p, ReadDone)
+	at, _ := here(l.a)
+	try l.save(id, at)
+	p.Addr, p.Scope = netip.AddrPort{}, 0
+	p.address = runtime.SockAddr{}
+	l.startPacket(s, &s.read, id, p)
+	return id
+}
+
+// WritePacket submits exactly one datagram. A short send reports the
+// count and an error. It never sends the remainder as another datagram.
+func (l *Loop) WritePacket(h Handle, p *Packet) ID cant {
+	s, id := try l.packetSlot(h, p, WriteDone)
+	at, _ := here(l.a)
+	try l.save(id, at)
+	p.address = runtime.SockAddr{}
+	if p.Addr.IsValid() {
+		p.address = inetAddress(p.Addr, p.Scope)
+	}
+	l.startPacket(s, &s.write, id, p)
+	return id
+}
+
+func (l *Loop) packetSlot(h Handle, p *Packet, k Kind) (*socket, ID) cant InvalidPacket, Busy {
+	s := try l.lookup(h)
+	if !s.packet || p == nil || k == WriteDone && (s.connected == p.Addr.IsValid() ||
+		p.Addr.IsValid() && (p.Addr.Addr().Zone() != "" || p.Addr.Addr().Is4() != (s.fd.Family == runtime.AF_INET))) {
+		fail InvalidPacket("expected a packet and a compatible destination")
+	}
+	if k == ReadDone && s.read != (ID{}) || k == WriteDone && s.write != (ID{}) {
+		fail Busy("packet operation already pending")
+	}
+	return s, try l.reserve(k, h)
+}
+
+func (l *Loop) startPacket(s *socket, dir *ID, id ID, p *Packet) {
+	*dir = id
+	p.Flags, p.ControlBytes = 0, 0
+	op := &l.ops[id.key.Index()]
+	op.packet = p
+	if !l.begin(id, s) {
+		return
+	}
+	if l.cfg.Backend == "iocp" {
+		l.submit(op, nil, nil)
+	} else {
+		l.attemptPacket(s, dir)
+	}
+}
+
+func (l *Loop) attemptPacket(s *socket, dir *ID) {
+	op := &l.ops[dir.key.Index()]
+	p := op.packet
+	var n, e int
+	var why netfd.Why
+	if op.result.Kind == ReadDone {
+		n, p.ControlBytes, p.Flags, why, e = s.fd.TryReadMsg(p.Data, p.Control, &p.address)
+	} else {
+		var to *runtime.SockAddr
+		if !s.connected {
+			to = &p.address
+		}
+		n, why, e = s.fd.TryWriteMsg(p.Data, p.Control, to)
+	}
+	if why == netfd.WouldBlock || why == netfd.Interrupted {
+		if l.driver != nil {
+			l.submit(op, nil, nil)
+		}
+		return
+	}
+	l.finishPacket(op, n, why, e)
+}
+
+func (l *Loop) finishPacket(op *operation, n int, why netfd.Why, e int) {
+	s, p := op.socket, op.packet
+	if op.result.Kind == ReadDone {
+		s.read = ID{}
+		if why == netfd.OK && p.address.Len != 0 {
+			p.Addr = numeric(&p.address)
+			if p.address.Family() == runtime.AF_INET6 {
+				_, _, p.Scope = p.address.Inet6()
+			}
+		}
+	} else {
+		s.write = ID{}
+		if why == netfd.OK {
+			if n != len(p.Data) {
+				why = netfd.System
+			} else {
+				p.ControlBytes = len(p.Control)
+			}
+		}
+	}
+	op.result.N = n
+	l.end(op.result.ID, s.h, why, e)
+	l.closeIfIdle(s)
+}
+
+func (op *operation) releasePacket(ok bool) {
+	p := op.packet
+	if p == nil {
+		return
+	}
+	p.address = runtime.SockAddr{}
+	if !ok {
+		p.ControlBytes, p.Flags = 0, 0
+		if op.result.Kind == ReadDone {
+			p.Addr, p.Scope = netip.AddrPort{}, 0
+		}
+	}
+}
