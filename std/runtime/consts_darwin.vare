@@ -127,6 +127,7 @@ const (
 	MAP_SHARED  = 1
 	MAP_PRIVATE = 2
 	MAP_ANON    = 0x1000
+	msSync      = 0x10
 	protRW      = PROT_READ | PROT_WRITE
 	mapPrivAnon = MAP_PRIVATE | MAP_ANON
 )

@@ -10,6 +10,7 @@ const (
 	SYS_mmap             = 9
 	SYS_mprotect         = 10
 	SYS_munmap           = 11
+	SYS_msync            = 26
 	SYS_rt_sigaction     = 13
 	SYS_rt_sigprocmask   = 14
 	SYS_ioctl            = 16

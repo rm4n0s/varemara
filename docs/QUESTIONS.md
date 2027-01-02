@@ -9693,3 +9693,9 @@ The port uses the active version's Unicode 17.0.0 data, including its defaults f
 **Chosen meanwhile** Use the supplied worker pool for all file operations on every backend. An owned File admits parallel positioned reads. Sequential reads, writes, metadata, offset changes and close need the handle exclusively through Check. Return Busy for conflicts so queued jobs cannot consume the workers needed for progress. A cancelled close may already have reached the kernel. IsOpen reports ownership after Check.
 
 **If changed** Revisit the descriptor lifetime, slot reuse, append rejection and cancellation tests.
+
+## 2575. Where should filesystem callbacks and mapped pages run? (2027-01-02, step 83.2)
+
+**Chosen meanwhile** Run embed.FS whole-file reads directly. Submit other fs.FS reads, ordered walks and optional file callbacks to the supplied pool. Reuse Pool.Submit for root, path and volume operations so custom policies and callback errors remain visible. Give directory batches an explicit entry limit. Keep mapping loans on the loop owner and use a worker for map, synchronous msync and unmap. Page faults remain possible on borrowed views.
+
+**If changed** Revisit lexical ordering, callback storage, cancellation between batches and unmap exclusion.

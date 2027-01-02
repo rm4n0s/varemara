@@ -19,3 +19,15 @@ func UnmapFile(p unsafe.Pointer, size uintptr) int {
 	}
 	return 0
 }
+
+//vare:extern
+//vare:stack 1024
+func msync(addr unsafe.Pointer, length uintptr, flags int32) int32
+
+// SyncMapping waits for dirty shared pages to reach the backing file.
+func SyncMapping(p unsafe.Pointer, size uintptr) int {
+	if msync(p, size, msSync) != 0 {
+		return errno()
+	}
+	return 0
+}

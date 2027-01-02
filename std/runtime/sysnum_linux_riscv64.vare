@@ -71,6 +71,7 @@ const (
 	SYS_sendmsg          = 211
 	SYS_recvmsg          = 212
 	SYS_munmap           = 215
+	SYS_msync            = 227
 	SYS_mremap           = 216
 	SYS_execve           = 221
 	SYS_mmap             = 222

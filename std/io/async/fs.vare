@@ -1,0 +1,151 @@
+package async
+
+import (
+	"cancel"
+	"embed"
+	"io/fs"
+	"mem"
+)
+
+// ReadFile reads a whole file using the optional fs.ReadFileFS method when
+// available. Embedded resources complete on the loop. Other files use p.
+// Keep the filesystem, name and destination alive through Check. Free the
+// returned bytes with a. Use File.Read instead for a bounded window.
+func (p *Pool) ReadFile(l *Loop, sys fs.FS, name string, dst *[]byte, a mem.Allocator = context.allocator) ID cant InvalidFS, NoMemory {
+	if l == nil || p == nil || sys == nil || dst == nil || *dst != nil {
+		fail InvalidFS("async: expected a filesystem and empty destination")
+	}
+	j, ok := new(fsRead, l.a)
+	if !ok {
+		fail NoMemory("async: no memory for file read")
+	}
+	*j = fsRead{sys: sys, name: name, dst: dst, a: a, owner: l.a}
+	var id ID
+	var err error
+	switch sys.(type) {
+	case embed.FS, *embed.FS:
+		id, err = l.Submit(j, len(name))
+	default:
+		id, err = p.Submit(l, j.read, len(name), j)
+	}
+	if err != nil {
+		free(j, l.a)
+		fail err
+	}
+	return id
+}
+
+type fsRead struct {
+	sys      fs.FS
+	name     string
+	dst      *[]byte
+	a, owner mem.Allocator
+	data     []byte
+	stopped  bool
+}
+
+func (j *fsRead) read() cant { j.data = try fs.ReadFile(j.sys, j.name, j.a) }
+
+// Advance performs only resident reads.
+func (j *fsRead) Advance() (int, bool, error) {
+	if j.stopped {
+		return 0, true, nil
+	}
+	err := j.read()
+	return len(j.data), true, err
+}
+
+// Stop suppresses a resident read that has not started.
+func (j *fsRead) Stop() { j.stopped = true }
+
+// Release transfers or drops the result once.
+func (j *fsRead) Release(keep bool) {
+	if keep {
+		*j.dst = j.data
+	} else {
+		free(j.data, j.a)
+	}
+	free(j, j.owner)
+}
+
+// WalkDir visits paths in fs.WalkDir order on a worker. Return false to
+// skip and fail to stop. The callback is cloned. Keep its captures alive through
+// Check. Use the same rule for optional fs operations with Pool.Submit.
+func (p *Pool) WalkDir(l *Loop, sys fs.FS, root string, visit fs.WalkDirFunc) ID cant InvalidWalk {
+	if sys == nil || visit == nil {
+		fail InvalidWalk("async: expected a filesystem and visitor")
+	}
+	return try p.submitFS(l, sys, root, visit, nil)
+}
+
+// WithFile opens a filesystem file, lends it to use on the worker, then
+// closes it even on failure. Optional ReaderAt, Seeker and ReadDirFile
+// methods remain available. Keep the name and captures alive through Check.
+func (p *Pool) WithFile(l *Loop, sys fs.FS, name string, use func(fs.File) cant) ID cant InvalidAccess {
+	if sys == nil || use == nil {
+		fail InvalidAccess("async: expected a filesystem and callback")
+	}
+	return try p.submitFS(l, sys, name, nil, use)
+}
+
+type fsCallback struct {
+	sys   fs.FS
+	name  string
+	visit fs.WalkDirFunc
+	use   func(fs.File) cant
+	a     mem.Allocator
+}
+
+func (p *Pool) submitFS(l *Loop, sys fs.FS, name string, visit fs.WalkDirFunc, use func(fs.File) cant) ID cant NoMemory {
+	j, ok := new(fsCallback, p.a)
+	if !ok {
+		fail NoMemory("async: no memory for filesystem operation")
+	}
+	j.a, j.sys, j.name = p.a, sys, name
+	if use != nil {
+		j.use, ok = clone(use, p.a)
+	} else {
+		j.visit, ok = clone(visit, p.a)
+	}
+	if !ok {
+		free(j, p.a)
+		fail NoMemory("async: no memory for filesystem callback")
+	}
+	id, err := p.Submit(l, j.run, len(name), j)
+	if err != nil {
+		j.Release(false)
+		fail err
+	}
+	return id
+}
+
+func (j *fsCallback) walk(path string, d fs.DirEntry, err error) bool cant {
+	try cancel.Check()
+	return try j.visit(path, d, err)
+}
+
+func (j *fsCallback) run() cant {
+	if j.visit != nil {
+		try fs.WalkDir(j.sys, j.name, j.walk)
+		return
+	}
+	f := try j.sys.Open(j.name)
+	err := j.use(f)
+	closed := f.Close()
+	if err != nil {
+		free(closed)
+		fail err
+	}
+	fail closed
+}
+
+// Release ends the callback loan on every completion.
+func (j *fsCallback) Release(keep bool) {
+	if j.visit != nil {
+		free(j.visit)
+	}
+	if j.use != nil {
+		free(j.use)
+	}
+	free(j, j.a)
+}

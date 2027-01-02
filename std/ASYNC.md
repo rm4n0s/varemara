@@ -21,7 +21,7 @@ Keep the input, callback captures and result alive until the call finishes.
 | Resolver, hosts, services, address selection, DNS queries | Pool.Lookup on bounded workers with UDP and TCP on the owner loop | 81.3 shared cancellation, 81.4 late winner |
 | HTTP Client, Transport, proxies, redirects, cookies, traces and custom RoundTripper | DoAsync and RoundTripAsync on an explicit HTTP pool, then ReadAsync and CloseAsync | 82.1 response headers, 82.2 pool, 82.3 forwarding |
 | `os.File`, path operations, offset and positioned access, flush and close | Pool.OpenFile and File operations on bounded workers | TestFileDelayed |
-| `io/fs`, `filepath`, directories, roots, links, mappings, temporary files | Filesystem, page fault or callback. Embedded files are resident | 83.2 slow FS and borrowed mapping |
+| `io/fs`, `filepath`, directories, roots, links, mappings, temporary files | Pool.ReadFile, WithFile, WalkDir, Submit, File.ReadDir and Unix Mapping. Embedded reads are resident | TestFileResident, TestFileTree and TestFileMapping |
 | Stdin, stdout, stderr, pipes, terminals, `net.Pipe`, `io.Pipe` and Copy | Peer, descriptor, optional ReadFrom or WriteTo | 83.3 backpressure |
 | Process, `os/exec.Cmd`, child streams and exit | Spawn, pumps, Wait and reaping | 84.1 child filling both outputs |
 | Sleep, timers, tickers, cancellation, signals, channels, thread joins and native events | Timer, notification, channel or synchronization primitive | 77.5 timers, 84.2 removal races |
@@ -220,3 +220,22 @@ Only positioned reads can overlap. Busy leaves the operation unsubmitted.
 The worker uses os.File once, including append checks and short writes.
 A cancelled operation may have changed the file. Check N and IsOpen
 before deciding how to continue. Close all owned files before Loop.Free.
+
+### Filesystems and mappings (83.2)
+
+Use File.ReadDir for bounded batches. Pool.WalkDir preserves the lexical
+order and skip and stop rules of fs.WalkDir. It reads a directory at a
+time to sort it. Pool.ReadFile completes an embed.FS read on the loop.
+For other files it uses a worker. Pool.WithFile opens, lends and closes a
+file on the worker, including implementations with optional interfaces.
+
+Submit existing os.Root methods, fs.Sub, fs.Glob, os.CreateTemp, link,
+permission, filepath and volume calls through Pool.Submit. Keep the root
+and input paths alive until Check. Return owned results or close them
+inside the job. Cancellation cannot undo a rename or a change to a file.
+
+On Unix, Pool.Map borrows an open descriptor through Check. A Mapping
+survives closing it. Use Mapping.Borrow with an empty View, then submit
+page access to a worker when faults could block. After Check, Release the
+view on the owner. Wait for all loans before Sync or Unmap. Sync waits
+for shared pages to reach the backing file. Private changes stay private.

@@ -9396,3 +9396,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Tests:** Compared append, position, EOF and short reads with os.File. Scripted disk-full and delayed writes preserved counts. TCP echo continued while a worker was stalled. Cancelling queued close initially stalled, fixed separately at 7fd5552a and retested.
 - **Checks:** All 15 quick checks passed without omissions. Native package, GCC thread sanitizer, reqtrace and portcheck passed on Linux amd64. Other hosts untested.
 - **Proof:** Step 83.3 combines file and pipe results. Full qualification deferred through the v0.30 alpha.
+
+## 83.2 Adapt filesystems and protect borrowed mappings
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-83.2-async-filesystems
+- **Summary:** Submit bounded directory reads, filesystem operations, walks and Unix map, sync and unmap. Keep embed.FS reads on the loop. Use existing root and path calls through Pool.Submit.
+- **Main files:** std/io/async/{file,fs,mapping_unix}.vare, runtime mapping and ABI definitions, C stack probe, strict C inventory, port notes, decision 2575 and ledger.
+- **Tests:** Lexical walks with skip and early exit, nested roots, hard links and symlinks, directory removal, cancelled batches, slow and resident filesystems, view lifetimes and shared mapping writeback. AddressSanitizer found a stale callback capture in the first version. Owned callback storage fixed it.
+- **Checks:** All 17 quick checks passed without omissions. Native package, GCC sanitizers, thread sanitizer, runtime name and C stack tests, reqtrace and portchecks passed on Linux amd64. Other hosts untested.
+- **Proof:** Step 83.3 combines filesystem and pipe results. Full qualification deferred through the v0.30 alpha.

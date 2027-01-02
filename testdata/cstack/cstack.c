@@ -105,6 +105,7 @@ static void do_getrandom(void) { (void)!getrandom(a, 16, 0); }
 static void do_sysconf(void) { errno = (int)sysconf(_SC_PAGESIZE); }
 static void do_mmap(void) { kept[0] = mmap(NULL, 8192, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); }
 static void do_munmap(void) { do_mmap(); (void)munmap(kept[0], 8192); }
+static void do_msync(void) { do_mmap(); (void)msync(kept[0], 8192, MS_SYNC); (void)munmap(kept[0], 8192); }
 static void thread(void *(*f)(void *)) {
     pthread_t t;
     pthread_attr_t attr;
@@ -279,7 +280,7 @@ static const struct { const char *name; void (*f)(void); void (*before)(void); }
     {"none", none, NULL}, {"memcpy", do_memcpy, NULL}, {"write", do_write, NULL}, {"exit", do_exit, NULL}, {"_exit", do__exit, NULL}, {"abort", do_abort, NULL},
     {"getenv", do_getenv, NULL}, {"memmove", do_memmove, NULL}, {"memcmp", do_memcmp, NULL}, {"memset", do_memset, NULL},
     {"calloc", do_calloc, NULL}, {"malloc", do_malloc, NULL}, {"free", do_free, NULL}, {"realloc", do_realloc, NULL},
-    {"posix_memalign", do_posix_memalign, NULL}, {"sysconf", do_sysconf, NULL}, {"getrandom", do_getrandom, NULL}, {"mmap", do_mmap, NULL}, {"munmap", do_munmap, NULL},
+    {"posix_memalign", do_posix_memalign, NULL}, {"sysconf", do_sysconf, NULL}, {"getrandom", do_getrandom, NULL}, {"mmap", do_mmap, NULL}, {"munmap", do_munmap, NULL}, {"msync", do_msync, NULL},
     {"vr_thread_start", do_vr_thread_start, NULL}, {"sched_yield", do_sched_yield, NULL},
     {"pthread_mutex_init", do_pthread_mutex_init, NULL}, {"pthread_mutex_lock", do_pthread_mutex_lock, with_hold},
     {"pthread_mutex_trylock", do_pthread_mutex_trylock, NULL}, {"pthread_mutex_unlock", do_pthread_mutex_lock, with_hold},

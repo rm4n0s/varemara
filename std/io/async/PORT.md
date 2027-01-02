@@ -307,3 +307,13 @@ a running syscall to retire. N includes a partial write even on error.
 An open which loses to cancellation closes the late descriptor.
 A queued close can be cancelled before it reaches the worker. Check
 IsOpen after consuming the result. FileInfo borrows the name until close.
+
+### Filesystem adapters
+
+ReadFile completes embed.FS directly. Use WithFile for optional file
+interfaces on a worker and WalkDir for ordered visits. Keep callback
+captures and file systems alive until Check. File.ReadDir bounds each
+batch to 1 through 65536 entries. Submit arbitrary root, path and volume
+operations to the same explicit pool. Unix Mapping uses syscall.Mmap
+and Munmap and the runtime's synchronous msync on workers. An outstanding
+View prevents unmap. Page faults may still block any code touching a view.

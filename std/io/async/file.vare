@@ -28,6 +28,7 @@ const (
 	fileWriteAt
 	fileSeek
 	fileStat
+	fileDir
 	fileTruncate
 	fileSync
 	fileClose
@@ -42,6 +43,8 @@ type fileJob struct {
 	pos            *int64
 	info           *os.FileInfo
 	stat           os.FileInfo
+	dir            *[]os.DirEntry
+	entries        []os.DirEntry
 	raw            os.File
 	n              int
 	opened, closed bool
@@ -96,6 +99,16 @@ func (f *File) Seek(off int64, whence int, dst *int64) ID cant {
 // Stat fills dst on successful Check. Its name borrows the open file.
 func (f *File) Stat(dst *os.FileInfo) ID cant {
 	return try f.submitFile(fileJob{kind: fileStat, info: dst})
+}
+
+// ReadDir reads at most count directory entries in filesystem order.
+// On successful Check, free the slice with the loop allocator. A cancelled
+// physical read may still advance the directory cursor.
+func (f *File) ReadDir(count int, dst *[]os.DirEntry) ID cant InvalidBatch {
+	if count < 1 || count > 65536 || dst == nil || *dst != nil {
+		fail InvalidBatch("async: expected an empty destination and 1 to 65536 entries")
+	}
+	return try f.submitFile(fileJob{kind: fileDir, flag: count, dir: dst})
 }
 
 // Truncate changes the size without moving the shared offset.
@@ -159,6 +172,9 @@ func (j *fileJob) run() cant {
 		j.off = try f.Seek(j.off, j.flag)
 	case fileStat:
 		j.stat = try f.Stat()
+	case fileDir:
+		j.entries = try f.ReadDir(j.flag, j.f.l.a)
+		j.n = len(j.entries)
 	case fileTruncate:
 		try f.Truncate(j.off)
 	case fileSync:
@@ -183,6 +199,10 @@ func (j *fileJob) Count() int { return j.n }
 
 // Discard retires an open that lost to cancellation.
 func (j *fileJob) Discard() {
+	if j.entries != nil {
+		free(j.entries, j.f.l.a)
+		j.entries = nil
+	}
 	if j.opened {
 		_ = j.raw.Close()
 		j.opened = false
@@ -210,6 +230,8 @@ func (j *fileJob) Release(keep bool) {
 		case fileOpen:
 			f.file, f.opened = j.raw, true
 			f.writer = &f.file
+		case fileDir:
+			*j.dir = j.entries
 		case fileStat:
 			*j.info = j.stat
 		case fileSeek:

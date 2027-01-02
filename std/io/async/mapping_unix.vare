@@ -1,0 +1,157 @@
+//vare:build unix
+package async
+
+import (
+	"runtime"
+	"syscall"
+	"unsafe"
+)
+
+// Mapping owns one Unix mapping independently of the original file.
+// Do not copy it. Use one loop owner for acquiring and returning views.
+type Mapping struct {
+	self  *Mapping
+	p     *Pool
+	l     *Loop
+	data  []byte
+	loans int
+	busy  bool
+}
+
+// View borrows mapped storage until Release. Keep this value in place.
+// Accessing a page can block. Use a worker for potentially cold pages.
+type View struct {
+	owner *Mapping
+	self  *View
+}
+
+// Borrow fills an empty view. Return it before sync or unmap.
+func (m *Mapping) Borrow(dst *View) cant InvalidView {
+	if m == nil || m.self != m || m.busy || dst == nil || dst.owner != nil {
+		fail InvalidView("async: expected an idle mapping and empty view")
+	}
+	dst.owner, dst.self = m, dst
+	m.loans++
+}
+
+// Bytes returns the borrowed pages. Follow the protection selected at Map.
+func (v *View) Bytes() []byte {
+	if v == nil || v.self != v {
+		return nil
+	}
+	return v.owner.data
+}
+
+// Release ends this loan. Stop using every derived slice first.
+func (v *View) Release() {
+	if v != nil && v.self == v {
+		v.owner.loans--
+		*v = View{}
+	}
+}
+
+const (
+	mapCreate = iota + 1
+	mapSync
+	mapRelease
+)
+
+type mapJob struct {
+	m                           *Mapping
+	kind, fd, size, prot, flags int
+	offset                      int64
+	data                        []byte
+	removed                     bool
+}
+
+// Map submits syscall.Mmap. Keep fd open through Check. A successful
+// mapping survives closing the original descriptor.
+func (p *Pool) Map(l *Loop, fd int, offset int64, size, prot, flags int, dst *Mapping) ID cant InvalidMapping {
+	if p == nil || l == nil || dst == nil || dst.self != nil {
+		fail InvalidMapping("async: expected an empty mapping and a pool")
+	}
+	*dst = Mapping{self: dst, p: p, l: l}
+	id, err := dst.submitMapping(mapJob{kind: mapCreate, fd: fd, offset: offset, size: size, prot: prot, flags: flags})
+	if err != nil {
+		*dst = Mapping{}
+		fail err
+	}
+	return id
+}
+
+// Sync waits for shared updates to reach the backing file on a worker.
+func (m *Mapping) Sync() ID cant { return try m.submitMapping(mapJob{kind: mapSync}) }
+
+// Unmap releases the complete region once. A failed syscall leaves the
+// mapping live. After cancellation use IsMapped to check ownership.
+func (m *Mapping) Unmap() ID cant { return try m.submitMapping(mapJob{kind: mapRelease}) }
+
+// IsMapped reports a live region after checking an operation.
+func (m *Mapping) IsMapped() bool { return m != nil && m.self == m && m.data != nil }
+
+func (m *Mapping) submitMapping(arg mapJob) ID cant Busy, NoMemory {
+	if m == nil || m.self != m || m.busy || m.loans != 0 {
+		fail Busy("async: mapping unavailable or borrowed")
+	}
+	j, ok := new(mapJob, m.l.a)
+	if !ok {
+		fail NoMemory("async: no memory for mapping job")
+	}
+	*j = arg
+	j.m = m
+	m.busy = true
+	id, err := m.p.Submit(m.l, j.run, 0, j)
+	if err != nil {
+		m.busy = false
+		free(j, m.l.a)
+		fail err
+	}
+	return id
+}
+
+func (j *mapJob) run() cant SyncFailed {
+	m := j.m
+	switch j.kind {
+	case mapCreate:
+		j.data = try syscall.Mmap(j.fd, j.offset, j.size, j.prot, j.flags, m.l.a)
+	case mapSync:
+		if e := runtime.SyncMapping(unsafe.Pointer(&m.data[0]), uintptr(len(m.data))); e != 0 {
+			fail SyncFailed("async: msync failed", errno: e)
+		}
+	case mapRelease:
+		try syscall.Munmap(m.data)
+		j.removed = true
+	}
+}
+
+// Count has no byte transfer to report.
+func (j *mapJob) Count() int { return 0 }
+
+// Interrupt leaves a running mapping operation alone.
+func (j *mapJob) Interrupt() {}
+
+// Discard retires a late mapping. Keep ownership on a failed unmap.
+func (j *mapJob) Discard() {
+	if j.data != nil {
+		if err := syscall.Munmap(j.data); err == nil {
+			j.data = nil
+		}
+	}
+}
+
+// Release updates ownership even if cancellation raced the system call.
+func (j *mapJob) Release(keep bool) {
+	m := j.m
+	a := m.l.a
+	m.busy = false
+	if j.kind == mapCreate {
+		if !keep {
+			j.Discard()
+		}
+		m.data = j.data
+	}
+	if j.removed || m.data == nil {
+		*m = Mapping{}
+	}
+	free(j, a)
+}

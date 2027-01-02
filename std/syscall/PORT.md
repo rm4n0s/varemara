@@ -510,3 +510,7 @@ Use os, os/exec, net and time for higher-level operations. Direct process contro
 `Times`, `Timespec`, `TimespecToNsec`, `Timeval`, `TimevalToNsec`, `Timex`, `Tms`, `Truncate`,
 `Umask`, `Uname`, `Unlink`, `Unlinkat`, `Unmount`, `Unsetenv`, `Unshare`, `Ustat`, `Ustat_t`,
 `Utimbuf`, `Utime`, `Utimes`, `UtimesNano`, `Utsname`, `Wait4`, `WaitStatus`, `Write`
+
+On Unix, io/async.Pool.Map, Mapping.Sync and Mapping.Unmap schedule the
+mapping calls and synchronous msync on a bounded worker pool. A view
+prevents release until returned. Access to mapped pages can still fault.

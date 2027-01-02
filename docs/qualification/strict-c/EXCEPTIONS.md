@@ -102,6 +102,7 @@ The functions that the library of Varemara declares for a program that stands on
 - `mkdirat`
 - `mmap`
 - `munmap`
+- `msync`
 - `nanosleep`
 - `open`
 - `openat`

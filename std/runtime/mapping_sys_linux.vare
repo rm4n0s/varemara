@@ -12,3 +12,8 @@ func MapFile(fd int, offset int64, size uintptr, prot, flags int) (unsafe.Pointe
 func UnmapFile(p unsafe.Pointer, size uintptr) int {
 	return errnoOf(rawSyscall(SYS_munmap, uintptr(p), size, 0, 0, 0, 0))
 }
+
+// SyncMapping waits for dirty shared pages to reach the backing file.
+func SyncMapping(p unsafe.Pointer, size uintptr) int {
+	return errnoOf(rawSyscall(SYS_msync, uintptr(p), size, msSync, 0, 0, 0))
+}

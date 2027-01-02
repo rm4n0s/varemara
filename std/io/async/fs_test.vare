@@ -1,0 +1,234 @@
+//vare:build !wasm32
+package async
+
+import (
+	"embed"
+	"io/fs"
+	"mem"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+)
+
+//vare:embed testdata/resident.txt
+var residentFiles embed.FS
+
+type slowFS struct {
+	fs.FS
+	entered, release *sync.Chan[int]
+}
+
+func (s *slowFS) ReadFile(name string, a mem.Allocator = context.allocator) []byte cant {
+	s.entered.Send(1)
+	_, _ = s.release.Recv()
+	return try fs.ReadFile(s.FS, name, a)
+}
+
+// covers: VR-3571
+func TestFileResident(t *testing.T) {
+	p, err := NewPool(PoolConfig{Workers: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Free()
+	l := testLoop(t)
+	defer l.Free()
+	var data, other []byte
+	name := "testdata/resident.txt"
+	slow := slowFS{FS: residentFiles, entered: sync.NewChan[int](1), release: sync.NewChan[int](1)}
+	defer slow.entered.Free()
+	defer slow.release.Free()
+	id, err := p.ReadFile(l, &slow, name, &other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = slow.entered.Recv()
+	defer func() { slow.release.Send(1) }()
+	direct, err := p.ReadFile(l, residentFiles, name, &data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := one(t, l, direct)
+	if data != nil {
+		t.Fatal("published before Check")
+	}
+	if err := c.Check(); err != nil || c.N != 6 || strings.FromBytes(data, context.temp) != "local\n" {
+		t.Fatal("resident read")
+	}
+	free(data)
+	slow.release.Send(1)
+	success(t, l, id)
+	if strings.FromBytes(other, context.temp) != "local\n" {
+		t.Fatal("optional read")
+	}
+	free(other)
+	if _, err := p.ReadFile(l, nil, name, nil); err == nil || !err.HasRoute(Pool.ReadFile.InvalidFS) {
+		t.Fatal("accepted nil")
+	}
+	if _, err := p.WalkDir(l, nil, name, nil); err == nil || !err.HasRoute(Pool.WalkDir.InvalidWalk) {
+		t.Fatal("accepted missing visitor")
+	}
+	if _, err := p.WithFile(l, nil, name, nil); err == nil || !err.HasRoute(Pool.WithFile.InvalidAccess) {
+		t.Fatal("accepted missing callback")
+	}
+	data = nil
+	saved := l.a
+	bad := mem.NewFailing(0, saved)
+	p.a = &bad
+	_, err = p.WalkDir(l, residentFiles, ".", func(path string, d fs.DirEntry, err error) bool cant { return true })
+	p.a = saved
+	if err == nil || !err.HasRoute(Pool.WalkDir->Pool.submitFS.NoMemory) {
+		t.Fatal("missing callback allocation failure")
+	}
+	bad = mem.NewFailing(0, saved)
+	l.a = &bad
+	_, err = p.ReadFile(l, residentFiles, name, &data)
+	l.a = saved
+	if err == nil || !err.HasRoute(Pool.ReadFile.NoMemory) {
+		t.Fatal("allocation failure")
+	}
+}
+
+func recordWalk(out *strings.Builder, stop bool) fs.WalkDirFunc {
+	return clone(func(path string, d fs.DirEntry, err error) bool cant EndWalk {
+		if err != nil {
+			fail err.Clone()
+		}
+		out.WriteString(path)
+		out.WriteString(" ")
+		if stop && path == "b" {
+			fail EndWalk("stop")
+		}
+		return path != "a"
+	}, context.allocator)
+}
+
+// covers: VR-3571
+func TestFileTree(t *testing.T) {
+	dir, err := os.MkdirTemp(".", "async-tree-", context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	p, err := NewPool(PoolConfig{Workers: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Free()
+	l := testLoop(t)
+	defer l.Free()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	r := &root
+	// Keep path operations, volume discovery and temporary files off the loop.
+	id, err := p.Submit(l, func() cant {
+		try r.Mkdir("a", 0700)
+		sub := try r.OpenRoot("a")
+		defer func() { _ = sub.Close() }()
+		try sub.WriteFile("nested", []byte{7}, 0600)
+		try r.WriteFile("first", []byte{1}, 0600)
+		try r.Rename("first", "b")
+		try r.Chmod("b", 0600)
+		try r.Link("b", "c")
+		tmp := try os.CreateTemp(dir, "scratch-", context.temp)
+		try tmp.Close()
+		try os.Remove(tmp.Name())
+		_ = filepath.VolumeName(dir)
+	})
+	fileOK(t, l, id, err)
+	tree := root.FS()
+	for _, stop := range []bool{false, true} {
+		x, y := strings.NewBuilder(context.allocator), strings.NewBuilder(context.allocator)
+		defer x.Free()
+		defer y.Free()
+		ref, visit := recordWalk(&x, stop), recordWalk(&y, stop)
+		defer free(ref)
+		defer free(visit)
+		want := fs.WalkDir(tree, ".", ref)
+		id, err = p.WalkDir(l, tree, ".", visit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := one(t, l, id)
+		got := c.Check()
+		if (got != nil) != stop || (want != nil) != stop || stop && want.Tag != got.Tag || x.String() != y.String() || strings.Contains(y.String(), "nested") {
+			t.Fatal("walk mismatch")
+		}
+	}
+	id, err = p.WithFile(l, tree, "b", func(f fs.File) cant {
+		var b [1]byte
+		_ = try f.Read(b[:])
+		if b[0] != 1 {
+			t.Error("wrong tree")
+		}
+	})
+	fileOK(t, l, id, err)
+	var f File
+	fileOpenOK(t, l, p, dir, os.O_RDONLY, &f)
+	var list []os.DirEntry
+	if _, err := f.ReadDir(0, &list); err == nil || !err.HasRoute(File.ReadDir.InvalidBatch) {
+		t.Fatal("unbounded batch")
+	}
+	for range 3 {
+		id, err = f.ReadDir(1, &list)
+		if fileOK(t, l, id, err) != 1 || len(list) != 1 {
+			t.Fatal("wrong batch")
+		}
+		free(list)
+		list = nil
+	}
+	id, err = f.ReadDir(1, &list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := one(t, l, id)
+	if err := c.Check(); err == nil || err.Tag != os.File.ReadDir.EOF {
+		t.Fatal("expected directory EOF")
+	}
+	closeFile(t, l, &f)
+}
+
+// covers: VR-3571
+func TestFileBatchCancellation(t *testing.T) {
+	p, err := NewPool(PoolConfig{Workers: 1, Queue: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Free()
+	l := testLoop(t)
+	defer l.Free()
+	var f File
+	fileOpenOK(t, l, p, ".", os.O_RDONLY, &f)
+	var list []os.DirEntry
+	id, err := f.ReadDir(1, &list)
+	fileOK(t, l, id, err)
+	free(list)
+	list = nil
+	entered, release := sync.NewChan[int](1), sync.NewChan[int](1)
+	defer entered.Free()
+	defer release.Free()
+	hold := startJob(t, p, l, func() cant { entered.Send(1); _, _ = release.Recv() })
+	_, _ = entered.Recv()
+	defer func() { release.Send(1) }()
+	id, err = f.ReadDir(1, &list)
+	if err != nil || !l.Cancel(id) {
+		t.Fatal("cancel submission")
+	}
+	c := one(t, l, id)
+	if err := c.Check(); err == nil || err.Tag != operation.report.Cancelled || list != nil {
+		t.Fatal("published cancelled batch")
+	}
+	release.Send(1)
+	success(t, l, hold)
+	id, err = f.ReadDir(1, &list)
+	if fileOK(t, l, id, err) != 1 {
+		t.Fatal("cursor lost")
+	}
+	free(list)
+	closeFile(t, l, &f)
+}

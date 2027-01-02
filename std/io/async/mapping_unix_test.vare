@@ -1,0 +1,127 @@
+//vare:build unix
+package async
+
+import (
+	"mem"
+	"io/fs"
+	"strings"
+	"os"
+	"syscall"
+	"testing"
+)
+
+// covers: VR-3571
+func TestFileMapping(t *testing.T) {
+	p := workers(t)
+	defer p.Free()
+	l := testLoop(t)
+	defer l.Free()
+	path := filePath(t)
+	defer func() { _ = os.Remove(path) }()
+	raw, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := raw.Truncate(4096); err != nil {
+		t.Fatal(err)
+	}
+	var m Mapping
+	if _, err := p.Map(l, -1, 0, 10, 0, 0, nil); err == nil || !err.HasRoute(Pool.Map.InvalidMapping) {
+		t.Fatal("nil mapping")
+	}
+	saved := l.a
+	bad := mem.NewFailing(0, saved)
+	l.a = &bad
+	_, err = p.Map(l, -1, 0, 10, 0, 0, &m)
+	l.a = saved
+	if err == nil || !err.HasRoute(Pool.Map->Mapping.submitMapping.NoMemory) {
+		t.Fatal("allocation failure")
+	}
+	id, err := p.Map(l, int(raw.Fd()), 0, 4096, syscall.PROT_READ|syscall.PROT_WRITE, syscall.MAP_SHARED, &m)
+	fileOK(t, l, id, err)
+	if err := raw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var view View
+	if err := m.Borrow(&view); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Unmap(); err == nil || !err.HasRoute(Mapping.Unmap->Mapping.submitMapping.Busy) {
+		t.Fatal("unmapped borrowed pages")
+	}
+	view.Bytes()[0] = 83
+	view.Release()
+	if view.Bytes() != nil {
+		t.Fatal("released bytes")
+	}
+	id, err = m.Sync()
+	fileOK(t, l, id, err)
+	data, err := os.ReadFile(path, context.temp)
+	if err != nil || data[0] != 83 {
+		t.Fatal("dirty page not persisted")
+	}
+	original := m.data
+	m.data = m.data[1:]
+	job := mapJob{m: &m, kind: mapSync}
+	err = job.run()
+	m.data = original
+	if err == nil || !err.HasRoute(mapJob.run.SyncFailed) {
+		t.Fatal("misaligned sync")
+	}
+	id, err = m.Unmap()
+	fileOK(t, l, id, err)
+	if err := m.Borrow(&view); err == nil || !err.HasRoute(Mapping.Borrow.InvalidView) || m.IsMapped() {
+		t.Fatal("mapped after release")
+	}
+}
+
+// covers: VR-3571
+func TestFileWalkRemoval(t *testing.T) {
+	dir, err := os.MkdirTemp(".", "async-links-", context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	r := &root
+	tree := r.FS()
+	p, err := NewPool(PoolConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Free()
+	l := testLoop(t)
+	defer l.Free()
+	id, err := p.Submit(l, func() cant {
+		try r.Mkdir("gone", 0700)
+		try r.Symlink("gone", "link")
+		got := try fs.ReadLink(tree, "link", context.temp)
+		if got != "gone" {
+			t.Error("wrong link")
+		}
+	})
+	fileOK(t, l, id, err)
+	order := strings.NewBuilder(context.allocator)
+	defer order.Free()
+	out := &order
+	id, err = p.WalkDir(l, tree, ".", func(path string, d fs.DirEntry, err error) bool cant {
+		if err != nil {
+			out.WriteString("missing ")
+			return true
+		}
+		out.WriteString(path)
+		out.WriteString(" ")
+		if path == "gone" {
+			try r.Remove("gone")
+		}
+		return true
+	})
+	fileOK(t, l, id, err)
+	if order.String() != ". gone missing link " {
+		t.Fatal(order.String())
+	}
+}
