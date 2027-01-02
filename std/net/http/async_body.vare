@@ -1,0 +1,224 @@
+package http
+
+import (
+	"cancel"
+	"io"
+	"io/async"
+	"runtime"
+	"sync/atomic"
+)
+
+// AsyncBodyHandler consumes streaming input on an inline server. ConsumeBody
+// borrows the decoded bytes for one call. It must not block. ServeHTTP runs
+// once after successful decoding with the trailers available and Body at EOF.
+type AsyncBodyHandler interface {
+	Handler
+	ConsumeBody(r *Request, data []byte) cant
+}
+
+// A worker requests the next window only after releasing the previous
+// one. The loop can therefore lend input directly, without another queue.
+const readHandoff = 2
+
+type streamBody struct {
+	rejected         error
+	truncated        bool
+	wire             *asyncWire
+	remaining, limit int64
+	data             []byte
+	chunked, done    bool
+	closed           uint32
+	source           *cancel.Source
+	status           int
+}
+
+func (w *asyncWire) startBody(limit int64) {
+	c := w.c
+	r := c.res.req
+	b := new(streamBody, c.requestMemory)
+	*b = streamBody{wire: w, limit: limit, remaining: r.ContentLength, chunked: len(r.TransferEncoding) > 0}
+	w.stream = b
+	// The message still owns its trailer parser. Disable the synchronous
+	// drain before lending body bytes to the handler.
+	r.own.abandon()
+	r.Body = b
+	w.pinned, w.input = w.input, w.pinned
+	w.input.Write(w.pinned.Bytes()[w.consumed:])
+	w.consumed = 0
+	if c.server.Async.Inline {
+		context.fate = w.fate
+		resume c.at {
+			w.handle(true)
+		}
+		w.pumpBody()
+	} else {
+		context.cancel = c.source.Token()
+		b.source = cancel.New(c.memory)
+		w.dispatch()
+	}
+}
+
+func (w *asyncWire) releaseBody() {
+	if b := w.stream; b != nil {
+		free(b.rejected)
+		if b.source != nil {
+			b.source.Free()
+		}
+	}
+	w.stream = nil
+}
+
+func (b *streamBody) Close() cant {
+	if atomic.SwapUint32(&b.closed, 1) == 0 && b.source != nil {
+		b.source.Cancel()
+	}
+}
+
+// vet:borrow p
+func (b *streamBody) Read(p []byte) int cant EOF, ReadAfterClose, TooLarge, Malformed, UnexpectedEOF, Timeout {
+	if atomic.LoadUint32(&b.closed) != 0 || b.wire.c.server.Async.Inline && !b.done {
+		fail ReadAfterClose("http: read on closed streaming body")
+	}
+	if len(p) == 0 {
+		return 0
+	}
+	w := b.wire
+	if len(b.data) == 0 && !b.done && b.status == 0 {
+		atomic.StoreUint32(&w.handoff, readHandoff)
+		w.owner.post(w)
+		for atomic.LoadUint32(&w.handoff) != 0 {
+			runtime.Wait(&w.handoff, readHandoff)
+		}
+	}
+	if atomic.LoadUint32(&b.closed) != 0 {
+		fail ReadAfterClose("http: read on closed streaming body")
+	}
+	if b.status != 0 {
+		res := &w.c.res
+		res.closeAfterReply = true
+		if res.wroteHeader {
+			res.aborted = true
+		} else {
+			res.WriteHeader(b.status)
+		}
+		try cancel.Check()
+		if b.truncated {
+			fail UnexpectedEOF("http: incomplete request body")
+		}
+		switch b.status {
+		case StatusRequestEntityTooLarge:
+			fail TooLarge("http: request body too large", limit: b.limit)
+		case StatusBadRequest:
+			fail Malformed("http: invalid chunk framing")
+		}
+		fail Timeout("http: request body read failed")
+	}
+	if len(b.data) == 0 {
+		fail EOF("EOF")
+	}
+	n := copy(p, b.data)
+	b.data = b.data[n:]
+	return n
+}
+
+func (w *asyncWire) bodyFailure(err error) {
+	if w.c.source.Token().Done() {
+		w.requestStop()
+	} else if async.IsEOF(err) || err.Tag == io.Reader.Read.EOF {
+		w.stream.truncated = true
+		w.bodyReady(StatusBadRequest)
+	} else {
+		w.bodyReady(StatusRequestTimeout)
+	}
+}
+
+func (w *asyncWire) requestStop() {
+	if w.c.server.Async.Inline {
+		w.close()
+	} else {
+		w.bodyReady(StatusRequestTimeout)
+	}
+}
+
+func (w *asyncWire) bodyReady(status int) {
+	b := w.stream
+	b.status = status
+	if w.c.server.Async.Inline {
+		if status != 0 {
+			w.refuse(status)
+		} else {
+			w.dispatch()
+		}
+		return
+	}
+	if b.done && status == 0 {
+		w.watchPeer()
+	}
+	atomic.StoreUint32(&w.handoff, 0)
+	runtime.Wake(&w.handoff)
+}
+
+func (w *asyncWire) pumpBody() {
+	c := w.c
+	b := w.stream
+	window := c.server.Async.BodyWindow
+	for {
+		if c.source.Token().Done() {
+			w.requestStop()
+			return
+		}
+		if b.chunked {
+			f := &w.frame
+			switch code := f.scan(w.input.Bytes(), b.limit, window); code {
+			case 0:
+				w.submit(false)
+				return
+			case StatusPartialContent:
+				b.data = w.input.Next(f.end)[f.pos:]
+				f.pos, f.line = 0, 0
+			case StatusOK:
+				w.part = w.input.Next(f.end)[f.startTrailers:]
+				if err := c.res.reqBody.hitEOF(); err != nil {
+					w.bodyReady(StatusBadRequest)
+					return
+				}
+				b.done = true
+			default:
+				w.bodyReady(code)
+				return
+			}
+		} else {
+			if w.input.Len() == 0 {
+				w.submit(false)
+				return
+			}
+			n := min(b.remaining, int64(min(window, w.input.Len())))
+			b.data = w.input.Next(int(n))
+			b.remaining -= n
+			if b.remaining == 0 {
+				b.done = true
+				c.res.reqBody.sawEOF = true
+			}
+		}
+		if c.server.Async.Inline && len(b.data) != 0 {
+			context.allocator = c.memory
+			context.cancel = c.source.Token()
+			context.fate = w.fate
+			resume c.at {
+				if err := c.server.Handler.(AsyncBodyHandler).ConsumeBody(c.res.req, b.data); err != nil {
+					b.rejected = err.Clone()
+				}
+			}
+			if b.rejected != nil {
+				b.data = nil
+				w.dispatch()
+				return
+			}
+			b.data = nil
+		}
+		if b.done || !c.server.Async.Inline {
+			w.bodyReady(0)
+			return
+		}
+	}
+}

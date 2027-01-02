@@ -846,7 +846,7 @@ func IsBodyReadAfterClose(err error) bool {
 		return false
 	}
 	switch err.Tag {
-	case body.Read.ReadAfterClose, bodyLocked.Read.ReadAfterClose, bodyEOFSignal.Read.ReadAfterClose, gzipReader.Read.ReadAfterClose:
+	case streamBody.Read.ReadAfterClose, body.Read.ReadAfterClose, bodyLocked.Read.ReadAfterClose, bodyEOFSignal.Read.ReadAfterClose, gzipReader.Read.ReadAfterClose:
 		return true
 	}
 	return false

@@ -9242,3 +9242,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 25 quick checks passed without omissions after adding the missing VR-3556 declaration to the proof program and regenerating its transcript. Native io/async and focused TLS, HTTP and httptest tests passed. The C thread sanitizer passed the async HTTP and httptest tests. All five portchecks were clean. Verified both version flags, command tests and release visibility and tag tests. The example retained its expected output.
 - **Proof:** docs/implemented-proofs/78.4-https.txt. Both backends verified the responses with a stalled peer, drained to zero and recorded fresh and reused connection times separately.
 - **Deviations and follow-ups:** Question 2560 records the admission choice. The external comparison tracks TLS keep-alive and fresh connections separately. Fresh handshakes remain slower in development measurements. Other hosts and full qualification deferred through M87.
+
+## 79.1 Stream request bodies
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-79.1-stream-bodies
+- **Summary:** A positive BodyWindow enables worker pulls or inline ConsumeBody calls before the final byte. The shared chunk scanner and trailer parser separate the next pipelined request. Closing the body interrupts reads independently of the connection. Returning early declines reuse.
+- **Main files:** std/net/http/{async,async_body,async_body_test,request,transfer}.vare, embed list, package notes, guide, questions, inventory and ledger.
+- **Tests:** Fixed and chunked uploads, TCP and TLS, both handler modes, two-byte windows, 100 Continue, trailers, split delimiters, pipelines, early return, malformed, truncated and excessive bodies, deadline, cancellation, concurrent Close, error policy, outcomes and read routes. No new ported cases.
+- **Checks:** All 15 quick checks passed without omissions. Focused native and C thread sanitizer tests, reqtrace and portcheck passed. The first run identified missing outcome and read tag assertions. Streamed requests preserve the original Received route. A zero-value wire regression caught an unconditional configuration lookup during refill. The production caller now supplies the limit.
+- **Proof:** No separate transcript. Combined streaming proof in 79.3.
+- **Deviations and follow-ups:** Question 2561 records the opt-in API. Initial external 64 KiB upload trials showed room to reduce small reads on fixed-length bodies. Repeat with the response path and the final 0.27 candidate. Full qualification deferred through M87.

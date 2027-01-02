@@ -2143,8 +2143,13 @@ blocking work. It defaults to one handler per loop. Idle keep-alives take a
 connection slot but no handler. `MaxConns` covers the whole server. When all
 handlers are busy the queue holds `MaxQueuedRequests` additional requests
 (default one per handler), then the server sends 503. Check `AsyncStats()`
-before raising limits. Set `MaxBodyBytes` because workers receive buffered
-requests and zero leaves them unlimited. A slow client can stall a handler
+before raising limits. Set `MaxBodyBytes` because zero leaves worker
+uploads unlimited. By default the server buffers the request before dispatch.
+Set `BodyWindow` to a positive byte count to let a worker read an upload
+as it arrives. Read through EOF for trailers and connection reuse. Closing
+the body interrupts a pending read. For inline streaming implement
+`http.AsyncBodyHandler` on the server handler. Its `ConsumeBody` method
+borrows one piece until it returns. The server calls `ServeHTTP` at EOF. A slow client can stall a handler
 when the staging buffer fills (`MaxResponseBytes`, default 64 KiB).
 
 Use `Inline: true` only for short handlers that never block. Leave both

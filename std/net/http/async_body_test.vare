@@ -1,0 +1,278 @@
+//vare:build !wasm32
+package http
+
+import (
+	"cancel"
+	"crypto/tls"
+	"destiny"
+	"io"
+	"net"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+type testConsumer struct {
+	t    *testing.T
+	n    uint32
+	data [8]byte
+}
+
+func (h *testConsumer) ConsumeBody(r *Request, data []byte) cant {
+	n := atomic.LoadUint32(&h.n)
+	if len(data) == 0 || len(data) > 2 || copy(h.data[n:], data) != len(data) {
+		h.t.Error("unbounded body fragment")
+	}
+	atomic.AddUint32(&h.n, uint32(len(data)))
+}
+
+func (h *testConsumer) ServeHTTP(w ResponseWriter, r *Request) {
+	if r.Method == "GET" {
+		_, _ = io.WriteString(w, "next")
+		return
+	}
+	var buf [8]byte
+	for {
+		n, err := r.Body.Read(buf[:])
+		if err != nil {
+			if err.Tag != io.Reader.Read.EOF {
+				h.t.Error(err)
+			}
+			break
+		}
+		_ = h.ConsumeBody(r, buf[:n])
+	}
+	if atomic.LoadUint32(&h.n) != 4 || view(h.data[:4]) != "abcd" {
+		h.t.Error("wrong body")
+	}
+	if r.ContentLength < 0 && r.Trailer.Get("X-End") != "ok" {
+		h.t.Error("missing trailer")
+	}
+	_, _ = io.WriteString(w, "done")
+}
+
+// covers: VR-3557
+func TestStreamBody(t *testing.T) {
+	for _, inline := range []bool{false, true} {
+		for _, chunked := range []bool{false, true} {
+			checkStreamBody(t, inline, chunked, false)
+			checkStreamBody(t, inline, chunked, true)
+		}
+	}
+}
+
+func checkStreamBody(t *testing.T, inline, chunked, secure bool) {
+	h := testConsumer{t: t}
+	cs := prepareServer(t, &h)
+	cs.srv.Async = &AsyncConfig{Inline: inline, BodyWindow: 2, MaxBodyBytes: 4}
+	if secure {
+		cs.startTLS()
+	} else {
+		cs.start()
+	}
+	defer cs.Free()
+	c := cs.dial()
+	if secure {
+		c = tls.Client(c, &tls.Config{RootCAs: &cs.roots, ServerName: "127.0.0.1"})
+	}
+	defer c.Free()
+	first, last := "Content-Length: 4\r\n\r\nab", "cd"
+	if chunked {
+		first, last = "Transfer-Encoding: chunked\r\nTrailer: X-End\r\n\r\n2\r\nab", "\r\n2\r\ncd\r\n0\r\nX-End: ok\r\n\r\n"
+	}
+	if _, err := io.WriteString(c, strings.Concat(context.temp, "POST / HTTP/1.1\r\nHost: local\r\nExpect: 100-continue\r\n", first)); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "first body bytes before last chunk", func() bool { return atomic.LoadUint32(&h.n) == 2 })
+	for i := 0; i < len(last); i++ {
+		if _, err := io.WriteString(c, last[i:i+1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, _ = io.WriteString(c, "GET / HTTP/1.1\r\nHost: local\r\nConnection: close\r\n\r\n")
+	got := readAll(t, c)
+	if !strings.HasPrefix(got, "HTTP/1.1 100 Continue") || !strings.Contains(got, "doneHTTP/1.1 200") || !strings.HasSuffix(got, "next") {
+		t.Fatalf("pipeline %q", got)
+	}
+}
+
+func TestStreamLimits(t *testing.T) {
+	for _, cfg := range []AsyncConfig{{BodyWindow: -1}, {BodyWindow: 1, Inline: true}} {
+		s := Server{Async: &cfg}
+		if err := s.checkAsync(); err == nil || !err.HasRoute(Server.checkAsync.InvalidAsync) {
+			t.Error("invalid streaming configuration")
+		}
+	}
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		if r.URL.Path == "/early" {
+			w.WriteHeader(202)
+			return
+		}
+		if r.URL.Path == "/commit" {
+			w.WriteHeader(201)
+		}
+		if r.URL.Path == "/timeout" {
+			r.Body.(*streamBody).wire.readBy = time.Unix(1, 0)
+		}
+		_, err := io.ReadAll(r.Body, context.temp)
+		if err == nil {
+			t.Error("accepted a bad upload")
+			return
+		}
+		switch r.URL.Path {
+		case "/timeout":
+			if !err.HasRoute(ReadAll->streamBody.Read.Timeout) {
+				t.Error(err.Route())
+			}
+		case "/short":
+			if !err.HasRoute(ReadAll->streamBody.Read.UnexpectedEOF) {
+				t.Error(err.Route())
+			}
+		case "/bad":
+			if !err.HasRoute(ReadAll->streamBody.Read.Malformed) {
+				t.Error(err.Route())
+			}
+		default:
+			if !IsMaxBytes(err) || !err.HasRoute(ReadAll->streamBody.Read.TooLarge) {
+				t.Error(err.Route())
+			}
+		}
+	}))
+	cs.srv.Async = &AsyncConfig{BodyWindow: 3, MaxBodyBytes: 4}
+	cs.start()
+	defer cs.Free()
+	for _, tc := range []struct{ path, wire, want string }{
+		{"/", "Content-Length: 5\r\n\r\n", "413"},
+		{"/", "Transfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2\r\n", "413"},
+		{"/bad", "Transfer-Encoding: chunked\r\n\r\n1\r\naXX", "400"},
+		{"/timeout", "Content-Length: 4\r\n\r\n", "408"},
+		{"/short", "Content-Length: 4\r\n\r\na", "400"},
+		{"/early", "Content-Length: 4\r\n\r\na", "202"},
+		{"/commit", "Transfer-Encoding: chunked\r\n\r\n5\r\n", "201"},
+	} {
+		c := cs.dial().(*net.TCPConn)
+		_ = c.SetDeadline(time.Now().Add(3 * time.Second))
+		_, _ = io.WriteString(c, strings.Concat(context.temp, "POST ", tc.path, " HTTP/1.1\r\nHost: local\r\n", tc.wire))
+		if tc.path == "/short" {
+			_ = c.CloseWrite()
+		}
+		got := readAll(t, c)
+		c.Free()
+		if !strings.HasPrefix(got, strings.Concat(context.temp, "HTTP/1.1 ", tc.want)) || strings.Count(got, "HTTP/1.1") != 1 {
+			t.Errorf("%s: %q", tc.wire, got)
+		}
+	}
+}
+
+func TestStreamCancel(t *testing.T) {
+	var started, stopped uint32
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		atomic.StoreUint32(&started, 1)
+		var b [1]byte
+		if _, err := r.Body.Read(b[:]); err != nil && err.Tag == cancel.Check.Cancelled {
+			atomic.StoreUint32(&stopped, 1)
+		}
+	}))
+	cs.srv.Async = &AsyncConfig{BodyWindow: 8}
+	cs.start()
+	defer cs.Free()
+	c := cs.dial()
+	defer c.Free()
+	_, _ = io.WriteString(c, "POST / HTTP/1.1\r\nHost: local\r\nContent-Length: 1\r\n\r\n")
+	waitUntil(t, "worker read", func() bool { return atomic.LoadUint32(&started) == 1 })
+	_ = cs.srv.Close()
+	waitUntil(t, "worker cancelled", func() bool { return atomic.LoadUint32(&stopped) == 1 })
+}
+
+func TestStreamBodyClose(t *testing.T) {
+	var ready, stopped uint32
+	var body io.ReadCloser
+	target := &body
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		*target = r.Body
+		atomic.StoreUint32(&ready, 1)
+		var data [1]byte
+		if _, err := r.Body.Read(data[:]); IsBodyReadAfterClose(err) {
+			atomic.StoreUint32(&stopped, 1)
+		}
+		w.WriteHeader(202)
+	}))
+	cs.srv.Async = &AsyncConfig{BodyWindow: 3}
+	cs.start()
+	defer cs.Free()
+	c := cs.dial()
+	defer c.Free()
+	_, _ = io.WriteString(c, "POST / HTTP/1.1\r\nHost: local\r\nContent-Length: 1\r\n\r\n")
+	waitUntil(t, "body reader", func() bool { return atomic.LoadUint32(&ready) == 1 })
+	_ = body.Close()
+	waitUntil(t, "body close interrupts read", func() bool { return atomic.LoadUint32(&stopped) == 1 })
+	if !strings.HasPrefix(readAll(t, c), "HTTP/1.1 202") {
+		t.Error("body close cancelled response")
+	}
+}
+
+type rejectConsumer struct{}
+
+func (h *rejectConsumer) ConsumeBody(r *Request, data []byte) cant Reject {
+	fail Reject("refused upload")
+}
+func (h *rejectConsumer) ServeHTTP(w ResponseWriter, r *Request) { w.WriteHeader(500) }
+
+func TestStreamBodyFailure(t *testing.T) {
+	cs := prepareServer(t, &rejectConsumer{})
+	cs.srv.Async = &AsyncConfig{Inline: true, BodyWindow: 2}
+	cs.srv.ErrorHandler = func(w ResponseWriter, r *Request, err error) {
+		if !err.HasRoute(rejectConsumer.ConsumeBody.Reject) {
+			t.Error(err.Route())
+		}
+		w.WriteHeader(403)
+	}
+	cs.start()
+	defer cs.Free()
+	if got := cs.raw("POST / HTTP/1.1\r\nHost: local\r\nContent-Length: 1\r\n\r\na"); !strings.HasPrefix(got, "HTTP/1.1 403") {
+		t.Errorf("consumer rejection: %q", got)
+	}
+}
+
+func TestStreamOutcomes(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	h := testConsumer{t: t}
+	cs := prepareServer(t, &h)
+	cs.srv.Async = &AsyncConfig{Inline: true, BodyWindow: 2}
+	cs.start()
+	got := cs.raw("POST / HTTP/1.1\r\nHost: local\r\nContent-Length: 4\r\nConnection: close\r\n\r\nabcd")
+	cs.Free()
+	received := leavesAlong(tree, asyncWire.handle.Received)
+	sent := leavesAlong(tree, asyncWire.sent.Sent)
+	if !strings.HasSuffix(got, "done") || len(received) != 1 || len(sent) != 1 || received[0] >= sent[0] ||
+		!tree.At(received[0]).HasRoute(Server.Serve->asyncServer.accept->Server.newConn->asyncWire.handle.Received) {
+		t.Errorf("stream outcomes: %s", tree.String())
+	}
+}
+
+func TestStreamReadTags(t *testing.T) {
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		b := r.Body.(*streamBody)
+		var data [1]byte
+		if n, err := b.Read(data[:]); err != nil || n != 1 {
+			t.Error("short body")
+		}
+		if _, err := b.Read(data[:]); err == nil || !err.HasRoute(streamBody.Read.EOF) {
+			t.Error("missing EOF")
+		}
+		_ = b.Close()
+		if _, err := b.Read(data[:]); err == nil || !err.HasRoute(streamBody.Read.ReadAfterClose) {
+			t.Error("read after close")
+		}
+		w.WriteHeader(204)
+	}))
+	cs.srv.Async = &AsyncConfig{BodyWindow: 1}
+	cs.start()
+	defer cs.Free()
+	if got := cs.raw("POST / HTTP/1.1\r\nHost: local\r\nContent-Length: 1\r\nConnection: close\r\n\r\na"); !strings.HasPrefix(got, "HTTP/1.1 204") {
+		t.Error(got)
+	}
+}

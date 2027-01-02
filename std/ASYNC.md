@@ -105,3 +105,9 @@ Standard TCP and TLS listeners and httptest.StartTLS use a listener loop.
 An http.AsyncListener returns a TCP listener from AsyncTCP to use the loop.
 Returning nil explicitly selects one blocking accept per Serve thread.
 MaxConns includes handshakes across all listeners.
+
+## Streaming HTTP requests
+
+Set AsyncConfig.BodyWindow to a positive byte count to start a worker
+before the last request byte arrives. Inline handlers implement
+AsyncBodyHandler to receive borrowed windows. See the [upload contract](net/http/PORT.md#streaming-uploads).

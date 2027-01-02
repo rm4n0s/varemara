@@ -335,9 +335,29 @@ A fixed set of threads drains one FIFO. Count running and waiting requests toget
 
 MaxResponseBytes limits the wire bytes staged per worker response (default 64 KiB, maximum 1 GiB), in addition to the existing HTTP and connection buffers. On a full stage the handler waits for the owning loop to complete its write before reusing storage. Another handler can run on a free worker. A slow client can tie up a worker, so set WriteTimeout. The limit excludes application allocations and small protocol errors sent directly by a loop.
 
-The loop scans complete header lines with bytes.IndexByte, frames one body at a time and retains any pipelined bytes until the last response write completes. The shared chunk parser checks length and overhead. Only payload bytes count toward MaxBodyBytes. With separate workers zero means no application limit, so set a positive limit for untrusted input. The server buffers the body before dispatch and sends 100 Continue for an expected body after validating the declared size. A truncated message closes without dispatch. Malformed chunks receive 400 and oversize bodies receive 413. ReadHeaderTimeout, ReadTimeout, IdleTimeout and WriteTimeout set absolute deadlines on loop operations.
+The loop scans complete header lines with bytes.IndexByte, frames one body at a time and retains any pipelined bytes until the last response write completes. The shared chunk parser checks length and overhead. Only payload bytes count toward MaxBodyBytes. With separate workers zero means no application limit, so set a positive limit for untrusted input. By default the server buffers the body before dispatch and sends 100 Continue for an expected body after validating the declared size. A truncated message closes without dispatch. Malformed chunks receive 400 and oversize bodies receive 413. ReadHeaderTimeout, ReadTimeout, IdleTimeout and WriteTimeout set absolute deadlines on loop operations.
 
 The handler gets Header, WriteHeader and Write. Flushing, hijacking, push, per-handler deadlines and full duplex are unavailable. The loop retains staged output until completion. Its buffers and each connection's request and response arenas use Server.Memory. Server.Free joins the threads and releases these resources.
+
+### Streaming uploads
+
+Set AsyncConfig.BodyWindow to a positive number of bytes, at most 1 GiB.
+The window bounds unread payload. The loop can read smaller amounts. Headers,
+chunk framing, trailers and the TLS record buffers have separate limits.
+MaxBodyBytes still bounds the sum of decoded bytes. The parser accepts an
+expected upload only after checking its declared size.
+
+The worker starts with the header and pulls windows through Request.Body.
+Body.Close interrupts a pending read. Reading through EOF makes trailers
+available and permits connection reuse. Returning before the body is
+complete closes the connection after the response. No drain waits for a
+slow sender. After a response is committed a framing or size error aborts
+the reply. Earlier errors select 400, 408 or 413.
+
+For inline streaming set Server.Handler to an AsyncBodyHandler. ConsumeBody
+borrows each slice until it returns. ServeHTTP runs at EOF with the trailers
+and the completed body. A consumer failure goes to Server.ErrorHandler.
+Both callbacks run on the loop and must return without blocking.
 
 ### Cancellation, shutdown and recording
 
@@ -351,7 +371,7 @@ Async handlers resume the accepted connection's serving route with the saved rec
 
 Set AsyncConfig.Inline for handlers that finish without waiting. Leave HandlerWorkers and MaxQueuedRequests at zero. No handler thread or work queue runs. Blocking on file or network I/O, a lock, a channel, a timer or another request delays all connections on that loop. Leave Inline false for blocking work. Both modes expose only the three required ResponseWriter methods.
 
-The loop buffers the whole request. A zero MaxBodyBytes selects 1 MiB. MaxResponseBytes limits the cumulative body accepted by Write and defaults to 64 KiB. An excessive write fails with ResponseTooLarge before it accepts any part of that call or commits a new status. A handler can still write a smaller reply. Framing and serialized headers have a separate allowance of 64 KiB plus 1/128 of the body limit. If framing exceeds the total allowance the connection ends without a successful Sent. The loop retains its copy of the output after temporary handler storage is cleared, until the terminal write completion.
+By default the loop buffers the whole request. A zero MaxBodyBytes selects 1 MiB. MaxResponseBytes limits the cumulative body accepted by Write and defaults to 64 KiB. An excessive write fails with ResponseTooLarge before it accepts any part of that call or commits a new status. A handler can still write a smaller reply. Framing and serialized headers have a separate allowance of 64 KiB plus 1/128 of the body limit. If framing exceeds the total allowance the connection ends without a successful Sent. The loop retains its copy of the output after temporary handler storage is cleared, until the terminal write completion.
 
 ### How the default server works
 

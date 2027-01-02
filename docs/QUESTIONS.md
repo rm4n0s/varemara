@@ -9609,3 +9609,9 @@ The port uses the active version's Unicode 17.0.0 data, including its defaults f
 **Chosen meanwhile** Each call of Serve drives a small readiness loop on its own thread. It watches a listener and a wake descriptor. A newly accepted socket moves to a worker before binding to a completion port. One handoff can wait per listener. The server reserves capacity across all listeners before a connection starts TLS. A custom listener explicitly implements AsyncTCP to offer a TCP listener or select one blocking Accept on the Serve thread. A listener without this contract is rejected.
 
 **If changed** Revisit listener Close, the Windows completion port handoff and concurrent listener tests.
+
+## 2561. How does a handler opt into streaming uploads? (2027-01-02, step 79.1)
+
+**Chosen meanwhile** AsyncConfig.BodyWindow is zero by default. A positive window enables bounded delivery through Request.Body for workers. Inline servers opt into a nonblocking ConsumeBody callback on the server handler. Both paths use the existing chunk scanner and trailer parser. Returning early closes the connection after the response to avoid waiting on a sender. Pending reads have a separate cancellation source so closing a body can still leave a response writable.
+
+**If changed** Revisit the streaming tests and handler contract together.

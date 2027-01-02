@@ -39,6 +39,10 @@ type AsyncConfig struct {
 	// when full. An excessive inline Write fails with ResponseTooLarge
 	// before accepting any bytes from that call.
 	MaxResponseBytes int
+	// BodyWindow enables streaming when positive. It bounds unread
+	// payload bytes separately from MaxBodyBytes. Zero buffers the
+	// complete body. Inline streaming requires an AsyncBodyHandler.
+	BodyWindow int
 }
 
 func (s *Server) checkAsync() cant InvalidAsync {
@@ -46,7 +50,9 @@ func (s *Server) checkAsync() cant InvalidAsync {
 	if cfg == nil {
 		return
 	}
-	if cfg.Workers < 0 || cfg.Workers > 256 || cfg.HandlerWorkers < 0 || cfg.HandlerWorkers > 1024 ||
+	_, consumes := s.Handler.(AsyncBodyHandler)
+	if cfg.BodyWindow < 0 || cfg.BodyWindow > 1<<30 || cfg.Inline && cfg.BodyWindow > 0 && !consumes ||
+		cfg.Workers < 0 || cfg.Workers > 256 || cfg.HandlerWorkers < 0 || cfg.HandlerWorkers > 1024 ||
 		cfg.MaxQueuedRequests < 0 || cfg.MaxQueuedRequests > 1<<20 || cfg.MaxResponseBytes < 0 || cfg.MaxResponseBytes > 1<<30 ||
 		cfg.MaxBodyBytes < 0 || cfg.Inline && (cfg.HandlerWorkers != 0 || cfg.MaxQueuedRequests != 0) || s.MaxConns < 0 || s.maxConns() > 1<<20 ||
 		len(s.TLSNextProto) != 0 || s.HTTP2 != nil || s.Protocols != nil && (s.Protocols.HTTP2() || s.Protocols.UnencryptedHTTP2()) {
@@ -340,6 +346,8 @@ func (b *asyncOwner) run() cant {
 						w.beginTLS()
 					}
 				}
+			} else if atomic.LoadUint32(&w.handoff) == readHandoff {
+				w.pumpBody()
 			} else if atomic.LoadUint32(&w.handoff) != 0 {
 				w.send()
 			} else {
@@ -369,6 +377,7 @@ func (b *asyncOwner) run() cant {
 // asyncWire presents exactly one framed message to conn.readRequest and
 // the response writer. Neither the parser nor the handler touches the socket.
 type asyncWire struct {
+	stream                        *streamBody
 	config                        *tls.Config
 	secure                        *tls.AsyncConn
 	secureKind                    async.Kind
@@ -493,6 +502,7 @@ func (w *asyncWire) finish() {
 		r.own.abandon()
 		r.finish()
 	}
+	w.releaseBody()
 	c.setState(StateClosed)
 	c.free()
 	s.connDone()
@@ -517,7 +527,11 @@ func (w *asyncWire) close() {
 
 func (w *asyncWire) submit(write bool) {
 	context.fate = w.fate
-	context.cancel = w.c.source.Token()
+	token := w.c.source.Token()
+	if !write && w.stream != nil && w.stream.source != nil {
+		token = w.stream.source.Token()
+	}
+	context.cancel = token
 	at := w.readBy
 	if write {
 		at = w.writeBy
@@ -528,7 +542,9 @@ func (w *asyncWire) submit(write bool) {
 	}
 	if err := w.transfer(write); err != nil {
 		w.clearTimer()
-		if !w.acknowledge(err) {
+		if !write && w.stream != nil {
+			w.bodyFailure(err)
+		} else if !w.acknowledge(err) {
 			w.close()
 		}
 	}
@@ -541,7 +557,7 @@ func (w *asyncWire) transfer(write bool) cant {
 			_ = try w.secure.Write(w.output.Bytes())
 		} else {
 			w.secureKind = async.ReadDone
-			_ = try w.secure.Read(w.readSpace())
+			_ = try w.secure.Read(w.readSpace(w.c.server.Async.BodyWindow))
 		}
 		return
 	}
@@ -549,7 +565,7 @@ func (w *asyncWire) transfer(write bool) cant {
 	if write {
 		_ = try l.Write(w.h, w.output.Bytes())
 	} else {
-		_ = try l.Read(w.h, w.readSpace())
+		_ = try l.Read(w.h, w.readSpace(w.c.server.Async.BodyWindow))
 	}
 }
 
@@ -557,13 +573,16 @@ func (w *asyncWire) transfer(write bool) cant {
 // a body spans reads, park the buffer that owns the parsed header and
 // carry only the unread body prefix into the next buffer. This also covers
 // the read after a 100 Continue response.
-func (w *asyncWire) readSpace() []byte {
+func (w *asyncWire) readSpace(window int = 0) []byte {
 	if w.consumed != 0 {
 		w.pinned, w.input = w.input, w.pinned
 		w.input.Write(w.pinned.Bytes()[w.consumed:])
 		w.consumed = 0
 	}
-	const readSize = 4096
+	readSize := 4096
+	if window > 0 {
+		readSize = min(readSize, window)
+	}
 	w.input.Grow(readSize)
 	return w.input.AvailableBuffer()[:readSize]
 }
@@ -587,6 +606,9 @@ func (w *asyncWire) watchPeer() {
 		free(err)
 		w.request.Cancel()
 		return
+	}
+	if window := w.c.server.Async.BodyWindow; window > 0 {
+		p = p[:min(len(p), window)]
 	}
 	var id async.ID
 	if w.secure != nil {
@@ -631,6 +653,15 @@ func (w *asyncWire) complete(kind async.Kind, n int, err error) {
 		return
 	}
 	w.clearTimer()
+	if kind == async.ReadDone && w.stream != nil {
+		if err != nil {
+			w.bodyFailure(err)
+			return
+		}
+		w.input.Write(w.input.AvailableBuffer()[:n])
+		w.pumpBody()
+		return
+	}
 	if kind == async.ConnectDone {
 		w.negotiated(err)
 		return
@@ -675,6 +706,7 @@ func (w *asyncWire) complete(kind async.Kind, n int, err error) {
 		return
 	}
 	c.res.req.finish()
+	w.releaseBody()
 	c.res.req = nil
 	c.requestMemory.Reset()
 	c.responseMemory.Reset()
@@ -786,8 +818,10 @@ type chunkFrame struct {
 }
 
 // scan finds the raw end of a chunked body, counting only payload bytes
-// against the application limit. Leave the actual decoding to Request.Body.
-func (f *chunkFrame) scan(p []byte, limit int64) int {
+// against the application limit. With a window, return each available
+// payload range before scanning the next delimiter. The caller consumes
+// through end and resets pos and line without losing the running total.
+func (f *chunkFrame) scan(p []byte, limit int64, window int = 0) int {
 	for {
 		if f.trailers {
 			f.end = headerEnd(p, &f.pos, &f.line)
@@ -800,6 +834,12 @@ func (f *chunkFrame) scan(p []byte, limit int64) int {
 			return 200
 		}
 		if f.data {
+			if window > 0 && f.left > 0 && f.pos < len(p) {
+				n := int(min(f.left, uint64(min(window, len(p)-f.pos))))
+				f.left -= uint64(n)
+				f.end = f.pos + n
+				return StatusPartialContent
+			}
 			if f.left > uint64(len(p)-f.pos) || len(p)-f.pos-int(f.left) < 2 {
 				return 0
 			}
@@ -895,6 +935,10 @@ func (w *asyncWire) progress() {
 		}
 	}
 	r := c.res.req
+	if c.server.Async.BodyWindow > 0 && r.own != nil && r.ContentLength != 0 {
+		w.startBody(limit)
+		return
+	}
 	n := r.ContentLength
 	data := w.input.Bytes()[w.consumed:]
 	if len(r.TransferEncoding) > 0 {
@@ -917,6 +961,11 @@ func (w *asyncWire) progress() {
 		w.part = data[:int(n)]
 		w.consumed += int(n)
 	}
+	w.dispatch()
+}
+
+func (w *asyncWire) dispatch() {
+	c := w.c
 	if c.server.shuttingDown() || !atomic.CompareAndSwapUint32(&c.phase, connAwaits, connServes) {
 		w.close()
 		return
@@ -935,7 +984,9 @@ func (w *asyncWire) progress() {
 		w.refuse(StatusServiceUnavailable)
 		return
 	}
-	w.watchPeer()
+	if w.stream == nil {
+		w.watchPeer()
+	}
 }
 
 // Only expose operations that can be honoured by the staged writer.
@@ -960,12 +1011,30 @@ func (a *asyncResponse) Write(p []byte) int cant ResponseTooLarge {
 }
 
 // The worker owns request and response storage between handoffs.
-func (w *asyncWire) handle() grows Received {
+func (w *asyncWire) handle(beforeBody bool = false) grows Received {
 	c := w.c
 	res := &c.res
 	r := res.req
-	grow Received(method: r.Method, path: r.URL.Path, remote: c.remoteAddr)
-	serverHandler{c.server}.ServeHTTP(&asyncResponse{res}, r)
+	if beforeBody || w.stream == nil || !c.server.Async.Inline {
+		grow Received(method: r.Method, path: r.URL.Path, remote: c.remoteAddr)
+	}
+	if beforeBody {
+		return
+	}
+	out := asyncResponse{res}
+	if b := w.stream; b != nil && b.rejected != nil {
+		res.closeAfterReply = true
+		if fn := c.server.ErrorHandler; fn != nil {
+			fn(&out, r, b.rejected)
+		} else {
+			Error(&out, StatusText(StatusInternalServerError), StatusInternalServerError)
+		}
+	} else {
+		serverHandler{c.server}.ServeHTTP(&out, r)
+	}
+	if w.stream != nil && !w.stream.done {
+		res.closeAfterReply = true
+	}
 	if res.aborted {
 		res.Flush()
 	} else {

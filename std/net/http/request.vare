@@ -1363,7 +1363,7 @@ const (
 // IsMaxBytes reports whether err says that a body has more bytes than a
 // MaxBytesReader allows. The limit is the metadata "limit". (Go's MaxBytesError.)
 func IsMaxBytes(err error) bool {
-	return err != nil && err.Tag == maxBytesReader.Read.TooLarge
+	return err != nil && (err.Tag == maxBytesReader.Read.TooLarge || err.Tag == streamBody.Read.TooLarge)
 }
 
 // Read returns the bytes up to the limit, and the Read after them fails. An error
