@@ -239,6 +239,7 @@ The **Release** column records historical versions and planned bases (SPEC O25 a
 | M86 | Library consumers and hosts (§17.17) | 86.1–86.3 | included in M87 |
 | M87 | Async coverage and performance (§17.18) | 87.1–87.2 | v0.30.0 |
 | M88 | CLI help and measured performance fixes | 88.1–88.4 | v0.30.0 alpha follow-up |
+| M89 | Worker waits, HTTP and HTTPS performance | 89.1–89.4 | v0.30.0 alpha follow-up |
 
 ---
 
@@ -5954,3 +5955,33 @@ Separate connection admission, handshake, verification and steady-state
 costs. Preserve cryptographic and protocol behavior. Test negotiation,
 errors, repeated connections and shutdown. Repeat all three HTTPS cases.
 Compare the final build and report any remaining gaps.
+
+## M89: Remaining comparisons
+
+Build on M88. Use the same programs, compiler modes, CPU placement and
+checks as the published comparisons. Report losses as well as wins.
+Keep the library dependency-free. Full qualification remains on hold.
+
+### 89.1 Worker waits and process capture
+
+Measure wake and transfer costs for a loop awaiting only jobs. Preserve
+timeouts, cancellation and closed pipes. Compare file copies and process
+capture with Go and Rust under the same CPU allocation.
+
+### 89.2 HTTP joins
+
+Reduce overhead of simultaneous outbound calls without serializing them.
+Check errors, partial replies, cancellation and bounded capacity. Repeat
+the HTTP join and UDP comparisons.
+
+### 89.3 HTTP server CPU
+
+Measure HTTP/1 and HTTP/2 application and system CPU time. Exercise
+partial transfers, persistent connections, streaming and cancellation.
+Compare small and larger requests, single and concurrent streams.
+
+### 89.4 TLS and final comparisons
+
+Keep the built-in implementation, negotiation and verification. Measure
+fresh and reused connections against Rust and Go. Check compatibility,
+authentication errors, stream ownership, shutdown and the final binaries.

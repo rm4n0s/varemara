@@ -9586,3 +9586,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Tests:** The first buffer handoff assumed the standalone fragment encoder always had an async endpoint. Keep copying for borrowed buffers. TestAsyncHandshakeStorage verified three sessions and multi-record writes, reducing server backing allocations from 82 to 26 per test session with no leaks or double frees.
 - **Checks:** All 16 quick checks passed without omissions. Native TLS suite, 27 HTTP regressions, focused Clang address and undefined behavior sanitizers, GCC thread sanitizer, help, version, portcheck and reqtrace tests passed on Linux amd64. Other hosts untested.
 - **Proof:** TestAsyncHandshakeStorage, TestAsyncFragments, TestAsyncVerification and TestAsyncBlockedCertificate. The fresh TLS profile was dominated by key exchange and signing. Five rotated HTTPS trials with Clang -release -lto gave 588546/s for one header, 525149/s for ten and 14727/s for a new connection. Rust gave 573542, 495254 and 29372/s. Go gave 410500, 333044 and 22971/s. Fewer allocations did not close the fresh TLS gap. The final reruns reached 6193 children/s and 100143 HTTP joins/s against 6549 and 110244 for Rust, 5623 and 97407 for Go. Qualification remains on hold at the owner’s request.
+
+## 89.1 Skip duplicate command cleanup and reserve standard streams
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-89.1-worker-wait
+- **Summary:** Avoid building discarded errors for already closed files and reserve three descriptors and copy slots together. Retain the worker and poll paths.
+- **Main files:** std/os/exec, std/ASYNC.tsv, docs/QUESTIONS.md, docs/IMPLEMENTATION.md.
+- **Tests:** TestAsyncReusablePipeEnd checks final bytes, empty streams and early close. Worker-only waits, polling hangups without a read and a separate arena showed no reliable gain and were discarded.
+- **Checks:** All 14 quick checks passed without omissions. Native package, GCC thread sanitizer, reqtrace and portchecks passed on Linux amd64. Other hosts untested.
+- **Proof:** TestAsyncReusablePipeEnd and TestAsyncReusablePressure. Five rotations of 600 launches on two CPUs gave 6081/s vs 6004/s before and 173.89 vs 176.23 µs CPU. The published 400-launch workload gave 6087/s vs Rust 6421 and Go 5205. Cached copies reached 14273 MiB/s vs Rust 15346 and Go 14235 in the same run. Qualification remains on hold at the owner’s request.

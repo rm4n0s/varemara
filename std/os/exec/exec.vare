@@ -412,8 +412,11 @@ func (c *Cmd) Free() {
 //
 // vet:borrow files
 func closeAll(files []*os.File) {
+	// Start and the copy workers retire most descriptors before Free.
 	for _, f := range files {
-		_ = f.Close()
+		if f.Fd() != ^uintptr(0) {
+			_ = f.Close()
+		}
 	}
 }
 
@@ -457,7 +460,7 @@ func (c *Cmd) keep(f os.File, list *[dynamic]*os.File) *os.File {
 	p := new(os.File, c.alloc)
 	*p = f
 	if cap(*list) == 0 {
-		*list = make([dynamic]*os.File, c.alloc)
+		*list = make([dynamic]*os.File, 0, 3, c.alloc)
 	}
 	*list = append(*list, p)
 	return p
@@ -720,7 +723,7 @@ func (c *Cmd) addCopy(p copying) {
 	*n = p
 	n.writes = &c.writes
 	if cap(c.copies) == 0 {
-		c.copies = make([dynamic]*copying, c.alloc)
+		c.copies = make([dynamic]*copying, 0, 3, c.alloc)
 	}
 	c.copies = append(c.copies, n)
 }
@@ -896,7 +899,9 @@ func (c *Cmd) Wait() cant NotStarted, AlreadyWaited, Exit, WaitDelayExpired {
 	// The files that the methods StdoutPipe and so on returned are closed, and
 	// freed with the Cmd: the program may still look at them.
 	for _, f := range c.pipes {
-		_ = f.Close()
+		if f.Fd() != ^uintptr(0) {
+			_ = f.Close()
+		}
 	}
 
 	if err != nil {

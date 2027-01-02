@@ -9867,3 +9867,12 @@ signing, key exchange, authentication and certificate checks unchanged.
 
 **If changed** Recheck fragmented records, simultaneous reads and writes,
 multi-record payloads, aborted writes and allocator ownership.
+
+## 2592. Which process costs can be avoided? (2027-01-02, step 89.1)
+
+**Chosen meanwhile** Keep the independent worker and child polling path.
+At cleanup, check for the closed file sentinel before calling Close again.
+Reserve room for the standard streams together. A separate worker-only
+wait and a private allocation arena did not give reliable improvements.
+
+**If changed** Recheck exit status, pressure on both pipes and early EOF.

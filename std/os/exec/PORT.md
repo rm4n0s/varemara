@@ -141,3 +141,7 @@ WaitDelay, recording, overlapping buffers and input that needs pumping.
 For an unmodified directory and implicit environment on Unix, the pumps
 remember only whether the initial keys permit direct inheritance.
 StartProcess still reads the current environment for every child.
+
+Start and the stream tasks can close descriptors before Wait and Free.
+Skip the second close on a closed handle. TestAsyncReusablePipeEnd checks
+separate end-of-file events, empty output and a final buffer filled exactly.

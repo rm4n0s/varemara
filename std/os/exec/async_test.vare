@@ -549,3 +549,33 @@ func TestAsyncReusableExit(t *testing.T) {
 		t.Fatal("missed inherited output")
 	}
 }
+
+// covers: VR-3573
+func TestAsyncReusablePipeEnd(t *testing.T) {
+	if noShell() || emulated() {
+		return
+	}
+	pumps, err := NewAsyncPumps()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pumps.Free()
+	l, p := processLoop(t)
+	defer p.Free()
+	defer l.Free()
+	for _, tc := range []struct {
+		script         string
+		stdout, stderr int
+	}{
+		{"exit 0", 0, 0}, {"printf ab; exec 1>&-; printf c >&2", 2, 1}, {"exec 2>&-; printf de", 2, 0},
+	} {
+		cmd := helper(tc.script)
+		defer cmd.Free()
+		var x, y [2]byte
+		capture := Capture{Stdout: x[:], Stderr: y[:]}
+		id, err := pumps.Output(l, p, &cmd, &capture)
+		if commandOK(t, l, id, err) != tc.stdout+tc.stderr || capture.Out != tc.stdout || capture.Err != tc.stderr || capture.Truncated {
+			t.Fatal("missed final bytes")
+		}
+	}
+}
