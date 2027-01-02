@@ -135,6 +135,10 @@ type pendingRead struct{ s *script }
 
 func (c *scriptConn) StartExec(query string, args []driver.NamedValue) driver.PendingExec cant {
 	c.s.hit = true
+	c.s.starts++
+	if c.s.at == "before dispatch" && c.s.starts == 1 {
+		try c.s.call("before dispatch")
+	}
 	op := new(pendingWrite)
 	op.s = c.s
 	return op
@@ -148,6 +152,15 @@ func (c *scriptConn) StartQuery(query string, args []driver.NamedValue) driver.P
 func (op *pendingWrite) Finish() driver.Result cant {
 	s := op.s
 	free(op)
+	s.writes++
+	if s.at == "delayed" {
+		s.src.Cancel()
+		err := cancel.Sleep(time.Hour)
+		s.acknowledged.Cancel()
+		for !s.release.Token().Wait(time.Hour) {
+		}
+		fail err
+	}
 	if s.at == "stall" {
 		s.src.Cancel()
 		try cancel.Sleep(time.Hour)

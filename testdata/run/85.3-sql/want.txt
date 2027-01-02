@@ -1,0 +1,2 @@
+one query worker, one queued call, discard and control workers
+retained bytes 0 live blocks 0 double frees 0

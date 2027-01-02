@@ -9756,3 +9756,15 @@ or Tx. Retain the transaction token and connection until ordinary teardown.
 
 **If changed** Revisit the overwriting cursor, late error count, cancelled
 visitor, multi-result and commit race tests.
+
+## 2582. When can a driver operation be retried? (2027-01-02, step 85.3)
+
+**Chosen meanwhile** Keep the existing BadConn contract for legacy calls
+and for refusal before initiation. After a successful Start, propagate a
+failure from Finish once and drop an invalid connection. Use a reserved
+worker for late-result disposal and another for control submissions.
+Neither consumes a query worker. Keep the original operation charged
+until the result is checked or the loop is freed.
+
+**If changed** Revisit the single-write counters, saturated connection
+wait, delayed cancellation, invalid connection and recording tests.

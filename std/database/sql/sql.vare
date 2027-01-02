@@ -1655,14 +1655,14 @@ func (db *DB) putConnDBLocked(dc *driverConn) bool {
 // connection to be opened.
 const maxBadConnRetries = 2
 
-func (db *DB) retry(fn func(strategy connReuseStrategy) cant) cant {
+func (db *DB) retry(fn func(strategy connReuseStrategy) cant, dispatched *bool = nil) cant {
 	for i := 0; i < maxBadConnRetries; i++ {
 		err := fn(cachedOrNewConn)
 		// retry if err is BadConn
 		if err == nil {
 			return
 		}
-		if !isBadConn(err) {
+		if !isBadConn(err) || dispatched != nil && *dispatched {
 			fail err
 		}
 	}
@@ -1755,7 +1755,7 @@ func (db *DB) Exec(query string, args ...any) Result cant {
 //
 // vet:borrow query
 // vet:borrow args
-func (db *DB) execDC(h held, query string, args []any, submitted bool = false) Result cant {
+func (db *DB) execDC(h held, query string, args []any, submitted *bool = nil) Result cant {
 	res, err := db.execOn(h.dc, query, args, submitted)
 	h.release(err)
 	fail err
@@ -1765,13 +1765,13 @@ func (db *DB) execDC(h held, query string, args []any, submitted bool = false) R
 // vet:borrow dc
 // vet:borrow query
 // vet:borrow args
-func (db *DB) execOn(dc *driverConn, query string, args []any, submitted bool = false) Result cant {
+func (db *DB) execOn(dc *driverConn, query string, args []any, submitted *bool = nil) Result cant {
 	if execer, ok := dc.ci.(driver.Execer); ok {
 		res, err := dc.execFast(execer, query, args, submitted)
 		if err == nil {
 			return res
 		}
-		if err.Tag.Name != "Skip" {
+		if err.Tag.Name != "Skip" || submitted != nil && *submitted {
 			fail err
 		}
 	}
@@ -1790,7 +1790,7 @@ const scratchSize = 1024
 
 // vet:borrow query
 // vet:borrow args
-func (dc *driverConn) execFast(execer driver.Execer, query string, args []any, submitted bool = false) Result cant {
+func (dc *driverConn) execFast(execer driver.Execer, query string, args []any, submitted *bool = nil) Result cant {
 	var stack [scratchSize]byte
 	first := mem.NewStackFallback(stack[:], dc.db.alloc)
 	scratch := mem.NewArena(scratchSize/2, first.Allocator())
@@ -1804,7 +1804,7 @@ func (dc *driverConn) execFast(execer driver.Execer, query string, args []any, s
 
 // vet:borrow query
 // vet:borrow args
-func (dc *driverConn) queryFast(queryer driver.Queryer, query string, args []any, submitted bool = false) driver.Rows cant {
+func (dc *driverConn) queryFast(queryer driver.Queryer, query string, args []any, submitted *bool = nil) driver.Rows cant {
 	var stack [scratchSize]byte
 	first := mem.NewStackFallback(stack[:], dc.db.alloc)
 	scratch := mem.NewArena(scratchSize/2, first.Allocator())
@@ -1839,7 +1839,7 @@ func (db *DB) Query(query string, args ...any) *Rows cant {
 // vet:borrow query
 // vet:borrow args
 // vet:result 1 own
-func (db *DB) queryDC(h held, query string, args []any, submitted bool = false) *Rows cant {
+func (db *DB) queryDC(h held, query string, args []any, submitted *bool = nil) *Rows cant {
 	dc := h.dc
 	if queryer, ok := dc.ci.(driver.Queryer); ok {
 		rowsi, err := dc.queryFast(queryer, query, args, submitted)
@@ -1848,7 +1848,7 @@ func (db *DB) queryDC(h held, query string, args []any, submitted bool = false) 
 			// with release.
 			return try db.newRows(h, rowsi, nil, nil)
 		}
-		if err.Tag.Name != "Skip" {
+		if err.Tag.Name != "Skip" || submitted != nil && *submitted {
 			h.release(err)
 			fail err
 		}

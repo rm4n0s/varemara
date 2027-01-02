@@ -1,0 +1,40 @@
+// covers: VR-3576 VR-3577 VR-3578
+package main
+
+import (
+	"database/sql"
+	"fmt"
+	"io/async"
+	"mem"
+)
+
+func check(a mem.Allocator) cant {
+	w := try sql.NewWorkers(async.PoolConfig{Workers: 1, Queue: 1, MaxBytes: 32}, a)
+	defer w.Free()
+	l := try async.New(async.Config{MaxConnections: 1, MaxOperations: 4}, a)
+	defer l.Free()
+	id := try w.Control.Submit(l, func() cant {})
+	var out [1]async.Completion
+	for {
+		if try l.Wait(out[:]) == 1 {
+			break
+		}
+	}
+	if out[0].ID != id {
+		panic("unexpected job")
+	}
+	try out[0].Check()
+	fmt.Println("one query worker, one queued call, discard and control workers")
+}
+
+func main() {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	if !tr.Guard() {
+		panic("guard")
+	}
+	if err := check(tr.Allocator()); err != nil {
+		panic(err.Message)
+	}
+	fmt.Println("retained bytes", tr.Bytes(), "live blocks", tr.Live(), "double frees", tr.DoubleFrees())
+}

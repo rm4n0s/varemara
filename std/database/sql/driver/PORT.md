@@ -84,3 +84,7 @@ Finish on PendingExec or PendingQuery exactly once with the connection locked,
 converted arguments live and the same cancellation token. Finish must retire
 physical work before returning. Use Skip only before issuing a command. Report
 BadConn only when retrying is safe. Existing drivers keep their current path.
+
+Start may refuse a request with BadConn before dispatch. A BadConn from
+Finish retires the connection and propagates unchanged. SQL cannot tell
+whether that command took effect and makes no second attempt.

@@ -21,15 +21,18 @@ type PoolConfig struct {
 // Pool runs blocking functions for one or more loops. It owns a fixed
 // set of threads and a FIFO. Never wait for dependent work in a full pool.
 type Pool struct {
-	cfg            PoolConfig
-	a              mem.Allocator
-	threads        []*thread.Thread
-	mu             sync.Mutex
-	ready, retired sync.Cond
-	head, tail     *job
-	active, bytes  int
-	parked         int
-	closed         bool
+	reaper                    *thread.Thread
+	cleanup                   sync.Cond
+	firstDiscard, lastDiscard *job
+	cfg                       PoolConfig
+	a                         mem.Allocator
+	threads                   []*thread.Thread
+	mu                        sync.Mutex
+	ready, retired            sync.Cond
+	head, tail                *job
+	active, bytes             int
+	parked                    int
+	closed                    bool
 }
 
 // JobResult receives ownership when a worker's completion is checked.
@@ -255,7 +258,17 @@ func (j *job) Advance() (int, bool, error) {
 	if j.done && j.started && j.stopped && !j.cleaning && j.control != nil && j.err == nil && !p.closed {
 		j.cleaning = true
 		j.done = false
-		j.enqueue()
+		if p.reaper == nil {
+			j.enqueue()
+		} else {
+			if p.lastDiscard == nil {
+				p.firstDiscard = j
+			} else {
+				p.lastDiscard.next = j
+			}
+			p.lastDiscard = j
+			p.cleanup.Signal()
+		}
 	}
 	if !j.done {
 		p.mu.Unlock()
@@ -350,7 +363,15 @@ func (p *Pool) Close() {
 	}
 	p.closed = true
 	p.ready.Broadcast()
+	if p.reaper != nil {
+		p.cleanup.Broadcast()
+	}
 	p.mu.Unlock()
+	if p.reaper != nil {
+		if err := p.reaper.Join(); err != nil {
+			panic(err.Message)
+		}
+	}
 	for _, th := range p.threads {
 		if th != nil {
 			if err := th.Join(); err != nil {
@@ -389,4 +410,45 @@ func (p *Pool) Unpark() {
 	p.mu.Lock()
 	p.parked--
 	p.mu.Unlock()
+}
+
+// NewPoolWithCleanup reserves an additional thread solely for JobControl
+// discards. Discarding a late result can release a resource required by
+// every ordinary worker. This queue retains the original admission charge.
+func NewPoolWithCleanup(cfg PoolConfig, a mem.Allocator = context.allocator) *Pool cant {
+	p := try NewPool(cfg, a)
+	p.cleanup.L = &p.mu
+	th, err := thread.Start(p.reap, a)
+	if err != nil {
+		p.Free()
+		fail err
+	}
+	p.reaper = th
+	return p
+}
+
+func (p *Pool) reap() cant {
+	p.mu.Lock()
+	for {
+		for p.firstDiscard == nil && !p.closed {
+			p.cleanup.Wait()
+		}
+		j := p.firstDiscard
+		if j == nil {
+			p.mu.Unlock()
+			return
+		}
+		p.firstDiscard = j.next
+		j.next = nil
+		if p.firstDiscard == nil {
+			p.lastDiscard = nil
+		}
+		p.mu.Unlock()
+		j.run()
+		freeAll(context.temp)
+		p.mu.Lock()
+		j.done = true
+		j.l.Wake()
+		p.retired.Broadcast()
+	}
 }

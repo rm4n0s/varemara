@@ -1,0 +1,196 @@
+//vare:build !wasm32
+package sql
+
+import (
+	"bytes"
+	"cancel"
+	"destiny"
+	"io/async"
+	"strings"
+	"testing"
+	"time"
+)
+
+// covers: VR-3578
+func TestAsyncRetry(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	l, p := sqlLoop(t)
+	defer p.Free()
+	defer l.Free()
+	marker := "sql-private-marker-85"
+	recording := OpenDB(&scriptConnector{s: &script{fast: true}})
+	var recorded *Rows
+	token, err := recording.QueryAsync(l, p, &recorded, marker, []any{marker})
+	sqlOK(t, l, token, err)
+	recorded.Free()
+	recording.Free()
+	for _, at := range []string{"before dispatch", "exec"} {
+		s := script{fast: true, at: at, act: badConn}
+		db := OpenDB(&scriptConnector{s: &s})
+		var result Result
+		id, err := db.ExecAsync(l, p, &result, marker, []any{marker})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := sqlDone(t, l, id)
+		err = c.Check()
+		if at == "before dispatch" {
+			if err != nil || s.starts != 2 || s.writes != 1 {
+				t.Fatalf("before: %v %d %d", err, s.starts, s.writes)
+			}
+		} else if err == nil || !err.HasRoute(pendingWrite.Finish->script.call.BadConn) || s.starts != 1 || s.writes != 1 || db.Stats().OpenConnections != 0 {
+			t.Fatal("uncertain write was retried")
+		}
+		t.Logf("%s starts %d writes %d", at, s.starts, s.writes)
+		db.Free()
+	}
+	context.fate = nil
+	leaves := tree.Len()
+	var out bytes.Buffer
+	defer out.Free()
+	if err := tree.Dump(&out); err != nil {
+		t.Fatal(err)
+	}
+	if leaves == 0 || bytes.Contains(out.Bytes(), strings.Bytes(marker, context.temp)) {
+		t.Fatalf("unexpected recording: leaves %d contains %v", leaves, bytes.Contains(out.Bytes(), strings.Bytes(marker, context.temp)))
+	}
+}
+
+// covers: VR-3578
+func TestAsyncShutdown(t *testing.T) {
+	started, ack, release := cancel.New(), cancel.New(), cancel.New()
+	defer started.Free()
+	defer ack.Free()
+	defer release.Free()
+	s := script{fast: true, at: "delayed", src: started, acknowledged: ack, release: release}
+	db := OpenDB(&scriptConnector{s: &s})
+	defer db.Free()
+	w, err := NewWorkers(async.PoolConfig{Workers: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Free()
+	l, err := async.New(async.Config{MaxConnections: 1, MaxOperations: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Free()
+	defer release.Cancel()
+	var result Result
+	id, err := db.ExecAsync(l, w.Queries, &result, "write")
+	if err != nil || !started.Token().Wait(10*time.Second) {
+		t.Fatal("driver never started")
+	}
+	if _, err := db.PingAsync(l, w.Queries); err == nil {
+		t.Fatal("unbounded query admission")
+	}
+	l.Cancel(id)
+	var b [1]async.Completion
+	if n, err := l.Poll(b[:]); err != nil || n != 0 {
+		t.Fatal("early retirement")
+	}
+	if !ack.Token().Wait(10 * time.Second) {
+		t.Fatal("cancel not delivered")
+	}
+	stop, err := db.CloseAsync(l, w.Control)
+	sqlOK(t, l, stop, err)
+	if db.Stats().InUse != 1 {
+		t.Fatal("lost in-use connection")
+	}
+	release.Cancel()
+	c := sqlDone(t, l, id)
+	if err := c.Check(); err == nil || err.Tag.Name != "Cancelled" {
+		t.Fatal(err)
+	}
+	stats := db.Stats()
+	if stats.InUse != 0 || stats.OpenConnections != 0 || s.writes != 1 {
+		t.Fatal("shutdown leak")
+	}
+	t.Logf("query workers 1 in use %d open %d writes %d", stats.InUse, stats.OpenConnections, s.writes)
+}
+
+// covers: VR-3578
+func TestAsyncLateDiscard(t *testing.T) {
+	db := OpenDB(&scriptConnector{s: &script{}})
+	defer db.Free()
+	db.SetMaxOpenConns(1)
+	w, err := NewWorkers(async.PoolConfig{Workers: 1, Queue: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Free()
+	l, err := async.New(async.Config{MaxConnections: 1, MaxOperations: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Free()
+	var c *Conn
+	a, err := db.ConnAsync(l, w.Queries, &c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := db.PingAsync(l, w.Queries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "query worker saturated", func() bool { return db.Stats().WaitCount == 1 })
+	if !l.Cancel(a) {
+		t.Fatal("late cancel")
+	}
+	for i := 0; i < 2; i++ {
+		var out [1]async.Completion
+		for {
+			n, err := l.Wait(out[:])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n == 1 {
+				break
+			}
+		}
+		err := out[0].Check()
+		if out[0].ID == a && err == nil || out[0].ID == b && err != nil {
+			t.Fatal("wrong discard")
+		}
+	}
+	if c != nil || db.Stats().InUse != 0 {
+		t.Fatal("late result leaked")
+	}
+}
+
+// covers: VR-3578
+func TestAsyncReset(t *testing.T) {
+	db := rowDB(t, &fakeConnector{})
+	defer db.Free()
+	l, p := sqlLoop(t)
+	defer p.Free()
+	defer l.Free()
+	db.SetMaxOpenConns(1)
+	db.mu.Lock()
+	old := db.freeConn[0]
+	getFakeConn(old.ci).stickyBad = true
+	db.mu.Unlock()
+	id, err := db.PingAsync(l, p)
+	sqlOK(t, l, id, err)
+	var conn *Conn
+	id, err = db.ConnAsync(l, p, &conn)
+	sqlOK(t, l, id, err)
+	defer conn.Free()
+	if getFakeConn(conn.dc.ci).stickyBad {
+		t.Fatal("reset retained bad connection")
+	}
+	var stmt *Stmt
+	id, err = conn.PrepareAsync(l, p, &stmt, "SELECT|people|age|")
+	sqlOK(t, l, id, err)
+	defer stmt.Free()
+	id, err = stmt.CloseAsync(l, p)
+	sqlOK(t, l, id, err)
+	getFakeConn(conn.dc.ci).stickyBad = true
+	id, err = conn.CloseAsync(l, p)
+	sqlOK(t, l, id, err)
+	if db.Stats().OpenConnections != 0 {
+		t.Fatal("validator kept bad connection")
+	}
+}

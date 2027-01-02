@@ -1,0 +1,50 @@
+package sql
+
+import (
+	"io/async"
+	"mem"
+)
+
+// Workers separates queries, late-result disposal and application close
+// requests. Use Control for CloseAsync and RollbackAsync. Keep a loop
+// slot available for shutdown even when Queries is full.
+type Workers struct {
+	Queries, Control *async.Pool
+}
+
+// NewWorkers starts the requested query workers, one discard worker
+// and one control worker. Control inherits the queue and byte limits.
+func NewWorkers(cfg async.PoolConfig, a mem.Allocator = context.allocator) Workers cant {
+	queries := try async.NewPoolWithCleanup(cfg, a)
+	cfg.Workers = 1
+	control, err := async.NewPool(cfg, a)
+	if err != nil {
+		queries.Free()
+		fail err
+	}
+	return Workers{Queries: queries, Control: control}
+}
+
+// Free joins both pools after all submissions have been collected or
+// their loops drained. Free all successful SQL objects separately.
+func (w *Workers) Free() {
+	w.Queries.Free()
+	w.Control.Free()
+	*w = Workers{}
+}
+
+// CloseAsync closes admission and wakes pending connection requests.
+// Use a separate control worker. Check before Free.
+func (db *DB) CloseAsync(l *async.Loop, control *async.Pool) async.ID cant {
+	return try db.submit(l, control, sqlJob{kind: closeSQL})
+}
+
+// CloseAsync returns the reservation once its driver calls have ended.
+func (c *Conn) CloseAsync(l *async.Loop, control *async.Pool) async.ID cant {
+	return try c.db.submit(l, control, sqlJob{kind: closeSQL, c: c})
+}
+
+// CloseAsync closes a statement on a control worker.
+func (s *Stmt) CloseAsync(l *async.Loop, control *async.Pool) async.ID cant {
+	return try s.db.submit(l, control, sqlJob{kind: closeSQL, s: s})
+}

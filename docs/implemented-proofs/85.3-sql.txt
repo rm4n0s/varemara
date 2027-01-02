@@ -1,0 +1,186 @@
+== testdata/run/85.3-sql/main.vare
+// covers: VR-3576 VR-3577 VR-3578
+package main
+
+import (
+	"database/sql"
+	"fmt"
+	"io/async"
+	"mem"
+)
+
+func check(a mem.Allocator) cant {
+	w := try sql.NewWorkers(async.PoolConfig{Workers: 1, Queue: 1, MaxBytes: 32}, a)
+	defer w.Free()
+	l := try async.New(async.Config{MaxConnections: 1, MaxOperations: 4}, a)
+	defer l.Free()
+	id := try w.Control.Submit(l, func() cant {})
+	var out [1]async.Completion
+	for {
+		if try l.Wait(out[:]) == 1 {
+			break
+		}
+	}
+	if out[0].ID != id {
+		panic("unexpected job")
+	}
+	try out[0].Check()
+	fmt.Println("one query worker, one queued call, discard and control workers")
+}
+
+func main() {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	if !tr.Guard() {
+		panic("guard")
+	}
+	if err := check(tr.Allocator()); err != nil {
+		panic(err.Message)
+	}
+	fmt.Println("retained bytes", tr.Bytes(), "live blocks", tr.Live(), "double frees", tr.DoubleFrees())
+}
+
+== testdata/run/85.3-sql/proof.sh
+#!/bin/sh
+set -eu
+echo "Hosted checks on $(uname -s) $(uname -m)"
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+run() {
+    cc=$1
+    set -- -backend native
+    if test "$cc" != native; then set -- -backend c -cc "$cc"; fi
+    echo "$cc"
+    timeout -k 2 105 "$VAREMARA" run "$@" testdata/run/85.3-sql
+    timeout -k 2 115 "$VAREMARA" test "$@" -run TestAsync -v std/database/sql
+}
+run native > "$out/native" 2>&1 & first=$!
+run gcc > "$out/gcc" 2>&1 & second=$!
+run clang > "$out/clang" 2>&1 & third=$!
+status=0
+for id in "$first" "$second" "$third"; do
+    wait "$id" || status=1
+done
+cat "$out/native" "$out/gcc" "$out/clang"
+exit "$status"
+
+$ testdata/run/85.3-sql/proof.sh
+Hosted checks on Linux x86_64
+native
+one query worker, one queued call, discard and control workers
+retained bytes 0 live blocks 0 double frees 0
+backend: native
+=== RUN   TestAsyncRetry
+--- PASS: TestAsyncRetry (0.00s)
+    async_drain_test.vare:46: before dispatch starts 2 writes 1
+    async_drain_test.vare:46: exec starts 1 writes 1
+=== RUN   TestAsyncShutdown
+--- PASS: TestAsyncShutdown (0.00s)
+    async_drain_test.vare:111: query workers 1 in use 0 open 0 writes 1
+=== RUN   TestAsyncLateDiscard
+--- PASS: TestAsyncLateDiscard (0.00s)
+=== RUN   TestAsyncReset
+--- PASS: TestAsyncReset (0.00s)
+=== RUN   TestAsyncResultSets
+--- PASS: TestAsyncResultSets (0.00s)
+=== RUN   TestAsyncRowFailure
+--- PASS: TestAsyncRowFailure (0.00s)
+=== RUN   TestAsyncLargeRow
+--- PASS: TestAsyncLargeRow (0.00s)
+=== RUN   TestAsyncTransaction
+--- PASS: TestAsyncTransaction (0.00s)
+=== RUN   TestAsyncTransactionCancel
+--- PASS: TestAsyncTransactionCancel (0.00s)
+=== RUN   TestAsyncRowCancellation
+--- PASS: TestAsyncRowCancellation (0.00s)
+=== RUN   TestAsyncDatabase
+--- PASS: TestAsyncDatabase (0.00s)
+=== RUN   TestAsyncDriver
+--- PASS: TestAsyncDriver (0.00s)
+=== RUN   TestAsyncAdmission
+--- PASS: TestAsyncAdmission (0.00s)
+=== RUN   TestAsyncRefusal
+--- PASS: TestAsyncRefusal (0.00s)
+=== RUN   TestAsyncStatementLoan
+--- PASS: TestAsyncStatementLoan (0.00s)
+PASS
+ok  	database/sql
+gcc
+one query worker, one queued call, discard and control workers
+retained bytes 0 live blocks 0 double frees 0
+backend: c
+=== RUN   TestAsyncRetry
+--- PASS: TestAsyncRetry (0.00s)
+    async_drain_test.vare:46: before dispatch starts 2 writes 1
+    async_drain_test.vare:46: exec starts 1 writes 1
+=== RUN   TestAsyncShutdown
+--- PASS: TestAsyncShutdown (0.00s)
+    async_drain_test.vare:111: query workers 1 in use 0 open 0 writes 1
+=== RUN   TestAsyncLateDiscard
+--- PASS: TestAsyncLateDiscard (0.00s)
+=== RUN   TestAsyncReset
+--- PASS: TestAsyncReset (0.00s)
+=== RUN   TestAsyncResultSets
+--- PASS: TestAsyncResultSets (0.00s)
+=== RUN   TestAsyncRowFailure
+--- PASS: TestAsyncRowFailure (0.00s)
+=== RUN   TestAsyncLargeRow
+--- PASS: TestAsyncLargeRow (0.00s)
+=== RUN   TestAsyncTransaction
+--- PASS: TestAsyncTransaction (0.00s)
+=== RUN   TestAsyncTransactionCancel
+--- PASS: TestAsyncTransactionCancel (0.00s)
+=== RUN   TestAsyncRowCancellation
+--- PASS: TestAsyncRowCancellation (0.00s)
+=== RUN   TestAsyncDatabase
+--- PASS: TestAsyncDatabase (0.00s)
+=== RUN   TestAsyncDriver
+--- PASS: TestAsyncDriver (0.00s)
+=== RUN   TestAsyncAdmission
+--- PASS: TestAsyncAdmission (0.00s)
+=== RUN   TestAsyncRefusal
+--- PASS: TestAsyncRefusal (0.00s)
+=== RUN   TestAsyncStatementLoan
+--- PASS: TestAsyncStatementLoan (0.00s)
+PASS
+ok  	database/sql
+clang
+one query worker, one queued call, discard and control workers
+retained bytes 0 live blocks 0 double frees 0
+backend: c
+=== RUN   TestAsyncRetry
+--- PASS: TestAsyncRetry (0.00s)
+    async_drain_test.vare:46: before dispatch starts 2 writes 1
+    async_drain_test.vare:46: exec starts 1 writes 1
+=== RUN   TestAsyncShutdown
+--- PASS: TestAsyncShutdown (0.00s)
+    async_drain_test.vare:111: query workers 1 in use 0 open 0 writes 1
+=== RUN   TestAsyncLateDiscard
+--- PASS: TestAsyncLateDiscard (0.00s)
+=== RUN   TestAsyncReset
+--- PASS: TestAsyncReset (0.00s)
+=== RUN   TestAsyncResultSets
+--- PASS: TestAsyncResultSets (0.00s)
+=== RUN   TestAsyncRowFailure
+--- PASS: TestAsyncRowFailure (0.00s)
+=== RUN   TestAsyncLargeRow
+--- PASS: TestAsyncLargeRow (0.00s)
+=== RUN   TestAsyncTransaction
+--- PASS: TestAsyncTransaction (0.00s)
+=== RUN   TestAsyncTransactionCancel
+--- PASS: TestAsyncTransactionCancel (0.00s)
+=== RUN   TestAsyncRowCancellation
+--- PASS: TestAsyncRowCancellation (0.00s)
+=== RUN   TestAsyncDatabase
+--- PASS: TestAsyncDatabase (0.00s)
+=== RUN   TestAsyncDriver
+--- PASS: TestAsyncDriver (0.00s)
+=== RUN   TestAsyncAdmission
+--- PASS: TestAsyncAdmission (0.00s)
+=== RUN   TestAsyncRefusal
+--- PASS: TestAsyncRefusal (0.00s)
+=== RUN   TestAsyncStatementLoan
+--- PASS: TestAsyncStatementLoan (0.00s)
+PASS
+ok  	database/sql
+exit code 0

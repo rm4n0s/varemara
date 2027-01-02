@@ -21,14 +21,16 @@ const (
 )
 
 type script struct {
-	at   string // a call of the driver, or "before" for the operation itself
-	skip int    // the calls of at that come first and go well
-	act  int
-	src  *cancel.Source
-	hit  bool
-	time time.Duration // for passDeadline: how long after the start of the operation the deadline passes
-	fast bool          // Exec and Query of the connection work
-	slow bool          // the connection has no Exec and no Query
+	starts, writes        int
+	acknowledged, release *cancel.Source
+	at                    string // a call of the driver, or "before" for the operation itself
+	skip                  int    // the calls of at that come first and go well
+	act                   int
+	src                   *cancel.Source
+	hit                   bool
+	time                  time.Duration // for passDeadline: how long after the start of the operation the deadline passes
+	fast                  bool          // Exec and Query of the connection work
+	slow                  bool          // the connection has no Exec and no Query
 
 	// At "argument" the operation gets a wrong one, and fails with wants.
 	arg    any

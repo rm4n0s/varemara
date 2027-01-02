@@ -142,3 +142,14 @@ before any error. RawBytes loans expire before advancing and at visitor
 return. Scan into a byte slice for a separately allocated copy. CloseAsync
 releases the driver resources. Free after the last completion releases the
 wrapper and any token watcher. A cancelled queued operation may never run.
+
+### Driver shutdown
+
+NewWorkers keeps a separate discard thread so a late connection can be
+returned when all query workers need one. Control handles CloseAsync on
+DB, Conn, Stmt or Rows and RollbackAsync on Tx. Stop producing calls and
+retain a free loop slot for shutdown. Validation, reset and driver locking
+remain in DB. BadConn before initiation can retry. Once an optional request
+has started, Finish cannot cause redispatch. Never record query text,
+parameters or row data in outcomes. TestAsyncRetry checks a serialized
+recording containing real thread outcomes.

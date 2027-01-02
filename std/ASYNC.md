@@ -27,7 +27,7 @@ Keep the input, callback captures and result alive until the call finishes.
 | Sleep, timers, tickers, cancellation, signals, channels, thread joins and native events | Loop.After, OnCancel, Channel, ThreadDone and Linux Pool.PollDescriptors | TestTimerRaces and TestEvent* |
 | `sync` locks, Once, conditions, wait groups and pool waits | Contention or application function. Keep lock ownership on one thread | 77.4 saturated workers, 84.3 affinity |
 | System user, time zones, environment discovery, trust stores, entropy, syscall, dynlib and FFI | Pool.CurrentUser, LoadLocation, SystemCertPool, Random, WithLibrary, Submit or Host.Submit | TestHost and 84.3-host-waits |
-| SQL DB, Conn, Stmt, Tx, Rows, Scanner and driver methods | Connection pool wait, serialized driver access and callbacks | 85.1 admission, 85.2 row lifetime, 85.3 drain |
+| SQL DB, Conn, Stmt, Tx, Rows, Scanner and driver methods | sql.NewWorkers, DB and Conn submissions, Rows.ReadAsync, Tx and Stmt methods | TestAsync and 85.3-sql |
 | `bufio`, formatters, codecs, archives, compression, images, multipart, textproto, templates, logging, profiling, destiny dumps and package tools | Transitive Reader, Writer, filesystem, hooks and flush | 86.1 slow decoder and failed flush |
 | Browser values and callbacks, GUI event sources | Host-owned events and thread-affine calls | 86.2 disposal with pending events |
 | Other memory operations, including arithmetic, hashes, byte scans and data structures | Direct with resident inputs. Comparators, custom allocators and user callbacks inherit their own waits | 77.2 resident decode, 86.1 CPU jobs |
@@ -327,3 +327,12 @@ batches, ReadAsync visits rows on a worker and counts the accepted prefix.
 Copy borrowed data inside the callback. Use NextResultSetAsync between
 sets. Finish the stream before committing. Release every Rows and Tx with
 Free after its last Check, including after cancellation.
+
+### SQL shutdown (85.3)
+
+Use sql.NewWorkers to reserve independent capacity for discards and control.
+Pass Queries for normal work and Control for closing and rollback. Reserve
+loop slots for control messages. Cancel queued or active IDs, collect their
+results and close streams before releasing their owners. A blocking driver
+still has to return before the operation can retire. Close the DB and collect
+every completion before freeing pools. Closing admission wakes waiters.

@@ -74,9 +74,11 @@ const (
 	beginSQL
 	commitSQL
 	rollbackSQL
+	closeSQL
 )
 
 type sqlJob struct {
+	sent        bool
 	tx          *Tx
 	opts        *TxOptions
 	transaction **Tx
@@ -160,6 +162,14 @@ func (j *sqlJob) run() cant {
 		} else {
 			j.begun = try j.db.BeginTx(j.opts)
 		}
+	case closeSQL:
+		if j.s != nil {
+			try j.s.Close()
+		} else if j.c != nil {
+			try j.c.Close()
+		} else {
+			try j.db.Close()
+		}
 	case commitSQL:
 		try j.tx.Commit()
 	case rollbackSQL:
@@ -205,7 +215,7 @@ func (j *sqlJob) run() cant {
 			}
 			try j.execute(h)
 		} else {
-			try j.db.retry(j.attempt)
+			try j.db.retry(j.attempt, &j.sent)
 		}
 	}
 }
@@ -217,9 +227,9 @@ func (j *sqlJob) attempt(strategy connReuseStrategy) cant {
 
 func (j *sqlJob) execute(h held) cant {
 	if j.kind == execSQL {
-		j.res = try j.db.execDC(h, j.text, j.args, true)
+		j.res = try j.db.execDC(h, j.text, j.args, &j.sent)
 	} else {
-		j.found = try j.db.queryDC(h, j.text, j.args, true)
+		j.found = try j.db.queryDC(h, j.text, j.args, &j.sent)
 	}
 }
 

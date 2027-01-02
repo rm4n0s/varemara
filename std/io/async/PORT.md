@@ -348,3 +348,10 @@ Pool provides CurrentUser, SystemCertPool, LoadLocation, Random and
 WithLibrary. Each calls the existing platform implementation. The host
 tests cover wrong-thread dispatch, callback reentry, teardown, side
 effects, errors, account identity and release after a failed symbol user.
+
+### Independent disposal
+
+NewPoolWithCleanup adds a dedicated thread for late-result disposal.
+The original operation owns the admission slot through Check. A blocked
+regular worker can therefore depend on an earlier result being discarded.
+TestAsyncLateDiscard in database/sql holds the last connection this way.

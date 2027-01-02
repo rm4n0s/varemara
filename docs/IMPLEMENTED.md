@@ -9476,3 +9476,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Tests:** The first native tests needed fake-driver placeholders and the original collector token. The first quick run detected a stack loan in the test helper rowDB under GCC AddressSanitizer. Keep the connector in the caller. The corrected regressions cover 1 MiB rows, reused buffers, multiple result sets, partial errors, early close, cancellation, rollback and a racing commit.
 - **Checks:** The corrected quick plan passed all 14 checks including two verified reuses. No omissions. Native and GCC thread sanitizer passed all 11 focused tests. Portcheck and reqtrace passed on Linux amd64. Other hosts untested.
 - **Proof:** Step 85.3 collects the combined transcript. Full qualification deferred through the v0.30 alpha.
+
+## 85.3 Reserve SQL shutdown and disposal capacity
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-85.3-driver-drain
+- **Summary:** Reserve separate workers for query discards and shutdown. Refuse retries after nonblocking dispatch. Provide close submissions for DB, Conn and Stmt.
+- **Main files:** std/database/sql, std/io/async/pool.vare and testdata/run/85.3-sql.
+- **Tests:** Fifteen SQL tests. Count recording leaves before Dump drains them. Verify one write across retry and uncertain failure, worker saturation, reset, invalidation, cleanup and delayed cancellation. A distinctive marker is absent from the serialized outcomes.
+- **Checks:** All 18 quick checks passed without omissions. GCC thread sanitizer passed focused SQL tests. Native SQL and async suites, three portchecks and reqtrace passed on Linux amd64. Other hosts untested.
+- **Proof:** Read docs/implemented-proofs/85.3-sql.txt. Native, GCC and Clang show one write, zero connections after shutdown and no tracked allocations left. Full qualification deferred through the v0.30 alpha.
