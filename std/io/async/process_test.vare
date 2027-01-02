@@ -1,0 +1,66 @@
+//vare:build unix && !ios
+package async
+
+import (
+	"mem"
+	"os"
+	"strings"
+	"testing"
+)
+
+// covers: VR-3573
+func TestProcessRaw(t *testing.T) {
+	if strings.HasPrefix(os.Getenv("VAREMARA_EMULATOR"), "qemu") {
+		return
+	}
+	p, err := NewPool(PoolConfig{Workers: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Free()
+	l := testLoop(t)
+	defer l.Free()
+	var c Child
+	if _, err := p.StartProcess(l, "", nil, nil, nil); err == nil || !err.HasRoute(Pool.StartProcess.InvalidChild) {
+		t.Fatal("empty child")
+	}
+	if _, err := p.SignalProcess(l, nil, os.Kill); err == nil || !err.HasRoute(Pool.SignalProcess.InvalidProcess) {
+		t.Fatal("nil process")
+	}
+	if _, err := c.Signal(l, p, os.Kill); err == nil || !err.HasRoute(Child.Signal.InvalidSignal) {
+		t.Fatal("signal before start")
+	}
+	a := p.a
+	bad := mem.NewFailing(0, a)
+	p.a = &bad
+	_, err = p.StartProcess(l, "", nil, nil, &c)
+	p.a = a
+	if err == nil || !err.HasRoute(Pool.StartProcess->Pool.submitChild.NoMemory) {
+		t.Fatal("allocation failure")
+	}
+	args := []string{"sh", "-c", "exit 4"}
+	id, err := p.StartProcess(l, "/bin/sh", args, nil, &c)
+	fileOK(t, l, id, err)
+	id, err = c.Wait(l, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Wait(l, p); err == nil || !err.HasRoute(Child.Wait.InvalidWait) || c.Detach() != nil {
+		t.Fatal("second waiter")
+	}
+	success(t, l, id)
+	if c.Live() || c.State.ExitCode() != 4 {
+		t.Fatal("lost status")
+	}
+	var d Child
+	id, err = p.StartProcess(l, "/bin/sh", args, nil, &d)
+	fileOK(t, l, id, err)
+	proc := d.Detach()
+	if proc == nil || d.Detach() != nil || d.Live() {
+		t.Fatal("bad transfer")
+	}
+	state, err := proc.Wait()
+	if err != nil || state.ExitCode() != 4 {
+		t.Fatal("detached wait")
+	}
+}

@@ -1,0 +1,176 @@
+package exec
+
+import (
+	"cancel"
+	"io/async"
+	"mem"
+)
+
+// Capture borrows two fixed buffers for OutputAsync. The first Out and
+// Err bytes hold the retained prefixes after Check, even on an exit error.
+// Truncated reports excess bytes drained and discarded by the command.
+type Capture struct {
+	Stdout, Stderr []byte
+	Out, Err       int
+	Truncated      bool
+}
+
+type captureWriter struct {
+	buf  []byte
+	n    int
+	full bool
+}
+
+func (w *captureWriter) Write(b []byte) int {
+	n := copy(w.buf[w.n:], b)
+	w.n += n
+	if n != len(b) {
+		w.full = true
+	}
+	return len(b)
+}
+
+type commandJob struct {
+	a        mem.Allocator
+	cmd      *Cmd
+	output   *Capture
+	out, err captureWriter
+	kind     int
+}
+
+const (
+	commandStart = iota + 1
+	commandWait
+	commandRun
+)
+
+// StartAsync starts c on a worker. Check before using Process, then
+// submit WaitAsync once. Keep the command, streams and start token alive
+// until Wait returns. Use a thread-safe allocator for command storage.
+func (c *Cmd) StartAsync(l *async.Loop, p *async.Pool) async.ID cant {
+	return try c.submitCommand(l, p, commandStart, nil)
+}
+
+// WaitAsync collects process exit and drains the command's copy threads.
+// A queued cancellation can leave the wait unstarted. Check NeedsWait.
+func (c *Cmd) WaitAsync(l *async.Loop, p *async.Pool) async.ID cant {
+	return try c.submitCommand(l, p, commandWait, nil)
+}
+
+// RunAsync starts and reaps c on one worker. Cmd's own stream pumps run
+// independently of the pool. Check before calling Free.
+func (c *Cmd) RunAsync(l *async.Loop, p *async.Pool) async.ID cant {
+	return try c.submitCommand(l, p, commandRun, nil)
+}
+
+// OutputAsync runs c with bounded capture of both streams. Excess output
+// is drained to EOF. Inspect Capture and ProcessState after Check.
+func (c *Cmd) OutputAsync(l *async.Loop, p *async.Pool, out *Capture) async.ID cant InvalidCapture {
+	if out == nil || c.asyncBusy || c.Stdout != nil || c.Stderr != nil {
+		fail InvalidCapture("exec: expected capture and unused output streams")
+	}
+	return try c.submitCommand(l, p, commandRun, out)
+}
+
+// NeedsWait reports whether a checked start still owns a running command.
+func (c *Cmd) NeedsWait() bool { return !c.asyncBusy && c.running && !c.waited }
+
+func (c *Cmd) submitCommand(l *async.Loop, p *async.Pool, kind int, out *Capture) async.ID cant InvalidCommand, NoMemory {
+	if l == nil || p == nil || c.asyncBusy || kind == commandWait && (!c.NeedsWait() || c.asyncLife == nil) || kind != commandWait && c.started {
+		fail InvalidCommand("exec: invalid command submission")
+	}
+	a := c.alloc
+	if a == nil {
+		a = context.allocator
+	}
+	j, ok := new(commandJob, a)
+	if !ok {
+		fail NoMemory("exec: no memory for command")
+	}
+	j.cmd, j.output, j.kind = c, out, kind
+	j.a = a
+	if kind != commandWait {
+		c.asyncLife, ok = cancel.TryNew(a)
+		if !ok {
+			free(j, j.a)
+			fail NoMemory("exec: no memory for command lifetime")
+		}
+	}
+	amount := 0
+	if out != nil {
+		amount = len(out.Stdout) + len(out.Stderr)
+	}
+	c.asyncBusy = true
+	id, err := p.Submit(l, j.run, amount, j)
+	if err != nil {
+		j.Release(false)
+		fail err
+	}
+	return id
+}
+
+func (j *commandJob) run() cant OutputLimit {
+	c := j.cmd
+	context.cancel = c.asyncLife.Token()
+	if j.kind == commandWait {
+		try c.Wait()
+		return
+	}
+	if j.kind == commandStart {
+		try c.Start()
+		return
+	}
+	if j.output == nil {
+		try c.Run()
+		return
+	}
+	j.out.buf, j.err.buf = j.output.Stdout, j.output.Stderr
+	c.Stdout, c.Stderr = &j.out, &j.err
+	defer func() { c.Stdout, c.Stderr = nil, nil }()
+	try c.Run()
+	if j.out.full || j.err.full {
+		fail OutputLimit("exec: output capture limit exceeded", stdout: j.out.n, stderr: j.err.n)
+	}
+}
+
+// Interrupt applies the command's normal cancellation and WaitDelay policy.
+func (j *commandJob) Interrupt() { j.cmd.asyncLife.Cancel() }
+
+// Count returns the number of captured bytes across both outputs.
+func (j *commandJob) Count() int { return j.out.n + j.err.n }
+
+// Discard reaps a late successful start before giving up its storage.
+func (j *commandJob) Discard() {
+	c := j.cmd
+	if j.kind == commandStart && c.running && !c.waited {
+		c.asyncLife.Cancel()
+		_ = c.Wait()
+	}
+}
+
+// Release runs after all uses of the command by the job have ended.
+func (j *commandJob) Release(keep bool) {
+	c := j.cmd
+	if !keep {
+		j.Discard()
+	}
+	if out := j.output; out != nil {
+		out.Out, out.Err, out.Truncated = j.out.n, j.err.n, j.out.full || j.err.full
+	}
+	c.asyncBusy = false
+	if !c.NeedsWait() {
+		c.asyncLife.Free()
+		c.asyncLife = nil
+	}
+	free(j, j.a)
+}
+
+// CommandAsync resolves name and builds a command on a worker. Supply
+// a zero Cmd and keep name and args alive as for CommandIn. After Check
+// inspect Cmd.Err for lookup errors. Free the command even on cancellation.
+func CommandAsync(l *async.Loop, p *async.Pool, dst *Cmd, name string, args []string, a mem.Allocator = context.allocator) async.ID cant InvalidDestination {
+	if dst == nil || dst.Path != "" || dst.started || dst.asyncBusy {
+		fail InvalidDestination("exec: expected an empty command")
+	}
+	return try p.Submit(l, func() cant { *dst = CommandIn(a, name, args...) }, len(name))
+}

@@ -23,7 +23,7 @@ Keep the input, callback captures and result alive until the call finishes.
 | `os.File`, path operations, offset and positioned access, flush and close | Pool.OpenFile and File operations on bounded workers | TestFileDelayed |
 | `io/fs`, `filepath`, directories, roots, links, mappings, temporary files | Pool.ReadFile, WithFile, WalkDir, Submit, File.ReadDir and Unix Mapping. Embedded reads are resident | TestFileResident, TestFileTree and TestFileMapping |
 | Stdin, stdout, stderr, pipes, terminals, `net.Pipe`, `io.Pipe` and Copy | Pool.Read, Write and Copy with explicit interruption | TestStreamFullPipe and TestStreamCrossed |
-| Process, `os/exec.Cmd`, child streams and exit | Spawn, pumps, Wait and reaping | 84.1 child filling both outputs |
+| Process, `os/exec.Cmd`, child streams and exit | Pool.StartProcess, Child, SignalProcess and async Cmd methods | TestAsyncCapture, TestProcessRaw |
 | Sleep, timers, tickers, cancellation, signals, channels, thread joins and native events | Timer, notification, channel or synchronization primitive | 77.5 timers, 84.2 removal races |
 | `sync` locks, Once, conditions, wait groups and pool waits | Contention or application function. Keep lock ownership on one thread | 77.4 saturated workers, 84.3 affinity |
 | System user, time zones, environment discovery, trust stores, entropy, syscall, dynlib and FFI | File, platform service or foreign code | 84.3 blocked provider |
@@ -253,3 +253,18 @@ Reserve enough workers for both ends of a blocking transfer. Pass a safe
 nonblocking interrupt, such as closing an io.Pipe reader, to unblock a
 stalled call on cancellation. Otherwise cancellation waits for the current
 call to return. Always check the byte count before deciding to retry.
+
+### Processes (84.1)
+
+For command lookup on a worker, use exec.CommandAsync. Inspect Cmd.Err
+after Check. Use RunAsync or OutputAsync, or StartAsync followed by
+WaitAsync. Capture drains both output pipes even beyond the caller's
+buffers. ProcessState distinguishes an exit code from late pipe cleanup.
+The command uses independent pumps. Close any explicit stdin pipe when
+finished writing. Keep the start token alive through the final wait.
+Check NeedsWait after a cancelled submission and always free the Cmd.
+
+Use Pool.StartProcess for raw launches. Wait once on the Child or Detach
+and assume responsibility for the process. A raw wait can remain blocked
+until physical exit after cancellation. Reserve independent pool capacity
+for Child.Signal or Pool.SignalProcess when another worker waits for exit.

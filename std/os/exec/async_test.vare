@@ -1,0 +1,293 @@
+//vare:build unix && !ios
+package exec
+
+import (
+	"cancel"
+	"io/async"
+	"mem"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+func processLoop(t *testing.T) (*async.Loop, *async.Pool) {
+	p, err := async.NewPool(async.PoolConfig{Workers: 1, Queue: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := async.New(async.Config{MaxConnections: 1, MaxOperations: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l, p
+}
+
+func processResult(t *testing.T, l *async.Loop, id async.ID) async.Completion {
+	var b [1]async.Completion
+	for {
+		n, err := l.Wait(b[:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n == 1 {
+			if b[0].ID != id {
+				t.Fatal("unexpected completion")
+			}
+			return b[0]
+		}
+	}
+}
+
+func commandOK(t *testing.T, l *async.Loop, id async.ID, err error) int {
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := processResult(t, l, id)
+	if err := c.Check(); err != nil {
+		t.Fatal(err)
+	}
+	return c.N
+}
+
+// covers: VR-3573
+func TestAsyncCommand(t *testing.T) {
+	if noShell() || emulated() {
+		return
+	}
+	l, p := processLoop(t)
+	defer p.Free()
+	defer l.Free()
+	var cmd Cmd
+	defer cmd.Free()
+	if _, err := CommandAsync(l, p, nil, "", nil); err == nil || !err.HasRoute(CommandAsync.InvalidDestination) {
+		t.Fatal("missing destination")
+	}
+	id, err := CommandAsync(l, p, &cmd, "sh", []string{"-c", "exit 7"})
+	commandOK(t, l, id, err)
+	id, err = cmd.StartAsync(l, p)
+	commandOK(t, l, id, err)
+	if !cmd.NeedsWait() {
+		t.Fatal("missing child")
+	}
+	id, err = cmd.WaitAsync(l, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cmd.WaitAsync(l, p); err == nil || !err.HasRoute(Cmd.WaitAsync->Cmd.submitCommand.InvalidCommand) {
+		t.Fatal("duplicate wait")
+	}
+	c := processResult(t, l, id)
+	if err := c.Check(); err == nil || err.Tag != Cmd.Wait.Exit || cmd.ProcessState.ExitCode() != 7 || cmd.NeedsWait() {
+		t.Fatal("exit code")
+	}
+	missing := Command("./missing-child-84")
+	defer missing.Free()
+	id, err = missing.RunAsync(l, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c = processResult(t, l, id)
+	if err := c.Check(); err == nil || err.Tag != os.StartProcess.NotExist {
+		t.Fatal("expected launch failure")
+	}
+}
+
+// covers: VR-3573
+func TestAsyncCapture(t *testing.T) {
+	if noShell() || emulated() {
+		return
+	}
+	l, p := processLoop(t)
+	defer p.Free()
+	defer l.Free()
+	cmd := helper(`printf "%131072s" x; printf "%131072s" y >&2; read -r line; test "${#line}" -eq 131072`)
+	defer cmd.Free()
+	input := strings.NewReader(strings.Concat(context.temp, strings.Repeat("x", 131072, context.temp), "\n"))
+	cmd.Stdin = &input
+	if _, err := cmd.OutputAsync(l, p, nil); err == nil || !err.HasRoute(Cmd.OutputAsync.InvalidCapture) {
+		t.Fatal("nil capture")
+	}
+	out := Capture{Stdout: make([]byte, 131072, context.temp), Stderr: make([]byte, 131072, context.temp)}
+	id, err := cmd.OutputAsync(l, p, &out)
+	if commandOK(t, l, id, err) != 262144 || out.Truncated || out.Out != 131072 || out.Err != 131072 || out.Stdout[out.Out-1] != 'x' || out.Stderr[out.Err-1] != 'y' {
+		t.Fatal("pipe drain")
+	}
+	short := helper("printf hello; printf world >&2")
+	defer short.Free()
+	small := Capture{Stdout: []byte{0, 0}, Stderr: []byte{0, 0, 0}}
+	id, err = short.OutputAsync(l, p, &small)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := processResult(t, l, id)
+	if err := c.Check(); err == nil || err.Tag != commandJob.run.OutputLimit || c.N != 5 || !small.Truncated || view(small.Stdout) != "he" || view(small.Stderr) != "wor" {
+		t.Fatal("limits")
+	}
+}
+
+func failSubmit(cmd *Cmd, l *async.Loop, p *async.Pool) cant {
+	bad := mem.NewFailing(0, context.allocator)
+	saved := cmd.alloc
+	cmd.alloc = &bad
+	defer func() { cmd.alloc = saved }()
+	_ = try cmd.RunAsync(l, p)
+}
+
+// covers: VR-3573
+func TestAsyncCommandErrors(t *testing.T) {
+	if noShell() || emulated() {
+		return
+	}
+	l, p := processLoop(t)
+	defer p.Free()
+	defer l.Free()
+	cmd := helper("printf abc")
+	defer cmd.Free()
+	if err := failSubmit(&cmd, l, p); err == nil || !err.HasRoute(Cmd.RunAsync->Cmd.submitCommand.NoMemory) {
+		t.Fatalf("allocation failure %v", err)
+	}
+	source := cancel.New()
+	defer source.Free()
+	cmd.asyncLife = source
+	j := commandJob{cmd: &cmd, output: &Capture{}, kind: commandRun}
+	if err := j.run(); err == nil || !err.HasRoute(commandJob.run.OutputLimit) {
+		t.Fatal("missing limit")
+	}
+	cmd.asyncLife = nil
+}
+
+// covers: VR-3573
+func TestAsyncCancel(t *testing.T) {
+	if noShell() || emulated() {
+		return
+	}
+	l, p := processLoop(t)
+	defer p.Free()
+	defer l.Free()
+	cmd := helper("read -r line")
+	defer cmd.Free()
+	cmd.WaitDelay = time.Second
+	if _, err := cmd.StdinPipe(); err != nil {
+		t.Fatal(err)
+	}
+	id, err := cmd.StartAsync(l, p)
+	commandOK(t, l, id, err)
+	id, err = cmd.WaitAsync(l, p)
+	if err != nil || !l.Cancel(id) {
+		t.Fatal("wait cancellation")
+	}
+	c := processResult(t, l, id)
+	if err := c.Check(); err == nil {
+		t.Fatal("cancel lost")
+	}
+	if cmd.NeedsWait() {
+		id, err = cmd.WaitAsync(l, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c = processResult(t, l, id)
+		_ = c.Check()
+	}
+	if !cmd.waited || cmd.NeedsWait() {
+		t.Fatal("unreaped child")
+	}
+}
+
+// covers: VR-3573
+func TestAsyncStartCancel(t *testing.T) {
+	if noShell() || emulated() {
+		return
+	}
+	l, p := processLoop(t)
+	defer p.Free()
+	defer l.Free()
+	for range 12 {
+		cmd := helper("exit 0")
+		id, err := cmd.StartAsync(l, p)
+		if err != nil || !l.Cancel(id) {
+			t.Fatal("cancel before publication")
+		}
+		c := processResult(t, l, id)
+		if err := c.Check(); err == nil || cmd.NeedsWait() || cmd.asyncLife != nil || cmd.running && !cmd.waited {
+			t.Fatal("unclaimed process")
+		}
+		cmd.Free()
+	}
+}
+
+// covers: VR-3573
+func TestAsyncSignal(t *testing.T) {
+	if noShell() || emulated() {
+		return
+	}
+	l, p := processLoop(t)
+	defer p.Free()
+	defer l.Free()
+	control, err := async.NewPool(async.PoolConfig{Workers: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer control.Free()
+	cmd := helper("read -r line")
+	defer cmd.Free()
+	if _, err := cmd.StdinPipe(); err != nil {
+		t.Fatal(err)
+	}
+	id, err := cmd.StartAsync(l, p)
+	commandOK(t, l, id, err)
+	wait, err := cmd.WaitAsync(l, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sig, err := control.SignalProcess(l, &cmd.Process, os.Kill)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; {
+		var b [2]async.Completion
+		n, err := l.Wait(b[:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		for k := 0; k < n; k++ {
+			c := &b[k]
+			err := c.Check()
+			if c.ID == sig && err != nil || c.ID == wait && (err == nil || err.Tag != Cmd.Wait.Exit) {
+				t.Fatal("signal or wait")
+			}
+		}
+		i += n
+	}
+	if !cmd.waited || cmd.ProcessState.Signal() != os.Kill {
+		t.Fatal("lost termination signal")
+	}
+}
+
+// covers: VR-3573
+func TestAsyncWaitDelay(t *testing.T) {
+	if noShell() || emulated() {
+		return
+	}
+	l, p := processLoop(t)
+	defer p.Free()
+	defer l.Free()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = w.Close(); _ = r.Close() }()
+	cmd := helper(strings.Concat(context.temp, hanging, "exit 0"))
+	defer cmd.Free()
+	cmd.ExtraFiles = []*os.File{&r}
+	cmd.WaitDelay = time.Millisecond
+	var out Capture
+	id, err := cmd.OutputAsync(l, p, &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := processResult(t, l, id)
+	if err := c.Check(); err == nil || err.Tag != Cmd.Wait.WaitDelayExpired || cmd.ProcessState.ExitCode() != 0 {
+		t.Fatal("pipe outlived exited process")
+	}
+}

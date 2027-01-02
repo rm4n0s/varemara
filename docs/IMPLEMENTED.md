@@ -9426,3 +9426,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Tests:** The os package reported Process.Signal.Permission untested on all four quick configurations before this fix. The real probe remains unchanged.
 - **Checks:** All 13 quick checks passed without omissions. Focused native tests, GCC thread sanitizer, reqtrace and portcheck passed on Linux amd64.
 - **Proof:** No separate transcript required. Full validation deferred through v0.30.
+
+## 84.1 Start and reap subprocesses asynchronously
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-84.1-process-io
+- **Summary:** Submit raw child launches, waits and signals. Support worker-side command lookup, split start and wait, run and bounded output capture. Keep independent pipe pumps and the start token through reaping.
+- **Main files:** std/io/async/process{,_test}.vare, std/os/exec/{async,async_test,exec}.vare, decision 2577, port notes, inventory and ledger.
+- **Tests:** Launch failure, cancellation before publication, signal during wait, explicit detach, duplicate wait, excess output, exit code and inherited pipe delay. A shell fixture fills both outputs before consuming 128 KiB of input. The first os check failed its permission ledger, fixed separately at e37e6452.
+- **Checks:** All 17 quick checks passed without omissions. Native packages, focused GCC thread sanitizers, reqtrace and portchecks passed on Linux amd64. Other hosts untested.
+- **Proof:** Step 84.3 combines process, event and host results. Full qualification deferred through the v0.30 alpha.

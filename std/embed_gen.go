@@ -137,7 +137,7 @@ import "embed"
 //go:embed internal/testroutes/testroutes.vare
 //go:embed internal/testsys/target_ios.vare internal/testsys/target_other.vare internal/testsys/testsys.vare internal/testsys/testsys_nonwindows.vare internal/testsys/testsys_windows.vare
 //go:embed io/io.vare io/multi.vare io/pipe.vare
-//go:embed io/async/acceptor.vare io/async/cancel.vare io/async/dial.vare io/async/dns.vare io/async/driver.vare io/async/driver_linux.vare io/async/driver_other.vare io/async/driver_windows.vare io/async/file.vare io/async/fs.vare io/async/listen.vare io/async/local.vare io/async/lookup.vare io/async/loop.vare io/async/mapping_unix.vare io/async/packet.vare io/async/platform.vare io/async/platform_wasm32.vare io/async/poll.vare io/async/pool.vare io/async/provider.vare io/async/readiness.vare io/async/rights_other.vare io/async/rights_unix.vare io/async/routes.vare io/async/stream.vare io/async/tcp.vare
+//go:embed io/async/acceptor.vare io/async/cancel.vare io/async/dial.vare io/async/dns.vare io/async/driver.vare io/async/driver_linux.vare io/async/driver_other.vare io/async/driver_windows.vare io/async/file.vare io/async/fs.vare io/async/listen.vare io/async/local.vare io/async/lookup.vare io/async/loop.vare io/async/mapping_unix.vare io/async/packet.vare io/async/platform.vare io/async/platform_wasm32.vare io/async/poll.vare io/async/pool.vare io/async/process.vare io/async/provider.vare io/async/readiness.vare io/async/rights_other.vare io/async/rights_unix.vare io/async/routes.vare io/async/stream.vare io/async/tcp.vare
 //go:embed io/fs/depth.vare io/fs/depth_wasm32.vare io/fs/format.vare io/fs/fs.vare io/fs/glob.vare io/fs/readdir.vare io/fs/readfile.vare io/fs/readlink.vare io/fs/stat.vare io/fs/sub.vare io/fs/walk.vare
 //go:embed log/error.vare log/log.vare
 //go:embed log/internal/internal.vare
@@ -170,7 +170,7 @@ import "embed"
 //go:embed net/textproto/header.vare net/textproto/pipeline.vare net/textproto/reader.vare net/textproto/simd.vare net/textproto/textproto.vare net/textproto/writer.vare
 //go:embed net/url/encoding_table.vare net/url/url.vare net/url/url_simd.vare
 //go:embed os/dir.vare os/dirfs.vare os/dirrest_darwin.vare os/dirrest_nondarwin.vare os/dirs_android.vare os/dirs_ios.vare os/dirs_other.vare os/env.vare os/env_nonwindows.vare os/env_windows.vare os/error.vare os/exec.vare os/exec_nonwindows.vare os/exec_windows.vare os/file.vare os/file_nonwindows.vare os/file_windows.vare os/getwd.vare os/path.vare os/pipe.vare os/proc.vare os/removeall_at.vare os/root.vare os/root_dir.vare os/root_openat.vare os/root_unix.vare os/signals_darwin.vare os/signals_linux.vare os/signals_wasm32.vare os/signals_windows.vare os/stat.vare os/statat.vare os/sys.vare os/sys_darwin.vare os/sys_nonmac.vare os/tempfile.vare os/types.vare os/zerrors_darwin.vare os/zerrors_linux.vare
-//go:embed os/exec/exec.vare os/exec/lookpath.vare os/exec/lp_windows.vare os/exec/start.vare os/exec/start_unsupported.vare
+//go:embed os/exec/async.vare os/exec/exec.vare os/exec/lookpath.vare os/exec/lp_windows.vare os/exec/start.vare os/exec/start_unsupported.vare
 //go:embed os/signal/doc.vare os/signal/signal.vare os/signal/signal_unix.vare
 //go:embed os/user/account_darwin.vare os/user/account_linux.vare os/user/lookup.vare os/user/lookup_unix.vare os/user/lookup_windows.vare os/user/unsupported.vare os/user/user.vare
 //go:embed path/match.vare path/path.vare

@@ -114,3 +114,13 @@ The program `testdata/run/19.11-exec` prints what the same program prints in Go.
 ### iOS
 
 iOS shares the WebAssembly Start implementation. No child is started and a valid command fails with Unsupported. The iOS tests check the route, retry, and invalid input. Go's internal/testenv checks whether a process can start another program. Here SPEC §23.4 forbids that on iOS. The tests of child commands, cancellation and their outcome trees are excluded on this target. The environment and prefix/suffix tests still run.
+
+### Async commands
+
+CommandAsync and the Cmd methods StartAsync, RunAsync, WaitAsync and
+OutputAsync adapt the existing implementation with a bounded worker pool.
+Use thread-safe command storage through Check. A command has one pending
+operation at a time. Capture holds borrowed fixed-size output buffers.
+A successful exit with excess output reports OutputLimit after draining.
+Exit and wait failures take precedence. Check NeedsWait after cancellation.
+A queued wait can be cancelled before it starts. Free after the last Check.

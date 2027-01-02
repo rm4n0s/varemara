@@ -9705,3 +9705,9 @@ The port uses the active version's Unicode 17.0.0 data, including its defaults f
 **Chosen meanwhile** Use a fixed caller buffer and a bounded pool worker. Preserve every wrapper call. An arbitrary WriteTo or ReadFrom can bypass the supplied buffer or cancellation points. Keep the explicit loop until a wrapper offers both guarantees. A zero-byte read without EOF or failure stops the pump to avoid a spin. Report the accepted prefix on interruption.
 
 **If changed** Revisit the narrow writer, partial pipe cancellation, opposed copies and per-pool retained-byte checks.
+
+## 2577. How do command and process waits share workers? (2027-01-02, step 84.1)
+
+**Chosen meanwhile** Keep os/exec's existing stream pumps independent of the worker waiting for exit. Retain the start token until the last wait and preserve Cancel and WaitDelay. Issue signals from a pool with independent capacity. A raw process wait does not kill its child. A successful detached handle transfers the wait obligation explicitly. Bounded command capture drains excess bytes and preserves exit failures.
+
+**If changed** Revisit the single-worker saturation, post-exit pipe, interrupted start and detached process tests.

@@ -1,0 +1,138 @@
+package async
+
+import "os"
+
+// Child owns a low-level process until Wait or Detach. Keep the handle
+// and launch name in place. Check start before submitting any other call.
+// Use os/exec.Cmd for pipe draining and cancellation that kills a command.
+type Child struct {
+	self          *Child
+	proc          os.Process
+	live, waiting bool
+	// State is available after checking a completed wait.
+	State os.ProcessState
+}
+
+// StartProcess borrows argv and attr through Check. A late successful
+// launch is killed and reaped when the caller cancels or drops the result.
+func (p *Pool) StartProcess(l *Loop, name string, argv []string, attr *os.ProcAttr, dst *Child) ID cant InvalidChild {
+	if dst == nil || dst.self != nil || l == nil {
+		fail InvalidChild("async: expected an empty child and loop")
+	}
+	dst.self = dst
+	id, err := p.submitChild(l, childJob{child: dst, name: name, argv: argv, attr: attr})
+	if err != nil {
+		dst.self = nil
+		fail err
+	}
+	return id
+}
+
+// Wait borrows a worker until physical exit. Cancelling a raw wait does
+// not kill the process. Signal it separately with independent capacity.
+// Check Live after cancellation to see if the wait started.
+func (c *Child) Wait(l *Loop, p *Pool) ID cant InvalidWait {
+	if !c.Live() || c.waiting {
+		fail InvalidWait("async: child is unavailable or already waiting")
+	}
+	id := try p.submitChild(l, childJob{child: c, wait: true})
+	c.waiting = true
+	return id
+}
+
+// Live reports ownership of an unreaped process on the loop owner.
+func (c *Child) Live() bool { return c != nil && c.self == c && c.live }
+
+// Detach hands the obligation to wait or release to the caller. The
+// returned process is stored in this Child. Keep it alive until then.
+func (c *Child) Detach() *os.Process {
+	if !c.Live() || c.waiting {
+		return nil
+	}
+	c.live = false
+	return &c.proc
+}
+
+// Signal schedules a signal while a checked child is live.
+func (c *Child) Signal(l *Loop, p *Pool, sig os.Signal) ID cant InvalidSignal {
+	if !c.Live() {
+		fail InvalidSignal("async: no owned child")
+	}
+	return try p.SignalProcess(l, &c.proc, sig)
+}
+
+// SignalProcess submits a signal, including for a started exec.Cmd.
+// Use a pool with capacity independent of any blocked wait.
+func (p *Pool) SignalProcess(l *Loop, proc *os.Process, sig os.Signal) ID cant InvalidProcess {
+	if proc == nil {
+		fail InvalidProcess("async: missing process")
+	}
+	return try p.Submit(l, func() cant { try proc.Signal(sig) })
+}
+
+type childJob struct {
+	child     *Child
+	name      string
+	argv      []string
+	attr      *os.ProcAttr
+	wait, ran bool
+	p         *Pool
+}
+
+func (p *Pool) submitChild(l *Loop, arg childJob) ID cant NoMemory {
+	j, ok := new(childJob, p.a)
+	if !ok {
+		fail NoMemory("async: no memory for child")
+	}
+	*j = arg
+	j.p = p
+	id, err := p.Submit(l, j.run, len(j.name), j)
+	if err != nil {
+		free(j, p.a)
+		fail err
+	}
+	return id
+}
+
+func (j *childJob) run() cant {
+	c := j.child
+	if j.wait {
+		j.ran = true
+		c.State = try c.proc.Wait()
+	} else {
+		c.proc = try os.StartProcess(j.name, j.argv, j.attr)
+		j.ran = true
+	}
+}
+
+// Count has no byte count for a process operation.
+func (j *childJob) Count() int { return 0 }
+
+// Interrupt preserves the non-killing contract of a raw process wait.
+func (j *childJob) Interrupt() {}
+
+// Discard retires an unclaimed process on a worker.
+func (j *childJob) Discard() {
+	if j.ran && !j.wait {
+		_ = j.child.proc.Kill()
+		_, _ = j.child.proc.Wait()
+		j.ran = false
+	}
+}
+
+// Release updates ownership after all system calls retire.
+func (j *childJob) Release(keep bool) {
+	c := j.child
+	if j.wait {
+		c.waiting = false
+		if j.ran {
+			c.live = false
+		}
+	} else if keep {
+		c.live = true
+	} else {
+		j.Discard()
+		*c = Child{}
+	}
+	free(j, j.p.a)
+}

@@ -326,3 +326,10 @@ unwritten suffix before reading another chunk. The caller supplies one
 nonempty buffer. Optional transfer methods can bypass that bound, so the
 pump calls Read and Write directly. Stop callbacks run on the loop and
 must not wait. Without one a borrowed blocking call must return on its own.
+
+### Raw processes
+
+Pool.StartProcess borrows the launch arguments through Check. Child owns
+a live process and can hand off that obligation through Detach. A raw
+Wait does not kill the process. Give SignalProcess separate capacity.
+Use os/exec for automatic stream pumps, cancellation and wait delay.

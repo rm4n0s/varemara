@@ -302,8 +302,10 @@ type Cmd struct {
 	// to and/or from the command's I/O pipes.
 	copies [dynamic]*copying
 
-	writes sync.Mutex // held while a thread writes to a writer of the program
-	watch  *watcher   // what waits for the token of Start, nil for none
+	writes    sync.Mutex // held while a thread writes to a writer of the program
+	watch     *watcher   // what waits for the token of Start, nil for none
+	asyncLife *cancel.Source
+	asyncBusy bool
 
 	started bool // Start was called
 	running bool // the process was started
@@ -381,6 +383,9 @@ func (c *Cmd) Free() {
 	if c.running && !c.waited {
 		c.closeReturned()
 		_ = c.Wait()
+	}
+	if c.asyncLife != nil {
+		c.asyncLife.Free()
 	}
 	freeFiles(&c.childFiles, c.alloc)
 	freeFiles(&c.pipes, c.alloc)
