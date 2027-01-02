@@ -9376,3 +9376,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Tests:** Same-loop join, synchronous parity, refused registration, overload, disconnect, late result, partial failure, slow reader, HTTP/1.1 and HTTP/2 traces, repeated datagram slot reuse. Fixed two test-owned router leaks. The first quick run reported four unasserted tags. Added direct route tests for all four and ran a fresh plan.
 - **Checks:** All 22 quick checks passed without omissions. Focused native tests, GCC thread sanitizer for packets and HTTP clients, reqtrace and portchecks passed on Linux amd64. Other hosts untested. Outbound calls use a bounded pool and a slow forward occupies one worker.
 - **Proof:** [82.3-client.txt](implemented-proofs/82.3-client.txt). One cold connection and 16 reuses per protocol. No tracked bytes retained after teardown. Full qualification deferred through the v0.30 alpha.
+
+## M83.1 fix: Retire cancelled queued jobs without a worker
+
+- **Date:** 2027-01-02
+- **Branch:** fix/step-83.1-queued-cancellation
+- **Summary:** A queued close stalled behind an occupied worker. Only enqueue cleanup after actual dispatch. Record KI-47, accept alpha versions in the ledger test and repair the old KI-45 and KI-46 test links.
+- **Main files:** std/io/async/pool{,_test}.vare, docs/qualification/KNOWN-ISSUES.md and docs/known_issues_test.go.
+- **Tests:** TestPoolCancelBeforeStart failed before the change and passed afterwards. The ledger check also failed on the two earlier entries before correction.
+- **Checks:** All 15 quick checks passed without omissions. GCC thread sanitizer, native pool and HTTP client regressions, io/async portcheck and TestKnownIssues and TestIssuesOf passed on Linux amd64.
+- **Proof:** No separate transcript required. Full validation deferred through v0.30.

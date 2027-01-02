@@ -341,10 +341,10 @@ Under Wine the system could reuse the original list of names on a restart. After
 ### KI-45: A concrete map hash could introduce an unrelated safety profile cycle
 
 State: fixed in 0.25.0-alpha.11
-Test: TestCheckLibrary
+Test: internal/build
 Versions: 0.25.0-alpha.1 through 0.25.0-alpha.10
 
-HashValue enabled hash dispatch for all boxed values, even when its argument
+`TestCheckLibrary` covers the regression. HashValue enabled hash dispatch for all boxed values, even when its argument
 had a concrete type. That could add a call cycle through a boxed type whose
 hash was never needed. The compiler now requests the concrete hash and adds
 dynamic dispatch targets only when the key contains an interface value.
@@ -352,11 +352,23 @@ dynamic dispatch targets only when the key contains an interface value.
 ### KI-46: The core runtime profile included the Unix account service
 
 State: fixed in 0.25.0-alpha.12
-Test: TestProfileOfTheRuntime
+Test: internal/e2e
 Versions: 0.25.0-alpha.1 through 0.25.0-alpha.11
 
-The runtime declared the system account lookup even for programs without
+`TestProfileOfTheRuntime` covers the regression. The runtime declared the system account lookup even for programs without
 os/user. The libc call can use external account providers whose stack use
 is unknown to the compiler. The lookup and its ABI definitions now
 belong to os/user. The core runtime profile check and account tests both
 run with their original expectations.
+
+### KI-47: A cancelled queued job could wait for an occupied worker
+
+State: fixed in 0.29.0
+Test: std/io/async
+Versions: 0.28.0-alpha.20270102045739
+
+A job with a cleanup callback could be removed from the queue and then
+queued again for cleanup even when it had never started. If the busy
+worker needed that cancellation to finish, both waited indefinitely.
+`TestPoolCancelBeforeStart` holds the worker while checking cancellation.
+Only jobs that started can have a worker result to discard.

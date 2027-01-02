@@ -57,22 +57,22 @@ type jobDriver interface {
 }
 
 type job struct {
-	result            JobResult
-	control           JobControl
-	stopped, cleaning bool
-	driver            jobDriver
-	p                 *Pool
-	l                 *Loop
-	id                ID
-	prev, next        *job
-	f                 func() cant
-	at                place
-	allocator         mem.Allocator
-	fate              *destiny.Tree
-	source            *cancel.Source
-	size              int
-	queued, done      bool
-	err               error
+	result                JobResult
+	control               JobControl
+	stopped, cleaning     bool
+	driver                jobDriver
+	p                     *Pool
+	l                     *Loop
+	id                    ID
+	prev, next            *job
+	f                     func() cant
+	at                    place
+	allocator             mem.Allocator
+	fate                  *destiny.Tree
+	source                *cancel.Source
+	size                  int
+	queued, started, done bool
+	err                   error
 }
 
 // NewPool starts the requested workers. Use a thread-safe allocator.
@@ -250,7 +250,9 @@ func (j *job) Advance() (int, bool, error) {
 	}
 	p := j.p
 	p.mu.Lock()
-	if j.done && j.stopped && !j.cleaning && j.control != nil && j.err == nil && !p.closed {
+	// An unstarted job has no worker result. Queueing a discard for it
+	// can deadlock behind the very job waiting for its cancellation.
+	if j.done && j.started && j.stopped && !j.cleaning && j.control != nil && j.err == nil && !p.closed {
 		j.cleaning = true
 		j.done = false
 		j.enqueue()
@@ -298,6 +300,7 @@ func (p *Pool) work() cant {
 			return
 		}
 		j.unlink()
+		j.started = true
 		p.mu.Unlock()
 		j.run()
 		freeAll(context.temp)

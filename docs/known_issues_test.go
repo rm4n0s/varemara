@@ -18,7 +18,7 @@ const (
 
 var (
 	issueLine   = regexp.MustCompile(`^### (KI-(\d+)): (.+)$`)
-	issueState  = regexp.MustCompile(`^(open|fixed in \d+\.\d+\.\d+)$`)
+	issueState  = regexp.MustCompile(`^(open|fixed in \d+\.\d+\.\d+(-alpha\.[0-9]+)?)$`)
 	issueField  = regexp.MustCompile("^(State|Test|Versions): (.+)$")
 	namedTest   = regexp.MustCompile("`(Test\\w+)`")
 	namedPath   = regexp.MustCompile("`((?:testdata|std|scripts|internal|cmd)/[^`* ]+)`")
@@ -130,6 +130,9 @@ func TestIssuesOf(t *testing.T) {
 		"### KI-2: Two\nState: fixed in 0.2.0\nTest: `docs`\nVersions: 0.1.0\n\nWords. (`TestIssuesOf`, `scripts/README.md`)\n\n## Another part\n\nState: none\n"
 	for _, tt := range []struct{ name, old, now, want string }{
 		{"right", "", "", ""},
+		{"numbered alpha", "fixed in 0.2.0", "fixed in 0.2.0-alpha.11", ""},
+		{"timestamped alpha", "fixed in 0.2.0", "fixed in 0.2.0-alpha.20270101000000", ""},
+		{"incomplete alpha", "fixed in 0.2.0", "fixed in 0.2.0-alpha.", "KI-2: the state is"},
 		{"no state", "State: open\n", "", `KI-1: the state is ""`},
 		{"another state", "State: open", "State: repaired", `KI-1: the state is "repaired"`},
 		{"a state without a version", "fixed in 0.2.0", "fixed", `KI-2: the state is "fixed"`},
