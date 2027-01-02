@@ -302,6 +302,20 @@ add word [rel sym7 - 12], r11w           6644011d00000000 rel32 at 4: sym7-16
 movsd xmm9, qword [rel sym7 - 12]        f2440f100d00000000 rel32 at 5: sym7-16
 lea eax, [rcx + 16]                      8d4110
 lea ax, [rcx + 16]                       668d4110
+bt r11, 63                               490fbae33f
+btr r11, 63                              490fbaf33f
+bts r11, 63                              490fbaeb3f
+shld r13, rcx, 59                        490fa4cd3b
+shrd r13, rcx, 59                        490faccd3b
+mulx r14, r9, r10                        c442b3f6f2
+adcx rbx, r10                            66490f38f6da
+adox r12, r10                            f34d0f38f6e2
+mulx r14, r9, [r15 + r8*8 + 16]          c402b3f674c710
+adcx rbx, [r15 + r8*8 + 16]              664b0f38f65cc710
+adox r12, [r15 + r8*8 + 16]              f34f0f38f664c710
+mulx r14, r9, qword [rel sym1]           c462b3f63500000000 rel32 at 5: sym1-4
+adcx rbx, qword [rel sym1]               66480f38f61d00000000 rel32 at 6: sym1-4
+adox r12, qword [rel sym1]               f34c0f38f62500000000 rel32 at 6: sym1-4
 add cl, sil                              4000f1
 add byte [rcx + 16], sil                 40007110
 add r14b, [rcx + 16]                     44027110
@@ -1436,6 +1450,7 @@ cpuid                                    0fa2
 rdtsc                                    0f31
 pushfq                                   9c
 popfq                                    9d
+endbr64                                  f30f1efa
 xgetbv                                   0f01d0
 vzeroupper                               c5f877
 vzeroall                                 c5fc77

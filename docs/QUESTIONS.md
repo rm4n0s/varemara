@@ -9917,3 +9917,13 @@ key generation or verification changes are needed.
 **If changed** Recheck overlap, limb bounds, the portable implementation,
 ECDH and Ed25519 vectors, certificate rejection, interoperation and the
 verified HTTPS comparisons. This port has no independent audit.
+
+## 2596. Where should the new amd64 instructions be encoded? (2027-01-02, step 90.1)
+
+**Choice** Extend the common assembler in §14.3. Both a C release build
+and a native build can then assemble the same source. Only an explicit
+instruction in a selected assembly file requests these encodings.
+Keep the compiler's target baseline and instruction selection unchanged.
+
+**If changed** Recheck both link paths, CPU selection and the encoding
+comparisons before changing the set of supported operand forms.

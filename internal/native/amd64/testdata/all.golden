@@ -1,8 +1,8 @@
 # Every form of every instruction (TestAllGolden). The tools that agreed with the bytes:
 # as: GNU assembler version 2.47.20260726
 # objdump: GNU objdump version 2.47.20260726
-# llvm-mc: LLVM version 23.1.6
-# llvm-objdump: LLVM version 23.1.6
+# llvm-mc: LLVM version 23.1.8
+# llvm-objdump: LLVM version 23.1.8
 .code64
 adc r8, r8                                             31 ea5a198c0f9e67ca  adc al, dl 10d0
 adc r8, imm                                            23 f118f1636fdcef07  adc al, 1 1401
@@ -32,6 +32,9 @@ adc r64, r64                                           31 8bfc13a4d8e87a18  adc 
 adc r64, m64                                          255 764d8689f848bb7c  adc rax, qword [rcx] 481301
 adc m64, imm                                          257 8e69a09e48d25463  adc qword [rcx], 1 48831101
 adc m64, r64                                          255 f1e9e1c09518b9fb  adc qword [rcx], rdx 481111
+adcx r64, m                                            23 dec5109cebbd7581  adcx rax, [rcx] 66480f38f601
+adcx r64, r64                                          31 5a932b769f86e1b2  adcx rax, rdx 66480f38f6c2
+adcx r64, m64                                         255 aab18c67f55b85f9  adcx rax, qword [rcx] 66480f38f601
 add r8, r8                                             31 3727ede39ca75144  add al, dl 00d0
 add r8, imm                                            23 2d3b1e982659df0e  add al, 1 0401
 add r8, m                                              23 2e20551816e91a38  add al, [rcx] 0201
@@ -78,6 +81,9 @@ addsubpd xmm, xmm                                      31 8a9d2bd955121927  adds
 addsubps xmm, m                                        23 2069c9a505fb48e1  addsubps xmm0, [rcx] f20fd001
 addsubps xmm, m128                                    255 e3ec4ea228ec4e64  addsubps xmm0, xmmword [rcx] f20fd001
 addsubps xmm, xmm                                      31 40cad2741e357759  addsubps xmm0, xmm2 f20fd0c2
+adox r64, m                                            23 f18524aebb6f7b64  adox rax, [rcx] f3480f38f601
+adox r64, r64                                          31 1b53803b4d68d464  adox rax, rdx f3480f38f6c2
+adox r64, m64                                         255 68358159560e7567  adox rax, qword [rcx] f3480f38f601
 aesdec xmm, m                                          23 80ad51c19a6d2a53  aesdec xmm0, [rcx] 660f38de01
 aesdec xmm, m128                                      255 9be6ba7dfb86593b  aesdec xmm0, xmmword [rcx] 660f38de01
 aesdec xmm, xmm                                        31 ded9bd0877962220  aesdec xmm0, xmm2 660f38dec2
@@ -172,6 +178,9 @@ bsr r32, m32                                          255 e557af84080fe6fd  bsr 
 bsr r64, m                                             23 a378c070bc086e16  bsr rax, [rcx] 480fbd01
 bsr r64, r64                                           31 cbc8d0473714afbc  bsr rax, rdx 480fbdc2
 bsr r64, m64                                          255 33203f3eb42b5e17  bsr rax, qword [rcx] 480fbd01
+bt r64, imm                                            21 1e2d453b44ebd863  bt rax, 1 480fbae001
+btr r64, imm                                           21 9941872e81c27dd3  btr rax, 1 480fbaf001
+bts r64, imm                                           21 e5b7d514c086001d  bts rax, 1 480fbae801
 call m                                                  8 7a62fce5d9cf260e  call [rcx] ff11
 call sym                                                2 020970d081eaaaec  call sym1 e800000000 branch at 1: sym1-4
 call r64                                               16 41e14e9c00dccec8  call rax ffd0
@@ -593,6 +602,7 @@ divsd xmm, xmm                                         31 43fefb9e8ed52712  divs
 divss xmm, m                                           23 d63c8c506e7e1bff  divss xmm0, [rcx] f30f5e01
 divss xmm, m32                                        255 86a9987c1a05dd21  divss xmm0, dword [rcx] f30f5e01
 divss xmm, xmm                                         31 60e5308e8815a721  divss xmm0, xmm2 f30f5ec2
+endbr64                                                 1 6d05a327f10eedcd  endbr64 f30f1efa
 extractps r32, xmm, imm                                36 ba48d18fe20e8df7  extractps eax, xmm2, 1 660f3a17d001
 extractps m, xmm, imm                                  28 9becb85fb383c7e4  extractps [rcx], xmm2, 1 660f3a171101
 extractps m32, xmm, imm                               260 7f3134ca4c0792c8  extractps dword [rcx], xmm2, 1 660f3a171101
@@ -1031,6 +1041,9 @@ mulsd xmm, xmm                                         31 5bd309576d4dd4d3  muls
 mulss xmm, m                                           23 d5711d9a33c45443  mulss xmm0, [rcx] f30f5901
 mulss xmm, m32                                        255 002809c11d995824  mulss xmm0, dword [rcx] f30f5901
 mulss xmm, xmm                                         31 34ad79e18f117fef  mulss xmm0, xmm2 f30f59c2
+mulx r64, r64, m                                       38 cdf836152439703f  mulx rax, rdx, [rcx] c4e2ebf601
+mulx r64, r64, r64                                     46 e9fb1235a0eb6192  mulx rax, rdx, rbx c4e2ebf6c3
+mulx r64, r64, m64                                    270 f96c6bc0c07caa6e  mulx rax, rdx, qword [rcx] c4e2ebf601
 neg r8                                                 16 03f7789f5d931047  neg al f6d8
 neg r16                                                16 e07dc50afd9b4889  neg ax 66f7d8
 neg r32                                                16 5d4930d542f70245  neg eax f7d8
@@ -1659,6 +1672,7 @@ shl r64, r8                                            16 f681e3d79687189a  shl 
 shl r64, imm                                           21 aa1e64531d759090  shl rax, 1 48d1e0
 shl m64, r8                                           240 f7d18d442697b06c  shl qword [rcx], cl 48d321
 shl m64, imm                                          245 8bc2bc35d6328082  shl qword [rcx], 1 48d121
+shld r64, r64, imm                                     36 17c2d3ed20af1b28  shld rax, rdx, 1 480fa4d001
 shr r8, r8                                             16 5b544151f1aba438  shr al, cl d2e8
 shr r8, imm                                            21 fd288ef2d41a0518  shr al, 1 d0e8
 shr r16, r8                                            16 5d78db351df0187e  shr ax, cl 66d3e8
@@ -1675,6 +1689,7 @@ shr r64, r8                                            16 f8cc323500f03423  shr 
 shr r64, imm                                           21 b633f9b1e962e0b7  shr rax, 1 48d1e8
 shr m64, r8                                           240 9ce8e9f185d9995c  shr qword [rcx], cl 48d329
 shr m64, imm                                          245 ce83e18d5838f6f1  shr qword [rcx], 1 48d129
+shrd r64, r64, imm                                     36 1399f5ac8ede764d  shrd rax, rdx, 1 480facd001
 shufpd xmm, m, imm                                     28 8e8190b187d883e5  shufpd xmm0, [rcx], 1 660fc60101
 shufpd xmm, m128, imm                                 260 0a79bd644e979a06  shufpd xmm0, xmmword [rcx], 1 660fc60101
 shufpd xmm, xmm, imm                                   36 0ad1fdf1145e75eb  shufpd xmm0, xmm2, 1 660fc6c201

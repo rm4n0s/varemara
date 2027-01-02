@@ -9626,3 +9626,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Tests:** TestFeMul compares both implementations on 2000 pairs with input and alias checks. The release builds passed the field tests on GCC and Clang, ECDH on Clang and Ed25519 on GCC. Native tests passed for all three and crypto/tls. Checked async HTTP, TLS verification failures, cancellation, fragmented and simultaneous transfers, shutdown, CLI help and versions. Corrected the initial port header and documented the assembly signal as resident memory work.
 - **Checks:** All 18 quick checks passed without omissions. Clang address and undefined behaviour sanitizer and GCC thread sanitizer passed for async TLS. Port checks, inventories and requirement tracing passed on Linux amd64. Other hosts untested.
 - **Proof:** In paired fresh TLS trials the scalar port gave 17489/s vs 15685 before. Extending it to squaring regressed to 14946 vs 17347 and was dropped. Five final trials on four server CPUs with Clang -release -lto gave Varemara/Rust/Go 16027/29065/22383 fresh verified connections/s, 559364/545091/400909 reused requests/s and 522384/499737/337365 with ten headers. The final HTTP/2 medians were 251576/222951/154872 with one stream and 520672/493304/190534 with eight. Varemara used 8.55 and 5.49 µs CPU per request compared to Rust at 7.40 and 5.68. The assembly port has no independent audit. Qualification remains on hold at the owner’s request.
+
+## 90.1 Extend the shared amd64 assembler for multiword arithmetic
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-90.1-asm
+- **Summary:** Add the 64-bit MULX, ADCX, ADOX, BT, BTR, BTS, SHLD and SHRD forms needed for the port, and ENDBR64. Both link paths use the shared assembler. No optimizer or target defaults changed.
+- **Main files:** internal/native/amd64/{encode,code32}.go, assembler tests and golden files, §14.3 and its requirement index.
+- **Tests:** Table and malformed-operand tests, both reviewed goldens, GNU and LLVM comparisons, readback and assembler parsing. The first run exposed missing examples in TestEncodeGolden. Added cases and reran both packages successfully. The unrelated GNU arm64 cross-assembler check skipped because the tool is absent.
+- **Checks:** The first quick run caught a stale VR-1209 row. Regenerated the index with reqtrace list. All 12 quick checks passed on rerun without omissions. Previewed the 1,098-check affected plan and ran the focused packages on Linux amd64. Other hosts untested.
+- **Proof:** No separate transcript required. TestAllGNU and TestAllLLVM in internal/native/amd64/all_test.go compared 351,378 instructions in 64-bit mode. Qualification remains on hold at the owner’s request.

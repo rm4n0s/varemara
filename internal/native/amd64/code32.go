@@ -30,7 +30,8 @@ func (f Far) arg() arg { return arg{kind: argF, v: int64(f.Segment), m: Mem{Sym:
 
 // only64 has the instructions without operands that 32-bit code cannot have.
 var only64 = map[string]bool{
-	"cqo": true, "syscall": true, "rep movsq": true, "rep stosq": true,
+	"endbr64": true,
+	"cqo":     true, "syscall": true, "rep movsq": true, "rep stosq": true,
 	"swapgs": true, "iretq": true, "retfq": true, "pushfq": true, "popfq": true,
 }
 

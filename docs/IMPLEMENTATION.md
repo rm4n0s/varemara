@@ -240,6 +240,7 @@ The **Release** column records historical versions and planned bases (SPEC O25 a
 | M87 | Async coverage and performance (§17.18) | 87.1–87.2 | v0.30.0 |
 | M88 | CLI help and measured performance fixes | 88.1–88.4 | v0.30.0 alpha follow-up |
 | M89 | Worker waits, HTTP and HTTPS performance | 89.1–89.4 | v0.30.0 alpha follow-up |
+| M90 | Fresh TLS handshakes | 90.1–90.2 | v0.30.0 alpha follow-up |
 
 ---
 
@@ -5985,3 +5986,22 @@ Compare small and larger requests, single and concurrent streams.
 Keep the built-in implementation, negotiation and verification. Measure
 fresh and reused connections against Rust and Go. Check compatibility,
 authentication errors, stream ownership, shutdown and the final binaries.
+
+## M90: Fresh TLS handshakes
+
+### 90.1 Shared amd64 assembler
+
+Extend the assembler in §14.3 for the integer instructions used by the
+AWS-LC routines. Compare every accepted form with independent assemblers,
+read the new golden entries and check rejection of invalid operands.
+Leave compiler instruction selection and target requirements unchanged.
+
+### 90.2 TLS on Linux amd64
+
+Port the source of the AWS-LC X25519 and P-256 operations used by a
+fresh handshake. Select them only on CPUs with the required features.
+Keep the existing algorithms as fallbacks. Check aliases and outputs
+against those fallbacks, test both backends and repeat the fresh HTTPS
+comparison with Go and Rust under the same settings. Keep verification,
+negotiation and session behavior intact. Add no linked libraries, binary
+blobs or build dependencies.

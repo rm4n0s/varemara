@@ -254,6 +254,19 @@ func table() []ins {
 	add("lea", gp(RAX, W32), at(0, rcxMem))
 	add("lea", gp(RAX, W16), at(0, rcxMem))
 
+	// Wide arithmetic, with distinct source and destination registers.
+	for _, name := range []string{"bt", "btr", "bts"} {
+		add(name, gp(R11, W64), Imm(63))
+	}
+	for _, name := range []string{"shld", "shrd"} {
+		add(name, gp(R13, W64), gp(RCX, W64), Imm(59))
+	}
+	for _, source := range []Operand{gp(R10, W64), at(0, MemBI(R15, R8, 8, 16)), at(W64, MemSym(1, 0))} {
+		add("mulx", gp(R14, W64), gp(R9, W64), source)
+		add("adcx", gp(RBX, W64), source)
+		add("adox", gp(R12, W64), source)
+	}
+
 	// The operations on integers.
 	for _, name := range []string{"add", "or", "adc", "sbb", "and", "sub", "xor", "cmp", "test"} {
 		for _, w := range widths {
@@ -442,7 +455,7 @@ func table() []ins {
 		"cdq", "cqo", "ret", "leave", "nop", "int3", "ud2", "syscall", "mfence", "pause", "cld",
 		"rep movsb", "rep movsd", "rep movsq", "rep stosb", "rep stosd", "rep stosq",
 		"hlt", "cli", "sti", "rdmsr", "wrmsr", "swapgs", "iretq", "retfq", "cpuid", "rdtsc", "pushfq", "popfq",
-		"xgetbv", "vzeroupper", "vzeroall",
+		"endbr64", "xgetbv", "vzeroupper", "vzeroall",
 	} {
 		add(name)
 	}

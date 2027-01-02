@@ -13,32 +13,36 @@ import (
 type form uint8
 
 const (
-	formFixed  form = iota // no operands: the bytes are in text
-	formMov                // mov
-	formMovabs             // movabs
-	formExtend             // movzx, movsx; op is the opcode from 8 bits
-	formMovsxd             // movsxd
-	formLea                // lea
-	formAlu                // add and its relatives; n is the operation
-	formTest               // test
-	formUnary              // one operand; n stands in the reg field
-	formImul               // imul, with one, two or three operands
-	formShift              // shifts; n is the operation
-	formPush               // push
-	formPop                // pop
-	formBranch             // call, jmp; op with a distance, n in the reg field
-	formJcc                // jumps with a condition; n is the condition
-	formSet                // SETcc; n is the condition
-	formLoad               // a register from a register or memory, 16 bits or wider
-	formXchg               // xchg
-	formStore              // xadd, cmpxchg: memory or a register first
-	formCount              // popcnt, lzcnt, tzcnt: as formLoad
-	formVec                // the instructions of vecTable
-	formTable              // lgdt, lidt, invlpg; n stands in the reg field
-	formLtr                // ltr
-	formIn                 // in
-	formOut                // out
-	formInt                // int
+	formFixed       form = iota // no operands: the bytes are in text
+	formMov                     // mov
+	formMovabs                  // movabs
+	formExtend                  // movzx, movsx; op is the opcode from 8 bits
+	formMovsxd                  // movsxd
+	formLea                     // lea
+	formAlu                     // add and its relatives; n is the operation
+	formTest                    // test
+	formUnary                   // one operand; n stands in the reg field
+	formImul                    // imul, with one, two or three operands
+	formShift                   // shifts; n is the operation
+	formBit                     // bt, bts, btr with a bit number in the instruction
+	formDoubleShift             // shld, shrd with an immediate count
+	formADX                     // adcx, adox
+	formMulx                    // mulx
+	formPush                    // push
+	formPop                     // pop
+	formBranch                  // call, jmp; op with a distance, n in the reg field
+	formJcc                     // jumps with a condition; n is the condition
+	formSet                     // SETcc; n is the condition
+	formLoad                    // a register from a register or memory, 16 bits or wider
+	formXchg                    // xchg
+	formStore                   // xadd, cmpxchg: memory or a register first
+	formCount                   // popcnt, lzcnt, tzcnt: as formLoad
+	formVec                     // the instructions of vecTable
+	formTable                   // lgdt, lidt, invlpg; n stands in the reg field
+	formLtr                     // ltr
+	formIn                      // in
+	formOut                     // out
+	formInt                     // int
 )
 
 // inst says how a mnemonic is encoded.
@@ -97,6 +101,14 @@ func instructionTable() map[string]inst {
 		"inc":     {form: formUnary, op: 0xfe, n: 0, lock: true},
 		"dec":     {form: formUnary, op: 0xfe, n: 1, lock: true},
 		"imul":    {form: formImul},
+		"bt":      {form: formBit, n: 4},
+		"bts":     {form: formBit, n: 5},
+		"btr":     {form: formBit, n: 6},
+		"shld":    {form: formDoubleShift, op: op0F | rexW | 0xa4},
+		"shrd":    {form: formDoubleShift, op: op0F | rexW | 0xac},
+		"mulx":    {form: formMulx, op: pfxF2 | op38 | rexW | 0xf6},
+		"adcx":    {form: formADX, op: pfx66 | op0F | op38 | rexW | 0xf6},
+		"adox":    {form: formADX, op: pfxF3 | op0F | op38 | rexW | 0xf6},
 		"rol":     {form: formShift, n: uint8(ROL)},
 		"ror":     {form: formShift, n: uint8(ROR)},
 		"shl":     {form: formShift, n: uint8(SHL)},
@@ -139,7 +151,8 @@ func instructionTable() map[string]inst {
 		"hlt": "\xf4", "cli": "\xfa", "sti": "\xfb",
 		"rdmsr": "\x0f\x32", "wrmsr": "\x0f\x30",
 		"swapgs": "\x0f\x01\xf8", "iretq": "\x48\xcf", "retfq": "\x48\xcb",
-		"cpuid": "\x0f\xa2", "rdtsc": "\x0f\x31", "xgetbv": "\x0f\x01\xd0",
+		"endbr64": "\xf3\x0f\x1e\xfa",
+		"cpuid":   "\x0f\xa2", "rdtsc": "\x0f\x31", "xgetbv": "\x0f\x01\xd0",
 		"pushfq": "\x9c", "popfq": "\x9d",
 		"vzeroupper": "\xc5\xf8\x77", "vzeroall": "\xc5\xfc\x77",
 	} {
@@ -336,6 +349,8 @@ const (
 	shapeMR  = uint16(argM) | uint16(argR)<<4
 	shapeRI  = uint16(argR) | uint16(argI)<<4
 	shapeMI  = uint16(argM) | uint16(argI)<<4
+	shapeRRR = shapeRR | uint16(argR)<<8
+	shapeRRM = shapeRR | uint16(argM)<<8
 	shapeRRI = shapeRR | uint16(argI)<<8
 	shapeRMI = shapeRM | uint16(argI)<<8
 	shapeRC  = uint16(argR) | uint16(argC)<<4
@@ -428,10 +443,64 @@ func (b *Buf) encode(in inst, a []arg) problem {
 		return b.encodeInt(in, shape, a)
 	case formMovabs, formExtend, formMovsxd, formLea, formPush, formPop, formSet, formLoad, formCount:
 		return b.encodeMove(in, shape, a)
+	case formBit, formDoubleShift, formADX, formMulx:
+		return b.encodeWide(in, shape, a)
 	case formBranch, formJcc:
 		return b.encodeBranch(in, shape, a)
 	}
 	return b.encodeSystem(in, shape, a)
+}
+
+// encodeWide writes the 64-bit integer forms used by multiword arithmetic.
+// MULX writes the high half to ModRM.reg and the low half to VEX.vvvv.
+func (b *Buf) encodeWide(in inst, shape uint16, a []arg) problem {
+	switch in.form {
+	case formBit:
+		if shape != shapeRI {
+			return wrongForm
+		}
+	case formDoubleShift:
+		if shape != shapeRRI {
+			return wrongForm
+		}
+	case formADX:
+		if shape != shapeRR && shape != shapeRM {
+			return wrongForm
+		}
+	case formMulx:
+		if shape != shapeRRR && shape != shapeRRM {
+			return wrongForm
+		}
+	}
+	w, bad := sameWidth(a)
+	if bad.msg != "" {
+		return bad
+	}
+	if w != W64 {
+		return problem{0, "the operands must have 64 bits"}
+	}
+	switch in.form {
+	case formBit, formDoubleShift:
+		last := len(a) - 1
+		if a[last].v < 0 || a[last].v > math.MaxUint8 {
+			return problem{last, "the bit number or count is from 0 to 255"}
+		}
+		if in.form == formBit {
+			b.opRR(op0F|rexW|0xba, in.n, a[0].n)
+		} else {
+			b.opRR(in.op, a[1].n, a[0].n)
+		}
+		b.Code = append(b.Code, byte(a[last].v))
+	case formADX:
+		b.opRM(in.op, a[0].n, a[1], 0)
+	case formMulx:
+		if shape == shapeRRR {
+			b.vexRR(in.op, L128, a[0].n, a[1].n, a[2].n)
+		} else {
+			b.vexM(in.op, L128, a[0].n, a[1].n, a[2].m, 0)
+		}
+	}
+	return problem{}
 }
 
 // encodeMov writes a mov.

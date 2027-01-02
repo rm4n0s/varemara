@@ -327,6 +327,16 @@ func TestErrors(t *testing.T) {
 		operand int
 		text    string
 	}{
+		{in("mulx", rax, eax, rcx), 1, "different sizes"},
+		{in("mulx", rax, mem(W64), rcx), -1, "no form"},
+		{in("adcx", eax, eax), 0, "64 bits"},
+		{in("adox", rax, mem(W32)), 1, "different sizes"},
+		{in("bt", rcx, Imm(-1)), 1, "0 to 255"},
+		{in("btr", rcx, Imm(256)), 1, "0 to 255"},
+		{in("bts", rcx, eax), -1, "no form"},
+		{in("shld", rax, rcx, Imm(256)), 2, "0 to 255"},
+		{in("shrd", rax, eax, Imm(7)), 1, "different sizes"},
+		{in("endbr64", rax), -1, "no operands"},
 		{in("mov", HighReg(0), Imm(1)), 0, "ah, bh, ch and dh are not supported"},
 		{in("add", al, HighReg(3)), 1, "ah, bh, ch and dh are not supported"},
 		{in("mov", eax, rcx), 1, "different sizes"},
