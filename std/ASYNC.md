@@ -64,6 +64,9 @@ It cannot infer all dynamic calls or prove a provider never blocks. Check
 method values, embedded types, captured state and callbacks manually.
 For example, a resident strings.Reader can stay on the owner while a
 decoder reading an arbitrary io.Reader must allow for blocking.
+The `host` signal on the edwards25519 field product comes from an
+assembly declaration. The routine works entirely on caller memory,
+without system calls or callbacks, so the arithmetic stays resident.
 
 ## Baseline at 1aba68bb
 

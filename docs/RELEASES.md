@@ -2,6 +2,14 @@
 
 After quick checks and focused regressions, new product milestones receive a `vX.Y.Z-alpha.YYYYMMDDHHMMSS` tag. The timestamp is in UTC. Alphas are experimental and await full validation. Plain version tags issued under [rule 14](IMPLEMENTATION.md#rules) require full validation on the tagged commit. Earlier tags retain their original status.
 
+## 0.30.0-alpha.20270102083250
+
+**Experimental. Full qualification is pending for the stable candidate.**
+
+Batch Linux socket writes, cut unnecessary wakeups and reduce HTTP client and child process overhead. Use the Go amd64 field multiplication routine for X25519 and Ed25519 on Linux amd64, retaining the portable path on other architectures. The port has not been independently audited. No new dependencies are required.
+
+Built with Go 1.27.3. Development checks ran on Linux amd64. Other hosts have not been tested for this revision.
+
 ## 0.30.0-alpha.20270102073908
 
 **Experimental. Full qualification is pending for the stable candidate.**

@@ -9903,3 +9903,17 @@ consistently improve the measurements.
 
 **If changed** Recheck split sends, cancel and close, observed outcomes,
 sleeping waiters, simultaneous streams, resets and first byte deadlines.
+
+## 2595. How can fresh TLS use the existing dependency set? (2027-01-02, step 89.4)
+
+**Chosen meanwhile** Port the scalar amd64 field product from the pinned
+Go tree for Linux amd64 and the matching Android ABI. Keep the existing
+portable implementation as the reference and for other targets. The
+routine uses baseline instructions, fixed offsets and the same operation
+order. Keep dedicated squaring. Routing squares through multiplication
+was slower in both comparisons. No library, session reuse, negotiation,
+key generation or verification changes are needed.
+
+**If changed** Recheck overlap, limb bounds, the portable implementation,
+ECDH and Ed25519 vectors, certificate rejection, interoperation and the
+verified HTTPS comparisons. This port has no independent audit.

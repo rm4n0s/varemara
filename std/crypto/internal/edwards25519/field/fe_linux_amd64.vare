@@ -1,0 +1,15 @@
+// Copyright (c) 2019 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/internal/fips140/edwards25519/field/fe_amd64.go.
+
+package field
+
+// vet:borrow v
+// vet:borrow x
+// vet:borrow y
+//
+//vare:extern vr_field25519_mul
+//vare:stack 48
+func feMul(v, x, y *Element)

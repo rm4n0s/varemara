@@ -48,7 +48,7 @@ import "embed"
 //go:embed crypto/internal/ecdh/ecdh.vare
 //go:embed crypto/internal/ecdsa/ecdsa.vare crypto/internal/ecdsa/hmacdrbg.vare
 //go:embed crypto/internal/edwards25519/doc.vare crypto/internal/edwards25519/edwards25519.vare crypto/internal/edwards25519/scalar.vare crypto/internal/edwards25519/scalar_fiat.vare crypto/internal/edwards25519/scalarmult.vare crypto/internal/edwards25519/tables.vare
-//go:embed crypto/internal/edwards25519/field/fe.vare crypto/internal/edwards25519/field/fe_generic.vare crypto/internal/edwards25519/field/fe_noasm.vare
+//go:embed crypto/internal/edwards25519/field/fe.vare crypto/internal/edwards25519/field/fe_generic.vare crypto/internal/edwards25519/field/fe_linux_amd64.s crypto/internal/edwards25519/field/fe_linux_amd64.vare crypto/internal/edwards25519/field/fe_noasm.vare
 //go:embed crypto/internal/hkdf/hkdf.vare
 //go:embed crypto/internal/nistec/nistec.vare crypto/internal/nistec/p224.vare crypto/internal/nistec/p224_sqrt.vare crypto/internal/nistec/p256.vare crypto/internal/nistec/p256_ordinv.vare crypto/internal/nistec/p256_table.vare crypto/internal/nistec/p384.vare crypto/internal/nistec/p521.vare
 //go:embed crypto/internal/nistec/fiat/p224.vare crypto/internal/nistec/fiat/p224_fiat64.vare crypto/internal/nistec/fiat/p224_invert.vare crypto/internal/nistec/fiat/p256.vare crypto/internal/nistec/fiat/p256_fiat64.vare crypto/internal/nistec/fiat/p256_invert.vare crypto/internal/nistec/fiat/p384.vare crypto/internal/nistec/fiat/p384_fiat64.vare crypto/internal/nistec/fiat/p384_invert.vare crypto/internal/nistec/fiat/p521.vare crypto/internal/nistec/fiat/p521_fiat64.vare crypto/internal/nistec/fiat/p521_invert.vare

@@ -477,3 +477,28 @@ func elementOf(t *testing.T, s string) Element {
 	}
 	return e
 }
+
+// Compare the selected implementation to the portable one, including
+// the permitted overlaps of the output with either or both inputs.
+func TestFeMul(t *testing.T) {
+	rnd := rand.New(rand.NewSource(89, context.temp))
+	for range rounds {
+		x, y := generate(&rnd), generate(&rnd)
+		originalX, originalY := x, y
+		var want, got Element
+		feMulGeneric(&want, &x, &y)
+		feMul(&got, &x, &y)
+		left, right := x, y
+		feMul(&left, &left, &y)
+		feMul(&right, &x, &right)
+		if got != want || left != want || right != want || !isInBounds(&got) || x != originalX || y != originalY {
+			t.Fatalf("multiply mismatch for %v and %v", x, y)
+		}
+		feMulGeneric(&want, &x, &x)
+		both := x
+		feMul(&both, &both, &both)
+		if both != want {
+			t.Fatalf("aliased product mismatch for %v", x)
+		}
+	}
+}
