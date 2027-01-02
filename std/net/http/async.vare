@@ -863,14 +863,17 @@ func (w *asyncWire) complete(kind async.Kind, n int, err error) {
 func (w *asyncWire) start(idle bool) {
 	s := w.c.server
 	w.idle = idle
-	w.started = time.Now()
 	w.readBy, w.writeBy = time.Time{}, time.Time{}
 	d := s.readHeaderTimeout()
 	if idle {
 		d = s.idleTimeout()
 	}
 	if d > 0 {
+		w.started = time.Now()
 		w.readBy = w.started.Add(d)
+	} else if s.ReadTimeout > 0 {
+		// The body deadline includes time spent waiting for the header.
+		w.started = time.Now()
 	}
 	w.progress()
 }

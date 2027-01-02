@@ -323,9 +323,11 @@ func (l *Loop) startTransfer(s *socket, dir *ID, id ID, data []byte) {
 	*dir = id
 	op := &l.ops[id.key.Index()]
 	op.data = data
-	// A completion driver owns a submitted read until the packet arrives.
-	// Keep the normal stop path for an already cancelled submission.
-	if l.driver != nil && len(data) > 0 && op.result.Kind == ReadDone {
+	// Batch sends with receives on io_uring. A completion driver owns
+	// each submitted buffer until the packet arrives. Empty transfers
+	// and writes on other drivers retain the immediate attempt. Keep
+	// immediate writes observable by an attached outcome recorder.
+	if l.driver != nil && len(data) > 0 && (op.result.Kind == ReadDone || op.fate == nil && l.cfg.Backend == "io_uring") {
 		if l.begin(id, s) {
 			l.submit(op, nil, nil)
 		}

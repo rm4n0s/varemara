@@ -58,7 +58,8 @@ const (
 //
 // The methods of a nil *Token are those of one that is never cancelled.
 type Token struct {
-	state uint32 // one of the three, read and changed atomically; waited for
+	waited uint32 // sticky once a thread may have entered WaitFor
+	state  uint32 // one of the three, read and changed atomically; waited for
 
 	// These do not change.
 	deadline time.Time
@@ -177,7 +178,9 @@ func (s *Source) Cancel() {
 // stop cancels the token and the ones below it. The caller holds the tree lock.
 func (t *Token) stop() {
 	if t.now() == running && atomic.CompareAndSwapUint32(&t.state, running, cancelled) {
-		runtime.Wake(&t.state)
+		if atomic.LoadUint32(&t.waited) != 0 {
+			runtime.Wake(&t.state)
+		}
 		for n := t.notifications; n != nil; n = n.next {
 			n.signal.Wake()
 		}
@@ -268,6 +271,9 @@ func (t *Token) Wait(d time.Duration) bool {
 			}
 		}
 		if left > 0 {
+			// Publish before WaitFor checks state. A racing stop either
+			// sees this flag or changes state before the thread sleeps.
+			atomic.StoreUint32(&t.waited, 1)
 			runtime.WaitFor(&t.state, running, left)
 		}
 	}

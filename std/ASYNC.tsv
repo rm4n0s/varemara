@@ -4,7 +4,7 @@
 @bufio	7fe04bc63c4fee2365f2fd57	review
 @bytes	c111778da936a73d50604108	review
 @c	05b54dcc257b19feeb4b7b1a	review
-@cancel	416f961cf8b1c2197e24caf7	review
+@cancel	1bc2a7e300adf64926ffef7b	review
 @cmp	f688df1aa75ec2c28104a45d	review
 @compress/bzip2	c879efa02f6edb3ea67bc7fc	review
 @compress/flate	d35222cb231483058bf6efde	review
@@ -127,7 +127,7 @@
 @internal/testroutes	4da0efdc7710806d203d4c96	review
 @internal/testsys	903a1afc190f6585547ab25d	review
 @io	601bf033f0b372fed9d7d65d	review
-@io/async	a3648098ef328bd7513f73f6	review
+@io/async	9c3acb6603f2b9fda9e17fa3	review
 @io/fs	f89fa60f5484726962b733a7	review
 @log	11a44e94effad002ae34a007	review
 @log/internal	355c0ac59389f6ad42c57474	review
@@ -145,7 +145,7 @@
 @mime/multipart	b9f6f085317987ad6497630b	review
 @mime/quotedprintable	2195d811a018fe521b789393	review
 @net	1628a72077e91b6d36bd7ec2	review
-@net/http	8e83aeced64c6acac88c32ee	review
+@net/http	75ff2104da90448caac9af8c	review
 @net/http/cookiejar	4b1801e74722fd2fd7153ea8	review
 @net/http/httptest	db086b9137d47c5049095794	review
 @net/http/httptrace	edc56542f51406f01ef289f4	review

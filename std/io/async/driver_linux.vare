@@ -144,7 +144,18 @@ func (p *platform) wait(ms int) int {
 	if e := p.ring.Flush(); e != 0 {
 		return e
 	}
-	if ms != 0 {
+	// Flush can complete work synchronously. Check the completion
+	// queue first and poll at most once when it is still empty.
+	for i := 0; i < 128; {
+		key, result, ok := p.ring.Pop()
+		if ok {
+			p.result(key, result)
+			i++
+			continue
+		}
+		if i != 0 || ms == 0 {
+			break
+		}
 		fds := [2]runtime.PollFD{
 			{Fd: int32(p.ring.Descriptor()), Events: runtime.POLLIN},
 			{Fd: int32(p.loop.signal.Descriptor()), Events: runtime.POLLIN},
@@ -152,13 +163,7 @@ func (p *platform) wait(ms int) int {
 		if _, e := runtime.Poll(fds[:], ms); e != 0 {
 			return e
 		}
-	}
-	for range 128 {
-		key, result, ok := p.ring.Pop()
-		if !ok {
-			break
-		}
-		p.result(key, result)
+		ms = 0
 	}
 	return 0
 }

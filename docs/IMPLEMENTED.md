@@ -9606,3 +9606,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Tests:** The first registration test freed storage now inside the call. Use group release there and cover declared sizes, growth after a short hint, unknown lengths, overflow, forwarding, redirects and cancellation.
 - **Checks:** All 14 quick checks passed without omissions. Native TestClient, GCC thread sanitizer for TestClientAsync, reqtrace and port checks passed on Linux amd64. Other hosts untested.
 - **Proof:** TestClientAsyncJoinStorage and TestClientAsyncRegistration. Median of five rotated 64000-join trials with Clang -release -lto gave 99045/s vs 97471 before, Rust 107622 and Go 96130. CPU fell from 25.75 to 25.18 µs/join. Three UDP trials gave 289144/s vs Rust 289034 and Go 279693, effectively tied with Rust. Qualification remains on hold at the owner’s request.
+
+## 89.3 Batch Linux socket writes and avoid idle wakeups
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-89.3-server
+- **Summary:** Batch untraced sends on io_uring and drain ready completions before polling. Avoid waking a token without sleeping waiters and avoid checking the clock for unlimited request reads.
+- **Main files:** std/cancel, std/io/async, std/net/http/async.vare, std/ASYNC.tsv, docs/QUESTIONS.md.
+- **Tests:** TestRing, TestSplitWrite, TestThread, TestPlaceFailure, TestLoopHTTP2, TestAsync and client cancellation. The first attempt delayed a trace entry. Retain the immediate attempt when tracing. A trial stream arena change gave no consistent gain and the native memory test failed during the first quick run. Removed the change. TestH2SequentialRequestsDoNotGrow passed three standalone repeats and the new quick run with the original limit.
+- **Checks:** All 17 final quick checks passed without omissions. GCC thread sanitizer passed for cancel, io/async and TestLoopHTTP2. Native tests, reqtrace and port checks passed on Linux amd64. Other hosts untested.
+- **Proof:** Three preliminary Clang -release -lto medians for HTTP/1 with one header, ten headers and a 1 KiB request gave 701249/663812/671081 requests/s compared to Rust 606707/577054/582871 and Go 421249/359211/347751. CPU was 3.37/3.71/3.56 µs vs Rust 3.31/3.69/3.52. Recheck HTTP/2 on the final TLS candidate after dropping the trial arena change. Qualification remains on hold at the owner’s request.

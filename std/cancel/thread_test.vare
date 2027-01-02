@@ -45,7 +45,8 @@ func TestThread(t *testing.T) {
 		}
 		return th
 	}
-	waits, below, gives := start(0), start(2*hour), start(time.Millisecond)
+	waits, second := start(0), start(0)
+	below, gives := start(2*hour), start(time.Millisecond)
 	if err := gives.Join(); err == nil || err.Tag != cancel.Check.DeadlineExceeded {
 		t.Errorf("the thread with a deadline: %v", err)
 	}
@@ -55,6 +56,9 @@ func TestThread(t *testing.T) {
 	src.Cancel()
 	if err := waits.Join(); err == nil || !err.HasRoute(work->Sleep->Check.Cancelled) {
 		t.Errorf("the thread that waits: %v", err)
+	}
+	if err := second.Join(); err == nil || !err.HasRoute(work->Sleep->Check.Cancelled) {
+		t.Errorf("second waiter on the same token: %v", err)
 	}
 	if err := below.Join(); err == nil || err.Tag != cancel.Check.Cancelled {
 		t.Errorf("the thread with a token of its own: %v", err)

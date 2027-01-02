@@ -9887,3 +9887,19 @@ Grow into owned storage if it is wrong and check one byte past the limit.
 
 **If changed** Recheck redirects, short and long bodies, cancellation,
 handoff to the event loop and release after a partial failure.
+
+## 2594. When can the loop batch sends? (2027-01-02, step 89.3)
+
+**Chosen meanwhile** On Linux queue nonempty untraced sends with reads
+on the selected io_uring driver and check for completions before polling.
+Keep the immediate attempt when recording outcomes, so a synchronously
+successful write remains observable before collection. Preserve pending
+buffer ownership, partial counts, cancellation and all other drivers.
+Record whether a token ever needed a sleeping waiter. WaitFor rechecks
+the word after publication. Notifications to loops remain unconditional.
+Keep the existing
+HTTP/2 storage lifetime. Moving wrappers to stream storage did not
+consistently improve the measurements.
+
+**If changed** Recheck split sends, cancel and close, observed outcomes,
+sleeping waiters, simultaneous streams, resets and first byte deadlines.
