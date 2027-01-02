@@ -1,0 +1,166 @@
+package sql
+
+import (
+	"cancel"
+	"io/async"
+)
+
+// BeginAsync borrows opts and dst through Check. Free a successful Tx
+// before releasing the parent token. All its work uses one connection.
+func (db *DB) BeginAsync(l *async.Loop, p *async.Pool, dst **Tx, opts *TxOptions = nil) async.ID cant {
+	return try db.submit(l, p, sqlJob{kind: beginSQL, transaction: dst, opts: opts})
+}
+
+// BeginAsync starts a transaction on this reserved connection.
+func (c *Conn) BeginAsync(l *async.Loop, p *async.Pool, dst **Tx, opts *TxOptions = nil) async.ID cant {
+	return try c.db.submit(l, p, sqlJob{kind: beginSQL, c: c, transaction: dst, opts: opts})
+}
+
+// ExecAsync borrows tx and all arguments through Check. Submit one
+// operation per transaction at a time.
+func (tx *Tx) ExecAsync(l *async.Loop, p *async.Pool, dst *Result, text string, args []any = nil) async.ID cant {
+	return try tx.db.submit(l, p, sqlJob{kind: execSQL, tx: tx, result: dst, text: text, args: args})
+}
+
+// QueryAsync uses the transaction connection and its driver lock.
+func (tx *Tx) QueryAsync(l *async.Loop, p *async.Pool, dst **Rows, text string, args []any = nil) async.ID cant {
+	return try tx.db.submit(l, p, sqlJob{kind: querySQL, tx: tx, rows: dst, text: text, args: args})
+}
+
+// PrepareAsync borrows text through Check and returns a transaction statement.
+func (tx *Tx) PrepareAsync(l *async.Loop, p *async.Pool, dst **Stmt, text string) async.ID cant {
+	return try tx.db.submit(l, p, sqlJob{kind: prepareSQL, tx: tx, statement: dst, text: text})
+}
+
+// CommitAsync commits on a worker. Cancellation after dispatch may race
+// with commit. Never infer that a cancelled commit can be retried.
+func (tx *Tx) CommitAsync(l *async.Loop, p *async.Pool) async.ID cant {
+	return try tx.db.submit(l, p, sqlJob{kind: commitSQL, tx: tx})
+}
+
+// RollbackAsync aborts the transaction on a worker. Free after Check.
+func (tx *Tx) RollbackAsync(l *async.Loop, p *async.Pool) async.ID cant {
+	return try tx.db.submit(l, p, sqlJob{kind: rollbackSQL, tx: tx})
+}
+
+// NextAsync advances to one row. N is one when Scan is ready and zero
+// at the end of the current set. Check includes the final Rows.Err.
+// Keep rs alive and exclusive through Check. A RawBytes loan ends when
+// the next advance, scan or close begins. Scan into []byte for a copy.
+func (rs *Rows) NextAsync(l *async.Loop, p *async.Pool) async.ID cant {
+	return try rs.readAsync(l, p, nextRow, 1, nil)
+}
+
+// ReadAsync visits up to limit rows on one worker. N counts successful
+// visits. Returning false closes early. Scan inside visit and copy borrowed
+// data before returning. A short batch marks the end of this result set.
+func (rs *Rows) ReadAsync(l *async.Loop, p *async.Pool, limit int, visit func(*Rows) bool cant) async.ID cant {
+	return try rs.readAsync(l, p, batchRows, limit, visit)
+}
+
+// NextResultSetAsync moves to the next set. N is one if a set is ready.
+func (rs *Rows) NextResultSetAsync(l *async.Loop, p *async.Pool) async.ID cant {
+	return try rs.readAsync(l, p, nextSet, 1, nil)
+}
+
+// CloseAsync ends the stream. Call Free after the last Check.
+func (rs *Rows) CloseAsync(l *async.Loop, p *async.Pool) async.ID cant {
+	return try rs.readAsync(l, p, finishRowsSQL, 1, nil)
+}
+
+const (
+	nextRow = iota
+	batchRows
+	nextSet
+	finishRowsSQL
+)
+
+type rowJob struct {
+	rs             *Rows
+	kind, limit, n int
+	visit          func(*Rows) bool cant
+}
+
+func (rs *Rows) readAsync(l *async.Loop, p *async.Pool, kind, limit int, visit func(*Rows) bool cant) async.ID cant InvalidBatch, NoMemory {
+	if l == nil || p == nil || rs.db == nil || limit <= 0 || kind == batchRows && visit == nil || !rs.asyncBusy.CompareAndSwap(false, true) {
+		fail InvalidBatch("sql: invalid or overlapping row submission")
+	}
+	j, ok := new(rowJob, rs.db.alloc)
+	if !ok {
+		rs.asyncBusy.Store(false)
+		fail NoMemory("sql: no memory for row batch")
+	}
+	j.rs, j.limit, j.kind = rs, limit, kind
+	if visit != nil {
+		j.visit, ok = clone(visit, rs.db.alloc)
+		if !ok {
+			j.Release(false)
+			fail NoMemory("sql: no memory for row callback")
+		}
+	}
+	id, err := p.Submit(l, j.run, 0, j)
+	if err != nil {
+		j.Release(false)
+		fail err
+	}
+	return id
+}
+
+func (j *rowJob) run() cant {
+	err := j.read()
+	if err != nil {
+		_ = j.rs.Close()
+		fail err
+	}
+}
+
+func (j *rowJob) read() cant {
+	rs := j.rs
+	switch j.kind {
+	case finishRowsSQL:
+		try rs.Close()
+	case nextSet:
+		if rs.NextResultSet() {
+			j.n = 1
+		} else {
+			try rs.Err()
+		}
+	default:
+		for j.n < j.limit {
+			try cancel.Check()
+			if !rs.Next() {
+				try rs.Err()
+				return
+			}
+			more := true
+			if j.visit != nil {
+				more = try j.visit(rs)
+				rs.closemuRUnlockIfHeldByScan()
+			}
+			j.n++
+			if !more {
+				try rs.Close()
+				return
+			}
+		}
+	}
+}
+
+// Count preserves the accepted prefix when the next row fails.
+func (j *rowJob) Count() int { return j.n }
+
+// Interrupt leaves the active driver to observe the worker token.
+func (j *rowJob) Interrupt() {}
+
+// Discard closes an unread late result before releasing the connection.
+func (j *rowJob) Discard() { _ = j.rs.Close() }
+
+// Release ends the callback and Rows loans.
+func (j *rowJob) Release(keep bool) {
+	if j.visit != nil {
+		free(j.visit)
+	}
+	rs := j.rs
+	free(j, rs.db.alloc)
+	rs.asyncBusy.Store(false)
+}

@@ -1,0 +1,270 @@
+//vare:build !wasm32
+package sql
+
+import (
+	"cancel"
+	"io/async"
+	"mem"
+	"strings"
+	"sync"
+	"time"
+	"testing"
+)
+
+func rowDB(t *testing.T, connector *fakeConnector) *DB {
+	connector.name = fakeDBName
+	db := OpenDB(connector)
+	exec(t, db, "WIPE")
+	populate(t, db, "people")
+	return db
+}
+
+func asyncRows(t *testing.T, l *async.Loop, p *async.Pool, db *DB, q string, args []any = nil) *Rows {
+	var r *Rows
+	id, err := db.QueryAsync(l, p, &r, q, args)
+	sqlOK(t, l, id, err)
+	return r
+}
+
+func sqlCount(t *testing.T, l *async.Loop, n int, id async.ID, err error) {
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := sqlDone(t, l, id)
+	if err := c.Check(); err != nil || c.N != n {
+		t.Fatalf("expected %d, got %d: %v", n, c.N, err)
+	}
+}
+
+// covers: VR-3577
+func TestAsyncResultSets(t *testing.T) {
+	db := rowDB(t, &fakeConnector{})
+	defer db.Free()
+	l, p := sqlLoop(t)
+	defer p.Free()
+	defer l.Free()
+	r := asyncRows(t, l, p, db, "SELECT|people|photo|;SELECT|people|age|")
+	defer r.Free()
+	if _, err := r.ReadAsync(l, p, 0, nil); err == nil || !err.HasRoute(Rows.ReadAsync->Rows.readAsync.InvalidBatch) {
+		t.Fatal(err)
+	}
+	a := db.alloc
+	bad := mem.NewFailing(0, a)
+	probe := Rows{db: &DB{alloc: &bad}}
+	_, err := probe.NextAsync(l, p)
+	if err == nil || !err.HasRoute(Rows.NextAsync->Rows.readAsync.NoMemory) {
+		t.Fatal(err)
+	}
+	id, err := r.NextAsync(l, p)
+	if _, e := r.NextAsync(l, p); e == nil {
+		t.Fatal("overlap")
+	}
+	sqlCount(t, l, 1, id, err)
+	var owned []byte
+	if err := r.Scan(&owned); err != nil {
+		t.Fatal(err)
+	}
+	defer free(owned)
+	var count int
+	total := &count
+	id, err = r.ReadAsync(l, p, 3, func(row *Rows) bool cant {
+		var raw RawBytes
+		try row.Scan(&raw)
+		*total += len(raw)
+		return true
+	})
+	sqlCount(t, l, 2, id, err)
+	if count != 12 || strings.FromBytes(owned, context.temp) != "APHOTO" {
+		t.Fatal("driver reused buffer")
+	}
+	id, err = r.NextResultSetAsync(l, p)
+	sqlCount(t, l, 1, id, err)
+	id, err = r.ReadAsync(l, p, 2, func(row *Rows) bool cant {
+		var age int
+		try row.Scan(&age)
+		*total += age
+		return true
+	})
+	sqlCount(t, l, 2, id, err)
+	if count != 15 {
+		t.Fatal("batch size")
+	}
+	id, err = r.CloseAsync(l, p)
+	sqlOK(t, l, id, err)
+	if db.Stats().InUse != 0 {
+		t.Fatal("early close")
+	}
+	empty := asyncRows(t, l, p, db, "SELECT|people|age|name=?", []any{"missing"})
+	defer empty.Free()
+	id, err = empty.NextAsync(l, p)
+	sqlCount(t, l, 0, id, err)
+}
+
+// covers: VR-3577
+func TestAsyncRowFailure(t *testing.T) {
+	db := rowDB(t, &fakeConnector{})
+	defer db.Free()
+	l, p := sqlLoop(t)
+	defer p.Free()
+	defer l.Free()
+	r := asyncRows(t, l, p, db, "SELECT|people|age|")
+	defer r.Free()
+	getRowsCursor(r).errPos = 2
+	closed := cursorsClosed.Load()
+	id, err := r.ReadAsync(l, p, 4, func(row *Rows) bool cant { return true })
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := sqlDone(t, l, id)
+	if err := c.Check(); err == nil || !err.HasRoute(rowsCursor.Next.Broken) || c.N != 2 {
+		t.Fatal("late driver error")
+	}
+	if cursorsClosed.Load() != closed+1 || db.Stats().InUse != 0 {
+		t.Fatal("row leak")
+	}
+	bad := asyncRows(t, l, p, db, "SELECT|people|name|")
+	defer bad.Free()
+	id, err = bad.ReadAsync(l, p, 3, func(row *Rows) bool cant {
+		var age int
+		try row.Scan(&age)
+		return true
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c = sqlDone(t, l, id)
+	if err := c.Check(); err == nil || c.N != 0 || db.Stats().InUse != 0 {
+		t.Fatal("scan failure")
+	}
+}
+
+// covers: VR-3577
+func TestAsyncLargeRow(t *testing.T) {
+	db := rowDB(t, &fakeConnector{})
+	defer db.Free()
+	blob := strings.Repeat("x", 1<<20, context.temp)
+	exec(t, db, strings.Concat(context.temp, "INSERT|people|name=Large,photo=", blob))
+	l, p := sqlLoop(t)
+	defer p.Free()
+	defer l.Free()
+	r := asyncRows(t, l, p, db, "SELECT|people|photo|name=?", []any{"Large"})
+	defer r.Free()
+	size := 0
+	dst := &size
+	id, err := r.ReadAsync(l, p, 2, func(row *Rows) bool cant {
+		var raw RawBytes
+		try row.Scan(&raw)
+		*dst = len(raw)
+		return false
+	})
+	sqlCount(t, l, 1, id, err)
+	if size != len(blob) || db.Stats().InUse != 0 {
+		t.Fatal("short large row")
+	}
+}
+
+// covers: VR-3577
+func TestAsyncTransaction(t *testing.T) {
+	db := rowDB(t, &fakeConnector{})
+	defer db.Free()
+	l, p := sqlLoop(t)
+	defer p.Free()
+	defer l.Free()
+	var tx *Tx
+	id, err := db.BeginAsync(l, p, &tx)
+	sqlOK(t, l, id, err)
+	defer tx.Free()
+	pinned := tx.held.dc
+	var result Result
+	id, err = tx.ExecAsync(l, p, &result, "INSERT|people|name=More,age=7")
+	if _, e := tx.CommitAsync(l, p); e == nil {
+		t.Fatal("overlapping transaction")
+	}
+	sqlOK(t, l, id, err)
+	var r *Rows
+	id, err = tx.QueryAsync(l, p, &r, "SELECT|people|age|")
+	sqlOK(t, l, id, err)
+	defer r.Free()
+	if r.held.dc != pinned || db.Stats().InUse != 1 {
+		t.Fatal("transaction changed connection")
+	}
+	id, err = r.NextAsync(l, p)
+	sqlCount(t, l, 1, id, err)
+	id, err = tx.RollbackAsync(l, p)
+	sqlOK(t, l, id, err)
+	if db.Stats().InUse != 0 || r.Next() {
+		t.Fatal("rollback retained connection")
+	}
+	var conn *Conn
+	id, err = db.ConnAsync(l, p, &conn)
+	sqlOK(t, l, id, err)
+	defer conn.Free()
+	var tx2 *Tx
+	id, err = conn.BeginAsync(l, p, &tx2)
+	sqlOK(t, l, id, err)
+	defer tx2.Free()
+	id, err = tx2.CommitAsync(l, p)
+	sqlOK(t, l, id, err)
+	if !tx2.done.Load() || db.Stats().InUse != 1 {
+		t.Fatal("lost reservation")
+	}
+}
+
+// covers: VR-3577
+func TestAsyncTransactionCancel(t *testing.T) {
+	db := rowDB(t, &fakeConnector{})
+	defer db.Free()
+	l, p := sqlLoop(t)
+	defer p.Free()
+	defer l.Free()
+	s := cancel.New()
+	defer s.Free()
+	var tx *Tx
+	{
+		saved := context.cancel
+		context.cancel = s.Token()
+		id, err := db.BeginAsync(l, p, &tx)
+		context.cancel = saved
+		sqlOK(t, l, id, err)
+	}
+	defer tx.Free()
+	id, err := tx.CommitAsync(l, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Cancel()
+	c := sqlDone(t, l, id)
+	if err := c.Check(); err != nil && err.Tag.Name != "TxDone" && err.Tag.Name != "Cancelled" {
+		t.Fatal(err)
+	}
+	waitUntil(t, "transaction retirement", func() bool { return db.Stats().InUse == 0 })
+}
+
+// covers: VR-3577
+func TestAsyncRowCancellation(t *testing.T) {
+	db := rowDB(t, &fakeConnector{})
+	defer db.Free()
+	l, p := sqlLoop(t)
+	defer p.Free()
+	defer l.Free()
+	r := asyncRows(t, l, p, db, "SELECT|people|photo|")
+	defer r.Free()
+	started := sync.NewChan[int](1)
+	defer started.Free()
+	before := cursorsClosed.Load()
+	id, err := r.ReadAsync(l, p, 2, func(row *Rows) bool cant {
+		var raw RawBytes
+		try row.Scan(&raw)
+		started.Send(1)
+		try cancel.Sleep(time.Hour)
+		return true
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = started.Recv()
+	sqlCancel(t, l, id)
+	if db.Stats().InUse != 0 || cursorsClosed.Load() != before+1 {
+		t.Fatal("cancel leaked cursor")
+	}
+}

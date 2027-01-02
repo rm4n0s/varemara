@@ -317,3 +317,13 @@ A cancelled call can have effects if the driver already executed the request.
 The optional driver interfaces start an operation without waiting and collect
 it on the same worker. This keeps argument conversion and connection locking
 identical across both paths.
+
+### SQL lifetimes (85.2)
+
+Check BeginAsync before using the pinned Tx, then submit one operation at
+a time. Keep parent cancellation sources and all borrowed destinations
+alive. For single rows, check NextAsync and Scan when N is one. For
+batches, ReadAsync visits rows on a worker and counts the accepted prefix.
+Copy borrowed data inside the callback. Use NextResultSetAsync between
+sets. Finish the stream before committing. Release every Rows and Tx with
+Free after its last Check, including after cancellation.

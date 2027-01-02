@@ -9466,3 +9466,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Tests:** Native SQL suite and five TestAsync cases covering both paths, TCP during stalled admission, cancellation inside a driver and at a full pool, preparation and conversion failure, closed and released statements.
 - **Checks:** All 15 quick checks passed without omissions. GCC thread sanitizer passed the five focused cases. Both portchecks and reqtrace passed on Linux amd64. Other hosts untested.
 - **Proof:** Step 85.3 combines driver and lifetime checks. Full qualification deferred through the v0.30 alpha.
+
+## 85.2 Stream SQL rows and preserve transaction affinity
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-85.2-row-batches
+- **Summary:** Stream rows singly or in counted batches and submit transaction operations on the original connection. Transfer cancellation ownership through Tx.Free.
+- **Main files:** std/database/sql/{async,async_rows,async_rows_test,sql}.vare and guides.
+- **Tests:** The first native tests needed fake-driver placeholders and the original collector token. The first quick run detected a stack loan in the test helper rowDB under GCC AddressSanitizer. Keep the connector in the caller. The corrected regressions cover 1 MiB rows, reused buffers, multiple result sets, partial errors, early close, cancellation, rollback and a racing commit.
+- **Checks:** The corrected quick plan passed all 14 checks including two verified reuses. No omissions. Native and GCC thread sanitizer passed all 11 focused tests. Portcheck and reqtrace passed on Linux amd64. Other hosts untested.
+- **Proof:** Step 85.3 collects the combined transcript. Full qualification deferred through the v0.30 alpha.

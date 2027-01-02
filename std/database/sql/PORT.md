@@ -127,3 +127,18 @@ Check. Keep argument values alive and unchanged, including data reachable
 through interfaces. Use a thread-safe DB allocator and keep the query's parent
 token alive until Rows.Free. A successful Check transfers ownership of a
 connection, statement or rows. Free it as for the synchronous call.
+
+### Rows and transactions
+
+BeginAsync keeps its source until Tx.Free. Reserve each Tx and Rows
+exclusively through Check. A second submission on the same object is
+refused. Commit and rollback retain the driver's final outcome, including
+an uncertain effect if cancellation races commit. Never replay that write.
+
+NextAsync and NextResultSetAsync return one or zero in Completion.N.
+ReadAsync invokes the visitor on the worker for up to the requested row
+count. Scan there. A false result closes early. N counts successful visits
+before any error. RawBytes loans expire before advancing and at visitor
+return. Scan into a byte slice for a separately allocated copy. CloseAsync
+releases the driver resources. Free after the last completion releases the
+wrapper and any token watcher. A cancelled queued operation may never run.

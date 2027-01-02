@@ -71,28 +71,35 @@ const (
 	prepareSQL
 	execSQL
 	querySQL
+	beginSQL
+	commitSQL
+	rollbackSQL
 )
 
 type sqlJob struct {
-	db         *DB
-	c          *Conn
-	s          *Stmt
-	kind       int
-	text       string
-	args       []any
-	life       *cancel.Source
-	connection **Conn
-	statement  **Stmt
-	result     *Result
-	rows       **Rows
-	acquired   *Conn
-	prepared   *Stmt
-	res        Result
-	found      *Rows
+	tx          *Tx
+	opts        *TxOptions
+	transaction **Tx
+	begun       *Tx
+	db          *DB
+	c           *Conn
+	s           *Stmt
+	kind        int
+	text        string
+	args        []any
+	life        *cancel.Source
+	connection  **Conn
+	statement   **Stmt
+	result      *Result
+	rows        **Rows
+	acquired    *Conn
+	prepared    *Stmt
+	res         Result
+	found       *Rows
 }
 
 func (db *DB) submit(l *async.Loop, p *async.Pool, arg sqlJob) async.ID cant InvalidSubmission, NoMemory {
-	if l == nil || p == nil || arg.kind == acquireSQL && arg.connection == nil || arg.kind == prepareSQL && arg.statement == nil || arg.kind == execSQL && arg.result == nil || arg.kind == querySQL && arg.rows == nil {
+	if l == nil || p == nil || arg.kind == beginSQL && arg.transaction == nil || arg.kind == acquireSQL && arg.connection == nil || arg.kind == prepareSQL && arg.statement == nil || arg.kind == execSQL && arg.result == nil || arg.kind == querySQL && arg.rows == nil {
 		fail InvalidSubmission("sql: missing loop, worker pool or destination")
 	}
 	size := len(arg.text) + len(arg.args)*int(unsafe.Sizeof(any(nil)))
@@ -114,7 +121,7 @@ func (db *DB) submit(l *async.Loop, p *async.Pool, arg sqlJob) async.ID cant Inv
 	}
 	*j = arg
 	j.db = db
-	if j.kind == querySQL {
+	if j.kind == querySQL || j.kind == beginSQL {
 		j.life, ok = cancel.TryNew(db.alloc)
 		if !ok {
 			free(j, db.alloc)
@@ -127,6 +134,11 @@ func (db *DB) submit(l *async.Loop, p *async.Pool, arg sqlJob) async.ID cant Inv
 	}
 	if j.c != nil {
 		j.c.refs.Add(1)
+	}
+	if j.tx != nil && !j.tx.asyncBusy.CompareAndSwap(false, true) {
+		j.tx = nil
+		j.Release(false)
+		fail InvalidSubmission("sql: transaction already has a submission")
 	}
 	id, err := p.Submit(l, j.run, size, j)
 	if err != nil {
@@ -142,6 +154,16 @@ func (j *sqlJob) run() cant {
 		try cancel.Check()
 	}
 	switch j.kind {
+	case beginSQL:
+		if j.c != nil {
+			j.begun = try j.c.BeginTx(j.opts)
+		} else {
+			j.begun = try j.db.BeginTx(j.opts)
+		}
+	case commitSQL:
+		try j.tx.Commit()
+	case rollbackSQL:
+		try j.tx.Rollback()
 	case acquireSQL:
 		j.acquired = try j.db.Conn()
 	case pingSQL:
@@ -151,13 +173,21 @@ func (j *sqlJob) run() cant {
 			try j.db.Ping()
 		}
 	case prepareSQL:
-		if j.c != nil {
+		if j.tx != nil {
+			j.prepared = try j.tx.Prepare(j.text)
+		} else if j.c != nil {
 			j.prepared = try j.c.Prepare(j.text)
 		} else {
 			j.prepared = try j.db.Prepare(j.text)
 		}
 	default:
-		if j.s != nil {
+		if j.tx != nil {
+			if j.kind == execSQL {
+				j.res = try j.tx.Exec(j.text, j.args...)
+			} else {
+				j.found = try j.tx.Query(j.text, j.args...)
+			}
+		} else if j.s != nil {
 			if j.kind == execSQL {
 				j.res = try j.s.Exec(j.args...)
 			} else {
@@ -205,6 +235,10 @@ func (j *sqlJob) Count() int { return 0 }
 
 // Discard releases a late result on a worker.
 func (j *sqlJob) Discard() {
+	if j.begun != nil {
+		j.begun.Free()
+		j.begun = nil
+	}
 	if j.found != nil {
 		j.found.Free()
 		j.found = nil
@@ -225,6 +259,10 @@ func (j *sqlJob) Release(keep bool) {
 		j.Discard()
 	} else {
 		switch j.kind {
+		case beginSQL:
+			j.begun.asyncLife = j.life
+			j.life = nil
+			*j.transaction = j.begun
 		case acquireSQL:
 			*j.connection = j.acquired
 		case prepareSQL:
@@ -239,6 +277,9 @@ func (j *sqlJob) Release(keep bool) {
 	}
 	if j.life != nil {
 		j.life.Free()
+	}
+	if j.tx != nil {
+		j.tx.asyncBusy.Store(false)
 	}
 	if j.c != nil {
 		j.c.unref()

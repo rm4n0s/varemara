@@ -2202,7 +2202,9 @@ func (c *Conn) Free() {
 // by the call to [Tx.Commit] or [Tx.Rollback]. They are given back with the
 // Tx, by [Tx.Free].
 type Tx struct {
-	db *DB
+	asyncBusy atomic.Bool
+	asyncLife *cancel.Source
+	db        *DB
 
 	// closemu prevents the transaction from closing while there
 	// is an active query. It is held for read during queries
@@ -2468,6 +2470,9 @@ func (tx *Tx) Free() {
 	}
 	free(tx.stmts)
 	tx.source.Free()
+	if tx.asyncLife != nil {
+		tx.asyncLife.Free()
+	}
 	db := tx.db
 	free(tx, db.alloc)
 	db.unref()
@@ -3029,6 +3034,7 @@ func (s *Stmt) finalClose() cant {
 // A Rows is used by one thread. It is freed with [Rows.Free]. A variable of the
 // type Rows is what Scan stores a cursor into.
 type Rows struct {
+	asyncBusy atomic.Bool
 	asyncLife *cancel.Source
 	db        *DB
 	held      held // owned; released when closed

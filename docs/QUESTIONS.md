@@ -9745,3 +9745,14 @@ until Check and transfer a query's cancellation source to its Rows.
 
 **If changed** Revisit the blocked connector, saturated queue, executed write,
 closed statement and query teardown tests.
+
+## 2581. How long do asynchronous row values live? (2027-01-02, step 85.2)
+
+**Chosen meanwhile** Keep the ordinary single-row Scan contract and provide
+bounded worker visits for batches. Borrowed bytes expire at visitor return.
+An owned scan survives driver reuse. A failed batch reports its completed
+prefix and retires the stream. Prevent overlapping submissions to one Rows
+or Tx. Retain the transaction token and connection until ordinary teardown.
+
+**If changed** Revisit the overwriting cursor, late error count, cancelled
+visitor, multi-result and commit race tests.
