@@ -9694,3 +9694,11 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Summary:** Account for the excluded reactor wake source in Linux manifests and explain two existing WebAssembly exclusions. No tests or variants were disabled.
 - **Tests:** TestManifestFiles and TestSkipWasmFiles both failed at 317e3665 and passed after the corrections.
 - **Checks:** All 14 quick checks passed on Linux amd64. Other hosts untested. Qualification remains on hold.
+
+## M92 fix: Refresh the loader record for thread source positions
+
+- **Date:** 2027-01-02
+- **Branch:** fix/step-92-load-types
+- **Summary:** Refresh the hash for 26.7-error-json. The type records at cf34e857 and 9b76d995 differ only in the definition lines of thread.Start (66 to 67) and Join (178 to 182).
+- **Tests:** TestTypesPrograms reproduced the stale golden on 9b76d995. Reviewed the full record diff and regenerated the hash with -update-types. Both the front end test and std/vare/load now agree.
+- **Checks:** All 12 quick checks passed on Linux amd64. Other hosts untested. Qualification remains on hold.

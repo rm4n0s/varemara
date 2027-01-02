@@ -3,7 +3,7 @@
 ../../../testdata/run/16.3-asm 424 bd75f113c305d4553ed04878fcb4e84e9b465dcd4f737c2ed6a471083d8835f5
 ../../../testdata/run/17.2-callback 528 273aef4df840b1e4f3c92bc9a56aee1cde8ccf0a5160aa656e60dfaba185d208
 ../../../testdata/run/21.7-table-address 349 4dccfa382e5c38ac936492088f21577299b4f78aa686cfde7a4816e238111ea3
-../../../testdata/run/26.7-error-json 1909 97e4569c6f2fe790e20bdb956e2ab812e0ebdf23ee8402f5259bc18f08f0090a
+../../../testdata/run/26.7-error-json 1909 ca11d34a86d402480297feaa2e4f3c3f6e2b3c005ae5e6826f7ac6569ade446b
 ../../../testdata/run/37.2-init 938 fc6be3064882c53329e1ee77b7f8f34a9e19e2109347b1c5650926b3c8ac8f23
 ../../../testdata/run/37.2-init-one-step 358 a2c868f0e8be5e6d0d7bc735aaf19f38d3e2c6bcbc41d16be66ffce9e9753d64
 ../../../testdata/run/37.2-init-order 357 26a8388b84ff5ed4772ee420965fd8678e3c11a8e553ade205d102c99ced9c87
