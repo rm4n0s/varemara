@@ -302,3 +302,15 @@ on accepted streams. A custom listener cannot be unwrapped this way.
 TryDetach consumes an established, idle AsyncConn only on success. The
 returned Conn retains the negotiated session and unread records. No new
 handshake runs. The caller owns the connection and frees it once.
+
+### Async buffer ownership
+
+On the first write of a batch, the adapter can take the entire encrypted
+record or handshake flight. The encoder receives a different buffer so
+a concurrent read can still produce an alert. Further records append
+in order. Reclaim a completed send only after checking its transport
+result. A short application write that completes immediately takes one
+turn. An active handshake uses an 8 KiB arena chunk for temporary values.
+Idle peers still wait for input before acquiring handshake storage.
+TestAsyncHandshakeStorage checks repeated verified sessions and short
+writes on both sides of a transfer spanning multiple records.

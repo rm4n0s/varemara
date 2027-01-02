@@ -163,6 +163,20 @@ func (w *asyncWire) Read(p []byte) int cant NeedInput, EOF {
 
 func (w *asyncWire) Write(p []byte) int cant {
 	op := w.current
+	// Take the first complete ciphertext buffer. Another record (or an
+	// alert from the read side) must be built in separate storage until
+	// the transport returns this one. Later records append in order.
+	if op.s != nil && len(op.out) == 0 && len(p) > 0 {
+		c := op.s.conn
+		if len(p) == len(c.outBuf) && &p[0] == &c.outBuf[0] {
+			op.out, c.outBuf = c.outBuf, op.out
+			return len(p)
+		}
+		if len(p) == len(c.sendBuf) && &p[0] == &c.sendBuf[0] {
+			op.out, c.sendBuf = c.sendBuf, op.out
+			return len(p)
+		}
+	}
 	op.out = append(op.out, p...)
 	return len(p)
 }
@@ -234,6 +248,9 @@ func (op *recordOp) retire() bool {
 	case async.WriteDone:
 		s.sender = nil
 		op.out = op.out[:0]
+		if op.kind == async.WriteDone && cap(s.conn.outBuf) == 0 && cap(op.out) <= maxPlaintext*2 {
+			s.conn.outBuf, op.out = op.out, s.conn.outBuf
+		}
 		if err == nil {
 			op.n += op.staged
 			op.staged = 0
@@ -274,6 +291,11 @@ func (op *recordOp) Advance() (int, bool, error) {
 		id, err := s.loop.Write(s.h, op.out[:])
 		if err == nil {
 			op.child, s.sender = id, op
+			// A complete application write can finish in this turn. Leave
+			// partial writes and further records to the normal wait path.
+			if op.kind == async.WriteDone && op.done && op.retire() {
+				return op.n, true, op.err
+			}
 			s.loop.WaitFor(id)
 			return op.n, false, nil
 		}

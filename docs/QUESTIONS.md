@@ -9855,3 +9855,15 @@ Preserve host posts, cancellation, timer expiry and completion packets.
 
 **If changed** Recheck teardown during publication, cancellation mixed
 with a job wake, discard jobs and concurrent HTTP joins on a shared pool.
+
+## 2591. Can async TLS avoid copying a complete record? (2027-01-02, step 88.4)
+
+**Chosen meanwhile** Transfer the complete buffer to the operation when
+its output is empty. Keep the existing copy path for subsequent records
+and borrowed input. Consume an immediately completed final application
+send on this turn. Group small handshake allocations into 8 KiB chunks
+and free them together after the worker finishes. Keep negotiation,
+signing, key exchange, authentication and certificate checks unchanged.
+
+**If changed** Recheck fragmented records, simultaneous reads and writes,
+multi-record payloads, aborted writes and allocator ownership.

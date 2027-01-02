@@ -2,6 +2,14 @@
 
 After quick checks and focused regressions, new product milestones receive a `vX.Y.Z-alpha.YYYYMMDDHHMMSS` tag. The timestamp is in UTC. Alphas are experimental and await full validation. Plain version tags issued under [rule 14](IMPLEMENTATION.md#rules) require full validation on the tagged commit. Earlier tags retain their original status.
 
+## 0.30.0-alpha.20270102073908
+
+**Experimental. Full qualification is pending for the stable candidate.**
+
+Run varemara --help for the command overview and build examples. Reusable process capture on Linux can watch both pipes, child exit and cancellation together. Worker pools deliver results independently to each loop. Async TLS uses fewer temporary allocations and can transfer complete encrypted buffers directly to a pending send.
+
+Built with Go 1.27.3. Development checks ran on Linux amd64. Other hosts have not been tested for this revision.
+
 ## 0.30.0-alpha.20270102065701
 
 **Experimental. Full qualification is pending for the stable candidate.**

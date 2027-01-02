@@ -61,7 +61,7 @@
 @crypto/sha3	354a1c7ea48c1eb066cf4350	review
 @crypto/sha512	c47b7ffb91e5f9cb5ab25b09	review
 @crypto/subtle	48812bcb134d5a83d30d7a68	review
-@crypto/tls	17fa97687bb6dfe48e7009ce	review
+@crypto/tls	7cec92815ef95527f182a569	review
 @crypto/x509	a50ea3dec33fbf456e1482dd	review
 @crypto/x509/pkix	9883bba61f4b27c048b98ac8	review
 @database/sql	5cfd62ef1cd39f107c1a8aae	review

@@ -84,7 +84,9 @@ func (op *recordOp) handshake() {
 		return
 	}
 	if c.progress == nil {
-		arena := mem.NewArena(0, c.alloc)
+		// One active handshake makes many small allocations across
+		// flights. Release these chunks together when the result is checked.
+		arena := mem.NewArena(8<<10, c.alloc)
 		c.progress = new(handshakeProgress, arena.Allocator())
 		c.progress.arena = arena
 	}

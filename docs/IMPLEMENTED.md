@@ -9576,3 +9576,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Tests:** TestPoolSharedOwners, TestWorkerWake and 43 focused HTTP server and client cases. Added the private wake-pipe read to the outcome inventory under TakeLoop. Tried bounded lock spinning, forced epoll and a cancel token change. Discarded these variants after comparison.
 - **Checks:** All 15 quick checks passed without omissions. Native packages, focused GCC thread sanitizer, reqtrace and portchecks passed on Linux amd64. Other hosts untested.
 - **Proof:** TestPoolSharedOwners and TestWorkerWake. Five rotated runs of 64000 joins with 16 clients and four server CPUs gave 100329/s at 25.04 µs vs 93863/s at 27.57 µs for the earlier eight-worker build. Switches fell from 4.81 to 3.96. Rust reached 108230/s at 15.86 µs and Go 97954/s at 25.81 µs. Both upstream operations still run concurrently and use blocking client workers. Qualification remains on hold at the owner’s request.
+
+## 88.4 Reduce async TLS allocation and record staging costs
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-88.4-https
+- **Summary:** Transfer complete encrypted buffers to the pending send, retire immediate final writes in one loop turn and use 8 KiB chunks for active handshake arenas. Keep protocol and authentication behavior unchanged. Prepare 0.30.0-alpha.20270102073908.
+- **Main files:** std/crypto/tls, std/ASYNC.tsv, docs/QUESTIONS.md, compiler and validator version constants, README.md, docs/RELEASES.md.
+- **Tests:** The first buffer handoff assumed the standalone fragment encoder always had an async endpoint. Keep copying for borrowed buffers. TestAsyncHandshakeStorage verified three sessions and multi-record writes, reducing server backing allocations from 82 to 26 per test session with no leaks or double frees.
+- **Checks:** All 16 quick checks passed without omissions. Native TLS suite, 27 HTTP regressions, focused Clang address and undefined behavior sanitizers, GCC thread sanitizer, help, version, portcheck and reqtrace tests passed on Linux amd64. Other hosts untested.
+- **Proof:** TestAsyncHandshakeStorage, TestAsyncFragments, TestAsyncVerification and TestAsyncBlockedCertificate. The fresh TLS profile was dominated by key exchange and signing. Five rotated HTTPS trials with Clang -release -lto gave 588546/s for one header, 525149/s for ten and 14727/s for a new connection. Rust gave 573542, 495254 and 29372/s. Go gave 410500, 333044 and 22971/s. Fewer allocations did not close the fresh TLS gap. The final reruns reached 6193 children/s and 100143 HTTP joins/s against 6549 and 110244 for Rust, 5623 and 97407 for Go. Qualification remains on hold at the owner’s request.
