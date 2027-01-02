@@ -361,13 +361,8 @@ func (c *TCPConn) SetNoDelay(noDelay bool) cant {
 // vet:borrow fd
 // vet:result 1 own
 func newTCPConn(fd *netfd.FD, net string, keepAliveIdle time.Duration, keepAliveCfg KeepAliveConfig, a mem.Allocator) *TCPConn {
-	c := new(TCPConn, a)
-	c.conn.alloc = a
+	c := TakeTCPStream(fd, a)
 	c.conn.net = net
-	c.conn.connected = true
-	c.conn.fd.Take(fd)
-	c.laddr, c.raddr = tcpAddrs(&c.conn.fd)
-	c.conn.local, c.conn.remote = &c.laddr, &c.raddr
 	_ = c.SetNoDelay(true)
 	if !keepAliveCfg.Enable && keepAliveIdle >= 0 {
 		keepAliveCfg = KeepAliveConfig{
@@ -665,4 +660,18 @@ func (l *TCPListener) ReleaseListener() {
 // vet:result 1 own
 func (l *TCPListener) AcceptedSocket(fd *netfd.FD, a mem.Allocator) *TCPConn {
 	return newTCPConn(fd, l.listener.net, l.listener.lc.KeepAlive, l.listener.lc.KeepAliveConfig, a)
+}
+
+// TakeTCPStream moves an idle, connected descriptor from io/async to
+// a TCPConn without changing its socket options. Free the result once.
+//
+// vet:borrow fd
+// vet:result 1 own
+func TakeTCPStream(fd *netfd.FD, a mem.Allocator) *TCPConn {
+	c := new(TCPConn, a)
+	c.conn.alloc, c.conn.net, c.conn.connected = a, "tcp", true
+	c.conn.fd.Take(fd)
+	c.laddr, c.raddr = tcpAddrs(&c.conn.fd)
+	c.conn.local, c.conn.remote = &c.laddr, &c.raddr
+	return c
 }

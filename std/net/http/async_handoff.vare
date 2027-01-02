@@ -1,0 +1,208 @@
+package http
+
+import (
+	"bufio"
+	"crypto/tls"
+	"io/async"
+	"mem"
+	"net"
+	"runtime"
+	"sync/atomic"
+	"time"
+)
+
+const takeHandoff = 3
+
+// Tunnel holds an HTTP/1 stream between loop owners. Do not copy it.
+// Consume Buffered before reading the transport. Keep the server allocator
+// alive until Free and until the new owner has released the connection.
+type Tunnel struct {
+	// Buffered owns the bytes already read after the HTTP message.
+	Buffered []byte
+	// ReadDeadline and WriteDeadline are inherited absolute deadlines.
+	// Use them when setting cancellation deadlines on the destination loop.
+	ReadDeadline, WriteDeadline time.Time
+	conn                        net.Conn
+	memory                      mem.Allocator
+}
+
+// Takeover transfers an inline HTTP/1 connection before writing the
+// upgrade or CONNECT response. Return from the handler immediately.
+// Nil indicates a conflicting operation or an unavailable transport.
+// The caller owns a successful result and can pass it to another loop.
+//
+// vet:result 1 own
+func Takeover(writer ResponseWriter) *Tunnel {
+	a, ok := writer.(*asyncResponse)
+	if !ok || a.res.wroteHeader {
+		return nil
+	}
+	w := a.res.conn.rwc.(*asyncWire)
+	if !w.c.server.Async.Inline || !w.canTake() || w.output.Len() != 0 {
+		return nil
+	}
+	w.detach()
+	t := w.tunnel
+	w.tunnel = nil
+	return t
+}
+
+// Adopt gives the connection to l. Use the returned TLS adapter when
+// non-nil, otherwise use the TCP handle. The new owner must close the
+// transport and check the completion. Free the TLS adapter after Close.
+// Failure leaves the connection with t. Free t after consuming Buffered.
+func (t *Tunnel) Adopt(l *async.Loop) (async.Handle, *tls.AsyncConn) cant Taken {
+	if t.conn == nil {
+		fail Taken("http: tunnel already adopted")
+	}
+	if secure, ok := t.conn.(*tls.Conn); ok {
+		s := try tls.Adopt(l, secure)
+		t.conn = nil
+		return async.Handle{}, s
+	}
+	h := try l.Adopt(t.conn.(*net.TCPConn))
+	t.conn.Free()
+	t.conn = nil
+	return h, nil
+}
+
+// Free releases buffered bytes and any connection not yet adopted.
+func (t *Tunnel) Free() {
+	if t.conn != nil {
+		t.conn.Free()
+	}
+	free(t.Buffered, t.memory)
+	free(t, t.memory)
+}
+
+func (w *asyncWire) canTake() bool {
+	return w.working && !w.c.hijackedv && !w.c.werr && !w.c.res.aborted &&
+		w.event == nil && (w.stream == nil || w.stream.done)
+}
+
+// detach runs on the loop. The server lock orders forced close against
+// removal from activeConn. No hook or application code runs under it.
+func (w *asyncWire) detach() {
+	if w.watch != (async.ID{}) {
+		w.detaching = true
+		w.owner.loop.Cancel(w.watch)
+		return
+	}
+	c := w.c
+	s := c.server
+	s.mu.Lock()
+	if !s.shuttingDown() && !c.source.Token().Done() {
+		w.tunnel = w.moveStream()
+		if w.tunnel != nil {
+			s.untrack(c)
+			c.hijackedv = true
+		}
+	}
+	s.mu.Unlock()
+	if w.tunnel != nil {
+		delete(w.owner.live, w.h)
+		c.setState(StateHijacked)
+	} else if !c.server.Async.Inline && !c.source.Token().Done() && w.ahead == 0 {
+		w.watchPeer()
+	}
+	if atomic.LoadUint32(&w.handoff) == takeHandoff {
+		atomic.StoreUint32(&w.handoff, 0)
+		runtime.Wake(&w.handoff)
+	}
+}
+
+// moveStream copies each buffered range before giving up the loop buffer.
+func (w *asyncWire) moveStream() *Tunnel {
+	c := w.c
+	var ahead, buffered []byte
+	if w.ahead > 0 {
+		p, err := w.owner.loop.Buffer(w.h)
+		if err != nil {
+			return nil
+		}
+		ahead = p[:w.ahead]
+	}
+	if n := c.bufr.Buffered(); n > 0 {
+		buffered, _ = c.bufr.Peek(n)
+	}
+	tail := w.input.Bytes()[w.consumed:]
+	t := new(Tunnel, c.memory)
+	*t = Tunnel{memory: c.memory, ReadDeadline: w.readBy, WriteDeadline: w.writeBy}
+	t.Buffered = make([]byte, len(buffered)+len(w.part)+len(tail)+len(ahead), c.memory)
+	n := copy(t.Buffered, buffered)
+	n += copy(t.Buffered[n:], w.part)
+	n += copy(t.Buffered[n:], tail)
+	copy(t.Buffered[n:], ahead)
+	if w.secure != nil {
+		conn := w.secure.TryDetach()
+		if conn == nil {
+			t.Free()
+			return nil
+		}
+		t.conn, w.secure = conn, nil
+	} else {
+		conn := w.owner.loop.TryDetach(w.h)
+		if conn == nil {
+			t.Free()
+			return nil
+		}
+		t.conn = conn
+	}
+	_ = t.conn.SetReadDeadline(w.readBy)
+	_ = t.conn.SetWriteDeadline(w.writeBy)
+	return t
+}
+
+// Hijack drains committed output and waits for the owner to retire
+// read-ahead before returning the connected TCP or TLS stream.
+func (a *workerResponse) Hijack() (net.Conn, bufio.ReadWriter) cant Hijacked {
+	c := a.res.conn
+	w := c.rwc.(*asyncWire)
+	if !w.canTake() {
+		fail Hijacked("http: connection unavailable for takeover")
+	}
+	if a.res.wroteHeader {
+		try a.FlushError()
+	} else if w.output.Len() != 0 {
+		// An informational status may precede the final response.
+		try w.flushStage()
+	}
+	atomic.StoreUint32(&w.handoff, takeHandoff)
+	w.owner.post(w)
+	for atomic.LoadUint32(&w.handoff) != 0 {
+		runtime.Wait(&w.handoff, takeHandoff)
+	}
+	t := w.tunnel
+	if t == nil {
+		fail Hijacked("http: transfer failed")
+	}
+	w.tunnel = nil
+	conn := t.conn
+	t.conn = nil
+	defer t.Free()
+	c.bufr.Free()
+	input := new(tunnelInput, c.requestMemory)
+	*input = tunnelInput{data: t.Buffered, conn: conn}
+	c.bufr = bufio.NewReaderSize(input, max(4096, len(input.data)), c.memory)
+	if len(input.data) != 0 {
+		// The initial fill uses only the owned prefix, never the socket.
+		_, _ = c.bufr.Peek(len(input.data))
+	}
+	c.bufw.Reset(conn)
+	return conn, bufio.NewReadWriter(&c.bufr, &c.bufw)
+}
+
+type tunnelInput struct {
+	data []byte
+	conn net.Conn
+}
+
+// vet:borrow p
+func (r *tunnelInput) Read(p []byte) int cant {
+	if len(r.data) == 0 {
+		return try r.conn.Read(p)
+	}
+	n := copy(p, r.data)
+	r.data = nil
+	return n
+}

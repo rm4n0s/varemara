@@ -9264,3 +9264,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 17 quick checks passed without omissions. Focused native, C thread sanitizer, example comparison, reqtrace and portcheck passed. The first deadline regression exposed DeadlineExceeded instead of Timeout. Flush now preserves the HTTP timeout contract.
 - **Proof:** No separate transcript. Combined streaming proof in 79.3.
 - **Deviations and follow-ups:** Question 2562 records continuation ownership. Repeat external upload measurements at the 0.27 tip. Full qualification deferred through M87.
+
+## 79.3 Transfer upgraded connections
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-79.3-handoff
+- **Summary:** Workers wait for staged writes and read-ahead before Hijack. Inline handlers transfer an owned Tunnel with buffered input and deadlines to a destination loop. TryDetach retires readiness registrations, invalidates the slot and moves the negotiated TLS session with its records. Shutdown and transfer serialize on the server connection list.
+- **Main files:** std/net/http/async_handoff.vare, async dispatch and tests, std/io/async/{tcp,readiness}.vare and tests, std/crypto/tls/async.vare, std/net/tcpsock.vare, embed list, testdata/run/79.3-streams, library notes, guides, questions and ledger.
+- **Tests:** HTTP/1 upgrade on workers and inline CONNECT over TCP and TLS, first bytes in the header packet and later input, duplicate takeover and adoption, committed response, close before and after transfer, pending and unchecked reads, stale registration and slot reuse. No new ported cases.
+- **Checks:** All 20 quick checks passed without omissions. Native focused HTTP, async transport and TLS tests, GCC thread sanitizer handoff tests, portcheck and reqtrace passed. The fixture matched with native, GCC, Clang and GCC sanitizers.
+- **Proof:** [79.3-streams](implemented-proofs/79.3-streams.txt) received A before sending Z with a one-byte body window and 32-byte response stage. CONNECT retained the first bytes. Second takeover failed. Server connections, live blocks and double frees returned to zero.
+- **Deviations and follow-ups:** Question 2563 records adoption and ownership. Linux amd64 only. IOCP handle duplication and kqueue transfer still need host checks. M79 ships with M80. Full qualification deferred through M87.

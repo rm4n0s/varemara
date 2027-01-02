@@ -426,3 +426,43 @@ func (l *Loop) Adopt(c *net.TCPConn) Handle cant QueueFull, Closed {
 	s.rememberFD()
 	return s.h
 }
+
+// TryDetach removes an idle stream and returns its sole close owner.
+// Call on the loop after checking every completion that uses h. A stale,
+// busy or closing stream, or a system failure, returns nil without
+// transferring ownership. Buffer storage expires on success.
+//
+// vet:result 1 own
+func (l *Loop) TryDetach(h Handle) *net.TCPConn {
+	if !l.connections.Live(h.key) {
+		return nil
+	}
+	s := &l.sockets[h.key.Index()]
+	if s.listener || s.closing || s.connecting || s.read != (ID{}) || s.write != (ID{}) {
+		return nil
+	}
+	// A completed read can still own the socket buffer until Check.
+	for i := range l.ops {
+		if l.ops[i].result.Conn == h {
+			return nil
+		}
+	}
+	if l.changeInterest(s, 0) != 0 {
+		l.changed(s)
+		return nil
+	}
+	var fd netfd.FD
+	if s.bound {
+		// IOCP associations last for the lifetime of the handle.
+		// Create a fresh socket handle before retiring the bound one.
+		n, e := runtime.Dup(s.number)
+		if e != 0 {
+			return nil
+		}
+		fd.AdoptStream(n, s.fd.Family)
+	} else {
+		fd.Take(&s.fd)
+	}
+	l.release(s)
+	return net.TakeTCPStream(&fd, l.a)
+}

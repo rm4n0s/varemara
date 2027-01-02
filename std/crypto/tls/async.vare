@@ -327,3 +327,28 @@ func (op *recordOp) step() {
 		op.done = true
 	}
 }
+
+// TryDetach moves the negotiated connection and all buffered records
+// back to a Conn. Call only on the owning loop. A nil result leaves s
+// with its owner. Success consumes s, including the adapter allocation.
+//
+// vet:result 1 own
+func (s *AsyncConn) TryDetach() *Conn {
+	if !s.established || s.closed || s.broken || s.reader.s != nil || s.writer.s != nil {
+		return nil
+	}
+	tcp := s.loop.TryDetach(s.h)
+	if tcp == nil {
+		return nil
+	}
+	c := s.conn
+	c.conn = tcp
+	// An HTTP listener can release its handshake config after handoff.
+	cfg := new(Config, c.keep())
+	*cfg = *c.config
+	cfg.GetConfigForClient = nil
+	c.config = cfg
+	free(s.writer.out)
+	free(s, c.alloc)
+	return c
+}

@@ -1,0 +1,257 @@
+//vare:build !wasm32
+package http
+
+import (
+	"crypto/tls"
+	"io"
+	"io/async"
+	"net"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func handoffClient(t *testing.T, cs *clientServer, secure bool) net.Conn {
+	if !secure {
+		return cs.dial()
+	}
+	c, err := tls.Dial("tcp", cs.addr, &cs.clientTLS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+const upgradePacket = "GET / HTTP/1.1\r\nHost: local\r\nConnection: Upgrade\r\nUpgrade: echo\r\n\r\nhello"
+
+// covers: VR-3559
+func TestStreamHandoff(t *testing.T) {
+	for _, secure := range []bool{false, true} {
+		for _, late := range []bool{false, true} {
+			checkWorkerTakeover(t, secure, late)
+		}
+		checkLoopTakeover(t, secure)
+	}
+}
+
+func checkWorkerTakeover(t *testing.T, secure, late bool) {
+	var ready, proceed uint32
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		if late {
+			atomic.StoreUint32(&ready, 1)
+			waitUntil(t, "late tunnel bytes", func() bool { return atomic.LoadUint32(&proceed) == 1 })
+		}
+		w.Header().Set("Upgrade", "echo")
+		w.Header().Set("Connection", "Upgrade")
+		w.WriteHeader(101)
+		ctl := NewResponseController(w)
+		conn, buf, err := ctl.Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer conn.Free()
+		if _, _, err := w.(Hijacker).Hijack(); err == nil || !err.HasRoute(workerResponse.Hijack.Hijacked) {
+			t.Error("second takeover")
+		}
+		if _, err := io.WriteString(w, "wrong"); err == nil {
+			t.Error("writer still usable")
+		}
+		var first [5]byte
+		if _, err := io.ReadFull(buf.Reader, first[:]); err != nil || view(first[:]) != "hello" {
+			t.Errorf("missing tunnel bytes %q %v", first[:], err)
+			return
+		}
+		if _, err := io.WriteString(conn, "reply"); err != nil {
+			t.Error(err)
+		}
+	}))
+	cs.srv.Async = &AsyncConfig{}
+	cs.srv.ReadTimeout = 5 * time.Second
+	if secure {
+		cs.startTLS()
+	} else {
+		cs.start()
+	}
+	defer cs.Free()
+	c := handoffClient(t, cs, secure)
+	defer c.Free()
+	packet := upgradePacket
+	if late {
+		packet = packet[:len(packet)-5]
+	}
+	if _, err := io.WriteString(c, packet); err != nil {
+		t.Fatal(err)
+	}
+	if late {
+		waitUntil(t, "request reached worker", func() bool { return atomic.LoadUint32(&ready) == 1 })
+		if _, err := io.WriteString(c, "hello"); err != nil {
+			t.Fatal(err)
+		}
+		atomic.StoreUint32(&proceed, 1)
+	}
+	got := readAll(t, c)
+	if !strings.HasPrefix(got, "HTTP/1.1 101 ") || !strings.HasSuffix(got, "\r\n\r\nreply") {
+		t.Errorf("upgrade secure=%v late=%v: %q", secure, late, got)
+	}
+}
+
+func tunnelDone(t *testing.T, l *async.Loop, id async.ID) int {
+	var one [1]async.Completion
+	for {
+		n, err := l.Wait(one[:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n == 0 {
+			continue
+		}
+		if err := one[0].Check(); err != nil || one[0].ID != id {
+			t.Fatalf("unexpected completion %v", err)
+		}
+		return one[0].N
+	}
+}
+
+func checkLoopTakeover(t *testing.T, secure bool) {
+	var ready uint32
+	var tunnel *Tunnel
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		tunnel = Takeover(w)
+		if Takeover(w) != nil {
+			t.Error("two owners")
+		}
+		atomic.StoreUint32(&ready, 1)
+	}))
+	cs.srv.Async = &AsyncConfig{Inline: true}
+	cs.srv.WriteTimeout = 5 * time.Second
+	if secure {
+		cs.startTLS()
+	} else {
+		cs.start()
+	}
+	defer cs.Free()
+	c := handoffClient(t, cs, secure)
+	defer c.Free()
+	if _, err := io.WriteString(c, "CONNECT local:123 HTTP/1.1\r\nHost: local\r\n\r\nhello"); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "tunnel", func() bool { return atomic.LoadUint32(&ready) == 1 })
+	if tunnel == nil {
+		t.Fatal("no takeover")
+	}
+	defer tunnel.Free()
+	if tunnel.WriteDeadline.IsZero() {
+		t.Error("lost write deadline")
+	}
+	if err := cs.srv.Close(); err != nil {
+		t.Fatal(err)
+	}
+	l, err := async.New(async.Config{MaxConnections: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Free()
+	h, s, err := tunnel.Adopt(l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := tunnel.Adopt(l); err == nil || !err.HasRoute(Tunnel.Adopt.Taken) {
+		t.Error("second adoption")
+	}
+	var id async.ID
+	var first [6]byte
+	n := copy(first[:], tunnel.Buffered)
+	if _, err := io.WriteString(c, "!"); err != nil {
+		t.Fatal(err)
+	}
+	for n < len(first) {
+		if secure {
+			id, err = s.Read(first[n:])
+		} else {
+			id, err = l.Read(h, first[n:])
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		n += tunnelDone(t, l, id)
+	}
+	if view(first[:]) != "hello!" {
+		t.Errorf("first bytes %q", first[:])
+	}
+	reply := strings.Bytes("HTTP/1.1 200 OK\r\n\r\nreply")
+	defer free(reply)
+	if secure {
+		id, err = s.Write(reply)
+	} else {
+		id, err = l.Write(h, reply)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	tunnelDone(t, l, id)
+	if secure {
+		id, err = s.Close()
+	} else {
+		id, err = l.Close(h)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	tunnelDone(t, l, id)
+	if secure {
+		s.Free()
+	}
+	if got := readAll(t, c); got != view(reply) {
+		t.Errorf("tunnel reply %q", got)
+	}
+}
+
+func TestStreamHandoffConflict(t *testing.T) {
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		w.WriteHeader(200)
+		if Takeover(w) != nil {
+			t.Error("transferred committed response")
+		}
+		_, _ = io.WriteString(w, "retained")
+	}))
+	cs.srv.Async = &AsyncConfig{Inline: true}
+	cs.start()
+	defer cs.Free()
+	if got := cs.get("/"); got != "retained" {
+		t.Error("lost owner")
+	}
+}
+
+func TestStreamHandoffDuringClose(t *testing.T) {
+	var ready, proceed, finished uint32
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		atomic.StoreUint32(&ready, 1)
+		waitUntil(t, "close", func() bool { return atomic.LoadUint32(&proceed) == 1 })
+		if c, _, err := w.(Hijacker).Hijack(); err == nil {
+			c.Free()
+			t.Error("transferred a cancelled socket")
+		} else if !err.HasRoute(workerResponse.Hijack.Hijacked) {
+			t.Error(err)
+		}
+		atomic.StoreUint32(&finished, 1)
+	}))
+	cs.srv.Async = &AsyncConfig{}
+	cs.start()
+	defer cs.Free()
+	c := cs.dial()
+	defer c.Free()
+	if _, err := io.WriteString(c, upgradePacket); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "worker started", func() bool { return atomic.LoadUint32(&ready) == 1 })
+	if err := cs.srv.Close(); err != nil {
+		t.Error(err)
+	}
+	atomic.StoreUint32(&proceed, 1)
+	waitUntil(t, "worker returned", func() bool { return atomic.LoadUint32(&finished) == 1 })
+}

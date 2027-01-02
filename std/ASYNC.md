@@ -118,3 +118,11 @@ HTTP/1 workers can flush staged bytes, set deadlines and enable full duplex
 through ResponseController on TCP and TLS. Inline handlers transfer owned
 state with ContinueResponse. While waiting for the next event the loop watches
 the peer and a timer. Release signals whether the stream ended early.
+
+### Connection takeover (79.3)
+
+HTTP/1 workers can wait for Hijack. Inline handlers can transfer an idle
+connection with Takeover and Tunnel.Adopt. Pending reads retire before
+handoff. Buffered input precedes bytes on the new transport. Established
+TLS state follows the connection. The receiver takes responsibility for
+closing it once.

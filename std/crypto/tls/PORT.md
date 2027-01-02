@@ -298,3 +298,7 @@ inside callbacks are separate from that loan.
 ListenerTransport borrows the listener and config of NewListener. The
 server keeps the original listener alive and performs its own handshakes
 on accepted streams. A custom listener cannot be unwrapped this way.
+
+TryDetach consumes an established, idle AsyncConn only on success. The
+returned Conn retains the negotiated session and unread records. No new
+handshake runs. The caller owns the connection and frees it once.

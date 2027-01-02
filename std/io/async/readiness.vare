@@ -68,16 +68,8 @@ func (l *Loop) multiplex(ms int) int {
 	for l.changes != nil {
 		s := l.changes
 		if s.h != (Handle{}) && !s.closing {
-			next := l.interests(s)
-			for next != s.interest {
-				mask := next
-				if reactor.System == "kqueue" && (next^s.interest) == runtime.POLLIN|runtime.POLLOUT {
-					mask = s.interest ^ runtime.POLLIN
-				}
-				if e := l.set.Change(s.number, s.interest, mask, s.h.key); e != 0 {
-					return e
-				}
-				s.interest = mask
+			if e := l.changeInterest(s, l.interests(s)); e != 0 {
+				return e
 			}
 		}
 		l.changes = s.nextDirty
@@ -121,4 +113,18 @@ func (l *Loop) retry(s *socket) {
 	if s.write != (ID{}) {
 		l.attempt(s, &s.write)
 	}
+}
+
+func (l *Loop) changeInterest(s *socket, next int16) int {
+	for next != s.interest {
+		mask := next
+		if reactor.System == "kqueue" && (next^s.interest) == runtime.POLLIN|runtime.POLLOUT {
+			mask = s.interest ^ runtime.POLLIN
+		}
+		if e := l.set.Change(s.number, s.interest, mask, s.h.key); e != 0 {
+			return e
+		}
+		s.interest = mask
+	}
+	return 0
 }

@@ -1,0 +1,118 @@
+$ varemara build -o program testdata/run/79.3-streams
+
+== testdata/run/79.3-streams/main.vare
+// A worker echoes before EOF and upgrades the next connection.
+// covers: VR-3557 VR-3558 VR-3559
+package main
+
+import (
+	"fmt"
+	"io"
+	"mem"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"time"
+)
+
+func serve(w http.ResponseWriter, r *http.Request) {
+	if r.Method == "CONNECT" {
+		h := w.(http.Hijacker)
+		conn, buf, err := h.Hijack()
+		if err != nil {
+			panic(err.Message)
+		}
+		defer conn.Free()
+		if _, _, err := h.Hijack(); err == nil {
+			panic("second owner")
+		}
+		var first [5]byte
+		if _, err := io.ReadFull(buf.Reader, first[:]); err != nil {
+			panic(err.Message)
+		}
+		if _, err := conn.Write(first[:]); err != nil {
+			panic(err.Message)
+		}
+		return
+	}
+	ctl := http.NewResponseController(w)
+	if err := ctl.EnableFullDuplex(); err != nil {
+		panic(err.Message)
+	}
+	w.Header().Set("Content-Length", "2")
+	var part [1]byte
+	for range 2 {
+		if _, err := io.ReadFull(r.Body, part[:]); err != nil {
+			panic(err.Message)
+		}
+		if _, err := w.Write(part[:]); err != nil {
+			panic(err.Message)
+		}
+		if err := ctl.Flush(); err != nil {
+			panic(err.Message)
+		}
+	}
+}
+
+func exchange(a mem.Allocator) cant {
+	s := httptest.NewUnstartedServer(http.HandlerFunc(serve))
+	defer s.Free()
+	s.Config.Memory = a
+	s.Config.MaxConns = 2
+	cfg := http.AsyncConfig{BodyWindow: 1, MaxResponseBytes: 32, HandlerWorkers: 1}
+	s.Config.Async = &cfg
+	s.Start()
+	addr := s.Listener.Addr().String(context.temp)
+	c := try net.Dial("tcp", addr)
+	defer c.Free()
+	try c.SetDeadline(time.Now().Add(5 * time.Second))
+	_ = try io.WriteString(c, "POST / HTTP/1.1\r\nHost: local\r\nContent-Length: 2\r\nConnection: close\r\n\r\nA")
+	var buf [512]byte
+	for n := 0; ; {
+		if n == len(buf) {
+			panic("missing first response")
+		}
+		n += try c.Read(buf[n:])
+		if strings.HasSuffix(strings.FromBytes(buf[:n], context.temp), "\r\n\r\nA") {
+			break
+		}
+	}
+	_ = try io.WriteString(c, "Z")
+	_ = try io.ReadFull(c, buf[:1])
+	if buf[0] != 'Z' {
+		panic("missing second response")
+	}
+	fmt.Println("received A before sending Z, received Z, body window", cfg.BodyWindow, "stage", cfg.MaxResponseBytes)
+	peer := try net.Dial("tcp", addr)
+	defer peer.Free()
+	try peer.SetDeadline(time.Now().Add(5 * time.Second))
+	_ = try io.WriteString(peer, "CONNECT local:7 HTTP/1.1\r\nHost: local\r\n\r\nfirst")
+	_ = try io.ReadFull(peer, buf[:5])
+	if strings.FromBytes(buf[:5], context.temp) != "first" {
+		panic("lost first tunnel bytes")
+	}
+	s.Close()
+	for s.Config.AsyncStats().Connections != 0 {
+		time.Sleep(time.Millisecond)
+	}
+	fmt.Println("CONNECT first, second takeover rejected, server connections", s.Config.AsyncStats().Connections)
+}
+
+func main() {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	if !tr.Guard() {
+		panic("tracking lock")
+	}
+	if err := exchange(tr.Allocator()); err != nil {
+		panic(err.Message)
+	}
+	fmt.Println("server live blocks", tr.Live(), "double frees", tr.DoubleFrees())
+}
+
+$ ./program
+received A before sending Z, received Z, body window 1 stage 32
+CONNECT first, second takeover rejected, server connections 0
+server live blocks 0 double frees 0
+exit code 0

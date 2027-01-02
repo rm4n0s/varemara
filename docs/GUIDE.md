@@ -2162,6 +2162,13 @@ events. Each Next runs after the previous part flushes and its delay expires.
 Keep requests and writers within each call. Free owned state in Release. Use `Shutdown` to drain or `Close` to interrupt,
 then `Free` to join workers and release storage.
 
+For HTTP/1 upgrades and CONNECT, a worker calls ResponseController.Hijack.
+Process buffered bytes before leaving the handler. On an inline server,
+call http.Takeover before writing. When it succeeds, give the Tunnel to
+the new loop and return. Consume Tunnel.Buffered before transport reads.
+Tunnel.Adopt returns the TCP handle or the TLS adapter. Free the tunnel
+and close the adopted stream separately. See [handoff](../std/net/http/PORT.md#http1-takeover).
+
 The loop uses io_uring or epoll on Linux, epoll on Android, kqueue on Apple
 systems and IOCP on Windows. WASI lacks TCP support. See the [release notes](RELEASES.md)
 for systems tested and [the example](../examples/http) for both modes.

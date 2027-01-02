@@ -349,6 +349,8 @@ func (b *asyncOwner) run() cant {
 						w.beginTLS()
 					}
 				}
+			} else if atomic.LoadUint32(&w.handoff) == takeHandoff {
+				w.detach()
 			} else if atomic.LoadUint32(&w.handoff) == readHandoff {
 				w.pumpBody()
 			} else if atomic.LoadUint32(&w.handoff) != 0 {
@@ -388,6 +390,8 @@ func (b *asyncOwner) run() cant {
 // asyncWire presents exactly one framed message to conn.readRequest and
 // the response writer. Neither the parser nor the handler touches the socket.
 type asyncWire struct {
+	tunnel                        *Tunnel
+	detaching                     bool
 	event                         *eventResponse
 	flushed                       bool
 	stream                        *streamBody
@@ -528,7 +532,11 @@ func (w *asyncWire) finish() {
 		r.finish()
 	}
 	w.releaseBody()
-	c.setState(StateClosed)
+	if c.hijackedv {
+		w.Free()
+	} else {
+		c.setState(StateClosed)
+	}
 	c.free()
 	s.connDone()
 }
@@ -671,6 +679,10 @@ func (w *asyncWire) returned() {
 	w.request.Cancel()
 	w.request.Free()
 	w.request = nil
+	if w.c.hijackedv {
+		w.finish()
+		return
+	}
 	if w.flushed && w.output.Len() == 0 && !w.c.werr {
 		w.complete(async.WriteDone, 0, nil)
 		return
@@ -682,7 +694,10 @@ func (w *asyncWire) complete(kind async.Kind, n int, err error) {
 	if kind == async.ReadDone && w.watch != (async.ID{}) {
 		w.watch = async.ID{}
 		w.ahead = n
-		if w.returning {
+		if atomic.LoadUint32(&w.handoff) == takeHandoff && w.detaching {
+			w.detaching = false
+			w.detach()
+		} else if w.returning {
 			w.returned()
 		} else if err != nil {
 			// A client that sent FIN may still read our reply. Only
@@ -1046,7 +1061,7 @@ func (w *asyncWire) dispatch() {
 }
 
 // Only expose operations that can be honoured by the staged writer.
-// In particular, hijacking would hand out a socket still owned by the loop.
+// Workers can also wait for a flush or for the owner to detach a socket.
 type asyncResponse struct {
 	mark int64
 	res  *response
@@ -1097,6 +1112,9 @@ func (w *asyncWire) handle(beforeBody bool = false) grows Received {
 }
 
 func (w *asyncWire) endPart() {
+	if w.c.hijackedv {
+		return
+	}
 	if w.stageEvent() {
 		return
 	}

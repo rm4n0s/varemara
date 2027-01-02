@@ -53,7 +53,7 @@ func ContinueResponse(writer ResponseWriter, state Continuation, delay time.Dura
 	}
 	c := a.res.conn
 	w := c.rwc.(*asyncWire)
-	if state == nil || w.event != nil {
+	if state == nil || w.event != nil || c.hijackedv {
 		fail InvalidContinuation("http: missing or duplicate continuation")
 	}
 	w.event = new(eventResponse, c.requestMemory)

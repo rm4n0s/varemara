@@ -9621,3 +9621,9 @@ The port uses the active version's Unicode 17.0.0 data, including its defaults f
 **Chosen meanwhile** Workers can block in Flush. Inline handlers call ContinueResponse and return. A successful call transfers explicit state. The loop waits for write completion and a timer before calling Next. This bounds retained bytes per part and avoids one thread per idle stream. Release runs once on success, callback failure or cancellation.
 
 **If changed** Revisit per-part limits, request borrowing and the server-sent event example.
+
+## 2563. Who owns an upgraded HTTP/1 connection? (2027-01-02, step 79.3)
+
+**Chosen meanwhile** Workers can wait for Hijack to flush output and cancel read-ahead. Inline handlers call Takeover before writing. They pass one Tunnel with owned buffered bytes and absolute deadlines to another loop. Adopt transfers TCP or the existing TLS codec only on success. Server shutdown and transfer serialize on the connection list. This prevents a second owner from closing a socket while preserving the original handler lifetime for a worker's buffered reader.
+
+**If changed** Revisit the tunnel ownership tests, IOCP handle transfer and the rule that an active streaming body must reach EOF first.

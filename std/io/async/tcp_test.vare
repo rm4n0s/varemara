@@ -383,12 +383,32 @@ func TestAdopt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if l.TryDetach(h) != nil {
+		t.Fatal("detached a pending read")
+	}
 	if _, err := client.Write([]byte{7}); err != nil {
 		t.Fatal(err)
 	}
 	c := one(t, l, id)
+	if l.TryDetach(h) != nil {
+		t.Fatal("detached an unchecked completion")
+	}
 	if err := c.Check(); err != nil || b[0] != 7 {
 		t.Fatalf("read: %v %d", err, b[0])
+	}
+	tcp := l.TryDetach(h)
+	if tcp == nil || l.TryDetach(h) != nil || l.live != 0 {
+		t.Fatal("transfer did not invalidate handle")
+	}
+	defer tcp.Free()
+	if _, err := tcp.Write([]byte{9}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Read(b[:]); err != nil || b[0] != 9 {
+		t.Fatal("detached stream lost")
+	}
+	if _, err := l.Adopt(tcp); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -219,3 +219,6 @@ TCPListener.MoveListener, ReleaseListener and AcceptedSocket implement the
 handoff to io/async.AdoptListener. The listener remains the caller's memory.
 Close interrupts admission while the loop owns the descriptor. As with
 TCPConn.MoveSocket, set deadlines through cancellation on the new owner.
+
+TakeTCPStream wraps an idle connected descriptor returned by io/async
+without resetting its socket options. Applications use Loop.TryDetach.

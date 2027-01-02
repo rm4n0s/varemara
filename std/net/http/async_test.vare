@@ -106,8 +106,8 @@ func TestAsyncHTTP(t *testing.T) {
 		if _, ok := w.(Flusher); !ok {
 			t.Error("worker writer lacks flush")
 		}
-		if _, ok := w.(Hijacker); ok {
-			t.Error("loop writer offered hijacking")
+		if _, ok := w.(Hijacker); !ok {
+			t.Error("worker writer lacks hijacking")
 		}
 		_, _ = io.WriteString(w, "ok")
 	})

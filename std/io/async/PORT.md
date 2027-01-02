@@ -214,3 +214,10 @@ Failed adoption leaves the listener with its owner.
 A provider waiting exclusively for a child can call Loop.WaitFor from Advance.
 The owner skips the provider until the child finishes. Stop still has to
 interrupt outstanding work. Take and Check consume the result as usual.
+
+### Detaching a TCP stream
+
+TryDetach requires an idle connected stream with all completions checked.
+It removes active readiness filters before releasing the slot. For IOCP it
+uses runtime.Dup to obtain a new socket handle before closing the original.
+The returned TCPConn uses the loop allocator. Keep that allocator alive.
