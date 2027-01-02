@@ -1,0 +1,188 @@
+//vare:build !wasm32
+package http
+
+import (
+	"io"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// covers: VR-3558
+func TestStreamResponseController(t *testing.T) {
+	run(t, testResponseControllerFlush, streamMode, secureStreamMode)
+	run(t, testResponseControllerEnableFullDuplex, streamMode, secureStreamMode)
+	run(t, testResponseControllerSetPastWriteDeadline, streamMode, secureStreamMode)
+	run(t, testResponseControllerSetFutureWriteDeadline, streamMode, secureStreamMode)
+}
+
+func TestStreamControllerErrors(t *testing.T) {
+	c := conn{werr: true}
+	wire := asyncWire{c: &c}
+	if err := wire.flushStage(); err == nil || !err.HasRoute(asyncWire.flushStage.WriteFailed) {
+		t.Error("write failure was lost")
+	}
+	if err := ContinueResponse(nil, nil); err == nil || !err.HasRoute(ContinueResponse.NotSupported) {
+		t.Error("continued a foreign writer")
+	}
+}
+
+type eventCounter struct {
+	n, released, cancelled uint32
+}
+
+func (e *eventCounter) Next(w ResponseWriter, r *Request) (time.Duration, bool) cant {
+	n := atomic.AddUint32(&e.n, 1)
+	_ = try io.WriteString(w, "data: b\n\n")
+	return 0, n < 2
+}
+
+func (e *eventCounter) Release(cancelled bool) {
+	if cancelled {
+		atomic.AddUint32(&e.cancelled, 1)
+	}
+	atomic.AddUint32(&e.released, 1)
+}
+
+func TestStreamEvents(t *testing.T) {
+	for _, secure := range []bool{false, true} {
+		checkEvents(t, secure)
+	}
+}
+
+func checkEvents(t *testing.T, secure bool) {
+	e := eventCounter{}
+	state := &e
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: a\n\n")
+		if err := ContinueResponse(w, state); err != nil {
+			t.Error(err)
+		}
+		if err := ContinueResponse(w, state); err == nil || !err.HasRoute(ContinueResponse.InvalidContinuation) {
+			t.Error("duplicate continuation accepted")
+		}
+	}))
+	cs.srv.MaxConns = 1
+	cs.srv.Async = &AsyncConfig{Inline: true, MaxResponseBytes: 9}
+	if secure {
+		cs.startTLS()
+	} else {
+		cs.start()
+	}
+	defer cs.Free()
+	if got := cs.get("/events"); got != "data: a\n\ndata: b\n\ndata: b\n\n" {
+		t.Errorf("events: %q", got)
+	}
+	waitUntil(t, "final write", func() bool { return atomic.LoadUint32(&e.released) == 1 })
+	if atomic.LoadUint32(&e.cancelled) != 0 || atomic.LoadUint32(&e.n) != 2 {
+		t.Error("wrong continuation outcome")
+	}
+}
+
+func TestStreamIdleDisconnect(t *testing.T) {
+	checkIdleStream(t, false)
+	checkIdleStream(t, true)
+}
+
+func checkIdleStream(t *testing.T, shutdown bool) {
+	e := eventCounter{}
+	state := &e
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		if r.URL.Path != "/idle" {
+			_, _ = io.WriteString(w, "active")
+			return
+		}
+		_, _ = io.WriteString(w, "first")
+		if err := ContinueResponse(w, state, time.Hour); err != nil {
+			t.Error(err)
+		}
+	}))
+	cs.srv.Async = &AsyncConfig{Inline: true}
+	cs.start()
+	defer cs.Free()
+	c := asyncClient(t, cs.addr, "/idle")
+	defer c.Free()
+	var data [512]byte
+	for n := 0; !strings.Contains(view(data[:n]), "first"); {
+		if n == len(data) {
+			t.Fatalf("no first event: %q", data[:n])
+		}
+		k, err := c.Read(data[n:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		n += k
+	}
+	if cs.get("/") != "active" || cs.srv.AsyncStats().HandlerWorkers != 0 {
+		t.Error("idle event blocked the other request")
+	}
+	if shutdown {
+		if err := cs.srv.Close(); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		_ = c.Close()
+	}
+	waitUntil(t, "disconnect released continuation", func() bool { return atomic.LoadUint32(&e.released) == 1 })
+	if atomic.LoadUint32(&e.cancelled) != 1 || atomic.LoadUint32(&e.n) != 0 {
+		t.Error("continued after disconnect")
+	}
+}
+
+func TestStreamResponseDeadlines(t *testing.T) {
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		ctl := NewResponseController(w)
+		if r.Method == "POST" {
+			if err := ctl.SetReadDeadline(time.Now().Add(time.Millisecond)); err != nil {
+				t.Error(err)
+			}
+			var buf [1]byte
+			if _, err := r.Body.Read(buf[:]); err == nil || !err.HasRoute(streamBody.Read.Timeout) {
+				t.Error("missing body timeout")
+			}
+			_, _ = io.WriteString(w, "timed out")
+			return
+		}
+		if err := ctl.SetWriteDeadline(time.Unix(1, 0)); err != nil {
+			t.Error(err)
+		}
+		_, _ = io.WriteString(w, "late")
+		if err := ctl.Flush(); err == nil || !err.HasRoute(ResponseController.Flush->workerResponse.FlushError->asyncWire.flushStage.Timeout) {
+			t.Error("missing response timeout")
+		}
+	}))
+	cs.srv.Async = &AsyncConfig{BodyWindow: 16}
+	cs.start()
+	defer cs.Free()
+	if got := cs.raw("POST / HTTP/1.1\r\nHost: local\r\nContent-Length: 2\r\n\r\n"); !strings.HasSuffix(got, "timed out") {
+		t.Errorf("no timeout response: %q", got)
+	}
+	if got := cs.raw("GET / HTTP/1.1\r\nHost: local\r\nConnection: close\r\n\r\n"); got != "" {
+		t.Errorf("late output: %q", got)
+	}
+}
+
+// The second event exceeds the inline budget after the first flush.
+func TestStreamFailedContinuation(t *testing.T) {
+	e := eventCounter{}
+	state := &e
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		_, _ = io.WriteString(w, "first")
+		if err := ContinueResponse(w, state); err != nil {
+			t.Error(err)
+		}
+	}))
+	cs.srv.Async = &AsyncConfig{Inline: true, MaxResponseBytes: 5}
+	cs.start()
+	defer cs.Free()
+	got := cs.raw("GET / HTTP/1.1\r\nHost: local\r\n\r\n")
+	if strings.Count(got, "HTTP/1.1 ") != 1 || !strings.HasSuffix(got, "5\r\nfirst\r\n") {
+		t.Errorf("expected a single incomplete response, got %q", got)
+	}
+	waitUntil(t, "failed continuation", func() bool { return atomic.LoadUint32(&e.released) == 1 })
+	if atomic.LoadUint32(&e.cancelled) != 1 || atomic.LoadUint32(&e.n) != 1 {
+		t.Error("continuation failure lost")
+	}
+}

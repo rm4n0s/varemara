@@ -9615,3 +9615,9 @@ The port uses the active version's Unicode 17.0.0 data, including its defaults f
 **Chosen meanwhile** AsyncConfig.BodyWindow is zero by default. A positive window enables bounded delivery through Request.Body for workers. Inline servers opt into a nonblocking ConsumeBody callback on the server handler. Both paths use the existing chunk scanner and trailer parser. Returning early closes the connection after the response to avoid waiting on a sender. Pending reads have a separate cancellation source so closing a body can still leave a response writable.
 
 **If changed** Revisit the streaming tests and handler contract together.
+
+## 2562. How can an inline handler wait between events? (2027-01-02, step 79.2)
+
+**Chosen meanwhile** Workers can block in Flush. Inline handlers call ContinueResponse and return. A successful call transfers explicit state. The loop waits for write completion and a timer before calling Next. This bounds retained bytes per part and avoids one thread per idle stream. Release runs once on success, callback failure or cancellation.
+
+**If changed** Revisit per-part limits, request borrowing and the server-sent event example.

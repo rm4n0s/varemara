@@ -53,6 +53,9 @@ func main() {
 	if err := plain("async", &cfg); err != nil {
 		panic(err.Message)
 	}
+	if err := eventStream(); err != nil {
+		panic(err.Message)
+	}
 }
 
 func plain(name string, cfg *http.AsyncConfig) cant {

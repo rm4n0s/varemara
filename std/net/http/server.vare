@@ -2691,6 +2691,8 @@ func (f cantHandler) ServeHTTP(w ResponseWriter, r *Request) {
 	}
 	if a, ok := base.(*asyncResponse); ok {
 		base = a.res
+	} else if a, ok := base.(*workerResponse); ok {
+		base = a.res
 	}
 	var observed observedWriter
 	switch base.(type) {

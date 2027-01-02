@@ -337,7 +337,7 @@ MaxResponseBytes limits the wire bytes staged per worker response (default 64 Ki
 
 The loop scans complete header lines with bytes.IndexByte, frames one body at a time and retains any pipelined bytes until the last response write completes. The shared chunk parser checks length and overhead. Only payload bytes count toward MaxBodyBytes. With separate workers zero means no application limit, so set a positive limit for untrusted input. By default the server buffers the body before dispatch and sends 100 Continue for an expected body after validating the declared size. A truncated message closes without dispatch. Malformed chunks receive 400 and oversize bodies receive 413. ReadHeaderTimeout, ReadTimeout, IdleTimeout and WriteTimeout set absolute deadlines on loop operations.
 
-The handler gets Header, WriteHeader and Write. Flushing, hijacking, push, per-handler deadlines and full duplex are unavailable. The loop retains staged output until completion. Its buffers and each connection's request and response arenas use Server.Memory. Server.Free joins the threads and releases these resources.
+Worker handlers support Flusher and ResponseController flush, deadlines and full duplex. Use BodyWindow to exchange bytes while the upload is still in progress. Flush waits for the staged bytes to reach the transport. HTTP/1 push and hijack are unavailable. The loop retains staged output until completion. Its buffers and each connection's request and response arenas use Server.Memory. Server.Free joins the threads and releases these resources.
 
 ### Streaming uploads
 
@@ -369,7 +369,15 @@ Async handlers resume the accepted connection's serving route with the saved rec
 
 ### Inline handlers
 
-Set AsyncConfig.Inline for handlers that finish without waiting. Leave HandlerWorkers and MaxQueuedRequests at zero. No handler thread or work queue runs. Blocking on file or network I/O, a lock, a channel, a timer or another request delays all connections on that loop. Leave Inline false for blocking work. Both modes expose only the three required ResponseWriter methods.
+Set AsyncConfig.Inline for handlers that finish without waiting. Leave HandlerWorkers and MaxQueuedRequests at zero. No handler thread or work queue runs. Blocking on file or network I/O, a lock, a channel, a timer or another request delays all connections on that loop. Leave Inline false for blocking work. Inline writers expose only the three required ResponseWriter methods.
+
+ContinueResponse transfers explicit state from an inline HTTP/1 handler to
+the server. Return immediately on success. Each Next receives a fresh writer
+and a borrowed request. MaxResponseBytes applies to each callback. The loop
+waits for the write and then the requested delay before resuming. Release
+runs once on the loop, including on failure or cancellation. A failed
+registration leaves state with the caller. After a flush an error ends the
+connection without sending another status. See examples/http/events.vare.
 
 By default the loop buffers the whole request. A zero MaxBodyBytes selects 1 MiB. MaxResponseBytes limits the cumulative body accepted by Write and defaults to 64 KiB. An excessive write fails with ResponseTooLarge before it accepts any part of that call or commits a new status. A handler can still write a smaller reply. Framing and serialized headers have a separate allowance of 64 KiB plus 1/128 of the body limit. If framing exceeds the total allowance the connection ends without a successful Sent. The loop retains its copy of the output after temporary handler storage is cleared, until the terminal write completion.
 

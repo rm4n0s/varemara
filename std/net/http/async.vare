@@ -35,7 +35,7 @@ type AsyncConfig struct {
 	// beyond HandlerWorkers. Zero selects one per handler thread.
 	MaxQueuedRequests int
 	// MaxResponseBytes bounds staged wire bytes for workers and total
-	// body bytes for inline handlers. Zero selects 64 KiB. Workers wait
+	// body bytes per inline callback. Zero selects 64 KiB. Workers wait
 	// when full. An excessive inline Write fails with ResponseTooLarge
 	// before accepting any bytes from that call.
 	MaxResponseBytes int
@@ -108,6 +108,7 @@ type asyncOwner struct {
 	head, tail *asyncWire
 	stop       uint32
 	live       map[async.Handle]*asyncWire
+	delayed    map[async.ID]*asyncWire
 	assigned   uint32
 	limit      int
 }
@@ -163,7 +164,7 @@ func (s *Server) startAsync(secure bool = false) cant NoMemory {
 		o := &b.loops[i]
 		o.asyncServer = b
 		o.limit = (s.maxConns() + loops - 1) / loops
-		o.loop = try async.New(async.Config{MaxConnections: o.limit, MaxOperations: min(1<<20, 2*(o.limit+handlers))}, a)
+		o.loop = try async.New(async.Config{MaxConnections: o.limit, MaxOperations: min(1<<20, 4*o.limit+2*handlers)}, a)
 		o.main = try thread.Start(o.run, a)
 	}
 	for i := range b.handlers {
@@ -327,6 +328,8 @@ func (b *asyncOwner) run() cant {
 	context.allocator = b.server.memory()
 	b.live = make(map[async.Handle]*asyncWire)
 	defer free(b.live)
+	b.delayed = make(map[async.ID]*asyncWire)
+	defer free(b.delayed)
 	var batch [64]async.Completion
 	for atomic.LoadUint32(&b.stop) == 0 {
 		for w := b.take(); w != nil; {
@@ -359,6 +362,14 @@ func (b *asyncOwner) run() cant {
 		n := try b.loop.Wait(batch[:])
 		for i := 0; i < n; i++ {
 			item := &batch[i]
+			if item.Kind == async.TimerDone {
+				w := b.delayed[item.ID]
+				delete(b.delayed, item.ID)
+				err := item.Check()
+				w.resumeEvent(err)
+				free(err)
+				continue
+			}
 			w := b.live[item.Conn]
 			err := item.Check()
 			kind := item.Kind
@@ -377,6 +388,8 @@ func (b *asyncOwner) run() cant {
 // asyncWire presents exactly one framed message to conn.readRequest and
 // the response writer. Neither the parser nor the handler touches the socket.
 type asyncWire struct {
+	event                         *eventResponse
+	flushed                       bool
 	stream                        *streamBody
 	config                        *tls.Config
 	secure                        *tls.AsyncConn
@@ -468,7 +481,10 @@ func (w *asyncWire) Write(p []byte) int cant FramingTooLarge {
 
 // flushStage lends the staged bytes to the loop. A write completion,
 // including a failed one, returns ownership before the worker continues.
-func (w *asyncWire) flushStage() cant {
+func (w *asyncWire) flushStage() cant WriteFailed, Timeout {
+	if w.c.werr {
+		fail WriteFailed("http: previous response write failed")
+	}
 	atomic.StoreUint32(&w.handoff, 1)
 	w.owner.post(w)
 	for atomic.LoadUint32(&w.handoff) != 0 {
@@ -477,8 +493,16 @@ func (w *asyncWire) flushStage() cant {
 	if w.writeErr != nil {
 		err := w.writeErr
 		w.writeErr = nil
+		w.c.werr = true
+		w.c.source.Cancel()
+		if net.IsTimeout(err) {
+			n, _ := err.Int("written")
+			free(err)
+			fail Timeout("http: response write deadline passed", written: n)
+		}
 		fail err
 	}
+	w.flushed = true
 }
 
 func (w *asyncWire) acknowledge(err error) bool {
@@ -495,6 +519,7 @@ func (w *asyncWire) acknowledge(err error) bool {
 }
 
 func (w *asyncWire) finish() {
+	w.releaseEvent(true)
 	atomic.AddUint32(&w.owner.assigned, ^uint32(0))
 	c := w.c
 	s := c.server
@@ -542,7 +567,9 @@ func (w *asyncWire) submit(write bool) {
 	}
 	if err := w.transfer(write); err != nil {
 		w.clearTimer()
-		if !write && w.stream != nil {
+		if w.event != nil && w.event.more {
+			w.abandonEvent()
+		} else if !write && w.stream != nil {
 			w.bodyFailure(err)
 		} else if !w.acknowledge(err) {
 			w.close()
@@ -581,6 +608,14 @@ func (w *asyncWire) readSpace(window int = 0) []byte {
 	}
 	readSize := 4096
 	if window > 0 {
+		// Once the head is pinned the loop can fill a whole body
+		// window in one read, bounded even for very large uploads.
+		if w.stream != nil {
+			readSize = 64 << 10
+			if !w.stream.chunked {
+				readSize = int(min(int64(readSize), w.stream.remaining))
+			}
+		}
 		readSize = min(readSize, window)
 	}
 	w.input.Grow(readSize)
@@ -636,6 +671,10 @@ func (w *asyncWire) returned() {
 	w.request.Cancel()
 	w.request.Free()
 	w.request = nil
+	if w.flushed && w.output.Len() == 0 && !w.c.werr {
+		w.complete(async.WriteDone, 0, nil)
+		return
+	}
 	w.send()
 }
 
@@ -664,6 +703,16 @@ func (w *asyncWire) complete(kind async.Kind, n int, err error) {
 	}
 	if kind == async.ConnectDone {
 		w.negotiated(err)
+		return
+	}
+	if kind == async.WriteDone && w.event != nil && w.event.more {
+		if err != nil {
+			w.abandonEvent()
+		} else {
+			w.output.Reset()
+			w.flushed = true
+			w.waitEvent()
+		}
 		return
 	}
 	if kind == async.WriteDone && w.acknowledge(err) {
@@ -701,6 +750,8 @@ func (w *asyncWire) complete(kind async.Kind, n int, err error) {
 			w.sent()
 		}
 	}
+	w.releaseEvent(c.res.aborted || c.werr)
+	w.flushed = false
 	if w.final || !c.server.doKeepAlives() {
 		w.close()
 		return
@@ -975,6 +1026,11 @@ func (w *asyncWire) dispatch() {
 	if c.server.Async.Inline {
 		w.invoke()
 		freeAll(context.temp)
+		if w.event != nil && w.event.more {
+			w.watchPeer()
+			w.eventOutput()
+			return
+		}
 		w.returned()
 		return
 	}
@@ -992,7 +1048,8 @@ func (w *asyncWire) dispatch() {
 // Only expose operations that can be honoured by the staged writer.
 // In particular, hijacking would hand out a socket still owned by the loop.
 type asyncResponse struct {
-	res *response
+	mark int64
+	res  *response
 }
 
 func (a *asyncResponse) Header() *Header      { return a.res.Header() }
@@ -1003,7 +1060,7 @@ func (a *asyncResponse) Write(p []byte) int cant ResponseTooLarge {
 	c := a.res.conn
 	if c.server.Async.Inline {
 		limit := c.server.background.stage
-		if int64(len(p)) > int64(limit)-a.res.written {
+		if int64(len(p)) > int64(limit)-(a.res.written-a.mark) {
 			fail ResponseTooLarge("http: inline response exceeds limit", limit: limit)
 		}
 	}
@@ -1021,7 +1078,7 @@ func (w *asyncWire) handle(beforeBody bool = false) grows Received {
 	if beforeBody {
 		return
 	}
-	out := asyncResponse{res}
+	out := asyncResponse{res: res}
 	if b := w.stream; b != nil && b.rejected != nil {
 		res.closeAfterReply = true
 		if fn := c.server.ErrorHandler; fn != nil {
@@ -1030,8 +1087,20 @@ func (w *asyncWire) handle(beforeBody bool = false) grows Received {
 			Error(&out, StatusText(StatusInternalServerError), StatusInternalServerError)
 		}
 	} else {
-		serverHandler{c.server}.ServeHTTP(&out, r)
+		var writer ResponseWriter = &out
+		if !c.server.Async.Inline {
+			writer = &workerResponse{&out}
+		}
+		serverHandler{c.server}.ServeHTTP(writer, r)
 	}
+	w.endPart()
+}
+
+func (w *asyncWire) endPart() {
+	if w.stageEvent() {
+		return
+	}
+	res := &w.c.res
 	if w.stream != nil && !w.stream.done {
 		res.closeAfterReply = true
 	}

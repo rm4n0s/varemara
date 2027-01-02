@@ -9253,3 +9253,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 15 quick checks passed without omissions. Focused native and C thread sanitizer tests, reqtrace and portcheck passed. The first run identified missing outcome and read tag assertions. Streamed requests preserve the original Received route. A zero-value wire regression caught an unconditional configuration lookup during refill. The production caller now supplies the limit.
 - **Proof:** No separate transcript. Combined streaming proof in 79.3.
 - **Deviations and follow-ups:** Question 2561 records the opt-in API. Initial external 64 KiB upload trials showed room to reduce small reads on fixed-length bodies. Repeat with the response path and the final 0.27 candidate. Full qualification deferred through M87.
+
+## 79.2 Flush responses and support full duplex
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-79.2-stream-responses
+- **Summary:** Workers can flush, set deadlines and exchange response chunks during an upload. Inline handlers transfer explicit state for bounded events. A timer follows each completed flush. Closing the server or losing the peer releases idle state. Streaming reads can now fill up to 64 KiB within the configured window.
+- **Main files:** std/net/http/{async,async_response,async_response_test,async_test,server,testserver_test}.vare, embed list, examples/http, guides, package notes, inventory and ledger.
+- **Tests:** Existing controller tests extended to async TCP and TLS, plus bounded continuations, disconnect, forced shutdown, callback failure after commitment, duplicate registration, deadlines and writer capability checks. Reviewed the example output with three events.
+- **Checks:** All 17 quick checks passed without omissions. Focused native, C thread sanitizer, example comparison, reqtrace and portcheck passed. The first deadline regression exposed DeadlineExceeded instead of Timeout. Flush now preserves the HTTP timeout contract.
+- **Proof:** No separate transcript. Combined streaming proof in 79.3.
+- **Deviations and follow-ups:** Question 2562 records continuation ownership. Repeat external upload measurements at the 0.27 tip. Full qualification deferred through M87.

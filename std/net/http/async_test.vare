@@ -103,6 +103,9 @@ func TestAsyncHTTP(t *testing.T) {
 	defer mux.Free()
 	mux.HandleCant("/{id}", cantFailure)
 	mux.HandleFunc("/ok", func(w ResponseWriter, r *Request) {
+		if _, ok := w.(Flusher); !ok {
+			t.Error("worker writer lacks flush")
+		}
 		if _, ok := w.(Hijacker); ok {
 			t.Error("loop writer offered hijacking")
 		}

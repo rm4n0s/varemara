@@ -19,3 +19,9 @@ See [the guide](../../docs/GUIDE.md#asynchronous-http) for limits and shutdown.
 On Linux, `scripts/proof.sh 73.6-http examples/http -script=proof.sh` runs the
 comparison in [Measurements](../../docs/BENCHMARKS.md#http-servers-step-736).
 The Python driver controls the example's `measure` mode over standard input.
+
+[The event stream](events.vare) sends three server-sent events. The inline
+handler transfers an owned counter to ContinueResponse and returns. Each
+timer starts after the previous write finishes. Release frees the counter
+on completion or disconnect. A rejected registration leaves the handler
+responsible for freeing the counter.

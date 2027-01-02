@@ -25,16 +25,17 @@ import (
 // A clientServer is a Server on the loopback address, and a Client. A test may change
 // the Server before start.
 type clientServer struct {
-	t      *testing.T
-	srv    Server
-	l      net.Listener
-	addr   string
-	url    string // "http://127.0.0.1:port"
-	tr     Transport
-	c      Client
-	main   *thread.Thread
-	logged lockedBuffer // what the server logs
-	logger *log.Logger
+	streaming AsyncConfig
+	t         *testing.T
+	srv       Server
+	l         net.Listener
+	addr      string
+	url       string // "http://127.0.0.1:port"
+	tr        Transport
+	c         Client
+	main      *thread.Thread
+	logged    lockedBuffer // what the server logs
+	logger    *log.Logger
 
 	mode      testMode
 	protocols Protocols // of the server, in https1Mode
@@ -165,9 +166,11 @@ func (cs *clientServer) startTLS() {
 type testMode string
 
 const (
-	http1Mode  testMode = "http1"  // no TLS
-	https1Mode testMode = "https1" // TLS, and HTTP/1.1 only
-	http2Mode  testMode = "http2"  // TLS, and HTTP/2 from the client too
+	streamMode       testMode = "stream"
+	secureStreamMode testMode = "stream-tls"
+	http1Mode        testMode = "http1"  // no TLS
+	https1Mode       testMode = "https1" // TLS, and HTTP/1.1 only
+	http2Mode        testMode = "http2"  // TLS, and HTTP/2 from the client too
 )
 
 // run runs f for the modes: HTTP/1 and HTTP/2 when there are none, as Go's run does.
@@ -186,6 +189,9 @@ func prepareServerMode(t *testing.T, mode testMode, h Handler) *clientServer {
 	cs := prepareServer(t, h)
 	cs.mode = mode
 	switch mode {
+	case streamMode, secureStreamMode:
+		cs.streaming.BodyWindow = 16384
+		cs.srv.Async = &cs.streaming
 	case https1Mode:
 		cs.protocols.SetHTTP1(true)
 		cs.srv.Protocols = &cs.protocols
@@ -207,7 +213,7 @@ func isContentLength(err error) bool {
 
 // scheme returns the scheme of the URL of the server.
 func (cs *clientServer) scheme() string {
-	if cs.mode == http1Mode || cs.mode == "" {
+	if cs.mode == http1Mode || cs.mode == streamMode || cs.mode == "" {
 		return "http"
 	}
 	return "https"
@@ -215,7 +221,7 @@ func (cs *clientServer) scheme() string {
 
 // startMode starts the server in the way that its mode says.
 func (cs *clientServer) startMode() {
-	if cs.mode == http1Mode || cs.mode == "" {
+	if cs.mode == http1Mode || cs.mode == streamMode || cs.mode == "" {
 		cs.start()
 		return
 	}

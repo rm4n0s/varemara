@@ -1,0 +1,44 @@
+package main
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"time"
+)
+
+type events struct {
+	left int
+}
+
+func (e *events) Next(w http.ResponseWriter, r *http.Request) (time.Duration, bool) cant {
+	_ = try io.WriteString(w, "data: next\n\n")
+	e.left--
+	return time.Millisecond, e.left > 0
+}
+
+func (e *events) Release(cancelled bool) {
+	free(e, context.allocator)
+}
+
+func sendEvents(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/event-stream")
+	if _, err := io.WriteString(w, "data: ready\n\n"); err != nil {
+		return
+	}
+	e := new(events, context.allocator)
+	e.left = 2
+	if err := http.ContinueResponse(w, e, time.Millisecond); err != nil {
+		e.Release(true)
+	}
+}
+
+func eventStream() cant {
+	ts := httptest.NewUnstartedServer(http.HandlerFunc(sendEvents))
+	ts.Config.Async = &http.AsyncConfig{Inline: true}
+	ts.Start()
+	defer ts.Free()
+	status, body := try ask(ts.Client(), "GET", ts.URL, context.temp)
+	fmt.Printf("events %d\n%send of stream\n", status, body)
+}

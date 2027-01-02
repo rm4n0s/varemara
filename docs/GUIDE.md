@@ -2155,8 +2155,11 @@ when the staging buffer fills (`MaxResponseBytes`, default 64 KiB).
 Use `Inline: true` only for short handlers that never block. Leave both
 handler and queue counts zero. The default limits are 1 MiB of request body
 and 64 KiB of response body. An excessive write fails with `ResponseTooLarge`.
-Both async modes support the three basic writer methods. Keep requests and
-writers within the call. Use `Shutdown` to drain or `Close` to interrupt,
+On a worker, use ResponseController to set deadlines, enable full duplex
+and flush a reply while the upload continues. Set BodyWindow for early reads.
+On the loop, use [ContinueResponse](../examples/http/events.vare) to send
+events. Each Next runs after the previous part flushes and its delay expires.
+Keep requests and writers within each call. Free owned state in Release. Use `Shutdown` to drain or `Close` to interrupt,
 then `Free` to join workers and release storage.
 
 The loop uses io_uring or epoll on Linux, epoll on Android, kqueue on Apple

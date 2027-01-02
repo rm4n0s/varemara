@@ -1,0 +1,157 @@
+package http
+
+import (
+	"cancel"
+	"time"
+)
+
+// Only worker handlers can wait for a flush to complete.
+type workerResponse struct {
+	*asyncResponse
+}
+
+func (a *workerResponse) Flush() { _ = a.FlushError() }
+
+func (a *workerResponse) FlushError() cant {
+	try a.res.FlushError()
+	w := a.res.conn.rwc.(*asyncWire)
+	if w.output.Len() != 0 {
+		try w.flushStage()
+	}
+}
+
+func (a *workerResponse) EnableFullDuplex() { a.res.EnableFullDuplex() }
+
+func (a *workerResponse) SetReadDeadline(deadline time.Time) cant {
+	try a.res.SetReadDeadline(deadline)
+}
+
+func (a *workerResponse) SetWriteDeadline(deadline time.Time) cant {
+	try a.res.SetWriteDeadline(deadline)
+}
+
+// Continuation owns the state of an inline response across flushes.
+// Each callback runs on the loop. Never block or retain a writer, request,
+// temporary memory or borrowed input between calls.
+type Continuation interface {
+	// Next writes one bounded part. Return more to flush and resume
+	// after delay. Returning false ends the response.
+	Next(w ResponseWriter, r *Request) (delay time.Duration, more bool) cant
+	// Release runs exactly once after the final write or cancellation.
+	// cancelled reports a disconnect, deadline, shutdown or callback failure.
+	Release(cancelled bool)
+}
+
+// ContinueResponse transfers state to the inline HTTP/1 server on success.
+// Return from the handler after this call. The loop flushes what the
+// handler wrote and calls Next after the write and delay both finish.
+// A nonpositive delay resumes on the next timer turn.
+func ContinueResponse(writer ResponseWriter, state Continuation, delay time.Duration = 0) cant NotSupported, InvalidContinuation {
+	a, ok := writer.(*asyncResponse)
+	if !ok {
+		fail NotSupported("http: continuation requires an inline response")
+	}
+	c := a.res.conn
+	w := c.rwc.(*asyncWire)
+	if state == nil || w.event != nil {
+		fail InvalidContinuation("http: missing or duplicate continuation")
+	}
+	w.event = new(eventResponse, c.requestMemory)
+	*w.event = eventResponse{state: state, delay: delay, more: true}
+}
+
+type eventResponse struct {
+	state Continuation
+	delay time.Duration
+	more  bool
+}
+
+func (w *asyncWire) releaseEvent(cancelled bool) {
+	e := w.event
+	if e == nil {
+		return
+	}
+	w.event = nil
+	context.fate = w.fate
+	resume w.c.at {
+		context.allocator = w.c.memory
+		context.cancel = w.c.source.Token()
+		e.state.Release(cancelled)
+	}
+}
+
+// stageEvent runs while the inline handler still owns the buffers.
+func (w *asyncWire) stageEvent() bool {
+	e := w.event
+	if e == nil {
+		return false
+	}
+	res := &w.c.res
+	if e.more && !res.aborted && !w.c.werr {
+		if err := res.FlushError(); err == nil {
+			return true
+		}
+		res.aborted = true
+	}
+	e.more = false
+	return false
+}
+
+func (w *asyncWire) eventOutput() {
+	if w.output.Len() > 0 {
+		w.submit(true)
+	} else {
+		w.waitEvent()
+	}
+}
+
+func (w *asyncWire) abandonEvent() {
+	w.event.more = false
+	w.c.werr, w.final = true, true
+	w.returned()
+}
+
+func (w *asyncWire) waitEvent() {
+	context.cancel = w.request.Token()
+	context.fate = w.fate
+	if !w.writeBy.IsZero() {
+		w.timer = cancel.WithDeadline(w.writeBy, w.c.memory)
+		context.cancel = w.timer.Token()
+	}
+	id, err := w.owner.loop.After(w.event.delay)
+	if err != nil {
+		w.clearTimer()
+		w.abandonEvent()
+		return
+	}
+	w.owner.delayed[id] = w
+}
+
+func (w *asyncWire) resumeEvent(err error) {
+	w.clearTimer()
+	if err != nil || w.request.Token().Done() {
+		w.abandonEvent()
+		return
+	}
+	c, e := w.c, w.event
+	context.fate = w.fate
+	resume c.at {
+		context.cancel = w.request.Token()
+		context.allocator = c.memory
+		w.working = true
+		out := asyncResponse{res: &c.res, mark: c.res.written}
+		var failed error
+		e.delay, e.more, failed = e.state.Next(&out, c.res.req)
+		if failed != nil {
+			c.res.aborted = true
+			free(failed)
+		}
+		w.endPart()
+		w.working = false
+	}
+	if e.more {
+		w.eventOutput()
+	} else {
+		w.returned()
+	}
+}

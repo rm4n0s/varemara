@@ -111,3 +111,10 @@ MaxConns includes handshakes across all listeners.
 Set AsyncConfig.BodyWindow to a positive byte count to start a worker
 before the last request byte arrives. Inline handlers implement
 AsyncBodyHandler to receive borrowed windows. See the [upload contract](net/http/PORT.md#streaming-uploads).
+
+### Response streaming (79.2)
+
+HTTP/1 workers can flush staged bytes, set deadlines and enable full duplex
+through ResponseController on TCP and TLS. Inline handlers transfer owned
+state with ContinueResponse. While waiting for the next event the loop watches
+the peer and a timer. Release signals whether the stream ended early.

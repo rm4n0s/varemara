@@ -14,3 +14,11 @@ GET /stock
   200 apple 0, pear 0
 default 200 ok, 200 0 left, 200 echoed
 async 200 ok, 200 0 left, 200 echoed
+events 200
+data: ready
+
+data: next
+
+data: next
+
+end of stream
