@@ -2,13 +2,65 @@ package http2
 
 import (
 	"crypto/tls"
+	"destiny"
 	"net"
+	"bufio"
+	"mem"
+	"strings"
 	"time"
 )
 
 // Waker schedules another turn on the connection owner.
 type Waker interface {
 	Wake()
+	Schedule(job *StreamJob) bool
+}
+
+// LoopConfig supplies the admission and byte limits of the HTTP listener.
+type LoopConfig struct {
+	Inline     bool
+	BodyWindow int
+	BodyLimit  int64
+	Stage      int
+}
+
+// StreamJob owns the submission route until a handler worker resumes it.
+type StreamJob struct {
+	sc   *serverConn
+	st   *stream
+	kind handlerKind
+	msg  string
+	at   place
+	fate *destiny.Tree
+}
+
+// Run executes one admitted callback. Publishing the completion releases
+// the worker's last reference to the stream and its connection.
+func (j *StreamJob) Run() {
+	job := *j
+	context.allocator = job.sc.alloc
+	context.fate = job.fate
+	free(j)
+	defer free(job.at)
+	if job.st.cancelSrc.Token().Done() {
+		if job.st.reqBody != nil {
+			job.st.reqBody.Close()
+		}
+		_ = job.sc.q.push(serveMsg{kind: msgHandlerDone, st: job.st})
+		return
+	}
+	resume job.at {
+		job.sc.runHandler(job.st, job.kind, job.msg)
+	}
+}
+
+type bodyConsumer interface {
+	Consume(*ServerRequest, []byte) cant
+}
+
+func (st *stream) consume(data []byte) cant {
+	context.cancel = st.cancelSrc.Token()
+	try st.sc.handler.(bodyConsumer).Consume(&st.rws.req, data)
 }
 
 // AsyncConn drives the regular server state machine without reader and
@@ -18,17 +70,47 @@ type AsyncConn struct {
 	sc   *serverConn
 	wake Waker
 	conf Config
+	cfg  LoopConfig
 
+	// Only the owner accesses this cache. Clear the request arena
+	// and detach the writer before releasing any stream references.
+	scratch [8]streamScratch
+	idle    int
+	second  int64
+	date    string
+
+	batch                    [15]FrameWriteRequest
+	count                    int
 	pending                  FrameWriteRequest
 	preface, failed, discard bool
 	frames                   blockScan
 }
 
+type streamScratch struct {
+	memory *mem.Arena
+	writer bufio.Writer
+}
+
+func (l *AsyncConn) responseDate(a mem.Allocator) string {
+	now := time.Now()
+	if sec := now.Unix(); l.date == "" || l.second != sec {
+		strings.Free(l.date, l.sc.alloc)
+		l.date = now.UTC().Format(TimeFormat, l.sc.alloc)
+		l.second = sec
+	}
+	// A stream can remain blocked across a second boundary.
+	return strings.Clone(l.date, a)
+}
+
 // StartAsync prepares the connection and stages the server preface.
 // The caller retains the handler, transport and waker until Free.
-func (s *Server) StartAsync(c net.Conn, opts *ServeConnOpts, state *tls.ConnectionState, wake Waker) *AsyncConn {
+func (s *Server) StartAsync(c net.Conn, opts *ServeConnOpts, state *tls.ConnectionState, wake Waker, cfg LoopConfig) *AsyncConn {
 	l := new(AsyncConn)
 	l.wake = wake
+	if cfg.Inline && cfg.BodyLimit == 0 {
+		cfg.BodyLimit = 1 << 20
+	}
+	l.cfg = cfg
 	sc, conf, ok := s.prepareConn(c, opts, nil, l, state)
 	l.conf = conf
 	if ok {
@@ -43,6 +125,16 @@ func (s *Server) StartAsync(c net.Conn, opts *ServeConnOpts, state *tls.Connecti
 // completion, including an encoder reference to a stream being reset.
 func (l *AsyncConn) stage(wr FrameWriteRequest) {
 	sc := l.sc
+	// Nonterminal headers have no waiting writer in inline mode. Copy
+	// them into the ordered output before selecting DATA or a flush.
+	if hdr, ok := wr.write.(*writeResHeaders); ok && l.cfg.Inline && !hdr.endStream {
+		err := wr.write.writeFrame(sc)
+		if err != nil {
+			l.failed = true
+		}
+		sc.wroteFrame(wr, err)
+		return
+	}
 	sc.writingFrameAsync = true
 	sc.needsFrameFlush = false
 	l.pending = wr
@@ -56,6 +148,36 @@ func (l *AsyncConn) stage(wr FrameWriteRequest) {
 	}
 }
 
+// Batch appends ready responses to the same transport write without
+// waiting for more requests. Only complete inline responses can precede
+// the last frame. Pin each stream until the transport acknowledges it.
+func (l *AsyncConn) Batch() bool {
+	if !l.cfg.Inline {
+		return !l.failed
+	}
+	sc := l.sc
+	for !l.failed && l.count < len(l.batch) && l.pending.stream != nil && writeEndsStream(l.pending.write) && l.pending.DataSize() <= 1024 {
+		prev := l.pending
+		prev.stream.pinned++
+		l.pending = FrameWriteRequest{}
+		sc.writingFrame = false
+		sc.writingFrameAsync = false
+		sc.writingStream = nil
+		sc.scheduleFrameWrite()
+		if !sc.writingFrame {
+			sc.writingFrame = true
+			sc.writingFrameAsync = true
+			sc.writingStream = prev.stream
+			l.pending = prev
+			prev.stream.pinned--
+			break
+		}
+		l.batch[l.count] = prev
+		l.count++
+	}
+	return !l.failed
+}
+
 // Written releases the staged frame and may immediately stage another one.
 func (l *AsyncConn) Written(err error) {
 	sc := l.sc
@@ -65,6 +187,20 @@ func (l *AsyncConn) Written(err error) {
 	}
 	wr := l.pending
 	l.pending = FrameWriteRequest{}
+	if l.count != 0 {
+		sc.inFrameScheduleLoop = true
+		for i := 0; i < l.count; i++ {
+			prev := l.batch[i]
+			l.batch[i] = FrameWriteRequest{}
+			prev.stream.pinned--
+			sc.wroteFrame(prev, nil)
+			sc.writingFrame = true
+			sc.writingFrameAsync = true
+		}
+		sc.writingStream = wr.stream
+		sc.inFrameScheduleLoop = false
+		l.count = 0
+	}
 	if !sc.serve(l.conf, &serveMsg{kind: msgWroteFrame, wr: wr}) {
 		l.failed = true
 	}
@@ -149,7 +285,11 @@ func (l *AsyncConn) Input(p []byte) int {
 
 // Poll handles queued events without waiting for a stream or timer.
 func (l *AsyncConn) Poll() bool {
-	for !l.failed {
+	for budget := 64; !l.failed; budget-- {
+		if budget == 0 {
+			l.wake.Wake()
+			break
+		}
 		m, ok := l.sc.q.poll()
 		if !ok {
 			break
@@ -199,7 +339,15 @@ func (l *AsyncConn) Free() {
 	sc := l.sc
 	a := sc.alloc
 	sc.srv.unregisterConn(sc)
+	for i := 0; i < l.count; i++ {
+		l.batch[i].release(a)
+	}
 	l.pending.release(a)
 	sc.free()
+	for i := 0; i < l.idle; i++ {
+		l.scratch[i].memory.Destroy()
+		l.scratch[i].writer.Free()
+	}
+	strings.Free(l.date, a)
 	free(l, a)
 }

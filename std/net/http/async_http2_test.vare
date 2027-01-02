@@ -5,6 +5,7 @@ import (
 	"io"
 	"net"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -132,6 +133,287 @@ func TestLoopHTTP2Errors(t *testing.T) {
 				}
 				break
 			}
+		}
+	}
+}
+
+const loopGET = "\x82\x86\x84\x01\x05local"
+
+func loopOpen(t *testing.T, cs *clientServer, cfg *AsyncConfig) net.Conn {
+	cs.srv.Async = cfg
+	cs.protocols.SetUnencryptedHTTP2(true)
+	cs.srv.Protocols = &cs.protocols
+	cs.start()
+	return clearPeer(t, cs)
+}
+
+func loopSend(t *testing.T, c net.Conn, wire string) {
+	if _, err := io.WriteString(c, wire); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// covers: VR-3561
+func TestLoopHTTP2Credit(t *testing.T) {
+	for _, inline := range []bool{false, true} {
+		cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+			_, _ = io.WriteString(w, "abc")
+			if f, ok := w.(Flusher); ok {
+				f.Flush()
+			}
+			_, _ = io.WriteString(w, "def")
+		}))
+		defer cs.Free()
+		cfg := AsyncConfig{Inline: inline, MaxResponseBytes: 6}
+		if !inline {
+			cfg.HandlerWorkers = 2
+		}
+		c := loopOpen(t, cs, &cfg)
+		defer c.Free()
+		loopSend(t, c, strings.Concat(context.temp, h2Preface, frame(4, 0, 0, "\x00\x04\x00\x00\x00\x00"),
+			frame(1, 5, 1, loopGET), frame(1, 5, 3, loopGET), frame(8, 0, 3, "\x00\x00\x00\x06"), frame(6, 0, 0, "12345678")))
+		var ping, done bool
+		var body string
+		for !done || !ping {
+			typ, flags, id, p := loopPeerFrame(t, c)
+			switch typ {
+			case 0:
+				if id != 3 {
+					t.Fatal("data without credit")
+				}
+				body = strings.Concat(context.temp, body, p)
+				done = flags == 1
+			case 6:
+				ping = flags == 1 && p == "12345678"
+			case 3, 7:
+				t.Fatalf("unexpected error %d %q", id, p)
+			}
+		}
+		if body != "abcdef" {
+			t.Fatalf("sibling data %q", body)
+		}
+		loopSend(t, c, frame(4, 0, 0, "\x00\x04\x00\x00\x00\x06"))
+		body = ""
+		for {
+			typ, flags, id, p := loopPeerFrame(t, c)
+			if typ == 0 {
+				if id != 1 {
+					t.Fatal("unexpected data")
+				}
+				body = strings.Concat(context.temp, body, p)
+				if flags == 1 {
+					break
+				}
+			}
+		}
+		if body != "abcdef" {
+			t.Fatalf("resumed data %q", body)
+		}
+	}
+}
+
+func TestLoopHTTP2ConnectionWindow(t *testing.T) {
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		data := make([]byte, 65536, context.temp)
+		data[65535] = 'x'
+		if _, err := w.Write(data); err != nil {
+			t.Error(err)
+		}
+		if _, err := w.Write(data[:1]); err == nil || !err.HasRoute(inlineHTTP2Writer.Write.ResponseTooLarge) {
+			t.Error("missing inline bound")
+		}
+	}))
+	defer cs.Free()
+	c := loopOpen(t, cs, &AsyncConfig{Inline: true})
+	defer c.Free()
+	loopSend(t, c, strings.Concat(context.temp, h2Preface, frame(4, 0, 0, "\x00\x04\x00\x01\x00\x00"), frame(1, 5, 1, loopGET)))
+	for n := 0; n < 65535; {
+		typ, flags, _, p := loopPeerFrame(t, c)
+		if typ == 0 {
+			n += len(p)
+			if n > 65535 || flags != 0 {
+				t.Fatal("exceeded connection credit")
+			}
+		}
+	}
+	loopSend(t, c, frame(6, 0, 0, "12345678"))
+	typ, flags, _, p := loopPeerFrame(t, c)
+	if typ != 6 || flags != 1 || p != "12345678" {
+		t.Fatal("control blocked by DATA")
+	}
+	loopSend(t, c, frame(8, 0, 0, "\x00\x00\x00\x01"))
+	typ, flags, _, p = loopPeerFrame(t, c)
+	if typ == 0 && flags == 0 && p == "x" {
+		typ, flags, _, p = loopPeerFrame(t, c)
+		if typ != 0 || flags != 1 || p != "" {
+			t.Fatal("missing END_STREAM")
+		}
+	} else if typ != 0 || flags != 1 || p != "x" {
+		t.Fatal("incorrect final byte")
+	}
+}
+
+func TestLoopHTTP2Admission(t *testing.T) {
+	var started uint32
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		atomic.AddUint32(&started, 1)
+		if !context.cancel.Wait(6 * time.Second) {
+			t.Error("missing cancellation")
+		}
+	}))
+	defer cs.Free()
+	c := loopOpen(t, cs, &AsyncConfig{HandlerWorkers: 1, MaxQueuedRequests: 1})
+	defer c.Free()
+	loopSend(t, c, strings.Concat(context.temp, h2Preface, frame(4, 0, 0, ""), frame(1, 5, 1, loopGET)))
+	waitUntil(t, "first handler", func() bool { return atomic.LoadUint32(&started) == 1 })
+	loopSend(t, c, strings.Concat(context.temp, frame(1, 5, 3, loopGET), frame(1, 5, 5, loopGET)))
+	for {
+		typ, _, id, p := loopPeerFrame(t, c)
+		if typ == 3 {
+			stats := cs.srv.AsyncStats()
+			if id != 5 || p != "\x00\x00\x00\x07" || stats.Queued != 1 || atomic.LoadUint32(&started) != 1 {
+				t.Error("expected REFUSED_STREAM at capacity")
+			}
+			break
+		}
+	}
+}
+
+func TestLoopHTTP2Upload(t *testing.T) {
+	for _, inline := range []bool{false, true} {
+		h := testConsumer{t: t}
+		cs := prepareServer(t, &h)
+		defer cs.Free()
+		c := loopOpen(t, cs, &AsyncConfig{Inline: inline, BodyWindow: 2, MaxBodyBytes: 4})
+		defer c.Free()
+		loopSend(t, c, strings.Concat(context.temp, h2Preface, frame(4, 0, 0, "")))
+		for {
+			typ, _, _, _ := loopPeerFrame(t, c)
+			if typ == 4 {
+				break
+			}
+		}
+		post := "\x83\x86\x84\x01\x05local\x0f\x0d\x014"
+		loopSend(t, c, strings.Concat(context.temp, frame(4, 1, 0, ""), frame(1, 4, 1, post), frame(0, 0, 1, "ab")))
+		for {
+			typ, _, id, p := loopPeerFrame(t, c)
+			if typ == 8 && id == 1 {
+				if p != "\x00\x00\x00\x02" {
+					t.Fatal("incorrect body credit")
+				}
+				break
+			}
+			if typ == 3 || typ == 7 {
+				t.Fatalf("upload rejected %q", p)
+			}
+		}
+		loopSend(t, c, frame(0, 1, 1, "cd"))
+		for {
+			typ, _, id, p := loopPeerFrame(t, c)
+			if typ == 0 {
+				if id != 1 || p != "done" {
+					t.Fatal("incorrect upload")
+				}
+				break
+			}
+		}
+		loopSend(t, c, frame(1, 4, 3, "\x83\x86\x84\x01\x05local\x0f\x0d\x015"))
+		for {
+			typ, _, id, p := loopPeerFrame(t, c)
+			if typ == 3 {
+				if id != 3 || p != "\x00\x00\x00\x08" {
+					t.Fatal("incorrect body limit")
+				}
+				break
+			}
+		}
+	}
+}
+
+// covers: VR-3561
+func TestLoopHTTP2Batch(t *testing.T) {
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		_, _ = io.WriteString(w, "ok")
+	}))
+	defer cs.Free()
+	c := loopOpen(t, cs, &AsyncConfig{Inline: true})
+	defer c.Free()
+	loopSend(t, c, strings.Concat(context.temp, h2Preface, frame(4, 0, 0, "")))
+	for round := 0; round < 3; round++ {
+		var wire string
+		for i := 0; i < 32; i++ {
+			wire = strings.Concat(context.temp, wire, frame(1, 5, uint32(round*64+2*i+1), loopGET))
+		}
+		loopSend(t, c, wire)
+		var headers, seen [32]bool
+		for received := 0; received < 32; {
+			typ, flags, id, p := loopPeerFrame(t, c)
+			if typ == 3 || typ == 7 {
+				t.Fatalf("stream error %d %q", id, p)
+			}
+			if typ != 1 && typ != 0 {
+				continue
+			}
+			i := int(id)/2 - round*32
+			if id%2 == 0 || i < 0 || i >= 32 || seen[i] {
+				t.Fatalf("stale or duplicate stream %d", id)
+			}
+			if typ == 1 {
+				if headers[i] {
+					t.Fatal("duplicate response header")
+				}
+				headers[i] = true
+			} else {
+				if !headers[i] || p != "ok" || flags != 1 {
+					t.Fatal("bad response ordering")
+				}
+				received++
+				seen[i] = true
+			}
+		}
+	}
+}
+
+// covers: VR-3561
+func TestLoopHTTP2SlowConsumer(t *testing.T) {
+	var release uint32
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		if r.Method == "POST" {
+			for atomic.LoadUint32(&release) == 0 {
+				if context.cancel.Wait(time.Millisecond) {
+					return
+				}
+			}
+			var buf [2]byte
+			if _, err := io.ReadFull(r.Body, buf[:]); err != nil || view(buf[:]) != "ab" {
+				t.Error("wrong body")
+			}
+		}
+		_, _ = io.WriteString(w, "ok")
+	}))
+	defer cs.Free()
+	c := loopOpen(t, cs, &AsyncConfig{HandlerWorkers: 2, BodyWindow: 2})
+	defer c.Free()
+	loopSend(t, c, strings.Concat(context.temp, h2Preface, frame(4, 0, 0, ""), frame(1, 4, 1, "\x83\x86\x84\x01\x05local"),
+		frame(0, 0, 1, "ab"), frame(1, 5, 3, loopGET), frame(6, 0, 0, "abcdefgh")))
+	var ping, done bool
+	for !ping || !done {
+		typ, flags, id, p := loopPeerFrame(t, c)
+		if typ == 8 && id == 1 {
+			t.Fatal("returned unread stream credit")
+		}
+		if typ == 6 && flags == 1 && p == "abcdefgh" {
+			ping = true
+		}
+		if typ == 0 && id == 3 && p == "ok" {
+			done = true
+		}
+	}
+	atomic.StoreUint32(&release, 1)
+	for {
+		typ, _, id, p := loopPeerFrame(t, c)
+		if typ == 0 && id == 1 && p == "ok" {
+			break
 		}
 	}
 }

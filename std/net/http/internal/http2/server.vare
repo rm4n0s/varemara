@@ -348,6 +348,9 @@ func (s *Server) prepareConn(c net.Conn, opts *ServeConnOpts, newf func(*serverC
 		handler = &noHandler
 	}
 	conf := configFromServer(hs)
+	if loop != nil && loop.cfg.BodyWindow > 0 {
+		conf.MaxReceiveBufferPerStream = min(conf.MaxReceiveBufferPerStream, loop.cfg.BodyWindow)
+	}
 	sc := new(serverConn, a)
 	sc.alloc = a
 	sc.srv = s
@@ -385,6 +388,9 @@ func (s *Server) prepareConn(c net.Conn, opts *ServeConnOpts, newf func(*serverC
 		sc.writeSched = newRoundRobinWriteScheduler(a)
 	default:
 		sc.writeSched = newPriorityWriteSchedulerRFC9218(a)
+		if loop != nil {
+			sc.writeSched.(*priorityWriteSchedulerRFC9218).rotate = true
+		}
 	}
 
 	// These start at the RFC-specified defaults. If there is a higher
@@ -615,6 +621,7 @@ type stream struct {
 	cw        closeWaiter    // closed wait stream transitions to closed state
 	cancelSrc *cancel.Source // Go's ctx and cancelCtx: the token of the handler's context.cancel
 	arena     *mem.Arena     // the memory of the request and of what the handler hands to the serve loop
+	cached    bufio.Writer
 	rws       *responseWriterState
 	rw        *responseWriter
 	handler   *thread.Thread // nil until the handler runs
@@ -638,6 +645,7 @@ type stream struct {
 	reqTrailer Header // handler's Request.Trailer (memory of the arena)
 
 	// What the serve loop knows of the life of the stream.
+	inlineWaiting   bool
 	handlerStarted  bool
 	handlerQueued   bool // waits in unstartedHandlers
 	pinned          int  // wroteFrame is working with the stream: it is not given back
@@ -1259,6 +1267,19 @@ func (sc *serverConn) readPreface() cant PrefaceTimeout, BadPreface {
 // writeDataFromHandler writes DATA response frames from a handler on
 // the given stream.
 func (sc *serverConn) writeDataFromHandler(st *stream, data []byte, endStream bool) cant {
+	if sc.loop != nil {
+		if sc.loop.cfg.Inline {
+			arg := new(writeData, sc.alloc)
+			*arg = writeData{st.id, bytes.Clone(data, st.arena), endStream}
+			sc.writeFrame(FrameWriteRequest{write: arg, stream: st})
+			return
+		}
+		stage := min(sc.loop.cfg.Stage, initialMaxFrameSize)
+		for len(data) > stage {
+			try sc.writeDataFromHandler(st, data[:stage], false)
+			data = data[stage:]
+		}
+	}
 	ch := sync.NewChan[error](1, sc.alloc)
 	writeArg := new(writeData, sc.alloc)
 	*writeArg = writeData{st.id, data, endStream}
@@ -1328,6 +1349,10 @@ func (st *stream) abandon(ch *sync.Chan[error], a mem.Allocator) {
 //
 // This must not be run from the serve goroutine itself: call writeFrame instead.
 func (sc *serverConn) writeFrameFromHandler(wr FrameWriteRequest) cant {
+	if sc.loop != nil && sc.loop.cfg.Inline {
+		sc.writeFrame(wr)
+		return
+	}
 	m := serveMsg{kind: msgWantWrite, wr: wr}
 	if sc.q.push(m) {
 		return
@@ -1527,8 +1552,13 @@ func (sc *serverConn) wroteFrame(wr FrameWriteRequest, werr error) {
 			// a complete response.
 			sc.resetStream(st.id, ErrCodeNo, "")
 		case stateHalfClosedRemote:
-			e := errHandlerComplete()
-			sc.closeStream(st, e)
+			if sc.loop != nil && sc.loop.cfg.Inline {
+				// No handler remains to observe a successful close.
+				sc.closeStream(st, nil)
+			} else {
+				e := errHandlerComplete()
+				sc.closeStream(st, e)
+			}
 		}
 	} else {
 		switch v := wr.write.(type) {
@@ -1919,22 +1949,26 @@ func (sc *serverConn) closeStream(st *stream, err error) {
 			sc.startGracefulShutdownInternal()
 		}
 	}
-	if p := st.body; p != nil {
-		p.CloseWithError(err)
-	}
-	if _, _, cause, ok := IsStreamError(err); ok {
-		if cause != "" {
-			e := errStreamCause(cause)
-			st.closeErr = e
-		} else {
-			e := errStreamClosed()
-			st.closeErr = e
+	if err != nil {
+		if p := st.body; p != nil {
+			p.CloseWithError(err)
 		}
-	} else {
-		st.closeErr = err.Clone(sc.alloc)
+		if _, _, cause, ok := IsStreamError(err); ok {
+			if cause != "" {
+				e := errStreamCause(cause)
+				st.closeErr = e
+			} else {
+				e := errStreamClosed()
+				st.closeErr = e
+			}
+		} else {
+			st.closeErr = err.Clone(sc.alloc)
+		}
+		st.cancelSrc.Cancel()
 	}
-	st.cancelSrc.Cancel()
-	st.cw.Close() // signals Handler's CloseNotifier, unblocks writes, etc
+	if st.cw.ch != nil {
+		st.cw.Close()
+	} // signals Handler's CloseNotifier, unblocks writes, etc
 	sc.writeSched.CloseStream(st.id)
 	if !st.handlerStarted && !st.handlerQueued {
 		st.handlerFinished = true
@@ -2112,16 +2146,37 @@ func (sc *serverConn) processData(f *DataFrame) cant ConnectionError, StreamErro
 
 		if len(data) > 0 {
 			st.bodyBytes += int64(len(data))
-			wrote, err := st.body.Write(data)
-			if err != nil {
-				// The handler has closed the request body.
-				// Return the connection-level flow control for the discarded data,
-				// but not the stream-level flow control.
-				sc.sendWindowUpdate(nil, int(f.Length)-wrote)
+			if sc.loop != nil && sc.loop.cfg.BodyLimit > 0 && st.bodyBytes > sc.loop.cfg.BodyLimit {
+				sc.sendWindowUpdate(nil, int(f.Length))
+				sc.resetStream(id, ErrCodeCancel, "")
 				return
 			}
-			if wrote != len(data) {
-				panic("internal error: bad Writer")
+			if st.inlineWaiting && sc.loop.cfg.BodyWindow > 0 {
+				if err := st.consume(data); err != nil {
+					st.rws.req.Rejected = err.Clone(st.arena)
+					st.inlineWaiting = false
+					sc.sendWindowUpdate(nil, int(f.Length))
+					st.body.closeEOFAndCode(nil)
+					sc.startHandler(st, handlerNormal, "")
+					return
+				}
+			} else {
+				wrote, err := st.body.Write(data)
+				if err != nil {
+					// The handler has closed the request body.
+					// Return the connection-level flow control for the discarded data,
+					// but not the stream-level flow control.
+					sc.sendWindowUpdate(nil, int(f.Length)-wrote)
+					return
+				}
+				if wrote != len(data) {
+					panic("internal error: bad Writer")
+				}
+			}
+			// Inline consumers release credit as they accept each span.
+			// Buffered mode transfers bytes into the bounded request body.
+			if st.inlineWaiting {
+				sc.noteBodyRead(st, len(data))
 			}
 		}
 
@@ -2170,6 +2225,10 @@ func (st *stream) endStream() {
 		st.body.closeEOFAndCode(st.readFn)
 	}
 	st.state = stateHalfClosedRemote
+	if st.inlineWaiting && !st.resetQueued {
+		st.inlineWaiting = false
+		st.sc.startHandler(st, handlerNormal, "")
+	}
 }
 
 // copyTrailersToHandlerRequest is run in the Handler's goroutine in
@@ -2323,6 +2382,10 @@ func (sc *serverConn) processHeaders(f *MetaHeadersFrame) cant ConnectionError, 
 	}
 	st.body = st.reqBody.pipe // may be nil
 	st.declBodyBytes = req.ContentLength
+	if sc.loop != nil && sc.loop.cfg.BodyLimit > 0 && st.declBodyBytes > sc.loop.cfg.BodyLimit {
+		sc.resetStream(id, ErrCodeCancel, "")
+		return
+	}
 
 	kind := handlerNormal
 	var msg string
@@ -2427,8 +2490,20 @@ func (sc *serverConn) newStream(id, pusherID uint32, state streamState, priority
 	st.id = id
 	st.state = state
 	st.cancelSrc = cancel.New(sc.alloc)
-	st.arena = mem.NewArena(4<<10, sc.alloc)
-	st.cw.Init(sc.alloc)
+	if sc.loop != nil && sc.loop.cfg.Inline {
+		if l := sc.loop; l.idle > 0 {
+			l.idle--
+			slot := l.scratch[l.idle]
+			l.scratch[l.idle] = streamScratch{}
+			st.arena = slot.memory
+			st.cached = slot.writer
+		}
+	} else {
+		st.cw.Init(sc.alloc)
+	}
+	if st.arena == nil {
+		st.arena = mem.NewArena(4<<10, sc.alloc)
+	}
 	st.flow.conn = &sc.flow // link to conn-level counter
 	st.inflow.init(sc.initialStreamRecvWindowSize)
 	if writeTimeout := sc.hs.WriteTimeout(); writeTimeout > 0 {
@@ -2582,7 +2657,13 @@ func (sc *serverConn) newResponseWriter(st *stream) {
 	rws.conn = sc
 	rws.stream = st
 	rws.cw.rws = rws
-	rws.bw = bufio.NewWriterSize(&rws.cw, handlerChunkWriteSize, sc.alloc)
+	if st.cached.Size() != 0 {
+		rws.bw = st.cached
+		st.cached = bufio.Writer{}
+		rws.bw.Reset(&rws.cw)
+	} else {
+		rws.bw = bufio.NewWriterSize(&rws.cw, handlerChunkWriteSize, sc.alloc)
+	}
 	st.rws = rws
 	st.rw = new(responseWriter, sc.alloc)
 	st.rw.rws = rws
@@ -2607,6 +2688,14 @@ type unstartedHandler struct {
 // scheduleHandler starts a handler thread,
 // or schedules one to start as soon as an existing handler finishes.
 func (sc *serverConn) scheduleHandler(st *stream, kind handlerKind, msg string) cant ConnectionError {
+	if sc.loop != nil && sc.loop.cfg.Inline && st.state == stateOpen && kind == handlerNormal {
+		st.inlineWaiting = true
+		if st.reqBody.needsContinue {
+			st.reqBody.needsContinue = false
+			sc.write100ContinueHeaders(st)
+		}
+		return
+	}
 	maxHandlers := sc.advMaxStreams
 	if sc.curHandlers < maxHandlers {
 		sc.startHandler(st, kind, msg)
@@ -2633,6 +2722,30 @@ func (sc *serverConn) scheduleHandler(st *stream, kind handlerKind, msg string) 
 func (sc *serverConn) startHandler(st *stream, kind handlerKind, msg string) {
 	sc.curHandlers++
 	st.handlerStarted = true
+	if sc.loop != nil {
+		if sc.loop.cfg.Inline {
+			scheduling := sc.inFrameScheduleLoop
+			sc.inFrameScheduleLoop = true
+			sc.runHandler(st, kind, msg)
+			sc.handlerDone(st)
+			sc.inFrameScheduleLoop = scheduling
+			sc.scheduleFrameWrite()
+			return
+		}
+		job := new(StreamJob, sc.alloc)
+		*job = StreamJob{sc: sc, st: st, kind: kind, msg: msg, fate: context.fate}
+		job.at = here(sc.alloc)
+		if sc.loop.wake.Schedule(job) {
+			return
+		}
+		free(job.at)
+		free(job, sc.alloc)
+		sc.curHandlers--
+		st.handlerStarted = false
+		st.handlerFinished = true
+		sc.resetStream(st.id, ErrCodeRefusedStream, "")
+		return
+	}
 	t, err := thread.Start(func() cant {
 		sc.runHandler(st, kind, msg)
 	}, sc.alloc)
@@ -2734,6 +2847,9 @@ func (sc *serverConn) runHandler(st *stream, kind handlerKind, msg string) {
 	} else {
 		rw.handlerDone()
 	}
+	if sc.loop != nil && sc.loop.cfg.Inline {
+		return
+	}
 	m := serveMsg{kind: msgHandlerDone, st: st}
 	_ = sc.q.push(m)
 }
@@ -2754,6 +2870,13 @@ func handleHeaderListTooLong(w *responseWriter, r *ServerRequest) {
 // h may be nil.
 func (sc *serverConn) writeHeaders(st *stream, headerData *writeResHeaders) cant {
 	var errc *sync.Chan[error]
+	if sc.loop != nil && sc.loop.cfg.Inline {
+		if headerData.h != nil && headerData.httpResCode < 200 {
+			headerData.h = cloneHeader(headerData.h, st.arena)
+		}
+		sc.writeFrame(FrameWriteRequest{write: headerData, stream: st})
+		return
+	}
 	if headerData.h != nil {
 		// If there's a header map (which we don't own), so we have to block on
 		// waiting for this frame to be written, so an http.Flush mid-handler
@@ -2807,6 +2930,9 @@ func (sc *serverConn) write100ContinueHeaders(st *stream) {
 // Notes that the handler for the given stream ID read n bytes of its body
 // and schedules flow control tokens to be sent.
 func (sc *serverConn) noteBodyReadFromHandler(st *stream, n int) {
+	if sc.loop != nil && sc.loop.cfg.Inline {
+		return
+	}
 	if n > 0 {
 		_ = sc.q.push(serveMsg{kind: msgBodyRead, st: st, n: n})
 	}
@@ -3017,7 +3143,11 @@ func (rws *responseWriterState) writeChunk(p []byte) (n int) cant {
 		var date string
 		if _, ok := rws.snapHeader["Date"]; !ok {
 			// TODO(bradfitz): be faster here, like net/http? measure.
-			date = time.Now().UTC().Format(TimeFormat, a)
+			if l := rws.conn.loop; l != nil && l.cfg.Inline {
+				date = l.responseDate(a)
+			} else {
+				date = time.Now().UTC().Format(TimeFormat, a)
+			}
 		}
 
 		for _, v := range rws.snapHeader["Trailer"] {
@@ -3253,7 +3383,7 @@ func (w *responseWriter) FlushError() cant {
 		// final DATA frame (with END_STREAM) to be sent.
 		_ = try rws.cw.Write(nil)
 		var closed struct{}
-		if sync.TrySelect(rws.stream.cw.ch.RecvCase(&closed)) == 0 {
+		if rws.stream.cw.ch != nil && sync.TrySelect(rws.stream.cw.ch.RecvCase(&closed)) == 0 {
 			fail rws.stream.closeErr.Clone()
 		}
 	}
@@ -3777,7 +3907,7 @@ func (sc *serverConn) freeStream(st *stream) {
 		free(st.reqBody, sc.alloc)
 	}
 	if st.rws != nil {
-		st.rws.bw.Free()
+		st.cached = st.rws.bw
 		free(st.rws, sc.alloc)
 		free(st.rw, sc.alloc)
 	}
@@ -3791,7 +3921,17 @@ func (sc *serverConn) freeStream(st *stream) {
 	}
 	free(st.abandoned)
 	st.cancelSrc.Free()
-	st.arena.Destroy() // the request, the headers, and what the handler made
+	if l := sc.loop; l != nil && l.cfg.Inline && !sc.stopped && l.idle < len(l.scratch) && st.cached.Size() != 0 {
+		st.cached.Reset(nil)
+		st.arena.Reset()
+		l.scratch[l.idle] = streamScratch{st.arena, st.cached}
+		l.idle++
+	} else {
+		if st.cached.Size() != 0 {
+			st.cached.Free()
+		}
+		st.arena.Destroy()
+	}
 	free(st, sc.alloc)
 }
 

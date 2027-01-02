@@ -9633,3 +9633,9 @@ The port uses the active version's Unicode 17.0.0 data, including its defaults f
 **Chosen meanwhile** Keep HTTP/1 as the async default. Select TLS HTTP/2 with Protocols or HTTP2 settings and cleartext prior knowledge with UnencryptedHTTP2. Test servers honour EnableHTTP2. Once selected the protocol stays fixed. Before invoking the shared framer, scan the length and stream ID of each frame in an incomplete header block. Bound the total encoded sequence including framing to twice the header list limit plus one maximum frame. This bounds empty continuations without replaying HPACK changes.
 
 **If changed** Revisit the wire bound and protocol matrix tests together.
+
+## 2565. How should HTTP/2 streams share handler slots and output? (2027-01-02, step 80.2)
+
+**Chosen meanwhile** Count worker requests across protocols in one FIFO. Use REFUSED_STREAM when admission fails so the peer can retry an unstarted request. Use CANCEL for a request over the body limit. Inline response data stays in the stream arena until peer credit allows a write. Keep HTTP/2 Flush and full duplex on workers because a peer can withhold credit indefinitely. Give equal-priority, runnable streams a turn after each frame. Group up to sixteen ready responses without waiting to fill a batch.
+
+**If changed** Revisit the blocked producer, slow upload, batch ordering and admission tests together.

@@ -22,6 +22,8 @@ func (s *Server) loopProtocols() Protocols {
 }
 
 type loopHTTP2 struct {
+	wire        *asyncWire
+	queued      bool
 	engine      *http2.AsyncConn
 	handler     http2Handler
 	read, write async.ID
@@ -29,11 +31,56 @@ type loopHTTP2 struct {
 	stopping    bool
 }
 
-// Wake allows handler and timer messages to interrupt a transport wait.
-func (b *asyncOwner) Wake() {
-	if atomic.SwapUint32(&b.http2Ready, 1) == 0 {
-		b.loop.Wake()
+// Wake coalesces messages for a connection. Only handles are queued,
+// so a delayed notification cannot refer to a recycled connection.
+func (h *loopHTTP2) Wake() {
+	b := h.wire.owner
+	b.mu.Lock()
+	if !h.queued {
+		h.queued = true
+		b.h2Queue = append(b.h2Queue, h.wire.h)
+		if atomic.SwapUint32(&b.http2Ready, 1) == 0 {
+			b.loop.Wake()
+		}
 	}
+	b.mu.Unlock()
+}
+
+func (b *asyncOwner) nextHTTP2() *asyncWire {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for b.h2Head < len(b.h2Queue) {
+		handle := b.h2Queue[b.h2Head]
+		b.h2Head++
+		if b.h2Head >= 64 && b.h2Head*2 >= len(b.h2Queue) {
+			n := copy(b.h2Queue[:], b.h2Queue[b.h2Head:])
+			b.h2Queue = b.h2Queue[:n]
+			b.h2Head = 0
+		}
+		wire := b.live[handle]
+		if b.h2Head == len(b.h2Queue) {
+			b.h2Head = 0
+			b.h2Queue = b.h2Queue[:0]
+			atomic.StoreUint32(&b.http2Ready, 0)
+		}
+		if wire != nil && wire.h2 != nil {
+			wire.h2.queued = false
+			return wire
+		}
+	}
+	return nil
+}
+
+// Schedule admits a stream to the same bounded FIFO as HTTP/1.
+func (h *loopHTTP2) Schedule(job *http2.StreamJob) bool {
+	b := h.wire.owner
+	task := new(handlerTask, b.server.memory())
+	task.stream = job
+	if b.queueHandler(task) {
+		return true
+	}
+	free(task, b.server.memory())
+	return false
 }
 
 func (w *asyncWire) selectCleartext() bool {
@@ -67,6 +114,7 @@ func (w *asyncWire) startHTTP2() {
 	c.setStateHook(StateActive, false)
 	h := new(loopHTTP2, c.memory)
 	w.h2 = h
+	h.wire = w
 	h.handler.s = s
 	var state *tls.ConnectionState
 	if c.isTLS {
@@ -74,7 +122,7 @@ func (w *asyncWire) startHTTP2() {
 	}
 	w.readBy = time.Now().Add(10 * time.Second)
 	resume c.at {
-		h.engine = s.h2.StartAsync(w, &http2.ServeConnOpts{BaseConfig: &s.h2cfg, Handler: &h.handler}, state, w.owner)
+		h.engine = s.h2.StartAsync(w, &http2.ServeConnOpts{BaseConfig: &s.h2cfg, Handler: &h.handler}, state, h, http2.LoopConfig{Inline: s.Async.Inline, BodyWindow: s.Async.BodyWindow, BodyLimit: s.Async.MaxBodyBytes, Stage: w.owner.stage})
 	}
 	w.driveHTTP2()
 }
@@ -93,7 +141,13 @@ func (w *asyncWire) http2Turn() {
 	h := w.h2
 	if !h.stopping && !w.c.source.Token().Done() && h.engine.Poll() {
 		if h.read == (async.ID{}) {
-			for w.input.Len() != 0 && h.engine.Reading() {
+			more := false
+			for budget := 32; w.input.Len() != 0 && h.engine.Reading(); budget-- {
+				if budget == 0 {
+					more = true
+					h.Wake()
+					break
+				}
 				w.part = w.input.Bytes()
 				n := h.engine.Input(w.part)
 				w.part = nil
@@ -102,7 +156,7 @@ func (w *asyncWire) http2Turn() {
 				}
 				w.input.Next(n)
 			}
-			if h.engine.Reading() {
+			if !more && h.engine.Reading() {
 				if err := w.http2Read(); err != nil {
 					w.clearTimer()
 					h.stopping = true
@@ -110,7 +164,9 @@ func (w *asyncWire) http2Turn() {
 			}
 		}
 		if !h.stopping && h.write == (async.ID{}) && w.output.Len() != 0 {
-			if err := w.http2Write(); err != nil {
+			if !h.engine.Batch() {
+				h.stopping = true
+			} else if err := w.http2Write(); err != nil {
 				if h.writeTimer != nil {
 					h.writeTimer.Free()
 					h.writeTimer = nil
@@ -120,7 +176,7 @@ func (w *asyncWire) http2Turn() {
 		}
 		if !h.stopping && !w.c.source.Token().Done() && h.engine.Poll() {
 			if h.write == (async.ID{}) && w.output.Len() != 0 {
-				w.owner.Wake()
+				h.Wake()
 			}
 			return
 		}

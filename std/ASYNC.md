@@ -133,3 +133,13 @@ An async server can select HTTP/2 on TLS using ALPN or on a plain TCP
 listener with prior knowledge. The connection owner reads and writes
 incrementally and runs the same frame and header compression code as
 the synchronous server. Pending handler and timer messages wake the loop.
+
+### HTTP/2 streams (80.2)
+
+HTTP/1 requests and HTTP/2 streams share the configured worker queue.
+An HTTP/2 stream that cannot enter it receives REFUSED_STREAM. Each
+blocking handler occupies a worker, including while it waits on peer
+credit. Size HandlerWorkers for the number of simultaneous blocking
+callbacks. Control frames run on the connection owner even at capacity.
+Inline handlers have bounded output and can consume request spans with
+BodyWindow. Use workers for flushing, pushing and full duplex.

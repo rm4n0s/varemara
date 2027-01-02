@@ -193,6 +193,8 @@ type PushOptions struct {
 // Free gives it back. The Body is the stream's, and ends when the stream
 // does.
 type ServerRequest struct {
+	// Rejected records a failed inline body callback for the error handler.
+	Rejected error
 	// Cancel is the token of the stream (Go's Context): it is done when the
 	// stream is reset, when the client goes away, or when the handler returns.
 	Cancel        *cancel.Token

@@ -9286,3 +9286,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 18 quick checks passed without omissions. Focused native tests, GCC thread sanitizer, reqtrace and portcheck passed. The first refactor moved synchronous thread routes. The shared serve switch now preserves them. The httptest regression caught duplicate active notifications. Async setup now marks the internal state without repeating the preface hook.
 - **Proof:** No separate transcript. Combined HTTP/2 proof in 80.3.
 - **Deviations and follow-ups:** Question 2564 records protocol selection and encoded header limits. Initial external measurements with the existing thread per stream were slower than both Go and Rust. Replace that dispatch and measure scheduling in 80.2. Full qualification deferred through M87.
+
+## 80.2 Schedule streams and manage flow control
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-80.2-http2-streams
+- **Summary:** HTTP/2 streams share the bounded handler queue with HTTP/1. Inline dispatch keeps ordered DATA through peer credit and transport completion. The scheduler rotates equal-priority streams, limits work per turn and groups ready responses. Each connection reuses up to eight detached response buffers and reset arenas.
+- **Main files:** std/net/http/{async,async_http2,http2,server}.vare, internal/http2/{api,async,server,writesched_priority_rfc9218}.vare, async_http2_test.vare, port notes, async inventory, decision 2565 and ledger.
+- **Tests:** Blocked stream and connection windows, changed settings, control traffic, staged writes, inline byte limit and failure route, full admission, two-byte upload windows, delayed consumption, oversized requests and 96 ordered responses. The initial test occupied its only worker. The two-worker test now covers concurrent callbacks and the one-worker test covers refusal at capacity. The final DATA byte may precede an empty END_STREAM.
+- **Checks:** All 16 quick checks passed without omissions. Focused native tests, GCC thread sanitizer, reqtrace and both package portchecks passed. Two exploratory one-second trials of HTTP/2 over TLS reached median 263k requests/s at one stream and 602k at eight streams per connection. Release measurements are separate.
+- **Proof:** No separate transcript. Step 80.3 includes the HTTP/2 proof. Full validation remains deferred through v0.30.

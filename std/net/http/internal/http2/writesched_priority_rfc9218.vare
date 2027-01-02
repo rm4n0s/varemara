@@ -18,6 +18,7 @@ type streamMetadata struct {
 }
 
 type priorityWriteSchedulerRFC9218 struct {
+	rotate bool
 	// control contains control frames (SETTINGS, PING, etc.).
 	control writeQueue
 
@@ -207,7 +208,7 @@ func (ws *priorityWriteSchedulerRFC9218) Pop() (FrameWriteRequest, bool) {
 			}
 			for {
 				if wr, ok := q.consume(math.MaxInt32, ws.alloc); ok {
-					if i == 1 {
+					if i == 1 || ws.rotate {
 						// For incremental streams, we update head to q.next so
 						// we can round-robin between multiple streams that can
 						// immediately benefit from partial writes.

@@ -9,6 +9,7 @@ import (
 	"math/bits"
 	"net"
 	"net/http/internal"
+	"net/http/internal/http2"
 	"runtime"
 	"simd"
 	"strconv"
@@ -87,6 +88,12 @@ func (s *Server) AsyncStats() AsyncStats {
 
 // An intrusive FIFO holds at most capacity requests across all loops.
 // The return path never needs a slot in this queue.
+type handlerTask struct {
+	next   *handlerTask
+	wire   *asyncWire
+	stream *http2.StreamJob
+}
+
 type asyncServer struct {
 	handshakes                            *async.Pool
 	server                                *Server
@@ -94,7 +101,7 @@ type asyncServer struct {
 	handlers                              []*thread.Thread
 	mu                                    sync.Mutex
 	ready                                 sync.Cond
-	first, last                           *asyncWire
+	first, last                           *handlerTask
 	capacity, active, queued, next, stage int
 	stopped                               bool
 }
@@ -102,6 +109,8 @@ type asyncServer struct {
 // A connection is assigned once. Socket completions, worker replies and
 // admissions all run on the owner thread. The mutex only protects posting.
 type asyncOwner struct {
+	h2Queue    [dynamic]async.Handle
+	h2Head     int
 	http2Ready uint32
 	*asyncServer
 	loop       *async.Loop
@@ -243,6 +252,11 @@ func (b *asyncServer) accept(peer *net.TCPConn, config *tls.Config = nil) {
 }
 
 func (b *asyncServer) enqueue(w *asyncWire) bool {
+	w.task.wire = w
+	return b.queueHandler(&w.task)
+}
+
+func (b *asyncServer) queueHandler(w *handlerTask) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.active+b.queued >= b.capacity {
@@ -278,12 +292,21 @@ func (b *asyncServer) work() cant {
 		b.queued--
 		b.active++
 		b.mu.Unlock()
-		w.invoke()
+		wire := w.wire
+		if wire != nil {
+			wire.invoke()
+		} else {
+			job := w.stream
+			free(w, b.server.memory())
+			job.Run()
+		}
 		freeAll(context.temp)
 		b.mu.Lock()
 		b.active--
 		b.mu.Unlock()
-		w.owner.post(w)
+		if wire != nil {
+			wire.owner.post(wire)
+		}
 		b.mu.Lock()
 	}
 }
@@ -328,6 +351,8 @@ func (b *asyncOwner) take() *asyncWire {
 func (b *asyncOwner) run() cant {
 	context.cancel = nil
 	context.allocator = b.server.memory()
+	b.h2Queue = make([dynamic]async.Handle, 0, 16, b.server.memory())
+	defer func() { free(b.h2Queue) }()
 	b.live = make(map[async.Handle]*asyncWire)
 	defer free(b.live)
 	b.delayed = make(map[async.ID]*asyncWire)
@@ -362,11 +387,16 @@ func (b *asyncOwner) run() cant {
 			}
 			w = next
 		}
-		if atomic.SwapUint32(&b.http2Ready, 0) != 0 {
-			for _, wire := range b.live {
-				if wire.h2 != nil {
-					wire.driveHTTP2()
+		if atomic.LoadUint32(&b.http2Ready) != 0 {
+			for range 64 {
+				wire := b.nextHTTP2()
+				if wire == nil {
+					break
 				}
+				wire.driveHTTP2()
+			}
+			if atomic.LoadUint32(&b.http2Ready) != 0 {
+				b.loop.Wake()
 			}
 		}
 		freeAll(context.temp)
@@ -404,6 +434,7 @@ func (b *asyncOwner) run() cant {
 // asyncWire presents exactly one framed message to conn.readRequest and
 // the response writer. Neither the parser nor the handler touches the socket.
 type asyncWire struct {
+	task                          handlerTask
 	h2                            *loopHTTP2
 	selected                      bool
 	tunnel                        *Tunnel

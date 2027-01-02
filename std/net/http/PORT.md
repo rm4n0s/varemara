@@ -4,7 +4,7 @@ Source: Go 1.27.3, `reference/go/src/net/http` (`header.go`, `request.go`, `resp
 
 The package reads and writes the messages of HTTP/1.0 and HTTP/1.1, requests and responses with their headers, cookies, forms, bodies and trailers, it has the client and the server, both also with TLS, and it serves files. The sections from "Changed" to "Tests" are about the messages; the client, the server and the files have sections of their own behind them.
 
-`go run ./cmd/portcheck net/http` is silent. HTTP/2 is here (`http2.go` and the places where Go chooses the protocol; the section "HTTP/2"), HTTP/2 without TLS (h2c) and HTTP/3 are not. `servemux121.go`, the multiplexer of before Go 1.22, is not ported: there is no `GODEBUG` that asks for it.
+`go run ./cmd/portcheck net/http` is silent. HTTP/2 is here (`http2.go` and the places where Go chooses the protocol; the section "HTTP/2"), Async listeners support cleartext HTTP/2 by prior knowledge. HTTP/1 upgrade to h2c and HTTP/3 are absent. `servemux121.go`, the multiplexer of before Go 1.22, is not ported: there is no `GODEBUG` that asks for it.
 
 The packages `net/http/httptest`, `net/http/httputil` and `net/http/internal` have a `PORT.md` of their own. `net/http/internal/testcert` is the certificate of Go's tests with its key, which `httptest` serves with.
 
@@ -57,7 +57,7 @@ The packages `net/http/httptest`, `net/http/httputil` and `net/http/internal` ha
 | What | Why |
 |---|---|
 | `Request.Context`, `Request.WithContext`, `NewRequestWithContext`, the field `Request.Cancel` | the token of `context.cancel` ends what waits |
-| `Protocols.UnencryptedHTTP2` and `SetUnencryptedHTTP2` act on nothing, and `Protocols` has no HTTP/3 | HTTP/2 without TLS (h2c) and HTTP/3 are not ported: see the question in "HTTP/2" |
+| `Protocols.UnencryptedHTTP2` selects prior knowledge on async servers only, and `Protocols` has no HTTP/3 | HTTP/1 upgrade and HTTP/3 remain outside the port |
 | `ErrNoCookie`, `ErrNoLocation`, `ErrMissingFile`, `ErrNotMultipart`, `ErrMissingBoundary`, `ErrLineTooLong`, `ErrBodyReadAfterClose` | tags, see the next section |
 | `ProtocolError`, `ErrNotSupported`, `ErrUnexpectedTrailer`, `ErrHeaderTooLong`, `ErrShortBody`, `ErrMissingContentLength` | deprecated in Go; nothing returns them, or the tags `NotMultipart` and `MissingBoundary` stand for them |
 | the calls of `net/http/httptrace` in `Request.Write` (`WroteHeaderField`, `WroteHeaders`, `Wait100Continue`) | the hooks of the `Transport` that are wired are in "The client"; the writing of a request does not call them for HTTP/1 |
@@ -337,9 +337,15 @@ flight. The ordinary HTTP/2 framer and HPACK tables see complete frames.
 A header sequence has an encoded wire limit of twice the header list
 limit plus one maximum frame, including continuation frame headers.
 
+An async HTTP/2 stream shares the server worker limit. Use enough workers
+for concurrent blocking callbacks. A worker can Flush and wait for the
+peer to grant credit. An inline response can queue up to MaxResponseBytes
+of DATA. Inline callbacks cannot block on Flush or Push. BodyWindow
+bounds stream credit. Exceeding MaxBodyBytes cancels the stream.
+
 Workers selects 1 to 256 loops and defaults to one. HandlerWorkers selects 1 to 1024 separate threads and defaults to the loop count. Each TCP connection stays on one loop, assigned round robin among loops with room. MaxConns is shared across listeners and loops.
 
-A fixed set of threads drains one FIFO. Count running and waiting requests together against HandlerWorkers plus MaxQueuedRequests (default one waiting place per thread, maximum 2^20 extra). Reject excess work with 503. There is no thread.Pool task list. Each connection lends one queue link for admission, handler dispatch or return. Returns never need a place in the request queue. Server.AsyncStats reports actual thread, handler, queue and connection counts.
+A fixed set of threads drains one FIFO. Count running and waiting requests together against HandlerWorkers plus MaxQueuedRequests (default one waiting place per thread, maximum 2^20 extra). Reject excess HTTP/1 work with 503 and excess HTTP/2 streams with REFUSED_STREAM. There is no thread.Pool task list. Each connection lends one queue link for admission, handler dispatch or return. Returns never need a place in the request queue. Server.AsyncStats reports actual thread, handler, queue and connection counts.
 
 MaxResponseBytes limits the wire bytes staged per worker response (default 64 KiB, maximum 1 GiB), in addition to the existing HTTP and connection buffers. On a full stage the handler waits for the owning loop to complete its write before reusing storage. Another handler can run on a free worker. A slow client can tie up a worker, so set WriteTimeout. The limit excludes application allocations and small protocol errors sent directly by a loop.
 
@@ -540,7 +546,7 @@ The protocol is `net/http/internal/http2` (its `PORT.md`); `http2.go` of Go is `
 
 | What | Why |
 |---|---|
-| HTTP/2 without TLS (h2c): `Protocols.UnencryptedHTTP2` of `Server` and `Transport` (prior knowledge, the upgrade) | the plan is HTTP/2 over TLS; the package has `Config` fields for it that nothing sets. Open question 1 |
+| Synchronous cleartext HTTP/2 and HTTP/1 upgrade | Only async listeners implement prior knowledge |
 | HTTP/3 | not planned |
 | `Transport.NewClientConn` and `ClientConn` of Go 1.27 | a connection outside the pool; `http2.ClientConn` has them, `net/http` does not offer them |
 | `CloseNotifier` of the response of HTTP/2 | as for HTTP/1 |
@@ -578,7 +584,7 @@ Of the 48 tests that part 3 left (`internal/http2/PORT.md`), the ones ported by 
 
 ### Questions that this part leaves
 
-1. **HTTP/2 without TLS (h2c).** Not wired. Recommended: leave it out until a program needs it; the package has the settings.
+1. **HTTP/2 without TLS (h2c).** Async servers accept prior knowledge. Synchronous servers and the client retain the TLS default.
 2. **`Response.TLS` of HTTP/2** points into the connection of the pool, which the response keeps until it is freed. Recommended: keep.
 3. **The TLS sessions of a name are shared** until `Transport.Free` while HTTP/2 is on. Recommended: keep.
 4. **A connection of HTTP/2 is never evicted** when `MaxConns` is reached (the server counts it as serving), and is not closed except by `Close`, `Shutdown` or an idle timeout. Recommended: keep.

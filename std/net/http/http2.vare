@@ -332,30 +332,26 @@ type http2Handler struct {
 //
 // vet:borrow req
 func (h *http2Handler) ServeHTTP(w *http2.ResponseWriter, req *http2.ServerRequest) grows Received, Sent {
-	var r Request
-	r.Proto = "HTTP/2.0"
-	r.ProtoMajor = 2
-	r.ProtoMinor = 0
-	r.Method = req.Method
-	r.URL = req.URL
-	r.Header = Header(req.Header)
-	r.RequestURI = req.RequestURI
-	r.Trailer = Header(req.Trailer)
-	r.Body = req.Body
-	r.Host = req.Host
-	r.ContentLength = req.ContentLength
-	r.RemoteAddr = req.RemoteAddr
-	r.TLS = req.TLS
-	r.MultipartForm = req.MultipartForm
-	r.server = h.s
-	// The stream closes the body when the handler is done: Free of the Request does
-	// not do it.
-	r.done = r.Body
-
+	r := h.request(req)
 	rw := http2ResponseWriter{w: w, head: req.Method == "HEAD"}
 	// A value never has the query or the user of the URL.
 	grow Received(method: r.Method, path: r.URL.Path, remote: r.RemoteAddr)
-	serverHandler{h.s}.ServeHTTP(&rw, &r)
+	var out ResponseWriter = &rw
+	var limited inlineHTTP2Writer
+	if h.s.Async != nil && h.s.Async.Inline {
+		limited.out = &rw
+		limited.limit = h.s.background.stage
+		out = &limited
+	}
+	if req.Rejected != nil {
+		if fn := h.s.ErrorHandler; fn != nil {
+			fn(out, &r, req.Rejected)
+		} else {
+			Error(out, StatusText(StatusInternalServerError), StatusInternalServerError)
+		}
+	} else {
+		serverHandler{h.s}.ServeHTTP(out, &r)
+	}
 	if !rw.failed {
 		status := rw.status
 		if status == 0 {
@@ -718,3 +714,52 @@ func (t h2TransportConfig) MaxHeaderListSize() int64             { return 0 }
 func (t h2TransportConfig) DisableCompression() bool             { return t.t.DisableCompression }
 func (t h2TransportConfig) IdleConnTimeout() time.Duration       { return t.t.IdleConnTimeout }
 func (t h2TransportConfig) HTTP2Config() http2.Config            { return mergeHTTP2Config(t.t.HTTP2) }
+
+// Consume passes a borrowed span to an inline streaming handler.
+func (h *http2Handler) Consume(req *http2.ServerRequest, data []byte) cant {
+	r := h.request(req)
+	r.Body = NoBody
+	defer r.Free()
+	try h.s.Handler.(AsyncBodyHandler).ConsumeBody(&r, data)
+}
+
+func (h *http2Handler) request(req *http2.ServerRequest) Request {
+	var r Request
+	r.Proto = "HTTP/2.0"
+	r.ProtoMajor = 2
+	r.ProtoMinor = 0
+	r.Method = req.Method
+	r.URL = req.URL
+	r.Header = Header(req.Header)
+	r.RequestURI = req.RequestURI
+	r.Trailer = Header(req.Trailer)
+	r.Body = req.Body
+	r.Host = req.Host
+	r.ContentLength = req.ContentLength
+	r.RemoteAddr = req.RemoteAddr
+	r.TLS = req.TLS
+	r.MultipartForm = req.MultipartForm
+	r.server = h.s
+	// The stream closes the body when the handler is done: Free of the Request does
+	// not do it.
+	r.done = r.Body
+
+	return r
+}
+
+// Inline handlers cannot wait on peer credit or block for a flush.
+type inlineHTTP2Writer struct {
+	out   *http2ResponseWriter
+	limit int
+}
+
+func (w *inlineHTTP2Writer) Header() *Header      { return w.out.Header() }
+func (w *inlineHTTP2Writer) WriteHeader(code int) { w.out.WriteHeader(code) }
+
+// vet:borrow p
+func (w *inlineHTTP2Writer) Write(p []byte) int cant ResponseTooLarge {
+	if int64(len(p)) > int64(w.limit)-w.out.written {
+		fail ResponseTooLarge("http: inline response exceeds limit", limit: w.limit)
+	}
+	return try w.out.Write(p)
+}

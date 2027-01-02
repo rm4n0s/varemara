@@ -517,3 +517,14 @@ The aggregate encoded header block including framing may use at most
 twice the header list limit plus one maximum frame. Written retires a
 staged frame and its stream reference on transport completion. Drain
 cancels the streams and waits across turns for handler returns.
+
+Loop connections budget 32 input units per turn and 64 messages per
+poll. The RFC 9218 scheduler rotates within each urgency and incremental
+class after each frame. Control traffic keeps priority. The connection
+owner alone encodes headers. An inline callback transfers its DATA
+into stream memory before returning. Batch pins up to 16 ready responses
+until the transport write completes. Each connection can reuse up to
+eight cleared arenas and detached response buffers. Workers use the
+listener's bounded queue and wait for writer acknowledgements between
+chunks of at most 16 KiB. A positive BodyWindow caps stream receive
+credit. The consumer returns that credit on Read or after ConsumeBody.
