@@ -1,0 +1,4 @@
+//vare:build js
+package async
+
+const browserPath = "callback"

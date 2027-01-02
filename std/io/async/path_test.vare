@@ -1,0 +1,48 @@
+//vare:build !wasm32
+package async
+
+import (
+	"internal/reactor"
+	"mem"
+	"testing"
+)
+
+// covers: VR-3581
+func TestPlatform(t *testing.T) {
+	var absent *Loop
+	if absent.Path("memory") != "direct" || absent.Path("tcp") != "unsupported" || absent.Path("browser") != "unsupported" {
+		t.Fatal("absent host")
+	}
+	for _, name := range []string{"poll", reactor.System, completionSystem, "missing"} {
+		if name == "" {
+			continue
+		}
+		tr := mem.NewTracking()
+		l, err := New(Config{Backend: name, MaxOperations: 2, MaxConnections: 2}, tr.Allocator())
+		if err != nil {
+			if !err.HasRoute(New.Unsupported) || name != "missing" && name != completionSystem {
+				t.Fatal(err)
+			}
+			t.Logf("%s rejected before submission", name)
+		} else {
+			if name == "missing" || l.Path("tcp") != name || l.Path("udp") != name || l.Path("ip") != name || l.Path("unknown") != "unsupported" || l.Path("channel") != "callback" || l.Path("timer") != "loop" {
+				t.Fatal("selection")
+			}
+			for _, family := range []string{"file", "process", "service", "resolver", "sql", "http-client", "stream", "callback"} {
+				if l.Path(family) != "worker" {
+					t.Fatal(family)
+				}
+			}
+			if (l.Path("descriptors") == "worker") != linuxHost || (l.Path("unix") == name) != unixHost || (l.Path("mapping") == "worker") != unixHost {
+				t.Fatal("platform paths")
+			}
+			checkTimers(t, l)
+			t.Logf("tcp udp ip=%s unix=%s timer=loop channel=callback descriptors=%s mapping=%s file process service resolver sql http-client stream callback=worker", name, l.Path("unix"), l.Path("descriptors"), l.Path("mapping"))
+			l.Free()
+		}
+		if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+			t.Fatal("driver retained storage")
+		}
+		tr.Destroy()
+	}
+}

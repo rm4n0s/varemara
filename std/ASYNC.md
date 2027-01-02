@@ -38,7 +38,7 @@ On Linux the TCP loop tries io_uring and can choose epoll at initialization.
 Android uses epoll, Darwin uses kqueue and Windows uses IOCP. Poll is the
 reference path. The current WebAssembly loop reports Unsupported. Use host
 callbacks for browser events. Freestanding programs depend on their host.
-A platform lacking a facility retains the port's capability error. The planned
+A platform lacking a facility retains the port's capability error. The
 worker path is for hosted targets with threads. Never start a second operation
 on another path after accepting one.
 
@@ -375,3 +375,37 @@ turn from EventWake and return. Poll moves owned event values to the
 caller. Release each, then Free the queue before disposing the module.
 Cancellation disconnects callbacks. Use AbortSignal or the reader's
 cancel method to interrupt a transport the caller owns.
+
+### Platforms (86.3)
+
+Call `l.Path(family)` on the owner before submission. Unknown names
+report `unsupported`. This describes dispatch. The operation still
+checks permissions, queue limits, addresses and provider availability.
+For example, raw IP generally needs privileges. Specify a backend in
+Config to require it. Only automatic selection can fall back at New.
+
+| Family | Implementation on a hosted native target |
+|---|---|
+| tcp, udp, ip | Backend name below. TLS and HTTP servers compose this socket path with bounded verification and handler work. |
+| unix | Same driver on Unix. Unsupported on Windows. |
+| descriptors, mapping | Worker for Linux descriptor groups and Unix mappings respectively. Absent elsewhere. |
+| timer | Loop deadline. Use channel for a time.Timer channel. |
+| channel, thread, wake | Callback registration. Use Host.Dispatch on the owner thread for native UI work. |
+| resolver, http-client, file, process, service, sql, stream, callback | Explicit bounded worker. Use separate pools for independent blocking providers. Host restrictions still apply, including iOS process creation. |
+| memory | Direct, including with a nil loop. |
+| browser | Unsupported on native hosts. Callback on js/wasm32 even with a nil loop. |
+
+| Target | Socket implementation | 86.3 evidence |
+|---|---|---|
+| Linux amd64 | io_uring completion, epoll readiness, poll reference | Live TCP, deadline and cancellation on all three with native, GCC and Clang. Scripted waits and forced ring rejection separately. |
+| Linux arm64 and riscv64 | Same selection | No target sysroots or execution hardware here. |
+| Windows amd64 | IOCP completion or poll | Cross-built and executed under Wine on both drivers. Native Windows untested. |
+| Android arm64 | epoll or poll | Cross-built. No device run. |
+| macOS, iOS and simulator | kqueue or poll | Apple SDKs and hardware unavailable. |
+| WASI preview 1 | New reports Unsupported | Node WASI executed the rejection and direct path. No threaded pool. |
+| js/wasm32 | New reports Unsupported | Node and headless Chromium ran syscall/js.EventLoop. Return to the host between callbacks. |
+| freestanding | Hosted imports rejected at compile time | Compiler diagnostic checked. Use board facilities and resident data. |
+
+See the [transcript](../docs/implemented-proofs/86.3-platforms.txt).
+Keep loans through Check or final browser delivery. Teardown must drain
+outstanding work before releasing storage.

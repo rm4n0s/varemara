@@ -1,0 +1,72 @@
+// covers: VR-3581
+package main
+
+import (
+	"fmt"
+	"io/async"
+	"mem"
+	"net"
+	"os"
+	"time"
+)
+
+func probe(a mem.Allocator) cant {
+	driver := "poll"
+	if len(os.Args) > 1 {
+		driver = os.Args[1]
+	}
+	l := try async.New(async.Config{Backend: driver, MaxConnections: 2, MaxOperations: 2}, a)
+	defer l.Free()
+	slow := try l.After(time.Hour)
+	now := try l.After(0)
+	if l.NextTimeout() != 0 {
+		panic("deadline")
+	}
+	var out [1]async.Completion
+	if try l.Poll(out[:]) != 1 || out[0].ID != now {
+		panic("timer")
+	}
+	try out[0].Check()
+	if !l.Cancel(slow) || try l.Wait(out[:]) != 1 || out[0].ID != slow {
+		panic("cancel")
+	}
+	if err := out[0].Check(); err == nil || err.Tag.Name != "Cancelled" {
+		panic("missing cancellation")
+	}
+	ln := try l.Listen("tcp4", "127.0.0.1:0", async.ListenOptions{})
+	addr := try l.LocalAddr(ln)
+	accept := try l.Accept(ln)
+	peer := try net.Dial("tcp", addr.String(context.temp))
+	defer peer.Free()
+	for try l.Wait(out[:]) == 0 {
+	}
+	try out[0].Check()
+	if out[0].ID != accept {
+		panic("accept")
+	}
+	var buf [1]byte
+	read := try l.Read(out[0].Conn, buf[:])
+	if try peer.Write([]byte{7}) != 1 {
+		panic("write")
+	}
+	for try l.Wait(out[:]) == 0 {
+	}
+	try out[0].Check()
+	if out[0].ID != read || out[0].N != 1 || buf[0] != 7 {
+		panic("read")
+	}
+	fmt.Println(l.Path("tcp"), l.Path("timer"), l.Path("file"), l.Path("channel"), l.Path("memory"))
+}
+
+func main() {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	if err := probe(tr.Allocator()); err != nil {
+		if err.Tag.Name != "Unsupported" {
+			panic(err.Message)
+		}
+		var l *async.Loop
+		fmt.Println(l.Path("tcp"), l.Path("browser"), l.Path("memory"))
+	}
+	fmt.Println("live", tr.Live(), "double frees", tr.DoubleFrees())
+}

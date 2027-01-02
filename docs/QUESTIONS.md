@@ -9792,3 +9792,13 @@ the caller's transport ownership.
 
 **If changed** Revisit nested removal, notification replacement, serial
 reuse, bounded delivery and the browser disposal checks.
+
+## 2585. What can callers query before dispatch? (2027-01-02, step 86.3)
+
+**Chosen meanwhile** Loop.Path names the chosen implementation per
+operation family. It reports direct memory or the browser adapter without
+a loop. Resource permissions and live service status remain results of
+the actual call. Composite protocols report their constituent paths.
+
+**If changed** Revisit the unsupported host probe, explicit driver
+selection and the platform matrix.

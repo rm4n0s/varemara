@@ -9506,3 +9506,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Tests:** Native TestEmbedHost and TestEmbedWorker passed. Node 26 and Chromium 159 ran the same offline js/wasm32 fixture including late resolution, removal, slot reuse, full queue and disposal with no live handles or blocks. Chromium first exceeded the socket path and then failed zygote startup. The local offline rerun used a shorter temporary path, isolated profile, blocked external DNS and disabled the sandbox and zygote for this process only. The checked-in script keeps browser defaults.
 - **Checks:** All 18 quick checks passed without omissions. Focused GCC thread sanitizer, three portchecks and reqtrace passed on Linux amd64. Other hosts untested.
 - **Proof:** Step 86.3 records the host matrix. Full qualification deferred through the v0.30 alpha.
+
+## 86.3 Report the selected async path on each host
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-86.3-platforms
+- **Summary:** Expose Loop.Path before submission and document the family and target matrix.
+- **Main files:** std/io/async/path*, std/ASYNC.md, testdata/run/86.3-platforms and docs/GUIDE.md.
+- **Tests:** TCP, deadlines, cancellation and ownership on poll, epoll and io_uring with native, GCC and Clang. Verified forced rejection, simulated waits, Android build, freestanding rejection, WASI in Node, Windows poll and IOCP under Wine and js in Node and offline Chromium with the local sandbox workaround in 86.2. A fresh Wine prefix timed out so the passing run used an isolated copy of the initialized test prefix. Missing Linux arm64, riscv64 and Apple sysroots. No mobile or native Windows execution.
+- **Checks:** All 16 quick checks passed without omissions. Focused GCC thread sanitizer, reqtrace and portcheck passed on Linux amd64. Other hosts untested.
+- **Proof:** [Platform transcript](implemented-proofs/86.3-platforms.txt). Full qualification deferred through the v0.30 alpha.

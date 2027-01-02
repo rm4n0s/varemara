@@ -371,3 +371,8 @@ Poll uses caller-supplied batch storage. SetWake schedules the owner when
 a coalesced notification arrives. NextTimeout reports queued work and timer
 deadlines. Drive socket readiness every frame. TestEmbed covers native
 deadlines, worker posts, bounded polling, target replacement and removal.
+
+## Diagnostics
+
+Loop.Path exposes the preselected driver or adapter by family. It is
+allocation-free and has no wait. See the [host and operation matrix](../../ASYNC.md#platforms-863).

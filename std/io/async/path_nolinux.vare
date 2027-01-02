@@ -1,0 +1,4 @@
+//vare:build !linux
+package async
+
+const linuxHost = false

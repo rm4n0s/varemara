@@ -1,0 +1,246 @@
+== testdata/run/86.3-platforms/main.vare
+// covers: VR-3581
+package main
+
+import (
+	"fmt"
+	"io/async"
+	"mem"
+	"net"
+	"os"
+	"time"
+)
+
+func probe(a mem.Allocator) cant {
+	driver := "poll"
+	if len(os.Args) > 1 {
+		driver = os.Args[1]
+	}
+	l := try async.New(async.Config{Backend: driver, MaxConnections: 2, MaxOperations: 2}, a)
+	defer l.Free()
+	slow := try l.After(time.Hour)
+	now := try l.After(0)
+	if l.NextTimeout() != 0 {
+		panic("deadline")
+	}
+	var out [1]async.Completion
+	if try l.Poll(out[:]) != 1 || out[0].ID != now {
+		panic("timer")
+	}
+	try out[0].Check()
+	if !l.Cancel(slow) || try l.Wait(out[:]) != 1 || out[0].ID != slow {
+		panic("cancel")
+	}
+	if err := out[0].Check(); err == nil || err.Tag.Name != "Cancelled" {
+		panic("missing cancellation")
+	}
+	ln := try l.Listen("tcp4", "127.0.0.1:0", async.ListenOptions{})
+	addr := try l.LocalAddr(ln)
+	accept := try l.Accept(ln)
+	peer := try net.Dial("tcp", addr.String(context.temp))
+	defer peer.Free()
+	for try l.Wait(out[:]) == 0 {
+	}
+	try out[0].Check()
+	if out[0].ID != accept {
+		panic("accept")
+	}
+	var buf [1]byte
+	read := try l.Read(out[0].Conn, buf[:])
+	if try peer.Write([]byte{7}) != 1 {
+		panic("write")
+	}
+	for try l.Wait(out[:]) == 0 {
+	}
+	try out[0].Check()
+	if out[0].ID != read || out[0].N != 1 || buf[0] != 7 {
+		panic("read")
+	}
+	fmt.Println(l.Path("tcp"), l.Path("timer"), l.Path("file"), l.Path("channel"), l.Path("memory"))
+}
+
+func main() {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	if err := probe(tr.Allocator()); err != nil {
+		if err.Tag.Name != "Unsupported" {
+			panic(err.Message)
+		}
+		var l *async.Loop
+		fmt.Println(l.Path("tcp"), l.Path("browser"), l.Path("memory"))
+	}
+	fmt.Println("live", tr.Live(), "double frees", tr.DoubleFrees())
+}
+
+== testdata/run/86.3-platforms/proof.sh
+#!/bin/sh
+set -eu
+d=testdata/run/86.3-platforms
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+echo "Live loopback, timer, cancellation and ownership on $(uname -sm)"
+run() {
+    label=$1
+    shift
+    echo "$label"
+    timeout -k 2 110 "$VAREMARA" build "$@" -o "$out/$label" "$d"
+    for driver in poll epoll io_uring; do
+        timeout -k 2 15 "$out/$label" "$driver"
+    done
+    timeout -k 2 160 "$VAREMARA" test "$@" -run TestPlatform -v std/io/async
+}
+run native -backend native > "$out/a" 2>&1 & first=$!
+run gcc -backend c -cc gcc > "$out/b" 2>&1 & second=$!
+run clang -backend c -cc clang > "$out/c" 2>&1 & third=$!
+status=0
+for id in "$first" "$second" "$third"; do
+    wait "$id" || status=1
+done
+cat "$out/a" "$out/b" "$out/c"
+test "$status" = 0
+for test in TestReadinessParity TestRing TestScriptedWait TestEmbed TestConsumer; do
+    timeout -k 2 60 "$VAREMARA" test -run "$test" -v std/io/async
+done
+for t in android/arm64 windows/amd64 wasip1/wasm32 linux/arm64 linux/riscv64 darwin/arm64 freestanding/amd64; do
+    if timeout -k 2 65 "$VAREMARA" build -target "$t" -o "$out/${t%/*}.exe" "$d" > "$out/build" 2>&1; then
+        test "$t" != freestanding/amd64
+        echo "$t compiled"
+    elif test "$t" = freestanding/amd64; then
+        grep 'package io/async is not available for freestanding' "$out/build"
+    else
+        grep -q 'NoSysroot' "$out/build" || { cat "$out/build";exit 1; }
+        echo "$t missing sysroot, no execution"
+    fi
+done
+echo "Windows under Wine (compatibility layer)"
+(
+ export WINEPREFIX="$out/prefix" HOME="$out/home" WINEDEBUG=-all DISPLAY='' WAYLAND_DISPLAY='' WINEDLLOVERRIDES='mscoree,mshtml,winemenubuilder.exe='
+ export XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share" XDG_CACHE_HOME="$HOME/.cache"
+ if [ -n "${ASYNC_WINE:-}" ]; then
+    echo "Temporary copy of initialized test prefix"
+    cp -a "$ASYNC_WINE" "$WINEPREFIX"
+ fi
+ mkdir -p "$WINEPREFIX" "$HOME"
+ trap 'wineserver -k 2>/dev/null || true; timeout -k 2 10 wineserver -w' EXIT
+ timeout -k 3 260 wine wineboot.exe -i > "$out/boot" 2>&1 || { tail "$out/boot";exit 1; }
+ for backend in poll iocp;do timeout -k 2 40 wine "$out/windows.exe" "$backend";done
+)
+echo "WASI preview 1 with Node $(node -v)"
+timeout -k 2 20 node --input-type=module --disable-warning=ExperimentalWarning - "$out/wasip1.exe" <<'JS'
+import { WASI } from "node:wasi"
+import {readFileSync} from "node:fs"
+let w = new WASI({version:"preview1"})
+const {instance}=await WebAssembly.instantiate(readFileSync(process.argv[2]),w.getImportObject())
+process.exitCode=w.start(instance)
+JS
+echo "Browser callbacks: ${BROWSER_MODE:-default sandbox}"
+examples/async-host/browser/check.sh
+
+$ testdata/run/86.3-platforms/proof.sh
+Live loopback, timer, cancellation and ownership on Linux x86_64
+native
+poll loop worker callback direct
+live 0 double frees 0
+epoll loop worker callback direct
+live 0 double frees 0
+io_uring loop worker callback direct
+live 0 double frees 0
+backend: native
+=== RUN   TestPlatform
+--- PASS: TestPlatform (0.00s)
+    path_test.vare:40: tcp udp ip=poll unix=poll timer=loop channel=callback descriptors=worker mapping=worker file process service resolver sql http-client stream callback=worker
+    path_test.vare:40: tcp udp ip=epoll unix=epoll timer=loop channel=callback descriptors=worker mapping=worker file process service resolver sql http-client stream callback=worker
+    path_test.vare:40: tcp udp ip=io_uring unix=io_uring timer=loop channel=callback descriptors=worker mapping=worker file process service resolver sql http-client stream callback=worker
+    path_test.vare:26: missing rejected before submission
+PASS
+ok  	io/async
+gcc
+poll loop worker callback direct
+live 0 double frees 0
+epoll loop worker callback direct
+live 0 double frees 0
+io_uring loop worker callback direct
+live 0 double frees 0
+backend: c
+=== RUN   TestPlatform
+--- PASS: TestPlatform (0.00s)
+    path_test.vare:40: tcp udp ip=poll unix=poll timer=loop channel=callback descriptors=worker mapping=worker file process service resolver sql http-client stream callback=worker
+    path_test.vare:40: tcp udp ip=epoll unix=epoll timer=loop channel=callback descriptors=worker mapping=worker file process service resolver sql http-client stream callback=worker
+    path_test.vare:40: tcp udp ip=io_uring unix=io_uring timer=loop channel=callback descriptors=worker mapping=worker file process service resolver sql http-client stream callback=worker
+    path_test.vare:26: missing rejected before submission
+PASS
+ok  	io/async
+clang
+poll loop worker callback direct
+live 0 double frees 0
+epoll loop worker callback direct
+live 0 double frees 0
+io_uring loop worker callback direct
+live 0 double frees 0
+backend: c
+=== RUN   TestPlatform
+--- PASS: TestPlatform (0.00s)
+    path_test.vare:40: tcp udp ip=poll unix=poll timer=loop channel=callback descriptors=worker mapping=worker file process service resolver sql http-client stream callback=worker
+    path_test.vare:40: tcp udp ip=epoll unix=epoll timer=loop channel=callback descriptors=worker mapping=worker file process service resolver sql http-client stream callback=worker
+    path_test.vare:40: tcp udp ip=io_uring unix=io_uring timer=loop channel=callback descriptors=worker mapping=worker file process service resolver sql http-client stream callback=worker
+    path_test.vare:26: missing rejected before submission
+PASS
+ok  	io/async
+backend: native
+=== RUN   TestReadinessParity
+--- PASS: TestReadinessParity (0.00s)
+PASS
+ok  	io/async
+backend: native
+=== RUN   TestRing
+--- PASS: TestRing (0.00s)
+=== RUN   TestRingUnavailable
+--- PASS: TestRingUnavailable (0.00s)
+PASS
+ok  	io/async
+backend: native
+=== RUN   TestScriptedWait
+--- PASS: TestScriptedWait (0.00s)
+PASS
+ok  	io/async
+backend: native
+=== RUN   TestEmbedHost
+--- PASS: TestEmbedHost (0.00s)
+=== RUN   TestEmbedWorker
+--- PASS: TestEmbedWorker (0.00s)
+PASS
+ok  	io/async
+backend: native
+=== RUN   TestConsumerFormats
+--- PASS: TestConsumerFormats (0.00s)
+=== RUN   TestConsumerLogging
+--- PASS: TestConsumerLogging (0.00s)
+=== RUN   TestConsumerRefusal
+--- PASS: TestConsumerRefusal (0.00s)
+=== RUN   TestConsumerTemplate
+--- PASS: TestConsumerTemplate (0.00s)
+=== RUN   TestConsumerProgress
+--- PASS: TestConsumerProgress (0.00s)
+PASS
+ok  	io/async
+android/arm64 compiled
+windows/amd64 compiled
+wasip1/wasm32 compiled
+linux/arm64 missing sysroot, no execution
+linux/riscv64 missing sysroot, no execution
+darwin/arm64 missing sysroot, no execution
+testdata/run/86.3-platforms/main.vare:6:2: package io/async is not available for freestanding: it needs an operating system (SPEC §13.1)
+Windows under Wine (compatibility layer)
+Temporary copy of initialized test prefix
+poll loop worker callback direct
+live 0 double frees 0
+iocp loop worker callback direct
+live 0 double frees 0
+WASI preview 1 with Node v26.3.0
+unsupported unsupported direct
+live 0 double frees 0
+Browser callbacks: offline temporary profile, --no-sandbox --no-zygote --host-resolver-rules=MAP_*_~NOTFOUND
+Node PASS promises, timer, DOM, fetch, stream, cancellation, disposal, zero handles and blocks
+Chromium 159.0.8154.112 Built from source for Fedora release 45 (Forty Five)
+<body>PASS promises, timer, DOM, fetch, stream, cancellation, disposal, zero handles and blocks
+exit code 0

@@ -1,0 +1,40 @@
+package async
+
+// Path reports the implementation available before submission. A nil
+// loop can still describe direct memory operations and browser events.
+// Unsupported includes unknown families. A selected path does not imply
+// that the OS will grant access to any particular resource.
+func (l *Loop) Path(family string) string {
+	switch family {
+	case "memory":
+		return "direct"
+	case "browser":
+		return browserPath
+	}
+	if l == nil || !hasSockets {
+		return "unsupported"
+	}
+	switch family {
+	case "tcp", "udp", "ip":
+		return l.Backend()
+	case "unix":
+		if unixHost {
+			return l.Backend()
+		}
+	case "mapping":
+		if unixHost {
+			return "worker"
+		}
+	case "descriptors":
+		if linuxHost {
+			return "worker"
+		}
+	case "timer":
+		return "loop"
+	case "channel", "thread", "wake":
+		return "callback"
+	case "resolver", "http-client", "file", "process", "service", "sql", "stream", "callback":
+		return "worker"
+	}
+	return "unsupported"
+}

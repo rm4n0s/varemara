@@ -2377,6 +2377,8 @@ For a checked build use a fresh `-keep` directory. Keep `app.low` and `app.low.u
 
 ### Other systems
 
+For asynchronous I/O, [check the selected path](../std/ASYNC.md#platforms-863) with `Loop.Path`. Use `syscall/js.EventLoop` for browser events.
+
 Use `-target` to choose a system and processor. The default is the host. This table covers [SPEC §23.1](SPEC.md#231-targets). The last column records the focused checks for 0.19.0-alpha.1 on an Apple silicon Mac with Go 1.27.3, Xcode 27.3 and Apple clang 21.0.0.
 
 | `-target` | Native backend | Through C, with | What is built | Mac check |
