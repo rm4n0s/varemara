@@ -132,3 +132,12 @@ The submitter retains the command, capture and pumps until Check.
 Wait joins stream tasks and preserves stream error order and WaitDelay.
 Disjoint buffers receive bytes directly. Overlapping destinations keep
 the locked writer. The overflow path still drains both streams.
+
+On Linux the waiting worker can drain two private capture pipes while
+polling a process descriptor and the cancellation signal. Reap the child
+before waiting for descendants to close inherited pipes. Keep independent
+tasks for platforms without process descriptors, custom cancellation,
+WaitDelay, recording, overlapping buffers and input that needs pumping.
+For an unmodified directory and implicit environment on Unix, the pumps
+remember only whether the initial keys permit direct inheritance.
+StartProcess still reads the current environment for every child.

@@ -9833,3 +9833,14 @@ for extra arguments and output failures. Preserve application arguments
 after the run separator.
 
 **If changed** Revisit the dispatcher, overview and forwarding tests.
+
+## 2589. Can the command worker drain both outputs? (2027-01-02, step 88.2)
+
+**Chosen meanwhile** Poll the child, cancellation and both private pipes
+together on Linux when the streams require no application callbacks.
+This saves handoffs while retaining prompt reaping even if a descendant
+keeps writing. Keep the existing pumps for unsupported cases. Reuse
+the result of checking initial environment keys, never their values.
+
+**If changed** Recheck cancellation, inherited descriptors, WaitDelay,
+environment edits, exit status, overlapping buffers and truncation.

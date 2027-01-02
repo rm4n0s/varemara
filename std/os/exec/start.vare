@@ -71,7 +71,11 @@ func (c *Cmd) Start() cant AlreadyStarted, NoCommand, InvalidEnv {
 		files[2] = try c.childStderr(files[1])
 		copy(files[3:], c.ExtraFiles)
 
-		env, ok := c.environ(context.allocator)
+		var env []string
+		ok := true
+		if !c.pumps.inherit(c) {
+			env, ok = c.environ(context.allocator)
+		}
 		defer free(env)
 		if !ok {
 			fail InvalidEnv("exec: environment variable contains NUL")

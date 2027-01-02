@@ -1,0 +1,16 @@
+//vare:build !android
+package exec
+
+import (
+	"runtime"
+	"testing"
+)
+
+// covers: VR-3573
+func TestAsyncReusableNoDescriptor(t *testing.T) {
+	var b pairedCapture
+	defer b.close()
+	if b.attach(1, func(int) (int, int) { return -1, runtime.ENOSYS }) || b.active || b.open {
+		t.Fatal("missing process descriptor must select independent pumps")
+	}
+}

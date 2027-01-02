@@ -1,0 +1,10 @@
+//vare:build !android
+package runtime
+
+// ProcessDescriptor opens a close-on-exec handle for polling child exit.
+// The caller owns the returned descriptor on success and must still wait
+// for the child. Older hosts may return ENOSYS.
+func ProcessDescriptor(pid int) (int, int) {
+	const pidfdOpen = 434
+	return ringCall(pidfdOpen, uintptr(pid), 0, 0, 0)
+}

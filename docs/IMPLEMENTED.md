@@ -9556,3 +9556,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Tests:** The new tests reproduced dispatch.UnknownCommand. Verified the overview, all public tools, error routes, argument forwarding and version output.
 - **Checks:** All 12 quick checks passed without omissions. Focused command and requirement tests passed on Linux amd64. Other hosts untested.
 - **Proof:** TestHelpFlags and TestVersionArgument. Qualification remains on hold at the owner’s request.
+
+## 88.2 Reduce child process capture overhead
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-88.2-child-capture
+- **Summary:** Let the waiting worker drain disjoint output pipes and watch cancellation alongside child exit on Linux. Avoid repeated normalization of unchanged Unix environment keys. Keep the existing fallbacks.
+- **Main files:** std/os/exec, std/runtime/pidfd_linux.vare, std/ASYNC.tsv, docs/QUESTIONS.md.
+- **Tests:** The first prototype detached the wake signal too early and hung on cancellation. Move cleanup to function scope. Exercise cancellation behind a pipe barrier, overlapping output, inherited pipes, status, pressure, truncation, environment edits and descriptor fallback.
+- **Checks:** All 16 quick checks passed without omissions. Native package, GCC thread sanitizer, Clang address and undefined behavior sanitizers, reqtrace and portchecks passed on Linux amd64. Other hosts untested.
+- **Proof:** TestAsyncReusablePressure, TestAsyncReusableCancel, TestAsyncReusableExit and TestAsyncReusableNoDescriptor. Five rotations of 600 launches on two CPUs in the hostio comparison with Clang -release -lto and 116 environment keys gave 6026 children/s vs 5091 before, Rust 6394 and Go 5258. CPU fell from 211.75 to 174.91 µs/child and context switches from 20.23 to 6.84. Qualification remains on hold at the owner’s request.

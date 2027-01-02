@@ -825,7 +825,13 @@ func (c *Cmd) Wait() cant NotStarted, AlreadyWaited, Exit, WaitDelayExpired {
 	}
 	c.waited = true
 
+	if c.pumps != nil {
+		c.pumps.pollCapture(c, false)
+	}
 	state, err := c.Process.Wait()
+	if c.pumps != nil {
+		c.pumps.pollCapture(c, true)
+	}
 	c.ProcessState = state
 	since := runtime.Nanotime()
 
@@ -833,7 +839,9 @@ func (c *Cmd) Wait() cant NotStarted, AlreadyWaited, Exit, WaitDelayExpired {
 	w := c.watch
 	if w != nil && (w.thread != nil || c.pumps != nil) { // no thread after a Start that failed
 		atomic.StoreUint32(&w.ended, 1)
-		runtime.Wake(&w.ended)
+		if w.delay > 0 {
+			runtime.Wake(&w.ended)
+		}
 		w.source.Cancel()
 		if pumps := c.pumps; pumps != nil {
 			pumps.watcher.Wait()

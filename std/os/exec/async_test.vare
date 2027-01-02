@@ -379,3 +379,173 @@ func TestAsyncReusableStop(t *testing.T) {
 		t.Fatal("reuse after stop")
 	}
 }
+
+// covers: VR-3573 VR-3575
+func TestAsyncReusableEnvironment(t *testing.T) {
+	if noShell() || emulated() {
+		return
+	}
+	pumps, err := NewAsyncPumps()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pumps.Free()
+	l, p := processLoop(t)
+	defer p.Free()
+	defer l.Free()
+	key := "VARE_ASYNC_WAIT_TEST_882"
+	old, exists := os.LookupEnv(key)
+	defer func() {
+		if exists {
+			_ = os.Setenv(key, old)
+		} else {
+			os.Unsetenv(key)
+		}
+	}()
+	for i, want := range []string{"one", "two", "last", "none", "empty"} {
+		if err := os.Setenv(key, want); err != nil {
+			t.Fatal(err)
+		}
+		cmd := helper(`printf "%s" "${VARE_ASYNC_WAIT_TEST_882-empty}"`)
+		defer cmd.Free()
+		if i == 2 {
+			cmd.Env = []string{strings.Concat(context.temp, key, "=wrong"), strings.Concat(context.temp, key, "=last")}
+		}
+		if i == 3 {
+			cmd.Dir = "."
+		}
+		if i == 4 {
+			cmd.Env = []string{}
+		}
+		var buf [16]byte
+		out := Capture{Stdout: buf[:]}
+		id, err := pumps.Output(l, p, &cmd, &out)
+		if count := commandOK(t, l, id, err); count != len(want) || strings.FromBytes(buf[:out.Out], context.temp) != want {
+			t.Fatal("stale or duplicate environment")
+		}
+	}
+}
+
+// covers: VR-3573
+func TestAsyncReusablePressure(t *testing.T) {
+	if noShell() || emulated() {
+		return
+	}
+	pumps, err := NewAsyncPumps()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pumps.Free()
+	l, p := processLoop(t)
+	defer p.Free()
+	defer l.Free()
+	for _, small := range []bool{false, true, false} {
+		cmd := helper(`printf "%131072s" a >&2; printf "%131072s" b`)
+		defer cmd.Free()
+		out := Capture{Stdout: make([]byte, 131072, context.temp), Stderr: make([]byte, 131072, context.temp)}
+		if small {
+			out.Stderr = out.Stderr[:3]
+		}
+		id, err := pumps.Output(l, p, &cmd, &out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := processResult(t, l, id)
+		err = c.Check()
+		if small {
+			if err == nil || err.Tag.Name != "OutputLimit" || !out.Truncated {
+				t.Fatal("overflow")
+			}
+		} else if err != nil || out.Truncated || out.Stderr[131071] != 'a' {
+			t.Fatal("stderr")
+		}
+		if out.Err != len(out.Stderr) || out.Out != len(out.Stdout) || out.Stdout[131071] != 'b' || c.N != out.Out+out.Err || cmd.NeedsWait() {
+			t.Fatal("drain")
+		}
+	}
+}
+
+// covers: VR-3573
+func TestAsyncReusableKeys(t *testing.T) {
+	for _, tc := range []struct {
+		list []string
+		want bool
+	}{
+		{nil, true}, {[]string{"a=1", "A=2", "x=a=b"}, true}, {[]string{"a=1", "a=2"}, false}, {[]string{"bad"}, false}, {[]string{"=leading"}, false}, {[]string{""}, false},
+	} {
+		if plainEnvironment(tc.list) != tc.want {
+			t.Fatal("environment eligibility")
+		}
+	}
+}
+
+// covers: VR-3573
+func TestAsyncReusableCancel(t *testing.T) {
+	if noShell() || emulated() {
+		return
+	}
+	pumps, err := NewAsyncPumps()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pumps.Free()
+	l, p := processLoop(t)
+	defer p.Free()
+	defer l.Free()
+	for range 4 {
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = r.Close(); _ = w.Close() }()
+		cmd := helper(`printf x >&3; read -r line`)
+		defer cmd.Free()
+		cmd.ExtraFiles = []*os.File{&w}
+		if _, err := cmd.StdinPipe(); err != nil {
+			t.Fatal(err)
+		}
+		var out Capture
+		id, err := pumps.Output(l, p, &cmd, &out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var b [1]byte
+		if n, err := r.Read(b[:]); err != nil || n != 1 || b[0] != 'x' || !l.Cancel(id) {
+			t.Fatal("child barrier")
+		}
+		c := processResult(t, l, id)
+		if err := c.Check(); err == nil || cmd.NeedsWait() || !cmd.waited {
+			t.Fatal("lost cancellation")
+		}
+	}
+}
+
+// covers: VR-3573
+func TestAsyncReusableExit(t *testing.T) {
+	if noShell() || emulated() {
+		return
+	}
+	pumps, err := NewAsyncPumps()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pumps.Free()
+	l, p := processLoop(t)
+	defer p.Free()
+	defer l.Free()
+	cmd := helper(`(printf abc; printf xyz >&2) & exit 7`)
+	defer cmd.Free()
+	var a, b [3]byte
+	out := Capture{Stdout: a[:], Stderr: b[:]}
+	id, err := pumps.Output(l, p, &cmd, &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := processResult(t, l, id)
+	if err := c.Check(); err == nil || err.Tag != Cmd.Wait.Exit || cmd.ProcessState.ExitCode() != 7 || cmd.NeedsWait() {
+		t.Fatal("lost child status")
+	}
+	if out.Truncated || out.Out != 3 || out.Err != 3 || strings.FromBytes(a[:], context.temp) != "abc" || strings.FromBytes(b[:], context.temp) != "xyz" {
+		t.Fatal("missed inherited output")
+	}
+}

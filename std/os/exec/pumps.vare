@@ -3,6 +3,8 @@ package exec
 import (
 	"io/async"
 	"mem"
+	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"thread"
@@ -12,11 +14,13 @@ import (
 // independent capacity for all three streams and the cancellation watcher.
 // Keep it stationary until Free. Stop submitters before freeing it.
 type AsyncPumps struct {
-	pool    *thread.Pool
-	busy    uint32
-	watcher sync.WaitGroup
-	watched error
-	copied  [3]error
+	pair                 pairedCapture
+	pool                 *thread.Pool
+	checkedEnv, plainEnv bool
+	busy                 uint32
+	watcher              sync.WaitGroup
+	watched              error
+	copied               [3]error
 }
 
 // NewAsyncPumps starts a reusable set of pumps. Free after the last Check.
@@ -31,6 +35,7 @@ func (p *AsyncPumps) Free() {
 		panic("exec: pumps still in use")
 	}
 	if p.pool != nil {
+		p.pair.close()
 		_ = p.pool.Close()
 		p.pool = nil
 	}
@@ -59,6 +64,9 @@ func (c *Cmd) releasePumps() {
 }
 
 func (p *AsyncPumps) launch(c *Cmd) {
+	if p.launchPair(c) {
+		return
+	}
 	for i, job := range c.copies {
 		job.limited = c.WaitDelay != 0
 		p.pool.Go(func() cant {
@@ -73,4 +81,34 @@ func (p *AsyncPumps) launch(c *Cmd) {
 			p.watcher.Done()
 		})
 	}
+}
+
+// inherit reports whether os.StartProcess can inherit the environment
+// directly. Inspect only the immutable initial list. Setenv, Unsetenv and
+// Clearenv preserve well-formed unique keys on Unix. StartProcess takes
+// the current snapshot on every call. Never cache values or pointers.
+func (p *AsyncPumps) inherit(c *Cmd) bool {
+	if p == nil || windows || c.Dir != "" || c.Env != nil {
+		return false
+	}
+	if !p.checkedEnv {
+		p.checkedEnv = true
+		env := make([]string, runtime.NumEnv())
+		defer free(env)
+		for i := range env {
+			env[i] = runtime.Env(i)
+		}
+		p.plainEnv = plainEnvironment(env)
+	}
+	return p.plainEnv
+}
+
+func plainEnvironment(env []string) bool {
+	for _, entry := range env {
+		if strings.IndexByte(entry, '=') <= 0 {
+			return false
+		}
+	}
+	n, ok := dedupEnv(env)
+	return ok && n == len(env)
 }

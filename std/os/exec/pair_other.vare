@@ -1,0 +1,8 @@
+//vare:build !linux || android
+package exec
+
+type pairedCapture struct{}
+
+func (b *pairedCapture) close()                       {}
+func (p *AsyncPumps) launchPair(c *Cmd) bool          { return false }
+func (p *AsyncPumps) pollCapture(c *Cmd, exited bool) {}

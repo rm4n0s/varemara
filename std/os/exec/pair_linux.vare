@@ -1,0 +1,143 @@
+//vare:build !android
+package exec
+
+import (
+	"cancel"
+	"internal/reactor"
+	"io"
+	"mem"
+	"runtime"
+)
+
+type pairedCapture struct {
+	signal       reactor.Signal
+	open, active bool
+	fds          [4]runtime.PollFD
+}
+
+func (b *pairedCapture) close() {
+	if b.open {
+		b.signal.Close()
+		b.open = false
+	}
+}
+
+// The command worker can poll private output pipes, cancellation and
+// child exit together. Keep the independent pumps for application
+// callbacks, overlapping buffers, recording and WaitDelay.
+func (p *AsyncPumps) launchPair(c *Cmd) bool {
+	if len(c.copies) != 2 || c.watch == nil || c.Cancel != nil || c.WaitDelay != 0 || context.fate != nil {
+		return false
+	}
+	for _, job := range c.copies {
+		if dst, ok := job.dst.(*captureWriter); !ok || !dst.direct || job.in {
+			return false
+		}
+	}
+	b := &p.pair
+	if !b.attach(c.Process.Pid, runtime.ProcessDescriptor) {
+		return false
+	}
+	for i, job := range c.copies {
+		b.fds[i] = runtime.PollFD{Fd: int32(job.end.Fd()), Events: runtime.POLLIN}
+	}
+	b.fds[2] = runtime.PollFD{Fd: int32(b.signal.Descriptor()), Events: runtime.POLLIN}
+	b.active = true
+	return true
+}
+
+func (b *pairedCapture) attach(pid int, open func(int) (int, int)) bool {
+	pidfd, e := open(pid)
+	if e != 0 {
+		return false
+	}
+	if !b.open {
+		if b.signal.Open() != 0 {
+			_ = runtime.FileClose(pidfd)
+			return false
+		}
+		b.open = true
+	}
+	b.fds[3] = runtime.PollFD{Fd: int32(pidfd), Events: runtime.POLLIN}
+	return true
+}
+
+// Observe exit before waiting. A descendant can hold a pipe open long
+// after the child has exited, so reap before draining its remaining data.
+func (p *AsyncPumps) pollCapture(c *Cmd, exited bool) {
+	b := &p.pair
+	if !b.active {
+		return
+	}
+	context.allocator = mem.Heap()
+	context.cancel = nil
+	fds := b.fds[:]
+	w := c.watch
+	var event cancel.Notification
+	notify := &event
+	if exited {
+		b.active = false
+	} else {
+		notify.Watch(w.source.Token(), &b.signal)
+	}
+	defer func() {
+		if !exited {
+			notify.Detach()
+			b.signal.Take()
+			_ = runtime.FileClose(int(fds[3].Fd))
+			fds[3].Fd = -1
+			fds[2].Fd = -1
+		}
+	}()
+	var overflow [8192]byte
+	for !exited || fds[0].Fd >= 0 || fds[1].Fd >= 0 {
+		_, e := runtime.Poll(fds, -1)
+		if e == runtime.EINTR {
+			continue
+		}
+		if e != 0 {
+			// Fall back to independent transfers at their current offsets.
+			b.active = false
+			for i, job := range c.copies {
+				if fds[i].Fd >= 0 {
+					p.pool.Go(func() cant { context.cancel = nil; p.copied[i] = job.run() })
+				}
+			}
+			if !exited && fds[2].Fd >= 0 {
+				p.watcher.Add(1)
+				p.pool.Go(func() cant { p.watched = w.run(); p.watcher.Done() })
+			}
+			return
+		}
+		if fds[3].Revents != 0 {
+			return
+		}
+		if fds[2].Revents != 0 {
+			p.watched = w.run()
+			fds[2].Fd = -1
+		}
+		for i, job := range c.copies {
+			if fds[i].Revents == 0 {
+				continue
+			}
+			dst := job.dst.(*captureWriter)
+			data := dst.buf[dst.n:]
+			extra := len(data) == 0
+			if extra {
+				data = overflow[:]
+			}
+			n, err := job.src.Read(data)
+			if err != nil {
+				if err.Tag != io.Reader.Read.EOF {
+					p.copied[i] = err
+				}
+				_ = job.end.Close()
+				fds[i].Fd = -1
+			} else if extra {
+				dst.full = true
+			} else {
+				dst.n += n
+			}
+		}
+	}
+}

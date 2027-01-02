@@ -160,7 +160,7 @@
 @net/textproto	c46fb1659b39aa49be237245	review
 @net/url	3fde12a27eff964aaa2b6156	review
 @os	934dddd5418236a78fd71ad9	review
-@os/exec	e52d6efc06e4df14391653a6	review
+@os/exec	c9d46b56966870aca650e16f	review
 @os/signal	25ec1bc979b1ead6ec4a3445	review
 @os/user	cb28d791032981be85c0cac0	review
 @path	d23fde1c78bd1c72bd87eed0	review
@@ -168,7 +168,7 @@
 @reflect	0c9ade5220d090fa5678b1ea	review
 @regexp	e170ab899c110b2e9845ad34	review
 @regexp/syntax	fa96e6e8bfe0122dc77868a6	review
-@runtime	a4043be5e563c01d2a804aab	review
+@runtime	eb6d33579d752ae6cae8b473	review
 @runtime/pprof	44a2ed21b8a995563d298726	review
 @simd	620b57f8f4389e53fe0f132a	review
 @slices	5f9a8ba34ae92dd996cbefda	review
@@ -6609,6 +6609,7 @@ runtime.PortTransfer	host,variant,via	service
 runtime.PortWait	host,variant,via	service
 runtime.PortWake	host,variant,via	service
 runtime.ProcessAwait	callback,host,variant,via	service
+runtime.ProcessDescriptor	host,variant,via	service
 runtime.ProcessForget	host,variant,via	service
 runtime.ProcessSignal	host,variant,via	service
 runtime.ProcessStart	callback,host,variant,via	service
