@@ -120,6 +120,13 @@ func (p *AsyncPumps) pollCapture(c *Cmd, exited bool) {
 			if fds[i].Revents == 0 {
 				continue
 			}
+			// A hangup without readable data is EOF on a private
+			// pipe. POLLIN with POLLHUP still has bytes to drain.
+			if fds[i].Revents == runtime.POLLHUP {
+				_ = job.end.Close()
+				fds[i].Fd = -1
+				continue
+			}
 			dst := job.dst.(*captureWriter)
 			data := dst.buf[dst.n:]
 			extra := len(data) == 0

@@ -9666,3 +9666,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Tests:** TestFinalBlock, TestPublicSchedule, RFC 8448 schedule, HKDF lengths, TLS package including ACVP, TestCrypto and async TLS tests.
 - **Checks:** All 17 quick checks passed. Native hash, HKDF, HMAC, TLS schedule and TLS tests, GCC thread sanitizer on async TLS, Go compatibility, package, outcome and async checks passed. Deferred the full affected preview of 1,098 checks on Linux amd64. Other hosts untested.
 - **Proof:** Three rotating rounds of three seconds yielded 30,833 verified fresh exchanges/s, Rust 26,329. Both servers had outliers during tuning. Use the five-round comparison in 91.4. These changes have no independent audit. Qualification remains on hold at the owner’s request.
+
+## 91.3 Reduce child launch allocations and capture cleanup
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-91.3-child
+- **Summary:** Keep the common three-stream launch tables local and recognize EOF on private Linux capture pipes without a redundant read. Keep heap storage for larger descriptor lists through spawn.
+- **Main files:** std/os/exec.vare, std/os/exec/{start,pair_linux,async_test}.vare, decision 2600.
+- **Tests:** TestAsyncReusableExtraFiles, pressure, truncation, inherited pipes, cancellation, exit and WaitDelay. Initial WaitDelay and cancellation tests exposed early release of larger tables in an experimental version. Moved cleanup to the enclosing scope and reran.
+- **Checks:** All 14 quick checks passed, plus native and GCC thread-sanitized async command tests and package, outcome and async inventories. The affected preview selected 1,098 checks and was deferred on Linux amd64. Other hosts untested.
+- **Proof:** Five rotating rounds of 600 children with the inherited environment gave 6,303/s, previous 6,241, Rust 6,702, Go 5,657. The difference from the previous build was small. Final comparison in 91.4. Qualification remains on hold at the owner’s request.

@@ -259,8 +259,21 @@ func startProcess(path *byte, argv, env []string, dir *byte, files []*File) (pid
 		}
 		cenv = own
 	}
-	fds := make([]int32, len(files))
-	defer free(fds)
+	// The usual three streams need at most twelve shuffle actions.
+	var stdFD [3]int32
+	var stdOps [12]runtime.SpawnOp
+	var extraFD []int32
+	var extraOps []runtime.SpawnOp
+	fds, ops := stdFD[:], stdOps[:]
+	if len(files) <= len(stdFD) {
+		fds = fds[:len(files)]
+	} else {
+		extraFD = make([]int32, len(files))
+		extraOps = make([]runtime.SpawnOp, 3*len(files)+3)
+		fds, ops = extraFD, extraOps
+	}
+	defer free(extraFD)
+	defer free(extraOps)
 	for i, f := range files {
 		fds[i] = -1
 		if f != nil {
@@ -270,8 +283,6 @@ func startProcess(path *byte, argv, env []string, dir *byte, files []*File) (pid
 			fds[i] = int32(f.fd)
 		}
 	}
-	ops := make([]runtime.SpawnOp, 3*len(files)+3)
-	defer free(ops)
 	return runtime.ProcessStart(path, cargv, cenv, dir, fds, ops)
 }
 

@@ -377,3 +377,7 @@ Two programs: `testdata/run/11.15-os` prints what a session with files gives (cr
 ### iOS
 
 The app's HOME and TMPDIR locate its sandbox. Cache and config follow Darwin under HOME/Library. Without HOME, UserHomeDir falls back to / as in Go. The simulator tests raise their own soft descriptor limit to exercise deep removal. Tests requiring a child process cannot run on iOS even if the simulator exposes /bin/sh.
+
+Starting a process with at most three file descriptors uses fixed
+descriptor and shuffle arrays on the stack. Larger tables remain
+allocated until ProcessStart returns.

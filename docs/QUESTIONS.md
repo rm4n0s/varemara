@@ -9974,3 +9974,15 @@ of these changes has been performed.
 
 **If changed** Recheck both PSK modes, hash lengths and splits, the
 published vectors, certificate validation and full handshakes.
+
+## 2600. Which child capture costs can be avoided safely? (2027-01-02, step 91.3)
+
+**Decision** Keep three-stream launch tables on the stack. Continue to
+allocate larger tables through spawn. Treat a lone POLLHUP on a private
+Linux pipe as EOF. Retain the reader for POLLIN with POLLHUP. Keep the
+pidfd, cancellation watcher and fallback transfer workers. Reusing the
+file objects and carrying readiness across reap showed inconsistent
+gains, so omit both.
+
+**If changed** Recheck extra files, delayed descendants, cancellation,
+output pressure and the transition between queued data and EOF.

@@ -579,3 +579,46 @@ func TestAsyncReusablePipeEnd(t *testing.T) {
 		}
 	}
 }
+
+// covers: VR-3573
+func TestAsyncReusableExtraFiles(t *testing.T) {
+	if noShell() || emulated() {
+		return
+	}
+	pumps, err := NewAsyncPumps()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pumps.Free()
+	l, p := processLoop(t)
+	defer p.Free()
+	defer l.Free()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close(); _ = w.Close() }()
+	if _, err := w.Write([]byte{'a', '\n'}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, external := range []bool{false, true, false} {
+		script := "printf a; printf b >&2"
+		if external {
+			script = "read -r line <&3; printf %s \"$line\"; printf b >&2"
+		}
+		cmd := helper(script)
+		defer cmd.Free()
+		if external {
+			cmd.ExtraFiles = []*os.File{&r}
+		}
+		var a, b [1]byte
+		output := Capture{Stdout: a[:], Stderr: b[:]}
+		id, err := pumps.Output(l, p, &cmd, &output)
+		if commandOK(t, l, id, err) != 2 || output.Truncated || a[0] != 'a' || b[0] != 'b' {
+			t.Fatal("failed to drain capture with changing descriptors")
+		}
+	}
+}

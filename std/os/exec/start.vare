@@ -64,8 +64,14 @@ func (c *Cmd) Start() cant AlreadyStarted, NoCommand, InvalidEnv {
 	// What the process is started with is given back before the first thread
 	// runs: the threads share context.allocator.
 	{
-		files := make([]*os.File, 3+len(c.ExtraFiles))
-		defer free(files)
+		var standard [3]*os.File
+		var extra []*os.File
+		files := standard[:]
+		if len(c.ExtraFiles) > 0 {
+			extra = make([]*os.File, 3+len(c.ExtraFiles))
+			files = extra
+		}
+		defer free(extra)
 		files[0] = try c.childStdin()
 		files[1] = try c.writerDescriptor(c.Stdout)
 		files[2] = try c.childStderr(files[1])

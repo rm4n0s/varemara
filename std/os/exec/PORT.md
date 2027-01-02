@@ -145,3 +145,9 @@ StartProcess still reads the current environment for every child.
 Start and the stream tasks can close descriptors before Wait and Free.
 Skip the second close on a closed handle. TestAsyncReusablePipeEnd checks
 separate end-of-file events, empty output and a final buffer filled exactly.
+
+Start keeps the three standard file pointers locally. With ExtraFiles
+the larger table lives through StartProcess. On Linux private capture
+pipes with a hangup alone have reached EOF. Read any remaining bytes
+when the same poll reports readable data. TestAsyncReusableExtraFiles
+alternates both launch paths with full stdout and stderr buffers.
