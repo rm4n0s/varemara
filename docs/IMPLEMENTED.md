@@ -9686,3 +9686,11 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Tests:** TestRingWakeRearm, TestStaticSensitiveNames, Linux ring tests, HPACK suite and TestLoopHTTP2 including flow control, failed sends and deadlines. A poll-before-receive experiment increased CPU time and was removed.
 - **Checks:** All 18 quick checks passed, as did focused native and GCC thread-sanitized HTTP/2 checks, native ring and HPACK tests, CLI help and version tests, requirements, package, outcome and async inventories. The affected preview selected 1,098 checks and was deferred on Linux amd64. Other hosts untested.
 - **Proof:** Five rotating rounds with Clang release LTO, Rust release and Go in that order of columns. Joined responses/s 105,051 / 112,951 / 97,056. Verified fresh TLS/s 27,513 / 28,653 / 23,046. Children/s 5,950 / 6,159 / 5,226. HTTP/2 single stream 267,060 / 239,473 / 164,770 requests/s at 7.958 / 7.088 / 13.322 CPU microseconds, eight streams 545,028 / 514,925 / 197,837 at 5.116 / 5.360 / 14.428. Raw trials belong to varemara-versus-others under benchmarks/{network,https,hostio,http2}/results/2027-01-02-m91/. Qualification remains on hold at the owner’s request.
+
+## M92 fix: Refresh manifest and WebAssembly test records
+
+- **Date:** 2027-01-02
+- **Branch:** fix/step-92-test-records
+- **Summary:** Account for the excluded reactor wake source in Linux manifests and explain two existing WebAssembly exclusions. No tests or variants were disabled.
+- **Tests:** TestManifestFiles and TestSkipWasmFiles both failed at 317e3665 and passed after the corrections.
+- **Checks:** All 14 quick checks passed on Linux amd64. Other hosts untested. Qualification remains on hold.

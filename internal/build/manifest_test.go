@@ -96,6 +96,9 @@ func TestManifestFiles(t *testing.T) {
 			system := targetOf(opts.Target, "").System
 			if hasReactor && (system == "linux" || system == "darwin") {
 				leftOut = append(leftOut, "std:internal/reactor/set_other.vare")
+				if system == "linux" {
+					leftOut = append(leftOut, "std:internal/reactor/wake_other.vare")
+				}
 			}
 			if tt.opts.Target == TargetFreestanding {
 				leftOut = append(leftOut, "std:time/zoneinfo_unix.vare", "std:runtime/kernel_hosted_nondarwin.vare")
