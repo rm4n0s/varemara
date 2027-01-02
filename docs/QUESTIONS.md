@@ -9657,3 +9657,9 @@ The port uses the active version's Unicode 17.0.0 data, including its defaults f
 **Chosen meanwhile** Keep a Unix listener's close and unlink policy with its net wrapper. Transfer idle sockets through netfd and use Packet.Path for named peers. Use ReadPacket on streams with control data, with at least one payload byte. Close received rights on truncated control data and when the loop drains an unchecked result. There is no synchronous IPConn to move. ListenIP binds a numeric address with an explicit protocol and preserves the host's raw IP representation and permission result.
 
 **If changed** Revisit descriptor cleanup, stream handoff, packet address storage and the platform tests.
+
+## 2569. Where does a resolver wait for a DNS reply? (2027-01-02, step 81.3)
+
+**Chosen meanwhile** Keep the resolver's policy and parser on a bounded worker. Run standard DNS I/O on the submitting loop using one private child and a bounded transfer window. The worker waits between commands, so give resolution its own pool. Explicit Dial hooks keep their usual semantics. The existing resolver does not coalesce lookups. Preserve independent cancellation even for equal queries. Transfer structured results at Check and free them on drain.
+
+**If changed** Revisit worker saturation, per-query deadlines, forced drain and the transport fallback tests.

@@ -8,6 +8,7 @@
 package net
 
 import (
+	"time"
 	"cmp"
 	"internal/bytealg"
 	"internal/dnsmessage"
@@ -49,6 +50,8 @@ type Resolver struct {
 	// The resolver frees the connection.
 	// If nil, the default dialer is used.
 	Dial func(network, address string) Conn cant
+
+	dnsDial func(string, string, time.Time) DNSStream cant
 
 	// For the tests: other files, and the name of this machine.
 	hosts, config, host string
@@ -950,4 +953,16 @@ func reverseaddr(ip IP, a mem.Allocator) string {
 	// Append "ip6.arpa." and return (buf already has the final .)
 	buf = append(buf, "ip6.arpa."...)
 	return text(buf)
+}
+
+// WithLookupFiles copies r and selects host and resolver configuration
+// files for this resolver. Empty paths keep the host defaults. The paths
+// and local host name are borrowed for the lifetime of the copy.
+func (r *Resolver) WithLookupFiles(hosts, config, host string) Resolver {
+	var cfg Resolver
+	if r != nil {
+		cfg = *r
+	}
+	cfg.hosts, cfg.config, cfg.host = hosts, config, host
+	return cfg
 }

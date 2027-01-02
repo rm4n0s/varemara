@@ -9326,3 +9326,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Tests:** Named and unnamed sockets, sequenced packets, half-close, missing and retained paths, descriptor disposal on truncation and drain, cancellation, HTTP and HTTPS with workers and inline handlers. Fixed test buffer lifetime and server capture during development. A timed-out run left a test socket under std, which blocked two package checks. Moved fixtures to temporary directories and reran.
 - **Checks:** All 21 quick checks passed without omissions. Native package and HTTP regressions, focused GCC thread sanitizer, C stack, reqtrace and portchecks passed. Runtime portcheck initially rejected the format of two existing source attributions. Corrected both and repeated quick checks. Live Linux amd64, scripted IP success and permission failure, Windows amd64 cross-build and Darwin arm64 profile only.
 - **Proof:** Step 81.4 combines network results. Full validation deferred through v0.30.
+
+## 81.3 Resolve names without blocking the loop
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-81.3-resolver
+- **Summary:** Submit all eleven Resolver lookups with typed Answer ownership. Keep policy, configuration and blocking hooks on a bounded worker. Run standard UDP and TCP exchanges as private operations on the owner loop. Keep equal lookups independent. Retire cancellation watchers before releasing their providers.
+- **Main files:** std/io/async/{lookup,dns,pool,loop,lookup_test}.vare, resolver fixtures, std/net/{lookup,dnsclient}.vare, embed list, port notes, inventory, decision 2569 and ledger.
+- **Tests:** Hosts, services, forward and reverse records, search order, missing names, malformed replies, timeout, truncated UDP to split TCP, custom dial hook, held resolver workers with unrelated traffic, independent cancellation, drain and allocation failure. Added the admission route tests identified by the initial package run.
+- **Checks:** All 16 quick checks passed without omissions. Focused native tests, GCC thread sanitizer, reqtrace and portchecks passed on Linux amd64. Windows amd64 cross-build only. Blocking hooks simulated a stalled system resolver.
+- **Proof:** Step 81.4 combines network results. Full validation deferred through v0.30.

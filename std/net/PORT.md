@@ -233,3 +233,8 @@ UnixConn.MoveSocket and TakeUnixSocket exchange an idle descriptor with
 io/async. UnixListener.MoveListener, AcceptedSocket and ReleaseListener
 preserve Close and SetUnlinkOnClose. On Unix, CloseUnixRights releases
 descriptors in ancillary data the receiver does not keep.
+
+Resolver.WithLookupFiles selects the host and resolver configuration files
+on a copy. WithDNSDial selects the DNSStream transport used by io/async.
+A custom Resolver.Dial still wins. The parser, search list, checks for
+unrelated responses, truncation fallback and typed results are shared.

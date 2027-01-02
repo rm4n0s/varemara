@@ -1,0 +1,166 @@
+package async
+
+import (
+	"cancel"
+	"mem"
+	"net"
+	"sync"
+	"time"
+)
+
+// A resolver worker applies the existing policy and parser. It posts one
+// command at a time to the loop owner, never calling a socket API itself.
+// Keep transport storage independent of the worker's stack during drain.
+type dnsWire struct {
+	loop                  *Loop
+	a                     mem.Allocator
+	server                string
+	mu                    sync.Mutex
+	ready                 sync.Cond
+	pending, stopped, udp bool
+	command               Kind
+	address               string
+	deadline              time.Time
+	n                     int
+	err                   error
+	data                  [4096]byte
+	packet                Packet
+	limit                 *cancel.Source
+	handle                Handle
+	child                 ID
+}
+
+func (w *dnsWire) dial(network, address string, deadline time.Time) net.DNSStream cant {
+	if w.server != "" {
+		address = w.server
+	}
+	w.mu.Lock()
+	w.address, w.udp, w.deadline = address, network == "udp", deadline
+	_ = try w.request(ConnectDone, nil)
+	return w
+}
+
+func (w *dnsWire) Read(b []byte) int cant {
+	w.mu.Lock()
+	return try w.request(ReadDone, b)
+}
+
+func (w *dnsWire) Write(b []byte) int cant {
+	w.mu.Lock()
+	return try w.request(WriteDone, b)
+}
+
+func (w *dnsWire) Free() {
+	w.mu.Lock()
+	_, _ = w.request(CloseDone, nil)
+}
+
+// Only the worker waits on the condition. DNS requests are bounded by
+// the question, header and OPT record. Larger TCP replies use ReadFull.
+func (w *dnsWire) request(k Kind, b []byte) int cant {
+	defer w.mu.Unlock()
+	if !w.stopped {
+		w.command, w.pending, w.n = k, true, min(len(b), len(w.data))
+		if k == WriteDone {
+			copy(w.data[:], b)
+		}
+		w.loop.Wake()
+		for w.pending && !w.stopped {
+			w.ready.Wait()
+		}
+	}
+	if w.stopped {
+		try cancel.Check()
+		return 0
+	}
+	if w.err != nil {
+		err := w.err
+		w.err = nil
+		fail err
+	}
+	if k == ReadDone {
+		copy(b, w.data[:w.n])
+	}
+	return w.n
+}
+
+func (w *dnsWire) interrupt() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.stopped = true
+	if w.child != (ID{}) {
+		_ = w.loop.Cancel(w.child)
+	}
+	w.ready.Signal()
+}
+
+func (w *dnsWire) retire() {
+	if w.handle != (Handle{}) {
+		w.loop.release(&w.loop.sockets[w.handle.key.Index()])
+		w.handle = Handle{}
+	}
+	if w.limit != nil {
+		w.limit.Free()
+		w.limit = nil
+	}
+}
+
+func (w *dnsWire) drive() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.pending && !w.stopped && w.child == (ID{}) {
+		w.err = w.start()
+	}
+	if w.child != (ID{}) {
+		c, ok := w.loop.Take(w.child)
+		if !ok {
+			w.loop.WaitFor(w.child)
+			return false
+		}
+		w.err = c.Check()
+		w.child = ID{}
+		w.n = c.N
+		if w.command == ConnectDone && w.err == nil {
+			w.handle = c.Conn
+		}
+	}
+	if w.stopped || w.pending && (w.command == CloseDone || w.command == ConnectDone && w.err != nil) {
+		w.retire()
+	}
+	if w.pending {
+		w.pending = false
+		w.ready.Signal()
+	}
+	return true
+}
+
+func (w *dnsWire) start() cant {
+	if w.command == CloseDone {
+		return
+	}
+	if w.command == ConnectDone {
+		w.limit = cancel.WithDeadline(w.deadline, w.a)
+	}
+	context.cancel = w.limit.Token()
+	if w.command == ConnectDone {
+		if w.udp {
+			w.handle = try w.loop.DialUDP("udp", "", w.address)
+		} else {
+			w.child = try w.loop.Connect("tcp", w.address)
+		}
+		return
+	}
+	buf := w.data[:w.n]
+	if w.udp {
+		w.packet = Packet{Data: buf}
+		if w.command == ReadDone {
+			w.child = try w.loop.ReadPacket(w.handle, &w.packet)
+		} else {
+			w.child = try w.loop.WritePacket(w.handle, &w.packet)
+		}
+	} else if w.command == ReadDone {
+		w.child = try w.loop.Read(w.handle, buf)
+	} else {
+		w.child = try w.loop.Write(w.handle, buf)
+	}
+}

@@ -1,0 +1,451 @@
+//vare:build !wasm32
+package async
+
+import (
+	"mem"
+	"cancel"
+	"time"
+	"sync"
+	"sync/atomic"
+	"net"
+	"testing"
+	"internal/dnsmessage"
+	"strings"
+)
+
+func lookupConfig() net.Resolver {
+	return net.DefaultResolver.WithLookupFiles("testdata/hosts", "testdata/resolv.conf", "local.test")
+}
+
+func resolverPool(t *testing.T) *Pool {
+	p, err := NewPool(PoolConfig{Workers: 2, Queue: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// covers: VR-3565
+func TestLookupLocal(t *testing.T) {
+	p := resolverPool(t)
+	defer p.Free()
+	l := testLoop(t)
+	defer l.Free()
+	r := lookupConfig()
+	var dst Answer
+	if _, err := p.Lookup(l, &r, Query{}, &dst); err == nil || !err.HasRoute(Pool.Lookup.InvalidQuery) {
+		t.Fatal("query")
+	}
+	q := Query{Kind: "Host", Name: "static.test"}
+	a := p.a
+	f := mem.NewFailing(0, a)
+	p.a = &f
+	_, err := p.Lookup(l, &r, q, &dst)
+	p.a = a
+	if err == nil || !err.HasRoute(Pool.Lookup.NoMemory) {
+		t.Fatal("allocation")
+	}
+	for _, kind := range []string{"Host", "IP", "IPAddr", "NetIP", "Port", "Addr", "CNAME"} {
+		t.Log(kind)
+		q = Query{Kind: kind, Name: "static.test", Network: "ip4"}
+		if kind == "Port" {
+			q.Service, q.Network = "https", "tcp"
+		}
+		if kind == "Addr" {
+			q.Name = "192.0.2.1"
+		}
+		id, err := p.Lookup(l, &r, q, &dst)
+		if err != nil {
+			t.Fatal(err)
+		}
+		success(t, l, id)
+		switch kind {
+		case "Host":
+			if len(dst.Strings) != 1 || dst.Strings[0] != "192.0.2.1" {
+				t.Fatal("host")
+			}
+		case "Addr":
+			if len(dst.Strings) != 1 || dst.Strings[0] != "static.test." {
+				t.Fatal("reverse")
+			}
+		case "Port":
+			if dst.Port != 443 {
+				t.Fatal("port")
+			}
+		case "CNAME":
+			if dst.CNAME != "static.test." {
+				t.Fatal(dst.CNAME)
+			}
+		default:
+			if len(dst.IP)+len(dst.IPAddr)+len(dst.NetIP) != 1 {
+				t.Fatal("ip")
+			}
+		}
+		dst.Free()
+	}
+	id, err := p.Lookup(l, &r, Query{Kind: "Addr", Name: "bad"}, &dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := one(t, l, id)
+	if err := c.Check(); err == nil || !err.HasRoute(net.Resolver.LookupAddr.InvalidIP) {
+		t.Fatal("reverse tag")
+	}
+}
+
+func localAnswer(t *testing.T, b []byte, mode string) [dynamic]byte {
+	var parser dnsmessage.Parser
+	h, err := parser.Start(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, ok, err := parser.Question()
+	if !ok || err != nil {
+		t.Fatal("no question")
+	}
+	if mode == "first" || mode == "second" {
+		name := strings.FromBytes(q.Name.Bytes(), context.temp)
+		if name != strings.Concat(context.temp, "svc.", mode, ".test.") {
+			t.Fatal(name)
+		}
+	}
+	h.Response, h.RecursionAvailable, h.Truncated = true, true, mode == "truncate"
+	if mode == "first" || mode == "missing" {
+		h.RCode = dnsmessage.RCodeNameError
+	}
+	builder := dnsmessage.NewBuilder(nil, h)
+	builder.StartQuestions()
+	builder.Question(q)
+	builder.StartAnswers()
+	head := dnsmessage.ResourceHeader{Name: q.Name, Class: dnsmessage.ClassINET}
+	target, _ := dnsmessage.NewName("answer.test.")
+	if !h.Truncated && h.RCode == 0 {
+		switch q.Type {
+		case dnsmessage.TypeA:
+			builder.AResource(head, dnsmessage.AResource{[4]byte{192, 0, 2, 2}})
+		case dnsmessage.TypeSRV:
+			builder.SRVResource(head, dnsmessage.SRVResource{Target: target, Port: 123})
+		case dnsmessage.TypeMX:
+			builder.MXResource(head, dnsmessage.MXResource{MX: target})
+		case dnsmessage.TypeNS:
+			builder.NSResource(head, dnsmessage.NSResource{NS: target})
+		case dnsmessage.TypeTXT:
+			builder.TXTResource(head, "text")
+		case dnsmessage.TypePTR:
+			builder.PTRResource(head, dnsmessage.PTRResource{PTR: target})
+		}
+	}
+	out, err := builder.Finish()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func answerPacket(t *testing.T, l *Loop, h Handle, mode string) {
+	var b [1500]byte
+	packet := Packet{Data: b[:]}
+	id, err := l.ReadPacket(h, &packet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := success(t, l, id).N
+	if mode == "silent" {
+		return
+	}
+	out := localAnswer(t, b[:n], mode)
+	defer free(out)
+	if mode == "malformed" {
+		packet.Data = out[:2]
+		id, err = l.WritePacket(h, &packet)
+		if err != nil {
+			t.Fatal(err)
+		}
+		success(t, l, id)
+	}
+	packet.Data = out[:]
+	id, err = l.WritePacket(h, &packet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	success(t, l, id)
+}
+
+func dnsServer(t *testing.T, l *Loop) (Handle, string) {
+	h, err := l.ListenUDP("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr, err := l.LocalAddr(h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h, addr.String(context.temp)
+}
+
+// covers: VR-3565
+func TestLookupRecords(t *testing.T) {
+	p := resolverPool(t)
+	defer p.Free()
+	l, err := New(Config{MaxConnections: 4, MaxOperations: 6})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Free()
+	r := lookupConfig()
+	h, server := dnsServer(t, l)
+	for _, kind := range []string{"MX", "NS", "SRV", "TXT", "Addr", "IP", "missing", "silent"} {
+		t.Log(kind)
+		q := Query{Kind: kind, Name: "svc.example.", Network: "tcp", Service: "mail", Server: server}
+		if kind == "Addr" {
+			q.Name = "192.0.2.2"
+		}
+		if kind == "IP" {
+			q.Name, q.Network = "svc", "ip4"
+		}
+		if kind == "missing" || kind == "silent" {
+			q.Kind = "MX"
+		}
+		var dst Answer
+		id, err := p.Lookup(l, &r, q, &dst)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if kind == "IP" {
+			answerPacket(t, l, h, "first")
+			answerPacket(t, l, h, "second")
+		} else if kind == "TXT" {
+			answerPacket(t, l, h, "malformed")
+		} else {
+			answerPacket(t, l, h, kind)
+		}
+		c := one(t, l, id)
+		err = c.Check()
+		if kind == "silent" {
+			if err == nil || err.Tag.Name != "DeadlineExceeded" {
+				t.Fatalf("timeout %v", err)
+			}
+		} else if kind == "missing" {
+			if !net.IsNotFound(err) {
+				t.Fatal("missing")
+			}
+		} else {
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch kind {
+			case "MX":
+				if len(dst.MX) != 1 || dst.MX[0].Host != "answer.test." {
+					t.Fatal("MX")
+				}
+			case "NS":
+				if len(dst.NS) != 1 || dst.NS[0].Host != "answer.test." {
+					t.Fatal("NS")
+				}
+			case "SRV":
+				if len(dst.SRV) != 1 || dst.SRV[0].Port != 123 {
+					t.Fatal("SRV")
+				}
+			case "TXT":
+				if len(dst.Strings) != 1 || dst.Strings[0] != "text" {
+					t.Fatal("TXT")
+				}
+			case "Addr":
+				if len(dst.Strings) != 1 || dst.Strings[0] != "answer.test." {
+					t.Fatal("PTR")
+				}
+			case "IP":
+				if len(dst.IP) != 1 {
+					t.Fatal("search")
+				}
+			}
+			dst.Free()
+		}
+		if l.live != 1 || l.ordinary != 0 {
+			t.Fatal("retained socket")
+		}
+	}
+}
+
+func dnsReadFull(t *testing.T, l *Loop, h Handle, b []byte) {
+	for len(b) > 0 {
+		id, err := l.Read(h, b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := success(t, l, id).N
+		if n == 0 {
+			t.Fatal("no progress")
+		}
+		b = b[n:]
+	}
+}
+
+// covers: VR-3565
+func TestLookupTCP(t *testing.T) {
+	for _, backend := range []string{"", "poll"} {
+		p := resolverPool(t)
+		defer p.Free()
+		l, err := New(Config{MaxConnections: 5, MaxOperations: 6, Backend: backend})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer l.Free()
+		r := lookupConfig()
+		h, server := dnsServer(t, l)
+		ln, err := l.Listen("tcp", server, ListenOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var dst Answer
+		id, err := p.Lookup(l, &r, Query{Kind: "NetIP", Network: "ip4", Name: "large.example.", Server: server}, &dst)
+		if err != nil {
+			t.Fatal(err)
+		}
+		answerPacket(t, l, h, "truncate")
+		acc, err := l.Accept(ln)
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn := success(t, l, acc).Conn
+		var size [2]byte
+		dnsReadFull(t, l, conn, size[:])
+		n := int(size[0])<<8 | int(size[1])
+		var b [1500]byte
+		if n > len(b) {
+			t.Fatal(n)
+		}
+		dnsReadFull(t, l, conn, b[:n])
+		reply := localAnswer(t, b[:n], "retry")
+		defer free(reply)
+		size[0], size[1] = byte(len(reply)>>8), byte(len(reply))
+		for _, part := range [][]byte{size[:1], size[1:], reply[:]} {
+			write, err := l.Write(conn, part)
+			if err != nil {
+				t.Fatal(err)
+			}
+			success(t, l, write)
+		}
+		success(t, l, id)
+		if len(dst.NetIP) != 1 || dst.NetIP[0].String(context.temp) != "192.0.2.2" || l.live != 2 {
+			t.Fatal("TCP retry or cleanup")
+		}
+		dst.Free()
+	}
+}
+
+// covers: VR-3565
+func TestLookupIsolation(t *testing.T) {
+	entered, allow := sync.NewChan[int](2), sync.NewChan[int](1)
+	defer entered.Free()
+	defer allow.Free()
+	p := resolverPool(t)
+	defer p.Free()
+	l, err := New(Config{MaxConnections: 4, MaxOperations: 6})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Free()
+	h, server := dnsServer(t, l)
+	r := lookupConfig()
+	var count uint32
+	calls := &count
+	r.Dial = func(network, address string) net.Conn cant {
+		i := atomic.AddUint32(calls, 1)
+		entered.Send(int(i))
+		if i == 1 {
+			_ = context.cancel.Wait(time.Minute)
+			try cancel.Check()
+		} else {
+			_, _ = allow.Recv()
+		}
+		return try net.Dial(network, server)
+	}
+	q := Query{Kind: "MX", Name: "shared.test."}
+	var oneDst, twoDst Answer
+	id, err := p.Lookup(l, &r, q, &oneDst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = entered.Recv()
+	other, err := p.Lookup(l, &r, q, &twoDst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = entered.Recv()
+	// Both resolver workers are held. An unrelated socket still transfers.
+	peer, err := l.DialUDP("udp", "", server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	send := Packet{Data: []byte{7}}
+	write, err := l.WritePacket(peer, &send)
+	if err != nil {
+		t.Fatal(err)
+	}
+	success(t, l, write)
+	recv := Packet{Data: []byte{0}}
+	read, err := l.ReadPacket(h, &recv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if success(t, l, read).N != 1 || recv.Data[0] != 7 {
+		t.Fatal("unrelated traffic")
+	}
+	if !l.Cancel(id) {
+		t.Fatal("cancel")
+	}
+	c := one(t, l, id)
+	if err := c.Check(); err == nil || !err.HasRoute(Pool.Lookup->Pool.Submit->Loop.Submit->operation.report.Cancelled) {
+		t.Fatalf("cancel %v", err)
+	}
+	allow.Send(1)
+	answerPacket(t, l, h, "normal")
+	success(t, l, other)
+	if len(twoDst.MX) != 1 || oneDst.a != nil {
+		t.Fatal("wrong owner")
+	}
+	twoDst.Free()
+}
+
+// covers: VR-3565
+func TestLookupDrain(t *testing.T) {
+	p := resolverPool(t)
+	defer p.Free()
+	r := lookupConfig()
+	tr := mem.NewTracking(context.allocator)
+	defer tr.Destroy()
+	for _, mode := range []string{"pending", "cancel", "completed"} {
+		l, err := New(Config{MaxConnections: 3, MaxOperations: 4})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var dst Answer
+		h, server := dnsServer(t, l)
+		q := Query{Kind: "NS", Name: "drop.test.", Server: server}
+		id, err := p.Lookup(l, &r, q, &dst, tr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if mode == "completed" {
+			answerPacket(t, l, h, "normal")
+			_ = one(t, l, id)
+		} else {
+			answerPacket(t, l, h, "silent")
+			if mode == "cancel" {
+				_ = l.Cancel(id)
+				c := one(t, l, id)
+				if err := c.Check(); err == nil || !err.HasRoute(operation.report.Cancelled) {
+					t.Fatal("cancelled transport")
+				}
+				if l.live != 1 {
+					t.Fatal("leaked DNS socket")
+				}
+			}
+		}
+		l.Free()
+		if dst.a != nil || tr.Live() != 0 || tr.DoubleFrees() != 0 || p.active != 0 {
+			t.Fatalf("abandoned result %s", mode)
+		}
+	}
+}

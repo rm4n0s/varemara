@@ -18,7 +18,7 @@ Keep the input, callback captures and result alive until the call finishes.
 | Handlers, request bodies, response writers, file serving | Buffered async requests, bounded write staging, separate or inline handlers. Optional writer operations use the synchronous server | 79.1 early body, 79.2 flush, 79.3 takeover, 83.3 copy |
 | HTTP/2 frames, streams and control traffic | Internal protocol threads, flow control windows and pipes | 80.1 negotiation, 80.2 stalled stream, 80.3 reset |
 | UDP, Unix and IP sockets, socket pairs and ancillary data | Loop packet or stream operations, including ancillary data on Unix | 81.1 empty packets, 81.2 descriptor transfer |
-| Resolver, hosts, services, address selection, DNS queries | OS lookup or file access and DNS exchange | 81.3 shared cancellation, 81.4 late winner |
+| Resolver, hosts, services, address selection, DNS queries | Pool.Lookup on bounded workers with UDP and TCP on the owner loop | 81.3 shared cancellation, 81.4 late winner |
 | HTTP Client, Transport, proxies, redirects, cookies, traces and custom RoundTripper | Dial, pooled connection wait, body Read, hook, socket transfer | 82.1 response headers, 82.2 pool, 82.3 forwarding |
 | `os.File`, path operations, offset and positioned access, flush and close | Blocking system calls including regular files | 83.1 delayed completion |
 | `io/fs`, `filepath`, directories, roots, links, mappings, temporary files | Filesystem, page fault or callback. Embedded files are resident | 83.2 slow FS and borrowed mapping |
@@ -167,3 +167,12 @@ listener works directly with Server.Async, including ServeTLS. Use Packet
 for messages and control bytes. Check before reading Path or taking received
 descriptors. Keep the Packet in place while using its received path.
 ListenIP exposes raw IP packets subject to host permissions.
+
+### Names and services (81.3)
+
+Submit a Query with Pool.Lookup on a dedicated resolver pool. Keep the
+resolver, query strings and empty Answer alive through Check. Call Answer.Free
+on success. DNS uses a private child operation and one connection on the
+same loop. A resolver worker waits for the exchange and handles files,
+system calls and custom hooks. Keep driving the loop until the lookups have
+retired or free the loop before closing this pool.

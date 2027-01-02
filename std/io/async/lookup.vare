@@ -1,0 +1,128 @@
+package async
+
+import (
+	"mem"
+	"net"
+	"net/netip"
+	"strings"
+)
+
+// Query describes a net.Resolver lookup. Kind is Host, IPAddr, IP, NetIP,
+// Port, CNAME, SRV, MX, NS, TXT or Addr. Name is the host, reverse address
+// or record name. Network selects IP families, a port network or SRV proto.
+// Service is the port or SRV service. Server optionally redirects the
+// standard DNS transport to a numeric address and port for a local resolver.
+type Query struct {
+	Kind, Name, Network, Service, Server string
+}
+
+// Answer owns the result of one lookup. Host, Addr and TXT use Strings.
+// CNAME and SRV use CNAME. Other results use the corresponding typed field.
+type Answer struct {
+	Strings []string
+	IPAddr  []net.IPAddr
+	IP      []net.IP
+	NetIP   []netip.Addr
+	Port    int
+	CNAME   string
+	SRV     []net.SRV
+	MX      []net.MX
+	NS      []net.NS
+	a       mem.Allocator
+}
+
+// Free releases all storage transferred by a successful lookup.
+func (a *Answer) Free() {
+	if a.a != nil {
+		free(a.Strings, a.a)
+		free(a.IPAddr, a.a)
+		free(a.IP, a.a)
+		free(a.NetIP, a.a)
+		strings.Free(a.CNAME, a.a)
+		free(a.SRV, a.a)
+		free(a.MX, a.a)
+		free(a.NS, a.a)
+	}
+	*a = Answer{}
+}
+
+type lookupJob struct {
+	cfg    *net.Resolver
+	query  Query
+	out    *Answer
+	answer Answer
+	wire   dnsWire
+}
+
+// Lookup submits a lookup to a dedicated resolver pool. Keep r, the query
+// strings, the empty destination and the thread-safe allocator alive through
+// Check. A DNS exchange also needs a free socket and one child operation.
+// Call dst.Free after success. Concurrent callers have independent tokens.
+func (p *Pool) Lookup(l *Loop, r *net.Resolver, q Query, dst *Answer, a mem.Allocator = context.allocator) ID cant InvalidQuery, NoMemory {
+	if dst == nil || dst.a != nil {
+		fail InvalidQuery("expected an empty lookup destination")
+	}
+	switch q.Kind {
+	case "Host", "IPAddr", "IP", "NetIP", "Port", "CNAME", "SRV", "MX", "NS", "TXT", "Addr":
+	default:
+		fail InvalidQuery("unknown resolver operation")
+	}
+	j, ok := new(lookupJob, p.a)
+	if !ok {
+		fail NoMemory("no memory for resolver operation")
+	}
+	j.cfg, j.query, j.out, j.answer.a = r, q, dst, a
+	j.wire.loop, j.wire.server = l, q.Server
+	j.wire.ready.L = &j.wire.mu
+	j.wire.a = p.a
+	id, err := p.Submit(l, j.run, len(j.wire.data)+len(q.Name)+len(q.Network)+len(q.Service)+len(q.Server)+len(q.Kind), j)
+	if err != nil {
+		free(j, p.a)
+		fail err
+	}
+	return id
+}
+
+func (j *lookupJob) run() cant {
+	r := j.cfg.WithDNSDial(j.wire.dial)
+	q, d := j.query, &j.answer
+	switch q.Kind {
+	case "Host":
+		d.Strings = try r.LookupHost(q.Name, d.a)
+	case "IPAddr":
+		d.IPAddr = try r.LookupIPAddr(q.Name, d.a)
+	case "IP":
+		d.IP = try r.LookupIP(q.Network, q.Name, d.a)
+	case "NetIP":
+		d.NetIP = try r.LookupNetIP(q.Network, q.Name, d.a)
+	case "Port":
+		d.Port = try r.LookupPort(q.Network, q.Service)
+	case "CNAME":
+		d.CNAME = try r.LookupCNAME(q.Name, d.a)
+	case "SRV":
+		d.CNAME, d.SRV = try r.LookupSRV(q.Service, q.Network, q.Name, d.a)
+	case "MX":
+		d.MX = try r.LookupMX(q.Name, d.a)
+	case "NS":
+		d.NS = try r.LookupNS(q.Name, d.a)
+	case "TXT":
+		d.Strings = try r.LookupTXT(q.Name, d.a)
+	case "Addr":
+		d.Strings = try r.LookupAddr(q.Name, d.a)
+	}
+}
+
+func (j *lookupJob) drive() bool { return j.wire.drive() }
+func (j *lookupJob) interrupt()  { j.wire.interrupt() }
+
+func (j *lookupJob) Release(keep bool) {
+	if keep {
+		*j.out = j.answer
+	} else {
+		j.answer.Free()
+	}
+	if j.wire.limit != nil {
+		j.wire.limit.Free()
+	}
+	free(j, j.wire.a)
+}

@@ -31,7 +31,22 @@ type Pool struct {
 	closed         bool
 }
 
+// JobResult receives ownership when a worker's completion is checked.
+// Release runs once on the loop owner after the last worker access, with
+// keep false on failure, cancellation or drain. It must not block.
+type JobResult interface {
+	Release(keep bool)
+}
+
+// An adapter can also drive private transport operations on its owner.
+type jobDriver interface {
+	drive() bool
+	interrupt()
+}
+
 type job struct {
+	result       JobResult
+	driver       jobDriver
 	p            *Pool
 	l            *Loop
 	id           ID
@@ -87,7 +102,9 @@ func NewPool(cfg PoolConfig, a mem.Allocator = context.allocator) *Pool cant Inv
 // Submit clones f after admission, using the submitter's allocator, fate,
 // route and a child of its token for the call. Keep referenced data alive
 // through Check. Count borrowed buffers and captures in retained.
-func (p *Pool) Submit(l *Loop, f func() cant, retained int = 0) ID cant InvalidJob, Closed, QueueFull, NoMemory {
+// If supplied, result is borrowed until its Release call. Admission failure
+// leaves it with the caller.
+func (p *Pool) Submit(l *Loop, f func() cant, retained int = 0, result JobResult = nil) ID cant InvalidJob, Closed, QueueFull, NoMemory {
 	if f == nil || l == nil || retained < 0 {
 		fail InvalidJob("invalid job")
 	}
@@ -110,6 +127,8 @@ func (p *Pool) Submit(l *Loop, f func() cant, retained int = 0) ID cant InvalidJ
 		fail NoMemory("no memory for job")
 	}
 	j.p, j.l, j.size = p, l, retained
+	j.result = result
+	j.driver, _ = result.(jobDriver)
 	j.allocator, j.fate = context.allocator, context.fate
 	j.source, ok = cancel.TryNew(p.a)
 	if ok {
@@ -187,6 +206,9 @@ func (j *job) unlink() {
 // Stop removes a queued job or interrupts a running one cooperatively.
 func (j *job) Stop() {
 	j.source.Cancel()
+	if j.driver != nil {
+		j.driver.interrupt()
+	}
 	p := j.p
 	p.mu.Lock()
 	if j.queued {
@@ -198,6 +220,9 @@ func (j *job) Stop() {
 
 // Advance reads the worker's published result.
 func (j *job) Advance() (int, bool, error) {
+	if j.driver != nil && !j.driver.drive() {
+		return 0, false, nil
+	}
 	p := j.p
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -212,6 +237,9 @@ func (j *job) Advance() (int, bool, error) {
 // Release waits only in the final drain.
 func (j *job) Release(keep bool) {
 	j.join()
+	if j.result != nil {
+		j.result.Release(keep)
+	}
 	j.destroy()
 }
 
@@ -267,6 +295,7 @@ func (j *job) run() {
 
 // Close stops admission and joins the workers after accepted jobs finish.
 // Stop all submitters first. Results remain available to their loops.
+// Drive pending DNS operations to completion or drain their loops first.
 func (p *Pool) Close() {
 	p.mu.Lock()
 	if p.closed {

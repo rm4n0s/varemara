@@ -227,8 +227,11 @@ func (l *Loop) Free() {
 	if l.driver != nil {
 		l.drain()
 	}
+	// A provider may own a private child's cancellation source.
 	for i := range l.ops {
 		l.detach(&l.ops[i])
+	}
+	for i := range l.ops {
 		l.ops[i].releasePacket(false)
 		if l.ops[i].provider != nil {
 			l.releaseProvider(&l.ops[i], false)

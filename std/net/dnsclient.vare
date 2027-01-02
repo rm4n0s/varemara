@@ -137,7 +137,7 @@ func (a *answer) open(n int, id uint16, q *dnsmessage.Question) string {
 //
 // vet:borrow q
 // vet:borrow req
-func (a *answer) packetRoundTrip(c Conn, id uint16, q *dnsmessage.Question, req []byte) cant {
+func (a *answer) packetRoundTrip(c DNSStream, id uint16, q *dnsmessage.Question, req []byte) cant {
 	_ = try c.Write(req)
 	a.buf = make([]byte, maxDNSPacketSize)
 	for {
@@ -156,7 +156,7 @@ func (a *answer) packetRoundTrip(c Conn, id uint16, q *dnsmessage.Question, req 
 //
 // vet:borrow q
 // vet:borrow req
-func (a *answer) streamRoundTrip(c Conn, id uint16, q *dnsmessage.Question, req []byte) string cant {
+func (a *answer) streamRoundTrip(c DNSStream, id uint16, q *dnsmessage.Question, req []byte) string cant {
 	_ = try c.Write(req)
 	var size [2]byte
 	_ = try io.ReadFull(c, size[:])
@@ -182,6 +182,25 @@ func (r *Resolver) dial(network, server string, deadline time.Time) Conn cant {
 	return try d.Dial(network, server)
 }
 
+// DNSStream carries a single DNS exchange on a connected transport.
+type DNSStream interface {
+	Read(b []byte) int cant
+	Write(b []byte) int cant
+	Free()
+}
+
+// WithDNSDial returns a resolver copy using dial for the standard DNS
+// transport. Explicit Dial hooks and native resolver policy take precedence.
+// The callback uses datagrams for udp and length-prefixed messages for tcp.
+func (r *Resolver) WithDNSDial(dial func(string, string, time.Time) DNSStream cant) Resolver {
+	var cfg Resolver
+	if r != nil {
+		cfg = *r
+	}
+	cfg.dnsDial = dial
+	return cfg
+}
+
 // exchange sends a query to a server and hopes for an answer, which it writes into
 // a. It returns what is wrong with that, "" for nothing, and fails when the
 // connection does.
@@ -199,11 +218,22 @@ func (r *Resolver) exchange(a *answer, conf *dnsConfig, server string, q *dnsmes
 		}
 		a.free()
 		deadline := time.Now().Add(conf.timeout)
-		c := try r.dial(network, server, deadline)
+		var c DNSStream
+		packet := network == "udp"
+		if r != nil && r.Dial == nil && r.dnsDial != nil {
+			c = try r.dnsDial(network, server, deadline)
+		} else {
+			conn := try r.dial(network, server, deadline)
+			if err := conn.SetDeadline(deadline); err != nil {
+				conn.Free()
+				fail err
+			}
+			c = conn
+			_, packet = conn.(PacketConn)
+		}
 		defer c.Free() //vare:vet-ignore deferblock the cleanup belongs to this pass of the loop
-		try c.SetDeadline(deadline)
 		wrong = ""
-		if _, ok := c.(PacketConn); ok {
+		if packet {
 			try a.packetRoundTrip(c, id, q, req[2:])
 		} else {
 			wrong = try a.streamRoundTrip(c, id, q, req[:])

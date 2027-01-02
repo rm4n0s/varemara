@@ -255,3 +255,22 @@ all received descriptors or call net.CloseUnixRights on the control bytes.
 Truncated control data and unchecked rights are discarded by the loop.
 ListenIP requires a numeric local IP and a protocol number. The payload
 and permission requirements follow the host. No SIMD loops were added.
+
+### Resolver pool
+
+Pool.Lookup accepts one Query for each net.Resolver operation. For example,
+use Kind "NetIP", Network "ip4" and Name "example.org" and read Answer.NetIP
+after Check. Keep the configuration and names alive and use a thread-safe
+allocator. Answer.Free releases all returned fields. A failed submission
+leaves the destination untouched. An unchecked result is freed during drain.
+
+Dedicate a pool to resolution. Each active lookup occupies a worker through
+its last exchange. It posts UDP or TCP commands to the submitting loop,
+which needs a spare operation and connection. The 4096-byte window holds
+a complete question or UDP reply. TCP replies are read in pieces. An
+explicit resolver Dial runs on the worker. Equal queries have independent
+lifetimes and do not coalesce. Drive or drain before Pool.Close.
+
+Pool.Submit accepts an optional JobResult. Its Release method runs on the
+loop owner at Check or drain after the worker retires. It must not block.
+The adapters reuse the resolver and copy primitives without new SIMD loops.
