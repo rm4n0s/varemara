@@ -1,0 +1,71 @@
+package async
+
+import "syscall"
+
+// PollDescriptors waits for a group of borrowed Linux descriptors on one
+// worker. Keep the descriptors open and entries unchanged through Check.
+// On success N counts ready entries and Revents contains their flags.
+func (p *Pool) PollDescriptors(l *Loop, entries []syscall.PollEntry) ID cant InvalidDescriptors, NoMemory {
+	if len(entries) == 0 || len(entries) > MaxRetained/16-1 {
+		fail InvalidDescriptors("async: invalid poll group size")
+	}
+	bytes := (len(entries) + 1) * 16
+	if bytes > p.cfg.MaxBytes {
+		fail InvalidDescriptors("async: poll group exceeds byte budget")
+	}
+	j, ok := new(pollGroup, p.a)
+	if !ok {
+		fail NoMemory("async: no memory for poll group")
+	}
+	j.p, j.entries = p, entries
+	j.set, ok = make([]syscall.PollEntry, len(entries)+1, p.a)
+	if !ok {
+		free(j, p.a)
+		fail NoMemory("async: no memory for poll entries")
+	}
+	wake, err := syscall.NewWake()
+	if err != nil {
+		free(j.set, p.a)
+		free(j, p.a)
+		fail err
+	}
+	j.wake = wake
+	copy(j.set, entries)
+	j.set[len(entries)] = syscall.PollEntry{Fd: int32(j.wake.Descriptor()), Events: syscall.POLLIN}
+	id, e := p.Submit(l, j.wait, bytes, j)
+	if e != nil {
+		j.Release(false)
+		fail e
+	}
+	return id
+}
+
+type pollGroup struct {
+	p            *Pool
+	entries, set []syscall.PollEntry
+	wake         syscall.Wake
+	ready        int
+}
+
+func (j *pollGroup) wait() cant {
+	for j.ready == 0 {
+		j.ready = try syscall.Poll(j.set, 1<<31-1)
+	}
+	if j.set[len(j.entries)].Revents != 0 {
+		j.ready--
+	}
+}
+
+func (j *pollGroup) Interrupt() { _ = j.wake.Signal() }
+func (j *pollGroup) Count() int { return j.ready }
+func (j *pollGroup) Discard()   {}
+func (j *pollGroup) Release(keep bool) {
+	if keep {
+		for i := range j.entries {
+			j.entries[i].Revents = j.set[i].Revents
+		}
+	}
+	_ = j.wake.Close()
+	free(j.set, j.p.a)
+	free(j, j.p.a)
+}

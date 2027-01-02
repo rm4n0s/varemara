@@ -9711,3 +9711,14 @@ The port uses the active version's Unicode 17.0.0 data, including its defaults f
 **Chosen meanwhile** Keep os/exec's existing stream pumps independent of the worker waiting for exit. Retain the start token until the last wait and preserve Cancel and WaitDelay. Issue signals from a pool with independent capacity. A raw process wait does not kill its child. A successful detached handle transfers the wait obligation explicitly. Bounded command capture drains excess bytes and preserves exit failures.
 
 **If changed** Revisit the single-worker saturation, post-exit pipe, interrupted start and detached process tests.
+
+## 2578. Which side wins a cancelled channel rendezvous? (2027-01-02, step 84.2)
+
+**Chosen meanwhile** Commit a matched unbuffered pair together under the
+channel lock. An already matched partner must see success. Withdraw
+unmatched interest before recycling the slot. Buffered operations commit
+on the loop owner. A descriptor group shares one bounded worker and a
+private cancellation descriptor. A thread watch leaves Join to the caller.
+
+**If changed** Revisit the ready buffer, late cancellation, thread handoff
+and grouped descriptor checks in TestEvent.

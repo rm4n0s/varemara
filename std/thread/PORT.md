@@ -49,3 +49,9 @@ A thread keeps the tree of the function that started it: join it before the tree
 ## SIMD
 
 Nothing: the work is done by the system. No function of the package, those of the pool included, has a loop over bytes or numbers: giving a task moves a few words (the link of the list, a clone, a place), a thread of the pool takes a lock and a task, and the only loops run once for each thread of a pool (starting them, joining them): a handful, never the length of some data. Nothing here is a candidate for a vector (SPEC §17.4).
+
+### Completion notification
+
+Watch and Unwatch use the Join mutex to register one CompletionWake.
+The owner still calls Join or Detach after withdrawing the registration.
+TestEventThread in io/async covers cancellation, reuse and completion.

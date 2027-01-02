@@ -100,7 +100,11 @@ func (l *Loop) advance() {
 				done = true
 			}
 			if done && op.reason != netfd.OK {
-				op.err = op.report(op.reason, 0)
+				// A channel partner can commit the exchange before this
+				// owner observes a racing stop. Never drop that value.
+				if ch, ok := op.provider.(*channelWait); !ok || !ch.matched {
+					op.err = op.report(op.reason, 0)
+				}
 			}
 		}
 		l.current = nil

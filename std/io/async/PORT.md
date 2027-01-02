@@ -333,3 +333,10 @@ Pool.StartProcess borrows the launch arguments through Check. Child owns
 a live process and can hand off that obligation through Detach. A raw
 Wait does not kill the process. Give SignalProcess separate capacity.
 Use os/exec for automatic stream pumps, cancellation and wait delay.
+
+### Event sources
+
+Channel, OnCancel and ThreadDone share the loop's cancellation and
+completion slots. PollDescriptors uses Linux syscall.Poll with a private
+wake descriptor for the whole group. TestEvent covers registration,
+rendezvous, reset, delivery, removal, slot reuse and network progress.

@@ -9436,3 +9436,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Tests:** Launch failure, cancellation before publication, signal during wait, explicit detach, duplicate wait, excess output, exit code and inherited pipe delay. A shell fixture fills both outputs before consuming 128 KiB of input. The first os check failed its permission ledger, fixed separately at e37e6452.
 - **Checks:** All 17 quick checks passed without omissions. Native packages, focused GCC thread sanitizers, reqtrace and portchecks passed on Linux amd64. Other hosts untested.
 - **Proof:** Step 84.3 combines process, event and host results. Full qualification deferred through the v0.30 alpha.
+
+## 84.2 Deliver events on the owning loop
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-84.2-event-waits
+- **Summary:** Register channel sends and receives, timer and ticker channels, signals, token deadlines, thread completion and Linux poll groups. Protect completed handoffs from racing cancellation.
+- **Main files:** std/io/async/events*, provider.vare, std/sync/{chan,watch}.vare, std/thread/thread.vare and package guides.
+- **Tests:** Seven TestEvent cases cover stop and reuse, FIFO, late cancellation, close, failed admission, thread ownership, signal restoration and TCP progress. The platform row for thread.CurrentID previously shadowed the thread package in portcheck. Naming the function there fixed discovery.
+- **Checks:** All 17 quick checks passed without omissions. Native sync, thread and io/async packages, GCC thread sanitizer on TestEvent, reqtrace and all three portchecks passed on Linux amd64. Other hosts untested.
+- **Proof:** Step 84.3 combines process, event and host results. Full qualification deferred through the v0.30 alpha.

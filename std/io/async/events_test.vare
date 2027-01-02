@@ -1,0 +1,255 @@
+//vare:build !wasm32
+package async
+
+import (
+	"cancel"
+	"mem"
+	"sync"
+	"testing"
+	"thread"
+	"time"
+)
+
+func register(t *testing.T, l *Loop, item sync.Case) ID {
+	id, err := l.Channel(item)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func cancelledEvent(t *testing.T, l *Loop, id ID) {
+	if !l.Cancel(id) {
+		t.Fatal("cancel refused")
+	}
+	c := one(t, l, id)
+	if err := c.Check(); err == nil || !err.HasRoute(operation.report.Cancelled) {
+		t.Fatalf("cancel event: %v", err)
+	}
+}
+
+// covers: VR-3574
+func TestEventChannels(t *testing.T) {
+	c := sync.NewChan[int](2)
+	defer c.Free()
+	l := testLoop(t)
+	defer l.Free()
+	var a, b int
+	c.Send(1)
+	id := register(t, l, c.RecvCase(&a))
+	cancelledEvent(t, l, id)
+	if a != 0 || c.Len() != 1 {
+		t.Fatal("cancel consumed buffered value")
+	}
+	c.Send(2)
+	first := register(t, l, c.RecvCase(&a))
+	second := register(t, l, c.RecvCase(&b))
+	if l.Cancel(id) {
+		t.Fatal("stale registration")
+	}
+	success(t, l, first)
+	success(t, l, second)
+	if a != 1 || b != 2 {
+		t.Fatal("receive order")
+	}
+	success(t, l, register(t, l, c.SendCase(&b)))
+	if v, ok := c.Recv(); !ok || v != 2 {
+		t.Fatal("send")
+	}
+	var ok bool
+	id = register(t, l, c.RecvCase(&b, &ok))
+	c.Close()
+	success(t, l, id)
+	if b != 0 || ok {
+		t.Fatal("closed receive")
+	}
+	x := one(t, l, register(t, l, c.SendCase(&a)))
+	if err := x.Check(); err == nil || !err.HasRoute(channelWait.Advance->channelWait.closed.ClosedChannel) {
+		t.Fatalf("closed send: %v", err)
+	}
+}
+
+// covers: VR-3574
+func TestEventRendezvous(t *testing.T) {
+	c := sync.NewChan[int](0)
+	defer c.Free()
+	l := testLoop(t)
+	defer l.Free()
+	a, b := 13, 0
+	id := register(t, l, c.RecvCase(&b))
+	l.Cancel(id)
+	if sync.TrySelect(c.SendCase(&a)) >= 0 {
+		t.Fatal("cancelled receiver accepted a value")
+	}
+	x := one(t, l, id)
+	if err := x.Check(); err == nil {
+		t.Fatal("expected cancellation")
+	}
+	id = register(t, l, c.RecvCase(&b))
+	c.Send(22)
+	l.Cancel(id)
+	success(t, l, id)
+	if b != 22 {
+		t.Fatal("lost committed handoff")
+	}
+	id = register(t, l, c.SendCase(&a))
+	if n, ok := c.Recv(); !ok || n != 13 {
+		t.Fatal("unbuffered send")
+	}
+	success(t, l, id)
+	recv := register(t, l, c.RecvCase(&b))
+	send := register(t, l, c.SendCase(&a))
+	for i := 0; i < 2; i++ {
+		var out [1]Completion
+		for {
+			n, err := l.Wait(out[:])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n > 0 {
+				break
+			}
+		}
+		if out[0].ID != recv && out[0].ID != send {
+			t.Fatal("unexpected id")
+		}
+		if err := out[0].Check(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if b != 13 {
+		t.Fatal("two registrations failed to rendezvous")
+	}
+}
+
+// covers: VR-3574
+func TestEventClock(t *testing.T) {
+	timer := time.NewTimer(time.Hour)
+	defer timer.Free()
+	tick := time.NewTicker(time.Hour)
+	defer tick.Free()
+	s := cancel.New()
+	defer s.Free()
+	expired := cancel.WithTimeout(0)
+	defer expired.Free()
+	l := testLoop(t)
+	defer l.Free()
+	var when time.Time
+	id := register(t, l, timer.C.RecvCase(&when))
+	if !timer.Stop() || timer.Reset(0) {
+		t.Fatal("stop/reset")
+	}
+	success(t, l, id)
+	id = register(t, l, tick.C.RecvCase(&when))
+	tick.Reset(time.Millisecond)
+	success(t, l, id)
+	tick.Stop()
+	id, err := l.OnCancel(s.Token())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Cancel()
+	x := one(t, l, id)
+	if err := x.Check(); err == nil || !err.HasRoute(operation.report.Cancelled) {
+		t.Fatal(err)
+	}
+	id, err = l.OnCancel(expired.Token())
+	if err != nil {
+		t.Fatal(err)
+	}
+	x = one(t, l, id)
+	if err := x.Check(); err == nil || !err.HasRoute(operation.report.DeadlineExceeded) {
+		t.Fatal(err)
+	}
+}
+
+// covers: VR-3574
+func TestEventThread(t *testing.T) {
+	gate := sync.NewChan[int](1)
+	defer gate.Free()
+	th, err := thread.Start(func() cant { _, _ = gate.Recv() })
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := testLoop(t)
+	defer l.Free()
+	a := l.a
+	bad := mem.NewFailing(0, a)
+	l.a = &bad
+	_, err = l.ThreadDone(th)
+	if err == nil || !err.HasRoute(Loop.ThreadDone.NoMemory) {
+		t.Fatal(err)
+	}
+	_, err = l.Channel(sync.Case{})
+	l.a = a
+	if err == nil || !err.HasRoute(Loop.Channel.NoMemory) {
+		t.Fatal(err)
+	}
+	id, err := l.ThreadDone(th)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.ThreadDone(th); err == nil || !err.HasRoute(Loop.ThreadDone.InvalidThread) {
+		t.Fatal(err)
+	}
+	cancelledEvent(t, l, id)
+	gate.Send(1)
+	id, err = l.ThreadDone(th)
+	if err != nil {
+		t.Fatal(err)
+	}
+	success(t, l, id)
+	if err := th.Join(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// covers: VR-3574
+func TestEventBurst(t *testing.T) {
+	c := sync.NewChan[int](16)
+	defer c.Free()
+	l, err := New(Config{MaxConnections: 2, MaxOperations: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Free()
+	ln, addr := listener(t, l)
+	peer := dial(t, addr)
+	defer peer.Free()
+	h := acceptPeer(t, l, ln)
+	var dst [1]byte
+	read := readWith(t, l, h, nil, dst[:])
+	var got [16]int
+	for i := range got {
+		_ = register(t, l, c.RecvCase(&got[i]))
+		c.Send(i + 1)
+	}
+	if _, err := peer.Write([]byte{77}); err != nil {
+		t.Fatal(err)
+	}
+	var out [4]Completion
+	seen := false
+	for total := 0; total < 17; {
+		n, err := l.Wait(out[:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < n; i++ {
+			if out[i].ID == read {
+				seen = true
+			}
+			if err := out[i].Check(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		total += n
+	}
+	if !seen || dst[0] != 77 {
+		t.Fatal("missing network read")
+	}
+	for i := range got {
+		if got[i] != i+1 {
+			t.Fatal("burst order")
+		}
+	}
+}

@@ -1,0 +1,127 @@
+package async
+
+import (
+	"cancel"
+	"sync"
+	"thread"
+)
+
+// Channel registers a single SendCase or RecvCase, including the C
+// channel of a timer or ticker and channels supplied to signal.Notify.
+// Keep the channel and case storage alive through Check. A rendezvous
+// that has already transferred a value wins over late cancellation.
+func (l *Loop) Channel(item sync.Case) ID cant NoMemory {
+	j, ok := new(channelWait, l.a)
+	if !ok {
+		fail NoMemory("async: no memory for channel registration")
+	}
+	j.l, j.token = l, context.cancel
+	id, err := l.Submit(j, 0)
+	if err != nil {
+		free(j, l.a)
+		fail err
+	}
+	j.id = id
+	if !j.stopped {
+		j.watch.Register(item, j)
+	}
+	return id
+}
+
+type channelWait struct {
+	l                *Loop
+	id               ID
+	token            *cancel.Token
+	watch            sync.CaseWatch
+	stopped, matched bool
+}
+
+// Enabled refuses a partner after a cancellation request, even before
+// the loop dispatches Stop.
+func (j *channelWait) Enabled() bool {
+	l := j.l
+	l.mu.Lock()
+	c := l.controls[j.id.key.Index()]
+	l.mu.Unlock()
+	return c.id == j.id && !c.stop && !j.token.Done()
+}
+
+// Wake signals the owner without driving the loop on the caller.
+func (j *channelWait) Wake() { j.l.Wake() }
+
+// Stop removes interest under the channel lock.
+func (j *channelWait) Stop() { j.stopped = true; j.matched = j.watch.Remove() }
+
+func (j *channelWait) closed() cant ClosedChannel {
+	fail ClosedChannel("async: send on closed channel")
+}
+
+// Advance completes at most one transfer.
+func (j *channelWait) Advance() (int, bool, error) {
+	if j.stopped {
+		return 0, true, nil
+	}
+	ready, closed := j.watch.Try()
+	if closed {
+		err := j.closed()
+		return 0, true, err
+	}
+	return 0, ready, nil
+}
+
+// Release ends the case loan even during a final drain.
+func (j *channelWait) Release(keep bool) { _ = j.watch.Remove(); free(j, j.l.a) }
+
+// ThreadDone waits for a thread to return without taking ownership.
+// After Check succeeds, Join retrieves the result without blocking.
+// Cancelling a wait leaves the thread with the caller.
+func (l *Loop) ThreadDone(t *thread.Thread) ID cant InvalidThread, NoMemory {
+	if t == nil || !t.Watch(l) {
+		fail InvalidThread("async: missing or already watched thread")
+	}
+	j, ok := new(threadWait, l.a)
+	if !ok {
+		_ = t.Unwatch()
+		fail NoMemory("async: no memory for thread registration")
+	}
+	j.l, j.t = l, t
+	id, err := l.Submit(j, 0)
+	if err != nil {
+		j.Release(false)
+		fail err
+	}
+	return id
+}
+
+type threadWait struct {
+	l *Loop
+	t *thread.Thread
+}
+
+// Advance tests readiness without blocking for the thread.
+func (j *threadWait) Advance() (int, bool, error) {
+	if j.t != nil && !j.t.Unwatch(true) {
+		return 0, false, nil
+	}
+	j.t = nil
+	return 0, true, nil
+}
+
+// Stop removes the wake target.
+func (j *threadWait) Stop() {
+	if j.t != nil {
+		_ = j.t.Unwatch()
+		j.t = nil
+	}
+}
+
+// Release retires the registration.
+func (j *threadWait) Release(keep bool) { j.Stop(); free(j, j.l.a) }
+
+// OnCancel reports token cancellation or deadline expiry via Check using
+// the ordinary Cancelled or DeadlineExceeded result. Keep token alive
+// until then. Cancelling the ID withdraws the wait without changing token.
+func (l *Loop) OnCancel(token *cancel.Token) ID cant {
+	context.cancel = token
+	return try l.After(1<<63 - 1)
+}

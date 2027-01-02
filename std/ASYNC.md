@@ -24,7 +24,7 @@ Keep the input, callback captures and result alive until the call finishes.
 | `io/fs`, `filepath`, directories, roots, links, mappings, temporary files | Pool.ReadFile, WithFile, WalkDir, Submit, File.ReadDir and Unix Mapping. Embedded reads are resident | TestFileResident, TestFileTree and TestFileMapping |
 | Stdin, stdout, stderr, pipes, terminals, `net.Pipe`, `io.Pipe` and Copy | Pool.Read, Write and Copy with explicit interruption | TestStreamFullPipe and TestStreamCrossed |
 | Process, `os/exec.Cmd`, child streams and exit | Pool.StartProcess, Child, SignalProcess and async Cmd methods | TestAsyncCapture, TestProcessRaw |
-| Sleep, timers, tickers, cancellation, signals, channels, thread joins and native events | Timer, notification, channel or synchronization primitive | 77.5 timers, 84.2 removal races |
+| Sleep, timers, tickers, cancellation, signals, channels, thread joins and native events | Loop.After, OnCancel, Channel, ThreadDone and Linux Pool.PollDescriptors | TestTimerRaces and TestEvent* |
 | `sync` locks, Once, conditions, wait groups and pool waits | Contention or application function. Keep lock ownership on one thread | 77.4 saturated workers, 84.3 affinity |
 | System user, time zones, environment discovery, trust stores, entropy, syscall, dynlib and FFI | File, platform service or foreign code | 84.3 blocked provider |
 | SQL DB, Conn, Stmt, Tx, Rows, Scanner and driver methods | Connection pool wait, serialized driver access and callbacks | 85.1 admission, 85.2 row lifetime, 85.3 drain |
@@ -268,3 +268,19 @@ Use Pool.StartProcess for raw launches. Wait once on the Child or Detach
 and assume responsibility for the process. A raw wait can remain blocked
 until physical exit after cancellation. Reserve independent pool capacity
 for Child.Signal or Pool.SignalProcess when another worker waits for exit.
+
+### Application events (84.2)
+
+Register a SendCase or RecvCase with Loop.Channel. Keep the case storage
+and channel alive through Check. A receive on timer.C or ticker.C follows
+Stop and Reset. An os/signal subscription keeps its usual coalescing.
+Call signal.Stop before freeing its channel. A cancelled wait leaves
+the source in place. A completed rendezvous keeps its value even if
+cancellation arrives before collection. Sending on a closed channel
+reports ClosedChannel. A closed receive writes the usual zero and false.
+
+Loop.ThreadDone borrows the thread. After Check, Join it to retrieve
+its result or Detach it. Loop.OnCancel reports cancellation or deadline
+expiry through Check. These registrations use the owner's wake signal.
+On Linux, Pool.PollDescriptors borrows one worker per group and a private
+wake descriptor until physical completion. Group related sources together.

@@ -34,6 +34,7 @@ type Thread struct {
 	// in the block of the Thread, after it.
 	mutex    unsafe.Pointer
 	cond     unsafe.Pointer
+	finished CompletionWake
 	done     bool  // the function has returned
 	given    bool  // Join or Detach was called
 	detached bool  // the thread frees everything itself
@@ -136,6 +137,9 @@ func run(arg unsafe.Pointer) {
 	}
 	t.err = err
 	t.done = true
+	if t.finished != nil {
+		t.finished.Wake()
+	}
 	runtime.CondSignal(t.cond)
 	runtime.MutexUnlock(t.mutex)
 }
@@ -202,4 +206,36 @@ func (t *Thread) Detach() {
 	}
 	t.detached = true
 	runtime.MutexUnlock(t.mutex)
+}
+
+// CompletionWake notifies a nonblocking owner when a thread returns.
+type CompletionWake interface {
+	// Wake must not wait or call a method on the observed thread.
+	Wake()
+}
+
+// Watch installs a single completion notification. The caller retains
+// ownership and must Unwatch before Join or Detach.
+func (t *Thread) Watch(w CompletionWake) bool {
+	runtime.MutexLock(t.mutex)
+	defer runtime.MutexUnlock(t.mutex)
+	if t.given || t.finished != nil || w == nil {
+		return false
+	}
+	t.finished = w
+	if t.done {
+		w.Wake()
+	}
+	return true
+}
+
+// Unwatch withdraws the notification and reports whether Join is ready.
+// With onlyReady, leave the watch installed on a running thread.
+func (t *Thread) Unwatch(onlyReady bool = false) bool {
+	runtime.MutexLock(t.mutex)
+	defer runtime.MutexUnlock(t.mutex)
+	if !onlyReady || t.done {
+		t.finished = nil
+	}
+	return t.done
 }

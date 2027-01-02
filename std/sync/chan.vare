@@ -50,6 +50,7 @@ type chanCore struct {
 
 	receivers int // the threads that wait in Recv
 	closed    bool
+	watches   *CaseWatch
 	selects   *Case // the cases of the Selects that wait for this channel
 
 	alloc mem.Allocator
@@ -257,6 +258,9 @@ func (c *chanCore) wait(l *notifyList) {
 // changed tells the Selects that wait for the channel to look again. The
 // mutex is held.
 func (c *chanCore) changed() {
+	for w := c.watches; w != nil; w = w.next {
+		w.observer.Wake()
+	}
 	for s := c.selects; s != nil; s = s.next {
 		s.sel.wake()
 	}
@@ -298,7 +302,7 @@ func (c *chanCore) claim(send bool, d *deal) *Case {
 func (c *chanCore) give(p unsafe.Pointer, d *deal) bool {
 	s := c.claim(false, d)
 	if s == nil {
-		return false
+		return c.matchWatch(p, false)
 	}
 	move(s.val, p, c.elem)
 	if s.ok != nil {
@@ -312,7 +316,7 @@ func (c *chanCore) give(p unsafe.Pointer, d *deal) bool {
 func (c *chanCore) get(p unsafe.Pointer, d *deal) bool {
 	s := c.claim(true, d)
 	if s == nil {
-		return false
+		return c.matchWatch(p, true)
 	}
 	move(p, s.val, c.elem)
 	return true
@@ -405,6 +409,11 @@ func (c *chanCore) recv(p unsafe.Pointer) bool {
 		c.receivers++
 		for c.n == 0 && !c.closed {
 			c.wait(&c.notEmpty)
+			if c.n == 0 && !c.closed && c.matchWatch(p, true) {
+				c.receivers--
+				c.mu.Unlock()
+				return true
+			}
 		}
 		c.receivers--
 	}

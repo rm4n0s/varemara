@@ -1,0 +1,150 @@
+package sync
+
+import (
+	"unsafe"
+)
+
+// CaseObserver bridges a channel to a nonblocking event queue. Its
+// methods run under the channel lock. Never call back into a channel.
+type CaseObserver interface {
+	// Wake signals the queue to check a registration.
+	Wake()
+	// Enabled tests whether the queue still accepts a rendezvous.
+	Enabled() bool
+}
+
+// CaseWatch registers one case. Keep the channel, watch and case storage
+// alive until Remove or a successful Try. Only its owner calls these methods.
+type CaseWatch struct {
+	item     Case
+	observer CaseObserver
+	next     *CaseWatch
+	matched  bool
+}
+
+// Register links a fresh watch in submission order. A nil channel never
+// becomes ready. Call Try once before sleeping, and again after each wake.
+func (w *CaseWatch) Register(item Case, observer CaseObserver) {
+	*w = CaseWatch{item: item, observer: observer}
+	c := item.ch
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	link := &c.watches
+	for *link != nil {
+		link = &(*link).next
+	}
+	*link = w
+	if c.size == 0 {
+		if item.send {
+			runtime_notifyListNotifyAll(&c.notEmpty)
+		}
+		c.changed()
+	}
+	c.mu.Unlock()
+}
+
+// matchWatch performs the opposite half of an unbuffered rendezvous.
+// Ordinary channel calls, Select and other watches all meet under c.mu.
+func (c *chanCore) matchWatch(value unsafe.Pointer, send bool) bool {
+	if c.size != 0 || c.closed {
+		return false
+	}
+	for w := c.watches; w != nil; w = w.next {
+		s := &w.item
+		if s.send != send || w.matched || !w.observer.Enabled() {
+			continue
+		}
+		if send {
+			move(value, s.val, c.elem)
+		} else {
+			move(s.val, value, c.elem)
+			if s.ok != nil {
+				*s.ok = true
+			}
+		}
+		w.matched = true
+		w.observer.Wake()
+		return true
+	}
+	return false
+}
+
+func (w *CaseWatch) unlink(c *chanCore) {
+	for link := &c.watches; *link != nil; link = &(*link).next {
+		if *link == w {
+			*link = w.next
+			break
+		}
+	}
+	w.next = nil
+	w.item.ch = nil
+	if c.watches != nil {
+		c.changed()
+	}
+}
+
+// Remove withdraws the watch and reports whether a partner had already
+// completed the exchange. No notification can follow the return.
+func (w *CaseWatch) Remove() bool {
+	if c := w.item.ch; c != nil {
+		c.mu.Lock()
+		w.unlink(c)
+		c.mu.Unlock()
+	}
+	return w.matched
+}
+
+// Try reports completion and a send refused by a closed channel.
+// Receives use the original RecvCase ok destination for end of input.
+func (w *CaseWatch) Try() (bool, bool) {
+	s := &w.item
+	c := s.ch
+	if c == nil {
+		return w.matched, false
+	}
+	c.mu.Lock()
+	if w.matched {
+		w.unlink(c)
+		c.mu.Unlock()
+		return true, false
+	}
+	// The loop can visit providers in reverse order. Protect FIFO for
+	// independent submissions in the same direction.
+	for prev := c.watches; prev != w; prev = prev.next {
+		if prev.item.send == s.send && !prev.matched {
+			c.mu.Unlock()
+			return false, false
+		}
+	}
+	var sender *uint32
+	closed := false
+	ready := true
+	ok := true
+	switch {
+	case s.send && c.closed:
+		closed = true
+	case !s.send && c.n > 0:
+		sender = c.take(s.val)
+	case !s.send && c.closed:
+		clearBytes(s.val, c.elem)
+		ok = false
+	case c.size == 0:
+		ready = c.matchWatch(s.val, !s.send)
+	case s.send && c.n < c.cap:
+		c.put(s.val, nil)
+	default:
+		ready = false
+	}
+	if ready {
+		if !s.send && s.ok != nil {
+			*s.ok = ok
+		}
+		w.matched = true
+		w.unlink(c)
+	}
+	c.mu.Unlock()
+	taken(sender)
+	return ready, closed
+}
