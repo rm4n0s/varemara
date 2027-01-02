@@ -9,11 +9,16 @@ import (
 const completionSystem = "io_uring"
 const cancellation = uint64(1) << 63
 
+// Operation indices occupy the low word. Reserve an index that cannot
+// occur for either a transfer or its cancellation.
+const wakeKey = ^uint64(0)
+
 type platform struct {
-	loop     *Loop
-	ring     runtime.Ring
-	sequence uint32
-	cancels  int
+	monitor, pollOnly bool
+	loop              *Loop
+	ring              runtime.Ring
+	sequence          uint32
+	cancels           int
 }
 
 type message struct {
@@ -83,6 +88,13 @@ func (p *platform) ready(op *operation) int {
 }
 
 func (p *platform) result(key uint64, res int) {
+	if key == wakeKey {
+		p.monitor = false
+		if res < 0 {
+			p.pollOnly = true
+		}
+		return
+	}
 	if key&cancellation != 0 {
 		p.cancels--
 		return
@@ -141,7 +153,20 @@ func (p *platform) result(key uint64, res int) {
 }
 
 func (p *platform) wait(ms int) int {
-	if e := p.ring.Flush(); e != 0 {
+	// A single submission can also wait when there is no timeout.
+	// Retain the private poll across turns until the wake is delivered.
+	if ms < 0 && !p.pollOnly && (p.monitor || p.loop.outstanding != 0) {
+		if !p.monitor {
+			if e := p.ring.Ready(wakeKey, p.loop.signal.Descriptor(), runtime.POLLIN); e != 0 {
+				return e
+			}
+			p.monitor = true
+		}
+		if e := p.ring.FlushWait(); e != 0 {
+			return e
+		}
+		ms = 0
+	} else if e := p.ring.Flush(); e != 0 {
 		return e
 	}
 	// Flush can complete work synchronously. Check the completion
@@ -169,7 +194,14 @@ func (p *platform) wait(ms int) int {
 }
 
 func (p *platform) close() {
-	for p.cancels != 0 {
+	p.pollOnly = true
+	if p.monitor {
+		if p.ring.Cancel(wakeKey-1, wakeKey) != 0 {
+			panic("async: cannot cancel ring wake")
+		}
+		p.cancels++
+	}
+	for p.cancels != 0 || p.monitor {
 		if e := p.wait(-1); e != 0 && e != runtime.EINTR {
 			panic("async: cannot drain ring cancellations")
 		}

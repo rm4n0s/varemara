@@ -9676,3 +9676,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Tests:** TestAsyncReusableExtraFiles, pressure, truncation, inherited pipes, cancellation, exit and WaitDelay. Initial WaitDelay and cancellation tests exposed early release of larger tables in an experimental version. Moved cleanup to the enclosing scope and reran.
 - **Checks:** All 14 quick checks passed, plus native and GCC thread-sanitized async command tests and package, outcome and async inventories. The affected preview selected 1,098 checks and was deferred on Linux amd64. Other hosts untested.
 - **Proof:** Five rotating rounds of 600 children with the inherited environment gave 6,303/s, previous 6,241, Rust 6,702, Go 5,657. The difference from the previous build was small. Final comparison in 91.4. Qualification remains on hold at the owner’s request.
+
+## 91.4 Reduce Linux ring waits and HPACK lookup overhead
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-91.4-http2
+- **Summary:** Combine Linux submissions with untimed waits when socket work is outstanding. Use one HPACK static name index and check recent dynamic entries. Set compiler and validator to 0.30.0-alpha.20270102095341.
+- **Main files:** std/runtime/ring_hosted_linux.vare, std/io/async/driver_linux.vare, std/internal/hpack, decision 2601, docs/RELEASES.md.
+- **Tests:** TestRingWakeRearm, TestStaticSensitiveNames, Linux ring tests, HPACK suite and TestLoopHTTP2 including flow control, failed sends and deadlines. A poll-before-receive experiment increased CPU time and was removed.
+- **Checks:** All 18 quick checks passed, as did focused native and GCC thread-sanitized HTTP/2 checks, native ring and HPACK tests, CLI help and version tests, requirements, package, outcome and async inventories. The affected preview selected 1,098 checks and was deferred on Linux amd64. Other hosts untested.
+- **Proof:** Five rotating rounds with Clang release LTO, Rust release and Go in that order of columns. Joined responses/s 105,051 / 112,951 / 97,056. Verified fresh TLS/s 27,513 / 28,653 / 23,046. Children/s 5,950 / 6,159 / 5,226. HTTP/2 single stream 267,060 / 239,473 / 164,770 requests/s at 7.958 / 7.088 / 13.322 CPU microseconds, eight streams 545,028 / 514,925 / 197,837 at 5.116 / 5.360 / 14.428. Raw trials belong to varemara-versus-others under benchmarks/{network,https,hostio,http2}/results/2027-01-02-m91/. Qualification remains on hold at the owner’s request.

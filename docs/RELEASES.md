@@ -2,6 +2,14 @@
 
 After quick checks and focused regressions, new product milestones receive a `vX.Y.Z-alpha.YYYYMMDDHHMMSS` tag. The timestamp is in UTC. Alphas are experimental and await full validation. Plain version tags issued under [rule 14](IMPLEMENTATION.md#rules) require full validation on the tagged commit. Earlier tags retain their original status.
 
+## 0.30.0-alpha.20270102095341
+
+**Experimental. Full qualification is pending for the stable candidate.**
+
+Reduce worker wakeups for joined HTTP requests, temporary work in TLS 1.3 handshakes and allocation during child process launch. Combine eligible Linux io_uring submissions and waits, and simplify HTTP/2 header lookup. No new dependencies. The TLS changes have not been independently audited.
+
+Built with Go 1.27.3. Development checks ran on Linux amd64. Other hosts have not been tested for this revision.
+
 ## 0.30.0-alpha.20270102090928
 
 **Experimental. Full qualification is pending for the stable candidate.**

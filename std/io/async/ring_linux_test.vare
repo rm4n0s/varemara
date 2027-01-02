@@ -97,3 +97,50 @@ func TestRingUnavailable(t *testing.T) {
 		t.Fatalf("invalid ring size: %d", e)
 	}
 }
+
+// covers: VR-3519
+func TestRingWakeRearm(t *testing.T) {
+	l, err := New(Config{Backend: "io_uring", MaxConnections: 2, MaxOperations: 2})
+	if err != nil {
+		if !err.HasRoute(New.Unsupported) {
+			t.Fatal(err)
+		}
+		t.Logf("kernel ring unavailable: %v", err)
+		return
+	}
+	defer l.Free()
+	ln, addr := listener(t, l)
+	peer := dial(t, addr)
+	defer peer.Free()
+	h := acceptPeer(t, l, ln)
+	var b [1]byte
+	id := readWith(t, l, h, nil, b[:])
+	for i := 0; i < 4; i++ {
+		if !l.signal.Arm() {
+			t.Fatal("unexpected pending signal")
+		}
+		l.Wake()
+		l.Wake()
+		for {
+			e := l.platform.wait(-1)
+			if e == runtime.EINTR {
+				continue
+			}
+			if e != 0 {
+				t.Fatalf("wait: %v", e)
+			}
+			break
+		}
+		l.signal.Disarm()
+		if !l.signal.Take() || l.signal.Take() || l.ops[id.key.Index()].ready {
+			t.Fatal("wake completed a read or was lost")
+		}
+	}
+	if !l.Cancel(id) {
+		t.Fatal("lost pending read")
+	}
+	c := one(t, l, id)
+	if err := c.Check(); err == nil || !err.HasRoute(Loop.Read->operation.report.Cancelled) {
+		t.Fatalf("cancel: %v", err)
+	}
+}

@@ -61,7 +61,7 @@ A successful transfer can still win the race. Wait for the terminal result
 before reusing the buffer. Wait observes the collecting token separately
 and leaves submissions pending if that token stops. The earlier of the
 collecting deadline and the first queued deadline bounds the system wait.
-Without a deadline, the wake pipe or a posted packet interrupts an
+Without a deadline, the wake descriptor or a posted packet interrupts an
 indefinite wait.
 
 ## Linux
@@ -393,3 +393,11 @@ wakes one idle worker and closing wakes all remaining workers. Workers
 and jobs each queue in arrival order. Only internal joins may group
 successful wakeups. Cancellation and failed jobs still notify the owner.
 TestPoolJoinCancellation checks removal of a queued sibling.
+
+Linux loops without a deadline can submit and wait in one io_uring
+enter call. One outstanding poll on the loop signal persists across
+unrelated completions. It has a reserved identity outside the operation
+indices. Drain its result and any cancellation packet before unmapping.
+A full submission queue is flushed before adding another entry. Timed
+waits continue polling both descriptors. TestRingWakeRearm posts repeated
+wakes alongside a pending receive and cancels that receive.

@@ -662,3 +662,21 @@ func TestRoutesOfDecodeFull(t *testing.T) {
 	}
 	list.Done()
 }
+
+// covers: VR-3560
+func TestStaticSensitiveNames(t *testing.T) {
+	for _, name := range staticByName {
+		for _, field := range staticEnts {
+			if field.Name != name.name {
+				continue
+			}
+			field.Sensitive = true
+			if id, exact := staticSearch(field); id != name.id || exact {
+				t.Fatal("sensitive value matched static entry")
+			}
+		}
+		if id, exact := staticSearch(HeaderField{Name: name.name, Value: "not in the table"}); id != name.id || exact {
+			t.Fatal("name-only index")
+		}
+	}
+}

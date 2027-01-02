@@ -111,7 +111,7 @@
 @internal/errno	cc7b351daf1fba730a89a3a2	review
 @internal/filepathlite	6cbbfd3814719b6e1792351f	review
 @internal/fmtsort	8b9033697a5024a918694032	review
-@internal/hpack	8cbbf9b3579d6491de25c898	review
+@internal/hpack	39efcbb2f593fcfc92604014	review
 @internal/httpguts	48df5c48c1a70a7b4283e446	review
 @internal/httpproxy	8ade03b42855f6e2b284f93a	review
 @internal/idna	94570c98f491945593dcc95c	review
@@ -127,7 +127,7 @@
 @internal/testroutes	4da0efdc7710806d203d4c96	review
 @internal/testsys	903a1afc190f6585547ab25d	review
 @io	601bf033f0b372fed9d7d65d	review
-@io/async	837e7c8716d320be968dca81	review
+@io/async	dcf8f711e7fafd2ca404d4ee	review
 @io/fs	f89fa60f5484726962b733a7	review
 @log	11a44e94effad002ae34a007	review
 @log/internal	355c0ac59389f6ad42c57474	review
@@ -168,7 +168,7 @@
 @reflect	0c9ade5220d090fa5678b1ea	review
 @regexp	e170ab899c110b2e9845ad34	review
 @regexp/syntax	fa96e6e8bfe0122dc77868a6	review
-@runtime	eb6d33579d752ae6cae8b473	review
+@runtime	161b87de260e175d30c52a42	review
 @runtime/pprof	44a2ed21b8a995563d298726	review
 @simd	620b57f8f4389e53fe0f132a	review
 @slices	5f9a8ba34ae92dd996cbefda	review
@@ -6672,6 +6672,7 @@ runtime.Ring.Close	callback,host,variant,via	service
 runtime.Ring.Connect	stream,wait,host,variant,via	service
 runtime.Ring.Descriptor	variant	service
 runtime.Ring.Flush	stream,host,variant,via	service
+runtime.Ring.FlushWait	stream,host,variant,via	service
 runtime.Ring.Open	callback,host,variant,via	service
 runtime.Ring.Pop	variant	service
 runtime.Ring.Ready	stream,host,variant,via	service

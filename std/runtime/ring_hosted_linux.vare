@@ -148,6 +148,24 @@ func (r *Ring) Flush() int {
 	}
 }
 
+// FlushWait submits queued entries and waits for at least one result.
+// The caller must include its wake descriptor and have no deadline.
+// A short submission can leave a suffix to flush before consuming results.
+func (r *Ring) FlushWait() int {
+	const getEvents = 1
+	left := r.tail - atomicLoadUint32(r.sqHead)
+	if left != 0 {
+		atomicStoreUint32(r.sqTail, r.tail)
+	} else if atomicLoadUint32(r.cqHead) != atomicLoadUint32(r.cqTail) {
+		return 0
+	}
+	_, e := ringCall(SYS_io_uring_enter, uintptr(r.fd), uintptr(left), 1, getEvents)
+	if e != 0 {
+		return e
+	}
+	return r.Flush()
+}
+
 func (r *Ring) push(entry ringEntry) int {
 	if r.tail-atomicLoadUint32(r.sqHead) > r.sqMask {
 		if e := r.Flush(); e != 0 {

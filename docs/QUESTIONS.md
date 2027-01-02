@@ -9986,3 +9986,16 @@ gains, so omit both.
 
 **If changed** Recheck extra files, delayed descendants, cancellation,
 output pressure and the transition between queued data and EOF.
+
+## 2601. How can an HTTP/2 loop reduce CPU per exchange? (2027-01-02, step 91.4)
+
+**Decision** Submit and wait together for an untimed Linux ring wait
+with a private readiness watch on the loop signal. Use the existing
+descriptor poll for deadlines and worker-only waits. Keep ownership of
+every accepted operation on its original driver. Leave polling before
+every receive disabled because it increased CPU time. In HPACK, exploit
+adjacent static entries and check recent dynamic entries before the map.
+Preserve name-only matching for sensitive fields.
+
+**If changed** Recheck repeated and early wakes, cancellation packets,
+close with outstanding work, HPACK eviction and both stream counts.

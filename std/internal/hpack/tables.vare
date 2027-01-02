@@ -8,7 +8,6 @@ package hpack
 
 import (
 	"mem"
-	"sort"
 	"strings"
 )
 
@@ -139,6 +138,15 @@ func (t *headerFieldTable) evictOldest(n int) {
 // See Section 2.3.3.
 func (t *headerFieldTable) search(f HeaderField) (i uint64, nameValueMatch bool) {
 	if !f.Sensitive {
+		// Repeated fields are often among the most recent entries.
+		// Search newest first so duplicate values retain their index.
+		n := len(t.ents)
+		for j := 1; j <= min(n, 4); j++ {
+			prev := &t.ents[n-j]
+			if prev.Name == f.Name && prev.Value == f.Value {
+				return uint64(j), true
+			}
+		}
 		if id := t.byNameValue[pairNameValue{f.Name, f.Value}]; id != 0 {
 			return t.idToIndex(id), true
 		}
@@ -166,31 +174,31 @@ type staticName struct {
 	id   uint64
 }
 
-// staticPair is an entry of staticByNameValue.
-type staticPair struct {
-	name, value string
-	id          uint64
-}
-
 // staticLen is the number of entries of the static table: len(staticTable.ents) in Go.
 const staticLen = 61
 
-// staticSearch is search for the static table: Go's search of staticTable, over
-// arrays that are sorted by the bytes of the keys. The id of an entry of the
-// static table is its index, since nothing is ever evicted from it.
+// staticSearch finds the last entry for a name. The static table
+// groups each name's values together, with at most seven choices.
 func staticSearch(f HeaderField) (i uint64, nameValueMatch bool) {
-	if !f.Sensitive {
-		k := sort.Search(len(staticByNameValue), func(k int) bool {
-			p := &staticByNameValue[k]
-			return p.name > f.Name || (p.name == f.Name && p.value >= f.Value)
-		})
-		if k < len(staticByNameValue) && staticByNameValue[k].name == f.Name && staticByNameValue[k].value == f.Value {
-			return staticByNameValue[k].id, true
+	lo, hi := 0, len(staticByName)
+	for lo < hi {
+		mid := (lo + hi) / 2
+		name := staticByName[mid].name
+		if name < f.Name {
+			lo = mid + 1
+		} else if name > f.Name {
+			hi = mid
+		} else {
+			last := staticByName[mid].id
+			if !f.Sensitive {
+				for j := last; j > 0 && staticEnts[j-1].Name == name; j-- {
+					if staticEnts[j-1].Value == f.Value {
+						return j, true
+					}
+				}
+			}
+			return last, false
 		}
-	}
-	k := sort.Search(len(staticByName), func(k int) bool { return staticByName[k].name >= f.Name })
-	if k < len(staticByName) && staticByName[k].name == f.Name {
-		return staticByName[k].id, false
 	}
 	return 0, false
 }
