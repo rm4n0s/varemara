@@ -1,0 +1,28 @@
+package net
+
+import "testing"
+
+// covers: VR-3566
+func TestDialPlan(t *testing.T) {
+	var d Dialer
+	if _, err := d.TCPCandidates("tcp", ""); err == nil || !err.HasRoute(Dialer.TCPCandidates.MissingAddress) {
+		t.Fatal("missing address")
+	}
+	d.LocalAddr = &UDPAddr{}
+	if _, err := d.TCPCandidates("tcp", "127.0.0.1:80"); err == nil || !err.HasRoute(Dialer.TCPCandidates.MismatchedLocalAddr) {
+		t.Fatal("local type")
+	}
+	d.LocalAddr = &TCPAddr{IP: ParseIP("::1")}
+	if _, err := d.TCPCandidates("tcp", "127.0.0.1:80"); err == nil || !err.HasRoute(Dialer.TCPCandidates.NoSuitableAddress) {
+		t.Fatal("local family")
+	}
+	d.LocalAddr = nil
+	list, err := d.TCPCandidates("tcp", "127.0.0.1:https")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer free(list)
+	if len(list) != 1 || list[0].Port != 443 {
+		t.Fatal("service")
+	}
+}

@@ -311,6 +311,7 @@ func favoriteAddrFamily(net network, laddr, raddr *endpoint, listen bool) (famil
 
 // A request is what openSocket shall make.
 type request struct {
+	prepare      *runtime.SockAddr // leave a configured socket for the loop to connect
 	net          network
 	laddr, raddr *endpoint // laddr alone: a socket that listens or takes packets
 	deadline     time.Time // for connecting
@@ -423,7 +424,9 @@ func openSocket(fd *netfd.FD, r request) cant Timeout, Refused, Unreachable, Add
 		call = "listen"
 		why, e = fd.Listen(runtime.SOMAXCONN)
 	}
-	if why == netfd.OK && !listen {
+	if why == netfd.OK && r.prepare != nil {
+		*r.prepare = remote
+	} else if why == netfd.OK && !listen {
 		call = "connect"
 		fd.SetWriteDeadline(r.deadline)
 		why, e = fd.Connect(&remote)

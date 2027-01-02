@@ -1,0 +1,190 @@
+== testdata/run/81.4-network/main.vare
+// covers: VR-3563 VR-3564 VR-3565 VR-3566
+package main
+
+import (
+	"fmt"
+	"io/async"
+	"mem"
+	"net"
+	"time"
+)
+
+func wait(l *async.Loop, id async.ID) int cant {
+	var batch [1]async.Completion
+	for {
+		if try l.Wait(batch[:]) == 0 {
+			continue
+		}
+		if batch[0].ID != id {
+			panic("private operation escaped")
+		}
+		try batch[0].Check()
+		return batch[0].N
+	}
+}
+
+func check(a mem.Allocator) cant {
+	p := try async.NewPool(async.PoolConfig{Workers: 1}, a)
+	defer p.Free()
+	l := try async.New(async.Config{MaxConnections: 3, MaxOperations: 5}, a)
+	defer l.Free()
+	var answer async.Answer
+	id := try p.Lookup(l, nil, async.Query{Kind: "Port", Network: "tcp", Service: "https"}, &answer, a)
+	_ = try wait(l, id)
+	fmt.Println("https port", answer.Port)
+	answer.Free()
+	h := try l.ListenUDP("udp", "127.0.0.1:0")
+	addr := try l.LocalAddr(h)
+	out := async.Packet{Data: []byte{}, Addr: addr}
+	_ = try wait(l, try l.WritePacket(h, &out))
+	in := async.Packet{Data: []byte{0}}
+	n := try wait(l, try l.ReadPacket(h, &in))
+	fmt.Println("UDP bytes", n, "same peer", in.Addr == addr)
+	_ = try wait(l, try l.Close(h))
+	var ln net.Listener
+	_ = try wait(l, try p.Listen(l, net.ListenConfig{}, "tcp4", "127.0.0.1:0", &ln))
+	defer ln.Free()
+	var client async.Handle
+	_ = try wait(l, try p.Dial(l, net.Dialer{Timeout: 5 * time.Second}, "tcp", ln.Addr().String(context.temp), &client))
+	peer := try ln.Accept(a)
+	defer peer.Free()
+	_ = try wait(l, try l.Write(client, []byte{7}))
+	try l.CloseWrite(client)
+	var b [1]byte
+	n = try peer.Read(b[:])
+	fmt.Println("TCP bytes", n, "value", b[0])
+	_ = try wait(l, try l.Close(client))
+	var batch [1]async.Completion
+	fmt.Println("extra completions", try l.Poll(batch[:]))
+}
+
+func main() {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	if !tr.Guard() {
+		panic("tracking lock")
+	}
+	if err := check(tr.Allocator()); err != nil {
+		panic(err.Message)
+	}
+	fmt.Println("live blocks", tr.Live(), "double frees", tr.DoubleFrees())
+}
+
+== testdata/run/81.4-network/proof.sh
+#!/bin/sh
+set -eu
+dir=testdata/run/81.4-network
+echo "Live host $(uname -s) $(uname -m)"
+timeout -k 2 65 "$VAREMARA" run "$dir"
+for test in TestPacket TestLocal TestLookup TestDial; do
+    timeout -k 2 70 "$VAREMARA" test -run "$test" -v std/io/async
+done
+timeout -k 2 70 "$VAREMARA" test -run TestLocalHTTP -v std/net/http
+echo 'Raw IP success and permission errors are scripted.'
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+for target in linux/arm64 linux/riscv64 windows/amd64; do
+    timeout -k 2 50 "$VAREMARA" build -backend native -target "$target" -o "$out/check" "$dir"
+    echo "$target cross-build only"
+done
+for target in darwin/arm64 android/arm64; do
+    echo "$target profile only"
+    timeout -k 2 40 "$VAREMARA" dev profile -target "$target" io/async net
+done
+echo 'Darwin amd64 uses C and requires a separate host or SDK. No live test here.'
+
+$ testdata/run/81.4-network/proof.sh
+Live host Linux x86_64
+https port 443
+UDP bytes 0 same peer true
+TCP bytes 1 value 7
+extra completions 0
+live blocks 0 double frees 0
+backend: native
+=== RUN   TestPacketControl
+--- PASS: TestPacketControl (0.00s)
+=== RUN   TestPackets
+--- PASS: TestPackets (0.00s)
+=== RUN   TestPacketErrors
+--- PASS: TestPacketErrors (0.00s)
+=== RUN   TestPacketOutcomes
+--- PASS: TestPacketOutcomes (0.00s)
+=== RUN   TestPacketPending
+--- PASS: TestPacketPending (0.00s)
+PASS
+ok  	io/async
+backend: native
+=== RUN   TestLocalErrors
+--- PASS: TestLocalErrors (0.00s)
+=== RUN   TestLocalPairs
+--- PASS: TestLocalPairs (0.00s)
+=== RUN   TestLocalRights
+--- PASS: TestLocalRights (0.00s)
+=== RUN   TestLocalNames
+--- PASS: TestLocalNames (0.00s)
+=== RUN   TestLocalNamedPacket
+--- PASS: TestLocalNamedPacket (0.00s)
+PASS
+ok  	io/async
+backend: native
+=== RUN   TestLookupLocal
+--- PASS: TestLookupLocal (0.00s)
+    lookup_test.vare:49: Host
+    lookup_test.vare:49: IP
+    lookup_test.vare:49: IPAddr
+    lookup_test.vare:49: NetIP
+    lookup_test.vare:49: Port
+    lookup_test.vare:49: Addr
+    lookup_test.vare:49: CNAME
+=== RUN   TestLookupRecords
+--- PASS: TestLookupRecords (0.00s)
+    lookup_test.vare:198: MX
+    lookup_test.vare:198: NS
+    lookup_test.vare:198: SRV
+    lookup_test.vare:198: TXT
+    lookup_test.vare:198: Addr
+    lookup_test.vare:198: IP
+    lookup_test.vare:198: missing
+    lookup_test.vare:198: silent
+=== RUN   TestLookupTCP
+--- PASS: TestLookupTCP (0.00s)
+=== RUN   TestLookupIsolation
+--- PASS: TestLookupIsolation (0.00s)
+=== RUN   TestLookupDrain
+--- PASS: TestLookupDrain (0.00s)
+PASS
+ok  	io/async
+backend: native
+=== RUN   TestDialName
+--- PASS: TestDialName (0.00s)
+=== RUN   TestDialAdmission
+--- PASS: TestDialAdmission (0.00s)
+=== RUN   TestDialRace
+--- PASS: TestDialRace (0.00s)
+    dial_test.vare:190: first
+    dial_test.vare:190: second
+    dial_test.vare:190: both win
+    dial_test.vare:190: refuse
+    dial_test.vare:190: both fail
+=== RUN   TestDialCancel
+--- PASS: TestDialCancel (0.00s)
+PASS
+ok  	io/async
+backend: native
+=== RUN   TestLocalHTTP
+--- PASS: TestLocalHTTP (0.00s)
+PASS
+ok  	net/http
+Raw IP success and permission errors are scripted.
+linux/arm64 cross-build only
+linux/riscv64 cross-build only
+windows/amd64 cross-build only
+darwin/arm64 profile only
+io/async	SP-6 dns.vare:55
+net	SP-2 dial.vare:234
+android/arm64 profile only
+io/async	SP-6 dns.vare:55
+net	SP-2 dial.vare:234
+Darwin amd64 uses C and requires a separate host or SDK. No live test here.
+exit code 0

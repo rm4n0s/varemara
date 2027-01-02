@@ -1,1 +1,3 @@
 192.0.2.1 static.test
+127.0.0.1 loop.test dual.test
+::1 dual.test

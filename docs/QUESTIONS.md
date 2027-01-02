@@ -9663,3 +9663,9 @@ The port uses the active version's Unicode 17.0.0 data, including its defaults f
 **Chosen meanwhile** Keep the resolver's policy and parser on a bounded worker. Run standard DNS I/O on the submitting loop using one private child and a bounded transfer window. The worker waits between commands, so give resolution its own pool. Explicit Dial hooks keep their usual semantics. The existing resolver does not coalesce lookups. Preserve independent cancellation even for equal queries. Transfer structured results at Check and free them on drain.
 
 **If changed** Revisit worker saturation, per-query deadlines, forced drain and the transport fallback tests.
+
+## 2570. How many connection attempts should a dial own? (2027-01-02, step 81.4)
+
+**Chosen meanwhile** Keep the resolver's first family, promote its first alternate and default to a 300 ms fallback delay. A refusal starts the next candidate immediately. A negative delay retains serial order. Limit overlap to two connections, sharing one submission deadline and the existing partial deadline calculation. Resolve and prepare sockets on the pool, including the control hook. Drive connects on the caller's loop. Report the first candidate's error on total failure and only one Dialed on success. A configured listener stays a net.Listener so it retains its options when adopted.
+
+**If changed** Revisit the scripted ordering, late success, cancellation and ownership tests.

@@ -338,6 +338,9 @@ func (d *Dialer) dialOne(net network, laddr, raddr *endpoint, address string, de
 
 // ListenConfig contains options for listening to an address.
 type ListenConfig struct {
+	// Resolver selects address resolution for TCP and UDP listeners. Nil uses DefaultResolver.
+	Resolver *Resolver
+
 	// If Control is not nil, it is called after creating the network
 	// connection but before binding it to the operating system.
 	//
@@ -380,7 +383,7 @@ func (lc *ListenConfig) Listen(network, address string, a mem.Allocator = contex
 	if net.kind != kindTCP {
 		l = try lc.listenUnix(net, address, a)
 	} else {
-		local := try resolveOne(net, address)
+		local := try resolveOne(net, address, lc.Resolver)
 		l = try lc.listenTCP(net, &local, address, a)
 	}
 	if context.fate != nil {
@@ -403,7 +406,7 @@ func (lc *ListenConfig) ListenPacket(network, address string, a mem.Allocator = 
 	if net.kind == kindUnixgram {
 		c = try lc.listenUnixgram(net, address, a)
 	} else {
-		local := try resolveOne(net, address)
+		local := try resolveOne(net, address, lc.Resolver)
 		c = try lc.listenUDP(net, &local, address, a)
 	}
 	if context.fate != nil {

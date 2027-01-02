@@ -176,3 +176,10 @@ on success. DNS uses a private child operation and one connection on the
 same loop. A resolver worker waits for the exchange and handles files,
 system calls and custom hooks. Keep driving the loop until the lookups have
 retired or free the loop before closing this pool.
+
+### Dialing and listening (81.4)
+
+Use Pool.Dial for a TCP hostname and service. Check before using the
+returned Handle. Configure local binding, deadlines and control callbacks
+with net.Dialer. Pool.Listen returns a net.Listener for AdoptListener or
+Server.Serve. Preserve each configuration and destination until Check.

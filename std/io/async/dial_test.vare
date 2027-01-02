@@ -1,0 +1,276 @@
+//vare:build !wasm32
+package async
+
+import (
+	"destiny"
+	"mem"
+	"net"
+	"runtime"
+	"sync"
+	"testing"
+	"time"
+)
+
+// covers: VR-3566
+func TestDialName(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	p := resolverPool(t)
+	defer p.Free()
+	l := testLoop(t)
+	defer l.Free()
+	var ln net.Listener
+	r := lookupConfig()
+	id, err := p.Listen(l, net.ListenConfig{Resolver: &r}, "tcp4", "loop.test:0", &ln)
+	if err != nil {
+		t.Fatal(err)
+	}
+	success(t, l, id)
+	defer ln.Free()
+	local := ln.Addr().String(context.temp)
+	_, port, err := net.SplitHostPort(local)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := net.JoinHostPort("loop.test", port, context.temp)
+	var hook bool
+	called := &hook
+	cfg := net.Dialer{Resolver: &r, Timeout: 5 * time.Second, LocalAddr: &net.TCPAddr{IP: net.ParseIP("127.0.0.1")}, Control: func(network, address string, fd int) cant {
+		*called = network == "tcp4" && address == name && fd >= 0
+	}}
+	var dst Handle
+	id, err = p.Dial(l, cfg, "tcp", name, &dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := one(t, l, id)
+	if dst != (Handle{}) {
+		t.Fatal("early transfer")
+	}
+	if err := c.Check(); err != nil {
+		t.Fatal(err)
+	}
+	if !hook || l.live != 1 || l.ordinary != 0 || !tree.HasRoute(dialOp.Advance.Dialed) {
+		t.Fatal("dial effect or ownership")
+	}
+	peer, err := ln.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer peer.Free()
+	send, err := l.Write(dst, []byte{7})
+	if err != nil {
+		t.Fatal(err)
+	}
+	success(t, l, send)
+	var b [1]byte
+	n, err := peer.Read(b[:])
+	if err != nil || n != 1 || b[0] != 7 {
+		t.Fatal("transfer")
+	}
+	closeSocket(t, l, dst)
+	dst = Handle{}
+	cfg.LocalAddr = ln.Addr()
+	id, err = p.Dial(l, cfg, "tcp", name, &dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c = one(t, l, id)
+	if err := c.Check(); err == nil || dst != (Handle{}) || l.live != 0 {
+		t.Fatal("conflicting bind")
+	}
+}
+
+// covers: VR-3566
+func TestDialAdmission(t *testing.T) {
+	p := resolverPool(t)
+	defer p.Free()
+	l := testLoop(t)
+	defer l.Free()
+	var ln net.Listener
+	var dst Handle
+	var cfg net.Dialer
+	if _, err := p.Listen(l, net.ListenConfig{}, "tcp", ":0", nil); err == nil || !err.HasRoute(Pool.Listen.InvalidListener) {
+		t.Fatal("listener destination")
+	}
+	if _, err := p.Dial(l, cfg, "tcp", "", nil); err == nil || !err.HasRoute(Pool.Dial.InvalidDial) {
+		t.Fatal("dial destination")
+	}
+	alloc := p.a
+	f := mem.NewFailing(0, alloc)
+	p.a = &f
+	if _, err := p.Listen(l, net.ListenConfig{}, "tcp", ":0", &ln); err == nil || !err.HasRoute(Pool.Listen.NoMemory) {
+		t.Fatal("listener allocation")
+	}
+	f = mem.NewFailing(0, alloc)
+	if _, err := p.Dial(l, cfg, "tcp", "", &dst); err == nil || !err.HasRoute(Pool.Dial.NoMemory) {
+		t.Fatal("dial allocation")
+	}
+	f = mem.NewFailing(1, alloc)
+	if _, err := p.Dial(l, cfg, "tcp", "", &dst); err == nil || !err.HasRoute(Pool.Dial->dialOp.resolve.NoMemory) {
+		t.Fatal("resolver allocation")
+	}
+	p.a = alloc
+	if l.pending != nil || l.ordinary != 0 || l.retained != 0 {
+		t.Fatal("admission rollback")
+	}
+	s := l.claim(false)
+	full := dialOp{l: l}
+	if _, err := full.connect(); err == nil || !err.HasRoute(dialOp.connect.QueueFull) {
+		t.Fatal("lost descriptor bound")
+	}
+	id, err := p.Dial(l, cfg, "tcp", "127.0.0.1:443", &dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := one(t, l, id)
+	if err := c.Check(); err == nil || !err.HasRoute(dialOp.connect.QueueFull) {
+		t.Fatalf("capacity: %v", err)
+	}
+	l.release(s)
+	cfg.Timeout = -1
+	id, err = p.Dial(l, cfg, "tcp", "127.0.0.1:443", &dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c = one(t, l, id)
+	if err := c.Check(); err == nil || !err.HasRoute(operation.report.DeadlineExceeded) {
+		t.Fatal("expired dial")
+	}
+}
+
+type scriptedConnect struct {
+	l        *Loop
+	mode     string
+	ops      [2]*operation
+	families [2]int
+	count    int
+	now      int64
+}
+
+func (s *scriptedConnect) start(op *operation, addr *runtime.SockAddr) int {
+	s.families[s.count] = addr.Family()
+	s.ops[s.count] = op
+	s.count++
+	if s.mode == "refuse" && s.count == 1 || s.mode == "both fail" {
+		return runtime.ECONNREFUSED
+	}
+	return 0
+}
+func (s *scriptedConnect) cancel(op *operation) {
+	// Model success already committed before cancellation arrived.
+	s.l.complete(op, 0, 0, false)
+}
+func (s *scriptedConnect) wait(ms int) int {
+	if s.count == 1 && ms > 0 {
+		s.now += int64(ms) * 1000000
+	}
+	if s.count == 2 {
+		if s.mode == "both win" && s.ops[0].flight {
+			s.l.complete(s.ops[0], 0, 0, false)
+		}
+		i := 1
+		if s.mode == "first" {
+			i = 0
+		}
+		if s.ops[i].flight {
+			s.l.complete(s.ops[i], 0, 0, false)
+		}
+	}
+	return 0
+}
+func (s *scriptedConnect) close() {}
+
+// covers: VR-3566
+func TestDialRace(t *testing.T) {
+	p := resolverPool(t)
+	defer p.Free()
+	for _, mode := range []string{"first", "second", "both win", "refuse", "both fail"} {
+		t.Log(mode)
+		r := lookupConfig()
+		l, err := New(Config{Backend: "poll", MaxConnections: 2, MaxOperations: 5})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := scriptedConnect{l: l, mode: mode}
+		driver := &s
+		l.driver = driver
+		l.clock = func() int64 { return driver.now }
+		var dst Handle
+		id, err := p.Dial(l, net.Dialer{Resolver: &r}, "tcp", "dual.test:http", &dst)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := one(t, l, id)
+		err = c.Check()
+		if s.count != 2 || s.families[0] == s.families[1] || l.ordinary != 0 || l.outstanding != 0 {
+			t.Fatalf("race %d: %v", s.count, err)
+		}
+		if mode == "both fail" {
+			if err == nil || !err.HasRoute(operation.report.Failed) || !net.IsRefused(err) || l.live != 0 {
+				t.Fatalf("refusal %v", err)
+			}
+		} else {
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := 0
+			if mode == "second" || mode == "refuse" {
+				want = 1
+			}
+			if l.live != 1 || l.sockets[dst.key.Index()].fd.Family != s.families[want] {
+				t.Fatal("winner")
+			}
+			if mode != "refuse" && s.now != 300000000 {
+				t.Fatalf("fallback time %d", s.now)
+			}
+			closeSocket(t, l, dst)
+		}
+		l.Free()
+	}
+}
+
+// covers: VR-3566
+func TestDialCancel(t *testing.T) {
+	p := resolverPool(t)
+	defer p.Free()
+	for _, listen := range []bool{false, true} {
+		l := testLoop(t)
+		entered := sync.NewChan[int](1)
+		hook := func(network, address string, fd int) cant {
+			entered.Send(1)
+			l.Wake()
+			_ = context.cancel.Wait(time.Minute)
+		}
+		var dst Handle
+		var ln net.Listener
+		var id ID
+		var err error
+		if listen {
+			id, err = p.Listen(l, net.ListenConfig{Control: hook}, "tcp", "127.0.0.1:0", &ln)
+		} else {
+			id, err = p.Dial(l, net.Dialer{Control: hook}, "tcp", "127.0.0.1:80", &dst)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !listen {
+			d := l.ops[id.key.Index()].provider.(*dialOp)
+			var batch [1]Completion
+			for !d.resolved {
+				if n, err := l.Wait(batch[:]); err != nil || n != 0 {
+					t.Fatal("dial escaped")
+				}
+			}
+		}
+		_, _ = entered.Recv()
+		_ = l.Cancel(id)
+		c := one(t, l, id)
+		if err := c.Check(); err == nil || !err.HasRoute(operation.report.Cancelled) || l.live != 0 || dst != (Handle{}) || ln != nil {
+			t.Fatal("cancel")
+		}
+		l.Free()
+		entered.Free()
+	}
+}

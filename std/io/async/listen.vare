@@ -1,0 +1,58 @@
+package async
+
+import "net"
+
+// Listen resolves the service and prepares a listener on the pool, including
+// the optional control hook. Check before using the listener. Free it after
+// use, also when transferring admission to AdoptListener.
+func (p *Pool) Listen(l *Loop, cfg net.ListenConfig, network, address string, dst *net.Listener) ID cant InvalidListener, NoMemory {
+	if dst == nil || *dst != nil {
+		fail InvalidListener("expected an empty listener destination")
+	}
+	j, ok := new(listenJob, p.a)
+	if !ok {
+		fail NoMemory("no memory for listener setup")
+	}
+	*j = listenJob{pool: p, cfg: cfg, network: network, address: address, dst: dst}
+	j.wire.a, j.wire.loop = p.a, l
+	j.wire.ready.L = &j.wire.mu
+	id, err := p.Submit(l, j.run, len(j.wire.data)+len(network)+len(address), j)
+	if err != nil {
+		free(j, p.a)
+		fail err
+	}
+	return id
+}
+
+type listenJob struct {
+	wire             dnsWire
+	pool             *Pool
+	cfg              net.ListenConfig
+	network, address string
+	dst              *net.Listener
+	ln               net.Listener
+}
+
+func (j *listenJob) run() cant {
+	cfg := j.cfg
+	if cfg.Resolver == nil {
+		cfg.Resolver = net.DefaultResolver
+	}
+	resolver := cfg.Resolver.WithDNSDial(j.wire.dial)
+	cfg.Resolver = &resolver
+	j.ln = try cfg.Listen(j.network, j.address, j.pool.a)
+}
+
+func (j *listenJob) drive() bool { return j.wire.drive() }
+func (j *listenJob) interrupt()  { j.wire.interrupt() }
+func (j *listenJob) Release(keep bool) {
+	if j.wire.limit != nil {
+		j.wire.limit.Free()
+	}
+	if keep {
+		*j.dst = j.ln
+	} else if j.ln != nil {
+		j.ln.Free()
+	}
+	free(j, j.pool.a)
+}

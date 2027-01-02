@@ -1,0 +1,80 @@
+package net
+
+import (
+	"internal/netfd"
+	"mem"
+	"runtime"
+	"time"
+)
+
+// DialDeadline fixes the deadline at submission, including time queued.
+func (d *Dialer) DialDeadline(now time.Time) time.Time { return d.deadline(now) }
+
+// AttemptDeadline shares the remaining time among outstanding addresses.
+func AttemptDeadline(now, end time.Time, remaining int) time.Time {
+	at, ok := partialDeadline(now, end, remaining)
+	if !ok {
+		return end
+	}
+	return at
+}
+
+// TCPCandidates resolves an endpoint with the dialer's family and local
+// binding policy. Free the resulting slice with a. Zone names borrow the
+// input address or the system zone table.
+func (d *Dialer) TCPCandidates(network, address string, a mem.Allocator = context.allocator) []TCPAddr cant MissingAddress, MismatchedLocalAddr, NoSuitableAddress {
+	n := try parseNetwork(network, kindTCP)
+	if address == "" {
+		fail MissingAddress("missing address", op: "dial", net: network)
+	}
+	var local endpoint
+	if d.LocalAddr != nil {
+		tcp, ok := d.LocalAddr.(*TCPAddr)
+		if !ok || tcp == nil {
+			fail MismatchedLocalAddr("expected a local TCP address")
+		}
+		local = tcp.endpoint()
+	}
+	addrs := try d.resolver().internetAddrs(n, address)
+	defer func() { free(addrs) }()
+	count := 0
+	for _, e := range addrs {
+		if local.isWildcard() || e.isWildcard() || e.IP.matchAddrFamily(local.IP) {
+			addrs[count] = e
+			count++
+		}
+	}
+	if count == 0 {
+		fail NoSuitableAddress("no suitable address found", addr: address)
+	}
+	list := make([]TCPAddr, count, a)
+	for i := range count {
+		e := addrs[i]
+		list[i] = TCPAddr{e.IP, e.Port, e.Zone}
+	}
+	return list
+}
+
+// PrepareTCP configures and locally binds one candidate. The caller
+// owns the descriptor on success and connects it to the returned address.
+func (d *Dialer) PrepareTCP(network, address string, peer *TCPAddr, fd *netfd.FD) runtime.SockAddr cant {
+	n := try parseNetwork(network, kindTCP)
+	remote := peer.endpoint()
+	var local endpoint
+	var to runtime.SockAddr
+	r := request{net: n, raddr: &remote, control: d.Control, address: address, prepare: &to}
+	if tcp, ok := d.LocalAddr.(*TCPAddr); ok && tcp != nil {
+		local = tcp.endpoint()
+		r.laddr = &local
+	}
+	try openSocket(fd, r)
+	return to
+}
+
+// ConfigureTCP applies the usual TCP connection options to the winner.
+func (d *Dialer) ConfigureTCP(fd *netfd.FD) {
+	var c TCPConn
+	c.conn.fd.Take(fd)
+	c.dialOptions(d.KeepAlive, d.KeepAliveConfig)
+	fd.Take(&c.conn.fd)
+}

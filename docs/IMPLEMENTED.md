@@ -9336,3 +9336,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Tests:** Hosts, services, forward and reverse records, search order, missing names, malformed replies, timeout, truncated UDP to split TCP, custom dial hook, held resolver workers with unrelated traffic, independent cancellation, drain and allocation failure. Added the admission route tests identified by the initial package run.
 - **Checks:** All 16 quick checks passed without omissions. Focused native tests, GCC thread sanitizer, reqtrace and portchecks passed on Linux amd64. Windows amd64 cross-build only. Blocking hooks simulated a stalled system resolver.
 - **Proof:** Step 81.4 combines network results. Full validation deferred through v0.30.
+
+## 81.4 Dial hostnames and configure listeners
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-81.4-dial
+- **Summary:** Resolve TCP hosts and services and configure socket options on bounded workers. Stagger two address families with one deadline. Drive attempts and retire late winners on the owner loop. Transfer a single checked handle or a configured net.Listener.
+- **Main files:** std/io/async/{dial,listen,tcp,driver_windows}.vare, net/{async_dial,dial,ipsock,sock,tcpsock}.vare, tests, embed list, network fixture, port notes, inventory, decision 2570 and ledger.
+- **Tests:** Named local sockets, port resolution, control hooks, cancellation during preparation, local conflicts, admission failures, partial deadlines and scripted simultaneous or delayed success, first refusal and complete refusal. Added the missing failure routes and explicit callback wake after an initial cancellation test timeout.
+- **Checks:** All 17 quick checks passed without omissions. Both native packages, focused GCC thread sanitizer, reqtrace and portchecks passed. The first combined resolver filter selected nothing. Reran the full native net package and separate proof filters. Linux amd64 native, GCC and Clang fixture output matched. Linux arm64, Linux riscv64 and Windows amd64 cross-built with the native backend after the default Linux cross-build requested a sysroot. Darwin arm64 and Android arm64 profile only. No live checks outside Linux amd64.
+- **Proof:** Read docs/implemented-proofs/81.4-network.txt. No leaked blocks or extra results. Full validation deferred through v0.30.

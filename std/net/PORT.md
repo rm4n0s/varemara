@@ -238,3 +238,10 @@ Resolver.WithLookupFiles selects the host and resolver configuration files
 on a copy. WithDNSDial selects the DNSStream transport used by io/async.
 A custom Resolver.Dial still wins. The parser, search list, checks for
 unrelated responses, truncation fallback and typed results are shared.
+
+ListenConfig.Resolver optionally selects the TCP or UDP listener resolver.
+DialDeadline, AttemptDeadline and Dialer.TCPCandidates expose the existing
+time splitting, host and service lookup and local address policy to io/async.
+PrepareTCP leaves the configured descriptor ready to connect. ConfigureTCP
+applies connection options to the winner. The synchronous Dial order is
+unchanged.

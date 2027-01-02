@@ -1,0 +1,71 @@
+// covers: VR-3563 VR-3564 VR-3565 VR-3566
+package main
+
+import (
+	"fmt"
+	"io/async"
+	"mem"
+	"net"
+	"time"
+)
+
+func wait(l *async.Loop, id async.ID) int cant {
+	var batch [1]async.Completion
+	for {
+		if try l.Wait(batch[:]) == 0 {
+			continue
+		}
+		if batch[0].ID != id {
+			panic("private operation escaped")
+		}
+		try batch[0].Check()
+		return batch[0].N
+	}
+}
+
+func check(a mem.Allocator) cant {
+	p := try async.NewPool(async.PoolConfig{Workers: 1}, a)
+	defer p.Free()
+	l := try async.New(async.Config{MaxConnections: 3, MaxOperations: 5}, a)
+	defer l.Free()
+	var answer async.Answer
+	id := try p.Lookup(l, nil, async.Query{Kind: "Port", Network: "tcp", Service: "https"}, &answer, a)
+	_ = try wait(l, id)
+	fmt.Println("https port", answer.Port)
+	answer.Free()
+	h := try l.ListenUDP("udp", "127.0.0.1:0")
+	addr := try l.LocalAddr(h)
+	out := async.Packet{Data: []byte{}, Addr: addr}
+	_ = try wait(l, try l.WritePacket(h, &out))
+	in := async.Packet{Data: []byte{0}}
+	n := try wait(l, try l.ReadPacket(h, &in))
+	fmt.Println("UDP bytes", n, "same peer", in.Addr == addr)
+	_ = try wait(l, try l.Close(h))
+	var ln net.Listener
+	_ = try wait(l, try p.Listen(l, net.ListenConfig{}, "tcp4", "127.0.0.1:0", &ln))
+	defer ln.Free()
+	var client async.Handle
+	_ = try wait(l, try p.Dial(l, net.Dialer{Timeout: 5 * time.Second}, "tcp", ln.Addr().String(context.temp), &client))
+	peer := try ln.Accept(a)
+	defer peer.Free()
+	_ = try wait(l, try l.Write(client, []byte{7}))
+	try l.CloseWrite(client)
+	var b [1]byte
+	n = try peer.Read(b[:])
+	fmt.Println("TCP bytes", n, "value", b[0])
+	_ = try wait(l, try l.Close(client))
+	var batch [1]async.Completion
+	fmt.Println("extra completions", try l.Poll(batch[:]))
+}
+
+func main() {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	if !tr.Guard() {
+		panic("tracking lock")
+	}
+	if err := check(tr.Allocator()); err != nil {
+		panic(err.Message)
+	}
+	fmt.Println("live blocks", tr.Live(), "double frees", tr.DoubleFrees())
+}

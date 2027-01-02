@@ -363,6 +363,11 @@ func (c *TCPConn) SetNoDelay(noDelay bool) cant {
 func newTCPConn(fd *netfd.FD, net string, keepAliveIdle time.Duration, keepAliveCfg KeepAliveConfig, a mem.Allocator) *TCPConn {
 	c := TakeTCPStream(fd, a)
 	c.conn.net = net
+	c.dialOptions(keepAliveIdle, keepAliveCfg)
+	return c
+}
+
+func (c *TCPConn) dialOptions(keepAliveIdle time.Duration, keepAliveCfg KeepAliveConfig) {
 	_ = c.SetNoDelay(true)
 	if !keepAliveCfg.Enable && keepAliveIdle >= 0 {
 		keepAliveCfg = KeepAliveConfig{
@@ -373,7 +378,6 @@ func newTCPConn(fd *netfd.FD, net string, keepAliveIdle time.Duration, keepAlive
 	if keepAliveCfg.Enable {
 		_ = c.SetKeepAliveConfig(keepAliveCfg)
 	}
-	return c
 }
 
 // tcpAddrs asks the system for the addresses of the two sides.

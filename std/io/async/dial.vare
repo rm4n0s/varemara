@@ -1,0 +1,356 @@
+package async
+
+import (
+	"cancel"
+	"internal/netfd"
+	"net"
+	"runtime"
+	"strings"
+	"time"
+)
+
+// Dial resolves a TCP host and service and delivers one connected handle
+// to an empty destination at Check. Keep the arguments alive through Check.
+// Zero delay starts the alternate family after 300 ms. A negative delay
+// disables overlap. Reserve four operation slots and two sockets to race.
+func (p *Pool) Dial(l *Loop, cfg net.Dialer, network, address string, dst *Handle, delay time.Duration = 0) ID cant InvalidDial, NoMemory {
+	if l == nil || dst == nil || *dst != (Handle{}) {
+		fail InvalidDial("expected a loop and empty dial destination")
+	}
+	d, ok := new(dialOp, p.a)
+	if !ok {
+		fail NoMemory("no memory for dial")
+	}
+	if delay == 0 {
+		delay = 300 * time.Millisecond
+	}
+	*d = dialOp{l: l, p: p, cfg: cfg, network: network, address: address, dst: dst, delay: delay}
+	end := cfg.DialDeadline(time.Now())
+	if !end.IsZero() {
+		d.limit = cancel.WithDeadline(end, p.a)
+		context.cancel = d.limit.Token()
+	}
+	d.end, _ = context.cancel.Deadline()
+	id, err := l.Submit(d, len(network)+len(address))
+	if err != nil {
+		d.Release(false)
+		fail err
+	}
+	if d.stopped {
+		return id
+	}
+	// Admit the initial worker synchronously. An unsuccessful admission
+	// leaves the caller's queue and destination untouched.
+	previous := l.advancing
+	l.advancing = true
+	d.job, err = d.resolve()
+	l.advancing = previous
+	if err != nil {
+		op := &l.ops[id.key.Index()]
+		l.pending = op.follow
+		l.detach(op)
+		l.releaseProvider(op, false)
+		free(op.at)
+		*op = operation{}
+		l.requests.Release(id.key)
+		l.ordinary--
+		fail err
+	}
+	return id
+}
+
+type dialOp struct {
+	l                                *Loop
+	p                                *Pool
+	cfg                              net.Dialer
+	network, address                 string
+	dst                              *Handle
+	end                              time.Time
+	limit                            *cancel.Source
+	delay                            time.Duration
+	candidates                       []net.TCPAddr
+	next, preparing                  int
+	resolved, stopped, race, overlap bool
+	job, timer                       ID
+	fd                               netfd.FD
+	to                               runtime.SockAddr
+	slots                            [2]attempt
+	winner                           Handle
+	first                            error
+	failedAt                         int
+}
+
+type attempt struct {
+	index int
+	id    ID
+	limit *cancel.Source
+}
+
+type dialResolver struct {
+	d    *dialOp
+	wire dnsWire
+}
+
+func (d *dialOp) resolve() ID cant NoMemory {
+	r, ok := new(dialResolver, d.p.a)
+	if !ok {
+		fail NoMemory("no memory for resolver")
+	}
+	r.d = d
+	r.wire.a, r.wire.loop = d.p.a, d.l
+	r.wire.ready.L = &r.wire.mu
+	id, err := d.p.Submit(d.l, r.run, len(r.wire.data), r)
+	if err != nil {
+		free(r, d.p.a)
+		fail err
+	}
+	return id
+}
+
+func (r *dialResolver) run() cant {
+	d := r.d
+	cfg := d.cfg
+	if cfg.Resolver == nil {
+		cfg.Resolver = net.DefaultResolver
+	}
+	resolver := cfg.Resolver.WithDNSDial(r.wire.dial)
+	cfg.Resolver = &resolver
+	d.candidates = try cfg.TCPCandidates(d.network, d.address, d.p.a)
+}
+
+func (r *dialResolver) drive() bool { return r.wire.drive() }
+func (r *dialResolver) interrupt()  { r.wire.interrupt() }
+func (r *dialResolver) Release(keep bool) {
+	if r.wire.limit != nil {
+		r.wire.limit.Free()
+	}
+	free(r, r.wire.a)
+}
+
+func (d *dialOp) order() {
+	if d.delay < 0 {
+		return
+	}
+	first := d.candidates[0].AddrPort().Addr().Unmap().Is4()
+	for i := 1; i < len(d.candidates); i++ {
+		if d.candidates[i].AddrPort().Addr().Unmap().Is4() != first {
+			// Promote only the first alternate, leaving both families stable.
+			other := d.candidates[i]
+			copy(d.candidates[2:i+1], d.candidates[1:i])
+			d.candidates[1] = other
+			d.race = true
+			return
+		}
+	}
+}
+
+func (d *dialOp) prepare() cant {
+	d.to = try d.cfg.PrepareTCP(d.network, d.address, &d.candidates[d.preparing], &d.fd)
+}
+
+func (d *dialOp) connect() ID cant QueueFull {
+	l := d.l
+	s := l.claim(false)
+	if s == nil {
+		fail QueueFull("connection limit reached")
+	}
+	id, err := l.reserve(ConnectDone, Handle{})
+	if err != nil {
+		l.release(s)
+		fail err
+	}
+	at, _ := here(l.a)
+	if err := l.save(id, at); err != nil {
+		l.release(s)
+		fail err
+	}
+	// Record Dialed only when this operation wins.
+	l.ops[id.key.Index()].fate = nil
+	s.fd.Take(&d.fd)
+	s.localBound = d.cfg.LocalAddr != nil
+	s.network, s.write, s.connecting = "tcp", id, true
+	s.rememberFD()
+	if l.begin(id, s) {
+		if l.driver != nil {
+			l.submit(&l.ops[id.key.Index()], nil, &d.to)
+		} else {
+			why, e := s.fd.TryConnect(&d.to)
+			l.connected(s, why, e)
+		}
+	}
+	return id
+}
+
+func (d *dialOp) remember(i int, err error) {
+	if d.first == nil || i < d.failedAt {
+		d.failedAt, d.first = i, err.Clone()
+	}
+}
+
+func (d *dialOp) start(a *attempt) cant {
+	a.index = d.preparing
+	if !d.end.IsZero() {
+		deadline := net.AttemptDeadline(time.Now(), d.end, len(d.candidates)-a.index)
+		a.limit = cancel.WithDeadline(deadline, d.p.a)
+		context.cancel = a.limit.Token()
+	}
+	a.id = try d.connect()
+}
+
+func (a *attempt) clear() {
+	if a.limit != nil {
+		a.limit.Free()
+	}
+	*a = attempt{}
+}
+
+func (d *dialOp) cancelOthers() {
+	if d.job != (ID{}) {
+		_ = d.l.Cancel(d.job)
+	}
+	if d.timer != (ID{}) {
+		_ = d.l.Cancel(d.timer)
+	}
+	for _, a := range d.slots {
+		if a.id != (ID{}) {
+			_ = d.l.Cancel(a.id)
+		}
+	}
+}
+
+func (d *dialOp) Stop() { d.stopped = true; d.cancelOthers() }
+
+func (d *dialOp) pollConnections() int {
+	active := 0
+	for i := range d.slots {
+		a := &d.slots[i]
+		if a.id == (ID{}) {
+			continue
+		}
+		c, ok := d.l.Take(a.id)
+		if !ok {
+			active++
+			continue
+		}
+		err := c.Check()
+		if err != nil {
+			d.remember(a.index, err)
+		} else if d.stopped || d.winner != (Handle{}) {
+			d.l.release(&d.l.sockets[c.Conn.key.Index()])
+		} else {
+			d.winner = c.Conn
+			d.cfg.ConfigureTCP(&d.l.sockets[c.Conn.key.Index()].fd)
+			d.cancelOthers()
+		}
+		a.clear()
+	}
+	return active
+}
+
+func (d *dialOp) Advance() (int, bool, error) grows Dialed {
+	active := d.pollConnections()
+	if d.timer != (ID{}) {
+		if c, ok := d.l.Take(d.timer); ok {
+			d.timer = ID{}
+			if err := c.Check(); err == nil {
+				d.overlap = true
+			}
+		}
+	}
+	if d.job != (ID{}) {
+		c, ok := d.l.Take(d.job)
+		if !ok {
+			return 0, false, nil
+		}
+		err := c.Check()
+		d.job = ID{}
+		if !d.resolved {
+			if err != nil {
+				return 0, true, err
+			}
+			d.resolved = true
+			d.order()
+		} else if !d.stopped && d.winner == (Handle{}) {
+			if err == nil {
+				a := &d.slots[0]
+				if a.id != (ID{}) {
+					a = &d.slots[1]
+				}
+				err = d.start(a)
+				if err == nil {
+					active++
+				} else {
+					a.clear()
+				}
+			}
+			if err != nil {
+				d.fd.Close()
+				d.fd = netfd.FD{}
+				d.remember(d.preparing, err)
+			}
+		}
+	}
+	if d.stopped || d.winner != (Handle{}) {
+		if active != 0 || d.timer != (ID{}) {
+			return 0, false, nil
+		}
+		if !d.stopped && context.fate != nil {
+			at := d.l.sockets[d.winner.key.Index()].address(true)
+			grow Dialed(network: d.network, address: at)
+			strings.Free(at)
+		}
+		return 0, true, nil
+	}
+	if active == 0 && d.timer != (ID{}) {
+		_ = d.l.Cancel(d.timer)
+		return 0, false, nil
+	}
+	if d.next == len(d.candidates) {
+		return 0, active == 0, d.finalError(active)
+	}
+	if active == 1 && d.race && !d.overlap && d.next == 1 && d.timer == (ID{}) {
+		var err error
+		d.timer, err = d.l.After(d.delay)
+		if err != nil {
+			d.race = false
+		}
+	}
+	if active == 0 || active == 1 && d.overlap {
+		d.preparing = d.next
+		d.next++
+		var err error
+		d.job, err = d.p.Submit(d.l, d.prepare)
+		if err != nil {
+			d.remember(d.preparing, err)
+			d.l.Again()
+		}
+	}
+	return 0, false, nil
+}
+
+func (d *dialOp) finalError(active int) error {
+	if active != 0 {
+		return nil
+	}
+	err := d.first
+	d.first = nil
+	return err
+}
+
+func (d *dialOp) Release(keep bool) {
+	if keep {
+		*d.dst = d.winner
+	} else if d.winner != (Handle{}) {
+		d.l.release(&d.l.sockets[d.winner.key.Index()])
+	}
+	for i := range d.slots {
+		d.slots[i].clear()
+	}
+	d.fd.Close()
+	d.first = nil
+	free(d.candidates, d.p.a)
+	if d.limit != nil {
+		d.limit.Free()
+	}
+	free(d, d.p.a)
+}

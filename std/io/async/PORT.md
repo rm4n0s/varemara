@@ -274,3 +274,18 @@ lifetimes and do not coalesce. Drive or drain before Pool.Close.
 Pool.Submit accepts an optional JobResult. Its Release method runs on the
 loop owner at Check or drain after the worker retires. It must not block.
 The adapters reuse the resolver and copy primitives without new SIMD loops.
+
+### Dial and listen
+
+Pool.Dial returns a connected TCP Handle through the destination at Check.
+Give it a net.Dialer with the desired resolver, local address, deadlines,
+control and keepalive settings. Zero delay starts a second family after
+300 ms. A negative delay disables racing. Allow two connections and four
+operation slots. Close losers before reporting the winner. Failure keeps
+the first address error, including the platform errno when available.
+
+Pool.Listen uses net.ListenConfig, returning a net.Listener at Check.
+AdoptListener transfers admission. Keep the arguments and pool allocator
+alive through the last use of the listener. As for Lookup, drive or drain
+the loop before closing the pool. Numeric Loop.Connect and Loop.Listen
+remain available without a pool. No byte or numeric scan was added.

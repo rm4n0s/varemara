@@ -63,8 +63,10 @@ func (p *platform) start(op *operation, addr *runtime.SockAddr) int {
 		} else {
 			local.SetInet6([16]byte{}, 0, 0)
 		}
-		if _, e := s.fd.Bind(&local); e != 0 {
-			return e
+		if !s.localBound {
+			if _, e := s.fd.Bind(&local); e != 0 {
+				return e
+			}
 		}
 		m.to = *addr
 		return runtime.PortConnect(s.number, &m.at, &m.to)
