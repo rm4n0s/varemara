@@ -1,5 +1,9 @@
 #!/bin/sh
 set -eu
+if ! command -v timeout >/dev/null || ! command -v python3 >/dev/null || ! command -v node >/dev/null; then
+    echo "The browser check requires timeout, python3 and node." >&2
+    exit 2
+fi
 src=$(cd "$(dirname "$0")" && pwd)
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT

@@ -61,6 +61,7 @@ var structsOf = map[string]func(Target) bool{
 var kernelConsts = map[string]string{
 	"protRW":             "PROT_READ | PROT_WRITE",
 	"mapPrivAnon":        "MAP_PRIVATE | MAP_ANONYMOUS",
+	"msSync":             "MS_SYNC",
 	"mremapMayMove":      "MREMAP_MAYMOVE",
 	"futexWaitPrivate":   "FUTEX_WAIT_PRIVATE",
 	"futexWakePrivate":   "FUTEX_WAKE_PRIVATE",

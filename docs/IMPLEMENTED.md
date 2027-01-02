@@ -9702,3 +9702,11 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Summary:** Refresh the hash for 26.7-error-json. The type records at cf34e857 and 9b76d995 differ only in the definition lines of thread.Start (66 to 67) and Join (178 to 182).
 - **Tests:** TestTypesPrograms reproduced the stale golden on 9b76d995. Reviewed the full record diff and regenerated the hash with -update-types. Both the front end test and std/vare/load now agree.
 - **Checks:** All 12 quick checks passed on Linux amd64. Other hosts untested. Qualification remains on hold.
+
+## M92 fix: Check Linux msync and browser test prerequisites
+
+- **Date:** 2027-01-02
+- **Branch:** fix/step-92-linux-constants
+- **Summary:** Map the existing runtime msSync constant to MS_SYNC in the kernel header comparison. Check for timeout, python3 and node before running the browser example.
+- **Tests:** Reproduced the missing name at 063eb45e. TestKernelNumbers passed on Linux amd64 with both layers and both Android header sets after the fix. Linux arm64 lacked a C sysroot. The quick run skipped both cross C header checks and the missing Go reference. TestNumbersOfGo passed separately with the pinned Go reference. TestPortableElsewhere failed on the base commit and passed after the tool checks. The browser script reports missing tools with exit 2.
+- **Checks:** All 12 quick groups completed on Linux amd64. Other hosts untested. Qualification remains on hold.
