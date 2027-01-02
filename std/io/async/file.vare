@@ -1,0 +1,223 @@
+package async
+
+import (
+	"io"
+	"os"
+	"strings"
+)
+
+// File owns a descriptor on one loop. Keep it at the same address until
+// Close completes. Check each completion before reusing its buffers. Only
+// ReadAt calls can overlap on one handle. Other conflicts report Busy.
+type File struct {
+	self              *File
+	l                 *Loop
+	pool              *Pool
+	file              os.File
+	writer            io.Writer
+	name              string
+	opened, exclusive bool
+	readers           int
+}
+
+const (
+	fileOpen = iota + 1
+	fileRead
+	fileReadAt
+	fileWrite
+	fileWriteAt
+	fileSeek
+	fileStat
+	fileTruncate
+	fileSync
+	fileClose
+)
+
+type fileJob struct {
+	f              *File
+	kind, flag     int
+	perm           os.FileMode
+	buf            []byte
+	off            int64
+	pos            *int64
+	info           *os.FileInfo
+	stat           os.FileInfo
+	raw            os.File
+	n              int
+	opened, closed bool
+}
+
+// OpenFile submits os.OpenFile to p. A successful Check transfers the file
+// and its name to an empty destination. Close it before freeing the pool
+// or loop. The synchronous append, mode and path error rules apply.
+func (p *Pool) OpenFile(l *Loop, name string, flag int, perm os.FileMode, dst *File) ID cant InvalidFile {
+	if l == nil || p == nil || dst == nil || dst.self != nil {
+		fail InvalidFile("async: expected an empty file, pool and loop")
+	}
+	*dst = File{self: dst, l: l, pool: p, name: strings.Clone(name, l.a)}
+	id, err := dst.submitFile(fileJob{kind: fileOpen, flag: flag, perm: perm})
+	if err != nil {
+		dst.reset()
+		fail err
+	}
+	return id
+}
+
+// IsOpen reports ownership after Check. A cancelled close which never
+// started leaves the descriptor open. Retry Close in that case.
+func (f *File) IsOpen() bool { return f != nil && f.self == f && f.opened }
+
+func (f *File) reset() {
+	strings.Free(f.name, f.l.a)
+	*f = File{}
+}
+
+// Read borrows b for one sequential read. Completion.N counts the bytes.
+func (f *File) Read(b []byte) ID cant { return try f.submitFile(fileJob{kind: fileRead, buf: b}) }
+
+// ReadAt reads at off without changing the shared offset.
+func (f *File) ReadAt(b []byte, off int64) ID cant {
+	return try f.submitFile(fileJob{kind: fileReadAt, buf: b, off: off})
+}
+
+// Write borrows b for one write. Check N even on failure or cancellation.
+func (f *File) Write(b []byte) ID cant { return try f.submitFile(fileJob{kind: fileWrite, buf: b}) }
+
+// WriteAt writes at off and observes the append restriction of os.File.
+func (f *File) WriteAt(b []byte, off int64) ID cant {
+	return try f.submitFile(fileJob{kind: fileWriteAt, buf: b, off: off})
+}
+
+// Seek publishes the resulting position in dst on successful Check.
+func (f *File) Seek(off int64, whence int, dst *int64) ID cant {
+	return try f.submitFile(fileJob{kind: fileSeek, off: off, flag: whence, pos: dst})
+}
+
+// Stat fills dst on successful Check. Its name borrows the open file.
+func (f *File) Stat(dst *os.FileInfo) ID cant {
+	return try f.submitFile(fileJob{kind: fileStat, info: dst})
+}
+
+// Truncate changes the size without moving the shared offset.
+func (f *File) Truncate(size int64) ID cant {
+	return try f.submitFile(fileJob{kind: fileTruncate, off: size})
+}
+
+// Sync commits the file contents to stable storage.
+func (f *File) Sync() ID cant { return try f.submitFile(fileJob{kind: fileSync}) }
+
+// Close retires the descriptor on a worker. Cancellation cannot reverse
+// a completed system call. Use IsOpen after checking a cancelled close.
+func (f *File) Close() ID cant { return try f.submitFile(fileJob{kind: fileClose}) }
+
+func (f *File) submitFile(arg fileJob) ID cant InvalidFile, Busy, NoMemory {
+	if f == nil || f.self != f || !f.opened && arg.kind != fileOpen || arg.kind == fileSeek && arg.pos == nil || arg.kind == fileStat && arg.info == nil {
+		fail InvalidFile("async: invalid file or destination")
+	}
+	if f.exclusive || f.readers != 0 && arg.kind != fileReadAt {
+		fail Busy("async: file in use")
+	}
+	j, ok := new(fileJob, f.l.a)
+	if !ok {
+		fail NoMemory("async: no memory for file operation")
+	}
+	*j = arg
+	j.f = f
+	if j.kind == fileReadAt {
+		f.readers++
+	} else {
+		f.exclusive = true
+	}
+	retained := len(j.buf)
+	if j.kind == fileOpen {
+		retained = len(f.name)
+	}
+	id, err := f.pool.Submit(f.l, j.run, retained, j)
+	if err != nil {
+		j.releaseSlot()
+		fail err
+	}
+	return id
+}
+
+func (j *fileJob) run() cant {
+	f := &j.f.file
+	var err error
+	switch j.kind {
+	case fileOpen:
+		j.raw = try os.OpenFile(j.f.name, j.flag, j.perm)
+		j.opened = true
+	case fileRead:
+		j.n, err = f.Read(j.buf)
+	case fileReadAt:
+		j.n, err = f.ReadAt(j.buf, j.off)
+	case fileWrite:
+		j.n, err = j.f.writer.Write(j.buf)
+	case fileWriteAt:
+		j.n, err = f.WriteAt(j.buf, j.off)
+	case fileSeek:
+		j.off = try f.Seek(j.off, j.flag)
+	case fileStat:
+		j.stat = try f.Stat()
+	case fileTruncate:
+		try f.Truncate(j.off)
+	case fileSync:
+		try f.Sync()
+	case fileClose:
+		j.closed = true
+		try f.Close()
+	}
+	if err != nil {
+		if n, ok := err.Int("written"); ok {
+			j.n = int(n)
+		}
+		fail err
+	}
+}
+
+// Interrupt cannot safely revoke a regular file syscall.
+func (j *fileJob) Interrupt() {}
+
+// Count includes a partial write on failure.
+func (j *fileJob) Count() int { return j.n }
+
+// Discard retires an open that lost to cancellation.
+func (j *fileJob) Discard() {
+	if j.opened {
+		_ = j.raw.Close()
+		j.opened = false
+	}
+}
+
+func (j *fileJob) releaseSlot() {
+	f := j.f
+	if j.kind == fileReadAt {
+		f.readers--
+	} else {
+		f.exclusive = false
+	}
+	free(j, f.l.a)
+}
+
+// Release runs on the owner after the worker releases all loans.
+func (j *fileJob) Release(keep bool) {
+	f := j.f
+	retire := j.closed || j.kind == fileOpen && !keep
+	if !keep {
+		j.Discard()
+	} else {
+		switch j.kind {
+		case fileOpen:
+			f.file, f.opened = j.raw, true
+			f.writer = &f.file
+		case fileStat:
+			*j.info = j.stat
+		case fileSeek:
+			*j.pos = j.off
+		}
+	}
+	j.releaseSlot()
+	if retire {
+		f.reset()
+	}
+}

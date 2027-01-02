@@ -9386,3 +9386,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Tests:** TestPoolCancelBeforeStart failed before the change and passed afterwards. The ledger check also failed on the two earlier entries before correction.
 - **Checks:** All 15 quick checks passed without omissions. GCC thread sanitizer, native pool and HTTP client regressions, io/async portcheck and TestKnownIssues and TestIssuesOf passed on Linux amd64.
 - **Proof:** No separate transcript required. Full validation deferred through v0.30.
+
+## 83.1 Submit file operations
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-83.1-async-files
+- **Summary:** Submit open, read, write, positioned access, seek, stat, truncate, sync and close to a bounded worker pool. Protect descriptor lifetime through Check and admit parallel positioned reads.
+- **Main files:** std/io/async/file{,_test}.vare, decision 2574, port notes, inventory and ledger.
+- **Tests:** Compared append, position, EOF and short reads with os.File. Scripted disk-full and delayed writes preserved counts. TCP echo continued while a worker was stalled. Cancelling queued close initially stalled, fixed separately at 7fd5552a and retested.
+- **Checks:** All 15 quick checks passed without omissions. Native package, GCC thread sanitizer, reqtrace and portcheck passed on Linux amd64. Other hosts untested.
+- **Proof:** Step 83.3 combines file and pipe results. Full qualification deferred through the v0.30 alpha.

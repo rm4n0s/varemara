@@ -20,7 +20,7 @@ Keep the input, callback captures and result alive until the call finishes.
 | UDP, Unix and IP sockets, socket pairs and ancillary data | Loop packet or stream operations, including ancillary data on Unix | 81.1 empty packets, 81.2 descriptor transfer |
 | Resolver, hosts, services, address selection, DNS queries | Pool.Lookup on bounded workers with UDP and TCP on the owner loop | 81.3 shared cancellation, 81.4 late winner |
 | HTTP Client, Transport, proxies, redirects, cookies, traces and custom RoundTripper | DoAsync and RoundTripAsync on an explicit HTTP pool, then ReadAsync and CloseAsync | 82.1 response headers, 82.2 pool, 82.3 forwarding |
-| `os.File`, path operations, offset and positioned access, flush and close | Blocking system calls including regular files | 83.1 delayed completion |
+| `os.File`, path operations, offset and positioned access, flush and close | Pool.OpenFile and File operations on bounded workers | TestFileDelayed |
 | `io/fs`, `filepath`, directories, roots, links, mappings, temporary files | Filesystem, page fault or callback. Embedded files are resident | 83.2 slow FS and borrowed mapping |
 | Stdin, stdout, stderr, pipes, terminals, `net.Pipe`, `io.Pipe` and Copy | Peer, descriptor, optional ReadFrom or WriteTo | 83.3 backpressure |
 | Process, `os/exec.Cmd`, child streams and exit | Spawn, pumps, Wait and reaping | 84.1 child filling both outputs |
@@ -210,3 +210,13 @@ on a worker after each chunk. A rejected registration leaves the requests
 with the caller. A peer disconnect cancels accepted jobs. The loop drains
 their completions before releasing request storage. For streaming uploads
 from the incoming body, use a worker handler and pass its Body to NewRequest.
+
+### File operations (83.1)
+
+Use Pool.OpenFile with an empty async.File. Keep the handle in place
+until close. Each read, write, seek, stat, truncate, sync and close
+returns an operation ID. Check it before reusing a buffer or destination.
+Only positioned reads can overlap. Busy leaves the operation unsubmitted.
+The worker uses os.File once, including append checks and short writes.
+A cancelled operation may have changed the file. Check N and IsOpen
+before deciding how to continue. Close all owned files before Loop.Free.

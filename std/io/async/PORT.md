@@ -297,3 +297,13 @@ Finish or drain controlled jobs before closing their pool.
 
 Use TryPark and Unpark around waits for other work in the same pool.
 TryPark refuses to commit the last worker to such a wait.
+
+### Files
+
+Pool.OpenFile and File borrow a worker for one os.File operation at a
+time. Parallel ReadAt calls borrow independent storage. A held offset
+or pending close reports Busy to other calls. Cancellation waits for
+a running syscall to retire. N includes a partial write even on error.
+An open which loses to cancellation closes the late descriptor.
+A queued close can be cancelled before it reaches the worker. Check
+IsOpen after consuming the result. FileInfo borrows the name until close.

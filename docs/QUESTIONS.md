@@ -9687,3 +9687,9 @@ The port uses the active version's Unicode 17.0.0 data, including its defaults f
 **Chosen meanwhile** Extend HTTP/1 continuations. Transfer up to eight requests and charge one bounded job per request to the supplied pool. Preserve input order. Cancel siblings on the first failure and wait for every accepted job before resuming HandleCant on the loop. Forward one response using the existing worker flush handoff so the next read waits for the downstream write. Keep status and content type and let the server choose framing.
 
 **If changed** Revisit request ownership, sibling retirement, pre-commit failures and the slow-reader test.
+
+## 2574. Which operations may overlap on an async file? (2027-01-02, step 83.1)
+
+**Chosen meanwhile** Use the supplied worker pool for all file operations on every backend. An owned File admits parallel positioned reads. Sequential reads, writes, metadata, offset changes and close need the handle exclusively through Check. Return Busy for conflicts so queued jobs cannot consume the workers needed for progress. A cancelled close may already have reached the kernel. IsOpen reports ownership after Check.
+
+**If changed** Revisit the descriptor lifetime, slot reuse, append rejection and cancellation tests.

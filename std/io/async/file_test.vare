@@ -1,0 +1,311 @@
+//vare:build !wasm32
+package async
+
+import (
+	"mem"
+	"os"
+	"sync"
+	"testing"
+)
+
+func filePath(t *testing.T) string {
+	raw, err := os.CreateTemp(".", "async-file-", context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := raw.Name()
+	if err := raw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return name
+}
+
+func fileOK(t *testing.T, l *Loop, id ID, err error) int {
+	if err != nil {
+		t.Fatal(err)
+	}
+	return success(t, l, id).N
+}
+
+func fileOpenOK(t *testing.T, l *Loop, p *Pool, path string, flag int, f *File) {
+	id, err := p.OpenFile(l, path, flag, 0600, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.IsOpen() {
+		t.Fatal("published open before Check")
+	}
+	success(t, l, id)
+	if !f.IsOpen() {
+		t.Fatal("lost descriptor")
+	}
+}
+
+func closeFile(t *testing.T, l *Loop, f *File) {
+	id, err := f.Close()
+	fileOK(t, l, id, err)
+	if f.IsOpen() {
+		t.Fatal("live after close")
+	}
+}
+
+// covers: VR-3570
+func TestFileOperations(t *testing.T) {
+	name := filePath(t)
+	defer func() { _ = os.Remove(name) }()
+	p, err := NewPool(PoolConfig{Workers: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Free()
+	l := testLoop(t)
+	defer l.Free()
+	var f File
+	fileOpenOK(t, l, p, name, os.O_RDWR, &f)
+	id, err := f.Write([]byte{1, 2, 3, 4})
+	if fileOK(t, l, id, err) != 4 {
+		t.Fatal("short write")
+	}
+	id, err = f.WriteAt([]byte{9}, 1)
+	if fileOK(t, l, id, err) != 1 {
+		t.Fatal("short positioned write")
+	}
+	var off int64
+	id, err = f.Seek(0, 1, &off)
+	fileOK(t, l, id, err)
+	if off != 4 {
+		t.Fatal("write changed shared position")
+	}
+	var a, b [4]byte
+	first, err := f.ReadAt(a[:], 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := f.ReadAt(b[:], 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Write(nil); err == nil || !err.HasRoute(File.Write->File.submitFile.Busy) {
+		t.Fatal("writer raced readers")
+	}
+	if _, err := f.Close(); err == nil || !err.HasRoute(File.Close->File.submitFile.Busy) {
+		t.Fatal("closed busy descriptor")
+	}
+	if _, err := f.Sync(); err == nil || !err.HasRoute(File.Sync->File.submitFile.Busy) {
+		t.Fatal("sync raced readers")
+	}
+	for i := 0; i < 2; {
+		var batch [2]Completion
+		n, err := l.Wait(batch[:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		for k := 0; k < n; k++ {
+			c := &batch[k]
+			if err := c.Check(); err != nil {
+				t.Fatal(err)
+			}
+			if !(c.ID == first && c.N == 4 || c.ID == second && c.N == 2) {
+				t.Fatal("wrong read count")
+			}
+		}
+		i += n
+	}
+	if a != [4]byte{1, 9, 3, 4} || b[0] != 3 || b[1] != 4 {
+		t.Fatal("bad content")
+	}
+	id, err = f.Read(b[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := one(t, l, id)
+	if err := c.Check(); err == nil || err.Tag != os.File.Read.EOF {
+		t.Fatal("expected EOF")
+	}
+	id, err = f.Truncate(2)
+	fileOK(t, l, id, err)
+	id, err = f.Sync()
+	fileOK(t, l, id, err)
+	var stat os.FileInfo
+	id, err = f.Stat(&stat)
+	fileOK(t, l, id, err)
+	if stat.Size() != 2 {
+		t.Fatal("wrong size")
+	}
+	closeFile(t, l, &f)
+	fileOpenOK(t, l, p, name, os.O_WRONLY|os.O_APPEND, &f)
+	id, err = f.WriteAt([]byte{0}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c = one(t, l, id)
+	if err := c.Check(); err == nil || err.Tag != os.File.WriteAt.AppendMode {
+		t.Fatal("lost append restriction")
+	}
+	id, err = f.Write([]byte{8})
+	fileOK(t, l, id, err)
+	closeFile(t, l, &f)
+	data, err := os.ReadFile(name, context.temp)
+	if err != nil || len(data) != 3 || data[0] != 1 || data[1] != 9 || data[2] != 8 {
+		t.Fatal("sync mismatch")
+	}
+}
+
+// covers: VR-3570
+func TestFileRefusal(t *testing.T) {
+	name := filePath(t)
+	defer func() { _ = os.Remove(name) }()
+	p, err := NewPool(PoolConfig{Workers: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Free()
+	l := testLoop(t)
+	defer l.Free()
+	var f File
+	if _, err := f.Read(nil); err == nil || !err.HasRoute(File.Read->File.submitFile.InvalidFile) {
+		t.Fatal("empty file")
+	}
+	fileOpenOK(t, l, p, name, os.O_RDONLY, &f)
+	if _, err := p.OpenFile(l, name, 0, 0, &f); err == nil || !err.HasRoute(Pool.OpenFile.InvalidFile) {
+		t.Fatal("double open")
+	}
+	saved := l.a
+	bad := mem.NewFailing(0, saved)
+	l.a = &bad
+	_, err = f.Sync()
+	l.a = saved
+	if err == nil || !err.HasRoute(File.Sync->File.submitFile.NoMemory) {
+		t.Fatal("missing allocation failure")
+	}
+	closeFile(t, l, &f)
+	p.Close()
+	if _, err := p.OpenFile(l, name, 0, 0, &f); err == nil || f.self != nil {
+		t.Fatal("leaked rejected open")
+	}
+}
+
+type delayedDisk struct {
+	entered, release *sync.Chan[int]
+	calls            int
+}
+
+func (d *delayedDisk) Write(b []byte) int cant Full {
+	d.calls++
+	if d.entered != nil {
+		d.entered.Send(1)
+		_, _ = d.release.Recv()
+		return len(b)
+	}
+	fail Full("disk full", written: 1)
+}
+
+// covers: VR-3570
+func TestFileDelayed(t *testing.T) {
+	name := filePath(t)
+	defer func() { _ = os.Remove(name) }()
+	p, err := NewPool(PoolConfig{Workers: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Free()
+	l, err := New(Config{MaxConnections: 2, MaxOperations: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Free()
+	ln, addr := listener(t, l)
+	peer := dial(t, addr)
+	defer peer.Free()
+	h := acceptPeer(t, l, ln)
+	var f File
+	fileOpenOK(t, l, p, name, os.O_RDWR, &f)
+	disk := delayedDisk{}
+	f.writer = &disk
+	id, err := f.Write([]byte{1, 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := one(t, l, id)
+	if err := c.Check(); err == nil || err.Tag != delayedDisk.Write.Full || c.N != 1 {
+		t.Fatal("lost partial failure")
+	}
+	disk.entered, disk.release = sync.NewChan[int](1), sync.NewChan[int](1)
+	defer disk.entered.Free()
+	defer disk.release.Free()
+	id, err = f.Write([]byte{1, 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = disk.entered.Recv()
+	defer func() { disk.release.Send(1) }()
+	if !l.Cancel(id) {
+		t.Fatal("cancel")
+	}
+	var b [1]byte
+	rd := readWith(t, l, h, nil, b[:])
+	if _, err := peer.Write([]byte{9}); err != nil {
+		t.Fatal(err)
+	}
+	success(t, l, rd)
+	wr, err := l.Write(h, b[:])
+	fileOK(t, l, wr, err)
+	b[0] = 0
+	if _, err := peer.Read(b[:]); err != nil || b[0] != 9 || !f.exclusive || p.bytes != 2 {
+		t.Fatal("TCP progress or retention")
+	}
+	disk.release.Send(1)
+	c = one(t, l, id)
+	if err := c.Check(); err == nil || err.Tag != operation.report.Cancelled || c.N != 2 || disk.calls != 2 {
+		t.Fatal("late write repeated or lost")
+	}
+	if l.Cancel(id) {
+		t.Fatal("stale ID")
+	}
+	closeFile(t, l, &f)
+}
+
+// covers: VR-3570
+func TestFileCancelledOpen(t *testing.T) {
+	name := filePath(t)
+	defer func() { _ = os.Remove(name) }()
+	p, err := NewPool(PoolConfig{Workers: 1, Queue: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Free()
+	l := testLoop(t)
+	defer l.Free()
+	var f File
+	for range 24 {
+		id, err := p.OpenFile(l, name, os.O_RDWR, 0, &f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !l.Cancel(id) {
+			t.Fatal("cancel before collection")
+		}
+		c := one(t, l, id)
+		if err := c.Check(); err == nil || err.Tag != operation.report.Cancelled || f.self != nil || p.active != 0 {
+			t.Fatal("late descriptor")
+		}
+	}
+	fileOpenOK(t, l, p, name, os.O_RDWR, &f)
+	arrived, release := sync.NewChan[int](1), sync.NewChan[int](1)
+	defer arrived.Free()
+	defer release.Free()
+	hold := startJob(t, p, l, func() cant { arrived.Send(1); _, _ = release.Recv() })
+	_, _ = arrived.Recv()
+	defer func() { release.Send(1) }()
+	id, err := f.Close()
+	if err != nil || !l.Cancel(id) {
+		t.Fatal("close was not queued")
+	}
+	c := one(t, l, id)
+	if err := c.Check(); err == nil || !f.IsOpen() {
+		t.Fatal("cancelled close lost ownership")
+	}
+	release.Send(1)
+	success(t, l, hold)
+	closeFile(t, l, &f)
+}
