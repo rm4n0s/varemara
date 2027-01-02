@@ -45,6 +45,8 @@ type outboundGroup struct {
 }
 
 type outboundCall struct {
+	small [128]byte
+	local bool
 	group *outboundGroup
 	req   *Request
 	index int
@@ -91,11 +93,14 @@ func (g *outboundGroup) release() {
 		free(g.done)
 	}
 	free(g.first)
-	for i, call := range g.calls {
+	for i := range g.calls {
+		call := &g.calls[i]
 		if call.req != nil {
 			call.req.Free()
 		}
-		free(g.replies[i].Body, g.wire.c.memory)
+		if !call.local {
+			free(g.replies[i].Body, g.wire.c.memory)
+		}
 	}
 }
 
@@ -211,7 +216,12 @@ func (call *outboundCall) run() cant ReplyTooLarge {
 	if resp.ContentLength >= 0 && resp.ContentLength < int64(g.limit) {
 		size = int(resp.ContentLength) + 1
 	}
-	reply.Body = make([]byte, size, a)
+	if size <= len(call.small) {
+		call.local = true
+		reply.Body = call.small[:size]
+	} else {
+		reply.Body = make([]byte, size, a)
+	}
 	n := 0
 	for {
 		try cancel.Check()
@@ -230,7 +240,10 @@ func (call *outboundCall) run() cant ReplyTooLarge {
 			old := reply.Body
 			reply.Body = make([]byte, g.limit+1, a)
 			copy(reply.Body, old)
-			free(old, a)
+			if !call.local {
+				free(old, a)
+			}
+			call.local = false
 		}
 	}
 	reply.Body = reply.Body[:n]

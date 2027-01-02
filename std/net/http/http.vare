@@ -385,8 +385,8 @@ const memoryChunk = 8 * mem.KB
 // newMemory returns an arena for one message over a.
 //
 // vet:result 1 own
-func newMemory(a mem.Allocator) *mem.Arena {
-	memory := mem.NewArena(memoryChunk, a)
+func newMemory(a mem.Allocator, size uintptr = memoryChunk) *mem.Arena {
+	memory := mem.NewArena(size, a)
 	if memory == nil {
 		panic("out of memory")
 	}

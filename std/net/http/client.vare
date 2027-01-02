@@ -423,15 +423,17 @@ func (c *Client) Do(req *Request, a mem.Allocator = context.allocator) *Response
 	defer free(reqs)
 	includeBody := true
 	for {
-		reqs = append(reqs, req)
 		resp, err := c.send(req, a)
 		if err != nil {
 			req.freeHop()
 		}
 		fail err
 
-		redirectMethod, shouldRedirect, includeBodyOnHop := redirectBehavior(req.Method, resp, reqs[0])
-		loc := resp.Header.Get("Location")
+		redirectMethod, shouldRedirect, includeBodyOnHop := redirectBehavior(req.Method, resp, copier.ireq)
+		loc := ""
+		if shouldRedirect {
+			loc = resp.Header.get("Location")
+		}
 		// While most 3xx responses include a Location, it is not
 		// required and 3xx responses without a Location have been
 		// observed in the wild. See issues #17773 and #49281.
@@ -451,6 +453,8 @@ func (c *Client) Do(req *Request, a mem.Allocator = context.allocator) *Response
 		}
 		_ = req.closeBody()
 
+		// Only redirecting responses need a history of previous hops.
+		reqs = append(reqs, req)
 		// Create the next request hop and replace req.
 		next, err := copier.nextRequest(req, resp, reqs[:], redirectMethod, loc, includeBody, a)
 		if err != nil {

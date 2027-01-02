@@ -4,6 +4,7 @@ package http
 import (
 	"io"
 	"io/async"
+	"mem"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -204,12 +205,55 @@ func TestClientAsyncRegistration(t *testing.T) {
 		t.Error("accepted duplicate ownership")
 	}
 	g := outboundGroup{client: &cs.c, pool: p, wire: &wire, done: combineReplies, limit: 2, replies: []Reply{{}}}
-	call := outboundCall{group: &g, req: req}
+	g.calls = []outboundCall{{group: &g, req: req}}
+	call := &g.calls[0]
 	if err := call.run(); err == nil || !err.HasRoute(outboundCall.run.ReplyTooLarge) {
 		t.Error("unbounded body")
 	}
-	free(g.replies[0].Body, context.allocator)
+	g.done = nil
+	g.release()
 	if call.req != nil {
 		t.Error("request not released")
+	}
+}
+
+type joinReply struct {
+	answer Response
+}
+
+func (j *joinReply) RoundTrip(req *Request, a mem.Allocator = context.allocator) *Response cant {
+	return &j.answer
+}
+
+// covers: VR-3569
+func TestClientAsyncJoinStorage(t *testing.T) {
+	for _, tc := range []struct {
+		declared int64
+		local    bool
+	}{{5, true}, {1, false}, {-1, false}, {256, false}} {
+		reader := strings.NewReader("reply")
+		body := io.NopCloser(&reader)
+		defer free(body)
+		tr := joinReply{answer: Response{StatusCode: 200, ContentLength: tc.declared, Body: body}}
+		c := conn{memory: context.allocator}
+		wire := asyncWire{c: &c}
+		var calls [1]outboundCall
+		var replies [1]Reply
+		g := outboundGroup{wire: &wire, client: &Client{Transport: &tr}, calls: calls[:], replies: replies[:], done: combineReplies, limit: 256}
+		calls[0].group = &g
+		calls[0].req = newTestRequest(t, "GET", "http://example.test/", nil)
+		if err := calls[0].run(); err != nil {
+			t.Fatal(err)
+		}
+		if calls[0].local != tc.local || len(replies[0].Body) != 5 {
+			t.Fatal(tc.declared)
+		}
+		for i, b := range replies[0].Body {
+			if b != "reply"[i] {
+				t.Fatal(i)
+			}
+		}
+		g.done = nil
+		g.release()
 	}
 }

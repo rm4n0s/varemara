@@ -240,7 +240,7 @@ func (r *Response) Location(a mem.Allocator = context.allocator) *url.URL cant N
 //
 // vet:result 1 own
 func ReadResponse(r *bufio.Reader, req *Request, a mem.Allocator = context.allocator) *Response cant UnexpectedEOF, MalformedResponse, MalformedStatusCode, MalformedVersion {
-	memory := newMemory(a)
+	memory := newMemory(a, 2048)
 	resp := new(Response, memory)
 	resp.memory = memory
 	resp.Request = req

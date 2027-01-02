@@ -9876,3 +9876,14 @@ Reserve room for the standard streams together. A separate worker-only
 wait and a private allocation arena did not give reliable improvements.
 
 **If changed** Recheck exit status, pressure on both pipes and early EOF.
+
+## 2593. What can be deferred during an HTTP join? (2027-01-02, step 89.2)
+
+**Chosen meanwhile** Keep all connection checks and the bounded worker
+pool. Start outgoing request and incoming response arenas at 2 KiB,
+grow on demand, and retain redirect history only on a redirect. Keep up
+to 128 bytes with each pending reply. A short advertised length is a hint.
+Grow into owned storage if it is wrong and check one byte past the limit.
+
+**If changed** Recheck redirects, short and long bodies, cancellation,
+handoff to the event loop and release after a partial failure.

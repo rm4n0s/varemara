@@ -9596,3 +9596,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Tests:** TestAsyncReusablePipeEnd checks final bytes, empty streams and early close. Worker-only waits, polling hangups without a read and a separate arena showed no reliable gain and were discarded.
 - **Checks:** All 14 quick checks passed without omissions. Native package, GCC thread sanitizer, reqtrace and portchecks passed on Linux amd64. Other hosts untested.
 - **Proof:** TestAsyncReusablePipeEnd and TestAsyncReusablePressure. Five rotations of 600 launches on two CPUs gave 6081/s vs 6004/s before and 173.89 vs 176.23 µs CPU. The published 400-launch workload gave 6087/s vs Rust 6421 and Go 5205. Cached copies reached 14273 MiB/s vs Rust 15346 and Go 14235 in the same run. Qualification remains on hold at the owner’s request.
+
+## 89.2 Reduce allocations for outbound HTTP requests
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-89.2-client
+- **Summary:** Use smaller initial client arenas, keep short joined replies with the call, grow on demand and defer the redirect history until the first hop. Keep connection checks unchanged.
+- **Main files:** std/net/http, std/ASYNC.tsv, docs/QUESTIONS.md.
+- **Tests:** The first registration test freed storage now inside the call. Use group release there and cover declared sizes, growth after a short hint, unknown lengths, overflow, forwarding, redirects and cancellation.
+- **Checks:** All 14 quick checks passed without omissions. Native TestClient, GCC thread sanitizer for TestClientAsync, reqtrace and port checks passed on Linux amd64. Other hosts untested.
+- **Proof:** TestClientAsyncJoinStorage and TestClientAsyncRegistration. Median of five rotated 64000-join trials with Clang -release -lto gave 99045/s vs 97471 before, Rust 107622 and Go 96130. CPU fell from 25.75 to 25.18 µs/join. Three UDP trials gave 289144/s vs Rust 289034 and Go 279693, effectively tied with Rust. Qualification remains on hold at the owner’s request.

@@ -944,7 +944,7 @@ func NewRequest(method, url string, body io.Reader, a mem.Allocator = context.al
 	if !validMethod(method) {
 		fail InvalidMethod("net/http: invalid method", method: method)
 	}
-	memory := newMemory(a)
+	memory := newMemory(a, 2048)
 	u, err := parseURL(url, memory)
 	if err != nil {
 		memory.Destroy()
