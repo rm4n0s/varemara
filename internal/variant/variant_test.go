@@ -17,7 +17,7 @@ func TestRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	host := runtime.GOOS + "/" + runtime.GOARCH
-	for _, want := range []Variant{{"native", Native, host}, {"gcc-sanitize", C, host}, {"native-windows", Native, "windows/amd64"}, {"native-riscv64", Native, "linux/riscv64"}, {"wasm", C, "wasip1/wasm32"}, {"clang-amd64", C, "darwin/amd64"}, {"native-libc-arm64", Native, "linux/arm64"}, {"android-static", C, "android/arm64"}} {
+	for _, want := range []Variant{{"native", Native, host}, {"gcc-sanitize", C, host}, {"native-windows", Native, "windows/amd64"}, {"native-arm64", Native, "linux/arm64"}, {"wasm", C, "wasip1/wasm32"}, {"clang-amd64", C, "darwin/amd64"}, {"native-libc-arm64", Native, "linux/arm64"}, {"android-static", C, "android/arm64"}} {
 		if got, ok := Find(list, want.Name); !ok || got != want {
 			t.Errorf("%s: %+v, %v", want.Name, got, ok)
 		}

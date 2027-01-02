@@ -137,8 +137,8 @@ func (l *linker) program() *dwarf.Program {
 	if l.debug == nil {
 		return nil
 	}
-	p := &dwarf.Program{Darwin: l.darwin, Producer: l.debug.Producer, Name: l.debug.Name, Files: l.sources, Funcs: l.funcs, ARM64: l.arm64, RISCV64: l.riscv64}
-	if l.arm64 || l.riscv64 {
+	p := &dwarf.Program{Darwin: l.darwin, Producer: l.debug.Producer, Name: l.debug.Name, Files: l.sources, Funcs: l.funcs, ARM64: l.arm64}
+	if l.arm64 {
 		for _, s := range l.symbols {
 			if slices.Contains(stackStarts, s.name) && s.defined && s.section == obj.Text {
 				p.Starts = append(p.Starts, [2]uint64{s.offset, s.offset + s.size})

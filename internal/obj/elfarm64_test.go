@@ -80,7 +80,7 @@ zeroed: .zero 16
 // filled in, which is as much of a linker as the test needs.
 func imageARM64(t *testing.T, o *asm.Object, opts ExeOptions) *Image {
 	t.Helper()
-	img := &Image{Machine: map[string]Machine{asm.ARM64: ARM64, asm.RISCV64: RISCV64}[o.Processor]}
+	img := &Image{Machine: ARM64}
 	places := make([]Section, len(o.Sections))
 	starts := make([]uint64, len(o.Sections))
 	for i, s := range o.Sections {

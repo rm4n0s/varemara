@@ -28,7 +28,6 @@ func TestCPUFlags(t *testing.T) {
 		{cpu.AES | cpu.SHA2, "arm64", false, []string{"-march=armv8-a+aes+sha2"}},
 		{cpu.AES | cpu.SHA2, "arm64", true, nil},
 		{cpu.PMULL, "arm64", false, []string{"-march=armv8-a+aes"}},
-		{cpu.AVX2, "riscv64", false, nil},
 	}
 	for _, tt := range tests {
 		if got := cpuFlags(tt.f, tt.arch, tt.mac); !slices.Equal(got, tt.want) {

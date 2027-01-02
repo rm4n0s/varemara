@@ -14,9 +14,8 @@ import (
 // somebody wants the facts.
 // covers: VR-2035 VR-3250
 // covers native-arm64: VR-2035 VR-3250
-// covers native-riscv64: VR-2035 VR-3250
 func TestRulesAndFacts(t *testing.T) {
-	for name, opts := range map[string]Options{"amd64": {}, "arm64": {ARM64: true}, "riscv64": {RISCV64: true}} {
+	for name, opts := range map[string]Options{"amd64": {}, "arm64": {ARM64: true}} {
 		t.Run(name, func(t *testing.T) {
 			prog := lowered(t, `package main
 

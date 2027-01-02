@@ -49,14 +49,14 @@ tests            1920  -                                 go test -race -v -count
 	quick: go test -race -v -count=1 -timeout 0 ./internal/source ./internal/token ./internal/lexer ./internal/parser
 coverage         1920  -                                 scripts/coverage.sh -json "$work/go-test.json"
 	quick: go test -count=1 -v ./internal/e2e -run '^TestCoverageScript$'
-trace            1920  -                                 if [ -s "$work/go-test.json" ]; then for p in "arm64 aarch64" "riscv64 riscv64"; do if command -v "qemu-${p#* }-static" >/dev/null; then go test -count=1 -json -timeout 0 ./internal/e2e -run '^TestVaremaraTests$' "-${p% *}-only"; fi >"$work/go-test-${p% *}.json"; done; scripts/trace.sh -o "$out/TRACE.md" -from "$work/go-test.json" -from "$work/go-test-arm64.json" -from "$work/go-test-riscv64.json"; else scripts/trace.sh -o "$out/TRACE.md"; fi
+trace            1920  -                                 if [ -s "$work/go-test.json" ]; then if command -v qemu-aarch64-static >/dev/null; then go test -count=1 -json -timeout 0 ./internal/e2e -run '^TestVaremaraTests$' -arm64-only; fi >"$work/go-test-arm64.json"; scripts/trace.sh -o "$out/TRACE.md" -from "$work/go-test.json" -from "$work/go-test-arm64.json"; else scripts/trace.sh -o "$out/TRACE.md"; fi
 	quick: go test -count=1 -v ./cmd/reqtrace -run '^Test(Report|TheList|EveryItemHasAMark)$'
 coverage-std      720  -                                 scripts/coverage-std.sh
 	quick: scripts/coverage-std.sh -root std/unicode
 coverage-runtime 1440  gcc,qemu-system-x86_64            scripts/coverage-runtime.sh
 	quick: scripts/coverage-runtime.sh -only '^native run 3[.]4-hello$' native
-encodings          60  -                                 go test -v -count=1 -timeout 0 ./internal/native/amd64 -random 200 && go test -v -count=1 -timeout 0 ./internal/asm ./internal/native/arm64 ./internal/native/riscv64 ./check/x86
-	quick: go test -v -count=1 -timeout 0 ./internal/native/amd64 ./internal/asm ./internal/native/arm64 ./internal/native/riscv64 ./check/x86
+encodings          60  -                                 go test -v -count=1 -timeout 0 ./internal/native/amd64 -random 200 && go test -v -count=1 -timeout 0 ./internal/asm ./internal/native/arm64 ./check/x86
+	quick: go test -v -count=1 -timeout 0 ./internal/native/amd64 ./internal/asm ./internal/native/arm64 ./check/x86
 rewrites           30  -                                 go test -v -count=1 -timeout 0 ./internal/rewrite
 smith              60  -                                 scripts/smith.sh -minutes 30 -keep "$out/smith"
 	quick: scripts/smith.sh -minutes 1 -keep "$out/smith"
@@ -64,9 +64,6 @@ smith              60  -                                 scripts/smith.sh -minut
 smith-arm64        60  qemu-aarch64-static               scripts/smith.sh -minutes 15 -ways "native native-arm64" -keep "$out/smith-arm64"
 	quick: scripts/smith.sh -minutes 1 -ways "native native-arm64" -keep "$out/smith-arm64"
 	full: 300 scripts/smith.sh -minutes 240 -ways "native native-arm64" -keep "$out/smith-arm64"
-smith-riscv64      60  qemu-riscv64-static               scripts/smith.sh -minutes 15 -ways "native native-riscv64" -keep "$out/smith-riscv64"
-	quick: scripts/smith.sh -minutes 1 -ways "native native-riscv64" -keep "$out/smith-riscv64"
-	full: 300 scripts/smith.sh -minutes 240 -ways "native native-riscv64" -keep "$out/smith-riscv64"
 smith-windows      60  wine                              scripts/smith.sh -minutes 30 -ways "native native-windows" -keep "$out/smith-windows"
 	quick: scripts/smith.sh -minutes 1 -ways "native native-windows" -keep "$out/smith-windows"
 	full: 300 scripts/smith.sh -minutes 240 -ways "native native-windows" -keep "$out/smith-windows"
@@ -79,9 +76,6 @@ smith-android      60  adb                               scripts/smith.sh -minut
 	quick: scripts/smith.sh -minutes 1 -android -ways "native android" -keep "$out/smith-android"
 linux-arm64       600  qemu-aarch64-static               go test -v -count=1 -timeout 0 ./internal/e2e -run '^(TestRun|TestVaremaraTests)$' -args -arm64-only
 	quick: go test -v -count=1 -timeout 0 ./internal/e2e -run "^TestRun\$/^programs\$/^($programs)\$" -args -arm64-only
-mutants-riscv64   600  memory-limit,qemu-riscv64-static   scripts/mutants.sh internal/native/riscv64 -sample 50
-	quick: scripts/mutants.sh internal/native/riscv64 -sample 500
-	full: 6000 scripts/mutants.sh internal/native/riscv64
 mutants-native    600  memory-limit                       scripts/mutants.sh internal/native -sample 50
 	quick: scripts/mutants.sh internal/native -sample 500
 	full: 6000 scripts/mutants.sh internal/native
@@ -116,7 +110,6 @@ target-darwin-arm64           10  -      go test -v -count=1 -timeout 0 ./intern
 target-darwin-amd64           10  -      go test -v -count=1 -timeout 0 ./internal/e2e -run '^TestTargetSmoke$/^darwin-amd64$'
 target-ios-arm64              10  -      go test -v -count=1 -timeout 0 ./internal/e2e -run '^TestTargetSmoke$/^ios-arm64$'
 target-ios-simulator-arm64    10  -      go test -v -count=1 -timeout 0 ./internal/e2e -run '^TestTargetSmoke$/^ios-simulator-arm64$'
-target-linux-riscv64          10  -      go test -v -count=1 -timeout 0 ./internal/e2e -run '^TestTargetSmoke$/^linux-riscv64$'
 target-windows-amd64          10  -      go test -v -count=1 -timeout 0 ./internal/e2e -run '^TestTargetSmoke$/^windows-amd64$'
 target-wasip1-wasm32          10  -      go test -v -count=1 -timeout 0 ./internal/e2e -run '^TestWasm$'
 target-js-wasm32              10  -      go test -v -count=1 -timeout 0 ./internal/e2e -run '^TestPage$'
@@ -310,7 +303,7 @@ private() {
 	}
 	tool go go version
 	if [ -n "$GO2" ]; then GOTOOLCHAIN=local tool 'second go' "$GO2" version; else echo "second go: not installed"; fi
-	for name in golangci-lint gcc clang clang-tidy as ld objdump llvm-mc llvm-objdump z3 gdb lldb qemu-system-x86_64 qemu-aarch64-static qemu-riscv64-static systemd-run git bash; do
+	for name in golangci-lint gcc clang clang-tidy as ld objdump llvm-mc llvm-objdump z3 gdb lldb qemu-system-x86_64 qemu-aarch64-static systemd-run git bash; do
 		if [ "$name" = ld ] && ! on_linux; then
 			# Apple's linker refuses --version, and has a number without a point.
 			echo "ld: $(ld -v 2>&1 | sed -n '1s/.*PROJECT://p') ($(command -v ld))"

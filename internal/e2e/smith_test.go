@@ -104,14 +104,14 @@ func TestWaysOn(t *testing.T) {
 		want                  string
 		notes                 int
 	}{
-		{"both C compilers", true, true, true, []string{"gcc", "clang"}, "native gcc gcc-release gcc-sanitize clang clang-release clang-sanitize gcc-no-simd gcc-strict native-checked gcc-checked native-arm64 native-riscv64", 0},
-		{"a Mac", false, false, false, []string{"clang"}, clangs + " clang-checked", 10},
-		{"a Mac with the native backend", true, false, false, []string{"clang"}, "native " + clangs + " clang-checked", 9},
-		{"gcc alone", true, true, true, []string{"gcc"}, "native gcc gcc-release gcc-sanitize gcc-no-simd gcc-strict native-checked gcc-checked native-arm64 native-riscv64", 3},
-		{"no C compiler", true, true, false, nil, "native native-checked", 11},
-		{"nothing", false, false, false, nil, "", 13},
+		{"both C compilers", true, true, true, []string{"gcc", "clang"}, "native gcc gcc-release gcc-sanitize clang clang-release clang-sanitize gcc-no-simd gcc-strict native-checked gcc-checked native-arm64", 0},
+		{"a Mac", false, false, false, []string{"clang"}, clangs + " clang-checked", 9},
+		{"a Mac with the native backend", true, false, false, []string{"clang"}, "native " + clangs + " clang-checked", 8},
+		{"gcc alone", true, true, true, []string{"gcc"}, "native gcc gcc-release gcc-sanitize gcc-no-simd gcc-strict native-checked gcc-checked native-arm64", 3},
+		{"no C compiler", true, true, false, nil, "native native-checked", 10},
+		{"nothing", false, false, false, nil, "", 12},
 	} {
-		ways, notes := waysOn(lines, tt.native, tt.checkedNative, map[string]bool{arm64Target: tt.emulated, riscv64Target: tt.emulated}, tt.ccs)
+		ways, notes := waysOn(lines, tt.native, tt.checkedNative, map[string]bool{arm64Target: tt.emulated}, tt.ccs)
 		var names []string
 		for _, way := range ways {
 			names = append(names, way.Name)
@@ -398,7 +398,6 @@ func TestSmithScript(t *testing.T) {
 	// Each case requires and records invocations of only its own emulator.
 	for _, tt := range []struct{ target, way, emulator string }{
 		{arm64Target, "native-arm64", "qemu-aarch64-static"},
-		{riscv64Target, "native-riscv64", "qemu-riscv64-static"},
 	} {
 		t.Run("in the emulator of "+tt.way, func(t *testing.T) {
 			if len(testutil.NativeCrossVariants(t, tt.target)) == 0 {

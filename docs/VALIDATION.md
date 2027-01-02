@@ -174,8 +174,7 @@ Complete deferred checks and proofs in either case. Validation publishes nothing
 The separate `varemara build -release` requests an optimized build.
 Only the exact fully validated candidate may receive a plain version tag.
 
-The one-time commands for the earlier RISC-V and Windows commits are in
-[step 65.1](IMPLEMENTATION.md#651-incremental-development-and-resumable-qualification).
+The one-time M47 and M48 batches have been retired. The regular Windows program and package checks remain in the release plan. On Linux amd64, quick checks use the native arm64 emulator for an arm64-only program.
 
 ## Qualifying a library change
 

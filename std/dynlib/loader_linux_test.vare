@@ -6,7 +6,7 @@ import "testing"
 func systemLibrary(t *testing.T) (string, string) {
 	for _, path := range []string{
 		"/lib64/libc.so.6", "/lib/x86_64-linux-gnu/libc.so.6",
-		"/lib/aarch64-linux-gnu/libc.so.6", "/lib/riscv64-linux-gnu/libc.so.6",
+		"/lib/aarch64-linux-gnu/libc.so.6",
 		"/usr/lib/libc.so.6", "/lib/libc.so.6", "/lib/libc.so",
 	} {
 		l, err := Open(path)

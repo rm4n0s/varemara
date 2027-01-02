@@ -1,5 +1,3 @@
-//vare:build !riscv64
-
 package runtime
 
 import "unsafe"

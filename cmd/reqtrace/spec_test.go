@@ -173,7 +173,7 @@ func TestMerge(t *testing.T) {
 	assertRoute(t, err, "merge."+tagRuleGone)
 	_, err = merge(old, append(spec, Rule{ID: "VR-0002", State: stateInForce, Text: "B."}))
 	assertRoute(t, err, "merge."+tagWithdrawnMarkBack)
-	for _, bad := range []string{"VR-0001\t4\tboth\tin force\n", "VR-0001\t4\tall\tin force\tA.\n", "VR-0001\t4\tboth\tgone\tA.\n", "X-1\t4\tboth\tin force\tA.\n"} {
+	for _, bad := range []string{"VR-0001\t4\tnative-riscv64\tin force\tA.\n", "VR-0001\t4\tboth\tin force\n", "VR-0001\t4\tall\tin force\tA.\n", "VR-0001\t4\tboth\tgone\tA.\n", "X-1\t4\tboth\tin force\tA.\n"} {
 		_, err = readList(bad)
 		assertRoute(t, err, "readList."+tagBadListLine)
 	}

@@ -225,7 +225,6 @@ has_native() {
 way_runner() {
 	case " $* " in
 	*' -target linux/arm64 '*) echo qemu-aarch64-static ;;
-	*' -target linux/riscv64 '*) echo qemu-riscv64-static ;;
 	esac
 }
 

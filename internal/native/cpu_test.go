@@ -194,7 +194,7 @@ func TestCPUObjectError(t *testing.T) {
 	if !appErr.HasRoute("cpuObject->assembleCPU.CPUCheckFailed") {
 		t.Errorf("unexpected failure path: %s", appErr.Route())
 	}
-	for _, arm64 := range []bool{false, true} { // for RISC-V a program asks nothing
+	for _, arm64 := range []bool{false, true} {
 		if _, err := Compile(asking(t), Objects{}, Options{ARM64: arm64, Entry: "no name", CPU: cpu.AES, NeedCPU: true}); err == nil {
 			t.Errorf("Compile takes the entry (arm64: %v)", arm64)
 		}

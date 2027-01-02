@@ -156,7 +156,7 @@ func TestThreadPackages(t *testing.T) {
 }
 
 // emulatedPackages are the packages of the library whose tests run natively for arm64
-// and for RISC-V too without -arm64-only and -riscv64-only: those whose results depend the most on what the
+// too without -arm64-only: those whose results depend the most on what the
 // processor, the generator and the layer to the system do, and those where a version
 // with vectors does the work of others.
 var emulatedPackages = map[string]bool{
@@ -494,7 +494,6 @@ func testedPackages(t *testing.T) (dirs []string, passing map[string]string) {
 // -strict-c, with -checked-only only the checked mode, and with -arm64-only only the
 // native backend for Linux on arm64, and with -intel-only only an Intel Mac.
 // covers native-arm64: VR-3343
-// covers native-riscv64: VR-3411
 func TestVaremaraTests(t *testing.T) {
 	dirs, passing := testedPackages(t)
 	byName := make(map[string]string, len(dirs))
@@ -546,7 +545,7 @@ func TestVaremaraTests(t *testing.T) {
 			}
 		}
 	}
-	// And natively for Linux on arm64 and on RISC-V, run by the emulator (SPEC §23.5), and as modules of
+	// And natively for Linux on arm64, run by the emulator (SPEC §23.5), and as modules of
 	// WebAssembly (SPEC §23.1).
 	var emulated, wasm []testutil.Variant
 	if all || onlyCross {

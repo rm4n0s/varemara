@@ -33,8 +33,6 @@ jobs:
             arch: amd64
           - os: linux
             arch: arm64
-          - os: linux
-            arch: riscv64
           - os: darwin
             arch: amd64
           - os: darwin
@@ -109,12 +107,12 @@ jobs:
         with:
           go-version: '1.27.3'
           cache: false
-      - name: Compile and package six hosts
+      - name: Compile and package five hosts
         run: |
           version="${RELEASE_TAG#v}"
           output="$RUNNER_TEMP/varemara-release"
           mkdir -p "$output/archives"
-          for target in linux/amd64 linux/arm64 linux/riscv64 darwin/amd64 darwin/arm64 windows/amd64; do
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
             export GOOS="${target%/*}" GOARCH="${target#*/}"
             name="varemara-$version-$GOOS-$GOARCH"
             package="$output/$name"

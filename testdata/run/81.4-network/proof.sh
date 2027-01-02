@@ -10,7 +10,7 @@ timeout -k 2 70 "$VAREMARA" test -run TestLocalHTTP -v std/net/http
 echo 'Raw IP success and permission errors are scripted.'
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
-for target in linux/arm64 linux/riscv64 windows/amd64; do
+for target in linux/arm64 windows/amd64; do
     timeout -k 2 50 "$VAREMARA" build -backend native -target "$target" -o "$out/check" "$dir"
     echo "$target cross-build only"
 done

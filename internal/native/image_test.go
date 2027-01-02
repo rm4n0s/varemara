@@ -335,7 +335,6 @@ func TestLinkErrors(t *testing.T) {
 // frames, and the variables with types of every kind.
 // covers: VR-2350 VR-2352 VR-2353 VR-2354
 // covers native-arm64: VR-2350 VR-2352 VR-2353 VR-2354
-// covers native-riscv64: VR-2350 VR-2352 VR-2353 VR-2354
 func TestDebugGolden(t *testing.T) { eachProcessor(t, debugGolden) }
 
 func debugGolden(t *testing.T, on Options) {
@@ -394,11 +393,8 @@ func debugGolden(t *testing.T, on Options) {
 	}}
 	const boot = ".section .boot\n\t.long 1\n" // the code starts behind it
 	golden, front := "debug.golden", assembled
-	switch {
-	case on.ARM64:
+	if on.ARM64 {
 		golden, front = "debug_arm64.golden", func(t *testing.T, _, src string) *asm.Object { return onARM64.assemble(t, src) }
-	case on.RISCV64:
-		golden, front = "debug_riscv64.golden", func(t *testing.T, _, src string) *asm.Object { return onRISCV64.assemble(t, src) }
 	}
 	on.Entry, on.Debug = "main_lines", debug
 	img, err := compile(prog, Objects{Program: []*asm.Object{front(t, "front.s", boot)}}, on, 1, nil)
@@ -438,7 +434,7 @@ func debugGolden(t *testing.T, on Options) {
 	}
 	compareGolden(t, golden, out.String())
 
-	again, err := CompileUnitWith(prog, Options{ARM64: on.ARM64, RISCV64: on.RISCV64, Debug: debug})
+	again, err := CompileUnitWith(prog, Options{ARM64: on.ARM64, Debug: debug})
 	if err != nil {
 		t.Fatal(err)
 	}

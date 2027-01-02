@@ -10,7 +10,5 @@ clang-sanitize	c	linux/amd64
 native-arm64	native	linux/arm64
 native-libc-arm64	native	linux/arm64
 android-static	c	android/arm64
-native-riscv64	native	linux/riscv64
-native-libc-riscv64	native	linux/riscv64
 native-windows	native	windows/amd64
 native-mingw	native	windows/amd64

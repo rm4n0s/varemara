@@ -2,7 +2,6 @@
 // multiples of 8 and at places that are none: every byte arrives, and the ones around
 // the place stay what they were. All bytes tested belong to fields or array elements.
 // covers: VR-0096
-// covers native: VR-3409
 package main
 
 import (

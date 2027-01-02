@@ -12,7 +12,6 @@ var (
 	asmName     = regexp.MustCompile("[a-zA-Z_.][a-zA-Z_.0-9]*")
 	asmSize     = regexp.MustCompile(`\b(byte|word|dword|qword|xmmword|ymmword)\s*\[`)
 	asmRelative = regexp.MustCompile(`\[\s*rel\s+`)
-	riscAddress = regexp.MustCompile(`\[\s*(\w+)\s*([+-]?\s*[\w+-]*)\s*\]`)
 )
 
 // SourceDialect selects the object format of the external assembler.
@@ -36,9 +35,6 @@ func (o *Object) ToolSource(dialect SourceDialect, diags *source.Diagnostics) st
 	var out strings.Builder
 	if o.Processor == AMD64 {
 		out.WriteString(".intel_syntax noprefix\n")
-	}
-	if o.Processor == RISCV64 {
-		out.WriteString(".option norvc\n.option norelax\n")
 	}
 	out.WriteString(".text\n")
 	symbol := func(name string) string {
@@ -168,19 +164,6 @@ func (o *Object) ToolSource(dialect SourceDialect, diags *source.Diagnostics) st
 							args = strings.ReplaceAll(args, ":lo12:"+n, n+"@PAGEOFF")
 						}
 					}
-				}
-			case RISCV64:
-				if asmRelative.MatchString(args) {
-					args = strings.ReplaceAll(asmRelative.ReplaceAllString(args, ""), "]", "")
-				} else {
-					args = riscAddress.ReplaceAllStringFunc(args, func(s string) string {
-						m := riscAddress.FindStringSubmatch(s)
-						offset := strings.TrimPrefix(strings.ReplaceAll(m[2], " ", ""), "+")
-						if offset == "" {
-							offset = "0"
-						}
-						return offset + "(" + m[1] + ")"
-					})
 				}
 			}
 		}

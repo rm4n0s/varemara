@@ -26,24 +26,19 @@ type machine struct {
 	ret    uint64   // the column of the return address
 	saved  []uint64 // the registers of the caller that a function stores at fp, one behind the other
 	entry  uint64   // how far the address of the frame is above sp when a function starts
-	low    int64    // where the first of saved is, from fp
 	kept   int64    // where a wide frame keeps the old stack pointer, from fp
 	behind uint64   // how far the address of the frame is above that one
 	pushed bool     // the first instruction pushes fp: it is in memory at the old stack pointer of a wide frame, always
 }
 
 var (
-	amd64   = machine{fp: 6, sp: 7, aside: 11, ret: 16, saved: []uint64{6}, entry: 8, kept: -8, behind: 16, pushed: true}
-	arm64   = machine{fp: 29, sp: 31, aside: 17, ret: 30, saved: []uint64{29, 30}, kept: 16}
-	riscv64 = machine{fp: 8, sp: 2, aside: 28, ret: 1, saved: []uint64{8, 1}, low: -16, kept: -24}
+	amd64 = machine{fp: 6, sp: 7, aside: 11, ret: 16, saved: []uint64{6}, entry: 8, kept: -8, behind: 16, pushed: true}
+	arm64 = machine{fp: 29, sp: 31, aside: 17, ret: 30, saved: []uint64{29, 30}, kept: 16}
 )
 
 func machineOf(p *Program) *machine {
-	switch {
-	case p.ARM64:
+	if p.ARM64 {
 		return &arm64
-	case p.RISCV64:
-		return &riscv64
 	}
 	return &amd64
 }
@@ -51,7 +46,7 @@ func machineOf(p *Program) *machine {
 // above returns how far the address of the frame of the function is above the register
 // of the frame.
 func (f *Func) above(p *Program) int64 {
-	if p.ARM64 || p.RISCV64 {
+	if p.ARM64 {
 		return f.Above
 	}
 	return 16
@@ -97,7 +92,7 @@ func writeFrames(p *Program, funcs []Func) Section {
 
 	// The common entry. Its identifier is all ones; the registers are those of the
 	// caller, and the return address is at the address of the frame minus 8, or in
-	// its register on arm64 and RISC-V.
+	// its register on arm64.
 	b = appendRoom(b)
 	b = appendU32(b, 0xffffffff)
 	b = append(b, 4, 0, 8, 0) // the version, no augmentation, the size of an address, of a segment selector
@@ -188,13 +183,13 @@ func (m *machine) appendInstructions(b []byte, f *Func, above int64) []byte {
 			b = appendULEB(b, next.off)
 		}
 		for i, reg := range m.saved {
-			at := above - m.low - 8*int64(i) // below the address of the frame
+			at := above - 8*int64(i) // below the address of the frame
 			switch {
 			case !nextSaved && saved:
 				b = append(b, cfaRestore|byte(reg))
 			case !nextSaved || saved:
 			case next.expr && !m.pushed: // which is no fixed distance from there
-				expr := appendSLEB([]byte{dwOpBreg0 + byte(m.fp)}, m.low+8*int64(i))
+				expr := appendSLEB([]byte{dwOpBreg0 + byte(m.fp)}, 8*int64(i))
 				b = append(b, cfaExpression)
 				b = appendULEB(b, reg)
 				b = appendULEB(b, uint64(len(expr)))

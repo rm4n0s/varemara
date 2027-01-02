@@ -132,8 +132,8 @@ var linuxOnly = []struct {
 // optional are the tools that a machine may not have: a script that runs one
 // asks for it first, with need or with command -v, so that it ends with the
 // name of the tool and not in the middle of its work.
-var optional = strings.Fields(`golangci-lint gcc clang qemu-system-x86_64 qemu-aarch64-static qemu-riscv64-static
-	x86_64-linux-gnu-gcc aarch64-linux-gnu-gcc riscv64-linux-gnu-gcc xcodebuild xcrun codesign lipo otool perf patchelf gpg openssl
+var optional = strings.Fields(`golangci-lint gcc clang qemu-system-x86_64 qemu-aarch64-static
+	x86_64-linux-gnu-gcc aarch64-linux-gnu-gcc xcodebuild xcrun codesign lipo otool perf patchelf gpg openssl
 	go git timeout python3 node readelf objcopy objdump ldd shuf numfmt strace valgrind taskset
 	systemd-run gdb lldb clang-tidy llvm-objdump llvm-readelf llvm-readobj llvm-mc wine docker adb jq csmith creduce frama-c
 	x86_64-w64-mingw32-gcc wasmtime wasm-ld ld.lld llvm-dwarfdump emulator z3 wget gawk ssh-keygen
@@ -808,7 +808,6 @@ func TestRules(t *testing.T) {
 		{"need wasm-ld\nwasm-ld -o a.wasm a.o; wasmtime a.wasm", "wasmtime"},
 		{"timeout 5 wasmtime a.wasm", "timeout wasmtime"},
 		{"a | xz -9 >b", "xz"},
-		{"need timeout\nlimited -k 1 5 qemu-riscv64-static a", "qemu-riscv64-static"},
 	} {
 		if got := strings.Join(unasked(tt.script), " "); got != tt.want {
 			t.Errorf("%q: does not ask for %q, want %q", tt.script, got, tt.want)
@@ -1854,7 +1853,7 @@ func TestReproCompare(t *testing.T) {
 	second, other := strings.Repeat("0a", 32), strings.Repeat("1b", 32)
 	write("scripts/portable.sh", read(t, "portable.sh"))
 	write("scripts/repro-compare.sh", read(t, "repro-compare.sh"))
-	write("scripts/repro-hashes.sh", "set -eu\n. scripts/portable.sh\nmkdir -p testdata/repro\n{ echo \"commit $(git rev-parse HEAD)\"; sha256 program; echo '"+second+"  second'; } >"+file+"\n")
+	write("scripts/repro-hashes.sh", "set -eu\nif [ $# -gt 0 ]; then [ \"$*\" = \"linux/amd64 linux/arm64\" ]; fi\n. scripts/portable.sh\nmkdir -p testdata/repro\n{ echo \"commit $(git rev-parse HEAD)\"; sha256 program; echo '"+second+"  second'; } >"+file+"\n")
 	write("program", "one\n")
 	must("git", "init", "-q")
 	must("git", "add", ".")
@@ -1927,7 +1926,7 @@ func TestReproCompare(t *testing.T) {
 		{"a script that writes nothing", []string{"-script", "silent.sh"}, 2, []string{"wrote no " + file}},
 		{"remarks in the file", []string{"-baseline", "remarks.sha256"}, 0, []string{"the same: 2 hashes"}},
 		{"one target", []string{"-baseline", "targets.sha256", "-script", "targets.sh", "-target", "linux/arm64"}, 0, []string{"the same: 1 hashes"}},
-		{"every target", []string{"-baseline", "targets.sha256", "-script", "targets.sh"}, 2, []string{"asked for ''", "failed on this machine"}},
+		{"every target", []string{"-baseline", "targets.sha256", "-script", "targets.sh"}, 2, []string{"asked for 'linux/amd64 linux/arm64'", "failed on this machine"}},
 		{"a target without a hash", []string{"-target", "linux/amd64"}, 2, []string{"has no hash for linux/amd64"}},
 		{"no such target", []string{"-target", "windows/amd64"}, 2, []string{"scripts/repro-compare.sh [-baseline FILE]"}},
 		{"no such flag", []string{"-x", "y"}, 2, []string{"scripts/repro-compare.sh [-baseline FILE]"}},

@@ -4,8 +4,7 @@ import "unsafe"
 
 // Signals for the layer of Linux's system calls (os_sys_linux.vare), without the C
 // library. The system calls rt_sigprocmask and eventfd2 are made here, and
-// rt_sigaction, whose struct is another one on RISC-V, in signal_rt_sys_linux.vare
-// and signal_rt_sys_linux_riscv64.vare.
+// rt_sigaction in signal_rt_sys_linux.vare.
 
 // osSigUnblock lets the calling thread receive the signal, which it may have
 // been started without.

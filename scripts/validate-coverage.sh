@@ -16,17 +16,14 @@ else
     echo "Reusing measured coverage for this release session"
 fi
 sources=(-from "$dir/go-test.json")
-for pair in arm64/aarch64 riscv64/riscv64; do
-    arch=${pair%/*}
-    if ! command -v "qemu-${pair#*/}-static" >/dev/null; then
-        echo "not done: no emulator for $arch"
-        continue
-    fi
-    log=$dir/$arch.json
+if command -v qemu-aarch64-static >/dev/null; then
+    log=$dir/arm64.json
     if [ ! -s "$log" ]; then
-        go test -count=1 -json -timeout 0 ./internal/e2e -run '^TestVaremaraTests$' "-$arch-only" > "$log.tmp"
+        go test -count=1 -json -timeout 0 ./internal/e2e -run '^TestVaremaraTests$' -arm64-only > "$log.tmp"
         mv "$log.tmp" "$log"
     fi
     sources+=(-from "$log")
-done
+else
+    echo "not done: no emulator for arm64"
+fi
 scripts/trace.sh -o "$dir/TRACE.md" "${sources[@]}"

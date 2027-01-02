@@ -18,7 +18,6 @@ func TestToolSource(t *testing.T) {
 		{AMD64, SourceMachO, ".global sum, another\nsum:\nret\nanother:\nret\n", []string{".globl _sum, _another"}},
 		{AMD64, SourceELF, ".global sum\nsum:\n.loop:\nmov rax, qword [rel size]\njnz .loop\nret\n.data\nsize: .quad 10\n", []string{".globl sum", "sum.loop:", "qword ptr [rip + size]", "jnz sum.loop"}},
 		{ARM64, SourceMachO, ".global read\nread:\nadrp x0, data\nldr x0, [x0, :lo12:data]\nret\n.data\n.align 8\ndata: .quad 2\n", []string{"_read:", "_data@PAGE", "_data@PAGEOFF", ".balign 8"}},
-		{RISCV64, SourceELF, ".global load\nload:\nld a0, [a1 + 8]\nsd a0, [rel size], t0\nret\n.data\nsize: .quad 3\n", []string{"ld a0, 8(a1)", "sd a0, size, t0"}},
 		{AMD64, SourceELF, ".rodata\ntext: .asciz \"A//B\"\n.word 42\n", []string{".section .rodata", `.ascii "\101\057\057\102\000"`, ".short 42"}},
 		{AMD64, SourceMachO, ".rodata\n.quad f\n.section .init_array\n.quad f\n.section .data.rel.ro\n.quad f\n.section .note.pointers\n.quad f\n", []string{".section __DATA,__const", ".section __DATA,__mod_init_func,mod_init_funcs", ".section __DATA,__note.pointers"}},
 		{AMD64, SourceMachO, ".section .hot\nret\n.section .bssdata\n.quad 42\n.section .bss.stack\n.align 64\n.zero 64\n.section .state\n.quad 5\n.section .note.meta\n.long 1\n", []string{".section __TEXT,__hot,regular,pure_instructions", ".section __DATA,__bssdata\n", ".section __DATA,__bss.stack,zerofill", ".balign 64", ".section __DATA,__state", ".section __TEXT,__note.meta"}},

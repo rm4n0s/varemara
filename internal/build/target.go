@@ -28,7 +28,7 @@ const systemFree = "freestanding"
 // and the layer to the system that the build has.
 type Target struct {
 	System    string // "linux", "android", "ios-simulator", or "freestanding" for none
-	Processor string // "amd64", "arm64" or "riscv64"
+	Processor string // "amd64", "arm64" or "wasm32"
 	Layer     string // LayerLibc, LayerSys or LayerFreestanding
 
 	Tags []string // the words of -tags, which are true in the lines //vare:build (SPEC §24.4)
@@ -83,12 +83,8 @@ var knownTargets = []struct {
 	{windowsTarget, true, []string{mingwCC}, "the gcc of MinGW-w64 (" + mingwCC + ") for a build through C"},
 	{TargetWasi, false, []string{"clang with wasm-ld"}, "clang and wasm-ld"},
 	{TargetPage, false, []string{"clang with wasm-ld"}, "clang and wasm-ld"},
-	{riscvTarget, true, []string{"riscv64-linux-gnu-gcc with -cc", "clang with -sysroot"}, "clang, or a cross compiler (riscv64-linux-gnu-gcc) for a build through C"},
 	{TargetFreestanding, true, []string{"gcc", "clang"}, "a C compiler (gcc or clang) for a build through C"},
 }
-
-// riscvTarget is Linux on RISC-V.
-const riscvTarget = "linux/riscv64"
 
 // Targets returns the names of the targets that this version knows, in the
 // order of SPEC §23.1.
@@ -125,7 +121,8 @@ func (t Target) ofHost() bool {
 // UnknownTarget for a name that is neither that machine nor in the list of
 // Targets.
 func ParseTarget(name string) (Target, error) {
-	known := name == "" || name == hostTarget()
+	// A compiler built by Go on a retired host must not re-enable that target.
+	known := (name == "" || name == hostTarget()) && runtime.GOARCH != "riscv64"
 	for _, t := range knownTargets {
 		known = known || t.name == name
 	}
@@ -201,6 +198,5 @@ func TargetLines(look func(string) (string, error)) []string {
 	return lines
 }
 
-// TagUnknownTarget is the tag of the error of a -target that no version of
-// the compiler has.
+// TagUnknownTarget identifies an unsupported -target name.
 const TagUnknownTarget = "UnknownTarget"

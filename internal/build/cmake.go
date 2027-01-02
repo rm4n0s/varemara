@@ -53,7 +53,7 @@ func (t *cTree) cmake(i sourceIndex) string {
 	line("  message(FATAL_ERROR \"Expected the %s SDK for %s\")", system, i.Target)
 	line("endif()")
 	if !hasFrameworks(t.target) {
-		arch := map[string]string{"arm64": "aarch64|arm64", "amd64": "amd64|x86_64", "riscv64": "riscv64"}[t.target.Processor]
+		arch := map[string]string{"arm64": "aarch64|arm64", "amd64": "amd64|x86_64"}[t.target.Processor]
 		line(`string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" processor)`)
 		line("if(NOT processor MATCHES \"^(%s)$\")", arch)
 		line("  message(FATAL_ERROR \"Expected %s\")", i.Target)

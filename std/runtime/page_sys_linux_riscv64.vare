@@ -1,7 +1,0 @@
-package runtime
-
-// pageSize is the size of a page: the only one that Linux has on this processor.
-const pageSize = 4096
-
-// osInit asks the system what the program needs to know from the start.
-func osInit() {}

@@ -90,7 +90,7 @@ This file breaks the milestones of `docs/SPEC.md` §18 into small steps. Each st
 - A `skip-targets` line of the form `<system>+<variant>: <reason>` leaves out that build variant on the named system.
 - `cpu` (optional) has features of the processor, as `-cpu` takes them: without one of them the test is skipped (step 24.5).
 - `simd` (optional, with a line of text inside) marks a program with vectors: each of its builds through C (step 24.2) and the native one (step 24.7) are made once more with `-no-simd`; and on a processor with AVX2 it is built with `-cpu avx2` too, natively and with one C compiler.
-- `skip-targets` (optional) has a line for each system or processor that the program is not for, with the reason: `windows: it names /dev/null`, `riscv64: its start is assembly for x86-64` (step 34.4; read by `testutil.SkippedOn`). A program with a file of assembly for one processor, or with a feature of one in its file `cpu`, needs no line for the others.
+- `skip-targets` (optional) has a line for each system or processor that the program is not for, with the reason: `windows: it names /dev/null`, `arm64: its start is assembly for x86-64` (step 34.4; read by `testutil.SkippedOn`). A program with a file of assembly for one processor, or with a feature of one in its file `cpu`, needs no line for the others.
 - A test program prints only what is the same on every run and with every backend: no addresses, no times, nothing that depends on which thread ran first. It has none of the undefined behaviour of SPEC §7.1.
 - Name: the step id and what it shows, e.g. `7.3-fail-metadata`.
 
@@ -106,7 +106,7 @@ This file breaks the milestones of `docs/SPEC.md` §18 into small steps. Each st
 
 **Documents that are not in the repository.** Some steps name under **Read** a document that is neither in the repository nor under `reference/`: the manual of a processor, a standard (DWARF, the Language Server Protocol), the description of a file format, Go's language specification (for a rule of Go, the type checker of Go under `reference/go/src/go/types` and its tests are in reach, and decide). Work from what you know of it, and let the tools that the **Tests** of the step name decide what is right (an assembler, a disassembler, a debugger, the system's own loader). A fact of such a document that you are not sure of and that no test checks is not guessed: write it to `docs/QUESTIONS.md` and say so in the entry of the step.
 
-**Names of Go files.** Go leaves a file out of a build when its name ends in `_<system>.go` or `_<processor>.go` (`_linux`, `_windows`, `_darwin`, `_android`, `_ios`, `_js`, `_wasip1`, `_amd64`, `_arm64`, `_riscv64`, `_wasm`). The compiler writes code for every target on every machine, so no Go file of it has such a name: `elfarm64.go`, not `elf_arm64.go`. A file that is named after a target alone (`darwin.go`, `riscv64.go`) is fine.
+**Names of Go files.** Go leaves a file out of a build when its name ends in `_<system>.go` or `_<processor>.go` (`_linux`, `_windows`, `_darwin`, `_android`, `_ios`, `_js`, `_wasip1`, `_amd64`, `_arm64`, `_wasm`). The compiler writes code for every target on every machine, so no Go file of it has such a name: `elfarm64.go`, not `elf_arm64.go`. A file that is named after a target alone (`darwin.go`, `arm64.go`) is fine.
 
 **Running a program for another system.** A test and the commands `run` and `test` start a program that was built for another system through a runner (step 34.4): `qemu-aarch64-static` for Linux on arm64, `adb` for Android, the simulator for iOS, and so on. The flag `-exec "<command>"` names another one: the command is started with the path of the program and its arguments behind it.
 
@@ -209,7 +209,7 @@ The **Release** column records historical versions and planned bases (SPEC O25 a
 | M35 | Android | 35.1–35.6 | v0.17.2-alpha.1 |
 | M36 | Native: arm64 | 36.1–36.9 | v0.15.0 |
 | M46 | WebAssembly | 46.1–46.5 | v0.16.0 |
-| M47 | RISC-V | 47.1–47.5 | v0.16.1 |
+| M47 | Retired by M92 | Historical | v0.16.1 |
 | M48 | Windows | 48.1–48.5 | v0.16.2 |
 | M49 | Native: Windows | 49.1–49.4 | v0.17.0 |
 | M65 | Validation performance and infrastructure | 65.1 | included in M49 |
@@ -242,6 +242,7 @@ The **Release** column records historical versions and planned bases (SPEC O25 a
 | M89 | Worker waits, HTTP and HTTPS performance | 89.1–89.4 | v0.30.0 alpha follow-up |
 | M90 | Fresh TLS handshakes | 90.1–90.2 | v0.30.0 alpha follow-up |
 | M91 | Async performance follow-up | 91.1–91.4 | v0.30.0 alpha follow-up |
+| M92 | Retire the Linux RISC-V target | 92.1 | v0.30.0 alpha follow-up |
 
 ---
 
@@ -2509,7 +2510,7 @@ The owner asked for these milestones on 2026-12-12 (SPEC O34, O35, O37, O38), an
 **Goal:** `Call`, `Method` and `MethodByName`.
 **Read:** SPEC §16.4 (the calling convention), §24.6.
 **Files:** `std/reflect/call.vare`, `std/runtime/call_amd64.s`, `std/runtime/shape.vare`, `internal/lower/shape.go`, `internal/cgen/reflectcall.go`, `internal/native`, tests.
-**Tasks:** natively, a piece of assembly that puts arguments from a block of memory where the convention wants them, calls, and takes the results, for x86-64, the one processor that the native backend has by now (arm64 gets its piece in step 36.9, RISC-V in step 47.4, a Mac in step 51.4); through C, one small function for each shape of parameters and results that the kept methods and functions have; the context is passed on; the error of a cant function is the error of `Call`; `Method.Func` (step 40.2) gets its value.
+**Tasks:** natively, a piece of assembly that puts arguments from a block of memory where the convention wants them, calls, and takes the results, for x86-64, the one processor that the native backend has by now (arm64 gets its piece in step 36.9, a Mac in step 51.4); through C, one small function for each shape of parameters and results that the kept methods and functions have; the context is passed on; the error of a cant function is the error of `Call`; `Method.Func` (step 40.2) gets its value.
 **Tests:** functions with every kind of parameter and result, more arguments than registers, methods with value and pointer receivers, a cant function that fails (the route), with every backend.
 
 ### 40.6 What stands on it, release 0.7
@@ -4254,9 +4255,9 @@ Step 36.9 came with the owner's order of 2026-12-12; it stands before 36.8, whic
 
 ---
 
-## M46 to M49: Three more targets
+## M46 to M49: WebAssembly and Windows
 
-The owner asked for these targets on 2026-12-12 (SPEC O36): WebAssembly, RISC-V and Windows. SPEC §23 has them. They were planned together with M37 to M45. Rules 2 to 5 of that part hold here too (port from Go, nothing is published by an assistant, a tool that is missing, the part that needs a Mac), and so do rules 2 to 4 of the part on other systems (M34 to M36).
+The owner asked for these targets on 2026-12-12 (SPEC O36): WebAssembly and Windows. SPEC §23 has them. They were planned together with M37 to M45. Rules 2 to 5 of that part hold here too (port from Go, nothing is published by an assistant, a tool that is missing, the part that needs a Mac), and so do rules 2 to 4 of the part on other systems (M34 to M36).
 
 M27 to M33 are done when these steps start. So a step here that changes the language, the lowered form or the library does in the same step what a step of M37 to M45 left to them:
 
@@ -4321,48 +4322,9 @@ M27 to M33 are done when these steps start. So a step here that changes the lang
 **Tasks:** the guide; `scripts/evidence.sh` rows; strict C and the checked mode through C for the target; version `0.16.0`; tags; publish.
 **Tests:** every test program of the variant `wasm` also with `-strict-c` and with `-checked -backend c`; all tests.
 
-## M47: RISC-V
+## M47 (retired)
 
-### 47.1 The instructions
-**Goal:** an encoder for RV64 with the extensions for multiplication, atomic operations and floats.
-**Read:** the RISC-V manual of the instruction set, volume 1; step 36.1 for the method.
-**Files:** `internal/native/riscv64/{enc.go,insts.go,forms.go}` and tests.
-**Tasks:** the instructions that the backend and the runtime need, in their full form of 32 bits (none of the short ones); every form against `llvm-mc --triple=riscv64` and back through `llvm-objdump`.
-**Tests:** the comparison; the golden file.
-
-### 47.2 The assembler, the executable, the start
-**Goal:** a program for RISC-V that the compiler writes alone.
-**Read:** SPEC §14.3; step 36.2; the ELF supplement for RISC-V (relocations).
-**Files:** `internal/asm/riscv64.go`, `internal/obj/{elfriscv64.go,relocriscv64.go}`, `internal/build/{target.go,runner.go}`, `std/runtime/{start,sys,thread}_sys_linux_riscv64.s`, `std/runtime/{types_linux_riscv64.vare,sysnum_linux_riscv64.vare}`, `std/cpu/cpu_riscv64.vare`, `testdata/run/*/skip-targets`, `docs/SPEC.md` (§14.3, §23.2), tests.
-**Tasks:**
-1. The target `linux/riscv64`, with the ending `_riscv64` and its word (SPEC §23.2, `internal/build/target.go`), and `qemu-riscv64-static` as its runner (step 34.4).
-2. The syntax of §14.3 for RISC-V: the registers have the names of the calling convention (`a0`, `sp`, `t0`), an address is written as §14.3 writes it for the other processors, and the short forms `li`, `la`, `mv`, `call` and `ret` are there. Record in SPEC §14.3 what differs, as step 36.2 does.
-3. Executables and object files with its relocations. The linker's shortening of code is not used: no relocation `R_RISCV_RELAX` is written and no instruction of 16 bits, and the flags of the file name the calling convention with floats of 64 bits.
-4. Every function of the assembly files of the runtime for Linux, written for RISC-V: the entry, the system call, the start of a thread, `vr_jump_save`, `vr_jump`, `vr_memmove`, `vr_memzero` and `vr_memcmp`.
-5. What a first program needs of the system: the types and the numbers of the system calls from Go's `ztypes_linux_riscv64.go` and `zsysnum_linux_riscv64.go` (step 34.3's way), and `std/cpu/cpu_riscv64.vare`, in which `cpu.Has` is false for every feature, so that vectors are loops (the vectors of RISC-V have a length that the processor decides, SPEC §19).
-6. A test program that cannot run for a target (it has a file `_amd64.s`, it is freestanding for x86-64, it names a path of Unix) gets a file `skip-targets`: a line for each system or processor that it is not for (`riscv64`, `windows`), with the reason. What only the emulator cannot do stands behind the word `emulator`, so that a machine with that processor runs the program. The tests of the later targets read the same file.
-**Tests:** `hello` in assembly under `qemu-riscv64-static`; object files against `llvm-readelf`.
-
-### 47.3 The backend
-**Goal:** every test program without threads runs natively on RISC-V.
-**Read:** SPEC §16.4, §21; the calling convention of RISC-V; steps 36.3 and 36.4.
-**Files:** `internal/native/riscv64/{gen.go,frame.go,call.go}`, tests.
-**Tasks:** the way of §16.4 with the registers and the calling convention of RISC-V; integers, calls, control flow; then the whole language, by the list of step 36.4: where an instruction of the processor gives another result than §7.1 at the limits (a float to an integer), the code makes the result of §7.1.
-**Tests:** every test program without threads as the variant `native-riscv64`, with its `want.txt`.
-
-### 47.4 Threads, atomic operations, object files and C
-**Goal:** threads, and programs that use C, on RISC-V.
-**Read:** steps 36.5, 36.6 and 36.9; SPEC §16.6.
-**Files:** `std/runtime/*_sys_linux_riscv64.*`, `std/runtime/call_riscv64.s`, `internal/native/riscv64/atomic.go`, `internal/obj`, tests.
-**Tasks:** step 36.5 for RISC-V, and tasks 1 and 3 of step 36.6 (object files, and C; nothing of Android or of a device); tasks 2 and 3 of step 36.9 (the assembly of `reflect.Value.Call`, the CPU profile and `os/signal`) for RISC-V; the numbers of the system that threads need are in the files of step 47.2.
-**Tests:** the thread tests under the emulator; the tests of M16 for RISC-V when a cross compiler with its files is there (`VAREMARA_SYSROOT_RISCV64`), skipped with a message otherwise.
-
-### 47.5 Through C, the evidence, the end of the milestone
-**Goal:** the milestone is closed.
-**Read:** SPEC §22, §23.5, §25.5; steps 34.4, 36.8, 36.9 and 43.1 to 43.3.
-**Files:** `internal/build/cross.go`, `internal/obj/dwarf`, `internal/native/riscv64`, `scripts/{mutants.sh,smith.sh,evidence.sh}`, `cmd/reqtrace`, `docs/BENCHMARKS.md`, `docs/RELEASES.md`, `cmd/varemara/{run,run_test}.go`.
-**Tasks:** `-target linux/riscv64` through C with a cross compiler (`-cc`, `-sysroot`, `VAREMARA_SYSROOT_RISCV64`, as step 34.4 for arm64); every task of step 36.8 for RISC-V (`linux/riscv64` in `scripts/repro-hashes.sh`, the column of `reqtrace`, the mutants, the random programs, the coverage floors, `varemara stack` and `-flow`, `-checked` refused natively, the times of compiling); debug information (M43) for the processor; version `0.16.1`. Follow step 65.1 for publication.
-**Tests:** every test program natively under `qemu-riscv64-static` and the focused M47 checks. Step 65.1 covers full integration and publication.
+Step 92.1 supersedes this target. See `docs/IMPLEMENTED.md` for the historical work and proof records.
 
 ## M48: Windows
 
@@ -4375,7 +4337,7 @@ M27 to M33 are done when these steps start. So a step here that changes the lang
 2. Through C with `x86_64-w64-mingw32-gcc`, or with the clang that `-cc` names. The program starts as a C program does there: MinGW's start code calls `main`. A function of the system is declared with `//vare:import <library> <name>` (the directive of step 46.2; here the module is the library of the system, `//vare:import kernel32.dll CreateFileW`). `internal/build/windows.go` has the table from such a library to what MinGW links for it (`kernel32.dll`: `-lkernel32`; `api-ms-win-core-synch-l1-2-0.dll`: `-lsynchronization`); step 49.3 writes the same names into the executable itself. Change the row of the directive in SPEC §4.5.
 3. The layer calls the functions of the system's own libraries and nothing of a C library: memory is `HeapAlloc`, `HeapReAlloc` and `HeapFree` of the system, and `vr_jump_save` and `vr_jump` are an assembly file for Windows (`jump_windows_amd64.s`), since the registers that a function keeps differ there. The files of the layer `_libc` without a system in their name are written for the C libraries of Unix: they get the line `//vare:build unix`, and the `_libc_windows` files have every function of the layer that they have; the entry of the step lists them. Texts go to the system in its form of 16 bits and back, by two functions of the runtime written after Go's `syscall.UTF16FromString` and `UTF16ToString`; only the functions of the system whose name ends in `W` are called.
 4. The runner (step 34.4) is `wine`, or the program itself on a Windows machine.
-**Tests:** `hello` and the first twenty directories of `testdata/run` without `windows` in a file `skip-targets` (step 47.2), under `wine`; skipped with a message without it or without the compiler.
+**Tests:** `hello` and the first twenty directories of `testdata/run` without `windows` in a file `skip-targets` (step 34.4), under `wine`; skipped with a message without it or without the compiler.
 
 ### 48.2 Files, time, memory and threads
 **Goal:** the test programs of M3 to M12 run on Windows.
@@ -4438,12 +4400,12 @@ M27 to M33 are done when these steps start. So a step here that changes the lang
 ### 65.1 Incremental development and resumable qualification
 **Goal:** keep complete release coverage while shortening feedback between edits. This internal milestone ships with M49, before M50.
 **Read:** SPEC §16.2, §18, §22.2–§22.5, §22.11, §22.14 and rules 10 and 14.
-**Tasks:** add the validation commands of `docs/VALIDATION.md`, dependency selection, per-group checkpoints, prioritized scheduling, tool and artifact reuse, a bounded queue shared by independent program and package configurations, distributed collection and the M47–M49 batch. Keep the compiler's ordinary build semantics unchanged.
+**Tasks:** add the validation commands of `docs/VALIDATION.md`, dependency selection, per-group checkpoints, prioritized scheduling, tool and artifact reuse, a bounded queue shared by independent program and package configurations, collection of results from distributed test workers. Keep the compiler's ordinary build semantics unchanged.
 **Tests:** selection, worker and memory budgets, overlapping independent configurations, serial fixtures, invalidation, retry, interruption, evidence scripts, C caching with both compilers, watchdog and shard completeness. Exercise a real quick run and a warm resume. The combined release run covers this step.
 
 #### One-time qualification and integration of M47–M49
 
-1. The clean M47 and M48 commits predate the runner. Their focused checks used the absolute path of this step's `scripts/validate.py` with `-milestone -batch 47` for RISC-V and `-milestone -batch 48` for Windows through C under Wine. Keep their results and target proofs.
+1. M92 retires the one-time M47 and M48 batches. Keep the existing results and proofs. The regular Windows checks remain in the validation plan.
 2. On 2026-12-28 the branches were pushed and `main` was advanced from M46 through M47 (`v0.16.1`), M48 (`v0.16.2`) and M49 (`v0.17.0`) before full validation finished. The owner chose to retain that history and its tags. M49 includes `step-65.1`. M65 has no separate version.
 3. On 2026-12-30 the owner deferred full validation until all planned milestones are developed. The M49 run stopped after 1,029 of 1,046 groups. Keep its logs as partial evidence. Include the M49 fixes in final qualification under rule 14.
 
@@ -4644,7 +4606,7 @@ What a Mac says (macOS 27.2 on arm64, measured on 2026-12-24) of the limits that
 **Read:** SPEC §23, §22.1.
 **Files:** `docs/GUIDE.md`, `docs/AI_GUIDE.md`, `std/README.md`, `docs/SPEC.md` (§19), `docs/RELEASES.md`, `docs/qualification/README.md`, `cmd/varemara/{run,run_test}.go`.
 **Tasks:** the table of §23.1 in the guide with what was tested where (a device, the emulator, the simulator, a Mac), and what was only built; `scripts/evidence.sh` on the Mac with a row for every target; SPEC §19 with what is still open; version `0.19.0`; tags; publish. This ends the original target plan. The C project work below follows the integrated M52 alpha.
-**Tests:** all tests on the Mac. What a Mac cannot run (Android without a device, Windows, RISC-V, a Linux program) is a row "not done" of `scripts/evidence.sh`, with its reason, and the entry of the step lists those rows.
+**Tests:** all tests on the Mac. What a Mac cannot run (Android without a device, Windows, a Linux program) is a row "not done" of `scripts/evidence.sh`, with its reason, and the entry of the step lists those rows.
 
 ---
 
@@ -6033,3 +5995,12 @@ Measure CPU per request with one stream and eight streams over TLS.
 Keep flow control, fair dispatch and connection teardown intact.
 Recheck all four comparisons on the final build. Publish the trials
 and reproduction commands in varemara-versus-others.
+
+## M92: Retire the Linux RISC-V target
+
+### 92.1 Target removal
+
+**Depends on** 91.4 and O66.
+**Goal** Remove `linux/riscv64` from the compiler, library, tooling, release archives and validation matrix.
+**Tasks** Remove the encoder, assembler, ELF and runtime paths. Keep older target-specific source files out of builds. Withdraw only the retired rules and remove their jobs, fixtures, baselines and coverage entries. Preserve the other current qualification tasks and past releases. Retire the one-time Windows batch and remove the historical batch option. Keep the regular Windows matrix and packages.
+**Tests** Check rejection by both backends, target and source selection in both loaders, supported Linux builds, variant and requirements tables, validation planner and release host lists. Run quick development checks only.

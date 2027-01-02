@@ -30,9 +30,6 @@ func processorOf(name string) string {
 	if strings.HasPrefix(name, "arm64/") {
 		return ARM64
 	}
-	if strings.HasPrefix(name, "riscv64/") {
-		return RISCV64
-	}
 	return AMD64
 }
 
@@ -111,8 +108,7 @@ func dump(o *Object) string {
 	}
 	for _, r := range o.Relocs {
 		kind := [...]string{fix.Rel32: "rel32", fix.Abs64: "abs64", fix.Abs32: "abs32", fix.Call26: "call26", fix.Jump26: "jump26", fix.Page21: "page21",
-			fix.Add12: "add12", fix.Mem8: "mem8", fix.Mem16: "mem16", fix.Mem32: "mem32", fix.Mem64: "mem64", fix.Mem128: "mem128",
-			fix.PairCall: "paircall", fix.PairI: "pairi", fix.PairS: "pairs"}[r.Kind]
+			fix.Add12: "add12", fix.Mem8: "mem8", fix.Mem16: "mem16", fix.Mem32: "mem32", fix.Mem64: "mem64", fix.Mem128: "mem128"}[r.Kind]
 		if r.Branch {
 			kind = "branch"
 		}
@@ -145,22 +141,18 @@ var good = []string{"syscall.s", "start.s", "forms.s", "data.s", "boot.s", "simd
 // goodARM64 are the same for arm64.
 var goodARM64 = []string{"arm64/syscall.s", "arm64/start.s", "arm64/forms.s", "arm64/data.s", "arm64/simd.s"}
 
-// goodRISCV64 are the same for RISC-V.
-var goodRISCV64 = []string{"riscv64/syscall.s", "riscv64/start.s", "riscv64/forms.s", "riscv64/data.s"}
-
 // TestObjects compares the objects with golden dumps.
-// covers: VR-1180 VR-1181 VR-1192 VR-1195 VR-1196 VR-1197 VR-1199 VR-1204 VR-1205 VR-1206 VR-1207 VR-1208 VR-1209 VR-1211 VR-1213 VR-1215 VR-1216 VR-1218 VR-1219 VR-1221 VR-1222 VR-1223 VR-1224 VR-1226 VR-1227 VR-3319 VR-3321 VR-3322 VR-3323 VR-3325 VR-3326 VR-3327 VR-3329 VR-3331 VR-3349 VR-3350 VR-3398 VR-3401 VR-3402 VR-3404
+// covers: VR-1180 VR-1181 VR-1192 VR-1195 VR-1196 VR-1197 VR-1199 VR-1204 VR-1205 VR-1206 VR-1207 VR-1208 VR-1209 VR-1211 VR-1213 VR-1215 VR-1216 VR-1218 VR-1219 VR-1221 VR-1222 VR-1223 VR-1224 VR-1226 VR-1227 VR-3319 VR-3321 VR-3322 VR-3323 VR-3325 VR-3326 VR-3327 VR-3329 VR-3331 VR-3349 VR-3350
 func TestObjects(t *testing.T) {
-	for _, name := range slices.Concat(good, goodARM64, goodRISCV64) {
+	for _, name := range slices.Concat(good, goodARM64) {
 		golden(t, strings.TrimSuffix(name, ".s")+".golden", dump(mustAssemble(t, name)))
 	}
 }
 
 // TestMistakes compares the diagnostics of files with mistakes.
-// covers: VR-1193 VR-1194 VR-1198 VR-1200 VR-1201 VR-1203 VR-1212 VR-1214 VR-1220 VR-3324 VR-3328 VR-3330 VR-3332 VR-3349 VR-3400 VR-3403
+// covers: VR-1193 VR-1194 VR-1198 VR-1200 VR-1201 VR-1203 VR-1212 VR-1214 VR-1220 VR-3324 VR-3328 VR-3330 VR-3332 VR-3349
 func TestMistakes(t *testing.T) {
-	for _, name := range []string{"mistakes.s", "mistakes2.s", "mistakes3.s", "scope.s", "simd_mistakes.s", "arm64/mistakes.s", "arm64/far.s", "arm64/odd.s", "arm64/simd_mistakes.s",
-		"riscv64/mistakes.s", "riscv64/far.s", "riscv64/odd.s"} {
+	for _, name := range []string{"mistakes.s", "mistakes2.s", "mistakes3.s", "scope.s", "simd_mistakes.s", "arm64/mistakes.s", "arm64/far.s", "arm64/odd.s", "arm64/simd_mistakes.s"} {
 		src, err := os.ReadFile(filepath.Join("testdata", name))
 		if err != nil {
 			t.Fatal(err)
@@ -388,12 +380,6 @@ func typeOf(machine elf.Machine, r Reloc, sym Symbol) fmt.Stringer {
 			fix.Mem64: elf.R_AARCH64_LDST64_ABS_LO12_NC, fix.Mem128: elf.R_AARCH64_LDST128_ABS_LO12_NC,
 		}[r.Kind]
 	}
-	if machine == elf.EM_RISCV {
-		return map[fix.Kind]elf.R_RISCV{
-			fix.Abs64: elf.R_RISCV_64, fix.Abs32: elf.R_RISCV_32, fix.PairCall: elf.R_RISCV_CALL_PLT,
-			fix.PairI: elf.R_RISCV_PCREL_HI20, fix.PairS: elf.R_RISCV_PCREL_HI20,
-		}[r.Kind]
-	}
 	if r.Branch && sym.Section == Undefined {
 		return elf.R_X86_64_PLT32
 	}
@@ -441,9 +427,6 @@ func compareELF(t *testing.T, obj *Object, file string, signed bool) {
 			t.Errorf("as has no section %s", s.Name)
 			continue
 		}
-		if f.Machine == elf.EM_RISCV && s.Code {
-			sec.Addralign = max(sec.Addralign, 4) // which llvm-mc gives .text alone
-		}
 		if sec.Size != s.Size || int(sec.Addralign) != s.Align {
 			t.Errorf("%s: %d bytes, align %d; want %d, align %d", s.Name, s.Size, s.Align, sec.Size, sec.Addralign)
 		}
@@ -475,13 +458,6 @@ func compareELF(t *testing.T, obj *Object, file string, signed bool) {
 			}
 			typ := typeOf(f.Machine, r, sym)
 			got = append(got, fmt.Sprintf("%#x %v %s", r.Offset, typ, target(sym.Name, section, int64(sym.Offset), r.Addend)))
-			// The second instruction of a pair refers to the first one there.
-			switch auipc := target("", s.Name, int64(r.Offset), 0); r.Kind {
-			case fix.PairI:
-				got = append(got, fmt.Sprintf("%#x %v %s", r.Offset+4, elf.R_RISCV_PCREL_LO12_I, auipc))
-			case fix.PairS:
-				got = append(got, fmt.Sprintf("%#x %v %s", r.Offset+4, elf.R_RISCV_PCREL_LO12_S, auipc))
-			}
 		}
 		if rela := f.Section(".rela" + s.Name); rela != nil {
 			data, err := rela.Data()
@@ -498,8 +474,6 @@ func compareELF(t *testing.T, obj *Object, file string, signed bool) {
 				var typ fmt.Stringer = elf.R_X86_64(info & 0xffffffff)
 				if f.Machine == elf.EM_AARCH64 {
 					typ = elf.R_AARCH64(info & 0xffffffff)
-				} else if f.Machine == elf.EM_RISCV {
-					typ = elf.R_RISCV(info & 0xffffffff)
 				} else if section != "" && typ == elf.R_X86_64_PLT32 {
 					typ = elf.R_X86_64_PC32 // the same where the label is in the file
 				}
@@ -653,7 +627,7 @@ func TestSpec(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for heading, name := range map[string]string{"**The syntax on x86-64.**": "SPEC.md", "**The syntax on arm64.**": "arm64/SPEC.md", "**The syntax on RISC-V.**": "riscv64/SPEC.md"} {
+	for heading, name := range map[string]string{"**The syntax on x86-64.**": "SPEC.md", "**The syntax on arm64.**": "arm64/SPEC.md"} {
 		_, text, ok := strings.Cut(string(spec), heading)
 		if !ok {
 			t.Fatalf("%s is not in SPEC.md", heading)
@@ -859,8 +833,8 @@ func TestNumbers(t *testing.T) {
 // FuzzAssemble looks for a file that makes the assembler panic, for any
 // processor.
 func FuzzAssemble(f *testing.F) {
-	mistakes := []string{"mistakes.s", "mistakes2.s", "mistakes3.s", "scope.s", "simd_mistakes.s", "arm64/mistakes.s", "arm64/odd.s", "arm64/simd_mistakes.s", "riscv64/mistakes.s", "riscv64/odd.s"}
-	for _, name := range slices.Concat(mistakes, good, goodARM64, goodRISCV64) {
+	mistakes := []string{"mistakes.s", "mistakes2.s", "mistakes3.s", "scope.s", "simd_mistakes.s", "arm64/mistakes.s", "arm64/odd.s", "arm64/simd_mistakes.s"}
+	for _, name := range slices.Concat(mistakes, good, goodARM64) {
 		src, err := os.ReadFile(filepath.Join("testdata", name))
 		if err != nil {
 			f.Fatal(err)
@@ -873,6 +847,5 @@ func FuzzAssemble(f *testing.F) {
 		}
 		assemble(t, "fuzz.s", src)
 		assemble(t, "arm64/fuzz.s", src)
-		assemble(t, "riscv64/fuzz.s", src)
 	})
 }

@@ -3,7 +3,6 @@ VL-0004	native	no test names it yet: step 27.6 named the tests whose comments sa
 VL-0004	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VL-0006	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VL-0006	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
-VL-0014	native-riscv64	needs a C compiler for RISC-V: the test program runs with VAREMARA_CC_RISCV64 or VAREMARA_SYSROOT_RISCV64
 VL-0028	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VL-0028	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VL-0080	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
@@ -36,7 +35,6 @@ VR-0055	native	no test names it yet: step 27.6 named the tests whose comments sa
 VR-0055	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-0057	native	waits for M46 (WebAssembly)
 VR-0057	c	waits for M46 (WebAssembly)
-VR-0058	native-riscv64	needs a C compiler for RISC-V: the test program runs with VAREMARA_CC_RISCV64 or VAREMARA_SYSROOT_RISCV64
 VR-0063	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-0063	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-0066	front	waits for steps 31.5 to 31.7 (the stack and the file for timing tools)
@@ -210,20 +208,14 @@ VR-0398	native	no test names it yet: step 27.6 named the tests whose comments sa
 VR-0398	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-0399	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-0399	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
-VR-0400	native-riscv64	the rule is about features of x86-64 or arm64: no program for RISC-V has them (SPEC §5.4), and the test programs are left out there
-VR-0401	native-riscv64	the rule is about features of x86-64 or arm64: no program for RISC-V has them (SPEC §5.4), and the test programs are left out there
 VR-0402	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-0402	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-0405	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-0405	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-0407	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-0407	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
-VR-0410	native-riscv64	the rule is about features of x86-64 or arm64: no program for RISC-V has them (SPEC §5.4), and the test programs are left out there
-VR-0411	native-riscv64	the rule is about features of x86-64 or arm64: no program for RISC-V has them (SPEC §5.4), and the test programs are left out there
 VR-0412	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-0412	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
-VR-0413	native-riscv64	the rule is about features of x86-64 or arm64: no program for RISC-V has them (SPEC §5.4), and the test programs are left out there
-VR-0415	native-riscv64	the rule is about features of x86-64 or arm64: no program for RISC-V has them (SPEC §5.4), and the test programs are left out there
 VR-0416	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-0416	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-0417	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
@@ -244,7 +236,6 @@ VR-0452	native	no test names it yet: step 27.6 named the tests whose comments sa
 VR-0452	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-0455	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-0455	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
-VR-0464	native-riscv64	needs a C compiler for RISC-V: the test program runs with VAREMARA_CC_RISCV64 or VAREMARA_SYSROOT_RISCV64
 VR-0469	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-0469	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-0475	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
@@ -783,21 +774,13 @@ VR-1149	native	no test names it yet: step 27.6 named the tests whose comments sa
 VR-1149	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1150	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1150	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
-VR-1156	native-riscv64	needs a C compiler for RISC-V: the test program runs with VAREMARA_CC_RISCV64 or VAREMARA_SYSROOT_RISCV64
 VR-1157	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1157	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
-VR-1159	native-riscv64	needs a C compiler for RISC-V: the test program runs with VAREMARA_CC_RISCV64 or VAREMARA_SYSROOT_RISCV64
-VR-1160	native-riscv64	needs a C compiler for RISC-V: the test program runs with VAREMARA_CC_RISCV64 or VAREMARA_SYSROOT_RISCV64
 VR-1161	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
-VR-1163	native-riscv64	needs a C compiler for RISC-V: the test program runs with VAREMARA_CC_RISCV64 or VAREMARA_SYSROOT_RISCV64
-VR-1164	native-riscv64	needs a C compiler for RISC-V: the test program runs with VAREMARA_CC_RISCV64 or VAREMARA_SYSROOT_RISCV64
-VR-1166	native-riscv64	needs a C compiler for RISC-V: the test program runs with VAREMARA_CC_RISCV64 or VAREMARA_SYSROOT_RISCV64
-VR-1167	native-riscv64	needs a C compiler for RISC-V: the test program runs with VAREMARA_CC_RISCV64 or VAREMARA_SYSROOT_RISCV64
 VR-1169	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1169	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1170	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1171	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
-VR-1172	native-riscv64	needs a C compiler for RISC-V: TestRISCV64Unit runs with VAREMARA_CC_RISCV64
 VR-1176	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1190	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1202	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
@@ -810,7 +793,6 @@ VR-1233	native	no test names it yet: step 27.6 named the tests whose comments sa
 VR-1233	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1234	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1236	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
-VR-1240	native-riscv64	needs a C compiler for RISC-V: the test program runs with VAREMARA_CC_RISCV64 or VAREMARA_SYSROOT_RISCV64
 VR-1243	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1245	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1246	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
@@ -929,30 +911,24 @@ VR-1478	native	no test names it yet: step 27.6 named the tests whose comments sa
 VR-1479	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1480	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1482	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
-VR-1483	native-riscv64	needs a C compiler for RISC-V: TestRISCV64Unit runs with VAREMARA_CC_RISCV64
 VR-1486	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1490	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1491	native-arm64	the rule is about the code for x86-64
 VR-1493	native-arm64	the rule is about the code for x86-64
-VR-1493	native-riscv64	the rule is about the code for x86-64
 VR-1494	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1494	native-arm64	the rule is about the code for x86-64
 VR-1495	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1495	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1496	native-arm64	the rule is about the code for x86-64
-VR-1496	native-riscv64	the rule is about the code for x86-64
 VR-1497	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1497	native-arm64	the rule is about the code for x86-64
 VR-1498	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
-VR-1499	native-riscv64	the rule is about the code for x86-64
 VR-1499	native-arm64	the rule is about the code for x86-64
 VR-1500	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1501	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1501	native-arm64	the rule is about the code for x86-64
 VR-1502	native-arm64	the rule is about the code for x86-64
 VR-1502	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
-VR-1502	native-riscv64	the rule is about the code for x86-64
-VR-1503	native-riscv64	the rule is about features of x86-64 or arm64: no program for RISC-V has them (SPEC §5.4), and -cpu names none there
 VR-1504	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1504	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1505	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
@@ -1526,13 +1502,6 @@ VR-1941	front	no test names it yet: step 27.6 named the tests whose comments say
 VR-1942	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1943	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1968	front	no test names it yet
-VR-1985	native-riscv64	the rule is about the validator, which reads the code of the checked mode for x86-64 (SPEC §22.5)
-VR-1986	native-riscv64	the rule is about the validator, which reads the code of the checked mode for x86-64 (SPEC §22.5)
-VR-1987	native-riscv64	the rule is about the validator, which reads the code of the checked mode for x86-64 (SPEC §22.5)
-VR-1988	native-riscv64	the rule is about the validator, which reads the code of the checked mode for x86-64 (SPEC §22.5)
-VR-1989	native-riscv64	the rule is about the validator, which reads the code of the checked mode for x86-64 (SPEC §22.5)
-VR-1990	native-riscv64	the rule is about the validator, which reads the code of the checked mode for x86-64 (SPEC §22.5)
-VR-1991	native-riscv64	the rule is about the validator, which reads the code of the checked mode for x86-64 (SPEC §22.5)
 VR-1985	native-arm64	the rule is about the validator, which reads the code of the checked mode for x86-64 (SPEC §22.5)
 VR-1986	native-arm64	the rule is about the validator, which reads the code of the checked mode for x86-64 (SPEC §22.5)
 VR-1987	native-arm64	the rule is about the validator, which reads the code of the checked mode for x86-64 (SPEC §22.5)
@@ -1541,9 +1510,6 @@ VR-1989	native-arm64	the rule is about the validator, which reads the code of th
 VR-1990	native-arm64	the rule is about the validator, which reads the code of the checked mode for x86-64 (SPEC §22.5)
 VR-1991	native-arm64	the rule is about the validator, which reads the code of the checked mode for x86-64 (SPEC §22.5)
 VR-2012	front	waits for step 31.8 (the runtime and the library in the profile)
-VR-2050	native-riscv64	the test is for this machine: TestHandler of internal/build; the programs 31.4 and 31.9 of testdata/run have a handler for RISC-V too, and name other rules
-VR-2060	native-riscv64	the rule is about a program without a system, which is built for x86-64 only
-VR-2068	native-riscv64	the rule is about a program without a system, which is built for x86-64 only
 VR-2060	native-arm64	the rule is about a program without a system, which is built for x86-64 only
 VR-2068	native-arm64	the rule is about a program without a system, which is built for x86-64 only
 VR-2072	c	no test names it yet
@@ -1554,7 +1520,6 @@ VR-2112	native	waits for step 31.4 (the panic handler)
 VR-2112	c	waits for step 31.4 (the panic handler)
 VR-2113	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-2113	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
-VR-2114	native-riscv64	needs a C compiler for RISC-V: TestLibrariesRISCV64 runs with VAREMARA_CC_RISCV64 or VAREMARA_SYSROOT_RISCV64
 VR-2120	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-2135	front	waits for step 34.2 (tags of a build): the manifest and the cache have every flag of today
 VR-2137	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
@@ -1725,8 +1690,6 @@ VR-2359	native	no test names it yet: step 27.6 named the tests whose comments sa
 VR-2361	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-2362	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-2364	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
-VR-2366	native-riscv64	the rule is about the code for x86-64
-VR-2367	native-riscv64	the rule is about the code for x86-64
 VR-2366	native-arm64	the rule is about the code for x86-64
 VR-2367	native-arm64	the rule is about the code for x86-64
 VR-2368	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
@@ -2273,23 +2236,7 @@ VR-3111	front	no test names it yet: step 27.6 named the tests whose comments say
 VR-3133	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-3145	c	no test names it yet
 VR-3152	c	no test names it yet
-VR-3153	native-riscv64	the test is for this machine (internal/e2e/strictc_test.go)
-VR-3163	native-riscv64	the rule is about the checked mode, which the native backend has for x86-64 only (SPEC §23.5)
-VR-3231	native-riscv64	the test is for this machine: TestHandler of internal/build; the programs 31.4 and 31.9 of testdata/run have a handler for RISC-V too, and name other rules
-VR-3232	native-riscv64	the test is for this machine: TestHandler of internal/build; the programs 31.4 and 31.9 of testdata/run have a handler for RISC-V too, and name other rules
-VR-3233	native-riscv64	the test is for this machine: TestHandler of internal/build; the programs 31.4 and 31.9 of testdata/run have a handler for RISC-V too, and name other rules
-VR-3247	native-riscv64	the numbers of the functions of C are for glibc on x86-64 (SPEC §22.9)
-VR-3265	native-riscv64	the test is for this machine (internal/build/debug_test.go); the names of the files are made before the backend
-VR-3307	native-riscv64	needs a C compiler for RISC-V: TestLibrariesRISCV64 runs with VAREMARA_CC_RISCV64 or VAREMARA_SYSROOT_RISCV64
-VR-3309	native-riscv64	needs a C compiler for RISC-V: TestLibrariesRISCV64 runs with VAREMARA_CC_RISCV64 or VAREMARA_SYSROOT_RISCV64
-VR-3310	native-riscv64	needs a C compiler for RISC-V: TestLibrariesRISCV64 runs with VAREMARA_CC_RISCV64 or VAREMARA_SYSROOT_RISCV64
-VR-3311	native-riscv64	needs a C compiler for RISC-V: TestLibrariesRISCV64 runs with VAREMARA_CC_RISCV64 or VAREMARA_SYSROOT_RISCV64
-VR-3312	native-riscv64	needs a C compiler for RISC-V: TestLibrariesRISCV64 runs with VAREMARA_CC_RISCV64 or VAREMARA_SYSROOT_RISCV64
-VR-3313	native-riscv64	needs a C compiler for RISC-V: TestLibrariesRISCV64 runs with VAREMARA_CC_RISCV64 or VAREMARA_SYSROOT_RISCV64
-VR-3315	native-riscv64	needs a C compiler for RISC-V: TestLibrariesRISCV64 runs with VAREMARA_CC_RISCV64 or VAREMARA_SYSROOT_RISCV64
 VR-3163	native-arm64	the rule is about the checked mode, which the native backend has for x86-64 only (SPEC §23.5)
 VR-3247	native-arm64	the numbers of the functions of C are for glibc on x86-64 (SPEC §22.9)
 VR-3265	native-arm64	the test is for this machine (internal/build/debug_test.go); the names of the files are made before the backend
-VR-3416	native-riscv64	needs a C compiler for RISC-V: TestRISCV64Unit and TestLibrariesRISCV64 run with VAREMARA_CC_RISCV64
 VR-3548	native-arm64	the pthread and dlopen host runs locally, cross execution needs a matching C library and loader
-VR-3548	native-riscv64	the pthread and dlopen host runs locally, cross execution needs a matching C library and loader

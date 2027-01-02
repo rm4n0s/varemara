@@ -10,4 +10,3 @@ gcc-strict -backend c -cc gcc -strict-c
 native-checked -backend native -checked
 gcc-checked -backend c -cc gcc -checked
 native-arm64 -backend native -target linux/arm64
-native-riscv64 -backend native -target linux/riscv64

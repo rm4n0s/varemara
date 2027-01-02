@@ -107,13 +107,6 @@ var processorConsts = map[string]map[string]string{
 		"ucSP":    "offsetof(ucontext_t, uc_mcontext.sp)",
 		"ucAside": "offsetof(ucontext_t, uc_mcontext.regs) + 30 * sizeof(uint64_t)",
 	},
-	"riscv64": {
-		"ucPC":         "offsetof(ucontext_t, uc_mcontext.__gregs)",
-		"ucFP":         "offsetof(ucontext_t, uc_mcontext.__gregs) + 8 * sizeof(uint64_t)",
-		"ucSP":         "offsetof(ucontext_t, uc_mcontext.__gregs) + 2 * sizeof(uint64_t)",
-		"ucAside":      "offsetof(ucontext_t, uc_mcontext.__gregs) + 1 * sizeof(uint64_t)",
-		"SYS_renameat": "SYS_renameat2", // Linux has no other one there
-	},
 }
 
 // layerConsts are the ones of kernelConsts that only one layer has.
@@ -145,8 +138,7 @@ const (
 // consts_linux_amd64.vare, types_linux_amd64.vare and sysnum_linux_amd64.vare,
 // the ones of the layer of system calls, and the size of each struct with the
 // place of each field. For arm64 it needs a cross compiler or a sysroot, as the
-// test programs do (testutil.CrossVariants), and the emulator, and for RISC-V a cross
-// compiler and its emulator. The Android cases need the NDK.
+// test programs do (testutil.CrossVariants), and the emulator. The Android cases need the NDK.
 func TestKernelNumbers(t *testing.T) {
 	t.Run("amd64", func(t *testing.T) {
 		cc, err := FindCC("")
@@ -185,22 +177,6 @@ func TestKernelNumbers(t *testing.T) {
 			t.Skip(err)
 		}
 		kernelNumbers(t, cc, target, runner)
-	})
-	t.Run("riscv64", func(t *testing.T) {
-		opts := Options{Target: riscvTarget}
-		name := os.Getenv("VAREMARA_CC_RISCV64")
-		if name == "" {
-			t.Skip("VAREMARA_CC_RISCV64 names no cross compiler, whose headers this test reads")
-		}
-		cc, err := FindCC(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		runner, err := opts.FindRunner("", exec.LookPath)
-		if err != nil {
-			t.Skip(err)
-		}
-		kernelNumbers(t, Compiler{Path: cc}, targetOf(riscvTarget, LayerSys), runner)
 	})
 }
 
@@ -319,9 +295,6 @@ func main() {
 		t.Fatal(err)
 	}
 	for _, s := range kernelStructs {
-		if s.name == "iovec" && target.Processor == "riscv64" && target.Layer == LayerSys {
-			continue // of the CPU profile, which reads memory without it there (profile_vm_sys_linux_riscv64.vare)
-		}
 		if has := structsOf[s.name]; has != nil && !has(target) {
 			continue
 		}
@@ -452,7 +425,7 @@ func TestNumbersOfGo(t *testing.T) {
 	}
 	both := ours("consts_linux")
 	differ := 0
-	for _, arch := range []string{"amd64", "arm64", "riscv64"} {
+	for _, arch := range []string{"amd64", "arm64"} {
 		gos := numbersOf(filepath.Join(dir, "zerrors_linux_"+arch+".go"))
 		for name, value := range both {
 			if got := gos[name]; got != "" && got != value && name != "SOMAXCONN" {
@@ -479,9 +452,6 @@ func TestNumbersOfGo(t *testing.T) {
 		found := 0
 		for _, m := range systemCall.FindAllStringSubmatch(string(text), -1) {
 			name := m[1]
-			if arch == "riscv64" && name == "SYS_renameat" {
-				name = "SYS_renameat2"
-			}
 			switch gos := calls[strings.ToUpper(name)]; gos {
 			case "":
 			case m[2]:
@@ -494,7 +464,7 @@ func TestNumbersOfGo(t *testing.T) {
 			t.Errorf("%d numbers of system calls for %s are in Go's list: the test does not find them", found, arch)
 		}
 	}
-	if len(both) < 150 || differ != 9 {
+	if len(both) < 150 || differ != 6 {
 		t.Errorf("%d numbers for every processor and %d for one: the test does not find them", len(both), differ)
 	}
 }

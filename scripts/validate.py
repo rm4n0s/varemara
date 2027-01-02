@@ -24,7 +24,7 @@ MODULE = "github.com/rm4n0s/varemara"
 E2E = "internal/e2e"
 MATRIX = {"program": "TestRun/programs/", "package": "TestVaremaraTests/packages/"}
 CROSS = {"windows": "windows/amd64", "arm64": "linux/arm64",
-         "riscv64": "linux/riscv64", "wasm": "wasip1/wasm32"}
+         "wasm": "wasip1/wasm32"}
 MODES = ("quick", "affected", "milestone", "release", "resume", "failed", "status")
 
 
@@ -73,7 +73,7 @@ def toolchain():
                     "ASAN_OPTIONS", "TSAN_OPTIONS", "UBSAN_OPTIONS", "SOURCE_DATE_EPOCH")}
     tools = {}
     for tool in ["go", "gcc", "clang", "clang-tidy", "wasm-ld", "node", "wasmtime",
-                 "wine", "x86_64-w64-mingw32-gcc", "qemu-riscv64-static",
+                 "wine", "x86_64-w64-mingw32-gcc",
                  "qemu-aarch64-static", "golangci-lint", "gdb", "llvm-dwarfdump",
                  "qemu-system-x86_64", "ld", "as", "python3",
                  *[v for k, v in env.items() if k.startswith("VAREMARA_CC_") or k == "CC"]]:
@@ -157,7 +157,7 @@ class Job:
     priority: int = 2
 
 
-def plan(mode, batch, files, changed, tools, rev):
+def plan(mode, files, changed, tools, rev):
     jobs = []
     machine = digest(tools)
     tree = digest(files)
@@ -178,7 +178,7 @@ def plan(mode, batch, files, changed, tools, rev):
     common = digest({p: value for p, value in shared.items() if p not in
                      {"docs/IMPLEMENTED.md", "docs/QUESTIONS.md", "docs/RELEASES.md",
                       "AGENTS.md", "CLAUDE.md"}})
-    locked = rev if mode == "release" or batch else ""
+    locked = rev if mode == "release" else ""
     deps = graph()
     owners = {str(Path(x).parent) for x in changed if x.endswith(".go")}
     affected = reverse(deps, owners)
@@ -194,7 +194,7 @@ def plan(mode, batch, files, changed, tools, rev):
         jobs.append(Job(name, cmd, key, **kw))
 
     add("format", ["bash", "-ec", "set -o pipefail; files=$(git ls-files -z -co --exclude-standard '*.go' | xargs -0 -r gofmt -l); echo \"$files\"; test -z \"$files\""])
-    if mode == "quick" and not batch:
+    if mode == "quick":
         # Match TestFmtOfTheRepository's roots. Diagnostic fixtures can be invalid.
         roots = ("std/", "tools/", "examples/", "testdata/run/", "testdata/vtest/")
         sources = sorted(p for p in changed if p in files and p.startswith(roots) and p.endswith(".vare"))
@@ -203,24 +203,12 @@ def plan(mode, batch, files, changed, tools, rev):
     add("vet", ["go", "vet", "./..."])
     add("lint", ["golangci-lint", "run"])
     add("build", ["go", "build", "./..."])
-    if not batch and (HERE / "validate_test.py").exists():
+    if (HERE / "validate_test.py").exists():
         add("runner", ["python3", "-B", "scripts/validate_test.py"], priority=1)
 
     def test(name, package, *flags, **kwargs):
         add(name, ["go", "test", "-race", "-count=1", "-json", "-timeout", "0",
                    "." if package == "." else "./" + package, *flags], **kwargs)
-
-    if batch:
-        if batch == "47":
-            test("riscv-backend", "internal/native/riscv64")
-            test("riscv-programs", E2E, "-run", "^TestRun$", "-args", "-riscv64-only")
-            test("riscv-packages", E2E, "-run", "^TestVaremaraTests$", "-args", "-riscv64-only")
-            test("riscv-interop", E2E, "-run", "RISCV64")
-        else:
-            test("windows-programs", E2E, "-run", "^TestRun$/^programs$/./^cc-windows")
-            test("windows-examples", E2E, "-run", "^TestRun$/^programs$/^examples$/./^cc-windows")
-            test("windows-packages", E2E, "-run", "Windows")
-        return jobs
 
     if mode == "quick":
         chosen = owners | {"internal/source", "internal/token", "cmd/reqtrace"}
@@ -256,8 +244,6 @@ def plan(mode, batch, files, changed, tools, rev):
         if mode == "milestone":
             if "windows" not in required:
                 skip += ["Test.*Windows.*", "Test.*MinGW.*"]
-            if "riscv64" not in required:
-                skip += ["Test.*RISCV64.*"]
             if "arm64" not in required:
                 skip += ["Test.*ARM64.*", "TestArm64"]
             if "wasm" not in required:
@@ -286,6 +272,12 @@ def plan(mode, batch, files, changed, tools, rev):
                     variants = ("native",) + variants
             else:
                 variants = ("wasm", "native") if name == "std/time" else ("native", "gcc", "clang", "gcc-sanitize")
+            # Host variants cannot exercise a program explicitly restricted to arm64.
+            skip = Path(directory) / "skip-targets"
+            if kind == "program" and host == ["linux", "amd64"] and skip.is_file():
+                excluded = {line.partition(":")[0].strip() for line in skip.read_text().splitlines()}
+                if "amd64" in excluded and excluded.isdisjoint({"linux", "arm64", "emulator"}):
+                    variants = ("native-arm64",)
         priority = 0 if smoke or direct else 3
         test(kind + "/" + name, E2E, "-run", "^" + MATRIX[kind].split("/")[0] + "$",
              scope=digest([common, private[directory]]), group=kind, priority=priority,
@@ -300,7 +292,8 @@ def plan(mode, batch, files, changed, tools, rev):
                     cmd.extend(["-floor", "docs/qualification/coverage-floor-darwin-arm64.tsv"])
                 add("coverage/" + path, cmd)
         samples = ["mutants-" + name for name in ("native", "asm", "obj", "cgen", "check")]
-        samples += ["mutants-" + name for name in sorted(required & {"arm64", "riscv64"})]
+        if "arm64" in required:
+            samples.append("mutants-arm64")
         add("mutations", ["scripts/evidence.sh", "-quick", "-only", " ".join(samples)], priority=4)
     if mode == "release":
         # Identical tests in these rows are supplied by the race run. Keep
@@ -511,7 +504,7 @@ def run_jobs(db, jobs, config, tools, index, count, opts, original):
                  exchange=opts.exchange,
                  session=session, total=len(selected), completed=0, failed=[], omissions={},
                  status="running", head=git("rev-parse", "HEAD"))
-    reusable = mode != "release" and not config["batch"]
+    reusable = mode != "release"
     pending = []
     valid_logs = {}
     def intact(rec):
@@ -554,7 +547,7 @@ def run_jobs(db, jobs, config, tools, index, count, opts, original):
                 state["log"] = str(log)
                 save(last, state)
                 print(f"[{state['completed']}/{state['total']}] {first.name} (+{len(batch)-1}) {db/log}", flush=True)
-                if cmd[:2] == ["go", "test"] and "VAREMARA_TEST_TOOLS" not in env and not config["batch"]:
+                if cmd[:2] == ["go", "test"] and "VAREMARA_TEST_TOOLS" not in env:
                     prepare(work, env, db, tools, not opts.fresh and mode in ("quick", "affected"))
                 prior = {}
                 if first.group:
@@ -595,14 +588,6 @@ def run_jobs(db, jobs, config, tools, index, count, opts, original):
                 if first.group:
                     parents, outcomes, _ = matrix_results(db/log, state["running"])
                     failed_variant = any(a == "fail" for row in outcomes.values() for a, _ in row.values())
-                elif config["batch"] and first.name in ("riscv-programs", "riscv-packages",
-                                                         "windows-programs", "windows-examples", "windows-packages"):
-                    suffix = "native-riscv64" if config["batch"] == "47" else "cc-windows"
-                    if not any(e.get("Action") == "pass" and
-                               (e.get("Test", "").endswith("/" + suffix) if first.name != "windows-packages"
-                                else e.get("Test", "").startswith("TestWindowsPackages/packages/"))
-                               for e in events(db/log)):
-                        code = 1
                 for j in batch:
                     status = "passed" if not code else "interrupted" if interrupted else "failed"
                     seconds = elapsed
@@ -679,7 +664,6 @@ def main():
     parser.add_argument("-base", help="compare against this Git revision")
     parser.add_argument("-jobs", type=int, help="maximum parallel test cases")
     parser.add_argument("-memory-gb", type=int, help="budget in GiB (default 24, 3 per test slot)")
-    parser.add_argument("-batch", choices=["47", "48"], help="focused historical milestone")
     parser.add_argument("-plan", action="store_true", help="print selection without starting tests")
     parser.add_argument("-fresh", action="store_true", help="ignore saved results")
     parser.add_argument("-shard", metavar="I/N")
@@ -710,11 +694,11 @@ def main():
         if not last:
             parser.error("no previous run")
         config = last["config"]
+        if config.get("batch"):
+            parser.error("this historical validation plan has been retired")
         opts.exchange = opts.exchange or last.get("exchange")
         index, count = last["index"], last["count"]
     else:
-        if opts.batch and opts.mode != "milestone":
-            parser.error("-batch requires -milestone")
         if opts.shard and opts.collect is not None:
             parser.error("choose -shard or -collect")
         index, count = (map(int, opts.shard.split("/")) if opts.shard else
@@ -726,12 +710,8 @@ def main():
         if workers < 1:
             parser.error("need at least one worker and 3 GiB")
         base = opts.base or ("main" if opts.mode == "milestone" else "HEAD")
-        config = dict(mode=opts.mode, jobs=workers, batch=opts.batch,
+        config = dict(mode=opts.mode, jobs=workers,
                       base=git("rev-parse", "--verify", "--end-of-options", base+"^{commit}"))
-    if config["batch"]:
-        expected = {"47": "0.16.1", "48": "0.16.2"}[config["batch"]]
-        if f'const version = "{expected}"' not in Path("cmd/varemara/run.go").read_text():
-            parser.error("run focused qualification on the corresponding version " + expected)
     if opts.exchange and not Path(opts.exchange).resolve().is_relative_to(Path.cwd().resolve()):
         parser.error("keep shard reports in the repository, for example evidence/workers")
     if opts.collect and opts.mode not in ("release", "milestone", "affected", "quick"):
@@ -752,7 +732,7 @@ def main():
         tools = toolchain()
         tools["workers"] = config["jobs"]
         rev = git("rev-parse", "HEAD")
-        jobs = plan(config["mode"], config["batch"], files, changed, tools, rev)
+        jobs = plan(config["mode"], files, changed, tools, rev)
         if count > len(jobs):
             parser.error("more shards than checks")
         if not opts.plan and not opts.collect:

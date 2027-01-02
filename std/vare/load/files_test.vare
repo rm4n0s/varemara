@@ -27,7 +27,6 @@ func TestWants(t *testing.T) {
 		{"ios/arm64", "", "a a_libc a_hosted b_darwin b_ios c_arm64 d_libc_darwin d_hosted_ios_arm64 g_unix linux g_linux_x windows"},
 		{"ios-simulator/arm64", "", "a a_libc a_hosted b_darwin b_ios c_arm64 d_libc_darwin d_hosted_ios_arm64 g_unix linux g_linux_x windows"},
 		{"windows/amd64", "", "a a_libc a_hosted c_amd64 g_unix linux g_linux_x windows b_windows"},
-		{"linux/riscv64", LayerSys, "a a_sys a_hosted b_linux c_riscv64 g_unix linux sys_linux g_linux_x windows"},
 		{"freestanding/amd64", "", "a a_freestanding c_amd64 g_unix linux g_linux_x windows"},
 		{"", LayerFreestanding, cat("a a_freestanding c_", testProcessor, " g_unix linux g_linux_x windows")},
 	}
@@ -131,7 +130,7 @@ func TestParseTarget(t *testing.T) {
 	if host, err := ParseTarget(""); err != nil || host.System != hostSystem || host.Processor != testProcessor {
 		t.Errorf("no target: %s/%s", host.System, host.Processor)
 	}
-	for _, name := range [...]string{"plan9/mips", "linux", "Linux/amd64", "linux/arm64/x"} {
+	for _, name := range [...]string{"linux/riscv64", "plan9/mips", "linux", "Linux/amd64", "linux/arm64/x"} {
 		_, err := ParseTarget(name)
 		if !err.HasRoute(ParseTarget.UnknownTarget) {
 			t.Errorf("%s: the route is wrong", name)

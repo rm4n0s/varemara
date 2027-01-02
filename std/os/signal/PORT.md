@@ -6,7 +6,7 @@ The package relays incoming signals to channels, as Go's does: `Notify`, `Stop`,
 
 `go run ./cmd/portcheck os/signal` and `go run ./cmd/portcheck -outcomes os/signal` print nothing for this package.
 
-The files have Go's names (ending in `.vare`): `doc.vare` for `doc.go`, `signal.vare`, `signal_unix.vare`, which is for Windows too (Go's `signal_unix.go` is as well). `signal_plan9.go` is Plan 9's. The layer is in `std/runtime`: `signal_hosted.vare` (what both layers share), `signal_sys_linux.vare` (the system calls `rt_sigprocmask` and `eventfd2`), `signal_rt_sys_linux.vare` (`rt_sigaction`, with the function that a handler returns to in `signal_sys_linux_amd64.s`) and `signal_rt_sys_linux_riscv64.vare` (the same for RISC-V, whose kernel has that function itself), `signal_libc.vare` (`pthread_sigmask`) and `signal_libc_linux.vare` (`sigaction`, whose structure each C library has its own way, and `eventfd`); the numbers are in `consts_linux.vare`.
+The files have Go's names (ending in `.vare`): `doc.vare` for `doc.go`, `signal.vare`, `signal_unix.vare`, which is for Windows too (Go's `signal_unix.go` is as well). `signal_plan9.go` is Plan 9's. The layer is in `std/runtime`: `signal_hosted.vare` (what both layers share), `signal_sys_linux.vare` (the system calls `rt_sigprocmask` and `eventfd2`), `signal_rt_sys_linux.vare` (`rt_sigaction`, with the function that a handler returns to in `signal_sys_linux_amd64.s`), `signal_libc.vare` (`pthread_sigmask`) and `signal_libc_linux.vare` (`sigaction`, whose structure each C library has its own way, and `eventfd`); the numbers are in `consts_linux.vare`.
 Android uses the signal layout in `std/runtime/signal_libc_android.vare`.
 
 ## The handler

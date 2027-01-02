@@ -33,7 +33,7 @@ var asInGo = []string{"getgroups"}
 
 // otherSystem matches the names of the files that no program for macOS through
 // C has.
-var otherSystem = regexp.MustCompile(`_(linux|android|sys|freestanding|amd64|windows|wasm32|wasip1|js|riscv64|nonmac|nondarwin)(_linux)?(_amd64|_arm64|_riscv64|_wasm32)?(_test)?\.vare$|_test\.vare$|/errno_nonwindows\.vare$`)
+var otherSystem = regexp.MustCompile(`_(linux|android|sys|freestanding|amd64|windows|wasm32|wasip1|js|nonmac|nondarwin)(_linux)?(_amd64|_arm64|_wasm32)?(_test)?\.vare$|_test\.vare$|/errno_nonwindows\.vare$`)
 
 // missing matches what clang says of a function that no header declares, and of
 // one that is newer than the macOS that the file is built for.

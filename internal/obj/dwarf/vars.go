@@ -12,7 +12,7 @@ type Var struct {
 	// Param says that it is a parameter, which a debugger lists with the
 	// arguments of the function.
 	Param bool
-	// Off is where it lives, from the register of the frame (rbp, x29 on arm64, or s0 on RISC-V). A variable has a place in the frame for
+	// Off is where it lives, from the register of the frame (rbp or x29 on arm64). A variable has a place in the frame for
 	// the whole run of the function (SPEC §16.4). Indirect says that the place
 	// holds the address of the value, as for a parameter that is a struct.
 	Off      int64

@@ -27,7 +27,7 @@ const systemFree = "freestanding"
 // the system that the build has.
 type Target struct {
 	System    string // "linux", "android", "darwin", "ios", "ios-simulator", or "freestanding"
-	Processor string // "amd64", "arm64" "riscv64" or "wasm32"
+	Processor string // "amd64", "arm64" or "wasm32"
 	Layer     string // LayerLibc, LayerSys or LayerFreestanding
 
 	Tags []string // the words of -tags, which are true in the lines //vare:build (SPEC §24.4)
@@ -64,7 +64,6 @@ var knownTargets = [...]string{
 	"ios/arm64", "ios-simulator/arm64",
 	"windows/amd64",
 	"wasip1/wasm32", "js/wasm32",
-	"linux/riscv64",
 	"freestanding/amd64",
 }
 

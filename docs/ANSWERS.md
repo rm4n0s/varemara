@@ -35,7 +35,7 @@ They are in the order of what they cost when they are made late.
 
 ### D1. The order of the rest of the plan (entries 107, 109, 115)
 
-The plan after M25 is: M26 (the library on the tree), M27 to M33 (the evidence), M34 to M36 (targets, Android, arm64), M37 to M40 (the additions to the language), M41 (more of the library), M42 to M45 (the tools), M46 to M49 (WebAssembly, RISC-V, Windows), M50 to M52 (on a Mac).
+The plan after M25 is: M26 (the library on the tree), M27 to M33 (the evidence), M34 to M36 (targets, Android, arm64), M37 to M40 (the additions to the language), M41 (more of the library), M42 to M45 (the tools), M46 to M49 (WebAssembly, RISC-V (retired in M92), Windows), M50 to M52 (on a Mac).
 
 1. **As it is.**
 2. **The language and the tools first** (recommended): M26, M37 to M45, then M27 to M36, then M46 to M52. The steps do not change; what a moved step needs from one that now stands behind it (step 34.2, the tags of a build, is the one I know of) is looked at when the plan is reordered.
@@ -139,7 +139,7 @@ These are the choices of the plan that you have not confirmed. Each stands as a 
 |---|---|---|---|
 | 109 | through C first, then natively: a native backend for arm64, and on the Mac executables that the compiler writes and signs itself. A phone gets a library with a header (`-lib`), and its screen is Kotlin or Swift | through C only: 13 of the 33 steps go | as chosen |
 | 111 | the oldest systems are Android 9, macOS 12, iOS 15; no Android of 32 bits; a Mac with an Intel processor through C only; `-lib static\|shared`; the layer `_linux` is renamed `_sys` | each is one row of entry 111 | as chosen |
-| 114 | RISC-V natively first; Windows through MinGW and then natively, tested with Wine; WebAssembly through C only, with 32 bits and without threads | a Windows machine, if you get one | as chosen |
+| 114 | RISC-V retired by O66. Windows through MinGW and then natively, tested with Wine; WebAssembly through C only, with 32 bits and without threads | a Windows machine, if you get one | as chosen |
 
 ### D10. The additions to the language and the tools (entries 112, 113, 116)
 

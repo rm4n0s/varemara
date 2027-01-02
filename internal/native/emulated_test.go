@@ -26,10 +26,7 @@ type emulated struct {
 	start func(prog *lower.Program, n int) string
 }
 
-var (
-	onARM64   = emulated{asm.ARM64, "qemu-aarch64-static", Options{ARM64: true, Entry: "start"}, startARM64}
-	onRISCV64 = emulated{asm.RISCV64, "qemu-riscv64-static", Options{RISCV64: true, Entry: "start"}, startRISCV64}
-)
+var onARM64 = emulated{asm.ARM64, "qemu-aarch64-static", Options{ARM64: true, Entry: "start"}, startARM64}
 
 // command returns the command that runs a program for the processor, with nothing in
 // it on such a machine, and false when this machine runs none.

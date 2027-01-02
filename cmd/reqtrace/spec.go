@@ -20,7 +20,7 @@ const (
 // processors are those beside x86-64 for which the native backend has a column of its own
 // (SPEC §22.2). A rule that needs a test with the native backend needs one for each of
 // them, and one that needs needNative+"-"+processor is about that one alone.
-var processors = []string{"arm64", "riscv64"}
+var processors = []string{"arm64"}
 
 // nativeOn returns the backend for a processor: needNative for x86-64, which is "".
 func nativeOn(processor string) string {

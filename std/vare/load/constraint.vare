@@ -355,7 +355,7 @@ func (t Target) known(word string) (holds, isKnown bool) {
 		return t.hasSystem(word), true
 	case "unix":
 		return t.hasSystem("linux") || t.hasSystem("darwin"), true
-	case "amd64", "arm64", "riscv64", "wasm32":
+	case "amd64", "arm64", "wasm32":
 		return t.Processor == word, true
 	case LayerLibc, LayerSys, LayerFreestanding:
 		return t.Layer == word, true

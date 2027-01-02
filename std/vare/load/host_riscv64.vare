@@ -1,3 +1,0 @@
-package load
-
-const hostProcessor = "riscv64"

@@ -107,7 +107,6 @@ var relocKinds = [...]obj.RelocKind{
 	fix.Rel32: obj.RelocPC32, fix.Abs64: obj.RelocAbs64, fix.Abs32: obj.RelocAbs32,
 	fix.Call26: obj.RelocCall26, fix.Jump26: obj.RelocJump26, fix.Page21: obj.RelocPage21, fix.Add12: obj.RelocAdd12,
 	fix.Mem8: obj.RelocMem8, fix.Mem16: obj.RelocMem16, fix.Mem32: obj.RelocMem32, fix.Mem64: obj.RelocMem64, fix.Mem128: obj.RelocMem128,
-	fix.PairCall: obj.RelocPairCall, fix.PairI: obj.RelocPairLoad, fix.PairS: obj.RelocPairStore,
 }
 
 func relocKind(f fix.Fixup) obj.RelocKind {
@@ -165,11 +164,8 @@ func Join(units ...*obj.Unit) (*obj.Unit, error) {
 // links (SPEC §14.3).
 func AsmUnit(o *asm.Object) *obj.Unit {
 	u := &obj.Unit{}
-	switch o.Processor {
-	case asm.ARM64:
+	if o.Processor == asm.ARM64 {
 		u.Machine = obj.ARM64
-	case asm.RISCV64:
-		u.Machine = obj.RISCV64
 	}
 	for _, s := range o.Sections {
 		out := obj.UnitSection{Name: s.Name, Data: s.Data, Align: uint64(s.Align), Code: s.Code, Writes: !s.Code && s.Name != obj.ROData.String() && !obj.IsNote(s.Name)}

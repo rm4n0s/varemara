@@ -111,9 +111,9 @@ func TestEmulatedProgram(t *testing.T) {
 		args      []string
 		want      string
 	}{
-		{"an emulator", "/usr/bin/qemu-riscv64-static", []string{"/usr/bin/qemu-riscv64-static", tests, "-no-ledger"}, tests},
+		{"an emulator", "/usr/bin/qemu-aarch64-static", []string{"/usr/bin/qemu-aarch64-static", tests, "-no-ledger"}, tests},
 		{"with an option", "/usr/bin/qemu-aarch64", []string{"qemu-aarch64", "-L", "/sysroot", tests}, tests},
-		{"another program in it", "/usr/bin/qemu-riscv64-static", []string{"qemu-riscv64-static", "/tmp/hello"}, "/usr/bin/qemu-riscv64-static"},
+		{"another program in it", "/usr/bin/qemu-aarch64-static", []string{"qemu-aarch64-static", "/tmp/hello"}, "/usr/bin/qemu-aarch64-static"},
 		{"no emulator", tests, []string{tests, "-v"}, tests},
 		{"a program that names it", "/usr/bin/cat", []string{"cat", tests}, "/usr/bin/cat"},
 	}

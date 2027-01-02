@@ -82,7 +82,7 @@ func buildNative(opts Options, pkgs []*Package, prog *lower.Program, added libra
 	if targetOf(opts.Target, "").System == systemWindows {
 		entry, exe = windowsEntry, obj.ExeOptions{Windows: true, Stack: windowsStack}
 	}
-	img, err := native.Compile(prog, native.Objects{Runtime: append(added.runtime, added.calls...), Program: assembly(pkgs)}, native.Options{ARM64: opts.arm64(), RISCV64: opts.riscv64(), Windows: exe.Windows, Darwin: exe.Darwin, Entry: entry, Exe: exe, CPU: opts.CPU, NeedCPU: true, Checked: opts.Checked, Rules: opts.Rules, Facts: ask.native(), Debug: debugOf(opts, pkgs, res.Set), Linking: func() { opts.Timings.start(StageLink) }})
+	img, err := native.Compile(prog, native.Objects{Runtime: append(added.runtime, added.calls...), Program: assembly(pkgs)}, native.Options{ARM64: opts.arm64(), Windows: exe.Windows, Darwin: exe.Darwin, Entry: entry, Exe: exe, CPU: opts.CPU, NeedCPU: true, Checked: opts.Checked, Rules: opts.Rules, Facts: ask.native(), Debug: debugOf(opts, pkgs, res.Set), Linking: func() { opts.Timings.start(StageLink) }})
 	if err != nil || ask.nativeDone(res) {
 		return err
 	}

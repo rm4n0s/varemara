@@ -188,9 +188,6 @@ func startCode(src *strings.Builder, need cpu.Features, entry string, code check
 // what has to run in front of the entry then. It returns the symbol where the
 // program starts. An object file has no entry, and nothing is checked there.
 func (l *linker) addFeatures(p *lower.Program, objects Objects, need cpu.Features, entry string) (Objects, string, error) {
-	if l.riscv64 {
-		return objects, entry, nil // the code says that it has none
-	}
 	if need == 0 && !asksCPU(p) {
 		return objects, entry, nil
 	}

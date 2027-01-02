@@ -6,13 +6,13 @@ For somebody who builds software with Varemara for a product whose faults can hu
 
 ## 1. What the compiler is for
 
-`varemara build` makes an executable or an object file from the source of a program, natively for `linux/amd64`, `freestanding/amd64`, `linux/arm64` and `linux/riscv64`, and through a C compiler (gcc or clang) for the same four and for WebAssembly (`wasip1/wasm32`, `js/wasm32`). Android uses NDK Clang for `android/arm64` and `android/amd64`. The language is [`SPEC.md`](../SPEC.md); what a program does is defined there (§7.1) and not by what a backend happens to do.
+`varemara build` makes an executable or an object file from the source of a program, natively for `linux/amd64`, `freestanding/amd64` and `linux/arm64`, and through a C compiler (gcc or clang) for the same three and for WebAssembly (`wasip1/wasm32`, `js/wasm32`). Android uses NDK Clang for `android/arm64` and `android/amd64`. The language is [`SPEC.md`](../SPEC.md); what a program does is defined there (§7.1) and not by what a backend happens to do.
 
 It is not for:
 
 - **times.** The compiler says nothing about how long a function, a loop or a program takes (SPEC §22.9);
 - **finding the mistakes of your program.** It checks types, indexes, divisions and what §11.5 lists. It does not find a use of memory after it was freed, two threads that use the same memory without a lock, a loop that does not end, or a wrong algorithm;
-- **other systems and processors** than those that `varemara version -v` lists. The evidence was made on Linux on x86-64; programs for `linux/arm64` and `linux/riscv64` ran in an emulator, and those for WebAssembly in node; the native backend has no checked mode for these two processors (`-checked` builds such a program through C). The Android alpha still needs qualification on the intended device.
+- **other systems and processors** than those that `varemara version -v` lists. The evidence was made on Linux on x86-64; programs for `linux/arm64` ran in an emulator, and those for WebAssembly in node; the native backend has no checked mode for arm64 (`-checked` builds such a program through C). The Android alpha still needs qualification on the intended device.
 
 ## 2. The flags that the evidence is for
 

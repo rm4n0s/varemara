@@ -817,12 +817,11 @@ func TestSkippedOn(t *testing.T) {
 		{"not for arm64", map[string]string{skipTargetsFile: "windows: names /tmp\narm64: starts itself\n"}, "starts itself"},
 		{"not for Linux", map[string]string{skipTargetsFile: "linux: another system\n"}, "another system"},
 		{"not for the emulator", map[string]string{skipTargetsFile: "emulator: has no such call\n"}, "has no such call"},
-		{"not for others", map[string]string{skipTargetsFile: "windows: names /tmp\nriscv64: slow\n"}, ""},
+		{"not for others", map[string]string{skipTargetsFile: "windows: names /tmp\namd64: slow\n"}, ""},
 		{"assembly for x86-64", map[string]string{"add_amd64.s": ""}, "assembly for amd64 alone"},
 		{"one file more for x86-64", map[string]string{"add_amd64.s": "", "add_arm64.s": "", "signal_amd64.s": ""}, ""},
 		{"assembly for both", map[string]string{"add_amd64.s": "", "add_arm64.s": ""}, ""},
 		{"a feature of x86-64, which does nothing there", map[string]string{cpuFile: "aes, pclmul\n"}, ""},
-		{"assembly for RISC-V", map[string]string{"add_riscv64.s": ""}, "assembly for riscv64 alone"},
 		{"the safety profile", map[string]string{"vare.mod": "module m\nprofile safety\n"}, ""},
 	} {
 		dir := filesIn(t, tt.files)
@@ -916,10 +915,10 @@ func TestLeftOut(t *testing.T) {
 		text string
 		want string // a part of the reason, "" for none
 	}{
-		{Variant{Name: "native-riscv64", Native: true, Target: riscv64Target}, cpu, ""},
-		{Variant{Name: "native-libc-riscv64", Target: riscv64Target}, cpu, "process_vm_readv"},
-		{Variant{Name: "cc-riscv64", Target: riscv64Target}, cpu, "process_vm_readv"},
-		{Variant{Name: "cc-riscv64", Target: riscv64Target}, heap, ""},
+		{Variant{Name: "native-arm64", Native: true, Target: arm64Target}, cpu, ""},
+		{Variant{Name: "native-libc-arm64", Target: arm64Target}, cpu, "process_vm_readv"},
+		{Variant{Name: "cc-arm64", Target: arm64Target}, cpu, "process_vm_readv"},
+		{Variant{Name: "cc-arm64", Target: arm64Target}, heap, ""},
 		{Variant{Name: "gcc"}, cpu, ""},
 	} {
 		dir := t.TempDir()
@@ -937,16 +936,16 @@ func TestLeftOut(t *testing.T) {
 
 // TestReadSkipTargets: what a file skip-targets has, and what is wrong with a line.
 func TestReadSkipTargets(t *testing.T) {
-	for _, tt := range []struct{ text, windows, riscv64, wrong string }{
+	for _, tt := range []struct{ text, windows, arm64, wrong string }{
 		{"", "", "", ""},
-		{"windows: names /tmp\n\nriscv64:its start is assembly: for x86-64\n", "names /tmp", "its start is assembly: for x86-64", ""},
+		{"windows: names /tmp\n\narm64:its start is assembly: for x86-64\n", "names /tmp", "its start is assembly: for x86-64", ""},
 		{"window: names /tmp\n", "", "", "\"window\" is no system and no processor"},
 		{"linux/arm64: names /tmp\n", "", "", "\"linux/arm64\" is no system and no processor"},
 		{"windows\n", "", "", "the line for windows has no reason"},
 		{"windows: a\nwindows: b\n", "", "", "two lines for windows"},
 	} {
 		reasons, wrong := readSkipTargets([]byte(tt.text))
-		if reasons["windows"] != tt.windows || reasons["riscv64"] != tt.riscv64 || (wrong == "") != (tt.wrong == "") || !strings.Contains(wrong, tt.wrong) {
+		if reasons["windows"] != tt.windows || reasons["arm64"] != tt.arm64 || (wrong == "") != (tt.wrong == "") || !strings.Contains(wrong, tt.wrong) {
 			t.Errorf("%q gives %v and %q", tt.text, reasons, wrong)
 		}
 	}
@@ -971,39 +970,31 @@ func TestSkipTargetsFiles(t *testing.T) {
 	}
 }
 
-// TestCrossVariants: the test programs are built for arm64 and for RISC-V when a
+// TestCrossVariants: the test programs are built for arm64 when a
 // sysroot or a cross compiler for the processor is named, and the native backend has
 // the C library under its programs too then.
 func TestCrossVariants(t *testing.T) {
-	for _, target := range []string{arm64Target, riscv64Target} {
-		if targetWords("") == target {
-			t.Skip("this machine is a target")
-		}
-		if _, err := (&build.Options{Target: target}).FindRunner("", exec.LookPath); err != nil {
-			t.Skip(err)
-		}
+	const target = arm64Target
+	if targetWords("") == target {
+		t.Skip("this machine is a target")
 	}
-	const arm64, riscv64, layer = "-backend native -target linux/arm64", "-backend native -target linux/riscv64", " -layer libc"
+	if _, err := (&build.Options{Target: target}).FindRunner("", exec.LookPath); err != nil {
+		t.Skip(err)
+	}
+	const arm64, layer = "-backend native -target linux/arm64", " -layer libc"
 	both := func(name, flags string) string {
 		return name + " " + flags + "; " + name + "-nosimd " + flags + " -no-simd"
 	}
-	nativeOf := func(cc, rv string) string { return both("native-arm64", arm64+cc) + "; native-riscv64 " + riscv64 + rv }
-	variables := []string{build.SysrootVariable, crossCompilerVar, build.SysrootVariableRISCV64, crossCompilerVarRISCV64}
+	variables := []string{build.SysrootVariable, crossCompilerVar}
 	for _, tt := range []struct {
-		values       [4]string // of the variables
+		values       [2]string // of the variables
 		want, native string
 	}{
-		{[4]string{}, "", nativeOf("", "")},
-		{[4]string{"", "arm-cc"}, both("cc-arm64", "-backend c -target linux/arm64 -cc arm-cc"),
-			both("native-arm64", arm64+" -cc arm-cc") + "; native-libc-arm64 " + arm64 + " -cc arm-cc" + layer + "; native-riscv64 " + riscv64},
-		{[4]string{"/arm", "arm-cc"}, both("clang-arm64", "-backend c -target linux/arm64"),
-			both("native-arm64", arm64) + "; native-libc-arm64 " + arm64 + layer + "; native-riscv64 " + riscv64},
-		{[4]string{"", "", "", "rv-cc"}, both("cc-riscv64", "-backend c -target linux/riscv64 -cc rv-cc"),
-			nativeOf("", " -cc rv-cc") + "; native-libc-riscv64 " + riscv64 + " -cc rv-cc" + layer},
-		{[4]string{"", "", "/rv", "rv-cc"}, both("clang-riscv64", "-backend c -target linux/riscv64"),
-			nativeOf("", "") + "; native-libc-riscv64 " + riscv64 + layer},
-		{[4]string{"", "arm-cc", "", "rv-cc"}, both("cc-arm64", "-backend c -target linux/arm64 -cc arm-cc") + "; " + both("cc-riscv64", "-backend c -target linux/riscv64 -cc rv-cc"),
-			both("native-arm64", arm64+" -cc arm-cc") + "; native-libc-arm64 " + arm64 + " -cc arm-cc" + layer + "; native-riscv64 " + riscv64 + " -cc rv-cc; native-libc-riscv64 " + riscv64 + " -cc rv-cc" + layer},
+		{[2]string{}, "", both("native-arm64", arm64)},
+		{[2]string{"", "arm-cc"}, both("cc-arm64", "-backend c -target linux/arm64 -cc arm-cc"),
+			both("native-arm64", arm64+" -cc arm-cc") + "; native-libc-arm64 " + arm64 + " -cc arm-cc" + layer},
+		{[2]string{"/arm", "arm-cc"}, both("clang-arm64", "-backend c -target linux/arm64"),
+			both("native-arm64", arm64) + "; native-libc-arm64 " + arm64 + layer},
 	} {
 		for i, variable := range variables {
 			t.Setenv(variable, tt.values[i])
@@ -1011,13 +1002,13 @@ func TestCrossVariants(t *testing.T) {
 		if got := written(NativeCrossVariants(t)); got != tt.native {
 			t.Errorf("with %q: natively %q, want %q", tt.values, got, tt.native)
 		}
-		if _, err := exec.LookPath("clang"); err != nil && tt.values[0]+tt.values[2] != "" {
+		if _, err := exec.LookPath("clang"); err != nil && tt.values[0] != "" {
 			continue
 		}
 		if other := CrossVariants(t, "linux/other"); len(other) != 0 {
 			t.Errorf("for another target there are %v", other)
 		}
-		if got := written(CrossVariants(t, arm64Target, riscv64Target)); got != tt.want {
+		if got := written(CrossVariants(t, arm64Target)); got != tt.want {
 			t.Errorf("with %q: %q, want %q", tt.values, got, tt.want)
 		}
 	}
@@ -1157,6 +1148,5 @@ func TestVariantTable(t *testing.T) {
 		{Name: "wasm", Target: build.TargetWasi},
 		{Name: "clang-amd64", Target: intelMac},
 		{Name: "native-libc-arm64", Target: arm64Target},
-		{Name: "native-riscv64", Target: riscv64Target, Native: true},
 	})
 }

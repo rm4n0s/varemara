@@ -1,11 +1,9 @@
-//vare:build !riscv64
-
 package runtime
 
 import "unsafe"
 
-// The action of a signal for the layer of Linux's system calls (signal_sys_linux.vare),
-// on every processor but RISC-V. The function that the system calls when a handler
+// The action of a signal for the layer of Linux's system calls (signal_sys_linux.vare).
+// The function that the system calls when a handler
 // returns, and that a program without the C library must give it, is vr_sigreturn of
 // signal_sys_linux_amd64.s, which only a program that has signals carries.
 

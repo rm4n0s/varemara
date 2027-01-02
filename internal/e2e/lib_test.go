@@ -87,14 +87,6 @@ func TestLibrariesARM64(t *testing.T) {
 	testLibrariesFor(t, "linux/arm64", native[:min(1, len(native))])
 }
 
-// TestLibrariesRISCV64 is the same for Linux on RISC-V, where nothing else builds
-// them through C.
-// covers native-riscv64: VR-2114 VR-3307 VR-3309 VR-3310 VR-3311 VR-3312 VR-3313 VR-3315 VR-3416
-func TestLibrariesRISCV64(t *testing.T) {
-	native, c := testutil.NativeCrossVariants(t, "linux/riscv64"), testutil.CrossVariants(t, "linux/riscv64")
-	testLibrariesFor(t, "linux/riscv64", slices.Concat(native[:min(1, len(native))], c[:min(1, len(c))]))
-}
-
 // testLibrariesFor builds the libraries for the target in the ways of the variants, and
 // runs the program of C with each in the emulator.
 func testLibrariesFor(t *testing.T, target string, ways []testutil.Variant) {
@@ -184,9 +176,6 @@ func writeTables(t *testing.T, library string) string {
 		t.Fatal(err)
 	}
 	jump := "\tadrp x16, to_%[1]s\n\tldr x16, [x16, :lo12:to_%[1]s]\n\tbr x16\n"
-	if f.Machine == elf.EM_RISCV {
-		jump = "\tlla t1, to_%[1]s\n\tld t1, 0(t1)\n\tjr t1\n"
-	}
 	var have, want, text strings.Builder
 	for _, s := range symbols {
 		if s.Section == elf.SHN_UNDEF {

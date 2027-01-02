@@ -63,11 +63,9 @@ func TestVectorsARM64(t *testing.T) {
 	}
 }
 
-// TestCacheOfTargets builds one program for three targets with one cache: each has a
-// place of its own there, and the second build of each comes from it. The programs for
-// arm64 and RISC-V have the names of their functions.
+// TestCacheOfTargets builds one program for two targets with one cache: each has a
+// place of its own there, and the second build of each comes from it. Both executables have the names of their functions.
 // covers native-arm64: VR-1484 VR-3335
-// covers native-riscv64: VR-1484
 func TestCacheOfTargets(t *testing.T) {
 	first := nativeTarget
 	if hostTarget() == nativeTarget {
@@ -75,7 +73,7 @@ func TestCacheOfTargets(t *testing.T) {
 	}
 	dir, cache := asmProgram(t, map[string]string{"main.vare": "package main\n\nfunc main() { println(7) }\n"}), t.TempDir()
 	programs := map[string][]byte{}
-	for _, target := range []string{first, crossTarget, riscvTarget, nativeTarget, crossTarget, riscvTarget} {
+	for _, target := range []string{first, crossTarget, nativeTarget, crossTarget} {
 		program, cached := cachedBuild(t, Options{Dir: dir, Backend: BackendNative, Target: target, Cache: cache})
 		key := targetOf(target, "").String()
 		before, again := programs[key]
@@ -84,7 +82,7 @@ func TestCacheOfTargets(t *testing.T) {
 		}
 		programs[key] = program
 	}
-	for target, machine := range map[string]elf.Machine{nativeTarget: elf.EM_X86_64, crossTarget: elf.EM_AARCH64, riscvTarget: elf.EM_RISCV} {
+	for target, machine := range map[string]elf.Machine{nativeTarget: elf.EM_X86_64, crossTarget: elf.EM_AARCH64} {
 		file, err := elf.NewFile(bytes.NewReader(programs[target]))
 		if err != nil {
 			t.Fatal(err)

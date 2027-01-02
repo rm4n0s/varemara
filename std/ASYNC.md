@@ -464,7 +464,7 @@ Config to require it. Only automatic selection can fall back at New.
 | Target | Socket implementation | 86.3 evidence |
 |---|---|---|
 | Linux amd64 | io_uring completion, epoll readiness, poll reference | Live TCP, deadline and cancellation on all three with native, GCC and Clang. Scripted waits and forced ring rejection separately. |
-| Linux arm64 and riscv64 | Same selection | No target sysroots or execution hardware here. |
+| Linux arm64 | Same selection | No target sysroots or execution hardware here. |
 | Windows amd64 | IOCP completion or poll | Cross-built and executed under Wine on both drivers. Native Windows untested. |
 | Android arm64 | epoll or poll | Cross-built. No device run. |
 | macOS, iOS and simulator | kqueue or poll | Apple SDKs and hardware unavailable. |

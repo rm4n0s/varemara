@@ -22,7 +22,7 @@ func TestHostLoader(t *testing.T) {
 	l := testLoop(t)
 	var ran bool
 	called := &ran
-	for _, path := range []string{"/lib64/libc.so.6", "/lib/x86_64-linux-gnu/libc.so.6", "/lib/aarch64-linux-gnu/libc.so.6", "/lib/riscv64-linux-gnu/libc.so.6", "/usr/lib/libc.so.6", "/lib/libc.so.6", "/lib/libc.so"} {
+	for _, path := range []string{"/lib64/libc.so.6", "/lib/x86_64-linux-gnu/libc.so.6", "/lib/aarch64-linux-gnu/libc.so.6", "/usr/lib/libc.so.6", "/lib/libc.so.6", "/lib/libc.so"} {
 		id, err := p.WithLibrary(l, path, func(lib *dynlib.Library) cant {
 			_ = try lib.Lookup("getpid")
 			*called = true

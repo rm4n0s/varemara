@@ -9999,3 +9999,11 @@ Preserve name-only matching for sensitive fields.
 
 **If changed** Recheck repeated and early wakes, cancellation packets,
 close with outstanding work, HPACK eviction and both stream counts.
+
+## 2602. What happens to sources for a retired processor? (2027-01-02, step 92.1)
+
+**Decision** The owner withdrew RISC-V support and only its qualification tasks. Both loaders reject `linux/riscv64`. They still recognize `_riscv64` as a filename ending that matches no supported build. Removing its meaning would silently compile old platform files on unrelated machines. The compiler no longer defines a `riscv64` build word.
+
+**History** Keep the requirement identifiers with their original backend on withdrawn rows only. Preserve previous tags, published releases and proof transcripts. The remaining targets keep their validation jobs and coverage floors.
+
+**Follow-up** The owner also retired the one-time Windows batch for version 0.16.2. Remove the historical CLI option. Reject saved batch runs on resume so they cannot turn into a full milestone run. Keep ordinary scheduling and Windows checks.

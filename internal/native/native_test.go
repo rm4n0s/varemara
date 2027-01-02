@@ -72,7 +72,6 @@ func results(t *testing.T, src string, n int) []int64 {
 		list[i] = int64(binary.LittleEndian.Uint64(out[8*i:]))
 	}
 	onARM64.same(t, src, list)
-	onRISCV64.same(t, src, list)
 	sameForWindows(t, src, list)
 	return list
 }

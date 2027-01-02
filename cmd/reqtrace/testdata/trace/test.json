@@ -81,16 +81,11 @@
 {"Action": "run", "Package": "example.org/m/internal/e2e", "Test": "TestW"}
 {"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestW", "Elapsed": 0.1}
 {"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/a/native-arm64", "Elapsed": 0.1}
-{"Action": "fail", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/a/native-riscv64", "Elapsed": 0.1}
 {"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/d/native-arm64", "Elapsed": 0.1}
 {"Action": "fail", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/d/native-libc-arm64", "Elapsed": 0.1}
 {"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/v/native-arm64", "Elapsed": 0.1}
 {"Action": "skip", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/std/strings/native-arm64", "Elapsed": 0.1}
 {"Action": "pass", "Package": "example.org/m/internal/native/arm64", "Test": "TestR", "Elapsed": 0.1}
-{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/d/native-riscv64", "Elapsed": 0.1}
-{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/v/native-riscv64", "Elapsed": 0.1}
-{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/std/strings/native-riscv64", "Elapsed": 0.1}
-{"Action": "pass", "Package": "example.org/m/internal/native/riscv64", "Test": "TestR", "Elapsed": 0.1}
 {"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/a/android-static", "Elapsed": 0.1}
 {"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/b/android-static", "Elapsed": 0.1}
 {"Action": "skip", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/d/android-static", "Elapsed": 0.1}

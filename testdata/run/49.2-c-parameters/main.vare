@@ -1,6 +1,6 @@
 // Functions of C and of Varemara with every kind of number and pointer, from none to fourteen parameters, integers and floats
 // in turn: in the registers and on the stack each is where the calling convention of the system has it, in both directions.
-// covers: VR-1481 VR-3418 VR-3419
+// covers: VR-1481
 package main
 
 //vare:extern

@@ -142,7 +142,7 @@ func TestBelongs(t *testing.T) {
 // TestKnownWords has the words that are true for each target.
 // covers: VR-2132 VR-2133
 func TestKnownWords(t *testing.T) {
-	words := []string{"linux", "android", "darwin", "ios", "windows", "wasip1", "js", "unix", "amd64", "arm64", "riscv64", "wasm32",
+	words := []string{"linux", "android", "darwin", "ios", "windows", "wasip1", "js", "unix", "amd64", "arm64", "wasm32",
 		"libc", "sys", "hosted", "freestanding", "test", "wordsize32", "wordsize64", "mine", "other", "Linux", "ios-simulator"}
 	for _, tt := range []struct {
 		target Target
@@ -150,7 +150,6 @@ func TestKnownWords(t *testing.T) {
 	}{
 		{targetOf("linux/amd64", LayerLibc), "linux unix amd64 libc hosted wordsize64"},
 		{targetOf("linux/arm64", LayerSys), "linux unix arm64 sys hosted wordsize64"},
-		{targetOf("linux/riscv64", LayerSys), "linux unix riscv64 sys hosted wordsize64"},
 		{targetOf("android/arm64", LayerLibc), "linux android unix arm64 libc hosted wordsize64"},
 		{targetOf("darwin/amd64", LayerLibc), "darwin unix amd64 libc hosted wordsize64"},
 		{targetOf("ios/arm64", LayerLibc), "darwin ios unix arm64 libc hosted wordsize64"},

@@ -202,7 +202,9 @@ The script itself marks a row noisy (the last column), and these are what it mar
 
 **The machine had a load of 89 on 16 processors** while this was measured, so compare the two rows of one size with each other and nothing with the tables above. The stage of the machine code is on the wall and says little here. By the time of the processor a build for arm64 costs what one for x86-64 does: the difference is smaller than that between two builds of the same program. Its executable is 2% to 3% larger. How fast the programs run was not measured: there was no arm64 processor, and the times of an emulator say nothing about one.
 
-## A native build for each processor (step 47.5)
+## Historical native builds (step 47.5)
+
+These measurements predate M92. Current runs cover Linux amd64 and arm64.
 
 `scripts/bench-compile.sh -targets -runs 5 1000 10000`: the generated program that the other tables here build, with 1,000 and with 10,000 functions, natively for each processor, without debug information and with an empty cache each time. The times are what the compiler used of the processor, the median of five builds, which came in turn; "machine code" is the stage of that name in `-timings`, on the wall. The last column is what the program prints, in its emulator for arm64 and RISC-V: it is the same for each.
 

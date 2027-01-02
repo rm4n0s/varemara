@@ -203,9 +203,6 @@ func TestAssembleFor(t *testing.T) {
 		{"a.s", "x0: ret\n", ""},
 		{"arm64/a.s", "rax: ret\n", ""},
 		{"a.s", "rax: ret\n", "a.s:1:1: rax is a register and cannot be a label\n"},
-		{"riscv64/a.s", "x0: ret\n", ""},
-		{"riscv64/a.s", "a0: ret\n", "riscv64/a.s:1:1: a0 is a register and cannot be a label\n"},
-		{"riscv64/a.s", "svc 0\n", "riscv64/a.s:1:1: unknown instruction svc\n"},
 		{"arm64/a.s", "ecall\n", "arm64/a.s:1:1: unknown instruction ecall\n"},
 		{"arm64/a.s", "x0: ret\n", "arm64/a.s:1:1: x0 is a register and cannot be a label\n"},
 		{"arm64/a.s", "syscall\n", "arm64/a.s:1:1: unknown instruction syscall\n"},
@@ -215,7 +212,7 @@ func TestAssembleFor(t *testing.T) {
 		if msgs != tt.want {
 			t.Errorf("%s: %q gives %q, want %q", tt.name, tt.src, msgs, tt.want)
 		}
-		if want := map[string]int{AMD64: 1, ARM64: 4, RISCV64: 4}[processorOf(tt.name)]; o != nil && (o.Processor != processorOf(tt.name) || len(o.Sections[0].Data) != want) {
+		if want := map[string]int{AMD64: 1, ARM64: 4}[processorOf(tt.name)]; o != nil && (o.Processor != processorOf(tt.name) || len(o.Sections[0].Data) != want) {
 			t.Errorf("%s: a ret of %d bytes for %s, want %d", tt.name, len(o.Sections[0].Data), o.Processor, want)
 		}
 	}

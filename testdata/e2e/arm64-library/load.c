@@ -30,11 +30,7 @@ extern struct want vr_want[];
 
 /* What the relocations of the processor do: a name's address, or the place that the
  * library lies at. */
-#ifdef __riscv
-enum { NAME = R_RISCV_64, NAME_TOO = R_RISCV_64, NAME_OF_A_CALL = R_RISCV_JUMP_SLOT, PLACE = R_RISCV_RELATIVE };
-#else
 enum { NAME = R_AARCH64_ABS64, NAME_TOO = R_AARCH64_GLOB_DAT, NAME_OF_A_CALL = R_AARCH64_JUMP_SLOT, PLACE = R_AARCH64_RELATIVE };
-#endif
 
 static void stop(const char *why, const char *what) {
 	fprintf(stderr, "load.c: %s %s\n", why, what);

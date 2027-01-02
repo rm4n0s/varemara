@@ -5,8 +5,7 @@
 #   scripts/mutants.sh <package> [-only PATTERN] [-sample N] [-record] [-again] [-jobs N] [-memory GB] [-test COMMAND]
 #
 # The package is internal/native (with the packages below it, but for the generators of
-# other processors than x86-64), internal/native/arm64
-# and internal/native/riscv64 (each of those by itself), internal/asm,
+# other processors than x86-64), internal/native/arm64, internal/asm,
 # internal/obj (with those below it), internal/cgen or check (the validator, with
 # all of its packages, whose tests alone run). cmd/mutants changes one place
 # at a time, and the tests of a change are those of the package and then the thirty
@@ -114,13 +113,6 @@ internal/native/arm64)
 		variants='native|native-nosimd'
 	elif ! command -v qemu-aarch64-static >/dev/null; then
 		echo "mutants.sh: qemu-aarch64-static is not installed" >&2
-		exit 77
-	fi
-	;;
-internal/native/riscv64)
-	quick=1 also=./internal/native variants=native-riscv64
-	if ! command -v qemu-riscv64-static >/dev/null; then
-		echo "mutants.sh: qemu-riscv64-static is not installed" >&2
 		exit 77
 	fi
 	;;

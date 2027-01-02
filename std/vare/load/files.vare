@@ -30,6 +30,7 @@ func endingKind(word string) (int, bool) {
 		return endingLayer, true
 	case "linux", "android", "darwin", "ios", "windows", "wasip1", "js":
 		return endingSystem, true
+	// Reserve the retired suffix so old sources never become generic files.
 	case "amd64", "arm64", "riscv64", "wasm32":
 		return endingProcessor, true
 	}

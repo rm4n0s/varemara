@@ -11,7 +11,7 @@
 # rules of the others without a test. With -from FILE the output of an
 # earlier go test -json is read and no test runs; a second one is read behind it. With
 # -o FILE the table goes there in place of docs/qualification/TRACE.md. Without packages
-# the tests of every package of the library run natively for arm64 and RISC-V too, when the emulator
+# the tests of every package of the library run natively for arm64 too, when the emulator
 # is installed: a run of ./... has a part of them. The output of go test is
 # kept in <git dir>/trace/go-test.json for -from. On a system that is not Linux the
 # tests that need Linux are skipped and cover nothing, so TRACE.md, which is of a run
@@ -52,14 +52,11 @@ if [ ${#from[@]} -eq 0 ]; then
 	# test is not the one of this script.
 	go test -json "${args[@]}" > "${from[0]}"
 	echo "trace.sh: go test ended with $?; its output is in ${from[0]}" >&2
-	for pair in arm64/aarch64 riscv64/riscv64; do
-		p=${pair%/*}
-		if [ $# -eq 0 ] && command -v "qemu-${pair#*/}-static" > /dev/null; then
-			from+=("$dir/go-test-$p.json")
-			go test -json -timeout 0 ./internal/e2e -run '^TestVaremaraTests$' "-$p-only" > "${from[${#from[@]}-1]}"
-			echo "trace.sh: go test for $p ended with $?; its output is in ${from[${#from[@]}-1]}" >&2
-		fi
-	done
+	if [ $# -eq 0 ] && command -v qemu-aarch64-static > /dev/null; then
+		from+=("$dir/go-test-arm64.json")
+		go test -json -timeout 0 ./internal/e2e -run '^TestVaremaraTests$' -arm64-only > "${from[${#from[@]}-1]}"
+		echo "trace.sh: go test for arm64 ended with $?; its output is in ${from[${#from[@]}-1]}" >&2
+	fi
 fi
 # Built and then run: go run ends with 1 for every exit code of the program.
 work=$(mktemp -d) || exit 2

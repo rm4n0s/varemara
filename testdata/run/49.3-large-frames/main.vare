@@ -1,7 +1,7 @@
 // Functions whose frames are larger than a page of the stack, on the first thread and on three more: Windows gives a thread its
 // stack one page at a time, so such a function has to touch every page on its way down (SPEC §16.4). Each writes the end of
 // its frame first, where nothing was before; some take arguments on the stack, and one calls itself down through a megabyte.
-// covers: VR-3421
+// covers: VR-3447
 package main
 
 import "thread"

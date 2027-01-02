@@ -449,7 +449,7 @@ while read -r pkg; do
 	grep -lqE '^[[:space:]]*"thread"$|^import "thread"$' "$d"/*.vare 2>/dev/null && why="${why}import,"
 	[ -n "$why" ] && threads=yes
 	files=$(ls "$d"/*.vare | count_lines)
-	target=$(ls "$d"/*.vare | sed 's#.*/##' | grep -E '_(libc|sys|freestanding|hosted|linux|android|darwin|ios|wasip1|js|windows|amd64|arm64|wasm32|riscv64)(_test)?\.vare$' | tr '\n' ' ')
+	target=$(ls "$d"/*.vare | sed 's#.*/##' | grep -E '_(libc|sys|freestanding|hosted|linux|android|darwin|ios|wasip1|js|windows|amd64|arm64|wasm32)(_test)?\.vare$' | tr '\n' ' ')
 	printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$pkg" "$tests" "$threads" "${why%,}" "$files" "${target% }"
 done <<<"$found" >"$out/packages.tsv"
 

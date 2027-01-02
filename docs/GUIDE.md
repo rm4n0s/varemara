@@ -50,7 +50,7 @@ package main
 func main() { println("fast") }
 ```
 
-The words are the systems (`linux`, `android`, `darwin`, `ios`, `unix` for these four, and `windows`), the processors (`amd64`, `arm64`, `riscv64`), `test` for the program of `varemara test`, `freestanding` and its opposite `hosted`, and any word that `-tags slow,other` names.
+The words are the systems (`linux`, `android`, `darwin`, `ios`, `unix` for these four, and `windows`), the processors (`amd64`, `arm64`, `wasm32`), `test` for the program of `varemara test`, `freestanding` and its opposite `hosted`, and any word that `-tags slow,other` names.
 
 There are seven more keywords: `cant`, `fail`, `try`, `grows`, `grow`, `resume` and `context`. The last one is no package here.
 
@@ -1079,7 +1079,7 @@ int32_t tally_add(int32_t a, int32_t b);
 
 Above the package clause, `//vare:link -lsqlite3` names a library and `//vare:include <sqlite3.h>` a header: the compiler then compares every declaration with the header. The `.c` files in the directory of a package are built with it.
 
-A package may have assembly files too. The compiler assembles them itself, in a syntax of its own that is close to Intel's for x86-64, is Arm's own for arm64 and has the instructions of the manual for RISC-V: the destination first, one instruction a line. The name of the file says for which processor it is, `name_amd64.s`, `name_arm64.s` or `name_riscv64.s`, and a build takes the files for its own. A function in it has the calling convention of C (on x86-64 the arguments in `rdi`, `rsi`, `rdx`, `rcx`, `r8`, `r9`, the result in `rax`), a `.global`, and a declaration in Varemara like a function of C:
+A package may have assembly files too. The compiler assembles them itself, in a syntax of its own that is close to Intel's for x86-64 and Arm's for arm64: the destination first, one instruction a line. The name of the file says for which processor it is, `name_amd64.s` or `name_arm64.s`, and a build takes the files for its own. A function in it has the calling convention of C (on x86-64 the arguments in `rdi`, `rsi`, `rdx`, `rcx`, `r8`, `r9`, the result in `rax`), a `.global`, and a declaration in Varemara like a function of C:
 
 ```asm
 // mulHigh(x, y uint64) uint64: the upper half of the product.
@@ -2403,7 +2403,6 @@ Use `-target` to choose a system and processor. The default is the host. This ta
 | `darwin/amd64` | no | Apple clang | programs, libraries | ran under Rosetta |
 | `ios/arm64` | static library objects | Xcode, iPhoneOS SDK | static libraries, device builds | inspected Mach-O headers with `otool` |
 | `ios-simulator/arm64` | static library objects | Xcode, iPhoneSimulator SDK | static libraries, programs | ran in the iOS 27.2 simulator |
-| `linux/riscv64` | yes | clang with `-sysroot` or a cross compiler | programs, libraries | built a native executable only |
 | `windows/amd64` | yes | MinGW-w64 or clang | programs, libraries | built a native executable only |
 | `wasip1/wasm32` | no | clang and `wasm-ld` | [WebAssembly](#webassembly) module for a runtime such as Node.js | no `wasm-ld` |
 | `js/wasm32` | no | clang and `wasm-ld` | module and loader for a web page | no `wasm-ld` |
@@ -2413,7 +2412,7 @@ The `target-*` rows in `scripts/evidence.sh` use `TestTargetSmoke` for the hello
 
 `varemara version -targets` lists all of them, with what builds each on this machine or what it would need.
 
-**For Linux on arm64** `varemara build -target linux/arm64` needs the headers and the libraries of that system: `-sysroot <dir>`, or the variable `VAREMARA_SYSROOT_ARM64`, names their directory for clang, and `-cc aarch64-linux-gnu-gcc` names a cross compiler that knows them itself. `run` and `test` take `-target` too and start the program in the emulator `qemu-aarch64-static`, or through the command that `-exec "<command>"` names, which gets the path of the program and its arguments. With `-backend native` the compiler writes the program for arm64 by itself and needs none of this, but for a program that uses C and for `-lib`. It writes programs for Linux on RISC-V in the same way, `-target linux/riscv64 -backend native`, which run in `qemu-riscv64-static`, with signals, `reflect` and a CPU profile; for C and `-lib` it needs `-cc riscv64-linux-gnu-gcc`, or a sysroot in `VAREMARA_SYSROOT_RISCV64`. `gdb` reads the debug information of both processors, over the stub of the emulator (`qemu-riscv64-static -g <port> ./program`) or on the machine itself.
+**For Linux on arm64** `varemara build -target linux/arm64` needs the headers and the libraries of that system: `-sysroot <dir>`, or the variable `VAREMARA_SYSROOT_ARM64`, names their directory for clang, and `-cc aarch64-linux-gnu-gcc` names a cross compiler that knows them itself. `run` and `test` take `-target` too and start the program in the emulator `qemu-aarch64-static`, or through the command that `-exec "<command>"` names, which gets the path of the program and its arguments. With `-backend native` the compiler writes the program for arm64 by itself and needs none of this, but for a program that uses C and for `-lib`. `gdb` reads the arm64 debug information, over the stub of the emulator (`qemu-aarch64-static -g <port> ./program`) or on the machine itself.
 
 **For macOS** use `-target darwin/arm64` to build an Apple silicon executable on any host. On Apple silicon this is the default. The compiler writes and ad hoc signs it itself. Programs with C or frameworks, libraries and builds with `-layer libc` use Apple's clang on a Mac. Programs target macOS 12 and later by default. Use `-min-os 14.0` to require macOS 14 or later. `-target darwin/amd64` builds for a Mac with an Intel processor, and a Mac with an Apple processor runs it when Rosetta is installed. For a checked build on Apple silicon use `-backend c -checked`. The native validator reads Linux x86-64 executables only. A shared library is `libtally.dylib` there: the program that uses it says where it is, `clang main.c libtally.dylib -Wl,-rpath,<directory>`. `lipo -create -output libtally.a arm64/libtally.a amd64/libtally.a` makes one library for both processors, static or shared; the header is the same for the two.
 

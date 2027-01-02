@@ -249,13 +249,9 @@ func rulesOf(t *testing.T, data []byte, m *machine, low uint64) map[uint64]strin
 		)
 		names := map[uint64]string{amd64.sp: "rsp", amd64.fp: "rbp", amd64.aside: "r11"}
 		kept := []byte{0x76, 0x78, dwOpDeref, opPlusUconst, 16}
-		switch m {
-		case &arm64:
+		if m == &arm64 {
 			names = map[uint64]string{m.sp: "sp", m.fp: "x29", m.aside: "x17", m.ret: "x30"}
 			kept = []byte{0x8d, 16, dwOpDeref}
-		case &riscv64:
-			names = map[uint64]string{m.sp: "sp", m.fp: "s0", m.aside: "t3", m.ret: "ra"}
-			kept = []byte{0x78, 0x68, dwOpDeref}
 		}
 		rules := map[uint64]string{}
 		describe := func() string {
@@ -408,46 +404,6 @@ func TestFramesARM64(t *testing.T) {
 		}},
 	} {
 		if got := rulesOf(t, data, &arm64, tt.low); !maps.Equal(got, tt.want) {
-			t.Errorf("function %#x: %v, want %v", tt.low, got, tt.want)
-		}
-	}
-}
-
-// TestFramesRISCV64: the registers of the caller lie right below the address of the frame,
-// which is s0, or, in a large frame, below s0 with that address in the word under them.
-// covers native-riscv64: VR-3420 VR-3421
-func TestFramesRISCV64(t *testing.T) {
-	p := &Program{Name: "a.vare", Files: []string{"a.vare"}, RISCV64: true, Funcs: []Func{
-		{
-			Name: "f", File: 0, Line: 1, Low: 0, High: 0x40, Size: 16,
-			Lines: []Line{{Off: 0, File: 0, Line: 1}},
-			Frame: []FrameChange{{0, RuleEntry}, {4, RuleMoved}, {12, RulePushed}, {16, RuleFramed}, {0x30, RuleSaved}, {0x34, RuleEntry}, {0x38, RuleFramed}},
-		},
-		{
-			Name: "wide", File: 0, Line: 1, Low: 0x40, High: 0x200, Size: 16,
-			Lines: []Line{{Off: 0x40, File: 0, Line: 1}},
-			Frame: []FrameChange{{0x40, RuleEntry}, {0x44, RuleSaved}, {0x5c, RuleWide}, {0x150, RuleSaved}, {0x154, RuleEntry}, {0x158, RuleWide}},
-		},
-	}}
-	p.Starts = [][2]uint64{{0x200, 0x240}}
-	data := sections(t, p)[FrameSection].Data
-	if want := append(appendU64(appendU64(nil, 0x200), 0x40), 0x07, 1, 0, 0, 0, 0, 0, 0); !bytes.HasSuffix(data, want) {
-		t.Errorf("the table ends with % x, want % x", data[len(data)-len(want):], want)
-	}
-	for _, tt := range []struct {
-		low  uint64
-		want map[uint64]string
-	}{
-		{0, map[uint64]string{
-			0: "sp+0", 4: "sp+16", 12: "sp+16 s0@-16 ra@-8", 16: "s0+0 s0@-16 ra@-8",
-			0x30: "t3+0", 0x34: "sp+0", 0x38: "s0+0 s0@-16 ra@-8",
-		}},
-		{0x40, map[uint64]string{
-			0x40: "sp+0", 0x44: "t3+0", 0x5c: "[s0-24]+0 s0@s0-16 ra@s0-8",
-			0x150: "t3+0", 0x154: "sp+0", 0x158: "[s0-24]+0 s0@s0-16 ra@s0-8",
-		}},
-	} {
-		if got := rulesOf(t, data, &riscv64, tt.low); !maps.Equal(got, tt.want) {
 			t.Errorf("function %#x: %v, want %v", tt.low, got, tt.want)
 		}
 	}
@@ -631,18 +587,6 @@ func TestVars(t *testing.T) {
 	} {
 		if got := locs[name]; !bytes.Equal(got, want) {
 			t.Errorf("arm64: %s is at % x, want % x", name, got, want)
-		}
-	}
-	// On RISC-V it is the address of the frame itself, in s0.
-	p = varsSample()
-	p.RISCV64 = true
-	_, locs = varsOf(t, p)
-	for name, want := range map[string][]byte{
-		"n":    {dwOpFbreg, 0x78},  // -8
-		"wide": {0x78, 0xb0, 0x7f}, // -80 from s0
-	} {
-		if got := locs[name]; !bytes.Equal(got, want) {
-			t.Errorf("riscv64: %s is at % x, want % x", name, got, want)
 		}
 	}
 }

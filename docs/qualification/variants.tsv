@@ -37,10 +37,6 @@ android-static	c	android/arm64
 android-arm64	c	android/arm64
 native-android-arm64	native	android/arm64
 android-amd64	c	android/amd64
-cc-riscv64	c	linux/riscv64
-cc-riscv64-nosimd	c	linux/riscv64
-clang-riscv64	c	linux/riscv64
-clang-riscv64-nosimd	c	linux/riscv64
 clang-amd64	c	darwin/amd64
 clang-amd64-nosimd	c	darwin/amd64
 ios-simulator	c	ios-simulator/arm64
@@ -56,7 +52,5 @@ clang-windows-checked	c	windows/amd64
 wasm	c	wasip1/wasm32
 wasm-strict	c	wasip1/wasm32
 wasm-checked	c	wasip1/wasm32
-native-riscv64	native	linux/riscv64
-native-libc-riscv64	native	linux/riscv64
 native-windows	native	windows/amd64
 native-mingw	native	windows/amd64

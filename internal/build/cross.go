@@ -16,12 +16,8 @@ import (
 const crossTarget = "linux/arm64"
 
 // SysrootVariable is the variable of the environment with the directory of the
-// headers and the libraries of linux/arm64, for a build without -sysroot, and
-// SysrootVariableRISCV64 the one for linux/riscv64.
-const (
-	SysrootVariable        = "VAREMARA_SYSROOT_ARM64"
-	SysrootVariableRISCV64 = "VAREMARA_SYSROOT_RISCV64"
-)
+// headers and the libraries of linux/arm64, for a build without -sysroot.
+const SysrootVariable = "VAREMARA_SYSROOT_ARM64"
 
 // A crossBuild says how C compilers build for another machine.
 type crossBuild struct {
@@ -34,7 +30,6 @@ type crossBuild struct {
 var crossBuilds = map[string]crossBuild{
 	nativeTarget: {"x86_64-linux-gnu", "defined(__x86_64__) && defined(__linux__)", ""},
 	crossTarget:  {"aarch64-linux-gnu", "defined(__aarch64__)", SysrootVariable},
-	riscvTarget:  {"riscv64-linux-gnu", "defined(__riscv) && __riscv_xlen == 64", SysrootVariableRISCV64},
 }
 
 // sysroot returns the directory of -sysroot for a target of another machine, or

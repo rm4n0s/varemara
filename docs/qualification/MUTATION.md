@@ -1,6 +1,6 @@
 # Mutants of the backends
 
-What the tests notice of the changes that `cmd/mutants` makes in the Go code of a backend, one at a time (SPEC §22.7): a comparison by its opposite and by its neighbour, an operator by another one, a number by the one above and below it, a condition by `true` and `false`, a `return` by one of zero values, a statement taken out. A change that does not build is not counted. `scripts/mutants.sh <package>` runs them; the tests of a change are those of the package, and then the thirty test programs of `cmd/mutants/programs.txt`, natively, or for the C backend through gcc, also as strict C and in the checked mode; for `internal/native/arm64` and `internal/native/riscv64` they are built natively for that processor and run in the emulator, and the tests of `internal/native` count too. `internal/native` stands for that package and those below it but for the generators of other processors, which have rows of their own.
+What the tests notice of the changes that `cmd/mutants` makes in the Go code of a backend, one at a time (SPEC §22.7): a comparison by its opposite and by its neighbour, an operator by another one, a number by the one above and below it, a condition by `true` and `false`, a `return` by one of zero values, a statement taken out. A change that does not build is not counted. `scripts/mutants.sh <package>` runs them; the tests of a change are those of the package, and then the thirty test programs of `cmd/mutants/programs.txt`, natively, or for the C backend through gcc, also as strict C and in the checked mode; for `internal/native/arm64` they are built natively for that processor and run in the emulator, and the tests of `internal/native` count too. `internal/native` stands for that package and those below it but for the generators of other processors, which have rows of their own.
 
 The validator is counted too, as `check`, with all the packages below `check/` and none of the backends' tests: the tests of a change are those of its packages and of `cmd/varecheck`, with `-short`, so without `check` itself, which builds every test program.
 
@@ -17,10 +17,9 @@ A mutant that is alive says that no test looks at that place. It does not say th
 | `internal/cgen` | 90% | 914b3a72 | 2026-12-24 | 3019 | 2897 | 0 | 122 |
 | `internal/native` | 90% | 914b3a72 | 2026-12-24 | 10854 | 10500 | 0 | 354 |
 | `internal/native/arm64` | 90% | 0c4d59f1 and changes | 2026-12-24 | 5836 | 5580 | 256 | 0 |
-| `internal/native/riscv64` | 90% | 8bf76dac | 2026-12-24 | 2991 | 2912 | 0 | 79 |
 | `check` | 90% | cb771b76 | 2026-12-24 | 9866 | 9546 | 0 | 320 |
 
-The rows `internal/asm`, `internal/obj` and `internal/native` are of the commit that they name, from M29. They do not count what milestone 47 changed in those packages for RISC-V. Every fiftieth change of each ran on the code of step 47.5: its entry in `docs/IMPLEMENTED.md` has the result.
+The rows for `internal/asm`, `internal/obj` and `internal/native` refer to their M29 commits. The retired M47 measurements remain in the project history.
 
 ## The packages of the validator
 
@@ -66,16 +65,6 @@ The row `internal/native/arm64` was made on 2026-12-24 with a part of what the s
 
 The changes stood in one build side by side there too, as for the validator above, and those that cannot, of constants for the most part, were built one by one (QUESTIONS 1292). In this build a change stands in the place of the code that it changes, so that no function gets another name. To see that no kill comes from a name in a route, every change of the shared build ran again in a process of its own, with tests that asked for the tag of an error in place of its route: every one that had been counted as killed failed there too. 22 of the killed ones did not end in time, and 42 more took memory until there was none. As a check from outside, 150 of the killed ones, drawn with a fixed seed before there was a result, ran with `scripts/mutants.sh` itself: all of them were killed there too. The verdicts are in the log of the script, which made the row from them.
 
-## The generator for RISC-V
-
-The row `internal/native/riscv64` has every change, no sample, counted on 2026-12-24. There are 2991: 2912 are killed, which is 97.4% of all, and 79 are taken out, so the share without them is 100%. The reasons of the 79, in the table below, were written by Claude and read by a second Claude session against the code. It read 81 and found one wrong reason and one that needed a test; no person has read them. The commit of the row is one of the work on step 47.5, before its commits were put together; the package is the same in the step.
-
-- **One build with the changes of a file.** They stood side by side, a variable of the environment chose the one that ran, and those that cannot stand there, of constants for the most part, were built one by one. The tests of a change were those of the package with `-short`, the listings and the comparison of the encoder with its golden files first. The script gives what is alive after them to the long tests of the package, those of `internal/native` and the thirty programs in the emulator: here only those 81 had them, and none failed one. That says little: of 12 killed changes of `expr.go` the programs alone noticed 9.
-- **By the script itself, 156.** A copy of a function has another name in such a build, and a route has the names of functions. So the way was tried with `scripts/mutants.sh`, which builds and tests each change by itself: with 100 of the killed ones, drawn with a seed that was fixed before there was a result, and with all 57 that `TestErrors` noticed first, the test of the routes. One is in both. The script killed all 156. The other 2756 killed ones rest on the shared build alone.
-- **Killed without a test that failed, 68.** For 15 the tests did not end within ten times their usual time and a minute. For 53 they needed more memory than the limit of 450 MB, within which they pass without a change; these ran again with 600 or 700 MB and ended in the same way.
-- **What the count changed.** In the first pass no test noticed 177 changes of the twelve files that it got through (all but `insts.go` and `forms.go`). Tests were written for those that a program or a message could show: floats and copies that lie further from a register than an instruction reaches, the symbol with the number 0, a function behind one that was refused, numbers of 32 bits as arguments of C, atomic operations on 16 bits. Code that nothing needed went away. The row is the second pass, on the code as it is. Seven changes that it left alive got a test afterwards, and so did the two that the reading took out of the table; the nine ran again with them.
-- **The wrong reason** was about a place of 7 bytes in the frame for a float that waits: it was said to take 8. It does not behind a variable of one byte, which the float then covers. `testdata/run/47.5-odd-frames` and a function of the listing show it.
-
 ## Taken out of the count
 
 A change that nothing a program does can show, with the reason, as a person has found it. The number is the place of the change among those of its file (`go run ./cmd/mutants -list <package>`), so it holds for the file as it is: the tool fails when the number names another change.
@@ -90,21 +79,21 @@ One reason was wrong until 2026-12-24: `internal/native/amd64/gen.go#294` (a pla
 | `internal/asm/asm.go#101` | `0 to 1` | the value stands beside a false, and no caller reads it then |
 | `internal/asm/asm.go#107` | `0 to 1` | the value stands beside a false, and no caller reads it then |
 | `internal/asm/asm.go#111` | `1 to 2` | the number is only asked for being below 0, until the symbol has one |
-| `internal/asm/asm.go#236` | `without the statement` | there is a diagnostic already, so the bytes that follow are thrown away |
-| `internal/asm/asm.go#259` | `1 to 2` | the number of bytes is above the limit in both, so `room` refuses it |
-| `internal/asm/asm.go#301` | `0 to 1` | the value stands beside a false, and no caller reads it then |
-| `internal/asm/asm.go#308` | `0 to 1` | the value stands beside a false, and no caller reads it then |
-| `internal/asm/asm.go#336` | `without the statement` | there is a diagnostic already, so the bytes that follow are thrown away |
-| `internal/asm/asm.go#342` | `without the statement` | there is a diagnostic already, so the bytes that follow are thrown away |
-| `internal/asm/asm.go#345` | `without the statement` | there is a diagnostic already, so the bytes that follow are thrown away |
-| `internal/asm/asm.go#354` | `without the statement` | there is a diagnostic already, so the bytes that follow are thrown away |
-| `internal/asm/parse.go#16` | `the condition is true` | after the end of a line the parser reads no other token of it |
-| `internal/asm/parse.go#208` | `0 to 1` | the value stands beside a false, and no caller reads it then |
-| `internal/asm/parse.go#213` | `0 to 1` | the value stands beside a false, and no caller reads it then |
-| `internal/asm/parse.go#272` | `0 to 1` | the distance is written before the operand is returned |
-| `internal/asm/parse.go#313` | `returns zero values` | the values are the zero values already |
-| `internal/asm/parse.go#379` | `returns zero values` | the values are the zero values already |
-| `internal/asm/parse.go#382` | `returns zero values` | the values are the zero values already |
+| `internal/asm/asm.go#238` | `without the statement` | there is a diagnostic already, so the bytes that follow are thrown away |
+| `internal/asm/asm.go#261` | `1 to 2` | the number of bytes is above the limit in both, so `room` refuses it |
+| `internal/asm/asm.go#303` | `0 to 1` | the value stands beside a false, and no caller reads it then |
+| `internal/asm/asm.go#310` | `0 to 1` | the value stands beside a false, and no caller reads it then |
+| `internal/asm/asm.go#338` | `without the statement` | there is a diagnostic already, so the bytes that follow are thrown away |
+| `internal/asm/asm.go#344` | `without the statement` | there is a diagnostic already, so the bytes that follow are thrown away |
+| `internal/asm/asm.go#347` | `without the statement` | there is a diagnostic already, so the bytes that follow are thrown away |
+| `internal/asm/asm.go#356` | `without the statement` | there is a diagnostic already, so the bytes that follow are thrown away |
+| `internal/asm/parse.go#15` | `the condition is true` | after the end of a line the parser reads no other token of it |
+| `internal/asm/parse.go#196` | `0 to 1` | the value stands beside a false, and no caller reads it then |
+| `internal/asm/parse.go#201` | `0 to 1` | the value stands beside a false, and no caller reads it then |
+| `internal/asm/parse.go#260` | `0 to 1` | the distance is written before the operand is returned |
+| `internal/asm/parse.go#301` | `returns zero values` | the values are the zero values already |
+| `internal/asm/parse.go#367` | `returns zero values` | the values are the zero values already |
+| `internal/asm/parse.go#370` | `returns zero values` | the values are the zero values already |
 | `internal/cgen/asan.go#85` | `2 to 3` | Each entry of the table has two texts and nobody asks for a third one |
 | `internal/cgen/cgen.go#33` | `the condition is true` | Every line that linef writes stands in the body of a function, where g.locals is set |
 | `internal/cgen/cgen.go#47` | `the condition is true` | A line that only opens or closes a block has no expression, so no excuse waits for it and excuses returns nothing |
@@ -268,37 +257,37 @@ One reason was wrong until 2026-12-24: `internal/native/amd64/gen.go#294` (a pla
 | `internal/native/amd64/enc.go#374` | `the condition is true` | The address of a symbol has no register, so there is no bit to add |
 | `internal/native/amd64/enc.go#377` | `< to <=` | The address of a symbol has no register, so there is no bit to add |
 | `internal/native/amd64/enc.go#378` | `0 to 1` | The address of a symbol has no register, so there is no bit to add |
-| `internal/native/amd64/encode.go#96` | `4 to 5` | No instruction has more than four operands |
-| `internal/native/amd64/encode.go#231` | `without the statement` | An address of a symbol has no index, so the next statement goes on too |
-| `internal/native/amd64/encode.go#258` | `returns zero values` | The value is the zero value already |
-| `internal/native/amd64/encode.go#272` | `returns zero values` | The value is the zero value already |
-| `internal/native/amd64/encode.go#330` | `1 to 2` | What comes here has a register or memory, so when no operand has a width there is memory, and its number is set |
-| `internal/native/amd64/encode.go#331` | `1 to 0` | What comes here has a register or memory, so when no operand has a width there is memory, and its number is set |
-| `internal/native/amd64/encode.go#345` | `0 to 1` | The width stands beside a problem, and no caller reads it then |
-| `internal/native/amd64/encode.go#351` | `0 to 1` | The width stands beside a problem, and no caller reads it then |
-| `internal/native/amd64/encode.go#361` | `returns zero values` | The value is the zero value already |
-| `internal/native/amd64/encode.go#402` | `returns zero values` | The value is the zero value already |
-| `internal/native/amd64/encode.go#416` | `returns zero values` | The value is the zero value already |
-| `internal/native/amd64/encode.go#453` | `returns zero values` | The value is the zero value already |
-| `internal/native/amd64/encode.go#474` | `returns zero values` | The value is the zero value already |
-| `internal/native/amd64/encode.go#492` | `returns zero values` | The value is the zero value already |
-| `internal/native/amd64/encode.go#540` | `returns zero values` | The value is the zero value already |
-| `internal/native/amd64/encode.go#563` | `returns zero values` | The value is the zero value already |
-| `internal/native/amd64/encode.go#592` | `returns zero values` | The value is the zero value already |
-| `internal/native/amd64/encode.go#627` | `returns zero values` | The value is the zero value already |
-| `internal/native/amd64/encode.go#656` | `returns zero values` | The value is the zero value already |
-| `internal/native/amd64/encode.go#687` | `returns zero values` | The value is the zero value already |
-| `internal/native/amd64/encode.go#717` | `returns zero values` | The value is the zero value already |
-| `internal/native/amd64/encode.go#731` | `returns zero values` | The value is the zero value already |
-| `internal/native/amd64/encode.go#785` | `returns zero values` | The value is the zero value already |
-| `internal/native/amd64/encode.go#834` | `the condition is true` | An operand that is no number has the value 0, which v has without the statement too |
-| `internal/native/amd64/encode.go#941` | `returns zero values` | The value is the zero value already |
-| `internal/native/amd64/encode.go#1054` | `returns zero values` | The value is the zero value already |
-| `internal/native/amd64/encode.go#1084` | `returns zero values` | The value is the zero value already |
-| `internal/native/amd64/encode.go#1117` | `returns zero values` | The value is the zero value already |
-| `internal/native/amd64/encode.go#1184` | `returns zero values` | The value is the zero value already |
-| `internal/native/amd64/encode.go#1223` | `\| to &` | opA does not look at the two flags |
-| `internal/native/amd64/encode.go#1247` | `returns zero values` | The value is the zero value already |
+| `internal/native/amd64/encode.go#127` | `4 to 5` | No instruction has more than four operands |
+| `internal/native/amd64/encode.go#262` | `without the statement` | An address of a symbol has no index, so the next statement goes on too |
+| `internal/native/amd64/encode.go#289` | `returns zero values` | The value is the zero value already |
+| `internal/native/amd64/encode.go#303` | `returns zero values` | The value is the zero value already |
+| `internal/native/amd64/encode.go#369` | `1 to 2` | What comes here has a register or memory, so when no operand has a width there is memory, and its number is set |
+| `internal/native/amd64/encode.go#370` | `1 to 0` | What comes here has a register or memory, so when no operand has a width there is memory, and its number is set |
+| `internal/native/amd64/encode.go#384` | `0 to 1` | The width stands beside a problem, and no caller reads it then |
+| `internal/native/amd64/encode.go#390` | `0 to 1` | The width stands beside a problem, and no caller reads it then |
+| `internal/native/amd64/encode.go#400` | `returns zero values` | The value is the zero value already |
+| `internal/native/amd64/encode.go#441` | `returns zero values` | The value is the zero value already |
+| `internal/native/amd64/encode.go#455` | `returns zero values` | The value is the zero value already |
+| `internal/native/amd64/encode.go#601` | `returns zero values` | The value is the zero value already |
+| `internal/native/amd64/encode.go#622` | `returns zero values` | The value is the zero value already |
+| `internal/native/amd64/encode.go#640` | `returns zero values` | The value is the zero value already |
+| `internal/native/amd64/encode.go#688` | `returns zero values` | The value is the zero value already |
+| `internal/native/amd64/encode.go#711` | `returns zero values` | The value is the zero value already |
+| `internal/native/amd64/encode.go#740` | `returns zero values` | The value is the zero value already |
+| `internal/native/amd64/encode.go#775` | `returns zero values` | The value is the zero value already |
+| `internal/native/amd64/encode.go#804` | `returns zero values` | The value is the zero value already |
+| `internal/native/amd64/encode.go#835` | `returns zero values` | The value is the zero value already |
+| `internal/native/amd64/encode.go#865` | `returns zero values` | The value is the zero value already |
+| `internal/native/amd64/encode.go#879` | `returns zero values` | The value is the zero value already |
+| `internal/native/amd64/encode.go#933` | `returns zero values` | The value is the zero value already |
+| `internal/native/amd64/encode.go#982` | `the condition is true` | An operand that is no number has the value 0, which v has without the statement too |
+| `internal/native/amd64/encode.go#1089` | `returns zero values` | The value is the zero value already |
+| `internal/native/amd64/encode.go#1202` | `returns zero values` | The value is the zero value already |
+| `internal/native/amd64/encode.go#1232` | `returns zero values` | The value is the zero value already |
+| `internal/native/amd64/encode.go#1265` | `returns zero values` | The value is the zero value already |
+| `internal/native/amd64/encode.go#1332` | `returns zero values` | The value is the zero value already |
+| `internal/native/amd64/encode.go#1371` | `\| to &` | opA does not look at the two flags |
+| `internal/native/amd64/encode.go#1395` | `returns zero values` | The value is the zero value already |
 | `internal/native/amd64/encode_simd.go#65` | `0 to 1` | The size of the memory of this form comes from the operand, not from the table |
 | `internal/native/amd64/encode_simd.go#66` | `0 to 1` | The size of the memory of this form comes from the operand, not from the table |
 | `internal/native/amd64/encode_simd.go#555` | `\| to &` | No instruction has operands of this shape, and nothing asks for it |
@@ -338,85 +327,6 @@ One reason was wrong until 2026-12-24: `internal/native/amd64/gen.go#294` (a pla
 | `internal/native/amd64/encode_simd.go#1167` | `returns zero values` | The value is the zero value already |
 | `internal/native/amd64/encode_simd.go#1192` | `returns zero values` | The value is the zero value already |
 | `internal/native/amd64/encode_simd.go#1206` | `returns zero values` | The value is the zero value already |
-| `internal/native/riscv64/atomic.go#1` | `2 to 3` | The array has a place for each argument of an atomic operation, and none has three |
-| `internal/native/riscv64/call.go#1` | `12 to 13` | It is the room that the list starts with |
-| `internal/native/riscv64/call.go#2` | `12 to 11` | It is the room that the list starts with |
-| `internal/native/riscv64/call.go#28` | `15 to 14` | The number of bytes is a multiple of 8 |
-| `internal/native/riscv64/enc.go#14` | `1 to 2` | The place is only asked for being below 0, until the label has one |
-| `internal/native/riscv64/enc.go#42` | `without the statement` | The number only spares FinishLabels the walk over the labels, which finds a jump without a target by itself |
-| `internal/native/riscv64/enc.go#43` | `-- to ++` | The number only spares FinishLabels the walk over the labels, which finds a jump without a target by itself |
-| `internal/native/riscv64/enc.go#86` | `12 to 13` | A distance that a jump cannot reach is refused before, so every bit from the twelfth up is the sign |
-| `internal/native/riscv64/enc.go#110` | `0xf to 14` | A distance is a multiple of 4: another one is refused before |
-| `internal/native/riscv64/enc.go#126` | `20 to 21` | A distance that a jump cannot reach is refused before, so every bit from the twentieth up is the sign |
-| `internal/native/riscv64/enc.go#140` | `0x3ff to 1022` | A distance is a multiple of 4: another one is refused before |
-| `internal/native/riscv64/enc.go#174` | `the condition is true` | Nobody reads the list who did not ask for it |
-| `internal/native/riscv64/enc.go#177` | `the condition is true` | The number only spares FinishLabels the walk over the labels, which finds a jump without a target by itself |
-| `internal/native/riscv64/enc.go#189` | `0 to 1` | The number only spares FinishLabels the walk over the labels, which finds a jump without a target by itself |
-| `internal/native/riscv64/enc.go#190` | `the condition is true` | The number only spares FinishLabels the walk over the labels, which finds a jump without a target by itself |
-| `internal/native/riscv64/enc.go#193` | `> to >=` | The number only spares FinishLabels the walk over the labels, which finds a jump without a target by itself |
-| `internal/native/riscv64/encode.go#44` | `the condition is false` | It is for a mistake in the table, which has none |
-| `internal/native/riscv64/encode.go#46` | `without the statement` | It is for a mistake in the table, which has none |
-| `internal/native/riscv64/encode.go#50` | `the condition is false` | It is for a mistake in the table, which has none |
-| `internal/native/riscv64/encode.go#52` | `without the statement` | It is for a mistake in the table, which has none |
-| `internal/native/riscv64/encode.go#88` | `1 to 2` | The operands count from 0, and the number is only compared with theirs |
-| `internal/native/riscv64/encode.go#94` | `0 to 1` | Nobody reads the position when there is no message |
-| `internal/native/riscv64/encode.go#110` | `< to <=` | An operand that is missing has a message of its own |
-| `internal/native/riscv64/encode.go#136` | `0 to 1` | Nobody reads the position when there is no message |
-| `internal/native/riscv64/encode.go#161` | `the condition is true` | Every caller asks about one operand in several places, and each says the same of it |
-| `internal/native/riscv64/encode.go#218` | `0 to 1` | Nobody reads the number beside a message |
-| `internal/native/riscv64/expr.go#2` | `the condition is false` | It is asked of an integer, a truth value or a pointer, and walk.Keeps says no to one that was made of a float |
-| `internal/native/riscv64/expr.go#159` | `0 to 1` | The value is in a0, and nobody reads the distance |
-| `internal/native/riscv64/expr.go#241` | `the condition is false` | The rule asked for behind it holds for the shift right of a number with a sign alone |
-| `internal/native/riscv64/expr.go#301` | `0 to 1` | A rule about a condition has no second number |
-| `internal/native/riscv64/float.go#94` | `< to <=` | A signed number of 32 bits has left the function above |
-| `internal/native/riscv64/float.go#95` | `32 to 33` | A signed number of 32 bits has left the function above |
-| `internal/native/riscv64/float.go#96` | `32 to 31` | An integer has 8, 16, 32 or 64 bits |
-| `internal/native/riscv64/float.go#116` | `32 to 31` | An integer has 8, 16, 32 or 64 bits |
-| `internal/native/riscv64/forms.go#18` | `without the statement` | Encode writes behind what the buffer has: the code of the questions before stays in it, and nobody reads it |
-| `internal/native/riscv64/forms.go#138` | `1 to 2` | No instruction takes a way to round above the last one |
-| `internal/native/riscv64/forms.go#141` | `17 to 18` | No instruction takes a set of accesses above 15 |
-| `internal/native/riscv64/forms.go#142` | `17 to 16` | No instruction takes a set of accesses above 15 |
-| `internal/native/riscv64/forms.go#159` | `>= to >` | The list of the kinds has the symbol 1 alone |
-| `internal/native/riscv64/forms.go#160` | `0 to 1` | The list of the kinds has the symbol 1 alone |
-| `internal/native/riscv64/frame.go#46` | `0 to 1` | finishFrame writes the number in |
-| `internal/native/riscv64/frame.go#50` | `8 to 7` | The frame is empty there, so a place of 7 bytes at a multiple of 8 takes 8 |
-| `internal/native/riscv64/frame.go#100` | `16 to 17` | An alignment is a power of two |
-| `internal/native/riscv64/frame.go#116` | `> to >=` | A function with so much has the large frame, where the old stack pointer lies in front, so the second comparison is true |
-| `internal/native/riscv64/frame.go#121` | `returns zero values` | The function is refused by then, and its code is thrown away |
-| `internal/native/riscv64/frame.go#153` | `1 to 2` | The number is only asked for being below 0 |
-| `internal/native/riscv64/frame.go#164` | `1 to 2` | The number is only asked for being below 0 |
-| `internal/native/riscv64/frame.go#247` | `the condition is true` | To make no byte zero takes no instruction but, far from s0, one for an address that nobody uses |
-| `internal/native/riscv64/frame.go#252` | `8 to 9` | Every alignment from 8 up is written in words of 8 bytes |
-| `internal/native/riscv64/gen.go#18` | `< to <=` | A jump of the longest kind reaches every place |
-| `internal/native/riscv64/gen.go#43` | `0 to 1` | It is set by a function with a large result, and read by no other |
-| `internal/native/riscv64/insts.go#180` | `the condition is true` | The condition only spares work: a number that is made in two steps, or that has no zeros at its upper end, has no shorter way |
-| `internal/native/riscv64/insts.go#183` | `> to >=` | The condition only spares work: a number that is made in two steps, or that has no zeros at its upper end, has no shorter way |
-| `internal/native/riscv64/insts.go#185` | `2 to 1` | The condition only spares work: a number that is made in two steps, or that has no zeros at its upper end, has no shorter way |
-| `internal/native/riscv64/insts.go#186` | `&& to \|\|` | The condition only spares work: a number that is made in two steps, or that has no zeros at its upper end, has no shorter way |
-| `internal/native/riscv64/insts.go#188` | `> to >=` | The condition only spares work: a number that is made in two steps, or that has no zeros at its upper end, has no shorter way |
-| `internal/native/riscv64/insts.go#211` | `the condition is false` | The way below writes the same instruction; this one spares the work |
-| `internal/native/riscv64/insts.go#221` | `0 to 1` | Patch32 writes the number before anybody reads it |
-| `internal/native/riscv64/insts.go#223` | `0 to 1` | Patch32 writes the number before anybody reads it |
-| `internal/native/riscv64/operand.go#76` | `1 to 2` | The number is only asked for being below 0 |
-| `internal/native/riscv64/operand.go#95` | `< to <=` | 0 is the case before it |
-| `internal/native/riscv64/operand.go#96` | `0 to 1` | 0 is the case before it |
-| `internal/native/riscv64/operand.go#119` | `1 to 0` | The name of the empty set, Access(0), is no word that a file of assembly can have |
-| `internal/native/riscv64/operand.go#124` | `15 to 16` | The name of a set that does not exist, Access(16), is no word that a file of assembly can have |
-| `internal/native/riscv64/place.go#11` | `returns zero values` | It returns them already |
-| `internal/native/riscv64/place.go#14` | `returns zero values` | It returns them already |
-| `internal/native/riscv64/place.go#31` | `returns zero values` | It returns them already |
-| `internal/native/riscv64/place.go#45` | `returns zero values` | It returns them already |
-| `internal/native/riscv64/place.go#47` | `the condition is true` | Nobody reads the address when there is none |
-| `internal/native/riscv64/place.go#68` | `returns zero values` | It returns them already |
-| `internal/native/riscv64/place.go#74` | `returns zero values` | It returns them already |
-| `internal/native/riscv64/place.go#90` | `returns zero values` | It returns them already |
-| `internal/native/riscv64/place.go#116` | `0 to 1` | The rule asks for the size alone |
-| `internal/native/riscv64/rules.go#3` | `0 to 1` | A rule without a constant does not look at the numbers |
-| `internal/native/riscv64/rules.go#4` | `0 to 1` | A rule without a constant does not look at the numbers |
-| `internal/native/riscv64/rules.go#7` | `0 to 1` | The number is the size of an element, and these rules have none |
-| `internal/native/riscv64/rules.go#10` | `0 to 1` | The value stands beside a false, and no caller reads it then |
-| `internal/native/riscv64/rules.go#16` | `0 to 1` | The number is the size of an element, and these rules have none |
-| `internal/native/riscv64/rules.go#20` | `0 to 1` | The number is the size of an element, and these rules have none |
 | `internal/native/walk/walk.go#17` | `< to <=` | With 64 bits both shifts are by 0 |
 | `internal/native/walk/walk.go#18` | `64 to 65` | With 64 bits both shifts are by 0 |
 | `internal/native/walk/walk.go#19` | `64 to 63` | An integer has 8, 16, 32 or 64 bits |
@@ -638,20 +548,20 @@ One reason was wrong until 2026-12-24: `internal/native/amd64/gen.go#294` (a pla
 | `internal/native/amd64/vex.go#125` | `0 to 1` | A symbol has no registers beside it, or in 32-bit code ones below 8, whose fourth bit is 0 |
 | `internal/native/native.go#6` | `0 to 1` | GOMAXPROCS(1) returns the same number; the compiler works on one processor from then on, and what it writes does not depend on that |
 | `internal/native/native.go#12` | `0 to 1` | The generator writes no function there, only its buffer is used |
-| `internal/native/native.go#140` | `returns zero values` | The values are the zero values already |
-| `internal/native/native.go#146` | `without the statement` | The sections in front are only for an image, whose .text and .rodata start on a page |
-| `internal/native/native.go#228` | `1 to 0` | Every type has an alignment of 1 or more |
-| `internal/native/native.go#269` | `the condition is false` | A start value that is nil has nothing to write |
-| `internal/native/native.go#271` | `without the statement` | A start value that is nil has nothing to write |
+| `internal/native/native.go#141` | `returns zero values` | The values are the zero values already |
+| `internal/native/native.go#147` | `without the statement` | The sections in front are only for an image, whose .text and .rodata start on a page |
+| `internal/native/native.go#229` | `1 to 0` | Every type has an alignment of 1 or more |
+| `internal/native/native.go#270` | `the condition is false` | A start value that is nil has nothing to write |
+| `internal/native/native.go#272` | `without the statement` | A start value that is nil has nothing to write |
 | `internal/native/object.go#7` | `the condition is false` | Without an entry the code that asks the processor is always the same, and it has no mistake |
 | `internal/native/object.go#9` | `returns zero values` | Without an entry the code that asks the processor is always the same, and it has no mistake |
-| `internal/native/object.go#101` | `the condition is true` | A symbol of no section has the number -1 in both, no offset and no size |
+| `internal/native/object.go#103` | `the condition is true` | A symbol of no section has the number -1 in both, no offset and no size |
 | `internal/native/unit.go#1` | `64 to 65` | How the functions are divided into units changes no byte of the program |
 | `internal/native/unit.go#2` | `64 to 63` | How the functions are divided into units changes no byte of the program |
-| `internal/native/unit.go#53` | `the condition is true` | The notes are only read with debug information |
-| `internal/native/unit.go#83` | `== to !=` | How the functions are divided into units changes no byte of the program |
-| `internal/native/unit.go#89` | `without the statement` | A generator that no unit waits for does nothing |
-| `internal/native/unit.go#105` | `+ to -` | The size is only the room that the code starts with: it grows when it needs more |
+| `internal/native/unit.go#39` | `the condition is true` | The notes are only read with debug information |
+| `internal/native/unit.go#69` | `== to !=` | How the functions are divided into units changes no byte of the program |
+| `internal/native/unit.go#75` | `without the statement` | A generator that no unit waits for does nothing |
+| `internal/native/unit.go#91` | `+ to -` | The size is only the room that the code starts with: it grows when it needs more |
 | `internal/obj/coff.go#160` | `the condition is true` | A copy of the bytes is written in place of the bytes |
 | `internal/obj/coff.go#163` | `> to >=` | A copy of the bytes is written in place of the bytes |
 | `internal/obj/elf.go#54` | `the condition is true` | The places in a file only grow, so there are 0 or more bytes to add, and 0 bytes change nothing |

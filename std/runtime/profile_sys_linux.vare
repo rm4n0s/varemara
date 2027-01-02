@@ -4,7 +4,7 @@ import "unsafe"
 
 // The CPU profile (profile_hosted.vare) for the layer of Linux's system calls
 // (os_sys_linux.vare): the interval timer. The reads of memory that cannot fault are
-// in profile_vm_sys_linux.vare, and in the file for RISC-V.
+// in profile_vm_sys_linux.vare.
 
 // osProfTimer starts the timer of the profile: SIGPROF every 1/hz seconds of
 // processor time. It returns the error number of the system, 0 when it worked.

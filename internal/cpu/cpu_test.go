@@ -53,8 +53,8 @@ func TestSets(t *testing.T) {
 	if got, want := all.On("arm64"), AES|NEON|PMULL|SHA2; got != want {
 		t.Errorf("On(arm64) = %v, want %v", got, want)
 	}
-	if got := all.On("riscv64"); got != 0 {
-		t.Errorf("On(riscv64) = %v", got)
+	if got := all.On("wasm32"); got != 0 {
+		t.Errorf("On(wasm32) = %v", got)
 	}
 	if !AVX2.All().Has(AVX|SSSE3) || AVX.Has(AVX|AVX2) {
 		t.Error("Has does not ask for every feature")

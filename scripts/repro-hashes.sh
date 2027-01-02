@@ -4,8 +4,8 @@
 #
 #   scripts/repro-hashes.sh [-o FILE | -check FILE] [target...]
 #
-# It builds the thirty programs of cmd/mutants/programs.txt natively for linux/amd64,
-# linux/arm64 and linux/riscv64, or for the targets that are named, and writes a line for
+# It builds the thirty programs of cmd/mutants/programs.txt natively for linux/amd64
+# and linux/arm64, or for the targets that are named, and writes a line for
 # each to testdata/repro/linux.sha256, or to FILE:
 #
 #   # commit 3f2c9a1e5b0c…
@@ -40,7 +40,7 @@ while [ $# -gt 0 ]; do
 		case $2 in /*) ;; *) if [ "$1" = -o ]; then out=$PWD/$2; else check=$PWD/$2; fi ;; esac
 		shift 2
 		;;
-	linux/amd64 | linux/arm64 | linux/riscv64)
+	linux/amd64 | linux/arm64)
 		targets+=("$1")
 		shift
 		;;
@@ -48,7 +48,7 @@ while [ $# -gt 0 ]; do
 	esac
 done
 [ -z "$check" ] || [ -r "$check" ] || usage
-[ ${#targets[@]} -gt 0 ] || targets=(linux/amd64 linux/arm64 linux/riscv64)
+[ ${#targets[@]} -gt 0 ] || targets=(linux/amd64 linux/arm64)
 cd "$(dirname "$0")/.."
 [ -n "$out$check" ] || out=$PWD/testdata/repro/linux.sha256
 

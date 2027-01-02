@@ -23,7 +23,7 @@ func emulated() bool { return os.Getenv("VAREMARA_EMULATOR") != "" }
 // through the Android C library, so a valid profile must start there.
 func startProfile(t *testing.T) bool {
 	want := 0
-	if emulated() && os.Getenv("VAREMARA_EMULATOR") != "android-translator" && !profileReadsFramesInEmulator {
+	if emulated() && os.Getenv("VAREMARA_EMULATOR") != "android-translator" {
 		want = runtime.ProfileNoSyscall
 	}
 	e := runtime.ProfileStart(1, unsafe.FuncAddr(handler), 4096)

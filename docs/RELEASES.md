@@ -2,6 +2,14 @@
 
 After quick checks and focused regressions, new product milestones receive a `vX.Y.Z-alpha.YYYYMMDDHHMMSS` tag. The timestamp is in UTC. Alphas are experimental and await full validation. Plain version tags issued under [rule 14](IMPLEMENTATION.md#rules) require full validation on the tagged commit. Earlier tags retain their original status.
 
+## 0.30.0-alpha.20270102102225
+
+**Experimental. Full qualification is pending for the stable candidate.**
+
+Retire the Linux RISC-V target from both backends and remove its qualification tasks. Retire the one-time Windows validation batch while keeping regular Windows checks. Linux amd64 and arm64 remain supported. Old _riscv64 source files stay excluded from builds. Releases now include five host archives and their checksums.
+
+Built with Go 1.27.3. Development checks ran on Linux amd64. Other hosts have not been tested for this revision.
+
 ## 0.30.0-alpha.20270102095341
 
 **Experimental. Full qualification is pending for the stable candidate.**

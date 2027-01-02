@@ -113,7 +113,7 @@ func (t Target) known(word string) (holds, known bool) {
 		return slices.Contains(t.systems(), word), true
 	case "unix":
 		return slices.Contains(t.systems(), "linux") || slices.Contains(t.systems(), "darwin"), true
-	case "amd64", "arm64", "riscv64", "wasm32":
+	case "amd64", "arm64", "wasm32":
 		return t.Processor == word, true
 	case LayerLibc, LayerSys, LayerFreestanding:
 		return t.Layer == word, true

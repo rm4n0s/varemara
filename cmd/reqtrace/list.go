@@ -31,7 +31,9 @@ func readList(text string) ([]Rule, error) {
 		if len(f) != 5 || !idRe.MatchString(f[0]) {
 			return nil, errors.New(tagBadListLine, "a line of the list is not identifier, section, need, state and text", "line", i+1)
 		}
-		if f[2] != needBoth && !slices.Contains(backends, f[2]) {
+		// Historical rules keep the backend they originally described.
+		retired := f[2] == "native-riscv64" && strings.HasPrefix(f[3], statePrefixWithdrawn)
+		if !retired && f[2] != needBoth && !slices.Contains(backends, f[2]) {
 			return nil, errors.New(tagBadListLine, "a line of the list has an unknown need", "line", i+1, "need", f[2])
 		}
 		if f[3] != stateInForce && !strings.HasPrefix(f[3], statePrefixWithdrawn) {

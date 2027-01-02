@@ -3,7 +3,7 @@
 // truth value), whose first six integers and eight floats go to registers
 // and the rest to the stack, and one of twenty results, all of which are
 // written through pointers. The function is generated: it adds what it is given.
-// covers: VR-1488 VR-2221 VR-3353 VR-3415
+// covers: VR-1488 VR-2221 VR-3353
 package main
 
 import (

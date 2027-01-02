@@ -17,7 +17,7 @@ import (
 // reflect has in it (SPEC §16.4, §24.6): the call of a function by its
 // address, for the native backend. It has no system call in it, so it is the
 // same for every layer of the runtime. Outside Windows and Apple arm64 it is
-// call_amd64.s, call_arm64.s, call_riscv64.s. A build through C writes the call in C
+// call_amd64.s, call_arm64.s. A build through C writes the call in C
 // (internal/cgen).
 const callFile = "call_"
 

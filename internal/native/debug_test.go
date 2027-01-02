@@ -40,9 +40,9 @@ func middle(n int) int {
 func empty() {}
 `
 
-// eachProcessor runs the test for x86-64, for arm64 and for RISC-V, which the options say.
+// eachProcessor runs the test for x86-64 and for arm64, which the options say.
 func eachProcessor(t *testing.T, test func(t *testing.T, on Options)) {
-	for name, on := range map[string]Options{"amd64": {}, "arm64": {ARM64: true}, "riscv64": {RISCV64: true}} {
+	for name, on := range map[string]Options{"amd64": {}, "arm64": {ARM64: true}} {
 		t.Run(name, func(t *testing.T) { test(t, on) })
 	}
 }
@@ -166,7 +166,6 @@ func slicesContains(list []string, s string) bool {
 	return false
 }
 
-// covers native-riscv64: VR-3420
 func TestDebugFrames(t *testing.T) { eachProcessor(t, debugFrames) }
 
 func debugFrames(t *testing.T, on Options) {
@@ -186,8 +185,7 @@ func debugFrames(t *testing.T, on Options) {
 		dwarf.RuleEntry, dwarf.RuleFramed, // the first return
 		dwarf.RuleEntry, dwarf.RuleFramed, // the second one
 	}
-	switch {
-	case on.ARM64:
+	if on.ARM64 {
 		want = []dwarf.FrameRule{
 			dwarf.RuleEntry, dwarf.RuleMoved, dwarf.RulePushed, dwarf.RuleFramed,
 			dwarf.RuleMoved, dwarf.RuleEntry, dwarf.RuleFramed,
@@ -196,26 +194,17 @@ func debugFrames(t *testing.T, on Options) {
 		if middle.Size%16 != 0 || middle.Above <= 16 || middle.Above > middle.Size {
 			t.Errorf("the frame has %d bytes, %d of them above x29", middle.Size, middle.Above)
 		}
-	case on.RISCV64:
-		want = []dwarf.FrameRule{
-			dwarf.RuleEntry, dwarf.RuleMoved, dwarf.RulePushed, dwarf.RuleFramed,
-			dwarf.RuleSaved, dwarf.RuleEntry, dwarf.RuleFramed,
-			dwarf.RuleSaved, dwarf.RuleEntry, dwarf.RuleFramed,
-		}
-		if middle.Size != 16 || middle.Above != 0 {
-			t.Errorf("the registers are stored in %d bytes, and the frame lies %d above s0", middle.Size, middle.Above)
-		}
 	}
 	if !reflect.DeepEqual(rules, want) {
 		t.Errorf("the rules are %v, want %v", rules, want)
 	}
 }
 
-// TestDebugLargeFrame: a function for arm64 or RISC-V whose frame does not fit into the
+// TestDebugLargeFrame: a function for arm64 whose frame does not fit into the
 // short start has the longer one, and only that one is in the notes.
 func TestDebugLargeFrame(t *testing.T) {
 	eachProcessor(t, func(t *testing.T, on Options) {
-		if on.ARM64 || on.RISCV64 {
+		if on.ARM64 {
 			debugLargeFrame(t, on)
 		}
 	})
@@ -289,7 +278,6 @@ func (r *debugResult) lineAt(f dwarf.Func, off uint64) string {
 // declaration to the first one behind its block, each with its place in the frame and its type.
 // covers: VR-2354 VR-2356
 // covers native-arm64: VR-2354 VR-2356
-// covers native-riscv64: VR-2354 VR-2356
 func TestDebugVars(t *testing.T) { eachProcessor(t, debugVars) }
 
 func debugVars(t *testing.T, on Options) {
@@ -338,7 +326,7 @@ func debugVars(t *testing.T, on Options) {
 			t.Errorf("%s and %s are both at %d", v.Name, other, v.Off)
 		}
 		seen[v.Off] = v.Name
-		if on.ARM64 && (v.Off < 16 || v.Off >= middle.Above) || !on.ARM64 && (v.Off >= 0 || v.Off < -64) || on.RISCV64 && v.Off >= -16 {
+		if on.ARM64 && (v.Off < 16 || v.Off >= middle.Above) || !on.ARM64 && (v.Off >= 0 || v.Off < -64) {
 			t.Errorf("%s is at %d from the register of the frame", v.Name, v.Off)
 		}
 	}
@@ -350,7 +338,6 @@ func debugVars(t *testing.T, on Options) {
 // TestDebugColdLines says that the checks that stand behind a function have rows that are marked, and that no statement row is behind one.
 // covers: VR-2353 VR-2365
 // covers native-arm64: VR-2353 VR-2365
-// covers native-riscv64: VR-2353 VR-2365
 func TestDebugColdLines(t *testing.T) { eachProcessor(t, debugColdLines) }
 
 func debugColdLines(t *testing.T, on Options) {

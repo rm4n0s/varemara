@@ -42,7 +42,7 @@ while [ $# -gt 0 ]; do
 	-script) script=$2 ;;
 	-keep) keep=$2 ;;
 	-target)
-		case $2 in linux/amd64 | linux/arm64 | linux/riscv64) target=$2 ;; *) usage ;; esac
+		case $2 in linux/amd64 | linux/arm64) target=$2 ;; *) usage ;; esac
 		;;
 	*) usage ;;
 	esac
@@ -84,7 +84,10 @@ fi
 # What the script does not write must not be taken for what it wrote.
 rm -f "$work/tree/$hashes"
 echo "commit $commit, $(go env GOHOSTOS)/$(go env GOHOSTARCH), $(go version)"
-if ! limited -k 10 "${VAREMARA_REPRO_TIMEOUT:-1800}" sh -c 'cd "$1" && shift && exec bash scripts/repro-hashes.sh "$@"' sh "$work/tree" ${target:+"$target"} >"$work/log" 2>&1; then
+# An older checkout may include retired processors by default.
+targets=(linux/amd64 linux/arm64)
+if [ -n "$target" ]; then targets=("$target"); fi
+if ! limited -k 10 "${VAREMARA_REPRO_TIMEOUT:-1800}" sh -c 'cd "$1" && shift && exec bash scripts/repro-hashes.sh "$@"' sh "$work/tree" "${targets[@]}" >"$work/log" 2>&1; then
 	tail -n 20 "$work/log" >&2
 	fail "scripts/repro-hashes.sh failed on this machine"
 fi

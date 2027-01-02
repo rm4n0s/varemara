@@ -109,7 +109,7 @@ func sysNames(t *testing.T, files map[string]string) (numbers map[string][]strin
 
 // TestSysNames reads every file of the library, and demands that the numbers and
 // the types of a system are declared in its files of the runtime alone.
-// covers: VR-3301 VR-3333
+// covers: VR-3301
 func TestSysNames(t *testing.T) {
 	files := map[string]string{}
 	root := filepath.Join("..", "..")
@@ -148,7 +148,7 @@ func TestSysNames(t *testing.T) {
 	for file, names := range numbers {
 		for other, others := range numbers {
 			of, isAMD64 := strings.CutSuffix(file, "_amd64.vare")
-			if !isAMD64 || other != of+"_arm64.vare" && other != of+"_riscv64.vare" {
+			if !isAMD64 || other != of+"_arm64.vare" {
 				continue
 			}
 			pairs++
@@ -159,8 +159,8 @@ func TestSysNames(t *testing.T) {
 			}
 		}
 	}
-	if pairs != 8 {
-		t.Errorf("%d files of numbers were compared with those for x86-64, want consts, types and sysnum for Linux on two processors and types for Android and Darwin on arm64", pairs)
+	if pairs != 5 {
+		t.Errorf("%d files of numbers were compared with those for x86-64, want consts, types and sysnum for Linux and types for Android and Darwin on arm64", pairs)
 	}
 }
 

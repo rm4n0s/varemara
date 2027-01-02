@@ -31,9 +31,9 @@
 # verdict on whether the row is noisy. -runs is the number of builds of the
 # native ways (5 by default) and -c-runs of the ways through C (3, because one
 # build of 50,000 functions with -O2 takes minutes). -ways is a list, with
-# commas, of the ways to measure among native, arm64, riscv64, o0 and o2 (native, o0 and o2 by
+# commas, of the ways to measure among native, arm64, o0 and o2 (native, o0 and o2 by
 # default: the native build, gcc -O0 and gcc -O2; the stages are of the native one).
-# arm64 and riscv64 are the native builds for linux/arm64 and linux/riscv64, whose programs
+# arm64 is the native build for linux/arm64, whose programs
 # run in the emulator to see that they print the same.
 # -warmup is the seconds of
 # building before the first measurement (10): a processor that saves power is
@@ -53,7 +53,7 @@ cd "$(dirname "$0")/.."
 
 debug=0 targets=0 target="" runs="" crun=3 warmup=10 ways=native,o0,o2
 usage() {
-    echo "usage: scripts/bench-compile.sh [-targets | -target t | -debug] [-runs n] [-c-runs n] [-ways native,arm64,riscv64,o0,o2] [-warmup seconds] [functions...]" >&2
+    echo "usage: scripts/bench-compile.sh [-targets | -target t | -debug] [-runs n] [-c-runs n] [-ways native,arm64,o0,o2] [-warmup seconds] [functions...]" >&2
     exit 2
 }
 while [ $# -gt 0 ]; do
@@ -65,7 +65,7 @@ while [ $# -gt 0 ]; do
         target=$2
         shift 2 ;;
     -ways)
-        [ $# -ge 2 ] && [[ $2 =~ ^(native|arm64|riscv64|o0|o2)(,(native|arm64|riscv64|o0|o2))*$ ]] || usage
+        [ $# -ge 2 ] && [[ $2 =~ ^(native|arm64|o0|o2)(,(native|arm64|o0|o2))*$ ]] || usage
         ways=$2
         shift 2 ;;
     -runs | -c-runs | -warmup)
@@ -183,18 +183,17 @@ compile_tables() {
     done <"$work/stages${sizes[0]}"
 }
 
-# ---- the table of steps 36.8 and 47.5: the processors
+# ---- the table of step 36.8: the processors
 
 # emulator_for <processor>: the command that runs a program for it; nothing for this machine.
 emulator_for() {
     case $1 in
     arm64) echo qemu-aarch64-static ;;
-    riscv64) echo qemu-riscv64-static ;;
     esac
 }
 
 target_tables() {
-    local processors=(amd64 arm64 riscv64) p i size middle least most
+    local processors=(amd64 arm64) p i size middle least most
     for p in "${processors[@]}"; do
         [ -z "$(emulator_for "$p")" ] || command -v "$(emulator_for "$p")" >/dev/null || { echo "bench-compile.sh: -targets needs $(emulator_for "$p")" >&2; exit 1; }
     done
@@ -287,7 +286,6 @@ verdict() {
 start() {
     case $(readelf -h "$1") in
     *AArch64*) qemu-aarch64-static "$1" ;;
-    *RISC-V*) qemu-riscv64-static "$1" ;;
     *) "$1" ;;
     esac
 }
@@ -377,7 +375,6 @@ cost_tables() {
         : >"$work/sums$size"
         way native && cost_row "$size" "native, cold cache" "$runs" -backend native
         way arm64 && cost_row "$size" "native for arm64, cold cache" "$runs" -backend native -target linux/arm64
-        way riscv64 && cost_row "$size" "native for RISC-V, cold cache" "$runs" -backend native -target linux/riscv64
         way o0 && cost_row "$size" "C, \`$cc -O0\`" "$crun" -backend c -cc $cc
         way o2 && cost_row "$size" "C, \`$cc -O2\`" "$crun" -backend c -cc $cc -release
         if [ "$(sort -u "$work/sums$size" | count_lines)" != 1 ]; then

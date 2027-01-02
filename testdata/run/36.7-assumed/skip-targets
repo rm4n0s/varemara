@@ -1,2 +1,1 @@
 amd64: cpu.Has says no for pmull and sha2, which its flag names (24.5-other-assumed)
-riscv64: cpu.Has says no for pmull and sha2, which its flag names: no feature of -cpu is one of RISC-V

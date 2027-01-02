@@ -107,7 +107,7 @@ func verifyPrograms(t *testing.T, compiler, target string) {
 	builds := map[string]build{}
 	var others []testutil.Variant
 	if target == "" {
-		for _, target := range []string{arm64Target, riscv64Target} {
+		for _, target := range []string{arm64Target} {
 			if list := testutil.NativeCrossVariants(t, target); len(list) > 0 {
 				others = append(others, list[0])
 			}
@@ -319,10 +319,6 @@ func TestDebugGDB(t *testing.T) {
 // starting it. The golden files are want-arm64.txt.
 // covers native-arm64: VR-2354 VR-2357 VR-2360 VR-3351
 func TestDebugGDBARM64(t *testing.T) { debugInEmulator(t, arm64Target, "want-arm64.txt") }
-
-// TestDebugGDBRISCV64 is TestDebugGDBARM64 for RISC-V, with want-riscv64.txt.
-// covers native-riscv64: VR-2355 VR-2357 VR-2360 VR-2368 VR-3420
-func TestDebugGDBRISCV64(t *testing.T) { debugInEmulator(t, riscv64Target, "want-riscv64.txt") }
 
 func debugInEmulator(t *testing.T, target, golden string) {
 	t.Helper()

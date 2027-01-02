@@ -40,23 +40,13 @@ var iosOnly = flag.Bool("ios-only", false, "build iOS executables and run the si
 // builds every program for it too, and TestVaremaraTests no package.
 var intelOnly = flag.Bool("intel-only", false, "on a Mac with Apple's processor: build the test programs, and every package with tests, for an Intel Mac only (clang-amd64)")
 
-// riscv64Only is arm64Only for Linux on RISC-V (native-riscv64).
-var riscv64Only = flag.Bool("riscv64-only", false, "build the test programs, and every package with tests, natively for Linux on RISC-V only (native-riscv64)")
-
-// The targets of native-arm64 and native-riscv64.
-const (
-	arm64Target   = "linux/arm64"
-	riscv64Target = "linux/riscv64"
-)
+const arm64Target = "linux/arm64"
 
 // crossOnly reports whether the tests build natively for another processor alone,
 // and returns the targets that NativeCrossVariants gets then.
 func crossOnly() (targets []string, only bool) {
 	if *arm64Only {
 		targets = append(targets, arm64Target)
-	}
-	if *riscv64Only {
-		targets = append(targets, riscv64Target)
 	}
 	return targets, len(targets) > 0
 }
@@ -67,7 +57,7 @@ var wasmOnly = flag.Bool("wasm-only", false, "build the test programs, and every
 
 // everyVariant says that none of the flags above asks for a part of the variants.
 func everyVariant() bool {
-	return !*strictOnly && !*checkedOnly && !*arm64Only && !*riscv64Only && !*wasmOnly && !*iosOnly && !*intelOnly && !*androidOnly
+	return !*strictOnly && !*checkedOnly && !*arm64Only && !*wasmOnly && !*iosOnly && !*intelOnly && !*androidOnly
 }
 
 // runDir holds the test programs that run, and examplesDir the examples
@@ -82,7 +72,7 @@ const (
 // the optimizer, with -strict-c (gcc-strict, clang-strict and
 // gcc-strict-sanitize), and with -checked (native-checked, gcc-checked and
 // clang-checked). Where the emulator is installed, every program is
-// built natively for Linux on arm64 and on RISC-V too. Where a sysroot or a cross compiler for Linux on arm64 is named,
+// built natively for Linux on arm64 too. Where a sysroot or a cross compiler for Linux on arm64 is named,
 // every program is built for it too, and run by the emulator. Where clang, wasm-ld and
 // something that runs a module are installed, every program is built for WebAssembly
 // too, plain, with -strict-c and with -checked (wasm, wasm-strict and wasm-checked).
@@ -90,7 +80,6 @@ const (
 // (clang-amd64), and run by Apple's translator.
 // covers: VR-1379
 // covers native-arm64: VR-3335 VR-3341 VR-3343
-// covers native-riscv64: VR-3411 VR-3414
 // covers c: VR-2090 VR-3144
 func TestRun(t *testing.T) {
 	// The directory of each program, under its name in the test.

@@ -77,7 +77,7 @@ func TestFiles(t *testing.T) {
 var buildLineFiles = map[string]string{
 	"linux":      "//vare:build linux && !android\n\npackage p\n",
 	"unix":       "// p\n\n//vare:build unix\npackage p\n",
-	"arm":        "//vare:build (arm64 || riscv64) && wordsize64\n\npackage p\n",
+	"arm":        "//vare:build arm64 && wordsize64\n\npackage p\n",
 	"tagged":     "//vare:build fast || (a.b && !slow)\n\npackage p\n",
 	"hosted_sys": "//vare:build hosted && !test\n\npackage p\n",
 	"free":       "/* a\n b */ //vare:build freestanding\n\npackage p\n",

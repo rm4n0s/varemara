@@ -201,11 +201,6 @@ func Build(opts Options) (*Result, error) {
 			return res, err
 		}
 	}
-	if isNative && opts.riscv64() {
-		if err := opts.checkRISCV64(); err != nil {
-			return res, err
-		}
-	}
 	isWindows := target.System == systemWindows
 	macNative := isNative && target.String() == macTarget
 	if isNative && isWindows {
@@ -243,7 +238,7 @@ func Build(opts Options) (*Result, error) {
 	freestanding := opts.Target == TargetFreestanding
 	_, cross := crossBuilds[target.String()]
 	if host := hostTarget(); !target.ofHost() && !freestanding && !target.isWasm() && !cross && !target.ios() && !isWindows && !macNative && target.System != systemAndroid {
-		return res, errors.New(TagNotImplemented, "this version builds programs for the machine of the compiler, "+nativeTarget+", "+crossTarget+", "+riscvTarget+", android/arm64, android/amd64, "+macTarget+", "+windowsTarget+", "+TargetWasi+", "+TargetPage+" and "+TargetFreestanding+" alone", "target", opts.Target, "host", host)
+		return res, errors.New(TagNotImplemented, "this version builds programs for the machine of the compiler, "+nativeTarget+", "+crossTarget+", android/arm64, android/amd64, "+macTarget+", "+windowsTarget+", "+TargetWasi+", "+TargetPage+" and "+TargetFreestanding+" alone", "target", opts.Target, "host", host)
 	}
 	if isWindows && (opts.Sanitize || opts.Threads) {
 		return res, errors.New(TagNotImplemented, "a program for "+windowsTarget+" is built without the sanitizers: the gcc of MinGW-w64 has none", "target", opts.Target)
@@ -368,7 +363,7 @@ func Build(opts Options) (*Result, error) {
 	// What the C compilers do with a sum of two vectors of signed numbers
 	// depends on -fwrapv, which strict C is built without: there an operation
 	// on a vector is a loop too (SPEC §22.11).
-	lowerOpts.NoSIMD, lowerOpts.CPU, lowerOpts.Arch = opts.NoSIMD || opts.StrictC || isNative && opts.riscv64(), opts.CPU.All(), target.Processor
+	lowerOpts.NoSIMD, lowerOpts.CPU, lowerOpts.Arch = opts.NoSIMD || opts.StrictC, opts.CPU.All(), target.Processor
 	lowerOpts.TypedSlices, lowerOpts.ShortNames = opts.StrictC, opts.StrictC
 	if opts.project != nil || opts.units != nil {
 		lowerOpts.GlobalPositions = map[*lower.Global]source.Pos{}
@@ -537,7 +532,7 @@ func Build(opts Options) (*Result, error) {
 	var unit *obj.Unit // the program, natively
 	if isNative {
 		opts.Timings.start(StageGenerate)
-		if unit, err = native.CompileUnitWith(prog, native.Options{ARM64: opts.arm64(), RISCV64: opts.riscv64(), Windows: isWindows, Darwin: hasFrameworks(target), CPU: opts.CPU, Checked: opts.Checked, Rules: opts.Rules, Facts: ask.native(), Debug: debugOf(opts, pkgs, res.Set)}); err != nil {
+		if unit, err = native.CompileUnitWith(prog, native.Options{ARM64: opts.arm64(), Windows: isWindows, Darwin: hasFrameworks(target), CPU: opts.CPU, Checked: opts.Checked, Rules: opts.Rules, Facts: ask.native(), Debug: debugOf(opts, pkgs, res.Set)}); err != nil {
 			return res, err
 		}
 		if ask.nativeDone(res) {

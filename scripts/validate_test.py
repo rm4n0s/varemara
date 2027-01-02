@@ -45,7 +45,8 @@ class Validation(unittest.TestCase):
 
     def test_importers(self):
         self.assertEqual(v.reverse({"a": {"b"}, "b": {"c"}, "d": set()}, {"c"}), {"a", "b", "c"})
-        self.assertEqual(v.targets(["internal/native/riscv64/add.go"]), {"riscv64"})
+        self.assertEqual(set(v.CROSS), {"arm64", "windows", "wasm"})
+        self.assertEqual(v.targets(["internal/native/arm64/add.go"]), {"arm64"})
         self.assertEqual(v.targets(["internal/lower/add.go"]), set(v.CROSS))
 
     def test_module_root(self):
@@ -57,7 +58,7 @@ class Validation(unittest.TestCase):
         self.assertEqual(v.reverse(deps, {"."}), {".", "internal/build"})
         with patch.object(v, "graph", return_value=deps), patch.object(v, "inventory", return_value={}), \
                 patch.object(v, "query", return_value=""):
-            jobs = v.plan("release", None, {"licenses.go": 1}, set(), {"target": "linux\namd64"}, "rev")
+            jobs = v.plan("release", {"licenses.go": 1}, set(), {"target": "linux\namd64"}, "rev")
         commands = {job.name: job.cmd for job in jobs}
         self.assertEqual(commands["go/."][-1], ".")
         self.assertEqual(commands["go/internal/build"][-1], "./internal/build")
@@ -68,7 +69,7 @@ class Validation(unittest.TestCase):
         for host, native in [("arm64", ("native",)), ("amd64", ())]:
             with self.subTest(host=host), patch.object(v, "graph", return_value={}), \
                     patch.object(v, "inventory", return_value=groups), patch.object(v, "query", return_value=""):
-                jobs = v.plan("quick", None, files, set(files), {"target": "darwin\n" + host}, "rev")
+                jobs = v.plan("quick", files, set(files), {"target": "darwin\n" + host}, "rev")
                 selected = {j.name: j.variants for j in jobs if j.group}
                 self.assertEqual(selected, {"program/3.4-hello": native + ("clang", "clang-sanitize"),
                                             "package/std/time": native + ("wasm", "clang")})
@@ -82,7 +83,7 @@ class Validation(unittest.TestCase):
                               ("linux\narm64", []), ("linux\namd64", [])]:
             with self.subTest(target=target), patch.object(v, "graph", return_value={}), \
                     patch.object(v, "inventory", return_value=groups):
-                jobs = v.plan("milestone", None, files, set(files), {"target": target + "\nother"}, "rev")
+                jobs = v.plan("milestone", files, set(files), {"target": target + "\nother"}, "rev")
                 self.assertEqual([j.cmd for j in jobs if j.name == "coverage/std/time"], [base + extra])
 
     def test_batch_selection(self):
@@ -102,7 +103,7 @@ class Validation(unittest.TestCase):
 
         def keys(mode="milestone", tool="gcc", rev="r1"):
             with patch.object(v, "graph", return_value={}), patch.object(v, "inventory", return_value=groups), patch.object(v, "query", return_value=""):
-                return {j.name: j.key for j in v.plan(mode, None, files, set(files), {"target": tool}, rev)}
+                return {j.name: j.key for j in v.plan(mode, files, set(files), {"target": tool}, rev)}
         before = keys()
         files["std/time/time_test.vare"] = 2
         after = keys()
@@ -117,7 +118,7 @@ class Validation(unittest.TestCase):
         files = {"check/every_test.go": 1}
         with patch.object(v, "graph", return_value={"check": set()}), patch.object(v, "inventory", return_value={}):
             for mode in ("quick", "release"):
-                jobs = v.plan(mode, None, files, set(files), {}, "r1")
+                jobs = v.plan(mode, files, set(files), {}, "r1")
                 cmd = next(j.cmd for j in jobs if j.name == "go/check")
                 self.assertEqual("-run" in cmd, mode == "quick")
                 if mode == "quick":
@@ -126,7 +127,7 @@ class Validation(unittest.TestCase):
     def test_quick_requirement_checks(self):
         files = {"docs/SPEC.md": 1, "testdata/run/a/main.vare": 1}
         with patch.object(v, "graph", return_value={"cmd/reqtrace": set()}), patch.object(v, "inventory", return_value={}):
-            jobs = v.plan("quick", None, files, set(files), {}, "r1")
+            jobs = v.plan("quick", files, set(files), {}, "r1")
         cmd = next(j.cmd for j in jobs if j.name == "go/cmd/reqtrace")
         for test in ("TestTheList", "TestProgramsNameTheirRules", "TestTraceDeclarations"):
             self.assertRegex(test, cmd[cmd.index("-run") + 1])
@@ -138,7 +139,7 @@ class Validation(unittest.TestCase):
 
         def checks(changed):
             with patch.object(v, "graph", return_value={}), patch.object(v, "inventory", return_value={}):
-                return [j.cmd for j in v.plan("quick", None, files, changed, {}, "r1")
+                return [j.cmd for j in v.plan("quick", files, changed, {}, "r1")
                         if j.name == "format-vare"]
 
         excluded = {"std/time/deleted.vare", "testdata/errors/bad.vare", "go.mod"}
@@ -168,12 +169,44 @@ class Validation(unittest.TestCase):
                                       ("linux", ("native", "gcc", "clang", "gcc-sanitize"), ("wasm", "native"))]:
             with self.subTest(host=host), patch.object(v, "graph", return_value={}), \
                     patch.object(v, "inventory", return_value=groups), patch.object(v.sys, "platform", host):
-                jobs = v.plan("quick", None, {}, {"std/a/a_test.vare"}, {"target": host + "\namd64"}, "rev")
+                jobs = v.plan("quick", {}, {"std/a/a_test.vare"}, {"target": host + "\namd64"}, "rev")
                 suites = v.selections([j for j in jobs if j.group], {}, {})
                 self.assertEqual(suites["TestRun"]["Variants"], compiler)
                 pkg = suites["TestVaremaraTests"]
                 for name, expected in [("std/time", timer), ("std/a", compiler)]:
                     self.assertEqual(pkg["Only"].get(name, pkg["Variants"]), expected)
+
+    def test_retired_batches(self):
+        for number in ("47", "48"):
+            with self.subTest(number=number), patch.object(v.sys, "argv", ["validate", "-quick", "-batch", number]), \
+                    patch.object(v.sys, "stderr") as stderr, self.assertRaises(SystemExit) as exc:
+                v.main()
+            self.assertEqual(exc.exception.code, 2)
+            self.assertIn("unrecognized arguments: -batch", str(stderr.write.call_args))
+        with patch.object(v, "graph", return_value={}), patch.object(v, "inventory", return_value={}), \
+                patch.object(v, "query", return_value=""):
+            jobs = v.plan("release", {}, set(), {}, "rev")
+        self.assertIn("e2e/TestWindowsPackages", {job.name for job in jobs})
+
+    def test_cannot_resume_retired_batch(self):
+        for mode in ("-failed", "-resume"):
+            last = {"config": {"batch": "48"}}
+            with self.subTest(mode=mode), patch.object(v.sys, "argv", ["validate", mode]), \
+                    patch.object(v, "git", return_value=""), patch.object(v, "read", return_value=last), \
+                    patch.object(v.sys, "stderr") as stderr, self.assertRaises(SystemExit) as exc:
+                v.main()
+            self.assertEqual(exc.exception.code, 2)
+            self.assertIn("historical validation plan has been retired", str(stderr.write.call_args))
+
+    def test_quick_arm64_program(self):
+        folder = self.root / "example"
+        folder.mkdir()
+        skip = folder / "skip-targets"
+        skip.write_text("amd64: requires arm64 instructions\n")
+        groups = {("program", "example"): str(folder)}
+        with patch.object(v, "graph", return_value={}), patch.object(v, "inventory", return_value=groups):
+            jobs = v.plan("quick", {}, {str(skip)}, {"target": "linux\namd64"}, "rev")
+        self.assertEqual(next(j.variants for j in jobs if j.name == "program/example"), ("native-arm64",))
 
     def test_worker_budget(self):
         for cpus, jobs, budget, expected in ((16, None, None, 8), (64, 16, None, 8),
@@ -196,7 +229,7 @@ class Validation(unittest.TestCase):
                     ("package", "examples/a", "b", "clang"),
                     ("program", "examples/a", "c", "native")]]
         opts = SimpleNamespace(exchange=None, collect=False, plan=False, mode="quick", fresh=False)
-        config = dict(mode="quick", jobs=4, batch=None)
+        config = dict(mode="quick", jobs=4)
         calls = []
 
         def stub(cmd, log, env, limit):
@@ -240,7 +273,7 @@ class Validation(unittest.TestCase):
     def test_interruption(self):
         jobs = [v.Job("package/std/a", ["fake"], "akey", group="package")]
         opts = SimpleNamespace(exchange=None, collect=False, plan=False, mode="quick", fresh=False)
-        config = dict(mode="quick", jobs=2, batch=None)
+        config = dict(mode="quick", jobs=2)
         calls = []
 
         def stub(cmd, log, env, limit):
@@ -264,7 +297,7 @@ class Validation(unittest.TestCase):
     def test_failed_first(self):
         jobs = [v.Job(i, ["fake", i], i) for i in ("a", "b", "c")]
         opts = SimpleNamespace(exchange=None, collect=False, plan=False, mode="quick", fresh=False)
-        config = dict(mode="quick", jobs=2, batch=None)
+        config = dict(mode="quick", jobs=2)
         calls = []
 
         def stub(cmd, log, env, limit):
@@ -280,7 +313,7 @@ class Validation(unittest.TestCase):
 
     def test_damaged_log(self):
         opts = SimpleNamespace(exchange=None, collect=False, plan=False, mode="quick", fresh=False)
-        config = dict(mode="quick", jobs=2, batch=None)
+        config = dict(mode="quick", jobs=2)
         job = v.Job("format", ["fake"], "x")
         def stub(cmd, log, env, limit):
             log.parent.mkdir(exist_ok=True)

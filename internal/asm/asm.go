@@ -16,7 +16,7 @@ import (
 type Object struct {
 	// Source is the input of an assembled file, retained for source export.
 	Source *source.File
-	// Processor is the one that the file is for: AMD64, ARM64 or RISCV64.
+	// Processor is the one that the file is for: AMD64 or ARM64.
 	Processor string
 	// Sections has the sections that hold something or have a label: .text,
 	// and then the others in the order in which the file names them.
@@ -170,9 +170,8 @@ type assembler struct {
 // The processors that the assembler knows, with the names that they have in a
 // target (SPEC §23.1).
 const (
-	AMD64   = "amd64"
-	ARM64   = "arm64"
-	RISCV64 = "riscv64"
+	AMD64 = "amd64"
+	ARM64 = "arm64"
 )
 
 // Assemble assembles the .s file for x86-64, which is in a source.Set, and returns
@@ -181,7 +180,7 @@ func Assemble(file *source.File, diags *source.Diagnostics) *Object {
 	return AssembleFor(AMD64, file, diags)
 }
 
-// AssembleFor is Assemble for the processor given, AMD64, ARM64 or RISCV64.
+// AssembleFor is Assemble for the processor given, AMD64 or ARM64.
 func AssembleFor(processor string, file *source.File, diags *source.Diagnostics) *Object {
 	return assembleWithin(processor, file, diags, maxSection)
 }
@@ -359,12 +358,8 @@ func (a *assembler) instruction(sec *section, s stmt) {
 		a.fail(s.off, "an instruction in %s: a .text is missing before it", sec.name)
 		return
 	}
-	switch a.processor {
-	case ARM64:
+	if a.processor == ARM64 {
 		a.instructionARM64(sec, s)
-		return
-	case RISCV64:
-		a.instructionRISCV64(sec, s)
 		return
 	}
 	buf := sec.buf.(*bufAMD64)

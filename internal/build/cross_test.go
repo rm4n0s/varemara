@@ -20,8 +20,7 @@ func lookIn(there ...string) func(string) (string, error) {
 	}
 }
 
-// TestCrossArgs has what each C compiler gets in every call of a build for linux/arm64,
-// and for RISC-V.
+// TestCrossArgs has what each C compiler gets in every call of a build for linux/arm64.
 // covers c: VR-3304
 func TestCrossArgs(t *testing.T) {
 	for _, tt := range []struct {
@@ -42,10 +41,6 @@ func TestCrossArgs(t *testing.T) {
 		if got := strings.Join(crossArgs("aarch64-linux-gnu", tt.cc, tt.sysroot, tt.asked, lookIn(tt.there...)), " "); got != tt.want {
 			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)
 		}
-	}
-	got := strings.Join(crossArgs("riscv64-linux-gnu", "clang", "/risc", "", lookIn("riscv64-linux-gnu-ld")), " ")
-	if want := "--target=riscv64-linux-gnu --sysroot=/risc"; got != want {
-		t.Errorf("clang with a linker for RISC-V: %q, want %q", got, want)
 	}
 }
 
@@ -104,23 +99,6 @@ func TestCompilerOfABuild(t *testing.T) {
 			t.Errorf("the compiler with -sysroot %q is %v, %v", tt.flag, cc, err)
 		}
 	}
-	// For RISC-V there is another variable, another name of the target, and another
-	// question to a compiler, which one for 32 bits answers with no.
-	t.Setenv(SysrootVariableRISCV64, "/risc")
-	risc := targetOf(riscvTarget, "")
-	if cc, err := (&Options{}).compiler(risc); err != nil || cc.Args[0] != "--target=riscv64-linux-gnu" || cc.Args[1] != "--sysroot=/risc" {
-		t.Errorf("the compiler for RISC-V is %v, %v", cc, err)
-	}
-	small := filepath.Join(dir, "clang-32")
-	if err := os.WriteFile(small, []byte("#!/bin/sh\nshift\nexec clang --target=riscv32-linux-gnu \"$@\"\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	_, err := (&Options{CC: small}).compiler(risc)
-	wantError(t, err, TagWrongCompiler, "Options.compiler->Compiler.writesFor.WrongCompiler")
-	t.Setenv(SysrootVariableRISCV64, "")
-	if _, err := (&Options{}).compiler(risc); err == nil || !strings.Contains(err.Error(), SysrootVariableRISCV64) {
-		t.Errorf("a build for RISC-V without a sysroot: %v", err)
-	}
 	// The variable is for that target alone, and a build for this machine does not ask it.
 	if dir := (&Options{}).sysroot(targetOf("android/arm64", "")); dir != "" {
 		t.Errorf("the sysroot for Android is %s", dir)
@@ -155,8 +133,6 @@ func TestFindRunner(t *testing.T) {
 			command: "/usr/bin/qemu-aarch64-static", env: "VAREMARA_EMULATOR=qemu-aarch64-static QEMU_LD_PREFIX=/arm"},
 		{name: "with the variable", target: crossTarget, variable: "/arm", there: []string{"qemu-aarch64-static"},
 			command: "/usr/bin/qemu-aarch64-static", env: "VAREMARA_EMULATOR=qemu-aarch64-static QEMU_LD_PREFIX=/arm"},
-		{name: "the emulator for RISC-V", target: riscvTarget, variable: "/arm", there: []string{"qemu-aarch64-static", "qemu-riscv64-static"},
-			command: "/usr/bin/qemu-riscv64-static", env: "VAREMARA_EMULATOR=qemu-riscv64-static"},
 		{name: "a command for another machine", target: crossTarget, exec: "ssh board", there: []string{"qemu-aarch64-static"}, command: "ssh board"},
 		{name: "no emulator", target: crossTarget, wantTag: TagNoRunner, wantMessage: "cannot run a program for linux/arm64 on this machine: give -exec"},
 		{name: "a system without one", target: TargetIOS, there: []string{"qemu-aarch64-static"}, wantTag: TagNoRunner, wantMessage: "cannot run a program for ios/arm64 on this machine: give -exec"},

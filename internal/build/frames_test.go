@@ -35,7 +35,7 @@ func nativeFacts(t *testing.T, dir, arch string, checked bool) (native.Facts, *o
 	for i, pkg := range pkgs {
 		list[i] = lower.Package{Path: pkg.Path, Result: pkg.Result, Assembled: pkg.Assembled()}
 	}
-	prog, err := lower.Lower(list, set, &diags, lower.Options{Links: true, NilChecks: true, NoSIMD: checked || arch == asm.RISCV64, CPU: cpu.Features(0).All(), Arch: arch})
+	prog, err := lower.Lower(list, set, &diags, lower.Options{Links: true, NilChecks: true, NoSIMD: checked, CPU: cpu.Features(0).All(), Arch: arch})
 	if err != nil || diags.Len() > 0 {
 		t.Fatalf("%v, %v", err, diags.List())
 	}
@@ -47,7 +47,7 @@ func nativeFacts(t *testing.T, dir, arch string, checked bool) (native.Facts, *o
 		defer through.close()
 	}
 	var facts native.Facts
-	unit, err := native.CompileUnitWith(prog, native.Options{Checked: checked, ARM64: arch == asm.ARM64, RISCV64: arch == asm.RISCV64, Facts: &facts})
+	unit, err := native.CompileUnitWith(prog, native.Options{Checked: checked, ARM64: arch == asm.ARM64, Facts: &facts})
 	if err != nil {
 		t.Fatal(err)
 	}

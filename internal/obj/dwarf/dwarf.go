@@ -24,12 +24,10 @@ type Program struct {
 	Funcs []Func
 	// Starts are the pieces of code, as offsets into the section .text, where a stack
 	// begins: they have no caller, and the table of frames says so. A debugger for arm64
-	// and RISC-V looks for one otherwise, since the register for its address is there in any case.
+	// looks for one otherwise, since the register for its address is there in any case.
 	Starts [][2]uint64
 	// ARM64 says that the program is for arm64, and not for x86-64.
 	ARM64 bool
-	// RISCV64 says that it is for RISC-V.
-	RISCV64 bool
 }
 
 // A Func is one function of the program.
@@ -52,9 +50,7 @@ type Func struct {
 	// Above is how far the address of the frame lies above the register of the
 	// frame, and Size how far above the stack pointer behind the prologue. They are
 	// numbers of arm64, where a function saves its registers at the lower end of its
-	// frame; on x86-64 the first is always 16, and nothing needs the second. On RISC-V
-	// the first is 0, and the second what the first instruction takes, which is all that
-	// is there when the registers are stored.
+	// frame; on x86-64 the first is always 16, and nothing needs the second.
 	Above, Size int64
 	// Vars are its parameters and the variables that the source declared in
 	// it, in the order of the source.
@@ -86,10 +82,6 @@ type Line struct {
 // On arm64 a function moves sp down by its whole frame, stores x29 and x30, which has
 // the address that it returns to, and lets x29 point to them; a large frame has what
 // sp was in the word behind the two.
-//
-// On RISC-V it moves sp down by 16 bytes, stores s0 and ra, which has the address that it
-// returns to, lets s0 point to where sp was, and then makes the rest of its room; a large
-// frame has what sp was in the word below the two.
 type FrameRule uint8
 
 // The rules.
@@ -97,25 +89,23 @@ const (
 	// RuleEntry holds from the first instruction of the function, and again
 	// when the frame is gone and only the return address stands on the stack:
 	// the address that the function returns to is at rsp, and rbp is the one
-	// of the caller. On arm64 x29, x30 and sp are what they were in the caller, and
-	// so are s0, ra and sp on RISC-V.
+	// of the caller. On arm64 x29, x30 and sp are what they were in the caller.
 	RuleEntry FrameRule = iota
 	// RulePushed is the rule behind the instruction that pushed rbp: the
 	// caller's rbp is at rsp, the return address behind it. On arm64 the two are
-	// stored, and x29 is still the caller's; so it is on RISC-V with s0.
+	// stored, and x29 is still the caller's.
 	RulePushed
 	// RuleFramed is the rule of the body of the function: rbp holds the address
 	// of the copy of the caller's rbp that stands below the return address.
 	RuleFramed
 	// RuleSaved holds between the instructions of the prologue of a wide frame
 	// in which rsp is already the new one: r11 holds what rsp was behind the
-	// push. On arm64 x17 holds what sp was in the caller, whose x29 and x30 are there;
-	// on RISC-V it is t3, also in the epilogue of every function.
+	// push. On arm64 x17 holds what sp was in the caller, whose x29 and x30 are there.
 	RuleSaved
 	// RuleWide is the rule of the body of a wide frame: the word below rbp has
 	// what rsp was behind the push.
 	RuleWide
-	// RuleMoved is one of arm64 and RISC-V: sp is moved, and the register of the frame
+	// RuleMoved is used on arm64: sp is moved, and the register of the frame
 	// and the one of the address to return to are still, or again, those of the caller.
 	RuleMoved
 )

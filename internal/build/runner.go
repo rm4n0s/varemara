@@ -40,7 +40,6 @@ func (r Runner) Opens(dirs ...string) Runner {
 // each target: the first one that the machine has.
 var emulators = map[string][]string{
 	crossTarget:   {"qemu-aarch64-static", "qemu-aarch64"},
-	riscvTarget:   {"qemu-riscv64-static", "qemu-riscv64"},
 	windowsTarget: {"wine", "wine64"},
 }
 

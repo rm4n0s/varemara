@@ -26,7 +26,7 @@ test "$status" = 0
 for test in TestReadinessParity TestRing TestScriptedWait TestEmbed TestConsumer; do
     timeout -k 2 60 "$VAREMARA" test -run "$test" -v std/io/async
 done
-for t in android/arm64 windows/amd64 wasip1/wasm32 linux/arm64 linux/riscv64 darwin/arm64 freestanding/amd64; do
+for t in android/arm64 windows/amd64 wasip1/wasm32 linux/arm64 darwin/arm64 freestanding/amd64; do
     if timeout -k 2 65 "$VAREMARA" build -target "$t" -o "$out/${t%/*}.exe" "$d" > "$out/build" 2>&1; then
         test "$t" != freestanding/amd64
         echo "$t compiled"

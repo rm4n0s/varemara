@@ -28,7 +28,7 @@ func TestWorkers(t *testing.T) {
 			i, strings.Repeat(" + x*3", i%17), (i*31+5)%n)
 	}
 	prog := lowered(t, src.String())
-	for name, opts := range map[string]Options{"amd64": {}, "arm64": {ARM64: true}, "riscv64": {RISCV64: true}} {
+	for name, opts := range map[string]Options{"amd64": {}, "arm64": {ARM64: true}} {
 		opts.Entry = "main_main"
 		want, err := compile(prog, Objects{}, opts, 1, nil)
 		if err != nil {

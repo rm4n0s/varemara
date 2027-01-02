@@ -21,19 +21,12 @@ import (
 // §23.5).
 
 // The targets of crossMachines.
-const (
-	arm64Target   = "linux/arm64"
-	riscv64Target = "linux/riscv64"
-)
+const arm64Target = "linux/arm64"
 
 // crossCompilerVar is the variable of the environment with the command of a C
 // compiler for arm64Target that knows its sysroot itself, for a machine without
-// the directory that build.SysrootVariable names, and crossCompilerVarRISCV64 the one
-// for riscv64Target.
-const (
-	crossCompilerVar        = "VAREMARA_CC_ARM64"
-	crossCompilerVarRISCV64 = "VAREMARA_CC_RISCV64"
-)
+// the directory that build.SysrootVariable names.
+const crossCompilerVar = "VAREMARA_CC_ARM64"
 
 // A crossMachine is another machine that the test programs are built for.
 type crossMachine struct {
@@ -48,7 +41,6 @@ type crossMachine struct {
 // crossMachines are the machines of CrossVariants.
 var crossMachines = []crossMachine{
 	{arm64Target, "arm64", build.SysrootVariable, crossCompilerVar, "aarch64-linux-gnu", ""},
-	{riscv64Target, "riscv64", build.SysrootVariableRISCV64, crossCompilerVarRISCV64, "riscv64-linux-gnu", ""},
 	{windowsTarget, "windows", "", "VAREMARA_CC_WINDOWS", "x86_64-w64-windows-gnu", mingwCC},
 }
 
@@ -62,10 +54,10 @@ const emulatorWord = "emulator"
 
 // targetWordsKnown are the systems and the processors that a line of
 // skipTargetsFile can name, those of the milestones to come too.
-var targetWordsKnown = []string{"linux", "android", "darwin", "ios", "windows", "wasip1", "js", "amd64", "arm64", "riscv64", "wasm32", emulatorWord}
+var targetWordsKnown = []string{"linux", "android", "darwin", "ios", "windows", "wasip1", "js", "amd64", "arm64", "wasm32", emulatorWord}
 
 // assembledFor are the processors that a test program can have assembly for.
-var assembledFor = []string{"amd64", "arm64", "riscv64"}
+var assembledFor = []string{"amd64", "arm64"}
 
 // crossMachineOf returns the row of the target in crossMachines.
 func crossMachineOf(t testing.TB, target string) crossMachine {
@@ -118,8 +110,8 @@ func CrossC(t testing.TB, target string) (command []string, shared bool) {
 
 // CrossVariants returns the ways in which every test program is also built for
 // another machine through C, to be run by its emulator: for each of crossMachines
-// "clang-<machine>" uses the sysroot set by VAREMARA_SYSROOT_ARM64 or
-// VAREMARA_SYSROOT_RISCV64. "cc-<machine>" uses a named cross compiler or
+// "clang-<machine>" uses the sysroot set by VAREMARA_SYSROOT_ARM64.
+// "cc-<machine>" uses a named cross compiler or
 // the MinGW-w64 compiler for Windows when installed. Builds with vectors also
 // have a variant with "-nosimd" (Variants). Without a compiler and
 // without the emulator, there is none, with a note in the log of the test. The
@@ -228,34 +220,27 @@ func withoutVectors(v Variant) Variant {
 }
 
 // NativeCrossVariants returns the variants of the native backend for Linux on another
-// processor, which needs nothing but the emulator, and a C compiler for a program that
-// uses C: "native-arm64" and "native-riscv64", and "native-arm64-nosimd" with -no-simd,
-// for the programs with vectors, which RISC-V has none of. Where there is a C compiler
-// for the processor (CrossVariants), there are "native-libc-arm64" and
-// "native-libc-riscv64" too, with the C library under the runtime. Without the emulator
+// processor. Linux arm64 runs with the emulator, with and without SIMD. A cross
+// compiler adds native-libc-arm64 with the C library under the runtime. Without the emulator
 // there is none, with a note in the log of the test. With targets, only the variants for
 // those are returned.
 func NativeCrossVariants(t testing.TB, targets ...string) []Variant {
 	t.Helper()
-	var list []Variant
-	for _, target := range []string{arm64Target, riscv64Target} {
-		if len(targets) > 0 && !slices.Contains(targets, target) {
-			continue
-		}
-		if _, err := (&build.Options{Target: target}).FindRunner("", exec.LookPath); err != nil {
-			t.Logf("the test programs are not built natively for %s: %v", target, err)
-			continue
-		}
-		name := "native-" + strings.TrimPrefix(target, "linux/")
-		v := Variant{Name: name, Flags: []string{"-backend", "native", "-target", target}, Native: true, Target: target}
-		word, cc, _ := crossMachineOf(t, target).compiler()
-		v.Flags = append(v.Flags, cc...)
-		if list = append(list, v); target == arm64Target {
-			list = append(list, withoutVectors(v))
-		}
-		if word != "" {
-			list = append(list, Variant{Name: nativeLibc + strings.TrimPrefix(name, "native"), Flags: append(slices.Clone(v.Flags), "-layer", "libc"), Target: target})
-		}
+	const target = arm64Target
+	if len(targets) > 0 && !slices.Contains(targets, target) {
+		return nil
+	}
+	if _, err := (&build.Options{Target: target}).FindRunner("", exec.LookPath); err != nil {
+		t.Logf("the test programs are not built natively for %s: %v", target, err)
+		return nil
+	}
+	name := "native-" + strings.TrimPrefix(target, "linux/")
+	v := Variant{Name: name, Flags: []string{"-backend", "native", "-target", target}, Native: true, Target: target}
+	word, cc, _ := crossMachineOf(t, target).compiler()
+	v.Flags = append(v.Flags, cc...)
+	list := []Variant{v, withoutVectors(v)}
+	if word != "" {
+		list = append(list, Variant{Name: nativeLibc + strings.TrimPrefix(name, "native"), Flags: append(slices.Clone(v.Flags), "-layer", "libc"), Target: target})
 	}
 	return list
 }

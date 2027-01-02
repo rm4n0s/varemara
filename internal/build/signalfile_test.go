@@ -1,7 +1,6 @@
 package build
 
 import (
-	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -96,37 +95,5 @@ func main() {
 				}
 			}
 		})
-	}
-}
-
-// TestSignalsForRISCV64: a program for RISC-V has no function that a handler returns to,
-// since the kernel has it; and with threads and signals it has the file of the threads
-// that blocks the signals before a thread ends, which nothing else calls by its number.
-func TestSignalsForRISCV64(t *testing.T) {
-	const start = "package main\n\nimport (\n\t\"os\"\n\t\"os/signal\"\n\t\"sync\"\n)\n\nfunc main() {\n"
-	const wait = "\tvar wg sync.WaitGroup\n\twg.Go(func() { println(len(os.Args)) })\n\twg.Wait()\n"
-	blocks := []byte{0x93, 0x08, 0x70, 0x08, 0x73, 0, 0, 0} // li a7, 135; ecall
-	for name, tt := range map[string]struct {
-		source string
-		has    bool
-	}{
-		"threads":             {strings.Replace(start, "\t\"os/signal\"\n", "", 1) + wait + "}\n", false},
-		"threads and signals": {start + "\tsignal.Ignore(os.SIGWINCH)\n" + wait + "}\n", true},
-	} {
-		bin := filepath.Join(t.TempDir(), "program")
-		res, err := Build(Options{Dir: asmProgram(t, map[string]string{"main.vare": tt.source}), Output: bin, Backend: BackendNative, Target: riscvTarget})
-		if err != nil || res.Diags.Len() > 0 {
-			t.Fatalf("%s: %v\n%s", name, err, diagnostics(t, res.Set, res.Diags))
-		}
-		program, err := os.ReadFile(bin)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := bytes.Contains(program, blocks); got != tt.has {
-			t.Errorf("%s: a thread blocks the signals at its end: %v, want %v", name, got, tt.has)
-		}
-		if bytes.Contains(program, []byte("vr_sigreturn")) {
-			t.Errorf("%s: the program has vr_sigreturn", name)
-		}
 	}
 }

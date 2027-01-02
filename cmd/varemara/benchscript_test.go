@@ -233,21 +233,19 @@ func TestBenchRunNoDebug(t *testing.T) {
 // TestBenchCompileTargets runs the script with -targets: a row for each processor that the
 // native backend writes programs for, whose programs print the same.
 func TestBenchCompileTargets(t *testing.T) {
-	for _, tool := range []string{"qemu-aarch64-static", "qemu-riscv64-static"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skipf("%s is not installed", tool)
-		}
+	if _, err := exec.LookPath("qemu-aarch64-static"); err != nil {
+		t.Skip("qemu-aarch64-static is not installed")
 	}
 	out, err := benchScript(t, "-targets", "-runs", "3", "-warmup", "0", "100")
 	if err != nil {
 		t.Fatalf("scripts/bench-compile.sh -targets: %v\n%s", err, out)
 	}
 	rows := tableRows(out, "100")
-	if len(rows) != 3 {
-		t.Fatalf("%d rows for the program of 100 functions, want 3:\n%s", len(rows), out)
+	if len(rows) != 2 {
+		t.Fatalf("%d rows for the program of 100 functions, want 2:\n%s", len(rows), out)
 	}
 	number := regexp.MustCompile(`^[1-9][0-9.]*$`)
-	for i, target := range []string{"linux/amd64", "linux/arm64", "linux/riscv64"} {
+	for i, target := range []string{"linux/amd64", "linux/arm64"} {
 		row := rows[i]
 		if row[1] != "`"+target+"`" || !number.MatchString(row[2]) || !number.MatchString(row[5]) || row[6] == "``" || row[6] != rows[0][6] {
 			t.Errorf("row %d is %q, want %s, a time, a size and the same number printed by each", i, row, target)

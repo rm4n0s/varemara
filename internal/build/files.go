@@ -29,6 +29,7 @@ var endingKind = map[string]int{
 	LayerLibc: endingLayer, LayerSys: endingLayer, LayerFreestanding: endingLayer, layerHosted: endingLayer,
 	"linux": endingSystem, "android": endingSystem, "darwin": endingSystem, "ios": endingSystem,
 	"windows": endingSystem, "wasip1": endingSystem, "js": endingSystem,
+	// Reserve the retired suffix so old sources never become generic files.
 	"amd64": endingProcessor, "arm64": endingProcessor, "riscv64": endingProcessor, "wasm32": endingProcessor,
 }
 

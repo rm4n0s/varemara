@@ -55,8 +55,6 @@ type UnitSymbol struct {
 	// format has it, and not a name: a place that refers to a section of
 	// its own file does it through one.
 	OfSection bool
-
-	place bool // an instruction that a relocation of the file names, and nobody else
 }
 
 // A RelocKind says how a linker fills in a Reloc.
@@ -80,17 +78,6 @@ const (
 	RelocMem64
 	RelocMem128
 
-	// Those of the instructions of RISC-V (relocriscv64.go): the distance of an
-	// auipc and the instruction behind it, from the first one.
-	RelocPairCall  // a call or a jump
-	RelocPairLoad  // an addi, or a load
-	RelocPairStore // a store
-
-	// The two parts of a RelocPairLoad and of a RelocPairStore in a file.
-	relocPairUpper
-	relocPairLoad
-	relocPairStore
-
 	relocKindsEnd
 )
 
@@ -98,7 +85,7 @@ const (
 // has not.
 var relocTypes = [...][relocKindsEnd]uint64{
 	AMD64: {RelocPC32: 2, RelocPLT32: 4, RelocAbs64: 1, RelocAbs32: 10},
-	ARM64: relocsARM64, RISCV64: relocsRISCV64,
+	ARM64: relocsARM64,
 }
 
 // A Reloc is a place in a section that the linker fills in, with the address
@@ -117,7 +104,6 @@ type Reloc struct {
 //
 // It fails with the tag ObjectWriteFailed when w does.
 func WriteObject(w io.Writer, u *Unit) error {
-	u = splitPairs(u)
 	var f fileWriter
 	var heads, names strtab
 	heads.add("")
@@ -157,7 +143,6 @@ func WriteObject(w io.Writer, u *Unit) error {
 	f.align(8)
 	symtab := f.len()
 	f.sym(symbol{})
-	placeName := uint32(0) // all of them have one name
 	count := uint64(1)
 	var firstGlobal uint64
 	for _, global := range []bool{false, true} {
@@ -167,13 +152,7 @@ func WriteObject(w io.Writer, u *Unit) error {
 				continue
 			}
 			out := symbol{value: s.Offset, size: s.Size, section: shnUndef}
-			switch {
-			case s.place:
-				if placeName == 0 {
-					placeName = names.add(s.Name)
-				}
-				out.name = placeName
-			case !s.OfSection:
+			if !s.OfSection {
 				out.name = names.add(s.Name)
 			}
 			kind := uint8(sttNoType)
@@ -185,8 +164,6 @@ func WriteObject(w io.Writer, u *Unit) error {
 				}
 				if s.OfSection {
 					kind = sttSection
-				} else if s.place {
-					kind = sttNoType
 				}
 			}
 			bind := uint8(stbLocal)

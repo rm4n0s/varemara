@@ -9710,3 +9710,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Summary:** Map the existing runtime msSync constant to MS_SYNC in the kernel header comparison. Check for timeout, python3 and node before running the browser example.
 - **Tests:** Reproduced the missing name at 063eb45e. TestKernelNumbers passed on Linux amd64 with both layers and both Android header sets after the fix. Linux arm64 lacked a C sysroot. The quick run skipped both cross C header checks and the missing Go reference. TestNumbersOfGo passed separately with the pinned Go reference. TestPortableElsewhere failed on the base commit and passed after the tool checks. The browser script reports missing tools with exit 2.
 - **Checks:** All 12 quick groups completed on Linux amd64. Other hosts untested. Qualification remains on hold.
+
+## 92.1 Retire Linux RISC-V and historical validation batches
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-92.1-retire-riscv64
+- **Summary:** Retire linux/riscv64 from both compiler backends, assembly, linking, runtime, target loaders and release workflows. Keep the _riscv64 filename exclusion. Remove the M47 and M48 one-time batches and reject saved batch runs. Keep regular Windows jobs and all other coverage floors.
+- **Main files:** internal/{asm,build,native,obj}, std/runtime, std/vare/load, scripts, cmd/reqtrace, docs/qualification, docs/SPEC.md O66, decision 2602, .github/workflows/compile.yml.
+- **Tests:** 122 top-level focused tests passed across 15 packages. Five host or tool dependent tests and seven target smoke subtests skipped. Linux amd64 and emulated arm64 ran. Windows execution was blocked by Wine permissions. Apple and Android hosts and the Linux arm64 C sysroot were unavailable. All 25 Python runner tests passed.
+- **Checks:** Quick validation passed all 51 groups with omissions in six groups. The 14 skip records covered host and tool restrictions, deliberately unavailable test configurations and one package without tests. The 36.7 fixture passed under ARM64 emulation. The affected preview selected 1,098 jobs and was deferred. portcheck -async, reqtrace list, go build, vet, lint and formatting passed on Linux amd64. Other hosts untested.
+- **Proof:** Both build backends, run and test return UnknownTarget for linux/riscv64. The CLI lists 12 targets and rejects -batch. Compared the 50 remaining evidence jobs against 53 before the change. Only smith-riscv64, mutants-riscv64 and target-linux-riscv64 were removed. All non-RISC-V rows in variants.tsv, open.tsv and coverage-floor.tsv are identical. The plan retains the Windows package checks. Both release host lists agree on five hosts. No separate transcript required. Qualification remains on hold at the owner’s request.

@@ -59,33 +59,3 @@ a03487afd14469cc83445b8c2dadd312e898e78b2fae32970fea906f8a3fb793  linux/arm64/5.
 32d5ce865aecc88fd3bc3e34277b5bc057db6bc0eb8f027459a06f74f4962bcb  linux/arm64/6.1-generics
 7e8336d3604337746e04d2e5a87840f0c7553a463ce1722ebac36894abdeb431  linux/arm64/7.4-metadata
 7ab583627cdbb1e44ca2702ad74959da2fff51bfa69a8355290437af9c853dc5  linux/arm64/9.4-counter
-25e94fd4fddc4d74037439a9d1885be4642314dc63abe2176789dfb047eb4755  linux/riscv64/16.3-asm
-# linux/riscv64/17.2-callback: some of its functions are in C, or in assembly for another processor
-# linux/riscv64/20.2-layout: some of its functions are in C, or in assembly for another processor
-43e0bb2bb41f064bcf79a2c751933bf46fd72f4581a6ca1019b10ea9daf79d46  linux/riscv64/24.2-operators
-5b4a4396fa43944aa8ce2a2c2cd70cacf5f925136d61fdb3125554d27f771fd0  linux/riscv64/24.3-methods
-b649cda022f3241abf0f3c06c97d43669bea34b907f806c76c1e870aefda0970  linux/riscv64/24.4-convert
-d9a3c02bbbd066ce44ea2be9d0f92b2bb0a4ef90d9a0f04ed72e7c01102defa2  linux/riscv64/24.5-crypto
-a627ffed9a927c3ffbbda8d3b11bb067c39a47b688dd6014b2159cceeff93b1c  linux/riscv64/27.10-mcdc
-ef037650cbcc8f0e752ad43ca01f2289c34ca371012ce152d61426eec1ee9f8d  linux/riscv64/28.3-limits
-f9a233e76305f2202716ac46811ceffb408b44cca4421674b25012baff2e3e01  linux/riscv64/29.5-rules
-# linux/riscv64/3.4-extern: some of its functions are in C, or in assembly for another processor
-80a3de97363ad50152f55a385e3dae3a918343cd7d12a0bbca6fd8e74ebcf7fa  linux/riscv64/3.5-bounds
-d26d236fa62e4e7a97eaf68ce59dd8fd344159a2900fca7a272b5acb33528e57  linux/riscv64/3.5-convert-floats
-f67f03a4cc2fa3feec4340eedda145cdfb53b51a4d5d954d680ba98fc82bb766  linux/riscv64/3.5-convert-ints
-622da6c7f1a17db6554d95de04d12387a997f1fc90d0a8ddb188af773f878362  linux/riscv64/3.5-floats
-b63fe7b91d653cb3bfa3132b80071989582331bd312d30032daa56950f31154c  linux/riscv64/3.5-shifts
-aa503afb34d28c362fe175dcb90f8ea20d178ac067660c0497f426460583603e  linux/riscv64/3.5-wrap
-274a3a5950ab421982498a70058c452cfde25f49880dfd9d926e00fb6aba3206  linux/riscv64/4.2-interfaces
-ab46ad0d8628f32c5854d6156808e4e7f744e083713254881d846d831802d02b  linux/riscv64/4.3-compare
-f63bdb65dfd4099e09a4dad3761fc191e1ba08be30c6a4d7d2397621e18fe9b9  linux/riscv64/4.3-type-switch
-d900bff0855ce55f797ca2463b1c56d818280a0516adfd5e4ea4a3ddf5bd0806  linux/riscv64/4.5-closures
-f73e73b4db862d5f7932367392a5e1a96361adb413bbdab823e70e7d02646746  linux/riscv64/4.6-strings
-fff33318442d0851cdd3892598ddc43ed75c04712d0d9020fd0135a6624e405f  linux/riscv64/5.2-defer
-89ff182d7405861d47e73c27c5bc03ee1d4699fee247c11a545a338bf71d12f6  linux/riscv64/5.3-dynamic
-9139b9e0e5ee821b49f20e74899305da80c2dfaac6a5cf061d988ca8a8db68dd  linux/riscv64/5.4-maps
-139d8beca14bbc1ad1e552b0426b2aa65b56a2bd2847d17b6072c63a76623e5b  linux/riscv64/5.7-packed
-23d800668ba25643d55487898e3fdb28ccd28d8db2cd77d05ed854cd524663cb  linux/riscv64/5.7-structs
-51324f92d859b2a7a5504080a65aefa8cc26eb0aa62c9b7b8020b8762dc3763e  linux/riscv64/6.1-generics
-c6249182849ab7bb3fb888334ec03c149084c24542d26f435ca74b6948199069  linux/riscv64/7.4-metadata
-4cf9d008ec8a6d0e2569209c9039335cbacf896f3c162bf49c33435b902ceb66  linux/riscv64/9.4-counter
