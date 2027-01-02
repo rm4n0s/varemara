@@ -539,3 +539,21 @@ func TestEmptyProcessVector(t *testing.T) {
 		t.Fatal("empty vector must start with a nil pointer")
 	}
 }
+
+// PID 1 can have the same owner as the test. Exercise the permission
+// translation independently of the process namespace and current user.
+func TestProcessSignalPermission(t *testing.T) {
+	p := Process{Pid: 1, sendSignal: func(pid, signal int) int {
+		if pid != 1 || signal != 0 {
+			t.Error("wrong probe")
+		}
+		return runtime.EPERM
+	}}
+	err := p.Signal(0)
+	if err == nil || !err.HasRoute(Process.Signal.Permission) {
+		t.Fatal("missing permission route")
+	}
+	if errno, ok := err.Int("errno"); !ok || errno != runtime.EPERM {
+		t.Fatal("lost errno")
+	}
+}

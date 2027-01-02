@@ -43,8 +43,9 @@ type Process struct {
 	// mutex guards state, and is held while a signal is sent: the number of
 	// the process must not go to another one between the look at state and
 	// the signal.
-	mutex sync.Mutex
-	state processState
+	mutex      sync.Mutex
+	state      processState
+	sendSignal func(pid, signal int) int // nil uses the host process service
 }
 
 // ProcAttr holds the attributes that will be applied to a new process
@@ -378,7 +379,11 @@ func (p *Process) Signal(sig Signal) cant Done, Released, Permission, Failed gro
 	p.mutex.Lock()
 	state, e := p.now(), 0
 	if state == processOK {
-		e = runtime.ProcessSignal(p.Pid, int(sig))
+		send := p.sendSignal
+		if send == nil {
+			send = runtime.ProcessSignal
+		}
+		e = send(p.Pid, int(sig))
 	}
 	p.mutex.Unlock()
 	switch {

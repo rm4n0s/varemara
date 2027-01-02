@@ -9416,3 +9416,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Tests:** A 2 MiB pipe, bounded short writes, EOF, early close, cancellation after one byte, crossed copies with 16 bytes of windows, and file-backed buffered I/O. Uninterruptible borrowed streams still require a physical return.
 - **Checks:** All 16 quick checks passed without omissions. Native package, GCC thread sanitizer, reqtrace and portcheck passed on Linux amd64. Other hosts untested.
 - **Proof:** [83.3-files.txt](implemented-proofs/83.3-files.txt) records native, GCC and Clang transfers, stalled disk with concurrent TCP progress and zero retained tracked allocations. Full qualification deferred through the v0.30 alpha.
+
+## M84.1 fix: Exercise signal permissions independently of PID 1
+
+- **Date:** 2027-01-02
+- **Branch:** fix/step-84.1-signal-permission
+- **Summary:** Keep the host probe and inject an EPERM result on an isolated process value. Assert the original route and errno even when PID 1 permits the probe.
+- **Main files:** std/os/exec{,_test}.vare.
+- **Tests:** The os package reported Process.Signal.Permission untested on all four quick configurations before this fix. The real probe remains unchanged.
+- **Checks:** All 13 quick checks passed without omissions. Focused native tests, GCC thread sanitizer, reqtrace and portcheck passed on Linux amd64.
+- **Proof:** No separate transcript required. Full validation deferred through v0.30.
