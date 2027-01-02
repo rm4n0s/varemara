@@ -1,0 +1,194 @@
+package http
+
+import (
+	"cancel"
+	"io/async"
+	"mem"
+)
+
+// AsyncResponse owns one response until CloseAsync completes. Response is
+// available after the header completion is checked. Read the body through
+// ReadAsync. Keep the request, its body, hooks and allocator alive until
+// close, including when a server replies before the upload has ended.
+// Use one owner. Do not copy or reuse a pending destination.
+type AsyncResponse struct {
+	Response  *Response
+	pending   *Response
+	job       responseJob
+	loop      *async.Loop
+	pool      *async.Pool
+	client    *Client
+	transport *Transport
+	req       *Request
+	a         mem.Allocator
+	life      *cancel.Source
+	state     int
+	buf       []byte
+	n         int
+	closed    bool
+}
+
+const (
+	awaitingHeaders = iota + 1
+	bodyReady
+	bodyReading
+	bodyClosing
+)
+
+// DoAsync submits Do, including redirects and cookies, to a bounded HTTP
+// pool. Use a thread-safe allocator. The deadline runs from submission
+// through the last body read. Each completion must be checked once.
+func (c *Client) DoAsync(l *async.Loop, p *async.Pool, req *Request, dst *AsyncResponse, a mem.Allocator = context.allocator) async.ID cant {
+	return try dst.submitRequest(l, p, c, nil, req, a)
+}
+
+// RoundTripAsync submits a single transaction using t's normal connection
+// pool and protocol selection. See Client.DoAsync for ownership.
+func (t *Transport) RoundTripAsync(l *async.Loop, p *async.Pool, req *Request, dst *AsyncResponse, a mem.Allocator = context.allocator) async.ID cant {
+	return try dst.submitRequest(l, p, nil, t, req, a)
+}
+
+func (s *AsyncResponse) submitRequest(l *async.Loop, p *async.Pool, c *Client, t *Transport, req *Request, a mem.Allocator) async.ID cant InvalidRequest, NoMemory {
+	if s == nil || s.state != 0 || req == nil || l == nil || p == nil || c == nil && t == nil {
+		fail InvalidRequest("http: expected a request, loop, pool and empty response")
+	}
+	var life *cancel.Source
+	if c != nil && c.Timeout > 0 {
+		life = cancel.WithTimeout(c.Timeout, a)
+	} else {
+		var ok bool
+		life, ok = cancel.TryNew(a)
+		if !ok {
+			fail NoMemory("http: no memory for request lifetime")
+		}
+	}
+	*s = AsyncResponse{loop: l, pool: p, client: c, transport: t, req: req, a: a, life: life, state: awaitingHeaders}
+	s.job.s = s
+	context.cancel = life.Token()
+	id, err := p.Submit(l, s.headers, len(req.Method)+len(req.Host)+len(req.RequestURI), &s.job)
+	if err != nil {
+		life.Free()
+		*s = AsyncResponse{}
+		fail err
+	}
+	return id
+}
+
+func (s *AsyncResponse) headers() cant {
+	context.cancel = s.life.Token()
+	try cancel.Check()
+	if s.client != nil {
+		cfg := *s.client
+		cfg.Timeout = 0
+		s.pending = try cfg.Do(s.req, s.a)
+	} else {
+		s.pending = try s.transport.RoundTrip(s.req, s.a)
+	}
+}
+
+// ReadAsync borrows buf through Check and reports the byte count in N.
+// Wait for this completion before reading again or closing the body.
+func (s *AsyncResponse) ReadAsync(buf []byte) async.ID cant Busy {
+	if s.state != bodyReady {
+		fail Busy("http: no idle response body")
+	}
+	s.state, s.buf, s.n = bodyReading, buf, 0
+	id, err := s.pool.Submit(s.loop, s.read, len(buf), &s.job)
+	if err != nil {
+		s.state, s.buf = bodyReady, nil
+		fail err
+	}
+	return id
+}
+
+func (s *AsyncResponse) read() cant {
+	context.cancel = s.life.Token()
+	try cancel.Check()
+	s.n = try s.Response.Body.Read(s.buf)
+}
+
+// CloseAsync closes the body and releases the response on a worker.
+// It can be submitted after request cancellation. Successful completion
+// leaves the destination empty. Retry on admission failure.
+func (s *AsyncResponse) CloseAsync() async.ID cant Busy {
+	if s.state != bodyReady {
+		fail Busy("http: no idle response body")
+	}
+	context.cancel = nil
+	s.state, s.n = bodyClosing, 0
+	id, err := s.pool.Submit(s.loop, s.close, 0, &s.job)
+	if err != nil {
+		s.state = bodyReady
+		fail err
+	}
+	return id
+}
+
+func (s *AsyncResponse) close() cant {
+	r := s.Response
+	err := r.Body.Close()
+	r.done = r.Body
+	r.Free()
+	s.Response = nil
+	s.closed = true
+	fail err
+}
+
+// Cancel interrupts the request, including future reads. Close the body
+// after checking an outstanding successful header or read operation.
+func (s *AsyncResponse) Cancel() {
+	if s.life != nil {
+		s.life.Cancel()
+	}
+}
+
+type responseJob struct{ s *AsyncResponse }
+
+// Interrupt requests cooperative cancellation without releasing any loans.
+func (j *responseJob) Interrupt() {
+	if j.s.state != bodyClosing {
+		j.s.Cancel()
+	}
+}
+
+// Count reports the most recent body transfer to the worker pool.
+func (j *responseJob) Count() int { return j.s.n }
+
+// Discard retires an unclaimed header result on a worker.
+func (j *responseJob) Discard() {
+	s := j.s
+	if s.pending != nil {
+		s.pending.Free()
+		s.pending = nil
+	}
+}
+
+// Release ends the loan at Check or final drain.
+func (j *responseJob) Release(keep bool) {
+	s := j.s
+	if s.state == awaitingHeaders && !keep || s.closed {
+		j.Discard()
+		s.life.Free()
+		*s = AsyncResponse{}
+		return
+	}
+	if s.state == awaitingHeaders {
+		s.Response, s.pending = s.pending, nil
+	}
+	s.state, s.buf = bodyReady, nil
+}
+
+// Free synchronously releases an idle response during final teardown.
+// For nonblocking cleanup on a running loop use CloseAsync.
+func (s *AsyncResponse) Free() {
+	if s.state == 0 {
+		return
+	}
+	if s.state != bodyReady {
+		panic("http: pending async response")
+	}
+	s.life.Cancel()
+	s.Response.Free()
+	s.life.Free()
+	*s = AsyncResponse{}
+}

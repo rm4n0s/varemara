@@ -38,6 +38,17 @@ type JobResult interface {
 	Release(keep bool)
 }
 
+// JobControl optionally extends JobResult for interruptible transfers.
+// Interrupt runs on the owner and must not wait. Count reports the final
+// transferred bytes even on error. Discard runs on a worker when cancellation
+// overtakes a successful job. Release(false) also handles unchecked results
+// during final drain. Make disposal idempotent.
+type JobControl interface {
+	Interrupt()
+	Count() int
+	Discard()
+}
+
 // An adapter can also drive private transport operations on its owner.
 type jobDriver interface {
 	drive() bool
@@ -45,20 +56,22 @@ type jobDriver interface {
 }
 
 type job struct {
-	result       JobResult
-	driver       jobDriver
-	p            *Pool
-	l            *Loop
-	id           ID
-	prev, next   *job
-	f            func() cant
-	at           place
-	allocator    mem.Allocator
-	fate         *destiny.Tree
-	source       *cancel.Source
-	size         int
-	queued, done bool
-	err          error
+	result            JobResult
+	control           JobControl
+	stopped, cleaning bool
+	driver            jobDriver
+	p                 *Pool
+	l                 *Loop
+	id                ID
+	prev, next        *job
+	f                 func() cant
+	at                place
+	allocator         mem.Allocator
+	fate              *destiny.Tree
+	source            *cancel.Source
+	size              int
+	queued, done      bool
+	err               error
 }
 
 // NewPool starts the requested workers. Use a thread-safe allocator.
@@ -128,6 +141,7 @@ func (p *Pool) Submit(l *Loop, f func() cant, retained int = 0, result JobResult
 	}
 	j.p, j.l, j.size = p, l, retained
 	j.result = result
+	j.control, _ = result.(JobControl)
 	j.driver, _ = result.(jobDriver)
 	j.allocator, j.fate = context.allocator, context.fate
 	j.source, ok = cancel.TryNew(p.a)
@@ -151,17 +165,23 @@ func (p *Pool) Submit(l *Loop, f func() cant, retained int = 0, result JobResult
 	if j.source.Token().Done() {
 		j.done = true
 	} else {
-		j.prev, j.queued = p.tail, true
-		if p.tail == nil {
-			p.head = j
-		} else {
-			p.tail.next = j
-		}
-		p.tail = j
-		p.ready.Signal()
+		j.enqueue()
 	}
 	p.mu.Unlock()
 	return id
+}
+
+// enqueue runs with p.mu held. Cleanup keeps the original capacity.
+func (j *job) enqueue() {
+	p := j.p
+	j.prev, j.queued = p.tail, true
+	if p.tail == nil {
+		p.head = j
+	} else {
+		p.tail.next = j
+	}
+	p.tail = j
+	p.ready.Signal()
 }
 
 func (p *Pool) giveBack(size int) {
@@ -205,7 +225,11 @@ func (j *job) unlink() {
 
 // Stop removes a queued job or interrupts a running one cooperatively.
 func (j *job) Stop() {
+	j.stopped = true
 	j.source.Cancel()
+	if j.control != nil {
+		j.control.Interrupt()
+	}
 	if j.driver != nil {
 		j.driver.interrupt()
 	}
@@ -225,12 +249,21 @@ func (j *job) Advance() (int, bool, error) {
 	}
 	p := j.p
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	if j.done && j.stopped && !j.cleaning && j.control != nil && j.err == nil && !p.closed {
+		j.cleaning = true
+		j.done = false
+		j.enqueue()
+	}
 	if !j.done {
+		p.mu.Unlock()
 		return 0, false, nil
 	}
 	err := j.err
 	j.err = nil
+	p.mu.Unlock()
+	if j.control != nil {
+		return j.control.Count(), true, err
+	}
 	return 0, true, err
 }
 
@@ -276,6 +309,15 @@ func (p *Pool) work() cant {
 }
 
 func (j *job) run() {
+	if j.cleaning {
+		context.fate = j.fate
+		resume j.at {
+			context.cancel = nil
+			context.allocator = j.allocator
+			j.control.Discard()
+		}
+		return
+	}
 	j.l.mu.Lock()
 	stopped := j.l.controls[j.id.key.Index()].stop
 	j.l.mu.Unlock()

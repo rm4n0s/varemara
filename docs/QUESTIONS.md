@@ -9669,3 +9669,9 @@ The port uses the active version's Unicode 17.0.0 data, including its defaults f
 **Chosen meanwhile** Keep the resolver's first family, promote its first alternate and default to a 300 ms fallback delay. A refusal starts the next candidate immediately. A negative delay retains serial order. Limit overlap to two connections, sharing one submission deadline and the existing partial deadline calculation. Resolve and prepare sockets on the pool, including the control hook. Drive connects on the caller's loop. Report the first candidate's error on total failure and only one Dialed on success. A configured listener stays a net.Listener so it retains its options when adopted.
 
 **If changed** Revisit the scripted ordering, late success, cancellation and ownership tests.
+
+## 2571. Who owns an async HTTP response between operations? (2027-01-02, step 82.1)
+
+**Chosen meanwhile** Use a caller-held AsyncResponse and an explicit HTTP worker pool. Submit one header, body read or close job at a time. Reuse the current client and transport, including upload coordination and HTTP/2. Client timeouts start before queueing. Keep the token and request alive through close. Transfer headers only at Check. If cancellation overtakes success, let a worker discard the late response with the original pool reservation.
+
+**If changed** Revisit the early upload, custom transport, paused body and cancellation tests and the request lifetime through close.

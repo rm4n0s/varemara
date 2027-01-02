@@ -19,7 +19,7 @@ Keep the input, callback captures and result alive until the call finishes.
 | HTTP/2 frames, streams and control traffic | Internal protocol threads, flow control windows and pipes | 80.1 negotiation, 80.2 stalled stream, 80.3 reset |
 | UDP, Unix and IP sockets, socket pairs and ancillary data | Loop packet or stream operations, including ancillary data on Unix | 81.1 empty packets, 81.2 descriptor transfer |
 | Resolver, hosts, services, address selection, DNS queries | Pool.Lookup on bounded workers with UDP and TCP on the owner loop | 81.3 shared cancellation, 81.4 late winner |
-| HTTP Client, Transport, proxies, redirects, cookies, traces and custom RoundTripper | Dial, pooled connection wait, body Read, hook, socket transfer | 82.1 response headers, 82.2 pool, 82.3 forwarding |
+| HTTP Client, Transport, proxies, redirects, cookies, traces and custom RoundTripper | DoAsync and RoundTripAsync on an explicit HTTP pool, then ReadAsync and CloseAsync | 82.1 response headers, 82.2 pool, 82.3 forwarding |
 | `os.File`, path operations, offset and positioned access, flush and close | Blocking system calls including regular files | 83.1 delayed completion |
 | `io/fs`, `filepath`, directories, roots, links, mappings, temporary files | Filesystem, page fault or callback. Embedded files are resident | 83.2 slow FS and borrowed mapping |
 | Stdin, stdout, stderr, pipes, terminals, `net.Pipe`, `io.Pipe` and Copy | Peer, descriptor, optional ReadFrom or WriteTo | 83.3 backpressure |
@@ -183,3 +183,12 @@ Use Pool.Dial for a TCP hostname and service. Check before using the
 returned Handle. Configure local binding, deadlines and control callbacks
 with net.Dialer. Pool.Listen returns a net.Listener for AdoptListener or
 Server.Serve. Preserve each configuration and destination until Check.
+
+### Outbound HTTP (82.1)
+
+Use a dedicated async.Pool for Client.DoAsync or Transport.RoundTripAsync.
+Pass the loop, pool, request and an empty http.AsyncResponse. After Check,
+inspect Response and call ReadAsync with one buffer at a time. Use N and
+Check on each completion. CloseAsync ends the loan of the request and its
+body once checked. Keep the original token and any hooks alive through
+close. A paused response holds no worker between body operations.

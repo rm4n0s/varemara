@@ -9346,3 +9346,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Tests:** Named local sockets, port resolution, control hooks, cancellation during preparation, local conflicts, admission failures, partial deadlines and scripted simultaneous or delayed success, first refusal and complete refusal. Added the missing failure routes and explicit callback wake after an initial cancellation test timeout.
 - **Checks:** All 17 quick checks passed without omissions. Both native packages, focused GCC thread sanitizer, reqtrace and portchecks passed. The first combined resolver filter selected nothing. Reran the full native net package and separate proof filters. Linux amd64 native, GCC and Clang fixture output matched. Linux arm64, Linux riscv64 and Windows amd64 cross-built with the native backend after the default Linux cross-build requested a sysroot. Darwin arm64 and Android arm64 profile only. No live checks outside Linux amd64.
 - **Proof:** Read docs/implemented-proofs/81.4-network.txt. No leaked blocks or extra results. Full validation deferred through v0.30.
+
+## 82.1 Submit HTTP requests and stream responses
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-82.1-async-client
+- **Summary:** Add Client.DoAsync, Transport.RoundTripAsync and a caller-held AsyncResponse. Check headers separately from body reads and close. Keep the original deadline and cancellation through body ownership. Use bounded jobs over the existing transports and retire late responses on a worker with the original reservation.
+- **Main files:** std/net/http/async_client{,_test}.vare, std/io/async/pool.vare, embed list, port notes, inventory, decision 2571 and ledger.
+- **Tests:** Local HTTP/1, HTTPS and HTTP/2, POST, cookies on redirect, authentication through a proxy, gzip, trace callbacks, held chunked body, response during upload, failed verification, admission failures, cancellation before and after headers and a late custom response.
+- **Checks:** All 17 quick checks passed without omissions. Focused native tests, GCC thread sanitizer, reqtrace and portchecks passed on Linux amd64. Other hosts untested. The blocking transport path occupies a worker during each call and keeps existing protocol threads.
+- **Proof:** Step 82.3 combines client results. Full validation deferred through v0.30.

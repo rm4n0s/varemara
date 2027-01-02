@@ -1,0 +1,421 @@
+//vare:build !wasm32
+package http
+
+import (
+	"cancel"
+	"crypto/tls"
+	"crypto/x509"
+	"io"
+	"io/async"
+	"mem"
+	"net/http/httptrace"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+func clientLoop(t *testing.T) (*async.Loop, *async.Pool) {
+	p, err := async.NewPool(async.PoolConfig{Workers: 2, Queue: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := async.New(async.Config{MaxConnections: 8, MaxOperations: 8})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l, p
+}
+
+func clientResult(t *testing.T, l *async.Loop, id async.ID) async.Completion {
+	var b [1]async.Completion
+	for {
+		n, err := l.Wait(b[:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n == 1 {
+			if b[0].ID != id {
+				t.Fatal("unexpected completion")
+			}
+			return b[0]
+		}
+	}
+}
+
+func clientOK(t *testing.T, l *async.Loop, id async.ID) {
+	c := clientResult(t, l, id)
+	if err := c.Check(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func finishAsync(t *testing.T, s *AsyncResponse) {
+	id, err := s.CloseAsync()
+	if err != nil {
+		t.Fatal(err)
+	}
+	clientOK(t, s.loop, id)
+	if s.Response != nil || s.state != 0 {
+		t.Fatal("response retained")
+	}
+}
+
+func asyncText(t *testing.T, s *AsyncResponse) string {
+	var b [3]byte
+	out := strings.NewBuilder(context.temp)
+	for {
+		id, err := s.ReadAsync(b[:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := clientResult(t, s.loop, id)
+		err = c.Check()
+		if err != nil {
+			if err.Tag != io.Reader.Read.EOF {
+				t.Fatal(err)
+			}
+			break
+		}
+		if c.N == 0 || c.N > len(b) {
+			t.Fatal("read count")
+		}
+		_ = out.Write(b[:c.N])
+	}
+	finishAsync(t, s)
+	return out.String()
+}
+
+// covers: VR-3567
+func TestClientAsyncPolicy(t *testing.T) {
+	l, p := clientLoop(t)
+	defer p.Free()
+	defer l.Free()
+	for _, mode := range []testMode{http1Mode, https1Mode, http2Mode} {
+		cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
+			if r.URL.Path == "/redirect" {
+				w.Header().Set("Set-Cookie", "Cookie4=Hit")
+				Redirect(w, r, "/done", 302)
+				return
+			}
+			if r.Method == "POST" {
+				_, _ = io.Copy(w, r.Body)
+				return
+			}
+			_, _ = io.WriteString(w, r.Header.Get("Cookie"))
+		}))
+		defer cs.Free()
+		var jar testJar
+		jar.urls = strings.NewBuilder(context.allocator)
+		defer jar.urls.Free()
+		cs.c.Jar = &jar
+		req, err := NewRequest("GET", cat(cs.url, "/redirect"), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer req.Free()
+		var s AsyncResponse
+		id, err := cs.c.DoAsync(l, p, req, &s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		clientOK(t, l, id)
+		if s.Response.StatusCode != 200 || (s.Response.TLS != nil) != (mode != http1Mode) {
+			t.Fatal("protocol")
+		}
+		if got := asyncText(t, &s); got != "Cookie4=Hit" {
+			t.Fatalf("redirect %q", got)
+		}
+		body := strings.NewReader("upload")
+		post, err := NewRequest("POST", cs.url, &body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer post.Free()
+		id, err = cs.tr.RoundTripAsync(l, p, post, &s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		clientOK(t, l, id)
+		if got := asyncText(t, &s); got != "upload" {
+			t.Fatalf("upload %q", got)
+		}
+	}
+}
+
+// covers: VR-3567
+func TestClientAsyncStreaming(t *testing.T) {
+	l, p := clientLoop(t)
+	defer p.Free()
+	defer l.Free()
+	allow := sync.NewChan[int](1)
+	defer allow.Free()
+	f := newFake(t, func(x *exchange) bool {
+		x.reply("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
+		_, _ = allow.Recv()
+		x.reply("4\r\nbody\r\n0\r\n\r\n")
+		return true
+	})
+	defer f.Free()
+	tr := newTransport()
+	defer tr.Free()
+	req, err := NewRequest("GET", f.url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer req.Free()
+	var s AsyncResponse
+	id, err := tr.RoundTripAsync(l, p, req, &s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ReadAsync(nil); err == nil || !err.HasRoute(AsyncResponse.ReadAsync.Busy) {
+		t.Fatal("premature read")
+	}
+	clientOK(t, l, id)
+	if s.Response.StatusCode != 200 {
+		t.Fatal("headers")
+	}
+	allow.Send(1)
+	if got := asyncText(t, &s); got != "body" {
+		t.Fatal(got)
+	}
+}
+
+// covers: VR-3567
+func TestClientAsyncProxy(t *testing.T) {
+	l, p := clientLoop(t)
+	defer p.Free()
+	defer l.Free()
+	f := newFake(t, func(x *exchange) bool {
+		z := zipped(x.req.Header.Get("Proxy-Authorization"))
+		x.reply("HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: ", itoa(len(z)), "\r\n\r\n", z)
+		return true
+	})
+	defer f.Free()
+	proxy, err := url.Parse(cat("http://user:pass@", f.url[len("http://"):]), context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := newTransport()
+	defer tr.Free()
+	tr.Proxy = ProxyURL(proxy)
+	defer free(tr.Proxy)
+	req, err := NewRequest("GET", "http://example.test/a", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer req.Free()
+	var got bool
+	seen := &got
+	trace := httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) { *seen = true }}
+	req.Trace = &trace
+	var s AsyncResponse
+	id, err := tr.RoundTripAsync(l, p, req, &s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clientOK(t, l, id)
+	if !got || !s.Response.Uncompressed || asyncText(t, &s) != "Basic dXNlcjpwYXNz" {
+		t.Fatal("trace, proxy or decompression")
+	}
+}
+
+// covers: VR-3567
+func TestClientAsyncEarly(t *testing.T) {
+	l, p := clientLoop(t)
+	defer p.Free()
+	defer l.Free()
+	f := newFake(t, func(x *exchange) bool { x.ok("early"); return false })
+	defer f.Free()
+	tr := newTransport()
+	defer tr.Free()
+	pr, pw := io.Pipe()
+	defer pw.Free()
+	req, err := NewRequest("POST", f.url, pr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer req.Free()
+	var s AsyncResponse
+	id, err := tr.RoundTripAsync(l, p, req, &s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clientOK(t, l, id)
+	if got := asyncText(t, &s); got != "early" {
+		t.Fatal(got)
+	}
+	if _, err := io.WriteString(pw, "late"); err == nil || !err.HasRoute(io.PipeWriter.Write.ClosedPipe) {
+		t.Fatal("upload retained")
+	}
+}
+
+type stalledTrip struct{ entered *sync.Chan[int] }
+
+func (t *stalledTrip) RoundTrip(req *Request, a mem.Allocator = context.allocator) *Response cant {
+	t.entered.Send(1)
+	_ = context.cancel.Wait(time.Minute)
+	try cancel.Check()
+	return nil
+}
+
+// covers: VR-3567
+func TestClientAsyncCancel(t *testing.T) {
+	l, p := clientLoop(t)
+	defer p.Free()
+	defer l.Free()
+	req, err := NewRequest("GET", "http://invalid.test/", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer req.Free()
+	tr := stalledTrip{entered: sync.NewChan[int](1)}
+	defer tr.entered.Free()
+	client := Client{Transport: &tr}
+	var s AsyncResponse
+	if _, err := client.DoAsync(l, p, nil, &s); err == nil || !err.HasRoute(Client.DoAsync->AsyncResponse.submitRequest.InvalidRequest) {
+		t.Fatal("nil request")
+	}
+	bad := mem.NewFailing(0, context.allocator)
+	if _, err := client.DoAsync(l, p, req, &s, &bad); err == nil || !err.HasRoute(Client.DoAsync->AsyncResponse.submitRequest.NoMemory) {
+		t.Fatal("allocation")
+	}
+	id, err := client.DoAsync(l, p, req, &s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = tr.entered.Recv()
+	if _, err := s.CloseAsync(); err == nil || !err.HasRoute(AsyncResponse.CloseAsync.Busy) {
+		t.Fatal("early close")
+	}
+	_ = l.Cancel(id)
+	c := clientResult(t, l, id)
+	if err := c.Check(); err == nil || err.Tag.Name != "Cancelled" || s.state != 0 {
+		t.Fatal("cancel")
+	}
+}
+
+// covers: VR-3567
+func TestClientAsyncVerification(t *testing.T) {
+	cs := newTLSClientServer(t, HandlerFunc(func(w ResponseWriter, r *Request) { t.Error("untrusted connection reached server") }))
+	defer cs.Free()
+	var roots x509.CertPool
+	config := tls.Config{RootCAs: &roots}
+	cs.tr.TLSClientConfig = &config
+	req := newTestRequest(t, "GET", cs.url, nil)
+	defer req.Free()
+	l, p := clientLoop(t)
+	defer p.Free()
+	defer l.Free()
+	var s AsyncResponse
+	id, err := cs.c.DoAsync(l, p, req, &s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := clientResult(t, l, id)
+	if err := c.Check(); err == nil || err.Tag.Name != "UnknownAuthority" || s.Response != nil || s.life != nil {
+		t.Fatalf("verification: %v", err)
+	}
+	cs.loggedHandshakeError()
+}
+
+func startWithToken(c *Client, l *async.Loop, p *async.Pool, r *Request, s *AsyncResponse, token *cancel.Token) async.ID cant {
+	context.cancel = token
+	return try c.DoAsync(l, p, r, s)
+}
+
+// covers: VR-3567
+func TestClientAsyncBodyCancellation(t *testing.T) {
+	l, p := clientLoop(t)
+	defer p.Free()
+	defer l.Free()
+	for _, mode := range []string{"header token", "operation", "response"} {
+		allow := sync.NewChan[int](1)
+		defer allow.Free()
+		f := newFake(t, func(x *exchange) bool {
+			x.reply("HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\n")
+			_, _ = allow.Recv()
+			return false
+		})
+		defer f.Free()
+		tr := newTransport()
+		defer tr.Free()
+		client := Client{Transport: &tr}
+		req := newTestRequest(t, "GET", f.url, nil)
+		defer req.Free()
+		source := cancel.New()
+		defer source.Free()
+		var s AsyncResponse
+		id, err := startWithToken(&client, l, p, req, &s, source.Token())
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := clientResult(t, l, id)
+		if s.Response != nil {
+			t.Fatal("unclaimed header")
+		}
+		if err := c.Check(); err != nil {
+			t.Fatal(err)
+		}
+		if mode == "header token" {
+			source.Cancel()
+		}
+		if mode == "response" {
+			s.Cancel()
+		}
+		var b [4]byte
+		id, err = s.ReadAsync(b[:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if mode == "operation" {
+			_ = l.Cancel(id)
+		}
+		c = clientResult(t, l, id)
+		if err := c.Check(); err == nil || err.Tag.Name != "Cancelled" {
+			t.Fatalf("cancel %s: %v", mode, err)
+		}
+		allow.Send(1)
+		finishAsync(t, &s)
+	}
+}
+
+type lateReply struct {
+	entered  *sync.Chan[int]
+	response Response
+	closed   int
+}
+
+func (r *lateReply) RoundTrip(req *Request, a mem.Allocator = context.allocator) *Response cant {
+	r.entered.Send(1)
+	_ = context.cancel.Wait(time.Minute)
+	r.response.Body = r
+	return &r.response
+}
+func (r *lateReply) Read(b []byte) int cant { return 0 }
+func (r *lateReply) Close() cant            { r.closed++ }
+
+// covers: VR-3567
+func TestClientAsyncLateReply(t *testing.T) {
+	l, p := clientLoop(t)
+	defer p.Free()
+	defer l.Free()
+	tr := lateReply{entered: sync.NewChan[int](1)}
+	defer tr.entered.Free()
+	client := Client{Transport: &tr}
+	req := newTestRequest(t, "GET", "http://example.test/", nil)
+	defer req.Free()
+	var dst AsyncResponse
+	id, err := client.DoAsync(l, p, req, &dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = tr.entered.Recv()
+	_ = l.Cancel(id)
+	c := clientResult(t, l, id)
+	if err := c.Check(); err == nil || err.Tag.Name != "Cancelled" || dst.state != 0 || tr.closed != 1 {
+		t.Fatalf("late response: %v closed %d", err, tr.closed)
+	}
+}

@@ -289,3 +289,8 @@ AdoptListener transfers admission. Keep the arguments and pool allocator
 alive through the last use of the listener. As for Lookup, drive or drain
 the loop before closing the pool. Numeric Loop.Connect and Loop.Listen
 remain available without a pool. No byte or numeric scan was added.
+
+JobControl extends JobResult with an owner-side interrupt, a transfer
+count and a worker-side discard when cancellation overtakes success.
+Discard retains the original slot, byte reservation and borrowed arguments.
+Finish or drain controlled jobs before closing their pool.

@@ -666,3 +666,20 @@ unwritten response has no Sent. A CONNECT worker borrows one stream,
 flushes acceptance and exchanges data through the body and writer.
 Inline mode refuses open CONNECT streams. Shutdown drains streams within
 the GOAWAY boundary. Close cancels open streams and their pending I/O.
+
+### Async client operations
+
+Client.DoAsync and Transport.RoundTripAsync use an explicit bounded
+worker pool for the existing protocol engines and callbacks, including
+blocking custom round trippers. Supply a thread-safe allocator and
+retain the request, its body and any callbacks through the checked close.
+HTTP/1 can still use the transport's upload thread for concurrent writes.
+HTTP/2 uses the existing shared connection reader. A waiting transaction
+or body read occupies a pool worker. Use a separate pool for HTTP work.
+
+Check the header completion before inspecting AsyncResponse.Response.
+Only ReadAsync and CloseAsync may operate on the body. ReadAsync reports
+N and preserves the reader's error including EOF. A cancelled read ends
+the request. Submit CloseAsync even after cancellation. Retry a refused
+close or use Free for synchronous teardown after the operation is checked.
+Never free Response separately. These adapters introduce no SIMD loops.
