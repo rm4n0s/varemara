@@ -38,3 +38,7 @@ checks that the replacement survives a stale release.
 | `Set.Wait` | `runtime.EpollWait`, `runtime.KqueueWait` | observes readiness only |
 | `Set.Close` | `runtime.FileClose` | releases the private readiness descriptor |
 | `Set.Event` | `runtime.KqueueID` | reads a registration identity from an event |
+
+SetWake borrows a nonblocking host queue target until replacement. Signal
+coalesces repeated posts and releases its mutex before notifying the host.
+Removal waits for outstanding calls. See io/async TestEmbedWorker.

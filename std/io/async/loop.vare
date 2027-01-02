@@ -214,6 +214,7 @@ func (l *Loop) Backend() string { return l.cfg.Backend }
 
 // Free discards unclaimed results and releases the loop's storage.
 func (l *Loop) Free() {
+	l.signal.SetWake(nil)
 	for op := l.pending; op != nil; op = op.follow {
 		l.interrupt(op, netfd.Stopped)
 	}

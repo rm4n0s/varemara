@@ -137,7 +137,7 @@ import "embed"
 //go:embed internal/testroutes/testroutes.vare
 //go:embed internal/testsys/target_ios.vare internal/testsys/target_other.vare internal/testsys/testsys.vare internal/testsys/testsys_nonwindows.vare internal/testsys/testsys_windows.vare
 //go:embed io/io.vare io/multi.vare io/pipe.vare
-//go:embed io/async/acceptor.vare io/async/cancel.vare io/async/consumer.vare io/async/dial.vare io/async/dns.vare io/async/driver.vare io/async/driver_linux.vare io/async/driver_other.vare io/async/driver_windows.vare io/async/events.vare io/async/events_linux.vare io/async/file.vare io/async/fs.vare io/async/host.vare io/async/listen.vare io/async/local.vare io/async/lookup.vare io/async/loop.vare io/async/mapping_unix.vare io/async/packet.vare io/async/platform.vare io/async/platform_wasm32.vare io/async/poll.vare io/async/pool.vare io/async/process.vare io/async/provider.vare io/async/readiness.vare io/async/rights_other.vare io/async/rights_unix.vare io/async/routes.vare io/async/services.vare io/async/stream.vare io/async/tcp.vare
+//go:embed io/async/acceptor.vare io/async/cancel.vare io/async/consumer.vare io/async/dial.vare io/async/dns.vare io/async/driver.vare io/async/driver_linux.vare io/async/driver_other.vare io/async/driver_windows.vare io/async/embed.vare io/async/events.vare io/async/events_linux.vare io/async/file.vare io/async/fs.vare io/async/host.vare io/async/listen.vare io/async/local.vare io/async/lookup.vare io/async/loop.vare io/async/mapping_unix.vare io/async/packet.vare io/async/platform.vare io/async/platform_wasm32.vare io/async/poll.vare io/async/pool.vare io/async/process.vare io/async/provider.vare io/async/readiness.vare io/async/rights_other.vare io/async/rights_unix.vare io/async/routes.vare io/async/services.vare io/async/stream.vare io/async/tcp.vare
 //go:embed io/fs/depth.vare io/fs/depth_wasm32.vare io/fs/format.vare io/fs/fs.vare io/fs/glob.vare io/fs/readdir.vare io/fs/readfile.vare io/fs/readlink.vare io/fs/stat.vare io/fs/sub.vare io/fs/walk.vare
 //go:embed log/error.vare log/log.vare
 //go:embed log/internal/internal.vare
@@ -188,7 +188,7 @@ import "embed"
 //go:embed sync/chan.vare sync/cond.vare sync/mutex.vare sync/once.vare sync/oncefunc.vare sync/runtime.vare sync/rwmutex.vare sync/waitgroup.vare sync/watch.vare
 //go:embed sync/atomic/doc.vare sync/atomic/doc_64.vare sync/atomic/type.vare
 //go:embed syscall/control_darwin.vare syscall/control_linux.vare syscall/mmap_unix.vare syscall/poll_linux.vare syscall/sockcmsg_unix.vare
-//go:embed syscall/js/event_js.vare syscall/js/func.vare syscall/js/host_js.vare syscall/js/host_other.vare syscall/js/js.vare
+//go:embed syscall/js/event_js.vare syscall/js/func.vare syscall/js/host_js.vare syscall/js/host_other.vare syscall/js/js.vare syscall/js/loop_js.vare
 //go:embed testing/benchmark.vare testing/evidence.vare testing/format.vare testing/fuzz.vare testing/leak.vare testing/ledger.vare testing/match.vare testing/one.vare testing/testing.vare testing/worker.vare
 //go:embed testing/fstest/mapfs.vare testing/fstest/reader.vare testing/fstest/testfs.vare
 //go:embed testing/fuzzhost/corpus.vare testing/fuzzhost/host.vare

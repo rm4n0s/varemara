@@ -9496,3 +9496,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Tests:** TestConsumer exercises one-byte JSON, CSV and multipart, PNG and compressed tar byte equality, logging and failed flush, template cancellation, memory refusal and TCP during a stalled decode. The complete package required a direct route assertion for invalid counts in addition to the decoder path.
 - **Checks:** All 15 quick checks passed without omissions. Native package, focused GCC thread sanitizer, reqtrace and portcheck passed on Linux amd64. Other hosts untested.
 - **Proof:** Step 86.3 records platform coverage. Full qualification deferred through the v0.30 alpha.
+
+## 86.2 Drive native and browser event queues
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-86.2-host-loops
+- **Summary:** Drive bounded Poll with a coalesced wake target and next timer deadline. Provide js.EventLoop for one-shot promises, DOM, fetch, stream reads and timers.
+- **Main files:** std/internal/reactor/signal.vare, std/io/async/embed*, std/syscall/js/loop_js.vare and examples/async-host/browser.
+- **Tests:** Native TestEmbedHost and TestEmbedWorker passed. Node 26 and Chromium 159 ran the same offline js/wasm32 fixture including late resolution, removal, slot reuse, full queue and disposal with no live handles or blocks. Chromium first exceeded the socket path and then failed zygote startup. The local offline rerun used a shorter temporary path, isolated profile, blocked external DNS and disabled the sandbox and zygote for this process only. The checked-in script keeps browser defaults.
+- **Checks:** All 18 quick checks passed without omissions. Focused GCC thread sanitizer, three portchecks and reqtrace passed on Linux amd64. Other hosts untested.
+- **Proof:** Step 86.3 records the host matrix. Full qualification deferred through the v0.30 alpha.

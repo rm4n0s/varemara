@@ -364,3 +364,10 @@ and close. Pool.Drain is a FIFO flush on a one-worker pool. TestConsumer
 covers split records, compressed tar and PNG round trips, short writes,
 logging and flush errors, template cancellation and unrelated TCP progress.
 No byte loop was added. The codec and underlying stream move the data.
+
+### Host dispatch
+
+Poll uses caller-supplied batch storage. SetWake schedules the owner when
+a coalesced notification arrives. NextTimeout reports queued work and timer
+deadlines. Drive socket readiness every frame. TestEmbed covers native
+deadlines, worker posts, bounded polling, target replacement and removal.

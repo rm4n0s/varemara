@@ -29,7 +29,7 @@ Keep the input, callback captures and result alive until the call finishes.
 | System user, time zones, environment discovery, trust stores, entropy, syscall, dynlib and FFI | Pool.CurrentUser, LoadLocation, SystemCertPool, Random, WithLibrary, Submit or Host.Submit | TestHost and 84.3-host-waits |
 | SQL DB, Conn, Stmt, Tx, Rows, Scanner and driver methods | sql.NewWorkers, DB and Conn submissions, Rows.ReadAsync, Tx and Stmt methods | TestAsync and 85.3-sql |
 | `bufio`, formatters, codecs, archives, compression, images, multipart, textproto, templates, logging, profiling, destiny dumps and package tools | Pool.Consume, Produce, Drain and dedicated Pool.Submit calls | TestConsumerFormats, TestConsumerProgress and TestConsumerLogging |
-| Browser values and callbacks, GUI event sources | Host-owned events and thread-affine calls | 86.2 disposal with pending events |
+| Browser values and callbacks, GUI event sources | Loop.Poll with SetWake and NextTimeout, js.EventLoop | TestEmbed and examples/async-host |
 | Other memory operations, including arithmetic, hashes, byte scans and data structures | Direct with resident inputs. Comparators, custom allocators and user callbacks inherit their own waits | 77.2 resident decode, 86.1 CPU jobs |
 
 ## Host selection and lifetime
@@ -358,3 +358,20 @@ Flush is attempted after a successful callback. Close runs after every
 started callback even on failure. The first failure wins. On queued
 cancellation the callback may never start. Retain ownership of endpoints.
 An interrupt must wake a blocked call without waiting for the worker.
+
+### Embedding (86.2)
+
+On native hosts call Loop.Poll with a small completion array after
+submission and on every host frame, posted notification and deadline.
+SetWake accepts a thread-safe nonblocking queue post. Never call back
+into the loop from that post. NextTimeout reports timer milliseconds,
+zero for queued work and -1 for no timer. Socket readiness still depends
+on driving the network backend. SetWake(nil) retires prior posts.
+
+On js/wasm32 use syscall/js.EventLoop on the browser thread. Init sets
+the maximum number of pending and queued registrations. Promise, Fetch,
+Read, After and Listen each return a one-shot ticket. Post another host
+turn from EventWake and return. Poll moves owned event values to the
+caller. Release each, then Free the queue before disposing the module.
+Cancellation disconnects callbacks. Use AbortSignal or the reader's
+cancel method to interrupt a transport the caller owns.

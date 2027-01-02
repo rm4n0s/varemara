@@ -1,0 +1,260 @@
+package js
+
+import "mem"
+
+// EventID identifies one outstanding registration on its owning loop.
+type EventID struct {
+	owner  *EventLoop
+	serial uint64
+}
+
+// Event owns the fulfillment value, rejection reason or browser event.
+// Release Value when done. A timer has an undefined value.
+type Event struct {
+	ID       EventID
+	Value    Value
+	Rejected bool
+}
+
+// EventWake posts an owner turn. Never reenter the loop from Wake.
+type EventWake interface{ Wake() }
+
+// EventLoop is a bounded, single-threaded browser completion queue.
+// Initialize in place. Call Poll on a later host turn and Free before
+// disposing the WebAssembly instance. No thread or blocking wait is used.
+type EventLoop struct {
+	limit, count        int
+	serial              uint64
+	pending, head, tail *eventRequest
+	wake                EventWake
+	a                   mem.Allocator
+}
+
+type eventRequest struct {
+	event                  Event
+	next, ready            *eventRequest
+	yes, no                Func
+	target, name, timer    Value
+	listening, timed, done bool
+}
+
+// Init binds a fresh or retired loop. The host owns the wake target.
+func (q *EventLoop) Init(limit int, w EventWake = nil, a mem.Allocator = context.allocator) cant InvalidLoop {
+	if q.limit != 0 || limit <= 0 {
+		fail InvalidLoop("js: invalid event loop capacity or state")
+	}
+	q.limit, q.a, q.wake = limit, a, w
+}
+
+func (q *EventLoop) reserve() *eventRequest cant QueueFull, NoMemory {
+	if q.count >= q.limit || q.serial == 1<<64-1 {
+		fail QueueFull("js: event loop closed or full")
+	}
+	r, ok := new(eventRequest, q.a)
+	if !ok {
+		fail NoMemory("js: no memory for event")
+	}
+	q.serial++
+	r.event.ID = EventID{owner: q, serial: q.serial}
+	r.next = q.pending
+	q.pending = r
+	q.count++
+	f, err := FuncOf(r.resolve, q.a)
+	if err != nil {
+		q.Cancel(r.event.ID)
+		fail err
+	}
+	r.yes = f
+	return r
+}
+
+func (r *eventRequest) resolve(this Value, args []Value) cant { try r.post(args, false) }
+func (r *eventRequest) reject(this Value, args []Value) cant  { try r.post(args, true) }
+
+func (r *eventRequest) post(args []Value, rejected bool) cant {
+	if r.done {
+		return
+	}
+	if len(args) != 0 {
+		r.event.Value = try ValueOf(args[0])
+	}
+	r.done = true
+	r.event.Rejected = rejected
+	q := r.event.ID.owner
+	if q.tail == nil {
+		q.head = r
+	} else {
+		q.tail.ready = r
+	}
+	q.tail = r
+	if q.wake != nil {
+		q.wake.Wake()
+	}
+}
+
+func (r *eventRequest) bind(v Value) cant {
+	r.no = try FuncOf(r.reject, r.event.ID.owner.a)
+	child := try v.Call("then", r.yes.Value, r.no.Value)
+	try child.Release()
+}
+
+// Promise queues one fulfillment or rejection. Borrow v until return.
+func (q *EventLoop) Promise(v Value) EventID cant {
+	r := try q.reserve()
+	id := r.event.ID
+	if err := r.bind(v); err != nil {
+		q.Cancel(id)
+		fail err
+	}
+	return id
+}
+
+// Fetch starts a browser request after admission. Pass an AbortSignal in
+// options to control the transport separately from delivery cancellation.
+func (q *EventLoop) Fetch(input Value, options Value = Value{}) EventID cant {
+	g := try Global()
+	defer drop(g)
+	return try q.call(g, "fetch", input, options)
+}
+
+// Read queues one read from a ReadableStream reader. Inspect done and
+// value on its result. The caller owns cancellation and the reader lock.
+func (q *EventLoop) Read(reader Value) EventID cant {
+	return try q.call(reader, "read")
+}
+
+func (q *EventLoop) call(target Value, method string, args ...Value) EventID cant {
+	r := try q.reserve()
+	id := r.event.ID
+	promise, err := target.Call(method, args...)
+	if err != nil {
+		q.Cancel(id)
+		fail err
+	}
+	defer drop(promise)
+	if e := r.bind(promise); e != nil {
+		q.Cancel(id)
+		fail e
+	}
+	return id
+}
+
+func drop(v Value) { _ = v.Release() }
+
+// After queues a one-shot browser timer in milliseconds.
+func (q *EventLoop) After(ms int) EventID cant InvalidDelay {
+	if ms < 0 {
+		fail InvalidDelay("js: negative timer")
+	}
+	g := try Global()
+	delay, problem := ValueOf(ms)
+	if problem != nil {
+		drop(g)
+		fail problem
+	}
+	defer drop(delay)
+	r, err := q.reserve()
+	if err != nil {
+		drop(g)
+		fail err
+	}
+	r.target = g
+	id := r.event.ID
+	timer, e := g.Call("setTimeout", r.yes.Value, delay)
+	if e != nil {
+		q.Cancel(id)
+		fail e
+	}
+	r.timer, r.timed = timer, true
+	return id
+}
+
+// Listen registers a single DOM event. Re-register after Poll for another.
+func (q *EventLoop) Listen(target Value, name string) EventID cant {
+	r := try q.reserve()
+	id := r.event.ID
+	if err := r.listen(target, name); err != nil {
+		q.Cancel(id)
+		fail err
+	}
+	return id
+}
+
+func (r *eventRequest) listen(target Value, name string) cant {
+	r.target = try ValueOf(target)
+	r.name = try ValueOf(name)
+	result := try target.Call("addEventListener", r.name, r.yes.Value)
+	r.listening = true
+	drop(result)
+}
+
+// Poll transfers at most len(dst) results in delivery order.
+func (q *EventLoop) Poll(dst []Event) int {
+	n := 0
+	for n < len(dst) && q.head != nil {
+		r := q.head
+		dst[n] = r.event
+		r.event.Value = Undefined()
+		q.Cancel(r.event.ID)
+		n++
+	}
+	return n
+}
+
+// Cancel retires one registration, including an unclaimed result.
+// A late callback cannot reach a new registration.
+func (q *EventLoop) Cancel(id EventID) bool {
+	if q != id.owner {
+		return false
+	}
+	for link := &q.pending; *link != nil; link = &(*link).next {
+		r := *link
+		if r.event.ID != id {
+			continue
+		}
+		*link = r.next
+		q.count--
+		if r.done {
+			var prev *eventRequest
+			for p := q.head; p != r; p = p.ready {
+				prev = p
+			}
+			if prev == nil {
+				q.head = r.ready
+			} else {
+				prev.ready = r.ready
+			}
+			if q.tail == r {
+				q.tail = prev
+			}
+		}
+		r.done = true
+		if r.listening {
+			v, _ := r.target.Call("removeEventListener", r.name, r.yes.Value)
+			drop(v)
+		}
+		if r.timed {
+			v, _ := r.target.Call("clearTimeout", r.timer)
+			drop(v)
+		}
+		drop(r.yes.Value)
+		drop(r.no.Value)
+		drop(r.target)
+		drop(r.name)
+		drop(r.timer)
+		drop(r.event.Value)
+		free(r, q.a)
+		return true
+	}
+	return false
+}
+
+// Free disconnects every outstanding callback and releases queued results.
+func (q *EventLoop) Free() {
+	q.limit = 0
+	for q.pending != nil {
+		q.Cancel(q.pending.event.ID)
+	}
+	q.a = nil
+	q.wake = nil
+}

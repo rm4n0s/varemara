@@ -71,3 +71,12 @@ the two sentinels, failure routes and the unsupported target path.
 
 TestFuncOf checks registration failures. TestPageCallbacks exercises
 nested delivery and slot reuse in Node and a real button in Chromium.
+
+### Browser completion queue
+
+EventLoop is a js/wasm32 addition. It uses FuncOf and owned Value clones.
+Host callbacks enqueue one event. Poll transfers ownership and disconnects
+both handlers. Cancel removes pending delivery and queued results. Free
+retires the queue without resetting its serial numbers. The offline fixture
+in examples/async-host/browser checks DOM, timer, promise, fetch and stream
+delivery, limits, late callbacks and disposal in Node and Chromium.

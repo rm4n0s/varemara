@@ -1,0 +1,105 @@
+// covers: VR-3580
+package main
+
+import (
+	"mem"
+	"syscall/js"
+)
+
+var queue js.EventLoop
+var tr *mem.Tracking
+var ticket js.EventID
+var posts int32
+
+type notifier struct{}
+
+var wake notifier
+
+func (n *notifier) Wake() { posts++ }
+
+//vare:export boot
+func boot() int32 {
+	context.allocator = mem.Heap()
+	tr = mem.NewTracking()
+	posts = 0
+	if err := queue.Init(8, &wake, tr); err != nil {
+		return -1
+	}
+	return 1
+}
+func drop(v js.Value) { _ = v.Release() }
+func add(kind int32) cant {
+	g := try js.Global()
+	defer drop(g)
+	input := try g.Get("input")
+	defer drop(input)
+	switch kind {
+	case 1:
+		ticket = try queue.Promise(input)
+	case 2:
+		ticket = try queue.After(0)
+	case 3:
+		ticket = try queue.Listen(input, "ping")
+	case 4:
+		ticket = try queue.Fetch(input)
+	case 5:
+		ticket = try queue.Read(input)
+	case 6:
+		ticket = try queue.After(60000)
+	}
+}
+
+//vare:export submit
+func submit(kind int32) int32 {
+	context.allocator = mem.Heap()
+	if err := add(kind); err != nil {
+		return -1
+	}
+	return 1
+}
+
+//vare:export remove
+func remove() int32 {
+	if queue.Cancel(ticket) {
+		return 1
+	}
+	return 0
+}
+
+//vare:export poll
+func poll() int32 {
+	context.allocator = mem.Heap()
+	var events [1]js.Event
+	if queue.Poll(events[:]) == 0 {
+		return 0
+	}
+	v := events[0].Value
+	defer drop(v)
+	g, err := js.Global()
+	if err != nil {
+		return -1
+	}
+	defer drop(g)
+	if err := g.Set("result", v); err != nil {
+		return -1
+	}
+	if events[0].Rejected {
+		return 2
+	}
+	return 1
+}
+
+//vare:export notifications
+func notifications() int32 { return posts }
+
+//vare:export shutdown
+func shutdown() int32 {
+	context.allocator = mem.Heap()
+	queue.Free()
+	n, err := js.LiveValues()
+	if err != nil || n != 0 || tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		return -1
+	}
+	tr.Destroy()
+	return 1
+}

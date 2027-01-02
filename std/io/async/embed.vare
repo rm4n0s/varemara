@@ -1,0 +1,24 @@
+package async
+
+// WakeTarget posts an event to the host without blocking. Wake may run
+// under source locks on any thread. It must not reenter the loop.
+type WakeTarget interface {
+	Wake()
+}
+
+// SetWake registers the host's queue notification for coalesced posts,
+// including worker results and token cancellation. Call on the owner.
+// SetWake(nil) waits for prior posts to return before releasing the target.
+func (l *Loop) SetWake(w WakeTarget) { l.signal.SetWake(w) }
+
+// NextTimeout returns the next timer delay in milliseconds, zero when
+// work is already queued and -1 when no timer is armed. Call Poll on
+// each host wake or deadline and after submission. Also poll sockets on
+// each host frame or on native readiness. The hook cannot observe a
+// kernel event until the network driver is polled.
+func (l *Loop) NextTimeout() int {
+	if l.count != 0 || l.again || l.signal.Pending() {
+		return 0
+	}
+	return l.timeout()
+}

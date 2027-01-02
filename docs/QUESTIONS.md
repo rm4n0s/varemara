@@ -9779,3 +9779,16 @@ first error. Ordered sinks use a single FIFO worker and explicit drain.
 
 **If changed** Revisit one-byte inputs, split output, failed flush and
 template cancellation during a stalled write.
+
+## 2584. What wakes an embedding host? (2027-01-02, step 86.2)
+
+**Chosen meanwhile** Signal posts a coalesced notification after releasing
+its mutex. Wait for in-flight posts before replacing the target. Native
+hosts combine bounded Poll with the nearest timer and frame-driven network
+progress. A browser uses its existing event thread and a bounded queue of
+one-shot promises, timers and listeners. Retire registrations through the
+existing JavaScript bridge. Cancellation stops delivery independently of
+the caller's transport ownership.
+
+**If changed** Revisit nested removal, notification replacement, serial
+reuse, bounded delivery and the browser disposal checks.
