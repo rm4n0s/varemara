@@ -28,7 +28,7 @@ Keep the input, callback captures and result alive until the call finishes.
 | `sync` locks, Once, conditions, wait groups and pool waits | Contention or application function. Keep lock ownership on one thread | 77.4 saturated workers, 84.3 affinity |
 | System user, time zones, environment discovery, trust stores, entropy, syscall, dynlib and FFI | Pool.CurrentUser, LoadLocation, SystemCertPool, Random, WithLibrary, Submit or Host.Submit | TestHost and 84.3-host-waits |
 | SQL DB, Conn, Stmt, Tx, Rows, Scanner and driver methods | sql.NewWorkers, DB and Conn submissions, Rows.ReadAsync, Tx and Stmt methods | TestAsync and 85.3-sql |
-| `bufio`, formatters, codecs, archives, compression, images, multipart, textproto, templates, logging, profiling, destiny dumps and package tools | Transitive Reader, Writer, filesystem, hooks and flush | 86.1 slow decoder and failed flush |
+| `bufio`, formatters, codecs, archives, compression, images, multipart, textproto, templates, logging, profiling, destiny dumps and package tools | Pool.Consume, Produce, Drain and dedicated Pool.Submit calls | TestConsumerFormats, TestConsumerProgress and TestConsumerLogging |
 | Browser values and callbacks, GUI event sources | Host-owned events and thread-affine calls | 86.2 disposal with pending events |
 | Other memory operations, including arithmetic, hashes, byte scans and data structures | Direct with resident inputs. Comparators, custom allocators and user callbacks inherit their own waits | 77.2 resident decode, 86.1 CPU jobs |
 
@@ -336,3 +336,25 @@ loop slots for control messages. Cancel queued or active IDs, collect their
 results and close streams before releasing their owners. A blocking driver
 still has to return before the operation can retire. Close the DB and collect
 every completion before freeing pools. Closing admission wakes waiters.
+
+### Streaming consumers (86.1)
+
+Pass an existing decoder to Pool.Consume or an encoder to Pool.Produce.
+The worker owns the callback for one submission. Use StreamOptions.Window to
+limit each read and write. Short writes resume at the accepted prefix.
+Retained charges borrowed data in addition to the window. A codec's internal
+allocations still need its own limits. Bound decoded sizes separately.
+
+| Consumer | Where to run it | Completion and lifetime |
+|---|---|---|
+| bufio, fmt, JSON, CSV, textproto, multipart | Consume or Produce | Create the reader inside the callback. Keep it through the last record. Return to stop early. |
+| Compression, archive and image codecs | A dedicated pool for Consume or Produce | Close nested writers inside out. Keep the stream borrowed through Check. |
+| Text and HTML templates, formatters | Produce | Execute on the worker. Use Interrupt to unblock stalled output. |
+| log and slog handlers, tracing, profiling and destiny dumps | One FIFO worker per ordered sink | Submit whole records. Use output methods that return errors. Drain submits a flush after the records. Check every ID. |
+| HTTP file serving, package loaders, parsers reading files | HTTP worker handlers for ServeFile or FileServer, dedicated Pool.Submit for package walks and loads | Preserve ordinary range handling and filesystem access checks. Release open resources in the worker. |
+| Memory-only transforms, custom CPU-heavy callbacks | Direct API or a separate compute pool with Submit | Keep the I/O pool available to drain dependencies. |
+
+Flush is attempted after a successful callback. Close runs after every
+started callback even on failure. The first failure wins. On queued
+cancellation the callback may never start. Retain ownership of endpoints.
+An interrupt must wake a blocked call without waiting for the worker.

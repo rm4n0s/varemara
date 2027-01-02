@@ -1,0 +1,311 @@
+//vare:build !wasm32
+package async
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"encoding/csv"
+	"encoding/json"
+	"image"
+	"image/png"
+	"io"
+	"log"
+	"mem"
+	"mime/multipart"
+	"strings"
+	"sync"
+	"testing"
+	"text/template"
+)
+
+func readJSON(src io.Reader) cant {
+	dec := json.NewDecoder(src)
+	defer dec.Free()
+	var n int
+	try dec.Decode(&n)
+	if n != 12345 {
+		panic("split number")
+	}
+	try dec.Decode(&n)
+	if n != 19 {
+		panic("second number")
+	}
+}
+
+func readCSV(src io.Reader) cant {
+	r := csv.NewReader(src)
+	defer r.Free()
+	row := try r.Read(context.temp)
+	if len(row) != 2 || row[0] != "a,b" || row[1] != "value" {
+		panic("split csv")
+	}
+}
+
+func readPart(src io.Reader) cant {
+	r := multipart.NewReader(src, "bound")
+	defer r.Free()
+	part := try r.NextPart()
+	data := try io.ReadAll(part, context.temp)
+	try part.Close()
+	if strings.FromBytes(data, context.temp) != "payload" {
+		panic("split multipart")
+	}
+}
+
+func encodeArchive(dst io.Writer) cant {
+	g := gzip.NewWriter(dst)
+	w := tar.NewWriter(&g)
+	try w.WriteHeader(&tar.Header{Name: "text", Size: 5, Mode: 420})
+	_ = try io.WriteString(&w, "hello")
+	try w.Close()
+	try g.Close()
+}
+
+func decodeArchive(src io.Reader) cant {
+	g := try gzip.NewReader(src)
+	r := tar.NewReader(&g)
+	defer r.Free()
+	h := try r.Next()
+	data := try io.ReadAll(r, context.temp)
+	if h.Name != "text" || strings.FromBytes(data, context.temp) != "hello" {
+		panic("archive")
+	}
+	try g.Close()
+}
+
+func encodeImage(dst io.Writer) cant {
+	m := image.NewGray(image.Rect(0, 0, 3, 2))
+	defer m.Free()
+	m.Pix[1] = 43
+	try png.Encode(dst, m)
+}
+func decodeImage(src io.Reader) cant {
+	m := try png.Decode(src)
+	g := m.(*image.Gray)
+	defer g.Free()
+	if g.Pix[1] != 43 {
+		panic("pixel")
+	}
+}
+
+// covers: VR-3579
+func TestConsumerFormats(t *testing.T) {
+	l := testLoop(t)
+	defer l.Free()
+	p := workers(t)
+	defer p.Free()
+	texts := []string{"12345 19", "\"a,b\",value\r\n", "--bound\r\nContent-Disposition: form-data; name=\"x\"\r\n\r\npayload\r\n--bound--\r\n"}
+	decoders := []func(io.Reader) cant{readJSON, readCSV, readPart}
+	for i, text := range texts {
+		src := strings.NewReader(text)
+		id, err := p.Consume(l, &src, decoders[i], StreamOptions{Window: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := success(t, l, id).N; n > len(text) || n == 0 {
+			t.Fatal("read count")
+		}
+	}
+	enc := []func(io.Writer) cant{encodeImage, encodeArchive}
+	dec := []func(io.Reader) cant{decodeImage, decodeArchive}
+	for i, write := range enc {
+		var direct bytes.Buffer
+		defer direct.Free()
+		if err := write(&direct); err != nil {
+			t.Fatal(err)
+		}
+		sink := narrowWriter{width: 2}
+		defer sink.data.Free()
+		id, err := p.Produce(l, &sink, write, StreamOptions{Window: 3})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if success(t, l, id).N != direct.Len() || !bytes.Equal(sink.data.Bytes(), direct.Bytes()) {
+			t.Fatal("encoded bytes")
+		}
+		id, err = p.Consume(l, &sink.data, dec[i], StreamOptions{Window: 2})
+		if err != nil {
+			t.Fatal(err)
+		}
+		success(t, l, id)
+	}
+}
+
+type logSink struct {
+	buf             bytes.Buffer
+	closed, flushed int
+	failFlush       bool
+}
+
+func (s *logSink) Write(b []byte) int { return s.buf.Write(b) }
+func (s *logSink) Flush() cant SinkFlush {
+	s.flushed++
+	if s.failFlush {
+		fail SinkFlush("flush failed")
+	}
+}
+func (s *logSink) Close() cant { s.closed++ }
+
+// covers: VR-3579
+func TestConsumerLogging(t *testing.T) {
+	l := testLoop(t)
+	defer l.Free()
+	p := workers(t)
+	defer p.Free()
+	var sink logSink
+	defer sink.buf.Free()
+	for _, line := range []string{"a", "b"} {
+		id, err := p.Produce(l, &sink, func(w io.Writer) cant {
+			logger := log.New(w, "", 0)
+			defer free(logger)
+			try logger.Output(1, line)
+		}, StreamOptions{Window: 2})
+		if err != nil {
+			t.Fatal(err)
+		}
+		success(t, l, id)
+	}
+	sink.failFlush = true
+	id, err := p.Drain(l, &sink)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := one(t, l, id)
+	if err := c.Check(); err == nil || !err.HasRoute(logSink.Flush.SinkFlush) {
+		t.Fatal(err)
+	}
+	id, err = p.Produce(l, &sink, func(w io.Writer) cant {}, StreamOptions{Window: 1, Flush: &sink, Close: &sink})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c = one(t, l, id)
+	if err := c.Check(); err == nil || sink.closed != 1 || sink.flushed != 2 || strings.FromBytes(sink.buf.Bytes(), context.temp) != "a\nb\n" {
+		t.Fatal("flush ordering")
+	}
+}
+
+// covers: VR-3579
+func TestConsumerRefusal(t *testing.T) {
+	p := workers(t)
+	defer p.Free()
+	l := testLoop(t)
+	defer l.Free()
+	if _, err := p.Drain(l, nil); err == nil || !err.HasRoute(Pool.Drain.Unordered) {
+		t.Fatal(err)
+	}
+	if _, err := p.Produce(l, nil, nil); err == nil || !err.HasRoute(Pool.Produce.InvalidConsumer) {
+		t.Fatal(err)
+	}
+	if _, err := p.Consume(l, nil, nil); err == nil || !err.HasRoute(Pool.Consume.InvalidConsumer) {
+		t.Fatal(err)
+	}
+	r := emptyReader{n: 2}
+	source := streamSource{job: &consumerJob{stream: streamJob{src: &r}, options: StreamOptions{Window: 1}}}
+	if _, err := source.Read([]byte{0}); err == nil || !err.HasRoute(streamSource.Read.InvalidRead) {
+		t.Fatal(err)
+	}
+	if _, err := p.Consume(l, &r, readJSON, StreamOptions{Window: -1}); err == nil || !err.HasRoute(Pool.Consume->Pool.consume.InvalidWindow) {
+		t.Fatal(err)
+	}
+	if _, err := p.Consume(l, &r, readJSON, StreamOptions{Window: 4, Retained: 1}); err == nil || !err.HasRoute(Pool.Submit.QueueFull) {
+		t.Fatal(err)
+	}
+	orig := p.a
+	bad := mem.NewFailing(0, orig)
+	p.a = &bad
+	_, err := p.Consume(l, &r, readJSON)
+	p.a = orig
+	if err == nil || !err.HasRoute(Pool.Consume->Pool.consume.NoMemory) {
+		t.Fatal(err)
+	}
+	id, err := p.Consume(l, &r, readJSON, StreamOptions{Window: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := one(t, l, id)
+	if err := c.Check(); err == nil || !err.HasRoute(streamSource.Read.InvalidRead) {
+		t.Fatal(err)
+	}
+}
+
+type waitingStream struct {
+	started, release *sync.Chan[int]
+}
+
+func (s *waitingStream) Write(b []byte) int {
+	s.started.Send(1)
+	_, _ = s.release.Recv()
+	return len(b)
+}
+func (s *waitingStream) stop() { s.release.Send(1) }
+
+// covers: VR-3579
+func TestConsumerTemplate(t *testing.T) {
+	p := workers(t)
+	defer p.Free()
+	l := testLoop(t)
+	defer l.Free()
+	tpl := template.New("test")
+	defer tpl.Free()
+	if _, err := tpl.Parse("template"); err != nil {
+		t.Fatal(err)
+	}
+	s := waitingStream{started: sync.NewChan[int](1), release: sync.NewChan[int](1)}
+	defer s.started.Free()
+	defer s.release.Free()
+	id, err := p.Produce(l, &s, func(w io.Writer) cant { try tpl.Execute(w, nil) }, StreamOptions{Window: 1, Interrupt: s.stop})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = s.started.Recv()
+	cancelledEvent(t, l, id)
+}
+
+type slowJSON struct {
+	gate    *waitingStream
+	data    strings.Reader
+	started bool
+}
+
+func (s *slowJSON) Read(b []byte) int cant {
+	if !s.started {
+		s.started = true
+		s.gate.started.Send(1)
+		_, _ = s.gate.release.Recv()
+	}
+	return try s.data.Read(b)
+}
+
+// covers: VR-3579
+func TestConsumerProgress(t *testing.T) {
+	gate := waitingStream{started: sync.NewChan[int](1), release: sync.NewChan[int](1)}
+	defer gate.started.Free()
+	defer gate.release.Free()
+	src := slowJSON{gate: &gate, data: strings.NewReader("12345 19")}
+	p := workers(t)
+	defer p.Free()
+	l := testLoop(t)
+	defer l.Free()
+	ln, addr := listener(t, l)
+	peer := dial(t, addr)
+	defer peer.Free()
+	h := acceptPeer(t, l, ln)
+	var data [1]byte
+	id, err := p.Consume(l, &src, readJSON, StreamOptions{Window: 1, Interrupt: gate.stop})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = gate.started.Recv()
+	read := readWith(t, l, h, nil, data[:])
+	if _, err := peer.Write([]byte{7}); err != nil {
+		t.Fatal(err)
+	}
+	if success(t, l, read).N != 1 || data[0] != 7 {
+		t.Fatal("stalled")
+	}
+	gate.stop()
+	if success(t, l, id).N != 8 {
+		t.Fatal("decode")
+	}
+}

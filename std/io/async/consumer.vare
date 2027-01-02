@@ -1,0 +1,166 @@
+package async
+
+import (
+	"cancel"
+	"io"
+)
+
+// Flusher makes buffered data visible on the underlying stream.
+type Flusher interface {
+	Flush() cant
+}
+
+// StreamOptions describes one consumer job. The pool charges Window
+// (default 32 KiB) and Retained bytes through Check. Count borrowed
+// captures and codec state in Retained. An interrupt must be nonblocking
+// and safe concurrently with the underlying stream. Flush follows success.
+// Close runs once after a started callback, including on failure.
+type StreamOptions struct {
+	Window, Retained int
+	Interrupt        func()
+	Flush            Flusher
+	Close            io.Closer
+}
+
+// Consume runs decode on a worker and caps every underlying Read.
+// Return to stop early. Borrow src and referenced data through Check.
+// The callback's Reader expires when the callback returns.
+func (p *Pool) Consume(l *Loop, src io.Reader, decode func(io.Reader) cant, options StreamOptions = StreamOptions{}) ID cant InvalidConsumer {
+	if src == nil || decode == nil {
+		fail InvalidConsumer("async: missing source or decoder")
+	}
+	return try p.consume(l, src, nil, decode, nil, options)
+}
+
+// Produce runs encode on a worker. Finish each bounded write, including
+// short writes, before accepting more output. Keep dst and referenced
+// data alive through Check. N counts bytes accepted by dst.
+func (p *Pool) Produce(l *Loop, dst io.Writer, encode func(io.Writer) cant, options StreamOptions = StreamOptions{}) ID cant InvalidConsumer {
+	if dst == nil || encode == nil {
+		fail InvalidConsumer("async: missing sink or encoder")
+	}
+	return try p.consume(l, nil, dst, nil, encode, options)
+}
+
+// Drain submits a flush after earlier jobs on a one-worker pool.
+// Check every earlier result separately. A queued cancellation can
+// prevent this call from running. Keep a slot for it or submit after Check.
+func (p *Pool) Drain(l *Loop, dst Flusher) ID cant Unordered {
+	if p.cfg.Workers != 1 || dst == nil {
+		fail Unordered("async: drain needs a flusher and a serial pool")
+	}
+	return try p.Submit(l, func() cant { try dst.Flush() })
+}
+
+type consumerJob struct {
+	stream  streamJob
+	options StreamOptions
+	decode  func(io.Reader) cant
+	encode  func(io.Writer) cant
+}
+
+func (p *Pool) consume(l *Loop, r io.Reader, w io.Writer, read func(io.Reader) cant, write func(io.Writer) cant, opt StreamOptions) ID cant InvalidWindow, NoMemory {
+	if opt.Window == 0 {
+		opt.Window = 32 << 10
+	}
+	if opt.Window < 0 || opt.Retained < 0 || opt.Window > MaxRetained-opt.Retained {
+		fail InvalidWindow("async: invalid stream budget")
+	}
+	j, ok := new(consumerJob, p.a)
+	if !ok {
+		fail NoMemory("async: no memory for consumer")
+	}
+	j.stream = streamJob{p: p, src: r, dst: w}
+	j.options = opt
+	j.options.Interrupt = nil
+	if read != nil {
+		j.decode, ok = clone(read, p.a)
+	} else {
+		j.encode, ok = clone(write, p.a)
+	}
+	if ok && opt.Interrupt != nil {
+		j.stream.stop, ok = clone(opt.Interrupt, p.a)
+	}
+	if !ok {
+		j.Release(false)
+		fail NoMemory("async: no memory for callback")
+	}
+	id, err := p.Submit(l, j.run, opt.Window+opt.Retained, j)
+	if err != nil {
+		j.Release(false)
+		fail err
+	}
+	return id
+}
+
+type streamSource struct{ job *consumerJob }
+type streamSink struct{ job *consumerJob }
+
+// Read checks cancellation before pulling another window.
+func (s *streamSource) Read(b []byte) int cant InvalidRead {
+	j := s.job
+	try cancel.Check()
+	b = b[:min(len(b), j.options.Window)]
+	n := try j.stream.src.Read(b)
+	if n < 0 || n > len(b) {
+		fail InvalidRead("async: invalid source count")
+	}
+	j.stream.n += n
+	return n
+}
+
+// Write drains short writes and observes cancellation between windows.
+func (s *streamSink) Write(b []byte) int cant {
+	j := s.job
+	for sent := 0; sent < len(b); {
+		try cancel.Check()
+		chunk := b[sent:]
+		sent += try j.stream.write(chunk[:min(len(chunk), j.options.Window)])
+	}
+	return len(b)
+}
+
+func (j *consumerJob) run() cant {
+	var err error
+	if j.decode != nil {
+		err = j.decode(&streamSource{job: j})
+	} else {
+		err = j.encode(&streamSink{job: j})
+	}
+	if err == nil && j.options.Flush != nil {
+		err = j.options.Flush.Flush()
+	}
+	if j.options.Close != nil {
+		context.cancel = nil
+		closed := j.options.Close.Close()
+		if err == nil {
+			err = closed
+		} else {
+			free(closed)
+		}
+	}
+	fail err
+}
+
+// Count reports the accepted byte prefix even on failure.
+func (j *consumerJob) Count() int { return j.stream.n }
+
+// Interrupt calls the nonblocking wake target.
+func (j *consumerJob) Interrupt() { j.stream.Interrupt() }
+
+// Discard has no outstanding callback after worker retirement.
+func (j *consumerJob) Discard() {}
+
+// Release ends the stream and callback loans.
+func (j *consumerJob) Release(keep bool) {
+	if j.decode != nil {
+		free(j.decode)
+	}
+	if j.encode != nil {
+		free(j.encode)
+	}
+	if j.stream.stop != nil {
+		free(j.stream.stop)
+	}
+	free(j, j.stream.p.a)
+}

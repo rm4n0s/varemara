@@ -9768,3 +9768,14 @@ until the result is checked or the loop is freed.
 
 **If changed** Revisit the single-write counters, saturated connection
 wait, delayed cancellation, invalid connection and recording tests.
+
+## 2583. How do synchronous codecs drive asynchronous streams? (2027-01-02, step 86.1)
+
+**Chosen meanwhile** Keep a whole codec session on one bounded worker.
+Limit each underlying transfer and preserve the codec's read-ahead. Charge
+the window and caller-declared retained state. Let the caller interrupt a
+blocked endpoint explicitly. Flush on success, then close, retaining the
+first error. Ordered sinks use a single FIFO worker and explicit drain.
+
+**If changed** Revisit one-byte inputs, split output, failed flush and
+template cancellation during a stalled write.

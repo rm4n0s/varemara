@@ -355,3 +355,12 @@ NewPoolWithCleanup adds a dedicated thread for late-result disposal.
 The original operation owns the admission slot through Check. A blocked
 regular worker can therefore depend on an earlier result being discarded.
 TestAsyncLateDiscard in database/sql holds the last connection this way.
+
+### Stream consumers
+
+Pool.Consume and Produce cap each underlying transfer and charge the
+declared retention. A caller supplies the codec, interrupt, optional flush
+and close. Pool.Drain is a FIFO flush on a one-worker pool. TestConsumer
+covers split records, compressed tar and PNG round trips, short writes,
+logging and flush errors, template cancellation and unrelated TCP progress.
+No byte loop was added. The codec and underlying stream move the data.

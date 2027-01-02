@@ -9486,3 +9486,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Tests:** Fifteen SQL tests. Count recording leaves before Dump drains them. Verify one write across retry and uncertain failure, worker saturation, reset, invalidation, cleanup and delayed cancellation. A distinctive marker is absent from the serialized outcomes.
 - **Checks:** All 18 quick checks passed without omissions. GCC thread sanitizer passed focused SQL tests. Native SQL and async suites, three portchecks and reqtrace passed on Linux amd64. Other hosts untested.
 - **Proof:** Read docs/implemented-proofs/85.3-sql.txt. Native, GCC and Clang show one write, zero connections after shutdown and no tracked allocations left. Full qualification deferred through the v0.30 alpha.
+
+## 86.1 Bound streaming codec and log work
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-86.1-stream-consumers
+- **Summary:** Adapt existing codecs and writers with bounded windows, callback retention, cancellation, flush, close and a serial drain.
+- **Main files:** std/io/async/consumer*.vare and the consumer inventory in std/ASYNC.md.
+- **Tests:** TestConsumer exercises one-byte JSON, CSV and multipart, PNG and compressed tar byte equality, logging and failed flush, template cancellation, memory refusal and TCP during a stalled decode. The complete package required a direct route assertion for invalid counts in addition to the decoder path.
+- **Checks:** All 15 quick checks passed without omissions. Native package, focused GCC thread sanitizer, reqtrace and portcheck passed on Linux amd64. Other hosts untested.
+- **Proof:** Step 86.3 records platform coverage. Full qualification deferred through the v0.30 alpha.
