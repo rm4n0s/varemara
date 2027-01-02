@@ -1,0 +1,205 @@
+package http2
+
+import (
+	"crypto/tls"
+	"net"
+	"time"
+)
+
+// Waker schedules another turn on the connection owner.
+type Waker interface {
+	Wake()
+}
+
+// AsyncConn drives the regular server state machine without reader and
+// writer threads. Its transport reads and writes only in-memory buffers.
+// Except for Wake, all methods belong to one event loop.
+type AsyncConn struct {
+	sc   *serverConn
+	wake Waker
+	conf Config
+
+	pending                  FrameWriteRequest
+	preface, failed, discard bool
+	frames                   blockScan
+}
+
+// StartAsync prepares the connection and stages the server preface.
+// The caller retains the handler, transport and waker until Free.
+func (s *Server) StartAsync(c net.Conn, opts *ServeConnOpts, state *tls.ConnectionState, wake Waker) *AsyncConn {
+	l := new(AsyncConn)
+	l.wake = wake
+	sc, conf, ok := s.prepareConn(c, opts, nil, l, state)
+	l.conf = conf
+	if ok {
+		sc.sendInitial(conf)
+	} else {
+		l.failed = true
+	}
+	return l
+}
+
+// stage keeps the scheduler's request pinned through the transport
+// completion, including an encoder reference to a stream being reset.
+func (l *AsyncConn) stage(wr FrameWriteRequest) {
+	sc := l.sc
+	sc.writingFrameAsync = true
+	sc.needsFrameFlush = false
+	l.pending = wr
+	err := wr.write.writeFrame(sc)
+	if err == nil {
+		err = sc.bw.Flush()
+	}
+	if err != nil {
+		l.failed = true
+		free(err)
+	}
+}
+
+// Written releases the staged frame and may immediately stage another one.
+func (l *AsyncConn) Written(err error) {
+	sc := l.sc
+	if err != nil {
+		l.failed = true
+		return
+	}
+	wr := l.pending
+	l.pending = FrameWriteRequest{}
+	if !sc.serve(l.conf, &serveMsg{kind: msgWroteFrame, wr: wr}) {
+		l.failed = true
+	}
+}
+
+// blockScan finds the end of one frame or header sequence. It never
+// modifies HPACK state and never revisits an accepted continuation.
+type blockScan struct {
+	pos    int
+	stream uint32
+}
+
+func (b *blockScan) scan(p []byte, maxFrame, maxHeader uint32) (int, ErrCode) {
+	for len(p)-b.pos >= frameHeaderLen {
+		h := decodeFrameHeader(p[b.pos:])
+		if h.Length > maxFrame {
+			return 0, ErrCodeFrameSize
+		}
+		if b.pos != 0 && (h.Type != FrameContinuation || h.StreamID != b.stream) ||
+			b.pos == 0 && h.Type == FrameContinuation {
+			return 0, ErrCodeProtocol
+		}
+		end := b.pos + frameHeaderLen + int(h.Length)
+		headers := h.Type == FrameHeaders || h.Type == FrameContinuation
+		// Include frame headers in this bound so an unlimited train of
+		// empty CONTINUATION frames cannot consume connection memory.
+		if headers && int64(end) > 2*int64(maxHeader)+int64(maxFrame) {
+			return 0, ErrCodeEnhanceYourCalm
+		}
+		if len(p) < end {
+			break
+		}
+		if !headers || h.Flags.Has(FlagHeadersEndHeaders) {
+			*b = blockScan{}
+			return end, ErrCodeNo
+		}
+		b.pos, b.stream = end, h.StreamID
+	}
+	return 0, ErrCodeNo
+}
+
+// Input consumes at most one complete unit of p through the transport.
+// Retain the suffix and append more bytes when it returns zero.
+func (l *AsyncConn) Input(p []byte) int {
+	sc := l.sc
+	if l.failed || l.discard {
+		return 0
+	}
+	if !l.preface {
+		if len(p) < len(ClientPreface) {
+			return 0
+		}
+		if err := sc.readPreface(); err != nil {
+			l.failed = true
+			return 0
+		}
+		l.preface = true
+		sc.prefaceReceived(l.conf)
+		sc.settingsTimer = time.AfterFunc(firstSettingsTimeout, func() { sc.onSettingsTimer() }, sc.alloc)
+		sc.lastFrameTime = time.Now()
+		return len(ClientPreface)
+	}
+	n, code := l.frames.scan(p, sc.framer.maxReadSize, sc.framer.maxHeaderListSize())
+	if code != ErrCodeNo {
+		l.discard = true
+		sc.goAway(code)
+		return len(p)
+	}
+	if n == 0 {
+		return 0
+	}
+	f, err := sc.framer.ReadFrame()
+	terminal := terminalReadFrameError(err)
+	if !sc.serve(l.conf, &serveMsg{kind: msgReadFrame, f: f, err: err}) {
+		l.failed = true
+	}
+	if terminal {
+		l.discard = true
+	}
+	return n
+}
+
+// Poll handles queued events without waiting for a stream or timer.
+func (l *AsyncConn) Poll() bool {
+	for !l.failed {
+		m, ok := l.sc.q.poll()
+		if !ok {
+			break
+		}
+		if !l.sc.serve(l.conf, &m) {
+			l.failed = true
+		}
+	}
+	return !l.failed
+}
+
+// Reading reports whether to continue receiving frames.
+func (l *AsyncConn) Reading() bool { return !l.discard && !l.failed }
+
+func (sc *serverConn) stopServing() {
+	if sc.stopped {
+		return
+	}
+	sc.stopped = true
+	sc.stopTimers()
+	sc.doneServing.Close()
+	sc.closeAllStreamsOnConnClose()
+}
+
+// Drain cancels open streams. Wait for another wakeup if a handler
+// has not yet returned. The event loop never joins a running handler.
+func (l *AsyncConn) Drain() bool {
+	sc := l.sc
+	sc.stopServing()
+	for sc.curHandlers > 0 {
+		m, ok := sc.q.poll()
+		if !ok {
+			return false
+		}
+		if m.kind == msgHandlerDone {
+			sc.curHandlers--
+		}
+		m.wr.release(sc.alloc)
+		free(m.fn)
+		free(m.err)
+	}
+	return true
+}
+
+// Free follows Drain and the final transport completions.
+func (l *AsyncConn) Free() {
+	sc := l.sc
+	a := sc.alloc
+	sc.srv.unregisterConn(sc)
+	l.pending.release(a)
+	sc.free()
+	free(l, a)
+}

@@ -2901,7 +2901,7 @@ type Server struct {
 
 	Handler Handler // handler to invoke, http.DefaultServeMux if nil
 
-	// Async opts into HTTP/1 on TCP or TLS. Nil keeps the usual server,
+	// Async selects loop-driven HTTP. Nil keeps the usual server,
 	// including TLS and HTTP/2. Keep the configuration unchanged until Free.
 	Async      *AsyncConfig
 	background *asyncServer
@@ -3498,7 +3498,7 @@ func asyncTransport(l net.Listener) (*net.TCPListener, bool) {
 
 // Serve accepts incoming connections on l. By default each connection
 // runs on its own thread. With Async set, a loop owns the TCP sockets
-// and handlers receive a ResponseWriter without optional interfaces.
+// and optional writer methods depend on the protocol and handler mode.
 //
 // Serve always fails, and closes l, which the caller frees.
 // After [Server.Shutdown] or [Server.Close] the tag is ServerClosed (in Go
@@ -3519,7 +3519,12 @@ func (s *Server) Serve(l net.Listener) cant ServerClosed, AsyncListener grows Se
 	var secure *tls.Config
 	var admission *async.Acceptor
 	if s.Async != nil {
-		try s.checkAsync()
+		_, wrapped := l.(*tlsListener)
+		_, _, tlsWrapped := tls.ListenerTransport(l)
+		try s.checkAsync(wrapped || tlsWrapped)
+		if p := s.loopProtocols(); p.HTTP2() || p.UnencryptedHTTP2() {
+			try s.setupHTTP2_ServeTLS()
+		}
 		if tl, ok := l.(*tlsListener); ok {
 			l, secure = tl.inner, tl.config
 		} else if inner, config, ok := tls.ListenerTransport(l); ok {
@@ -3786,7 +3791,7 @@ func (s *Server) ServeTLS(l net.Listener, certFile, keyFile string) cant AsyncTL
 			}
 			fail AsyncTLS("http: asynchronous HTTPS needs a TCP listener")
 		}
-		if err := s.checkAsync(); err != nil {
+		if err := s.checkAsync(true); err != nil {
 			_ = l.Close()
 			fail err
 		}
@@ -3837,8 +3842,7 @@ func (s *Server) tlsConfig(certFile, keyFile string, supplied *tls.Config = nil)
 		*config = *s.TLSConfig
 	}
 	if s.Async != nil {
-		config.NextProtos = make([]string, 1, a)
-		config.NextProtos[0] = "http/1.1"
+		config.NextProtos = adjustNextProtos(nil, s.loopProtocols(), a)
 	} else {
 		config.NextProtos = adjustNextProtos(config.NextProtos, s.protocols(), a)
 	}
@@ -4078,7 +4082,7 @@ func ListenAndServeTLS(addr, certFile, keyFile string, handler Handler) cant {
 // vet:borrow keyFile
 func (s *Server) ListenAndServeTLS(certFile, keyFile string) cant AsyncTLS {
 	if s.Async != nil {
-		try s.checkAsync()
+		try s.checkAsync(true)
 		if !hasServerCert(s.TLSConfig) && (certFile == "" || keyFile == "") {
 			fail AsyncTLS("http: HTTPS needs a certificate and key or a TLS configuration")
 		}

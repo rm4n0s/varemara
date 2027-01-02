@@ -199,6 +199,11 @@ func (s *Server) initTLS() (tlsClientConfig *tls.Config) cant {
 	}
 	a := s.tlsMemory.Allocator()
 
+	if s.EnableHTTP2 && s.Config.Async != nil && s.Config.Protocols == nil {
+		p := new(http.Protocols, a)
+		p.SetHTTP2(true)
+		s.Config.Protocols = p
+	}
 	existingConfig := s.TLS
 	config := new(tls.Config, a)
 	if existingConfig != nil {

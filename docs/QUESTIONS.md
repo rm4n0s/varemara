@@ -9627,3 +9627,9 @@ The port uses the active version's Unicode 17.0.0 data, including its defaults f
 **Chosen meanwhile** Workers can wait for Hijack to flush output and cancel read-ahead. Inline handlers call Takeover before writing. They pass one Tunnel with owned buffered bytes and absolute deadlines to another loop. Adopt transfers TCP or the existing TLS codec only on success. Server shutdown and transfer serialize on the connection list. This prevents a second owner from closing a socket while preserving the original handler lifetime for a worker's buffered reader.
 
 **If changed** Revisit the tunnel ownership tests, IOCP handle transfer and the rule that an active streaming body must reach EOF first.
+
+## 2564. How does an async server select HTTP/2 and bound fragmented headers? (2027-01-02, step 80.1)
+
+**Chosen meanwhile** Keep HTTP/1 as the async default. Select TLS HTTP/2 with Protocols or HTTP2 settings and cleartext prior knowledge with UnencryptedHTTP2. Test servers honour EnableHTTP2. Once selected the protocol stays fixed. Before invoking the shared framer, scan the length and stream ID of each frame in an incomplete header block. Bound the total encoded sequence including framing to twice the header list limit plus one maximum frame. This bounds empty continuations without replaying HPACK changes.
+
+**If changed** Revisit the wire bound and protocol matrix tests together.

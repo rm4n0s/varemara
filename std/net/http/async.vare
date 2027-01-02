@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-// AsyncConfig opts into HTTP/1 over TCP or TLS. The zero value
+// AsyncConfig opts into loop-driven HTTP over TCP or TLS. The zero value
 // uses one I/O loop and one separate handler thread.
 type AsyncConfig struct {
 	// Workers counts I/O loops and defaults to one.
@@ -45,17 +45,18 @@ type AsyncConfig struct {
 	BodyWindow int
 }
 
-func (s *Server) checkAsync() cant InvalidAsync {
+func (s *Server) checkAsync(secure bool = false) cant InvalidAsync {
 	cfg := s.Async
 	if cfg == nil {
 		return
 	}
 	_, consumes := s.Handler.(AsyncBodyHandler)
+	p := s.loopProtocols()
 	if cfg.BodyWindow < 0 || cfg.BodyWindow > 1<<30 || cfg.Inline && cfg.BodyWindow > 0 && !consumes ||
 		cfg.Workers < 0 || cfg.Workers > 256 || cfg.HandlerWorkers < 0 || cfg.HandlerWorkers > 1024 ||
 		cfg.MaxQueuedRequests < 0 || cfg.MaxQueuedRequests > 1<<20 || cfg.MaxResponseBytes < 0 || cfg.MaxResponseBytes > 1<<30 ||
 		cfg.MaxBodyBytes < 0 || cfg.Inline && (cfg.HandlerWorkers != 0 || cfg.MaxQueuedRequests != 0) || s.MaxConns < 0 || s.maxConns() > 1<<20 ||
-		len(s.TLSNextProto) != 0 || s.HTTP2 != nil || s.Protocols != nil && (s.Protocols.HTTP2() || s.Protocols.UnencryptedHTTP2()) {
+		len(s.TLSNextProto) != 0 || !p.HTTP1() && (secure && !p.HTTP2() || !secure && !p.UnencryptedHTTP2()) {
 		fail InvalidAsync("http: incompatible asynchronous server options")
 	}
 }
@@ -101,6 +102,7 @@ type asyncServer struct {
 // A connection is assigned once. Socket completions, worker replies and
 // admissions all run on the owner thread. The mutex only protects posting.
 type asyncOwner struct {
+	http2Ready uint32
 	*asyncServer
 	loop       *async.Loop
 	main       *thread.Thread
@@ -360,6 +362,13 @@ func (b *asyncOwner) run() cant {
 			}
 			w = next
 		}
+		if atomic.SwapUint32(&b.http2Ready, 0) != 0 {
+			for _, wire := range b.live {
+				if wire.h2 != nil {
+					wire.driveHTTP2()
+				}
+			}
+		}
 		freeAll(context.temp)
 		n := try b.loop.Wait(batch[:])
 		for i := 0; i < n; i++ {
@@ -374,6 +383,11 @@ func (b *asyncOwner) run() cant {
 			}
 			w := b.live[item.Conn]
 			err := item.Check()
+			if w.h2 != nil {
+				w.completeHTTP2(item.ID, item.N, err)
+				free(err)
+				continue
+			}
 			kind := item.Kind
 			if kind == async.ProviderDone {
 				kind = w.secureKind
@@ -390,6 +404,8 @@ func (b *asyncOwner) run() cant {
 // asyncWire presents exactly one framed message to conn.readRequest and
 // the response writer. Neither the parser nor the handler touches the socket.
 type asyncWire struct {
+	h2                            *loopHTTP2
+	selected                      bool
 	tunnel                        *Tunnel
 	detaching                     bool
 	event                         *eventResponse
@@ -943,6 +959,9 @@ func (f *chunkFrame) scan(p []byte, limit int64, window int = 0) int {
 }
 
 func (w *asyncWire) progress() {
+	if !w.selected && w.selectCleartext() {
+		return
+	}
 	c := w.c
 	limit := c.server.Async.MaxBodyBytes
 	if c.server.Async.Inline && limit == 0 {

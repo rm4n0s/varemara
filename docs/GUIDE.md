@@ -2085,7 +2085,11 @@ Set `Server.Async` before serving to share a fixed number of threads
 across HTTP/1 connections. Use `ListenAndServeTLS` or `ServeTLS` for
 HTTPS. The TLS listener advertises HTTP/1.1 and supplies `Request.TLS`
 to the same mux. Certificate callbacks run on a bounded worker pool.
-Keep the default server for HTTP/2.
+To offer HTTP/2, set `Server.Protocols` to an `http.Protocols` with
+`SetHTTP2(true)`. Add `SetHTTP1(true)` to support both on TLS. On a
+plain TCP listener, `SetUnencryptedHTTP2(true)` accepts clients that
+start with the HTTP/2 preface. A test server can set `EnableHTTP2`
+before `StartTLS`.
 
 Pass the same handler to an unstarted test server and set its
 `Config.Async` before `StartTLS`. Its `Client()` trusts the test certificate.
@@ -2230,7 +2234,7 @@ visit 3
 visits 3
 ```
 
-**HTTP/2** is in `net/http`, as in Go: a server that serves TLS (`ServeTLS`, `ListenAndServeTLS`, an `httptest` server with `EnableHTTP2`) offers `h2` and `http/1.1` in the handshake, and a client of the `Transport` asks for `h2` first, so two programs that speak TLS speak HTTP/2 when both can, and `Response.Proto` is `HTTP/2.0`. Nothing in a handler changes: the same `Handler`, `Flusher`, trailers and `Pusher`. What differs is that a connection carries many requests at once, each answered by a thread of its own (at most `MaxConcurrentStreams`, 250, for a connection, which counts as one connection toward `MaxConns`), and that the memory of a request and its body is good until the handler returns. A server that wants HTTP/1.1 only sets `Protocols` (`SetHTTP1(true)`) or an empty `TLSNextProto`; the same fields of a `Transport` turn it off for a client, and `ForceAttemptHTTP2` turns it on when the program has its own `TLSClientConfig` or dialer. A program that imports `net/http` is about 1.1 MB larger for the code of HTTP/2 (it is linked by reachability, as everything is). Unencrypted HTTP/2 (h2c) and HTTP/3 are not here. `Request.Trace`, a `*httptrace.ClientTrace`, is Varemara's place of the hooks that Go hangs on the context of a request.
+**HTTP/2** is in `net/http`, as in Go: a server that serves TLS (`ServeTLS`, `ListenAndServeTLS`, an `httptest` server with `EnableHTTP2`) offers `h2` and `http/1.1` in the handshake, and a client of the `Transport` asks for `h2` first, so two programs that speak TLS speak HTTP/2 when both can, and `Response.Proto` is `HTTP/2.0`. Nothing in a handler changes: the same `Handler`, `Flusher`, trailers and `Pusher`. What differs is that a connection carries many requests at once, each answered by a thread of its own (at most `MaxConcurrentStreams`, 250, for a connection, which counts as one connection toward `MaxConns`), and that the memory of a request and its body is good until the handler returns. A server that wants HTTP/1.1 only sets `Protocols` (`SetHTTP1(true)`) or an empty `TLSNextProto`; the same fields of a `Transport` turn it off for a client, and `ForceAttemptHTTP2` turns it on when the program has its own `TLSClientConfig` or dialer. A program that imports `net/http` is about 1.1 MB larger for the code of HTTP/2 (it is linked by reachability, as everything is). The async server supports cleartext HTTP/2 with prior knowledge. HTTP/1 upgrade to h2c and HTTP/3 are unavailable. `Request.Trace`, a `*httptrace.ClientTrace`, is Varemara's place of the hooks that Go hangs on the context of a request.
 
 ```vare
 func hello(w http.ResponseWriter, r *http.Request) {

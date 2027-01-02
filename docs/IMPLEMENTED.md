@@ -9275,3 +9275,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** All 20 quick checks passed without omissions. Native focused HTTP, async transport and TLS tests, GCC thread sanitizer handoff tests, portcheck and reqtrace passed. The fixture matched with native, GCC, Clang and GCC sanitizers.
 - **Proof:** [79.3-streams](implemented-proofs/79.3-streams.txt) received A before sending Z with a one-byte body window and 32-byte response stage. CONNECT retained the first bytes. Second takeover failed. Server connections, live blocks and double frees returned to zero.
 - **Deviations and follow-ups:** Question 2563 records adoption and ownership. Linux amd64 only. IOCP handle duplication and kqueue transfer still need host checks. M79 ships with M80. Full qualification deferred through M87.
+
+## 80.1 Drive HTTP/2 frames incrementally
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-80.1-http2-frames
+- **Summary:** Async servers select HTTP/2 through ALPN or explicit cleartext prior knowledge. The loop retains partial input and serialized writes until completion. Both drivers share the framer, HPACK tables, TLS checks and server state machine. HTTP/1 remains the default on async listeners.
+- **Main files:** std/net/http/async_http2.vare, async and TLS dispatch, server setup, httptest, internal/http2/{server,async}.vare, package tests and notes, guides and ledger.
+- **Tests:** Default, HTTP/2-only, mixed, cleartext and rejected selections, settings and ping, interrupted continuations, oversize declarations and every split in a fragmented header sequence. Independent curl 8.21.0 with nghttp2 1.69.0 verified two responses each for HTTP/1 and HTTP/2 on both TCP and trusted TLS. The synchronous client passed repeated negotiated requests.
+- **Checks:** All 18 quick checks passed without omissions. Focused native tests, GCC thread sanitizer, reqtrace and portcheck passed. The first refactor moved synchronous thread routes. The shared serve switch now preserves them. The httptest regression caught duplicate active notifications. Async setup now marks the internal state without repeating the preface hook.
+- **Proof:** No separate transcript. Combined HTTP/2 proof in 80.3.
+- **Deviations and follow-ups:** Question 2564 records protocol selection and encoded header limits. Initial external measurements with the existing thread per stream were slower than both Go and Rust. Replace that dispatch and measure scheduling in 80.2. Full qualification deferred through M87.

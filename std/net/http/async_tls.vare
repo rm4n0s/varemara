@@ -67,5 +67,14 @@ func (w *asyncWire) negotiated(err error) {
 		return
 	}
 	c.tlsState, c.isTLS = w.secure.ConnectionState(), true
+	if c.tlsState.NegotiatedProtocol == "h2" {
+		w.startHTTP2()
+		return
+	}
+	if !c.server.loopProtocols().HTTP1() {
+		w.close()
+		return
+	}
+	w.selected = true
 	w.start(false)
 }

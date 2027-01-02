@@ -310,12 +310,12 @@ Compared once besides, when the client was ported, with programs that are not ke
 
 ## The server
 
-### Asynchronous HTTP/1
+### Asynchronous HTTP
 
 A non-nil `Server.Async` selects loop-driven HTTP/1 over TCP or TLS. Use
 ServeTLS, ListenAndServeTLS or Serve with a standard TLS listener to
 enable HTTPS. A plain TCP listener stays plain. The server clones TLS
-configuration and limits ALPN to HTTP/1.1, including configurations
+configuration and restricts ALPN to the enabled protocols, including configurations
 selected by a callback. It starts a shared handshake pool with at least
 two workers and otherwise one per loop. Unverified connections never
 reach the handler. Handshake failures go to the server log.
@@ -325,9 +325,17 @@ implement AsyncListener. AsyncTCP returns a TCP listener for direct loop
 admission or nil for one blocking Accept on the Serve thread. Each accepted
 socket must be a TCPConn. MaxConns includes handshakes. ServeTLS needs
 a TCP listener or adapter and ListenAndServeTLS requires a certificate source,
-otherwise they report AsyncTLS. Explicit HTTP/2 selections, custom
+otherwise they report AsyncTLS. Incompatible protocol and transport selections, custom
 protocol handlers, unlimited MaxConns or a limit over 2^20, negative
 counts and a negative body limit fail with InvalidAsync.
+
+HTTP/1 is the async default. Explicit Protocols selects HTTP/2 over TLS,
+cleartext HTTP/2 with prior knowledge or a mix with HTTP/1. With nil
+Protocols, a non-nil HTTP2 configuration also enables HTTP/2 over TLS.
+The loop fixes the protocol once and keeps one read and one write in
+flight. The ordinary HTTP/2 framer and HPACK tables see complete frames.
+A header sequence has an encoded wire limit of twice the header list
+limit plus one maximum frame, including continuation frame headers.
 
 Workers selects 1 to 256 loops and defaults to one. HandlerWorkers selects 1 to 1024 separate threads and defaults to the loop count. Each TCP connection stays on one loop, assigned round robin among loops with room. MaxConns is shared across listeners and loops.
 

@@ -505,3 +505,15 @@ Part 4 (step 41.8) wired the package into net/http (`std/net/http/http2.vare`, i
 6. **A complete response could be lost when starting the request thread failed.** A server may finish a response and stop the upload with `RST_STREAM(NO_ERROR)`. The reader can then use the last thread to close the upload before `RoundTrip` starts the writer. With a complete response and that reset, the caller finishes cleanup and hands back the response. `TestResponseBeforeRequestThread` holds the caller in `WroteHeaders` until the upload closes.
 
 The tests of Go's `transport_test.go` that needed net/http are in `std/net/http` (`http2_transport_test.vare` and the tests of the two modes), see its `PORT.md`.
+
+### Loop-owned server connections
+
+StartAsync shares connection setup, TLS checks, initial settings, the
+serve switch, flow control, Framer and HPACK with ServeConn. The caller
+supplies only in-memory reads and writes. Input scans each nine-byte
+header once before admitting a whole frame or continuation sequence.
+Each declared frame length is checked before waiting for its payload.
+The aggregate encoded header block including framing may use at most
+twice the header list limit plus one maximum frame. Written retires a
+staged frame and its stream reference on transport completion. Drain
+cancels the streams and waits across turns for handler returns.

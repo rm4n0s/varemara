@@ -328,6 +328,17 @@ func (s *Server) serveConn(c net.Conn, opts *ServeConnOpts, newf func(*serverCon
 	defer temp.Destroy()
 	context.temp = temp
 
+	sc, conf, ok := s.prepareConn(c, opts, newf, nil, nil)
+	defer sc.free()
+	defer s.unregisterConn(sc)
+	if ok {
+		_ = sc.serve(conf)
+	}
+}
+
+// Both drivers use the same flow windows, HPACK tables and TLS checks.
+func (s *Server) prepareConn(c net.Conn, opts *ServeConnOpts, newf func(*serverConn), loop *AsyncConn, tlsState *tls.ConnectionState) (*serverConn, Config, bool) {
+	a := context.allocator
 	hs := opts.BaseConfig
 	if hs == nil {
 		hs = &noServerConfig
@@ -358,13 +369,16 @@ func (s *Server) serveConn(c net.Conn, opts *ServeConnOpts, newf func(*serverCon
 	sc.countErrorFunc = conf.CountError
 	sc.pushEnabled = true
 	sc.sawClientPreface = opts.SawClientPreface
-	defer sc.free()
+	sc.loop = loop
+	if loop != nil {
+		sc.q.wake = loop.wake
+		loop.sc = sc
+	}
 	if newf != nil {
 		newf(sc)
 	}
 
 	s.registerConn(sc)
-	defer s.unregisterConn(sc)
 
 	switch {
 	case sc.hs.DisableClientPriority():
@@ -392,8 +406,12 @@ func (s *Server) serveConn(c net.Conn, opts *ServeConnOpts, newf func(*serverCon
 	sc.framer = fr
 
 	if tc, ok := c.(connectionStater); ok {
+		state := tc.ConnectionState()
+		tlsState = &state
+	}
+	if tlsState != nil {
 		sc.tlsState = new(tls.ConnectionState, a)
-		*sc.tlsState = tc.ConnectionState()
+		*sc.tlsState = *tlsState
 
 		// Optionally override the ConnectionState in tests.
 		if sc.hooks != nil {
@@ -412,7 +430,7 @@ func (s *Server) serveConn(c net.Conn, opts *ServeConnOpts, newf func(*serverCon
 		// 5.4.1) of type INADEQUATE_SECURITY.
 		if sc.tlsState.Version < tls.VersionTLS12 {
 			sc.rejectConn(ErrCodeInadequateSecurity, "TLS version too low")
-			return
+			return sc, conf, false
 		}
 
 		if sc.tlsState.ServerName == "" {
@@ -440,11 +458,11 @@ func (s *Server) serveConn(c net.Conn, opts *ServeConnOpts, newf func(*serverCon
 			// Let's see how it plays out first.
 			why := fmt.SprintfIn(context.temp, "Prohibited TLS 1.2 Cipher Suite: %x", sc.tlsState.CipherSuite)
 			sc.rejectConn(ErrCodeInadequateSecurity, why)
-			return
+			return sc, conf, false
 		}
 	}
 
-	sc.serve(conf)
+	return sc, conf, true
 }
 
 // vet:borrow debug
@@ -458,6 +476,8 @@ func (sc *serverConn) rejectConn(err ErrCode, debug string) {
 }
 
 type serverConn struct {
+	lastFrameTime time.Time
+	loop          *AsyncConn
 	// Immutable:
 	srv         *Server
 	hs          ServerConfig
@@ -783,6 +803,7 @@ type serveMsg struct {
 // A serveQueue is the mailbox of the serve loop: many threads push, the serve
 // thread pops. Nothing that pushes waits for the serve loop.
 type serveQueue struct {
+	wake   Waker
 	mu     sync.Mutex
 	cond   sync.Cond
 	items  [dynamic]serveMsg
@@ -803,7 +824,11 @@ func (q *serveQueue) push(m serveMsg) bool {
 		return false
 	}
 	q.items = append(q.items, m)
-	q.cond.Signal()
+	if q.wake != nil {
+		q.wake.Wake()
+	} else {
+		q.cond.Signal()
+	}
 	q.mu.Unlock()
 	return true
 }
@@ -814,6 +839,20 @@ func (q *serveQueue) pop() serveMsg {
 	for q.head >= len(q.items) {
 		q.cond.Wait()
 	}
+	return q.remove()
+}
+
+func (q *serveQueue) poll() (serveMsg, bool) {
+	q.mu.Lock()
+	if q.head == len(q.items) {
+		q.mu.Unlock()
+		return serveMsg{}, false
+	}
+	return q.remove(), true
+}
+
+// remove consumes the first queued message and releases q.mu.
+func (q *serveQueue) remove() serveMsg {
 	m := q.items[q.head]
 	q.items[q.head] = serveMsg{}
 	q.head++
@@ -982,15 +1021,118 @@ func (sc *serverConn) startReader() bool {
 	return true
 }
 
-func (sc *serverConn) serve(conf Config) {
-	if !sc.startWriter() {
-		return
-	}
+// The synchronous driver owns the queue. An async caller supplies
+// exactly one ready event and returns control to its loop.
+func (sc *serverConn) serve(conf Config, event *serveMsg = nil) bool {
+	if event == nil {
+		if !sc.startWriter() {
+			return false
+		}
 
-	if VerboseLogs {
-		sc.vlogf("http2: server connection from %v on %p", sc.remoteAddrStr, sc.hs)
-	}
+		if VerboseLogs {
+			sc.vlogf("http2: server connection from %v on %p", sc.remoteAddrStr, sc.hs)
+		}
 
+		sc.sendInitial(conf)
+
+		if err := sc.readPreface(); err != nil {
+			sc.condlogf(err, "http2: server: error reading preface from client %v: %v", sc.remoteAddrStr, err.Message)
+			return false
+		}
+		sc.prefaceReceived(conf)
+		if !sc.startReader() { // closed when the connection is
+			return false
+		}
+
+		sc.settingsTimer = time.AfterFunc(firstSettingsTimeout, func() { sc.onSettingsTimer() }, sc.alloc)
+
+		sc.lastFrameTime = time.Now()
+	}
+	for {
+		var m serveMsg
+		if event == nil {
+			freeAll(context.temp)
+			m = sc.q.pop()
+		} else {
+			m = *event
+		}
+		switch m.kind {
+		case msgWantWrite:
+			wr := m.wr
+			if rst, ok := wr.write.(*writeRSTStream); ok {
+				sc.resetStream(rst.StreamID, rst.Code, m.cause)
+				wr.release(sc.alloc)
+				break
+			}
+			sc.writeFrame(wr)
+		case msgWroteFrame:
+			sc.wroteFrame(m.wr, m.err)
+			free(m.err)
+		case msgReadFrame:
+			sc.lastFrameTime = time.Now()
+			keep := sc.processFrameFromReader(m.f, m.err)
+			free(m.err)
+			if !keep {
+				return false
+			}
+			if sc.loop == nil {
+				sc.readGate.Send(struct{}{})
+			}
+			if sc.settingsTimer != nil {
+				sc.settingsTimer.Free()
+				sc.settingsTimer = nil
+			}
+		case msgBodyRead:
+			sc.noteBodyRead(m.st, m.n)
+		case msgSettingsTimer:
+			sc.logf("timeout waiting for SETTINGS frames from %v", sc.remoteAddrStr)
+			return false
+		case msgIdleTimer:
+			sc.vlogf("connection is idle")
+			sc.goAway(ErrCodeNo)
+		case msgReadIdleTimer:
+			if !sc.handlePingTimer(sc.lastFrameTime) {
+				return false
+			}
+		case msgShutdownTimer:
+			sc.vlogf("GOAWAY close timer fired; closing conn from %v", sc.remoteAddrStr)
+			return false
+		case msgGracefulShutdown:
+			sc.startGracefulShutdownInternal()
+		case msgHandlerDone:
+			sc.handlerDone(m.st)
+		case msgStartPush:
+			sc.startPush(m.push)
+		case msgFunc:
+			m.fn(sc)
+			free(m.fn)
+		default:
+			panic("http2: unknown message of the serve loop")
+		}
+
+		// If the peer is causing us to generate a lot of control frames,
+		// but not reading them from us, assume they are trying to make us
+		// run out of memory.
+		if sc.queuedControlFrames > maxQueuedControlFrames {
+			sc.vlogf("http2: too many control frames in send queue, closing connection")
+			return false
+		}
+
+		// Start the shutdown timer after sending a GOAWAY. When sending GOAWAY
+		// with no error code (graceful shutdown), don't start the timer until
+		// all open streams have been completed.
+		sentGoAway := sc.inGoAway && !sc.needToSendGoAway && !sc.writingFrame
+		gracefulShutdownComplete := sc.goAwayCode == ErrCodeNo && sc.curOpenStreams() == 0
+		if sentGoAway && sc.shutdownTimer == nil && (sc.goAwayCode != ErrCodeNo || gracefulShutdownComplete) {
+			sc.shutDownIn(goAwayTimeout)
+		}
+		if event != nil {
+			return true
+		}
+	}
+}
+
+func (sc *serverConn) sendInitial(conf Config) {
 	settings := newWriteSettings(sc.alloc,
 		Setting{SettingMaxFrameSize, uint32(conf.MaxReadFrameSize)},
 		Setting{SettingMaxConcurrentStreams, sc.advMaxStreams},
@@ -1014,10 +1156,9 @@ func (sc *serverConn) serve(conf Config) {
 		sc.sendWindowUpdate(nil, int(diff))
 	}
 
-	if err := sc.readPreface(); err != nil {
-		sc.condlogf(err, "http2: server: error reading preface from client %v: %v", sc.remoteAddrStr, err.Message)
-		return
-	}
+}
+
+func (sc *serverConn) prefaceReceived(conf Config) {
 	// Now that we've got the preface, get us out of the
 	// "StateNew" state. We can't go directly to idle, though.
 	// Active means we read some data and anticipate a request. We'll
@@ -1034,85 +1175,6 @@ func (sc *serverConn) serve(conf Config) {
 		sc.readIdleTimer = time.AfterFunc(conf.SendPingTimeout, func() { sc.onReadIdleTimer() }, sc.alloc)
 	}
 
-	if !sc.startReader() { // closed when the connection is
-		return
-	}
-
-	sc.settingsTimer = time.AfterFunc(firstSettingsTimeout, func() { sc.onSettingsTimer() }, sc.alloc)
-
-	lastFrameTime := time.Now()
-	for {
-		freeAll(context.temp)
-		m := sc.q.pop()
-		switch m.kind {
-		case msgWantWrite:
-			wr := m.wr
-			if rst, ok := wr.write.(*writeRSTStream); ok {
-				sc.resetStream(rst.StreamID, rst.Code, m.cause)
-				wr.release(sc.alloc)
-				break
-			}
-			sc.writeFrame(wr)
-		case msgWroteFrame:
-			sc.wroteFrame(m.wr, m.err)
-			free(m.err)
-		case msgReadFrame:
-			lastFrameTime = time.Now()
-			keep := sc.processFrameFromReader(m.f, m.err)
-			free(m.err)
-			if !keep {
-				return
-			}
-			sc.readGate.Send(struct{}{})
-			if sc.settingsTimer != nil {
-				sc.settingsTimer.Free()
-				sc.settingsTimer = nil
-			}
-		case msgBodyRead:
-			sc.noteBodyRead(m.st, m.n)
-		case msgSettingsTimer:
-			sc.logf("timeout waiting for SETTINGS frames from %v", sc.remoteAddrStr)
-			return
-		case msgIdleTimer:
-			sc.vlogf("connection is idle")
-			sc.goAway(ErrCodeNo)
-		case msgReadIdleTimer:
-			if !sc.handlePingTimer(lastFrameTime) {
-				return
-			}
-		case msgShutdownTimer:
-			sc.vlogf("GOAWAY close timer fired; closing conn from %v", sc.remoteAddrStr)
-			return
-		case msgGracefulShutdown:
-			sc.startGracefulShutdownInternal()
-		case msgHandlerDone:
-			sc.handlerDone(m.st)
-		case msgStartPush:
-			sc.startPush(m.push)
-		case msgFunc:
-			m.fn(sc)
-			free(m.fn)
-		default:
-			panic("http2: unknown message of the serve loop")
-		}
-
-		// If the peer is causing us to generate a lot of control frames,
-		// but not reading them from us, assume they are trying to make us
-		// run out of memory.
-		if sc.queuedControlFrames > maxQueuedControlFrames {
-			sc.vlogf("http2: too many control frames in send queue, closing connection")
-			return
-		}
-
-		// Start the shutdown timer after sending a GOAWAY. When sending GOAWAY
-		// with no error code (graceful shutdown), don't start the timer until
-		// all open streams have been completed.
-		sentGoAway := sc.inGoAway && !sc.needToSendGoAway && !sc.writingFrame
-		gracefulShutdownComplete := sc.goAwayCode == ErrCodeNo && sc.curOpenStreams() == 0
-		if sentGoAway && sc.shutdownTimer == nil && (sc.goAwayCode != ErrCodeNo || gracefulShutdownComplete) {
-			sc.shutDownIn(goAwayTimeout)
-		}
-	}
 }
 
 // handlePingTimer reports false when the connection is to be closed.
@@ -1396,6 +1458,10 @@ func (sc *serverConn) startFrameWrite(wr FrameWriteRequest) {
 		sc.pendingEncoderTableSize = false
 		sc.hpackEncoder.SetMaxDynamicTableSize(sc.encoderTableSizeMin)
 		sc.hpackEncoder.SetMaxDynamicTableSize(sc.encoderTableSize)
+	}
+	if sc.loop != nil {
+		sc.loop.stage(wr)
+		return
 	}
 	if wr.write.staysWithinBuffer(sc.bw.Available()) {
 		sc.writingFrameAsync = false
@@ -3747,10 +3813,7 @@ func (sc *serverConn) free() {
 	if sc.hooks != nil {
 		sc.hooks.beforeFree()
 	}
-	sc.stopped = true
-	sc.stopTimers()
-	sc.doneServing.Close() // unblocks handlers trying to send
-	sc.closeAllStreamsOnConnClose()
+	sc.stopServing()
 	_ = sc.conn.Close()
 	sc.q.close()
 	if sc.writer != nil {

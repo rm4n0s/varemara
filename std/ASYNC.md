@@ -126,3 +126,10 @@ connection with Takeover and Tunnel.Adopt. Pending reads retire before
 handoff. Buffered input precedes bytes on the new transport. Established
 TLS state follows the connection. The receiver takes responsibility for
 closing it once.
+
+### HTTP/2 frames (80.1)
+
+An async server can select HTTP/2 on TLS using ALPN or on a plain TCP
+listener with prior knowledge. The connection owner reads and writes
+incrementally and runs the same frame and header compression code as
+the synchronous server. Pending handler and timer messages wake the loop.

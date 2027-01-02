@@ -10,9 +10,15 @@ import (
 )
 
 func TestServerEnableHTTP2(t *testing.T) {
+	checkEnableHTTP2(t, nil)
+	checkEnableHTTP2(t, &http.AsyncConfig{})
+}
+
+func checkEnableHTTP2(t *testing.T, cfg *http.AsyncConfig) {
 	ts := NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		say(w, r.Proto)
 	}))
+	ts.Config.Async = cfg
 	ts.EnableHTTP2 = true
 	ts.StartTLS()
 	defer ts.Free()

@@ -1,0 +1,190 @@
+package http
+
+import (
+	"cancel"
+	"crypto/tls"
+	"io/async"
+	"net/http/internal/http2"
+	"sync/atomic"
+	"time"
+)
+
+// An async listener preserves HTTP/1 unless the server explicitly
+// selects another protocol. Cleartext selection uses prior knowledge.
+func (s *Server) loopProtocols() Protocols {
+	if s.Protocols != nil && !s.Protocols.empty() {
+		return *s.Protocols
+	}
+	var p Protocols
+	p.SetHTTP1(true)
+	p.SetHTTP2(s.HTTP2 != nil)
+	return p
+}
+
+type loopHTTP2 struct {
+	engine      *http2.AsyncConn
+	handler     http2Handler
+	read, write async.ID
+	writeTimer  *cancel.Source
+	stopping    bool
+}
+
+// Wake allows handler and timer messages to interrupt a transport wait.
+func (b *asyncOwner) Wake() {
+	if atomic.SwapUint32(&b.http2Ready, 1) == 0 {
+		b.loop.Wake()
+	}
+}
+
+func (w *asyncWire) selectCleartext() bool {
+	p := w.c.server.loopProtocols()
+	if !w.c.isTLS && p.UnencryptedHTTP2() {
+		data := w.input.Bytes()
+		n := min(len(data), len(http2.ClientPreface))
+		if !p.HTTP1() || view(data[:n]) == http2.ClientPreface[:n] {
+			if p.HTTP1() && n < len(http2.ClientPreface) {
+				w.submit(false)
+				return true
+			}
+			w.startHTTP2()
+			return true
+		}
+	}
+	w.selected = true
+	return false
+}
+
+func (w *asyncWire) startHTTP2() {
+	c := w.c
+	s := c.server
+	if s.h2 == nil || s.shuttingDown() || !atomic.CompareAndSwapUint32(&c.phase, connAwaits, connServes) {
+		w.close()
+		return
+	}
+	context.cancel = c.source.Token()
+	context.allocator = c.memory
+	context.fate = w.fate
+	c.setStateHook(StateActive, false)
+	h := new(loopHTTP2, c.memory)
+	w.h2 = h
+	h.handler.s = s
+	var state *tls.ConnectionState
+	if c.isTLS {
+		state = &c.tlsState
+	}
+	w.readBy = time.Now().Add(10 * time.Second)
+	resume c.at {
+		h.engine = s.h2.StartAsync(w, &http2.ServeConnOpts{BaseConfig: &s.h2cfg, Handler: &h.handler}, state, w.owner)
+	}
+	w.driveHTTP2()
+}
+
+func (w *asyncWire) driveHTTP2() {
+	c := w.c
+	context.cancel = c.source.Token()
+	context.allocator = c.memory
+	context.fate = w.fate
+	resume c.at {
+		w.http2Turn()
+	}
+}
+
+func (w *asyncWire) http2Turn() {
+	h := w.h2
+	if !h.stopping && !w.c.source.Token().Done() && h.engine.Poll() {
+		if h.read == (async.ID{}) {
+			for w.input.Len() != 0 && h.engine.Reading() {
+				w.part = w.input.Bytes()
+				n := h.engine.Input(w.part)
+				w.part = nil
+				if n == 0 {
+					break
+				}
+				w.input.Next(n)
+			}
+			if h.engine.Reading() {
+				if err := w.http2Read(); err != nil {
+					w.clearTimer()
+					h.stopping = true
+				}
+			}
+		}
+		if !h.stopping && h.write == (async.ID{}) && w.output.Len() != 0 {
+			if err := w.http2Write(); err != nil {
+				if h.writeTimer != nil {
+					h.writeTimer.Free()
+					h.writeTimer = nil
+				}
+				h.stopping = true
+			}
+		}
+		if !h.stopping && !w.c.source.Token().Done() && h.engine.Poll() {
+			if h.write == (async.ID{}) && w.output.Len() != 0 {
+				w.owner.Wake()
+			}
+			return
+		}
+	}
+	h.stopping = true
+	w.c.source.Cancel()
+	if !h.engine.Drain() || h.read != (async.ID{}) || h.write != (async.ID{}) {
+		return
+	}
+	h.engine.Free()
+	free(h, w.c.memory)
+	w.h2 = nil
+	w.close()
+}
+
+func (w *asyncWire) http2Read() cant {
+	if !w.readBy.IsZero() {
+		w.timer = cancel.WithDeadline(w.readBy, w.c.memory)
+		context.cancel = w.timer.Token()
+	}
+	p := w.readSpace()
+	if w.secure != nil {
+		w.h2.read = try w.secure.Read(p)
+	} else {
+		w.h2.read = try w.owner.loop.Read(w.h, p)
+	}
+}
+
+func (w *asyncWire) http2Write() cant {
+	h := w.h2
+	if !w.writeBy.IsZero() {
+		h.writeTimer = cancel.WithDeadline(w.writeBy, w.c.memory)
+		context.cancel = h.writeTimer.Token()
+	}
+	if w.secure != nil {
+		h.write = try w.secure.Write(w.output.Bytes())
+	} else {
+		h.write = try w.owner.loop.Write(w.h, w.output.Bytes())
+	}
+}
+
+func (w *asyncWire) completeHTTP2(id async.ID, n int, err error) {
+	h := w.h2
+	context.cancel = w.c.source.Token()
+	context.fate = w.fate
+	if id == h.read {
+		h.read = async.ID{}
+		w.clearTimer()
+		if err == nil {
+			w.input.Write(w.input.AvailableBuffer()[:n])
+		}
+	} else {
+		h.write = async.ID{}
+		if h.writeTimer != nil {
+			h.writeTimer.Free()
+			h.writeTimer = nil
+		}
+		w.output.Reset()
+		if !h.stopping {
+			h.engine.Written(err)
+		}
+	}
+	if err != nil {
+		h.stopping = true
+	}
+	w.driveHTTP2()
+}

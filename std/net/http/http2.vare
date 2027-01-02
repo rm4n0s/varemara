@@ -78,6 +78,11 @@ func (s *Server) configureHTTP2() {
 		free(h2srv)
 		return
 	}
+	if s.Async != nil {
+		s.h2 = h2srv
+		s.mu.Unlock()
+		return
+	}
 	if s.TLSNextProto == nil {
 		s.TLSNextProto = make(map[string]func(*Server, *tls.Conn, Handler), s.memory())
 		s.h2Map = true
