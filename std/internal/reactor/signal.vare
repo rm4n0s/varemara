@@ -10,13 +10,14 @@ import (
 // protects both endpoints. At most one byte is ever in the pipe, so a
 // writer never waits for space, including on systems with blocking pipes.
 type Signal struct {
-	target        WakeTarget
-	posting       sync.WaitGroup
-	mu            sync.Mutex
-	port          uintptr
-	post          func(uintptr) int
-	r, w          int
-	open, pending bool
+	target                 WakeTarget
+	posting                sync.WaitGroup
+	mu                     sync.Mutex
+	port                   uintptr
+	post                   func(uintptr) int
+	r, w                   int
+	open, pending          bool
+	armed, local, jobsOnly bool
 }
 
 // Open creates a private pipe. The reader belongs to the calling loop.
@@ -38,13 +39,29 @@ func (s *Signal) UsePort(port uintptr, post func(uintptr) int) {
 func (s *Signal) Descriptor() int { return s.r }
 
 // Wake signals once until Take drains the notification.
-func (s *Signal) Wake() {
+func (s *Signal) Wake() { s.wake(false, false) }
+
+// WakeJob notifies a loop of worker progress. The loop calls Arm before
+// blocking, so a busy owner can collect the result without a pipe write.
+func (s *Signal) WakeJob() { s.wake(true, true) }
+
+// WakeLoop includes cancellation checks and assumes the owner calls
+// Arm before every blocking wait.
+func (s *Signal) WakeLoop() { s.wake(false, true) }
+
+func (s *Signal) wake(job, loop bool) {
 	s.mu.Lock()
 	if s.pending {
+		s.jobsOnly = s.jobsOnly && job
 		s.mu.Unlock()
 		return
 	}
-	s.signalLocked()
+	s.jobsOnly = job
+	if loop && !s.armed && s.post == nil {
+		s.local, s.pending = true, true
+	} else {
+		s.signalLocked()
+	}
 	w := s.target
 	if w != nil {
 		s.posting.Add(1)
@@ -80,14 +97,37 @@ func (s *Signal) signalLocked() {
 
 // Take acknowledges a wake, including one that arrived before polling.
 func (s *Signal) Take() bool {
+	woke, _ := s.TakeLoop()
+	return woke
+}
+
+// Arm prepares a loop to sleep unless a notification already arrived.
+func (s *Signal) Arm() bool {
+	s.mu.Lock()
+	s.armed = !s.pending
+	armed := s.armed
+	s.mu.Unlock()
+	return armed
+}
+
+// Disarm ends the blocking interval opened by Arm.
+func (s *Signal) Disarm() {
+	s.mu.Lock()
+	s.armed = false
+	s.mu.Unlock()
+}
+
+// TakeLoop reports a wake and whether it came only from workers.
+func (s *Signal) TakeLoop() (bool, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.pending {
-		return false
+		return false, false
 	}
-	if s.post != nil {
+	if s.post != nil || s.local {
+		s.local = false
 		s.pending = false
-		return true
+		return true, s.jobsOnly
 	}
 	var b [1]byte
 	for {
@@ -99,7 +139,7 @@ func (s *Signal) Take() bool {
 			panic("reactor: wake pipe read failed")
 		}
 		s.pending = false
-		return true
+		return true, s.jobsOnly
 	}
 }
 

@@ -118,7 +118,7 @@
 @internal/jsonwire	9012b9883e637e8992e2502c	review
 @internal/multimap	270076d474f1e8c45c9506b0	review
 @internal/netfd	1885b9e2ac557dded8710ae5	review
-@internal/reactor	0eceb266c2cb82f53625f2b5	review
+@internal/reactor	7bdc3d8a1c535d1f51fa5ae2	review
 @internal/strconv	11799a406c33525ed5044ee5	review
 @internal/stringslite	b575fccd7604cad7657f44b3	review
 @internal/testfaults	2bab8c602d27505cf74c2cee	review
@@ -127,7 +127,7 @@
 @internal/testroutes	4da0efdc7710806d203d4c96	review
 @internal/testsys	903a1afc190f6585547ab25d	review
 @io	601bf033f0b372fed9d7d65d	review
-@io/async	8bdae01b8e2eb3ede0d31033	review
+@io/async	a3648098ef328bd7513f73f6	review
 @io/fs	f89fa60f5484726962b733a7	review
 @log	11a44e94effad002ae34a007	review
 @log/internal	355c0ac59389f6ad42c57474	review
@@ -1448,7 +1448,7 @@ crypto/subtle.ConstantTimeLessOrEq	variant	direct
 crypto/subtle.ConstantTimeSelect	wait,variant,via	worker
 crypto/subtle.WithDataIndependentTiming	callback	worker
 crypto/subtle.XORBytes	-	direct
-crypto/tls.Adopt	callback,via	tls
+crypto/tls.Adopt	callback,wait,via	tls
 crypto/tls.AsyncClient	callback,stream,wait,host,variant,via	tls
 crypto/tls.AsyncConn	callback,wait,via	tls
 crypto/tls.AsyncConn.Close	-	tls
@@ -3365,14 +3365,19 @@ internal/reactor.Set.Event	variant	direct
 internal/reactor.Set.Open	host,variant,via	socket
 internal/reactor.Set.Wait	wait,host,variant,via	socket
 internal/reactor.Signal	callback,via	socket
+internal/reactor.Signal.Arm	wait	socket
 internal/reactor.Signal.Close	callback,host,via	socket
 internal/reactor.Signal.Descriptor	-	direct
+internal/reactor.Signal.Disarm	wait	socket
 internal/reactor.Signal.Open	host,via	socket
 internal/reactor.Signal.Pending	wait	socket
 internal/reactor.Signal.SetWake	callback,wait,host,via	socket
 internal/reactor.Signal.Take	callback,wait,host,via	socket
+internal/reactor.Signal.TakeLoop	callback,wait,host,via	socket
 internal/reactor.Signal.UsePort	callback,via	socket
 internal/reactor.Signal.Wake	callback,wait,host,via	socket
+internal/reactor.Signal.WakeJob	callback,wait,host,via	socket
+internal/reactor.Signal.WakeLoop	callback,wait,host,via	socket
 internal/reactor.Slots	callback,via	socket
 internal/reactor.Slots.Free	-	direct
 internal/reactor.Slots.Init	callback,via	socket
@@ -3579,7 +3584,7 @@ io/async.JobResult	callback	loop
 io/async.JobResult.Release	callback	loop
 io/async.Kind	-	loop
 io/async.ListenOptions	-	loop
-io/async.Loop	callback,via	loop
+io/async.Loop	callback,wait,via	loop
 io/async.Loop.Accept	callback,stream,wait,host,via	loop
 io/async.Loop.Adopt	callback,stream,wait,host,via	loop
 io/async.Loop.AdoptStream	callback,stream,wait,host,via	loop
@@ -3609,7 +3614,7 @@ io/async.Loop.Poll	callback,stream,wait,host,via	loop
 io/async.Loop.Read	callback,stream,wait,host,via	loop
 io/async.Loop.ReadPacket	callback,stream,wait,host,via	loop
 io/async.Loop.RemoteAddr	-	loop
-io/async.Loop.SetWake	callback,via	event
+io/async.Loop.SetWake	callback,wait,via	event
 io/async.Loop.SocketPair	callback,stream,wait,host,via	loop
 io/async.Loop.Submit	callback,stream,wait,host,via	loop
 io/async.Loop.Take	callback,stream,wait,host,via	loop
@@ -3620,7 +3625,7 @@ io/async.Loop.TryDetachUnix	callback,stream,wait,host,via	loop
 io/async.Loop.UnixPaths	-	loop
 io/async.Loop.Wait	callback,stream,wait,host,via	loop
 io/async.Loop.WaitFor	callback,stream,wait,host,via	loop
-io/async.Loop.Wake	callback,via	event
+io/async.Loop.Wake	-	event
 io/async.Loop.Write	callback,stream,wait,host,via	loop
 io/async.Loop.WritePacket	callback,stream,wait,host,via	loop
 io/async.Mapping	variant	file

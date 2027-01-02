@@ -5,6 +5,7 @@ import (
 	"destiny"
 	"mem"
 	"sync"
+	"sync/atomic"
 	"thread"
 )
 
@@ -28,7 +29,7 @@ type Pool struct {
 	a                         mem.Allocator
 	threads                   []*thread.Thread
 	mu                        sync.Mutex
-	ready, retired            sync.Cond
+	ready                     sync.Cond
 	head, tail                *job
 	active, bytes             int
 	parked                    int
@@ -60,22 +61,23 @@ type jobDriver interface {
 }
 
 type job struct {
-	result                JobResult
-	control               JobControl
-	stopped, cleaning     bool
-	driver                jobDriver
-	p                     *Pool
-	l                     *Loop
-	id                    ID
-	prev, next            *job
-	f                     func() cant
-	at                    place
-	allocator             mem.Allocator
-	fate                  *destiny.Tree
-	source                *cancel.Source
-	size                  int
-	queued, started, done bool
-	err                   error
+	result            JobResult
+	control           JobControl
+	stopped, cleaning bool
+	driver            jobDriver
+	p                 *Pool
+	l                 *Loop
+	id                ID
+	prev, next        *job
+	f                 func() cant
+	at                place
+	allocator         mem.Allocator
+	fate              *destiny.Tree
+	source            *cancel.Source
+	size              int
+	queued, started   bool
+	done              uint32
+	err               error
 }
 
 // NewPool starts the requested workers. Use a thread-safe allocator.
@@ -99,7 +101,7 @@ func NewPool(cfg PoolConfig, a mem.Allocator = context.allocator) *Pool cant Inv
 		fail NoMemory("no memory for worker pool")
 	}
 	p.a, p.cfg = a, cfg
-	p.ready.L, p.retired.L = &p.mu, &p.mu
+	p.ready.L = &p.mu
 	p.threads, ok = make([]*thread.Thread, cfg.Workers, a)
 	if !ok {
 		free(p, a)
@@ -167,7 +169,7 @@ func (p *Pool) Submit(l *Loop, f func() cant, retained int = 0, result JobResult
 	j.id = id
 	p.mu.Lock()
 	if j.source.Token().Done() {
-		j.done = true
+		atomic.StoreUint32(&j.done, 1)
 	} else {
 		j.enqueue()
 	}
@@ -241,7 +243,7 @@ func (j *job) Stop() {
 	p.mu.Lock()
 	if j.queued {
 		j.unlink()
-		j.done = true
+		atomic.StoreUint32(&j.done, 1)
 	}
 	p.mu.Unlock()
 }
@@ -251,54 +253,73 @@ func (j *job) Advance() (int, bool, error) {
 	if j.driver != nil && !j.driver.drive() {
 		return 0, false, nil
 	}
-	p := j.p
-	p.mu.Lock()
-	// An unstarted job has no worker result. Queueing a discard for it
-	// can deadlock behind the very job waiting for its cancellation.
-	if j.done && j.started && j.stopped && !j.cleaning && j.control != nil && j.err == nil && !p.closed {
-		j.cleaning = true
-		j.done = false
-		if p.reaper == nil {
-			j.enqueue()
-		} else {
-			if p.lastDiscard == nil {
-				p.firstDiscard = j
-			} else {
-				p.lastDiscard.next = j
-			}
-			p.lastDiscard = j
-			p.cleanup.Signal()
-		}
+	// Avoid taking the shared pool lock for every unfinished job.
+	if atomic.LoadUint32(&j.done) == 0 {
+		return 0, false, nil
 	}
-	if !j.done {
-		p.mu.Unlock()
+	// Only a late successful job may need to reenter the pool.
+	if j.started && j.stopped && !j.cleaning && j.control != nil && j.err == nil && j.queueDiscard() {
 		return 0, false, nil
 	}
 	err := j.err
 	j.err = nil
-	p.mu.Unlock()
 	if j.control != nil {
 		return j.control.Count(), true, err
 	}
 	return 0, true, err
 }
 
-// Release waits only in the final drain.
+func (j *job) queueDiscard() bool {
+	p := j.p
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed {
+		return false
+	}
+	j.cleaning = true
+	atomic.StoreUint32(&j.done, 0)
+	if p.reaper == nil {
+		j.enqueue()
+	} else {
+		if p.lastDiscard == nil {
+			p.firstDiscard = j
+		} else {
+			p.lastDiscard.next = j
+		}
+		p.lastDiscard = j
+		p.cleanup.Signal()
+	}
+	return true
+}
+
+// Release returns the job's admission charge after Check or drain.
 func (j *job) Release(keep bool) {
-	j.join()
+	// Advance and Loop.Free have already joined the last worker.
 	if j.result != nil {
 		j.result.Release(keep)
 	}
 	j.destroy()
 }
 
+// Publishing done hands the job back to the owner. Never touch it again.
+// Serialize the final wake with loop teardown, independently of admission
+// and of other loops sharing the same worker pool.
+func (j *job) publish() {
+	l := j.l
+	l.finishing.Lock()
+	atomic.StoreUint32(&j.done, 1)
+	l.signal.WakeJob()
+	l.retired.Broadcast()
+	l.finishing.Unlock()
+}
+
 func (j *job) join() {
-	p := j.p
-	p.mu.Lock()
-	for !j.done {
-		p.retired.Wait()
+	l := j.l
+	l.finishing.Lock()
+	for atomic.LoadUint32(&j.done) == 0 {
+		l.retired.Wait()
 	}
-	p.mu.Unlock()
+	l.finishing.Unlock()
 }
 
 func (p *Pool) work() cant {
@@ -317,11 +338,8 @@ func (p *Pool) work() cant {
 		p.mu.Unlock()
 		j.run()
 		freeAll(context.temp)
+		j.publish()
 		p.mu.Lock()
-		j.done = true
-		// Retire the last use of the loop before Release can see done.
-		j.l.Wake()
-		p.retired.Broadcast()
 	}
 }
 
@@ -446,9 +464,7 @@ func (p *Pool) reap() cant {
 		p.mu.Unlock()
 		j.run()
 		freeAll(context.temp)
+		j.publish()
 		p.mu.Lock()
-		j.done = true
-		j.l.Wake()
-		p.retired.Broadcast()
 	}
 }

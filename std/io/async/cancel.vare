@@ -153,8 +153,8 @@ func (l *Loop) interrupt(op *operation, why netfd.Why) {
 // interrupts handles posted requests only on a wake. Deadline expiry
 // requires inspecting just the head of the queue.
 func (l *Loop) interrupts() bool {
-	woke := l.signal.Take()
-	if woke {
+	woke, jobsOnly := l.signal.TakeLoop()
+	if woke && !jobsOnly {
 		for i := range l.ops {
 			op := &l.ops[i]
 			if op.socket == nil && op.provider == nil && op.result.Kind != TimerDone || op.ready || op.reason != netfd.OK {

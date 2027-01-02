@@ -58,3 +58,37 @@ func TestSet(t *testing.T) {
 		t.Fatal("expected wake")
 	}
 }
+
+// covers: VR-3513 VR-3516
+func TestWorkerWake(t *testing.T) {
+	var s Signal
+	if e := s.Open(); e != 0 {
+		t.Fatal(e)
+	}
+	defer s.Close()
+	for _, armed := range []bool{false, true} {
+		for _, cancel := range []bool{false, true} {
+			if armed && !s.Arm() {
+				t.Fatal("unexpected pending work")
+			}
+			s.WakeJob()
+			s.WakeJob()
+			if cancel {
+				s.Wake()
+			}
+			var fds = [1]runtime.PollFD{{Fd: int32(s.Descriptor()), Events: runtime.POLLIN}}
+			if n, e := runtime.Poll(fds[:], 0); e != 0 || (n == 1) != armed {
+				t.Fatal("lost or unnecessary system wake")
+			}
+			if armed {
+				s.Disarm()
+			}
+			if s.Arm() {
+				t.Fatal("slept past a notification")
+			}
+			if got, only := s.TakeLoop(); !got || only == cancel || s.Take() {
+				t.Fatal("lost or repeated wake")
+			}
+		}
+	}
+}

@@ -379,3 +379,11 @@ deadlines, worker posts, bounded polling, target replacement and removal.
 
 Loop.Path exposes the preselected driver or adapter by family. It is
 allocation-free and has no wait. See the [host and operation matrix](../../ASYNC.md#platforms-863).
+
+### Worker completion and wakeups
+
+The final worker access publishes the job result with an atomic store.
+The worker then signals only the owning loop. A lock on that loop lets
+Free and host target changes wait for the worker's last notification.
+Cancelled jobs requiring a discard return to the shared queue under its
+lock. TestPoolSharedOwners checks delivery and teardown across four loops.

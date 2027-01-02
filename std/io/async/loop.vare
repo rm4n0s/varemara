@@ -112,6 +112,8 @@ type Loop struct {
 	ready                 []ID
 	head, count, ordinary int
 	signal                reactor.Signal
+	finishing             sync.Mutex
+	retired               sync.Cond
 	system                bool
 	set                   reactor.Set
 	changes, accepting    *socket
@@ -206,6 +208,7 @@ func New(config Config, a mem.Allocator = context.allocator) *Loop cant InvalidC
 			fail Unsupported("cannot create readiness set", errno: e)
 		}
 	}
+	l.retired.L = &l.finishing
 	return l
 }
 
@@ -225,6 +228,9 @@ func (l *Loop) Free() {
 			j.join()
 		}
 	}
+	// A checked result can precede the worker's last wake.
+	l.finishing.Lock()
+	l.finishing.Unlock()
 	if l.driver != nil {
 		l.drain()
 	}
@@ -353,7 +359,7 @@ func (c *Completion) Check() cant Consumed {
 
 // Wake interrupts Wait. Calls may coalesce and a signal before Wait is kept.
 func (l *Loop) Wake() {
-	l.signal.Wake()
+	l.signal.WakeLoop()
 }
 
 func (l *Loop) collect(dst []Completion) int {

@@ -9,7 +9,12 @@ type WakeTarget interface {
 // SetWake registers the host's queue notification for coalesced posts,
 // including worker results and token cancellation. Call on the owner.
 // SetWake(nil) waits for prior posts to return before releasing the target.
-func (l *Loop) SetWake(w WakeTarget) { l.signal.SetWake(w) }
+func (l *Loop) SetWake(w WakeTarget) {
+	// A worker can publish its result just before posting to the host.
+	l.finishing.Lock()
+	l.signal.SetWake(w)
+	l.finishing.Unlock()
+}
 
 // NextTimeout returns the next timer delay in milliseconds, zero when
 // work is already queued and -1 when no timer is armed. Call Poll on

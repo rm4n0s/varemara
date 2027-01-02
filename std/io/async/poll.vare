@@ -10,7 +10,13 @@ func (l *Loop) progress(block bool) cant WaitFailed {
 		return
 	}
 	ms := 0
-	if block {
+	armed := block && l.signal.Arm()
+	defer func() {
+		if armed {
+			l.signal.Disarm()
+		}
+	}()
+	if armed {
 		ms = l.timeout()
 	}
 	if l.driver != nil {

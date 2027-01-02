@@ -9844,3 +9844,14 @@ the result of checking initial environment keys, never their values.
 
 **If changed** Recheck cancellation, inherited descriptors, WaitDelay,
 environment edits, exit status, overlapping buffers and truncation.
+
+## 2590. Where should a shared pool publish results? (2027-01-02, step 88.3)
+
+**Chosen meanwhile** Keep admission and FIFO order under the pool lock.
+Publish completion atomically and protect the final wake with the owning
+loop's lock. This lets independent loops make progress during another
+loop's notification. Arm the wake descriptor before a blocking wait.
+Preserve host posts, cancellation, timer expiry and completion packets.
+
+**If changed** Recheck teardown during publication, cancellation mixed
+with a job wake, discard jobs and concurrent HTTP joins on a shared pool.

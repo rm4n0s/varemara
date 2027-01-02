@@ -28,7 +28,7 @@ func (h *Host) Init(capacity, maxBytes int, target thread.CompletionWake = nil, 
 	}
 	p := &h.pool
 	p.a, p.cfg = a, PoolConfig{Workers: 1, Queue: capacity - 1, MaxBytes: maxBytes}
-	p.ready.L, p.retired.L = &p.mu, &p.mu
+	p.ready.L = &p.mu
 	h.owner, h.target = thread.CurrentID(), target
 }
 
@@ -76,11 +76,7 @@ func (h *Host) runOne(stop bool) bool {
 		j.source.Cancel()
 	}
 	j.run()
-	p.mu.Lock()
-	j.done = true
-	j.l.Wake()
-	p.retired.Broadcast()
-	p.mu.Unlock()
+	j.publish()
 	return true
 }
 

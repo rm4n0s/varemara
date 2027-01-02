@@ -31,7 +31,7 @@ checks that the replacement survives a stale release.
 |---|---|---|
 | `Signal.Open` | `runtime.Pipe` | creates private synchronization storage |
 | `Signal.Wake` | `runtime.FileWrite` | posts one private wake byte, coalescing further notifications |
-| `Signal.Take` | `runtime.FileRead` | acknowledges a wake without transferring application data |
+| `Signal.TakeLoop` | `runtime.FileRead` | acknowledges a wake without transferring application data |
 | `Signal.Close` | `runtime.FileClose` | releases the private signal descriptors |
 | `Set.Open` | `runtime.EpollCreate`, `runtime.Kqueue` | creates a private readiness set |
 | `Set.Change` | `runtime.EpollCtl`, `runtime.KqueueChange` | registers or removes interest in a descriptor |
@@ -42,3 +42,9 @@ checks that the replacement survives a stale release.
 SetWake borrows a nonblocking host queue target until replacement. Signal
 coalesces repeated posts and releases its mutex before notifying the host.
 Removal waits for outstanding calls. See io/async TestEmbedWorker.
+
+A loop uses Arm before sleeping and Disarm after the wait. WakeLoop and
+WakeJob can then keep a wake in memory while the owner is active. Only
+a wake exclusively from workers can skip checking posted cancellations.
+TestWorkerWake checks both orders of sleeping and posting, coalescing and
+a cancellation mixed with worker completions.

@@ -9566,3 +9566,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Tests:** The first prototype detached the wake signal too early and hung on cancellation. Move cleanup to function scope. Exercise cancellation behind a pipe barrier, overlapping output, inherited pipes, status, pressure, truncation, environment edits and descriptor fallback.
 - **Checks:** All 16 quick checks passed without omissions. Native package, GCC thread sanitizer, Clang address and undefined behavior sanitizers, reqtrace and portchecks passed on Linux amd64. Other hosts untested.
 - **Proof:** TestAsyncReusablePressure, TestAsyncReusableCancel, TestAsyncReusableExit and TestAsyncReusableNoDescriptor. Five rotations of 600 launches on two CPUs in the hostio comparison with Clang -release -lto and 116 environment keys gave 6026 children/s vs 5091 before, Rust 6394 and Go 5258. CPU fell from 211.75 to 174.91 µs/child and context switches from 20.23 to 6.84. Qualification remains on hold at the owner’s request.
+
+## 88.3 Separate completion wakes from worker admission
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-88.3-http-join
+- **Summary:** Publish completed jobs independently of the shared pool queue. Coalesce loop posts without writing a pipe when the owner is active. Preserve a racing cancellation and serialize final worker notification with target changes and shutdown.
+- **Main files:** std/io/async, std/internal/reactor, std/ASYNC.tsv, docs/QUESTIONS.md.
+- **Tests:** TestPoolSharedOwners, TestWorkerWake and 43 focused HTTP server and client cases. Added the private wake-pipe read to the outcome inventory under TakeLoop. Tried bounded lock spinning, forced epoll and a cancel token change. Discarded these variants after comparison.
+- **Checks:** All 15 quick checks passed without omissions. Native packages, focused GCC thread sanitizer, reqtrace and portchecks passed on Linux amd64. Other hosts untested.
+- **Proof:** TestPoolSharedOwners and TestWorkerWake. Five rotated runs of 64000 joins with 16 clients and four server CPUs gave 100329/s at 25.04 µs vs 93863/s at 27.57 µs for the earlier eight-worker build. Switches fell from 4.81 to 3.96. Rust reached 108230/s at 15.86 µs and Go 97954/s at 25.81 µs. Both upstream operations still run concurrently and use blocking client workers. Qualification remains on hold at the owner’s request.

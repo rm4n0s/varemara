@@ -285,3 +285,31 @@ func TestPoolCancelBeforeStart(t *testing.T) {
 		t.Fatal("queued job cleanup")
 	}
 }
+
+// covers: VR-3551 VR-3580
+func TestPoolSharedOwners(t *testing.T) {
+	p, err := NewPool(PoolConfig{Workers: 4, Queue: 12})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Free()
+	for range 24 {
+		var loops [4]*Loop
+		var ids [4]ID
+		var posts [4]postCounter
+		for i := range loops {
+			l := testLoop(t)
+			loops[i] = l
+			l.SetWake(&posts[i])
+			ids[i] = startJob(t, p, l, nothing)
+		}
+		for i, l := range loops {
+			success(t, l, ids[i])
+			l.SetWake(nil)
+			if posts[i].calls.Load() != 1 {
+				t.Fatal("missing or duplicate worker wake")
+			}
+			l.Free()
+		}
+	}
+}
