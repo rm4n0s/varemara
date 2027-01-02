@@ -2,6 +2,13 @@
 
 After quick checks and focused regressions, new product milestones receive a `vX.Y.Z-alpha.YYYYMMDDHHMMSS` tag. The timestamp is in UTC. Alphas are experimental and await full validation. Plain version tags issued under [rule 14](IMPLEMENTATION.md#rules) require full validation on the tagged commit. Earlier tags retain their original status.
 
+## 0.30.0
+
+This candidate includes the async library work, the compiler and library
+optimizations through M91, and the Linux RISC-V retirement in M92. The
+compiler and validator both report 0.30.0. Full qualification is pending.
+The alpha notes below describe the changes and development checks.
+
 ## 0.30.0-alpha.20270102102225
 
 **Experimental. Full qualification is pending for the stable candidate.**
