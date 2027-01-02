@@ -1,0 +1,251 @@
+//vare:build !wasm32
+package async
+
+import (
+	"bufio"
+	"bytes"
+	"io"
+	"mem"
+	"net"
+	"os"
+	"strings"
+	"testing"
+)
+
+type narrowWriter struct {
+	data  bytes.Buffer
+	width int
+	calls int
+}
+
+func (w *narrowWriter) Write(b []byte) int {
+	w.calls++
+	return w.data.Write(b[:min(w.width, len(b))])
+}
+
+type emptyReader struct{ n int }
+
+func (r *emptyReader) Read(b []byte) int { return r.n }
+
+// covers: VR-3572
+func TestStreamCopy(t *testing.T) {
+	p := workers(t)
+	defer p.Free()
+	l := testLoop(t)
+	defer l.Free()
+	var window [4]byte
+	src := strings.NewReader("a\x00bcd\xffefghi")
+	dst := narrowWriter{width: 2}
+	defer dst.data.Free()
+	id, err := p.Copy(l, &dst, &src, window[:])
+	if fileOK(t, l, id, err) != 11 || dst.data.String() != "a\x00bcd\xffefghi" || dst.calls != 6 {
+		t.Fatal("dropped short writes")
+	}
+	id, err = p.Write(l, &dst, nil)
+	if fileOK(t, l, id, err) != 0 || dst.calls != 6 {
+		t.Fatal("empty write")
+	}
+	path := filePath(t)
+	defer func() { _ = os.Remove(path) }()
+	q, err := NewPool(PoolConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.Free()
+	var f File
+	if _, err := f.CopyTo(&dst, window[:]); err == nil || !err.HasRoute(File.CopyTo->File.copyStream.Busy) {
+		t.Fatal("empty file")
+	}
+	fileOpenOK(t, l, q, path, os.O_RDWR, &f)
+	src = strings.NewReader(dst.data.String())
+	rd := bufio.NewReader(&src)
+	defer rd.Free()
+	id, err = f.CopyFrom(&rd, window[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Close(); err == nil {
+		t.Fatal("offset not reserved")
+	}
+	if success(t, l, id).N != 11 {
+		t.Fatal("file count")
+	}
+	var pos int64
+	id, err = f.Seek(0, 0, &pos)
+	fileOK(t, l, id, err)
+	var data bytes.Buffer
+	defer data.Free()
+	wr := bufio.NewWriterSize(&data, 4)
+	defer wr.Free()
+	id, err = f.CopyTo(&wr, window[:])
+	if fileOK(t, l, id, err) != 11 {
+		t.Fatal("read count")
+	}
+	id, err = q.Submit(l, wr.Flush)
+	fileOK(t, l, id, err)
+	closeFile(t, l, &f)
+	if !bytes.Equal(data.Bytes(), dst.data.Bytes()) {
+		t.Fatal("buffered copy mismatch")
+	}
+}
+
+// covers: VR-3572
+func TestStreamReject(t *testing.T) {
+	p := workers(t)
+	defer p.Free()
+	l := testLoop(t)
+	defer l.Free()
+	var w narrowWriter
+	defer w.data.Free()
+	var r emptyReader
+	if _, err := p.Copy(l, &w, &r, nil); err == nil || !err.HasRoute(Pool.Copy->Pool.transfer.InvalidStream) {
+		t.Fatal("empty window")
+	}
+	a := p.a
+	bad := mem.NewFailing(0, a)
+	p.a = &bad
+	_, err := p.Read(l, &r, nil)
+	p.a = a
+	if err == nil || !err.HasRoute(Pool.Read->Pool.transfer.NoMemory) {
+		t.Fatal("job allocation")
+	}
+	job := streamJob{src: &r, dst: &w, buf: []byte{0}}
+	if err := job.run(); err == nil || !err.HasRoute(streamJob.run.NoProgress) {
+		t.Fatal("busy loop")
+	}
+	r.n = 2
+	if err := job.run(); err == nil || !err.HasRoute(streamJob.run.InvalidRead) {
+		t.Fatal("read count")
+	}
+	r.n = 1
+	if err := job.run(); err == nil || !err.HasRoute(streamJob.run->streamJob.write.InvalidWrite) {
+		t.Fatal("short write")
+	}
+}
+
+// covers: VR-3572
+func TestStreamPipe(t *testing.T) {
+	p := workers(t)
+	defer p.Free()
+	l := testLoop(t)
+	defer l.Free()
+	r, w := io.Pipe()
+	defer w.Free()
+	id, err := p.Write(l, w, []byte{1, 2, 3, 4}, r.Close)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var first [1]byte
+	if n, err := r.Read(first[:]); err != nil || n != 1 || first[0] != 1 {
+		t.Fatal("pipe prefix")
+	}
+	if !l.Cancel(id) {
+		t.Fatal("write already ended")
+	}
+	c := one(t, l, id)
+	if err := c.Check(); err == nil || err.Tag != operation.report.Cancelled || c.N != 1 {
+		t.Fatalf("partial cancellation %d %v", c.N, err)
+	}
+	id, err = p.Write(l, w, []byte{1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c = one(t, l, id)
+	if err := c.Check(); err == nil || err.Tag != io.PipeWriter.Write.ClosedPipe {
+		t.Fatal("early close")
+	}
+	w.Close()
+}
+
+// covers: VR-3572
+func TestStreamFullPipe(t *testing.T) {
+	p, err := NewPool(PoolConfig{Workers: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Free()
+	l := testLoop(t)
+	defer l.Free()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close() }()
+	data := make([]byte, 2<<20)
+	defer free(data)
+	for i := range data {
+		data[i] = byte(i)
+	}
+	var out bytes.Buffer
+	defer out.Free()
+	var window [4096]byte
+	write, err := p.Write(l, &w, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read, err := p.Copy(l, &out, &r, window[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if success(t, l, write).N != len(data) {
+		t.Fatal("short pipe write")
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if success(t, l, read).N != len(data) || !bytes.Equal(out.Bytes(), data) {
+		t.Fatal("lost binary data")
+	}
+}
+
+// covers: VR-3572
+func TestStreamCrossed(t *testing.T) {
+	p, err := NewPool(PoolConfig{Workers: 4, MaxBytes: 16})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Free()
+	l, err := New(Config{MaxConnections: 1, MaxOperations: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Free()
+	x, y := net.Pipe()
+	defer x.Free()
+	defer y.Free()
+	a, b := strings.NewReader("first123"), strings.NewReader("other456")
+	left, right := io.LimitedReader{R: x, N: 8}, io.LimitedReader{R: y, N: 8}
+	var gotA, gotB bytes.Buffer
+	defer gotA.Free()
+	defer gotB.Free()
+	var buffers [4][4]byte
+	for i, pair := range []struct {
+		dst io.Writer
+		src io.Reader
+	}{
+		{x, &a}, {y, &b}, {&gotA, &left}, {&gotB, &right},
+	} {
+		if _, err := p.Copy(l, pair.dst, pair.src, buffers[i][:]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if p.bytes != 16 || l.retained != 16 {
+		t.Fatal("unaccounted buffers")
+	}
+	for remaining := 4; remaining != 0; {
+		var batch [4]Completion
+		n, err := l.Wait(batch[:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < n; i++ {
+			if err := batch[i].Check(); err != nil || batch[i].N != 8 {
+				t.Fatal("short duplex copy")
+			}
+		}
+		remaining -= n
+	}
+	if p.bytes != 0 || l.retained != 0 || gotA.String() != "other456" || gotB.String() != "first123" {
+		t.Fatal("crossed streams")
+	}
+}

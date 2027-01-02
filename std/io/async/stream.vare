@@ -1,0 +1,167 @@
+package async
+
+import (
+	"cancel"
+	"io"
+)
+
+// Read submits one Reader call. Borrow the reader and buffer through
+// Check. An optional nonblocking interrupt must be safe to run on the
+// owner while the worker is in Read. No endpoint is closed implicitly.
+func (p *Pool) Read(l *Loop, src io.Reader, buf []byte, interrupt func() = nil) ID cant {
+	return try p.transfer(l, src, nil, buf, interrupt, false)
+}
+
+// Write submits one Writer call. Check Completion.N even after a failure.
+// See Read for the lifetime and cancellation contract.
+func (p *Pool) Write(l *Loop, dst io.Writer, buf []byte, interrupt func() = nil) ID cant {
+	return try p.transfer(l, nil, dst, buf, interrupt, false)
+}
+
+// Copy transfers src to dst using a nonempty caller buffer. Drain every
+// short write before another read. N counts bytes accepted by dst. Pass
+// a nonblocking interrupt to release stalled endpoints on cancellation.
+// Borrow both endpoints, the buffer and callback captures through Check.
+func (p *Pool) Copy(l *Loop, dst io.Writer, src io.Reader, buf []byte, interrupt func() = nil) ID cant {
+	return try p.transfer(l, src, dst, buf, interrupt, true)
+}
+
+// CopyFrom writes a stream at the current file position, exclusively
+// until Check. See Pool.Copy for the buffer and interruption contract.
+func (f *File) CopyFrom(src io.Reader, buf []byte, interrupt func() = nil) ID cant {
+	return try f.copyStream(src, nil, buf, interrupt)
+}
+
+// CopyTo reads at the current file position until EOF. See Pool.Copy.
+func (f *File) CopyTo(dst io.Writer, buf []byte, interrupt func() = nil) ID cant {
+	return try f.copyStream(nil, dst, buf, interrupt)
+}
+
+func (f *File) copyStream(src io.Reader, dst io.Writer, buf []byte, interrupt func()) ID cant Busy {
+	if !f.IsOpen() || f.exclusive || f.readers != 0 {
+		fail Busy("async: file unavailable for copy")
+	}
+	if src != nil {
+		dst = &f.file
+	} else {
+		src = &f.file
+	}
+	id := try f.pool.transfer(f.l, src, dst, buf, interrupt, true, f)
+	f.exclusive = true
+	return id
+}
+
+type streamJob struct {
+	file *File
+	p    *Pool
+	src  io.Reader
+	dst  io.Writer
+	buf  []byte
+	stop func()
+	n    int
+}
+
+func (p *Pool) transfer(l *Loop, src io.Reader, dst io.Writer, buf []byte, stop func(), both bool, file *File = nil) ID cant InvalidStream, NoMemory {
+	if src == nil && dst == nil || both && (src == nil || dst == nil || len(buf) == 0) {
+		fail InvalidStream("async: missing stream or copy buffer")
+	}
+	j, ok := new(streamJob, p.a)
+	if !ok {
+		fail NoMemory("async: no memory for stream job")
+	}
+	j.p, j.src, j.dst, j.buf, j.file = p, src, dst, buf, file
+	if stop != nil {
+		j.stop, ok = clone(stop, p.a)
+		if !ok {
+			free(j, p.a)
+			fail NoMemory("async: no memory for stream interrupt")
+		}
+	}
+	id, err := p.Submit(l, j.run, len(buf), j)
+	if err != nil {
+		j.Release(false)
+		fail err
+	}
+	return id
+}
+
+func (j *streamJob) run() cant InvalidRead, NoProgress {
+	if len(j.buf) == 0 {
+		return
+	}
+	if j.src == nil {
+		_ = try j.write(j.buf)
+		return
+	}
+	// Do not dispatch to arbitrary WriterTo or ReaderFrom methods here.
+	// They can bypass the supplied window and the cancellation points.
+	for {
+		try cancel.Check()
+		n, err := j.src.Read(j.buf)
+		if err != nil {
+			if j.dst != nil && err.Tag == io.Reader.Read.EOF {
+				return
+			}
+			fail err
+		}
+		if n < 0 || n > len(j.buf) {
+			fail InvalidRead("async: invalid read count", read: n)
+		}
+		if j.dst == nil {
+			j.n = n
+			return
+		}
+		if n == 0 {
+			fail NoProgress("async: reader made no progress", written: j.n)
+		}
+		remaining := j.buf[:n]
+		for len(remaining) != 0 {
+			try cancel.Check()
+			used := try j.write(remaining)
+			remaining = remaining[used:]
+		}
+	}
+}
+
+func (j *streamJob) write(b []byte) int cant InvalidWrite {
+	n, err := j.dst.Write(b)
+	if err != nil {
+		count, ok := err.Int("written")
+		if !ok {
+			count, ok = err.Int("n")
+		}
+		if ok && count > 0 && count <= int64(len(b)) {
+			j.n += int(count)
+		}
+		fail err
+	}
+	if n <= 0 || n > len(b) {
+		fail InvalidWrite("async: invalid write count", written: j.n)
+	}
+	j.n += n
+	return n
+}
+
+// Count reports the final transferred byte count.
+func (j *streamJob) Count() int { return j.n }
+
+// Interrupt invokes only the caller's nonblocking wakeup.
+func (j *streamJob) Interrupt() {
+	if j.stop != nil {
+		j.stop()
+	}
+}
+
+// Discard has no owned result to release on a worker.
+func (j *streamJob) Discard() {}
+
+// Release ends the borrow on the owner.
+func (j *streamJob) Release(keep bool) {
+	if j.file != nil {
+		j.file.exclusive = false
+	}
+	if j.stop != nil {
+		free(j.stop)
+	}
+	free(j, j.p.a)
+}

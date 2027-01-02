@@ -22,7 +22,7 @@ Keep the input, callback captures and result alive until the call finishes.
 | HTTP Client, Transport, proxies, redirects, cookies, traces and custom RoundTripper | DoAsync and RoundTripAsync on an explicit HTTP pool, then ReadAsync and CloseAsync | 82.1 response headers, 82.2 pool, 82.3 forwarding |
 | `os.File`, path operations, offset and positioned access, flush and close | Pool.OpenFile and File operations on bounded workers | TestFileDelayed |
 | `io/fs`, `filepath`, directories, roots, links, mappings, temporary files | Pool.ReadFile, WithFile, WalkDir, Submit, File.ReadDir and Unix Mapping. Embedded reads are resident | TestFileResident, TestFileTree and TestFileMapping |
-| Stdin, stdout, stderr, pipes, terminals, `net.Pipe`, `io.Pipe` and Copy | Peer, descriptor, optional ReadFrom or WriteTo | 83.3 backpressure |
+| Stdin, stdout, stderr, pipes, terminals, `net.Pipe`, `io.Pipe` and Copy | Pool.Read, Write and Copy with explicit interruption | TestStreamFullPipe and TestStreamCrossed |
 | Process, `os/exec.Cmd`, child streams and exit | Spawn, pumps, Wait and reaping | 84.1 child filling both outputs |
 | Sleep, timers, tickers, cancellation, signals, channels, thread joins and native events | Timer, notification, channel or synchronization primitive | 77.5 timers, 84.2 removal races |
 | `sync` locks, Once, conditions, wait groups and pool waits | Contention or application function. Keep lock ownership on one thread | 77.4 saturated workers, 84.3 affinity |
@@ -239,3 +239,17 @@ survives closing it. Use Mapping.Borrow with an empty View, then submit
 page access to a worker when faults could block. After Check, Release the
 view on the owner. Wait for all loans before Sync or Unmap. Sync waits
 for shared pages to reach the backing file. Private changes stay private.
+
+### Pipes and streams (83.3)
+
+Use Pool.Read and Write for stdin, stdout, stderr, terminals, open named
+pipes, anonymous pipes, io.Pipe, net.Pipe and buffered readers or writers.
+For a socket pair owned by a loop use Loop.Read, Write and CloseWrite.
+Pool.Copy uses one caller buffer and a worker. File.CopyTo and CopyFrom
+hold the shared offset through Check. Flush a buffered writer by submitting
+its Flush method. Close the output half only after its last write.
+
+Reserve enough workers for both ends of a blocking transfer. Pass a safe
+nonblocking interrupt, such as closing an io.Pipe reader, to unblock a
+stalled call on cancellation. Otherwise cancellation waits for the current
+call to return. Always check the byte count before deciding to retry.

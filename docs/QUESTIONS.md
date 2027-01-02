@@ -9699,3 +9699,9 @@ The port uses the active version's Unicode 17.0.0 data, including its defaults f
 **Chosen meanwhile** Run embed.FS whole-file reads directly. Submit other fs.FS reads, ordered walks and optional file callbacks to the supplied pool. Reuse Pool.Submit for root, path and volume operations so custom policies and callback errors remain visible. Give directory batches an explicit entry limit. Keep mapping loans on the loop owner and use a worker for map, synchronous msync and unmap. Page faults remain possible on borrowed views.
 
 **If changed** Revisit lexical ordering, callback storage, cancellation between batches and unmap exclusion.
+
+## 2576. When can an async copy use a transfer shortcut? (2027-01-02, step 83.3)
+
+**Chosen meanwhile** Use a fixed caller buffer and a bounded pool worker. Preserve every wrapper call. An arbitrary WriteTo or ReadFrom can bypass the supplied buffer or cancellation points. Keep the explicit loop until a wrapper offers both guarantees. A zero-byte read without EOF or failure stops the pump to avoid a spin. Report the accepted prefix on interruption.
+
+**If changed** Revisit the narrow writer, partial pipe cancellation, opposed copies and per-pool retained-byte checks.

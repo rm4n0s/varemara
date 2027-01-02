@@ -1,0 +1,2 @@
+file 1024 pipe 1024 1024 window bytes 128
+retained bytes 0 live blocks 0 double frees 0

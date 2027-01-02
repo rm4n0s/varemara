@@ -1,0 +1,73 @@
+// covers: VR-3570 VR-3571 VR-3572
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"io/async"
+	"mem"
+	"os"
+)
+
+func wait(l *async.Loop, id async.ID) int cant {
+	var b [1]async.Completion
+	for {
+		if try l.Wait(b[:]) == 0 {
+			continue
+		}
+		if b[0].ID != id {
+			panic("unexpected ID")
+		}
+		try b[0].Check()
+		return b[0].N
+	}
+}
+
+func check(a mem.Allocator) cant {
+	p := try async.NewPool(async.PoolConfig{Workers: 2, MaxBytes: 128}, a)
+	defer p.Free()
+	l := try async.New(async.Config{MaxConnections: 2, MaxOperations: 4}, a)
+	defer l.Free()
+	tmp := try os.CreateTemp(".", "files-", context.temp)
+	name := tmp.Name()
+	defer func() { _ = os.Remove(name) }()
+	try tmp.Close()
+	var f async.File
+	_ = try wait(l, try p.OpenFile(l, name, os.O_RDWR, 0, &f))
+	var data [1024]byte
+	for i := range data {
+		data[i] = byte(i)
+	}
+	source := bytes.NewReader(data[:])
+	var buf [64]byte
+	n := try wait(l, try f.CopyFrom(&source, buf[:]))
+	_ = try wait(l, try f.Sync())
+	var pos int64
+	_ = try wait(l, try f.Seek(0, 0, &pos))
+	r, w := try os.Pipe()
+	defer func() { _ = r.Close() }()
+	var window [64]byte
+	var out bytes.Buffer
+	defer out.Free()
+	recv := try p.Copy(l, &out, &r, window[:])
+	sent := try wait(l, try f.CopyTo(&w, buf[:]))
+	try w.Close()
+	got := try wait(l, recv)
+	_ = try wait(l, try f.Close())
+	if !bytes.Equal(out.Bytes(), data[:]) {
+		panic("wrong bytes")
+	}
+	fmt.Println("file", n, "pipe", sent, got, "window bytes", len(buf)+len(window))
+}
+
+func main() {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	if !tr.Guard() {
+		panic("guard")
+	}
+	if err := check(tr.Allocator()); err != nil {
+		panic(err.Message)
+	}
+	fmt.Println("retained bytes", tr.Bytes(), "live blocks", tr.Live(), "double frees", tr.DoubleFrees())
+}

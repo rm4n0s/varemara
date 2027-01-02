@@ -317,3 +317,12 @@ batch to 1 through 65536 entries. Submit arbitrary root, path and volume
 operations to the same explicit pool. Unix Mapping uses syscall.Mmap
 and Munmap and the runtime's synchronous msync on workers. An outstanding
 View prevents unmap. Page faults may still block any code touching a view.
+
+### Stream transfers
+
+Pool.Read, Write and Copy adapt blocking streams and buffered I/O.
+File.CopyTo and CopyFrom reserve a file until Check. A copy drains the
+unwritten suffix before reading another chunk. The caller supplies one
+nonempty buffer. Optional transfer methods can bypass that bound, so the
+pump calls Read and Write directly. Stop callbacks run on the loop and
+must not wait. Without one a borrowed blocking call must return on its own.

@@ -1,0 +1,215 @@
+== testdata/run/83.3-files/main.vare
+// covers: VR-3570 VR-3571 VR-3572
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"io/async"
+	"mem"
+	"os"
+)
+
+func wait(l *async.Loop, id async.ID) int cant {
+	var b [1]async.Completion
+	for {
+		if try l.Wait(b[:]) == 0 {
+			continue
+		}
+		if b[0].ID != id {
+			panic("unexpected ID")
+		}
+		try b[0].Check()
+		return b[0].N
+	}
+}
+
+func check(a mem.Allocator) cant {
+	p := try async.NewPool(async.PoolConfig{Workers: 2, MaxBytes: 128}, a)
+	defer p.Free()
+	l := try async.New(async.Config{MaxConnections: 2, MaxOperations: 4}, a)
+	defer l.Free()
+	tmp := try os.CreateTemp(".", "files-", context.temp)
+	name := tmp.Name()
+	defer func() { _ = os.Remove(name) }()
+	try tmp.Close()
+	var f async.File
+	_ = try wait(l, try p.OpenFile(l, name, os.O_RDWR, 0, &f))
+	var data [1024]byte
+	for i := range data {
+		data[i] = byte(i)
+	}
+	source := bytes.NewReader(data[:])
+	var buf [64]byte
+	n := try wait(l, try f.CopyFrom(&source, buf[:]))
+	_ = try wait(l, try f.Sync())
+	var pos int64
+	_ = try wait(l, try f.Seek(0, 0, &pos))
+	r, w := try os.Pipe()
+	defer func() { _ = r.Close() }()
+	var window [64]byte
+	var out bytes.Buffer
+	defer out.Free()
+	recv := try p.Copy(l, &out, &r, window[:])
+	sent := try wait(l, try f.CopyTo(&w, buf[:]))
+	try w.Close()
+	got := try wait(l, recv)
+	_ = try wait(l, try f.Close())
+	if !bytes.Equal(out.Bytes(), data[:]) {
+		panic("wrong bytes")
+	}
+	fmt.Println("file", n, "pipe", sent, got, "window bytes", len(buf)+len(window))
+}
+
+func main() {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	if !tr.Guard() {
+		panic("guard")
+	}
+	if err := check(tr.Allocator()); err != nil {
+		panic(err.Message)
+	}
+	fmt.Println("retained bytes", tr.Bytes(), "live blocks", tr.Live(), "double frees", tr.DoubleFrees())
+}
+
+== testdata/run/83.3-files/proof.sh
+#!/bin/sh
+set -eu
+echo "Hosted checks on $(uname -s) $(uname -m)"
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+run() {
+    cc=$1
+    set -- -backend native
+    if test "$cc" != native; then set -- -backend c -cc "$cc"; fi
+    echo "$cc"
+    timeout -k 2 105 "$VAREMARA" run "$@" testdata/run/83.3-files
+    for test in TestFile TestStream; do
+        timeout -k 2 115 "$VAREMARA" test "$@" -run "$test" -v std/io/async
+    done
+}
+run native > "$out/native" 2>&1 & first=$!
+run gcc > "$out/gcc" 2>&1 & second=$!
+run clang > "$out/clang" 2>&1 & third=$!
+status=0
+for id in "$first" "$second" "$third"; do
+    wait "$id" || status=1
+done
+cat "$out/native" "$out/gcc" "$out/clang"
+exit "$status"
+
+$ testdata/run/83.3-files/proof.sh
+Hosted checks on Linux x86_64
+native
+file 1024 pipe 1024 1024 window bytes 128
+retained bytes 0 live blocks 0 double frees 0
+backend: native
+=== RUN   TestFileOperations
+--- PASS: TestFileOperations (0.00s)
+=== RUN   TestFileRefusal
+--- PASS: TestFileRefusal (0.00s)
+=== RUN   TestFileDelayed
+--- PASS: TestFileDelayed (0.00s)
+=== RUN   TestFileCancelledOpen
+--- PASS: TestFileCancelledOpen (0.00s)
+=== RUN   TestFileResident
+--- PASS: TestFileResident (0.00s)
+=== RUN   TestFileTree
+--- PASS: TestFileTree (0.00s)
+=== RUN   TestFileBatchCancellation
+--- PASS: TestFileBatchCancellation (0.00s)
+=== RUN   TestFileMapping
+--- PASS: TestFileMapping (0.00s)
+=== RUN   TestFileWalkRemoval
+--- PASS: TestFileWalkRemoval (0.00s)
+PASS
+ok  	io/async
+backend: native
+=== RUN   TestStreamCopy
+--- PASS: TestStreamCopy (0.00s)
+=== RUN   TestStreamReject
+--- PASS: TestStreamReject (0.00s)
+=== RUN   TestStreamPipe
+--- PASS: TestStreamPipe (0.00s)
+=== RUN   TestStreamFullPipe
+--- PASS: TestStreamFullPipe (0.00s)
+=== RUN   TestStreamCrossed
+--- PASS: TestStreamCrossed (0.00s)
+PASS
+ok  	io/async
+gcc
+file 1024 pipe 1024 1024 window bytes 128
+retained bytes 0 live blocks 0 double frees 0
+backend: c
+=== RUN   TestFileOperations
+--- PASS: TestFileOperations (0.00s)
+=== RUN   TestFileRefusal
+--- PASS: TestFileRefusal (0.00s)
+=== RUN   TestFileDelayed
+--- PASS: TestFileDelayed (0.00s)
+=== RUN   TestFileCancelledOpen
+--- PASS: TestFileCancelledOpen (0.00s)
+=== RUN   TestFileResident
+--- PASS: TestFileResident (0.00s)
+=== RUN   TestFileTree
+--- PASS: TestFileTree (0.00s)
+=== RUN   TestFileBatchCancellation
+--- PASS: TestFileBatchCancellation (0.00s)
+=== RUN   TestFileMapping
+--- PASS: TestFileMapping (0.00s)
+=== RUN   TestFileWalkRemoval
+--- PASS: TestFileWalkRemoval (0.00s)
+PASS
+ok  	io/async
+backend: c
+=== RUN   TestStreamCopy
+--- PASS: TestStreamCopy (0.00s)
+=== RUN   TestStreamReject
+--- PASS: TestStreamReject (0.00s)
+=== RUN   TestStreamPipe
+--- PASS: TestStreamPipe (0.00s)
+=== RUN   TestStreamFullPipe
+--- PASS: TestStreamFullPipe (0.00s)
+=== RUN   TestStreamCrossed
+--- PASS: TestStreamCrossed (0.00s)
+PASS
+ok  	io/async
+clang
+file 1024 pipe 1024 1024 window bytes 128
+retained bytes 0 live blocks 0 double frees 0
+backend: c
+=== RUN   TestFileOperations
+--- PASS: TestFileOperations (0.00s)
+=== RUN   TestFileRefusal
+--- PASS: TestFileRefusal (0.00s)
+=== RUN   TestFileDelayed
+--- PASS: TestFileDelayed (0.00s)
+=== RUN   TestFileCancelledOpen
+--- PASS: TestFileCancelledOpen (0.00s)
+=== RUN   TestFileResident
+--- PASS: TestFileResident (0.00s)
+=== RUN   TestFileTree
+--- PASS: TestFileTree (0.00s)
+=== RUN   TestFileBatchCancellation
+--- PASS: TestFileBatchCancellation (0.00s)
+=== RUN   TestFileMapping
+--- PASS: TestFileMapping (0.00s)
+=== RUN   TestFileWalkRemoval
+--- PASS: TestFileWalkRemoval (0.00s)
+PASS
+ok  	io/async
+backend: c
+=== RUN   TestStreamCopy
+--- PASS: TestStreamCopy (0.00s)
+=== RUN   TestStreamReject
+--- PASS: TestStreamReject (0.00s)
+=== RUN   TestStreamPipe
+--- PASS: TestStreamPipe (0.00s)
+=== RUN   TestStreamFullPipe
+--- PASS: TestStreamFullPipe (0.00s)
+=== RUN   TestStreamCrossed
+--- PASS: TestStreamCrossed (0.00s)
+PASS
+ok  	io/async
+exit code 0

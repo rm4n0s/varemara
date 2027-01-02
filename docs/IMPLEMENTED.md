@@ -9406,3 +9406,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Tests:** Lexical walks with skip and early exit, nested roots, hard links and symlinks, directory removal, cancelled batches, slow and resident filesystems, view lifetimes and shared mapping writeback. AddressSanitizer found a stale callback capture in the first version. Owned callback storage fixed it.
 - **Checks:** All 17 quick checks passed without omissions. Native package, GCC sanitizers, thread sanitizer, runtime name and C stack tests, reqtrace and portchecks passed on Linux amd64. Other hosts untested.
 - **Proof:** Step 83.3 combines filesystem and pipe results. Full qualification deferred through the v0.30 alpha.
+
+## 83.3 Stream pipes and bound copies
+
+- **Date:** 2027-01-02
+- **Branch:** feat/step-83.3-stream-copy
+- **Summary:** Adapt readers, writers, buffered I/O, pipes and file transfers to an explicit pool. Keep one window per copy, drain short writes and expose nonblocking cancellation callbacks.
+- **Main files:** std/io/async/stream{,_test}.vare, decision 2576, inventory, ledger, port notes and testdata/run/83.3-files.
+- **Tests:** A 2 MiB pipe, bounded short writes, EOF, early close, cancellation after one byte, crossed copies with 16 bytes of windows, and file-backed buffered I/O. Uninterruptible borrowed streams still require a physical return.
+- **Checks:** All 16 quick checks passed without omissions. Native package, GCC thread sanitizer, reqtrace and portcheck passed on Linux amd64. Other hosts untested.
+- **Proof:** [83.3-files.txt](implemented-proofs/83.3-files.txt) records native, GCC and Clang transfers, stalled disk with concurrent TCP progress and zero retained tracked allocations. Full qualification deferred through the v0.30 alpha.
